@@ -40,17 +40,21 @@
  *   - 2026-11-08: Replaced both `<Suspense fallback={null}>` boundaries with a dimension-matched
  *     `RailPanelSkeleton` (role="status" + aria-busy) so a lazy panel load reports a Loading state
  *     and holds the rail height instead of collapsing and shifting content on resolve.
+ *   - 2026-12-28: Kept both UnifiedIntelligenceRail and MarketChatPanel mounted while the rail is
+ *     open (hiding inactive tabpanels via CSS + aria-hidden instead of unmounting) and forwarded
+ *     onSaveToWorkspace to UnifiedIntelligenceRail.
  *
  * AI AGENT NOTES:
  *   - Design tokens only (primary-*, surface-*).
  * ============================================================
  */
 
-import React, { lazy, Suspense } from 'react';
+import React, { lazy, Suspense, useEffect, useRef } from 'react';
+import type { FeatureCollection } from 'geojson';
 import { Bot, MessageSquare, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { Skeleton } from '@/components/ui/Skeleton';
-import { useHudExclusiveExpandSubscription } from '@/store/overlayRegistryStore';
+import { useHudExclusiveExpandSubscription, useOverlayRegistry } from '@/store/overlayRegistryStore';
 
 export type RightRailTab = 'agent' | 'chat';
 
@@ -73,6 +77,8 @@ export interface MapRightRailProps {
   activeLayers: string[];
   /** Callback to get visible map features for chat context */
   getVisibleFeatures: () => Record<string, unknown>[];
+  /** Callback to persist agent scratchpad features to the active project workspace */
+  onSaveToWorkspace?: (features: FeatureCollection, title: string) => void | Promise<void>;
   /** Current map viewport stats for chat */
   viewportStats: {
     center: [number | undefined, number | undefined];
@@ -118,8 +124,12 @@ export const MapRightRail = React.memo<MapRightRailProps>(({
   viewportCenter,
   activeLayers,
   getVisibleFeatures,
+  onSaveToWorkspace,
   viewportStats,
 }) => {
+  const activeMajorOverlay = useOverlayRegistry((s) => s.activeMajorOverlay);
+  const wasOverlayActiveRef = useRef(false);
+
   // Bottom-right corner exclusivity: the SpatialSuitability Studio drawer (fixed bottom-6 right-6,
   // z-40) and this rail (z-50, w-80) physically overlap. When the studio requests exclusive expand,
   // close the rail via the centralized overlayRegistryStore exclusivity state.
@@ -130,6 +140,19 @@ export const MapRightRail = React.memo<MapRightRailProps>(({
   });
 
   const isVisible = showGisAgent || showMarketChat;
+
+  useEffect(() => {
+    const isRailOverlay = activeMajorOverlay === 'gis-agent' || activeMajorOverlay === 'market-chat';
+    if (isVisible && isRailOverlay) {
+      wasOverlayActiveRef.current = true;
+    } else if (isVisible && wasOverlayActiveRef.current && !isRailOverlay) {
+      wasOverlayActiveRef.current = false;
+      onClose();
+    } else if (!isVisible) {
+      wasOverlayActiveRef.current = false;
+    }
+  }, [isVisible, activeMajorOverlay, onClose]);
+
   if (!isVisible) return null;
 
   const showTabs = true;
@@ -217,43 +240,51 @@ export const MapRightRail = React.memo<MapRightRailProps>(({
         </div>
       )}
 
-      {/* Content area */}
+      {/* Content area — keep both panels mounted while rail is open to preserve active streams, chat history, and scroll position */}
       <div className="flex-1 relative overflow-hidden">
         {/* GIS Agent */}
-        {showGisAgent && (!showTabs || activeTab === 'agent') && (
-          <div
-            role={showTabs ? "tabpanel" : undefined}
-            id={showTabs ? "right-rail-panel-agent" : undefined}
-            aria-labelledby={showTabs ? 'right-rail-tab-agent' : undefined}
-            className="h-full"
-          >
-            <Suspense fallback={<RailPanelSkeleton />}>
-              <UnifiedIntelligenceRail
-                isOpen={showGisAgent}
-                onClose={onClose}
-                initialQuery={initialQuery}
-                viewportCenter={viewportCenter}
-              />
-            </Suspense>
-          </div>
-        )}
+        <div
+          role={showTabs ? 'tabpanel' : undefined}
+          id={showTabs ? 'right-rail-panel-agent' : undefined}
+          aria-labelledby={showTabs ? 'right-rail-tab-agent' : undefined}
+          aria-hidden={activeTab !== 'agent'}
+          inert={activeTab !== 'agent' || undefined}
+          className={cn(
+            'absolute inset-0 h-full w-full',
+            activeTab !== 'agent' && 'invisible pointer-events-none opacity-0'
+          )}
+        >
+          <Suspense fallback={<RailPanelSkeleton />}>
+            <UnifiedIntelligenceRail
+              isOpen={isVisible}
+              embeddedInRail
+              onClose={onClose}
+              initialQuery={initialQuery}
+              viewportCenter={viewportCenter}
+              onSaveToWorkspace={onSaveToWorkspace}
+            />
+          </Suspense>
+        </div>
         {/* Market Chat */}
-        {showMarketChat && (!showTabs || activeTab === 'chat') && (
-          <div
-            role={showTabs ? "tabpanel" : undefined}
-            id={showTabs ? "right-rail-panel-chat" : undefined}
-            aria-labelledby={showTabs ? 'right-rail-tab-chat' : undefined}
-            className="h-full"
-          >
-            <Suspense fallback={<RailPanelSkeleton />}>
-              <MarketChatPanel
-                onClose={onClose}
-                viewportStats={viewportStats}
-                getVisibleFeatures={getVisibleFeatures}
-              />
-            </Suspense>
-          </div>
-        )}
+        <div
+          role={showTabs ? 'tabpanel' : undefined}
+          id={showTabs ? 'right-rail-panel-chat' : undefined}
+          aria-labelledby={showTabs ? 'right-rail-tab-chat' : undefined}
+          aria-hidden={activeTab !== 'chat'}
+          inert={activeTab !== 'chat' || undefined}
+          className={cn(
+            'absolute inset-0 h-full w-full',
+            activeTab !== 'chat' && 'invisible pointer-events-none opacity-0'
+          )}
+        >
+          <Suspense fallback={<RailPanelSkeleton />}>
+            <MarketChatPanel
+              onClose={onClose}
+              viewportStats={viewportStats}
+              getVisibleFeatures={getVisibleFeatures}
+            />
+          </Suspense>
+        </div>
       </div>
     </div>
   );

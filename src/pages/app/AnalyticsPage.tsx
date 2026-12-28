@@ -47,6 +47,7 @@
  */
 import React, { useState, useEffect } from 'react';
 import { useProfile } from '@/contexts/useProfile';
+import { useAgentScratchpadStore } from '@/store/agentScratchpadStore';
 import { downloadBlob } from '@/utils/blobDownload';
 import {
   BarChart,
@@ -1824,10 +1825,12 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
                               {row.lat && row.lng ? (
                                 <button
                                   onClick={() => {
-                                    const event = new CustomEvent('gis:highlight', {
-                                      detail: { lat: row.lat, lng: row.lng, label: row.name }
+                                    useAgentScratchpadStore.getState().dispatchMapAction({
+                                      type: 'highlight',
+                                      lng: Number(row.lng),
+                                      lat: Number(row.lat),
+                                      label: row.name,
                                     });
-                                    window.dispatchEvent(event);
                                     toast({
                                       title: "Locating on Map",
                                       description: `Flying viewport to ${row.name} [${row.lat}, ${row.lng}]. Open Map tab to view.`,

@@ -59,6 +59,7 @@ export interface MapSearchZoneProps {
   showSpatialBuilder: boolean;
   setShowSpatialBuilder: (show: boolean) => void;
   onSpatialFiltersApplied: (filters: any) => void;
+  onEscalateToAgent?: (query: string) => void;
   activeToolName?: string | null;
   children?: React.ReactNode; // Tool parameter strip injected when in tool mode
 }
@@ -67,6 +68,7 @@ export const MapSearchZone: React.FC<MapSearchZoneProps> = ({
   showSpatialBuilder,
   setShowSpatialBuilder,
   onSpatialFiltersApplied,
+  onEscalateToAgent,
   children,
 }) => {
   const activePrimaryTool = useOverlayRegistry((s) => s.activePrimaryTool);
@@ -141,6 +143,7 @@ export const MapSearchZone: React.FC<MapSearchZoneProps> = ({
           <Suspense fallback={null}>
             <SpatialCommandBar
               onFiltersApplied={onSpatialFiltersApplied}
+              onEscalateToAgent={onEscalateToAgent}
               onClose={() => setShowSpatialBuilder(false)}
               className="w-full shadow-2xl"
             />

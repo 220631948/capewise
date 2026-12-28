@@ -520,6 +520,12 @@ import {
   resolveSavedMapParcel,
 } from "@/components/map/workspace/savedMapRestore";
 import { useMapFilters } from "@/hooks/useMapFilters";
+import { useAgentScratchpadStore } from "@/store/agentScratchpadStore";
+import {
+  AGENT_SCRATCHPAD_INTERACTIVE_LAYER_IDS,
+  mapSpatialQueryToMapFilters,
+} from "@/pages/app/map/spatialQueryBridge";
+import type { FeatureCollection as GeoJsonFeatureCollection } from "geojson";
 import { useViewportCadastreHydration } from "@/hooks/useViewportCadastreHydration";
 import {
   MapFilterEngineBridge,
@@ -1217,8 +1223,12 @@ export const MapPage = () => {
     showSpatialBuilder, setShowSpatialBuilder,
     showGisAgent, setShowGisAgent,
     rightRailTab, setRightRailTab,
-    gisAgentState, setGisAgentState,
   } = useGisAgentShell();
+
+  const pendingAgentMapAction = useAgentScratchpadStore((s) => s.pendingMapAction);
+  const scratchpadFeatureCount = useAgentScratchpadStore((s) => s.features.features.length);
+  const isScratchpadVisible = useAgentScratchpadStore((s) => s.isVisible);
+  const mapHoveredEvidenceIdRef = useRef<string | null>(null);
 
   // Listen for open spreadsheet, open geoprocessing, open data hub, and open gis agent custom events
   useEffect(() => {
@@ -2992,53 +3002,55 @@ export const MapPage = () => {
     isLighthouseAudit
   ]);
 
-  // GIS Agent Spatial Event Listeners
+  // Typed Agent Scratchpad Map Actions (replaces legacy window gis:buffer / gis:highlight / gis:layers listeners)
   useEffect(() => {
-    const handleGisBuffer = (e: Event) => {
-      const { lat, lng, radius, label } = (e as CustomEvent).detail;
-      const targetRadius = radius || 500;
-      
-      console.log(`[GIS Map Action] Flying to [${lng}, ${lat}] and drawing ${targetRadius}m buffer: ${label}`);
-      
+    if (!pendingAgentMapAction) return;
+
+    const action = pendingAgentMapAction;
+    useAgentScratchpadStore.getState().clearPendingMapAction();
+
+    if (action.type === 'buffer') {
+      try {
+        assertValidLngLat([action.lng, action.lat], 'agent buffer center');
+      } catch {
+        return;
+      }
+      const targetRadius = action.radiusMeters || 500;
       mapRef.current?.flyTo({
-        center: [lng, lat],
+        center: [action.lng, action.lat],
         zoom: 14.5,
-        duration: 2000
+        duration: 2000,
       });
-      
-      const bufGeojson = getBufferPolygon([lng, lat], targetRadius);
+
+      const bufGeojson = getBufferPolygon([action.lng, action.lat], targetRadius);
       setBufferFeature(bufGeojson);
       setShowBuffer(true);
-      
+
       setTimeout(() => {
         const map = mapRef.current?.getMap();
         if (map && bufGeojson) {
-          const queryBBox = computeAABB(bufGeojson) ?? computeRadiusBBox([lng, lat], targetRadius);
+          const queryBBox = computeAABB(bufGeojson) ?? computeRadiusBBox([action.lng, action.lat], targetRadius);
           const features = queryScopedRenderedFeatures(map, { bbox: queryBBox });
           const results = queryFeaturesInPolygon(bufGeojson, features);
           setBufferResults(results);
         }
       }, 700);
-    };
-
-    const handleGisHighlight = (e: Event) => {
-      const { lat, lng, label } = (e as CustomEvent).detail;
-      console.log(`[GIS Map Action] Highlighting coordinate [${lng}, ${lat}]: ${label}`);
-      
+    } else if (action.type === 'highlight') {
+      try {
+        assertValidLngLat([action.lng, action.lat], 'agent highlight coordinate');
+      } catch {
+        return;
+      }
       mapRef.current?.flyTo({
-        center: [lng, lat],
+        center: [action.lng, action.lat],
         zoom: 15.5,
-        duration: 2000
+        duration: 2000,
       });
-    };
-
-    const handleGisLayers = (e: Event) => {
-      const { layers } = (e as CustomEvent).detail;
-      console.log(`[GIS Map Action] Syncing opacity for targeted layers:`, layers);
-      if (Array.isArray(layers) && layers.length > 0) {
-        setLayerOpacities(prev => {
+    } else if (action.type === 'layers') {
+      if (Array.isArray(action.layers) && action.layers.length > 0) {
+        setLayerOpacities((prev) => {
           const next = { ...prev };
-          layers.forEach(layer => {
+          action.layers.forEach((layer) => {
             const lLow = layer.toLowerCase();
             if (lLow.includes('zoning')) next['Zoning'] = 0.8;
             if (lLow.includes('transit') || lLow.includes('station')) next['Transit Line'] = 0.8;
@@ -3047,27 +3059,23 @@ export const MapPage = () => {
           return next;
         });
       }
-    };
+    }
+  }, [pendingAgentMapAction, setBufferFeature, setBufferResults, setLayerOpacities, setShowBuffer]);
 
+  // Preserve map:activate-layer event handling for cross-overlay layer activation
+  useEffect(() => {
     const handleActivateLayer = (e: Event) => {
       const { layerId } = (e as CustomEvent).detail || {};
       if (layerId && typeof layerId === 'string') {
-        setActiveLayers(prev => Array.from(new Set([...prev, layerId])));
+        setActiveLayers((prev) => Array.from(new Set([...prev, layerId])));
       }
     };
 
-    window.addEventListener('gis:buffer', handleGisBuffer);
-    window.addEventListener('gis:highlight', handleGisHighlight);
-    window.addEventListener('gis:layers', handleGisLayers);
     window.addEventListener('map:activate-layer', handleActivateLayer);
-
     return () => {
-      window.removeEventListener('gis:buffer', handleGisBuffer);
-      window.removeEventListener('gis:highlight', handleGisHighlight);
-      window.removeEventListener('gis:layers', handleGisLayers);
       window.removeEventListener('map:activate-layer', handleActivateLayer);
     };
-  }, [setActiveLayers, setBufferFeature, setBufferResults, setLayerOpacities, setShowBuffer]);
+  }, [setActiveLayers]);
 
   useEffect(() => {
     let featureGeometry = null;
@@ -4012,6 +4020,32 @@ export const MapPage = () => {
       } else {
         hoverStore.setHoveredFeature(null);
       }
+
+      // Bidirectional agent scratchpad hover highlighting
+      const scratchpadHit = Array.isArray(evt.features)
+        ? evt.features.find((f: any) =>
+            typeof f?.layer?.id === 'string' &&
+            f.layer.id.startsWith('agent-scratchpad-')
+          )
+        : undefined;
+      const hoveredEvidenceId =
+        typeof scratchpadHit?.properties?.id === 'string' && scratchpadHit.properties.id.trim()
+          ? scratchpadHit.properties.id.trim()
+          : typeof scratchpadHit?.properties?.evidenceId === 'string' && scratchpadHit.properties.evidenceId.trim()
+            ? scratchpadHit.properties.evidenceId.trim()
+            : null;
+      if (hoveredEvidenceId) {
+        mapHoveredEvidenceIdRef.current = hoveredEvidenceId;
+        if (useAgentScratchpadStore.getState().activeEvidenceId !== hoveredEvidenceId) {
+          useAgentScratchpadStore.getState().setActiveEvidenceId(hoveredEvidenceId);
+        }
+      } else if (mapHoveredEvidenceIdRef.current !== null) {
+        const prevHovered = mapHoveredEvidenceIdRef.current;
+        mapHoveredEvidenceIdRef.current = null;
+        if (useAgentScratchpadStore.getState().activeEvidenceId === prevHovered) {
+          useAgentScratchpadStore.getState().setActiveEvidenceId(null);
+        }
+      }
       mouseMoveRafRef.current = null;
     });
   }, [isHoverInspectActive, drawMode, setMousePos]);
@@ -4051,6 +4085,13 @@ export const MapPage = () => {
       mouseMoveRafRef.current = null;
     }
     useMapHoverStore.getState().clearHover();
+    if (mapHoveredEvidenceIdRef.current !== null) {
+      const prevHovered = mapHoveredEvidenceIdRef.current;
+      mapHoveredEvidenceIdRef.current = null;
+      if (useAgentScratchpadStore.getState().activeEvidenceId === prevHovered) {
+        useAgentScratchpadStore.getState().setActiveEvidenceId(null);
+      }
+    }
   }, []);
   const handleViewportLoad = useCallback(() => { setIsMapLoading(false); setIsMapReady(true); }, [setIsMapLoading, setIsMapReady]);
   const handleViewportIdle = useCallback(() => setIsMapLoading(false), [setIsMapLoading]);
@@ -4110,9 +4151,32 @@ export const MapPage = () => {
       return;
     }
     if (drawMode !== "select") return;
+
+    // Bidirectional agent scratchpad click: focus matching evidence card in UnifiedIntelligenceRail
+    const scratchpadHit = Array.isArray(evt.features)
+      ? evt.features.find((f: any) =>
+          typeof f?.layer?.id === 'string' &&
+          f.layer.id.startsWith('agent-scratchpad-')
+        )
+      : undefined;
+    const clickedEvidenceId =
+      typeof scratchpadHit?.properties?.id === 'string' && scratchpadHit.properties.id.trim()
+        ? scratchpadHit.properties.id.trim()
+        : typeof scratchpadHit?.properties?.evidenceId === 'string' && scratchpadHit.properties.evidenceId.trim()
+          ? scratchpadHit.properties.evidenceId.trim()
+          : null;
+    if (clickedEvidenceId) {
+      mapHoveredEvidenceIdRef.current = null;
+      useAgentScratchpadStore.getState().setActiveEvidenceId(clickedEvidenceId);
+      setRightRailTab('agent');
+      setShowGisAgent(true);
+      setActiveMajorOverlay('gis-agent');
+      return;
+    }
+
     const { lng, lat } = evt.lngLat;
     await fetchParcelAtCoordinates(lng, lat);
-  }, [drawMode, fetchParcelAtCoordinates, isBufferPicking, parametricBuffer, setContextMenu, setIsBufferPicking]);
+  }, [drawMode, fetchParcelAtCoordinates, isBufferPicking, parametricBuffer, setActiveMajorOverlay, setContextMenu, setIsBufferPicking, setRightRailTab, setShowGisAgent]);
 
   // Task-2 perf: DrawControl mounts lazily on first draw-tool activation, i.e.
   // AFTER the click that requested the mode — flush any pending mode (+ its
@@ -4740,7 +4804,7 @@ export const MapPage = () => {
   }, [drawMode, layerPanelOpen, drawerOpen, isBufferPanelOpen, showMarketChat, showGisAgent, setActiveMajorOverlay, setDrawerOpen, setIsBufferPanelOpen, setLayerPanelOpen, setShowGisAgent, setShowMarketChat]);
 
   const handleSpatialFiltersApplied = (filters: any) => {
-    if (filters.withinProject) {
+    if (filters?.withinProject) {
       if (drawings && drawings.length > 0) {
         const polygons = drawings
           .map(d => d.geometry)
@@ -4770,7 +4834,6 @@ export const MapPage = () => {
               }
             }
             setProjectMaskGeoJson(mask);
-            console.log("Spatial project mask applied with geometries:", polygons.length);
           } catch (err) {
             console.warn("Could not compute spatial mask differences: ", err);
             setProjectMaskGeoJson(null);
@@ -4781,37 +4844,123 @@ export const MapPage = () => {
       } else {
         setProjectMaskGeoJson(null);
       }
-    } else {
+    } else if (filters && Object.prototype.hasOwnProperty.call(filters, 'withinProject')) {
       setProjectMaskGeoJson(null);
     }
 
-    if (mapRef.current) {
-        mapRef.current.flyTo({
-           center: [18.4232, -33.918861], // Cape Town center
-           zoom: filters.location ? 14 : 13,
-           duration: 2000
-        });
-        console.log("Applied spatial filters:", filters);
+    const mapped = mapSpatialQueryToMapFilters(filters);
+    if (mapped.hasStructuredFilters) {
+      replaceMapFilters(mapped.filters);
+
+      const mapInstance = mapRef.current?.getMap?.();
+      let matchingFeatures: RenderedFeatureLike[] = [];
+      if (mapInstance) {
+        try {
+          const style = mapInstance.getStyle();
+          const allLayerIds = getAllKnownFilterableLayerIds();
+          const filterableLayerIds = (style?.layers ?? [])
+            .filter((l) => isFilterableMapLayer(l.id, allLayerIds) && Boolean(mapInstance.getLayer(l.id)))
+            .map((l) => l.id);
+
+          if (filterableLayerIds.length > 0) {
+            matchingFeatures = mapInstance.queryRenderedFeatures(undefined, {
+              layers: filterableLayerIds,
+            }) as unknown as RenderedFeatureLike[];
+          }
+        } catch {
+          matchingFeatures = [];
+        }
+      }
+
+      const targetLocations = mapped.locations.length > 0 ? mapped.locations : mapFilters.locations;
+      const { bounds } = computeFilterFitBounds(matchingFeatures, targetLocations);
+      if (mapRef.current) {
+        mapRef.current.fitBounds(bounds, { padding: 48, duration: 1000, maxZoom: 17 });
+      }
+      setShowSpatialBuilder(false);
     }
-    setShowSpatialBuilder(false);
   };
 
-  const triggerGisAgent = async (query: string, phase: number = 1) => {
+  const handleEscalateSpatialQueryToAgent = useCallback((query: string) => {
+    const trimmed = query.trim();
+    if (!trimmed) return;
+    setPendingGisAgentQuery(trimmed);
+    setShowSpatialBuilder(false);
+    setRightRailTab('agent');
+    setShowGisAgent(true);
+    setActiveMajorOverlay('gis-agent');
+    useOverlayRegistry.getState().requestHudExclusiveExpand('gis-agent');
+    window.dispatchEvent(new CustomEvent('capewise:gis-agent:query', { detail: { query: trimmed } }));
+  }, [setPendingGisAgentQuery, setShowSpatialBuilder, setRightRailTab, setShowGisAgent, setActiveMajorOverlay]);
+
+  const handleSaveScratchpadToWorkspace = useCallback(async (fc: GeoJsonFeatureCollection, title: string) => {
+    if (!fc?.features?.length) return;
     try {
-      setGisAgentState({ status: 'processing', phase });
-      const response = await fetch('/api/gisAgent', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ query, userId: profile?.uid, phase })
-      });
-      const data = await response.json();
-      if (data.reportId) {
-        setGisAgentState({ status: 'complete', reportId: data.reportId, phase });
+      const supportedTypes = new Set(['Point', 'LineString', 'Polygon', 'MultiPolygon']);
+      let savedCount = 0;
+
+      for (let idx = 0; idx < fc.features.length; idx += 1) {
+        const feature = fc.features[idx];
+        const geom = feature?.geometry;
+        if (!geom || !supportedTypes.has(geom.type)) continue;
+
+        const props = (feature.properties && typeof feature.properties === 'object' ? feature.properties : {}) as Record<string, unknown>;
+        const toolName = typeof props.toolName === 'string' && props.toolName ? props.toolName : 'Agent Layer';
+        const evidenceRef = typeof props.evidenceId === 'string' && props.evidenceId ? props.evidenceId : (typeof props.id === 'string' ? props.id : undefined);
+        const featureTitle = fc.features.length === 1
+          ? title
+          : `${title} (${idx + 1})`;
+
+        await createDrawing({
+          title: featureTitle,
+          geometryType: geom.type as 'Point' | 'LineString' | 'Polygon' | 'MultiPolygon',
+          geometry: geom,
+          style: {
+            strokeColor: '#0284c7',
+            strokeWidth: 2,
+            fillColor: '#0e98d9',
+            fillOpacity: 0.22,
+          },
+          privacy: 'private',
+          sourceRefs: [toolName, ...(evidenceRef ? [evidenceRef] : [])],
+          parcelId: selectedErf?.id || null,
+          projectId: activeProject?.id || null,
+          provenance: {
+            source: 'Unified Intelligence Rail',
+            provider: toolName,
+            retrievedAt: new Date().toISOString(),
+            crs: 'EPSG:4326',
+          },
+        });
+        savedCount += 1;
       }
-    } catch (e) {
-      setGisAgentState({ status: 'error', error: 'Failed to start GIS agent' });
+
+      if (savedCount === 0) {
+        toast({
+          title: 'No Supported Geometry to Save',
+          description: 'The scratchpad contains no point, line, or polygon geometries that can be saved to workspace drawings.',
+          variant: 'destructive',
+        });
+        return;
+      }
+
+      if (!activeLayers.includes('user_drawings')) {
+        setActiveLayers((prev) => (prev.includes('user_drawings') ? prev : [...prev, 'user_drawings']));
+      }
+
+      toast({
+        title: 'Saved to Workspace',
+        description: `Persisted ${savedCount} agent ${savedCount === 1 ? 'feature' : 'features'} to ${activeProject?.title ? `"${activeProject.title}"` : 'workspace drawings'}.`,
+      });
+    } catch (err: any) {
+      console.error('Failed to save agent scratchpad to workspace:', err);
+      toast({
+        title: 'Save to Workspace Failed',
+        description: err?.message || 'Could not persist agent features to workspace drawings.',
+        variant: 'destructive',
+      });
     }
-  };
+  }, [createDrawing, selectedErf?.id, activeProject?.id, activeProject?.title, activeLayers, setActiveLayers, toast]);
 
   const handleZoomToFitFilters = useCallback(() => {
     const mapInstance = mapRef.current?.getMap?.();
@@ -4941,10 +5090,13 @@ export const MapPage = () => {
       ...ALL_SOURCES.filter(s => activeLayers.includes(s.id))
         .flatMap(s => s.mapLibreLayers.map(l => l.id)),
       "drawing-annotation-images",
+      ...(isScratchpadVisible && scratchpadFeatureCount > 0
+        ? [...AGENT_SCRATCHPAD_INTERACTIVE_LAYER_IDS]
+        : []),
       ...(showSuburbScan ? ["suburb-anomaly-fill", "suburb-anomaly-symbol"] : [])
     ];
     return candidateIds.filter(id => Boolean(map.getLayer(id)));
-  }, [activeLayers, isMapReady, showSuburbScan]);
+  }, [activeLayers, isMapReady, showSuburbScan, isScratchpadVisible, scratchpadFeatureCount]);
 
   const terrainSpecification = useMemo(
     () => ((showHillshade || is3DMap) ? { source: 'aws-terrarium', exaggeration: 1.5 } : undefined),
@@ -5059,15 +5211,9 @@ export const MapPage = () => {
 
   const handleRightRailTabChange = useCallback((tab: RightRailTab) => {
     setRightRailTab(tab);
-    if (tab === 'agent') {
-      setShowGisAgent(true);
-      setShowMarketChat(false);
-      setActiveMajorOverlay('gis-agent');
-    } else {
-      setShowMarketChat(true);
-      setShowGisAgent(false);
-      setActiveMajorOverlay('market-chat');
-    }
+    setShowGisAgent(true);
+    setShowMarketChat(true);
+    setActiveMajorOverlay(tab === 'agent' ? 'gis-agent' : 'market-chat');
   }, [setRightRailTab, setShowGisAgent, setShowMarketChat, setActiveMajorOverlay]);
 
   const handleCloseRightRail = useCallback(() => {
@@ -5514,6 +5660,7 @@ export const MapPage = () => {
                 showSpatialBuilder={showSpatialBuilder}
                 setShowSpatialBuilder={setShowSpatialBuilder}
                 onSpatialFiltersApplied={handleSpatialFiltersApplied}
+                onEscalateToAgent={handleEscalateSpatialQueryToAgent}
               />
 
               {/* Top-Right Workbench Action Bar (Unified Export Hub, Right-Rail Toggle, Utilities) */}
@@ -7489,11 +7636,10 @@ export const MapPage = () => {
              )}
 
               {/* === Unified Right Context Rail (GIS Agent + Market Chat) === */}
-              {/* PERF-005 WP-2: mounted only while the rail is visible. MapRightRail already
-                  returns null when hidden and keeps no internal state of its own (its tab and
-                  visibility are props), so gating the mount changes nothing observable — it
-                  just stops the rail chunk being requested during the first paint. */}
-              {((showGisAgent && activeMajorOverlay === 'gis-agent') || (showMarketChat && activeMajorOverlay === 'market-chat')) && (
+              {/* PERF-005 WP-2: mounted only while the rail is visible so the rail chunk is
+                  deferred off initial paint. Once open, both panels stay mounted inside
+                  MapRightRail across tab switches to preserve active streams and chat state. */}
+              {((showGisAgent || showMarketChat) && (activeMajorOverlay === 'gis-agent' || activeMajorOverlay === 'market-chat')) && (
               <Suspense
                 fallback={
                   <div
@@ -7507,14 +7653,15 @@ export const MapPage = () => {
               <MapRightRail
                 activeTab={rightRailTab}
                 onTabChange={handleRightRailTabChange}
-                showGisAgent={showGisAgent && activeMajorOverlay === 'gis-agent'}
-                showMarketChat={showMarketChat && activeMajorOverlay === 'market-chat'}
+                showGisAgent={showGisAgent || showMarketChat}
+                showMarketChat={showMarketChat || showGisAgent}
                 onClose={handleCloseRightRail}
                 initialQuery={pendingGisAgentQuery || undefined}
                 viewportCenter={rightRailViewportCenter}
                 activeLayers={activeLayers}
                 viewportStats={rightRailViewportStats}
                 getVisibleFeatures={handleGetVisibleFeatures}
+                onSaveToWorkspace={handleSaveScratchpadToWorkspace}
               />
               </Suspense>
               )}

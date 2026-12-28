@@ -53,6 +53,10 @@
  *     submission with fresh runId minting, session_status handling, dedicated
  *     Resume Stream recovery with viewport fallback, and server-side cancel
  *     propagation via POST /api/agent/stream/cancel.
+ *   - 2026-12-28: Stamped deterministic evidence.id / stepId onto scratchpad
+ *     feature.properties.id for bidirectional map highlighting, replaced fixed
+ *     positioning with relative h-full w-full containment for MapRightRail, and
+ *     added embeddedInRail prop for tab-persistent hosting.
  *
  * AI AGENT NOTES:
  *   - Always use surface-* tokens (surface-50, surface-200, surface-800, etc.)
@@ -90,6 +94,7 @@ import { InlineAlert } from '@/components/ui/InlineAlert';
 import { cn } from '@/lib/utils';
 import { useAgentScratchpadStore } from '@/store/agentScratchpadStore';
 import { useOverlayRegistry } from '@/store/overlayRegistryStore';
+import { stampScratchpadFeatures } from '@/pages/app/map/spatialQueryBridge';
 import type { Feature, FeatureCollection } from 'geojson';
 import type { AgentPlan, AgentStreamEvent, EvidenceItem } from '@/agent-core/types';
 
@@ -97,8 +102,10 @@ interface UnifiedIntelligenceRailProps {
   isOpen: boolean;
   onClose: () => void;
   viewportCenter?: [number, number]; // [lng, lat]
-  onSaveToWorkspace?: (features: FeatureCollection, title: string) => void;
+  onSaveToWorkspace?: (features: FeatureCollection, title: string) => void | Promise<void>;
   initialQuery?: string;
+  /** True when hosted inside MapRightRail so tab switches do not fight over activeMajorOverlay. */
+  embeddedInRail?: boolean;
 }
 
 interface UiStep {
@@ -151,6 +158,7 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
   viewportCenter,
   onSaveToWorkspace,
   initialQuery,
+  embeddedInRail = false,
 }) => {
   const [query, setQuery] = useState(initialQuery || '');
   const [runStatus, setRunStatus] = useState<RunStatus>('idle');
@@ -171,6 +179,8 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
   const resumeQueryRef = useRef<string | null>(null);
   const resumeViewportCenterRef = useRef<[number, number] | undefined>(undefined);
   const collectedFeaturesRef = useRef<Feature[]>([]);
+  const stepEvidenceIdMapRef = useRef<Map<string, string>>(new Map());
+  const evidenceCardRefs = useRef<Map<string, HTMLDivElement>>(new Map());
   const runGenerationRef = useRef(0);
   const [expandedSections, setExpandedSections] = useState<Record<string, boolean>>({
     steps: true,
@@ -215,6 +225,7 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
   const hasClaimedRef = useRef(false);
 
   useEffect(() => {
+    if (embeddedInRail) return;
     if (isOpen) {
       setActiveMajorOverlay('gis-agent');
       hasClaimedRef.current = true;
@@ -230,13 +241,22 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
       }
       hasClaimedRef.current = false;
     };
-  }, [isOpen, setActiveMajorOverlay]);
+  }, [embeddedInRail, isOpen, setActiveMajorOverlay]);
 
   useEffect(() => {
+    if (embeddedInRail) return;
     if (isOpen && hasClaimedRef.current && activeMajorOverlay !== 'gis-agent') {
       onClose();
     }
-  }, [isOpen, activeMajorOverlay, onClose]);
+  }, [embeddedInRail, isOpen, activeMajorOverlay, onClose]);
+
+  useEffect(() => {
+    if (!activeEvidenceId) return;
+    const cardEl = evidenceCardRefs.current.get(activeEvidenceId);
+    if (cardEl && typeof cardEl.scrollIntoView === 'function') {
+      cardEl.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    }
+  }, [activeEvidenceId]);
 
   useEffect(() => {
     return () => {
@@ -307,6 +327,7 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
         setFinalAnswer(null);
         clearScratchpad();
         collectedFeaturesRef.current = [];
+        stepEvidenceIdMapRef.current.clear();
         resumeRunIdRef.current = crypto.randomUUID();
         lastEventIdRef.current = -1;
         resumeQueryRef.current = trimmed;
@@ -414,16 +435,27 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
                 );
 
                 // Extract any GeoJSON features from tool results into scratchpad
+                // and stamp deterministic evidence.id (or stepId fallback) onto
+                // feature.properties.id so AgentScratchpadLayers highlights match.
                 if (event.result?.content) {
+                  const stepEvidenceId =
+                    event.result.evidence?.[0]?.id ??
+                    stepEvidenceIdMapRef.current.get(event.stepId) ??
+                    event.stepId;
+                  if (event.result.evidence?.[0]?.id && !stepEvidenceIdMapRef.current.has(event.stepId)) {
+                    stepEvidenceIdMapRef.current.set(event.stepId, event.result.evidence[0].id);
+                  }
+
+                  const rawStepFeatures: Feature[] = [];
                   for (const c of event.result.content) {
                     if (c.type === 'json' && c.data && typeof c.data === 'object') {
                       const data = c.data as Record<string, unknown>;
                       if (data.type === 'FeatureCollection' && Array.isArray(data.features)) {
-                        collectedFeaturesRef.current.push(...(data.features as Feature[]));
+                        rawStepFeatures.push(...(data.features as Feature[]));
                       } else if (data.type === 'Feature' && data.geometry) {
-                        collectedFeaturesRef.current.push(data as unknown as Feature);
+                        rawStepFeatures.push(data as unknown as Feature);
                       } else if (data.geometry && typeof data.geometry === 'object') {
-                        collectedFeaturesRef.current.push({
+                        rawStepFeatures.push({
                           type: 'Feature',
                           geometry: data.geometry as Feature['geometry'],
                           properties: {
@@ -434,6 +466,16 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
                       }
                     }
                   }
+
+                  if (rawStepFeatures.length > 0) {
+                    const stamped = stampScratchpadFeatures(rawStepFeatures, {
+                      evidenceId: stepEvidenceId,
+                      stepId: event.stepId,
+                      toolName: event.toolName,
+                    });
+                    collectedFeaturesRef.current.push(...stamped);
+                  }
+
                   if (collectedFeaturesRef.current.length > 0) {
                     setScratchpadFeatures({
                       type: 'FeatureCollection',
@@ -442,6 +484,35 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
                   }
                 }
               } else if (event.type === 'evidence_captured') {
+                if (!stepEvidenceIdMapRef.current.has(event.stepId)) {
+                  stepEvidenceIdMapRef.current.set(event.stepId, event.evidence.id);
+                }
+
+                // If step_complete arrived before evidence_captured, retroactively
+                // link any features stamped with stepId to the captured evidence.id.
+                let patchedFeatures = false;
+                collectedFeaturesRef.current = collectedFeaturesRef.current.map((feat) => {
+                  const props = feat.properties && typeof feat.properties === 'object' ? feat.properties : {};
+                  if (props.stepId === event.stepId && props.id === event.stepId) {
+                    patchedFeatures = true;
+                    return {
+                      ...feat,
+                      properties: {
+                        ...props,
+                        id: event.evidence.id,
+                        evidenceId: event.evidence.id,
+                      },
+                    };
+                  }
+                  return feat;
+                });
+                if (patchedFeatures && collectedFeaturesRef.current.length > 0) {
+                  setScratchpadFeatures({
+                    type: 'FeatureCollection',
+                    features: [...collectedFeaturesRef.current],
+                  });
+                }
+
                 setEvidenceList((prev) => {
                   if (prev.find((e) => e.id === event.evidence.id)) return prev;
                   return [...prev, event.evidence];
@@ -546,9 +617,9 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
       aria-label="Unified Intelligence Rail"
       data-run-status={runStatus}
       className={cn(
-        'fixed top-16 right-0 z-40 w-full sm:w-[460px] md:w-[500px] h-[calc(100vh-4rem)]',
-        'bg-surface-50/95 backdrop-blur-md border-l border-surface-200',
-        'shadow-2xl flex flex-col transition-all duration-300 pointer-events-auto select-text animate-in slide-in-from-right'
+        'relative h-full w-full',
+        'bg-surface-50/95 backdrop-blur-md',
+        'flex flex-col overflow-hidden pointer-events-auto select-text'
       )}
     >
       {/* Header */}
@@ -742,6 +813,14 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
                   return (
                     <div
                       key={item.id}
+                      data-evidence-id={item.id}
+                      ref={(el) => {
+                        if (el) {
+                          evidenceCardRefs.current.set(item.id, el);
+                        } else {
+                          evidenceCardRefs.current.delete(item.id);
+                        }
+                      }}
                       onMouseEnter={() => setActiveEvidenceId(item.id)}
                       onMouseLeave={() => setActiveEvidenceId(null)}
                       className={cn(

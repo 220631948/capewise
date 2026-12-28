@@ -39,6 +39,8 @@
  *   - Inline `@keyframes shake` and `.animate-shake` styles are defined
  *     within the component.
  *   - `withinProject` defaults to false and is merged only on submit.
+ *   - 2026-12-28: Added `onEscalateToAgent` for routing analytical/multi-step
+ *     GIS queries directly into UnifiedIntelligenceRail over /api/agent/stream.
  *
  * AI AGENT NOTES:
  *   - `parseSpatialQuery` output is applied to the map's filter state by
@@ -47,21 +49,24 @@
  */
 
 import React, { useState } from 'react';
-import { Sparkles, Loader2, AlertCircle, Target, X } from 'lucide-react';
+import { Sparkles, Loader2, AlertCircle, Target, X, Bot } from 'lucide-react';
 import { geminiService, SpatialQueryFilters } from '@/services/geminiService';
 import { Input } from '@/components/ui/Input';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/Button';
 import { useWorkspace } from '@/contexts/WorkspaceContext';
+import { isAnalyticalSpatialQuery } from '@/pages/app/map/spatialQueryBridge';
 
 interface SpatialCommandBarProps {
   onFiltersApplied: (filters: SpatialQueryFilters) => void;
+  onEscalateToAgent?: (query: string) => void;
   onClose?: () => void;
   className?: string;
 }
 
 export const SpatialCommandBar: React.FC<SpatialCommandBarProps> = ({
   onFiltersApplied,
+  onEscalateToAgent,
   onClose,
   className
 }) => {
@@ -81,22 +86,40 @@ export const SpatialCommandBar: React.FC<SpatialCommandBarProps> = ({
 
   const handleSubmit = async (e: React.SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
-    if (!query.trim() || isProcessing) return;
+    const trimmed = query.trim();
+    if (!trimmed || isProcessing) return;
+
+    // Route analytical or multi-step GIS queries directly into UnifiedIntelligenceRail
+    // over /api/agent/stream instead of trying to coerce them into simple parcel filters.
+    if (onEscalateToAgent && isAnalyticalSpatialQuery(trimmed)) {
+      onEscalateToAgent(trimmed);
+      setQuery('');
+      setError(null);
+      return;
+    }
 
     setIsProcessing(true);
     setError(null);
     try {
-      const filters = await geminiService.parseSpatialQuery(query);
+      const filters = await geminiService.parseSpatialQuery(trimmed);
       if (filters && Object.keys(filters).length > 0) {
         onFiltersApplied({ ...filters, withinProject: maskToProject });
+        setQuery('');
+      } else if (onEscalateToAgent) {
+        onEscalateToAgent(trimmed);
         setQuery('');
       } else {
         setError("Could not extract mapping filters from query.");
         triggerShake();
       }
-    } catch (e) {
-      setError("Failed to parse spatial query.");
-      triggerShake();
+    } catch {
+      if (onEscalateToAgent) {
+        onEscalateToAgent(trimmed);
+        setQuery('');
+      } else {
+        setError("Failed to parse spatial query.");
+        triggerShake();
+      }
     } finally {
       setIsProcessing(false);
     }
@@ -131,10 +154,30 @@ export const SpatialCommandBar: React.FC<SpatialCommandBarProps> = ({
              type="submit" 
              size="sm" 
              disabled={!query.trim() || isProcessing}
-             className="rounded-full bg-primary-600 hover:bg-primary-700 text-white font-semibold transition-all px-6 h-10"
+             className="rounded-full bg-primary-600 hover:bg-primary-700 text-surface-50 font-semibold transition-all px-5 h-10 shrink-0"
            >
              Query AI
            </Button>
+           {onEscalateToAgent && (
+             <Button
+               type="button"
+               size="sm"
+               variant="outline"
+               disabled={!query.trim() || isProcessing}
+               onClick={() => {
+                 const trimmed = query.trim();
+                 if (!trimmed) return;
+                 onEscalateToAgent(trimmed);
+                 setQuery('');
+                 setError(null);
+               }}
+               title="Run multi-step spatial analysis in GIS Agent"
+               className="rounded-full border-primary-500/30 bg-primary-500/10 hover:bg-primary-500/20 text-primary-700 dark:text-primary-300 font-semibold px-3.5 h-10 shrink-0 flex items-center gap-1.5"
+             >
+               <Bot className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+               <span className="hidden sm:inline">GIS Agent</span>
+             </Button>
+           )}
            {onClose && (
              <button
                type="button"

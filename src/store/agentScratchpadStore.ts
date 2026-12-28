@@ -34,21 +34,43 @@
  * CHANGE NOTES:
  *   - 2026-09-07: Initial implementation per Decision A3 of the architectural
  *     interview for isolated, non-destructive agent spatial overlays.
+ *   - 2026-12-28: Added typed AgentMapAction queue (buffer, highlight, layers)
+ *     to replace legacy window gis:buffer / gis:highlight / gis:layers events.
  *
  * AI AGENT NOTES:
  *   - All coordinates in features MUST be standard EPSG:4326 [lng, lat].
- *   - Always preserve feature.properties with evidenceId and toolName.
+ *   - Always preserve feature.properties with id, evidenceId, and toolName.
  * ============================================================
  */
 
 import { create } from 'zustand';
 import type { Feature, FeatureCollection } from 'geojson';
 
+export type AgentMapAction =
+  | {
+      type: 'buffer';
+      lng: number;
+      lat: number;
+      radiusMeters?: number;
+      label?: string;
+    }
+  | {
+      type: 'highlight';
+      lng: number;
+      lat: number;
+      label?: string;
+    }
+  | {
+      type: 'layers';
+      layers: string[];
+    };
+
 export interface AgentScratchpadState {
   features: FeatureCollection;
   activeEvidenceId: string | null;
   isVisible: boolean;
   querySummary: string | null;
+  pendingMapAction: AgentMapAction | null;
 
   setFeatures: (fc: FeatureCollection, querySummary?: string) => void;
   addFeature: (feature: Feature) => void;
@@ -56,6 +78,8 @@ export interface AgentScratchpadState {
   setActiveEvidenceId: (id: string | null) => void;
   setIsVisible: (visible: boolean) => void;
   toggleVisibility: () => void;
+  dispatchMapAction: (action: AgentMapAction) => void;
+  clearPendingMapAction: () => void;
 }
 
 const EMPTY_COLLECTION: FeatureCollection = {
@@ -68,6 +92,7 @@ export const useAgentScratchpadStore = create<AgentScratchpadState>((set) => ({
   activeEvidenceId: null,
   isVisible: true,
   querySummary: null,
+  pendingMapAction: null,
 
   setFeatures: (fc, querySummary) =>
     set({
@@ -97,4 +122,8 @@ export const useAgentScratchpadStore = create<AgentScratchpadState>((set) => ({
   setIsVisible: (visible) => set({ isVisible: visible }),
 
   toggleVisibility: () => set((state) => ({ isVisible: !state.isVisible })),
+
+  dispatchMapAction: (action) => set({ pendingMapAction: action }),
+
+  clearPendingMapAction: () => set({ pendingMapAction: null }),
 }));
