@@ -420,7 +420,7 @@ export const SpatialDiagnosticsOverlay: React.FC<SpatialDiagnosticsOverlayProps>
   return (
     <div
       id="spatial-diagnostics-hud-panel"
-      className="absolute top-16 right-4 z-[var(--z-drawer,50)] w-80 max-h-[480px] flex flex-col rounded-2xl bg-elevated/90 backdrop-blur-md border border-border-default/70 shadow-2xl p-4 overflow-hidden text-xs font-sans text-fg-secondary select-none animate-fade-in pointer-events-auto"
+      className="absolute top-16 right-4 z-[var(--z-drawer,50)] w-80 max-h-[480px] flex flex-col rounded-2xl bg-elevated/90 backdrop-blur-md border border-border-default/70 shadow-2xl p-4 overflow-hidden text-xs font-sans text-fg-secondary select-none motion-enter-fade pointer-events-auto"
     >
       {/* Header */}
       <div className="flex items-center justify-between pb-2 shrink-0 border-b border-border-default/70">

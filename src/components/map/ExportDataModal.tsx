@@ -361,7 +361,7 @@ export const ExportDataModal: React.FC<ExportDataModalProps> = ({
         {/* Content */}
         <div className="p-6 space-y-5 overflow-y-auto flex-1">
           {successMsg && (
-            <div className="bg-state-success-bg border border-state-success-border text-state-success text-xs rounded-2xl p-4 flex gap-3 items-start animate-in slide-in-from-top-2">
+            <div className="bg-state-success-bg border border-state-success-border text-state-success text-xs rounded-2xl p-4 flex gap-3 items-start motion-enter-down">
               <CheckCircle2 className="h-4 w-4 text-state-success shrink-0 mt-0.5" aria-hidden="true" />
               <div>
                 <p className="font-bold">System Export Generated</p>

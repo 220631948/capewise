@@ -452,7 +452,7 @@ export const SectionalUnitsTab: React.FC<SectionalUnitsTabProps> = ({
     if (!unit) return null;
     const rates = coctFY2025(Number(unit.valuationZar ?? 0), feature.zoning ?? 'SR1');
     return (
-      <section className="rounded-xl border border-border-default/80 bg-elevated/90 p-4 shadow-sm animate-in fade-in">
+      <section className="rounded-xl border border-border-default/80 bg-elevated/90 p-4 shadow-sm">
         <div className="flex items-center justify-between mb-3">
           <button
             type="button"
@@ -538,7 +538,7 @@ export const SectionalUnitsTab: React.FC<SectionalUnitsTabProps> = ({
   );
 
   return scheme ? (
-    <div className={cn("flex flex-col gap-4 animate-in fade-in", className)}>
+    <div className={cn("flex flex-col gap-4", className)}>
       {rosterOrDetail}
     </div>
   ) : null;

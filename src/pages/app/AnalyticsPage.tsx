@@ -1641,7 +1641,7 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
           </TabsContent>
 
           <TabsContent value="bigquery" className="mt-0">
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 animate-in fade-in duration-300">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
             {/* Left Sidebar - Templates */}
             <div className="lg:col-span-4 space-y-4">
               <div className="bg-surface-50 border border-surface-200 rounded-xl p-5 shadow-sm space-y-4">
@@ -1854,7 +1854,7 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
           </TabsContent>
 
           <TabsContent value="python" className="mt-0">
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 animate-in fade-in duration-300">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
             {/* Left Sidebar - Configurations & Downloads */}
             <div className="lg:col-span-4 space-y-4">
               <div className="bg-surface-50 border border-surface-200 rounded-xl p-5 shadow-sm space-y-4">
@@ -2050,7 +2050,7 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
                         Select <strong>"Trigger Sandbox Dry-Run"</strong> to simulate the execution of this python script in real-time.
                       </div>
                     ) : (
-                      <div className="space-y-1 animate-in fade-in duration-200">
+                      <div className="space-y-1">
                         {terminalLogs.map((log, idx) => {
                           let color = "text-surface-300";
                           if (log.startsWith("[SUCCESS]")) color = "text-state-success font-bold";

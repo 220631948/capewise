@@ -1879,7 +1879,7 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
           </div>
           <div className="mt-4 pt-3 border-t border-surface-100 space-y-3">
             {actionSuccess.meet && (
-              <div className="p-2 bg-state-success-bg text-state-success text-xs rounded border border-state-success-border space-y-1.5 animate-in slide-in-from-top-1">
+              <div className="p-2 bg-state-success-bg text-state-success text-xs rounded border border-state-success-border space-y-1.5 motion-enter-down">
                 <p className="font-bold">Virtual Workspace Room Created</p>
                 <div className="flex items-center justify-between gap-2 p-1.5 bg-surface-50 border border-state-success/25 rounded-lg">
                   <span className="font-mono text-[10px] text-surface-900 select-all font-bold">{createdMeet?.code}</span>
