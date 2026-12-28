@@ -402,13 +402,14 @@ import {
 import { useLayerSymbologyStore } from "@/store/layerSymbologyStore";
 import { useMapHoverStore } from "@/store/mapHoverStore";
 import { ParcelHoverHighlightLayer } from "@/components/map/ParcelHoverHighlightLayer";
+import { useMassingStore } from "@/store/massingStore";
+import { Parcel3DMassingLayer } from "@/components/map/Parcel3DMassingLayer";
 import { exceedsCameraDriftThreshold, reconcileCameraViewState } from "./map/cameraDriftGuard";
 import { useScenarioEngine } from "@/hooks/useScenarioEngine";
 import { useEnvironmentalContext } from "@/contexts/EnvironmentalContext";
 import { MAX_COMPARE_ITEMS, useCompareState } from "@/contexts/CompareContext";
 import { useDestructiveAction } from "@/contexts/DestructiveActionContext";
 import type { AssembledParcel, BulkScenario } from "@/types/siteAssembly";
-import { mergeParcelGeometries } from "@/services/siteAssemblyService";
 
 import { useOSINTVerification } from "@/hooks/useOSINTVerification";
 import { useImportedGeoJsonLayers } from "@/hooks/useImportedGeoJsonLayers";
@@ -424,7 +425,6 @@ import type { RecentActivity } from "@/components/map/RecentActivityUtils";
 import type { RightDetailDrawerTab } from "@/components/map/RightDetailDrawer";
 import type { RightRailTab } from "@/components/map/rail/MapRightRail";
 import {
-  createZoningEnvelopeFeature,
   get3DMassingCameraConfig,
   get2DOverviewCameraConfig,
 } from "@/services/ZoningEnvelopeMassingService";
@@ -1537,6 +1537,7 @@ export const MapPage = () => {
       const customEvent = e as CustomEvent<{ applySetbacks: boolean }>;
       if (typeof customEvent.detail?.applySetbacks === 'boolean') {
         setIs3dSetbacksActive(customEvent.detail.applySetbacks);
+        useMassingStore.getState().setApplySetbacks(customEvent.detail.applySetbacks);
       }
     };
     window.addEventListener('capewise:3d-envelope-setbacks-toggle', handleSetbacksToggle);
@@ -1896,56 +1897,65 @@ export const MapPage = () => {
     setEnvelopeScenario(scenario);
   }, [setEnvelopeScenario, setIs3dEnvelopeActive]);
 
-  const parcel3dMassingEnvelopeGeoJson = useMemo(() => {
-    const isMassingTabActive = drawerOpen && rightDrawerTab === 'massing3d';
-    if (!isMassingTabActive && !is3dEnvelopeActive && !is3DMap) return null;
+  // Sync selected parcel ID to shared massing store imperatively (never subscribes MapPage)
+  const selectedMassingParcelId =
+    selectedErf?.id != null
+      ? String(selectedErf.id)
+      : selectedErf?.erfNumber != null
+      ? String(selectedErf.erfNumber)
+      : null;
 
-    // 1. Primary path: Single selected parcel
-    if (selectedErf?.geometry) {
-      try {
-        const featAny = selectedErf as Record<string, any>;
-        const rawArea = selectedErf.areaSqm || featAny?.['SHAPE.STArea()'] || featAny?.extentSqm || 500;
-        const envelopeFeat = createZoningEnvelopeFeature({
-          id: selectedErf.id,
-          erfNumber: selectedErf.erfNumber,
-          areaSqm: Number(rawArea) > 0 ? Number(rawArea) : 500,
-          zoning: selectedErf.zoning || 'SR1',
-          geometry: selectedErf.geometry,
-          applySetbacks: is3dSetbacksActive
-        });
-        return {
-          type: "FeatureCollection" as const,
-          features: [envelopeFeat]
-        };
-      } catch (err) {
-        console.warn('[MapPage] Error generating 3D massing envelope for selected parcel:', err);
-      }
-    }
+  useEffect(() => {
+    useMassingStore.getState().syncParcelId(selectedMassingParcelId);
+    setIs3dSetbacksActive(false);
+  }, [selectedMassingParcelId, setIs3dSetbacksActive]);
 
-    // 2. Multi-parcel assembly path
-    if (assembledParcels.length > 0) {
-      const { mergedGeometry, combinedAreaSqm } = mergeParcelGeometries(assembledParcels);
-      if (mergedGeometry) {
-        try {
-          const envelopeFeat = createZoningEnvelopeFeature({
-            id: 'assembled-site',
-            areaSqm: combinedAreaSqm,
-            zoning: envelopeScenario?.zoningCode || assembledParcels[0]?.currentZoning || 'SR1',
-            geometry: mergedGeometry.geometry,
-            applySetbacks: is3dSetbacksActive
-          });
-          return {
-            type: "FeatureCollection" as const,
-            features: [envelopeFeat]
-          };
-        } catch (err) {
-          console.warn('[MapPage] Error generating 3D massing envelope for assembled parcels:', err);
+  const is3dMassingVisibleByMapState = Boolean(
+    (drawerOpen && rightDrawerTab === 'massing3d') || is3dEnvelopeActive || is3DMap
+  );
+
+  const handleAutoActivate3DMassing = useCallback(() => {
+    setIs3dEnvelopeActive(true);
+    const mapInstance = mapRef.current;
+    const currentSelectedErf = selectedErfSyncRef.current;
+    if (!mapInstance) return;
+
+    try {
+      const currentPitch = typeof mapInstance.getPitch === 'function' ? mapInstance.getPitch() : 0;
+      if (currentPitch >= 15) return;
+
+      let centerLng: number | undefined;
+      let centerLat: number | undefined;
+
+      if (currentSelectedErf?.center) {
+        if (Array.isArray(currentSelectedErf.center)) {
+          centerLng = currentSelectedErf.center[0];
+          centerLat = currentSelectedErf.center[1];
+        } else {
+          centerLng = (currentSelectedErf.center as any).lng;
+          centerLat = (currentSelectedErf.center as any).lat;
         }
+      } else if (currentSelectedErf?.geometry) {
+        const centroid = turf.centroid(currentSelectedErf.geometry as any);
+        centerLng = centroid.geometry.coordinates[0];
+        centerLat = centroid.geometry.coordinates[1];
       }
-    }
 
-    return null;
-  }, [drawerOpen, rightDrawerTab, is3dEnvelopeActive, is3dSetbacksActive, is3DMap, selectedErf, assembledParcels, envelopeScenario]);
+      const cameraConfig =
+        typeof centerLng === 'number' && typeof centerLat === 'number' && !isNaN(centerLng) && !isNaN(centerLat)
+          ? get3DMassingCameraConfig([centerLng, centerLat])
+          : get3DMassingCameraConfig();
+
+      mapInstance.easeTo({
+        pitch: cameraConfig.pitch,
+        bearing: cameraConfig.bearing,
+        ...(cameraConfig.center ? { center: cameraConfig.center } : {}),
+        duration: cameraConfig.duration,
+      });
+    } catch {
+      // Safeguard against mock or unready map instances
+    }
+  }, [setIs3dEnvelopeActive]);
 
   const {
     liveMeasurement, setLiveMeasurement,
@@ -6498,30 +6508,17 @@ export const MapPage = () => {
           </Source>
         )}
 
-        {/* 3D Massing & Statutory Zoning Envelope Fill-Extrusion Layer */}
-        {parcel3dMassingEnvelopeGeoJson && (
-          <Source id="capewise-zoning-envelope-src" type="geojson" data={parcel3dMassingEnvelopeGeoJson}>
-            <Layer
-              id="capewise-zoning-envelope-extrusion"
-              type="fill-extrusion"
-              paint={{
-                'fill-extrusion-color': ['get', 'color'],
-                'fill-extrusion-height': ['get', 'height'],
-                'fill-extrusion-base': ['get', 'baseHeight'],
-                'fill-extrusion-opacity': 0.45
-              }}
-            />
-            <Layer
-              id="capewise-zoning-envelope-outline"
-              type="line"
-              paint={{
-                'line-color': '#0284c7',
-                'line-width': 2.5,
-                'line-opacity': 0.9
-              }}
-            />
-          </Source>
-        )}
+        {/* 3D Massing & Statutory Zoning Envelope Fill-Extrusion + Solar Shadow Layer (scoped Zustand subscriber) */}
+        <Parcel3DMassingLayer
+          SourceComponent={Source}
+          LayerComponent={Layer}
+          selectedErf={selectedErf}
+          assembledParcels={assembledParcels}
+          envelopeScenario={envelopeScenario}
+          isVisibleByMapState={is3dMassingVisibleByMapState}
+          legacyApplySetbacks={is3dSetbacksActive}
+          onAutoActivate3D={handleAutoActivate3DMassing}
+        />
 
         {activeLayers.includes('infrastructure_overlay') && (
           <Source id="infrastructure-src" type="geojson" data={{

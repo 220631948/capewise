@@ -56,6 +56,9 @@
 import type { Feature, Polygon, MultiPolygon } from 'geojson';
 import buffer from '@turf/buffer';
 import area from '@turf/area';
+import centroid from '@turf/centroid';
+import destination from '@turf/destination';
+import { point as turfPoint } from '@turf/helpers';
 import { DevelopmentRightsService } from './planning/DevelopmentRightsService';
 
 // ============================================================================
@@ -147,11 +150,33 @@ export interface StatutoryBulkEnvelope {
   statutoryDisclaimer: string;
 }
 
+export interface SolarPositionSummary {
+  solarAltitudeDeg: number;
+  sunAzimuthDeg: number;
+  shadowBearingDeg: number;
+  shadowLengthMultiplier: number;
+  shadowDirection: 'South' | 'South-West' | 'South-East';
+}
+
+export interface SolarShadowFeatureProperties {
+  id: string;
+  heightMeters: number;
+  solarHour: number;
+  solarMonth: number;
+  solarAltitudeDeg: number;
+  shadowBearingDeg: number;
+  shadowLengthMeters: number;
+  shadowDirection: 'South' | 'South-West' | 'South-East';
+}
+
+export type SolarShadowFeature = Feature<Polygon, SolarShadowFeatureProperties>;
+
 export interface ZoningEnvelopeFeatureProperties extends StatutoryBulkEnvelope {
   id: string;
   erfNumber?: string;
   height: number; // MapLibre fill-extrusion-height
   baseHeight: number; // MapLibre fill-extrusion-base
+  heightOption?: 'wallPlate' | 'roof';
   color: string; // MapLibre fill-extrusion-color (#0e98d9)
   opacity: number; // MapLibre fill-extrusion-opacity (~0.45)
   edgeColor: string; // Line edge highlight color
@@ -164,9 +189,13 @@ export interface ZoningEnvelopeFeatureProperties extends StatutoryBulkEnvelope {
   streetSetbackM?: number;
   commonSetbackM?: number;
   isSetbackConstrained?: boolean;
+  simulatedCoveragePercent?: number;
+  isSimulatedOverride?: boolean;
 }
 
-export type ZoningEnvelopeFeature = Feature<Polygon | MultiPolygon, ZoningEnvelopeFeatureProperties>;
+export type ZoningEnvelopeFeature = Feature<Polygon | MultiPolygon, ZoningEnvelopeFeatureProperties> & {
+  solarShadowFeature?: SolarShadowFeature | null;
+};
 
 export interface BuildableFootprintResult {
   buildablePolygon: GeoJSON.Polygon | null;
@@ -921,6 +950,224 @@ export interface ParcelEnvelopeInput {
   geometry: unknown;
   heightOption?: 'wallPlate' | 'roof';
   applySetbacks?: boolean;
+  heightOverrideMeters?: number | null;
+  coverageOverridePercent?: number | null;
+  streetSetbackOverrideMeters?: number | null;
+  commonSetbackOverrideMeters?: number | null;
+  solarHour?: number | null;
+  solarMonth?: number | null;
+  includeSolarShadow?: boolean;
+}
+
+/**
+ * Scales a validated Polygon or MultiPolygon around its centroid so its
+ * projected footprint matches the requested coverage percentage.
+ */
+function scaleGeometryForCoverage(
+  geometry: Polygon | MultiPolygon,
+  coveragePercent: number
+): Polygon | MultiPolygon {
+  const clampedCoverage = Math.max(10, Math.min(100, coveragePercent));
+  if (clampedCoverage >= 99.9) {
+    return geometry;
+  }
+
+  const centerPoint = centroid(geometry);
+  const [centerLng, centerLat] = validateCoordinateTuple(centerPoint.geometry.coordinates);
+  const scaleFactor = Math.sqrt(clampedCoverage / 100);
+
+  const scaleRing = (ring: number[][]): [number, number][] =>
+    ring.map((coord) => {
+      const [lng, lat] = validateCoordinateTuple(coord);
+      return [
+        centerLng + (lng - centerLng) * scaleFactor,
+        centerLat + (lat - centerLat) * scaleFactor,
+      ];
+    });
+
+  if (geometry.type === 'Polygon') {
+    return assertValidGeometry({
+      type: 'Polygon',
+      coordinates: geometry.coordinates.map(scaleRing),
+    });
+  }
+
+  return assertValidGeometry({
+    type: 'MultiPolygon',
+    coordinates: geometry.coordinates.map((poly) => poly.map(scaleRing)),
+  });
+}
+
+/**
+ * Computes Southern Hemisphere solar altitude, azimuth, and ground shadow
+ * bearing for Cape Town (default latitude -33.92°S).
+ */
+export function calculateSouthernHemisphereSolarPosition(
+  solarHour: number,
+  solarMonth: number,
+  latitudeDeg: number = -33.92
+): SolarPositionSummary {
+  const clampedHour = Math.max(6, Math.min(18, Number.isFinite(solarHour) ? solarHour : 12));
+  const clampedMonth = Math.max(1, Math.min(12, Number.isFinite(solarMonth) ? solarMonth : 6));
+  const safeLat = Number.isFinite(latitudeDeg) ? Math.max(-89, Math.min(89, latitudeDeg)) : -33.92;
+
+  const dayOfYear = (clampedMonth - 1) * 30 + 15;
+  const declinationDeg = -23.45 * Math.cos(((2 * Math.PI) / 365) * (dayOfYear + 10));
+  const hourAngleDeg = (clampedHour - 12) * 15;
+
+  const latRad = (safeLat * Math.PI) / 180;
+  const decRad = (declinationDeg * Math.PI) / 180;
+  const haRad = (hourAngleDeg * Math.PI) / 180;
+
+  const sinAlt =
+    Math.sin(latRad) * Math.sin(decRad) +
+    Math.cos(latRad) * Math.cos(decRad) * Math.cos(haRad);
+  const altRad = Math.asin(Math.max(-1, Math.min(1, sinAlt)));
+  const altDeg = (altRad * 180) / Math.PI;
+
+  let sunAzimuthDeg = 0;
+  const denom = Math.cos(altRad) * Math.cos(latRad);
+  if (Math.abs(denom) > 1e-6) {
+    const cosAz = (Math.sin(decRad) - Math.sin(altRad) * Math.sin(latRad)) / denom;
+    sunAzimuthDeg = (Math.acos(Math.max(-1, Math.min(1, cosAz))) * 180) / Math.PI;
+    if (hourAngleDeg > 0) {
+      sunAzimuthDeg = 360 - sunAzimuthDeg;
+    }
+  }
+
+  const shadowBearingDeg = (sunAzimuthDeg + 180) % 360;
+  let shadowLengthMultiplier = 0;
+  if (altDeg > 2) {
+    shadowLengthMultiplier = Math.min(10, Math.round((1.0 / Math.tan(altRad)) * 100) / 100);
+  }
+
+  let shadowDirection: 'South' | 'South-West' | 'South-East' = 'South';
+  if (clampedHour < 12) shadowDirection = 'South-West';
+  else if (clampedHour > 12) shadowDirection = 'South-East';
+
+  return {
+    solarAltitudeDeg: Math.max(0, Math.round(altDeg * 10) / 10),
+    sunAzimuthDeg: Math.round(sunAzimuthDeg * 10) / 10,
+    shadowBearingDeg: Math.round(shadowBearingDeg * 10) / 10,
+    shadowLengthMultiplier,
+    shadowDirection,
+  };
+}
+
+/**
+ * Deterministic 2D monotone-chain convex hull for EPSG:4326 [lng, lat] points.
+ */
+function computeConvexHullRing(points: [number, number][]): [number, number][] {
+  if (points.length < 3) return [];
+
+  const sorted = [...points].sort((a, b) => (a[0] === b[0] ? a[1] - b[1] : a[0] - b[0]));
+  const cross = (o: [number, number], a: [number, number], b: [number, number]) =>
+    (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+
+  const lower: [number, number][] = [];
+  for (const p of sorted) {
+    while (lower.length >= 2 && cross(lower[lower.length - 2], lower[lower.length - 1], p) <= 0) {
+      lower.pop();
+    }
+    lower.push(p);
+  }
+
+  const upper: [number, number][] = [];
+  for (let i = sorted.length - 1; i >= 0; i--) {
+    const p = sorted[i];
+    while (upper.length >= 2 && cross(upper[upper.length - 2], upper[upper.length - 1], p) <= 0) {
+      upper.pop();
+    }
+    upper.push(p);
+  }
+
+  upper.pop();
+  lower.pop();
+  const hull = lower.concat(upper);
+  if (hull.length < 3) return [];
+  hull.push([hull[0][0], hull[0][1]]);
+  return hull;
+}
+
+/**
+ * Projects a Southern Hemisphere ground shadow GeoJSON Polygon from an extruded
+ * footprint geometry along the calculated solar shadow bearing.
+ * Strictly validates EPSG:4326 coordinates and rejects [0, 0].
+ */
+export function createSolarShadowFeature(options: {
+  id?: string | number;
+  geometry: unknown;
+  heightMeters: number;
+  solarHour: number;
+  solarMonth: number;
+}): SolarShadowFeature | null {
+  const cleanGeometry = assertValidGeometry(options.geometry);
+  const safeHeight =
+    typeof options.heightMeters === 'number' && Number.isFinite(options.heightMeters)
+      ? Math.max(0, options.heightMeters)
+      : 0;
+  if (safeHeight <= 0) return null;
+
+  const centerPoint = centroid(cleanGeometry);
+  const [, centerLat] = validateCoordinateTuple(centerPoint.geometry.coordinates);
+
+  const solar = calculateSouthernHemisphereSolarPosition(
+    options.solarHour,
+    options.solarMonth,
+    centerLat
+  );
+  if (solar.shadowLengthMultiplier <= 0) return null;
+
+  const shadowLengthMeters = Math.round(safeHeight * solar.shadowLengthMultiplier * 10) / 10;
+  const shadowDistanceKm = shadowLengthMeters / 1000;
+  if (shadowDistanceKm <= 0) return null;
+
+  const baseVertices: [number, number][] = [];
+  if (cleanGeometry.type === 'Polygon') {
+    const outerRing = cleanGeometry.coordinates[0] || [];
+    for (const coord of outerRing) {
+      baseVertices.push(validateCoordinateTuple(coord));
+    }
+  } else {
+    for (const poly of cleanGeometry.coordinates) {
+      const outerRing = poly[0] || [];
+      for (const coord of outerRing) {
+        baseVertices.push(validateCoordinateTuple(coord));
+      }
+    }
+  }
+
+  const allVertices: [number, number][] = [];
+  for (const vertex of baseVertices) {
+    allVertices.push(vertex);
+    const projected = destination(turfPoint(vertex), shadowDistanceKm, solar.shadowBearingDeg, {
+      units: 'kilometers',
+    });
+    allVertices.push(validateCoordinateTuple(projected.geometry.coordinates));
+  }
+
+  const hullRing = computeConvexHullRing(allVertices);
+  if (hullRing.length < 4) return null;
+
+  const validatedShadowGeometry = assertValidGeometry({
+    type: 'Polygon',
+    coordinates: [hullRing],
+  }) as Polygon;
+
+  return {
+    type: 'Feature',
+    geometry: validatedShadowGeometry,
+    properties: {
+      id: `${String(options.id || 'envelope-parcel')}-shadow`,
+      heightMeters: safeHeight,
+      solarHour: options.solarHour,
+      solarMonth: options.solarMonth,
+      solarAltitudeDeg: solar.solarAltitudeDeg,
+      shadowBearingDeg: solar.shadowBearingDeg,
+      shadowLengthMeters,
+      shadowDirection: solar.shadowDirection,
+    },
+  };
 }
 
 /**
@@ -930,24 +1177,38 @@ export function createZoningEnvelopeFeature(parcel: ParcelEnvelopeInput): Zoning
   const cleanGeometry = assertValidGeometry(parcel.geometry);
   const areaSqm = parcel.areaSqm && parcel.areaSqm > 0 ? parcel.areaSqm : 500;
   const zoningCode = parcel.zoning || 'SR1';
+  const heightOption = parcel.heightOption === 'roof' ? 'roof' : 'wallPlate';
 
   const bulk = calculateStatutoryBulk({
     parcelAreaM2: areaSqm,
     zoningCode,
-    heightOption: parcel.heightOption,
+    heightOption,
   });
 
   const id = String(parcel.id || parcel.erfNumber || 'envelope-parcel');
 
+  const hasSetbackOverride =
+    (typeof parcel.streetSetbackOverrideMeters === 'number' &&
+      Number.isFinite(parcel.streetSetbackOverrideMeters)) ||
+    (typeof parcel.commonSetbackOverrideMeters === 'number' &&
+      Number.isFinite(parcel.commonSetbackOverrideMeters));
+  const shouldApplySetbacks = Boolean(parcel.applySetbacks || hasSetbackOverride);
+
   let finalGeometry: Polygon | MultiPolygon = cleanGeometry;
   let buildableMetrics: Record<string, unknown> = {};
 
-  if (parcel.applySetbacks) {
+  if (shouldApplySetbacks) {
     try {
       const buildable = ZoningEnvelopeMassingService.calculateBuildableFootprint(
         cleanGeometry,
         zoningCode,
-        areaSqm
+        areaSqm,
+        hasSetbackOverride
+          ? {
+              streetMeters: parcel.streetSetbackOverrideMeters,
+              commonMeters: parcel.commonSetbackOverrideMeters,
+            }
+          : undefined
       );
       if (buildable.buildablePolygon) {
         finalGeometry = buildable.buildablePolygon;
@@ -966,7 +1227,42 @@ export function createZoningEnvelopeFeature(parcel: ParcelEnvelopeInput): Zoning
     }
   }
 
-  return {
+  const hasCoverageOverride =
+    typeof parcel.coverageOverridePercent === 'number' &&
+    Number.isFinite(parcel.coverageOverridePercent);
+  if (hasCoverageOverride) {
+    finalGeometry = scaleGeometryForCoverage(finalGeometry, parcel.coverageOverridePercent as number);
+  }
+
+  const statutoryHeight =
+    heightOption === 'roof'
+      ? bulk.maxPermissibleHeightRoofMeters
+      : bulk.maxPermissibleHeightMeters;
+
+  const hasHeightOverride =
+    typeof parcel.heightOverrideMeters === 'number' &&
+    Number.isFinite(parcel.heightOverrideMeters) &&
+    parcel.heightOverrideMeters > 0;
+  const resolvedHeight = hasHeightOverride
+    ? Math.max(1, Math.min(200, parcel.heightOverrideMeters as number))
+    : statutoryHeight;
+
+  const isSimulatedOverride = Boolean(
+    hasHeightOverride || hasCoverageOverride || hasSetbackOverride
+  );
+
+  let solarShadowFeature: SolarShadowFeature | null = null;
+  if (parcel.includeSolarShadow) {
+    solarShadowFeature = createSolarShadowFeature({
+      id,
+      geometry: finalGeometry,
+      heightMeters: resolvedHeight,
+      solarHour: typeof parcel.solarHour === 'number' ? parcel.solarHour : 12,
+      solarMonth: typeof parcel.solarMonth === 'number' ? parcel.solarMonth : 6,
+    });
+  }
+
+  const feature: ZoningEnvelopeFeature = {
     type: 'Feature',
     geometry: finalGeometry,
     properties: {
@@ -974,15 +1270,26 @@ export function createZoningEnvelopeFeature(parcel: ParcelEnvelopeInput): Zoning
       ...buildableMetrics,
       id,
       erfNumber: parcel.erfNumber ? String(parcel.erfNumber) : undefined,
-      height: bulk.maxPermissibleHeightMeters,
+      height: resolvedHeight,
       baseHeight: 0,
+      heightOption,
       color: '#0e98d9', // Brand primary-500 cyan-blue styling
       opacity: 0.45,
       edgeColor: '#0284c7', // Darker cyan outline for crisp edge highlight
       edgeWidth: 2.5,
-      appliedSetbacks: Boolean(parcel.applySetbacks),
+      appliedSetbacks: shouldApplySetbacks,
+      simulatedCoveragePercent: hasCoverageOverride
+        ? Math.max(10, Math.min(100, parcel.coverageOverridePercent as number))
+        : undefined,
+      isSimulatedOverride,
     },
   };
+
+  if (parcel.includeSolarShadow) {
+    feature.solarShadowFeature = solarShadowFeature;
+  }
+
+  return feature;
 }
 
 // ============================================================================
@@ -1030,6 +1337,8 @@ export class ZoningEnvelopeMassingService {
   static calculateStatutoryBulk = calculateStatutoryBulk;
   static getDmsZoningParams = getDmsZoningParams;
   static createZoningEnvelopeFeature = createZoningEnvelopeFeature;
+  static createSolarShadowFeature = createSolarShadowFeature;
+  static calculateSouthernHemisphereSolarPosition = calculateSouthernHemisphereSolarPosition;
   static get3DMassingCameraConfig = get3DMassingCameraConfig;
   static get2DOverviewCameraConfig = get2DOverviewCameraConfig;
 
@@ -1040,7 +1349,11 @@ export class ZoningEnvelopeMassingService {
   static calculateBuildableFootprint(
     parcelGeometry: GeoJSON.Polygon | GeoJSON.MultiPolygon | null | undefined,
     zoningCode: string,
-    erfAreaSqm: number
+    erfAreaSqm: number,
+    setbackOverrides?: {
+      streetMeters?: number | null;
+      commonMeters?: number | null;
+    }
   ): BuildableFootprintResult {
     const safeErfAreaSqm =
       typeof erfAreaSqm === 'number' && !isNaN(erfAreaSqm) && erfAreaSqm > 0 ? erfAreaSqm : 0;
@@ -1063,6 +1376,21 @@ export class ZoningEnvelopeMassingService {
       commonSetbackM = dmsParams.setbacks.commonBoundaryMeters;
       coveragePermittedSqm =
         safeErfAreaSqm > 0 ? Math.round((safeErfAreaSqm * dmsParams.maxCoveragePercent) / 100) : 0;
+    }
+
+    if (
+      typeof setbackOverrides?.streetMeters === 'number' &&
+      Number.isFinite(setbackOverrides.streetMeters) &&
+      setbackOverrides.streetMeters >= 0
+    ) {
+      streetSetbackM = setbackOverrides.streetMeters;
+    }
+    if (
+      typeof setbackOverrides?.commonMeters === 'number' &&
+      Number.isFinite(setbackOverrides.commonMeters) &&
+      setbackOverrides.commonMeters >= 0
+    ) {
+      commonSetbackM = setbackOverrides.commonMeters;
     }
 
     // Guardrail: Null, undefined, or empty geometry returns safe degradation
@@ -1265,8 +1593,17 @@ export class ZoningEnvelopeMassingService {
 export function calculateBuildableFootprint(
   parcelGeometry: GeoJSON.Polygon | GeoJSON.MultiPolygon | null | undefined,
   zoningCode: string,
-  erfAreaSqm: number
+  erfAreaSqm: number,
+  setbackOverrides?: {
+    streetMeters?: number | null;
+    commonMeters?: number | null;
+  }
 ): BuildableFootprintResult {
-  return ZoningEnvelopeMassingService.calculateBuildableFootprint(parcelGeometry, zoningCode, erfAreaSqm);
+  return ZoningEnvelopeMassingService.calculateBuildableFootprint(
+    parcelGeometry,
+    zoningCode,
+    erfAreaSqm,
+    setbackOverrides
+  );
 }
 

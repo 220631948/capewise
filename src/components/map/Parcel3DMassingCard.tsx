@@ -63,7 +63,7 @@
  * ============================================================
  */
 
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo } from 'react';
 import {
   Layers,
   Building2,
@@ -83,6 +83,7 @@ import {
   type BuildableFootprintResult,
   DMS_STATUTORY_DISCLAIMER
 } from '@/services/ZoningEnvelopeMassingService';
+import { useMassingStore } from '@/store/massingStore';
 import { cn } from '@/lib/utils';
 
 export interface Parcel3DMassingCardProps {
@@ -102,9 +103,16 @@ export const Parcel3DMassingCard: React.FC<Parcel3DMassingCardProps> = ({
   onToggleSetbacks,
   className = ''
 }) => {
-  const [heightMode, setHeightMode] = useState<'wallPlate' | 'roof'>('wallPlate');
-  const [internalApplySetbacks, setInternalApplySetbacks] = useState<boolean>(false);
-  const effectiveApplySetbacks = propApplySetbacks ?? internalApplySetbacks;
+  const heightMode = useMassingStore((s) => s.heightMode);
+  const setHeightMode = useMassingStore((s) => s.setHeightMode);
+  const storeApplySetbacks = useMassingStore((s) => s.applySetbacks);
+  const setStoreApplySetbacks = useMassingStore((s) => s.setApplySetbacks);
+  const effectiveApplySetbacks = propApplySetbacks ?? storeApplySetbacks;
+
+  const featureParcelId = feature?.id != null ? String(feature.id) : feature?.erfNumber != null ? String(feature.erfNumber) : null;
+  useEffect(() => {
+    useMassingStore.getState().syncParcelId(featureParcelId);
+  }, [featureParcelId]);
 
   // Extract parcel area safely
   const parcelAreaSqm = useMemo(() => {
@@ -147,13 +155,15 @@ export const Parcel3DMassingCard: React.FC<Parcel3DMassingCardProps> = ({
   }, [feature, zoningCode, parcelAreaSqm]);
 
   const handleToggleSetbacks = (apply: boolean) => {
-    setInternalApplySetbacks(apply);
+    setStoreApplySetbacks(apply);
     onToggleSetbacks?.(apply);
-    window.dispatchEvent(
-      new CustomEvent('capewise:3d-envelope-setbacks-toggle', {
-        detail: { applySetbacks: apply }
-      })
-    );
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(
+        new CustomEvent('capewise:3d-envelope-setbacks-toggle', {
+          detail: { applySetbacks: apply }
+        })
+      );
+    }
   };
 
   return (
@@ -223,6 +233,7 @@ export const Parcel3DMassingCard: React.FC<Parcel3DMassingCardProps> = ({
         <div className="flex items-center gap-1 bg-surface-200 p-0.5 rounded-md">
           <button
             type="button"
+            aria-pressed={heightMode === 'wallPlate'}
             onClick={() => setHeightMode('wallPlate')}
             className={cn(
               'min-h-6 px-2.5 py-1 rounded text-[11px] font-semibold transition-colors',
@@ -235,6 +246,7 @@ export const Parcel3DMassingCard: React.FC<Parcel3DMassingCardProps> = ({
           </button>
           <button
             type="button"
+            aria-pressed={heightMode === 'roof'}
             onClick={() => setHeightMode('roof')}
             className={cn(
               'min-h-6 px-2.5 py-1 rounded text-[11px] font-semibold transition-colors',

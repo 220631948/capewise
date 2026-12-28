@@ -23,9 +23,9 @@
  * ============================================================
  */
 
-import React, { useMemo } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { ErfRecord } from '@/types/spatial';
-import { MassingSimulator } from '@/components/3d/MassingSimulator';
+import { MassingSimulator, type SimulatedMassingMetrics } from '@/components/3d/MassingSimulator';
 import { calculateStatutoryBulk, getDmsZoningParams } from '@/services/ZoningEnvelopeMassingService';
 import { Building2, Box, ShieldAlert, ArrowUpRight, CheckCircle2 } from 'lucide-react';
 
@@ -44,6 +44,18 @@ export const Planning3DMassingView: React.FC<Planning3DMassingViewProps> = ({
   onNavigateToDepartures,
   onNavigateToDossier,
 }) => {
+  const [simulatedMetrics, setSimulatedMetrics] = useState<SimulatedMassingMetrics | null>(null);
+
+  const parcelId = feature?.id != null ? String(feature.id) : feature?.erfNumber != null ? String(feature.erfNumber) : null;
+
+  useEffect(() => {
+    setSimulatedMetrics(null);
+  }, [parcelId]);
+
+  const handleSimulationChange = useCallback((metrics: SimulatedMassingMetrics) => {
+    setSimulatedMetrics(metrics);
+  }, []);
+
   const parcelAreaM2 = useMemo(() => {
     const raw = Number(feature.areaSqm) || Number((feature.properties as any)?.['SHAPE.STArea()']) || 540;
     return raw > 0 ? raw : 540;
@@ -53,11 +65,29 @@ export const Planning3DMassingView: React.FC<Planning3DMassingViewProps> = ({
   const baseParams = useMemo(() => getDmsZoningParams(zoningCode), [zoningCode]);
   const statutoryBulk = useMemo(() => calculateStatutoryBulk({ parcelAreaM2, zoningCode }), [parcelAreaM2, zoningCode]);
 
-  const hasHeightDeparture = proposedHeightM !== undefined && proposedHeightM > statutoryBulk.maxPermissibleHeightMeters;
-  const heightDelta = hasHeightDeparture ? (proposedHeightM! - statutoryBulk.maxPermissibleHeightMeters).toFixed(1) : '0';
+  const effectiveHeightM = simulatedMetrics?.heightMeters ?? proposedHeightM;
+  const effectiveGfaM2 = simulatedMetrics?.gfaM2 ?? proposedGfaM2;
+  const effectiveCoveragePct = simulatedMetrics?.coveragePercent;
+  const effectiveStreetSetbackM = simulatedMetrics?.streetSetbackMeters;
+  const effectiveCommonSetbackM = simulatedMetrics?.commonSetbackMeters;
 
-  const hasGfaDeparture = proposedGfaM2 !== undefined && proposedGfaM2 > statutoryBulk.gfaM2;
-  const gfaDelta = hasGfaDeparture ? (proposedGfaM2! - statutoryBulk.gfaM2).toFixed(0) : '0';
+  const hasHeightDeparture = effectiveHeightM !== undefined && effectiveHeightM > statutoryBulk.maxPermissibleHeightMeters;
+  const heightDelta = hasHeightDeparture ? (effectiveHeightM - statutoryBulk.maxPermissibleHeightMeters).toFixed(1) : '0';
+
+  const hasGfaDeparture = effectiveGfaM2 !== undefined && effectiveGfaM2 > statutoryBulk.gfaM2;
+  const gfaDelta = hasGfaDeparture ? (effectiveGfaM2 - statutoryBulk.gfaM2).toFixed(0) : '0';
+
+  const hasCoverageDeparture =
+    effectiveCoveragePct !== undefined && effectiveCoveragePct > statutoryBulk.maxCoveragePercent;
+  const coverageDelta = hasCoverageDeparture
+    ? (effectiveCoveragePct - statutoryBulk.maxCoveragePercent).toFixed(0)
+    : '0';
+
+  const hasStreetSetbackDeparture =
+    effectiveStreetSetbackM !== undefined && effectiveStreetSetbackM < baseParams.setbacks.streetMeters;
+  const hasCommonSetbackDeparture =
+    effectiveCommonSetbackM !== undefined && effectiveCommonSetbackM < baseParams.setbacks.commonBoundaryMeters;
+  const hasSetbackDeparture = hasStreetSetbackDeparture || hasCommonSetbackDeparture;
 
   return (
     <div className="space-y-4">
@@ -86,9 +116,11 @@ export const Planning3DMassingView: React.FC<Planning3DMassingViewProps> = ({
       {/* 3D Massing Canvas Simulator */}
       <div className="rounded-xl overflow-hidden border border-border-default bg-surface-900 p-2">
         <MassingSimulator
+          parcelId={parcelId}
           parcelAreaM2={parcelAreaM2}
           zoningCode={zoningCode}
           erfNumber={String(feature.erfNumber || feature.id || '1029')}
+          onSimulationChange={handleSimulationChange}
         />
       </div>
 
@@ -140,6 +172,15 @@ export const Planning3DMassingView: React.FC<Planning3DMassingViewProps> = ({
           <span className="text-[10px] text-surface-500 block">
             {statutoryBulk.maxCoverageFootprintM2.toLocaleString()} m² footprint
           </span>
+          {hasCoverageDeparture ? (
+            <span className="inline-flex items-center gap-1 text-[10px] text-state-warning font-semibold mt-1">
+              <ShieldAlert className="w-3 h-3" /> +{coverageDelta}% departure
+            </span>
+          ) : (
+            <span className="inline-flex items-center gap-1 text-[10px] text-state-success font-semibold mt-1">
+              <CheckCircle2 className="w-3 h-3" /> Within coverage
+            </span>
+          )}
         </div>
 
         <div className="p-3 rounded-lg border border-border-default bg-elevated/50">
@@ -150,6 +191,15 @@ export const Planning3DMassingView: React.FC<Planning3DMassingViewProps> = ({
           <span className="text-[10px] text-surface-500 block">
             Street / Common lines
           </span>
+          {hasSetbackDeparture ? (
+            <span className="inline-flex items-center gap-1 text-[10px] text-state-warning font-semibold mt-1">
+              <ShieldAlert className="w-3 h-3" /> Building line departure
+            </span>
+          ) : (
+            <span className="inline-flex items-center gap-1 text-[10px] text-state-success font-semibold mt-1">
+              <CheckCircle2 className="w-3 h-3" /> Setbacks compliant
+            </span>
+          )}
         </div>
       </div>
 
