@@ -54,6 +54,7 @@ export type AuditAction =
   | 'billing.webhook'
   | 'dossier.seal'
   | 'dossier.export'
+  | 'user.erase'
   | 'system.bootstrap'
   | string;
 

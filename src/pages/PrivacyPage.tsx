@@ -34,6 +34,9 @@
  *   Input: none (static copy). Output: rendered policy page.
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Aligned account deletion disclosures with the tracked support-ticket
+ *     erasure workflow (reference ID + 5-business-day operational window) to match
+ *     ProfilePage and POST /api/admin/users/:uid/erase (POPIA Section 18 alignment).
  *   - 2026-11-30: Replaced page-owned <main id="main-content"> with <div>;
  *     PublicLayout owns the sole top-level <main> landmark, fixing
  *     landmark-main-is-top-level / landmark-no-duplicate-main /
@@ -109,8 +112,8 @@ export const PrivacyPage: React.FC = () => {
                     Email address, display name, and workspace role (Platform Administrator, Workspace Administrator, or Property Analyst). Collected when you sign in.
                   </p>
                   <p className="text-xs text-surface-300 mt-1">
-                    <strong>Retained:</strong> Until you delete your account.{' '}
-                    <strong>Deleted:</strong> via account deletion (see below).
+                    <strong>Retained:</strong> Until an account deletion request is completed.{' '}
+                    <strong>Deleted:</strong> via a tracked account deletion request (see below).
                   </p>
                 </div>
               </div>
@@ -127,8 +130,8 @@ export const PrivacyPage: React.FC = () => {
                     View state (latitude, longitude, zoom), base map, theme, layer opacities. Stored in Firestore under <code className="font-mono text-surface-200">userPreferences/{'uid'}</code>.
                   </p>
                   <p className="text-xs text-surface-300 mt-1">
-                    <strong>Retained:</strong> Until you delete your account or clear preferences.{' '}
-                    <strong>Deleted:</strong> via account deletion or sign-out.
+                    <strong>Retained:</strong> Until an account deletion request is completed or you clear preferences.{' '}
+                    <strong>Deleted:</strong> via a tracked account deletion request or preference reset.
                   </p>
                 </div>
               </div>
@@ -163,8 +166,8 @@ export const PrivacyPage: React.FC = () => {
                     Custom spatial files you upload via the data import flow. Stored in your private Azure Blob container path ({'users/{uid}/'}), accessed via short-lived SAS tokens.
                   </p>
                   <p className="text-xs text-surface-300 mt-1">
-                    <strong>Retained:</strong> Until you delete the file or your account.{' '}
-                    <strong>Deleted:</strong> via the upload manager or account deletion.
+                    <strong>Retained:</strong> Until you delete the file or an account deletion request is completed.{' '}
+                    <strong>Deleted:</strong> via the upload manager or a tracked account deletion request.
                   </p>
                 </div>
               </div>
@@ -181,10 +184,10 @@ export const PrivacyPage: React.FC = () => {
             <div>
               <h3 className="font-semibold text-surface-200">Deleting your data</h3>
               <p className="text-sm text-surface-300">
-                You can delete your account at any time from your profile settings. Account deletion removes your Firebase Auth profile, stored map preferences, saved projects, bookmarks, and uploaded datasets. Parcel search history is session-only and does not survive sign-out.
+                You can request account deletion from your profile settings (or via Support &amp; FAQ). Submitting a request creates a tracked deletion ticket with a reference ID rather than performing instant self-serve removal. Once verified, an administrator fulfills the erasure within 5 business days (and no later than 30 days), permanently removing your Firebase Auth profile, stored map preferences, saved projects, bookmarks, and uploaded datasets under <code className="font-mono text-surface-200">users/{'uid'}/</code>. Parcel search history is session-only and does not survive sign-out.
               </p>
               <p className="text-xs text-surface-300 mt-2">
-                If you need help deleting data, contact support or see <Link to="/support" className="text-primary-400 hover:text-primary-300 underline underline-offset-4">Support &amp; FAQ</Link>.
+                Keep your reference ID to follow up on a request, or contact us via <Link to="/support" className="text-primary-400 hover:text-primary-300 underline underline-offset-4">Support &amp; FAQ</Link>.
               </p>
             </div>
           </div>

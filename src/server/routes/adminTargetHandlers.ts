@@ -14,13 +14,14 @@
  *
  * ARCHITECTURE ROLE:
  *   Consumed by server.ts for POST /api/impersonate, POST /api/auth/impersonate,
- *   and POST /api/admin/force-password-reset. Pure dependency injection allows
- *   HTTP regression tests in scripts/security-regression.test.ts to exercise the
- *   exact production handlers without live Firebase credentials.
+ *   POST /api/admin/force-password-reset, and POST /api/admin/users/:uid/erase.
+ *   Pure dependency injection allows HTTP regression tests to exercise the
+ *   exact production handlers without live Firebase or Azure credentials.
  *
  * KEY ELEMENTS:
  *   - createImpersonateHandler(deps)
  *   - createForcePasswordResetHandler(deps)
+ *   - createAdminUserEraseHandler(deps)
  *
  * DEPENDENCIES:
  *   - express (type imports only)
@@ -33,6 +34,9 @@
  *           404 on missing user (impersonate), 200 with customToken or resetLink on allow
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Added createAdminUserEraseHandler for POST /api/admin/users/:uid/erase
+ *     (super_admin-only erasure across Firebase Auth, Firestore user collections,
+ *     and Azure Blob users/{uid}/ with immutable AuditLogService logging).
  *   - 2026-12-21: Created to enforce target-privilege checks in impersonateHandler
  *     and POST /api/admin/force-password-reset (CWE-269 privilege escalation fix).
  *
@@ -70,6 +74,48 @@ export interface ForcePasswordResetHandlerDeps {
   getUser: (uid: string) => Promise<TargetUserRecord>;
   revokeRefreshTokens: (uid: string) => Promise<void>;
   generatePasswordResetLink: (email: string) => Promise<string>;
+}
+
+export interface AdminUserEraseAuthResult {
+  deleted: boolean;
+  alreadyMissing?: boolean;
+}
+
+export interface AdminUserEraseFirestoreResult {
+  deletedCount: number;
+  collections: Record<string, number>;
+}
+
+export interface AdminUserEraseAzureResult {
+  configured: boolean;
+  deletedCount: number;
+}
+
+export interface AdminUserEraseAuditInput {
+  actorUid: string;
+  actorEmail?: string;
+  actorRole?: string;
+  rawIp?: string | null;
+  userAgent?: string;
+  targetUid: string;
+  ticketId: string;
+  justification: string;
+  summary: {
+    authDeleted: boolean;
+    authAlreadyMissing: boolean;
+    firestoreDeletedCount: number;
+    firestoreCollections: Record<string, number>;
+    azureBlobsDeletedCount: number;
+    azureConfigured: boolean;
+  };
+}
+
+export interface AdminUserEraseHandlerDeps {
+  isInitialized: () => boolean;
+  deleteAuthUser: (uid: string) => Promise<AdminUserEraseAuthResult>;
+  purgeFirestoreUserData: (uid: string) => Promise<AdminUserEraseFirestoreResult>;
+  purgeAzureUserBlobs: (uid: string) => Promise<AdminUserEraseAzureResult>;
+  logAuditEvent: (input: AdminUserEraseAuditInput) => Promise<{ id: string }>;
 }
 
 export function createImpersonateHandler(deps: ImpersonateHandlerDeps): RequestHandler {
@@ -189,6 +235,94 @@ export function createForcePasswordResetHandler(
       });
     } catch (err: unknown) {
       console.error('Password Reset Error', err);
+      sendSafeError(res, err);
+    }
+  };
+}
+
+const VALID_UID_PATTERN = /^[A-Za-z0-9_.:-]{1,128}$/;
+
+export function createAdminUserEraseHandler(
+  deps: AdminUserEraseHandlerDeps
+): RequestHandler {
+  return async (req: Request, res: Response) => {
+    if (!deps.isInitialized()) {
+      return res.status(500).json({ error: 'Firebase Admin not initialized' });
+    }
+
+    const authContext = (req as AuthedRequest).auth;
+    if (!authContext?.identity?.isSuperAdmin) {
+      return res.status(403).json({
+        error: 'Forbidden: only super administrators may permanently erase user accounts.',
+      });
+    }
+
+    const rawUid = Array.isArray(req.params?.uid) ? req.params.uid[0] : req.params?.uid;
+    const uid = typeof rawUid === 'string' ? rawUid.trim() : '';
+    if (!uid || !VALID_UID_PATTERN.test(uid) || uid.includes('..')) {
+      return res.status(400).json({ error: 'Invalid or missing target uid parameter.' });
+    }
+
+    const { decodedToken, identity } = authContext;
+    if (uid === decodedToken.uid) {
+      return res.status(400).json({
+        error: 'Cannot erase your own active administrator account.',
+      });
+    }
+
+    const rawTicketId = req.body?.ticketId;
+    const rawJustification = req.body?.justification;
+    const ticketId = typeof rawTicketId === 'string' ? rawTicketId.trim() : '';
+    const justification = typeof rawJustification === 'string' ? rawJustification.trim() : '';
+
+    if (!ticketId) {
+      return res.status(400).json({
+        error: 'Missing required parameter: ticketId (must be a non-empty string).',
+      });
+    }
+
+    if (!justification) {
+      return res.status(400).json({
+        error: 'Missing required parameter: justification (must be a non-empty string).',
+      });
+    }
+
+    try {
+      const authResult = await deps.deleteAuthUser(uid);
+      const firestoreResult = await deps.purgeFirestoreUserData(uid);
+      const azureResult = await deps.purgeAzureUserBlobs(uid);
+
+      const summary = {
+        authDeleted: authResult.deleted,
+        authAlreadyMissing: Boolean(authResult.alreadyMissing),
+        firestoreDeletedCount: firestoreResult.deletedCount,
+        firestoreCollections: firestoreResult.collections,
+        azureBlobsDeletedCount: azureResult.deletedCount,
+        azureConfigured: azureResult.configured,
+      };
+
+      const userAgentHeader = req.headers['user-agent'];
+      const auditEntry = await deps.logAuditEvent({
+        actorUid: decodedToken.uid,
+        actorEmail: decodedToken.email,
+        actorRole: identity.role ?? 'super_admin',
+        rawIp: req.ip,
+        userAgent: typeof userAgentHeader === 'string' ? userAgentHeader : undefined,
+        targetUid: uid,
+        ticketId,
+        justification,
+        summary,
+      });
+
+      return res.json({
+        success: true,
+        uid,
+        ticketId,
+        auditLogId: auditEntry.id,
+        summary,
+      });
+    } catch (err: unknown) {
+      console.error('[ADMIN_USER_ERASE_ERROR]', err);
       sendSafeError(res, err);
     }
   };

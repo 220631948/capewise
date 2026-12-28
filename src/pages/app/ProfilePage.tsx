@@ -783,7 +783,7 @@ export const ProfilePage = ({ layerPreferencesOverride }: ProfilePageProps = {})
         </CardHeader>
         <CardContent className="space-y-4">
           <p className="text-sm text-surface-700 leading-relaxed">
-            Account deletion removes your account profile, stored map preferences, saved projects, bookmarks, and uploaded datasets. See{' '}
+            Requesting account deletion creates a tracked deletion request with a reference ID rather than instantly removing your account. Once verified, an administrator completes erasure of your account profile, stored map preferences, saved projects, bookmarks, and uploaded datasets within 5 business days. See{' '}
             <Link
               to="/privacy"
               className="text-primary-600 dark:text-primary-400 hover:underline underline-offset-4 font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring rounded-xs"
@@ -806,6 +806,9 @@ export const ProfilePage = ({ layerPreferencesOverride }: ProfilePageProps = {})
                   <span className="font-mono font-semibold text-primary-600 dark:text-primary-400">
                     {deletionTicketId}
                   </span>
+                </p>
+                <p className="text-xs text-surface-600">
+                  Your account is not deleted immediately. Keep this reference ID for your records — our team will verify and complete your deletion request within 5 business days.
                 </p>
               </div>
             </div>
@@ -848,7 +851,7 @@ export const ProfilePage = ({ layerPreferencesOverride }: ProfilePageProps = {})
         open={isDeleteDialogOpen}
         onOpenChange={setIsDeleteDialogOpen}
         title="Request account deletion?"
-        description="This submits an account deletion request for your signed-in email address to remove your account profile, stored map preferences, saved projects, bookmarks, and uploaded datasets."
+        description="This creates a tracked account deletion request for your signed-in email address and issues a reference ID. Your account is not deleted immediately; once verified, an administrator will permanently remove your account profile, stored map preferences, saved projects, bookmarks, and uploaded datasets within 5 business days."
         confirmText="Submit deletion request"
         cancelText="Cancel"
         variant="destructive"

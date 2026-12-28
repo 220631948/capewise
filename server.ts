@@ -560,6 +560,7 @@ import {
   type MapsMediaScope,
 } from './src/server/mapsMediaSignature.ts';
 import {
+  createAdminUserEraseHandler,
   createForcePasswordResetHandler,
   createImpersonateHandler,
 } from './src/server/routes/adminTargetHandlers.ts';
@@ -2822,6 +2823,146 @@ async function startServer() {
   });
 
   app.post('/api/admin/force-password-reset', adminRequireRole(['tenant_admin', 'owner']), adminWriteLimiter, forcePasswordResetHandler);
+
+  const adminUserEraseHandler = createAdminUserEraseHandler({
+    isInitialized: () => Boolean(getAdminApp() && getDb()),
+    deleteAuthUser: async (uid) => {
+      try {
+        await getAdminAuth()!.deleteUser(uid);
+        return { deleted: true, alreadyMissing: false };
+      } catch (err: unknown) {
+        const code = (err as { code?: string })?.code;
+        if (code === 'auth/user-not-found') {
+          return { deleted: false, alreadyMissing: true };
+        }
+        throw err;
+      }
+    },
+    purgeFirestoreUserData: async (uid) => {
+      const db = getDb()!;
+      const collections: Record<string, number> = {};
+      let deletedCount = 0;
+
+      const directDocCollections = [
+        'users',
+        'user_profiles',
+        'userPreferences',
+        'layer_preferences',
+        'tenantUsers',
+      ];
+
+      for (const colName of directDocCollections) {
+        const ref = db.collection(colName).doc(uid);
+        const snap = await ref.get();
+        if (snap.exists) {
+          await db.recursiveDelete(ref);
+          collections[colName] = (collections[colName] || 0) + 1;
+          deletedCount += 1;
+        }
+      }
+
+      const ownerUidCollections = [
+        'saved_projects',
+        'bookmarks',
+        'saved_views',
+        'drawings',
+        'annotations',
+        'tasks',
+        'watchlists',
+        'project_evidence',
+        'property_attachments',
+      ];
+
+      for (const colName of ownerUidCollections) {
+        let colDeleted = 0;
+        for (;;) {
+          const snap = await db.collection(colName).where('ownerUid', '==', uid).limit(200).get();
+          if (snap.empty) break;
+          for (const docSnap of snap.docs) {
+            await db.recursiveDelete(docSnap.ref);
+            colDeleted += 1;
+            deletedCount += 1;
+          }
+          if (snap.size < 200) break;
+        }
+        if (colDeleted > 0) {
+          collections[colName] = (collections[colName] || 0) + colDeleted;
+        }
+      }
+
+      const ownerIdCollections = ['imported_geojson', 'import_jobs'];
+      for (const colName of ownerIdCollections) {
+        let colDeleted = 0;
+        for (;;) {
+          const snap = await db.collection(colName).where('ownerId', '==', uid).limit(200).get();
+          if (snap.empty) break;
+          for (const docSnap of snap.docs) {
+            await db.recursiveDelete(docSnap.ref);
+            colDeleted += 1;
+            deletedCount += 1;
+          }
+          if (snap.size < 200) break;
+        }
+        if (colDeleted > 0) {
+          collections[colName] = (collections[colName] || 0) + colDeleted;
+        }
+      }
+
+      return { deletedCount, collections };
+    },
+    purgeAzureUserBlobs: async (uid) => {
+      const cfg = getAzureStorageConfig();
+      if (!cfg) {
+        return { configured: false, deletedCount: 0 };
+      }
+      const sdk = await loadAzureBlobSdk();
+      if (!sdk) {
+        return { configured: false, deletedCount: 0 };
+      }
+      const service = sdk.BlobServiceClient.fromConnectionString(cfg.connectionString);
+      const containerClient = service.getContainerClient(cfg.container);
+      const prefix = `users/${uid}/`;
+      let deletedCount = 0;
+      for await (const blob of containerClient.listBlobsFlat({ prefix })) {
+        const result = await containerClient.getBlockBlobClient(blob.name).deleteIfExists();
+        if (result.succeeded) {
+          deletedCount += 1;
+        }
+      }
+      return { configured: true, deletedCount };
+    },
+    logAuditEvent: async (input) => {
+      return getAuditLogService().logEvent(
+        {
+          tenantId: 'platform',
+          action: 'user.erase',
+          outcome: 'success',
+          actor: {
+            uid: input.actorUid,
+            email: input.actorEmail,
+            role: input.actorRole,
+            rawIp: input.rawIp,
+            userAgent: input.userAgent,
+          },
+          resourceType: 'user',
+          resourceId: input.targetUid,
+          metadata: {
+            ticketId: input.ticketId,
+            justification: input.justification,
+            ...input.summary,
+          },
+        },
+        { strict: true }
+      );
+    },
+  });
+
+  app.post(
+    '/api/admin/users/:uid/erase',
+    adminRequireRole(['super_admin']),
+    adminWriteLimiter,
+    adminUserEraseHandler
+  );
 
   const enrichPropertyContextHandler = createEnrichPropertyContextHandler({ getDb });
   app.post('/api/property/context/enrich', requireAuth(), (req, res, next) =>

@@ -4,15 +4,17 @@
  * PURPOSE:
  *   Super-admin-only retention panel for soft-deleted records (currently
  *   `user_profiles`), supporting audited restore with justification and
- *   deliberately blocking hard deletion from the UI.
+ *   audited permanent erasure via `POST /api/admin/users/:uid/erase`.
  *
  * RESPONSIBILITIES:
  *   - Lists `user_profiles` documents where `deletedAt != null`.
  *   - Restore flow: require a non-empty justification, `updateDoc` via
  *     `@/lib/safeFirestore` clearing deletedAt/deletedBy and stamping
  *     restoredAt/restoredBy, then audit-log the action and toast.
- *   - Hard-delete attempts are rejected with a toast noting it requires
- *     a CLI operation with MFA.
+ *   - Permanent erasure flow: require non-empty `ticketId` and `justification`,
+ *     display an explicit confirmation dialog, invoke
+ *     `POST /api/admin/users/:uid/erase` with a verified Bearer token, and
+ *     display the immutable audit log ID on success.
  *   - Renders nothing for non-super-admin viewers.
  *
  * ARCHITECTURE ROLE:
@@ -40,13 +42,17 @@
  *     toast feedback; refreshed list.
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Wired `handleHardDelete` to `POST /api/admin/users/:uid/erase`
+ *     behind an explicit `ConfirmDialog` requiring non-empty `ticketId` and
+ *     `justification`, recording an immutable server-side audit log entry.
  *   - Restore refuses empty justification.
  *   - All restores MUST go through `@/lib/safeFirestore`; do not bypass
  *     it with raw Firestore writes.
  *
  * AI AGENT NOTES:
- *   - RBAC guardrail: super_admin only; restore is an audited privileged
- *     action. Hard delete is intentionally unavailable in the UI.
+ *   - RBAC guardrail: super_admin only; restore and permanent erasure are
+ *     audited privileged actions. Server-side `adminRequireRole(['super_admin'])`
+ *     is the security boundary for erasure.
  * ============================================================
  */
 
@@ -60,6 +66,7 @@ import { Loader2, RefreshCcw, ShieldAlert, Trash2, UserX } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { IconButton } from '@/components/ui/IconButton';
 import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/Card';
+import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { Input } from '@/components/ui/Input';
 import { useToast } from '@/components/ui/useToast';
 
@@ -76,8 +83,10 @@ export const SoftDeleteManager = () => {
   const { isSuperAdmin } = useProfile();
   const [loading, setLoading] = useState(false);
   const [deletedEntities, setDeletedEntities] = useState<DeletedEntity[]>([]);
+  const [ticketId, setTicketId] = useState('');
   const [justification, setJustification] = useState('');
   const [actionLoadingId, setActionLoadingId] = useState<string | null>(null);
+  const [pendingEraseEntity, setPendingEraseEntity] = useState<DeletedEntity | null>(null);
   const { toast } = useToast();
 
   const fetchDeletedRecords = React.useCallback(async () => {
@@ -169,13 +178,80 @@ export const SoftDeleteManager = () => {
     }
   };
 
-  const handleHardDelete = async (entity: DeletedEntity) => {
-    // In actual implementation here we'd run a backend function to securely hard delete and bypass all soft checks
-    toast({
-      title: "Action Restricted",
-      description: "Hard deletion must be requested via administrative CLIs with multi-factor auth for security purposes.",
-      variant: "destructive",
-    });
+  const handleHardDelete = (entity: DeletedEntity) => {
+    if (!isSuperAdmin || !auth.currentUser) return;
+    if (!ticketId.trim()) {
+      toast({
+        title: "Ticket Reference Required",
+        description: "Please provide the deletion support ticket ID before purging a user account.",
+        variant: "warning",
+      });
+      return;
+    }
+    if (!justification.trim()) {
+      toast({
+        title: "Justification Required",
+        description: "Please provide an audit justification note before purging a user account.",
+        variant: "warning",
+      });
+      return;
+    }
+    setPendingEraseEntity(entity);
+  };
+
+  const handleConfirmHardDelete = async () => {
+    const entity = pendingEraseEntity;
+    if (!entity || !isSuperAdmin || !auth.currentUser) return;
+
+    const trimmedTicketId = ticketId.trim();
+    const trimmedJustification = justification.trim();
+    if (!trimmedTicketId || !trimmedJustification) {
+      setPendingEraseEntity(null);
+      return;
+    }
+
+    setActionLoadingId(entity.id);
+    try {
+      const token = await auth.currentUser.getIdToken();
+      const response = await fetch(`/api/admin/users/${encodeURIComponent(entity.id)}/erase`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          ticketId: trimmedTicketId,
+          justification: trimmedJustification,
+        }),
+      });
+
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        throw new Error(payload?.error || `Permanent erasure failed (HTTP ${response.status}).`);
+      }
+
+      setTicketId('');
+      setJustification('');
+      setDeletedEntities(prev => prev.filter(e => e.id !== entity.id));
+      toast({
+        title: "User Permanently Erased",
+        description: payload?.auditLogId
+          ? `Erased ${entity.name} for ticket ${trimmedTicketId}. Audit log ID: ${payload.auditLogId}.`
+          : `Erased ${entity.name} for ticket ${trimmedTicketId}.`,
+        variant: "success",
+      });
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : 'Permanent erasure failed.';
+      console.error('[SoftDeleteManager] Permanent erasure failed:', err);
+      toast({
+        title: "Erasure Failed",
+        description: message,
+        variant: "destructive",
+      });
+    } finally {
+      setActionLoadingId(null);
+      setPendingEraseEntity(null);
+    }
   };
 
   if (!isSuperAdmin) return null;
@@ -207,9 +283,17 @@ export const SoftDeleteManager = () => {
         </div>
       </CardHeader>
       <CardContent className="p-6">
-        <div className="mb-4">
-          <Input 
-            placeholder="Audit justification code or note (Required for Restore)" 
+        <div className="mb-4 grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <Input
+            aria-label="Support ticket reference ID"
+            placeholder="Deletion ticket reference ID (Required for Purge)"
+            value={ticketId}
+            onChange={e => setTicketId(e.target.value)}
+            className="bg-surface-800/50 border-surface-700 text-sm h-10 w-full"
+          />
+          <Input
+            aria-label="Audit justification note"
+            placeholder="Audit justification note (Required for Restore or Purge)"
             value={justification}
             onChange={e => setJustification(e.target.value)}
             className="bg-surface-800/50 border-surface-700 text-sm h-10 w-full"
@@ -247,13 +331,14 @@ export const SoftDeleteManager = () => {
                     {actionLoadingId === ent.id ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <RefreshCcw className="w-3.5 h-3.5" />}
                     Restore
                   </Button>
-                  <Button 
-                    variant="outline" 
-                    size="sm" 
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={actionLoadingId === ent.id}
                     onClick={() => handleHardDelete(ent)}
                     className="border-state-error/30 text-state-error hover:bg-state-error/10 hover:border-state-error/50 gap-1.5"
                   >
-                    <Trash2 className="w-3.5 h-3.5" />
+                    {actionLoadingId === ent.id ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Trash2 className="w-3.5 h-3.5" />}
                     Purge
                   </Button>
                 </div>
@@ -262,6 +347,26 @@ export const SoftDeleteManager = () => {
           </div>
         )}
       </CardContent>
+
+      <ConfirmDialog
+        open={Boolean(pendingEraseEntity)}
+        onOpenChange={(open) => {
+          if (!open && !actionLoadingId) {
+            setPendingEraseEntity(null);
+          }
+        }}
+        title="Permanently erase user account?"
+        description={
+          pendingEraseEntity
+            ? `This will permanently delete account ${pendingEraseEntity.name} (${pendingEraseEntity.id}), including authentication credentials, saved records, preferences, and uploaded files, and record an immutable audit log entry. Ticket: ${ticketId.trim()} | Justification: ${justification.trim()}. This action cannot be undone.`
+            : 'This action cannot be undone.'
+        }
+        confirmText="Permanently erase"
+        cancelText="Cancel"
+        variant="destructive"
+        isLoading={Boolean(pendingEraseEntity && actionLoadingId === pendingEraseEntity.id)}
+        onConfirm={handleConfirmHardDelete}
+      />
     </Card>
   );
 };
