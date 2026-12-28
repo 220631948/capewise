@@ -65,6 +65,11 @@
 #     targeting `master`, and extended the settings health check to
 #     report `AUTOMATION_APP_ID` and `AUTOMATION_APP_PRIVATE_KEY`
 #     configuration status.
+#   - 2026-12-27: added live dry-run GitHub App token minting via
+#     SHA-pinned `actions/create-github-app-token`, granted `issues: write`
+#     to `reconcile`, and added an idempotent setup-health issue that
+#     opens/updates on missing or broken App secrets and auto-closes
+#     once a live mint succeeds (skipped on fork `pull_request` events).
 #
 # AI AGENT NOTES:
 #   - Keep this workflow cheap: it reads metadata and bare Git objects,
@@ -328,6 +333,7 @@ jobs:
     permissions:
       contents: read
       checks: read
+      issues: write
       pull-requests: write
       actions: write
 
@@ -345,7 +351,7 @@ jobs:
             --repo "${{ github.repository }}" \
             --state open \
             --limit 100 \
-            --json number,title,isDraft,labels,headRefName,baseRefName,mergeable,headRefOid,state \
+            --json number,title,isDraft,labels,headRefName,baseRefName,mergeable,mergeStateStatus,headRefOid,state \
             2>&1)
 
           PR_COUNT=$(echo "$OPEN_PRS" | jq 'length')
@@ -630,13 +636,71 @@ jobs:
             echo "- Unlabeled PRs CI deadlocked (action_required): $UNLABELED_DEADLOCKED_COUNT"
           } >> "$GITHUB_STEP_SUMMARY"
 
+      - name: Check GitHub App automation secret presence
+        if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+        id: check_app_secrets
+        shell: bash
+        env:
+          AUTOMATION_APP_ID: ${{ secrets.AUTOMATION_APP_ID }}
+          AUTOMATION_APP_PRIVATE_KEY: ${{ secrets.AUTOMATION_APP_PRIVATE_KEY }}
+        run: |
+          HAS_ID="false"
+          HAS_KEY="false"
+          MISSING=()
+
+          if [[ -n "$AUTOMATION_APP_ID" ]]; then
+            HAS_ID="true"
+          else
+            MISSING+=("AUTOMATION_APP_ID")
+          fi
+
+          if [[ -n "$AUTOMATION_APP_PRIVATE_KEY" ]]; then
+            HAS_KEY="true"
+          else
+            MISSING+=("AUTOMATION_APP_PRIVATE_KEY")
+          fi
+
+          if [[ "$HAS_ID" == "true" && "$HAS_KEY" == "true" ]]; then
+            {
+              echo "configured=true"
+              echo "has_app_id=true"
+              echo "has_private_key=true"
+              echo "missing_secrets="
+            } >> "$GITHUB_OUTPUT"
+          else
+            MISSING_LIST=$(printf '%s, ' "${MISSING[@]}")
+            MISSING_LIST="${MISSING_LIST%, }"
+            {
+              echo "configured=false"
+              echo "has_app_id=${HAS_ID}"
+              echo "has_private_key=${HAS_KEY}"
+              echo "missing_secrets=${MISSING_LIST}"
+            } >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Dry-run mint GitHub App installation token
+        if: >
+          (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) &&
+          steps.check_app_secrets.outputs.configured == 'true'
+        id: dry_run_app_token
+        continue-on-error: true
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          client-id: ${{ secrets.AUTOMATION_APP_ID }}
+          private-key: ${{ secrets.AUTOMATION_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+
       - name: Verify required GitHub settings
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REPO: ${{ github.repository }}
-          HAS_AUTOMATION_APP_ID: ${{ secrets.AUTOMATION_APP_ID != '' }}
-          HAS_AUTOMATION_APP_PRIVATE_KEY: ${{ secrets.AUTOMATION_APP_PRIVATE_KEY != '' }}
+          OPEN_PRS: ${{ steps.fetch_prs.outputs.open_prs }}
+          HAS_AUTOMATION_APP_ID: ${{ steps.check_app_secrets.outputs.has_app_id }}
+          HAS_AUTOMATION_APP_PRIVATE_KEY: ${{ steps.check_app_secrets.outputs.has_private_key }}
+          MISSING_SECRETS: ${{ steps.check_app_secrets.outputs.missing_secrets }}
+          APP_TOKEN_MINTED: ${{ steps.dry_run_app_token.outputs.token != '' }}
           IS_FORK_PR: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository }}
         run: |
           {
@@ -679,19 +743,140 @@ jobs:
             echo "- ⚠️ Branch protection ruleset not found — required checks may not be enforced" >> "$GITHUB_STEP_SUMMARY"
           fi
 
-          # Report GitHub App automation secret presence without logging values.
+          # Report GitHub App automation secret health and sync a single idempotent
+          # setup-health issue without ever logging secret values or minted tokens.
           if [[ "$IS_FORK_PR" == "true" ]]; then
-            echo "- ℹ️ GitHub App automation secrets: check skipped on fork pull_request event" >> "$GITHUB_STEP_SUMMARY"
-          elif [[ "$HAS_AUTOMATION_APP_ID" == "true" && "$HAS_AUTOMATION_APP_PRIVATE_KEY" == "true" ]]; then
-            echo "- ✅ GitHub App automation secrets: \`AUTOMATION_APP_ID\` and \`AUTOMATION_APP_PRIVATE_KEY\` configured" >> "$GITHUB_STEP_SUMMARY"
+            echo "- ℹ️ GitHub App automation secrets: check and setup-health issue sync skipped on fork pull_request event" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          HEALTH_MARKER="<!-- github-automation-app-setup-health -->"
+          HEALTH_TITLE="[Automation Setup] GitHub App secrets required for automated PR branch syncing"
+
+          OPEN_MASTER_PR_COUNT=$(printf '%s\n' "${OPEN_PRS:-[]}" | jq -r '[.[] | select(.baseRefName == "master")] | length' 2>/dev/null || echo "0")
+          BEHIND_PR_COUNT=$(printf '%s\n' "${OPEN_PRS:-[]}" | jq -r '[.[] | select(.baseRefName == "master" and .mergeStateStatus == "BEHIND")] | length' 2>/dev/null || echo "0")
+          AUTOMERGE_BEHIND_PR_COUNT=$(printf '%s\n' "${OPEN_PRS:-[]}" | jq -r '[.[] | select(.baseRefName == "master" and .mergeStateStatus == "BEHIND" and any(.labels[]?; .name == "auto-merge"))] | length' 2>/dev/null || echo "0")
+          [[ "$OPEN_MASTER_PR_COUNT" =~ ^[0-9]+$ ]] || OPEN_MASTER_PR_COUNT=0
+          [[ "$BEHIND_PR_COUNT" =~ ^[0-9]+$ ]] || BEHIND_PR_COUNT=0
+          [[ "$AUTOMERGE_BEHIND_PR_COUNT" =~ ^[0-9]+$ ]] || AUTOMERGE_BEHIND_PR_COUNT=0
+
+          ISSUES_EXIT=0
+          OPEN_ISSUES_JSON=$(gh api --paginate "repos/${REPO}/issues?state=open&per_page=100" 2>/dev/null) || ISSUES_EXIT=$?
+          EXISTING_ISSUE=""
+          if [[ "$ISSUES_EXIT" -eq 0 ]]; then
+            EXISTING_ISSUE=$(printf '%s\n' "$OPEN_ISSUES_JSON" | jq -s -c --arg marker "$HEALTH_MARKER" --arg title "$HEALTH_TITLE" '
+              (add // [])
+              | map(select(.pull_request == null and (((.body // "") | contains($marker)) or .title == $title)))
+              | sort_by(.number)
+              | .[0] // empty
+            ' 2>/dev/null || echo "")
           else
-            MISSING_SECRETS=()
-            [[ "$HAS_AUTOMATION_APP_ID" != "true" ]] && MISSING_SECRETS+=("AUTOMATION_APP_ID")
-            [[ "$HAS_AUTOMATION_APP_PRIVATE_KEY" != "true" ]] && MISSING_SECRETS+=("AUTOMATION_APP_PRIVATE_KEY")
-            MISSING_LIST=$(printf '%s, ' "${MISSING_SECRETS[@]}")
-            MISSING_LIST="${MISSING_LIST%, }"
-            echo "::warning::Missing GitHub App automation secret(s): ${MISSING_LIST}. Automated PR branch updates are paused until configured (see docs/operations/github-automation-app.md)."
-            echo "- ⚠️ GitHub App automation secrets: missing \`${MISSING_LIST}\` — automated branch updates are paused (see \`docs/operations/github-automation-app.md\`)" >> "$GITHUB_STEP_SUMMARY"
+            echo "::warning::Unable to query open repository issues for GitHub App setup-health tracking; skipping issue sync."
+          fi
+
+          EXISTING_ISSUE_NUM=""
+          EXISTING_ISSUE_BODY=""
+          EXISTING_ISSUE_TITLE=""
+          if [[ -n "$EXISTING_ISSUE" ]]; then
+            EXISTING_ISSUE_NUM=$(printf '%s\n' "$EXISTING_ISSUE" | jq -r '.number // empty' 2>/dev/null || echo "")
+            EXISTING_ISSUE_BODY=$(printf '%s\n' "$EXISTING_ISSUE" | jq -r '.body // ""' 2>/dev/null || echo "")
+            EXISTING_ISSUE_TITLE=$(printf '%s\n' "$EXISTING_ISSUE" | jq -r '.title // ""' 2>/dev/null || echo "")
+          fi
+
+          if [[ "$HAS_AUTOMATION_APP_ID" == "true" && "$HAS_AUTOMATION_APP_PRIVATE_KEY" == "true" && "$APP_TOKEN_MINTED" == "true" ]]; then
+            echo "- ✅ GitHub App automation secrets: \`AUTOMATION_APP_ID\` and \`AUTOMATION_APP_PRIVATE_KEY\` configured and live dry-run token mint succeeded" >> "$GITHUB_STEP_SUMMARY"
+
+            if [[ "$ISSUES_EXIT" -eq 0 && -n "$EXISTING_ISSUE_NUM" ]]; then
+              RUN_URL="${GITHUB_SERVER_URL}/${REPO}/actions/runs/${GITHUB_RUN_ID}"
+              CLOSE_COMMENT="Live dry-run GitHub App token mint succeeded in [Jules PR Reconciliation](${RUN_URL}). Automated PR branch syncing is healthy; closing this setup-health issue automatically."
+              gh api -X POST "repos/${REPO}/issues/${EXISTING_ISSUE_NUM}/comments" \
+                -f body="$CLOSE_COMMENT" \
+                >/dev/null 2>&1 || true
+              if gh api -X PATCH "repos/${REPO}/issues/${EXISTING_ISSUE_NUM}" \
+                -f state="closed" \
+                -f state_reason="completed" \
+                >/dev/null 2>&1; then
+                echo "- ✅ Closed setup-health issue #${EXISTING_ISSUE_NUM} after live token mint succeeded" >> "$GITHUB_STEP_SUMMARY"
+              else
+                echo "::warning::Live token mint succeeded, but failed to close setup-health issue #${EXISTING_ISSUE_NUM}."
+              fi
+            fi
+          else
+            if [[ "$HAS_AUTOMATION_APP_ID" == "true" && "$HAS_AUTOMATION_APP_PRIVATE_KEY" == "true" ]]; then
+              FAILURE_STATUS="Both \`AUTOMATION_APP_ID\` and \`AUTOMATION_APP_PRIVATE_KEY\` are set, but live dry-run token minting via \`actions/create-github-app-token\` failed."
+              MISSING_ROW="None (both secrets are set, but live token mint failed — check for revoked private key, wrong Client ID, removed App installation, or missing \`Contents: write\` / \`Pull requests: write\` permissions)"
+              MINT_ROW="Failed"
+              echo "::warning::GitHub App automation secrets are set, but live dry-run token mint failed. Automated PR branch updates are paused until fixed (run ./scripts/automation/provision-github-app.sh or see docs/operations/github-automation-app.md)."
+              echo "- ⚠️ GitHub App automation secrets: live dry-run token mint FAILED — automated branch updates are paused (see \`docs/operations/github-automation-app.md\`)" >> "$GITHUB_STEP_SUMMARY"
+            else
+              MISSING_DISPLAY="${MISSING_SECRETS:-AUTOMATION_APP_ID, AUTOMATION_APP_PRIVATE_KEY}"
+              FAILURE_STATUS="Missing GitHub App automation secret(s): \`${MISSING_DISPLAY}\`."
+              MISSING_ROW="\`${MISSING_DISPLAY}\`"
+              MINT_ROW="Skipped (required secret(s) unset)"
+              echo "::warning::Missing GitHub App automation secret(s): ${MISSING_DISPLAY}. Automated PR branch updates are paused until configured (run ./scripts/automation/provision-github-app.sh or see docs/operations/github-automation-app.md)."
+              echo "- ⚠️ GitHub App automation secrets: missing \`${MISSING_DISPLAY}\` — automated branch updates are paused (see \`docs/operations/github-automation-app.md\`)" >> "$GITHUB_STEP_SUMMARY"
+            fi
+
+            RUN_URL="${GITHUB_SERVER_URL}/${REPO}/actions/runs/${GITHUB_RUN_ID}"
+            ISSUE_BODY=$(cat <<EOF
+          ${HEALTH_MARKER}
+          ## Automated PR branch syncing is paused
+
+          ${FAILURE_STATUS}
+
+          \`.github/workflows/auto-rebase-and-merge.yml\` fails closed without a live GitHub App installation token so \`gh pr update-branch\` never runs with \`GITHUB_TOKEN\` (which deadlocks downstream \`CI & Security Checks\` in \`action_required\`).
+
+          ### Current status
+
+          | Check | Status |
+          |---|---|
+          | Missing repository secret(s) | ${MISSING_ROW} |
+          | Live dry-run token mint | ${MINT_ROW} |
+          | Stalled \`BEHIND\` open PRs targeting \`master\` | **${BEHIND_PR_COUNT}** of ${OPEN_MASTER_PR_COUNT} open PR(s) (${AUTOMERGE_BEHIND_PR_COUNT} labeled \`auto-merge\`) |
+          | Latest check run | [Jules PR Reconciliation](${RUN_URL}) |
+
+          ### Remediation
+
+          Run the guided App-only provisioning script from a local checkout with an authenticated \`gh\` CLI session:
+
+          \`\`\`bash
+          ./scripts/automation/provision-github-app.sh --repo ${REPO}
+          \`\`\`
+
+          Full permissions and manual setup instructions are documented in \`docs/operations/github-automation-app.md\`.
+
+          _This issue is managed automatically by \`.github/workflows/jules-pr-reconcile.yml\` and will close automatically once a live dry-run GitHub App token mint succeeds._
+          EOF
+            )
+            ISSUE_BODY=$(printf '%s\n' "$ISSUE_BODY" | sed 's/^          //')
+
+            if [[ "$ISSUES_EXIT" -eq 0 ]]; then
+              if [[ -z "$EXISTING_ISSUE_NUM" ]]; then
+                CREATED_NUM=$(gh api -X POST "repos/${REPO}/issues" \
+                  -f title="$HEALTH_TITLE" \
+                  -f body="$ISSUE_BODY" \
+                  --jq '.number' \
+                  2>/dev/null || echo "")
+                if [[ -n "$CREATED_NUM" ]]; then
+                  echo "- 📌 Opened setup-health issue #${CREATED_NUM}" >> "$GITHUB_STEP_SUMMARY"
+                else
+                  echo "::warning::Failed to create GitHub App setup-health issue."
+                fi
+              else
+                if [[ "$EXISTING_ISSUE_BODY" != "$ISSUE_BODY" || "$EXISTING_ISSUE_TITLE" != "$HEALTH_TITLE" ]]; then
+                  if gh api -X PATCH "repos/${REPO}/issues/${EXISTING_ISSUE_NUM}" \
+                    -f title="$HEALTH_TITLE" \
+                    -f body="$ISSUE_BODY" \
+                    >/dev/null 2>&1; then
+                    echo "- 📌 Updated setup-health issue #${EXISTING_ISSUE_NUM} in place" >> "$GITHUB_STEP_SUMMARY"
+                  else
+                    echo "::warning::Failed to update setup-health issue #${EXISTING_ISSUE_NUM}."
+                  fi
+                else
+                  echo "- 📌 Setup-health issue #${EXISTING_ISSUE_NUM} already up to date" >> "$GITHUB_STEP_SUMMARY"
+                fi
+              fi
+            fi
           fi
 
       - name: Verify master HEAD CI coverage

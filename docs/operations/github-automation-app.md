@@ -1,8 +1,9 @@
 <!--
 FILE: docs/operations/github-automation-app.md
 PURPOSE: Operations runbook for provisioning the GitHub Automation App used by PR branch-sync workflows and recovering PRs stranded in `action_required`.
-LAST-VERIFIED: 2026-12-26
+LAST-VERIFIED: 2026-12-27
 CHANGE NOTES:
+  - 2026-12-27: added guided provisioning script (`scripts/automation/provision-github-app.sh`), automated setup-health issue lifecycle, fail-closed `workflow_dispatch` preflight behavior, and dry-run token mint verification flow.
   - 2026-12-26: initial runbook documenting minimum GitHub App permissions, repository secrets, installation steps, and stranded PR recovery.
 -->
 
@@ -28,7 +29,31 @@ Configure the GitHub App with least-privilege permissions only:
 - **Webhooks:** Disabled (`Active` unchecked; tokens are minted on demand via `actions/create-github-app-token`).
 - **Installation scope:** `Only select repositories` → select only this repository.
 
+## Automated setup-health monitoring
+
+`.github/workflows/jules-pr-reconcile.yml` runs every 30 minutes (and on manual `workflow_dispatch`) to verify GitHub App credential health on non-fork events:
+
+1. Checks whether `AUTOMATION_APP_ID` and `AUTOMATION_APP_PRIVATE_KEY` are set (never logging secret values).
+2. Performs a live dry-run token mint with SHA-pinned `actions/create-github-app-token` requesting `contents: write` and `pull-requests: write`, catching revoked private keys, removed installations, or insufficient permissions.
+3. **Opens or updates one idempotent setup-health GitHub issue** (tagged with `<!-- github-automation-app-setup-health -->`) whenever secrets are unset or live minting fails, showing the missing secret names or mint failure, the current count of stalled `BEHIND` PRs targeting `master`, and the exact provisioning command.
+4. **Closes the setup-health issue automatically** once a live dry-run token mint succeeds.
+5. Skips secret checks and issue mutations on cross-repository fork `pull_request` events.
+
+In `.github/workflows/auto-rebase-and-merge.yml`, manual `workflow_dispatch` runs execute a fail-closed preflight check and exit with an explicit error annotation when App secrets are missing or fail to mint. Automated `push` and `schedule` sweeps continue to disarm ineligible auto-merge requests while skipping `gh pr update-branch` fail-closed.
+
 ## Creation and installation steps
+
+### Guided provisioning (recommended)
+
+Use the guided CLI script from a local checkout with an authenticated `gh` CLI session:
+
+```bash
+./scripts/automation/provision-github-app.sh --repo 220631948/capewise
+```
+
+The script validates `gh auth status`, walks through least-privilege GitHub App creation, rejects PAT prefixes, uploads `AUTOMATION_APP_ID` and `AUTOMATION_APP_PRIVATE_KEY` via `gh secret set` without echoing secret contents, dispatches `.github/workflows/jules-pr-reconcile.yml` to verify live dry-run token minting, and runs a single-PR branch-update smoke test via `.github/workflows/auto-rebase-and-merge.yml`. Pass `--dry-run` to preview validation and planned commands without modifying secrets or dispatching workflows.
+
+### Manual creation steps
 
 1. Open GitHub **Settings → Developer settings → GitHub Apps → New GitHub App**.
 2. Enter a descriptive name (for example, `capewise-pr-branch-sync`) and set Homepage URL to the repository URL.
@@ -42,19 +67,22 @@ Configure the GitHub App with least-privilege permissions only:
 
 ## Repository secrets
 
-Add the following repository secrets under **Repository Settings → Secrets and variables → Actions → Repository secrets** (never commit values, App IDs, or private keys to the repository):
+Add the following repository secrets via `scripts/automation/provision-github-app.sh` or under **Repository Settings → Secrets and variables → Actions → Repository secrets** (never commit values, App IDs, or private keys to the repository, and never substitute personal access tokens):
 
 | Secret name | Value |
 |---|---|
 | `AUTOMATION_APP_ID` | GitHub App **Client ID** from the App's General settings page |
 | `AUTOMATION_APP_PRIVATE_KEY` | Full contents of the downloaded `.pem` private key file |
 
-### Verify configuration
+### Verify configuration (dry-run mint + single-PR smoke test)
 
-1. Manually run **Jules PR Reconciliation** (`.github/workflows/jules-pr-reconcile.yml`) via `workflow_dispatch`.
+1. Manually run **Jules PR Reconciliation** (`.github/workflows/jules-pr-reconcile.yml`) via `workflow_dispatch` (done automatically by `scripts/automation/provision-github-app.sh`).
 2. In the run's step summary under **GitHub settings health check**, confirm:
-   - `GitHub App automation secrets: AUTOMATION_APP_ID and AUTOMATION_APP_PRIVATE_KEY configured`
-3. Trigger **Auto-Update PR Branches and Auto-Merge** (`.github/workflows/auto-rebase-and-merge.yml`) via `workflow_dispatch` on a single stale PR (`pr_number`) and confirm `CI & Security Checks` starts normally without `action_required`.
+   - `GitHub App automation secrets: AUTOMATION_APP_ID and AUTOMATION_APP_PRIVATE_KEY configured and live dry-run token mint succeeded`
+   - Any previously open setup-health issue (`[Automation Setup] GitHub App secrets required for automated PR branch syncing`) is closed automatically.
+3. Trigger **Auto-Update PR Branches and Auto-Merge** (`.github/workflows/auto-rebase-and-merge.yml`) via `workflow_dispatch` on a single stale PR (`pr_number`) and confirm:
+   - The **Preflight check GitHub App installation token** step passes.
+   - `gh pr update-branch` updates the PR branch and `CI & Security Checks` starts normally without `action_required`.
 
 ## Recovering already-stranded (`action_required`) pull requests
 

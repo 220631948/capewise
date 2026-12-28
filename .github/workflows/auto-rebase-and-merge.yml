@@ -86,6 +86,10 @@
 #     added default-branch checkout and fail-closed sensitive-path
 #     evaluation (`.github/scripts/check-sensitive-paths.sh`) to disarm
 #     ineligible `autoMergeRequest` PRs via `gh pr merge --disable-auto`.
+#   - 2026-12-27: added explicit preflight status check that fails closed
+#     on `workflow_dispatch` runs when `AUTOMATION_APP_ID` /
+#     `AUTOMATION_APP_PRIVATE_KEY` are missing or fail to mint, while
+#     preserving non-failing auto-merge disarming on `push` and `schedule`.
 #
 # AI AGENT NOTES:
 #   - Never add `--admin` to `gh pr merge`
@@ -159,11 +163,22 @@ jobs:
           AUTOMATION_APP_ID: ${{ secrets.AUTOMATION_APP_ID }}
           AUTOMATION_APP_PRIVATE_KEY: ${{ secrets.AUTOMATION_APP_PRIVATE_KEY }}
         run: |
-          if [[ -n "$AUTOMATION_APP_ID" && -n "$AUTOMATION_APP_PRIVATE_KEY" ]]; then
-            echo "configured=true" >> "$GITHUB_OUTPUT"
+          MISSING=()
+          [[ -z "$AUTOMATION_APP_ID" ]] && MISSING+=("AUTOMATION_APP_ID")
+          [[ -z "$AUTOMATION_APP_PRIVATE_KEY" ]] && MISSING+=("AUTOMATION_APP_PRIVATE_KEY")
+
+          if [[ ${#MISSING[@]} -eq 0 ]]; then
+            {
+              echo "configured=true"
+              echo "missing_secrets="
+            } >> "$GITHUB_OUTPUT"
           else
-            echo "::warning::AUTOMATION_APP_ID or AUTOMATION_APP_PRIVATE_KEY is not configured; branch updates will be skipped to avoid action_required CI deadlocks (see docs/operations/github-automation-app.md)."
-            echo "configured=false" >> "$GITHUB_OUTPUT"
+            MISSING_LIST=$(printf '%s, ' "${MISSING[@]}")
+            MISSING_LIST="${MISSING_LIST%, }"
+            {
+              echo "configured=false"
+              echo "missing_secrets=${MISSING_LIST}"
+            } >> "$GITHUB_OUTPUT"
           fi
 
       - name: Mint GitHub App installation token
@@ -177,13 +192,42 @@ jobs:
           permission-contents: write
           permission-pull-requests: write
 
-      - name: Warn on GitHub App token minting failure
-        if: >
-          steps.check_app_token.outputs.configured == 'true' &&
-          steps.app_token.outputs.token == ''
+      - name: Preflight check GitHub App installation token
         shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          SECRETS_CONFIGURED: ${{ steps.check_app_token.outputs.configured }}
+          MISSING_SECRETS: ${{ steps.check_app_token.outputs.missing_secrets }}
+          HAS_APP_TOKEN: ${{ steps.app_token.outputs.token != '' }}
+          REPO: ${{ github.repository }}
         run: |
-          echo "::warning::Failed to mint GitHub App installation token; branch updates will be skipped to avoid action_required CI deadlocks (see docs/operations/github-automation-app.md)."
+          set -euo pipefail
+
+          if [[ "$HAS_APP_TOKEN" == "true" ]]; then
+            echo "Preflight passed: GitHub App installation token minted successfully."
+            exit 0
+          fi
+
+          if [[ "$SECRETS_CONFIGURED" != "true" ]]; then
+            MISSING_DISPLAY="${MISSING_SECRETS:-AUTOMATION_APP_ID, AUTOMATION_APP_PRIVATE_KEY}"
+            PREFLIGHT_MSG="Missing GitHub App automation secret(s): ${MISSING_DISPLAY}. Run ./scripts/automation/provision-github-app.sh --repo ${REPO} to configure App secrets (see docs/operations/github-automation-app.md)."
+          else
+            PREFLIGHT_MSG="AUTOMATION_APP_ID and AUTOMATION_APP_PRIVATE_KEY are set, but minting a GitHub App installation token failed. Verify the Client ID, private key, App installation, and Contents/Pull requests write permissions, or re-run ./scripts/automation/provision-github-app.sh --repo ${REPO} (see docs/operations/github-automation-app.md)."
+          fi
+
+          if [[ "$EVENT_NAME" == "workflow_dispatch" ]]; then
+            echo "::error::${PREFLIGHT_MSG}"
+            {
+              echo "## ❌ GitHub App Preflight Check Failed"
+              echo ""
+              echo "${PREFLIGHT_MSG}"
+              echo ""
+              echo "Manual \`workflow_dispatch\` branch-sync runs fail closed when a GitHub App installation token cannot be minted so \`gh pr update-branch\` never executes with \`GITHUB_TOKEN\`."
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+
+          echo "::warning::${PREFLIGHT_MSG} Branch updates will be skipped to avoid action_required CI deadlocks while auto-merge disarming continues."
 
       - name: Update clean open PR branches and disarm ineligible auto-merge
         shell: bash
