@@ -9088,7 +9088,8 @@ export async function createApp(options: CreateAppOptions = {}): Promise<Created
 
       // Explicit block for dev leaks to prevent confusing 404s
       app.get(['/src/*splat', '/node_modules/*splat', '/@vite/*splat', '/@fs/*splat'], (req, res) => {
-        console.warn(`[WARN] Blocked dev-mode request: ${req.path}`);
+        const sanitizedPath = String(req.path).replace(/[\r\n]/g, '');
+        console.warn('[WARN] Blocked dev-mode request: %s', sanitizedPath);
         res.status(403).send('Forbidden: Dev-mode assets are not available in production.');
       });
 

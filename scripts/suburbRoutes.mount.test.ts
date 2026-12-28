@@ -135,7 +135,10 @@ describe('suburbRoutes mount and HTTP contract', () => {
       'registerSuburbRoutes(app) must be mounted before the /api 404 catch-all'
     );
 
-    const spaFallbackIdx = serverSource.indexOf('if (process.env.NODE_ENV !== "production")');
+    const spaFallbackMatch = /if\s*\(\s*(?:resolvedNodeEnv|process\.env\.NODE_ENV)\s*!==\s*["']production["']\s*\)/.exec(
+      serverSource
+    );
+    const spaFallbackIdx = spaFallbackMatch ? spaFallbackMatch.index : -1;
     assert.notEqual(spaFallbackIdx, -1, 'server.ts must contain SPA/Vite fallback block');
     assert.ok(
       mountIdx < spaFallbackIdx,
