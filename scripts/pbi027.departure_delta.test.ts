@@ -15,8 +15,10 @@
  * KEY ELEMENTS: Domain, handler and mounted authentication contract tests.
  * DEPENDENCIES: node:test, node:assert/strict, Express, shared auth guard, PermitWise services.
  * DATA FLOW: Synthetic requests and verified-token fakes produce HTTP and JSON assertions.
- * CHANGE NOTES: 2026-10-27: Adds zoning fail-closed controls — an absent or blank zone yields
- *   400 MISSING_PARCEL_FACTS, and a zone the DMS schedule does not carry (R1, MU3) yields 400
+ * CHANGE NOTES: 2026-12-28: Updated unmapped-zone test to use AG/MU3/NOTAZONE and added
+ *   post-2025 MPBL alias coverage verifying R1 -> SR1 and R2 -> SR2 resolution.
+ *   2026-10-27: Adds zoning fail-closed controls — an absent or blank zone yields
+ *   400 MISSING_PARCEL_FACTS, and a zone the DMS schedule does not carry yields 400
  *   INVALID_SCENARIO_INPUT rather than scoring against the matrix's synthetic fallback envelope.
  *   The three authentication cases now send `zoneCode` explicitly; they previously reached 200
  *   only because the handler defaulted a missing zone to SR1.
@@ -597,7 +599,7 @@ test('departure evaluation rejects an unresolvable zoning code instead of fabric
 });
 
 test('departure evaluation refuses to score a zone the DMS schedule does not carry', async () => {
-  for (const zoneCode of ['R1', 'MU3', 'NOTAZONE']) {
+  for (const zoneCode of ['AG', 'MU3', 'NOTAZONE']) {
     await test(zoneCode, async () => {
       const res = responseCapture();
       await handleDepartureEvaluationRequest(
@@ -606,6 +608,21 @@ test('departure evaluation refuses to score a zone the DMS schedule does not car
       );
       assert.equal(res.statusCode, 400);
       assert.equal(res.body.code, 'INVALID_SCENARIO_INPUT');
+    });
+  }
+});
+
+test('departure evaluation resolves post-2025 MPBL aliases R1 and R2 to SR1 and SR2', async () => {
+  for (const [alias, expected] of [['R1', 'SR1'], ['R2', 'SR2']] as const) {
+    await test(`${alias} -> ${expected}`, async () => {
+      const res = responseCapture();
+      await handleDepartureEvaluationRequest(
+        { params: { sg26: VALID_SG26 }, body: { zoneCode: alias, proposal: { proposedHeightM: 8 } }, auth: { decodedToken: { uid: 'verified-principal' }, identity: { role: 'standard_user' } } } as any,
+        res,
+      );
+      assert.equal(res.statusCode, 200);
+      assert.equal(res.body.success, true);
+      assert.equal(res.body.data.zoneCode, expected);
     });
   }
 });
