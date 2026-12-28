@@ -30,6 +30,7 @@
  *
  * CHANGE NOTES:
  *   - 2026-12-28: Initial redacted audit emitter for allowlist drift detection.
+ *   - 2026-12-28: Access console.warn via globalThis for hermetic ES2022 builds without @types/node.
  *
  * AI AGENT NOTES:
  *   - NEVER include raw values, payloads, user IDs, or PII in audit events.
@@ -81,7 +82,10 @@ export function emitPrivacyAuditEvent(
     return;
   }
 
-  if (typeof console !== 'undefined' && typeof console.warn === 'function') {
-    console.warn(JSON.stringify(event));
+  const globalConsole = (
+    globalThis as { console?: { warn?: (message?: unknown) => void } }
+  ).console;
+  if (globalConsole && typeof globalConsole.warn === 'function') {
+    globalConsole.warn(JSON.stringify(event));
   }
 }

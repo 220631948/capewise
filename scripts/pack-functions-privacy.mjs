@@ -33,6 +33,7 @@
  *
  * CHANGE NOTES:
  *   - 2026-12-28: Initial predeploy/postdeploy packager for @capewise/privacy-egress.
+ *   - 2026-12-28: Replaced existsSync check-then-use backup logic with atomic flag:'wx' and ENOENT handling (CodeQL js/file-system-race).
  *
  * AI AGENT NOTES:
  *   - Never commit functions/vendor/ or backup files; both are gitignored.
@@ -81,8 +82,12 @@ function stage() {
 
   // 3. Back up original functions/package.json (only if not already backed up)
   const rawPkg = fs.readFileSync(functionsPkgPath, 'utf8');
-  if (!fs.existsSync(backupPath)) {
-    fs.writeFileSync(backupPath, rawPkg, 'utf8');
+  try {
+    fs.writeFileSync(backupPath, rawPkg, { encoding: 'utf8', flag: 'wx' });
+  } catch (err) {
+    if (!err || typeof err !== 'object' || err.code !== 'EEXIST') {
+      throw err;
+    }
   }
 
   // 4. Rewrite @capewise/privacy-egress dependency to local self-contained tarball
@@ -95,12 +100,24 @@ function stage() {
 }
 
 function restore() {
-  if (fs.existsSync(backupPath)) {
-    const original = fs.readFileSync(backupPath, 'utf8');
-    fs.writeFileSync(functionsPkgPath, original, 'utf8');
-    fs.unlinkSync(backupPath);
-    console.log('Restored functions/package.json from predeploy backup');
+  let original;
+  try {
+    original = fs.readFileSync(backupPath, 'utf8');
+  } catch (err) {
+    if (err && typeof err === 'object' && err.code === 'ENOENT') {
+      return;
+    }
+    throw err;
   }
+  fs.writeFileSync(functionsPkgPath, original, 'utf8');
+  try {
+    fs.unlinkSync(backupPath);
+  } catch (err) {
+    if (!err || typeof err !== 'object' || err.code !== 'ENOENT') {
+      throw err;
+    }
+  }
+  console.log('Restored functions/package.json from predeploy backup');
 }
 
 const mode = process.argv[2] || '--stage';
