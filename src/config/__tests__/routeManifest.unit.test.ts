@@ -314,6 +314,25 @@ describe('Unified Route Manifest (src/config/routeManifest.ts)', () => {
       ['/app/map', '/app/map3d'],
       'Guest Cmd+K search must only expose public-first map routes',
     );
+
+    // Spatial sidebar shows one unified Interactive Map entry and omits 3D Explorer
+    const spatialGroup = getSidebarGroups(superAdminAccess, 'general').find((g) => g.key === 'spatial');
+    const spatialPaths = spatialGroup?.items.map((i) => i.fullPath) ?? [];
+    assert.ok(spatialPaths.includes('/app/map'), 'spatial sidebar group must include /app/map');
+    assert.ok(!spatialPaths.includes('/app/map3d'), 'spatial sidebar group must not include /app/map3d');
+
+    const mapEntry = APP_ROUTE_MANIFEST_BY_PATH['map'];
+    const map3dEntry = APP_ROUTE_MANIFEST_BY_PATH['map3d'];
+    assert.strictEqual(mapEntry?.showInSidebar, true);
+    assert.strictEqual(map3dEntry?.showInSidebar, false);
+    assert.strictEqual(map3dEntry?.searchable, true);
+    assert.ok(
+      mapEntry?.description.toLowerCase().includes('3d'),
+      'Interactive Map description must cover 3D capabilities',
+    );
+    const terrainResults = searchManifestRoutes('3d terrain', { isAuthenticated: false }).map((r) => r.fullPath);
+    assert.ok(terrainResults.includes('/app/map'), 'Interactive Map must match 3D terrain search');
+    assert.ok(terrainResults.includes('/app/map3d'), '3D Explorer redirect route must remain searchable in OmniSearch');
   });
 
   it('keeps route_inventory.json synchronized with APP_ROUTE_MANIFEST', () => {

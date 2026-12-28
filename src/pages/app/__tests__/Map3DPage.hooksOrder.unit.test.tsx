@@ -185,6 +185,9 @@ describe('Map3DPage hook order (SuperAdmin barrier -> General Browse Mode)', () 
         updateProject: async () => {},
       };
 
+      const AdminDashboardProbe: React.FC = () =>
+        React.createElement('div', { 'data-testid': 'admin-dashboard-probe' }, 'Admin Dashboard');
+
       return React.createElement(
         MemoryRouter,
         { initialEntries: ['/app/map3d'] },
@@ -201,7 +204,8 @@ describe('Map3DPage hook order (SuperAdmin barrier -> General Browse Mode)', () 
                 Routes,
                 null,
                 React.createElement(Route, { path: '/app/map3d', element: React.createElement(Map3DPage) }),
-                React.createElement(Route, { path: '/app/map', element: React.createElement(UnifiedMapProbe) })
+                React.createElement(Route, { path: '/app/map', element: React.createElement(UnifiedMapProbe) }),
+                React.createElement(Route, { path: '/app/admin-dashboard', element: React.createElement(AdminDashboardProbe) })
               )
             )
           )
@@ -217,6 +221,17 @@ describe('Map3DPage hook order (SuperAdmin barrier -> General Browse Mode)', () 
         // Initial state: SuperAdmin barrier screen is rendered
         const barrier = container.querySelector('#superadmin-map3d-restriction');
         assert.ok(barrier, 'SuperAdmin barrier screen should render initially');
+
+        // Barrier must not link to /app/map (which would loop into MapPage's barrier screen)
+        const map2dLink = container.querySelector('a[href="/app/map"]');
+        assert.strictEqual(map2dLink, null, 'SuperAdmin barrier must not link to /app/map');
+
+        const adminDashboardLink = container.querySelector('a[href="/app/admin-dashboard"]');
+        assert.ok(adminDashboardLink, 'SuperAdmin barrier must link directly to /app/admin-dashboard');
+        assert.ok(
+          adminDashboardLink.textContent?.includes('SuperAdmin Dashboard'),
+          'Admin dashboard link must be labeled for the SuperAdmin Dashboard'
+        );
 
         const switchBtn = Array.from(container.querySelectorAll('button')).find((b) =>
           b.textContent?.includes('Switch to General Browse Mode')
@@ -253,6 +268,20 @@ describe('Map3DPage hook order (SuperAdmin barrier -> General Browse Mode)', () 
         null,
         `unexpected error: ${thrown instanceof Error ? thrown.message : thrown}`
       );
+    });
+
+    // Clicking the SuperAdmin Dashboard link navigates cleanly to /app/admin-dashboard
+    await withDom(async ({ container, mount }) => {
+      await mount(React.createElement(Harness));
+      const adminDashboardLink = container.querySelector('a[href="/app/admin-dashboard"]') as HTMLAnchorElement | null;
+      assert.ok(adminDashboardLink, 'expected /app/admin-dashboard link on barrier screen');
+
+      await act(async () => {
+        adminDashboardLink.click();
+      });
+
+      const dashboardProbe = container.querySelector('[data-testid="admin-dashboard-probe"]');
+      assert.ok(dashboardProbe, 'clicking SuperAdmin Dashboard link must navigate to /app/admin-dashboard');
     });
   });
 });

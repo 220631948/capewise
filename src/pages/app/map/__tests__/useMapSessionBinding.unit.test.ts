@@ -24,6 +24,8 @@ import {
   parseMapUrlState,
   applyMapStateToSearchParams,
   buildMapShareUrl,
+  resolveUrl3DViewTransition,
+  shouldApplyDebouncedUrlSync,
 } from '../useMapSessionBinding';
 
 function Probe({ onRender }: { onRender?: (hook: ReturnType<typeof useMapSessionBinding>) => void }) {
@@ -302,5 +304,31 @@ describe('useMapSessionBinding (Slice 1, Stage 1 commit 9)', () => {
       assert.strictEqual(serialized2D.get('viewpoint'), null);
       assert.strictEqual(serialized2D.get('erf'), '1029');
     });
+  });
+
+  it('resolves URL 3D/2D view transitions and guards stale debounced URL snapshots', () => {
+    // Entering 3D from 2D URL
+    assert.strictEqual(resolveUrl3DViewTransition(null, '3d', false), 'enter-3d');
+    assert.strictEqual(resolveUrl3DViewTransition('2d', '3D', false), 'enter-3d');
+
+    // Already in 3D URL -> no-op
+    assert.strictEqual(resolveUrl3DViewTransition('3d', '3d', true), 'none');
+
+    // Leaving view=3d via navigation (sidebar click or browser Back) while map is in 3D -> exit-3d
+    assert.strictEqual(resolveUrl3DViewTransition('3d', null, true), 'exit-3d');
+    assert.strictEqual(resolveUrl3DViewTransition('3d', '2d', true), 'exit-3d');
+
+    // Leaving view=3d after in-map toggle already exited 3D -> no duplicate camera reset
+    assert.strictEqual(resolveUrl3DViewTransition('3d', null, false), 'none');
+
+    // User toggled 3D in-map before 500ms debounce wrote view=3d, while another param changes -> stay in 3D
+    assert.strictEqual(resolveUrl3DViewTransition(null, null, true), 'none');
+
+    // Debounced URL sync guard blocks stale is3D=true snapshot after navigation cleared 3D
+    assert.strictEqual(shouldApplyDebouncedUrlSync(true, false), false);
+    assert.strictEqual(shouldApplyDebouncedUrlSync(false, true), false);
+    assert.strictEqual(shouldApplyDebouncedUrlSync(false, false), true);
+    assert.strictEqual(shouldApplyDebouncedUrlSync(true, true), true);
+    assert.strictEqual(shouldApplyDebouncedUrlSync(undefined, false), true);
   });
 });

@@ -36,6 +36,9 @@
  *     metadata consumed by App.tsx
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Consolidated spatial sidebar map navigation onto /app/map
+ *     (Interactive Map covers 2D cadastral and 3D terrain keywords) and set
+ *     showInSidebar: false on /app/map3d while keeping it mounted and searchable.
  *   - 2026-12-25: Moved experimental statutory pre-screeners (/app/planning/wizard
  *     and /app/heritage) from navGroup 'spatial' to 'lab' with explicit 'Preview'
  *     badges while keeping both routes mounted, reachable, and searchable.
@@ -230,14 +233,14 @@ export const APP_ROUTE_MANIFEST: readonly AppRouteManifestEntry[] = [
     canonicalTarget: '/app/map',
     disposition: 'nav',
     label: 'Interactive Map',
-    description: '2D Cape Town cadastral GIS map, layers, and parcel inspector',
+    description: '2D Cape Town cadastral GIS map and 3D terrain view, layers, and parcel inspector',
     icon: Map,
     iconName: 'Map',
     navGroup: 'spatial',
     guard: 'public',
     showInSidebar: true,
     searchable: true,
-    keywords: ['map', '2d', 'gis', 'cadastre', 'parcels', 'erf', 'layers', 'explorer'],
+    keywords: ['map', '2d', '3d', 'gis', 'cadastre', 'parcels', 'erf', 'layers', 'explorer', 'terrain', 'elevation', 'satellite'],
   },
   {
     path: 'map3d',
@@ -250,7 +253,7 @@ export const APP_ROUTE_MANIFEST: readonly AppRouteManifestEntry[] = [
     iconName: 'Globe',
     navGroup: 'spatial',
     guard: 'public',
-    showInSidebar: true,
+    showInSidebar: false,
     searchable: true,
     keywords: ['3d', 'map3d', 'explorer', 'terrain', 'elevation', 'satellite', 'table mountain'],
   },

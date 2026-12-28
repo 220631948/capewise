@@ -289,4 +289,27 @@ describe('CollapsibleSidebar guest sign-in prompts', () => {
     assert.equal(from?.pathname, '/app/map');
     assert.equal(from?.search, '?layer=zoning');
   });
+
+  it('renders a single Interactive Map entry without 3D Explorer and highlights it on /app/map?view=3d&base=hybrid', async () => {
+    const container = await renderSidebar({
+      initialPath: '/app/map?view=3d&base=hybrid',
+    });
+
+    const navLinks = Array.from(container.querySelectorAll('nav a'));
+    const mapLink = navLinks.find((a) => a.getAttribute('href') === '/app/map');
+    const map3dLink = navLinks.find((a) => a.getAttribute('href') === '/app/map3d');
+
+    assert.ok(mapLink, 'expected Interactive Map link in spatial sidebar group');
+    assert.ok(mapLink.textContent?.includes('Interactive Map'));
+    assert.equal(map3dLink, undefined, '3D Explorer must not render in the sidebar');
+    assert.equal(
+      container.textContent?.includes('3D Explorer'),
+      false,
+      'sidebar must not render a redundant 3D Explorer label'
+    );
+    assert.ok(
+      mapLink.className.includes('border-primary-500'),
+      'Interactive Map must receive active styling when viewing /app/map?view=3d&base=hybrid'
+    );
+  });
 });

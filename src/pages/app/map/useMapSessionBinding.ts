@@ -24,6 +24,8 @@
  *   - parseMapUrlState(searchParams)
  *   - applyMapStateToSearchParams(baseParams, state)
  *   - buildMapShareUrl(origin, pathname, currentParams, state)
+ *   - resolveUrl3DViewTransition(prevUrlView, nextUrlView, currentIs3D)
+ *   - shouldApplyDebouncedUrlSync(snapshotIs3D, liveIs3D)
  *
  * DEPENDENCIES:
  *   - react (useState), react-router (useSearchParams)
@@ -38,6 +40,9 @@
  *   activeLayers, setActiveLayersRaw, urlOverrides }.
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Added resolveUrl3DViewTransition and shouldApplyDebouncedUrlSync
+ *     helpers so leaving view=3d via navigation resets 2D state without debounced
+ *     URL snap-back.
  *   - 2026-12-21: Added shareable URL query hydration (lat, lng, z, layers,
  *     base) with coordinate/Null-Island validation, legacy layer migration,
  *     and 5-layer Lean Core Default cap.
@@ -227,6 +232,43 @@ export function applyMapStateToSearchParams(
   }
 
   return next;
+}
+
+export type Url3DViewAction = 'enter-3d' | 'exit-3d' | 'none';
+
+/**
+ * Resolves whether a URL `view` parameter change should enter 3D mode,
+ * exit 3D mode back to 2D, or leave the current mode untouched.
+ */
+export function resolveUrl3DViewTransition(
+  prevUrlView: string | null,
+  nextUrlView: string | null,
+  currentIs3D: boolean
+): Url3DViewAction {
+  const normalizedPrev = prevUrlView?.trim().toLowerCase() ?? null;
+  const normalizedNext = nextUrlView?.trim().toLowerCase() ?? null;
+
+  if (normalizedNext === '3d' && normalizedPrev !== '3d') {
+    return 'enter-3d';
+  }
+  if (normalizedNext !== '3d' && normalizedPrev === '3d' && currentIs3D) {
+    return 'exit-3d';
+  }
+  return 'none';
+}
+
+/**
+ * Guards the 500ms debounced URL sync so a stale snapshot carrying `is3D: true`
+ * cannot re-write `view=3d` after navigation or toggle has already exited 3D.
+ */
+export function shouldApplyDebouncedUrlSync(
+  snapshotIs3D: boolean | undefined,
+  liveIs3D: boolean
+): boolean {
+  if (typeof snapshotIs3D !== 'boolean') {
+    return true;
+  }
+  return snapshotIs3D === liveIs3D;
 }
 
 /**

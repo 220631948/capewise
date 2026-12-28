@@ -584,6 +584,8 @@ import {
   useMapSessionBinding,
   applyMapStateToSearchParams,
   buildMapShareUrl,
+  resolveUrl3DViewTransition,
+  shouldApplyDebouncedUrlSync,
 } from './map/useMapSessionBinding';
 import { useMapViewportState, INITIAL_VIEW_STATE } from './map/useMapViewportState';
 
@@ -1585,6 +1587,10 @@ export const MapPage = () => {
   searchParamsSyncRef.current = searchParams;
   const isPanelExpandedSyncRef = useRef(isPanelExpanded);
   isPanelExpandedSyncRef.current = isPanelExpanded;
+  const is3DMapSyncRef = useRef(is3DMap);
+  is3DMapSyncRef.current = is3DMap;
+  const setSearchParamsRef = useRef(setSearchParams);
+  setSearchParamsRef.current = setSearchParams;
 
   // Synchronize URL search params (?erf, ?tab, ?importLayer, ?view, ?viewpoint) with MapPage state
   const lastUrl3DViewRef = useRef<string | null>(initialIs3D ? '3d' : null);
@@ -1598,8 +1604,15 @@ export const MapPage = () => {
     const viewpointParam = searchParams.get('viewpoint');
     const currentSelectedErf = selectedErfSyncRef.current;
 
-    if (viewParam === '3d' && lastUrl3DViewRef.current !== '3d') {
+    const url3DAction = resolveUrl3DViewTransition(
+      lastUrl3DViewRef.current,
+      viewParam,
+      is3DMapSyncRef.current
+    );
+
+    if (url3DAction === 'enter-3d') {
       lastUrl3DViewRef.current = '3d';
+      is3DMapSyncRef.current = true;
       setIs3DMap(true);
       if (!searchParams.get('base')) {
         setBaseMap('hybrid');
@@ -1616,6 +1629,24 @@ export const MapPage = () => {
         ...vs,
         pitch: vs.pitch && vs.pitch > 0 ? vs.pitch : 55,
         bearing: vs.bearing || 30,
+      }));
+    } else if (url3DAction === 'exit-3d') {
+      lastUrl3DViewRef.current = viewParam;
+      is3DMapSyncRef.current = false;
+      setIs3DMap(false);
+      setActiveViewpoint(null);
+      if (mapRef.current) {
+        mapRef.current.flyTo({
+          pitch: 0,
+          bearing: 0,
+          duration: isMotionReduced ? 0 : 1200,
+          essential: true,
+        });
+      }
+      setViewState((vs) => ({
+        ...vs,
+        pitch: 0,
+        bearing: 0,
       }));
     } else if (viewParam !== '3d') {
       lastUrl3DViewRef.current = viewParam;
@@ -1828,14 +1859,17 @@ export const MapPage = () => {
       hasSkippedInitialUrlSyncRef.current = true;
       return;
     }
-    setSearchParams(
+    if (!shouldApplyDebouncedUrlSync(debouncedUrlSyncSnapshot.is3D, is3DMapSyncRef.current)) {
+      return;
+    }
+    setSearchParamsRef.current(
       (prev) => {
         const next = applyMapStateToSearchParams(prev, debouncedUrlSyncSnapshot);
         return next.toString() === prev.toString() ? prev : next;
       },
       { replace: true }
     );
-  }, [debouncedUrlSyncSnapshot, setSearchParams]);
+  }, [debouncedUrlSyncSnapshot]);
 
   const getMapShareUrl = useCallback(() => {
     const origin = typeof window !== 'undefined' ? window.location.origin : '';
