@@ -86,6 +86,9 @@
 #     added default-branch checkout and fail-closed sensitive-path
 #     evaluation (`.github/scripts/check-sensitive-paths.sh`) to disarm
 #     ineligible `autoMergeRequest` PRs via `gh pr merge --disable-auto`.
+#   - 2026-12-27: noted in conflict-skip output and step summary that
+#     `jules-pr-reconcile.yml` owns conflict labeling, triage comments,
+#     and guarded `package-lock.json` auto-recovery.
 #
 # AI AGENT NOTES:
 #   - Never add `--admin` to `gh pr merge`
@@ -337,8 +340,8 @@ jobs:
               UPDATE_STATUS="Skipped (fork PR)"
               SKIPPED_COUNT=$((SKIPPED_COUNT + 1))
             elif [[ "$MERGEABLE" == "CONFLICTING" || "$MERGE_STATE" == "DIRTY" ]]; then
-              echo "::warning::PR #$PR_NUM has merge conflicts (mergeable=$MERGEABLE, mergeStateStatus=$MERGE_STATE). Skipping branch update."
-              UPDATE_STATUS="Skipped (merge conflict / dirty)"
+              echo "::warning::PR #$PR_NUM has merge conflicts (mergeable=$MERGEABLE, mergeStateStatus=$MERGE_STATE). Skipping clean branch update; jules-pr-reconcile.yml handles conflict labeling, triage comments, and lockfile recovery."
+              UPDATE_STATUS="Skipped (merge conflict / dirty — handled by jules-pr-reconcile.yml)"
               SKIPPED_COUNT=$((SKIPPED_COUNT + 1))
             else
               # Determine whether master has commits not yet in the PR branch.
@@ -391,6 +394,7 @@ jobs:
             echo "- Branch update skipped (missing App token): $MISSING_TOKEN_SKIP_COUNT"
             echo "- Branch update skipped (total: draft / fork / do-not-merge / no-autoupdate / conflict / missing App token): $SKIPPED_COUNT"
             echo "- Per-PR errors: $ERROR_COUNT"
+            echo "- Conflict handling note: \`.github/workflows/jules-pr-reconcile.yml\` handles conflict labeling, \`<!-- jules-conflict-triage -->\` comments, and guarded \`package-lock.json\` auto-recovery."
           } >> "$GITHUB_STEP_SUMMARY"
 
   disarm-ineligible-automerge:

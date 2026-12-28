@@ -26,6 +26,7 @@
 #   - It does not use admin bypass or override protections
 #
 # SCHEDULING:
+#   - Push to master: immediate conflict triage, label sync, and lockfile recovery
 #   - Every 30 minutes: lightweight CI status sweep
 #   - PR events: immediate re-evaluation on label changes
 #   - Manual dispatch: full sweep on demand
@@ -65,11 +66,22 @@
 #     targeting `master`, and extended the settings health check to
 #     report `AUTOMATION_APP_ID` and `AUTOMATION_APP_PRIVATE_KEY`
 #     configuration status.
+#   - 2026-12-27: added `push` trigger on `master` (with push sweep
+#     cancellation), granted `issues: write` to `reconcile` with
+#     declarative `gh label create --force` provisioning for all 9
+#     conflict labels, surfaced label-sync stderr via `::warning::`
+#     and summary counters, extracted `<!-- jules-conflict-triage -->`
+#     comments to cover all conflicting PRs (including `manual-review`
+#     and unlabeled PRs), and added guarded `auto-resolve-lockfile` job
+#     using the fail-closed GitHub App token pattern and
+#     `npm install --package-lock-only --ignore-scripts`.
 #
 # AI AGENT NOTES:
-#   - Keep this workflow cheap: it reads metadata and bare Git objects,
-#     never checks out PR working trees or runs builds
-#   - Never add a step that executes PR-contributed code
+#   - Keep `conflict-triage` and `reconcile` cheap and read-only on Git:
+#     they read metadata and bare Git objects, never checking out PR
+#     working trees or executing PR-contributed code
+#   - `auto-resolve-lockfile` must strictly use `--ignore-scripts`,
+#     `core.hooksPath=/dev/null`, and the minted GitHub App token
 #   - The 30-minute schedule is intentionally coarse to
 #     avoid wasting Actions minutes on a private repo
 # ============================================================
@@ -77,6 +89,9 @@
 name: Jules PR Reconciliation
 
 on:
+  push:
+    branches:
+      - master
   schedule:
     # Every 30 minutes
     - cron: '*/30 * * * *'
@@ -96,7 +111,7 @@ permissions:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || 'sweep' }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || github.event_name == 'push' }}
 
 jobs:
   conflict-triage:
@@ -108,6 +123,8 @@ jobs:
       pull-requests: read
     outputs:
       triage_json: ${{ steps.triage.outputs.triage_json }}
+      lockfile_candidates_json: ${{ steps.triage.outputs.lockfile_candidates_json }}
+      has_lockfile_candidates: ${{ steps.triage.outputs.has_lockfile_candidates }}
 
     steps:
       - name: Classify conflicting PRs via git merge-tree
@@ -115,6 +132,7 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
 
@@ -124,10 +142,10 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
           OPEN_PRS=$(gh pr list \
-            --repo "$GITHUB_REPOSITORY" \
+            --repo "$REPO" \
             --state open \
             --limit 100 \
-            --json number,title,headRefName,baseRefName,mergeable,changedFiles \
+            --json number,title,isDraft,isCrossRepository,labels,headRefName,baseRefName,headRefOid,mergeable,changedFiles \
             2>/dev/null || echo "[]")
 
           CONFLICTING_PRS=$(printf '%s\n' "$OPEN_PRS" | jq -c '[.[] | select(.mergeable == "CONFLICTING" and (.baseRefName == "master" or .baseRefName == "main"))]')
@@ -136,10 +154,15 @@ jobs:
           if [[ "$CONFLICTING_COUNT" -eq 0 ]]; then
             echo "No open \`CONFLICTING\` PRs targeting \`master\` or \`main\`." >> "$GITHUB_STEP_SUMMARY"
             TRIAGE_EOF="EOF_$(openssl rand -hex 16)"
+            CANDIDATES_EOF="EOF_$(openssl rand -hex 16)"
             {
               echo "triage_json<<${TRIAGE_EOF}"
               echo "{}"
               echo "${TRIAGE_EOF}"
+              echo "lockfile_candidates_json<<${CANDIDATES_EOF}"
+              echo "[]"
+              echo "${CANDIDATES_EOF}"
+              echo "has_lockfile_candidates=false"
             } >> "$GITHUB_OUTPUT"
             exit 0
           fi
@@ -147,11 +170,12 @@ jobs:
           # Bare repository with hooks disabled: PR code is never checked out or executed.
           TRIAGE_REPO="$(mktemp -d /tmp/conflict-triage.XXXXXX)"
           ROWS_FILE="$(mktemp /tmp/conflict-triage-rows.XXXXXX.jsonl)"
-          trap 'rm -rf "$TRIAGE_REPO" "$ROWS_FILE"' EXIT
+          LOCKFILE_CANDIDATES_FILE="$(mktemp /tmp/lockfile-candidates.XXXXXX.jsonl)"
+          trap 'rm -rf "$TRIAGE_REPO" "$ROWS_FILE" "$LOCKFILE_CANDIDATES_FILE"' EXIT
 
           git -c core.hooksPath=/dev/null init --bare --quiet "$TRIAGE_REPO"
           AUTH_B64="$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w 0)"
-          REPO_URL="https://github.com/${GITHUB_REPOSITORY}.git"
+          REPO_URL="https://github.com/${REPO}.git"
 
           git -C "$TRIAGE_REPO" \
             -c core.hooksPath=/dev/null \
@@ -165,7 +189,11 @@ jobs:
             PR_NUM=$(printf '%s\n' "$pr" | jq -r '.number')
             BASE_REF=$(printf '%s\n' "$pr" | jq -r '.baseRefName')
             HEAD_REF=$(printf '%s\n' "$pr" | jq -r '.headRefName')
+            HEAD_SHA=$(printf '%s\n' "$pr" | jq -r '.headRefOid // ""')
+            IS_DRAFT=$(printf '%s\n' "$pr" | jq -r '.isDraft')
+            IS_CROSS_REPO=$(printf '%s\n' "$pr" | jq -r '.isCrossRepository')
             CHANGED_FILES=$(printf '%s\n' "$pr" | jq -r '.changedFiles // 0')
+            HAS_OPTOUT_LABEL=$(printf '%s\n' "$pr" | jq -r 'if any(.labels[]?; .name == "do-not-merge" or .name == "no-autoupdate") then "true" else "false" end')
 
             if ! git -C "$TRIAGE_REPO" \
               -c core.hooksPath=/dev/null \
@@ -279,6 +307,18 @@ jobs:
 
             TRIAGE_MAP=$(printf '%s\n' "$TRIAGE_MAP" | jq --arg key "$PR_NUM" --argjson val "$ENTRY_JSON" '.[$key] = $val')
             printf '%s\n' "$ENTRY_JSON" >> "$ROWS_FILE"
+
+            # Record guarded candidates where package-lock.json is the sole conflict
+            # and package.json is conflict-free.
+            if [[ "$BASE_REF" == "master" && "$IS_DRAFT" == "false" && "$IS_CROSS_REPO" == "false" && "$HAS_OPTOUT_LABEL" == "false" && "$TOTAL_CONFLICTS" -eq 1 && "$HAS_PKG_LOCK" -eq 1 && "$HAS_PKG_JSON" -eq 0 && "$CONFLICT_FILES" == "package-lock.json" ]]; then
+              jq -n \
+                --argjson number "$PR_NUM" \
+                --arg headRefName "$HEAD_REF" \
+                --arg baseRefName "$BASE_REF" \
+                --arg headRefOid "$HEAD_SHA" \
+                '{number: $number, headRefName: $headRefName, baseRefName: $baseRefName, headRefOid: $headRefOid}' \
+                >> "$LOCKFILE_CANDIDATES_FILE"
+            fi
           done < <(printf '%s\n' "$CONFLICTING_PRS" | jq -c '.[]')
 
           {
@@ -312,11 +352,27 @@ jobs:
             done
           fi
 
+          if [[ -s "$LOCKFILE_CANDIDATES_FILE" ]]; then
+            LOCKFILE_CANDIDATES_JSON=$(jq -s -c 'sort_by(.number)' "$LOCKFILE_CANDIDATES_FILE")
+            LOCKFILE_CANDIDATE_COUNT=$(printf '%s\n' "$LOCKFILE_CANDIDATES_JSON" | jq 'length')
+            HAS_LOCKFILE_CANDIDATES="true"
+            echo "" >> "$GITHUB_STEP_SUMMARY"
+            echo "Detected $LOCKFILE_CANDIDATE_COUNT lockfile-only conflict candidate(s) eligible for guarded \`auto-resolve-lockfile\` recovery." >> "$GITHUB_STEP_SUMMARY"
+          else
+            LOCKFILE_CANDIDATES_JSON="[]"
+            HAS_LOCKFILE_CANDIDATES="false"
+          fi
+
           TRIAGE_EOF="EOF_$(openssl rand -hex 16)"
+          CANDIDATES_EOF="EOF_$(openssl rand -hex 16)"
           {
             echo "triage_json<<${TRIAGE_EOF}"
             printf '%s\n' "$TRIAGE_MAP"
             echo "${TRIAGE_EOF}"
+            echo "lockfile_candidates_json<<${CANDIDATES_EOF}"
+            printf '%s\n' "$LOCKFILE_CANDIDATES_JSON"
+            echo "${CANDIDATES_EOF}"
+            echo "has_lockfile_candidates=${HAS_LOCKFILE_CANDIDATES}"
           } >> "$GITHUB_OUTPUT"
 
   reconcile:
@@ -328,6 +384,7 @@ jobs:
     permissions:
       contents: read
       checks: read
+      issues: write
       pull-requests: write
       actions: write
 
@@ -361,20 +418,74 @@ jobs:
             echo "pr_count=$PR_COUNT"
           } >> "$GITHUB_OUTPUT"
 
+      - name: Ensure conflict triage labels exist
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+
+          # Declaratively provision all 9 conflict triage labels idempotently.
+          LABELS=(
+            "conflict-wave:1|0E8A16|Conflict triage wave 1: small or disjoint conflict (resolve first)"
+            "conflict-wave:2|FBCA04|Conflict triage wave 2: targeted backend, manifest, or catalog conflict"
+            "conflict-wave:3|D93F0B|Conflict triage wave 3: multi-file UI, a11y, or CI workflow conflict"
+            "conflict-wave:4|B60205|Conflict triage wave 4: repo-wide sweep (>100 files, rebase last)"
+            "conflict:package-json|5319E7|Merge conflict touches package.json"
+            "conflict:package-lock|C5DEF5|Merge conflict touches package-lock.json"
+            "conflict:server-ts|1D76DB|Merge conflict touches server.ts"
+            "conflict:ci-yml|E99695|Merge conflict touches .github/workflows/ci.yml"
+            "conflict:pages-app|F9D0C4|Merge conflict touches src/pages/app/"
+          )
+
+          PROVISION_OK=0
+          PROVISION_FAIL=0
+
+          for spec in "${LABELS[@]}"; do
+            IFS='|' read -r LABEL_NAME LABEL_COLOR LABEL_DESC <<< "$spec"
+            CREATE_RC=0
+            CREATE_OUT=$(gh label create "$LABEL_NAME" \
+              --repo "$REPO" \
+              --color "$LABEL_COLOR" \
+              --description "$LABEL_DESC" \
+              --force 2>&1) || CREATE_RC=$?
+            if [[ "$CREATE_RC" -eq 0 ]]; then
+              PROVISION_OK=$((PROVISION_OK + 1))
+            else
+              echo "::warning::Failed to provision label '${LABEL_NAME}': ${CREATE_OUT}"
+              PROVISION_FAIL=$((PROVISION_FAIL + 1))
+            fi
+          done
+
+          {
+            echo "### Conflict label provisioning"
+            echo "- Labels provisioned/verified: ${PROVISION_OK}/9"
+            echo "- Label provisioning failures: ${PROVISION_FAIL}"
+            echo ""
+          } >> "$GITHUB_STEP_SUMMARY"
+
       - name: Sync conflict triage labels
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
           OPEN_PRS: ${{ steps.fetch_prs.outputs.open_prs }}
           TRIAGE_JSON: ${{ needs.conflict-triage.outputs.triage_json }}
         run: |
           set -euo pipefail
 
-          if ! printf '%s\n' "${TRIAGE_JSON:-{}}" | jq -e 'type == "object"' >/dev/null 2>&1; then
+          TRIAGE_JSON="${TRIAGE_JSON:-}"
+          if [[ -z "$TRIAGE_JSON" ]] || ! printf '%s\n' "$TRIAGE_JSON" | jq -e 'type == "object"' >/dev/null 2>&1; then
             TRIAGE_JSON='{}'
           fi
 
+          LABELS_ADDED=0
+          LABELS_REMOVED=0
+          LABEL_SYNC_FAILURES=0
+
           while IFS= read -r pr; do
+            [[ -z "$pr" ]] && continue
             PR_NUM=$(printf '%s\n' "$pr" | jq -r '.number')
             BASE_REF=$(printf '%s\n' "$pr" | jq -r '.baseRefName')
             MERGEABLE=$(printf '%s\n' "$pr" | jq -r '.mergeable')
@@ -395,12 +506,19 @@ jobs:
               ')
             fi
 
-            # Add missing desired labels (best-effort if label is not yet defined in repo).
+            # Add missing desired labels and surface any errors loudly.
             if [[ -n "$DESIRED_LABELS" ]]; then
               while IFS= read -r lbl; do
                 [[ -z "$lbl" ]] && continue
                 if ! printf '%s\n' "$EXISTING_CONFLICT_LABELS" | grep -Fxq "$lbl"; then
-                  gh pr edit "$PR_NUM" --repo "$GITHUB_REPOSITORY" --add-label "$lbl" >/dev/null 2>&1 || true
+                  EDIT_RC=0
+                  EDIT_OUT=$(gh pr edit "$PR_NUM" --repo "$REPO" --add-label "$lbl" 2>&1) || EDIT_RC=$?
+                  if [[ "$EDIT_RC" -eq 0 ]]; then
+                    LABELS_ADDED=$((LABELS_ADDED + 1))
+                  else
+                    echo "::warning::PR #${PR_NUM}: failed to add label '${lbl}': ${EDIT_OUT}"
+                    LABEL_SYNC_FAILURES=$((LABEL_SYNC_FAILURES + 1))
+                  fi
                 fi
               done <<< "$DESIRED_LABELS"
             fi
@@ -410,11 +528,142 @@ jobs:
               while IFS= read -r lbl; do
                 [[ -z "$lbl" ]] && continue
                 if [[ -z "$DESIRED_LABELS" ]] || ! printf '%s\n' "$DESIRED_LABELS" | grep -Fxq "$lbl"; then
-                  gh pr edit "$PR_NUM" --repo "$GITHUB_REPOSITORY" --remove-label "$lbl" >/dev/null 2>&1 || true
+                  EDIT_RC=0
+                  EDIT_OUT=$(gh pr edit "$PR_NUM" --repo "$REPO" --remove-label "$lbl" 2>&1) || EDIT_RC=$?
+                  if [[ "$EDIT_RC" -eq 0 ]]; then
+                    LABELS_REMOVED=$((LABELS_REMOVED + 1))
+                  else
+                    echo "::warning::PR #${PR_NUM}: failed to remove label '${lbl}': ${EDIT_OUT}"
+                    LABEL_SYNC_FAILURES=$((LABEL_SYNC_FAILURES + 1))
+                  fi
                 fi
               done <<< "$EXISTING_CONFLICT_LABELS"
             fi
           done < <(printf '%s\n' "$OPEN_PRS" | jq -c '.[]' 2>/dev/null)
+
+          {
+            echo "### Conflict label sync"
+            echo "- Labels added: ${LABELS_ADDED}"
+            echo "- Labels removed: ${LABELS_REMOVED}"
+            echo "- Label sync failures: ${LABEL_SYNC_FAILURES}"
+            echo ""
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Post or update conflict triage comments
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          OPEN_PRS: ${{ steps.fetch_prs.outputs.open_prs }}
+          TRIAGE_JSON: ${{ needs.conflict-triage.outputs.triage_json }}
+        run: |
+          set -euo pipefail
+
+          TRIAGE_JSON="${TRIAGE_JSON:-}"
+          if [[ -z "$TRIAGE_JSON" ]] || ! printf '%s\n' "$TRIAGE_JSON" | jq -e 'type == "object"' >/dev/null 2>&1; then
+            TRIAGE_JSON='{}'
+          fi
+
+          COMMENTS_CREATED=0
+          COMMENTS_UPDATED=0
+          COMMENTS_UNCHANGED=0
+          COMMENTS_FAILED=0
+
+          while IFS= read -r pr; do
+            [[ -z "$pr" ]] && continue
+            PR_NUM=$(printf '%s\n' "$pr" | jq -r '.number')
+            BASE_REF=$(printf '%s\n' "$pr" | jq -r '.baseRefName')
+            MERGEABLE=$(printf '%s\n' "$pr" | jq -r '.mergeable')
+
+            if [[ "$MERGEABLE" != "CONFLICTING" ]]; then
+              continue
+            fi
+            if [[ "$BASE_REF" != "master" && "$BASE_REF" != "main" ]]; then
+              continue
+            fi
+
+            HAS_AUTO_MERGE=$(printf '%s\n' "$pr" | jq -r 'if any(.labels[]?; .name == "auto-merge") then "true" else "false" end')
+            HAS_MANUAL_REVIEW=$(printf '%s\n' "$pr" | jq -r 'if any(.labels[]?; .name == "manual-review") then "true" else "false" end')
+            HAS_DO_NOT_MERGE=$(printf '%s\n' "$pr" | jq -r 'if any(.labels[]?; .name == "do-not-merge") then "true" else "false" end')
+
+            if [[ "$HAS_AUTO_MERGE" == "true" && "$HAS_MANUAL_REVIEW" == "false" && "$HAS_DO_NOT_MERGE" == "false" ]]; then
+              COMMENT_HEADING="⚠️ **Auto-merge blocked — merge conflict detected**"
+              COMMENT_LEAD="This PR has conflicts with the base branch (\`origin/${BASE_REF}\`) and cannot be auto-merged."
+            elif [[ "$HAS_MANUAL_REVIEW" == "true" ]]; then
+              COMMENT_HEADING="⚠️ **Manual-review PR — merge conflict detected**"
+              COMMENT_LEAD="This \`manual-review\` PR has conflicts with the base branch (\`origin/${BASE_REF}\`) and needs conflict resolution before review and merge."
+            else
+              COMMENT_HEADING="⚠️ **Merge conflict detected**"
+              COMMENT_LEAD="This PR has conflicts with the base branch (\`origin/${BASE_REF}\`) and needs conflict resolution."
+            fi
+
+            TRIAGE_ENTRY=$(printf '%s\n' "$TRIAGE_JSON" | jq -c --arg key "$PR_NUM" '.[$key] // null' 2>/dev/null || echo "null")
+            WAVE_LABEL=$(printf '%s\n' "$TRIAGE_ENTRY" | jq -r 'if . == null then "unclassified" else .wave end')
+            HOT_TAGS_MD=$(printf '%s\n' "$TRIAGE_ENTRY" | jq -r '
+              if . == null or (.hot_tags | length) == 0 then "none"
+              else (.hot_tags | map("`" + . + "`") | join(", "))
+              end
+            ')
+            CONFLICT_FILES_MD=$(printf '%s\n' "$TRIAGE_ENTRY" | jq -r '
+              if . == null or (.conflicting_files | length) == 0 then
+                "- _No conflicting file paths detected via `git merge-tree` (GitHub mergeability cache may be updating)._"
+              else
+                (.conflicting_files[:25] | map("- `" + . + "`") | join("\n")) +
+                (if .total_conflicts > 25 then "\n- _...and " + ((.total_conflicts - 25) | tostring) + " more file(s)_" else "" end)
+              end
+            ')
+            HAS_LOCKFILE=$(printf '%s\n' "$TRIAGE_ENTRY" | jq -r 'if . != null and ((.hot_tags // []) | index("conflict:package-lock")) != null then "true" else "false" end')
+
+            CONFLICT_BODY="<!-- jules-conflict-triage -->"$'\n'"${COMMENT_HEADING}"$'\n\n'"${COMMENT_LEAD}"$'\n\n'"- **Recommended wave:** \`${WAVE_LABEL}\`"$'\n'"- **Hot-file tags:** ${HOT_TAGS_MD}"$'\n\n'"**Conflicting files:**"$'\n'"${CONFLICT_FILES_MD}"
+            if [[ "$HAS_LOCKFILE" == "true" ]]; then
+              CONFLICT_BODY+=$'\n\n'"**Lockfile regeneration:**"$'\n'"\`\`\`bash"$'\n'"git checkout --theirs package-lock.json && npm install --package-lock-only && npm ci"$'\n'"\`\`\`"
+            fi
+            CONFLICT_BODY+=$'\n\n'"Please rebase onto \`origin/${BASE_REF}\` in wave order to resolve conflicts."
+
+            EXISTING_COMMENT=$(gh api \
+              "repos/${REPO}/issues/${PR_NUM}/comments?per_page=100" \
+              --jq '[.[] | select((.body | contains("<!-- jules-conflict-triage -->")) or (.body | contains("Auto-merge blocked — merge conflict")))] | .[0] // empty' \
+              2>/dev/null || echo "")
+
+            if [[ -z "$EXISTING_COMMENT" ]]; then
+              COMMENT_RC=0
+              COMMENT_OUT=$(gh pr comment "$PR_NUM" \
+                --repo "$REPO" \
+                --body "$CONFLICT_BODY" 2>&1) || COMMENT_RC=$?
+              if [[ "$COMMENT_RC" -eq 0 ]]; then
+                COMMENTS_CREATED=$((COMMENTS_CREATED + 1))
+              else
+                echo "::warning::PR #${PR_NUM}: failed to post conflict triage comment: ${COMMENT_OUT}"
+                COMMENTS_FAILED=$((COMMENTS_FAILED + 1))
+              fi
+            else
+              EXISTING_ID=$(printf '%s\n' "$EXISTING_COMMENT" | jq -r '.id // empty')
+              EXISTING_BODY=$(printf '%s\n' "$EXISTING_COMMENT" | jq -r '.body // ""')
+              if [[ -n "$EXISTING_ID" && "$EXISTING_BODY" != "$CONFLICT_BODY" ]]; then
+                PATCH_RC=0
+                PATCH_OUT=$(gh api -X PATCH \
+                  "repos/${REPO}/issues/comments/${EXISTING_ID}" \
+                  -f body="$CONFLICT_BODY" 2>&1) || PATCH_RC=$?
+                if [[ "$PATCH_RC" -eq 0 ]]; then
+                  COMMENTS_UPDATED=$((COMMENTS_UPDATED + 1))
+                else
+                  echo "::warning::PR #${PR_NUM}: failed to update conflict triage comment ${EXISTING_ID}: ${PATCH_OUT}"
+                  COMMENTS_FAILED=$((COMMENTS_FAILED + 1))
+                fi
+              else
+                COMMENTS_UNCHANGED=$((COMMENTS_UNCHANGED + 1))
+              fi
+            fi
+          done < <(printf '%s\n' "$OPEN_PRS" | jq -c '.[]' 2>/dev/null)
+
+          {
+            echo "### Conflict triage comments (all open conflicting PRs)"
+            echo "- Comments created: ${COMMENTS_CREATED}"
+            echo "- Comments updated: ${COMMENTS_UPDATED}"
+            echo "- Comments unchanged: ${COMMENTS_UNCHANGED}"
+            echo "- Comment failures: ${COMMENTS_FAILED}"
+            echo ""
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Process auto-merge labeled PRs
         shell: bash
@@ -477,52 +726,8 @@ jobs:
             fi
 
             if [[ "$MERGEABLE" == "CONFLICTING" ]]; then
-              echo "| #$PR_NUM | $PR_TITLE | $IS_DRAFT | ⚠️ CONFLICTING | $CI_CONCLUSION | 🔴 Needs conflict resolution |" >> "$GITHUB_STEP_SUMMARY"
+              echo "| #$PR_NUM | $PR_TITLE | $IS_DRAFT | ⚠️ CONFLICTING | $CI_CONCLUSION | 🔴 Needs conflict resolution (triage comment posted) |" >> "$GITHUB_STEP_SUMMARY"
               CONFLICT_COUNT=$((CONFLICT_COUNT + 1))
-
-              TRIAGE_ENTRY=$(printf '%s\n' "${TRIAGE_JSON:-{}}" | jq -c --arg key "$PR_NUM" '.[$key] // null' 2>/dev/null || echo "null")
-              WAVE_LABEL=$(printf '%s\n' "$TRIAGE_ENTRY" | jq -r 'if . == null then "unclassified" else .wave end')
-              HOT_TAGS_MD=$(printf '%s\n' "$TRIAGE_ENTRY" | jq -r '
-                if . == null or (.hot_tags | length) == 0 then "none"
-                else (.hot_tags | map("`" + . + "`") | join(", "))
-                end
-              ')
-              CONFLICT_FILES_MD=$(printf '%s\n' "$TRIAGE_ENTRY" | jq -r '
-                if . == null or (.conflicting_files | length) == 0 then
-                  "- _No conflicting file paths detected via `git merge-tree` (GitHub mergeability cache may be updating)._"
-                else
-                  (.conflicting_files[:25] | map("- `" + . + "`") | join("\n")) +
-                  (if .total_conflicts > 25 then "\n- _...and " + ((.total_conflicts - 25) | tostring) + " more file(s)_" else "" end)
-                end
-              ')
-              HAS_LOCKFILE=$(printf '%s\n' "$TRIAGE_ENTRY" | jq -r 'if . != null and ((.hot_tags // []) | index("conflict:package-lock")) != null then "true" else "false" end')
-
-              CONFLICT_BODY="<!-- jules-conflict-triage -->"$'\n'"⚠️ **Auto-merge blocked — merge conflict detected**"$'\n\n'"This PR has conflicts with the base branch (\`origin/master\`) and cannot be auto-merged."$'\n\n'"- **Recommended wave:** \`${WAVE_LABEL}\`"$'\n'"- **Hot-file tags:** ${HOT_TAGS_MD}"$'\n\n'"**Conflicting files:**"$'\n'"${CONFLICT_FILES_MD}"
-              if [[ "$HAS_LOCKFILE" == "true" ]]; then
-                CONFLICT_BODY+=$'\n\n'"**Lockfile regeneration:**"$'\n'"\`\`\`bash"$'\n'"git checkout --theirs package-lock.json && npm install --package-lock-only && npm ci"$'\n'"\`\`\`"
-              fi
-              CONFLICT_BODY+=$'\n\n'"Please rebase onto \`origin/master\` in wave order to resolve conflicts."
-
-              EXISTING_COMMENT=$(gh api \
-                "repos/${GITHUB_REPOSITORY}/issues/${PR_NUM}/comments?per_page=100" \
-                --jq '[.[] | select((.body | contains("<!-- jules-conflict-triage -->")) or (.body | contains("Auto-merge blocked — merge conflict")))] | .[0] // empty' \
-                2>/dev/null || echo "")
-
-              if [[ -z "$EXISTING_COMMENT" ]]; then
-                gh pr comment "$PR_NUM" \
-                  --repo "$GITHUB_REPOSITORY" \
-                  --body "$CONFLICT_BODY" \
-                  2>&1 || true
-              else
-                EXISTING_ID=$(printf '%s\n' "$EXISTING_COMMENT" | jq -r '.id // empty')
-                EXISTING_BODY=$(printf '%s\n' "$EXISTING_COMMENT" | jq -r '.body // ""')
-                if [[ -n "$EXISTING_ID" && "$EXISTING_BODY" != "$CONFLICT_BODY" ]]; then
-                  gh api -X PATCH \
-                    "repos/${GITHUB_REPOSITORY}/issues/comments/${EXISTING_ID}" \
-                    -f body="$CONFLICT_BODY" \
-                    >/dev/null 2>&1 || true
-                fi
-              fi
               continue
             fi
 
@@ -753,3 +958,302 @@ jobs:
             echo "::warning::Failed to dispatch fallback ci.yml run for master HEAD $SHORT_SHA."
             echo "- ❌ Failed to dispatch fallback \`ci.yml\` run for \`$SHORT_SHA\`" >> "$GITHUB_STEP_SUMMARY"
           fi
+
+  auto-resolve-lockfile:
+    name: Auto-resolve lockfile-only conflicts
+    needs: [conflict-triage]
+    if: >-
+      needs.conflict-triage.result == 'success' &&
+      needs.conflict-triage.outputs.has_lockfile_candidates == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      pull-requests: read
+
+    steps:
+      - name: Check GitHub App token configuration
+        id: check_app_token
+        shell: bash
+        env:
+          AUTOMATION_APP_ID: ${{ secrets.AUTOMATION_APP_ID }}
+          AUTOMATION_APP_PRIVATE_KEY: ${{ secrets.AUTOMATION_APP_PRIVATE_KEY }}
+        run: |
+          if [[ -n "$AUTOMATION_APP_ID" && -n "$AUTOMATION_APP_PRIVATE_KEY" ]]; then
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::AUTOMATION_APP_ID or AUTOMATION_APP_PRIVATE_KEY is not configured; lockfile auto-recovery pushes will be skipped to avoid action_required CI deadlocks (see docs/operations/github-automation-app.md)."
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Mint GitHub App installation token
+        if: steps.check_app_token.outputs.configured == 'true'
+        id: app_token
+        continue-on-error: true
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          client-id: ${{ secrets.AUTOMATION_APP_ID }}
+          private-key: ${{ secrets.AUTOMATION_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+
+      - name: Warn on GitHub App token minting failure
+        if: >-
+          steps.check_app_token.outputs.configured == 'true' &&
+          steps.app_token.outputs.token == ''
+        shell: bash
+        run: |
+          echo "::warning::Failed to mint GitHub App installation token; lockfile auto-recovery pushes will be skipped to avoid action_required CI deadlocks (see docs/operations/github-automation-app.md)."
+
+      - name: Report skipped lockfile recovery when App token is unavailable
+        if: steps.app_token.outputs.token == ''
+        shell: bash
+        env:
+          CANDIDATES_JSON: ${{ needs.conflict-triage.outputs.lockfile_candidates_json }}
+        run: |
+          set -euo pipefail
+          CANDIDATE_COUNT=$(printf '%s\n' "${CANDIDATES_JSON:-[]}" | jq 'length' 2>/dev/null || echo "0")
+          {
+            echo "## Lockfile Auto-Recovery — $(date -u '+%Y-%m-%d %H:%M UTC')"
+            echo ""
+            echo "> ⚠️ **Lockfile auto-recovery skipped (missing App token):** GitHub App installation token is unavailable. Skipping branch pushes for ${CANDIDATE_COUNT} lockfile-only conflict candidate(s) instead of falling back to \`GITHUB_TOKEN\` to prevent \`action_required\` CI deadlocks. See \`docs/operations/github-automation-app.md\`."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Checkout default branch for Node version and git workspace
+        if: steps.app_token.outputs.token != ''
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Setup Node.js
+        if: steps.app_token.outputs.token != ''
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: '.nvmrc'
+
+      - name: Ensure minimum npm version for lockfile compatibility
+        if: steps.app_token.outputs.token != ''
+        shell: bash
+        env:
+          REQUIRED_NPM_VERSION: '11.14.1'
+        run: |
+          set -euo pipefail
+          CURRENT_NPM_VERSION="$(npm --version)"
+          echo "Active npm version: ${CURRENT_NPM_VERSION} (minimum required: ${REQUIRED_NPM_VERSION})"
+          if ! printf '%s\n%s\n' "${REQUIRED_NPM_VERSION}" "${CURRENT_NPM_VERSION}" | sort -V -C; then
+            npm install -g "npm@${REQUIRED_NPM_VERSION}"
+          fi
+
+      - name: Merge origin/master and regenerate package-lock.json
+        if: steps.app_token.outputs.token != ''
+        shell: bash
+        env:
+          APP_TOKEN: ${{ steps.app_token.outputs.token }}
+          GH_TOKEN: ${{ steps.app_token.outputs.token }}
+          REPO: ${{ github.repository }}
+          CANDIDATES_JSON: ${{ needs.conflict-triage.outputs.lockfile_candidates_json }}
+        run: |
+          set -euo pipefail
+
+          {
+            echo "## Lockfile Auto-Recovery — $(date -u '+%Y-%m-%d %H:%M UTC')"
+            echo ""
+            echo "| PR | Branch | Result |"
+            echo "|----|--------|--------|"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          if [[ -z "$APP_TOKEN" ]]; then
+            echo "::warning::GitHub App installation token is empty; skipping lockfile auto-recovery pushes."
+            exit 0
+          fi
+
+          if ! printf '%s\n' "${CANDIDATES_JSON:-[]}" | jq -e 'type == "array"' >/dev/null 2>&1; then
+            echo "::warning::Invalid lockfile_candidates_json payload; skipping recovery."
+            exit 0
+          fi
+
+          APP_AUTH_B64="$(printf 'x-access-token:%s' "$APP_TOKEN" | base64 -w 0)"
+          REPO_URL="https://github.com/${REPO}.git"
+
+          git -c core.hooksPath=/dev/null \
+            -c "http.https://github.com/.extraheader=AUTHORIZATION: basic ${APP_AUTH_B64}" \
+            fetch --quiet --no-tags "$REPO_URL" \
+            "+refs/heads/master:refs/remotes/origin/master"
+
+          RECOVERED_COUNT=0
+          SKIPPED_COUNT=0
+          FAILED_COUNT=0
+
+          while IFS= read -r candidate; do
+            [[ -z "$candidate" ]] && continue
+            PR_NUM=$(printf '%s\n' "$candidate" | jq -r '.number // ""')
+            if [[ ! "$PR_NUM" =~ ^[1-9][0-9]*$ ]]; then
+              echo "::warning::Skipping invalid candidate PR number."
+              SKIPPED_COUNT=$((SKIPPED_COUNT + 1))
+              continue
+            fi
+
+            # Re-verify live PR eligibility before mutating any branch.
+            PR_VIEW_RC=0
+            PR_JSON=$(gh pr view "$PR_NUM" \
+              --repo "$REPO" \
+              --json number,state,isDraft,isCrossRepository,labels,headRefName,baseRefName,mergeable \
+              2>&1) || PR_VIEW_RC=$?
+            if [[ "$PR_VIEW_RC" -ne 0 ]]; then
+              echo "::warning::PR #${PR_NUM}: unable to refresh PR metadata: ${PR_JSON}"
+              echo "| #${PR_NUM} | - | ⚠️ Skipped (metadata fetch failed) |" >> "$GITHUB_STEP_SUMMARY"
+              FAILED_COUNT=$((FAILED_COUNT + 1))
+              continue
+            fi
+
+            PR_STATE=$(printf '%s\n' "$PR_JSON" | jq -r '.state')
+            BASE_REF=$(printf '%s\n' "$PR_JSON" | jq -r '.baseRefName')
+            HEAD_REF=$(printf '%s\n' "$PR_JSON" | jq -r '.headRefName')
+            IS_DRAFT=$(printf '%s\n' "$PR_JSON" | jq -r '.isDraft')
+            IS_CROSS_REPO=$(printf '%s\n' "$PR_JSON" | jq -r '.isCrossRepository')
+            HAS_OPTOUT=$(printf '%s\n' "$PR_JSON" | jq -r 'if any(.labels[]?; .name == "do-not-merge" or .name == "no-autoupdate") then "true" else "false" end')
+            SAFE_HEAD_REF=$(printf '%s' "$HEAD_REF" | tr -d '`\r\n|' | cut -c1-80)
+
+            if [[ -z "$HEAD_REF" || "$HEAD_REF" == -* ]]; then
+              echo "::warning::PR #${PR_NUM}: unsafe or empty headRefName; skipping."
+              echo "| #${PR_NUM} | \`${SAFE_HEAD_REF}\` | Skipped (invalid branch name) |" >> "$GITHUB_STEP_SUMMARY"
+              SKIPPED_COUNT=$((SKIPPED_COUNT + 1))
+              continue
+            fi
+
+            if [[ "$PR_STATE" != "OPEN" || "$BASE_REF" != "master" || "$IS_DRAFT" != "false" || "$IS_CROSS_REPO" != "false" || "$HAS_OPTOUT" == "true" ]]; then
+              echo "PR #${PR_NUM}: no longer eligible (state=${PR_STATE}, base=${BASE_REF}, draft=${IS_DRAFT}, fork=${IS_CROSS_REPO}, optout=${HAS_OPTOUT}); skipping."
+              echo "| #${PR_NUM} | \`${SAFE_HEAD_REF}\` | Skipped (ineligible) |" >> "$GITHUB_STEP_SUMMARY"
+              SKIPPED_COUNT=$((SKIPPED_COUNT + 1))
+              continue
+            fi
+
+            FETCH_RC=0
+            FETCH_OUT=$(git -c core.hooksPath=/dev/null \
+              -c "http.https://github.com/.extraheader=AUTHORIZATION: basic ${APP_AUTH_B64}" \
+              fetch --quiet --no-tags "$REPO_URL" -- \
+              "+refs/heads/${HEAD_REF}:refs/remotes/origin/pr-${PR_NUM}" 2>&1) || FETCH_RC=$?
+            if [[ "$FETCH_RC" -ne 0 ]]; then
+              echo "::warning::PR #${PR_NUM}: failed to fetch branch '${HEAD_REF}': ${FETCH_OUT}"
+              echo "| #${PR_NUM} | \`${SAFE_HEAD_REF}\` | ❌ Fetch failed |" >> "$GITHUB_STEP_SUMMARY"
+              FAILED_COUNT=$((FAILED_COUNT + 1))
+              continue
+            fi
+
+            # Re-verify via git merge-tree that package-lock.json is the sole conflict.
+            set +e
+            MT_OUT=$(git -c core.hooksPath=/dev/null \
+              merge-tree --write-tree --name-only --no-messages \
+              "refs/remotes/origin/master" "refs/remotes/origin/pr-${PR_NUM}" 2>/dev/null)
+            MT_RC=$?
+            set -e
+
+            MT_FILES=""
+            if [[ "$MT_RC" -eq 1 ]]; then
+              MT_FILES=$(printf '%s\n' "$MT_OUT" | tail -n +2 | sed '/^$/d' | sort -u)
+            fi
+
+            if [[ "$MT_RC" -ne 1 || "$MT_FILES" != "package-lock.json" ]]; then
+              echo "PR #${PR_NUM}: merge-tree no longer shows package-lock.json as the sole conflict (rc=${MT_RC}); skipping."
+              echo "| #${PR_NUM} | \`${SAFE_HEAD_REF}\` | Skipped (not lockfile-only) |" >> "$GITHUB_STEP_SUMMARY"
+              SKIPPED_COUNT=$((SKIPPED_COUNT + 1))
+              continue
+            fi
+
+            # Prepare clean detached working tree at the PR head.
+            git -c core.hooksPath=/dev/null merge --abort >/dev/null 2>&1 || true
+            git -c core.hooksPath=/dev/null checkout --force --detach "refs/remotes/origin/pr-${PR_NUM}"
+            git -c core.hooksPath=/dev/null clean -fdx
+
+            set +e
+            git -c core.hooksPath=/dev/null merge --no-edit "refs/remotes/origin/master"
+            MERGE_RC=$?
+            set -e
+
+            if [[ "$MERGE_RC" -ne 1 ]]; then
+              echo "::warning::PR #${PR_NUM}: expected merge conflict exit 1, got ${MERGE_RC}; aborting."
+              git -c core.hooksPath=/dev/null merge --abort >/dev/null 2>&1 || true
+              echo "| #${PR_NUM} | \`${SAFE_HEAD_REF}\` | ⚠️ Skipped (unexpected merge status ${MERGE_RC}) |" >> "$GITHUB_STEP_SUMMARY"
+              SKIPPED_COUNT=$((SKIPPED_COUNT + 1))
+              continue
+            fi
+
+            UNMERGED_FILES=$(git -c core.hooksPath=/dev/null diff --name-only --diff-filter=U | sort -u)
+            if [[ "$UNMERGED_FILES" != "package-lock.json" ]]; then
+              echo "::warning::PR #${PR_NUM}: unmerged files are not exclusively package-lock.json; aborting merge."
+              git -c core.hooksPath=/dev/null merge --abort >/dev/null 2>&1 || true
+              echo "| #${PR_NUM} | \`${SAFE_HEAD_REF}\` | Skipped (non-lockfile conflicts present) |" >> "$GITHUB_STEP_SUMMARY"
+              SKIPPED_COUNT=$((SKIPPED_COUNT + 1))
+              continue
+            fi
+
+            # Resolve package-lock.json cleanly without executing any npm lifecycle scripts.
+            git -c core.hooksPath=/dev/null checkout --theirs package-lock.json
+            NPM_RC=0
+            NPM_OUT=$(npm install --package-lock-only --ignore-scripts 2>&1) || NPM_RC=$?
+            if [[ "$NPM_RC" -ne 0 ]]; then
+              echo "::warning::PR #${PR_NUM}: npm install --package-lock-only --ignore-scripts failed: ${NPM_OUT}"
+              git -c core.hooksPath=/dev/null merge --abort >/dev/null 2>&1 || true
+              echo "| #${PR_NUM} | \`${SAFE_HEAD_REF}\` | ❌ Lockfile regeneration failed |" >> "$GITHUB_STEP_SUMMARY"
+              FAILED_COUNT=$((FAILED_COUNT + 1))
+              continue
+            fi
+
+            # Verify no conflict markers remain and JSON files are valid.
+            if grep -qE '^(<<<<<<< |=======$|>>>>>>> )' package-lock.json package.json; then
+              echo "::warning::PR #${PR_NUM}: conflict markers remain after lockfile regeneration; aborting."
+              git -c core.hooksPath=/dev/null merge --abort >/dev/null 2>&1 || true
+              echo "| #${PR_NUM} | \`${SAFE_HEAD_REF}\` | ❌ Conflict markers detected |" >> "$GITHUB_STEP_SUMMARY"
+              FAILED_COUNT=$((FAILED_COUNT + 1))
+              continue
+            fi
+
+            if ! jq empty package.json package-lock.json >/dev/null 2>&1; then
+              echo "::warning::PR #${PR_NUM}: invalid JSON in package.json or package-lock.json after regeneration; aborting."
+              git -c core.hooksPath=/dev/null merge --abort >/dev/null 2>&1 || true
+              echo "| #${PR_NUM} | \`${SAFE_HEAD_REF}\` | ❌ Invalid JSON after regeneration |" >> "$GITHUB_STEP_SUMMARY"
+              FAILED_COUNT=$((FAILED_COUNT + 1))
+              continue
+            fi
+
+            git -c core.hooksPath=/dev/null add package-lock.json
+
+            REMAINING_UNMERGED=$(git -c core.hooksPath=/dev/null diff --name-only --diff-filter=U)
+            if [[ -n "$REMAINING_UNMERGED" ]]; then
+              echo "::warning::PR #${PR_NUM}: unmerged files remain after staging package-lock.json; aborting."
+              git -c core.hooksPath=/dev/null merge --abort >/dev/null 2>&1 || true
+              echo "| #${PR_NUM} | \`${SAFE_HEAD_REF}\` | ❌ Unmerged files remain |" >> "$GITHUB_STEP_SUMMARY"
+              FAILED_COUNT=$((FAILED_COUNT + 1))
+              continue
+            fi
+
+            git -c core.hooksPath=/dev/null \
+              -c user.name="github-actions[bot]" \
+              -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+              commit --no-edit -m "chore(deps): merge master and regenerate package-lock.json"
+
+            PUSH_RC=0
+            PUSH_OUT=$(git -c core.hooksPath=/dev/null \
+              -c "http.https://github.com/.extraheader=AUTHORIZATION: basic ${APP_AUTH_B64}" \
+              push "$REPO_URL" -- "HEAD:refs/heads/${HEAD_REF}" 2>&1) || PUSH_RC=$?
+
+            if [[ "$PUSH_RC" -eq 0 ]]; then
+              echo "PR #${PR_NUM}: pushed merge commit with regenerated package-lock.json to '${HEAD_REF}'."
+              echo "| #${PR_NUM} | \`${SAFE_HEAD_REF}\` | ✅ Recovered & pushed via App token |" >> "$GITHUB_STEP_SUMMARY"
+              RECOVERED_COUNT=$((RECOVERED_COUNT + 1))
+            else
+              echo "::warning::PR #${PR_NUM}: failed to push recovered branch '${HEAD_REF}': ${PUSH_OUT}"
+              echo "| #${PR_NUM} | \`${SAFE_HEAD_REF}\` | ❌ Push failed |" >> "$GITHUB_STEP_SUMMARY"
+              FAILED_COUNT=$((FAILED_COUNT + 1))
+            fi
+          done < <(printf '%s\n' "$CANDIDATES_JSON" | jq -c '.[]')
+
+          {
+            echo ""
+            echo "### Summary"
+            echo "- Recovered and pushed: ${RECOVERED_COUNT}"
+            echo "- Skipped: ${SKIPPED_COUNT}"
+            echo "- Failed: ${FAILED_COUNT}"
+          } >> "$GITHUB_STEP_SUMMARY"

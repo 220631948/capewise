@@ -148,9 +148,11 @@ zizmor --no-online-audits .github/workflows/ .github/actions/
 
 ### Automated conflict triage (`jules-pr-reconcile.yml`)
 
-`.github/workflows/jules-pr-reconcile.yml` runs a read-only `conflict-triage` job (`contents: read`, `pull-requests: read`) on schedule and manual dispatch. For every open `CONFLICTING` PR targeting `master` or `main`, it initializes a temporary bare Git repository with `core.hooksPath=/dev/null` and runs `git merge-tree --write-tree --name-only --no-messages` against `origin/master` without ever checking out or executing PR-contributed code.
+`.github/workflows/jules-pr-reconcile.yml` runs on `push` to `master` (cancelling superseded push sweeps), on a 30-minute schedule, on `pull_request` label/state changes, and on `workflow_dispatch`. Its read-only `conflict-triage` job (`contents: read`, `pull-requests: read`) initializes a temporary bare Git repository with `core.hooksPath=/dev/null` and runs `git merge-tree --write-tree --name-only --no-messages` against `origin/master` for every open `CONFLICTING` PR targeting `master` or `main` without ever checking out or executing PR-contributed code.
 
-The downstream `reconcile` job (`pull-requests: write`) syncs conflict labels and posts or updates an idempotent conflict comment (`<!-- jules-conflict-triage -->`) listing exact conflicting paths, hot-file tags, and the recommended resolution wave:
+The downstream `reconcile` job (`issues: write`, `pull-requests: write`) declaratively provisions all 9 conflict labels via `gh label create --force`, syncs conflict labels (surfacing failures via `::warning::` annotations and step summary counters), and posts or updates an idempotent conflict comment (`<!-- jules-conflict-triage -->`) on every open `CONFLICTING` PR (including `manual-review` and unlabeled PRs) listing exact conflicting paths, hot-file tags, and the recommended resolution wave.
+
+When `conflict-triage` identifies eligible same-repo, non-draft PRs (without `do-not-merge` or `no-autoupdate`) whose sole conflicting file is `package-lock.json` (with conflict-free `package.json`), the guarded `auto-resolve-lockfile` job mints a fail-closed GitHub App token (`AUTOMATION_APP_ID` + `AUTOMATION_APP_PRIVATE_KEY`), merges `origin/master`, regenerates `package-lock.json` via `git checkout --theirs package-lock.json && npm install --package-lock-only --ignore-scripts`, verifies no conflict markers remain, and pushes the merge commit via the App token (skipping pushes when the App token is absent to prevent `action_required` CI deadlocks):
 
 | Label | Meaning |
 | --- | --- |
