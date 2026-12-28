@@ -858,48 +858,46 @@ export class StacSentinelProvider implements GeospatialDataProvider {
       limit: 20
     };
 
-    try {
-      let res = await fetch(this.stacEndpoint, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body),
-        signal: AbortSignal.timeout(EXTERNAL_REQUEST_TIMEOUT_MS)
-      });
+    const endpoints = [this.stacEndpoint, this.fallbackEndpoint];
+    const errors: string[] = [];
 
-      if (!res.ok) {
-        // Fallback to Microsoft Planetary Computer
-        res = await fetch(this.fallbackEndpoint, {
+    for (const endpoint of endpoints) {
+      try {
+        const res = await fetch(endpoint, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(body),
           signal: AbortSignal.timeout(EXTERNAL_REQUEST_TIMEOUT_MS)
         });
+
+        if (!res.ok) {
+          errors.push(`${endpoint}: HTTP ${res.status}`);
+          continue;
+        }
+
+        const json = await res.json();
+        const features = (json.features as Record<string, any>[]) || [];
+
+        return features.map((scene: any) => ({
+          id: scene.id,
+          datetime: scene.properties?.datetime || scene.properties?.start_datetime || new Date().toISOString(),
+          cloudCoverPercent: scene.properties?.['eo:cloud_cover'] ?? 0,
+          thumbnailUrl: scene.assets?.thumbnail?.href,
+          assets: {
+            redUrl: scene.assets?.red?.href || scene.assets?.B04?.href,
+            nirUrl: scene.assets?.nir?.href || scene.assets?.B08?.href,
+            visualUrl: scene.assets?.visual?.href,
+            sclUrl: scene.assets?.scl?.href
+          },
+          properties: scene.properties
+        }));
+      } catch (err) {
+        const detail = err instanceof Error ? err.message : String(err);
+        errors.push(`${endpoint}: ${detail}`);
       }
-
-      if (!res.ok) {
-        throw new Error(`STAC search failed with status ${res.status}`);
-      }
-
-      const json = await res.json();
-      const features = (json.features as Record<string, any>[]) || [];
-
-      return features.map((scene: any) => ({
-        id: scene.id,
-        datetime: scene.properties?.datetime || scene.properties?.start_datetime || new Date().toISOString(),
-        cloudCoverPercent: scene.properties?.['eo:cloud_cover'] ?? 0,
-        thumbnailUrl: scene.assets?.thumbnail?.href,
-        assets: {
-          redUrl: scene.assets?.red?.href || scene.assets?.B04?.href,
-          nirUrl: scene.assets?.nir?.href || scene.assets?.B08?.href,
-          visualUrl: scene.assets?.visual?.href,
-          sclUrl: scene.assets?.scl?.href
-        },
-        properties: scene.properties
-      }));
-    } catch (err) {
-      console.warn('[StacSentinelProvider] Failed fetching STAC scenes:', err);
-      return [];
     }
+
+    throw new Error(`STAC search failed across all endpoints (${errors.join('; ')})`);
   }
 
   public async getLayerMetadata(layerId: string): Promise<GeospatialLayerMetadata | null> {
