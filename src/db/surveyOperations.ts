@@ -280,9 +280,104 @@ export async function insertInspectionPhotos(
 }
 
 /**
- * Retrieve inspection history for a specific parcel.
+ * Look up an existing import batch by packageUuid within a tenant for idempotent retry handling.
+ */
+export async function findFieldImportBatchByPackageUuid(
+  packageUuid: string,
+  tenantId: string
+): Promise<(FieldImportBatchInput & { importedAt?: Date | null }) | null> {
+  if (!packageUuid || !tenantId) return null;
+
+  if (isSqlActive()) {
+    try {
+      const rows = await sqlDb
+        .select()
+        .from(sqlSchema.fieldImportBatches)
+        .where(
+          and(
+            eq(sqlSchema.fieldImportBatches.packageUuid, packageUuid),
+            eq(sqlSchema.fieldImportBatches.tenantId, tenantId)
+          )
+        )
+        .limit(1);
+      return rows[0] ?? null;
+    } catch (err) {
+      console.error('[SURVEY-DB] Error looking up batch by packageUuid in PostgreSQL:', err);
+    }
+  }
+
+  for (const batch of memBatches.values()) {
+    if (batch.packageUuid === packageUuid && batch.tenantId === tenantId) {
+      return batch;
+    }
+  }
+  return null;
+}
+
+/**
+ * Batch-fetch inspection photos for a list of inspection IDs owned by tenantId (no N+1).
+ */
+export async function getPhotosByInspectionIds(
+  inspectionIds: string[],
+  tenantId: string
+): Promise<Map<string, InspectionPhotoInput[]>> {
+  const result = new Map<string, InspectionPhotoInput[]>();
+  const uniqueIds = [...new Set(inspectionIds.filter((id) => typeof id === 'string' && id.length > 0))];
+  if (uniqueIds.length === 0 || !tenantId) {
+    return result;
+  }
+
+  if (isSqlActive()) {
+    try {
+      const rows = await sqlDb
+        .select()
+        .from(sqlSchema.inspectionPhotos)
+        .where(inArray(sqlSchema.inspectionPhotos.inspectionId, uniqueIds))
+        .limit(Math.min(uniqueIds.length * 20, 1000));
+      for (const row of rows) {
+        const list = result.get(row.inspectionId) ?? [];
+        list.push({
+          id: row.id,
+          inspectionId: row.inspectionId,
+          blobPath: row.blobPath,
+          caption: row.caption ?? undefined,
+          compassHeadingDeg: row.compassHeadingDeg ?? undefined,
+          sha256Hash: row.sha256Hash,
+          photoTimestamp: row.photoTimestamp ?? undefined,
+        });
+        result.set(row.inspectionId, list);
+      }
+      return result;
+    } catch (err) {
+      console.error('[SURVEY-DB] Error fetching photos by inspection IDs:', err);
+    }
+  }
+
+  const idSet = new Set(uniqueIds);
+  for (const photo of memPhotos.values()) {
+    if (photo.tenantId === tenantId && idSet.has(photo.inspectionId)) {
+      const list = result.get(photo.inspectionId) ?? [];
+      list.push({
+        id: photo.id,
+        inspectionId: photo.inspectionId,
+        blobPath: photo.blobPath,
+        caption: photo.caption,
+        compassHeadingDeg: photo.compassHeadingDeg,
+        sha256Hash: photo.sha256Hash,
+        photoTimestamp: photo.photoTimestamp,
+      });
+      result.set(photo.inspectionId, list);
+    }
+  }
+  return result;
+}
+
+/**
+ * Retrieve inspection history for a specific parcel, hydrated with associated photos.
  */
 export async function getFieldInspectionsByParcel(parcelId: string, tenantId: string): Promise<any[]> {
+  let inspections: any[] = [];
+
   if (isSqlActive()) {
     try {
       const rows = await sqlDb
@@ -294,21 +389,34 @@ export async function getFieldInspectionsByParcel(parcelId: string, tenantId: st
             eq(sqlSchema.fieldInspections.tenantId, tenantId)
           )
         )
-        .orderBy(desc(sqlSchema.fieldInspections.surveyTimestamp));
-      return rows;
+        .orderBy(desc(sqlSchema.fieldInspections.surveyTimestamp))
+        .limit(200);
+      inspections = rows;
     } catch (err) {
       console.error('[SURVEY-DB] Error fetching inspections by parcel:', err);
     }
+  } else {
+    for (const insp of memInspections.values()) {
+      if (insp.parcelId === parcelId && insp.tenantId === tenantId) {
+        inspections.push(insp);
+      }
+    }
+    inspections.sort((a, b) => (b.createdAt?.getTime() || 0) - (a.createdAt?.getTime() || 0));
   }
 
-  // In-memory fallback
-  const results: any[] = [];
-  for (const insp of memInspections.values()) {
-    if (insp.parcelId === parcelId && insp.tenantId === tenantId) {
-      results.push(insp);
-    }
+  if (inspections.length === 0) {
+    return [];
   }
-  return results.sort((a, b) => (b.createdAt?.getTime() || 0) - (a.createdAt?.getTime() || 0));
+
+  const photosByInspection = await getPhotosByInspectionIds(
+    inspections.map((i) => i.id),
+    tenantId
+  );
+
+  return inspections.map((insp) => ({
+    ...insp,
+    photos: photosByInspection.get(insp.id) ?? [],
+  }));
 }
 
 /**

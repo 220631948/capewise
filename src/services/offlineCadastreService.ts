@@ -60,6 +60,8 @@
  * ============================================================
  */
 
+import booleanPointInPolygon from '@turf/boolean-point-in-polygon';
+
 export enum OfflineCadastreRecordProvenance {
   SYNTHETIC_SEED = 'synthetic_seed',
   LIVE_SYNCED_CACHE = 'live_synced_cache',
@@ -1496,6 +1498,82 @@ export async function getOfflineRecordById(
       return acceptRecord(byErf);
     } catch {
       return null;
+    }
+  }
+
+  return null;
+}
+
+/**
+ * Finds the cached offline parcel whose Polygon/MultiPolygon geometry contains
+ * the given EPSG:4326 [lng, lat] point. Rejects Null Island and out-of-bounds points.
+ */
+export async function findContainingOfflineParcel(
+  lng: number,
+  lat: number,
+  options: OfflineLookupOptions = {}
+): Promise<OfflineParcelMetadata | null> {
+  if (!Number.isFinite(lng) || !Number.isFinite(lat)) return null;
+  if (Math.abs(lng) < 0.0001 && Math.abs(lat) < 0.0001) return null;
+  if (lng < 16.0 || lng > 25.0 || lat < -35.5 || lat > -28.0) return null;
+
+  const allowSynthetic =
+    options.includeSyntheticSeeds === true ||
+    (options.includeSyntheticSeeds !== false && isSyntheticSeedHydrationAllowed());
+  const excludeStale = options.excludeStale === true;
+  const nowMs = Date.now();
+
+  let candidates: OfflineParcelMetadata[] = [...inMemoryRecords.values()];
+  if (candidates.length === 0 && isIndexedDbSupported()) {
+    try {
+      const db = await openOfflineDB();
+      candidates = await new Promise<OfflineParcelMetadata[]>((resolve) => {
+        const tx = db.transaction(STORE_RECORDS, 'readonly');
+        const req = tx.objectStore(STORE_RECORDS).getAll();
+        req.onsuccess = () => resolve((req.result as OfflineParcelMetadata[]) || []);
+        req.onerror = () => resolve([]);
+      });
+    } catch {
+      candidates = [];
+    }
+  }
+
+  const nearby = candidates
+    .filter((rec) => {
+      if (!rec.hasGeometry) return false;
+      if (!allowSynthetic && rec.recordProvenance === OfflineCadastreRecordProvenance.SYNTHETIC_SEED) {
+        return false;
+      }
+      if (excludeStale && isOfflineRecordStale(rec, nowMs)) {
+        return false;
+      }
+      const dLng = Math.abs((rec.center?.lng ?? 0) - lng);
+      const dLat = Math.abs((rec.center?.lat ?? 0) - lat);
+      return dLng <= 0.025 && dLat <= 0.025;
+    })
+    .sort((a, b) => {
+      const da = Math.hypot(a.center.lng - lng, a.center.lat - lat);
+      const db = Math.hypot(b.center.lng - lng, b.center.lat - lat);
+      return da - db;
+    });
+
+  const point = { type: 'Point' as const, coordinates: [lng, lat] as [number, number] };
+
+  for (const rec of nearby) {
+    const geom = await getOfflineGeometry(rec.id);
+    if (!geom) continue;
+    try {
+      const inside = booleanPointInPolygon(
+        point,
+        { type: geom.type, coordinates: geom.coordinates } as any,
+        { ignoreBoundary: false }
+      );
+      if (inside) {
+        touchRecordLru(rec.id);
+        return rec;
+      }
+    } catch {
+      // Skip malformed geometry
     }
   }
 

@@ -126,6 +126,7 @@ import {
   ShieldAlert,
   AlertTriangle,
   LocateFixed,
+  ClipboardCheck,
   Gauge,
   Globe,
   Navigation,
@@ -184,6 +185,12 @@ export interface UnifiedMapControlStackProps {
   activeViewpoint?: string | null;
   /** Zoom to the browser's reported location; omit to hide the control */
   onLocate?: () => void;
+  /** Whether mobile GPS-to-Erf Field Capture mode is active */
+  isFieldCaptureMode?: boolean;
+  /** Toggle GPS-to-Erf Field Capture mode; omit to hide the control */
+  onToggleFieldCapture?: () => void;
+  /** Count of pending offline field captures waiting in IndexedDB outbox */
+  pendingFieldCaptureCount?: number;
   /** Active layer IDs for presets */
   activeLayers: string[];
   /** Set active layers */
@@ -243,6 +250,9 @@ export const UnifiedMapControlStack: React.FC<UnifiedMapControlStackProps> = ({
   onSelectViewpoint,
   activeViewpoint = null,
   onLocate,
+  isFieldCaptureMode = false,
+  onToggleFieldCapture,
+  pendingFieldCaptureCount = 0,
   activeLayers,
   setActiveLayers,
   currentViewport,
@@ -691,14 +701,51 @@ export const UnifiedMapControlStack: React.FC<UnifiedMapControlStackProps> = ({
           <button
             type="button"
             onClick={onLocate}
-            aria-label="Zoom to my location"
-            title="Zoom to my location"
+            aria-label={isFieldCaptureMode ? 'Snap GPS location to Erf for field capture' : 'Zoom to my location'}
+            title={isFieldCaptureMode ? 'Snap GPS location to Erf' : 'Zoom to my location'}
             className={cn(
               'flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl text-fg-secondary hover:bg-muted hover:text-fg-primary cursor-pointer transition-colors',
-              'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring'
+              'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
+              isFieldCaptureMode && 'bg-primary-500/15 text-primary-600 dark:bg-primary-500/25 dark:text-primary-400'
             )}
           >
             <LocateFixed className="w-4 h-4" />
+          </button>
+        )}
+
+        {/* Mobile GPS-to-Erf Field Capture mode toggle */}
+        {onToggleFieldCapture && (
+          <button
+            type="button"
+            onClick={onToggleFieldCapture}
+            aria-pressed={isFieldCaptureMode}
+            aria-label={
+              pendingFieldCaptureCount > 0
+                ? `Field Capture mode (${pendingFieldCaptureCount} pending sync)`
+                : isFieldCaptureMode
+                  ? 'Exit Field Capture mode'
+                  : 'Enable Field Capture mode'
+            }
+            title={
+              isFieldCaptureMode
+                ? 'Field Capture mode active (click to toggle)'
+                : 'Enable GPS-to-Erf Field Capture mode'
+            }
+            className={cn(
+              'relative flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl text-fg-secondary hover:bg-muted hover:text-fg-primary cursor-pointer transition-colors',
+              'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
+              isFieldCaptureMode && 'bg-primary-500/15 text-primary-600 dark:bg-primary-500/25 dark:text-primary-400'
+            )}
+          >
+            <ClipboardCheck className="w-4 h-4" aria-hidden="true" />
+            {pendingFieldCaptureCount > 0 && (
+              <span
+                aria-hidden="true"
+                className="absolute top-1 right-1 min-w-[16px] h-4 px-1 rounded-full bg-state-warning-solid text-state-warning-on-solid text-[10px] font-mono font-bold inline-flex items-center justify-center"
+              >
+                {pendingFieldCaptureCount > 9 ? '9+' : pendingFieldCaptureCount}
+              </span>
+            )}
           </button>
         )}
 

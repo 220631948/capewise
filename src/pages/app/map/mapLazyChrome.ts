@@ -117,6 +117,9 @@ export const RailBookmarksPanel = lazy(() =>
 export const RailProjectsPanel = lazy(() =>
   import("@/components/map/rail/RailProjectsPanel").then((m) => ({ default: m.RailProjectsPanel }))
 );
+export const FieldCaptureSheet = lazy(() =>
+  import("@/components/survey/FieldCaptureSheet").then((m) => ({ default: m.FieldCaptureSheet }))
+);
 
 /**
  * RadiusResultsPanel — legacy buffer results panel.

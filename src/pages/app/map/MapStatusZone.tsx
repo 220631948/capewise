@@ -116,6 +116,12 @@ export interface MapStatusZoneProps {
   isTableDrawerOpen?: boolean;
   /** Zoom to the browser's reported location. */
   onLocateUser?: () => void;
+  /** Whether mobile GPS-to-Erf Field Capture mode is active. */
+  isFieldCaptureMode?: boolean;
+  /** Toggle GPS-to-Erf Field Capture mode. */
+  onToggleFieldCapture?: () => void;
+  /** Count of pending offline field captures waiting in IndexedDB outbox. */
+  pendingFieldCaptureCount?: number;
   /** Fly to a curated 3D landmark viewpoint. */
   onSelectViewpoint?: (viewpoint: Viewpoint) => void;
   /** Currently active 3D landmark viewpoint name or id. */
@@ -154,6 +160,9 @@ export const MapStatusZone: React.FC<MapStatusZoneProps> = ({
   showGeoprocessing = false,
   isTableDrawerOpen = false,
   onLocateUser,
+  isFieldCaptureMode = false,
+  onToggleFieldCapture,
+  pendingFieldCaptureCount = 0,
   onSelectViewpoint,
   activeViewpoint = null,
 }) => {
@@ -321,6 +330,9 @@ export const MapStatusZone: React.FC<MapStatusZoneProps> = ({
             onZoomIn={() => mapRef.current?.zoomIn()}
             onZoomOut={() => mapRef.current?.zoomOut()}
             onLocate={onLocateUser}
+            isFieldCaptureMode={isFieldCaptureMode}
+            onToggleFieldCapture={onToggleFieldCapture}
+            pendingFieldCaptureCount={pendingFieldCaptureCount}
             onSelectViewpoint={onSelectViewpoint}
             activeViewpoint={activeViewpoint}
             currentBaseMap={currentBaseMap}

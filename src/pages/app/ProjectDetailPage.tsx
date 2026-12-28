@@ -57,7 +57,7 @@
  * ============================================================
  */
 
-import React, { useState, useEffect, useRef, useMemo } from 'react';
+import React, { useState, useEffect, useRef, useMemo, Suspense, lazy } from 'react';
 import { useParams, useNavigate, Link } from 'react-router';
 import {
   ArrowLeft,
@@ -112,6 +112,10 @@ import {
   resolveBookmarkNavigation,
 } from '@/lib/projectVerification';
 import type { StatutoryDossierRecord } from '@/types/statutoryDossier';
+
+const FieldSurveyQaPanel = lazy(() =>
+  import('@/components/survey/FieldSurveyQaPanel').then((m) => ({ default: m.FieldSurveyQaPanel }))
+);
 
 export interface ProjectDetailPageProps {
   useProjectsHook?: typeof useProjects;
@@ -1180,7 +1184,7 @@ export const ProjectDetailPage: React.FC<ProjectDetailPageProps> = ({
         </TabsContent>
 
         {/* Evidence Workbench Tab */}
-        <TabsContent value="evidence" className="mt-0">
+        <TabsContent value="evidence" className="mt-0 space-y-6">
           <Card className="p-6 space-y-4">
             <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
               <div>
@@ -1233,6 +1237,17 @@ export const ProjectDetailPage: React.FC<ProjectDetailPageProps> = ({
               </ul>
             </CollectionStateView>
           </Card>
+
+          <Suspense fallback={<Skeleton className="h-64 w-full rounded-xl" />}>
+            <FieldSurveyQaPanel
+              parcelId={linkedParcel?.parcelId}
+              parcelLabel={
+                linkedParcel
+                  ? `Erf ${linkedParcel.erfNumber} · ${linkedParcel.suburb}`
+                  : undefined
+              }
+            />
+          </Suspense>
         </TabsContent>
 
         {/* Spatial Findings Tab */}

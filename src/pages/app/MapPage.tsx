@@ -358,8 +358,15 @@ import {
    LeftDiscoveryRail,
    RailBookmarksPanel,
    RailProjectsPanel,
+   FieldCaptureSheet,
  } from "./map/mapLazyChrome";
  export { deferredMapChrome } from "./map/mapLazyChrome";
+import { snapGpsToErf, type GpsToErfSnapResult, type GpsSnapCandidateFeature } from "@/utils/gpsToErfSnap";
+import {
+  getPendingCaptureCount,
+  installSurveyOutboxOnlineListener,
+  subscribeOutboxChanges,
+} from "@/services/surveyOutboxService";
 import { SYSTEM_PRESETS } from "@/components/map/MapPresetSelector";
 import { createMapRefBridge } from "@/components/map/mapRefBridge";
 const UnavailableMapPrimitive = () => null;
@@ -3952,11 +3959,120 @@ export const MapPage = () => {
     }));
   }, [setViewState]);
 
+  // Field Capture mode state (GPS-to-Erf snapping + offline outbox sync)
+  const [isFieldCaptureMode, setIsFieldCaptureMode] = useState(false);
+  const [isFieldCaptureSheetOpen, setIsFieldCaptureSheetOpen] = useState(false);
+  const [fieldCaptureSnapResult, setFieldCaptureSnapResult] = useState<GpsToErfSnapResult | null>(null);
+  const [fieldCaptureGnssAccuracy, setFieldCaptureGnssAccuracy] = useState<number | null>(null);
+  const [fieldCaptureGpsError, setFieldCaptureGpsError] = useState<string | null>(null);
+  const [isFieldCaptureLocating, setIsFieldCaptureLocating] = useState(false);
+  const [pendingFieldCaptureCount, setPendingFieldCaptureCount] = useState(0);
+
+  useEffect(() => {
+    let active = true;
+    const refreshPending = () => {
+      getPendingCaptureCount()
+        .then((count) => {
+          if (active) setPendingFieldCaptureCount(count);
+        })
+        .catch(() => {
+          /* ignore outbox read errors */
+        });
+    };
+    refreshPending();
+    const unsubChanges = subscribeOutboxChanges(refreshPending);
+    const unsubOnline = installSurveyOutboxOnlineListener({ tenantId: profile?.tenantId });
+    return () => {
+      active = false;
+      unsubChanges();
+      unsubOnline();
+    };
+  }, [profile?.tenantId]);
+
+  const runFieldCaptureLocate = useCallback(() => {
+    setFieldCaptureGpsError(null);
+    setIsFieldCaptureSheetOpen(true);
+
+    if (typeof navigator === 'undefined' || !navigator.geolocation) {
+      setFieldCaptureGpsError(
+        'Browser geolocation is unavailable on this device. Enter the Erf / Parcel ID manually or retry on a GPS-enabled device.'
+      );
+      setIsFieldCaptureLocating(false);
+      return;
+    }
+
+    setIsFieldCaptureLocating(true);
+    navigator.geolocation.getCurrentPosition(
+      async (pos) => {
+        const lng = pos.coords.longitude;
+        const lat = pos.coords.latitude;
+        const accuracy = Number.isFinite(pos.coords.accuracy) ? pos.coords.accuracy : null;
+        setFieldCaptureGnssAccuracy(accuracy);
+
+        // Collect rendered vector polygon features at the projected GPS point if the map is ready
+        const vectorFeatures: GpsSnapCandidateFeature[] = [];
+        try {
+          const mapInstance = mapRef.current?.getMap?.();
+          if (mapInstance && typeof mapInstance.project === 'function' && typeof mapInstance.queryRenderedFeatures === 'function') {
+            const pt = mapInstance.project([lng, lat]);
+            const rendered = mapInstance.queryRenderedFeatures(pt);
+            if (Array.isArray(rendered)) {
+              for (const f of rendered) {
+                if (f?.geometry?.type === 'Polygon' || f?.geometry?.type === 'MultiPolygon') {
+                  vectorFeatures.push(f as GpsSnapCandidateFeature);
+                }
+              }
+            }
+          }
+        } catch {
+          // Map projection or rendered-feature query unavailable; snapGpsToErf falls back to offline cadastre
+        }
+
+        const snap = await snapGpsToErf([lng, lat], { vectorFeatures });
+        setFieldCaptureSnapResult(snap);
+        setIsFieldCaptureLocating(false);
+
+        if (snap.status !== 'invalid') {
+          setUserLocation([lng, lat]);
+          setViewState(prev => ({ ...prev, longitude: lng, latitude: lat, zoom: Math.max(prev.zoom, 17) }));
+          mapRef.current?.flyTo({ center: [lng, lat], zoom: 17, duration: 900 });
+        }
+      },
+      (err) => {
+        setIsFieldCaptureLocating(false);
+        const msg =
+          err?.code === 1
+            ? 'Location permission was denied. Enable GPS access in browser settings to snap to an Erf.'
+            : err?.code === 3
+            ? 'GPS fix timed out. Move to an open-sky area and tap Refresh GPS.'
+            : 'Unable to determine your GPS position. Tap Refresh GPS to retry.';
+        setFieldCaptureGpsError(msg);
+      },
+      { enableHighAccuracy: true, timeout: 10000, maximumAge: 15000 }
+    );
+  }, [setViewState]);
+
+  const handleToggleFieldCapture = useCallback(() => {
+    setIsFieldCaptureMode((prev) => {
+      const next = !prev;
+      if (next) {
+        runFieldCaptureLocate();
+      } else {
+        setIsFieldCaptureSheetOpen(false);
+      }
+      return next;
+    });
+  }, [runFieldCaptureLocate]);
+
   // Zoom to the browser's reported location. Feeds the userLocation source that
   // was already rendered but never populated, so the locate control now has a
-  // visible result. Denied/unavailable geolocation is a silent no-op, not an
-  // error: the map simply stays where it is.
+  // visible result. When Field Capture mode is active, snaps the GPS fix to the
+  // containing Erf and opens the mobile capture sheet.
   const handleLocateUser = useCallback(() => {
+    if (isFieldCaptureMode) {
+      runFieldCaptureLocate();
+      return;
+    }
     if (typeof navigator === 'undefined' || !navigator.geolocation) return;
     navigator.geolocation.getCurrentPosition(
       (pos) => {
@@ -3976,7 +4092,7 @@ export const MapPage = () => {
       },
       { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 }
     );
-  }, [setViewState]);
+  }, [isFieldCaptureMode, runFieldCaptureLocate, setViewState]);
 
   const mouseMoveRafRef = useRef<number | null>(null);
   const mousePosRef = useRef<{x: number, y: number} | null>(null);
@@ -7160,11 +7276,28 @@ export const MapPage = () => {
               showGeoprocessing={showGeoprocessing}
               isTableDrawerOpen={isSpreadsheetOpen}
               onLocateUser={handleLocateUser}
+              isFieldCaptureMode={isFieldCaptureMode}
+              onToggleFieldCapture={handleToggleFieldCapture}
+              pendingFieldCaptureCount={pendingFieldCaptureCount}
               onSelectViewpoint={handleSelectViewpoint}
               activeViewpoint={activeViewpoint}
             />
 
             <GuestMapTip />
+
+            {isFieldCaptureSheetOpen && (
+              <Suspense fallback={null}>
+                <FieldCaptureSheet
+                  isOpen={isFieldCaptureSheetOpen}
+                  onClose={() => setIsFieldCaptureSheetOpen(false)}
+                  snapResult={fieldCaptureSnapResult}
+                  gnssAccuracyM={fieldCaptureGnssAccuracy}
+                  gpsError={fieldCaptureGpsError}
+                  isLocating={isFieldCaptureLocating}
+                  onRecaptureGps={runFieldCaptureLocate}
+                />
+              </Suspense>
+            )}
 
             {/* MapController + FloatingMapFAB consolidated into UnifiedMapControlStack (below) */}
 

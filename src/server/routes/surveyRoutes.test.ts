@@ -898,3 +898,218 @@ describe('Survey routes tenant authorization middleware', () => {
   });
 });
 
+describe('POST /api/survey/import-package JSON mobile capture, photo hydration, and QA review RBAC', () => {
+  const MOBILE_TENANT = 'tenant_mobile_capture_test';
+  let srv: http.Server;
+  let baseUrl: string;
+  let currentRole: 'standard_user' | 'tenant_admin' | 'super_admin' = 'standard_user';
+
+  before(async () => {
+    const app = express();
+    app.use(express.json({ limit: '50mb' }));
+
+    const mockAuth = (req: any, _res: any, next: any) => {
+      req.auth = {
+        decodedToken: { uid: `uid_${currentRole}` },
+        identity: {
+          uid: `uid_${currentRole}`,
+          role: currentRole,
+          tenantId: MOBILE_TENANT,
+          isSuperAdmin: currentRole === 'super_admin',
+        },
+      };
+      next();
+    };
+
+    const roleEnforcer = (allowedRoles: string[]) => (req: any, res: any, next: any) => {
+      const role = req.auth?.identity?.role;
+      if (!role || !allowedRoles.includes(role)) {
+        res.status(403).json({ error: 'Insufficient role for QA review' });
+        return;
+      }
+      next();
+    };
+
+    app.use(createSurveyRouter(mockAuth, roleEnforcer));
+    srv = http.createServer(app);
+    await new Promise<void>((resolve) => srv.listen(0, resolve));
+    baseUrl = `http://127.0.0.1:${(srv.address() as { port: number }).port}`;
+  });
+
+  after(async () => {
+    if (srv) {
+      await new Promise<void>((resolve) => srv.close(() => resolve()));
+    }
+    await fs.promises.rm(path.join(ROOT_DIR, 'uploads', 'survey', MOBILE_TENANT), {
+      recursive: true,
+      force: true,
+    });
+  });
+
+  it('imports structured JSON mobile capture with EXIF-stripped photo, deduplicates by packageUuid, hydrates photos, and enforces QA RBAC', async () => {
+    currentRole = 'standard_user';
+    const parcelId = `PRCL_MOBILE_${Date.now()}`;
+    const packageUuid = `mobile-pkg-${Date.now()}`;
+    const photoBytes = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0xff, 0xd9]);
+    const photoSha = crypto.createHash('sha256').update(photoBytes).digest('hex');
+
+    const payload = {
+      packageUuid,
+      inspections: [
+        {
+          id: 'client-insp-1',
+          parcelId,
+          accessStatus: 'full_access',
+          blockageReason: 'none',
+          buildingCondition: 'good',
+          observedLandUse: 'single_residential',
+          lat: -33.9249,
+          lng: 18.4241,
+          gnssAccuracyM: 3.4,
+          surveyTimestamp: '2026-12-28T09:00:00Z',
+          notes: 'Mobile field capture test note',
+        },
+      ],
+      photos: [
+        {
+          inspectionId: 'client-insp-1',
+          dataBase64: photoBytes.toString('base64'),
+          caption: 'North street frontage',
+          compassHeadingDeg: 15,
+          photoTimestamp: '2026-12-28T09:00:02Z',
+          sha256Hash: photoSha,
+        },
+      ],
+    };
+
+    // 1. Initial sync succeeds
+    const firstRes = await fetch(`${baseUrl}/api/survey/import-package`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-tenant-id': MOBILE_TENANT,
+      },
+      body: JSON.stringify(payload),
+    });
+    assert.equal(firstRes.status, 200);
+    const firstBody = (await firstRes.json()) as Record<string, any>;
+    assert.equal(firstBody.importedInspections, 1);
+    assert.equal(firstBody.importedPhotos, 1);
+    assert.equal(firstBody.deduplicated, undefined);
+
+    // 2. Retry with identical packageUuid is idempotent and does not duplicate
+    const retryRes = await fetch(`${baseUrl}/api/survey/import-package`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-tenant-id': MOBILE_TENANT,
+      },
+      body: JSON.stringify(payload),
+    });
+    assert.equal(retryRes.status, 200);
+    const retryBody = (await retryRes.json()) as Record<string, any>;
+    assert.equal(retryBody.deduplicated, true);
+
+    // 3. GET /api/survey/inspections/:parcelId returns exactly 1 inspection with hydrated photos
+    const listRes = await fetch(`${baseUrl}/api/survey/inspections/${encodeURIComponent(parcelId)}`, {
+      headers: { 'x-tenant-id': MOBILE_TENANT },
+    });
+    assert.equal(listRes.status, 200);
+    const listBody = (await listRes.json()) as { inspections: Array<Record<string, any>> };
+    assert.equal(listBody.inspections.length, 1);
+    const inspection = listBody.inspections[0];
+    assert.equal(inspection.parcelId, parcelId);
+    assert.equal(inspection.qaStatus, 'pending_review');
+    assert.equal(Array.isArray(inspection.photos), true);
+    assert.equal(inspection.photos.length, 1);
+    assert.equal(inspection.photos[0].sha256Hash, photoSha);
+    assert.equal(inspection.photos[0].caption, 'North street frontage');
+
+    // 4. Authenticated photo endpoint serves the persisted JPEG
+    const storedFileName = path.basename(String(inspection.photos[0].blobPath));
+    const photoRes = await fetch(`${baseUrl}/api/survey/photos/${encodeURIComponent(storedFileName)}`, {
+      headers: { 'x-tenant-id': MOBILE_TENANT },
+    });
+    assert.equal(photoRes.status, 200);
+    const returnedBuf = Buffer.from(await photoRes.arrayBuffer());
+    assert.deepEqual(returnedBuf, photoBytes);
+
+    // 5. standard_user cannot submit QA review (403)
+    const deniedQaRes = await fetch(`${baseUrl}/api/survey/inspections/${encodeURIComponent(inspection.id)}/qa-review`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-tenant-id': MOBILE_TENANT,
+      },
+      body: JSON.stringify({ qaStatus: 'approved', qaNotes: 'Should fail for standard_user' }),
+    });
+    assert.equal(deniedQaRes.status, 403);
+
+    // 6. tenant_admin approves inspection and receives minted EVID_FIELD_<id>
+    currentRole = 'tenant_admin';
+    const approvedQaRes = await fetch(`${baseUrl}/api/survey/inspections/${encodeURIComponent(inspection.id)}/qa-review`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-tenant-id': MOBILE_TENANT,
+      },
+      body: JSON.stringify({ qaStatus: 'approved', qaNotes: 'Verified against aerial imagery' }),
+    });
+    assert.equal(approvedQaRes.status, 200);
+    const approvedBody = (await approvedQaRes.json()) as Record<string, any>;
+    assert.equal(approvedBody.qaStatus, 'approved');
+    assert.equal(approvedBody.evidenceId, `EVID_FIELD_${inspection.id}`);
+  });
+
+  it('rejects Null Island and out-of-Western-Cape coordinates in JSON mobile capture payloads', async () => {
+    currentRole = 'standard_user';
+
+    const nullRes = await fetch(`${baseUrl}/api/survey/import-package`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-tenant-id': MOBILE_TENANT,
+      },
+      body: JSON.stringify({
+        packageUuid: `mobile-null-island-${Date.now()}`,
+        inspections: [
+          {
+            id: 'insp-null',
+            parcelId: 'PRCL_NULL_ISLAND',
+            accessStatus: 'full_access',
+            lat: 0,
+            lng: 0,
+          },
+        ],
+      }),
+    });
+    assert.equal(nullRes.status, 400);
+    const nullBody = (await nullRes.json()) as { error?: string };
+    assert.match(String(nullBody.error), /Null Island/i);
+
+    const oobRes = await fetch(`${baseUrl}/api/survey/import-package`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-tenant-id': MOBILE_TENANT,
+      },
+      body: JSON.stringify({
+        packageUuid: `mobile-oob-${Date.now()}`,
+        inspections: [
+          {
+            id: 'insp-oob',
+            parcelId: 'PRCL_OUT_OF_WC',
+            accessStatus: 'full_access',
+            lat: -26.2041,
+            lng: 28.0473,
+          },
+        ],
+      }),
+    });
+    assert.equal(oobRes.status, 400);
+    const oobBody = (await oobRes.json()) as { error?: string };
+    assert.match(String(oobBody.error), /outside Western Cape/i);
+  });
+});
+
+

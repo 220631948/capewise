@@ -139,6 +139,9 @@ const UdzTaxSimulatorStudio = lazy(() =>
 const PropertyWorkspacePanel = lazy(() =>
   import('@/components/workspace/PropertyWorkspacePanel').then((m) => ({ default: m.PropertyWorkspacePanel }))
 );
+const FieldSurveyQaPanel = lazy(() =>
+  import('@/components/survey/FieldSurveyQaPanel').then((m) => ({ default: m.FieldSurveyQaPanel }))
+);
 const AddBookmarkDialog = lazy(() =>
   import('@/components/map/AddBookmarkDialog').then((m) => ({ default: m.AddBookmarkDialog }))
 );
@@ -423,6 +426,7 @@ const ParcelDetailPageContent = () => {
     { id: 'market', label: 'Market & Valuation' },
     { id: 'future_ml', label: '🤖 ML Future Projection' },
     { id: 'context', label: 'Context & Accessibility' },
+    { id: 'survey', label: 'Field Survey & QA' },
     { id: 'provenance', label: 'Provenance' },
     { id: 'workspace', label: 'Google Workspace' },
   ];
@@ -1128,6 +1132,18 @@ const ParcelDetailPageContent = () => {
                     </div>
                   </div>
                 </div>
+          </TabsContent>
+          <TabsContent value="survey" className="mt-0 space-y-6">
+              <Suspense fallback={<TabPanelSkeleton heightClass="h-72" />}>
+                <FieldSurveyQaPanel
+                  parcelId={parcelData?.id || parcelId}
+                  parcelLabel={
+                    parcelData?.erfNumber
+                      ? `ERF ${parcelData.erfNumber}`
+                      : parcelId || undefined
+                  }
+                />
+              </Suspense>
           </TabsContent>
           <TabsContent value="provenance" className="mt-0 space-y-6">
               <ProvenanceCard 
