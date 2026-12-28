@@ -51,7 +51,10 @@
  *     evidenceDossier.zoningEnvelope is absent; renders explicit unverified
  *     zoning notice and Unavailable placeholders via resolveDossierZoningInfo.
  *
- * token-exempt-file: printable A4 dossier — paper is theme-independent, so slate ink is the intended output colour (LPD-005 does not apply)
+ *   - 2026-12-27: Retained explicit token-exempt-file print-density rationale for
+ *     9px A4 dossier micro-labels after reviewing print layout fit.
+ *
+ * token-exempt-file: printable A4 dossier — paper is theme-independent (slate ink) and retains 9px print-density micro-labels for A4 layout fit (LPD-005 does not apply)
  *
  * AI AGENT NOTES:
  *   - Never use Recharts in this printable container (prevents React 19 infinite render loop)
