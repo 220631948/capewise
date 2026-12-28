@@ -42,6 +42,10 @@
  *     results: ParcelRecord[], isSearching, error
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Added client-side WGS84 coordinate pin short-circuit via parseCoordinateQuery()
+ *     at the start of searchSuggestions so decimal-degree and DMS lookups return a selectable
+ *     coordinate-pin ParcelRecord locally without calling searchCCTParcels or geocodeAddress
+ *     and without setting authNotice for guest users.
  *   - 2026-12-26: Added optional AbortSignal parameter and internal monotonic sequence guard
  *     to searchSuggestions (plus sequence bump in clearResults and unmount cleanup) so stale
  *     or aborted suggestion lookups never overwrite newer results or loading indicators.
@@ -92,7 +96,12 @@ import {
   type OfflineParcelGeometry,
   type CadastreSeedInput,
 } from '@/services/offlineCadastreService';
-import { parseErfQuery, searchMunicipalAreas, generateSyntheticErfRecord } from '@/utils/capeTownMunicipalSearch';
+import {
+  parseCoordinateQuery,
+  parseErfQuery,
+  searchMunicipalAreas,
+  generateSyntheticErfRecord,
+} from '@/utils/capeTownMunicipalSearch';
 import type { ParcelRecord, LngLatTuple } from '@/types/domain';
 import { isValidLngLat, formatSg26Code } from '@/types/domain';
 
@@ -181,10 +190,42 @@ function buildOfflineParcelRecord(
   } as any;
 }
 
+function buildCoordinatePinRecord(
+  coords: { lat: number; lng: number },
+  rawQuery: string,
+): ParcelRecord {
+  const formattedCoords = `${coords.lat.toFixed(5)}, ${coords.lng.toFixed(5)}`;
+  return {
+    id: `coord-pin-${coords.lat.toFixed(6)},${coords.lng.toFixed(6)}`,
+    erfNumber: 'Coordinate Pin',
+    allotmentArea: 'GPS Coordinate',
+    suburb: 'GPS Coordinate',
+    address: formattedCoords,
+    center: { lat: coords.lat, lng: coords.lng },
+    geometry: {
+      type: 'Point',
+      coordinates: [coords.lng, coords.lat],
+    },
+    status: 'coordinate_pin',
+    properties: {
+      isCoordinatePin: true,
+      rawQuery: rawQuery.trim(),
+      lng: coords.lng,
+      lat: coords.lat,
+    },
+  };
+}
+
 function parcelRecordToLiveSeed(record: ParcelRecord): CadastreSeedInput | null {
   if (!record || !record.center) return null;
   const status = String((record as { status?: unknown }).status ?? '').toLowerCase();
-  if (status === 'demo' || status === 'cached_offline' || status === 'geocode' || status === 'municipal_area') {
+  if (
+    status === 'demo' ||
+    status === 'cached_offline' ||
+    status === 'geocode' ||
+    status === 'municipal_area' ||
+    status === 'coordinate_pin'
+  ) {
     return null;
   }
   const lng = Number(record.center.lng);
@@ -291,7 +332,7 @@ export function useErfSearch() {
         const erfNum = erfId.replace('erf-direct-', '');
         return generateSyntheticErfRecord(erfNum);
       }
-      if (erfId.startsWith('geocode-')) {
+      if (erfId.startsWith('geocode-') || erfId.startsWith('coord-pin-')) {
         const cachedInSearchResults = results.find(r => r.id === erfId);
         if (cachedInSearchResults) return cachedInSearchResults;
         return null;
@@ -515,6 +556,15 @@ export function useErfSearch() {
     setError(null);
 
     try {
+      const coordinateMatch = parseCoordinateQuery(searchTerm);
+      if (coordinateMatch) {
+        if (isStale()) return;
+        const pinRecord = buildCoordinatePinRecord(coordinateMatch, searchTerm);
+        setAuthNotice((prev) => (prev === null ? prev : null));
+        setResults([pinRecord]);
+        return;
+      }
+
       let parsed: ParcelRecord[] = [];
       const online = isBrowserOnline();
       const erfQueryMatch = parseErfQuery(searchTerm);
