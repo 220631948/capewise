@@ -3053,7 +3053,7 @@ async function startServer() {
   });
 
   // 2. Incoming PSP Webhook (PayFast ITN & Stripe events: recurring subscriptions & single-parcel dossiers)
-  app.post("/api/billing/webhook", async (req, res) => {
+  app.post("/api/billing/webhook", billingLimiter, async (req, res) => {
     const db = getDb();
     if (!db) {
       return res.status(500).json({ error: "Database not initialized" });
@@ -7394,7 +7394,7 @@ async function startServer() {
   // 4c. Payment webhook — verifies signature, builds sealed PDF, saves seal,
   // uploads exact PDF bytes to Azure Blob Storage, and issues 24hr entitlement token.
   // Idempotent: duplicate webhook delivery short-circuits with alreadyProcessed=true.
-  app.post('/api/commercial/webhook/payment', async (req, res) => {
+  app.post('/api/commercial/webhook/payment', planningLimiter, async (req, res) => {
     try {
       const parsedBody = req.body || {};
       const rawBody = (req as RawBodyRequest).rawBody;

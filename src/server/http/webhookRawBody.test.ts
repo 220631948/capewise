@@ -16,6 +16,7 @@ import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import type { AddressInfo } from 'node:net';
 import express from 'express';
+import { rateLimit } from 'express-rate-limit';
 import {
   captureWebhookRawBody,
   isRawBodyWebhookPath,
@@ -106,7 +107,13 @@ describe('webhookRawBody scoped capture & Express webhook integration', () => {
       res.json({ hasRawBody: Buffer.isBuffer(rawBody) });
     });
 
-    app.post('/api/billing/webhook', async (req, res) => {
+    const webhookLimiter = rateLimit({
+      windowMs: 60 * 1000,
+      max: 100,
+      validate: { trustProxy: false, forwardedHeader: false },
+    });
+
+    app.post('/api/billing/webhook', webhookLimiter, async (req, res) => {
       const rawBody = (req as RawBodyRequest).rawBody;
       const verificationPayload = Buffer.isBuffer(rawBody) && rawBody.length > 0 ? rawBody : req.body;
       const valid = await stripeGateway.verifyWebhookSignature(req.headers, verificationPayload);
