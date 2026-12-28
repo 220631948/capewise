@@ -19,6 +19,7 @@
  *   - Strict POPIA zero-PII presentation
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Replaced ad-hoc error string and binary artifact status with typed verification state machine, inline seal validation, URL encoding, contextual retryable alerts, warning badge for transient artifact failures, and N/A valuation formatting.
  *   - 2026-12-21: Removed ThemeToggle from dark-locked public verification page.
  *   - 2026-12-11: Guard verifiedAt formatting against Invalid Date, prevent failed inflight cache responses from populating verification state, and strip internal ADR-0022 / PBI-042 markers from UI copy.
  *   - 2026-11-07: Added id/name attributes to seal query and file upload inputs to satisfy accessibility standards.
@@ -44,6 +45,22 @@ import { Badge } from '@/components/ui/Badge';
 import type { SanitizedPublicVerification } from '@/services/reports/ReportVerificationService';
 import { InlineAlert } from '@/components/ui/InlineAlert';
 import { HeadingSection, SectionHeading } from '@/components/ui/SectionHeading';
+import {
+  type LookupStatus,
+  type ArtifactCheckStatus,
+  type VerificationAlertState,
+  isValidClientSealIdentifier,
+  buildVerifyPath,
+  safeParseJsonResponse,
+  classifyLookupResponse,
+  classifyArtifactResponse,
+  createInvalidInputAlert,
+  createLookupNetworkErrorAlert,
+  createArtifactNetworkErrorAlert,
+  createInvalidFileAlert,
+  createDigestErrorAlert,
+  formatMunicipalValuation,
+} from '@/utils/verifyReportState';
 
 export function formatVerificationTimestamp(verifiedAt?: string | null): string | null {
   if (!verifiedAt || !Number.isFinite(Date.parse(verifiedAt))) {
@@ -63,22 +80,35 @@ export const VerifyReportPage: React.FC = () => {
   });
 
   const [searchQuery, setSearchQuery] = useState(routeSealId || '');
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [lookupStatus, setLookupStatus] = useState<LookupStatus>('idle');
+  const [alert, setAlert] = useState<VerificationAlertState | null>(null);
   const [verification, setVerification] = useState<SanitizedPublicVerification | null>(null);
 
   // File verification state
-  const [fileComputing, setFileComputing] = useState(false);
+  const [artifactStatus, setArtifactStatus] = useState<ArtifactCheckStatus>('idle');
   const [computedFileSha, setComputedFileSha] = useState<string | null>(null);
   const [fileName, setFileName] = useState<string | null>(null);
-  const [fileVerificationStatus, setFileVerificationStatus] = useState<'idle' | 'match' | 'tampered'>('idle');
+
+  const loading = lookupStatus === 'loading';
+  const fileComputing = artifactStatus === 'computing';
 
   const inflightFetchCache = useRef<Map<string, Promise<SanitizedPublicVerification | null>>>(new Map());
+  const lastLookupRef = useRef<{ identifier: string; artifactSha?: string } | null>(null);
+  const lastArtifactCheckRef = useRef<{ targetId: string; hashHex: string } | null>(null);
 
   const fetchVerification = useCallback(async (identifier: string, artifactSha?: string) => {
-    if (!identifier || identifier.trim().length < 6) return;
+    const trimmed = identifier.trim();
+    if (!isValidClientSealIdentifier(trimmed)) {
+      setLookupStatus('invalid_input');
+      setAlert(createInvalidInputAlert());
+      setVerification(null);
+      setArtifactStatus('idle');
+      return;
+    }
 
-    const key = artifactSha ? `${identifier.trim()}:${artifactSha}` : identifier.trim();
+    lastLookupRef.current = artifactSha ? { identifier: trimmed, artifactSha } : { identifier: trimmed };
+
+    const key = artifactSha ? `${trimmed}:${artifactSha}` : trimmed;
 
     // Dedupe concurrent identical requests via in-flight promise cache
     const existing = inflightFetchCache.current.get(key);
@@ -87,6 +117,8 @@ export const VerifyReportPage: React.FC = () => {
         const cached = await existing;
         if (cached) {
           setVerification(cached);
+          setLookupStatus('verified');
+          setAlert(null);
         }
       } catch {
         // error already handled by the original caller
@@ -94,49 +126,38 @@ export const VerifyReportPage: React.FC = () => {
       return;
     }
 
-    setLoading(true);
-    setError(null);
+    setLookupStatus('loading');
+    setAlert(null);
+    setArtifactStatus('idle');
+    setComputedFileSha(null);
+    setFileName(null);
 
     const promise = (async (): Promise<SanitizedPublicVerification | null> => {
       try {
         const url = artifactSha
-          ? `/api/reports/verify/${encodeURIComponent(identifier.trim())}?artifactSha256=${encodeURIComponent(artifactSha)}`
-          : `/api/reports/verify/${encodeURIComponent(identifier.trim())}`;
+          ? `/api/reports/verify/${encodeURIComponent(trimmed)}?artifactSha256=${encodeURIComponent(artifactSha)}`
+          : `/api/reports/verify/${encodeURIComponent(trimmed)}`;
 
         const res = await fetch(url);
-        const data = await res.json();
+        const parsed = await safeParseJsonResponse(res);
+        const outcome = classifyLookupResponse(res, parsed);
 
-        if (!res.ok) {
-          if (res.status === 404) {
-            setError(data.attestationText || 'Digest or shortcode not registered in CapeWise cryptographic registry.');
-            setVerification(null);
-            return null;
-          } else {
-            setError(data.error || 'Verification request failed. Please check the identifier.');
-            setVerification(null);
-            return null;
-          }
-        }
-
-        setVerification(data);
-        return data;
-      } catch (err: any) {
-        setError(err?.message || 'Failed to connect to CapeWise verification service.');
+        setLookupStatus(outcome.lookupStatus);
+        setVerification(outcome.verification);
+        setAlert(outcome.alert);
+        return outcome.verification;
+      } catch {
+        setLookupStatus('service_unavailable');
         setVerification(null);
-        throw err;
+        setAlert(createLookupNetworkErrorAlert());
+        return null;
       } finally {
-        setLoading(false);
         inflightFetchCache.current.delete(key);
       }
     })();
 
     inflightFetchCache.current.set(key, promise);
-
-    try {
-      return await promise;
-    } catch {
-      // error already set above
-    }
+    return promise;
   }, []);
 
   useEffect(() => {
@@ -150,9 +171,52 @@ export const VerifyReportPage: React.FC = () => {
     e.preventDefault();
     const clean = searchQuery.trim();
     if (!clean) return;
-    navigate(`/verify/${clean}`);
+    if (!isValidClientSealIdentifier(clean)) {
+      setLookupStatus('invalid_input');
+      setAlert(createInvalidInputAlert());
+      return;
+    }
+    navigate(buildVerifyPath(clean));
     fetchVerification(clean);
   };
+
+  const verifyArtifactDigest = useCallback(async (targetId: string, hashHex: string) => {
+    lastArtifactCheckRef.current = { targetId, hashHex };
+    setArtifactStatus('computing');
+    setAlert(null);
+
+    try {
+      const postRes = await fetch(`/api/reports/verify/${encodeURIComponent(targetId)}/artifact`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ artifactSha256: hashHex }),
+      });
+      const parsed = await safeParseJsonResponse(postRes);
+      const outcome = classifyArtifactResponse(postRes, parsed);
+
+      setArtifactStatus(outcome.artifactStatus);
+      setAlert(outcome.alert);
+      if (outcome.updatedVerification) {
+        setVerification(outcome.updatedVerification);
+      }
+    } catch {
+      setArtifactStatus('service_unavailable');
+      setAlert(createArtifactNetworkErrorAlert());
+    }
+  }, []);
+
+  const handleRetry = useCallback(() => {
+    if (!alert || !alert.retryable) return;
+    if (alert.source === 'artifact' && lastArtifactCheckRef.current) {
+      const { targetId, hashHex } = lastArtifactCheckRef.current;
+      void verifyArtifactDigest(targetId, hashHex);
+      return;
+    }
+    if (lastLookupRef.current) {
+      const { identifier, artifactSha } = lastLookupRef.current;
+      void fetchVerification(identifier, artifactSha);
+    }
+  }, [alert, fetchVerification, verifyArtifactDigest]);
 
   const handleFileDrop = async (e: React.DragEvent<HTMLDivElement>) => {
     e.preventDefault();
@@ -166,51 +230,42 @@ export const VerifyReportPage: React.FC = () => {
   const handleFileSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
     if (e.target.files && e.target.files.length > 0) {
       const file = e.target.files[0];
+      e.target.value = '';
       await processUploadedFile(file);
     }
   };
 
   const processUploadedFile = async (file: File) => {
     if (!file.name.toLowerCase().endsWith('.pdf') && file.type !== 'application/pdf') {
-      setError('Please upload a valid PDF dossier document.');
+      setArtifactStatus('invalid_file');
+      setAlert(createInvalidFileAlert());
       return;
     }
 
     setFileName(file.name);
-    setFileComputing(true);
-    setFileVerificationStatus('idle');
+    setArtifactStatus('computing');
+    setAlert(null);
 
+    let hashHex: string;
     try {
       const arrayBuffer = await file.arrayBuffer();
       const hashBuffer = await window.crypto.subtle.digest('SHA-256', arrayBuffer);
       const hashArray = Array.from(new Uint8Array(hashBuffer));
-      const hashHex = hashArray.map((b) => b.toString(16).padStart(2, '0')).join('');
-
+      hashHex = hashArray.map((b) => b.toString(16).padStart(2, '0')).join('');
       setComputedFileSha(hashHex);
+    } catch (err: unknown) {
+      const detail = err instanceof Error ? err.message : String(err);
+      setArtifactStatus('invalid_file');
+      setAlert(createDigestErrorAlert(detail));
+      return;
+    }
 
-      // Verify against current report seal or search query
-      const targetId = verification?.shortCode || verification?.sealId || searchQuery.trim();
-      if (targetId) {
-        const postRes = await fetch(`/api/reports/verify/${encodeURIComponent(targetId)}/artifact`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ artifactSha256: hashHex }),
-        });
-        const postData = await postRes.json();
-        if (postRes.ok && postData.status === 'verified') {
-          setFileVerificationStatus('match');
-          setVerification(postData);
-        } else {
-          setFileVerificationStatus('tampered');
-          if (postData.status) {
-            setVerification(postData);
-          }
-        }
-      }
-    } catch (err: any) {
-      setError(`Failed to compute file digest: ${err?.message || String(err)}`);
-    } finally {
-      setFileComputing(false);
+    // Verify against current report seal or search query
+    const targetId = verification?.shortCode || verification?.sealId || searchQuery.trim();
+    if (targetId) {
+      await verifyArtifactDigest(targetId, hashHex);
+    } else {
+      setArtifactStatus('idle');
     }
   };
 
@@ -247,37 +302,66 @@ export const VerifyReportPage: React.FC = () => {
                 name="sealId"
                 type="text"
                 value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
+                onChange={(e) => {
+                  setSearchQuery(e.target.value);
+                  if (alert?.status === 'invalid_input') {
+                    setAlert(null);
+                    setLookupStatus('idle');
+                  }
+                }}
                 placeholder="Enter 8-digit shortcode (e.g. CW-A1B2C3D4) or 64-char SHA-256 hash"
                 aria-label="Seal identifier"
-                className="w-full pl-10 pr-4 py-2.5 bg-surface-950 border border-border-control rounded-lg text-surface-100 placeholder:text-fg-placeholder placeholder:opacity-100 text-sm focus:outline-none focus:ring-2 focus:ring-state-success focus:border-transparent"
+                aria-invalid={alert?.status === 'invalid_input' ? 'true' : undefined}
+                className="w-full pl-10 pr-4 py-2.5 bg-surface-950 border border-border-control rounded-lg text-surface-100 placeholder:text-fg-placeholder placeholder:opacity-100 text-sm focus:outline-none focus:ring-2 focus:ring-focus-ring focus:border-transparent"
               />
             </div>
             <button
               type="submit"
               disabled={loading || !searchQuery.trim()}
-              className="inline-flex items-center justify-center gap-2 px-6 py-2.5 rounded-lg bg-state-success-solid hover:bg-state-success-solid/90 disabled:bg-surface-800 disabled:text-surface-400 text-state-success-on-solid font-medium text-sm transition-colors shadow-sm"
+              className="inline-flex items-center justify-center gap-2 px-6 py-2.5 rounded-lg bg-state-success-solid hover:bg-state-success-solid/90 disabled:bg-surface-800 disabled:text-surface-400 text-state-success-on-solid font-medium text-sm transition-colors shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
             >
               {loading ? <RefreshCw className="w-4 h-4 animate-spin" /> : 'Verify Certificate'}
             </button>
           </form>
         </div>
 
-        {/* Error Alert */}
-        {error && (
+        {/* Contextual Verification Alert */}
+        {alert && (
           <HeadingSection>
             <InlineAlert
-              variant="error"
-              title="Seal Not Registered"
+              variant={alert.variant}
+              title={alert.title}
               titleAsHeading
-              titleClassName="font-semibold text-state-error"
-              icon={<ShieldAlert className="w-6 h-6 text-state-error shrink-0 mt-0.5" aria-hidden="true" />}
+              titleClassName={alert.variant === 'warning' ? 'font-semibold text-state-warning' : 'font-semibold text-state-error'}
+              icon={
+                alert.variant === 'warning' ? (
+                  <AlertTriangle className="w-6 h-6 text-state-warning shrink-0 mt-0.5" aria-hidden="true" />
+                ) : (
+                  <ShieldAlert className="w-6 h-6 text-state-error shrink-0 mt-0.5" aria-hidden="true" />
+                )
+              }
               className="rounded-xl p-5 gap-4"
             >
-              <p className="text-sm">{error}</p>
-              <p className="text-xs text-state-error pt-1">
-                Please double-check the 8-character code printed in your PDF footer or scan the QR code again.
+              <p className="text-sm">{alert.message}</p>
+              <p className={alert.variant === 'warning' ? 'text-xs text-state-warning pt-1' : 'text-xs text-state-error pt-1'}>
+                {alert.guidance}
               </p>
+              {alert.retryable && (
+                <div className="pt-2">
+                  <button
+                    type="button"
+                    onClick={handleRetry}
+                    disabled={loading || fileComputing}
+                    className="inline-flex min-h-8 items-center justify-center gap-1.5 rounded-lg border border-state-warning-border bg-surface-900 px-3 py-1.5 text-xs font-semibold text-state-warning hover:bg-surface-800 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring transition-colors cursor-pointer"
+                  >
+                    <RefreshCw
+                      className={loading || fileComputing ? 'w-3.5 h-3.5 animate-spin' : 'w-3.5 h-3.5'}
+                      aria-hidden="true"
+                    />
+                    Retry
+                  </button>
+                </div>
+              )}
             </InlineAlert>
           </HeadingSection>
         )}
@@ -389,7 +473,7 @@ export const VerifyReportPage: React.FC = () => {
               <div>
                 <span className="text-xs text-surface-400 block">Municipal Valuation</span>
                 <span className="text-sm font-semibold text-surface-100 block pt-0.5">
-                  {verification.valuationZar ? `R ${verification.valuationZar.toLocaleString()}` : 'R 0'}
+                  {formatMunicipalValuation(verification.valuationZar)}
                 </span>
               </div>
             </div>
@@ -458,14 +542,24 @@ export const VerifyReportPage: React.FC = () => {
                     Drag and drop your PDF to compute its SHA-256 fingerprint client-side via WebCrypto.
                   </p>
                 </div>
-                {fileVerificationStatus === 'match' && (
+                {artifactStatus === 'match' && (
                   <Badge variant="success" emphasis="solid" className="gap-1 px-3 py-1 font-semibold">
                     <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" /> PDF Verified Intact
                   </Badge>
                 )}
-                {fileVerificationStatus === 'tampered' && (
+                {artifactStatus === 'tampered' && (
                   <Badge variant="destructive" emphasis="solid" className="gap-1 px-3 py-1 font-semibold">
                     <ShieldAlert className="w-3.5 h-3.5" aria-hidden="true" /> Byte Mismatch
+                  </Badge>
+                )}
+                {artifactStatus === 'service_unavailable' && (
+                  <Badge variant="warning" className="gap-1 px-3 py-1 font-semibold">
+                    <AlertTriangle className="w-3.5 h-3.5" aria-hidden="true" /> Check Unavailable
+                  </Badge>
+                )}
+                {artifactStatus === 'invalid_file' && (
+                  <Badge variant="destructive" className="gap-1 px-3 py-1 font-semibold">
+                    <ShieldAlert className="w-3.5 h-3.5" aria-hidden="true" /> Invalid File
                   </Badge>
                 )}
               </div>

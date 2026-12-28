@@ -694,7 +694,7 @@ describe('Conditional and fallback DOM heading hierarchy (all 7 branches)', () =
   });
 
   it('7. VerifyReportPage error branch renders InlineAlert heading as h2 under h1', async () => {
-    await withFullDom('http://localhost/verify/INVALID-SEAL', async ({ container, mount }) => {
+    await withFullDom('http://localhost/verify/CW-99999999', async ({ container, mount }) => {
       globalThis.fetch = (async () =>
         ({
           ok: false,
@@ -711,7 +711,7 @@ describe('Conditional and fallback DOM heading hierarchy (all 7 branches)', () =
       await mount(
         React.createElement(
           MemoryRouter,
-          { initialEntries: ['/verify/INVALID-SEAL'] },
+          { initialEntries: ['/verify/CW-99999999'] },
           React.createElement(
             Routes,
             null,
