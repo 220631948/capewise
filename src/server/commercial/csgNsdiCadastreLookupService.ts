@@ -101,15 +101,42 @@ export class CsgNsdiCadastreUnavailableError extends Error {
 const VALID_ERF_PATTERN = /^[A-Z0-9\-/ ]{1,32}$/i;
 
 /**
- * Host/path patterns that MUST NEVER be used by the cleared national CSG/NSDI
- * commercial adapter (City of Cape Town ODP/ArcGIS and WCG DATA-028).
+ * Host suffixes and ArcGIS org path segments that MUST NEVER be used by the
+ * cleared national CSG/NSDI commercial adapter (City of Cape Town ODP/ArcGIS
+ * and Western Cape Government DATA-028).
  */
-const DISALLOWED_COMMERCIAL_SOURCE_PATTERNS: RegExp[] = [
-  /capetown\.gov\.za/i,
-  /services6\.arcgis\.com\/nyYfO9SxHU2ChQd9/i,
-  /gis\.westerncape\.gov\.za/i,
-  /SG_PlanningCadastre/i,
-];
+const DISALLOWED_COMMERCIAL_HOST_SUFFIXES = [
+  'capetown.gov.za',
+  'gis.westerncape.gov.za',
+] as const;
+
+const DISALLOWED_ARCGIS_ORG_SEGMENTS: ReadonlySet<string> = new Set([
+  'nyyfo9sxhu2chqd9',
+]);
+
+function isDisallowedCommercialCadastreUrl(parsed: URL): boolean {
+  const hostname = parsed.hostname.toLowerCase();
+  const pathnameLower = parsed.pathname.toLowerCase();
+
+  for (const suffix of DISALLOWED_COMMERCIAL_HOST_SUFFIXES) {
+    if (hostname === suffix || hostname.endsWith(`.${suffix}`)) {
+      return true;
+    }
+  }
+
+  if (hostname === 'services6.arcgis.com' || hostname.endsWith('.arcgis.com')) {
+    const segments = pathnameLower.split('/').filter(Boolean);
+    if (segments.some((segment) => DISALLOWED_ARCGIS_ORG_SEGMENTS.has(segment))) {
+      return true;
+    }
+  }
+
+  if (pathnameLower.includes('sg_planningcadastre')) {
+    return true;
+  }
+
+  return false;
+}
 
 /**
  * Verifies that the configured national cadastre endpoint is not an uncleared
@@ -135,12 +162,10 @@ export function assertClearedNationalCadastreUrl(rawUrl: string): string {
       'CSG/NSDI national cadastre endpoint must use HTTP(S).'
     );
   }
-  for (const pattern of DISALLOWED_COMMERCIAL_SOURCE_PATTERNS) {
-    if (pattern.test(trimmed)) {
-      throw new CsgNsdiCadastreUnavailableError(
-        'Configured cadastre URL points to an uncleared municipal or provincial source (CoCT / WCG DATA-028) and is blocked in CSG/NSDI Tier 1 fallback mode.'
-      );
-    }
+  if (isDisallowedCommercialCadastreUrl(parsed)) {
+    throw new CsgNsdiCadastreUnavailableError(
+      'Configured cadastre URL points to an uncleared municipal or provincial source (CoCT / WCG DATA-028) and is blocked in CSG/NSDI Tier 1 fallback mode.'
+    );
   }
   return trimmed.replace(/\/+$/, '');
 }

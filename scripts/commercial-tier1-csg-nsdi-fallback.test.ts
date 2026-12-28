@@ -364,7 +364,7 @@ describe('Commercial Tier 1 CSG/NSDI Fallback Mode', () => {
         1,
         `licence-gate.mjs must exit 1 when any declared map layer lacks licenceDatasetId (stderr=${res2.stderr})`,
       );
-      assert.match(res2.stderr, /undeclared_overlay_without_url.*missing licenceDatasetId/);
+      assert.match(res2.stderr, /undeclared_overlay_without_url.*without licenceDatasetId/);
     } finally {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }

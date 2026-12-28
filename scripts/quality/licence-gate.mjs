@@ -206,7 +206,7 @@ function validateMapLayerParity(datasets, mapRegistryPath) {
     checkedLayers++;
     const dsMatch = block.match(/\blicenceDatasetId:\s*['"]([^'"]+)['"]/);
     if (!dsMatch) {
-      fail(`mapLayerRegistry layer "${layerId}" is missing licenceDatasetId`);
+      fail(`mapLayerRegistry layer "${layerId}" declared without licenceDatasetId`);
       continue;
     }
 
