@@ -113,8 +113,11 @@ export function createGeminiHandler(deps: GeminiRouteDependencies): RequestHandl
     if (payload && typeof payload === 'object') {
       try {
         scrubObject(payload);
-      } catch {
-        return res.status(500).json({ error: 'Payload could not be sanitised; request rejected.' });
+      } catch (scrubErr) {
+        return sendSafeError(res, scrubErr, {
+          message: 'Payload could not be sanitised; request rejected.',
+          preserveMessage: true,
+        });
       }
     }
     const apiKey = process.env.GEMINI_API_KEY;
@@ -707,7 +710,7 @@ export function createSpatialAnalyzeHandler(deps: GeminiRouteDependencies): Requ
     (deps.getAdminApp ? deps.getAdminApp() : null) ??
     (deps.getAdminAuth ? deps.getAdminAuth() : (deps.adminAuth ?? null));
   return async (req, res) => {
-    if (!resolveAdminReady()) return res.status(500).json({ error: 'Firebase Admin not initialized' });
+    if (!resolveAdminReady()) return sendSafeError(res, new Error('Firebase Admin not initialized'), { omitCode: true });
 
     const { boundingBox, activeLayerIds = [], userPrompt } = req.body;
     const apiKey = process.env.GEMINI_API_KEY;

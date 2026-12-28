@@ -39,6 +39,7 @@
 
 import type { RequestHandler } from 'express';
 import type { AuthedRequest } from '../authGuard.ts';
+import { sendSafeError } from '../http/sendSafeError.ts';
 
 export interface WorkspacesRouteDependencies {
   getDb: () => any;
@@ -90,7 +91,12 @@ export function createWorkspacesHandler(
       res.json({ success: true, workspaces: dbWorkspaces });
     } catch (err: any) {
       console.error('[API Workspaces Error]', err);
-      res.status(500).json({ success: false, error: 'Failed to fetch workspaces', code: 'WORKSPACES_FETCH_FAILED' });
+      sendSafeError(res, err, {
+        message: 'Failed to fetch workspaces',
+        preserveMessage: true,
+        code: 'WORKSPACES_FETCH_FAILED',
+        extra: { success: false },
+      });
     }
   };
 }

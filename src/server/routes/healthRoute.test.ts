@@ -36,9 +36,10 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createHealthHandler, registerHealthRoute } from './healthRoute.ts';
 
-function makeDeps(hasAdmin = true) {
+function makeDeps(hasAdmin = true, telemetryEnabled = false) {
   return {
     getAdminApp: () => (hasAdmin ? ({ name: 'test', options: {} } as any) : null),
+    isTelemetryEnabled: () => telemetryEnabled,
     getDb: () => null,
     getDrizzle: () => null,
     getBlobClient: () => null,
@@ -98,7 +99,17 @@ test('registerHealthRoute serves GET /api/health publicly (no auth middleware)',
     const body = (await res.json()) as Record<string, unknown>;
     assert.equal(body.status, 'ok');
     assert.equal(body.hasAdmin, false);
+    assert.equal(body.telemetryEnabled, false);
   } finally {
     await new Promise<void>((resolve) => srv.close(() => resolve()));
   }
+});
+
+test('createHealthHandler reports telemetryEnabled true when Sentry is enabled without leaking DSN', () => {
+  const handler = createHealthHandler(makeDeps(true, true));
+  const { res, result } = makeRes();
+  handler({} as never, res as never, (() => {}) as never);
+  const body = result.body as Record<string, unknown>;
+  assert.equal(body.telemetryEnabled, true);
+  assert.ok(!JSON.stringify(body).includes('sentry.io'), 'health payload must never expose a DSN');
 });

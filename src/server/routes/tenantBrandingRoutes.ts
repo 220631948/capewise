@@ -36,6 +36,7 @@
  */
 
 import type { RequestHandler } from 'express';
+import { sendSafeError } from '../http/sendSafeError.ts';
 import { TenantBrandingStore } from '../../services/branding/TenantBrandingStore.ts';
 import {
   isValidBrandingLogoUrl,
@@ -97,9 +98,8 @@ export function createGetTenantBrandingHandler(
         enterpriseEligible,
       });
     } catch (err: unknown) {
-      const message = err instanceof Error ? err.message : 'Failed to load tenant branding';
-      return res.status(500).json({
-        error: message,
+      return sendSafeError(res, err, {
+        message: 'Failed to load tenant branding',
         code: 'BRANDING_LOAD_FAILED',
       });
     }
@@ -242,9 +242,8 @@ export function createSaveTenantBrandingHandler(
         enterpriseEligible: enterpriseEligible || isSuperAdmin,
       });
     } catch (err: unknown) {
-      const message = err instanceof Error ? err.message : 'Failed to save tenant branding';
-      return res.status(500).json({
-        error: message,
+      return sendSafeError(res, err, {
+        message: 'Failed to save tenant branding',
         code: 'BRANDING_SAVE_FAILED',
       });
     }

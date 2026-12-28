@@ -40,6 +40,8 @@
  * ============================================================
  */
 import { onRequest } from "firebase-functions/v2/https";
+import type { Response as ExpressResponse } from "express";
+import { sendSafeError } from "../http/sendSafeError.ts";
 import { initializeApp, getApps } from "firebase-admin/app";
 import { getFirestore, FieldValue } from "firebase-admin/firestore";
 import { getAuth } from "firebase-admin/auth";
@@ -297,6 +299,9 @@ export const seedDatabase = onRequest({ cors: true }, async (req, res) => {
     });
   } catch (error: any) {
     console.error("[SEED] Cloud Function Failure:", error);
-    res.status(500).json({ success: false, error: error.message });
+    sendSafeError(res as unknown as ExpressResponse, error, {
+      message: "Database seeding failed",
+      extra: { success: false },
+    });
   }
 });

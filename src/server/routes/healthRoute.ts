@@ -37,12 +37,16 @@
 
 import type { Express, RequestHandler } from 'express';
 import type { App } from 'firebase-admin/app';
+import { isServerSentryEnabled } from '../sentry';
 
 export interface HealthRouteDependencies {
   getAdminApp: () => App | null;
+  /** Optional override for deterministic testing; defaults to isServerSentryEnabled. */
+  isTelemetryEnabled?: () => boolean;
 }
 
 export function createHealthHandler(deps: HealthRouteDependencies): RequestHandler {
+  const isTelemetryEnabled = deps.isTelemetryEnabled ?? isServerSentryEnabled;
   return (_req, res) => {
     console.log(`[HEALTH] Check requested. Status: ok`);
     res.json({
@@ -50,6 +54,7 @@ export function createHealthHandler(deps: HealthRouteDependencies): RequestHandl
       timestamp: new Date().toISOString(),
       mode: process.env.NODE_ENV,
       hasAdmin: !!deps.getAdminApp(),
+      telemetryEnabled: Boolean(isTelemetryEnabled()),
     });
   };
 }

@@ -297,7 +297,7 @@ export function createFiresHandler(): RequestHandler {
       res.setHeader('cache-control', 'public, max-age=1800'); // 30 min
       return res.json({ type: "FeatureCollection", features });
     } catch (err: any) {
-      res.status(500).json({ error: safeErrorMessage(err), features: [] });
+      sendSafeError(res, err, { extra: { features: [] } });
     }
   };
 }
@@ -334,7 +334,7 @@ export function createSeismicHandler(): RequestHandler {
         }
       });
     } catch (err: any) {
-      res.status(500).json({ error: safeErrorMessage(err), features: [] });
+      sendSafeError(res, err, { extra: { features: [] } });
     }
   };
 }

@@ -81,7 +81,7 @@ export function createListPropertyLeadsHandler(
 ): RequestHandler {
   return async (req, res) => {
     const db = deps.getDb();
-    if (!deps.getAdminApp() || !db) return res.status(500).json({ error: 'Firebase Admin not initialized' });
+    if (!deps.getAdminApp() || !db) return sendSafeError(res, new Error('Firebase Admin not initialized'), { omitCode: true });
 
     const { propertyId } = req.params;
 
@@ -104,7 +104,7 @@ export function createSavePropertyLeadHandler(
 ): RequestHandler {
   return async (req, res) => {
     const db = deps.getDb();
-    if (!deps.getAdminApp() || !db) return res.status(500).json({ error: 'Firebase Admin not initialized' });
+    if (!deps.getAdminApp() || !db) return sendSafeError(res, new Error('Firebase Admin not initialized'), { omitCode: true });
     const propertyId = String(req.params.propertyId);
     // No `?? {}` here on purpose: the original inline handler destructured req.body
     // outside the try, so a bodyless POST threw before the try block.

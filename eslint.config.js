@@ -173,6 +173,7 @@ export default defineConfig(
       'custom-rules/no-raw-fixed-overlay': 'error',
       'custom-rules/no-undersized-custom-controls': 'error',
       'custom-rules/require-accessible-table': 'error',
+      'custom-rules/no-direct-status-500': 'error',
     },
   },
   {
@@ -189,6 +190,9 @@ export default defineConfig(
       },
     },
     plugins: {
+      'custom-rules': {
+        rules: localRules.rules,
+      },
       'unused-imports': unusedImports,
     },
     rules: {
@@ -202,6 +206,7 @@ export default defineConfig(
       'no-empty': 'off',
       'prefer-const': 'off',
       'no-control-regex': 'off',
+      'custom-rules/no-direct-status-500': 'error',
     },
   },
   {

@@ -74,7 +74,7 @@ export function createAuthDiagnosticsHandler(
 ): RequestHandler {
   return async (req, res) => {
     const adminAuth = deps.getAdminAuth();
-    if (!adminAuth) return res.status(500).json({ error: 'Firebase Admin not initialized' });
+    if (!adminAuth) return sendSafeError(res, new Error('Firebase Admin not initialized'), { omitCode: true });
 
     // Guard enforces Bearer verification via verifyIdToken.
     // Rejection contract: Unauthorized: Missing authorization header.
@@ -108,7 +108,7 @@ export function createAuthStatusHandler(
 ): RequestHandler {
   return async (req, res) => {
       const db = deps.getDb();
-      if (!db) return res.status(500).json({ error: 'Firestore down' });
+      if (!db) return sendSafeError(res, new Error('Firestore down'), { omitCode: true });
       // Cache-Control: public, max-age=60 — unauthenticated health probe; 1 read per 60s per client
       res.setHeader('Cache-Control', 'public, max-age=60');
       try {

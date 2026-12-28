@@ -145,7 +145,7 @@ export function createEnrichPropertyContextHandler(
 ): RequestHandler {
   return async (req, res) => {
     const db = deps.getDb();
-    if (!db) return res.status(500).json({ error: 'Firebase not initialized' });
+    if (!db) return sendSafeError(res, new Error('Firebase not initialized'), { omitCode: true });
 
     const { identity } = (req as AuthedRequest).auth;
     const callerTenant =

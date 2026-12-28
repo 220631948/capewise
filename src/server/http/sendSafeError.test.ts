@@ -99,4 +99,56 @@ describe('sendSafeError', () => {
       code: 'INTERNAL_ERROR',
     });
   });
+
+  test('merges optional extra payload fields into the JSON response body', () => {
+    const { res, result } = responseRecorder();
+    sendSafeError(res, new Error('upstream timeout'), {
+      code: 'CONTEXT_FETCH_FAILED',
+      extra: { features: [] },
+    });
+    assert.equal(result.status, 500);
+    assert.deepEqual(result.body, {
+      error: 'upstream timeout',
+      code: 'CONTEXT_FETCH_FAILED',
+      features: [],
+    });
+  });
+
+  test('preserves fixed message in dev and production when preserveMessage is true', () => {
+    const { res, result } = responseRecorder();
+    sendSafeError(res, new Error('raw driver error'), {
+      code: 'SEED_FAILED',
+      message: 'Seeding failed',
+      preserveMessage: true,
+      extra: { seeded: false, message: 'Seeding failed' },
+    });
+    assert.equal(result.status, 500);
+    assert.deepEqual(result.body, {
+      error: 'Seeding failed',
+      code: 'SEED_FAILED',
+      seeded: false,
+      message: 'Seeding failed',
+    });
+  });
+
+  test('sends plain text when text option is true', () => {
+    const result: { status?: number; body?: unknown } = {};
+    const res = {
+      status(code: number) {
+        result.status = code;
+        return this;
+      },
+      send(body: unknown) {
+        result.body = body;
+        return this;
+      },
+    } as unknown as Response;
+    sendSafeError(res, new Error('tile failure'), {
+      message: 'Tile generation failed',
+      preserveMessage: true,
+      text: true,
+    });
+    assert.equal(result.status, 500);
+    assert.equal(result.body, 'Tile generation failed');
+  });
 });

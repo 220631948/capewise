@@ -94,7 +94,7 @@ export function createProvisionPersonalWorkspaceHandler(
     const db = deps.getDb();
     const adminAuth = deps.getAdminAuth();
     if (!adminAuth || !db) {
-      return res.status(500).json({ error: 'Firebase Admin not initialized' });
+      return sendSafeError(res, new Error('Firebase Admin not initialized'), { omitCode: true });
     }
 
     try {
@@ -263,7 +263,7 @@ export function createAutoProvisionWorkspaceHandler(
     const db = deps.getDb();
     const adminAuth = deps.getAdminAuth();
     if (!adminAuth || !db) {
-      return res.status(500).json({ error: 'Firebase Admin not initialized' });
+      return sendSafeError(res, new Error('Firebase Admin not initialized'), { omitCode: true });
     }
 
     try {

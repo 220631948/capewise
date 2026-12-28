@@ -168,10 +168,14 @@ export function createListStatutoryDossiersHandler(
   return async (req, res, _next) => {
     const db = deps.getDb();
     if (!deps.getAdminApp() || !db) {
-      return res.status(500).json({
-        error: 'Statutory dossier persistence is unavailable (Firebase Admin not initialized).',
-        code: 'PERSISTENCE_UNAVAILABLE',
-      });
+      return sendSafeError(
+        res,
+        new Error('Statutory dossier persistence is unavailable (Firebase Admin not initialized).'),
+        {
+          message: 'Statutory dossier persistence is temporarily unavailable.',
+          code: 'PERSISTENCE_UNAVAILABLE',
+        }
+      );
     }
 
     const projectId = String(req.params.projectId || '').trim();
@@ -222,10 +226,14 @@ export function createGetStatutoryDossierHandler(
   return async (req, res, _next) => {
     const db = deps.getDb();
     if (!deps.getAdminApp() || !db) {
-      return res.status(500).json({
-        error: 'Statutory dossier persistence is unavailable (Firebase Admin not initialized).',
-        code: 'PERSISTENCE_UNAVAILABLE',
-      });
+      return sendSafeError(
+        res,
+        new Error('Statutory dossier persistence is unavailable (Firebase Admin not initialized).'),
+        {
+          message: 'Statutory dossier persistence is temporarily unavailable.',
+          code: 'PERSISTENCE_UNAVAILABLE',
+        }
+      );
     }
 
     const projectId = String(req.params.projectId || '').trim();
@@ -279,10 +287,14 @@ export function createSaveStatutoryDossierHandler(
   return async (req, res, _next) => {
     const db = deps.getDb();
     if (!deps.getAdminApp() || !db) {
-      return res.status(500).json({
-        error: 'Statutory dossier persistence is unavailable (Firebase Admin not initialized).',
-        code: 'PERSISTENCE_UNAVAILABLE',
-      });
+      return sendSafeError(
+        res,
+        new Error('Statutory dossier persistence is unavailable (Firebase Admin not initialized).'),
+        {
+          message: 'Statutory dossier persistence is temporarily unavailable.',
+          code: 'PERSISTENCE_UNAVAILABLE',
+        }
+      );
     }
 
     const projectId = String(req.params.projectId || '').trim();

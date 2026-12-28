@@ -53,6 +53,7 @@ import crypto from 'node:crypto';
 import type { Request, Response } from 'express';
 import { createEngine, type AgentStreamEvent } from '../../agent-core/index.ts';
 import type { AuthedRequest } from '../authGuard.ts';
+import { safeErrorMessage, sendSafeError } from '../http/sendSafeError.ts';
 
 export const AGENT_SESSION_TTL_MS = 5 * 60 * 1000;
 
@@ -551,8 +552,13 @@ export function createAgentStreamHandlers(deps: AgentStreamRouteDeps = {}) {
         }
       })();
     } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
-      res.status(500).json({ error: 'Stream setup failed', code: 'STREAM_ERROR', message });
+      const message = safeErrorMessage(err, { message: 'Stream setup failed' });
+      sendSafeError(res, err, {
+        message: 'Stream setup failed',
+        preserveMessage: true,
+        code: 'STREAM_ERROR',
+        extra: { message },
+      });
     }
   };
 

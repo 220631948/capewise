@@ -36,6 +36,7 @@
 
 import { Router, type Request, type Response } from 'express';
 import type { AuthedRequest } from '../authGuard.ts';
+import { sendSafeError } from '../http/sendSafeError.ts';
 import {
   EnvironmentalRiskInputError,
   queryWildfireRisk,
@@ -74,10 +75,13 @@ export async function handleEnvironmentalRiskRequest(
         message: error.message,
       });
     }
-    return res.status(500).json({
+    sendSafeError(res, error, {
       code: 'ENVIRONMENTAL_RISK_ERROR',
       message: 'Environmental risk analysis could not be completed.',
+      preserveMessage: true,
+      extra: { message: 'Environmental risk analysis could not be completed.' },
     });
+    return res;
   }
 }
 

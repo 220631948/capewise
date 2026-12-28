@@ -14,7 +14,7 @@
  * USAGE:
  *   sendSafeError(res, err);
  *   sendSafeError(res, err, { code: 'BUFFER_ERROR', message: 'Buffer failed' });
- *   res.status(500).json({ error: safeErrorMessage(err), features: [] });
+ *   sendSafeError(res, err, { extra: { features: [] } });
  * ============================================================
  */
 import type { Response } from 'express';
@@ -27,6 +27,17 @@ export interface SafeErrorOptions {
   code?: string;
   /** Client-safe message shown in production for 5xx responses. */
   message?: string;
+  /** Additional top-level JSON fields merged into the error response body. */
+  extra?: Record<string, unknown>;
+  /** When true, send a plain-text body via res.send() instead of JSON (e.g. tile endpoints). */
+  text?: boolean;
+  /**
+   * When true and `message` is provided, return `message` as the `error` field in both
+   * development and production (while still logging and reporting the original `err` to Sentry).
+   */
+  preserveMessage?: boolean;
+  /** When true, omit the default `code: 'INTERNAL_ERROR'` field to preserve legacy `{ error }` envelopes. */
+  omitCode?: boolean;
 }
 
 function detailOf(err: unknown): string {
@@ -55,21 +66,27 @@ export function safeErrorMessage(err: unknown, opts: SafeErrorOptions = {}): str
   const status = opts.status ?? 500;
   const detail = detailOf(err);
   if (status < 500) return detail || opts.message || 'Request failed';
+  if (opts.preserveMessage && opts.message) return opts.message;
   if (process.env.NODE_ENV !== 'production') return detail || opts.message || 'Internal error';
   return opts.message || 'An internal server error occurred.';
 }
 
 export function sendSafeError(res: Response, err: unknown, opts: SafeErrorOptions = {}): void {
   const status = opts.status ?? 500;
-  const code = opts.code ?? (status >= 500 ? 'INTERNAL_ERROR' : undefined);
+  const code = opts.omitCode ? undefined : (opts.code ?? (status >= 500 ? 'INTERNAL_ERROR' : undefined));
   console.error('[SAFE_ERROR]', { status, code, detail: detailOf(err) });
   try {
     captureServerException(err);
   } catch {
     // Telemetry must never break the response path.
   }
+  if (opts.text) {
+    res.status(status).send(safeErrorMessage(err, opts));
+    return;
+  }
   res.status(status).json({
     error: safeErrorMessage(err, opts),
     ...(code !== undefined ? { code } : {}),
+    ...(opts.extra ?? {}),
   });
 }

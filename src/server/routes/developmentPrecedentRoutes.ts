@@ -39,6 +39,7 @@
 
 import { Router, type Request, type Response } from 'express';
 import type { AuthedRequest } from '../authGuard.ts';
+import { sendSafeError } from '../http/sendSafeError.ts';
 import {
   DevelopmentPrecedentInputError,
   queryDevelopmentPrecedent,
@@ -90,10 +91,13 @@ export async function handleDevelopmentPrecedentRequest(
         message: error.message,
       });
     }
-    return res.status(500).json({
+    sendSafeError(res, error, {
       code: 'DEVELOPMENT_PRECEDENT_ERROR',
       message: 'Development precedent could not be resolved.',
+      preserveMessage: true,
+      extra: { message: 'Development precedent could not be resolved.' },
     });
+    return res;
   }
 }
 

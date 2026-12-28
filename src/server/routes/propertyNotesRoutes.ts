@@ -88,7 +88,7 @@ export function createListPropertyNotesHandler(
 ): RequestHandler {
   return async (req, res) => {
     const db = deps.getDb();
-    if (!deps.getAdminApp() || !db) return res.status(500).json({ error: 'Firebase Admin not initialized' });
+    if (!deps.getAdminApp() || !db) return sendSafeError(res, new Error('Firebase Admin not initialized'), { omitCode: true });
 
     const { propertyId } = req.params;
 
@@ -111,7 +111,7 @@ export function createSavePropertyNoteHandler(
 ): RequestHandler {
   return async (req, res) => {
     const db = deps.getDb();
-    if (!deps.getAdminApp() || !db) return res.status(500).json({ error: 'Firebase Admin not initialized' });
+    if (!deps.getAdminApp() || !db) return sendSafeError(res, new Error('Firebase Admin not initialized'), { omitCode: true });
     const propertyId = String(req.params.propertyId);
     const { title, content, color, isPinned } = req.body ?? {};
 
@@ -151,7 +151,7 @@ export function createDeletePropertyNoteHandler(
 ): RequestHandler {
   return async (req, res) => {
     const db = deps.getDb();
-    if (!deps.getAdminApp() || !db) return res.status(500).json({ error: 'Firebase Admin not initialized' });
+    if (!deps.getAdminApp() || !db) return sendSafeError(res, new Error('Firebase Admin not initialized'), { omitCode: true });
 
     const noteId = String(req.params.noteId);
 

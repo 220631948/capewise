@@ -46,6 +46,7 @@
 
 import type { RequestHandler } from 'express';
 import type { AuthedRequest, RequesterIdentity } from '../authGuard';
+import { sendSafeError } from '../http/sendSafeError';
 import { resolveTenantAccess } from '../tenantAuthorization';
 import {
   TENANT_OVERLAY_SCHEMA_VERSION,
@@ -261,9 +262,11 @@ export function createTenantOverlayDescriptorHandler(
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : 'Failed to serve tenant overlay descriptor.';
       logger.error('[TenantOverlay] Descriptor request failed:', message);
-      res.status(500).json({
+      sendSafeError(res, err, {
         code: 'TENANT_OVERLAY_ERROR',
         message: 'Failed to resolve tenant overlay descriptor.',
+        preserveMessage: true,
+        extra: { message: 'Failed to resolve tenant overlay descriptor.' },
       });
     }
   };
@@ -312,9 +315,11 @@ export function createTenantOverlayRebuildHandler(
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : 'Failed to queue rebuild.';
       logger.error('[TenantOverlay] Failed to queue rebuild job:', message);
-      res.status(500).json({
+      sendSafeError(res, err, {
         code: 'TENANT_OVERLAY_QUEUE_ERROR',
         message: 'Failed to enqueue tenant overlay rebuild.',
+        preserveMessage: true,
+        extra: { message: 'Failed to enqueue tenant overlay rebuild.' },
       });
     }
   };

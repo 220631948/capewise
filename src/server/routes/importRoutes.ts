@@ -68,6 +68,7 @@
 
 import { Router, Request, Response, NextFunction } from 'express';
 import { rateLimit } from 'express-rate-limit';
+import { sendSafeError } from '../http/sendSafeError.ts';
 import multer from 'multer';
 import { z } from 'zod';
 import type { App } from 'firebase-admin/app';
@@ -651,8 +652,10 @@ export function createImportRouter(deps: ImportRouteDependencies): Router {
       job.status = 'failed';
       job.updatedAt = Date.now();
       console.error('[IMPORT_CSV] Fatal:', message);
-      return res.status(500).json({
-        error: { code: 'IMPORT_FAILED', message: 'Import failed' },
+      return sendSafeError(res, err, {
+        code: 'IMPORT_FAILED',
+        message: 'Import failed',
+        extra: { error: { code: 'IMPORT_FAILED', message: 'Import failed' } },
       });
     }
   });
@@ -882,8 +885,10 @@ export function createImportRouter(deps: ImportRouteDependencies): Router {
         }
         const message = err instanceof Error ? err.message : 'GIS upload parsing failed';
         console.error('[IMPORT_GIS_PREVIEW] Fatal:', message);
-        return res.status(500).json({
-          error: { code: 'GIS_PARSE_FAILED', message: 'Failed to parse GIS upload' },
+        return sendSafeError(res, err, {
+          code: 'GIS_PARSE_FAILED',
+          message: 'Failed to parse GIS upload',
+          extra: { error: { code: 'GIS_PARSE_FAILED', message: 'Failed to parse GIS upload' } },
         });
       } finally {
         releaseUploadedBuffer(req);
@@ -968,8 +973,10 @@ export function createImportRouter(deps: ImportRouteDependencies): Router {
       job.status = 'failed';
       job.updatedAt = Date.now();
       console.error('[IMPORT_GIS_ENRICH] Fatal:', message);
-      return res.status(500).json({
-        error: { code: 'IMPORT_FAILED', message: 'GIS enrichment failed' },
+      return sendSafeError(res, err, {
+        code: 'IMPORT_FAILED',
+        message: 'GIS enrichment failed',
+        extra: { error: { code: 'IMPORT_FAILED', message: 'GIS enrichment failed' } },
       });
     }
   });
@@ -1108,8 +1115,10 @@ export function createImportRouter(deps: ImportRouteDependencies): Router {
         }
         const message = err instanceof Error ? err.message : 'GIS normalization failed';
         console.error('[IMPORT_GIS_NORMALIZE] Fatal:', message);
-        return res.status(500).json({
-          error: { code: 'GIS_NORMALIZE_FAILED', message: 'Failed to normalize GIS layer' },
+        return sendSafeError(res, err, {
+          code: 'GIS_NORMALIZE_FAILED',
+          message: 'Failed to normalize GIS layer',
+          extra: { error: { code: 'GIS_NORMALIZE_FAILED', message: 'Failed to normalize GIS layer' } },
         });
       } finally {
         releaseUploadedBuffer(req);
@@ -1176,8 +1185,10 @@ export function createImportRouter(deps: ImportRouteDependencies): Router {
         }
       } catch (err: unknown) {
         console.error('[IMPORT_HISTORY] Failed to query import history:', err instanceof Error ? err.message : 'unknown');
-        return res.status(500).json({
-          error: { code: 'INTERNAL_ERROR', message: 'Failed to load import history' },
+        return sendSafeError(res, err, {
+          code: 'INTERNAL_ERROR',
+          message: 'Failed to load import history',
+          extra: { error: { code: 'INTERNAL_ERROR', message: 'Failed to load import history' } },
         });
       }
     }
@@ -1219,8 +1230,10 @@ export function createImportRouter(deps: ImportRouteDependencies): Router {
         }
       } catch (err: unknown) {
         console.error('[IMPORT_STATUS] Firestore lookup failed:', err instanceof Error ? err.message : 'unknown');
-        return res.status(500).json({
-          error: { code: 'INTERNAL_ERROR', message: 'Failed to load import job status' },
+        return sendSafeError(res, err, {
+          code: 'INTERNAL_ERROR',
+          message: 'Failed to load import job status',
+          extra: { error: { code: 'INTERNAL_ERROR', message: 'Failed to load import job status' } },
         });
       }
     }

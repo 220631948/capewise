@@ -16,6 +16,7 @@
 
 import type { Request, Response, NextFunction } from 'express';
 import type { SubscriptionRecord, PlanTier } from '../services/billing/types.js';
+import { sendSafeError } from './http/sendSafeError.ts';
 
 export interface EntitlementDeps {
   getSubscription: (tenantId: string) => Promise<SubscriptionRecord | null>;
@@ -114,8 +115,9 @@ export function createRequireEntitlement(
 
       return next();
     } catch (err: any) {
-      res.status(500).json({
-        error: 'Failed to verify commercial entitlement',
+      sendSafeError(res, err, {
+        message: 'Failed to verify commercial entitlement',
+        preserveMessage: true,
         code: 'ENTITLEMENT_CHECK_FAILED',
       });
       return;

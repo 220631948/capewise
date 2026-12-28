@@ -67,7 +67,7 @@ export function createIncrementMapsQuotaHandler(
   return async (req, res) => {
     const db = deps.getDb();
     if (!deps.getAdminApp() || !db) {
-      return res.status(500).json({ error: 'Firebase Admin not initialized' });
+      return sendSafeError(res, new Error('Firebase Admin not initialized'), { omitCode: true });
     }
 
     const { identity } = (req as AuthedRequest).auth;

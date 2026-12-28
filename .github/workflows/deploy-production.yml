@@ -108,6 +108,15 @@ jobs:
       - name: Setup Node.js and install
         uses: ./.github/actions/setup-node-npm
 
+      - name: Verify VITE_SENTRY_DSN is configured
+        env:
+          VITE_SENTRY_DSN: ${{ secrets.VITE_SENTRY_DSN }}
+        run: |
+          if [ -z "${VITE_SENTRY_DSN//[[:space:]]/}" ]; then
+            echo "::error::VITE_SENTRY_DSN secret is empty. Configure VITE_SENTRY_DSN in the GitHub production environment before deploying."
+            exit 1
+          fi
+
       - name: Build production bundles
         env:
           SENTRY_ENVIRONMENT: ${{ vars.SENTRY_ENVIRONMENT || 'production' }}
@@ -142,6 +151,15 @@ jobs:
 
       - name: Setup Node.js and install
         uses: ./.github/actions/setup-node-npm
+
+      - name: Verify VITE_SENTRY_DSN is configured
+        env:
+          VITE_SENTRY_DSN: ${{ secrets.VITE_SENTRY_DSN }}
+        run: |
+          if [ -z "${VITE_SENTRY_DSN//[[:space:]]/}" ]; then
+            echo "::error::VITE_SENTRY_DSN secret is empty. Configure VITE_SENTRY_DSN in the GitHub production environment before deploying."
+            exit 1
+          fi
 
       - name: Build production SPA
         env:

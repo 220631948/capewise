@@ -36,6 +36,7 @@
 
 import { Router, Request, Response } from 'express';
 import { rateLimit } from 'express-rate-limit';
+import { sendSafeError } from '../http/sendSafeError.ts';
 import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
@@ -453,8 +454,8 @@ export function createSurveyRouter(
       });
     } catch (err: any) {
       console.error('[SURVEY-API] Ingestion failed:', err);
-      return res.status(500).json({
-        error: `Survey package ingestion failed: ${err.message}`,
+      return sendSafeError(res, err, {
+        message: 'Survey package ingestion failed',
       });
     } finally {
       // Clean up any written photos if the request failed before persistence completed
@@ -501,7 +502,9 @@ export function createSurveyRouter(
       });
     } catch (err: any) {
       console.error('[SURVEY-API] Fetching inspections failed:', err);
-      return res.status(500).json({ error: `Failed to fetch inspections: ${err.message}` });
+      return sendSafeError(res, err, {
+        message: 'Failed to fetch inspections',
+      });
     }
   });
 
@@ -552,7 +555,9 @@ export function createSurveyRouter(
         });
       } catch (err: any) {
         console.error('[SURVEY-API] QA review failed:', err);
-        return res.status(500).json({ error: `QA review failed: ${err.message}` });
+        return sendSafeError(res, err, {
+          message: 'QA review failed',
+        });
       }
     }
   );

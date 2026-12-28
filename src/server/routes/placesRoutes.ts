@@ -65,7 +65,7 @@
  * ============================================================
  */
 
-import { safeErrorMessage, sendSafeError } from '../http/sendSafeError.ts';
+import { sendSafeError } from '../http/sendSafeError.ts';
 import type { Express, Request, RequestHandler, Response } from 'express';
 import type { Auth } from 'firebase-admin/auth';
 import { FieldValue, type Firestore } from 'firebase-admin/firestore';
@@ -812,13 +812,11 @@ export function registerPlacesRoutes(app: Express, deps: PlacesRouteDependencies
       });
     } catch (err: any) {
       console.error('[PLACES-NEW] Unhandled error:', err);
-      const errPayload: NeighborhoodErrorResponse = {
-        error: safeErrorMessage(err, { status: 500, message: "Internal server error during nearby search." }),
+      return sendSafeError(res, err, {
+        message: "Internal server error during nearby search.",
         code: 'provider_error',
-        statusCode: 500,
-        traceId,
-      };
-      return res.status(500).json(errPayload);
+        extra: { statusCode: 500, traceId },
+      });
     }
   });
 
@@ -936,13 +934,11 @@ export function registerPlacesRoutes(app: Express, deps: PlacesRouteDependencies
       return res.json(gData);
     } catch (err: any) {
       console.error('[PLACES-DETAILS] Error:', err);
-      const errPayload: NeighborhoodErrorResponse = {
-        error: safeErrorMessage(err, { status: 500, message: "Failed to fetch place details." }),
+      return sendSafeError(res, err, {
+        message: "Failed to fetch place details.",
         code: 'provider_error',
-        statusCode: 500,
-        traceId,
-      };
-      return res.status(500).json(errPayload);
+        extra: { statusCode: 500, traceId },
+      });
     }
   });
 }

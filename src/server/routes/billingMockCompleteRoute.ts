@@ -106,7 +106,7 @@ export function createMockPaymentCompleteHandler(
 
     const db = deps.getDb();
     if (!db) {
-      return res.status(500).json({ error: 'Database not initialized' });
+      return sendSafeError(res, new Error('Database not initialized'), { message: 'Database not initialized' });
     }
 
     const authReq = req as AuthenticatedBillingRequest;

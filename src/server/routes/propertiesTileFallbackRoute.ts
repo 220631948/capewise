@@ -44,6 +44,7 @@ import type { RequestHandler } from 'express';
 import geojsonvt from 'geojson-vt';
 import vtpbf from 'vt-pbf';
 import type { AuthedRequest } from '../authGuard';
+import { sendSafeError } from '../http/sendSafeError';
 import { buildPropertiesTileCacheKey } from '../http/tileCache';
 import type { PropertyTileService } from '../tiles/propertyTileService';
 import {
@@ -252,7 +253,7 @@ export function createPropertiesTileFallbackHandler(
 
     const db = deps.getDb();
     if (!db) {
-      res.status(500).json({ error: 'Firebase not initialized' });
+      sendSafeError(res, new Error('Firebase not initialized'), { omitCode: true });
       return;
     }
 
@@ -318,7 +319,11 @@ export function createPropertiesTileFallbackHandler(
       res.send(pbfBuffer);
     } catch (err: unknown) {
       logger.error('Properties Vector Tile Error:', err);
-      res.status(500).send('Tile generation failed');
+      sendSafeError(res, err, {
+        message: 'Tile generation failed',
+        preserveMessage: true,
+        text: true,
+      });
     }
   };
 }

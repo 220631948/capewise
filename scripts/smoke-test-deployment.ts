@@ -38,12 +38,27 @@
  * ============================================================
  */
 
+import { pathToFileURL } from 'node:url';
+
 interface ProbeResult {
   ok: boolean;
   status: number;
   durationMs: number;
   data?: any;
   error?: string;
+}
+
+const SENTRY_DSN_BUNDLE_RE = /https:\/\/[a-zA-Z0-9]+@[^"'\s]*sentry\.io\/\d+/;
+
+export function extractSpaEntryAssetPath(html: string): string | null {
+  const moduleScriptRe = /<script\b[^>]*\btype=["']module["'][^>]*\bsrc=["']([^"']+\.js)["'][^>]*>/i;
+  const reverseAttrRe = /<script\b[^>]*\bsrc=["']([^"']+\.js)["'][^>]*\btype=["']module["'][^>]*>/i;
+  const match = html.match(moduleScriptRe) ?? html.match(reverseAttrRe);
+  return match?.[1] ?? null;
+}
+
+export function bundleContainsSentryDsn(bundleSource: string): boolean {
+  return SENTRY_DSN_BUNDLE_RE.test(bundleSource);
 }
 
 const AZURE_API_HOST = process.env.AZURE_API_HOST || 'https://capewise-fd-dev-api.azurewebsites.net';
@@ -123,6 +138,11 @@ async function runSmokeTests() {
   assert(healthRes.ok, `GET ${healthUrl} returned HTTP 200`, `got HTTP ${healthRes.status}`);
   assert(healthRes.data?.status === 'ok', `Health status is 'ok'`, `got ${JSON.stringify(healthRes.data)}`);
   assert(typeof healthRes.data?.timestamp === 'string', `Health timestamp is valid ISO string`);
+  assert(
+    healthRes.data?.telemetryEnabled === true,
+    `Health telemetryEnabled is true`,
+    `got ${JSON.stringify(healthRes.data?.telemetryEnabled)}`
+  );
   console.log(`    API response time: ${healthRes.durationMs}ms`);
 
   // --- 2. Firebase Hosting SPA Probe ---
@@ -138,6 +158,26 @@ async function runSmokeTests() {
     typeof spaRes.data === 'string' && spaRes.data.includes('id="root"'),
     `SPA HTML document contains #root mount element`
   );
+  const entryAssetPath = typeof spaRes.data === 'string' ? extractSpaEntryAssetPath(spaRes.data) : null;
+  assert(
+    Boolean(entryAssetPath),
+    `SPA HTML document declares module entry script (${entryAssetPath || 'missing'})`,
+    'No <script type="module" src="...js"> entry asset found in SPA HTML'
+  );
+  if (entryAssetPath) {
+    const entryAssetUrl = new URL(entryAssetPath, FIREBASE_SPA_HOST).toString();
+    const entryAssetRes = await probeWithRetry(entryAssetUrl);
+    assert(
+      entryAssetRes.ok,
+      `GET ${entryAssetUrl} returned HTTP 200`,
+      `got HTTP ${entryAssetRes.status}`
+    );
+    assert(
+      typeof entryAssetRes.data === 'string' && bundleContainsSentryDsn(entryAssetRes.data),
+      `SPA entry asset includes a configured Sentry DSN`,
+      `No sentry.io DSN found in ${entryAssetUrl}`
+    );
+  }
   console.log(`    SPA response time: ${spaRes.durationMs}ms`);
 
   // --- 3. Live Places API Proxy Smoke Test (Fixture Mode) ---
@@ -230,7 +270,14 @@ async function runSmokeTests() {
   }
 }
 
-runSmokeTests().catch((err) => {
-  console.error('Fatal error executing smoke tests:', err);
-  process.exit(1);
-});
+const isMainModule =
+  typeof process !== 'undefined' &&
+  typeof process.argv[1] === 'string' &&
+  import.meta.url === pathToFileURL(process.argv[1]).href;
+
+if (isMainModule) {
+  runSmokeTests().catch((err) => {
+    console.error('Fatal error executing smoke tests:', err);
+    process.exit(1);
+  });
+}
