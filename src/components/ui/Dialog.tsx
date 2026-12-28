@@ -32,11 +32,9 @@
  *     Themed modal overlay/content markup
  *
  * CHANGE NOTES:
- *   - Content is centered via Tailwind v4 CSS `translate` (`translate-x-[-50%] translate-y-[-50%]`);
- *     enter/exit fade and zoom animations (`animate-in`/`animate-out`, `fade-in-0`, `zoom-in-95`)
- *     are powered by `tw-animate-css` without conflicting `slide-in-from-left-1/2` transforms.
- *   - 2026-12-27: Activated `tw-animate-css` transitions, removed conflicting center slide
- *     classes, and migrated `shadow-2xl` to `shadow-elevation-3`.
+ *   - 2026-12-27: Replaced inert tailwindcss-animate classes with internal
+ *     overlay-backdrop-motion and overlay-modal-motion utilities backed by
+ *     src/index.css @keyframes, and replaced raw shadow-2xl with shadow-elevation-3.
  *   - Close button 44px + focus-visible:ring-2 focus-ring; Description AA surface-600
  *   - 2026-09-07: Removed conflicting dark: text overrides from DialogTitle and
  *     DialogDescription so text color flips properly to crisp white/light in dark mode.
@@ -74,7 +72,7 @@ export const DialogOverlay = ({
   <DialogPrimitive.Overlay
     ref={ref}
     className={cn(
-      "fixed inset-0 z-dialog bg-inverse/60 backdrop-blur-sm data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0",
+      "fixed inset-0 z-dialog bg-inverse/60 backdrop-blur-sm overlay-backdrop-motion",
       className
     )}
     {...props}
@@ -122,7 +120,7 @@ export const DialogContent = ({
     <DialogPrimitive.Content
       ref={ref}
       className={cn(
-        "fixed z-dialog grid w-[calc(100%-1.5rem)] gap-4 border border-border-default bg-elevated p-4 sm:p-6 text-fg-primary shadow-elevation-3 duration-200 data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 sm:rounded-xl max-h-[calc(100vh-2rem)] overflow-y-auto",
+        "fixed z-dialog grid w-[calc(100%-1.5rem)] gap-4 border border-border-default bg-elevated p-4 sm:p-6 text-fg-primary shadow-elevation-3 overlay-modal-motion sm:rounded-xl max-h-[calc(100vh-2rem)] overflow-y-auto",
         DIALOG_SIZE_CLASSES[size],
         DIALOG_ALIGN_CLASSES[align],
         className

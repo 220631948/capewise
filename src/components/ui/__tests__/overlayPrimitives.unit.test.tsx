@@ -239,41 +239,87 @@ describe('Shared Radix overlay primitives and z-index hierarchy', () => {
     );
   });
 
-  test('all 8 Radix overlay primitives use semantic shadow-elevation-* tokens without raw shadow-md/lg/2xl or conflicting center slide transforms', () => {
-    const overlayExpectations: Array<{ file: string; expectedElevation: RegExp }> = [
-      { file: 'Dialog.tsx', expectedElevation: /\bshadow-elevation-3\b/ },
-      { file: 'AlertDialog.tsx', expectedElevation: /\bshadow-elevation-3\b/ },
-      { file: 'Drawer.tsx', expectedElevation: /\bshadow-elevation-3\b/ },
-      { file: 'Sheet.tsx', expectedElevation: /\bshadow-elevation-3\b/ },
-      { file: 'DropdownMenu.tsx', expectedElevation: /\bshadow-elevation-2\b/ },
-      { file: 'Toast.tsx', expectedElevation: /\bshadow-elevation-2\b/ },
-      { file: 'select.tsx', expectedElevation: /\bshadow-elevation-2\b/ },
-      { file: 'Tooltip.tsx', expectedElevation: /\bshadow-elevation-[12]\b/ },
+  test('all 8 Radix overlay primitives use internal motion utilities, semantic shadow-elevation tokens, and no conflicting center slide transforms', () => {
+    const css = fs.readFileSync(path.resolve(process.cwd(), 'src/index.css'), 'utf8');
+
+    const requiredKeyframes = [
+      'cw-fade-in',
+      'cw-fade-out',
+      'cw-modal-in',
+      'cw-modal-out',
+      'cw-popover-in',
+      'cw-popover-out',
+      'cw-slide-in-top',
+      'cw-slide-out-top',
+      'cw-slide-in-bottom',
+      'cw-slide-out-bottom',
+      'cw-slide-in-left',
+      'cw-slide-out-left',
+      'cw-slide-in-right',
+      'cw-slide-out-right',
+      'cw-toast-in-top',
+      'cw-toast-in-bottom',
+      'cw-toast-out-right',
+    ];
+    for (const kf of requiredKeyframes) {
+      assert.match(css, new RegExp(`@keyframes\\s+${kf}\\b`), `src/index.css must define @keyframes ${kf}`);
+    }
+
+    const requiredUtilities = [
+      'overlay-backdrop-motion',
+      'overlay-modal-motion',
+      'overlay-drawer-motion',
+      'overlay-sheet-top-motion',
+      'overlay-sheet-bottom-motion',
+      'overlay-sheet-left-motion',
+      'overlay-sheet-right-motion',
+      'overlay-popover-motion',
+      'overlay-toast-motion',
+      'motion-enter-fade',
+      'motion-enter-up',
+      'motion-enter-down',
+      'motion-enter-pop',
+    ];
+    for (const util of requiredUtilities) {
+      assert.match(css, new RegExp(`@utility\\s+${util}\\b`), `src/index.css must define @utility ${util}`);
+    }
+
+    // Reduced motion overrides must collapse all custom animations to 0.01ms
+    assert.match(css, /@media \(prefers-reduced-motion: reduce\)[\s\S]*?animation-duration:\s*0\.01ms !important;/);
+    assert.match(css, /:root\[data-reduce-motion="true"\] \*[\s\S]*?animation-duration:\s*0\.01ms !important;/);
+
+    const primitiveContracts: Array<{ file: string; motion: string[]; elevation: string }> = [
+      { file: 'src/components/ui/Dialog.tsx', motion: ['overlay-backdrop-motion', 'overlay-modal-motion'], elevation: 'shadow-elevation-3' },
+      { file: 'src/components/ui/AlertDialog.tsx', motion: ['overlay-backdrop-motion', 'overlay-modal-motion'], elevation: 'shadow-elevation-3' },
+      { file: 'src/components/ui/Drawer.tsx', motion: ['overlay-backdrop-motion', 'overlay-drawer-motion'], elevation: 'shadow-elevation-3' },
+      { file: 'src/components/ui/Sheet.tsx', motion: ['overlay-backdrop-motion', 'overlay-sheet-top-motion', 'overlay-sheet-bottom-motion', 'overlay-sheet-left-motion', 'overlay-sheet-right-motion'], elevation: 'shadow-elevation-3' },
+      { file: 'src/components/ui/DropdownMenu.tsx', motion: ['overlay-popover-motion'], elevation: 'shadow-elevation-2' },
+      { file: 'src/components/ui/Tooltip.tsx', motion: ['overlay-popover-motion'], elevation: 'shadow-elevation-1' },
+      { file: 'src/components/ui/select.tsx', motion: ['overlay-popover-motion'], elevation: 'shadow-elevation-2' },
+      { file: 'src/components/ui/Toast.tsx', motion: ['overlay-toast-motion'], elevation: 'shadow-elevation-2' },
     ];
 
-    for (const { file, expectedElevation } of overlayExpectations) {
-      const fullPath = path.resolve(process.cwd(), 'src/components/ui', file);
-      const raw = fs.readFileSync(fullPath, 'utf8');
-      // Strip block and line comments so historical CHANGE NOTES do not trigger false positives
-      const codeOnly = raw.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
-
-      assert.match(codeOnly, expectedElevation, `${file} must apply semantic elevation token (${expectedElevation})`);
-      assert.doesNotMatch(
-        codeOnly,
-        /\bshadow-(?:md|lg|2xl)\b/,
-        `${file} must not regress to raw shadow-md, shadow-lg, or shadow-2xl`
-      );
+    for (const { file, motion, elevation } of primitiveContracts) {
+      const src = fs
+        .readFileSync(path.resolve(process.cwd(), file), 'utf8')
+        .replace(/\/\*[\s\S]*?\*\//g, '')
+        .replace(/^\s*\/\/.*$/gm, '');
+      for (const m of motion) {
+        assert.ok(src.includes(m), `${file} must use ${m}`);
+      }
+      assert.ok(src.includes(elevation), `${file} must use ${elevation}`);
+      assert.doesNotMatch(src, /(?<![a-zA-Z0-9_-])shadow-(?:2xs|xs|sm|md|lg|xl|2xl)\b/, `${file} must not use raw shadow-* utilities`);
     }
 
     // Centered Dialog and AlertDialog must not combine Tailwind v4 translate-x-[-50%] with
-    // tw-animate-css slide-in-from-left-1/2 / slide-in-from-top-[48%] (causes double-translation jump).
+    // legacy center slide transforms (causes double-translation jump).
     for (const centeredFile of ['Dialog.tsx', 'AlertDialog.tsx']) {
       const raw = fs.readFileSync(path.resolve(process.cwd(), 'src/components/ui', centeredFile), 'utf8');
       const codeOnly = raw.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
       assert.doesNotMatch(
         codeOnly,
         /\bslide-(?:in-from|out-to)-(?:left-1\/2|top-\[48%\])/,
-        `${centeredFile} must not combine centered translate with slide-in-from-left-1/2 or slide-in-from-top-[48%]`
+        `${centeredFile} must not combine centered translate with legacy center slide transforms`
       );
     }
   });

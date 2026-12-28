@@ -33,7 +33,8 @@
  *     to z-[var(--z-tooltip,60)] so portaled tooltips never clip inside overflow-hidden containers.
  *   - 2026-12-24: Added TooltipProviderPresenceContext so standalone/SSR renders of Tooltip
  *     outside AppRouteShell fall back to a local Provider instead of throwing.
- *   - 2026-12-27: Migrated `shadow-md` to `shadow-elevation-1` for theme-aware elevation.
+ *   - 2026-12-27: Replaced inert animation classes with overlay-popover-motion
+ *     and replaced raw shadow-md with shadow-elevation-1.
  *
  * AI AGENT NOTES:
  *   - Mount TooltipProvider once at app root (or /app shell) for shared delay timing
@@ -80,7 +81,7 @@ export const TooltipContent = ({
       ref={ref}
       sideOffset={sideOffset}
       className={cn(
-        "z-[var(--z-tooltip,60)] overflow-hidden rounded-md bg-inverse border border-border-default px-3 py-1.5 text-xs text-fg-inverse shadow-elevation-1 animate-in fade-in-0 zoom-in-95 data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95 data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2",
+        "z-[var(--z-tooltip,60)] overflow-hidden rounded-md bg-inverse border border-border-default px-3 py-1.5 text-xs text-fg-inverse shadow-elevation-1 overlay-popover-motion",
         className
       )}
       {...props}

@@ -38,12 +38,12 @@
  *   - 2026-12-21: Migrated overlay, content, drag handle, title, and description to
  *     semantic theme tokens (bg-elevated, border-border-default, text-fg-primary,
  *     text-fg-secondary) to eliminate dark-mode double-inversion.
- *   - 2026-12-27: Activated `tw-animate-css` slide-in-from-bottom/slide-out-to-bottom
- *     animations and migrated `shadow-2xl` to `shadow-elevation-3`.
+ *   - 2026-12-27: Replaced inert slide-in-from-bottom classes with internal
+ *     overlay-backdrop-motion / overlay-drawer-motion utilities backed by
+ *     src/index.css @keyframes, and replaced raw shadow-2xl with shadow-elevation-3.
  *
  * AI AGENT NOTES:
- *   - Bottom slide-in/slide-out animations are powered by `tw-animate-css` and governed
- *     by the global reduced-motion rules in `src/index.css`; keep `shadow-elevation-3`.
+ *   - Keep overlay-backdrop-motion and overlay-drawer-motion utilities intact
  *   - Focus ring uses --focus-ring; 44px close target
  * ============================================================
  */
@@ -66,7 +66,7 @@ export const DrawerOverlay = ({
   <DialogPrimitive.Overlay
     ref={ref}
     className={cn(
-      "fixed inset-0 z-drawer bg-inverse/60 backdrop-blur-sm data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0",
+      "fixed inset-0 z-drawer bg-inverse/60 backdrop-blur-sm overlay-backdrop-motion",
       className
     )}
     {...props}
@@ -85,7 +85,7 @@ export const DrawerContent = ({
     <DialogPrimitive.Content
       ref={ref}
       className={cn(
-        "fixed inset-x-0 bottom-0 z-drawer max-h-[96%] flex flex-col rounded-t-2xl border border-border-default bg-elevated text-fg-primary shadow-elevation-3 duration-200 data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:slide-out-to-bottom data-[state=open]:slide-in-from-bottom",
+        "fixed inset-x-0 bottom-0 z-drawer max-h-[96%] flex flex-col rounded-t-2xl border border-border-default bg-elevated text-fg-primary shadow-elevation-3 overlay-drawer-motion",
         className
       )}
       {...props}
