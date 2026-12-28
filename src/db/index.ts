@@ -61,11 +61,11 @@ const { Pool } = pg;
 // Pure, synchronous pool configuration. Split out of createPool() so the
 // module-level singleton and any caller-built pool share one implementation
 // and can never drift.
-const buildPoolConfig = (): pg.PoolConfig => {
-  const host = process.env.SQL_HOST;
-  const user = process.env.SQL_USER;
-  const password = process.env.SQL_PASSWORD;
-  const database = process.env.SQL_DB_NAME;
+export const buildPoolConfig = (env: NodeJS.ProcessEnv = process.env): pg.PoolConfig => {
+  const rawHost = env.SQL_HOST?.trim();
+  const user = env.SQL_USER;
+  const password = env.SQL_PASSWORD;
+  const database = env.SQL_DB_NAME;
 
   // Strict Connection Pooling options
   const poolConfig: pg.PoolConfig = {
@@ -77,14 +77,23 @@ const buildPoolConfig = (): pg.PoolConfig => {
     connectionTimeoutMillis: 15000, // Timeout connection attempts after 15 seconds
   };
 
-  // Connect via Cloud SQL Unix Socket if in GCP container environment, specifically targeting project studio-77615614-4629c in asia-southeast1 region
-  const cloudSqlInstance = process.env.CLOUD_SQL_CONNECTION_NAME || 'studio-77615614-4629c:asia-southeast1:urban-property-db';
-  if (host && host.startsWith('/cloudsql')) {
-    poolConfig.host = host;
-  } else if (process.env.NODE_ENV === 'production' || host === 'production-cloud-sql') {
-    poolConfig.host = `/cloudsql/${cloudSqlInstance}`;
+  // Preserve any explicit TCP SQL_HOST (e.g. Azure Database for PostgreSQL) even in production.
+  // Use a Cloud SQL Unix socket only when SQL_HOST starts with /cloudsql, equals
+  // 'production-cloud-sql', or is omitted while CLOUD_SQL_CONNECTION_NAME is explicitly set.
+  const explicitCloudSqlInstance = env.CLOUD_SQL_CONNECTION_NAME?.trim();
+  const defaultCloudSqlInstance =
+    explicitCloudSqlInstance || 'studio-77615614-4629c:asia-southeast1:urban-property-db';
+
+  if (rawHost && rawHost.startsWith('/cloudsql')) {
+    poolConfig.host = rawHost;
+  } else if (rawHost === 'production-cloud-sql') {
+    poolConfig.host = `/cloudsql/${defaultCloudSqlInstance}`;
+  } else if (rawHost) {
+    poolConfig.host = rawHost;
+  } else if (explicitCloudSqlInstance) {
+    poolConfig.host = `/cloudsql/${explicitCloudSqlInstance}`;
   } else {
-    poolConfig.host = host || 'localhost';
+    poolConfig.host = 'localhost';
   }
 
   console.log('[SQL] Initializing strict connection pool with config:', {

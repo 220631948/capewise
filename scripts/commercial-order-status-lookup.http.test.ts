@@ -42,6 +42,7 @@ import fs from 'node:fs';
 import { createServer } from 'node:net';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
+import { getTestProductionStartupEnv } from './test-helpers/productionServerEnv.ts';
 import * as grpc from '@grpc/grpc-js';
 import * as protoLoader from '@grpc/proto-loader';
 
@@ -227,6 +228,7 @@ async function startServer(firestoreEmulatorHost: string) {
     PATH: process.env.PATH,
     HOME: process.env.HOME,
     NODE_ENV: 'production',
+    ...getTestProductionStartupEnv(PROJECT_ID),
     GOOGLE_CLOUD_PROJECT: PROJECT_ID,
     GCLOUD_PROJECT: PROJECT_ID,
     FIRESTORE_EMULATOR_HOST: firestoreEmulatorHost,

@@ -33,6 +33,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import { createServer } from 'node:net';
 import { setTimeout as delay } from 'node:timers/promises';
+import { getTestProductionStartupEnv } from './test-helpers/productionServerEnv.ts';
 
 const firebaseConfig = JSON.parse(fs.readFileSync('firebase-applet-config.json', 'utf8')) as {
   projectId: string;
@@ -149,6 +150,7 @@ async function startServer(extraEnv: Record<string, string | undefined>) {
     PATH: process.env.PATH,
     HOME: process.env.HOME,
     NODE_ENV: 'production',
+    ...getTestProductionStartupEnv(PROJECT_ID),
     GOOGLE_CLOUD_PROJECT: PROJECT_ID,
     GCLOUD_PROJECT: PROJECT_ID,
     FIREBASE_AUTH_EMULATOR_HOST: authStub.host,

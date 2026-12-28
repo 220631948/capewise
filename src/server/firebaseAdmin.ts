@@ -51,6 +51,7 @@
 import { cert, getApps, initializeApp, type App, type ServiceAccount } from 'firebase-admin/app';
 import { getAuth, type Auth } from 'firebase-admin/auth';
 import { getFirestore, type Firestore } from 'firebase-admin/firestore';
+import { parseFirebaseServiceAccountKey } from './config/startupConfig.ts';
 
 export type FirebaseAdminConfig = Partial<{
   projectId: string | null;
@@ -62,11 +63,14 @@ let _db: Firestore | null = null;
 let configuredFirestoreDatabaseId: string | undefined;
 
 export function getAdminApp(): App | null {
+  const apps = getApps();
+  if (!apps || apps.length === 0) {
+    adminApp = null;
+    _db = null;
+    return null;
+  }
   if (!adminApp) {
-    const apps = getApps();
-    if (apps && apps.length > 0 && apps[0]) {
-      adminApp = apps[0];
-    }
+    adminApp = apps[0] ?? null;
   }
   return adminApp;
 }
@@ -77,13 +81,13 @@ export function getAdminAuth(): Auth | null {
 }
 
 export function getAdminDb(databaseId?: string): Firestore | null {
-  if (_db) return _db;
-
   const app = getAdminApp();
   if (!app) {
     console.warn('[INIT] getDb called but adminApp is not initialized yet.');
     return null;
   }
+
+  if (_db) return _db;
 
   try {
     const dbId = databaseId ?? configuredFirestoreDatabaseId;
@@ -108,82 +112,56 @@ export function initializeServerAdminApp(config?: FirebaseAdminConfig | null): A
     configuredFirestoreDatabaseId = config.firestoreDatabaseId;
   }
 
-  try {
-    const existingApps = getApps();
-    if (existingApps && existingApps.length > 0 && existingApps[0]) {
-      adminApp = existingApps[0];
-      console.log('[INIT] Using existing Firebase Admin app.');
-    } else {
-      // Check for service account key first
-      const saKey = process.env.FIREBASE_SERVICE_ACCOUNT_KEY;
-      if (saKey) {
-        try {
-          let key = saKey.trim();
-          // Remove potential wrapping quotes
-          if (key.startsWith('"') && key.endsWith('"')) {
-            key = key.substring(1, key.length - 1);
-          }
-
-          let serviceAccount: (ServiceAccount & { project_id?: string }) | null = null;
-
-          // Strategy: Try JSON directly first, then try decoding if it looks like base64
-          if (key.startsWith('{')) {
-            try {
-              serviceAccount = JSON.parse(key);
-              console.log('[INIT] SA key parsed as direct JSON.');
-            } catch (e) {
-              console.error('[INIT] SA key starts with { but failed to parse as JSON.');
-              throw e;
-            }
-          } else {
-            // Maybe it is base64?
-            try {
-              const decoded = Buffer.from(key.replace(/-/g, '+').replace(/_/g, '/'), 'base64').toString('utf8');
-              if (decoded.trim().startsWith('{')) {
-                serviceAccount = JSON.parse(decoded);
-                console.log('[INIT] SA key successfully decoded from Base64.');
-              }
-            } catch {
-              // Ignore and try raw parse if it wasn't base64
-            }
-
-            if (!serviceAccount) {
-              // Last ditch effort: try parsing raw key even if it doesn't start with {
-              serviceAccount = JSON.parse(key);
-              console.log('[INIT] SA key parsed as raw JSON (no leading { detected).');
-            }
-          }
-
-          const projectId = config?.projectId || serviceAccount?.project_id || undefined;
-          adminApp = initializeApp({
-            credential: cert(serviceAccount as ServiceAccount),
-            projectId,
-          });
-          console.log(`[INIT] Initialized via Service Account for project: ${projectId}`);
-        } catch (parseErr: unknown) {
-          const message = parseErr instanceof Error ? parseErr.message : String(parseErr);
-          console.error('[INIT] Critical error parsing FIREBASE_SERVICE_ACCOUNT_KEY:', message);
-          console.log('[INIT] Key hint (first 15 chars):', saKey.trim().substring(0, 15));
-
-          const projectId =
-            config?.projectId || process.env.GOOGLE_CLOUD_PROJECT || process.env.GCLOUD_PROJECT || undefined;
-          adminApp = initializeApp({ projectId });
-          console.log(`[INIT] Falling back to Default Application Credentials for project: ${projectId}`);
-        }
-      } else {
-        const projectId =
-          config?.projectId || process.env.GOOGLE_CLOUD_PROJECT || process.env.GCLOUD_PROJECT || undefined;
-        adminApp = initializeApp({ projectId });
-        console.log(
-          `[INIT] Initialized via Default Application Credentials (no SA key found) for project: ${projectId}`,
-        );
-      }
-    }
-  } catch (initErr: unknown) {
-    const message = initErr instanceof Error ? initErr.message : String(initErr);
-    console.error('[INIT] Early initialization error:', message);
-    // Continue anyway to see if we can recover later
+  const existingApps = getApps();
+  if (existingApps && existingApps.length > 0 && existingApps[0]) {
+    adminApp = existingApps[0];
+    console.log('[INIT] Using existing Firebase Admin app.');
+    return adminApp;
   }
 
+  adminApp = null;
+  _db = null;
+
+  const isProduction = process.env.NODE_ENV === 'production';
+  const saKey = process.env.FIREBASE_SERVICE_ACCOUNT_KEY?.trim();
+
+  if (saKey) {
+    // Reject malformed payloads in ALL environments; never log key material or fall back to ADC.
+    const serviceAccount = parseFirebaseServiceAccountKey(saKey);
+    const projectId =
+      config?.projectId ||
+      serviceAccount.projectId ||
+      serviceAccount.project_id ||
+      process.env.GOOGLE_CLOUD_PROJECT ||
+      process.env.GCLOUD_PROJECT ||
+      undefined;
+
+    try {
+      adminApp = initializeApp({
+        credential: cert(serviceAccount as ServiceAccount),
+        projectId,
+      });
+      console.log(`[INIT] Initialized via Service Account for project: ${projectId}`);
+      return adminApp;
+    } catch (initErr: unknown) {
+      const message = initErr instanceof Error ? initErr.message : String(initErr);
+      throw new Error(
+        `[INIT] Failed to initialize Firebase Admin with FIREBASE_SERVICE_ACCOUNT_KEY: ${message}`,
+      );
+    }
+  }
+
+  if (isProduction) {
+    throw new Error(
+      '[INIT] FIREBASE_SERVICE_ACCOUNT_KEY is required in production; refusing to fall back to Application Default Credentials.',
+    );
+  }
+
+  const projectId =
+    config?.projectId || process.env.GOOGLE_CLOUD_PROJECT || process.env.GCLOUD_PROJECT || undefined;
+  adminApp = initializeApp({ projectId });
+  console.log(
+    `[INIT] Initialized via Default Application Credentials (no SA key found) for project: ${projectId}`,
+  );
   return adminApp;
 }

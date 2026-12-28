@@ -89,6 +89,7 @@ import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import http from 'node:http';
 import net from 'node:net';
 import express from 'express';
+import { getTestProductionStartupEnv } from './test-helpers/productionServerEnv.ts';
 
 /** Public surface: reachable with no token. Source: route-auth-parity PUBLIC list + extracted families. */
 const PUBLIC_NOT_GATED = [
@@ -217,6 +218,7 @@ async function startServer(timeoutMs = 90000): Promise<void> {
   child = spawn(process.execPath, ['--import', 'tsx', 'server.ts'], {
     env: {
       ...process.env,
+      ...getTestProductionStartupEnv(),
       PORT: String(port),
       NODE_ENV: 'production',
       FIRESTORE_EMULATOR_HOST: process.env.FIRESTORE_EMULATOR_HOST || '127.0.0.1:1',

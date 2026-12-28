@@ -379,6 +379,7 @@ import {
   getAdminAuth,
   getAdminDb,
 } from './src/server/firebaseAdmin.ts';
+import { initStartupConfig } from './src/server/config/startupConfig.ts';
 import { createRequireAuthOrApiKey } from './src/server/apiKeyAuth.ts';
 import {
   invalidateLayerTileCache,
@@ -823,8 +824,42 @@ if (typeof setInterval !== 'undefined') {
 }
 
 async function startServer() {
+  try {
+    const configPath = path.join(process.cwd(), 'firebase-applet-config.json');
+    if (fs.existsSync(configPath)) {
+      const fileContent = fs.readFileSync(configPath, 'utf8');
+      firebaseConfig = JSON.parse(fileContent);
+      console.log(`[INIT] Loaded firebase-applet-config.json for project: ${firebaseConfig?.projectId}`);
+
+      // Force project environment variables to match the config
+      if (firebaseConfig?.projectId) {
+        process.env.GOOGLE_CLOUD_PROJECT = firebaseConfig.projectId;
+        process.env.GCLOUD_PROJECT = firebaseConfig.projectId;
+      }
+    } else {
+      console.log("[INIT] No firebase-applet-config.json found at", configPath);
+    }
+  } catch (e) {
+    console.error("[INIT] Error reading firebase-applet-config.json:", e);
+  }
+
+  // Fail closed: validate all required startup environment variables once
+  // before mounting routes, initializing services, or binding PORT.
+  const startupConfig = initStartupConfig(process.env, {
+    fallbackProjectId: firebaseConfig?.projectId ?? null,
+  });
+
+  if (startupConfig.projectId) {
+    if (!process.env.GOOGLE_CLOUD_PROJECT) {
+      process.env.GOOGLE_CLOUD_PROJECT = startupConfig.projectId;
+    }
+    if (!process.env.GCLOUD_PROJECT) {
+      process.env.GCLOUD_PROJECT = startupConfig.projectId;
+    }
+  }
+
   const app = express();
-  const isProduction = process.env.NODE_ENV === 'production';
+  const isProduction = startupConfig.isProduction;
   let cspNonce: string | undefined;
   let contentSecurityPolicy: string;
   if (isProduction) {
@@ -863,40 +898,22 @@ async function startServer() {
     return compression.filter(req, res);
   };
   app.use(compression({ filter: shouldCompress }));
-  const PORT = Number(process.env.PORT) || 3000;
+  const PORT = startupConfig.port;
 
   console.log(`[INIT] Starting server initialization...`);
-  console.log(`[INIT] Mode: ${process.env.NODE_ENV || 'development'}`);
+  console.log(`[INIT] Mode: ${startupConfig.nodeEnv}`);
   console.log(`[INIT] Port: ${PORT}`);
   console.log(`[INIT] CWD: ${process.cwd()}`);
   console.log(`[INIT] Environment:`, {
-    PROJECT_ID: process.env.GOOGLE_CLOUD_PROJECT || process.env.GCLOUD_PROJECT,
-    HAS_SA_KEY: !!process.env.FIREBASE_SERVICE_ACCOUNT_KEY,
+    PROJECT_ID: startupConfig.projectId ?? undefined,
+    HAS_SA_KEY: Boolean(startupConfig.firebaseServiceAccount),
     HAS_GEMINI_KEY: !!process.env.GEMINI_API_KEY
   });
-  try {
-    const configPath = path.join(process.cwd(), 'firebase-applet-config.json');
-    if (fs.existsSync(configPath)) {
-      const fileContent = fs.readFileSync(configPath, 'utf8');
-      firebaseConfig = JSON.parse(fileContent);
-      console.log(`[INIT] Loaded firebase-applet-config.json for project: ${firebaseConfig?.projectId}`);
-      
-      // Force project environment variables to match the config
-      if (firebaseConfig?.projectId) {
-        process.env.GOOGLE_CLOUD_PROJECT = firebaseConfig.projectId;
-        process.env.GCLOUD_PROJECT = firebaseConfig.projectId;
-      }
-    } else {
-      console.log("[INIT] No firebase-applet-config.json found at", configPath);
-    }
-  } catch (e) {
-    console.error("[INIT] Error reading firebase-applet-config.json:", e);
-  }
 
-  if (!process.env.GOOGLE_CLOUD_PROJECT && !process.env.GCLOUD_PROJECT && !firebaseConfig?.projectId) {
-    console.warn("[INIT] WARNING: No Project ID detected in env or firebase-applet-config.json. Detected values: GCLOUD_PROJECT=" + process.env.GCLOUD_PROJECT + ", GOOGLE_CLOUD_PROJECT=" + process.env.GOOGLE_CLOUD_PROJECT);
+  if (!startupConfig.projectId) {
+    console.warn("[INIT] WARNING: No Project ID detected in env or firebase-applet-config.json.");
   } else {
-    console.log("[INIT] Project ID detected in env/config: " + (process.env.GOOGLE_CLOUD_PROJECT || process.env.GCLOUD_PROJECT || firebaseConfig?.projectId));
+    console.log("[INIT] Project ID detected in env/config: " + startupConfig.projectId);
   }
 
   const getDb = () => getAdminDb(firebaseConfig?.firestoreDatabaseId);

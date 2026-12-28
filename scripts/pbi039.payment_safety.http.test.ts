@@ -16,6 +16,7 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { createServer } from 'node:net';
 import { setTimeout as delay } from 'node:timers/promises';
+import { getTestProductionStartupEnv } from './test-helpers/productionServerEnv.ts';
 
 async function freePort(): Promise<number> {
   const server = createServer();
@@ -33,6 +34,7 @@ for (const configuration of ['unconfigured', 'mock', 'merchant'] as const) {
       PATH: process.env.PATH,
       HOME: process.env.HOME,
       NODE_ENV: 'production',
+      ...getTestProductionStartupEnv(),
       FIRESTORE_EMULATOR_HOST: '127.0.0.1:1',
       GCE_METADATA_HOST: '127.0.0.1:1',
       PORT: String(port),

@@ -43,6 +43,7 @@ import http from 'node:http';
 import { createServer } from 'node:net';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
+import { getTestProductionStartupEnv } from './test-helpers/productionServerEnv.ts';
 import * as grpc from '@grpc/grpc-js';
 import * as protoLoader from '@grpc/proto-loader';
 import {
@@ -271,6 +272,7 @@ async function startServer(extraEnv: Record<string, string | undefined>) {
     PATH: process.env.PATH,
     HOME: process.env.HOME,
     NODE_ENV: 'production',
+    ...getTestProductionStartupEnv(PROJECT_ID),
     GOOGLE_CLOUD_PROJECT: PROJECT_ID,
     GCLOUD_PROJECT: PROJECT_ID,
     GCE_METADATA_HOST: '127.0.0.1:1',

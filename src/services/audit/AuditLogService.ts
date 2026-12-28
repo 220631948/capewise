@@ -30,6 +30,10 @@
  */
 
 import { createHash, randomUUID } from 'node:crypto';
+import {
+  DEFAULT_AUDIT_IP_SALT,
+  getValidatedStartupConfig,
+} from '../../server/config/startupConfig.ts';
 
 export type AuditOutcome = 'success' | 'denied' | 'error';
 
@@ -119,21 +123,20 @@ export class AuditAuthorizationError extends Error {
   }
 }
 
-const DEFAULT_SALT = 'capewise-audit-salt-v1';
-
 /**
- * Resolve the audit IP salt. Requires AUDIT_IP_SALT to be configured;
- * refuses to fall back to a hardcoded default so weak/silent hashing
- * cannot be introduced by misconfiguration.
+ * Resolve the audit IP salt. Consumes the validated startup configuration
+ * when initialized, or falls back to process.env.AUDIT_IP_SALT. Refuses to
+ * run with a missing or default/weak salt.
  */
-function getAuditSalt(): string {
-  const salt = process.env.AUDIT_IP_SALT;
-  if (!salt || salt === DEFAULT_SALT) {
+export function getAuditSalt(): string {
+  const configuredSalt =
+    getValidatedStartupConfig()?.auditIpSalt ?? process.env.AUDIT_IP_SALT?.trim();
+  if (!configuredSalt || configuredSalt === DEFAULT_AUDIT_IP_SALT) {
     throw new Error(
       '[AUDIT] AUDIT_IP_SALT environment variable is required; refusing to run with a default/weak salt'
     );
   }
-  return salt;
+  return configuredSalt;
 }
 
 export function hashIpAddress(rawIp?: string | null, salt: string = getAuditSalt()): string {

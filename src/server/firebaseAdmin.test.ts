@@ -43,6 +43,7 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { generateKeyPairSync } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { deleteApp, getApps } from 'firebase-admin/app';
@@ -137,6 +138,92 @@ test('firebaseAdmin accessors return null before initialization and typed instan
   } finally {
     if (prevSaKey !== undefined) {
       process.env.FIREBASE_SERVICE_ACCOUNT_KEY = prevSaKey;
+    }
+    for (const existing of getApps()) {
+      await deleteApp(existing);
+    }
+  }
+});
+
+test('initializeServerAdminApp throws on malformed FIREBASE_SERVICE_ACCOUNT_KEY instead of falling back to ADC', async () => {
+  const prevSaKey = process.env.FIREBASE_SERVICE_ACCOUNT_KEY;
+  const prevNodeEnv = process.env.NODE_ENV;
+
+  try {
+    for (const existing of getApps()) {
+      await deleteApp(existing);
+    }
+
+    process.env.NODE_ENV = 'development';
+    process.env.FIREBASE_SERVICE_ACCOUNT_KEY = 'not-valid-json-or-base64-secret-prefix';
+
+    assert.throws(
+      () => initializeServerAdminApp({ projectId: 'capewise-unit-test' }),
+      /FIREBASE_SERVICE_ACCOUNT_KEY/,
+    );
+    assert.equal(getApps().length, 0, 'malformed SA key must not initialize an ADC fallback app');
+    assert.equal(getAdminApp(), null);
+  } finally {
+    if (prevSaKey === undefined) {
+      delete process.env.FIREBASE_SERVICE_ACCOUNT_KEY;
+    } else {
+      process.env.FIREBASE_SERVICE_ACCOUNT_KEY = prevSaKey;
+    }
+    if (prevNodeEnv === undefined) {
+      delete process.env.NODE_ENV;
+    } else {
+      process.env.NODE_ENV = prevNodeEnv;
+    }
+    for (const existing of getApps()) {
+      await deleteApp(existing);
+    }
+  }
+});
+
+test('initializeServerAdminApp fails closed in production when FIREBASE_SERVICE_ACCOUNT_KEY is missing and succeeds with valid key', async () => {
+  const prevSaKey = process.env.FIREBASE_SERVICE_ACCOUNT_KEY;
+  const prevNodeEnv = process.env.NODE_ENV;
+
+  try {
+    for (const existing of getApps()) {
+      await deleteApp(existing);
+    }
+
+    process.env.NODE_ENV = 'production';
+    delete process.env.FIREBASE_SERVICE_ACCOUNT_KEY;
+
+    assert.throws(
+      () => initializeServerAdminApp({ projectId: 'capewise-prod-test' }),
+      /FIREBASE_SERVICE_ACCOUNT_KEY is required in production/,
+    );
+    assert.equal(getApps().length, 0, 'production mode must not fall back to ADC');
+
+    const { privateKey } = generateKeyPairSync('rsa', {
+      modulusLength: 2048,
+      privateKeyEncoding: { type: 'pkcs8', format: 'pem' },
+      publicKeyEncoding: { type: 'spki', format: 'pem' },
+    });
+    const saJson = JSON.stringify({
+      type: 'service_account',
+      project_id: 'capewise-prod-test',
+      client_email: 'svc@capewise-prod-test.iam.gserviceaccount.com',
+      private_key: privateKey,
+    });
+    process.env.FIREBASE_SERVICE_ACCOUNT_KEY = Buffer.from(saJson, 'utf8').toString('base64');
+
+    const app = initializeServerAdminApp({ projectId: 'capewise-prod-test' });
+    assert.ok(app, 'valid Base64 service account key should initialize Admin App in production');
+    assert.equal(getAdminApp(), app);
+  } finally {
+    if (prevSaKey === undefined) {
+      delete process.env.FIREBASE_SERVICE_ACCOUNT_KEY;
+    } else {
+      process.env.FIREBASE_SERVICE_ACCOUNT_KEY = prevSaKey;
+    }
+    if (prevNodeEnv === undefined) {
+      delete process.env.NODE_ENV;
+    } else {
+      process.env.NODE_ENV = prevNodeEnv;
     }
     for (const existing of getApps()) {
       await deleteApp(existing);

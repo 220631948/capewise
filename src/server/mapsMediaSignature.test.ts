@@ -22,9 +22,15 @@ import {
   createRequireAuthOrMediaSignature,
   DEFAULT_MAPS_MEDIA_TTL_SECONDS,
   MAX_MAPS_MEDIA_TTL_SECONDS,
+  resolveMapsMediaSigningSecret,
   signMapsMediaToken,
   verifyMapsMediaToken,
 } from './mapsMediaSignature.ts';
+import {
+  initStartupConfig,
+  resetStartupConfigForTests,
+} from './config/startupConfig.ts';
+import { generateKeyPairSync } from 'node:crypto';
 
 const TEST_SECRET = 'test-maps-media-hmac-secret-material-32bytes';
 
@@ -283,5 +289,77 @@ describe('buildPlacesNearbyCacheKey', () => {
       },
     });
     assert.notEqual(keyA, keyDifferentRadius);
+  });
+});
+
+describe('resolveMapsMediaSigningSecret — production fail-closed and startupConfig integration', () => {
+  test('throws in production when MAPS_MEDIA_SIGNING_SECRET is absent instead of generating an ephemeral secret', () => {
+    const prevNodeEnv = process.env.NODE_ENV;
+    const prevSecret = process.env.MAPS_MEDIA_SIGNING_SECRET;
+    resetStartupConfigForTests();
+
+    try {
+      process.env.NODE_ENV = 'production';
+      delete process.env.MAPS_MEDIA_SIGNING_SECRET;
+
+      assert.throws(
+        () => resolveMapsMediaSigningSecret(),
+        /MAPS_MEDIA_SIGNING_SECRET is required in production/,
+      );
+    } finally {
+      resetStartupConfigForTests();
+      if (prevNodeEnv === undefined) {
+        delete process.env.NODE_ENV;
+      } else {
+        process.env.NODE_ENV = prevNodeEnv;
+      }
+      if (prevSecret === undefined) {
+        delete process.env.MAPS_MEDIA_SIGNING_SECRET;
+      } else {
+        process.env.MAPS_MEDIA_SIGNING_SECRET = prevSecret;
+      }
+    }
+  });
+
+  test('consumes validated startup config secret when initialized', () => {
+    const prevNodeEnv = process.env.NODE_ENV;
+    const prevSecret = process.env.MAPS_MEDIA_SIGNING_SECRET;
+    resetStartupConfigForTests();
+
+    try {
+      process.env.NODE_ENV = 'production';
+      delete process.env.MAPS_MEDIA_SIGNING_SECRET;
+
+      const { privateKey } = generateKeyPairSync('rsa', {
+        modulusLength: 2048,
+        privateKeyEncoding: { type: 'pkcs8', format: 'pem' },
+        publicKeyEncoding: { type: 'spki', format: 'pem' },
+      });
+      initStartupConfig({
+        NODE_ENV: 'production',
+        FIREBASE_SERVICE_ACCOUNT_KEY: JSON.stringify({
+          project_id: 'capewise-media-test',
+          client_email: 'svc@capewise-media-test.iam.gserviceaccount.com',
+          private_key: privateKey,
+        }),
+        AUDIT_IP_SALT: 'media-test-audit-salt',
+        MAPS_MEDIA_SIGNING_SECRET: 'validated-cluster-wide-media-secret',
+      });
+
+      const resolved = resolveMapsMediaSigningSecret();
+      assert.equal(resolved.toString('utf8'), 'validated-cluster-wide-media-secret');
+    } finally {
+      resetStartupConfigForTests();
+      if (prevNodeEnv === undefined) {
+        delete process.env.NODE_ENV;
+      } else {
+        process.env.NODE_ENV = prevNodeEnv;
+      }
+      if (prevSecret === undefined) {
+        delete process.env.MAPS_MEDIA_SIGNING_SECRET;
+      } else {
+        process.env.MAPS_MEDIA_SIGNING_SECRET = prevSecret;
+      }
+    }
   });
 });

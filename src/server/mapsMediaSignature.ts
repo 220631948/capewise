@@ -59,6 +59,7 @@
 
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import type { NextFunction, Request, RequestHandler, Response } from 'express';
+import { getValidatedStartupConfig } from './config/startupConfig.ts';
 
 export const MAPS_MEDIA_SCOPES = [
   'streetview:static',
@@ -92,7 +93,6 @@ interface MediaTokenPayload {
 }
 
 let ephemeralProcessSecret: Buffer | null = null;
-let warnedMissingSecret = false;
 
 export function isMapsMediaScope(value: unknown): value is MapsMediaScope {
   return typeof value === 'string' && (MAPS_MEDIA_SCOPES as readonly string[]).includes(value);
@@ -100,23 +100,26 @@ export function isMapsMediaScope(value: unknown): value is MapsMediaScope {
 
 /**
  * Resolves the dedicated server-side HMAC signing secret.
- * Uses MAPS_MEDIA_SIGNING_SECRET when configured; otherwise falls back to
- * a cryptographically random per-process secret (never a hardcoded literal).
+ * Uses an explicit override, the validated startup config, or
+ * MAPS_MEDIA_SIGNING_SECRET when configured. Fails closed in production when
+ * absent; in non-production falls back to a cryptographically random
+ * per-process secret (never a hardcoded literal).
  */
 export function resolveMapsMediaSigningSecret(explicitSecret?: string): Buffer {
-  const configured = explicitSecret ?? process.env.MAPS_MEDIA_SIGNING_SECRET;
+  const configured =
+    explicitSecret ??
+    getValidatedStartupConfig()?.mapsMediaSigningSecret ??
+    process.env.MAPS_MEDIA_SIGNING_SECRET;
   if (typeof configured === 'string' && configured.trim().length > 0) {
     return Buffer.from(configured.trim(), 'utf8');
   }
+  if (process.env.NODE_ENV === 'production') {
+    throw new Error(
+      '[maps-media-auth] MAPS_MEDIA_SIGNING_SECRET is required in production; refusing to generate an ephemeral per-process secret.',
+    );
+  }
   if (!ephemeralProcessSecret) {
     ephemeralProcessSecret = randomBytes(32);
-    if (process.env.NODE_ENV === 'production' && !warnedMissingSecret) {
-      warnedMissingSecret = true;
-      console.warn(
-        '[maps-media-auth] MAPS_MEDIA_SIGNING_SECRET is not set; using an ephemeral per-process secret. ' +
-        'Configure MAPS_MEDIA_SIGNING_SECRET for multi-instance deployments.'
-      );
-    }
   }
   return ephemeralProcessSecret;
 }

@@ -55,6 +55,7 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { createServer } from 'node:net';
 import { setTimeout as delay } from 'node:timers/promises';
+import { getTestProductionStartupEnv } from '../../../scripts/test-helpers/productionServerEnv.ts';
 import {
   DEFAULT_APP_BASE_URL,
   INVALID_REDIRECT_URL_CODE,
@@ -324,6 +325,7 @@ test(
       PATH: process.env.PATH,
       HOME: process.env.HOME,
       NODE_ENV: 'production',
+      ...getTestProductionStartupEnv(),
       FIRESTORE_EMULATOR_HOST: '127.0.0.1:1',
       GCE_METADATA_HOST: '127.0.0.1:1',
       PORT: String(port),
