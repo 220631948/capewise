@@ -2959,8 +2959,8 @@ async function startServer() {
 
   app.post(
     '/api/admin/users/:uid/erase',
-    adminRequireRole(['super_admin']),
     adminWriteLimiter,
+    adminRequireRole(['super_admin']),
     adminUserEraseHandler
   );
 

@@ -36,6 +36,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import http from 'node:http';
 import express from 'express';
+import { rateLimit } from 'express-rate-limit';
 import { createRequireRole } from '../authGuard.ts';
 import { createAdminUserEraseHandler } from './adminTargetHandlers.ts';
 import {
@@ -167,8 +168,15 @@ describe('POST /api/admin/users/:uid/erase (createAdminUserEraseHandler)', () =>
 
     const app = express();
     app.use(express.json());
+    const testAdminWriteLimiter = rateLimit({
+      windowMs: 60 * 1000,
+      max: 100,
+      standardHeaders: true,
+      legacyHeaders: false,
+    });
     app.post(
       '/api/admin/users/:uid/erase',
+      testAdminWriteLimiter,
       createRequireRole(['super_admin'], authDeps),
       eraseHandler
     );
@@ -290,14 +298,14 @@ describe('POST /api/admin/users/:uid/erase (createAdminUserEraseHandler)', () =>
     }
   });
 
-  it('mounts POST /api/admin/users/:uid/erase in server.ts with super_admin role guard', () => {
+  it('mounts POST /api/admin/users/:uid/erase in server.ts with rate limiter and super_admin role guard', () => {
     const serverSource = fs.readFileSync(path.resolve(process.cwd(), 'server.ts'), 'utf8');
     const routePattern =
-      /app\.post\(\s*['"]\/api\/admin\/users\/:uid\/erase['"]\s*,\s*adminRequireRole\(\[\s*['"]super_admin['"]\s*\]\)/;
+      /app\.post\(\s*['"]\/api\/admin\/users\/:uid\/erase['"]\s*,\s*adminWriteLimiter\s*,\s*adminRequireRole\(\[\s*['"]super_admin['"]\s*\]\)/;
     assert.match(
       serverSource,
       routePattern,
-      'server.ts must mount POST /api/admin/users/:uid/erase with adminRequireRole(["super_admin"])'
+      'server.ts must mount POST /api/admin/users/:uid/erase with adminWriteLimiter before adminRequireRole(["super_admin"])'
     );
   });
 
