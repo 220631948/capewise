@@ -394,13 +394,54 @@ for (const tokenName of REQUIRED_THEME_SHADOW_TOKENS) {
   }
 }
 
+function isVarOnlyBoxShadow(value) {
+  let i = 0;
+  const len = value.length;
+  let count = 0;
+
+  while (i < len) {
+    while (i < len && /\s/.test(value[i])) i++;
+    if (count > 0) {
+      if (value[i] !== ',') return false;
+      i++;
+      while (i < len && /\s/.test(value[i])) i++;
+    }
+    if (!value.slice(i, i + 4).toLowerCase().startsWith('var(')) return false;
+    i += 4;
+    while (i < len && /\s/.test(value[i])) i++;
+    if (value[i] !== '-' || value[i + 1] !== '-') return false;
+    i += 2;
+    const nameStart = i;
+    while (i < len && /[a-z0-9-]/i.test(value[i])) i++;
+    if (i === nameStart) return false;
+    while (i < len && /\s/.test(value[i])) i++;
+    if (value[i] === ',') {
+      i++;
+      let depth = 1;
+      while (i < len && depth > 0) {
+        if (value[i] === '(') depth++;
+        else if (value[i] === ')') depth--;
+        i++;
+      }
+      if (depth !== 0) return false;
+    } else if (value[i] === ')') {
+      i++;
+    } else {
+      return false;
+    }
+    count++;
+    while (i < len && /\s/.test(value[i])) i++;
+  }
+  return count > 0;
+}
+
 const cssWithoutComments = css.replace(/\/\*[\s\S]*?\*\//g, '');
 const rawCssBoxShadows = [];
 for (const m of cssWithoutComments.matchAll(/(?<![a-zA-Z0-9_-])box-shadow\s*:\s*([^;]+);/g)) {
   const rawVal = m[1].trim();
-  const normalized = rawVal.replace(/\s*!important\s*$/i, '').trim();
+  const normalized = rawVal.replace(/\s*!important$/i, '').trim();
   const isKeyword = /^(?:none|initial|inherit|unset)$/i.test(normalized);
-  const isVarOnly = /^(?:var\(\s*--[a-z0-9-]+(?:\s*,\s*[^)]+)?\s*\)(?:\s*,\s*)?)+$/i.test(normalized);
+  const isVarOnly = isVarOnlyBoxShadow(normalized);
   if (!isKeyword && !isVarOnly) {
     rawCssBoxShadows.push(rawVal.replace(/\s+/g, ' '));
   }

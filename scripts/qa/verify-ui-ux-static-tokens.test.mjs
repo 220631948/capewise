@@ -624,6 +624,28 @@ describe('verify-ui-ux-static-tokens.mjs strict token lockout gate', () => {
       const missingDarkFail = runGate(srcDir, ['--css-path', missingDarkCssPath]);
       assert.notStrictEqual(missingDarkFail.status, 0, 'Expected missing .dark --shadow-color-2xl to fail');
       assert.match(missingDarkFail.stdout, /✖ FAIL @theme --shadow-2xl: missing in \.dark \(--shadow-color-2xl\)/);
+
+      // 4. Comma-separated var() box-shadows pass and pathological malformed var() input fails in linear time
+      const multiVarCssPath = path.join(tmpDir, 'multi-var-shadow.css');
+      fs.writeFileSync(
+        multiVarCssPath,
+        `${realCss}\n.stacked-shadow { box-shadow: var(--elevation-1), var(--elevation-2, none); }\n`
+      );
+      const multiVarPass = runGate(srcDir, ['--css-path', multiVarCssPath]);
+      assert.strictEqual(multiVarPass.status, 0, `Expected comma-separated var() box-shadow to pass, got:\n${multiVarPass.stdout}`);
+
+      const adversarialCssPath = path.join(tmpDir, 'adversarial-shadow.css');
+      const adversarialVal = `var(---,${'( )var(---,'.repeat(40)}!`;
+      fs.writeFileSync(
+        adversarialCssPath,
+        `${realCss}\n.adversarial-shadow { box-shadow: ${adversarialVal}; }\n`
+      );
+      const t0 = performance.now();
+      const adversarialFail = runGate(srcDir, ['--css-path', adversarialCssPath]);
+      const elapsedMs = performance.now() - t0;
+      assert.notStrictEqual(adversarialFail.status, 0, 'Expected malformed adversarial var() box-shadow to fail');
+      assert.match(adversarialFail.stdout, /✖ FAIL Raw hardcoded box-shadow declarations in CSS: 1/);
+      assert.ok(elapsedMs < 5000, `Expected linear-time parsing of adversarial box-shadow, took ${elapsedMs.toFixed(1)}ms`);
     });
   });
 });
