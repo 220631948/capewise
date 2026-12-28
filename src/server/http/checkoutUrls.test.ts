@@ -316,7 +316,7 @@ test('PayFastPaymentProvider.createSession enforces defense-in-depth validation 
 });
 
 test(
-  'live POST /api/commercial/checkout/snapshot rejects untrusted redirect URLs and ignores spoofed Host/X-Forwarded-Proto',
+  'live POST /api/commercial/checkout/snapshot fails closed with HTTP 403 COCT_CLEARANCE_PENDING while clearance is pending',
   { timeout: 45000 },
   async () => {
     const port = await freePort();
@@ -357,7 +357,8 @@ test(
       }
       assert.ok(ready, 'local server must start');
 
-      // 1. Disallowed returnUrl/cancelUrl with spoofed Host and X-Forwarded-Proto must return HTTP 400
+      // Both disallowed and allowlisted redirect URLs must fail closed with HTTP 403 COCT_CLEARANCE_PENDING
+      // before any payment session is created while COCT_COMMERCIAL_CLEARANCE_APPROVED is false.
       const rejectedRes = await fetch(`${base}/api/commercial/checkout/snapshot`, {
         method: 'POST',
         headers: {
@@ -374,13 +375,12 @@ test(
           cancelUrl: 'https://example.invalid/cancel',
         }),
       });
-      assert.equal(rejectedRes.status, 400);
+      assert.equal(rejectedRes.status, 403);
       const rejectedBody = (await rejectedRes.json()) as { code?: string; checkoutUrl?: string };
-      assert.equal(rejectedBody.code, INVALID_REDIRECT_URL_CODE);
+      assert.equal(rejectedBody.code, 'COCT_CLEARANCE_PENDING');
       assert.equal(rejectedBody.checkoutUrl, undefined);
 
-      // 2. Allowlisted returnUrl/cancelUrl with spoofed Host and X-Forwarded-Proto must derive notify_url from config
-      const acceptedRes = await fetch(`${base}/api/commercial/checkout/snapshot`, {
+      const allowlistedRes = await fetch(`${base}/api/commercial/checkout/snapshot`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -396,21 +396,10 @@ test(
           cancelUrl: 'https://capewise.co.za/commercial/cancel?erfNumber=1234',
         }),
       });
-      assert.equal(acceptedRes.status, 200);
-      const acceptedBody = (await acceptedRes.json()) as { checkoutUrl: string };
-      const checkoutUrl = new URL(acceptedBody.checkoutUrl);
-      assert.equal(
-        checkoutUrl.searchParams.get('notify_url'),
-        'https://capewise.co.za/api/commercial/webhook/payment',
-      );
-      assert.equal(
-        checkoutUrl.searchParams.get('cancel_url'),
-        'https://capewise.co.za/commercial/cancel?erfNumber=1234',
-      );
-      assert.ok(
-        !acceptedBody.checkoutUrl.includes('example.invalid'),
-        'signed checkoutUrl must never contain spoofed Host domain',
-      );
+      assert.equal(allowlistedRes.status, 403);
+      const allowlistedBody = (await allowlistedRes.json()) as { code?: string; checkoutUrl?: string };
+      assert.equal(allowlistedBody.code, 'COCT_CLEARANCE_PENDING');
+      assert.equal(allowlistedBody.checkoutUrl, undefined);
     } finally {
       child.kill('SIGTERM');
       if (child.exitCode === null && child.signalCode === null) {

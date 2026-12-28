@@ -72,9 +72,7 @@ function evaluateDataset(id, entry) {
 
   if (
     FAIL_STATUSES.has(statusNorm) ||
-    licenceNorm === 'unknown' ||
-    licenceNorm === 'blocked-pending-review' ||
-    (licenceNorm === 'restricted' && statusNorm !== 'review')
+    FAIL_STATUSES.has(licenceNorm)
   ) {
     fail(`${id}: licence="${licence}" status="${status}" — dataset blocked from commercial output`);
     return 'fail';
@@ -192,7 +190,7 @@ function validateMapLayerParity(datasets, mapRegistryPath) {
     const idMatch = block.match(/\bid:\s*['"]([^'"]+)['"]/);
     if (!idMatch) continue;
     const layerId = idMatch[1];
-    const hasSource = /\b(?:url|tileUrl):/.test(block) || layerId === 'heritage_protection';
+    const hasSource = /\b(?:url|tileUrl|sourceId|data):/.test(block);
     if (!hasSource) continue;
 
     checkedLayers++;
@@ -210,7 +208,7 @@ function validateMapLayerParity(datasets, mapRegistryPath) {
     }
     const statusNorm = typeof entry.status === 'string' ? entry.status.trim().toLowerCase() : '';
     const licenceNorm = typeof entry.licence === 'string' ? entry.licence.trim().toLowerCase() : '';
-    if (FAIL_STATUSES.has(statusNorm) || licenceNorm === 'unknown' || licenceNorm === 'blocked-pending-review') {
+    if (FAIL_STATUSES.has(statusNorm) || FAIL_STATUSES.has(licenceNorm)) {
       fail(`mapLayerRegistry layer "${layerId}" references blocked dataset "${dsId}"`);
     }
   }

@@ -68,6 +68,7 @@ import {
   isValidCadastreArchiveName,
   parseCadastreArchiveManifest,
 } from '../../src/services/tiles/pmtilesDescriptor';
+import { COCT_COMMERCIAL_CLEARANCE_APPROVED } from '../../src/config/complianceFlags';
 import type { CadastreArchiveManifest } from '../../src/types/pmtiles';
 
 const DEFAULT_ATTRIBUTION = 'City of Cape Town — Corporate GIS Cadastre';
@@ -80,6 +81,8 @@ export interface BuildDependencies {
   probeTippecanoe?: () => string;
   runTippecanoe?: (args: string[]) => void;
   verifyArchive?: (archivePath: string, expected: { minzoom: number; maxzoom: number }) => Promise<void>;
+  /** Test-only injection for unit testing the packing pipeline; defaults to COCT_COMMERCIAL_CLEARANCE_APPROVED. */
+  commercialClearanceApproved?: boolean;
 }
 
 export interface BuildOptions {
@@ -245,6 +248,12 @@ async function writeInitialPages(args: {
 
 export async function buildCoctPmtiles(options: BuildOptions = {}): Promise<BuildResult> {
   const dependencies = options.dependencies ?? {};
+  const clearanceApproved = dependencies.commercialClearanceApproved ?? COCT_COMMERCIAL_CLEARANCE_APPROVED;
+  if (clearanceApproved !== true) {
+    throw new Error(
+      'COCT_CLEARANCE_PENDING: Bulk extraction from City of Cape Town Property/FeatureServer/0 is blocked until written municipal commercial clearance is approved.',
+    );
+  }
   const fetchImpl = dependencies.fetchImpl ?? fetch;
   const probe = dependencies.probeTippecanoe ?? probeTippecanoe;
   const pack = dependencies.runTippecanoe ?? runTippecanoe;

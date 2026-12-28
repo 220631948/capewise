@@ -31,6 +31,7 @@ import {
   parseCadastreArchiveManifest,
   parseCadastrePmtilesDescriptor,
 } from '../src/services/tiles/pmtilesDescriptor';
+import { spawnSync } from 'node:child_process';
 import { buildCoctPmtiles, parseTippecanoeVersion } from './tiles/build-coct-pmtiles';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -419,6 +420,7 @@ test('T12 build pipeline packs every fetched feature and writes a valid manifest
           fs.writeFileSync(args[1], 'fake-pmtiles-bytes');
         },
         verifyArchive: async () => undefined,
+        commercialClearanceApproved: true,
       },
     });
 
@@ -442,4 +444,34 @@ test('T12 build pipeline packs every fetched feature and writes a valid manifest
   } finally {
     fs.rmSync(outputDir, { recursive: true, force: true });
   }
+});
+
+test('T13 buildCoctPmtiles and CLI fail closed before any network call while COCT_COMMERCIAL_CLEARANCE_APPROVED is false', async () => {
+  let fetchCalls = 0;
+  let probeCalls = 0;
+
+  await assert.rejects(
+    buildCoctPmtiles({
+      dependencies: {
+        fetchImpl: (async () => {
+          fetchCalls += 1;
+          return new Response('{}', { status: 200 });
+        }) as never,
+        probeTippecanoe: () => {
+          probeCalls += 1;
+          return 'v2.53.0';
+        },
+      },
+    }),
+    /COCT_CLEARANCE_PENDING/,
+  );
+  assert.equal(fetchCalls, 0, 'no ArcGIS network request may be made before clearance');
+  assert.equal(probeCalls, 0, 'tippecanoe must not be probed before clearance');
+
+  const cli = spawnSync(process.execPath, ['--import', 'tsx', 'scripts/tiles/build-coct-pmtiles.ts'], {
+    cwd: process.cwd(),
+    encoding: 'utf8',
+  });
+  assert.notEqual(cli.status, 0, 'CLI must exit non-zero while commercial clearance is false');
+  assert.match(cli.stderr, /COCT_CLEARANCE_PENDING/);
 });

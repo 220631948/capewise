@@ -409,4 +409,55 @@ describe('Beyond Limits Cycle 2 — Licence-Gate <-> mapLayerRegistry Parity', (
       rmSync(tmpDir, { recursive: true, force: true });
     }
   });
+
+  it('fails closed on licence="restricted" even when status="REVIEW"', () => {
+    const tmpDir = mkdtempSync(join(tmpdir(), 'cw-licence-restricted-'));
+    try {
+      const fixturePath = join(tmpDir, 'restricted-review.json');
+      writeFileSync(
+        fixturePath,
+        JSON.stringify({
+          datasets: {
+            'DATA-TEST-RESTRICTED': {
+              id: 'DATA-TEST-RESTRICTED',
+              status: 'REVIEW',
+              licence: 'restricted',
+              reviewRequired: true,
+            },
+          },
+        }),
+        'utf8'
+      );
+      const res = spawnSync(
+        'node',
+        ['scripts/quality/licence-gate.mjs', '--fixture', fixturePath],
+        { cwd: process.cwd(), encoding: 'utf8' }
+      );
+      assert.equal(res.status, 1, 'Expected licence-gate to fail on restricted dataset in REVIEW');
+      assert.match(res.stderr, /DATA-TEST-RESTRICTED.*blocked from commercial output/);
+    } finally {
+      rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it('fails closed when a sourceId-backed layer without url or tileUrl lacks licenceDatasetId', () => {
+    const tmpDir = mkdtempSync(join(tmpdir(), 'cw-licence-sourceid-'));
+    try {
+      const fakeRegPath = join(tmpDir, 'fakeSourceIdRegistry.ts');
+      writeFileSync(
+        fakeRegPath,
+        `export const MAP_LAYER_REGISTRY = [\n  {\n    id: 'source_id_only_layer',\n    sourceId: 'source_id_only_layer',\n  },\n];\n`,
+        'utf8'
+      );
+      const res = spawnSync(
+        'node',
+        ['scripts/quality/licence-gate.mjs', '--map-registry', fakeRegPath],
+        { cwd: process.cwd(), encoding: 'utf8' }
+      );
+      assert.equal(res.status, 1, 'Expected licence-gate to fail on sourceId-only layer without licenceDatasetId');
+      assert.match(res.stderr, /source_id_only_layer.*without licenceDatasetId/);
+    } finally {
+      rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
 });

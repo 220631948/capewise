@@ -572,7 +572,7 @@ export const RatesCalculatorPanel: React.FC<RatesCalculatorPanelProps> = ({
         if (suburbQuery) {
           params.set('suburb', suburbQuery);
         }
-        const response = await fetch(`/api/commercial/lookup/erf?${params.toString()}`);
+        const response = await fetch(`/api/rates/lookup/erf?${params.toString()}`);
         if (lookupRequestIdRef.current !== requestId) return;
 
         let payload: Record<string, unknown> = {};

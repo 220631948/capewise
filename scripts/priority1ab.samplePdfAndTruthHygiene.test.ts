@@ -176,6 +176,7 @@ describe('Priority 1A + 1B: Static SAMPLE PDF, Tier Clarity & Truth Hygiene', ()
             erfNumber: '1029',
             suburb: 'Sea Point',
             initialProfile: 'TIER_1_FACTUAL',
+            commercialClearanceApproved: true,
           })
         );
       });

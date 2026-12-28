@@ -148,6 +148,52 @@ function findButtonByText(root: HTMLElement, text: string): HTMLButtonElement | 
 }
 
 describe('CommercialSnapshotCheckoutModal', () => {
+  it('disables checkout and shows municipal clearance notice by default when COCT_COMMERCIAL_CLEARANCE_APPROVED is false', async () => {
+    let fetchCalls = 0;
+    const mockFetch = (async () => {
+      fetchCalls += 1;
+      return new Response('{}', { status: 200 });
+    }) as typeof fetch;
+
+    await withCheckoutModal(
+      {},
+      mockFetch,
+      async ({ dom, rootNode }) => {
+        const statusBanner = rootNode.querySelector('[role="status"]');
+        assert.ok(statusBanner, 'clearance pending status banner must render when clearance is false');
+        assert.match(statusBanner.textContent || '', /City of Cape Town/i);
+        assert.match(statusBanner.textContent || '', /clearance/i);
+
+        const erfInput = rootNode.querySelector('#checkout-erf-number') as HTMLInputElement;
+        const emailInput = rootNode.querySelector('#checkout-buyer-email') as HTMLInputElement;
+        const ackCheckbox = rootNode.querySelector('#checkout-acknowledge') as HTMLInputElement;
+
+        await act(async () => {
+          setInputValue(dom, erfInput, '1029');
+          setInputValue(dom, emailInput, 'buyer@example.com');
+          ackCheckbox.click();
+        });
+
+        const submitBtn = findButtonByText(rootNode, 'Create Checkout Session')!;
+        assert.strictEqual(
+          submitBtn.disabled,
+          true,
+          'purchase button must stay disabled while commercial clearance is pending'
+        );
+
+        // Even a direct programmatic invocation must fail closed without calling fetch
+        const reactPropsKey = Object.keys(submitBtn).find((k) => k.startsWith('__reactProps$'));
+        assert.ok(reactPropsKey);
+        const reactProps = (submitBtn as unknown as Record<string, { onClick?: () => void }>)[reactPropsKey];
+        await act(async () => {
+          reactProps.onClick?.();
+          await Promise.resolve();
+        });
+        assert.strictEqual(fetchCalls, 0, 'no commercial API call may be issued while clearance is pending');
+      }
+    );
+  });
+
   it('keeps form inputs editable on 404 ERF_NOT_FOUND_IN_SUBURB, clears error on edit, and preserves email and tier', async () => {
     let lookupAttempts = 0;
     let capturedCheckoutBody: Record<string, unknown> | null = null;
@@ -182,7 +228,7 @@ describe('CommercialSnapshotCheckoutModal', () => {
       return new Response('{}', { status: 404 });
     }) as typeof fetch;
 
-    await withCheckoutModal({}, mockFetch, async ({ dom, rootNode }) => {
+    await withCheckoutModal({ commercialClearanceApproved: true }, mockFetch, async ({ dom, rootNode }) => {
       const erfInput = rootNode.querySelector('#checkout-erf-number') as HTMLInputElement;
       const suburbInput = rootNode.querySelector('#checkout-suburb') as HTMLInputElement;
       const emailInput = rootNode.querySelector('#checkout-buyer-email') as HTMLInputElement;
@@ -255,7 +301,7 @@ describe('CommercialSnapshotCheckoutModal', () => {
         headers: { 'Content-Type': 'application/json' },
       })) as typeof fetch;
 
-    await withCheckoutModal({}, mockFetch, async ({ dom, rootNode }) => {
+    await withCheckoutModal({ commercialClearanceApproved: true }, mockFetch, async ({ dom, rootNode }) => {
       const erfInput = rootNode.querySelector('#checkout-erf-number') as HTMLInputElement;
       const emailInput = rootNode.querySelector('#checkout-buyer-email') as HTMLInputElement;
       const ackCheckbox = rootNode.querySelector('#checkout-acknowledge') as HTMLInputElement;
@@ -304,7 +350,7 @@ describe('CommercialSnapshotCheckoutModal', () => {
         headers: { 'Content-Type': 'application/json' },
       })) as typeof fetch;
 
-    await withCheckoutModal({ erfNumber: '999999', suburb: '' }, mockFetch, async ({ dom, rootNode }) => {
+    await withCheckoutModal({ erfNumber: '999999', suburb: '', commercialClearanceApproved: true }, mockFetch, async ({ dom, rootNode }) => {
       const emailInput = rootNode.querySelector('#checkout-buyer-email') as HTMLInputElement;
       const ackCheckbox = rootNode.querySelector('#checkout-acknowledge') as HTMLInputElement;
 
@@ -336,7 +382,7 @@ describe('CommercialSnapshotCheckoutModal', () => {
         headers: { 'Content-Type': 'application/json' },
       })) as typeof fetch;
 
-    await withCheckoutModal({}, mockFetch, async ({ dom, rootNode }) => {
+    await withCheckoutModal({ commercialClearanceApproved: true }, mockFetch, async ({ dom, rootNode }) => {
       const erfInput = rootNode.querySelector('#checkout-erf-number') as HTMLInputElement;
       const emailInput = rootNode.querySelector('#checkout-buyer-email') as HTMLInputElement;
       const ackCheckbox = rootNode.querySelector('#checkout-acknowledge') as HTMLInputElement;

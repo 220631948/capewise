@@ -330,7 +330,7 @@ describe('RatesCalculatorPanel Exports & Multi-Snapshot Comparison', () => {
       const url = String(input);
       requestedUrls.push(url);
 
-      if (url.startsWith('/api/commercial/lookup/erf')) {
+      if (url.startsWith('/api/rates/lookup/erf')) {
         if (fetchMode === 'not_found') {
           return new Response(JSON.stringify({ error: 'ERF_NOT_FOUND', code: 'ERF_NOT_FOUND' }), {
             status: 404,

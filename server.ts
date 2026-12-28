@@ -329,6 +329,9 @@ import {
   CoctCadastreUnavailableError,
 } from './src/server/commercial/coctErfLookupService.ts';
 import {
+  requireCoctCommercialClearance,
+} from './src/server/commercial/coctClearanceGuard.ts';
+import {
   AzureArtifactBlobStore,
   fulfillAndStoreSealedDossier,
   fetchVerifiedSealedPdf,
@@ -7234,10 +7237,10 @@ async function startServer() {
     });
   };
 
-  // 4a. Pre-payment erf lookup — live City of Cape Town ArcGIS cadastre query.
+  // Shared live City of Cape Town ArcGIS cadastre erf lookup handler.
   // Fails closed with 409 when multiple suburbs share the same erf number, and
-  // never falls back to synthetic demo parcels during commercial checkout.
-  app.get('/api/commercial/lookup/erf', planningLimiter, async (req, res) => {
+  // never falls back to synthetic demo parcels.
+  const handleCoctErfLookup = async (req: express.Request, res: express.Response) => {
     try {
       const erfNumber = String(req.query.erfNumber || '').trim().toUpperCase();
       const suburb = String(req.query.suburb || '').trim().toUpperCase();
@@ -7284,10 +7287,16 @@ async function startServer() {
       }
       planningError(res, err);
     }
-  });
+  };
+
+  // Free non-commercial erf lookup for the municipal rates calculator.
+  app.get('/api/rates/lookup/erf', planningLimiter, handleCoctErfLookup);
+
+  // 4a. Pre-payment commercial erf lookup — gated by COCT_COMMERCIAL_CLEARANCE_APPROVED.
+  app.get('/api/commercial/lookup/erf', planningLimiter, requireCoctCommercialClearance, handleCoctErfLookup);
 
   // 4b. Commercial checkout session — creates payment session for Profile A or B.
-  app.post('/api/commercial/checkout/snapshot', planningLimiter, async (req, res) => {
+  app.post('/api/commercial/checkout/snapshot', planningLimiter, requireCoctCommercialClearance, async (req, res) => {
     try {
       const { profile, erfNumber, suburb, buyerEmail, returnUrl, cancelUrl, sg26 } = req.body || {};
       if (!profile || !erfNumber || !suburb || !buyerEmail || !returnUrl || !cancelUrl) {
@@ -7395,7 +7404,7 @@ async function startServer() {
   // 4c. Payment webhook — verifies signature, builds sealed PDF, saves seal,
   // uploads exact PDF bytes to Azure Blob Storage, and issues 24hr entitlement token.
   // Idempotent: duplicate webhook delivery short-circuits with alreadyProcessed=true.
-  app.post('/api/commercial/webhook/payment', async (req, res) => {
+  app.post('/api/commercial/webhook/payment', requireCoctCommercialClearance, async (req, res) => {
     try {
       const rawBody = req.body || {};
       const headers = req.headers as Record<string, any>;
@@ -7550,7 +7559,7 @@ async function startServer() {
   // 4d. Admin concierge fulfillment — founder bypass for EFT/SnapScan/offline payments.
   // Uses the same sealed PDF + seal ledger + Azure Blob storage pipeline as paid checkout.
   // Requires super_admin authentication.
-  app.post('/api/commercial/admin/fulfill-concierge', planningLimiter, requireAuth(), async (req, res) => {
+  app.post('/api/commercial/admin/fulfill-concierge', planningLimiter, requireCoctCommercialClearance, requireAuth(), async (req, res) => {
     try {
       const { tenantId, userRole, userId } = await resolvePlanningTenant(req);
       if (userRole !== 'super_admin') {

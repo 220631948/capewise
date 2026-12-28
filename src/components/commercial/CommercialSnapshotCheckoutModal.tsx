@@ -74,6 +74,7 @@ import { Button } from '@/components/ui/Button';
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/components/ui/Dialog';
 import { resolveApiUrl } from '@/utils/apiConfig';
 import { downloadBlob } from '@/utils/blobDownload';
+import { COCT_COMMERCIAL_CLEARANCE_APPROVED } from '@/config/complianceFlags';
 import {
   DOSSIER_TIERS,
   DossierTierComparisonTable,
@@ -101,6 +102,8 @@ export interface CommercialSnapshotCheckoutModalProps {
   /** Signed-in account email, when one exists. Optional: guests supply their own. */
   user?: { email?: string | null } | null;
   initialProfile?: DossierProfile;
+  /** Compile-time commercial clearance flag override for unit testing; defaults to COCT_COMMERCIAL_CLEARANCE_APPROVED. */
+  commercialClearanceApproved?: boolean;
   onComplete?: (result: {
     sealId: string;
     shortCode: string;
@@ -146,8 +149,12 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
   erfNumber: initialErfNumber,
   suburb,
   initialProfile = 'TIER_1_FACTUAL',
+  commercialClearanceApproved = COCT_COMMERCIAL_CLEARANCE_APPROVED,
   onComplete,
 }) => {
+  const isCommercialClearanceApproved = commercialClearanceApproved === true;
+  const clearanceApprovedRef = React.useRef(isCommercialClearanceApproved);
+  clearanceApprovedRef.current = isCommercialClearanceApproved;
   const [parcelUnlockedOnError, setParcelUnlockedOnError] = useState(false);
   const isParcelLocked = initialErfNumber.trim().length > 0 && !parcelUnlockedOnError;
   const [state, setState] = useState<CheckoutState>('idle');
@@ -214,6 +221,7 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
   // Step 2: Create checkout session (defined before handleLookup so dependency closure stays fresh)
   const handleCreateSession = useCallback(
     async (lookupResult?: any, suburbOverride?: string) => {
+      if (!clearanceApprovedRef.current) return;
       const targetSuburb = suburbOverride || lookupResult?.suburb || selectedSuburb;
       const resolvedErf = lookupResult?.erfNumber || erfNumber.trim();
       setState('session');
@@ -271,6 +279,7 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
   // Step 1: Lookup erf to disambiguate before checkout
   const handleLookup = useCallback(
     async (suburbOverride?: string) => {
+      if (!clearanceApprovedRef.current) return;
       const targetSuburb = suburbOverride ?? selectedSuburb;
       setState('lookup');
       setIsLoading(true);
@@ -462,6 +471,28 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
 
         {/* Body */}
         <div className="flex-1 overflow-y-auto p-6 space-y-6">
+          {/* Commercial clearance pending notice */}
+          {!isCommercialClearanceApproved && (
+            <div
+              className="rounded-lg bg-state-warning-bg border border-state-warning-border p-4"
+              role="status"
+            >
+              <div className="flex items-start space-x-3">
+                <AlertCircle className="w-5 h-5 text-state-warning shrink-0 mt-0.5" />
+                <div className="space-y-1">
+                  <h3 className="text-sm font-semibold text-state-warning">
+                    Commercial dossier sales are awaiting municipal clearance
+                  </h3>
+                  <p className="text-xs leading-relaxed text-surface-900">
+                    Paid dossier checkout is temporarily disabled while CapeWise awaits written
+                    commercial clearance from the City of Cape Town. Free map viewing and municipal
+                    rates estimation remain available.
+                  </p>
+                </div>
+              </div>
+            </div>
+          )}
+
           {/* State: Error alert (rendered for any non-null error, including inline validation) */}
           {error && (
             <div
@@ -665,7 +696,7 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
                 onClick={() => {
                   void handleLookup();
                 }}
-                disabled={isLoading || !acknowledged || !buyerEmailValid || !erfNumberValid}
+                disabled={!isCommercialClearanceApproved || isLoading || !acknowledged || !buyerEmailValid || !erfNumberValid}
                 className="w-full min-h-[44px] bg-primary-600 hover:bg-primary-700 disabled:opacity-50"
               >
                 {isLoading ? (

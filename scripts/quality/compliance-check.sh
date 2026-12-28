@@ -150,8 +150,17 @@ else
   FAILURES=$((FAILURES + 1))
 fi
 
-# 6. Documentation gates — mandatory when present; missing tool is BLOCKED, never a silent pass
-hdr "6. Documentation gates"
+# 6. Dataset licence gate & documentation gates — mandatory when present; missing tool is BLOCKED, never a silent pass
+hdr "6. Dataset licence & documentation gates"
+
+LICENCE_GATE="$REPO_ROOT/scripts/quality/licence-gate.mjs"
+if [[ ! -f "$LICENCE_GATE" ]]; then
+  blocked "scripts/quality/licence-gate.mjs is required for this section and was not found"
+elif node "$LICENCE_GATE" >/dev/null 2>&1; then
+  pass "licence-gate passed (registry + mapLayerRegistry parity)"
+else
+  fail "licence-gate reported a failure — run: npm run licence:gate"
+fi
 
 if [[ "$SKIP_DOCS" == true ]]; then
   emit NOT_APPLICABLE "Documentation gates skipped by --skip-docs"

@@ -1502,6 +1502,7 @@ export const MAP_LAYER_REGISTRY: CanonicalLayerDefinition[] = [
     legend: { type: 'icon', items: [{ label: 'Sectional unit', color: '#0e98d9', icon: 'building-2' }] },
     description: 'Sectional title unit markers clustered over their parent erf; click opens the unit detail drawer',
     sourceId: 'sectional_units',
+    licenceDatasetId: 'DATA-031',
     metadata: { province: 'Western Cape', epsg: '4326', clustering: { radius: 50, maxZoom: 15 } },
     rights: 'approved',
     license: 'City of Cape Town Deeds Office data via CapeWise sectional title register; tenant-scoped, no public redistribution',

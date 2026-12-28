@@ -113,7 +113,7 @@ Before changing a file, read every `AGENTS.md` from repo root down to that direc
 
 ## Quality gates
 
-Run before push/merge; paste output tails. For a unified local sweep of fast blocking checks, run `npm run gates` (runs lint/typecheck, `ui:tokens`, `test:all`, `qa:conflict-markers`, `qa:test-scripts`, `verify-lazy-chunk-boundaries.mjs --if-built`, `qa:reachability`, `security:env-names`, `security:gate`, `compliance:check`, `docs:links`, `citations:gate`, `docs:specs`, `docs:mermaid`, `governance:gate`, `jargon:gate`, `qa:ci-parity`, and `npm --prefix functions run build`).
+Run before push/merge; paste output tails. For a unified local sweep of fast blocking checks, run `npm run gates` (runs lint/typecheck, `ui:tokens`, `test:all`, `qa:conflict-markers`, `qa:test-scripts`, `verify-lazy-chunk-boundaries.mjs --if-built`, `qa:reachability`, `security:env-names`, `security:gate`, `licence:gate`, `compliance:check`, `docs:links`, `citations:gate`, `docs:specs`, `docs:mermaid`, `governance:gate`, `jargon:gate`, `qa:ci-parity`, and `npm --prefix functions run build`).
 
 ```bash
 npm run typecheck
@@ -129,6 +129,7 @@ npm run qa:ci-parity
 npm run security:scan
 npm run security:gate
 npm run security:env-names
+npm run licence:gate
 npm run compliance:check
 npm run docs:links
 npm run citations:gate
