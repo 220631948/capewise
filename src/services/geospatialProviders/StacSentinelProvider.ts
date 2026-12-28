@@ -48,6 +48,9 @@
  *   - 2026-09-07: Created initial STAC layer discovery (D11).
  *   - 2026-09-10: Hardened with mathematical NDVI calculation, 15% cloud cover fallback
  *     over 90 days, DataGovernor in-flight request coalescing, and Null-Island [0,0] guardrails.
+ *   - 2026-12-28: Removed synthetic regional baseline and tile-wide vegetation-percentage
+ *     reflectance fabrication; added allowlisted TiTiler B04/B08 pixel sampling with 8s
+ *     timeouts and explicit indexComputed / unavailable states.
  *
  * AI AGENT NOTES:
  *   - Always adhere to EPSG:4326 [longitude, latitude] coordinate standards.
@@ -73,6 +76,9 @@ import {
   filterDiscoveredLayers,
   findDiscoveredLayerMetadata
 } from './providerLayerHelpers';
+import { validateNdviAssetUrl } from '@/services/earthObservation/ndviService';
+
+const EXTERNAL_REQUEST_TIMEOUT_MS = 8_000;
 
 export type CanopyHealthRating = 'EXCELLENT' | 'GOOD' | 'MODERATE' | 'SPARSE' | 'DEGRADED';
 export type UrbanHeatResilienceTier = 'HIGH' | 'MODERATE' | 'LOW' | 'VULNERABLE';
@@ -95,9 +101,9 @@ export interface StacSceneSummary {
 export interface PropertyEarthObservationSummary {
   parcelCoordinates: [number, number]; // [lon, lat]
   bbox: [number, number, number, number]; // [minLon, minLat, maxLon, maxLat]
-  sceneId: string;
-  acquisitionDate: string;
-  cloudCoverPercent: number;
+  sceneId: string | null;
+  acquisitionDate: string | null;
+  cloudCoverPercent: number | null;
   fallbackApplied: boolean;
   fallbackDaysAgo?: number;
   originalScene?: {
@@ -105,15 +111,17 @@ export interface PropertyEarthObservationSummary {
     acquisitionDate: string;
     cloudCoverPercent: number;
   };
-  ndvi: number;
-  reflectanceRed: number;
-  reflectanceNir: number;
-  canopyHealthRating: CanopyHealthRating;
-  canopyHealthDescription: string;
-  urbanHeatResilienceIndex: UrbanHeatResilienceTier;
-  urbanHeatResilienceDescription: string;
-  burnScarRiskTier: BurnScarRiskTier;
-  burnScarRiskDescription: string;
+  indexComputed: boolean;
+  indexUnavailableReason: string | null;
+  ndvi: number | null;
+  reflectanceRed: number | null;
+  reflectanceNir: number | null;
+  canopyHealthRating: CanopyHealthRating | null;
+  canopyHealthDescription: string | null;
+  urbanHeatResilienceIndex: UrbanHeatResilienceTier | null;
+  urbanHeatResilienceDescription: string | null;
+  burnScarRiskTier: BurnScarRiskTier | null;
+  burnScarRiskDescription: string | null;
   lifecycleStatus: DataLifecycleState;
   thumbnailUrl?: string;
   visualAssetUrl?: string;
@@ -126,6 +134,8 @@ export interface StacParcelObservationOptions {
   maxCloudCoverPercent?: number; // default 15
   maxLookbackDays?: number; // default 90
   forceFresh?: boolean;
+  titilerUrl?: string;
+  fetchImpl?: typeof fetch;
   customSceneFetcher?: (
     bbox: [number, number, number, number],
     maxDays: number
@@ -134,7 +144,82 @@ export interface StacParcelObservationOptions {
     scene: StacSceneSummary,
     lon: number,
     lat: number
-  ) => Promise<{ nir: number; red: number }>;
+  ) => Promise<{ nir: number; red: number } | null>;
+}
+
+function extractNumericBandValue(candidate: unknown): number | null {
+  if (typeof candidate === 'number' && Number.isFinite(candidate)) {
+    return candidate;
+  }
+  if (candidate && typeof candidate === 'object') {
+    const obj = candidate as Record<string, unknown>;
+    if (typeof obj.mean === 'number' && Number.isFinite(obj.mean)) {
+      return obj.mean;
+    }
+    if (typeof obj.value === 'number' && Number.isFinite(obj.value)) {
+      return obj.value;
+    }
+    if (Array.isArray(obj.values) && typeof obj.values[0] === 'number' && Number.isFinite(obj.values[0])) {
+      return obj.values[0];
+    }
+  }
+  return null;
+}
+
+function parseTitilerReflectancePayload(payload: unknown): { red: number; nir: number } | null {
+  if (!payload || typeof payload !== 'object') return null;
+  const record = payload as Record<string, unknown>;
+
+  // TiTiler /stac/point response: { values: [red, nir], band_names?: [...] }
+  if (Array.isArray(record.values) && record.values.length >= 2) {
+    const bandNames = Array.isArray(record.band_names)
+      ? record.band_names.map(name => String(name).toLowerCase())
+      : null;
+
+    let redIdx = 0;
+    let nirIdx = 1;
+    if (bandNames && bandNames.length === record.values.length) {
+      const foundRed = bandNames.findIndex(name => name.includes('b04') || name.includes('red'));
+      const foundNir = bandNames.findIndex(name => name.includes('b08') || name.includes('nir'));
+      if (foundRed !== -1 && foundNir !== -1) {
+        redIdx = foundRed;
+        nirIdx = foundNir;
+      }
+    }
+
+    const red = extractNumericBandValue(record.values[redIdx]);
+    const nir = extractNumericBandValue(record.values[nirIdx]);
+    if (red !== null && nir !== null) {
+      return { red, nir };
+    }
+  }
+
+  // TiTiler /stac/statistics GeoJSON Feature or direct band map
+  const statsContainer =
+    record.properties && typeof record.properties === 'object' && (record.properties as Record<string, unknown>).statistics
+      ? ((record.properties as Record<string, unknown>).statistics as Record<string, unknown>)
+      : record.statistics && typeof record.statistics === 'object'
+      ? (record.statistics as Record<string, unknown>)
+      : record;
+
+  const red =
+    extractNumericBandValue(statsContainer.B04) ??
+    extractNumericBandValue(statsContainer.b04) ??
+    extractNumericBandValue(statsContainer.red) ??
+    extractNumericBandValue(statsContainer.B04_b1) ??
+    extractNumericBandValue(statsContainer.red_b1);
+  const nir =
+    extractNumericBandValue(statsContainer.B08) ??
+    extractNumericBandValue(statsContainer.b08) ??
+    extractNumericBandValue(statsContainer.nir) ??
+    extractNumericBandValue(statsContainer.B08_b1) ??
+    extractNumericBandValue(statsContainer.nir_b1);
+
+  if (red !== null && nir !== null) {
+    return { red, nir };
+  }
+
+  return null;
 }
 
 /**
@@ -483,33 +568,27 @@ export class StacSentinelProvider implements GeospatialDataProvider {
 
         const now = Date.now();
 
-        // Baseline fail-soft fallback if no scenes returned
+        // Explicit unavailable state when STAC returns zero scenes (never fabricate baseline)
         if (!scenes || scenes.length === 0) {
-          const baselineRed = 0.16;
-          const baselineNir = 0.32;
-          const baselineNdvi = computeNdvi(baselineNir, baselineRed);
-          const canopy = classifyCanopyHealth(baselineNdvi);
-          const heat = classifyUrbanHeatResilience(baselineNdvi);
-          const burn = classifyBurnScarRisk(baselineNdvi, false);
-
           return {
             parcelCoordinates: [lon, lat],
             bbox,
-            sceneId: 'sentinel2-cct-regional-baseline',
-            acquisitionDate: new Date(now - 45 * 24 * 3600 * 1000).toISOString(),
-            cloudCoverPercent: 10,
-            fallbackApplied: true,
-            fallbackDaysAgo: 45,
-            ndvi: baselineNdvi,
-            reflectanceRed: baselineRed,
-            reflectanceNir: baselineNir,
-            canopyHealthRating: canopy.rating,
-            canopyHealthDescription: canopy.description,
-            urbanHeatResilienceIndex: heat.tier,
-            urbanHeatResilienceDescription: heat.description,
-            burnScarRiskTier: burn.tier,
-            burnScarRiskDescription: burn.description,
-            lifecycleStatus: 'STALE',
+            sceneId: null,
+            acquisitionDate: null,
+            cloudCoverPercent: null,
+            fallbackApplied: false,
+            indexComputed: false,
+            indexUnavailableReason: `No Sentinel-2 L2A scenes found within the past ${maxLookbackDays} days.`,
+            ndvi: null,
+            reflectanceRed: null,
+            reflectanceNir: null,
+            canopyHealthRating: null,
+            canopyHealthDescription: null,
+            urbanHeatResilienceIndex: null,
+            urbanHeatResilienceDescription: null,
+            burnScarRiskTier: null,
+            burnScarRiskDescription: null,
+            lifecycleStatus: 'UNAVAILABLE',
             retrievedAt: new Date(now).toISOString(),
             attribution: this.defaultAttribution
           };
@@ -566,26 +645,77 @@ export class StacSentinelProvider implements GeospatialDataProvider {
           lifecycleStatus = 'RECENT';
         }
 
-        // Extract reflectance values
-        let redReflectance: number;
-        let nirReflectance: number;
+        // Sample live B04 (Red) and B08 (NIR) reflectance pixels only via custom sampler or live TiTiler
+        let sampledReflectance: { red: number; nir: number } | null = null;
+        let unavailableReason: string | null = null;
 
         if (options?.customReflectanceSampler) {
-          const sampled = await options.customReflectanceSampler(chosenScene, lon, lat);
-          redReflectance = sampled.red;
-          nirReflectance = sampled.nir;
+          try {
+            const sampled = await options.customReflectanceSampler(chosenScene, lon, lat);
+            if (sampled && Number.isFinite(sampled.red) && Number.isFinite(sampled.nir)) {
+              sampledReflectance = { red: sampled.red, nir: sampled.nir };
+            } else {
+              unavailableReason = 'Reflectance sampler returned no valid B04/B08 pixel values.';
+            }
+          } catch (err: unknown) {
+            unavailableReason =
+              err instanceof Error
+                ? `Reflectance sampling failed: ${err.message}`
+                : 'Reflectance sampling failed.';
+          }
         } else {
-          // Derive realistic reflectance from scene properties / vegetation context
-          const vegPct = typeof chosenScene.properties?.['s2:vegetation_percentage'] === 'number'
-            ? (chosenScene.properties['s2:vegetation_percentage'] as number)
-            : 45;
+          const configuredTitilerUrl =
+            options?.titilerUrl ??
+            (typeof process !== 'undefined' ? process.env?.TITILER_URL : undefined);
 
-          // Scale reflectance: higher vegetation percentage translates to higher NIR and lower Red
-          const factor = Math.max(0.1, Math.min(1.0, vegPct / 100));
-          nirReflectance = Math.round((0.20 + factor * 0.45) * 1000) / 1000;
-          redReflectance = Math.round((0.22 - factor * 0.12) * 1000) / 1000;
+          if (!configuredTitilerUrl || configuredTitilerUrl.trim() === '') {
+            unavailableReason =
+              'Live B04/B08 pixel sampling is unavailable because TiTiler is not configured.';
+          } else {
+            const titilerResult = await this.sampleReflectanceFromTitiler(
+              chosenScene,
+              lon,
+              lat,
+              configuredTitilerUrl,
+              options?.fetchImpl ?? fetch
+            );
+            sampledReflectance = titilerResult.reflectance;
+            unavailableReason = titilerResult.unavailableReason;
+          }
         }
 
+        if (!sampledReflectance) {
+          return {
+            parcelCoordinates: [lon, lat],
+            bbox,
+            sceneId: chosenScene.id,
+            acquisitionDate: chosenScene.datetime,
+            cloudCoverPercent: chosenScene.cloudCoverPercent,
+            fallbackApplied,
+            ...(fallbackApplied ? { fallbackDaysAgo: daysAgo } : {}),
+            ...(originalSceneInfo ? { originalScene: originalSceneInfo } : {}),
+            indexComputed: false,
+            indexUnavailableReason:
+              unavailableReason ?? 'Live B04/B08 pixel sampling is unavailable.',
+            ndvi: null,
+            reflectanceRed: null,
+            reflectanceNir: null,
+            canopyHealthRating: null,
+            canopyHealthDescription: null,
+            urbanHeatResilienceIndex: null,
+            urbanHeatResilienceDescription: null,
+            burnScarRiskTier: null,
+            burnScarRiskDescription: null,
+            lifecycleStatus,
+            ...(chosenScene.thumbnailUrl ? { thumbnailUrl: chosenScene.thumbnailUrl } : {}),
+            ...(chosenScene.assets.visualUrl ? { visualAssetUrl: chosenScene.assets.visualUrl } : {}),
+            retrievedAt: new Date(now).toISOString(),
+            attribution: this.defaultAttribution
+          };
+        }
+
+        const redReflectance = sampledReflectance.red;
+        const nirReflectance = sampledReflectance.nir;
         const ndvi = computeNdvi(nirReflectance, redReflectance);
         const currentMonth = new Date().getMonth() + 1;
         const isDrySeason = currentMonth >= 11 || currentMonth <= 4;
@@ -601,8 +731,10 @@ export class StacSentinelProvider implements GeospatialDataProvider {
           acquisitionDate: chosenScene.datetime,
           cloudCoverPercent: chosenScene.cloudCoverPercent,
           fallbackApplied,
-          fallbackDaysAgo: fallbackApplied ? daysAgo : undefined,
-          originalScene: originalSceneInfo,
+          ...(fallbackApplied ? { fallbackDaysAgo: daysAgo } : {}),
+          ...(originalSceneInfo ? { originalScene: originalSceneInfo } : {}),
+          indexComputed: true,
+          indexUnavailableReason: null,
           ndvi,
           reflectanceRed: redReflectance,
           reflectanceNir: nirReflectance,
@@ -613,8 +745,8 @@ export class StacSentinelProvider implements GeospatialDataProvider {
           burnScarRiskTier: burn.tier,
           burnScarRiskDescription: burn.description,
           lifecycleStatus,
-          thumbnailUrl: chosenScene.thumbnailUrl,
-          visualAssetUrl: chosenScene.assets.visualUrl,
+          ...(chosenScene.thumbnailUrl ? { thumbnailUrl: chosenScene.thumbnailUrl } : {}),
+          ...(chosenScene.assets.visualUrl ? { visualAssetUrl: chosenScene.assets.visualUrl } : {}),
           retrievedAt: new Date(now).toISOString(),
           attribution: this.defaultAttribution
         };
@@ -626,6 +758,82 @@ export class StacSentinelProvider implements GeospatialDataProvider {
         forceFresh: options?.forceFresh
       }
     );
+  }
+
+  /**
+   * Samples live B04 (Red) and B08 (NIR) reflectance pixels from TiTiler /stac/point
+   * after enforcing the strict STAC COG asset-host SSRF allowlist and 8-second timeout.
+   */
+  private async sampleReflectanceFromTitiler(
+    scene: StacSceneSummary,
+    lon: number,
+    lat: number,
+    titilerUrl: string,
+    fetchImpl: typeof fetch
+  ): Promise<{ reflectance: { red: number; nir: number } | null; unavailableReason: string | null }> {
+    const rawRedUrl = scene.assets.redUrl;
+    const rawNirUrl = scene.assets.nirUrl;
+
+    if (!rawRedUrl || !rawNirUrl) {
+      return {
+        reflectance: null,
+        unavailableReason: 'Sentinel-2 scene is missing B04 (Red) or B08 (NIR) asset URLs.'
+      };
+    }
+
+    let validatedRedUrl: string;
+    let validatedNirUrl: string;
+    try {
+      validatedRedUrl = validateNdviAssetUrl(rawRedUrl);
+      validatedNirUrl = validateNdviAssetUrl(rawNirUrl);
+    } catch (err: unknown) {
+      return {
+        reflectance: null,
+        unavailableReason:
+          err instanceof Error
+            ? `STAC asset URL rejected by allowlist: ${err.message}`
+            : 'STAC asset URL rejected by allowlist.'
+      };
+    }
+
+    try {
+      const target = new URL(`${titilerUrl.replace(/\/$/, '')}/stac/point/${lon},${lat}`);
+      target.searchParams.append('assets', 'B04');
+      target.searchParams.append('assets', 'B08');
+      target.searchParams.set('red_url', validatedRedUrl);
+      target.searchParams.set('nir_url', validatedNirUrl);
+
+      const res = await fetchImpl(target, {
+        headers: { Accept: 'application/json' },
+        signal: AbortSignal.timeout(EXTERNAL_REQUEST_TIMEOUT_MS)
+      });
+
+      if (!res.ok) {
+        return {
+          reflectance: null,
+          unavailableReason: `TiTiler pixel sampling returned status ${res.status}.`
+        };
+      }
+
+      const payload = await res.json();
+      const parsed = parseTitilerReflectancePayload(payload);
+      if (!parsed) {
+        return {
+          reflectance: null,
+          unavailableReason: 'TiTiler pixel sampling response lacked valid B04/B08 reflectance values.'
+        };
+      }
+
+      return { reflectance: parsed, unavailableReason: null };
+    } catch (err: unknown) {
+      return {
+        reflectance: null,
+        unavailableReason:
+          err instanceof Error
+            ? `TiTiler pixel sampling failed: ${err.message}`
+            : 'TiTiler pixel sampling failed.'
+      };
+    }
   }
 
   /**
@@ -654,7 +862,8 @@ export class StacSentinelProvider implements GeospatialDataProvider {
       let res = await fetch(this.stacEndpoint, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body)
+        body: JSON.stringify(body),
+        signal: AbortSignal.timeout(EXTERNAL_REQUEST_TIMEOUT_MS)
       });
 
       if (!res.ok) {
@@ -662,7 +871,8 @@ export class StacSentinelProvider implements GeospatialDataProvider {
         res = await fetch(this.fallbackEndpoint, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(body)
+          body: JSON.stringify(body),
+          signal: AbortSignal.timeout(EXTERNAL_REQUEST_TIMEOUT_MS)
         });
       }
 

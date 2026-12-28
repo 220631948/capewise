@@ -192,7 +192,7 @@ export class NdviStacService {
 
   public async searchScenes(query: NdviQueryInput): Promise<NormalizedStacScene[]> {
     const controller = new AbortController();
-    let timeout: ReturnType<typeof setTimeout>;
+    let timeout: ReturnType<typeof setTimeout> | undefined;
     try {
       const scenes = await Promise.race([
         this.search(query.bbox, controller.signal),
@@ -218,7 +218,9 @@ export class NdviStacService {
       }
       throw error;
     } finally {
-      clearTimeout(timeout);
+      if (timeout !== undefined) {
+        clearTimeout(timeout);
+      }
     }
   }
 }

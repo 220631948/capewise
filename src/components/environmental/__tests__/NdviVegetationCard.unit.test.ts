@@ -51,3 +51,44 @@ test('NdviVegetationCard indicates active layer state', () => {
 
   assert.ok(html.includes('NDVI Dynamic Tile Layer Active'));
 });
+
+test('NdviVegetationCard renders explicit unavailable state when mounted with zero props', () => {
+  const html = renderToStaticMarkup(React.createElement(NdviVegetationCard));
+
+  assert.ok(html.includes('ndvi-unavailable-state'));
+  assert.ok(html.includes('NDVI Unavailable'));
+  assert.ok(html.includes('Unavailable'));
+  assert.ok(!html.includes('0.42'), 'Must not render hardcoded 0.42 default');
+  assert.ok(!html.includes('0.38'), 'Must not render hardcoded 0.38 fallback');
+  assert.ok(!html.includes('2026-10-28'), 'Must not render hardcoded 2026-10-28 date');
+  assert.ok(!html.includes('2.4%'), 'Must not render hardcoded 2.4% cloud cover');
+});
+
+test('NdviVegetationCard shows verified STAC scene metadata when ndviScore is null', () => {
+  const html = renderToStaticMarkup(
+    React.createElement(NdviVegetationCard, {
+      ndviScore: null,
+      sceneDate: '2026-12-20T08:15:00Z',
+      cloudCoverPct: 4.5,
+      unavailableReason: 'TiTiler is not configured.',
+    })
+  );
+
+  assert.ok(html.includes('ndvi-unavailable-state'));
+  assert.ok(html.includes('2026-12-20'));
+  assert.ok(html.includes('4.5%'));
+  assert.ok(html.includes('TiTiler is not configured.'));
+});
+
+test('NdviVegetationCard formats negative NDVI scores with a single minus sign', () => {
+  const html = renderToStaticMarkup(
+    React.createElement(NdviVegetationCard, {
+      ndviScore: -0.15,
+      sceneDate: '2026-12-20',
+      cloudCoverPct: 1.2,
+    })
+  );
+
+  assert.ok(html.includes('-0.15'), 'Must format negative NDVI as -0.15');
+  assert.ok(!html.includes('+-0.15'), 'Must never prepend + to negative NDVI');
+});

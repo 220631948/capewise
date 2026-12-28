@@ -579,6 +579,7 @@ import {
 } from './src/services/tenancy/inviteClaimHelpers.ts';
 import { createCapewiseMcpServer, type McpActorContext } from './src/mcp/capewiseMcpServer.ts';
 import { propertySpatialContextService } from './src/services/PropertySpatialContextService.ts';
+import { stacSentinelProvider } from './src/services/geospatialProviders/StacSentinelProvider.ts';
 import { coctFY2025 } from './src/services/SpatialComputationService.ts';
 import { CAPE_TOWN_RECORDED_PLACES } from './src/services/neighborhood/fixtures.ts';
 import { COCT_UDZ_GEOJSON } from './src/data/coctUdzBoundaries.ts';
@@ -3897,9 +3898,7 @@ async function startServer() {
   // so middleware/registration order is unchanged and route-auth-parity.test.ts can keep
   // asserting these paths remain public against real source text.
   const contextRouteDeps: ContextRouteDependencies = {
-    stacProvider: {
-      getParcelObservation: async () => null
-    },
+    stacProvider: stacSentinelProvider,
   };
 
   app.get('/api/context/weather', createWeatherHandler());

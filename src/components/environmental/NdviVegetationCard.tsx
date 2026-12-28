@@ -26,6 +26,8 @@
  *
  * CHANGE NOTES:
  *   - 2026-11-07: Authored for PBI-054 feature completion (DEC-FEAT-05).
+ *   - 2026-12-28: Removed hardcoded NDVI/date/cloud defaults and 0.38 fallback;
+ *     added explicit unavailable state and fixed sign formatting for negative scores.
  * ============================================================
  */
 
@@ -36,18 +38,31 @@ import { cn } from '@/lib/utils';
 
 export interface NdviVegetationCardProps {
   ndviScore?: number | null;
-  sceneDate?: string;
-  cloudCoverPct?: number;
+  sceneDate?: string | null;
+  cloudCoverPct?: number | null;
+  unavailableReason?: string | null;
   isLayerActive?: boolean;
   onToggleLayer?: () => void;
   isLoading?: boolean;
   className?: string;
 }
 
+function formatNdviScore(score: number): string {
+  const fixed = score.toFixed(2);
+  if (Object.is(Number(fixed), -0) || fixed === '-0.00') {
+    return '0.00';
+  }
+  if (score > 0) {
+    return `+${fixed}`;
+  }
+  return fixed;
+}
+
 export const NdviVegetationCard: React.FC<NdviVegetationCardProps> = ({
-  ndviScore = 0.42,
-  sceneDate = '2026-10-28',
-  cloudCoverPct = 2.4,
+  ndviScore = null,
+  sceneDate = null,
+  cloudCoverPct = null,
+  unavailableReason = null,
   isLayerActive = false,
   onToggleLayer,
   isLoading = false,
@@ -62,7 +77,11 @@ export const NdviVegetationCard: React.FC<NdviVegetationCardProps> = ({
     );
   }
 
-  const score = ndviScore ?? 0.38;
+  const hasScore = typeof ndviScore === 'number' && Number.isFinite(ndviScore);
+  const hasSceneDate = typeof sceneDate === 'string' && sceneDate.trim().length > 0;
+  const formattedSceneDate = hasSceneDate ? sceneDate.trim().slice(0, 10) : 'Unavailable';
+  const hasCloudCover = typeof cloudCoverPct === 'number' && Number.isFinite(cloudCoverPct);
+  const formattedCloudCover = hasCloudCover ? `${cloudCoverPct.toFixed(1)}%` : 'Unavailable';
 
   const getVegetationClass = (val: number) => {
     if (val >= 0.6) return { label: 'Dense Canopy / Lush Garden', color: 'text-state-success', bg: 'bg-state-success/10 border-state-success/20' };
@@ -71,7 +90,7 @@ export const NdviVegetationCard: React.FC<NdviVegetationCardProps> = ({
     return { label: 'Built Surface / Bare Ground', color: 'text-fg-secondary', bg: 'bg-surface-500/10 border-surface-500/20' };
   };
 
-  const vegInfo = getVegetationClass(score);
+  const vegInfo = hasScore ? getVegetationClass(ndviScore) : null;
 
   return (
     <div
@@ -103,43 +122,73 @@ export const NdviVegetationCard: React.FC<NdviVegetationCardProps> = ({
       </div>
 
       {/* Primary Metric Banner */}
-      <div className={cn("p-3 rounded-xl border flex items-center justify-between", vegInfo.bg)}>
-        <div className="flex items-center gap-3">
-          <div className="h-10 w-10 rounded-lg bg-elevated/80 flex items-center justify-center shrink-0">
-            <Satellite className="h-5 w-5 text-state-success" />
+      {hasScore && vegInfo ? (
+        <div className={cn("p-3 rounded-xl border flex items-center justify-between", vegInfo.bg)}>
+          <div className="flex items-center gap-3">
+            <div className="h-10 w-10 rounded-lg bg-elevated/80 flex items-center justify-center shrink-0">
+              <Satellite className="h-5 w-5 text-state-success" />
+            </div>
+            <div>
+              <span className="text-[10px] uppercase font-bold tracking-wider opacity-80">
+                Mean NDVI Index
+              </span>
+              <p className="text-xl font-mono font-bold leading-none mt-0.5">
+                {formatNdviScore(ndviScore)}
+              </p>
+            </div>
           </div>
-          <div>
-            <span className="text-[10px] uppercase font-bold tracking-wider opacity-80">
-              Mean NDVI Index
-            </span>
-            <p className="text-xl font-mono font-bold leading-none mt-0.5">
-              +{score.toFixed(2)}
-            </p>
-          </div>
-        </div>
 
-        <div className="text-right">
-          <span className="text-xs font-semibold block">{vegInfo.label}</span>
-          <span className="text-[10px] opacity-75 font-mono">B08 NIR / B04 Red</span>
+          <div className="text-right">
+            <span className="text-xs font-semibold block">{vegInfo.label}</span>
+            <span className="text-[10px] opacity-75 font-mono">B08 NIR / B04 Red</span>
+          </div>
         </div>
-      </div>
+      ) : (
+        <div
+          data-testid="ndvi-unavailable-state"
+          className="p-3 rounded-xl border border-border-default bg-muted/60 flex items-center justify-between gap-3"
+        >
+          <div className="flex items-center gap-3">
+            <div className="h-10 w-10 rounded-lg bg-elevated/80 flex items-center justify-center shrink-0">
+              <Satellite className="h-5 w-5 text-surface-500" />
+            </div>
+            <div>
+              <span className="text-[10px] uppercase font-bold tracking-wider text-fg-secondary">
+                Mean NDVI Index
+              </span>
+              <p className="text-base font-mono font-bold leading-none mt-0.5 text-fg-secondary">
+                Unavailable
+              </p>
+            </div>
+          </div>
+
+          <div className="text-right max-w-[55%]">
+            <span className="text-xs font-semibold block text-fg-secondary">
+              NDVI Unavailable
+            </span>
+            <span className="text-[10px] text-fg-secondary block">
+              {unavailableReason || 'Live B04/B08 pixel sampling unavailable'}
+            </span>
+          </div>
+        </div>
+      )}
 
       {/* Scene Metadata Grid */}
       <div className="grid grid-cols-2 gap-2 text-xs">
-        <div className="p-2.5 rounded-lg bg-muted/60 border border-border-default/50 flex items-center justify-between">
-          <span className="flex items-center gap-1.5 text-fg-secondary">
-            <Sun className="h-3.5 w-3.5 text-surface-500" />
+        <div className="p-2.5 rounded-lg bg-muted/60 border border-border-default/50 flex flex-col gap-1 min-w-0">
+          <span className="flex items-center gap-1.5 text-[11px] text-fg-secondary">
+            <Sun className="h-3.5 w-3.5 text-surface-500 shrink-0" />
             Acquisition Date
           </span>
-          <span className="font-mono font-bold text-fg-primary">{sceneDate}</span>
+          <span className="font-mono font-bold text-fg-primary truncate">{formattedSceneDate}</span>
         </div>
 
-        <div className="p-2.5 rounded-lg bg-muted/60 border border-border-default/50 flex items-center justify-between">
-          <span className="flex items-center gap-1.5 text-fg-secondary">
-            <Cloud className="h-3.5 w-3.5 text-surface-500" />
+        <div className="p-2.5 rounded-lg bg-muted/60 border border-border-default/50 flex flex-col gap-1 min-w-0">
+          <span className="flex items-center gap-1.5 text-[11px] text-fg-secondary">
+            <Cloud className="h-3.5 w-3.5 text-surface-500 shrink-0" />
             Cloud Cover
           </span>
-          <span className="font-mono font-bold text-fg-primary">{cloudCoverPct}%</span>
+          <span className="font-mono font-bold text-fg-primary truncate">{formattedCloudCover}</span>
         </div>
       </div>
 
@@ -169,10 +218,10 @@ export const NdviVegetationCard: React.FC<NdviVegetationCardProps> = ({
       <div className="p-2.5 rounded-lg bg-muted/40 border border-border-default/40 text-[11px] text-fg-secondary space-y-1">
         <div className="flex items-center gap-1.5 font-medium text-fg-secondary">
           <AlertCircle className="h-3.5 w-3.5 text-surface-500 shrink-0" />
-          <span>TiTiler Dynamic Raster Proxy (PBI-054)</span>
+          <span>TiTiler Dynamic Raster Proxy</span>
         </div>
         <p className="leading-relaxed text-[10px] text-fg-secondary">
-          Band math is computed on-the-fly via Planetary Computer STAC COG assets. When remote TiTiler workers are offline, cached scene metadata and estimated canopy indices are rendered gracefully.
+          Band math is computed from live Sentinel-2 L2A B04 (Red) and B08 (NIR) reflectance pixels. When remote raster sampling is unavailable, verified STAC scene metadata is shown and NDVI is marked unavailable.
         </p>
       </div>
     </div>

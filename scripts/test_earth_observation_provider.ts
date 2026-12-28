@@ -189,10 +189,12 @@ async function runTests() {
   const [obsA, obsB] = await Promise.all([
     provider.getParcelObservation(coordA[0], coordA[1], {
       customSceneFetcher: mockSceneFetcher,
+      customReflectanceSampler: async () => ({ red: 0.14, nir: 0.42 }),
       forceFresh: true
     }),
     provider.getParcelObservation(coordB[0], coordB[1], {
-      customSceneFetcher: mockSceneFetcher
+      customSceneFetcher: mockSceneFetcher,
+      customReflectanceSampler: async () => ({ red: 0.14, nir: 0.42 })
     })
   ]);
 
@@ -200,6 +202,24 @@ async function runTests() {
   assert(obsA.data?.sceneId === obsB.data?.sceneId, 'Both concurrent callers received identical Sentinel-2 scene');
   assert(obsA.data?.cloudCoverPercent === 4.2, 'Scene cloud cover percent extracted correctly (4.2%)');
   assert(obsA.data?.lifecycleStatus === 'LIVE', `Recent acquisition (2d) tagged with LIVE status (${obsA.data?.lifecycleStatus})`);
+  assert(obsA.data?.indexComputed === true && obsA.data?.ndvi === 0.5, `Sampled reflectance computed real NDVI (${obsA.data?.ndvi})`);
+
+  // Verify zero-fabrication when no sampler / TiTiler is configured
+  const obsUnavailable = await provider.getParcelObservation(18.491, -33.991, {
+    customSceneFetcher: mockSceneFetcher,
+    titilerUrl: '',
+    forceFresh: true
+  });
+  assert(obsUnavailable.data?.indexComputed === false, 'Unconfigured TiTiler sets indexComputed: false');
+  assert(obsUnavailable.data?.ndvi === null, 'Unconfigured TiTiler returns null NDVI instead of synthesizing from s2:vegetation_percentage');
+  assert(obsUnavailable.data?.sceneId === 'S2A_MSIL2A_20260908T080631_N0510_R107_T34HBH_20260908T112233', 'Verified STAC scene metadata preserved when NDVI is unavailable');
+
+  // Verify zero scenes never returns regional baseline
+  const obsZeroScenes = await provider.getParcelObservation(18.501, -34.001, {
+    customSceneFetcher: async () => [],
+    forceFresh: true
+  });
+  assert(obsZeroScenes.data?.indexComputed === false && obsZeroScenes.data?.sceneId === null && obsZeroScenes.data?.ndvi === null, 'Zero STAC scenes returns explicit unavailable state without regional baseline');
 
   // -------------------------------------------------------------------------
   // 4. Cloud Cover Fail-Soft Fallback to Nearest Clear Scene (90 Days)
@@ -230,6 +250,7 @@ async function runTests() {
   // Query different coordinate bucket so we don't hit cache
   const obsCloudFallback = await provider.getParcelObservation(18.4721, -34.0531, {
     customSceneFetcher: cloudyFetcher,
+    customReflectanceSampler: async () => ({ red: 0.12, nir: 0.44 }),
     forceFresh: true
   });
 
@@ -256,9 +277,15 @@ async function runTests() {
 
   assert(dossier.environmentalContext.earthObservation !== null, 'Earth Observation successfully integrated into PropertySpatialDossier');
   const eoResult = dossier.environmentalContext.earthObservation;
-  assert(typeof eoResult?.ndvi === 'number', `NDVI present as numeric figure (${eoResult?.ndvi})`);
-  assert(Boolean(eoResult?.canopyHealthRating), `Canopy health rating populated (${eoResult?.canopyHealthRating})`);
-  assert(Boolean(eoResult?.urbanHeatResilienceIndex), `Urban heat resilience index populated (${eoResult?.urbanHeatResilienceIndex})`);
+  assert(typeof eoResult?.indexComputed === 'boolean', `indexComputed flag present (${eoResult?.indexComputed})`);
+  if (eoResult?.indexComputed) {
+    assert(typeof eoResult?.ndvi === 'number', `NDVI present as numeric figure (${eoResult?.ndvi})`);
+    assert(Boolean(eoResult?.canopyHealthRating), `Canopy health rating populated (${eoResult?.canopyHealthRating})`);
+    assert(Boolean(eoResult?.urbanHeatResilienceIndex), `Urban heat resilience index populated (${eoResult?.urbanHeatResilienceIndex})`);
+  } else {
+    assert(eoResult?.ndvi === null, 'Unavailable EO dossier entry keeps ndvi as null');
+    assert(Boolean(eoResult?.indexUnavailableReason), `Unavailable reason populated (${eoResult?.indexUnavailableReason})`);
+  }
 
   // Check provenance trail has Copernicus entry
   const copernicusProvenance = dossier.provenanceTrail.find(p => p.source.toLowerCase().includes('copernicus'));

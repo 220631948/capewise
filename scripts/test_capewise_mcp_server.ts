@@ -289,9 +289,15 @@ async function runAllTests() {
   assert(!ndviRes.isError, 'get_satellite_ndvi executed without error');
   const ndviData = JSON.parse((ndviRes.content[0] as { type: string; text: string }).text);
   assert(ndviData.success === true, 'Sentinel-2 query success: true');
-  assert(typeof ndviData.earthObservation.ndvi === 'number', `NDVI computed as number (${ndviData.earthObservation.ndvi})`);
-  assert(ndviData.earthObservation.ndvi >= -1.0 && ndviData.earthObservation.ndvi <= 1.0, 'NDVI clamped in [-1.0, 1.0]');
-  assert(typeof ndviData.earthObservation.canopyHealthRating === 'string', `Canopy health rating classified (${ndviData.earthObservation.canopyHealthRating})`);
+  assert(typeof ndviData.indexComputed === 'boolean', `indexComputed boolean present (${ndviData.indexComputed})`);
+  if (ndviData.indexComputed) {
+    assert(typeof ndviData.earthObservation.ndvi === 'number', `NDVI computed as number (${ndviData.earthObservation.ndvi})`);
+    assert(ndviData.earthObservation.ndvi >= -1.0 && ndviData.earthObservation.ndvi <= 1.0, 'NDVI clamped in [-1.0, 1.0]');
+    assert(typeof ndviData.earthObservation.canopyHealthRating === 'string', `Canopy health rating classified (${ndviData.earthObservation.canopyHealthRating})`);
+  } else {
+    assert(ndviData.earthObservation.ndvi === null, 'Unavailable NDVI is explicitly null');
+    assert(typeof ndviData.indexUnavailableReason === 'string' && ndviData.indexUnavailableReason.length > 0, `Unavailable reason provided (${ndviData.indexUnavailableReason})`);
+  }
   assert(ndviData.attribution.includes('Copernicus'), 'Contains statutory Copernicus/ESA attribution');
 
   // --------------------------------------------------------------------------

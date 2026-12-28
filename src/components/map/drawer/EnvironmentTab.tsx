@@ -32,6 +32,9 @@
  *   - ./types (DrawerTabComponentProps)
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Wired NdviVegetationCard and EnvironmentalSummaryCard to live
+ *     /api/raster/stac/ndvi and /api/context/earth-observation fetches via
+ *     useParcelAsyncFetch with AbortController cancellation.
  *   - 2026-12-25: Migrated wildfire risk fetch to shared useParcelAsyncFetch hook
  *     so wildfireAssessment clears immediately on missing coordinates, parcel
  *     switches, and failed/empty responses with AbortController cancellation.
@@ -55,6 +58,8 @@ import type { EnvironmentalHazardResult } from '@/types/environmentalHazard';
 import { WildfireRiskCard } from '@/components/environmental/WildfireRiskCard';
 import { NdviVegetationCard } from '@/components/environmental/NdviVegetationCard';
 import type { EnvironmentalRiskResult } from '@/types/environmentalRisk';
+import type { NormalizedStacScene } from '@/types/earthObservation';
+import type { PropertyEarthObservationSummary } from '@/services/geospatialProviders/StacSentinelProvider';
 import { FloodWaterTableRiskCard } from './FloodWaterTableRiskCard';
 import { EnvironmentalSummaryCard } from '@/components/map/EnvironmentalSummaryCard';
 import { SolarPotentialPanel } from '@/components/env/SolarPotentialPanel';
@@ -145,6 +150,96 @@ export const EnvironmentTab: React.FC<DrawerTabComponentProps> = ({
       },
     });
 
+  interface ParcelNdviFetchResult {
+    ndviScore: number | null;
+    sceneDate: string | null;
+    cloudCoverPct: number | null;
+    unavailableReason: string | null;
+    earthObservation: PropertyEarthObservationSummary | null;
+  }
+
+  const { data: parcelNdviData, isLoading: isNdviLoading } =
+    useParcelAsyncFetch<ParcelNdviFetchResult>({
+      parcelKey: String(feature?.id ?? sg26Code ?? ''),
+      enabled: Boolean(wildfireCoords),
+      deps: [wildfireLng, wildfireLat],
+      fetcher: async (signal) => {
+        if (!wildfireCoords) return null;
+        const [lng, lat] = wildfireCoords;
+        const bufferDeg = 0.002;
+        const bbox = [
+          Math.max(-180, lng - bufferDeg).toFixed(5),
+          Math.max(-90, lat - bufferDeg).toFixed(5),
+          Math.min(180, lng + bufferDeg).toFixed(5),
+          Math.min(90, lat + bufferDeg).toFixed(5),
+        ].join(',');
+
+        const endDate = new Date();
+        const startDate = new Date(endDate.getTime() - 90 * 24 * 60 * 60 * 1000);
+        const dateParam = `${startDate.toISOString().slice(0, 10)}/${endDate.toISOString().slice(0, 10)}`;
+
+        const [stacRes, eoRes] = await Promise.allSettled([
+          fetch(
+            `/api/raster/stac/ndvi?bbox=${encodeURIComponent(bbox)}&date=${encodeURIComponent(dateParam)}&maxCloudCover=15`,
+            { signal }
+          ),
+          fetch(
+            `/api/context/earth-observation?lat=${encodeURIComponent(String(lat))}&lon=${encodeURIComponent(String(lng))}`,
+            { signal }
+          ),
+        ]);
+
+        let stacScene: NormalizedStacScene | null = null;
+        if (stacRes.status === 'fulfilled' && stacRes.value.ok) {
+          const stacPayload = (await stacRes.value.json().catch(() => null)) as
+            | { scenes?: NormalizedStacScene[] }
+            | null;
+          if (Array.isArray(stacPayload?.scenes) && stacPayload.scenes.length > 0) {
+            stacScene = stacPayload.scenes[0];
+          }
+        }
+
+        let eoObs: PropertyEarthObservationSummary | null = null;
+        if (eoRes.status === 'fulfilled' && eoRes.value.ok) {
+          const eoPayload = (await eoRes.value.json().catch(() => null)) as
+            | { data?: PropertyEarthObservationSummary | null }
+            | PropertyEarthObservationSummary
+            | null;
+          if (eoPayload && typeof eoPayload === 'object') {
+            eoObs = 'data' in eoPayload ? (eoPayload.data ?? null) : (eoPayload as PropertyEarthObservationSummary);
+          }
+        }
+
+        const hasLiveNdvi =
+          Boolean(eoObs?.indexComputed) &&
+          typeof eoObs?.ndvi === 'number' &&
+          Number.isFinite(eoObs.ndvi);
+
+        const sceneDate = stacScene?.acquisitionDate ?? eoObs?.acquisitionDate ?? null;
+        const cloudCoverPct =
+          typeof stacScene?.cloudCoverPercent === 'number'
+            ? stacScene.cloudCoverPercent
+            : typeof eoObs?.cloudCoverPercent === 'number'
+            ? eoObs.cloudCoverPercent
+            : null;
+
+        const unavailableReason = hasLiveNdvi
+          ? null
+          : eoObs?.indexUnavailableReason ??
+            (sceneDate
+              ? 'Live B04/B08 pixel sampling is unavailable for this scene.'
+              : 'No recent low-cloud Sentinel-2 scene found for this parcel.');
+
+        return {
+          ndviScore: hasLiveNdvi ? (eoObs?.ndvi ?? null) : null,
+          sceneDate,
+          cloudCoverPct,
+          unavailableReason,
+          earthObservation: eoObs,
+        };
+      },
+    });
+
   return (
     <div className={cn("space-y-4 animate-in fade-in", className)}>
       {/* Real-time Environmental & Spatial Context Dossier */}
@@ -163,7 +258,13 @@ export const EnvironmentTab: React.FC<DrawerTabComponentProps> = ({
       />
 
       {/* PBI-054: Sentinel-2 STAC Dynamic NDVI Vegetation Health */}
-      <NdviVegetationCard />
+      <NdviVegetationCard
+        ndviScore={parcelNdviData?.ndviScore ?? null}
+        sceneDate={parcelNdviData?.sceneDate ?? null}
+        cloudCoverPct={parcelNdviData?.cloudCoverPct ?? null}
+        unavailableReason={parcelNdviData?.unavailableReason ?? null}
+        isLoading={isNdviLoading}
+      />
 
       {/* Statutory Flood Risk, Catchment Basin & Groundwater Intelligence */}
       <FloodWaterTableRiskCard feature={feature} elevationM={elevation} />
@@ -289,7 +390,11 @@ export const EnvironmentTab: React.FC<DrawerTabComponentProps> = ({
       })()}
 
       {/* Environmental Summary Card & Neighborhood Profile */}
-      <EnvironmentalSummaryCard feature={feature} />
+      <EnvironmentalSummaryCard
+        feature={feature}
+        earthObservation={parcelNdviData?.earthObservation ?? null}
+        elevationMeters={typeof elevation === 'number' ? elevation : null}
+      />
       <NeighborhoodProfile feature={feature} />
     </div>
   );

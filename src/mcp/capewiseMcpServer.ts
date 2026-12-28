@@ -575,7 +575,8 @@ export function createCapewiseMcpServer(actorContext?: McpActorContext | null): 
   server.registerTool(
     'get_satellite_ndvi',
     {
-      description: 'Standalone Sentinel-2 STAC NDVI and canopy health calculation with 90-day low-cloud fallback.',
+      description:
+        'Standalone Sentinel-2 STAC scene metadata and live B04/B08 parcel NDVI observation with 90-day low-cloud fallback. Reports indexComputed: false and null NDVI when live pixel sampling is unavailable.',
       inputSchema: {
         longitude: z.number().describe('WGS84 EPSG:4326 longitude (e.g. 18.4720)'),
         latitude: z.number().describe('WGS84 EPSG:4326 latitude (e.g. -34.0580)'),
@@ -604,6 +605,8 @@ export function createCapewiseMcpServer(actorContext?: McpActorContext | null): 
           maxLookbackDays,
         });
 
+        const observation = result.data ?? null;
+
         return {
           content: [
             {
@@ -612,9 +615,11 @@ export function createCapewiseMcpServer(actorContext?: McpActorContext | null): 
                 {
                   success: true,
                   actor: actorLabel,
-                  earthObservation: result.data,
-                  lifecycleState: result.state,
-                  attribution: result.data?.attribution ?? null,
+                  indexComputed: observation?.indexComputed ?? false,
+                  indexUnavailableReason: observation?.indexUnavailableReason ?? null,
+                  earthObservation: observation,
+                  lifecycleState: observation?.lifecycleStatus ?? result.state,
+                  attribution: observation?.attribution ?? null,
                 },
                 null,
                 2

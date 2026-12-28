@@ -652,3 +652,37 @@ test('earth-observation maps Spatial failures to 400 and any other provider erro
   assert.equal(err.status, 500);
   assert.deepEqual(await err.json(), { error: 'STAC catalog timed out' });
 });
+
+test('earth-observation GET and POST propagate indexComputed: false and null NDVI verbatim', async () => {
+  const unavailablePayload = {
+    data: {
+      sceneId: 'S2A_VERIFIED_SCENE',
+      acquisitionDate: '2026-12-20T08:15:00Z',
+      cloudCoverPercent: 4.1,
+      indexComputed: false,
+      indexUnavailableReason: 'TiTiler is not configured.',
+      ndvi: null,
+      reflectanceRed: null,
+      reflectanceNir: null,
+      lifecycleStatus: 'LIVE',
+    },
+    state: 'LIVE',
+  };
+
+  await start({
+    getParcelObservation: async () => unavailablePayload,
+  });
+
+  const getRes = await client('/api/context/earth-observation?lat=-33.92&lon=18.42');
+  assert.equal(getRes.status, 200);
+  const getBody = await getRes.json();
+  assert.equal(getBody.data.indexComputed, false);
+  assert.equal(getBody.data.ndvi, null);
+  assert.equal(getBody.data.sceneId, 'S2A_VERIFIED_SCENE');
+
+  const postRes = await jsonClient('/api/context/earth-observation', { coordinates: [18.42, -33.92] });
+  assert.equal(postRes.status, 200);
+  const postBody = await postRes.json();
+  assert.equal(postBody.data.indexComputed, false);
+  assert.equal(postBody.data.ndvi, null);
+});
