@@ -307,8 +307,8 @@ export const CURATED_OPEN_DATASETS: OpenDatasetItem[] = [
     title: 'Western Cape Provincial Cadastre & Farms',
     category: 'cadastre',
     description: 'Provincial cadastre covering regional farms, rural agricultural holdings, and peri-urban parcels across the Western Cape.',
-    serviceUrl: 'https://gis.westerncape.gov.za/server/rest/services',
-    layerId: 0,
+    serviceUrl: 'https://gis.westerncape.gov.za/server2/rest/services/SpatialDataWarehouse/SG_PlanningCadastre/MapServer',
+    layerId: 2,
     geometryType: 'polygon',
     attribution: 'Western Cape Government — Department of Agriculture',
     updateCycle: 'Quarterly',
@@ -317,7 +317,7 @@ export const CURATED_OPEN_DATASETS: OpenDatasetItem[] = [
     recordCountEstimate: '1,200,000 features',
     featured: false,
     tags: ['western-cape', 'farms', 'cadastre', 'agriculture'],
-    keyFields: ['FARM_NAME', 'PORTION_NO', 'DISTRICT'],
+    keyFields: ['PRCL_KEY', 'TAG_VALUE', 'RD_name', 'MUNICNAME', 'DISTRICT_N', 'GEOM_AREA'],
     sourcePortal: 'Western Cape Government'
   },
   {
@@ -357,77 +357,113 @@ export function getOpenDatasetById(id: string): OpenDatasetItem | undefined {
 
 export interface QueryDatasetOptions {
   limit?: number;
+  pageSize?: number;
+  maxPages?: number;
+  timeoutMs?: number;
   bbox?: [number, number, number, number]; // [minLng, minLat, maxLng, maxLat]
   where?: string;
 }
 
+const DEFAULT_OPEN_DATA_TIMEOUT_MS = 10_000;
+const DEFAULT_OPEN_DATA_PAGE_SIZE = 500;
+const MAX_OPEN_DATA_PAGES = 10;
+
+function extractFirstCoord(coords: unknown): [number, number] | null {
+  if (!Array.isArray(coords) || coords.length === 0) return null;
+  if (typeof coords[0] === 'number' && typeof coords[1] === 'number') {
+    return [coords[0], coords[1]];
+  }
+  return extractFirstCoord(coords[0]);
+}
+
+function isValidSouthAfricaFeature(feature: any): boolean {
+  if (!feature?.geometry) return false;
+  const sample = extractFirstCoord(feature.geometry.coordinates);
+  if (!sample) return false;
+  const [lng, lat] = sample;
+  if (!Number.isFinite(lng) || !Number.isFinite(lat)) return false;
+  if (Math.abs(lng) < 0.001 && Math.abs(lat) < 0.001) return false; // Null Island
+  // Western Cape / South Africa bounds
+  return lng >= 16 && lng <= 33.5 && lat >= -36 && lat <= -21.5;
+}
+
 /**
- * Queries an Open Data FeatureServer endpoint via the backend /api/proxy.
- * Enforces EPSG:4326 outSR and rejects Null-Island / invalid geometries.
+ * Queries an Open Data FeatureServer/MapServer endpoint via the backend /api/proxy.
+ * Supports paginated resultOffset fetching beyond 300 records, enforces EPSG:4326
+ * outSR, applies bounded upstream timeouts, and rejects Null-Island / invalid geometries.
  */
 export async function queryOpenDatasetGeoJson(
   dataset: OpenDatasetItem,
   options: QueryDatasetOptions = {}
 ): Promise<OpenDatasetFeaturePayload> {
-  const limit = options.limit || 50;
+  const limit = Math.max(1, options.limit || 50);
+  const pageSize = Math.min(limit, Math.max(1, options.pageSize || DEFAULT_OPEN_DATA_PAGE_SIZE));
+  const maxPages = Math.min(
+    MAX_OPEN_DATA_PAGES,
+    Math.max(1, options.maxPages || Math.ceil(limit / pageSize))
+  );
+  const timeoutMs = options.timeoutMs ?? DEFAULT_OPEN_DATA_TIMEOUT_MS;
   const whereClause = options.where || '1=1';
-  
-  // Construct the ArcGIS query URL
-  const queryParams = new URLSearchParams({
-    where: whereClause,
-    outFields: '*',
-    outSR: '4326',
-    f: 'geojson',
-    resultRecordCount: String(limit)
-  });
 
-  if (options.bbox) {
-    const [minLng, minLat, maxLng, maxLat] = options.bbox;
-    queryParams.append('geometry', `${minLng},${minLat},${maxLng},${maxLat}`);
-    queryParams.append('geometryType', 'esriGeometryEnvelope');
-    queryParams.append('spatialRel', 'esriSpatialRelIntersects');
-    queryParams.append('inSR', '4326');
-  }
-
-  const endpoint = `${dataset.serviceUrl}/${dataset.layerId}/query?${queryParams.toString()}`;
-  const proxyUrl = `/api/proxy?url=${encodeURIComponent(endpoint)}`;
+  const collectedFeatures: Feature[] = [];
+  let offset = 0;
 
   try {
-    const res = await fetch(proxyUrl);
-    if (!res.ok) {
-      throw new Error(`Proxy error ${res.status}: ${res.statusText}`);
-    }
+    for (let page = 0; page < maxPages && collectedFeatures.length < limit; page++) {
+      const remaining = limit - collectedFeatures.length;
+      const batchSize = Math.min(pageSize, remaining);
 
-    const data = await res.json();
-    
-    // Validate FeatureCollection structure
-    if (!data || data.type !== 'FeatureCollection' || !Array.isArray(data.features)) {
-      // If table or non-standard format, wrap gracefully
-      return {
-        datasetId: dataset.id,
-        datasetTitle: dataset.title,
-        featureCollection: {
-          type: 'FeatureCollection',
-          features: []
-        },
-        fetchedAt: new Date().toISOString(),
-        recordCount: 0,
-        geometryType: dataset.geometryType,
-        color: dataset.color
-      };
-    }
+      const queryParams = new URLSearchParams({
+        where: whereClause,
+        outFields: '*',
+        outSR: '4326',
+        f: 'geojson',
+        resultRecordCount: String(batchSize),
+      });
 
-    // Filter out Null-Island coordinates ([0,0] or far outside Cape Town extent)
-    const validFeatures: Feature[] = data.features.filter((f: any) => {
-      if (!f.geometry) return false;
-      if (f.geometry.type === 'Point') {
-        const [lng, lat] = f.geometry.coordinates;
-        if (Math.abs(lng) < 0.001 && Math.abs(lat) < 0.001) return false; // Null Island
-        // South Africa bounds roughly [16..33, -35..-22]
-        return lng >= 16 && lng <= 21 && lat >= -36 && lat <= -30;
+      if (offset > 0) {
+        queryParams.set('resultOffset', String(offset));
       }
-      return true;
-    });
+
+      if (options.bbox) {
+        const [minLng, minLat, maxLng, maxLat] = options.bbox;
+        queryParams.append('geometry', `${minLng},${minLat},${maxLng},${maxLat}`);
+        queryParams.append('geometryType', 'esriGeometryEnvelope');
+        queryParams.append('spatialRel', 'esriSpatialRelIntersects');
+        queryParams.append('inSR', '4326');
+      }
+
+      const endpoint = `${dataset.serviceUrl}/${dataset.layerId}/query?${queryParams.toString()}`;
+      const proxyUrl = `/api/proxy?url=${encodeURIComponent(endpoint)}`;
+
+      const res = await fetch(proxyUrl, {
+        signal: AbortSignal.timeout(timeoutMs),
+      });
+      if (!res.ok) {
+        throw new Error(`Proxy error ${res.status}: ${res.statusText}`);
+      }
+
+      const data = await res.json();
+
+      // Validate FeatureCollection structure
+      if (!data || data.type !== 'FeatureCollection' || !Array.isArray(data.features)) {
+        break;
+      }
+
+      const rawCount = data.features.length;
+      const validPageFeatures: Feature[] = data.features.filter(isValidSouthAfricaFeature);
+      collectedFeatures.push(...validPageFeatures);
+
+      offset += rawCount;
+      const exceededTransferLimit = Boolean(
+        data.exceededTransferLimit ?? data.properties?.exceededTransferLimit
+      );
+      if (rawCount === 0 || (rawCount < batchSize && !exceededTransferLimit)) {
+        break;
+      }
+    }
+
+    const validFeatures = collectedFeatures.slice(0, limit);
 
     return {
       datasetId: dataset.id,

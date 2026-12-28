@@ -40,7 +40,16 @@
  * ============================================================
  */
 import { relations } from 'drizzle-orm';
-import { integer, pgTable, serial, text, timestamp, boolean } from 'drizzle-orm/pg-core';
+import {
+  integer,
+  pgTable,
+  serial,
+  text,
+  timestamp,
+  boolean,
+  doublePrecision,
+  jsonb,
+} from 'drizzle-orm/pg-core';
 
 // Define the 'users' table
 export const users = pgTable('users', {
@@ -209,4 +218,28 @@ export const inspectionPhotosRelations = relations(inspectionPhotos, ({ one }) =
     references: [fieldInspections.id],
   }),
 }));
+
+// ============================================================
+// City of Cape Town Electoral Wards (116 Wards — StatsSA Census 2022)
+// ============================================================
+
+export const capeTownWards = pgTable('cape_town_wards', {
+  wardCode: text('ward_code').primaryKey(), // e.g. '19100001'..'19100116'
+  wardNumber: integer('ward_number').notNull().unique(), // 1..116
+  wardName: text('ward_name').notNull(),
+  subcouncil: text('subcouncil').notNull(),
+  population: integer('population').notNull(),
+  populationDensityPerKm2: doublePrecision('population_density_per_km2').notNull(),
+  averageHouseholdSize: doublePrecision('average_household_size').notNull(),
+  medianAge: doublePrecision('median_age').notNull(),
+  employmentRate: doublePrecision('employment_rate').notNull(),
+  censusYear: integer('census_year').notNull().default(2022),
+  attribution: text('attribution').notNull().default('StatsSA Census 2022'),
+  geometryGeoJson: jsonb('geometry_geojson').notNull(), // EPSG:4326 Polygon / MultiPolygon
+  bbox: jsonb('bbox').notNull(), // [minLng, minLat, maxLng, maxLat]
+  centroidLng: doublePrecision('centroid_lng').notNull(),
+  centroidLat: doublePrecision('centroid_lat').notNull(),
+  areaKm2: doublePrecision('area_km2').notNull(),
+  updatedAt: timestamp('updated_at').defaultNow(),
+});
 

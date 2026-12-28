@@ -381,7 +381,6 @@ import {
 } from './src/server/firebaseAdmin.ts';
 import { createRequireAuthOrApiKey } from './src/server/apiKeyAuth.ts';
 import {
-  invalidateLayerTileCache,
   buildLayerTileCacheKey,
   setTileCacheEntry,
 } from './src/server/http/tileCache.ts';
@@ -470,6 +469,11 @@ import {
   startTenantOverlayWorker,
 } from './src/backend/tenantOverlayWorker.ts';
 import { createPropertyTileService } from './src/server/tiles/propertyTileService.ts';
+import {
+  createWcgProvincialCadastreTileService,
+  WCG_CADASTRE_LAYER_IDS,
+  WCG_CADASTRE_SOURCE_LAYER,
+} from './src/server/tiles/wcgProvincialCadastreTileService.ts';
 import { PmtilesCadastreService } from './src/services/spatial/pmtilesCadastreService.ts';
 import { CommunityMappingService } from './src/services/planning/CommunityMappingService.ts';
 import { UrbanObservatoryService } from './src/services/planning/UrbanObservatoryService.ts';
@@ -4641,60 +4645,9 @@ async function startServer() {
     return propertiesTileFallbackHandler(req, res, next);
   });
 
-  // Authoritative Western Cape Provincial Cadastre & Regional Farms GeoJSON (Decision D18)
-  let cachedProvincialCadastreGeoJson: unknown = null;
-
-  function getProvincialCadastreGeoJson(): unknown {
-    if (cachedProvincialCadastreGeoJson) {
-      return cachedProvincialCadastreGeoJson;
-    }
-    try {
-      const seedPath = path.join(process.cwd(), 'src/data/wcg_provincial_cadastre_seed.json');
-      if (fs.existsSync(seedPath)) {
-        const raw = fs.readFileSync(seedPath, 'utf8');
-        cachedProvincialCadastreGeoJson = JSON.parse(raw);
-        return cachedProvincialCadastreGeoJson;
-      }
-    } catch (err) {
-      console.warn('[Provincial Cadastre] Failed to load local seed file:', err);
-    }
-    return {
-      type: 'FeatureCollection',
-      features: []
-    };
-  }
-
-  // Background hydration from authoritative live WCG Surveyor General MapServer endpoint
-  (async () => {
-    try {
-      const wcgUrl = "https://gis.westerncape.gov.za/server2/rest/services/SpatialDataWarehouse/SG_PlanningCadastre/MapServer/2/query?where=1%3D1&outFields=OBJECTID,PRCL_KEY,TAG_VALUE,MUNICNAME,DISTRICT_N,GEOM_AREA,CSG_link,RD_name&f=geojson&resultRecordCount=300";
-      const response = await fetch(wcgUrl);
-      if (response.ok) {
-        const data = await response.json();
-        if (data && data.features && data.features.length > 0) {
-          for (const f of data.features) {
-            f.properties = f.properties || {};
-            f.properties.CATEGORY = "cadastre";
-            f.properties.PROVENANCE = "WCG_SURVEYOR_GENERAL_LIVE";
-            f.properties.ERF_NO = f.properties.TAG_VALUE || f.properties.PRCL_KEY;
-            f.properties.FARM_NAME = f.properties.RD_name ? `${f.properties.RD_name} Farm` : "Western Cape Farm Portion";
-            f.properties.PORTION_NO = f.properties.TAG_VALUE || "";
-            f.properties.DISTRICT = f.properties.DISTRICT_N || "";
-            f.properties.MUNICIPALITY = f.properties.MUNICNAME || "";
-            f.properties.AREA_M2 = f.properties.GEOM_AREA || 0;
-          }
-          cachedProvincialCadastreGeoJson = data;
-          invalidateLayerTileCache(tileCache, [
-            'wcg-provincial-cadastre',
-            'provincial_cadastre',
-            'wcg_cadastre',
-          ]);
-        }
-      }
-    } catch (err) {
-      // Non-fatal, offline seed data is used
-    }
-  })();
+  // Viewport-scoped, paginated, bounded-LRU-cached Western Cape Provincial Cadastre tile service
+  // backed by the active WCG Surveyor General /server2/ SG_PlanningCadastre MapServer (sourceLayer: 'cadastre').
+  const wcgProvincialCadastreTileService = createWcgProvincialCadastreTileService();
 
   // Public read-only PMTiles descriptor for the CoCT cadastral base layer.
   // Kill switch defaults off; any non-200 keeps the client on /api/tiles.
@@ -4711,7 +4664,27 @@ async function startServer() {
     // Set cache headers
     res.setHeader('Cache-Control', 'private, max-age=300');
     res.setHeader('Content-Type', 'application/x-protobuf');
-    
+
+    // Viewport-scoped paginated WCG provincial cadastre vector tiles (sourceLayer: 'cadastre')
+    if (WCG_CADASTRE_LAYER_IDS.has(layerId)) {
+      try {
+        const result = await wcgProvincialCadastreTileService.getTilePbf(
+          Number(z),
+          Number(x),
+          Number(y),
+        );
+        res.setHeader('X-CapeWise-Source-Layer', WCG_CADASTRE_SOURCE_LAYER);
+        res.setHeader('X-CapeWise-Tile-Provenance', result.provenance);
+        if (!result.buffer) {
+          return res.status(204).end();
+        }
+        return res.send(result.buffer);
+      } catch (err) {
+        console.error('[WCG Cadastre Vector Tile Error]:', err);
+        return res.status(500).send('Tile generation failed');
+      }
+    }
+
     // Privilege- and tenant-scoped cache key so super_admin tiles never leak into
     // non-admin buckets and one tenant never renders another tenant's layer tiles.
     const cacheKey = buildLayerTileCacheKey(layerId, isSuper, callerTenant);
@@ -4739,11 +4712,6 @@ async function startServer() {
           } catch (e) {
             console.warn('[Vector Tiles] Firestore lookup error for', layerId, e);
           }
-        }
-
-        // Fallback for Western Cape provincial cadastre & regional farms
-        if (!geojson && (layerId === 'wcg-provincial-cadastre' || layerId === 'provincial_cadastre' || layerId === 'wcg_cadastre')) {
-          geojson = getProvincialCadastreGeoJson();
         }
 
         // Fallback for CoCT Urban Development Zone (UDZ) boundaries

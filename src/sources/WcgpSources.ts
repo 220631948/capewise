@@ -27,7 +27,7 @@
  *
  * KEY ELEMENTS:
  *   - WcgpCadastreSource: id 'wcgp-cadastre-vector', source-layer 'properties'
- *   - WcgProvincialCadastreSource: id 'wcg-provincial-cadastre', source-layer 'wcg-provincial-cadastre'
+ *   - WcgProvincialCadastreSource: id 'wcg-provincial-cadastre', source-layer 'cadastre'
  *   - WcgpZoningSource: id 'wcgp-zoning-raster', layer
  *     'wcgp-zoning-raster-layer' (opacity 0.6)
  *   - WcgpAdminBoundariesSource: id 'wcgp-admin-boundaries', layer
@@ -138,7 +138,7 @@ export const WcgProvincialCadastreSource: MapSourceContract = {
       id: 'wcg-provincial-cadastre-fill',
       type: 'fill',
       source: 'wcg-provincial-cadastre',
-      'source-layer': 'wcg-provincial-cadastre',
+      'source-layer': 'cadastre',
       paint: {
         'fill-color': 'rgba(217, 119, 6, 0.08)',
         'fill-outline-color': 'rgba(217, 119, 6, 0.5)'
@@ -148,7 +148,7 @@ export const WcgProvincialCadastreSource: MapSourceContract = {
       id: 'wcg-provincial-cadastre-line',
       type: 'line',
       source: 'wcg-provincial-cadastre',
-      'source-layer': 'wcg-provincial-cadastre',
+      'source-layer': 'cadastre',
       paint: {
         'line-color': '#d97706',
         'line-width': 1.5

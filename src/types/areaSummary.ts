@@ -76,9 +76,22 @@ export interface UntrustedOsmText {
 }
 
 /**
- * Demographics ward record from StatsSA Census (Tier-1, source 'stats-sa-census').
+ * Demographics ward record from StatsSA Census (Tier-1).
+ * Provenance explicitly distinguishes verified ward matches
+ * ('stats-sa-census-ward') from metropolitan benchmark fallbacks
+ * ('stats-sa-census-metro-fallback').
  * Only summary fuel — no dedicated UI section this phase.
  */
+export type DemographicsProvenanceSource =
+  | 'stats-sa-census-ward'
+  | 'stats-sa-census-metro-fallback';
+
+export type DemographicsMatchStatus = 'verified-ward' | 'metro-fallback';
+
+export type DemographicsMatchMethod = 'point-in-polygon' | 'ward-name' | 'metro-fallback';
+
+export type WardGeometrySource = 'postgresql-postgis' | 'azure-blob' | 'local-ward-dataset';
+
 export interface DemographicsWardRecord {
   wardCode: string;
   wardName: string;
@@ -90,6 +103,12 @@ export interface DemographicsWardRecord {
   censusYear: number;
   attribution: string;        // 'StatsSA Census 2022'
   role: 'summary-fuel';
+  matchStatus?: DemographicsMatchStatus;
+  matchMethod?: DemographicsMatchMethod;
+  provenanceSource?: DemographicsProvenanceSource;
+  geometrySource?: WardGeometrySource;
+  degradedProvenance?: boolean;
+  degradedReason?: string;
   unavailable?: string;       // set when ward data unavailable
 }
 

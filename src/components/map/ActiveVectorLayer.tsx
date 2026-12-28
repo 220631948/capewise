@@ -794,12 +794,21 @@ export const ActiveVectorLayer: React.FC<{
   }
 
   if (useLegacyTileSource) {
-    const sourceLayer = (layerId === 'erf_boundaries' || layerId.includes('cadastre')) ? 'properties' : layerId;
+    const isWcgProvincialCadastre =
+      layerId === 'wcg-provincial-cadastre' ||
+      layerId === 'provincial_cadastre' ||
+      layerId === 'wcg_cadastre';
+    const tileRouteLayer = isWcgProvincialCadastre
+      ? 'wcg-provincial-cadastre'
+      : (layerId === 'erf_boundaries' || layerId.includes('cadastre'))
+        ? 'properties'
+        : layerId;
+    const sourceLayer = isWcgProvincialCadastre ? 'cadastre' : tileRouteLayer;
     return (
       <Source
         id={`src-${layerId}`}
         type="vector"
-        tiles={[resolveApiUrl(`/api/tiles/${sourceLayer}/{z}/{x}/{y}.pbf`)]}
+        tiles={[resolveApiUrl(`/api/tiles/${tileRouteLayer}/{z}/{x}/{y}.pbf`)]}
         minzoom={config.minzoom}
         maxzoom={config.maxzoom}
       >

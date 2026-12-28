@@ -73,6 +73,10 @@ import { OpenMeteoWeatherProvider } from './OpenMeteoWeatherProvider';
 import { FirmsFireProvider } from './FirmsFireProvider';
 import { UsgsSeismicProvider } from './UsgsSeismicProvider';
 import { OsmTransportProvider } from './OsmTransportProvider';
+import { SanbiProvider, SANBI_PROVIDER_ID } from './SanbiProvider';
+import { CsgProvider, CSG_PROVIDER_ID } from './CsgProvider';
+import { NgiProvider, NGI_PROVIDER_ID } from './NgiProvider';
+import { SansaProvider, SANSA_PROVIDER_ID } from './SansaProvider';
 
 export class GeospatialProviderRegistry {
   private static instance: GeospatialProviderRegistry | null = null;
@@ -99,6 +103,10 @@ export class GeospatialProviderRegistry {
     const fire = new FirmsFireProvider();
     const seismic = new UsgsSeismicProvider();
     const transport = new OsmTransportProvider();
+    const sanbi = new SanbiProvider();
+    const csg = new CsgProvider();
+    const ngi = new NgiProvider();
+    const sansa = new SansaProvider();
 
     this.registerProvider(cct);
     this.registerProvider(wcg);
@@ -109,6 +117,10 @@ export class GeospatialProviderRegistry {
     this.registerProvider(fire);
     this.registerProvider(seismic);
     this.registerProvider(transport);
+    this.registerProvider(sanbi);
+    this.registerProvider(csg);
+    this.registerProvider(ngi);
+    this.registerProvider(sansa);
   }
 
   public registerProvider(provider: GeospatialDataProvider): void {
@@ -149,6 +161,22 @@ export class GeospatialProviderRegistry {
 
   public getTransportProvider(): OsmTransportProvider | undefined {
     return this.providers.get('osm-transport-provider') as OsmTransportProvider | undefined;
+  }
+
+  public getSanbiProvider(): SanbiProvider | undefined {
+    return this.providers.get(SANBI_PROVIDER_ID) as SanbiProvider | undefined;
+  }
+
+  public getCsgProvider(): CsgProvider | undefined {
+    return this.providers.get(CSG_PROVIDER_ID) as CsgProvider | undefined;
+  }
+
+  public getNgiProvider(): NgiProvider | undefined {
+    return this.providers.get(NGI_PROVIDER_ID) as NgiProvider | undefined;
+  }
+
+  public getSansaProvider(): SansaProvider | undefined {
+    return this.providers.get(SANSA_PROVIDER_ID) as SansaProvider | undefined;
   }
 
   /**

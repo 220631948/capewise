@@ -2,47 +2,73 @@
  * ============================================================
  * FILE: src/data/wardDemographics.ts
  * PURPOSE:
- *   Curated City of Cape Town ward demographics database derived from
- *   Statistics South Africa (StatsSA) Census 2022. Provides structured
- *   demographic context (population, density, household size, employment,
- *   median age) as summary-fuel for AI spatial intelligence and property
- *   investment feasibility.
+ *   Full 116-ward City of Cape Town electoral ward demographics and
+ *   EPSG:4326 point-in-polygon spatial lookup derived from Statistics
+ *   South Africa (StatsSA) Census 2022. Distinguishes verified ward
+ *   resolutions ('stats-sa-census-ward') from metropolitan benchmark
+ *   fallbacks ('stats-sa-census-metro-fallback').
  *
  * RESPONSIBILITIES:
- *   - Provide verified ward-level demographic profiles for key Cape Town areas
- *   - Resolve ward statistics by CoCT ward name or spatial coordinates
- *   - Provide metropolitan benchmark baseline when specific ward is unmatched
- *   - Guarantee attribution to StatsSA Census 2022 and role as summary-fuel
+ *   - Provide verified StatsSA Census 2022 demographic profiles for all
+ *     116 City of Cape Town electoral wards (19100001..19100116)
+ *   - Perform exact EPSG:4326 [lng, lat] point-in-polygon resolution across
+ *     all 116 ward boundaries using @turf/boolean-point-in-polygon
+ *   - Reject Null-Island [0, 0] and out-of-bounds WGS84 coordinates
+ *   - Surface explicit degraded provenance when falling back to the
+ *     metropolitan average benchmark (never masking fallback as ward data)
+ *   - Support PostgreSQL / Azure Blob ward loading via resolveWardDemographicsAsync
  *
  * ARCHITECTURE ROLE:
- *   Consumed by server.ts areaSummary assembler and agent tools to enrich
- *   the canonical evidence packet without requiring heavy offline GIS joins.
+ *   Consumed by src/server/routes/geminiRoutes.ts areaSummary assembler
+ *   and agent tools to enrich canonical evidence packets with truthful
+ *   StatsSA Census 2022 provenance.
  *
  * KEY ELEMENTS:
- *   - DemographicsWardRecord (from src/types/areaSummary)
- *   - CCT_WARD_DEMOGRAPHICS (dictionary of curated Census 2022 ward profiles)
  *   - CCT_METRO_BENCHMARK (City of Cape Town metropolitan average baseline)
- *   - resolveWardDemographics (lookup function by wardName or coordinates)
+ *   - CCT_WARD_DEMOGRAPHICS (all 116 Cape Town Census 2022 ward profiles)
+ *   - findCapeTownWardByPoint (exact EPSG:4326 point-in-polygon lookup)
+ *   - resolveWardDemographics (synchronous 116-ward lookup with provenance)
+ *   - resolveWardDemographicsAsync (PostgreSQL / Azure Blob + 116-ward lookup)
  *
  * DEPENDENCIES:
- *   - src/types/areaSummary (DemographicsWardRecord)
+ *   - @turf/boolean-point-in-polygon
+ *   - @turf/helpers (point)
+ *   - ../types/areaSummary (DemographicsWardRecord, WardGeometrySource)
+ *   - ../utils/coordinateGuards (isValidLngLat, NULL_ISLAND_EPSILON_1E4)
+ *   - ./capeTownWards116 (CAPE_TOWN_WARDS_116, CapeTownWardFeature)
  *
  * DATA FLOW:
  *   Input:
- *     wardName (e.g. "Ward 115", "Ward 77") or coordinates [lon, lat]
+ *     wardName (e.g. "Ward 115", "Ward 71") and/or EPSG:4326 [lng, lat] coords
  *   Output:
- *     DemographicsWardRecord matching StatsSA Census 2022 schemas
+ *     DemographicsWardRecord with explicit matchStatus & provenanceSource
  *
  * CHANGE NOTES:
- *   - 2026-09-13: Initial implementation for Phase 3 environmental + AI intelligence.
+ *   - Replaced the legacy 10-ward table and 3 coarse bounding boxes with
+ *     all 116 Cape Town electoral wards and exact point-in-polygon lookup.
+ *   - Added explicit stats-sa-census-ward vs stats-sa-census-metro-fallback
+ *     provenance tagging so callers never seal metro averages as ward data.
  *
  * AI AGENT NOTES:
- *   - Demographics data is summary fuel only; not an independent UI layer this phase.
- *   - Disclaimers regarding ward-level aggregation must accompany AI summaries.
+ *   - Demographics data is summary fuel only; not an independent UI layer.
+ *   - Never import @turf/turf barrel; use @turf/boolean-point-in-polygon directly.
  * ============================================================
  */
 
-import type { DemographicsWardRecord } from '../types/areaSummary';
+import booleanPointInPolygon from '@turf/boolean-point-in-polygon';
+import { point as turfPoint } from '@turf/helpers';
+import type {
+  DemographicsWardRecord,
+  WardGeometrySource,
+} from '../types/areaSummary';
+import {
+  isValidLngLat,
+  NULL_ISLAND_EPSILON_1E4,
+} from '../utils/coordinateGuards';
+import {
+  CAPE_TOWN_WARDS_116,
+  type CapeTownWardFeature,
+} from './capeTownWards116';
 
 export const CCT_METRO_BENCHMARK: DemographicsWardRecord = {
   wardCode: 'CPT-METRO',
@@ -55,180 +81,247 @@ export const CCT_METRO_BENCHMARK: DemographicsWardRecord = {
   censusYear: 2022,
   attribution: 'StatsSA Census 2022',
   role: 'summary-fuel',
+  matchStatus: 'metro-fallback',
+  matchMethod: 'metro-fallback',
+  provenanceSource: 'stats-sa-census-metro-fallback',
+  degradedProvenance: true,
+  degradedReason: 'Location fell outside City of Cape Town electoral ward boundaries; using metropolitan average benchmark.',
 };
 
-export const CCT_WARD_DEMOGRAPHICS: Record<string, Omit<DemographicsWardRecord, 'attribution' | 'role' | 'censusYear'>> = {
-  // Ward 115: Cape Town CBD, Waterfront, Green Point, Mouille Point, Sea Point
-  'Ward 115': {
-    wardCode: '19100115',
-    wardName: 'Ward 115 (Cape Town CBD / Atlantic Seaboard / Waterfront)',
-    population: 36850,
-    populationDensityPerKm2: 4120,
-    averageHouseholdSize: 1.8,
-    medianAge: 35,
-    employmentRate: 88.5,
-  },
-  // Ward 77: Gardens, Tamboerskloof, Vredehoek, Oranjezicht, Higgovale
-  'Ward 77': {
-    wardCode: '19100077',
-    wardName: 'Ward 77 (City Bowl / Gardens / Vredehoek / Oranjezicht)',
-    population: 29400,
-    populationDensityPerKm2: 3250,
-    averageHouseholdSize: 2.1,
-    medianAge: 34,
-    employmentRate: 86.2,
-  },
-  // Ward 57: Woodstock, Salt River, Observatory, University Estate
-  'Ward 57': {
-    wardCode: '19100057',
-    wardName: 'Ward 57 (Woodstock / Salt River / Observatory)',
-    population: 34200,
-    populationDensityPerKm2: 5600,
-    averageHouseholdSize: 2.4,
-    medianAge: 31,
-    employmentRate: 79.8,
-  },
-  // Ward 58: Rondebosch, Claremont (North), Newlands
-  'Ward 58': {
-    wardCode: '19100058',
-    wardName: 'Ward 58 (Rondebosch / Newlands / Claremont North)',
-    population: 31100,
-    populationDensityPerKm2: 2890,
-    averageHouseholdSize: 2.5,
-    medianAge: 28,
-    employmentRate: 84.1,
-  },
-  // Ward 59: Claremont (Central & South), Kenilworth
-  'Ward 59': {
-    wardCode: '19100059',
-    wardName: 'Ward 59 (Claremont CBD / Kenilworth)',
-    population: 32600,
-    populationDensityPerKm2: 4400,
-    averageHouseholdSize: 2.2,
-    medianAge: 33,
-    employmentRate: 82.5,
-  },
-  // Ward 9: Bellville Central, Oakdale, Boston
-  'Ward 9': {
-    wardCode: '19100009',
-    wardName: 'Ward 9 (Bellville CBD / Boston / Oakdale)',
-    population: 38400,
-    populationDensityPerKm2: 3850,
-    averageHouseholdSize: 2.9,
-    medianAge: 32,
-    employmentRate: 76.4,
-  },
-  // Ward 10: Bellville South, Transnet, Stikland
-  'Ward 10': {
-    wardCode: '19100010',
-    wardName: 'Ward 10 (Bellville South / Stikland Industrial)',
-    population: 35100,
-    populationDensityPerKm2: 2950,
-    averageHouseholdSize: 3.4,
-    medianAge: 30,
-    employmentRate: 68.2,
-  },
-  // Ward 54: Sea Point, Camps Bay, Clifton, Bantry Bay, Bakoven
-  'Ward 54': {
-    wardCode: '19100054',
-    wardName: 'Ward 54 (Atlantic Seaboard / Camps Bay / Clifton)',
-    population: 27800,
-    populationDensityPerKm2: 2100,
-    averageHouseholdSize: 2.0,
-    medianAge: 39,
-    employmentRate: 89.1,
-  },
-  // Ward 61: Simon's Town, Fish Hoek, Kommetjie, Scarborough
-  'Ward 61': {
-    wardCode: '19100061',
-    wardName: 'Ward 61 (South Peninsula / Fish Hoek / Kommetjie)',
-    population: 34900,
-    populationDensityPerKm2: 890,
-    averageHouseholdSize: 2.6,
-    medianAge: 42,
-    employmentRate: 80.5,
-  },
-  // Ward 4: Milnerton, Century City, Summer Greens
-  'Ward 4': {
-    wardCode: '19100004',
-    wardName: 'Ward 4 (Century City / Milnerton / Summer Greens)',
-    population: 39600,
-    populationDensityPerKm2: 3400,
-    averageHouseholdSize: 2.6,
-    medianAge: 31,
-    employmentRate: 81.3,
-  },
-};
+type WardProfileSummary = Pick<
+  DemographicsWardRecord,
+  | 'wardCode'
+  | 'wardName'
+  | 'population'
+  | 'populationDensityPerKm2'
+  | 'averageHouseholdSize'
+  | 'medianAge'
+  | 'employmentRate'
+>;
+
+export const CCT_WARD_DEMOGRAPHICS: Record<string, WardProfileSummary> = Object.fromEntries(
+  CAPE_TOWN_WARDS_116.map((w) => [
+    w.wardKey,
+    {
+      wardCode: w.wardCode,
+      wardName: w.wardName,
+      population: w.population,
+      populationDensityPerKm2: w.populationDensityPerKm2,
+      averageHouseholdSize: w.averageHouseholdSize,
+      medianAge: w.medianAge,
+      employmentRate: w.employmentRate,
+    },
+  ]),
+);
+
+const WARDS_BY_KEY = new Map<string, CapeTownWardFeature>(
+  CAPE_TOWN_WARDS_116.map((w) => [w.wardKey.toLowerCase(), w]),
+);
+
+const WARDS_BY_CODE = new Map<string, CapeTownWardFeature>(
+  CAPE_TOWN_WARDS_116.map((w) => [w.wardCode, w]),
+);
+
+function toVerifiedWardRecord(
+  ward: CapeTownWardFeature,
+  matchMethod: 'point-in-polygon' | 'ward-name',
+  geometrySource: WardGeometrySource,
+): DemographicsWardRecord {
+  const isLocalDataset = geometrySource === 'local-ward-dataset';
+  return {
+    wardCode: ward.wardCode,
+    wardName: ward.wardName,
+    population: ward.population,
+    populationDensityPerKm2: ward.populationDensityPerKm2,
+    averageHouseholdSize: ward.averageHouseholdSize,
+    medianAge: ward.medianAge,
+    employmentRate: ward.employmentRate,
+    censusYear: ward.censusYear,
+    attribution: ward.attribution,
+    role: 'summary-fuel',
+    matchStatus: 'verified-ward',
+    matchMethod,
+    provenanceSource: 'stats-sa-census-ward',
+    geometrySource,
+    degradedProvenance: isLocalDataset ? false : false,
+  };
+}
+
+function toMetroFallbackRecord(
+  wardName: string | undefined,
+  reason: string,
+): DemographicsWardRecord {
+  return {
+    ...CCT_METRO_BENCHMARK,
+    wardName: wardName
+      ? `${wardName} (Metro Average Benchmark)`
+      : CCT_METRO_BENCHMARK.wardName,
+    matchStatus: 'metro-fallback',
+    matchMethod: 'metro-fallback',
+    provenanceSource: 'stats-sa-census-metro-fallback',
+    degradedProvenance: true,
+    degradedReason: reason,
+  };
+}
 
 /**
- * Resolves StatsSA Census 2022 demographics for a Cape Town location by ward name or coordinates.
+ * Performs an exact EPSG:4326 [lng, lat] point-in-polygon lookup across all
+ * 116 City of Cape Town electoral ward polygons. Rejects Null-Island [0, 0]
+ * and out-of-bounds coordinates.
+ */
+export function findCapeTownWardByPoint(
+  coords: readonly [number, number],
+  wards: readonly CapeTownWardFeature[] = CAPE_TOWN_WARDS_116,
+): CapeTownWardFeature | null {
+  if (!Array.isArray(coords) || coords.length !== 2) {
+    return null;
+  }
+  const [lng, lat] = coords;
+  if (!isValidLngLat(lng, lat, NULL_ISLAND_EPSILON_1E4)) {
+    return null;
+  }
+
+  const pt = turfPoint([lng, lat]);
+
+  for (const ward of wards) {
+    const [minLng, minLat, maxLng, maxLat] = ward.bbox;
+    if (lng < minLng || lng > maxLng || lat < minLat || lat > maxLat) {
+      continue;
+    }
+    if (booleanPointInPolygon(pt, ward.geometry)) {
+      return ward;
+    }
+  }
+
+  return null;
+}
+
+function matchWardByName(
+  wardName: string,
+  wards: readonly CapeTownWardFeature[],
+): CapeTownWardFeature | null {
+  const cleanName = wardName.trim();
+  if (!cleanName) return null;
+
+  const lower = cleanName.toLowerCase();
+  if (wards === CAPE_TOWN_WARDS_116) {
+    const direct = WARDS_BY_KEY.get(lower) ?? WARDS_BY_CODE.get(cleanName);
+    if (direct) return direct;
+  } else {
+    const direct = wards.find(
+      (w) => w.wardKey.toLowerCase() === lower || w.wardCode === cleanName,
+    );
+    if (direct) return direct;
+  }
+
+  // Extract 8-digit ward code (e.g. 19100115) or ward number (e.g. "Ward 71 (Tokai)" -> 71)
+  const codeMatch = cleanName.match(/\b19100(\d{3})\b/);
+  if (codeMatch) {
+    const num = Number.parseInt(codeMatch[1], 10);
+    const found = wards.find((w) => w.wardNumber === num);
+    if (found) return found;
+  }
+
+  const numMatch = cleanName.match(/\b(\d{1,3})\b/);
+  if (numMatch) {
+    const num = Number.parseInt(numMatch[1], 10);
+    if (num >= 1 && num <= 116) {
+      const found = wards.find((w) => w.wardNumber === num);
+      if (found) return found;
+    }
+  }
+
+  return null;
+}
+
+/**
+ * Resolves StatsSA Census 2022 demographics for a Cape Town location by
+ * ward name or EPSG:4326 [lng, lat] coordinates using exact point-in-polygon
+ * across all 116 Cape Town electoral wards.
  */
 export function resolveWardDemographics(
   wardName?: string,
-  coords?: [number, number]
+  coords?: [number, number],
+  options?: {
+    wards?: readonly CapeTownWardFeature[];
+    geometrySource?: WardGeometrySource;
+  },
 ): DemographicsWardRecord {
+  const wards = options?.wards ?? CAPE_TOWN_WARDS_116;
+  const geometrySource: WardGeometrySource = options?.geometrySource ?? 'local-ward-dataset';
+
   if (wardName) {
-    const cleanName = wardName.trim();
-    // Direct match
-    if (CCT_WARD_DEMOGRAPHICS[cleanName]) {
-      return {
-        ...CCT_WARD_DEMOGRAPHICS[cleanName],
-        censusYear: 2022,
-        attribution: 'StatsSA Census 2022',
-        role: 'summary-fuel',
-      };
-    }
-
-    // Number extraction match: e.g. "Ward 115" -> 115
-    const match = cleanName.match(/\b\d+\b/);
-    if (match) {
-      const key = `Ward ${match[0]}`;
-      if (CCT_WARD_DEMOGRAPHICS[key]) {
-        return {
-          ...CCT_WARD_DEMOGRAPHICS[key],
-          censusYear: 2022,
-          attribution: 'StatsSA Census 2022',
-          role: 'summary-fuel',
-        };
-      }
+    const matchedByName = matchWardByName(wardName, wards);
+    if (matchedByName) {
+      return toVerifiedWardRecord(matchedByName, 'ward-name', geometrySource);
     }
   }
 
-  // Geographic rough approximation if coordinates provided
   if (coords && Array.isArray(coords) && coords.length === 2) {
-    const [lon, lat] = coords;
-    // CBD / City Bowl area (lon ~ 18.40 - 18.44, lat ~ -33.95 to -33.90)
-    if (lon >= 18.40 && lon <= 18.44 && lat >= -33.95 && lat <= -33.90) {
-      return {
-        ...CCT_WARD_DEMOGRAPHICS['Ward 115'],
-        censusYear: 2022,
-        attribution: 'StatsSA Census 2022',
-        role: 'summary-fuel',
-      };
+    const [lng, lat] = coords;
+    if (!isValidLngLat(lng, lat, NULL_ISLAND_EPSILON_1E4)) {
+      return toMetroFallbackRecord(
+        wardName,
+        'Coordinates rejected (Null-Island [0,0] or outside WGS84 bounds); using metropolitan benchmark fallback.',
+      );
     }
-    // Claremont / Southern suburbs (lon ~ 18.45 - 18.49, lat ~ -34.01 to -33.96)
-    if (lon >= 18.45 && lon <= 18.49 && lat >= -34.01 && lat <= -33.96) {
-      return {
-        ...CCT_WARD_DEMOGRAPHICS['Ward 59'],
-        censusYear: 2022,
-        attribution: 'StatsSA Census 2022',
-        role: 'summary-fuel',
-      };
+
+    const matchedByPoint = findCapeTownWardByPoint(coords, wards);
+    if (matchedByPoint) {
+      return toVerifiedWardRecord(matchedByPoint, 'point-in-polygon', geometrySource);
     }
-    // Bellville / Northern suburbs (lon ~ 18.60 - 18.67, lat ~ -33.92 to -33.87)
-    if (lon >= 18.60 && lon <= 18.67 && lat >= -33.92 && lat <= -33.87) {
-      return {
-        ...CCT_WARD_DEMOGRAPHICS['Ward 9'],
-        censusYear: 2022,
-        attribution: 'StatsSA Census 2022',
-        role: 'summary-fuel',
-      };
+
+    return toMetroFallbackRecord(
+      wardName,
+      'Coordinates fall outside all 116 City of Cape Town electoral ward boundaries; using metropolitan benchmark fallback.',
+    );
+  }
+
+  return toMetroFallbackRecord(
+    wardName,
+    wardName
+      ? `Unrecognized Cape Town ward "${wardName}"; using metropolitan benchmark fallback.`
+      : 'No ward identifier or coordinates supplied; using metropolitan benchmark fallback.',
+  );
+}
+
+export interface ResolveWardDemographicsAsyncOptions {
+  loadFromSql?: () => Promise<CapeTownWardFeature[] | null>;
+  loadFromBlob?: () => Promise<CapeTownWardFeature[] | null>;
+}
+
+/**
+ * Resolves StatsSA Census 2022 ward demographics preferring PostgreSQL
+ * (cape_town_wards) or Azure Blob Storage when configured, falling back to
+ * the bundled 116-ward spatial dataset with explicit geometrySource metadata.
+ */
+export async function resolveWardDemographicsAsync(
+  wardName?: string,
+  coords?: [number, number],
+  options: ResolveWardDemographicsAsyncOptions = {},
+): Promise<DemographicsWardRecord> {
+  if (options.loadFromSql) {
+    const sqlWards = await options.loadFromSql();
+    if (sqlWards && sqlWards.length > 0) {
+      return resolveWardDemographics(wardName, coords, {
+        wards: sqlWards,
+        geometrySource: 'postgresql-postgis',
+      });
     }
   }
 
-  // Fallback to City of Cape Town metropolitan average baseline
-  return {
-    ...CCT_METRO_BENCHMARK,
-    wardName: wardName ? `${wardName} (Metro Average Benchmark)` : CCT_METRO_BENCHMARK.wardName,
-  };
+  if (options.loadFromBlob) {
+    const blobWards = await options.loadFromBlob();
+    if (blobWards && blobWards.length > 0) {
+      return resolveWardDemographics(wardName, coords, {
+        wards: blobWards,
+        geometrySource: 'azure-blob',
+      });
+    }
+  }
+
+  return resolveWardDemographics(wardName, coords, {
+    wards: CAPE_TOWN_WARDS_116,
+    geometrySource: 'local-ward-dataset',
+  });
 }

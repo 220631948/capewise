@@ -68,6 +68,10 @@ export type ProvenanceType =
 export type GeospatialLayerSource =
   | 'cct_arcgis_hub'
   | 'western_cape_gov'
+  | 'sanbi_bgis'
+  | 'csg_cadastre'
+  | 'ngi_geospatial'
+  | 'sansa_eo'
   | 'google_earth_engine'
   | 'stac_sentinel'
   | 'open_geojson'

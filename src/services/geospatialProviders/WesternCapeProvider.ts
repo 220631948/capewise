@@ -61,6 +61,13 @@ import type { OpenDatasetItem } from '@/types/openData';
 import type { FeatureCollection } from 'geojson';
 import { filterDiscoveredLayers, findLayerMetadata } from './providerLayerHelpers';
 
+export const WCG_CADASTRE_MAPSERVER_URL =
+  'https://gis.westerncape.gov.za/server2/rest/services/SpatialDataWarehouse/SG_PlanningCadastre/MapServer';
+export const WCG_CADASTRE_LAYER_ID = 2;
+const WCG_HEALTH_TIMEOUT_MS = 8_000;
+const WCG_DEFAULT_FETCH_LIMIT = 1000;
+const WCG_PAGE_SIZE = 500;
+
 export class WesternCapeProvider implements GeospatialDataProvider {
   readonly id = 'western-cape-spatial-provider';
   readonly name = 'Western Cape Spatial Data Warehouse';
@@ -126,7 +133,7 @@ export class WesternCapeProvider implements GeospatialDataProvider {
       geometryKind: 'polygon',
       renderType: 'vector_geojson',
       metadata,
-      serviceUrl: 'https://gis.westerncape.gov.za/server/rest/services',
+      serviceUrl: `${WCG_CADASTRE_MAPSERVER_URL}/${WCG_CADASTRE_LAYER_ID}`,
       isConfigured: true,
       featureCountEstimate: '1,200,000 features',
       featured: false
@@ -174,9 +181,11 @@ export class WesternCapeProvider implements GeospatialDataProvider {
   async checkHealth(): Promise<ProviderHealthStatus> {
     const startTime = Date.now();
     try {
-      const testUrl = 'https://gis.westerncape.gov.za/server/rest/services?f=json';
+      const testUrl = `${WCG_CADASTRE_MAPSERVER_URL}?f=json`;
       const proxyUrl = `/api/proxy?url=${encodeURIComponent(testUrl)}`;
-      const res = await fetch(proxyUrl);
+      const res = await fetch(proxyUrl, {
+        signal: AbortSignal.timeout(WCG_HEALTH_TIMEOUT_MS),
+      });
       const latencyMs = Date.now() - startTime;
 
       if (!res.ok) {
@@ -188,9 +197,19 @@ export class WesternCapeProvider implements GeospatialDataProvider {
         };
       }
 
+      const payload = await res.json().catch(() => null);
+      if (payload && typeof payload === 'object' && 'error' in payload) {
+        return {
+          status: 'degraded',
+          message: 'Western Cape SG_PlanningCadastre MapServer returned an upstream error',
+          lastChecked: new Date().toISOString(),
+          latencyMs
+        };
+      }
+
       return {
         status: 'ready',
-        message: 'Western Cape Spatial Data Warehouse responsive',
+        message: 'Western Cape Spatial Data Warehouse (/server2/ SG_PlanningCadastre) responsive',
         lastChecked: new Date().toISOString(),
         latencyMs
       };
@@ -225,7 +244,8 @@ export class WesternCapeProvider implements GeospatialDataProvider {
     if (item) {
       const payload = await queryOpenDatasetGeoJson(item, {
         bbox: options?.bbox,
-        limit: options?.limit || 100,
+        limit: options?.limit ?? WCG_DEFAULT_FETCH_LIMIT,
+        pageSize: WCG_PAGE_SIZE,
         where: options?.whereClause || '1=1'
       });
       return payload.featureCollection;
