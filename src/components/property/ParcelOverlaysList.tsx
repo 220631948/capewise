@@ -183,7 +183,7 @@ export const ParcelOverlaysList: React.FC<ParcelOverlaysListProps> = ({ parcel, 
     <div className={cn('space-y-2', className)} role="region" aria-label="Parcel overlays from registry">
       <p className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-widest text-surface-500">
         <Layers className="h-3 w-3" aria-hidden /> Relevant overlays · MAP_LAYER_REGISTRY
-        <span className="ml-1 rounded-full border border-border-default bg-elevated px-1.5 py-0.5 text-[9px] font-mono">~{MAP_LAYER_REGISTRY.length} layers</span>
+        <span className="ml-1 rounded-full border border-border-default bg-elevated px-1.5 py-0.5 text-caption font-mono">~{MAP_LAYER_REGISTRY.length} layers</span>
       </p>
       <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
         {overlays.map(o => (
@@ -192,7 +192,7 @@ export const ParcelOverlaysList: React.FC<ParcelOverlaysListProps> = ({ parcel, 
               {o.label}
               <span
                 className={cn(
-                  'ml-1 inline-flex items-center gap-1 rounded-full border px-1.5 py-0 text-[9px] font-bold',
+                  'ml-1 inline-flex items-center gap-1 rounded-full border px-1.5 py-0 text-caption font-bold',
                   o.isLive
                     ? 'border-state-success/20 bg-state-success/10 text-state-success'
                     : 'border-state-warning/30 bg-state-warning/10 text-state-warning'
