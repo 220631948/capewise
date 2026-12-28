@@ -55,6 +55,7 @@ import {
 
 // Fields that must never be sent to LLMs (POPIA / tenant isolation)
 const SCRUB_KEYS = new Set<string>(POPIA_SCRUB_KEYS);
+const UNSAFE_PROPERTY_KEYS = new Set<string>(['__proto__', 'constructor', 'prototype']);
 
 function scrubObjectInternal<T>(obj: T, seen: WeakSet<object>): T {
   if (obj === null || obj === undefined) {
@@ -87,17 +88,21 @@ function scrubObjectInternal<T>(obj: T, seen: WeakSet<object>): T {
   }
 
   const record = obj as Record<string, unknown>;
-  for (const key of Object.keys(record)) {
+  const scrubbedEntries: Array<[string, string]> = [];
+  for (const [key, value] of Object.entries(record)) {
+    if (UNSAFE_PROPERTY_KEYS.has(key)) {
+      continue;
+    }
     if (SCRUB_KEYS.has(key)) {
       delete record[key];
-    } else {
-      const value = record[key];
-      if (typeof value === 'string') {
-        record[key] = scrubPopiaText(value, SERVER_POPIA_PROFILE);
-      } else if (value && typeof value === 'object') {
-        scrubObjectInternal(value, seen);
-      }
+    } else if (typeof value === 'string') {
+      scrubbedEntries.push([key, scrubPopiaText(value, SERVER_POPIA_PROFILE)]);
+    } else if (value && typeof value === 'object') {
+      scrubObjectInternal(value, seen);
     }
+  }
+  if (scrubbedEntries.length > 0) {
+    Object.assign(record, Object.fromEntries(scrubbedEntries));
   }
 
   return obj;
@@ -122,8 +127,8 @@ export function createPopiaScrubMiddleware(
 ): RequestHandler {
   return (req, res, next) => {
     try {
-      if (req.body !== undefined && req.body !== null) {
-        req.body = scrubber(req.body);
+      if (req.body !== undefined && req.body !== null && typeof req.body === 'object') {
+        scrubber(req.body);
       }
       next();
     } catch {

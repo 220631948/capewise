@@ -1741,7 +1741,7 @@ async function startServer() {
 
   app.post('/api/gemini', geminiLimiter, scrubAiRequestBody, createGeminiHandler(geminiRouteDeps));
 
-  app.post('/api/spatial-analyze', requireAuth(), scrubAiRequestBody, createSpatialAnalyzeHandler(geminiRouteDeps));
+  app.post('/api/spatial-analyze', geminiLimiter, requireAuth(), scrubAiRequestBody, createSpatialAnalyzeHandler(geminiRouteDeps));
 
   // Google Maps Platform Proxies limits
   const mapsLimiter = rateLimit({

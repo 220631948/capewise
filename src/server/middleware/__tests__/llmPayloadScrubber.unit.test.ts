@@ -218,7 +218,7 @@ describe('All six previously bypassed AI paths enforce POPIA scrubbing', () => {
   it('server.ts mounts scrubAiRequestBody on all AI routes and scrubs /api/gisAgent prompt', () => {
     const serverSrc = readRepoFile('server.ts');
     assert.match(serverSrc, /app\.post\(\s*'\/api\/gemini',\s*geminiLimiter,\s*scrubAiRequestBody,/);
-    assert.match(serverSrc, /app\.post\(\s*'\/api\/spatial-analyze',\s*requireAuth\(\),\s*scrubAiRequestBody,/);
+    assert.match(serverSrc, /app\.post\(\s*'\/api\/spatial-analyze',\s*geminiLimiter,\s*requireAuth\(\),\s*scrubAiRequestBody,/);
     assert.match(serverSrc, /app\.post\(\s*'\/api\/gisAgent',\s*mapsLimiter,\s*requireAuth\(\),\s*scrubAiRequestBody,/);
     assert.match(serverSrc, /app\.post\(\s*'\/api\/agent\/run',\s*geminiLimiter,\s*requireAuth\(\),\s*scrubAiRequestBody,/);
     assert.match(serverSrc, /app\.post\(\s*'\/api\/agent\/stream',\s*geminiLimiter,\s*requireAuth\(\),\s*scrubAiRequestBody,/);
@@ -310,7 +310,7 @@ describe('All six previously bypassed AI paths enforce POPIA scrubbing', () => {
       json() { return res; },
     } as unknown as Response;
 
-    await handler(req, res, () => undefined);
+    await (handler as (req: Request, res: Response) => unknown)(req, res);
 
     assert.equal(statusCode, 200);
     assert.ok(!capturedPrompt.includes('owner@example.co.za'));
