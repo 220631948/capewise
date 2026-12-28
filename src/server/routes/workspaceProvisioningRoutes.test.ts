@@ -848,7 +848,10 @@ test('provisions a missing organization workspace with PLAN_CATALOG.free.maxUser
   };
   const { res, getStatus, getBody } = createMockRes();
 
-  await handler(req as unknown as AuthedRequest, res, () => {});
+  await (handler as unknown as (req: AuthedRequest, res: Response) => Promise<unknown>)(
+    req as unknown as AuthedRequest,
+    res,
+  );
 
   assert.equal(getStatus(), 200);
   assert.equal(getBody().workspaceType, 'organization');
