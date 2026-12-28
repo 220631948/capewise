@@ -32,6 +32,9 @@ function setupJsdom() {
     EventTarget: g.EventTarget,
     MutationObserver: g.MutationObserver,
     ResizeObserver: g.ResizeObserver,
+    getComputedStyle: g.getComputedStyle,
+    NodeFilter: g.NodeFilter,
+    SVGElement: g.SVGElement,
     IS_REACT_ACT_ENVIRONMENT: g.IS_REACT_ACT_ENVIRONMENT,
   };
 
@@ -49,6 +52,9 @@ function setupJsdom() {
     unobserve() {}
     disconnect() {}
   };
+  g.getComputedStyle = dom.window.getComputedStyle.bind(dom.window);
+  g.NodeFilter = dom.window.NodeFilter;
+  g.SVGElement = dom.window.SVGElement;
   g.IS_REACT_ACT_ENVIRONMENT = true;
 
   return {

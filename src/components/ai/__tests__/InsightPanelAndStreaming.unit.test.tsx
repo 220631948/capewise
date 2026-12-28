@@ -53,6 +53,9 @@ function setupDom() {
   const prevEventTarget = globalThis.EventTarget;
   const prevMutationObserver = globalThis.MutationObserver;
   const prevResizeObserver = (globalThis as unknown as Record<string, unknown>).ResizeObserver;
+  const prevGetComputedStyle = (globalThis as unknown as Record<string, unknown>).getComputedStyle;
+  const prevNodeFilter = (globalThis as unknown as Record<string, unknown>).NodeFilter;
+  const prevSVGElement = (globalThis as unknown as Record<string, unknown>).SVGElement;
 
   (globalThis as unknown as Record<string, unknown>).window = dom.window;
   (globalThis as unknown as Record<string, unknown>).document = dom.window.document;
@@ -68,6 +71,9 @@ function setupDom() {
     unobserve() {}
     disconnect() {}
   };
+  (globalThis as unknown as Record<string, unknown>).getComputedStyle = dom.window.getComputedStyle.bind(dom.window);
+  (globalThis as unknown as Record<string, unknown>).NodeFilter = dom.window.NodeFilter;
+  (globalThis as unknown as Record<string, unknown>).SVGElement = dom.window.SVGElement;
   (globalThis as unknown as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
 
   return {
@@ -84,6 +90,10 @@ function setupDom() {
       (globalThis as unknown as Record<string, unknown>).EventTarget = prevEventTarget;
       (globalThis as unknown as Record<string, unknown>).MutationObserver = prevMutationObserver;
       (globalThis as unknown as Record<string, unknown>).ResizeObserver = prevResizeObserver;
+      (globalThis as unknown as Record<string, unknown>).getComputedStyle = prevGetComputedStyle;
+      (globalThis as unknown as Record<string, unknown>).NodeFilter = prevNodeFilter;
+      (globalThis as unknown as Record<string, unknown>).SVGElement = prevSVGElement;
+      dom.window.close();
     },
   };
 }
