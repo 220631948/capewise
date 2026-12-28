@@ -68,6 +68,7 @@ import {
   Menu,
 } from 'lucide-react';
 import { useTheme } from '@/contexts/ThemeContext';
+import { buildMap3DStyle } from './map/mapThemeSync';
 import { isWebGL2Available } from '@/utils/webgl';
 import { useProfile } from '@/contexts/useProfile';
 import { SpatialDiagnosticsOverlay } from '@/components/map/SpatialDiagnosticsOverlay';
@@ -159,7 +160,8 @@ export const Map3DPage: React.FC = () => {
   useRouteMeta({ title: '3D Map Explorer — CapeWise GIS' });
   const { activeProject } = useWorkspace();
   const [webglAvailable] = useState(() => isWebGL2Available());
-  const { isMapFullscreen, setIsMapFullscreen } = useTheme();
+  const { isMapFullscreen, setIsMapFullscreen, resolvedTheme } = useTheme();
+  const isDarkTheme = resolvedTheme === 'dark';
   const { isMotionReduced } = useMotionPreference();
   const { isSuperAdmin, browseMode, setBrowseMode } = useProfile();
 
@@ -202,47 +204,8 @@ export const Map3DPage: React.FC = () => {
   }, [updateHotspotOverflow, isSuperAdmin, browseMode]);
 
   const mapStyle = useMemo(
-    () => ({
-      version: 8 as const,
-      sources: {
-        'esri-satellite': {
-          type: 'raster' as const,
-          tiles: [
-            'https://services.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'
-          ],
-          tileSize: 256,
-          attribution: '© Esri, Maxar, Earthstar Geographics'
-        },
-        'carto-labels': {
-          type: 'raster' as const,
-          tiles: [
-            'https://services.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}'
-          ],
-          tileSize: 256
-        }
-      },
-      layers: [
-        {
-          id: 'esri-satellite-layer',
-          type: 'raster' as const,
-          source: 'esri-satellite',
-          minzoom: 0,
-          maxzoom: 22
-        },
-        ...(mapMode === 'HYBRID'
-          ? [
-              {
-                id: 'carto-labels-layer',
-                type: 'raster' as const,
-                source: 'carto-labels',
-                minzoom: 0,
-                maxzoom: 22
-              }
-            ]
-          : [])
-      ]
-    }),
-    [mapMode]
+    () => buildMap3DStyle(mapMode, isDarkTheme),
+    [mapMode, isDarkTheme]
   );
 
   const openWorkspaceMenu = () => {

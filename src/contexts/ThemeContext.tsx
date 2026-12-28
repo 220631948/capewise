@@ -44,6 +44,8 @@
  *     localStorage read/write is try/catch-guarded to match the pre-paint script.
  *   - 2026-09-07: Added live prefers-color-scheme media listener for reactive
  *     OS theme changes when set to 'system'.
+ *   - 2026-12-27: Exposed `resolvedTheme` ('light' | 'dark') and `resolveActiveTheme`
+ *     so 2D/3D map pages react reliably to light, dark, and 'system' modes.
  *   - 2026-12-24: Memoized setTheme, setIsMapFullscreen, and provider value
  *     (reading authUser via ref) so AuthContext updates do not re-render
  *     theme consumers when theme and isMapFullscreen are unchanged.
@@ -57,6 +59,21 @@ import { AuthContext } from '@/contexts/AuthContext';
 import { loadFirebaseModule, loadFirestore, loadSafeFirestore } from '@/lib/firebaseLazy';
 import { useAppStore, type Theme } from '@/store/appStore';
 
+export type ResolvedTheme = 'light' | 'dark';
+
+export function resolveActiveTheme(theme: Theme, prefersDark: boolean): ResolvedTheme {
+  if (theme === 'dark') return 'dark';
+  if (theme === 'light') return 'light';
+  return prefersDark ? 'dark' : 'light';
+}
+
+function getSystemPrefersDark(): boolean {
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
+    return false;
+  }
+  return window.matchMedia('(prefers-color-scheme: dark)').matches;
+}
+
 type ThemeProviderProps = {
   children: React.ReactNode;
   defaultTheme?: Theme;
@@ -65,6 +82,7 @@ type ThemeProviderProps = {
 
 type ThemeProviderState = {
   theme: Theme;
+  resolvedTheme: ResolvedTheme;
   setTheme: (theme: Theme) => void;
   isMapFullscreen: boolean;
   setIsMapFullscreen: (val: boolean) => void;
@@ -72,6 +90,7 @@ type ThemeProviderState = {
 
 const initialState: ThemeProviderState = {
   theme: 'system',
+  resolvedTheme: 'light',
   setTheme: () => null,
   isMapFullscreen: false,
   setIsMapFullscreen: () => null,
@@ -96,6 +115,9 @@ export function ThemeProvider({
       return defaultTheme;
     }
   });
+  const [resolvedTheme, setResolvedTheme] = useState<ResolvedTheme>(() =>
+    resolveActiveTheme(theme, getSystemPrefersDark())
+  );
   const [isMapFullscreen, setIsMapFullscreenState] = useState(false);
 
   // The auth sync must NOT re-run on every toggle, so the comparison reads
@@ -146,17 +168,24 @@ export function ThemeProvider({
 
     let mediaQuery: MediaQueryList | null = null;
     const applySystemTheme = () => {
-      if (!mediaQuery) return;
+      const nextResolved = resolveActiveTheme('system', Boolean(mediaQuery?.matches));
       root.classList.remove('light', 'dark');
-      root.classList.add(mediaQuery.matches ? 'dark' : 'light');
+      root.classList.add(nextResolved);
+      setResolvedTheme(nextResolved);
     };
 
     if (theme === 'system') {
-      mediaQuery = window.matchMedia('(prefers-color-scheme: dark)');
-      applySystemTheme();
-      mediaQuery.addEventListener('change', applySystemTheme);
+      if (typeof window.matchMedia === 'function') {
+        mediaQuery = window.matchMedia('(prefers-color-scheme: dark)');
+        applySystemTheme();
+        mediaQuery.addEventListener('change', applySystemTheme);
+      } else {
+        root.classList.add('light');
+        setResolvedTheme('light');
+      }
     } else {
       root.classList.add(theme);
+      setResolvedTheme(theme);
     }
 
     // Sync with Zustand store — in EVERY branch. This used to sit after an early
@@ -211,11 +240,12 @@ export function ThemeProvider({
   const value = useMemo<ThemeProviderState>(
     () => ({
       theme,
+      resolvedTheme,
       setTheme,
       isMapFullscreen,
       setIsMapFullscreen,
     }),
-    [theme, setTheme, isMapFullscreen, setIsMapFullscreen]
+    [theme, resolvedTheme, setTheme, isMapFullscreen, setIsMapFullscreen]
   );
 
   return (

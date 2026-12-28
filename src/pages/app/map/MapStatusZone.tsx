@@ -40,6 +40,8 @@
  *   Output: Camera resets, style toggles, layer attribution removals
  *
  * CHANGE NOTES:
+ *   - 2026-12-27: Forward `isDarkSurface` to OverviewMiniMap so dark basemaps
+ *     and dark-intelligence map themes both select dark overview tiles.
  *    - 2026-11-29 (unslop pass 8): bearing caption moved to sentence case with normal
  *     tracking at 11px (L10). Top-left, mini-map and control-stack wrappers
  *     transition left / right rather than transition-all (L17). The Google Live
@@ -103,6 +105,7 @@ export interface MapStatusZoneProps {
   onUpdateInjectedLayerOpacity: (id: string, opacity: number) => void;
   viewportBBox: [number, number, number, number] | null;
   mapTheme: string;
+  isDarkSurface?: boolean;
   getMapStyle: (theme: string) => any;
   handleMiniMapClick: (lng: number, lat: number) => void;
   isMapReady: boolean;
@@ -138,6 +141,7 @@ export const MapStatusZone: React.FC<MapStatusZoneProps> = ({
   onUpdateInjectedLayerOpacity,
   viewportBBox,
   mapTheme,
+  isDarkSurface,
   getMapStyle,
   handleMiniMapClick,
   isMapReady,
@@ -287,6 +291,7 @@ export const MapStatusZone: React.FC<MapStatusZoneProps> = ({
                 mainViewState={viewState}
                 viewportBBox={viewportBBox}
                 mapTheme={mapTheme}
+                isDarkSurface={isDarkSurface ?? (mapTheme === 'dark-intelligence' || currentBaseMap === 'dark')}
                 getMapStyle={getMapStyle}
                 onMiniMapClick={handleMiniMapClick}
               />
