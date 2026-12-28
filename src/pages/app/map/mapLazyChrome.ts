@@ -8,7 +8,7 @@
  *   the deferred-chunk inventory is readable in one place.
  *
  * RESPONSIBILITIES:
- *   - One lazy() boundary per deferred map surface (43 components: 41 active +
+ *   - One lazy() boundary per deferred map surface (42 components: 40 active +
  *     2 temporarily retained for Stage 2 test/fixture retirement)
  *   - deferredMapChrome: the four PERF-005 chrome overlays, exported as the
  *     observable seam for src/pages/app/__tests__/MapPageEagerImports.test.tsx
@@ -19,7 +19,7 @@
  *   MapPage is unchanged.
  *
  * KEY ELEMENTS:
- *   - 43 export const <Name> = lazy(() => import(...))
+ *   - 42 export const <Name> = lazy(() => import(...))
  *   - deferredMapChrome { MapLegend, ParcelHoverTooltip, SpatialDiagnosticsOverlay, MapRightRail }
  *
  * DEPENDENCIES:
@@ -30,6 +30,8 @@
  *   Input: none  Output: React.LazyExoticComponent per surface
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Retired PropertyComparisonModal lazy export as comparison
+ *     consolidated onto CompareTray (AppLayout) and /app/compare.
  *   - 2026-12-28 (Stage 1 cleanup): Removed 11 unused exports (DrawingStyleEditor,
  *     CoreMapViewer, LayerPanel, UnifiedMapControlStack, AnnotationEditor,
  *     ParametricBufferPanel, IntersectionResultsPanel, DrawToolbar, AnnotationCard,
@@ -74,7 +76,6 @@ export const SaveMapDialog = lazy(() => import("@/components/map/SaveMapDialog")
 export const GisAgentPanel = lazy(() => import("@/components/ai/GisAgentPanel").then(m => ({ default: m.GisAgentPanel })));
 export const OsintDrawer = lazy(() => import("@/components/map/OsintDrawer").then(m => ({ default: m.OsintDrawer })));
 export const OsintVerificationModal = lazy(() => import("@/components/map/OsintVerificationModal").then(m => ({ default: m.OsintVerificationModal })));
-export const PropertyComparisonModal = lazy(() => import("@/components/compare/PropertyComparisonModal").then(m => ({ default: m.PropertyComparisonModal })));
 export const ExportDataModal = lazy(() => import("@/components/map/ExportDataModal").then(m => ({ default: m.ExportDataModal })));
 export const PrintMapSheetModal = lazy(() => import("@/components/map/PrintMapSheetModal").then(m => ({ default: m.PrintMapSheetModal })));
 export const RatesCalculatorModal = lazy(() => import("@/components/rates/RatesCalculatorModal").then(m => ({ default: m.RatesCalculatorModal })));

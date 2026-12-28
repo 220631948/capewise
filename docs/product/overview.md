@@ -156,7 +156,7 @@ The application features public, authenticated, and role-gated routes, handled b
 -   **audit**: `AuditTrail`, `SuperAdminAuditDashboard`.
 -   **auth**: `DeveloperConsole`, `InviteTokenField`, `OnboardStepper`, `RBACGuard`, `SignOutButton`.
 -   **charts**: `PriceForecastChart`, `ValuationTrendChart`.
--   **compare**: `AIComparisonSummary`, `CompareTray`, `LiveCompareColumn`, `PropertyComparisonModal`.
+-   **compare**: `AIComparisonSummary`, `CompareTray`, `LiveCompareColumn`.
 -   **drawings**: `DrawingCard`, `EditDrawingDialog`, `SortableDrawingCard`.
 -   **env**: `ElevationPanel`, `SolarPotentialPanel`.
 -   **forecast**: `ForecastPanel`, `PriceForecastChart`.
