@@ -540,4 +540,43 @@ test('scrubLlmPayload, functions/src/popiaScrubber, and scrubObject strip protot
   assert.equal(Object.prototype.hasOwnProperty.call(scrubbed, 'prototype'), false);
   assert.equal(scrubbed.erf, '1042');
   assert.equal(scrubbed.note, 'Call [REDACTED_PHONE]');
+
+  // Cyclic and shared non-cyclic references terminate safely without losing shared data.
+  const shared = { suburb: 'Claremont', note: 'Email owner@example.co.za' };
+  const cyclic: Record<string, unknown> = { first: shared, second: shared };
+  cyclic.self = cyclic;
+  const scrubbedCyclic = scrubLlmPayload(cyclic) as Record<string, unknown>;
+  assert.deepEqual(scrubbedCyclic.first, { suburb: 'Claremont', note: 'Email [REDACTED_EMAIL]' });
+  assert.deepEqual(scrubbedCyclic.second, { suburb: 'Claremont', note: 'Email [REDACTED_EMAIL]' });
+  assert.equal(scrubbedCyclic.self, '[Circular]');
+});
+
+test('POPIA scrubber modules contain no dynamic property-write sinks (CodeQL remote-property-injection)', () => {
+  const scrubberPaths = [
+    'src/utils/popiaScrubber.ts',
+    'functions/src/popiaScrubber.ts',
+    'src/server/middleware/llmPayloadScrubber.ts',
+  ];
+
+  for (const relPath of scrubberPaths) {
+    const absPath = path.resolve(process.cwd(), relPath);
+    const source = fs.readFileSync(absPath, 'utf8');
+    // Strip block comments before checking executable code for dynamic property writes
+    const code = source.replace(/\/\*[\s\S]*?\*\//g, '');
+    assert.equal(
+      /\bObject\.defineProperty\s*\(/.test(code),
+      false,
+      `${relPath} must not use Object.defineProperty (CodeQL js/remote-property-injection sink)`,
+    );
+    assert.equal(
+      /\bdelete\s+[A-Za-z_$][\w$]*\s*\[/.test(code),
+      false,
+      `${relPath} must not use dynamic delete obj[key] (CodeQL js/remote-property-injection sink)`,
+    );
+    assert.equal(
+      /\bReflect\.(?:set|deleteProperty|defineProperty)\s*\(/.test(code),
+      false,
+      `${relPath} must not use Reflect dynamic property writes`,
+    );
+  }
 });

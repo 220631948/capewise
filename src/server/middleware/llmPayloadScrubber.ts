@@ -7,7 +7,7 @@
  *
  * RESPONSIBILITIES:
  *   - SCRUB_KEYS: the field names removed from any payload
- *   - scrubObject(): recursive, in-place scrubber for objects/arrays
+ *   - scrubObject(): recursive POPIA scrubber returning a sanitized clone
  *
  * ARCHITECTURE ROLE:
  *   A helper module, NOT a middleware. Enforcement is in the route handler
@@ -22,12 +22,13 @@
  *   - scrubObject
  *
  * DEPENDENCIES:
- *   - ../../utils/popiaScrubber.ts (SCRUB_KEYS, SERVER_POPIA_PROFILE, scrubPopiaText)
+ *   - ../../utils/popiaScrubber.ts (SCRUB_KEYS, SERVER_POPIA_PROFILE, scrubLlmPayload)
  *
  * DATA FLOW:
  *   Input: a payload object (req.body.payload, or a handler-built packet)
- *   Output: the same object with SCRUB_KEYS removed at every depth and all
- *           string leaves redacted with SERVER_POPIA_PROFILE
+ *   Output: a sanitized clone with SCRUB_KEYS and prototype-pollution keys
+ *           removed at every depth and all string leaves redacted with
+ *           SERVER_POPIA_PROFILE
  *
  * CHANGE NOTES:
  *   - 2026-11-13: Created as single source replacing ad-hoc scrubParcelData calls.
@@ -40,13 +41,14 @@
  *   - 2026-12-17: Header corrected. This module does not defend any route by itself.
  *   - 2026-12-28: Delegated SCRUB_KEYS to src/utils/popiaScrubber.ts and added
  *     recursive free-text POPIA scrubbing on all string leaves.
- *   - 2026-12-28: Hardened scrubObject() against prototype-pollution keys
- *     (__proto__, constructor, prototype) and replaced bracket writes with
- *     Object.defineProperty() to satisfy CodeQL remote-property-injection.
+ *   - 2026-12-28: Delegated scrubObject() directly to scrubLlmPayload() (built
+ *     via Object.fromEntries) to eliminate dynamic property delete/defineProperty
+ *     sinks flagged by CodeQL remote-property-injection.
  *
  * AI AGENT NOTES:
  *   - SCRUB_KEYS is owned canonically by src/utils/popiaScrubber.ts and shared
  *     with src/services/geminiService.ts:scrubParcelData so lists cannot drift.
+ *   - Never export scrubLlmPayload from this module (scripts/security-regression.test.ts).
  *   - Never log the scrubbed values.
  * ============================================================
  */
@@ -54,73 +56,16 @@
 import {
   SCRUB_KEYS,
   SERVER_POPIA_PROFILE,
-  scrubPopiaText,
+  scrubLlmPayload,
 } from '../../utils/popiaScrubber.ts';
 
-function scrubObjectInternal(obj: unknown, seen: WeakSet<object>): unknown {
-  if (obj === null || obj === undefined) {
-    return obj;
-  }
-
-  if (typeof obj === 'string') {
-    return scrubPopiaText(obj, SERVER_POPIA_PROFILE);
-  }
-
-  if (typeof obj !== 'object') {
-    return obj;
-  }
-
-  if (seen.has(obj)) {
-    return obj;
-  }
-  seen.add(obj);
-
-  if (Array.isArray(obj)) {
-    for (let i = 0; i < obj.length; i += 1) {
-      const item = obj[i];
-      if (typeof item === 'string') {
-        obj[i] = scrubPopiaText(item, SERVER_POPIA_PROFILE);
-      } else if (item && typeof item === 'object') {
-        scrubObjectInternal(item, seen);
-      }
-    }
-    return obj;
-  }
-
-  const record = obj as Record<string, unknown>;
-  for (const key of Object.keys(record)) {
-    if (
-      key === '__proto__' ||
-      key === 'constructor' ||
-      key === 'prototype' ||
-      SCRUB_KEYS.has(key)
-    ) {
-      delete record[key];
-    } else {
-      const value = record[key];
-      if (typeof value === 'string') {
-        Object.defineProperty(record, key, {
-          value: scrubPopiaText(value, SERVER_POPIA_PROFILE),
-          enumerable: true,
-          writable: true,
-          configurable: true,
-        });
-      } else if (value && typeof value === 'object') {
-        scrubObjectInternal(value, seen);
-      }
-    }
-  }
-
-  return obj;
-}
-
 /**
- * Recursively remove SCRUB_KEYS and redact POPIA identifiers in string leaves
- * across any object, array, or string. Mutates objects/arrays in place and
- * returns the sanitized value.
+ * Recursively remove SCRUB_KEYS and prototype-pollution keys, and redact POPIA
+ * identifiers in string leaves across any object, array, or string. Returns a
+ * sanitized clone without mutating via dynamic property writes.
  */
 export function scrubObject<T>(obj: T): T {
-  return scrubObjectInternal(obj, new WeakSet<object>()) as T;
+  return scrubLlmPayload(obj, SERVER_POPIA_PROFILE);
 }
 
 // Re-export canonical SCRUB_KEYS for testing/inspection

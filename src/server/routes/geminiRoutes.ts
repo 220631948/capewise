@@ -113,14 +113,16 @@ export function createGeminiHandler(deps: GeminiRouteDependencies): RequestHandl
   const resolveDb = () => (deps.getDb ? deps.getDb() : null);
   return async (req, res) => {
     const adminAuth = resolveAdminAuth();
-    const { action, payload } = req.body;
+    const { action } = req.body;
+    let { payload } = req.body;
     // VQ-001 / BL-01: authoritative server-side PII scrub. Runs BEFORE any
     // value from the request can reach the Gemini SDK, for every action
     // including the public parseQuery. Fail closed: if scrubbing throws we do
     // NOT forward the payload.
     if (payload && typeof payload === 'object') {
       try {
-        scrubObject(payload);
+        payload = scrubObject(payload);
+        req.body.payload = payload;
       } catch {
         return res.status(500).json({ error: 'Payload could not be sanitised; request rejected.' });
       }

@@ -42,8 +42,8 @@
  *     for all outbound LLM gateways; extended SA_PHONE_PATTERN to match
  *     space- and hyphen-formatted South African phone numbers.
  *   - 2026-12-28: Hardened scrubLlmPayload() against prototype-pollution keys
- *     (__proto__, constructor, prototype) and replaced bracket writes with
- *     Object.defineProperty() to satisfy CodeQL remote-property-injection.
+ *     (__proto__, constructor, prototype) and replaced dynamic property writes
+ *     with Object.fromEntries(entries) to satisfy CodeQL remote-property-injection.
  *
  * AI AGENT NOTES:
  *   - Keep this module strictly free of clsx, tailwind-merge, and Sentry SDK imports.
@@ -130,10 +130,16 @@ export function scrubPopiaText(
   return scrubbed;
 }
 
+const FORBIDDEN_OBJECT_KEYS: ReadonlySet<string> = new Set([
+  '__proto__',
+  'constructor',
+  'prototype',
+]);
+
 function scrubLlmPayloadInternal(
   value: unknown,
   profile: PopiaScrubOptions,
-  seen: WeakMap<object, unknown>
+  ancestors: WeakSet<object>
 ): unknown {
   if (value === null || value === undefined) {
     return value;
@@ -151,38 +157,27 @@ function scrubLlmPayloadInternal(
     return new Date(value.getTime());
   }
 
-  if (seen.has(value)) {
-    return seen.get(value);
+  if (ancestors.has(value)) {
+    return '[Circular]';
   }
+  ancestors.add(value);
 
-  if (Array.isArray(value)) {
-    const cleanedArray: unknown[] = [];
-    seen.set(value, cleanedArray);
-    for (const item of value) {
-      cleanedArray.push(scrubLlmPayloadInternal(item, profile, seen));
+  try {
+    if (Array.isArray(value)) {
+      return value.map((item) => scrubLlmPayloadInternal(item, profile, ancestors));
     }
-    return cleanedArray;
-  }
 
-  const cleanedObject: Record<string, unknown> = {};
-  seen.set(value, cleanedObject);
-  for (const [key, entryValue] of Object.entries(value as Record<string, unknown>)) {
-    if (
-      key === '__proto__' ||
-      key === 'constructor' ||
-      key === 'prototype' ||
-      SCRUB_KEYS.has(key)
-    ) {
-      continue;
+    const entries: Array<[string, unknown]> = [];
+    for (const [key, entryValue] of Object.entries(value as Record<string, unknown>)) {
+      if (FORBIDDEN_OBJECT_KEYS.has(key) || SCRUB_KEYS.has(key)) {
+        continue;
+      }
+      entries.push([key, scrubLlmPayloadInternal(entryValue, profile, ancestors)]);
     }
-    Object.defineProperty(cleanedObject, key, {
-      value: scrubLlmPayloadInternal(entryValue, profile, seen),
-      enumerable: true,
-      writable: true,
-      configurable: true,
-    });
+    return Object.fromEntries(entries);
+  } finally {
+    ancestors.delete(value);
   }
-  return cleanedObject;
 }
 
 /**
@@ -194,5 +189,5 @@ export function scrubLlmPayload<T>(
   payload: T,
   profile: PopiaScrubOptions = SERVER_POPIA_PROFILE
 ): T {
-  return scrubLlmPayloadInternal(payload, profile, new WeakMap<object, unknown>()) as T;
+  return scrubLlmPayloadInternal(payload, profile, new WeakSet<object>()) as T;
 }
