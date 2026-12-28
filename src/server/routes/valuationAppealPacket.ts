@@ -67,6 +67,7 @@ import {
   buildBrandedFilename,
   embedBrandingLogoInPdf,
 } from '../../services/branding/pdfBrandingAdapter.ts';
+import { validateObjectorDetails } from '../../lib/objectorValidation.ts';
 
 export interface ValuationAppealPacketDependencies {
   getDb: () => any;
@@ -94,23 +95,6 @@ export function createValuationAppealPacketHandler(
         const formType = raw.formType === 'FORM_B_COMMERCIAL' ? 'FORM_B_COMMERCIAL' : 'FORM_A_RESIDENTIAL';
         const isCommercial = formType === 'FORM_B_COMMERCIAL';
 
-        const erfNumber = String(raw.erfNumber || '1042').replace(/^erf\s*/i, '').trim();
-        const suburb = sanitizeAgentText(raw.suburb || 'Cape Town Metro', 80);
-        const streetAddress = sanitizeAgentText(raw.streetAddress || `${erfNumber} Main Road, ${suburb}`, 120);
-        const allotmentArea = sanitizeAgentText(raw.allotmentArea || suburb, 80);
-        const sg21Code = sanitizeAgentText(raw.sg21Code || `C01600000000${erfNumber.padStart(8, '0')}`, 40);
-
-        const objector = raw.objector || {};
-        const fullName = sanitizeAgentText(objector.fullName || 'Registered Property Owner', 80);
-        const idOrReg = sanitizeAgentText(objector.idOrRegistrationNumber || '8501015024088', 40);
-        const role = sanitizeAgentText(objector.role || 'OWNER', 30);
-        const contactPhone = sanitizeAgentText(objector.contactPhone || '+27 (0)21 400 1111', 30);
-        const emailAddress = sanitizeAgentText(objector.emailAddress || 'rates-appeals@capewise.co.za', 80);
-        const postalAddress = sanitizeAgentText(objector.postalAddress || streetAddress, 120);
-
-        const rollValuationZar = clampInt(raw.rollValuationZar, 4850000, 10000, 1000000000);
-        const proposedValuationZar = clampInt(raw.proposedValuationZar, 3950000, 10000, 1000000000);
-
         let coordLng = 18.4241;
         let coordLat = -33.9249;
         if (Array.isArray(raw.coordinates) && raw.coordinates.length === 2) {
@@ -126,6 +110,72 @@ export function createValuationAppealPacketHandler(
           });
         }
 
+        const rawErf = typeof raw.erfNumber === 'string' || typeof raw.erfNumber === 'number'
+          ? String(raw.erfNumber).replace(/^erf\s*/i, '').trim()
+          : '';
+        if (!rawErf) {
+          return res.status(400).json({
+            success: false,
+            error: 'Erf number is required to generate an MPRA Section 49 objection packet.',
+            code: 'MISSING_ERF_NUMBER',
+          });
+        }
+        const erfNumber = sanitizeAgentText(rawErf, 40);
+        const suburb = sanitizeAgentText(raw.suburb || 'Cape Town Metro', 80);
+        const streetAddress = sanitizeAgentText(raw.streetAddress || `Erf ${erfNumber}, ${suburb}`, 120);
+        const allotmentArea = sanitizeAgentText(raw.allotmentArea || suburb, 80);
+        const erfNumericDigits = erfNumber.replace(/\D/g, '');
+        const sg21Code = sanitizeAgentText(
+          raw.sg21Code || `C01600000000${(erfNumericDigits || erfNumber).padStart(8, '0').slice(0, 8)}`,
+          40
+        );
+
+        // Enforce server-side MPRA Section 49 objector validation (fail-closed)
+        const objectorValidation = validateObjectorDetails(raw.objector);
+        if (!objectorValidation.isValid) {
+          return res.status(400).json({
+            success: false,
+            error: 'Invalid or incomplete MPRA Section 49 objector particulars.',
+            code: 'INVALID_OBJECTOR_DETAILS',
+            fieldErrors: objectorValidation.errors,
+          });
+        }
+        const fullName = sanitizeAgentText(objectorValidation.sanitized.fullName, 80);
+        const idOrReg = sanitizeAgentText(objectorValidation.sanitized.idOrRegistrationNumber, 40);
+        const role = sanitizeAgentText(objectorValidation.sanitized.role, 30);
+        const contactPhone = sanitizeAgentText(objectorValidation.sanitized.contactPhone, 30);
+        const emailAddress = sanitizeAgentText(objectorValidation.sanitized.emailAddress, 80);
+        const postalAddress = sanitizeAgentText(objectorValidation.sanitized.postalAddress, 120);
+
+        // Require verified positive roll and proposed valuations (no silent defaults)
+        const parsedRollVal = Number(raw.rollValuationZar);
+        const parsedProposedVal = Number(raw.proposedValuationZar);
+        if (
+          !Number.isFinite(parsedRollVal) ||
+          parsedRollVal < 10000 ||
+          parsedRollVal > 1000000000 ||
+          !Number.isFinite(parsedProposedVal) ||
+          parsedProposedVal < 10000 ||
+          parsedProposedVal > 1000000000
+        ) {
+          return res.status(400).json({
+            success: false,
+            error: 'Certified GV2025 roll valuation and proposed market valuation must be positive numbers between R10,000 and R1,000,000,000.',
+            code: 'INVALID_VALUATION',
+          });
+        }
+        const rollValuationZar = clampInt(parsedRollVal, parsedRollVal, 10000, 1000000000);
+        const proposedValuationZar = clampInt(parsedProposedVal, parsedProposedVal, 10000, 1000000000);
+
+        const parsedPreviousRollVal =
+          raw.previousRollValuationZar !== undefined && raw.previousRollValuationZar !== null
+            ? Number(raw.previousRollValuationZar)
+            : NaN;
+        const previousRollValuationZar =
+          Number.isFinite(parsedPreviousRollVal) && parsedPreviousRollVal >= 10000 && parsedPreviousRollVal <= 1000000000
+            ? clampInt(parsedPreviousRollVal, parsedPreviousRollVal, 10000, 1000000000)
+            : null;
+
         const currentMatrix = coctFY2025(rollValuationZar, isCommercial ? 'Commercial' : 'Single Residential 1');
         const proposedMatrix = coctFY2025(proposedValuationZar, isCommercial ? 'Commercial' : 'Single Residential 1');
 
@@ -136,16 +186,50 @@ export function createValuationAppealPacketHandler(
         const fiveYearSavings = annualSavings * 5;
         const valuationReduction = Math.max(0, rollValuationZar - proposedValuationZar);
 
-        const selectedGrounds: string[] = Array.isArray(raw.selectedGrounds) ? raw.selectedGrounds : [
-          'OVERSTATED_MARKET_VALUE'
-        ];
+        const selectedGrounds: string[] = Array.isArray(raw.selectedGrounds) && raw.selectedGrounds.length > 0
+          ? raw.selectedGrounds.map((g: unknown) => String(g))
+          : ['OVERSTATED_MARKET_VALUE'];
+
+        // Validate comparable sales schedule (fail-closed for OVERSTATED_MARKET_VALUE)
+        const rawComparables = Array.isArray(raw.selectedComparables) ? raw.selectedComparables : [];
+        const selectedComparables = rawComparables
+          .map((comp: any) => {
+            const compErf = typeof comp?.erfNumber === 'string' || typeof comp?.erfNumber === 'number'
+              ? String(comp.erfNumber).replace(/^erf\s*/i, '').trim()
+              : '';
+            const compAddress = typeof comp?.address === 'string' ? comp.address.trim() : '';
+            const compSaleDate = typeof comp?.saleDate === 'string' ? comp.saleDate.trim() : '';
+            const compPrice = Number(comp?.salePriceZar);
+            const compExtent = Number(comp?.extentM2);
+            const compRate = Number(comp?.ratePerM2Zar);
+            if (!compErf || !compAddress || !compSaleDate || !Number.isFinite(compPrice) || compPrice <= 0 || !Number.isFinite(compExtent) || compExtent <= 0) {
+              return null;
+            }
+            return {
+              erfNumber: sanitizeAgentText(compErf, 32),
+              address: sanitizeAgentText(compAddress, 80),
+              saleDate: sanitizeAgentText(compSaleDate, 20),
+              extentM2: Math.round(compExtent),
+              salePriceZar: Math.round(compPrice),
+              ratePerM2Zar: Number.isFinite(compRate) && compRate > 0 ? Math.round(compRate) : Math.round(compPrice / compExtent),
+              source: comp?.source === 'USER_ATTESTED' ? 'USER_ATTESTED' : 'DEEDS_OFFICE',
+            };
+          })
+          .filter((comp: any): comp is NonNullable<typeof comp> => comp !== null);
+
+        if (selectedGrounds.includes('OVERSTATED_MARKET_VALUE') && selectedComparables.length === 0) {
+          return res.status(400).json({
+            success: false,
+            error: 'At least one verified comparable sale is required for an overstated market value objection (MPRA Section 49(1)(a)).',
+            code: 'COMPARABLES_REQUIRED',
+          });
+        }
+
         const motivationNarrative = sanitizeAgentText(
           raw.motivationNarrative ||
           `Objection lodged under Section 49 of the MPRA (Act 6 of 2004). The GV2025 certified market valuation of R ${rollValuationZar.toLocaleString()} overstates the true arm's length market value of the subject property as of 1 July 2025. Verified comparable sales within the immediate catchment confirm fair market value not exceeding R ${proposedValuationZar.toLocaleString()}.`,
           2000
         );
-
-        const selectedComparables = Array.isArray(raw.selectedComparables) ? raw.selectedComparables : [];
 
         const packetId = `mpra-obj-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
         const objectionNumber = `COCT-OB-2025-${erfNumber}-${Math.floor(100 + Math.random() * 900)}`;
@@ -250,15 +334,25 @@ export function createValuationAppealPacketHandler(
 
         // Dual Card
         const cardW = (pageWidth - margin * 2 - 12) / 2;
-        // Historical Roll
+        // Historical Roll (render only when verified prior roll is supplied)
         page1.drawRectangle({ x: margin, y: p1Cursor - 44, width: cardW, height: 44, color: cardBg, borderColor: border, borderWidth: 1 });
         drawTextOnPage(page1, 'HISTORICAL GENERAL VALUATION (GV2022)', margin + 10, p1Cursor - 14, 6.5, surface500, fontBold);
-        drawTextOnPage(page1, `R ${Math.round(rollValuationZar * 0.71).toLocaleString()}`, margin + 10, p1Cursor - 32, 12, surface700, fontBold);
+        if (previousRollValuationZar !== null) {
+          drawTextOnPage(page1, `R ${previousRollValuationZar.toLocaleString()}`, margin + 10, p1Cursor - 32, 12, surface700, fontBold);
+        } else {
+          drawTextOnPage(page1, 'Not supplied / Unavailable', margin + 10, p1Cursor - 31, 9.5, surface500, fontBold);
+        }
 
         // Certified GV2025 Roll
+        const verifiedPctChange = previousRollValuationZar !== null
+          ? (((rollValuationZar - previousRollValuationZar) / previousRollValuationZar) * 100).toFixed(1)
+          : null;
+        const gv2025DeltaSuffix = verifiedPctChange !== null
+          ? ` (${Number(verifiedPctChange) >= 0 ? '+' : ''}${verifiedPctChange}% vs GV2022)`
+          : '';
         page1.drawRectangle({ x: margin + cardW + 12, y: p1Cursor - 44, width: cardW, height: 44, color: rgb(1, 0.97, 0.97), borderColor: rgb(0.95, 0.7, 0.7), borderWidth: 1 });
         drawTextOnPage(page1, 'CERTIFIED VALUATION ROLL (GV2025) [OBJECTED]', margin + cardW + 22, p1Cursor - 14, 6.5, alertColor, fontBold);
-        drawTextOnPage(page1, `R ${rollValuationZar.toLocaleString()} (+41.2% SPIKE)`, margin + cardW + 22, p1Cursor - 32, 12, alertColor, fontBold);
+        drawTextOnPage(page1, `R ${rollValuationZar.toLocaleString()}${gv2025DeltaSuffix}`, margin + cardW + 22, p1Cursor - 32, 11, alertColor, fontBold);
         p1Cursor -= 58;
 
         // Section 3: Objector Details
@@ -387,23 +481,25 @@ export function createValuationAppealPacketHandler(
         drawTextOnPage(page2, 'RATE / M²', margin + 440, p2Cursor - 10, 6, rgb(1, 1, 1), fontBold);
         p2Cursor -= 16;
 
-        const compRows = selectedComparables.length > 0 ? selectedComparables.slice(0, 4) : [
-          { erfNumber: `${Number(erfNumber) + 8}`, address: `Nearby Road, ${suburb}`, saleDate: '2025-03-14', extentM2: 760, salePriceZar: Math.round(proposedValuationZar * 0.98), ratePerM2Zar: Math.round(proposedValuationZar * 0.98 / 760) },
-          { erfNumber: `${Number(erfNumber) - 15}`, address: `Park Crescent, ${suburb}`, saleDate: '2025-05-22', extentM2: 790, salePriceZar: Math.round(proposedValuationZar * 1.02), ratePerM2Zar: Math.round(proposedValuationZar * 1.02 / 790) },
-          { erfNumber: `${Number(erfNumber) + 42}`, address: `Avenue de Mist, ${suburb}`, saleDate: '2024-11-08', extentM2: 740, salePriceZar: Math.round(proposedValuationZar * 0.95), ratePerM2Zar: Math.round(proposedValuationZar * 0.95 / 740) }
-        ];
+        const compRows = selectedComparables.slice(0, 4);
 
-        compRows.forEach((row: any, rIdx: number) => {
-          const rBg = rIdx % 2 === 0 ? cardBg : rgb(1, 1, 1);
-          page2.drawRectangle({ x: margin, y: p2Cursor - 14, width: pageWidth - margin * 2, height: 14, color: rBg, borderColor: border, borderWidth: 0.5 });
-          drawTextOnPage(page2, `Erf ${row.erfNumber}`, margin + 6, p2Cursor - 10, 6, surface900, fontBold);
-          drawTextOnPage(page2, String(row.address).slice(0, 32), margin + 50, p2Cursor - 10, 6, surface700);
-          drawTextOnPage(page2, String(row.saleDate), margin + 220, p2Cursor - 10, 6, surface700);
-          drawTextOnPage(page2, `${row.extentM2} m²`, margin + 280, p2Cursor - 10, 6, surface700);
-          drawTextOnPage(page2, `R ${Number(row.salePriceZar).toLocaleString()}`, margin + 340, p2Cursor - 10, 6, surface900, fontBold);
-          drawTextOnPage(page2, `R ${Number(row.ratePerM2Zar).toLocaleString()}/m²`, margin + 440, p2Cursor - 10, 6, surface700);
-          p2Cursor -= 16;
-        });
+        if (compRows.length === 0) {
+          page2.drawRectangle({ x: margin, y: p2Cursor - 16, width: pageWidth - margin * 2, height: 16, color: cardBg, borderColor: border, borderWidth: 0.5 });
+          drawTextOnPage(page2, 'No comparable sales schedule attached (non-market-value statutory ground).', margin + 6, p2Cursor - 11, 6.5, surface500);
+          p2Cursor -= 18;
+        } else {
+          compRows.forEach((row: any, rIdx: number) => {
+            const rBg = rIdx % 2 === 0 ? cardBg : rgb(1, 1, 1);
+            page2.drawRectangle({ x: margin, y: p2Cursor - 14, width: pageWidth - margin * 2, height: 14, color: rBg, borderColor: border, borderWidth: 0.5 });
+            drawTextOnPage(page2, `Erf ${row.erfNumber}`, margin + 6, p2Cursor - 10, 6, surface900, fontBold);
+            drawTextOnPage(page2, String(row.address).slice(0, 32), margin + 50, p2Cursor - 10, 6, surface700);
+            drawTextOnPage(page2, String(row.saleDate), margin + 220, p2Cursor - 10, 6, surface700);
+            drawTextOnPage(page2, `${row.extentM2} m²`, margin + 280, p2Cursor - 10, 6, surface700);
+            drawTextOnPage(page2, `R ${Number(row.salePriceZar).toLocaleString()}`, margin + 340, p2Cursor - 10, 6, surface900, fontBold);
+            drawTextOnPage(page2, `R ${Number(row.ratePerM2Zar).toLocaleString()}/m²`, margin + 440, p2Cursor - 10, 6, surface700);
+            p2Cursor -= 16;
+          });
+        }
         p2Cursor -= 10;
 
         // Section 8: Statutory Declaration & Signature

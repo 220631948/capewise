@@ -119,11 +119,51 @@ async function post(body: unknown, extraHeaders: Record<string, string> = {}) {
   });
 }
 
+const VALID_OBJECTOR = {
+  fullName: 'Thabo Mokoena',
+  idOrRegistrationNumber: '8205145123081',
+  role: 'OWNER',
+  contactPhone: '+27 82 555 0192',
+  emailAddress: 'thabo.mokoena@propertytrust.co.za',
+  postalAddress: '14 Kloof Street, Gardens, Cape Town, 8001',
+};
+
+const VALID_COMPARABLES = [
+  {
+    id: 'deed-1042-a',
+    erfNumber: '1045',
+    address: '12 Main Road, Retreat',
+    suburb: 'Retreat',
+    saleDate: '2025-03-14',
+    salePriceZar: 3850000,
+    extentM2: 720,
+    ratePerM2Zar: 5347,
+    distanceMeters: 280,
+    varianceFromSubjectPercent: -14.2,
+    selected: true,
+    source: 'DEEDS_OFFICE',
+    deedReference: 'T12345/2025',
+  },
+];
+
+function validPacketBody(overrides: Record<string, unknown> = {}) {
+  return {
+    erfNumber: '1042',
+    suburb: 'Retreat',
+    rollValuationZar: 4850000,
+    proposedValuationZar: 3950000,
+    objector: VALID_OBJECTOR,
+    selectedGrounds: ['OVERSTATED_MARKET_VALUE'],
+    selectedComparables: VALID_COMPARABLES,
+    ...overrides,
+  };
+}
+
 after(() => server?.close());
 
 test('generate-packet returns a valid PDF and unchanged success shape', async () => {
   await start();
-  const res = await post({ erfNumber: '1042', suburb: 'Retreat' });
+  const res = await post(validPacketBody());
   assert.equal(res.status, 200);
   const json: any = await res.json();
   assert.equal(json.success, true);
@@ -142,7 +182,7 @@ test('generate-packet delegates statutory rates to coctFY2025', async () => {
   const current = coctFY2025(4850000, 'Single Residential 1');
   const proposed = coctFY2025(3950000, 'Single Residential 1');
   const expectedSavings = Math.max(0, current.monthlyPropertyRatesZar - proposed.monthlyPropertyRatesZar);
-  const res = await post({ erfNumber: '1042', rollValuationZar: 4850000, proposedValuationZar: 3950000 });
+  const res = await post(validPacketBody({ rollValuationZar: 4850000, proposedValuationZar: 3950000 }));
   assert.equal(res.status, 200);
   const json: any = await res.json();
   assert.equal(json.summary.currentRollValuationZar, 4850000);
@@ -152,13 +192,61 @@ test('generate-packet delegates statutory rates to coctFY2025', async () => {
 });
 
 test('generate-packet rejects Null Island with the original error contract', async () => {
-  const res = await post({ erfNumber: '1042', coordinates: [0, 0] });
+  const res = await post(validPacketBody({ coordinates: [0, 0] }));
   assert.equal(res.status, 400);
   assert.deepEqual(await res.json(), {
     success: false,
     error: 'Spatial operations cannot be anchored on Null Island [0,0]',
     code: 'NULL_ISLAND',
   });
+});
+
+test('generate-packet fails closed (400) when objector particulars are missing or placeholders', async () => {
+  const missingRes = await post(validPacketBody({ objector: null }));
+  assert.equal(missingRes.status, 400);
+  const missingJson: any = await missingRes.json();
+  assert.equal(missingJson.code, 'INVALID_OBJECTOR_DETAILS');
+  assert.equal(missingJson.pdfBase64, undefined);
+
+  const placeholderRes = await post(
+    validPacketBody({
+      objector: {
+        fullName: 'Registered Property Owner',
+        idOrRegistrationNumber: '8501015024088',
+        role: 'OWNER',
+        contactPhone: '+27 (0)21 400 1111',
+        emailAddress: 'rates-appeals@capewise.co.za',
+        postalAddress: '10 Main Road, Retreat',
+      },
+    })
+  );
+  assert.equal(placeholderRes.status, 400);
+  const placeholderJson: any = await placeholderRes.json();
+  assert.equal(placeholderJson.code, 'INVALID_OBJECTOR_DETAILS');
+  assert.equal(placeholderJson.pdfBase64, undefined);
+});
+
+test('generate-packet fails closed (400) when OVERSTATED_MARKET_VALUE has empty selectedComparables', async () => {
+  const res = await post(
+    validPacketBody({
+      selectedGrounds: ['OVERSTATED_MARKET_VALUE'],
+      selectedComparables: [],
+    })
+  );
+  assert.equal(res.status, 400);
+  const json: any = await res.json();
+  assert.equal(json.code, 'COMPARABLES_REQUIRED');
+  assert.equal(json.pdfBase64, undefined);
+});
+
+test('generate-packet preserves alphanumeric erf numbers like 1042-RE without NaN', async () => {
+  const res = await post(validPacketBody({ erfNumber: '1042-RE' }));
+  assert.equal(res.status, 200);
+  const json: any = await res.json();
+  assert.equal(json.summary.erfNumber, '1042-RE');
+  assert.match(json.objectionNumber, /^COCT-OB-2025-1042-RE-/);
+  assert.ok(!json.objectionNumber.includes('NaN'));
+  assert.ok(!json.filename.includes('NaN'));
 });
 
 test('promoted sanitizeAgentText keeps its exact byte semantics', () => {
@@ -230,7 +318,7 @@ test('generate-packet ignores spoofed x-tenant-id header and seals/charges verif
         'content-type': 'application/json',
         'x-tenant-id': 'tenant-b',
       },
-      body: JSON.stringify({ erfNumber: '1042', suburb: 'Retreat' }),
+      body: JSON.stringify(validPacketBody({ erfNumber: '1042', suburb: 'Retreat' })),
     });
 
     assert.equal(res.status, 200);
@@ -379,7 +467,7 @@ test('generate-packet applies Enterprise white-label branding with unreachable l
     const res = await realFetch(`${started.baseUrl}/api/valuation/appeal/generate-packet`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ erfNumber: '7711', suburb: 'Claremont' }),
+      body: JSON.stringify(validPacketBody({ erfNumber: '7711', suburb: 'Claremont' })),
     });
     assert.equal(res.status, 200);
     const json: any = await res.json();

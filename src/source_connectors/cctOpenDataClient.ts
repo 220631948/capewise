@@ -96,6 +96,7 @@ import cleanCoords from '@turf/clean-coords';
 const turf = { point, buffer, centroid, rewind, cleanCoords };
 import { fetchJson } from '../lib/robustFetch';
 import { getApiBaseUrl } from '../utils/apiConfig';
+import { extractVerifiedHistoricRolls, type VerifiedHistoricRollMap } from '../services/coctValuationRollService';
 
 // ============================================================
 // TIER 1: FAST LRU MEMORY CACHE (<10ms)
@@ -887,6 +888,8 @@ export interface ResolvedStatutoryParcel {
   extentM2: number | null;
   /** Live CoCT Property FeatureServer omits municipal valuation roll figures; never fabricate a default. */
   municipalValuationZar: number | null;
+  /** Verified historical CoCT general valuation rolls (GV2018, GV2022, GV2025) when present in upstream data. */
+  historicValuations?: VerifiedHistoricRollMap;
   /** EPSG:4326 [longitude, latitude], guaranteed non-Null-Island. */
   coordinates: [number, number];
   center: { lng: number; lat: number };
@@ -1021,6 +1024,8 @@ export async function resolveParcelByErf(
     const extentM2 = Number.isFinite(rawArea) && rawArea > 0 ? Math.round(rawArea) : null;
     const zoningDescription = typeof props.ZONING === 'string' && props.ZONING.trim() ? props.ZONING.trim() : null;
 
+    const historicValuations = extractVerifiedHistoricRolls({ properties: props });
+
     return {
       parcelId,
       erfNumber,
@@ -1032,7 +1037,8 @@ export async function resolveParcelByErf(
       zoningDescription,
       extentM2,
       // CoCT Property FeatureServer omits municipal valuation fields; never fabricate a default.
-      municipalValuationZar: null,
+      municipalValuationZar: historicValuations.GV2025 ?? null,
+      ...(Object.keys(historicValuations).length > 0 ? { historicValuations } : {}),
       coordinates: coords,
       center: { lng: coords[0], lat: coords[1] },
       provenance: 'live-cadastre',

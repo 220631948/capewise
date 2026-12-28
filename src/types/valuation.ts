@@ -59,6 +59,8 @@ export interface ComparableFilterOptions {
   radiusMeters: number;
   maxRecencyMonths: number | null; // null means all recency
   sameZoningOnly: boolean;
+  /** ISO date string anchoring time-adjustment & recency (defaults to GV2025 base date '2025-07-01'). */
+  valuationBaseDate?: string;
 }
 
 export type ConfidenceGrade = 'A' | 'B' | 'C' | 'D' | 'E';
@@ -84,11 +86,19 @@ export interface FilteredComparableAnalysis {
 
 export type ConfidenceCategory = 'High' | 'Moderate' | 'Low';
 
+export interface ValuationConfidenceBreakdown {
+  dataVolume: number;
+  recency: number;
+  distance: number;
+  similarity: number;
+}
+
 export interface ValuationResult {
   estimatedValue: number | null;
   valuationMethod: string;
   confidenceScore: number | null;
   confidenceCategory: ConfidenceCategory | null;
+  confidenceBreakdown?: ValuationConfidenceBreakdown | null;
   valuationTimestamp: string;
   rentalEstimate?: number;
   marketSegment?: string;

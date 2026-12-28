@@ -73,9 +73,90 @@ import {
   ComparableSale,
   ComparableFilterOptions,
   FilteredComparableAnalysis,
+  ValuationConfidenceBreakdown,
   ValuationResult,
   ConfidenceCategory
 } from '../types/valuation';
+
+export const GV2025_VALUATION_BASE_DATE = '2025-07-01';
+
+function resolveValuationBaseDate(baseDateStr?: string): Date {
+  if (baseDateStr) {
+    const parsed = new Date(baseDateStr);
+    if (!Number.isNaN(parsed.getTime())) {
+      return parsed;
+    }
+  }
+  return new Date(`${GV2025_VALUATION_BASE_DATE}T00:00:00Z`);
+}
+
+function computeRecencyScore(validSales: ComparableSale[], baseDate: Date): number {
+  const agesDays: number[] = [];
+  for (const s of validSales) {
+    const dateStr = s.date || (s as unknown as { saleDate?: string }).saleDate;
+    if (!dateStr) continue;
+    const d = new Date(dateStr);
+    if (Number.isNaN(d.getTime())) continue;
+    const ageDays = Math.abs(baseDate.getTime() - d.getTime()) / (24 * 60 * 60 * 1000);
+    agesDays.push(ageDays);
+  }
+  if (agesDays.length === 0) return 0;
+  const avgAgeDays = agesDays.reduce((sum, v) => sum + v, 0) / agesDays.length;
+  if (avgAgeDays <= 90) return 25;
+  if (avgAgeDays <= 180) return 20;
+  if (avgAgeDays <= 365) return 15;
+  if (avgAgeDays <= 730) return 8;
+  return 3;
+}
+
+function computeDistanceScore(validSales: ComparableSale[]): number {
+  const distances = validSales
+    .map((s) => s.distanceMeter)
+    .filter((d): d is number => typeof d === 'number' && Number.isFinite(d) && d >= 0);
+  if (distances.length === 0) return 0;
+  const avgDistance = distances.reduce((sum, v) => sum + v, 0) / distances.length;
+  if (avgDistance <= 250) return 20;
+  if (avgDistance <= 500) return 15;
+  if (avgDistance <= 1000) return 10;
+  if (avgDistance <= 2000) return 5;
+  return 2;
+}
+
+function computeSimilarityScore(
+  validSales: ComparableSale[],
+  subjectZoning: string | undefined,
+  parcelAreaSqm: number
+): number {
+  const targetZoning = subjectZoning ? subjectZoning.trim().toUpperCase() : '';
+  let zoningPointsTotal = 0;
+  let areaPointsTotal = 0;
+
+  for (const s of validSales) {
+    // Zoning similarity: up to 9 points
+    if (targetZoning && s.zoning && s.zoning.trim().length > 0) {
+      const saleZoning = s.zoning.trim().toUpperCase();
+      if (saleZoning === targetZoning) {
+        zoningPointsTotal += 9;
+      } else if (saleZoning.startsWith(targetZoning) || targetZoning.startsWith(saleZoning)) {
+        zoningPointsTotal += 6;
+      } else if (saleZoning.slice(0, 2) === targetZoning.slice(0, 2)) {
+        zoningPointsTotal += 3;
+      }
+    }
+
+    // Area similarity: up to 6 points
+    const areaRatioDiff = Math.abs(s.areaSqm - parcelAreaSqm) / Math.max(1, parcelAreaSqm);
+    if (areaRatioDiff <= 0.15) {
+      areaPointsTotal += 6;
+    } else if (areaRatioDiff <= 0.3) {
+      areaPointsTotal += 4;
+    } else if (areaRatioDiff <= 0.5) {
+      areaPointsTotal += 2;
+    }
+  }
+
+  return Math.round((zoningPointsTotal + areaPointsTotal) / validSales.length);
+}
 
 export function calculatePropertyValuation(
   parcelAreaSqm: number | undefined,
@@ -83,14 +164,17 @@ export function calculatePropertyValuation(
   municipality: string | undefined,
   recentSalesNearby: ComparableSale[] | undefined,
   landValue: number | undefined,
-  improvementValue: number | undefined
+  improvementValue: number | undefined,
+  valuationBaseDate: string = GV2025_VALUATION_BASE_DATE
 ): ValuationResult {
   const timestamp = new Date().toISOString();
+  const baseDate = resolveValuationBaseDate(valuationBaseDate);
 
   // Base fallback
   let estimatedValue: number | null = null;
   let method = 'Insufficient Data';
   let score = 0;
+  let confidenceBreakdown: ValuationConfidenceBreakdown | null = null;
   
   if (recentSalesNearby && recentSalesNearby.length > 0 && parcelAreaSqm && parcelAreaSqm > 0) {
     // 1. Comparable Sales Model
@@ -102,12 +186,18 @@ export function calculatePropertyValuation(
       estimatedValue = medianPricePerSqm * parcelAreaSqm;
       method = 'Comparable Sales Model';
       
-      // Calculate confidence 0-100
-      const dataVolumeScore = Math.min((validSales.length / 5) * 40, 40); // 5+ sales = 40%
-      const recencyScore = 25; // simplified, normally calculated on dates
-      const distanceScore = 20; // simplified, normally computed on distance
-      const similarityScore = 15; // simplified
-      score = Math.round(dataVolumeScore + recencyScore + distanceScore + (similarityScore * 0.5));
+      // Calculate confidence 0-100 from actual data volume, recency, proximity, and similarity
+      const dataVolumeScore = Math.round(Math.min((validSales.length / 5) * 40, 40)); // 0-40
+      const recencyScore = computeRecencyScore(validSales, baseDate); // 0-25
+      const distanceScore = computeDistanceScore(validSales); // 0-20
+      const similarityScore = computeSimilarityScore(validSales, zoning, parcelAreaSqm); // 0-15
+      confidenceBreakdown = {
+        dataVolume: dataVolumeScore,
+        recency: recencyScore,
+        distance: distanceScore,
+        similarity: similarityScore,
+      };
+      score = Math.min(100, Math.round(dataVolumeScore + recencyScore + distanceScore + similarityScore));
     }
   } 
 
@@ -131,6 +221,7 @@ export function calculatePropertyValuation(
     valuationMethod: method,
     confidenceScore: score > 0 ? score : null,
     confidenceCategory: category,
+    confidenceBreakdown,
     valuationTimestamp: timestamp
   };
 }
@@ -151,7 +242,8 @@ export function filterAndRankComparables(
   const defaultOptions: ComparableFilterOptions = {
     radiusMeters: options?.radiusMeters ?? 500,
     maxRecencyMonths: options?.maxRecencyMonths ?? null,
-    sameZoningOnly: options?.sameZoningOnly ?? false
+    sameZoningOnly: options?.sameZoningOnly ?? false,
+    valuationBaseDate: options?.valuationBaseDate ?? GV2025_VALUATION_BASE_DATE,
   };
 
   const sales = allSales || [];
@@ -171,7 +263,7 @@ export function filterAndRankComparables(
     };
   }
 
-  const now = new Date();
+  const baseDate = resolveValuationBaseDate(defaultOptions.valuationBaseDate);
 
   // Hoist subject reference point outside the filter loop to eliminate O(N) GeoJSON allocations
   const hasSubjectCoords =
@@ -203,14 +295,15 @@ export function filterAndRankComparables(
       }
     }
 
-    // Cheap predicate: recency filter
+    // Cheap predicate: recency filter anchored to valuation base date (default GV2025: 2025-07-01)
     if (defaultOptions.maxRecencyMonths !== null && (s.date || (s as any).saleDate)) {
       const saleDateStr = s.date || (s as any).saleDate;
       const saleDate = new Date(saleDateStr);
       if (!isNaN(saleDate.getTime())) {
-        const monthsDiff =
-          (now.getFullYear() - saleDate.getFullYear()) * 12 +
-          (now.getMonth() - saleDate.getMonth());
+        const monthsDiff = Math.abs(
+          (baseDate.getUTCFullYear() - saleDate.getUTCFullYear()) * 12 +
+          (baseDate.getUTCMonth() - saleDate.getUTCMonth())
+        );
         if (monthsDiff > defaultOptions.maxRecencyMonths) continue;
       }
     }
@@ -265,7 +358,8 @@ export function filterAndRankComparables(
       ? unitPrices[mid]
       : (unitPrices[mid - 1] + unitPrices[mid]) / 2;
 
-  // 2b. Hedonic Time-Adjusted Price / m² (4.5% annual indexation -> 0.375% per month)
+  // 2b. Hedonic Time-Adjusted Price / m² anchored to valuationBaseDate (default 2025-07-01)
+  // 4.5% annual indexation -> 0.375% per month; never compounds past valuationBaseDate
   const timeAdjustedUnitPrices = filtered.map((s) => {
     const rawUnitPrice = s.price / s.areaSqm;
     const saleDateStr = s.date || (s as any).saleDate;
@@ -273,8 +367,12 @@ export function filterAndRankComparables(
     const saleDate = new Date(saleDateStr);
     if (isNaN(saleDate.getTime())) return rawUnitPrice;
 
-    const monthsDiff = Math.max(0, (now.getFullYear() - saleDate.getFullYear()) * 12 + (now.getMonth() - saleDate.getMonth()));
-    // Compound monthly appreciation at 0.375% (4.5% annualized)
+    const monthsDiff = Math.max(
+      0,
+      (baseDate.getUTCFullYear() - saleDate.getUTCFullYear()) * 12 +
+        (baseDate.getUTCMonth() - saleDate.getUTCMonth())
+    );
+    // Compound monthly appreciation at 0.375% (4.5% annualized) strictly to valuationBaseDate
     const inflationFactor = Math.pow(1 + 0.045 / 12, monthsDiff);
     return rawUnitPrice * inflationFactor;
   });

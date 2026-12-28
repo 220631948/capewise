@@ -145,6 +145,7 @@ describe('AccessibleChartContainer adoption across updated chart components', ()
     const html = renderToStaticMarkup(
       <FutureValuationMLPanel
         currentValuation={4200000}
+        historicValuations={{ GV2018: 2900000, GV2022: 3600000 }}
         suburb="Claremont"
         zoning="SR1 - Single Residential"
         areaSqm={700}
@@ -161,8 +162,9 @@ describe('AccessibleChartContainer adoption across updated chart components', ()
     assert.ok(html.includes('<table class="sr-only">'), 'should render sibling sr-only table');
     assert.ok(html.includes('<caption>Valuation Curve (Claremont, 2018–2031)</caption>'), 'should render table caption');
     assert.ok(html.includes('<th scope="col">Year</th>'), 'should render column headers');
-    assert.ok(html.includes('<th scope="row">2018</th>'), 'should render row headers');
-    assert.ok(html.includes('<th scope="row">2026</th>'), 'should include current year row');
+    assert.ok(html.includes('<th scope="row">2018</th>'), 'should render verified GV2018 row header');
+    assert.ok(html.includes('<th scope="row">2022</th>'), 'should render verified GV2022 row header');
+    assert.ok(html.includes('<th scope="row">2025</th>'), 'should render verified GV2025 row header');
     assert.ok(html.includes('<th scope="row">2031</th>'), 'should include target horizon year row');
   });
 

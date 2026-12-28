@@ -97,6 +97,8 @@ export interface StatutoryGroundItem {
   selected: boolean;
 }
 
+export type ComparableEvidenceSource = 'DEEDS_OFFICE' | 'USER_ATTESTED';
+
 export interface ComparableAppealEvidence {
   id: string;
   erfNumber: string;
@@ -109,6 +111,8 @@ export interface ComparableAppealEvidence {
   distanceMeters: number;
   varianceFromSubjectPercent: number;
   selected: boolean;
+  source?: ComparableEvidenceSource;
+  deedReference?: string;
 }
 
 export interface ValuationAnomalyAnalysis {
@@ -117,12 +121,12 @@ export interface ValuationAnomalyAnalysis {
   suburb: string;
   address: string;
   coordinates: [number, number]; // [lng, lat] EPSG:4326
-  previousRoll: ValuationRollRecord; // GV2022
+  previousRoll: ValuationRollRecord | null; // GV2022 (null when verified prior roll is unavailable)
   currentRoll: ValuationRollRecord;  // GV2025
-  varianceZar: number;
-  percentageChange: number;
-  suburbMedianPercentageChange: number;
-  relativeAnomalyDelta: number; // Percentage points above suburb median
+  varianceZar: number | null;
+  percentageChange: number | null;
+  suburbMedianPercentageChange: number | null;
+  relativeAnomalyDelta: number | null; // Percentage points above suburb median
   anomalyType: AnomalyType;
   anomalySeverity: AnomalySeverity;
   anomalyScore: number; // 0-100 severity index
@@ -172,6 +176,7 @@ export interface MpraObjectionPayload {
   sg21Code?: string;
   objector: ObjectorDetails;
   rollValuationZar: number;
+  previousRollValuationZar?: number | null;
   proposedValuationZar: number;
   currentRatesMonthlyZar: number;
   proposedRatesMonthlyZar: number;

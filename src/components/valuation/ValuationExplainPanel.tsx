@@ -92,24 +92,6 @@ interface ValuationExplainPanelProps {
   className?: string;
 }
 
-/* Deterministic demo comparables — clearly labeled DEMO */
-function demoComparablesForParcel(parcelId: string | undefined, areaSqm: number): ComparableSale[] {
-  const seed = parcelId ? [...parcelId].reduce((a, c) => a + c.charCodeAt(0), 0) : 999;
-  const offsets = [0.92, 1.05, 0.98, 1.11, 0.87];
-  return offsets.map((mult, idx) => {
-    const basePricePerSqm = 2800 + (seed % 700) + idx * 120;
-    const pricePerSqm = Math.round(basePricePerSqm * mult);
-    const price = pricePerSqm * areaSqm;
-    return {
-      id: `demo-comp-${idx + 1}`,
-      price,
-      areaSqm,
-      date: `2025-0${3 + idx}-15`,
-      distanceMeter: 120 + idx * 180,
-    };
-  });
-}
-
 export const ValuationExplainPanel: React.FC<ValuationExplainPanelProps> = ({ parcel, comparableSales, className }) => {
   const [copiedFormula, setCopiedFormula] = React.useState(false);
 
@@ -143,13 +125,14 @@ export const ValuationExplainPanel: React.FC<ValuationExplainPanelProps> = ({ pa
     return id.startsWith('wcgp-') || id.startsWith('area-code-') || id.startsWith('erf-direct-') || id.startsWith('demo-');
   }, [parcel]);
 
-  const isFixtureDemoSales = !comparableSales || comparableSales.length === 0;
-
   const resolvedComparableSales: ComparableSale[] = useMemo(() => {
-    if (comparableSales && comparableSales.length > 0) return comparableSales;
-    if (areaSqm) return demoComparablesForParcel(String(parcel?.id ?? 'demo'), areaSqm);
+    if (Array.isArray(comparableSales) && comparableSales.length > 0) {
+      return comparableSales.filter((s) => s.price > 0 && s.areaSqm > 0);
+    }
     return [];
-  }, [comparableSales, areaSqm, parcel]);
+  }, [comparableSales]);
+
+  const hasVerifiedComparables = resolvedComparableSales.length > 0;
 
   const avmResult = useMemo(() => {
     const zoning = zoningRaw;
@@ -255,54 +238,58 @@ export const ValuationExplainPanel: React.FC<ValuationExplainPanelProps> = ({ pa
         </div>
 
         <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-4">
-          <AvmInput label="Comparables" value={String(resolvedComparableSales.length)} hint={isFixtureDemoSales ? 'DEMO · deterministic' : 'Live comps'} />
-          <AvmInput label="Median ZAR/sqm" value={medianPricePerSqm ? `R ${medianPricePerSqm.toLocaleString(undefined, { maximumFractionDigits: 0 })}` : '—'} hint={medianPricePerSqm ? 'median(price/area)' : ''} />
+          <AvmInput label="Comparables" value={String(resolvedComparableSales.length)} hint={hasVerifiedComparables ? 'Verified sales' : 'Municipal roll fallback'} />
+          <AvmInput label="Median ZAR/sqm" value={medianPricePerSqm ? `R ${medianPricePerSqm.toLocaleString(undefined, { maximumFractionDigits: 0 })}` : '—'} hint={medianPricePerSqm ? 'median(price/area)' : 'No sales loaded'} />
           <AvmInput label="Parcel area" value={areaSqm ? `${areaSqm.toLocaleString()} m²` : '—'} hint={areaSqm ? `${acres} ac` : ''} />
-          <AvmInput label="Est. value" value={avmResult.estimatedValue != null ? `R ${avmResult.estimatedValue.toLocaleString()}` : '—'} strong hint={avmResult.estimatedValue != null ? 'medianPsm × area' : ''} />
+          <AvmInput label="Est. value" value={avmResult.estimatedValue != null ? `R ${avmResult.estimatedValue.toLocaleString()}` : '—'} strong hint={hasVerifiedComparables ? 'medianPsm × area' : avmResult.valuationMethod} />
         </div>
 
-        {/* Comparable mini-table */}
-        <Table
-          caption="Comparable property sales used in valuation"
-          wrapperClassName="mt-3 rounded-lg border border-border-default"
-          className="w-full min-w-[520px] text-left text-xs"
-        >
-          <thead className="bg-muted text-[10px] font-bold uppercase tracking-widest text-fg-secondary">
-            <tr>
-              <TableHead className="h-auto px-3 py-2 font-bold text-inherit">#</TableHead>
-              <TableHead className="h-auto px-3 py-2 font-bold text-inherit">ID</TableHead>
-              <TableHead className="h-auto px-3 py-2 font-bold text-inherit text-right">Price (ZAR)</TableHead>
-              <TableHead className="h-auto px-3 py-2 font-bold text-inherit text-right">Area (m²)</TableHead>
-              <TableHead className="h-auto px-3 py-2 font-bold text-inherit text-right">ZAR/sqm</TableHead>
-              <TableHead className="h-auto px-3 py-2 font-bold text-inherit text-right">Dist (m)</TableHead>
-              <TableHead className="h-auto px-3 py-2 font-bold text-inherit">Date</TableHead>
-              <TableHead className="h-auto px-3 py-2 font-bold text-inherit">Provenance</TableHead>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-border-default">
-            {resolvedComparableSales.slice(0, 8).map((s, idx) => (
-              <tr key={s.id} className="hover:bg-muted/50">
-                <td className="px-3 py-2 font-mono text-surface-500">{idx + 1}</td>
-                <td className="px-3 py-2 font-mono text-fg-secondary">{s.id}</td>
-                <td className="px-3 py-2 text-right font-mono font-semibold text-fg-primary">R {s.price.toLocaleString()}</td>
-                <td className="px-3 py-2 text-right font-mono text-fg-secondary">{s.areaSqm.toLocaleString()}</td>
-                <td className="px-3 py-2 text-right font-mono text-primary-700 dark:text-primary-300">{s.areaSqm ? Math.round(s.price / s.areaSqm).toLocaleString() : '—'}</td>
-                <td className="px-3 py-2 text-right font-mono text-fg-secondary">{s.distanceMeter}</td>
-                <td className="px-3 py-2 font-mono text-fg-secondary">{s.date}</td>
-                <td className="px-3 py-2">
-                  <span className={cn('rounded-full border px-1.5 py-0.5 text-[10px] font-bold', isFixtureDemoSales ? 'border-state-warning/30 bg-state-warning/10 text-state-warning' : 'border-state-success/20 bg-state-success/10 text-state-success')}>
-                    {isFixtureDemoSales ? 'DEMO' : 'Source-backed'}
-                  </span>
-                </td>
+        {/* Comparable mini-table or explicit municipal roll fallback */}
+        {hasVerifiedComparables ? (
+          <Table
+            caption="Comparable property sales used in valuation"
+            wrapperClassName="mt-3 rounded-lg border border-border-default"
+            className="w-full min-w-[520px] text-left text-xs"
+          >
+            <thead className="bg-muted text-[10px] font-bold uppercase tracking-widest text-fg-secondary">
+              <tr>
+                <TableHead className="h-auto px-3 py-2 font-bold text-inherit">#</TableHead>
+                <TableHead className="h-auto px-3 py-2 font-bold text-inherit">ID</TableHead>
+                <TableHead className="h-auto px-3 py-2 font-bold text-inherit text-right">Price (ZAR)</TableHead>
+                <TableHead className="h-auto px-3 py-2 font-bold text-inherit text-right">Area (m²)</TableHead>
+                <TableHead className="h-auto px-3 py-2 font-bold text-inherit text-right">ZAR/sqm</TableHead>
+                <TableHead className="h-auto px-3 py-2 font-bold text-inherit text-right">Dist (m)</TableHead>
+                <TableHead className="h-auto px-3 py-2 font-bold text-inherit">Date</TableHead>
+                <TableHead className="h-auto px-3 py-2 font-bold text-inherit">Provenance</TableHead>
               </tr>
-            ))}
-          </tbody>
-        </Table>
-        {isFixtureDemoSales && (
-          <p className="mt-2 flex items-center gap-1.5 text-[11px] leading-relaxed text-state-warning">
-            <Info className="h-3.5 w-3.5 shrink-0" aria-hidden />
-            Demo comparables are deterministic and labelled DEMO. Replace with live deeds sales for scored confidence.
-          </p>
+            </thead>
+            <tbody className="divide-y divide-border-default">
+              {resolvedComparableSales.slice(0, 8).map((s, idx) => (
+                <tr key={s.id} className="hover:bg-muted/50">
+                  <td className="px-3 py-2 font-mono text-surface-500">{idx + 1}</td>
+                  <td className="px-3 py-2 font-mono text-fg-secondary">{s.id}</td>
+                  <td className="px-3 py-2 text-right font-mono font-semibold text-fg-primary">R {s.price.toLocaleString()}</td>
+                  <td className="px-3 py-2 text-right font-mono text-fg-secondary">{s.areaSqm.toLocaleString()}</td>
+                  <td className="px-3 py-2 text-right font-mono text-primary-700 dark:text-primary-300">{s.areaSqm ? Math.round(s.price / s.areaSqm).toLocaleString() : '—'}</td>
+                  <td className="px-3 py-2 text-right font-mono text-fg-secondary">{s.distanceMeter}</td>
+                  <td className="px-3 py-2 font-mono text-fg-secondary">{s.date}</td>
+                  <td className="px-3 py-2">
+                    <span className="rounded-full border border-state-success/20 bg-state-success/10 px-1.5 py-0.5 text-[10px] font-bold text-state-success">
+                      Source-backed
+                    </span>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </Table>
+        ) : (
+          <div className="mt-3 rounded-lg border border-border-default bg-muted/40 px-3 py-2.5 text-[11px] leading-relaxed text-fg-secondary flex items-start gap-2">
+            <Info className="h-3.5 w-3.5 shrink-0 mt-0.5 text-primary-600 dark:text-primary-400" aria-hidden />
+            <span>
+              No verified comparable sales are loaded for this parcel. CapeWise does not inject synthetic demo comparables — valuation falls back to{' '}
+              <span className="font-semibold text-fg-primary">{avmResult.valuationMethod}</span>.
+            </span>
+          </div>
         )}
 
         {/* Confidence breakdown */}
@@ -311,13 +298,18 @@ export const ValuationExplainPanel: React.FC<ValuationExplainPanelProps> = ({ pa
           {confidenceBadge ?? <span className="text-xs text-surface-500">— insufficient data</span>}
           <span className="text-[11px] text-surface-500">Method: {avmResult.valuationMethod} · Generated {new Date(avmResult.valuationTimestamp).toLocaleString()}</span>
         </div>
-        <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
-          <ScoreTile label="Data volume" value={`${Math.min((resolvedComparableSales.filter(s => s.price > 0 && s.areaSqm > 0).length / 5) * 40, 40).toFixed(0)}/40`} hint={`${resolvedComparableSales.length} valid / 5 needed for max`} />
-          <ScoreTile label="Recency" value="25/25" hint="constant proxy (dates not yet wired)" />
-          <ScoreTile label="Proximity" value="20/20" hint="constant proxy (distance not yet wired)" />
-          <ScoreTile label="Similarity" value="7.5/15" hint="0.5× weight" />
-        </div>
-        <p className="mt-2 text-[11px] leading-relaxed text-surface-500">Flat 50 when falling back to municipal roll; ~82.5 max under current constants. Wire real dates/distances to replace proxies.</p>
+        {avmResult.confidenceBreakdown ? (
+          <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
+            <ScoreTile label="Data volume" value={`${avmResult.confidenceBreakdown.dataVolume}/40`} hint={`${resolvedComparableSales.length} valid / 5 for max`} />
+            <ScoreTile label="Recency" value={`${avmResult.confidenceBreakdown.recency}/25`} hint="relative to 2025-07-01" />
+            <ScoreTile label="Proximity" value={`${avmResult.confidenceBreakdown.distance}/20`} hint="mean sale distance" />
+            <ScoreTile label="Similarity" value={`${avmResult.confidenceBreakdown.similarity}/15`} hint="zoning & extent match" />
+          </div>
+        ) : (
+          <p className="mt-2 text-[11px] leading-relaxed text-surface-500">
+            Municipal Valuation Roll fallback carries a flat 50/100 Moderate baseline score until verified comparable sales are attached.
+          </p>
+        )}
       </section>
 
       {/* Engine 2: CoCT statutory rates */}
