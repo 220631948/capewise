@@ -580,7 +580,7 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
                       required
                       aria-required="true"
                       placeholder="e.g. 1029 or 55443"
-                      className="w-full min-h-[44px] px-3 rounded-lg border border-surface-300 bg-surface-100 text-surface-900 placeholder:text-surface-900/40 focus-visible:ring-2 focus-visible:ring-primary-500 focus-visible:outline-none"
+                      className="w-full min-h-[44px] px-3 rounded-lg border border-border-control bg-surface-100 text-surface-900 placeholder:text-fg-placeholder placeholder:opacity-100 focus-visible:ring-2 focus-visible:ring-primary-500 focus-visible:outline-none"
                     />
                   </div>
                   <div className="space-y-1">
@@ -599,7 +599,7 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
                         if (error) clearError();
                       }}
                       placeholder="e.g. Claremont or Camps Bay"
-                      className="w-full min-h-[44px] px-3 rounded-lg border border-surface-300 bg-surface-100 text-surface-900 placeholder:text-surface-900/40 focus-visible:ring-2 focus-visible:ring-primary-500 focus-visible:outline-none"
+                      className="w-full min-h-[44px] px-3 rounded-lg border border-border-control bg-surface-100 text-surface-900 placeholder:text-fg-placeholder placeholder:opacity-100 focus-visible:ring-2 focus-visible:ring-primary-500 focus-visible:outline-none"
                     />
                   </div>
                 </div>
@@ -622,7 +622,7 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
                   id="checkout-acknowledge"
                   checked={acknowledged}
                   onChange={(e) => setAcknowledged(e.target.checked)}
-                  className="mt-1 min-h-[44px] min-w-[44px] text-primary-600 border-surface-300 rounded focus-visible:ring-2 focus-visible:ring-primary-500"
+                  className="mt-1 min-h-[44px] min-w-[44px] text-primary-600 border-border-control rounded focus-visible:ring-2 focus-visible:ring-primary-500"
                   aria-label={acknowledgementCopy}
                 />
                 <label
@@ -666,8 +666,8 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
                   className={`w-full min-h-[44px] px-3 rounded-lg border ${
                     error?.code === 'INVALID_BUYER_EMAIL'
                       ? 'border-state-error'
-                      : 'border-surface-300'
-                  } bg-surface-50 text-surface-900 placeholder:text-surface-900/40 focus-visible:ring-2 focus-visible:ring-primary-500 focus-visible:outline-none`}
+                      : 'border-border-control'
+                  } bg-surface-50 text-surface-900 placeholder:text-fg-placeholder placeholder:opacity-100 focus-visible:ring-2 focus-visible:ring-primary-500 focus-visible:outline-none`}
                 />
                 <p id="checkout-buyer-email-help" className="text-[11px] leading-relaxed text-fg-secondary">
                   The payment provider sends your receipt here, and your download link is valid for 24 hours.
@@ -734,7 +734,7 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
               <Button
                 onClick={handleDownload}
                 disabled={isLoading}
-                className="w-full min-h-[44px] disabled:opacity-50"
+                className="w-full min-h-[44px] bg-state-success-solid hover:bg-state-success-solid/90 text-state-success-on-solid disabled:opacity-50"
               >
                 {isLoading ? (
                   <Download className="w-4 h-4 mr-2 animate-spin" />

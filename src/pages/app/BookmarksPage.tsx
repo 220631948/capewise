@@ -148,7 +148,7 @@ const LiveBookmarkItem = ({ bookmark, onCompareClick, isComparing, onDelete }: L
                  <span id={compareAction.labelId}>{isComparing(bookmark.id) ? 'Comparing' : 'Compare'}</span>
                </Button>
                {liveData ? (
-                  <Button asChild size="sm" className="h-6 text-[10px] px-2" aria-labelledby={openParcelAction.labelledBy} itemContext={bookmark.label}>
+                  <Button asChild size="sm" className="h-6 text-[10px] px-2 bg-state-success-solid hover:bg-state-success-solid/90 text-state-success-on-solid" aria-labelledby={openParcelAction.labelledBy} itemContext={bookmark.label}>
                      <Link to={`/app/parcel/${liveData.id}`}><span id={openParcelAction.labelId}>Open Parcel</span></Link>
                   </Button>
                ) : (
@@ -266,7 +266,7 @@ export const BookmarksPage = ({
                onChange={(e) => setSearchQuery(e.target.value)}
                placeholder="Filter bookmarks..."
                aria-label="Filter bookmarks"
-               className="w-full pl-9 pr-4 py-2 bg-surface-50 border border-surface-200 rounded-md text-sm focus:outline-none focus:ring-1 focus:ring-surface-400"
+               className="w-full pl-9 pr-4 py-2 bg-surface-50 border border-border-control rounded-md text-sm focus:outline-none focus:ring-1 focus:ring-surface-400"
             />
          </div>
 

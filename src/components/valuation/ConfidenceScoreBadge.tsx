@@ -73,7 +73,7 @@ export const ConfidenceScoreBadge: React.FC<Props> = ({ score, category }) => {
         <button
           type="button"
           className={cn(
-            "flex items-center gap-1 px-2 py-0.5 rounded border text-[10px] font-bold uppercase cursor-help target-min-24 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
+            "min-h-6 flex items-center gap-1 px-2 py-0.5 rounded border text-[10px] font-bold uppercase cursor-help focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
             bgStyles[category]
           )}
         >

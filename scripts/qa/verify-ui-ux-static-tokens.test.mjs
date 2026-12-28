@@ -154,6 +154,55 @@ describe('verify-ui-ux-static-tokens.mjs strict token lockout gate', () => {
     });
   });
 
+  test('verifies on-solid contrast pairs in all 3 themes and blocks mismatched solid or high-opacity status pairings', () => {
+    withTempWorkspace((tmpDir) => {
+      const srcDir = path.join(tmpDir, 'src');
+      fs.mkdirSync(srcDir, { recursive: true });
+
+      fs.writeFileSync(
+        path.join(srcDir, 'BadSolidPairings.tsx'),
+        [
+          'export const BadSolidPairings = () => (',
+          '  <div>',
+          '    <div className="bg-state-error/95 text-state-error">Alert</div>',
+          '    <div className="bg-state-success/70 text-surface-600">Card</div>',
+          '    <span className="bg-state-success-solid text-state-success">Badge</span>',
+          '    <span className="bg-state-warning-solid text-surface-50">Pill</span>',
+          '    <button type="button" className="bg-state-error-solid text-fg-on-primary">Save</button>',
+          '    <button type="button" className="bg-state-info-solid text-white">Tab</button>',
+          '  </div>',
+          ');',
+        ].join('\n')
+      );
+
+      const failRes = runGate(srcDir);
+      assert.notStrictEqual(failRes.status, 0, 'Expected non-zero exit for mismatched solid/high-opacity status pairings');
+      assert.match(failRes.stdout, /PASS Light Mode: Error text on solid bg.*6\.47:1/);
+      assert.match(failRes.stdout, /PASS Dark Mode: Success text on solid bg.*5\.02:1/);
+      assert.match(failRes.stdout, /PASS Public Editorial: Warning text on solid bg.*5\.25:1/);
+      assert.match(failRes.stdout, /PASS Public Editorial: Info text on solid bg.*5\.93:1/);
+      assert.match(failRes.stdout, /Solid or high-opacity bg-state-\* on text-bearing element .*:\s*6/);
+
+      fs.writeFileSync(
+        path.join(srcDir, 'BadSolidPairings.tsx'),
+        [
+          'export const GoodSolidPairings = () => (',
+          '  <div>',
+          '    <div className="bg-state-error-solid border border-state-error-border text-state-error-on-solid">Alert</div>',
+          '    <span className="bg-state-success-solid border border-state-success-border text-state-success-on-solid">Badge</span>',
+          '    <button type="button" className="bg-state-warning-solid border border-state-warning-border text-state-warning-on-solid">Pause</button>',
+          '    <button type="button" className="bg-state-info-solid border border-state-info-border text-state-info-on-solid">Tab</button>',
+          '  </div>',
+          ');',
+        ].join('\n')
+      );
+
+      const passRes = runGate(srcDir);
+      assert.strictEqual(passRes.status, 0, `Expected paired on-solid tokens to pass, got:\n${passRes.stdout}\n${passRes.stderr}`);
+      assert.match(passRes.stdout, /Solid or high-opacity bg-state-\* on text-bearing element .*:\s*0/);
+    });
+  });
+
   test('fails on deprecated Tailwind v3 utilities (bg-gradient-to-*, flex-shrink-*, flex-grow*) and passes on canonical v4 utilities', () => {
     withTempWorkspace((tmpDir) => {
       const srcDir = path.join(tmpDir, 'src');
@@ -194,6 +243,50 @@ describe('verify-ui-ux-static-tokens.mjs strict token lockout gate', () => {
       const passRes = runGate(srcDir);
       assert.strictEqual(passRes.status, 0, `Expected canonical Tailwind v4 utilities to pass, got:\n${passRes.stdout}\n${passRes.stderr}`);
       assert.match(passRes.stdout, /Deprecated Tailwind v3 utility .*:\s*0/);
+    });
+  });
+
+  test('verifies --border-control and --fg-placeholder contrast pairs and flags raw form controls using decorative borders or low-contrast placeholders', () => {
+    withTempWorkspace((tmpDir) => {
+      const srcDir = path.join(tmpDir, 'src');
+      fs.mkdirSync(srcDir, { recursive: true });
+
+      fs.writeFileSync(
+        path.join(srcDir, 'RawFormControls.tsx'),
+        [
+          'export const BadForm = () => (',
+          '  <form className="border border-border-default">',
+          '    <input className="border border-surface-200 placeholder:text-surface-400" />',
+          '    <select className="border border-surface-300"><option>A</option></select>',
+          '    <textarea className="border border-border-default placeholder:text-surface-500" />',
+          '  </form>',
+          ');',
+        ].join('\n')
+      );
+
+      const failRes = runGate(srcDir);
+      assert.notStrictEqual(failRes.status, 0, 'Expected non-zero exit for raw form controls with decorative borders or low-contrast placeholders');
+      assert.match(failRes.stdout, /PASS Light Mode: Control border on elevated/);
+      assert.match(failRes.stdout, /PASS Dark Mode: Control border on muted/);
+      assert.match(failRes.stdout, /PASS Public Editorial: Placeholder text on muted/);
+      assert.match(failRes.stdout, /Raw form control with decorative border or low-contrast placeholder .*:\s*5/);
+
+      fs.writeFileSync(
+        path.join(srcDir, 'RawFormControls.tsx'),
+        [
+          'export const GoodForm = () => (',
+          '  <form className="border border-border-default">',
+          '    <input className="border border-border-control placeholder:text-fg-placeholder placeholder:opacity-100" />',
+          '    <select className="border border-border-control"><option>A</option></select>',
+          '    <textarea className="border border-border-control placeholder:text-fg-placeholder placeholder:opacity-100" />',
+          '  </form>',
+          ');',
+        ].join('\n')
+      );
+
+      const passRes = runGate(srcDir);
+      assert.strictEqual(passRes.status, 0, `Expected semantic control tokens to pass, got:\n${passRes.stdout}\n${passRes.stderr}`);
+      assert.match(passRes.stdout, /Raw form control with decorative border or low-contrast placeholder .*:\s*0/);
     });
   });
 
