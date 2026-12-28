@@ -61,7 +61,7 @@ import type {
 } from '@/services/permitwise/FeasibilityDossierService';
 import { useDossierEntitlement } from '@/hooks/useDossierEntitlement';
 import { auth } from '@/lib/firebase';
-import { downloadBlob } from '@/utils/blobDownload';
+import { downloadBlob, openPdfBytesForPreview } from '@/utils/blobDownload';
 import { emitParcelEvent } from '@/services/analytics/ga4AnalyticsHelper';
 import { fetchActiveTenantBranding } from '@/services/branding/clientBranding';
 import { buildBrandedFilename } from '@/services/branding/pdfBrandingAdapter';
@@ -123,6 +123,7 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
   const [generationError, setGenerationError] = useState<string | null>(null);
   const [compileAttempt, setCompileAttempt] = useState(0);
   const [isDownloadingPdf, setIsDownloadingPdf] = useState(false);
+  const [isPreparingPreview, setIsPreparingPreview] = useState(false);
   const [pdfError, setPdfError] = useState<string | null>(null);
   const [copiedSeal, setCopiedSeal] = useState(false);
   const [sealState, setSealState] = useState<'idle' | 'registering' | 'registered' | 'error'>('idle');
@@ -266,8 +267,35 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
 
   if (!isOpen) return null;
 
-  const handlePrint = () => {
-    window.print();
+  const handlePrint = async () => {
+    if (!dossier || isPreparingPreview) return;
+    setIsPreparingPreview(true);
+    setPdfError(null);
+
+    try {
+      const brandingPromise = fetchActiveTenantBranding();
+      const { buildDossierPdfFromPayload } = await import('@/services/dossierPdfService');
+      const resolvedBranding = await brandingPromise;
+      const pdfBytes = await buildDossierPdfFromPayload(dossier, {
+        branding: resolvedBranding,
+        advisoryWatermark: !effectiveIsEntitled,
+      });
+
+      const erf = dossier.property.erfNumber || 'Parcel';
+      const suburb = dossier.property.suburb.replace(/\s+/g, '-') || 'CapeTown';
+      const suffix = effectiveIsEntitled
+        ? `Dossier-${suburb}-Erf${erf}-${dossier.dossierProfile}.pdf`
+        : `Dossier-${suburb}-Erf${erf}-${dossier.dossierProfile}-Preview.pdf`;
+      const filename = buildBrandedFilename(resolvedBranding, suffix, {
+        defaultFilename: `CapeWise-${suffix}`,
+      });
+      openPdfBytesForPreview(pdfBytes, filename);
+    } catch (err) {
+      console.error('Failed to prepare vector PDF preview:', err);
+      setPdfError(err instanceof Error ? err.message : 'Unable to prepare printable PDF preview.');
+    } finally {
+      setIsPreparingPreview(false);
+    }
   };
 
   const handleCopySeal = () => {
@@ -486,27 +514,6 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
             />
           ) : (
             <>
-              {/* Print Watermark Style (ADVISORY PREVIEW when unentitled) */}
-              <style>{`
-                @media print {
-                  ${!effectiveIsEntitled ? `
-                    body::before {
-                      content: "ADVISORY PREVIEW - NOT CERTIFIED";
-                      position: fixed;
-                      top: 50%;
-                      left: 50%;
-                      transform: translate(-50%, -50%) rotate(-45deg);
-                      font-size: 42px;
-                      font-weight: 900;
-                      color: rgba(0, 0, 0, 0.08);
-                      pointer-events: none;
-                      z-index: 9999;
-                      white-space: nowrap;
-                    }
-                  ` : ''}
-                }
-              `}</style>
-
               {/* Commercial Entitlement Status Banner */}
               {isEntitlementLoading && !effectiveIsEntitled ? (
                 <div
@@ -925,12 +932,13 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
             <Button
               variant="outline"
               size="sm"
-              onClick={handlePrint}
-              disabled={isGenerating || Boolean(generationError) || !dossier}
+              onClick={() => void handlePrint()}
+              disabled={isGenerating || Boolean(generationError) || !dossier || isPreparingPreview}
+              aria-busy={isPreparingPreview}
               className="min-h-[44px] text-xs flex items-center gap-1.5"
             >
               <Printer className="w-3.5 h-3.5" />
-              <span>Print Dossier</span>
+              <span>{isPreparingPreview ? 'Preparing PDF…' : 'Print Dossier'}</span>
             </Button>
 
             {!effectiveIsEntitled ? (
