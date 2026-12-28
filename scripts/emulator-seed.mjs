@@ -486,17 +486,17 @@ async function main() {
       };
       await auth.setCustomUserClaims(u.uid, claims);
       customClaims[u.uid] = claims;
-      console.log(`   ✓ ${u.email} (${u.role}) → ${u.tenantId}`);
+      console.log(`   ✓ ${u.displayName} (${u.role})`);
     } catch (err) {
       if (err.code === "auth/uid-already-exists") {
-        console.log(`   ⊘ ${u.email} already exists, updating claims...`);
+        console.log(`   ⊘ ${u.displayName} already exists, updating claims...`);
         await auth.setCustomUserClaims(u.uid, {
           role: u.role,
           tenantId: u.tenantId,
           superadmin: u.superadmin,
         });
       } else {
-        console.error(`   ✗ ${u.email}: ${err.message}`);
+        console.error(`   ✗ ${u.displayName}: ${err.message}`);
       }
     }
   }
@@ -521,7 +521,7 @@ async function main() {
       createdAt: now(),
       updatedAt: now(),
     });
-    console.log(`   ✓ ${t.name} (${t.id}) [${t.workspaceType || "organization"}]`);
+    console.log(`   ✓ ${t.name} [${t.workspaceType || "organization"}]`);
   }
   console.log();
 
@@ -548,7 +548,7 @@ async function main() {
       available: ["owner", "analyst", "viewer"],
       updatedAt: now(),
     });
-    console.log(`   ✓ ${t.id}: 3 roles created`);
+    console.log(`   ✓ ${t.name}: 3 roles created`);
   }
   console.log();
 
@@ -721,7 +721,7 @@ async function main() {
   console.log();
   console.log("Test accounts (login at http://localhost:5000):");
   for (const u of USERS) {
-    console.log(`   ${u.email} / ${u.password}  [${u.role}]`);
+    console.log(`   ${u.displayName}  [${u.role}]`);
   }
   console.log();
   console.log("Firestore data:");

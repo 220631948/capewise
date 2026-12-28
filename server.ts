@@ -9000,25 +9000,8 @@ async function startServer() {
     next();
   });
 
-  // Vite middleware for development (only when running unbundled TS source)
-  if (process.env.NODE_ENV !== "production" && !isBundledCjs) {
-    console.log("[INIT] Running in DEVELOPMENT mode with Vite middleware.");
-    const { createServer } = await import('vite');
-    const vite = await createServer({
-      html: { cspNonce },
-      server: {
-        middlewareMode: true,
-        hmr: { server: httpServer }
-      },
-      appType: "spa",
-    });
-
-    // /api/health is already registered above startServer's dev/prod branch,
-    // so it matches before vite.middlewares and is not swallowed by the SPA
-    // fallback in dev mode.
-    app.use(vite.middlewares);
-  } else {
-    // Production: Serve static assets from 'dist'
+  const serveProductionDist = async () => {
+    // Production / bundled CJS: Serve static assets from 'dist'
     const distPath = path.resolve(process.cwd(), 'dist');
     const cachedIndexHtml = await preloadProductionIndexHtml(distPath);
     const [preloadedMapShell, preloadedChoropleth] = await Promise.all([
@@ -9073,6 +9056,31 @@ async function startServer() {
 
     // Middleware 5: SPA Fallback - Serve the preloaded index.html Buffer for all other non-api routes
     registerProductionSpaFallbackRoute(app, { cachedIndexHtml });
+  };
+
+  // Vite middleware for development
+  if (process.env.NODE_ENV !== "production") {
+    if (isBundledCjs) {
+      await serveProductionDist();
+    } else {
+      console.log("[INIT] Running in DEVELOPMENT mode with Vite middleware.");
+      const { createServer } = await import('vite');
+      const vite = await createServer({
+        html: { cspNonce },
+        server: {
+          middlewareMode: true,
+          hmr: { server: httpServer }
+        },
+        appType: "spa",
+      });
+
+      // /api/health is already registered above startServer's dev/prod branch,
+      // so it matches before vite.middlewares and is not swallowed by the SPA
+      // fallback in dev mode.
+      app.use(vite.middlewares);
+    }
+  } else {
+    await serveProductionDist();
   }
 
   // Register Sentry error-handling middleware after all routes
