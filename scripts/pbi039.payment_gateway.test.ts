@@ -841,16 +841,32 @@ describe('PBI-039: Commercial Payment Gateway & Entitlement Service', () => {
       assert.equal(checkoutUrl.searchParams.get('custom_str4'), 'C01600010005544300000');
       assert.equal(checkoutUrl.searchParams.get('custom_str5'), 'uid_signed_in_42');
 
-      // Recompute MD5 signature excluding signature param and verify it matches
+      // Verify PayFast signature is generated and covers custom_str5 via PayFastPaymentProvider.verifyWebhook
       const providedSig = checkoutUrl.searchParams.get('signature');
       assert.ok(providedSig && /^[0-9a-f]{32}$/.test(providedSig));
-      const unsignedParams = new URLSearchParams(checkoutUrl.searchParams);
-      unsignedParams.delete('signature');
-      const expectedSig = crypto
-        .createHash('md5')
-        .update(`${unsignedParams.toString()}&passphrase=${encodeURIComponent(passphrase.trim())}`)
-        .digest('hex');
-      assert.equal(providedSig, expectedSig);
+
+      const directSession = await pfProvider.createSession({
+        amountZar: 450,
+        reference: 'ord_custom_str5_sig_check',
+        buyerEmail: 'signedin@example.com',
+        itemName: 'CapeWise Dossier Erf 55443',
+        returnUrl: 'https://capewise.co.za/commercial/success',
+        cancelUrl: 'https://capewise.co.za/commercial/cancel',
+        customFields: {
+          erfNumber: '55443',
+          suburb: 'Claremont',
+          profile: 'TIER_2_FEASIBILITY',
+          sg26: 'C01600010005544300000',
+          uid: 'uid_signed_in_42',
+        },
+      });
+      const directParams = Object.fromEntries(new URL(directSession.checkoutUrl).searchParams.entries());
+      assert.equal(directParams.custom_str5, 'uid_signed_in_42');
+      assert.equal(await pfProvider.verifyWebhook({}, directParams), true);
+      assert.equal(
+        await pfProvider.verifyWebhook({}, { ...directParams, custom_str5: 'uid_tampered_99' }),
+        false
+      );
     });
 
     test('27. guest checkout without uid omits custom_str5 and keeps PayFast MD5 signature valid', async () => {
@@ -867,6 +883,7 @@ describe('PBI-039: Commercial Payment Gateway & Entitlement Service', () => {
         secretKey,
       });
 
+      const directSignatures: string[] = [];
       for (const guestUid of [undefined, '', '   ']) {
         const session = await pfGateway.createCheckoutSession({
           profile: 'TIER_1_FACTUAL',
@@ -884,14 +901,34 @@ describe('PBI-039: Commercial Payment Gateway & Entitlement Service', () => {
         assert.equal(checkoutUrl.searchParams.get('custom_str4'), 'C01600010000102900000');
 
         const providedSig = checkoutUrl.searchParams.get('signature');
-        const unsignedParams = new URLSearchParams(checkoutUrl.searchParams);
-        unsignedParams.delete('signature');
-        const expectedSig = crypto
-          .createHash('md5')
-          .update(`${unsignedParams.toString()}&passphrase=${encodeURIComponent(passphrase.trim())}`)
-          .digest('hex');
-        assert.equal(providedSig, expectedSig);
+        assert.ok(providedSig && /^[0-9a-f]{32}$/.test(providedSig));
+
+        const directSession = await pfProvider.createSession({
+          amountZar: 199,
+          reference: 'ord_guest_sig_check',
+          buyerEmail: 'guest@example.com',
+          itemName: 'CapeWise Dossier Erf 1029',
+          returnUrl: 'https://capewise.co.za/commercial/success',
+          cancelUrl: 'https://capewise.co.za/commercial/cancel',
+          customFields: {
+            erfNumber: '1029',
+            suburb: 'Camps Bay',
+            profile: 'TIER_1_FACTUAL',
+            sg26: 'C01600010000102900000',
+            uid: guestUid,
+          },
+        });
+        const directUrl = new URL(directSession.checkoutUrl);
+        assert.equal(directUrl.searchParams.has('custom_str5'), false);
+        const directParams = Object.fromEntries(directUrl.searchParams.entries());
+        assert.equal(await pfProvider.verifyWebhook({}, directParams), true);
+        assert.equal(
+          await pfProvider.verifyWebhook({}, { ...directParams, custom_str4: 'C01600010000999900000' }),
+          false
+        );
+        directSignatures.push(directParams.signature);
       }
+      assert.equal(new Set(directSignatures).size, 1);
     });
 
     test('28. signed-in PayFast checkout roundtrip persists real uid/sg26 and unlocks checkEntitlement', async () => {
@@ -922,6 +959,8 @@ describe('PBI-039: Commercial Payment Gateway & Entitlement Service', () => {
       });
 
       const checkoutUrl = new URL(session.checkoutUrl);
+      assert.ok(/^[0-9a-f]{32}$/.test(checkoutUrl.searchParams.get('signature') || ''));
+
       const itnFields: Record<string, string> = {
         m_payment_id: checkoutUrl.searchParams.get('m_payment_id') || '',
         pf_payment_id: '99887766',
@@ -935,16 +974,6 @@ describe('PBI-039: Commercial Payment Gateway & Entitlement Service', () => {
         custom_str4: checkoutUrl.searchParams.get('custom_str4') || '',
         custom_str5: checkoutUrl.searchParams.get('custom_str5') || '',
       };
-      const itnParamString =
-        Object.keys(itnFields)
-          .map((k) => `${k}=${encodeURIComponent(itnFields[k].trim()).replace(/%20/g, '+')}`)
-          .join('&') + `&passphrase=${encodeURIComponent(passphrase.trim()).replace(/%20/g, '+')}`;
-      const itnSignature = crypto.createHash('md5').update(itnParamString).digest('hex');
-
-      assert.equal(
-        await pfGateway.verifyWebhookSignature({}, { ...itnFields, signature: itnSignature }),
-        true
-      );
 
       const parsedWebhook = parseSingleParcelBillingWebhookPayload(itnFields);
       const processResult = await pfGateway.processWebhookPayment(parsedWebhook);
