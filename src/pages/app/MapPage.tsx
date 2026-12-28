@@ -6984,7 +6984,7 @@ export const MapPage = () => {
                 {similarParcelsState.matches.some((m) => String(m.id).startsWith('synth-erf-')) && (
                   <div
                     role="status"
-                    className="pointer-events-auto absolute top-20 left-1/2 -translate-x-1/2 z-[var(--z-banner,20)] px-3 py-1.5 rounded-lg bg-state-warning/15 border border-state-warning/40 text-fg-primary text-xs font-semibold shadow-sm backdrop-blur-sm"
+                    className="pointer-events-auto absolute top-20 left-1/2 -translate-x-1/2 z-banner px-3 py-1.5 rounded-lg bg-state-warning/15 border border-state-warning/40 text-fg-primary text-xs font-semibold shadow-sm backdrop-blur-sm"
                   >
                     Simulated Fixture Geometry — Not Official Deeds/CMA Sales
                   </div>
@@ -7626,14 +7626,14 @@ export const MapPage = () => {
           </AnimatePresence>
         </div>
 
-        <div className="absolute top-28 left-1/2 -translate-x-1/2 z-[var(--z-status,10)] pointer-events-none flex flex-col items-center gap-2">
+        <div className="absolute top-28 left-1/2 -translate-x-1/2 pointer-events-none flex flex-col items-center gap-2">
           <AnimatePresence>
             {isFetchingFeature && (
               <motion.div
                 initial={{ y: -20, opacity: 0 }}
                 animate={{ y: 0, opacity: 1 }}
                 exit={{ y: -20, opacity: 0 }}
-                className="bg-surface-50/95 backdrop-blur-md border border-surface-200 shadow-lg rounded-full px-5 py-2 text-xs font-bold text-surface-900 shadow-state-error/10 flex items-center gap-3 pointer-events-auto"
+                className="relative z-status bg-surface-50/95 backdrop-blur-md border border-surface-200 shadow-lg rounded-full px-5 py-2 text-xs font-bold text-surface-900 shadow-state-error/10 flex items-center gap-3 pointer-events-auto"
               >
                 <div className="flex gap-1">
                   <span className="w-1.5 h-1.5 rounded-full bg-state-warning animate-pulse"></span>
@@ -7650,6 +7650,7 @@ export const MapPage = () => {
                 initial={{ y: -12, opacity: 0 }}
                 animate={{ y: 0, opacity: 1 }}
                 exit={{ y: -12, opacity: 0 }}
+                className="relative z-drawer"
               >
                 <ParcelLookupErrorAlert
                   error={parcelLookupError}
@@ -7665,7 +7666,7 @@ export const MapPage = () => {
                 initial={{ scale: 0.9, y: -10, opacity: 0 }}
                 animate={{ scale: 1, y: 0, opacity: 1 }}
                 exit={{ scale: 0.9, y: -10, opacity: 0 }}
-                className="pointer-events-auto max-w-[320px] relative z-[var(--z-drawer,50)]"
+                className="pointer-events-auto max-w-[320px] relative z-drawer"
               >
                 <InlineAlert
                   variant="error"
