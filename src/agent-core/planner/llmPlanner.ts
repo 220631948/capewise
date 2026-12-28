@@ -96,6 +96,7 @@ PLANNING RULES:
 - Coordinates are standard WGS84 EPSG:4326: [longitude, latitude]. Cape Town is around lng: 18.42, lat: -33.92. Never emit [0, 0].
 - Cap total steps at 1 to 7 steps plus 1 terminal evidence_compile step (maximum 8 steps).
 - Steps can reference outputs of strictly earlier steps via JSON reference: { "$step": "1", "field": "geometry" }.
+- Optional parallel execution: Consecutive independent steps that have NO $step dependencies on each other may share a non-empty string "parallelGroup" tag (e.g. "parcel_lookups") to run concurrently (up to 4 in-flight at a time, max 5 steps per group). Steps in the same parallelGroup MUST be contiguous and MUST NOT reference each other via $step. Leave dependent steps and the terminal evidence_compile step ungrouped.
 - Terminal step MUST always be evidence_compile with { items: [], notes: "..." }.
 - Output MUST be valid JSON conforming to the requested schema.
 `;
@@ -180,6 +181,11 @@ export async function planWithLlm(
                   input: {
                     type: Type.OBJECT,
                     description: 'Input parameters or step references for the tool',
+                  },
+                  parallelGroup: {
+                    type: Type.STRING,
+                    description:
+                      'Optional group tag shared by contiguous independent steps that can run concurrently; omit for sequential steps and evidence_compile',
                   },
                 },
                 required: ['stepId', 'toolName', 'rationale', 'input'],

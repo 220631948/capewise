@@ -71,7 +71,48 @@ import type {
   CapeWiseTool,
   EvidenceItem,
   RunRequest,
+  ToolResult,
 } from './types';
+
+export const MAX_PARALLEL_CONCURRENCY = 4;
+
+interface ExecutionBatch {
+  parallelGroup?: string;
+  steps: AgentPlanStep[];
+}
+
+interface ScheduledParallelStep {
+  index: number;
+  step: AgentPlanStep;
+  tool: CapeWiseTool;
+  handlerInput: Record<string, unknown>;
+  reservedCent: number;
+  settled: boolean;
+}
+
+interface BatchStepOutcome {
+  step: AgentPlanStep;
+  ok: boolean;
+  error?: string;
+  result?: ToolResult;
+}
+
+function partitionExecutionBatches(steps: AgentPlanStep[]): ExecutionBatch[] {
+  const batches: ExecutionBatch[] = [];
+  for (const step of steps) {
+    const rawGroup = typeof step.parallelGroup === 'string' ? step.parallelGroup.trim() : '';
+    const group = rawGroup.length > 0 ? rawGroup : undefined;
+    const prev = batches[batches.length - 1];
+    if (group && prev && prev.parallelGroup === group) {
+      prev.steps.push(step);
+    } else if (group) {
+      batches.push({ parallelGroup: group, steps: [step] });
+    } else {
+      batches.push({ steps: [step] });
+    }
+  }
+  return batches;
+}
 
 export class AgentEngine {
   private readonly registry: CapeWiseTool[];
@@ -133,88 +174,324 @@ export class AgentEngine {
     });
 
     try {
-      for (const step of planned.steps.slice(0, MAX_STEPS)) {
+      const batches = partitionExecutionBatches(planned.steps.slice(0, MAX_STEPS));
+
+      for (const batch of batches) {
         this.throwIfAborted(ctx.signal);
 
-        const toolName = step.toolName;
-        let ok = false;
-        let error: string | undefined;
-        let result;
-        const startTime = Date.now();
+        if (!batch.parallelGroup || batch.steps.length === 1) {
+          const step = batch.steps[0];
+          const toolName = step.toolName;
+          const groupMeta = batch.parallelGroup
+            ? { parallelGroup: batch.parallelGroup }
+            : {};
+          let ok = false;
+          let error: string | undefined;
+          let result: ToolResult | undefined;
+          let reservedCent = 0;
+          let committed = false;
+          const startTime = Date.now();
 
-        await onEvent?.({
-          type: 'step_start',
-          runId,
-          stepId: step.stepId,
-          toolName,
-          input: step.input,
-          rationale: step.rationale,
-          timestamp: this.deps.now().toISOString(),
-        });
+          await onEvent?.({
+            type: 'step_start',
+            runId,
+            stepId: step.stepId,
+            toolName,
+            input: step.input,
+            rationale: step.rationale,
+            ...groupMeta,
+            timestamp: this.deps.now().toISOString(),
+          });
 
-        try {
-          const resolvedInput = this.resolveInput(step, stepResults);
-          const tool = findTool(this.registry, toolName);
+          try {
+            const resolvedInput = this.resolveInput(step, stepResults);
+            const tool = findTool(this.registry, toolName);
 
-          // Pre-flight budget verification
-          const stepCheck = governor.checkStep(stepResults.length, tool.costEstimateCent);
+            // Pre-flight budget verification
+            const stepCheck = governor.checkStep(stepResults.length, tool.costEstimateCent);
+            if (!stepCheck.allowed) {
+              badges.push('budget-limited');
+              error = stepCheck.reason || 'Step exceeded budget limits';
+              break;
+            }
+
+            const reservation = governor.reserve(tool.costEstimateCent);
+            if (!reservation.allowed) {
+              badges.push('budget-limited');
+              error = reservation.reason || 'Step exceeded budget limits';
+              break;
+            }
+            reservedCent = reservation.reservedCent;
+
+            const handlerInput = resolvedInput as Record<string, unknown>;
+            result = await tool.handler(
+              handlerInput,
+              { ...ctx, traceId }
+            );
+            this.throwIfAborted(ctx.signal);
+            ok = true;
+            governor.commit(reservedCent);
+            committed = true;
+
+            for (const item of result.evidence ?? []) {
+              this.throwIfAborted(ctx.signal);
+              if (!collectedEvidence.find((e) => e.id === item.id)) {
+                collectedEvidence.push(item);
+                await onEvent?.({
+                  type: 'evidence_captured',
+                  runId,
+                  stepId: step.stepId,
+                  evidence: item,
+                  timestamp: this.deps.now().toISOString(),
+                });
+              }
+            }
+          } catch (err) {
+            if (!committed && reservedCent > 0) {
+              governor.rollback(reservedCent);
+            }
+            if (this.isAbortError(err, ctx.signal)) {
+              throw err;
+            }
+            error = err instanceof Error ? err.message : String(err);
+            badges.push('partial');
+          }
+
+          this.throwIfAborted(ctx.signal);
+
+          const durationMs = Date.now() - startTime;
+          stepResults.push({ stepId: step.stepId, toolName, ok, error, result });
+
+          await onEvent?.({
+            type: 'step_complete',
+            runId,
+            stepId: step.stepId,
+            toolName,
+            ok,
+            durationMs,
+            result,
+            error,
+            evidenceCount: result?.evidence?.length ?? 0,
+            ...groupMeta,
+            timestamp: this.deps.now().toISOString(),
+          });
+
+          if (governor.isExhausted()) {
+            badges.push('budget-limited');
+            break;
+          }
+          continue;
+        }
+
+        // Parallel batch execution for consecutive steps sharing batch.parallelGroup
+        const parallelGroup = batch.parallelGroup;
+        const outcomes: Array<BatchStepOutcome | undefined> = new Array(batch.steps.length);
+        const runnable: ScheduledParallelStep[] = [];
+        let budgetLimited = false;
+        let scheduledCount = 0;
+
+        for (let idx = 0; idx < batch.steps.length; idx += 1) {
+          this.throwIfAborted(ctx.signal);
+          const step = batch.steps[idx];
+          let resolvedInput: unknown;
+          let tool: CapeWiseTool;
+
+          try {
+            resolvedInput = this.resolveInput(step, stepResults);
+            tool = findTool(this.registry, step.toolName);
+          } catch (preErr) {
+            const error = preErr instanceof Error ? preErr.message : String(preErr);
+            await onEvent?.({
+              type: 'step_start',
+              runId,
+              stepId: step.stepId,
+              toolName: step.toolName,
+              input: step.input,
+              rationale: step.rationale,
+              parallelGroup,
+              timestamp: this.deps.now().toISOString(),
+            });
+            outcomes[idx] = { step, ok: false, error };
+            await onEvent?.({
+              type: 'step_complete',
+              runId,
+              stepId: step.stepId,
+              toolName: step.toolName,
+              ok: false,
+              durationMs: 0,
+              error,
+              evidenceCount: 0,
+              parallelGroup,
+              timestamp: this.deps.now().toISOString(),
+            });
+            continue;
+          }
+
+          const stepCheck = governor.checkStep(
+            stepResults.length + scheduledCount,
+            tool.costEstimateCent
+          );
           if (!stepCheck.allowed) {
             badges.push('budget-limited');
-            error = stepCheck.reason || 'Step exceeded budget limits';
+            budgetLimited = true;
             break;
           }
 
           const reservation = governor.reserve(tool.costEstimateCent);
-          const handlerInput = resolvedInput as Record<string, unknown>;
-          result = await tool.handler(
-            handlerInput,
-            { ...ctx, traceId }
-          );
-          this.throwIfAborted(ctx.signal);
-          ok = true;
-          governor.commit(reservation.reservedCent);
+          if (!reservation.allowed) {
+            badges.push('budget-limited');
+            budgetLimited = true;
+            break;
+          }
 
-          for (const item of result.evidence ?? []) {
-            this.throwIfAborted(ctx.signal);
-            if (!collectedEvidence.find((e) => e.id === item.id)) {
-              collectedEvidence.push(item);
-              await onEvent?.({
-                type: 'evidence_captured',
-                runId,
-                stepId: step.stepId,
-                evidence: item,
-                timestamp: this.deps.now().toISOString(),
-              });
+          runnable.push({
+            index: idx,
+            step,
+            tool,
+            handlerInput: resolvedInput as Record<string, unknown>,
+            reservedCent: reservation.reservedCent,
+            settled: false,
+          });
+          scheduledCount += 1;
+        }
+
+        const rollbackIfPending = (item: ScheduledParallelStep): void => {
+          if (!item.settled) {
+            item.settled = true;
+            if (item.reservedCent > 0) {
+              governor.rollback(item.reservedCent);
             }
           }
-        } catch (err) {
-          if (this.isAbortError(err, ctx.signal)) {
-            throw err;
+        };
+
+        const executeScheduledStep = async (item: ScheduledParallelStep): Promise<void> => {
+          if (ctx.signal?.aborted) {
+            rollbackIfPending(item);
+            return;
           }
-          error = err instanceof Error ? err.message : String(err);
-          badges.push('partial');
+
+          const startTime = Date.now();
+          await onEvent?.({
+            type: 'step_start',
+            runId,
+            stepId: item.step.stepId,
+            toolName: item.step.toolName,
+            input: item.step.input,
+            rationale: item.step.rationale,
+            parallelGroup,
+            timestamp: this.deps.now().toISOString(),
+          });
+
+          try {
+            const result = await item.tool.handler(
+              item.handlerInput,
+              { ...ctx, traceId }
+            );
+            if (ctx.signal?.aborted) {
+              rollbackIfPending(item);
+              return;
+            }
+            item.settled = true;
+            governor.commit(item.reservedCent);
+            const durationMs = Date.now() - startTime;
+            outcomes[item.index] = { step: item.step, ok: true, result };
+            await onEvent?.({
+              type: 'step_complete',
+              runId,
+              stepId: item.step.stepId,
+              toolName: item.step.toolName,
+              ok: true,
+              durationMs,
+              result,
+              evidenceCount: result?.evidence?.length ?? 0,
+              parallelGroup,
+              timestamp: this.deps.now().toISOString(),
+            });
+          } catch (err) {
+            rollbackIfPending(item);
+            if (this.isAbortError(err, ctx.signal)) {
+              return;
+            }
+            const error = err instanceof Error ? err.message : String(err);
+            const durationMs = Date.now() - startTime;
+            outcomes[item.index] = { step: item.step, ok: false, error };
+            await onEvent?.({
+              type: 'step_complete',
+              runId,
+              stepId: item.step.stepId,
+              toolName: item.step.toolName,
+              ok: false,
+              durationMs,
+              error,
+              evidenceCount: 0,
+              parallelGroup,
+              timestamp: this.deps.now().toISOString(),
+            });
+          }
+        };
+
+        if (runnable.length > 0) {
+          const workerCount = Math.min(MAX_PARALLEL_CONCURRENCY, runnable.length);
+          let nextIdx = 0;
+          const runWorker = async (): Promise<void> => {
+            while (nextIdx < runnable.length) {
+              if (ctx.signal?.aborted) {
+                return;
+              }
+              const current = nextIdx;
+              nextIdx += 1;
+              await executeScheduledStep(runnable[current]);
+            }
+          };
+          const workers = Array.from({ length: workerCount }, () => runWorker());
+          await Promise.allSettled(workers);
+        }
+
+        // Roll back any queued or aborted reservations that did not commit
+        for (const item of runnable) {
+          rollbackIfPending(item);
         }
 
         this.throwIfAborted(ctx.signal);
 
-        const durationMs = Date.now() - startTime;
-        stepResults.push({ stepId: step.stepId, toolName, ok, error, result });
+        // Append stepResults and deduplicate collectedEvidence in declared planned.steps order
+        for (let idx = 0; idx < batch.steps.length; idx += 1) {
+          const outcome = outcomes[idx];
+          if (!outcome) continue;
 
-        await onEvent?.({
-          type: 'step_complete',
-          runId,
-          stepId: step.stepId,
-          toolName,
-          ok,
-          durationMs,
-          result,
-          error,
-          evidenceCount: result?.evidence?.length ?? 0,
-          timestamp: this.deps.now().toISOString(),
-        });
+          if (!outcome.ok) {
+            badges.push('partial');
+          }
 
-        if (governor.isExhausted()) {
-          badges.push('budget-limited');
+          stepResults.push({
+            stepId: outcome.step.stepId,
+            toolName: outcome.step.toolName,
+            ok: outcome.ok,
+            error: outcome.error,
+            result: outcome.result,
+          });
+
+          if (outcome.ok && outcome.result) {
+            for (const evidenceItem of outcome.result.evidence ?? []) {
+              this.throwIfAborted(ctx.signal);
+              if (!collectedEvidence.find((e) => e.id === evidenceItem.id)) {
+                collectedEvidence.push(evidenceItem);
+                await onEvent?.({
+                  type: 'evidence_captured',
+                  runId,
+                  stepId: outcome.step.stepId,
+                  evidence: evidenceItem,
+                  timestamp: this.deps.now().toISOString(),
+                });
+              }
+            }
+          }
+        }
+
+        if (budgetLimited || governor.isExhausted()) {
+          if (!budgetLimited && governor.isExhausted()) {
+            badges.push('budget-limited');
+          }
           break;
         }
       }

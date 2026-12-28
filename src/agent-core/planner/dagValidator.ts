@@ -58,6 +58,13 @@ import { REGISTERED_TOOL_NAMES } from '../tools/registry';
  */
 export const ALLOWED_TOOL_NAMES: ReadonlySet<string> = REGISTERED_TOOL_NAMES;
 
+/**
+ * Maximum number of steps permitted in a single parallelGroup.
+ * Accommodates composite parcel_due_diligence (4 HTTP lookups + local flood_risk)
+ * while AgentEngine caps simultaneous in-flight execution at 4.
+ */
+export const MAX_PARALLEL_GROUP_SIZE = 5;
+
 export interface DagValidationResult {
   valid: boolean;
   error?: string;
@@ -148,6 +155,10 @@ export function validateDagPlan(raw: unknown): DagValidationResult {
   }
 
   const seenStepIds = new Map<string, number>();
+  const stepGroupById = new Map<string, string>();
+  const groupCounts = new Map<string, number>();
+  const closedGroups = new Set<string>();
+  let activeGroup: string | null = null;
 
   for (let i = 0; i < p.steps.length; i++) {
     const step = p.steps[i] as Partial<AgentPlanStep>;
@@ -164,6 +175,42 @@ export function validateDagPlan(raw: unknown): DagValidationResult {
       return { valid: false, error: `Duplicate stepId '${step.stepId}' at index ${i}` };
     }
     seenStepIds.set(step.stepId, i);
+
+    let currentGroup: string | null = null;
+    if (step.parallelGroup !== undefined) {
+      if (typeof step.parallelGroup !== 'string' || step.parallelGroup.trim().length === 0) {
+        return {
+          valid: false,
+          error: `Step '${step.stepId}' has invalid parallelGroup: must be a non-empty string`,
+        };
+      }
+      currentGroup = step.parallelGroup.trim();
+    }
+
+    if (currentGroup !== activeGroup) {
+      if (activeGroup !== null) {
+        closedGroups.add(activeGroup);
+      }
+      if (currentGroup !== null && closedGroups.has(currentGroup)) {
+        return {
+          valid: false,
+          error: `Parallel group '${currentGroup}' must be contiguous and cannot be interleaved with other steps`,
+        };
+      }
+      activeGroup = currentGroup;
+    }
+
+    if (currentGroup !== null) {
+      const nextCount = (groupCounts.get(currentGroup) ?? 0) + 1;
+      if (nextCount > MAX_PARALLEL_GROUP_SIZE) {
+        return {
+          valid: false,
+          error: `Parallel group '${currentGroup}' has ${nextCount} steps, exceeding max limit ${MAX_PARALLEL_GROUP_SIZE}`,
+        };
+      }
+      groupCounts.set(currentGroup, nextCount);
+      stepGroupById.set(step.stepId, currentGroup);
+    }
 
     if (!step.toolName || !ALLOWED_TOOL_NAMES.has(step.toolName)) {
       return { valid: false, error: `Step '${step.stepId}' references unregistered tool: '${step.toolName}'` };
@@ -191,6 +238,12 @@ export function validateDagPlan(raw: unknown): DagValidationResult {
         return {
           valid: false,
           error: `Step '${step.stepId}' creates a cyclical or self dependency on '$step: "${ref}"'`,
+        };
+      }
+      if (currentGroup !== null && stepGroupById.get(ref) === currentGroup) {
+        return {
+          valid: false,
+          error: `Step '${step.stepId}' cannot reference step '$step: "${ref}"' inside the same parallelGroup '${currentGroup}'`,
         };
       }
     }

@@ -691,4 +691,227 @@ describe('agentStreamRoutes integration', () => {
       'No step_complete, done, or error events should be emitted after abort'
     );
   });
+
+  test('streams parallelGroup metadata with strictly increasing eventIds and replays buffered concurrent events', async () => {
+    const delays: Record<string, number> = {
+      cct_zoning: 60,
+      cct_valuations: 35,
+      heritage_lookup: 15,
+      flood_risk: 5,
+      evidence_compile: 0,
+    };
+
+    const makeLookupTool = (name: string): CapeWiseTool => ({
+      name,
+      description: `stub ${name}`,
+      inputSchema: {},
+      tier: 'planning',
+      costEstimateCent: 0,
+      requiresAuth: false,
+      egress: [],
+      handler: async () => {
+        if (delays[name] > 0) {
+          await new Promise((r) => setTimeout(r, delays[name]));
+        }
+        return {
+          content: [{ type: 'text', text: `${name} ok` }],
+          evidence: [],
+        };
+      },
+    });
+
+    const createParallelEngine = ((deps: {
+      fetch: typeof fetch;
+      now: () => Date;
+      newId: () => string;
+    }) =>
+      new AgentEngine(
+        [
+          makeLookupTool('cct_zoning'),
+          makeLookupTool('cct_valuations'),
+          makeLookupTool('heritage_lookup'),
+          makeLookupTool('flood_risk'),
+          makeLookupTool('evidence_compile'),
+        ],
+        deps
+      )) as unknown as NonNullable<AgentStreamRouteDeps['createEngine']>;
+
+    await withTestServer({ createEngine: createParallelEngine }, async ({ baseUrl }) => {
+      const runId = 'run-parallel-sse-1';
+      const payload = {
+        mode: 'run',
+        query: 'Full planning due diligence here',
+        center: { lng: 18.4241, lat: -33.9249 },
+        runId,
+      };
+
+      const res = await fetch(`${baseUrl}/api/agent/stream`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      const frames = parseSseFrames(await res.text());
+
+      // Strictly increasing eventIds across all live frames
+      const ids = frames.map((f) => f.id);
+      for (let i = 0; i < ids.length; i += 1) {
+        assert.equal(ids[i], i + 1, `Expected monotonic eventId ${i + 1}, got ${ids[i]}`);
+      }
+
+      const stepStarts = frames.filter((f) => f.data.type === 'step_start');
+      const stepCompletes = frames.filter((f) => f.data.type === 'step_complete');
+      assert.equal(stepStarts.length, 5);
+      assert.equal(stepCompletes.length, 5);
+
+      for (const f of [...stepStarts, ...stepCompletes]) {
+        if (f.data.type === 'step_start' || f.data.type === 'step_complete') {
+          if (f.data.toolName === 'evidence_compile') {
+            assert.equal(f.data.parallelGroup, undefined);
+          } else {
+            assert.equal(f.data.parallelGroup, 'due_diligence_lookups');
+          }
+        }
+      }
+
+      // evidence_compile must start only after all 4 grouped steps completed
+      const lastGroupCompleteIdx = frames.reduce(
+        (acc, f, idx) =>
+          f.data.type === 'step_complete' && f.data.parallelGroup === 'due_diligence_lookups'
+            ? idx
+            : acc,
+        -1
+      );
+      const compileStartIdx = frames.findIndex(
+        (f) => f.data.type === 'step_start' && f.data.toolName === 'evidence_compile'
+      );
+      assert.ok(lastGroupCompleteIdx >= 0 && compileStartIdx > lastGroupCompleteIdx);
+
+      // Resume from lastEventId=1 must replay buffered concurrent events with monotonic IDs & parallelGroup
+      const resumeRes = await fetch(`${baseUrl}/api/agent/stream`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          mode: 'resume',
+          query: payload.query,
+          center: payload.center,
+          runId,
+          lastEventId: 1,
+        }),
+      });
+      const resumeFrames = parseSseFrames(await resumeRes.text());
+      const replayedDataFrames = resumeFrames.filter((f) => f.data.type !== 'session_status');
+      assert.equal(replayedDataFrames.length, frames.length - 1);
+      for (let i = 0; i < replayedDataFrames.length; i += 1) {
+        assert.equal(replayedDataFrames[i].id, i + 2);
+      }
+      assert.ok(
+        replayedDataFrames.some(
+          (f) =>
+            f.data.type === 'step_complete' && f.data.parallelGroup === 'due_diligence_lookups'
+        )
+      );
+    });
+  });
+
+  test('mid-group cancel aborts all active grouped fetches and emits no trailing SSE frames', async () => {
+    let inFlightFetches = 0;
+    let abortedFetches = 0;
+    let allInFlightResolve!: () => void;
+    const allInFlight = new Promise<void>((resolve) => {
+      allInFlightResolve = resolve;
+    });
+
+    const slowAbortableFetch = ((
+      _input: Parameters<typeof fetch>[0],
+      init?: Parameters<typeof fetch>[1]
+    ) =>
+      new Promise<Response>((_resolve, reject) => {
+        inFlightFetches += 1;
+        if (inFlightFetches === 4) {
+          allInFlightResolve();
+        }
+        const onAbort = () => {
+          abortedFetches += 1;
+          const err = new Error('Fetch aborted');
+          err.name = 'AbortError';
+          reject(err);
+        };
+        if (init?.signal?.aborted) {
+          onAbort();
+          return;
+        }
+        init?.signal?.addEventListener('abort', onAbort, { once: true });
+      })) as typeof fetch;
+
+    const createFetchEngine = ((deps: {
+      fetch: typeof fetch;
+      now: () => Date;
+      newId: () => string;
+    }) => {
+      const makeFetchTool = (name: string): CapeWiseTool => ({
+        name,
+        description: `fetch ${name}`,
+        inputSchema: {},
+        tier: 'planning',
+        costEstimateCent: 10,
+        requiresAuth: false,
+        egress: [],
+        handler: async () => {
+          await deps.fetch(`https://example.test/${name}`);
+          return { content: [{ type: 'text', text: 'never' }], evidence: [] };
+        },
+      });
+      return new AgentEngine(
+        [
+          makeFetchTool('cct_zoning'),
+          makeFetchTool('cct_valuations'),
+          makeFetchTool('heritage_lookup'),
+          makeFetchTool('flood_risk'),
+          makeFetchTool('evidence_compile'),
+        ],
+        deps
+      );
+    }) as unknown as NonNullable<AgentStreamRouteDeps['createEngine']>;
+
+    await withTestServer(
+      { createEngine: createFetchEngine, fetchImpl: slowAbortableFetch },
+      async ({ baseUrl }) => {
+        const runId = 'run-parallel-cancel-1';
+        const streamPromise = fetch(`${baseUrl}/api/agent/stream`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({
+            mode: 'run',
+            query: 'Full planning due diligence here',
+            center: { lng: 18.4241, lat: -33.9249 },
+            runId,
+          }),
+        }).then((r) => r.text());
+
+        await allInFlight;
+
+        const cancelRes = await fetch(`${baseUrl}/api/agent/stream/cancel`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ runId }),
+        });
+        assert.equal(cancelRes.status, 200);
+        const cancelBody = (await cancelRes.json()) as { status: string };
+        assert.equal(cancelBody.status, 'canceled');
+
+        const rawStream = await streamPromise;
+        const frames = parseSseFrames(rawStream);
+        assert.equal(abortedFetches, 4, 'All 4 active grouped fetches must be aborted');
+        assert.ok(
+          !frames.some(
+            (f) =>
+              f.data.type === 'step_complete' ||
+              f.data.type === 'done' ||
+              f.data.type === 'error'
+          ),
+          'No trailing step_complete, done, or error SSE frames after mid-group cancel'
+        );
+      }
+    );
+  });
 });

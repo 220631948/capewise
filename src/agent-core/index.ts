@@ -56,14 +56,18 @@ export function createEngine(deps: AgentEngineDeps): AgentEngine {
   return new AgentEngine(createDefaultRegistry(deps), deps);
 }
 
-export { AgentEngine };
+export { AgentEngine, MAX_PARALLEL_CONCURRENCY } from './loop';
 export { createDefaultRegistry, findTool } from './tools/registry';
 export { createOsmQueryTool } from './tools/osmQuery';
 export { createOsmGeocoderTool } from './tools/osmGeocoder';
 export { stacSentinelNdviTool } from './tools/stacSentinelNdvi';
 export { plan, classifyIntent, extractRadiusMeters } from './planner/deterministicPlanner';
 export { planHybrid, planSync } from './planner/hybridPlanner';
-export { validateDagPlan, ALLOWED_TOOL_NAMES } from './planner/dagValidator';
+export {
+  validateDagPlan,
+  ALLOWED_TOOL_NAMES,
+  MAX_PARALLEL_GROUP_SIZE,
+} from './planner/dagValidator';
 export { planWithLlm } from './planner/llmPlanner';
 export { BudgetGovernor, MAX_STEPS, formatZarCents, sanitizeCent } from './governor/BudgetGovernor';
 export * from './types';

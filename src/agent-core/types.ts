@@ -143,6 +143,7 @@ export interface AgentPlanStep {
   toolName: string;
   input: Record<string, unknown>;
   rationale: string;
+  parallelGroup?: string;
 }
 
 export interface AgentPlan {
@@ -203,6 +204,7 @@ export type AgentStreamEvent =
       toolName: string;
       input: unknown;
       rationale: string;
+      parallelGroup?: string;
       timestamp: string;
     }
   | {
@@ -215,6 +217,7 @@ export type AgentStreamEvent =
       result?: ToolResult;
       error?: string;
       evidenceCount: number;
+      parallelGroup?: string;
       timestamp: string;
     }
   | {

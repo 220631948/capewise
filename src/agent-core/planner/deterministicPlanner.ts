@@ -416,29 +416,34 @@ export function plan(request: RunRequest): AgentPlan {
     }
     const yearBuilt = extractYearBuilt(query);
     const { erfNo, suburb } = extractErfAndSuburb(query, request);
+    const parallelGroup = 'due_diligence_lookups';
     steps.push({
       stepId: '1',
       toolName: 'cct_zoning',
       input: { lngLat: center },
       rationale: 'Resolve official DMS zoning designation.',
+      parallelGroup,
     });
     steps.push({
       stepId: '2',
       toolName: 'cct_valuations',
       input: { lngLat: center, maxFeatures: 5 },
       rationale: 'Resolve official parcel erf, suburb, and ward metadata.',
+      parallelGroup,
     });
     steps.push({
       stepId: '3',
       toolName: 'heritage_lookup',
       input: yearBuilt !== undefined ? { center, yearBuilt } : { center },
       rationale: 'Evaluate HPOZ heritage overlay (DATA-022) and NHRA Section 34 status.',
+      parallelGroup,
     });
     steps.push({
       stepId: '4',
       toolName: 'flood_risk',
       input: { center, includeCoastalSetback: true },
       rationale: 'Run flood and coastal setback pre-screen.',
+      parallelGroup,
     });
     if (erfNo && suburb) {
       steps.push({
@@ -446,6 +451,7 @@ export function plan(request: RunRequest): AgentPlan {
         toolName: 'development_precedent',
         input: { erfNo, suburb },
         rationale: 'Join official CoCT Building Plan Approvals history for erf and suburb.',
+        parallelGroup,
       });
     }
   } else {
