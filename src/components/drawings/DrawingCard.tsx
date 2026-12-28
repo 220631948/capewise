@@ -120,7 +120,7 @@ export const DrawingCard: React.FC<DrawingCardProps> = ({
             </button>
           )}
           <div className="absolute top-2 right-2">
-             <div className="px-1.5 py-0.5 rounded bg-surface-50/80 border border-surface-200 text-meta font-bold uppercase tracking-wider flex items-center gap-1 text-surface-500">
+             <div className="px-1.5 py-0.5 rounded bg-surface-50/80 border border-surface-200 text-caption font-bold uppercase tracking-wider flex items-center gap-1 text-surface-500">
                 <Lock className="h-2 w-2" /> {drawing.privacy}
              </div>
           </div>
@@ -153,11 +153,11 @@ export const DrawingCard: React.FC<DrawingCardProps> = ({
              )}
              
              {drawing.sourceRefs.length > 0 ? (
-               <div className="text-meta text-state-success font-bold uppercase tracking-tighter">
+               <div className="text-caption text-state-success font-bold uppercase tracking-tighter">
                   {drawing.sourceRefs.length} Verified Sources Linked
                </div>
              ) : (
-               <div className="text-meta text-surface-400 font-bold uppercase tracking-tighter italic">
+               <div className="text-caption text-surface-400 font-bold uppercase tracking-tighter italic">
                   No verified sources
                </div>
              )}

@@ -29,6 +29,8 @@
  *     merged class string; redacted text
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Added 'caption' to tailwind-merge font-size classGroup after
+ *     --text-caption landed on master.
  *   - 2026-12-27: Extended tailwind-merge font-size classGroup with the 9 @theme
  *     typography tokens (display-xl..meta) so cn('text-meta', 'text-fg-secondary')
  *     preserves both size and color utilities.
@@ -58,6 +60,7 @@ const twMerge = extendTailwindMerge({
             "body",
             "small",
             "meta",
+            "caption",
           ],
         },
       ],

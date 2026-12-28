@@ -460,7 +460,7 @@ export const TenantSwitcher: React.FC<TenantSwitcherProps> = ({ isCollapsed = fa
             <span className="font-bold truncate text-surface-900 group-hover:text-surface-900 transition-colors text-xs leading-tight">
               {activeTenant.name}
             </span>
-            <span className="text-meta text-surface-600 font-mono truncate leading-none mt-1 uppercase tracking-wider">
+            <span className="text-caption text-surface-600 font-mono truncate leading-none mt-1 uppercase tracking-wider">
               {isSuperAdmin ? 'Global Root Control' : `ID: ${activeTenant.id.substring(0, 15)}`}
             </span>
           </div>
@@ -491,7 +491,7 @@ export const TenantSwitcher: React.FC<TenantSwitcherProps> = ({ isCollapsed = fa
               {/* Dynamic Categories */}
               {isSuperAdmin && fetchedTenants.length > 0 ? (
                 <>
-                  <div className="p-2 border-b border-surface-200 dark:border-surface-300 flex items-center gap-1.5 text-meta text-state-error font-bold tracking-wider uppercase font-mono">
+                  <div className="p-2 border-b border-surface-200 dark:border-surface-300 flex items-center gap-1.5 text-caption text-state-error font-bold tracking-wider uppercase font-mono">
                     <Shield className="w-3.5 h-3.5" />
                     Platform Tenants (SuperAdmin Only)
                   </div>
@@ -514,7 +514,7 @@ export const TenantSwitcher: React.FC<TenantSwitcherProps> = ({ isCollapsed = fa
                         >
                           <div className="flex flex-col min-w-0">
                             <span className="truncate pr-4 text-xs font-semibold text-surface-900 group-hover:text-surface-900">{ten.name}</span>
-                            <span className="text-meta text-surface-500 font-normal truncate mt-1">{ten.desc}</span>
+                            <span className="text-caption text-surface-500 font-normal truncate mt-1">{ten.desc}</span>
                           </div>
                           {isCur && <Check className="w-3.5 h-3.5 text-state-error shrink-0" />}
                         </button>
@@ -524,7 +524,7 @@ export const TenantSwitcher: React.FC<TenantSwitcherProps> = ({ isCollapsed = fa
                 </>
               ) : null}
 
-              <div className="p-2 border-b border-surface-200 dark:border-surface-300 flex items-center gap-1.5 text-meta text-state-success font-bold tracking-wider uppercase font-mono mt-1">
+              <div className="p-2 border-b border-surface-200 dark:border-surface-300 flex items-center gap-1.5 text-caption text-state-success font-bold tracking-wider uppercase font-mono mt-1">
                 <UserCheck className="w-3.5 h-3.5" />
                 My Assigned Sub-Workspaces
               </div>
@@ -547,7 +547,7 @@ export const TenantSwitcher: React.FC<TenantSwitcherProps> = ({ isCollapsed = fa
                     >
                       <div className="flex flex-col min-w-0">
                         <span className="truncate pr-4 text-xs font-semibold text-surface-900 group-hover:text-surface-900">{ten.name}</span>
-                        <span className="text-meta text-surface-500 font-normal truncate mt-1">{ten.desc}</span>
+                        <span className="text-caption text-surface-500 font-normal truncate mt-1">{ten.desc}</span>
                       </div>
                       {isCur && <Check className="w-3.5 h-3.5 text-state-success shrink-0" />}
                     </button>

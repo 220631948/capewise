@@ -29,8 +29,8 @@ import path from 'node:path';
 
 const SCRIPT_PATH = path.resolve('scripts/qa/verify-ui-ux-static-tokens.mjs');
 
-function runGate(srcDir) {
-  return spawnSync(process.execPath, [SCRIPT_PATH, '--src-dir', srcDir], {
+function runGate(srcDir, extraArgs = []) {
+  return spawnSync(process.execPath, [SCRIPT_PATH, '--src-dir', srcDir, ...extraArgs], {
     encoding: 'utf8',
   });
 }
@@ -143,7 +143,7 @@ describe('verify-ui-ux-static-tokens.mjs strict token lockout gate', () => {
         [
           'export const GoodBadge = () => <span className="bg-state-success-bg border border-state-success-border text-state-success">Verified</span>;',
           'export const GoodLowOpacity = () => <span className="bg-state-warning/20 text-state-warning">Pending</span>;',
-          'export const GoodSelection = () => <div className="bg-surface-950 text-surface-50 selection:bg-state-error/30">Copy</div>;',
+          'export const GoodSelection = () => <div className="public-editorial bg-surface-950 text-surface-50 selection:bg-state-error/30">Copy</div>;',
           'export const GoodDot = () => <span className="w-2 h-2 rounded-full bg-state-success" aria-hidden="true" />;',
         ].join('\n')
       );
@@ -340,6 +340,202 @@ describe('verify-ui-ux-static-tokens.mjs strict token lockout gate', () => {
       assert.match(passRes.stdout, /Dark-mode double-inverted surface background .*:\s*0/);
       assert.match(passRes.stdout, /Dark-mode double-inverted surface text .*:\s*0/);
       assert.match(passRes.stdout, /Same-polarity surface bg\/text pairing .*:\s*0/);
+    });
+  });
+
+  test('fails default mode on authenticated bg-surface-950 and border-white while allowing .public-editorial, test files, and opacity overlays', () => {
+    withTempWorkspace((tmpDir) => {
+      const srcDir = path.join(tmpDir, 'src');
+      fs.mkdirSync(path.join(srcDir, 'pages', 'app'), { recursive: true });
+      fs.mkdirSync(path.join(srcDir, 'components', 'landing'), { recursive: true });
+      fs.mkdirSync(path.join(srcDir, 'components', '__tests__'), { recursive: true });
+
+      // Authenticated violations
+      fs.writeFileSync(
+        path.join(srcDir, 'pages', 'app', 'AuthMap.tsx'),
+        'export const AuthMap = () => <div className="bg-surface-950 border border-white">Map</div>;\n'
+      );
+      // Public editorial & test files should be allowed
+      fs.writeFileSync(
+        path.join(srcDir, 'pages', 'Landing.tsx'),
+        'export const Landing = () => <div className="bg-surface-950 text-surface-50">Hero</div>;\n'
+      );
+      fs.writeFileSync(
+        path.join(srcDir, 'components', 'landing', 'HeroCard.tsx'),
+        'export const HeroCard = () => <div className="bg-surface-950 text-surface-50">Card</div>;\n'
+      );
+      fs.writeFileSync(
+        path.join(srcDir, 'pages', 'NotFoundPage.tsx'),
+        'export const NotFoundPage = () => <div className="public-editorial bg-surface-950 text-surface-50">404</div>;\n'
+      );
+      fs.writeFileSync(
+        path.join(srcDir, 'components', '__tests__', 'RegexAssertion.unit.test.ts'),
+        'export const pattern = /bg-surface-950|border-white/;\n'
+      );
+
+      const failRes = runGate(srcDir);
+      assert.notStrictEqual(failRes.status, 0, 'Expected default mode to fail on authenticated bg-surface-950 and border-white');
+      assert.match(failRes.stdout, /✖ FAIL surface-950 outside \.public-editorial \(LPD-005\): 1/);
+      assert.match(failRes.stdout, /✖ FAIL white\/black surface or border utility: 1/);
+      assert.match(failRes.stdout, /AuthMap\.tsx/);
+      assert.doesNotMatch(failRes.stdout, /Landing\.tsx/);
+      assert.doesNotMatch(failRes.stdout, /HeroCard\.tsx/);
+      assert.doesNotMatch(failRes.stdout, /NotFoundPage\.tsx/);
+      assert.doesNotMatch(failRes.stdout, /RegexAssertion\.unit\.test\.ts/);
+
+      // Fix authenticated file and verify opacity-qualified white/black overlays stay warning-only in default mode
+      fs.writeFileSync(
+        path.join(srcDir, 'pages', 'app', 'AuthMap.tsx'),
+        'export const AuthMap = () => <div className="bg-inverse border border-border-default"><span className="bg-black/40 border border-white/10">Overlay</span></div>;\n'
+      );
+
+      const passRes = runGate(srcDir);
+      assert.strictEqual(passRes.status, 0, `Expected pass for .public-editorial, test files, and authenticated opacity overlays, got:\n${passRes.stdout}\n${passRes.stderr}`);
+      assert.match(passRes.stdout, /✔ surface-950 outside \.public-editorial \(LPD-005\): 0/);
+      assert.match(passRes.stdout, /✔ white\/black surface or border utility: 0/);
+      assert.match(passRes.stdout, /⚠ LEDGER white\/black opacity overlay utility \(authenticated app\): 2/);
+    });
+  });
+
+  test('fails on undefined --z-* custom properties and raw numeric z-* utilities in map/app surfaces, and passes on semantic z-* tokens', () => {
+    withTempWorkspace((tmpDir) => {
+      const srcDir = path.join(tmpDir, 'src');
+      const mapDir = path.join(srcDir, 'components', 'map');
+      const appDir = path.join(srcDir, 'pages', 'app');
+      fs.mkdirSync(mapDir, { recursive: true });
+      fs.mkdirSync(appDir, { recursive: true });
+
+      fs.writeFileSync(
+        path.join(mapDir, 'BadMapHud.tsx'),
+        [
+          'export const BadMapHud = () => (',
+          '  <div className="relative z-20">',
+          '    <div className="absolute inset-0 z-[1] z-[var(--z-missing-layer,25)]">Overlay</div>',
+          '  </div>',
+          ');',
+        ].join('\n')
+      );
+      fs.writeFileSync(
+        path.join(appDir, 'BadAppPage.tsx'),
+        [
+          'export const BadAppPage = () => (',
+          '  <div className="z-0">',
+          '    <a href="#main" className="focus:z-[100]">Skip</a>',
+          '    <div className="z-40">Bar</div>',
+          '  </div>',
+          ');',
+        ].join('\n')
+      );
+
+      const failRes = runGate(srcDir);
+      assert.notStrictEqual(failRes.status, 0, 'Expected non-zero exit for undefined --z-* and raw numeric z-* classes');
+      assert.match(failRes.stdout, /Undefined --z-\* custom property .*:\s*1/);
+      assert.match(failRes.stdout, /--z-missing-layer/);
+      assert.match(failRes.stdout, /Raw numeric z-\* utility in map\/app surfaces .*:\s*5/);
+
+      fs.writeFileSync(
+        path.join(mapDir, 'BadMapHud.tsx'),
+        [
+          'export const GoodMapHud = () => (',
+          '  <div className="relative z-controls">',
+          '    <div className="absolute inset-0 z-status z-[var(--z-banner,20)]">Overlay</div>',
+          '  </div>',
+          ');',
+        ].join('\n')
+      );
+      fs.writeFileSync(
+        path.join(appDir, 'BadAppPage.tsx'),
+        [
+          'export const GoodAppPage = () => (',
+          '  <div className="z-canvas">',
+          '    <a href="#main" className="focus:z-modal">Skip</a>',
+          '    <div className="z-dock">Bar</div>',
+          '  </div>',
+          ');',
+        ].join('\n')
+      );
+
+      const passRes = runGate(srcDir);
+      assert.strictEqual(passRes.status, 0, `Expected semantic z-* tokens to pass, got:\n${passRes.stdout}\n${passRes.stderr}`);
+      assert.match(passRes.stdout, /Undefined --z-\* custom property .*:\s*0/);
+      assert.match(passRes.stdout, /Raw numeric z-\* utility in map\/app surfaces .*:\s*0/);
+    });
+  });
+
+  test('fails on sub-10px arbitrary text utilities, tracks >=10px in ledger (failing under --strict), and respects token-exempt-file', () => {
+    withTempWorkspace((tmpDir) => {
+      const srcDir = path.join(tmpDir, 'src');
+      fs.mkdirSync(srcDir, { recursive: true });
+
+      fs.writeFileSync(
+        path.join(srcDir, 'MicroTextWidget.tsx'),
+        [
+          'export const MicroTextWidget = () => (',
+          '  <div>',
+          '    <span className="text-[8px]">Tiny</span>',
+          '    <span className="text-[9px] sm:text-[9.5px]">Micro</span>',
+          '  </div>',
+          ');',
+        ].join('\n')
+      );
+      fs.writeFileSync(
+        path.join(srcDir, 'PrintExempt.tsx'),
+        '// token-exempt-file: printable A4 dossier\nexport const PrintExempt = () => <span className="text-[9px]">Print</span>;\n'
+      );
+
+      const sub10Fail = runGate(srcDir);
+      assert.notStrictEqual(sub10Fail.status, 0, 'Expected non-zero exit for sub-10px text utilities');
+      assert.match(sub10Fail.stdout, /Sub-10px arbitrary text utility .*:\s*3/);
+
+      fs.writeFileSync(
+        path.join(srcDir, 'MicroTextWidget.tsx'),
+        [
+          'export const SemanticAndLedgerWidget = () => (',
+          '  <div>',
+          '    <span className="text-caption">Caption</span>',
+          '    <span className="text-meta">Meta</span>',
+          '    <span className="text-[10px] sm:text-[11px]">Legacy arbitrary</span>',
+          '  </div>',
+          ');',
+        ].join('\n')
+      );
+
+      const ledgerPass = runGate(srcDir);
+      assert.strictEqual(ledgerPass.status, 0, `Expected >=10px arbitrary text to pass as ledger, got:\n${ledgerPass.stdout}\n${ledgerPass.stderr}`);
+      assert.match(ledgerPass.stdout, /Sub-10px arbitrary text utility .*:\s*0/);
+      assert.match(ledgerPass.stdout, /⚠ LEDGER Arbitrary pixel text utility >=10px .*:\s*2/);
+
+      const strictFail = runGate(srcDir, ['--strict']);
+      assert.notStrictEqual(strictFail.status, 0, 'Expected --strict to fail on >=10px arbitrary text ledger');
+      assert.match(strictFail.stdout, /✖ FAIL \(--strict\) Arbitrary pixel text utility >=10px .*:\s*2/);
+    });
+  });
+
+  test('fails when @font-face variable weight ranges are clamped in CSS and passes when unlocked', () => {
+    withTempWorkspace((tmpDir) => {
+      const srcDir = path.join(tmpDir, 'src');
+      fs.mkdirSync(srcDir, { recursive: true });
+      fs.writeFileSync(
+        path.join(srcDir, 'Clean.tsx'),
+        'export const Clean = () => <span className="text-caption font-mono font-bold">ERF 1234</span>;\n'
+      );
+
+      const realCss = fs.readFileSync(path.resolve('src/index.css'), 'utf8');
+      const clampedCssPath = path.join(tmpDir, 'clamped.css');
+      const clampedCss = realCss
+        .replace('font-weight: 400 800;', 'font-weight: 400 500;')
+        .replace('font-weight: 100 900;', 'font-weight: 300 700;');
+      fs.writeFileSync(clampedCssPath, clampedCss);
+
+      const clampedFail = runGate(srcDir, ['--css-path', clampedCssPath]);
+      assert.notStrictEqual(clampedFail.status, 0, 'Expected clamped @font-face ranges to fail');
+      assert.match(clampedFail.stdout, /✖ FAIL @font-face "Inter": declared 300 700 \(expected 100 900\)/);
+      assert.match(clampedFail.stdout, /✖ FAIL @font-face "JetBrains Mono": declared 400 500 \(expected 400 800\)/);
+
+      const unlockedPass = runGate(srcDir);
+      assert.strictEqual(unlockedPass.status, 0, `Expected unlocked src/index.css to pass, got:\n${unlockedPass.stdout}\n${unlockedPass.stderr}`);
+      assert.match(unlockedPass.stdout, /✔ PASS @font-face "Inter": declared 100 900 \(expected 100 900\)/);
+      assert.match(unlockedPass.stdout, /✔ PASS @font-face "JetBrains Mono": declared 400 800 \(expected 400 800\)/);
     });
   });
 });

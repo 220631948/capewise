@@ -196,10 +196,10 @@ export const RecentActivityPanel: React.FC<RecentActivityPanelProps> = ({ onRest
                 </div>
                 <div className="flex-1 min-w-0 space-y-0.5">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-meta font-mono text-surface-500 uppercase tracking-widest font-bold">
+                    <span className="text-caption font-mono text-surface-500 uppercase tracking-widest font-bold">
                       {act.type}
                     </span>
-                    <span className="text-meta font-mono text-surface-500 shrink-0">
+                    <span className="text-caption font-mono text-surface-500 shrink-0">
                       {formatTime(act.timestamp)}
                     </span>
                   </div>

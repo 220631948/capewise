@@ -155,7 +155,7 @@ export const SuperAdminDashboard: React.FC = () => {
             <div className="space-y-1.5 min-w-0">
               <h2 className="text-[11px] font-mono uppercase tracking-wider text-surface-500 flex items-center gap-1.5 font-medium">
                 {item.label}
-                <span className="rounded border border-state-warning-border bg-state-warning-bg px-1 py-px font-mono text-meta font-bold uppercase tracking-wider text-state-warning">DEMO</span>
+                <span className="rounded border border-state-warning-border bg-state-warning-bg px-1 py-px font-mono text-caption font-bold uppercase tracking-wider text-state-warning">DEMO</span>
               </h2>
               <p className="text-2xl font-bold text-fg-primary tracking-tight">
                 {item.value}

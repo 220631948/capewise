@@ -832,7 +832,7 @@ export const UdzTaxSimulatorStudio: React.FC<UdzTaxSimulatorStudioProps> = ({
                   <td className="py-2 px-4 font-semibold text-fg-primary flex items-center gap-1.5">
                     Year {row.year}
                     {row.year === 1 && (
-                      <span className="text-meta bg-primary-100 dark:bg-primary-900 text-primary-800 dark:text-primary-200 px-1 py-0.2 rounded font-bold">
+                      <span className="text-caption bg-primary-100 dark:bg-primary-900 text-primary-800 dark:text-primary-200 px-1 py-0.2 rounded font-bold">
                         Initial
                       </span>
                     )}
@@ -964,7 +964,7 @@ export const UdzTaxSimulatorStudio: React.FC<UdzTaxSimulatorStudioProps> = ({
                   {req.description}
                 </p>
                 {req.mandatoryForClaim && (
-                  <span className="inline-block mt-2 text-meta font-bold uppercase text-state-warning">
+                  <span className="inline-block mt-2 text-caption font-bold uppercase text-state-warning">
                     * Mandatory for annual tax submission
                   </span>
                 )}

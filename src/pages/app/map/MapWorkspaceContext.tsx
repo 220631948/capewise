@@ -28,6 +28,8 @@
  *   - ParcelRecord from '@/types/domain'
  *
  * CHANGE NOTES:
+ *   - 2026-12-27: Exposed hudOverlayPortalRef and hudOverlayPortalElement so transient map
+ *     popovers and critical alerts portal above isolated HUD zones.
  *   - 2026-11-07: Added dynamic rightOffset telemetry for HUD collision avoidance and drawer offset.
  *   - 2026-11-07: Authored as part of MapPage Phase 2 Full Zone Deconstruction
  *     (DEC-ARCH-01 and DEC-STATE-02).
@@ -142,6 +144,10 @@ export interface MapWorkspaceContextValue {
   setIsTrafficActive: (active: boolean) => void;
   mousePos: { x: number; y: number } | null;
   setMousePos: (pos: { x: number; y: number } | null) => void;
+
+  // Top-level HUD Overlay Portal Host (inside map viewport root)
+  hudOverlayPortalRef: React.RefObject<HTMLDivElement | null>;
+  hudOverlayPortalElement: HTMLDivElement | null;
 }
 
 const DEFAULT_VIEW_STATE: MapViewState = {
@@ -168,12 +174,26 @@ const MapWorkspaceContext = createContext<MapWorkspaceContextValue | null>(null)
 export interface MapWorkspaceProviderProps {
   children?: ReactNode;
   initialState?: Partial<MapWorkspaceContextValue>;
+  hudOverlayPortalRef?: React.RefObject<HTMLDivElement | null>;
+  hudOverlayPortalElement?: HTMLDivElement | null;
 }
 
 export const MapWorkspaceProvider: React.FC<MapWorkspaceProviderProps> = ({
   children,
   initialState,
+  hudOverlayPortalRef: externalHudOverlayPortalRef,
+  hudOverlayPortalElement: externalHudOverlayPortalElement,
 }) => {
+  const defaultHudOverlayPortalRef = useRef<HTMLDivElement | null>(null);
+  const hudOverlayPortalRef =
+    externalHudOverlayPortalRef ??
+    initialState?.hudOverlayPortalRef ??
+    defaultHudOverlayPortalRef;
+  const hudOverlayPortalElement =
+    externalHudOverlayPortalElement ??
+    initialState?.hudOverlayPortalElement ??
+    hudOverlayPortalRef.current ??
+    null;
   // Viewport & Canvas
   const [viewState, setViewState] = useState<MapViewState>(
     initialState?.viewState || DEFAULT_VIEW_STATE
@@ -352,6 +372,8 @@ export const MapWorkspaceProvider: React.FC<MapWorkspaceProviderProps> = ({
       setIsTrafficActive,
       mousePos,
       setMousePos,
+      hudOverlayPortalRef,
+      hudOverlayPortalElement,
     }),
     [
       viewState,
@@ -391,6 +413,8 @@ export const MapWorkspaceProvider: React.FC<MapWorkspaceProviderProps> = ({
       isTimeSeriesActive,
       isTrafficActive,
       mousePos,
+      hudOverlayPortalRef,
+      hudOverlayPortalElement,
     ]
   );
 

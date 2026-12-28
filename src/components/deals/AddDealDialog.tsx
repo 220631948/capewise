@@ -711,7 +711,7 @@ const AddDealDialogInner: React.FC<
                         <div key={finding.id} className="p-1.5 rounded bg-muted/50 border border-border-default text-[10px] flex items-start justify-between gap-1.5">
                           <div>
                             <span className="font-semibold text-fg-primary">{finding.title}</span>
-                            <p className="text-fg-secondary text-meta line-clamp-1">{finding.details}</p>
+                            <p className="text-fg-secondary text-caption line-clamp-1">{finding.details}</p>
                           </div>
                           <ConfidenceBadge tier={finding.tier} size="sm" source={finding.source} />
                         </div>

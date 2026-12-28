@@ -185,7 +185,7 @@ export const RBACDiagnosticView: React.FC = () => {
                         </span>
                       </td>
                       <td className="py-3 px-3 text-right">
-                        <span className="px-2 py-0.5 rounded text-meta font-bold uppercase border bg-state-success-bg text-state-success border-state-success-border">
+                        <span className="px-2 py-0.5 rounded text-caption font-bold uppercase border bg-state-success-bg text-state-success border-state-success-border">
                           Active (Current)
                         </span>
                       </td>
@@ -206,7 +206,7 @@ export const RBACDiagnosticView: React.FC = () => {
                         {new Date(session.timestamp).toLocaleTimeString()}
                       </td>
                       <td className="py-3 px-3 text-right">
-                        <span className="px-2 py-0.5 rounded text-meta font-bold uppercase border bg-surface-100 text-surface-600 border-surface-200">
+                        <span className="px-2 py-0.5 rounded text-caption font-bold uppercase border bg-surface-100 text-surface-600 border-surface-200">
                           Logged
                         </span>
                       </td>
@@ -225,7 +225,7 @@ export const RBACDiagnosticView: React.FC = () => {
             <ShieldAlert className="w-4.5 h-4.5 text-state-warning" />
             <h2 className="font-semibold text-sm text-surface-900 dark:text-white">RBAC Diagnostic Logs & Failures</h2>
           </div>
-          <span className="text-meta font-mono bg-state-warning-bg border border-state-warning-border px-2 py-0.5 rounded text-state-warning uppercase tracking-widest font-bold">
+          <span className="text-caption font-mono bg-state-warning-bg border border-state-warning-border px-2 py-0.5 rounded text-state-warning uppercase tracking-widest font-bold">
             events-tracker
           </span>
         </div>

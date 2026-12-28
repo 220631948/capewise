@@ -79,13 +79,13 @@ export const MarketSegmentsPanel: React.FC<Props> = ({ segmentation, className }
 
       <div className="mt-3 p-2 bg-surface-50 border border-surface-200 rounded flex gap-2">
         <Info className="w-3.5 h-3.5 text-surface-400 mt-0.5 shrink-0" />
-        <p className="text-meta text-surface-500 leading-relaxed">
+        <p className="text-caption text-surface-500 leading-relaxed">
           Segments are algorithmically assigned using cadastral characteristics. Filtering the map or reports by this segment will yield highly comparable properties.
         </p>
       </div>
       
       <div className="mt-3 pt-2 pl-1 border-t border-surface-200 flex justify-end items-center">
-         <span className="text-meta text-surface-400">{new Date(segmentation.evaluatedAt).toLocaleString()}</span>
+         <span className="text-caption text-surface-400">{new Date(segmentation.evaluatedAt).toLocaleString()}</span>
       </div>
     </div>
   );

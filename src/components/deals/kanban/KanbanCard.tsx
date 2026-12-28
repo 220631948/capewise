@@ -130,7 +130,7 @@ export const KanbanCard: React.FC<KanbanCardProps> = ({ deal, stageConfig, isUns
           <div className="flex items-center gap-1 shrink-0">
             {isUnsynced && (
               <span
-                className="inline-flex items-center gap-1 text-meta font-mono font-bold px-1.5 py-0.5 rounded uppercase border bg-state-warning/20 text-state-warning border-state-warning/40 min-h-[20px]"
+                className="inline-flex items-center gap-1 text-caption font-mono font-bold px-1.5 py-0.5 rounded uppercase border bg-state-warning/20 text-state-warning border-state-warning/40 min-h-[20px]"
                 title="Saved locally — pending cloud sync"
               >
                 <CloudOff className="h-2.5 w-2.5" aria-hidden="true" />
@@ -139,7 +139,7 @@ export const KanbanCard: React.FC<KanbanCardProps> = ({ deal, stageConfig, isUns
             )}
             <span
               className={cn(
-                'text-meta font-mono font-bold px-1.5 py-0.5 rounded shrink-0 uppercase border min-h-[20px] flex items-center',
+                'text-caption font-mono font-bold px-1.5 py-0.5 rounded shrink-0 uppercase border min-h-[20px] flex items-center',
                 deal.priority === 'High'
                   ? 'bg-state-error/20 text-state-error border-state-error/30'
                   : deal.priority === 'Medium'
@@ -178,7 +178,7 @@ export const KanbanCard: React.FC<KanbanCardProps> = ({ deal, stageConfig, isUns
           <div>
             <span className="text-surface-500 block">Est. Rates (CoCT):</span>
             <span className="text-surface-200 font-semibold">{formatZar(deal.monthlyRatesZar)}/mo</span>
-            <span className="block text-meta text-surface-500">(taxable×rate)/12</span>
+            <span className="block text-caption text-surface-500">(taxable×rate)/12</span>
           </div>
           <div>
             <span className="text-surface-500 block">FAR / Zoning:</span>
@@ -205,14 +205,14 @@ export const KanbanCard: React.FC<KanbanCardProps> = ({ deal, stageConfig, isUns
         </div>
 
         {deal.evidenceDossier && (
-          <div className="flex items-center gap-1.5 text-meta font-mono mb-2 flex-wrap">
+          <div className="flex items-center gap-1.5 text-caption font-mono mb-2 flex-wrap">
             <span className="inline-flex items-center gap-1 bg-primary-500/10 text-primary-400 border border-primary-500/20 px-2 py-0.5 rounded-full">
               <FileCheck className="h-3 w-3" />
               v{deal.evidenceDossier.snapshotVersion} Snapshot
             </span>
             {deal.evidenceDossier.dueDiligenceChecklist && deal.evidenceDossier.dueDiligenceChecklist.length > 0 && (
               <span className={cn(
-                "px-1.5 py-0.5 rounded-full border text-meta",
+                "px-1.5 py-0.5 rounded-full border text-caption",
                 deal.evidenceDossier.dueDiligenceChecklist.filter(i => i.status === 'verified').length === deal.evidenceDossier.dueDiligenceChecklist.length
                   ? "bg-state-success/10 text-state-success border-state-success/20"
                   : "bg-state-warning/10 text-state-warning border-state-warning/20"
