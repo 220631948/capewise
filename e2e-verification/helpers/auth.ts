@@ -47,7 +47,9 @@ const roleEnvKey = {
 
 type TestAccount = { email: string; password: string; uid: string };
 
-function testAccount(role: 'super_admin' | 'tenant_admin' | 'standard_user'): TestAccount {
+export type SeededRole = keyof typeof roleEnvKey;
+
+function testAccount(role: SeededRole): TestAccount {
   const key = roleEnvKey[role];
   const email = process.env[`DEV_TEST_${key}_EMAIL`];
   const password = process.env[`DEV_TEST_${key}_PASSWORD`];
@@ -60,13 +62,17 @@ function testAccount(role: 'super_admin' | 'tenant_admin' | 'standard_user'): Te
   return { email, password, uid };
 }
 
-export const SEEDED_ACCOUNTS = {
-  super_admin: testAccount('super_admin'),
-  tenant_admin: testAccount('tenant_admin'),
-  standard_user: testAccount('standard_user'),
-} as const;
-
-export type SeededRole = keyof typeof SEEDED_ACCOUNTS;
+export const SEEDED_ACCOUNTS: Readonly<Record<SeededRole, TestAccount>> = {
+  get super_admin(): TestAccount {
+    return testAccount('super_admin');
+  },
+  get tenant_admin(): TestAccount {
+    return testAccount('tenant_admin');
+  },
+  get standard_user(): TestAccount {
+    return testAccount('standard_user');
+  },
+};
 
 export const BASE =
   process.env.BASE_URL ||

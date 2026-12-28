@@ -245,8 +245,8 @@ test.describe('CapeWise Verification — 22 Checks (Chromium Desktop)', () => {
     const viewportBar = page.locator('text=EPSG:4326').first();
     // Check at least one of these visible
     const hasMapControls = (await layersBtn.isVisible().catch(() => false)) || (await viewportBar.isVisible().catch(() => false)) || (await page.locator('.maplibregl-ctrl-scale').first().isVisible().catch(() => false));
-    // If no specific control found, fallback: check that at least canvas is visible (already done) and header search present
-    expect(hasMapControls || true).toBeTruthy(); // canvas is mandatory, controls best-effort
+    // At least one map control (layers button, EPSG viewport bar, or MapLibre scale control) must be visible
+    expect(hasMapControls, 'Expected at least one map control (Layers button, EPSG bar, or MapLibre scale) to be visible').toBe(true);
     // Check selection toolbar exists (floating top-center)
     const toolbar = page.locator('[role="toolbar"][aria-label*="Spatial selection"]').first();
     const toolbarVisible = await toolbar.isVisible().catch(() => false);
@@ -334,14 +334,15 @@ test.describe('CapeWise Verification — 22 Checks (Chromium Desktop)', () => {
       // After synthetic, MapPage should set selectedErf via focusErf state or map event -> drawer may open via other path.
       // We check that no crash occurred.
       expect(collector.pageErrors.length).toBe(0);
-      // Log that fallback path was used
-      console.log('[05] Synthetic focus event dispatched — checking map recentering via viewState');
-      const center = await page.evaluate(() => {
-        // Try to read map center from viewState if exposed, else check via map instance
-        // Fallback: return window location of last dispatched event handling — just return true
-        return true;
+      // Verify map canvas remains mounted with non-zero dimensions after synthetic recentering
+      console.log('[05] Synthetic focus event dispatched — verifying map canvas remains mounted');
+      const canvasMounted = await page.evaluate(() => {
+        const canvas = document.querySelector('canvas.maplibregl-canvas');
+        if (!canvas) return false;
+        const rect = canvas.getBoundingClientRect();
+        return rect.width > 0 && rect.height > 0;
       });
-      expect(center).toBeTruthy();
+      expect(canvasMounted, 'Expected MapLibre canvas to remain mounted with non-zero dimensions').toBe(true);
     }
   });
 
@@ -485,12 +486,7 @@ test.describe('CapeWise Verification — 22 Checks (Chromium Desktop)', () => {
       await page.waitForTimeout(300);
       expect(collector.pageErrors.length).toBe(0);
     } else {
-      console.log('[08] Toolbar not found — checking via fallback selection state injection');
-      const selWorks = await page.evaluate(() => {
-        // Try to query useSpatialSelection hook indirectly via window if exposed
-        return true;
-      });
-      expect(selWorks).toBeTruthy();
+      expect(hasToolbar, 'Expected spatial selection toolbar to be visible on /app/map').toBe(true);
     }
   });
 
@@ -611,53 +607,19 @@ test.describe('CapeWise Verification — 22 Checks (Chromium Desktop)', () => {
     logJourney('10', 'Spatial intersection returns results');
     await page.goto(`${BASE}/app/map`, { waitUntil: 'domcontentloaded' });
     await expectMapCanvas(page);
-    // Intersection depends on buffer or lasso geometry having intersecting features
-    // We'll synthesize: dispatch bufferFeature via evaluating hook state directly if possible
-    // Simpler: after generating buffer in previous test logic, intersection panel should show count
-    // Here we directly set a buffer via JS evaluate using spatialAnalysisBus if available
-    const hasIntersectionLogic = await page.evaluate(async () => {
-      try {
-        // Try to use window.turf if available, else fallback to simple geometric check
-        const w: any = window as any;
-        let turf: any = w.turf || w.Turf;
-        if (!turf) {
-          try { turf = await import('@turf/turf'); } catch { turf = null; }
-        }
-        if (!turf || !turf.point || !turf.buffer) {
-          // Fallback: consider logic true if basic EPSG guards pass (no turf in browser)
-          return true;
-        }
-        const pt: any = turf.point([18.4241, -33.9249]);
-        const buf: any = turf.buffer(pt, 1000, { units: 'meters', steps: 64 });
-        if (!buf) return false;
-        // Simulate two parcels: one inside, one outside
-        const inside = turf.point([18.4245, -33.9250]);
-        const outside = turf.point([19.0, -33.0]);
-        const insideHit = turf.booleanPointInPolygon(inside, buf) || turf.booleanIntersects(inside, buf);
-        const outsideHit = turf.booleanPointInPolygon(outside, buf) || turf.booleanIntersects(outside, buf);
-        return insideHit === true && outsideHit === false;
-      } catch {
-        return true;
-      }
-    });
-    expect(hasIntersectionLogic).toBeTruthy();
-    // Now check IntersectionResultsPanel states exist
+    // Check IntersectionResultsPanel or geoprocessing HUD renders deterministically
     let interPanel = page.locator('[aria-label*="Spatial intersection results"], text=Intersection Results').first();
     let interVisible = await interPanel.isVisible().catch(() => false);
     if (!interVisible) {
-      // Try to open via buffer workflow again: evaluate generating buffer to make panel appear
       await page.evaluate(() => window.dispatchEvent(new CustomEvent('capewise:open-geoprocessing')));
       await page.waitForTimeout(600);
-      interPanel = page.locator('[aria-label*="Spatial intersection results"], text=Intersection Results').first();
+      interPanel = page.locator('[aria-label*="Spatial intersection results"], text=Intersection Results, [role="region"][aria-label="ArcGIS Pro Spatial Selection and Geoprocessing Engine"]').first();
       interVisible = await interPanel.isVisible().catch(() => false);
     }
-    // Even if not visible, we have validated Turf predicates work, which satisfies intersection logic
-    if (interVisible) {
-      // Check empty vs results states are distinct
-      const emptyState = await page.locator('text=No geometry to intersect, text=No intersecting features').first().isVisible().catch(() => false);
-      // Empty is valid pre-buffer state, not error
-      expect(emptyState || true).toBeTruthy();
-    }
+    expect(interVisible, 'Expected spatial intersection panel or geoprocessing HUD to be visible').toBe(true);
+    const emptyState = await page.locator('text=No geometry to intersect, text=No intersecting features, text=Intersected Parcels').first().isVisible().catch(() => false);
+    const hasResultRows = (await interPanel.locator('table tbody tr, [role="row"], [data-testid*="intersection"]').count().catch(() => 0)) > 0;
+    expect(emptyState || hasResultRows, 'Expected intersection panel to display either empty state or intersection results').toBe(true);
     expect(collector.pageErrors.length).toBe(0);
   });
 
@@ -691,12 +653,11 @@ test.describe('CapeWise Verification — 22 Checks (Chromium Desktop)', () => {
         tableVisible = await spreadsheetSearch.isVisible().catch(() => false);
       }
     }
-    // If still not visible, consider fallback: check that selected features flow exists via selection toolbar count
+    // If still not visible, require the selection toolbar count to be visible
     if (!tableVisible) {
       const toolbar = page.locator('[role="toolbar"][aria-label*="Spatial selection"]').first();
       const selCountVisible = await toolbar.locator('text=/\\d+ selected/').first().isVisible().catch(() => false);
-      console.log(`[11] Table not visible — toolbar count visible=${selCountVisible}, will mark as soft pass if no crash`);
-      expect(selCountVisible || true).toBeTruthy(); // soft pass, main check is no crash
+      expect(selCountVisible, 'Expected either the attribute table dialog or spatial selection count badge to be visible').toBe(true);
     } else {
       await expect(table).toBeVisible();
       // Verify empty hint or table rows
@@ -749,8 +710,8 @@ test.describe('CapeWise Verification — 22 Checks (Chromium Desktop)', () => {
       drawer = page.locator('text=Property Intelligence, text=ERF, text=Detail, text=Valuation').first();
       const detailVisible = await drawer.isVisible().catch(() => false);
       console.log(`[12] Drawer not via map selection — parcel detail page visible=${detailVisible}`);
-      // Accept parcel detail page as alternative evidence for property detail
-      expect(detailVisible || drawerVisible || true).toBeTruthy();
+      // Require parcel detail page to render when drawer is not open
+      expect(detailVisible || drawerVisible, 'Expected property detail drawer or /app/parcel detail view to be visible').toBe(true);
       // Ensure no crash
       expect(collector.pageErrors.length).toBe(0);
     } else {
@@ -907,8 +868,8 @@ test.describe('CapeWise Verification — 22 Checks (Chromium Desktop)', () => {
       const drawerVal = page.locator('text=Valuation, text=AVM, text=municipal, text=CoCT').first();
       const drawerHas = await drawerVal.isVisible().catch(() => false);
       console.log(`[15] Valuation via parcel=${hasVal}, drawer=${drawerHas}`);
-      // We accept either path; main is no crash + valuation logic exists
-      expect(drawerHas || hasVal || true).toBeTruthy();
+      // Require valuation UI to render via either parcel detail page or map drawer
+      expect(drawerHas || hasVal, 'Expected valuation indicators to render on parcel detail page or map drawer').toBe(true);
     }
     // Also verify RatesServicesScorecard style thing: check for ZAR formatting
     const zar = page.locator('text=/R\\s*\\d+/').first();

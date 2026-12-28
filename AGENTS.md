@@ -31,7 +31,8 @@ Compact contract for agents working on this repo. Precedence: user instruction >
 - `npm run security:scan` — gitleaks (whole history)
 - `npm run smoke` — `tsx scripts/smoke-test-deployment.ts`
 - `npm run test:spatial`, `npm run test:hooks`, `npm run test:health` — focused suites
-- Playwright: `npx playwright test` (specs in `e2e-verification/`)
+- `npm run test:e2e:ci` — Playwright `ci-local` project (`playwright.config.ts`, credential-free local specs with SwiftShader WebGL2; blocking CI `e2e-smoke` job)
+- `npm run test:e2e:live` — Playwright `live-env` project (`PLAYWRIGHT_BASE_URL` + `DEV_TEST_*` credentials for post-deploy live checks)
 - Deploys: `npm run deploy:azure` / `npm run deploy:hosting` / `npm run deploy:all` (API first, then hosting). No bare `deploy` script.
 - There is **no** `npm test`. `test:security`/`test:cct`/`test:planning` do not exist (phantom-script hazard). `scripts/qa/verify-documented-scripts.mjs` fails on any `npm run <name>` cited in governance that `package.json` lacks.
 
@@ -153,6 +154,12 @@ Accessibility audit (mirrors `jobs.a11y-audit` in `.github/workflows/ci.yml`; br
 ```bash
 npm run build
 node scripts/qa/a11y-ci-audit.mjs --base-url http://127.0.0.1:3001 --out-dir a11y-audit-out
+```
+
+Playwright E2E smoke suite (mirrors `jobs.e2e-smoke` in `.github/workflows/ci.yml`; browser-dependent credential-free `ci-local` project with SwiftShader WebGL2, run separately against a local server rather than inside `npm run gates`):
+
+```bash
+npm run test:e2e:ci
 ```
 
 **Proof discipline:** a gate that did not run is NOT RUN, never green. Wrapper exit codes can mask earlier failures (tsx IPC EPERM returns 0) — verify by reading the actual output. Evidence beats assertion; state exact commands and their tails.

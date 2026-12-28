@@ -59,10 +59,16 @@ function account(role: Role) {
   return { email, password, uid };
 }
 
-const ACCOUNTS: Record<Role, { email: string; password: string; uid: string }> = {
-  super_admin: account('super_admin'),
-  tenant_admin: account('tenant_admin'),
-  standard_user: account('standard_user'),
+const ACCOUNTS: Readonly<Record<Role, { email: string; password: string; uid: string }>> = {
+  get super_admin() {
+    return account('super_admin');
+  },
+  get tenant_admin() {
+    return account('tenant_admin');
+  },
+  get standard_user() {
+    return account('standard_user');
+  },
 };
 
 type Collector = {
