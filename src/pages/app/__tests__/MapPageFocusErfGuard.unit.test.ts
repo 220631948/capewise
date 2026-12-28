@@ -42,6 +42,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { resolveFocusErfHandoff } from '@/pages/app/MapPage';
+import { buildCameraHandoff, resolveMapHandoff } from '@/lib/mapNavigationState';
 
 test('bare string focusErf routes to queryErfNumber and ignores blank strings', () => {
   assert.deepEqual(resolveFocusErfHandoff('12345'), {
@@ -129,16 +130,54 @@ test('explicit wcgp- demo fixture hydrates missing fields while preserving calle
   }
 });
 
+test('buildCameraHandoff constructs typed camera handoff state without focusErf or demo fallback', () => {
+  const handoff = buildCameraHandoff({
+    center: [18.4241, -33.9249],
+    zoom: 16,
+    activateLayers: ['cadastre', 'zoning'],
+  });
+
+  assert.deepEqual(handoff, {
+    mapHandoff: {
+      mode: 'camera',
+      center: [18.4241, -33.9249],
+      zoom: 16,
+    },
+    activateLayers: ['cadastre', 'zoning'],
+  });
+  assert.equal('focusErf' in handoff, false);
+
+  const resolved = resolveMapHandoff(handoff);
+  assert.deepEqual(resolved.intent, {
+    mode: 'camera',
+    center: [18.4241, -33.9249],
+    zoom: 16,
+  });
+  assert.deepEqual(resolved.activateLayers, ['cadastre', 'zoning']);
+
+  // Invalid zoom values are omitted rather than forwarded
+  const withoutInvalidZoom = buildCameraHandoff({
+    center: [18.4241, -33.9249],
+    zoom: 99,
+  });
+  assert.deepEqual(withoutInvalidZoom, {
+    mapHandoff: {
+      mode: 'camera',
+      center: [18.4241, -33.9249],
+    },
+  });
+});
+
 test('map handoff callers and MapPage guards satisfy regression contracts', () => {
   const mapPageSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/pages/app/MapPage.tsx'), 'utf8');
   assert.equal(mapPageSrc.includes('p.id.endsWith(cleanId)'), false);
-  assert.ok(mapPageSrc.includes('!state?.targetCoordinates && !state?.queryErfNumber'));
+  assert.ok(mapPageSrc.includes('resolveFocusErfHandoff('));
   assert.ok(mapPageSrc.includes("title: 'Parcel not found'"));
 
   const bookmarksSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/pages/app/BookmarksPage.tsx'), 'utf8');
   assert.equal(bookmarksSrc.includes('focusErf'), false);
-  assert.ok(bookmarksSrc.includes('targetCoordinates'));
-  assert.ok(bookmarksSrc.includes('targetZoom'));
+  assert.ok(bookmarksSrc.includes('buildCameraHandoff'));
+  assert.ok(bookmarksSrc.includes('buildMapShareUrl'));
 
   const dossierSrc = fs.readFileSync(
     path.resolve(process.cwd(), 'src/components/deals/dossier/DealDossierDrawer.tsx'),

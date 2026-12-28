@@ -116,10 +116,34 @@ const SAMPLE_DRAWING: Drawing = {
   updatedAt: null,
 };
 
-test('ui/index.ts barrel exports ReorderControls, AccessibleResizeHandle, and ResizePresetMenu', () => {
+test('ui/index.ts barrel exports ReorderControls, AccessibleResizeHandle, and ResizePresetMenu', async () => {
   assert.equal(typeof ReorderControls, 'function');
-  assert.equal(typeof AccessibleResizeHandle, 'object');
+  assert.equal(typeof AccessibleResizeHandle, 'function');
   assert.equal(typeof ResizePresetMenu, 'function');
+
+  await withDom(async (_doc, _win, container) => {
+    const root = createRoot(container);
+    const handleRef = React.createRef<HTMLButtonElement>();
+    try {
+      await act(async () => {
+        root.render(
+          <AccessibleResizeHandle
+            ref={handleRef}
+            label="Resize test panel"
+            value={240}
+            min={160}
+            max={480}
+            onResize={() => {}}
+          />
+        );
+      });
+      assert.ok(handleRef.current, 'Expected AccessibleResizeHandle to forward ref prop');
+      assert.equal(handleRef.current.getAttribute('role'), 'separator');
+      assert.equal(handleRef.current.getAttribute('aria-label'), 'Resize test panel');
+    } finally {
+      await act(async () => root.unmount());
+    }
+  });
 });
 
 test('DrawingCard exposes labeled drag grip and single-pointer grid ReorderControls without firing drag listeners', async () => {

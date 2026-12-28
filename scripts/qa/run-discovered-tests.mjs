@@ -158,7 +158,7 @@ export const QUARANTINED_TESTS = new Map([
   ],
   [
     'src/components/ui/__tests__/AccessibleReorderResizeIntegrations.unit.test.tsx',
-    'Pre-existing failure on master (ui barrel export type mismatch and TasksPage no longer renders ReorderControls); tracked for dedicated accessibility remediation.',
+    'Pre-existing failure on master (TasksPage no longer renders ReorderControls); tracked for dedicated accessibility remediation.',
   ],
   [
     'src/components/ui/__tests__/TooltipAccessibility.unit.test.tsx',
@@ -181,16 +181,8 @@ export const QUARANTINED_TESTS = new Map([
     'Pre-existing failure on master (Map3DPage renders react-router Link without Router context in unit harness); tracked for dedicated test-harness remediation.',
   ],
   [
-    'src/pages/app/__tests__/MapPageFocusErfGuard.unit.test.ts',
-    'Pre-existing failure on master (MapPage.tsx refactored !state?.targetCoordinates && !state?.queryErfNumber guard); tracked for dedicated MapPage guard remediation.',
-  ],
-  [
     'src/pages/app/__tests__/ParcelDetailActionsAndSuburbs.unit.test.ts',
     'Pre-existing failure on master (src/App.tsx no longer defines projects/new route); tracked for dedicated route-contract remediation.',
-  ],
-  [
-    'src/pages/app/map/__tests__/mapChromeConsolidation.unit.test.tsx',
-    'Pre-existing failure on master (MapSearchZone now renders AI Command button in idle mode instead of empty markup); tracked for dedicated map-chrome remediation.',
   ],
 ]);
 

@@ -49,6 +49,7 @@ import {
 } from '@/utils/parcelProximity';
 import { normalizeAreaSlug, matchSuburbForAreaId } from '@/pages/app/AreaDetailPage';
 import { toAreaSlug, extractSuburbLabelFromHit } from '@/utils/areaSlug';
+import { fetchSuburbForAreaId } from '@/utils/suburbLookup';
 import { buildDossierPdfDocument } from '@/services/dossierPdfService';
 import type { SuburbListItem } from '@/types/suburb';
 
@@ -188,6 +189,36 @@ test('dossierPdfService: buildDossierPdfDocument generates valid PDF bytes', asy
   assert.equal(header, '%PDF-');
 });
 
+test('suburbLookup: fetchSuburbForAreaId queries /api/suburbs and matches live suburb', async () => {
+  const requestedUrls: string[] = [];
+  const mockFetch = (async (input: RequestInfo | URL) => {
+    requestedUrls.push(String(input));
+    return new Response(
+      JSON.stringify({
+        source: 'CoCT GV2025',
+        suburbs: [
+          {
+            suburb: 'SEA POINT',
+            medianValueZar: 6200000,
+            zarPerSqm: 42000,
+            propertyCount: 3420,
+            valueChangePct: 14.2,
+            provenanceBadge: 'GV2025',
+          },
+        ],
+      }),
+      { status: 200, headers: { 'Content-Type': 'application/json' } }
+    );
+  }) as typeof fetch;
+
+  const result = await fetchSuburbForAreaId('sea-point', { fetchFn: mockFetch });
+  assert.equal(requestedUrls.length, 1);
+  assert.ok(requestedUrls[0].startsWith('/api/suburbs?'));
+  assert.ok(requestedUrls[0].includes('search=sea+point'));
+  assert.equal(result.suburb?.suburb, 'SEA POINT');
+  assert.equal(result.source, 'CoCT GV2025');
+});
+
 test('ParcelDetailPage, AreaDetailPage, App, SuburbIndexPage, ValuationAppealsPage & LinkToProjectDialog contracts', () => {
   const parcelSrc = fs.readFileSync(path.join(ROOT, 'src/pages/app/ParcelDetailPage.tsx'), 'utf8');
   const areaSrc = fs.readFileSync(path.join(ROOT, 'src/pages/app/AreaDetailPage.tsx'), 'utf8');
@@ -211,9 +242,9 @@ test('ParcelDetailPage, AreaDetailPage, App, SuburbIndexPage, ValuationAppealsPa
   assert.ok(parcelSrc.includes('/app/suburbs?search='));
   assert.ok(parcelSrc.includes('/api/maps/placesNearby'));
 
-  // AreaDetailPage hydrates from /api/suburbs, points breadcrumb to /app/suburbs,
+  // AreaDetailPage hydrates via shared fetchSuburbForAreaId, points breadcrumb to /app/suburbs,
   // links to /app/map?allotmentArea=, and wires useBookmarks + useProjects + LinkToProjectDialog
-  assert.ok(areaSrc.includes('/api/suburbs?'));
+  assert.ok(areaSrc.includes('fetchSuburbForAreaId'));
   assert.ok(areaSrc.includes('LinkToProjectDialog'));
   assert.ok(areaSrc.includes('to="/app/suburbs"'));
   assert.ok(areaSrc.includes('/app/map?allotmentArea='));
@@ -237,9 +268,9 @@ test('ParcelDetailPage, AreaDetailPage, App, SuburbIndexPage, ValuationAppealsPa
   assert.ok(suburbSrc.includes("searchParams.get('search')"));
   assert.ok(appealsSrc.includes("searchParams.get('erf')"));
 
-  // WCAG 2.2 AA dialog invariants in LinkToProjectDialog
-  assert.ok(dialogSrc.includes('role="dialog"'));
-  assert.ok(dialogSrc.includes('aria-modal="true"'));
-  assert.ok(dialogSrc.includes("e.key === 'Escape'"));
+  // WCAG 2.2 AA dialog invariants in LinkToProjectDialog (delegated to shared Dialog primitives)
+  assert.ok(dialogSrc.includes("from '@/components/ui/Dialog'"));
+  assert.ok(dialogSrc.includes('<Dialog '));
+  assert.ok(dialogSrc.includes('<DialogContent'));
   assert.ok(dialogSrc.includes('min-h-[44px]'));
 });

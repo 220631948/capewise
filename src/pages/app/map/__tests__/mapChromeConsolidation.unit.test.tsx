@@ -19,8 +19,10 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import React from 'react';
+import React, { act } from 'react';
+import { createRoot } from 'react-dom/client';
 import { renderToStaticMarkup } from 'react-dom/server';
+import { JSDOM } from 'jsdom';
 import { MemoryRouter } from 'react-router';
 import { useOverlayRegistry, type MajorOverlayId } from '@/store/overlayRegistryStore';
 import { MapSearchZone } from '../MapSearchZone';
@@ -52,7 +54,8 @@ test('overlayRegistryStore defaults isMiniMapOpen to false and enforces single a
   assert.strictEqual(useOverlayRegistry.getState().isAnyMajorOverlayActive(), false);
 });
 
-test('MapSearchZone renders nothing in idle mode and tracks primary tool state', () => {
+test('MapSearchZone renders AI Command trigger in idle mode, hides when mobile sheet is open, and tracks primary tool state', async () => {
+  useOverlayRegistry.getState().setMobileSheetOpen(false);
   const idleHtml = renderToStaticMarkup(
     React.createElement(MapSearchZone, {
       showSpatialBuilder: false,
@@ -60,7 +63,46 @@ test('MapSearchZone renders nothing in idle mode and tracks primary tool state',
       onSpatialFiltersApplied: () => {},
     })
   );
-  assert.strictEqual(idleHtml, '');
+  assert.ok(idleHtml.includes('AI Command'), 'Expected AI Command button in idle mode');
+  assert.ok(idleHtml.includes('aria-pressed="false"'), 'Expected AI Command button aria-pressed="false" in idle mode');
+  assert.ok(idleHtml.includes('aria-label="AI Command"'), 'Expected AI Command button aria-label in idle mode');
+
+  // Client-render with JSDOM so Zustand reads live state (renderToStaticMarkup uses getInitialState)
+  const dom = new JSDOM('<!doctype html><html><body><div id="root"></div></body></html>', {
+    url: 'http://localhost/',
+  });
+  const g = globalThis as Record<string, unknown>;
+  const prev = {
+    window: g.window,
+    document: g.document,
+    HTMLElement: g.HTMLElement,
+    IS_REACT_ACT_ENVIRONMENT: g.IS_REACT_ACT_ENVIRONMENT,
+  };
+  g.window = dom.window;
+  g.document = dom.window.document;
+  g.HTMLElement = dom.window.HTMLElement;
+  g.IS_REACT_ACT_ENVIRONMENT = true;
+
+  const container = dom.window.document.getElementById('root')!;
+  const root = createRoot(container);
+  try {
+    useOverlayRegistry.getState().setMobileSheetOpen(true);
+    await act(async () => {
+      root.render(
+        React.createElement(MapSearchZone, {
+          showSpatialBuilder: false,
+          setShowSpatialBuilder: () => {},
+          onSpatialFiltersApplied: () => {},
+        })
+      );
+    });
+    assert.strictEqual(container.innerHTML, '');
+  } finally {
+    await act(async () => root.unmount());
+    useOverlayRegistry.getState().setMobileSheetOpen(false);
+    Object.assign(g, prev);
+    dom.window.close();
+  }
 
   // Verify primary tool transitions in overlayRegistryStore
   useOverlayRegistry.getState().setActivePrimaryTool('draw');
