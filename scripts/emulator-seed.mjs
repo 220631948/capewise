@@ -39,6 +39,7 @@
  *   - Includes the three seeded production credentials (companya.com) so
  *     dev-login and signInWithPassword both work against the emulator
  *   - Starts with a #! shebang (node)
+ *   - 2026-12-28: omitted plain-text passwords from stdout summary (CodeQL #677)
  *
  * AI AGENT NOTES:
  *   - Keep seeded users consistent with CI/emulator workflows
@@ -565,9 +566,9 @@ async function main() {
   console.log("═══════════════════════════════════════");
   console.log("✅ Seed complete!");
   console.log();
-  console.log("Test accounts (login at http://localhost:5000):");
+  console.log("Test accounts (login at http://localhost:5000; passwords from DEV_TEST_*_PASSWORD / SEED_USER_PASSWORD env vars):");
   for (const u of USERS) {
-    console.log(`   ${u.email} / ${u.password}  [${u.role}]`);
+    console.log(`   ${u.email}  [${u.role}]`);
   }
   console.log();
   console.log("Firestore data:");

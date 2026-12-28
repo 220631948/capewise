@@ -46,6 +46,8 @@
 #     `security-events: write` (with `contents: read`, `actions: read`,
 #     `pull-requests: read`) to `jobs.analyze` for zizmor compliance.
 #   - 2026-12-25: retired legacy main branch from push/pull_request triggers.
+#   - 2026-12-28: passed custom config-file (./.github/codeql/codeql-config.yml)
+#     to exclude generated reports, archived scripts, and QA/E2E harnesses.
 #
 # AI AGENT NOTES:
 #   - Repository Code Security settings must keep Default Setup disabled
@@ -93,6 +95,7 @@ jobs:
         with:
           languages: 'javascript-typescript'
           queries: security-extended,security-and-quality
+          config-file: ./.github/codeql/codeql-config.yml
 
       - name: Perform CodeQL Analysis
         uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4

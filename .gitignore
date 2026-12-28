@@ -185,6 +185,7 @@ test-results/
 artifacts/composition/
 artifacts/landing-qa/
 artifacts/qa/
+artifacts/lighthouse/*.html
 docs/qa/browser-audits/
 docs/testing/lighthouse-full.json
 # Authenticated browser profile + session handoff for the perf harness (OPT-003).
@@ -205,6 +206,7 @@ docs/performance/artifacts/probe/
 docs/performance/artifacts/lh-page-*.json
 docs/performance/artifacts/lighthouse-hosttest.json
 docs/performance/artifacts-baseline/
+docs/performance/artifacts/**/*.html
 
 # Machine-local per-tool agent configuration. These steer one developer's tooling and are
 # not a repository contract: AGENTS.md §16 keeps per-tool config out of tracked governance,

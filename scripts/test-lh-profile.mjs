@@ -16,7 +16,7 @@
  * ============================================================
  */
 import { chromium } from '@playwright/test';
-import { execSync } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import { readFileSync, rmSync, existsSync } from 'node:fs';
 
 const PROFILE_DIR = '/tmp/chrome-lh-user-data';
@@ -74,23 +74,23 @@ async function run() {
   console.log('[2/3] Profile saved to disk. Running Lighthouse CLI...');
 
   const outputPath = '/tmp/lighthouse-report.json';
-  const cmd = [
-    'npx lighthouse',
-    `"${BASE_URL}/app/map"`,
+  const args = [
+    'lighthouse',
+    `${BASE_URL}/app/map`,
     '--disable-storage-reset',
     '--only-categories=accessibility,best-practices,seo,performance',
     '--output=json',
     `--output-path=${outputPath}`,
-    `--chrome-flags="--headless --no-sandbox --disable-gpu --user-data-dir=${PROFILE_DIR}"`,
+    `--chrome-flags=--headless --no-sandbox --disable-gpu --user-data-dir=${PROFILE_DIR}`,
     '--throttling-method=provided',
     '--form-factor=desktop',
     '--screenEmulation.disabled',
     '--quiet',
-  ].join(' ');
+  ];
 
   console.log(`Executing Lighthouse...`);
   try {
-    execSync(cmd, { stdio: 'inherit' });
+    execFileSync('npx', args, { stdio: 'inherit' });
   } catch (err) {
     console.warn('Lighthouse CLI exit code/warning:', err.status);
   }
