@@ -248,13 +248,18 @@ export const UnifiedMapControlStack: React.FC<UnifiedMapControlStackProps> = ({
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.defaultPrevented) return;
       if (e.key === 'Escape') {
         setLayersMenuOpen(false);
         setQuotaExpanded(false);
       }
     };
     const handleClickOutside = (e: MouseEvent) => {
-      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
+      const target = e.target;
+      if (target instanceof Element && target.closest('[data-hud-portal-owner="map-controls"]')) {
+        return;
+      }
+      if (menuRef.current && !menuRef.current.contains(target as Node)) {
         setLayersMenuOpen(false);
       }
     };
