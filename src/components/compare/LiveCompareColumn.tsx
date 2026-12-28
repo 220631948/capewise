@@ -352,16 +352,23 @@ export const LiveCompareColumn: React.FC<LiveCompareColumnProps> = ({
                 value={`[${entry.center.lng.toFixed(4)}, ${entry.center.lat.toFixed(4)}]`}
               />
             )}
-            <DataRow
-              label="Area (m²)"
-              value={
-                entry.extentM2 !== null ? (
-                  `${Math.round(entry.extentM2).toLocaleString('en-ZA')} m²`
-                ) : (
-                  <MissingValue />
-                )
-              }
-            />
+            {entry.type === 'area' && entry.propertyCount != null ? (
+              <DataRow
+                label="Rated Properties (GV2025)"
+                value={entry.propertyCount.toLocaleString('en-ZA')}
+              />
+            ) : (
+              <DataRow
+                label="Area (m²)"
+                value={
+                  entry.extentM2 !== null ? (
+                    `${Math.round(entry.extentM2).toLocaleString('en-ZA')} m²`
+                  ) : (
+                    <MissingValue />
+                  )
+                }
+              />
+            )}
           </>
         )}
       </ComparisonCard>

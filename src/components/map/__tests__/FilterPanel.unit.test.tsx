@@ -27,6 +27,10 @@
  *   Output: Verified createWatchlist payload and URL query state
  *
  * CHANGE NOTES:
+ *   - 2026-12-27: Added regression tests for default watchlistsHook/mapFiltersHook
+ *     production render path, zoning category chip + areaMin/areaMax watchlist
+ *     serialization, deduplication, invalid URL param sanitization, and
+ *     buildWatchlistMapUrl round-trip.
  *   - 2026-12-24: Initial unit test suite for FilterPanel save sync and useMapFilters URL params.
  * ============================================================
  */
@@ -52,6 +56,7 @@ async function withDom(fn: (doc: Document, win: JSDOM['window']) => Promise<void
     SVGElement: g.SVGElement,
     Element: g.Element,
     Node: g.Node,
+    EventTarget: g.EventTarget,
     Event: g.Event,
     CustomEvent: g.CustomEvent,
     MouseEvent: g.MouseEvent,
@@ -74,6 +79,7 @@ async function withDom(fn: (doc: Document, win: JSDOM['window']) => Promise<void
   g.SVGElement = dom.window.SVGElement;
   g.Element = dom.window.Element;
   g.Node = dom.window.Node;
+  g.EventTarget = dom.window.EventTarget;
   g.Event = dom.window.Event;
   g.CustomEvent = dom.window.CustomEvent;
   g.MouseEvent = dom.window.MouseEvent;
@@ -106,6 +112,7 @@ async function withDom(fn: (doc: Document, win: JSDOM['window']) => Promise<void
     g.SVGElement = prev.SVGElement;
     g.Element = prev.Element;
     g.Node = prev.Node;
+    g.EventTarget = prev.EventTarget;
     g.Event = prev.Event;
     g.CustomEvent = prev.CustomEvent;
     g.MouseEvent = prev.MouseEvent;
@@ -129,6 +136,8 @@ describe('FilterPanel watchlist saving and useMapFilters URL sync', () => {
       const { createRoot } = await import('react-dom/client');
       const { MemoryRouter } = await import('react-router');
       const { FilterPanel } = await import('@/components/map/FilterPanel');
+      const { mapFilterStore } = await import('@/store/mapFilterStore');
+      mapFilterStore.clearFilters();
 
       const savedCalls: Array<{
         name: string;
@@ -183,7 +192,7 @@ describe('FilterPanel watchlist saving and useMapFilters URL sync', () => {
         saveTrigger.click();
       });
 
-      const nameInput = doc.querySelector('input[placeholder="e.g. Cape Town Farms"]') as HTMLInputElement;
+      const nameInput = doc.querySelector('form input[type="text"]') as HTMLInputElement;
       assert.ok(nameInput, 'Expected watchlist name input in modal');
       const nativeSetter = Object.getOwnPropertyDescriptor(win.HTMLInputElement.prototype, 'value')!.set!;
       await act(async () => {
@@ -223,6 +232,8 @@ describe('FilterPanel watchlist saving and useMapFilters URL sync', () => {
       const { createRoot } = await import('react-dom/client');
       const { MemoryRouter } = await import('react-router');
       const { FilterPanel } = await import('@/components/map/FilterPanel');
+      const { mapFilterStore } = await import('@/store/mapFilterStore');
+      mapFilterStore.clearFilters();
 
       const savedCalls: Array<{
         name: string;
@@ -267,7 +278,7 @@ describe('FilterPanel watchlist saving and useMapFilters URL sync', () => {
         saveTrigger!.click();
       });
 
-      const nameInput = doc.querySelector('input[placeholder="e.g. Cape Town Farms"]') as HTMLInputElement;
+      const nameInput = doc.querySelector('form input[type="text"]') as HTMLInputElement;
       const nativeSetter = Object.getOwnPropertyDescriptor(win.HTMLInputElement.prototype, 'value')!.set!;
       await act(async () => {
         nativeSetter.call(nameInput, 'Cape Farms');
@@ -286,6 +297,198 @@ describe('FilterPanel watchlist saving and useMapFilters URL sync', () => {
       });
       assert.equal('zoning' in savedCalls[0].filters, false, 'Parcel types must never be written into zoning');
       assert.equal('allotmentArea' in savedCalls[0].filters, false, 'Municipalities must never be written into allotmentArea');
+
+      await act(async () => {
+        root.unmount();
+      });
+    });
+  });
+
+  it('renders without crashing when watchlistsHook and mapFiltersHook props are omitted (production default path)', async () => {
+    await withDom(async (doc) => {
+      const ReactMod = await import('react');
+      const { act } = ReactMod;
+      const { createRoot } = await import('react-dom/client');
+      const { MemoryRouter } = await import('react-router');
+      const { FilterPanel } = await import('@/components/map/FilterPanel');
+      const { mapFilterStore } = await import('@/store/mapFilterStore');
+      mapFilterStore.clearFilters();
+
+      const container = doc.getElementById('app')!;
+      const root = createRoot(container);
+
+      await act(async () => {
+        root.render(
+          ReactMod.createElement(
+            MemoryRouter,
+            { initialEntries: ['/app/map'] },
+            ReactMod.createElement(FilterPanel, {
+              onClose: () => {},
+              onZoomToFit: () => {},
+            })
+          )
+        );
+      });
+
+      assert.ok(doc.body.textContent?.includes('Filters'), 'Expected Filters header to render');
+      assert.ok(doc.body.textContent?.includes('Zoning Categories'), 'Expected Zoning Categories section');
+      assert.ok(doc.body.textContent?.includes('Site Area (m²)'), 'Expected Site Area section');
+
+      await act(async () => {
+        root.unmount();
+      });
+    });
+  });
+
+  it('saves selected zoning category chips and areaMin/areaMax bounds and round-trips via URL and buildWatchlistMapUrl', async () => {
+    await withDom(async (doc, win) => {
+      const ReactMod = await import('react');
+      const { act } = ReactMod;
+      const { createRoot } = await import('react-dom/client');
+      const { MemoryRouter, useLocation } = await import('react-router');
+      const { FilterPanel } = await import('@/components/map/FilterPanel');
+      const { mapFilterStore } = await import('@/store/mapFilterStore');
+      const {
+        applyFiltersToSearchParams,
+        clearFilterSearchParams,
+        parseFiltersFromSearchParams,
+      } = await import('@/hooks/useMapFilters');
+      const { buildWatchlistMapUrl } = await import('@/pages/app/WatchlistsPage');
+      mapFilterStore.clearFilters();
+
+      const savedCalls: Array<{
+        name: string;
+        filters: WatchlistFilters;
+        alertsEnabled?: boolean;
+      }> = [];
+
+      const mockWatchlistsHook: typeof useWatchlists = () => ({
+        watchlists: [],
+        matchLogs: [],
+        isLoading: false,
+        error: null,
+        retry: () => {},
+        createWatchlist: async (name, filters, alertsEnabled) => {
+          savedCalls.push({ name, filters, alertsEnabled });
+          return 'wl-saved-3';
+        },
+        updateWatchlist: async () => {},
+        deleteWatchlist: async () => {},
+        markMatchLogRead: async () => {},
+      });
+
+      let latestSearch = '';
+      const LocationSpy: React.FC = () => {
+        const loc = useLocation();
+        latestSearch = loc.search;
+        return null;
+      };
+
+      const container = doc.getElementById('app')!;
+      const root = createRoot(container);
+
+      await act(async () => {
+        root.render(
+          ReactMod.createElement(
+            MemoryRouter,
+            { initialEntries: ['/app/map?zoning=SR1&zoning=Commercial'] },
+            ReactMod.createElement(LocationSpy),
+            ReactMod.createElement(FilterPanel, {
+              watchlistsHook: mockWatchlistsHook,
+            })
+          )
+        );
+      });
+
+      // Click 'Industrial' zoning category chip (in addition to hydrated SR1 + Commercial)
+      const industrialBtn = Array.from(doc.querySelectorAll('button')).find(
+        (b) => b.textContent?.trim() === 'Industrial'
+      );
+      assert.ok(industrialBtn, 'Expected Industrial zoning category button');
+      await act(async () => {
+        industrialBtn.click();
+      });
+
+      // Set areaMin and areaMax inputs
+      const areaMinInput = doc.getElementById('filter-area-min') as HTMLInputElement;
+      const areaMaxInput = doc.getElementById('filter-area-max') as HTMLInputElement;
+      assert.ok(areaMinInput && areaMaxInput, 'Expected areaMin and areaMax inputs');
+      const nativeSetter = Object.getOwnPropertyDescriptor(win.HTMLInputElement.prototype, 'value')!.set!;
+      await act(async () => {
+        nativeSetter.call(areaMinInput, '750');
+        areaMinInput.dispatchEvent(new win.Event('input', { bubbles: true }));
+      });
+      await act(async () => {
+        nativeSetter.call(areaMaxInput, '12500');
+        areaMaxInput.dispatchEvent(new win.Event('input', { bubbles: true }));
+      });
+
+      // Verify URL search params contain deduplicated zonings and area bounds
+      const liveParams = new URLSearchParams(latestSearch);
+      assert.deepEqual(liveParams.getAll('zoning'), ['SR1', 'Commercial', 'Industrial']);
+      assert.equal(liveParams.get('areaMin'), '750');
+      assert.equal(liveParams.get('areaMax'), '12500');
+
+      // Save as Watchlist
+      const saveTrigger = Array.from(doc.querySelectorAll('button')).find((b) =>
+        b.textContent?.includes('Save Search as Watchlist')
+      );
+      assert.ok(saveTrigger, 'Expected Save Search as Watchlist button');
+      await act(async () => {
+        saveTrigger.click();
+      });
+
+      const nameInput = doc.querySelector('form input[type="text"]') as HTMLInputElement;
+      assert.ok(nameInput, 'Expected watchlist name input in modal');
+      await act(async () => {
+        nativeSetter.call(nameInput, 'Commercial & Industrial Sites');
+        nameInput.dispatchEvent(new win.Event('input', { bubbles: true }));
+      });
+      await act(async () => {
+        nameInput.closest('form')!.dispatchEvent(new win.Event('submit', { bubbles: true, cancelable: true }));
+      });
+
+      assert.equal(savedCalls.length, 1);
+      assert.deepEqual(savedCalls[0].filters, {
+        zonings: ['SR1', 'Commercial', 'Industrial'],
+        zoning: 'SR1',
+        areaMin: 750,
+        areaMax: 12500,
+      });
+
+      // Round-trip through buildWatchlistMapUrl -> parseFiltersFromSearchParams
+      const mapUrl = buildWatchlistMapUrl(savedCalls[0].filters);
+      const parsedFromUrl = parseFiltersFromSearchParams(new URLSearchParams(mapUrl.split('?')[1] ?? ''));
+      assert.deepEqual(parsedFromUrl.zoning, ['SR1', 'Commercial', 'Industrial']);
+      assert.deepEqual(parsedFromUrl.zonings, ['SR1', 'Commercial', 'Industrial']);
+      assert.equal(parsedFromUrl.areaMin, 750);
+      assert.equal(parsedFromUrl.areaMax, 12500);
+
+      // Invalid/negative/NaN area bounds parse as null
+      const invalidParsed = parseFiltersFromSearchParams(
+        new URLSearchParams('areaMin=-50&areaMax=NaN&priceMin=&priceMax=Infinity')
+      );
+      assert.equal(invalidParsed.areaMin, null);
+      assert.equal(invalidParsed.areaMax, null);
+      assert.equal(invalidParsed.priceMin, null);
+      assert.equal(invalidParsed.priceMax, null);
+
+      // Deduplication across overlapping zoning and zonings + clearing areaMin/areaMax
+      const dedupedParams = applyFiltersToSearchParams(new URLSearchParams('erf=99'), {
+        zonings: ['SR1', 'Commercial'],
+        zoning: ['Commercial', 'Industrial'],
+        areaMin: 500,
+        areaMax: 2500,
+      });
+      assert.deepEqual(dedupedParams.getAll('zoning'), ['SR1', 'Commercial', 'Industrial']);
+      assert.equal(dedupedParams.get('areaMin'), '500');
+      assert.equal(dedupedParams.get('areaMax'), '2500');
+
+      const clearedParams = clearFilterSearchParams(dedupedParams);
+      assert.equal(clearedParams.get('erf'), '99');
+      assert.equal(clearedParams.get('zoning'), null);
+      assert.equal(clearedParams.get('areaMin'), null);
+      assert.equal(clearedParams.get('areaMax'), null);
 
       await act(async () => {
         root.unmount();
