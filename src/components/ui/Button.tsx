@@ -16,7 +16,7 @@
  *
  * KEY ELEMENTS:
  *   - Button component
- *   - ButtonProps interface (variant, size, asChild, loading)
+ *   - ButtonProps interface (variant, size, asChild, loading, loadingLabel)
  *
  * DEPENDENCIES:
  *   - @radix-ui/react-slot
@@ -90,6 +90,8 @@
  *     and .public-editorial themes without double-inversion.
  *   - 2026-12-27: Migrated secondary and outline borders from border-border-default
  *     to border-border-control for WCAG 2.2 SC 1.4.11 AA boundary contrast.
+ *   - 2026-12-28: Added optional loadingLabel prop so loading buttons can override
+ *     visible text while preserving children by default and keeping aria-busy + aria-hidden spinner.
  *
  * AI AGENT NOTES:
  *   - Keep variant/size style maps centralized; avoid inline overrides
@@ -106,6 +108,8 @@ export interface ButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElemen
   size?: "default" | "sm" | "lg" | "icon";
   asChild?: boolean;
   loading?: boolean;
+  /** Optional replacement text rendered beside the spinner while loading (defaults to children so the accessible name stays intact). */
+  loadingLabel?: string;
   /** Optional supplemental screen-reader context wired via aria-describedby (WCAG ARIA1) without overriding the visible label. */
   accessibleDescription?: string;
   /** Optional visually hidden item context appended to the accessible name (WCAG SC 2.4.4 / 2.4.6 / 2.5.3) without altering the visible label or aria-describedby. */
@@ -119,6 +123,7 @@ const Button = ({
   size = "default",
   asChild = false,
   loading = false,
+  loadingLabel,
   accessibleDescription,
   itemContext,
   "aria-describedby": ariaDescribedBy,
@@ -173,7 +178,7 @@ const Button = ({
         {asChild ? resolvedAsChild : (
           <>
             {loading && <Loader2 className="h-4 w-4 animate-spin shrink-0" aria-hidden="true" />}
-            {children}
+            {loading && loadingLabel?.trim() ? loadingLabel : children}
             {itemContext && <ActionItemContext itemName={itemContext} />}
           </>
         )}

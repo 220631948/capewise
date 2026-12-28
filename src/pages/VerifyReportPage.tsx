@@ -38,9 +38,9 @@ import {
   AlertTriangle,
   Building,
   Scale,
-  RefreshCw,
 } from 'lucide-react';
 import { Badge } from '@/components/ui/Badge';
+import { Button } from '@/components/ui/Button';
 import type { SanitizedPublicVerification } from '@/services/reports/ReportVerificationService';
 import { InlineAlert } from '@/components/ui/InlineAlert';
 import { HeadingSection, SectionHeading } from '@/components/ui/SectionHeading';
@@ -253,13 +253,14 @@ export const VerifyReportPage: React.FC = () => {
                 className="w-full pl-10 pr-4 py-2.5 bg-surface-950 border border-border-control rounded-lg text-surface-100 placeholder:text-fg-placeholder placeholder:opacity-100 text-sm focus:outline-none focus:ring-2 focus:ring-state-success focus:border-transparent"
               />
             </div>
-            <button
+            <Button
               type="submit"
-              disabled={loading || !searchQuery.trim()}
-              className="inline-flex items-center justify-center gap-2 px-6 py-2.5 rounded-lg bg-state-success-solid hover:bg-state-success-solid/90 disabled:bg-surface-800 disabled:text-surface-400 text-state-success-on-solid font-medium text-sm transition-colors shadow-sm"
+              loading={loading}
+              disabled={!searchQuery.trim()}
+              className="px-6 py-2.5 bg-state-success-solid hover:bg-state-success-solid/90 disabled:bg-surface-800 disabled:text-surface-400 text-state-success-on-solid font-medium shadow-sm"
             >
-              {loading ? <RefreshCw className="w-4 h-4 animate-spin" /> : 'Verify Certificate'}
-            </button>
+              Verify Certificate
+            </Button>
           </form>
         </div>
 

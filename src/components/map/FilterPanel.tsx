@@ -396,9 +396,10 @@ export const FilterPanel: React.FC<FilterPanelProps> = ({
               size="sm"
               className="shrink-0 bg-primary-600 hover:bg-primary-700 text-surface-50 min-h-[44px] px-3 rounded-xl cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
               onClick={handleAiQuery}
-              disabled={aiLoading || !aiQuery.trim()}
+              loading={aiLoading}
+              disabled={!aiQuery.trim()}
             >
-              {aiLoading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : 'Apply'}
+              Apply
             </Button>
           </div>
           {aiError && <p className="text-[10px] text-state-error font-medium">{aiError}</p>}

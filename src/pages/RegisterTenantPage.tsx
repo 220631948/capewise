@@ -25,7 +25,7 @@
  *   - firebase/auth (signInWithCustomToken)
  *   - @/contexts/AuthContext (useAuth)
  *   - @/components/ui/Button, @/components/ui/WebGLBackground
- *   - lucide-react (Building2, ArrowRight, Loader2, ShieldCheck)
+ *   - lucide-react (Building2, ArrowRight, ShieldCheck)
  *
  * DATA FLOW:
  *   Input:
@@ -54,7 +54,7 @@ import { useNavigate, useLocation, Link } from 'react-router';
 import { useAuth } from '@/contexts/AuthContext';
 import { auth } from '@/lib/firebase';
 import { signInWithCustomToken } from 'firebase/auth';
-import { Building2, ArrowRight, Loader2, ShieldCheck } from 'lucide-react';
+import { Building2, ArrowRight, ShieldCheck } from 'lucide-react';
 import { motion } from 'motion/react';
 import { Button } from '@/components/ui/Button';
 import { WebGLBackground } from '@/components/ui/WebGLBackground';
@@ -213,20 +213,17 @@ export const RegisterTenantPage: React.FC = () => {
               </div>
             )}
 
-            <button
+            <Button
               type="submit"
-              disabled={isSubmitting || !tenantName.trim()}
-              className="w-full bg-primary-fill flex items-center justify-center hover:bg-primary-fill-hover text-fg-on-primary min-h-[52px] font-bold tracking-wide text-sm rounded-xl shadow-lg shadow-primary-600/25 transition-all active:scale-[0.98] border-0 disabled:opacity-50 disabled:cursor-not-allowed group gap-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2 focus-visible:ring-offset-canvas"
+              loading={isSubmitting}
+              disabled={!tenantName.trim()}
+              className="w-full min-h-[52px] font-bold tracking-wide text-sm rounded-xl shadow-lg shadow-primary-600/25 border-0 group cursor-pointer"
             >
-              {isSubmitting ? (
-                <Loader2 className="w-5 h-5 animate-spin" />
-              ) : (
-                <>
-                  Create Workspace
-                  <ArrowRight className="w-4 h-4 group-hover:translate-x-1 transition-transform" />
-                </>
+              Create Workspace
+              {!isSubmitting && (
+                <ArrowRight aria-hidden="true" className="w-4 h-4 group-hover:translate-x-1 transition-transform" />
               )}
-            </button>
+            </Button>
           </form>
         </div>
         

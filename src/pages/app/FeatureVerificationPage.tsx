@@ -70,6 +70,7 @@ import {
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/Tabs';
+import { Button } from '@/components/ui/Button';
 import { AccessibleChartContainer } from '@/components/ui/AccessibleChartContainer';
 import { 
   ResponsiveContainer, 
@@ -679,17 +680,15 @@ export const FeatureVerificationPage: React.FC = () => {
                 )}
 
                 <div className="flex justify-end gap-2 border-t border-surface-100 pt-4">
-                  <button 
+                  <Button
+                    type="button"
+                    variant="outline"
+                    loading={isAuditing}
                     onClick={runImpersonationAudit}
-                    disabled={isAuditing}
-                    className="bg-surface-50 border border-surface-300 font-bold px-4 py-2 rounded-lg text-xs hover:bg-surface-50 hover:border-surface-400 active:scale-95 transition-all flex items-center gap-2 cursor-pointer disabled:opacity-50 text-surface-700"
+                    className="bg-surface-50 border-surface-300 font-bold text-xs hover:bg-surface-50 hover:border-surface-400 text-surface-700 cursor-pointer"
                   >
-                    {isAuditing ? (
-                      <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-                    ) : (
-                      "Audit Impersonation Ledger"
-                    )}
-                  </button>
+                    Audit Impersonation Ledger
+                  </Button>
                 </div>
               </motion.div>
             )}

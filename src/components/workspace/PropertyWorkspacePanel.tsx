@@ -1671,10 +1671,10 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
             )}
             <Button 
               onClick={handleExportSheet} 
-              disabled={loadingAction === 'sheets'}
+              loading={loadingAction === 'sheets'}
               className="w-full bg-primary-600 hover:bg-primary-700 text-white text-xs py-1.5 justify-center"
             >
-              {loadingAction === 'sheets' ? <Loader2 className="w-4 h-4 animate-spin" /> : 'Export spreadsheet'}
+              Export spreadsheet
             </Button>
 
             {actionSuccess.sheets?.id && (
@@ -1740,10 +1740,10 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
             )}
             <Button 
               onClick={handleExportDoc} 
-              disabled={loadingAction === 'docs'}
+              loading={loadingAction === 'docs'}
               className="w-full bg-primary-600 hover:bg-primary-700 text-white text-xs py-1.5 justify-center"
             >
-              {loadingAction === 'docs' ? <Loader2 className="w-4 h-4 animate-spin" /> : 'Generate written document'}
+              Generate written document
             </Button>
           </div>
         </div>
@@ -1780,10 +1780,10 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
             )}
             <Button 
               onClick={handleExportSlide} 
-              disabled={loadingAction === 'slides'}
+              loading={loadingAction === 'slides'}
               className="w-full bg-primary-600 hover:bg-primary-700 text-white text-xs py-1.5 justify-center"
             >
-              {loadingAction === 'slides' ? <Loader2 className="w-4 h-4 animate-spin" /> : 'Create Presentation Deck'}
+              Create Presentation Deck
             </Button>
           </div>
         </div>
@@ -1853,10 +1853,10 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
             )}
             <Button 
               onClick={handleScheduleInspection} 
-              disabled={loadingAction === 'calendar'}
+              loading={loadingAction === 'calendar'}
               className="w-full bg-primary-600 hover:bg-primary-700 text-white text-xs py-1.5 justify-center"
             >
-              {loadingAction === 'calendar' ? <Loader2 className="w-4 h-4 animate-spin" /> : 'Schedule audit'}
+              Schedule audit
             </Button>
           </div>
         </div>
@@ -1896,10 +1896,10 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
             )}
             <Button 
               onClick={handleCreateInstantMeet} 
-              disabled={loadingAction === 'meet'}
+              loading={loadingAction === 'meet'}
               className="w-full bg-primary-600 hover:bg-primary-700 text-white text-xs py-1.5 justify-center font-bold"
             >
-              {loadingAction === 'meet' ? <Loader2 className="w-4 h-4 animate-spin" /> : 'Launch Live Inspection Room'}
+              Launch Live Inspection Room
             </Button>
           </div>
         </div>
@@ -1933,10 +1933,10 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
             )}
             <Button 
               onClick={handleCreateTask} 
-              disabled={loadingAction === 'tasks'}
+              loading={loadingAction === 'tasks'}
               className="w-full bg-primary-600 hover:bg-primary-700 text-white text-xs py-1.5 justify-center"
             >
-              {loadingAction === 'tasks' ? <Loader2 className="w-4 h-4 animate-spin" /> : 'Add Task follow-up'}
+              Add Task follow-up
             </Button>
           </div>
         </div>
@@ -2001,10 +2001,10 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
             )}
             <Button 
               onClick={handleSendGmail} 
-              disabled={loadingAction === 'gmail'}
+              loading={loadingAction === 'gmail'}
               className="w-full bg-primary-600 hover:bg-primary-700 text-white text-xs py-1.5 justify-center"
             >
-              {loadingAction === 'gmail' ? <Loader2 className="w-4 h-4 animate-spin" /> : 'Dispatch Gmail Summary'}
+              Dispatch Gmail Summary
             </Button>
           </div>
         </div>
@@ -2041,10 +2041,10 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
             )}
             <Button 
               onClick={handleCreateForm} 
-              disabled={loadingAction === 'forms'}
+              loading={loadingAction === 'forms'}
               className="w-full bg-primary-600 hover:bg-primary-700 text-white text-xs py-1.5 justify-center"
             >
-              {loadingAction === 'forms' ? <Loader2 className="w-4 h-4 animate-spin" /> : 'Create Survey Form'}
+              Create Survey Form
             </Button>
           </div>
         </div>
