@@ -32,6 +32,7 @@
  *   Output: Verified DOM state, toast copy, and deleteBookmark(id) calls
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Added regression tests for live Erf lookup primitive dependency stability, IntersectionObserver visibility gating, concurrency throttling, coordinate deduplication, and AbortSignal unmount cancellation.
  *   - 2026-12-27: Extended suite to cover edit dialog, project assignment, share link copy, error toasts, and Open Map activeLayers handoff.
  *   - 2026-12-27: Initial test suite verifying LiveBookmarkItem onDelete(bookmark) handoff and deferred delete flows.
  * ============================================================
@@ -811,5 +812,472 @@ describe('BookmarksPage edit, project assignment, share links, and layer handoff
         activateLayers: sixLayers,
       });
     });
+  });
+});
+
+function makeMapStateBookmark(id: string, label: string, lng: number, lat: number, notes = ''): Bookmark {
+  return {
+    id,
+    ownerUid: 'user-1',
+    label,
+    type: 'map-state',
+    mapState: {
+      lng,
+      lat,
+      zoom: 16,
+    },
+    projectId: null,
+    sourceRefs: [],
+    notes,
+    createdAt: null,
+    updatedAt: null,
+  };
+}
+
+function makeParcelJsonResponse(objectId: number, lng: number, lat: number): Response {
+  const payload = {
+    type: 'FeatureCollection',
+    features: [
+      {
+        type: 'Feature',
+        properties: {
+          OBJECTID: objectId,
+          PRTY_NMBR: String(objectId),
+          OFC_SBRB_NAME: 'Durbanville',
+          Shape__Area: 620,
+        },
+        geometry: {
+          type: 'Point',
+          coordinates: [lng, lat],
+        },
+      },
+    ],
+  };
+  return new Response(JSON.stringify(payload), {
+    status: 200,
+    headers: { 'Content-Type': 'application/json' },
+  });
+}
+
+function makeZoningJsonResponse(): Response {
+  const payload = {
+    type: 'FeatureCollection',
+    features: [
+      {
+        type: 'Feature',
+        properties: {
+          OBJECTID: 9001,
+          INT_ZONE_DESC: 'Single Residential 1 (SR1)',
+        },
+        geometry: null,
+      },
+    ],
+  };
+  return new Response(JSON.stringify(payload), {
+    status: 200,
+    headers: { 'Content-Type': 'application/json' },
+  });
+}
+
+describe('BookmarksPage live Erf lookup gating, throttling, deduplication, and abort cleanup', () => {
+  it('does not re-run live Erf lookups when Firestore snapshot clones bookmark objects with unchanged coordinates', async () => {
+    const origFetch = globalThis.fetch;
+    let proxyCalls = 0;
+
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url.includes('/api/proxy')) {
+        proxyCalls += 1;
+        if (init?.signal?.aborted) {
+          throw new DOMException('Aborted', 'AbortError');
+        }
+        if (url.includes('Zoning')) {
+          return makeZoningJsonResponse();
+        }
+        return makeParcelJsonResponse(50101, 18.61011, -33.81011);
+      }
+      return origFetch(input, init);
+    }) as typeof fetch;
+
+    try {
+      let setBookmarksExternal: ((next: Bookmark[]) => void) | null = null;
+      const initialBookmarks = [
+        makeMapStateBookmark('bm-snap-1', 'Snapshot Parcel A', 18.61011, -33.81011, 'Initial note'),
+        makeMapStateBookmark('bm-snap-2', 'Snapshot Parcel B', 18.61211, -33.81211, 'Initial note'),
+      ];
+
+      await withDom(async (h) => {
+        const ReactMod = await import('react');
+        const useReactiveBookmarks: typeof useBookmarks = () => {
+          const [items, setItems] = ReactMod.useState<Bookmark[]>(initialBookmarks);
+          setBookmarksExternal = setItems;
+          return {
+            bookmarks: items,
+            isLoading: false,
+            error: null,
+            fetchBookmarks: async () => {},
+            createBookmark: async () => 'bm-new',
+            createBookmarksBatch: async () => [],
+            updateBookmark: async () => {},
+            deleteBookmark: async () => {},
+          };
+        };
+
+        await h.mountPage(useReactiveBookmarks);
+        await h.wait(40);
+
+        const callsAfterMount = proxyCalls;
+        assert.equal(callsAfterMount, 4, '2 unique map-state bookmarks should fire 4 /api/proxy calls');
+
+        // Simulate Firestore mapAndSortSnapshotDocs cloning every bookmark object on an unrelated edit
+        await ReactMod.act(async () => {
+          setBookmarksExternal?.(
+            initialBookmarks.map((b, idx) => ({
+              ...b,
+              label: idx === 0 ? 'Snapshot Parcel A (Edited)' : b.label,
+              notes: 'Updated snapshot note',
+              mapState: b.mapState ? { ...b.mapState } : null,
+            })),
+          );
+        });
+        await h.wait(40);
+
+        assert.equal(
+          proxyCalls,
+          callsAfterMount,
+          'Cloning bookmark objects with unchanged coordinates must add 0 duplicate /api/proxy calls',
+        );
+      });
+    } finally {
+      globalThis.fetch = origFetch;
+    }
+  });
+
+  it('gates live Erf lookups behind IntersectionObserver until cards intersect the viewport', async () => {
+    const origFetch = globalThis.fetch;
+    const g = globalThis as Record<string, unknown>;
+    const origIntersectionObserver = g.IntersectionObserver;
+
+    let proxyCalls = 0;
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url.includes('/api/proxy')) {
+        proxyCalls += 1;
+        if (init?.signal?.aborted) {
+          throw new DOMException('Aborted', 'AbortError');
+        }
+        return url.includes('Zoning')
+          ? makeZoningJsonResponse()
+          : makeParcelJsonResponse(50201, 18.62011, -33.82011);
+      }
+      return origFetch(input, init);
+    }) as typeof fetch;
+
+    const observed: Array<{
+      el: Element;
+      cb: IntersectionObserverCallback;
+      observer: IntersectionObserver;
+    }> = [];
+
+    class MockIntersectionObserver implements IntersectionObserver {
+      readonly root = null;
+      readonly rootMargin = '';
+      readonly thresholds = [0];
+      private readonly cb: IntersectionObserverCallback;
+
+      constructor(cb: IntersectionObserverCallback) {
+        this.cb = cb;
+      }
+      observe(target: Element) {
+        observed.push({ el: target, cb: this.cb, observer: this });
+      }
+      unobserve() {}
+      disconnect() {}
+      takeRecords(): IntersectionObserverEntry[] {
+        return [];
+      }
+    }
+
+    g.IntersectionObserver = MockIntersectionObserver;
+
+    try {
+      const hook = makeBookmarksHook({
+        bookmarks: [
+          makeMapStateBookmark('bm-io-1', 'Offscreen A', 18.62011, -33.82011),
+          makeMapStateBookmark('bm-io-2', 'Offscreen B', 18.62211, -33.82211),
+          makeMapStateBookmark('bm-io-3', 'Offscreen C', 18.62411, -33.82411),
+        ],
+      });
+
+      await withDom(async (h) => {
+        const ReactMod = await import('react');
+        await h.mountPage(hook);
+        await h.wait(30);
+
+        assert.equal(observed.length, 3, 'All 3 cards should register with IntersectionObserver');
+        assert.equal(proxyCalls, 0, 'No /api/proxy calls should fire before cards intersect the viewport');
+
+        // Reveal only the first card
+        await ReactMod.act(async () => {
+          const first = observed[0];
+          first.cb(
+            [{ isIntersecting: true, target: first.el } as IntersectionObserverEntry],
+            first.observer,
+          );
+        });
+        await h.wait(40);
+
+        assert.equal(proxyCalls, 2, 'Only the 1 visible card should fire 2 /api/proxy calls');
+      });
+    } finally {
+      globalThis.fetch = origFetch;
+      g.IntersectionObserver = origIntersectionObserver;
+    }
+  });
+
+  it('caps concurrent live Erf lookups to 4 (at most 8 simultaneous /api/proxy calls)', async () => {
+    const origFetch = globalThis.fetch;
+    let inFlight = 0;
+    let peakInFlight = 0;
+    let totalCalls = 0;
+    const pendingResolvers: Array<() => void> = [];
+
+    globalThis.fetch = ((input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (!url.includes('/api/proxy')) {
+        return origFetch(input, init);
+      }
+
+      totalCalls += 1;
+      inFlight += 1;
+      if (inFlight > peakInFlight) peakInFlight = inFlight;
+
+      return new Promise<Response>((resolve, reject) => {
+        const signal = init?.signal;
+        const onAbort = () => {
+          inFlight = Math.max(0, inFlight - 1);
+          reject(new DOMException('Aborted', 'AbortError'));
+        };
+        if (signal?.aborted) {
+          onAbort();
+          return;
+        }
+        signal?.addEventListener('abort', onAbort, { once: true });
+
+        pendingResolvers.push(() => {
+          signal?.removeEventListener('abort', onAbort);
+          if (signal?.aborted) return;
+          inFlight = Math.max(0, inFlight - 1);
+          resolve(
+            url.includes('Zoning')
+              ? makeZoningJsonResponse()
+              : makeParcelJsonResponse(50300 + totalCalls, 18.63011, -33.83011),
+          );
+        });
+      });
+    }) as typeof fetch;
+
+    try {
+      const bookmarks = Array.from({ length: 12 }, (_, idx) =>
+        makeMapStateBookmark(
+          `bm-cap-${idx}`,
+          `Throttled Parcel ${idx}`,
+          18.63011 + idx * 0.002,
+          -33.83011 - idx * 0.002,
+        ),
+      );
+      const hook = makeBookmarksHook({ bookmarks });
+
+      await withDom(async (h) => {
+        await h.mountPage(hook);
+        await h.wait(20);
+
+        assert.equal(inFlight, 8, 'Initially only 4 lookups (8 /api/proxy calls) should be in flight');
+        assert.equal(peakInFlight, 8, 'Peak concurrency must not exceed 8 /api/proxy calls');
+
+        // Drain all batches
+        while (pendingResolvers.length > 0) {
+          const batch = pendingResolvers.splice(0, pendingResolvers.length);
+          for (const finish of batch) finish();
+          await h.wait(20);
+        }
+
+        assert.equal(totalCalls, 24, 'All 12 unique bookmarks should eventually complete (24 proxy calls)');
+        assert.ok(peakInFlight <= 8, `Expected peakInFlight <= 8, got ${peakInFlight}`);
+      });
+    } finally {
+      globalThis.fetch = origFetch;
+    }
+  });
+
+  it('deduplicates concurrent lookups for duplicate coordinates and keeps shared fetch alive on partial abort', async () => {
+    const origFetch = globalThis.fetch;
+    let proxyCalls = 0;
+    let sharedAborts = 0;
+    const resolvers: Array<() => void> = [];
+
+    globalThis.fetch = ((input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (!url.includes('/api/proxy')) {
+        return origFetch(input, init);
+      }
+      proxyCalls += 1;
+      return new Promise<Response>((resolve, reject) => {
+        const signal = init?.signal;
+        const onAbort = () => {
+          sharedAborts += 1;
+          reject(new DOMException('Aborted', 'AbortError'));
+        };
+        signal?.addEventListener('abort', onAbort, { once: true });
+        resolvers.push(() => {
+          signal?.removeEventListener('abort', onAbort);
+          if (signal?.aborted) return;
+          resolve(
+            url.includes('Zoning')
+              ? makeZoningJsonResponse()
+              : makeParcelJsonResponse(50401, 18.65011, -33.85011),
+          );
+        });
+      });
+    }) as typeof fetch;
+
+    try {
+      // 1) Duplicate coordinates rendered simultaneously on BookmarksPage
+      const dupBookmarks = Array.from({ length: 6 }, (_, idx) =>
+        makeMapStateBookmark(`bm-dup-${idx}`, `Duplicate Coords ${idx}`, 18.71011, -33.71011),
+      );
+      const hook = makeBookmarksHook({ bookmarks: dupBookmarks });
+
+      await withDom(async (h) => {
+        await h.mountPage(hook);
+        await h.wait(20);
+
+        assert.equal(proxyCalls, 2, 'Duplicate coordinate cards must deduplicate to 2 /api/proxy calls');
+
+        while (resolvers.length > 0) {
+          const batch = resolvers.splice(0, resolvers.length);
+          for (const finish of batch) finish();
+          await h.wait(20);
+        }
+
+        assert.equal(proxyCalls, 2, 'Queued duplicate cards should reuse cached/in-flight result with 0 extra calls');
+
+        // 2) Two direct callers on fresh coordinates: aborting caller A must NOT abort shared fetch for caller B
+        proxyCalls = 0;
+        sharedAborts = 0;
+        const { getLiveErfRecord } = await import('@/source_connectors/cctOpenDataClient');
+        const ctrlA = new AbortController();
+        const ctrlB = new AbortController();
+
+        const promiseA = getLiveErfRecord(18.72011, -33.72011, undefined, { signal: ctrlA.signal });
+        const promiseB = getLiveErfRecord(18.72011, -33.72011, undefined, { signal: ctrlB.signal });
+
+        await sleep(10);
+        assert.equal(proxyCalls, 2, 'Concurrent callers for identical coordinates must share 2 /api/proxy calls');
+
+        ctrlA.abort();
+        await assert.rejects(
+          () => promiseA,
+          (err: unknown) => (err as { name?: string })?.name === 'AbortError',
+          'Aborted caller A must reject immediately with AbortError',
+        );
+        assert.equal(sharedAborts, 0, 'Aborting one subscriber must not abort shared upstream fetch while caller B remains');
+
+        while (resolvers.length > 0) {
+          const batch = resolvers.splice(0, resolvers.length);
+          for (const finish of batch) finish();
+          await sleep(10);
+        }
+
+        const resultB = await promiseB;
+        assert.equal(resultB?.id, 'wcgp-50401', 'Remaining subscriber B must still receive the live parcel record');
+      });
+    } finally {
+      globalThis.fetch = origFetch;
+    }
+  });
+
+  it('aborts in-flight and queued lookups on unmount without caching synthetic fallback records', async () => {
+    const origFetch = globalThis.fetch;
+    let proxyCalls = 0;
+    let abortedSignals = 0;
+    let completedAfterUnmount = 0;
+    let unmounted = false;
+
+    globalThis.fetch = ((input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (!url.includes('/api/proxy')) {
+        return origFetch(input, init);
+      }
+      proxyCalls += 1;
+      const signal = init?.signal;
+
+      return new Promise<Response>((resolve, reject) => {
+        if (unmounted && !signal) {
+          reject(new Error('Expected AbortSignal to be passed to /api/proxy fetch'));
+          return;
+        }
+        const onAbort = () => {
+          abortedSignals += 1;
+          reject(new DOMException('Aborted', 'AbortError'));
+        };
+        if (signal?.aborted) {
+          onAbort();
+          return;
+        }
+        signal?.addEventListener('abort', onAbort, { once: true });
+
+        setTimeout(() => {
+          signal?.removeEventListener('abort', onAbort);
+          if (signal?.aborted) return;
+          if (unmounted) completedAfterUnmount += 1;
+          resolve(
+            url.includes('Zoning')
+              ? makeZoningJsonResponse()
+              : makeParcelJsonResponse(50501, 18.75011, -33.75011),
+          );
+        }, 80);
+      });
+    }) as typeof fetch;
+
+    try {
+      const bookmarks = Array.from({ length: 8 }, (_, idx) =>
+        makeMapStateBookmark(
+          `bm-abort-${idx}`,
+          `Abortable Parcel ${idx}`,
+          18.75011 + idx * 0.002,
+          -33.75011 - idx * 0.002,
+        ),
+      );
+      const hook = makeBookmarksHook({ bookmarks });
+
+      await withDom(async (h) => {
+        await h.mountPage(hook);
+        await h.wait(15);
+
+        assert.equal(proxyCalls, 8, 'Only first 4 lookups (8 calls) should be in flight before unmount');
+
+        unmounted = true;
+        await h.unmount();
+        await sleep(120);
+
+        assert.equal(abortedSignals, 8, 'All 8 in-flight /api/proxy requests must be aborted on unmount');
+        assert.equal(proxyCalls, 8, 'Queued cards must be cancelled before starting any /api/proxy calls');
+        assert.equal(completedAfterUnmount, 0, '0 requests should complete after unmount');
+
+        // Verify aborted coordinate was NOT poisoned in erfRecordCache with a synthetic fallback
+        unmounted = false;
+        const { getLiveErfRecord } = await import('@/source_connectors/cctOpenDataClient');
+        const freshRecord = await getLiveErfRecord(18.75011, -33.75011);
+        assert.equal(proxyCalls, 10, 'Fresh lookup after abort should hit the network instead of a cached fallback');
+        assert.equal(
+          freshRecord?.id,
+          'wcgp-50501',
+          'Subsequent lookup for previously aborted coordinate must fetch live data rather than returning a cached fallback',
+        );
+      });
+    } finally {
+      globalThis.fetch = origFetch;
+    }
   });
 });

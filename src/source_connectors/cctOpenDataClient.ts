@@ -72,6 +72,10 @@
  *     'cct-property-featureserver'.
  *   - 2026-09-16 perf: modular @turf/* imports replace the @turf/turf barrel
  *     (zero call-site changes via `turf` shim).
+ *   - 2026-12-28 perf: threaded AbortSignal through queryCCTParcelsByCoords,
+ *     queryCCTZoningByCoords, and getLiveErfRecord; added coordinate-keyed
+ *     in-flight deduplication with shared AbortController reference counting so
+ *     aborted lookups skip fallback caching while remaining subscribers continue.
  *   - 2026-12-24 perf: replaced `outFields=*` with explicit per-layer field projections
  *     across all eight ArcGIS query functions, pruned unused polygon geometry on
  *     `queryCctSuburbWards` and `queryAllCctSuburbWards` (`returnGeometry=false`), and
@@ -153,6 +157,28 @@ class LruCache<K, V> {
 
 const erfRecordCache = new LruCache<string, any>(300);
 const geoJsonQueryCache = new LruCache<string, any>(200);
+
+interface InFlightErfLookup {
+  promise: Promise<any | null>;
+  controller: AbortController;
+  subscribers: number;
+}
+
+const inFlightErfLookups = new Map<string, InFlightErfLookup>();
+
+function isAbortError(error: unknown, signal?: AbortSignal | null): boolean {
+  if (signal?.aborted) return true;
+  if (error instanceof Error && error.name === 'AbortError') return true;
+  return typeof error === 'object' && error !== null && (error as { name?: unknown }).name === 'AbortError';
+}
+
+function createAbortError(signal?: AbortSignal | null): Error {
+  if (signal?.reason instanceof Error) return signal.reason;
+  if (typeof DOMException !== 'undefined') {
+    return new DOMException('The operation was aborted.', 'AbortError') as unknown as Error;
+  }
+  return Object.assign(new Error('The operation was aborted.'), { name: 'AbortError' });
+}
 
 // ============================================================
 // REPROJECTION & SPATIAL INVARIANT UTILITIES (Lo19/Lo27 -> EPSG:4326)
@@ -497,9 +523,9 @@ async function proxiedFetch(url: string, options: RequestInit = {}): Promise<any
   try {
     return await fetchJson(targetUrl, options);
   } catch (error) {
-    // Propagate aborts so a bounded deadline (AbortSignal.timeout) actually
-    // stops the lookup instead of being masked as an empty result.
-    if (error instanceof Error && error.name === 'AbortError') throw error;
+    // Propagate aborts so a bounded deadline (AbortSignal.timeout) or caller
+    // cancellation actually stops the lookup instead of being masked as empty.
+    if (isAbortError(error, options.signal)) throw error;
     return { type: "FeatureCollection", features: [] };
   }
 }
@@ -542,9 +568,16 @@ export interface CCTParcel {
   ZONING?: string;
 }
 
-export async function queryCCTParcelsByCoords(lng: number, lat: number) {
+export async function queryCCTParcelsByCoords(
+  lng: number,
+  lat: number,
+  options: { signal?: AbortSignal } = {},
+) {
   if (!isValidWgs84(lng, lat)) {
     throw new Error(`Invalid WGS84 coordinate pair [${lng}, ${lat}]. Coordinates rejected.`);
+  }
+  if (options.signal?.aborted) {
+    throw createAbortError(options.signal);
   }
 
   const cacheKey = `parcel_coords_${lng.toFixed(5)}_${lat.toFixed(5)}`;
@@ -555,20 +588,28 @@ export async function queryCCTParcelsByCoords(lng: number, lat: number) {
   const url = `${CCT_OPEN_DATA_CONFIG.parcelsEndpoint}/query?f=geojson&geometryType=esriGeometryPoint&geometry=${geometry}&inSR=4326&outSR=4326&outFields=${PARCEL_OUT_FIELDS}&returnGeometry=true`;
 
   try {
-    const data = await proxiedFetch(url);
+    const data = await proxiedFetch(url, { signal: options.signal });
     const normalized = normalizeGeoJSON(data);
     if (normalized?.features?.length > 0) {
       geoJsonQueryCache.set(cacheKey, normalized);
       writeThroughLiveFeatures(normalized.features, 'cct-coords');
     }
     return normalized;
-  } catch {
+  } catch (error) {
+    if (isAbortError(error, options.signal)) throw error;
     return { type: "FeatureCollection", features: [] };
   }
 }
 
-export async function queryCCTZoningByCoords(lng: number, lat: number) {
+export async function queryCCTZoningByCoords(
+  lng: number,
+  lat: number,
+  options: { signal?: AbortSignal } = {},
+) {
   if (!isValidWgs84(lng, lat)) return { type: "FeatureCollection", features: [] };
+  if (options.signal?.aborted) {
+    throw createAbortError(options.signal);
+  }
 
   const cacheKey = `zoning_coords_${lng.toFixed(5)}_${lat.toFixed(5)}`;
   const cached = geoJsonQueryCache.get(cacheKey);
@@ -578,13 +619,14 @@ export async function queryCCTZoningByCoords(lng: number, lat: number) {
   const url = `${CCT_OPEN_DATA_CONFIG.zoningEndpoint}/query?f=geojson&geometryType=esriGeometryPoint&geometry=${geometry}&inSR=4326&outSR=4326&outFields=${ZONING_OUT_FIELDS}&returnGeometry=true`;
 
   try {
-    const data = await proxiedFetch(url);
+    const data = await proxiedFetch(url, { signal: options.signal });
     const normalized = normalizeGeoJSON(data);
     if (normalized?.features?.length > 0) {
       geoJsonQueryCache.set(cacheKey, normalized);
     }
     return normalized;
-  } catch {
+  } catch (error) {
+    if (isAbortError(error, options.signal)) throw error;
     return { type: "FeatureCollection", features: [] };
   }
 }
@@ -1331,7 +1373,17 @@ export async function getLiveErfRecordById(
   }
 }
 
-export async function getLiveErfRecord(lng: number, lat: number, mapFeature?: any): Promise<any | null> {
+export async function getLiveErfRecord(
+  lng: number,
+  lat: number,
+  mapFeature?: any,
+  options?: { signal?: AbortSignal },
+): Promise<any | null> {
+  const callerSignal = options?.signal;
+  if (callerSignal?.aborted) {
+    throw createAbortError(callerSignal);
+  }
+
   let queryLng = lng;
   let queryLat = lat;
   if (!isValidWgs84(queryLng, queryLat)) {
@@ -1351,95 +1403,189 @@ export async function getLiveErfRecord(lng: number, lat: number, mapFeature?: an
     return record;
   }
 
-  try {
-    const [parcelData, zoningData] = await Promise.all([
-      queryCCTParcelsByCoords(queryLng, queryLat).catch(() => null),
-      queryCCTZoningByCoords(queryLng, queryLat).catch(() => null)
-    ]);
-    
-    if (parcelData && parcelData.features && parcelData.features.length > 0) {
-      const feature = parcelData.features[0];
-      const props = feature.properties;
-      const zoningFeature = zoningData?.features?.[0];
-      const zoningProps = zoningFeature?.properties;
+  let entry = inFlightErfLookups.get(cacheKey);
+  if (!entry) {
+    const controller = new AbortController();
+    const sharedPromise = (async () => {
+      try {
+        const [parcelData, zoningData] = await Promise.all([
+          queryCCTParcelsByCoords(queryLng, queryLat, { signal: controller.signal }).catch((err) => {
+            if (isAbortError(err, controller.signal)) throw err;
+            return null;
+          }),
+          queryCCTZoningByCoords(queryLng, queryLat, { signal: controller.signal }).catch((err) => {
+            if (isAbortError(err, controller.signal)) throw err;
+            return null;
+          }),
+        ]);
 
-      const record = {
-        id: `wcgp-${props.OBJECTID}`,
-        objectId: props.OBJECTID,
-        erfNumber: props.TAG_VALUE || props.ERF_NMBR || props.PRTY_NMBR || props.erf_number || props.erfNumber || 'Unknown ERF',
-        // allotmentArea = actual erf area in m² from FeatureServer geometry field; suburb stored separately
-        allotmentArea: props.Shape__Area ? `${Math.round(props.Shape__Area).toLocaleString()} m²` : 'Area not available',
-        suburb: props.OFC_SBRB_NAME || null,
-        municipality: props.MUNICNAME || props.Town_name || props.municipality || 'City of Cape Town',
-        address: props.ADRS_STRT_NAME ? `${props.ADRS_STRT_NO || ''} ${props.ADRS_STRT_NAME}, ${props.ADRS_SBRB || ''}`.trim() : 
-                 props.STR_NAME ? `${props.ADR_NO || ''} ${props.STR_NAME} ${props.LU_STR_NAME_TYPE || ''}, ${props.OFC_SBRB_NAME || ''}`.trim() : null,
-        center: { lat: queryLat, lng: queryLng },
-        status: 'live',
-        zoning: zoningProps?.INT_ZONE_DESC || zoningProps?.CODE_DESC || props.ZONING || props.zoning || null,
-        zoningCategory: zoningProps?.INT_ZONE_DESC || zoningProps?.CAT_DESC || 'Residential',
-        zoningScheme: 'DMS 2015',
-        // CoCT Property FeatureServer carries NO valuation fields (AGENTS.md §12 — P0 rule).
-        // Do NOT set a hardcoded fallback. RightDetailDrawer must show 'Valuation data not in public register'.
-        marketValuation: null,
-        geometry: feature.geometry,
-        parcelFeature: feature,
-        zoningFeature: zoningFeature,
-        properties: props,
-        provenance: {
-           sourceId: 'cct-property-featureserver',
-           sourceName: 'City of Cape Town — Property FeatureServer (services6.arcgis.com)',
-           recordId: props.OBJECTID?.toString(),
-           geometryType: feature.geometry?.type || 'Polygon',
-           fetchedAt: new Date().toISOString(),
-           verifiedAt: new Date().toISOString(),
-           verificationStatus: 'verified-source-record',
-           displayMode: 'source-geometry'
+        if (controller.signal.aborted) {
+          throw createAbortError(controller.signal);
         }
-      };
-      erfRecordCache.set(cacheKey, record);
-      return record;
-    } else if (mapFeature) {
-      const props = mapFeature.properties;
-      const record = {
-        id: `wcgp-${props.OBJECTID || props.id || Math.random().toString(36).slice(2, 11)}`,
-        objectId: props.OBJECTID || 1000,
-        erfNumber: props.TAG_VALUE || props.erf_number || props.ERF_NMBR || props.PRTY_NMBR || props.erfNumber || 'Unknown ERF',
-        allotmentArea: props.Shape__Area ? `${Math.round(props.Shape__Area).toLocaleString()} m²` : 'Area not available',
-        suburb: props.OFC_SBRB_NAME || null,
-        municipality: props.MUNICNAME || props.Town_name || props.municipality || 'City of Cape Town',
-        address: props.address || (props.ADRS_STRT_NAME ? `${props.ADRS_STRT_NO || ''} ${props.ADRS_STRT_NAME}, ${props.ADRS_SBRB || ''}`.trim() : null),
-        center: { lat: queryLat, lng: queryLng },
-        status: 'live',
-        zoning: props.INT_ZONE_DESC || props.CODE_DESC || props.zoning || props.ZONING || null,
-        zoningCategory: props.CAT_DESC || props.zoning || 'Residential',
-        zoningScheme: 'DMS 2015',
-        // CoCT Property FeatureServer carries NO valuation fields (AGENTS.md §12 — P0 rule).
-        marketValuation: null,
-        geometry: mapFeature.geometry || { type: "Point", coordinates: [queryLng, queryLat] },
-        parcelFeature: mapFeature,
-        zoningFeature: null,
-        properties: props,
-        provenance: {
-           sourceId: mapFeature.layer?.id || 'cct-property-featureserver',
-           sourceName: 'City of Cape Town — Property FeatureServer (services6.arcgis.com)',
-           recordId: (props.OBJECTID || props.id)?.toString() || 'unknown',
-           geometryType: mapFeature.geometry?.type || 'Polygon',
-           fetchedAt: new Date().toISOString(),
-           verifiedAt: new Date().toISOString(),
-           verificationStatus: 'verified-source-record',
-           displayMode: 'source-geometry'
+
+        if (parcelData && parcelData.features && parcelData.features.length > 0) {
+          const feature = parcelData.features[0];
+          const props = feature.properties;
+          const zoningFeature = zoningData?.features?.[0];
+          const zoningProps = zoningFeature?.properties;
+
+          const record = {
+            id: `wcgp-${props.OBJECTID}`,
+            objectId: props.OBJECTID,
+            erfNumber: props.TAG_VALUE || props.ERF_NMBR || props.PRTY_NMBR || props.erf_number || props.erfNumber || 'Unknown ERF',
+            // allotmentArea = actual erf area in m² from FeatureServer geometry field; suburb stored separately
+            allotmentArea: props.Shape__Area ? `${Math.round(props.Shape__Area).toLocaleString()} m²` : 'Area not available',
+            suburb: props.OFC_SBRB_NAME || null,
+            municipality: props.MUNICNAME || props.Town_name || props.municipality || 'City of Cape Town',
+            address: props.ADRS_STRT_NAME ? `${props.ADRS_STRT_NO || ''} ${props.ADRS_STRT_NAME}, ${props.ADRS_SBRB || ''}`.trim() : 
+                     props.STR_NAME ? `${props.ADR_NO || ''} ${props.STR_NAME} ${props.LU_STR_NAME_TYPE || ''}, ${props.OFC_SBRB_NAME || ''}`.trim() : null,
+            center: { lat: queryLat, lng: queryLng },
+            status: 'live',
+            zoning: zoningProps?.INT_ZONE_DESC || zoningProps?.CODE_DESC || props.ZONING || props.zoning || null,
+            zoningCategory: zoningProps?.INT_ZONE_DESC || zoningProps?.CAT_DESC || 'Residential',
+            zoningScheme: 'DMS 2015',
+            // CoCT Property FeatureServer carries NO valuation fields (AGENTS.md §12 — P0 rule).
+            // Do NOT set a hardcoded fallback. RightDetailDrawer must show 'Valuation data not in public register'.
+            marketValuation: null,
+            geometry: feature.geometry,
+            parcelFeature: feature,
+            zoningFeature: zoningFeature,
+            properties: props,
+            provenance: {
+               sourceId: 'cct-property-featureserver',
+               sourceName: 'City of Cape Town — Property FeatureServer (services6.arcgis.com)',
+               recordId: props.OBJECTID?.toString(),
+               geometryType: feature.geometry?.type || 'Polygon',
+               fetchedAt: new Date().toISOString(),
+               verifiedAt: new Date().toISOString(),
+               verificationStatus: 'verified-source-record',
+               displayMode: 'source-geometry'
+            }
+          };
+          erfRecordCache.set(cacheKey, record);
+          return record;
+        } else if (mapFeature) {
+          const props = mapFeature.properties;
+          const record = {
+            id: `wcgp-${props.OBJECTID || props.id || Math.random().toString(36).slice(2, 11)}`,
+            objectId: props.OBJECTID || 1000,
+            erfNumber: props.TAG_VALUE || props.erf_number || props.ERF_NMBR || props.PRTY_NMBR || props.erfNumber || 'Unknown ERF',
+            allotmentArea: props.Shape__Area ? `${Math.round(props.Shape__Area).toLocaleString()} m²` : 'Area not available',
+            suburb: props.OFC_SBRB_NAME || null,
+            municipality: props.MUNICNAME || props.Town_name || props.municipality || 'City of Cape Town',
+            address: props.address || (props.ADRS_STRT_NAME ? `${props.ADRS_STRT_NO || ''} ${props.ADRS_STRT_NAME}, ${props.ADRS_SBRB || ''}`.trim() : null),
+            center: { lat: queryLat, lng: queryLng },
+            status: 'live',
+            zoning: props.INT_ZONE_DESC || props.CODE_DESC || props.zoning || props.ZONING || null,
+            zoningCategory: props.CAT_DESC || props.zoning || 'Residential',
+            zoningScheme: 'DMS 2015',
+            // CoCT Property FeatureServer carries NO valuation fields (AGENTS.md §12 — P0 rule).
+            marketValuation: null,
+            geometry: mapFeature.geometry || { type: "Point", coordinates: [queryLng, queryLat] },
+            parcelFeature: mapFeature,
+            zoningFeature: null,
+            properties: props,
+            provenance: {
+               sourceId: mapFeature.layer?.id || 'cct-property-featureserver',
+               sourceName: 'City of Cape Town — Property FeatureServer (services6.arcgis.com)',
+               recordId: (props.OBJECTID || props.id)?.toString() || 'unknown',
+               geometryType: mapFeature.geometry?.type || 'Polygon',
+               fetchedAt: new Date().toISOString(),
+               verifiedAt: new Date().toISOString(),
+               verificationStatus: 'verified-source-record',
+               displayMode: 'source-geometry'
+            }
+          };
+          erfRecordCache.set(cacheKey, record);
+          return record;
+        } else {
+          const fallback = getDynamicFallbackRecord(queryLng, queryLat);
+          erfRecordCache.set(cacheKey, fallback);
+          return fallback;
         }
-      };
-      erfRecordCache.set(cacheKey, record);
-      return record;
-    } else {
-      const fallback = getDynamicFallbackRecord(queryLng, queryLat);
-      erfRecordCache.set(cacheKey, fallback);
-      return fallback;
-    }
-  } catch {
-    const fallback = getDynamicFallbackRecord(queryLng, queryLat);
-    erfRecordCache.set(cacheKey, fallback);
-    return fallback;
+      } catch (error) {
+        if (isAbortError(error, controller.signal)) {
+          throw error;
+        }
+        const fallback = getDynamicFallbackRecord(queryLng, queryLat);
+        erfRecordCache.set(cacheKey, fallback);
+        return fallback;
+      } finally {
+        if (inFlightErfLookups.get(cacheKey)?.controller === controller) {
+          inFlightErfLookups.delete(cacheKey);
+        }
+      }
+    })();
+
+    // Prevent unhandled rejection warnings when all subscribers abort and the shared fetch rejects.
+    sharedPromise.catch(() => {});
+
+    entry = {
+      promise: sharedPromise,
+      controller,
+      subscribers: 0,
+    };
+    inFlightErfLookups.set(cacheKey, entry);
   }
+
+  const sharedEntry = entry;
+  sharedEntry.subscribers += 1;
+
+  if (!callerSignal) {
+    try {
+      return await sharedEntry.promise;
+    } finally {
+      sharedEntry.subscribers = Math.max(0, sharedEntry.subscribers - 1);
+    }
+  }
+
+  return await new Promise<any | null>((resolve, reject) => {
+    let settled = false;
+
+    const cleanup = () => {
+      callerSignal.removeEventListener('abort', onAbort);
+    };
+
+    const releaseOnAbort = () => {
+      sharedEntry.subscribers = Math.max(0, sharedEntry.subscribers - 1);
+      if (sharedEntry.subscribers === 0 && !sharedEntry.controller.signal.aborted) {
+        if (inFlightErfLookups.get(cacheKey) === sharedEntry) {
+          inFlightErfLookups.delete(cacheKey);
+        }
+        sharedEntry.controller.abort(createAbortError(callerSignal));
+      }
+    };
+
+    const onAbort = () => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      releaseOnAbort();
+      reject(createAbortError(callerSignal));
+    };
+
+    if (callerSignal.aborted) {
+      onAbort();
+      return;
+    }
+
+    callerSignal.addEventListener('abort', onAbort, { once: true });
+
+    sharedEntry.promise.then(
+      (result) => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        sharedEntry.subscribers = Math.max(0, sharedEntry.subscribers - 1);
+        resolve(result);
+      },
+      (err) => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        sharedEntry.subscribers = Math.max(0, sharedEntry.subscribers - 1);
+        reject(err);
+      },
+    );
+  });
 }

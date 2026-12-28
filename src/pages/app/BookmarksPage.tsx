@@ -40,6 +40,7 @@
  *     Bookmark cards UI; metadata/project updates; clipboard share links; live parcel lookups; compare updates; navigation
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Gated LiveBookmarkItem live Erf lookups with IntersectionObserver, bounded concurrency queue (max 4), primitive effect dependencies, and AbortController cleanup.
  *   - 2026-12-27: Added edit/project-assignment Dialog, Copy Link action, and activeLayers + query-param Open Map handoff.
  *   - 2026-12-27: Typed LiveBookmarkItem props with Bookmark interface and passed full bookmark object to onDelete.
  *   - 2026-12-24: Migrated collection state rendering to CollectionStateView wired to fetchBookmarks.
@@ -48,7 +49,7 @@
  *   - Bookmark id and featureRef shape must match useBookmarks document schema
  * ============================================================
  */
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { Bookmark as BookmarkIcon, Search, FolderKanban, ShieldCheck, Layers, RefreshCw, Trash2, Pencil, Link2 } from 'lucide-react';
 import { useBookmarks, type Bookmark } from '@/hooks/useBookmarks';
 import { useProjects } from '@/hooks/useProjects';
@@ -198,8 +199,85 @@ const EditBookmarkDialog = ({ bookmark, projectsHook, onClose, onSave }: EditBoo
    );
 };
 
+const MAX_CONCURRENT_BOOKMARK_LOOKUPS = 4;
+
+interface QueuedLookupTask<T> {
+   run: () => Promise<T>;
+   signal: AbortSignal;
+   resolve: (value: T) => void;
+   reject: (reason?: unknown) => void;
+   onAbort: () => void;
+}
+
+interface LookupQueue {
+   enqueue: <T>(run: () => Promise<T>, signal: AbortSignal) => Promise<T>;
+}
+
+function createLookupAbortError(signal?: AbortSignal): Error {
+   if (signal?.reason instanceof Error) return signal.reason;
+   if (typeof DOMException !== 'undefined') {
+      return new DOMException('The operation was aborted.', 'AbortError') as unknown as Error;
+   }
+   return Object.assign(new Error('The operation was aborted.'), { name: 'AbortError' });
+}
+
+function createLookupQueue(maxConcurrent: number): LookupQueue {
+   let activeCount = 0;
+   const pending: Array<QueuedLookupTask<unknown>> = [];
+
+   const pump = () => {
+      while (activeCount < maxConcurrent && pending.length > 0) {
+         const task = pending.shift()!;
+         task.signal.removeEventListener('abort', task.onAbort);
+         if (task.signal.aborted) {
+            task.reject(createLookupAbortError(task.signal));
+            continue;
+         }
+
+         activeCount += 1;
+         task
+            .run()
+            .then(
+               (value) => task.resolve(value),
+               (err) => task.reject(err),
+            )
+            .finally(() => {
+               activeCount = Math.max(0, activeCount - 1);
+               pump();
+            });
+      }
+   };
+
+   return {
+      enqueue<T>(run: () => Promise<T>, signal: AbortSignal): Promise<T> {
+         if (signal.aborted) {
+            return Promise.reject(createLookupAbortError(signal));
+         }
+         return new Promise<T>((resolve, reject) => {
+            const task: QueuedLookupTask<T> = {
+               run,
+               signal,
+               resolve,
+               reject,
+               onAbort: () => {
+                  const idx = pending.indexOf(task as QueuedLookupTask<unknown>);
+                  if (idx !== -1) {
+                     pending.splice(idx, 1);
+                     reject(createLookupAbortError(signal));
+                  }
+               },
+            };
+            signal.addEventListener('abort', task.onAbort, { once: true });
+            pending.push(task as QueuedLookupTask<unknown>);
+            pump();
+         });
+      },
+   };
+}
+
 interface LiveBookmarkItemProps {
    bookmark: Bookmark;
+   lookupQueue: LookupQueue;
    onCompareClick: (bookmark: Bookmark) => void;
    isComparing: (id: string) => boolean;
    onEdit: (bookmark: Bookmark) => void;
@@ -209,6 +287,7 @@ interface LiveBookmarkItemProps {
 
 const LiveBookmarkItem = ({
    bookmark,
+   lookupQueue,
    onCompareClick,
    isComparing,
    onEdit,
@@ -217,27 +296,89 @@ const LiveBookmarkItem = ({
 }: LiveBookmarkItemProps) => {
    const [liveData, setLiveData] = useState<any>(null);
    const [isUpgrading, setIsUpgrading] = useState(false);
+   const [isVisible, setIsVisible] = useState<boolean>(() => typeof IntersectionObserver === 'undefined');
+   const cardRef = useRef<HTMLDivElement | null>(null);
    const itemIds = useItemActionIds('bookmark');
    const viewProjectAction = itemIds.action('view-project');
    const compareAction = itemIds.action('compare');
    const openParcelAction = itemIds.action('open-parcel');
    const openMapAction = itemIds.action('open-map');
 
+   const bookmarkType = bookmark.type;
+   const featureRefId = bookmark.featureRef?.id;
+   const mapLng = bookmark.mapState?.lng;
+   const mapLat = bookmark.mapState?.lat;
+
+   useEffect(() => {
+      if (isVisible) return;
+      if (typeof IntersectionObserver === 'undefined') {
+         setIsVisible(true);
+         return;
+      }
+      const el = cardRef.current;
+      if (!el) return;
+
+      const observer = new IntersectionObserver((entries) => {
+         if (entries.some((entry) => entry.isIntersecting)) {
+            setIsVisible(true);
+            observer.disconnect();
+         }
+      });
+      observer.observe(el);
+
+      return () => {
+         observer.disconnect();
+      };
+   }, [isVisible]);
+
    useEffect(() => {
       // Auto-upgrade check logic
-      if (bookmark.type === 'feature' && bookmark.featureRef?.id?.startsWith('cct-')) {
-         setLiveData({ id: bookmark.featureRef.id, status: 'live' }); // Already live
-      } else if (bookmark.type === 'map-state' && bookmark.mapState) {
-         // Auto upgrade attempt
-         setIsUpgrading(true);
-         getLiveErfRecord(bookmark.mapState.lng, bookmark.mapState.lat)
-            .then(res => {
-               if (res) setLiveData(res);
-            })
-            .catch(() => {})
-            .finally(() => setIsUpgrading(false));
+      if (bookmarkType === 'feature' && featureRefId?.startsWith('cct-')) {
+         setLiveData({ id: featureRefId, status: 'live' }); // Already live
+         setIsUpgrading(false);
+         return;
       }
-   }, [bookmark]);
+
+      if (
+         bookmarkType !== 'map-state' ||
+         typeof mapLng !== 'number' ||
+         typeof mapLat !== 'number' ||
+         !Number.isFinite(mapLng) ||
+         !Number.isFinite(mapLat)
+      ) {
+         setIsUpgrading(false);
+         return;
+      }
+
+      if (!isVisible) {
+         return;
+      }
+
+      const controller = new AbortController();
+      let active = true;
+      setIsUpgrading(true);
+
+      lookupQueue
+         .enqueue(
+            () => getLiveErfRecord(mapLng, mapLat, undefined, { signal: controller.signal }),
+            controller.signal,
+         )
+         .then((res) => {
+            if (!active || controller.signal.aborted) return;
+            if (res) setLiveData(res);
+         })
+         .catch(() => {})
+         .finally(() => {
+            if (active && !controller.signal.aborted) {
+               setIsUpgrading(false);
+            }
+         });
+
+      return () => {
+         active = false;
+         controller.abort();
+      };
+   }, [bookmarkType, featureRefId, mapLng, mapLat, isVisible, lookupQueue]);
 
    const displayLabel = bookmark.label || 'Untitled Bookmark';
    const cameraCenter = extractValidLngLat(bookmark.mapState);
@@ -275,7 +416,7 @@ const LiveBookmarkItem = ({
          : null;
 
    return (
-      <div className="group bg-surface-50 rounded-xl border border-surface-200 shadow-sm p-5 hover:shadow-md transition-shadow relative flex flex-col h-full gap-3">
+      <div ref={cardRef} className="group bg-surface-50 rounded-xl border border-surface-200 shadow-sm p-5 hover:shadow-md transition-shadow relative flex flex-col h-full gap-3">
          <div className="flex justify-between items-start">
             <div className="flex items-center gap-2">
                <BookmarkIcon className={`h-4 w-4 shrink-0 ${liveData ? 'text-state-success' : 'text-surface-400'}`} />
@@ -389,6 +530,7 @@ export const BookmarksPage = ({
    const [searchQuery, setSearchQuery] = useState('');
    const [editingBookmark, setEditingBookmark] = useState<Bookmark | null>(null);
    const { addToCompare, isComparing, removeFromCompare } = useCompareState();
+   const lookupQueue = useMemo(() => createLookupQueue(MAX_CONCURRENT_BOOKMARK_LOOKUPS), []);
 
    const visibleBookmarks = bookmarks.filter((b) => !isPendingDelete(`bookmark:${b.id}`));
    const filteredBookmarks = visibleBookmarks.filter((b) => (b.label ?? '').toLowerCase().includes(searchQuery.toLowerCase()));
@@ -535,6 +677,7 @@ export const BookmarksPage = ({
                   <LiveBookmarkItem 
                     key={bookmark.id} 
                     bookmark={bookmark} 
+                    lookupQueue={lookupQueue}
                     onCompareClick={handleCompareClick} 
                     isComparing={isComparing}
                     onEdit={setEditingBookmark}
