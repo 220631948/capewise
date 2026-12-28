@@ -148,14 +148,14 @@ export const EnvironmentalSummaryCard: React.FC<EnvironmentalSummaryCardProps> =
                     {formatLiveNdvi(liveEo.ndvi)}
                     {liveEo.canopyHealthRating ? ` · ${liveEo.canopyHealthRating}` : ''}
                   </p>
-                  <div className="mt-2 text-[9px] text-surface-500">
+                  <div className="mt-2 text-caption text-surface-500">
                     Source: Sentinel-2 L2A{sceneDateLabel ? ` (${sceneDateLabel})` : ''}
                   </div>
                 </>
               ) : (
                 <>
                   <p className="text-sm font-semibold text-surface-500">Unavailable</p>
-                  <div className="mt-2 text-[9px] text-surface-500">
+                  <div className="mt-2 text-caption text-surface-500">
                     {sceneDateLabel
                       ? `Sentinel-2 scene ${sceneDateLabel} · pixel sampling unavailable`
                       : 'Sentinel-2 live pixel sampling unavailable'}
@@ -174,14 +174,14 @@ export const EnvironmentalSummaryCard: React.FC<EnvironmentalSummaryCardProps> =
                   <p className="text-sm font-semibold text-surface-900">
                     {liveEo.urbanHeatResilienceIndex}
                   </p>
-                  <div className="mt-2 text-[9px] text-surface-500">
+                  <div className="mt-2 text-caption text-surface-500">
                     Derived from live Sentinel-2 canopy NDVI
                   </div>
                 </>
               ) : (
                 <>
                   <p className="text-sm font-semibold text-surface-500">Unavailable</p>
-                  <div className="mt-2 text-[9px] text-surface-500">
+                  <div className="mt-2 text-caption text-surface-500">
                     Live thermal / canopy index unavailable
                   </div>
                 </>
@@ -194,7 +194,7 @@ export const EnvironmentalSummaryCard: React.FC<EnvironmentalSummaryCardProps> =
                 <h4 className="text-[10px] font-bold uppercase tracking-wider">Water Context</h4>
               </div>
               <p className="text-sm font-semibold text-surface-500">Unavailable</p>
-              <div className="mt-2 text-[9px] text-surface-500">
+              <div className="mt-2 text-caption text-surface-500">
                 Live surface-water index not connected
               </div>
             </Card>
@@ -209,14 +209,14 @@ export const EnvironmentalSummaryCard: React.FC<EnvironmentalSummaryCardProps> =
                   <p className="text-sm font-semibold text-surface-900 font-mono">
                     {Math.round(elevationMeters)} m elevation
                   </p>
-                  <div className="mt-2 text-[9px] text-surface-500">
+                  <div className="mt-2 text-caption text-surface-500">
                     Live parcel elevation lookup
                   </div>
                 </>
               ) : (
                 <>
                   <p className="text-sm font-semibold text-surface-500">Unavailable</p>
-                  <div className="mt-2 text-[9px] text-surface-500">
+                  <div className="mt-2 text-caption text-surface-500">
                     Terrain elevation data unavailable
                   </div>
                 </>

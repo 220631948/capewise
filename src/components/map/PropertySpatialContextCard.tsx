@@ -335,7 +335,7 @@ export const PropertySpatialContextCard: React.FC<PropertySpatialContextCardProp
           <div className="flex items-center gap-1 text-[10px] text-surface-500 font-mono">
             <span>Flood Index:</span>
             <span className={cn(
-              'font-bold px-1.5 py-0.5 rounded text-[9px]',
+              'font-bold px-1.5 py-0.5 rounded text-caption',
               floodIndex === 'HIGH' ? 'bg-state-error/15 text-state-error' :
               floodIndex === 'ELEVATED' ? 'bg-state-warning/15 text-state-warning' :
               floodIndex === 'MODERATE' ? 'bg-state-info/15 text-state-info' :
@@ -344,7 +344,7 @@ export const PropertySpatialContextCard: React.FC<PropertySpatialContextCardProp
               {floodIndex}
             </span>
           </div>
-          <span className="text-[9px] text-surface-400">
+          <span className="text-caption text-surface-400">
             {centerLat.toFixed(4)}°, {centerLon.toFixed(4)}°
           </span>
         </div>
@@ -365,7 +365,7 @@ export const PropertySpatialContextCard: React.FC<PropertySpatialContextCardProp
           {eo && (
             <div className="flex items-center gap-1.5">
               <span className={cn(
-                'text-[9px] font-bold px-1.5 py-0.5 rounded uppercase',
+                'text-caption font-bold px-1.5 py-0.5 rounded uppercase',
                 eo.lifecycleStatus === 'LIVE' ? 'bg-state-success/15 text-state-success' :
                 eo.lifecycleStatus === 'RECENT' ? 'bg-state-info/15 text-state-info' :
                 eo.lifecycleStatus === 'UNAVAILABLE' ? 'bg-surface-200 text-surface-600' :
@@ -375,7 +375,7 @@ export const PropertySpatialContextCard: React.FC<PropertySpatialContextCardProp
               </span>
               {eo.indexComputed && eo.canopyHealthRating ? (
                 <span className={cn(
-                  'text-[9px] font-bold px-1.5 py-0.5 rounded uppercase',
+                  'text-caption font-bold px-1.5 py-0.5 rounded uppercase',
                   eo.canopyHealthRating === 'EXCELLENT' ? 'bg-state-success/15 text-state-success' :
                   eo.canopyHealthRating === 'MODERATE' ? 'bg-state-info/15 text-state-info' :
                   eo.canopyHealthRating === 'SPARSE' ? 'bg-state-warning/15 text-state-warning' :
@@ -384,7 +384,7 @@ export const PropertySpatialContextCard: React.FC<PropertySpatialContextCardProp
                   {eo.canopyHealthRating} CANOPY
                 </span>
               ) : (
-                <span className="text-[9px] font-bold px-1.5 py-0.5 rounded uppercase bg-surface-200 text-surface-600">
+                <span className="text-caption font-bold px-1.5 py-0.5 rounded uppercase bg-surface-200 text-surface-600">
                   NDVI UNAVAILABLE
                 </span>
               )}
@@ -468,7 +468,7 @@ export const PropertySpatialContextCard: React.FC<PropertySpatialContextCardProp
                     Acquired: {new Date(eo.acquisitionDate).toLocaleDateString()}
                     {eo.cloudCoverPercent !== null ? ` · ${eo.cloudCoverPercent.toFixed(1)}% cloud` : ''}
                   </span>
-                  <span className="font-mono text-[9px]">{eo.sceneId}</span>
+                  <span className="font-mono text-caption">{eo.sceneId}</span>
                 </div>
               )}
               {eo.fallbackApplied && eo.acquisitionDate && eo.cloudCoverPercent !== null && (
@@ -541,7 +541,7 @@ export const PropertySpatialContextCard: React.FC<PropertySpatialContextCardProp
             </div>
             {fireRisk && (
               <span className={cn(
-                'text-[9px] font-bold px-1.5 py-0.5 rounded uppercase',
+                'text-caption font-bold px-1.5 py-0.5 rounded uppercase',
                 fireRisk.wuiRiskTier === 'EXTREME' ? 'bg-state-error/15 text-state-error' :
                 fireRisk.wuiRiskTier === 'HIGH' ? 'bg-layer-risk/15 text-layer-risk' :
                 fireRisk.wuiRiskTier === 'MODERATE' ? 'bg-state-warning/15 text-state-warning' :
@@ -580,7 +580,7 @@ export const PropertySpatialContextCard: React.FC<PropertySpatialContextCardProp
               </span>
             </div>
             {seismicRisk && (
-              <span className="text-[9px] font-bold px-1.5 py-0.5 rounded uppercase bg-surface-200 text-surface-700">
+              <span className="text-caption font-bold px-1.5 py-0.5 rounded uppercase bg-surface-200 text-surface-700">
                 {seismicRisk.baselineHazardTier.replace('_', ' ')}
               </span>
             )}
@@ -640,7 +640,7 @@ export const PropertySpatialContextCard: React.FC<PropertySpatialContextCardProp
         <div className="p-3 rounded-xl bg-surface-50 border border-surface-200 space-y-2 text-[11px]">
           {dossier.compositeIntelligence.primaryOpportunities.length > 0 && (
             <div className="space-y-1">
-              <span className="text-[9px] font-bold uppercase tracking-wider text-state-success">
+              <span className="text-caption font-bold uppercase tracking-wider text-state-success">
                 Key Strategic Opportunities
               </span>
               <ul className="space-y-0.5">
@@ -656,7 +656,7 @@ export const PropertySpatialContextCard: React.FC<PropertySpatialContextCardProp
 
           {dossier.compositeIntelligence.primaryRiskFlags.length > 0 && (
             <div className="space-y-1 pt-1 border-t border-surface-200">
-              <span className="text-[9px] font-bold uppercase tracking-wider text-state-warning">
+              <span className="text-caption font-bold uppercase tracking-wider text-state-warning">
                 Environmental & Physical Risk Flags
               </span>
               <ul className="space-y-0.5">
