@@ -92,7 +92,7 @@ import { useToast } from '@/components/ui/useToast';
 
 interface WorkspaceActionFeedbackProps {
   variant: InlineAlertVariant;
-  title?: React.ReactNode;
+  title?: string;
   className?: string;
   children: React.ReactNode;
 }
