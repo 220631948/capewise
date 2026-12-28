@@ -26,6 +26,8 @@
  *           annotationCount, assembledParcelsCount, children
  *   Output: close button click, tab change
  * CHANGE NOTES:
+ *   - 2026-12-28: Wired shared useFocusRestoration hook ('right-drawer') so closing
+ *     via button or Escape restores keyboard focus synchronously before unmount.
  *   - 2026-12-25: Validated activeTab against the rendered tabs list via
  *     resolveValidDrawerTab so Radix Tabs never receives an unavailable tab ID,
  *     notifying onTabChange when falling back; added mount-time scroll-to-top
@@ -50,8 +52,7 @@ import { Tabs } from '@/components/ui/Tabs';
 import { cn } from '@/lib/utils';
 import { DrawerTabBar } from './DrawerTabBar';
 import { resolveValidDrawerTab, type CanonicalDrawerTab, type DrawerTab } from './types';
-
-const OPEN_MODAL_SELECTOR = '[role="dialog"],[role="alertdialog"],[aria-modal="true"]';
+import { useFocusRestoration } from '@/hooks/useFocusRestoration';
 
 export interface DrawerShellProps {
   /** Whether the drawer is open (parent controls conditional render). */
@@ -90,21 +91,27 @@ export const DrawerShell: FC<DrawerShellProps> = ({
   className,
   children,
 }) => {
-  const handleClose = useCallback(() => setIsOpen(false), [setIsOpen]);
+  const containerRef = useRef<HTMLDivElement | null>(null);
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
   const headingRef = useRef<HTMLHeadingElement | null>(null);
+
+  const { restoreFocus } = useFocusRestoration({
+    isOpen,
+    overlayId: 'right-drawer',
+    containerRef,
+    initialFocusRef: headingRef,
+    focusOnOpen: 'when-unanchored',
+  });
+
+  const handleClose = useCallback(() => {
+    restoreFocus();
+    setIsOpen(false);
+  }, [restoreFocus, setIsOpen]);
 
   useEffect(() => {
     if (!isOpen) return;
     if (scrollContainerRef.current) {
       scrollContainerRef.current.scrollTop = 0;
-    }
-    if (
-      typeof document !== 'undefined' &&
-      document.activeElement === document.body &&
-      !document.querySelector(OPEN_MODAL_SELECTOR)
-    ) {
-      headingRef.current?.focus({ preventScroll: true });
     }
   }, [isOpen]);
 
@@ -121,6 +128,7 @@ export const DrawerShell: FC<DrawerShellProps> = ({
 
   return (
     <div
+      ref={containerRef}
       className={cn(
         'relative w-full min-w-0 bg-elevated/95 backdrop-blur-md border-l border-border-default/80 shadow-2xl flex flex-col h-full outline-none overflow-hidden',
         className,

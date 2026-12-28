@@ -2006,6 +2006,9 @@ export const MapPage = () => {
     if (activeMajorOverlay !== 'right-drawer' && drawerOpen) {
       setDrawerOpen(false);
     }
+    if (activeMajorOverlay !== 'collaboration-panel' && showCollaborationPanel) {
+      setShowCollaborationPanel(false);
+    }
   }, [
     activeMajorOverlay,
     isSuitabilityStudioOpen,
@@ -2014,9 +2017,11 @@ export const MapPage = () => {
     showMarketChat,
     osintDrawerInfo,
     drawerOpen,
+    showCollaborationPanel,
     setShowGisAgent,
     setShowMarketChat,
     setDrawerOpen,
+    setShowCollaborationPanel,
   ]);
 
   // Zero-padding policy (2026-10-04 Remediation): Panel physically resizes DOM container,
@@ -5005,8 +5010,14 @@ export const MapPage = () => {
   }, [setShowExportDialog]);
 
   const handleToggleCollaborationPanel = useCallback(() => {
-    setShowCollaborationPanel((prev) => !prev);
-  }, [setShowCollaborationPanel]);
+    const next = !(showCollaborationPanel && activeMajorOverlay === 'collaboration-panel');
+    setShowCollaborationPanel(next);
+    if (next) {
+      setActiveMajorOverlay('collaboration-panel');
+    } else if (useOverlayRegistry.getState().activeMajorOverlay === 'collaboration-panel') {
+      setActiveMajorOverlay('none');
+    }
+  }, [showCollaborationPanel, activeMajorOverlay, setShowCollaborationPanel, setActiveMajorOverlay]);
 
   const handleToggleMarketChat = useCallback(() => {
     const next = !(showMarketChat && activeMajorOverlay === 'market-chat');
@@ -7815,11 +7826,16 @@ export const MapPage = () => {
 
 
 
-      {showCollaborationPanel && (
+      {showCollaborationPanel && activeMajorOverlay === 'collaboration-panel' && (
         <div className="absolute top-20 right-4 z-[var(--z-dock,40)] w-80 shadow-2xl rounded-2xl border border-surface-200">
           <Suspense fallback={null}>
             <CollaborationPanel
-              onClose={() => setShowCollaborationPanel(false)}
+              onClose={() => {
+                setShowCollaborationPanel(false);
+                if (useOverlayRegistry.getState().activeMajorOverlay === 'collaboration-panel') {
+                  setActiveMajorOverlay('none');
+                }
+              }}
               getShareUrl={getMapShareUrl}
               onShareMapLink={handleShareMapLink}
             />

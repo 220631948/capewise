@@ -31,6 +31,8 @@
  *     Insight rendering; verification/save actions.
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Wired shared useFocusRestoration hook ('osint-drawer') for
+ *     synchronous keyboard focus restoration on close and Escape dismissal.
  *   - Content is advisory; not authoritative legal/valuation data.
  *   - 2026-09-05 a11y: added tablist/tab semantics with aria-selected to view tabs.
  *
@@ -38,7 +40,7 @@
  *   - Tag unverified OSINT claims clearly in the UI.
  * ============================================================
  */
-import React, { useState } from 'react';
+import React, { useCallback, useRef, useState } from 'react';
 import { X, ExternalLink, ShieldCheck, Crosshair, FileText, Download } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/Tabs';
@@ -46,6 +48,7 @@ import { IconButton } from '@/components/ui/IconButton';
 import { cn } from '@/lib/utils';
 import { useProfile } from '@/contexts/useProfile';
 import { useToast } from '@/components/ui/useToast';
+import { useFocusRestoration } from '@/hooks/useFocusRestoration';
 
 interface OsintDrawerProps {
   className?: string;
@@ -59,8 +62,24 @@ export const OsintDrawer: React.FC<OsintDrawerProps> = ({ className, isOpen, onC
   const { profile } = useProfile();
   const { toast } = useToast();
   const [activeTab, setActiveTab] = useState<'info' | 'verify'>('info');
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const headingRef = useRef<HTMLHeadingElement | null>(null);
 
-  if (!isOpen || !featureInfo) return null;
+  const isDrawerVisible = Boolean(isOpen && featureInfo);
+  const { restoreFocus } = useFocusRestoration({
+    isOpen: isDrawerVisible,
+    overlayId: 'osint-drawer',
+    containerRef,
+    initialFocusRef: headingRef,
+    focusOnOpen: 'when-unanchored',
+  });
+
+  const handleClose = useCallback(() => {
+    restoreFocus();
+    onClose();
+  }, [restoreFocus, onClose]);
+
+  if (!isDrawerVisible || !featureInfo) return null;
 
   const { layerId, feature } = featureInfo;
   const props = feature.properties || {};
@@ -75,9 +94,13 @@ export const OsintDrawer: React.FC<OsintDrawerProps> = ({ className, isOpen, onC
   const osmUrl = `https://www.openstreetmap.org/?mlat=${lat}&mlon=${lng}#map=18/${lat}/${lng}`;
 
   return (
-    <div className={cn("w-full sm:w-80 bg-surface-50 border-l border-surface-200 shadow-xl flex flex-col h-full z-controls transition-transform relative", className)}>
+    <div ref={containerRef} className={cn("w-full sm:w-80 bg-surface-50 border-l border-surface-200 shadow-xl flex flex-col h-full z-controls transition-transform relative", className)}>
       <div className="h-14 flex items-center justify-between px-4 border-b border-surface-200 shrink-0 bg-surface-50">
-        <h2 className="font-semibold text-surface-900 text-sm flex items-center gap-2 capitalize">
+        <h2
+          ref={headingRef}
+          tabIndex={-1}
+          className="font-semibold text-surface-900 text-sm flex items-center gap-2 capitalize outline-none focus-visible:ring-2 focus-visible:ring-focus-ring rounded"
+        >
           <ShieldCheck className={cn("h-4 w-4", isVerified ? "text-state-success" : "text-surface-400")} />
           OSINT: {layerName}
         </h2>
@@ -87,7 +110,7 @@ export const OsintDrawer: React.FC<OsintDrawerProps> = ({ className, isOpen, onC
           size="sm"
           icon={X}
           label={`Close OSINT ${layerName} drawer`}
-          onClick={onClose}
+          onClick={handleClose}
           className="text-surface-500 hover:text-surface-900 -mr-2"
         />
       </div>

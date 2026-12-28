@@ -28,6 +28,9 @@
  *   Output: tab changes, close events
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Wired shared useFocusRestoration hook covering both gis-agent
+ *     and market-chat overlay IDs so closing via button or Escape returns focus
+ *     synchronously without disrupting tab switches or overlay switches.
  *   - 2026-09-21: Initial creation (Task 3).
  *   - 2026-10-26: Dropped dark:bg-surface-950 override so panel flips cleanly with theme.
  *   - 2026-10-29: Honours capewise:hud:exclusive-expand from the Suitability Studio (closes the
@@ -46,11 +49,12 @@
  * ============================================================
  */
 
-import React, { lazy, Suspense } from 'react';
+import React, { lazy, Suspense, useCallback, useRef } from 'react';
 import { Bot, MessageSquare, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { useHudExclusiveExpandSubscription } from '@/store/overlayRegistryStore';
+import { useFocusRestoration } from '@/hooks/useFocusRestoration';
 
 export type RightRailTab = 'agent' | 'chat';
 
@@ -120,6 +124,26 @@ export const MapRightRail = React.memo<MapRightRailProps>(({
   getVisibleFeatures,
   viewportStats,
 }) => {
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const isVisible = showGisAgent || showMarketChat;
+  const activeOverlayId =
+    activeTab === 'chat' || (showMarketChat && !showGisAgent)
+      ? ('market-chat' as const)
+      : ('gis-agent' as const);
+
+  const { restoreFocus } = useFocusRestoration({
+    isOpen: isVisible,
+    overlayId: activeOverlayId,
+    containerRef,
+    initialFocusSelector: '#right-rail-tab-agent, #right-rail-tab-chat',
+    focusOnOpen: 'when-unanchored',
+  });
+
+  const handleClose = useCallback(() => {
+    restoreFocus();
+    onClose();
+  }, [restoreFocus, onClose]);
+
   // Bottom-right corner exclusivity: the SpatialSuitability Studio drawer (fixed bottom-6 right-6,
   // z-40) and this rail (z-50, w-80) physically overlap. When the studio requests exclusive expand,
   // close the rail via the centralized overlayRegistryStore exclusivity state.
@@ -129,7 +153,6 @@ export const MapRightRail = React.memo<MapRightRailProps>(({
     }
   });
 
-  const isVisible = showGisAgent || showMarketChat;
   if (!isVisible) return null;
 
   const showTabs = true;
@@ -146,6 +169,7 @@ export const MapRightRail = React.memo<MapRightRailProps>(({
 
   return (
     <div
+      ref={containerRef}
       data-overlay-id="map-right-rail"
       className={cn(
         'absolute top-16 md:top-16 bottom-0 md:bottom-6 right-0 md:right-4 z-[var(--z-rail,30)]',
@@ -158,7 +182,7 @@ export const MapRightRail = React.memo<MapRightRailProps>(({
       <button
         type="button"
         className="md:hidden w-full min-h-[44px] flex items-center justify-center shrink-0 border-b border-border-default/80 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus-ring"
-        onClick={onClose}
+        onClick={handleClose}
         aria-label="Close panel"
       >
         <span className="block w-12 h-1.5 bg-surface-300 dark:bg-surface-600 rounded-full" />
@@ -208,7 +232,8 @@ export const MapRightRail = React.memo<MapRightRailProps>(({
             <span>Market Chat</span>
           </button>
           <button
-            onClick={onClose}
+            type="button"
+            onClick={handleClose}
             aria-label="Close panel"
             className="min-h-[44px] min-w-[44px] flex items-center justify-center text-surface-400 hover:text-fg-primary rounded-lg transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer shrink-0"
           >
@@ -230,7 +255,7 @@ export const MapRightRail = React.memo<MapRightRailProps>(({
             <Suspense fallback={<RailPanelSkeleton />}>
               <UnifiedIntelligenceRail
                 isOpen={showGisAgent}
-                onClose={onClose}
+                onClose={handleClose}
                 initialQuery={initialQuery}
                 viewportCenter={viewportCenter}
               />
@@ -247,7 +272,7 @@ export const MapRightRail = React.memo<MapRightRailProps>(({
           >
             <Suspense fallback={<RailPanelSkeleton />}>
               <MarketChatPanel
-                onClose={onClose}
+                onClose={handleClose}
                 viewportStats={viewportStats}
                 getVisibleFeatures={getVisibleFeatures}
               />
