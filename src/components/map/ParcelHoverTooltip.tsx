@@ -213,7 +213,7 @@ const ParcelHoverTooltipInner: React.FC<ParcelHoverTooltipProps> = ({
                   <Waves className="w-3 h-3 text-primary-400 shrink-0" />
                   Catchment Basin
                 </span>
-                <span className="font-mono text-[9px] text-primary-200">Shallow Water Table</span>
+                <span className="font-mono text-caption text-primary-200">Shallow Water Table</span>
               </div>
             )}
 

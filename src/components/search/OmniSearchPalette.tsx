@@ -1446,7 +1446,7 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
                               <span className="text-xs font-semibold text-surface-900 truncate" title={layer.name}>
                                 {layer.name}
                               </span>
-                              <span className="text-[9px] font-mono text-surface-400 truncate">
+                              <span className="text-caption font-mono text-surface-400 truncate">
                                 {layer.id}
                               </span>
                             </div>
@@ -1595,31 +1595,31 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
                               {sg26 && (
                                 <span
                                   aria-label={`Surveyor-General Key: ${sg26}`}
-                                  className="text-[9px] font-mono px-1.5 py-0.5 rounded bg-surface-200/80 text-surface-700 border border-surface-300 shrink-0 truncate max-w-[180px]"
+                                  className="text-caption font-mono px-1.5 py-0.5 rounded bg-surface-200/80 text-surface-700 border border-surface-300 shrink-0 truncate max-w-[180px]"
                                   title={`Surveyor-General Key: ${sg26}`}
                                 >
                                   SG: {sg26}
                                 </span>
                               )}
                               {isDemoFixtureHit(hit) && (
-                                <span className="text-[9px] font-mono px-1.5 py-0.5 rounded bg-muted text-fg-secondary border border-border-default font-semibold flex items-center gap-0.5 shrink-0">
+                                <span className="text-caption font-mono px-1.5 py-0.5 rounded bg-muted text-fg-secondary border border-border-default font-semibold flex items-center gap-0.5 shrink-0">
                                   Demo
                                 </span>
                               )}
                               {!isDemoFixtureHit(hit) && isCachedOfflineHit(hit) && (
-                                <span className="text-[9px] font-mono px-1.5 py-0.5 rounded bg-state-warning/10 text-state-warning border border-state-warning/20 font-semibold flex items-center gap-0.5 shrink-0">
+                                <span className="text-caption font-mono px-1.5 py-0.5 rounded bg-state-warning/10 text-state-warning border border-state-warning/20 font-semibold flex items-center gap-0.5 shrink-0">
                                   Cached
                                 </span>
                               )}
                               {hit._isGooglePlace && (
-                                <span className="text-[9px] font-mono px-1.5 py-0.5 rounded bg-state-info/10 text-state-info border border-state-info/20 shrink-0">
+                                <span className="text-caption font-mono px-1.5 py-0.5 rounded bg-state-info/10 text-state-info border border-state-info/20 shrink-0">
                                   Google
                                 </span>
                               )}
                               {zoningBadge && (
                                 <span
                                   aria-label={`Zoning: ${zoningBadge.code}`}
-                                  className={cn("text-[9px] font-mono font-bold px-1.5 py-0.5 rounded border shrink-0", zoningBadge.style)}
+                                  className={cn("text-caption font-mono font-bold px-1.5 py-0.5 rounded border shrink-0", zoningBadge.style)}
                                 >
                                   {zoningBadge.code}
                                 </span>
@@ -1631,12 +1631,12 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
                                 className="shrink-0"
                               />
                               {suburbName && (
-                                <span className="text-[9px] font-medium px-1.5 py-0.5 rounded bg-muted/80 text-fg-secondary border border-border-default/40 shrink-0 truncate max-w-[120px]">
+                                <span className="text-caption font-medium px-1.5 py-0.5 rounded bg-muted/80 text-fg-secondary border border-border-default/40 shrink-0 truncate max-w-[120px]">
                                   {suburbName}
                                 </span>
                               )}
                               {isLowLying && (
-                                <span className="text-[9px] font-semibold px-1.5 py-0.5 rounded bg-primary-500/10 text-primary-700 dark:text-state-info border border-primary-500/20 shrink-0" title="Low-lying stormwater retention basin">
+                                <span className="text-caption font-semibold px-1.5 py-0.5 rounded bg-primary-500/10 text-primary-700 dark:text-state-info border border-primary-500/20 shrink-0" title="Low-lying stormwater retention basin">
                                   🌊 Low-Lying
                                 </span>
                               )}
@@ -1776,13 +1776,13 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
             <div className="px-4 py-2.5 bg-surface-100/60 border-t border-surface-200 text-[10px] text-surface-600 flex items-center justify-between">
               <div className="flex items-center gap-3">
                 <span className="flex items-center gap-1">
-                  <kbd className="px-1 py-0.5 bg-surface-200 rounded text-[9px] font-mono">↑↓</kbd> Navigate
+                  <kbd className="px-1 py-0.5 bg-surface-200 rounded text-caption font-mono">↑↓</kbd> Navigate
                 </span>
                 <span className="flex items-center gap-1">
-                  <kbd className="px-1 py-0.5 bg-surface-200 rounded text-[9px] font-mono">↵</kbd> Select
+                  <kbd className="px-1 py-0.5 bg-surface-200 rounded text-caption font-mono">↵</kbd> Select
                 </span>
                 <span className="flex items-center gap-1">
-                  <kbd className="px-1 py-0.5 bg-surface-200 rounded text-[9px] font-mono">Esc</kbd> Close
+                  <kbd className="px-1 py-0.5 bg-surface-200 rounded text-caption font-mono">Esc</kbd> Close
                 </span>
               </div>
               <span className="font-mono font-medium text-state-success">
