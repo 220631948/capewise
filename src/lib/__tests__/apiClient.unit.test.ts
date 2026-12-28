@@ -253,6 +253,29 @@ describe('apiClient unified transport', () => {
     assert.equal(state.onRetry, onRetry);
   });
 
+  it('does not retry 503 by default in apiFetch and preserves plain-object Authorization header casing', async () => {
+    setApiTokenResolverForTests(async () => 'case-token');
+    let calls = 0;
+    let capturedHeaders: Record<string, string> | null = null;
+
+    globalThis.fetch = (async (_input: RequestInfo | URL, init?: RequestInit) => {
+      calls += 1;
+      capturedHeaders = (init?.headers ?? null) as Record<string, string> | null;
+      return new Response('unavailable', { status: 503 });
+    }) as typeof fetch;
+
+    const start = performance.now();
+    const res = await apiFetch('/api/commercial/lookup/erf?erfNumber=1234', {
+      skipDiagnostics: true,
+    });
+    const elapsed = performance.now() - start;
+
+    assert.equal(res.status, 503);
+    assert.equal(calls, 1, 'apiFetch must not retry 503 unless retryOn5xx: true is requested');
+    assert.ok(elapsed < 500, `503 without retryOn5xx must return immediately, took ${elapsed}ms`);
+    assert.equal(capturedHeaders?.Authorization, 'Bearer case-token');
+  });
+
   it('ESLint custom-rules/no-raw-api-fetch rejects raw /api/* fetch calls and allows apiFetch/external fetch', () => {
     const linter = new Linter();
     const config = [

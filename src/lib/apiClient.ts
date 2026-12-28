@@ -61,7 +61,8 @@ export interface ApiRequestOptions extends RequestInit {
   silentAuthProbe?: boolean;
   /**
    * Enable or disable 503/500/network backoff retries.
-   * Defaults to true for GET/HEAD/OPTIONS and false for mutating methods.
+   * Defaults to false for apiFetch (opt-in via retryOn5xx: true or robustFetch/apiJson)
+   * so callers with explicit 503/network error UI states surface failures immediately.
    */
   retryOn5xx?: boolean;
   /**
@@ -158,21 +159,39 @@ function isAbortError(error: unknown, signal?: AbortSignal | null): boolean {
   );
 }
 
+function sanitizeLogValue(value: string): string {
+  return value.replace(/[\r\n\t]+/g, ' ').slice(0, 200);
+}
+
 function buildRequestHeaders(
   baseHeaders: HeadersInit | undefined,
   token: string | null,
   overrideAuth: boolean,
-): Headers {
-  const headers = new Headers(baseHeaders);
-  if (token && (overrideAuth || !headers.has('Authorization'))) {
-    headers.set('Authorization', `Bearer ${token}`);
+): Record<string, string> {
+  const out: Record<string, string> = {};
+  if (baseHeaders instanceof Headers) {
+    baseHeaders.forEach((value, key) => {
+      out[key] = value;
+    });
+  } else if (Array.isArray(baseHeaders)) {
+    for (const [key, value] of baseHeaders) {
+      out[key] = value;
+    }
+  } else if (baseHeaders) {
+    for (const [key, value] of Object.entries(baseHeaders)) {
+      if (value !== undefined) {
+        out[key] = String(value);
+      }
+    }
   }
-  return headers;
-}
-
-function isIdempotentMethod(method: string): boolean {
-  const upper = method.toUpperCase();
-  return upper === 'GET' || upper === 'HEAD' || upper === 'OPTIONS';
+  const existingAuthKey = Object.keys(out).find((k) => k.toLowerCase() === 'authorization');
+  if (token && (overrideAuth || !existingAuthKey)) {
+    if (existingAuthKey && existingAuthKey !== 'Authorization') {
+      delete out[existingAuthKey];
+    }
+    out.Authorization = `Bearer ${token}`;
+  }
+  return out;
 }
 
 export async function apiFetch(
@@ -193,7 +212,7 @@ export async function apiFetch(
   } = options;
 
   const method = (requestInit.method || 'GET').toUpperCase();
-  const shouldRetry5xx = retryOn5xx ?? isIdempotentMethod(method);
+  const shouldRetry5xx = retryOn5xx ?? false;
   const signal = requestInit.signal;
   const resolvedUrl = normalizeUrl(input);
   const attachAuth = !skipAuth && (isApiPath(input) || !input.startsWith('http'));
@@ -272,9 +291,11 @@ export async function apiFetch(
           cancelResponseBody(response);
           const baseDelay = retryDelayMs * Math.pow(2, attempt);
           const delay = Math.floor(baseDelay * (0.5 + Math.random() * 0.5));
-          console.warn(
-            `Fetch to ${input} failed with status ${response.status}, retrying in ${delay}ms...`,
-          );
+          console.warn('[apiClient] Retryable HTTP error', {
+            url: sanitizeLogValue(input),
+            status: response.status,
+            delayMs: delay,
+          });
           await abortableDelay(delay, signal);
           continue;
         }
@@ -319,12 +340,16 @@ export async function apiFetch(
       if (shouldRetry5xx && attempt < maxAttempts - 1) {
         const baseDelay = retryDelayMs * Math.pow(2, attempt);
         const delay = Math.floor(baseDelay * (0.5 + Math.random() * 0.5));
-        console.warn(`Fetch to ${input} failed, retrying in ${delay}ms...`, error);
+        console.warn('[apiClient] Retryable network error', {
+          url: sanitizeLogValue(input),
+          delayMs: delay,
+          error,
+        });
         await abortableDelay(delay, signal);
         continue;
       }
 
-      if (!skipDiagnostics) {
+      if (shouldRetry5xx && !skipDiagnostics) {
         const latency = performance.now() - startTime;
         const errorMessage = error instanceof Error ? error.message : String(error);
         void logFailedRequest(resolvedUrl, method, 0, latency, `Fetch error: ${errorMessage}`);
@@ -350,9 +375,10 @@ export async function apiJson<T = any>(
   input: string,
   options: ApiRequestOptions = {},
 ): Promise<T> {
-  const { silentAuthProbe = false, reportError = true, onRetry } = options;
+  const { silentAuthProbe = false, reportError = true, onRetry, retryOn5xx = true } = options;
   const response = await apiFetch(input, {
     ...options,
+    retryOn5xx,
     // apiJson handles store reporting uniformly below to avoid double-setting
     reportError: false,
   });
@@ -374,9 +400,10 @@ export async function apiJson<T = any>(
     !contentType ||
     (!contentType.includes('application/json') && !contentType.includes('application/geo+json'))
   ) {
-    console.error(
-      `Expected JSON but got ${contentType} from ${input}. Preview: ${text.substring(0, 500)}`,
-    );
+    console.error('[apiClient] Expected JSON response', {
+      url: sanitizeLogValue(input),
+      contentType: sanitizeLogValue(contentType ?? ''),
+    });
     const apiError = new ApiError(`Expected JSON but got ${contentType} from ${input}`, status);
     if (shouldReport) {
       setApiError(apiError, onRetry);
@@ -387,7 +414,10 @@ export async function apiJson<T = any>(
   try {
     return JSON.parse(text) as T;
   } catch (e) {
-    console.error(`Failed to parse JSON from ${input}. Preview: ${text.substring(0, 500)}`, e);
+    console.error('[apiClient] Failed to parse JSON response', {
+      url: sanitizeLogValue(input),
+      error: e,
+    });
     const apiError = new ApiError(`Failed to parse JSON from ${input}`, status);
     if (shouldReport) {
       setApiError(apiError, onRetry);

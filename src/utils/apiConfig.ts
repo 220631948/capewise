@@ -124,6 +124,7 @@ let idTokenCache: string | null = null;
 let idTokenCacheTs = 0;
 const ID_TOKEN_CACHE_TTL_MS = 5 * 60 * 1000; // 5 minutes
 let inFlightTokenRefresh: Promise<string | null> | null = null;
+let inFlightTokenRefreshSeq = 0;
 
 export function setCachedIdToken(token: string | null): void {
   idTokenCache = token;
@@ -133,6 +134,8 @@ export function setCachedIdToken(token: string | null): void {
 export function clearCachedIdToken(): void {
   idTokenCache = null;
   idTokenCacheTs = 0;
+  inFlightTokenRefreshSeq += 1;
+  inFlightTokenRefresh = null;
 }
 
 export async function getCachedIdToken(): Promise<string | null> {
@@ -173,11 +176,12 @@ export async function refreshIdTokenSingleFlight(): Promise<string | null> {
     return freshToken;
   })();
 
+  const refreshSeq = ++inFlightTokenRefreshSeq;
   inFlightTokenRefresh = refreshPromise;
   try {
     return await refreshPromise;
   } finally {
-    if (inFlightTokenRefresh === refreshPromise) {
+    if (inFlightTokenRefreshSeq === refreshSeq) {
       inFlightTokenRefresh = null;
     }
   }
