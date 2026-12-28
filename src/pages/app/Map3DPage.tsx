@@ -80,6 +80,7 @@ export const Map3DPage: React.FC = () => {
     () => buildUnifiedMap3DRedirectTarget(location.search),
     [location.search]
   );
+  );
 
   const openWorkspaceMenu = () => {
     window.dispatchEvent(new CustomEvent('capewise:open-workspace-menu'));

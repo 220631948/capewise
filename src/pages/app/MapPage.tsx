@@ -605,6 +605,12 @@ import { MapSearchZone } from './map/MapSearchZone';
 import { MapWorkbenchActions } from './map/MapWorkbenchActions';
 import { MapToolsZone } from './map/MapToolsZone';
 import { MapStatusZone } from './map/MapStatusZone';
+import {
+  deriveDefaultBaseMap,
+  hasPersistedLocalBaseMap,
+  resolveMapCanvasBackgroundColor,
+  resolveMapThemeConfig,
+} from './map/mapThemeSync';
 
 export {
   buildDrawingAnnotationMarkers,
@@ -705,7 +711,7 @@ export function resolveFocusErfHandoff(focusErf: unknown): FocusErfHandoffResolu
 
 export const MapPage = () => {
   useRouteMeta({ title: 'Interactive Map — CapeWise GIS' });
-  const { isMapFullscreen, setIsMapFullscreen } = useTheme();
+  const { isMapFullscreen, setIsMapFullscreen, resolvedTheme } = useTheme();
   const mapRef = useRef<any>(null);
   if (!mapRef.current) mapRef.current = createMapRefBridge();
   const drawRef = useRef<MapboxDraw>(null);
@@ -855,9 +861,35 @@ export const MapPage = () => {
     { showErrorToast: false },
   );
   const throttledCoords = useCoordinateThrottling(viewState.latitude, viewState.longitude, 0.00001);
-  const [baseMap, setBaseMap] = useState<import('@/types/spatial').UnifiedBaseStyle>(
-    () => (initialSession.baseMap as import('@/types/spatial').UnifiedBaseStyle) || "hybrid"
+  const initialHasLocalBaseMapRef = useRef<boolean | null>(null);
+  if (initialHasLocalBaseMapRef.current === null) {
+    initialHasLocalBaseMapRef.current = hasPersistedLocalBaseMap();
+  }
+  const hasManualBaseMapOverrideRef = useRef<boolean>(
+    urlOverrides.hasBaseMap || Boolean(initialHasLocalBaseMapRef.current)
   );
+  const [baseMap, setBaseMapState] = useState<import('@/types/spatial').UnifiedBaseStyle>(() =>
+    deriveDefaultBaseMap(resolvedTheme, {
+      urlBaseMap: urlOverrides.hasBaseMap
+        ? (initialSession.baseMap as import('@/types/spatial').UnifiedBaseStyle)
+        : null,
+      savedBaseMap: initialHasLocalBaseMapRef.current
+        ? (initialSession.baseMap as import('@/types/spatial').UnifiedBaseStyle)
+        : null,
+    })
+  );
+  const setBaseMap = useCallback(
+    (updater: React.SetStateAction<import('@/types/spatial').UnifiedBaseStyle>) => {
+      hasManualBaseMapOverrideRef.current = true;
+      setBaseMapState(updater);
+    },
+    []
+  );
+  useEffect(() => {
+    if (hasManualBaseMapOverrideRef.current) return;
+    const nextDefault = deriveDefaultBaseMap(resolvedTheme);
+    setBaseMapState((prev) => (prev === nextDefault ? prev : nextDefault));
+  }, [resolvedTheme]);
 
   // Slice 1 Stage 1: map runtime + lifecycle state extracted to
   // src/pages/app/map/useMapRuntime.ts (commit 3). Loaders, effects and
@@ -2708,52 +2740,12 @@ export const MapPage = () => {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [setActiveLayers, profile]);
 
-  const themeConfig = useMemo(() => {
-    switch (mapTheme) {
-      case 'dark-intelligence':
-        return {
-          cadastreColor: '#38bdf8', // sky-400
-          cadastreWidth: 1.2,
-          cadastreOpacity: 0.8,
-          basinOpacity: 0.1,
-          highContrast: true,
-          labelColor: '#94a3b8',
-          basemapSaturation: -1,
-          basemapContrast: 0.1,
-          basemapBrightness: 0.8,
-          invertBasemap: true,
-          selectionColor: '#fbbf24'
-        };
-      case 'high-contrast-review':
-        return {
-          cadastreColor: '#fbbf24', // amber-400
-          cadastreWidth: 2.0,
-          cadastreOpacity: 1,
-          basinOpacity: 0.2,
-          highContrast: true,
-          labelColor: '#ffffff',
-          basemapSaturation: -1,
-          basemapContrast: 0.3,
-          basemapBrightness: 1,
-          invertBasemap: false,
-          selectionColor: '#f59e0b'
-        };
-      default: // analyst-neutral
-        return {
-          cadastreColor: '#f43f5e', // rose-500 erf outline visible on satellite/hybrid
-          cadastreWidth: 1.5,
-          cadastreOpacity: 1,
-          basinOpacity: 0.3,
-          highContrast: false,
-          labelColor: '#1e293b',
-          basemapSaturation: 0,
-          basemapContrast: 0,
-          basemapBrightness: 1,
-          invertBasemap: false,
-          selectionColor: '#ef4444'
-        };
-    }
-  }, [mapTheme]);
+  const isDarkSurface = mapTheme === 'dark-intelligence' || baseMap === 'dark';
+
+  const themeConfig = useMemo(
+    () => resolveMapThemeConfig(mapTheme, isDarkSurface),
+    [mapTheme, isDarkSurface]
+  );
 
   
   
@@ -2867,7 +2859,7 @@ export const MapPage = () => {
       }
       initialLockRef.current = true;
     }
-  }, [profile, layerPrefs, location.state, setActiveLayers, setLayerOpacities, setMapTheme, setViewState, urlOverrides, importLayerParam]);
+  }, [profile, layerPrefs, location.state, setActiveLayers, setBaseMap, setLayerOpacities, setMapTheme, setViewState, urlOverrides, importLayerParam]);
 
   const handleToggleLayer = useCallback((layerId: string) => {
     setActiveLayers((prev) => {
@@ -2944,6 +2936,7 @@ export const MapPage = () => {
   const lastSyncedBaseMapRef = useRef<string>('');
   useEffect(() => {
     if (isLighthouseAudit) return;
+    if (!hasManualBaseMapOverrideRef.current) return;
     const prefs = layerPrefsRef.current;
     if (prefs && initialLockRef.current) {
       if (baseMap !== prefs.baseMap && lastSyncedBaseMapRef.current !== baseMap) {
@@ -4922,11 +4915,11 @@ export const MapPage = () => {
         id: 'background',
         type: 'background' as const,
         paint: {
-          'background-color': mapTheme === 'dark-intelligence' ? '#0f172a' : '#f8fafc'
+          'background-color': resolveMapCanvasBackgroundColor(isDarkSurface)
         }
       }
     ]
-  }), [mapTheme]);
+  }), [isDarkSurface]);
 
   const memoizedInteractiveLayerIds = useMemo(() => {
     if (!isMapReady) return [];
@@ -4962,11 +4955,13 @@ export const MapPage = () => {
         id: 'background',
         type: 'background' as const,
         paint: {
-          'background-color': theme === 'dark-intelligence' ? '#0f172a' : '#f8fafc'
+          'background-color': resolveMapCanvasBackgroundColor(
+            isDarkSurface || theme === 'dark-intelligence'
+          )
         }
       }
     ]
-  }), []);
+  }), [isDarkSurface]);
 
   // Stable callbacks and memoized payloads for memoized workspace panels
   // (MapWorkspacePanels, MapRightRail, RightDetailDrawer) so high-frequency
@@ -7151,6 +7146,7 @@ export const MapPage = () => {
               onUpdateInjectedLayerOpacity={handleUpdateInjectedLayerOpacity}
               viewportBBox={viewportBBox}
               mapTheme={mapTheme}
+              isDarkSurface={isDarkSurface}
               getMapStyle={getMapStyle}
               handleMiniMapClick={handleMiniMapClick}
               isMapReady={isMapReady}
