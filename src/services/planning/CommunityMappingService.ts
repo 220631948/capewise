@@ -82,7 +82,7 @@ function checkSubmitRate(key: string): void {
   submitThrottle.set(key, hits);
 }
 
-function stripPii(s: string): string {
+export function stripPii(s: string): string {
   return String(s || '')
     // eslint-disable-next-line no-control-regex -- strips C0 control chars from untrusted submission text
     .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, '')
@@ -90,7 +90,7 @@ function stripPii(s: string): string {
     .replace(/\b(\+?27|0)\s?[1-9]\d{1}[\s-]?\d{3}[\s-]?\d{4}\b/g, '[redacted-phone]');
 }
 
-function validateSubmissionData(data: any): void {
+export function validateSubmissionData(data: any): void {
   if (!data || typeof data !== 'object') throw new Error('Invalid submission payload.');
   if (!data.tenantId || typeof data.tenantId !== 'string') throw new Error('tenantId required.');
   if (data.category && !ALLOWED_CATEGORIES.has(String(data.category))) throw new Error('Invalid category.');
@@ -116,59 +116,18 @@ function validateSubmissionData(data: any): void {
 }
 
 export class CommunityMappingService {
-  private static submissionsStore: ParticipatorySubmission[] = [
-    {
-      id: 'sub-retreat-crossing-01',
-      tenantId: 'capewise-default',
-      projectId: null,
-      category: 'dangerous_pedestrian_crossing',
-      title: 'Dangerous Pedestrian Crossing near Retreat Station',
-      description: 'Lack of signalized pedestrian crossing on Retreat Road causes severe hazards during morning school hours.',
-      geometryType: 'Point',
-      coordinates: [18.4730, -34.0560],
-      moderationState: 'published',
-      upvotes: 38,
-      anonymisedAuthorTag: 'Resident #104',
-      createdAt: '2024-08-12T08:30:00Z'
-    },
-    {
-      id: 'sub-cafda-park-02',
-      tenantId: 'capewise-default',
-      projectId: null,
-      category: 'desired_park_recreation',
-      title: 'Upgrade Cafda Village Play Park with Lighting',
-      description: 'Request for high-mast solar lighting and green playground equipment to make park usable after sunset.',
-      geometryType: 'Point',
-      coordinates: [18.4715, -34.0600],
-      moderationState: 'published',
-      upvotes: 52,
-      anonymisedAuthorTag: 'Resident #219',
-      createdAt: '2024-08-15T14:10:00Z'
-    },
-    {
-      id: 'sub-retreat-drain-03',
-      tenantId: 'capewise-default',
-      projectId: null,
-      category: 'flooding_drainage_issue',
-      title: 'Stormwater Culvert Choke on 5th Avenue',
-      description: 'Storm drain gets blocked by sand and garden refuse after moderate rain, causing road flooding.',
-      geometryType: 'Point',
-      coordinates: [18.4742, -34.0578],
-      moderationState: 'actioned_by_council',
-      upvotes: 27,
-      anonymisedAuthorTag: 'Resident #088',
-      createdAt: '2024-08-01T11:45:00Z',
-      moderatedAt: '2024-08-05T09:00:00Z'
-    }
-  ];
+  // In-memory store used only as offline/test fallback; production persistence
+  // routes through authenticated tenant-scoped Firestore endpoints.
+  private static submissionsStore: ParticipatorySubmission[] = [];
 
   /**
-   * Retrieves submissions scoped by tenant and optional project.
+   * Retrieves submissions scoped by tenant and optional project from local store.
    */
   public static async getSubmissions(
-    tenantId = 'capewise-default',
+    tenantId: string,
     projectId?: string
   ): Promise<ParticipatorySubmission[]> {
+    if (!tenantId) return [];
     let list = this.submissionsStore.filter(s => s.tenantId === tenantId);
     if (projectId) {
       list = list.filter(s => s.projectId === projectId);
@@ -177,7 +136,42 @@ export class CommunityMappingService {
   }
 
   /**
-   * Records a new community submission with consent and anonymization.
+   * Fetches tenant-scoped submissions from the authenticated Express/Firestore API,
+   * falling back to the local tenant-scoped store when offline or unauthenticated.
+   */
+  public static async fetchSubmissions(
+    tenantId: string | null | undefined,
+    options?: { projectId: string | null; idToken?: string | null }
+  ): Promise<ParticipatorySubmission[]> {
+    if (options?.idToken && typeof fetch === 'function') {
+      try {
+        const params = new URLSearchParams();
+        if (options.projectId) params.set('projectId', options.projectId);
+        const queryStr = params.toString();
+        const response = await fetch(
+          `/api/planning/participatory/submissions${queryStr ? `?${queryStr}` : ''}`,
+          {
+            headers: {
+              Authorization: `Bearer ${options.idToken}`,
+            },
+          }
+        );
+        if (response.ok) {
+          const payload = await response.json();
+          if (Array.isArray(payload?.submissions)) {
+            return payload.submissions as ParticipatorySubmission[];
+          }
+        }
+      } catch {
+        // Fall back to local store when offline or backend unavailable
+      }
+    }
+    if (!tenantId) return [];
+    return this.getSubmissions(tenantId, options?.projectId);
+  }
+
+  /**
+   * Records a new community submission with consent and anonymization (local store).
    */
   public static async createSubmission(
     data: Omit<ParticipatorySubmission, 'id' | 'createdAt' | 'upvotes' | 'anonymisedAuthorTag'>
@@ -203,13 +197,80 @@ export class CommunityMappingService {
   }
 
   /**
-   * Upvotes an existing community suggestion.
+   * Persists a new POPIA-anonymised Civic Voice submission via the authenticated API,
+   * falling back to createSubmission when offline or unauthenticated.
+   */
+  public static async submitPersisted(
+    data: Omit<ParticipatorySubmission, 'id' | 'createdAt' | 'upvotes' | 'anonymisedAuthorTag'>,
+    options?: { idToken?: string | null }
+  ): Promise<{ submission: ParticipatorySubmission; persisted: boolean }> {
+    validateSubmissionData(data);
+    if (options?.idToken && typeof fetch === 'function') {
+      try {
+        const response = await fetch('/api/planning/participatory/submissions', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${options.idToken}`,
+          },
+          body: JSON.stringify(data),
+        });
+        if (response.ok) {
+          const payload = await response.json();
+          if (payload?.submission) {
+            return { submission: payload.submission as ParticipatorySubmission, persisted: true };
+          }
+        }
+      } catch {
+        // Fall through to local fallback
+      }
+    }
+    const local = await this.createSubmission(data);
+    return { submission: local, persisted: false };
+  }
+
+  /**
+   * Upvotes an existing community suggestion (local store).
    */
   public static upvoteSubmission(id: string): boolean {
     const item = this.submissionsStore.find(s => s.id === id);
     if (!item) return false;
     item.upvotes += 1;
     return true;
+  }
+
+  /**
+   * Persists an upvote for a tenant-scoped Civic Voice submission via the authenticated API.
+   */
+  public static async upvotePersisted(
+    id: string,
+    options?: { idToken?: string | null }
+  ): Promise<{ submission: ParticipatorySubmission | null; persisted: boolean }> {
+    if (options?.idToken && typeof fetch === 'function') {
+      try {
+        const response = await fetch(
+          `/api/planning/participatory/submissions/${encodeURIComponent(id)}/upvote`,
+          {
+            method: 'POST',
+            headers: {
+              Authorization: `Bearer ${options.idToken}`,
+            },
+          }
+        );
+        if (response.ok) {
+          const payload = await response.json();
+          return {
+            submission: (payload?.submission as ParticipatorySubmission | undefined) ?? null,
+            persisted: true,
+          };
+        }
+      } catch {
+        // Fall back to local store
+      }
+    }
+    const ok = this.upvoteSubmission(id);
+    const local = ok ? this.submissionsStore.find(s => s.id === id) ?? null : null;
+    return { submission: local, persisted: false };
   }
 
   /**

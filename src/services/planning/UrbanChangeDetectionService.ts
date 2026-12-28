@@ -43,114 +43,237 @@
  * ============================================================
  */
 
-import { UrbanChangeObservation, VerificationStatus } from '@/types/planning';
+import { UrbanChangeObservation, VerificationStatus, ChangeCategory } from '@/types/planning';
+import { DatasetAdapterService, type BoundingBox, type NormalizedPlanningFeature } from './DatasetAdapterService';
+
+interface VerificationOverride {
+  verificationStatus: VerificationStatus;
+  verifiedBy: string;
+  verifiedAt: string;
+}
+
+const VALID_CHANGE_CATEGORIES = new Set<ChangeCategory>([
+  'new_structure',
+  'increased_density',
+  'settlement_expansion',
+  'land_clearing',
+  'infrastructure_corridor',
+  'uncertain_artefact',
+]);
+
+function matchesSuburbQuery(featureSuburb: string, querySuburb?: string): boolean {
+  if (!querySuburb) return true;
+  const normalizedQuery = querySuburb.trim().toLowerCase();
+  if (!normalizedQuery || normalizedQuery === 'cape town metro wide' || normalizedQuery === 'all') {
+    return true;
+  }
+  const normalizedFeature = featureSuburb.trim().toLowerCase();
+  if (!normalizedFeature) return false;
+  if (normalizedFeature === normalizedQuery || normalizedQuery.includes(normalizedFeature) || normalizedFeature.includes(normalizedQuery)) {
+    return true;
+  }
+  const tokens = normalizedQuery.split(/[\s,/]+/).filter((w) => w.length > 2);
+  return tokens.some((token) => normalizedFeature.includes(token));
+}
+
+function featureToObservation(
+  feature: NormalizedPlanningFeature,
+  override?: VerificationOverride
+): UrbanChangeObservation {
+  const props = feature.properties;
+  const polygon =
+    feature.geometryType === 'Polygon'
+      ? (feature.coordinates as [number, number][][])
+      : undefined;
+  const centroidProp = Array.isArray(props.centroid) && props.centroid.length === 2
+    ? (props.centroid as [number, number])
+    : polygon && polygon[0]?.[0]
+      ? polygon[0][0]
+      : ([18.4241, -33.9249] as [number, number]);
+
+  const rawCategory = String(props.changeCategory || 'new_structure') as ChangeCategory;
+  const changeCategory: ChangeCategory = VALID_CHANGE_CATEGORIES.has(rawCategory)
+    ? rawCategory
+    : 'new_structure';
+
+  const baseStatus = (props.verificationStatus as VerificationStatus) || 'unverified';
+  const baseVerifiedBy = typeof props.verifiedBy === 'string' ? props.verifiedBy : undefined;
+  const baseVerifiedAt = typeof props.verifiedAt === 'string' ? props.verifiedAt : undefined;
+
+  return {
+    id: feature.id,
+    clusterId: typeof props.clusterId === 'string' ? props.clusterId : undefined,
+    suburb: typeof props.suburb === 'string' ? props.suburb : 'Cape Town',
+    coordinates: centroidProp,
+    polygon,
+    baselineDate: typeof props.baselineDate === 'string' ? props.baselineDate : '2022-03-15',
+    observationDate: typeof props.observationDate === 'string' ? props.observationDate : '2024-07-20',
+    changeCategory,
+    confidence: typeof props.confidence === 'number' ? props.confidence : 0.85,
+    areaChangeM2: typeof props.areaChangeM2 === 'number' ? props.areaChangeM2 : 100,
+    estimatedUnitsShift: typeof props.estimatedUnitsShift === 'number' ? props.estimatedUnitsShift : undefined,
+    verificationStatus: override?.verificationStatus ?? baseStatus,
+    verifiedBy: override?.verifiedBy ?? baseVerifiedBy,
+    verifiedAt: override?.verifiedAt ?? baseVerifiedAt,
+    evidenceId: typeof props.evidenceId === 'string' ? props.evidenceId : `${feature.datasetId}:${feature.datasetVersion}`,
+    notes: typeof props.notes === 'string' ? props.notes : undefined,
+  };
+}
 
 export class UrbanChangeDetectionService {
-  private static observationsStore: UrbanChangeObservation[] = [
-    {
-      id: 'obs-cafda-new-bldg-01',
-      clusterId: 'change-node-retreat-east',
-      suburb: 'Cafda Village',
-      coordinates: [18.4748, -34.0588],
-      polygon: [[
-        [18.4746, -34.0586],
-        [18.4751, -34.0586],
-        [18.4751, -34.0590],
-        [18.4746, -34.0590],
-        [18.4746, -34.0586]
-      ]],
-      baselineDate: '2022-03-15',
-      observationDate: '2024-07-20',
-      changeCategory: 'new_structure',
-      confidence: 0.92,
-      areaChangeM2: 185,
-      estimatedUnitsShift: 2,
-      verificationStatus: 'unverified',
-      evidenceId: 'sentinel_spot_vector_diff_2024_07',
-      notes: 'New double-storey residential structure detected in rear courtyard.'
-    },
-    {
-      id: 'obs-cafda-density-02',
-      clusterId: 'change-node-retreat-east',
-      suburb: 'Cafda Village',
-      coordinates: [18.4735, -34.0595],
-      polygon: [[
-        [18.4732, -34.0592],
-        [18.4738, -34.0592],
-        [18.4738, -34.0598],
-        [18.4732, -34.0598],
-        [18.4732, -34.0592]
-      ]],
-      baselineDate: '2022-03-15',
-      observationDate: '2024-07-20',
-      changeCategory: 'increased_density',
-      confidence: 0.86,
-      areaChangeM2: 320,
-      estimatedUnitsShift: 4,
-      verificationStatus: 'unverified',
-      evidenceId: 'sentinel_spot_vector_diff_2024_07',
-      notes: 'Multiple informal secondary dwellings constructed on corner property.'
-    },
-    {
-      id: 'obs-retreat-clearing-03',
-      clusterId: 'change-node-retreat-industrial',
-      suburb: 'Retreat',
-      coordinates: [18.4712, -34.0552],
-      polygon: [[
-        [18.4708, -34.0548],
-        [18.4716, -34.0548],
-        [18.4716, -34.0556],
-        [18.4708, -34.0556],
-        [18.4708, -34.0548]
-      ]],
-      baselineDate: '2022-03-15',
-      observationDate: '2024-07-20',
-      changeCategory: 'land_clearing',
-      confidence: 0.94,
-      areaChangeM2: 1250,
-      verificationStatus: 'confirmed_by_planner',
-      verifiedBy: 'analyst@capewise.internal',
-      verifiedAt: '2024-08-01T10:15:00Z',
-      evidenceId: 'sentinel_spot_vector_diff_2024_07',
-      notes: 'Cleared industrial brownfield parcel prepared for civil works.'
-    }
-  ];
+  // Local verification state keyed by observationId (scoped by tenant when provided)
+  private static verificationOverrides = new Map<string, VerificationOverride>();
+  private static lastLoadedObservations = new Map<string, UrbanChangeObservation>();
+
+  private static overrideKey(observationId: string, tenantId?: string): string {
+    return tenantId ? `${tenantId}::${observationId}` : observationId;
+  }
 
   /**
-   * Fetches change observations comparing two time epochs.
+   * Fetches change observations from registered DatasetAdapterService features
+   * filtered by suburb or bounding box, returning an empty array when none exist.
    */
   public static async getObservations(
     suburb?: string,
-    verificationFilter?: VerificationStatus
+    verificationFilter?: VerificationStatus,
+    bbox?: BoundingBox,
+    tenantId?: string
   ): Promise<UrbanChangeObservation[]> {
-    let list = [...this.observationsStore];
-    if (suburb) {
-      const tokens = suburb.toLowerCase().split(/[\s,/]+/).filter(w => w.length > 2);
-      list = list.filter(o => {
-        const sub = o.suburb.toLowerCase();
-        return tokens.length === 0 || tokens.some(t => sub.includes(t)) || sub.includes(suburb.toLowerCase());
-      });
+    const rawFeatures = await DatasetAdapterService.queryFeatures('coct_informal_settlements', bbox, 50);
+
+    let list = rawFeatures.map((feature) => {
+      const override =
+        (tenantId ? this.verificationOverrides.get(this.overrideKey(feature.id, tenantId)) : undefined) ??
+        this.verificationOverrides.get(feature.id);
+      const obs = featureToObservation(feature, override);
+      this.lastLoadedObservations.set(obs.id, obs);
+      return obs;
+    });
+
+    if (suburb && !bbox) {
+      list = list.filter((o) => matchesSuburbQuery(o.suburb, suburb));
     }
     if (verificationFilter) {
-      list = list.filter(o => o.verificationStatus === verificationFilter);
+      list = list.filter((o) => o.verificationStatus === verificationFilter);
     }
     return list;
   }
 
   /**
-   * Updates verification status for a detected observation (human planner validation).
+   * Fetches tenant-scoped observations via the authenticated backend API so
+   * Firestore-persisted verifications survive browser reloads.
+   */
+  public static async fetchTenantObservations(
+    suburb?: string,
+    options?: {
+      verificationFilter?: VerificationStatus;
+      bbox?: BoundingBox;
+      tenantId?: string;
+      idToken?: string | null;
+    }
+  ): Promise<UrbanChangeObservation[]> {
+    if (options?.idToken && typeof fetch === 'function') {
+      try {
+        const params = new URLSearchParams();
+        if (suburb) params.set('suburb', suburb);
+        if (options.verificationFilter) params.set('verification', options.verificationFilter);
+        const response = await fetch(`/api/planning/changes?${params.toString()}`, {
+          headers: {
+            Authorization: `Bearer ${options.idToken}`,
+          },
+        });
+        if (response.ok) {
+          const payload = await response.json();
+          if (Array.isArray(payload?.observations)) {
+            for (const obs of payload.observations as UrbanChangeObservation[]) {
+              this.lastLoadedObservations.set(obs.id, obs);
+            }
+            return payload.observations as UrbanChangeObservation[];
+          }
+        }
+      } catch {
+        // Fall back to registered adapter features when offline or backend unavailable
+      }
+    }
+
+    return this.getObservations(suburb, options?.verificationFilter, options?.bbox, options?.tenantId);
+  }
+
+  /**
+   * Updates verification status synchronously in local state (preserved for
+   * offline/unit verification and baseline regression compatibility).
    */
   public static updateVerification(
     observationId: string,
     status: VerificationStatus,
-    plannerUid: string
+    plannerUid: string,
+    tenantId?: string
   ): UrbanChangeObservation | null {
-    const item = this.observationsStore.find(o => o.id === observationId);
-    if (!item) return null;
+    const existing = this.lastLoadedObservations.get(observationId);
+    if (!existing) return null;
 
-    item.verificationStatus = status;
-    item.verifiedBy = plannerUid;
-    item.verifiedAt = new Date().toISOString();
-    return item;
+    const verifiedAt = new Date().toISOString();
+    const override: VerificationOverride = {
+      verificationStatus: status,
+      verifiedBy: plannerUid,
+      verifiedAt,
+    };
+    this.verificationOverrides.set(this.overrideKey(observationId, tenantId), override);
+    if (!tenantId) {
+      this.verificationOverrides.set(observationId, override);
+    }
+
+    const updated: UrbanChangeObservation = {
+      ...existing,
+      ...override,
+    };
+    this.lastLoadedObservations.set(observationId, updated);
+    return updated;
+  }
+
+  /**
+   * Persists a planner verification update to Firestore via the authenticated
+   * Express route under the active tenant scope.
+   */
+  public static async persistVerification(
+    observationId: string,
+    status: VerificationStatus,
+    options: {
+      plannerUid: string;
+      tenantId?: string;
+      idToken?: string | null;
+    }
+  ): Promise<{ observation: UrbanChangeObservation | null; persisted: boolean }> {
+    const localUpdated = this.updateVerification(
+      observationId,
+      status,
+      options.plannerUid,
+      options.tenantId
+    );
+
+    if (options.idToken && typeof fetch === 'function') {
+      try {
+        const response = await fetch(`/api/planning/changes/${encodeURIComponent(observationId)}/verify`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${options.idToken}`,
+          },
+          body: JSON.stringify({ verificationStatus: status }),
+        });
+        if (response.ok) {
+          const payload = await response.json();
+          const serverObs = (payload?.observation as UrbanChangeObservation | undefined) ?? localUpdated;
+          if (serverObs) {
+            this.lastLoadedObservations.set(serverObs.id, serverObs);
+          }
+          return { observation: serverObs ?? null, persisted: true };
+        }
+      } catch {
+        // Return local state with persisted: false so UI can notify the planner
+      }
+    }
+
+    return { observation: localUpdated, persisted: false };
   }
 }

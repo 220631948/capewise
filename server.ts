@@ -432,7 +432,6 @@ import { getBufferPolygon } from './src/services/spatialAnalysisBus.ts';
 import { FifteenMinuteCityService } from './src/services/planning/FifteenMinuteCityService.ts';
 import { ClimateResilienceService } from './src/services/planning/ClimateResilienceService.ts';
 import { ServiceHotspotService } from './src/services/planning/ServiceHotspotService.ts';
-import { UrbanChangeDetectionService } from './src/services/planning/UrbanChangeDetectionService.ts';
 import { InfrastructureDemandService } from './src/services/planning/InfrastructureDemandService.ts';
 import {
   resolveSolarProviderKey,
@@ -471,7 +470,6 @@ import {
 } from './src/backend/tenantOverlayWorker.ts';
 import { createPropertyTileService } from './src/server/tiles/propertyTileService.ts';
 import { PmtilesCadastreService } from './src/services/spatial/pmtilesCadastreService.ts';
-import { CommunityMappingService } from './src/services/planning/CommunityMappingService.ts';
 import { UrbanObservatoryService } from './src/services/planning/UrbanObservatoryService.ts';
 import { PlanningAgentRuntime } from './src/services/planning/PlanningAgentRuntime.ts';
 import { HousingSuitabilityService, DEFAULT_HOUSING_WEIGHTS } from './src/services/planning/HousingSuitabilityService.ts';
@@ -665,6 +663,14 @@ import {
   createPermitwiseDossierCompileHandler,
   type PlanningDossierDependencies,
 } from './src/server/routes/planningDossierRoutes.ts';
+import {
+  createListParticipatorySubmissionsHandler,
+  createCreateParticipatorySubmissionHandler,
+  createUpvoteParticipatorySubmissionHandler,
+  createListUrbanChangesHandler,
+  createVerifyUrbanChangeHandler,
+  type PlanningPersistenceRouteDependencies,
+} from './src/server/routes/planningPersistenceRoutes.ts';
 import {
   DossierVerificationLedger,
   DEFAULT_DOSSIER_LEDGER_MAX_ENTRIES,
@@ -6137,27 +6143,19 @@ async function startServer() {
     }
   });
 
-  // 5. Urban Change & Settlement Growth Observations (Feature 2)
-  app.get('/api/planning/changes', planningLimiter, requireAuth(), async (req, res) => {
-    try {
-      const suburb = sanitizeAgentText((req.query.suburb as string) || '', 120) || undefined;
-      const verification = req.query.verification as any;
-      const allowedVer = ['verified', 'pending', 'flagged', undefined];
-      if (verification !== undefined && !allowedVer.includes(verification)) {
-        const e: Error & { status?: number; code?: string } = new Error("Invalid verification filter"); e.status = 400; e.code = "INVALID_FILTER"; throw e;
-      }
-      const observations = await UrbanChangeDetectionService.getObservations(suburb, verification);
-      res.json({ success: true, count: observations.length, observations });
-    } catch (err) {
-      planningError(res, err);
-    }
-  });
+  // 5. Urban Change & Settlement Growth Observations (Feature 2 — tenant-scoped Firestore verifications)
+  const planningPersistenceDeps: PlanningPersistenceRouteDependencies = {
+    getDb,
+    getAdminApp,
+  };
+  app.get('/api/planning/changes', planningLimiter, requireAuth(), createListUrbanChangesHandler(planningPersistenceDeps));
+  app.post('/api/planning/changes/:id/verify', planningLimiter, requireAuth(), createVerifyUrbanChangeHandler(planningPersistenceDeps));
 
   // 6. Service Request & Maintenance Hotspots (Feature 7)
   // Privacy: aggregated 250m grid centroids only; never household-exact points.
   app.get('/api/planning/hotspots', planningLimiter, requireAuth(), async (req, res) => {
     try {
-      const suburb = sanitizeAgentText((req.query.suburb as string) || 'Retreat / Cafda Village', 120);
+      const suburb = sanitizeAgentText((req.query.suburb as string) || 'Cape Town', 120);
       const category = req.query.category as any;
       const hotspots = await ServiceHotspotService.aggregateHotspots(suburb, category);
       res.json({ success: true, count: hotspots.length, hotspots });
@@ -6172,7 +6170,7 @@ async function startServer() {
       const b = req.body || {};
       const input = {
         scenarioName: sanitizeAgentText(b.scenarioName || 'Infill Densification Scenario', 120),
-        targetSuburbOrDistrict: sanitizeAgentText(b.targetSuburbOrDistrict || 'Retreat / Cafda Village', 120),
+        targetSuburbOrDistrict: sanitizeAgentText(b.targetSuburbOrDistrict || 'Cape Town', 120),
         projectedNewUnits: clampInt(b.projectedNewUnits, 120, 1, 50000),
         projectedNewPopulation: clampInt(b.projectedNewPopulation, 400, 1, 500000),
         targetDensityUnitsPerHa: clampInt(b.targetDensityUnitsPerHa, 45, 1, 2000),
@@ -6186,30 +6184,10 @@ async function startServer() {
     }
   });
 
-  // 8. Participatory Planning & Community Feedback (Feature 9)
-  app.get('/api/planning/participatory/submissions', planningLimiter, requireAuth(), async (req, res) => {
-    try {
-      const { tenantId } = await resolvePlanningTenant(req);
-      const projectId = req.query.projectId ? sanitizeAgentText(req.query.projectId as string, 128) : undefined;
-      const submissions = await CommunityMappingService.getSubmissions(tenantId, projectId);
-      res.json({ success: true, count: submissions.length, submissions });
-    } catch (err) {
-      planningError(res, err);
-    }
-  });
-
-  app.post('/api/planning/participatory/submissions', planningLimiter, requireAuth(), async (req, res) => {
-    try {
-      const { tenantId } = await resolvePlanningTenant(req);
-      const submission = await CommunityMappingService.createSubmission({
-        ...req.body,
-        tenantId
-      });
-      res.json({ success: true, submission });
-    } catch (err) {
-      planningError(res, err);
-    }
-  });
+  // 8. Participatory Planning & Community Feedback (Feature 9 — tenant-scoped Firestore persistence)
+  app.get('/api/planning/participatory/submissions', planningLimiter, requireAuth(), createListParticipatorySubmissionsHandler(planningPersistenceDeps));
+  app.post('/api/planning/participatory/submissions', planningLimiter, requireAuth(), createCreateParticipatorySubmissionHandler(planningPersistenceDeps));
+  app.post('/api/planning/participatory/submissions/:id/upvote', planningLimiter, requireAuth(), createUpvoteParticipatorySubmissionHandler(planningPersistenceDeps));
 
   // 9. Urban Observatory Metrics & Reports (Feature 10)
   app.get('/api/planning/observatory/metrics', planningLimiter, requireAuth(), async (req, res) => {

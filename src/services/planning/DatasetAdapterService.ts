@@ -392,21 +392,159 @@ export class DatasetAdapterService {
             datasetId,
             geometryType: 'Point',
             coordinates: [18.4722, -34.0582],
-            properties: { category: 'stormwater_flooding_drain', daysLogged: 14, urgency: 'Elevated', status: 'In Progress' }
+            properties: {
+              suburb: 'Retreat',
+              category: 'stormwater_flooding_drain',
+              daysLogged: 14,
+              requestCount30Days: 19,
+              requestCount90Days: 42,
+              trendVelocityPct: 35.7,
+              recurrenceScore: 82,
+              urgency: 'Urgent',
+              status: 'In Progress',
+              anonymisedDescription: 'Chronic stormwater inlet siltation along Retreat Road railway culvert.',
+              evidenceRef: 'c3_notification_batch_2024_08',
+            }
           },
           {
             id: 'c3-retreat-pothole',
             datasetId,
             geometryType: 'Point',
             coordinates: [18.4718, -34.0579],
-            properties: { category: 'potholes_road_defect', daysLogged: 5, urgency: 'Normal', status: 'Scheduled' }
+            properties: {
+              suburb: 'Retreat',
+              category: 'potholes_road_defect',
+              daysLogged: 5,
+              requestCount30Days: 11,
+              requestCount90Days: 31,
+              trendVelocityPct: -8.5,
+              recurrenceScore: 54,
+              urgency: 'Normal',
+              status: 'Scheduled',
+              anonymisedDescription: 'Pavement wear and asphalt surface potholes near station bus terminus.',
+              evidenceRef: 'c3_notification_batch_2024_08',
+            }
           },
           {
             id: 'c3-retreat-water-leak',
             datasetId,
             geometryType: 'Point',
             coordinates: [18.4731, -34.0590],
-            properties: { category: 'water_leak_pipe_burst', daysLogged: 2, urgency: 'Urgent', status: 'Assigned' }
+            properties: {
+              suburb: 'Cafda Village',
+              category: 'water_leak_pipe_burst',
+              daysLogged: 2,
+              requestCount30Days: 14,
+              requestCount90Days: 28,
+              trendVelocityPct: 18.2,
+              recurrenceScore: 68,
+              urgency: 'Elevated',
+              status: 'Assigned',
+              anonymisedDescription: 'Aging 150mm water reticulation main pipe pressure bursts.',
+              evidenceRef: 'c3_notification_batch_2024_08',
+            }
+          },
+          {
+            id: 'c3-cafda-dumping',
+            datasetId,
+            geometryType: 'Point',
+            coordinates: [18.4755, -34.0605],
+            properties: {
+              suburb: 'Cafda Village',
+              category: 'illegal_dumping',
+              daysLogged: 9,
+              requestCount30Days: 24,
+              requestCount90Days: 58,
+              trendVelocityPct: 42.0,
+              recurrenceScore: 91,
+              urgency: 'Emergency Priority',
+              status: 'Escalated',
+              anonymisedDescription: 'Recurring construction rubble and domestic refuse dumping on public servitude.',
+              evidenceRef: 'c3_notification_batch_2024_08',
+            }
+          }
+        ]);
+
+      case 'coct_informal_settlements':
+        return stamp([
+          {
+            id: 'obs-cafda-new-bldg-01',
+            datasetId,
+            geometryType: 'Polygon',
+            coordinates: [[
+              [18.4746, -34.0586],
+              [18.4751, -34.0586],
+              [18.4751, -34.0590],
+              [18.4746, -34.0590],
+              [18.4746, -34.0586]
+            ]],
+            properties: {
+              clusterId: 'change-node-retreat-east',
+              suburb: 'Cafda Village',
+              centroid: [18.4748, -34.0588],
+              baselineDate: '2022-03-15',
+              observationDate: '2024-07-20',
+              changeCategory: 'new_structure',
+              confidence: 0.92,
+              areaChangeM2: 185,
+              estimatedUnitsShift: 2,
+              verificationStatus: 'unverified',
+              evidenceId: 'sentinel_spot_vector_diff_2024_07',
+              notes: 'New double-storey residential structure detected in rear courtyard.'
+            }
+          },
+          {
+            id: 'obs-cafda-density-02',
+            datasetId,
+            geometryType: 'Polygon',
+            coordinates: [[
+              [18.4732, -34.0592],
+              [18.4738, -34.0592],
+              [18.4738, -34.0598],
+              [18.4732, -34.0598],
+              [18.4732, -34.0592]
+            ]],
+            properties: {
+              clusterId: 'change-node-retreat-east',
+              suburb: 'Cafda Village',
+              centroid: [18.4735, -34.0595],
+              baselineDate: '2022-03-15',
+              observationDate: '2024-07-20',
+              changeCategory: 'increased_density',
+              confidence: 0.86,
+              areaChangeM2: 320,
+              estimatedUnitsShift: 4,
+              verificationStatus: 'unverified',
+              evidenceId: 'sentinel_spot_vector_diff_2024_07',
+              notes: 'Multiple informal secondary dwellings constructed on corner property.'
+            }
+          },
+          {
+            id: 'obs-retreat-clearing-03',
+            datasetId,
+            geometryType: 'Polygon',
+            coordinates: [[
+              [18.4708, -34.0548],
+              [18.4716, -34.0548],
+              [18.4716, -34.0556],
+              [18.4708, -34.0556],
+              [18.4708, -34.0548]
+            ]],
+            properties: {
+              clusterId: 'change-node-retreat-industrial',
+              suburb: 'Retreat',
+              centroid: [18.4712, -34.0552],
+              baselineDate: '2022-03-15',
+              observationDate: '2024-07-20',
+              changeCategory: 'land_clearing',
+              confidence: 0.94,
+              areaChangeM2: 1250,
+              verificationStatus: 'confirmed_by_planner',
+              verifiedBy: 'analyst@capewise.internal',
+              verifiedAt: '2024-08-01T10:15:00Z',
+              evidenceId: 'sentinel_spot_vector_diff_2024_07',
+              notes: 'Cleared industrial brownfield parcel prepared for civil works.'
+            }
           }
         ]);
 

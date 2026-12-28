@@ -563,6 +563,14 @@ service cloud.firestore {
       allow delete: if isTenantAdmin(resource.data.get('tenantId', '')) || isSuperAdmin();
     }
 
+    // ─── Urban Change Verifications (tenant-scoped planner reviews) ─────
+    match /urban_change_verifications/{verificationId} {
+      allow read: if isDocTenantMember();
+      allow create: if isRequestTenantMatch();
+      allow update: if isDocTenantMember() && isRequestTenantMatch() && isTenantUnchanged();
+      allow delete: if isTenantAdmin(resource.data.get('tenantId', '')) || isSuperAdmin();
+    }
+
     // ─── Property Notes (tenant-scoped) ───────────────────────────────
     match /property_notes/{noteId} {
       allow read: if isDocTenantMember();

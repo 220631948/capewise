@@ -49,96 +49,117 @@
  */
 
 import { ServiceHotspotCluster, ServiceComplaintCategory } from '@/types/planning';
-import { DatasetAdapterService } from './DatasetAdapterService';
+import { DatasetAdapterService, type BoundingBox } from './DatasetAdapterService';
+
+// ~250m spatial grid step in degrees at Cape Town latitude (-33.9°).
+// POPIA privacy: snaps point coordinates to 250m grid centroids so exact
+// household complaints can never be re-identified.
+const GRID_STEP_DEG = 0.00225;
+
+function snapTo250mGrid(coord: [number, number]): [number, number] {
+  const lng = Number((Math.round(coord[0] / GRID_STEP_DEG) * GRID_STEP_DEG).toFixed(4));
+  const lat = Number((Math.round(coord[1] / GRID_STEP_DEG) * GRID_STEP_DEG).toFixed(4));
+  return [lng, lat];
+}
+
+function toGridCellId(snapped: [number, number], suffix: string): string {
+  const latTag = Math.abs(Math.round(snapped[1] * 100));
+  const lngTag = Math.abs(Math.round(snapped[0] * 100));
+  return `GRID-CPT-${latTag}-${lngTag}-${suffix}`;
+}
+
+function matchesSuburbQuery(featureSuburb: string, querySuburb: string): boolean {
+  const normalizedQuery = querySuburb.trim().toLowerCase();
+  if (!normalizedQuery || normalizedQuery === 'cape town metro wide' || normalizedQuery === 'all') {
+    return true;
+  }
+  const normalizedFeature = featureSuburb.trim().toLowerCase();
+  if (!normalizedFeature) return false;
+  if (normalizedFeature === normalizedQuery || normalizedQuery.includes(normalizedFeature) || normalizedFeature.includes(normalizedQuery)) {
+    return true;
+  }
+  const tokens = normalizedQuery.split(/[\s,/]+/).filter((w) => w.length > 2);
+  return tokens.some((token) => normalizedFeature.includes(token));
+}
+
+function toPriority(value: unknown): ServiceHotspotCluster['maintenancePriority'] {
+  if (value === 'Emergency Priority' || value === 'Urgent' || value === 'Elevated' || value === 'Normal') {
+    return value;
+  }
+  return 'Normal';
+}
 
 export class ServiceHotspotService {
   /**
    * Aggregates and clusters municipal service request notifications for an area.
+   * Uses registered features from DatasetAdapterService filtered by suburb and/or
+   * bounding box, returning an honest empty array when no records exist.
    */
   public static async aggregateHotspots(
     suburb = 'Retreat / Cafda Village',
-    filterCategory?: ServiceComplaintCategory
+    filterCategory?: ServiceComplaintCategory,
+    bbox?: BoundingBox
   ): Promise<ServiceHotspotCluster[]> {
-    // Query registered anonymised C3 service requests
-    const rawFeatures = await DatasetAdapterService.queryFeatures('coct_service_requests', undefined, 50);
+    // Query registered anonymised C3 service requests (with optional bbox filter)
+    const rawFeatures = await DatasetAdapterService.queryFeatures('coct_service_requests', bbox, 50);
 
-    // Filter by category if requested
-    const filtered = filterCategory
-      ? rawFeatures.filter(f => f.properties.category === filterCategory)
-      : rawFeatures;
+    const matching = rawFeatures.filter((f) => {
+      const featureSuburb = typeof f.properties.suburb === 'string' ? f.properties.suburb : '';
+      const suburbOk = bbox ? true : matchesSuburbQuery(featureSuburb, suburb);
+      if (!suburbOk) return false;
+      if (filterCategory && f.properties.category !== filterCategory) return false;
+      return true;
+    });
 
-    // Build anonymized cluster nodes
-    const clusters: ServiceHotspotCluster[] = [
-      {
-        id: 'hotspot-retreat-stormwater',
-        suburb: 'Retreat',
-        gridCellId: 'GRID-CPT-S-3405-1847-A',
-        centroidCoordinates: [18.4720, -34.0580],
-        category: 'stormwater_flooding_drain',
-        requestCount30Days: 19,
-        requestCount90Days: 42,
-        trendVelocityPct: 35.7,
-        recurrenceScore: 82,
-        maintenancePriority: 'Urgent',
-        anonymisedDescription: 'Chronic stormwater inlet siltation along Retreat Road railway culvert.',
-        evidenceRef: 'c3_notification_batch_2024_08'
-      },
-      {
-        id: 'hotspot-cafda-water-pipe',
-        suburb: 'Cafda Village',
-        gridCellId: 'GRID-CPT-S-3405-1847-B',
-        centroidCoordinates: [18.4740, -34.0590],
-        category: 'water_leak_pipe_burst',
-        requestCount30Days: 14,
-        requestCount90Days: 28,
-        trendVelocityPct: 18.2,
-        recurrenceScore: 68,
-        maintenancePriority: 'Elevated',
-        anonymisedDescription: 'Aging 150mm water reticulation main pipe pressure bursts.',
-        evidenceRef: 'c3_notification_batch_2024_08'
-      },
-      {
-        id: 'hotspot-retreat-pothole',
-        suburb: 'Retreat',
-        gridCellId: 'GRID-CPT-S-3405-1847-C',
-        centroidCoordinates: [18.4715, -34.0560],
-        category: 'potholes_road_defect',
-        requestCount30Days: 11,
-        requestCount90Days: 31,
-        trendVelocityPct: -8.5,
-        recurrenceScore: 54,
-        maintenancePriority: 'Normal',
-        anonymisedDescription: 'Pavement wear and asphalt surface potholes near station bus terminus.',
-        evidenceRef: 'c3_notification_batch_2024_08'
-      },
-      {
-        id: 'hotspot-retreat-dumping',
-        suburb: 'Cafda Village',
-        gridCellId: 'GRID-CPT-S-3405-1847-D',
-        centroidCoordinates: [18.4755, -34.0605],
-        category: 'illegal_dumping',
-        requestCount30Days: 24,
-        requestCount90Days: 58,
-        trendVelocityPct: 42.0,
-        recurrenceScore: 91,
-        maintenancePriority: 'Emergency Priority',
-        anonymisedDescription: 'Recurring construction builders rubble and domestic refuse dumping on public servitude.',
-        evidenceRef: 'c3_notification_batch_2024_08'
-      }
-    ];
-
-    if (filterCategory) {
-      return clusters.filter(c => c.category === filterCategory);
+    if (matching.length === 0) {
+      return [];
     }
 
-    return clusters;
+    // Build POPIA-anonymised 250m grid cluster nodes from registered features
+    return matching.map((f, idx): ServiceHotspotCluster => {
+      const rawCoord = f.coordinates as [number, number];
+      DatasetAdapterService.validateCoordinates(rawCoord);
+      const snapped = snapTo250mGrid(rawCoord);
+      const props = f.properties;
+      const category = (props.category as ServiceComplaintCategory) || 'potholes_road_defect';
+      const featureSuburb = typeof props.suburb === 'string' ? props.suburb : suburb;
+      const count30 = typeof props.requestCount30Days === 'number' ? props.requestCount30Days : Math.max(1, Number(props.daysLogged) || 5);
+      const count90 = typeof props.requestCount90Days === 'number' ? props.requestCount90Days : count30 * 2;
+      const velocity = typeof props.trendVelocityPct === 'number' ? props.trendVelocityPct : 0;
+      const recurrence = typeof props.recurrenceScore === 'number' ? props.recurrenceScore : 50;
+      const priority = toPriority(props.urgency);
+      const description =
+        typeof props.anonymisedDescription === 'string' && props.anonymisedDescription.trim().length > 0
+          ? props.anonymisedDescription
+          : `Anonymised 250m grid cluster for ${category.replace(/_/g, ' ')} in ${featureSuburb}.`;
+      const evidenceRef =
+        typeof props.evidenceRef === 'string' ? props.evidenceRef : `${f.datasetId}:${f.datasetVersion}`;
+
+      return {
+        id: `hotspot-${f.id}`,
+        suburb: featureSuburb,
+        gridCellId: toGridCellId(snapped, String.fromCharCode(65 + (idx % 26))),
+        centroidCoordinates: snapped,
+        category,
+        requestCount30Days: count30,
+        requestCount90Days: count90,
+        trendVelocityPct: velocity,
+        recurrenceScore: recurrence,
+        maintenancePriority: priority,
+        anonymisedDescription: description,
+        evidenceRef,
+      };
+    });
   }
 
   /**
    * Returns C3 service complaints aggregated as GeoJSON Point features.
    */
-  public static async getHotspotsGeoJSON(suburb = 'Retreat / Cafda Village'): Promise<GeoJSON.FeatureCollection> {
-    const clusters = await this.aggregateHotspots(suburb);
+  public static async getHotspotsGeoJSON(
+    suburb = 'Retreat / Cafda Village',
+    bbox?: BoundingBox
+  ): Promise<GeoJSON.FeatureCollection> {
+    const clusters = await this.aggregateHotspots(suburb, undefined, bbox);
     const features: GeoJSON.Feature[] = clusters.map(c => {
       const color = c.maintenancePriority === 'Emergency Priority' ? '#f43f5e' : c.maintenancePriority === 'Urgent' ? '#f97316' : c.maintenancePriority === 'Elevated' ? '#f59e0b' : '#3b82f6';
       return {

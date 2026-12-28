@@ -62,13 +62,25 @@
  * ============================================================
  */
 
-import React, { useState, useEffect } from 'react';
-import { useLocation, useNavigate } from 'react-router';
+import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import { useLocation, useNavigate, useSearchParams } from 'react-router';
+import centroid from '@turf/centroid';
 import { Button } from '@/components/ui/Button';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { useToast } from '@/components/ui/useToast';
 import { ErfRecord } from '@/types/spatial';
 import { CADASTRE_PARCELS_STORE } from '@/source_connectors/cctOpenDataClient';
+import { useSuburbDirectory } from '@/hooks/useSuburbDirectory';
+import { useErfSearch } from '@/hooks/useErfSearch';
+import { useWorkspace } from '@/contexts/WorkspaceContext';
+import { useAuth } from '@/contexts/AuthContext';
+import {
+  PlanningErfCombobox,
+  isDemoFixtureParcel,
+  getParcelProvenanceLabel,
+} from '@/components/planning/PlanningErfCombobox';
+import { CAPE_TOWN_MUNICIPAL_AREAS } from '@/utils/capeTownMunicipalSearch';
+import type { SuburbListItem } from '@/types/suburb';
 import {
   PlanningScreeningService,
 } from '@/services/planning/PlanningScreeningService';
@@ -109,6 +121,7 @@ import {
   ServiceHotspotCluster,
   UrbanChangeObservation,
   ParticipatorySubmission,
+  CivicFeedbackCategory,
   ScreeningAssessment,
   FifteenMinuteCityProfile,
   ParcelClimateResilienceProfile,
@@ -138,7 +151,7 @@ import {
   buildParcelFocusHandoff,
   extractValidLngLat,
 } from '@/lib/mapNavigationState';
-import { type ParcelRecord } from '@/types/domain';
+import { isValidLngLat, type LngLatTuple, type ParcelRecord } from '@/types/domain';
 import { cn } from '@/lib/utils';
 import { downloadBlob } from '@/utils/blobDownload';
 import { fetchActiveTenantBranding } from '@/services/branding/clientBranding';
@@ -158,18 +171,190 @@ type StudioTab =
   | 'reports'
   | 'tax_udz';
 
+const FALLBACK_SUBURB_OPTIONS = [
+  'Cape Town CBD',
+  'Sea Point',
+  'Woodstock',
+  'Claremont',
+  'Century City',
+  'Bellville',
+  'Mitchells Plain',
+  'Khayelitsha',
+  'Retreat / Cafda Village',
+  'Cape Town Metro Wide',
+] as const;
+
+const CAPE_TOWN_DEFAULT_CENTER: [number, number] = [18.4241, -33.9249];
+
+function resolveActiveCentroid(
+  parcel: { center?: { lng: number; lat: number } } | null | undefined,
+  suburbRecord: SuburbListItem | null | undefined,
+  geographyName: string
+): [number, number] {
+  const fromParcel = extractValidLngLat(parcel?.center);
+  if (fromParcel) return fromParcel;
+
+  if (suburbRecord?.geometry) {
+    try {
+      const c = centroid({ type: 'Feature', geometry: suburbRecord.geometry, properties: {} });
+      const coords = c.geometry.coordinates as LngLatTuple;
+      if (isValidLngLat(coords)) return [coords[0], coords[1]];
+    } catch {
+      // Fall through to municipal area lookup
+    }
+  }
+
+  const needle = geographyName.trim().toLowerCase();
+  if (needle) {
+    const matchedArea = CAPE_TOWN_MUNICIPAL_AREAS.find(
+      (a) =>
+        a.suburb.toLowerCase().includes(needle) ||
+        needle.includes(a.suburb.toLowerCase()) ||
+        a.description.toLowerCase().includes(needle)
+    );
+    if (matchedArea && isValidLngLat([matchedArea.center.lng, matchedArea.center.lat])) {
+      return [matchedArea.center.lng, matchedArea.center.lat];
+    }
+  }
+
+  return CAPE_TOWN_DEFAULT_CENTER;
+}
+
 export const PlanningPage: React.FC = () => {
   useRouteMeta({ title: 'Urban Planning Intelligence — CapeWise GIS' });
   const location = useLocation();
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
   const { toast } = useToast();
+  const { activeTenantId, activeProject } = useWorkspace();
+  const { user } = useAuth();
+  const { fetchErfDetails, searchByErfNumber } = useErfSearch();
 
-  // Active planning target
+  // Live Cape Town suburb directory from GET /api/suburbs
+  const {
+    suburbs: directorySuburbs,
+    isLoading: isLoadingSuburbs,
+    error: suburbsError,
+    source: suburbsSource,
+  } = useSuburbDirectory({
+    initialSortBy: 'suburb',
+    initialSortDir: 'asc',
+    pageSize: 100,
+  });
+
+  // Active planning target (incoming navigation state -> URL ?erf= -> fallback demo fixture)
   const incomingErf = location.state?.selectedErf as ErfRecord | undefined;
-  const activeParcel = incomingErf || CADASTRE_PARCELS_STORE[0];
+  const [activeParcel, setActiveParcel] = useState<ErfRecord | ParcelRecord>(
+    () => incomingErf || (CADASTRE_PARCELS_STORE[0] as unknown as ParcelRecord)
+  );
 
   const [activeTab, setActiveTab] = useState<StudioTab>('observatory');
-  const [selectedGeography, setSelectedGeography] = useState<string>('Retreat / Cafda Village');
+  const [selectedGeography, setSelectedGeography] = useState<string>(() => {
+    const fromUrl = searchParams.get('suburb')?.trim();
+    if (fromUrl) return fromUrl;
+    const fromParcel = (incomingErf?.suburb || incomingErf?.allotmentArea || '').trim();
+    if (fromParcel) return fromParcel;
+    return 'Cape Town CBD';
+  });
+  const [reloadNonce, setReloadNonce] = useState<number>(0);
+
+  const resolvedTenantId = useMemo(
+    () => activeTenantId || activeProject?.tenantId || (user as { tenantId?: string } | null)?.tenantId || null,
+    [activeTenantId, activeProject?.tenantId, user]
+  );
+
+  const activeSuburbRecord = useMemo<SuburbListItem | null>(() => {
+    const needle = selectedGeography.trim().toLowerCase();
+    if (!needle || directorySuburbs.length === 0) return null;
+    return (
+      directorySuburbs.find((s) => s.suburb.trim().toLowerCase() === needle) ||
+      directorySuburbs.find(
+        (s) => s.suburb.toLowerCase().includes(needle) || needle.includes(s.suburb.toLowerCase())
+      ) ||
+      null
+    );
+  }, [directorySuburbs, selectedGeography]);
+
+  const activeCentroid = useMemo<[number, number]>(
+    () => resolveActiveCentroid(activeParcel, activeSuburbRecord, selectedGeography),
+    [activeParcel, activeSuburbRecord, selectedGeography]
+  );
+
+  const parcelProvenance = useMemo(() => getParcelProvenanceLabel(activeParcel), [activeParcel]);
+  const isDemoActive = useMemo(() => isDemoFixtureParcel(activeParcel), [activeParcel]);
+
+  // Hydrate activeParcel from ?erf= URL query parameter on initial load
+  const initialErfHydratedRef = React.useRef(false);
+  useEffect(() => {
+    if (initialErfHydratedRef.current || incomingErf) return;
+    const erfParam = searchParams.get('erf')?.trim();
+    if (!erfParam) return;
+    initialErfHydratedRef.current = true;
+
+    let cancelled = false;
+    const hydrate = async () => {
+      const direct = await fetchErfDetails(erfParam).catch(() => null);
+      if (!cancelled && direct && direct.center && isValidLngLat([direct.center.lng, direct.center.lat])) {
+        setActiveParcel(direct);
+        const sub = (direct.suburb || direct.allotmentArea || '').trim();
+        if (sub && !searchParams.get('suburb')) {
+          setSelectedGeography(sub);
+        }
+        return;
+      }
+      await searchByErfNumber(erfParam).catch(() => undefined);
+    };
+    void hydrate();
+    return () => { cancelled = true; };
+  }, [incomingErf, searchParams, fetchErfDetails, searchByErfNumber]);
+
+  // Sync URL query params (?erf= and ?suburb=) when user selects a parcel
+  const handleSelectParcel = useCallback(
+    (parcel: ParcelRecord) => {
+      setActiveParcel(parcel);
+      const nextSuburb = (parcel.suburb || parcel.allotmentArea || '').trim();
+      const targetSuburb = nextSuburb || selectedGeography;
+      if (nextSuburb) {
+        setSelectedGeography(nextSuburb);
+      }
+      setSearchParams(
+        (prev) => {
+          const next = new URLSearchParams(prev);
+          const erfVal = parcel.erfNumber && parcel.erfNumber !== 'Address Match' ? parcel.erfNumber : parcel.id;
+          next.set('erf', erfVal);
+          if (targetSuburb) next.set('suburb', targetSuburb);
+          return next;
+        },
+        { replace: true }
+      );
+      toast({
+        title: 'Parcel Selected',
+        description: `Loaded Erf ${parcel.erfNumber || parcel.id}${nextSuburb ? ` in ${nextSuburb}` : ''}.`,
+      });
+    },
+    [selectedGeography, setSearchParams, toast]
+  );
+
+  const handleSelectGeography = useCallback(
+    (nextSuburb: string) => {
+      setSelectedGeography(nextSuburb);
+      setSearchParams(
+        (prev) => {
+          const next = new URLSearchParams(prev);
+          next.set('suburb', nextSuburb);
+          return next;
+        },
+        { replace: true }
+      );
+    },
+    [setSearchParams]
+  );
+
+  // Civic Voice submission form state
+  const [newPostTitle, setNewPostTitle] = useState('');
+  const [newPostDescription, setNewPostDescription] = useState('');
+  const [newPostCategory, setNewPostCategory] = useState<CivicFeedbackCategory>('community_facility_need');
+  const [isSubmittingPost, setIsSubmittingPost] = useState(false);
 
   // Studio States
   const [metrics, setMetrics] = useState<ObservatoryMetric[]>([]);
@@ -194,10 +379,28 @@ export const PlanningPage: React.FC = () => {
   const [isLoadingStudios, setIsLoadingStudios] = useState<boolean>(true);
   const [studiosError, setStudiosError] = useState<string | null>(null);
 
-  const studioInputsRef = React.useRef({ activeParcel, housingWeights, infraUnitsInput });
-  studioInputsRef.current = { activeParcel, housingWeights, infraUnitsInput };
+  const studioInputsRef = React.useRef({
+    activeParcel,
+    housingWeights,
+    infraUnitsInput,
+    activeSuburbRecord,
+    activeCentroid,
+    resolvedTenantId,
+    user,
+  });
+  studioInputsRef.current = {
+    activeParcel,
+    housingWeights,
+    infraUnitsInput,
+    activeSuburbRecord,
+    activeCentroid,
+    resolvedTenantId,
+    user,
+  };
 
-  // Load initial data for the studios with loading/empty/error states
+  const activeParcelKey = `${activeParcel?.id ?? ''}:${activeParcel?.erfNumber ?? ''}`;
+
+  // Load studio data with loading/empty/error states and reloadNonce retry support
   useEffect(() => {
     let cancelled = false;
     setIsLoadingStudios(true);
@@ -208,10 +411,24 @@ export const PlanningPage: React.FC = () => {
           activeParcel: currentParcel,
           housingWeights: currentWeights,
           infraUnitsInput: currentInfraUnits,
+          activeSuburbRecord: currentSuburbRecord,
+          activeCentroid: currentCentroid,
+          resolvedTenantId: currentTenantId,
+          user: currentUser,
         } = studioInputsRef.current;
 
-        // 1. Observatory Metrics
-        const observatory = await UrbanObservatoryService.getObservatoryMetrics('suburb', selectedGeography);
+        const idToken =
+          currentUser && typeof currentUser.getIdToken === 'function'
+            ? await currentUser.getIdToken().catch(() => null)
+            : null;
+        if (cancelled) return;
+
+        // 1. Observatory Metrics (parameterized by selected suburb record)
+        const observatory = await UrbanObservatoryService.getObservatoryMetrics(
+          'suburb',
+          selectedGeography,
+          currentSuburbRecord
+        );
         if (cancelled) return;
         setMetrics(observatory);
 
@@ -222,32 +439,41 @@ export const PlanningPage: React.FC = () => {
         if (cancelled) return;
         setHousingScores(scoredParcels);
 
-        // 3. Infrastructure simulation baseline
-        const infra = InfrastructureDemandService.simulateDemand({
-          scenarioName: 'Infill Densification Assessment',
-          targetSuburbOrDistrict: selectedGeography,
-          projectedNewUnits: currentInfraUnits,
-          projectedNewPopulation: Math.round(currentInfraUnits * 3.4),
-          targetDensityUnitsPerHa: 55,
-          implementationYear: 2026
-        });
+        // 3. Infrastructure simulation baseline (derived from selected suburb record)
+        const infra = InfrastructureDemandService.simulateDemand(
+          {
+            scenarioName: 'Infill Densification Assessment',
+            targetSuburbOrDistrict: selectedGeography,
+            projectedNewUnits: currentInfraUnits,
+            projectedNewPopulation: Math.round(currentInfraUnits * 3.4),
+            targetDensityUnitsPerHa: 55,
+            implementationYear: 2026
+          },
+          currentTenantId || 'capewise-default',
+          currentSuburbRecord
+        );
         if (cancelled) return;
         setInfraResult(infra);
 
-        // 4. Hotspots & Changes (bounded, suburb-scoped queries)
+        // 4. Hotspots, Changes & Civic Voice (suburb-filtered & tenant-scoped persistence)
         const [hotspotRows, changeRows, posts] = await Promise.all([
           ServiceHotspotService.aggregateHotspots(selectedGeography),
-          UrbanChangeDetectionService.getObservations(selectedGeography),
-          CommunityMappingService.getSubmissions('capewise-default'),
+          UrbanChangeDetectionService.fetchTenantObservations(selectedGeography, {
+            tenantId: currentTenantId || undefined,
+            idToken,
+          }),
+          CommunityMappingService.fetchSubmissions(currentTenantId, {
+            projectId: activeProject?.id ?? null,
+            idToken,
+          }),
         ]);
         if (cancelled) return;
         setHotspots(hotspotRows);
         setChanges(changeRows);
         setCommunityPosts(posts);
 
-        // 5. Active Erf Planning Profiles
-        const lng = currentParcel.center?.lng || 18.4720;
-        const lat = currentParcel.center?.lat || -34.0580;
+        // 5. Active Erf Planning Profiles (validated EPSG:4326 centroid)
+        const [lng, lat] = currentCentroid;
         const [access, climate] = await Promise.all([
           FifteenMinuteCityService.computeAccessibilityProfile([lng, lat], currentParcel.id),
           ClimateResilienceService.assessParcelResilience(currentParcel as any),
@@ -261,7 +487,7 @@ export const PlanningPage: React.FC = () => {
           estimatedUnits: 3,
           proposedHeightM: 8.5,
           parkingBaysProvided: 3
-        }));
+        }, currentTenantId || 'capewise-default'));
 
         // 6. Agent activities
         setAgentActivities(PlanningAgentRuntime.getActivityLog());
@@ -273,7 +499,7 @@ export const PlanningPage: React.FC = () => {
     };
     void load();
     return () => { cancelled = true; };
-  }, [selectedGeography]);
+  }, [selectedGeography, activeParcelKey, activeSuburbRecord, resolvedTenantId, activeProject?.id, reloadNonce]);
 
   // Recalculate Housing MCDA when weights change (bounded top-25 pagination)
   const handleWeightChange = (key: keyof HousingSuitabilityWeights, val: number) => {
@@ -287,30 +513,125 @@ export const PlanningPage: React.FC = () => {
 
   // Run new infrastructure simulation
   const handleRunInfraSimulation = () => {
-    const res = InfrastructureDemandService.simulateDemand({
-      scenarioName: `Scenario: +${infraUnitsInput} Residential Units`,
-      targetSuburbOrDistrict: selectedGeography,
-      projectedNewUnits: infraUnitsInput,
-      projectedNewPopulation: Math.round(infraUnitsInput * 3.4),
-      targetDensityUnitsPerHa: 55,
-      implementationYear: 2026
-    });
+    const res = InfrastructureDemandService.simulateDemand(
+      {
+        scenarioName: `Scenario: +${infraUnitsInput} Residential Units`,
+        targetSuburbOrDistrict: selectedGeography,
+        projectedNewUnits: infraUnitsInput,
+        projectedNewPopulation: Math.round(infraUnitsInput * 3.4),
+        targetDensityUnitsPerHa: 55,
+        implementationYear: 2026
+      },
+      resolvedTenantId || 'capewise-default',
+      activeSuburbRecord
+    );
     setInfraResult(res);
-    toast({ title: 'Simulation Updated', description: `Calculated demand for +${infraUnitsInput} units.` });
+    toast({ title: 'Simulation Updated', description: `Calculated demand for +${infraUnitsInput} units in ${selectedGeography}.` });
   };
 
-  // Community upvote
-  const handleUpvote = (id: string) => {
-    CommunityMappingService.upvoteSubmission(id);
-    setCommunityPosts([...CommunityMappingService['submissionsStore']]);
-    toast({ title: 'Upvoted', description: 'Your civic endorsement was recorded.' });
+  // Community upvote (persisted to tenant-scoped API)
+  const handleUpvote = async (id: string) => {
+    const idToken =
+      user && typeof user.getIdToken === 'function'
+        ? await user.getIdToken().catch(() => null)
+        : null;
+    const { submission, persisted } = await CommunityMappingService.upvotePersisted(id, { idToken });
+    setCommunityPosts((prev) =>
+      prev.map((post) =>
+        post.id === id
+          ? submission || { ...post, upvotes: post.upvotes + 1 }
+          : post
+      )
+    );
+    toast({
+      title: 'Upvoted',
+      description: persisted
+        ? 'Your civic endorsement was saved to your workspace.'
+        : 'Recorded locally in this session (sign in to sync across reloads).',
+    });
   };
 
-  // Verify change observation
-  const handleVerifyObservation = (id: string) => {
-    UrbanChangeDetectionService.updateVerification(id, 'confirmed_by_planner', 'current-planner');
-    setChanges([...UrbanChangeDetectionService['observationsStore']]);
-    toast({ title: 'Observation Verified', description: 'Marked observation as confirmed by municipal planner.' });
+  // Create new Civic Voice submission (POPIA-anonymised, tenant-scoped)
+  const handleCreateCommunityPost = async (e: React.SyntheticEvent) => {
+    e.preventDefault();
+    const title = newPostTitle.trim();
+    const description = newPostDescription.trim();
+    if (!title || !description) {
+      toast({
+        title: 'Missing details',
+        description: 'Please enter both a title and description for your civic note.',
+        variant: 'destructive',
+      });
+      return;
+    }
+    setIsSubmittingPost(true);
+    try {
+      const idToken =
+        user && typeof user.getIdToken === 'function'
+          ? await user.getIdToken().catch(() => null)
+          : null;
+      const { submission, persisted } = await CommunityMappingService.submitPersisted(
+        {
+          tenantId: resolvedTenantId || 'capewise-default',
+          projectId: activeProject?.id || null,
+          category: newPostCategory,
+          title,
+          description,
+          geometryType: 'Point',
+          coordinates: activeCentroid,
+          moderationState: 'pending_review',
+        },
+        { idToken }
+      );
+      setCommunityPosts((prev) => [submission, ...prev]);
+      setNewPostTitle('');
+      setNewPostDescription('');
+      toast({
+        title: 'Civic submission recorded',
+        description: persisted
+          ? `Saved under ${submission.anonymisedAuthorTag} for your workspace.`
+          : `Recorded locally under ${submission.anonymisedAuthorTag}.`,
+      });
+    } catch (err) {
+      toast({
+        title: 'Submission failed',
+        description: err instanceof Error ? err.message : 'Unable to save civic submission.',
+        variant: 'destructive',
+      });
+    } finally {
+      setIsSubmittingPost(false);
+    }
+  };
+
+  // Verify change observation (persisted to tenant-scoped API)
+  const handleVerifyObservation = async (id: string) => {
+    const idToken =
+      user && typeof user.getIdToken === 'function'
+        ? await user.getIdToken().catch(() => null)
+        : null;
+    const plannerUid = user?.uid || 'current-planner';
+    const { observation, persisted } = await UrbanChangeDetectionService.persistVerification(
+      id,
+      'confirmed_by_planner',
+      {
+        plannerUid,
+        tenantId: resolvedTenantId || undefined,
+        idToken,
+      }
+    );
+    setChanges((prev) =>
+      prev.map((item) =>
+        item.id === id
+          ? observation || { ...item, verificationStatus: 'confirmed_by_planner', verifiedBy: plannerUid, verifiedAt: new Date().toISOString() }
+          : item
+      )
+    );
+    toast({
+      title: 'Observation Verified',
+      description: persisted
+        ? 'Confirmed observation saved to your workspace.'
+        : 'Marked as confirmed for this session.',
+    });
   };
 
   // Generate automated planning report with progress, cancel, and retry
@@ -326,7 +647,9 @@ export const PlanningPage: React.FC = () => {
       const report = await UrbanObservatoryService.generateAutomatedReport(
         'suburb_resilience_audit',
         selectedGeography,
-        'analyst-session'
+        user?.uid || 'analyst-session',
+        resolvedTenantId || 'capewise-default',
+        activeSuburbRecord
       );
       window.clearInterval(progressTimer);
       if (reportCancelRef.current) {
@@ -370,22 +693,86 @@ export const PlanningPage: React.FC = () => {
           </div>
         </div>
 
-        {/* Target Geography & Return to Map */}
-        <div className="flex items-center gap-3">
+        {/* Live Erf Search, Target Geography & Return to Map */}
+        <div className="flex flex-wrap items-center gap-3">
+          <PlanningErfCombobox onSelectParcel={handleSelectParcel} />
+
+          <div
+            className="flex items-center gap-1.5 px-2.5 py-1.5 min-h-[44px] rounded-lg border border-border-default bg-muted/40 text-xs"
+            aria-label="Active target parcel"
+          >
+            <span className="font-semibold text-fg-primary">
+              Erf {activeParcel.erfNumber || activeParcel.id}
+            </span>
+            <span
+              className={cn(
+                'text-[10px] font-bold font-mono px-1.5 py-0.5 rounded uppercase',
+                isDemoActive
+                  ? 'bg-state-warning/15 text-state-warning border border-state-warning/30'
+                  : 'bg-primary-500/10 text-primary-600 dark:text-primary-400 border border-primary-500/20'
+              )}
+              title={
+                isDemoActive
+                  ? 'Synthetic demo fixture parcel active. Search above to select a live Cape Town Erf.'
+                  : `Provenance: ${parcelProvenance.label}`
+              }
+            >
+              {parcelProvenance.label}
+            </span>
+          </div>
+
           <div className="flex items-center gap-2 text-xs">
-            <label htmlFor="planning-district-select" className="text-surface-500 font-medium">District:</label>
+            <label htmlFor="planning-district-select" className="text-surface-500 font-medium">
+              Suburb:
+            </label>
             <select
               id="planning-district-select"
               value={selectedGeography}
-              onChange={(e) => setSelectedGeography(e.target.value)}
-              className="px-3 py-1.5 min-h-[44px] rounded-lg border border-border-control bg-elevated text-xs font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+              onChange={(e) => handleSelectGeography(e.target.value)}
+              aria-describedby="planning-suburb-directory-status"
+              className="px-3 py-1.5 min-h-[44px] rounded-lg border border-border-control bg-elevated text-xs font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring max-w-[240px]"
             >
-              <option value="Retreat / Cafda Village">Retreat / Cafda Village (Southern)</option>
-              <option value="Mitchells Plain Urban Centre">Mitchells Plain Urban Centre</option>
-              <option value="Khayelitsha CBD Corridor">Khayelitsha CBD Corridor</option>
-              <option value="Century City Mixed Use">Century City Mixed Use</option>
-              <option value="Cape Town Metro Wide">Cape Town Metro Wide</option>
+              {directorySuburbs.length > 0 ? (
+                <>
+                  {!directorySuburbs.some((s) => s.suburb === selectedGeography) && (
+                    <option value={selectedGeography}>{selectedGeography}</option>
+                  )}
+                  <optgroup label={`Live Cape Town Suburbs (${directorySuburbs.length})`}>
+                    {directorySuburbs.map((s) => (
+                      <option key={s.suburb} value={s.suburb}>
+                        {s.suburb}
+                      </option>
+                    ))}
+                  </optgroup>
+                </>
+              ) : (
+                <>
+                  {!FALLBACK_SUBURB_OPTIONS.includes(selectedGeography as (typeof FALLBACK_SUBURB_OPTIONS)[number]) && (
+                    <option value={selectedGeography}>{selectedGeography}</option>
+                  )}
+                  <optgroup
+                    label={
+                      isLoadingSuburbs
+                        ? 'Loading live suburbs…'
+                        : 'Fallback Suburbs (Directory Unavailable)'
+                    }
+                  >
+                    {FALLBACK_SUBURB_OPTIONS.map((name) => (
+                      <option key={name} value={name}>
+                        {name}
+                      </option>
+                    ))}
+                  </optgroup>
+                </>
+              )}
             </select>
+            <span id="planning-suburb-directory-status" role="status" aria-live="polite" className="sr-only">
+              {isLoadingSuburbs
+                ? 'Loading Cape Town suburb directory.'
+                : suburbsError
+                  ? 'Live suburb directory unavailable; using fallback suburb list.'
+                  : `${directorySuburbs.length} live Cape Town suburbs loaded${suburbsSource ? ` from ${suburbsSource}` : ''}.`}
+            </span>
           </div>
 
           <Button
@@ -395,8 +782,7 @@ export const PlanningPage: React.FC = () => {
               navigate('/app/map', {
                 state: buildParcelFocusHandoff({
                   parcel: activeParcel as unknown as ParcelRecord,
-                  isVerifiedDemoFixture:
-                    !incomingErf && typeof activeParcel.id === 'string' && activeParcel.id.startsWith('wcgp-'),
+                  isVerifiedDemoFixture: isDemoActive,
                 }),
               })
             }
@@ -465,7 +851,7 @@ export const PlanningPage: React.FC = () => {
         {studiosError && !isLoadingStudios && (
           <div role="alert" className="p-4 rounded-xl border border-state-error/30 bg-elevated text-xs space-y-2">
             <p className="font-bold text-fg-primary">Planning studios failed to load: {studiosError}</p>
-            <Button size="sm" variant="secondary" onClick={() => setSelectedGeography((g) => g)} className="min-h-[44px] text-xs font-semibold cursor-pointer">
+            <Button size="sm" variant="secondary" onClick={() => setReloadNonce((n) => n + 1)} className="min-h-[44px] text-xs font-semibold cursor-pointer">
               <RefreshCw className="w-3.5 h-3.5 mr-1.5" aria-hidden /> Retry loading studios
             </Button>
           </div>
@@ -753,7 +1139,7 @@ export const PlanningPage: React.FC = () => {
                 <div className="text-xl font-bold text-fg-primary font-mono mt-1">
                   +{infraResult.projected.requiredPrimaryHealthCareHoursWeekly} hrs/week
                 </div>
-                <span className="text-[10px] font-semibold text-surface-500 mt-1 block">Retreat CHC catchment</span>
+                <span className="text-[10px] font-semibold text-surface-500 mt-1 block">{selectedGeography} primary clinic catchment</span>
               </div>
             </div>
 
@@ -806,7 +1192,7 @@ export const PlanningPage: React.FC = () => {
                   onClick={() => navigate('/app/map', {
                     state: buildCameraHandoff({
                       activateLayers: ['planning_isochrones'],
-                      center: [activeParcel.center?.lng || 18.4720, activeParcel.center?.lat || -34.0580],
+                      center: activeCentroid,
                       zoom: 15,
                     })
                   })}
@@ -936,7 +1322,7 @@ export const PlanningPage: React.FC = () => {
                 onClick={() => navigate('/app/map', {
                   state: buildCameraHandoff({
                     activateLayers: ['planning_hotspots'],
-                    center: [18.4720, -34.0580],
+                    center: activeCentroid,
                     zoom: 14,
                   })
                 })}
@@ -995,7 +1381,7 @@ export const PlanningPage: React.FC = () => {
                   onClick={() => navigate('/app/map', {
                     state: buildCameraHandoff({
                       activateLayers: ['planning_floodlines'],
-                      center: [activeParcel.center?.lng || 18.4720, activeParcel.center?.lat || -34.0580],
+                      center: activeCentroid,
                       zoom: 14,
                     })
                   })}
@@ -1048,9 +1434,80 @@ export const PlanningPage: React.FC = () => {
               </div>
             </div>
 
-            <p className="p-3 rounded-lg bg-muted/60 border border-border-default text-[10px] text-surface-400 italic">Community submissions are derived public inputs — advisory only, never authoritative for statutory decisions.</p>
+            <p className="p-3 rounded-lg bg-muted/60 border border-border-default text-[10px] text-surface-400 italic">Community submissions are derived public inputs — advisory only, never authoritative for statutory decisions. Personal identifiers are stripped automatically.</p>
+
+            {/* Add Civic Voice Submission Form */}
+            <form
+              onSubmit={handleCreateCommunityPost}
+              className="p-4 rounded-xl border border-border-default bg-elevated space-y-3 text-xs"
+            >
+              <h3 className="text-xs font-bold uppercase tracking-wider text-fg-primary">
+                Record Civic Observation for {selectedGeography}
+              </h3>
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                <div className="md:col-span-2">
+                  <label htmlFor="civic-post-title" className="block text-[11px] font-medium text-surface-500 mb-1">
+                    Title
+                  </label>
+                  <input
+                    id="civic-post-title"
+                    type="text"
+                    maxLength={140}
+                    value={newPostTitle}
+                    onChange={(e) => setNewPostTitle(e.target.value)}
+                    placeholder={`e.g. Pedestrian crossing needed in ${selectedGeography}`}
+                    className="w-full min-h-[44px] px-3 py-2 rounded-lg border border-border-control bg-elevated text-xs text-fg-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="civic-post-category" className="block text-[11px] font-medium text-surface-500 mb-1">
+                    Category
+                  </label>
+                  <select
+                    id="civic-post-category"
+                    value={newPostCategory}
+                    onChange={(e) => setNewPostCategory(e.target.value as CivicFeedbackCategory)}
+                    className="w-full min-h-[44px] px-3 py-2 rounded-lg border border-border-control bg-elevated text-xs text-fg-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                  >
+                    <option value="community_facility_need">Community Facility Need</option>
+                    <option value="dangerous_pedestrian_crossing">Dangerous Pedestrian Crossing</option>
+                    <option value="missing_sidewalk_cycleway">Missing Sidewalk / Cycleway</option>
+                    <option value="desired_park_recreation">Desired Park / Recreation</option>
+                    <option value="public_lighting_concern">Public Lighting Concern</option>
+                    <option value="flooding_drainage_issue">Flooding / Drainage Issue</option>
+                    <option value="illegal_dumping_spot">Illegal Dumping Spot</option>
+                    <option value="informal_public_pathway">Informal Public Pathway</option>
+                  </select>
+                </div>
+              </div>
+              <div>
+                <label htmlFor="civic-post-description" className="block text-[11px] font-medium text-surface-500 mb-1">
+                  Description
+                </label>
+                <textarea
+                  id="civic-post-description"
+                  rows={2}
+                  maxLength={2000}
+                  value={newPostDescription}
+                  onChange={(e) => setNewPostDescription(e.target.value)}
+                  placeholder="Describe the location concern or community priority (no personal phone numbers or emails)."
+                  className="w-full px-3 py-2 rounded-lg border border-border-control bg-elevated text-xs text-fg-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                />
+              </div>
+              <div className="flex justify-end">
+                <Button
+                  type="submit"
+                  size="sm"
+                  disabled={isSubmittingPost}
+                  className="min-h-[44px] text-xs font-semibold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                >
+                  {isSubmittingPost ? 'Saving…' : 'Submit Civic Note'}
+                </Button>
+              </div>
+            </form>
+
             {communityPosts.length === 0 && !isLoadingStudios && (
-              <p role="status" className="p-4 rounded-xl border border-dashed border-border-default text-xs text-surface-500">No community submissions yet for this tenant scope.</p>
+              <p role="status" className="p-4 rounded-xl border border-dashed border-border-default text-xs text-surface-500">No community submissions yet for this workspace scope.</p>
             )}
             <div className="space-y-3">
               {communityPosts.map((post) => (
@@ -1103,10 +1560,10 @@ export const PlanningPage: React.FC = () => {
                   navigate('/app/map', {
                     state: buildParcelFocusHandoff({
                       parcel: activeParcel as unknown as ParcelRecord,
-                      isVerifiedDemoFixture:
-                        !incomingErf && typeof activeParcel.id === 'string' && activeParcel.id.startsWith('wcgp-'),
+                      isVerifiedDemoFixture: isDemoActive,
                       activateLayers: ['zonation_overlay'],
-                      ...(activeCenter ? { targetCoordinates: activeCenter, targetZoom: 17 } : {}),
+                      targetCoordinates: activeCentroid,
+                      targetZoom: 17,
                     }),
                   });
                 }}
@@ -1217,9 +1674,9 @@ export const PlanningPage: React.FC = () => {
                           parcelErf: activeParcel?.erfNumber ? String(activeParcel.erfNumber) : undefined,
                           parcelSuburb: activeParcel?.suburb || undefined,
                           parcelZoning:
-                            activeParcel && 'zoningCode' in activeParcel
+                            activeParcel && 'zoningCode' in activeParcel && typeof activeParcel.zoningCode === 'string'
                               ? activeParcel.zoningCode || undefined
-                              : activeParcel && 'zoning' in activeParcel
+                              : activeParcel && 'zoning' in activeParcel && typeof activeParcel.zoning === 'string'
                                 ? activeParcel.zoning || undefined
                                 : undefined,
                           center: validCenter,
@@ -1323,13 +1780,7 @@ export const PlanningPage: React.FC = () => {
             <div className="p-6 rounded-xl border border-border-default bg-elevated shadow-sm">
               <UdzTaxSimulatorStudio
                 feature={activeParcel}
-                coord={
-                  activeParcel?.center
-                    ? [activeParcel.center.lng, activeParcel.center.lat]
-                    : (activeParcel as any)?.centroidLng && (activeParcel as any)?.centroidLat
-                    ? [(activeParcel as any).centroidLng, (activeParcel as any).centroidLat]
-                    : [18.4241, -33.9249]
-                }
+                coord={activeCentroid}
                 onNavigateMapZone={() => navigate('/app/map', { state: { activateLayers: ['cct-udz-boundary'] } })}
               />
             </div>
