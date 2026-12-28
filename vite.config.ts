@@ -11,7 +11,7 @@
  * RESPONSIBILITIES:
  *   - Registers @vitejs/plugin-react and @tailwindcss/vite.
  *   - Builds to dist/ with esbuild minification (sourcemaps off).
- *   - Splits vendor dependencies into named chunks via rollupOptions.manualChunks:
+ *   - Splits vendor dependencies into named chunks via build.rolldownOptions.output.codeSplitting.groups:
  *       vendor-react : react, react-dom, react-router, scheduler
  *       vendor-gis   : maplibre-gl, mapbox-gl-draw*, @mapbox/*, @turf/*, geojson-vt, vt-pbf
  *       vendor-charts: recharts, d3
@@ -35,8 +35,8 @@
  * KEY ELEMENTS:
  *   - default export: defineConfig(() => ({...}))
  *   - plugins: [react(), tailwindcss()]
- *   - build.rollupOptions.output.codeSplitting.groups: priority-pinned
- *     vendor-turf group + function-form manualChunks router (see below)
+ *   - build.rolldownOptions.output.codeSplitting.groups: priority-pinned
+ *     vendor-react/vendor-toast/vendor-turf/vendor-pdf groups + function-form manualChunks router (see below)
  *   - resolve.alias: { '@': ./src, react, react-dom }
  *
  * DEPENDENCIES:
@@ -91,9 +91,9 @@
  *   - Keep the `@` alias consistent with tsconfig paths (tsconfig.json).
  *   - Add new GIS-heavy dependencies to the vendor-geo condition if bundle
  *     splitting should keep them out of main.
- *   - Vite 6 uses rollupOptions.output.manualChunks (function form); the
- *     `advancedChunks` object form is Rolldown/Vite-7 era, not applicable here.
- *     Do not migrate without a Vite major bump.
+ *   - Vite 8 (Rolldown core) uses build.rolldownOptions.output.codeSplitting.groups
+ *     rather than the deprecated build.rollupOptions alias; keep the priority-pinned
+ *     groups above when updating chunk rules (see CHANGE NOTES).
   *   - 2026-09-14 Task-2 correction: repo is on Vite 8 (Rolldown core), where
   *     manualChunks(fn) is sugar for codeSplitting.groups[{name: fn}]; the
   *     Task-2 pin above uses codeSplitting.groups directly with priority.
@@ -239,7 +239,7 @@ export default defineConfig(() => {
       // maplibre-gl minified is ~1 MB by itself — unavoidable without upstream changes.
       // Raise the warning limit so only truly oversized app chunks surface.
       chunkSizeWarningLimit: 2500,
-      rollupOptions: {
+      rolldownOptions: {
         output: {
           // Task-2 perf: pin shared @turf/* leaves in vendor-turf (priority).
           // Without this, Rolldown absorbs helpers/meta/clone/projection — pulled
