@@ -99,6 +99,10 @@ export interface SolarReportHandlerDeps {
    * preserving the `{ success: false, error, code }` contract exactly.
    */
   errorHandler: (res: any, err: any) => void;
+  /** Optional reference date for unit tests / historical audit workflows only. */
+  asOfDate?: string | Date | number;
+  /** Optional historical replay flag for unit tests / historical audit workflows only. */
+  allowHistoricalReplay?: boolean;
 }
 
 /**
@@ -132,7 +136,21 @@ export function createSolarDossierHandler(
         battery,
         tariffClass,
         seed: typeof seed === 'number' ? seed : DEFAULT_SIMULATION_SEED,
+        asOfDate: deps.asOfDate,
+        allowHistoricalReplay: deps.allowHistoricalReplay,
       });
+
+      if (comparison.blocked === true) {
+        res.status(409).json({
+          status: 'stale_tariff_blocked',
+          blocked: true,
+          code: 'TARIFF_SCHEDULE_EXPIRED',
+          error: comparison.stalenessNotice,
+          stalenessNotice: comparison.stalenessNotice,
+          staleTariffWarnings: comparison.staleTariffWarnings,
+        });
+        return;
+      }
 
       const coctPlan = comparison.coctBranch.tariffPlan;
       const eskomPlan = comparison.eskomBranch.tariffPlan;

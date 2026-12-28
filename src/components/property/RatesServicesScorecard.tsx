@@ -73,6 +73,8 @@ import {
   type ParcelDetailRecord,
 } from '@/contexts/ParcelDetailContext';
 import { ANNEXURE6_FIXED_UTILITIES_VERIFIED } from '@/config/complianceFlags';
+import { getActiveCoctUtilityTariffConfig } from './coctUtilityTariffs';
+import { TariffStalenessBanner } from '@/components/ui/TariffStalenessBanner';
 import {
   SpatialComputationService,
   computeCoctRates,
@@ -141,6 +143,7 @@ export const RatesServicesScorecard: React.FC<RatesServicesScorecardProps> = ({
     };
   }, [parcel, selectedYear]);
 
+  const utilityTariffGuard = useMemo(() => getActiveCoctUtilityTariffConfig(), []);
   const pendingPdfOptions = { fallback: 'Pending PDF' } as const;
 
   const ratesFallbackPath = buildRatesCalculatorPath({
@@ -388,6 +391,22 @@ export const RatesServicesScorecard: React.FC<RatesServicesScorecardProps> = ({
           );
         })}
       </div>
+
+      {/* Utility Tariff Expiry Staleness Banner */}
+      {!utilitiesVerified && utilityTariffGuard.blocked && (
+        <TariffStalenessBanner
+          title="Utility Estimates Paused — Expired FY2024/25 Schedule"
+          notice={utilityTariffGuard.staleness.message}
+          entries={[
+            {
+              distributorLabel: 'City of Cape Town',
+              scheduleName: utilityTariffGuard.staleness.source,
+              effectiveTo: utilityTariffGuard.staleness.effectiveTo,
+            },
+          ]}
+          testId="utility-tariff-staleness-banner"
+        />
+      )}
 
       {/* Aggregate valuation band summary matrix info card */}
       <div className="bg-surface-900/80 border border-surface-800 rounded-2xl p-4 flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-4">

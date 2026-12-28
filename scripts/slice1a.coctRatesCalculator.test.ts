@@ -12,12 +12,17 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   SpatialComputationService,
+  COCT_POST_SAPOA_2026_27_FACTORS,
   computeCoctRates,
   checkValuationSanityZar,
   type CoctRatesCategory,
   type CoctWaterMeterSizeMm,
 } from '@/services/SpatialComputationService';
-import { COCT_ANNEXURE6_2026_27_METER_CHARGES } from '@/components/property/coctUtilityTariffs';
+import {
+  COCT_ANNEXURE6_2026_27_METER_CHARGES,
+  checkCoctUtilityTariffStaleness,
+  getActiveCoctUtilityTariffConfig,
+} from '@/components/property/coctUtilityTariffs';
 import {
   ANNEXURE6_FIXED_UTILITIES_VERIFIED,
   COCT_COMMERCIAL_CLEARANCE_APPROVED,
@@ -45,16 +50,34 @@ describe('Slice 1A CoCT Post-SAPOA Rates Calculator', () => {
     assert.strictEqual(res.totalMonthlyInclVatZar, res.monthlyRatesZar);
   });
 
-  it('TC-R2: removes R620k exemption when residential valuation exceeds R8,000,000 cap', () => {
+  it('TC-R2: retains mandatory R15,000 MPRA s17(1)(h) floor when residential valuation exceeds R8,000,000 cap', () => {
+    assert.strictEqual(COCT_POST_SAPOA_2026_27_FACTORS.residentialMpraFloorZar, 15_000);
+    assert.strictEqual(COCT_POST_SAPOA_2026_27_FACTORS.effectiveFrom, '2026-07-01');
+    assert.strictEqual(COCT_POST_SAPOA_2026_27_FACTORS.effectiveTo, '2027-06-30');
+    assert.ok(
+      COCT_POST_SAPOA_2026_27_FACTORS.sourceUrl.startsWith('https://www.capetown.gov.za/'),
+      'COCT_POST_SAPOA_2026_27_FACTORS must cite primary CoCT source URL'
+    );
+
+    const nineMillion = computeCoctRates({
+      marketValueZar: 9_000_000,
+      category: 'residential',
+    });
+    assert.strictEqual(nineMillion.exemptValueZar, 15_000);
+    assert.strictEqual(nineMillion.rebateCapExceeded, true);
+    assert.strictEqual(nineMillion.rateableValueZar, 8_985_000);
+    assert.strictEqual(nineMillion.annualRatesZar, 62_985);
+    assert.strictEqual(nineMillion.monthlyRatesZar, Math.round((8_985_000 * 0.00701) / 12));
+
     const res = computeCoctRates({
       marketValueZar: 8_500_000,
       category: 'residential',
     });
 
-    assert.strictEqual(res.exemptValueZar, 0);
+    assert.strictEqual(res.exemptValueZar, 15_000);
     assert.strictEqual(res.rebateCapExceeded, true);
-    assert.strictEqual(res.rateableValueZar, 8_500_000);
-    assert.strictEqual(res.monthlyRatesZar, Math.round((8_500_000 * 0.00701) / 12));
+    assert.strictEqual(res.rateableValueZar, 8_485_000);
+    assert.strictEqual(res.monthlyRatesZar, Math.round((8_485_000 * 0.00701) / 12));
 
     const boundary = computeCoctRates({
       marketValueZar: 8_000_000,
@@ -195,6 +218,31 @@ describe('Slice 1A CoCT Post-SAPOA Rates Calculator', () => {
       reason: null,
     });
     assert.throws(() => checkValuationSanityZar(-100), RangeError);
+  });
+
+  it('TC-R9: flags COCT_TARIFF_CONFIG (effectiveTo: 2025-06-30) as expired on 2026-12-28 and blocks silent utility estimates', () => {
+    const staleness = checkCoctUtilityTariffStaleness({ asOfDate: '2026-12-28T00:00:00Z' });
+    assert.strictEqual(staleness.severity, 'STALE_EXPIRED');
+    assert.strictEqual(staleness.isExpired, true);
+    assert.strictEqual(staleness.effectiveTo, '2025-06-30');
+    assert.ok(staleness.message.includes('2025-06-30'));
+
+    const blocked = getActiveCoctUtilityTariffConfig({ asOfDate: '2026-12-28T00:00:00Z' });
+    assert.strictEqual(blocked.blocked, true);
+    assert.strictEqual(blocked.config, null);
+    assert.strictEqual(blocked.staleness.effectiveTo, '2025-06-30');
+
+    const replay = getActiveCoctUtilityTariffConfig({
+      asOfDate: '2026-12-28T00:00:00Z',
+      allowHistoricalReplay: true,
+    });
+    assert.strictEqual(replay.blocked, false);
+    assert.ok(replay.config !== null);
+
+    const historical = getActiveCoctUtilityTariffConfig({ asOfDate: '2025-01-15T00:00:00Z' });
+    assert.strictEqual(historical.blocked, false);
+    assert.strictEqual(historical.staleness.severity, 'FRESH');
+    assert.ok(historical.config !== null);
   });
 });
 

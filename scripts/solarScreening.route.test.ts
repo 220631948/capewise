@@ -40,7 +40,29 @@ describe('Solar Screening Metrics Cache & GET /api/solar/screening', () => {
     clearScreeningMetricsCache();
   });
 
-  test('computes and caches Cape Town suburb metrics offline without live PVGIS calls', async () => {
+  test('blocks expired FY2024/25 tariffs by default on 2026-12-28 with zero silent ROI figures', async () => {
+    const blocked = await getCachedScreeningMetrics({ asOfDate: '2026-12-28T00:00:00Z' });
+    assert.equal(blocked.status, 'stale_tariff_blocked');
+    assert.equal(blocked.tariffStatus, 'STALE_EXPIRED');
+    assert.equal(blocked.metrics.length, 0);
+    assert.equal(blocked.suburbCount, 0);
+    assert.ok(blocked.staleTariffWarning);
+    assert.equal(blocked.staleTariffWarning.effectiveTo, '2025-06-30');
+
+    const { res, captured } = createMockRes();
+    await handleGetScreeningMetricsRequest(
+      { query: {} } as unknown as Request,
+      res,
+      { asOfDate: '2026-12-28T00:00:00Z' }
+    );
+    assert.equal(captured.status, 200);
+    assert.equal(captured.body.status, 'stale_tariff_blocked');
+    assert.equal(captured.body.tariffStatus, 'STALE_EXPIRED');
+    assert.deepEqual(captured.body.metrics, []);
+    assert.equal(captured.body.staleTariffWarning.effectiveTo, '2025-06-30');
+  });
+
+  test('computes and caches Cape Town suburb metrics offline without live PVGIS calls (historical replay)', async () => {
     const originalFetch = globalThis.fetch;
     let fetchCalls = 0;
     globalThis.fetch = (async () => {
@@ -49,8 +71,9 @@ describe('Solar Screening Metrics Cache & GET /api/solar/screening', () => {
     }) as typeof fetch;
 
     try {
-      const first = await getCachedScreeningMetrics();
+      const first = await getCachedScreeningMetrics({ asOfDate: '2025-01-15T00:00:00Z' });
       assert.equal(fetchCalls, 0, 'Must make zero live PVGIS HTTP calls');
+      assert.equal(first.status, 'ok');
       assert.ok(first.suburbCount >= 8, 'Expected at least 8 Cape Town suburbs');
       assert.equal(first.metrics.length, first.suburbCount * 4, 'Expected 4 metrics per suburb');
 
@@ -64,7 +87,10 @@ describe('Solar Screening Metrics Cache & GET /api/solar/screening', () => {
       assert.ok(stellenbosch, 'Stellenbosch suburbId must be normalized without leading whitespace');
       assert.equal(stellenbosch.suburbId, 'stellenbosch');
 
-      const second = await getCachedScreeningMetrics({ metric: 'payback' });
+      const second = await getCachedScreeningMetrics({
+        metric: 'payback',
+        asOfDate: '2025-01-15T00:00:00Z',
+      });
       assert.equal(second.generatedAt, first.generatedAt, 'Subsequent reads must hit in-memory cache');
       assert.equal(second.metrics.length, first.suburbCount);
       assert.ok(second.metrics.every((m) => m.metric === 'payback'));
@@ -73,15 +99,23 @@ describe('Solar Screening Metrics Cache & GET /api/solar/screening', () => {
     }
   });
 
-  test('GET /api/solar/screening returns 200 with metrics and validates ?metric query', async () => {
+  test('GET /api/solar/screening returns 200 with metrics and validates ?metric query (historical replay)', async () => {
     const { res, captured } = createMockRes();
-    await handleGetScreeningMetricsRequest({ query: {} } as unknown as Request, res);
+    await handleGetScreeningMetricsRequest(
+      { query: {} } as unknown as Request,
+      res,
+      { asOfDate: '2025-01-15T00:00:00Z' }
+    );
     assert.equal(captured.status, 200);
     assert.equal(captured.body.status, 'ok');
     assert.ok(Array.isArray(captured.body.metrics) && captured.body.metrics.length >= 32);
 
     const filtered = createMockRes();
-    await handleGetScreeningMetricsRequest({ query: { metric: 'co2' } } as unknown as Request, filtered.res);
+    await handleGetScreeningMetricsRequest(
+      { query: { metric: 'co2' } } as unknown as Request,
+      filtered.res,
+      { asOfDate: '2025-01-15T00:00:00Z' }
+    );
     assert.equal(filtered.captured.status, 200);
     assert.ok(filtered.captured.body.metrics.every((m: any) => m.metric === 'co2'));
 

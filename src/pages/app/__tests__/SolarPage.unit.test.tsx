@@ -192,6 +192,55 @@ describe('SolarPage & Live Solar Tabs', () => {
     );
   });
 
+  it('renders explicit staleness banner in ScreenTab when /api/solar/screening blocks expired FY2024/25 tariffs', async () => {
+    const staleFetch: typeof fetch = (async (input: RequestInfo | URL) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url.includes('/api/solar/screening')) {
+        return new Response(
+          JSON.stringify({
+            status: 'stale_tariff_blocked',
+            tariffStatus: 'STALE_EXPIRED',
+            staleTariffWarning: {
+              tariffPlanId: 'coct-residential-home-user-2024-2025',
+              distributor: 'CITY_OF_CAPE_TOWN',
+              effectiveFrom: '2024-07-01',
+              effectiveTo: '2025-06-30',
+              severity: 'STALE_EXPIRED',
+              daysUntilExpiry: -546,
+              message: 'City of Cape Town tariff expired on 2025-06-30.',
+            },
+            stalenessNotice:
+              'Solar screening ROI and payback estimates are paused pending FY2026/27 NERSA and City of Cape Town verification.',
+            tileVersion: '2026-11-12-v1',
+            generatedAt: '2026-12-28T00:00:00.000Z',
+            suburbCount: 0,
+            metrics: [],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      return new Response(JSON.stringify({ sites: [] }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }) as typeof fetch;
+
+    await withSolarDom(
+      staleFetch,
+      async () => {
+        const { SolarPage } = await import('@/pages/app/SolarPage');
+        return React.createElement(SolarPage);
+      },
+      async ({ container }) => {
+        const banner = container.querySelector('[data-testid="solar-screening-staleness-banner"]');
+        assert.ok(banner, 'ScreenTab must render staleness banner when tariffs are expired');
+        const bannerText = banner.textContent ?? '';
+        assert.ok(bannerText.includes('2025-06-30'), 'Banner must cite CoCT expiry date 2025-06-30');
+        assert.ok(bannerText.includes('FY2026/27'), 'Banner must reference FY2026/27 verification');
+      }
+    );
+  });
+
   it('loads tenant-scoped SitesTab without DEMO_SOLAR_SITE, PBI-046, or unwired Save Polygon stub', async () => {
     await withSolarDom(
       LIVE_SCREENING_FETCH,

@@ -52,7 +52,7 @@
  * ============================================================
  */
 
-import type { TwoBranchComparisonResult } from './solarDispatch';
+import type { TwoBranchActiveComparisonResult } from './solarDispatch';
 import type { SolarFinancingMetrics } from './solarFinancing';
 import type { ReportSealRecord } from '../services/reports/types';
 
@@ -112,7 +112,7 @@ export interface SolarPermissionsChecklist {
 export interface SolarScreeningDossier {
   dossierId: string;
   manifest: SolarEvidenceManifest;
-  twoBranchComparison: TwoBranchComparisonResult;
+  twoBranchComparison: TwoBranchActiveComparisonResult;
   financingMetrics: SolarFinancingMetrics;
   permissionsChecklist: SolarPermissionsChecklist;
   sealRecord?: ReportSealRecord;

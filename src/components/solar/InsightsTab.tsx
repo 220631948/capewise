@@ -32,7 +32,7 @@
  * ============================================================
  */
 
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import {
   Zap,
   FileText,
@@ -58,11 +58,22 @@ import {
   TabsContent,
 } from '@/components/ui';
 import { ProvenanceBadge } from '@/components/ui/SourceBadge';
+import {
+  TariffStalenessBanner,
+  type TariffStalenessBannerEntry,
+} from '@/components/ui/TariffStalenessBanner';
 import { COMMERCIAL_CHECKOUT_EVENT } from '@/layouts/useCommercialCheckoutRouting';
 import { resolveApiUrl } from '@/utils/apiConfig';
 import { auth } from '@/lib/firebase';
-import type { TwoBranchComparisonResult } from '@/types/solarDispatch';
+import {
+  isStaleTariffComparisonResult,
+  type TwoBranchActiveComparisonResult,
+  type TwoBranchComparisonResult,
+  type TwoBranchStaleTariffWarningRef,
+} from '@/types/solarDispatch';
 import type { FinancingSensitivityAnalysis } from '@/types/solarFinancing';
+import { checkTariffStaleness } from '@/services/solar/tariffStalenessMonitor';
+import { getTariffPlanById } from '@/services/solar/tariffPlanStore';
 
 type Distributor = 'coct' | 'eskom' | 'both';
 
@@ -76,10 +87,37 @@ interface AssessmentConfig {
 
 interface AssessmentResultState {
   siteId: string;
-  comparison: TwoBranchComparisonResult;
+  comparison: TwoBranchActiveComparisonResult;
   coctFinancing: FinancingSensitivityAnalysis;
   eskomFinancing: FinancingSensitivityAnalysis;
   estimatedCapexZar: number;
+}
+
+interface StaleTariffBlockState {
+  warnings: TwoBranchStaleTariffWarningRef[];
+  notice: string;
+}
+
+function mapStalenessWarningsToBannerEntries(
+  warnings: TwoBranchStaleTariffWarningRef[]
+): TariffStalenessBannerEntry[] {
+  const seen = new Set<string>();
+  const entries: TariffStalenessBannerEntry[] = [];
+  for (const warning of warnings) {
+    const plan = getTariffPlanById(warning.tariffPlanId);
+    const scheduleName = plan?.tariffName ?? warning.tariffPlanId;
+    const distributorLabel =
+      warning.distributor === 'CITY_OF_CAPE_TOWN' ? 'City of Cape Town' : 'Eskom Direct';
+    const key = `${distributorLabel}-${warning.effectiveTo}-${scheduleName}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    entries.push({
+      distributorLabel,
+      scheduleName,
+      effectiveTo: warning.effectiveTo,
+    });
+  }
+  return entries;
 }
 
 function estimateSystemCapexZar(systemKwp: number, batteryKwh: number): number {
@@ -121,7 +159,12 @@ export const InsightsTab: React.FC = () => {
   const [assessmentId, setAssessmentId] = useState<string | null>(null);
   const [stageProgress, setStageProgress] = useState<string>('');
   const [assessmentError, setAssessmentError] = useState<string | null>(null);
+  const [staleTariffBlock, setStaleTariffBlock] = useState<StaleTariffBlockState | null>(null);
   const [assessmentResult, setAssessmentResult] = useState<AssessmentResultState | null>(null);
+  const activeExpiredTariffWarnings = useMemo(
+    () => checkTariffStaleness(Date.now()).filter((w) => w.severity === 'STALE_EXPIRED'),
+    []
+  );
   const [activeSubTab, setActiveSubTab] = useState<'results' | 'reports'>('results');
   const [downloadingFormat, setDownloadingFormat] = useState<'plain' | 'sealed' | null>(null);
   const [downloadError, setDownloadError] = useState<string | null>(null);
@@ -208,6 +251,7 @@ export const InsightsTab: React.FC = () => {
   const handleRunAssessment = async () => {
     setRunning(true);
     setAssessmentError(null);
+    setStaleTariffBlock(null);
     setDownloadError(null);
     const runId = `assessment_${crypto.randomUUID().slice(0, 8)}`;
     setAssessmentId(runId);
@@ -223,11 +267,42 @@ export const InsightsTab: React.FC = () => {
         body: JSON.stringify(simPayload),
       });
       const dispatchData = await dispatchRes.json().catch(() => ({}));
+      if (
+        dispatchData?.blocked === true ||
+        dispatchData?.status === 'STALE_TARIFF_BLOCKED' ||
+        dispatchData?.code === 'TARIFF_SCHEDULE_EXPIRED'
+      ) {
+        const warnings = Array.isArray(dispatchData?.staleTariffWarnings)
+          ? (dispatchData.staleTariffWarnings as TwoBranchStaleTariffWarningRef[])
+          : checkTariffStaleness(Date.now()).filter((w) => w.severity === 'STALE_EXPIRED');
+        setAssessmentResult(null);
+        setStaleTariffBlock({
+          warnings,
+          notice:
+            typeof dispatchData?.stalenessNotice === 'string'
+              ? dispatchData.stalenessNotice
+              : typeof dispatchData?.error === 'string'
+                ? dispatchData.error
+                : 'Solar comparison is paused because FY2024/25 electricity tariff schedules have expired. Numeric outputs are paused pending FY2026/27 NERSA and City of Cape Town verification.',
+        });
+        setStageProgress('Paused — expired tariff schedule');
+        return;
+      }
+
       if (!dispatchRes.ok) {
         throw new Error(dispatchData?.error || `Dispatch simulation failed (HTTP ${dispatchRes.status}).`);
       }
 
       const comparison = dispatchData as TwoBranchComparisonResult;
+      if (isStaleTariffComparisonResult(comparison)) {
+        setAssessmentResult(null);
+        setStaleTariffBlock({
+          warnings: comparison.staleTariffWarnings,
+          notice: comparison.stalenessNotice,
+        });
+        setStageProgress('Paused — expired tariff schedule');
+        return;
+      }
       const estimatedCapexZar = estimateSystemCapexZar(config.systemKwp, config.batteryKwh);
 
       setStageProgress('Calculating 20-year NPV, IRR, and payback sensitivity…');
@@ -484,6 +559,21 @@ export const InsightsTab: React.FC = () => {
           </div>
         </CardContent>
       </Card>
+
+      {/* Expired Tariff Staleness Banner */}
+      {(staleTariffBlock || (!assessmentResult && activeExpiredTariffWarnings.length > 0)) && (
+        <TariffStalenessBanner
+          title="Solar Feasibility Paused — Expired FY2024/25 Tariff Schedules"
+          notice={
+            staleTariffBlock?.notice ??
+            'FY2024/25 City of Cape Town and Eskom electricity tariff schedules have expired. Numeric outputs are paused pending FY2026/27 NERSA and City of Cape Town verification.'
+          }
+          entries={mapStalenessWarningsToBannerEntries(
+            staleTariffBlock?.warnings ?? activeExpiredTariffWarnings
+          )}
+          testId="solar-insights-staleness-banner"
+        />
+      )}
 
       {/* Assessment Error */}
       {assessmentError && (

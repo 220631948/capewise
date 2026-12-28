@@ -6878,6 +6878,14 @@ async function startServer() {
         seed: typeof seed === 'number' ? seed : 42,
       });
 
+      if (result.blocked === true) {
+        return res.status(409).json({
+          ...result,
+          code: 'TARIFF_SCHEDULE_EXPIRED',
+          error: result.stalenessNotice,
+        });
+      }
+
       res.json(result);
     } catch (err) {
       planningError(res, err);

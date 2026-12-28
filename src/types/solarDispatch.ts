@@ -161,7 +161,19 @@ export interface RunDispatchSimulationInput {
   seed?: number;
 }
 
-export interface TwoBranchComparisonResult {
+export interface TwoBranchStaleTariffWarningRef {
+  tariffPlanId: string;
+  distributor: DistributorBranch;
+  effectiveFrom: string;
+  effectiveTo: string;
+  severity: 'FRESH' | 'STALE_SOON' | 'STALE_EXPIRED';
+  daysUntilExpiry: number | null;
+  message: string;
+}
+
+export interface TwoBranchActiveComparisonResult {
+  status?: 'OK';
+  blocked?: false;
   siteId: string;
   assessmentTimestamp: string;
   simulationIntervalCount: number;
@@ -179,4 +191,31 @@ export interface TwoBranchComparisonResult {
   provenance: 'MODELLED';
   seed: number;
   computeDurationMs: number;
+  staleTariffWarnings?: TwoBranchStaleTariffWarningRef[];
+}
+
+export interface TwoBranchStaleTariffResult {
+  status: 'STALE_TARIFF_BLOCKED';
+  blocked: true;
+  siteId: string;
+  assessmentTimestamp: string;
+  simulationIntervalCount: number;
+  coctBranch: null;
+  eskomBranch: null;
+  applicableDistributor: null;
+  provenance: 'UNAVAILABLE';
+  seed: number;
+  computeDurationMs: number;
+  staleTariffWarnings: TwoBranchStaleTariffWarningRef[];
+  stalenessNotice: string;
+}
+
+export type TwoBranchComparisonResult =
+  | TwoBranchActiveComparisonResult
+  | TwoBranchStaleTariffResult;
+
+export function isStaleTariffComparisonResult(
+  result: TwoBranchComparisonResult
+): result is TwoBranchStaleTariffResult {
+  return result.blocked === true;
 }

@@ -191,7 +191,12 @@ export const COCT_POST_SAPOA_2026_27_FACTORS = {
   residential: 0.007010,
   commercial: 0.016910,
   residentialExemptionZar: 620_000,
+  residentialMpraFloorZar: 15_000,
   residentialExemptionCapZar: 8_000_000,
+  effectiveFrom: '2026-07-01',
+  effectiveTo: '2027-06-30',
+  sourceUrl:
+    'https://www.capetown.gov.za/media-and-news/city-expands-rates-relief-to-shield-households-from-court-ruling-impact/',
 } as const;
 
 /**
@@ -1131,10 +1136,11 @@ export function computeCoctRates(input: ComputeCoctRatesInput): ComputeCoctRates
   const rebateCapExceeded =
     isResidential &&
     marketValueZar > COCT_POST_SAPOA_2026_27_FACTORS.residentialExemptionCapZar;
-  const exemptValueZar =
-    isResidential && !rebateCapExceeded
-      ? Math.min(marketValueZar, COCT_POST_SAPOA_2026_27_FACTORS.residentialExemptionZar)
-      : 0;
+  const exemptValueZar = isResidential
+    ? rebateCapExceeded
+      ? COCT_POST_SAPOA_2026_27_FACTORS.residentialMpraFloorZar
+      : Math.min(marketValueZar, COCT_POST_SAPOA_2026_27_FACTORS.residentialExemptionZar)
+    : 0;
   const rateableValueZar = Math.max(0, marketValueZar - exemptValueZar);
   const rateFactor = isResidential
     ? COCT_POST_SAPOA_2026_27_FACTORS.residential

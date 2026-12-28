@@ -379,7 +379,11 @@ describe('Shared PDF Branding Adapter', () => {
       intervals,
       pv: { systemCapacityKwp: 10, derateFactor: 0.85 },
       seed: 42,
+      asOfDate: '2025-01-15T00:00:00Z',
     });
+    if (comparison.blocked === true) {
+      throw new Error('Expected active comparison for historical asOfDate');
+    }
     const financing = SolarFinancingEngine.calculateFinancingMetrics({
       systemCapexZar: 180_000,
       year1SavingsZar: Math.max(0, comparison.coctBranch.causalSummary.totalSavingsZar),

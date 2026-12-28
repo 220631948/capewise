@@ -180,7 +180,7 @@ function normalizeSnapshotItem(
   const category: CoctRatesCategory = isValidCategory(obj.category) ? obj.category : 'residential';
   const meterCandidate = Number(obj.meterSizeMm);
   const meterSizeMm = (
-    [15, 20, 25, 40, 50, 80, 100, 150].includes(meterCandidate) ? meterCandidate : 15
+    (VALID_RATES_METER_SIZES_MM as readonly number[]).includes(meterCandidate) ? meterCandidate : 15
   ) as CoctWaterMeterSizeMm;
   const annualRatesZar = Number.isFinite(Number(obj.annualRatesZar))
     ? Number(obj.annualRatesZar)
@@ -1274,8 +1274,9 @@ export const RatesCalculatorPanel: React.FC<RatesCalculatorPanelProps> = ({
             >
               <Info className="h-4 w-4 shrink-0 mt-0.5" />
               <span>
-                Residential exemption of R 620,000 applies only to properties valued at R 8,000,000 or
-                below; properties above the statutory cap are rated on full market value.
+                The discretionary R 605,000 residential relief (part of the R 620,000 exemption)
+                applies only to properties valued at R 8,000,000 or below. Properties above
+                R 8,000,000 retain the mandatory R 15,000 statutory exclusion under MPRA Section 17(1)(h).
               </span>
             </div>
           )}

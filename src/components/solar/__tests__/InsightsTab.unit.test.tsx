@@ -133,6 +133,7 @@ describe('InsightsTab', () => {
           intervals: sampleIntervals,
           pv: body.pv,
           battery: body.battery,
+          asOfDate: '2025-01-15T00:00:00Z',
         });
         return new Response(JSON.stringify(result), {
           status: 200,
@@ -260,6 +261,66 @@ describe('InsightsTab', () => {
         dispatchedEvents,
         [{ feature: 'solar_sealed_report' }],
         'Clicking Upgrade for Sealed Report must dispatch COMMERCIAL_CHECKOUT_EVENT with solar_sealed_report'
+      );
+    });
+  });
+
+  it('displays explicit staleness banner citing 2025-06-30 and 2025-03-31 when FY2024/25 tariffs are blocked on 2026-12-28', async () => {
+    const calledUrls: string[] = [];
+    const sampleIntervals = TwoBranchComparisonService.generateSyntheticAnnualSeries().slice(0, 24);
+
+    const mockFetch: typeof fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      calledUrls.push(url);
+      const body = init?.body ? JSON.parse(String(init.body)) : {};
+
+      if (url.includes('/api/solar/dispatch/compare')) {
+        const result = TwoBranchComparisonService.compareBranches({
+          siteId: body.siteId,
+          intervals: sampleIntervals,
+          pv: body.pv,
+          battery: body.battery,
+          asOfDate: '2026-12-28T00:00:00Z',
+        });
+        return new Response(
+          JSON.stringify({
+            ...result,
+            code: 'TARIFF_SCHEDULE_EXPIRED',
+          }),
+          { status: 409, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+
+      return new Response(JSON.stringify({ error: 'Not found' }), { status: 404 });
+    }) as typeof fetch;
+
+    await withInsightsDom(mockFetch, async ({ dom, container }) => {
+      const runButton = Array.from(container.querySelectorAll('button')).find((b) =>
+        b.textContent?.includes('Run Assessment')
+      );
+      assert.ok(runButton, 'Run Assessment button must render');
+
+      await act(async () => {
+        runButton.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true }));
+      });
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 30));
+      });
+
+      assert.equal(
+        calledUrls.filter((u) => u.includes('/api/solar/financing/calculate')).length,
+        0,
+        'Blocked stale tariffs must NOT invoke financing calculations'
+      );
+
+      const banner = container.querySelector('[data-testid="solar-insights-staleness-banner"]');
+      assert.ok(banner, 'Staleness banner must render when tariffs are expired');
+      const bannerText = banner.textContent ?? '';
+      assert.ok(bannerText.includes('2025-06-30'), 'Banner must cite CoCT expiry date 2025-06-30');
+      assert.ok(bannerText.includes('2025-03-31'), 'Banner must cite Eskom expiry date 2025-03-31');
+      assert.ok(
+        bannerText.includes('FY2026/27') && bannerText.includes('NERSA'),
+        'Banner must state outputs are paused pending FY2026/27 NERSA verification'
       );
     });
   });

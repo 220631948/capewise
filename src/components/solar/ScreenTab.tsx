@@ -24,8 +24,13 @@ import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { Sun, Zap, CloudSun, Droplets, AlertCircle, RefreshCw, MapPin } from 'lucide-react';
 import { Card, Badge, Button, CardTitle } from '@/components/ui';
 import { ProvenanceBadge, type ProvenanceStatus } from '@/components/ui/SourceBadge';
+import {
+  TariffStalenessBanner,
+  type TariffStalenessBannerEntry,
+} from '@/components/ui/TariffStalenessBanner';
 import { resolveApiUrl } from '@/utils/apiConfig';
 import { auth } from '@/lib/firebase';
+import type { TariffStalenessWarning } from '@/types/solarReport';
 
 export type ScreeningMetric = 'roi' | 'capacity' | 'payback' | 'co2';
 
@@ -164,10 +169,15 @@ export const ScreenTab: React.FC = () => {
   const [allMetrics, setAllMetrics] = useState<SuburbScreeningMetric[]>([]);
   const [tileVersion, setTileVersion] = useState<string | null>(null);
   const [selectedSuburbId, setSelectedSuburbId] = useState<string | null>(null);
+  const [staleTariffState, setStaleTariffState] = useState<{
+    warning: TariffStalenessWarning | null;
+    notice: string;
+  } | null>(null);
 
   const loadScreeningMetrics = useCallback(async (signal?: AbortSignal) => {
     setTileLoading(true);
     setError(null);
+    setStaleTariffState(null);
     try {
       const headers: Record<string, string> = {};
       const idToken = await auth.currentUser?.getIdToken().catch(() => null);
@@ -182,6 +192,19 @@ export const ScreenTab: React.FC = () => {
       const payload = await response.json().catch(() => ({}));
       if (!response.ok) {
         throw new Error(payload?.error || `Failed to load solar screening data (HTTP ${response.status}).`);
+      }
+
+      if (payload?.status === 'stale_tariff_blocked' || payload?.tariffStatus === 'STALE_EXPIRED') {
+        setAllMetrics([]);
+        setTileVersion(typeof payload?.tileVersion === 'string' ? payload.tileVersion : null);
+        setStaleTariffState({
+          warning: (payload?.staleTariffWarning as TariffStalenessWarning | null) ?? null,
+          notice:
+            typeof payload?.stalenessNotice === 'string'
+              ? payload.stalenessNotice
+              : 'Numeric solar screening outputs are paused pending FY2026/27 NERSA and City of Cape Town tariff verification.',
+        });
+        return;
       }
 
       const rows = Array.isArray(payload?.metrics) ? (payload.metrics as SuburbScreeningMetric[]) : [];
@@ -282,6 +305,37 @@ export const ScreenTab: React.FC = () => {
               <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
               Retry
             </Button>
+          </div>
+        ) : staleTariffState ? (
+          <div className="p-6 flex flex-col items-center justify-center min-h-[340px] bg-surface-50">
+            <div className="w-full max-w-xl space-y-3">
+              <TariffStalenessBanner
+                title="Solar Screening Paused — Expired FY2024/25 Tariff Schedule"
+                notice={staleTariffState.notice}
+                entries={(() => {
+                  const entries: TariffStalenessBannerEntry[] = staleTariffState.warning
+                    ? [
+                        {
+                          distributorLabel:
+                            staleTariffState.warning.distributor === 'CITY_OF_CAPE_TOWN'
+                              ? 'City of Cape Town'
+                              : 'Eskom Direct',
+                          scheduleName: staleTariffState.warning.tariffPlanId,
+                          effectiveTo: staleTariffState.warning.effectiveTo,
+                        },
+                      ]
+                    : [
+                        {
+                          distributorLabel: 'City of Cape Town',
+                          scheduleName: 'City of Cape Town Home User (FY 2024/2025)',
+                          effectiveTo: '2025-06-30',
+                        },
+                      ];
+                  return entries;
+                })()}
+                testId="solar-screening-staleness-banner"
+              />
+            </div>
           </div>
         ) : activeMetricRows.length === 0 ? (
           <div className="p-8 flex flex-col items-center justify-center text-center gap-2 min-h-[340px] bg-surface-50">

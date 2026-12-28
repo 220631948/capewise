@@ -38,7 +38,12 @@ import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import type express from 'express';
 import { fetchPvgisTmy, type TmyDataset } from './pvgisAdapter';
-import { TARIFF_PLANS_REGISTRY } from './tariffPlanStore';
+import {
+  ExpiredTariffScheduleError,
+  getDefaultPlanForBranch,
+} from './tariffPlanStore';
+import type { TariffPlan } from '../../types/solarDispatch';
+import type { TariffStalenessWarning } from '../../types/solarReport';
 import { resolveSolarProviderKey } from './solarProviderKey';
 import { safeErrorMessage } from '../../server/http/sendSafeError.ts';
 
@@ -66,6 +71,10 @@ export interface ScreeningTileProps {
 }
 
 export interface ScreeningMetricsSnapshot {
+  status: 'ok' | 'stale_tariff_blocked';
+  tariffStatus: 'ACTIVE' | 'STALE_EXPIRED';
+  staleTariffWarning: TariffStalenessWarning | null;
+  stalenessNotice?: string;
   metrics: SuburbSolarMetric[];
   tileVersion: string;
   generatedAt: string;
@@ -91,10 +100,40 @@ const CAPE_TOWN_SUBURB_CENTROIDS: readonly SuburbCentroidEntry[] = [
   { suburbId: 'stellenbosch', suburbName: 'Stellenbosch', centroid: [18.8602, -33.9361], estimatedRoofAreaM2: 11000, referenceStation: { lat: -34.0757, lon: 18.8433 } },
 ] as const;
 
-const ACTIVE_TARIFF = TARIFF_PLANS_REGISTRY['coct-residential-home-user-2024-2025'];
 const TILE_VERSION = '2026-11-12-v1';
 
 let cachedScreeningSnapshot: ScreeningMetricsSnapshot | null = null;
+
+function resolveActiveScreeningTariff(options?: {
+  asOfDate?: string | Date | number;
+  allowHistoricalReplay?: boolean;
+}): { plan: TariffPlan; warning: null } | { plan: null; warning: TariffStalenessWarning } {
+  try {
+    const plan = getDefaultPlanForBranch('CITY_OF_CAPE_TOWN', 'RESIDENTIAL', {
+      asOfDate: options?.asOfDate,
+      allowHistoricalReplay: options?.allowHistoricalReplay ?? false,
+    });
+    return { plan, warning: null };
+  } catch (err) {
+    if (err instanceof ExpiredTariffScheduleError) {
+      return { plan: null, warning: err.staleness };
+    }
+    throw err;
+  }
+}
+
+function buildStaleScreeningSnapshot(warning: TariffStalenessWarning): ScreeningMetricsSnapshot {
+  return {
+    status: 'stale_tariff_blocked',
+    tariffStatus: 'STALE_EXPIRED',
+    staleTariffWarning: warning,
+    stalenessNotice: `Solar screening ROI and payback estimates are paused because ${warning.tariffPlanId} expired on ${warning.effectiveTo}. Numeric outputs are paused pending FY2026/27 NERSA and City of Cape Town verification.`,
+    metrics: [],
+    tileVersion: TILE_VERSION,
+    generatedAt: new Date().toISOString(),
+    suburbCount: 0,
+  };
+}
 
 function resolveFixturesDir(): string | undefined {
   const cwdFixtures = resolve(process.cwd(), 'fixtures/pvgis');
@@ -117,11 +156,12 @@ function orientationFactor(azimuthDegrees: number): number {
  */
 function computeSuburbOpportunityScore(
   suburb: SuburbCentroidEntry,
-  tmy: TmyDataset
+  tmy: TmyDataset,
+  activeTariff: TariffPlan
 ): SuburbSolarMetric[] {
   const roofAreaM2 = suburb.estimatedRoofAreaM2;
   const annualGhKwhM2 = tmy.annualGhKwhM2;
-  const activeRateZarPerKwh = ACTIVE_TARIFF.flatEnergyRateZarPerKwh ?? 3.42;
+  const activeRateZarPerKwh = activeTariff.flatEnergyRateZarPerKwh ?? 3.42;
 
   // Orientation factor using assumed default azimuth (North = 0°, optimal for Southern Hemisphere)
   const orientation = orientationFactor(0);
@@ -224,7 +264,10 @@ async function fetchSuburbTmy(
   }
 }
 
-async function computeAllSuburbMetrics(options: { offlineOnly: boolean }): Promise<{
+async function computeAllSuburbMetrics(options: {
+  offlineOnly: boolean;
+  activeTariff: TariffPlan;
+}): Promise<{
   metrics: SuburbSolarMetric[];
   pvgisCalls: number;
   pvgisCacheHits: number;
@@ -239,7 +282,7 @@ async function computeAllSuburbMetrics(options: { offlineOnly: boolean }): Promi
 
     if (tmy) {
       pvgisCacheHits++;
-      metrics.push(...computeSuburbOpportunityScore(suburb, tmy));
+      metrics.push(...computeSuburbOpportunityScore(suburb, tmy, options.activeTariff));
     } else {
       // PVGIS unavailable — emit Unavailable metrics
       const unavailableMetrics = (['roi', 'capacity', 'payback', 'co2'] as const).map(
@@ -266,7 +309,14 @@ async function computeAllSuburbMetrics(options: { offlineOnly: boolean }): Promi
  * Main batch entry point. Generates screening metrics for all Cape Town suburbs
  * and populates the in-memory cache until PMTiles serialization is complete.
  */
-export async function generateScreeningTiles(options?: { offlineOnly?: boolean }): Promise<{
+export async function generateScreeningTiles(options?: {
+  offlineOnly?: boolean;
+  asOfDate?: string | Date | number;
+  allowHistoricalReplay?: boolean;
+}): Promise<{
+  status: 'ok' | 'stale_tariff_blocked';
+  tariffStatus: 'ACTIVE' | 'STALE_EXPIRED';
+  staleTariffWarning: TariffStalenessWarning | null;
   suburbCount: number;
   tileCount: number;
   generationDurationMs: number;
@@ -274,11 +324,34 @@ export async function generateScreeningTiles(options?: { offlineOnly?: boolean }
   outputPath: string;
 }> {
   const startTime = Date.now();
+  const tariffCheck = resolveActiveScreeningTariff({
+    asOfDate: options?.asOfDate,
+    allowHistoricalReplay: options?.allowHistoricalReplay,
+  });
+
+  if (!tariffCheck.plan) {
+    cachedScreeningSnapshot = buildStaleScreeningSnapshot(tariffCheck.warning);
+    return {
+      status: 'stale_tariff_blocked',
+      tariffStatus: 'STALE_EXPIRED',
+      staleTariffWarning: tariffCheck.warning,
+      suburbCount: 0,
+      tileCount: 0,
+      generationDurationMs: Date.now() - startTime,
+      pvgisCacheHitRate: 0,
+      outputPath: '',
+    };
+  }
+
   const { metrics, pvgisCalls, pvgisCacheHits } = await computeAllSuburbMetrics({
     offlineOnly: options?.offlineOnly ?? false,
+    activeTariff: tariffCheck.plan,
   });
 
   cachedScreeningSnapshot = {
+    status: 'ok',
+    tariffStatus: 'ACTIVE',
+    staleTariffWarning: null,
     metrics,
     tileVersion: TILE_VERSION,
     generatedAt: new Date().toISOString(),
@@ -298,6 +371,9 @@ export async function generateScreeningTiles(options?: { offlineOnly?: boolean }
   });
 
   return {
+    status: 'ok',
+    tariffStatus: 'ACTIVE',
+    staleTariffWarning: null,
     suburbCount: CAPE_TOWN_SUBURB_CENTROIDS.length,
     tileCount,
     generationDurationMs,
@@ -309,13 +385,32 @@ export async function generateScreeningTiles(options?: { offlineOnly?: boolean }
 /**
  * Returns pre-computed screening metrics from the in-memory cache, computing
  * them once from offline PVGIS fixtures on first read (zero live PVGIS traffic).
+ * Blocks expired FY2024/25 tariff schedules by default unless allowHistoricalReplay
+ * or a historical asOfDate is explicitly supplied for tests/audit.
  */
 export async function getCachedScreeningMetrics(options?: {
   metric?: ScreeningMetricType;
+  asOfDate?: string | Date | number;
+  allowHistoricalReplay?: boolean;
 }): Promise<ScreeningMetricsSnapshot> {
-  if (!cachedScreeningSnapshot) {
-    const { metrics } = await computeAllSuburbMetrics({ offlineOnly: true });
+  const tariffCheck = resolveActiveScreeningTariff({
+    asOfDate: options?.asOfDate,
+    allowHistoricalReplay: options?.allowHistoricalReplay,
+  });
+
+  if (!tariffCheck.plan) {
+    return buildStaleScreeningSnapshot(tariffCheck.warning);
+  }
+
+  if (!cachedScreeningSnapshot || cachedScreeningSnapshot.status !== 'ok') {
+    const { metrics } = await computeAllSuburbMetrics({
+      offlineOnly: true,
+      activeTariff: tariffCheck.plan,
+    });
     cachedScreeningSnapshot = {
+      status: 'ok',
+      tariffStatus: 'ACTIVE',
+      staleTariffWarning: null,
       metrics,
       tileVersion: TILE_VERSION,
       generatedAt: new Date().toISOString(),
@@ -328,6 +423,9 @@ export async function getCachedScreeningMetrics(options?: {
     : cachedScreeningSnapshot.metrics;
 
   return {
+    status: 'ok',
+    tariffStatus: 'ACTIVE',
+    staleTariffWarning: null,
     metrics: filtered,
     tileVersion: cachedScreeningSnapshot.tileVersion,
     generatedAt: cachedScreeningSnapshot.generatedAt,
@@ -365,7 +463,8 @@ export function getSuburbMetric(
  */
 export async function handleGetScreeningMetricsRequest(
   req: express.Request,
-  res: express.Response
+  res: express.Response,
+  options?: { asOfDate?: string | Date | number; allowHistoricalReplay?: boolean }
 ): Promise<void> {
   try {
     const rawMetric = req.query?.metric;
@@ -383,9 +482,16 @@ export async function handleGetScreeningMetricsRequest(
       metricFilter = normalized as ScreeningMetricType;
     }
 
-    const snapshot = await getCachedScreeningMetrics({ metric: metricFilter });
+    const snapshot = await getCachedScreeningMetrics({
+      metric: metricFilter,
+      asOfDate: options?.asOfDate,
+      allowHistoricalReplay: options?.allowHistoricalReplay,
+    });
     res.status(200).json({
-      status: 'ok',
+      status: snapshot.status,
+      tariffStatus: snapshot.tariffStatus,
+      staleTariffWarning: snapshot.staleTariffWarning,
+      ...(snapshot.stalenessNotice ? { stalenessNotice: snapshot.stalenessNotice } : {}),
       tileVersion: snapshot.tileVersion,
       generatedAt: snapshot.generatedAt,
       suburbCount: snapshot.suburbCount,

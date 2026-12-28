@@ -119,6 +119,33 @@ function buildMessage(
 }
 
 /**
+ * Evaluates a single tariff plan against a reference timestamp and returns a
+ * structured TariffStalenessWarning when the plan is STALE_SOON or STALE_EXPIRED,
+ * or null when the plan is FRESH.
+ */
+export function evaluateTariffPlanStaleness(
+  plan: TariffPlan,
+  nowMs: number = Date.now(),
+  soonDays: number = STALE_SOON_DAYS_DEFAULT
+): TariffStalenessWarning | null {
+  const severity = classifySeverity(plan, nowMs, soonDays);
+  if (severity === 'FRESH') {
+    return null;
+  }
+
+  const remainingDays = daysUntilExpiry(plan, nowMs);
+  return {
+    tariffPlanId: plan.id,
+    distributor: plan.distributor,
+    effectiveFrom: plan.effectiveFrom,
+    effectiveTo: plan.effectiveTo,
+    severity,
+    daysUntilExpiry: remainingDays,
+    message: buildMessage(plan, severity, remainingDays),
+  };
+}
+
+/**
  * TariffStalenessMonitor checks tariff plan effective dates against a
  * reference timestamp and returns structured staleness warnings.
  */
@@ -141,18 +168,10 @@ export class TariffStalenessMonitor {
     const warnings: TariffStalenessWarning[] = [];
 
     for (const plan of plans) {
-      const severity = classifySeverity(plan, nowMs, this.soonDays);
-      if (severity === 'FRESH') continue;
-
-      warnings.push({
-        tariffPlanId: plan.id,
-        distributor: plan.distributor,
-        effectiveFrom: plan.effectiveFrom,
-        effectiveTo: plan.effectiveTo,
-        severity,
-        daysUntilExpiry: daysUntilExpiry(plan, nowMs),
-        message: buildMessage(plan, severity, daysUntilExpiry(plan, nowMs)),
-      });
+      const warning = evaluateTariffPlanStaleness(plan, nowMs, this.soonDays);
+      if (warning) {
+        warnings.push(warning);
+      }
     }
 
     return warnings;

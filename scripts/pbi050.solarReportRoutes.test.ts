@@ -135,11 +135,26 @@ describe('PBI-050 routes: POST /api/solar/reports/dossier', () => {
     assert.equal(badCapacity.captured.body.code, 'INVALID_PV_SPEC');
   });
 
+  test('default live clock blocks expired FY2024/25 tariffs with 409 TARIFF_SCHEDULE_EXPIRED', async () => {
+    const handler = createSolarDossierHandler({ errorHandler });
+    const { res, captured } = createFakeRes();
+
+    await handler({ body: PLAIN_BODY, query: {} }, res);
+
+    assert.equal(captured.status, 409);
+    assert.equal(captured.body.status, 'stale_tariff_blocked');
+    assert.equal(captured.body.blocked, true);
+    assert.equal(captured.body.code, 'TARIFF_SCHEDULE_EXPIRED');
+    assert.ok(Array.isArray(captured.body.staleTariffWarnings));
+    assert.equal(captured.body.staleTariffWarnings.length, 2);
+  });
+
   test('PLAIN request returns an unsealed PDF payload and writes no seal record', async () => {
     const store = createCapturingSealStore();
     const handler = createSolarDossierHandler({
       errorHandler,
       getSealStoreDb: () => store.db as any,
+      asOfDate: '2025-01-15T00:00:00Z',
     });
     const { res, captured } = createFakeRes();
 
@@ -170,6 +185,7 @@ describe('PBI-050 routes: POST /api/solar/reports/dossier', () => {
     const handler = createSolarDossierHandler({
       errorHandler,
       getSealStoreDb: () => store.db as any,
+      asOfDate: '2025-01-15T00:00:00Z',
     });
     const { res, captured } = createFakeRes();
 

@@ -20,8 +20,14 @@ import { TermsPage } from '@/pages/TermsPage';
 import {
   RatesCalculatorPanel,
   deriveRatesUiState,
+  readRatesSnapshots,
 } from '@/components/rates/RatesCalculatorPanel';
-import { buildRatesCalculatorPath } from '@/utils/ratesCalculatorUrl';
+import { RatesServicesScorecard } from '@/components/property/RatesServicesScorecard';
+import {
+  buildRatesCalculatorPath,
+  parseRatesMeterSize,
+  VALID_RATES_METER_SIZES_MM,
+} from '@/utils/ratesCalculatorUrl';
 
 describe('Slice 1A Public Pages & RatesCalculatorPanel Unit Suite', () => {
   it('renders RatesCalculatorPage, PaiaPage, and TermsPage via SSR without throwing', () => {
@@ -375,5 +381,111 @@ describe('Slice 1A Public Pages & RatesCalculatorPanel Unit Suite', () => {
       g.IS_REACT_ACT_ENVIRONMENT = prevAct;
       dom.window.close();
     }
+  });
+
+  it('supports 32mm water meters in URLs, selectors, and snapshots and displays the R15,000 MPRA floor notice above R8,000,000', async () => {
+    assert.ok(VALID_RATES_METER_SIZES_MM.includes(32), 'VALID_RATES_METER_SIZES_MM must include 32mm');
+    assert.strictEqual(parseRatesMeterSize('32'), 32);
+    assert.ok(
+      buildRatesCalculatorPath({ val: 9_000_000, cat: 'residential', meter: 32 }).includes('meter=32')
+    );
+
+    const dom = new JSDOM('<!doctype html><html><body><div id="app"></div></body></html>', {
+      url: 'http://localhost/rates',
+    });
+
+    const g = globalThis as Record<string, unknown>;
+    const prevWindow = g.window;
+    const prevDocument = g.document;
+    const prevAct = g.IS_REACT_ACT_ENVIRONMENT;
+
+    g.window = dom.window;
+    g.document = dom.window.document;
+    g.IS_REACT_ACT_ENVIRONMENT = true;
+
+    const { createRoot } = await import('react-dom/client');
+    const container = dom.window.document.getElementById('app')!;
+    const root = createRoot(container);
+
+    try {
+      dom.window.localStorage.setItem(
+        'capewise:rates-snapshot:999',
+        JSON.stringify([
+          {
+            id: 'snap-32mm',
+            erfNumber: '999',
+            marketValueZar: 9_000_000,
+            category: 'residential',
+            meterSizeMm: 32,
+            monthlyRatesZar: 5249,
+            annualRatesZar: 62985,
+            rateFactor: 0.00701,
+            savedAt: '2026-12-28T00:00:00.000Z',
+          },
+        ])
+      );
+
+      const snapshots = readRatesSnapshots('999');
+      assert.strictEqual(snapshots.length, 1);
+      assert.strictEqual(snapshots[0].meterSizeMm, 32, 'Saved 32mm snapshot must not be dropped to 15mm');
+
+      await act(async () => {
+        root.render(
+          React.createElement(
+            MemoryRouter,
+            { initialEntries: ['/rates?val=9000000&cat=residential&meter=32'] },
+            React.createElement(RatesCalculatorPage)
+          )
+        );
+      });
+
+      const meterSelect = container.querySelector('#rates-meter-select') as HTMLSelectElement | null;
+      assert.strictEqual(meterSelect?.value, '32', 'Meter selector must accept and display 32mm');
+
+      const text = (container.textContent ?? '').replace(/\s+/g, ' ');
+      assert.ok(
+        text.includes('MPRA Section 17(1)(h)') && text.includes('15,000'),
+        'High-value residential note must cite the mandatory R 15,000 MPRA Section 17(1)(h) floor'
+      );
+      assert.ok(
+        !text.includes('rated on full market value'),
+        'High-value residential note must not claim homes above R8M are rated on full market value'
+      );
+      assert.ok(
+        text.includes('62,985') || text.includes('62 985'),
+        'R9,000,000 residential home must display R62,985 annual rates'
+      );
+    } finally {
+      await act(async () => {
+        root.unmount();
+      });
+      g.window = prevWindow;
+      g.document = prevDocument;
+      g.IS_REACT_ACT_ENVIRONMENT = prevAct;
+      dom.window.close();
+    }
+  });
+
+  it('RatesServicesScorecard renders utility tariff staleness banner citing 2025-06-30 when Annexure 6 is unverified', () => {
+    const html = renderToStaticMarkup(
+      React.createElement(
+        MemoryRouter,
+        null,
+        React.createElement(RatesServicesScorecard, {
+          parcel: {
+            id: 'parcel-1',
+            erfNumber: '1234',
+            allotmentArea: 'Sea Point',
+            suburb: 'Sea Point',
+            zoning: 'Single Residential 1',
+            center: { lat: -33.9169, lng: 18.3886 },
+            properties: { OFC_VAL: 9_000_000 },
+          },
+        })
+      )
+    );
+    assert.ok(html.includes('utility-tariff-staleness-banner'), 'Must render utility staleness banner');
+    assert.ok(html.includes('2025-06-30'), 'Utility staleness banner must cite 2025-06-30 expiry');
+    assert.ok(html.includes('FY2026/27'), 'Utility staleness banner must cite FY2026/27 verification');
   });
 });

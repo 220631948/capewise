@@ -45,12 +45,17 @@
 
 import {
   TwoBranchComparisonResult,
+  TwoBranchStaleTariffWarningRef,
   IntervalDispatchInput,
   PvSystemSpec,
   BatterySpec,
   CustomerTariffClass,
+  TariffPlan,
 } from '../../types/solarDispatch';
-import { getDefaultPlanForBranch } from './tariffPlanStore';
+import {
+  ExpiredTariffScheduleError,
+  getDefaultPlanForBranch,
+} from './tariffPlanStore';
 import { SolarDispatchEngine } from './solarDispatchEngine';
 
 export interface CompareBranchesOptions {
@@ -60,6 +65,13 @@ export interface CompareBranchesOptions {
   battery?: BatterySpec;
   tariffClass?: CustomerTariffClass;
   seed?: number;
+  /** Reference date for tariff expiry evaluation (defaults to Date.now()). */
+  asOfDate?: string | Date | number;
+  /**
+   * Explicit opt-in for historical audit or unit-test replay of expired tariffs.
+   * Never enabled for live user defaults.
+   */
+  allowHistoricalReplay?: boolean;
 }
 
 export interface ComputeBenchmarkResult {
@@ -77,14 +89,73 @@ export class TwoBranchComparisonService {
    */
   public static compareBranches(options: CompareBranchesOptions): TwoBranchComparisonResult {
     const startTime = Date.now();
-    const { siteId, intervals, pv, battery, tariffClass = 'RESIDENTIAL', seed = 42 } = options;
+    const {
+      siteId,
+      intervals,
+      pv,
+      battery,
+      tariffClass = 'RESIDENTIAL',
+      seed = 42,
+      asOfDate,
+      allowHistoricalReplay = false,
+    } = options;
 
     if (!intervals || intervals.length === 0) {
       throw new Error('TwoBranchComparisonService: Cannot compare branches with empty intervals.');
     }
 
-    const coctPlan = getDefaultPlanForBranch('CITY_OF_CAPE_TOWN', tariffClass);
-    const eskomPlan = getDefaultPlanForBranch('ESKOM_DIRECT', tariffClass);
+    const staleWarnings: TwoBranchStaleTariffWarningRef[] = [];
+    let coctPlan: TariffPlan | null = null;
+    let eskomPlan: TariffPlan | null = null;
+
+    try {
+      coctPlan = getDefaultPlanForBranch('CITY_OF_CAPE_TOWN', tariffClass, {
+        asOfDate,
+        allowHistoricalReplay,
+      });
+    } catch (err) {
+      if (err instanceof ExpiredTariffScheduleError) {
+        staleWarnings.push(err.staleness);
+      } else {
+        throw err;
+      }
+    }
+
+    try {
+      eskomPlan = getDefaultPlanForBranch('ESKOM_DIRECT', tariffClass, {
+        asOfDate,
+        allowHistoricalReplay,
+      });
+    } catch (err) {
+      if (err instanceof ExpiredTariffScheduleError) {
+        staleWarnings.push(err.staleness);
+      } else {
+        throw err;
+      }
+    }
+
+    if (staleWarnings.length > 0 || !coctPlan || !eskomPlan) {
+      const duration = Date.now() - startTime;
+      const summaryParts = staleWarnings.map((w) => {
+        const label = w.distributor === 'CITY_OF_CAPE_TOWN' ? 'CoCT' : 'Eskom';
+        return `${label} (${w.effectiveTo})`;
+      });
+      return {
+        status: 'STALE_TARIFF_BLOCKED',
+        blocked: true,
+        siteId,
+        assessmentTimestamp: new Date().toISOString(),
+        simulationIntervalCount: intervals.length,
+        coctBranch: null,
+        eskomBranch: null,
+        applicableDistributor: null,
+        provenance: 'UNAVAILABLE',
+        seed,
+        computeDurationMs: duration,
+        staleTariffWarnings: staleWarnings,
+        stalenessNotice: `Solar comparison paused because the FY2024/25 electricity tariff schedules expired (${summaryParts.join(', ')}). Numeric outputs are paused pending FY2026/27 NERSA and City of Cape Town verification.`,
+      };
+    }
 
     // CoCT Branch
     const coctCausal = SolarDispatchEngine.runSimulation({
@@ -127,6 +198,8 @@ export class TwoBranchComparisonService {
     const duration = Date.now() - startTime;
 
     return {
+      status: 'OK',
+      blocked: false,
       siteId,
       assessmentTimestamp: new Date().toISOString(),
       simulationIntervalCount: intervals.length,
@@ -174,6 +247,7 @@ export class TwoBranchComparisonService {
         intervals,
         pv,
         battery,
+        allowHistoricalReplay: true,
       });
     }
 

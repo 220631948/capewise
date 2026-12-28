@@ -153,7 +153,11 @@ function buildDossier(fixture: PilotFixture): SolarScreeningDossier {
     battery,
     tariffClass: fixture.tariffClass,
     seed: 42,
+    asOfDate: '2025-01-15T00:00:00Z',
   });
+  if (comparison.blocked === true) {
+    throw new Error('Expected active comparison for historical pilot fixture asOfDate');
+  }
 
   const financing = SolarFinancingEngine.calculateFinancingMetrics(buildFinancingInput());
 

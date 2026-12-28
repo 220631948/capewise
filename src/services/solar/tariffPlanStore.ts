@@ -47,6 +47,8 @@ import {
   TouPeriod,
   ElectricitySeason,
 } from '../../types/solarDispatch';
+import type { TariffStalenessWarning } from '../../types/solarReport';
+import { evaluateTariffPlanStaleness } from './tariffStalenessMonitor';
 
 export const COCT_RESIDENTIAL_HOME_USER: TariffPlan = {
   id: 'coct-residential-home-user-2024-2025',
@@ -282,6 +284,48 @@ export function reconcileTariffVat(
   };
 }
 
+export interface TariffPlanLookupOptions {
+  /** Reference timestamp for expiry evaluation. Defaults to Date.now(). */
+  asOfDate?: string | Date | number;
+  /**
+   * Explicit opt-in to replay expired historical tariffs.
+   * Reserved strictly for unit tests and historical audit workflows; never live user defaults.
+   */
+  allowHistoricalReplay?: boolean;
+}
+
+export class ExpiredTariffScheduleError extends Error {
+  public readonly code = 'TARIFF_SCHEDULE_EXPIRED' as const;
+  public readonly status = 409 as const;
+  public readonly plan: TariffPlan;
+  public readonly staleness: TariffStalenessWarning;
+  public readonly checkedAt: string;
+
+  constructor(plan: TariffPlan, staleness: TariffStalenessWarning, checkedAt: string) {
+    super(staleness.message);
+    this.name = 'ExpiredTariffScheduleError';
+    this.plan = plan;
+    this.staleness = staleness;
+    this.checkedAt = checkedAt;
+  }
+}
+
+export function resolveTariffAsOfMs(asOfDate?: string | Date | number): number {
+  if (asOfDate === undefined) {
+    return Date.now();
+  }
+  const ms =
+    typeof asOfDate === 'number'
+      ? asOfDate
+      : asOfDate instanceof Date
+        ? asOfDate.getTime()
+        : new Date(asOfDate).getTime();
+  if (!Number.isFinite(ms)) {
+    throw new RangeError(`Invalid tariff asOfDate: ${String(asOfDate)}`);
+  }
+  return ms;
+}
+
 export function getTariffPlanById(id: string): TariffPlan | null {
   return TARIFF_PLANS_REGISTRY[id] ?? null;
 }
@@ -294,14 +338,24 @@ export function getPlansByDistributor(distributor: DistributorBranch): TariffPla
 
 export function getDefaultPlanForBranch(
   distributor: DistributorBranch,
-  tariffClass: CustomerTariffClass = 'RESIDENTIAL'
+  tariffClass: CustomerTariffClass = 'RESIDENTIAL',
+  options?: TariffPlanLookupOptions
 ): TariffPlan {
-  if (distributor === 'CITY_OF_CAPE_TOWN') {
-    return tariffClass === 'RESIDENTIAL'
-      ? COCT_RESIDENTIAL_HOME_USER
-      : COCT_COMMERCIAL_SMALL_TOU;
+  const plan =
+    distributor === 'CITY_OF_CAPE_TOWN'
+      ? tariffClass === 'RESIDENTIAL'
+        ? COCT_RESIDENTIAL_HOME_USER
+        : COCT_COMMERCIAL_SMALL_TOU
+      : tariffClass === 'RESIDENTIAL'
+        ? ESKOM_DIRECT_HOMEPOWER
+        : ESKOM_DIRECT_COMMERCIAL_MINIFLEX;
+
+  const nowMs = resolveTariffAsOfMs(options?.asOfDate);
+  const staleness = evaluateTariffPlanStaleness(plan, nowMs);
+
+  if (!options?.allowHistoricalReplay && staleness?.severity === 'STALE_EXPIRED') {
+    throw new ExpiredTariffScheduleError(plan, staleness, new Date(nowMs).toISOString());
   }
-  return tariffClass === 'RESIDENTIAL'
-    ? ESKOM_DIRECT_HOMEPOWER
-    : ESKOM_DIRECT_COMMERCIAL_MINIFLEX;
+
+  return plan;
 }

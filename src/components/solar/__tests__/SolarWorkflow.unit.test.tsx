@@ -212,6 +212,41 @@ describe('ScreenTab', () => {
       assert.ok(container.textContent?.includes('Cape Town CBD'), 'Must recover and render suburbs after Retry');
     });
   });
+
+  it('renders explicit staleness banner citing 2025-06-30 when /api/solar/screening returns stale_tariff_blocked', async () => {
+    const { ScreenTab } = await import('@/components/solar/ScreenTab');
+    const mockFetch: typeof fetch = (async () =>
+      new Response(
+        JSON.stringify({
+          status: 'stale_tariff_blocked',
+          tariffStatus: 'STALE_EXPIRED',
+          staleTariffWarning: {
+            tariffPlanId: 'coct-residential-home-user-2024-2025',
+            distributor: 'CITY_OF_CAPE_TOWN',
+            effectiveFrom: '2024-07-01',
+            effectiveTo: '2025-06-30',
+            severity: 'STALE_EXPIRED',
+            daysUntilExpiry: -546,
+            message: 'City of Cape Town tariff expired on 2025-06-30.',
+          },
+          stalenessNotice:
+            'Solar screening ROI and payback estimates are paused pending FY2026/27 NERSA and City of Cape Town verification.',
+          tileVersion: '2026-11-12-v1',
+          generatedAt: '2026-12-28T00:00:00.000Z',
+          suburbCount: 0,
+          metrics: [],
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      )) as typeof fetch;
+
+    await withSolarDom(mockFetch, () => React.createElement(ScreenTab), async ({ container }) => {
+      const banner = container.querySelector('[data-testid="solar-screening-staleness-banner"]');
+      assert.ok(banner, 'ScreenTab must render staleness banner when screening tariffs are expired');
+      const bannerText = banner.textContent ?? '';
+      assert.ok(bannerText.includes('2025-06-30'), 'Banner must cite expiry date 2025-06-30');
+      assert.ok(bannerText.includes('FY2026/27'), 'Banner must reference FY2026/27 verification');
+    });
+  });
 });
 
 describe('SitesTab', () => {

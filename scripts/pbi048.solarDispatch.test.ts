@@ -50,7 +50,9 @@ import {
   resolveActiveEnergyRate,
   reconcileTariffVat,
   getDefaultPlanForBranch,
+  ExpiredTariffScheduleError,
 } from '../src/services/solar/tariffPlanStore';
+import { checkTariffStaleness } from '../src/services/solar/tariffStalenessMonitor';
 import { SolarDispatchEngine } from '../src/services/solar/solarDispatchEngine';
 import { TwoBranchComparisonService } from '../src/services/solar/twoBranchComparisonService';
 import {
@@ -58,6 +60,7 @@ import {
   BatterySpec,
   PvSystemSpec,
   TariffPlan,
+  isStaleTariffComparisonResult,
 } from '../src/types/solarDispatch';
 
 describe('PBI-048 — Tariff Plan Store', () => {
@@ -70,11 +73,50 @@ describe('PBI-048 — Tariff Plan Store', () => {
     assert.equal(ESKOM_DIRECT_HOMEPOWER.exportApproved, false);
     assert.equal(ESKOM_DIRECT_HOMEPOWER.exportTariffZarPerKwh, 0.0);
 
-    const coctDefault = getDefaultPlanForBranch('CITY_OF_CAPE_TOWN', 'RESIDENTIAL');
+    const coctDefault = getDefaultPlanForBranch('CITY_OF_CAPE_TOWN', 'RESIDENTIAL', {
+      asOfDate: '2025-01-15T00:00:00Z',
+    });
     assert.equal(coctDefault.id, COCT_RESIDENTIAL_HOME_USER.id);
 
-    const eskomCommercial = getDefaultPlanForBranch('ESKOM_DIRECT', 'COMMERCIAL_SMALL');
+    const eskomCommercial = getDefaultPlanForBranch('ESKOM_DIRECT', 'COMMERCIAL_SMALL', {
+      asOfDate: '2025-01-15T00:00:00Z',
+    });
     assert.equal(eskomCommercial.id, ESKOM_DIRECT_COMMERCIAL_MINIFLEX.id);
+  });
+
+  it('1b. rejects expired FY2024/25 plans by default on 2026-12-28 with metadata matching checkTariffStaleness()', () => {
+    const asOfDate = '2026-12-28T00:00:00Z';
+    const expectedWarnings = checkTariffStaleness(new Date(asOfDate).getTime());
+
+    assert.throws(
+      () => getDefaultPlanForBranch('CITY_OF_CAPE_TOWN', 'RESIDENTIAL', { asOfDate }),
+      (err: unknown) => {
+        assert.ok(err instanceof ExpiredTariffScheduleError);
+        assert.equal(err.code, 'TARIFF_SCHEDULE_EXPIRED');
+        assert.equal(err.staleness.severity, 'STALE_EXPIRED');
+        assert.equal(err.staleness.effectiveTo, '2025-06-30');
+        const matching = expectedWarnings.find((w) => w.tariffPlanId === err.staleness.tariffPlanId);
+        assert.deepEqual(err.staleness, matching);
+        return true;
+      }
+    );
+
+    assert.throws(
+      () => getDefaultPlanForBranch('ESKOM_DIRECT', 'RESIDENTIAL', { asOfDate }),
+      (err: unknown) => {
+        assert.ok(err instanceof ExpiredTariffScheduleError);
+        assert.equal(err.staleness.effectiveTo, '2025-03-31');
+        const matching = expectedWarnings.find((w) => w.tariffPlanId === err.staleness.tariffPlanId);
+        assert.deepEqual(err.staleness, matching);
+        return true;
+      }
+    );
+
+    const replayed = getDefaultPlanForBranch('CITY_OF_CAPE_TOWN', 'RESIDENTIAL', {
+      asOfDate,
+      allowHistoricalReplay: true,
+    });
+    assert.equal(replayed.id, COCT_RESIDENTIAL_HOME_USER.id);
   });
 
   it('2. resolves electricity seasons correctly for Western Cape / South Africa', () => {
@@ -268,7 +310,13 @@ describe('PBI-048 — Two-Branch Comparison & Compute Benchmark', () => {
         maxSocPercent: 95,
         initialSocPercent: 50,
       },
+      asOfDate: '2025-01-15T00:00:00Z',
     });
+
+    assert.equal(isStaleTariffComparisonResult(comparison), false);
+    if (isStaleTariffComparisonResult(comparison)) {
+      throw new Error('Expected active comparison for historical asOfDate');
+    }
 
     // D-24: Neutrality invariant
     assert.equal(comparison.applicableDistributor, null, 'applicableDistributor must be explicitly null');
@@ -277,6 +325,36 @@ describe('PBI-048 — Two-Branch Comparison & Compute Benchmark', () => {
     assert.ok(comparison.eskomBranch.causalSummary.totalSavingsZar > 0);
     assert.equal(comparison.coctBranch.tariffPlan.distributor, 'CITY_OF_CAPE_TOWN');
     assert.equal(comparison.eskomBranch.tariffPlan.distributor, 'ESKOM_DIRECT');
+  });
+
+  it('9b. blocks expired FY2024/25 schedules on 2026-12-28 and returns structured staleness metadata', () => {
+    const asOfDate = '2026-12-28T00:00:00Z';
+    const intervals: IntervalDispatchInput[] = [
+      { timestamp: '2026-12-28T08:00:00Z', hourOfDay: 8, dayOfWeek: 1, month: 12, pvYieldKwh: 2.0, loadKwh: 1.8 },
+    ];
+
+    const comparison = TwoBranchComparisonService.compareBranches({
+      siteId: 'site-stale-2026',
+      intervals,
+      pv: { systemCapacityKwp: 5.0, derateFactor: 0.85 },
+      asOfDate,
+    });
+
+    assert.equal(isStaleTariffComparisonResult(comparison), true);
+    if (!isStaleTariffComparisonResult(comparison)) {
+      throw new Error('Expected stale-tariff blocked comparison on 2026-12-28');
+    }
+    assert.equal(comparison.status, 'STALE_TARIFF_BLOCKED');
+    assert.equal(comparison.coctBranch, null);
+    assert.equal(comparison.eskomBranch, null);
+    assert.equal(comparison.provenance, 'UNAVAILABLE');
+    assert.equal(comparison.staleTariffWarnings.length, 2);
+
+    const expectedWarnings = checkTariffStaleness(new Date(asOfDate).getTime());
+    for (const warning of comparison.staleTariffWarnings) {
+      const matching = expectedWarnings.find((w) => w.tariffPlanId === warning.tariffPlanId);
+      assert.deepEqual(warning, matching);
+    }
   });
 
   it('10. executes compute performance benchmark over 8760 annual hours within SLA', () => {
