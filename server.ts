@@ -587,6 +587,7 @@ import {
   preloadProductionIndexHtml,
   registerProductionMapSsrRoute,
   registerProductionSpaFallbackRoute,
+  registerSupportHtmlRedirectRoute,
 } from './src/server/routes/productionSpaRoutes.ts';
 import { createSurveyRouter } from './src/server/routes/surveyRoutes.ts';
 import { createEnvironmentalRiskRouter } from './src/server/routes/environmentalRiskRoutes.ts';
@@ -9011,6 +9012,10 @@ async function startServer() {
       appType: "spa",
     });
 
+    // Redirect legacy /support.html bookmarks to the React /support route
+    // (preserving query parameters) before Vite dev middleware handles the request.
+    registerSupportHtmlRedirectRoute(app);
+
     // /api/health is already registered above startServer's dev/prod branch,
     // so it matches before vite.middlewares and is not swallowed by the SPA
     // fallback in dev mode.
@@ -9056,6 +9061,10 @@ async function startServer() {
         }
       },
     }));
+
+    // Redirect legacy /support.html bookmarks to the React /support route
+    // (preserving query parameters) before static file serving or SPA fallback.
+    registerSupportHtmlRedirectRoute(app);
 
     // Middleware 4: Other static files (icons, manifest, etc)
     app.use(express.static(distPath, { 

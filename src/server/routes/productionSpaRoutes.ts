@@ -8,6 +8,8 @@
  *
  * RESPONSIBILITIES:
  *   - Preload dist/index.html into an in-memory Buffer at startup
+ *   - Redirect legacy /support.html requests with HTTP 301 to /support while
+ *     preserving original query strings
  *   - Serve cached SSR MapShell HTML on GET /app/map with error fallback
  *     to cached dist/index.html or 404 Not Found
  *   - Serve cached dist/index.html on GET ['/', '/*splat'] while preserving
@@ -20,6 +22,7 @@
  *
  * KEY ELEMENTS:
  *   - preloadProductionIndexHtml(distPath)
+ *   - registerSupportHtmlRedirectRoute(app)
  *   - registerProductionMapSsrRoute(app, options)
  *   - registerProductionSpaFallbackRoute(app, options)
  *   - registerProductionSpaRoutes(app, options)
@@ -37,6 +40,8 @@
  * CHANGE NOTES:
  *   - 2026-12-24: Created to eliminate per-request fs.existsSync calls from
  *     server.ts production /app/map and SPA fallback handlers.
+ *   - 2026-12-28: Added registerSupportHtmlRedirectRoute for permanent 301
+ *     /support.html -> /support redirects preserving query parameters.
  *
  * AI AGENT NOTES:
  *   - Never use synchronous fs calls (existsSync/readFileSync/statSync) here.
@@ -99,6 +104,21 @@ export function registerProductionMapSsrRoute(
 }
 
 /**
+ * Registers a permanent HTTP 301 redirect from legacy /support.html requests to
+ * the React SPA /support route while preserving all original query parameters.
+ */
+export function registerSupportHtmlRedirectRoute(app: Express): void {
+  app.get('/support.html', (req: Request, res: Response) => {
+    const queryStart = req.originalUrl.indexOf('?');
+    const queryString =
+      queryStart >= 0 && queryStart < req.originalUrl.length - 1
+        ? req.originalUrl.slice(queryStart)
+        : '';
+    res.redirect(301, `/support${queryString}`);
+  });
+}
+
+/**
  * Registers the SPA fallback route GET ['/', '/*splat'] serving the preloaded
  * dist/index.html Buffer from memory while returning 404 for missing non-.html assets.
  */
@@ -107,6 +127,8 @@ export function registerProductionSpaFallbackRoute(
   options: Pick<ProductionSpaRouteOptions, 'cachedIndexHtml'>,
 ): void {
   const { cachedIndexHtml } = options;
+
+  registerSupportHtmlRedirectRoute(app);
 
   app.get(['/', '/*splat'], (req: Request, res: Response) => {
     // If the request looks like a missing file (has an extension), don't serve index.html
