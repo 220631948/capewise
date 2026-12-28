@@ -408,6 +408,7 @@ import {
   calculatePendingInviteSeats,
   createInviteValidateRateLimiters,
   evaluateTenantSeatCapacity,
+  isValidInviteEmail,
 } from './src/server/http/invitePipeline.ts';
 
 // Modular @turf imports (tree-shaken): same v7 functions the @turf/turf barrel
@@ -2371,7 +2372,7 @@ async function startServer() {
 
   const validateInviteEmail: express.RequestHandler = (req, res, next) => {
     const emailRaw = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
-    if (!emailRaw || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailRaw)) {
+    if (!isValidInviteEmail(emailRaw)) {
       res.status(400).json({ error: 'A valid email address is required.', code: 'INVALID_EMAIL' });
       return;
     }
@@ -2951,7 +2952,7 @@ async function startServer() {
     };
 
     try {
-      if (!emailRaw || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailRaw)) {
+      if (!isValidInviteEmail(emailRaw)) {
         await logLegacyRejection('INVALID_EMAIL');
         return res.status(400).json({ error: 'A valid email address is required.', code: 'INVALID_EMAIL' });
       }

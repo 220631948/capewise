@@ -26,6 +26,7 @@ import {
   evaluateTenantSeatCapacity,
   buildInviteValidateRateLimitKey,
   createInviteValidateRateLimiters,
+  isValidInviteEmail,
 } from '../src/server/http/invitePipeline.ts';
 import { InviteEmailService, escapeHtml } from '../src/services/tenancy/InviteEmailService.ts';
 import {
@@ -397,5 +398,41 @@ test('Requirement 7: calculatePendingInviteSeats and evaluateTenantSeatCapacity 
   assert.ok(
     adminInvitesBlock.includes('isOpenMultiUse'),
     'POST /api/admin/invites must restrict open multi-use invites to available seat capacity',
+  );
+});
+
+test('CodeQL ReDoS guard: isValidInviteEmail validates emails in linear time without polynomial backtracking', () => {
+  assert.strictEqual(isValidInviteEmail('alice@example.com'), true);
+  assert.strictEqual(isValidInviteEmail('alice.smith+tag@sub.example.co.za'), true);
+  assert.strictEqual(isValidInviteEmail(''), false);
+  assert.strictEqual(isValidInviteEmail('no-at-sign.example.com'), false);
+  assert.strictEqual(isValidInviteEmail('@example.com'), false);
+  assert.strictEqual(isValidInviteEmail('alice@'), false);
+  assert.strictEqual(isValidInviteEmail('alice@localhost'), false);
+  assert.strictEqual(isValidInviteEmail('alice@.example.com'), false);
+  assert.strictEqual(isValidInviteEmail('alice@example.com.'), false);
+  assert.strictEqual(isValidInviteEmail('alice@@example.com'), false);
+  assert.strictEqual(isValidInviteEmail('alice smith@example.com'), false);
+  assert.strictEqual(isValidInviteEmail('alice\t@example.com'), false);
+
+  // Exact CodeQL polynomial-ReDoS witness input must complete almost instantaneously
+  const adversarial = '!@!.' + '!.'.repeat(20_000) + ' ';
+  const startMs = performance.now();
+  assert.strictEqual(isValidInviteEmail(adversarial), false);
+  const elapsedMs = performance.now() - startMs;
+  assert.ok(
+    elapsedMs < 20,
+    `Expected linear-time validation (<20ms) on 40KB adversarial input, took ${elapsedMs.toFixed(2)}ms`,
+  );
+
+  // Static contract: invite handlers in server.ts use isValidInviteEmail rather than the vulnerable regex
+  const serverSource = fs.readFileSync(path.resolve(process.cwd(), 'server.ts'), 'utf8');
+  const legacyStart = serverSource.indexOf("app.post('/api/admin/invite'");
+  assert.ok(legacyStart !== -1);
+  const legacyBlock = serverSource.slice(legacyStart, legacyStart + 2500);
+  assert.ok(legacyBlock.includes('isValidInviteEmail'), 'POST /api/admin/invite must use isValidInviteEmail');
+  assert.ok(
+    !legacyBlock.includes('/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/'),
+    'POST /api/admin/invite must not use polynomial email regex',
   );
 });

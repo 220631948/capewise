@@ -20,6 +20,7 @@
  *   scripts/invite-pipeline-hardening.test.ts.
  *
  * KEY ELEMENTS:
+ *   - isValidInviteEmail
  *   - buildInviteClaimUrl
  *   - calculatePendingInviteSeats
  *   - evaluateTenantSeatCapacity
@@ -44,6 +45,37 @@ import type { TenantInviteRecord } from '../../services/tenancy/TenantInviteServ
 export interface InviteClaimLinks {
   inviteUrl: string;
   claimUrl: string;
+}
+
+/**
+ * Linear-time email format validator (RFC 5321 length bounds, no backtracking regexes).
+ * Rejects empty strings, whitespace/control chars, missing or multiple `@`,
+ * missing local/domain parts, and domains without a non-leading/non-trailing dot.
+ */
+export function isValidInviteEmail(email: string): boolean {
+  if (typeof email !== 'string' || email.length === 0 || email.length > 254) {
+    return false;
+  }
+  for (let i = 0; i < email.length; i++) {
+    const code = email.charCodeAt(i);
+    if (code <= 0x20 || code === 0x7f) {
+      return false;
+    }
+  }
+  if (/\s/.test(email)) {
+    return false;
+  }
+  const atIndex = email.indexOf('@');
+  if (atIndex <= 0 || atIndex > 64 || atIndex !== email.lastIndexOf('@')) {
+    return false;
+  }
+  const domain = email.slice(atIndex + 1);
+  const dotIndex = domain.indexOf('.');
+  const lastDotIndex = domain.lastIndexOf('.');
+  if (dotIndex <= 0 || lastDotIndex >= domain.length - 1) {
+    return false;
+  }
+  return true;
 }
 
 /**
