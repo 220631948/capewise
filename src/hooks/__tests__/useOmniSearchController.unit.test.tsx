@@ -862,3 +862,130 @@ test('useErfSearch.searchSuggestions ignores aborted AbortSignal and superseded 
     cleanup();
   }
 });
+
+test('coordinate queries short-circuit Algolia, proxy, and Google Places and invoke ERF immediately with AbortSignal', async () => {
+  const { container, cleanup } = setupDom();
+  const root = createRoot(container);
+
+  let algoliaCalls = 0;
+  let proxyCalls = 0;
+  let placesCalls = 0;
+  const erfCalls: Array<{ term: string; signal?: AbortSignal }> = [];
+  let erfClearCalls = 0;
+  let latest!: UseOmniSearchControllerResult;
+
+  const overrides: OmniSearchControllerTestOverrides = {
+    algoliaDebounceMs: 10,
+    googleDebounceMs: 10,
+    erfDebounceMs: 250,
+    searchClient: {
+      search: async () => {
+        algoliaCalls += 1;
+        return { results: [{ hits: [] }] };
+      },
+    },
+    fetchProxy: async () => {
+      proxyCalls += 1;
+      return new Response(JSON.stringify({ hits: [] }), { status: 200 });
+    },
+    fetchPlaces: async () => {
+      placesCalls += 1;
+      return new Response(JSON.stringify({ suggestions: [] }), { status: 200 });
+    },
+    erfSearch: {
+      results: [],
+      authNotice: null,
+      searchSuggestions: async (term, _center, signal) => {
+        erfCalls.push({ term, signal });
+      },
+      clearResults: () => {
+        erfClearCalls += 1;
+      },
+    },
+  };
+
+  try {
+    // 1. Valid coordinate in 'all' mode -> short-circuits Algolia, invokes ERF immediately
+    await act(async () => {
+      root.render(
+        wrapWithAuth(
+          React.createElement(ControllerHarness, {
+            isOpen: true,
+            query: '-33.9249, 18.4241',
+            filterMode: 'all',
+            tenantId: 'tenant-a',
+            overrides,
+            onState: (s) => {
+              latest = s;
+            },
+          }),
+        ),
+      );
+    });
+    await flush(30);
+
+    assert.equal(algoliaCalls, 0, 'coordinate query must not invoke Algolia');
+    assert.equal(proxyCalls, 0, 'coordinate query must not invoke /api/search proxy');
+    assert.equal(placesCalls, 0, 'coordinate query must not invoke Google Places');
+    assert.equal(erfCalls.length, 1, 'coordinate query must invoke ERF immediately without debounce');
+    assert.equal(erfCalls[0].term, '-33.9249, 18.4241');
+    assert.equal(erfCalls[0].signal?.aborted, false);
+    assert.equal(latest.coordinateParseResult.kind, 'valid');
+
+    // 2. Valid coordinate in 'places' mode -> short-circuits Google Places and aborts prior signal
+    await act(async () => {
+      root.render(
+        wrapWithAuth(
+          React.createElement(ControllerHarness, {
+            isOpen: true,
+            query: `33°55'29"S 18°25'27"E`,
+            filterMode: 'places',
+            tenantId: 'tenant-a',
+            overrides,
+            onState: (s) => {
+              latest = s;
+            },
+          }),
+        ),
+      );
+    });
+    await flush(30);
+
+    assert.equal(erfCalls[0].signal?.aborted, true, 'prior coordinate lookup signal must abort on change');
+    assert.equal(placesCalls, 0, 'coordinate query in places mode must not call Google Places');
+    assert.equal(erfCalls.length, 2);
+    assert.equal(latest.coordinateParseResult.kind, 'valid');
+
+    // 3. Invalid Null-Island coordinate -> short-circuits all providers including ERF
+    const clearsBeforeInvalid = erfClearCalls;
+    await act(async () => {
+      root.render(
+        wrapWithAuth(
+          React.createElement(ControllerHarness, {
+            isOpen: true,
+            query: '0, 0',
+            filterMode: 'all',
+            tenantId: 'tenant-a',
+            overrides,
+            onState: (s) => {
+              latest = s;
+            },
+          }),
+        ),
+      );
+    });
+    await flush(30);
+
+    assert.equal(algoliaCalls, 0);
+    assert.equal(placesCalls, 0);
+    assert.equal(erfCalls.length, 2, 'invalid coordinate must not invoke ERF search');
+    assert.ok(erfClearCalls > clearsBeforeInvalid, 'invalid coordinate must clear ERF results');
+    assert.equal(latest.coordinateParseResult.kind, 'invalid');
+  } finally {
+    await act(async () => {
+      root.unmount();
+    });
+    cleanup();
+  }
+});
+

@@ -69,6 +69,7 @@ import {
 import { CADASTRE_PARCELS_STORE } from '@/source_connectors/cctOpenDataClient';
 import { fetchWithAuthRetry } from '@/utils/apiConfig';
 import { useErfSearch, type ParcelRecord } from '@/hooks/useErfSearch';
+import { parseCoordinateQuery, type CoordinateParseResult } from '@/utils/coordinateParser';
 
 export type OmniSearchFilterMode = 'all' | 'pages' | 'address' | 'places' | 'ai' | 'layers';
 
@@ -145,6 +146,7 @@ export interface UseOmniSearchControllerResult {
   googleResults: OmniSearchHit[];
   erfResults: ParcelRecord[];
   erfAuthNotice: string | null;
+  coordinateParseResult: CoordinateParseResult;
   isSearching: boolean;
   isGoogleSearching: boolean;
 }
@@ -273,6 +275,38 @@ export function useOmniSearchController({
     if (filterMode === 'places') {
       setResults((prev) => (prev.length === 0 ? prev : []));
       setIsSearching((prev) => (prev === false ? prev : false));
+
+      const parsedPlacesCoord = parseCoordinateQuery(trimmedQuery);
+      if (parsedPlacesCoord.kind !== 'none') {
+        setGoogleResults((prev) => (prev.length === 0 ? prev : []));
+        setIsGoogleSearching((prev) => (prev === false ? prev : false));
+
+        if (parsedPlacesCoord.kind === 'valid') {
+          const center = biasCenterRef.current;
+          void Promise.resolve(
+            erfSearchRef.current(
+              trimmedQuery,
+              { lat: center.latitude, lng: center.longitude },
+              signal,
+            ),
+          ).catch((err) => {
+            if (isAbortError(err) || isStale()) return;
+          });
+        } else {
+          erfClearRef.current();
+        }
+
+        return () => {
+          clearAllTimers();
+          inFlightKeyRef.current = null;
+          controller.abort();
+          if (abortControllerRef.current === controller) {
+            abortControllerRef.current = null;
+          }
+          generationRef.current += 1;
+        };
+      }
+
       erfClearRef.current();
 
       if (cleanQuery.length < 3) {
@@ -395,6 +429,38 @@ export function useOmniSearchController({
       setResults((prev) => (prev.length === 0 ? prev : []));
       setIsSearching((prev) => (prev === false ? prev : false));
       erfClearRef.current();
+      return () => {
+        clearAllTimers();
+        inFlightKeyRef.current = null;
+        controller.abort();
+        if (abortControllerRef.current === controller) {
+          abortControllerRef.current = null;
+        }
+        generationRef.current += 1;
+      };
+    }
+
+    // Short-circuit Algolia / proxy / Tier 2 when the query parses as coordinates
+    const parsedCoord = parseCoordinateQuery(trimmedQuery);
+    if (parsedCoord.kind !== 'none') {
+      setResults((prev) => (prev.length === 0 ? prev : []));
+      setIsSearching((prev) => (prev === false ? prev : false));
+
+      if (parsedCoord.kind === 'valid') {
+        const center = biasCenterRef.current;
+        void Promise.resolve(
+          erfSearchRef.current(
+            trimmedQuery,
+            { lat: center.latitude, lng: center.longitude },
+            signal,
+          ),
+        ).catch((err) => {
+          if (isAbortError(err) || isStale()) return;
+        });
+      } else {
+        erfClearRef.current();
+      }
+
       return () => {
         clearAllTimers();
         inFlightKeyRef.current = null;
@@ -630,11 +696,16 @@ export function useOmniSearchController({
     };
   }, [isOpen, query, filterMode, tenantId]);
 
+  const coordinateParseResult = isOpen
+    ? parseCoordinateQuery(query.trim())
+    : ({ kind: 'none' } as const);
+
   return {
     results,
     googleResults,
     erfResults: activeErf.results,
     erfAuthNotice: activeErf.authNotice,
+    coordinateParseResult,
     isSearching,
     isGoogleSearching,
   };

@@ -96,6 +96,7 @@ import cleanCoords from '@turf/clean-coords';
 const turf = { point, buffer, centroid, rewind, cleanCoords };
 import { fetchJson } from '../lib/robustFetch';
 import { getApiBaseUrl } from '../utils/apiConfig';
+import { reprojectLoToWgs84 } from '../utils/lo19Projection';
 import {
   hydrateLiveCadastreRecords,
   geoJsonFeaturesToCadastreSeeds,
@@ -163,51 +164,7 @@ export function isValidWgs84(lng: number, lat: number): boolean {
   return lng >= -180 && lng <= 180 && lat >= -90 && lat <= 90;
 }
 
-export function reprojectLoToWgs84(y: number, x: number, centralMeridian: 19 | 21 | 23 | 25 | 27 | 29 | 31 | 33 = 19): [number, number] | null {
-  if (!Number.isFinite(y) || !Number.isFinite(x)) return null;
-  if (y === 0 && x === 0) return null;
-  if (Math.abs(y) <= 180 && Math.abs(x) <= 90) {
-    if (isValidWgs84(y, x)) return [y, x];
-  }
-
-  const a = 6378137.0;
-  const f = 1 / 298.257223563;
-  const b = a * (1 - f);
-  const e2 = (a * a - b * b) / (a * a);
-  const ePrime2 = (a * a - b * b) / (b * b);
-
-  const n = (a - b) / (a + b);
-  const M = -x;
-  const mu = M / (a * (1 - e2 / 4 - 3 * e2 * e2 / 64 - 5 * Math.pow(e2, 3) / 256));
-  const e1 = (1 - Math.sqrt(1 - e2)) / (1 + Math.sqrt(1 - e2));
-
-  const phi1 = mu + (3 * e1 / 2 - 27 * Math.pow(e1, 3) / 32) * Math.sin(2 * mu)
-                  + (21 * e1 * e1 / 16 - 55 * Math.pow(e1, 4) / 32) * Math.sin(4 * mu)
-                  + (151 * Math.pow(e1, 3) / 96) * Math.sin(6 * mu);
-
-  const sinPhi1 = Math.sin(phi1);
-  const cosPhi1 = Math.cos(phi1);
-  const tanPhi1 = Math.tan(phi1);
-
-  const N1 = a / Math.sqrt(1 - e2 * sinPhi1 * sinPhi1);
-  const T1 = tanPhi1 * tanPhi1;
-  const C1 = ePrime2 * cosPhi1 * cosPhi1;
-  const R1 = a * (1 - e2) / Math.pow(1 - e2 * sinPhi1 * sinPhi1, 1.5);
-  const D = -y / N1;
-
-  const latRad = phi1 - (N1 * tanPhi1 / R1) * (D * D / 2 - (5 + 3 * T1 + 10 * C1 - 4 * C1 * C1 - 9 * ePrime2) * Math.pow(D, 4) / 24
-                + (61 + 90 * T1 + 298 * C1 + 45 * T1 * T1 - 252 * ePrime2 - 3 * C1 * C1) * Math.pow(D, 6) / 720);
-
-  const lngRad = (D - (1 + 2 * T1 + C1) * Math.pow(D, 3) / 6
-                + (5 - 2 * C1 + 28 * T1 - 3 * C1 * C1 + 8 * ePrime2 + 24 * T1 * T1) * Math.pow(D, 5) / 120) / cosPhi1;
-
-  const lat = (latRad * 180) / Math.PI;
-  // y is the Lo westing (positive west); the series yields east-positive
-  // radians, so add to the central meridian (PROJ Lo19 fixture, 2026-10-27).
-  const lng = centralMeridian + (lngRad * 180) / Math.PI;
-
-  return isValidWgs84(lng, lat) ? [lng, lat] : null;
-}
+export { reprojectLoToWgs84 };
 
 // ============================================================
 // TIER 2: INDEXED CADASTRE PARCELS STORE (Firestore / Local Index)
@@ -542,9 +499,17 @@ export interface CCTParcel {
   ZONING?: string;
 }
 
-export async function queryCCTParcelsByCoords(lng: number, lat: number) {
+export async function queryCCTParcelsByCoords(
+  lng: number,
+  lat: number,
+  options?: { signal?: AbortSignal },
+) {
   if (!isValidWgs84(lng, lat)) {
     throw new Error(`Invalid WGS84 coordinate pair [${lng}, ${lat}]. Coordinates rejected.`);
+  }
+
+  if (options?.signal?.aborted) {
+    throw options.signal.reason ?? new DOMException('The operation was aborted.', 'AbortError');
   }
 
   const cacheKey = `parcel_coords_${lng.toFixed(5)}_${lat.toFixed(5)}`;
@@ -555,14 +520,20 @@ export async function queryCCTParcelsByCoords(lng: number, lat: number) {
   const url = `${CCT_OPEN_DATA_CONFIG.parcelsEndpoint}/query?f=geojson&geometryType=esriGeometryPoint&geometry=${geometry}&inSR=4326&outSR=4326&outFields=${PARCEL_OUT_FIELDS}&returnGeometry=true`;
 
   try {
-    const data = await proxiedFetch(url);
+    const data = await proxiedFetch(url, options?.signal ? { signal: options.signal } : {});
     const normalized = normalizeGeoJSON(data);
     if (normalized?.features?.length > 0) {
       geoJsonQueryCache.set(cacheKey, normalized);
       writeThroughLiveFeatures(normalized.features, 'cct-coords');
     }
     return normalized;
-  } catch {
+  } catch (err) {
+    if (
+      (err instanceof Error && err.name === 'AbortError') ||
+      (typeof DOMException !== 'undefined' && err instanceof DOMException && err.name === 'AbortError')
+    ) {
+      throw err;
+    }
     return { type: "FeatureCollection", features: [] };
   }
 }

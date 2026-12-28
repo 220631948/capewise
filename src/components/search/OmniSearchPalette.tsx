@@ -149,6 +149,7 @@ import {
 } from '@/config/routeManifest';
 import { toAreaSlug, extractSuburbLabelFromHit } from '@/utils/areaSlug';
 import { searchMunicipalAreas } from '@/utils/capeTownMunicipalSearch';
+import { parseCoordinateQuery } from '@/utils/coordinateParser';
 import type { SuburbListItem } from '@/types/suburb';
 import { OmniSearchErrorBoundary } from './OmniSearchErrorBoundary';
 
@@ -210,6 +211,13 @@ export function resolveSearchHitConfidence(hit: any): {
     return {
       tier: DataConfidenceTier.ESTIMATED,
       source: 'Cached CoCT Cadastre',
+    };
+  }
+
+  if (hit?._isCoordinatePin || hit?.status === 'coordinate' || hit?.properties?.isCoordinatePin) {
+    return {
+      tier: DataConfidenceTier.VERIFIED,
+      source: 'WGS84 / Lo19',
     };
   }
 
@@ -421,7 +429,7 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
       return;
     }
     const clean = query.trim();
-    if (clean.length < 2) {
+    if (clean.length < 2 || parseCoordinateQuery(clean).kind !== 'none') {
       setMatchingSuburbs((prev) => (prev.length === 0 ? prev : []));
       return;
     }
@@ -475,7 +483,7 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
       return;
     }
     const clean = query.trim();
-    if (!clean) {
+    if (!clean || parseCoordinateQuery(clean).kind !== 'none') {
       setInstantCadastreResults(prev => (prev.length === 0 ? prev : []));
       return;
     }
@@ -539,6 +547,7 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
     googleResults,
     erfResults,
     erfAuthNotice,
+    coordinateParseResult,
     isSearching,
     isGoogleSearching,
   } = useOmniSearchController({
@@ -552,27 +561,39 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
     onSearchError: handleSearchError,
   });
 
+  const isCoordinateModeActive =
+    coordinateParseResult.kind !== 'none' &&
+    filterMode !== 'ai' &&
+    filterMode !== 'layers' &&
+    filterMode !== 'pages';
+
   // Merge erfResults into display when supplementing
   const erfHitsNormalized = (erfResults || []).map((r: any) => {
     const guarded = normalizeAndGuard({ ...r, lng: r.center?.lng, lat: r.center?.lat });
     if (!guarded) return null;
+    const isCoordPin = r.status === 'coordinate' || Boolean(r.properties?.isCoordinatePin);
     return {
       objectID: r.id,
       id: r.id,
-      name: r.address || r.erfNumber,
+      name: isCoordPin ? 'Coordinate Pin' : (r.address || r.erfNumber),
       formattedAddress: r.address,
-      erfNumber: r.erfNumber,
-      suburb: r.suburb || r.allotmentArea,
+      erfNumber: isCoordPin ? undefined : r.erfNumber,
+      suburb: isCoordPin ? undefined : (r.suburb || r.allotmentArea),
+      allotmentArea: r.allotmentArea,
       center: guarded.center,
       lng: guarded.lng,
       lat: guarded.lat,
+      status: r.status,
       geometry: r.geometry || (guarded.lng && guarded.lat ? { type: 'Point' as const, coordinates: [guarded.lng, guarded.lat] } : undefined),
       properties: r.properties || r,
       zoning: r.zoning,
       extentSqm: r.extentSqm || r.areaSqm || r.extentM2 || r.properties?.extentSqm || r.properties?.SHAPE_Area,
       areaSqm: r.extentSqm || r.areaSqm || r.extentM2 || r.properties?.extentSqm || r.properties?.SHAPE_Area,
-      sg26Code: r.sg26Code || (r.erfNumber && !isNaN(Number(r.erfNumber)) ? formatSg26Code(String(r.erfNumber)) : undefined),
+      sg26Code: isCoordPin
+        ? undefined
+        : (r.sg26Code || (r.erfNumber && !isNaN(Number(r.erfNumber)) ? formatSg26Code(String(r.erfNumber)) : undefined)),
       _isErf: true,
+      _isCoordinatePin: isCoordPin,
     };
   }).filter(Boolean);
 
@@ -644,6 +665,11 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
 
   // Combined address results: Instant Cadastre first (0ms), then Algolia, then Google, then Erf supplement, dedup by id/erf/address + ranked by relevance
   const combinedAddressResults = (() => {
+    if (isCoordinateModeActive) {
+      if (coordinateParseResult.kind === 'invalid') return [];
+      return erfHitsNormalized as any[];
+    }
+
     const seenKeys = new Set<string>();
     const out: any[] = [];
     const push = (arr: any[]) => {
@@ -783,19 +809,21 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
       }
     }
 
+    const isCoordPin = Boolean(hit._isCoordinatePin || hit.status === 'coordinate' || hit.properties?.isCoordinatePin);
     const formattedRecord: ParcelRecord = {
       id: hit.objectID || hit.id || `erf-${Date.now()}`,
-      erfNumber: hit.erfNumber || hit.name || `Erf ${hit.objectID || hit.id || ''}`,
+      erfNumber: isCoordPin ? 'Coordinate Pin' : (hit.erfNumber || hit.name || `Erf ${hit.objectID || hit.id || ''}`),
       allotmentArea: hit.allotmentArea || hit.suburb || 'Cape Town',
       address: hit.formattedAddress || hit.address?.street || hit.name || (lat && lng ? `${lat.toFixed(4)}, ${lng.toFixed(4)}` : 'Cape Town Property'),
-      suburb: hit.suburb || hit.allotmentArea || 'Cape Town',
+      suburb: isCoordPin ? undefined : (hit.suburb || hit.allotmentArea || 'Cape Town'),
       municipality: hit.municipality || 'City of Cape Town',
-      zoning: hit.zoning || hit.zoningCode || 'SR1',
-      lastValuation: hit.lastValuation || hit.valuationZar || hit.price || 2500000,
-      areaSqm: hit.areaSqm || hit.extentSqm || hit.extentM2 || hit.properties?.SHAPE_Area || 500,
+      status: isCoordPin ? 'coordinate' : hit.status,
+      zoning: isCoordPin ? undefined : (hit.zoning || hit.zoningCode || 'SR1'),
+      lastValuation: isCoordPin ? undefined : (hit.lastValuation || hit.valuationZar || hit.price || 2500000),
+      areaSqm: isCoordPin ? undefined : (hit.areaSqm || hit.extentSqm || hit.extentM2 || hit.properties?.SHAPE_Area || 500),
       center: lng && lat ? { lng, lat } : undefined,
       geometry: hit.geometry || (lng && lat ? { type: 'Point', coordinates: [lng, lat] } : undefined),
-      properties: hit
+      properties: hit.properties || hit
     };
 
     if (onSelectResult) {
@@ -863,6 +891,9 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
 
   // Helper for extracting SG26 code
   const extractSg26 = (hit: any): string | null => {
+    if (hit?._isCoordinatePin || hit?.status === 'coordinate' || hit?.properties?.isCoordinatePin) {
+      return null;
+    }
     const candidates = [
       hit.sg26Code,
       hit.SG26_CODE,
@@ -991,11 +1022,15 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
     }
   }, [selectableOptionIds.length, selectedIndex]);
 
+  const hasInvalidCoordinateHint =
+    isCoordinateModeActive && coordinateParseResult.kind === 'invalid';
+
   const trimmedQuery = query.trim();
   const hasEmptySearchState = Boolean(
     trimmedQuery &&
       !totalSearching &&
       !isAiProcessing &&
+      !hasInvalidCoordinateHint &&
       filterMode !== 'ai' &&
       matchingPages.length === 0 &&
       matchingSuburbs.length === 0 &&
@@ -1006,6 +1041,9 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
   const liveStatusMessage = useMemo(() => {
     if (isListening) return 'Listening for voice search.';
     if (isAiProcessing) return 'Processing AI spatial query.';
+    if (hasInvalidCoordinateHint && coordinateParseResult.kind === 'invalid') {
+      return coordinateParseResult.message;
+    }
     if (totalSearching) return 'Searching results.';
     if (hasEmptySearchState) return `No results found for "${trimmedQuery}".`;
     if (filterMode === 'layers' && matchingLayers.length > 0) {
@@ -1019,6 +1057,8 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
   }, [
     isListening,
     isAiProcessing,
+    hasInvalidCoordinateHint,
+    coordinateParseResult,
     totalSearching,
     hasEmptySearchState,
     trimmedQuery,
@@ -1540,6 +1580,20 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
                 </div>
               )}
 
+              {/* Inline coordinate validation hint for Null-Island or out-of-range inputs */}
+              {hasInvalidCoordinateHint && coordinateParseResult.kind === 'invalid' && (
+                <div className="p-3 space-y-2">
+                  <InlineAlert variant="warning" className="rounded-xl">
+                    <div className="space-y-1">
+                      <p className="text-xs font-semibold">{coordinateParseResult.message}</p>
+                      <p className="text-[11px] opacity-90 font-mono">
+                        Try: -33.9249, 18.4241 · 33°55&apos;29&quot;S 18°25&apos;27&quot;E · Lo19 Y +53240.12 X +3755123.45
+                      </p>
+                    </div>
+                  </InlineAlert>
+                </div>
+              )}
+
               {/* Address / Erf + Places Parcel Hits — unified Algolia → Google → Erf */}
               {showParcelsSection && (
                 <div role="group" aria-labelledby={parcelsGroupLabelId} className="space-y-1 p-2">
@@ -1548,16 +1602,30 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
                     className="text-[11px] font-bold text-surface-400 uppercase tracking-wider flex items-center gap-1.5 pb-1"
                   >
                     <MapPin className="w-3.5 h-3.5 text-primary-500" aria-hidden="true" />
-                    {filterMode === 'places' ? `Google Places (${googleResults.length})` : `Parcels & Places (${combinedAddressResults.length})`}
+                    {isCoordinateModeActive && coordinateParseResult.kind === 'valid'
+                      ? `Coordinate Lookup (${combinedAddressResults.length})`
+                      : filterMode === 'places'
+                        ? `Google Places (${googleResults.length})`
+                        : `Parcels & Places (${combinedAddressResults.length})`}
                   </span>
                   {combinedAddressResults.map((hit, idx) => {
+                    const isCoordPin = Boolean(hit._isCoordinatePin || hit.status === 'coordinate' || hit.properties?.isCoordinatePin);
                     const sg26 = extractSg26(hit);
-                    const zoningBadge = extractZoningBadge(hit);
-                    const isLowLying = isStormwaterRisk(hit);
-                    const suburbName = hit.suburb || hit.allotmentArea || hit.properties?.Town_name;
-                    const profileSuburb = extractSuburbLabelFromHit(hit);
-                    const areaFormatted = extractAreaSqm(hit);
+                    const zoningBadge = isCoordPin ? null : extractZoningBadge(hit);
+                    const isLowLying = isCoordPin ? false : isStormwaterRisk(hit);
+                    const suburbName = isCoordPin ? undefined : (hit.suburb || hit.allotmentArea || hit.properties?.Town_name);
+                    const profileSuburb = isCoordPin ? null : extractSuburbLabelFromHit(hit);
+                    const areaFormatted = isCoordPin ? null : extractAreaSqm(hit);
                     const confidenceTier = extractConfidenceTier(hit);
+                    const coordFormatBadge = isCoordPin
+                      ? (hit.properties?.coordinateFormat === 'lo19'
+                          ? 'Lo19'
+                          : hit.properties?.coordinateFormat === 'dms'
+                            ? 'DMS'
+                            : 'WGS84')
+                      : null;
+                    const coordWgs84Text = isCoordPin ? hit.properties?.formattedWgs84 : null;
+                    const coordLo19Text = isCoordPin ? hit.properties?.lo19?.formatted : null;
                     const rowIndex = visiblePagesCount + visibleSuburbsCount + idx;
                     const isSelected = effectiveSelectedIndex === rowIndex;
                     const optionId = `${searchInputId}-option-parcel-${idx}`;
@@ -1580,8 +1648,13 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
                           className="flex flex-1 items-center justify-between min-w-0 min-h-[44px] p-1.5 rounded-lg cursor-pointer group text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                         >
                         <div className="flex items-center gap-3 min-w-0 flex-1">
-                          <div className="p-2 rounded-lg bg-muted text-primary-500 group-hover:bg-primary-100 dark:group-hover:bg-primary-900 transition-colors shrink-0">
-                            <Building className="w-4 h-4" />
+                          <div className={cn(
+                            "p-2 rounded-lg transition-colors shrink-0",
+                            isCoordPin
+                              ? "bg-primary-500/10 text-primary-600 dark:text-primary-400 group-hover:bg-primary-500/20"
+                              : "bg-muted text-primary-500 group-hover:bg-primary-100 dark:group-hover:bg-primary-900"
+                          )}>
+                            {isCoordPin ? <Compass className="w-4 h-4" /> : <Building className="w-4 h-4" />}
                           </div>
                           <div className="flex flex-col min-w-0 space-y-1 flex-1">
                             {/* Top row: Erf/Name, Instant badge, Zoning badge, Confidence badge, Suburb pill, Low-lying indicator */}
@@ -1590,8 +1663,22 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
                                 className="text-xs font-bold text-fg-primary truncate"
                                 title={sg26 ? `Surveyor-General Key: ${sg26}` : undefined}
                               >
-                                {hit.erfNumber ? `Erf ${hit.erfNumber}` : (hit.name || `Parcel ${hit.objectID || hit.id}`)}
+                                {isCoordPin
+                                  ? 'Coordinate Pin'
+                                  : hit.erfNumber
+                                    ? `Erf ${hit.erfNumber}`
+                                    : (hit.name || `Parcel ${hit.objectID || hit.id}`)}
                               </span>
+                              {coordFormatBadge && (
+                                <span className="text-caption font-mono font-semibold px-1.5 py-0.5 rounded bg-primary-500/10 text-primary-700 dark:text-primary-300 border border-primary-500/20 shrink-0">
+                                  {coordFormatBadge}
+                                </span>
+                              )}
+                              {coordWgs84Text && (
+                                <span className="text-caption font-mono px-1.5 py-0.5 rounded bg-muted text-fg-secondary border border-border-default shrink-0">
+                                  WGS84 [{coordWgs84Text}]
+                                </span>
+                              )}
                               {sg26 && (
                                 <span
                                   aria-label={`Surveyor-General Key: ${sg26}`}
@@ -1641,10 +1728,17 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
                                 </span>
                               )}
                             </div>
-                            {/* Bottom row: Formatted address + Area (m²) pill */}
+                            {/* Bottom row: Formatted address + Area (m²) pill (or Lo19 metadata for coordinate pins) */}
                             <div className="flex items-center gap-2 min-w-0">
-                              <span className="text-[11px] text-fg-secondary truncate">
-                                {hit.formattedAddress || hit.address?.street || hit.address || hit.suburb || 'City of Cape Town'}
+                              <span className={cn(
+                                "text-[11px] text-fg-secondary truncate",
+                                isCoordPin && "font-mono"
+                              )}>
+                                {isCoordPin
+                                  ? (coordLo19Text
+                                      ? `Lo19: ${coordLo19Text}`
+                                      : `WGS84: ${coordWgs84Text || hit.formattedAddress}`)
+                                  : (hit.formattedAddress || hit.address?.street || hit.address || hit.suburb || 'City of Cape Town')}
                               </span>
                               {areaFormatted && (
                                 <span
@@ -1740,7 +1834,7 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
               )}
 
               {/* Empty search state */}
-              {query && !totalSearching && !isAiProcessing && matchingPages.length === 0 && matchingSuburbs.length === 0 && combinedAddressResults.length === 0 && matchingLayers.length === 0 && (
+              {hasEmptySearchState && (
                 <div className="py-8 text-center flex flex-col items-center justify-center gap-2">
                   <Search className="w-8 h-8 text-surface-300 dark:text-surface-600" />
                   <p className="text-xs font-semibold text-fg-secondary">
