@@ -411,6 +411,21 @@ describe('DSR Routes — Account Deletion, Tenant Cascade, POPIA s23 & s11(3)', 
     assert.strictEqual(blobs.has('tenant-overlays/tenant-a/layer.pmtiles'), false);
     assert.strictEqual(blobs.has('users/other/file.txt'), true);
     assert.ok(sqlCalls.includes('deleteTenantRows:tenant-a'));
+
+    // Reject tenantId containing newline characters (log-injection hardening)
+    const injected = createMockRes();
+    await handler(
+      {
+        params: { tenantId: 'tenant-a\nforged=true' },
+        auth: {
+          decodedToken: { uid: 'super-1' },
+          identity: { uid: 'super-1', role: 'super_admin', isSuperAdmin: true, tenantId: null, email: null },
+        },
+      } as unknown as Request,
+      injected.res,
+    );
+    assert.strictEqual(injected.getStatus(), 400);
+    assert.strictEqual((injected.getBody() as Record<string, unknown>).code, 'INVALID_TENANT_ID');
   });
 
   it('GET /api/privacy/export returns downloadable POPIA Section 23 JSON bundle and records audit entry', async () => {

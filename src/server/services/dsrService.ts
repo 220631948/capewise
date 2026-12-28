@@ -295,6 +295,14 @@ const TENANT_SCOPED_COLLECTIONS: ReadonlyArray<{ collection: string; subcollecti
 ];
 
 /**
+ * Strip carriage returns and line feeds before writing opaque identifiers
+ * into structured log lines (prevents log-forging / log-injection).
+ */
+function sanitizeLogField(value: string): string {
+  return value.replace(/[\r\n]+/g, '');
+}
+
+/**
  * Enforce recent authentication (Firebase `auth_time` claim in Unix seconds)
  * before executing irreversible self-service account deletion.
  */
@@ -524,7 +532,7 @@ export async function deleteUserAccount(
   });
 
   console.log(
-    `[DSR] account_delete completed actionId=${actionId} uid=${params.uid} firestore=${firestoreDeletedCount} blobs=${blobsDeletedCount}`,
+    `[DSR] account_delete completed actionId=${actionId} uid=${sanitizeLogField(params.uid)} firestore=${firestoreDeletedCount} blobs=${blobsDeletedCount}`,
   );
 
   return {
@@ -547,7 +555,12 @@ export async function deleteTenantCascade(
   deps: DsrServiceDeps,
 ): Promise<TenantDeletionResult> {
   const cleanTenantId = params.tenantId.trim();
-  if (!cleanTenantId || cleanTenantId.includes('/') || cleanTenantId.includes('..')) {
+  if (
+    !cleanTenantId ||
+    cleanTenantId.includes('/') ||
+    cleanTenantId.includes('..') ||
+    /[\r\n]/.test(cleanTenantId)
+  ) {
     throw new DsrError('Invalid tenantId.', 'INVALID_TENANT_ID', 400);
   }
 
@@ -656,7 +669,7 @@ export async function deleteTenantCascade(
   });
 
   console.log(
-    `[DSR] tenant_delete completed actionId=${actionId} tenantId=${cleanTenantId} firestore=${firestoreDeletedCount} blobs=${blobsDeletedCount}`,
+    `[DSR] tenant_delete completed actionId=${actionId} tenantId=${sanitizeLogField(cleanTenantId)} firestore=${firestoreDeletedCount} blobs=${blobsDeletedCount}`,
   );
 
   return {
@@ -752,7 +765,7 @@ export async function exportUserPersonalData(
     },
   });
 
-  console.log(`[DSR] data_export completed actionId=${actionId} uid=${params.uid}`);
+  console.log(`[DSR] data_export completed actionId=${actionId} uid=${sanitizeLogField(params.uid)}`);
 
   return {
     schemaVersion: '1.0',
@@ -850,8 +863,9 @@ export async function setProcessingObjection(
     },
   });
 
+  const objectedLabel = params.objected === true ? 'true' : 'false';
   console.log(
-    `[DSR] processing_objection updated actionId=${actionId} uid=${params.uid} objected=${params.objected}`,
+    `[DSR] processing_objection updated actionId=${actionId} uid=${sanitizeLogField(params.uid)} objected=${objectedLabel}`,
   );
 
   return { actionId, objection };
