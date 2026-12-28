@@ -56,6 +56,10 @@ if (getApps().length === 0) {
  * Generates a cryptographically secure random password of specified length.
  */
 export function cryptoRandomPassword(length: number = 20): string {
+  if (!Number.isInteger(length) || length < 4) {
+    throw new RangeError("Password length must be an integer >= 4.");
+  }
+
   const uppers = "ABCDEFGHJKLMNPQRSTUVWXYZ";
   const lowers = "abcdefghijkmnopqrstuvwxyz";
   const numbers = "23456789";
@@ -63,8 +67,7 @@ export function cryptoRandomPassword(length: number = 20): string {
   const allChars = uppers + lowers + numbers + symbols;
 
   const getRandomChar = (charset: string): string => {
-    const randomByte = crypto.randomBytes(1)[0];
-    return charset[randomByte % charset.length];
+    return charset[crypto.randomInt(charset.length)];
   };
 
   const passwordChars: string[] = [
@@ -74,14 +77,12 @@ export function cryptoRandomPassword(length: number = 20): string {
     getRandomChar(symbols),
   ];
 
-  const remainingBytes = crypto.randomBytes(length - passwordChars.length);
-  for (let i = 0; i < remainingBytes.length; i++) {
-    passwordChars.push(allChars[remainingBytes[i] % allChars.length]);
+  for (let i = passwordChars.length; i < length; i++) {
+    passwordChars.push(getRandomChar(allChars));
   }
 
   for (let i = passwordChars.length - 1; i > 0; i--) {
-    const swapByte = crypto.randomBytes(1)[0];
-    const j = swapByte % (i + 1);
+    const j = crypto.randomInt(i + 1);
     const temp = passwordChars[i];
     passwordChars[i] = passwordChars[j];
     passwordChars[j] = temp;
