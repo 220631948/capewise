@@ -691,4 +691,53 @@ describe('agentStreamRoutes integration', () => {
       'No step_complete, done, or error events should be emitted after abort'
     );
   });
+
+  test('wires a working parcelLookup dependency into createEngine by default', async () => {
+    let capturedParcelLookup: unknown = null;
+    const fakeCreateEngine = ((deps: { parcelLookup?: unknown }) => {
+      capturedParcelLookup = deps.parcelLookup;
+      return {
+        run: async (req: RunRequest, ctx: AgentToolContext, onEvent?: AgentStreamCallback): Promise<AgentRunResult> => {
+          const runResult: AgentRunResult = {
+            traceId: ctx.traceId,
+            plan: { intent: 'unknown', query: req.query, steps: [] },
+            stepResults: [],
+            answer: 'ok',
+            evidence: [],
+            totalCostCent: 0,
+            converged: true,
+            badges: [],
+          };
+          await onEvent?.({
+            type: 'done',
+            runId: ctx.sessionId,
+            result: runResult,
+            timestamp: new Date().toISOString(),
+          });
+          return runResult;
+        },
+      };
+    }) as unknown as NonNullable<AgentStreamRouteDeps['createEngine']>;
+
+    await withTestServer({ createEngine: fakeCreateEngine }, async ({ baseUrl }) => {
+      const res = await fetch(`${baseUrl}/api/agent/stream`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ query: 'Look up erf 1029', erfNo: '1029' }),
+      });
+      assert.equal(res.status, 200);
+      await res.text();
+    });
+
+    assert.equal(typeof capturedParcelLookup, 'function', 'createEngine must receive a parcelLookup function');
+    const lookupFn = capturedParcelLookup as (
+      input: { erfNo?: string; lngLat?: [number, number] },
+      ctx: AgentToolContext
+    ) => Promise<{ type?: string } | null>;
+    const feature = await lookupFn(
+      { erfNo: '1029' },
+      { userId: 'u1', tenantId: 't1', sessionId: 's1', traceId: 'tr1', budgetRemainingCent: 200 }
+    );
+    assert.ok(feature && feature.type === 'Feature', 'wired parcelLookup must resolve erf 1029 to a GeoJSON Feature');
+  });
 });

@@ -34,6 +34,8 @@
  *
  * CHANGE NOTES:
  *   - 2026-09-06: Initial 3-tier-lookup tool for the agent skeleton.
+ *   - 2026-12-28: Enforced EPSG:4326 [lng, lat] and Null-Island [0, 0]
+ *     validation on input.lngLat before delegating to deps.parcelLookup.
  *
  * AI AGENT NOTES:
  *   - When parcelLookup is absent, fail loudly with a wiring hint rather
@@ -50,6 +52,10 @@ import type {
   LngLat,
   ToolResult,
 } from '../types';
+import {
+  NULL_ISLAND_EPSILON_EXACT,
+  assertValidLngLat,
+} from '../../utils/coordinateGuards';
 
 export interface ParcelLookupInput {
   erfNo?: string;
@@ -83,6 +89,18 @@ export function createParcelLookupTool(
       }
       if (!input.erfNo && !input.lngLat) {
         throw new Error('provide erfNo or lngLat');
+      }
+      if (input.lngLat) {
+        assertValidLngLat(input.lngLat, {
+          tolerance: NULL_ISLAND_EPSILON_EXACT,
+          order: 'null-first',
+          messages: {
+            nullIsland: () => 'SpatialThresholdFailure: Null-Island [0,0] rejected.',
+            nonFinite: () => 'SpatialBoundaryFailure: parcel_lookup lngLat coordinates must be finite numbers.',
+            outOfBounds: (lng, lat) =>
+              `SpatialBoundaryFailure: parcel_lookup lngLat out of range: lng ${lng} ([-180,180]), lat ${lat} ([-90,90])`,
+          },
+        });
       }
       const feature = await deps.parcelLookup(input, ctx);
       if (!feature) {

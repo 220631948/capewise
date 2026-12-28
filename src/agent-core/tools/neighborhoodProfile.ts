@@ -2,47 +2,48 @@
  * ============================================================
  * FILE: src/agent-core/tools/neighborhoodProfile.ts
  * PURPOSE:
- *   Agent-core tool wrapping the CapeWise Neighborhood Profile and
- *   Accessibility Intelligence capability. Given a representative WGS84
- *   point or parcel identifier and an allowlisted search radius, it executes
- *   proximity derivation, counts POIs by canonical category, computes
- *   nearest straight-line distances, and yields structured Tier-0 and
- *   provider-tier evidence.
+ *   Agent-core tool representing the CapeWise Neighborhood Profile and
+ *   Accessibility Intelligence capability. Validates EPSG:4326 [lon, lat]
+ *   coordinates, rejects Null Island [0, 0], normalizes the allowlisted
+ *   search radius, and returns an explicit not-executed status pointing to
+ *   POST /api/places/nearbySearch with empty evidence because no live
+ *   places lookup is executed inside agent-core.
  *
  * RESPONSIBILITIES:
- *   - Validate coordinates [lon, lat] against EPSG:4326 and reject [0,0] (Null-Island).
+ *   - Validate coordinates [lon, lat] against EPSG:4326 and reject [0, 0] (Null-Island).
  *   - Validate radius against ALLOWED_RADII {800, 1500, 3000}.
- *   - Retrieve places from server proxy or fixture baseline.
- *   - Calculate nearest straight-line distances via calculateNeighborhoodProfile.
- *   - Strictly emit routeDistanceMeters: null with routeUnavailableReason: 'routes_api_unconfigured'.
- *   - Return evidence items (Tier 0 for computed distances, 'provider' tier for Google Places).
+ *   - Name the runtime endpoint (POST /api/places/nearbySearch) the caller must use.
+ *   - Emit an empty evidence list rather than static CBD fixtures or unbacked claims.
  *
  * ARCHITECTURE ROLE:
  *   Registered in src/agent-core/tools/registry.ts as 'neighborhood_profile';
- *   consumed by agent planner and execution loop during multi-step runs.
+ *   kept in REGISTERED_TOOL_NAMES to preserve registry/allowlist contracts.
  *
  * KEY ELEMENTS:
  *   - NeighborhoodProfileToolInput
  *   - createNeighborhoodProfileTool
  *
  * DEPENDENCIES:
- *   - ../types (CapeWiseTool, ToolResult, AgentToolContext, AgentEngineDeps)
- *   - ../../services/neighborhood/categoryMap (ALLOWED_RADII, isAllowedRadius, AllowedRadius, classifyPlaceTypes)
- *   - ../../services/neighborhood/fixtures (CAPE_TOWN_RECORDED_PLACES)
- *   - ../../services/neighborhoodProfile (calculateNeighborhoodProfile, calculateStraightLineDistanceMeters)
+ *   - ../types (CapeWiseTool, ToolResult, AgentToolContext, AgentEngineDeps, LngLat)
+ *   - ../../services/neighborhood/categoryMap (AllowedRadius, isAllowedRadius, AmenityCategory)
+ *   - ../../utils/coordinateGuards (NULL_ISLAND_EPSILON_EXACT, assertValidLngLat)
  *
  * DATA FLOW:
  *   Input:
  *     center: [lon, lat], radiusMeters: 800 | 1500 | 3000, parcelId?: string, categories?: AmenityCategory[]
  *   Output:
- *     ToolResult with category summaries, nearest indicators, and EvidenceItem[]
+ *     ToolResult with explicit status 'not-executed', endpoint hint, and evidence: []
  *
  * CHANGE NOTES:
  *   - 2026-09-13: Initial implementation for Slice 5.
+ *   - 2026-12-28: Removed relative /api/places/nearbySearch fetch, x-places-fixture
+ *     header, and silent static CBD fixture Tier-1 evidence emission; converted to
+ *     explicit fail-closed not-executed stub matching env_solar.
  *
  * AI AGENT NOTES:
- *   - Cost estimate is 0 cents (local computation / cached).
+ *   - Cost estimate is 0 cents (no network call in agent-core).
  *   - Coordinate parameter order is strictly [lon, lat].
+ *   - Emit evidence only from a live provider response actually received.
  * ============================================================
  */
 
@@ -50,7 +51,6 @@ import type {
   AgentEngineDeps,
   AgentToolContext,
   CapeWiseTool,
-  EvidenceItem,
   LngLat,
   ToolResult,
 } from '../types';
@@ -58,14 +58,7 @@ import {
   AllowedRadius,
   isAllowedRadius,
   AmenityCategory,
-  classifyPlaceTypes,
 } from '../../services/neighborhood/categoryMap';
-import { CAPE_TOWN_RECORDED_PLACES } from '../../services/neighborhood/fixtures';
-import {
-  calculateNeighborhoodProfile,
-  calculateStraightLineDistanceMeters,
-} from '../../services/neighborhoodProfile';
-import { PlaceRecord } from '../../types/neighborhood';
 import {
   NULL_ISLAND_EPSILON_EXACT,
   assertValidLngLat as assertValidLngLatGuard,
@@ -91,39 +84,13 @@ function assertValidCenter(lngLat: LngLat): void {
   });
 }
 
-function getFixturePlaces(center: [number, number]): PlaceRecord[] {
-  return CAPE_TOWN_RECORDED_PLACES.map(p => {
-    const category = classifyPlaceTypes(p.types, p.primaryType) || 'education';
-    const dist = calculateStraightLineDistanceMeters(center, [p.location.longitude, p.location.latitude]);
-    return {
-      id: p.id,
-      name: p.displayName.text,
-      category,
-      primaryType: p.primaryType,
-      types: p.types,
-      formattedAddress: p.formattedAddress,
-      location: [p.location.longitude, p.location.latitude],
-      straightLineDistanceMeters: dist,
-      routeDistanceMeters: null,
-      routeDurationMinutes: null,
-      routeUnavailableReason: 'routes_api_unconfigured',
-      rating: p.rating,
-      userRatingCount: p.userRatingCount,
-      websiteUri: p.websiteUri,
-      source: 'fixture',
-      tier: 'provider',
-      fetchedAt: new Date().toISOString(),
-    };
-  });
-}
-
 export function createNeighborhoodProfileTool(
-  deps: AgentEngineDeps
+  _deps: AgentEngineDeps
 ): CapeWiseTool<NeighborhoodProfileToolInput> {
   return {
     name: 'neighborhood_profile',
     description:
-      'Analyze neighborhood amenities and accessibility indicators (education, healthcare, transit, food, shopping, parks) within an allowlisted radius (800m, 1500m, 3000m) around a WGS84 [lon, lat] point.',
+      'Neighborhood amenities and accessibility profile around a WGS84 [lon, lat] point (resolved via POST /api/places/nearbySearch; not executed live in agent-core).',
     inputSchema: {
       type: 'object',
       properties: {
@@ -158,110 +125,33 @@ export function createNeighborhoodProfileTool(
     egress: ['places.googleapis.com'],
     handler: async (
       input: NeighborhoodProfileToolInput,
-      ctx: AgentToolContext
+      _ctx: AgentToolContext
     ): Promise<ToolResult> => {
       assertValidCenter(input.center);
 
+      const [lon, lat] = input.center;
       const radius: AllowedRadius = isAllowedRadius(input.radiusMeters || 1500)
         ? (input.radiusMeters as AllowedRadius)
         : 1500;
 
-      const parcelId = input.parcelId || `point_${input.center[0]}_${input.center[1]}`;
-
-      // In agent-core runtime, resolve places via deps.fetch or verified Cape Town CBD fixture fallback
-      let rawPlaces: PlaceRecord[] = [];
-      let provider: 'google-places' | 'osm' | 'fixture' | 'hybrid' = 'fixture';
-
-      try {
-        const res = await deps.fetch('/api/places/nearbySearch', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'x-tenant-id': ctx.tenantId || 'default',
-            'x-places-fixture': 'true',
-          },
-          body: JSON.stringify({
-            center: input.center,
-            radiusMeters: radius,
-            parcelId,
-          }),
-        });
-
-        if (res.ok) {
-          const body = (await res.json()) as any;
-          if (Array.isArray(body.places) && body.places.length > 0) {
-            rawPlaces = body.places;
-            provider = body.provider || 'fixture';
-          }
-        }
-      } catch {
-        // Fallback gracefully to offline fixtures if server fetch fails
-        rawPlaces = getFixturePlaces(input.center);
-        provider = 'fixture';
-      }
-
-      if (rawPlaces.length === 0) {
-        rawPlaces = getFixturePlaces(input.center);
-        provider = 'fixture';
-      }
-
-      // Filter by requested categories if supplied
-      if (input.categories && input.categories.length > 0) {
-        const catSet = new Set(input.categories);
-        rawPlaces = rawPlaces.filter(p => catSet.has(p.category));
-      }
-
-      // Compute profile
-      const profile = calculateNeighborhoodProfile(
-        parcelId,
-        input.center,
-        radius,
-        rawPlaces,
-        provider,
-        false
-      );
-
-      // Convert domain evidence items to agent-core EvidenceItem format
-      const evidenceItems: EvidenceItem[] = profile.evidence.map((item, idx) => ({
-        id: item.id || `${ctx.traceId}:neighborhood:${idx}`,
-        source: item.source,
-        sourceUrl: '',
-        toolName: 'neighborhood_profile',
-        capturedAt: deps.now().toISOString(),
-        geometryType: item.id.includes('straightline') ? 'polygon' : 'point',
-        confidence: item.tier === 0 ? 'high' : 'medium',
-        tier: (item.tier === 'provider' ? 1 : item.tier) as 0 | 1 | 2,
-        assertions: [item.claim],
-      }));
-
-      const nearestDesc = profile.nearestIndicators
-        .filter(n => n.nearestPlaceName)
-        .map(n => `${n.label}: ${n.nearestPlaceName} (${n.straightLineDistanceMeters}m)`)
-        .join(', ');
-
-      const summaryText = `Neighborhood Profile for ${profile.parcelId} within ${profile.radiusMeters}m: ${profile.totalAmenitiesCount} total amenities across ${profile.categories.filter(c => c.count > 0).length} categories. Nearest places: ${nearestDesc || 'none within radius'}. Walking route distances unconfigured (straight-line geodesic only).`;
+      const parcelId = input.parcelId || `point_${lon}_${lat}`;
 
       return {
         content: [
           {
             type: 'json',
             data: {
-              parcelId: profile.parcelId,
-              center: profile.center,
-              radiusMeters: profile.radiusMeters,
-              totalAmenitiesCount: profile.totalAmenitiesCount,
-              categories: profile.categories,
-              nearestIndicators: profile.nearestIndicators,
-              summaryText,
-              provider: profile.provider,
+              parcelId,
+              center: [lon, lat],
+              radiusMeters: radius,
+              ...(input.categories !== undefined ? { categories: input.categories } : {}),
+              status: 'not-executed',
+              endpoint: '/api/places/nearbySearch',
+              note: 'No neighborhood places lookup is performed in agent-core; resolve via POST /api/places/nearbySearch. No evidence is emitted until a live provider response is obtained.',
             },
           },
-          {
-            type: 'text',
-            text: summaryText,
-          },
         ],
-        evidence: evidenceItems,
+        evidence: [],
       };
     },
   };

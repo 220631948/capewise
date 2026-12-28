@@ -41,6 +41,8 @@
  *   - 2026-12-25: Extracted from server.ts and added explicit run/resume modes,
  *     request fingerprinting, structured session_status events, and server-side
  *     AbortController cancellation.
+ *   - 2026-12-28: Wired deps.parcelLookup (defaulting to serverParcelLookup)
+ *     into createEngineImpl so parcel_lookup succeeds on /api/agent/stream.
  *
  * AI AGENT NOTES:
  *   - Keep the 5-minute TTL pruning bound to prevent unbounded memory growth.
@@ -51,7 +53,8 @@
 
 import crypto from 'node:crypto';
 import type { Request, Response } from 'express';
-import { createEngine, type AgentStreamEvent } from '../../agent-core/index.ts';
+import { createEngine, type AgentEngineDeps, type AgentStreamEvent } from '../../agent-core/index.ts';
+import { serverParcelLookup } from '../agentParcelLookup.ts';
 import type { AuthedRequest } from '../authGuard.ts';
 
 export const AGENT_SESSION_TTL_MS = 5 * 60 * 1000;
@@ -92,6 +95,7 @@ export interface AgentRunSession {
 
 export interface AgentStreamRouteDeps {
   createEngine?: typeof createEngine;
+  parcelLookup?: AgentEngineDeps['parcelLookup'];
   now?: () => number;
   fetchImpl?: typeof fetch;
   ttlMs?: number;
@@ -200,6 +204,7 @@ function formatSseFrame(eventId: number | null, event: AgentStreamEvent): string
 
 export function createAgentStreamHandlers(deps: AgentStreamRouteDeps = {}) {
   const createEngineImpl = deps.createEngine ?? createEngine;
+  const parcelLookupImpl = deps.parcelLookup ?? serverParcelLookup;
   const now = deps.now ?? (() => Date.now());
   const baseFetch = deps.fetchImpl ?? globalThis.fetch.bind(globalThis);
   const ttlMs = deps.ttlMs ?? AGENT_SESSION_TTL_MS;
@@ -472,6 +477,7 @@ export function createAgentStreamHandlers(deps: AgentStreamRouteDeps = {}) {
         fetch: createAbortableFetch(baseFetch, abortController.signal),
         now: () => new Date(now()),
         newId: () => crypto.randomUUID(),
+        parcelLookup: parcelLookupImpl,
       });
 
       const primaryListener: AgentStreamListener = {

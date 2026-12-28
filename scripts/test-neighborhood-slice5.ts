@@ -103,53 +103,41 @@ async function runSlice5Tests() {
   }
   assert(threwOutOfBounds, 'Rejects out-of-range coordinates');
 
-  // 3. Execution with Real CBD Coordinates
-  console.log('\n--- 3. Tool Execution & Proximity Output ---');
+  // 3. Execution with Real CBD Coordinates (fail-closed not-executed stub)
+  console.log('\n--- 3. Tool Execution & Fail-Closed Output ---');
   const cbdCenter: [number, number] = [18.4241, -33.9249]; // Cape Town City Hall
   const result = await tool.handler(
     { center: cbdCenter, radiusMeters: 1500, parcelId: 'ERF_1420_CBD' },
     mockContext
   );
 
-  assert(result.content.length === 2, 'Result contains 2 content items (json + text)');
+  assert(result.content.length === 1, 'Result contains 1 content item (json)');
   assert(result.content[0].type === 'json', 'First content item is json');
-  assert(result.content[1].type === 'text', 'Second content item is text');
 
   const data = (result.content[0] as any).data;
   assert(data.parcelId === 'ERF_1420_CBD', 'Payload carries correct parcelId');
   assert(data.radiusMeters === 1500, 'Payload carries 1500m radius');
-  assert(Array.isArray(data.categories) && data.categories.length === 9, 'Returns all 9 canonical categories');
-  assert(Array.isArray(data.nearestIndicators) && data.nearestIndicators.length === 9, 'Returns 9 nearest indicators');
+  assert(data.status === 'not-executed', 'Reports status not-executed');
+  assert(data.endpoint === '/api/places/nearbySearch', 'Reports target endpoint /api/places/nearbySearch');
 
-  // Verify non-composite indicators & route semantics
-  for (const ind of data.nearestIndicators) {
-    assert(ind.routeDistanceMeters === null, `Indicator ${ind.category} has null routeDistanceMeters`);
-    assert(ind.routeUnavailableReason === 'routes_api_unconfigured', `Indicator ${ind.category} has routes_api_unconfigured reason`);
-  }
-
-  // 4. Evidence Integrity
-  console.log('\n--- 4. Structured Evidence Items ---');
-  assert(result.evidence.length > 0, 'Emits non-empty evidence items array');
-  const tier0 = result.evidence.filter(e => e.tier === 0);
-  const tier1 = result.evidence.filter(e => e.tier === 1);
-  assert(tier0.length > 0, 'Emits Tier 0 evidence for computed straight-line distances');
-  assert(tier1.length > 0, 'Emits Tier 1 evidence for provider POIs');
-
-  for (const ev of result.evidence) {
-    assert(ev.toolName === 'neighborhood_profile', `Evidence item ${ev.id} tags neighborhood_profile`);
-    assert(ev.assertions.length > 0, `Evidence item ${ev.id} carries assertions`);
-  }
+  // 4. Evidence Integrity (no fabricated fixtures)
+  console.log('\n--- 4. Empty Evidence on Unexecuted Lookup ---');
+  assert(result.evidence.length === 0, 'Emits empty evidence array without live provider fetch');
 
   // 5. Category-filtered Execution
-  console.log('\n--- 5. Category Filtering ---');
+  console.log('\n--- 5. Category Filtering Passthrough ---');
   const filteredResult = await tool.handler(
     { center: cbdCenter, radiusMeters: 800, categories: ['education', 'healthcare'] },
     mockContext
   );
   const filteredData = (filteredResult.content[0] as any).data;
   assert(filteredData.radiusMeters === 800, 'Supports 800m radius');
-  const nonTargetWithPlaces = filteredData.categories.filter((c: any) => !['education', 'healthcare'].includes(c.category) && c.count > 0);
-  assert(nonTargetWithPlaces.length === 0, 'Respects category filter selection');
+  assert(filteredData.status === 'not-executed', 'Filtered invocation also reports not-executed');
+  assert(
+    Array.isArray(filteredData.categories) && filteredData.categories.length === 2,
+    'Preserves requested category filter metadata'
+  );
+  assert(filteredResult.evidence.length === 0, 'Filtered invocation emits empty evidence array');
 
   console.log('====================================================');
   console.log(`SLICE 5 TEST SUMMARY: ${passedTests} / ${totalTests} assertions passed`);

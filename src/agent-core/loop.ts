@@ -49,6 +49,8 @@
  *     step duration tracking, and Dual-Mode Hybrid Planner integration.
  *   - 2026-12-25: Propagated ctx.signal AbortSignal through planning and step
  *     execution to stop in-flight work and suppress events after cancellation.
+ *   - 2026-12-28: Rolled back reserved budget via governor.rollback() in the
+ *     step catch block whenever a tool throws or aborts before commit.
  *
  * AI AGENT NOTES:
  *   - The $step input resolver must fail fast on missing references.
@@ -152,6 +154,7 @@ export class AgentEngine {
           timestamp: this.deps.now().toISOString(),
         });
 
+        let pendingReservationCent: number | null = null;
         try {
           const resolvedInput = this.resolveInput(step, stepResults);
           const tool = findTool(this.registry, toolName);
@@ -165,6 +168,12 @@ export class AgentEngine {
           }
 
           const reservation = governor.reserve(tool.costEstimateCent);
+          if (!reservation.allowed) {
+            badges.push('budget-limited');
+            error = reservation.reason || 'Step exceeded budget limits';
+            break;
+          }
+          pendingReservationCent = reservation.reservedCent;
           const handlerInput = resolvedInput as Record<string, unknown>;
           result = await tool.handler(
             handlerInput,
@@ -172,7 +181,8 @@ export class AgentEngine {
           );
           this.throwIfAborted(ctx.signal);
           ok = true;
-          governor.commit(reservation.reservedCent);
+          governor.commit(pendingReservationCent);
+          pendingReservationCent = null;
 
           for (const item of result.evidence ?? []) {
             this.throwIfAborted(ctx.signal);
@@ -188,6 +198,10 @@ export class AgentEngine {
             }
           }
         } catch (err) {
+          if (pendingReservationCent !== null) {
+            governor.rollback(pendingReservationCent);
+            pendingReservationCent = null;
+          }
           if (this.isAbortError(err, ctx.signal)) {
             throw err;
           }

@@ -11,8 +11,8 @@
  *
  * RESPONSIBILITIES:
  *   - Validate center [lon,lat] EPSG:4326 + range guards + Null-Island rejection
- *   - Resolve references to POST /api/gemini action=areaSummary
- *   - Emit Tier-2 evidence with source 'gemini-area-summary'
+ *   - Direct callers to POST /api/gemini action=areaSummary
+ *   - Emit an empty evidence list rather than fabricating Tier-2 evidence without a Gemini call
  *
  * ARCHITECTURE ROLE:
  *   Registered as gemini_area_summary. Final synthesis step in
@@ -29,18 +29,20 @@
  *   Input:
  *     center [lon,lat], erfNumber?, parcelRef?, include?
  *   Output:
- *     ToolResult directing runtime to POST /api/gemini action=areaSummary
- *     with the passed references, plus a Tier-2 EvidenceItem
+ *     ToolResult with explicit not-executed status, endpoint hint, and evidence: []
  *
  * CHANGE NOTES:
  *   - 2026-09-13: migrated from evidenceHash/evidencePacketId to
  *     references (center + erfNumber/parcelRef/include); evidenceHash
  *     is server-derived, clients never craft it (areaSummary.ts Q3)
+ *   - 2026-12-28: Removed zero-fetch Tier-2 evidence emission; now returns
+ *     status 'not-executed' and evidence: [] matching env_solar.
  *   - Zero-cent estimate preserves 8-step budget headroom per review
  *
  * AI AGENT NOTES:
  *   - EPSG:4326 [lon,lat]; reject Null Island [0,0] before resolving
  *   - OSM strings untrusted; prompt sanitisation happens server-side
+ *   - Emit evidence only from a provider response actually received.
  * ============================================================
  */
 import type { AgentToolContext, CapeWiseTool, ToolResult } from '../types';
@@ -92,23 +94,16 @@ export const geminiAreaSummaryTool: CapeWiseTool<GeminiAreaSummaryInput> = {
         type: 'json',
         data: {
           center: [lon, lat],
-          erfNumber: input.erfNumber,
-          parcelRef: input.parcelRef,
-          include: input.include,
-          note: 'Resolve via POST /api/gemini action=areaSummary with references.',
+          ...(input.erfNumber !== undefined ? { erfNumber: input.erfNumber } : {}),
+          ...(input.parcelRef !== undefined ? { parcelRef: input.parcelRef } : {}),
+          ...(input.include !== undefined ? { include: input.include } : {}),
+          status: 'not-executed',
+          endpoint: '/api/gemini',
+          action: 'areaSummary',
+          note: 'No Gemini area summary is performed in agent-core; resolve via POST /api/gemini action=areaSummary. No evidence is emitted until a provider response is obtained.',
         },
       }],
-      evidence: [{
-        id: `ai-summary-${lon.toFixed(4)}-${lat.toFixed(4)}`,
-        source: 'gemini-area-summary',
-        sourceUrl: '',
-        toolName: 'gemini_area_summary',
-        capturedAt: new Date().toISOString(),
-        geometryType: 'none',
-        confidence: 'low',
-        tier: 2,
-        assertions: ['Tier-2 interpretation only; facts must cite Tier-0/1 evidence ids.'],
-      }],
+      evidence: [],
     };
   },
 };

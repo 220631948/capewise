@@ -37,6 +37,9 @@
  *   - 2026-12-06: Synced SYSTEM_PROMPT with all 19 tools in REGISTERED_TOOL_NAMES
  *     and fixed schema parameter names (polygonJson, query, items, etc.).
  *   - 2026-12-25: Added optional AbortSignal parameter to cancel planning early.
+ *   - 2026-12-28: Updated LLM_PLANNER_SYSTEM_PROMPT to clarify that env_solar,
+ *     env_airquality, gemini_area_summary, and neighborhood_profile are not
+ *     executed live inside agent-core.
  *
  * AI AGENT NOTES:
  *   - Always validate output with validateDagPlan before returning.
@@ -71,13 +74,13 @@ Available tools in the registry (all 19 registered tools):
    Input: { query?: string, lat?: number, lon?: number, limit?: number }
 9. stac_sentinel_ndvi: Retrieves Sentinel-2 L2A scene metadata and NDVI band asset URLs over a bbox (the index is not computed).
    Input: { bbox: [minLng, minLat, maxLng, maxLat], daysLookback?: number, maxCloudCover?: number }
-10. env_solar: Queries solar irradiance/elevation/daylight profile at [lng, lat] via Open-Meteo (or Google Solar proxy).
+10. env_solar: Not executed live inside agent-core (returns status "not-executed" with empty evidence; runtime endpoint POST /api/maps/solar). Avoid planning unless explicitly requested.
    Input: { center: [lng, lat], radiusMeters?: number }
-11. env_airquality: Queries air quality / particulate / UV context at [lng, lat].
+11. env_airquality: Not executed live inside agent-core (returns status "not-executed" with empty evidence; runtime endpoint GET /api/context/air-quality). Avoid planning unless explicitly requested.
    Input: { center: [lng, lat] }
-12. gemini_area_summary: Synthesizes advisory narrative context around [lng, lat] and optional erfNumber (Tier-2 AI insight).
+12. gemini_area_summary: Not executed live inside agent-core (returns status "not-executed" with empty evidence; runtime endpoint POST /api/gemini action=areaSummary). Avoid planning unless explicitly requested.
    Input: { center: [lng, lat], erfNumber?: string }
-13. neighborhood_profile: Summarizes nearby POIs and neighborhood walkability around [lng, lat].
+13. neighborhood_profile: Not executed live inside agent-core (returns status "not-executed" with empty evidence; runtime endpoint POST /api/places/nearbySearch). Avoid planning unless explicitly requested.
    Input: { center: [lng, lat], radiusMeters?: number }
 14. tax_udz_simulator: Computes statutory SARS Section 13quad accelerated tax depreciation and CoCT UDZ eligibility.
    Input: { capexZar: number, projectType: "refurbishment" | "new_erection" | "low_cost_residential", coord?: [lng, lat] }
