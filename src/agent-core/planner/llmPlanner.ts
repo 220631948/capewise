@@ -35,6 +35,7 @@
  *   - 2026-11-07: `stac_sentinel_ndvi` prompt line no longer claims NDVI
  *     computation; the tool returns scene metadata and band asset URLs only.
  *   - 2026-12-06: Synced SYSTEM_PROMPT with all 19 tools in REGISTERED_TOOL_NAMES
+ *   - 2026-12-28: Synced SYSTEM_PROMPT with document_extract_verify (all 20 tools in REGISTERED_TOOL_NAMES)
  *     and fixed schema parameter names (polygonJson, query, items, etc.).
  *   - 2026-12-25: Added optional AbortSignal parameter to cancel planning early.
  *
@@ -52,7 +53,7 @@ export const LLM_PLANNER_SYSTEM_PROMPT = `
 You are the CapeWise Geospatial AI Planning Engine, an expert urban GIS planner for the City of Cape Town, South Africa.
 Your task is to convert a user's natural language spatial query into an executable Directed Acyclic Graph (DAG) plan of tool steps.
 
-Available tools in the registry (all 19 registered tools):
+Available tools in the registry (all 20 registered tools):
 1. spatial_buffer: Creates a circular buffer polygon around center [lng, lat] with radiusMeters. Output contains geojson geometry.
    Input: { center: [lng, lat], radiusMeters: number }
 2. spatial_intersection: Computes spatial geometric intersection between a buffer polygon and parcels FeatureCollection.
@@ -89,7 +90,9 @@ Available tools in the registry (all 19 registered tools):
    Input: { erfNo: string, suburb: string, parcelSg26?: string }
 18. heritage_lookup: Evaluates live CoCT ODP_SPLIT_3 HPOZ overlay (DATA-022) and NHRA Section 34 structure age at [lng, lat].
    Input: { center: [lng, lat], yearBuilt?: number, structureAgeYears?: number }
-19. evidence_compile: Terminal step that aggregates and cross-references all collected evidence items.
+19. document_extract_verify: Verifies extracted legal document fields (title deed, SG diagram, zoning certificate) against live CoCT cadastre truth and emits a deterministic discrepancy matrix.
+   Input: { fileName?: string, documentId?: string, documentType?: "title_deed" | "sg_diagram" | "zoning_certificate" | "unknown", center?: [lng, lat], erfNumber?: string, suburb?: string, parcelId?: string, registeredExtentSqm?: number | null, zoningCode?: string | null, servitudeClauses?: string[], restrictiveConditions?: string[] }
+20. evidence_compile: Terminal step that aggregates and cross-references all collected evidence items.
    Input: { items: unknown[], notes?: string }
 
 PLANNING RULES:

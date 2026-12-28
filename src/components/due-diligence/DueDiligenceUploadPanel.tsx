@@ -109,6 +109,66 @@ function formatDocTypeLabel(docType: DocumentVerificationResult['extracted']['do
   }
 }
 
+interface ParcelProjectSaveControlsProps {
+  targetProjectId: string;
+  onSelectProject: (projectId: string) => void;
+  onSave: (resolvedProjectId: string) => void;
+  isSaving: boolean;
+}
+
+const ParcelProjectSaveControls: React.FC<ParcelProjectSaveControlsProps> = ({
+  targetProjectId,
+  onSelectProject,
+  onSave,
+  isSaving,
+}) => {
+  const projectSelectId = useId();
+  const { projects } = useProjects();
+
+  if (projects.length === 0) return null;
+
+  const resolvedProjectId = targetProjectId || projects[0]?.id || '';
+
+  return (
+    <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 p-3 rounded-lg border border-surface-200 bg-surface-100/50">
+      <div className="flex flex-wrap items-center gap-2">
+        <label htmlFor={projectSelectId} className="text-xs font-medium text-surface-700">
+          Save verified result to project:
+        </label>
+        <select
+          id={projectSelectId}
+          value={resolvedProjectId}
+          onChange={(e) => onSelectProject(e.target.value)}
+          className="text-xs rounded border border-border-control bg-surface-50 text-surface-900 px-2.5 py-2 min-h-[44px] focus-ring"
+        >
+          {projects.map((proj) => (
+            <option key={proj.id} value={proj.id}>
+              {proj.title}
+            </option>
+          ))}
+        </select>
+      </div>
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        className="min-h-[44px] text-xs focus-ring"
+        onClick={() => {
+          if (resolvedProjectId) onSave(resolvedProjectId);
+        }}
+        disabled={isSaving || !resolvedProjectId}
+      >
+        {isSaving ? (
+          <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" aria-hidden="true" />
+        ) : (
+          <Save className="h-3.5 w-3.5 mr-1.5" aria-hidden="true" />
+        )}
+        Save to Project Dossier
+      </Button>
+    </div>
+  );
+};
+
 export const DueDiligenceUploadPanel: React.FC<DueDiligenceUploadPanelProps> = ({
   mode,
   projectId,
@@ -117,10 +177,8 @@ export const DueDiligenceUploadPanel: React.FC<DueDiligenceUploadPanelProps> = (
   onDossierPersisted,
 }) => {
   const fileInputId = useId();
-  const projectSelectId = useId();
   const fileInputRef = useRef<HTMLInputElement>(null);
   const { toast } = useToast();
-  const { projects } = useProjects();
 
   const [selectedFiles, setSelectedFiles] = useState<File[]>([]);
   const [isRunning, setIsRunning] = useState(false);
@@ -226,8 +284,7 @@ export const DueDiligenceUploadPanel: React.FC<DueDiligenceUploadPanelProps> = (
     }
   };
 
-  const handleSaveParcelResultToProject = async () => {
-    const resolvedProjectId = targetProjectId || projects[0]?.id;
+  const handleSaveParcelResultToProject = async (resolvedProjectId: string) => {
     if (!resolvedProjectId || results.length === 0 || isSavingDossier) return;
 
     setIsSavingDossier(true);
@@ -556,41 +613,15 @@ export const DueDiligenceUploadPanel: React.FC<DueDiligenceUploadPanelProps> = (
           ))}
 
           {/* Single-parcel save to project dossier control */}
-          {mode === 'parcel' && projects.length > 0 && (
-            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 p-3 rounded-lg border border-surface-200 bg-surface-100/50">
-              <div className="flex flex-wrap items-center gap-2">
-                <label htmlFor={projectSelectId} className="text-xs font-medium text-surface-700">
-                  Save verified result to project:
-                </label>
-                <select
-                  id={projectSelectId}
-                  value={targetProjectId || projects[0]?.id || ''}
-                  onChange={(e) => setTargetProjectId(e.target.value)}
-                  className="text-xs rounded border border-border-control bg-surface-50 text-surface-900 px-2.5 py-2 min-h-[44px] focus-ring"
-                >
-                  {projects.map((proj) => (
-                    <option key={proj.id} value={proj.id}>
-                      {proj.title}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                className="min-h-[44px] text-xs focus-ring"
-                onClick={() => { void handleSaveParcelResultToProject(); }}
-                disabled={isSavingDossier}
-              >
-                {isSavingDossier ? (
-                  <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" aria-hidden="true" />
-                ) : (
-                  <Save className="h-3.5 w-3.5 mr-1.5" aria-hidden="true" />
-                )}
-                Save to Project Dossier
-              </Button>
-            </div>
+          {mode === 'parcel' && (
+            <ParcelProjectSaveControls
+              targetProjectId={targetProjectId}
+              onSelectProject={setTargetProjectId}
+              onSave={(resolvedId) => {
+                void handleSaveParcelResultToProject(resolvedId);
+              }}
+              isSaving={isSavingDossier}
+            />
           )}
 
           {advisoryDisclaimer && (
