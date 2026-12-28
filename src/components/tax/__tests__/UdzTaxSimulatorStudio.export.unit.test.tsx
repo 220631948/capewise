@@ -68,6 +68,13 @@ describe('UdzTaxSimulatorStudio Exports & Scenario Pinning', () => {
           (b.textContent || '').includes(label)
         );
 
+      const findRadio = (label: string): HTMLInputElement | undefined => {
+        const optionLabel = (Array.from(container.querySelectorAll('label')) as HTMLLabelElement[]).find((l) =>
+          (l.textContent || '').includes(label)
+        );
+        return optionLabel?.querySelector('input[type="radio"]') ?? undefined;
+      };
+
       const compareBtn = findBtn('Compare Scenario');
       const csvBtn = findBtn('Export CSV');
       const pdfBtn = findBtn('Export PDF');
@@ -81,7 +88,7 @@ describe('UdzTaxSimulatorStudio Exports & Scenario Pinning', () => {
         compareBtn.click();
       });
 
-      const newErectionRadio = findBtn('New Building Erection');
+      const newErectionRadio = findRadio('New Building Erection');
       assert.ok(newErectionRadio);
       await act(async () => {
         newErectionRadio.click();
@@ -90,7 +97,7 @@ describe('UdzTaxSimulatorStudio Exports & Scenario Pinning', () => {
         findBtn('Compare Scenario')?.click();
       });
 
-      const lowCostRadio = findBtn('Low-Cost Residential');
+      const lowCostRadio = findRadio('Low-Cost Residential');
       assert.ok(lowCostRadio);
       await act(async () => {
         lowCostRadio.click();
