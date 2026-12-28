@@ -59,7 +59,7 @@
  */
 import React, { useState, useMemo, useEffect, lazy, Suspense } from 'react';
 import { Popup } from "react-map-gl/maplibre";
-import { MapPin, TrendingUp, Building2, Ruler, Camera, FileDown, Loader2, UserCheck, Search, ExternalLink, X, Compass, ChevronLeft, ChevronRight, Image as ImageIcon, Waves, BadgeCheck, Map as MapIcon } from 'lucide-react';
+import { MapPin, TrendingUp, Building2, Ruler, Camera, FileDown, Loader2, UserCheck, Search, ExternalLink, X, Compass, ChevronLeft, ChevronRight, Image as ImageIcon, Waves, BadgeCheck, Map as MapIcon, ShieldCheck, Crosshair } from 'lucide-react';
 import { IconButton } from '@/components/ui/IconButton';
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/components/ui/Dialog';
 import { getZoningDetails } from '@/utils/zoningLookup';
@@ -94,6 +94,7 @@ export interface FeaturePopupProps {
   onClose: () => void;
   onBookmark: () => void;
   onVerify: () => void;
+  onOpenOsintDrawer?: () => void;
   onOpenDrawer?: () => void;
   onStartMeasure?: () => void;
   onFindSimilar?: (attributes: {
@@ -117,6 +118,8 @@ export interface FeaturePopupProps {
 export const FeaturePopupContent: React.FC<FeaturePopupProps> = ({
   popupInfo,
   onBookmark,
+  onVerify,
+  onOpenOsintDrawer,
   onOpenDrawer,
   onStartMeasure,
   onFindSimilar,
@@ -927,6 +930,33 @@ export const FeaturePopupContent: React.FC<FeaturePopupProps> = ({
               </button>
             )}
             
+            {(onOpenOsintDrawer || onVerify) && (
+              <div className="flex gap-1.5 flex-wrap">
+                {onOpenOsintDrawer && (
+                  <button
+                    type="button"
+                    onClick={onOpenOsintDrawer}
+                    className="flex-1 min-h-[44px] bg-muted border border-border-default text-fg-primary hover:bg-muted/80 text-xs px-2.5 py-2 rounded-xl font-semibold transition-colors flex items-center justify-center gap-1.5 min-w-[120px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                    title="Inspect OSINT provenance and verification details"
+                  >
+                    <ShieldCheck className="w-3.5 h-3.5 text-primary-600 dark:text-primary-400" />
+                    Inspect OSINT
+                  </button>
+                )}
+                {onVerify && (
+                  <button
+                    type="button"
+                    onClick={onVerify}
+                    className="flex-1 min-h-[44px] bg-muted border border-border-default text-fg-secondary hover:text-fg-primary hover:bg-muted/80 text-xs px-2.5 py-2 rounded-xl font-semibold transition-colors flex items-center justify-center gap-1.5 min-w-[120px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                    title="Submit a verified coordinate override for this feature"
+                  >
+                    <Crosshair className="w-3.5 h-3.5 text-primary-600 dark:text-primary-400" />
+                    Verify Location
+                  </button>
+                )}
+              </div>
+            )}
+
             <div className="flex gap-1.5 flex-wrap">
               <button 
                 onClick={() => setShowStreetViewModal(true)}

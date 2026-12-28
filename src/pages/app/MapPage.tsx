@@ -6889,7 +6889,7 @@ export const MapPage = () => {
             </>
           )}
 
-          {popupInfo && !drawerOpen && (
+          {popupInfo && !drawerOpen && !osintDrawerInfo && (
                 <Suspense fallback={null}>
                   <FeaturePopup
                     popupInfo={popupInfo}
@@ -6897,6 +6897,14 @@ export const MapPage = () => {
                     onBookmark={() => setBookmarkDialogOpen(true)}
                     onVerify={() => {
                       setOsintPending({layerId: popupInfo.layerId, feature: popupInfo.feature});
+                      setPopupInfo(null);
+                    }}
+                    onOpenOsintDrawer={() => {
+                      setDrawerOpen(false);
+                      setOsintPending(null);
+                      setDrawerMounted(true);
+                      setOsintDrawerInfo({layerId: popupInfo.layerId, feature: popupInfo.feature});
+                      setActiveMajorOverlay('osint-drawer');
                       setPopupInfo(null);
                     }}
                     onOpenDrawer={() => {
