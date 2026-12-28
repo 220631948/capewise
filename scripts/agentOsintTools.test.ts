@@ -9,8 +9,8 @@
  * RESPONSIBILITIES:
  *   - Verify osm_query emits both ODbL attribution and Overpass remark when both
  *     payload.elements and payload.remark are present.
- *   - Verify stac_sentinel_ndvi declares only earth-search.aws.element84.com
- *     in egress and emits Copernicus + ESA CC-BY attribution.
+ *   - Verify stac_sentinel_ndvi declares both Element84 and Planetary Computer
+ *     STAC failover hosts in egress and emits Copernicus + ESA CC-BY attribution.
  *   - Verify queryFeatureServer aborts cleanly on simulated upstream timeout.
  *   - Verify wcg_spatial_query and streetview_metadata are in REGISTERED_TOOL_NAMES,
  *     pass validateDagPlan, reject Null-Island [0,0], and return structured evidence.
@@ -27,7 +27,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { createOsmQueryTool } from '@/agent-core/tools/osmQuery';
-import { stacSentinelNdviTool } from '@/agent-core/tools/stacSentinelNdvi';
+import { createStacSentinelNdviTool, stacSentinelNdviTool } from '@/agent-core/tools/stacSentinelNdvi';
 import { queryFeatureServer } from '@/agent-core/tools/arcGisQuery';
 import {
   WCG_ATTRIBUTION,
@@ -91,13 +91,15 @@ describe('osm_query attribution hardening', () => {
 });
 
 describe('stac_sentinel_ndvi egress and Copernicus attribution', () => {
-  it('declares only earth-search.aws.element84.com in egress', () => {
-    assert.deepEqual(stacSentinelNdviTool.egress, ['earth-search.aws.element84.com']);
+  it('declares both Element84 and Planetary Computer STAC failover hosts in egress', () => {
+    assert.deepEqual(stacSentinelNdviTool.egress, [
+      'earth-search.aws.element84.com',
+      'planetarycomputer.microsoft.com',
+    ]);
   });
 
   it('emits Copernicus and ESA CC-BY attribution when a scene is returned', async () => {
-    const originalFetch = globalThis.fetch;
-    globalThis.fetch = (async () =>
+    const mockFetch: typeof fetch = (async () =>
       new Response(
         JSON.stringify({
           features: [
@@ -118,20 +120,17 @@ describe('stac_sentinel_ndvi egress and Copernicus attribution', () => {
         { status: 200, headers: { 'content-type': 'application/json' } }
       )) as unknown as typeof fetch;
 
-    try {
-      const result = await stacSentinelNdviTool.handler(
-        { bbox: [18.4, -33.95, 18.45, -33.9] },
-        testCtx
-      );
-      assert.equal(result.evidence.length, 1);
-      const assertions = result.evidence[0].assertions;
-      assert.ok(
-        assertions.some((a) => a.includes('Copernicus') && a.includes('ESA') && a.includes('CC-BY')),
-        `Expected Copernicus + ESA CC-BY attribution in assertions, got: ${JSON.stringify(assertions)}`
-      );
-    } finally {
-      globalThis.fetch = originalFetch;
-    }
+    const tool = createStacSentinelNdviTool({ fetch: mockFetch });
+    const result = await tool.handler(
+      { bbox: [18.4, -33.95, 18.45, -33.9] },
+      testCtx
+    );
+    assert.equal(result.evidence.length, 1);
+    const assertions = result.evidence[0].assertions;
+    assert.ok(
+      assertions.some((a) => a.includes('Copernicus') && a.includes('ESA') && a.includes('CC-BY')),
+      `Expected Copernicus + ESA CC-BY attribution in assertions, got: ${JSON.stringify(assertions)}`
+    );
   });
 });
 
