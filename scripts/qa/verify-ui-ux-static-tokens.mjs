@@ -33,6 +33,9 @@
  *     (excluding .public-editorial routes and test files), promoted both to fail: true
  *     (show: 50) in default mode, and added a separate warning ledger for authenticated
  *     opacity-qualified white/* and black/* utilities.
+ *   - 2026-12-27: Added fail-closed checks for undefined --z-* custom properties
+ *     (parsed from src/index.css) and raw numeric z-* classes in src/components/map/
+ *     and src/pages/app/.
  *   - 2026-12-27: Added @font-face variable weight range checks (Inter 100 900,
  *     Space Grotesk 300 700, JetBrains Mono 400 800), fail-closed sub-10px
  *     arbitrary text-[...px] gate, >=10px arbitrary text-[Npx] ledger class
@@ -152,6 +155,9 @@ const darkTokens = declarations(readBlock(css, '\\.dark'));
 const editorialTokens = declarations(readBlock(css, '\\.public-editorial'));
 // Palette primaries live in the Tailwind @theme block, not in :root.
 const themeTokens = declarations(readBlock(css, '@theme'));
+const definedZTokens = new Set(
+  Array.from(css.matchAll(/(--z-[a-z0-9-]+)\s*:\s*-?\d+\s*;/g), (m) => m[1])
+);
 
 function surfaces(tokens, theme) {
   const out = {};
@@ -356,6 +362,9 @@ const DARK_DOUBLE_INVERTED_BG_RE =
   /(?<![a-zA-Z0-9_:-])dark:(?:[a-z-]+:)*bg-surface-(?:700|800|900)(?:\/\d{1,3})?\b/g;
 const DARK_DOUBLE_INVERTED_TEXT_RE =
   /(?<![a-zA-Z0-9_:-])dark:(?:[a-z-]+:)*text-surface-(?:50|100|200)(?:\/\d{1,3})?\b/g;
+const Z_CUSTOM_PROP_RE = /--z-[a-z0-9-]+/g;
+const RAW_NUMERIC_Z_RE =
+  /(?<![a-zA-Z0-9_:-])(?:[a-z0-9-]+:)*-?z-(?:\d+|\[(?:-?\d+)\])(?![a-zA-Z0-9_-])/g;
 const ARBITRARY_TEXT_PX_RE = /(?<![a-zA-Z0-9_-])text-\[(\d+(?:\.\d+)?)px\]/g;
 const findings = {
   forbiddenPalette: [],
@@ -370,6 +379,8 @@ const findings = {
   darkDoubleInvertedBg: [],
   darkDoubleInvertedText: [],
   samePolaritySurfacePairing: [],
+  undefinedZToken: [],
+  rawNumericZIndex: [],
   sub10pxText: [],
   surface950: [],
   whiteBlack: [],
@@ -773,6 +784,17 @@ for (const filePath of files) {
   for (const m of content.matchAll(DARK_DOUBLE_INVERTED_TEXT_RE)) {
     findings.darkDoubleInvertedText.push(`${rel}: ${m[0]}`);
   }
+  for (const m of content.matchAll(Z_CUSTOM_PROP_RE)) {
+    if (!definedZTokens.has(m[0])) {
+      findings.undefinedZToken.push(`${rel}: ${m[0]}`);
+    }
+  }
+  const relFromSrc = path.relative(SRC_DIR, filePath).replace(/\\/g, '/');
+  if (relFromSrc.startsWith('components/map/') || relFromSrc.startsWith('pages/app/')) {
+    for (const m of content.matchAll(RAW_NUMERIC_Z_RE)) {
+      findings.rawNumericZIndex.push(`${rel}: ${m[0]}`);
+    }
+  }
   for (const m of content.matchAll(ARBITRARY_TEXT_PX_RE)) {
     const px = parseFloat(m[1]);
     if (px < 10) {
@@ -814,6 +836,8 @@ gatesFailed += report('Deprecated Tailwind v3 utility (use bg-linear-to-*, shrin
 gatesFailed += report('Dark-mode double-inverted surface background (use bg-canvas / bg-elevated / bg-muted instead of dark:bg-surface-700/800/900)', findings.darkDoubleInvertedBg, { show: 50 });
 gatesFailed += report('Dark-mode double-inverted surface text (use text-fg-primary / text-fg-secondary instead of dark:text-surface-50/100/200)', findings.darkDoubleInvertedText, { show: 50 });
 gatesFailed += report('Same-polarity surface bg/text pairing (pair semantic bg-canvas/elevated/muted with text-fg-primary/secondary)', findings.samePolaritySurfacePairing, { show: 50 });
+gatesFailed += report('Undefined --z-* custom property (declare token in src/index.css @theme)', findings.undefinedZToken, { show: 50 });
+gatesFailed += report('Raw numeric z-* utility in map/app surfaces (use semantic z-canvas..z-toast tokens)', findings.rawNumericZIndex, { show: 50 });
 gatesFailed += report('Sub-10px arbitrary text utility (use text-caption [10px] or semantic @theme scale)', findings.sub10pxText, { show: 50 });
 gatesFailed += report('surface-950 outside .public-editorial (LPD-005)', findings.surface950, { fail: true, show: 50 });
 gatesFailed += report('white/black surface or border utility', findings.whiteBlack, { fail: true, show: 50 });

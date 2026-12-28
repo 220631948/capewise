@@ -120,7 +120,7 @@ export const CuratedTab: React.FC<CuratedTabProps> = ({
 
         {/* Card Action Toolbar */}
         <div
-          className="relative z-10 pt-3 border-t border-surface-800/60 flex items-center justify-between gap-2"
+          className="relative z-status pt-3 border-t border-surface-800/60 flex items-center justify-between gap-2"
         >
           <span className="text-[10px] text-surface-500 truncate max-w-[150px]">
             {item.attribution.split('—')[0]}
