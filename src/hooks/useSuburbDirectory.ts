@@ -30,6 +30,10 @@
  *   Output: paginated SuburbListItem[], total, totalPages, source, loading/error state, handlers
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Added `initialPage`, separated `isInitialLoading` from `isFetching`
+ *     (keeping `isLoading` backwards compatible), exposed `debouncedSearch` and
+ *     `syncFromUrl` for bidirectional URL query synchronization, and preserved
+ *     previous rows during background refetches.
  *   - 2026-12-25: Initial creation to unify GET /api/suburbs fetching across
  *     AreaIndexPage and SuburbIndexPage.
  *
@@ -51,10 +55,18 @@ export type SuburbSortKey =
 
 export type SuburbSortDir = 'asc' | 'desc';
 
+export interface SuburbDirectoryUrlState {
+  search: string;
+  sortBy: SuburbSortKey;
+  sortDir: SuburbSortDir;
+  page: number;
+}
+
 export interface UseSuburbDirectoryOptions {
   initialSearch?: string;
   initialSortBy?: SuburbSortKey;
   initialSortDir?: SuburbSortDir;
+  initialPage?: number;
   pageSize?: number;
   debounceMs?: number;
   enabled?: boolean;
@@ -63,12 +75,15 @@ export interface UseSuburbDirectoryOptions {
 export interface UseSuburbDirectoryResult {
   suburbs: SuburbListItem[];
   isLoading: boolean;
+  isInitialLoading: boolean;
+  isFetching: boolean;
   error: string | null;
   total: number | null;
   totalPages: number;
   source: string | null;
   lastUpdated: string | null;
   searchQuery: string;
+  debouncedSearch: string;
   sortBy: SuburbSortKey;
   sortDir: SuburbSortDir;
   currentPage: number;
@@ -78,7 +93,15 @@ export interface UseSuburbDirectoryResult {
   setSortDir: (dir: SuburbSortDir) => void;
   toggleSort: (column: SuburbSortKey) => void;
   setCurrentPage: React.Dispatch<React.SetStateAction<number>>;
+  syncFromUrl: (next: SuburbDirectoryUrlState) => void;
   refetch: () => void;
+}
+
+function normalizePageNumber(page?: number): number {
+  if (typeof page !== 'number' || !Number.isFinite(page) || page < 1) {
+    return 1;
+  }
+  return Math.floor(page);
 }
 
 export function useSuburbDirectory(
@@ -88,13 +111,15 @@ export function useSuburbDirectory(
     initialSearch = '',
     initialSortBy = 'medianValueZar',
     initialSortDir = 'desc',
+    initialPage = 1,
     pageSize = 20,
     debounceMs = 300,
     enabled = true,
   } = options;
 
   const [suburbs, setSuburbs] = useState<SuburbListItem[]>([]);
-  const [isLoading, setIsLoading] = useState(enabled);
+  const [hasLoadedOnce, setHasLoadedOnce] = useState(false);
+  const [isFetching, setIsFetching] = useState(enabled);
   const [error, setError] = useState<string | null>(null);
   const [total, setTotal] = useState<number | null>(null);
   const [totalPages, setTotalPages] = useState(1);
@@ -105,7 +130,7 @@ export function useSuburbDirectory(
   const [debouncedSearch, setDebouncedSearch] = useState(initialSearch);
   const [sortBy, setSortByState] = useState<SuburbSortKey>(initialSortBy);
   const [sortDir, setSortDirState] = useState<SuburbSortDir>(initialSortDir);
-  const [currentPage, setCurrentPage] = useState(1);
+  const [currentPage, setCurrentPage] = useState(() => normalizePageNumber(initialPage));
   const [reloadNonce, setReloadNonce] = useState(0);
 
   const isFirstRenderRef = useRef(true);
@@ -123,14 +148,14 @@ export function useSuburbDirectory(
 
   useEffect(() => {
     if (!enabled) {
-      setIsLoading(false);
+      setIsFetching(false);
       return;
     }
 
     const controller = new AbortController();
 
     const fetchSuburbs = async () => {
-      setIsLoading(true);
+      setIsFetching(true);
       setError(null);
       try {
         const params = new URLSearchParams({
@@ -154,15 +179,15 @@ export function useSuburbDirectory(
         setTotal(typeof data?.total === 'number' ? data.total : null);
         setSource(typeof data?.source === 'string' ? data.source : null);
         setLastUpdated(typeof data?.lastUpdated === 'string' ? data.lastUpdated : null);
+        setHasLoadedOnce(true);
       } catch (err: unknown) {
         if (err instanceof DOMException && err.name === 'AbortError') return;
         if (controller.signal.aborted) return;
         const message = err instanceof Error ? err.message : 'Unable to load suburb valuation roll.';
         setError(message);
-        setSuburbs([]);
       } finally {
         if (!controller.signal.aborted) {
-          setIsLoading(false);
+          setIsFetching(false);
         }
       }
     };
@@ -200,19 +225,32 @@ export function useSuburbDirectory(
     setCurrentPage(1);
   }, []);
 
+  const syncFromUrl = useCallback((next: SuburbDirectoryUrlState) => {
+    setSearchQueryState(next.search);
+    setDebouncedSearch(next.search);
+    setSortByState(next.sortBy);
+    setSortDirState(next.sortDir);
+    setCurrentPage(normalizePageNumber(next.page));
+  }, []);
+
   const refetch = useCallback(() => {
     setReloadNonce((n) => n + 1);
   }, []);
 
+  const isInitialLoading = enabled && isFetching && !hasLoadedOnce;
+
   return {
     suburbs,
-    isLoading,
+    isLoading: isFetching,
+    isInitialLoading,
+    isFetching,
     error,
     total,
     totalPages,
     source,
     lastUpdated,
     searchQuery,
+    debouncedSearch,
     sortBy,
     sortDir,
     currentPage,
@@ -222,6 +260,7 @@ export function useSuburbDirectory(
     setSortDir,
     toggleSort,
     setCurrentPage,
+    syncFromUrl,
     refetch,
   };
 }
