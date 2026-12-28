@@ -2171,7 +2171,10 @@ async function startServer() {
       });
     } catch (err) {
       if (err instanceof SeatLimitReachedError) {
-        return res.status(err.statusCode).json(err.toResponsePayload());
+        return res.status(err.statusCode).json({
+          ...err.toResponsePayload(),
+          code: 'SEAT_LIMIT_REACHED',
+        });
       }
       if (err instanceof TenantInviteError) {
         return res.status(err.statusCode).json({ error: safeErrorMessage(err, { status: err.statusCode }), code: err.code });
@@ -8599,6 +8602,7 @@ async function startServer() {
     const db = getDb();
     if (!getAdminApp() || !db) return res.status(500).json({error: 'Firebase Admin not initialized'});
     // Bearer verify + identity resolution handled by requireAuth (Phase 2); syncs users and user_profiles.
+    // Newly provisioned accounts are passwordless (no weak default or crypto.randomBytes password needed).
 
     const { email, role, targetTenantId } = req.body;
     if (!email || !role || !targetTenantId) {
