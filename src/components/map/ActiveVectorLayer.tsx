@@ -186,6 +186,7 @@ export const TILE_CAPABLE_LAYERS = new Set([
   'wcg_cadastre',
   'cct-udz-boundary',
   'udz',
+  'environmental_hazards',
 ]);
 
 // ------------------------------------------------------------

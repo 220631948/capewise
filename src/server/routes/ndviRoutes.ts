@@ -76,8 +76,25 @@ export function createTileProxyHandler(options: TileProxyOptions = {}) {
     const target = new URL(`${titilerUrl.replace(/\/$/, '')}/cog/tiles/${request.z}/${request.x}/${request.y}.png`);
     target.searchParams.set('expression', request.query.expression ?? '(B08-B04)/(B08+B04)');
     target.searchParams.set('url', assetUrl);
+    target.searchParams.set('rescale', '-1,1');
+    const ALLOWED_COLORMAPS = new Set(['rdylgn', 'viridis', 'ylgn']);
+    const requestedColormap = (request.query.colormap_name ?? 'rdylgn').toLowerCase();
+    target.searchParams.set('colormap_name', ALLOWED_COLORMAPS.has(requestedColormap) ? requestedColormap : 'rdylgn');
 
-    const upstream = await fetchImpl(target, { signal: AbortSignal.timeout(8_000) });
+    let upstream: globalThis.Response;
+    try {
+      upstream = await fetchImpl(target, { signal: AbortSignal.timeout(8_000) });
+    } catch {
+      res.setHeader('Cache-Control', 'no-store');
+      res.status(503).json({
+        code: 'TITILER_UNAVAILABLE',
+        message: 'NDVI tile rendering worker is temporarily unreachable.',
+        available: false,
+        provenance: { evidenceTier: 1, provider: 'Element84 Earth Search' }
+      } satisfies TileUnavailableResponse);
+      return;
+    }
+
     if (!upstream.ok) {
       res.setHeader('Cache-Control', 'no-store');
       res.status(502).json({

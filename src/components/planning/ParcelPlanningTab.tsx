@@ -86,7 +86,12 @@ import { StatutoryBlockerSection } from './permitwise/StatutoryBlockerSection';
 import type { StatutoryBlockerClientDeps } from '@/services/permitwise/statutoryBlockerClient';
 import { PermitRightsMatrixView } from './permitwise/PermitRightsMatrixView';
 import { EnvironmentalHazardCard } from './EnvironmentalHazardCard';
-import { EnvironmentalHazardService } from '@/services/spatial/EnvironmentalHazardService';
+import { useParcelAsyncFetch } from '@/hooks/useParcelAsyncFetch';
+import {
+  extractParcelHazardInput,
+  fetchParcelEnvironmentalHazard,
+  type EnvironmentalHazardFetchOutcome,
+} from '@/services/spatial/environmentalHazardClient';
 import {
   Clock,
   Waves,
@@ -188,21 +193,25 @@ export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({
   const [isLoadingPotential, setIsLoadingPotential] = useState(true);
   const [potentialError, setPotentialError] = useState<string | null>(null);
 
-  // Environmental Hazard Assessment (PBI-016 / QDR-088)
-  const envHazardAssessment = React.useMemo(() => {
-    const featAny = feature as unknown as Record<string, any>;
-    const lng = feature.center?.lng ?? (featAny.centroidLng as number | undefined) ?? (Array.isArray(featAny.lngLat) ? (featAny.lngLat[0] as number) : undefined);
-    const lat = feature.center?.lat ?? (featAny.centroidLat as number | undefined) ?? (Array.isArray(featAny.lngLat) ? (featAny.lngLat[1] as number) : undefined);
-    if (lng == null || lat == null || !Number.isFinite(lng) || !Number.isFinite(lat)) return null;
-    try {
-      if (featAny.geometry && (featAny.geometry.type === 'Polygon' || featAny.geometry.type === 'MultiPolygon')) {
-        return EnvironmentalHazardService.evaluateParcelGeometry(featAny as any);
-      }
-      return EnvironmentalHazardService.evaluateCoordinate([lng, lat]);
-    } catch {
-      return null;
-    }
-  }, [feature]);
+  // Async PostGIS Environmental Hazard Assessment (replaces 7-box client seed)
+  const hazardInput = React.useMemo(() => extractParcelHazardInput(feature), [feature]);
+  const hazardSg26 = hazardInput?.sg26 ?? '';
+  const hazardLng = hazardInput?.coordinates?.[0];
+  const hazardLat = hazardInput?.coordinates?.[1];
+
+  const {
+    data: envHazardOutcome,
+    isLoading: isEnvHazardLoading,
+    error: envHazardError,
+  } = useParcelAsyncFetch<EnvironmentalHazardFetchOutcome>({
+    parcelKey: String(feature?.id ?? hazardSg26 ?? ''),
+    enabled: Boolean(hazardInput && hazardSg26),
+    deps: [hazardSg26, hazardLng, hazardLat],
+    fetcher: async (signal) => {
+      if (!hazardInput) return null;
+      return fetchParcelEnvironmentalHazard(hazardInput, signal);
+    },
+  });
 
 
   const featureRef = React.useRef(feature);
@@ -544,13 +553,20 @@ export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({
             <p className="text-[10px] text-surface-400 font-mono">Units: metres (m), return period years. Verify against CoCT catchment registers.</p>
           </div>
 
-          {/* 4b. Statutory Environmental Floodlines & Coastal Setback Screener (PBI-016 / QDR-088) */}
-          {envHazardAssessment && (
-            <EnvironmentalHazardCard
-              assessment={envHazardAssessment}
-              parcelSg26={typeof feature.id === 'string' ? feature.id : undefined}
-            />
-          )}
+          {/* 4b. Statutory Environmental Floodlines & Coastal Setback Screener (PostGIS) */}
+          <EnvironmentalHazardCard
+            assessment={envHazardOutcome?.assessment ?? null}
+            parcelSg26={hazardSg26 || (typeof feature.id === 'string' ? feature.id : undefined)}
+            isLoading={isEnvHazardLoading}
+            isUnavailable={
+              !isEnvHazardLoading &&
+              (!envHazardOutcome || envHazardOutcome.status !== 'ok' || Boolean(envHazardError))
+            }
+            unavailableMessage={
+              envHazardOutcome?.unavailableMessage ??
+              (envHazardError ? envHazardError.message : null)
+            }
+          />
 
           {/* 5. 1-Click Navigation to Full District Planning Studio */}
           <div className="pt-2">

@@ -1188,7 +1188,7 @@ export const MAP_LAYER_REGISTRY: CanonicalLayerDefinition[] = [
     minZoom: 9,
     maxZoom: 18,
     style: { color: '#16a34a', fillOpacity: 0.5, lineWidth: 1, outlineColor: '#15803d', icon: 'trees' },
-    tileUrl: resolveApiUrl('/api/raster/stac/tiles/{z}/{x}/{y}?expression=(B08-B04)/(B08%2BB04)'),
+    tileUrl: resolveApiUrl('/api/raster/stac/tiles/{z}/{x}/{y}.png?expression=(B08-B04)/(B08%2BB04)'),
     licenceDatasetId: 'DATA-030',
     attribution: 'ESA Copernicus Sentinel-2 / Microsoft Planetary Computer',
     legend: {

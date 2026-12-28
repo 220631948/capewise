@@ -33,9 +33,16 @@ export type HazardType =
   | 'flood_1_100'              // NWA §144 1:100 Year Floodline (Regional catchment)
   | 'coastal_setback_25yr'     // CoCT 25-Year Coastal Risk Line (Acute wave action/erosion)
   | 'coastal_setback_100yr'    // CoCT 100-Year Coastal Risk Line (Sea-level rise projection)
-  | 'hwm_buffer_100m';         // NEM:ICMA §15 100m High-Water Mark Coastal Buffer
+  | 'hwm_buffer_100m'          // NEM:ICMA §15 100m High-Water Mark Coastal Buffer
+  | 'wetland'                  // CoCT ODP Wetlands (NWA Section 21(c)/(i) water use trigger)
+  | 'watercourse';             // CoCT ODP Watercourses & riparian corridors
 
-export type HazardCategory = 'RIVERINE_FLOOD' | 'COASTAL_SETBACK' | 'HIGH_WATER_MARK';
+export type HazardCategory =
+  | 'RIVERINE_FLOOD'
+  | 'COASTAL_SETBACK'
+  | 'HIGH_WATER_MARK'
+  | 'WETLAND'
+  | 'WATERCOURSE';
 
 export interface HazardCitation {
   statute: string;            // e.g. "National Water Act (Act 36 of 1998)"
@@ -97,6 +104,18 @@ export interface EnvironmentalHazardResult {
 
   /** Timestamp of evaluation */
   evaluatedAt: string;
+
+  /** Spatial evaluation engine used */
+  sourceEngine?: 'postgis' | 'seed';
+
+  /** Dataset provenance and unmapped dataset disclosures */
+  datasetProvenance?: {
+    datasetId?: string | null;
+    sourceAuthority?: string | null;
+    gazetteRef?: string | null;
+    retrievedAt?: string | null;
+    unmappedDatasets?: string[];
+  };
 }
 
 /**
@@ -129,6 +148,16 @@ export const HAZARD_CITATIONS: Record<HazardType, HazardCitation> = {
     statute: 'National Environmental Management: Integrated Coastal Management Act (Act 24 of 2008)',
     section: 'Section 15 (Coastal Protection Zone 100m High-Water Mark Buffer)',
     authority: 'WCG',
+  },
+  wetland: {
+    statute: 'National Water Act (Act 36 of 1998)',
+    section: 'Section 21(c) & (i) (Regulated Watercourse & Wetland Buffer Zone)',
+    authority: 'COCT',
+  },
+  watercourse: {
+    statute: 'National Water Act (Act 36 of 1998)',
+    section: 'Section 21(c) & (i) (Riparian Watercourse & Stormwater Corridor)',
+    authority: 'COCT',
   },
 };
 

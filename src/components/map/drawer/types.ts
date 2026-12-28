@@ -307,6 +307,11 @@ export interface DrawerTabContext {
     buildableUnitMedianAvailable?: boolean;
     limitations?: string[];
   } | null;
+
+  /** Optional active map layers and toggle callback for drawer overlay controls (e.g. sentinel2_ndvi, environmental_hazards) */
+  activeLayers?: string[];
+  onToggleLayer?: (layerId: string) => void;
+  onSelectNdviAssetUrl?: (assetUrl: string | null) => void;
 }
 
 /**

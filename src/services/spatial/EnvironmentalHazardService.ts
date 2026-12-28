@@ -81,6 +81,8 @@ const HAZARD_PRECEDENCE: Record<HazardType, number> = {
   flood_1_100: 3,
   flood_1_50: 4,
   hwm_buffer_100m: 5,
+  wetland: 6,
+  watercourse: 7,
 };
 
 export class EnvironmentalHazardService implements IEnvironmentalHazardService {
@@ -458,6 +460,14 @@ function deduplicateCitations(citations: HazardCitation[]): HazardCitation[] {
   return out;
 }
 
+export type PostGisHazardEvaluator = (input: {
+  coordinates?: [number, number] | null;
+  geometry?: Feature<Polygon | MultiPolygon> | Polygon | MultiPolygon | null;
+}) => Promise<
+  | { available: true; result: EnvironmentalHazardResult }
+  | { available: false; code: 'POSTGIS_UNCONFIGURED' | 'POSTGIS_UNAVAILABLE'; message: string }
+>;
+
 /**
  * Route handler dependencies interface.
  */
@@ -476,6 +486,8 @@ export interface EnvironmentalHazardRouteDeps {
         getBySg26?: (sg26: string) => { center?: { lng: number; lat: number }; geometry?: any } | undefined;
       };
   service?: EnvironmentalHazardService;
+  postgisEvaluator?: PostGisHazardEvaluator;
+  requirePostGis?: boolean;
 }
 
 /**
@@ -487,7 +499,10 @@ export async function handleEnvironmentalHazardRequest(
     params: { sg26?: string };
     query?: { lng?: string | number; lat?: string | number; coordinates?: string | [number, number] };
     headers?: Record<string, string | string[] | undefined>;
-    body?: { coordinates?: [number, number] };
+    body?: {
+      coordinates?: [number, number];
+      geometry?: Feature<Polygon | MultiPolygon> | Polygon | MultiPolygon;
+    };
     user?: { uid: string; email?: string; role?: string };
     auth?: { decodedToken?: { uid?: unknown } };
   },
@@ -541,6 +556,23 @@ export async function handleEnvironmentalHazardRequest(
 
   let parcelGeometry: Feature<Polygon | MultiPolygon> | null = null;
   let coords: [number, number] | null = null;
+
+  const rawBodyGeometry = req.body?.geometry;
+  if (rawBodyGeometry && typeof rawBodyGeometry === 'object') {
+    if (
+      rawBodyGeometry.type === 'Feature' &&
+      rawBodyGeometry.geometry &&
+      (rawBodyGeometry.geometry.type === 'Polygon' || rawBodyGeometry.geometry.type === 'MultiPolygon')
+    ) {
+      parcelGeometry = rawBodyGeometry as Feature<Polygon | MultiPolygon>;
+    } else if (rawBodyGeometry.type === 'Polygon' || rawBodyGeometry.type === 'MultiPolygon') {
+      parcelGeometry = {
+        type: 'Feature',
+        properties: {},
+        geometry: rawBodyGeometry,
+      };
+    }
+  }
 
   if (rawCoords !== undefined) {
     if (
@@ -617,6 +649,38 @@ export async function handleEnvironmentalHazardRequest(
       error: 'PARCEL_NOT_FOUND',
       message: `Parcel with SG26 code "${rawSg26}" has no resolvable coordinates or geometry.`,
     });
+    return;
+  }
+
+  if (deps?.postgisEvaluator || deps?.requirePostGis) {
+    if (!deps.postgisEvaluator) {
+      res.setHeader?.('Cache-Control', 'no-store');
+      res.status(503).json({
+        error: 'ENVIRONMENTAL_HAZARD_ENGINE_UNAVAILABLE',
+        code: 'ENVIRONMENTAL_HAZARD_ENGINE_UNAVAILABLE',
+        available: false,
+        message: 'Environmental hazard spatial database is currently unavailable.',
+      });
+      return;
+    }
+
+    const outcome = await deps.postgisEvaluator({
+      coordinates: coords,
+      geometry: parcelGeometry,
+    });
+
+    if ('code' in outcome) {
+      res.setHeader?.('Cache-Control', 'no-store');
+      res.status(503).json({
+        error: 'ENVIRONMENTAL_HAZARD_ENGINE_UNAVAILABLE',
+        code: outcome.code,
+        available: false,
+        message: outcome.message,
+      });
+      return;
+    }
+
+    res.status(200).json(outcome.result);
     return;
   }
 

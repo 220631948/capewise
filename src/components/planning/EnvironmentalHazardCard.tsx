@@ -36,18 +36,72 @@ import type {
 } from '@/types/environmentalHazard';
 
 export interface EnvironmentalHazardCardProps {
-  assessment: EnvironmentalHazardResult;
+  assessment?: EnvironmentalHazardResult | null;
   parcelSg26?: string;
+  isLoading?: boolean;
+  isUnavailable?: boolean;
+  unavailableMessage?: string | null;
   className?: string;
 }
 
 export const EnvironmentalHazardCard: React.FC<EnvironmentalHazardCardProps> = ({
   assessment,
   parcelSg26,
+  isLoading = false,
+  isUnavailable = false,
+  unavailableMessage = null,
   className = '',
 }) => {
   const [showAllHazards, setShowAllHazards] = useState(false);
   const [showCitations, setShowCitations] = useState(false);
+
+  if (isLoading) {
+    return (
+      <section
+        aria-label="Loading environmental hazard screening"
+        aria-busy="true"
+        className={`rounded-xl border border-border-default bg-elevated p-5 shadow-sm animate-pulse space-y-3 ${className}`}
+      >
+        <div className="h-5 w-56 rounded bg-muted" />
+        <div className="h-12 w-full rounded-lg bg-muted" />
+        <div className="h-10 w-3/4 rounded-lg bg-muted" />
+      </section>
+    );
+  }
+
+  if (isUnavailable || !assessment) {
+    return (
+      <section
+        aria-labelledby="environmental-hazard-heading"
+        data-testid="environmental-hazard-unavailable"
+        className={`rounded-xl border border-border-default bg-elevated p-5 shadow-sm transition-all ${className}`}
+      >
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border-default pb-3">
+          <div className="flex items-center gap-2">
+            <Info className="h-5 w-5 text-fg-secondary" aria-hidden="true" />
+            <h3
+              id="environmental-hazard-heading"
+              className="text-base font-semibold text-fg-primary tracking-tight"
+            >
+              Environmental Flood & Coastal Setback Screener
+            </h3>
+          </div>
+          <span className="inline-flex items-center gap-1.5 rounded-full border border-border-default bg-muted px-3 py-1 text-xs font-semibold text-fg-secondary">
+            Environmental: Screening Unavailable
+          </span>
+        </div>
+        <div className="mt-3 rounded-lg bg-muted/80 p-3 text-xs text-fg-secondary space-y-1">
+          <p className="font-medium text-fg-primary">
+            Metro-wide spatial screening temporarily unavailable
+          </p>
+          <p className="leading-relaxed">
+            {unavailableMessage ||
+              'Environmental hazard spatial screening could not be completed. Do not assume this parcel is free of flood, wetland, or coastal setback constraints; verify against City of Cape Town registers.'}
+          </p>
+        </div>
+      </section>
+    );
+  }
 
   const {
     verdict,
@@ -58,6 +112,7 @@ export const EnvironmentalHazardCard: React.FC<EnvironmentalHazardCardProps> = (
     nearestDistanceMeters,
     statutoryNotice,
     citations,
+    datasetProvenance,
   } = assessment;
 
   // Verdict configuration adhering to surface tokens & WCAG AA contrast
@@ -212,6 +267,11 @@ export const EnvironmentalHazardCard: React.FC<EnvironmentalHazardCardProps> = (
               Statutory Safe-Harbor Disclosure
             </p>
             <p className="leading-relaxed">{statutoryNotice}</p>
+            {datasetProvenance?.unmappedDatasets && datasetProvenance.unmappedDatasets.length > 0 && (
+              <p className="leading-relaxed text-[11px] text-fg-secondary">
+                {datasetProvenance.unmappedDatasets[0]}
+              </p>
+            )}
           </div>
         </div>
       </div>

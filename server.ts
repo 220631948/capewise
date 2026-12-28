@@ -428,6 +428,10 @@ import { ParcelPotentialService } from './src/services/planning/ParcelPotentialS
 import { PlanningScreeningService } from './src/services/planning/PlanningScreeningService.ts';
 import { handleHeritageRequest } from './src/services/planning/HeritageService.ts';
 import { handleEnvironmentalHazardRequest } from './src/services/spatial/EnvironmentalHazardService.ts';
+import {
+  evaluateEnvironmentalHazardsPostGis,
+  getEnvironmentalHazardsMvtTile,
+} from './src/db/environmentalHazardQueries.ts';
 import { getBufferPolygon } from './src/services/spatialAnalysisBus.ts';
 import { FifteenMinuteCityService } from './src/services/planning/FifteenMinuteCityService.ts';
 import { ClimateResilienceService } from './src/services/planning/ClimateResilienceService.ts';
@@ -4711,6 +4715,24 @@ async function startServer() {
     // Set cache headers
     res.setHeader('Cache-Control', 'private, max-age=300');
     res.setHeader('Content-Type', 'application/x-protobuf');
+
+    // Metro-wide environmental hazards vector tiles served directly from PostGIS ST_AsMVT
+    if (layerId === 'environmental_hazards') {
+      const mvtOutcome = await getEnvironmentalHazardsMvtTile(Number(z), Number(x), Number(y));
+      if ('code' in mvtOutcome) {
+        res.setHeader('Cache-Control', 'no-store');
+        return res.status(503).json({
+          code: mvtOutcome.code,
+          available: false,
+          message: mvtOutcome.message,
+        });
+      }
+      if (!mvtOutcome.tile) {
+        return res.status(204).end();
+      }
+      res.setHeader('Cache-Control', 'public, max-age=3600');
+      return res.status(200).send(mvtOutcome.tile);
+    }
     
     // Privilege- and tenant-scoped cache key so super_admin tiles never leak into
     // non-admin buckets and one tenant never renders another tenant's layer tiles.
@@ -5934,13 +5956,21 @@ async function startServer() {
     createSaveStatutoryDossierHandler(statutoryDossiersDeps)
   );
 
-  // Environmental Flood & Coastal Setback Screener API (PBI-016 / FEAT-SPAT-002)
+  // Environmental Flood & Coastal Setback Screener API (PostGIS UTM Zone 34S)
   app.post('/api/spatial/parcels/:sg26/environmental-hazard', planningLimiter, requireAuth({ structuredErrors: true }), async (req, res) => {
-    await handleEnvironmentalHazardRequest(req as any, res, { parcelsStore: CADASTRE_PARCELS_STORE });
+    await handleEnvironmentalHazardRequest(req as any, res, {
+      parcelsStore: CADASTRE_PARCELS_STORE,
+      postgisEvaluator: evaluateEnvironmentalHazardsPostGis,
+      requirePostGis: true,
+    });
   });
 
   app.get('/api/spatial/parcels/:sg26/environmental-hazard', planningLimiter, requireAuth({ structuredErrors: true }), async (req, res) => {
-    await handleEnvironmentalHazardRequest(req as any, res, { parcelsStore: CADASTRE_PARCELS_STORE });
+    await handleEnvironmentalHazardRequest(req as any, res, {
+      parcelsStore: CADASTRE_PARCELS_STORE,
+      postgisEvaluator: evaluateEnvironmentalHazardsPostGis,
+      requirePostGis: true,
+    });
   });
 
   // ---------------------------------------------------------------------------

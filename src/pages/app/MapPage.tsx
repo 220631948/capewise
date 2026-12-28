@@ -745,6 +745,7 @@ export const MapPage = () => {
     initialViewpoint,
   } = useMapSessionBinding();
   const { isMotionReduced } = useMotionPreference();
+  const [activeNdviAssetUrl, setActiveNdviAssetUrl] = useState<string | null>(null);
   const [activeViewpoint, setActiveViewpoint] = useState<string | null>(
     () => initialViewpoint?.name ?? null
   );
@@ -5847,6 +5848,78 @@ export const MapPage = () => {
           </React.Fragment>
         )}
 
+        {/* Live Sentinel-2 NDVI Dynamic Raster Overlay (TiTiler COG Proxy) */}
+        {activeLayers.includes('sentinel2_ndvi') && activeNdviAssetUrl && (
+          <Source
+            id="sentinel2-ndvi-src"
+            type="raster"
+            tiles={[
+              resolveApiUrl(
+                `/api/raster/stac/tiles/{z}/{x}/{y}.png?expression=${encodeURIComponent('(B08-B04)/(B08+B04)')}&assetUrl=${encodeURIComponent(activeNdviAssetUrl)}`
+              ),
+            ]}
+            tileSize={256}
+            minzoom={9}
+            maxzoom={18}
+          >
+            <Layer
+              id="sentinel2-ndvi-layer"
+              type="raster"
+              paint={{
+                'raster-opacity': layerOpacities['sentinel2_ndvi'] ?? 0.6,
+              }}
+            />
+          </Source>
+        )}
+
+        {/* Metro-Wide Environmental Hazards Vector Tiles (PostGIS ST_AsMVT) */}
+        {activeLayers.includes('environmental_hazards') && (
+          <Source
+            id="environmental-hazards-mvt-src"
+            type="vector"
+            tiles={[resolveApiUrl('/api/tiles/environmental_hazards/{z}/{x}/{y}.pbf')]}
+            minzoom={9}
+            maxzoom={20}
+          >
+            <Layer
+              id="environmental-hazards-mvt-fill"
+              type="fill"
+              source-layer="environmental_hazards"
+              paint={{
+                'fill-color': [
+                  'match',
+                  ['get', 'hazard_type'],
+                  'coastal_setback_25yr', '#dc2626',
+                  'coastal_setback_100yr', '#ea580c',
+                  'hwm_buffer_100m', '#f59e0b',
+                  'wetland', '#0d9488',
+                  'watercourse', '#0284c7',
+                  '#0284c7',
+                ],
+                'fill-opacity': (layerOpacities['environmental_hazards'] ?? 0.4) * 0.65,
+              }}
+            />
+            <Layer
+              id="environmental-hazards-mvt-line"
+              type="line"
+              source-layer="environmental_hazards"
+              paint={{
+                'line-color': [
+                  'match',
+                  ['get', 'hazard_type'],
+                  'coastal_setback_25yr', '#991b1b',
+                  'coastal_setback_100yr', '#c2410c',
+                  'hwm_buffer_100m', '#b45309',
+                  'wetland', '#115e59',
+                  '#0369a1',
+                ],
+                'line-width': 1.5,
+                'line-opacity': 0.9,
+              }}
+            />
+          </Source>
+        )}
+
         {/* Topographic Contours Layer */}
         {activeLayers.includes('contours') && (
           <Source
@@ -7707,6 +7780,9 @@ export const MapPage = () => {
                 isActive={activeMajorOverlay === 'right-drawer'}
                 isInert={false}
                 onOpenRatesCalculator={openRatesCalculator}
+                activeLayers={activeLayers}
+                onToggleLayer={handleToggleLayer}
+                onSelectNdviAssetUrl={setActiveNdviAssetUrl}
               />
             ) : null}
             </div>

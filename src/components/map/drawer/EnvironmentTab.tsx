@@ -44,17 +44,23 @@
  * ============================================================
  */
 
-import React, { useMemo } from 'react';
+import React, { useEffect, useMemo } from 'react';
 import { Layers, Activity, Check, X } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { useParcelAsyncFetch } from '@/hooks/useParcelAsyncFetch';
 import { PropertySpatialContextCard } from '@/components/map/PropertySpatialContextCard';
 import { EnvironmentalHazardCard } from '@/components/planning/EnvironmentalHazardCard';
-import { EnvironmentalHazardService } from '@/services/spatial/EnvironmentalHazardService';
-import type { EnvironmentalHazardResult } from '@/types/environmentalHazard';
+import {
+  extractParcelHazardInput,
+  fetchParcelEnvironmentalHazard,
+  type EnvironmentalHazardFetchOutcome,
+} from '@/services/spatial/environmentalHazardClient';
 import { WildfireRiskCard } from '@/components/environmental/WildfireRiskCard';
 import { NdviVegetationCard } from '@/components/environmental/NdviVegetationCard';
 import type { EnvironmentalRiskResult } from '@/types/environmentalRisk';
+import type { NormalizedStacScene } from '@/types/earthObservation';
+import { resolveApiUrl } from '@/utils/apiConfig';
+import { auth } from '@/lib/firebase';
 import { FloodWaterTableRiskCard } from './FloodWaterTableRiskCard';
 import { EnvironmentalSummaryCard } from '@/components/map/EnvironmentalSummaryCard';
 import { SolarPotentialPanel } from '@/components/env/SolarPotentialPanel';
@@ -62,6 +68,15 @@ import { AirQualityPanel } from '@/components/env/AirQualityPanel';
 import { NeighborhoodProfile } from '@/components/neighborhood/NeighborhoodProfile';
 import { cn } from '@/lib/utils';
 import type { DrawerTabComponentProps } from './types';
+
+interface ParcelNdviSummary {
+  ndviScore: number | null;
+  sceneDate: string | null;
+  cloudCoverPct: number | null;
+  sceneId: string | null;
+  tileAssetUrl: string | null;
+  unavailableMessage: string | null;
+}
 
 export const EnvironmentTab: React.FC<DrawerTabComponentProps> = ({
   feature,
@@ -72,30 +87,33 @@ export const EnvironmentTab: React.FC<DrawerTabComponentProps> = ({
   isAnalyzingBuffer,
   onSaveBufferToDrawings,
   isSavingBuffer,
+  activeLayers,
+  onToggleLayer,
+  onSelectNdviAssetUrl,
   className,
 }) => {
-  // PBI-016: Quad-state environmental hazard evaluation (Floodlines & Coastal Setback)
-  const hazardAssessment = useMemo<EnvironmentalHazardResult>(() => {
-    if (feature?.geometry && (feature.geometry.type === 'Polygon' || feature.geometry.type === 'MultiPolygon')) {
-      try {
-        return EnvironmentalHazardService.evaluateParcelGeometry(feature as any);
-      } catch {
-        // Fall back to coordinate evaluation
-      }
-    }
-
-    const coords: [number, number] | null = feature?.center
-      ? (Array.isArray(feature.center)
-          ? [feature.center[0], feature.center[1]]
-          : [feature.center.lng, feature.center.lat])
-      : (feature as any)?.centroidLng && (feature as any)?.centroidLat
-      ? [(feature as any).centroidLng, (feature as any).centroidLat]
-      : null;
-
-    return EnvironmentalHazardService.evaluateCoordinate(coords);
-  }, [feature]);
-
   const sg26Code = feature.sg26 || (feature.properties as any)?.sg26 || feature.id;
+  const parcelKey = String(feature?.id ?? sg26Code ?? '');
+
+  // Async PostGIS environmental hazard evaluation (replaces static 7-box seed screening)
+  const hazardInput = useMemo(() => extractParcelHazardInput(feature), [feature]);
+  const hazardLng = hazardInput?.coordinates?.[0];
+  const hazardLat = hazardInput?.coordinates?.[1];
+  const hazardSg26 = hazardInput?.sg26 ?? '';
+
+  const {
+    data: hazardOutcome,
+    isLoading: isHazardLoading,
+    error: hazardError,
+  } = useParcelAsyncFetch<EnvironmentalHazardFetchOutcome>({
+    parcelKey,
+    enabled: Boolean(hazardInput && hazardSg26),
+    deps: [hazardSg26, hazardLng, hazardLat],
+    fetcher: async (signal) => {
+      if (!hazardInput) return null;
+      return fetchParcelEnvironmentalHazard(hazardInput, signal);
+    },
+  });
 
   const featureCenter = feature?.center;
   const centroidLng = (feature as any)?.centroidLng as number | undefined;
@@ -128,7 +146,7 @@ export const EnvironmentTab: React.FC<DrawerTabComponentProps> = ({
 
   const { data: wildfireAssessment, isLoading: isWildfireLoading } =
     useParcelAsyncFetch<EnvironmentalRiskResult>({
-      parcelKey: String(feature?.id ?? sg26Code ?? ''),
+      parcelKey,
       enabled: Boolean(wildfireCoords && sg26Code),
       deps: [sg26Code, wildfireLng, wildfireLat],
       fetcher: async (signal) => {
@@ -145,25 +163,156 @@ export const EnvironmentTab: React.FC<DrawerTabComponentProps> = ({
       },
     });
 
+  // Live Sentinel-2 STAC scene metadata & parcel NDVI fetch (zero fabricated defaults)
+  const {
+    data: ndviSummary,
+    isLoading: isNdviLoading,
+    error: ndviError,
+  } = useParcelAsyncFetch<ParcelNdviSummary>({
+    parcelKey,
+    enabled: Boolean(wildfireCoords),
+    deps: [wildfireLng, wildfireLat],
+    fetcher: async (signal) => {
+      if (!wildfireCoords) return null;
+      const [lng, lat] = wildfireCoords;
+      const delta = 0.01;
+      const bbox = `${(lng - delta).toFixed(5)},${(lat - delta).toFixed(5)},${(lng + delta).toFixed(5)},${(lat + delta).toFixed(5)}`;
+      const today = new Date();
+      const ninetyDaysAgo = new Date(today.getTime() - 90 * 24 * 60 * 60 * 1000);
+      const dateRange = `${ninetyDaysAgo.toISOString().slice(0, 10)}/${today.toISOString().slice(0, 10)}`;
+
+      const stacUrl = resolveApiUrl(
+        `/api/raster/stac/ndvi?bbox=${encodeURIComponent(bbox)}&date=${encodeURIComponent(dateRange)}&maxCloudCover=15`
+      );
+
+      let latestScene: NormalizedStacScene | null = null;
+      try {
+        const stacRes = await fetch(stacUrl, { signal });
+        if (stacRes.ok) {
+          const payload = (await stacRes.json()) as { scenes?: NormalizedStacScene[] };
+          if (Array.isArray(payload?.scenes) && payload.scenes.length > 0) {
+            latestScene = payload.scenes[0];
+          }
+        }
+      } catch (err) {
+        if (signal.aborted) throw err;
+      }
+
+      // Fetch parcel-level NDVI metric from property-dossier when authenticated
+      let parcelNdvi: number | null = null;
+      let dossierSceneDate: string | null = null;
+      let dossierCloudCover: number | null = null;
+      try {
+        const token = await auth.currentUser?.getIdToken().catch(() => null);
+        const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+        if (token) headers['Authorization'] = `Bearer ${token}`;
+        const dossierRes = await fetch(resolveApiUrl('/api/context/property-dossier'), {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({
+            erfNumber: feature?.erfNumber || feature?.id || 'UNKNOWN',
+            coordinates: [lng, lat],
+            address: feature?.address || '',
+            suburb: feature?.suburb || 'City of Cape Town',
+            zoningCode: feature?.zoning || 'R1',
+            marketValuationZar: feature?.lastValuation || 0,
+          }),
+          signal,
+        });
+        if (dossierRes.ok) {
+          const dossier = (await dossierRes.json()) as {
+            environmentalContext?: {
+              earthObservation?: {
+                ndvi?: number;
+                sceneDate?: string;
+                cloudCoverPercent?: number;
+              } | null;
+            };
+          };
+          const eo = dossier?.environmentalContext?.earthObservation;
+          if (eo && typeof eo.ndvi === 'number' && Number.isFinite(eo.ndvi)) {
+            parcelNdvi = eo.ndvi;
+          }
+          if (eo?.sceneDate) dossierSceneDate = eo.sceneDate;
+          if (typeof eo?.cloudCoverPercent === 'number' && Number.isFinite(eo.cloudCoverPercent)) {
+            dossierCloudCover = eo.cloudCoverPercent;
+          }
+        }
+      } catch (err) {
+        if (signal.aborted) throw err;
+      }
+
+      const sceneDate = latestScene?.acquisitionDate ?? dossierSceneDate;
+      const cloudCoverPct = latestScene?.cloudCoverPercent ?? dossierCloudCover;
+      const tileAssetUrl = latestScene?.assets?.nir ?? latestScene?.assets?.red ?? null;
+
+      return {
+        ndviScore: parcelNdvi,
+        sceneDate,
+        cloudCoverPct,
+        sceneId: latestScene?.id ?? null,
+        tileAssetUrl,
+        unavailableMessage:
+          parcelNdvi === null
+            ? 'Live Sentinel-2 NDVI metrics are temporarily unavailable for this parcel.'
+            : null,
+      };
+    },
+  });
+
+  useEffect(() => {
+    onSelectNdviAssetUrl?.(ndviSummary?.tileAssetUrl ?? null);
+  }, [ndviSummary?.tileAssetUrl, onSelectNdviAssetUrl]);
+
+  const isNdviLayerActive = Boolean(activeLayers?.includes('sentinel2_ndvi'));
+  const handleToggleNdviLayer = onToggleLayer
+    ? () => {
+        if (ndviSummary?.tileAssetUrl) {
+          onSelectNdviAssetUrl?.(ndviSummary.tileAssetUrl);
+        }
+        onToggleLayer('sentinel2_ndvi');
+      }
+    : undefined;
+
   return (
     <div className={cn("space-y-4", className)}>
       {/* Real-time Environmental & Spatial Context Dossier */}
       <PropertySpatialContextCard feature={feature} />
 
-      {/* PBI-016: Statutory Flood & Coastal Setback Screener */}
+      {/* Statutory Flood, Wetland & Coastal Setback Screener (PostGIS) */}
       <EnvironmentalHazardCard
-        assessment={hazardAssessment}
+        assessment={hazardOutcome?.assessment ?? null}
         parcelSg26={sg26Code}
+        isLoading={isHazardLoading}
+        isUnavailable={
+          !isHazardLoading &&
+          (!hazardOutcome || hazardOutcome.status !== 'ok' || Boolean(hazardError))
+        }
+        unavailableMessage={
+          hazardOutcome?.unavailableMessage ??
+          (hazardError ? hazardError.message : null) ??
+          (!hazardInput ? 'Parcel coordinates are unavailable for spatial hazard screening.' : null)
+        }
       />
 
-      {/* PBI-052: Wildfire Exposure & Fynbos WUI Screener */}
+      {/* Wildfire Exposure & Fynbos WUI Screener */}
       <WildfireRiskCard
         assessment={wildfireAssessment}
         isLoading={isWildfireLoading}
       />
 
-      {/* PBI-054: Sentinel-2 STAC Dynamic NDVI Vegetation Health */}
-      <NdviVegetationCard />
+      {/* Sentinel-2 STAC Dynamic NDVI Vegetation Health */}
+      <NdviVegetationCard
+        ndviScore={ndviSummary?.ndviScore ?? null}
+        sceneDate={ndviSummary?.sceneDate ?? null}
+        cloudCoverPct={ndviSummary?.cloudCoverPct ?? null}
+        sceneId={ndviSummary?.sceneId ?? null}
+        isLoading={isNdviLoading}
+        isUnavailable={!isNdviLoading && (Boolean(ndviError) || ndviSummary?.ndviScore == null)}
+        unavailableMessage={ndviSummary?.unavailableMessage ?? ndviError?.message ?? null}
+        isLayerActive={isNdviLayerActive}
+        onToggleLayer={handleToggleNdviLayer}
+      />
 
       {/* Statutory Flood Risk, Catchment Basin & Groundwater Intelligence */}
       <FloodWaterTableRiskCard feature={feature} elevationM={elevation} />

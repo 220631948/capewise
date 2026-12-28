@@ -195,6 +195,9 @@ export interface RightDetailDrawerProps {
   }) => void;
   isActive?: boolean;
   isInert?: boolean;
+  activeLayers?: string[];
+  onToggleLayer?: (layerId: string) => void;
+  onSelectNdviAssetUrl?: (assetUrl: string | null) => void;
 }
 
 export { DrawerErrorBoundary };
@@ -227,6 +230,9 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
   onOpenRatesCalculator,
   isActive = true,
   isInert = false,
+  activeLayers,
+  onToggleLayer,
+  onSelectNdviAssetUrl,
 }) => {
   const navigate = useNavigate();
   const [internalTab, setInternalTab] = useState<RightDetailDrawerTab>('overview');
@@ -739,6 +745,9 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
     },
     isActive,
     isInert,
+    activeLayers,
+    onToggleLayer,
+    onSelectNdviAssetUrl,
   };
 
   return (
