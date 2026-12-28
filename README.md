@@ -357,10 +357,10 @@ The `pmtiles` npm package (^4.5.0) is a read-only archive reader — it cannot b
 
 ```bash
 # Build the PMTiles archive from CoCT parcel data
-npx tsx scripts/tiles/build-coct-pmtiles.ts
+npm run data:pmtiles
 ```
 
-The build script reads CoCT parcel data and writes a `.pmtiles` archive. See `scripts/tiles/build-coct-pmtiles.ts` and `scripts/tiles/coctCadastreSource.ts` for the full implementation.
+The build script (`scripts/tiles/build-coct-pmtiles.ts`) reads CoCT parcel data and writes a `.pmtiles` archive for zooms 8–15 plus a provenance `manifest.json`. See `scripts/tiles/build-coct-pmtiles.ts` and `scripts/tiles/coctCadastreSource.ts` for the full implementation.
 
 #### Upload to Azure Blob Storage
 
@@ -394,7 +394,22 @@ az storage blob generate-sas \
 
 **Best for:** Production-parity tile serving, reducing server load by serving tiles directly from blob storage to the browser.
 
-**Note:** Azure Blob Storage supports HTTP Range requests with SAS query authentication (untested assumption — run `npm run smoke:pmtiles <sas-url>` to verify before production use).
+#### Smoke-testing PMTiles archives and production gates
+
+Validate a staged archive via HTTP Range requests before rollout:
+
+```bash
+# Automatically derives an in-bounds (z, x, y) tile from header metadata
+npm run smoke:pmtiles -- "<archive-or-sas-url>"
+
+# Optional zoom and tile coordinate overrides
+npm run smoke:pmtiles -- "<archive-or-sas-url>" --z 12
+npm run smoke:pmtiles -- "<archive-or-sas-url>" --z 12 --x 2257 --y 2461
+```
+
+- **Credential redaction:** `scripts/pmtiles-smoke-test.ts` strips query strings (such as SAS `?sig=...` tokens), userinfo, and fragments from all stdout/stderr logs and error messages.
+- **Fail-closed verification:** The script validates `TileType.Mvt`, `numAddressedTiles > 0`, target tile presence, and gzip/protobuf MVT payload framing, exiting with code `1` on any failure.
+- **`HEL-48` production gate:** `PMTILES_CADASTRE_ENABLED` remains gated off in production pending explicit owner sign-off. By default, post-deployment verification (`npm run smoke`) asserts that `GET /api/tiles/pmtiles/cadastre` returns `404` (`PMTILES_DISABLED` or `PMTILES_MANIFEST_ABSENT`) while also probing `GET /api/tiles/cadastre/health` and `GET /api/suburbs/choropleth` (including the `400 invalid_metric` guard). To assert live `200` descriptor + archive tile delivery after the `HEL-48` gate is lifted, run with `PMTILES_SMOKE_EXPECT_ENABLED=true npm run smoke`.
 
 ### Building for Production
 ```bash
