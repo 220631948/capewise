@@ -5437,7 +5437,7 @@ export const MapPage = () => {
                       CapeWise GIS maps require WebGL2 hardware acceleration. Your current environment does not support it.
                     </p>
                     {/* Static SVG Cape Town cadastral preview */}
-                    <div className="relative w-full h-[240px] rounded-xl border border-border-default bg-surface-950 overflow-hidden mb-6">
+                    <div className="relative w-full h-[240px] rounded-xl border border-border-default bg-inverse overflow-hidden mb-6">
                       <svg
                         className="w-full h-full"
                         viewBox="0 0 400 240"
@@ -5468,7 +5468,7 @@ export const MapPage = () => {
                         </g>
                         {/* Center marker */}
                         <circle cx="200" cy="160" r="3" fill="#ffffff" />
-                        <text x="200" y="175" font-family="monospace" font-size="10" fill="#0e98d9" text-anchor="middle">18.4241° E · 33.9249° S</text>
+                        <text x="200" y="175" fontFamily="monospace" fontSize="10" fill="#0e98d9" textAnchor="middle">18.4241° E · 33.9249° S</text>
                       </svg>
                     </div>
                     <p className="text-[11px] text-surface-500 mb-6 leading-relaxed">

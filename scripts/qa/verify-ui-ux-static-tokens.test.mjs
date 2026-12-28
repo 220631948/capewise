@@ -143,7 +143,7 @@ describe('verify-ui-ux-static-tokens.mjs strict token lockout gate', () => {
         [
           'export const GoodBadge = () => <span className="bg-state-success-bg border border-state-success-border text-state-success">Verified</span>;',
           'export const GoodLowOpacity = () => <span className="bg-state-warning/20 text-state-warning">Pending</span>;',
-          'export const GoodSelection = () => <div className="bg-surface-950 text-surface-50 selection:bg-state-error/30">Copy</div>;',
+          'export const GoodSelection = () => <div className="public-editorial bg-surface-950 text-surface-50 selection:bg-state-error/30">Copy</div>;',
           'export const GoodDot = () => <span className="w-2 h-2 rounded-full bg-state-success" aria-hidden="true" />;',
         ].join('\n')
       );
@@ -340,6 +340,60 @@ describe('verify-ui-ux-static-tokens.mjs strict token lockout gate', () => {
       assert.match(passRes.stdout, /Dark-mode double-inverted surface background .*:\s*0/);
       assert.match(passRes.stdout, /Dark-mode double-inverted surface text .*:\s*0/);
       assert.match(passRes.stdout, /Same-polarity surface bg\/text pairing .*:\s*0/);
+    });
+  });
+
+  test('fails default mode on authenticated bg-surface-950 and border-white while allowing .public-editorial, test files, and opacity overlays', () => {
+    withTempWorkspace((tmpDir) => {
+      const srcDir = path.join(tmpDir, 'src');
+      fs.mkdirSync(path.join(srcDir, 'pages', 'app'), { recursive: true });
+      fs.mkdirSync(path.join(srcDir, 'components', 'landing'), { recursive: true });
+      fs.mkdirSync(path.join(srcDir, 'components', '__tests__'), { recursive: true });
+
+      // Authenticated violations
+      fs.writeFileSync(
+        path.join(srcDir, 'pages', 'app', 'AuthMap.tsx'),
+        'export const AuthMap = () => <div className="bg-surface-950 border border-white">Map</div>;\n'
+      );
+      // Public editorial & test files should be allowed
+      fs.writeFileSync(
+        path.join(srcDir, 'pages', 'Landing.tsx'),
+        'export const Landing = () => <div className="bg-surface-950 text-surface-50">Hero</div>;\n'
+      );
+      fs.writeFileSync(
+        path.join(srcDir, 'components', 'landing', 'HeroCard.tsx'),
+        'export const HeroCard = () => <div className="bg-surface-950 text-surface-50">Card</div>;\n'
+      );
+      fs.writeFileSync(
+        path.join(srcDir, 'pages', 'NotFoundPage.tsx'),
+        'export const NotFoundPage = () => <div className="public-editorial bg-surface-950 text-surface-50">404</div>;\n'
+      );
+      fs.writeFileSync(
+        path.join(srcDir, 'components', '__tests__', 'RegexAssertion.unit.test.ts'),
+        'export const pattern = /bg-surface-950|border-white/;\n'
+      );
+
+      const failRes = runGate(srcDir);
+      assert.notStrictEqual(failRes.status, 0, 'Expected default mode to fail on authenticated bg-surface-950 and border-white');
+      assert.match(failRes.stdout, /✖ FAIL surface-950 outside \.public-editorial \(LPD-005\): 1/);
+      assert.match(failRes.stdout, /✖ FAIL white\/black surface or border utility: 1/);
+      assert.match(failRes.stdout, /AuthMap\.tsx/);
+      assert.doesNotMatch(failRes.stdout, /Landing\.tsx/);
+      assert.doesNotMatch(failRes.stdout, /HeroCard\.tsx/);
+      assert.doesNotMatch(failRes.stdout, /NotFoundPage\.tsx/);
+      assert.doesNotMatch(failRes.stdout, /RegexAssertion\.unit\.test\.ts/);
+
+      // Fix authenticated file and verify opacity-qualified white/black overlays stay warning-only in default mode
+      fs.writeFileSync(
+        path.join(srcDir, 'pages', 'app', 'AuthMap.tsx'),
+        'export const AuthMap = () => <div className="bg-inverse border border-border-default"><span className="bg-black/40 border border-white/10">Overlay</span></div>;\n'
+      );
+
+      const passRes = runGate(srcDir);
+      assert.strictEqual(passRes.status, 0, `Expected pass for .public-editorial, test files, and authenticated opacity overlays, got:\n${passRes.stdout}\n${passRes.stderr}`);
+      assert.match(passRes.stdout, /✔ surface-950 outside \.public-editorial \(LPD-005\): 0/);
+      assert.match(passRes.stdout, /✔ white\/black surface or border utility: 0/);
+      assert.match(passRes.stdout, /⚠ LEDGER white\/black opacity overlay utility \(authenticated app\): 2/);
     });
   });
 });

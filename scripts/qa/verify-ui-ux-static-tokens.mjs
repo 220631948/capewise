@@ -29,6 +29,10 @@
  *   Output: per-class findings + summary; exit 1 when any FAIL class is non-zero
  *
  * CHANGE NOTES:
+ *   - 2026-12-27: Scoped surface-950 and white/black checks to authenticated app files
+ *     (excluding .public-editorial routes and test files), promoted both to fail: true
+ *     (show: 50) in default mode, and added a separate warning ledger for authenticated
+ *     opacity-qualified white/* and black/* utilities.
  *   - 2026-12-27: Added --border-control (min 3.0:1) and --fg-placeholder (min 4.5:1)
  *     contrast checks across :root, .dark, and .public-editorial.
  *   - 2026-12-27: Added WCAG 2.2 SC 1.4.3 semantic role contrast pairs across
@@ -325,8 +329,26 @@ const findings = {
   samePolaritySurfacePairing: [],
   surface950: [],
   whiteBlack: [],
+  whiteBlackOpacity: [],
 };
 const exemptions = [];
+
+function isTestFile(srcRel) {
+  const norm = srcRel.replace(/\\/g, '/');
+  return /(?:^|\/)__tests__\//.test(norm) || /\.(?:test|spec)\.[jt]sx?$/.test(norm);
+}
+
+function isPublicEditorialFile(srcRel, content) {
+  const norm = srcRel.replace(/\\/g, '/');
+  if (
+    norm === 'layouts/PublicLayout.tsx' ||
+    norm.startsWith('components/landing/') ||
+    /^pages\/[^/]+\.[jt]sx?$/.test(norm)
+  ) {
+    return true;
+  }
+  return /\bpublic-editorial\b/.test(content);
+}
 
 const files = walk(SRC_DIR);
 console.log(`\n2. Scanning ${files.length} source files for contract violations:`);
@@ -677,10 +699,18 @@ for (const filePath of files) {
   for (const m of content.matchAll(new RegExp(`\\b${UTILITY}-\\[#[0-9a-fA-F]{3,8}\\]`, 'g'))) {
     findings.rawHex.push(`${rel}: ${m[0]}`);
   }
-  for (const m of content.matchAll(/\b(bg|border)-(white|black)\b(?!\/)/g)) {
-    findings.whiteBlack.push(`${rel}: ${m[0]}`);
+  const srcRel = path.relative(SRC_DIR, filePath);
+  const isAuthenticatedAppFile = !isTestFile(srcRel) && !isPublicEditorialFile(srcRel, content);
+
+  if (isAuthenticatedAppFile) {
+    for (const m of content.matchAll(/\b(bg|border)-(white|black)\b(?!\/)/g)) {
+      findings.whiteBlack.push(`${rel}: ${m[0]}`);
+    }
+    for (const m of content.matchAll(/\b(bg|border)-(white|black)\/(?:\d{1,3}|\[[^\]]+\])/g)) {
+      findings.whiteBlackOpacity.push(`${rel}: ${m[0]}`);
+    }
+    if (/\bsurface-950\b/.test(content)) findings.surface950.push(rel);
   }
-  if (/\bsurface-950\b/.test(content)) findings.surface950.push(rel);
 
   for (const m of content.matchAll(/\bw-screen\b/g)) {
     if (!content.includes('overflow-hidden') && !content.includes('overflow-x-hidden')) {
@@ -731,8 +761,9 @@ gatesFailed += report('Deprecated Tailwind v3 utility (use bg-linear-to-*, shrin
 gatesFailed += report('Dark-mode double-inverted surface background (use bg-canvas / bg-elevated / bg-muted instead of dark:bg-surface-700/800/900)', findings.darkDoubleInvertedBg, { show: 50 });
 gatesFailed += report('Dark-mode double-inverted surface text (use text-fg-primary / text-fg-secondary instead of dark:text-surface-50/100/200)', findings.darkDoubleInvertedText, { show: 50 });
 gatesFailed += report('Same-polarity surface bg/text pairing (pair semantic bg-canvas/elevated/muted with text-fg-primary/secondary)', findings.samePolaritySurfacePairing, { show: 50 });
-gatesFailed += report('surface-950 outside .public-editorial (LPD-005)', findings.surface950, { fail: false, show: 3 });
-gatesFailed += report('white/black surface or border utility', findings.whiteBlack, { fail: false, show: 3 });
+gatesFailed += report('surface-950 outside .public-editorial (LPD-005)', findings.surface950, { fail: true, show: 50 });
+gatesFailed += report('white/black surface or border utility', findings.whiteBlack, { fail: true, show: 50 });
+gatesFailed += report('white/black opacity overlay utility (authenticated app)', findings.whiteBlackOpacity, { fail: false, show: 50 });
 
 if (exemptions.length > 0) {
   console.log(`  ℹ Exempted files: ${exemptions.length}`);
@@ -744,7 +775,7 @@ console.log(`Contrast pairs: ${pairs.length} (${pairs.length - contrastFails} pa
 console.log(`Files scanned: ${files.length} (${exemptions.length} exempted)`);
 console.log(
   `Fail classes with findings: ${failClassCount}` +
-    ` | Ledger: surface-950 ${findings.surface950.length} file(s), white/black ${findings.whiteBlack.length}`
+    ` | Ledger: white/black opacity ${findings.whiteBlackOpacity.length}`
 );
 
 if (contrastFails === 0 && gatesFailed === 0) {
