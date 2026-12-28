@@ -63,3 +63,48 @@ test('AccessibilityScorecardCard renders loading skeleton when requested', () =>
 
   assert.ok(html.includes('animate-pulse'));
 });
+
+test('AccessibilityScorecardCard renders explicit unavailable state when scorecard is null', () => {
+  const html = renderToStaticMarkup(
+    React.createElement(AccessibilityScorecardCard, { scorecard: null })
+  );
+
+  assert.ok(html.includes('Data unavailable'));
+  assert.ok(html.includes('Accessibility data unavailable for this parcel'));
+  assert.ok(!html.includes('74'), 'must not render fabricated Walk Score 74');
+  assert.ok(!html.includes('68'), 'must not render fabricated Transit Score 68');
+  assert.ok(!html.includes('Walkable Metro'), 'must not render static Walkable Metro badge');
+});
+
+test('AccessibilityScorecardCard renders explicit unavailable state when scorecard status is unavailable', () => {
+  const unavailableScorecard: AccessibilityScorecard = {
+    parcelSg26: 'C01600000000045600000',
+    status: 'unavailable',
+    walkScore15Min: null,
+    transitScore15Min: null,
+    amenitiesWithin15MinWalk: {
+      schools: 0,
+      healthcare: 0,
+      groceryRetail: 0,
+      publicParks: 0,
+      mycitiBusStops: 0,
+      railStations: 0,
+    },
+    isochroneContours: null,
+    provenance: {
+      networkVersion: 'unconfigured',
+      evidenceTier: 'unavailable',
+    },
+    unavailableReason: 'Routing provider is offline.',
+  };
+
+  const html = renderToStaticMarkup(
+    React.createElement(AccessibilityScorecardCard, { scorecard: unavailableScorecard })
+  );
+
+  assert.ok(html.includes('Data unavailable'));
+  assert.ok(html.includes('Routing provider is offline.'));
+  assert.ok(!html.includes('74'), 'must not render fabricated Walk Score 74');
+  assert.ok(!html.includes('68'), 'must not render fabricated Transit Score 68');
+  assert.ok(!html.includes('Walkable Metro'), 'must not render static Walkable Metro badge');
+});
