@@ -34,6 +34,8 @@
  *   Input: none (static copy). Output: rendered policy page.
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Added aria-label="Breadcrumb", semantic <ol>/<li> list
+ *     structure, and aria-current="page" to the PrivacyPage breadcrumb nav.
  *   - 2026-11-30: Replaced page-owned <main id="main-content"> with <div>;
  *     PublicLayout owns the sole top-level <main> landmark, fixing
  *     landmark-main-is-top-level / landmark-no-duplicate-main /
@@ -66,15 +68,21 @@ export const PrivacyPage: React.FC = () => {
 
   return (
     <div className="min-h-screen bg-surface-950 text-surface-100 py-12 px-4 sm:px-6 lg:px-8">
-      <nav className="mb-8 flex items-center gap-2 text-xs font-mono text-surface-200 uppercase tracking-wider">
-        <Link
-          to="/"
-          className="inline-flex min-h-6 items-center gap-1 py-1 hover:text-surface-100 transition-colors target-min-24 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
-        >
-          <LinkIcon className="w-3 h-3" /> Home
-        </Link>
-        <span aria-hidden="true">&rsaquo;</span>
-        <span className="text-surface-200">Privacy</span>
+      <nav aria-label="Breadcrumb" className="mb-8">
+        <ol className="flex items-center gap-2 text-xs font-mono text-surface-200 uppercase tracking-wider">
+          <li>
+            <Link
+              to="/"
+              className="inline-flex min-h-6 items-center gap-1 py-1 hover:text-surface-100 transition-colors target-min-24 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+            >
+              <LinkIcon className="w-3 h-3" aria-hidden="true" /> Home
+            </Link>
+          </li>
+          <li aria-hidden="true">&rsaquo;</li>
+          <li>
+            <span aria-current="page" className="text-surface-200">Privacy</span>
+          </li>
+        </ol>
       </nav>
 
       <div className="max-w-3xl mx-auto space-y-8">

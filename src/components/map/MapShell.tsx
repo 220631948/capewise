@@ -28,6 +28,8 @@
  * DATA FLOW:
  *   Input: none. Output: static JSX markup for server renderToString.
  * CHANGE NOTES:
+ *   - 2026-12-28: Added aria-label="Spatial intelligence rail loading" to
+ *     the left discovery rail skeleton <aside> landmark.
  *   - 2026-10-30: Created for SSR implementation. Provides paint-ready
  *     HTML shell for /app/map before client JS hydration.
  * AI AGENT NOTES:
@@ -50,6 +52,7 @@ function MapShell(): React.ReactNode {
 
       {/* Left discovery rail skeleton */}
       <aside
+        aria-label="Spatial intelligence rail loading"
         className={cn(
           "hidden lg:flex flex-col w-64 bg-surface-50 dark:bg-surface-100 border-r border-surface-200 dark:border-surface-300",
           "shrink-0"
