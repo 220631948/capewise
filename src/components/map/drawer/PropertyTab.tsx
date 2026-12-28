@@ -97,7 +97,7 @@ export const PropertyTab: React.FC<DrawerTabComponentProps> = ({
   const { toast } = useToast();
   const erfLabel = feature ? `ERF ${feature.erfNumber || feature.id}` : 'this parcel';
   return (
-    <div className={cn("space-y-4 animate-in fade-in", className)}>
+    <div className={cn("space-y-4", className)}>
       {/* Enhanced Property Overview Card */}
       <PropertyOverviewCard
         feature={feature}

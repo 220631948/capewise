@@ -872,7 +872,7 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
             </TabsContent>
           ) : isDrawing ? (
             /* Mode 3: Custom Drawing & Geometry Measurement */
-            <div className="flex flex-col gap-4 animate-in fade-in flex-1">
+            <div className="flex flex-col gap-4 flex-1">
               <div className="bg-elevated/80 backdrop-blur-xs p-4 rounded-xl border border-border-default/80 space-y-4 shadow-xs">
                 <div className="flex items-center gap-2 text-primary-600 dark:text-primary-400 mb-2">
                   <Layers className="w-5 h-5" />

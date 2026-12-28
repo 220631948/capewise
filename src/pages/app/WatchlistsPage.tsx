@@ -430,7 +430,7 @@ export const WatchlistsPage = ({
         </div>
 
         {isCreating && (
-          <Card className="p-6 border-state-error-border shadow-sm animate-in fade-in zoom-in-95">
+          <Card className="p-6 border-state-error-border shadow-sm motion-enter-fade">
             <h2 className="text-sm font-semibold text-fg-primary mb-4">
               {editingWatchlist ? 'Edit Watchlist' : 'Create New Watchlist'}
             </h2>

@@ -60,7 +60,7 @@ export const Planning3DMassingView: React.FC<Planning3DMassingViewProps> = ({
   const gfaDelta = hasGfaDeparture ? (proposedGfaM2! - statutoryBulk.gfaM2).toFixed(0) : '0';
 
   return (
-    <div className="space-y-4 animate-in fade-in duration-200">
+    <div className="space-y-4">
       {/* Header Banner */}
       <div className="bg-elevated border border-border-default rounded-xl p-4">
         <div className="flex items-center justify-between">

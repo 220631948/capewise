@@ -168,7 +168,7 @@ export const AddLayerDialog: React.FC<{ onClose: () => void, onAdd: (source: any
             </TabsTrigger>
           </TabsList>
 
-          <TabsContent value="url" className="mt-0 space-y-4 animate-in fade-in-50 slide-in-from-left-2">
+          <TabsContent value="url" className="mt-0 space-y-4">
             <div className="space-y-1.5">
                <label className="text-[10px] font-bold uppercase tracking-widest text-fg-secondary ml-1">Identity Reference</label>
                <Input 
@@ -194,7 +194,7 @@ export const AddLayerDialog: React.FC<{ onClose: () => void, onAdd: (source: any
                  {isDetecting ? 'Sensing Service Type...' : 'Analyze & Inject'}
               </Button>
             ) : (
-              <div className="bg-primary-500/10 p-4 rounded-xl text-xs border border-primary-500/20 animate-in slide-in-from-bottom-2">
+              <div className="bg-primary-500/10 p-4 rounded-xl text-xs border border-primary-500/20 motion-enter-fade">
                  <p className="font-bold text-primary-400 border-b border-primary-500/20 pb-2 mb-3 flex justify-between">
                    <span>Protocol Isolated</span>
                    <span className="text-[11px] bg-primary-500/20 px-1.5 py-0.5 rounded tracking-tighter text-primary-300">{detectedService.type}</span>
@@ -210,10 +210,10 @@ export const AddLayerDialog: React.FC<{ onClose: () => void, onAdd: (source: any
               </div>
             )}
 
-            {ogcError && <InlineAlert variant="error" className="text-[10px] font-medium animate-in shake-in-1">{ogcError}</InlineAlert>}
+            {ogcError && <InlineAlert variant="error" className="text-[10px] font-medium motion-enter-fade">{ogcError}</InlineAlert>}
           </TabsContent>
 
-          <TabsContent value="upload" className="mt-0 space-y-4 animate-in fade-in-50 slide-in-from-right-2">
+          <TabsContent value="upload" className="mt-0 space-y-4">
             {!uploadFile ? (
               <button
                 type="button"
@@ -298,7 +298,7 @@ export const AddLayerDialog: React.FC<{ onClose: () => void, onAdd: (source: any
                  {isImporting ? 'Validating & Uploading...' : 'Upload & Validate Layer'}
               </Button>
             ) : validationResults && (
-              <div className="bg-state-success-bg border border-state-success-border rounded-xl p-4 text-xs animate-in slide-in-from-bottom-2">
+              <div className="bg-state-success-bg border border-state-success-border rounded-xl p-4 text-xs motion-enter-fade">
                 <div className="flex items-center gap-2 mb-3">
                   <CheckCircle2 className="w-5 h-5 text-state-success" />
                   <span className="font-bold text-state-success">Upload Successful</span>
@@ -333,7 +333,7 @@ export const AddLayerDialog: React.FC<{ onClose: () => void, onAdd: (source: any
               </div>
             )}
 
-            {uploadError && <InlineAlert variant="error" className="text-[10px] font-medium animate-in shake-in-1">{uploadError}</InlineAlert>}
+            {uploadError && <InlineAlert variant="error" className="text-[10px] font-medium motion-enter-fade">{uploadError}</InlineAlert>}
 
             <div className="flex items-center justify-between gap-2 rounded-lg border border-surface-200 bg-muted/70 px-3 py-2 text-[11px] text-fg-secondary">
               <span>Need live CoCT cadastre &amp; zoning enrichment?</span>

@@ -185,7 +185,7 @@ export const OpportunityScoreCard: React.FC<OpportunityScoreCardProps> = ({ parc
   const theme = getScoreTheme();
 
   return (
-    <div className="space-y-5 animate-in fade-in duration-200">
+    <div className="space-y-5">
       {/* 1. Opportunity Score Hero Card */}
       <div className="p-4 rounded-xl border border-border-default bg-elevated/80 shadow-xs relative overflow-hidden">
         <div className="flex items-start justify-between">

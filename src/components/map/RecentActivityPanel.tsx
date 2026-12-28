@@ -142,7 +142,7 @@ export const RecentActivityPanel: React.FC<RecentActivityPanelProps> = ({ onRest
       style={style}
       className={cn(
         // max-w cap: fixed w-80 panel must not overflow 320px viewports.
-        "w-80 max-w-[calc(100vw-2rem)] max-h-[460px] flex flex-col rounded-2xl bg-elevated/95 border border-border-default/80 shadow-2xl p-4 overflow-hidden text-xs text-fg-secondary backdrop-blur-md animate-fade-in pointer-events-auto",
+        "w-80 max-w-[calc(100vw-2rem)] max-h-[460px] flex flex-col rounded-2xl bg-elevated/95 border border-border-default/80 shadow-2xl p-4 overflow-hidden text-xs text-fg-secondary backdrop-blur-md motion-enter-fade pointer-events-auto",
         className ? className : "absolute bottom-10 left-44 z-[var(--z-drawer,50)]"
       )}
     >

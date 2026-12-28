@@ -157,7 +157,7 @@ export const SiteMeasurementHUD: React.FC<SiteMeasurementHUDProps> = ({
   return (
     <div className={cn(
       // max-w cap: fixed 320px card must not overflow 320px viewports.
-      "bg-elevated/90 backdrop-blur-md border border-border-default/70 text-fg-primary rounded-2xl shadow-2xl p-4 w-[320px] sm:w-[350px] max-w-[calc(100vw-2rem)] transition-[color,background-color,border-color,opacity,transform] animate-in fade-in slide-in-from-top-3 duration-250 pointer-events-auto",
+      "bg-elevated/90 backdrop-blur-md border border-border-default/70 text-fg-primary rounded-2xl shadow-2xl p-4 w-[320px] sm:w-[350px] max-w-[calc(100vw-2rem)] transition-[color,background-color,border-color,opacity,transform] motion-enter-down pointer-events-auto",
       className
     )}>
       {/* HUD Header */}

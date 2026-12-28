@@ -218,7 +218,7 @@ export const LinkToProjectDialog: React.FC<LinkToProjectDialogProps> = ({
 
   return (
     <Dialog open={isOpen} onOpenChange={(open) => open || onClose()}>
-      <DialogContent className="bg-elevated border border-surface-200 rounded-xl shadow-xl w-full max-w-md overflow-hidden relative animate-in fade-in zoom-in-95 duration-200">
+      <DialogContent className="bg-elevated border border-surface-200 rounded-xl shadow-xl w-full max-w-md overflow-hidden relative">
         <div className="flex items-center justify-between px-6 py-4 border-b border-surface-200 shrink-0">
           <h2 id={titleId} className="text-lg font-semibold text-fg-primary flex items-center gap-2">
             <FolderPlus className="h-5 w-5 text-primary-600" aria-hidden="true" />

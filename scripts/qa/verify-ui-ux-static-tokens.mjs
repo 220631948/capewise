@@ -29,6 +29,10 @@
  *   Output: per-class findings + summary; exit 1 when any FAIL class is non-zero
  *
  * CHANGE NOTES:
+ *   - 2026-12-27: Added fail-closed checks rejecting unbacked tailwindcss-animate
+ *     classes (animate-in, animate-out, animate-fade-in, fade-in/out, zoom-in/out,
+ *     slide-in-from-*, slide-out-to-*, shake-in-*) across src/ and raw shadow-*
+ *     utilities on the 8 shared Radix overlay primitives (use shadow-elevation-1/2/3).
  *   - 2026-12-27: Scoped surface-950 and white/black checks to authenticated app files
  *     (excluding .public-editorial routes and test files), promoted both to fail: true
  *     (show: 50) in default mode, and added a separate warning ledger for authenticated
@@ -390,6 +394,12 @@ const RAW_CHROMATIC_PALETTES =
   'red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|violet|purple|fuchsia|pink|rose';
 const DEPRECATED_TAILWIND_V3_RE =
   /(?<![a-zA-Z0-9_-])(?:bg-gradient-to-[a-z0-9-]*|flex-shrink-[a-z0-9[\]._-]*|flex-grow(?:-[a-z0-9[\]._-]+)?(?![a-zA-Z0-9_:-]))/g;
+const UNBACKED_ANIMATION_RE =
+  /(?<![a-zA-Z0-9_-])(?:animate-in|animate-out|animate-fade-in|fade-in(?:-\d+)?|fade-out(?:-\d+)?|zoom-in(?:-\d+)?|zoom-out(?:-\d+)?|slide-in-from-[a-z0-9[\]%/-]+|slide-out-to-[a-z0-9[\]%/-]+|shake-in-\d+)\b/g;
+const RADIX_OVERLAY_PRIMITIVE_RE =
+  /(?:^|\/)components\/ui\/(?:Dialog|AlertDialog|Drawer|Sheet|DropdownMenu|Tooltip|select|Toast)\.tsx$/;
+const RAW_OVERLAY_SHADOW_RE =
+  /(?<![a-zA-Z0-9_-])shadow-(?:2xs|xs|sm|md|lg|xl|2xl)\b/g;
 const Z_CUSTOM_PROP_RE = /--z-[a-z0-9-]+/g;
 const RAW_NUMERIC_Z_RE =
   /(?<![a-zA-Z0-9_:-])(?:[a-z0-9-]+:)*-?z-(?:\d+|\[(?:-?\d+)\])(?![a-zA-Z0-9_-])/g;
@@ -406,6 +416,8 @@ const findings = {
   rawControlContrast: [],
   deprecatedTailwindV3: [],
   samePolaritySurfacePairing: [],
+  unbackedAnimation: [],
+  rawOverlayShadow: [],
   undefinedZToken: [],
   rawNumericZIndex: [],
   sub10pxText: [],
@@ -829,6 +841,15 @@ for (const filePath of files) {
   for (const m of content.matchAll(DEPRECATED_TAILWIND_V3_RE)) {
     findings.deprecatedTailwindV3.push(`${rel}: ${m[0]}`);
   }
+  for (const m of content.matchAll(UNBACKED_ANIMATION_RE)) {
+    findings.unbackedAnimation.push(`${rel}: ${m[0]}`);
+  }
+  const normalizedRel = rel.replace(/\\/g, '/');
+  if (RADIX_OVERLAY_PRIMITIVE_RE.test(normalizedRel)) {
+    for (const m of content.matchAll(RAW_OVERLAY_SHADOW_RE)) {
+      findings.rawOverlayShadow.push(`${rel}: ${m[0]}`);
+    }
+  }
   for (const m of content.matchAll(Z_CUSTOM_PROP_RE)) {
     if (!definedZTokens.has(m[0])) {
       findings.undefinedZToken.push(`${rel}: ${m[0]}`);
@@ -880,6 +901,8 @@ gatesFailed += report('Unprefixed bg-surface-* or text-surface-* without dark: o
 gatesFailed += report('Raw form control with decorative border or low-contrast placeholder (use border-border-control / placeholder:text-fg-placeholder)', findings.rawControlContrast, { show: 50 });
 gatesFailed += report('Deprecated Tailwind v3 utility (use bg-linear-to-*, shrink-*, grow*)', findings.deprecatedTailwindV3, { show: 50 });
 gatesFailed += report('Same-polarity surface bg/text pairing (pair semantic bg-canvas/elevated/muted with text-fg-primary/secondary)', findings.samePolaritySurfacePairing, { show: 50 });
+gatesFailed += report('Unbacked animation utility class (use internal overlay-*-motion or motion-enter-* utilities from src/index.css)', findings.unbackedAnimation, { show: 50 });
+gatesFailed += report('Raw shadow-* utility on Radix overlay primitive (use shadow-elevation-1, shadow-elevation-2, or shadow-elevation-3)', findings.rawOverlayShadow, { show: 50 });
 gatesFailed += report('Undefined --z-* custom property (declare token in src/index.css @theme)', findings.undefinedZToken, { show: 50 });
 gatesFailed += report('Raw numeric z-* utility in map/app surfaces (use semantic z-canvas..z-toast tokens)', findings.rawNumericZIndex, { show: 50 });
 gatesFailed += report('Sub-10px arbitrary text utility (use text-caption [10px] or semantic @theme scale)', findings.sub10pxText, { show: 50 });

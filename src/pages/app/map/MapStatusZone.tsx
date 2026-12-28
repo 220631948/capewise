@@ -216,7 +216,7 @@ export const MapStatusZone: React.FC<MapStatusZoneProps> = ({
 
         {/* Live Traffic Overlay Status Pill */}
         {activeLayers.includes("google-traffic") && (
-          <div className="flex items-center gap-2 bg-elevated/85 border border-state-success/40 px-3.5 py-2 rounded-xl shadow-xl backdrop-blur-md animate-in fade-in slide-in-from-top-2 duration-300">
+          <div className="flex items-center gap-2 bg-elevated/85 border border-state-success/40 px-3.5 py-2 rounded-xl shadow-xl backdrop-blur-md motion-enter-down">
             <span className="relative flex h-2.5 w-2.5 shrink-0">
               <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-state-success opacity-75"></span>
               <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-state-success"></span>

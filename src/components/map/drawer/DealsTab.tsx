@@ -201,7 +201,7 @@ export const DealsTab: React.FC<DrawerTabComponentProps> = ({
   const hasRealCompTarget = otherCompareParcels.length > 0;
 
   return (
-    <div className={cn("space-y-4 animate-in fade-in", className)}>
+    <div className={cn("space-y-4", className)}>
       {/* Sub-section Navigation Bar */}
       <Tabs
         value={activeSubSection}
