@@ -154,4 +154,24 @@ describe('PropertyOverviewCard Unit Tests', () => {
     assert.ok(htmlWithPoly.includes('Export DXF'), 'must render Export DXF button when polygon geometry is present');
     assert.ok(htmlWithPoly.includes('Export ERF 1029 boundary as AutoCAD DXF'), 'must include descriptive aria-label');
   });
+
+  test('8. Renders UDZ Indicative badge with Gazette 26866 and 36195 provenance tooltip for CBD parcel', () => {
+    const cbdParcel: ParcelRecord = {
+      id: 'C01600070000105000000',
+      erfNumber: '1050',
+      suburb: 'Cape Town CBD',
+      allotmentArea: 'Cape Town',
+      zoning: 'GB7',
+      center: { lng: 18.4241, lat: -33.9249 },
+      areaSqm: 850,
+    };
+
+    const html = renderToStaticMarkup(
+      React.createElement(PropertyOverviewCard, { feature: cbdParcel })
+    );
+    assert.ok(html.includes('UDZ Indicative'), 'must render UDZ Indicative badge instead of unqualified UDZ Qualified');
+    assert.ok(!html.includes('UDZ Qualified'), 'must not render unqualified UDZ Qualified badge');
+    assert.ok(html.includes('26866'), 'tooltip must reference Government Gazette No. 26866');
+    assert.ok(html.includes('36195'), 'tooltip must reference Government Gazette No. 36195');
+  });
 });

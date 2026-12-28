@@ -47,6 +47,7 @@
  * ============================================================
  */
 import { buildDossierModel } from '../src/services/dossierModel.ts';
+import { SARS_UDZ_METADATA } from '../src/data/coctUdzBoundaries.ts';
 
 let passed = 0;
 let failed = 0;
@@ -341,8 +342,9 @@ function runTaxSectionTests(): void {
   );
   assert(
     typeof cbd.provenanceNote === 'string' &&
-      cbd.provenanceNote.includes('26860'),
-    'model: provenanceNote points at Gazette No. 26860',
+      cbd.provenanceNote.includes('26866') &&
+      cbd.provenanceNote.includes('36195'),
+    'model: provenanceNote points at Government Gazettes No. 26866 and No. 36195',
   );
   assert(
     typeof cbd.illustration?.disclaimer === 'string' &&
@@ -354,9 +356,11 @@ function runTaxSectionTests(): void {
     'utf8',
   );
   assert(
-    reportSource.includes('INDICATIVE approximations') &&
-      reportSource.includes('Government Gazette No. 26860 before any filing'),
-    'report: indicative-boundaries warning box present',
+    reportSource.includes('SARS_UDZ_METADATA.reportIndicativeWarning') &&
+      SARS_UDZ_METADATA.reportIndicativeWarning.includes('INDICATIVE approximations') &&
+      SARS_UDZ_METADATA.reportIndicativeWarning.includes('Government Gazette No. 26866') &&
+      SARS_UDZ_METADATA.reportIndicativeWarning.includes('Government Gazette No. 36195'),
+    'report: indicative-boundaries warning box cites Gazettes 26866 and 36195 via SARS_UDZ_METADATA',
   );
   assert(
     reportSource.includes('ILLUSTRATIVE — not tax advice'),

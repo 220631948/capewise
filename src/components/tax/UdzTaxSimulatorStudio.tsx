@@ -2,14 +2,14 @@
  * ============================================================
  * FILE: src/components/tax/UdzTaxSimulatorStudio.tsx
  * PURPOSE:
- *   Interactive financial intelligence studio for modeling SARS Section 13quad
+ *   Interactive financial intelligence studio for modeling SARS Section 13quat
  *   Urban Development Zone (UDZ) accelerated tax depreciation allowances, cash tax
  *   savings, and net present value (NPV) for property developments in Cape Town.
  *
  * RESPONSIBILITIES:
  *   - Check and display spatial UDZ eligibility for any selected Erf / coordinate
  *   - Provide interactive project type selectors (Refurbishment, New Erection, Low-Cost Housing)
- *   - Model direct construction vs Section 13quad(3) developer deemed cost acquisitions (55%/30%)
+ *   - Model direct construction vs Section 13quat(3B) developer deemed cost acquisitions (55%/30%)
  *   - Enable dynamic capital expenditure, marginal tax rate, and discount rate adjustment
  *   - Render comprehensive annual amortization schedules and tax shelter metrics
  *   - Present statutory SARS compliance guidelines, land exclusion notice, and documentation checklist
@@ -21,7 +21,7 @@
  *   - UdzTaxSimulatorStudio (React.FC)
  *   - Project type radio toggles, capex preset buttons, and financial KPI summary
  *   - Amortization schedule table with discounted cash flow metrics
- *   - Statutory compliance checklist and s13quad land exclusion warning
+ *   - Statutory compliance checklist and s13quat land exclusion warning
  *
  * DEPENDENCIES:
  *   - @/services/tax/UdzTaxService
@@ -39,7 +39,7 @@
  *   - 2026-09-14: Created for Antigravity Boost Product Evolution (GAP-09).
  *   - 2026-09-14 (Review Hardening): Replaced non-standard bg-surface-0 with canonical
  *     surface-50/surface-100 tokens; replaced hardcoded text-white with text-surface-50;
- *     added Section 13quad(3) developer deemed cost toggles; added s13quad(1) land cost
+ *     added Section 13quat(3B) developer deemed cost toggles; added s13quat(1) land cost
  *     exclusion warning; added parcel valuation sync preset; added accessible ARIA labels.
  *   - 2026-09-14 (UDZ Task 2): Added "Indicative boundaries — approximate" text badge
  *     + verify-against-official-cadastre/gazette notice on the eligibility card
@@ -65,6 +65,7 @@ import { Table, TableHead } from '@/components/ui/Table';
 import { ErfRecord } from '@/types/spatial';
 import { formatZar } from '@/utils/formatters';
 import { UdzTaxService } from '@/services/tax/UdzTaxService';
+import { SARS_UDZ_METADATA } from '@/data/coctUdzBoundaries';
 import { UdzProjectType, UdzEligibilityResult, UdzAcquisitionMode } from '@/types/tax';
 import {
   exportUdzCsv,
@@ -376,7 +377,16 @@ export const UdzTaxSimulatorStudio: React.FC<UdzTaxSimulatorStudioProps> = ({
                 </span>
               </div>
               <p className="text-[11px] text-surface-500 mt-1 leading-relaxed">
-                Zone polygons are indicative approximations for advisory simulation only — verify against the official cadastre and gazetted demarcation before relying.
+                {eligibility.provenanceNote}{' '}
+                <a
+                  href={SARS_UDZ_METADATA.urls.udzRequirements}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="text-primary-600 dark:text-primary-400 underline hover:text-primary-700 dark:hover:text-primary-300"
+                >
+                  SARS UDZ Requirements
+                </a>
+                .
               </p>
               {eligibility.isEligible && (
                 <button
@@ -486,10 +496,10 @@ export const UdzTaxSimulatorStudio: React.FC<UdzTaxSimulatorStudioProps> = ({
             </div>
           </div>
 
-          {/* Acquisition Method & Deemed Costs (§13quat(3)) */}
+          {/* Acquisition Method & Deemed Costs (§13quat(3B)) */}
           <div className="pt-2 border-t border-border-default">
             <label className="text-xs font-bold uppercase tracking-wider text-surface-500 block mb-1.5">
-              Acquisition Structure & Deemed Expenditure Ratio (Section 13quat(3))
+              Acquisition Structure & Deemed Expenditure Ratio ({SARS_UDZ_METADATA.deemedCosts.citation})
             </label>
             <div className="grid grid-cols-1 @md:grid-cols-3 gap-2">
               <button
@@ -521,7 +531,7 @@ export const UdzTaxSimulatorStudio: React.FC<UdzTaxSimulatorStudioProps> = ({
                   <span>Bought New from Dev</span>
                   <span className="font-bold text-primary-600 dark:text-primary-400">55% Deemed</span>
                 </div>
-                <p className="text-[10px] text-surface-500 mt-0.5">Section 13quat(3)(a): 55% of acquisition price deemed erection capex.</p>
+                <p className="text-[10px] text-surface-500 mt-0.5">{SARS_UDZ_METADATA.deemedCosts.newErectionCitation}: 55% of acquisition price deemed erection capex.</p>
               </button>
 
               <button
@@ -537,7 +547,7 @@ export const UdzTaxSimulatorStudio: React.FC<UdzTaxSimulatorStudioProps> = ({
                   <span>Bought Refurbished</span>
                   <span className="font-bold text-primary-600 dark:text-primary-400">30% Deemed</span>
                 </div>
-                <p className="text-[10px] text-surface-500 mt-0.5">Section 13quat(3)(b): 30% of acquisition price deemed refurb capex.</p>
+                <p className="text-[10px] text-surface-500 mt-0.5">{SARS_UDZ_METADATA.deemedCosts.refurbishmentCitation}: 30% of acquisition price deemed refurb capex.</p>
               </button>
             </div>
           </div>

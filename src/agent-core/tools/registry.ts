@@ -23,7 +23,7 @@
  *   - createDefaultRegistry
  *   - findTool
  *   - Phase 3 env + AI tools (env_solar, env_airquality, gemini_area_summary)
- *   - tax_udz_simulator (SARS Section 13quad tax amortization tool)
+ *   - tax_udz_simulator (SARS Section 13quat tax amortization tool)
  *
  * DEPENDENCIES:
  *   - ./spatialBuffer (spatialBufferTool)
@@ -49,7 +49,7 @@
  *     osm_geocoder from Nominatim); both are zero-cent Tier-1 egress tools.
  *   - 2026-09-12 (Phase 3): Registered env_solar, env_airquality (Tier-1,
  *     zero-cent), gemini_area_summary (Tier-2, zero-cent, auth-gated).
- *   - 2026-09-14: Registered tax_udz_simulator (Tier-0, zero-cent, statutory SARS 13quad).
+ *   - 2026-09-14: Registered tax_udz_simulator (Tier-0, zero-cent, statutory SARS 13quat).
  *   - 2026-11-06: Registered cct_comparables (CoCT Property FeatureServer neighbour
  *     lookup, Tier-1) and flood_risk (local flood/coastal pre-screen, Tier-0).
  *   - 2026-12-06: Registered development_precedent (CoCT Building Plan Approvals

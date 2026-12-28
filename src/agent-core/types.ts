@@ -44,7 +44,7 @@
  *   - 2026-09-07: Added AgentStreamEvent contracts for SSE streaming and
  *     real-time lifecycle callbacks (run_start, step_start, step_complete,
  *     evidence_captured, reasoning_token, done, error).
- *   - 2026-09-14: Added tax_udz_inquiry to AgentIntent for SARS 13quad tax planning.
+ *   - 2026-09-14: Added tax_udz_inquiry to AgentIntent for SARS 13quat tax planning.
  *   - 2026-12-06: Added development_precedent, heritage_status, flood_risk_check,
  *     comparable_sales, and parcel_due_diligence intents plus RunRequest.suburb
  *     for Beyond Limits Cycle 2 GeoAI queries.
@@ -101,7 +101,7 @@ export interface EvidenceItem {
   toolName: string;
   capturedAt: string;
   geometryType: 'point' | 'polygon' | 'multipolygon' | 'none';
-  confidence: 'high' | 'medium' | 'low';
+  confidence: 'high' | 'medium' | 'low' | 'indicative';
   tier: 0 | 1 | 2;
   assertions: string[];
 }

@@ -3,7 +3,7 @@
  * FILE: src/types/tax.ts
  * PURPOSE:
  *   Domain contracts, interfaces, and validation schemas for South
- *   African property tax intelligence, focusing on the SARS Section 13quad
+ *   African property tax intelligence, focusing on the SARS Section 13quat
  *   Urban Development Zone (UDZ) accelerated tax depreciation incentive.
  *
  * RESPONSIBILITIES:
@@ -33,7 +33,7 @@
  *
  * CHANGE NOTES:
  *   - 2026-09-14: Initial creation for Antigravity Boost Product Evolution.
- *   - 2026-09-14 (Review Hardening): Added UdzAcquisitionMode supporting Section 13quad(3)
+ *   - 2026-09-14 (Review Hardening): Added UdzAcquisitionMode supporting Section 13quat(3B)
  *     developer deemed cost ratios (55% new, 30% refurbishment), completed flag on
  *     SarsComplianceRequirement, and deemedQualifyingPercent on calculation results.
  *   - 2026-09-14 (UDZ Task 2): Added boundaryQuality ('indicative-approximate' literal)
@@ -41,7 +41,7 @@
  *     are hand-drawn approximations, never statutory demarcations.
  *
  * AI AGENT NOTES:
- *   - Strictly adheres to SARS Section 13quad statutory rules.
+ *   - Strictly adheres to SARS Section 13quat statutory rules.
  *   - Coordinates must be EPSG:4326 [longitude, latitude].
  * ============================================================
  */

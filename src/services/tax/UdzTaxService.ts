@@ -4,7 +4,7 @@
  * PURPOSE:
  *   Core analytical and spatial engine for evaluating property eligibility
  *   and computing accelerated depreciation amortization schedules under
- *   Section 13quad of the South African Income Tax Act (Urban Development Zones).
+ *   Section 13quat of the South African Income Tax Act (Urban Development Zones).
  *
  * RESPONSIBILITIES:
  *   - Evaluate EPSG:4326 parcel coordinates against CoCT UDZ spatial polygons
@@ -40,7 +40,7 @@
  *   - 2026-09-14 (Review Hardening): Replaced sparse vertex distance loop with
  *     turf.pointToPolygonDistance (fixing ~490% distance distortion along boundary edges),
  *     added support for polygon and multi-polygon parcel spatial intersection via
- *     turf.booleanIntersects, added Section 13quad(3) developer deemed cost calculation
+ *     turf.booleanIntersects, added Section 13quat(3B) developer deemed cost calculation
  *     modes (55% new, 30% refurb), and clamped custom inputs safely.
  *   - 2026-11-11 (S13quat Schedule Correction): Corrected statutory amortization
  *     schedules — s13quat(3)(a) new erection now 20% year 1 + 8% x 10 succeeding years
@@ -154,9 +154,9 @@ export class UdzTaxService {
         boundaryQuality: matchedZone.boundaryQuality,
         provenanceNote: matchedZone.provenanceNote,
         statutoryAct: SARS_UDZ_METADATA.actName,
-        authority: 'City of Cape Town & South African Revenue Service (SARS)',
+        authority: SARS_UDZ_METADATA.authority,
         gazettedNotice: SARS_UDZ_METADATA.gazettedNotice,
-        qualifyingPeriod: 'Section 13quad tax incentive applicable to qualifying building erections and refurbishments.'
+        qualifyingPeriod: SARS_UDZ_METADATA.qualifyingPeriodEligible
       };
     }
 
@@ -182,16 +182,16 @@ export class UdzTaxService {
       boundaryQuality: nearestZone.boundaryQuality,
       provenanceNote: nearestZone.provenanceNote,
       statutoryAct: SARS_UDZ_METADATA.actName,
-      authority: 'City of Cape Town & South African Revenue Service (SARS)',
+      authority: SARS_UDZ_METADATA.authority,
       gazettedNotice: SARS_UDZ_METADATA.gazettedNotice,
-      qualifyingPeriod: 'Property is outside the promulgated CoCT Urban Development Zone boundary.'
+      qualifyingPeriod: SARS_UDZ_METADATA.qualifyingPeriodOutside
     };
   }
 
   /**
    * Calculates the full multi-year accelerated depreciation amortization schedule,
    * annual tax write-offs, cash tax savings, and Net Present Value (NPV),
-   * accounting for Section 13quad(3) developer deemed acquisition costs.
+   * accounting for Section 13quat(3B) developer deemed acquisition costs.
    */
   public static calculateAmortization(input: UdzCalculationInput): UdzAmortizationResult {
     const rawCapex = Math.max(0, Number(input.capexZar) || 0);
@@ -287,7 +287,7 @@ export class UdzTaxService {
         completed: false
       })),
       statutoryReference: SARS_UDZ_METADATA.actName,
-      disclaimer: 'Advisory tax simulation under SARS Section 13quad. Final claims require formal documentation — including a certificate issued by the municipality confirming that the building is located within an urban development zone, and the exclusion of land cost from qualifying expenditure — and verification by a registered tax practitioner.'
+      disclaimer: SARS_UDZ_METADATA.disclaimer
     };
   }
 

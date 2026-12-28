@@ -31,7 +31,7 @@
  *   - ValuationMatrixResult from @/types/spatial
  *   - ParcelRecord, formatSg26Code from @/types/domain
  *   - SpatialComputationService for coctFY2025 calculation
- *   - UdzTaxService for Section 13quad eligibility
+ *   - UdzTaxService for Section 13quat eligibility
  *   - HeritageService for CoCT HPOZ status evaluation
  *   - Lucide icons, cn from @/lib/utils
  *
@@ -84,6 +84,7 @@ import { downloadBlob } from '@/utils/blobDownload';
 import { formatSg26Code, type ParcelRecord } from '@/types/domain';
 import { SpatialComputationService } from '@/services/SpatialComputationService';
 import { UdzTaxService } from '@/services/tax/UdzTaxService';
+import { SARS_UDZ_METADATA } from '@/data/coctUdzBoundaries';
 import { HeritageService } from '@/services/planning/HeritageService';
 import { EnvironmentalHazardService } from '@/services/spatial/EnvironmentalHazardService';
 import { convertGeoJsonToDxf } from '@/utils/geoExport';
@@ -374,12 +375,12 @@ export const PropertyOverviewCard: React.FC<PropertyOverviewCardProps> = ({
                 )}
                 title={
                   udzEligibility.isEligible
-                    ? `UDZ Qualified (${udzEligibility.zoneName}): SARS Section 13quat accelerated tax depreciation`
-                    : `Outside Promulgated UDZ (${udzEligibility.distanceMeters > 1000 ? `${(udzEligibility.distanceMeters / 1000).toFixed(1)} km` : `${udzEligibility.distanceMeters}m`} to ${udzEligibility.nearestZoneName})`
+                    ? `UDZ Indicative (${udzEligibility.zoneName}): ${SARS_UDZ_METADATA.sarsSectionLabel} accelerated tax depreciation. ${udzEligibility.provenanceNote}`
+                    : `Outside UDZ (Indicative — ${udzEligibility.distanceMeters > 1000 ? `${(udzEligibility.distanceMeters / 1000).toFixed(1)} km` : `${udzEligibility.distanceMeters}m`} to ${udzEligibility.nearestZoneName}). ${udzEligibility.provenanceNote}`
                 }
               >
                 <Sparkles className="h-2.5 w-2.5 shrink-0" aria-hidden="true" />
-                {udzEligibility.isEligible ? 'UDZ Qualified' : 'Outside UDZ'}
+                {udzEligibility.isEligible ? 'UDZ Indicative' : 'Outside UDZ'}
               </span>
             )}
             {heritageStatus && heritageStatus.status === 'inside' && (

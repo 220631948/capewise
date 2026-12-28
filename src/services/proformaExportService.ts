@@ -56,6 +56,7 @@
  */
 
 import type { PDFDocument, PDFFont, PDFPage, RGB } from 'pdf-lib';
+import { SARS_UDZ_METADATA } from '@/data/coctUdzBoundaries';
 import { DOSSIER_STATUTORY_DISCLAIMER } from '@/services/dossierStatutoryConstants';
 import type {
   ComputeCoctRatesResult,
@@ -140,11 +141,9 @@ export interface UdzExportPayload {
 export const ANNEXURE6_UNVERIFIED_NOTICE =
   'Fixed water, sanitation, and refuse availability charges are excluded from numeric totals until verified against the primary City of Cape Town FY2026/27 Annexure 6 tariff PDF.';
 
-export const UDZ_LAND_EXCLUSION_WARNING =
-  'Statutory Land Cost Exclusion (Section 13quat(1)): Section 13quat accelerated allowances apply solely to the cost of erecting, extending, or refurbishing a building. The cost of acquiring the underlying land is strictly non-qualifying and cannot be amortized for tax write-offs.';
+export const UDZ_LAND_EXCLUSION_WARNING = SARS_UDZ_METADATA.landExclusion.warning;
 
-export const UDZ_DEFAULT_PROVENANCE_NOTE =
-  'Indicative boundaries — approximate: Zone polygons are indicative approximations for advisory simulation only. Verify against the official cadastre, Government Gazette demarcation notice, and SARS UDZ guidance before relying.';
+export const UDZ_DEFAULT_PROVENANCE_NOTE = SARS_UDZ_METADATA.provenanceNote;
 
 const WHOLE_ZAR_OPTIONS = { spaceAfterSymbol: true } as const;
 const FORMULA_PREFIX_RE = /^[=+\-@\t\r]/;

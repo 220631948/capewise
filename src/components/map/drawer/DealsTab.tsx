@@ -14,8 +14,9 @@
  *     4. SARS Section 13quat UDZ Tax Studio (Accelerated building depreciation, deemed capex rules)
  *     5. Side-by-Side Parcel Comparison (Variance table, Recharts bar chart)
  *   - Maintain responsive sub-pill navigation with count badges
- *   - Enforce statutory accuracy: SARS Section 13quat (land cost exclusion, 55%/30% deemed capex,
- *     s12V clean energy non-double claim, 31 March 2030 sunset)
+ *   - Enforce statutory accuracy: SARS Section 13quat (land cost exclusion, 55%/30% deemed capex
+ *     under Section 13quat(3B), Section 12B/12BA renewable energy vs Section 12V EV/hydrogen
+ *     manufacturing distinction, 31 March 2030 sunset)
  *   - Adhere strictly to WCAG AA contrast (surface-50..900 tokens) and min-44px targets
  *
  * ARCHITECTURE ROLE:
@@ -76,6 +77,7 @@ import { ParcelNotesPanel } from '@/components/property/ParcelNotesPanel';
 import { ParcelNextActionPanel } from '@/components/property/ParcelNextActionPanel';
 import { AddDealDialog } from '@/components/deals/AddDealDialog';
 import { UdzTaxSimulatorStudio } from '@/components/tax/UdzTaxSimulatorStudio';
+import { SARS_UDZ_METADATA } from '@/data/coctUdzBoundaries';
 import { cn } from '@/lib/utils';
 import type { DrawerTabComponentProps } from './types';
 
@@ -390,7 +392,7 @@ export const DealsTab: React.FC<DrawerTabComponentProps> = ({
               <div className="flex items-center gap-2">
                 <Calculator className="h-4 w-4 text-primary-600 dark:text-primary-400" />
                 <h4 className="text-xs font-semibold text-fg-primary">
-                  SARS Section 13quat UDZ Tax Incentive
+                  {SARS_UDZ_METADATA.sarsSectionLabel} UDZ Tax Incentive
                 </h4>
               </div>
               <span className="text-[11px] tabular-nums font-mono uppercase bg-primary-100 dark:bg-primary-950 text-primary-700 dark:text-primary-300 px-2 py-0.5 rounded-full font-bold border border-primary-200/50 dark:border-primary-800/50">
@@ -412,13 +414,13 @@ export const DealsTab: React.FC<DrawerTabComponentProps> = ({
                   <strong>New Building Erection:</strong> 20% in Year 1, 8% p.a. over 10 subsequent years (100% deduction over 11 years).
                 </li>
                 <li>
-                  <strong>Developer Acquisitions (Section 13quat(3)):</strong> Deemed capex limited to <strong>55%</strong> of purchase price for new erections, or <strong>30%</strong> for refurbishments.
+                  <strong>Developer Acquisitions ({SARS_UDZ_METADATA.deemedCosts.citation}):</strong> Deemed capex limited to <strong>55%</strong> of purchase price for new erections ({SARS_UDZ_METADATA.deemedCosts.newErectionCitation}), or <strong>30%</strong> for refurbishments ({SARS_UDZ_METADATA.deemedCosts.refurbishmentCitation}).
                 </li>
                 <li>
-                  <strong>Land Cost Exclusion (Section 13quat(1)):</strong> Land cost strictly non-deductible; excluded from qualifying capex.
+                  <strong>Land Cost Exclusion ({SARS_UDZ_METADATA.landExclusion.citation}):</strong> Land cost strictly non-deductible; excluded from qualifying capex.
                 </li>
                 <li>
-                  <strong>Section 12V Interaction:</strong> Clean energy generation assets claimed under s12V cannot be double-claimed under s13quat.
+                  <strong>Section 12B / 12BA vs Section 12V Interaction:</strong> Renewable energy generation assets claimed under Section 12B or Section 12BA cannot be double-claimed under {SARS_UDZ_METADATA.sectionLabel}. Section 12V is a separate incentive for electric and hydrogen-powered vehicle manufacturing assets, not building clean-energy generation.
                 </li>
               </ul>
             </div>

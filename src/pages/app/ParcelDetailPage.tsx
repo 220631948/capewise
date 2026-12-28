@@ -66,7 +66,7 @@
  *     and clears stale parcelData on ID change, so rapid route transitions no longer
  *     set state after unmount or show the previous parcel's data.
  *   - 2026-09-14 (UDZ Tax Evolution): Added dedicated 'tax_udz' tab rendering
- *     UdzTaxSimulatorStudio for accelerated tax depreciation & SARS Section 13quad modeling.
+ *     UdzTaxSimulatorStudio for accelerated tax depreciation & SARS Section 13quat modeling.
  *   - Unprefixed IDs are attempted directly against the live record lookup
  *   - P0 TRUST (2026-09-03): removed Math.random() valuation fallback; missing
  *     OFFICIAL_VALUE now yields null Insufficient Data + warning banner, never random money.

@@ -47,6 +47,7 @@
 
 import { validateDagPlan } from './dagValidator';
 import type { AgentPlan, RunRequest } from '../types';
+import { SARS_UDZ_METADATA } from '../../data/coctUdzBoundaries';
 
 export const LLM_PLANNER_SYSTEM_PROMPT = `
 You are the CapeWise Geospatial AI Planning Engine, an expert urban GIS planner for the City of Cape Town, South Africa.
@@ -79,7 +80,7 @@ Available tools in the registry (all 19 registered tools):
    Input: { center: [lng, lat], erfNumber?: string }
 13. neighborhood_profile: Summarizes nearby POIs and neighborhood walkability around [lng, lat].
    Input: { center: [lng, lat], radiusMeters?: number }
-14. tax_udz_simulator: Computes statutory SARS Section 13quad accelerated tax depreciation and CoCT UDZ eligibility.
+14. tax_udz_simulator: Computes statutory ${SARS_UDZ_METADATA.sarsSectionLabel} accelerated tax depreciation and CoCT UDZ eligibility.
    Input: { capexZar: number, projectType: "refurbishment" | "new_erection" | "low_cost_residential", coord?: [lng, lat] }
 15. cct_comparables: Finds nearby comparable parcels from CoCT Property FeatureServer within radiusMeters.
    Input: { center: [lng, lat], radiusMeters?: number, maxFeatures?: number }

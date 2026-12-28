@@ -90,7 +90,7 @@
  *   - 2026-09-09: Updated wcg-provincial-cadastre URL to authoritative WCG Surveyor General MapServer on /server2/.
  *   - 2026-09-13 (⚡ Bolt): Optimized layer lookups (resolveCanonicalId, getLayer, getLayersByCategory)
  *     from O(N) array iteration to O(1) static Map indexing (MAP_LAYER_BY_ID & MAP_LAYERS_BY_CATEGORY).
- *   - 2026-09-14: Registered cct-udz-boundary (CoCT Urban Development Zones) for SARS Section 13quad accelerated tax depreciation under zoning category.
+ *   - 2026-09-14: Registered cct-udz-boundary (CoCT Urban Development Zones) for SARS Section 13quat accelerated tax depreciation under zoning category.
  *   - 2026-09-14 (UDZ Task 2): Relabeled cct-udz-boundary description as indicative/
  *     approximate (no statutory demarcation precision claim); incentive meaning kept.
  *   - 2026-09-14: Wired heritage_protection layer to promulgated COCT_HERITAGE_BOUNDARIES GeoJSON (Task 1).
@@ -113,6 +113,7 @@ import type { LayerCapabilities } from '../types/LayerCapabilities';
 import type { UnifiedBaseStyle } from '../types/spatial';
 import type { VectorLayerConfig } from '../hooks/useVectorLayer';
 import { COCT_HERITAGE_BOUNDARIES } from '@/data/coctHeritageBoundaries';
+import { SARS_UDZ_METADATA } from '@/data/coctUdzBoundaries';
 import { resolveApiUrl } from '@/utils/apiConfig';
 
 // ============================================================
@@ -444,7 +445,8 @@ export const MAP_LAYER_REGISTRY: CanonicalLayerDefinition[] = [
   },
   {
     id: 'cct-udz-boundary',
-    aliases: ['udz', 'urban_development_zone', 'sars_13quad', 'udz_boundary'],
+    // Keep 'sars_13quad' strictly as a backward-compatible alias for saved layer links
+    aliases: ['udz', 'urban_development_zone', 'sars_13quat', 'sars_13quad', 'udz_boundary'],
     name: 'CoCT Urban Development Zones (UDZ)',
     category: 'zoning',
     sourceType: 'geojson',
@@ -458,7 +460,7 @@ export const MAP_LAYER_REGISTRY: CanonicalLayerDefinition[] = [
     maxZoom: 22,
     style: { color: '#8b5cf6', fillOpacity: 0.18, lineWidth: 2, outlineColor: '#7c3aed', icon: 'shield' },
     url: '/api/layers/udz',
-    attribution: 'City of Cape Town & National Treasury (SARS Section 13quad)',
+    attribution: SARS_UDZ_METADATA.attribution,
     legend: {
       type: 'color',
       items: [
@@ -466,12 +468,12 @@ export const MAP_LAYER_REGISTRY: CanonicalLayerDefinition[] = [
         { label: 'Woodstock & Salt River UDZ', color: '#9333ea' },
         { label: 'Voortrekker Road Corridor UDZ', color: '#a855f7' }
       ],
-      description: 'Promulgated SARS Section 13quad Urban Development Zones for accelerated depreciation'
+      description: `Promulgated ${SARS_UDZ_METADATA.sarsSectionLabel} Urban Development Zones for accelerated depreciation`
     },
-    description: 'Indicative CoCT Urban Development Zone areas for SARS Section 13quad accelerated depreciation modelling — approximate boundaries, verify against the gazetted demarcation before relying.',
+    description: `Indicative CoCT Urban Development Zone areas for ${SARS_UDZ_METADATA.sarsSectionLabel} accelerated depreciation modelling — ${SARS_UDZ_METADATA.provenanceNote}`,
     sourceId: 'cct-udz-boundary',
     licenceDatasetId: 'DATA-027',
-    metadata: { statute: 'Income Tax Act Section 13quad', authority: 'SARS / CoCT' }
+    metadata: { statute: SARS_UDZ_METADATA.shortStatute, authority: SARS_UDZ_METADATA.authorityShort }
   },
   {
     id: 'buildable_envelope',

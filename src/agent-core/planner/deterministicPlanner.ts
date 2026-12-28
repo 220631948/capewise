@@ -69,6 +69,7 @@ import type {
   RunRequest,
 } from '../types';
 import type { UdzProjectType } from '../../types/tax';
+import { SARS_UDZ_METADATA } from '../../data/coctUdzBoundaries';
 
 const INTENT_KEYWORDS: Record<Exclude<AgentIntent, 'unknown'>, string[]> = {
   parcels_in_buffer: [
@@ -84,6 +85,9 @@ const INTENT_KEYWORDS: Record<Exclude<AgentIntent, 'unknown'>, string[]> = {
   tax_udz_inquiry: [
     'tax',
     'udz',
+    'section 13quat',
+    '13quat',
+    // Backward-compatible legacy misspelling aliases for saved prompts
     'section 13quad',
     '13quad',
     'depreciation',
@@ -217,7 +221,7 @@ export const MAX_TAX_CAPEX_ZAR = 10_000_000_000;
 // prefix, digits with optional commas/decimals and optional sign (so
 // `R-5m` is seen and rejected, not silently re-read as `5m`), optional
 // k/m/b or thousand/million/billion multiplier, word boundary so
-// `13quad` never parses as an amount.
+// `13quat` never parses as an amount.
 const TAX_AMOUNT_PATTERN =
   /(?<![\dA-Za-z])(?:R\s?)?(-?\d[\d,]{0,20}(?:\.\d{1,6})?)(?:\s{0,4}(billion|million|thousand|[kmb]))?\b/gi;
 
@@ -358,7 +362,7 @@ export function plan(request: RunRequest): AgentPlan {
         projectType,
         coord: center,
       },
-      rationale: 'Simulate SARS Section 13quad tax depreciation and assess CoCT UDZ spatial eligibility.',
+      rationale: `Simulate ${SARS_UDZ_METADATA.sarsSectionLabel} tax depreciation and assess CoCT UDZ spatial eligibility.`,
     });
   } else if (intent === 'development_precedent') {
     const { erfNo, suburb } = extractErfAndSuburb(query, request);

@@ -2,7 +2,7 @@
  * ============================================================
  * FILE: src/agent-core/tools/taxUdzSimulator.ts
  * PURPOSE:
- *   Agent-core tool for calculating SARS Section 13quad Urban Development
+ *   Agent-core tool for calculating SARS Section 13quat Urban Development
  *   Zone (UDZ) tax amortization schedules, accelerated depreciation allowances,
  *   and spatial parcel eligibility within the City of Cape Town.
  *
@@ -35,7 +35,7 @@
  *
  * CHANGE NOTES:
  *   - 2026-09-14: Created for Antigravity Boost Product Evolution.
- *   - 2026-09-14 (Review Hardening): Added acquisitionMode support for Section 13quad(3)
+ *   - 2026-09-14 (Review Hardening): Added acquisitionMode support for Section 13quat(3B)
  *     developer deemed cost ratios (55% new, 30% refurbishment).
  *   - 2026-11-11 (S13quat Schedule Correction): Comment aligned to corrected statutory
  *     schedules (5, 7, or 11 years).
@@ -54,6 +54,7 @@ import type {
   ToolResult,
 } from '../types';
 import { UdzTaxService } from '../../services/tax/UdzTaxService';
+import { SARS_UDZ_METADATA } from '../../data/coctUdzBoundaries';
 import { UdzProjectType, UdzAcquisitionMode, assertValidWgs84Coord } from '../../types/tax';
 
 export interface TaxUdzSimulatorInput {
@@ -70,7 +71,7 @@ export interface TaxUdzSimulatorInput {
 export function createTaxUdzSimulatorTool(_deps: AgentEngineDeps): CapeWiseTool {
   return {
     name: 'tax_udz_simulator',
-    description: 'Calculate SARS Section 13quad accelerated tax depreciation and evaluate CoCT Urban Development Zone (UDZ) spatial eligibility.',
+    description: `Calculate ${SARS_UDZ_METADATA.sarsSectionLabel} accelerated tax depreciation and evaluate CoCT Urban Development Zone (UDZ) spatial eligibility.`,
     costEstimateCent: 0,
     tier: 'spatial',
     requiresAuth: false,
@@ -85,7 +86,7 @@ export function createTaxUdzSimulatorTool(_deps: AgentEngineDeps): CapeWiseTool 
         projectType: {
           type: 'string',
           enum: ['refurbishment', 'new_erection', 'low_cost_residential'],
-          description: 'Development project classification under Section 13quad.'
+          description: `Development project classification under ${SARS_UDZ_METADATA.sectionLabel}.`
         },
         coord: {
           type: 'array',
@@ -135,30 +136,35 @@ export function createTaxUdzSimulatorTool(_deps: AgentEngineDeps): CapeWiseTool 
           id: `ev-tax-udz-${ctx.traceId ?? 'run'}-${input.projectType}`,
           tier: 0,
           source: 'computed-tax-udz',
-          sourceUrl: 'https://www.sars.gov.za/types-of-tax/corporate-income-tax/urban-development-zones-udz/',
+          sourceUrl: SARS_UDZ_METADATA.urls.udzRequirements,
           toolName: 'tax_udz_simulator',
           capturedAt: new Date().toISOString(),
           geometryType: 'polygon',
-          confidence: 'high',
+          confidence: eligibility ? 'indicative' : 'high',
           assertions: [
             `Total Capex: R ${amortization.totalQualifyingCapexZar.toLocaleString()}`,
             `Total Tax Cash Savings: R ${amortization.totalTaxSavingsZar.toLocaleString()} (${amortization.marginalTaxRatePercent}% tax rate)`,
             `Net Present Value of Tax Shelter: R ${amortization.npvTaxSavingsZar.toLocaleString()} (${amortization.discountRatePercent}% discount rate)`,
-            eligibility
-              ? (eligibility.isEligible
-                  ? `Property is WITHIN ${eligibility.zoneName}`
-                  : `Property is OUTSIDE UDZ (${eligibility.distanceMeters}m to nearest zone ${eligibility.nearestZoneName})`)
-              : 'Spatial coordinates not provided'
+            ...(eligibility
+              ? [
+                  eligibility.isEligible
+                    ? `Property is WITHIN ${eligibility.zoneName} (${eligibility.boundaryQuality})`
+                    : `Property is OUTSIDE UDZ (${eligibility.distanceMeters}m to nearest zone ${eligibility.nearestZoneName}; ${eligibility.boundaryQuality})`,
+                  `Boundary Quality: ${eligibility.boundaryQuality}`,
+                  `Provenance Note: ${eligibility.provenanceNote}`,
+                ]
+              : ['Spatial coordinates not provided'])
           ]
         }
       ];
 
-      const textSummary = `SARS Section 13quad UDZ Tax Simulation:
+      const textSummary = `${SARS_UDZ_METADATA.sarsSectionLabel} UDZ Tax Simulation:
 • Project: ${amortization.projectType.toUpperCase()}
 • Capex: R ${amortization.totalQualifyingCapexZar.toLocaleString()}
 • Tax Savings: R ${amortization.totalTaxSavingsZar.toLocaleString()} over ${amortization.annualSchedule.length} years
 • NPV of Tax Shelter: R ${amortization.npvTaxSavingsZar.toLocaleString()}
-${eligibility ? `• Spatial Eligibility: ${eligibility.isEligible ? `ELIGIBLE (${eligibility.zoneName})` : `OUTSIDE UDZ (${eligibility.distanceMeters}m to ${eligibility.nearestZoneName})`}` : ''}`;
+${eligibility ? `• Spatial Eligibility: ${eligibility.isEligible ? `ELIGIBLE (${eligibility.zoneName})` : `OUTSIDE UDZ (${eligibility.distanceMeters}m to ${eligibility.nearestZoneName})`} [${eligibility.boundaryQuality}]
+• Provenance Note: ${eligibility.provenanceNote}` : ''}`;
 
       return {
         content: [

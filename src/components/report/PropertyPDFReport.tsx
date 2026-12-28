@@ -73,6 +73,7 @@
 import React from 'react';
 import { ShieldAlert, CheckCircle, Info, Landmark, ShieldCheck } from 'lucide-react';
 import { buildDossierModel, buildTaxSection, buildPlanningSection } from '@/services/dossierModel';
+import { SARS_UDZ_METADATA } from '@/data/coctUdzBoundaries';
 import { AccessibleChartContainer } from '@/components/ui/AccessibleChartContainer';
 import { formatCurrency } from '@/utils/formatters';
 import { Table, TableHead } from '@/components/ui/Table';
@@ -374,13 +375,13 @@ export const PropertyPDFReport = ({ properties, lngLat, layerId, constructionYea
         </p>
 
         <div className="bg-surface-50 border border-surface-200 p-4 rounded-lg mb-4">
-          <p className="text-xs font-bold text-surface-800 uppercase mb-1">SARS Section 13quad eligibility</p>
+          <p className="text-xs font-bold text-surface-800 uppercase mb-1">{SARS_UDZ_METADATA.sarsSectionLabel} eligibility</p>
           {!taxSection.coordValid || !taxSection.eligibility ? (
             <p className="text-xs text-surface-600 mt-1">{UNKNOWN_LABEL}: no valid parcel coordinates for UDZ assessment.</p>
           ) : taxSection.eligibility.isEligible ? (
             <p className="text-xs text-surface-600 mt-1">
-              Inside UDZ: <strong>{taxSection.eligibility.zoneName}</strong> — Section 13quad
-              accelerated allowances may apply (advisory only; confirm with a registered tax practitioner).
+              Inside UDZ: <strong>{taxSection.eligibility.zoneName}</strong> — {SARS_UDZ_METADATA.sectionLabel}
+              {' '}accelerated allowances may apply (advisory only; confirm with a registered tax practitioner).
             </p>
           ) : (
             <p className="text-xs text-surface-600 mt-1">
@@ -417,8 +418,7 @@ export const PropertyPDFReport = ({ properties, lngLat, layerId, constructionYea
         <div className="flex gap-3 rounded-xl border border-state-warning/40 bg-state-warning/10 px-4 py-3">
           <ShieldAlert className="w-5 h-5 shrink-0 mt-0.5 text-state-warning" />
           <p className="text-xs font-semibold text-surface-800">
-            UDZ boundaries in this report are INDICATIVE approximations — verify against
-            Government Gazette No. 26860 before any filing.
+            {SARS_UDZ_METADATA.reportIndicativeWarning}
           </p>
         </div>
       </div>

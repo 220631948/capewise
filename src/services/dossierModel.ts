@@ -315,7 +315,7 @@ export interface DossierTaxSection {
   illustration: UdzAmortizationResult | null;
   /** Passthrough of the matched/nearest zone's boundary quality flag. */
   boundaryQuality: 'indicative-approximate' | null;
-  /** Passthrough provenance pointer (verify against Gazette No. 26860). */
+  /** Passthrough provenance pointer (verify against Government Gazettes No. 26866 and No. 36195). */
   provenanceNote: string | null;
 }
 
