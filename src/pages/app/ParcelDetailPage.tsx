@@ -150,6 +150,11 @@ const ParcelPrintReportController = lazy(() =>
     default: m.ParcelPrintReportController,
   }))
 );
+const DueDiligenceUploadPanel = lazy(() =>
+  import('@/components/due-diligence/DueDiligenceUploadPanel').then((m) => ({
+    default: m.DueDiligenceUploadPanel,
+  }))
+);
 
 const TabPanelSkeleton: React.FC<{ heightClass?: string }> = ({ heightClass = 'h-64' }) => (
   <div className="bg-surface-50 rounded-lg border border-surface-200 p-6 space-y-4 shadow-sm">
@@ -423,6 +428,7 @@ const ParcelDetailPageContent = () => {
     { id: 'market', label: 'Market & Valuation' },
     { id: 'future_ml', label: '🤖 ML Future Projection' },
     { id: 'context', label: 'Context & Accessibility' },
+    { id: 'due_diligence', label: 'Due Diligence' },
     { id: 'provenance', label: 'Provenance' },
     { id: 'workspace', label: 'Google Workspace' },
   ];
@@ -1166,6 +1172,34 @@ const ParcelDetailPageContent = () => {
                   parcel={parcelData} 
                   valuation={valuation}
                   risk={propertyRisk}
+                />
+              </Suspense>
+          </TabsContent>
+          <TabsContent value="due_diligence" className="mt-0 space-y-6">
+              <Suspense fallback={<TabPanelSkeleton heightClass="h-72" />}>
+                <DueDiligenceUploadPanel
+                  mode="parcel"
+                  projectId={null}
+                  parcelContext={
+                    parcelData
+                      ? {
+                          parcelId: parcelData.id || parcelId,
+                          erfNumber: parcelData.erfNumber ? String(parcelData.erfNumber) : undefined,
+                          suburb: parcelData.allotmentArea || parcelData.suburb || undefined,
+                          extentSqm:
+                            typeof parcelData.properties?.SHAPE_Area === 'number'
+                              ? parcelData.properties.SHAPE_Area
+                              : null,
+                          zoningCode: parcelData.zoning || null,
+                          center:
+                            parcelData.center
+                              ? [parcelData.center.lng, parcelData.center.lat]
+                              : parcelData.centroidLng && parcelData.centroidLat
+                                ? [parcelData.centroidLng, parcelData.centroidLat]
+                                : null,
+                        }
+                      : null
+                  }
                 />
               </Suspense>
           </TabsContent>

@@ -180,12 +180,34 @@ export interface AgentEngineDeps {
   ) => Promise<Feature | FeatureCollection | null>;
 }
 
+export interface PortfolioParcelTarget {
+  center: LngLat;
+  erfNo?: string;
+  suburb?: string;
+  parcelId?: string;
+}
+
+export interface PortfolioDocumentHint {
+  documentId?: string;
+  fileName: string;
+  documentType?: 'title_deed' | 'sg_diagram' | 'zoning_certificate' | 'unknown';
+  erfNumber?: string;
+  suburb?: string;
+  registeredExtentSqm?: number | null;
+  zoningCode?: string | null;
+  servitudeClauses?: string[];
+  restrictiveConditions?: string[];
+}
+
 export interface RunRequest {
   query: string;
   center?: LngLat;
   radiusMeters?: number;
   erfNo?: string;
   suburb?: string;
+  portfolioRef?: string;
+  parcels?: PortfolioParcelTarget[];
+  documents?: PortfolioDocumentHint[];
 }
 
 export type AgentStreamEvent =

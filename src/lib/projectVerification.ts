@@ -82,12 +82,19 @@ export interface DeterministicSpatialFinding {
   updatedAt: string;
   matchesLinkedParcel: boolean;
   reopenUrl: string;
+  dueDiligenceSummary?: {
+    totalDocuments: number;
+    matchCount: number;
+    mismatchCount: number;
+    unverifiedCount: number;
+  };
 }
 
 export interface SpatialFindingsSummary {
   totalCount: number;
   matchingLinkedParcelCount: number;
   liveCadastreCount: number;
+  dueDiligenceCount: number;
   findings: DeterministicSpatialFinding[];
 }
 
@@ -107,12 +114,17 @@ export interface ProjectPreflightEvaluation {
   passedRequiredCount: number;
   totalRequiredCount: number;
   unverifiedPhotoCount: number;
+  dueDiligenceDossierCount: number;
 }
 
 /**
  * Builds the canonical reopen URL for a persisted statutory dossier.
  */
 export function buildStatutoryDossierReopenUrl(dossier: StatutoryDossierRecord): string {
+  if (dossier.dossierType === 'due_diligence') {
+    return `/app/projects/${encodeURIComponent(dossier.projectId)}?tab=findings&dossierId=${encodeURIComponent(dossier.id)}`;
+  }
+
   const targetRoute =
     dossier.dossierType === 'rezoning'
       ? '/app/planning/wizard'
@@ -185,6 +197,32 @@ export function extractAdoptableDossierParcels(
   return results;
 }
 
+function extractDueDiligenceSummary(
+  dossier: StatutoryDossierRecord
+): DeterministicSpatialFinding['dueDiligenceSummary'] {
+  if (dossier.dossierType !== 'due_diligence') return undefined;
+  const payload = dossier.payload as Record<string, unknown> | undefined;
+  const overall = payload?.overallSummary as Record<string, unknown> | undefined;
+  if (!overall || typeof overall !== 'object') return undefined;
+  const totalDocuments =
+    typeof overall.totalDocuments === 'number' && Number.isFinite(overall.totalDocuments)
+      ? overall.totalDocuments
+      : 0;
+  const matchCount =
+    typeof overall.matchCount === 'number' && Number.isFinite(overall.matchCount)
+      ? overall.matchCount
+      : 0;
+  const mismatchCount =
+    typeof overall.mismatchCount === 'number' && Number.isFinite(overall.mismatchCount)
+      ? overall.mismatchCount
+      : 0;
+  const unverifiedCount =
+    typeof overall.unverifiedCount === 'number' && Number.isFinite(overall.unverifiedCount)
+      ? overall.unverifiedCount
+      : 0;
+  return { totalDocuments, matchCount, mismatchCount, unverifiedCount };
+}
+
 /**
  * Aggregates deterministic spatial findings from persisted statutory dossiers
  * anchored against the project's linked parcel (if present).
@@ -199,6 +237,7 @@ export function buildSpatialFindingsSummary(
       linkedParcel &&
         (linkedParcel.parcelId === dossier.parcelId || linkedParcel.erfNumber === dossier.erfNumber)
     );
+    const dueDiligenceSummary = extractDueDiligenceSummary(dossier);
 
     return {
       id: dossier.id,
@@ -214,6 +253,7 @@ export function buildSpatialFindingsSummary(
       updatedAt: dossier.updatedAt,
       matchesLinkedParcel,
       reopenUrl: buildStatutoryDossierReopenUrl(dossier),
+      ...(dueDiligenceSummary ? { dueDiligenceSummary } : {}),
     };
   });
 
@@ -221,6 +261,7 @@ export function buildSpatialFindingsSummary(
     totalCount: findings.length,
     matchingLinkedParcelCount: findings.filter((f) => f.matchesLinkedParcel).length,
     liveCadastreCount: findings.filter((f) => f.parcelSource === 'live-cadastre').length,
+    dueDiligenceCount: findings.filter((f) => f.dossierType === 'due_diligence').length,
     findings,
   };
 }
@@ -239,6 +280,8 @@ export function evaluateProjectPreflight(
   const hasLinkedParcel = Boolean(linkedParcel);
   const isLiveCadastre = linkedParcel?.source === 'live-cadastre';
   const hasDossiers = dossiers.length > 0;
+  const dueDiligenceDossiers = dossiers.filter((d) => d.dossierType === 'due_diligence');
+  const dueDiligenceDossierCount = dueDiligenceDossiers.length;
   const matchingDossiers = linkedParcel
     ? dossiers.filter(
         (d) => d.parcelId === linkedParcel.parcelId || d.erfNumber === linkedParcel.erfNumber
@@ -272,8 +315,8 @@ export function evaluateProjectPreflight(
       status: hasDossiers ? 'pass' : 'fail',
       required: true,
       detail: hasDossiers
-        ? `${dossiers.length} statutory ${dossiers.length === 1 ? 'dossier' : 'dossiers'} persisted (${matchingDossiers} matching linked parcel).`
-        : 'No rezoning, heritage screening, or valuation appeal dossier is saved to this project yet.',
+        ? `${dossiers.length} statutory ${dossiers.length === 1 ? 'dossier' : 'dossiers'} persisted (${matchingDossiers} matching linked parcel${dueDiligenceDossierCount > 0 ? `, ${dueDiligenceDossierCount} document due diligence` : ''}).`
+        : 'No rezoning, heritage screening, valuation appeal, or due-diligence dossier is saved to this project yet.',
     },
     {
       id: 'evidence-separation',
@@ -296,5 +339,6 @@ export function evaluateProjectPreflight(
     passedRequiredCount,
     totalRequiredCount: requiredChecks.length,
     unverifiedPhotoCount: evidence.length,
+    dueDiligenceDossierCount,
   };
 }

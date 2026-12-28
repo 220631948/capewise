@@ -225,4 +225,66 @@ describe('projectVerification helpers', () => {
     assert.equal(ready.passedRequiredCount, 3);
     assert.equal(ready.unverifiedPhotoCount, 1);
   });
+
+  it('surfaces persisted due_diligence dossiers in findings summary and preflight while keeping field photos segregated', () => {
+    const ddDossier = makeDossier({
+      id: 'dd-1',
+      dossierType: 'due_diligence',
+      title: 'Portfolio Due Diligence (2 parcels · 2 docs)',
+      payload: {
+        overallSummary: {
+          totalDocuments: 2,
+          matchCount: 5,
+          mismatchCount: 1,
+          unverifiedCount: 2,
+        },
+      },
+    });
+
+    assert.equal(
+      buildStatutoryDossierReopenUrl(ddDossier),
+      '/app/projects/proj-1?tab=findings&dossierId=dd-1'
+    );
+
+    const summary = buildSpatialFindingsSummary(
+      {
+        parcelId: 'cct-14289',
+        erfNumber: '14289',
+        suburb: 'Sea Point',
+        source: 'live-cadastre',
+        linkedAt: '2026-12-28T09:00:00.000Z',
+      },
+      [ddDossier]
+    );
+
+    assert.equal(summary.dueDiligenceCount, 1);
+    assert.deepEqual(summary.findings[0].dueDiligenceSummary, {
+      totalDocuments: 2,
+      matchCount: 5,
+      mismatchCount: 1,
+      unverifiedCount: 2,
+    });
+
+    const preflight = evaluateProjectPreflight(
+      {
+        linkedParcel: {
+          parcelId: 'cct-14289',
+          erfNumber: '14289',
+          suburb: 'Sea Point',
+          source: 'live-cadastre',
+          linkedAt: '2026-12-28T09:00:00.000Z',
+        },
+      },
+      [ddDossier],
+      [makeEvidence()]
+    );
+
+    assert.equal(preflight.isReadyForPrint, true);
+    assert.equal(preflight.dueDiligenceDossierCount, 1);
+    assert.equal(preflight.unverifiedPhotoCount, 1);
+    const dossierCheck = preflight.checks.find((c) => c.id === 'statutory-dossier');
+    assert.ok(dossierCheck?.detail.includes('1 document due diligence'));
+    const photoCheck = preflight.checks.find((c) => c.id === 'evidence-separation');
+    assert.ok(photoCheck?.detail.includes('uploaded · not verified'));
+  });
 });

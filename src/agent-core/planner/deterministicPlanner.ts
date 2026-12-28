@@ -411,42 +411,158 @@ export function plan(request: RunRequest): AgentPlan {
       rationale: 'Query nearby comparable parcels from the CoCT Property FeatureServer.',
     });
   } else if (intent === 'parcel_due_diligence') {
-    if (!center) {
-      return fallback(query, 'parcel_due_diligence', 'center coordinates are required');
-    }
     const yearBuilt = extractYearBuilt(query);
-    const { erfNo, suburb } = extractErfAndSuburb(query, request);
-    steps.push({
-      stepId: '1',
-      toolName: 'cct_zoning',
-      input: { lngLat: center },
-      rationale: 'Resolve official DMS zoning designation.',
-    });
-    steps.push({
-      stepId: '2',
-      toolName: 'cct_valuations',
-      input: { lngLat: center, maxFeatures: 5 },
-      rationale: 'Resolve official parcel erf, suburb, and ward metadata.',
-    });
-    steps.push({
-      stepId: '3',
-      toolName: 'heritage_lookup',
-      input: yearBuilt !== undefined ? { center, yearBuilt } : { center },
-      rationale: 'Evaluate HPOZ heritage overlay (DATA-022) and NHRA Section 34 status.',
-    });
-    steps.push({
-      stepId: '4',
-      toolName: 'flood_risk',
-      input: { center, includeCoastalSetback: true },
-      rationale: 'Run flood and coastal setback pre-screen.',
-    });
-    if (erfNo && suburb) {
+    const portfolioParcels = Array.isArray(request.parcels)
+      ? request.parcels.filter(
+          (p) =>
+            Array.isArray(p.center) &&
+            p.center.length === 2 &&
+            Number.isFinite(p.center[0]) &&
+            Number.isFinite(p.center[1])
+        )
+      : [];
+    const portfolioDocs = Array.isArray(request.documents) ? request.documents : [];
+
+    // Multi-parcel portfolio mode: orchestrate document_extract_verify, cct_zoning,
+    // cct_valuations, heritage_lookup, and flood_risk across linked project parcels.
+    if (portfolioParcels.length >= 2) {
+      let stepSeq = 1;
+      for (let idx = 0; idx < portfolioParcels.length; idx += 1) {
+        const target = portfolioParcels[idx];
+        const parcelLabel = target.erfNo
+          ? `Erf ${target.erfNo}${target.suburb ? ` (${target.suburb})` : ''}`
+          : `Parcel ${idx + 1}`;
+        const matchedDoc =
+          portfolioDocs.find(
+            (d) =>
+              d.erfNumber &&
+              target.erfNo &&
+              d.erfNumber.replace(/\D/g, '') === target.erfNo.replace(/\D/g, '')
+          ) ?? portfolioDocs[idx];
+
+        if (matchedDoc) {
+          steps.push({
+            stepId: String(stepSeq++),
+            toolName: 'document_extract_verify',
+            input: {
+              fileName: matchedDoc.fileName,
+              ...(matchedDoc.documentId ? { documentId: matchedDoc.documentId } : {}),
+              ...(matchedDoc.documentType ? { documentType: matchedDoc.documentType } : {}),
+              center: target.center,
+              ...(matchedDoc.erfNumber || target.erfNo
+                ? { erfNumber: matchedDoc.erfNumber ?? target.erfNo }
+                : {}),
+              ...(matchedDoc.suburb || target.suburb
+                ? { suburb: matchedDoc.suburb ?? target.suburb }
+                : {}),
+              ...(target.parcelId ? { parcelId: target.parcelId } : {}),
+              ...(matchedDoc.registeredExtentSqm !== undefined
+                ? { registeredExtentSqm: matchedDoc.registeredExtentSqm }
+                : {}),
+              ...(matchedDoc.zoningCode !== undefined ? { zoningCode: matchedDoc.zoningCode } : {}),
+              ...(matchedDoc.servitudeClauses
+                ? { servitudeClauses: matchedDoc.servitudeClauses }
+                : {}),
+            },
+            rationale: `Verify uploaded legal document "${matchedDoc.fileName}" against cadastre truth for ${parcelLabel}.`,
+          });
+        }
+
+        steps.push({
+          stepId: String(stepSeq++),
+          toolName: 'cct_zoning',
+          input: { lngLat: target.center },
+          rationale: `Resolve official DMS zoning designation for ${parcelLabel}.`,
+        });
+        steps.push({
+          stepId: String(stepSeq++),
+          toolName: 'cct_valuations',
+          input: { lngLat: target.center, maxFeatures: 5 },
+          rationale: `Resolve official parcel erf, suburb, and ward metadata for ${parcelLabel}.`,
+        });
+        steps.push({
+          stepId: String(stepSeq++),
+          toolName: 'heritage_lookup',
+          input:
+            yearBuilt !== undefined
+              ? { center: target.center, yearBuilt }
+              : { center: target.center },
+          rationale: `Evaluate HPOZ heritage overlay (DATA-022) and NHRA Section 34 status for ${parcelLabel}.`,
+        });
+        steps.push({
+          stepId: String(stepSeq++),
+          toolName: 'flood_risk',
+          input: { center: target.center, includeCoastalSetback: true },
+          rationale: `Run flood and coastal setback pre-screen for ${parcelLabel}.`,
+        });
+      }
+    } else {
+      const effectiveCenter = center ?? portfolioParcels[0]?.center;
+      if (!effectiveCenter) {
+        return fallback(query, 'parcel_due_diligence', 'center coordinates are required');
+      }
+      const { erfNo, suburb } = extractErfAndSuburb(query, request);
+      const effectiveErf = erfNo ?? portfolioParcels[0]?.erfNo;
+      const effectiveSuburb = suburb ?? portfolioParcels[0]?.suburb;
+      let stepSeq = 1;
+
+      if (portfolioDocs.length > 0) {
+        const doc = portfolioDocs[0];
+        steps.push({
+          stepId: String(stepSeq++),
+          toolName: 'document_extract_verify',
+          input: {
+            fileName: doc.fileName,
+            ...(doc.documentId ? { documentId: doc.documentId } : {}),
+            ...(doc.documentType ? { documentType: doc.documentType } : {}),
+            center: effectiveCenter,
+            ...(doc.erfNumber || effectiveErf ? { erfNumber: doc.erfNumber ?? effectiveErf } : {}),
+            ...(doc.suburb || effectiveSuburb ? { suburb: doc.suburb ?? effectiveSuburb } : {}),
+            ...(doc.registeredExtentSqm !== undefined
+              ? { registeredExtentSqm: doc.registeredExtentSqm }
+              : {}),
+            ...(doc.zoningCode !== undefined ? { zoningCode: doc.zoningCode } : {}),
+            ...(doc.servitudeClauses ? { servitudeClauses: doc.servitudeClauses } : {}),
+          },
+          rationale: `Verify uploaded legal document "${doc.fileName}" against live cadastre truth.`,
+        });
+      }
+
       steps.push({
-        stepId: '5',
-        toolName: 'development_precedent',
-        input: { erfNo, suburb },
-        rationale: 'Join official CoCT Building Plan Approvals history for erf and suburb.',
+        stepId: String(stepSeq++),
+        toolName: 'cct_zoning',
+        input: { lngLat: effectiveCenter },
+        rationale: 'Resolve official DMS zoning designation.',
       });
+      steps.push({
+        stepId: String(stepSeq++),
+        toolName: 'cct_valuations',
+        input: { lngLat: effectiveCenter, maxFeatures: 5 },
+        rationale: 'Resolve official parcel erf, suburb, and ward metadata.',
+      });
+      steps.push({
+        stepId: String(stepSeq++),
+        toolName: 'heritage_lookup',
+        input:
+          yearBuilt !== undefined
+            ? { center: effectiveCenter, yearBuilt }
+            : { center: effectiveCenter },
+        rationale: 'Evaluate HPOZ heritage overlay (DATA-022) and NHRA Section 34 status.',
+      });
+      steps.push({
+        stepId: String(stepSeq++),
+        toolName: 'flood_risk',
+        input: { center: effectiveCenter, includeCoastalSetback: true },
+        rationale: 'Run flood and coastal setback pre-screen.',
+      });
+      if (effectiveErf && effectiveSuburb) {
+        steps.push({
+          stepId: String(stepSeq++),
+          toolName: 'development_precedent',
+          input: { erfNo: effectiveErf, suburb: effectiveSuburb },
+          rationale: 'Join official CoCT Building Plan Approvals history for erf and suburb.',
+        });
+      }
     }
   } else {
     return fallback(query, intent, undefined);

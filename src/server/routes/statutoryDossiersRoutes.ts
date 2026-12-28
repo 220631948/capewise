@@ -50,6 +50,7 @@ const VALID_DOSSIER_TYPES = new Set<StatutoryDossierType>([
   'rezoning',
   'heritage',
   'valuation_appeal',
+  'due_diligence',
 ]);
 
 const VALID_PARCEL_SOURCES = new Set<StatutoryParcelSource>([

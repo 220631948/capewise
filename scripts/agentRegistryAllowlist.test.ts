@@ -130,6 +130,22 @@ describe('validateDagPlan', () => {
     assert.strictEqual(result.valid, true, `rejected: ${result.error}`);
   });
 
+  it('accepts document_extract_verify in a plan', () => {
+    assert.ok(REGISTERED_TOOL_NAMES.has('document_extract_verify'));
+    const result = validateDagPlan({
+      query: 'verify uploaded title deed against Cape Town cadastre',
+      steps: [
+        {
+          stepId: 's1',
+          toolName: 'document_extract_verify',
+          input: { fileName: 'deed.pdf', center: [18.4241, -33.9249], erfNumber: '14289' },
+          rationale: 'cross-check legal document fields against cadastre truth',
+        },
+      ],
+    });
+    assert.strictEqual(result.valid, true, `rejected: ${result.error}`);
+  });
+
   it('still rejects a tool name that is registered nowhere', () => {
     const result = validateDagPlan({
       steps: [

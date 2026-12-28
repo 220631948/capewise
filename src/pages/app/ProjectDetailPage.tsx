@@ -57,7 +57,7 @@
  * ============================================================
  */
 
-import React, { useState, useEffect, useRef, useMemo } from 'react';
+import React, { useState, useEffect, useRef, useMemo, Suspense, lazy } from 'react';
 import { useParams, useNavigate, Link } from 'react-router';
 import {
   ArrowLeft,
@@ -112,6 +112,12 @@ import {
   resolveBookmarkNavigation,
 } from '@/lib/projectVerification';
 import type { StatutoryDossierRecord } from '@/types/statutoryDossier';
+
+const DueDiligenceUploadPanel = lazy(() =>
+  import('@/components/due-diligence/DueDiligenceUploadPanel').then((m) => ({
+    default: m.DueDiligenceUploadPanel,
+  }))
+);
 
 export interface ProjectDetailPageProps {
   useProjectsHook?: typeof useProjects;
@@ -1237,6 +1243,43 @@ export const ProjectDetailPage: React.FC<ProjectDetailPageProps> = ({
 
         {/* Spatial Findings Tab */}
         <TabsContent value="findings" className="mt-0 space-y-6">
+          <Suspense fallback={<Skeleton className="h-48 w-full" />}>
+            <DueDiligenceUploadPanel
+              mode="project"
+              projectId={project.id}
+              parcelContext={
+                linkedParcel
+                  ? {
+                      parcelId: linkedParcel.parcelId,
+                      erfNumber: linkedParcel.erfNumber,
+                      suburb: linkedParcel.suburb,
+                    }
+                  : null
+              }
+              portfolioParcels={[
+                ...(linkedParcel
+                  ? [
+                      {
+                        parcelId: linkedParcel.parcelId,
+                        erfNumber: linkedParcel.erfNumber,
+                        suburb: linkedParcel.suburb,
+                      },
+                    ]
+                  : []),
+                ...adoptableDossierParcels
+                  .filter((p) => !linkedParcel || p.parcelId !== linkedParcel.parcelId)
+                  .map((p) => ({
+                    parcelId: p.parcelId,
+                    erfNumber: p.erfNumber,
+                    suburb: p.suburb,
+                  })),
+              ]}
+              onDossierPersisted={() => {
+                void fetchStatutoryDossiers();
+              }}
+            />
+          </Suspense>
+
           {!linkedParcel ? (
             <Card className="p-6 space-y-4">
               <div className="space-y-1">
@@ -1374,6 +1417,14 @@ export const ProjectDetailPage: React.FC<ProjectDetailPageProps> = ({
                           <span>parcelSource: {finding.parcelSource}</span>
                           <span>heritageSource: {finding.heritageSource ?? 'none'}</span>
                           <span>retrievedAt: {finding.retrievedAt}</span>
+                          {finding.dueDiligenceSummary && (
+                            <span>
+                              {finding.dueDiligenceSummary.totalDocuments} docs ·{' '}
+                              {finding.dueDiligenceSummary.matchCount} match ·{' '}
+                              {finding.dueDiligenceSummary.mismatchCount} mismatch ·{' '}
+                              {finding.dueDiligenceSummary.unverifiedCount} unverified
+                            </span>
+                          )}
                         </div>
                       </div>
                       <Button

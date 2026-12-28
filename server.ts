@@ -620,6 +620,12 @@ import {
   type StatutoryDossiersRouteDependencies,
 } from './src/server/routes/statutoryDossiersRoutes.ts';
 import {
+  createDueDiligenceUploadMiddleware,
+  createDueDiligenceExtractHandler,
+  createProjectDueDiligenceRunHandler,
+  type DueDiligenceRouteDependencies,
+} from './src/server/routes/dueDiligenceRoutes.ts';
+import {
   createListFieldObservationsHandler,
   createSaveFieldObservationHandler,
   type FieldObservationsRouteDependencies
@@ -5932,6 +5938,29 @@ async function startServer() {
     planningLimiter,
     requireAuth(),
     createSaveStatutoryDossierHandler(statutoryDossiersDeps)
+  );
+
+  // Multimodal legal document extraction & multi-parcel due-diligence engine
+  const dueDiligenceDeps: DueDiligenceRouteDependencies = {
+    getDb,
+    getAdminApp,
+  };
+  const dueDiligenceUploadMiddleware = createDueDiligenceUploadMiddleware();
+  const dueDiligenceExtractHandler = createDueDiligenceExtractHandler(dueDiligenceDeps);
+  const projectDueDiligenceRunHandler = createProjectDueDiligenceRunHandler(dueDiligenceDeps);
+  app.post(
+    '/api/due-diligence/extract',
+    geminiLimiter,
+    requireAuth(),
+    dueDiligenceUploadMiddleware,
+    (req, res, next) => dueDiligenceExtractHandler(req, res, next)
+  );
+  app.post(
+    '/api/projects/:projectId/due-diligence/run',
+    geminiLimiter,
+    requireAuth(),
+    dueDiligenceUploadMiddleware,
+    (req, res, next) => projectDueDiligenceRunHandler(req, res, next)
   );
 
   // Environmental Flood & Coastal Setback Screener API (PBI-016 / FEAT-SPAT-002)
