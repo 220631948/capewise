@@ -22,7 +22,7 @@
  *   (executed by `npm run test:all` and `npm run gates`).
  *
  * KEY ELEMENTS:
- *   - CSS_STUB_LOADER: Node ESM loader stub for `.css` imports
+ *   - registerHooks: synchronous Node ESM load hook stubbing `.css` imports
  *   - withDom: jsdom + createRoot + act test harness
  *   - Stateful TestProviders wrapping WorkspaceContext and ProfileContext
  *
@@ -32,25 +32,21 @@
  * ============================================================
  */
 
-import { register } from 'node:module';
+import { registerHooks } from 'node:module';
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import React, { act, useState } from 'react';
 import { JSDOM } from 'jsdom';
 
 // Stub CSS module imports (maplibre-gl/dist/maplibre-gl.css) under Node ESM.
-const CSS_STUB_LOADER =
-  'data:text/javascript,' +
-  encodeURIComponent(
-    'export async function load(url, context, nextLoad) {' +
-      '  if (url.endsWith(".css")) {' +
-      '    return { format: "module", shortCircuit: true, source: "export default {};" };' +
-      '  }' +
-      '  return nextLoad(url, context);' +
-      '}'
-  );
-
-register(CSS_STUB_LOADER);
+registerHooks({
+  load(url, context, nextLoad) {
+    if (url.endsWith('.css')) {
+      return { format: 'module', shortCircuit: true, source: 'export default {};' };
+    }
+    return nextLoad(url, context);
+  },
+});
 
 const HOOKS_ERROR = /more hooks|hook order|#310/i;
 
@@ -119,7 +115,7 @@ async function withDom(fn: (h: DomHarness) => Promise<void>): Promise<void> {
 
 describe('Map3DPage hook order (SuperAdmin barrier -> General Browse Mode)', () => {
   it('switches from SuperAdmin barrier mode to General Browse Mode without throwing a hooks error', async () => {
-    const [{ Map3DPage }, { ProfileContext }, { WorkspaceContext }, { AuthContext }, { MemoryRouter }] =
+    const [{ Map3DPage }, { ProfileContext }, { WorkspaceContext }, { AuthContext }, { MemoryRouter, Routes, Route, useLocation }] =
       await Promise.all([
         import('../Map3DPage'),
         import('@/contexts/useProfile'),
@@ -127,6 +123,15 @@ describe('Map3DPage hook order (SuperAdmin barrier -> General Browse Mode)', () 
         import('@/contexts/AuthContext'),
         import('react-router'),
       ]);
+
+    const UnifiedMapProbe: React.FC = () => {
+      const loc = useLocation();
+      return React.createElement(
+        'div',
+        { 'data-testid': 'unified-map-probe' },
+        `${loc.pathname}${loc.search}`
+      );
+    };
 
     const Harness: React.FC = () => {
       const [browseMode, setBrowseMode] = useState<'admin' | 'general'>('admin');
@@ -192,7 +197,12 @@ describe('Map3DPage hook order (SuperAdmin barrier -> General Browse Mode)', () 
             React.createElement(
               ProfileContext.Provider,
               { value: profileValue },
-              React.createElement(Map3DPage)
+              React.createElement(
+                Routes,
+                null,
+                React.createElement(Route, { path: '/app/map3d', element: React.createElement(Map3DPage) }),
+                React.createElement(Route, { path: '/app/map', element: React.createElement(UnifiedMapProbe) })
+              )
             )
           )
         )
@@ -223,9 +233,12 @@ describe('Map3DPage hook order (SuperAdmin barrier -> General Browse Mode)', () 
           null,
           'SuperAdmin barrier should unmount after switching to general mode'
         );
-        assert.ok(
-          container.textContent?.includes('Cape Town 3D Explorer'),
-          '3D explorer UI should render after switching to general mode'
+        const probe = container.querySelector('[data-testid="unified-map-probe"]');
+        assert.ok(probe, 'Map3DPage should redirect to unified /app/map route after switching to general mode');
+        assert.strictEqual(
+          probe.textContent,
+          '/app/map?view=3d&base=hybrid',
+          'Redirect target must enable 3D satellite hybrid mode on /app/map'
         );
       } catch (err) {
         thrown = err;
