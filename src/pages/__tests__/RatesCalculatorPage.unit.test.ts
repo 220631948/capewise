@@ -217,6 +217,16 @@ describe('Slice 1A Public Pages & RatesCalculatorPanel Unit Suite', () => {
       assert.strictEqual(industrialRadio?.getAttribute('aria-checked'), 'true');
       assert.ok(container.textContent?.includes('Erf 4567'));
 
+      const objectionsLink = container.querySelector(
+        '[data-testid="rates-objections-crosslink"] a[href^="/objections"]'
+      ) as HTMLAnchorElement | null;
+      assert.ok(objectionsLink, '/rates must render a cross-link to /objections');
+      const objectionsHref = objectionsLink.getAttribute('href') || '';
+      assert.ok(objectionsHref.includes('val=5200000'), 'Cross-link must forward val');
+      assert.ok(objectionsHref.includes('cat=commercial'), 'Cross-link must forward cat');
+      assert.ok(objectionsHref.includes('erf=4567'), 'Cross-link must forward erf');
+      assert.ok(objectionsHref.includes('suburb=PAARDEN+EILAND'), 'Cross-link must forward suburb');
+
       await act(async () => {
         root.unmount();
       });

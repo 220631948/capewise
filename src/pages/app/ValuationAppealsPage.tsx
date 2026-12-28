@@ -167,6 +167,17 @@ export const ValuationAppealsPage: React.FC = () => {
 
   const urlProjectId = searchParams.get('projectId')?.trim() || '';
   const urlDossierId = searchParams.get('dossierId')?.trim() || '';
+  const urlValParam = Number(searchParams.get('val'));
+  const initialUrlRollValuation =
+    Number.isFinite(urlValParam) && urlValParam > 0 ? Math.round(urlValParam) : null;
+  const urlEstParam = Number(searchParams.get('est'));
+  const initialUrlProposedValuation =
+    Number.isFinite(urlEstParam) && urlEstParam > 0 ? Math.round(urlEstParam) : null;
+  const urlCatParam = searchParams.get('cat')?.trim().toLowerCase() || '';
+  const initialUrlFormType: MpraObjectionFormType =
+    urlCatParam === 'commercial' || urlCatParam === 'industrial'
+      ? 'FORM_B_COMMERCIAL'
+      : 'FORM_A_RESIDENTIAL';
 
   const [selectedProjectId, setSelectedProjectId] = useState<string>(
     urlProjectId || workspace?.activeProject?.id || 'proj-default-workspace'
@@ -178,17 +189,21 @@ export const ValuationAppealsPage: React.FC = () => {
 
   // Selected parcel & roll valuation state (never fabricate R2,500,000 for live parcels)
   const [activeParcel, setActiveParcel] = useState<ResolvedStatutoryParcel>(() => buildDefaultFixtureParcel());
-  const [manualRollValuationZar, setManualRollValuationZar] = useState<number | null>(null);
+  const [manualRollValuationZar, setManualRollValuationZar] = useState<number | null>(
+    initialUrlRollValuation
+  );
 
   // User input overrides
-  const [proposedValuation, setProposedValuation] = useState<number | null>(null);
+  const [proposedValuation, setProposedValuation] = useState<number | null>(
+    initialUrlProposedValuation
+  );
   const [selectedGrounds, setSelectedGrounds] = useState<string[]>([
     'OVERSTATED_MARKET_VALUE',
   ]);
   const [motivationText, setMotivationText] = useState(
     'Subject property valuation on GV2025 roll substantially exceeds verifiable market indicators and recent comparable sales in the immediate precinct.'
   );
-  const [formType, setFormType] = useState<MpraObjectionFormType>('FORM_A_RESIDENTIAL');
+  const [formType, setFormType] = useState<MpraObjectionFormType>(initialUrlFormType);
   const [isGeneratingPdf, setIsGeneratingPdf] = useState(false);
 
   useEffect(() => {
@@ -206,10 +221,15 @@ export const ValuationAppealsPage: React.FC = () => {
   } = useResolvedStatutoryParcel({
     defaultErf: '1029',
     autoResolveDefault: false,
-    onResolved: (resolved) => {
+    onResolved: (resolved, context) => {
       setActiveParcel(resolved);
-      setManualRollValuationZar(null);
-      setProposedValuation(null);
+      if (context.trigger === 'auto') {
+        setManualRollValuationZar((prev) => prev ?? initialUrlRollValuation);
+        setProposedValuation((prev) => prev ?? initialUrlProposedValuation);
+      } else {
+        setManualRollValuationZar(null);
+        setProposedValuation(null);
+      }
       setPersistenceError(null);
     },
     toasts: {

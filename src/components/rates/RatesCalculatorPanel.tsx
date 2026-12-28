@@ -62,6 +62,8 @@ import {
   Search,
   MapPin,
   Building2,
+  Scale,
+  ArrowRight,
 } from 'lucide-react';
 import {
   COCT_POST_SAPOA_2026_27_FACTORS,
@@ -86,6 +88,10 @@ import {
   parseRatesMeterSize,
   parseRatesValuation,
 } from '@/utils/ratesCalculatorUrl';
+import {
+  buildObjectionsPath,
+  shouldHighlightObjectionCrossLink,
+} from '@/utils/overvaluationScreener';
 import type { SuburbListItem } from '@/types/suburb';
 
 const WHOLE_ZAR_OPTIONS = { spaceAfterSymbol: true } as const;
@@ -1474,6 +1480,57 @@ export const RatesCalculatorPanel: React.FC<RatesCalculatorPanelProps> = ({
               </div>
             </div>
           )}
+
+          {/* Contextual GV2025 Overvaluation Screener Cross-Link */}
+          {(() => {
+            const objectionsHref = buildObjectionsPath({
+              val: calculation.marketValueZar,
+              cat: category,
+              erf: activeErfNumber || erfInput.trim() || null,
+              suburb: activeSuburb || suburbInput.trim() || null,
+            });
+            const isElevatedValuation = shouldHighlightObjectionCrossLink(
+              calculation.marketValueZar,
+              calculation.annualRatesZar
+            );
+            return (
+              <div
+                data-testid="rates-objections-crosslink"
+                className={`mt-5 rounded-xl border p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
+                  isElevatedValuation
+                    ? isEditorial
+                      ? 'border-primary-500/40 bg-elevated text-fg-primary'
+                      : 'border-primary-500/30 bg-primary-50/60 text-fg-primary'
+                    : isEditorial
+                      ? 'border-border-default bg-muted text-fg-primary'
+                      : 'border-surface-200 bg-surface-50 text-fg-primary'
+                }`}
+              >
+                <div className="space-y-1">
+                  <p className="text-xs font-bold uppercase tracking-wider text-primary-400 flex items-center gap-1.5">
+                    <Scale className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                    <span>
+                      {isElevatedValuation
+                        ? 'GV2025 Valuation Jump? Check Your Objection Strength'
+                        : 'GV2025 Overvaluation Screener'}
+                    </span>
+                  </p>
+                  <p className={`text-xs leading-relaxed ${subtleTextClass}`}>
+                    {isElevatedValuation
+                      ? `At ${formatZar(calculation.marketValueZar, WHOLE_ZAR_OPTIONS)} (${formatZar(calculation.annualRatesZar, WHOLE_ZAR_OPTIONS)}/yr in rates), screen whether an MPRA Section 49 objection could reduce your 5-year municipal bill.`
+                      : 'Compare this municipal valuation against your estimated market value to check potential MPRA Section 49 rates savings.'}
+                  </p>
+                </div>
+                <Link
+                  to={objectionsHref}
+                  className="inline-flex min-h-[44px] shrink-0 items-center justify-center gap-1.5 rounded-lg bg-primary-600 hover:bg-primary-700 px-4 py-2 text-xs font-bold text-white transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                >
+                  <span>Screen Overvaluation</span>
+                  <ArrowRight className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                </Link>
+              </div>
+            );
+          })()}
 
           {/* Disclaimers */}
           <ul className={`mt-4 space-y-1 text-[11px] leading-relaxed ${subtleTextClass}`}>

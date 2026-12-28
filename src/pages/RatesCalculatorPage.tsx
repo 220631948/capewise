@@ -48,6 +48,7 @@ import {
   parseRatesMeterSize,
   parseRatesValuation,
 } from '@/utils/ratesCalculatorUrl';
+import { buildObjectionsPath } from '@/utils/overvaluationScreener';
 
 export const RatesCalculatorPage: React.FC = () => {
   useRouteMeta({
@@ -69,6 +70,12 @@ export const RatesCalculatorPage: React.FC = () => {
   const initialMeterSizeMm = parseRatesMeterSize(searchParams.get('meter'));
   const initialErf = searchParams.get('erf')?.trim() || undefined;
   const initialSuburb = searchParams.get('suburb')?.trim() || undefined;
+  const objectionsCrossLinkHref = buildObjectionsPath({
+    val: initialValuationZar,
+    cat: initialCategory,
+    erf: initialErf ?? null,
+    suburb: initialSuburb ?? null,
+  });
 
   const handleStateChange = useCallback(
     (state: RatesCalculatorStateSnapshot) => {
@@ -141,6 +148,9 @@ export const RatesCalculatorPage: React.FC = () => {
             valuation notices.
           </span>
           <div className="flex flex-wrap items-center gap-4">
+            <Link to={objectionsCrossLinkHref} className="inline-flex min-h-[44px] items-center text-primary-400 hover:text-primary-300 underline underline-offset-4">
+              Overvaluation Screener
+            </Link>
             <Link to="/terms" className="inline-flex min-h-[44px] items-center text-primary-400 hover:text-primary-300 underline underline-offset-4">
               Terms of Use
             </Link>
