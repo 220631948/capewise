@@ -176,6 +176,10 @@ test(
           403,
           `${req.method} ${req.path} must return HTTP 403 while clearance is pending`,
         );
+        assert.ok(
+          res.headers.get('x-ratelimit-limit'),
+          `${req.method} ${req.path} must be rate-limited (x-ratelimit-limit header present)`,
+        );
         const payload = (await res.json()) as { code?: string };
         assert.strictEqual(
           payload.code,
