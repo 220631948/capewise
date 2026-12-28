@@ -217,11 +217,11 @@ describe('RatesCalculatorPanel URL handoff, draft fallback, and auth-aware actio
       });
 
       assert.ok(
-        container.textContent?.includes('Snapshot saved to local workspace drafts.'),
+        container.textContent?.includes("Snapshot saved to this browser's local workspace storage."),
         'Signed-in user on /rates must save snapshot cleanly'
       );
       assert.ok(
-        !container.textContent?.includes('Sign in or open an authenticated workspace session'),
+        !container.textContent?.includes('Sign in to open an authenticated workspace session'),
         'Signed-in user must not see unauthorized save notice'
       );
       assert.ok(
