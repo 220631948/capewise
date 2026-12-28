@@ -3132,13 +3132,34 @@ async function startServer() {
         });
       }
 
-      const pspReference = payload.m_payment_id || payload.pspReference || payload.pf_payment_id || `pf_${Date.now()}`;
+      const pspReference = String(
+        payload.m_payment_id || payload.pspReference || payload.pf_payment_id || ''
+      ).trim();
+      if (!pspReference) {
+        return res.status(400).json({
+          error: 'Missing payment reference',
+          code: 'MISSING_PSP_REFERENCE',
+        });
+      }
+      const sessionId = String(
+        payload.sessionId || (payload.m_payment_id ? `pf_${String(payload.m_payment_id).trim()}` : '')
+      ).trim();
       const amountZar = Number(payload.amount_gross || payload.amountZar || 199);
       const status = (payload.payment_status === 'COMPLETE' || payload.status === 'COMPLETE') ? 'COMPLETE' : (payload.status || 'FAILED');
-      const buyerEmail = payload.email_address || payload.buyerEmail || 'buyer@example.com';
-      const custom_str1 = payload.custom_str1 || payload.uid;
-      const custom_str2 = payload.custom_str2 || payload.sg26;
-      const custom_str3 = payload.custom_str3 || payload.profile || 'TIER_1_FACTUAL';
+      const buyerEmail = String(payload.email_address || payload.buyerEmail || 'buyer@example.com').trim();
+      const erfNumber = String(payload.custom_str1 || payload.erfNumber || payload.item_name || 'Parcel').trim();
+      const suburb = String(payload.custom_str2 || payload.suburb || 'Cape Town').trim();
+      const rawProfile = String(payload.custom_str3 || payload.profile || 'TIER_1_FACTUAL').trim();
+      const profile: DossierProfile =
+        rawProfile === 'TIER_2_FEASIBILITY' ? 'TIER_2_FEASIBILITY' : 'TIER_1_FACTUAL';
+      const sg26 =
+        payload.custom_str4 || payload.sg26
+          ? String(payload.custom_str4 || payload.sg26).trim()
+          : undefined;
+      const uid =
+        payload.custom_str5 || payload.uid
+          ? String(payload.custom_str5 || payload.uid).trim()
+          : undefined;
 
       // A Firestore transaction never rejects when the backend is unreachable — it
       // never settles, so the webhook would hang with no response at all. Bound
@@ -3146,15 +3167,15 @@ async function startServer() {
       const result = await Promise.race([
         paymentService.processWebhookPayment({
           pspReference,
-          sessionId: payload.sessionId || pspReference,
+          sessionId,
           amountZar,
           status: status as any,
           buyerEmail,
-          uid: custom_str1,
-          sg26: custom_str2,
-          erfNumber: payload.item_name || 'Parcel',
-          suburb: 'Cape Town',
-          profile: custom_str3 as DossierProfile,
+          uid,
+          sg26,
+          erfNumber,
+          suburb,
+          profile,
         }),
         new Promise<never>((_, reject) =>
           setTimeout(() => reject(new Error('FIRESTORE_TIMEOUT')), 10000)
@@ -7557,7 +7578,7 @@ async function startServer() {
         return res.status(403).json({ error: 'Super admin required', code: 'SUPER_ADMIN_REQUIRED' });
       }
 
-      const { buyerEmail, erfNumber, suburb, profile, reason } = req.body || {};
+      const { buyerEmail, erfNumber, suburb, profile, reason, uid } = req.body || {};
       if (!buyerEmail || !erfNumber || !suburb || !profile || !reason) {
         return res.status(400).json({
           error: 'Missing required concierge fields',
@@ -7615,6 +7636,7 @@ async function startServer() {
         suburb: fulfilled.sealRecord.allotmentArea,
         profile: profile as 'TIER_1_FACTUAL' | 'TIER_2_FEASIBILITY',
         reason: String(reason),
+        uid: typeof uid === 'string' && uid.trim() ? uid.trim() : undefined,
         sg26: fulfilled.sealRecord.parcelId,
         sealId: fulfilled.sealRecord.id,
       });

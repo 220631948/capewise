@@ -407,3 +407,44 @@ test('Static invariants: no hardcoded fallback HMAC secret and dossierEntitlemen
     'dossierEntitlementMiddleware must not fail open by calling next() when db is null'
   );
 });
+
+test('Case 3: POST /api/billing/webhook rejects signed payload missing m_payment_id, pf_payment_id, and pspReference with HTTP 400', { timeout: 45000 }, async () => {
+  const passphrase = 'test_payfast_webhook_passphrase';
+  const srv = await startServer({
+    PAYMENT_HMAC_SECRET: STRONG_SECRET,
+    PAYFAST_MERCHANT_ID: '10000100',
+    PAYFAST_MERCHANT_KEY: '46f0cd694581a',
+    PAYFAST_PASSPHRASE: passphrase,
+    PAYFAST_SANDBOX: 'true',
+  });
+  try {
+    const fields: Record<string, string> = {
+      payment_status: 'COMPLETE',
+      amount_gross: '199.00',
+      email_address: 'buyer@example.com',
+      custom_str1: '55443',
+      custom_str2: 'Claremont',
+      custom_str3: 'TIER_1_FACTUAL',
+      custom_str4: PARCEL_1,
+      custom_str5: 'user-a',
+    };
+    const paramString =
+      Object.keys(fields)
+        .map((k) => `${k}=${encodeURIComponent(fields[k].trim()).replace(/%20/g, '+')}`)
+        .join('&') + `&passphrase=${encodeURIComponent(passphrase.trim()).replace(/%20/g, '+')}`;
+    const signature = crypto.createHash('md5').update(paramString).digest('hex');
+
+    const resp = await fetch(`${srv.base}/api/billing/webhook`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ...fields, signature }),
+    });
+
+    assert.equal(resp.status, 400, 'Signed webhook without any payment reference must return HTTP 400');
+    const body = (await resp.json()) as { code?: string; entitlementToken?: string };
+    assert.equal(body.code, 'MISSING_PSP_REFERENCE');
+    assert.equal(body.entitlementToken, undefined);
+  } finally {
+    await srv.stop();
+  }
+});

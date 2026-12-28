@@ -806,4 +806,296 @@ describe('PBI-039: Commercial Payment Gateway & Entitlement Service', () => {
       assert.equal(isValidOrderLookupToken(''), false);
     });
   });
+
+  describe('PayFast custom_str1..5 alignment, Tier 2 fallback, and Concierge claims', () => {
+    test('26. PayFast custom_str1..5 round trip preserves erfNumber, suburb, profile, sg26, uid and pf_ sessionId', async () => {
+      const passphrase = 'test_passphrase_secret';
+      const pfProvider = new PayFastPaymentProvider({
+        merchantId: '10000100',
+        merchantKey: '46f0cd694581a',
+        passphrase,
+        isSandbox: true,
+      });
+      const pfGateway = new PaymentGatewayService({
+        provider: pfProvider,
+        db: mockDb as any,
+        secretKey,
+      });
+
+      const sg26 = 'C0160000000000554430000000';
+      const uid = 'uid_payfast_roundtrip_1';
+      const buyerEmail = 'Buyer.Roundtrip@Example.com';
+
+      const session = await pfGateway.createCheckoutSession({
+        profile: 'TIER_2_FEASIBILITY',
+        erfNumber: '55443',
+        suburb: 'Claremont',
+        buyerEmail,
+        uid,
+        sg26,
+        returnUrl: 'https://capewise.co.za/commercial/success',
+        cancelUrl: 'https://capewise.co.za/commercial/cancel',
+      });
+
+      const checkoutUrl = new URL(session.checkoutUrl);
+      assert.equal(checkoutUrl.searchParams.get('custom_str1'), '55443');
+      assert.equal(checkoutUrl.searchParams.get('custom_str2'), 'Claremont');
+      assert.equal(checkoutUrl.searchParams.get('custom_str3'), 'TIER_2_FEASIBILITY');
+      assert.equal(checkoutUrl.searchParams.get('custom_str4'), sg26);
+      assert.equal(checkoutUrl.searchParams.get('custom_str5'), uid);
+
+      const mPaymentId = checkoutUrl.searchParams.get('m_payment_id') || '';
+      assert.equal(session.sessionId, `pf_${mPaymentId}`);
+
+      // Simulate PayFast ITN delivery parsed with the aligned custom_str1..5 mapping
+      const webhookResult = await pfGateway.processWebhookPayment({
+        pspReference: mPaymentId,
+        sessionId: `pf_${mPaymentId}`,
+        amountZar: 450,
+        status: 'COMPLETE',
+        buyerEmail,
+        erfNumber: checkoutUrl.searchParams.get('custom_str1') || '',
+        suburb: checkoutUrl.searchParams.get('custom_str2') || '',
+        profile: (checkoutUrl.searchParams.get('custom_str3') || 'TIER_1_FACTUAL') as any,
+        sg26: checkoutUrl.searchParams.get('custom_str4') || undefined,
+        uid: checkoutUrl.searchParams.get('custom_str5') || undefined,
+      });
+
+      assert.equal(webhookResult.success, true);
+      assert.ok(webhookResult.entitlementToken);
+
+      // Verify stored transaction sessionId matches pf_<m_payment_id> for /api/commercial/orders/:reference/status
+      const storedTx = mockDbState[`commercial_transactions/${mPaymentId}`];
+      assert.ok(storedTx);
+      assert.equal(storedTx.sessionId, session.sessionId);
+      assert.equal(storedTx.uid, uid);
+      assert.equal(storedTx.sg26, sg26);
+      assert.equal(storedTx.erfNumber, '55443');
+      assert.equal(storedTx.suburb, 'Claremont');
+      assert.equal(storedTx.profile, 'TIER_2_FEASIBILITY');
+      assert.equal(storedTx.buyerEmail, buyerEmail.toLowerCase());
+
+      // Verify issued token passes doesEntitlementTokenMatchRequest for both Tier 2 and Tier 1
+      const verified = pfGateway.verifyEntitlementToken(webhookResult.entitlementToken!);
+      assert.equal(
+        doesEntitlementTokenMatchRequest(verified, {
+          uid,
+          buyerEmail,
+          sg26,
+          profile: 'TIER_2_FEASIBILITY',
+        }),
+        true
+      );
+      assert.equal(
+        doesEntitlementTokenMatchRequest(verified, {
+          uid,
+          buyerEmail,
+          sg26,
+          profile: 'TIER_1_FACTUAL',
+        }),
+        true
+      );
+    });
+
+    test('27. In-flight PayFast checkout lacking custom_str5 falls back to buyerEmail ownership', async () => {
+      const sg26 = 'C0160000000000777770000000';
+      const pspReference = 'ord_inflight_no_custom_str5';
+
+      const webhookResult = await gateway.processWebhookPayment({
+        pspReference,
+        sessionId: `pf_${pspReference}`,
+        amountZar: 199,
+        status: 'COMPLETE',
+        buyerEmail: 'InFlight@Example.com',
+        erfNumber: '7777',
+        suburb: 'Sea Point',
+        profile: 'TIER_1_FACTUAL',
+        sg26,
+        uid: undefined,
+      });
+
+      assert.equal(webhookResult.success, true);
+      assert.ok(webhookResult.entitlementToken);
+
+      const verified = gateway.verifyEntitlementToken(webhookResult.entitlementToken!);
+      assert.equal(
+        doesEntitlementTokenMatchRequest(verified, {
+          uid: 'authenticated-user-uid',
+          buyerEmail: 'inflight@example.com',
+          sg26,
+          profile: 'TIER_1_FACTUAL',
+        }),
+        true
+      );
+
+      // Firestore fallback lookup also succeeds by normalized buyerEmail when uid is unbound
+      const entitlement = await gateway.checkEntitlement({
+        uid: 'authenticated-user-uid',
+        buyerEmail: '  INFLIGHT@EXAMPLE.COM ',
+        sg26,
+        profile: 'TIER_1_FACTUAL',
+      });
+      assert.equal(entitlement.entitled, true);
+      assert.equal(entitlement.orderId, pspReference);
+    });
+
+    test('28. checkEntitlement unlocks Tier 1 views for Tier 2 purchases and blocks Tier 1 for Tier 2 requests', async () => {
+      const sg26Tier2 = 'C0160000000000888880000000';
+      const uidTier2 = 'uid_tier2_buyer';
+      const emailTier2 = 'tier2buyer@example.com';
+
+      await gateway.processWebhookPayment({
+        pspReference: 'ord_tier2_covers_tier1',
+        sessionId: 'pf_ord_tier2_covers_tier1',
+        amountZar: 450,
+        status: 'COMPLETE',
+        buyerEmail: emailTier2,
+        uid: uidTier2,
+        sg26: sg26Tier2,
+        erfNumber: '8888',
+        suburb: 'Constantia',
+        profile: 'TIER_2_FEASIBILITY',
+      });
+
+      // Tier 2 purchase unlocks Tier 1 request in Firestore fallback
+      const tier1Access = await gateway.checkEntitlement({
+        uid: uidTier2,
+        buyerEmail: emailTier2,
+        sg26: sg26Tier2,
+        profile: 'TIER_1_FACTUAL',
+      });
+      assert.equal(tier1Access.entitled, true);
+      assert.equal(tier1Access.orderId, 'ord_tier2_covers_tier1');
+
+      // Another uid with the same email must NOT hijack a uid-bound record
+      const crossUserAccess = await gateway.checkEntitlement({
+        uid: 'uid_attacker',
+        buyerEmail: emailTier2,
+        sg26: sg26Tier2,
+        profile: 'TIER_1_FACTUAL',
+      });
+      assert.equal(crossUserAccess.entitled, false);
+
+      // Tier 1 purchase must NOT unlock Tier 2 request
+      const sg26Tier1 = 'C0160000000000999990000000';
+      const uidTier1 = 'uid_tier1_only';
+      await gateway.processWebhookPayment({
+        pspReference: 'ord_tier1_only',
+        sessionId: 'pf_ord_tier1_only',
+        amountZar: 199,
+        status: 'COMPLETE',
+        buyerEmail: 'tier1only@example.com',
+        uid: uidTier1,
+        sg26: sg26Tier1,
+        erfNumber: '9999',
+        suburb: 'Newlands',
+        profile: 'TIER_1_FACTUAL',
+      });
+
+      const tier2Denied = await gateway.checkEntitlement({
+        uid: uidTier1,
+        buyerEmail: 'tier1only@example.com',
+        sg26: sg26Tier1,
+        profile: 'TIER_2_FEASIBILITY',
+      });
+      assert.equal(tier2Denied.entitled, false);
+    });
+
+    test('29. fulfillConciergeOrder binds token claims and writes uid, sg26, sealId, expiresAt to commercial_transactions', async () => {
+      const sg26 = 'C0160000000000222220000000';
+      const sealId = 'seal_concierge_bound_1';
+
+      // Case A: Concierge order without uid binds cleanly to normalized lowercase buyerEmail, sg26, and profile
+      const emailOnlyConcierge = await gateway.fulfillConciergeOrder({
+        adminUserId: 'admin_1',
+        buyerEmail: '  VIP.Client@Estate.CO.ZA ',
+        erfNumber: '2222',
+        suburb: 'Camps Bay',
+        profile: 'TIER_2_FEASIBILITY',
+        reason: 'Offline EFT payment',
+        sg26,
+        sealId,
+      });
+
+      const txEmailOnly = mockDbState[`commercial_transactions/${emailOnlyConcierge.orderId}`];
+      assert.ok(txEmailOnly);
+      assert.equal(txEmailOnly.uid, null);
+      assert.equal(txEmailOnly.sg26, sg26);
+      assert.equal(txEmailOnly.sealId, sealId);
+      assert.equal(txEmailOnly.buyerEmail, 'vip.client@estate.co.za');
+      assert.ok(txEmailOnly.expiresAt && txEmailOnly.expiresAt > new Date().toISOString());
+
+      const verifiedEmailOnly = gateway.verifyEntitlementToken(emailOnlyConcierge.entitlementToken);
+      assert.equal(verifiedEmailOnly.valid, true);
+      assert.equal(verifiedEmailOnly.sg26, sg26);
+      assert.equal(verifiedEmailOnly.profile, 'TIER_2_FEASIBILITY');
+      assert.equal(
+        doesEntitlementTokenMatchRequest(verifiedEmailOnly, {
+          uid: 'some-logged-in-uid',
+          buyerEmail: 'vip.client@estate.co.za',
+          sg26,
+          profile: 'TIER_1_FACTUAL',
+        }),
+        true
+      );
+      assert.equal(
+        doesEntitlementTokenMatchRequest(verifiedEmailOnly, {
+          uid: 'some-logged-in-uid',
+          buyerEmail: 'other@estate.co.za',
+          sg26,
+          profile: 'TIER_1_FACTUAL',
+        }),
+        false
+      );
+
+      // Firestore fallback checkEntitlement succeeds for Tier 1 via Tier 2 concierge order
+      const fallbackCheck = await gateway.checkEntitlement({
+        uid: 'some-logged-in-uid',
+        buyerEmail: 'VIP.CLIENT@ESTATE.CO.ZA',
+        sg26,
+        profile: 'TIER_1_FACTUAL',
+      });
+      assert.equal(fallbackCheck.entitled, true);
+      assert.equal(fallbackCheck.orderId, emailOnlyConcierge.orderId);
+
+      // Case B: Concierge order with explicit buyer uid binds to uid
+      const sg26WithUid = 'C0160000000000333330000000';
+      const uidConcierge = await gateway.fulfillConciergeOrder({
+        adminUserId: 'admin_1',
+        buyerEmail: 'vip2@estate.co.za',
+        uid: 'uid_vip_2',
+        erfNumber: '3333',
+        suburb: 'Clifton',
+        profile: 'TIER_1_FACTUAL',
+        reason: 'Concierge onboarding',
+        sg26: sg26WithUid,
+        sealId: 'seal_concierge_bound_2',
+      });
+
+      const txWithUid = mockDbState[`commercial_transactions/${uidConcierge.orderId}`];
+      assert.equal(txWithUid.uid, 'uid_vip_2');
+      assert.equal(txWithUid.sg26, sg26WithUid);
+      assert.equal(txWithUid.sealId, 'seal_concierge_bound_2');
+
+      const verifiedWithUid = gateway.verifyEntitlementToken(uidConcierge.entitlementToken);
+      assert.equal(
+        doesEntitlementTokenMatchRequest(verifiedWithUid, {
+          uid: 'uid_vip_2',
+          buyerEmail: 'vip2@estate.co.za',
+          sg26: sg26WithUid,
+          profile: 'TIER_1_FACTUAL',
+        }),
+        true
+      );
+      assert.equal(
+        doesEntitlementTokenMatchRequest(verifiedWithUid, {
+          uid: 'uid_wrong',
+          buyerEmail: 'vip2@estate.co.za',
+          sg26: sg26WithUid,
+          profile: 'TIER_1_FACTUAL',
+        }),
+        false
+      );
+    });
+  });
 });
