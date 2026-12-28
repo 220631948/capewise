@@ -37,7 +37,6 @@ import { useAgentScratchpadStore } from '@/store/agentScratchpadStore';
 import { useAppStore } from '@/store/appStore';
 import { useGisAgentShell } from '@/pages/app/map/useGisAgentShell';
 import { useBufferAnalysis } from '@/pages/app/map/useBufferAnalysis';
-import { DockedHUDToolbar } from '@/components/map/DockedHUDToolbar';
 import { AgentScratchpadLayers } from '@/components/map/AgentScratchpadLayers';
 import { UnifiedIntelligenceRail } from '@/components/agent/UnifiedIntelligenceRail';
 import { AuthContext } from '@/contexts/AuthContext';
@@ -61,6 +60,7 @@ async function withDom(
   const prevNavigator = globalThis.navigator;
   const prevHTMLElement = globalThis.HTMLElement;
   const prevCustomEvent = globalThis.CustomEvent;
+  const prevMutationObserver = globalThis.MutationObserver;
   const prevLocalStorage = globalThis.localStorage;
   const prevAct = (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT;
 
@@ -86,6 +86,7 @@ async function withDom(
   });
   (globalThis as Record<string, unknown>).HTMLElement = dom.window.HTMLElement;
   (globalThis as Record<string, unknown>).CustomEvent = dom.window.CustomEvent;
+  (globalThis as Record<string, unknown>).MutationObserver = dom.window.MutationObserver;
   Object.defineProperty(globalThis, 'localStorage', {
     value: dom.window.localStorage,
     configurable: true,
@@ -118,6 +119,7 @@ async function withDom(
     });
     (globalThis as Record<string, unknown>).HTMLElement = prevHTMLElement;
     (globalThis as Record<string, unknown>).CustomEvent = prevCustomEvent;
+    (globalThis as Record<string, unknown>).MutationObserver = prevMutationObserver;
     Object.defineProperty(globalThis, 'localStorage', {
       value: prevLocalStorage,
       configurable: true,
@@ -230,6 +232,7 @@ describe('Scoped Zustand selectors — overlayRegistryStore', () => {
 
   it('DockedHUDToolbar triggers zero re-renders on unrelated overlay mutations', async () => {
     await withDom(async ({ mount }) => {
+      const { DockedHUDToolbar } = await import('@/components/map/DockedHUDToolbar');
       let renderCount = 0;
 
       await mount(

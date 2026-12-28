@@ -241,7 +241,7 @@ export function computeSarsTransferDuty(
 
   const rawDuty = bracket.baseDutyZar + (safePrice - bracket.thresholdZar) * bracket.marginalRate;
   const dutyZar = roundRand(rawDuty);
-  const effectiveRatePct = safePrice > 0 ? Number(((dutyZar / safePrice) * 100).toFixed(2)) : 0;
+  const effectiveRatePct = Number(((dutyZar / safePrice) * 100).toFixed(2));
 
   return {
     dutyZar,

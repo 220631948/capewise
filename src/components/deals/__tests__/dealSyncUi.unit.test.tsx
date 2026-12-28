@@ -45,8 +45,6 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
-import { DealDossierDrawer } from '../dossier/DealDossierDrawer';
-import { AddDealDialog } from '../AddDealDialog';
 import { useToast } from '@/components/ui/useToast';
 import type { DealMutationResult } from '@/hooks/useDeals';
 import type { DealRecord, DealStage } from '@/types/domain';
@@ -118,6 +116,7 @@ const SAMPLE_DEAL: DealRecord = {
 
 test('DealDossierDrawer disables both footer stage buttons while updating and emits no unconditional toasts', async () => {
   const { container, cleanup } = setupDom();
+  const { DealDossierDrawer } = await import('../dossier/DealDossierDrawer');
   const root = createRoot(container);
 
   let resolveStageChange!: () => void;
@@ -237,6 +236,7 @@ test('MapPage, DealsPage, and AddDealDialog contracts enforce real staging witho
 
 test('AddDealDialog keeps dialog open with preserved fields and inline alert on failed save, and closes with warning toast on staged_locally', async () => {
   const { container, cleanup } = setupDom();
+  const { AddDealDialog } = await import('../AddDealDialog');
   const root = createRoot(container);
 
   let closedCount = 0;

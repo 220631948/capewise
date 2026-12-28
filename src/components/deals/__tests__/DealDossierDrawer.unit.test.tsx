@@ -43,7 +43,6 @@ import React, { act, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { MemoryRouter } from 'react-router';
 import { JSDOM } from 'jsdom';
-import { DealDossierDrawer } from '../dossier/DealDossierDrawer';
 import { runDirectStageUpdate } from '../dealStageMutation';
 import { useToast } from '@/components/ui/useToast';
 import { DealMutationError } from '@/hooks/useDeals';
@@ -136,6 +135,7 @@ function findStageButtons(doc: Document) {
 
 test('DealDossierDrawer + DealsPage stage handler emits exactly one success toast and blocks duplicate clicks while in flight', async () => {
   const { dom, container, cleanup } = setupDom();
+  const { DealDossierDrawer } = await import('../dossier/DealDossierDrawer');
   const root = createRoot(container);
 
   let latestToasts: Array<{ title?: React.ReactNode; description?: React.ReactNode; variant?: string }> = [];
@@ -238,6 +238,7 @@ test('DealDossierDrawer + DealsPage stage handler emits exactly one success toas
 
 test('DealDossierDrawer + DealsPage stage handler emits only destructive Update Failed toast when updateDealStage rejects', async () => {
   const { dom, container, cleanup } = setupDom();
+  const { DealDossierDrawer } = await import('../dossier/DealDossierDrawer');
   const root = createRoot(container);
 
   let latestToasts: Array<{ title?: React.ReactNode; description?: React.ReactNode; variant?: string }> = [];

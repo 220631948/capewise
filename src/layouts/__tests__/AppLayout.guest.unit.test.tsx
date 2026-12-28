@@ -44,7 +44,6 @@ import { JSDOM } from 'jsdom';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router';
 import type { User } from 'firebase/auth';
 import { terminate } from 'firebase/firestore';
-import { AppLayout } from '../AppLayout';
 import { db } from '@/lib/firebase';
 import { AuthContext } from '@/contexts/AuthContext';
 import { ProfileContext, type ProfileContextValue } from '@/contexts/useProfile';
@@ -73,6 +72,7 @@ function setupDom(url = 'http://localhost/app/map'): DomEnv {
     MouseEvent: g.MouseEvent,
     KeyboardEvent: g.KeyboardEvent,
     CustomEvent: g.CustomEvent,
+    MutationObserver: g.MutationObserver,
     getComputedStyle: g.getComputedStyle,
     fetch: g.fetch,
     IS_REACT_ACT_ENVIRONMENT: g.IS_REACT_ACT_ENVIRONMENT,
@@ -103,6 +103,7 @@ function setupDom(url = 'http://localhost/app/map'): DomEnv {
   g.MouseEvent = dom.window.MouseEvent;
   g.KeyboardEvent = dom.window.KeyboardEvent;
   g.CustomEvent = dom.window.CustomEvent;
+  g.MutationObserver = dom.window.MutationObserver;
   g.getComputedStyle = dom.window.getComputedStyle.bind(dom.window);
   g.fetch = async () => new Response(JSON.stringify({ status: 'ok' }), { status: 200, headers: { 'content-type': 'application/json' } });
   g.IS_REACT_ACT_ENVIRONMENT = true;
@@ -122,6 +123,7 @@ function setupDom(url = 'http://localhost/app/map'): DomEnv {
       g.MouseEvent = prev.MouseEvent;
       g.KeyboardEvent = prev.KeyboardEvent;
       g.CustomEvent = prev.CustomEvent;
+      g.MutationObserver = prev.MutationObserver;
       g.getComputedStyle = prev.getComputedStyle;
       g.fetch = prev.fetch;
       g.IS_REACT_ACT_ENVIRONMENT = prev.IS_REACT_ACT_ENVIRONMENT;
@@ -191,7 +193,10 @@ describe('AppLayout guest and authenticated header CTAs', () => {
     onRouteChange?: (loc: { pathname: string; state: unknown }) => void;
   } = {}) {
     env = setupDom();
-    const { createRoot } = await import('react-dom/client');
+    const [{ createRoot }, { AppLayout }] = await Promise.all([
+      import('react-dom/client'),
+      import('../AppLayout'),
+    ]);
     const root = createRoot(env.container);
     unmountRoot = async () => {
       await act(async () => {

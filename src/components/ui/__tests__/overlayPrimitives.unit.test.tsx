@@ -22,22 +22,39 @@ import React, { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { JSDOM } from 'jsdom';
 import { Linter } from 'eslint';
-import { Dialog, DialogContent, DialogTitle, DialogDescription } from '../Dialog';
-import {
-  AlertDialog,
-  AlertDialogContent,
-  AlertDialogTitle,
-  AlertDialogDescription,
+import type { Dialog as DialogType, DialogContent as DialogContentType, DialogTitle as DialogTitleType, DialogDescription as DialogDescriptionType } from '../Dialog';
+import type {
+  AlertDialog as AlertDialogType,
+  AlertDialogContent as AlertDialogContentType,
+  AlertDialogTitle as AlertDialogTitleType,
+  AlertDialogDescription as AlertDialogDescriptionType,
 } from '../AlertDialog';
-import { Drawer, DrawerContent, DrawerTitle, DrawerDescription } from '../Drawer';
-import { Sheet, SheetContent, SheetTitle, SheetDescription } from '../Sheet';
+import type { Drawer as DrawerType, DrawerContent as DrawerContentType, DrawerTitle as DrawerTitleType, DrawerDescription as DrawerDescriptionType } from '../Drawer';
+import type { Sheet as SheetType, SheetContent as SheetContentType, SheetTitle as SheetTitleType, SheetDescription as SheetDescriptionType } from '../Sheet';
+
+let Dialog: typeof DialogType;
+let DialogContent: typeof DialogContentType;
+let DialogTitle: typeof DialogTitleType;
+let DialogDescription: typeof DialogDescriptionType;
+let AlertDialog: typeof AlertDialogType;
+let AlertDialogContent: typeof AlertDialogContentType;
+let AlertDialogTitle: typeof AlertDialogTitleType;
+let AlertDialogDescription: typeof AlertDialogDescriptionType;
+let Drawer: typeof DrawerType;
+let DrawerContent: typeof DrawerContentType;
+let DrawerTitle: typeof DrawerTitleType;
+let DrawerDescription: typeof DrawerDescriptionType;
+let Sheet: typeof SheetType;
+let SheetContent: typeof SheetContentType;
+let SheetTitle: typeof SheetTitleType;
+let SheetDescription: typeof SheetDescriptionType;
 
 let dom: JSDOM;
 let container: HTMLElement;
 let root: Root;
 const originalEventTarget = globalThis.EventTarget;
 
-function setupDom() {
+async function setupDom() {
   dom = new JSDOM('<!doctype html><html><body><div id="root"></div></body></html>', {
     url: 'https://capewise.test/app/map',
   });
@@ -56,6 +73,30 @@ function setupDom() {
   (globalThis as unknown as Record<string, unknown>).MutationObserver = dom.window.MutationObserver;
   (globalThis as unknown as Record<string, unknown>).NodeFilter = dom.window.NodeFilter;
   (globalThis as unknown as Record<string, unknown>).getComputedStyle = dom.window.getComputedStyle;
+  if (!Dialog) {
+    const [dialogMod, alertDialogMod, drawerMod, sheetMod] = await Promise.all([
+      import('../Dialog'),
+      import('../AlertDialog'),
+      import('../Drawer'),
+      import('../Sheet'),
+    ]);
+    Dialog = dialogMod.Dialog;
+    DialogContent = dialogMod.DialogContent;
+    DialogTitle = dialogMod.DialogTitle;
+    DialogDescription = dialogMod.DialogDescription;
+    AlertDialog = alertDialogMod.AlertDialog;
+    AlertDialogContent = alertDialogMod.AlertDialogContent;
+    AlertDialogTitle = alertDialogMod.AlertDialogTitle;
+    AlertDialogDescription = alertDialogMod.AlertDialogDescription;
+    Drawer = drawerMod.Drawer;
+    DrawerContent = drawerMod.DrawerContent;
+    DrawerTitle = drawerMod.DrawerTitle;
+    DrawerDescription = drawerMod.DrawerDescription;
+    Sheet = sheetMod.Sheet;
+    SheetContent = sheetMod.SheetContent;
+    SheetTitle = sheetMod.SheetTitle;
+    SheetDescription = sheetMod.SheetDescription;
+  }
   container = dom.window.document.getElementById('root')!;
   root = createRoot(container);
 }
