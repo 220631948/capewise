@@ -68,7 +68,10 @@ export const GeographicScopeBar: React.FC<GeographicScopeBarProps> = ({
   if (isCitywide) {
     if (!showCitywideIndicator) return null;
     return (
-      <div className="flex items-center gap-2 bg-surface-50 dark:bg-surface-100 border border-border-default rounded-xl px-3 py-1.5 text-xs font-medium text-fg-secondary">
+      <div
+        data-overlay-id="geographic-scope-bar"
+        className="flex items-center gap-2 bg-surface-50 dark:bg-surface-100 border border-border-default rounded-xl px-3 py-1.5 text-xs font-medium text-fg-secondary"
+      >
         <MapPin className="h-3.5 w-3.5 text-surface-400 shrink-0" />
         <span>Citywide scope — no geographic filter</span>
       </div>
@@ -76,7 +79,10 @@ export const GeographicScopeBar: React.FC<GeographicScopeBarProps> = ({
   }
 
   return (
-    <div className="flex items-center gap-1 bg-surface-50 dark:bg-surface-100 border border-border-default rounded-xl px-2 py-1">
+    <div
+      data-overlay-id="geographic-scope-bar"
+      className="flex items-center gap-1 bg-surface-50 dark:bg-surface-100 border border-border-default rounded-xl px-2 py-1"
+    >
       <span className="text-[11px] font-semibold text-fg-secondary shrink-0">
         Scope: {scopeSize} suburb{scopeSize !== 1 ? 's' : ''}
       </span>
