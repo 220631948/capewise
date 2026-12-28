@@ -256,7 +256,7 @@ export const CommercialSuccessPage: React.FC = () => {
             <CheckCircle2 className="w-4 h-4" aria-hidden="true" />
             Order Confirmation
           </div>
-          <h1 className="text-3xl sm:text-4xl font-extrabold tracking-tight text-surface-50">
+          <h1 className="font-display text-3xl sm:text-4xl font-bold tracking-tight text-surface-50">
             Thank you for your purchase
           </h1>
           <p className="text-sm sm:text-base text-surface-300 leading-relaxed">

@@ -188,7 +188,7 @@ export const WorkspacesPage: React.FC = () => {
         <div className="p-4 rounded-full bg-state-warning/10 text-state-warning mb-4">
           <Lock className="w-10 h-10" />
         </div>
-        <h1 className="text-xl font-bold text-fg-primary mb-2">
+        <h1 className="font-display text-xl font-bold text-fg-primary mb-2">
           Workspace Administration Restricted
         </h1>
         <p className="text-sm text-fg-secondary max-w-md">

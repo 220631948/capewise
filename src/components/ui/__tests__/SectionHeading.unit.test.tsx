@@ -109,8 +109,35 @@ describe('SectionHeading & HeadingSection', () => {
       headings.map((h) => h.tagName),
       ['h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'h6', 'h6']
     );
-    assert.equal(doc.querySelector('h1')?.className, 'root-title');
-    assert.equal(doc.querySelector('h2')?.className, 'lvl-2');
+    assert.equal(doc.querySelector('h1')?.className, 'font-display root-title');
+    assert.equal(doc.querySelector('h2')?.className, 'font-display lvl-2');
+    assert.equal(doc.querySelector('h3')?.className, 'font-display');
+    assert.equal(doc.querySelector('h4')?.className, '');
+    assert.equal(doc.querySelector('h5')?.className, '');
+    assert.equal(doc.querySelector('h6')?.className, '');
+  });
+
+  it('allows callers to override default font-display via className', () => {
+    const html = renderToStaticMarkup(
+      React.createElement(
+        'div',
+        null,
+        React.createElement(SectionHeading, { className: 'font-sans text-lg' }, 'Sans Override'),
+        React.createElement(
+          HeadingSection,
+          null,
+          React.createElement(SectionHeading, { className: 'font-mono text-sm' }, 'Mono Override')
+        )
+      )
+    );
+
+    const doc = parseHtml(html);
+    const h1Classes = doc.querySelector('h1')?.className.split(/\s+/) ?? [];
+    const h2Classes = doc.querySelector('h2')?.className.split(/\s+/) ?? [];
+    assert.ok(h1Classes.includes('font-sans'), 'h1 should include font-sans override');
+    assert.ok(!h1Classes.includes('font-display'), 'h1 should drop default font-display when overridden');
+    assert.ok(h2Classes.includes('font-mono'), 'h2 should include font-mono override');
+    assert.ok(!h2Classes.includes('font-display'), 'h2 should drop default font-display when overridden');
   });
 
   it('supports explicit level override on HeadingSection and clamps out-of-range values', () => {

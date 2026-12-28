@@ -577,4 +577,58 @@ describe('verify-ui-ux-static-tokens.mjs strict token lockout gate', () => {
       assert.match(unlockedPass.stdout, /✔ PASS @font-face "JetBrains Mono": declared 400 800 \(expected 400 800\)/);
     });
   });
+
+  test('fails on raw <h1> in src/pages/ missing font-display, ledgers raw <h2>, and ignores non-page GIS panels', () => {
+    withTempWorkspace((tmpDir) => {
+      const srcDir = path.join(tmpDir, 'src');
+      const pagesDir = path.join(srcDir, 'pages');
+      const mapDir = path.join(srcDir, 'components', 'map');
+      fs.mkdirSync(pagesDir, { recursive: true });
+      fs.mkdirSync(mapDir, { recursive: true });
+
+      fs.writeFileSync(
+        path.join(mapDir, 'FilterPanel.tsx'),
+        'export const FilterPanel = () => <div><h2 className="text-xs font-semibold">Filters</h2></div>;\n'
+      );
+      fs.writeFileSync(
+        path.join(pagesDir, 'DriftPage.tsx'),
+        [
+          'export const DriftPage = () => (',
+          '  <main>',
+          '    <h1 className="text-3xl font-bold text-surface-50">Missing Display</h1>',
+          '    <h2 className="text-xl font-semibold text-surface-50">Raw Section</h2>',
+          '  </main>',
+          ');',
+        ].join('\n')
+      );
+
+      const h1Fail = runGate(srcDir);
+      assert.notStrictEqual(h1Fail.status, 0, 'Expected raw <h1> in src/pages/ without font-display to fail');
+      assert.match(h1Fail.stdout, /✖ FAIL Raw <h1> in src\/pages\/ missing font-display .*:\s*1/);
+      assert.match(h1Fail.stdout, /⚠ LEDGER Raw <h2> in src\/pages\/ missing font-display .*:\s*1/);
+
+      fs.writeFileSync(
+        path.join(pagesDir, 'DriftPage.tsx'),
+        [
+          'import { SectionHeading } from "@/components/ui/SectionHeading";',
+          'export const DriftPage = () => (',
+          '  <main>',
+          '    <h1 className="font-display text-3xl font-bold text-surface-50">Display Heading</h1>',
+          '    <SectionHeading className="text-2xl font-bold">Primitive Heading</SectionHeading>',
+          '    <h2 className="text-xl font-semibold text-surface-50">Ledger Section</h2>',
+          '  </main>',
+          ');',
+        ].join('\n')
+      );
+
+      const defaultPass = runGate(srcDir);
+      assert.strictEqual(defaultPass.status, 0, `Expected compliant <h1> to pass in default mode, got:\n${defaultPass.stdout}\n${defaultPass.stderr}`);
+      assert.match(defaultPass.stdout, /✔ Raw <h1> in src\/pages\/ missing font-display .*:\s*0/);
+      assert.match(defaultPass.stdout, /⚠ LEDGER Raw <h2> in src\/pages\/ missing font-display .*:\s*1/);
+
+      const strictFail = runGate(srcDir, ['--strict']);
+      assert.notStrictEqual(strictFail.status, 0, 'Expected --strict to fail on raw <h2> in src/pages/ missing font-display');
+      assert.match(strictFail.stdout, /✖ FAIL \(--strict\) Raw <h2> in src\/pages\/ missing font-display .*:\s*1/);
+    });
+  });
 });

@@ -186,7 +186,7 @@ export const DrawingsPage = ({
     <div className="p-6 md:p-8 max-w-7xl mx-auto w-full flex flex-col min-h-full">
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-8">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight text-surface-900 mb-1 flex items-center gap-2">
+          <h1 className="font-display text-2xl font-bold tracking-tight text-surface-900 mb-1 flex items-center gap-2">
             <Pencil className="h-6 w-6 text-surface-400" />
             My Drawings
           </h1>

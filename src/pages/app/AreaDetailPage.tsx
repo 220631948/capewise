@@ -404,7 +404,7 @@ export const AreaDetailPage = () => {
                 <ChevronRight className="w-4 h-4 mx-1" aria-hidden="true" />
                 <span>Area Analysis</span>
               </div>
-              <h1 className="text-2xl font-bold text-surface-900 tracking-tight flex items-center gap-2 capitalize">
+              <h1 className="font-display text-2xl font-bold text-surface-900 tracking-tight flex items-center gap-2 capitalize">
                 <MapIcon className="w-6 h-6 text-primary-600" aria-hidden="true" />
                 {displayAreaName}
               </h1>

@@ -1124,7 +1124,7 @@ const stallTrackerRef = useRef<StallTracker | null>(null);
         {/* Header */}
         <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4">
           <div>
-            <h1 className="text-2xl font-bold tracking-tight text-surface-900 flex items-center gap-2">
+            <h1 className="font-display text-2xl font-bold tracking-tight text-surface-900 flex items-center gap-2">
               <BarChart3 className="h-6 w-6 text-primary-500" /> Bulk Parcel &amp; GIS Import
             </h1>
             <p className="text-sm text-surface-600 mt-1">

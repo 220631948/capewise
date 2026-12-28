@@ -503,7 +503,7 @@ const ParcelDetailPageContent = () => {
                 <ChevronRight className="w-4 h-4 mx-1" />
                 <span>Parcel {parcelData ? parcelData.erfNumber : (isLoading ? '(Loading)' : parcelId)}</span>
               </div>
-              <h1 className="text-2xl font-bold text-surface-900 tracking-tight flex items-center gap-2 mb-1">
+              <h1 className="font-display text-2xl font-bold text-surface-900 tracking-tight flex items-center gap-2 mb-1">
                 <MapIcon className="w-6 h-6 text-primary-600" />
                 {isLoading ? <Skeleton className="h-8 w-48" /> : (parcelData?.erfNumber ? `ERF ${parcelData.erfNumber}` : 'Unknown Parcel')}
                 {!isLoading && parcelData && (

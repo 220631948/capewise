@@ -183,7 +183,7 @@ export const DataStatusDashboard: React.FC = () => {
         <div className="max-w-6xl mx-auto space-y-6">
           <div className="flex items-center justify-between">
             <div>
-              <h1 className="text-2xl font-bold text-surface-900 tracking-tight">Source Health Dashboard</h1>
+              <h1 className="font-display text-2xl font-bold text-surface-900 tracking-tight">Source Health Dashboard</h1>
               <p className="text-surface-500 mt-1">Diagnostics Lab — curated source manifest with live fetch where connected.</p>
               {/* TRACK R7 copy-only: manifest below is a curated static sample, not live telemetry. Live parcel fetches run on parcel dossiers. */}
               <p className="mt-2 max-w-2xl rounded-lg border border-state-warning-border bg-state-warning-bg p-3 text-xs leading-relaxed text-state-warning">

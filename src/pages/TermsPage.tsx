@@ -68,7 +68,7 @@ export const TermsPage: React.FC = () => {
             <Scale className="w-4 h-4" />
             Terms of Use &amp; Statutory Boundaries
           </div>
-          <h1 className="text-3xl sm:text-4xl font-extrabold tracking-tight text-surface-50">
+          <h1 className="font-display text-3xl sm:text-4xl font-bold tracking-tight text-surface-50">
             Terms of Use
           </h1>
           <p className="text-sm sm:text-base text-surface-300 leading-relaxed">

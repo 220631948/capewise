@@ -34,11 +34,14 @@
  *   Output: Native HTML `<h1>`–`<h6>` heading elements matching active depth
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Apply `font-display` by default for heading levels 1–3 via `cn`
+ *     so callers inherit Space Grotesk while retaining `className` font overrides.
  *   - 2026-12-27: Created context-driven SectionHeading primitive.
  * ============================================================
  */
 
 import * as React from 'react';
+import { cn } from '@/lib/utils';
 
 export type HeadingLevel = 1 | 2 | 3 | 4 | 5 | 6;
 
@@ -101,7 +104,8 @@ export interface SectionHeadingProps
 
 /**
  * Renders a native HTML heading (`h1`–`h6`) corresponding to the active
- * `HeadingLevelContext` depth while keeping typography decoupled via `className`.
+ * `HeadingLevelContext` depth. Applies `font-display` by default for levels
+ * 1 through 3 while allowing callers to override font family via `className`.
  */
 export const SectionHeading = ({
   className,
@@ -111,9 +115,10 @@ export const SectionHeading = ({
 }: SectionHeadingProps) => {
   const level = useHeadingLevel();
   const Tag: HeadingTag = `h${level}`;
+  const resolvedClassName = cn(level <= 3 ? 'font-display' : undefined, className) || undefined;
 
   return (
-    <Tag ref={ref} className={className} {...props}>
+    <Tag ref={ref} className={resolvedClassName} {...props}>
       {children}
     </Tag>
   );

@@ -412,7 +412,7 @@ export const WatchlistsPage = ({
         
         <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
           <div>
-            <h1 className="text-2xl font-bold tracking-tight text-surface-900 flex items-center gap-2">
+            <h1 className="font-display text-2xl font-bold tracking-tight text-surface-900 flex items-center gap-2">
                <Bell className="h-6 w-6 text-state-error" /> Watchlists & Alerts
             </h1>
             <p className="text-sm text-surface-600 mt-1">Receive notifications when properties matching your criteria hit the market or update.</p>

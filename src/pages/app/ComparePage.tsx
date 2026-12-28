@@ -547,7 +547,7 @@ export const ComparePage = () => {
                 <ArrowLeft className="w-4 h-4 mr-2" /> Back
               </Button>
               <div>
-                <h1 className="text-xl font-bold text-surface-900 tracking-tight">Compare Targets</h1>
+                <h1 className="font-display text-xl font-bold text-surface-900 tracking-tight">Compare Targets</h1>
                 <p className="text-xs text-surface-600">
                   Comparing {compareItems.length} of {MAX_COMPARE_ITEMS} items
                 </p>

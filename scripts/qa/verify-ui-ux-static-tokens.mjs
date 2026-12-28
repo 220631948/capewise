@@ -29,6 +29,9 @@
  *   Output: per-class findings + summary; exit 1 when any FAIL class is non-zero
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Added TypeScript AST rule in scanAst flagging raw JSX <h1>
+ *     (fail-closed) and <h2> (ledger, promoted to fail under --strict) in
+ *     src/pages/ lacking font-display or SectionHeading/text-h*.
  *   - 2026-12-27: Added fail-closed checks rejecting unbacked tailwindcss-animate
  *     classes (animate-in, animate-out, animate-fade-in, fade-in/out, zoom-in/out,
  *     slide-in-from-*, slide-out-to-*, shake-in-*) across src/ and raw shadow-*
@@ -394,10 +397,12 @@ const findings = {
   undefinedZToken: [],
   rawNumericZIndex: [],
   sub10pxText: [],
+  pageH1MissingDisplay: [],
   surface950: [],
   whiteBlack: [],
   whiteBlackOpacity: [],
   arbitraryTextPx: [],
+  pageH2MissingDisplay: [],
 };
 const exemptions = [];
 
@@ -479,6 +484,8 @@ const DARK_SURFACE_TEXT_RE =
   /(?<![a-zA-Z0-9_:-])text-surface-(?:700|800|900)(?:\/\d{1,3})?(?![a-zA-Z0-9_/-])/;
 const ANY_BG_CLASS_RE =
   /(?<![a-zA-Z0-9_:-])bg-(?:canvas|elevated|muted|inverse|primary|surface|state|white|black|transparent|linear|radial|conic|\[)/;
+const PAGE_H1_DISPLAY_RE = /(?<![a-zA-Z0-9_:-])(?:font-display|text-h1)\b/;
+const PAGE_H2_DISPLAY_RE = /(?<![a-zA-Z0-9_:-])(?:font-display|text-h2)\b/;
 
 function extractClassVariants(node, sourceFile) {
   if (!node) return [''];
@@ -598,7 +605,7 @@ function getUnconditionalBgSurfacePolarity(initializer) {
   return null;
 }
 
-function scanAst(rel, raw, filePath) {
+function scanAst(rel, raw, filePath, relFromSrc = '') {
   const sourceFile = ts.createSourceFile(
     rel,
     raw,
@@ -606,6 +613,33 @@ function scanAst(rel, raw, filePath) {
     true,
     /\.(tsx|jsx)$/.test(filePath) ? ts.ScriptKind.TSX : ts.ScriptKind.TS
   );
+  const isNonTestPageFile = relFromSrc.startsWith('pages/') && !isTestFile(relFromSrc);
+  const checkPageHeadingTypography = (openingNode) => {
+    if (!isNonTestPageFile) return;
+    const tag = openingNode.tagName.getText(sourceFile);
+    if (tag !== 'h1' && tag !== 'h2') return;
+    const classAttr = openingNode.attributes.properties.find(
+      (attr) => ts.isJsxAttribute(attr) && attr.name.getText(sourceFile) === 'className'
+    );
+    const line = sourceFile.getLineAndCharacterOfPosition(openingNode.getStart(sourceFile)).line + 1;
+    const requiredRe = tag === 'h1' ? PAGE_H1_DISPLAY_RE : PAGE_H2_DISPLAY_RE;
+    const variants =
+      classAttr && ts.isJsxAttribute(classAttr) && classAttr.initializer
+        ? extractClassVariants(classAttr.initializer, sourceFile)
+        : [''];
+    const hasDisplay = variants.length > 0 && variants.every((v) => requiredRe.test(v));
+    if (!hasDisplay) {
+      if (tag === 'h1') {
+        findings.pageH1MissingDisplay.push(
+          `${rel}:${line} (raw <h1> in src/pages/ missing font-display; add font-display or use SectionHeading)`
+        );
+      } else {
+        findings.pageH2MissingDisplay.push(
+          `${rel}:${line} (raw <h2> in src/pages/ missing font-display; add font-display or use SectionHeading/CardTitle)`
+        );
+      }
+    }
+  };
   const checkRawFormControlContrast = (openingNode) => {
     const tag = openingNode.tagName.getText(sourceFile);
     if (tag !== 'input' && tag !== 'select' && tag !== 'textarea') return;
@@ -715,6 +749,7 @@ function scanAst(rel, raw, filePath) {
     if (ts.isJsxElement(node)) {
       const nextBg = checkClassNameContracts(node.openingElement, node.children, inheritedBg);
       checkRawFormControlContrast(node.openingElement);
+      checkPageHeadingTypography(node.openingElement);
       if (node.openingElement.tagName.getText(sourceFile) === 'button') {
         const labelled = node.openingElement.attributes.properties.some(
           (attr) =>
@@ -732,6 +767,7 @@ function scanAst(rel, raw, filePath) {
     } else if (ts.isJsxSelfClosingElement(node)) {
       checkClassNameContracts(node, [], inheritedBg);
       checkRawFormControlContrast(node);
+      checkPageHeadingTypography(node);
       return;
     }
     ts.forEachChild(node, (child) => visit(child, inheritedBg));
@@ -825,7 +861,7 @@ for (const filePath of files) {
     }
   }
 
-  scanAst(rel, raw, filePath);
+  scanAst(rel, raw, filePath, relFromSrc);
 }
 
 let failClassCount = 0;
@@ -862,10 +898,12 @@ gatesFailed += report('Raw shadow-* utility on Radix overlay primitive (use shad
 gatesFailed += report('Undefined --z-* custom property (declare token in src/index.css @theme)', findings.undefinedZToken, { show: 50 });
 gatesFailed += report('Raw numeric z-* utility in map/app surfaces (use semantic z-canvas..z-toast tokens)', findings.rawNumericZIndex, { show: 50 });
 gatesFailed += report('Sub-10px arbitrary text utility (use text-caption [10px] or semantic @theme scale)', findings.sub10pxText, { show: 50 });
+gatesFailed += report('Raw <h1> in src/pages/ missing font-display (add font-display or use SectionHeading)', findings.pageH1MissingDisplay, { fail: true, show: 50 });
 gatesFailed += report('surface-950 outside .public-editorial (LPD-005)', findings.surface950, { fail: true, show: 50 });
 gatesFailed += report('white/black surface or border utility', findings.whiteBlack, { fail: true, show: 50 });
 gatesFailed += report('white/black opacity overlay utility (authenticated app)', findings.whiteBlackOpacity, { fail: false, show: 50 });
 gatesFailed += report('Arbitrary pixel text utility >=10px (migrate incrementally to @theme --text-* tokens)', findings.arbitraryTextPx, { fail: false, show: 5 });
+gatesFailed += report('Raw <h2> in src/pages/ missing font-display (migrate incrementally to font-display, SectionHeading, or CardTitle)', findings.pageH2MissingDisplay, { fail: false, show: 5 });
 
 if (exemptions.length > 0) {
   console.log(`  ℹ Exempted files: ${exemptions.length}`);
@@ -878,7 +916,7 @@ console.log(`Font weight ranges: ${REQUIRED_FONT_WEIGHT_RANGES.length} (${REQUIR
 console.log(`Files scanned: ${files.length} (${exemptions.length} exempted)`);
 console.log(
   `Fail classes with findings: ${failClassCount}` +
-    ` | Ledger: white/black opacity ${findings.whiteBlackOpacity.length}, arbitrary text-[>=10px] ${findings.arbitraryTextPx.length}`
+    ` | Ledger: white/black opacity ${findings.whiteBlackOpacity.length}, arbitrary text-[>=10px] ${findings.arbitraryTextPx.length}, page <h2> missing font-display ${findings.pageH2MissingDisplay.length}`
 );
 
 if (contrastFails === 0 && fontWeightFails === 0 && gatesFailed === 0) {

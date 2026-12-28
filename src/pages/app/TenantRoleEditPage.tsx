@@ -194,7 +194,7 @@ export const TenantRoleEditPage: React.FC = () => {
           <ArrowLeft className="w-4 h-4 mr-1" />
           Back to Roles
         </button>
-        <h1 className="text-3xl font-bold text-surface-900 mb-2">
+        <h1 className="font-display text-3xl font-bold text-surface-900 mb-2">
           {isNewRole ? 'Create Custom Role' : 'Edit Custom Role'}
         </h1>
         <p className="text-surface-500">Define access permissions for this role.</p>

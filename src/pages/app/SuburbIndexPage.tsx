@@ -137,7 +137,7 @@ export const SuburbIndexPage: React.FC = () => {
                 <span className="w-4 h-4 mx-1">/</span>
                 <span>Suburb Valuation Table</span>
               </div>
-              <h1 className="text-2xl font-bold text-surface-900 tracking-tight flex items-center gap-2">
+              <h1 className="font-display text-2xl font-bold text-surface-900 tracking-tight flex items-center gap-2">
                 Suburb Valuation Comparison
               </h1>
             </div>

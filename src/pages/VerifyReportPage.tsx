@@ -226,7 +226,7 @@ export const VerifyReportPage: React.FC = () => {
             <ShieldCheck className="w-4 h-4" />
             Official Trust Verification Portal
           </Badge>
-          <h1 className="text-3xl sm:text-4xl font-extrabold tracking-tight text-surface-50">
+          <h1 className="font-display text-3xl sm:text-4xl font-bold tracking-tight text-surface-50">
             Cryptographic Dossier Verification
           </h1>
           <p className="max-w-2xl mx-auto text-sm sm:text-base text-surface-300">

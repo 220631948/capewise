@@ -194,7 +194,7 @@ describe('InlineAlert', () => {
       )
     );
     assert.match(h2Html, /role="alert"/);
-    assert.match(h2Html, /<h2 class="text-xs font-bold">Nested H2 Alert<\/h2>/);
+    assert.match(h2Html, /<h2 class="font-display text-xs font-bold">Nested H2 Alert<\/h2>/);
 
     const h3Html = renderToStaticMarkup(
       React.createElement(
@@ -212,6 +212,6 @@ describe('InlineAlert', () => {
       )
     );
     assert.match(h3Html, /role="status"/);
-    assert.match(h3Html, /<h3 class="font-semibold">Nested H3 Notice<\/h3>/);
+    assert.match(h3Html, /<h3 class="font-display font-semibold">Nested H3 Notice<\/h3>/);
   });
 });

@@ -335,7 +335,7 @@ export const TriPanelDashboard: React.FC<TriPanelDashboardProps> = ({
       {/* Top Welcome & Quick Actions */}
       <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 border-b border-surface-200 pb-6">
         <div>
-          <h1 className="text-2xl font-bold text-surface-900 tracking-tight flex items-center gap-2.5">
+          <h1 className="font-display text-2xl font-bold text-surface-900 tracking-tight flex items-center gap-2.5">
             <FolderKanban className="w-6 h-6 text-primary-500" aria-hidden="true" /> Spatial Intelligence Command Center
           </h1>
           <p className="text-xs text-surface-600 mt-1">

@@ -352,7 +352,7 @@ export const ProfilePage = ({ layerPreferencesOverride }: ProfilePageProps = {})
   return (
     <div className="p-6 md:p-8 max-w-3xl mx-auto w-full space-y-8">
       <div className="mb-4">
-        <h1 className="text-2xl font-bold tracking-tight text-surface-900">Profile & Settings</h1>
+        <h1 className="font-display text-2xl font-bold tracking-tight text-surface-900">Profile & Settings</h1>
         <p className="text-surface-600">Manage your personal information and map workspace defaults.</p>
       </div>
 

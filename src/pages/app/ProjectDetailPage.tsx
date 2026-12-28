@@ -469,7 +469,7 @@ export const ProjectDetailPage: React.FC<ProjectDetailPageProps> = ({
   if (!project) {
     return (
       <div className="p-8 flex flex-col items-center justify-center h-full text-center">
-        <h1 className="text-xl font-semibold mb-2">Project not found</h1>
+        <h1 className="font-display text-xl font-semibold mb-2">Project not found</h1>
         <Button onClick={() => navigate('/app/projects')} variant="secondary">Go back to projects</Button>
       </div>
     );
@@ -505,7 +505,7 @@ export const ProjectDetailPage: React.FC<ProjectDetailPageProps> = ({
             </Button>
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-3 mb-1">
-                <h1 className="min-w-0 break-words text-xl font-bold text-fg-primary tracking-tight">{project.title}</h1>
+                <h1 className="font-display min-w-0 break-words text-xl font-bold text-fg-primary tracking-tight">{project.title}</h1>
                 <span className="text-[11px] uppercase font-bold tracking-wider text-surface-500 bg-muted px-2 py-0.5 rounded border border-border-default">
                   {project.privacy}
                 </span>

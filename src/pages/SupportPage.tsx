@@ -355,7 +355,7 @@ export const SupportPage: React.FC = () => {
             <HelpCircle className="w-4 h-4" aria-hidden="true" />
             Support &amp; FAQ
           </div>
-          <h1 className="text-3xl sm:text-4xl font-extrabold tracking-tight text-surface-50">
+          <h1 className="font-display text-3xl sm:text-4xl font-bold tracking-tight text-surface-50">
             Help &amp; Support
           </h1>
           <p className="text-sm sm:text-base text-surface-300 leading-relaxed">

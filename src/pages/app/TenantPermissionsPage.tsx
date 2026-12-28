@@ -67,7 +67,7 @@ export const TenantPermissionsPage: React.FC = () => {
   return (
     <div className="p-8 max-w-4xl mx-auto space-y-8 font-sans">
       <div>
-        <h1 className="text-3xl font-bold text-surface-900 mb-2">Platform Permissions</h1>
+        <h1 className="font-display text-3xl font-bold text-surface-900 mb-2">Platform Permissions</h1>
         <p className="text-surface-500">A detailed breakdown of all available system privileges.</p>
       </div>
 

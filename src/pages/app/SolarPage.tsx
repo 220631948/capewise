@@ -45,7 +45,7 @@ export function SolarPage() {
               <span className="p-1.5 rounded-lg bg-state-warning/10 text-state-warning">
                 <Sun className="h-5 w-5" aria-hidden="true" />
               </span>
-              <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-surface-900">
+              <h1 className="font-display text-xl sm:text-2xl font-bold tracking-tight text-surface-900">
                 Solar Analysis
               </h1>
             </div>

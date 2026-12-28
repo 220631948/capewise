@@ -324,7 +324,7 @@ export const SavedMapsPage = ({
     <div className="p-6 md:p-8 max-w-6xl mx-auto w-full space-y-6">
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight text-surface-900">Saved Maps</h1>
+          <h1 className="font-display text-2xl font-bold tracking-tight text-surface-900">Saved Maps</h1>
           <p className="text-surface-600">Your private map views, layer configurations, and Town Planning filters.</p>
         </div>
       </div>

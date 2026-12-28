@@ -467,7 +467,7 @@ export const PlanningPage: React.FC = () => {
           </div>
           <div>
             <div className="flex items-center gap-2">
-              <h1 className="text-lg font-extrabold tracking-tight">Urban Planning Intelligence</h1>
+              <h1 className="font-display text-lg font-bold tracking-tight">Urban Planning Intelligence</h1>
               <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-state-success/10 text-state-success border border-state-success/20 uppercase font-mono">
                 BOUNDED ADVISORY AGENT
               </span>

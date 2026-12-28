@@ -114,7 +114,7 @@ export const RatesCalculatorPage: React.FC = () => {
             <Calculator className="w-4 h-4" />
             Free Public Municipal Tool · 2026/27
           </div>
-          <h1 className="text-3xl sm:text-4xl font-extrabold tracking-tight text-surface-50">
+          <h1 className="font-display text-3xl sm:text-4xl font-bold tracking-tight text-surface-50">
             Cape Town Municipal Rates Calculator
           </h1>
           <p className="text-sm sm:text-base text-surface-300 leading-relaxed max-w-2xl">

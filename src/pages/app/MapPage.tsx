@@ -5381,7 +5381,7 @@ export const MapPage = () => {
       hudOverlayPortalElement={hudOverlayPortalElement}
     >
       <div id="app-root-container" role="region" aria-label="Interactive Spatial Intelligence Map" className="relative isolate flex flex-col h-full w-full bg-surface-50 overflow-hidden">
-      <h1 className="sr-only">CapeWise Interactive Spatial Intelligence Map</h1>
+      <h1 className="sr-only font-display">CapeWise Interactive Spatial Intelligence Map</h1>
       <WorkspacePanelLayout
         className="flex-1 min-h-0"
         leftPanelContent={

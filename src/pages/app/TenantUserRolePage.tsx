@@ -167,7 +167,7 @@ export const TenantUserRolePage: React.FC = () => {
             <User className="w-6 h-6" />
           </div>
           <div>
-            <h1 className="text-3xl font-bold text-surface-900">{user?.fullName || 'Unnamed User'}</h1>
+            <h1 className="font-display text-3xl font-bold text-surface-900">{user?.fullName || 'Unnamed User'}</h1>
             <p className="text-surface-500">{user?.email}</p>
           </div>
         </div>

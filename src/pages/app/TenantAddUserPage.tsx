@@ -129,7 +129,7 @@ export const TenantAddUserPage: React.FC = () => {
           <ArrowLeft className="w-4 h-4 mr-1" />
           Back to Team
         </button>
-        <h1 className="text-3xl font-bold text-surface-900 mb-2">Invite New User</h1>
+        <h1 className="font-display text-3xl font-bold text-surface-900 mb-2">Invite New User</h1>
         <p className="text-surface-500">Send a single-use onboarding invitation link to add a teammate to your workspace.</p>
       </div>
 

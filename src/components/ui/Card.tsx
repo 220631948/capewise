@@ -26,6 +26,8 @@
  *     Themed div/h3/p sections
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Added `font-display` by default on `CardTitle` via `cn` so card
+ *     headings render in Space Grotesk while remaining overridable via `className`.
  *   - Uses surface-* tokens so it flips correctly in dark mode
  *   - CardDescription AA surface-600; focus-within ring for composite cards
  *   - 2026-09-07: Removed conflicting dark: overrides (dark:bg-surface-900,
@@ -37,6 +39,7 @@
  * ============================================================
  */
 import * as React from "react";
+import { cn } from "@/lib/utils";
 
 const Card = ({ className = "", ref, ...props }: React.ComponentProps<"div">) => (
   <div
@@ -59,7 +62,7 @@ CardHeader.displayName = "CardHeader";
 const CardTitle = ({ className = "", ref, ...props }: React.ComponentProps<"h2">) => (
   <h2
     ref={ref}
-    className={`font-semibold leading-none tracking-tight text-surface-900 ${className}`}
+    className={cn("font-display font-semibold leading-none tracking-tight text-surface-900", className)}
     {...props}
   />
 );

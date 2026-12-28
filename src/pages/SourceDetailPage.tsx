@@ -115,7 +115,7 @@ export const SourceDetailPage = () => {
                <div className="text-center text-surface-400 font-mono" role="status" aria-label="Loading source metadata">Loading source metadata…</div>
             ) : (
                <div className="text-center space-y-4">
-                  <h1 className="text-2xl font-semibold text-white">Source not found</h1>
+                  <h1 className="font-display text-2xl font-semibold text-white">Source not found</h1>
                   <Button variant="secondary" onClick={() => navigate('/sources')}>Return to Catalog</Button>
                </div>
             )}
@@ -134,7 +134,7 @@ export const SourceDetailPage = () => {
                <div className="flex flex-col md:flex-row gap-6 justify-between items-start">
                   <div className="space-y-4 flex-1">
                      <SourceBadge source={source} className="mb-2" />
-                     <h1 className="text-3xl md:text-4xl font-bold text-white tracking-tight">{source.name}</h1>
+                     <h1 className="font-display text-3xl md:text-4xl font-bold text-white tracking-tight">{source.name}</h1>
                      <p className="text-surface-300 text-lg font-light leading-relaxed">{source.purposeDesc}</p>
                      
                      <div className="pt-2 flex items-center gap-4">

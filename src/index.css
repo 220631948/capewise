@@ -82,6 +82,9 @@
  *   - 2026-12-27: Unlocked native OpenType fvar weight axes on self-hosted variable fonts
  *     (Inter 100 900, JetBrains Mono 400 800) to eliminate browser faux-bolding, and added
  *     --text-caption (0.625rem / 10px) as the compact GIS badge/caption floor below text-meta.
+ *   - 2026-12-28: Paired semantic heading utilities (text-h1, text-h2, text-h3) with
+ *     font-family: var(--font-display) via explicit @utility declarations without adding
+ *     global @layer base h1/h2/h3 element selectors.
  *
  * AI AGENT NOTES:
  *   - Prefer semantic tokens (bg-canvas/elevated/muted/inverse/primary-fill, text-fg-primary/
@@ -403,6 +406,26 @@
   --z-dialog: 100;
   --z-modal: 100;
   --z-toast: 200;
+}
+
+/* Tailwind v4 --text-* tokens set size/leading/tracking only; bind the semantic
+   heading utilities explicitly to --font-display without cascading onto raw
+   h1/h2/h3 elements inside compact GIS panels or embedded markdown. */
+@utility text-h1 {
+  font-family: var(--font-display);
+  font-size: var(--text-h1);
+  line-height: var(--text-h1--line-height);
+  letter-spacing: var(--text-h1--letter-spacing);
+}
+@utility text-h2 {
+  font-family: var(--font-display);
+  font-size: var(--text-h2);
+  line-height: var(--text-h2--line-height);
+}
+@utility text-h3 {
+  font-family: var(--font-display);
+  font-size: var(--text-h3);
+  line-height: var(--text-h3--line-height);
 }
 
 /* Tailwind v4 does not auto-generate z-* utilities from --z-* @theme variables.

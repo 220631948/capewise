@@ -494,7 +494,7 @@ export const BookmarksPage = ({
       <div className="p-6 md:p-10 max-w-7xl mx-auto flex flex-col gap-8 h-full overflow-y-auto">
          <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
             <div>
-               <h1 className="text-2xl font-semibold text-surface-900 tracking-tight">Bookmarks</h1>
+               <h1 className="font-display text-2xl font-semibold text-surface-900 tracking-tight">Bookmarks</h1>
                <p className="text-surface-600 text-sm mt-1">Quick links to saved map views and properties.</p>
             </div>
          </div>

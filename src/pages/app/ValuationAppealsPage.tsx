@@ -490,7 +490,7 @@ export const ValuationAppealsPage: React.FC = () => {
                   </li>
                 </ol>
               </nav>
-              <h1 className="text-xl font-bold tracking-tight text-surface-900 sm:text-2xl">
+              <h1 className="font-display text-xl font-bold tracking-tight text-surface-900 sm:text-2xl">
                 MPRA Section 49 Valuation Appeals & Objection Console
               </h1>
             </div>

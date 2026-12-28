@@ -68,7 +68,7 @@ export const PaiaPage: React.FC = () => {
             <FileText className="w-4 h-4" />
             PAIA Section 51 &amp; POPIA Disclosure
           </div>
-          <h1 className="text-3xl sm:text-4xl font-extrabold tracking-tight text-surface-50">
+          <h1 className="font-display text-3xl sm:text-4xl font-bold tracking-tight text-surface-50">
             Promotion of Access to Information Act Manual
           </h1>
           <p className="text-sm sm:text-base text-surface-300 leading-relaxed">
