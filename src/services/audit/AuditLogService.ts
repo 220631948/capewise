@@ -148,6 +148,7 @@ export function hashIpAddress(rawIp?: string | null, salt: string = getAuditSalt
 }
 
 const SENSITIVE_KEY_REGEX = /(?:password|token|authorization|secret|apiKey|idToken|bearer|cookie|credential)/i;
+const FORBIDDEN_OBJECT_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 
 /**
  * Mask an email-shaped string to `first***@domain`.
@@ -178,19 +179,22 @@ export function redactAuditMetadata(input: unknown): any {
   if (!input || typeof input !== 'object') {
     return input;
   }
-  const clean: Record<string, any> = {};
-  for (const [key, value] of Object.entries(input as Record<string, any>)) {
+  const entries: Array<[string, unknown]> = [];
+  for (const [key, value] of Object.entries(input as Record<string, unknown>)) {
+    if (FORBIDDEN_OBJECT_KEYS.has(key)) {
+      continue;
+    }
     if (SENSITIVE_KEY_REGEX.test(key)) {
-      clean[key] = '[REDACTED]';
+      entries.push([key, '[REDACTED]']);
     } else if (typeof value === 'string') {
-      clean[key] = maskEmailValue(value);
+      entries.push([key, maskEmailValue(value)]);
     } else if (typeof value === 'object' && value !== null) {
-      clean[key] = redactAuditMetadata(value);
+      entries.push([key, redactAuditMetadata(value)]);
     } else {
-      clean[key] = value;
+      entries.push([key, value]);
     }
   }
-  return clean;
+  return Object.fromEntries(entries);
 }
 
 export interface AuditLogStore {

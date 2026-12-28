@@ -776,3 +776,119 @@ describe('CWE-863 — POST /api/add-member enforces target privilege and tenant 
   });
 });
 
+// ---------------------------------------------------------------------------
+// Remote property injection hardening: prototype-key blocking in sanitizers
+// and strict layerId validation on GET /api/tiles/:layerId/:z/:x/:y.pbf.
+// ---------------------------------------------------------------------------
+describe('Remote property injection — prototype keys & tile layerId validation', () => {
+  it('scrubSectionalTitleFeed drops __proto__, constructor, and prototype keys while preserving POPIA scrubbing', async () => {
+    const { scrubSectionalTitleFeed } = await import('../src/types/sectionalTitle');
+    const raw = JSON.parse(
+      '{"__proto__":{"polluted":true},"constructor":{"prototype":{"polluted":true}},"prototype":{"x":1},"schemeNumber":"SS 124/2018","ownerName":"Jan van der Merwe","email":"owner@example.test","nested":{"__proto__":{"nestedPolluted":true},"constructor":"bad","prototype":"bad","idNumber":"8001015009087","suburb":"Sea Point"},"sections":[{"__proto__":{"arrPolluted":true},"constructor":"bad","prototype":"bad","contactNumber":"0215550100","sectionNumber":"12"}]}'
+    );
+
+    const scrubbed = scrubSectionalTitleFeed(raw) as Record<string, any>;
+
+    assert.strictEqual(Object.getPrototypeOf(scrubbed), Object.prototype);
+    assert.strictEqual(Object.prototype.hasOwnProperty.call(scrubbed, '__proto__'), false);
+    assert.strictEqual(Object.prototype.hasOwnProperty.call(scrubbed, 'constructor'), false);
+    assert.strictEqual(Object.prototype.hasOwnProperty.call(scrubbed, 'prototype'), false);
+    assert.strictEqual(({} as Record<string, unknown>).polluted, undefined);
+    assert.strictEqual(({} as Record<string, unknown>).nestedPolluted, undefined);
+    assert.strictEqual(({} as Record<string, unknown>).arrPolluted, undefined);
+
+    // POPIA fields stripped
+    assert.strictEqual(scrubbed.ownerName, undefined);
+    assert.strictEqual(scrubbed.email, undefined);
+    assert.strictEqual(scrubbed.nested.idNumber, undefined);
+    assert.strictEqual(scrubbed.sections[0].contactNumber, undefined);
+
+    // Non-PII fields preserved
+    assert.strictEqual(scrubbed.schemeNumber, 'SS 124/2018');
+    assert.strictEqual(scrubbed.nested.suburb, 'Sea Point');
+    assert.strictEqual(scrubbed.sections[0].sectionNumber, '12');
+    assert.strictEqual(Object.getPrototypeOf(scrubbed.nested), Object.prototype);
+    assert.strictEqual(Object.prototype.hasOwnProperty.call(scrubbed.nested, '__proto__'), false);
+    assert.strictEqual(Object.prototype.hasOwnProperty.call(scrubbed.nested, 'constructor'), false);
+    assert.strictEqual(Object.prototype.hasOwnProperty.call(scrubbed.nested, 'prototype'), false);
+    assert.strictEqual(Object.getPrototypeOf(scrubbed.sections[0]), Object.prototype);
+    assert.strictEqual(Object.prototype.hasOwnProperty.call(scrubbed.sections[0], '__proto__'), false);
+    assert.strictEqual(Object.prototype.hasOwnProperty.call(scrubbed.sections[0], 'constructor'), false);
+    assert.strictEqual(Object.prototype.hasOwnProperty.call(scrubbed.sections[0], 'prototype'), false);
+  });
+
+  it('GET /api/tiles/:layerId/:z/:x/:y.pbf rejects prototype keys and malformed layerId with HTTP 400 and preserves valid layer IDs', async () => {
+    const expressModule = await import('express');
+    const express = expressModule.default;
+    const http = await import('node:http');
+    const {
+      TILE_LAYER_ID_REGEX,
+      FORBIDDEN_TILE_LAYER_IDS,
+      isValidTileLayerId,
+    } = await import('../src/server/http/tileCache');
+
+    // Unit checks on validator
+    for (const bad of ['__proto__', 'constructor', 'prototype', '', '-leading', '_leading', 'bad.layer', 'bad/layer', 'a'.repeat(129)]) {
+      assert.strictEqual(isValidTileLayerId(bad), false, `expected "${bad}" to be rejected`);
+    }
+    for (const good of ['wcg-provincial-cadastre', 'cct-udz-boundary', 'environmental_hazards', 'import-layer-123']) {
+      assert.strictEqual(isValidTileLayerId(good), true, `expected "${good}" to be accepted`);
+    }
+
+    // HTTP harness mirroring server.ts GET /api/tiles/:layerId/:z/:x/:y.pbf guard
+    const lookedUpLayerIds: string[] = [];
+    const app = express();
+    app.get('/api/tiles/:layerId/:z/:x/:y.pbf', (req, res) => {
+      const { layerId } = req.params as Record<string, string>;
+      if (typeof layerId !== 'string' || !TILE_LAYER_ID_REGEX.test(layerId) || FORBIDDEN_TILE_LAYER_IDS.has(layerId)) {
+        return res.status(400).json({ error: 'Invalid tile layerId', code: 'INVALID_LAYER_ID' });
+      }
+      lookedUpLayerIds.push(layerId);
+      const layerMap = Object.fromEntries([[layerId, { features: [] }]]);
+      return res.status(200).json({ ok: true, keys: Object.keys(layerMap) });
+    });
+
+    const server = http.createServer(app);
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const addr = server.address() as { port: number };
+    const baseUrl = `http://127.0.0.1:${addr.port}`;
+
+    try {
+      for (const badLayer of ['__proto__', 'constructor', 'prototype', 'bad.layer', '-bad', 'a'.repeat(129)]) {
+        const res = await fetch(`${baseUrl}/api/tiles/${encodeURIComponent(badLayer)}/0/0/0.pbf`);
+        assert.strictEqual(res.status, 400, `expected HTTP 400 for layerId="${badLayer}"`);
+        const body = (await res.json()) as { code?: string };
+        assert.strictEqual(body.code, 'INVALID_LAYER_ID');
+      }
+      assert.strictEqual(lookedUpLayerIds.length, 0, 'invalid layerIds must never reach cache or Firestore lookup');
+
+      for (const validLayer of ['wcg-provincial-cadastre', 'cct-udz-boundary', 'environmental_hazards', 'import-layer-123']) {
+        const res = await fetch(`${baseUrl}/api/tiles/${encodeURIComponent(validLayer)}/0/0/0.pbf`);
+        assert.strictEqual(res.status, 200, `expected HTTP 200 for valid layerId="${validLayer}"`);
+        const body = (await res.json()) as { ok?: boolean; keys?: string[] };
+        assert.strictEqual(body.ok, true);
+        assert.deepStrictEqual(body.keys, [validLayer]);
+      }
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  });
+
+  it('live /api/tiles/:layerId/:z/:x/:y.pbf route validates layerId before cache/Firestore access and avoids computed property literal', () => {
+    const block = routeBlock(readRepoFile('server.ts'), "app.get('/api/tiles/:layerId/:z/:x/:y.pbf'");
+    const regexIdx = block.indexOf('TILE_LAYER_ID_REGEX.test(layerId)');
+    const forbiddenIdx = block.indexOf('FORBIDDEN_TILE_LAYER_IDS.has(layerId)');
+    const cacheKeyIdx = block.indexOf('buildLayerTileCacheKey(layerId');
+    const firestoreIdx = block.indexOf("db.collection('imported_geojson').doc(layerId)");
+    const vtpbfIdx = block.indexOf('vtpbf.fromGeojsonVt(Object.fromEntries([[layerId, tile]]))');
+
+    assert.ok(regexIdx > 0, '/api/tiles/:layerId route must validate layerId against TILE_LAYER_ID_REGEX');
+    assert.ok(forbiddenIdx > 0, '/api/tiles/:layerId route must reject FORBIDDEN_TILE_LAYER_IDS');
+    assert.ok(cacheKeyIdx > regexIdx, 'layerId validation must run before buildLayerTileCacheKey');
+    assert.ok(firestoreIdx > regexIdx, 'layerId validation must run before Firestore lookup');
+    assert.ok(vtpbfIdx > firestoreIdx, 'vtpbf.fromGeojsonVt must receive Object.fromEntries([[layerId, tile]])');
+    assert.ok(!block.includes('{ [layerId]: tile }'), 'computed property literal { [layerId]: tile } must be removed');
+    assert.match(block, /res\.status\(400\)/, '/api/tiles/:layerId route must return HTTP 400 on invalid layerId');
+  });
+});
+

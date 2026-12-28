@@ -384,6 +384,8 @@ import {
   invalidateLayerTileCache,
   buildLayerTileCacheKey,
   setTileCacheEntry,
+  TILE_LAYER_ID_REGEX,
+  FORBIDDEN_TILE_LAYER_IDS,
 } from './src/server/http/tileCache.ts';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { isInitializeRequest } from '@modelcontextprotocol/sdk/types.js';
@@ -4704,6 +4706,9 @@ async function startServer() {
     // requireAuth() in the chain widens Express's route-param inference to string | string[];
     // this route has no wildcard segment, so every param is always a plain string.
     const { layerId, z, x, y } = req.params as Record<string, string>;
+    if (typeof layerId !== 'string' || !TILE_LAYER_ID_REGEX.test(layerId) || FORBIDDEN_TILE_LAYER_IDS.has(layerId)) {
+      return res.status(400).json({ error: 'Invalid tile layerId', code: 'INVALID_LAYER_ID' });
+    }
     const { identity } = (req as AuthedRequest).auth;
     const callerTenant = identity.tenantId || null;
     const isSuper = identity.isSuperAdmin;
@@ -4765,7 +4770,7 @@ async function startServer() {
          return res.status(204).end();
       }
       
-      const pbfBuffer = Buffer.from(vtpbf.fromGeojsonVt({ [layerId]: tile }));
+      const pbfBuffer = Buffer.from(vtpbf.fromGeojsonVt(Object.fromEntries([[layerId, tile]])));
       res.send(pbfBuffer);
     } catch (err) {
       console.error('Vector Tile Error:', err);

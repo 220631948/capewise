@@ -20,6 +20,17 @@
 
 export const TILE_CACHE_TTL_MS = 15 * 60 * 1000;
 
+export const TILE_LAYER_ID_REGEX = /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/;
+export const FORBIDDEN_TILE_LAYER_IDS = new Set(['__proto__', 'constructor', 'prototype']);
+
+export function isValidTileLayerId(layerId: unknown): layerId is string {
+  return (
+    typeof layerId === 'string' &&
+    TILE_LAYER_ID_REGEX.test(layerId) &&
+    !FORBIDDEN_TILE_LAYER_IDS.has(layerId)
+  );
+}
+
 const cacheTimers = new WeakMap<Record<string, unknown>, Map<string, NodeJS.Timeout>>();
 
 function getTimerMap(tileCache: Record<string, unknown>): Map<string, NodeJS.Timeout> {

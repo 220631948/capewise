@@ -112,6 +112,39 @@ test('AuditLogService - redactAuditMetadata strips sensitive secrets and masks e
   assert.strictEqual(redacted.malformedDoubleAt, '[REDACTED]');
 });
 
+test('AuditLogService - redactAuditMetadata drops __proto__, constructor, and prototype keys at all depths', () => {
+  const payload = JSON.parse(
+    '{"__proto__":{"polluted":true},"constructor":{"prototype":{"polluted":true}},"prototype":{"x":1},"regularField":"ok","apiKey":"secret-value","userEmail":"auditor@capetown.gov.za","nested":{"__proto__":{"deepPolluted":true},"constructor":"bad","prototype":"bad","safe":"kept","token":"nested-secret"},"items":[{"__proto__":{"arrPolluted":true},"constructor":"bad","prototype":"bad","label":"item-1"}]}'
+  );
+
+  const redacted = redactAuditMetadata(payload);
+
+  assert.strictEqual(Object.getPrototypeOf(redacted), Object.prototype);
+  assert.strictEqual(Object.prototype.hasOwnProperty.call(redacted, '__proto__'), false);
+  assert.strictEqual(Object.prototype.hasOwnProperty.call(redacted, 'constructor'), false);
+  assert.strictEqual(Object.prototype.hasOwnProperty.call(redacted, 'prototype'), false);
+  assert.strictEqual(({} as Record<string, unknown>).polluted, undefined);
+
+  assert.strictEqual(redacted.regularField, 'ok');
+  assert.strictEqual(redacted.apiKey, '[REDACTED]');
+  assert.strictEqual(redacted.userEmail, 'a***@capetown.gov.za');
+
+  assert.strictEqual(Object.getPrototypeOf(redacted.nested), Object.prototype);
+  assert.strictEqual(Object.prototype.hasOwnProperty.call(redacted.nested, '__proto__'), false);
+  assert.strictEqual(Object.prototype.hasOwnProperty.call(redacted.nested, 'constructor'), false);
+  assert.strictEqual(Object.prototype.hasOwnProperty.call(redacted.nested, 'prototype'), false);
+  assert.strictEqual(redacted.nested.safe, 'kept');
+  assert.strictEqual(redacted.nested.token, '[REDACTED]');
+
+  assert.strictEqual(Object.getPrototypeOf(redacted.items[0]), Object.prototype);
+  assert.strictEqual(Object.prototype.hasOwnProperty.call(redacted.items[0], '__proto__'), false);
+  assert.strictEqual(Object.prototype.hasOwnProperty.call(redacted.items[0], 'constructor'), false);
+  assert.strictEqual(Object.prototype.hasOwnProperty.call(redacted.items[0], 'prototype'), false);
+  assert.strictEqual(redacted.items[0].label, 'item-1');
+  assert.strictEqual(({} as Record<string, unknown>).deepPolluted, undefined);
+  assert.strictEqual(({} as Record<string, unknown>).arrPolluted, undefined);
+});
+
 test('AuditLogService - logEvent routes tenant-scoped and platform events correctly', async () => {
   const store = new InMemoryAuditLogStore();
   const service = new AuditLogService(store, 'test-salt');
