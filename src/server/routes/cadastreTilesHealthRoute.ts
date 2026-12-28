@@ -50,7 +50,7 @@ export interface CadastreTilesMetaDeps {
 }
 
 export function createCadastreTilesHealthHandler(deps: CadastreTilesHealthDeps): RequestHandler {
-  return async (_req, res) => {
+  return async (_req, res, _next) => {
     try {
       const service = deps.createService();
       const header = await service.getHeader();
@@ -63,7 +63,7 @@ export function createCadastreTilesHealthHandler(deps: CadastreTilesHealthDeps):
 }
 
 export function createCadastreTilesMetaHandler(deps: CadastreTilesMetaDeps): RequestHandler {
-  return async (_req, res) => {
+  return async (_req, res, _next) => {
     try {
       const service = deps.createService();
       const meta = await service.getMetadata();

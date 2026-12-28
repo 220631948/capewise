@@ -239,7 +239,7 @@ export function createPropertiesTileFallbackHandler(
     return new geojsonvt(geojson, { maxZoom: 20, indexMaxZoom: 5 }) as unknown as TileIndexLike;
   };
 
-  return async (req, res) => {
+  return async (req, res, _next) => {
     const env = deps.env ?? process.env;
     // Descriptor-health gate: reject live fallback ONLY when PMTiles is enabled AND valid/ready.
     if (resolveCadastrePmtilesConfig(env).status === 'ready') {

@@ -357,6 +357,8 @@ test('health and meta handlers return 503 on 404, 409, timeout, and corrupt magi
     ['corrupt magic bytes', (async () => new Response(new Uint8Array(corruptHeader), { status: 206 })) as typeof fetch],
   ];
 
+  const archiveHost = new URL(VALID_BASE_URL).hostname;
+
   for (const [label, fetchImpl] of failureCases) {
     const createService = createCadastrePmtilesServiceFactory({
       env: {
@@ -372,12 +374,14 @@ test('health and meta handlers return 503 on 404, 409, timeout, and corrupt magi
     assert.equal(health.result.statusCode, 503, `health 503 for ${label}`);
     assert.equal((health.result.body as { healthy: boolean }).healthy, false, `healthy=false for ${label}`);
     const healthJson = JSON.stringify(health.result.body);
-    assert.equal(healthJson.includes('blob.core.windows.net'), false, `no URL leak in health for ${label}`);
+    assert.doesNotMatch(healthJson, /https?:\/\//i, `no URL scheme leak in health for ${label}`);
+    assert.equal(healthJson.includes(archiveHost), false, `no archive host leak in health for ${label}`);
 
     const meta = makeRes();
     await createCadastreTilesMetaHandler({ createService })({} as never, meta.res as never, (() => {}) as never);
     assert.equal(meta.result.statusCode, 503, `meta 503 for ${label}`);
     const metaJson = JSON.stringify(meta.result.body);
-    assert.equal(metaJson.includes('blob.core.windows.net'), false, `no URL leak in meta for ${label}`);
+    assert.doesNotMatch(metaJson, /https?:\/\//i, `no URL scheme leak in meta for ${label}`);
+    assert.equal(metaJson.includes(archiveHost), false, `no archive host leak in meta for ${label}`);
   }
 });
