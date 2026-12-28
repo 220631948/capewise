@@ -19,7 +19,7 @@
  *   - @import tailwindcss + self-hosted @font-face (Inter, Space Grotesk, JetBrains Mono;
  *     latin woff2 under /assets/fonts/ — no third-party font origin, LPD-011 2026-10-13)
  *   - @theme block; @custom-variant dark; :root / .dark variables
- *   - Typography scale (--text-display-xl/lg/md, --text-h1/h2/h3, --text-body/small/meta)
+ *   - Typography scale (--text-display-xl/lg/md, --text-h1/h2/h3, --text-body/small/meta/caption)
  *   - Elevation scale (--shadow-elevation-1/2/3 via var indirection, strengthened in .dark)
  *
  * DEPENDENCIES:
@@ -79,6 +79,9 @@
  *     (--link-prose, --link-prose-hover) across :root, .dark, and .public-editorial plus
  *     the shared @utility inline-prose-link class (>=3.0:1 link-to-prose, >=4.5:1 text-to-bg,
  *     hover/focus-visible underline, and focus-visible ring).
+ *   - 2026-12-27: Unlocked native OpenType fvar weight axes on self-hosted variable fonts
+ *     (Inter 100 900, JetBrains Mono 400 800) to eliminate browser faux-bolding, and added
+ *     --text-caption (0.625rem / 10px) as the compact GIS badge/caption floor below text-meta.
  *
  * AI AGENT NOTES:
  *   - Prefer semantic tokens (bg-canvas/elevated/muted/inverse/primary-fill, text-fg-primary/
@@ -101,7 +104,7 @@
 @font-face {
   font-family: "Inter";
   font-style: normal;
-  font-weight: 300 700;
+  font-weight: 100 900;
   font-display: swap;
   src: url("/assets/fonts/inter-latin-wght.woff2") format("woff2");
   unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
@@ -117,7 +120,7 @@
 @font-face {
   font-family: "JetBrains Mono";
   font-style: normal;
-  font-weight: 400 500;
+  font-weight: 400 800;
   font-display: swap;
   src: url("/assets/fonts/jetbrains-mono-latin-wght.woff2") format("woff2");
   unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
@@ -301,26 +304,31 @@
   --color-state-success-bg: var(--state-success-bg);
   --color-state-success-border: var(--state-success-border);
   --color-state-success-solid: var(--state-success-solid);
+  --color-state-success-on-solid: var(--state-success-on-solid);
   --color-state-warning: var(--state-warning);
   --color-state-warning-bg: var(--state-warning-bg);
   --color-state-warning-border: var(--state-warning-border);
   --color-state-warning-solid: var(--state-warning-solid);
+  --color-state-warning-on-solid: var(--state-warning-on-solid);
   --color-state-error: var(--state-error);
   --color-state-error-bg: var(--state-error-bg);
   --color-state-error-border: var(--state-error-border);
   --color-state-error-solid: var(--state-error-solid);
+  --color-state-error-on-solid: var(--state-error-on-solid);
   --color-state-info: var(--state-info);
   --color-state-info-bg: var(--state-info-bg);
   --color-state-info-border: var(--state-info-border);
   --color-state-info-solid: var(--state-info-solid);
+  --color-state-info-on-solid: var(--state-info-on-solid);
   --color-focus-ring: var(--focus-ring);
 
   /* Typography scale — semantic sizes (Tailwind v4 --text-* tokens).
      Generates utilities: text-display-xl/lg/md, text-h1/h2/h3,
-     text-body, text-small, text-meta.
+     text-body, text-small, text-meta, text-caption.
      2026-09-15 UI Evolution: aligned to spec — 64/52/40/32/24/20/16/14/12 px.
-     Prior: 72/56/40/32/24/18/15/13/11 px (tighter data-dense; kept as fallback
-     in component overrides where GIS density demands it). */
+     2026-12-27: added --text-caption (10px / 0.625rem) as the minimum compact
+     GIS badge, kbd, and metadata floor below text-meta (12px); sub-10px text is
+     disallowed in non-exempt UI files by verify-ui-ux-static-tokens.mjs. */
   --text-display-xl: 4rem;
   --text-display-xl--line-height: 1.05;
   --text-display-xl--letter-spacing: -0.02em;
@@ -343,6 +351,8 @@
   --text-small--line-height: 1.5;
   --text-meta: 0.75rem;
   --text-meta--line-height: 1.45;
+  --text-caption: 0.625rem;
+  --text-caption--line-height: 1.4;
 
   /* Spacing scale — consistent rhythm (Tailwind v4 --spacing-* tokens).
      Generates utilities: gap-workspace-xs/sm/md/lg/xl/2xl/3xl/4xl.
@@ -378,16 +388,18 @@
   --shadow-elevation-3: var(--elevation-3);
 
   /* Canvas Z-Index tokens — structured spatial hierarchy
-     Generates utilities: z-canvas, z-status, z-controls, z-tool-strip, z-dock, z-drawer, z-modal, z-toast
+     Generates utilities: z-canvas, z-status, z-controls, z-banner, z-tool-strip, z-dock, z-drawer, z-tooltip, z-modal, z-toast
      plus legacy aliases (z-overlays, z-rail, z-dialog) for complete backward compatibility. */
   --z-canvas: 0;
   --z-status: 10;
   --z-overlays: 10;
   --z-controls: 20;
+  --z-banner: 20;
   --z-tool-strip: 30;
   --z-rail: 30;
   --z-dock: 40;
   --z-drawer: 50;
+  --z-tooltip: 60;
   --z-dialog: 100;
   --z-modal: 100;
   --z-toast: 200;
@@ -408,6 +420,9 @@
 @utility z-controls {
   z-index: var(--z-controls);
 }
+@utility z-banner {
+  z-index: var(--z-banner);
+}
 @utility z-tool-strip {
   z-index: var(--z-tool-strip);
 }
@@ -419,6 +434,9 @@
 }
 @utility z-drawer {
   z-index: var(--z-drawer);
+}
+@utility z-tooltip {
+  z-index: var(--z-tooltip);
 }
 @utility z-dialog {
   z-index: var(--z-dialog);
@@ -494,18 +512,22 @@
   --state-success-bg: #f0fdf4;
   --state-success-border: #bbf7d0;
   --state-success-solid: #15803d;
+  --state-success-on-solid: #FFFFFF;
   --state-warning: #9b5e07;
   --state-warning-bg: #fffbeb;
   --state-warning-border: #fde68a;
   --state-warning-solid: #9b5e07;
+  --state-warning-on-solid: #FFFFFF;
   --state-error: #b91c1c;
   --state-error-bg: #fef2f2;
   --state-error-border: #fecaca;
   --state-error-solid: #b91c1c;
+  --state-error-on-solid: #FFFFFF;
   --state-info: #0369a1;
   --state-info-bg: #f0f9ff;
   --state-info-border: #bae6fd;
   --state-info-solid: #0369a1;
+  --state-info-on-solid: #FFFFFF;
   --focus-ring: #006699;
 
   /* Inline prose link tokens (WCAG 2.2 SC 1.4.1 / Technique G183 + SC 1.4.3).
@@ -711,18 +733,22 @@
   --state-success-bg: rgba(134, 239, 172, 0.12);
   --state-success-border: rgba(134, 239, 172, 0.28);
   --state-success-solid: #15803d;
+  --state-success-on-solid: #FFFFFF;
   --state-warning: #fde68a;
   --state-warning-bg: rgba(253, 230, 138, 0.12);
   --state-warning-border: rgba(253, 230, 138, 0.28);
   --state-warning-solid: #9b5e07;
+  --state-warning-on-solid: #FFFFFF;
   --state-error: #fca5a5;
   --state-error-bg: rgba(252, 165, 165, 0.12);
   --state-error-border: rgba(252, 165, 165, 0.28);
   --state-error-solid: #b91c1c;
+  --state-error-on-solid: #FFFFFF;
   --state-info: #7dd3fc;
   --state-info-bg: rgba(125, 211, 252, 0.12);
   --state-info-border: rgba(125, 211, 252, 0.28);
   --state-info-solid: #0369a1;
+  --state-info-on-solid: #FFFFFF;
   --focus-ring: #38bdf8;
 
   /* Inline prose link tokens (dark mode — WCAG 2.2 SC 1.4.1 / G183 + SC 1.4.3).
@@ -948,22 +974,30 @@ body {
      surface-900 #0F172A, #0b1427, #1d1e26), so semantic state text tokens must
      use the verified dark-background AA values (>=4.5:1) rather than the
      light-card literals (#15803d / #9b5e07) which dropped to 3.15-3.66:1. */
+  --state-success-on-solid: #FFFFFF;
+  --state-warning-on-solid: #FFFFFF;
+  --state-error-on-solid: #FFFFFF;
+  --state-info-on-solid: #FFFFFF;
   --color-state-success: #86efac;
   --color-state-success-bg: rgba(134, 239, 172, 0.12);
   --color-state-success-border: rgba(134, 239, 172, 0.28);
   --color-state-success-solid: #15803d;
+  --color-state-success-on-solid: #FFFFFF;
   --color-state-warning: #fde68a;
   --color-state-warning-bg: rgba(253, 230, 138, 0.12);
   --color-state-warning-border: rgba(253, 230, 138, 0.28);
   --color-state-warning-solid: #9b5e07;
+  --color-state-warning-on-solid: #FFFFFF;
   --color-state-error: #fca5a5;
   --color-state-error-bg: rgba(252, 165, 165, 0.12);
   --color-state-error-border: rgba(252, 165, 165, 0.28);
   --color-state-error-solid: #b91c1c;
+  --color-state-error-on-solid: #FFFFFF;
   --color-state-info: #7dd3fc;
   --color-state-info-bg: rgba(125, 211, 252, 0.12);
   --color-state-info-border: rgba(125, 211, 252, 0.28);
   --color-state-info-solid: #0369a1;
+  --color-state-info-on-solid: #FFFFFF;
   --color-focus-ring: #38bdf8;
   /* Inline prose link tokens (.public-editorial dark shell — WCAG 2.2 SC 1.4.1 / G183 + SC 1.4.3).
      #0689cc clears >=3.0:1 against surface-200 prose (#E2E8F0 -> 3.12:1) and fg-primary

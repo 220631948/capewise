@@ -60,6 +60,7 @@
  */
 
 import React, { useState, useMemo, useEffect } from 'react';
+import { Badge } from '@/components/ui/Badge';
 import { Table, TableHead } from '@/components/ui/Table';
 import { ErfRecord } from '@/types/spatial';
 import { formatZar } from '@/utils/formatters';
@@ -70,7 +71,6 @@ import {
   exportUdzPdf,
   type UdzScenarioPin,
 } from '@/services/proformaExportService';
-import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { useToast } from '@/components/ui/useToast';
 import {
@@ -349,7 +349,8 @@ export const UdzTaxSimulatorStudio: React.FC<UdzTaxSimulatorStudioProps> = ({
               <div className="flex items-center gap-2 flex-wrap">
                 <Badge
                   variant={eligibility.isEligible ? 'success' : 'warning'}
-                  className="rounded px-2 py-0.5 font-bold uppercase tracking-wider"
+                  emphasis="solid"
+                  className="font-bold uppercase tracking-wider px-2 py-0.5 rounded"
                 >
                   {eligibility.isEligible ? 'Eligible for Section 13quat' : 'Outside UDZ Boundary'}
                 </Badge>
@@ -831,7 +832,7 @@ export const UdzTaxSimulatorStudio: React.FC<UdzTaxSimulatorStudioProps> = ({
                   <td className="py-2 px-4 font-semibold text-fg-primary flex items-center gap-1.5">
                     Year {row.year}
                     {row.year === 1 && (
-                      <span className="text-[9px] bg-primary-100 dark:bg-primary-900 text-primary-800 dark:text-primary-200 px-1 py-0.2 rounded font-bold">
+                      <span className="text-caption bg-primary-100 dark:bg-primary-900 text-primary-800 dark:text-primary-200 px-1 py-0.2 rounded font-bold">
                         Initial
                       </span>
                     )}
@@ -963,7 +964,7 @@ export const UdzTaxSimulatorStudio: React.FC<UdzTaxSimulatorStudioProps> = ({
                   {req.description}
                 </p>
                 {req.mandatoryForClaim && (
-                  <span className="inline-block mt-2 text-[9px] font-bold uppercase text-state-warning">
+                  <span className="inline-block mt-2 text-caption font-bold uppercase text-state-warning">
                     * Mandatory for annual tax submission
                   </span>
                 )}

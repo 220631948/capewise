@@ -523,7 +523,7 @@ export const TenantSwitcher: React.FC<TenantSwitcherProps> = ({ isCollapsed = fa
             >
               {memberships.length > 0 && (
                 <>
-                  <div className="p-2 border-b border-surface-200 dark:border-surface-300 flex items-center gap-1.5 text-[9px] text-state-success font-bold tracking-wider uppercase font-mono">
+                  <div className="p-2 border-b border-surface-200 dark:border-surface-300 flex items-center gap-1.5 text-caption text-state-success font-bold tracking-wider uppercase font-mono">
                     <UserCheck className="w-3.5 h-3.5" aria-hidden="true" />
                     Your Workspaces
                   </div>
@@ -568,7 +568,7 @@ export const TenantSwitcher: React.FC<TenantSwitcherProps> = ({ isCollapsed = fa
 
               {isSuperAdmin && platformOnlyWorkspaces.length > 0 && (
                 <>
-                  <div className="p-2 border-b border-surface-200 dark:border-surface-300 flex items-center gap-1.5 text-[9px] text-state-error font-bold tracking-wider uppercase font-mono mt-1">
+                  <div className="p-2 border-b border-surface-200 dark:border-surface-300 flex items-center gap-1.5 text-caption text-state-error font-bold tracking-wider uppercase font-mono mt-1">
                     <Shield className="w-3.5 h-3.5" aria-hidden="true" />
                     Platform Directory
                   </div>

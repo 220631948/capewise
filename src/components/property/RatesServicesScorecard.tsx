@@ -20,21 +20,24 @@
  *   the service layer and presentation in the scorecard.
  *
  * KEY ELEMENTS:
- *   - RatesServicesScorecard component (props: className, onOpenRatesCalculator)
+ *   - RatesServicesScorecard component (props: className, onOpenRatesCalculator, optional standalone parcel/isLoading/error)
  *   - computation useMemo: computeValuationMatrix + computeCoctRates
  *
  * DEPENDENCIES:
  *   - SpatialComputationService, computeCoctRates (../../services/SpatialComputationService)
  *   - ANNEXURE6_FIXED_UTILITIES_VERIFIED (@/config/complianceFlags)
- *   - useSiteReport (@/hooks/useSiteReport), react-router (Link), lucide-react, cn
+ *   - useOptionalParcelDetail (@/contexts/ParcelDetailContext), react-router (Link), lucide-react, cn
  *
  * DATA FLOW:
  *   Input:
- *     parcel from useSiteReport; selectedYear state
+ *     parcel, isLoading, error from ParcelDetailContext (or optional standalone props); selectedYear state
  *   Output:
  *     FY2026/27 monthly rates and gated fixed-utility tiles (ZAR/month)
  *
  * CHANGE NOTES:
+ *   - 2026-12-27: Migrated from useSiteReport() to ParcelDetailContext (with optional
+ *     standalone prop overrides), added active parcel ERF/suburb identification in the
+ *     header, and added explicit fail-closed error and insufficient-valuation states.
  *   - 2026-11-11 (Slice 1A): Integrated computeCoctRates() FY2026/27 post-SAPOA
  *     rates and ANNEXURE6_FIXED_UTILITIES_VERIFIED gating; collapsed duplicate
  *     FILE: header blocks.
@@ -56,28 +59,54 @@ import {
   ShieldAlert,
   Loader2,
   CalendarCheck,
-  Calculator
+  Calculator,
+  AlertTriangle
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { formatZar } from '@/utils/formatters';
-import { useSiteReport } from '@/hooks/useSiteReport';
+import {
+  buildRatesCalculatorPath,
+  inferRatesCategoryFromZoning,
+} from '@/utils/ratesCalculatorUrl';
+import {
+  useOptionalParcelDetail,
+  type ParcelDetailRecord,
+} from '@/contexts/ParcelDetailContext';
 import { ANNEXURE6_FIXED_UTILITIES_VERIFIED } from '@/config/complianceFlags';
 import {
   SpatialComputationService,
   computeCoctRates,
 } from '../../services/SpatialComputationService';
 
-interface RatesServicesScorecardProps {
+export interface RatesServicesScorecardProps {
   className?: string;
   onOpenRatesCalculator?: () => void;
+  /** Optional standalone overrides when mounted outside ParcelDetailProvider */
+  parcel?: ParcelDetailRecord | null;
+  isLoading?: boolean;
+  error?: string | null;
 }
 
 export const RatesServicesScorecard: React.FC<RatesServicesScorecardProps> = ({
   className,
   onOpenRatesCalculator,
+  parcel: propParcel,
+  isLoading: propIsLoading,
+  error: propError,
 }) => {
-  const { parcel, isLoading } = useSiteReport();
+  const detailContext = useOptionalParcelDetail();
+  const parcel = propParcel !== undefined ? propParcel : (detailContext?.parcel ?? null);
+  const isLoading = propIsLoading !== undefined ? propIsLoading : (detailContext?.isLoading ?? false);
+  const error = propError !== undefined ? propError : (detailContext?.error ?? null);
   const [selectedYear, setSelectedYear] = useState<string>('2026');
+
+  const erfLabel = parcel?.erfNumber ? `ERF ${parcel.erfNumber}` : null;
+  const suburbLabel =
+    parcel?.allotmentArea || parcel?.suburb || parcel?.properties?.Town_name || null;
+  const parcelContextLabel = [erfLabel, suburbLabel].filter(Boolean).join(' · ');
+  const inferredRatesCategory = parcel?.zoning
+    ? inferRatesCategoryFromZoning(parcel.zoning)
+    : null;
 
   // Compute statutory CoCT rates without synthetic valuation fallbacks
   const computation = useMemo(() => {
@@ -114,6 +143,15 @@ export const RatesServicesScorecard: React.FC<RatesServicesScorecardProps> = ({
 
   const pendingPdfOptions = { fallback: 'Pending PDF' } as const;
 
+  const ratesFallbackPath = buildRatesCalculatorPath({
+    val: computation?.valuationVal ?? null,
+    cat: computation
+      ? inferRatesCategoryFromZoning(parcel?.zoning)
+      : inferredRatesCategory,
+    erf: parcel?.erfNumber ?? null,
+    suburb: typeof suburbLabel === 'string' ? suburbLabel : null,
+  });
+
   if (isLoading) {
     return (
       <div className={cn("space-y-4", className)}>
@@ -138,11 +176,58 @@ export const RatesServicesScorecard: React.FC<RatesServicesScorecardProps> = ({
     );
   }
 
+  if (error) {
+    return (
+      <div
+        role="alert"
+        className={cn(
+          'p-6 border border-state-error-border bg-surface-900/70 rounded-2xl text-center text-surface-300 max-w-lg mx-auto space-y-3',
+          className
+        )}
+      >
+        <AlertTriangle className="w-6 h-6 text-state-error mx-auto" aria-hidden="true" />
+        <p className="text-xs font-semibold text-surface-100">Rates Scorecard Unavailable</p>
+        <p className="text-[11px] text-surface-400">{error}</p>
+        {onOpenRatesCalculator ? (
+          <button
+            type="button"
+            onClick={onOpenRatesCalculator}
+            className="inline-flex items-center gap-1.5 min-h-[44px] px-4 py-2 rounded-lg bg-primary-600 hover:bg-primary-700 text-surface-50 text-xs font-semibold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+          >
+            <Calculator className="w-3.5 h-3.5" aria-hidden />
+            <span>Open Rates Calculator</span>
+          </button>
+        ) : (
+          <Link
+            to={ratesFallbackPath}
+            className="inline-flex items-center gap-1.5 min-h-[44px] px-4 py-2 rounded-lg bg-primary-600 hover:bg-primary-700 text-surface-50 text-xs font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+          >
+            <Calculator className="w-3.5 h-3.5" aria-hidden />
+            <span>Open Rates Calculator</span>
+          </Link>
+        )}
+      </div>
+    );
+  }
+
   if (!parcel || !computation) {
     return (
-      <div className="p-6 border border-surface-800 bg-surface-900/60 rounded-2xl text-center text-surface-300 max-w-lg mx-auto space-y-3">
-        <Receipt className="w-6 h-6 text-surface-400 mx-auto" />
+      <div
+        className={cn(
+          'p-6 border border-surface-800 bg-surface-900/60 rounded-2xl text-center text-surface-300 max-w-lg mx-auto space-y-3',
+          className
+        )}
+      >
+        <Receipt className="w-6 h-6 text-surface-400 mx-auto" aria-hidden="true" />
         <p className="text-xs font-semibold">Insufficient Verified Valuation for Rates Scorecard</p>
+        {parcelContextLabel && (
+          <p
+            data-testid="rates-scorecard-parcel-id"
+            className="text-[11px] font-mono font-semibold text-primary-300"
+          >
+            {parcelContextLabel}
+          </p>
+        )}
         <p className="text-[11px] text-surface-400">
           Select a parcel with a verified GV2025 municipal value or model a custom valuation in the Rates Calculator.
         </p>
@@ -157,7 +242,7 @@ export const RatesServicesScorecard: React.FC<RatesServicesScorecardProps> = ({
           </button>
         ) : (
           <Link
-            to="/rates"
+            to={ratesFallbackPath}
             className="inline-flex items-center gap-1.5 min-h-[44px] px-4 py-2 rounded-lg bg-primary-600 hover:bg-primary-700 text-surface-50 text-xs font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
           >
             <Calculator className="w-3.5 h-3.5" aria-hidden />
@@ -236,8 +321,20 @@ export const RatesServicesScorecard: React.FC<RatesServicesScorecardProps> = ({
             <CalendarCheck className="w-3.5 h-3.5" />
           </div>
           <div className="text-left">
-            <h4 className="text-[11px] font-bold uppercase text-surface-300 tracking-wide">CoCT Statutory Tariffs</h4>
-            <p className="text-[9px] text-surface-500">Tariffs shift dynamically on July 1st annually</p>
+            <div className="flex items-center gap-2 flex-wrap">
+              <h4 className="text-[11px] font-bold uppercase text-surface-300 tracking-wide">
+                CoCT Statutory Tariffs
+              </h4>
+              {parcelContextLabel && (
+                <span
+                  data-testid="rates-scorecard-parcel-id"
+                  className="text-[10px] font-mono font-semibold px-2 py-0.5 rounded-full border border-primary-700/60 bg-primary-950/50 text-primary-300"
+                >
+                  {parcelContextLabel}
+                </span>
+              )}
+            </div>
+            <p className="text-caption text-surface-500">Tariffs shift dynamically on July 1st annually</p>
           </div>
         </div>
         
@@ -247,7 +344,7 @@ export const RatesServicesScorecard: React.FC<RatesServicesScorecardProps> = ({
               key={yr}
               onClick={() => setSelectedYear(yr)}
               className={cn(
-                "min-h-6 flex-1 sm:flex-initial px-2.5 py-0.5 text-[9px] font-bold uppercase tracking-wider rounded transition-all cursor-pointer",
+                "min-h-6 flex-1 sm:flex-initial px-2.5 py-0.5 text-caption font-bold uppercase tracking-wider rounded transition-all cursor-pointer",
                 selectedYear === yr
                   ? "bg-primary-500 text-surface-900 font-bold shadow-sm"
                   : "text-surface-400 hover:text-surface-200 hover:bg-surface-800/40"
@@ -276,14 +373,14 @@ export const RatesServicesScorecard: React.FC<RatesServicesScorecardProps> = ({
                 <Icon className={cn("w-4 h-4 shrink-0", item.color)} />
               </div>
               
-              <div className="mt-5 space-y-1 select-none">
+              <div className="mt-5 space-y-1">
                 <span className="text-xl md:text-2xl font-mono font-black tracking-tight text-surface-100 block">
                   {formatZar(item.value, pendingPdfOptions)}
                   {item.value !== null && (
                     <span className="text-xs font-normal text-surface-500 font-sans"> /mo</span>
                   )}
                 </span>
-                <span className="text-[8px] font-mono text-surface-500 block truncate" title={item.formula}>
+                <span className="text-caption font-mono text-surface-500 block truncate" title={item.formula}>
                   {item.formula}
                 </span>
               </div>
@@ -294,13 +391,13 @@ export const RatesServicesScorecard: React.FC<RatesServicesScorecardProps> = ({
 
       {/* Aggregate valuation band summary matrix info card */}
       <div className="bg-surface-900/80 border border-surface-800 rounded-2xl p-4 flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-4">
-        <div className="space-y-1.5 flex-1 select-none">
+        <div className="space-y-1.5 flex-1">
           <div className="flex items-center gap-2 flex-wrap">
             <span className="text-xs font-bold text-surface-100 flex items-center gap-1.5">
               <Receipt className="w-4 h-4 text-primary-400" />
               {selectedYear === '2026' ? 'FY2026/27 Post-SAPOA Uniform Tariff' : ratesMatrix.band.name}
             </span>
-            <span className="text-[9px] font-black px-2 py-0.5 rounded-full border border-primary-700 bg-primary-950/50 text-primary-300 uppercase tracking-wider font-mono">
+            <span className="text-caption font-black px-2 py-0.5 rounded-full border border-primary-700 bg-primary-950/50 text-primary-300 uppercase tracking-wider font-mono">
               {selectedYear === '2026' ? 'Uniform Rate' : `Tier: ${ratesMatrix.band.tier}`}
             </span>
           </div>
@@ -315,7 +412,7 @@ export const RatesServicesScorecard: React.FC<RatesServicesScorecardProps> = ({
         {/* Aggregated Bill Card */}
         <div className="bg-surface-900/30 border border-surface-800 p-3.5 rounded-xl flex items-center justify-between lg:justify-end gap-4 w-full lg:w-auto shrink-0 flex-wrap">
           <div className="text-left lg:text-right font-mono">
-            <span className="text-[8px] text-surface-500 uppercase tracking-widest font-bold">
+            <span className="text-caption text-surface-500 uppercase tracking-widest font-bold">
               {utilitiesVerified ? 'Aggregate Monthly Bill' : 'Rates Only (Utilities Pending PDF)'}
             </span>
             <span className="block text-lg font-black text-primary-400 mt-0.5">
@@ -335,7 +432,7 @@ export const RatesServicesScorecard: React.FC<RatesServicesScorecardProps> = ({
             </button>
           ) : (
             <Link
-              to="/rates"
+              to={ratesFallbackPath}
               className="px-3 py-2 min-h-[44px] bg-primary-600 hover:bg-primary-700 text-surface-50 rounded-lg text-[10px] flex items-center gap-1.5 font-bold shrink-0"
             >
               <Calculator className="w-3.5 h-3.5" aria-hidden />
@@ -356,7 +453,7 @@ export const RatesServicesScorecard: React.FC<RatesServicesScorecardProps> = ({
       </div>
 
       {/* South Africa POPIA Privacy Shield */}
-      <div className="p-3 bg-surface-900/30 border border-surface-900 rounded-xl flex items-start gap-2.5 text-[9px] text-surface-500 leading-normal select-none">
+      <div className="p-3 bg-surface-900/30 border border-surface-900 rounded-xl flex items-start gap-2.5 text-caption text-surface-500 leading-normal">
         <ShieldAlert className="w-4 h-4 text-surface-600 shrink-0 mt-0.5" />
         <p className="text-justify leading-relaxed">
           <strong>POPIA Safeguard & Disclaimer:</strong> Personal ownership structures are fully scrubbed in alignment with Section 18 of the South African Protection of Personal Information Act. Rates estimates are strictly advisory, computed on typical municipal tariff schedules for standard utility footprints in CCT. Consumption variables may affect billing.

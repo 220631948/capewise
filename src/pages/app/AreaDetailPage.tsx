@@ -4,14 +4,15 @@
  * PURPOSE:
  *   Detailed multi-tab analysis view for a planning area/precinct in Cape
  *   Town. Aggregates overview, planning & policy, market signals,
- *   environmental, infrastructure, project, and provenance information for
- *   one area identifier from the URL.
+ *   environmental analysis, infrastructure & services, projects & activity,
+ *   and provenance information for one area identifier from the URL.
  *
  * RESPONSIBILITIES:
- *   - Render area-specific tabbed analysis content
- *   - Support adding/removing the area to the compare tray
- *   - Open bookmark dialog for the area
- *   - Show data status banner and provenance card
+ *   - Render live-backed area analysis tabs
+ *   - Hydrate suburb roll statistics from GET /api/suburbs with error recovery
+ *   - Support adding/removing the hydrated area to the compare tray
+ *   - Open bookmark and project-linking dialogs for the area
+ *   - Show data status, error/retry, or not-found banners and provenance card
  *
  * ARCHITECTURE ROLE:
  *   Route-level page under /app/areas/:areaId; consumes compare state and
@@ -48,11 +49,11 @@
  *     wired the header "Link to Project" button to LinkToProjectDialog.
  *   - 2026-12-21: Added useAppTitleOverride to refine document.title with the
  *     formatted area name derived from the areaId route parameter.
- *   - Area identifier is used directly as display title (hyphens to spaces)
- *   - TRACK R10: explicit DEMO shell banner with justification; compare/bookmark/map CTAs remain live (copy-only)
  *
  * AI AGENT NOTES:
- *   - Data shown is largely placeholder/static until live area sources are connected
+ *   - Preserve normalizeAreaSlug, matchSuburbForAreaId, and getLinkedAreaProjects
+ *     exports for unit test compatibility.
+ *   - Never persist raw GeoJSON geometry polygons inside CompareItem.data.
  * ============================================================
  */
 import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
@@ -573,15 +574,14 @@ export const AreaDetailPage = () => {
                 }}
               />
           </TabsContent>
-
           <TabsContent value="market" className="mt-0 bg-surface-50 rounded-lg border border-surface-200 p-6 space-y-6 shadow-sm">
                {matchedSuburb ? (
                  <div className="space-y-6">
                    <div className="flex flex-wrap items-center justify-between gap-2">
-                     <h3 className="text-lg font-semibold text-surface-900 flex items-center gap-2">
+                     <h2 className="text-lg font-semibold text-surface-900 flex items-center gap-2">
                        <Activity className="w-5 h-5 text-primary-600" />
                        Valuation Roll Market Signals
-                     </h3>
+                     </h2>
                      <span className="text-xs font-mono px-2 py-0.5 rounded bg-surface-100 text-surface-700 border border-surface-200">
                        {matchedSuburb.provenanceBadge}
                      </span>
@@ -610,7 +610,7 @@ export const AreaDetailPage = () => {
                ) : (
                  <div className="flex flex-col items-center py-12 text-center">
                    <Activity className="w-12 h-12 text-surface-300 mb-4" />
-                   <h3 className="text-lg font-semibold text-surface-900">Market Signals</h3>
+                   <h2 className="text-lg font-semibold text-surface-900">Market Signals</h2>
                    <p className="text-surface-500 max-w-md">
                      <strong>No market source connected yet.</strong> Metrics for listing activity, transfer trends, and val summaries will be configured once verified integrations exist.
                    </p>
@@ -633,7 +633,6 @@ export const AreaDetailPage = () => {
                 }}
               />
           </TabsContent>
-
           <TabsContent value="projects" className="mt-0 bg-surface-50 rounded-lg border border-surface-200 p-6 space-y-6 shadow-sm">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div>
