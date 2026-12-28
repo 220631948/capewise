@@ -18,6 +18,7 @@ import {
   MockPaymentProvider,
   PayFastPaymentProvider,
   StripePaymentProvider,
+  appendStripeSessionIdTemplate,
   buildPaymentGatewayService,
   doesEntitlementTokenMatchRequest,
   doesProfileCover,
@@ -804,6 +805,53 @@ describe('PBI-039: Commercial Payment Gateway & Entitlement Service', () => {
       assert.equal(isValidOrderLookupToken('pf_ord_1234'), false);
       assert.equal(isValidOrderLookupToken('pf_ord_' + 'g'.repeat(32)), false);
       assert.equal(isValidOrderLookupToken(''), false);
+    });
+
+    test('26. StripePaymentProvider.createSession appends literal session_id={CHECKOUT_SESSION_ID} to success_url', async () => {
+      assert.equal(
+        appendStripeSessionIdTemplate('https://capewise.co.za/commercial/success'),
+        'https://capewise.co.za/commercial/success?session_id={CHECKOUT_SESSION_ID}'
+      );
+      assert.equal(
+        appendStripeSessionIdTemplate('https://capewise.co.za/commercial/success?erf=1042'),
+        'https://capewise.co.za/commercial/success?erf=1042&session_id={CHECKOUT_SESSION_ID}'
+      );
+      assert.equal(
+        appendStripeSessionIdTemplate('https://capewise.co.za/commercial/success?session_id={CHECKOUT_SESSION_ID}'),
+        'https://capewise.co.za/commercial/success?session_id={CHECKOUT_SESSION_ID}'
+      );
+
+      const originalFetch = globalThis.fetch;
+      let capturedBody = '';
+      globalThis.fetch = (async (_input: any, init?: any) => {
+        capturedBody = String(init?.body || '');
+        return new Response(
+          JSON.stringify({ id: 'cs_test_1234567890abcdef', url: 'https://checkout.stripe.com/c/pay/cs_test_123' }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }) as typeof fetch;
+
+      try {
+        const stripe = new StripePaymentProvider({ secretKey: 'sk_test_dummy' });
+        const session = await stripe.createSession({
+          amountZar: 199,
+          reference: 'ord_stripe_1',
+          buyerEmail: 'buyer@example.com',
+          itemName: 'CapeWise Factual Snapshot',
+          returnUrl: 'https://capewise.co.za/commercial/success',
+          cancelUrl: 'https://capewise.co.za/commercial/cancel',
+        });
+
+        assert.equal(session.sessionId, 'cs_test_1234567890abcdef');
+        const params = new URLSearchParams(capturedBody);
+        assert.equal(
+          params.get('success_url'),
+          'https://capewise.co.za/commercial/success?session_id={CHECKOUT_SESSION_ID}'
+        );
+        assert.equal(params.get('cancel_url'), 'https://capewise.co.za/commercial/cancel');
+      } finally {
+        globalThis.fetch = originalFetch;
+      }
     });
   });
 });

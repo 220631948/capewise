@@ -169,6 +169,9 @@ const CommercialSuccessPage = lazy(() =>
 const CommercialCancelPage = lazy(() =>
   import('@/pages/CommercialCancelPage').then(m => ({ default: m.CommercialCancelPage }))
 );
+const BillingReturnPage = lazy(() =>
+  import('@/pages/BillingReturnPage').then(m => ({ default: m.BillingReturnPage }))
+);
 const ReportRecoveryPage = lazy(() =>
   import('@/pages/ReportRecoveryPage').then(m => ({ default: m.ReportRecoveryPage }))
 );
@@ -385,6 +388,9 @@ export default function App() {
               <SeoHeroRouteGate />
               <Suspense fallback={<LoadingFallback />}>
                 <Routes>
+                  {/* Lightweight popup payment return bridge (zero MapLibre/layout overhead) */}
+                  <Route path="/billing/return" element={<BillingReturnPage />} />
+
                   {/* Public Routes */}
                   <Route element={<PublicLayout />}>
                     <Route path="/" element={<LandingPage />} />

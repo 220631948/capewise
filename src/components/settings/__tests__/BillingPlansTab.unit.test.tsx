@@ -13,7 +13,12 @@ import assert from 'node:assert/strict';
 import React, { act } from 'react';
 import { JSDOM } from 'jsdom';
 import { auth } from '@/lib/firebase';
-import { BillingPlansTab, type BillingPlansTabProps } from '@/components/settings/BillingPlansTab';
+import {
+  BILLING_RETURN_MAX_POLL_ATTEMPTS,
+  BILLING_RETURN_POLL_INTERVAL_MS,
+  BillingPlansTab,
+  type BillingPlansTabProps,
+} from '@/components/settings/BillingPlansTab';
 import { listPublicPlans } from '@/services/billing/planCatalog';
 
 async function withBillingTabDom(
@@ -329,5 +334,250 @@ describe('BillingPlansTab UI states', () => {
         }
       }
     );
+  });
+
+  it('polls /api/billing/subscription on a bounded schedule when billingReturnStatus is success and stops once settled', async () => {
+    let subCalls = 0;
+    let settledCallbackCount = 0;
+
+    const mockFetch: typeof fetch = async (input: any) => {
+      const url = String(input);
+      if (url.includes('/api/billing/subscription')) {
+        subCalls += 1;
+        const settled = subCalls >= 3;
+        return new Response(
+          JSON.stringify({
+            subscription: {
+              tenantId: 'tenant-1',
+              planId: settled ? 'pro' : 'free',
+              status: 'active',
+              currentPeriodStart: '2026-12-01T00:00:00.000Z',
+              currentPeriodEnd: settled ? '2027-01-01T00:00:00.000Z' : null,
+              exportQuota: settled ? 50 : 2,
+              exportsUsed: 0,
+              maxUsers: settled ? 5 : 2,
+              monthlyPriceZar: settled ? 299 : 0,
+              cancelAtPeriodEnd: false,
+            },
+            seatUsage: { currentUsers: 1, maxUsers: settled ? 5 : 2 },
+            plans: listPublicPlans(),
+            pspConfigured: true,
+          }),
+          { status: 200 }
+        );
+      }
+      if (url.includes('/api/billing/invoices')) {
+        return new Response(JSON.stringify({ invoices: [] }), { status: 200 });
+      }
+      return new Response('{}', { status: 404 });
+    };
+
+    let nextTimerId = 1;
+    let recordedDelay: number | null = null;
+    const intervals = new Map<number, () => void>();
+
+    await auth.authStateReady();
+    const dom = new JSDOM('<!doctype html><html><body><div id="app"></div></body></html>', {
+      url: 'http://localhost/app/settings?tab=billing&billing=success',
+    });
+
+    const g = globalThis as Record<string, unknown>;
+    const prevWindow = g.window;
+    const prevDocument = g.document;
+    const prevFetch = g.fetch;
+    const prevUser = auth.currentUser;
+    const prevAct = g.IS_REACT_ACT_ENVIRONMENT;
+
+    (dom.window as unknown as Record<string, unknown>).setInterval = (cb: () => void, delay?: number) => {
+      const id = nextTimerId++;
+      recordedDelay = delay ?? null;
+      intervals.set(id, cb);
+      return id;
+    };
+    (dom.window as unknown as Record<string, unknown>).clearInterval = (id: number) => {
+      intervals.delete(id);
+    };
+
+    g.window = dom.window;
+    g.document = dom.window.document;
+    g.fetch = mockFetch;
+    g.IS_REACT_ACT_ENVIRONMENT = true;
+    (auth as any).currentUser = {
+      uid: 'user-1',
+      email: 'admin@firm.co.za',
+      getIdToken: async () => 'mock-id-token',
+    };
+
+    const { createRoot } = await import('react-dom/client');
+    const container = dom.window.document.getElementById('app')!;
+    const root = createRoot(container);
+
+    try {
+      await act(async () => {
+        root.render(
+          React.createElement(BillingPlansTab, {
+            tenantId: 'tenant-1',
+            tenantName: 'Alpha',
+            canManageBilling: true,
+            billingReturnStatus: 'success',
+            onSubscriptionChanged: () => {
+              settledCallbackCount += 1;
+            },
+          })
+        );
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+
+      assert.equal(subCalls, 1, 'initial mount must fetch subscription once');
+      assert.equal(intervals.size, 1, 'billingReturnStatus=success must schedule background polling');
+      assert.equal(recordedDelay, BILLING_RETURN_POLL_INTERVAL_MS);
+
+      // Tick 1: still free
+      for (const cb of Array.from(intervals.values())) {
+        await act(async () => {
+          cb();
+          await Promise.resolve();
+          await Promise.resolve();
+        });
+      }
+      assert.equal(subCalls, 2);
+      assert.equal(intervals.size, 1, 'polling must continue while still on free plan');
+
+      // Tick 2: settled to pro
+      for (const cb of Array.from(intervals.values())) {
+        await act(async () => {
+          cb();
+          await Promise.resolve();
+          await Promise.resolve();
+        });
+      }
+      assert.equal(subCalls, 3);
+      assert.equal(intervals.size, 0, 'polling must stop once subscription settles');
+      assert.equal(settledCallbackCount, 1, 'onSubscriptionChanged must fire when settled');
+      assert.match(container.textContent || '', /Payment confirmed via PayFast/);
+    } finally {
+      await act(async () => {
+        root.unmount();
+      });
+      g.fetch = prevFetch;
+      (auth as any).currentUser = prevUser;
+      g.window = prevWindow;
+      g.document = prevDocument;
+      g.IS_REACT_ACT_ENVIRONMENT = prevAct;
+      dom.window.close();
+    }
+  });
+
+  it('stops background polling after BILLING_RETURN_MAX_POLL_ATTEMPTS if subscription stays unsettled', async () => {
+    let subCalls = 0;
+    const mockFetch: typeof fetch = async (input: any) => {
+      const url = String(input);
+      if (url.includes('/api/billing/subscription')) {
+        subCalls += 1;
+        return new Response(
+          JSON.stringify({
+            subscription: {
+              tenantId: 'tenant-1',
+              planId: 'free',
+              status: 'active',
+              currentPeriodStart: null,
+              currentPeriodEnd: null,
+              exportQuota: 2,
+              exportsUsed: 0,
+              maxUsers: 2,
+              monthlyPriceZar: 0,
+              cancelAtPeriodEnd: false,
+            },
+            seatUsage: { currentUsers: 1, maxUsers: 2 },
+            plans: listPublicPlans(),
+            pspConfigured: true,
+          }),
+          { status: 200 }
+        );
+      }
+      if (url.includes('/api/billing/invoices')) {
+        return new Response(JSON.stringify({ invoices: [] }), { status: 200 });
+      }
+      return new Response('{}', { status: 404 });
+    };
+
+    let nextTimerId = 1;
+    const intervals = new Map<number, () => void>();
+
+    await auth.authStateReady();
+    const dom = new JSDOM('<!doctype html><html><body><div id="app"></div></body></html>', {
+      url: 'http://localhost/app/settings?tab=billing&billing=success',
+    });
+
+    const g = globalThis as Record<string, unknown>;
+    const prevWindow = g.window;
+    const prevDocument = g.document;
+    const prevFetch = g.fetch;
+    const prevUser = auth.currentUser;
+    const prevAct = g.IS_REACT_ACT_ENVIRONMENT;
+
+    (dom.window as unknown as Record<string, unknown>).setInterval = (cb: () => void) => {
+      const id = nextTimerId++;
+      intervals.set(id, cb);
+      return id;
+    };
+    (dom.window as unknown as Record<string, unknown>).clearInterval = (id: number) => {
+      intervals.delete(id);
+    };
+
+    g.window = dom.window;
+    g.document = dom.window.document;
+    g.fetch = mockFetch;
+    g.IS_REACT_ACT_ENVIRONMENT = true;
+    (auth as any).currentUser = {
+      uid: 'user-1',
+      email: 'admin@firm.co.za',
+      getIdToken: async () => 'mock-id-token',
+    };
+
+    const { createRoot } = await import('react-dom/client');
+    const container = dom.window.document.getElementById('app')!;
+    const root = createRoot(container);
+
+    try {
+      await act(async () => {
+        root.render(
+          React.createElement(BillingPlansTab, {
+            tenantId: 'tenant-1',
+            tenantName: 'Alpha',
+            canManageBilling: true,
+            billingReturnStatus: 'success',
+          })
+        );
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+
+      assert.equal(intervals.size, 1);
+      for (let i = 0; i < BILLING_RETURN_MAX_POLL_ATTEMPTS; i += 1) {
+        for (const cb of Array.from(intervals.values())) {
+          await act(async () => {
+            cb();
+            await Promise.resolve();
+            await Promise.resolve();
+          });
+        }
+      }
+
+      assert.equal(subCalls, 1 + BILLING_RETURN_MAX_POLL_ATTEMPTS);
+      assert.equal(intervals.size, 0, 'polling must stop at BILLING_RETURN_MAX_POLL_ATTEMPTS');
+      assert.match(container.textContent || '', /Automatic checks paused/);
+    } finally {
+      await act(async () => {
+        root.unmount();
+      });
+      g.fetch = prevFetch;
+      (auth as any).currentUser = prevUser;
+      g.window = prevWindow;
+      g.document = prevDocument;
+      g.IS_REACT_ACT_ENVIRONMENT = prevAct;
+      dom.window.close();
+    }
   });
 });

@@ -42,7 +42,7 @@
  * ============================================================
  */
 
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   CreditCard,
   Check,
@@ -74,6 +74,9 @@ import {
 } from '@/services/billing/planCatalog';
 import type { PlanTier } from '@/services/billing/types';
 import { formatZar } from '@/utils/formatters';
+
+export const BILLING_RETURN_POLL_INTERVAL_MS = 3000;
+export const BILLING_RETURN_MAX_POLL_ATTEMPTS = 20;
 
 const BILLING_ZAR_OPTIONS = {
   spaceAfterSymbol: false,
@@ -183,6 +186,13 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
   const [canceling, setCanceling] = useState(false);
   const [resuming, setResuming] = useState(false);
   const [showCancelConfirm, setShowCancelConfirm] = useState(false);
+  const [returnPollState, setReturnPollState] = useState<'idle' | 'polling' | 'settled' | 'timed_out'>('idle');
+  const initialSubscriptionRef = useRef<SubscriptionSnapshot | null>(null);
+  const onSubscriptionChangedRef = useRef(onSubscriptionChanged);
+
+  useEffect(() => {
+    onSubscriptionChangedRef.current = onSubscriptionChanged;
+  }, [onSubscriptionChanged]);
 
   const resolveAuthHeaders = useCallback(async () => {
     if (getIdTokenOverride) {
@@ -241,6 +251,9 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
       }
 
       if (subPayload.subscription) {
+        if (!initialSubscriptionRef.current) {
+          initialSubscriptionRef.current = subPayload.subscription;
+        }
         setSubscription(subPayload.subscription);
       }
       if (subPayload.seatUsage) {
@@ -273,6 +286,100 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
   useEffect(() => {
     loadBillingData();
   }, [loadBillingData]);
+
+  // Bounded background polling after ?billing=success return until subscription settles
+  useEffect(() => {
+    if (billingReturnStatus !== 'success' || !canManageBilling || !tenantId) {
+      setReturnPollState('idle');
+      return;
+    }
+
+    let cancelled = false;
+    let attempts = 0;
+    let inFlight = false;
+    let settled = false;
+    let timerId: number | null = null;
+
+    const stopPolling = () => {
+      if (timerId !== null && typeof window !== 'undefined') {
+        window.clearInterval(timerId);
+        timerId = null;
+      }
+    };
+
+    const isSubscriptionSettled = (nextSub: SubscriptionSnapshot): boolean => {
+      const baseline = initialSubscriptionRef.current;
+      if (nextSub.status === 'active' && nextSub.planId !== 'free') {
+        if (!baseline) return true;
+        if (baseline.planId === 'free' || baseline.status !== 'active') return true;
+        if (
+          nextSub.planId !== baseline.planId ||
+          nextSub.updatedAt !== baseline.updatedAt ||
+          nextSub.currentPeriodEnd !== baseline.currentPeriodEnd
+        ) {
+          return true;
+        }
+        return true;
+      }
+      return false;
+    };
+
+    setReturnPollState('polling');
+
+    const pollOnce = async () => {
+      if (cancelled || settled || inFlight) return;
+      inFlight = true;
+      attempts += 1;
+
+      try {
+        const headers = await resolveAuthHeaders();
+        const subRes = await fetch('/api/billing/subscription', { headers });
+        const subPayload = await subRes.json().catch(() => ({}));
+        if (cancelled) return;
+
+        if (subRes.ok && subPayload.subscription) {
+          const nextSub = subPayload.subscription as SubscriptionSnapshot;
+          setSubscription(nextSub);
+          if (subPayload.seatUsage) {
+            setSeatUsage(subPayload.seatUsage);
+          }
+          if (Array.isArray(subPayload.plans) && subPayload.plans.length > 0) {
+            setPlans(subPayload.plans);
+          }
+          if (typeof subPayload.pspConfigured === 'boolean') {
+            setPspConfigured(subPayload.pspConfigured);
+          }
+
+          if (isSubscriptionSettled(nextSub)) {
+            settled = true;
+            stopPolling();
+            setReturnPollState('settled');
+            void loadInvoices(headers);
+            onSubscriptionChangedRef.current?.();
+            return;
+          }
+        }
+      } catch {
+        // Transient polling failures continue until the bounded attempt cap
+      } finally {
+        inFlight = false;
+      }
+
+      if (!cancelled && !settled && attempts >= BILLING_RETURN_MAX_POLL_ATTEMPTS) {
+        stopPolling();
+        setReturnPollState('timed_out');
+      }
+    };
+
+    timerId = window.setInterval(() => {
+      void pollOnce();
+    }, BILLING_RETURN_POLL_INTERVAL_MS);
+
+    return () => {
+      cancelled = true;
+      stopPolling();
+    };
+  }, [billingReturnStatus, canManageBilling, tenantId, resolveAuthHeaders, loadInvoices]);
 
   const handleConfirmPlanChange = async () => {
     if (!pendingPlanChange) return;
@@ -501,10 +608,21 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
 
       {/* PayFast return banners */}
       {canManageBilling && billingReturnStatus === 'success' && (
-        <div className="p-4 rounded-xl bg-state-success-bg border border-state-success-border text-state-success flex items-center gap-3 text-xs font-medium">
-          <Check className="w-4 h-4 text-state-success shrink-0" />
+        <div
+          className="p-4 rounded-xl bg-state-success-bg border border-state-success-border text-state-success flex items-center gap-3 text-xs font-medium"
+          data-testid="billing-return-success-banner"
+        >
+          {returnPollState === 'polling' ? (
+            <RefreshCw className="w-4 h-4 text-state-success shrink-0 animate-spin" aria-hidden="true" />
+          ) : (
+            <Check className="w-4 h-4 text-state-success shrink-0" aria-hidden="true" />
+          )}
           <span>
-            Payment submitted via PayFast. Your subscription tier, seat limit, and monthly export quota update automatically once the ITN confirmation settles.
+            {returnPollState === 'settled'
+              ? 'Payment confirmed via PayFast. Your subscription tier, seat limit, and monthly export quota are now active.'
+              : returnPollState === 'timed_out'
+                ? 'Payment submitted via PayFast. Automatic checks paused while waiting for confirmation — click Refresh to check again.'
+                : 'Payment submitted via PayFast. Checking automatically for confirmation so your subscription tier, seat limit, and monthly export quota update once settled.'}
           </span>
         </div>
       )}

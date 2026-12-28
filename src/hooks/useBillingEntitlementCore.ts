@@ -50,6 +50,14 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { auth } from '@/lib/firebase';
 import { resolveApiUrl } from '@/utils/apiConfig';
+import {
+  BILLING_SAME_TAB_RETURN_PARAM,
+  buildPopupBridgeReturnUrl,
+  buildSameTabRelativeReturnPath,
+  buildSameTabReturnUrl,
+  isBillingPopupReturnMessage,
+  shouldUseSameTabCheckout,
+} from '@/utils/billingPopupBridge';
 
 export interface BillingCheckoutUrls {
   returnUrl: string;
@@ -70,6 +78,7 @@ export interface UseBillingEntitlementCoreOptions {
   popupName: string;
   unauthenticatedError: string;
   logTag: string;
+  navigateToUrl?: (url: string) => void;
 }
 
 export type EntitlementSource = 'per_parcel_token' | 'subscription';
@@ -92,6 +101,9 @@ export interface BillingEntitlementState {
 
 const DEFAULT_RETURN_URL = 'https://capewise.co.za/app/map';
 
+export const CHECKOUT_POLL_INTERVAL_MS = 2000;
+export const CHECKOUT_POLL_MAX_ATTEMPTS = 30;
+
 export function useBillingEntitlementCore({
   requestKey,
   hasRequiredKeys,
@@ -101,6 +113,7 @@ export function useBillingEntitlementCore({
   popupName,
   unauthenticatedError,
   logTag,
+  navigateToUrl,
 }: UseBillingEntitlementCoreOptions): BillingEntitlementState {
   const [isEntitled, setIsEntitled] = useState(false);
   const [entitlementSource, setEntitlementSource] = useState<EntitlementSource | null>(null);
@@ -114,8 +127,9 @@ export function useBillingEntitlementCore({
   const [isCheckingOut, setIsCheckingOut] = useState(false);
   const [checkoutError, setCheckoutError] = useState<string | null>(null);
 
-  const pollIntervalRef = useRef<NodeJS.Timeout | null>(null);
+  const pollIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const popupRef = useRef<Window | null>(null);
+  const messageListenerRef = useRef<((event: MessageEvent) => void) | null>(null);
   // Monotonic id for the latest status request. A response that arrives after a
   // newer request started (parcel/profile/feature switch, unmount) must not write state.
   const statusRequestIdRef = useRef(0);
@@ -131,14 +145,22 @@ export function useBillingEntitlementCore({
     }
   }, []);
 
+  const clearMessageListener = useCallback(() => {
+    if (messageListenerRef.current && typeof window !== 'undefined') {
+      window.removeEventListener('message', messageListenerRef.current);
+      messageListenerRef.current = null;
+    }
+  }, []);
+
   useEffect(() => {
     return () => {
       clearPolling();
+      clearMessageListener();
       if (popupRef.current && !popupRef.current.closed) {
         popupRef.current.close();
       }
     };
-  }, [clearPolling]);
+  }, [clearPolling, clearMessageListener]);
 
   // Check entitlement status on server
   const checkStatus = useCallback(async (): Promise<boolean> => {
@@ -248,10 +270,43 @@ export function useBillingEntitlementCore({
     activeKeyRef.current = requestKey;
   });
 
-  // Query on mount or when key inputs change
+  // Query on mount or when key inputs change; resume bounded polling after same-tab checkout return
   useEffect(() => {
-    checkStatus();
-  }, [checkStatus]);
+    let cancelled = false;
+
+    const runInitialAndResume = async () => {
+      const initiallyEntitled = await checkStatus();
+      if (cancelled || initiallyEntitled || !hasRequiredKeys || typeof window === 'undefined') {
+        return;
+      }
+
+      const returnParam = new URLSearchParams(window.location.search).get(BILLING_SAME_TAB_RETURN_PARAM);
+      if (returnParam !== 'success') {
+        return;
+      }
+
+      let attempts = 0;
+      clearPolling();
+      pollIntervalRef.current = setInterval(async () => {
+        if (cancelled) {
+          clearPolling();
+          return;
+        }
+        attempts += 1;
+        const entitled = await checkStatus();
+        if (entitled || attempts >= CHECKOUT_POLL_MAX_ATTEMPTS) {
+          clearPolling();
+        }
+      }, CHECKOUT_POLL_INTERVAL_MS);
+    };
+
+    void runInitialAndResume();
+
+    return () => {
+      cancelled = true;
+      clearPolling();
+    };
+  }, [checkStatus, hasRequiredKeys, clearPolling]);
 
   // Start checkout flow
   const startCheckout = useCallback(async (): Promise<boolean> => {
@@ -266,7 +321,38 @@ export function useBillingEntitlementCore({
     }
 
     try {
-      const currentHref = typeof window !== 'undefined' ? window.location.href : DEFAULT_RETURN_URL;
+      const hasWindow = typeof window !== 'undefined';
+      const currentHref = hasWindow ? window.location.href : DEFAULT_RETURN_URL;
+      const useSameTab = hasWindow ? shouldUseSameTabCheckout(window) : false;
+
+      let returnUrl: string;
+      let cancelUrl: string;
+      if (!hasWindow || useSameTab) {
+        returnUrl = buildSameTabReturnUrl(currentHref, 'success');
+        cancelUrl = buildSameTabReturnUrl(currentHref, 'cancelled');
+      } else {
+        const nextSuccessPath = buildSameTabRelativeReturnPath(
+          window.location.pathname,
+          window.location.search,
+          window.location.hash,
+          'success'
+        );
+        const nextCancelPath = buildSameTabRelativeReturnPath(
+          window.location.pathname,
+          window.location.search,
+          window.location.hash,
+          'cancelled'
+        );
+        returnUrl = buildPopupBridgeReturnUrl(window.location.origin, 'success', {
+          requestKey,
+          nextPath: nextSuccessPath,
+        });
+        cancelUrl = buildPopupBridgeReturnUrl(window.location.origin, 'cancelled', {
+          requestKey,
+          nextPath: nextCancelPath,
+        });
+      }
+
       const url = resolveApiUrl('/api/billing/create-checkout-session');
       const resp = await fetch(url, {
         method: 'POST',
@@ -276,8 +362,8 @@ export function useBillingEntitlementCore({
         },
         body: JSON.stringify(
           buildCheckoutPayload({
-            returnUrl: currentHref,
-            cancelUrl: currentHref,
+            returnUrl,
+            cancelUrl,
           })
         ),
       });
@@ -319,42 +405,103 @@ export function useBillingEntitlementCore({
         return true;
       }
 
-      // Live provider: open payment popup window
+      const redirectSameTab = (checkoutUrl: string): false => {
+        clearPolling();
+        clearMessageListener();
+        popupRef.current = null;
+        setIsCheckingOut(false);
+        if (navigateToUrl) {
+          navigateToUrl(checkoutUrl);
+        } else {
+          window.location.assign(checkoutUrl);
+        }
+        return false;
+      };
+
+      // Mobile viewports / user agents fall back immediately to same-tab checkout
+      if (useSameTab) {
+        return redirectSameTab(session.checkoutUrl);
+      }
+
+      // Live desktop provider: open payment popup window
       const popup = window.open(
         session.checkoutUrl,
         popupName,
         'width=650,height=750,menubar=no,toolbar=no,location=no,status=no'
       );
+
+      // Blocked popup: fall back immediately to same-tab checkout instead of stalling
+      if (!popup || popup.closed) {
+        return redirectSameTab(session.checkoutUrl);
+      }
+
       popupRef.current = popup;
 
-      // Start polling for payment completion
+      // Listen for verified same-origin bridge messages while retaining bounded polling backup
       return new Promise<boolean>((resolve) => {
+        let settled = false;
+        let receivedSuccessReturn = false;
         let attempts = 0;
-        const maxAttempts = 30; // 30 * 2s = 60s
 
-        clearPolling();
-        pollIntervalRef.current = setInterval(async () => {
-          attempts++;
-          const entitled = await checkStatus();
+        const finish = (result: boolean, closePopup = false) => {
+          if (settled) return;
+          settled = true;
+          clearPolling();
+          clearMessageListener();
+          if (closePopup && popupRef.current && !popupRef.current.closed) {
+            popupRef.current.close();
+          }
+          setIsCheckingOut(false);
+          resolve(result);
+        };
 
-          if (entitled) {
-            clearPolling();
-            if (popupRef.current && !popupRef.current.closed) {
-              popupRef.current.close();
-            }
-            setIsCheckingOut(false);
-            resolve(true);
+        const handleReturnMessage = (event: MessageEvent) => {
+          if (event.origin !== window.location.origin) return;
+          if (!isBillingPopupReturnMessage(event.data)) return;
+          if (event.data.requestKey && event.data.requestKey !== requestKey) return;
+
+          if (event.data.status === 'cancelled') {
+            finish(false, true);
             return;
           }
 
-          if (attempts >= maxAttempts || (popupRef.current && popupRef.current.closed)) {
+          receivedSuccessReturn = true;
+          void checkStatus().then((entitled) => {
+            if (entitled) {
+              finish(true, true);
+            }
+          });
+        };
+
+        clearMessageListener();
+        messageListenerRef.current = handleReturnMessage;
+        window.addEventListener('message', handleReturnMessage);
+
+        clearPolling();
+        pollIntervalRef.current = setInterval(async () => {
+          if (settled) {
             clearPolling();
-            setIsCheckingOut(false);
+            return;
+          }
+          attempts += 1;
+          const entitled = await checkStatus();
+
+          if (entitled) {
+            finish(true, true);
+            return;
+          }
+
+          const popupClosedWithoutSuccess =
+            !receivedSuccessReturn && Boolean(popupRef.current && popupRef.current.closed);
+
+          if (attempts >= CHECKOUT_POLL_MAX_ATTEMPTS || popupClosedWithoutSuccess) {
+            clearPolling();
+            clearMessageListener();
             // One final check in case popup just closed after payment
             const finalCheck = await checkStatus();
-            resolve(finalCheck);
+            finish(finalCheck, false);
           }
-        }, 2000);
+        }, CHECKOUT_POLL_INTERVAL_MS);
       });
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Checkout failed';
@@ -363,12 +510,15 @@ export function useBillingEntitlementCore({
       return false;
     }
   }, [
+    requestKey,
     buildCheckoutPayload,
     buildMockCompletePayload,
     popupName,
     unauthenticatedError,
+    navigateToUrl,
     checkStatus,
     clearPolling,
+    clearMessageListener,
   ]);
 
   return {

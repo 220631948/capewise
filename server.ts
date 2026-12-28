@@ -403,6 +403,10 @@ import {
   resolveOptionalCheckoutRedirectUrl,
   validateCheckoutRedirectUrl,
 } from './src/server/http/checkoutUrls.ts';
+import {
+  normalizeTerminalWebhookStatus,
+  persistTerminalCommercialWebhookStatus,
+} from './src/server/commercial/commercialWebhookStatus.ts';
 
 // Modular @turf imports (tree-shaken): same v7 functions the @turf/turf barrel
 // re-exports, used server-side for spatial buffer/intersection/distance APIs.
@@ -7375,6 +7379,36 @@ async function startServer() {
       const signatureValid = await gateway.verifyWebhookSignature(headers, rawBody);
       if (!signatureValid) {
         return res.status(401).json({ error: 'Invalid webhook signature', code: 'INVALID_WEBHOOK_SIGNATURE' });
+      }
+
+      const terminalStatus = normalizeTerminalWebhookStatus(normalizedStatus);
+      if (terminalStatus) {
+        const db = getDb();
+        if (!db) {
+          return res.status(503).json({ error: 'Seal ledger is unreachable', code: 'SEAL_STORE_UNAVAILABLE' });
+        }
+
+        const terminalResult = await persistTerminalCommercialWebhookStatus(db, {
+          pspReference,
+          sessionId,
+          status: terminalStatus,
+          amountZar,
+          buyerEmail,
+          erfNumber,
+          suburb,
+          profile,
+          sg26,
+        });
+
+        return res.status(200).json({
+          success: true,
+          alreadyProcessed: terminalResult.alreadySettled,
+          status: terminalResult.status,
+          message: terminalResult.alreadySettled
+            ? 'Settled transaction is immutable'
+            : `Payment ${terminalStatus.toLowerCase()} status recorded`,
+          orderId: terminalResult.orderId,
+        });
       }
 
       if (normalizedStatus !== 'COMPLETE') {

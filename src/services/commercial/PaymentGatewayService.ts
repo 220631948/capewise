@@ -685,6 +685,17 @@ export class PayFastPaymentProvider implements IPaymentProvider {
  * incoming webhook events. Requires STRIPE_SECRET_KEY for checkout sessions and STRIPE_WEBHOOK_SECRET
  * for webhook verification; otherwise webhook verification fails closed.
  */
+export function appendStripeSessionIdTemplate(returnUrl: string): string {
+  if (returnUrl.includes('{CHECKOUT_SESSION_ID}')) {
+    return returnUrl;
+  }
+  const hashIndex = returnUrl.indexOf('#');
+  const base = hashIndex >= 0 ? returnUrl.slice(0, hashIndex) : returnUrl;
+  const hash = hashIndex >= 0 ? returnUrl.slice(hashIndex) : '';
+  const separator = base.endsWith('?') || base.endsWith('&') ? '' : base.includes('?') ? '&' : '?';
+  return `${base}${separator}session_id={CHECKOUT_SESSION_ID}${hash}`;
+}
+
 export class StripePaymentProvider implements IPaymentProvider {
   name = 'stripe';
 
@@ -703,6 +714,7 @@ export class StripePaymentProvider implements IPaymentProvider {
     returnUrl: string;
     cancelUrl: string;
   }): Promise<{ sessionId: string; checkoutUrl: string }> {
+    const successUrl = appendStripeSessionIdTemplate(params.returnUrl);
     const response = await fetch('https://api.stripe.com/v1/checkout/sessions', {
       method: 'POST',
       headers: {
@@ -716,7 +728,7 @@ export class StripePaymentProvider implements IPaymentProvider {
         'line_items[0][price_data][unit_amount]': Math.round(params.amountZar * 100).toString(),
         'line_items[0][quantity]': '1',
         mode: 'payment',
-        success_url: params.returnUrl,
+        success_url: successUrl,
         cancel_url: params.cancelUrl,
         metadata: JSON.stringify({ reference: params.reference, buyer_email: params.buyerEmail }),
       }),
