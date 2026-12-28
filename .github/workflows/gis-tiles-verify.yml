@@ -1,0 +1,148 @@
+# ============================================================
+# FILE: .github/workflows/gis-tiles-verify.yml
+# PURPOSE:
+#   Dedicated GIS CI workflow that installs/caches tippecanoe (>= 2.0),
+#   packs a committed Cape Town parcel GeoJSON fixture through
+#   scripts/tiles/build-coct-pmtiles.ts, verifies the produced zoom 8-15
+#   PMTiles archive with real verifyPmtilesArchive and npm run smoke:pmtiles
+#   over a local HTTP Range server, and supports manual staged-archive
+#   validation via workflow_dispatch without logging SAS credentials.
+#
+# RESPONSIBILITIES:
+#   - Run GIS unit tests (pmtiles-smoke-test, smoke-test-deployment, pbi051)
+#   - Build/cache tippecanoe >= 2.0 on ubuntu-latest (never blocking ci.yml)
+#   - Pack fixtures/gis/coct-cadastre-sample.geojson via build-coct-pmtiles.ts
+#   - Verify Range serving and SAS redaction with npm run smoke:pmtiles
+#   - Optionally validate a staged archive via secrets.PMTILES_STAGED_SAS_URL
+#
+# ARCHITECTURE ROLE:
+#   Path-filtered pull_request + workflow_dispatch GIS verification pipeline.
+#   Intentionally separate from .github/workflows/ci.yml and local npm run gates
+#   so tippecanoe is never a blocking dependency on unrelated PRs.
+#
+# KEY ELEMENTS:
+#   - jobs.gis-tiles-verify
+#   - actions/cache for compiled tippecanoe v2.79.0
+#   - scripts/tiles/verify-gis-pipeline.ts
+#
+# DEPENDENCIES:
+#   - actions/checkout (40-char SHA, persist-credentials: false)
+#   - ./.github/actions/setup-node-npm
+#   - actions/cache (40-char SHA)
+#   - felt/tippecanoe v2.79.0
+#
+# DATA FLOW:
+#   Input:  PR touching GIS/tile paths or manual workflow_dispatch
+#   Output: Pass/fail check run for real Tippecanoe + PMTiles Range verification
+#
+# CHANGE NOTES:
+#   - 2026-12-28: Created for end-to-end GIS PMTiles & Tippecanoe verification
+#     ahead of HEL-48 production gate evaluation.
+#
+# AI AGENT NOTES:
+#   - Keep permissions strictly at `contents: read`.
+#   - Pin all external actions to 40-char commit SHAs to pass zizmor.
+#   - Never pass SAS URLs via workflow_dispatch inputs (use secrets only).
+# ============================================================
+
+name: GIS Tiles & Tippecanoe Verification
+
+on:
+  pull_request:
+    branches: [ master ]
+    paths:
+      - 'scripts/tiles/**'
+      - 'scripts/pmtiles-smoke-test.ts'
+      - 'scripts/pmtiles-smoke-test.test.ts'
+      - 'scripts/smoke-test-deployment.ts'
+      - 'scripts/smoke-test-deployment.test.ts'
+      - 'src/services/tiles/**'
+      - 'fixtures/gis/**'
+      - '.github/workflows/gis-tiles-verify.yml'
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'Verification mode (fixture-only builds local fixture; staged-archive also probes secrets.PMTILES_STAGED_SAS_URL)'
+        required: true
+        default: 'fixture-only'
+        type: choice
+        options:
+          - fixture-only
+          - staged-archive
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  gis-tiles-verify:
+    name: GIS PMTiles & Tippecanoe Verification
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js and install
+        uses: ./.github/actions/setup-node-npm
+
+      - name: Cache Tippecanoe binary (v2.79.0)
+        id: cache-tippecanoe
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ~/.local/tippecanoe
+          key: tippecanoe-${{ runner.os }}-2.79.0
+
+      - name: Install Tippecanoe >= 2.0 from source (cache miss)
+        if: steps.cache-tippecanoe.outputs.cache-hit != 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          TIPPECANOE_TAG="2.79.0"
+          TIPPECANOE_SHA="68ab8dcc229f95b8b25877697d5e8d66783af503"
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends build-essential libsqlite3-dev zlib1g-dev
+          BUILD_DIR="$(mktemp -d /tmp/tippecanoe-build.XXXXXX)"
+          trap 'rm -rf "$BUILD_DIR"' EXIT
+          git clone --depth 1 --branch "${TIPPECANOE_TAG}" https://github.com/felt/tippecanoe.git "${BUILD_DIR}"
+          ACTUAL_SHA="$(git -C "${BUILD_DIR}" rev-parse HEAD)"
+          if [ "${ACTUAL_SHA}" != "${TIPPECANOE_SHA}" ]; then
+            echo "ERROR: tippecanoe commit SHA mismatch: expected ${TIPPECANOE_SHA}, got ${ACTUAL_SHA}" >&2
+            exit 1
+          fi
+          make -C "${BUILD_DIR}" -j"$(nproc)"
+          mkdir -p "${HOME}/.local/tippecanoe"
+          make -C "${BUILD_DIR}" PREFIX="${HOME}/.local/tippecanoe" install
+
+      - name: Add Tippecanoe to PATH and verify version
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "${HOME}/.local/tippecanoe/bin" >> "${GITHUB_PATH}"
+          export PATH="${HOME}/.local/tippecanoe/bin:${PATH}"
+          tippecanoe --version
+
+      - name: Run GIS unit tests (PMTiles smoke, deployment probes, PBI-051)
+        run: npx tsx --test scripts/pmtiles-smoke-test.test.ts scripts/smoke-test-deployment.test.ts scripts/pbi051.pmtiles.test.ts
+
+      - name: Build Cape Town GeoJSON fixture with Tippecanoe and verify via local HTTP Range
+        run: npx tsx scripts/tiles/verify-gis-pipeline.ts
+
+      - name: Verify staged Azure Blob PMTiles archive (workflow_dispatch staged-archive mode)
+        if: github.event_name == 'workflow_dispatch' && inputs.mode == 'staged-archive'
+        shell: bash
+        env:
+          PMTILES_ARCHIVE_URL: ${{ secrets.PMTILES_STAGED_SAS_URL }}
+        run: |
+          set -euo pipefail
+          if [ -z "${PMTILES_ARCHIVE_URL}" ]; then
+            echo "ERROR: PMTILES_STAGED_SAS_URL secret is not configured for staged-archive verification." >&2
+            exit 1
+          fi
+          npm run --silent smoke:pmtiles

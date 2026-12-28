@@ -1,0 +1,129 @@
+{
+  "type": "FeatureCollection",
+  "features": [
+    {
+      "type": "Feature",
+      "properties": {
+        "OBJECTID": 1001,
+        "SG26_CODE": "C0160007000010010000000000",
+        "SL_LAND_PRCL_KEY": 910001,
+        "ADR_NO": 12,
+        "ADR_NO_SFX": null,
+        "STR_NAME": "ADDERLEY",
+        "LU_STR_NAME_TYPE": "STREET",
+        "OFC_SBRB_NAME": "CAPE TOWN CITY CENTRE",
+        "ALT_NAME": null,
+        "WARD_NAME": "Ward 115",
+        "LU_LGL_STS_DSCR": "REGISTERED",
+        "PRTY_NMBR": "1001",
+        "ZONING": "GB7",
+        "SUB_CNCL_NMBR": 16
+      },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [18.4235, -33.9245],
+            [18.4246, -33.9245],
+            [18.4246, -33.9254],
+            [18.4235, -33.9254],
+            [18.4235, -33.9245]
+          ]
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "OBJECTID": 1002,
+        "SG26_CODE": "C0160007000010020000000000",
+        "SL_LAND_PRCL_KEY": 910002,
+        "ADR_NO": 48,
+        "ADR_NO_SFX": null,
+        "STR_NAME": "LONG",
+        "LU_STR_NAME_TYPE": "STREET",
+        "OFC_SBRB_NAME": "CAPE TOWN CITY CENTRE",
+        "ALT_NAME": null,
+        "WARD_NAME": "Ward 115",
+        "LU_LGL_STS_DSCR": "REGISTERED",
+        "PRTY_NMBR": "1002",
+        "ZONING": "GB7",
+        "SUB_CNCL_NMBR": 16
+      },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [18.4192, -33.9228],
+            [18.4204, -33.9228],
+            [18.4204, -33.9237],
+            [18.4192, -33.9237],
+            [18.4192, -33.9228]
+          ]
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "OBJECTID": 1003,
+        "SG26_CODE": "C0160007000010030000000000",
+        "SL_LAND_PRCL_KEY": 910003,
+        "ADR_NO": 15,
+        "ADR_NO_SFX": "A",
+        "STR_NAME": "MAIN",
+        "LU_STR_NAME_TYPE": "ROAD",
+        "OFC_SBRB_NAME": "SEA POINT",
+        "ALT_NAME": null,
+        "WARD_NAME": "Ward 54",
+        "LU_LGL_STS_DSCR": "REGISTERED",
+        "PRTY_NMBR": "1003",
+        "ZONING": "GR4",
+        "SUB_CNCL_NMBR": 16
+      },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [18.3871, -33.9162],
+            [18.3883, -33.9162],
+            [18.3883, -33.9171],
+            [18.3871, -33.9171],
+            [18.3871, -33.9162]
+          ]
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "OBJECTID": 1004,
+        "SG26_CODE": "C0160007000010040000000000",
+        "SL_LAND_PRCL_KEY": 910004,
+        "ADR_NO": 27,
+        "ADR_NO_SFX": null,
+        "STR_NAME": "LOWER MAIN",
+        "LU_STR_NAME_TYPE": "ROAD",
+        "OFC_SBRB_NAME": "OBSERVATORY",
+        "ALT_NAME": null,
+        "WARD_NAME": "Ward 57",
+        "LU_LGL_STS_DSCR": "REGISTERED",
+        "PRTY_NMBR": "1004",
+        "ZONING": "MU2",
+        "SUB_CNCL_NMBR": 16
+      },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [18.4702, -33.9381],
+            [18.4714, -33.9381],
+            [18.4714, -33.9390],
+            [18.4702, -33.9390],
+            [18.4702, -33.9381]
+          ]
+        ]
+      }
+    }
+  ]
+}
