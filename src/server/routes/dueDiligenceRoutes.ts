@@ -444,7 +444,7 @@ export function createDueDiligenceExtractHandler(
 ): RequestHandler {
   const scrubber = deps.scrubMetadata ?? scrubObject;
 
-  return async (req: Request, res: Response) => {
+  return async (req: Request, res: Response, _next: NextFunction) => {
     const nowDate = deps.now ? deps.now() : new Date();
     const nowIso = nowDate.toISOString();
 
@@ -534,7 +534,7 @@ export function createProjectDueDiligenceRunHandler(
 ): RequestHandler {
   const scrubber = deps.scrubMetadata ?? scrubObject;
 
-  return async (req: Request, res: Response) => {
+  return async (req: Request, res: Response, _next: NextFunction) => {
     const nowDate = deps.now ? deps.now() : new Date();
     const nowIso = nowDate.toISOString();
 
@@ -593,6 +593,7 @@ export function createProjectDueDiligenceRunHandler(
     const quotaTenantId = tenantId ?? uid;
     const isSuperAdmin = Boolean(identity.isSuperAdmin);
 
+    let projectTenantId: string | null = tenantId;
     if (db) {
       const access = await verifyProjectAccess(db, projectId, uid, tenantId, isSuperAdmin);
       if (!access.allowed) {
@@ -601,6 +602,7 @@ export function createProjectDueDiligenceRunHandler(
           code: 'FORBIDDEN',
         });
       }
+      projectTenantId = access.projectTenantId;
     }
 
     const quotaGate = await enforceQuotaOrReject(db, quotaTenantId, res, nowDate);
@@ -636,15 +638,50 @@ export function createProjectDueDiligenceRunHandler(
         executedAt: nowIso,
       };
 
+      const sanitizedPayload = sanitizeJsonForFirestore(dossierPayload) as Record<
+        string,
+        unknown
+      >;
+      const targetId =
+        parsedMeta.dossierId ||
+        (deps.generateId ? deps.generateId() : `sd-dd-${crypto.randomUUID().slice(0, 12)}`);
+
+      const docRef = db.collection(COLLECTION_NAME).doc(targetId);
+      const existingSnap = await docRef.get();
+
+      let nextVersion = 1;
+      let createdAt = nowIso;
+      let ownerUid = uid;
+      let recordTenantId = projectTenantId;
+
+      if (existingSnap.exists) {
+        const existing = existingSnap.data() as StatutoryDossierRecord;
+        if (existing.projectId !== projectId) {
+          return res.status(403).json({
+            error: 'Forbidden: Dossier belongs to a different project.',
+            code: 'FORBIDDEN',
+          });
+        }
+        if (!canAccessRecord(existing, uid, tenantId, isSuperAdmin)) {
+          return res.status(403).json({
+            error: 'Forbidden: Cannot overwrite another workspace dossier.',
+            code: 'FORBIDDEN',
+          });
+        }
+        nextVersion =
+          typeof existing.version === 'number' && Number.isFinite(existing.version)
+            ? existing.version + 1
+            : 2;
+        createdAt = existing.createdAt || nowIso;
+        ownerUid = existing.ownerUid || uid;
+        recordTenantId = existing.tenantId ?? projectTenantId;
+      }
+
       let persisted = false;
       let savedDossierId: string | null = null;
       let savedDossierVersion: number | null = null;
 
-      if (parsedMeta.persistDossier && db) {
-        const sanitizedPayload = sanitizeJsonForFirestore(dossierPayload) as Record<
-          string,
-          unknown
-        >;
+      if (parsedMeta.persistDossier) {
         const payloadBytes = Buffer.byteLength(JSON.stringify(sanitizedPayload), 'utf8');
         if (payloadBytes > MAX_PAYLOAD_BYTES) {
           return res.status(413).json({
@@ -659,42 +696,6 @@ export function createProjectDueDiligenceRunHandler(
           suburb: parsedMeta.parcelHint?.suburb || 'Cape Town',
           cadastreSource: 'unavailable' as const,
         };
-
-        const access = await verifyProjectAccess(db, projectId, uid, tenantId, isSuperAdmin);
-        const targetId =
-          parsedMeta.dossierId ||
-          (deps.generateId ? deps.generateId() : `sd-dd-${crypto.randomUUID().slice(0, 12)}`);
-
-        const docRef = db.collection(COLLECTION_NAME).doc(targetId);
-        const existingSnap = await docRef.get();
-
-        let nextVersion = 1;
-        let createdAt = nowIso;
-        let ownerUid = uid;
-        let recordTenantId = access.projectTenantId;
-
-        if (existingSnap.exists) {
-          const existing = existingSnap.data() as StatutoryDossierRecord;
-          if (existing.projectId !== projectId) {
-            return res.status(403).json({
-              error: 'Forbidden: Dossier belongs to a different project.',
-              code: 'FORBIDDEN',
-            });
-          }
-          if (!canAccessRecord(existing, uid, tenantId, isSuperAdmin)) {
-            return res.status(403).json({
-              error: 'Forbidden: Cannot overwrite another workspace dossier.',
-              code: 'FORBIDDEN',
-            });
-          }
-          nextVersion =
-            typeof existing.version === 'number' && Number.isFinite(existing.version)
-              ? existing.version + 1
-              : 2;
-          createdAt = existing.createdAt || nowIso;
-          ownerUid = existing.ownerUid || uid;
-          recordTenantId = existing.tenantId ?? access.projectTenantId;
-        }
 
         const defaultTitle =
           runMode === 'portfolio'

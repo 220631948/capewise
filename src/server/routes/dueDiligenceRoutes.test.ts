@@ -327,4 +327,44 @@ describe('dueDiligenceRoutes security, fallback, and multi-parcel persistence', 
     assert.ok(!serialized.includes('%PDF-'));
     assert.ok(Buffer.byteLength(serialized, 'utf8') < 100_000);
   });
+
+  it('enforces dossier ownership check even when persistDossier is false', async () => {
+    const db = new MockFirestoreDb();
+    db.seed('saved_projects', 'proj-user-a', {
+      ownerUid: 'user-a',
+      tenantId: 'tenant-a',
+    });
+    db.seed('statutory_dossiers', 'dossier-other-tenant', {
+      id: 'dossier-other-tenant',
+      projectId: 'proj-user-a',
+      ownerUid: 'user-b',
+      tenantId: 'tenant-b',
+      dossierType: 'due_diligence',
+      version: 1,
+    });
+
+    const handler = createProjectDueDiligenceRunHandler({
+      getDb: () => db,
+      getAdminApp: () => ({} as any),
+      extractionDeps: { apiKey: '' },
+      cadastreDeps: {
+        fetchImpl: (async () => new Response(JSON.stringify({ features: [] }), { status: 200 })) as any,
+      },
+    });
+
+    const req = makeAuthedMultipartReq({
+      uid: 'user-a',
+      tenantId: 'tenant-a',
+      params: { projectId: 'proj-user-a' },
+      body: {
+        dossierId: 'dossier-other-tenant',
+        persistDossier: 'false',
+      },
+      files: [{ originalname: 'deed.pdf', mimetype: 'application/pdf', buffer: VALID_PDF_BUFFER }],
+    });
+    const mockRes = makeMockRes();
+    await handler(req, mockRes.res, () => {});
+    assert.equal(mockRes.getStatus(), 403);
+    assert.equal(mockRes.getBody().code, 'FORBIDDEN');
+  });
 });

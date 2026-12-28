@@ -104,8 +104,8 @@ export function crossCheckDocumentAgainstCadastre(
   // 1. Erf Number comparison
   const docErfNorm = normalizeErfIdentifier(extracted.erfNumber);
   const cadErfNorm = normalizeErfIdentifier(cadastre.erfNumber);
-  let erfStatus: CrossCheckStatus = 'UNVERIFIED';
-  let erfAdvisory = '';
+  let erfStatus: CrossCheckStatus;
+  let erfAdvisory: string;
 
   if (!docErfNorm || extracted.confidence.erfNumber === 'unreadable') {
     erfStatus = 'UNVERIFIED';
@@ -147,10 +147,10 @@ export function crossCheckDocumentAgainstCadastre(
       ? cadastre.extentSqm
       : null;
 
-  let extentStatus: CrossCheckStatus = 'UNVERIFIED';
+  let extentStatus: CrossCheckStatus;
   let numericDeltaSqm: number | null = null;
   let percentDelta: number | null = null;
-  let extentAdvisory = '';
+  let extentAdvisory: string;
 
   if (docExtent === null || extracted.confidence.registeredExtentSqm === 'unreadable') {
     extentStatus = 'UNVERIFIED';
@@ -190,8 +190,8 @@ export function crossCheckDocumentAgainstCadastre(
   // 3. Zoning Code comparison
   const docZoningNorm = normalizeZoningCode(extracted.zoningCode);
   const cadZoningNorm = normalizeZoningCode(cadastre.zoningCode);
-  let zoningStatus: CrossCheckStatus = 'UNVERIFIED';
-  let zoningAdvisory = '';
+  let zoningStatus: CrossCheckStatus;
+  let zoningAdvisory: string;
 
   if (!docZoningNorm || extracted.confidence.zoningCode === 'unreadable') {
     zoningStatus = 'UNVERIFIED';
@@ -225,8 +225,8 @@ export function crossCheckDocumentAgainstCadastre(
     : [];
   const cadServitudes = cadastre.knownServitudes;
 
-  let servStatus: CrossCheckStatus = 'UNVERIFIED';
-  let servAdvisory = '';
+  let servStatus: CrossCheckStatus;
+  let servAdvisory: string;
 
   if (extracted.confidence.servitudeClauses === 'unreadable') {
     servStatus = 'UNVERIFIED';
