@@ -107,7 +107,7 @@ export const MapSearchZone: React.FC<MapSearchZoneProps> = ({
 
         {isToolActive && (
           <div className="flex items-center gap-2 bg-elevated/85 backdrop-blur-md border border-border-default/70 shadow-xl rounded-xl p-1.5 transition-[top] duration-300 overflow-x-auto sm:overflow-visible scrollbar-none">
-            <div className="flex items-center gap-3 px-2 py-1 animate-in fade-in zoom-in-95 duration-200">
+            <div className="flex items-center gap-3 px-2 py-1 motion-enter-pop">
               <div className="flex items-center gap-2 text-[11px] font-bold tracking-normal text-primary-600 dark:text-primary-400">
                 {activePrimaryTool === "draw" && <PenTool className="w-4 h-4" />}
                 {activePrimaryTool === "measure" && <Ruler className="w-4 h-4" />}
@@ -137,7 +137,7 @@ export const MapSearchZone: React.FC<MapSearchZoneProps> = ({
 
       {/* Spatial Command Bar (AI Natural Language Queries) */}
       {showSpatialBuilder && (
-        <div className="w-full max-w-2xl px-2 animate-in fade-in slide-in-from-top-2 duration-200">
+        <div className="w-full max-w-2xl px-2 motion-enter-down">
           <Suspense fallback={null}>
             <SpatialCommandBar
               onFiltersApplied={onSpatialFiltersApplied}
