@@ -258,6 +258,7 @@ async function runInner() {
       'project_evidence/ev-del': { ownerUid: 'u-su-a', title: 'Evidence Delete' },
       'property_attachments/att-A': { ownerUid: 'u-su-a', name: 'Attachment A' },
       'property_attachments/att-del': { ownerUid: 'u-su-a', name: 'Attachment Delete' },
+      'tile_index_status/erfs': { collection: 'erfs', status: 'complete', bucketZoom: 13 },
     };
     for (const [path, data] of Object.entries(seeds)) {
       await db.doc(path).set(data);
@@ -467,20 +468,35 @@ async function runInner() {
 
   // ═══ SCOPE 6 — hardened nine collections (create/update split, no unscoped owner, super_admin ai_configurations) ═══
   // 1. /erfs/{erfId}
-  await assert('ALLOW', 'erfs/erf-new create in own tenant', 'firestore.rules:426',
-    WRITE('erfs/erf-new', P.SU_A, { tenantId: 'tenant-A', erfNumber: '1002' }, 'create'));
-  await assert('ALLOW', 'erfs/erf-A update in own tenant', 'firestore.rules:427',
-    WRITE('erfs/erf-A', P.SU_A, { tenantId: 'tenant-A', erfNumber: '1001-upd' }, 'update'));
-  await assert('DENY', 'erfs/erf-A cross-tenant update (attempting re-parent to tenant-B)', 'firestore.rules:427',
-    WRITE('erfs/erf-A', P.SU_B, { tenantId: 'tenant-B', erfNumber: 'hijack' }, 'update'));
-  await assert('DENY', 'erfs/erf-A tenant re-parenting by same-tenant member', 'firestore.rules:427',
-    WRITE('erfs/erf-A', P.SU_A, { tenantId: 'tenant-B', erfNumber: 'reparent' }, 'update'));
-  await assert('ALLOW', 'erfs/erf-legacy read of legacy empty-tenantId doc by standard_user', 'firestore.rules:421-425',
+  const VALID_BUCKETS = ['z13/4515/4922'];
+  await assert('ALLOW', 'erfs/erf-new create in own tenant with spatialBuckets', 'firestore.rules:erfs',
+    WRITE('erfs/erf-new', P.SU_A, { tenantId: 'tenant-A', erfNumber: '1002', spatialBuckets: VALID_BUCKETS }, 'create'));
+  await assert('DENY', 'erfs/erf-no-buckets create rejected when spatialBuckets is missing', 'firestore.rules:erfs',
+    WRITE('erfs/erf-no-buckets', P.SU_A, { tenantId: 'tenant-A', erfNumber: '1003' }, 'create'));
+  await assert('DENY', 'erfs/erf-empty-buckets create rejected when spatialBuckets is empty', 'firestore.rules:erfs',
+    WRITE('erfs/erf-empty-buckets', P.SU_A, { tenantId: 'tenant-A', erfNumber: '1004', spatialBuckets: [] }, 'create'));
+  await assert('ALLOW', 'erfs/erf-A update in own tenant with spatialBuckets', 'firestore.rules:erfs',
+    WRITE('erfs/erf-A', P.SU_A, { tenantId: 'tenant-A', erfNumber: '1001-upd', spatialBuckets: VALID_BUCKETS }, 'update'));
+  await assert('DENY', 'erfs/erf-A update rejected when spatialBuckets is missing', 'firestore.rules:erfs',
+    WRITE('erfs/erf-A', P.SU_A, { tenantId: 'tenant-A', erfNumber: '1001-no-buckets' }, 'update'));
+  await assert('DENY', 'erfs/erf-A cross-tenant update (attempting re-parent to tenant-B)', 'firestore.rules:erfs',
+    WRITE('erfs/erf-A', P.SU_B, { tenantId: 'tenant-B', erfNumber: 'hijack', spatialBuckets: VALID_BUCKETS }, 'update'));
+  await assert('DENY', 'erfs/erf-A tenant re-parenting by same-tenant member', 'firestore.rules:erfs',
+    WRITE('erfs/erf-A', P.SU_A, { tenantId: 'tenant-B', erfNumber: 'reparent', spatialBuckets: VALID_BUCKETS }, 'update'));
+  await assert('ALLOW', 'erfs/erf-legacy read of legacy empty-tenantId doc by standard_user', 'firestore.rules:erfs',
     READ('erfs/erf-legacy', P.SU_A));
-  await assert('DENY', 'erfs/erf-legacy update of legacy global doc by non-super-admin', 'firestore.rules:427',
-    WRITE('erfs/erf-legacy', P.SU_A, { tenantId: 'tenant-A', erfNumber: 'hijack' }, 'update'));
-  await assert('ALLOW', 'erfs/erf-legacy update of legacy global doc by super_admin', 'firestore.rules:427',
-    WRITE('erfs/erf-legacy', P.SUPER, { tenantId: '', erfNumber: '9999-curated' }, 'update'));
+  await assert('DENY', 'erfs/erf-legacy update of legacy global doc by non-super-admin', 'firestore.rules:erfs',
+    WRITE('erfs/erf-legacy', P.SU_A, { tenantId: 'tenant-A', erfNumber: 'hijack', spatialBuckets: VALID_BUCKETS }, 'update'));
+  await assert('ALLOW', 'erfs/erf-legacy update of legacy global doc by super_admin with spatialBuckets', 'firestore.rules:erfs',
+    WRITE('erfs/erf-legacy', P.SUPER, { tenantId: '', erfNumber: '9999-curated', spatialBuckets: VALID_BUCKETS }, 'update'));
+
+  // 1b. /tile_index_status/{collectionName} (server Admin SDK only)
+  await assert('DENY', 'tile_index_status/erfs read denied to standard_user', 'firestore.rules:tile_index_status',
+    READ('tile_index_status/erfs', P.SU_A));
+  await assert('DENY', 'tile_index_status/erfs read denied to super_admin', 'firestore.rules:tile_index_status',
+    READ('tile_index_status/erfs', P.SUPER));
+  await assert('DENY', 'tile_index_status/erfs write denied to super_admin', 'firestore.rules:tile_index_status',
+    WRITE('tile_index_status/erfs', P.SUPER, { status: 'complete', bucketZoom: 13 }, 'update'));
 
   // 2. /source_catalog/{sourceId}
   await assert('ALLOW', 'source_catalog/src-new create in own tenant', 'firestore.rules:438',

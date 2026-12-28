@@ -56,6 +56,7 @@ import {
   type BackfillDocSnapshotLike,
   type BackfillFirestoreLike,
 } from '../../../scripts/backfill-spatial-buckets.ts';
+import { TILE_INDEX_STATUS_COLLECTION } from './spatialBucketWriter.ts';
 
 test('lonLatToTileXY maps Cape Town CBD deterministically and rejects Null Island / out-of-range', () => {
   const cbd = lonLatToTileXY(18.4241, -33.9249, SPATIAL_BUCKET_ZOOM);
@@ -174,8 +175,23 @@ test('backfillCollectionSpatialBuckets populates point and multi-bucket polygon 
     ],
   ]);
 
+  const statusHistory: Array<{ collection: string; status: string; bucketZoom?: number }> = [];
+  const statusStore = new Map<string, Record<string, unknown>>();
+
   const mockDb: BackfillFirestoreLike = {
-    collection: () => ({
+    collection: (name: string) => ({
+      doc: (id: string) => ({
+        set: async (data: Record<string, unknown>) => {
+          assert.equal(name, TILE_INDEX_STATUS_COLLECTION);
+          const merged = { ...(statusStore.get(id) ?? {}), ...data };
+          statusStore.set(id, merged);
+          statusHistory.push({
+            collection: id,
+            status: String(data.status ?? ''),
+            bucketZoom: typeof data.bucketZoom === 'number' ? data.bucketZoom : undefined,
+          });
+        },
+      }),
       get: async () => {
         const snapshots: BackfillDocSnapshotLike[] = [...docsStore.entries()].map(([id, data]) => ({
           id,
@@ -204,7 +220,7 @@ test('backfillCollectionSpatialBuckets populates point and multi-bucket polygon 
     },
   };
 
-  // Dry run reports updates without mutating store
+  // Dry run reports updates without mutating store or writing status marker
   const drySummary = await backfillCollectionSpatialBuckets(mockDb, 'property_data', {
     dryRun: true,
     batchSize: 1,
@@ -214,8 +230,9 @@ test('backfillCollectionSpatialBuckets populates point and multi-bucket polygon 
   assert.equal(drySummary.skippedNoGeometry, 1);
   assert.equal(drySummary.batchesCommitted, 0);
   assert.equal(docsStore.get('pt-1')?.spatialBuckets, undefined);
+  assert.equal(statusHistory.length, 0);
 
-  // Live run writes deterministically in batches
+  // Live run writes deterministically in batches and transitions status in_progress -> complete
   const liveSummary = await backfillCollectionSpatialBuckets(mockDb, 'property_data', {
     dryRun: false,
     batchSize: 1,
@@ -224,6 +241,12 @@ test('backfillCollectionSpatialBuckets populates point and multi-bucket polygon 
   assert.equal(liveSummary.updated, 2);
   assert.equal(liveSummary.skippedNoGeometry, 1);
   assert.equal(liveSummary.batchesCommitted, 2);
+  assert.deepEqual(statusHistory, [
+    { collection: 'property_data', status: 'in_progress', bucketZoom: SPATIAL_BUCKET_ZOOM },
+    { collection: 'property_data', status: 'complete', bucketZoom: SPATIAL_BUCKET_ZOOM },
+  ]);
+  assert.equal(statusStore.get('property_data')?.status, 'complete');
+  assert.equal(statusStore.get('property_data')?.bucketZoom, SPATIAL_BUCKET_ZOOM);
 
   const ptBuckets = docsStore.get('pt-1')?.spatialBuckets as string[];
   const polyBuckets = docsStore.get('poly-multi')?.spatialBuckets as string[];
@@ -238,6 +261,48 @@ test('backfillCollectionSpatialBuckets populates point and multi-bucket polygon 
   assert.equal(rerunSummary.skippedUpToDate, 2);
   assert.equal(rerunSummary.skippedNoGeometry, 1);
   assert.equal(rerunSummary.batchesCommitted, 0);
+  assert.equal(statusStore.get('property_data')?.status, 'complete');
+});
+
+test('backfillCollectionSpatialBuckets leaves status as in_progress if a batch commit fails', async () => {
+  const statusStore = new Map<string, Record<string, unknown>>();
+  const failingDb: BackfillFirestoreLike = {
+    collection: (name: string) => ({
+      doc: (id: string) => ({
+        set: async (data: Record<string, unknown>) => {
+          if (name === TILE_INDEX_STATUS_COLLECTION) {
+            statusStore.set(id, { ...(statusStore.get(id) ?? {}), ...data });
+          }
+        },
+      }),
+      get: async () => {
+        const snapshots: BackfillDocSnapshotLike[] = [
+          {
+            id: 'erf-1',
+            ref: { id: 'erf-1' },
+            data: () => ({ tenantId: 'tenant_a', location: { lat: -33.9249, lng: 18.4241 } }),
+          },
+        ];
+        return {
+          docs: snapshots,
+          forEach: (cb) => snapshots.forEach(cb),
+        };
+      },
+    }),
+    batch: () => ({
+      update() {},
+      async commit() {
+        throw new Error('Simulated Firestore batch commit failure');
+      },
+    }),
+  };
+
+  await assert.rejects(
+    () => backfillCollectionSpatialBuckets(failingDb, 'erfs', { dryRun: false, batchSize: 1 }),
+    /Simulated Firestore batch commit failure/
+  );
+  assert.equal(statusStore.get('erfs')?.status, 'in_progress');
+  assert.equal(statusStore.get('erfs')?.bucketZoom, SPATIAL_BUCKET_ZOOM);
 });
 
 test('firestore.indexes.json declares composite (tenantId, spatialBuckets) indexes for property_data and erfs', () => {

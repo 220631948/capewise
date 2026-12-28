@@ -90,7 +90,7 @@ import path from 'path';
 import fs from 'fs';
 import crypto from 'crypto';
 import { resolveSeedPasswords } from '../src/server/functions/seedDatabase';
-import { withSpatialBuckets } from '../src/server/tiles/spatialBuckets.ts';
+import { prepareSpatialBucketWritePayload } from '../src/server/tiles/spatialBucketWriter.ts';
 
 // Force load envs if using dotenv (optional, but good practice for local scripts)
 // import * as dotenv from 'dotenv';
@@ -437,7 +437,7 @@ async function seedDatabase() {
     ];
 
     for (const prop of propertiesToSeed) {
-      const enrichedProp = withSpatialBuckets(prop);
+      const enrichedProp = prepareSpatialBucketWritePayload(prop);
       await db.collection('erfs').doc(prop.id).set(enrichedProp, { merge: true });
       await db.collection('tenants').doc('tenant_companya').collection('properties').doc(prop.id).set(enrichedProp, { merge: true });
     }

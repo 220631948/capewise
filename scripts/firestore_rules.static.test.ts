@@ -281,7 +281,7 @@ test('Firestore Rules: /erfs, /source_catalog, /propertyEnrichment, and /placeCa
     );
     assert.match(
       body,
-      /allow update:\s*if\s+isDocTenantMember\(\)\s*&&\s*isRequestTenantMatch\(\);/,
+      /allow update:\s*if\s+isDocTenantMember\(\)\s*&&\s*isRequestTenantMatch\(\)/,
       `${col.name} update must enforce isDocTenantMember() && isRequestTenantMatch()`
     );
     assert.ok(
@@ -289,6 +289,41 @@ test('Firestore Rules: /erfs, /source_catalog, /propertyEnrichment, and /placeCa
       `${col.name} must not use unscoped isRequestOwnerMatch()`
     );
   }
+});
+
+test('Firestore Rules: /erfs/{erfId} requires hasValidSpatialBuckets() on create/update and /tile_index_status/{collectionName} denies all client access', () => {
+  assert.match(
+    rulesContent,
+    /function\s+hasValidSpatialBuckets\(\)\s*\{[\s\S]*?request\.resource\.data\.spatialBuckets\s+is\s+list[\s\S]*?request\.resource\.data\.spatialBuckets\.size\(\)\s*>\s*0/,
+    'firestore.rules must define hasValidSpatialBuckets() checking for a non-empty list'
+  );
+
+  const erfsMatch = rulesContent.match(/match\s+\/erfs\/\{erfId\}\s*\{([\s\S]*?)\n\s*\}/);
+  assert.ok(erfsMatch, 'match /erfs/{erfId} rule block must exist in firestore.rules');
+  const erfsBody = erfsMatch[1];
+  assert.match(
+    erfsBody,
+    /allow create:\s*if\s+isRequestTenantMatch\(\)\s*&&\s*hasValidSpatialBuckets\(\);/,
+    '/erfs/{erfId} create must require hasValidSpatialBuckets()'
+  );
+  assert.match(
+    erfsBody,
+    /allow update:\s*if\s+isDocTenantMember\(\)\s*&&\s*isRequestTenantMatch\(\)\s*&&\s*hasValidSpatialBuckets\(\);/,
+    '/erfs/{erfId} update must require hasValidSpatialBuckets()'
+  );
+
+  const statusMatch = rulesContent.match(
+    /match\s+\/tile_index_status\/\{collectionName\}\s*\{([\s\S]*?)\n\s*\}/
+  );
+  assert.ok(
+    statusMatch,
+    'match /tile_index_status/{collectionName} rule block must exist in firestore.rules'
+  );
+  assert.match(
+    statusMatch[1],
+    /allow read,\s*write:\s*if\s+false;/,
+    '/tile_index_status/{collectionName} must deny all client reads and writes'
+  );
 });
 
 test('Firestore Rules: /property_notes, /field_observations, and /property_leads remove unscoped owner fallbacks and enforce tenant checks on create/read/update', () => {

@@ -470,6 +470,10 @@ import {
   startTenantOverlayWorker,
 } from './src/backend/tenantOverlayWorker.ts';
 import { createPropertyTileService } from './src/server/tiles/propertyTileService.ts';
+import {
+  createCreateErfHandler,
+  createUpdateErfHandler,
+} from './src/server/routes/erfsRoutes.ts';
 import { PmtilesCadastreService } from './src/services/spatial/pmtilesCadastreService.ts';
 import { CommunityMappingService } from './src/services/planning/CommunityMappingService.ts';
 import { UrbanObservatoryService } from './src/services/planning/UrbanObservatoryService.ts';
@@ -4640,6 +4644,14 @@ async function startServer() {
     res.setHeader('Cache-Control', 'private, max-age=300'); // tenant-scoped, not shared
     return propertiesTileFallbackHandler(req, res, next);
   });
+
+  const erfsRouteDeps = {
+    getDb: () => getDb() as any,
+    getAdminApp: () => adminApp,
+    onMutated: () => propertyTileService.clearCaches(),
+  };
+  app.post('/api/erfs', requireAuth(), createCreateErfHandler(erfsRouteDeps));
+  app.patch('/api/erfs/:erfId', requireAuth(), createUpdateErfHandler(erfsRouteDeps));
 
   // Authoritative Western Cape Provincial Cadastre & Regional Farms GeoJSON (Decision D18)
   let cachedProvincialCadastreGeoJson: unknown = null;

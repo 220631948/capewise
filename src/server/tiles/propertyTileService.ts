@@ -45,9 +45,10 @@
  * CHANGE NOTES:
  *   - Tenant cache keys include `super_admin` as a distinct scope so super-admin
  *     views never pollute or share caches with standard tenant views.
- *   - Unbackfilled-collection detection uses a cached 1-doc probe per
- *     (tenantScope, collection) so backfilled collections incur zero fallback
- *     scans on empty buckets.
+ *   - Backfill completeness is checked via a cached read of the server-only
+ *     `tile_index_status/{collectionName}` marker. While the marker is absent
+ *     or incomplete, `queryCollectionBucket` dual-reads indexed bucket hits
+ *     merged with the bounded legacy fallback scan (deduplicated by doc ID).
  *
  * AI AGENT NOTES:
  *   - Never remove `allowedTenant` defense-in-depth checks even when Firestore
@@ -65,6 +66,7 @@ import {
   isValidMercatorLonLat,
   tileToSpatialBucketKeys,
 } from './spatialBuckets.ts';
+import { TILE_INDEX_STATUS_COLLECTION } from './spatialBucketWriter.ts';
 
 export const DEFAULT_TILE_TTL_MS = 15 * 60 * 1000;
 export const DEFAULT_MAX_BUCKET_CACHE_ENTRIES = 256;
@@ -208,7 +210,18 @@ export interface FirestoreSnapshotLike {
   forEach(cb: (doc: FirestoreDocLike) => void): void;
 }
 
+export interface FirestoreDocSnapshotLike {
+  exists: boolean;
+  id?: string;
+  data(): Record<string, unknown> | undefined;
+}
+
+export interface FirestoreDocRefLike {
+  get(): Promise<FirestoreDocSnapshotLike>;
+}
+
 export interface FirestoreQueryLike {
+  doc?(id: string): FirestoreDocRefLike;
   where(fieldPath: string, opStr: string, value: unknown): FirestoreQueryLike;
   select(...fields: string[]): FirestoreQueryLike;
   limit(n: number): FirestoreQueryLike;
@@ -460,8 +473,10 @@ export function createPropertyTileService(
     ttlMs,
     now
   );
+  const backfillStatusCache = new BoundedTtlLruCache<string, boolean>(16, ttlMs, now);
   const inFlightBuckets = new Map<string, Promise<CachedBucket>>();
   const inFlightLegacyProbes = new Map<string, Promise<LegacyFallbackCacheEntry>>();
+  const inFlightBackfillStatus = new Map<string, Promise<boolean>>();
 
   let cadastreStoreByBucket: Map<string, KeyedFeature[]> | null = null;
   const getCadastreBucketFeatures = (bucketKey: string): KeyedFeature[] => {
@@ -479,6 +494,47 @@ export function createPropertyTileService(
     const docs: FirestoreDocLike[] = [];
     snap.forEach((doc) => docs.push(doc));
     return docs;
+  }
+
+  async function isCollectionBackfillComplete(
+    db: FirestoreLike,
+    collectionName: 'property_data' | 'erfs'
+  ): Promise<boolean> {
+    const statusKey = `${collectionName}:z${bucketZoom}`;
+    const cached = backfillStatusCache.get(statusKey);
+    if (cached !== undefined) return cached;
+
+    const existing = inFlightBackfillStatus.get(statusKey);
+    if (existing) return existing;
+
+    const promise = (async (): Promise<boolean> => {
+      try {
+        const statusCollection = db.collection(TILE_INDEX_STATUS_COLLECTION);
+        if (typeof statusCollection.doc !== 'function') {
+          backfillStatusCache.set(statusKey, false);
+          return false;
+        }
+        const snap = await statusCollection.doc(collectionName).get();
+        const data = snap.exists ? snap.data() : undefined;
+        const isComplete =
+          Boolean(snap.exists) &&
+          data?.status === 'complete' &&
+          data?.bucketZoom === bucketZoom;
+        backfillStatusCache.set(statusKey, isComplete);
+        return isComplete;
+      } catch (err: unknown) {
+        logger.warn(
+          `[TILES] Failed to read ${TILE_INDEX_STATUS_COLLECTION}/${collectionName}; keeping dual-read fallback active:`,
+          err instanceof Error ? err.message : err
+        );
+        return false;
+      }
+    })().finally(() => {
+      inFlightBackfillStatus.delete(statusKey);
+    });
+
+    inFlightBackfillStatus.set(statusKey, promise);
+    return promise;
   }
 
   async function loadLegacyFallbackForCollection(
@@ -512,22 +568,8 @@ export function createPropertyTileService(
       };
 
       if (!forceFallback) {
-        // Cheap 1-document probe to detect whether this tenant/collection is unbackfilled.
-        const probeSnap = await buildScopedBaseQuery()
-          .select('spatialBuckets')
-          .limit(1)
-          .get();
-        const probeDocs = snapshotDocs(probeSnap);
-        if (probeDocs.length === 0) {
-          const entry: LegacyFallbackCacheEntry = {
-            status: 'backfilled',
-            featuresByBucket: new Map(),
-          };
-          legacyFallbackCache.set(probeKey, entry);
-          return entry;
-        }
-        const firstBuckets = probeDocs[0].data().spatialBuckets;
-        if (Array.isArray(firstBuckets) && firstBuckets.length > 0) {
+        const isComplete = await isCollectionBackfillComplete(db, collectionName);
+        if (isComplete) {
           const entry: LegacyFallbackCacheEntry = {
             status: 'backfilled',
             featuresByBucket: new Map(),
@@ -605,31 +647,7 @@ export function createPropertyTileService(
       const snapshot = await query.get();
       const docs = snapshotDocs(snapshot);
 
-      if (docs.length === 0) {
-        // Check cached 1-doc probe for unbackfilled rollout documents.
-        try {
-          const fallback = await loadLegacyFallbackForCollection(
-            db,
-            collectionName,
-            tenantScope,
-            callerTenant,
-            isSuper,
-            allowedTenant,
-            false
-          );
-          if (fallback.status === 'unbackfilled') {
-            return fallback.featuresByBucket.get(bucketKey) ?? [];
-          }
-        } catch (probeErr: unknown) {
-          logger.warn(
-            `[TILES] Unbackfilled probe failed for ${collectionName}:`,
-            probeErr instanceof Error ? probeErr.message : probeErr
-          );
-        }
-        return [];
-      }
-
-      const results: KeyedFeature[] = [];
+      const indexedResults: KeyedFeature[] = [];
       for (const doc of docs) {
         const data = doc.data();
         const docTenantId = typeof data.tenantId === 'string' ? data.tenantId : undefined;
@@ -640,10 +658,39 @@ export function createPropertyTileService(
             ? buildPropertyDataFeature(doc)
             : buildErfFeature(doc);
         if (keyed) {
-          results.push(keyed);
+          indexedResults.push(keyed);
         }
       }
-      return results;
+
+      const isComplete = await isCollectionBackfillComplete(db, collectionName);
+      if (isComplete) {
+        return indexedResults;
+      }
+
+      // Dual-read until the explicit backfill status marker reports `complete`:
+      // merge indexed bucket hits with the bounded legacy scan and deduplicate by doc ID.
+      try {
+        const fallback = await loadLegacyFallbackForCollection(
+          db,
+          collectionName,
+          tenantScope,
+          callerTenant,
+          isSuper,
+          allowedTenant,
+          false
+        );
+        if (fallback.status === 'unbackfilled') {
+          const fallbackFeatures = fallback.featuresByBucket.get(bucketKey) ?? [];
+          return deduplicateKeyedFeatures([...indexedResults, ...fallbackFeatures]);
+        }
+      } catch (probeErr: unknown) {
+        logger.warn(
+          `[TILES] Dual-read fallback failed for ${collectionName}:`,
+          probeErr instanceof Error ? probeErr.message : probeErr
+        );
+      }
+
+      return indexedResults;
     } catch (err: unknown) {
       if (isIndexNotReadyError(err)) {
         logger.warn(
@@ -801,6 +848,7 @@ export function createPropertyTileService(
       bucketCache.clear();
       pbfCache.clear();
       legacyFallbackCache.clear();
+      backfillStatusCache.clear();
     },
     getCacheStats() {
       return {

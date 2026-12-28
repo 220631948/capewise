@@ -53,10 +53,12 @@ import {
   type FirestoreQueryLike,
 } from './propertyTileService.ts';
 import {
+  SPATIAL_BUCKET_ZOOM,
   computeDocumentSpatialBuckets,
   lonLatToTileXY,
   withSpatialBuckets,
 } from './spatialBuckets.ts';
+import { TILE_INDEX_STATUS_COLLECTION } from './spatialBucketWriter.ts';
 
 interface MockDocRecord {
   id: string;
@@ -91,6 +93,19 @@ function createMockFirestore(
     limitValue?: number
   ): FirestoreQueryLike {
     return {
+      doc(id: string) {
+        return {
+          async get() {
+            const rawDocs = collections[collectionName] ?? [];
+            const found = rawDocs.find((d) => d.id === id);
+            return {
+              exists: found !== undefined,
+              id,
+              data: () => (found ? { ...found.data } : undefined),
+            };
+          },
+        };
+      },
       where(fieldPath: string, opStr: string, value: unknown) {
         return makeQuery(
           collectionName,
@@ -201,6 +216,13 @@ function makeSmallParcelPolygon(lng: number, lat: number, delta = 0.0005): numbe
   ];
 }
 
+function completeTileIndexStatusRecords(bucketZoom = SPATIAL_BUCKET_ZOOM): MockDocRecord[] {
+  return [
+    { id: 'property_data', data: { collection: 'property_data', status: 'complete', bucketZoom } },
+    { id: 'erfs', data: { collection: 'erfs', status: 'complete', bucketZoom } },
+  ];
+}
+
 function defaultAllowedTenant(callerTenant: string | null, isSuper: boolean) {
   return (docTenantId: string | undefined | null): boolean => {
     if (isSuper) return true;
@@ -230,6 +252,7 @@ test('concurrency: 20 simultaneous requests inside one spatial bucket trigger ON
 
   const mock = createMockFirestore(
     {
+      [TILE_INDEX_STATUS_COLLECTION]: completeTileIndexStatusRecords(),
       property_data: [{ id: 'prop-1', data: propDoc }],
       erfs: [{ id: 'erf-1', data: erfDoc }],
     },
@@ -334,10 +357,12 @@ test('benchmark: viewport tile reads scale with local parcel density rather than
   const largeDataset = buildTenantDataset(20_000);
 
   const smallMock = createMockFirestore({
+    [TILE_INDEX_STATUS_COLLECTION]: completeTileIndexStatusRecords(),
     property_data: smallDataset.propertyDocs,
     erfs: smallDataset.erfDocs,
   });
   const largeMock = createMockFirestore({
+    [TILE_INDEX_STATUS_COLLECTION]: completeTileIndexStatusRecords(),
     property_data: largeDataset.propertyDocs,
     erfs: largeDataset.erfDocs,
   });
@@ -383,6 +408,7 @@ test('tenant isolation: allowedTenant defense-in-depth and distinct super_admin 
 
   const mock = createMockFirestore(
     {
+      [TILE_INDEX_STATUS_COLLECTION]: completeTileIndexStatusRecords(),
       property_data: [],
       erfs: [
         {
@@ -443,6 +469,7 @@ test('deduplication: multi-bucket polygon renders cleanly on parent z12 tile wit
   assert.ok(polyDoc.spatialBuckets.length >= 4);
 
   const mock = createMockFirestore({
+    [TILE_INDEX_STATUS_COLLECTION]: completeTileIndexStatusRecords(),
     property_data: [],
     erfs: [{ id: 'erf-span', data: polyDoc }],
   });
@@ -583,4 +610,178 @@ test('preserves CADASTRE_PARCELS_STORE fallback when Firestore bucket has no pol
     allowedTenant: defaultAllowedTenant('tenant_a', false),
   });
   assert.ok(tile && tile.byteLength > 0);
+});
+
+test('partial backfill dual-read: returns both indexed and unindexed parcels in same z13 bucket until marker is complete', async () => {
+  // Choose two coordinates that fall inside the SAME z13 bucket but DIFFERENT z15 sub-tiles
+  // so we can deterministically prove whether each parcel is present in the rendered tiles.
+  const indexedLng = 18.418;
+  const indexedLat = -33.918;
+  const unindexedLng = 18.432;
+  const unindexedLat = -33.930;
+
+  const z13Indexed = lonLatToTileXY(indexedLng, indexedLat, 13);
+  const z13Unindexed = lonLatToTileXY(unindexedLng, unindexedLat, 13);
+  assert.deepEqual(
+    z13Indexed,
+    z13Unindexed,
+    'Test parcels must share the same z13 spatial bucket'
+  );
+
+  const z15Indexed = lonLatToTileXY(indexedLng, indexedLat, 15);
+  const z15Unindexed = lonLatToTileXY(unindexedLng, unindexedLat, 15);
+  assert.notDeepEqual(
+    z15Indexed,
+    z15Unindexed,
+    'Test parcels must occupy distinct z15 sub-tiles within the shared z13 bucket'
+  );
+
+  const mixedErfs: MockDocRecord[] = [
+    {
+      id: 'erf-indexed-1',
+      data: withSpatialBuckets({
+        tenantId: 'tenant_mixed',
+        erfNumber: 'IDX-1',
+        coordinates: makeSmallParcelPolygon(indexedLng, indexedLat, 0.0002),
+      }),
+    },
+    {
+      id: 'erf-unindexed-1',
+      data: {
+        tenantId: 'tenant_mixed',
+        erfNumber: 'LEGACY-1',
+        coordinates: makeSmallParcelPolygon(unindexedLng, unindexedLat, 0.0002),
+      },
+    },
+    {
+      id: 'erf-unindexed-2',
+      data: {
+        tenantId: 'tenant_mixed',
+        erfNumber: 'LEGACY-2',
+        coordinates: makeSmallParcelPolygon(unindexedLng + 0.0004, unindexedLat + 0.0004, 0.0002),
+      },
+    },
+  ];
+
+  // Case 1: Status marker is ABSENT -> dual-read active even though indexed query returns docs.length > 0
+  const absentMarkerMock = createMockFirestore({
+    property_data: [],
+    erfs: mixedErfs,
+  });
+  const serviceAbsent = createPropertyTileService({
+    cadastreParcelsStore: [],
+    logger: { warn: () => {} },
+  });
+  const tileIndexedAbsent = await serviceAbsent.getTilePbf({
+    db: absentMarkerMock.db,
+    z: 15,
+    x: z15Indexed.x,
+    y: z15Indexed.y,
+    callerTenant: 'tenant_mixed',
+    isSuper: false,
+    allowedTenant: defaultAllowedTenant('tenant_mixed', false),
+  });
+  const tileUnindexedAbsent = await serviceAbsent.getTilePbf({
+    db: absentMarkerMock.db,
+    z: 15,
+    x: z15Unindexed.x,
+    y: z15Unindexed.y,
+    callerTenant: 'tenant_mixed',
+    isSuper: false,
+    allowedTenant: defaultAllowedTenant('tenant_mixed', false),
+  });
+  assert.ok(tileIndexedAbsent && tileIndexedAbsent.byteLength > 0, 'Indexed parcel must render when marker is absent');
+  assert.ok(tileUnindexedAbsent && tileUnindexedAbsent.byteLength > 0, 'Unindexed parcels in same z13 bucket must render when marker is absent');
+
+  // Case 2: Status marker is `in_progress` -> dual-read stays active
+  const inProgressMock = createMockFirestore({
+    [TILE_INDEX_STATUS_COLLECTION]: [
+      { id: 'property_data', data: { status: 'in_progress', bucketZoom: 13 } },
+      { id: 'erfs', data: { status: 'in_progress', bucketZoom: 13 } },
+    ],
+    property_data: [],
+    erfs: mixedErfs,
+  });
+  const serviceInProgress = createPropertyTileService({
+    cadastreParcelsStore: [],
+    logger: { warn: () => {} },
+  });
+  const tileUnindexedInProgress = await serviceInProgress.getTilePbf({
+    db: inProgressMock.db,
+    z: 15,
+    x: z15Unindexed.x,
+    y: z15Unindexed.y,
+    callerTenant: 'tenant_mixed',
+    isSuper: false,
+    allowedTenant: defaultAllowedTenant('tenant_mixed', false),
+  });
+  assert.ok(
+    tileUnindexedInProgress && tileUnindexedInProgress.byteLength > 0,
+    'Unindexed parcels must render while backfill marker is in_progress'
+  );
+
+  // Case 3: Status marker is `complete` with mismatched bucketZoom -> dual-read stays active
+  const wrongZoomMock = createMockFirestore({
+    [TILE_INDEX_STATUS_COLLECTION]: [
+      { id: 'property_data', data: { status: 'complete', bucketZoom: 12 } },
+      { id: 'erfs', data: { status: 'complete', bucketZoom: 12 } },
+    ],
+    property_data: [],
+    erfs: mixedErfs,
+  });
+  const serviceWrongZoom = createPropertyTileService({
+    cadastreParcelsStore: [],
+    logger: { warn: () => {} },
+  });
+  const tileUnindexedWrongZoom = await serviceWrongZoom.getTilePbf({
+    db: wrongZoomMock.db,
+    z: 15,
+    x: z15Unindexed.x,
+    y: z15Unindexed.y,
+    callerTenant: 'tenant_mixed',
+    isSuper: false,
+    allowedTenant: defaultAllowedTenant('tenant_mixed', false),
+  });
+  assert.ok(
+    tileUnindexedWrongZoom && tileUnindexedWrongZoom.byteLength > 0,
+    'Mismatched bucketZoom status marker must keep dual-read fallback active'
+  );
+
+  // Case 4: Status marker is `complete` with matching bucketZoom -> indexed-only reads (zero legacy scan)
+  const completeMock = createMockFirestore({
+    [TILE_INDEX_STATUS_COLLECTION]: completeTileIndexStatusRecords(13),
+    property_data: [],
+    erfs: mixedErfs,
+  });
+  const serviceComplete = createPropertyTileService({
+    cadastreParcelsStore: [],
+    logger: { warn: () => {} },
+  });
+  const tileIndexedComplete = await serviceComplete.getTilePbf({
+    db: completeMock.db,
+    z: 15,
+    x: z15Indexed.x,
+    y: z15Indexed.y,
+    callerTenant: 'tenant_mixed',
+    isSuper: false,
+    allowedTenant: defaultAllowedTenant('tenant_mixed', false),
+  });
+  const tileUnindexedComplete = await serviceComplete.getTilePbf({
+    db: completeMock.db,
+    z: 15,
+    x: z15Unindexed.x,
+    y: z15Unindexed.y,
+    callerTenant: 'tenant_mixed',
+    isSuper: false,
+    allowedTenant: defaultAllowedTenant('tenant_mixed', false),
+  });
+  assert.ok(tileIndexedComplete && tileIndexedComplete.byteLength > 0, 'Indexed parcel renders when complete');
+  assert.equal(tileUnindexedComplete, null, 'Once complete, indexed-only reads skip legacy fallback scans');
+  // Exactly 2 spatial-bucket queries (property_data + erfs), zero legacy fallback scans
+  assert.equal(completeMock.queryLog.length, 2);
+  assert.ok(
+    completeMock.queryLog.every((q) =>
+      q.filters.some((f) => f.field === 'spatialBuckets' && f.op === 'array-contains')
+    )
+  );
 });
