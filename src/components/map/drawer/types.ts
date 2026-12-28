@@ -58,7 +58,7 @@
 import type { ParcelRecord } from '@/types/domain';
 import type { SpatialQueryResult } from '@/services/spatialAnalysisBus';
 import type { Annotation } from '@/hooks/useAnnotations';
-import type { AssembledParcel, BulkScenario } from '@/types/siteAssembly';
+import type { AssembledParcel, AssemblyEvaluationResult, BulkScenario } from '@/types/siteAssembly';
 import type { DossierProfile } from '@/components/commercial/DossierTierComparisonTable';
 
 /** Canonical 5-category information architecture for RightDetailDrawer */
@@ -272,6 +272,7 @@ export interface DrawerTabContext {
   onRemoveAssembledParcel?: (id: string) => void;
   onClearAssembly?: () => void;
   onAddCurrentFeatureToAssembly?: () => void;
+  onAssemblyEvaluationChange?: (evaluation: AssemblyEvaluationResult | null) => void;
 
   /** 3D envelope */
   onToggle3dEnvelope?: (active: boolean, scenario: BulkScenario) => void;

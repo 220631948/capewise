@@ -184,6 +184,7 @@ export interface RightDetailDrawerProps {
   onClearAssembly?: () => void;
   onAddCurrentFeatureToAssembly?: () => void;
   onLaunchSiteAssembly?: () => void;
+  onAssemblyEvaluationChange?: (evaluation: import('@/types/siteAssembly').AssemblyEvaluationResult | null) => void;
   onToggle3dEnvelope?: (active: boolean, scenario: BulkScenario) => void;
   is3dEnvelopeActive?: boolean;
   activeTab?: RightDetailDrawerTab;
@@ -220,6 +221,7 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
   onRemoveAssembledParcel,
   onClearAssembly,
   onAddCurrentFeatureToAssembly,
+  onAssemblyEvaluationChange,
   onToggle3dEnvelope,
   is3dEnvelopeActive = false,
   activeTab: externalActiveTab,
@@ -724,6 +726,7 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
     onRemoveAssembledParcel,
     onClearAssembly,
     onAddCurrentFeatureToAssembly,
+    onAssemblyEvaluationChange,
     onToggle3dEnvelope,
     is3dEnvelopeActive,
     compRadiusKm,

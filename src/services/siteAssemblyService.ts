@@ -294,9 +294,20 @@ export async function generateStatutoryFeasibility(
   proposed: BulkScenario,
   comparison: ScenarioComparison
 ): Promise<StatutoryFeasibilityReport> {
-  const combinedArea = parcels.reduce((sum, p) => sum + p.areaSqm, 0);
-  const suburb = parcels[0]?.suburb || 'Cape Town Metro';
-  const erfNumbers = parcels.map(p => p.erfNumber).join(', ');
+  const { geminiService } = await import('@/services/geminiService');
+  const scrubbedParcels = parcels.map((p) =>
+    geminiService.scrubParcelData({
+      id: p.id,
+      erfNumber: p.erfNumber,
+      suburb: p.suburb,
+      municipality: p.municipality,
+      zoning: p.currentZoning,
+      areaSqm: p.areaSqm,
+    })
+  );
+  const combinedArea = scrubbedParcels.reduce((sum, p, idx) => sum + (p.areaSqm ?? parcels[idx]?.areaSqm ?? 0), 0);
+  const suburb = scrubbedParcels[0]?.suburb || 'Cape Town Metro';
+  const erfNumbers = scrubbedParcels.map((p, idx) => p.erfNumber || parcels[idx]?.erfNumber || 'Unknown').join(', ');
 
   // Deterministic local fallback model conforming to CoCT Municipal Planning By-Law (2015/2019)
   const createFallbackReport = (): StatutoryFeasibilityReport => {

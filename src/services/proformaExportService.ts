@@ -64,10 +64,12 @@ import type {
 } from '@/services/SpatialComputationService';
 import type {
   AssembledParcel,
+  AssemblyEvaluationResult,
   BulkScenario,
   ScenarioComparison,
   StatutoryFeasibilityReport,
 } from '@/types/siteAssembly';
+import type { ConsolidationYieldResult } from '@/types/consolidationYield';
 import type {
   UdzAcquisitionMode,
   UdzAmortizationResult,
@@ -86,6 +88,8 @@ export interface AssemblyExportPayload {
   asIsScenario: BulkScenario;
   proposedScenario: BulkScenario;
   comparison: ScenarioComparison;
+  assemblyEvaluation?: AssemblyEvaluationResult | null;
+  consolidationYield?: ConsolidationYieldResult | null;
   aiReport?: StatutoryFeasibilityReport | null;
   generatedAt?: string;
 }
@@ -731,6 +735,91 @@ export function buildAssemblyCsv(payload: AssemblyExportPayload): string {
     ]);
   }
 
+  if (payload.assemblyEvaluation) {
+    const evalRes = payload.assemblyEvaluation;
+    rows.push(['', '', '', '', '', '']);
+    rows.push(['Contiguity', 'Metric', 'Value', 'Clusters', 'Internal Boundary (m)', 'Disconnected Parcels']);
+    rows.push([
+      'Contiguity',
+      'Rook Contiguity Status',
+      evalRes.isContiguous ? 'CONTIGUOUS' : 'NON_CONTIGUOUS',
+      evalRes.clusterCount,
+      evalRes.internalCommonBoundaryLengthMeters,
+      evalRes.disconnectedParcels.join('; ') || 'None',
+    ]);
+    for (const cluster of evalRes.clusters) {
+      rows.push([
+        'Cluster',
+        cluster.clusterId,
+        cluster.isPrimary ? 'Primary' : 'Disconnected',
+        cluster.parcelSg26s.join('; '),
+        Math.round(cluster.totalAreaSqm),
+        cluster.hasSplitZoning ? 'Split Zoning' : 'Single Zoning',
+      ]);
+    }
+    for (const adv of evalRes.advisories) {
+      rows.push([
+        'Contiguity Advisory',
+        adv.code,
+        adv.severity,
+        adv.title,
+        adv.message,
+        (adv.affectedSg26s ?? []).join('; '),
+      ]);
+    }
+  }
+
+  if (payload.consolidationYield) {
+    const yieldRes = payload.consolidationYield;
+    rows.push(['', '', '', '', '', '']);
+    rows.push(['Consolidation Yield', 'Metric', 'Baseline', 'Consolidated', 'Net Lift', 'Notes']);
+    rows.push([
+      'Consolidation Yield',
+      'DMS Item 21 Permissible GFA (m2)',
+      yieldRes.baseline.totalPermissibleGfaSqm,
+      yieldRes.consolidated.permissibleGfaSqm,
+      yieldRes.lift.gfaLiftSqm,
+      `+${yieldRes.lift.gfaLiftPercent}% (${yieldRes.consolidated.isSplitZoned ? 'Split-zoned sub-envelopes' : yieldRes.consolidated.primaryZoningCode})`,
+    ]);
+    rows.push([
+      'Consolidation Yield',
+      'Internal Setback Footprint Expansion (m2)',
+      '',
+      yieldRes.consolidated.buildableFootprintExpansionSqm,
+      yieldRes.lift.footprintExpansionSqm,
+      `${yieldRes.consolidated.internalSetbackDissolvedMeters} m internal boundary dissolved`,
+    ]);
+    rows.push([
+      'Consolidation Yield',
+      'Unutilized Headroom (m2)',
+      yieldRes.baseline.totalEstimatedBuiltGfaSqm,
+      yieldRes.consolidated.permissibleGfaSqm,
+      yieldRes.lift.unutilizedHeadroomSqm,
+      `Provenance: ${yieldRes.lift.provenance}`,
+    ]);
+    rows.push(['', '', '', '', '', '']);
+    rows.push(['Rezoning Ladder', 'Target Zone', 'Threshold Met', 'Potential GFA (m2)', 'Incremental GFA (m2)', 'Application Type']);
+    for (const option of yieldRes.rezoningLadder) {
+      rows.push([
+        'Rezoning Option',
+        `${option.zoneCode} (${option.zoneTitle})`,
+        option.thresholdMet ? 'YES (>= 1,000 m2)' : 'NO (< 1,000 m2)',
+        option.potentialGfaSqm,
+        option.incrementalGfaSqm,
+        option.requiredApplicationType,
+      ]);
+    }
+    rows.push(['', '', '', '', '', '']);
+    rows.push([
+      'MPBL Item 139 DC',
+      yieldRes.developmentCharges.noticeCode,
+      yieldRes.developmentCharges.statutoryReference,
+      `+${yieldRes.developmentCharges.assessmentBasis.netAdditionalGfaSqm} m2 GFA / +${yieldRes.developmentCharges.assessmentBasis.netAdditionalDwellingUnits} units`,
+      yieldRes.developmentCharges.assessmentBasis.engineeringSectors.join('; '),
+      yieldRes.developmentCharges.disclaimer,
+    ]);
+  }
+
   if (payload.aiReport) {
     rows.push(['', '', '', '', '', '']);
     rows.push(['AI Audit', 'Feasibility Score', payload.aiReport.overallFeasibilityScore, payload.aiReport.recommendationRating, `${payload.aiReport.estimatedTimelineMonths} months`, payload.aiReport.isOfflineFallback ? 'CoCT Heuristic Model' : 'AI Statutory Review']);
@@ -822,6 +911,82 @@ export async function buildAssemblyPdf(payload: AssemblyExportPayload): Promise<
       formatZarPdf(parcel.currentValuationZar),
     ])
   );
+
+  if (payload.assemblyEvaluation) {
+    const evalRes = payload.assemblyEvaluation;
+    drawSectionHeading(ctx, 'PermitWise Contiguity & Cluster Evaluation');
+    drawKeyValuePairs(ctx, [
+      ['Rook Contiguity Verdict', evalRes.isContiguous ? 'Contiguous Single Cluster' : `Non-Contiguous (${evalRes.clusterCount} Clusters)`],
+      ['Primary Cluster Extent', evalRes.primaryCluster ? `${formatNumPdf(Math.round(evalRes.primaryCluster.totalAreaSqm))} m2 (${evalRes.primaryCluster.parcelSg26s.length} parcels)` : 'N/A'],
+      ['Internal Boundary Dissolved', `${evalRes.internalCommonBoundaryLengthMeters.toFixed(1)} m`],
+      ['Disconnected Parcels', evalRes.disconnectedParcels.length > 0 ? evalRes.disconnectedParcels.join(', ') : 'None'],
+    ]);
+
+    if (evalRes.clusters.length > 0) {
+      drawTable(
+        ctx,
+        ['Cluster ID', 'Role', 'Parcels (SG26)', 'Area (m2)', 'Zoning Status'],
+        [75, 75, 195, 80, 98],
+        evalRes.clusters.map((cluster) => [
+          cluster.clusterId,
+          cluster.isPrimary ? 'Primary' : 'Disconnected',
+          cluster.parcelSg26s.join(', '),
+          `${formatNumPdf(Math.round(cluster.totalAreaSqm))} m2`,
+          cluster.hasSplitZoning
+            ? `Split (${cluster.zoningBreakdown.map((z) => z.zoningCode).join('/')})`
+            : (cluster.zoningBreakdown[0]?.zoningCode || 'Single'),
+        ])
+      );
+    }
+
+    if (evalRes.advisories.length > 0) {
+      drawTable(
+        ctx,
+        ['Advisory Code', 'Severity', 'Statutory Notice'],
+        [155, 65, 303],
+        evalRes.advisories.map((adv) => [
+          adv.code,
+          adv.severity,
+          `${adv.title}: ${adv.message}`,
+        ])
+      );
+    }
+  }
+
+  if (payload.consolidationYield) {
+    const yieldRes = payload.consolidationYield;
+    drawSectionHeading(ctx, 'DMS 2015 Item 21/22 Consolidation Yield & Net Lift');
+    drawKeyValuePairs(ctx, [
+      ['Baseline Permissible GFA', `${formatNumPdf(Math.round(yieldRes.baseline.totalPermissibleGfaSqm))} m2`],
+      ['Consolidated Permissible GFA', `${formatNumPdf(Math.round(yieldRes.consolidated.permissibleGfaSqm))} m2 (${yieldRes.consolidated.isSplitZoned ? 'Split-Zoned Sub-Envelopes' : yieldRes.consolidated.primaryZoningCode})`],
+      ['Net Consolidation GFA Lift', `+${formatNumPdf(Math.round(yieldRes.lift.gfaLiftSqm))} m2 (+${yieldRes.lift.gfaLiftPercent}%)`],
+      ['Internal Setback Footprint Expansion', `+${formatNumPdf(Math.round(yieldRes.consolidated.buildableFootprintExpansionSqm))} m2 (${yieldRes.consolidated.internalSetbackDissolvedMeters.toFixed(1)} m dissolved)`],
+      ['Unutilized Bulk Headroom', `${formatNumPdf(Math.round(yieldRes.lift.unutilizedHeadroomSqm))} m2 (${yieldRes.lift.unutilizedHeadroomPercent}% | ${yieldRes.lift.provenance})`],
+    ]);
+
+    if (yieldRes.rezoningLadder.length > 0) {
+      drawSectionHeading(ctx, '1,000 m2 Rezoning Opportunity Ladder');
+      drawTable(
+        ctx,
+        ['Zone', 'Threshold', 'Potential GFA', 'Incremental GFA', 'Max Height / FAR', 'Application'],
+        [45, 72, 85, 90, 90, 141],
+        yieldRes.rezoningLadder.map((opt) => [
+          opt.zoneCode,
+          opt.thresholdMet ? 'Met (>=1,000 m2)' : 'Below 1,000 m2',
+          `${formatNumPdf(Math.round(opt.potentialGfaSqm))} m2`,
+          `+${formatNumPdf(Math.round(opt.incrementalGfaSqm))} m2`,
+          `${opt.maxHeightMeters}m / ${opt.typicalFloorFactor.toFixed(1)}`,
+          opt.requiredApplicationType,
+        ])
+      );
+    }
+
+    drawCalloutBox(
+      ctx,
+      `MPBL ITEM 139 DEVELOPMENT CHARGES ADVISORY (${yieldRes.developmentCharges.noticeCode})`,
+      `Reference: ${yieldRes.developmentCharges.statutoryReference}. Assessment basis: +${formatNumPdf(Math.round(yieldRes.developmentCharges.assessmentBasis.netAdditionalGfaSqm))} m2 net additional GFA, +${yieldRes.developmentCharges.assessmentBasis.netAdditionalDwellingUnits} net additional dwelling units across sectors (${yieldRes.developmentCharges.assessmentBasis.engineeringSectors.join(', ')}). ${yieldRes.developmentCharges.disclaimer}`
+    );
+  }
 
   if (payload.aiReport) {
     drawSectionHeading(ctx, 'AI Statutory Planning Feasibility Review');

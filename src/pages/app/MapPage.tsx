@@ -402,8 +402,9 @@ import { useScenarioEngine } from "@/hooks/useScenarioEngine";
 import { useEnvironmentalContext } from "@/contexts/EnvironmentalContext";
 import { MAX_COMPARE_ITEMS, useCompareState } from "@/contexts/CompareContext";
 import { useDestructiveAction } from "@/contexts/DestructiveActionContext";
-import type { AssembledParcel, BulkScenario } from "@/types/siteAssembly";
+import type { AssembledParcel, AssemblyEvaluationResult, BulkScenario } from "@/types/siteAssembly";
 import { mergeParcelGeometries } from "@/services/siteAssemblyService";
+import { extractAssemblySg26, MAX_ASSEMBLY_PARCELS_CLIENT } from "@/services/permitwise/assemblyClient";
 
 import { useOSINTVerification } from "@/hooks/useOSINTVerification";
 import { useImportedGeoJsonLayers } from "@/hooks/useImportedGeoJsonLayers";
@@ -1534,15 +1535,109 @@ export const MapPage = () => {
     };
   }, [setIs3dSetbacksActive]);
 
+  const [assemblyEvaluation, setAssemblyEvaluation] = useState<AssemblyEvaluationResult | null>(null);
+  useEffect(() => {
+    if (assembledParcels.length < 2) {
+      setAssemblyEvaluation(null);
+    }
+  }, [assembledParcels.length]);
+
+  const assembledParcelsOverlayGeoJson = useMemo(() => {
+    if (assembledParcels.length === 0) {
+      return {
+        polygons: { type: 'FeatureCollection' as const, features: [] },
+        badges: { type: 'FeatureCollection' as const, features: [] },
+      };
+    }
+
+    const polygonFeatures: any[] = [];
+    const badgeFeatures: any[] = [];
+
+    if (assemblyEvaluation && assemblyEvaluation.clusters.length > 0) {
+      for (const cluster of assemblyEvaluation.clusters) {
+        polygonFeatures.push({
+          type: 'Feature',
+          geometry: cluster.geometry.geometry,
+          properties: {
+            role: cluster.isPrimary ? 'primary' : 'secondary',
+            clusterId: cluster.clusterId,
+            isPrimary: cluster.isPrimary,
+            sliverGapHealed: Boolean(cluster.sliverGapHealed),
+            hasSplitZoning: Boolean(cluster.hasSplitZoning),
+          },
+        });
+      }
+
+      const primarySg26Set = new Set(assemblyEvaluation.primaryCluster?.parcelSg26s ?? []);
+      const clusterBySg26 = new globalThis.Map<string, { clusterId: string; isPrimary: boolean }>();
+      for (const cluster of assemblyEvaluation.clusters) {
+        for (const key of cluster.parcelSg26s) {
+          clusterBySg26.set(key.toUpperCase(), { clusterId: cluster.clusterId, isPrimary: cluster.isPrimary });
+        }
+      }
+
+      for (const parcel of assembledParcels) {
+        try {
+          const anchor = turf.pointOnFeature(parcel.geometry as any);
+          const sgKey = (parcel.sg26 || extractAssemblySg26(parcel) || '').toUpperCase();
+          const membership = sgKey ? clusterBySg26.get(sgKey) : undefined;
+          const isPrimaryMember = membership ? membership.isPrimary : (sgKey ? primarySg26Set.has(sgKey) : true);
+          const badgeLabel = isPrimaryMember
+            ? `Erf ${parcel.erfNumber} • Primary`
+            : `Erf ${parcel.erfNumber} • Disconnected`;
+          badgeFeatures.push({
+            type: 'Feature',
+            geometry: anchor.geometry,
+            properties: {
+              badgeLabel,
+              isPrimary: isPrimaryMember,
+              clusterId: membership?.clusterId || 'unassigned',
+            },
+          });
+        } catch {
+          // Skip badge if geometry is degenerate
+        }
+      }
+    } else {
+      for (const parcel of assembledParcels) {
+        polygonFeatures.push({
+          type: 'Feature',
+          geometry: parcel.geometry.geometry,
+          properties: {
+            role: 'preview',
+            isPrimary: true,
+            sliverGapHealed: false,
+          },
+        });
+      }
+    }
+
+    return {
+      polygons: { type: 'FeatureCollection' as const, features: polygonFeatures },
+      badges: { type: 'FeatureCollection' as const, features: badgeFeatures },
+    };
+  }, [assembledParcels, assemblyEvaluation]);
+
   const handleAddCurrentFeatureToAssembly = useCallback(() => {
     if (!selectedErf) return;
     const parcelId = String(selectedErf.id);
+    if (assembledParcels.length >= MAX_ASSEMBLY_PARCELS_CLIENT && !assembledParcels.some((p) => p.id === parcelId)) {
+      toast({
+        title: 'Assembly Parcel Limit Reached',
+        description: `A maximum of ${MAX_ASSEMBLY_PARCELS_CLIENT} parcels can be evaluated in a single site assembly.`,
+        variant: 'warning',
+      });
+      return;
+    }
     setAssembledParcels((prev) => {
       if (prev.some((p) => p.id === parcelId)) return prev;
+      if (prev.length >= MAX_ASSEMBLY_PARCELS_CLIENT) return prev;
       const geom = selectedErf.geometry;
       if (!geom) return prev;
+      const sg26 = extractAssemblySg26(selectedErf);
       const newParcel: AssembledParcel = {
         id: parcelId,
+        ...(sg26 ? { sg26 } : {}),
         erfNumber: selectedErf.erfNumber || String(selectedErf.id),
         suburb: selectedErf.allotmentArea || (selectedErf as any).suburb || "Cape Town",
         municipality: selectedErf.municipality || "City of Cape Town",
@@ -1554,7 +1649,7 @@ export const MapPage = () => {
       return [...prev, newParcel];
     });
     setDrawerOpen(true);
-  }, [selectedErf, setAssembledParcels, setDrawerOpen]);
+  }, [selectedErf, assembledParcels, setAssembledParcels, setDrawerOpen, toast]);
 
   const handleRemoveAssembledParcel = useCallback((id: string) => {
     setAssembledParcels((prev) => prev.filter((p) => p.id !== id));
@@ -1562,6 +1657,7 @@ export const MapPage = () => {
 
   const handleClearAssembly = useCallback(() => {
     setAssembledParcels([]);
+    setAssemblyEvaluation(null);
     setIs3dEnvelopeActive(false);
     setEnvelopeScenario(null);
   }, [setAssembledParcels, setEnvelopeScenario, setIs3dEnvelopeActive]);
@@ -5232,10 +5328,12 @@ export const MapPage = () => {
           computedArea = 0;
         }
       }
+      const sg26 = extractAssemblySg26({ ...f, properties: props });
       validPairs.push({
         feature: f,
         parcel: {
           id: parcelId,
+          ...(sg26 ? { sg26 } : {}),
           erfNumber: String(props.ERF_NO || props.erfNumber || f.id || 'N/A'),
           suburb: String(props.SUBURB || props.suburb || props.allotmentArea || 'Cape Town'),
           municipality: String(props.MUNICIPALITY || props.municipality || 'City of Cape Town'),
@@ -6458,27 +6556,76 @@ export const MapPage = () => {
           </Source>
         )}
 
-        {/* Assembled Parcels Highlight & Boundary Layer */}
+        {/* Assembled Parcels Highlight, Dissolved Cluster & Membership Layer */}
         {assembledParcels.length > 0 && (
-          <Source id="capewise-assembled-parcels-src" type="geojson" data={{
-            type: 'FeatureCollection',
-            features: assembledParcels.map(p => p.geometry)
-          }}>
+          <Source id="capewise-assembled-parcels-src" type="geojson" data={assembledParcelsOverlayGeoJson.polygons as any}>
             <Layer
               id="capewise-assembled-parcels-fill"
               type="fill"
               paint={{
-                'fill-color': '#6366f1',
-                'fill-opacity': 0.2
+                'fill-color': [
+                  'match',
+                  ['get', 'role'],
+                  'primary', '#0e98d9',
+                  'secondary', '#d97706',
+                  '#0e98d9',
+                ],
+                'fill-opacity': [
+                  'match',
+                  ['get', 'role'],
+                  'primary', 0.24,
+                  'secondary', 0.22,
+                  0.18,
+                ],
               }}
             />
             <Layer
               id="capewise-assembled-parcels-line"
               type="line"
+              filter={['!=', ['get', 'role'], 'secondary']}
               paint={{
-                'line-color': '#4f46e5',
+                'line-color': '#0284c7',
+                'line-width': 3,
+              }}
+            />
+            <Layer
+              id="capewise-assembled-parcels-sliver-line"
+              type="line"
+              filter={['==', ['get', 'sliverGapHealed'], true]}
+              paint={{
+                'line-color': '#f59e0b',
                 'line-width': 2.5,
-                'line-dasharray': [2, 1]
+                'line-dasharray': [2, 2],
+              }}
+            />
+            <Layer
+              id="capewise-assembled-parcels-disconnected-line"
+              type="line"
+              filter={['==', ['get', 'role'], 'secondary']}
+              paint={{
+                'line-color': '#d97706',
+                'line-width': 2.5,
+                'line-dasharray': [3, 2],
+              }}
+            />
+          </Source>
+        )}
+
+        {assembledParcelsOverlayGeoJson.badges.features.length > 0 && (
+          <Source id="capewise-assembled-parcels-badges-src" type="geojson" data={assembledParcelsOverlayGeoJson.badges as any}>
+            <Layer
+              id="capewise-assembled-parcels-badges"
+              type="symbol"
+              layout={{
+                'text-field': ['get', 'badgeLabel'],
+                'text-size': 11,
+                'text-font': ['Open Sans Semibold', 'Arial Unicode MS Bold'],
+                'text-allow-overlap': true,
+              }}
+              paint={{
+                'text-color': ['case', ['get', 'isPrimary'], '#0369a1', '#b45309'],
+                'text-halo-color': '#ffffff',
+                'text-halo-width': 1.5,
               }}
             />
           </Source>
@@ -7662,6 +7809,7 @@ export const MapPage = () => {
                 onClearAssembly={handleClearAssembly}
                 onAddCurrentFeatureToAssembly={handleAddCurrentFeatureToAssembly}
                 onLaunchSiteAssembly={handleLaunchMultiParcelAssembly}
+                onAssemblyEvaluationChange={setAssemblyEvaluation}
                 onToggle3dEnvelope={handleToggle3dEnvelope}
                 is3dEnvelopeActive={is3dEnvelopeActive}
                 activeTab={rightDrawerTab}

@@ -49,6 +49,7 @@ import type { Feature, Polygon, MultiPolygon } from 'geojson';
 
 export interface AssembledParcel {
   id: string;
+  sg26?: string;
   erfNumber: string;
   suburb: string;
   municipality: string;
