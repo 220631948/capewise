@@ -50,6 +50,7 @@
  * CHANGE NOTES:
  *   - 2026-09-10: Initial implementation fulfilling outbound MCP server requirements (Decision D19)
  *   - 2026-12-24: Migrated all 6 spatial tools from deprecated tool() API to server.registerTool()
+ *   - 2026-12-28: Removed synthetic parcel/coordinate/zoning/valuation fallbacks; fail closed on unresolved inputs and upstream search errors; restricted calculate_municipal_rates fiscalYear to supported bands
  *
  * AI AGENT NOTES:
  *   - Coordinates must strictly adhere to WGS84 EPSG:4326 [longitude, latitude]
@@ -116,6 +117,50 @@ export function assertValidCoordinates(lon: unknown, lat: unknown): [number, num
   return [lon, lat];
 }
 
+export interface CapewiseMcpServerDeps {
+  searchCCTParcelsFn?: typeof searchCCTParcels;
+}
+
+/**
+ * Extracts and validates WGS84 [longitude, latitude] coordinates from a supported
+ * GeoJSON geometry (`Point`, `Polygon`, or `MultiPolygon`). Returns `null` if the
+ * geometry is missing, unsupported, or fails EPSG:4326 / Null-Island validation.
+ */
+export function extractValidFeatureCoordinates(geometry: unknown): [number, number] | null {
+  if (!geometry || typeof geometry !== 'object') {
+    return null;
+  }
+
+  const geom = geometry as { type?: unknown; coordinates?: unknown };
+  let candidate: unknown = null;
+
+  if (geom.type === 'Point') {
+    candidate = geom.coordinates;
+  } else if (geom.type === 'Polygon') {
+    if (Array.isArray(geom.coordinates) && Array.isArray(geom.coordinates[0])) {
+      candidate = geom.coordinates[0][0];
+    }
+  } else if (geom.type === 'MultiPolygon') {
+    if (
+      Array.isArray(geom.coordinates) &&
+      Array.isArray(geom.coordinates[0]) &&
+      Array.isArray(geom.coordinates[0][0])
+    ) {
+      candidate = geom.coordinates[0][0][0];
+    }
+  }
+
+  if (!Array.isArray(candidate) || candidate.length < 2) {
+    return null;
+  }
+
+  try {
+    return assertValidCoordinates(candidate[0], candidate[1]);
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Creates and configures the CapeWise MCP Server with all 6 statutory
  * and environmental spatial intelligence tools registered.
@@ -127,6 +172,18 @@ export function assertValidCoordinates(lon: unknown, lat: unknown): [number, num
  *   reference data only.
  */
 export function createCapewiseMcpServer(actorContext?: McpActorContext | null): McpServer {
+  return createCapewiseMcpServerWithDeps(actorContext);
+}
+
+/**
+ * Internal/test factory allowing dependency injection for upstream cadastre search
+ * while preserving the public `createCapewiseMcpServer(actorContext)` signature.
+ */
+export function createCapewiseMcpServerWithDeps(
+  actorContext?: McpActorContext | null,
+  deps?: CapewiseMcpServerDeps
+): McpServer {
+  const searchParcelsUpstream = deps?.searchCCTParcelsFn ?? searchCCTParcels;
   const server = new McpServer({
     name: 'capewise-mcp',
     version: '1.0.0',
@@ -211,14 +268,14 @@ export function createCapewiseMcpServer(actorContext?: McpActorContext | null): 
       // If no in-memory matches found, query live CCT cadastre search fallback
       if (matches.length === 0) {
         try {
-          const cctRes = await searchCCTParcels(cleanQuery);
+          const cctRes = await searchParcelsUpstream(cleanQuery);
           if (cctRes?.features && Array.isArray(cctRes.features)) {
             for (const f of cctRes.features) {
+              const validCoords = extractValidFeatureCoordinates(f.geometry);
+              if (!validCoords) {
+                continue;
+              }
               const props = f.properties || {};
-              const coords =
-                f.geometry?.type === 'Polygon' && f.geometry.coordinates?.[0]?.[0]
-                  ? f.geometry.coordinates[0][0]
-                  : [18.472, -34.058];
               const zoning = props.ZONING ? String(props.ZONING) : null;
               const extent = typeof props.Shape__Area === 'number' && props.Shape__Area > 0
                 ? Number(props.Shape__Area)
@@ -238,15 +295,19 @@ export function createCapewiseMcpServer(actorContext?: McpActorContext | null): 
                 zoningCode: zoning,
                 zoningDescription: zoning,
                 valuationZar: valuation,
-                coordinates: [coords[0], coords[1]],
+                coordinates: validCoords,
                 extentM2: extent,
                 provenance: 'cct-remote-unverified',
               });
               if (matches.length >= limit) break;
             }
           }
-        } catch {
-          // Fail soft on upstream errors
+        } catch (err: unknown) {
+          if (err instanceof McpError) {
+            throw err;
+          }
+          const msg = err instanceof Error ? err.message : String(err);
+          throw new McpError(ErrorCode.InternalError, `Upstream CCT parcel search failed: ${msg}`);
         }
       }
 
@@ -299,7 +360,9 @@ export function createCapewiseMcpServer(actorContext?: McpActorContext | null): 
 
       if (args.coordinates) {
         coords = assertValidCoordinates(args.coordinates[0], args.coordinates[1]);
-      } else if (args.erfNumber || args.address) {
+      }
+
+      if (args.erfNumber || args.address) {
         const q = (args.erfNumber || args.address || '').toLowerCase().trim();
         resolvedParcel = CADASTRE_PARCELS_STORE.find(
           (p) =>
@@ -307,7 +370,7 @@ export function createCapewiseMcpServer(actorContext?: McpActorContext | null): 
             p.address.toLowerCase().includes(q) ||
             (args.erfNumber && p.erfNumber === args.erfNumber)
         );
-        if (resolvedParcel) {
+        if (!coords && resolvedParcel) {
           coords = [resolvedParcel.center.lng, resolvedParcel.center.lat];
         }
       }
@@ -319,11 +382,19 @@ export function createCapewiseMcpServer(actorContext?: McpActorContext | null): 
         );
       }
 
-      const erf = args.erfNumber || resolvedParcel?.erfNumber || '1029';
-      const addr = args.address || resolvedParcel?.address || `Erf ${erf}, Cape Town`;
-      const suburb = args.suburb || resolvedParcel?.suburb || 'Cafda Village, Retreat';
-      const zoning = args.zoningCode || resolvedParcel?.zoningCode || 'SR1';
-      const valuation = args.marketValuationZar || resolvedParcel?.valuationZar || 1450000;
+      const erf = args.erfNumber?.trim() || resolvedParcel?.erfNumber;
+      const zoning = args.zoningCode?.trim() || resolvedParcel?.zoningCode;
+      const valuation = args.marketValuationZar ?? resolvedParcel?.valuationZar;
+
+      if (!erf || !zoning || typeof valuation !== 'number' || !Number.isFinite(valuation) || valuation <= 0) {
+        throw new McpError(
+          ErrorCode.InvalidParams,
+          'InvalidParams: Unresolved parcel requires verified erfNumber, zoningCode, and positive marketValuationZar.'
+        );
+      }
+
+      const addr = args.address?.trim() || resolvedParcel?.address;
+      const suburb = args.suburb?.trim() || resolvedParcel?.suburb;
 
       try {
         const dossier = await PropertySpatialContextService.getInstance().assemblePropertyDossier({
@@ -398,7 +469,7 @@ export function createCapewiseMcpServer(actorContext?: McpActorContext | null): 
 
         const envelopeData = {
           ...bulk,
-          erfNumber: erfNumber || (parcelAreaM2 === 540 ? '1029' : undefined),
+          erfNumber,
           fillExtrusion: {
             heightMeters: heightOption === 'roof' ? bulk.maxPermissibleHeightRoofMeters : bulk.maxPermissibleHeightMeters,
             baseHeightMeters: 0,
@@ -451,7 +522,7 @@ export function createCapewiseMcpServer(actorContext?: McpActorContext | null): 
           .default(false)
           .describe('Whether senior citizen / pensioner rebate applies'),
         fiscalYear: z
-          .string()
+          .enum(['2024', '2025', '2026'])
           .optional()
           .default('2025')
           .describe("Municipal fiscal year ('2024', '2025', '2026')"),
@@ -501,8 +572,7 @@ export function createCapewiseMcpServer(actorContext?: McpActorContext | null): 
                   valuationBand: rates.band.name,
                   valuationTier: rates.band.tier,
                   fiscalYear,
-                  statutoryDisclaimer:
-                    'City of Cape Town statutory rates advisory notice: Figures are simulated in accordance with the City of Cape Town Municipal Property Rates Act (MPRA) tariffs for FY2025/2026. Official municipal levies are confirmed on monthly municipal billing statements.',
+                  statutoryDisclaimer: `City of Cape Town statutory rates advisory notice: Figures are simulated in accordance with the City of Cape Town Municipal Property Rates Act (MPRA) tariffs for FY${fiscalYear}/${Number(fiscalYear) + 1}. Official municipal levies are confirmed on monthly municipal billing statements.`,
                 },
                 actor: actorLabel,
               },

@@ -61,7 +61,12 @@ import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { isInitializeRequest } from '@modelcontextprotocol/sdk/types.js';
-import { createCapewiseMcpServer, assertValidCoordinates } from '../src/mcp/capewiseMcpServer.ts';
+import {
+  createCapewiseMcpServer,
+  createCapewiseMcpServerWithDeps,
+  assertValidCoordinates,
+  extractValidFeatureCoordinates,
+} from '../src/mcp/capewiseMcpServer.ts';
 
 let totalAssertions = 0;
 let passedAssertions = 0;
@@ -139,6 +144,107 @@ async function runAllTests() {
   const suburbData = JSON.parse((searchSuburbRes.content[0] as { type: string; text: string }).text);
   assert(suburbData.matchCount >= 1, `Search by suburb 'Cafda Village' matched ${suburbData.matchCount} records`);
 
+  // Upstream search_parcels failure must fail closed (no silent empty success)
+  {
+    const errServer = createCapewiseMcpServerWithDeps(null, {
+      searchCCTParcelsFn: async () => {
+        throw new Error('Upstream ArcGIS 503 Service Unavailable');
+      },
+    });
+    const [errClientTransport, errServerTransport] = InMemoryTransport.createLinkedPair();
+    await errServer.connect(errServerTransport);
+    const errClient = new Client({ name: 'test-search-error', version: '1.0.0' }, { capabilities: {} });
+    await errClient.connect(errClientTransport);
+
+    let failedClosed = false;
+    let errText = '';
+    try {
+      const upstreamErrRes = await errClient.callTool({
+        name: 'search_parcels',
+        arguments: { query: 'UNINDEXED-ERF-999999' },
+      });
+      if (upstreamErrRes.isError) {
+        failedClosed = true;
+        errText = (upstreamErrRes.content[0] as { type: string; text: string }).text;
+      }
+    } catch (err: any) {
+      failedClosed = true;
+      errText = err?.message || String(err);
+    }
+    assert(failedClosed, 'search_parcels fails closed on upstream searchCCTParcels error');
+    assert(
+      errText.includes('Upstream CCT parcel search failed') || errText.includes('503'),
+      `search_parcels error surfaces upstream failure (${errText})`
+    );
+    await errClient.close();
+  }
+
+  // Upstream search_parcels extracts Point & MultiPolygon coordinates and skips invalid/Null-Island features
+  {
+    const geomServer = createCapewiseMcpServerWithDeps(null, {
+      searchCCTParcelsFn: async () => ({
+        type: 'FeatureCollection',
+        features: [
+          {
+            type: 'Feature',
+            id: 'pt-1',
+            geometry: { type: 'Point', coordinates: [18.4123, -33.9211] },
+            properties: { OBJECTID: 101, TAG_VALUE: '77001', Town_name: 'Gardens', ADRS_STRT_NAME: '1 Kloof St' },
+          },
+          {
+            type: 'Feature',
+            id: 'mp-1',
+            geometry: {
+              type: 'MultiPolygon',
+              coordinates: [[[[18.4321, -33.9345], [18.4322, -33.9345], [18.4322, -33.9346], [18.4321, -33.9345]]]],
+            },
+            properties: { OBJECTID: 102, TAG_VALUE: '77002', Town_name: 'Oranjezicht', ADRS_STRT_NAME: '2 Hof St' },
+          },
+          {
+            type: 'Feature',
+            id: 'null-island',
+            geometry: { type: 'Point', coordinates: [0, 0] },
+            properties: { OBJECTID: 103, TAG_VALUE: '77003', Town_name: 'Invalid' },
+          },
+          {
+            type: 'Feature',
+            id: 'missing-geom',
+            geometry: null,
+            properties: { OBJECTID: 104, TAG_VALUE: '77004', Town_name: 'NoGeom' },
+          },
+          {
+            type: 'Feature',
+            id: 'unsupported-geom',
+            geometry: { type: 'LineString', coordinates: [[18.45, -33.95], [18.46, -33.96]] },
+            properties: { OBJECTID: 105, TAG_VALUE: '77005', Town_name: 'LineOnly' },
+          },
+        ],
+      }),
+    });
+    const [geomClientTransport, geomServerTransport] = InMemoryTransport.createLinkedPair();
+    await geomServer.connect(geomServerTransport);
+    const geomClient = new Client({ name: 'test-search-geom', version: '1.0.0' }, { capabilities: {} });
+    await geomClient.connect(geomClientTransport);
+
+    const geomRes = await geomClient.callTool({
+      name: 'search_parcels',
+      arguments: { query: 'UNINDEXED-GEOM-77000' },
+    });
+    assert(!geomRes.isError, 'search_parcels handles mixed remote geometries without error');
+    const geomData = JSON.parse((geomRes.content[0] as { type: string; text: string }).text);
+    assert(geomData.matchCount === 2, `Skipped invalid/Null-Island/unsupported features (expected 2, got ${geomData.matchCount})`);
+    assert(
+      geomData.parcels[0]?.coordinates?.[0] === 18.4123 && geomData.parcels[0]?.coordinates?.[1] === -33.9211,
+      'Point geometry extracts true coordinates without [18.472, -34.058] fallback'
+    );
+    assert(
+      geomData.parcels[1]?.coordinates?.[0] === 18.4321 && geomData.parcels[1]?.coordinates?.[1] === -33.9345,
+      'MultiPolygon geometry extracts true coordinates without [18.472, -34.058] fallback'
+    );
+    assert(extractValidFeatureCoordinates({ type: 'Point', coordinates: [0, 0] }) === null, 'extractValidFeatureCoordinates rejects Null-Island');
+    await geomClient.close();
+  }
+
   // --------------------------------------------------------------------------
   // SUITE 3: Tool 2 — get_property_dossier (Erf 1029 Multi-Provider Dossier)
   // --------------------------------------------------------------------------
@@ -167,6 +273,33 @@ async function runAllTests() {
   assert(dossier.environmentalContext !== undefined, 'Environmental context present');
   assert(dossier.environmentalContext.earthObservation !== undefined, 'Earth observation present in dossier');
   assert(dossier.provenanceTrail?.length > 0, `Provenance trail contains ${dossier.provenanceTrail?.length} items`);
+
+  // Resolved Erf 1029 lookup by erfNumber alone succeeds from CADASTRE_PARCELS_STORE
+  const resolvedByErfRes = await client.callTool({
+    name: 'get_property_dossier',
+    arguments: { erfNumber: '1029' },
+  });
+  assert(!resolvedByErfRes.isError, 'get_property_dossier resolves known Erf 1029 from store');
+
+  // Unresolved coordinates-only call must fail closed (no synthetic Erf 1029 / SR1 / 1450000 fallback)
+  const unresolvedCoordsRes = await client.callTool({
+    name: 'get_property_dossier',
+    arguments: { coordinates: [18.4241, -33.9249] },
+  });
+  assert(
+    unresolvedCoordsRes.isError === true,
+    'get_property_dossier fails closed when coordinates lack resolved erfNumber, zoningCode, and marketValuationZar'
+  );
+
+  // Unresolved erf with coordinates but missing zoning/valuation must fail closed
+  const unresolvedErfRes = await client.callTool({
+    name: 'get_property_dossier',
+    arguments: { erfNumber: '999999', coordinates: [18.4241, -33.9249] },
+  });
+  assert(
+    unresolvedErfRes.isError === true,
+    'get_property_dossier fails closed when unresolved erf omits zoningCode and marketValuationZar'
+  );
 
   // --------------------------------------------------------------------------
   // SUITE 4: Tool 3 — compute_zoning_envelope (DMS 2015 Rights & Erf 1029)
@@ -211,6 +344,21 @@ async function runAllTests() {
   assert(largePlotData.zoningEnvelope.isFloorSpaceCapped === true, 'Large plot SR1 triggers statutory cap');
   assert(largePlotData.zoningEnvelope.gfaM2 === 1500, 'Large plot GFA clamped to 1500m² statutory cap');
 
+  // 540m² parcel without erfNumber must omit erfNumber (never fabricate '1029')
+  const area540Res = await client.callTool({
+    name: 'compute_zoning_envelope',
+    arguments: {
+      zoningCode: 'SR1',
+      parcelAreaM2: 540,
+    },
+  });
+  assert(!area540Res.isError, 'compute_zoning_envelope executes for 540m² without erfNumber');
+  const area540Env = JSON.parse((area540Res.content[0] as { type: string; text: string }).text).zoningEnvelope;
+  assert(
+    area540Env.erfNumber === undefined && !('erfNumber' in area540Env),
+    'compute_zoning_envelope omits erfNumber for 540m² when caller does not supply one'
+  );
+
   // --------------------------------------------------------------------------
   // SUITE 5: Tool 4 — calculate_municipal_rates (CoCT Statutory MPRA Formulas)
   // --------------------------------------------------------------------------
@@ -251,6 +399,46 @@ async function runAllTests() {
   const pensionerData = JSON.parse((pensionerRes.content[0] as { type: string; text: string }).text).rates;
   assert(pensionerData.pensionerRebateApplied === true, 'Pensioner rebate applied');
   assert(pensionerData.monthlyPropertyRatesZar < ratesData.monthlyPropertyRatesZar, 'Pensioner monthly rate is discounted');
+  assert(
+    ratesData.statutoryDisclaimer.includes('FY2025/2026'),
+    'FY2025 disclaimer references FY2025/2026'
+  );
+
+  // Dynamic fiscalYear disclaimer alignment for 2024 and 2026
+  const rates2024Res = await client.callTool({
+    name: 'calculate_municipal_rates',
+    arguments: { marketValueZar: 1450000, zoningCode: 'SR1', fiscalYear: '2024' },
+  });
+  assert(!rates2024Res.isError, 'calculate_municipal_rates accepts fiscalYear 2024');
+  const rates2024Data = JSON.parse((rates2024Res.content[0] as { type: string; text: string }).text).rates;
+  assert(
+    rates2024Data.statutoryDisclaimer.includes('FY2024/2025'),
+    `FY2024 disclaimer references FY2024/2025 (${rates2024Data.statutoryDisclaimer})`
+  );
+
+  const rates2026Res = await client.callTool({
+    name: 'calculate_municipal_rates',
+    arguments: { marketValueZar: 1450000, zoningCode: 'SR1', fiscalYear: '2026' },
+  });
+  assert(!rates2026Res.isError, 'calculate_municipal_rates accepts fiscalYear 2026');
+  const rates2026Data = JSON.parse((rates2026Res.content[0] as { type: string; text: string }).text).rates;
+  assert(
+    rates2026Data.statutoryDisclaimer.includes('FY2026/2027'),
+    `FY2026 disclaimer references FY2026/2027 (${rates2026Data.statutoryDisclaimer})`
+  );
+
+  // Invalid fiscalYear must fail closed
+  let invalidFiscalYearRejected = false;
+  try {
+    const invalidFyRes = await client.callTool({
+      name: 'calculate_municipal_rates',
+      arguments: { marketValueZar: 1450000, zoningCode: 'SR1', fiscalYear: '2099' },
+    });
+    invalidFiscalYearRejected = invalidFyRes.isError === true;
+  } catch {
+    invalidFiscalYearRejected = true;
+  }
+  assert(invalidFiscalYearRejected, 'calculate_municipal_rates rejects unsupported fiscalYear 2099');
 
   // --------------------------------------------------------------------------
   // SUITE 6: Tool 5 — query_overpass_transit (Transit Search & Timeout Guard)

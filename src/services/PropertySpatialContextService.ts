@@ -48,6 +48,8 @@
  *   - Generates risk flags for car-dependent transit access constraints (transitScore < 40)
  *   - 2026-09-10: Integrated Sentinel-2 Earth Observation (NDVI, canopy vigor, heat resilience)
  *     and statutory Copernicus/ESA open access license into dossier provenance.
+ *   - 2026-12-28: Removed hardcoded SR1/2500000 fallbacks; return nullable statutoryPlanning
+ *     fields and UNAVAILABLE cadastre provenance when zoningCode or marketValuationZar is missing.
  *
  * AI AGENT NOTES:
  *   - Never omit statutory CoCT advisory disclaimers on municipal rates
@@ -84,12 +86,12 @@ export interface PropertySpatialDossier {
     assembledAt: string;
   };
   statutoryPlanning: {
-    zoningCode: string;
-    zoningDescription: string;
-    municipalValuationZar: number;
-    estimatedMonthlyRatesZar: number;
-    applicableRebateZar: number;
-    statutoryRatesBand: string;
+    zoningCode: string | null;
+    zoningDescription: string | null;
+    municipalValuationZar: number | null;
+    estimatedMonthlyRatesZar: number | null;
+    applicableRebateZar: number | null;
+    statutoryRatesBand: string | null;
   };
   environmentalContext: {
     weather: OpenMeteoWeatherObservation | null;
@@ -148,14 +150,20 @@ export class PropertySpatialContextService {
       throw new Error(`SpatialBoundaryFailure: Coordinates [${lon}, ${lat}] out of valid geographic bounds.`);
     }
 
-    const erf = params.erfNumber || 'UNKNOWN_ERF';
-    const suburb = params.suburb || 'City of Cape Town';
-    const address = params.address || `Erf ${erf}, ${suburb}`;
-    const zoning = params.zoningCode || 'SR1';
-    const valuation = params.marketValuationZar || 2500000;
+    const erf = params.erfNumber?.trim() || 'UNKNOWN_ERF';
+    const suburb = params.suburb?.trim() || 'City of Cape Town';
+    const address = params.address?.trim() || `Erf ${erf}, ${suburb}`;
+    const zoning = params.zoningCode?.trim() ? params.zoningCode.trim() : null;
+    const valuation =
+      typeof params.marketValuationZar === 'number' &&
+      Number.isFinite(params.marketValuationZar) &&
+      params.marketValuationZar > 0
+        ? params.marketValuationZar
+        : null;
 
-    // 1. Statutory municipal calculations via canonical coctFY2025()
-    const ratesResult = coctFY2025(valuation, zoning);
+    // 1. Statutory municipal calculations via canonical coctFY2025() only when verified inputs exist
+    const hasVerifiedStatutoryInputs = zoning !== null && valuation !== null;
+    const ratesResult = hasVerifiedStatutoryInputs ? coctFY2025(valuation, zoning) : null;
 
     // 2. Parallel fetch across external providers with fail-soft guarantees
     const weatherProvider = this.registry.getWeatherProvider();
@@ -218,10 +226,10 @@ export class PropertySpatialContextService {
     } else if (transportData && transportData.transitScore < 40) {
       riskFlags.push(`Transit Access Constraint: Below-average accessibility score (${transportData.transitScore}/100); car-dependent transit corridor.`);
     }
-    if (zoning.startsWith('GB') || zoning.startsWith('MU')) {
+    if (zoning && (zoning.startsWith('GB') || zoning.startsWith('MU'))) {
       opportunities.push('High-density mixed-use or commercial development allowances under City of Cape Town DMS.');
     }
-    if (ratesResult.exemptValueZar > 0) {
+    if (ratesResult && ratesResult.exemptValueZar > 0) {
       opportunities.push(`Statutory residential municipal rebate of R${ratesResult.exemptValueZar.toLocaleString()} applies.`);
     }
 
@@ -258,9 +266,9 @@ export class PropertySpatialContextService {
         source: 'City of Cape Town Open Data Portal',
         license: 'OGL-CCT Open Government Licence',
         attribution: 'City of Cape Town Open Data Portal',
-        lifecycleState: 'STATIC',
+        lifecycleState: hasVerifiedStatutoryInputs ? 'STATIC' : 'UNAVAILABLE',
         retrievedAt: nowIso,
-        confidence: 'CONFIRMED'
+        confidence: hasVerifiedStatutoryInputs ? 'CONFIRMED' : 'INFERRED'
       },
       {
         layer: 'Live Weather & Precipitation',
@@ -331,11 +339,11 @@ export class PropertySpatialContextService {
       },
       statutoryPlanning: {
         zoningCode: zoning,
-        zoningDescription: ratesResult.band?.name || 'Single Residential / General',
+        zoningDescription: ratesResult ? (ratesResult.band?.name || 'Single Residential / General') : null,
         municipalValuationZar: valuation,
-        estimatedMonthlyRatesZar: ratesResult.monthlyPropertyRatesZar,
-        applicableRebateZar: ratesResult.exemptValueZar,
-        statutoryRatesBand: ratesResult.band?.tier || ratesResult.band?.name || 'Standard Band'
+        estimatedMonthlyRatesZar: ratesResult ? ratesResult.monthlyPropertyRatesZar : null,
+        applicableRebateZar: ratesResult ? ratesResult.exemptValueZar : null,
+        statutoryRatesBand: ratesResult ? (ratesResult.band?.tier || ratesResult.band?.name || 'Standard Band') : null
       },
       environmentalContext: {
         weather: weatherData,

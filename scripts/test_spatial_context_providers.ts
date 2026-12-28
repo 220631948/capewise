@@ -301,7 +301,10 @@ async function runTests() {
   assert(dossier.propertyIdentity.erfNumber === '82142', 'Property erf number preserved in dossier');
   assert(dossier.propertyIdentity.coordinates[0] === 18.4985, 'EPSG:4326 longitude preserved');
   assert(dossier.statutoryPlanning.applicableRebateZar === 300000, 'CoCT FY2025 R300k statutory rebate applied');
-  assert(dossier.statutoryPlanning.estimatedMonthlyRatesZar > 0, 'CoCT monthly rates calculated deterministically');
+  assert(
+    dossier.statutoryPlanning.estimatedMonthlyRatesZar !== null && dossier.statutoryPlanning.estimatedMonthlyRatesZar > 0,
+    'CoCT monthly rates calculated deterministically'
+  );
   assert(dossier.environmentalContext.fireRisk !== null, 'Environmental fire hazard risk summary generated');
   assert(dossier.environmentalContext.seismicRisk !== null, 'Environmental seismic risk summary generated');
   assert(dossier.provenanceTrail.length >= 5, `Complete provenance trail attached (${dossier.provenanceTrail.length} sources)`);
@@ -315,6 +318,46 @@ async function runTests() {
   assert(
     dossier.environmentalContext.floodVulnerabilityIndex !== 'LOW',
     `Cafda Village low-lying catchment baseline incorporated (flood index: ${dossier.environmentalContext.floodVulnerabilityIndex})`
+  );
+
+  // Missing zoningCode & marketValuationZar must never default to SR1 / 2500000
+  const unresolvedDossier = await contextService.assemblePropertyDossier({
+    erfNumber: 'UNRESOLVED_999',
+    coordinates: [18.4241, -33.9249]
+  });
+  assert(unresolvedDossier.statutoryPlanning.zoningCode === null, 'Missing zoningCode does not default to SR1');
+  assert(unresolvedDossier.statutoryPlanning.municipalValuationZar === null, 'Missing marketValuationZar does not default to 2500000');
+  assert(unresolvedDossier.statutoryPlanning.zoningDescription === null, 'zoningDescription is null when statutory inputs are missing');
+  assert(unresolvedDossier.statutoryPlanning.estimatedMonthlyRatesZar === null, 'estimatedMonthlyRatesZar is null when statutory inputs are missing');
+  assert(unresolvedDossier.statutoryPlanning.applicableRebateZar === null, 'applicableRebateZar is null when statutory inputs are missing');
+  assert(unresolvedDossier.statutoryPlanning.statutoryRatesBand === null, 'statutoryRatesBand is null when statutory inputs are missing');
+  const unresolvedCadastreProv = unresolvedDossier.provenanceTrail.find(
+    p => p.layer === 'Statutory Municipal Cadastre & Valuation'
+  );
+  assert(
+    unresolvedCadastreProv?.lifecycleState === 'UNAVAILABLE',
+    `Cadastre provenance marked UNAVAILABLE when statutory inputs are missing (actual: ${unresolvedCadastreProv?.lifecycleState})`
+  );
+  assert(
+    unresolvedDossier.environmentalContext !== undefined && unresolvedDossier.provenanceTrail.length >= 5,
+    'Environmental and provenance layers still assemble cleanly when statutory inputs are missing'
+  );
+
+  // Partial missing input (zoning present, valuation missing) skips coctFY2025() and marks cadastre UNAVAILABLE
+  const partialDossier = await contextService.assemblePropertyDossier({
+    erfNumber: 'PARTIAL_999',
+    coordinates: [18.4241, -33.9249],
+    zoningCode: 'GR2'
+  });
+  assert(partialDossier.statutoryPlanning.zoningCode === 'GR2', 'Provided zoningCode preserved when valuation is missing');
+  assert(partialDossier.statutoryPlanning.municipalValuationZar === null, 'Missing valuation remains null');
+  assert(partialDossier.statutoryPlanning.estimatedMonthlyRatesZar === null, 'Rates calculation skipped when valuation is missing');
+  const partialCadastreProv = partialDossier.provenanceTrail.find(
+    p => p.layer === 'Statutory Municipal Cadastre & Valuation'
+  );
+  assert(
+    partialCadastreProv?.lifecycleState === 'UNAVAILABLE',
+    `Cadastre provenance marked UNAVAILABLE when valuation is missing (actual: ${partialCadastreProv?.lifecycleState})`
   );
 
   // Rejection of NaN coordinates in assemblePropertyDossier
