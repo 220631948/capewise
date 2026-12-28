@@ -803,6 +803,15 @@ const billingLimiter = rateLimit({
   validate: { trustProxy: false, forwardedHeader: false }
 });
 
+const webhookLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 120,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { success: false, error: "Too many webhook requests, try again later.", code: "RATE_LIMITED" },
+  validate: { trustProxy: false, forwardedHeader: false }
+});
+
 // Public metadata only (D-051.5-A): the archive URL is public CoCT data. The
 // limiter protects the descriptor read without coupling it to authenticated app
 // traffic; the client falls back to /api/tiles on any non-200 response.
@@ -3049,7 +3058,7 @@ async function startServer() {
   });
 
   // 2. Incoming PSP Webhook (PayFast ITN: recurring subscriptions & single-parcel dossiers)
-  app.post("/api/billing/webhook", async (req, res) => {
+  app.post("/api/billing/webhook", webhookLimiter, async (req, res) => {
     const db = getDb();
     if (!db) {
       return res.status(500).json({ error: "Database not initialized" });
@@ -3156,7 +3165,7 @@ async function startServer() {
         String(custom_str3).trim() === 'TIER_2_FEASIBILITY' ? 'TIER_2_FEASIBILITY' : 'TIER_1_FACTUAL';
 
       if (status === 'COMPLETE') {
-        const amountCheck = await paymentService.verifyDossierWebhookAmount({
+        const amountCheck = await paymentService.validateDossierWebhookAmount({
           profile,
           amountZar,
           buyerEmail,
@@ -7428,7 +7437,7 @@ async function startServer() {
   // 4c. Payment webhook — verifies signature, builds sealed PDF, saves seal,
   // uploads exact PDF bytes to Azure Blob Storage, and issues 24hr entitlement token.
   // Idempotent: duplicate webhook delivery short-circuits with alreadyProcessed=true.
-  app.post('/api/commercial/webhook/payment', async (req, res) => {
+  app.post('/api/commercial/webhook/payment', webhookLimiter, async (req, res) => {
     try {
       const rawBody = req.body || {};
       const headers = req.headers as Record<string, any>;
@@ -7481,7 +7490,7 @@ async function startServer() {
       }
 
       // Verify paid amount against Tier 1 (R199), Tier 2 (R450), or verified Tier 1 -> Tier 2 upgrade (R251)
-      const amountCheck = await gateway.verifyDossierWebhookAmount({
+      const amountCheck = await gateway.validateDossierWebhookAmount({
         profile,
         amountZar,
         buyerEmail,

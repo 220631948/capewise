@@ -395,6 +395,34 @@ export function payfastUrlEncode(value: string): string {
     .replace(/[!'()*]/g, (ch) => `%${ch.charCodeAt(0).toString(16).toUpperCase()}`);
 }
 
+/**
+ * Computes PayFast's protocol-mandated MD5 message signature over ordered key/value
+ * parameters (appending the merchant signing salt as the final `passphrase` field when set).
+ * Note: MD5 is required by PayFast's ITN & checkout specification for message integrity,
+ * not used for user password storage.
+ */
+function computePayFastSignature(
+  entries: ReadonlyArray<readonly [string, string]>,
+  signingSalt?: string
+): string {
+  const signedEntries: Record<string, string> = {};
+  const orderedKeys: string[] = [];
+  for (const [key, value] of entries) {
+    if (value !== undefined && value !== null && String(value).trim() !== '') {
+      signedEntries[key] = String(value);
+      orderedKeys.push(key);
+    }
+  }
+  if (signingSalt && signingSalt.trim()) {
+    signedEntries.passphrase = signingSalt;
+    orderedKeys.push('passphrase');
+  }
+  const paramString = orderedKeys
+    .map((key) => `${key}=${payfastUrlEncode(signedEntries[key])}`)
+    .join('&');
+  return crypto.createHash('md5').update(paramString).digest('hex');
+}
+
 export const PAYMENT_AMOUNT_TOLERANCE_ZAR = 0.01;
 
 /**
@@ -682,8 +710,7 @@ export class PayFastPaymentProvider implements IPaymentProvider {
 
     let queryString = paramString;
     if (this.config.passphrase && this.config.passphrase.trim()) {
-      const pfParamString = `${paramString}&passphrase=${payfastUrlEncode(this.config.passphrase)}`;
-      const signature = crypto.createHash('md5').update(pfParamString).digest('hex');
+      const signature = computePayFastSignature(orderedEntries, this.config.passphrase);
       queryString = `${paramString}&signature=${signature}`;
     }
 
@@ -705,30 +732,28 @@ export class PayFastPaymentProvider implements IPaymentProvider {
       }
     }
 
-    const passphraseSuffix = `&passphrase=${payfastUrlEncode(this.config.passphrase)}`;
-
     const encodeEntry = (k: string) => `${k}=${payfastUrlEncode(String(rest[k]))}`;
 
     const nonEmptyKeys = Object.keys(rest).filter(
       (k) => rest[k] !== undefined && rest[k] !== null && String(rest[k]).trim() !== ''
     );
 
-    const compareDigest = (paramString: string): boolean => {
-      const calculated = crypto.createHash('md5').update(paramString).digest('hex');
+    const compareDigest = (keys: string[]): boolean => {
+      const entries = keys.map((k): [string, string] => [k, String(rest[k])]);
+      const calculated = computePayFastSignature(entries, this.config.passphrase);
       const expectedBuf = Buffer.from(calculated, 'utf-8');
       const providedBuf = Buffer.from(signature.toLowerCase().trim(), 'utf-8');
       return expectedBuf.length === providedBuf.length && crypto.timingSafeEqual(expectedBuf, providedBuf);
     };
 
     // Check PayFast ITN field order first, then sorted key order (for JSON webhook callers)
-    const rawPayloadString = nonEmptyKeys.map(encodeEntry).join('&');
     let matchedPayloadString: string | null = null;
-    if (compareDigest(rawPayloadString + passphraseSuffix)) {
-      matchedPayloadString = rawPayloadString;
+    if (compareDigest(nonEmptyKeys)) {
+      matchedPayloadString = nonEmptyKeys.map(encodeEntry).join('&');
     } else {
-      const sortedPayloadString = [...nonEmptyKeys].sort().map(encodeEntry).join('&');
-      if (compareDigest(sortedPayloadString + passphraseSuffix)) {
-        matchedPayloadString = sortedPayloadString;
+      const sortedKeys = [...nonEmptyKeys].sort();
+      if (compareDigest(sortedKeys)) {
+        matchedPayloadString = sortedKeys.map(encodeEntry).join('&');
       }
     }
     if (!matchedPayloadString) return false;
@@ -971,11 +996,11 @@ export class PaymentGatewayService {
   }
 
   /**
-   * Verify that an incoming dossier webhook payment amount matches the expected
+   * Validate that an incoming dossier webhook payment amount matches the expected
    * Tier 1 (R199), Tier 2 (R450), or verified Tier 1 -> Tier 2 upgrade delta (R251)
    * within a R0.01 rounding tolerance.
    */
-  public async verifyDossierWebhookAmount(params: {
+  public async validateDossierWebhookAmount(params: {
     profile: DossierProfile;
     amountZar: number;
     buyerEmail?: string;

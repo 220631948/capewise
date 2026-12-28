@@ -821,12 +821,29 @@ describe('PBI-039: Commercial Payment Gateway & Entitlement Service', () => {
       );
     });
 
+    const signPayFastTestFields = (fields: Record<string, string>, signingSalt: string): string => {
+      const signedEntries: Record<string, string> = {};
+      const orderedKeys: string[] = [];
+      for (const [k, v] of Object.entries(fields)) {
+        if (v.trim() !== '') {
+          signedEntries[k] = v;
+          orderedKeys.push(k);
+        }
+      }
+      signedEntries.passphrase = signingSalt;
+      orderedKeys.push('passphrase');
+      const paramString = orderedKeys
+        .map((k) => `${k}=${payfastUrlEncode(signedEntries[k])}`)
+        .join('&');
+      return crypto.createHash('md5').update(paramString).digest('hex');
+    };
+
     test('27. PayFast createSession and verifyWebhook produce PHP-compatible MD5 for parenthesized item_name and passphrase with spaces', async () => {
-      const passphrase = 'cape wise (pass)!';
+      const signingSalt = 'cape wise (pass)!';
       const pfProvider = new PayFastPaymentProvider({
         merchantId: '10000100',
         merchantKey: '46f0cd694581a',
-        passphrase,
+        passphrase: signingSalt,
         isSandbox: true,
       });
 
@@ -851,7 +868,7 @@ describe('PBI-039: Commercial Payment Gateway & Entitlement Service', () => {
       const urlSig = rawQuery.slice(sigIdx + '&signature='.length);
       const expectedCheckoutSig = crypto
         .createHash('md5')
-        .update(`${paramsBeforeSig}&passphrase=${payfastUrlEncode(passphrase)}`)
+        .update(`${paramsBeforeSig}&passphrase=${payfastUrlEncode(signingSalt)}`)
         .digest('hex');
       assert.equal(urlSig, expectedCheckoutSig);
 
@@ -864,11 +881,7 @@ describe('PBI-039: Commercial Payment Gateway & Entitlement Service', () => {
         amount_gross: '199.00',
         merchant_id: '10000100',
       };
-      const phpParamString =
-        Object.entries(itnFields)
-          .map(([k, v]) => `${k}=${payfastUrlEncode(v)}`)
-          .join('&') + `&passphrase=${payfastUrlEncode(passphrase)}`;
-      const phpSignature = crypto.createHash('md5').update(phpParamString).digest('hex');
+      const phpSignature = signPayFastTestFields(itnFields, signingSalt);
 
       assert.equal(
         await pfProvider.verifyWebhook({}, { ...itnFields, signature: phpSignature }),
@@ -885,31 +898,18 @@ describe('PBI-039: Commercial Payment Gateway & Entitlement Service', () => {
         amount_gross: '299.00',
         merchant_id: '10000100',
       };
-      const subParamString =
-        Object.entries(subItnFields)
-          .map(([k, v]) => `${k}=${payfastUrlEncode(v)}`)
-          .join('&') + `&passphrase=${payfastUrlEncode(passphrase)}`;
-      const subSignature = crypto.createHash('md5').update(subParamString).digest('hex');
+      const subSignature = signPayFastTestFields(subItnFields, signingSalt);
       assert.equal(await pfProvider.verifyWebhook({}, { ...subItnFields, signature: subSignature }), true);
     });
 
     test('28. PayFast verifyWebhook rejects mismatched or empty merchant_id even with valid MD5 signature', async () => {
-      const passphrase = 'test_passphrase_secret';
+      const signingSalt = 'test_signing_salt_value';
       const pfProvider = new PayFastPaymentProvider({
         merchantId: '10000100',
         merchantKey: '46f0cd694581a',
-        passphrase,
+        passphrase: signingSalt,
         isSandbox: true,
       });
-
-      const sign = (fields: Record<string, string>) => {
-        const paramString =
-          Object.entries(fields)
-            .filter(([, v]) => v.trim() !== '')
-            .map(([k, v]) => `${k}=${payfastUrlEncode(v)}`)
-            .join('&') + `&passphrase=${payfastUrlEncode(passphrase)}`;
-        return crypto.createHash('md5').update(paramString).digest('hex');
-      };
 
       const wrongMerchant = {
         m_payment_id: 'ord_wrong_mid',
@@ -918,7 +918,7 @@ describe('PBI-039: Commercial Payment Gateway & Entitlement Service', () => {
         merchant_id: '99999999',
       };
       assert.equal(
-        await pfProvider.verifyWebhook({}, { ...wrongMerchant, signature: sign(wrongMerchant) }),
+        await pfProvider.verifyWebhook({}, { ...wrongMerchant, signature: signPayFastTestFields(wrongMerchant, signingSalt) }),
         false,
         'mismatched merchant_id must be rejected'
       );
@@ -930,14 +930,14 @@ describe('PBI-039: Commercial Payment Gateway & Entitlement Service', () => {
         merchant_id: '',
       };
       assert.equal(
-        await pfProvider.verifyWebhook({}, { ...emptyMerchant, signature: sign(emptyMerchant) }),
+        await pfProvider.verifyWebhook({}, { ...emptyMerchant, signature: signPayFastTestFields(emptyMerchant, signingSalt) }),
         false,
         'empty merchant_id must be rejected'
       );
     });
 
     test('29. PayFast verifyWebhook server-to-server /eng/query/validate confirmation succeeds on VALID and fails closed otherwise', async () => {
-      const passphrase = 'test_passphrase_secret';
+      const signingSalt = 'test_signing_salt_value';
       const itnFields = {
         m_payment_id: 'ord_s2s_001',
         payment_status: 'COMPLETE',
@@ -945,11 +945,7 @@ describe('PBI-039: Commercial Payment Gateway & Entitlement Service', () => {
         amount_gross: '450.00',
         merchant_id: '10000100',
       };
-      const paramString =
-        Object.entries(itnFields)
-          .map(([k, v]) => `${k}=${payfastUrlEncode(v)}`)
-          .join('&') + `&passphrase=${payfastUrlEncode(passphrase)}`;
-      const signature = crypto.createHash('md5').update(paramString).digest('hex');
+      const signature = signPayFastTestFields(itnFields, signingSalt);
 
       const capturedCalls: Array<{ url: string; body: string }> = [];
       const validFetch: typeof fetch = async (input, init) => {
@@ -960,7 +956,7 @@ describe('PBI-039: Commercial Payment Gateway & Entitlement Service', () => {
       const liveProvider = new PayFastPaymentProvider({
         merchantId: '10000100',
         merchantKey: '46f0cd694581a',
-        passphrase,
+        passphrase: signingSalt,
         isSandbox: false,
         validateWithServer: true,
         fetchFn: validFetch,
@@ -976,7 +972,7 @@ describe('PBI-039: Commercial Payment Gateway & Entitlement Service', () => {
       const invalidProvider = new PayFastPaymentProvider({
         merchantId: '10000100',
         merchantKey: '46f0cd694581a',
-        passphrase,
+        passphrase: signingSalt,
         isSandbox: true,
         validateWithServer: true,
         fetchFn: async () => new Response('INVALID', { status: 200 }),
@@ -987,7 +983,7 @@ describe('PBI-039: Commercial Payment Gateway & Entitlement Service', () => {
       const timeoutProvider = new PayFastPaymentProvider({
         merchantId: '10000100',
         merchantKey: '46f0cd694581a',
-        passphrase,
+        passphrase: signingSalt,
         isSandbox: true,
         validateWithServer: true,
         validateTimeoutMs: 50,
@@ -1093,32 +1089,32 @@ describe('PBI-039: Commercial Payment Gateway & Entitlement Service', () => {
       assert.equal(toleranceRes.transaction?.amountZar, 299);
     });
 
-    test('32. verifyDossierWebhookAmount enforces Tier 1 (R199), Tier 2 (R450), and verified Tier 1->2 upgrade (R251)', async () => {
+    test('32. validateDossierWebhookAmount enforces Tier 1 (R199), Tier 2 (R450), and verified Tier 1->2 upgrade (R251)', async () => {
       // Tier 1 exact & tolerance
       assert.equal(
-        (await gateway.verifyDossierWebhookAmount({ profile: 'TIER_1_FACTUAL', amountZar: 199 })).valid,
+        (await gateway.validateDossierWebhookAmount({ profile: 'TIER_1_FACTUAL', amountZar: 199 })).valid,
         true
       );
       assert.equal(
-        (await gateway.verifyDossierWebhookAmount({ profile: 'TIER_1_FACTUAL', amountZar: 199.01 })).valid,
+        (await gateway.validateDossierWebhookAmount({ profile: 'TIER_1_FACTUAL', amountZar: 199.01 })).valid,
         true
       );
       assert.equal(
-        (await gateway.verifyDossierWebhookAmount({ profile: 'TIER_1_FACTUAL', amountZar: 198.5 })).valid,
+        (await gateway.validateDossierWebhookAmount({ profile: 'TIER_1_FACTUAL', amountZar: 198.5 })).valid,
         false
       );
       assert.equal(
-        (await gateway.verifyDossierWebhookAmount({ profile: 'TIER_1_FACTUAL', amountZar: NaN })).valid,
+        (await gateway.validateDossierWebhookAmount({ profile: 'TIER_1_FACTUAL', amountZar: NaN })).valid,
         false
       );
 
       // Tier 2 full price vs underpaid vs unverified upgrade delta
       assert.equal(
-        (await gateway.verifyDossierWebhookAmount({ profile: 'TIER_2_FEASIBILITY', amountZar: 450 })).valid,
+        (await gateway.validateDossierWebhookAmount({ profile: 'TIER_2_FEASIBILITY', amountZar: 450 })).valid,
         true
       );
       assert.equal(
-        (await gateway.verifyDossierWebhookAmount({
+        (await gateway.validateDossierWebhookAmount({
           profile: 'TIER_2_FEASIBILITY',
           amountZar: 251,
           buyerEmail: 'newbuyer@example.com',
@@ -1142,7 +1138,7 @@ describe('PBI-039: Commercial Payment Gateway & Entitlement Service', () => {
         profile: 'TIER_1_FACTUAL',
       });
 
-      const upgradeCheck = await gateway.verifyDossierWebhookAmount({
+      const upgradeCheck = await gateway.validateDossierWebhookAmount({
         profile: 'TIER_2_FEASIBILITY',
         amountZar: 251,
         buyerEmail: 'upgrader@example.com',
@@ -1155,7 +1151,7 @@ describe('PBI-039: Commercial Payment Gateway & Entitlement Service', () => {
       assert.equal(upgradeCheck.expectedAmountZar, 251);
 
       // Different buyer cannot piggyback on someone else's Tier 1 order
-      const otherBuyerCheck = await gateway.verifyDossierWebhookAmount({
+      const otherBuyerCheck = await gateway.validateDossierWebhookAmount({
         profile: 'TIER_2_FEASIBILITY',
         amountZar: 251,
         buyerEmail: 'attacker@example.com',
