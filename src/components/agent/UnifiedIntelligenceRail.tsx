@@ -84,6 +84,7 @@ import {
   RotateCcw,
 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
+import { IconButton } from '@/components/ui/IconButton';
 import { Badge } from '@/components/ui/Badge';
 import { InlineAlert } from '@/components/ui/InlineAlert';
 import { cn } from '@/lib/utils';
@@ -566,14 +567,15 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
           </div>
         </div>
         <div className="flex items-center gap-1">
-          <button
-            onClick={onClose}
-            className="p-1.5 text-surface-400 hover:text-surface-700 rounded-lg hover:bg-surface-200/60 transition-colors"
+          <IconButton
+            type="button"
+            size="compact"
+            icon={X}
+            label="Close Intelligence Rail"
             title="Close Intelligence Rail"
-            aria-label="Close Intelligence Rail"
-          >
-            <X className="w-4 h-4" />
-          </button>
+            onClick={onClose}
+            className="text-surface-400 hover:text-surface-700 rounded-lg hover:bg-surface-200/60"
+          />
         </div>
       </div>
 
@@ -592,7 +594,7 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
             placeholder="Ask a spatial query in Cape Town..."
             aria-label="Spatial analysis query"
             disabled={isRunning}
-            className="flex-1 min-w-0 h-10 px-3 text-xs rounded-xl bg-surface-100 border border-surface-200 text-surface-900 placeholder:text-surface-400 focus:outline-none focus:ring-2 focus:ring-primary-500/30 transition-all"
+            className="flex-1 min-w-0 h-10 px-3 text-xs rounded-xl bg-surface-100 border border-border-control text-surface-900 placeholder:text-fg-placeholder placeholder:opacity-100 focus:outline-none focus:ring-2 focus:ring-primary-500/30 transition-all"
           />
           <div className="flex items-center gap-1 shrink-0">
             {isRunning ? (
@@ -645,7 +647,7 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
                 executeQuery(preset);
               }}
               disabled={isRunning}
-              className="text-[11px] whitespace-nowrap px-2.5 py-1 rounded-full bg-surface-200/60 hover:bg-primary-50 dark:hover:bg-primary-950/40 text-surface-700 hover:text-primary-600 dark:hover:text-primary-400 border border-surface-300/40 transition-colors"
+              className="min-h-6 text-[11px] whitespace-nowrap px-2.5 py-1 rounded-full bg-surface-200/60 hover:bg-primary-50 dark:hover:bg-primary-950/40 text-surface-700 hover:text-primary-600 dark:hover:text-primary-400 border border-surface-300/40 transition-colors"
             >
               {preset.split(' ').slice(0, 4).join(' ')}...
             </button>
@@ -884,7 +886,7 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
             size="sm"
             onClick={handleSaveToWorkspace}
             disabled={scratchpadFeatures.features.length === 0}
-            className="h-8 px-2.5 text-[11px] flex items-center gap-1 rounded-lg"
+            className="h-8 px-2.5 text-[11px] flex items-center gap-1 bg-state-success-solid hover:bg-state-success-solid/90 text-state-success-on-solid rounded-lg"
           >
             <BookmarkPlus className="w-3.5 h-3.5" />
             <span>Save to Workspace</span>

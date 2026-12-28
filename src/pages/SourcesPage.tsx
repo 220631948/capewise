@@ -190,7 +190,7 @@ export const SourcesPage = () => {
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Search datasets, providers, or layer schemes..."
               aria-label="Search datasets, providers, or layer schemes"
-              className="w-full pl-12 pr-4 py-4 bg-surface-950/80 border border-surface-800 rounded-xl text-white placeholder:text-surface-500 focus:outline-none focus:border-state-error focus:ring-1 focus:ring-state-error transition-all shadow-[0_4px_30px_rgba(0,0,0,0.4)] font-medium text-sm hover:border-surface-700"
+              className="w-full pl-12 pr-4 py-4 bg-surface-950/80 border border-border-control rounded-xl text-white placeholder:text-fg-placeholder placeholder:opacity-100 focus:outline-none focus:border-state-error focus:ring-1 focus:ring-state-error transition-all shadow-[0_4px_30px_rgba(0,0,0,0.4)] font-medium text-sm hover:border-surface-700"
             />
           </div>
         </motion.div>
