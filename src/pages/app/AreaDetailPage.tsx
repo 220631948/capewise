@@ -4,14 +4,15 @@
  * PURPOSE:
  *   Detailed multi-tab analysis view for a planning area/precinct in Cape
  *   Town. Aggregates overview, planning & policy, market signals,
- *   environmental, infrastructure, project, and provenance information for
- *   one area identifier from the URL.
+ *   environmental analysis, infrastructure & services, projects & activity,
+ *   and provenance information for one area identifier from the URL.
  *
  * RESPONSIBILITIES:
- *   - Render area-specific tabbed analysis content
- *   - Support adding/removing the area to the compare tray
- *   - Open bookmark dialog for the area
- *   - Show data status banner and provenance card
+ *   - Render live-backed area analysis tabs
+ *   - Hydrate suburb roll statistics from GET /api/suburbs with error recovery
+ *   - Support adding/removing the hydrated area to the compare tray
+ *   - Open bookmark and project-linking dialogs for the area
+ *   - Show data status, error/retry, or not-found banners and provenance card
  *
  * ARCHITECTURE ROLE:
  *   Route-level page under /app/areas/:areaId; consumes compare state and
@@ -35,6 +36,11 @@
  *     Tabbed area analysis UI; compare tray updates; bookmark creation
  *
  * CHANGE NOTES:
+ *   - 2026-12-27: Fixed Compare handoff (displayAreaName + hydrated GV2025 metrics),
+ *     separated /api/suburbs HTTP 429/502/504/network errors with Retry from HTTP 200
+ *     not-found states, removed stale DEMO warning banner and Population & Density
+ *     placeholder row, and wired opt-in POST /api/analytics/area-summary synthesis in
+ *     Planning & Policy and Infrastructure & Services tabs.
  *   - 2026-12-25: Pointed breadcrumb to /app/suburbs, added header View on Map link
  *     (/app/map?allotmentArea=...), wired Projects & Activity tab to live useBookmarks()
  *     and useProjects() records with project links and notes, and enforced 44px touch
@@ -43,28 +49,36 @@
  *     wired the header "Link to Project" button to LinkToProjectDialog.
  *   - 2026-12-21: Added useAppTitleOverride to refine document.title with the
  *     formatted area name derived from the areaId route parameter.
- *   - Area identifier is used directly as display title (hyphens to spaces)
- *   - TRACK R10: explicit DEMO shell banner with justification; compare/bookmark/map CTAs remain live (copy-only)
  *
  * AI AGENT NOTES:
- *   - Data shown is largely placeholder/static until live area sources are connected
+ *   - Preserve normalizeAreaSlug, matchSuburbForAreaId, and getLinkedAreaProjects
+ *     exports for unit test compatibility.
+ *   - Never persist raw GeoJSON geometry polygons inside CompareItem.data.
  * ============================================================
  */
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import { useParams, Link } from 'react-router';
-import { Map as MapIcon, MapPin, ChevronRight, Activity, BookOpen, Layers, Info, FolderPlus, FolderKanban, Bookmark, ArrowUpRight } from 'lucide-react';
+import { Map as MapIcon, MapPin, ChevronRight, Activity, Layers, Info, FolderPlus, FolderKanban, Bookmark, ArrowUpRight, RefreshCw } from 'lucide-react';
 import { Button, ProvenanceCard, Skeleton } from '@/components/ui';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/Tabs';
 import { DataStatusBanner } from '@/components/ui/DataStatusBanner';
+import { InlineAlert } from '@/components/ui/InlineAlert';
 import { AddBookmarkDialog } from '@/components/map/AddBookmarkDialog';
 import { LinkToProjectDialog } from '@/components/workspace/LinkToProjectDialog';
 import { useCompareState } from '@/contexts/CompareContext';
 import { EnvironmentalSummaryCard } from '@/components/map/EnvironmentalSummaryCard';
+import {
+  AreaSpatialSummaryPanel,
+  mapAreaSummaryHttpError,
+  type AreaSpatialSummaryState,
+} from '@/components/area/AreaSpatialSummaryPanel';
 import { useAppTitleOverride } from '@/hooks/useAppRouteTitle';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
 import { useBookmarks, type Bookmark as SavedBookmark } from '@/hooks/useBookmarks';
 import { useProjects, type SavedProject } from '@/hooks/useProjects';
 import { normalizeAreaSlug, matchSuburbForAreaId } from '@/utils/areaSlug';
+import { computeValidatedSuburbBbox, fetchSuburbForAreaId } from '@/utils/suburbLookup';
+import { auth } from '@/lib/firebase';
 import type { SuburbListItem } from '@/types/suburb';
 
 export { normalizeAreaSlug, matchSuburbForAreaId };
@@ -114,7 +128,16 @@ export const AreaDetailPage = () => {
     : null;
   const [matchedSuburb, setMatchedSuburb] = useState<SuburbListItem | null>(null);
   const [suburbSource, setSuburbSource] = useState<string | null>(null);
+  const [suburbError, setSuburbError] = useState<string | null>(null);
+  const [suburbFetchNonce, setSuburbFetchNonce] = useState(0);
   const [isLoadingSuburb, setIsLoadingSuburb] = useState(Boolean(areaId));
+  const [areaSummaryState, setAreaSummaryState] = useState<AreaSpatialSummaryState>({
+    isLoading: false,
+    error: null,
+    errorStatus: null,
+    result: null,
+  });
+  const summaryAbortRef = useRef<AbortController | null>(null);
   const [activeTab, setActiveTab] = useState('overview');
   const [bookmarkDialogOpen, setBookmarkDialogOpen] = useState(false);
   const [linkDialogOpen, setLinkDialogOpen] = useState(false);
@@ -143,6 +166,26 @@ export const AreaDetailPage = () => {
     [areaId, bookmarks, projects],
   );
 
+  const bboxValidation = useMemo(
+    () => computeValidatedSuburbBbox(matchedSuburb?.geometry),
+    [matchedSuburb?.geometry],
+  );
+
+  useEffect(() => {
+    summaryAbortRef.current?.abort();
+    summaryAbortRef.current = null;
+    setAreaSummaryState({
+      isLoading: false,
+      error: null,
+      errorStatus: null,
+      result: null,
+    });
+    return () => {
+      summaryAbortRef.current?.abort();
+      summaryAbortRef.current = null;
+    };
+  }, [areaId]);
+
   useRouteMeta({
     title: displayAreaName ? `${displayAreaName} — Area Analysis — CapeWise GIS` : 'Area Analysis — CapeWise GIS',
   });
@@ -153,80 +196,180 @@ export const AreaDetailPage = () => {
     if (!areaId || !normalizedArea) {
       setMatchedSuburb(null);
       setSuburbSource(null);
+      setSuburbError(null);
       setIsLoadingSuburb(false);
       return;
     }
+
+    const controller = new AbortController();
 
     const fetchSuburb = async () => {
       setIsLoadingSuburb(true);
       setMatchedSuburb(null);
       setSuburbSource(null);
+      setSuburbError(null);
       try {
-        const querySuburbs = async (searchTerm: string) => {
-          const params = new URLSearchParams({
-            search: searchTerm,
-            pageSize: '20',
-          });
-          const response = await fetch(`/api/suburbs?${params.toString()}`);
-          if (!response.ok) return null;
-          return response.json();
-        };
-
-        const data = await querySuburbs(normalizedArea);
-        if (cancelled) return;
-        let match = matchSuburbForAreaId(areaId, Array.isArray(data?.suburbs) ? data.suburbs : []);
-        let sourceLabel = typeof data?.source === 'string' ? data.source : null;
-
-        // Fallback for hyphenated suburb names (e.g., "BO-KAAP") where replacing
-        // hyphens with spaces misses substring matching on /api/suburbs.
-        if (!match) {
-          let decodedRaw = areaId;
-          try {
-            decodedRaw = decodeURIComponent(areaId);
-          } catch {
-            // Keep raw areaId if percent-decoding fails
-          }
-          if (decodedRaw.toLowerCase() !== normalizedArea.toLowerCase()) {
-            const fallbackData = await querySuburbs(decodedRaw);
-            if (cancelled) return;
-            match = matchSuburbForAreaId(
-              areaId,
-              Array.isArray(fallbackData?.suburbs) ? fallbackData.suburbs : []
-            );
-            if (typeof fallbackData?.source === 'string') {
-              sourceLabel = fallbackData.source;
-            }
-          }
+        const result = await fetchSuburbForAreaId(areaId, { signal: controller.signal });
+        if (cancelled || controller.signal.aborted) return;
+        setMatchedSuburb(result.suburb);
+        setSuburbSource(result.source);
+        setSuburbError(null);
+      } catch (err: unknown) {
+        if (cancelled || controller.signal.aborted || (err instanceof Error && err.name === 'AbortError')) {
+          return;
         }
-
-        setMatchedSuburb(match);
-        setSuburbSource(sourceLabel);
-      } catch {
-        if (!cancelled) {
-          setMatchedSuburb(null);
-          setSuburbSource(null);
-        }
+        setMatchedSuburb(null);
+        setSuburbSource(null);
+        setSuburbError(
+          err instanceof Error && err.message
+            ? err.message
+            : 'Unable to reach the suburb valuation service. Check your connection and try again.',
+        );
       } finally {
-        if (!cancelled) setIsLoadingSuburb(false);
+        if (!cancelled && !controller.signal.aborted) {
+          setIsLoadingSuburb(false);
+        }
       }
     };
 
     void fetchSuburb();
     return () => {
       cancelled = true;
+      controller.abort();
     };
-  }, [areaId, normalizedArea]);
+  }, [areaId, normalizedArea, suburbFetchNonce]);
+
+  const handleRetrySuburb = useCallback(() => {
+    setSuburbFetchNonce((n) => n + 1);
+  }, []);
+
+  const handleGenerateAreaSummary = useCallback(async () => {
+    if (!bboxValidation.ok) return;
+
+    summaryAbortRef.current?.abort();
+    const controller = new AbortController();
+    summaryAbortRef.current = controller;
+
+    setAreaSummaryState((prev) => ({
+      ...prev,
+      isLoading: true,
+      error: null,
+      errorStatus: null,
+    }));
+
+    try {
+      const headers: Record<string, string> = {
+        'Content-Type': 'application/json',
+      };
+      const idToken = await auth.currentUser?.getIdToken().catch(() => null);
+      if (idToken) {
+        headers.Authorization = `Bearer ${idToken}`;
+      }
+
+      const response = await fetch('/api/analytics/area-summary', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ bbox: bboxValidation.bbox }),
+        signal: controller.signal,
+      });
+
+      if (controller.signal.aborted) return;
+
+      const payload = (await response.json().catch(() => null)) as Record<string, unknown> | null;
+      if (!response.ok) {
+        setAreaSummaryState((prev) => ({
+          ...prev,
+          isLoading: false,
+          error: mapAreaSummaryHttpError(response.status, payload),
+          errorStatus: response.status,
+        }));
+        return;
+      }
+
+      const summaryText =
+        typeof payload?.summary === 'string' && payload.summary.trim().length > 0
+          ? payload.summary
+          : 'No spatial summary text was returned.';
+      const rawData =
+        payload?.data && typeof payload.data === 'object'
+          ? (payload.data as Record<string, unknown>)
+          : {};
+      const returnedBbox =
+        Array.isArray(rawData.bbox) && rawData.bbox.length === 4
+          ? (rawData.bbox as [number, number, number, number])
+          : bboxValidation.bbox;
+
+      setAreaSummaryState({
+        isLoading: false,
+        error: null,
+        errorStatus: null,
+        result: {
+          summary: summaryText,
+          data: {
+            bbox: returnedBbox,
+            terrainStats:
+              rawData.terrainStats && typeof rawData.terrainStats === 'object'
+                ? (rawData.terrainStats as {
+                    avgElevation?: string;
+                    maxSlope?: string;
+                    provenance?: string;
+                  })
+                : undefined,
+            bigquery: typeof rawData.bigquery === 'string' ? rawData.bigquery : undefined,
+          },
+          generatedAt: new Date().toISOString(),
+        },
+      });
+    } catch (err: unknown) {
+      if (controller.signal.aborted || (err instanceof Error && err.name === 'AbortError')) {
+        return;
+      }
+      setAreaSummaryState((prev) => ({
+        ...prev,
+        isLoading: false,
+        error: 'Unable to reach the area summary service. Check your connection and try again.',
+        errorStatus: null,
+      }));
+    } finally {
+      if (summaryAbortRef.current === controller) {
+        summaryAbortRef.current = null;
+      }
+    }
+  }, [bboxValidation]);
 
   const handleCompareClick = () => {
     if (!areaId) return;
     if (isComparing(areaId)) {
       removeFromCompare(areaId);
     } else {
+      const hydratedData = matchedSuburb
+        ? {
+            suburb: matchedSuburb.suburb,
+            municipality: 'City of Cape Town',
+            medianValueZar: matchedSuburb.medianValueZar,
+            marketValuation: matchedSuburb.medianValueZar,
+            valuationZar: matchedSuburb.medianValueZar,
+            zarPerSqm: matchedSuburb.zarPerSqm,
+            propertyCount: matchedSuburb.propertyCount,
+            valueChangePct: matchedSuburb.valueChangePct,
+            provenanceBadge: matchedSuburb.provenanceBadge,
+            provenance: {
+              sourceId: 'coct-valuations-suburbs-gv2025',
+              sourceName:
+                suburbSource ||
+                'City of Cape Town Open Data Portal — Valuations_Suburbs_for_2022_and_2025 (GV2025)',
+              retrievalTimestamp: new Date().toISOString(),
+              verificationStatus: 'verified-source-record',
+            },
+          }
+        : undefined;
+
       addToCompare({
         id: areaId,
         type: 'area',
-        title: areaId.replace('-', ' '),
+        title: displayAreaName,
         projectId: null,
+        ...(hydratedData ? { data: hydratedData } : {}),
       });
     }
   };
@@ -336,6 +479,22 @@ export const AreaDetailPage = () => {
               <Skeleton className="h-4 w-48" />
               <Skeleton className="h-3 w-80" />
             </div>
+          ) : suburbError ? (
+            <InlineAlert variant="error" title="Unable to load suburb valuation data">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <p className="text-xs leading-relaxed">{suburbError}</p>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="min-h-[44px] shrink-0"
+                  onClick={handleRetrySuburb}
+                >
+                  <RefreshCw className="w-4 h-4 mr-2" aria-hidden="true" />
+                  Retry
+                </Button>
+              </div>
+            </InlineAlert>
           ) : matchedSuburb ? (
             <DataStatusBanner
               variant="info"
@@ -343,22 +502,13 @@ export const AreaDetailPage = () => {
               description={`Hydrated from ${suburbSource || 'City of Cape Town Valuation Roll (GV2025)'}. ${matchedSuburb.propertyCount.toLocaleString('en-ZA')} rated properties on record.`}
             />
           ) : (
-            <>
-              {areaId && areaId !== 'cbd-precinct' && (
-                <DataStatusBanner
-                  variant="error"
-                  title="Area not found"
-                  status={`No verified precinct or suburb data exists for "${areaId}". The area detail shell is a demo placeholder until verified area sources are connected.`}
-                />
-              )}
-
-              {/* TRACK R10 copy-only: area shell is DEMO placeholder; compare/bookmark/map actions stay live. */}
+            areaId && (
               <DataStatusBanner
-                variant="warning"
-                title="DEMO — area detail shell"
-                status="Placeholder analysis: overview, planning, market, infrastructure, and projects tabs show static shells until verified area datasets land. Compare, bookmark, and map actions on this page are live."
+                variant="error"
+                title="Area not found"
+                status={`No verified suburb record matches "${displayAreaName}" in the City of Cape Town valuation roll.`}
               />
-            </>
+            )
           )}
 
           <TabsContent value="overview" className="mt-0 bg-surface-50 rounded-lg border border-surface-200 p-6 space-y-6 shadow-sm">
@@ -410,29 +560,28 @@ export const AreaDetailPage = () => {
                        : 'Not available from source'}
                    </span>
                  </div>
-                 <div>
-                   <span className="text-sm font-medium text-surface-500">Population & Density</span>
-                   <span className="mt-1 text-sm text-surface-900 block">Not available from source</span>
-                 </div>
                </div>
           </TabsContent>
 
-          <TabsContent value="planning" className="mt-0 bg-surface-50 rounded-lg border border-surface-200 p-6 space-y-6 shadow-sm flex flex-col items-center py-12 text-center">
-              <BookOpen className="w-12 h-12 text-surface-300 mb-4" />
-              <h3 className="text-lg font-semibold text-surface-900">Planning & Policy</h3>
-              <p className="text-surface-500 max-w-md">
-                Zoning patterns, policy overlays, and development frameworks will appear here once verified sources interact with this area.
-              </p>
+          <TabsContent value="planning" className="mt-0 bg-surface-50 rounded-lg border border-surface-200 p-6 space-y-6 shadow-sm">
+              <AreaSpatialSummaryPanel
+                areaName={displayAreaName}
+                tabContext="planning"
+                bboxValidation={bboxValidation}
+                state={areaSummaryState}
+                onGenerate={() => {
+                  void handleGenerateAreaSummary();
+                }}
+              />
           </TabsContent>
-
           <TabsContent value="market" className="mt-0 bg-surface-50 rounded-lg border border-surface-200 p-6 space-y-6 shadow-sm">
                {matchedSuburb ? (
                  <div className="space-y-6">
                    <div className="flex flex-wrap items-center justify-between gap-2">
-                     <h3 className="text-lg font-semibold text-surface-900 flex items-center gap-2">
+                     <h2 className="text-lg font-semibold text-surface-900 flex items-center gap-2">
                        <Activity className="w-5 h-5 text-primary-600" />
                        Valuation Roll Market Signals
-                     </h3>
+                     </h2>
                      <span className="text-xs font-mono px-2 py-0.5 rounded bg-surface-100 text-surface-700 border border-surface-200">
                        {matchedSuburb.provenanceBadge}
                      </span>
@@ -461,7 +610,7 @@ export const AreaDetailPage = () => {
                ) : (
                  <div className="flex flex-col items-center py-12 text-center">
                    <Activity className="w-12 h-12 text-surface-300 mb-4" />
-                   <h3 className="text-lg font-semibold text-surface-900">Market Signals</h3>
+                   <h2 className="text-lg font-semibold text-surface-900">Market Signals</h2>
                    <p className="text-surface-500 max-w-md">
                      <strong>No market source connected yet.</strong> Metrics for listing activity, transfer trends, and val summaries will be configured once verified integrations exist.
                    </p>
@@ -474,30 +623,16 @@ export const AreaDetailPage = () => {
           </TabsContent>
 
           <TabsContent value="infrastructure" className="mt-0 bg-surface-50 rounded-lg border border-surface-200 p-6 space-y-6 shadow-sm">
-                <h2 className="text-lg font-semibold text-surface-900 flex items-center gap-2">
-                  <Layers className="w-5 h-5 text-surface-400" />
-                  Infrastructure & Services
-                </h2>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
-                   <div>
-                     <span className="text-sm font-medium text-surface-500">Transport Links</span>
-                     <span className="mt-1 text-sm text-surface-900 block">Not available from source</span>
-                   </div>
-                   <div>
-                     <span className="text-sm font-medium text-surface-500">Schools & Clinics</span>
-                     <span className="mt-1 text-sm text-surface-900 block">Not available from source</span>
-                   </div>
-                   <div>
-                     <span className="text-sm font-medium text-surface-500">Utilities</span>
-                     <span className="mt-1 text-sm text-surface-900 block">Not available from source</span>
-                   </div>
-                   <div>
-                     <span className="text-sm font-medium text-surface-500">Public Facilities</span>
-                     <span className="mt-1 text-sm text-surface-900 block">Not available from source</span>
-                   </div>
-                 </div>
+              <AreaSpatialSummaryPanel
+                areaName={displayAreaName}
+                tabContext="infrastructure"
+                bboxValidation={bboxValidation}
+                state={areaSummaryState}
+                onGenerate={() => {
+                  void handleGenerateAreaSummary();
+                }}
+              />
           </TabsContent>
-
           <TabsContent value="projects" className="mt-0 bg-surface-50 rounded-lg border border-surface-200 p-6 space-y-6 shadow-sm">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div>
