@@ -241,7 +241,7 @@ export const SignInPage = () => {
                 <div 
                   role="alert"
                   aria-live="assertive"
-                  className="mb-4 p-4 rounded-xl bg-state-error/15 border border-state-error/40 text-state-error text-xs space-y-2.5 animate-fade-in shadow-xl leading-relaxed"
+                  className="mb-4 p-4 rounded-xl bg-state-error/15 border border-state-error/40 text-state-error text-xs space-y-2.5 motion-enter-fade shadow-xl leading-relaxed"
                 >
                   <div className="flex items-center gap-2 font-bold uppercase tracking-wider text-state-error">
                     <AlertCircle aria-hidden="true" className="h-4 w-4 shrink-0 text-state-error" />

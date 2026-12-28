@@ -61,7 +61,7 @@ import type {
 } from '@/services/permitwise/FeasibilityDossierService';
 import { useDossierEntitlement } from '@/hooks/useDossierEntitlement';
 import { auth } from '@/lib/firebase';
-import { downloadBlob } from '@/utils/blobDownload';
+import { downloadBlob, openPdfBytesForPreview } from '@/utils/blobDownload';
 import { fetchActiveTenantBranding } from '@/services/branding/clientBranding';
 import { buildBrandedFilename } from '@/services/branding/pdfBrandingAdapter';
 import { resolveApiUrl } from '@/utils/apiConfig';
@@ -122,6 +122,7 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
   const [generationError, setGenerationError] = useState<string | null>(null);
   const [compileAttempt, setCompileAttempt] = useState(0);
   const [isDownloadingPdf, setIsDownloadingPdf] = useState(false);
+  const [isPreparingPreview, setIsPreparingPreview] = useState(false);
   const [pdfError, setPdfError] = useState<string | null>(null);
   const [copiedSeal, setCopiedSeal] = useState(false);
   const [sealState, setSealState] = useState<'idle' | 'registering' | 'registered' | 'error'>('idle');
@@ -251,8 +252,35 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
 
   if (!isOpen) return null;
 
-  const handlePrint = () => {
-    window.print();
+  const handlePrint = async () => {
+    if (!dossier || isPreparingPreview) return;
+    setIsPreparingPreview(true);
+    setPdfError(null);
+
+    try {
+      const brandingPromise = fetchActiveTenantBranding();
+      const { buildDossierPdfFromPayload } = await import('@/services/dossierPdfService');
+      const resolvedBranding = await brandingPromise;
+      const pdfBytes = await buildDossierPdfFromPayload(dossier, {
+        branding: resolvedBranding,
+        advisoryWatermark: !effectiveIsEntitled,
+      });
+
+      const erf = dossier.property.erfNumber || 'Parcel';
+      const suburb = dossier.property.suburb.replace(/\s+/g, '-') || 'CapeTown';
+      const suffix = effectiveIsEntitled
+        ? `Dossier-${suburb}-Erf${erf}-${dossier.dossierProfile}.pdf`
+        : `Dossier-${suburb}-Erf${erf}-${dossier.dossierProfile}-Preview.pdf`;
+      const filename = buildBrandedFilename(resolvedBranding, suffix, {
+        defaultFilename: `CapeWise-${suffix}`,
+      });
+      openPdfBytesForPreview(pdfBytes, filename);
+    } catch (err) {
+      console.error('Failed to prepare vector PDF preview:', err);
+      setPdfError(err instanceof Error ? err.message : 'Unable to prepare printable PDF preview.');
+    } finally {
+      setIsPreparingPreview(false);
+    }
   };
 
   const handleCopySeal = () => {
@@ -467,27 +495,6 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
             />
           ) : (
             <>
-              {/* Print Watermark Style (ADVISORY PREVIEW when unentitled) */}
-              <style>{`
-                @media print {
-                  ${!effectiveIsEntitled ? `
-                    body::before {
-                      content: "ADVISORY PREVIEW - NOT CERTIFIED";
-                      position: fixed;
-                      top: 50%;
-                      left: 50%;
-                      transform: translate(-50%, -50%) rotate(-45deg);
-                      font-size: 42px;
-                      font-weight: 900;
-                      color: rgba(0, 0, 0, 0.08);
-                      pointer-events: none;
-                      z-index: 9999;
-                      white-space: nowrap;
-                    }
-                  ` : ''}
-                }
-              `}</style>
-
               {/* Commercial Entitlement Status Banner */}
               {isEntitlementLoading && !effectiveIsEntitled ? (
                 <div
@@ -568,7 +575,7 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
                       <span className="text-sm font-black text-state-success">
                         R{DOSSIER_TIERS[selectedProfile].priceZar}
                       </span>
-                      <span className="text-[9px] text-surface-500 block font-mono">one-time</span>
+                      <span className="text-caption text-surface-500 block font-mono">one-time</span>
                     </div>
                   </div>
                   {checkoutError && (
@@ -719,7 +726,7 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
                         ? `R${dossier.municipalRates.promulgatedModel.monthlyRatesZar.toLocaleString()} / mo`
                         : 'Tariff Unavailable'}
                     </span>
-                    <span className="text-[9px] text-surface-400 block mt-0.5">
+                    <span className="text-caption text-surface-400 block mt-0.5">
                       {dossier.municipalRates.promulgatedModel.description}
                     </span>
                   </div>
@@ -733,7 +740,7 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
                         ? `R${dossier.municipalRates.interimUniformModel.monthlyRatesZar.toLocaleString()} / mo`
                         : 'Tariff Unavailable'}
                     </span>
-                    <span className="text-[9px] text-surface-400 block mt-0.5">
+                    <span className="text-caption text-surface-400 block mt-0.5">
                       {dossier.municipalRates.interimUniformModel.description}
                     </span>
                   </div>
@@ -812,7 +819,7 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
                       <p className="text-[10px] text-state-success font-mono">
                         Ledger-registered: <span className="font-bold">{sealInfo.shortCode}</span> · {sealInfo.verificationPath}
                       </p>
-                      <span className="px-1.5 py-0.5 rounded text-[9px] font-bold bg-state-success-solid text-state-success-on-solid">
+                      <span className="px-1.5 py-0.5 rounded text-caption font-bold bg-state-success-solid text-state-success-on-solid">
                         ACTIVE
                       </span>
                     </div>
@@ -826,7 +833,7 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
                       {sealState === 'registering' ? (
                         <>
                           <span
-                            className="w-3 h-3 border-2 border-white border-t-transparent rounded-full animate-spin"
+                            className="w-3 h-3 border-2 border-current border-t-transparent rounded-full animate-spin"
                             aria-hidden="true"
                           />
                           Registering seal on ledger…
@@ -866,10 +873,10 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
                 <p className="text-[10px] text-surface-500 leading-tight">
                   {dossier.legalAndProvenance.statutoryDisclaimer}
                 </p>
-                <p className="text-[9px] text-surface-400 font-mono">
+                <p className="text-caption text-surface-400 font-mono">
                   {dossier.legalAndProvenance.dataLicenseAttribution}
                 </p>
-                <div className="pt-2 border-t border-border-default text-[9px] text-surface-400 leading-tight">
+                <div className="pt-2 border-t border-border-default text-caption text-surface-400 leading-tight">
                   <span className="font-semibold text-surface-500 uppercase tracking-wider block mb-0.5">
                     Statutory Environmental Flood & Coastal Setback Screening Notice (National Water Act & Integrated Coastal Management Act):
                   </span>
@@ -906,12 +913,13 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
             <Button
               variant="outline"
               size="sm"
-              onClick={handlePrint}
-              disabled={isGenerating || Boolean(generationError) || !dossier}
+              onClick={() => void handlePrint()}
+              disabled={isGenerating || Boolean(generationError) || !dossier || isPreparingPreview}
+              aria-busy={isPreparingPreview}
               className="min-h-[44px] text-xs flex items-center gap-1.5"
             >
               <Printer className="w-3.5 h-3.5" />
-              <span>Print Dossier</span>
+              <span>{isPreparingPreview ? 'Preparing PDF…' : 'Print Dossier'}</span>
             </Button>
 
             {!effectiveIsEntitled ? (

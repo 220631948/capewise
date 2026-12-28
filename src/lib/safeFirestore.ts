@@ -19,8 +19,8 @@
  *   and error normalization across all data modules.
  *
  * KEY ELEMENTS:
- *   - OperationType, FirestoreErrorInfo, BatchSetOperation (types)
- *   - FIRESTORE_BATCH_CHUNK_SIZE (450), commitSetBatch (chunked writeBatch helper)
+ *   - OperationType, FirestoreErrorInfo, BatchSetOperation, BatchWriteOperation (types)
+ *   - FIRESTORE_BATCH_CHUNK_SIZE (450), commitSetBatch, commitBatchOperations (chunked writeBatch helpers)
  *   - waitForAuthToBeReady, handleFirestoreError, sanitizeForFirestore
  *   - setDoc, updateDoc, setDocWithRetry, updateDocWithRetry (wrappers)
  *   - deleteDoc, getDoc, getDocs (wrappers with auth guard)
@@ -436,6 +436,86 @@ export const commitSetBatch = async <T extends DocumentData = DocumentData>(
 
       if (typeof window !== 'undefined') {
         (window as any).lastFirestoreOp = {
+          path: chunkPath,
+          operationType: OperationType.WRITE,
+          status: 'success',
+          error: null,
+          timestamp: new Date().toLocaleTimeString(),
+        };
+      }
+    } catch (error) {
+      handleFirestoreError(error, OperationType.WRITE, chunkPath);
+    }
+  }
+
+  return committedBatches;
+};
+
+export type BatchWriteOperation<T extends DocumentData = DocumentData> =
+  | {
+      type: 'set';
+      reference: DocumentReference<T>;
+      data: WithFieldValue<T>;
+      options?: SetOptions;
+    }
+  | {
+      type: 'update';
+      reference: DocumentReference<T>;
+      data: UpdateData<T>;
+    };
+
+export interface CommitBatchOperationsDeps {
+  createBatch?: (firestoreDb: Firestore) => Pick<WriteBatch, 'set' | 'update' | 'commit'>;
+  waitForAuth?: () => Promise<void>;
+  getUser?: () => unknown;
+}
+
+export const commitBatchOperations = async <T extends DocumentData = DocumentData>(
+  firestoreDb: Firestore,
+  operations: ReadonlyArray<BatchWriteOperation<T>>,
+  chunkSize = FIRESTORE_BATCH_CHUNK_SIZE,
+  deps?: CommitBatchOperationsDeps,
+): Promise<number> => {
+  if (operations.length === 0) {
+    return 0;
+  }
+
+  const effectiveChunkSize = Math.max(1, Math.min(chunkSize, FIRESTORE_BATCH_CHUNK_SIZE));
+  const waitAuth = deps?.waitForAuth ?? waitForAuthToBeReady;
+  const resolveUser = deps?.getUser ?? getEffectiveUser;
+  const createBatch = deps?.createBatch ?? fsWriteBatch;
+
+  await waitAuth();
+  const currentUser = resolveUser();
+  const firstPath = operations[0]?.reference?.path ?? 'batch';
+
+  if (!currentUser) {
+    throw new Error(`[SafeFirestore] Unauthenticated. Blocked batch write to ${firstPath}`);
+  }
+
+  let committedBatches = 0;
+  for (let offset = 0; offset < operations.length; offset += effectiveChunkSize) {
+    const chunk = operations.slice(offset, offset + effectiveChunkSize);
+    const chunkPath = chunk[0]?.reference?.path ?? firstPath;
+    try {
+      const batch = createBatch(firestoreDb);
+      for (const op of chunk) {
+        const sanitizedData = sanitizeForFirestore(op.data);
+        if (op.type === 'set') {
+          if (op.options) {
+            batch.set(op.reference, sanitizedData as WithFieldValue<T>, op.options);
+          } else {
+            batch.set(op.reference, sanitizedData as WithFieldValue<T>);
+          }
+        } else {
+          batch.update(op.reference, sanitizedData as UpdateData<T>);
+        }
+      }
+      await batch.commit();
+      committedBatches += 1;
+
+      if (typeof window !== 'undefined') {
+        (window as unknown as Record<string, unknown>).lastFirestoreOp = {
           path: chunkPath,
           operationType: OperationType.WRITE,
           status: 'success',
