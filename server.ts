@@ -531,6 +531,11 @@ import {
 import { isPlanTier } from './src/services/billing/types.ts';
 import { SubscriptionWebhookProcessor } from './src/services/billing/SubscriptionWebhookProcessor.ts';
 import { BillingEntitlementResolver } from './src/services/billing/BillingEntitlementResolver.ts';
+import { SubscriptionExpirySweeper } from './src/services/billing/SubscriptionExpirySweeper.ts';
+import {
+  countLiveTenantMembers,
+  resolveEffectiveSeatCap,
+} from './src/services/billing/seatLimitService.ts';
 import { InviteEmailService } from './src/services/tenancy/InviteEmailService.ts';
 import {
   CommercialRecoveryEmailService,
@@ -800,6 +805,15 @@ const billingLimiter = rateLimit({
   standardHeaders: true,
   legacyHeaders: false,
   message: { success: false, error: "Too many billing requests, try again later.", code: "RATE_LIMITED" },
+  validate: { trustProxy: false, forwardedHeader: false }
+});
+
+const internalSchedulerLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 30,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { success: false, error: "Too many scheduler requests, try again later.", code: "RATE_LIMITED" },
   validate: { trustProxy: false, forwardedHeader: false }
 });
 
@@ -2279,10 +2293,11 @@ async function startServer() {
       }
       const tenantData = tenantSnap.data() || {};
       const subStore = new SubscriptionStore({ db });
-      const subscription = await subStore.getSubscription(resolvedTenantId);
-      const planMaxUsers = subscription?.maxUsers ?? (subscription?.planId ? PLAN_CATALOG[subscription.planId]?.maxUsers : undefined);
-      const maxUsers = Number(tenantData.maxUsers ?? planMaxUsers ?? PLAN_CATALOG.free.maxUsers);
-      const currentUsers = Number(tenantData.currentUsers ?? 1);
+      const [subscription, currentUsers] = await Promise.all([
+        subStore.getSubscription(resolvedTenantId),
+        countLiveTenantMembers(db as any, resolvedTenantId),
+      ]);
+      const maxUsers = resolveEffectiveSeatCap(subscription);
 
       if (currentUsers >= maxUsers) {
         return res.status(409).json({
@@ -3127,7 +3142,7 @@ async function startServer() {
           received: true,
           success: subResult.success,
           alreadyProcessed: subResult.alreadyProcessed,
-          subscription: subResult.subscription,
+          subscription: sanitizeSubscriptionForClient(subResult.subscription),
           invoiceNumber: subResult.transaction?.invoiceNumber,
         });
       }
@@ -3306,9 +3321,11 @@ async function startServer() {
             updatedAt: null,
           };
 
+      const liveCurrentUsers = await countLiveTenantMembers(db as any, tenantId);
+      const effectiveMaxUsers = resolveEffectiveSeatCap(storedSub);
       const seatUsage = {
-        currentUsers: Number(tenantData.currentUsers ?? 1),
-        maxUsers: Number(tenantData.maxUsers ?? (subscription as { maxUsers?: number })?.maxUsers ?? plan?.maxUsers),
+        currentUsers: liveCurrentUsers,
+        maxUsers: effectiveMaxUsers,
       };
 
       res.json({
@@ -3484,6 +3501,14 @@ async function startServer() {
           });
         }
 
+        if (existing.status !== 'active') {
+          return res.status(400).json({
+            error: "Only active subscriptions scheduled for cancellation can be resumed. Please start a new subscription.",
+            code: "SUBSCRIPTION_NOT_RESUMABLE",
+            status: existing.status,
+          });
+        }
+
         if (!existing.cancelAtPeriodEnd) {
           return res.status(400).json({
             error: "Auto-renewal is already active for this workspace.",
@@ -3499,38 +3524,43 @@ async function startServer() {
         }
 
         const token = existing.gatewaySubscriptionToken?.trim() || '';
-        if (token) {
-          const provider = resolvePaymentProvider(process.env);
-          if (!provider || typeof provider.unpauseSubscription !== 'function') {
+        if (!token) {
+          return res.status(400).json({
+            error: "Cannot resume auto-renewal without an active payment gateway mandate. Please start a new subscription.",
+            code: "MISSING_GATEWAY_MANDATE",
+          });
+        }
+
+        const provider = resolvePaymentProvider(process.env);
+        if (!provider || typeof provider.unpauseSubscription !== 'function') {
+          return res.status(503).json({
+            error: "Payment gateway is not configured to resume recurring mandates.",
+            code: "PSP_NOT_CONFIGURED",
+          });
+        }
+
+        let pspRes;
+        try {
+          pspRes = await provider.unpauseSubscription({ token });
+        } catch (pspErr) {
+          if (pspErr?.message === 'PSP_NOT_CONFIGURED') {
             return res.status(503).json({
-              error: "Payment gateway is not configured to resume recurring mandates.",
+              error: "PayFast merchant credentials are incomplete.",
               code: "PSP_NOT_CONFIGURED",
             });
           }
+          console.error('[Billing] Upstream PayFast resume error:', pspErr);
+          return res.status(502).json({
+            error: "Could not reach PayFast to resume auto-renewal. Please retry.",
+            code: "PSP_RESUME_FAILED",
+          });
+        }
 
-          let pspRes;
-          try {
-            pspRes = await provider.unpauseSubscription({ token });
-          } catch (pspErr) {
-            if (pspErr?.message === 'PSP_NOT_CONFIGURED') {
-              return res.status(503).json({
-                error: "PayFast merchant credentials are incomplete.",
-                code: "PSP_NOT_CONFIGURED",
-              });
-            }
-            console.error('[Billing] Upstream PayFast resume error:', pspErr);
-            return res.status(502).json({
-              error: "Could not reach PayFast to resume auto-renewal. Please retry.",
-              code: "PSP_RESUME_FAILED",
-            });
-          }
-
-          if (!pspRes.success) {
-            return res.status(502).json({
-              error: pspRes.message || "PayFast rejected the resume request.",
-              code: "PSP_RESUME_FAILED",
-            });
-          }
+        if (!pspRes.success) {
+          return res.status(502).json({
+            error: pspRes.message || "PayFast rejected the resume request.",
+            code: "PSP_RESUME_FAILED",
+          });
         }
 
         const updated = await subStore.resumeSubscription(tenantId);
@@ -3614,9 +3644,8 @@ async function startServer() {
         const direction: 'upgrade' | 'downgrade' =
           targetPlan.monthlyPriceZar < currentPlan.monthlyPriceZar ? 'downgrade' : 'upgrade';
 
-        // Enforce active workspace seat limit before downgrading
-        const tenantData = tenantSnap.exists ? (tenantSnap.data() || {}) : {};
-        const currentUsers = Number(tenantData.currentUsers ?? 1);
+        // Enforce active workspace seat limit before downgrading using live member count
+        const currentUsers = await countLiveTenantMembers(db as any, tenantId);
         if (currentUsers > targetPlan.maxUsers) {
           const seatsToFree = currentUsers - targetPlan.maxUsers;
           return res.status(409).json({
@@ -3799,6 +3828,72 @@ async function startServer() {
           return res.status(503).json({ error: "Payment gateway not configured", code: "PSP_NOT_CONFIGURED" });
         }
         return sendSafeError(res, err, { message: "Failed to change subscription plan" });
+      }
+    }
+  );
+
+  // 7d. Scheduled subscription expiry & abandoned export reservation reconciliation sweeper.
+  // Protected by a dedicated internal scheduler secret (timing-safe comparison); fails closed
+  // when no secret is configured in the server environment.
+  const requireInternalSchedulerAuth: express.RequestHandler = (req, res, next) => {
+    const expectedSecret = (
+      process.env.BILLING_SCHEDULER_SECRET ||
+      process.env.INTERNAL_SCHEDULER_SECRET ||
+      process.env.CRON_SECRET ||
+      ''
+    ).trim();
+
+    if (!expectedSecret) {
+      return res.status(503).json({
+        error: 'Internal scheduler authentication is not configured.',
+        code: 'SCHEDULER_SECRET_NOT_CONFIGURED',
+      });
+    }
+
+    const headerSecret = typeof req.headers['x-scheduler-secret'] === 'string'
+      ? req.headers['x-scheduler-secret'].trim()
+      : '';
+    const bearerSecret = extractBearerToken(req) || '';
+    const providedSecret = headerSecret || bearerSecret;
+
+    const expectedBuf = Buffer.from(expectedSecret, 'utf8');
+    const providedBuf = Buffer.from(providedSecret, 'utf8');
+    if (
+      !providedSecret ||
+      expectedBuf.length !== providedBuf.length ||
+      !crypto.timingSafeEqual(expectedBuf, providedBuf)
+    ) {
+      return res.status(401).json({
+        error: 'Invalid or missing scheduler credentials.',
+        code: 'UNAUTHORIZED_SCHEDULER',
+      });
+    }
+
+    return next();
+  };
+
+  app.post(
+    "/api/internal/billing/sweep-expired",
+    internalSchedulerLimiter,
+    requireInternalSchedulerAuth,
+    requireDbInitialized,
+    async (req: express.Request, res: express.Response) => {
+      const db = getDb()!;
+      const rawLimit = Number(req.body?.limit ?? req.query?.limit ?? 100);
+      const limit = Number.isFinite(rawLimit) ? Math.max(1, Math.min(500, Math.floor(rawLimit))) : 100;
+
+      try {
+        const sweeper = new SubscriptionExpirySweeper({
+          db,
+          auth: getAdminAuth(),
+        });
+        const summary = await sweeper.runSweep({ limit });
+        return res.json({
+          success: true,
+          ...summary,
+        });
+      } catch (err) {
+        return sendSafeError(res, err, { message: 'Failed to sweep expired subscriptions' });
       }
     }
   );
@@ -6456,7 +6551,59 @@ async function startServer() {
         if (resolved.entitlementSource === 'per_parcel_token') {
           (req as any).entitlementToken = resolved.token || token;
           (req as any).isTokenEntitled = true;
+          return next();
         }
+        if (isSuperAdmin) {
+          return next();
+        }
+
+        // Metered subscription export: bypass cache and atomically reserve quota in Firestore
+        if (!tenantId) {
+          return res.status(403).json({
+            error: 'Missing tenant isolation context',
+            code: 'TENANT_REQUIRED',
+          });
+        }
+        const rawIdempotencyKey = req.headers['idempotency-key'] ?? req.headers['x-idempotency-key'];
+        const reservationId =
+          typeof rawIdempotencyKey === 'string' && rawIdempotencyKey.trim()
+            ? rawIdempotencyKey.trim().replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 128)
+            : `res_${crypto.randomUUID()}`;
+
+        const reservation = await withFirestoreTimeout(
+          subStore.reserveExportQuota({
+            tenantId,
+            reservationId,
+            route: req.path || '/api/planning/dossier/generate',
+            requestedByUid: uid ?? null,
+          })
+        );
+
+        if (!reservation.reserved) {
+          if (reservation.reason === 'QUOTA_EXHAUSTED') {
+            return res.status(402).json({
+              error: `Monthly dossier export quota (${reservation.exportQuota}) has been exhausted. Upgrade your workspace plan in Billing & Plans or purchase a single-parcel unlock.`,
+              code: 'QUOTA_EXHAUSTED',
+              planId: reservation.planId,
+              exportsUsed: reservation.exportsUsed,
+              exportQuota: reservation.exportQuota,
+              currentPeriodEnd: reservation.currentPeriodEnd,
+              upgradeUrl: '/app/settings?tab=billing',
+            });
+          }
+          return res.status(402).json({
+            error: `Workspace subscription is ${reservation.subscriptionStatus || 'inactive'}. Reactivate your plan in Billing & Plans to export dossiers.`,
+            code: reservation.reason === 'SUBSCRIPTION_EXPIRED' ? 'SUBSCRIPTION_EXPIRED' : 'SUBSCRIPTION_INACTIVE',
+            status: reservation.reason === 'SUBSCRIPTION_EXPIRED' ? 'expired' : reservation.subscriptionStatus,
+            currentPeriodEnd: reservation.currentPeriodEnd,
+            upgradeUrl: '/app/settings?tab=billing',
+          });
+        }
+
+        (req as any).exportReservation = {
+          tenantId,
+          reservationId: reservation.reservationId,
+        };
         return next();
       }
 
@@ -7917,7 +8064,14 @@ async function startServer() {
       return next();
     }
     const subStore = new SubscriptionStore({ db });
-    createRequireEntitlement({ getSubscription: (tId) => subStore.getSubscription(tId) }, "objection-pack", { enforceQuota: true })(req, res, next);
+    createRequireEntitlement(
+      {
+        getSubscription: (tId) => subStore.getSubscription(tId),
+        reserveExportQuota: (input) => subStore.reserveExportQuota(input),
+      },
+      "objection-pack",
+      { enforceQuota: true }
+    )(req, res, next);
   };
 
   const valuationAppealPacketDeps: ValuationAppealPacketDependencies = {

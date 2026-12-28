@@ -64,6 +64,48 @@ export function isSubscriptionActive(status: SubscriptionStatus): boolean {
   return status === 'active';
 }
 
+/**
+ * Returns true when a subscription carries a currentPeriodEnd timestamp that
+ * has elapsed (<= nowMs) or cannot be parsed as a valid date.
+ * Returns false only when currentPeriodEnd is strictly in the future, or when
+ * no currentPeriodEnd field is present on the record.
+ */
+export function isSubscriptionExpired(
+  subscription: Pick<SubscriptionRecord, 'currentPeriodEnd'> | null | undefined,
+  nowMs: number = Date.now()
+): boolean {
+  if (!subscription) {
+    return true;
+  }
+  const rawEnd = subscription.currentPeriodEnd;
+  if (typeof rawEnd !== 'string' || rawEnd.trim().length === 0) {
+    return false;
+  }
+  const endMs = Date.parse(rawEnd);
+  if (!Number.isFinite(endMs)) {
+    return true;
+  }
+  return endMs <= nowMs;
+}
+
+export const VALID_EXPORT_RESERVATION_STATUSES = ['pending', 'committed', 'voided'] as const;
+export type ExportReservationStatus = (typeof VALID_EXPORT_RESERVATION_STATUSES)[number];
+
+export interface ExportReservationRecord {
+  id: string;
+  tenantId: string;
+  route: string;
+  requestedByUid: string | null;
+  status: ExportReservationStatus;
+  createdAt: string;
+  expiresAt: string;
+  updatedAt: string;
+  committedAt: string | null;
+  voidedAt: string | null;
+  voidReason: string | null;
+  sealHash: string | null;
+}
+
 export interface SubscriptionRecord {
   tenantId: string;
   planId: PlanTier;

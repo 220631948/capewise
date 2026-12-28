@@ -57,7 +57,7 @@
  * ============================================================
  */
 
-import type { RequestHandler } from 'express';
+import type { Request, RequestHandler } from 'express';
 import crypto from 'crypto';
 import { HousingSuitabilityService, DEFAULT_HOUSING_WEIGHTS } from '../../services/planning/HousingSuitabilityService.ts';
 import { coctFY2025 } from '../../services/SpatialComputationService.ts';
@@ -90,9 +90,26 @@ export interface PlanningDossierDependencies {
   verificationLedger: VerificationLedgerWritable;
 }
 
+type ReservationRequest = Request & {
+  exportReservation?: { tenantId: string; reservationId: string };
+};
+
 export function createPlanningDossierHandler(deps: PlanningDossierDependencies): RequestHandler {
   const { getDb, sanitizeAgentText, clampInt, planningError, resolvePlanningTenant, verificationLedger } = deps;
+  const voidPendingReservation = async (req: ReservationRequest, reason: string): Promise<void> => {
+    const reservation = req?.exportReservation;
+    if (!reservation) return;
+    const db = getDb();
+    if (!db) return;
+    try {
+      const subStore = new SubscriptionStore({ db });
+      await subStore.voidExportReservation(reservation.tenantId, reservation.reservationId, reason);
+    } catch (voidErr) {
+      console.warn('[EXPORT_LEDGER] Failed to void pending dossier reservation:', voidErr);
+    }
+  };
   return async (req, res) => {
+    let reservationCommitted = false;
     try {
       const { tenantId } = await resolvePlanningTenant(req);
       const raw = req.body || {};
@@ -113,6 +130,7 @@ export function createPlanningDossierHandler(deps: PlanningDossierDependencies):
       }
 
       if (coordLng === 0 && coordLat === 0) {
+        await voidPendingReservation(req, 'NULL_ISLAND');
         return res.status(400).json({ success: false, error: 'Spatial operations cannot be anchored on Null Island [0,0]', code: 'NULL_ISLAND' });
       }
 
@@ -324,13 +342,37 @@ export function createPlanningDossierHandler(deps: PlanningDossierDependencies):
             canonicalJson,
           });
 
-          // Deduct subscription quota once unless super_admin or unlocked via per-parcel token
-          if ((req as any).auth?.identity?.role !== "super_admin" && !(req as any).isTokenEntitled) {
+          // Finalize pre-reserved export quota ledger entry (or fall back to recordExportUsage
+          // only when invoked directly without reservation middleware).
+          const reservation = (req as ReservationRequest).exportReservation;
+          if (reservation) {
+            const subStore = new SubscriptionStore({ db });
+            const commitRes = await subStore.commitExportReservation(
+              reservation.tenantId,
+              reservation.reservationId,
+              { sealHash: sha256Digest.toLowerCase() }
+            );
+            reservationCommitted = commitRes.committed;
+          } else if ((req as any).auth?.identity?.role !== "super_admin" && !(req as any).isTokenEntitled) {
             const subStore = new SubscriptionStore({ db });
             await subStore.recordExportUsage(tenantId);
           }
         } catch (sealErr) {
           console.warn("[SEAL] Failed to persist report seal to Firestore:", sealErr);
+          const reservation = (req as ReservationRequest).exportReservation;
+          if (reservation && !reservationCommitted) {
+            try {
+              const subStore = new SubscriptionStore({ db });
+              const commitRes = await subStore.commitExportReservation(
+                reservation.tenantId,
+                reservation.reservationId,
+                { sealHash: sha256Digest.toLowerCase() }
+              );
+              reservationCommitted = commitRes.committed;
+            } catch (commitErr) {
+              console.warn("[EXPORT_LEDGER] Failed to commit dossier reservation:", commitErr);
+            }
+          }
         }
       }
 
@@ -363,6 +405,9 @@ export function createPlanningDossierHandler(deps: PlanningDossierDependencies):
         pdfBase64
       });
     } catch (err: any) {
+      if (!reservationCommitted) {
+        await voidPendingReservation(req, err?.code || err?.message || 'RENDER_FAILED');
+      }
       planningError(res, err);
     }
   };

@@ -35,6 +35,10 @@
 
 import { PLAN_CATALOG, calculateVatBreakdownZar, isPaidPlanTier } from './planCatalog.js';
 import type { PaymentTransactionRecord, PlanTier, SubscriptionRecord } from './types.js';
+import {
+  subscriptionEntitlementCache,
+  type SubscriptionEntitlementCache,
+} from './SubscriptionEntitlementCache.js';
 
 export interface SubscriptionWebhookInput {
   tenantId: string;
@@ -50,6 +54,7 @@ export interface SubscriptionWebhookInput {
 export interface SubscriptionWebhookResult {
   success: boolean;
   alreadyProcessed: boolean;
+  ignored?: boolean;
   message?: string;
   subscription?: SubscriptionRecord;
   transaction?: PaymentTransactionRecord;
@@ -66,6 +71,8 @@ export interface SubscriptionWebhookProcessorDeps {
     runTransaction: <T>(updateFunction: (transaction: any) => Promise<T>) => Promise<T>;
   };
   cancelPriorSubscription?: (token: string) => Promise<{ success: boolean; message?: string }>;
+  entitlementCache?: SubscriptionEntitlementCache;
+  onSubscriptionMutated?: (tenantId: string) => void;
 }
 
 function buildTransactionDocId(gatewayPaymentId: string): string {
@@ -86,7 +93,16 @@ function addOneMonthIso(start: Date): string {
 }
 
 export class SubscriptionWebhookProcessor {
-  constructor(private readonly deps: SubscriptionWebhookProcessorDeps) {}
+  private readonly cache: SubscriptionEntitlementCache;
+
+  constructor(private readonly deps: SubscriptionWebhookProcessorDeps) {
+    this.cache = deps.entitlementCache ?? subscriptionEntitlementCache;
+  }
+
+  private invalidateTenantCache(tenantId: string): void {
+    this.cache.invalidate(tenantId);
+    this.deps.onSubscriptionMutated?.(tenantId);
+  }
 
   async process(input: SubscriptionWebhookInput): Promise<SubscriptionWebhookResult> {
     const tenantId = input.tenantId.trim();
@@ -112,26 +128,71 @@ export class SubscriptionWebhookProcessor {
     const tenantRef = this.deps.db.collection('tenants').doc(tenantId);
 
     if (input.status === 'CANCELLED') {
-      return this.deps.db.runTransaction(async (transaction: any) => {
-        const subSnap = await transaction.get(subRef);
+      const incomingToken =
+        typeof input.subscriptionToken === 'string' && input.subscriptionToken.trim()
+          ? input.subscriptionToken.trim()
+          : null;
+
+      const cancelResult = await this.deps.db.runTransaction(async (transaction: any): Promise<SubscriptionWebhookResult> => {
+        const [subSnap, tenantSnap] = await Promise.all([
+          transaction.get(subRef),
+          transaction.get(tenantRef),
+        ]);
         const existingSub = subSnap.exists ? (subSnap.data() as SubscriptionRecord) : null;
         if (!existingSub) {
           return { success: true, alreadyProcessed: false, message: 'SUBSCRIPTION_NOT_FOUND' };
         }
+
+        const storedToken =
+          typeof existingSub.gatewaySubscriptionToken === 'string' &&
+          existingSub.gatewaySubscriptionToken.trim()
+            ? existingSub.gatewaySubscriptionToken.trim()
+            : null;
+
+        // Ignore stale CANCELLED ITNs belonging to a prior/different gateway mandate
+        if (storedToken && incomingToken !== storedToken) {
+          return {
+            success: true,
+            alreadyProcessed: false,
+            ignored: true,
+            message: 'STALE_MANDATE_TOKEN_IGNORED',
+            subscription: existingSub,
+          };
+        }
+
+        const freeMaxUsers = PLAN_CATALOG.free.maxUsers;
         const updatedSub: SubscriptionRecord = {
           ...existingSub,
           status: 'canceled',
           cancelAtPeriodEnd: true,
           canceledAt: nowIso,
+          maxUsers: freeMaxUsers,
           updatedAt: nowIso,
         };
+        const existingTenant = tenantSnap.exists ? (tenantSnap.data() || {}) : {};
         transaction.set(subRef, updatedSub, { merge: true });
+        transaction.set(
+          tenantRef,
+          {
+            ...existingTenant,
+            id: existingTenant?.id || tenantId,
+            maxUsers: freeMaxUsers,
+            tier: 'standard',
+            updatedAt: nowIso,
+          },
+          { merge: true }
+        );
         return {
           success: true,
           alreadyProcessed: false,
           subscription: updatedSub,
         };
       });
+
+      if (cancelResult.success && !cancelResult.ignored && cancelResult.subscription) {
+        this.invalidateTenantCache(tenantId);
+      }
+      return cancelResult;
     }
 
     if (input.status !== 'COMPLETE') {
@@ -246,6 +307,10 @@ export class SubscriptionWebhookProcessor {
         transaction: txRecord,
       };
     });
+
+    if (txResult.success && !txResult.alreadyProcessed) {
+      this.invalidateTenantCache(tenantId);
+    }
 
     if (
       txResult.success &&

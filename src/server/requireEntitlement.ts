@@ -7,18 +7,38 @@
  * ARCHITECTURE:
  *   1. Chained AFTER requireAuth(). If unauthenticated, delegates downstream so
  *      requireAuth handles 401 (R1 defense).
- *   2. Inspects req.auth.token.plan first (low latency custom claims).
- *   3. If token claim is absent or non-pro, falls back to injected getSubscription(tenantId)
- *      to ensure eventually consistent claims do not lock out paying tenants.
- *   4. Blocks access with 402 Payment Required if plan/quota is insufficient.
+ *   2. Never trusts stale JWT custom `plan` claims for authorization.
+ *   3. For non-metered routes (`enforceQuota` false/omitted), reads tenant
+ *      subscription state through a bounded 30-second in-memory cache
+ *      invalidated on billing writes.
+ *   4. For metered routes (`enforceQuota: true`), bypasses the cache and reads
+ *      live subscription state from SubscriptionStore.
+ *   5. Enforces `status === 'active'` and `currentPeriodEnd > now` on every
+ *      request, blocking access with 402 Payment Required otherwise.
  * ============================================================
  */
 
 import type { Request, Response, NextFunction } from 'express';
-import type { SubscriptionRecord, PlanTier } from '../services/billing/types.js';
+import crypto from 'node:crypto';
+import {
+  isSubscriptionExpired,
+  type SubscriptionRecord,
+  type PlanTier,
+} from '../services/billing/types.js';
+import {
+  subscriptionEntitlementCache,
+  type SubscriptionEntitlementCache,
+} from '../services/billing/SubscriptionEntitlementCache.js';
+import type {
+  ReserveExportQuotaInput,
+  ReserveExportQuotaResult,
+} from '../services/billing/SubscriptionStore.js';
 
 export interface EntitlementDeps {
   getSubscription: (tenantId: string) => Promise<SubscriptionRecord | null>;
+  reserveExportQuota?: (input: ReserveExportQuotaInput) => Promise<ReserveExportQuotaResult>;
+  cache?: SubscriptionEntitlementCache;
+  now?: () => number;
 }
 
 export interface EntitlementOptions {
@@ -31,6 +51,9 @@ export function createRequireEntitlement(
   featureKey: string,
   options: EntitlementOptions = {}
 ) {
+  const cache = deps.cache ?? subscriptionEntitlementCache;
+  const nowFn = deps.now ?? (() => Date.now());
+
   return async (req: Request & { auth?: any }, res: Response, next: NextFunction): Promise<void> => {
     // 1. If unauthenticated, pass through to let requireAuth reject with 401
     if (!req.auth || !req.auth.identity) {
@@ -51,18 +74,82 @@ export function createRequireEntitlement(
       return next();
     }
 
-    // 3. Fast-path: Token custom claim check
-    const tokenPlan = req.auth.token?.plan as PlanTier | undefined;
-    const isProTierToken = tokenPlan === 'pro' || tokenPlan === 'team' || tokenPlan === 'enterprise';
+    // 3. Metered atomic reservation fast-path (bypasses cache, executes live Firestore transaction)
+    if (options.enforceQuota && typeof deps.reserveExportQuota === 'function') {
+      try {
+        const rawIdempotencyKey = req.headers?.['idempotency-key'] ?? req.headers?.['x-idempotency-key'];
+        const reservationId =
+          typeof rawIdempotencyKey === 'string' && rawIdempotencyKey.trim()
+            ? rawIdempotencyKey.trim().replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 128)
+            : `res_${crypto.randomUUID()}`;
 
-    // If quota check is requested, we must inspect usage state in store regardless of token tier
-    if (isProTierToken && !options.enforceQuota) {
-      return next();
+        const reservation = await deps.reserveExportQuota({
+          tenantId,
+          reservationId,
+          route: req.path || featureKey,
+          requestedByUid: req.auth.identity.uid ?? null,
+          now: new Date(nowFn()),
+        });
+
+        if (!reservation.reserved) {
+          if (reservation.reason === 'SUBSCRIPTION_REQUIRED') {
+            res.status(402).json({
+              error: `Feature '${featureKey}' requires an active subscription`,
+              code: 'SUBSCRIPTION_REQUIRED',
+              feature: featureKey,
+            });
+            return;
+          }
+          if (reservation.reason === 'SUBSCRIPTION_EXPIRED') {
+            res.status(402).json({
+              error: 'Subscription billing period has ended. Payment required.',
+              code: 'SUBSCRIPTION_EXPIRED',
+              status: 'expired',
+              currentPeriodEnd: reservation.currentPeriodEnd,
+              feature: featureKey,
+            });
+            return;
+          }
+          if (reservation.reason === 'QUOTA_EXHAUSTED') {
+            res.status(402).json({
+              error: `Monthly quota of ${reservation.exportQuota} for '${featureKey}' has been exhausted`,
+              code: 'QUOTA_EXHAUSTED',
+              exportsUsed: reservation.exportsUsed,
+              exportQuota: reservation.exportQuota,
+              currentPeriodEnd: reservation.currentPeriodEnd,
+            });
+            return;
+          }
+          res.status(402).json({
+            error: `Subscription is ${reservation.subscriptionStatus || 'inactive'}. Payment required.`,
+            code: 'SUBSCRIPTION_INACTIVE',
+            status: reservation.subscriptionStatus,
+            feature: featureKey,
+          });
+          return;
+        }
+
+        (req as Request & { exportReservation?: { tenantId: string; reservationId: string } }).exportReservation = {
+          tenantId,
+          reservationId: reservation.reservationId,
+        };
+        return next();
+      } catch {
+        res.status(500).json({
+          error: 'Failed to verify commercial entitlement',
+          code: 'ENTITLEMENT_CHECK_FAILED',
+        });
+        return;
+      }
     }
 
-    // 4. Fallback path: Query SubscriptionStore
+    // 3. Authoritative subscription lookup:
+    //    - Metered routes (enforceQuota) always bypass the cache for live state.
+    //    - Non-metered routes use the bounded <= 30s in-memory cache (never JWT plan claims).
     try {
-      const subscription = await deps.getSubscription(tenantId);
+      const subscription = options.enforceQuota
+        ? await deps.getSubscription(tenantId)
+        : await cache.getOrFetch(tenantId, deps.getSubscription);
 
       if (!subscription) {
         res.status(402).json({
@@ -78,6 +165,17 @@ export function createRequireEntitlement(
           error: `Subscription is ${subscription.status}. Payment required.`,
           code: 'SUBSCRIPTION_INACTIVE',
           status: subscription.status,
+          feature: featureKey,
+        });
+        return;
+      }
+
+      if (isSubscriptionExpired(subscription, nowFn())) {
+        res.status(402).json({
+          error: `Subscription billing period has ended. Payment required.`,
+          code: 'SUBSCRIPTION_EXPIRED',
+          status: 'expired',
+          currentPeriodEnd: subscription.currentPeriodEnd,
           feature: featureKey,
         });
         return;
@@ -113,7 +211,7 @@ export function createRequireEntitlement(
       }
 
       return next();
-    } catch (err: any) {
+    } catch {
       res.status(500).json({
         error: 'Failed to verify commercial entitlement',
         code: 'ENTITLEMENT_CHECK_FAILED',

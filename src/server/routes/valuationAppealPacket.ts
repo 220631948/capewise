@@ -53,7 +53,7 @@
  * ============================================================
  */
 
-import type { RequestHandler } from 'express';
+import type { Request, RequestHandler } from 'express';
 import { coctFY2025 } from '../../services/SpatialComputationService.ts';
 import {
   computeCanonicalPayloadDigest,
@@ -75,15 +75,33 @@ export interface ValuationAppealPacketDependencies {
   planningError: (res: any, err: any) => void;
 }
 
+type ReservationRequest = Request & {
+  exportReservation?: { tenantId: string; reservationId: string };
+};
+
 export function createValuationAppealPacketHandler(
   deps: ValuationAppealPacketDependencies
 ): RequestHandler {
   const { getDb, sanitizeAgentText, clampInt, planningError } = deps;
+  const voidPendingReservation = async (req: ReservationRequest, reason: string): Promise<void> => {
+    const reservation = req?.exportReservation;
+    if (!reservation) return;
+    const db = getDb();
+    if (!db) return;
+    try {
+      const subStore = new SubscriptionStore({ db });
+      await subStore.voidExportReservation(reservation.tenantId, reservation.reservationId, reason);
+    } catch (voidErr) {
+      console.warn('[EXPORT_LEDGER] Failed to void pending objection reservation:', voidErr);
+    }
+  };
   return async (req, res) => {
+      let reservationCommitted = false;
       try {
         const rawTenantId = (req as any).auth?.identity?.tenantId;
         const tenantId = typeof rawTenantId === 'string' ? rawTenantId.trim() : '';
         if (!tenantId) {
+          await voidPendingReservation(req, 'TENANT_REQUIRED');
           return res.status(403).json({
             error: 'Missing tenant isolation context',
             code: 'TENANT_REQUIRED',
@@ -119,6 +137,7 @@ export function createValuationAppealPacketHandler(
         }
 
         if (coordLng === 0 && coordLat === 0) {
+          await voidPendingReservation(req, 'NULL_ISLAND');
           return res.status(400).json({
             success: false,
             error: 'Spatial operations cannot be anchored on Null Island [0,0]',
@@ -484,10 +503,35 @@ export function createValuationAppealPacketHandler(
             const sealStore = new ReportSealStore({ db });
             await sealStore.saveSeal(sealRecord);
 
-            const subStore = new SubscriptionStore({ db });
-            await subStore.recordExportUsage(tenantId);
+            const reservation = (req as ReservationRequest).exportReservation;
+            if (reservation) {
+              const subStore = new SubscriptionStore({ db });
+              const commitRes = await subStore.commitExportReservation(
+                reservation.tenantId,
+                reservation.reservationId,
+                { sealHash: sealDigest.toLowerCase() }
+              );
+              reservationCommitted = commitRes.committed;
+            } else {
+              const subStore = new SubscriptionStore({ db });
+              await subStore.recordExportUsage(tenantId);
+            }
           } catch (storageErr) {
             console.warn('[ValuationObjection] Storage warning:', storageErr);
+            const reservation = (req as ReservationRequest).exportReservation;
+            if (reservation && !reservationCommitted) {
+              try {
+                const subStore = new SubscriptionStore({ db });
+                const commitRes = await subStore.commitExportReservation(
+                  reservation.tenantId,
+                  reservation.reservationId,
+                  { sealHash: sealDigest.toLowerCase() }
+                );
+                reservationCommitted = commitRes.committed;
+              } catch (commitErr) {
+                console.warn('[EXPORT_LEDGER] Failed to commit objection reservation:', commitErr);
+              }
+            }
           }
         }
 
@@ -518,6 +562,9 @@ export function createValuationAppealPacketHandler(
           pdfBase64
         });
       } catch (err: any) {
+        if (!reservationCommitted) {
+          await voidPendingReservation(req, err?.code || err?.message || 'RENDER_FAILED');
+        }
         planningError(res, err);
       }
     }
