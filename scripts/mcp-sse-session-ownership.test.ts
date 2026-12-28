@@ -774,11 +774,21 @@ describe('MCP Streamable HTTP session ownership integration', () => {
 // ---------------------------------------------------------------------------
 test('server.ts binds MCP Streamable HTTP sessions to their opening caller and enforces 403/404 on /api/mcp', () => {
   const serverContent = fs.readFileSync(path.resolve(process.cwd(), 'server.ts'), 'utf8');
+  const managerContent = fs.readFileSync(
+    path.resolve(process.cwd(), 'src/server/mcpTransportManager.ts'),
+    'utf8'
+  );
+
+  assert.match(
+    managerContent,
+    /new Map<string,\s*McpSseSessionRecord<TTransport>>\(\)/,
+    'mcpTransportManager must store McpSseSessionRecord<TTransport> rather than bare StreamableHTTPServerTransport'
+  );
 
   assert.match(
     serverContent,
-    /new Map<string,\s*McpSseSessionRecord<StreamableHTTPServerTransport>>\(\)/,
-    'mcpTransports must store McpSseSessionRecord<StreamableHTTPServerTransport> rather than bare StreamableHTTPServerTransport'
+    /createMcpTransportManager<StreamableHTTPServerTransport>/,
+    'server.ts must instantiate createMcpTransportManager<StreamableHTTPServerTransport>'
   );
 
   assert.match(
@@ -794,8 +804,8 @@ test('server.ts binds MCP Streamable HTTP sessions to their opening caller and e
   );
 
   assert.match(
-    serverContent,
-    /isMcpSessionExpired\(session\)/,
-    '/api/mcp handlers must enforce session TTL expiration'
+    managerContent,
+    /isMcpSessionExpired\(record/,
+    'mcpTransportManager must enforce session TTL expiration'
   );
 });

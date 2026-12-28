@@ -21,8 +21,9 @@
  *
  * KEY ELEMENTS:
  *   - PRODUCTION_CORS_ORIGINS, CORS_ALLOWED_METHODS, CORS_ALLOWED_HEADERS,
- *     CORS_MAX_AGE_SECONDS
- *   - getDevCorsOrigins, parseExtraCorsOrigins
+ *     CORS_EXPOSED_HEADERS, CORS_MAX_AGE_SECONDS, CORS_ORIGIN_BLOCKED_CODE
+ *   - CorsOriginBlockedError, isCorsOriginBlockedError
+ *   - getDevCorsOrigins, parseExtraCorsOrigins, getAllowedApiCorsOrigins
  *   - createApiCorsOptionsDelegate
  *
  * DEPENDENCIES:
@@ -31,18 +32,22 @@
  * DATA FLOW:
  *   Input:  Runtime config (`nodeEnv`, `port`, `corsOriginsEnv`) and per-request
  *           `Origin` header
- *   Output: Resolved `CorsOptions` (with per-origin `credentials`) or rejection
- *           `Error` passed to the `cors` delegate callback
+ *   Output: Resolved `CorsOptions` (with per-origin `credentials` and MCP
+ *           headers) or typed 403 `CorsOriginBlockedError` passed to the `cors`
+ *           delegate callback
  *
  * CHANGE NOTES:
  *   - Extracted from `server.ts` to fix CWE-942 (unconditional localhost
  *     allowlisting and global `credentials: true` in production).
+ *   - Added MCP Streamable HTTP request/exposed headers (`mcp-session-id`,
+ *     `mcp-protocol-version`, `x-capewise-api-key`) and replaced generic
+ *     rejection `Error` with HTTP 403 `CorsOriginBlockedError`.
  *
  * AI AGENT NOTES:
  *   - Never introduce wildcard `*` origins or substring/regex matching on
  *     `localhost` hostnames.
- *   - Keep `methods`, `allowedHeaders`, and `maxAge` aligned with the `/api`
- *     contract.
+ *   - Keep `methods`, `allowedHeaders`, `exposedHeaders`, and `maxAge` aligned
+ *     with the `/api` contract.
  * ============================================================
  */
 
@@ -66,9 +71,46 @@ export const CORS_ALLOWED_HEADERS: string[] = [
   'Content-Type',
   'Authorization',
   'x-requested-with',
+  'mcp-session-id',
+  'mcp-protocol-version',
+  'x-capewise-api-key',
+];
+
+export const CORS_EXPOSED_HEADERS: string[] = [
+  'mcp-session-id',
+  'mcp-protocol-version',
 ];
 
 export const CORS_MAX_AGE_SECONDS = 3600;
+
+export const CORS_ORIGIN_BLOCKED_CODE = 'CORS_ORIGIN_BLOCKED';
+
+export class CorsOriginBlockedError extends Error {
+  readonly status = 403;
+  readonly statusCode = 403;
+  readonly code = CORS_ORIGIN_BLOCKED_CODE;
+  readonly origin: string;
+
+  constructor(origin: string) {
+    super(`CORS origin blocked: ${origin}`);
+    this.name = 'CorsOriginBlockedError';
+    this.origin = origin;
+  }
+}
+
+export function isCorsOriginBlockedError(err: unknown): err is CorsOriginBlockedError {
+  if (err instanceof CorsOriginBlockedError) {
+    return true;
+  }
+  if (typeof err !== 'object' || err === null) {
+    return false;
+  }
+  const candidate = err as { code?: unknown; status?: unknown; statusCode?: unknown };
+  return (
+    candidate.code === CORS_ORIGIN_BLOCKED_CODE &&
+    (candidate.status === 403 || candidate.statusCode === 403)
+  );
+}
 
 export interface ApiCorsConfig {
   nodeEnv?: string;
@@ -113,11 +155,29 @@ export function parseExtraCorsOrigins(raw?: string): string[] {
     .filter((entry) => entry.length > 0 && entry !== '*');
 }
 
+/**
+ * Returns the exact deduplicated list of allowed API origins for the given
+ * runtime configuration (production origins + explicit `CORS_ORIGINS`, plus
+ * loopback dev origins only when `nodeEnv !== 'production'`).
+ */
+export function getAllowedApiCorsOrigins(config: ApiCorsConfig): string[] {
+  const isProduction = config.nodeEnv === 'production';
+  const origins: string[] = [
+    ...PRODUCTION_CORS_ORIGINS,
+    ...parseExtraCorsOrigins(config.corsOriginsEnv),
+  ];
+  if (!isProduction) {
+    origins.push(...getDevCorsOrigins(config.port));
+  }
+  return Array.from(new Set(origins));
+}
+
 function buildAllowedCorsOptions(credentials: boolean): CorsOptions {
   return {
     origin: true,
     methods: CORS_ALLOWED_METHODS,
     allowedHeaders: CORS_ALLOWED_HEADERS,
+    exposedHeaders: CORS_EXPOSED_HEADERS,
     credentials,
     maxAge: CORS_MAX_AGE_SECONDS,
   };
@@ -130,7 +190,7 @@ function buildAllowedCorsOptions(credentials: boolean): CorsOptions {
  *   allowed with `credentials: true`.
  * - Exact loopback `devOrigins` are allowed only when `nodeEnv !== 'production'`
  *   and always with `credentials: false`.
- * - All other origins are rejected with an error so neither
+ * - All other origins are rejected with a 403 `CorsOriginBlockedError` so neither
  *   `Access-Control-Allow-Origin` nor `Access-Control-Allow-Credentials` is emitted.
  */
 export function createApiCorsOptionsDelegate(
@@ -164,6 +224,6 @@ export function createApiCorsOptionsDelegate(
       return;
     }
 
-    callback(new Error(`CORS origin blocked: ${origin}`));
+    callback(new CorsOriginBlockedError(origin));
   };
 }

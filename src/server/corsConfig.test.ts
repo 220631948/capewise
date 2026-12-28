@@ -51,10 +51,14 @@ import type { CorsOptions } from 'cors';
 import {
   CORS_ALLOWED_HEADERS,
   CORS_ALLOWED_METHODS,
+  CORS_EXPOSED_HEADERS,
   CORS_MAX_AGE_SECONDS,
+  CORS_ORIGIN_BLOCKED_CODE,
+  CorsOriginBlockedError,
   PRODUCTION_CORS_ORIGINS,
   createApiCorsOptionsDelegate,
   getDevCorsOrigins,
+  isCorsOriginBlockedError,
   parseExtraCorsOrigins,
 } from './corsConfig.ts';
 
@@ -89,7 +93,18 @@ async function withCorsTestServer(
       res: express.Response,
       _next: express.NextFunction,
     ) => {
-      res.status(500).json({ error: err.message });
+      if (isCorsOriginBlockedError(err)) {
+        res.status(403).json({
+          error: 'Forbidden: CORS origin not allowed',
+          code: err.code,
+        });
+        return;
+      }
+      const status =
+        (err as { status?: number; statusCode?: number }).status ||
+        (err as { status?: number; statusCode?: number }).statusCode ||
+        500;
+      res.status(status).json({ error: err.message });
     },
   );
 
@@ -130,6 +145,11 @@ test('NODE_ENV=production rejects http://localhost:3000 and all devOrigins on OP
         },
       });
       assert.equal(
+        preflight.status,
+        403,
+        `production OPTIONS must return 403 for ${origin}`,
+      );
+      assert.equal(
         preflight.headers.get('access-control-allow-origin'),
         null,
         `production OPTIONS must omit ACAO for ${origin}`,
@@ -144,6 +164,11 @@ test('NODE_ENV=production rejects http://localhost:3000 and all devOrigins on OP
         method: 'GET',
         headers: { Origin: origin },
       });
+      assert.equal(
+        getRes.status,
+        403,
+        `production GET must return 403 for ${origin}`,
+      );
       assert.equal(
         getRes.headers.get('access-control-allow-origin'),
         null,
@@ -191,6 +216,10 @@ test('NODE_ENV=production accepts exact productionOrigins with credentials: true
       assert.equal(getRes.status, 200);
       assert.equal(getRes.headers.get('access-control-allow-origin'), origin);
       assert.equal(getRes.headers.get('access-control-allow-credentials'), 'true');
+      assert.equal(
+        getRes.headers.get('access-control-expose-headers'),
+        CORS_EXPOSED_HEADERS.join(','),
+      );
     }
   });
 });
@@ -230,6 +259,7 @@ test('NODE_ENV=production accepts explicit CORS_ORIGINS with credentials: true a
             'Access-Control-Request-Method': 'GET',
           },
         });
+        assert.equal(rejected.status, 403);
         assert.equal(rejected.headers.get('access-control-allow-origin'), null);
         assert.equal(rejected.headers.get('access-control-allow-credentials'), null);
       }
@@ -284,6 +314,7 @@ test('non-production mode allows devOrigins without Access-Control-Allow-Credent
           'Access-Control-Request-Method': 'GET',
         },
       });
+      assert.equal(untrusted.status, 403);
       assert.equal(untrusted.headers.get('access-control-allow-origin'), null);
       assert.equal(untrusted.headers.get('access-control-allow-credentials'), null);
     });
@@ -305,4 +336,57 @@ test('requests without an Origin header are allowed in both production and devel
       assert.equal(res.headers.get('access-control-allow-credentials'), null);
     });
   }
+});
+
+test('CORS allows and exposes MCP headers for allowed origins and rejects disallowed origins with typed 403 error', async () => {
+  assert.ok(CORS_ALLOWED_HEADERS.includes('mcp-session-id'));
+  assert.ok(CORS_ALLOWED_HEADERS.includes('mcp-protocol-version'));
+  assert.ok(CORS_ALLOWED_HEADERS.includes('x-capewise-api-key'));
+  assert.deepEqual(CORS_EXPOSED_HEADERS, ['mcp-session-id', 'mcp-protocol-version']);
+
+  const delegate = createApiCorsOptionsDelegate({ nodeEnv: 'production', port: 3000 });
+  const blocked = await evaluateDelegate(delegate, 'https://evil.example');
+  assert.ok(blocked.err instanceof CorsOriginBlockedError);
+  assert.equal(blocked.err.status, 403);
+  assert.equal(blocked.err.statusCode, 403);
+  assert.equal(blocked.err.code, CORS_ORIGIN_BLOCKED_CODE);
+  assert.equal(isCorsOriginBlockedError(blocked.err), true);
+
+  await withCorsTestServer({ nodeEnv: 'production', port: 3000 }, async (baseUrl) => {
+    const allowedOrigin = PRODUCTION_CORS_ORIGINS[0];
+    const preflight = await fetch(`${baseUrl}/api/health`, {
+      method: 'OPTIONS',
+      headers: {
+        Origin: allowedOrigin,
+        'Access-Control-Request-Method': 'POST',
+        'Access-Control-Request-Headers': 'content-type,mcp-session-id,mcp-protocol-version,x-capewise-api-key',
+      },
+    });
+    assert.equal(preflight.status, 204);
+    assert.equal(preflight.headers.get('access-control-allow-origin'), allowedOrigin);
+    const allowedHeadersHeader = preflight.headers.get('access-control-allow-headers') ?? '';
+    assert.ok(allowedHeadersHeader.includes('mcp-session-id'));
+    assert.ok(allowedHeadersHeader.includes('mcp-protocol-version'));
+    assert.ok(allowedHeadersHeader.includes('x-capewise-api-key'));
+
+    const allowedGet = await fetch(`${baseUrl}/api/health`, {
+      method: 'GET',
+      headers: { Origin: allowedOrigin },
+    });
+    assert.equal(allowedGet.status, 200);
+    const exposedHeaders = allowedGet.headers.get('access-control-expose-headers') ?? '';
+    assert.ok(exposedHeaders.includes('mcp-session-id'));
+    assert.ok(exposedHeaders.includes('mcp-protocol-version'));
+
+    const disallowed = await fetch(`${baseUrl}/api/health`, {
+      method: 'GET',
+      headers: { Origin: 'https://evil.example' },
+    });
+    assert.equal(disallowed.status, 403);
+    assert.equal(disallowed.headers.get('access-control-allow-origin'), null);
+    assert.equal(disallowed.headers.get('access-control-allow-credentials'), null);
+    assert.equal(disallowed.headers.get('access-control-expose-headers'), null);
+    const body = (await disallowed.json()) as { code?: string };
+    assert.equal(body.code, CORS_ORIGIN_BLOCKED_CODE);
+  });
 });

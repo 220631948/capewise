@@ -317,13 +317,15 @@ import {
 } from './src/server/http/proxyCoordinator.ts';
 import { createCctCadastreProxyHandler } from './src/server/routes/cctCadastreProxyRoute.ts';
 import {
-  type McpSseSessionRecord,
-  DEFAULT_MCP_SSE_SESSION_TTL_MS,
   MCP_SESSION_FORBIDDEN_BODY,
   extractMcpCallerPrincipal,
   isMcpSessionOwner,
-  isMcpSessionExpired,
 } from './src/server/mcpSessionOwnership.ts';
+import {
+  createMcpTransportManager,
+  parsePositiveIntConfig,
+  type McpTransportManager,
+} from './src/server/mcpTransportManager.ts';
 import {
   lookupLiveCoctErf,
   CoctCadastreUnavailableError,
@@ -353,12 +355,16 @@ import {
 initServerSentry();
 
 let activeHttpServer: http.Server | null = null;
+let activeMcpTransportManager: McpTransportManager<StreamableHTTPServerTransport> | null = null;
 
 // Capture unhandled rejections / uncaught exceptions (while suppressing benign
 // local missing-ADC rejections) and flush Sentry cleanly on graceful shutdown.
 registerServerProcessErrorHandlers({
   onShutdown: async (signal) => {
     console.log(`[SERVER] Received ${signal}, shutting down gracefully...`);
+    if (activeMcpTransportManager) {
+      await activeMcpTransportManager.closeAll();
+    }
     if (activeHttpServer) {
       await new Promise<void>((resolve) => {
         activeHttpServer?.close(() => resolve());
@@ -395,7 +401,10 @@ import vtpbf from 'vt-pbf';
 import { rateLimit } from 'express-rate-limit';
 import cors from 'cors';
 import compression from 'compression';
-import { createApiCorsOptionsDelegate } from './src/server/corsConfig.ts';
+import {
+  createApiCorsOptionsDelegate,
+  isCorsOriginBlockedError,
+} from './src/server/corsConfig.ts';
 import {
   INVALID_REDIRECT_URL_CODE,
   getCheckoutUrlConfigFromEnv,
@@ -4983,16 +4992,28 @@ async function startServer() {
   app.post('/api/agent/stream/cancel', geminiLimiter, requireAuth(), agentStreamHandlers.cancelHandler);
 
   // --- OUTBOUND MCP DUAL-TRANSPORT STREAMABLE HTTP ENDPOINT (ADR-0019 / D19 / PBI-012) ---
-  const mcpTransports = new Map<string, McpSseSessionRecord<StreamableHTTPServerTransport>>();
-
-  const pruneExpiredMcpSessions = (now: number = Date.now()) => {
-    for (const [sid, record] of mcpTransports.entries()) {
-      if (isMcpSessionExpired(record, now)) {
-        mcpTransports.delete(sid);
-        void record.transport.close().catch(() => {});
-      }
-    }
-  };
+  const mcpTransportManager = createMcpTransportManager<StreamableHTTPServerTransport>({
+    nodeEnv: process.env.NODE_ENV,
+    port: PORT,
+    corsOriginsEnv: process.env.CORS_ORIGINS,
+    websiteHostname: process.env.WEBSITE_HOSTNAME,
+    apiBaseUrl: process.env.API_BASE_URL,
+    appBaseUrl: process.env.APP_BASE_URL,
+    allowedHostsEnv: process.env.MCP_ALLOWED_HOSTS,
+    maxSessions: process.env.MCP_MAX_SESSIONS
+      ? parsePositiveIntConfig(process.env.MCP_MAX_SESSIONS, 100)
+      : undefined,
+    maxSessionsPerPrincipal: process.env.MCP_MAX_SESSIONS_PER_PRINCIPAL
+      ? parsePositiveIntConfig(process.env.MCP_MAX_SESSIONS_PER_PRINCIPAL, 10)
+      : undefined,
+    sessionTtlMs: process.env.MCP_SESSION_TTL_MS
+      ? parsePositiveIntConfig(process.env.MCP_SESSION_TTL_MS, 3600 * 1000)
+      : undefined,
+    pruneIntervalMs: process.env.MCP_SESSION_PRUNE_INTERVAL_MS
+      ? parsePositiveIntConfig(process.env.MCP_SESSION_PRUNE_INTERVAL_MS, 60 * 1000)
+      : undefined,
+  });
+  activeMcpTransportManager = mcpTransportManager;
 
   const extractMcpSessionIdHeader = (req: express.Request): string | undefined => {
     const raw = req.headers?.['mcp-session-id'];
@@ -5077,12 +5098,8 @@ async function startServer() {
     const sessionId = extractMcpSessionIdHeader(req);
 
     if (sessionId) {
-      const session = mcpTransports.get(sessionId);
-      if (!session || isMcpSessionExpired(session)) {
-        if (session) {
-          mcpTransports.delete(sessionId);
-          void session.transport.close().catch(() => {});
-        }
+      const session = mcpTransportManager.getSession(sessionId);
+      if (!session) {
         return res.status(404).json({ error: `MCP session '${sessionId}' not found or has expired.` });
       }
 
@@ -5116,7 +5133,10 @@ async function startServer() {
       return;
     }
 
-    pruneExpiredMcpSessions();
+    const capacity = mcpTransportManager.checkSessionCapacity(initialPrincipal);
+    if (!capacity.allowed && 'status' in capacity) {
+      return res.status(capacity.status).json(capacity.body);
+    }
 
     const generatedSessionId = crypto.randomUUID();
     let transport: StreamableHTTPServerTransport | null = null;
@@ -5144,30 +5164,24 @@ async function startServer() {
 
       const ownerPrincipal = extractMcpCallerPrincipal(result.decoded, actorContext?.tenantId ?? null);
 
-      transport = new StreamableHTTPServerTransport({
-        sessionIdGenerator: () => generatedSessionId,
-        onsessioninitialized: (sid) => {
-          const now = Date.now();
-          if (transport) {
-            mcpTransports.set(sid, {
-              transport,
-              authMode: ownerPrincipal.authMode,
-              ownerUid: ownerPrincipal.ownerUid,
-              tenantId: ownerPrincipal.tenantId,
-              createdAt: now,
-              expiresAt: now + DEFAULT_MCP_SSE_SESSION_TTL_MS,
-            });
-          }
-        },
-        onsessionclosed: (sid) => {
-          mcpTransports.delete(sid);
-        },
-      });
+      transport = new StreamableHTTPServerTransport(
+        mcpTransportManager.buildTransportOptions({
+          sessionIdGenerator: () => generatedSessionId,
+          onsessioninitialized: (sid) => {
+            if (transport) {
+              mcpTransportManager.registerSession(sid, transport, ownerPrincipal);
+            }
+          },
+          onsessionclosed: (sid) => {
+            mcpTransportManager.deleteSession(sid);
+          },
+        }),
+      );
 
       const currentTransport = transport;
       currentTransport.onclose = () => {
         if (currentTransport.sessionId) {
-          mcpTransports.delete(currentTransport.sessionId);
+          mcpTransportManager.deleteSession(currentTransport.sessionId);
         }
       };
 
@@ -5176,7 +5190,7 @@ async function startServer() {
       await currentTransport.handleRequest(req, res, req.body);
     } catch (err: unknown) {
       if (transport?.sessionId) {
-        mcpTransports.delete(transport.sessionId);
+        mcpTransportManager.deleteSession(transport.sessionId);
       }
       if (transport) {
         void transport.close().catch(() => {});
@@ -5201,12 +5215,8 @@ async function startServer() {
       });
     }
 
-    const session = mcpTransports.get(sessionId);
-    if (!session || isMcpSessionExpired(session)) {
-      if (session) {
-        mcpTransports.delete(sessionId);
-        void session.transport.close().catch(() => {});
-      }
+    const session = mcpTransportManager.getSession(sessionId);
+    if (!session) {
       return res.status(404).json({ error: `MCP session '${sessionId}' not found or has expired.` });
     }
 
@@ -9091,6 +9101,13 @@ async function startServer() {
       return res.status(tooLarge ? 413 : 400).json({
         error: tooLarge ? 'payload_too_large' : 'invalid_json',
         detail: tooLarge ? 'Request body exceeds the size limit.' : 'Request body is not valid JSON.',
+      });
+    }
+
+    if (isCorsOriginBlockedError(err)) {
+      return res.status(403).json({
+        error: 'Forbidden: CORS origin not allowed',
+        code: err.code,
       });
     }
 
