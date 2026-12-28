@@ -15,7 +15,7 @@
  *
  * ARCHITECTURE ROLE:
  *   Nightly batch job consumed by cron or GitHub Actions workflow.
- *   Output: PMTiles archive at Azure Blob app-uploads/tiles/solar/screening/{date}.pmtiles
+ *   Storage: populates in-memory screening snapshot (no PMTiles file written yet).
  *
  * DEPENDENCIES:
  *   - ./../src/services/solar/screeningTileService (generateScreeningTiles)
@@ -23,8 +23,8 @@
  *
  * CHANGE NOTES:
  *   - Created for FEAT-SOL-001 S2 (pre-computed screening tiles).
- *   - OQ1 pending: PMTiles vs vector tiles format decision — output path
- *     currently placeholder until format decided.
+ *   - OQ1 pending: PMTiles vs vector tiles format decision — currently runs in
+ *     in-memory storage mode with outputPath: null until archive writing is added.
  * ============================================================
  */
 
@@ -41,7 +41,10 @@ async function main(): Promise<void> {
     console.log(`  Tiles: ${result.tileCount}`);
     console.log(`  Duration: ${result.generationDurationMs}ms`);
     console.log(`  PVGIS cache hit rate: ${result.pvgisCacheHitRate.toFixed(1)}%`);
-    console.log(`  Output path: ${result.outputPath}`);
+    console.log(`  Storage mode: ${result.storageMode}`);
+    if (result.outputPath) {
+      console.log(`  Output path: ${result.outputPath}`);
+    }
 
     process.exit(0);
   } catch (err) {

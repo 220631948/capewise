@@ -8,22 +8,24 @@
  *
  * RESPONSIBILITIES:
  *   - Iterate CoCT suburb polygons (Official Planning Suburbs FeatureServer)
- *   - For each suburb centroid, fetch PVGIS TMY (cached via pvgisAdapter)
- *   - Compute opportunity score: roofAreaM2 × annualGhKwhM2 × orientationFactor × (1 - shadingFactor) × activeTariffRate
- *   - Output PMTiles archive to Azure Blob app-uploads/tiles/solar/screening/{date}.pmtiles
+ *   - For each suburb centroid, fetch PVGIS TMY (cached via shared PvgisCache + pvgisAdapter)
+ *   - Derive rooftop capacity from roofAreaM2 × packingFactor × panelDensityKwPerM2
+ *   - Compute annual yield: systemKwp × annualGhKwhM2 × orientationFactor × (1 - shadingFactor) × performanceRatio
+ *   - Store pre-computed suburb metrics in memory until PMTiles serialization is implemented
  *   - Zero Google Solar API dependency; PVGIS + Open Buildings fallback only
  *
  * ARCHITECTURE ROLE:
  *   Pre-compute layer for Screen Tab (/app/solar). Consumed by generate-screening-tiles.ts
- *   nightly batch (cron 02:00 UTC) and served via GET /api/solar/screening/tiles/{z}/{x}/{y}.
+ *   nightly batch (cron 02:00 UTC) and served via GET /api/solar/screening.
  *
  * KEY ELEMENTS:
- *   - generateScreeningTiles(): main batch entry point
+ *   - generateScreeningTiles(): main batch entry point (in-memory storage mode)
  *   - computeSuburbOpportunityScore(): per-suburb scoring algorithm
- *   - buildPmtilesArchive(): serialize tile data to PMTiles format
+ *   - getCachedScreeningMetrics(): offline-safe in-memory snapshot reader
  *
  * DEPENDENCIES:
- *   - ./pvgisAdapter (PVGIS TMY fetch + cache)
+ *   - ./pvgisAdapter (PVGIS TMY fetch)
+ *   - ./pvgisCache (deterministic parameter-hash cache)
  *   - ./tariffPlanStore (active tariff rates)
  *   - ./solarProviderKey (provider key resolution)
  *
@@ -38,6 +40,7 @@ import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import type express from 'express';
 import { fetchPvgisTmy, type TmyDataset } from './pvgisAdapter';
+import { PvgisCache } from './pvgisCache';
 import { TARIFF_PLANS_REGISTRY } from './tariffPlanStore';
 import { resolveSolarProviderKey } from './solarProviderKey';
 import { safeErrorMessage } from '../../server/http/sendSafeError.ts';
@@ -94,6 +97,22 @@ const CAPE_TOWN_SUBURB_CENTROIDS: readonly SuburbCentroidEntry[] = [
 const ACTIVE_TARIFF = TARIFF_PLANS_REGISTRY['coct-residential-home-user-2024-2025'];
 const TILE_VERSION = '2026-11-12-v1';
 
+export const DEFAULT_ROOF_PACKING_FACTOR = 0.7;
+export const DEFAULT_PANEL_DENSITY_KW_PER_M2 = 0.21;
+export const DEFAULT_PERFORMANCE_RATIO = 0.85;
+export const DEFAULT_SHADING_FACTOR = 0.2;
+const CAPEX_ZAR_PER_KWP = 15000;
+const SA_GRID_EMISSION_FACTOR_KG_PER_KWH = 0.93;
+
+export interface SuburbOpportunityScoreOptions {
+  azimuthDegrees?: number;
+  shadingFactor?: number;
+  packingFactor?: number;
+  panelDensityKwPerM2?: number;
+  performanceRatio?: number;
+}
+
+const pvgisCache = new PvgisCache<TmyDataset>();
 let cachedScreeningSnapshot: ScreeningMetricsSnapshot | null = null;
 
 function resolveFixturesDir(): string | undefined {
@@ -113,28 +132,34 @@ function orientationFactor(azimuthDegrees: number): number {
 
 /**
  * Compute opportunity score for a suburb.
- * Score = roofAreaM2 × annualGhKwhM2 × orientationFactor × (1 - shadingFactor) × activeTariffRate
+ * Capacity = roofAreaM2 × packingFactor × panelDensityKwPerM2
+ * Annual yield = systemKwp × annualGhKwhM2 × orientationFactor × (1 - shadingFactor) × performanceRatio
  */
-function computeSuburbOpportunityScore(
-  suburb: SuburbCentroidEntry,
-  tmy: TmyDataset
+export function computeSuburbOpportunityScore(
+  suburb: Pick<SuburbCentroidEntry, 'suburbId' | 'suburbName' | 'centroid' | 'estimatedRoofAreaM2'>,
+  tmy: Pick<TmyDataset, 'annualGhKwhM2'>,
+  options?: SuburbOpportunityScoreOptions
 ): SuburbSolarMetric[] {
-  const roofAreaM2 = suburb.estimatedRoofAreaM2;
-  const annualGhKwhM2 = tmy.annualGhKwhM2;
+  const roofAreaM2 = Math.max(0, suburb.estimatedRoofAreaM2);
+  const annualGhKwhM2 = Math.max(0, tmy.annualGhKwhM2);
   const activeRateZarPerKwh = ACTIVE_TARIFF.flatEnergyRateZarPerKwh ?? 3.42;
 
+  const packingFactor = Math.max(0, options?.packingFactor ?? DEFAULT_ROOF_PACKING_FACTOR);
+  const panelDensityKwPerM2 = Math.max(0, options?.panelDensityKwPerM2 ?? DEFAULT_PANEL_DENSITY_KW_PER_M2);
+  const performanceRatio = Math.max(0, options?.performanceRatio ?? DEFAULT_PERFORMANCE_RATIO);
+
   // Orientation factor using assumed default azimuth (North = 0°, optimal for Southern Hemisphere)
-  const orientation = orientationFactor(0);
+  const orientation = orientationFactor(options?.azimuthDegrees ?? 0);
 
   // Shading factor: 0 (no shade) to 1 (fully shaded)
   // Placeholder: 0.2 average shading until astronomy core shading mask is integrated
-  const shadingFactor = 0.2;
+  const shadingFactor = Math.min(1, Math.max(0, options?.shadingFactor ?? DEFAULT_SHADING_FACTOR));
 
-  const annualYieldKwh = roofAreaM2 * annualGhKwhM2 * orientation * (1 - shadingFactor) * 0.85; // 0.85 derate
+  const systemKwp = roofAreaM2 * packingFactor * panelDensityKwPerM2;
+  const annualYieldKwh = systemKwp * annualGhKwhM2 * orientation * (1 - shadingFactor) * performanceRatio;
   const annualRoiZar = annualYieldKwh * activeRateZarPerKwh;
-  const systemKwp = annualYieldKwh / 1500; // ~1500 kWh/kWp/yr for Cape Town
-  const paybackYears = systemKwp * 15000 > 0 ? (systemKwp * 15000) / annualRoiZar : 0; // R15k/kWp capex estimate
-  const co2OffsetT = annualYieldKwh * 0.93 / 1000; // ~0.93 kg CO2/kWh for SA grid
+  const paybackYears = systemKwp > 0 && annualRoiZar > 0 ? (systemKwp * CAPEX_ZAR_PER_KWP) / annualRoiZar : 0;
+  const co2OffsetT = (annualYieldKwh * SA_GRID_EMISSION_FACTOR_KG_PER_KWH) / 1000;
 
   return [
     {
@@ -203,6 +228,7 @@ async function fetchSuburbTmy(
       lon,
       startyear: 2005,
       endyear: 2020,
+      cache: pvgisCache,
       offlineOnly: options.offlineOnly,
       fixturesDir,
     });
@@ -214,6 +240,7 @@ async function fetchSuburbTmy(
         lon: suburb.referenceStation.lon,
         startyear: 2005,
         endyear: 2020,
+        cache: pvgisCache,
         offlineOnly: true,
         fixturesDir,
       });
@@ -238,7 +265,9 @@ async function computeAllSuburbMetrics(options: { offlineOnly: boolean }): Promi
     pvgisCalls++;
 
     if (tmy) {
-      pvgisCacheHits++;
+      if (tmy.metadata.cached) {
+        pvgisCacheHits++;
+      }
       metrics.push(...computeSuburbOpportunityScore(suburb, tmy));
     } else {
       // PVGIS unavailable — emit Unavailable metrics
@@ -271,7 +300,8 @@ export async function generateScreeningTiles(options?: { offlineOnly?: boolean }
   tileCount: number;
   generationDurationMs: number;
   pvgisCacheHitRate: number;
-  outputPath: string;
+  outputPath: string | null;
+  storageMode: 'in-memory';
 }> {
   const startTime = Date.now();
   const { metrics, pvgisCalls, pvgisCacheHits } = await computeAllSuburbMetrics({
@@ -287,13 +317,16 @@ export async function generateScreeningTiles(options?: { offlineOnly?: boolean }
 
   const generationDurationMs = Date.now() - startTime;
   const tileCount = metrics.length;
-  const outputPath = `app-uploads/tiles/solar/screening/${new Date().toISOString().slice(0, 10)}.pmtiles`;
+  const pvgisCacheHitRate = pvgisCalls > 0 ? (pvgisCacheHits / pvgisCalls) * 100 : 0;
+  const storageMode = 'in-memory' as const;
+  const outputPath: string | null = null;
 
   console.log('[screening-tiles] Generated', {
     suburbCount: CAPE_TOWN_SUBURB_CENTROIDS.length,
     tileCount,
     generationDurationMs,
-    pvgisCacheHitRate: pvgisCalls > 0 ? (pvgisCacheHits / pvgisCalls) * 100 : 0,
+    pvgisCacheHitRate,
+    storageMode,
     outputPath,
   });
 
@@ -301,8 +334,9 @@ export async function generateScreeningTiles(options?: { offlineOnly?: boolean }
     suburbCount: CAPE_TOWN_SUBURB_CENTROIDS.length,
     tileCount,
     generationDurationMs,
-    pvgisCacheHitRate: pvgisCalls > 0 ? (pvgisCacheHits / pvgisCalls) * 100 : 0,
+    pvgisCacheHitRate,
     outputPath,
+    storageMode,
   };
 }
 
@@ -336,10 +370,11 @@ export async function getCachedScreeningMetrics(options?: {
 }
 
 /**
- * Clears the in-memory screening metrics cache (useful in tests).
+ * Clears the in-memory screening metrics cache and shared PVGIS cache (useful in tests).
  */
 export function clearScreeningMetricsCache(): void {
   cachedScreeningSnapshot = null;
+  pvgisCache.clear();
 }
 
 /**
