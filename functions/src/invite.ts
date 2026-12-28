@@ -35,6 +35,7 @@
  *
  * DEPENDENCIES:
  *   - firebase-functions/v2/https (`onCall`, `HttpsError`)
+ *   - firebase-functions/logger (`logger`)
  *   - firebase-admin/firestore (`FieldValue`)
  *   - ./admin (`getAdminAuth`, `getAdminDb`)
  *
@@ -47,6 +48,10 @@
  *     `users`, `user_profiles`, and `layer_preferences` are mutated.
  *
  * CHANGE NOTES:
+ *   - 2026-12-27 (Fail-closed expiry & structured logging): Reject malformed
+ *     `expiresAt` values whose parsed Date is `NaN` with `failed-precondition`,
+ *     replace raw `error.message` in `HttpsError('internal', ...)` with a fixed
+ *     generic message, and migrate error logging to `firebase-functions/logger`.
  *   - 2026-12-25 (Email verification & redaction): Require
  *     `request.auth.token.email_verified === true` on email-locked invites and
  *     redact raw target email addresses from `permission-denied` errors.
@@ -62,16 +67,85 @@
  *   - Preserve the atomic update (increment + arrayUnion) when adding
  *     claim bookkeeping; naive read-then-write races on maxClaims.
  *   - expiresAt may be a Firestore Timestamp or a raw date — both paths
- *     are handled; keep that tolerance.
+ *     are handled and malformed values fail closed.
  * ============================================================
  */
 import { onCall, HttpsError } from 'firebase-functions/v2/https';
+import * as logger from 'firebase-functions/logger';
 import { FieldValue } from 'firebase-admin/firestore';
 import { getAdminAuth, getAdminDb } from './admin';
 
 export interface InviteClaimsDeps {
   getUser: (uid: string) => Promise<{ customClaims?: Record<string, unknown> }>;
   setCustomUserClaims: (uid: string, claims: Record<string, unknown>) => Promise<void>;
+}
+
+/**
+ * Validates an invite's `expiresAt` field (Firestore Timestamp, Date, ISO string, or epoch ms).
+ * Fails closed with `failed-precondition` if the parsed Date is `NaN` or already expired.
+ */
+export function assertInviteNotExpired(expiresAt: unknown, now: Date = new Date()): void {
+  if (expiresAt === undefined || expiresAt === null) {
+    return;
+  }
+
+  let expiryDate: Date;
+  if (
+    typeof expiresAt === 'object' &&
+    'toDate' in expiresAt &&
+    typeof (expiresAt as { toDate?: unknown }).toDate === 'function'
+  ) {
+    try {
+      expiryDate = (expiresAt as { toDate: () => Date }).toDate();
+    } catch {
+      throw new HttpsError(
+        'failed-precondition',
+        'This invitation code has an invalid expiration date.'
+      );
+    }
+  } else if (expiresAt instanceof Date) {
+    expiryDate = expiresAt;
+  } else if (typeof expiresAt === 'string' || typeof expiresAt === 'number') {
+    expiryDate = new Date(expiresAt);
+  } else {
+    throw new HttpsError(
+      'failed-precondition',
+      'This invitation code has an invalid expiration date.'
+    );
+  }
+
+  if (!(expiryDate instanceof Date) || Number.isNaN(expiryDate.getTime())) {
+    throw new HttpsError(
+      'failed-precondition',
+      'This invitation code has an invalid expiration date.'
+    );
+  }
+
+  if (now > expiryDate) {
+    throw new HttpsError('failed-precondition', 'This invitation code has expired.');
+  }
+}
+
+/**
+ * Re-throws expected HttpsError instances and converts unexpected errors into a
+ * fixed generic `internal` HttpsError while recording structured diagnostics.
+ */
+export function handleValidateInviteError(
+  error: unknown,
+  context: { callerUid: string }
+): never {
+  if (error instanceof HttpsError) {
+    throw error;
+  }
+  logger.error('Error validating invite code', {
+    function: 'validateInviteCode',
+    callerUid: context.callerUid,
+    error: error instanceof Error ? error.message : String(error),
+  });
+  throw new HttpsError(
+    'internal',
+    'An internal error occurred while validating the invitation code.'
+  );
 }
 
 /**
@@ -190,13 +264,8 @@ export const validateInviteCode = onCall(async (request) => {
         throw new HttpsError('failed-precondition', 'This invitation code is no longer active.');
       }
 
-      // Check expiration
-      if (expiresAt) {
-        const expiryDate = expiresAt.toDate ? expiresAt.toDate() : new Date(expiresAt);
-        if (new Date() > expiryDate) {
-          throw new HttpsError('failed-precondition', 'This invitation code has expired.');
-        }
-      }
+      // Check expiration (fail closed on malformed or expired timestamps)
+      assertInviteNotExpired(expiresAt);
 
       // Check email lock
       const lockEmail = targetEmail || email;
@@ -311,11 +380,7 @@ export const validateInviteCode = onCall(async (request) => {
       message: `Successfully validated invite. Assigned to Tenant ${tenantId} as role ${role || 'standard_user'}.`
     };
 
-  } catch (error: any) {
-    if (error instanceof HttpsError) {
-      throw error;
-    }
-    console.error('Error validating invite code:', error);
-    throw new HttpsError('internal', error.message || 'An internal error occurred during verification.');
+  } catch (error: unknown) {
+    handleValidateInviteError(error, { callerUid });
   }
 });

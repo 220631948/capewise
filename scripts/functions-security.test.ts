@@ -14,6 +14,9 @@
  *     cross-tenant alert leakage, and custom-claim overwrite
  *
  * CHANGE NOTES:
+ *   - 2026-12-27: Added tests for gisAgent awaited bounded execution, guarded
+ *     catch-block Firestore updates, fail-closed invite expiresAt validation,
+ *     sanitized internal error handling, and firebase-functions/logger usage.
  *   - 2026-12-24: Updated watched-field mutation fixture for municipality,
  *     propertyType, and parcelType added to WATCHED_PROPERTY_FIELDS.
  *   - 2026-12-21: Added watchlistAlerts tests for watched-field update gating,
@@ -27,6 +30,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import {
+  GEMINI_TIMEOUT_MS,
+  GIS_AGENT_TIMEOUT_SECONDS,
   handleGisAgentRequest,
   type GisAgentDeps,
   type GisAgentResponse,
@@ -40,7 +45,12 @@ import {
   type WatchlistDbAdapter,
   type WatchlistUserDoc,
 } from '../functions/src/watchlistAlerts.js';
-import { assertInviteEmailLock, mergeInviteCustomClaims } from '../functions/src/invite.js';
+import {
+  assertInviteEmailLock,
+  assertInviteNotExpired,
+  handleValidateInviteError,
+  mergeInviteCustomClaims,
+} from '../functions/src/invite.js';
 
 function createMockResponse() {
   const state: {
@@ -906,6 +916,280 @@ test('functions/src/ uses modular Firebase SDK subpath imports without root name
       rootFunctionsImportPattern.test(content),
       false,
       `functions/src/${file} must not import the root 'firebase-functions' namespace`
+    );
+  }
+});
+
+test('gisAgent awaits generateContent and final Firestore complete update before sending HTTP 200', async () => {
+  const events: string[] = [];
+  const state: { statusCode: number; jsonBody: unknown; sentBody: unknown } = {
+    statusCode: 200,
+    jsonBody: undefined,
+    sentBody: undefined,
+  };
+
+  const res: GisAgentResponse = {
+    status(code: number) {
+      state.statusCode = code;
+      return res;
+    },
+    send(body: unknown) {
+      state.sentBody = body;
+      events.push('res.send');
+      return res;
+    },
+    json(body: unknown) {
+      state.jsonBody = body;
+      events.push('res.json');
+      return res;
+    },
+  };
+
+  const { deps, records } = createMockGisDeps({
+    createReportDoc: () => ({
+      id: 'report-sync-1',
+      set: async (data) => {
+        events.push(`set:${String(data.status)}`);
+        records.push({ op: 'set', data });
+      },
+      update: async (data) => {
+        events.push(`update:${String(data.status)}`);
+        records.push({ op: 'update', data });
+      },
+    }),
+    generateContent: async () => {
+      events.push('generate:start');
+      await new Promise((r) => setTimeout(r, 15));
+      events.push('generate:end');
+      return 'Completed spatial analysis';
+    },
+  });
+
+  await handleGisAgentRequest(
+    {
+      method: 'POST',
+      headers: { authorization: 'Bearer valid-jwt' },
+      body: { query: 'Evaluate Sea Point zoning' },
+    },
+    res,
+    deps
+  );
+
+  assert.equal(state.statusCode, 200);
+  assert.deepEqual(state.jsonBody, { reportId: 'report-sync-1' });
+  assert.deepEqual(events, [
+    'set:pending',
+    'update:processing',
+    'generate:start',
+    'generate:end',
+    'update:complete',
+    'res.json',
+  ]);
+  const finalUpdate = records.at(-1);
+  assert.equal(finalUpdate?.op, 'update');
+  assert.equal(finalUpdate?.data.status, 'complete');
+  assert.equal(finalUpdate?.data.result, 'Completed spatial analysis');
+});
+
+test('gisAgent enforces bounded Gemini timeout, persists error status, and returns HTTP 500 with generic payload', async () => {
+  const { res, state } = createMockResponse();
+  let observedAborted = false;
+
+  const { deps, records } = createMockGisDeps({
+    geminiTimeoutMs: 25,
+    generateContent: async (_prompt, options) => {
+      return await new Promise<string>((resolve) => {
+        const timer = setTimeout(() => resolve('too-late'), 500);
+        if (typeof timer.unref === 'function') {
+          timer.unref();
+        }
+        options?.signal?.addEventListener('abort', () => {
+          observedAborted = true;
+          clearTimeout(timer);
+        });
+      });
+    },
+  });
+
+  await handleGisAgentRequest(
+    {
+      method: 'POST',
+      headers: { authorization: 'Bearer valid-jwt' },
+      body: { query: 'Run slow spatial query' },
+    },
+    res,
+    deps
+  );
+
+  assert.equal(observedAborted, true);
+  assert.equal(state.statusCode, 500);
+  assert.deepEqual(state.jsonBody, {
+    error: 'GIS analysis timed out',
+    reportId: 'report-123',
+  });
+  const errorUpdate = records.find((r) => r.op === 'update' && r.data.status === 'error');
+  assert.ok(errorUpdate, 'expected error status update in Firestore');
+  assert.equal(errorUpdate.data.error, 'GIS analysis timed out');
+});
+
+test('gisAgent guards catch-block reportRef.update failure and still returns HTTP 500 without leaking raw errors', async () => {
+  const { res, state } = createMockResponse();
+
+  const { deps } = createMockGisDeps({
+    createReportDoc: () => ({
+      id: 'report-err-2',
+      set: async () => {},
+      update: async (data) => {
+        if (data.status === 'error') {
+          throw new Error('Firestore unavailable: internal-stack-secret');
+        }
+      },
+    }),
+    generateContent: async () => {
+      throw new Error('GEMINI_API_KEY secret missing on host xyz');
+    },
+  });
+
+  await handleGisAgentRequest(
+    {
+      method: 'POST',
+      headers: { authorization: 'Bearer valid-jwt' },
+      body: { query: 'Trigger failure' },
+    },
+    res,
+    deps
+  );
+
+  assert.equal(state.statusCode, 500);
+  assert.deepEqual(state.jsonBody, {
+    error: 'GIS analysis failed',
+    reportId: 'report-err-2',
+  });
+  const serialized = JSON.stringify(state.jsonBody);
+  assert.equal(serialized.includes('GEMINI_API_KEY'), false);
+  assert.equal(serialized.includes('internal-stack-secret'), false);
+});
+
+test('gisAgent timeout configuration stays strictly below Cloud Function and Hosting limits', () => {
+  assert.ok(GIS_AGENT_TIMEOUT_SECONDS > 0 && GIS_AGENT_TIMEOUT_SECONDS <= 60);
+  assert.ok(GEMINI_TIMEOUT_MS > 0);
+  assert.ok(
+    GEMINI_TIMEOUT_MS < GIS_AGENT_TIMEOUT_SECONDS * 1000,
+    'GEMINI_TIMEOUT_MS must be strictly less than GIS_AGENT_TIMEOUT_SECONDS'
+  );
+
+  const src = fs.readFileSync(path.resolve('functions/src/gisAgent.ts'), 'utf8');
+  assert.equal(/void\s*\(\s*async/.test(src), false, 'gisAgent.ts must not contain an unawaited IIFE');
+  assert.ok(/timeoutSeconds\s*:/.test(src), 'gisAgent onRequest must declare explicit timeoutSeconds');
+  assert.ok(/secrets\s*:\s*\[\s*['"]GEMINI_API_KEY['"]\s*\]/.test(src), 'gisAgent onRequest must declare GEMINI_API_KEY secret');
+});
+
+test('invite.ts assertInviteNotExpired fails closed on malformed or expired expiresAt values', () => {
+  const now = new Date('2026-12-27T12:00:00Z');
+
+  // Allowed: no expiration or valid future dates (ISO string, Date, epoch ms, Firestore Timestamp)
+  assert.doesNotThrow(() => assertInviteNotExpired(undefined, now));
+  assert.doesNotThrow(() => assertInviteNotExpired(null, now));
+  assert.doesNotThrow(() => assertInviteNotExpired('2026-12-28T00:00:00Z', now));
+  assert.doesNotThrow(() => assertInviteNotExpired(new Date('2026-12-28T00:00:00Z'), now));
+  assert.doesNotThrow(() => assertInviteNotExpired(new Date('2026-12-28T00:00:00Z').getTime(), now));
+  assert.doesNotThrow(() =>
+    assertInviteNotExpired({ toDate: () => new Date('2026-12-28T00:00:00Z') }, now)
+  );
+
+  // Rejected: past dates
+  for (const expired of [
+    '2026-12-26T00:00:00Z',
+    new Date('2026-12-26T00:00:00Z'),
+    0,
+    { toDate: () => new Date('2026-12-26T00:00:00Z') },
+  ]) {
+    assert.throws(
+      () => assertInviteNotExpired(expired, now),
+      (err: any) => {
+        assert.equal(err.code, 'failed-precondition');
+        return true;
+      }
+    );
+  }
+
+  // Rejected: malformed dates that parse to NaN or invalid shapes
+  for (const malformed of [
+    'not-a-date',
+    '',
+    NaN,
+    new Date('invalid'),
+    {},
+    true,
+    { toDate: () => new Date('invalid') },
+    {
+      toDate: () => {
+        throw new Error('corrupt timestamp');
+      },
+    },
+  ]) {
+    assert.throws(
+      () => assertInviteNotExpired(malformed, now),
+      (err: any) => {
+        assert.equal(err.code, 'failed-precondition');
+        return true;
+      }
+    );
+  }
+});
+
+test('invite.ts handleValidateInviteError preserves HttpsError and sanitizes unexpected internal errors', () => {
+  let existingHttpsError: unknown;
+  try {
+    assertInviteNotExpired('not-a-date');
+  } catch (err) {
+    existingHttpsError = err;
+  }
+  assert.ok(existingHttpsError, 'expected assertInviteNotExpired to throw an HttpsError');
+
+  assert.throws(
+    () => handleValidateInviteError(existingHttpsError, { callerUid: 'uid-1' }),
+    (err: unknown) => err === existingHttpsError
+  );
+
+  assert.throws(
+    () =>
+      handleValidateInviteError(new Error('Firestore permission detail: secret-path-xyz'), {
+        callerUid: 'uid-1',
+      }),
+    (err: any) => {
+      assert.equal(err.code, 'internal');
+      assert.equal(err.message.includes('secret-path-xyz'), false);
+      assert.equal(err.message.includes('Firestore'), false);
+      return true;
+    }
+  );
+});
+
+test('functions/src/ handlers use firebase-functions/logger with zero console.error calls', () => {
+  const handlerFiles = ['gisAgent.ts', 'invite.ts', 'watchlistAlerts.ts'];
+  for (const file of handlerFiles) {
+    const content = fs.readFileSync(path.resolve('functions/src', file), 'utf8');
+    assert.ok(
+      /from\s+['"]firebase-functions\/logger['"]/.test(content),
+      `functions/src/${file} must import firebase-functions/logger`
+    );
+    assert.equal(
+      /console\.error\s*\(/.test(content),
+      false,
+      `functions/src/${file} must not call console.error`
+    );
+  }
+
+  const allTsFiles = fs
+    .readdirSync(path.resolve('functions/src'))
+    .filter((entry) => entry.endsWith('.ts'));
+  for (const file of allTsFiles) {
+    const content = fs.readFileSync(path.resolve('functions/src', file), 'utf8');
+    assert.equal(
+      /console\.error\s*\(/.test(content),
+      false,
+      `functions/src/${file} must not call console.error`
     );
   }
 });

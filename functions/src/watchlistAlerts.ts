@@ -37,6 +37,7 @@
  *
  * DEPENDENCIES:
  *   - firebase-functions/v2/firestore (onDocumentCreated/Updated)
+ *   - firebase-functions/logger (`logger`)
  *   - firebase-admin/firestore (`Firestore` type)
  *   - ./admin (`getAdminDb`)
  *
@@ -48,6 +49,8 @@
  *     erfNumber, allotmentArea, matchedAt, read:false) committed in batches of up to 500.
  *
  * CHANGE NOTES:
+ *   - 2026-12-27: Added structured `firebase-functions/logger` error logging around
+ *     `onPropertyCreated` and `onPropertyUpdated` triggers.
  *   - 2026-12-24: Exported `matchesPropertyFilters` and extended filter evaluation
  *     to support `allotmentAreas`, `zonings`, `municipalities`, and `propertyTypes`
  *     arrays alongside legacy `allotmentArea`, `zoning`, and price checks.
@@ -79,6 +82,7 @@
  * ============================================================
  */
 import { onDocumentCreated, onDocumentUpdated } from 'firebase-functions/v2/firestore';
+import * as logger from 'firebase-functions/logger';
 import type { Firestore } from 'firebase-admin/firestore';
 import { getAdminDb } from './admin';
 
@@ -564,13 +568,35 @@ export async function handlePropertyUpdated(
 }
 
 export const onPropertyCreated = onDocumentCreated('erfs/{erfId}', async (event) => {
+  const erfId = event.params.erfId;
   const data = event.data?.data();
   if (!data) return;
-  await checkWatchlists(data, event.params.erfId);
+  try {
+    await checkWatchlists(data, erfId);
+  } catch (err: unknown) {
+    logger.error('Failed to process watchlist alerts on property creation', {
+      function: 'onPropertyCreated',
+      erfId,
+      tenantId: typeof data.tenantId === 'string' ? data.tenantId : null,
+      error: err instanceof Error ? err.message : String(err),
+    });
+    throw err;
+  }
 });
 
 export const onPropertyUpdated = onDocumentUpdated('erfs/{erfId}', async (event) => {
+  const erfId = event.params.erfId;
   const before = event.data?.before.data();
   const after = event.data?.after.data();
-  await handlePropertyUpdated(before, after, event.params.erfId);
+  try {
+    await handlePropertyUpdated(before, after, erfId);
+  } catch (err: unknown) {
+    logger.error('Failed to process watchlist alerts on property update', {
+      function: 'onPropertyUpdated',
+      erfId,
+      tenantId: typeof after?.tenantId === 'string' ? after.tenantId : null,
+      error: err instanceof Error ? err.message : String(err),
+    });
+    throw err;
+  }
 });
