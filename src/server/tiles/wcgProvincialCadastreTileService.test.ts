@@ -63,12 +63,18 @@ function makeFarmPolygonFeature(id: number, lng: number, lat: number): GeoJSON.F
 
 describe('wcgProvincialCadastreTileService', () => {
   it('targets active /server2/ SG_PlanningCadastre MapServer/2 and aligns sourceLayer to cadastre', () => {
-    assert.ok(
-      WCG_CADASTRE_QUERY_ENDPOINT.includes(
-        'https://gis.westerncape.gov.za/server2/rest/services/SpatialDataWarehouse/SG_PlanningCadastre/MapServer/2/query',
-      ),
+    const endpointUrl = new URL(WCG_CADASTRE_QUERY_ENDPOINT);
+    assert.equal(endpointUrl.protocol, 'https:');
+    assert.equal(endpointUrl.hostname, 'gis.westerncape.gov.za');
+    assert.equal(
+      endpointUrl.pathname,
+      '/server2/rest/services/SpatialDataWarehouse/SG_PlanningCadastre/MapServer/2/query',
     );
-    assert.ok(!WCG_CADASTRE_QUERY_ENDPOINT.includes('/server/rest/services'));
+    assert.equal(
+      WCG_CADASTRE_QUERY_ENDPOINT,
+      'https://gis.westerncape.gov.za/server2/rest/services/SpatialDataWarehouse/SG_PlanningCadastre/MapServer/2/query',
+    );
+    assert.ok(!endpointUrl.pathname.startsWith('/server/rest/services'));
     assert.equal(WCG_CADASTRE_SOURCE_LAYER, 'cadastre');
 
     const registryEntry = MAP_LAYERS.find((l) => l.id === 'wcg-provincial-cadastre');
