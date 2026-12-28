@@ -50,7 +50,7 @@
  *   - waitForAuthToBeReady is double-guard (safeFirestore also guards) for tenantId freshness
  * ============================================================
  */
-import { useState, useCallback, useEffect } from 'react';
+import { useState, useCallback, useEffect, useRef } from 'react';
 import { loadFirebaseModule, loadFirestore, loadSafeFirestore } from '@/lib/firebaseLazy';
 import { useAuth } from '@/contexts/AuthContext';
 import { withFirestoreRetry } from '@/lib/firestoreRetry';
@@ -84,24 +84,30 @@ export interface SavedProject {
   updatedAt: any;
 }
 
-export function useProjects() {
+export interface UseProjectsOptions {
+  enabled?: boolean;
+}
+
+export function useProjects(options?: UseProjectsOptions) {
   const { user } = useAuth();
+  const enabled = options?.enabled ?? true;
+  const mountedRef = useRef(true);
   const [projects, setProjects] = useState<SavedProject[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const fetchProjects = useCallback(async (isMounted = true) => {
-    if (!user) return;
+    if (!user || !enabled) return;
+    const isStillMounted = () => isMounted && mountedRef.current;
     const [{ db }, { collection, query, where, orderBy, limit }, { getDocs, waitForAuthToBeReady }] = await Promise.all([
       loadFirebaseModule(),
       loadFirestore(),
       loadSafeFirestore(),
     ]);
     await waitForAuthToBeReady();
-    if (isMounted) {
-      setIsLoading(true);
-      setError(null);
-    }
+    if (!isStillMounted()) return;
+    setIsLoading(true);
+    setError(null);
     try {
       const q = query(
         collection(db, 'saved_projects'),
@@ -116,7 +122,7 @@ export function useProjects() {
         new Map(data.map(p => [p.id, p])).values()
       );
       deduped.sort(compareByUpdatedAtDesc);
-      if (isMounted) {
+      if (isStillMounted()) {
         // Must be `deduped`, not `data`: this array is deduped by document id AND
         // sorted by updatedAt (desc) above. Setting `data` discarded both, leaving
         // the sort/no-op safety net documented at :92 as dead code and making list
@@ -127,29 +133,29 @@ export function useProjects() {
       if (!err?.message?.includes('permissions') && err?.code !== 'permission-denied') {
         console.warn('Projects load error (handled gracefully):', err);
       }
-      if (isMounted) {
+      if (isStillMounted()) {
         setError(err.message || 'Failed to load projects.');
       }
     } finally {
-      if (isMounted) {
+      if (isStillMounted()) {
         setIsLoading(false);
       }
     }
-  }, [user]);
+  }, [user, enabled]);
 
   useEffect(() => {
-    let mounted = true;
-    if (!user) {
+    mountedRef.current = true;
+    if (!user || !enabled) {
       setProjects([]);
       setIsLoading(false);
       setError(null);
     } else {
-      fetchProjects(mounted);
+      void fetchProjects(true);
     }
     return () => {
-      mounted = false;
+      mountedRef.current = false;
     };
-  }, [user, fetchProjects]);
+  }, [user, enabled, fetchProjects]);
 
   const createProject = useCallback(async (title: string, description: string = '') => {
     if (!user) throw new Error("Must be logged in.");

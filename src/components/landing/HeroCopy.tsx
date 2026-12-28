@@ -3,38 +3,45 @@
  * FILE: src/components/landing/HeroCopy.tsx
  * PURPOSE:
  *   The single source of truth for the landing hero narrative: the locked
- *   headline, the value-proposition subtitle and the two conversion CTAs.
- *   Adopted (per the approved landing direction) so the hero has exactly one
- *   copy surface instead of a component here and a duplicated block inside
- *   HeroSection. Every claim below is bounded by what the code actually does.
+ *   headline, the value-proposition subtitle, a lightweight inline parcel/
+ *   suburb/street search form, and the two conversion CTAs.
+ *   Every claim below is bounded by what the code actually does.
  *
  * RESPONSIBILITIES:
  *   - Render the locked H1 "Cape Town, mapped." with gradient accent span
  *   - Render a value-proposition subtitle that names only verified behaviour
+ *   - Render a lightweight inline search form with debounced (>=300ms)
+ *     suburb suggestions via GET /api/suburbs?search=... and route submissions
+ *     to /app/map?erf=..., /app/areas/:areaId, or /app/map?location=...
  *   - Render the primary CTA to the map and the secondary CTA to /sources
  *   - Gate intro animation on prefers-reduced-motion
  *   - Keep decorative text layers pointer-transparent so the hero canvas stays draggable
  *
  * ARCHITECTURE ROLE:
- *   Mounted by HeroSection inside its left narrative panel; inherits that
+ *   Mounted by SceneOverlays inside its left narrative panel; inherits that
  *   panel's width and padding, so it must not impose its own centred container.
- *   It owns marketing copy only — the WebGL opt-in control, the provenance
- *   badges and the interactive inspect-point chips stay with HeroSection.
+ *   Stays strictly free of heavy map, workspace, or Radix imports to preserve
+ *   the eager landing bundle gzip budget.
  *
  * KEY ELEMENTS:
+ *   - classifyHeroSearchQuery (exported pure routing helper)
  *   - HeroCopy (exported functional React component, no props)
  *
  * DEPENDENCIES:
- *   - react (React.FC)
+ *   - react (React.FC, useState, useEffect, useRef, useId)
  *   - motion/react (motion, useReducedMotion)
- *   - react-router (Link)
- *   - lucide-react (ArrowRight)
+ *   - react-router (Link, useNavigate)
+ *   - lucide-react (ArrowRight, Search)
+ *   - @/utils/areaSlug (toAreaSlug)
  *
  * DATA FLOW:
- *   Input:   none (static copy; reduced-motion preference from the media query)
- *   Output:  headline, subtitle and two Link CTAs rendered into the hero panel
+ *   Input:   user search query; debounced GET /api/suburbs?search=... results
+ *   Output:  route navigation to /app/map?erf=..., /app/areas/:areaId, or /app/map?location=...
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Added lightweight inline hero search form with 300ms debounced
+ *     suburb autocomplete and classifyHeroSearchQuery routing helper without
+ *     introducing heavy map, workspace, or Radix imports.
  *   - 2026-10-10: Adopted into HeroSection, replacing its inline headline/subtitle/
  *     CTA blocks. Re-centring removed: the hero is a split-left layout, so a
  *     centred max-w-6xl container would have fought the parent panel.
@@ -47,23 +54,146 @@
  *     rather than duplicated — HeroSection renders the interactive version.
  *
  * AI AGENT NOTES:
- *   - Light-on-dark copy only; never raw hex, only surface-/primary-/cyan tokens.
- *   - Keep >=44px link targets and the outline focus-visible convention.
- *   - Do not introduce statutory rate figures; AGENTS.md Sec.5 forbids
- *     hardcoding 0.0063/0.0126 outside SpatialComputationService.
- *   - Copy policy: only what is verified may read as available. Do not restore
- *     "statutory", "deterministic", "legal-grade" or whole-city coverage wording
- *     unless the underlying capability is implemented and re-verified.
+ *   - Light-on-dark copy only; never raw hex, only semantic surface-/primary- tokens.
+ *   - Keep >=44px interactive targets and the outline focus-visible convention.
+ *   - Raw <input> must keep border-border-control and placeholder:text-fg-placeholder.
+ *   - Never import map, workspace, or Radix modules here (landing gzip budget).
  * ============================================================
  */
 
-import React from "react";
+import React, { useEffect, useId, useRef, useState } from "react";
 import { motion, useReducedMotion } from "motion/react";
-import { Link } from "react-router";
-import { ArrowRight } from "lucide-react";
+import { Link, useNavigate } from "react-router";
+import { ArrowRight, Search } from "lucide-react";
+import { toAreaSlug } from "@/utils/areaSlug";
+
+interface SuburbSuggestion {
+  suburb: string;
+  propertyCount?: number;
+}
+
+const ERF_QUERY_PATTERN = /^(?:erf\s*#?\s*)?(\d{1,7}(?:[-/]\d{1,4})?)$/i;
+const HERO_SEARCH_DEBOUNCE_MS = 300;
+
+/**
+ * Classifies a hero search query into its destination route:
+ * - Exact/selected suburb match -> /app/areas/:areaId
+ * - ERF number (e.g. "104958", "ERF 104958", "104958-1") -> /app/map?erf=...
+ * - Street or general address query -> /app/map?location=...
+ */
+export function classifyHeroSearchQuery(
+  rawQuery: string,
+  matchedSuburb?: string | null,
+): string {
+  const trimmed = rawQuery.trim();
+  if (matchedSuburb && matchedSuburb.trim().length > 0) {
+    return `/app/areas/${toAreaSlug(matchedSuburb.trim())}`;
+  }
+  if (!trimmed) {
+    return "/app/map";
+  }
+  const erfMatch = ERF_QUERY_PATTERN.exec(trimmed);
+  if (erfMatch) {
+    return `/app/map?erf=${encodeURIComponent(erfMatch[1])}`;
+  }
+  return `/app/map?location=${encodeURIComponent(trimmed)}`;
+}
 
 export const HeroCopy: React.FC = () => {
   const reduceMotion = useReducedMotion();
+  const navigate = useNavigate();
+  const inputId = useId();
+  const listboxId = useId();
+  const containerRef = useRef<HTMLDivElement | null>(null);
+
+  const [query, setQuery] = useState("");
+  const [suggestions, setSuggestions] = useState<SuburbSuggestion[]>([]);
+  const [isOpen, setIsOpen] = useState(false);
+  const [activeIndex, setActiveIndex] = useState(-1);
+
+  useEffect(() => {
+    const trimmed = query.trim();
+    if (trimmed.length < 2 || ERF_QUERY_PATTERN.test(trimmed)) {
+      setSuggestions([]);
+      setActiveIndex(-1);
+      return;
+    }
+
+    const controller = new AbortController();
+    const timer = window.setTimeout(async () => {
+      try {
+        const res = await fetch(
+          `/api/suburbs?search=${encodeURIComponent(trimmed)}&pageSize=6`,
+          { signal: controller.signal },
+        );
+        if (!res.ok) {
+          setSuggestions([]);
+          return;
+        }
+        const data = (await res.json()) as { suburbs?: SuburbSuggestion[] };
+        const items = Array.isArray(data.suburbs) ? data.suburbs.slice(0, 6) : [];
+        setSuggestions(items);
+        setActiveIndex(-1);
+      } catch (err) {
+        if ((err as { name?: string })?.name !== "AbortError") {
+          setSuggestions([]);
+        }
+      }
+    }, HERO_SEARCH_DEBOUNCE_MS);
+
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [query]);
+
+  useEffect(() => {
+    const handleOutsideClick = (event: MouseEvent) => {
+      if (containerRef.current && !containerRef.current.contains(event.target as Node)) {
+        setIsOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", handleOutsideClick);
+    return () => document.removeEventListener("mousedown", handleOutsideClick);
+  }, []);
+
+  const handleSelectSuburb = (suburbName: string) => {
+    setIsOpen(false);
+    setQuery(suburbName);
+    navigate(classifyHeroSearchQuery(suburbName, suburbName));
+  };
+
+  const handleSubmit = (event: React.SyntheticEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const trimmed = query.trim();
+    if (activeIndex >= 0 && activeIndex < suggestions.length) {
+      handleSelectSuburb(suggestions[activeIndex].suburb);
+      return;
+    }
+    const exactMatch = suggestions.find(
+      (item) => item.suburb.toLowerCase() === trimmed.toLowerCase(),
+    );
+    setIsOpen(false);
+    navigate(classifyHeroSearchQuery(trimmed, exactMatch?.suburb ?? null));
+  };
+
+  const handleKeyDown = (event: React.KeyboardEvent<HTMLInputElement>) => {
+    if (!isOpen || suggestions.length === 0) {
+      return;
+    }
+    if (event.key === "ArrowDown") {
+      event.preventDefault();
+      setActiveIndex((prev) => (prev + 1) % suggestions.length);
+    } else if (event.key === "ArrowUp") {
+      event.preventDefault();
+      setActiveIndex((prev) => (prev <= 0 ? suggestions.length - 1 : prev - 1));
+    } else if (event.key === "Escape") {
+      setIsOpen(false);
+      setActiveIndex(-1);
+    }
+  };
+
+  const showDropdown = isOpen && suggestions.length > 0;
 
   return (
     <div className="relative z-10 flex w-full flex-col items-start">
@@ -85,19 +215,100 @@ export const HeroCopy: React.FC = () => {
         initial={reduceMotion ? false : { opacity: 0, y: 24 }}
         animate={{ opacity: 1, y: 0 }}
         transition={reduceMotion ? { duration: 0 } : { delay: 0.2, duration: 0.5 }}
-        className="pointer-events-none mb-8 max-w-xl text-base font-light leading-relaxed text-surface-200 drop-shadow text-balance sm:text-lg"
+        className="pointer-events-none mb-6 max-w-xl text-base font-light leading-relaxed text-surface-200 drop-shadow text-balance sm:text-lg"
       >
         Bring the parcel, zoning and building layers around a Cape Town property
         into one workspace, buffer what actually came back, and export it with the
         sources and the gaps named.
       </motion.p>
 
+      {/* Inline parcel / suburb / street search */}
+      <motion.div
+        ref={containerRef}
+        initial={reduceMotion ? false : { opacity: 0, y: 20 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={reduceMotion ? { duration: 0 } : { delay: 0.25, duration: 0.5 }}
+        className="pointer-events-auto relative mb-5 w-full max-w-xl"
+      >
+        <form
+          role="search"
+          aria-label="Search Cape Town erf, suburb, or street"
+          onSubmit={handleSubmit}
+          className="flex w-full items-stretch gap-2"
+        >
+          <label htmlFor={inputId} className="sr-only">
+            Search by ERF number, Cape Town suburb, or street address
+          </label>
+          <div className="relative flex-1">
+            <Search
+              className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-surface-300"
+              aria-hidden="true"
+            />
+            <input
+              id={inputId}
+              type="search"
+              value={query}
+              onChange={(e) => {
+                setQuery(e.target.value);
+                setIsOpen(true);
+              }}
+              onFocus={() => setIsOpen(true)}
+              onKeyDown={handleKeyDown}
+              placeholder="Search ERF, suburb (e.g. Claremont), or street..."
+              autoComplete="off"
+              role="combobox"
+              aria-expanded={showDropdown}
+              aria-controls={showDropdown ? listboxId : undefined}
+              aria-autocomplete="list"
+              className="min-h-[48px] w-full rounded-xl border border-border-control bg-surface-900/85 pl-10 pr-4 text-sm text-white placeholder:text-fg-placeholder shadow-lg backdrop-blur-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] sm:text-base"
+            />
+          </div>
+          <button
+            type="submit"
+            className="inline-flex min-h-[48px] min-w-[48px] shrink-0 items-center justify-center rounded-xl bg-primary-600 px-5 text-sm font-bold text-white shadow-lg shadow-primary-600/25 transition-colors hover:bg-primary-500 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+          >
+            Search
+          </button>
+        </form>
+
+        {showDropdown && (
+          <ul
+            id={listboxId}
+            role="listbox"
+            aria-label="Matching Cape Town suburbs"
+            className="absolute left-0 right-0 top-full z-30 mt-2 overflow-hidden rounded-xl border border-surface-700 bg-surface-900/95 py-1 shadow-2xl backdrop-blur-md"
+          >
+            {suggestions.map((item, idx) => (
+              <li
+                key={item.suburb}
+                role="option"
+                aria-selected={idx === activeIndex}
+              >
+                <button
+                  type="button"
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => handleSelectSuburb(item.suburb)}
+                  className={`flex min-h-[44px] w-full items-center justify-between px-4 py-2.5 text-left text-sm transition-colors ${
+                    idx === activeIndex
+                      ? "bg-primary-600/30 text-white"
+                      : "text-surface-100 hover:bg-surface-800"
+                  }`}
+                >
+                  <span className="font-medium">{item.suburb}</span>
+                  <span className="text-xs text-surface-300">Suburb profile</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </motion.div>
+
       {/* Primary call-to-action group */}
       <motion.div
         initial={reduceMotion ? false : { opacity: 0, y: 24 }}
         animate={{ opacity: 1, y: 0 }}
         transition={reduceMotion ? { duration: 0 } : { delay: 0.3, duration: 0.5 }}
-        className="flex w-full flex-col items-start gap-3.5 sm:flex-row sm:items-center"
+        className="pointer-events-auto flex w-full flex-col items-start gap-3.5 sm:flex-row sm:items-center"
       >
         <Link
           to="/app/map"
