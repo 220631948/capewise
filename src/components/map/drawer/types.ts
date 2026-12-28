@@ -60,6 +60,7 @@ import type { SpatialQueryResult } from '@/services/spatialAnalysisBus';
 import type { Annotation } from '@/hooks/useAnnotations';
 import type { AssembledParcel, BulkScenario } from '@/types/siteAssembly';
 import type { DossierProfile } from '@/components/commercial/DossierTierComparisonTable';
+import type { MassingSimulationState } from '@/services/massingSimulation';
 
 /** Canonical 5-category information architecture for RightDetailDrawer */
 export type CanonicalDrawerTab =
@@ -273,9 +274,11 @@ export interface DrawerTabContext {
   onClearAssembly?: () => void;
   onAddCurrentFeatureToAssembly?: () => void;
 
-  /** 3D envelope */
+  /** 3D envelope & live massing simulation */
   onToggle3dEnvelope?: (active: boolean, scenario: BulkScenario) => void;
   is3dEnvelopeActive: boolean;
+  massingSimulation?: MassingSimulationState | null;
+  onMassingSimulationChange?: (state: MassingSimulationState | null) => void;
 
   /** Comparables filter state */
   compRadiusKm: number;

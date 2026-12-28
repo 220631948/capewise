@@ -84,6 +84,7 @@ import { DevelopmentRightsCard } from './DevelopmentRightsCard';
 import { DevelopmentPrecedentSection } from './DevelopmentPrecedentSection';
 import { StatutoryBlockerSection } from './permitwise/StatutoryBlockerSection';
 import type { StatutoryBlockerClientDeps } from '@/services/permitwise/statutoryBlockerClient';
+import type { MassingSimulationState } from '@/services/massingSimulation';
 import { PermitRightsMatrixView } from './permitwise/PermitRightsMatrixView';
 import { EnvironmentalHazardCard } from './EnvironmentalHazardCard';
 import { EnvironmentalHazardService } from '@/services/spatial/EnvironmentalHazardService';
@@ -140,6 +141,8 @@ export interface ParcelPlanningTabProps {
   onConstructionYearChange?: (year: number | null) => void;
   blockerClientDeps?: StatutoryBlockerClientDeps;
   blockerDebounceMs?: number;
+  massingSimulation?: MassingSimulationState | null;
+  onMassingSimulationChange?: (state: MassingSimulationState | null) => void;
 }
 
 export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({
@@ -148,6 +151,8 @@ export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({
   onConstructionYearChange,
   blockerClientDeps,
   blockerDebounceMs,
+  massingSimulation,
+  onMassingSimulationChange,
 }) => {
   const navigate = useNavigate();
 
@@ -352,6 +357,8 @@ export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({
           <Suspense fallback={<SubViewLoadingFallback />}>
             <Planning3DMassingView
               feature={feature}
+              massingSimulation={massingSimulation}
+              onMassingSimulationChange={onMassingSimulationChange}
               onNavigateToDepartures={() => setActiveSubView('departure_deltas')}
               onNavigateToDossier={() => setIsExportModalOpen(true)}
             />

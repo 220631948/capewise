@@ -423,6 +423,14 @@ import {
   get3DMassingCameraConfig,
   get2DOverviewCameraConfig,
 } from "@/services/ZoningEnvelopeMassingService";
+import {
+  buildSimulatedEnvelopeFeature,
+  calculateCapeTownSolarPosition,
+  extractValidParcelCoordinates,
+  getMapLibreSolarLight,
+  projectBuildingShadowGeoJson,
+  type MassingSimulationState,
+} from "@/services/massingSimulation";
 
 const MAP_VIEWPORT_STYLE: React.CSSProperties = { width: "100%", height: "100%" };
 
@@ -1885,23 +1893,40 @@ export const MapPage = () => {
     setEnvelopeScenario(scenario);
   }, [setEnvelopeScenario, setIs3dEnvelopeActive]);
 
+  const [massingSimulation, setMassingSimulation] = useState<MassingSimulationState | null>(null);
+
+  // Reset lifted simulator overrides whenever selected parcel ID, area, or zoning changes
+  useEffect(() => {
+    setMassingSimulation(null);
+  }, [selectedErf?.id, selectedErf?.areaSqm, selectedErf?.zoning]);
+
   const parcel3dMassingEnvelopeGeoJson = useMemo(() => {
     const isMassingTabActive = drawerOpen && rightDrawerTab === 'massing3d';
-    if (!isMassingTabActive && !is3dEnvelopeActive && !is3DMap) return null;
+    const isLiveSimulationActive = drawerOpen && Boolean(massingSimulation?.isActive);
+    if (!isMassingTabActive && !is3dEnvelopeActive && !is3DMap && !isLiveSimulationActive) return null;
 
     // 1. Primary path: Single selected parcel
     if (selectedErf?.geometry) {
       try {
         const featAny = selectedErf as Record<string, any>;
         const rawArea = selectedErf.areaSqm || featAny?.['SHAPE.STArea()'] || featAny?.extentSqm || 500;
-        const envelopeFeat = createZoningEnvelopeFeature({
-          id: selectedErf.id,
-          erfNumber: selectedErf.erfNumber,
-          areaSqm: Number(rawArea) > 0 ? Number(rawArea) : 500,
-          zoning: selectedErf.zoning || 'SR1',
-          geometry: selectedErf.geometry,
-          applySetbacks: is3dSetbacksActive
-        });
+        const selectedParcelKey = String(selectedErf.id || selectedErf.erfNumber || '');
+        const activeSimulation =
+          massingSimulation &&
+          (!massingSimulation.parcelId || !selectedParcelKey || massingSimulation.parcelId === selectedParcelKey)
+            ? massingSimulation
+            : null;
+        const envelopeFeat = buildSimulatedEnvelopeFeature(
+          {
+            id: selectedErf.id,
+            erfNumber: selectedErf.erfNumber,
+            areaSqm: Number(rawArea) > 0 ? Number(rawArea) : 500,
+            zoning: selectedErf.zoning || 'SR1',
+            geometry: selectedErf.geometry,
+            applySetbacks: is3dSetbacksActive,
+          },
+          activeSimulation
+        );
         return {
           type: "FeatureCollection" as const,
           features: [envelopeFeat]
@@ -1934,7 +1959,57 @@ export const MapPage = () => {
     }
 
     return null;
-  }, [drawerOpen, rightDrawerTab, is3dEnvelopeActive, is3dSetbacksActive, is3DMap, selectedErf, assembledParcels, envelopeScenario]);
+  }, [drawerOpen, rightDrawerTab, is3dEnvelopeActive, is3dSetbacksActive, is3DMap, selectedErf, assembledParcels, envelopeScenario, massingSimulation]);
+
+  // Projected ground shadow polygon layer (EPSG:32734 metric math via suncalc)
+  const parcel3dShadowGeoJson = useMemo(() => {
+    if (!parcel3dMassingEnvelopeGeoJson || !massingSimulation?.isActive) return null;
+    const primaryFeature = parcel3dMassingEnvelopeGeoJson.features[0];
+    if (!primaryFeature?.geometry) return null;
+    try {
+      const parcelCoords = extractValidParcelCoordinates(selectedErf as any);
+      const solarPosition = calculateCapeTownSolarPosition({
+        coordinates: parcelCoords,
+        solarHour: massingSimulation.solarHour,
+        solarMonth: massingSimulation.solarMonth,
+        buildingHeightMeters: massingSimulation.simHeight,
+      });
+      return projectBuildingShadowGeoJson({
+        footprintGeometry: primaryFeature.geometry,
+        heightMeters: massingSimulation.simHeight,
+        solarPosition,
+        solarHour: massingSimulation.solarHour,
+        solarMonth: massingSimulation.solarMonth,
+      });
+    } catch (err) {
+      console.warn('[MapPage] Error projecting 3D massing shadow polygon:', err);
+      return null;
+    }
+  }, [parcel3dMassingEnvelopeGeoJson, massingSimulation, selectedErf]);
+
+  // Align MapLibre directional light with live solar azimuth/altitude vector
+  useEffect(() => {
+    if (!isMapReady || !mapRef.current || !massingSimulation?.isActive) return;
+    try {
+      const map = mapRef.current.getMap?.() as {
+        setLight?: (light: Record<string, unknown>) => void;
+      } | null;
+      if (map && typeof map.setLight === 'function') {
+        const lightSpec = getMapLibreSolarLight({
+          solarAzimuthDeg: massingSimulation.solarAzimuthDeg,
+          solarAltitudeDeg: massingSimulation.solarAltitudeDeg,
+        });
+        map.setLight(lightSpec as unknown as Record<string, unknown>);
+      }
+    } catch {
+      // Safeguard if MapLibre style is reloading
+    }
+  }, [
+    isMapReady,
+    massingSimulation?.isActive,
+    massingSimulation?.solarAzimuthDeg,
+    massingSimulation?.solarAltitudeDeg,
+  ]);
 
   const {
     liveMeasurement, setLiveMeasurement,
@@ -2152,11 +2227,13 @@ export const MapPage = () => {
     prevSelectedErfIdFor3DRef.current = selectedErfId;
   }, [is3DMap, drawerOpen, selectedErfId, setRightDrawerTab]);
 
+  const isMassingSimulationActive = Boolean(massingSimulation?.isActive);
+
   useEffect(() => {
     if (!mapRef.current || !isMapReady) return;
     const currentSelectedErf = selectedErfSyncRef.current;
 
-    if (drawerOpen && rightDrawerTab === 'massing3d' && currentSelectedErf) {
+    if (drawerOpen && (rightDrawerTab === 'massing3d' || isMassingSimulationActive) && currentSelectedErf) {
       let centerLng: number | undefined;
       let centerLat: number | undefined;
 
@@ -2206,7 +2283,7 @@ export const MapPage = () => {
         // Safeguard
       }
     }
-  }, [drawerOpen, rightDrawerTab, selectedErfId, isMapReady, is3DMap]);
+  }, [drawerOpen, rightDrawerTab, selectedErfId, isMapReady, is3DMap, isMassingSimulationActive]);
 
   // Synthetic planning overlays (zonation, landUse, heritage, d3ZoningIntensity)
   // are imported from ./map/mapOverlayRegistry to preserve modularity and bundle hygiene (Phase 3.3).
@@ -6484,6 +6561,20 @@ export const MapPage = () => {
           </Source>
         )}
 
+        {/* Projected Ground Shadow Polygon Layer for 3D Massing Simulation */}
+        {parcel3dShadowGeoJson && (
+          <Source id="capewise-zoning-shadow-src" type="geojson" data={parcel3dShadowGeoJson}>
+            <Layer
+              id="capewise-zoning-shadow-fill"
+              type="fill"
+              paint={{
+                'fill-color': '#0f172a',
+                'fill-opacity': 0.32
+              }}
+            />
+          </Source>
+        )}
+
         {/* 3D Massing & Statutory Zoning Envelope Fill-Extrusion Layer */}
         {parcel3dMassingEnvelopeGeoJson && (
           <Source id="capewise-zoning-envelope-src" type="geojson" data={parcel3dMassingEnvelopeGeoJson}>
@@ -7664,6 +7755,8 @@ export const MapPage = () => {
                 onLaunchSiteAssembly={handleLaunchMultiParcelAssembly}
                 onToggle3dEnvelope={handleToggle3dEnvelope}
                 is3dEnvelopeActive={is3dEnvelopeActive}
+                massingSimulation={massingSimulation}
+                onMassingSimulationChange={setMassingSimulation}
                 activeTab={rightDrawerTab}
                 onTabChange={setRightDrawerTab}
                 isActive={activeMajorOverlay === 'right-drawer'}

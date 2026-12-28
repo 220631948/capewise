@@ -921,6 +921,9 @@ export interface ParcelEnvelopeInput {
   geometry: unknown;
   heightOption?: 'wallPlate' | 'roof';
   applySetbacks?: boolean;
+  heightMetersOverride?: number;
+  streetSetbackOverrideM?: number;
+  commonSetbackOverrideM?: number;
 }
 
 /**
@@ -942,12 +945,22 @@ export function createZoningEnvelopeFeature(parcel: ParcelEnvelopeInput): Zoning
   let finalGeometry: Polygon | MultiPolygon = cleanGeometry;
   let buildableMetrics: Record<string, unknown> = {};
 
-  if (parcel.applySetbacks) {
+  const hasCustomSetbacks =
+    (typeof parcel.streetSetbackOverrideM === 'number' && Number.isFinite(parcel.streetSetbackOverrideM)) ||
+    (typeof parcel.commonSetbackOverrideM === 'number' && Number.isFinite(parcel.commonSetbackOverrideM));
+
+  if (parcel.applySetbacks || hasCustomSetbacks) {
     try {
       const buildable = ZoningEnvelopeMassingService.calculateBuildableFootprint(
         cleanGeometry,
         zoningCode,
-        areaSqm
+        areaSqm,
+        hasCustomSetbacks
+          ? {
+              streetSetbackM: parcel.streetSetbackOverrideM,
+              commonSetbackM: parcel.commonSetbackOverrideM,
+            }
+          : undefined
       );
       if (buildable.buildablePolygon) {
         finalGeometry = buildable.buildablePolygon;
@@ -966,6 +979,13 @@ export function createZoningEnvelopeFeature(parcel: ParcelEnvelopeInput): Zoning
     }
   }
 
+  const resolvedHeight =
+    typeof parcel.heightMetersOverride === 'number' &&
+    Number.isFinite(parcel.heightMetersOverride) &&
+    parcel.heightMetersOverride > 0
+      ? parcel.heightMetersOverride
+      : bulk.maxPermissibleHeightMeters;
+
   return {
     type: 'Feature',
     geometry: finalGeometry,
@@ -974,13 +994,13 @@ export function createZoningEnvelopeFeature(parcel: ParcelEnvelopeInput): Zoning
       ...buildableMetrics,
       id,
       erfNumber: parcel.erfNumber ? String(parcel.erfNumber) : undefined,
-      height: bulk.maxPermissibleHeightMeters,
+      height: resolvedHeight,
       baseHeight: 0,
       color: '#0e98d9', // Brand primary-500 cyan-blue styling
       opacity: 0.45,
       edgeColor: '#0284c7', // Darker cyan outline for crisp edge highlight
       edgeWidth: 2.5,
-      appliedSetbacks: Boolean(parcel.applySetbacks),
+      appliedSetbacks: Boolean(parcel.applySetbacks || hasCustomSetbacks),
     },
   };
 }
@@ -1040,7 +1060,8 @@ export class ZoningEnvelopeMassingService {
   static calculateBuildableFootprint(
     parcelGeometry: GeoJSON.Polygon | GeoJSON.MultiPolygon | null | undefined,
     zoningCode: string,
-    erfAreaSqm: number
+    erfAreaSqm: number,
+    setbackOverrides?: { streetSetbackM?: number; commonSetbackM?: number }
   ): BuildableFootprintResult {
     const safeErfAreaSqm =
       typeof erfAreaSqm === 'number' && !isNaN(erfAreaSqm) && erfAreaSqm > 0 ? erfAreaSqm : 0;
@@ -1063,6 +1084,21 @@ export class ZoningEnvelopeMassingService {
       commonSetbackM = dmsParams.setbacks.commonBoundaryMeters;
       coveragePermittedSqm =
         safeErfAreaSqm > 0 ? Math.round((safeErfAreaSqm * dmsParams.maxCoveragePercent) / 100) : 0;
+    }
+
+    if (
+      typeof setbackOverrides?.streetSetbackM === 'number' &&
+      Number.isFinite(setbackOverrides.streetSetbackM) &&
+      setbackOverrides.streetSetbackM >= 0
+    ) {
+      streetSetbackM = setbackOverrides.streetSetbackM;
+    }
+    if (
+      typeof setbackOverrides?.commonSetbackM === 'number' &&
+      Number.isFinite(setbackOverrides.commonSetbackM) &&
+      setbackOverrides.commonSetbackM >= 0
+    ) {
+      commonSetbackM = setbackOverrides.commonSetbackM;
     }
 
     // Guardrail: Null, undefined, or empty geometry returns safe degradation

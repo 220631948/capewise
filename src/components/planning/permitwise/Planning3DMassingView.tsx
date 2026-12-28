@@ -27,12 +27,18 @@ import React, { useMemo } from 'react';
 import { ErfRecord } from '@/types/spatial';
 import { MassingSimulator } from '@/components/3d/MassingSimulator';
 import { calculateStatutoryBulk, getDmsZoningParams } from '@/services/ZoningEnvelopeMassingService';
+import {
+  extractValidParcelCoordinates,
+  type MassingSimulationState,
+} from '@/services/massingSimulation';
 import { Building2, Box, ShieldAlert, ArrowUpRight, CheckCircle2 } from 'lucide-react';
 
 export interface Planning3DMassingViewProps {
   feature: ErfRecord;
   proposedHeightM?: number;
   proposedGfaM2?: number;
+  massingSimulation?: MassingSimulationState | null;
+  onMassingSimulationChange?: (state: MassingSimulationState | null) => void;
   onNavigateToDepartures?: () => void;
   onNavigateToDossier?: () => void;
 }
@@ -41,23 +47,35 @@ export const Planning3DMassingView: React.FC<Planning3DMassingViewProps> = ({
   feature,
   proposedHeightM,
   proposedGfaM2,
+  massingSimulation,
+  onMassingSimulationChange,
   onNavigateToDepartures,
   onNavigateToDossier,
 }) => {
+  const parcelId = String(feature.id || feature.erfNumber || '1029');
+
   const parcelAreaM2 = useMemo(() => {
     const raw = Number(feature.areaSqm) || Number((feature.properties as any)?.['SHAPE.STArea()']) || 540;
     return raw > 0 ? raw : 540;
   }, [feature]);
 
+  const parcelCoordinates = useMemo(
+    () => extractValidParcelCoordinates(feature as any),
+    [feature]
+  );
+
   const zoningCode = feature.zoning || 'SR1';
   const baseParams = useMemo(() => getDmsZoningParams(zoningCode), [zoningCode]);
   const statutoryBulk = useMemo(() => calculateStatutoryBulk({ parcelAreaM2, zoningCode }), [parcelAreaM2, zoningCode]);
 
-  const hasHeightDeparture = proposedHeightM !== undefined && proposedHeightM > statutoryBulk.maxPermissibleHeightMeters;
-  const heightDelta = hasHeightDeparture ? (proposedHeightM! - statutoryBulk.maxPermissibleHeightMeters).toFixed(1) : '0';
+  const activeHeightM = proposedHeightM ?? massingSimulation?.simHeight;
+  const activeGfaM2 = proposedGfaM2 ?? massingSimulation?.simGfaM2;
 
-  const hasGfaDeparture = proposedGfaM2 !== undefined && proposedGfaM2 > statutoryBulk.gfaM2;
-  const gfaDelta = hasGfaDeparture ? (proposedGfaM2! - statutoryBulk.gfaM2).toFixed(0) : '0';
+  const hasHeightDeparture = activeHeightM !== undefined && activeHeightM > statutoryBulk.maxPermissibleHeightMeters;
+  const heightDelta = hasHeightDeparture ? (activeHeightM! - statutoryBulk.maxPermissibleHeightMeters).toFixed(1) : '0';
+
+  const hasGfaDeparture = activeGfaM2 !== undefined && activeGfaM2 > statutoryBulk.gfaM2;
+  const gfaDelta = hasGfaDeparture ? (activeGfaM2! - statutoryBulk.gfaM2).toFixed(0) : '0';
 
   return (
     <div className="space-y-4 animate-in fade-in duration-200">
@@ -72,7 +90,7 @@ export const Planning3DMassingView: React.FC<Planning3DMassingViewProps> = ({
               <h4 className="text-xs font-bold uppercase tracking-wider text-fg-primary">
                 DMS 2015 3D Building Envelope
               </h4>
-              <p className="text-[11px] text-surface-500">
+              <p className="text-[11px] text-fg-secondary">
                 Statutory volumetric limits for {zoningCode} • Erf {feature.erfNumber || feature.id}
               </p>
             </div>
@@ -83,12 +101,15 @@ export const Planning3DMassingView: React.FC<Planning3DMassingViewProps> = ({
         </div>
       </div>
 
-      {/* 3D Massing Canvas Simulator */}
-      <div className="rounded-xl overflow-hidden border border-border-default bg-surface-900 p-2">
+      {/* 3D Massing Controls wired to live MapLibre 3D extrusion & shadow layers */}
+      <div className="rounded-xl overflow-hidden border border-border-default bg-muted/40 p-2">
         <MassingSimulator
+          parcelId={parcelId}
           parcelAreaM2={parcelAreaM2}
           zoningCode={zoningCode}
           erfNumber={String(feature.erfNumber || feature.id || '1029')}
+          parcelCoordinates={parcelCoordinates}
+          onSimulationChange={onMassingSimulationChange}
         />
       </div>
 

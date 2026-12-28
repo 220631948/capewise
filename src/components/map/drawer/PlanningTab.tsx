@@ -62,6 +62,8 @@ export const PlanningTab: React.FC<DrawerTabComponentProps> = ({
   onAddCurrentFeatureToAssembly,
   onToggle3dEnvelope,
   is3dEnvelopeActive,
+  massingSimulation,
+  onMassingSimulationChange,
   className,
 }) => {
   return (
@@ -84,7 +86,11 @@ export const PlanningTab: React.FC<DrawerTabComponentProps> = ({
       />
 
       {/* Statutory Planning Controls & Scheme Envelopes */}
-      <ParcelPlanningTab feature={feature} />
+      <ParcelPlanningTab
+        feature={feature}
+        massingSimulation={massingSimulation}
+        onMassingSimulationChange={onMassingSimulationChange}
+      />
 
       {/* Multi-Parcel Site Assembly Studio */}
       {assembledParcels.length > 0 && (

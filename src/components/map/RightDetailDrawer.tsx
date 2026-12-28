@@ -105,6 +105,7 @@ import { useParcelAsyncFetch } from '@/hooks/useParcelAsyncFetch';
 import { fetchWithAuthRetry } from '@/utils/apiConfig';
 import type { SpatialQueryResult } from '@/services/spatialAnalysisBus';
 import type { AssembledParcel, BulkScenario } from '@/types/siteAssembly';
+import type { MassingSimulationState } from '@/services/massingSimulation';
 import { UdzTaxService } from '@/services/tax/UdzTaxService';
 import { HeritageService } from '@/services/planning/HeritageService';
 import {
@@ -186,6 +187,8 @@ export interface RightDetailDrawerProps {
   onLaunchSiteAssembly?: () => void;
   onToggle3dEnvelope?: (active: boolean, scenario: BulkScenario) => void;
   is3dEnvelopeActive?: boolean;
+  massingSimulation?: MassingSimulationState | null;
+  onMassingSimulationChange?: (state: MassingSimulationState | null) => void;
   activeTab?: RightDetailDrawerTab;
   onTabChange?: (tab: RightDetailDrawerTab) => void;
   onOpenRatesCalculator?: (prefill?: {
@@ -222,6 +225,8 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
   onAddCurrentFeatureToAssembly,
   onToggle3dEnvelope,
   is3dEnvelopeActive = false,
+  massingSimulation = null,
+  onMassingSimulationChange,
   activeTab: externalActiveTab,
   onTabChange,
   onOpenRatesCalculator,
@@ -726,6 +731,8 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
     onAddCurrentFeatureToAssembly,
     onToggle3dEnvelope,
     is3dEnvelopeActive,
+    massingSimulation,
+    onMassingSimulationChange,
     compRadiusKm,
     setCompRadiusKm,
     compZoningMatchOnly,
