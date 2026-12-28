@@ -66,10 +66,10 @@ describe('Slice 1A Truth Purge, Security Hardening & Route Contracts', () => {
       'SHAPE.STArea() fallback must carry DataConfidenceTier.COMPUTED'
     );
 
-    const ratesScorecardSrc = readRepoFile('src/components/property/RatesScorecard.tsx');
-    assert.ok(!ratesScorecardSrc.includes('3500000'), 'RatesScorecard must remove || 3500000 fallback');
-    assert.ok(ratesScorecardSrc.includes('onOpenRatesCalculator'), 'RatesScorecard must support onOpenRatesCalculator');
-    assert.ok(ratesScorecardSrc.includes('/rates'), 'RatesScorecard must provide /rates fallback link');
+    assert.ok(
+      !existsSync(join(REPO_ROOT, 'src/components/property/RatesScorecard.tsx')),
+      'Unused legacy RatesScorecard.tsx must be deleted'
+    );
 
     const ratesServicesSrc = readRepoFile('src/components/property/RatesServicesScorecard.tsx');
     assert.ok(!ratesServicesSrc.includes('3500000'), 'RatesServicesScorecard must remove || 3500000 fallback');

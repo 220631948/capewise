@@ -34,16 +34,16 @@
  *     Bookmark cards UI; live parcel lookups; compare updates; navigation
  *
  * CHANGE NOTES:
+ *   - 2026-12-27: Typed LiveBookmarkItem props with Bookmark interface and passed full bookmark object to onDelete.
  *   - 2026-12-24: Migrated collection state rendering to CollectionStateView wired to fetchBookmarks.
- *   - Some compare/bookmark payloads are any-typed
  *
  * AI AGENT NOTES:
  *   - Bookmark id and featureRef shape must match useBookmarks document schema
  * ============================================================
  */
 import React, { useState, useEffect } from 'react';
-import { Bookmark, Search, FolderKanban, ShieldCheck, Layers, RefreshCw, Trash2 } from 'lucide-react';
-import { useBookmarks } from '@/hooks/useBookmarks';
+import { Bookmark as BookmarkIcon, Search, FolderKanban, ShieldCheck, Layers, RefreshCw, Trash2 } from 'lucide-react';
+import { useBookmarks, type Bookmark } from '@/hooks/useBookmarks';
 import { ActionItemContext, CollectionStateView, Button, ErrorState, Skeleton } from '@/components/ui';
 import { Link } from 'react-router';
 import { useCompareState } from '@/contexts/CompareContext';
@@ -66,7 +66,14 @@ const buildBookmarkMapLinkState = (mapState: any): { targetCoordinates: [number,
    };
 };
 
-const LiveBookmarkItem = ({ bookmark, onCompareClick, isComparing, onDelete }: any) => {
+interface LiveBookmarkItemProps {
+   bookmark: Bookmark;
+   onCompareClick: (bookmark: Bookmark) => void;
+   isComparing: (id: string) => boolean;
+   onDelete: (bookmark: Bookmark) => void;
+}
+
+const LiveBookmarkItem = ({ bookmark, onCompareClick, isComparing, onDelete }: LiveBookmarkItemProps) => {
    const [liveData, setLiveData] = useState<any>(null);
    const [isUpgrading, setIsUpgrading] = useState(false);
    const itemIds = useItemActionIds('bookmark');
@@ -104,7 +111,7 @@ const LiveBookmarkItem = ({ bookmark, onCompareClick, isComparing, onDelete }: a
       <div className="group bg-surface-50 rounded-xl border border-surface-200 shadow-sm p-5 hover:shadow-md transition-shadow relative flex flex-col h-full gap-3">
          <div className="flex justify-between items-start">
             <div className="flex items-center gap-2">
-               <Bookmark className={`h-4 w-4 shrink-0 ${liveData ? 'text-state-success' : 'text-surface-400'}`} />
+               <BookmarkIcon className={`h-4 w-4 shrink-0 ${liveData ? 'text-state-success' : 'text-surface-400'}`} />
                <h2 id={itemIds.headingId} className={`font-semibold transition-colors line-clamp-1 text-base ${liveData ? 'text-state-success' : 'text-surface-900'}`} title={bookmark.label}>{bookmark.label}</h2>
                {isUpgrading && <RefreshCw className="h-3 w-3 text-surface-400 animate-spin" />}
             </div>
@@ -141,7 +148,7 @@ const LiveBookmarkItem = ({ bookmark, onCompareClick, isComparing, onDelete }: a
                  <span id={compareAction.labelId}>{isComparing(bookmark.id) ? 'Comparing' : 'Compare'}</span>
                </Button>
                {liveData ? (
-                  <Button asChild size="sm" className="h-6 text-[10px] px-2" aria-labelledby={openParcelAction.labelledBy} itemContext={bookmark.label}>
+                  <Button asChild size="sm" className="h-6 text-[10px] px-2 bg-state-success-solid hover:bg-state-success-solid/90 text-state-success-on-solid" aria-labelledby={openParcelAction.labelledBy} itemContext={bookmark.label}>
                      <Link to={`/app/parcel/${liveData.id}`}><span id={openParcelAction.labelId}>Open Parcel</span></Link>
                   </Button>
                ) : (
@@ -154,8 +161,8 @@ const LiveBookmarkItem = ({ bookmark, onCompareClick, isComparing, onDelete }: a
                   variant="ghost"
                   size="icon"
                   className="h-7 w-7 text-surface-500 hover:text-state-error hover:bg-state-error/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
-                  onClick={() => onDelete(bookmark.id)}
-                  aria-label={`Delete bookmark ${bookmark.label}`}
+                  onClick={() => onDelete(bookmark)}
+                  aria-label={`Delete bookmark ${bookmark.label || 'Untitled Bookmark'}`}
                   title="Delete bookmark"
                >
                   <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
@@ -183,7 +190,7 @@ export const BookmarksPage = ({
    const { addToCompare, isComparing, removeFromCompare } = useCompareState();
 
    const visibleBookmarks = bookmarks.filter((b) => !isPendingDelete(`bookmark:${b.id}`));
-   const filteredBookmarks = visibleBookmarks.filter((b) => b.label.toLowerCase().includes(searchQuery.toLowerCase()));
+   const filteredBookmarks = visibleBookmarks.filter((b) => (b.label ?? '').toLowerCase().includes(searchQuery.toLowerCase()));
 
    const handleDeleteBookmark = (bookmark: { id: string; label?: string }) => {
       const label = bookmark.label || 'Untitled Bookmark';
@@ -198,7 +205,7 @@ export const BookmarksPage = ({
       });
    };
 
-   const handleCompareClick = (bookmark: any) => {
+   const handleCompareClick = (bookmark: Bookmark) => {
       if (isComparing(bookmark.id)) {
          removeFromCompare(bookmark.id);
       } else {
@@ -259,7 +266,7 @@ export const BookmarksPage = ({
                onChange={(e) => setSearchQuery(e.target.value)}
                placeholder="Filter bookmarks..."
                aria-label="Filter bookmarks"
-               className="w-full pl-9 pr-4 py-2 bg-surface-50 border border-surface-200 rounded-md text-sm focus:outline-none focus:ring-1 focus:ring-surface-400"
+               className="w-full pl-9 pr-4 py-2 bg-surface-50 border border-border-control rounded-md text-sm focus:outline-none focus:ring-1 focus:ring-surface-400"
             />
          </div>
 
