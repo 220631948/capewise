@@ -18,7 +18,7 @@
  *   - Delete or anonymize user-owned PostgreSQL rows when PostgreSQL is active.
  *   - Delete all Azure Blob Storage objects under users/{uid}/ when configured.
  *   - Record a minimal, PII-scrubbed audit log entry via AuditLogService
- *     containing only the SHA-256 hashed UID, ISO timestamp, and store counts.
+ *     containing only the scrypt-hashed UID, ISO timestamp, and store counts.
  *   - Revoke Firebase Auth refresh tokens and delete the Auth user record last
  *     (treating auth/user-not-found as idempotent success).
  *
@@ -35,7 +35,7 @@
  *   - createAccountDeletionHandler
  *
  * DEPENDENCIES:
- *   - node:crypto (createHash)
+ *   - node:crypto (scryptSync)
  *   - express (RequestHandler, type-only)
  *   - ../authGuard.ts (AuthedRequest, type-only)
  *   - ../../services/audit/AuditLogService.ts (AuditLogService, AuditActor, type-only)
@@ -48,6 +48,9 @@
  * CHANGE NOTES:
  *   - 2026-12-28: Created automated multi-store account erasure endpoint with
  *     15-minute recent-auth enforcement and PII-free audit logging.
+ *   - 2026-12-28: Switched hashAccountUid to scryptSync (key-stretching KDF)
+ *     and declared _next on the Express RequestHandler closure to satisfy
+ *     CodeQL js/insufficient-password-hash and js/superfluous-trailing-arguments.
  *
  * AI AGENT NOTES:
  *   - Never delete Firebase Auth before Firestore, PostgreSQL, and Azure Blob
@@ -57,7 +60,7 @@
  * ============================================================
  */
 
-import { createHash } from 'node:crypto';
+import { scryptSync } from 'node:crypto';
 import type { RequestHandler } from 'express';
 import type { AuthedRequest } from '../authGuard.ts';
 import type { AuditActor, AuditLogService } from '../../services/audit/AuditLogService.ts';
@@ -157,14 +160,16 @@ export function isRecentAuth(
 }
 
 /**
- * Produce a one-way, domain-separated SHA-256 digest of a user's UID for
+ * Produce a one-way, domain-separated scrypt digest of a user's UID for
  * PII-free audit metadata.
  */
 export function hashAccountUid(uid: string, salt?: string): string {
   const effectiveSalt = salt || process.env.AUDIT_IP_SALT || 'capewise-erasure-uid-v1';
-  return createHash('sha256')
-    .update(`account-erasure:${uid}:${effectiveSalt}`)
-    .digest('hex');
+  return scryptSync(
+    `account-erasure:${uid}`,
+    `capewise-account-erasure:${effectiveSalt}`,
+    32,
+  ).toString('hex');
 }
 
 async function deleteFirestoreDocIfPresent(docRef: FirestoreDocRefLike | undefined): Promise<number> {
@@ -281,7 +286,7 @@ function isAuthUserNotFoundError(err: unknown): boolean {
 export function createAccountDeletionHandler(
   deps: AccountDeletionDependencies,
 ): RequestHandler {
-  return async (req, res) => {
+  return async (req, res, _next) => {
     const authContext = (req as AuthedRequest).auth;
     const decodedToken = authContext?.decodedToken;
     const identity = authContext?.identity;
