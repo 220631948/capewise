@@ -452,6 +452,7 @@ import {
 } from './src/server/googleApiUrl.ts';
 import { TARIFF_PLANS_REGISTRY } from './src/services/solar/tariffPlanStore.ts';
 import { TwoBranchComparisonService } from './src/services/solar/twoBranchComparisonService.ts';
+import { PvgisCache } from './src/services/solar/pvgisCache.ts';
 import { LoadImportService } from './src/services/solar/loadImportService.ts';
 import { SolarFinancingEngine } from './src/services/solar/solarFinancingEngine.ts';
 import {
@@ -6855,9 +6856,11 @@ async function startServer() {
     });
   });
 
-  app.post('/api/solar/dispatch/compare', planningLimiter, requireAuth({ structuredErrors: true }), (req, res) => {
+  const solarDispatchPvgisCache = new PvgisCache({ maxEntries: 256 });
+
+  app.post('/api/solar/dispatch/compare', planningLimiter, requireAuth({ structuredErrors: true }), async (req, res) => {
     try {
-      const { siteId, intervals, pv, battery, tariffClass, seed } = req.body || {};
+      const { siteId, intervals, pv, battery, tariffClass, seed, coordinates, lat, lon, latitude, longitude } = req.body || {};
       if (!siteId || typeof siteId !== 'string') {
         return res.status(400).json({ error: 'siteId string is required.', code: 'MISSING_SITE_ID' });
       }
@@ -6865,9 +6868,34 @@ async function startServer() {
         return res.status(400).json({ error: 'Valid pv specification is required.', code: 'INVALID_PV_SPEC' });
       }
 
-      const inputIntervals = Array.isArray(intervals) && intervals.length > 0
-        ? intervals
-        : TwoBranchComparisonService.generateSyntheticAnnualSeries();
+      let inputIntervals = intervals;
+      if (!Array.isArray(inputIntervals) || inputIntervals.length === 0) {
+        let resolvedLat = -33.9249;
+        let resolvedLon = 18.4241;
+        if (
+          Array.isArray(coordinates) &&
+          coordinates.length === 2 &&
+          typeof coordinates[0] === 'number' &&
+          typeof coordinates[1] === 'number'
+        ) {
+          resolvedLon = coordinates[0];
+          resolvedLat = coordinates[1];
+        } else if (typeof lat === 'number' && typeof lon === 'number') {
+          resolvedLat = lat;
+          resolvedLon = lon;
+        } else if (typeof latitude === 'number' && typeof longitude === 'number') {
+          resolvedLat = latitude;
+          resolvedLon = longitude;
+        }
+
+        const pvgisSeries = await TwoBranchComparisonService.buildPvgisAnnualIntervals({
+          lat: resolvedLat,
+          lon: resolvedLon,
+          pv,
+          cache: solarDispatchPvgisCache,
+        });
+        inputIntervals = pvgisSeries.intervals;
+      }
 
       const result = TwoBranchComparisonService.compareBranches({
         siteId,
@@ -6880,7 +6908,7 @@ async function startServer() {
 
       res.json(result);
     } catch (err) {
-      planningError(res, err);
+      planningError(res, err as Error & { status?: number; code?: string });
     }
   });
 

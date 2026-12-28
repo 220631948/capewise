@@ -205,6 +205,76 @@ describe('PBI-050 routes: POST /api/solar/reports/dossier', () => {
     assert.equal(store.saved[0].pdfBinarySha256, expectedDigest);
     assert.equal(captured.body.sealRecord.pdfBinarySha256, expectedDigest);
   });
+
+  test('omitted intervals uses PVGIS v5.3 provenance and varies digest across capacities', async () => {
+    const handler = createSolarDossierHandler({
+      errorHandler,
+      pvgisOptions: { offlineOnly: true },
+    });
+
+    const small = createFakeRes();
+    await handler(
+      {
+        body: {
+          siteId: 'pvgis-site-scale',
+          coordinates: [18.4241, -33.9249],
+          pv: { systemCapacityKwp: 5.0, derateFactor: 0.85, tiltDegrees: 30, azimuthDegrees: 0 },
+          tier: 'PLAIN',
+        },
+        query: {},
+      },
+      small.res
+    );
+
+    const large = createFakeRes();
+    await handler(
+      {
+        body: {
+          siteId: 'pvgis-site-scale',
+          coordinates: [18.4241, -33.9249],
+          pv: { systemCapacityKwp: 50.0, derateFactor: 0.85, tiltDegrees: 30, azimuthDegrees: 0 },
+          tier: 'PLAIN',
+        },
+        query: {},
+      },
+      large.res
+    );
+
+    assert.equal(small.captured.status, 200);
+    assert.equal(large.captured.status, 200);
+    assert.equal(small.captured.body.weatherSource.datasetRange, '2005-2020');
+    assert.equal(small.captured.body.weatherSource.solarRadiationKwhM2Year, 1885);
+    assert.match(small.captured.body.weatherSource.sourceHash, /^sha256:[0-9a-f]{64}$/);
+    assert.notEqual(
+      small.captured.body.sha256Digest,
+      large.captured.body.sha256Digest,
+      '5 kWp and 50 kWp dossiers must produce distinct manifest digests'
+    );
+  });
+
+  test('fails closed with 503 NO_METEOROLOGICAL_DATA when PVGIS data is unavailable', async () => {
+    const handler = createSolarDossierHandler({
+      errorHandler,
+      pvgisOptions: { offlineOnly: true, fixturesDir: '/dev/null' },
+    });
+    const { res, captured } = createFakeRes();
+
+    await handler(
+      {
+        body: {
+          siteId: 'offline-unseen-site',
+          coordinates: [18.52, -34.18],
+          pv: { systemCapacityKwp: 5.0, derateFactor: 0.85 },
+          tier: 'PLAIN',
+        },
+        query: {},
+      },
+      res
+    );
+
+    assert.equal(captured.status, 503);
+    assert.equal(captured.body.code, 'NO_METEOROLOGICAL_DATA');
+  });
 });
 
 describe('PBI-050 routes: GET /api/solar/tariffs/staleness', () => {

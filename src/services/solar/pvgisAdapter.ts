@@ -9,11 +9,17 @@
  * RESPONSIBILITIES:
  *   - Enforce Decision D-19: HTTP GET queries only with URL parameters;
  *     NEVER use POST or multipart/form-data.
- *   - Validate Cape Town bounding box (-34.5 to -33.5 S, 18.2 to 19.2 E).
+ *   - Validate Cape Town bounding box (-34.5 to -33.5 S, 18.2 to 19.2 E)
+ *     and array tilt [0, 90] degrees.
  *   - Enforce query parameter precision (4-6 decimal places).
- *   - Parse PVGIS TMY response: extract hourly and aggregated monthly G(h),
- *     D(h), Bn, T2m, and WS10m.
- *   - Return structured TmyDataset with provenance 'PVGIS_TMY_V6'.
+ *   - Parse PVGIS v5.3 TMY response: extract hourly and aggregated monthly
+ *     G(h), D(h)/Gd(h), Bn/Gb(n), T2m, and WS10m.
+ *   - Transpose horizontal irradiance onto Plane-of-Array (Hay-Davies sky
+ *     model with ground albedo 0.2) and map Southern Hemisphere compass
+ *     azimuth (0°=N, 90°=E, 180°=S, 270°=W) to PVGIS aspect convention.
+ *   - Compute hourly PV yield with Faiman cell temperature correction using
+ *     T2m and WS10m.
+ *   - Return structured TmyDataset with provenance 'PVGIS_TMY_V5_3'.
  *   - Zero synthetic fallback: fail closed with NO_METEOROLOGICAL_DATA when
  *     offline and no cached data exists.
  *
@@ -22,10 +28,11 @@
  *   Interacts with PvgisCache (src/services/solar/pvgisCache.ts).
  *
  * KEY ELEMENTS:
- *   - PVGIS_TMY_ENDPOINT, CAPE_TOWN_BOUNDS, PROVENANCE_TAG
- *   - validateCapeTownCoordinates, buildPvgisTmyUrl
- *   - parsePvgisTmyResponse, fetchPvgisTmy
- *   - HourlyRecord, MonthlyAggregate, TmyDataset
+ *   - PVGIS_TMY_ENDPOINT, CAPE_TOWN_BOUNDS, PROVENANCE_TAG, POA_GROUND_ALBEDO
+ *   - validateCapeTownCoordinates, validateTiltDegrees, mapCompassAzimuthToPvgisAspect
+ *   - buildPvgisTmyUrl, parsePvgisTmyResponse, fetchPvgisTmy
+ *   - transposeToPlaneOfArray, computeHourlyPvYieldKwh
+ *   - HourlyRecord, MonthlyAggregate, TmyDataset, PoaIrradianceResult
  * ============================================================
  */
 
@@ -34,7 +41,7 @@ import { resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { computeParameterHash, type PvgisCache } from './pvgisCache.ts';
 
-export const PVGIS_TMY_ENDPOINT = 'https://re.jrc.ec.europa.eu/api/v6/meteorological/typical-meteorological-year';
+export const PVGIS_TMY_ENDPOINT = 'https://re.jrc.ec.europa.eu/api/v5_3/tmy';
 
 export const CAPE_TOWN_BOUNDS = {
   minLat: -34.5,
@@ -43,7 +50,37 @@ export const CAPE_TOWN_BOUNDS = {
   maxLon: 19.2,
 } as const;
 
-export const PROVENANCE_TAG = 'PVGIS_TMY_V6' as const;
+export const PROVENANCE_TAG = 'PVGIS_TMY_V5_3' as const;
+export const POA_GROUND_ALBEDO = 0.2;
+
+const DEG_TO_RAD = Math.PI / 180;
+const SOLAR_CONSTANT_WM2 = 1367;
+const DAYS_BEFORE_MONTH = [0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334] as const;
+
+// Faiman cell temperature model constants for c-Si modules (PVGIS standard)
+const FAIMAN_U0 = 25.0; // W/(m^2 * C)
+const FAIMAN_U1 = 6.84; // W/(m^2 * C * (m/s))
+const STC_CELL_TEMP_C = 25.0;
+const TEMP_COEFF_PER_C = -0.004; // -0.4% / C
+
+export interface PvgisAdapterError extends Error {
+  code: string;
+  status: number;
+}
+
+function createPvgisError(
+  code: string,
+  message: string,
+  status: number,
+  cause?: unknown
+): PvgisAdapterError {
+  const err = (
+    cause !== undefined ? new Error(`${code}: ${message}`, { cause }) : new Error(`${code}: ${message}`)
+  ) as PvgisAdapterError;
+  err.code = code;
+  err.status = status;
+  return err;
+}
 
 /**
  * Validates that coordinates fall strictly within the Cape Town metropolitan bounding box.
@@ -51,10 +88,18 @@ export const PROVENANCE_TAG = 'PVGIS_TMY_V6' as const;
  */
 export function validateCapeTownCoordinates(lat: number, lon: number): void {
   if (typeof lat !== 'number' || typeof lon !== 'number' || Number.isNaN(lat) || Number.isNaN(lon)) {
-    throw new Error(`INVALID_COORDINATES: Latitude and longitude must be valid numbers (received lat=${lat}, lon=${lon})`);
+    throw createPvgisError(
+      'INVALID_COORDINATES',
+      `Latitude and longitude must be valid numbers (received lat=${lat}, lon=${lon})`,
+      400
+    );
   }
   if (!Number.isFinite(lat) || !Number.isFinite(lon)) {
-    throw new Error(`INVALID_COORDINATES: Coordinates must be finite numbers (received lat=${lat}, lon=${lon})`);
+    throw createPvgisError(
+      'INVALID_COORDINATES',
+      `Coordinates must be finite numbers (received lat=${lat}, lon=${lon})`,
+      400
+    );
   }
   if (
     lat < CAPE_TOWN_BOUNDS.minLat ||
@@ -62,11 +107,205 @@ export function validateCapeTownCoordinates(lat: number, lon: number): void {
     lon < CAPE_TOWN_BOUNDS.minLon ||
     lon > CAPE_TOWN_BOUNDS.maxLon
   ) {
-    throw new Error(
-      `OUT_OF_BOUNDS: Coordinates (${lat}, ${lon}) lie outside Cape Town bounding box ` +
-      `[${CAPE_TOWN_BOUNDS.minLat}..${CAPE_TOWN_BOUNDS.maxLat} lat, ${CAPE_TOWN_BOUNDS.minLon}..${CAPE_TOWN_BOUNDS.maxLon} lon]`
+    throw createPvgisError(
+      'OUT_OF_BOUNDS',
+      `Coordinates (${lat}, ${lon}) lie outside Cape Town bounding box ` +
+        `[${CAPE_TOWN_BOUNDS.minLat}..${CAPE_TOWN_BOUNDS.maxLat} lat, ${CAPE_TOWN_BOUNDS.minLon}..${CAPE_TOWN_BOUNDS.maxLon} lon]`,
+      400
     );
   }
+}
+
+/**
+ * Validates that panel tilt angle is a finite number within [0, 90] degrees.
+ */
+export function validateTiltDegrees(tiltDegrees: number): void {
+  if (typeof tiltDegrees !== 'number' || !Number.isFinite(tiltDegrees)) {
+    throw createPvgisError(
+      'INVALID_TILT',
+      `Panel tiltDegrees must be a finite number (received ${tiltDegrees})`,
+      400
+    );
+  }
+  if (tiltDegrees < 0 || tiltDegrees > 90) {
+    throw createPvgisError(
+      'INVALID_TILT',
+      `Panel tiltDegrees must be within [0, 90] degrees (received ${tiltDegrees})`,
+      400
+    );
+  }
+}
+
+/**
+ * Maps Southern Hemisphere compass azimuth (0° = North, 90° = East, 180° = South, 270° = West)
+ * to PVGIS aspect convention (0° = South, -90° = East, +90° = West, -180° / +180° = North).
+ */
+export function mapCompassAzimuthToPvgisAspect(azimuthDegrees: number): number {
+  if (typeof azimuthDegrees !== 'number' || !Number.isFinite(azimuthDegrees)) {
+    throw createPvgisError(
+      'INVALID_AZIMUTH',
+      `Panel azimuthDegrees must be a finite number (received ${azimuthDegrees})`,
+      400
+    );
+  }
+  const normalizedCompass = ((azimuthDegrees % 360) + 360) % 360;
+  const aspect = normalizedCompass - 180;
+  return Object.is(aspect, -0) ? 0 : aspect;
+}
+
+export interface PoaTranspositionOptions {
+  lat: number;
+  lon: number;
+  tiltDegrees: number;
+  azimuthDegrees: number; // Compass azimuth: 0° = North, 90° = East, 180° = South, 270° = West
+  albedo?: number; // Default 0.2
+}
+
+export interface PoaIrradianceResult {
+  poaGlobalWm2: number;
+  poaBeamWm2: number;
+  poaDiffuseWm2: number;
+  poaGroundWm2: number;
+  cosZenith: number;
+  cosIncidence: number;
+  pvgisAspectDegrees: number;
+}
+
+/**
+ * Transposes hourly horizontal irradiance (G(h), Gb(n), Gd(h)) onto a tilted
+ * Plane-of-Array using the Hay-Davies anisotropic sky model and ground albedo 0.2.
+ */
+export function transposeToPlaneOfArray(
+  record: Pick<HourlyRecord, 'month' | 'day' | 'hour' | 'gh' | 'bn' | 'dh'>,
+  options: PoaTranspositionOptions
+): PoaIrradianceResult {
+  const { lat, lon, tiltDegrees, azimuthDegrees, albedo = POA_GROUND_ALBEDO } = options;
+  validateTiltDegrees(tiltDegrees);
+  const pvgisAspectDegrees = mapCompassAzimuthToPvgisAspect(azimuthDegrees);
+
+  const monthIdx = Math.min(12, Math.max(1, Math.floor(record.month))) - 1;
+  const dayOfYear = DAYS_BEFORE_MONTH[monthIdx] + Math.min(31, Math.max(1, Math.floor(record.day)));
+
+  // Spencer (1971) fractional year, solar declination, and equation of time
+  const b = (2 * Math.PI * (dayOfYear - 1)) / 365;
+  const declination =
+    0.006918 -
+    0.399912 * Math.cos(b) +
+    0.070257 * Math.sin(b) -
+    0.006758 * Math.cos(2 * b) +
+    0.000907 * Math.sin(2 * b) -
+    0.002697 * Math.cos(3 * b) +
+    0.00148 * Math.sin(3 * b);
+
+  const eotMinutes =
+    229.18 *
+    (0.000075 +
+      0.001868 * Math.cos(b) -
+      0.032077 * Math.sin(b) -
+      0.014615 * Math.cos(2 * b) -
+      0.040849 * Math.sin(2 * b));
+
+  // Local solar time at interval midpoint (UTC hour + 0.5)
+  const solarTimeHours = record.hour + 0.5 + lon / 15 + eotMinutes / 60;
+  const hourAngle = (solarTimeHours - 12) * 15 * DEG_TO_RAD;
+
+  const latRad = lat * DEG_TO_RAD;
+  const sinLat = Math.sin(latRad);
+  const cosLat = Math.cos(latRad);
+  const sinDec = Math.sin(declination);
+  const cosDec = Math.cos(declination);
+
+  // Sun unit vector in local East-North-Up (ENU) frame
+  const sunE = -cosDec * Math.sin(hourAngle);
+  const sunN = cosLat * sinDec - sinLat * cosDec * Math.cos(hourAngle);
+  const sunU = sinLat * sinDec + cosLat * cosDec * Math.cos(hourAngle); // cos(zenith)
+
+  const gh = Math.max(0, record.gh);
+  const bn = Math.max(0, record.bn);
+  const dh = Math.max(0, record.dh);
+
+  if (sunU <= 0 || gh <= 0) {
+    return {
+      poaGlobalWm2: 0,
+      poaBeamWm2: 0,
+      poaDiffuseWm2: 0,
+      poaGroundWm2: 0,
+      cosZenith: sunU,
+      cosIncidence: 0,
+      pvgisAspectDegrees,
+    };
+  }
+
+  // Panel surface normal in ENU frame from tilt and PVGIS aspect (0°=South, ±180°=North)
+  // Convert PVGIS aspect back to compass azimuth: compass = aspect + 180
+  const tiltRad = tiltDegrees * DEG_TO_RAD;
+  const compassRad = (pvgisAspectDegrees + 180) * DEG_TO_RAD;
+  const sinTilt = Math.sin(tiltRad);
+  const cosTilt = Math.cos(tiltRad);
+  const normE = sinTilt * Math.sin(compassRad);
+  const normN = sinTilt * Math.cos(compassRad);
+  const normU = cosTilt;
+
+  const cosIncidence = Math.max(0, sunE * normE + sunN * normN + sunU * normU);
+
+  // Hay-Davies anisotropic sky transposition model
+  const poaBeamWm2 = bn * cosIncidence;
+  const extraterrestrialNormal =
+    SOLAR_CONSTANT_WM2 * (1 + 0.033 * Math.cos((2 * Math.PI * dayOfYear) / 365));
+  const anisotropyIndex = Math.min(1, Math.max(0, bn / extraterrestrialNormal));
+  // Clamp cos(zenith) at cos(85 deg) ~= 0.0872 to avoid horizon singularity
+  const rb = cosIncidence / Math.max(sunU, 0.0872);
+  const poaDiffuseWm2 =
+    dh * (anisotropyIndex * rb + (1 - anisotropyIndex) * ((1 + cosTilt) / 2));
+  const poaGroundWm2 = gh * albedo * ((1 - cosTilt) / 2);
+  const poaGlobalWm2 = Math.max(0, poaBeamWm2 + poaDiffuseWm2 + poaGroundWm2);
+
+  return {
+    poaGlobalWm2,
+    poaBeamWm2,
+    poaDiffuseWm2,
+    poaGroundWm2,
+    cosZenith: sunU,
+    cosIncidence,
+    pvgisAspectDegrees,
+  };
+}
+
+export interface PvYieldOptions {
+  poaIrradianceWm2: number;
+  systemCapacityKwp: number;
+  derateFactor?: number;
+  t2m: number; // Ambient 2m temperature (°C)
+  ws10m: number; // 10m wind speed (m/s)
+}
+
+/**
+ * Computes hourly PV yield (kWh) from transposed POA irradiance, system capacity,
+ * derate factor, and Faiman cell temperature correction using T2m and WS10m.
+ */
+export function computeHourlyPvYieldKwh(options: PvYieldOptions): number {
+  const { poaIrradianceWm2, systemCapacityKwp, derateFactor = 1.0, t2m, ws10m } = options;
+  if (
+    !Number.isFinite(poaIrradianceWm2) ||
+    poaIrradianceWm2 <= 0 ||
+    !Number.isFinite(systemCapacityKwp) ||
+    systemCapacityKwp <= 0
+  ) {
+    return 0;
+  }
+
+  const effectiveDerate =
+    Number.isFinite(derateFactor) && derateFactor > 0 ? derateFactor : 1.0;
+  const windSpeed = Number.isFinite(ws10m) && ws10m >= 0 ? ws10m : 0;
+  const ambientTemp = Number.isFinite(t2m) ? t2m : STC_CELL_TEMP_C;
+
+  const cellTempC = ambientTemp + poaIrradianceWm2 / (FAIMAN_U0 + FAIMAN_U1 * windSpeed);
+  const tempFactor = Math.max(
+    0.5,
+    Math.min(1.15, 1 + TEMP_COEFF_PER_C * (cellTempC - STC_CELL_TEMP_C))
+  );
+
+  return Math.max(0, systemCapacityKwp * (poaIrradianceWm2 / 1000) * tempFactor * effectiveDerate);
 }
 
 export interface PvgisTmyOptions {
@@ -322,6 +561,8 @@ export function parsePvgisTmyResponse(
 }
 
 export interface PvgisFetchOptions extends PvgisTmyOptions {
+  tiltDegrees?: number;
+  azimuthDegrees?: number;
   cache?: PvgisCache;
   offlineOnly?: boolean;
   timeoutMs?: number;
@@ -335,8 +576,15 @@ const GOLDEN_COORDINATES = [
   { name: 'somerset_west', lat: -34.0757, lon: 18.8433 },
 ];
 
+function resolveDefaultFixturesDir(): string {
+  if (typeof import.meta?.url === 'string' && import.meta.url.startsWith('file:')) {
+    return resolve(dirname(fileURLToPath(import.meta.url)), '../../../fixtures/pvgis');
+  }
+  return resolve(process.cwd(), 'fixtures/pvgis');
+}
+
 function resolveGoldenFixture(lat: number, lon: number, customFixturesDir?: string): any | null {
-  const baseDir = customFixturesDir ?? resolve(dirname(fileURLToPath(import.meta.url)), '../../../fixtures/pvgis');
+  const baseDir = customFixturesDir ?? resolveDefaultFixturesDir();
   for (const item of GOLDEN_COORDINATES) {
     const latDiff = Math.abs(lat - item.lat);
     const lonDiff = Math.abs(lon - item.lon);
@@ -366,6 +614,8 @@ export async function fetchPvgisTmy(options: PvgisFetchOptions): Promise<TmyData
     lon,
     startyear = 2005,
     endyear = 2020,
+    tiltDegrees,
+    azimuthDegrees,
     cache,
     offlineOnly = false,
     timeoutMs = 15000,
@@ -374,7 +624,20 @@ export async function fetchPvgisTmy(options: PvgisFetchOptions): Promise<TmyData
   } = options;
 
   validateCapeTownCoordinates(lat, lon);
-  const parameterHash = computeParameterHash(lat, lon, startyear, endyear);
+  if (tiltDegrees !== undefined) {
+    validateTiltDegrees(tiltDegrees);
+  }
+  if (azimuthDegrees !== undefined) {
+    mapCompassAzimuthToPvgisAspect(azimuthDegrees);
+  }
+  const parameterHash = computeParameterHash(
+    lat,
+    lon,
+    startyear,
+    endyear,
+    tiltDegrees,
+    azimuthDegrees
+  );
 
   // 1. Check parameter-hash cache
   if (cache) {
@@ -424,8 +687,10 @@ export async function fetchPvgisTmy(options: PvgisFetchOptions): Promise<TmyData
     }
 
     // Zero synthetic fallback: fail closed
-    throw new Error(
-      `NO_METEOROLOGICAL_DATA: No cached data or golden fixture found for coordinates (${lat}, ${lon}) in offline mode`
+    throw createPvgisError(
+      'NO_METEOROLOGICAL_DATA',
+      `No cached data or golden fixture found for coordinates (${lat}, ${lon}) in offline mode`,
+      503
     );
   }
 
@@ -490,9 +755,11 @@ export async function fetchPvgisTmy(options: PvgisFetchOptions): Promise<TmyData
       return dataset;
     }
 
-    throw new Error(
-      `NO_METEOROLOGICAL_DATA: PVGIS API request failed and no cached data or fallback available for (${lat}, ${lon}): ${error.message}`,
-      { cause: error }
+    throw createPvgisError(
+      'NO_METEOROLOGICAL_DATA',
+      `PVGIS API request failed and no cached data or fallback available for (${lat}, ${lon}): ${error.message}`,
+      503,
+      error
     );
   }
 }

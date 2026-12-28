@@ -37,6 +37,7 @@
  *   - Authored for PBI-048 (FEAT-SOL-001 S3).
  *   - Supports both causal dispatch and perfect-foresight ceiling calculations.
  *   - Enforces D-24: applicableDistributor remains null when distributor is unconfirmed.
+ *   - Extended PvSystemSpec with optional tiltDegrees and azimuthDegrees for POA transposition.
  *
  * AI AGENT NOTES:
  *   - Per-interval energy conservation must hold: total inflow == total outflow.
@@ -94,6 +95,8 @@ export interface PvSystemSpec {
   systemCapacityKwp: number;
   derateFactor: number; // e.g. 0.85
   annualDegradationPercent?: number; // e.g. 0.5%
+  tiltDegrees?: number; // Panel tilt angle in degrees [0..90]
+  azimuthDegrees?: number; // Southern Hemisphere compass azimuth (0=N, 90=E, 180=S, 270=W)
 }
 
 export interface IntervalDispatchInput {

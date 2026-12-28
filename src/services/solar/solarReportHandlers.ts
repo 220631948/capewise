@@ -55,6 +55,8 @@
  *     of the request body (an absent body field made Firestore reject the
  *     record), and site inputs name their demo-fixture provenance in the
  *     response and PDF.
+ *   - Wired omitted-interval dossier generation to TwoBranchComparisonService.buildPvgisAnnualIntervals
+ *     (PVGIS v5.3 + POA transposition) and populated manifest.weatherSource with live/cached provenance.
  *
  * AI AGENT NOTES:
  *   - Do not change status codes or `code` strings without updating
@@ -71,6 +73,9 @@
 import crypto from 'node:crypto';
 import { Buffer } from 'node:buffer';
 import { TwoBranchComparisonService } from './twoBranchComparisonService';
+import type { PvgisIntervalSeriesResult } from './twoBranchComparisonService';
+import { PvgisCache } from './pvgisCache';
+import type { PvgisFetchOptions } from './pvgisAdapter';
 import { SolarFinancingEngine } from './solarFinancingEngine';
 import { generateManifest } from './solarManifestGenerator';
 import { assessPermissions } from './solarPermissionsService';
@@ -99,6 +104,40 @@ export interface SolarReportHandlerDeps {
    * preserving the `{ success: false, error, code }` contract exactly.
    */
   errorHandler: (res: any, err: any) => void;
+  /**
+   * Optional bounded PvgisCache instance shared across requests.
+   */
+  pvgisCache?: PvgisCache;
+  /**
+   * Optional overrides forwarded to fetchPvgisTmy (e.g. offlineOnly, fetchFn, fixturesDir).
+   */
+  pvgisOptions?: Partial<Pick<PvgisFetchOptions, 'offlineOnly' | 'timeoutMs' | 'fetchFn' | 'fixturesDir'>>;
+}
+
+const DEFAULT_DOSSIER_PVGIS_CACHE = new PvgisCache({ maxEntries: 256 });
+const CAPE_TOWN_CITY_BOWL_COORDS = { lat: -33.9249, lon: 18.4241 } as const;
+
+function resolveRequestLatLon(body: any): { lat: number; lon: number; supplied: boolean } {
+  if (
+    Array.isArray(body?.coordinates) &&
+    body.coordinates.length === 2 &&
+    typeof body.coordinates[0] === 'number' &&
+    typeof body.coordinates[1] === 'number'
+  ) {
+    // EPSG:4326 [longitude, latitude]
+    return { lon: body.coordinates[0], lat: body.coordinates[1], supplied: true };
+  }
+  if (typeof body?.lat === 'number' && typeof body?.lon === 'number') {
+    return { lat: body.lat, lon: body.lon, supplied: true };
+  }
+  if (typeof body?.latitude === 'number' && typeof body?.longitude === 'number') {
+    return { lat: body.latitude, lon: body.longitude, supplied: true };
+  }
+  return {
+    lat: CAPE_TOWN_CITY_BOWL_COORDS.lat,
+    lon: CAPE_TOWN_CITY_BOWL_COORDS.lon,
+    supplied: false,
+  };
 }
 
 /**
@@ -107,6 +146,8 @@ export interface SolarReportHandlerDeps {
 export function createSolarDossierHandler(
   deps: SolarReportHandlerDeps
 ): (req: any, res: any) => Promise<void> {
+  const pvgisCache = deps.pvgisCache ?? DEFAULT_DOSSIER_PVGIS_CACHE;
+
   return async (req: any, res: any): Promise<void> => {
     try {
       const { siteId, intervals, pv, battery, tariffClass, seed, tier = 'PLAIN' } = req.body || {};
@@ -121,9 +162,20 @@ export function createSolarDossierHandler(
         return;
       }
 
-      const inputIntervals = Array.isArray(intervals) && intervals.length > 0
-        ? intervals
-        : TwoBranchComparisonService.generateSyntheticAnnualSeries();
+      const coords = resolveRequestLatLon(req.body);
+      let pvgisResult: PvgisIntervalSeriesResult | null = null;
+      let inputIntervals = intervals;
+
+      if (!Array.isArray(inputIntervals) || inputIntervals.length === 0) {
+        pvgisResult = await TwoBranchComparisonService.buildPvgisAnnualIntervals({
+          lat: coords.lat,
+          lon: coords.lon,
+          pv,
+          cache: pvgisCache,
+          ...deps.pvgisOptions,
+        });
+        inputIntervals = pvgisResult.intervals;
+      }
 
       const comparison = TwoBranchComparisonService.compareBranches({
         siteId,
@@ -152,24 +204,36 @@ export function createSolarDossierHandler(
         .digest('hex')
         .toLowerCase();
 
+      const weatherSource = pvgisResult
+        ? {
+            datasetRange: `${pvgisResult.dataset.metadata.startYear ?? 2005}-${pvgisResult.dataset.metadata.endYear ?? 2020}`,
+            solarRadiationKwhM2Year: pvgisResult.dataset.annualGhKwhM2,
+            sourceHash: `sha256:${pvgisResult.dataset.metadata.parameterHash}`,
+          }
+        : {
+            datasetRange: '2005-2020',
+            solarRadiationKwhM2Year: SOLAR_DEMO_FIXTURE.solarRadiationKwhM2Year,
+            sourceHash: 'sha256:caller-supplied-intervals',
+          };
+
+      const manifestCoordinates: [number, number] = coords.supplied
+        ? [coords.lon, coords.lat]
+        : SOLAR_DEMO_FIXTURE.coordinates;
+
       const manifest = generateManifest({
         manifestId: `manifest-${siteId}`,
         siteId,
-        coordinates: SOLAR_DEMO_FIXTURE.coordinates,
+        coordinates: manifestCoordinates,
         projectedCrs: 'EPSG:32734',
         createdAt: new Date().toISOString(),
         pvSystem: {
           capacityKwp: pv.systemCapacityKwp,
-          azimuthDegrees: pv.azimuthDegrees ?? 180,
+          azimuthDegrees: pv.azimuthDegrees ?? 0,
           tiltDegrees: pv.tiltDegrees ?? 30,
           moduleAreaM2: pv.moduleAreaM2 ?? 25.0,
           provenance: pv.provenance ?? 'USER_AUTHORED',
         },
-        weatherSource: {
-          datasetRange: '2005-2020',
-          solarRadiationKwhM2Year: SOLAR_DEMO_FIXTURE.solarRadiationKwhM2Year,
-          sourceHash: 'sha256:pvgis-tmy-sarah2-2005-2020',
-        },
+        weatherSource,
         tariffsApplied: {
           coctTariffPlanId: coctPlan.id,
           eskomTariffPlanId: eskomPlan.id,
@@ -178,7 +242,13 @@ export function createSolarDossierHandler(
         },
         simulationHash,
         datasetLicences: [
-          { dataset: 'PVGIS TMY SARAH2', licenceType: 'open-data', attributionRequired: true },
+          {
+            dataset: pvgisResult?.dataset.metadata.meteoDb
+              ? `PVGIS TMY v5.3 (${pvgisResult.dataset.metadata.meteoDb})`
+              : 'PVGIS TMY v5.3',
+            licenceType: 'open-data',
+            attributionRequired: true,
+          },
         ],
       });
 
@@ -233,6 +303,7 @@ export function createSolarDossierHandler(
         sealRecord: result.sealRecord ?? null,
         pdfBase64: Buffer.from(result.pdfBytes).toString('base64'),
         generatedAt: dossier.generatedAt,
+        weatherSource: manifest.weatherSource,
         dataQuality: {
           status: 'DEMO_FIXTURE',
           notice: SOLAR_DEMO_FIXTURE_NOTICE,

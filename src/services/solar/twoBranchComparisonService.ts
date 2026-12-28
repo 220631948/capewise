@@ -23,23 +23,30 @@
  * KEY ELEMENTS:
  *   - TwoBranchComparisonService: Main service class
  *   - compareBranches: Executes full 4-pass simulation matrix
+ *   - buildPvgisAnnualIntervals: Fetches PVGIS v5.3 TMY data, transposes to POA,
+ *     and produces 8,760 capacity-scaled IntervalDispatchInput rows
  *   - benchmarkComputePerformance: Measures actual execution throughput
  *
  * DEPENDENCIES:
  *   - src/types/solarDispatch.ts
  *   - src/services/solar/tariffPlanStore.ts
  *   - src/services/solar/solarDispatchEngine.ts
+ *   - src/services/solar/pvgisAdapter.ts
+ *   - src/services/solar/pvgisCache.ts
  *
  * DATA FLOW:
- *   Input:  siteId, intervals, pv spec, optional battery spec, customer class, seed
+ *   Input:  siteId, intervals (or PVGIS site coordinates), pv spec, optional battery spec, customer class, seed
  *   Output: TwoBranchComparisonResult with CoCT and Eskom branches
  *
  * CHANGE NOTES:
  *   - Authored for PBI-048 (FEAT-SOL-001 S3).
  *   - Complies with D-22 (ceiling + causal) and D-24 (two-branch neutral comparison).
+ *   - Added PVGIS v5.3 POA-transposed annual interval builder; restricted
+ *     generateSyntheticAnnualSeries to benchmarks and test fixtures.
  *
  * AI AGENT NOTES:
  *   - Never silently select a winner or default applicableDistributor to CoCT.
+ *   - Production routes must never fall back to generateSyntheticAnnualSeries (D-21).
  * ============================================================
  */
 
@@ -52,6 +59,14 @@ import {
 } from '../../types/solarDispatch';
 import { getDefaultPlanForBranch } from './tariffPlanStore';
 import { SolarDispatchEngine } from './solarDispatchEngine';
+import {
+  fetchPvgisTmy,
+  transposeToPlaneOfArray,
+  computeHourlyPvYieldKwh,
+  type PvgisFetchOptions,
+  type TmyDataset,
+} from './pvgisAdapter';
+import type { PvgisCache } from './pvgisCache';
 
 export interface CompareBranchesOptions {
   siteId: string;
@@ -60,6 +75,28 @@ export interface CompareBranchesOptions {
   battery?: BatterySpec;
   tariffClass?: CustomerTariffClass;
   seed?: number;
+}
+
+export interface BuildPvgisIntervalsOptions {
+  lat: number;
+  lon: number;
+  pv: PvSystemSpec;
+  startyear?: number;
+  endyear?: number;
+  cache?: PvgisCache;
+  offlineOnly?: boolean;
+  timeoutMs?: number;
+  fetchFn?: PvgisFetchOptions['fetchFn'];
+  fixturesDir?: string;
+  loadProfileKwh?: number[];
+}
+
+export interface PvgisIntervalSeriesResult {
+  intervals: IntervalDispatchInput[];
+  dataset: TmyDataset;
+  annualPoaKwhM2: number;
+  tiltDegrees: number;
+  azimuthDegrees: number;
 }
 
 export interface ComputeBenchmarkResult {
@@ -192,9 +229,136 @@ export class TwoBranchComparisonService {
   }
 
   /**
-   * Helper to generate a realistic 8760-hour synthetic Cape Town meteorological load series.
+   * Fetches PVGIS v5.3 TMY data for the site coordinates, transposes hourly
+   * irradiance onto the tilted Plane-of-Array (Hay-Davies, albedo 0.2), applies
+   * Faiman cell temperature correction, and builds 8,760 IntervalDispatchInput
+   * rows scaled to pv.systemCapacityKwp, pv.tiltDegrees, and pv.azimuthDegrees.
+   *
+   * Fails closed (Decision D-21): propagates NO_METEOROLOGICAL_DATA when no
+   * live, cached, or golden fixture data is available.
    */
-  public static generateSyntheticAnnualSeries(): IntervalDispatchInput[] {
+  public static async buildPvgisAnnualIntervals(
+    options: BuildPvgisIntervalsOptions
+  ): Promise<PvgisIntervalSeriesResult> {
+    const {
+      lat,
+      lon,
+      pv,
+      startyear = 2005,
+      endyear = 2020,
+      cache,
+      offlineOnly,
+      timeoutMs,
+      fetchFn,
+      fixturesDir,
+      loadProfileKwh,
+    } = options;
+
+    if (!pv || !Number.isFinite(pv.systemCapacityKwp) || pv.systemCapacityKwp <= 0) {
+      const err = new Error('INVALID_PV_SPEC: pv.systemCapacityKwp must be a positive number') as Error & {
+        code: string;
+        status: number;
+      };
+      err.code = 'INVALID_PV_SPEC';
+      err.status = 400;
+      throw err;
+    }
+
+    const tiltDegrees = pv.tiltDegrees ?? 30;
+    const azimuthDegrees = pv.azimuthDegrees ?? 0; // 0° = North (optimal for Southern Hemisphere)
+
+    const dataset = await fetchPvgisTmy({
+      lat,
+      lon,
+      startyear,
+      endyear,
+      tiltDegrees,
+      azimuthDegrees,
+      cache,
+      offlineOnly,
+      timeoutMs,
+      fetchFn,
+      fixturesDir,
+    });
+
+    if (!dataset.hourlyData || dataset.hourlyData.length === 0) {
+      const err = new Error(
+        `NO_METEOROLOGICAL_DATA: PVGIS dataset for (${lat}, ${lon}) contains no hourly records`
+      ) as Error & { code: string; status: number };
+      err.code = 'NO_METEOROLOGICAL_DATA';
+      err.status = 503;
+      throw err;
+    }
+
+    const intervals: IntervalDispatchInput[] = new Array(dataset.hourlyData.length);
+    let annualPoaWhM2 = 0;
+
+    for (let i = 0; i < dataset.hourlyData.length; i++) {
+      const rec = dataset.hourlyData[i];
+      const poa = transposeToPlaneOfArray(rec, {
+        lat: dataset.location.latitude,
+        lon: dataset.location.longitude,
+        tiltDegrees,
+        azimuthDegrees,
+      });
+
+      annualPoaWhM2 += poa.poaGlobalWm2;
+
+      // SolarDispatchEngine applies pv.derateFactor once per interval, so compute
+      // temperature-corrected pre-derate DC yield here (derateFactor = 1.0).
+      const pvYieldKwh = computeHourlyPvYieldKwh({
+        poaIrradianceWm2: poa.poaGlobalWm2,
+        systemCapacityKwp: pv.systemCapacityKwp,
+        derateFactor: 1.0,
+        t2m: rec.t2m,
+        ws10m: rec.ws10m,
+      });
+
+      const date = new Date(Date.UTC(2018, rec.month - 1, rec.day, rec.hour, 0, 0));
+      const hourOfDay = rec.hour;
+      const dayOfWeek = date.getUTCDay();
+
+      let loadKwh: number;
+      if (loadProfileKwh && loadProfileKwh.length > 0) {
+        loadKwh = loadProfileKwh[i % loadProfileKwh.length];
+      } else {
+        loadKwh = this.defaultHourlyLoadKwh(hourOfDay);
+      }
+
+      intervals[i] = {
+        timestamp: date.toISOString(),
+        hourOfDay,
+        dayOfWeek,
+        month: rec.month,
+        pvYieldKwh: Math.max(0, pvYieldKwh),
+        loadKwh: Math.max(0.1, loadKwh),
+      };
+    }
+
+    return {
+      intervals,
+      dataset,
+      annualPoaKwhM2: Number((annualPoaWhM2 / 1000).toFixed(2)),
+      tiltDegrees,
+      azimuthDegrees,
+    };
+  }
+
+  private static defaultHourlyLoadKwh(hourOfDay: number): number {
+    if (hourOfDay >= 6 && hourOfDay <= 9) return 2.2; // Morning peak
+    if (hourOfDay >= 17 && hourOfDay <= 21) return 3.1; // Evening peak
+    if (hourOfDay >= 23 || hourOfDay <= 5) return 0.4; // Night base
+    return 0.8;
+  }
+
+  /**
+   * Internal micro-benchmark and test-fixture helper only.
+   * NEVER use in production routes (Decision D-21: fail closed with NO_METEOROLOGICAL_DATA).
+   * Scales peak yield proportionally to systemCapacityKwp (reference 5.0 kWp).
+   */
+  public static generateSyntheticAnnualSeries(systemCapacityKwp = 5.0): IntervalDispatchInput[] {
+    const capacityScale =
+      Number.isFinite(systemCapacityKwp) && systemCapacityKwp > 0 ? systemCapacityKwp / 5.0 : 1.0;
     const intervals: IntervalDispatchInput[] = [];
     const baseDate = new Date('2024-01-01T00:00:00Z');
 
@@ -207,16 +371,12 @@ export class TwoBranchComparisonService {
       // Solar generation curve: bell curve between 06:00 and 18:00 peaking at noon
       let pvYieldKwh = 0;
       if (hourOfDay >= 6 && hourOfDay <= 18) {
-        const peak = month >= 5 && month <= 8 ? 2.8 : 4.2; // Higher in summer
+        const peak = (month >= 5 && month <= 8 ? 2.8 : 4.2) * capacityScale; // Higher in summer
         const angle = ((hourOfDay - 6) / 12) * Math.PI;
         pvYieldKwh = Math.sin(angle) * peak;
       }
 
-      // Typical residential/small commercial load profile: morning & evening peaks
-      let baseLoad = 0.8;
-      if (hourOfDay >= 6 && hourOfDay <= 9) baseLoad = 2.2; // Morning peak
-      else if (hourOfDay >= 17 && hourOfDay <= 21) baseLoad = 3.1; // Evening peak
-      else if (hourOfDay >= 23 || hourOfDay <= 5) baseLoad = 0.4; // Night base
+      const baseLoad = this.defaultHourlyLoadKwh(hourOfDay);
 
       intervals.push({
         timestamp: date.toISOString(),

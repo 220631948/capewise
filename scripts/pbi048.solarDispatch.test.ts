@@ -289,4 +289,112 @@ describe('PBI-048 — Two-Branch Comparison & Compute Benchmark', () => {
       `Throughput (${benchmark.throughputIntervalsPerSec} intervals/sec) must exceed 50,000 intervals/sec`
     );
   });
+
+  it('11. scales annual PV yield linearly between 5 kWp and 50 kWp using PVGIS v5.3 POA intervals', async () => {
+    const pv5: PvSystemSpec = {
+      systemCapacityKwp: 5.0,
+      derateFactor: 0.85,
+      tiltDegrees: 30,
+      azimuthDegrees: 0,
+    };
+    const pv50: PvSystemSpec = {
+      systemCapacityKwp: 50.0,
+      derateFactor: 0.85,
+      tiltDegrees: 30,
+      azimuthDegrees: 0,
+    };
+
+    const [series5, series50] = await Promise.all([
+      TwoBranchComparisonService.buildPvgisAnnualIntervals({
+        lat: -33.9249,
+        lon: 18.4241,
+        pv: pv5,
+        offlineOnly: true,
+      }),
+      TwoBranchComparisonService.buildPvgisAnnualIntervals({
+        lat: -33.9249,
+        lon: 18.4241,
+        pv: pv50,
+        offlineOnly: true,
+      }),
+    ]);
+
+    assert.equal(series5.intervals.length, 8760);
+    assert.equal(series50.intervals.length, 8760);
+
+    const comp5 = TwoBranchComparisonService.compareBranches({
+      siteId: 'ct-5kwp',
+      intervals: series5.intervals,
+      pv: pv5,
+    });
+    const comp50 = TwoBranchComparisonService.compareBranches({
+      siteId: 'ct-50kwp',
+      intervals: series50.intervals,
+      pv: pv50,
+    });
+
+    const yield5 = comp5.coctBranch.causalSummary.totalPvYieldKwh;
+    const yield50 = comp50.coctBranch.causalSummary.totalPvYieldKwh;
+    const ratio = yield50 / yield5;
+
+    assert.ok(yield5 > 5000, `5 kWp Cape Town yield (${yield5}) should be physically realistic`);
+    assert.ok(
+      Math.abs(ratio - 10) < 0.01,
+      `50 kWp yield (${yield50}) must be ~10x 5 kWp yield (${yield5}), got ratio ${ratio}`
+    );
+    assert.ok(
+      comp50.coctBranch.causalSummary.totalSavingsZar > comp5.coctBranch.causalSummary.totalSavingsZar,
+      '50 kWp savings must exceed 5 kWp savings'
+    );
+    assert.ok(comp5.coctBranch.causalSummary.maxEnergyConservationDeltaKwh < 1e-6);
+    assert.ok(comp50.coctBranch.causalSummary.maxEnergyConservationDeltaKwh < 1e-6);
+    assert.ok(comp5.computeDurationMs < 250, `4-pass latency ${comp5.computeDurationMs}ms exceeded 250ms`);
+  });
+
+  it('12. decreases annual PV yield when azimuth changes from North (0°) to South (180°) in Cape Town', async () => {
+    const pvNorth: PvSystemSpec = {
+      systemCapacityKwp: 10.0,
+      derateFactor: 0.85,
+      tiltDegrees: 30,
+      azimuthDegrees: 0,
+    };
+    const pvSouth: PvSystemSpec = {
+      systemCapacityKwp: 10.0,
+      derateFactor: 0.85,
+      tiltDegrees: 30,
+      azimuthDegrees: 180,
+    };
+
+    const [northSeries, southSeries] = await Promise.all([
+      TwoBranchComparisonService.buildPvgisAnnualIntervals({
+        lat: -33.9249,
+        lon: 18.4241,
+        pv: pvNorth,
+        offlineOnly: true,
+      }),
+      TwoBranchComparisonService.buildPvgisAnnualIntervals({
+        lat: -33.9249,
+        lon: 18.4241,
+        pv: pvSouth,
+        offlineOnly: true,
+      }),
+    ]);
+
+    const northComp = TwoBranchComparisonService.compareBranches({
+      siteId: 'ct-north',
+      intervals: northSeries.intervals,
+      pv: pvNorth,
+    });
+    const southComp = TwoBranchComparisonService.compareBranches({
+      siteId: 'ct-south',
+      intervals: southSeries.intervals,
+      pv: pvSouth,
+    });
+
+    assert.ok(
+      northComp.coctBranch.causalSummary.totalPvYieldKwh >
+        southComp.coctBranch.causalSummary.totalPvYieldKwh * 1.25,
+      `North yield (${northComp.coctBranch.causalSummary.totalPvYieldKwh}) must exceed South yield (${southComp.coctBranch.causalSummary.totalPvYieldKwh})`
+    );
+  });
 });
