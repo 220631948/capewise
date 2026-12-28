@@ -27,6 +27,8 @@
  *   Output: File glob list for eslint.config.js warning downgrade block
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Removed deleted dead component src/components/map/DrawingStyleEditor.tsx
+ *     (Stage 1 mapLazyChrome cleanup).
  *   - 2026-12-21: Initialized with legacy files during eslint-plugin-jsx-a11y
  *     rollout (synced with master: 60 files) so npx eslint "src/" --quiet fails
  *     on any new or clean-file accessibility regression while surfacing warnings
@@ -51,7 +53,6 @@ export const JSX_A11Y_LEGACY_ALLOWLIST = [
   'src/components/map/AddLayerDialog.tsx',
   'src/components/map/ArcGisSpatialGeoprocessingHUD.tsx',
   'src/components/map/CadastreDataTableModal.tsx',
-  'src/components/map/DrawingStyleEditor.tsx',
   'src/components/map/ExportDataModal.tsx',
   'src/components/map/FeaturePopup.tsx',
   'src/components/map/FilterPanel.tsx',
