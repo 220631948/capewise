@@ -45,19 +45,23 @@
 
 import type {
   AnalyticsConsentState,
+  FunnelStageName,
   GA4EventName,
   GA4EventParams,
   GetIdToken,
 } from '../../types/analytics';
 import {
   ANALYTICS_CONSENT_CACHE_KEY,
+  FUNNEL_EVENT_ENDPOINT,
   GA4_MEASUREMENT_ID_ENV,
 } from '../../types/analytics';
+import { resolveApiUrl } from '../../utils/apiConfig';
 import { scrubEventParams } from './ga4EventCatalog';
 import { hashParcelRefWithQuarter } from './parcelHashSalt';
 
 /** Minimal gtag surface used by CapeWise (keeps window typing exact). */
 type GtagFn = (command: 'config' | 'consent' | 'event' | 'set', ...args: unknown[]) => void;
+type ConsentListener = (state: AnalyticsConsentState) => void;
 
 declare global {
   interface Window {
@@ -69,6 +73,17 @@ declare global {
 let initialized = false;
 let measurementId: string | null = null;
 let consent: AnalyticsConsentState = 'unknown';
+const consentListeners = new Set<ConsentListener>();
+
+function notifyConsentListeners(nextState: AnalyticsConsentState): void {
+  for (const listener of consentListeners) {
+    try {
+      listener(nextState);
+    } catch {
+      // Listener errors must never disrupt consent persistence.
+    }
+  }
+}
 
 /** Read the measurement ID without ever throwing on missing env. */
 function readMeasurementId(): string | null {
@@ -130,6 +145,7 @@ function restoreConsent(): AnalyticsConsentState {
  * prior grant is restored, otherwise nothing fires until opt-in.
  */
 export function initAnalytics(): boolean {
+  consent = restoreConsent();
   const id = readMeasurementId();
   if (!id) {
     initialized = false;
@@ -148,7 +164,6 @@ export function initAnalytics(): boolean {
     allow_google_signals: false,
     allow_ad_personalization_signals: false,
   });
-  consent = restoreConsent();
   if (consent === 'granted') {
     window.gtag?.('consent', 'update', { analytics_storage: 'granted' });
   }
@@ -156,10 +171,19 @@ export function initAnalytics(): boolean {
   return true;
 }
 
+/** Subscribe to consent state updates across UI surfaces. */
+export function subscribeAnalyticsConsent(listener: ConsentListener): () => void {
+  consentListeners.add(listener);
+  return () => {
+    consentListeners.delete(listener);
+  };
+}
+
 /** Explicit opt-in/opt-out. Persists and applies to gtag immediately. */
 export function setAnalyticsConsent(granted: boolean): void {
   consent = granted ? 'granted' : 'denied';
   persistConsent(consent);
+  notifyConsentListeners(consent);
   if (!initialized || !measurementId) return;
   window.gtag?.('consent', 'update', {
     analytics_storage: granted ? 'granted' : 'denied',
@@ -172,7 +196,17 @@ export function getAnalyticsConsent(): AnalyticsConsentState {
   return consent;
 }
 
-/** True only when bootstrapped, consented, and gtag is callable. */
+/** True when a GA4 measurement ID is configured in the environment. */
+export function isGa4Configured(): boolean {
+  return readMeasurementId() !== null;
+}
+
+/** True when explicit consent is granted for first-party client funnel beacons. */
+export function isFirstPartyAnalyticsEnabled(): boolean {
+  return getAnalyticsConsent() === 'granted';
+}
+
+/** True only when GA4 is bootstrapped, consented, and gtag is callable. */
 export function isAnalyticsEnabled(): boolean {
   return (
     initialized &&
@@ -183,7 +217,7 @@ export function isAnalyticsEnabled(): boolean {
 }
 
 /**
- * Central emitter. Returns true only when the event passed the catalog
+ * Central GA4 emitter. Returns true only when the event passed the catalog
  * scrub and reached gtag; false means dropped (disabled, unconsented,
  * unregistered, or PII/off-catalog payload) — never throws.
  */
@@ -194,6 +228,69 @@ export function emit(event: GA4EventName, params: GA4EventParams = {}): boolean 
     if (!verdict.ok) return false;
     window.gtag?.('event', event, verdict.params);
     return true;
+  } catch {
+    return false;
+  }
+}
+
+export interface EmitFunnelOptions {
+  /** Raw parcel ref (erf/SG26) hashed client-side with the quarterly salt; never sent raw. */
+  parcelRef?: string;
+  /** Optional Firebase ID-token supplier for parcel-salt requests. */
+  getIdToken?: GetIdToken;
+}
+
+/**
+ * First-party conversion funnel emitter with optional GA4 forwarding.
+ * Stays off by default until explicit user consent is granted.
+ * Posts scrubbed payloads to POST /api/analytics/funnel-event (keepalive)
+ * and forwards to GA4 when GA4 is configured and enabled. Never throws.
+ */
+export async function emitFunnelEvent(
+  event: FunnelStageName,
+  params: GA4EventParams = {},
+  options: EmitFunnelOptions = {},
+): Promise<boolean> {
+  try {
+    if (!isFirstPartyAnalyticsEnabled()) return false;
+
+    const mergedParams: GA4EventParams = { ...params };
+    if (options.parcelRef && options.parcelRef.trim()) {
+      const linked = await hashParcelRefWithQuarter(options.parcelRef, options.getIdToken);
+      if (linked) {
+        mergedParams.parcel_hash = linked.parcel_hash;
+        mergedParams.salt_quarter = linked.salt_quarter;
+      } else {
+        mergedParams.parcel_linked = false;
+      }
+    }
+
+    const verdict = scrubEventParams(event, mergedParams);
+    if (!verdict.ok) return false;
+
+    let firstPartyDispatched = false;
+    if (typeof globalThis.fetch === 'function') {
+      try {
+        let targetUrl = FUNNEL_EVENT_ENDPOINT;
+        try {
+          targetUrl = resolveApiUrl(FUNNEL_EVENT_ENDPOINT);
+        } catch {
+          targetUrl = FUNNEL_EVENT_ENDPOINT;
+        }
+        await globalThis.fetch(targetUrl, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ event, params: verdict.params }),
+          keepalive: true,
+        });
+        firstPartyDispatched = true;
+      } catch {
+        // First-party beacon failure must never break product flows.
+      }
+    }
+
+    const ga4Forwarded = emit(event, verdict.params);
+    return firstPartyDispatched || ga4Forwarded;
   } catch {
     return false;
   }

@@ -684,6 +684,14 @@ import {
   type AreaSummaryBigQueryClientLike,
 } from './src/server/routes/areaSummaryRoutes.ts';
 import {
+  createDefaultFunnelStore,
+  createFunnelEventHandler,
+  createFunnelSummaryHandler,
+  createParcelSaltHandler,
+  createServerFunnelRecorder,
+  normalizeDossierTier,
+} from './src/server/routes/funnelAnalyticsRoutes.ts';
+import {
   createEnrichPropertyContextHandler,
   evaluateEnrichmentTenantAccess,
   validatePropertyEnrichmentId,
@@ -5262,6 +5270,39 @@ async function startServer() {
     },
   }));
 
+  // First-party conversion funnel ingestion & rotating quarterly parcel salt
+  const parcelSaltLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000, // 15 minutes
+    max: 60, // limit each IP to 60 salt requests per windowMs
+    message: { error: 'Too many parcel salt requests, please try again later.' },
+    validate: {
+      trustProxy: false,
+      forwardedHeader: false,
+    },
+  });
+
+  const funnelEventLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000, // 15 minutes
+    max: 120, // limit each IP to 120 funnel events per windowMs
+    message: { error: 'Too many analytics requests, please try again later.' },
+    validate: {
+      trustProxy: false,
+      forwardedHeader: false,
+    },
+  });
+
+  const funnelStore = createDefaultFunnelStore(() => getDb() as any);
+  const recordServerFunnelEvent = createServerFunnelRecorder({ store: funnelStore });
+
+  app.get('/api/analytics/parcel-salt', parcelSaltLimiter, createParcelSaltHandler());
+  app.post('/api/analytics/funnel-event', funnelEventLimiter, createFunnelEventHandler({ store: funnelStore }));
+  app.get(
+    '/api/analytics/funnel-summary',
+    funnelEventLimiter,
+    adminRequireRole(['super_admin', 'tenant_admin']),
+    createFunnelSummaryHandler({ store: funnelStore }),
+  );
+
   // ==========================================
   // AZURE BLOB STORAGE ENDPOINTS (additive, 2026-09-05)
   // Firebase Auth stays the gatekeeper; Azure is object storage only.
@@ -7280,6 +7321,14 @@ async function startServer() {
         sg26: sg26 ? String(sg26) : undefined,
       });
 
+      // Server-authoritative funnel record (non-blocking, salted hash only, zero PII)
+      void recordServerFunnelEvent({
+        event: 'funnel_checkout_start',
+        dossierTier: String(profile),
+        surface: 'commercial_checkout',
+        parcelRef: sg26 ? String(sg26) : `${String(erfNumber)}:${String(suburb)}`,
+      });
+
       res.json(session);
     } catch (err) {
       planningError(res, err);
@@ -7481,6 +7530,16 @@ async function startServer() {
         console.warn('[WEBHOOK_LEDGER] Failed to record transaction:', ledgerErr);
       }
 
+      if (!result.alreadyProcessed) {
+        // Server-authoritative funnel record for verified payment completion (non-blocking, zero PII)
+        void recordServerFunnelEvent({
+          event: 'funnel_payment_complete',
+          dossierTier: profile,
+          surface: 'commercial_webhook',
+          parcelRef: fulfilled.sealRecord.parcelId || `${fulfilled.sealRecord.erfNumber}:${fulfilled.sealRecord.allotmentArea}`,
+        });
+      }
+
       res.json({
         success: result.success,
         alreadyProcessed: result.alreadyProcessed,
@@ -7670,6 +7729,19 @@ async function startServer() {
       }
 
       const verifiedPdfBytes = 'pdfBytes' in fetched ? fetched.pdfBytes : Buffer.alloc(0);
+
+      // Server-authoritative funnel record for sealed dossier download (non-blocking, zero PII)
+      const verifiedProfile =
+        typeof (verification as { profile?: unknown }).profile === 'string'
+          ? (verification as { profile?: string }).profile
+          : seal.reportType;
+      void recordServerFunnelEvent({
+        event: 'funnel_dossier_download',
+        dossierTier: normalizeDossierTier(verifiedProfile),
+        surface: 'commercial_download',
+        parcelRef: seal.parcelId || `${seal.erfNumber}:${seal.allotmentArea}`,
+      });
+
       res.setHeader('Content-Type', 'application/pdf');
       res.setHeader('Content-Disposition', `attachment; filename="capewise-dossier-${seal.shortCode}.pdf"`);
       res.setHeader('Content-Length', String(verifiedPdfBytes.length));

@@ -69,6 +69,7 @@ import {
   resolveInternalReturnDestination,
 } from '@/utils/returnPath';
 import { AUTH_COPY } from '@/utils/displayCopy';
+import { emitFunnelEvent } from '@/services/analytics/ga4AnalyticsHelper';
 
 import { useRouteMeta } from '@/hooks/useRouteMeta';
 export const SignUpPage = () => {
@@ -87,7 +88,17 @@ export const SignUpPage = () => {
   const [isProvisioning, setIsProvisioning] = useState(false);
   const [provisioningFailed, setProvisioningFailed] = useState(false);
   const isProvisioningRef = useRef(false);
+  const signupHandoffEmittedRef = useRef(false);
   const [isLowGPU, setIsLowGPU] = useState(false);
+
+  useEffect(() => {
+    if (signupHandoffEmittedRef.current) return;
+    signupHandoffEmittedRef.current = true;
+    void emitFunnelEvent('funnel_signup_handoff', {
+      handoff_source: location.state?.from ? 'return_flow' : 'direct',
+      surface: 'sign_up',
+    });
+  }, [location.state]);
   
   useEffect(() => {
     const gpuTier = navigator.hardwareConcurrency || 4;

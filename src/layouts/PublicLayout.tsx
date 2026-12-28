@@ -65,6 +65,7 @@ import { Outlet, Link, useLocation } from 'react-router';
 import { MapPin, Menu, X } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { MotionToggle } from '@/components/MotionToggle';
+import { AnalyticsConsentControl } from '@/components/analytics/AnalyticsConsentControl';
 import { useAuth } from '@/contexts/AuthContext';
 import { useRouteFocusReset } from '@/hooks/useRouteFocusReset';
 import { useScrollPaddingOffset } from '@/hooks/useScrollPaddingOffset';
@@ -261,7 +262,9 @@ export const PublicLayout: React.FC = () => {
       </main>
       
       <footer className="relative z-40 border-t border-surface-800 bg-surface-950 py-12 pb-24 md:pb-12">
-        <div className="max-w-7xl mx-auto px-6 flex flex-col md:flex-row justify-between items-center gap-8">
+        <div className="max-w-7xl mx-auto px-6 space-y-6">
+          <AnalyticsConsentControl variant="compact" surface="public" />
+          <div className="flex flex-col md:flex-row justify-between items-center gap-8">
           <div className="flex flex-col items-center md:items-start gap-4">
             <div className="flex items-center gap-3">
               <div className="w-6 h-6 bg-surface-800 rounded flex items-center justify-center">
@@ -285,6 +288,7 @@ export const PublicLayout: React.FC = () => {
             <Link to="/paia" className="inline-flex min-h-[36px] py-1.5 px-2.5 items-center rounded hover:text-surface-50 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]">PAIA Manual</Link>
             <Link to="/terms" className="inline-flex min-h-[36px] py-1.5 px-2.5 items-center rounded hover:text-surface-50 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]">Terms</Link>
             <Link to="/support" className="inline-flex min-h-[36px] py-1.5 px-2.5 items-center rounded hover:text-white transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]">Support</Link>
+          </div>
           </div>
         </div>
       </footer>

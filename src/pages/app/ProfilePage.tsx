@@ -61,6 +61,7 @@ import { Checkbox } from '@/components/ui/Checkbox';
 import { Input } from '@/components/ui/Input';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { InlineAlert } from '@/components/ui/InlineAlert';
+import { AnalyticsConsentControl } from '@/components/analytics/AnalyticsConsentControl';
 import { useAuth } from '@/contexts/AuthContext';
 import { Badge } from '@/components/ui/Badge';
 import { updateProfile } from 'firebase/auth';
@@ -770,6 +771,8 @@ export const ProfilePage = ({ layerPreferencesOverride }: ProfilePageProps = {})
            </div>
         </CardContent>
       </Card>
+
+      <AnalyticsConsentControl variant="card" surface="app" />
 
       <Card className="border-surface-200 bg-surface-50 shadow-sm">
         <CardHeader>

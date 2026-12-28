@@ -114,7 +114,12 @@ import {
   DialogTitle,
 } from '@/components/ui/Dialog';
 import { useToast } from '@/components/ui/useToast';
-import { getAnalyticsConsent, isAnalyticsEnabled, setAnalyticsConsent } from '@/services/analytics/ga4AnalyticsHelper';
+import {
+  getAnalyticsConsent,
+  isGa4Configured,
+  setAnalyticsConsent,
+  subscribeAnalyticsConsent,
+} from '@/services/analytics/ga4AnalyticsHelper';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
 import { useAppScrollContainer } from '@/hooks/useAppScrollContainer';
 import { useScrollPaddingOffset } from '@/hooks/useScrollPaddingOffset';
@@ -222,13 +227,22 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
   const [sessionTimeout, setSessionTimeout] = useState(DEFAULT_TENANT_SETTINGS.sessionTimeout);
   const [auditLogEnabled, setAuditLogEnabled] = useState(DEFAULT_TENANT_SETTINGS.auditLogEnabled);
 
-  // Privacy & Analytics sub-states (GA4 consent denied by default)
+  // Privacy & Analytics sub-states (POPIA consent denied by default)
   const [analyticsConsent, setAnalyticsConsentState] = useState(getAnalyticsConsent());
-  const analyticsStatus = !(import.meta as ImportMeta & { env?: Record<string, string | undefined> }).env?.VITE_GA4_MEASUREMENT_ID
-    ? { label: 'Not configured', tone: 'info' }
-    : isAnalyticsEnabled()
-      ? { label: 'Enabled', tone: 'success' }
-      : { label: 'Disabled', tone: 'warning' };
+  const ga4Configured = isGa4Configured();
+  const analyticsStatus =
+    analyticsConsent !== 'granted'
+      ? { label: 'Disabled', tone: 'warning' as const }
+      : ga4Configured
+        ? { label: 'Enabled', tone: 'success' as const }
+        : { label: 'First-party only', tone: 'info' as const };
+
+  useEffect(() => {
+    setAnalyticsConsentState(getAnalyticsConsent());
+    return subscribeAnalyticsConsent((next) => {
+      setAnalyticsConsentState(next);
+    });
+  }, []);
 
   // API keys Sub-states
   const [apiKeys, setApiKeys] = useState<ApiKey[]>([]);
@@ -1393,21 +1407,21 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
                     Privacy & Analytics
                   </SectionHeading>
                   <p className="text-xs text-surface-500 mt-1">
-                    Control Google Analytics (GA4) data collection for this workspace. Consent is denied by default.
+                    Control first-party conversion funnel analytics and optional Google Analytics (GA4) forwarding for this browser. Consent is denied by default.
                   </p>
                 </div>
 
                 <div className="bg-surface-50 border border-surface-100 rounded-xl p-4 flex items-center justify-between gap-4">
                   <div className="flex flex-col gap-1">
                     <div className="flex items-center gap-2">
-                      <span className="text-sm font-semibold text-surface-900">Google Analytics</span>
+                      <span className="text-sm font-semibold text-surface-900">Product &amp; Funnel Analytics</span>
                       <span
                         className={`rounded-full border px-2 py-0.5 font-mono text-[10px] font-bold ${
                           analyticsStatus.tone === 'success'
-                            ? 'border-state-success/30 bg-state-success/20 text-state-success'
+                            ? 'border-state-success/30 bg-state-success-bg text-state-success'
                             : analyticsStatus.tone === 'warning'
-                              ? 'border-state-warning/30 bg-state-warning/20 text-state-warning'
-                              : 'border-state-info/30 bg-state-info/20 text-state-info'
+                              ? 'border-state-warning/30 bg-state-warning-bg text-state-warning'
+                              : 'border-state-info/30 bg-state-info-bg text-state-info'
                         }`}
                       >
                         {analyticsStatus.label}
@@ -1415,10 +1429,10 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
                     </div>
                     <p className="text-xs text-surface-500">
                       {analyticsStatus.tone === 'success'
-                        ? 'Usage analytics are currently being collected for this tenant.'
+                        ? 'First-party conversion funnel beacons and optional GA4 forwarding are active for this browser.'
                         : analyticsStatus.tone === 'warning'
-                          ? 'Consent is denied. Analytics stay off until this toggle is enabled.'
-                          : 'No GA4 measurement ID is configured in this environment.'}
+                          ? 'Consent is denied. Client-side funnel beacons and optional GA4 forwarding stay off until this toggle is enabled.'
+                          : 'First-party conversion funnel beacons are active for this browser. Optional GA4 forwarding is not configured in this environment.'}
                     </p>
                   </div>
                   <Switch
@@ -1428,7 +1442,7 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
                       setAnalyticsConsentState(checked ? 'granted' : 'denied');
                       setAnalyticsConsent(checked);
                     }}
-                    aria-label="Toggle Google Analytics consent"
+                    aria-label="Toggle product analytics consent"
                   />
                 </div>
 

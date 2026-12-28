@@ -60,6 +60,7 @@ import {
 import { useRouteMeta } from '@/hooks/useRouteMeta';
 import { resolveApiUrl } from '@/utils/apiConfig';
 import { downloadBlob } from '@/utils/blobDownload';
+import { emitFunnelEvent } from '@/services/analytics/ga4AnalyticsHelper';
 
 interface OrderEntitlement {
   sealId: string;
@@ -68,6 +69,7 @@ interface OrderEntitlement {
   downloadUrl: string;
   erfNumber?: string;
   suburb?: string;
+  profile?: string;
 }
 
 export const POLL_INTERVAL_MS = 3000;
@@ -96,6 +98,7 @@ export const CommercialSuccessPage: React.FC = () => {
   const [isExpired, setIsExpired] = useState(false);
   const pollAttemptsRef = useRef(0);
   const isMountedRef = useRef(true);
+  const paymentFunnelEmittedRef = useRef<string | null>(null);
 
   useEffect(() => {
     isMountedRef.current = true;
@@ -138,8 +141,26 @@ export const CommercialSuccessPage: React.FC = () => {
             `/api/commercial/artifacts/${encodeURIComponent(data.sealId)}/download?token=${encodeURIComponent(data.entitlementToken)}`,
           erfNumber: data.erfNumber,
           suburb: data.suburb,
+          profile: data.profile,
         });
         setStatus('ready');
+        if (paymentFunnelEmittedRef.current !== data.sealId) {
+          paymentFunnelEmittedRef.current = data.sealId;
+          const parcelRef = data.erfNumber
+            ? `${String(data.erfNumber)}:${String(data.suburb || '')}`
+            : undefined;
+          void emitFunnelEvent(
+            'funnel_payment_complete',
+            {
+              dossier_tier:
+                data.profile === 'TIER_1_FACTUAL' || data.profile === 'TIER_2_FEASIBILITY'
+                  ? data.profile
+                  : 'unknown',
+              surface: 'commercial_success',
+            },
+            { parcelRef },
+          );
+        }
       } else if (data?.status === 'FAILED' || data?.status === 'CANCELLED') {
         pollAttemptsRef.current = 0;
         setStatus('error');
@@ -228,6 +249,20 @@ export const CommercialSuccessPage: React.FC = () => {
       const blob = await response.blob();
       downloadBlob(blob, `capewise-dossier-${entitlement.shortCode}.pdf`);
       setStatus('downloaded');
+      const parcelRef = entitlement.erfNumber
+        ? `${entitlement.erfNumber}:${entitlement.suburb || ''}`
+        : undefined;
+      void emitFunnelEvent(
+        'funnel_dossier_download',
+        {
+          dossier_tier:
+            entitlement.profile === 'TIER_1_FACTUAL' || entitlement.profile === 'TIER_2_FEASIBILITY'
+              ? entitlement.profile
+              : 'unknown',
+          surface: 'commercial_success',
+        },
+        { parcelRef },
+      );
     } catch (err: any) {
       setStatus('error');
       setErrorMessage(err?.message || 'Unable to download your PDF dossier. Please try again.');

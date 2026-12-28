@@ -44,8 +44,25 @@ export type QuarterId = `${number}-Q${1 | 2 | 3 | 4}`;
 /** Consent gate: analytics never fires while 'unknown' or 'denied'. */
 export type AnalyticsConsentState = 'unknown' | 'granted' | 'denied';
 
+/** Commercial dossier product tier (non-PII categorical dimension). */
+export type DossierTier = 'TIER_1_FACTUAL' | 'TIER_2_FEASIBILITY' | 'unknown';
+
+/** Origin of a recorded funnel milestone. */
+export type FunnelEventSource = 'client' | 'server';
+
+/** Closed 7-stage conversion funnel event catalog. */
+export type FunnelStageName =
+  | 'funnel_landing_entry'
+  | 'funnel_parcel_lookup'
+  | 'funnel_paywall_view'
+  | 'funnel_checkout_start'
+  | 'funnel_payment_complete'
+  | 'funnel_dossier_download'
+  | 'funnel_signup_handoff';
+
 /** Closed GA4 event catalog. No ad-hoc event strings elsewhere. */
 export type GA4EventName =
+  | FunnelStageName
   | 'app_open'
   | 'sign_in'
   | 'sign_out'
@@ -67,6 +84,46 @@ export type GA4EventName =
 /** Flat GA4-safe params. Values stay primitives; no nested objects. */
 export interface GA4EventParams {
   [key: string]: string | number | boolean | undefined;
+}
+
+/** Client-to-server first-party funnel event ingestion payload. */
+export interface FunnelEventPayload {
+  event: FunnelStageName;
+  params?: GA4EventParams;
+}
+
+/** Non-PII append-only funnel record persisted server-side. */
+export interface StoredFunnelRecord {
+  event: FunnelStageName;
+  source: FunnelEventSource;
+  recordedAt: string;
+  quarter: QuarterId;
+  dossier_tier?: DossierTier;
+  entry_point?: string;
+  surface?: string;
+  lookup_status?: string;
+  handoff_source?: string;
+  parcel_hash?: string;
+  salt_quarter?: QuarterId;
+  parcel_linked?: boolean;
+}
+
+/** Aggregated counts and conversion rate for a single funnel stage. */
+export interface FunnelStageSummary {
+  stage: FunnelStageName;
+  total: number;
+  clientCount: number;
+  serverCount: number;
+  byTier: Record<DossierTier, number>;
+  conversionFromPreviousPct: number | null;
+}
+
+/** Aggregated funnel conversion report by stage and dossier tier. */
+export interface FunnelConversionSummary {
+  generatedAt: string;
+  totalEvents: number;
+  stages: FunnelStageSummary[];
+  tierTotals: Record<DossierTier, Record<FunnelStageName, number>>;
 }
 
 /** Params for parcel-linked events: salted hash plus issuing quarter. */
@@ -97,8 +154,11 @@ export type GetIdToken = () => Promise<string | null>;
 /** Client env var carrying the GA4 measurement ID (G-XXXXXXXXXX). */
 export const GA4_MEASUREMENT_ID_ENV = 'VITE_GA4_MEASUREMENT_ID';
 
-/** Salt endpoint (server-owned; Express route, Firebase ID-token gated). */
+/** Salt endpoint (server-owned; Express route, rate-limited). */
 export const PARCEL_SALT_ENDPOINT = '/api/analytics/parcel-salt';
+
+/** First-party conversion funnel ingestion endpoint (server-owned; rate-limited). */
+export const FUNNEL_EVENT_ENDPOINT = '/api/analytics/funnel-event';
 
 /** localStorage keys for the cached salt and the consent choice. */
 export const PARCEL_SALT_CACHE_KEY = 'capewise_parcel_salt';

@@ -24,6 +24,7 @@ import { test, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   ANALYTICS_CONSENT_CACHE_KEY,
+  FUNNEL_EVENT_ENDPOINT,
   PARCEL_SALT_CACHE_KEY,
 } from '../../types/analytics';
 import {
@@ -31,7 +32,10 @@ import {
   setAnalyticsConsent,
   getAnalyticsConsent,
   isAnalyticsEnabled,
+  isFirstPartyAnalyticsEnabled,
+  subscribeAnalyticsConsent,
   emit,
+  emitFunnelEvent,
   emitParcelEvent,
   setAnalyticsUser,
 } from './ga4AnalyticsHelper';
@@ -477,4 +481,146 @@ test('setAnalyticsUser() no-ops when analytics is disabled', () => {
   // Not initialized
   setAnalyticsUser('user-123', 'tenant_admin');
   assert.equal(mockGtagCalls.length, 0);
+});
+
+// ---------------------------------------------------------------------------
+// 7. First-Party emitFunnelEvent() & Consent Subscription Tests
+// ---------------------------------------------------------------------------
+
+test('emitFunnelEvent() stays off by default when consent is unknown or denied', async () => {
+  const prevFetch = globalThis.fetch;
+  let fetchCount = 0;
+  globalThis.fetch = (async () => {
+    fetchCount += 1;
+    return new Response(null, { status: 202 });
+  }) as typeof fetch;
+
+  try {
+    const sent = await emitFunnelEvent('funnel_landing_entry', { entry_point: 'landing' });
+    assert.equal(sent, false);
+    assert.equal(isFirstPartyAnalyticsEnabled(), false);
+    assert.equal(fetchCount, 0);
+    assert.equal(mockGtagCalls.length, 0);
+  } finally {
+    globalThis.fetch = prevFetch;
+  }
+});
+
+test('emitFunnelEvent() posts to first-party endpoint when consented even without GA4 measurement ID', async () => {
+  const prevFetch = globalThis.fetch;
+  const requests: Array<{ url: string; body: string }> = [];
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    requests.push({ url: String(input), body: String(init?.body ?? '') });
+    return new Response(JSON.stringify({ accepted: true }), { status: 202 });
+  }) as typeof fetch;
+
+  try {
+    delete process.env.VITE_GA4_MEASUREMENT_ID;
+    initAnalytics();
+    setAnalyticsConsent(true);
+
+    const sent = await emitFunnelEvent('funnel_checkout_start', {
+      dossier_tier: 'TIER_1_FACTUAL',
+      surface: 'checkout_modal',
+    });
+
+    assert.equal(sent, true);
+    assert.equal(requests.length, 1);
+    assert.ok(requests[0].url.includes(FUNNEL_EVENT_ENDPOINT));
+    assert.deepEqual(JSON.parse(requests[0].body), {
+      event: 'funnel_checkout_start',
+      params: {
+        dossier_tier: 'TIER_1_FACTUAL',
+        surface: 'checkout_modal',
+      },
+    });
+    assert.equal(mockGtagCalls.length, 0);
+  } finally {
+    globalThis.fetch = prevFetch;
+  }
+});
+
+test('emitFunnelEvent() forwards to GA4 when configured and hashes parcelRef with quarterly salt', async () => {
+  const prevFetch = globalThis.fetch;
+  const requests: Array<{ url: string; body: string }> = [];
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    requests.push({ url: String(input), body: String(init?.body ?? '') });
+    return new Response(JSON.stringify({ accepted: true }), { status: 202 });
+  }) as typeof fetch;
+
+  try {
+    process.env.VITE_GA4_MEASUREMENT_ID = 'G-FUNNEL99';
+    const currentYear = new Date().getFullYear();
+    const currentQ = Math.floor(new Date().getMonth() / 3) + 1;
+    const quarterStr = `${currentYear}-Q${currentQ}`;
+
+    mockStorage[ANALYTICS_CONSENT_CACHE_KEY] = 'granted';
+    mockStorage[PARCEL_SALT_CACHE_KEY] = JSON.stringify({
+      salt: 'test-quarterly-salt-secret',
+      quarter: quarterStr,
+      validFrom: '2020-01-01T00:00:00Z',
+      validTo: '2099-12-31T23:59:59Z',
+    });
+    initAnalytics();
+
+    const sent = await emitFunnelEvent(
+      'funnel_parcel_lookup',
+      { lookup_status: 'found', surface: 'checkout_modal' },
+      { parcelRef: '1234:Sea Point' },
+    );
+
+    assert.equal(sent, true);
+    assert.equal(requests.length, 1);
+    const parsed = JSON.parse(requests[0].body) as {
+      event: string;
+      params: Record<string, unknown>;
+    };
+    assert.equal(parsed.event, 'funnel_parcel_lookup');
+    assert.equal(typeof parsed.params.parcel_hash, 'string');
+    assert.equal(parsed.params.salt_quarter, quarterStr);
+    assert.ok(!requests[0].body.includes('Sea Point'));
+    assert.ok(
+      mockGtagCalls.some(
+        (call) =>
+          call[0] === 'event' &&
+          call[1] === 'funnel_parcel_lookup' &&
+          (call[2] as Record<string, unknown>)?.salt_quarter === quarterStr,
+      ),
+    );
+  } finally {
+    globalThis.fetch = prevFetch;
+  }
+});
+
+test('emitFunnelEvent() drops payloads containing PII keys before dispatching', async () => {
+  const prevFetch = globalThis.fetch;
+  let fetchCount = 0;
+  globalThis.fetch = (async () => {
+    fetchCount += 1;
+    return new Response(null, { status: 202 });
+  }) as typeof fetch;
+
+  try {
+    setAnalyticsConsent(true);
+    const sent = await emitFunnelEvent('funnel_checkout_start', {
+      dossier_tier: 'TIER_1_FACTUAL',
+      buyerEmail: 'buyer@example.com',
+    } as Record<string, string>);
+    assert.equal(sent, false);
+    assert.equal(fetchCount, 0);
+  } finally {
+    globalThis.fetch = prevFetch;
+  }
+});
+
+test('subscribeAnalyticsConsent() notifies subscribers on consent updates', () => {
+  const seen: string[] = [];
+  const unsubscribe = subscribeAnalyticsConsent((state) => {
+    seen.push(state);
+  });
+  setAnalyticsConsent(true);
+  setAnalyticsConsent(false);
+  unsubscribe();
+  setAnalyticsConsent(true);
+  assert.deepEqual(seen, ['granted', 'denied']);
 });

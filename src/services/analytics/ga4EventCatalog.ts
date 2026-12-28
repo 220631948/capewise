@@ -39,18 +39,42 @@
  * ============================================================
  */
 
-import type { GA4EventName, GA4EventParams } from '../../types/analytics';
+import type { FunnelStageName, GA4EventName, GA4EventParams } from '../../types/analytics';
 
-/** Raw-identifier keys that must never reach GA4 (case-insensitive). */
+/** Ordered list of all 7 conversion funnel milestones. */
+export const FUNNEL_STAGE_NAMES: readonly FunnelStageName[] = [
+  'funnel_landing_entry',
+  'funnel_parcel_lookup',
+  'funnel_paywall_view',
+  'funnel_checkout_start',
+  'funnel_payment_complete',
+  'funnel_dossier_download',
+  'funnel_signup_handoff',
+] as const;
+
+const FUNNEL_STAGE_SET: ReadonlySet<string> = new Set(FUNNEL_STAGE_NAMES);
+
+/** Type guard for allowlisted conversion funnel stage names. */
+export function isFunnelStageName(value: unknown): value is FunnelStageName {
+  return typeof value === 'string' && FUNNEL_STAGE_SET.has(value);
+}
+
+/** Raw-identifier keys that must never reach analytics storage or GA4 (case-insensitive). */
 export const PII_PARAM_BLOCKLIST: readonly string[] = [
   'address',
+  'streetaddress',
+  'street_address',
   'erf',
-  'erfNumber',
+  'erfnumber',
   'erf_number',
-  'sgCode',
+  'sgcode',
   'sg_code',
-  'sg26Code',
+  'sg26',
+  'sg26code',
   'sg26_code',
+  'suburb',
+  'allotmentarea',
+  'allotment_area',
   'latitude',
   'longitude',
   'lat',
@@ -59,18 +83,49 @@ export const PII_PARAM_BLOCKLIST: readonly string[] = [
   'coordinates',
   'coords',
   'valuation',
-  'valuationZar',
-  'marketValue',
+  'valuationzar',
+  'marketvalue',
   'query',
-  'queryText',
-  'searchText',
+  'querytext',
+  'searchtext',
   'email',
+  'buyeremail',
+  'buyer_email',
+  'ip',
+  'ipaddress',
+  'ip_address',
+  'token',
+  'entitlementtoken',
+  'entitlement_token',
+  'paymenttoken',
+  'payment_token',
+  'pspreference',
+  'psp_reference',
+  'sessionid',
+  'session_id',
+  'sealid',
+  'seal_id',
   'uid',
-  'userId',
-  'tenantId',
+  'userid',
+  'user_id',
+  'tenantid',
+  'tenant_id',
   'phone',
-  'ownerName',
+  'name',
+  'fullname',
+  'full_name',
+  'ownername',
+  'owner_name',
 ];
+
+const PII_PARAM_BLOCKLIST_SET: ReadonlySet<string> = new Set(
+  PII_PARAM_BLOCKLIST.map((key) => key.toLowerCase()),
+);
+
+/** Returns true if a parameter key matches the PII blocklist (case-insensitive). */
+export function isBlockedPiiKey(key: string): boolean {
+  return PII_PARAM_BLOCKLIST_SET.has(key.toLowerCase());
+}
 
 /** Events that must carry parcel_hash + salt_quarter (never raw refs). */
 export const PARCEL_LINKED_EVENTS: ReadonlySet<GA4EventName> = new Set([
@@ -90,6 +145,34 @@ export interface GA4EventDefinition {
 
 /** Closed catalog: every emittable event is registered here. */
 export const GA4_EVENT_DEFINITIONS: Record<GA4EventName, GA4EventDefinition> = {
+  funnel_landing_entry: {
+    description: 'Visitor entered the public landing surface.',
+    params: ['entry_point', 'surface'],
+  },
+  funnel_parcel_lookup: {
+    description: 'Parcel lookup executed during discovery or pre-checkout.',
+    params: ['lookup_status', 'surface', 'parcel_hash', 'salt_quarter', 'parcel_linked'],
+  },
+  funnel_paywall_view: {
+    description: 'Dossier paywall or tier comparison modal viewed.',
+    params: ['dossier_tier', 'surface', 'parcel_hash', 'salt_quarter', 'parcel_linked'],
+  },
+  funnel_checkout_start: {
+    description: 'Commercial dossier checkout session initiated.',
+    params: ['dossier_tier', 'surface', 'parcel_hash', 'salt_quarter', 'parcel_linked'],
+  },
+  funnel_payment_complete: {
+    description: 'Verified commercial dossier payment completed.',
+    params: ['dossier_tier', 'surface', 'parcel_hash', 'salt_quarter', 'parcel_linked'],
+  },
+  funnel_dossier_download: {
+    description: 'Sealed commercial dossier PDF downloaded.',
+    params: ['dossier_tier', 'surface', 'parcel_hash', 'salt_quarter', 'parcel_linked'],
+  },
+  funnel_signup_handoff: {
+    description: 'Visitor navigated to or initiated account sign-up handoff.',
+    params: ['handoff_source', 'surface'],
+  },
   app_open: { description: 'App shell opened.', params: ['entry_point'] },
   sign_in: { description: 'User signed in.', params: ['method'] },
   sign_out: { description: 'User signed out.', params: [] },
@@ -160,7 +243,7 @@ export interface ScrubVerdict {
 
 /**
  * Scrub an outbound payload: reject unknown events, blocklisted keys,
- * off-catalog params, and parcel events missing their hashed linkage.
+ * off-catalog params, non-primitive values, and parcel events missing their hashed linkage.
  */
 export function scrubEventParams(
   event: GA4EventName,
@@ -173,11 +256,21 @@ export function scrubEventParams(
   const cleaned: GA4EventParams = {};
   for (const [key, value] of Object.entries(params)) {
     if (value === undefined) continue;
-    if (PII_PARAM_BLOCKLIST.includes(key.toLowerCase())) {
+    if (isBlockedPiiKey(key)) {
       return { ok: false, params: {}, reason: `blocked PII key: ${key}` };
     }
     if (!definition.params.includes(key)) {
       return { ok: false, params: {}, reason: `off-catalog param: ${key}` };
+    }
+    if (
+      typeof value !== 'string' &&
+      typeof value !== 'number' &&
+      typeof value !== 'boolean'
+    ) {
+      return { ok: false, params: {}, reason: `non-primitive param: ${key}` };
+    }
+    if (typeof value === 'number' && !Number.isFinite(value)) {
+      return { ok: false, params: {}, reason: `non-finite numeric param: ${key}` };
     }
     cleaned[key] = value;
   }

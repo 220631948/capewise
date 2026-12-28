@@ -74,6 +74,7 @@ import { Button } from '@/components/ui/Button';
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/components/ui/Dialog';
 import { resolveApiUrl } from '@/utils/apiConfig';
 import { downloadBlob } from '@/utils/blobDownload';
+import { emitFunnelEvent } from '@/services/analytics/ga4AnalyticsHelper';
 import {
   DOSSIER_TIERS,
   DossierTierComparisonTable,
@@ -172,6 +173,7 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
   const [isLoading, setIsLoading] = useState(false);
   const [acknowledged, setAcknowledged] = useState(false);
   const buyerEmailInputRef = React.useRef<HTMLInputElement>(null);
+  const paywallEmittedRef = React.useRef(false);
 
   useEffect(() => {
     setErfNumber(initialErfNumber);
@@ -179,6 +181,25 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
     setSelectedSuburb(suburb);
     setParcelUnlockedOnError(false);
   }, [initialErfNumber, initialProfile, suburb, isOpen]);
+
+  useEffect(() => {
+    if (!isOpen) {
+      paywallEmittedRef.current = false;
+      return;
+    }
+    if (paywallEmittedRef.current) return;
+    paywallEmittedRef.current = true;
+    const trimmedErf = initialErfNumber.trim();
+    const parcelRef = trimmedErf ? `${trimmedErf}:${suburb.trim()}` : undefined;
+    void emitFunnelEvent(
+      'funnel_paywall_view',
+      {
+        dossier_tier: initialProfile,
+        surface: 'checkout_modal',
+      },
+      { parcelRef },
+    );
+  }, [isOpen, initialErfNumber, initialProfile, suburb]);
 
   // Prefill the buyer email from the signed-in account when the modal opens.
   // Guests see an empty field and must supply one; it is required server-side.
@@ -253,6 +274,20 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
           profile: data.profile,
         });
 
+        const parcelRef = lookupResult?.sg26Code
+          ? String(lookupResult.sg26Code)
+          : resolvedErf
+            ? `${resolvedErf}:${targetSuburb}`
+            : undefined;
+        void emitFunnelEvent(
+          'funnel_checkout_start',
+          {
+            dossier_tier: selectedProfile,
+            surface: 'checkout_modal',
+          },
+          { parcelRef },
+        );
+
         // Open checkout URL in same tab (payment provider flow)
         window.location.href = data.checkoutUrl;
       } catch (err: any) {
@@ -318,6 +353,17 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
         if (data?.suburb && !targetSuburb) {
           setSelectedSuburb(data.suburb);
         }
+        const resolvedLookupRef = data?.sg26Code
+          ? String(data.sg26Code)
+          : `${erfNumber.trim()}:${(data?.suburb || targetSuburb).trim()}`;
+        void emitFunnelEvent(
+          'funnel_parcel_lookup',
+          {
+            lookup_status: 'found',
+            surface: 'checkout_modal',
+          },
+          { parcelRef: resolvedLookupRef },
+        );
         // Fail closed before creating a session: the server rejects a falsy
         // buyerEmail with 400, so never spend a request on an invalid address.
         if (!buyerEmailValid) {

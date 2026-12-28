@@ -1239,4 +1239,85 @@ describe('TenantSettingsPage', () => {
       globalThis.fetch = prevFetch;
     }
   });
+
+  it('displays accurate Privacy & Analytics status copy for denied, first-party-only, and GA4-enabled states', async () => {
+    const prevEnvId = process.env.VITE_GA4_MEASUREMENT_ID;
+    const tenant: Tenant = {
+      id: 'tenant-analytics',
+      name: 'Analytics Studio',
+      ownerId: 'user-1',
+      maxUsers: 10,
+      currentUsers: 2,
+      status: 'active',
+      createdAt: new Date().toISOString(),
+    };
+
+    try {
+      const { setAnalyticsConsent } = await import('@/services/analytics/ga4AnalyticsHelper');
+      delete process.env.VITE_GA4_MEASUREMENT_ID;
+      setAnalyticsConsent(false);
+
+      await withTenantSettingsDom(
+        tenant,
+        async ({ dom, container }) => {
+          assert.ok(
+            container.textContent?.includes('Consent is denied. Client-side funnel beacons and optional GA4 forwarding stay off until this toggle is enabled.'),
+            'must explain that client funnel beacons and GA4 stay off when consent is denied'
+          );
+
+          const consentSwitch = container.querySelector('#ga4-consent') as HTMLButtonElement;
+          assert.ok(consentSwitch, 'analytics consent switch must be rendered');
+          await act(async () => {
+            consentSwitch.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true }));
+            await flushMicrotasks();
+          });
+
+          assert.ok(
+            container.textContent?.includes('First-party only'),
+            'must show First-party only badge when consented without GA4 measurement ID'
+          );
+          assert.ok(
+            container.textContent?.includes('First-party conversion funnel beacons are active for this browser. Optional GA4 forwarding is not configured in this environment.'),
+            'must show accurate first-party-only status copy when GA4 ID is absent'
+          );
+        },
+        {
+          initialEntry: '/app/settings?tab=privacy',
+          profileOverrides: { tenantId: 'tenant-analytics' },
+        }
+      );
+
+      process.env.VITE_GA4_MEASUREMENT_ID = 'G-SETTINGS123';
+      setAnalyticsConsent(false);
+      await withTenantSettingsDom(
+        tenant,
+        async ({ dom, container }) => {
+          const { initAnalytics } = await import('@/services/analytics/ga4AnalyticsHelper');
+          initAnalytics();
+
+          const consentSwitch = container.querySelector('#ga4-consent') as HTMLButtonElement;
+          assert.ok(consentSwitch);
+          await act(async () => {
+            consentSwitch.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true }));
+            await flushMicrotasks();
+          });
+
+          assert.ok(
+            container.textContent?.includes('First-party conversion funnel beacons and optional GA4 forwarding are active for this browser.'),
+            'must show active first-party + GA4 status copy when consented and GA4 ID is configured'
+          );
+        },
+        {
+          initialEntry: '/app/settings?tab=privacy',
+          profileOverrides: { tenantId: 'tenant-analytics' },
+        }
+      );
+    } finally {
+      if (prevEnvId !== undefined) {
+        process.env.VITE_GA4_MEASUREMENT_ID = prevEnvId;
+      } else {
+        delete process.env.VITE_GA4_MEASUREMENT_ID;
+      }
+    }
+  });
 });

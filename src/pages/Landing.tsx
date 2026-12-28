@@ -55,6 +55,7 @@ import type { ScrollDirector } from "@/components/landing/cinematic/ScrollDirect
 import { ReducedMotionFallback } from "@/components/landing/ReducedMotionFallback";
 import { isWebGL2Available } from "@/utils/webgl";
 import { MapErrorBoundary } from "@/components/map/MapErrorBoundary";
+import { emitFunnelEvent } from "@/services/analytics/ga4AnalyticsHelper";
 
 // ── Commercial & Below-the-Fold Sections (Lazy Loaded) ──────────────────────
 const AppScreensExplorer = lazy(() =>
@@ -171,6 +172,16 @@ export const LandingPage: React.FC = () => {
   const scrollDirectorRef = useRef<ScrollDirector | null>(null);
   const pinnedContainerRef = useRef<HTMLDivElement | null>(null);
   const unpinnedContainerRef = useRef<HTMLDivElement | null>(null);
+  const landingFunnelEmittedRef = useRef(false);
+
+  useEffect(() => {
+    if (landingFunnelEmittedRef.current) return;
+    landingFunnelEmittedRef.current = true;
+    void emitFunnelEvent('funnel_landing_entry', {
+      entry_point: 'landing',
+      surface: 'public_landing',
+    });
+  }, []);
 
   // ── Deferred Canvas Mount (window load + requestIdleCallback) ─────────────
   useEffect(() => {
