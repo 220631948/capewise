@@ -44,6 +44,9 @@
  * CHANGE NOTES:
  *   - 2026-09-10: Initial implementation modeling City of Cape Town DMS 2015 rights
  *   - 2026-09-22: Added statutory setback offsets and buildable footprint extrusion to createZoningEnvelopeFeature
+ *   - 2026-12-28: Replaced averaged setback buffer with directional per-edge setbacks,
+ *     added structured DMS podium/upper-storey stepback rules, and added multi-tier
+ *     createZoningEnvelopeFeatureCollection for stacked MapLibre 3D extrusions.
  *
  * AI AGENT NOTES:
  *   - Coordinates must strictly adhere to WGS84 EPSG:4326 [longitude, latitude]
@@ -53,9 +56,11 @@
  * ============================================================
  */
 
-import type { Feature, Polygon, MultiPolygon } from 'geojson';
+import type { Feature, FeatureCollection, Polygon, MultiPolygon } from 'geojson';
 import buffer from '@turf/buffer';
 import area from '@turf/area';
+import difference from '@turf/difference';
+import { featureCollection, polygon as turfPolygon } from '@turf/helpers';
 import { DevelopmentRightsService } from './planning/DevelopmentRightsService';
 
 // ============================================================================
@@ -100,6 +105,13 @@ export type DmsZoneCategory =
   | 'Open Space'
   | 'Other';
 
+export interface DmsStepbackRule {
+  podiumHeightMeters: number;
+  upperCommonSetbackMeters: number;
+  upperStreetSetbackMeters?: number;
+  upperRearSetbackMeters?: number;
+}
+
 export interface DmsSetbacks {
   street: string;
   streetMeters: number;
@@ -107,6 +119,7 @@ export interface DmsSetbacks {
   commonBoundaryMeters: number;
   rear: string;
   rearMeters: number;
+  stepback?: DmsStepbackRule;
 }
 
 export interface DmsBaseZoneParams {
@@ -163,19 +176,36 @@ export interface ZoningEnvelopeFeatureProperties extends StatutoryBulkEnvelope {
   sterilizedPct?: number;
   streetSetbackM?: number;
   commonSetbackM?: number;
+  rearSetbackM?: number;
   isSetbackConstrained?: boolean;
+  tier?: 'podium' | 'upper' | 'single';
+  podiumHeightMeters?: number;
+  streetEdgeIndex?: number;
 }
 
 export type ZoningEnvelopeFeature = Feature<Polygon | MultiPolygon, ZoningEnvelopeFeatureProperties>;
+export type ZoningEnvelopeFeatureCollection = FeatureCollection<
+  Polygon | MultiPolygon,
+  ZoningEnvelopeFeatureProperties
+>;
+
+export interface BuildableFootprintOptions {
+  streetSetbackM?: number;
+  commonSetbackM?: number;
+  rearSetbackM?: number;
+  streetEdgeIndex?: number;
+}
 
 export interface BuildableFootprintResult {
   buildablePolygon: GeoJSON.Polygon | null;
   buildableAreaSqm: number;
-  setbackMeters: { street: number; common: number };
+  setbackMeters: { street: number; common: number; rear?: number };
   coveragePermittedSqm: number;
   isConstrained: boolean;
   sterilizedAreaSqm: number;
   sterilizedPct: number;
+  edgeCount?: number;
+  streetEdgeIndex?: number;
 }
 
 // ============================================================================
@@ -401,6 +431,12 @@ export const DMS_ZONING_DATABASE: Record<string, DmsBaseZoneParams> = {
       commonBoundaryMeters: 0.0,
       rear: '3.0m',
       rearMeters: 3.0,
+      stepback: {
+        podiumHeightMeters: 10.0,
+        upperCommonSetbackMeters: 3.0,
+        upperStreetSetbackMeters: 0.0,
+        upperRearSetbackMeters: 3.0,
+      },
     },
     typicalStoreyHeightMeters: 3.5,
     estimatedStoreys: 4,
@@ -425,6 +461,12 @@ export const DMS_ZONING_DATABASE: Record<string, DmsBaseZoneParams> = {
       commonBoundaryMeters: 0.0,
       rear: '3.0m',
       rearMeters: 3.0,
+      stepback: {
+        podiumHeightMeters: 10.0,
+        upperCommonSetbackMeters: 3.0,
+        upperStreetSetbackMeters: 0.0,
+        upperRearSetbackMeters: 3.0,
+      },
     },
     typicalStoreyHeightMeters: 3.5,
     estimatedStoreys: 4,
@@ -449,6 +491,12 @@ export const DMS_ZONING_DATABASE: Record<string, DmsBaseZoneParams> = {
       commonBoundaryMeters: 0.0,
       rear: '4.5m',
       rearMeters: 4.5,
+      stepback: {
+        podiumHeightMeters: 12.0,
+        upperCommonSetbackMeters: 4.5,
+        upperStreetSetbackMeters: 0.0,
+        upperRearSetbackMeters: 4.5,
+      },
     },
     typicalStoreyHeightMeters: 3.5,
     estimatedStoreys: 7,
@@ -473,6 +521,12 @@ export const DMS_ZONING_DATABASE: Record<string, DmsBaseZoneParams> = {
       commonBoundaryMeters: 0.0,
       rear: '4.5m',
       rearMeters: 4.5,
+      stepback: {
+        podiumHeightMeters: 12.0,
+        upperCommonSetbackMeters: 4.5,
+        upperStreetSetbackMeters: 0.0,
+        upperRearSetbackMeters: 4.5,
+      },
     },
     typicalStoreyHeightMeters: 3.5,
     estimatedStoreys: 7,
@@ -497,6 +551,12 @@ export const DMS_ZONING_DATABASE: Record<string, DmsBaseZoneParams> = {
       commonBoundaryMeters: 0.0,
       rear: '4.5m',
       rearMeters: 4.5,
+      stepback: {
+        podiumHeightMeters: 15.0,
+        upperCommonSetbackMeters: 4.5,
+        upperStreetSetbackMeters: 0.0,
+        upperRearSetbackMeters: 4.5,
+      },
     },
     typicalStoreyHeightMeters: 3.5,
     estimatedStoreys: 11,
@@ -521,6 +581,12 @@ export const DMS_ZONING_DATABASE: Record<string, DmsBaseZoneParams> = {
       commonBoundaryMeters: 0.0,
       rear: '4.5m',
       rearMeters: 4.5,
+      stepback: {
+        podiumHeightMeters: 15.0,
+        upperCommonSetbackMeters: 4.5,
+        upperStreetSetbackMeters: 0.0,
+        upperRearSetbackMeters: 4.5,
+      },
     },
     typicalStoreyHeightMeters: 3.5,
     estimatedStoreys: 13,
@@ -545,6 +611,12 @@ export const DMS_ZONING_DATABASE: Record<string, DmsBaseZoneParams> = {
       commonBoundaryMeters: 0.0,
       rear: '4.5m',
       rearMeters: 4.5,
+      stepback: {
+        podiumHeightMeters: 15.0,
+        upperCommonSetbackMeters: 4.5,
+        upperStreetSetbackMeters: 0.0,
+        upperRearSetbackMeters: 4.5,
+      },
     },
     typicalStoreyHeightMeters: 3.5,
     estimatedStoreys: 17,
@@ -571,6 +643,12 @@ export const DMS_ZONING_DATABASE: Record<string, DmsBaseZoneParams> = {
       commonBoundaryMeters: 0.0,
       rear: '3.0m',
       rearMeters: 3.0,
+      stepback: {
+        podiumHeightMeters: 10.0,
+        upperCommonSetbackMeters: 3.0,
+        upperStreetSetbackMeters: 0.0,
+        upperRearSetbackMeters: 3.0,
+      },
     },
     typicalStoreyHeightMeters: 3.4,
     estimatedStoreys: 4,
@@ -595,6 +673,12 @@ export const DMS_ZONING_DATABASE: Record<string, DmsBaseZoneParams> = {
       commonBoundaryMeters: 0.0,
       rear: '4.5m',
       rearMeters: 4.5,
+      stepback: {
+        podiumHeightMeters: 12.0,
+        upperCommonSetbackMeters: 4.5,
+        upperStreetSetbackMeters: 0.0,
+        upperRearSetbackMeters: 4.5,
+      },
     },
     typicalStoreyHeightMeters: 3.4,
     estimatedStoreys: 7,
@@ -619,6 +703,12 @@ export const DMS_ZONING_DATABASE: Record<string, DmsBaseZoneParams> = {
       commonBoundaryMeters: 0.0,
       rear: '4.5m',
       rearMeters: 4.5,
+      stepback: {
+        podiumHeightMeters: 15.0,
+        upperCommonSetbackMeters: 4.5,
+        upperStreetSetbackMeters: 0.0,
+        upperRearSetbackMeters: 4.5,
+      },
     },
     typicalStoreyHeightMeters: 3.4,
     estimatedStoreys: 11,
@@ -910,6 +1000,393 @@ export function assertValidGeometry(geometry: unknown): Polygon | MultiPolygon {
 }
 
 // ============================================================================
+// STEPBACK PARSER & DIRECTIONAL PER-EDGE SETBACK ENGINE
+// ============================================================================
+
+export type ParcelEdgeRole = 'street' | 'common' | 'rear';
+
+interface LocalPoint {
+  x: number;
+  y: number;
+}
+
+/**
+ * Resolves a structured podium + upper-storey stepback rule from DMS setbacks.
+ * Prefers the structured `stepback` field and falls back to parsing prose such
+ * as "0.0m up to 15m height, then 4.5m".
+ */
+export function parseDmsStepbackRule(setbacks: DmsSetbacks): DmsStepbackRule | null {
+  if (setbacks.stepback) {
+    return setbacks.stepback;
+  }
+  const match = setbacks.commonBoundary.match(/up\s+to\s+(\d+(?:\.\d+)?)\s*m(?:\s+height)?,\s*then\s+(\d+(?:\.\d+)?)\s*m/i);
+  if (!match) return null;
+  const podiumHeightMeters = Number(match[1]);
+  const upperCommonSetbackMeters = Number(match[2]);
+  if (!isFinite(podiumHeightMeters) || !isFinite(upperCommonSetbackMeters) || podiumHeightMeters <= 0) {
+    return null;
+  }
+  return {
+    podiumHeightMeters,
+    upperCommonSetbackMeters,
+    upperStreetSetbackMeters: setbacks.streetMeters,
+    upperRearSetbackMeters: Math.max(setbacks.rearMeters, upperCommonSetbackMeters),
+  };
+}
+
+function getLocalMetricProjection(ring: [number, number][]) {
+  const count = ring.length - 1;
+  let sumLng = 0;
+  let sumLat = 0;
+  for (let i = 0; i < count; i += 1) {
+    sumLng += ring[i][0];
+    sumLat += ring[i][1];
+  }
+  const originLng = sumLng / count;
+  const originLat = sumLat / count;
+  const latRad = (originLat * Math.PI) / 180;
+  const metersPerDegLat =
+    111132.954 - 559.822 * Math.cos(2 * latRad) + 1.175 * Math.cos(4 * latRad);
+  const metersPerDegLng = 111320 * Math.cos(latRad);
+
+  return {
+    toLocal: ([lng, lat]: [number, number]): LocalPoint => ({
+      x: (lng - originLng) * metersPerDegLng,
+      y: (lat - originLat) * metersPerDegLat,
+    }),
+    toWgs84: (pt: LocalPoint): [number, number] => [
+      originLng + pt.x / metersPerDegLng,
+      originLat + pt.y / metersPerDegLat,
+    ],
+  };
+}
+
+function signedAreaLocal(pts: LocalPoint[]): number {
+  let sum = 0;
+  for (let i = 0; i < pts.length; i += 1) {
+    const a = pts[i];
+    const b = pts[(i + 1) % pts.length];
+    sum += a.x * b.y - b.x * a.y;
+  }
+  return sum / 2;
+}
+
+function isConvexCcw(pts: LocalPoint[]): boolean {
+  const n = pts.length;
+  if (n < 3) return false;
+  for (let i = 0; i < n; i += 1) {
+    const a = pts[i];
+    const b = pts[(i + 1) % n];
+    const c = pts[(i + 2) % n];
+    const cross = (b.x - a.x) * (c.y - b.y) - (b.y - a.y) * (c.x - b.x);
+    if (cross < -1e-5) {
+      return false;
+    }
+  }
+  return true;
+}
+
+/**
+ * Clips a 2D polygon against the half-plane (p - origin) · normal >= offset.
+ */
+function clipPolygonByHalfPlane(
+  poly: LocalPoint[],
+  origin: LocalPoint,
+  normal: LocalPoint,
+  offset: number
+): LocalPoint[] {
+  if (poly.length === 0) return [];
+  const output: LocalPoint[] = [];
+
+  const evalDist = (p: LocalPoint) => (p.x - origin.x) * normal.x + (p.y - origin.y) * normal.y - offset;
+
+  for (let i = 0; i < poly.length; i += 1) {
+    const curr = poly[i];
+    const prev = poly[(i + poly.length - 1) % poly.length];
+    const dCurr = evalDist(curr);
+    const dPrev = evalDist(prev);
+    const currInside = dCurr >= -1e-7;
+    const prevInside = dPrev >= -1e-7;
+
+    if (currInside) {
+      if (!prevInside) {
+        const denom = dPrev - dCurr;
+        if (Math.abs(denom) > 1e-12) {
+          const t = dPrev / denom;
+          output.push({
+            x: prev.x + t * (curr.x - prev.x),
+            y: prev.y + t * (curr.y - prev.y),
+          });
+        }
+      }
+      output.push(curr);
+    } else if (prevInside) {
+      const denom = dPrev - dCurr;
+      if (Math.abs(denom) > 1e-12) {
+        const t = dPrev / denom;
+        output.push({
+          x: prev.x + t * (curr.x - prev.x),
+          y: prev.y + t * (curr.y - prev.y),
+        });
+      }
+    }
+  }
+
+  return output;
+}
+
+/**
+ * Picks the primary street frontage edge index deterministically when the user
+ * has not explicitly selected one. For standard rectangular erven, selects the
+ * shorter frontage edge (first encountered); for square/regular parcels, edge 0.
+ */
+function resolveStreetEdgeIndex(pts: LocalPoint[], requestedIndex?: number): number {
+  const n = pts.length;
+  if (typeof requestedIndex === 'number' && isFinite(requestedIndex)) {
+    return ((Math.floor(requestedIndex) % n) + n) % n;
+  }
+
+  let minLen = Infinity;
+  let maxLen = 0;
+  let shortestIdx = 0;
+  for (let i = 0; i < n; i += 1) {
+    const a = pts[i];
+    const b = pts[(i + 1) % n];
+    const len = Math.hypot(b.x - a.x, b.y - a.y);
+    if (len > 1e-4) {
+      if (len < minLen - 1e-3) {
+        minLen = len;
+        shortestIdx = i;
+      }
+      if (len > maxLen) {
+        maxLen = len;
+      }
+    }
+  }
+
+  // If all edges are roughly equal (e.g. square), default to edge 0
+  if (maxLen > 0 && (maxLen - minLen) / maxLen < 0.05) {
+    return 0;
+  }
+  return shortestIdx;
+}
+
+/**
+ * Extracts the largest valid Polygon from a GeoJSON Polygon or MultiPolygon.
+ */
+function extractLargestPolygon(geom: Polygon | MultiPolygon): Polygon | null {
+  if (geom.type === 'Polygon') {
+    const coords = geom.coordinates;
+    if (coords && coords.length > 0 && coords[0] && coords[0].length >= 4) {
+      return geom;
+    }
+    return null;
+  }
+  let bestPoly: Polygon | null = null;
+  let maxPolyArea = 0;
+  for (const polyCoords of geom.coordinates) {
+    if (polyCoords && polyCoords[0] && polyCoords[0].length >= 4) {
+      const cand: Polygon = { type: 'Polygon', coordinates: polyCoords };
+      const a = area(cand);
+      if (a > maxPolyArea) {
+        maxPolyArea = a;
+        bestPoly = cand;
+      }
+    }
+  }
+  return bestPoly;
+}
+
+/**
+ * Applies directional per-edge setbacks (street, common, rear) to a parcel polygon.
+ * Convex parcels use exact Sutherland-Hodgman half-plane clipping in local metric
+ * tangent-plane coordinates; concave parcels subtract per-edge inward setback strips
+ * via @turf/difference.
+ */
+export function computeDirectionalInsetPolygon(
+  parcelPolygon: Polygon,
+  setbacks: {
+    streetSetbackM: number;
+    commonSetbackM: number;
+    rearSetbackM: number;
+    streetEdgeIndex?: number;
+  }
+): {
+  polygon: Polygon | null;
+  edgeCount: number;
+  streetEdgeIndex: number;
+  edgeRoles: ParcelEdgeRole[];
+} {
+  const outerRing = parcelPolygon.coordinates[0] as [number, number][];
+  if (!outerRing || outerRing.length < 4) {
+    return { polygon: null, edgeCount: 0, streetEdgeIndex: 0, edgeRoles: [] };
+  }
+
+  const uniqueCoords = outerRing.slice(0, outerRing.length - 1);
+  const n = uniqueCoords.length;
+  if (n < 3) {
+    return { polygon: null, edgeCount: n, streetEdgeIndex: 0, edgeRoles: [] };
+  }
+
+  const proj = getLocalMetricProjection(outerRing);
+  let pts = uniqueCoords.map(proj.toLocal);
+
+  // Ensure counter-clockwise orientation so inward normals are consistently (-dy, dx)
+  if (signedAreaLocal(pts) < 0) {
+    pts = [...pts].reverse();
+  }
+
+  const streetIdx = resolveStreetEdgeIndex(pts, setbacks.streetEdgeIndex);
+
+  // Compute edge inward normals
+  const normals: LocalPoint[] = [];
+  for (let i = 0; i < n; i += 1) {
+    const a = pts[i];
+    const b = pts[(i + 1) % n];
+    const dx = b.x - a.x;
+    const dy = b.y - a.y;
+    const len = Math.hypot(dx, dy);
+    if (len < 1e-6) {
+      normals.push({ x: 0, y: 0 });
+    } else {
+      normals.push({ x: -dy / len, y: dx / len });
+    }
+  }
+
+  const streetNormal = normals[streetIdx];
+  const edgeRoles: ParcelEdgeRole[] = [];
+  const edgeOffsets: number[] = [];
+
+  for (let i = 0; i < n; i += 1) {
+    const nVec = normals[i];
+    if (i === streetIdx) {
+      edgeRoles.push('street');
+      edgeOffsets.push(Math.max(0, setbacks.streetSetbackM));
+    } else if (nVec.x * streetNormal.x + nVec.y * streetNormal.y < -0.5) {
+      edgeRoles.push('rear');
+      edgeOffsets.push(Math.max(0, setbacks.rearSetbackM));
+    } else {
+      edgeRoles.push('common');
+      edgeOffsets.push(Math.max(0, setbacks.commonSetbackM));
+    }
+  }
+
+  const maxOffset = Math.max(...edgeOffsets);
+  if (maxOffset <= 1e-6) {
+    return {
+      polygon: parcelPolygon,
+      edgeCount: n,
+      streetEdgeIndex: streetIdx,
+      edgeRoles,
+    };
+  }
+
+  // Fast, exact path for convex parcels (majority of Cape Town erven)
+  if (isConvexCcw(pts)) {
+    let clipped = [...pts];
+    for (let i = 0; i < n; i += 1) {
+      const offset = edgeOffsets[i];
+      const nVec = normals[i];
+      if (offset > 1e-6 && (Math.abs(nVec.x) > 1e-6 || Math.abs(nVec.y) > 1e-6)) {
+        clipped = clipPolygonByHalfPlane(clipped, pts[i], nVec, offset);
+        if (clipped.length < 3) {
+          return { polygon: null, edgeCount: n, streetEdgeIndex: streetIdx, edgeRoles };
+        }
+      }
+    }
+
+    if (clipped.length < 3 || Math.abs(signedAreaLocal(clipped)) < 0.05) {
+      return { polygon: null, edgeCount: n, streetEdgeIndex: streetIdx, edgeRoles };
+    }
+
+    // Reject unbuildable sub-1m narrow remnant slivers (minimum width across any edge normal)
+    for (let i = 0; i < n; i += 1) {
+      const nVec = normals[i];
+      if (Math.abs(nVec.x) <= 1e-6 && Math.abs(nVec.y) <= 1e-6) continue;
+      let minProj = Infinity;
+      let maxProj = -Infinity;
+      for (const p of clipped) {
+        const projVal = p.x * nVec.x + p.y * nVec.y;
+        if (projVal < minProj) minProj = projVal;
+        if (projVal > maxProj) maxProj = projVal;
+      }
+      if (maxProj - minProj < 1.0) {
+        return { polygon: null, edgeCount: n, streetEdgeIndex: streetIdx, edgeRoles };
+      }
+    }
+
+    const wgsRing: [number, number][] = clipped.map(proj.toWgs84);
+    wgsRing.push([wgsRing[0][0], wgsRing[0][1]]);
+
+    return {
+      polygon: {
+        type: 'Polygon',
+        coordinates: [wgsRing],
+      },
+      edgeCount: n,
+      streetEdgeIndex: streetIdx,
+      edgeRoles,
+    };
+  }
+
+  // Concave parcel path: uniform offsets can use @turf/buffer; heterogeneous offsets
+  // subtract per-edge inward setback strips with @turf/difference.
+  const minOffset = Math.min(...edgeOffsets);
+  if (Math.abs(maxOffset - minOffset) < 1e-4) {
+    try {
+      const buffered = buffer(parcelPolygon, -(maxOffset / 1000), { units: 'kilometers' });
+      const best = buffered?.geometry ? extractLargestPolygon(buffered.geometry) : null;
+      return { polygon: best, edgeCount: n, streetEdgeIndex: streetIdx, edgeRoles };
+    } catch {
+      return { polygon: null, edgeCount: n, streetEdgeIndex: streetIdx, edgeRoles };
+    }
+  }
+
+  let currentFeature: Feature<Polygon | MultiPolygon> = turfPolygon(parcelPolygon.coordinates);
+  for (let i = 0; i < n; i += 1) {
+    const offset = edgeOffsets[i];
+    if (offset <= 1e-6) continue;
+    const a = pts[i];
+    const b = pts[(i + 1) % n];
+    const dx = b.x - a.x;
+    const dy = b.y - a.y;
+    const len = Math.hypot(dx, dy);
+    if (len < 1e-5) continue;
+
+    const tx = dx / len;
+    const ty = dy / len;
+    const nx = normals[i].x;
+    const ny = normals[i].y;
+    const pad = Math.min(offset, 0.25);
+
+    const p0: LocalPoint = { x: a.x - tx * pad - nx * 0.1, y: a.y - ty * pad - ny * 0.1 };
+    const p1: LocalPoint = { x: b.x + tx * pad - nx * 0.1, y: b.y + ty * pad - ny * 0.1 };
+    const p2: LocalPoint = { x: b.x + tx * pad + nx * offset, y: b.y + ty * pad + ny * offset };
+    const p3: LocalPoint = { x: a.x - tx * pad + nx * offset, y: a.y - ty * pad + ny * offset };
+
+    const stripRing: [number, number][] = [p0, p1, p2, p3, p0].map(proj.toWgs84);
+    try {
+      const stripFeat = turfPolygon([stripRing]);
+      const diffResult = difference(featureCollection([currentFeature, stripFeat]));
+      if (!diffResult || !diffResult.geometry) {
+        return { polygon: null, edgeCount: n, streetEdgeIndex: streetIdx, edgeRoles };
+      }
+      currentFeature = diffResult as Feature<Polygon | MultiPolygon>;
+    } catch {
+      // Skip degenerate strip subtraction
+    }
+  }
+
+  const best = extractLargestPolygon(currentFeature.geometry);
+  return {
+    polygon: best,
+    edgeCount: n,
+    streetEdgeIndex: streetIdx,
+    edgeRoles,
+  };
+}
+
+// ============================================================================
 // GEOJSON MASSING ENVELOPE BUILDER
 // ============================================================================
 
@@ -921,10 +1398,18 @@ export interface ParcelEnvelopeInput {
   geometry: unknown;
   heightOption?: 'wallPlate' | 'roof';
   applySetbacks?: boolean;
+  heightOverrideMeters?: number;
+  coverageOverridePercent?: number;
+  streetSetbackOverrideM?: number;
+  commonSetbackOverrideM?: number;
+  rearSetbackOverrideM?: number;
+  streetEdgeIndex?: number;
 }
 
 /**
  * Assembles a verified 3D Massing & Building Envelope GeoJSON Feature ready for MapLibre GL.
+ * Maintained for single-feature backward compatibility; multi-tier podium + upper-storey
+ * stepback consumers should use createZoningEnvelopeFeatureCollection.
  */
 export function createZoningEnvelopeFeature(parcel: ParcelEnvelopeInput): ZoningEnvelopeFeature {
   const cleanGeometry = assertValidGeometry(parcel.geometry);
@@ -938,16 +1423,34 @@ export function createZoningEnvelopeFeature(parcel: ParcelEnvelopeInput): Zoning
   });
 
   const id = String(parcel.id || parcel.erfNumber || 'envelope-parcel');
+  const activeHeight =
+    typeof parcel.heightOverrideMeters === 'number' && isFinite(parcel.heightOverrideMeters) && parcel.heightOverrideMeters > 0
+      ? parcel.heightOverrideMeters
+      : parcel.heightOption === 'roof'
+        ? bulk.maxPermissibleHeightRoofMeters
+        : bulk.maxPermissibleHeightMeters;
+
+  const hasSetbackOverride =
+    parcel.streetSetbackOverrideM !== undefined ||
+    parcel.commonSetbackOverrideM !== undefined ||
+    parcel.rearSetbackOverrideM !== undefined;
+  const shouldApplySetbacks = Boolean(parcel.applySetbacks || hasSetbackOverride);
 
   let finalGeometry: Polygon | MultiPolygon = cleanGeometry;
   let buildableMetrics: Record<string, unknown> = {};
 
-  if (parcel.applySetbacks) {
+  if (shouldApplySetbacks) {
     try {
       const buildable = ZoningEnvelopeMassingService.calculateBuildableFootprint(
         cleanGeometry,
         zoningCode,
-        areaSqm
+        areaSqm,
+        {
+          streetSetbackM: parcel.streetSetbackOverrideM,
+          commonSetbackM: parcel.commonSetbackOverrideM,
+          rearSetbackM: parcel.rearSetbackOverrideM,
+          streetEdgeIndex: parcel.streetEdgeIndex,
+        }
       );
       if (buildable.buildablePolygon) {
         finalGeometry = buildable.buildablePolygon;
@@ -959,7 +1462,9 @@ export function createZoningEnvelopeFeature(parcel: ParcelEnvelopeInput): Zoning
         sterilizedPct: buildable.sterilizedPct,
         streetSetbackM: buildable.setbackMeters.street,
         commonSetbackM: buildable.setbackMeters.common,
+        rearSetbackM: buildable.setbackMeters.rear,
         isSetbackConstrained: buildable.isConstrained,
+        streetEdgeIndex: buildable.streetEdgeIndex,
       };
     } catch (err) {
       console.warn('[ZoningEnvelopeMassingService] Failed to calculate buildable footprint setback geometry:', err);
@@ -974,14 +1479,221 @@ export function createZoningEnvelopeFeature(parcel: ParcelEnvelopeInput): Zoning
       ...buildableMetrics,
       id,
       erfNumber: parcel.erfNumber ? String(parcel.erfNumber) : undefined,
-      height: bulk.maxPermissibleHeightMeters,
+      height: activeHeight,
       baseHeight: 0,
+      tier: 'single',
       color: '#0e98d9', // Brand primary-500 cyan-blue styling
       opacity: 0.45,
       edgeColor: '#0284c7', // Darker cyan outline for crisp edge highlight
       edgeWidth: 2.5,
-      appliedSetbacks: Boolean(parcel.applySetbacks),
+      appliedSetbacks: shouldApplySetbacks,
     },
+  };
+}
+
+/**
+ * Assembles a multi-tier 3D Massing FeatureCollection representing stacked
+ * podium and upper-storey stepback volumes per City of Cape Town DMS rules.
+ *
+ * - For zones with DMS stepback thresholds (GB1–GB7, MU1–MU3) where the target
+ *   height exceeds the podium threshold (10m, 12m, or 15m), emits:
+ *     1. Podium feature: baseHeight = 0, height = podiumHeightMeters
+ *     2. Upper-storey feature: baseHeight = podiumHeightMeters, height = targetHeight,
+ *        inset from common & rear boundaries per the zone's upper-storey setback rule.
+ * - For single-tier zones (SR1, GR2, GI1, etc.) or heights at/below podium threshold,
+ *   emits a single Feature with baseHeight = 0 and height = targetHeight.
+ */
+export function createZoningEnvelopeFeatureCollection(
+  parcel: ParcelEnvelopeInput
+): ZoningEnvelopeFeatureCollection {
+  const cleanGeometry = assertValidGeometry(parcel.geometry);
+  const areaSqm = parcel.areaSqm && parcel.areaSqm > 0 ? parcel.areaSqm : Math.max(1, Math.round(area(cleanGeometry)));
+  const zoningCode = parcel.zoning || 'SR1';
+  const dmsParams = getDmsZoningParams(zoningCode);
+
+  const bulk = calculateStatutoryBulk({
+    parcelAreaM2: areaSqm,
+    zoningCode,
+    heightOption: parcel.heightOption,
+  });
+
+  const targetHeight =
+    typeof parcel.heightOverrideMeters === 'number' &&
+    isFinite(parcel.heightOverrideMeters) &&
+    parcel.heightOverrideMeters > 0
+      ? parcel.heightOverrideMeters
+      : parcel.heightOption === 'roof'
+        ? bulk.maxPermissibleHeightRoofMeters
+        : bulk.maxPermissibleHeightMeters;
+
+  const id = String(parcel.id || parcel.erfNumber || 'envelope-parcel');
+  const stepbackRule = parseDmsStepbackRule(dmsParams.setbacks);
+
+  const hasSetbackOverride =
+    parcel.streetSetbackOverrideM !== undefined ||
+    parcel.commonSetbackOverrideM !== undefined ||
+    parcel.rearSetbackOverrideM !== undefined;
+  const shouldApplyPodiumSetbacks = Boolean(parcel.applySetbacks || hasSetbackOverride);
+
+  // Resolve podium footprint
+  let podiumGeometry: Polygon | MultiPolygon = cleanGeometry;
+  let podiumMetrics: Record<string, unknown> = {};
+  let resolvedStreetM = parcel.streetSetbackOverrideM ?? dmsParams.setbacks.streetMeters;
+  let resolvedCommonM = parcel.commonSetbackOverrideM ?? dmsParams.setbacks.commonBoundaryMeters;
+  let resolvedRearM = parcel.rearSetbackOverrideM ?? dmsParams.setbacks.rearMeters;
+
+  if (shouldApplyPodiumSetbacks) {
+    // For zero-line commercial podiums without explicit rear override, honor
+    // street & common setbacks at podium level (rear applies when setbacks active).
+    const podiumRear =
+      parcel.rearSetbackOverrideM !== undefined
+        ? parcel.rearSetbackOverrideM
+        : parcel.commonSetbackOverrideM !== undefined
+          ? parcel.commonSetbackOverrideM
+          : stepbackRule
+            ? 0
+            : dmsParams.setbacks.rearMeters;
+
+    const podiumBuildable = ZoningEnvelopeMassingService.calculateBuildableFootprint(
+      cleanGeometry,
+      zoningCode,
+      areaSqm,
+      {
+        streetSetbackM: resolvedStreetM,
+        commonSetbackM: resolvedCommonM,
+        rearSetbackM: podiumRear,
+        streetEdgeIndex: parcel.streetEdgeIndex,
+      }
+    );
+
+    if (podiumBuildable.buildablePolygon) {
+      podiumGeometry = podiumBuildable.buildablePolygon;
+    }
+    resolvedStreetM = podiumBuildable.setbackMeters.street;
+    resolvedCommonM = podiumBuildable.setbackMeters.common;
+    resolvedRearM = podiumBuildable.setbackMeters.rear ?? podiumRear;
+    podiumMetrics = {
+      buildableAreaSqm: podiumBuildable.buildableAreaSqm,
+      coveragePermittedSqm: podiumBuildable.coveragePermittedSqm,
+      sterilizedAreaSqm: podiumBuildable.sterilizedAreaSqm,
+      sterilizedPct: podiumBuildable.sterilizedPct,
+      streetSetbackM: resolvedStreetM,
+      commonSetbackM: resolvedCommonM,
+      rearSetbackM: resolvedRearM,
+      isSetbackConstrained: podiumBuildable.isConstrained,
+      streetEdgeIndex: podiumBuildable.streetEdgeIndex,
+    };
+  }
+
+  // Single-tier case: no stepback rule OR target height does not exceed podium threshold
+  if (!stepbackRule || targetHeight <= stepbackRule.podiumHeightMeters) {
+    const singleFeature: ZoningEnvelopeFeature = {
+      type: 'Feature',
+      geometry: podiumGeometry,
+      properties: {
+        ...bulk,
+        ...podiumMetrics,
+        id,
+        erfNumber: parcel.erfNumber ? String(parcel.erfNumber) : undefined,
+        height: targetHeight,
+        baseHeight: 0,
+        tier: 'single',
+        color: '#0e98d9',
+        opacity: 0.45,
+        edgeColor: '#0284c7',
+        edgeWidth: 2.5,
+        appliedSetbacks: shouldApplyPodiumSetbacks,
+      },
+    };
+    return {
+      type: 'FeatureCollection',
+      features: [singleFeature],
+    };
+  }
+
+  // Multi-tier case: Podium (0 -> podiumHeight) + Upper-Storey Stepback (podiumHeight -> targetHeight)
+  const podiumHeight = stepbackRule.podiumHeightMeters;
+  const podiumFeature: ZoningEnvelopeFeature = {
+    type: 'Feature',
+    geometry: podiumGeometry,
+    properties: {
+      ...bulk,
+      ...podiumMetrics,
+      id: `${id}-podium`,
+      erfNumber: parcel.erfNumber ? String(parcel.erfNumber) : undefined,
+      height: podiumHeight,
+      baseHeight: 0,
+      tier: 'podium',
+      podiumHeightMeters: podiumHeight,
+      color: '#0e98d9', // Brand primary-500 for podium
+      opacity: 0.48,
+      edgeColor: '#0284c7',
+      edgeWidth: 2.5,
+      appliedSetbacks: shouldApplyPodiumSetbacks,
+    },
+  };
+
+  const upperStreetM = Math.max(
+    shouldApplyPodiumSetbacks ? resolvedStreetM : dmsParams.setbacks.streetMeters,
+    stepbackRule.upperStreetSetbackMeters ?? 0
+  );
+  const upperCommonM = Math.max(
+    shouldApplyPodiumSetbacks ? resolvedCommonM : 0,
+    stepbackRule.upperCommonSetbackMeters
+  );
+  const upperRearM = Math.max(
+    shouldApplyPodiumSetbacks ? resolvedRearM : 0,
+    stepbackRule.upperRearSetbackMeters ?? stepbackRule.upperCommonSetbackMeters
+  );
+
+  const upperBuildable = ZoningEnvelopeMassingService.calculateBuildableFootprint(
+    cleanGeometry,
+    zoningCode,
+    areaSqm,
+    {
+      streetSetbackM: upperStreetM,
+      commonSetbackM: upperCommonM,
+      rearSetbackM: upperRearM,
+      streetEdgeIndex: parcel.streetEdgeIndex,
+    }
+  );
+
+  const features: ZoningEnvelopeFeature[] = [podiumFeature];
+
+  if (upperBuildable.buildablePolygon && upperBuildable.buildableAreaSqm > 1) {
+    const upperFeature: ZoningEnvelopeFeature = {
+      type: 'Feature',
+      geometry: upperBuildable.buildablePolygon,
+      properties: {
+        ...bulk,
+        buildableAreaSqm: upperBuildable.buildableAreaSqm,
+        coveragePermittedSqm: upperBuildable.coveragePermittedSqm,
+        sterilizedAreaSqm: upperBuildable.sterilizedAreaSqm,
+        sterilizedPct: upperBuildable.sterilizedPct,
+        streetSetbackM: upperStreetM,
+        commonSetbackM: upperCommonM,
+        rearSetbackM: upperRearM,
+        isSetbackConstrained: upperBuildable.isConstrained,
+        streetEdgeIndex: upperBuildable.streetEdgeIndex,
+        id: `${id}-upper`,
+        erfNumber: parcel.erfNumber ? String(parcel.erfNumber) : undefined,
+        height: targetHeight,
+        baseHeight: podiumHeight,
+        tier: 'upper',
+        podiumHeightMeters: podiumHeight,
+        color: '#0284c7', // Brand primary-600 for stepped-back upper tower
+        opacity: 0.52,
+        edgeColor: '#0369a1',
+        edgeWidth: 2.0,
+        appliedSetbacks: true,
+      },
+    };
+    features.push(upperFeature);
+  }
+
+  return {
+    type: 'FeatureCollection',
+    features,
   };
 }
 
@@ -1029,24 +1741,31 @@ export function get2DOverviewCameraConfig(): MassingCameraCoordination {
 export class ZoningEnvelopeMassingService {
   static calculateStatutoryBulk = calculateStatutoryBulk;
   static getDmsZoningParams = getDmsZoningParams;
+  static parseDmsStepbackRule = parseDmsStepbackRule;
+  static computeDirectionalInsetPolygon = computeDirectionalInsetPolygon;
   static createZoningEnvelopeFeature = createZoningEnvelopeFeature;
+  static createZoningEnvelopeFeatureCollection = createZoningEnvelopeFeatureCollection;
   static get3DMassingCameraConfig = get3DMassingCameraConfig;
   static get2DOverviewCameraConfig = get2DOverviewCameraConfig;
 
   /**
-   * Calculates the statutory setback envelope and buildable footprint polygon
-   * for a parcel geometry based on City of Cape Town DMS 2015 zoning rights.
+   * Calculates the directional per-edge statutory setback envelope and buildable
+   * footprint polygon for a parcel geometry based on City of Cape Town DMS 2015
+   * zoning rights and optional user setback / street-frontage overrides.
    */
   static calculateBuildableFootprint(
     parcelGeometry: GeoJSON.Polygon | GeoJSON.MultiPolygon | null | undefined,
     zoningCode: string,
-    erfAreaSqm: number
+    erfAreaSqm: number,
+    options?: BuildableFootprintOptions
   ): BuildableFootprintResult {
     const safeErfAreaSqm =
       typeof erfAreaSqm === 'number' && !isNaN(erfAreaSqm) && erfAreaSqm > 0 ? erfAreaSqm : 0;
 
+    const dmsParams = getDmsZoningParams(zoningCode);
     let streetSetbackM: number;
     let commonSetbackM: number;
+    let rearSetbackM: number = dmsParams.setbacks.rearMeters;
     let coveragePermittedSqm: number;
 
     try {
@@ -1058,11 +1777,23 @@ export class ZoningEnvelopeMassingService {
       commonSetbackM = rights.setbacks.commonSetbackM;
       coveragePermittedSqm = rights.maxCoverageSqm;
     } catch {
-      const dmsParams = getDmsZoningParams(zoningCode);
       streetSetbackM = dmsParams.setbacks.streetMeters;
       commonSetbackM = dmsParams.setbacks.commonBoundaryMeters;
       coveragePermittedSqm =
         safeErfAreaSqm > 0 ? Math.round((safeErfAreaSqm * dmsParams.maxCoveragePercent) / 100) : 0;
+    }
+
+    if (typeof options?.streetSetbackM === 'number' && isFinite(options.streetSetbackM)) {
+      streetSetbackM = Math.max(0, options.streetSetbackM);
+    }
+    if (typeof options?.commonSetbackM === 'number' && isFinite(options.commonSetbackM)) {
+      commonSetbackM = Math.max(0, options.commonSetbackM);
+      if (options.rearSetbackM === undefined) {
+        rearSetbackM = commonSetbackM;
+      }
+    }
+    if (typeof options?.rearSetbackM === 'number' && isFinite(options.rearSetbackM)) {
+      rearSetbackM = Math.max(0, options.rearSetbackM);
     }
 
     // Guardrail: Null, undefined, or empty geometry returns safe degradation
@@ -1070,7 +1801,7 @@ export class ZoningEnvelopeMassingService {
       return {
         buildablePolygon: null,
         buildableAreaSqm: 0,
-        setbackMeters: { street: streetSetbackM, common: commonSetbackM },
+        setbackMeters: { street: streetSetbackM, common: commonSetbackM, rear: rearSetbackM },
         coveragePermittedSqm,
         isConstrained: true,
         sterilizedAreaSqm: safeErfAreaSqm,
@@ -1086,7 +1817,7 @@ export class ZoningEnvelopeMassingService {
       return {
         buildablePolygon: null,
         buildableAreaSqm: 0,
-        setbackMeters: { street: streetSetbackM, common: commonSetbackM },
+        setbackMeters: { street: streetSetbackM, common: commonSetbackM, rear: rearSetbackM },
         coveragePermittedSqm,
         isConstrained: true,
         sterilizedAreaSqm: safeErfAreaSqm,
@@ -1104,8 +1835,12 @@ export class ZoningEnvelopeMassingService {
             zoningCode,
             erfAreaSqm: effectiveErfArea,
           });
-          streetSetbackM = rights.setbacks.streetSetbackM;
-          commonSetbackM = rights.setbacks.commonSetbackM;
+          if (options?.streetSetbackM === undefined) {
+            streetSetbackM = rights.setbacks.streetSetbackM;
+          }
+          if (options?.commonSetbackM === undefined) {
+            commonSetbackM = rights.setbacks.commonSetbackM;
+          }
           coveragePermittedSqm = rights.maxCoverageSqm;
         }
       } catch {
@@ -1113,106 +1848,40 @@ export class ZoningEnvelopeMassingService {
       }
     }
 
-    const effectiveSetback = (streetSetbackM + commonSetbackM) / 2;
-
-    // Zero-setback condition (e.g. GB5 zero-line commercial zones)
-    if (effectiveSetback <= 0) {
-      let buildablePolygon: GeoJSON.Polygon | null = null;
-      if (cleanGeometry.type === 'Polygon') {
-        buildablePolygon = cleanGeometry;
-      } else if (cleanGeometry.type === 'MultiPolygon') {
-        let bestPoly: GeoJSON.Polygon | null = null;
-        let maxPolyArea = 0;
-        for (const coords of cleanGeometry.coordinates) {
-          if (coords && coords[0] && coords[0].length >= 4) {
-            const cand: GeoJSON.Polygon = { type: 'Polygon', coordinates: coords };
-            const a = area(cand);
-            if (a > maxPolyArea) {
-              maxPolyArea = a;
-              bestPoly = cand;
-            }
-          }
-        }
-        buildablePolygon = bestPoly;
-      }
-
-      if (!buildablePolygon) {
-        return {
-          buildablePolygon: null,
-          buildableAreaSqm: 0,
-          setbackMeters: { street: streetSetbackM, common: commonSetbackM },
-          coveragePermittedSqm,
-          isConstrained: true,
-          sterilizedAreaSqm: effectiveErfArea,
-          sterilizedPct: 100,
-        };
-      }
-
-      const buildableAreaSqm = Math.round(area(buildablePolygon) * 100) / 100;
-      const sterilizedAreaSqm = Math.max(0, Math.round((effectiveErfArea - buildableAreaSqm) * 100) / 100);
-      const sterilizedPct =
-        effectiveErfArea > 0
-          ? Math.min(100, Math.max(0, Math.round((sterilizedAreaSqm / effectiveErfArea) * 1000) / 10))
-          : 0;
-
+    const basePolygon = extractLargestPolygon(cleanGeometry);
+    if (!basePolygon) {
       return {
-        buildablePolygon,
-        buildableAreaSqm,
-        setbackMeters: { street: streetSetbackM, common: commonSetbackM },
+        buildablePolygon: null,
+        buildableAreaSqm: 0,
+        setbackMeters: { street: streetSetbackM, common: commonSetbackM, rear: rearSetbackM },
         coveragePermittedSqm,
-        isConstrained: buildableAreaSqm < 30 || sterilizedPct >= 75,
-        sterilizedAreaSqm,
-        sterilizedPct,
+        isConstrained: true,
+        sterilizedAreaSqm: effectiveErfArea,
+        sterilizedPct: 100,
       };
     }
 
-    // Inset the parcel boundary using negative buffer in kilometers
+    // Apply directional per-edge setbacks (street, common, rear)
     try {
-      const buffered = buffer(cleanGeometry, -(effectiveSetback / 1000), { units: 'kilometers' });
+      const insetResult = computeDirectionalInsetPolygon(basePolygon, {
+        streetSetbackM,
+        commonSetbackM,
+        rearSetbackM,
+        streetEdgeIndex: options?.streetEdgeIndex,
+      });
 
-      if (!buffered || !buffered.geometry) {
-        return {
-          buildablePolygon: null,
-          buildableAreaSqm: 0,
-          setbackMeters: { street: streetSetbackM, common: commonSetbackM },
-          coveragePermittedSqm,
-          isConstrained: true,
-          sterilizedAreaSqm: effectiveErfArea,
-          sterilizedPct: 100,
-        };
-      }
-
-      let buildablePolygon: GeoJSON.Polygon | null = null;
-      if (buffered.geometry.type === 'Polygon') {
-        const coords = buffered.geometry.coordinates;
-        if (coords && coords.length > 0 && coords[0] && coords[0].length >= 4) {
-          buildablePolygon = buffered.geometry as GeoJSON.Polygon;
-        }
-      } else if (buffered.geometry.type === 'MultiPolygon') {
-        let bestPoly: GeoJSON.Polygon | null = null;
-        let maxPolyArea = 0;
-        for (const polyCoords of buffered.geometry.coordinates) {
-          if (polyCoords && polyCoords[0] && polyCoords[0].length >= 4) {
-            const cand: GeoJSON.Polygon = { type: 'Polygon', coordinates: polyCoords };
-            const a = area(cand);
-            if (a > maxPolyArea) {
-              maxPolyArea = a;
-              bestPoly = cand;
-            }
-          }
-        }
-        buildablePolygon = bestPoly;
-      }
-
+      const buildablePolygon = insetResult.polygon;
       if (!buildablePolygon) {
         return {
           buildablePolygon: null,
           buildableAreaSqm: 0,
-          setbackMeters: { street: streetSetbackM, common: commonSetbackM },
+          setbackMeters: { street: streetSetbackM, common: commonSetbackM, rear: rearSetbackM },
           coveragePermittedSqm,
           isConstrained: true,
           sterilizedAreaSqm: effectiveErfArea,
           sterilizedPct: 100,
+          edgeCount: insetResult.edgeCount,
+          streetEdgeIndex: insetResult.streetEdgeIndex,
         };
       }
 
@@ -1221,11 +1890,13 @@ export class ZoningEnvelopeMassingService {
         return {
           buildablePolygon: null,
           buildableAreaSqm: 0,
-          setbackMeters: { street: streetSetbackM, common: commonSetbackM },
+          setbackMeters: { street: streetSetbackM, common: commonSetbackM, rear: rearSetbackM },
           coveragePermittedSqm,
           isConstrained: true,
           sterilizedAreaSqm: effectiveErfArea,
           sterilizedPct: 100,
+          edgeCount: insetResult.edgeCount,
+          streetEdgeIndex: insetResult.streetEdgeIndex,
         };
       }
 
@@ -1239,17 +1910,19 @@ export class ZoningEnvelopeMassingService {
       return {
         buildablePolygon,
         buildableAreaSqm,
-        setbackMeters: { street: streetSetbackM, common: commonSetbackM },
+        setbackMeters: { street: streetSetbackM, common: commonSetbackM, rear: rearSetbackM },
         coveragePermittedSqm,
         isConstrained,
         sterilizedAreaSqm,
         sterilizedPct,
+        edgeCount: insetResult.edgeCount,
+        streetEdgeIndex: insetResult.streetEdgeIndex,
       };
     } catch {
       return {
         buildablePolygon: null,
         buildableAreaSqm: 0,
-        setbackMeters: { street: streetSetbackM, common: commonSetbackM },
+        setbackMeters: { street: streetSetbackM, common: commonSetbackM, rear: rearSetbackM },
         coveragePermittedSqm,
         isConstrained: true,
         sterilizedAreaSqm: effectiveErfArea,
@@ -1265,8 +1938,14 @@ export class ZoningEnvelopeMassingService {
 export function calculateBuildableFootprint(
   parcelGeometry: GeoJSON.Polygon | GeoJSON.MultiPolygon | null | undefined,
   zoningCode: string,
-  erfAreaSqm: number
+  erfAreaSqm: number,
+  options?: BuildableFootprintOptions
 ): BuildableFootprintResult {
-  return ZoningEnvelopeMassingService.calculateBuildableFootprint(parcelGeometry, zoningCode, erfAreaSqm);
+  return ZoningEnvelopeMassingService.calculateBuildableFootprint(
+    parcelGeometry,
+    zoningCode,
+    erfAreaSqm,
+    options
+  );
 }
 

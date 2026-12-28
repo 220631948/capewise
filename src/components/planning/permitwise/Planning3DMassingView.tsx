@@ -89,6 +89,14 @@ export const Planning3DMassingView: React.FC<Planning3DMassingViewProps> = ({
           parcelAreaM2={parcelAreaM2}
           zoningCode={zoningCode}
           erfNumber={String(feature.erfNumber || feature.id || '1029')}
+          geometry={(() => {
+            const rawGeom = (feature as unknown as Record<string, unknown>)?.geometry as
+              | { type?: string }
+              | undefined;
+            return rawGeom?.type === 'Polygon' || rawGeom?.type === 'MultiPolygon'
+              ? (rawGeom as GeoJSON.Polygon | GeoJSON.MultiPolygon)
+              : null;
+          })()}
         />
       </div>
 

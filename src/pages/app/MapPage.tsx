@@ -419,10 +419,12 @@ import type { RecentActivity } from "@/components/map/RecentActivityUtils";
 import type { RightDetailDrawerTab } from "@/components/map/RightDetailDrawer";
 import type { RightRailTab } from "@/components/map/rail/MapRightRail";
 import {
-  createZoningEnvelopeFeature,
+  createZoningEnvelopeFeatureCollection,
   get3DMassingCameraConfig,
   get2DOverviewCameraConfig,
 } from "@/services/ZoningEnvelopeMassingService";
+import { projectMassingShadows } from "@/services/SolarShadowService";
+import { useMassingSimulationStore } from "@/store/massingSimulationStore";
 
 const MAP_VIEWPORT_STYLE: React.CSSProperties = { width: "100%", height: "100%" };
 
@@ -1885,27 +1887,47 @@ export const MapPage = () => {
     setEnvelopeScenario(scenario);
   }, [setEnvelopeScenario, setIs3dEnvelopeActive]);
 
+  const simHeightOverride = useMassingSimulationStore((s) => s.simHeight);
+  const simCoverageOverride = useMassingSimulationStore((s) => s.simCoverage);
+  const simStreetSetbackOverride = useMassingSimulationStore((s) => s.streetSetback);
+  const simCommonSetbackOverride = useMassingSimulationStore((s) => s.commonSetback);
+  const simStreetEdgeIndex = useMassingSimulationStore((s) => s.streetEdgeIndex);
+  const hasSimOverrides = useMassingSimulationStore((s) => s.hasCustomOverrides);
+  const solarMonth = useMassingSimulationStore((s) => s.solarMonth);
+  const solarDay = useMassingSimulationStore((s) => s.solarDay);
+  const solarHour = useMassingSimulationStore((s) => s.solarHour);
+  const showShadows = useMassingSimulationStore((s) => s.showShadows);
+
   const parcel3dMassingEnvelopeGeoJson = useMemo(() => {
     const isMassingTabActive = drawerOpen && rightDrawerTab === 'massing3d';
     if (!isMassingTabActive && !is3dEnvelopeActive && !is3DMap) return null;
+
+    const simulationOverrides = hasSimOverrides
+      ? {
+          heightOverrideMeters: simHeightOverride ?? undefined,
+          coverageOverridePercent: simCoverageOverride ?? undefined,
+          streetSetbackOverrideM: simStreetSetbackOverride ?? undefined,
+          commonSetbackOverrideM: simCommonSetbackOverride ?? undefined,
+          streetEdgeIndex: simStreetEdgeIndex,
+        }
+      : {
+          streetEdgeIndex: simStreetEdgeIndex,
+        };
 
     // 1. Primary path: Single selected parcel
     if (selectedErf?.geometry) {
       try {
         const featAny = selectedErf as Record<string, any>;
         const rawArea = selectedErf.areaSqm || featAny?.['SHAPE.STArea()'] || featAny?.extentSqm || 500;
-        const envelopeFeat = createZoningEnvelopeFeature({
+        return createZoningEnvelopeFeatureCollection({
           id: selectedErf.id,
           erfNumber: selectedErf.erfNumber,
           areaSqm: Number(rawArea) > 0 ? Number(rawArea) : 500,
           zoning: selectedErf.zoning || 'SR1',
           geometry: selectedErf.geometry,
-          applySetbacks: is3dSetbacksActive
+          applySetbacks: is3dSetbacksActive || hasSimOverrides,
+          ...simulationOverrides,
         });
-        return {
-          type: "FeatureCollection" as const,
-          features: [envelopeFeat]
-        };
       } catch (err) {
         console.warn('[MapPage] Error generating 3D massing envelope for selected parcel:', err);
       }
@@ -1916,17 +1938,14 @@ export const MapPage = () => {
       const { mergedGeometry, combinedAreaSqm } = mergeParcelGeometries(assembledParcels);
       if (mergedGeometry) {
         try {
-          const envelopeFeat = createZoningEnvelopeFeature({
+          return createZoningEnvelopeFeatureCollection({
             id: 'assembled-site',
             areaSqm: combinedAreaSqm,
             zoning: envelopeScenario?.zoningCode || assembledParcels[0]?.currentZoning || 'SR1',
             geometry: mergedGeometry.geometry,
-            applySetbacks: is3dSetbacksActive
+            applySetbacks: is3dSetbacksActive || hasSimOverrides,
+            ...simulationOverrides,
           });
-          return {
-            type: "FeatureCollection" as const,
-            features: [envelopeFeat]
-          };
         } catch (err) {
           console.warn('[MapPage] Error generating 3D massing envelope for assembled parcels:', err);
         }
@@ -1934,7 +1953,37 @@ export const MapPage = () => {
     }
 
     return null;
-  }, [drawerOpen, rightDrawerTab, is3dEnvelopeActive, is3dSetbacksActive, is3DMap, selectedErf, assembledParcels, envelopeScenario]);
+  }, [
+    drawerOpen,
+    rightDrawerTab,
+    is3dEnvelopeActive,
+    is3dSetbacksActive,
+    is3DMap,
+    selectedErf,
+    assembledParcels,
+    envelopeScenario,
+    hasSimOverrides,
+    simHeightOverride,
+    simCoverageOverride,
+    simStreetSetbackOverride,
+    simCommonSetbackOverride,
+    simStreetEdgeIndex,
+  ]);
+
+  const parcel3dShadowGeoJson = useMemo(() => {
+    if (!parcel3dMassingEnvelopeGeoJson || !showShadows) return null;
+    try {
+      const { shadowCollection } = projectMassingShadows(parcel3dMassingEnvelopeGeoJson, {
+        month: solarMonth,
+        day: solarDay,
+        hour: solarHour,
+      });
+      return shadowCollection.features.length > 0 ? shadowCollection : null;
+    } catch (err) {
+      console.warn('[MapPage] Error generating 3D solstice shadow polygon:', err);
+      return null;
+    }
+  }, [parcel3dMassingEnvelopeGeoJson, showShadows, solarMonth, solarDay, solarHour]);
 
   const {
     liveMeasurement, setLiveMeasurement,
@@ -6484,6 +6533,20 @@ export const MapPage = () => {
           </Source>
         )}
 
+        {/* Ground-Plane Solstice Shadow Polygon Layer (mounted beneath 3D massing extrusion) */}
+        {parcel3dShadowGeoJson && (
+          <Source id="capewise-zoning-shadow-src" type="geojson" data={parcel3dShadowGeoJson}>
+            <Layer
+              id="capewise-zoning-shadow-fill"
+              type="fill"
+              paint={{
+                'fill-color': ['coalesce', ['get', 'color'], '#0f172a'],
+                'fill-opacity': ['coalesce', ['get', 'opacity'], 0.34]
+              }}
+            />
+          </Source>
+        )}
+
         {/* 3D Massing & Statutory Zoning Envelope Fill-Extrusion Layer */}
         {parcel3dMassingEnvelopeGeoJson && (
           <Source id="capewise-zoning-envelope-src" type="geojson" data={parcel3dMassingEnvelopeGeoJson}>
@@ -6494,15 +6557,15 @@ export const MapPage = () => {
                 'fill-extrusion-color': ['get', 'color'],
                 'fill-extrusion-height': ['get', 'height'],
                 'fill-extrusion-base': ['get', 'baseHeight'],
-                'fill-extrusion-opacity': 0.45
+                'fill-extrusion-opacity': ['coalesce', ['get', 'opacity'], 0.45]
               }}
             />
             <Layer
               id="capewise-zoning-envelope-outline"
               type="line"
               paint={{
-                'line-color': '#0284c7',
-                'line-width': 2.5,
+                'line-color': ['coalesce', ['get', 'edgeColor'], '#0284c7'],
+                'line-width': ['coalesce', ['get', 'edgeWidth'], 2.5],
                 'line-opacity': 0.9
               }}
             />
