@@ -82,6 +82,7 @@ const PLACEHOLDER_PHONE_DIGITS = new Set([
 const PLACEHOLDER_EMAILS = new Set([
   'owner@capewise.test',
   'rates-appeal@capewise.co.za',
+  'rates-appeals@capewise.co.za',
 ]);
 
 const PLACEHOLDER_ADDRESSES = new Set([
@@ -125,13 +126,24 @@ function isPlaceholderEmail(email: string): boolean {
   return DISALLOWED_EMAIL_TLDS.some((tld) => domain.endsWith(tld));
 }
 
-export function validateObjectorDetails(details: ObjectorDetails): ObjectorValidationResult {
-  const fullName = details.fullName.trim();
-  const idOrRegistrationNumber = details.idOrRegistrationNumber.trim();
-  const contactPhone = details.contactPhone.trim();
-  const emailAddress = details.emailAddress.trim();
-  const postalAddress = details.postalAddress.trim();
-  const representativeCapacity = details.representativeCapacity?.trim();
+const VALID_OBJECTOR_ROLES = new Set<ObjectorDetails['role']>([
+  'OWNER',
+  'AUTHORIZED_REPRESENTATIVE',
+  'TENANT',
+  'ASSET_MANAGER',
+]);
+
+export function validateObjectorDetails(details: Partial<ObjectorDetails> | null | undefined): ObjectorValidationResult {
+  const fullName = typeof details?.fullName === 'string' ? details.fullName.trim() : '';
+  const idOrRegistrationNumber =
+    typeof details?.idOrRegistrationNumber === 'string' ? details.idOrRegistrationNumber.trim() : '';
+  const contactPhone = typeof details?.contactPhone === 'string' ? details.contactPhone.trim() : '';
+  const emailAddress = typeof details?.emailAddress === 'string' ? details.emailAddress.trim() : '';
+  const postalAddress = typeof details?.postalAddress === 'string' ? details.postalAddress.trim() : '';
+  const representativeCapacity =
+    typeof details?.representativeCapacity === 'string' ? details.representativeCapacity.trim() : '';
+  const role: ObjectorDetails['role'] =
+    details?.role && VALID_OBJECTOR_ROLES.has(details.role) ? details.role : 'OWNER';
 
   const errors: ObjectorValidationErrors = {};
 
@@ -179,7 +191,7 @@ export function validateObjectorDetails(details: ObjectorDetails): ObjectorValid
   const sanitized: ObjectorDetails = {
     fullName,
     idOrRegistrationNumber,
-    role: details.role,
+    role,
     contactPhone,
     emailAddress,
     postalAddress,

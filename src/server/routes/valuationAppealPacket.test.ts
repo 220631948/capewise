@@ -119,11 +119,49 @@ async function post(body: unknown, extraHeaders: Record<string, string> = {}) {
   });
 }
 
+const VALID_OBJECTOR = {
+  fullName: 'Thabo Mokoena',
+  idOrRegistrationNumber: '8205145123081',
+  role: 'OWNER',
+  contactPhone: '+27 82 555 0192',
+  emailAddress: 'thabo.mokoena@propertytrust.co.za',
+  postalAddress: '14 Kloof Street, Gardens, Cape Town, 8001',
+};
+
+const VALID_COMPARABLES = [
+  {
+    id: 'comp-1',
+    erfNumber: '1050',
+    address: '14 Oak Avenue, Retreat',
+    suburb: 'Retreat',
+    saleDate: '2025-04-12',
+    extentM2: 680,
+    salePriceZar: 3750000,
+    ratePerM2Zar: 5515,
+    distanceMeters: 220,
+    varianceFromSubjectPercent: 0,
+    selected: true,
+  },
+];
+
+function validPacketBody(overrides: Record<string, unknown> = {}) {
+  return {
+    erfNumber: '1042',
+    suburb: 'Retreat',
+    rollValuationZar: 4850000,
+    proposedValuationZar: 3950000,
+    objector: VALID_OBJECTOR,
+    selectedGrounds: ['OVERSTATED_MARKET_VALUE'],
+    selectedComparables: VALID_COMPARABLES,
+    ...overrides,
+  };
+}
+
 after(() => server?.close());
 
 test('generate-packet returns a valid PDF and unchanged success shape', async () => {
   await start();
-  const res = await post({ erfNumber: '1042', suburb: 'Retreat' });
+  const res = await post(validPacketBody());
   assert.equal(res.status, 200);
   const json: any = await res.json();
   assert.equal(json.success, true);
@@ -142,7 +180,7 @@ test('generate-packet delegates statutory rates to coctFY2025', async () => {
   const current = coctFY2025(4850000, 'Single Residential 1');
   const proposed = coctFY2025(3950000, 'Single Residential 1');
   const expectedSavings = Math.max(0, current.monthlyPropertyRatesZar - proposed.monthlyPropertyRatesZar);
-  const res = await post({ erfNumber: '1042', rollValuationZar: 4850000, proposedValuationZar: 3950000 });
+  const res = await post(validPacketBody({ rollValuationZar: 4850000, proposedValuationZar: 3950000 }));
   assert.equal(res.status, 200);
   const json: any = await res.json();
   assert.equal(json.summary.currentRollValuationZar, 4850000);
@@ -230,7 +268,7 @@ test('generate-packet ignores spoofed x-tenant-id header and seals/charges verif
         'content-type': 'application/json',
         'x-tenant-id': 'tenant-b',
       },
-      body: JSON.stringify({ erfNumber: '1042', suburb: 'Retreat' }),
+      body: JSON.stringify(validPacketBody()),
     });
 
     assert.equal(res.status, 200);
@@ -379,7 +417,7 @@ test('generate-packet applies Enterprise white-label branding with unreachable l
     const res = await realFetch(`${started.baseUrl}/api/valuation/appeal/generate-packet`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ erfNumber: '7711', suburb: 'Claremont' }),
+      body: JSON.stringify(validPacketBody({ erfNumber: '7711', suburb: 'Claremont' })),
     });
     assert.equal(res.status, 200);
     const json: any = await res.json();

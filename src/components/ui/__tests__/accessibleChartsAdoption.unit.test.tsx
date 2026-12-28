@@ -159,9 +159,11 @@ describe('AccessibleChartContainer adoption across updated chart components', ()
     assert.ok(html.includes('Claremont'), 'should include suburb in dynamic summary');
     assert.ok(html.includes('aria-hidden="true"'), 'should hide visual chart canvas when tableData is present');
     assert.ok(html.includes('<table class="sr-only">'), 'should render sibling sr-only table');
-    assert.ok(html.includes('<caption>Valuation Curve (Claremont, 2018–2031)</caption>'), 'should render table caption');
+    assert.ok(html.includes('<caption>Valuation Curve (Claremont, 2026–2031)</caption>'), 'should render table caption starting at baseline year');
     assert.ok(html.includes('<th scope="col">Year</th>'), 'should render column headers');
-    assert.ok(html.includes('<th scope="row">2018</th>'), 'should render row headers');
+    assert.ok(!html.includes('2018 Roll'), 'should not plot synthetic 2018 Roll');
+    assert.ok(!html.includes('2021 Roll'), 'should not plot synthetic 2021 Roll');
+    assert.ok(!html.includes('2023 Roll'), 'should not plot synthetic 2023 Roll');
     assert.ok(html.includes('<th scope="row">2026</th>'), 'should include current year row');
     assert.ok(html.includes('<th scope="row">2031</th>'), 'should include target horizon year row');
   });

@@ -18,15 +18,55 @@
 
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import express from 'express';
+import type { Server } from 'node:http';
+import { inflateSync } from 'node:zlib';
 import {
   ValuationAppealService,
   SAPOA_LITIGATION_DISCLAIMER
 } from '../src/services/valuationAppealService.ts';
 import { validateObjectorDetails } from '../src/lib/objectorValidation.ts';
+import {
+  validateComparableSale,
+  validateComparableSalesForObjection,
+} from '../src/lib/comparableSalesValidation.ts';
+import { createValuationAppealPacketHandler } from '../src/server/routes/valuationAppealPacket.ts';
+import { sanitizeAgentText } from '../src/server/text/sanitizeAgentText.ts';
 import type {
   ObjectorDetails,
   ComparableAppealEvidence
 } from '../src/types/valuationAppeal.ts';
+
+function extractPdfText(pdfBuffer: Buffer): string {
+  const chunks: string[] = [pdfBuffer.toString('latin1')];
+  let cursor = 0;
+  while (cursor < pdfBuffer.length) {
+    const streamIdx = pdfBuffer.indexOf('stream', cursor, 'latin1');
+    if (streamIdx === -1) break;
+    let dataStart = streamIdx + 6;
+    if (pdfBuffer[dataStart] === 0x0d && pdfBuffer[dataStart + 1] === 0x0a) dataStart += 2;
+    else if (pdfBuffer[dataStart] === 0x0a) dataStart += 1;
+    const endIdx = pdfBuffer.indexOf('endstream', dataStart, 'latin1');
+    if (endIdx === -1) break;
+    const rawStream = pdfBuffer.subarray(dataStart, endIdx);
+    try {
+      const inflated = inflateSync(rawStream);
+      const streamText = inflated.toString('latin1');
+      chunks.push(streamText);
+      const hexMatches = streamText.matchAll(/<([0-9a-fA-F]{4,})>/g);
+      for (const match of hexMatches) {
+        const hex = match[1];
+        if (hex.length % 2 === 0) {
+          chunks.push(Buffer.from(hex, 'hex').toString('latin1'));
+        }
+      }
+    } catch {
+      // Non-Flate stream — ignore
+    }
+    cursor = endIdx + 9;
+  }
+  return chunks.join('\n');
+}
 
 describe('Valuation Objection Evidence Pack (PBI-010)', () => {
   // AC-010-01: Canonical coctFY2025() delegation
@@ -122,12 +162,12 @@ describe('Valuation Objection Evidence Pack (PBI-010)', () => {
     );
 
     assert.equal(analysis.erfNumber, '1042');
-    assert.ok(analysis.percentageChange > 40); // 3.4M -> 4.85M = +42.6%
+    assert.ok(analysis.percentageChange !== null && analysis.percentageChange > 40); // 3.4M -> 4.85M = +42.6%
     assert.equal(analysis.anomalySeverity, 'CRITICAL');
     assert.equal(analysis.appealViability, 'HIGH');
     assert.ok(analysis.potentialMonthlySavingsZar > 0);
     assert.equal(analysis.potentialFiveYearCycleSavingsZar, analysis.potentialAnnualSavingsZar * 5);
-    assert.ok(analysis.comparableEvidence.length > 0);
+    assert.equal(analysis.comparableEvidence.length, 0);
     assert.ok(analysis.statutoryGrounds.length >= 3);
   });
 
@@ -382,5 +422,232 @@ describe('Valuation Objection Evidence Pack (PBI-010)', () => {
 
     assert.equal(testDomainEmail.isValid, false);
     assert.ok(testDomainEmail.errors.emailAddress);
+
+    const serverPlaceholderEmail = validateObjectorDetails({
+      fullName: 'Amina Patel',
+      idOrRegistrationNumber: '8907120145082',
+      role: 'OWNER',
+      contactPhone: '+27 83 555 0123',
+      emailAddress: 'rates-appeals@capewise.co.za',
+      postalAddress: '18 Wale Street, Bo-Kaap, Cape Town',
+    });
+    assert.equal(serverPlaceholderEmail.isValid, false);
+    assert.ok(serverPlaceholderEmail.errors.emailAddress);
+  });
+
+  it('keeps non-numeric erfNumber 1042-RE as string with zero NaN and zero synthetic comparables when history is absent', () => {
+    const analysis = ValuationAppealService.analyzeParcelValuationAnomaly({
+      erfNumber: '1042-RE',
+      suburb: 'Claremont',
+      zoning: 'SR1',
+      areaSqm: 720,
+      currentValuationZar: 4200000,
+    });
+
+    assert.equal(analysis.erfNumber, '1042-RE');
+    assert.equal(analysis.previousRoll, null);
+    assert.equal(analysis.varianceZar, null);
+    assert.equal(analysis.percentageChange, null);
+    assert.equal(analysis.suburbMedianPercentageChange, null);
+    assert.equal(analysis.relativeAnomalyDelta, null);
+    assert.equal(analysis.comparableEvidence.length, 0);
+    assert.equal(JSON.stringify(analysis).includes('NaN'), false);
+    assert.equal(JSON.stringify(analysis).includes('Nearby Road'), false);
+
+    // Missing valuation must throw rather than defaulting to R4,850,000
+    assert.throws(
+      () =>
+        ValuationAppealService.analyzeParcelValuationAnomaly({
+          erfNumber: '1042-RE',
+          suburb: 'Claremont',
+        }),
+      /verified positive GV2025 roll valuation is required/
+    );
+  });
+
+  it('validates manual comparable sales entries and requires comparables for OVERSTATED_MARKET_VALUE', () => {
+    const valid = validateComparableSale({
+      erfNumber: '1042-RE',
+      address: '14 Oak Avenue, Claremont',
+      saleDate: '2025-04-12',
+      extentM2: 680,
+      salePriceZar: 3750000,
+    });
+    assert.equal(valid.isValid, true);
+    assert.equal(valid.sanitized?.erfNumber, '1042-RE');
+    assert.equal(valid.sanitized?.ratePerM2Zar, Math.round(3750000 / 680));
+
+    const invalid = validateComparableSale({
+      erfNumber: '  ',
+      address: 'A',
+      saleDate: '2025-02-31',
+      extentM2: 0,
+      salePriceZar: -100,
+    });
+    assert.equal(invalid.isValid, false);
+    assert.ok(invalid.errors.erfNumber);
+    assert.ok(invalid.errors.address);
+    assert.ok(invalid.errors.saleDate);
+    assert.ok(invalid.errors.extentM2);
+    assert.ok(invalid.errors.salePriceZar);
+
+    const missingComps = validateComparableSalesForObjection([], ['OVERSTATED_MARKET_VALUE']);
+    assert.equal(missingComps.isValid, false);
+
+    const nonMarketGround = validateComparableSalesForObjection([], ['INCORRECT_CATEGORY']);
+    assert.equal(nonMarketGround.isValid, true);
+  });
+
+  it('server POST /api/valuation/appeal/generate-packet rejects placeholder objector data, missing comparables, and never prints synthetic PDF fields', async () => {
+    const app = express();
+    app.use(express.json());
+    app.use((req, _res, next) => {
+      (req as any).auth = {
+        identity: {
+          uid: 'test-uid',
+          tenantId: 'test-tenant',
+          role: 'standard_user',
+          isSuperAdmin: false,
+        },
+      };
+      next();
+    });
+    app.post(
+      '/api/valuation/appeal/generate-packet',
+      createValuationAppealPacketHandler({
+        getDb: () => undefined,
+        sanitizeAgentText,
+        clampInt: (v, def, min, max) => {
+          const n = v === undefined ? def : Number(v);
+          if (!Number.isFinite(n)) return def;
+          return Math.min(max, Math.max(min, Math.floor(n)));
+        },
+        planningError: (res, err) => {
+          res.status(err?.status || 500).json({ success: false, error: err?.message || 'Error' });
+        },
+      })
+    );
+
+    const srv = await new Promise<Server>((resolve) => {
+      const s = app.listen(0, '127.0.0.1', () => resolve(s));
+    });
+    const addr = srv.address();
+    if (!addr || typeof addr === 'string') throw new Error('Failed to bind ephemeral port');
+    const url = `http://127.0.0.1:${addr.port}/api/valuation/appeal/generate-packet`;
+
+    const validObjector: ObjectorDetails = {
+      fullName: 'Thabo Mokoena',
+      idOrRegistrationNumber: '8205145123081',
+      role: 'OWNER',
+      contactPhone: '+27 82 555 0192',
+      emailAddress: 'thabo.mokoena@propertytrust.co.za',
+      postalAddress: '14 Kloof Street, Gardens, Cape Town, 8001',
+    };
+
+    const validComparable = {
+      id: 'manual-1',
+      erfNumber: '1042-RE',
+      address: '14 Oak Avenue, Claremont',
+      suburb: 'Claremont',
+      saleDate: '2025-04-12',
+      extentM2: 680,
+      salePriceZar: 3750000,
+    };
+
+    try {
+      // 1. Omitted objector details -> 400
+      const omittedObjRes = await fetch(url, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          erfNumber: '1042-RE',
+          suburb: 'Claremont',
+          rollValuationZar: 4850000,
+          proposedValuationZar: 3950000,
+          selectedGrounds: ['OVERSTATED_MARKET_VALUE'],
+          selectedComparables: [validComparable],
+        }),
+      });
+      assert.equal(omittedObjRes.status, 400);
+
+      // 2. Placeholder SA ID 8501015024088 / Registered Property Owner / rates-appeals@capewise.co.za -> 400
+      const placeholderRes = await fetch(url, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          erfNumber: '1042-RE',
+          suburb: 'Claremont',
+          rollValuationZar: 4850000,
+          proposedValuationZar: 3950000,
+          objector: {
+            fullName: 'Registered Property Owner',
+            idOrRegistrationNumber: '8501015024088',
+            role: 'OWNER',
+            contactPhone: '+27 (0)21 400 1111',
+            emailAddress: 'rates-appeals@capewise.co.za',
+            postalAddress: '14 Kloof Street, Gardens, Cape Town',
+          },
+          selectedGrounds: ['OVERSTATED_MARKET_VALUE'],
+          selectedComparables: [validComparable],
+        }),
+      });
+      assert.equal(placeholderRes.status, 400);
+      const placeholderJson: any = await placeholderRes.json();
+      assert.equal(placeholderJson.code, 'INVALID_OBJECTOR_DETAILS');
+
+      // 3. Empty selectedComparables for OVERSTATED_MARKET_VALUE -> 400
+      const emptyCompsRes = await fetch(url, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          erfNumber: '1042-RE',
+          suburb: 'Claremont',
+          rollValuationZar: 4850000,
+          proposedValuationZar: 3950000,
+          objector: validObjector,
+          selectedGrounds: ['OVERSTATED_MARKET_VALUE'],
+          selectedComparables: [],
+        }),
+      });
+      assert.equal(emptyCompsRes.status, 400);
+      const emptyCompsJson: any = await emptyCompsRes.json();
+      assert.equal(emptyCompsJson.code, 'COMPARABLES_REQUIRED');
+
+      // 4. Valid request succeeds and PDF contains user comparables without any fabricated data
+      const okRes = await fetch(url, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          erfNumber: '1042-RE',
+          suburb: 'Claremont',
+          rollValuationZar: 4850000,
+          proposedValuationZar: 3950000,
+          objector: validObjector,
+          selectedGrounds: ['OVERSTATED_MARKET_VALUE'],
+          selectedComparables: [validComparable],
+        }),
+      });
+      assert.equal(okRes.status, 200);
+      const okJson: any = await okRes.json();
+      assert.equal(okJson.success, true);
+      assert.equal(okJson.summary.erfNumber, '1042-RE');
+      assert.equal(okJson.summary.comparablesCount, 1);
+
+      const pdfText = extractPdfText(Buffer.from(okJson.pdfBase64, 'base64'));
+      assert.equal(pdfText.includes('Nearby Road'), false, 'PDF must never contain Nearby Road');
+      assert.equal(pdfText.includes('Park Crescent'), false, 'PDF must never contain Park Crescent');
+      assert.equal(pdfText.includes('Avenue de Mist'), false, 'PDF must never contain Avenue de Mist');
+      assert.equal(pdfText.includes('(+41.2% SPIKE)'), false, 'PDF must never contain (+41.2% SPIKE)');
+      assert.equal(
+        pdfText.includes(Math.round(4850000 * 0.71).toLocaleString()),
+        false,
+        'PDF must never contain rollValuationZar * 0.71'
+      );
+      assert.equal(pdfText.includes('Not provided'), true, 'PDF must mark omitted GV2022 as Not provided');
+      assert.equal(pdfText.includes('Erf 1042-RE'), true, 'PDF must render non-numeric erf string verbatim');
+      assert.equal(pdfText.includes('14 Oak Avenue, Claremont'), true, 'PDF must render submitted comparable address verbatim');
+    } finally {
+      await new Promise<void>((resolve) => srv.close(() => resolve()));
+    }
   });
 });

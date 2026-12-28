@@ -65,7 +65,6 @@
  */
 
 import React, { useState, useId, useMemo, useEffect, useContext } from 'react';
-import { Table, TableHead } from '@/components/ui/Table';
 import { Link, useNavigate, useSearchParams } from 'react-router';
 import {
   Scale,
@@ -83,6 +82,8 @@ import { Button } from '@/components/ui/Button';
 import { useToast } from '@/components/ui/useToast';
 import { ObjectorParticularsFieldset } from '@/components/valuation/ObjectorParticularsFieldset';
 import { useObjectorParticularsForm } from '@/components/valuation/useObjectorParticularsForm';
+import { ManualComparablesSchedule } from '@/components/valuation/ManualComparablesSchedule';
+import { validateComparableSalesForObjection } from '@/lib/comparableSalesValidation';
 import { ValuationAppealService } from '@/services/valuationAppealService';
 import {
   CADASTRE_PARCELS_STORE,
@@ -92,7 +93,8 @@ import {
 import type {
   ValuationAnomalyAnalysis,
   MpraObjectionFormType,
-  MpraObjectionPayload
+  MpraObjectionPayload,
+  ComparableAppealEvidence,
 } from '@/types/valuationAppeal';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
 import { useResolvedStatutoryParcel } from '@/hooks/useResolvedStatutoryParcel';
@@ -113,10 +115,12 @@ const QUICK_PARCELS = [
 interface ValuationAppealDossierPayload {
   parcel: ResolvedStatutoryParcel;
   rollValuationZar: number | null;
+  previousRollValuationZar?: number | null;
   proposedValuationZar: number | null;
   formType: MpraObjectionFormType;
   selectedGrounds: string[];
   motivationText: string;
+  manualComparables?: ComparableAppealEvidence[];
 }
 
 function buildDefaultFixtureParcel(): ResolvedStatutoryParcel {
@@ -163,6 +167,7 @@ export const ValuationAppealsPage: React.FC = () => {
   const proposedValueInputId = useId();
   const motivationTextareaId = useId();
   const manualRollValuationInputId = useId();
+  const optionalGv2022InputId = useId();
   const projectSelectId = useId();
 
   const urlProjectId = searchParams.get('projectId')?.trim() || '';
@@ -179,6 +184,8 @@ export const ValuationAppealsPage: React.FC = () => {
   // Selected parcel & roll valuation state (never fabricate R2,500,000 for live parcels)
   const [activeParcel, setActiveParcel] = useState<ResolvedStatutoryParcel>(() => buildDefaultFixtureParcel());
   const [manualRollValuationZar, setManualRollValuationZar] = useState<number | null>(null);
+  const [optionalGv2022ValuationZar, setOptionalGv2022ValuationZar] = useState<number | null>(null);
+  const [manualComparables, setManualComparables] = useState<ComparableAppealEvidence[]>([]);
 
   // User input overrides
   const [proposedValuation, setProposedValuation] = useState<number | null>(null);
@@ -209,7 +216,9 @@ export const ValuationAppealsPage: React.FC = () => {
     onResolved: (resolved) => {
       setActiveParcel(resolved);
       setManualRollValuationZar(null);
+      setOptionalGv2022ValuationZar(null);
       setProposedValuation(null);
+      setManualComparables([]);
       setPersistenceError(null);
     },
     toasts: {
@@ -247,12 +256,16 @@ export const ValuationAppealsPage: React.FC = () => {
           if (typeof record.payload.rollValuationZar === 'number' && record.payload.rollValuationZar > 0) {
             setManualRollValuationZar(record.payload.rollValuationZar);
           }
+          if (typeof record.payload.previousRollValuationZar === 'number' && record.payload.previousRollValuationZar > 0) {
+            setOptionalGv2022ValuationZar(record.payload.previousRollValuationZar);
+          }
           if (typeof record.payload.proposedValuationZar === 'number') {
             setProposedValuation(record.payload.proposedValuationZar);
           }
           if (record.payload.formType) setFormType(record.payload.formType);
           if (Array.isArray(record.payload.selectedGrounds)) setSelectedGrounds(record.payload.selectedGrounds);
           if (typeof record.payload.motivationText === 'string') setMotivationText(record.payload.motivationText);
+          if (Array.isArray(record.payload.manualComparables)) setManualComparables(record.payload.manualComparables);
         }
       } catch (err: unknown) {
         if (cancelled) return;
@@ -291,11 +304,29 @@ export const ValuationAppealsPage: React.FC = () => {
         zoning: activeParcel.zoningCode,
         valuation: effectiveRollValuationZar,
         center: activeParcel.center,
+        comparableEvidence: manualComparables,
       },
-      undefined,
-      proposedValuation ?? undefined
+      optionalGv2022ValuationZar,
+      proposedValuation ?? null
     );
-  }, [activeParcel, effectiveRollValuationZar, hasVerifiedRollValuation, proposedValuation]);
+  }, [
+    activeParcel,
+    effectiveRollValuationZar,
+    hasVerifiedRollValuation,
+    optionalGv2022ValuationZar,
+    proposedValuation,
+    manualComparables,
+  ]);
+
+  const selectedManualComparables = useMemo(
+    () => manualComparables.filter((c) => c.selected),
+    [manualComparables]
+  );
+
+  const comparablesValidation = useMemo(
+    () => validateComparableSalesForObjection(selectedManualComparables, selectedGrounds, activeParcel.suburb),
+    [selectedManualComparables, selectedGrounds, activeParcel.suburb]
+  );
 
   // Current proposed value fallback
   const effectiveProposedValue = analysis ? (proposedValuation ?? analysis.fairMarketEstimateZar) : 0;
@@ -310,6 +341,8 @@ export const ValuationAppealsPage: React.FC = () => {
       analysis.currentRoll.zoningCode
     );
   }, [effectiveProposedValue, analysis]);
+
+  const canExportPdf = Boolean(analysis && proposedRates && objectorForm.isValid && comparablesValidation.isValid);
 
   const monthlySavingsZar =
     analysis && proposedRates
@@ -346,10 +379,12 @@ export const ValuationAppealsPage: React.FC = () => {
       payload: {
         parcel: activeParcel,
         rollValuationZar: effectiveRollValuationZar,
+        previousRollValuationZar: optionalGv2022ValuationZar,
         proposedValuationZar: proposedValuation ?? (analysis?.fairMarketEstimateZar ?? null),
         formType,
         selectedGrounds,
         motivationText,
+        manualComparables,
       },
     });
     setSavedDossierId(saved.id);
@@ -404,6 +439,17 @@ export const ValuationAppealsPage: React.FC = () => {
       return;
     }
 
+    if (!comparablesValidation.isValid) {
+      toast({
+        title: 'Comparable Sales Evidence Required',
+        description:
+          comparablesValidation.error ||
+          'Add at least one validated comparable sale before exporting an Overstated Market Value objection PDF.',
+        variant: 'destructive',
+      });
+      return;
+    }
+
     setIsGeneratingPdf(true);
     setPersistenceError(null);
     try {
@@ -414,12 +460,13 @@ export const ValuationAppealsPage: React.FC = () => {
         streetAddress: activeParcel.address,
         objector: objectorForm.sanitized,
         rollValuationZar: analysis.currentRoll.marketValueZar,
+        previousRollValuationZar: optionalGv2022ValuationZar,
         proposedValuationZar: effectiveProposedValue,
         currentRatesMonthlyZar: analysis.currentRoll.monthlyRatesZar,
         proposedRatesMonthlyZar: proposedRates.monthlyRatesZar,
         selectedGrounds,
         motivationNarrative: motivationText,
-        selectedComparables: analysis.comparableEvidence.slice(0, 3),
+        selectedComparables: comparablesValidation.sanitized,
         coordinates: analysis.coordinates,
       };
 
@@ -544,7 +591,7 @@ export const ValuationAppealsPage: React.FC = () => {
               variant="primary"
               size="sm"
               onClick={handleGeneratePacket}
-              disabled={isGeneratingPdf || !objectorForm.isValid || !analysis}
+              disabled={isGeneratingPdf || !canExportPdf}
               className="flex items-center gap-1.5"
             >
               <Download className="h-4 w-4" aria-hidden="true" />
@@ -716,26 +763,53 @@ export const ValuationAppealsPage: React.FC = () => {
             </div>
             <div className="mt-2 flex items-baseline gap-2">
               <span className="text-3xl font-extrabold tracking-tight text-surface-900">
-                {analysis.anomalyScore}
+                {analysis.percentageChange !== null ? analysis.anomalyScore : '—'}
               </span>
-              <span className="text-xs text-surface-600">/ 100 Index</span>
+              <span className="text-xs text-surface-600">
+                {analysis.percentageChange !== null ? '/ 100 Index' : 'Awaiting GV2022 roll'}
+              </span>
             </div>
             <p className="mt-2 text-xs text-surface-600 dark:text-surface-400">
-              +{analysis.relativeAnomalyDelta}% above suburb median trend ({analysis.suburbMedianPercentageChange}% baseline).
+              {analysis.relativeAnomalyDelta !== null && analysis.suburbMedianPercentageChange !== null
+                ? `${analysis.relativeAnomalyDelta >= 0 ? '+' : ''}${analysis.relativeAnomalyDelta}% vs suburb median trend (${analysis.suburbMedianPercentageChange}% baseline).`
+                : analysis.percentageChange !== null
+                  ? `${analysis.percentageChange >= 0 ? '+' : ''}${analysis.percentageChange}% change from entered GV2022 roll.`
+                  : 'Enter your verified GV2022 roll value below to compute historical roll variance.'}
             </p>
           </div>
 
-          {/* GV2022 Historical Baseline */}
+          {/* GV2022 Historical Baseline (Optional Verified User Input) */}
           <div className="rounded-2xl border border-surface-200 bg-surface-100/60 p-4 shadow-sm">
             <div className="flex items-center justify-between text-xs text-surface-600">
-              <span>GV2022 Certified Roll</span>
+              <label htmlFor={optionalGv2022InputId}>GV2022 Roll (Optional)</label>
               <Calendar className="h-3.5 w-3.5 text-surface-400" aria-hidden="true" />
             </div>
-            <div className="mt-2 text-2xl font-bold tracking-tight text-surface-900">
-              R {analysis.previousRoll.marketValueZar.toLocaleString('en-ZA')}
+            <div className="mt-2">
+              {analysis.previousRoll ? (
+                <div className="text-xl font-bold tracking-tight text-surface-900">
+                  R {analysis.previousRoll.marketValueZar.toLocaleString('en-ZA')}
+                </div>
+              ) : (
+                <div className="text-sm font-semibold text-surface-600">Not provided</div>
+              )}
+              <input
+                id={optionalGv2022InputId}
+                type="number"
+                min={10000}
+                step={50000}
+                value={optionalGv2022ValuationZar ?? ''}
+                onChange={(e) => {
+                  const val = Number(e.target.value);
+                  setOptionalGv2022ValuationZar(Number.isFinite(val) && val > 0 ? val : null);
+                }}
+                placeholder="Enter prior GV2022 ZAR..."
+                className="mt-2 w-full rounded-lg border border-border-control bg-surface-50 px-2.5 py-1.5 text-xs text-surface-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+              />
             </div>
-            <p className="mt-2 text-xs text-surface-600 dark:text-surface-400">
-              Monthly Rates: R {analysis.previousRoll.monthlyRatesZar.toLocaleString('en-ZA')} / mo
+            <p className="mt-1.5 text-[11px] text-surface-600 dark:text-surface-400">
+              {analysis.previousRoll
+                ? `Monthly Rates: R ${analysis.previousRoll.monthlyRatesZar.toLocaleString('en-ZA')} / mo`
+                : 'From prior municipal rates notice'}
             </p>
           </div>
 
@@ -743,7 +817,11 @@ export const ValuationAppealsPage: React.FC = () => {
           <div className="rounded-2xl border border-surface-200 bg-surface-100/60 p-4 shadow-sm">
             <div className="flex items-center justify-between text-xs text-surface-600">
               <span>GV2025 Current Roll</span>
-              <span className="font-semibold text-state-error">+{analysis.percentageChange}% Spike</span>
+              {analysis.percentageChange !== null && (
+                <span className="font-semibold text-state-error">
+                  {analysis.percentageChange >= 0 ? '+' : ''}{analysis.percentageChange}% vs GV2022
+                </span>
+              )}
             </div>
             <div className="mt-2 text-2xl font-bold tracking-tight text-surface-900">
               R {analysis.currentRoll.marketValueZar.toLocaleString('en-ZA')}
@@ -848,48 +926,14 @@ export const ValuationAppealsPage: React.FC = () => {
               </div>
             </div>
 
-            {/* Comparable Sales Evidence Schedule */}
-            <div className="rounded-2xl border border-surface-200 bg-surface-100/60 p-5 shadow-sm">
-              <h2 id="verified-comparable-sales-heading" className="text-base font-semibold text-surface-900">
-                Verified Comparable Market Sales Schedule
-              </h2>
-              <p className="mt-1 text-xs text-surface-600 dark:text-surface-400">
-                Arm&apos;s length deeds registry transfers within 1.2km radius substantiating fair market value.
-              </p>
-
-              <Table
-                aria-labelledby="verified-comparable-sales-heading"
-                wrapperClassName="mt-4"
-                className="w-full text-left text-xs text-surface-700"
-              >
-                <thead className="border-b border-surface-200 bg-surface-200/40 text-[11px] uppercase tracking-wider text-surface-600">
-                  <tr>
-                    <TableHead className="h-auto px-0 py-2.5 pl-3 font-bold text-inherit">Erf & Address</TableHead>
-                    <TableHead className="h-auto px-0 py-2.5 font-bold text-inherit">Date</TableHead>
-                    <TableHead className="h-auto px-0 py-2.5 font-bold text-inherit">Sale Price</TableHead>
-                    <TableHead className="h-auto px-0 py-2.5 font-bold text-inherit">Rate / m²</TableHead>
-                    <TableHead className="h-auto px-0 py-2.5 pr-3 font-bold text-inherit">Distance</TableHead>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-surface-200/60">
-                  {analysis.comparableEvidence.map((comp) => (
-                    <tr key={comp.id} className="hover:bg-surface-200/30">
-                      <td className="py-2.5 pl-3 font-medium text-surface-900">
-                        {comp.address} (Erf {comp.erfNumber})
-                      </td>
-                      <td className="py-2.5 text-surface-600">{comp.saleDate}</td>
-                      <td className="py-2.5 font-semibold text-surface-900">
-                        R {comp.salePriceZar.toLocaleString('en-ZA')}
-                      </td>
-                      <td className="py-2.5 font-mono text-surface-600 dark:text-surface-400">
-                        R {comp.ratePerM2Zar.toLocaleString('en-ZA')}/m²
-                      </td>
-                      <td className="py-2.5 pr-3 text-surface-600">{comp.distanceMeters}m</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </Table>
-            </div>
+            {/* Manual Comparable Sales Evidence Schedule */}
+            <ManualComparablesSchedule
+              comparables={manualComparables}
+              onChange={setManualComparables}
+              defaultSuburb={activeParcel.suburb}
+              requiresComparables={selectedGrounds.includes('OVERSTATED_MARKET_VALUE')}
+              density="standard"
+            />
           </section>
 
           {/* Right Column: Interactive Proposed Value & Form Synthesis (5 cols) */}
@@ -916,7 +960,7 @@ export const ValuationAppealsPage: React.FC = () => {
                   <input
                     id={proposedValueInputId}
                     type="range"
-                    min={Math.round(analysis.previousRoll.marketValueZar * 0.9)}
+                    min={Math.round((analysis.previousRoll?.marketValueZar ?? Math.round(analysis.currentRoll.marketValueZar * 0.5)) * 0.9)}
                     max={analysis.currentRoll.marketValueZar}
                     step={25000}
                     value={effectiveProposedValue}
@@ -924,8 +968,10 @@ export const ValuationAppealsPage: React.FC = () => {
                     className="mt-2 w-full accent-primary-500"
                   />
                   <div className="mt-1 flex justify-between text-[10px] text-surface-600 font-mono">
-                    <span>R {(Math.round(analysis.previousRoll.marketValueZar * 0.9)).toLocaleString('en-ZA')}</span>
-                    <span>Fair Est: R {analysis.fairMarketEstimateZar.toLocaleString('en-ZA')}</span>
+                    <span>
+                      R {Math.round((analysis.previousRoll?.marketValueZar ?? Math.round(analysis.currentRoll.marketValueZar * 0.5)) * 0.9).toLocaleString('en-ZA')}
+                    </span>
+                    <span>Proposed: R {effectiveProposedValue.toLocaleString('en-ZA')}</span>
                     <span>Roll: R {analysis.currentRoll.marketValueZar.toLocaleString('en-ZA')}</span>
                   </div>
                 </div>
@@ -1017,9 +1063,11 @@ export const ValuationAppealsPage: React.FC = () => {
                 {/* Objector Particulars Form Section */}
                 <ObjectorParticularsFieldset form={objectorForm} density="standard" />
 
-                {!objectorForm.isValid && (
+                {(!objectorForm.isValid || !comparablesValidation.isValid) && (
                   <p className="text-[11px] text-surface-600 dark:text-surface-400">
-                    Complete all required objector particulars above to enable MPRA PDF export.
+                    {!objectorForm.isValid
+                      ? 'Complete all required objector particulars above to enable MPRA PDF export.'
+                      : comparablesValidation.error || 'Add at least one validated comparable sale to enable MPRA PDF export.'}
                   </p>
                 )}
 
@@ -1030,7 +1078,7 @@ export const ValuationAppealsPage: React.FC = () => {
                     size="lg"
                     className="w-full flex items-center justify-center gap-2 py-3"
                     onClick={handleGeneratePacket}
-                    disabled={isGeneratingPdf || !objectorForm.isValid || !analysis}
+                    disabled={isGeneratingPdf || !canExportPdf}
                   >
                     <Download className="h-4 w-4" aria-hidden="true" />
                     <span>

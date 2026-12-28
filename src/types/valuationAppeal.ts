@@ -117,12 +117,12 @@ export interface ValuationAnomalyAnalysis {
   suburb: string;
   address: string;
   coordinates: [number, number]; // [lng, lat] EPSG:4326
-  previousRoll: ValuationRollRecord; // GV2022
+  previousRoll: ValuationRollRecord | null; // Verified GV2022 roll when provided
   currentRoll: ValuationRollRecord;  // GV2025
-  varianceZar: number;
-  percentageChange: number;
-  suburbMedianPercentageChange: number;
-  relativeAnomalyDelta: number; // Percentage points above suburb median
+  varianceZar: number | null;
+  percentageChange: number | null;
+  suburbMedianPercentageChange: number | null;
+  relativeAnomalyDelta: number | null; // Percentage points above suburb median when verified
   anomalyType: AnomalyType;
   anomalySeverity: AnomalySeverity;
   anomalyScore: number; // 0-100 severity index
@@ -172,6 +172,7 @@ export interface MpraObjectionPayload {
   sg21Code?: string;
   objector: ObjectorDetails;
   rollValuationZar: number;
+  previousRollValuationZar?: number | null;
   proposedValuationZar: number;
   currentRatesMonthlyZar: number;
   proposedRatesMonthlyZar: number;

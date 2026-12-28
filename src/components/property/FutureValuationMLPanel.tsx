@@ -140,27 +140,18 @@ export const FutureValuationMLPanel: React.FC<FutureValuationMLPanelProps> = ({
 
   const effectiveAnnualRate = (suburbMomentum * scenarioMultiplier * modelFactor);
 
-  // Generate historical (2018, 2021, 2023 CoCT Rolls) and projected curve
+  // Generate forward heuristic projection curve starting from current baseline (no synthetic historical rolls)
   const projectionData = useMemo(() => {
     const points: ProjectionDataPoint[] = [];
 
-    // Historical Points (based on CoCT statutory valuation roll cycles)
-    const val2018 = Math.round(baseVal * Math.pow(1 - suburbMomentum * 0.9, 8));
-    const val2021 = Math.round(baseVal * Math.pow(1 - suburbMomentum * 0.85, 5));
-    const val2023 = Math.round(baseVal * Math.pow(1 - suburbMomentum * 0.92, 3));
-
-    points.push({ year: 2018, label: '2018 Roll', historical: val2018 });
-    points.push({ year: 2021, label: '2021 Roll', historical: val2021 });
-    points.push({ year: 2023, label: '2023 Roll', historical: val2023 });
-    points.push({ 
-      year: 2026, 
-      label: '2026 (Now)', 
-      historical: baseVal,
+    points.push({
+      year: currentYear,
+      label: `${currentYear} (Baseline)`,
       projectedBase: baseVal,
       projectedOptimistic: baseVal,
       projectedConservative: baseVal,
       upperBound: baseVal,
-      lowerBound: baseVal
+      lowerBound: baseVal,
     });
 
     // Future Points up to 10 years ahead
@@ -180,12 +171,12 @@ export const FutureValuationMLPanel: React.FC<FutureValuationMLPanelProps> = ({
         projectedOptimistic: Math.round(optGrowth),
         projectedConservative: Math.round(consGrowth),
         upperBound: Math.round(upper),
-        lowerBound: Math.round(lower)
+        lowerBound: Math.round(lower),
       });
     }
 
     return points;
-  }, [baseVal, effectiveAnnualRate, suburbMomentum]);
+  }, [baseVal, effectiveAnnualRate, currentYear]);
 
   const targetPoint = useMemo(() => {
     const targetYr = currentYear + horizonYears;
@@ -210,6 +201,14 @@ export const FutureValuationMLPanel: React.FC<FutureValuationMLPanelProps> = ({
           <p>Insufficient Data — no live valuation baseline. Forecast uses illustrative R3,850,000 DEMO baseline; heuristic only, not a valuation.</p>
         </div>
       )}
+      <div role="note" aria-label="Illustrative heuristic forecast notice" className="flex items-start gap-2 rounded-xl border border-border-default bg-muted/50 p-3 text-xs leading-relaxed text-fg-secondary">
+        <span className="inline-flex shrink-0 items-center rounded-full border border-border-default bg-elevated px-2 py-0.5 text-[10px] font-bold uppercase tracking-widest text-fg-secondary">
+          Illustrative Heuristic
+        </span>
+        <p>
+          Forward projections apply fixed illustrative suburb growth multipliers from the current baseline and are not a trained statistical valuation. Automated City of Cape Town historical roll series (GV2018, GV2022, GV2025) are not yet connected and are intentionally omitted rather than synthesized.
+        </p>
+      </div>
       {/* Header Banner */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-surface-100 pb-5">
         <div>
@@ -218,14 +217,14 @@ export const FutureValuationMLPanel: React.FC<FutureValuationMLPanelProps> = ({
               <Brain className="w-4 h-4" />
             </span>
             <h3 className="text-lg font-bold text-surface-900 tracking-tight">
-              Machine Learning Future Valuation Engine
+              Illustrative Future Valuation Scenario Explorer
             </h3>
-            <Badge className="bg-state-success-bg text-state-success border-state-success-border font-mono text-[10px]">
-              CoCT Spatial Model v4.2
+            <Badge className="bg-state-warning-bg text-state-warning border-state-warning-border font-mono text-[10px]">
+              Heuristic Projection
             </Badge>
           </div>
           <p className="text-xs text-surface-500">
-            Predictive spatial regression incorporating historical CoCT general valuation rolls (2018–2023), neighborhood CAGR, and micro-location urban proxies.
+            Scenario-based forward growth explorer using illustrative suburb momentum multipliers from the current valuation baseline.
           </p>
         </div>
 
@@ -397,22 +396,22 @@ export const FutureValuationMLPanel: React.FC<FutureValuationMLPanelProps> = ({
           <div className="text-[10px] text-surface-500 mt-1">Model suburb index: {(suburbMomentum * 100).toFixed(1)}%</div>
         </div>
 
-        {/* Confidence Band Range */}
+        {/* Sensitivity Band Range */}
         <div className="p-4 rounded-xl bg-surface-50 border border-surface-200/80">
-          <div className="text-[11px] font-semibold text-surface-500 uppercase tracking-wider">Est. Range (±1.5σ)</div>
+          <div className="text-[11px] font-semibold text-surface-500 uppercase tracking-wider">Illustrative Range</div>
           <div className="text-xs font-mono font-bold text-surface-800 mt-1.5">
             {formatZarCompact(targetPoint?.lowerBound || projectedValue * 0.9, ML_VALUATION_COMPACT_OPTIONS)} – {formatZarCompact(targetPoint?.upperBound || projectedValue * 1.1, ML_VALUATION_COMPACT_OPTIONS)}
           </div>
-          <div className="text-[10px] text-surface-400 mt-1">85% Confidence Interval</div>
+          <div className="text-[10px] text-surface-400 mt-1">Illustrative Sensitivity Band</div>
         </div>
       </div>
 
-      {/* Main ML Forecast Chart */}
+      {/* Main Forecast Chart */}
       <div className="space-y-2">
         <div className="flex items-center justify-between">
           <h4 className="text-xs font-bold text-surface-700 uppercase tracking-wider flex items-center gap-2">
             <TrendingUp className="w-4 h-4 text-primary-600" />
-            Valuation Curve (2018 Historical Roll to {currentYear + horizonYears} Projection)
+            Valuation Curve ({currentYear} Baseline to {currentYear + horizonYears} Illustrative Projection)
           </h4>
           <span className="text-[10px] text-surface-400 italic">Values expressed in ZAR (Rand)</span>
         </div>
@@ -420,16 +419,13 @@ export const FutureValuationMLPanel: React.FC<FutureValuationMLPanelProps> = ({
         <div className="h-64 w-full min-h-[256px] bg-surface-50/50 p-3 rounded-xl border border-surface-200/70 relative">
           <AccessibleChartContainer
             label="Property valuation projection curve area chart"
-            summary={`Plots historical valuation rolls and projected values from 2018 to ${currentYear + horizonYears} for ${suburb}, projecting ${formatZarCompact(projectedValue, ML_VALUATION_COMPACT_OPTIONS)} (+${percentageGain}% from ${formatZarCompact(baseVal, ML_VALUATION_COMPACT_OPTIONS)}).`}
+            summary={`Plots illustrative projected values from ${currentYear} to ${currentYear + horizonYears} for ${suburb}, projecting ${formatZarCompact(projectedValue, ML_VALUATION_COMPACT_OPTIONS)} (+${percentageGain}% from ${formatZarCompact(baseVal, ML_VALUATION_COMPACT_OPTIONS)}).`}
             tableData={{
-              caption: `Valuation Curve (${suburb}, 2018–${currentYear + horizonYears})`,
-              headers: ['Year', 'Period', 'Historical CoCT Roll', 'ML Projected Value', 'Confidence Range'],
+              caption: `Valuation Curve (${suburb}, ${currentYear}–${currentYear + horizonYears})`,
+              headers: ['Year', 'Period', 'Illustrative Projected Value', 'Sensitivity Range'],
               rows: visibleProjectionData.map((point) => [
                 point.year,
                 point.label,
-                point.historical !== undefined
-                  ? formatZarCompact(point.historical, ML_VALUATION_COMPACT_OPTIONS)
-                  : '—',
                 point.projectedBase !== undefined
                   ? formatZarCompact(point.projectedBase, ML_VALUATION_COMPACT_OPTIONS)
                   : '—',
@@ -449,10 +445,6 @@ export const FutureValuationMLPanel: React.FC<FutureValuationMLPanelProps> = ({
                     <stop offset="5%" stopColor={CHART_COLORS.series3} stopOpacity={0.25}/>
                     <stop offset="95%" stopColor={CHART_COLORS.series3} stopOpacity={0}/>
                   </linearGradient>
-                  <linearGradient id="colorHistorical" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="5%" stopColor={CHART_COLORS.series2} stopOpacity={0.25}/>
-                    <stop offset="95%" stopColor={CHART_COLORS.series2} stopOpacity={0}/>
-                  </linearGradient>
                 </defs>
                 <CartesianGrid {...CHART_GRID_PROPS} />
                 <XAxis 
@@ -471,7 +463,7 @@ export const FutureValuationMLPanel: React.FC<FutureValuationMLPanelProps> = ({
                   content={({ active, payload }) => {
                     if (active && payload && payload.length) {
                       const data = payload[0].payload as ProjectionDataPoint;
-                      const val = data.projectedBase || data.historical || 0;
+                      const val = data.projectedBase || 0;
                       return (
                         <div className="bg-surface-900 text-white p-3 rounded-xl border border-surface-800 shadow-2xl text-xs space-y-1">
                           <div className="font-bold text-primary-400">{data.year} ({data.label})</div>
@@ -493,16 +485,7 @@ export const FutureValuationMLPanel: React.FC<FutureValuationMLPanelProps> = ({
                   wrapperStyle={{ fontSize: '11px', paddingTop: '8px' }}
                 />
                 <Area 
-                  name="Historical CoCT Roll"
-                  type="monotone" 
-                  dataKey="historical" 
-                  stroke={CHART_COLORS.series2} 
-                  strokeWidth={2.5}
-                  fillOpacity={1} 
-                  fill="url(#colorHistorical)" 
-                />
-                <Area 
-                  name="ML Projected Value"
+                  name="Illustrative Projected Value"
                   type="monotone" 
                   dataKey="projectedBase" 
                   stroke={CHART_COLORS.series3} 
