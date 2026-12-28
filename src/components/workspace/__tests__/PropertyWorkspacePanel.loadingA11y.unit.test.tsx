@@ -152,50 +152,51 @@ const WORKSPACE_ACTIONS = [
     cardId: 'sheets-export-card',
     label: 'Export spreadsheet',
     confirmText: 'Export',
-    urlMatch: 'sheets.googleapis.com',
+    expectedHostname: 'sheets.googleapis.com',
   },
   {
     cardId: 'docs-export-card',
     label: 'Generate written document',
     confirmText: 'Generate',
-    urlMatch: 'docs.googleapis.com',
+    expectedHostname: 'docs.googleapis.com',
   },
   {
     cardId: 'slides-export-card',
     label: 'Create Presentation Deck',
     confirmText: 'Create Presentation',
-    urlMatch: 'slides.googleapis.com',
+    expectedHostname: 'slides.googleapis.com',
   },
   {
     cardId: 'calendar-schedule-card',
     label: 'Schedule audit',
     confirmText: 'Schedule',
-    urlMatch: 'googleapis.com/calendar',
+    expectedHostname: 'www.googleapis.com',
+    expectedPathnamePrefix: '/calendar/',
   },
   {
     cardId: 'meet-session-room-card',
     label: 'Launch Live Inspection Room',
     confirmText: 'Create Room',
-    urlMatch: 'meet.googleapis.com',
+    expectedHostname: 'meet.googleapis.com',
   },
   {
     cardId: 'tasks-creation-card',
     label: 'Add Task follow-up',
     confirmText: 'Create Task',
-    urlMatch: 'tasks.googleapis.com',
+    expectedHostname: 'tasks.googleapis.com',
   },
   {
     cardId: 'gmail-dispatch-card',
     label: 'Dispatch Gmail Summary',
     confirmText: 'Send Email',
-    urlMatch: 'gmail.googleapis.com',
+    expectedHostname: 'gmail.googleapis.com',
     needsEmail: true,
   },
   {
     cardId: 'forms-creation-card',
     label: 'Create Survey Form',
     confirmText: 'Create Form',
-    urlMatch: 'forms.googleapis.com',
+    expectedHostname: 'forms.googleapis.com',
   },
 ] as const;
 
@@ -204,17 +205,26 @@ describe('PropertyWorkspacePanel loading button accessibility', () => {
     const { dom, container, cleanup } = setupDom();
     const originalFetch = globalThis.fetch;
     let activeDeferred: Deferred<Response> | null = null;
-    let activeUrlMatch = '';
+    let activeHostname = '';
+    let activePathnamePrefix = '';
 
     globalThis.fetch = ((input: RequestInfo | URL) => {
-      const url = String(input);
-      if (url.startsWith('/api/db/')) {
+      const parsedUrl = new URL(
+        input instanceof URL ? input.toString() : typeof input === 'string' ? input : input.url,
+        'http://localhost'
+      );
+      if (parsedUrl.hostname === 'localhost' && parsedUrl.pathname.startsWith('/api/db/')) {
         return Promise.resolve(makeJsonResponse([]));
       }
-      if (url.includes('people.googleapis.com')) {
+      if (parsedUrl.hostname === 'people.googleapis.com') {
         return Promise.resolve(makeJsonResponse({ connections: [] }));
       }
-      if (activeDeferred && activeUrlMatch && url.includes(activeUrlMatch)) {
+      if (
+        activeDeferred &&
+        activeHostname &&
+        parsedUrl.hostname === activeHostname &&
+        (!activePathnamePrefix || parsedUrl.pathname.startsWith(activePathnamePrefix))
+      ) {
         return activeDeferred.promise;
       }
       return Promise.resolve(makeJsonResponse({}, 200));
@@ -301,7 +311,9 @@ describe('PropertyWorkspacePanel loading button accessibility', () => {
         );
 
         activeDeferred = createDeferred<Response>();
-        activeUrlMatch = action.urlMatch;
+        activeHostname = action.expectedHostname;
+        activePathnamePrefix =
+          'expectedPathnamePrefix' in action ? action.expectedPathnamePrefix : '';
 
         await act(async () => {
           actionButton.click();
