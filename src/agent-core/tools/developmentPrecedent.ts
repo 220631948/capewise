@@ -27,11 +27,13 @@
  *   - ../../services/planning/developmentPrecedentService
  *
  * DATA FLOW:
- *   Input:  { erfNo / erfNumber, suburb, parcelSg26? }
+ *   Input:  { erfNo / erfNumber, suburb, parcelSg26?, parcelRecords? }
  *   Output: ToolResult (summary text + JSON DevelopmentPrecedentResult + Tier-1 evidence)
  *
  * CHANGE NOTES:
  *   - 2026-12-06: Created for Beyond Limits Cycle 2 GeoAI vertical.
+ *   - 2026-12-28: Accepted optional parcelRecords array from prior cct_valuations
+ *     step to resolve PRTY_NMBR, OFC_SBRB_NAME, and SG26_CODE on coordinate queries.
  *
  * AI AGENT NOTES:
  *   - Never widen erf lookup across suburbs; erfNumber + suburb must both be bound.
@@ -53,11 +55,18 @@ import {
   queryDevelopmentPrecedent,
 } from '../../services/planning/developmentPrecedentService';
 
+export interface DevelopmentPrecedentParcelRecord {
+  PRTY_NMBR?: string | number | null;
+  OFC_SBRB_NAME?: string | null;
+  SG26_CODE?: string | null;
+}
+
 export interface DevelopmentPrecedentToolInput {
   erfNo?: string;
   erfNumber?: string;
   suburb?: string;
   parcelSg26?: string;
+  parcelRecords?: Array<DevelopmentPrecedentParcelRecord | null | undefined>;
 }
 
 export function createDevelopmentPrecedentTool(
@@ -74,6 +83,11 @@ export function createDevelopmentPrecedentTool(
         erfNumber: { type: 'string', description: 'Alias for erfNo' },
         suburb: { type: 'string', description: 'Official suburb name (e.g. "HUNTERS CREEK", "WOODSTOCK")' },
         parcelSg26: { type: 'string', description: 'Optional 26-char SG code for provenance' },
+        parcelRecords: {
+          type: 'array',
+          description:
+            'Optional parcel registry records resolved from cct_valuations (reads PRTY_NMBR, OFC_SBRB_NAME, SG26_CODE from the first record)',
+        },
       },
     },
     tier: 'planning',
@@ -84,8 +98,37 @@ export function createDevelopmentPrecedentTool(
       input,
       ctx: AgentToolContext
     ): Promise<ToolResult> => {
-      const erfNumber = input.erfNumber ?? input.erfNo;
-      const suburb = input.suburb;
+      const firstRecord =
+        Array.isArray(input.parcelRecords) &&
+        input.parcelRecords.length > 0 &&
+        input.parcelRecords[0] &&
+        typeof input.parcelRecords[0] === 'object'
+          ? input.parcelRecords[0]
+          : undefined;
+
+      const rawRecordErf = firstRecord?.PRTY_NMBR;
+      const recordErf =
+        typeof rawRecordErf === 'string'
+          ? rawRecordErf.trim() || undefined
+          : typeof rawRecordErf === 'number' && Number.isFinite(rawRecordErf)
+            ? String(rawRecordErf)
+            : undefined;
+
+      const rawRecordSuburb = firstRecord?.OFC_SBRB_NAME;
+      const recordSuburb =
+        typeof rawRecordSuburb === 'string'
+          ? rawRecordSuburb.trim() || undefined
+          : undefined;
+
+      const rawRecordSg26 = firstRecord?.SG26_CODE;
+      const recordSg26 =
+        typeof rawRecordSg26 === 'string'
+          ? rawRecordSg26.trim() || undefined
+          : undefined;
+
+      const erfNumber = input.erfNumber ?? input.erfNo ?? recordErf;
+      const suburb = input.suburb ?? recordSuburb;
+      const parcelSg26 = input.parcelSg26 ?? recordSg26;
 
       if (!erfNumber || !suburb) {
         return {
@@ -110,7 +153,7 @@ export function createDevelopmentPrecedentTool(
       try {
         const result = await queryDevelopmentPrecedent(
           {
-            parcelSg26: input.parcelSg26 ?? null,
+            parcelSg26: parcelSg26 ?? null,
             erfNumber,
             suburb,
           },

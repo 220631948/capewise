@@ -24,7 +24,7 @@
  *   - planHybrid(request, apiKey?): async dual-mode planner.
  *
  * DEPENDENCIES:
- *   - ./deterministicPlanner (plan, classifyIntent)
+ *   - ./deterministicPlanner (plan, classifyIntent, countMatchedIntents)
  *   - ./llmPlanner (planWithLlm)
  *   - ../types (AgentPlan, RunRequest)
  *
@@ -36,6 +36,8 @@
  *   - 2026-09-07: Dual-Mode Hybrid Planner implementation per Decision D17
  *     and approved architectural interview specification.
  *   - 2026-12-25: Forward optional AbortSignal to planWithLlm and check before planning.
+ *   - 2026-12-28: Delegate multi-intent queries (countMatchedIntents > 1) as
+ *     well as unknown intents to planWithLlm, with safe deterministic fallback.
  *
  * AI AGENT NOTES:
  *   - Fast-path executes synchronously in <5ms with 0 inference cost.
@@ -43,7 +45,11 @@
  * ============================================================
  */
 
-import { classifyIntent, plan as planDeterministic } from './deterministicPlanner';
+import {
+  classifyIntent,
+  countMatchedIntents,
+  plan as planDeterministic,
+} from './deterministicPlanner';
 import { planWithLlm } from './llmPlanner';
 import type { AgentPlan, RunRequest } from '../types';
 
@@ -54,7 +60,8 @@ export function planSync(request: RunRequest): AgentPlan {
 export async function planHybrid(
   request: RunRequest,
   apiKey?: string,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  llmPlanner: typeof planWithLlm = planWithLlm
 ): Promise<AgentPlan> {
   if (signal?.aborted) {
     const abortErr = new Error('Agent planning aborted');
@@ -63,12 +70,13 @@ export async function planHybrid(
   }
 
   const intent = classifyIntent(request.query);
+  const matchedIntentCount = countMatchedIntents(request.query);
 
-  if (intent !== 'unknown') {
+  if (intent !== 'unknown' && matchedIntentCount === 1) {
     return planDeterministic(request);
   }
 
-  const llmPlan = await planWithLlm(request, apiKey, signal);
+  const llmPlan = await llmPlanner(request, apiKey, signal);
   if (llmPlan && llmPlan.steps.length > 0) {
     return llmPlan;
   }

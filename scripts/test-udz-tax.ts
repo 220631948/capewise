@@ -353,6 +353,12 @@ const taxExtractHuge = extractTaxInputs('UDZ tax on R999 billion new erection');
 assert(taxExtractHuge.capexZar === 10000000, `Over-cap R999 billion falls back to default capex (got ${taxExtractHuge.capexZar})`);
 const taxExtractQuad = extractTaxInputs('What is the SARS Section 13quad tax incentive for Cape Town CBD?');
 assert(taxExtractQuad.capexZar === 10000000, `Section 13quad digits never parse as capex (got ${taxExtractQuad.capexZar})`);
+const taxExtractErfWithR = extractTaxInputs('UDZ tax depreciation for erf 12345 with R50m refurbishment');
+assert(taxExtractErfWithR.capexZar === 50000000, `Erf 12345 with R50m prefers currency amount 50,000,000 (got ${taxExtractErfWithR.capexZar})`);
+const taxExtractErfOnly = extractTaxInputs('UDZ tax depreciation for erf 12345 refurbishment');
+assert(taxExtractErfOnly.capexZar === 10000000, `Erf 12345 without currency amount falls back to default capex (got ${taxExtractErfOnly.capexZar})`);
+const taxExtractZar = extractTaxInputs('UDZ tax depreciation for ZAR 25 million new erection');
+assert(taxExtractZar.capexZar === 25000000, `ZAR 25 million extracts capex 25,000,000 (got ${taxExtractZar.capexZar})`);
 
 const redosStart = performance.now();
 const taxExtractRedos = extractTaxInputs(`${'0'.repeat(50_000)}a`);

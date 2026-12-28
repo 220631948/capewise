@@ -29,6 +29,7 @@
  * KEY ELEMENTS:
  *   - plan(query, hints): (RunRequest) => AgentPlan
  *   - classifyIntent(query): AgentIntent
+ *   - countMatchedIntents(query): number
  *   - extractRadiusMeters(query): number | undefined
  *   - extractTaxInputs(query): { capexZar, projectType }
  *
@@ -54,6 +55,11 @@
  *     parcel_due_diligence intents with extractErfAndSuburb() & extractYearBuilt().
  *   - 2026-12-25: Bounded TAX_AMOUNT_PATTERN quantifiers and added leading
  *     boundary lookbehind to eliminate polynomial ReDoS on repeated digits.
+ *   - 2026-12-28: Enforced word-boundary keyword matching, added
+ *     countMatchedIntents(), added km/decimal support to extractRadiusMeters(),
+ *     made extractTaxCapexZar() currency-first while skipping parcel/statute
+ *     numbers, added missing-center guard on valuation_lookup, and chained
+ *     development_precedent after cct_valuations on coordinate queries.
  *
  * AI AGENT NOTES:
  *   - Do not invent intents or tools here that the registry does not expose;
@@ -73,7 +79,7 @@ import type { UdzProjectType } from '../../types/tax';
 const INTENT_KEYWORDS: Record<Exclude<AgentIntent, 'unknown'>, string[]> = {
   parcels_in_buffer: [
     'parcels within',
-    'within ',
+    'within',
     'near rail',
     'rail stations',
     '500m',
@@ -134,8 +140,24 @@ const INTENT_KEYWORDS: Record<Exclude<AgentIntent, 'unknown'>, string[]> = {
   ],
 };
 
-export function classifyIntent(query: string): AgentIntent {
-  const norm = query.toLowerCase();
+function compileKeywordPattern(keyword: string): RegExp {
+  const escaped = keyword.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return new RegExp(`\\b${escaped}\\b`, 'i');
+}
+
+const INTENT_KEYWORD_PATTERNS: Record<Exclude<AgentIntent, 'unknown'>, RegExp[]> =
+  Object.fromEntries(
+    (
+      Object.entries(INTENT_KEYWORDS) as [
+        Exclude<AgentIntent, 'unknown'>,
+        string[],
+      ][]
+    ).map(([intent, keywords]) => [intent, keywords.map(compileKeywordPattern)])
+  ) as Record<Exclude<AgentIntent, 'unknown'>, RegExp[]>;
+
+function scoreIntents(
+  query: string
+): Record<Exclude<AgentIntent, 'unknown'>, number> {
   const scores: Record<Exclude<AgentIntent, 'unknown'>, number> = {
     parcels_in_buffer: 0,
     zoning_at_point: 0,
@@ -147,16 +169,44 @@ export function classifyIntent(query: string): AgentIntent {
     comparable_sales: 0,
     parcel_due_diligence: 0,
   };
-  for (const [intent, keywords] of Object.entries(INTENT_KEYWORDS) as [
+  for (const [intent, patterns] of Object.entries(INTENT_KEYWORD_PATTERNS) as [
     Exclude<AgentIntent, 'unknown'>,
-    string[],
+    RegExp[],
   ][]) {
-    for (const keyword of keywords) {
-      if (norm.includes(keyword)) {
+    for (const pattern of patterns) {
+      if (pattern.test(query)) {
         scores[intent] += 1;
       }
     }
   }
+  return scores;
+}
+
+export function countMatchedIntents(query: string): number {
+  const scores = scoreIntents(query);
+  // Composite due diligence is a dedicated deterministic multi-step workflow.
+  if (scores.parcel_due_diligence > 0) {
+    return 1;
+  }
+  const matched = (
+    Object.entries(scores) as [Exclude<AgentIntent, 'unknown'>, number][]
+  )
+    .filter(([, score]) => score > 0)
+    .map(([intent]) => intent);
+
+  // Comparable-sales queries paired with a radius phrase ("within 800m") use
+  // parcels_in_buffer keywords only as a radius qualifier, not a second intent.
+  if (
+    matched.includes('comparable_sales') &&
+    matched.includes('parcels_in_buffer')
+  ) {
+    return matched.length - 1;
+  }
+  return matched.length;
+}
+
+export function classifyIntent(query: string): AgentIntent {
+  const scores = scoreIntents(query);
   // Composite due diligence wins when explicitly requested alongside domain words.
   if (scores.parcel_due_diligence > 0) {
     return 'parcel_due_diligence';
@@ -203,23 +253,37 @@ export function extractErfAndSuburb(
 }
 
 export function extractRadiusMeters(query: string): number | undefined {
-  const match = query.match(/within\s+(\d+)\s*(?:m|meters|metres)?/i);
+  const match = query.match(
+    /\bwithin\s+(\d+(?:\.\d+)?)(?:\s*(km|kilometers?|kilometres?|m|meters?|metres?))?\b/i
+  );
   if (!match) return undefined;
   const value = Number(match[1]);
-  return Number.isFinite(value) && value > 0 ? value : undefined;
+  if (!Number.isFinite(value) || value <= 0) return undefined;
+  const unit = (match[2] ?? '').toLowerCase();
+  if (
+    unit === 'km' ||
+    unit.startsWith('kilometer') ||
+    unit.startsWith('kilometre')
+  ) {
+    return Math.round(value * 1000);
+  }
+  return value;
 }
 
 export const DEFAULT_TAX_CAPEX_ZAR = 10_000_000;
 export const MAX_TAX_CAPEX_ZAR = 10_000_000_000;
 
 // Strictly bounded amount pattern (linear time, no unbounded quantifiers or
-// overlapping digit groups): leading non-alphanumeric boundary, optional `R`
-// prefix, digits with optional commas/decimals and optional sign (so
+// overlapping digit groups): leading non-alphanumeric boundary, optional `ZAR`
+// or `R` prefix, digits with optional commas/decimals and optional sign (so
 // `R-5m` is seen and rejected, not silently re-read as `5m`), optional
 // k/m/b or thousand/million/billion multiplier, word boundary so
 // `13quad` never parses as an amount.
 const TAX_AMOUNT_PATTERN =
-  /(?<![\dA-Za-z])(?:R\s?)?(-?\d[\d,]{0,20}(?:\.\d{1,6})?)(?:\s{0,4}(billion|million|thousand|[kmb]))?\b/gi;
+  /(?<![\dA-Za-z])(?:(ZAR|R)[ \t]{0,2})?(-?\d[\d,]{0,20}(?:\.\d{1,6})?)(?:[ \t]{0,4}(billion|million|thousand|[kmb]))?\b/gi;
+
+const NON_CAPEX_PREFIX_PATTERN =
+  /\b(?:erf|erfs|section|sec\.?|ward|portion|lot|stand|ext(?:ension)?|phase)\s*(?:no\.?\s*)?$/i;
 
 const TAX_AMOUNT_MULTIPLIERS: Record<string, number> = {
   k: 1_000,
@@ -256,21 +320,42 @@ const TAX_LOW_COST_KEYWORDS = [
   'low income',
 ];
 
+function parseTaxAmountMatch(match: RegExpMatchArray): number | undefined {
+  const raw = match[2].replace(/,/g, '');
+  if (raw === '' || raw === '.' || raw === '-' || raw === '-.') return undefined;
+  const amount = Number(raw);
+  if (!Number.isFinite(amount)) return undefined;
+  const suffix = (match[3] ?? '').toLowerCase();
+  const multiplier = suffix === '' ? 1 : TAX_AMOUNT_MULTIPLIERS[suffix];
+  if (multiplier === undefined || !Number.isFinite(multiplier)) return undefined;
+  const value = Math.round(amount * multiplier);
+  return Number.isFinite(value) && value > 0 && value <= MAX_TAX_CAPEX_ZAR
+    ? value
+    : undefined;
+}
+
 function extractTaxCapexZar(query: string): number {
+  let bareFallback: number | undefined;
+
   for (const match of query.matchAll(TAX_AMOUNT_PATTERN)) {
-    const raw = match[1].replace(/,/g, '');
-    if (raw === '' || raw === '.' || raw === '-' || raw === '-.') continue;
-    const amount = Number(raw);
-    if (!Number.isFinite(amount)) continue;
-    const suffix = (match[2] ?? '').toLowerCase();
-    const multiplier = suffix === '' ? 1 : TAX_AMOUNT_MULTIPLIERS[suffix];
-    if (multiplier === undefined || !Number.isFinite(multiplier)) continue;
-    const value = Math.round(amount * multiplier);
-    if (Number.isFinite(value) && value > 0 && value <= MAX_TAX_CAPEX_ZAR) {
+    const hasCurrencyPrefix = Boolean(match[1]);
+    const value = parseTaxAmountMatch(match);
+    if (value === undefined) continue;
+
+    if (hasCurrencyPrefix) {
       return value;
     }
+
+    if (bareFallback === undefined) {
+      const matchIndex = match.index ?? 0;
+      const preceding = query.slice(Math.max(0, matchIndex - 24), matchIndex);
+      if (!NON_CAPEX_PREFIX_PATTERN.test(preceding)) {
+        bareFallback = value;
+      }
+    }
   }
-  return DEFAULT_TAX_CAPEX_ZAR;
+
+  return bareFallback ?? DEFAULT_TAX_CAPEX_ZAR;
 }
 
 function extractTaxProjectType(query: string): UdzProjectType {
@@ -342,6 +427,9 @@ export function plan(request: RunRequest): AgentPlan {
       rationale: 'Resolve the zoning code at the queried point.',
     });
   } else if (intent === 'valuation_lookup') {
+    if (!center) {
+      return fallback(query, 'valuation_lookup', 'center coordinates are required');
+    }
     steps.push({
       stepId: '1',
       toolName: 'cct_valuations',
@@ -375,6 +463,12 @@ export function plan(request: RunRequest): AgentPlan {
         toolName: 'cct_valuations',
         input: { lngLat: center, maxFeatures: 5 },
         rationale: 'Resolve erf number and suburb at queried point before precedent lookup.',
+      });
+      steps.push({
+        stepId: '2',
+        toolName: 'development_precedent',
+        input: { parcelRecords: { $step: '1' } },
+        rationale: 'Query official CoCT Building Plan Approvals 2014–2026 register using resolved parcel identity.',
       });
     } else {
       return fallback(query, 'development_precedent', 'erfNo and suburb (or center coordinates) are required');
