@@ -475,3 +475,18 @@ test('Firestore Rules: /tasks, /watchlists, /match_logs, /project_evidence, and 
   }
 });
 
+test('Firestore Rules: /tenants/{tenantId} blocks client tenant_admin updates to maxUsers and grandfatheredMaxUsers', () => {
+  const tenantMatch = rulesContent.match(/match\s+\/tenants\/\{tenantId\}\s*\{([\s\S]*?)match\s+\/roles\/\{roleId\}/);
+  assert.ok(tenantMatch, 'match /tenants/{tenantId} rule block must exist in firestore.rules');
+  const body = tenantMatch[1];
+
+  const updateRule = body.match(/allow update:[\s\S]*?;/)?.[0];
+  assert.ok(updateRule, '/tenants/{tenantId} must define an allow update rule');
+  assert.ok(updateRule.includes('isSuperAdmin()'), '/tenants/{tenantId} update must preserve isSuperAdmin() bypass');
+  assert.ok(updateRule.includes('isTenantAdmin(tenantId)'), '/tenants/{tenantId} update must scope non-superadmin writes to isTenantAdmin(tenantId)');
+  assert.ok(
+    updateRule.includes("!request.resource.data.diff(resource.data).affectedKeys().hasAny(['maxUsers', 'grandfatheredMaxUsers'])"),
+    '/tenants/{tenantId} update must block client writes to maxUsers and grandfatheredMaxUsers'
+  );
+});
+

@@ -75,6 +75,7 @@ import {
 import { resolveAccentColorHex } from '@/services/branding/pdfBrandingAdapter';
 import { invalidateTenantBrandingCache } from '@/services/branding/clientBranding';
 import { canManageBilling } from '@/lib/roles';
+import { PLAN_CATALOG } from '@/services/billing/planCatalog';
 import { BillingPlansTab } from '@/components/settings/BillingPlansTab';
 import { HeadingSection, SectionHeading } from '@/components/ui/SectionHeading';
 import { 
@@ -580,13 +581,32 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
     setErrorMsg(null);
     setProfileSyncWarning(null);
     try {
-      const nextMaxUsers = Math.max(tenant?.maxUsers || 1, 50);
-      const upgradePatch: Partial<Tenant> = {
-        name: trimmedName,
-        workspaceType: 'organization',
-        maxUsers: nextMaxUsers,
-      };
-      await saveTenant(profile.tenantId, upgradePatch);
+      const idToken = await resolveIdToken();
+      if (!idToken) {
+        throw new Error('Authentication required to upgrade workspace.');
+      }
+
+      const upgradeRes = await fetch('/api/tenants/upgrade-organization', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${idToken}`,
+        },
+        body: JSON.stringify({
+          tenantId: profile.tenantId,
+          name: trimmedName,
+        }),
+      });
+      const upgradeData = await upgradeRes.json().catch(() => ({}));
+      if (!upgradeRes.ok) {
+        throw new Error(upgradeData.error || 'Failed to upgrade workspace.');
+      }
+
+      const nextMaxUsers =
+        typeof upgradeData.maxUsers === 'number' && Number.isFinite(upgradeData.maxUsers)
+          ? upgradeData.maxUsers
+          : (tenant?.maxUsers ?? PLAN_CATALOG.free.maxUsers);
+
       setTenant((prev) => ({
         ...(prev || {
           id: profile.tenantId!,
@@ -597,7 +617,9 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
           currentUsers: 1,
           status: 'active',
         }),
-        ...upgradePatch,
+        name: trimmedName,
+        workspaceType: 'organization',
+        maxUsers: nextMaxUsers,
       }));
       setSuccessMsg(`Workspace upgraded to organization "${trimmedName}". You can now invite team members.`);
       try {
@@ -986,12 +1008,12 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
                 <div className="space-y-1.5">
                   <div className="flex justify-between text-[10px] font-mono opacity-80">
                     <span>Active Seats</span>
-                    <span>{tenant.currentUsers || 1} / {tenant.maxUsers || 50}</span>
+                    <span>{tenant.currentUsers || 1} / {tenant.maxUsers || PLAN_CATALOG.free.maxUsers}</span>
                   </div>
                   <div className="h-1.5 w-full bg-white/10 rounded-full overflow-hidden">
                     <div 
                       className="h-full bg-state-success transition-all duration-500" 
-                      style={{ width: `${((tenant.currentUsers || 1) / (tenant.maxUsers || 50)) * 100}%` }} 
+                      style={{ width: `${Math.min(100, ((tenant.currentUsers || 1) / (tenant.maxUsers || PLAN_CATALOG.free.maxUsers)) * 100)}%` }} 
                     />
                   </div>
                 </div>

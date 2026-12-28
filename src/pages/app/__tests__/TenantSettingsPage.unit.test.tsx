@@ -473,7 +473,7 @@ describe('TenantSettingsPage', () => {
     );
   });
 
-  it('shows partial-success warning with working retry when updateProfile fails during workspace upgrade', async () => {
+  it('upgrades via POST /api/tenants/upgrade-organization without writing maxUsers via saveTenant and shows retryable warning when updateProfile fails', async () => {
     const personalTenant: Tenant = {
       id: 'tenant-personal-1',
       name: 'Solo Analyst',
@@ -485,8 +485,10 @@ describe('TenantSettingsPage', () => {
       workspaceType: 'personal',
     };
 
+    let saveTenantCalls = 0;
     let profileCalls = 0;
     const receivedPayloads: Array<Record<string, unknown>> = [];
+    const upgradeCalls: Array<{ url: string; method: string; authHeader: string | null; body: Record<string, unknown> }> = [];
     const updateProfileMock: ProfileContextValue['updateProfile'] = async (patch) => {
       profileCalls += 1;
       receivedPayloads.push(patch as Record<string, unknown>);
@@ -495,43 +497,92 @@ describe('TenantSettingsPage', () => {
       }
     };
 
-    await withTenantSettingsDom(
-      personalTenant,
-      async ({ dom, container }) => {
-        const upgradeBtn = Array.from(container.querySelectorAll('button')).find(
-          (b) => b.textContent?.trim() === 'Upgrade to Organization'
+    const prevFetch = globalThis.fetch;
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      const method = init?.method ?? 'GET';
+      const headers = new Headers(init?.headers);
+      if (url === '/api/tenants/upgrade-organization' && method === 'POST') {
+        const parsedBody = init?.body ? JSON.parse(String(init.body)) : {};
+        upgradeCalls.push({
+          url,
+          method,
+          authHeader: headers.get('Authorization'),
+          body: parsedBody,
+        });
+        return new Response(
+          JSON.stringify({
+            tenantId: 'tenant-1',
+            name: parsedBody.name,
+            workspaceType: 'organization',
+            maxUsers: 2,
+            planId: 'free',
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
         );
-        assert.ok(upgradeBtn, 'Upgrade to Organization button must render for personal workspace');
-
-        await act(async () => {
-          upgradeBtn.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true }));
-          await Promise.resolve();
-        });
-
-        const warning = container.querySelector('[data-testid="profile-sync-warning"]');
-        assert.ok(warning, 'profile sync warning banner must render on upgrade profile sync failure');
-
-        const retryBtn = container.querySelector('[data-testid="retry-profile-sync-btn"]') as HTMLButtonElement;
-        assert.ok(retryBtn);
-
-        await act(async () => {
-          retryBtn.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true }));
-          await Promise.resolve();
-        });
-
-        assert.equal(profileCalls, 2);
-        assert.deepEqual(receivedPayloads[1], {
-          tenantName: 'Solo Analyst',
-          workspaceType: 'organization',
-        });
-        assert.equal(container.querySelector('[data-testid="profile-sync-warning"]'), null);
-      },
-      {
-        saveTenant: async () => {},
-        updateProfile: updateProfileMock,
-        profileOverrides: { workspaceType: 'personal' },
       }
-    );
+      return new Response(JSON.stringify({ keys: [] }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }) as typeof fetch;
+
+    try {
+      await withTenantSettingsDom(
+        personalTenant,
+        async ({ dom, container }) => {
+          const upgradeBtn = Array.from(container.querySelectorAll('button')).find(
+            (b) => b.textContent?.trim() === 'Upgrade to Organization'
+          );
+          assert.ok(upgradeBtn, 'Upgrade to Organization button must render for personal workspace');
+
+          await act(async () => {
+            upgradeBtn.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true }));
+            await flushMicrotasks();
+          });
+
+          assert.equal(saveTenantCalls, 0, 'handleUpgradeToOrganization must never write maxUsers via saveTenant');
+          assert.equal(upgradeCalls.length, 1);
+          assert.equal(upgradeCalls[0].authHeader, 'Bearer upgrade-token');
+          assert.deepEqual(upgradeCalls[0].body, {
+            tenantId: 'tenant-1',
+            name: 'Solo Analyst',
+          });
+          assert.ok(
+            container.textContent?.includes('1 / 2'),
+            'Workspace Seats card must display server-returned Pilot Free cap (2)'
+          );
+
+          const warning = container.querySelector('[data-testid="profile-sync-warning"]');
+          assert.ok(warning, 'profile sync warning banner must render on upgrade profile sync failure');
+
+          const retryBtn = container.querySelector('[data-testid="retry-profile-sync-btn"]') as HTMLButtonElement;
+          assert.ok(retryBtn);
+
+          await act(async () => {
+            retryBtn.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true }));
+            await flushMicrotasks();
+          });
+
+          assert.equal(profileCalls, 2);
+          assert.deepEqual(receivedPayloads[1], {
+            tenantName: 'Solo Analyst',
+            workspaceType: 'organization',
+          });
+          assert.equal(container.querySelector('[data-testid="profile-sync-warning"]'), null);
+        },
+        {
+          getIdToken: async () => 'upgrade-token',
+          saveTenant: async () => {
+            saveTenantCalls += 1;
+          },
+          updateProfile: updateProfileMock,
+          profileOverrides: { workspaceType: 'personal' },
+        }
+      );
+    } finally {
+      globalThis.fetch = prevFetch;
+    }
   });
 
   it('loads, creates, and revokes API keys through authenticated /api/keys calls', async () => {

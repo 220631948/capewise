@@ -564,6 +564,10 @@ import {
   createImpersonateHandler,
 } from './src/server/routes/adminTargetHandlers.ts';
 import {
+  createUpgradeOrganizationHandler,
+  resolveAuthoritativeMaxUsers,
+} from './src/server/routes/tenantUpgradeRoutes.ts';
+import {
   AuditLogService,
   FirestoreAuditLogStore,
   AuditAuthorizationError,
@@ -2243,6 +2247,29 @@ async function startServer() {
     },
   });
 
+  const requireUpgradeOrganizationTenant = createRequireAuthorizedTenant({
+    extractRequestedTenant: (req) => req.body?.tenantId,
+    trimClaimTenant: false,
+    trimRequestedTenant: true,
+    validateRequestedBeforeCrossTenant: false,
+    formatError: (failure) => {
+      if (failure.reason === 'cross_tenant') {
+        return { status: 403, body: { error: 'Cross-tenant organization upgrade denied', code: 'TENANT_MISMATCH' } };
+      }
+      return { status: 403, body: { error: 'Tenant context required', code: 'TENANT_REQUIRED' } };
+    },
+  });
+
+  // Server-authoritative personal-to-organization workspace upgrade
+  app.post(
+    '/api/tenants/upgrade-organization',
+    adminWriteLimiter,
+    adminRequireRole(['tenant_admin', 'owner', 'super_admin']),
+    requireDbInitialized,
+    requireUpgradeOrganizationTenant,
+    createUpgradeOrganizationHandler({ getDb, getAuditLogService }),
+  );
+
   // Tenant-scoped member invitation with seat limit enforcement & automated onboarding email
   app.post(
     '/api/tenants/invites',
@@ -2271,8 +2298,7 @@ async function startServer() {
       const tenantData = tenantSnap.data() || {};
       const subStore = new SubscriptionStore({ db });
       const subscription = await subStore.getSubscription(resolvedTenantId);
-      const planMaxUsers = subscription?.maxUsers ?? (subscription?.planId ? PLAN_CATALOG[subscription.planId]?.maxUsers : undefined);
-      const maxUsers = Number(tenantData.maxUsers ?? planMaxUsers ?? PLAN_CATALOG.free.maxUsers);
+      const { maxUsers } = resolveAuthoritativeMaxUsers(subscription);
       const currentUsers = Number(tenantData.currentUsers ?? 1);
 
       if (currentUsers >= maxUsers) {
@@ -5532,7 +5558,7 @@ async function startServer() {
         name: tenantName,
         ownerId: uid,
         workspaceType: 'organization',
-        maxUsers: 50,
+        maxUsers: PLAN_CATALOG.free.maxUsers,
         currentUsers: 1,
         status: "active",
         createdAt: new Date().toISOString(),

@@ -343,5 +343,22 @@ test('Tenant branding routes must apply rate limiting before authorization middl
   }
 });
 
+test('POST /api/tenants/upgrade-organization applies adminWriteLimiter before adminRequireRole', () => {
+  const args = getRouteMiddlewareArgs(serverContent, 'post', '/api/tenants/upgrade-organization');
+  assert.ok(args !== null, 'Route POST /api/tenants/upgrade-organization must exist in server.ts');
+
+  const authIdx = args.findIndex((arg) => arg.startsWith('adminRequireRole('));
+  assert.ok(
+    authIdx >= 0,
+    `POST /api/tenants/upgrade-organization must include adminRequireRole(...) middleware. Got: ${args.join(', ')}`
+  );
+
+  const limiterIdx = args.findIndex((arg) => /Limiter$/.test(arg));
+  assert.ok(
+    limiterIdx >= 0 && limiterIdx < authIdx,
+    `POST /api/tenants/upgrade-organization must apply a rate limiter before adminRequireRole (limiterIdx=${limiterIdx}, authIdx=${authIdx}). Got: ${args.join(', ')}`
+  );
+});
+
 
 

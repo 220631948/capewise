@@ -830,3 +830,42 @@ test('auto-provision fails closed with 500 when Firebase Admin or DB is unavaila
   assert.equal(mockRes.getStatus(), 500);
   assert.match(mockRes.getBody().error, /not initialized/i);
 });
+
+test('provision-personal-workspace provisions PLAN_CATALOG.free.maxUsers (2) when creating a missing organization tenant document', async () => {
+  const { db, getCollection } = createMockFirestore();
+  getCollection('users').set('uid_org_missing', {
+    uid: 'uid_org_missing',
+    tenantId: 'tenant_org_missing',
+    workspaceType: 'organization',
+    role: 'tenant_admin',
+  });
+  const { adminAuth } = createMockAdminAuth({
+    uid_org_missing: { role: 'tenant_admin', tenantId: 'tenant_org_missing' },
+  });
+
+  const handler = createProvisionPersonalWorkspaceHandler({
+    getDb: () => db,
+    getAdminAuth: () => adminAuth as any,
+  });
+
+  const req: unknown = {
+    auth: {
+      decodedToken: {
+        uid: 'uid_org_missing',
+        email: 'orgadmin@capetown.example',
+        name: 'Org Admin',
+        tenantId: 'tenant_org_missing',
+        role: 'tenant_admin',
+      },
+    },
+  };
+  const { res, getStatus } = createMockRes();
+
+  await handler(req as unknown as AuthedRequest, res, () => {});
+
+  assert.equal(getStatus(), 200);
+  const tenantDoc = getCollection('tenants').get('tenant_org_missing');
+  assert.ok(tenantDoc);
+  assert.equal(tenantDoc.workspaceType, 'organization');
+  assert.equal(tenantDoc.maxUsers, 2);
+});

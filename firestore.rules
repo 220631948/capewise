@@ -339,7 +339,10 @@ service cloud.firestore {
     match /tenants/{tenantId} {
       allow read: if isTenantMember(tenantId);
       allow create: if isSuperAdmin();
-      allow update: if isTenantAdmin(tenantId) || isSuperAdmin();
+      allow update: if isSuperAdmin() || (
+        isTenantAdmin(tenantId) &&
+        !request.resource.data.diff(resource.data).affectedKeys().hasAny(['maxUsers', 'grandfatheredMaxUsers'])
+      );
       allow delete: if isSuperAdmin();
 
       match /roles/{roleId} {
