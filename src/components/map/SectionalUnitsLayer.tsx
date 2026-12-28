@@ -51,6 +51,8 @@ import type { Feature, FeatureCollection, Point } from 'geojson';
 import { readMapPaintTokens } from './maplibreTokens';
 import { layerDataRights } from '@/registry/mapLayerRegistry';
 import type { SectionalUnitRecord } from '@/types/sectionalTitle';
+import { MAP_SLOT_IDS } from './mapLayerSlots';
+import { useSlotBeforeId } from './useSlotBeforeId';
 
 export const SECTIONAL_UNITS_LAYER_IDS = {
   source: 'sectional-units-source',
@@ -131,6 +133,7 @@ function SectionalUnitsLayer({
   onUnitSelect,
 }: SectionalUnitsLayerProps) {
   const mapRef = useMap();
+  const overlayBeforeId = useSlotBeforeId(MAP_SLOT_IDS.OVERLAY);
   const tokens = readMapPaintTokens();
   const [features, setFeatures] = useState<SectionalFeature[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -315,9 +318,9 @@ function SectionalUnitsLayer({
       clusterMaxZoom={CLUSTER_MAX_ZOOM}
       promoteId="id"
     >
-      <Layer {...clusterLayer} />
-      <Layer {...clusterBadgeLayer} />
-      <Layer {...markerLayer} />
+      <Layer {...clusterLayer} beforeId={overlayBeforeId} />
+      <Layer {...clusterBadgeLayer} beforeId={overlayBeforeId} />
+      <Layer {...markerLayer} beforeId={overlayBeforeId} />
     </Source>
   );
 }

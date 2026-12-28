@@ -104,6 +104,8 @@ import {
   deleteActiveVectorLayerData,
 } from '@/utils/featureId';
 import type { LayerSymbologyConfig } from './SymbologyPanel';
+import { MAP_SLOT_IDS } from './mapLayerSlots';
+import { useSlotBeforeId } from './useSlotBeforeId';
 
 const THEMATIC_LAYER_IDS = new Set(['zoning_dms', 'zoning_overlay', 'land_use_overlay', 'zonation_overlay', 'sdf']);
 const LAND_USE_TIER_IDS = new Set(['single_residential', 'general_business', 'mixed_land_use', 'private_business_property', 'public_open_space', 'municipal_utility_reserves', 'heritage_protection', 'infrastructure_overlay']);
@@ -362,12 +364,18 @@ function inferFieldType(value: unknown): string {
   return 'string';
 }
 
-export function buildSymbologyLabelLayer(layerId: string, config: LayerSymbologyConfig['labelConfig'], sourceId: string): LayerProps | null {
+export function buildSymbologyLabelLayer(
+  layerId: string,
+  config: LayerSymbologyConfig['labelConfig'],
+  sourceId: string,
+  beforeId?: string
+): LayerProps | null {
   if (!config?.enabled) return null;
   return {
     id: `layer-${layerId}-symbology-label`,
     type: 'symbol',
     source: sourceId,
+    ...(beforeId ? { beforeId } : {}),
     minzoom: config.minZoom,
     maxzoom: config.maxZoom,
     layout: {
@@ -398,6 +406,7 @@ export const ActiveVectorLayer: React.FC<{
   symbologyConfig?: LayerSymbologyConfig;
   onRetry?: () => void;
 }> = ({ layerId, opacity = 1, useVectorTiles, themeConfig, symbologyConfig, onRetry }) => {
+  const overlayBeforeId = useSlotBeforeId(MAP_SLOT_IDS.OVERLAY);
   const config = useMemo(() => getVectorLayerById(layerId), [layerId]);
   const publishFields = useLayerSymbologyStore((state) => state.publishFields);
 
@@ -721,6 +730,7 @@ export const ActiveVectorLayer: React.FC<{
             id={`layer-${layerId}-fill`}
             type="fill"
             source-layer="properties"
+            beforeId={overlayBeforeId}
             paint={{
               'fill-color': effectiveSymbologyFillPaint?.['fill-color'] ?? (isCadastre && themeConfig ? 'transparent' : (config.color || 'transparent')),
               'fill-opacity': effectiveFillOpacity,
@@ -733,6 +743,7 @@ export const ActiveVectorLayer: React.FC<{
               id={`layer-${layerId}-line`}
               type="line"
               source-layer="properties"
+              beforeId={overlayBeforeId}
               paint={{
                 'line-color': isCadastre && themeConfig ? themeConfig.cadastreColor : (config.outlineColor || config.color),
                 'line-width': isCadastre && themeConfig ? themeConfig.cadastreWidth : (config.outlineWidth || 1),
@@ -751,6 +762,7 @@ export const ActiveVectorLayer: React.FC<{
             <Layer
               id={`layer-${layerId}-tenant-overlay-fill`}
               type="fill"
+              beforeId={overlayBeforeId}
               filter={['==', ['geometry-type'], 'Polygon']}
               paint={{
                 'fill-color': '#0e98d9',
@@ -761,6 +773,7 @@ export const ActiveVectorLayer: React.FC<{
             <Layer
               id={`layer-${layerId}-tenant-overlay-line`}
               type="line"
+              beforeId={overlayBeforeId}
               filter={['==', ['geometry-type'], 'Polygon']}
               paint={{
                 'line-color': '#0e98d9',
@@ -771,6 +784,7 @@ export const ActiveVectorLayer: React.FC<{
             <Layer
               id={`layer-${layerId}-tenant-overlay-point`}
               type="circle"
+              beforeId={overlayBeforeId}
               filter={['==', ['geometry-type'], 'Point']}
               paint={{
                 'circle-color': '#0e98d9',
@@ -807,6 +821,7 @@ export const ActiveVectorLayer: React.FC<{
           id={`layer-${layerId}-fill`}
           type="fill"
           source-layer={sourceLayer}
+          beforeId={overlayBeforeId}
           paint={{
             'fill-color': effectiveSymbologyFillPaint?.['fill-color'] ?? (isThematic
               ? (thematicFill as any)
@@ -821,6 +836,7 @@ export const ActiveVectorLayer: React.FC<{
             id={`layer-${layerId}-line`}
             type="line"
             source-layer={sourceLayer}
+            beforeId={overlayBeforeId}
             paint={{
               'line-color': isCadastre && themeConfig ? themeConfig.cadastreColor : (config.outlineColor || config.color),
               'line-width': isCadastre && themeConfig ? themeConfig.cadastreWidth : (config.outlineWidth || 1),
@@ -844,6 +860,7 @@ export const ActiveVectorLayer: React.FC<{
           <Layer
             id={`layer-${layerId}-fill`}
             type="fill"
+            beforeId={overlayBeforeId}
             minzoom={config.minzoom}
             maxzoom={config.maxzoom}
             paint={{
@@ -861,6 +878,7 @@ export const ActiveVectorLayer: React.FC<{
              <Layer
                 id={`layer-${layerId}-line`}
                 type="line"
+                beforeId={overlayBeforeId}
                 minzoom={config.minzoom}
                 maxzoom={config.maxzoom}
                 paint={{
@@ -871,7 +889,7 @@ export const ActiveVectorLayer: React.FC<{
                 } as any}
              />
           )}
-          {effectiveSymbology?.labelConfig && buildSymbologyLabelLayer(layerId, effectiveSymbology.labelConfig, `src-${layerId}`)}
+          {effectiveSymbology?.labelConfig && buildSymbologyLabelLayer(layerId, effectiveSymbology.labelConfig, `src-${layerId}`, overlayBeforeId)}
         </Source>
       ) : (
         <Source 
@@ -885,6 +903,7 @@ export const ActiveVectorLayer: React.FC<{
           <Layer 
             id={`layer-${layerId}-lines`} 
             type="line" 
+            beforeId={overlayBeforeId}
             minzoom={config.minzoom}
             maxzoom={config.maxzoom}
             filter={['==', ['get', 'isOverrideLine'], true]}
@@ -898,6 +917,7 @@ export const ActiveVectorLayer: React.FC<{
             id={`layer-${layerId}-clusters`}
             type="circle"
             source={`src-${layerId}`}
+            beforeId={overlayBeforeId}
             filter={['has', 'point_count']}
             paint={{
               ...(effectiveSymbologyCirclePaint ?? {
@@ -931,6 +951,7 @@ export const ActiveVectorLayer: React.FC<{
             id={`layer-${layerId}-cluster-count`}
             type="symbol"
             source={`src-${layerId}`}
+            beforeId={overlayBeforeId}
             filter={['has', 'point_count']}
             layout={{
               'text-field': '{point_count_abbreviated}',
@@ -945,6 +966,7 @@ export const ActiveVectorLayer: React.FC<{
             id={`layer-${layerId}-unclustered-point`}
             type="circle"
             source={`src-${layerId}`}
+            beforeId={overlayBeforeId}
             filter={['!', ['has', 'point_count']]}
             paint={{
               ...(effectiveSymbologyCirclePaint ?? {
@@ -959,6 +981,7 @@ export const ActiveVectorLayer: React.FC<{
           <Layer 
             id={`layer-${layerId}`} 
             type="circle" 
+            beforeId={overlayBeforeId}
             minzoom={config.minzoom}
             maxzoom={config.maxzoom}
             filter={['all', ['!', ['has', 'point_count']], ['!=', ['get', 'isOverrideLine'], true]]}
@@ -987,7 +1010,7 @@ export const ActiveVectorLayer: React.FC<{
               })
             } as any} 
           />
-          {effectiveSymbology?.labelConfig && buildSymbologyLabelLayer(layerId, effectiveSymbology.labelConfig, `src-${layerId}`)}
+          {effectiveSymbology?.labelConfig && buildSymbologyLabelLayer(layerId, effectiveSymbology.labelConfig, `src-${layerId}`, overlayBeforeId)}
         </Source>
       )}
     </>

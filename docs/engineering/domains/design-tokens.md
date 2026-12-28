@@ -4,8 +4,9 @@ PURPOSE: Canonical Tailwind v4 token contract - surface range, valid shades, sem
   colors, map layer ordering, and archived theme files (AGENTS.md §7 detail layer).
 CANONICAL-FOR: src/index.css, src/**/*.tsx, src/components/ui/**, src/components/map/**,
   src/pages/app/**
-LAST-VERIFIED: 2026-10-02
-CHANGE NOTES: - 2026-10-02: promoted from .claude/rules/design-tokens.md during instruction-system refactor; fact corrections applied
+LAST-VERIFIED: 2026-12-27
+CHANGE NOTES: - 2026-12-27: updated Map layer ordering to permit `beforeId` exclusively for the four permanent slot anchor IDs (`capewise-slot-raster`, `capewise-slot-overlay`, `capewise-slot-buffer`, `capewise-slot-selection`) while continuing to forbid sibling data-layer `beforeId` chains
+  - 2026-10-02: promoted from .claude/rules/design-tokens.md during instruction-system refactor; fact corrections applied
 -->
 
 # Design System and Token Contract
@@ -50,10 +51,14 @@ on 2026-08-04. Do not restore them.
 
 ## Map layer ordering
 
-Mount raster basemap tiles underneath vector overlay definitions, ordering by source-array
-or JSX order. Never position layers with `beforeId`: during rapid `styledata` resets the
-relative index churn flickers or drops the canvas. Keep the hierarchy raster < vector fills
-and lines < buffer < selection highlight < draw chrome.
+Mount raster basemap tiles underneath vector overlay definitions, keeping both static JSX
+order and dynamic layer inserts aligned to the canonical hierarchy: raster < vector fills
+and lines < buffer < selection highlight < draw chrome. Position layers with `beforeId`
+**only** against the four permanent invisible GeoJSON slot anchor IDs (`capewise-slot-raster`,
+`capewise-slot-overlay`, `capewise-slot-buffer`, `capewise-slot-selection`), guarded by
+checking that the target anchor exists on the active MapLibre style. Sibling data-layer
+`beforeId` chains remain forbidden: during rapid `styledata` resets, chaining layers against
+volatile sibling data-layer IDs causes relative index churn, flicker, or missing-layer errors.
 
 ## User-facing warnings
 

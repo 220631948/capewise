@@ -44,11 +44,14 @@
 import React from 'react';
 import { Source, Layer } from 'react-map-gl/maplibre';
 import { useAgentScratchpadStore } from '@/store/agentScratchpadStore';
+import { MAP_SLOT_IDS } from './mapLayerSlots';
+import { useSlotBeforeId } from './useSlotBeforeId';
 
 export const AgentScratchpadLayers: React.FC = () => {
   const features = useAgentScratchpadStore((s) => s.features);
   const isVisible = useAgentScratchpadStore((s) => s.isVisible);
   const activeEvidenceId = useAgentScratchpadStore((s) => s.activeEvidenceId);
+  const beforeId = useSlotBeforeId(MAP_SLOT_IDS.BUFFER);
 
   if (!isVisible || !features || features.features.length === 0) {
     return null;
@@ -60,6 +63,7 @@ export const AgentScratchpadLayers: React.FC = () => {
       <Layer
         id="agent-scratchpad-fill"
         type="fill"
+        beforeId={beforeId}
         filter={['==', '$type', 'Polygon']}
         paint={{
           'fill-color': [
@@ -81,6 +85,7 @@ export const AgentScratchpadLayers: React.FC = () => {
       <Layer
         id="agent-scratchpad-line"
         type="line"
+        beforeId={beforeId}
         filter={['in', '$type', 'Polygon', 'LineString']}
         paint={{
           'line-color': [
@@ -103,6 +108,7 @@ export const AgentScratchpadLayers: React.FC = () => {
       <Layer
         id="agent-scratchpad-point"
         type="circle"
+        beforeId={beforeId}
         filter={['==', '$type', 'Point']}
         paint={{
           'circle-color': [

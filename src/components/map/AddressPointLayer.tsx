@@ -49,6 +49,8 @@ import { Source, Layer, type LayerProps } from 'react-map-gl/maplibre';
 import type { FeatureCollection } from 'geojson';
 import { queryCctStreetAddressNumbers, type CctAddressRecord } from '@/source_connectors/cctOpenDataClient';
 import { useGeographicScope } from '@/hooks/useGeographicScope';
+import { MAP_SLOT_IDS } from './mapLayerSlots';
+import { useSlotBeforeId } from './useSlotBeforeId';
 
 export const ADDRESS_POINT_LAYER_IDS = {
   source: 'address-points-source',
@@ -108,6 +110,7 @@ export default function AddressPointLayer({
   onAddressClick,
 }: AddressPointLayerProps) {
   const mapRef = useMap();
+  const overlayBeforeId = useSlotBeforeId(MAP_SLOT_IDS.OVERLAY);
   const [features, setFeatures] = useState<GeoJSON.Feature[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -259,9 +262,9 @@ export default function AddressPointLayer({
       clusterRadius={CLUSTER_RADIUS}
       clusterMaxZoom={CLUSTER_MAX_ZOOM}
     >
-      <Layer {...fillLayer} />
-      <Layer {...clusterCountLayer} />
-      <Layer {...unclusteredLayer} />
+      <Layer {...fillLayer} beforeId={overlayBeforeId} />
+      <Layer {...clusterCountLayer} beforeId={overlayBeforeId} />
+      <Layer {...unclusteredLayer} beforeId={overlayBeforeId} />
     </Source>
   );
 }

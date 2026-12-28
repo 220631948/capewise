@@ -58,10 +58,11 @@ export const HOVER_HIGHLIGHT_PAINT = {
 export interface ParcelHoverHighlightLayerProps {
   SourceComponent: React.ComponentType<any>;
   LayerComponent: React.ComponentType<any>;
+  beforeId?: string;
 }
 
 export const ParcelHoverHighlightLayer: React.FC<ParcelHoverHighlightLayerProps> = React.memo(
-  ({ SourceComponent, LayerComponent }) => {
+  ({ SourceComponent, LayerComponent, beforeId }) => {
     const hoveredFeature = useHoveredFeatureSelector();
     if (!hoveredFeature) return null;
 
@@ -70,6 +71,7 @@ export const ParcelHoverHighlightLayer: React.FC<ParcelHoverHighlightLayerProps>
         <LayerComponent
           id="hover-highlight-layer"
           type="line"
+          beforeId={beforeId}
           paint={HOVER_HIGHLIGHT_PAINT}
         />
       </SourceComponent>

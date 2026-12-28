@@ -66,8 +66,9 @@
  *
  * AI AGENT NOTES:
  *   - Opacities are checked by canonical id with source.id fallback.
- *   - Do not add beforeId to any <Layer> — source-array order is the only
- *     ordering mechanism (AGENTS.md §2).
+ *   - Only pass `beforeId` targeting the permanent slot anchor IDs
+ *     (`capewise-slot-raster` / `capewise-slot-overlay`); sibling data-layer
+ *     `beforeId` chains remain forbidden.
  *   - Keep this component source-agnostic; add no hardcoded layer ids.
  * ============================================================
  */
@@ -76,6 +77,8 @@ import { Source, Layer } from 'react-map-gl/maplibre';
 import { MapSourceContract } from '../../contracts/MapSourceContract';
 import { resolveCanonicalId } from '../../registry/mapLayerRegistry';
 import { ZONING_OPACITY } from './ThematicStyles';
+import { MAP_SLOT_IDS } from './mapLayerSlots';
+import { useSlotBeforeId } from './useSlotBeforeId';
 
 interface SourceManagerProps {
   sources: MapSourceContract[];
@@ -132,6 +135,9 @@ export const SourceManager: React.FC<SourceManagerProps> = ({
   layerOpacities = {},
   themeConfig
 }) => {
+  const rasterBeforeId = useSlotBeforeId(MAP_SLOT_IDS.RASTER);
+  const overlayBeforeId = useSlotBeforeId(MAP_SLOT_IDS.OVERLAY);
+
   const orderedSources = useMemo(() => {
     const copy = [...sources];
     copy.sort((a, b) => layerHierarchyScore(a) - layerHierarchyScore(b));
@@ -146,6 +152,7 @@ export const SourceManager: React.FC<SourceManagerProps> = ({
 
         const canonicalSourceId = resolveCanonicalId(source.id);
         const opacity = layerOpacities[canonicalSourceId] ?? layerOpacities[source.id] ?? 1;
+        const targetBeforeId = layerHierarchyScore(source) === 0 ? rasterBeforeId : overlayBeforeId;
 
         return (
           <Source key={source.id} id={source.id} {...source.mapLibreSource}>
@@ -191,7 +198,7 @@ export const SourceManager: React.FC<SourceManagerProps> = ({
                     updatedPaint[typeOpacityTransitionKey] = { duration: 300, delay: 0 };
                  }
 
-                 return <Layer key={layer.id} {...layer} paint={updatedPaint} />;
+                 return <Layer key={layer.id} {...layer} beforeId={targetBeforeId} paint={updatedPaint} />;
             })}
           </Source>
         );

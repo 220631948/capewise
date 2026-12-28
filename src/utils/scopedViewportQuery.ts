@@ -77,6 +77,7 @@ const EXCLUDED_LAYER_TYPES = new Set(['background', 'raster', 'hillshade']);
 
 const EXCLUDED_LAYER_ID_PATTERNS: RegExp[] = [
   /^background$/i,
+  /^capewise-slot-/i,
   /^open-mapgl-/i,
   /^project-mask-/i,
   /^hillshade-/i,

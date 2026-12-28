@@ -46,6 +46,8 @@
 
 import React from 'react';
 import { Source, Layer } from 'react-map-gl/maplibre';
+import { MAP_SLOT_IDS } from '../mapLayerSlots';
+import { useSlotBeforeId } from '../useSlotBeforeId';
 
 export interface SelectionHighlightLayersProps {
   selectionCollection: GeoJSON.FeatureCollection;
@@ -56,6 +58,7 @@ export const SelectionHighlightLayers: React.FC<SelectionHighlightLayersProps> =
   selectionCollection,
   visible = true
 }) => {
+  const beforeId = useSlotBeforeId(MAP_SLOT_IDS.SELECTION);
   if (!visible) return null;
   if (!selectionCollection.features || selectionCollection.features.length === 0) return null;
 
@@ -64,6 +67,7 @@ export const SelectionHighlightLayers: React.FC<SelectionHighlightLayersProps> =
       <Layer
         id="capewise-selection-fill"
         type="fill"
+        beforeId={beforeId}
         filter={['any', ['==', ['geometry-type'], 'Polygon'], ['==', ['geometry-type'], 'MultiPolygon']]}
         paint={{
           'fill-color': '#0e98d9',
@@ -74,6 +78,7 @@ export const SelectionHighlightLayers: React.FC<SelectionHighlightLayersProps> =
       <Layer
         id="capewise-selection-glow"
         type="line"
+        beforeId={beforeId}
         filter={['any', ['==', ['geometry-type'], 'Polygon'], ['==', ['geometry-type'], 'MultiPolygon'], ['==', ['geometry-type'], 'LineString'], ['==', ['geometry-type'], 'MultiLineString']]}
         paint={{
           'line-color': '#0e98d9',
@@ -85,6 +90,7 @@ export const SelectionHighlightLayers: React.FC<SelectionHighlightLayersProps> =
       <Layer
         id="capewise-selection-line"
         type="line"
+        beforeId={beforeId}
         filter={['any', ['==', ['geometry-type'], 'Polygon'], ['==', ['geometry-type'], 'MultiPolygon'], ['==', ['geometry-type'], 'LineString'], ['==', ['geometry-type'], 'MultiLineString']]}
         paint={{
           'line-color': '#006699',
@@ -95,6 +101,7 @@ export const SelectionHighlightLayers: React.FC<SelectionHighlightLayersProps> =
       <Layer
         id="capewise-selection-point"
         type="circle"
+        beforeId={beforeId}
         filter={['==', ['geometry-type'], 'Point']}
         paint={{
           'circle-color': '#0e98d9',
@@ -107,6 +114,7 @@ export const SelectionHighlightLayers: React.FC<SelectionHighlightLayersProps> =
       <Layer
         id="capewise-selection-point-halo"
         type="circle"
+        beforeId={beforeId}
         filter={['==', ['geometry-type'], 'Point']}
         paint={{
           'circle-color': '#0e98d9',

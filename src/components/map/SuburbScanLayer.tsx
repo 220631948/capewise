@@ -53,6 +53,8 @@
 
 import React, { useMemo } from 'react';
 import { Source, Layer } from 'react-map-gl/maplibre';
+import { MAP_SLOT_IDS } from './mapLayerSlots';
+import { useSlotBeforeId } from './useSlotBeforeId';
 
 export interface SuburbAnomalyCluster {
   id: string;
@@ -205,6 +207,7 @@ export const SuburbScanLayer: React.FC<SuburbScanLayerProps> = ({
   visible = true,
   onSelectCluster
 }) => {
+  const overlayBeforeId = useSlotBeforeId(MAP_SLOT_IDS.OVERLAY);
   const geojsonData = useMemo<GeoJSON.FeatureCollection>(() => {
     return {
       type: 'FeatureCollection',
@@ -249,6 +252,7 @@ export const SuburbScanLayer: React.FC<SuburbScanLayerProps> = ({
       <Layer
         id="suburb-anomaly-fill"
         type="fill"
+        beforeId={overlayBeforeId}
         paint={{
           'fill-color': [
             'match',
@@ -265,6 +269,7 @@ export const SuburbScanLayer: React.FC<SuburbScanLayerProps> = ({
       <Layer
         id="suburb-anomaly-line"
         type="line"
+        beforeId={overlayBeforeId}
         paint={{
           'line-color': [
             'match',
@@ -282,6 +287,7 @@ export const SuburbScanLayer: React.FC<SuburbScanLayerProps> = ({
       <Layer
         id="suburb-anomaly-symbol"
         type="symbol"
+        beforeId={overlayBeforeId}
         layout={{
           // DEMO prefix: SUBURB_ANOMALY_CLUSTERS holds illustrative valuations,
           // and this layer is on by default, so every label self-identifies as

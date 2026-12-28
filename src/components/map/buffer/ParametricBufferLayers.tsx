@@ -37,12 +37,14 @@
  *
  * AI AGENT NOTES:
  *   - Keep layers under selection highlight — selection must visually win
- *   - No beforeId — ordering via JSX source order + MAP_HIERARCHY
+ *   - Target only the permanent `capewise-slot-buffer` anchor via guarded beforeId
  * ============================================================
  */
 
 import React from 'react';
 import { Source, Layer } from 'react-map-gl/maplibre';
+import { MAP_SLOT_IDS } from '../mapLayerSlots';
+import { useSlotBeforeId } from '../useSlotBeforeId';
 
 export interface ParametricBufferLayersProps {
   bufferFeature: GeoJSON.Feature<GeoJSON.Polygon> | GeoJSON.Feature<GeoJSON.MultiPolygon> | null;
@@ -53,6 +55,7 @@ export const ParametricBufferLayers: React.FC<ParametricBufferLayersProps> = ({
   bufferFeature,
   visible = true
 }) => {
+  const beforeId = useSlotBeforeId(MAP_SLOT_IDS.BUFFER);
   if (!visible) return null;
   if (!bufferFeature) return null;
 
@@ -61,6 +64,7 @@ export const ParametricBufferLayers: React.FC<ParametricBufferLayersProps> = ({
       <Layer
         id="capewise-parametric-buffer-fill"
         type="fill"
+        beforeId={beforeId}
         paint={{
           'fill-color': '#7c3aed',
           'fill-opacity': 0.12
@@ -69,6 +73,7 @@ export const ParametricBufferLayers: React.FC<ParametricBufferLayersProps> = ({
       <Layer
         id="capewise-parametric-buffer-line"
         type="line"
+        beforeId={beforeId}
         paint={{
           'line-color': '#7c3aed',
           'line-width': 2,

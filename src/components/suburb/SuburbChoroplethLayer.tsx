@@ -45,6 +45,7 @@
 import React, { useEffect, useMemo } from 'react';
 import type * as maplibregl from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
+import { MAP_SLOT_IDS, resolveSlotBeforeId } from '@/components/map/mapLayerSlots';
 
 export interface SuburbChoroplethLayerProps {
   /** Polygons from GET /api/suburbs/choropleth. */
@@ -160,19 +161,23 @@ export const SuburbChoroplethLayer: React.FC<SuburbChoroplethLayerProps> = ({
       map.removeLayer(layerId);
     }
 
-    map.addLayer({
-      id: layerId,
-      type: 'fill',
-      source: sourceId,
-      paint: {
-        'fill-color': {
-          property: metric,
-          stops: colorStops,
+    const beforeId = resolveSlotBeforeId(map, MAP_SLOT_IDS.OVERLAY);
+    map.addLayer(
+      {
+        id: layerId,
+        type: 'fill',
+        source: sourceId,
+        paint: {
+          'fill-color': {
+            property: metric,
+            stops: colorStops,
+          },
+          'fill-opacity': 0.7,
+          'fill-outline-color': 'rgba(255, 255, 255, 0.6)',
         },
-        'fill-opacity': 0.7,
-        'fill-outline-color': 'rgba(255, 255, 255, 0.6)',
       },
-    });
+      beforeId
+    );
 
     const handleMouseMove = (e: maplibregl.MapMouseEvent) => {
       const rendered = map.queryRenderedFeatures(e.point, { layers: [layerId] });

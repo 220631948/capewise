@@ -45,6 +45,8 @@
 import React from 'react';
 import { Source, Layer } from 'react-map-gl/maplibre';
 import { useProjectHeatmap } from '@/hooks/useProjectHeatmap';
+import { MAP_SLOT_IDS } from './mapLayerSlots';
+import { useSlotBeforeId } from './useSlotBeforeId';
 
 interface ProjectPulseLayerProps {
   projectId: string | null;
@@ -55,6 +57,7 @@ export const ProjectPulseLayer: React.FC<ProjectPulseLayerProps> = ({
   projectId, 
   visible = true 
 }) => {
+  const overlayBeforeId = useSlotBeforeId(MAP_SLOT_IDS.OVERLAY);
   const { heatmapData, isLoading } = useProjectHeatmap(projectId ?? undefined);
   
   if (!visible || isLoading || heatmapData.features.length === 0) {
@@ -67,6 +70,7 @@ export const ProjectPulseLayer: React.FC<ProjectPulseLayerProps> = ({
       <Layer
         id="project-pulse-heat"
         type="heatmap"
+        beforeId={overlayBeforeId}
         paint={{
           // Increase the heatmap weight based on frequency and property density
           'heatmap-weight': [
@@ -121,6 +125,7 @@ export const ProjectPulseLayer: React.FC<ProjectPulseLayerProps> = ({
       <Layer
         id="project-pulse-point"
         type="circle"
+        beforeId={overlayBeforeId}
         paint={{
           'circle-radius': [
             'interpolate',

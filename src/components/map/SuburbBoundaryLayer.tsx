@@ -58,6 +58,8 @@ import type { FeatureCollection } from 'geojson';
 import { queryAllCctSuburbWardsGeoJson } from '@/source_connectors/cctOpenDataClient';
 import { readMapPaintTokens } from './maplibreTokens';
 import { useGeographicScope } from '@/hooks/useGeographicScope';
+import { MAP_SLOT_IDS } from './mapLayerSlots';
+import { useSlotBeforeId } from './useSlotBeforeId';
 
 export const SUBURB_BOUNDARY_LAYER_IDS = {
   source: 'suburb-boundaries-source',
@@ -129,6 +131,7 @@ export default function SuburbBoundaryLayer({
   onStatusChange,
 }: SuburbBoundaryLayerProps) {
   const mapRef = useMap();
+  const overlayBeforeId = useSlotBeforeId(MAP_SLOT_IDS.OVERLAY);
   const [geometry, setGeometry] = useState<FeatureCollection>(EMPTY_COLLECTION);
   const tokens = useMemo(() => {
     void themeKey;
@@ -339,10 +342,10 @@ export default function SuburbBoundaryLayer({
 
   return (
     <Source id={SUBURB_BOUNDARY_LAYER_IDS.source} type="geojson" data={geometry}>
-      <Layer {...fillLayer} />
-      <Layer {...lineLayer} />
-      <Layer {...symbolLayer} />
-      <Layer {...hoverLayer} />
+      <Layer {...fillLayer} beforeId={overlayBeforeId} />
+      <Layer {...lineLayer} beforeId={overlayBeforeId} />
+      <Layer {...symbolLayer} beforeId={overlayBeforeId} />
+      <Layer {...hoverLayer} beforeId={overlayBeforeId} />
     </Source>
   );
 }

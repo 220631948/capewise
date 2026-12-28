@@ -47,6 +47,8 @@ import {
   buildAmenityGeoJson,
   generateSearchBufferCircle,
 } from '../../services/neighborhoodProfile';
+import { MAP_SLOT_IDS } from '../map/mapLayerSlots';
+import { useSlotBeforeId } from '../map/useSlotBeforeId';
 
 interface NeighborhoodMapLayersProps {
   selectedParcelId?: string | null;
@@ -71,6 +73,7 @@ const CATEGORY_COLOR_MATCH_EXPRESSION: any = [
 export const NeighborhoodMapLayers: React.FC<NeighborhoodMapLayersProps> = ({
   selectedParcelId,
 }) => {
+  const bufferBeforeId = useSlotBeforeId(MAP_SLOT_IDS.BUFFER);
   const [amenityPlaces, setAmenityPlaces] = useState<PlaceRecord[]>([]);
   const [searchRadius, setSearchRadius] = useState<number>(0);
   const [searchCenter, setSearchCenter] = useState<[number, number] | null>(null);
@@ -136,6 +139,7 @@ export const NeighborhoodMapLayers: React.FC<NeighborhoodMapLayersProps> = ({
           <Layer
             id="neighborhood-buffer-fill"
             type="fill"
+            beforeId={bufferBeforeId}
             paint={{
               'fill-color': '#0ea5e9',
               'fill-opacity': 0.08,
@@ -144,6 +148,7 @@ export const NeighborhoodMapLayers: React.FC<NeighborhoodMapLayersProps> = ({
           <Layer
             id="neighborhood-buffer-line"
             type="line"
+            beforeId={bufferBeforeId}
             paint={{
               'line-color': '#0284c7',
               'line-width': 2,
@@ -161,6 +166,7 @@ export const NeighborhoodMapLayers: React.FC<NeighborhoodMapLayersProps> = ({
           <Layer
             id="neighborhood-amenities-halo"
             type="circle"
+            beforeId={bufferBeforeId}
             paint={{
               'circle-radius': 11,
               'circle-color': CATEGORY_COLOR_MATCH_EXPRESSION,
@@ -171,6 +177,7 @@ export const NeighborhoodMapLayers: React.FC<NeighborhoodMapLayersProps> = ({
           <Layer
             id="neighborhood-amenities-circle"
             type="circle"
+            beforeId={bufferBeforeId}
             paint={{
               'circle-radius': 6,
               'circle-color': CATEGORY_COLOR_MATCH_EXPRESSION,
@@ -183,6 +190,7 @@ export const NeighborhoodMapLayers: React.FC<NeighborhoodMapLayersProps> = ({
           <Layer
             id="neighborhood-amenities-labels"
             type="symbol"
+            beforeId={bufferBeforeId}
             minzoom={15}
             layout={{
               'text-field': ['get', 'name'],
