@@ -121,6 +121,12 @@ test('findInlineExecutableScripts allows JSON-LD and external scripts but reject
 
   const withCommentedScript = `<html><body><!-- <script>ignored()</script> --></body></html>`;
   assert.deepEqual(findInlineExecutableScripts(withCommentedScript), []);
+
+  const withOverlappingCommentAndScript = `<html><body><!<!--- -->--><script>alert(1)</script></body></html>`;
+  assert.equal(findInlineExecutableScripts(withOverlappingCommentAndScript).length, 1);
+
+  const withUnterminatedComment = `<html><body><!-- <script>ignored()</script>`;
+  assert.deepEqual(findInlineExecutableScripts(withUnterminatedComment), []);
 });
 
 test('verifyStaticHtmlRouteParity passes for an allowlisted SEO page without inline scripts', () => {

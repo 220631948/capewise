@@ -164,12 +164,40 @@ export function extractSitemapPaths(sitemapXmlContent) {
 }
 
 /**
+ * Strip HTML comments (`<!-- ... -->`) in a single linear pass using explicit
+ * index scanning (avoids incomplete single-pass regex sanitization and ReDoS).
+ * Replaces each comment with a single space so adjacent fragments cannot fuse
+ * into new comment delimiters. Unterminated `<!--` comments run to EOF.
+ */
+function stripHtmlComments(htmlContent) {
+  let result = '';
+  let cursor = 0;
+
+  while (cursor < htmlContent.length) {
+    const commentStart = htmlContent.indexOf('<!--', cursor);
+    if (commentStart === -1) {
+      result += htmlContent.slice(cursor);
+      break;
+    }
+
+    result += `${htmlContent.slice(cursor, commentStart)} `;
+    const commentEnd = htmlContent.indexOf('-->', commentStart + 4);
+    if (commentEnd === -1) {
+      break;
+    }
+    cursor = commentEnd + 3;
+  }
+
+  return result;
+}
+
+/**
  * Detect inline executable `<script>` tags blocked by `script-src 'self'`.
  * External scripts (`src=...`) and non-executable JSON/JSON-LD data blocks
  * (`type="application/ld+json"` or `type="application/json"`) are allowed.
  */
 export function findInlineExecutableScripts(htmlContent) {
-  const withoutComments = htmlContent.replace(/<!--[\s\S]*?-->/g, '');
+  const withoutComments = stripHtmlComments(htmlContent);
   const violations = [];
   const scriptTagRegex = /<script\b([^>]*)>/gi;
 
