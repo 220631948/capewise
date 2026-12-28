@@ -64,7 +64,7 @@ import type { ParcelRecord } from '@/types/domain';
 import type { DrawerTabComponentProps } from './types';
 import { useOptionalAuth } from '@/contexts/AuthContext';
 import { useEntitlement } from '@/hooks/useEntitlement';
-import { coctFY2025 } from '@/services/SpatialComputationService';
+import { classifyZoningToRatesCategory, computeCoctRates } from '@/services/SpatialComputationService';
 import { formatZar } from '@/utils/formatters';
 
 export interface SectionalScheme {
@@ -350,7 +350,6 @@ export const SectionalUnitsTab: React.FC<SectionalUnitsTabProps> = ({
             </thead>
             <tbody className="divide-y divide-border-default/80">
               {filteredSections.map((unit) => {
-                const rates = coctFY2025(Number(unit.valuationZar ?? 0), feature.zoning ?? 'SR1');
                 const isSelected = selectedUnitId === unit.id;
                 return (
                   <tr
@@ -444,13 +443,16 @@ export const SectionalUnitsTab: React.FC<SectionalUnitsTabProps> = ({
         )}
       </section>
     );
-  }, [sections, filteredSections, searchQuery, selectedUnitId, feature.zoning, ratesUnavailable]);
+  }, [sections, filteredSections, searchQuery, selectedUnitId, ratesUnavailable]);
 
   const unitDetail = useMemo(() => {
     if (!selectedUnitId) return null;
     const unit = sections.find((s) => s.id === selectedUnitId);
     if (!unit) return null;
-    const rates = coctFY2025(Number(unit.valuationZar ?? 0), feature.zoning ?? 'SR1');
+    const rates = computeCoctRates({
+      marketValueZar: Number(unit.valuationZar ?? 0),
+      category: classifyZoningToRatesCategory(feature.zoning ?? 'SR1'),
+    });
     return (
       <section className="rounded-xl border border-border-default/80 bg-elevated/90 p-4 shadow-sm animate-in fade-in">
         <div className="flex items-center justify-between mb-3">
@@ -508,12 +510,12 @@ export const SectionalUnitsTab: React.FC<SectionalUnitsTabProps> = ({
             </dd>
           </div>
           <div className="flex justify-between text-xs border-b border-border-default/60 pb-1">
-            <dt className="text-surface-500">CoCT monthly rates (FY2025)</dt>
+            <dt className="text-surface-500">CoCT monthly rates (FY2026/27)</dt>
             <dd className="tabular-nums font-mono text-fg-primary">
               {ratesUnavailable
                 ? 'Rates unavailable (no municipal roll value)'
-                : Number.isFinite(rates.monthlyPropertyRatesZar) && rates.monthlyPropertyRatesZar > 0
-                  ? formatZar(rates.monthlyPropertyRatesZar, { fallback: '—' })
+                : Number.isFinite(rates.monthlyRatesZar) && rates.monthlyRatesZar > 0
+                  ? formatZar(rates.monthlyRatesZar, { fallback: '—' })
                   : '—'}
             </dd>
           </div>

@@ -48,7 +48,7 @@ import {
   SectionalTitleStore,
   sectionalTitleStore,
 } from '@/services/property/SectionalTitleStore';
-import { SpatialComputationService } from '@/services/SpatialComputationService';
+import { classifyZoningToRatesCategory, computeCoctRates } from '@/services/SpatialComputationService';
 
 export const STSMA_EUA_DISCLAIMER =
   'Sectional title exclusive use areas (EUAs) reflect registered notarial deeds of cession filed at the Deeds Office. ' +
@@ -127,13 +127,16 @@ export class SectionalTitleService {
       let monthlyRatesZar: number | null = null;
 
       if (effectiveValuation && effectiveValuation > 0) {
-        // Statutory rates math: delegate strictly to SpatialComputationService.coctFY2025()
-        const matrix = SpatialComputationService.coctFY2025(effectiveValuation, zoning);
-        monthlyRatesZar = matrix.monthlyPropertyRatesZar;
+        // Statutory rates math: delegate strictly to canonical computeCoctRates()
+        const rates = computeCoctRates({
+          marketValueZar: effectiveValuation,
+          category: classifyZoningToRatesCategory(zoning),
+        });
+        monthlyRatesZar = rates.monthlyRatesZar;
         ratesEstimate = {
-          monthlyRatesZar: matrix.monthlyPropertyRatesZar,
-          statutoryExemptionZar: matrix.exemptValueZar,
-          formula: 'computed from the City of Cape Town GV2025 statutory sliding-tier bands',
+          monthlyRatesZar: rates.monthlyRatesZar,
+          statutoryExemptionZar: rates.exemptValueZar,
+          formula: 'computed from the City of Cape Town FY2026/27 post-SAPOA uniform statutory schedule',
           advisory: 'AI-generated insight (Advisory only)',
         };
       }
@@ -181,20 +184,23 @@ export class SectionalTitleService {
       ? explicitUnitValuation
       : Math.round(safeParent * safePq);
 
-    const matrix = SpatialComputationService.coctFY2025(valuation, zoning);
+    const rates = computeCoctRates({
+      marketValueZar: valuation,
+      category: classifyZoningToRatesCategory(zoning),
+    });
     const ratesProvenance: RatesProvenance = explicitUnitValuation
       ? 'PROVENANCE_MUNICIPAL_ROLL'
       : 'PROVENANCE_DERIVED_ESTIMATE';
 
     return {
       valuationZar: valuation,
-      monthlyRatesZar: matrix.monthlyPropertyRatesZar,
-      statutoryExemptionZar: matrix.exemptValueZar,
+      monthlyRatesZar: rates.monthlyRatesZar,
+      statutoryExemptionZar: rates.exemptValueZar,
       ratesProvenance,
       ratesEstimate: {
-        monthlyRatesZar: matrix.monthlyPropertyRatesZar,
-        statutoryExemptionZar: matrix.exemptValueZar,
-        formula: 'computed from the City of Cape Town GV2025 statutory sliding-tier bands',
+        monthlyRatesZar: rates.monthlyRatesZar,
+        statutoryExemptionZar: rates.exemptValueZar,
+        formula: 'computed from the City of Cape Town FY2026/27 post-SAPOA uniform statutory schedule',
         advisory: 'AI-generated insight (Advisory only)',
       },
     };

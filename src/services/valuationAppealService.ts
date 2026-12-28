@@ -50,8 +50,11 @@
  */
 
 import {
-  COCT_FY2025_STANDARD_FACTORS,
+  COCT_POST_SAPOA_2026_27_FACTORS,
   SpatialComputationService,
+  classifyZoningToRatesCategory,
+  computeCoctRates,
+  isCommercialOrIndustrialZoning,
 } from '@/services/SpatialComputationService';
 import { downloadPdfBytes } from '@/utils/blobDownload';
 import type {
@@ -72,8 +75,9 @@ export const SAPOA_LITIGATION_DISCLAIMER =
 
 export class ValuationAppealService {
   /**
-   * Computes statutory CoCT property rates by delegating to the canonical
-   * FY2025 matrix (R300,000 residential exemption + band rebate).
+   * Computes statutory CoCT property rates:
+   * - Active GV2025 (FY2026/27 post-SAPOA uniform model) via canonical `computeCoctRates()`.
+   * - Historical GV2022 / legacy pre-SAPOA sliding-scale comparison via `computeValuationMatrix()`.
    * Never reintroduce local rate factors here.
    */
   public static computeValuationRollRecord(
@@ -84,24 +88,55 @@ export class ValuationAppealService {
     valuationDateOverride?: string,
     effectiveDateOverride?: string
   ): ValuationRollRecord {
-    const isCommercial = /^(GB|MU|GI|B|C|IN)/i.test(zoningCode.trim());
-    const ratesMatrix = SpatialComputationService.coctFY2025(
-      marketValueZar,
-      isCommercial ? 'General Business GB1' : 'Single Residential 1'
-    );
-    const rateFactor = isCommercial ? ratesMatrix.band.commercialRateFactor : ratesMatrix.band.residentialRateFactor;
-    const exemptValueZar = isCommercial ? 0 : Math.min(marketValueZar, ratesMatrix.exemptValueZar);
-    const taxableValueZar = ratesMatrix.taxableValueZar;
-    const monthlyRatesZar = ratesMatrix.monthlyPropertyRatesZar;
-    const annualRatesZar = monthlyRatesZar * 12;
+    const category = classifyZoningToRatesCategory(zoningCode);
+    const isCommercial = category !== 'residential';
+    const postSapoa = computeCoctRates({
+      marketValueZar: Number.isFinite(marketValueZar) ? Math.max(0, marketValueZar) : 0,
+      category,
+    });
 
     const defaultValuationDate = rollCycle === 'GV2022' ? '2022-07-01' : '2025-07-01';
     const defaultEffectiveDate = rollCycle === 'GV2022' ? '2023-07-01' : '2026-07-01';
 
-    // Uniform-rate model: statutory band factor from coctFY2025() applied to taxable value (no rebate, no banding)
-    const uniformRateFactor = isCommercial ? ratesMatrix.band.commercialRateFactor : ratesMatrix.band.residentialRateFactor;
-    const uniformMonthlyRatesZar = Math.round((taxableValueZar * uniformRateFactor) / 12);
-    const uniformAnnualRatesZar = uniformMonthlyRatesZar * 12;
+    if (rollCycle === 'GV2022') {
+      const legacyMatrix = SpatialComputationService.computeValuationMatrix(
+        marketValueZar,
+        zoningCode,
+        '2024'
+      );
+      const legacyRateFactor = isCommercial
+        ? legacyMatrix.band.commercialRateFactor
+        : legacyMatrix.band.residentialRateFactor;
+      const legacyExemptValueZar = isCommercial
+        ? 0
+        : Math.min(marketValueZar, legacyMatrix.exemptValueZar);
+      const legacyMonthlyRatesZar = legacyMatrix.monthlyPropertyRatesZar;
+
+      return {
+        rollCycle,
+        valuationDate: valuationDateOverride || defaultValuationDate,
+        effectiveDate: effectiveDateOverride || defaultEffectiveDate,
+        marketValueZar,
+        extentM2,
+        ratingCategory: category === 'industrial'
+          ? 'Industrial'
+          : isCommercial
+            ? 'Business and Commercial'
+            : 'Residential',
+        zoningCode,
+        isCommercial,
+        rateFactor: legacyRateFactor,
+        exemptValueZar: legacyExemptValueZar,
+        taxableValueZar: legacyMatrix.taxableValueZar,
+        monthlyRatesZar: legacyMonthlyRatesZar,
+        annualRatesZar: legacyMonthlyRatesZar * 12,
+        valuationSource: `City of Cape Town ${rollCycle} Certified Roll (Legacy Sliding Scale)`,
+        uniformRateFactor: postSapoa.rateFactor,
+        uniformMonthlyRatesZar: postSapoa.monthlyRatesZar,
+        uniformAnnualRatesZar: postSapoa.annualRatesZar,
+        sapoaLitigationNotice: SAPOA_LITIGATION_DISCLAIMER,
+      };
+    }
 
     return {
       rollCycle,
@@ -109,18 +144,22 @@ export class ValuationAppealService {
       effectiveDate: effectiveDateOverride || defaultEffectiveDate,
       marketValueZar,
       extentM2,
-      ratingCategory: isCommercial ? 'Business and Commercial' : 'Residential',
+      ratingCategory: category === 'industrial'
+        ? 'Industrial'
+        : isCommercial
+          ? 'Business and Commercial'
+          : 'Residential',
       zoningCode,
       isCommercial,
-      rateFactor,
-      exemptValueZar,
-      taxableValueZar,
-      monthlyRatesZar,
-      annualRatesZar,
-      valuationSource: `City of Cape Town ${rollCycle} Certified Roll`,
-      uniformRateFactor,
-      uniformMonthlyRatesZar,
-      uniformAnnualRatesZar,
+      rateFactor: postSapoa.rateFactor,
+      exemptValueZar: postSapoa.exemptValueZar,
+      taxableValueZar: postSapoa.rateableValueZar,
+      monthlyRatesZar: postSapoa.monthlyRatesZar,
+      annualRatesZar: postSapoa.annualRatesZar,
+      valuationSource: `City of Cape Town ${rollCycle} Certified Roll (FY2026/27 Post-SAPOA)`,
+      uniformRateFactor: postSapoa.rateFactor,
+      uniformMonthlyRatesZar: postSapoa.monthlyRatesZar,
+      uniformAnnualRatesZar: postSapoa.annualRatesZar,
       sapoaLitigationNotice: SAPOA_LITIGATION_DISCLAIMER,
     };
   }
@@ -222,8 +261,8 @@ export class ValuationAppealService {
       anomalyScore = 15;
     }
 
-    // Check category mismatch
-    const isZoningCommercial = /^(GB|MU|GI|B|C)/i.test(zoning);
+    // Check category mismatch using canonical shared zoning classifier
+    const isZoningCommercial = isCommercialOrIndustrialZoning(zoning);
     const isRollCommercial = currentRoll.isCommercial;
     const hasCategoryMismatch = isZoningCommercial !== isRollCommercial;
     if (hasCategoryMismatch) {
@@ -262,7 +301,7 @@ export class ValuationAppealService {
         label: 'Rating Category Misclassification (Section 49(1)(b))',
         statutoryReference: 'MPRA Act 6 of 2004 Section 49(1)(b)',
         description: hasCategoryMismatch 
-          ? `Property is rated under '${currentRoll.ratingCategory}' with tariff factor ${currentRoll.rateFactor}, whereas approved land use and zoning is '${zoning}', which warrants residential category factor ${COCT_FY2025_STANDARD_FACTORS.residential}.`
+          ? `Property is rated under '${currentRoll.ratingCategory}' with tariff factor ${currentRoll.rateFactor}, whereas approved land use and zoning is '${zoning}', which warrants residential category factor ${COCT_POST_SAPOA_2026_27_FACTORS.residential}.`
           : `Verify that the rating category correctly reflects permitted primary use under the City of Cape Town Municipal Planning By-Law without inappropriate commercial tariff surcharge.`,
         strength: hasCategoryMismatch ? 'STRONG' : 'EVIDENTIARY',
         recommendedEvidence: 'Approved zoning certificate and primary municipal utility account showing residential usage.',
@@ -345,17 +384,23 @@ export class ValuationAppealService {
       }
     ];
 
-    const uniformModelMonthlyZar =
-      currentRoll.uniformMonthlyRatesZar ??
-      Math.round((currentRoll.taxableValueZar * currentRoll.rateFactor) / 12);
-    const uniformModelAnnualZar = uniformModelMonthlyZar * 12;
+    // Dual-model comparison: legacy pre-SAPOA promulgated sliding-scale vs active FY2026/27 post-SAPOA uniform model
+    const legacyPromulgated = SpatialComputationService.computeValuationMatrix(
+      currentValuationZar,
+      zoning,
+      '2025'
+    );
+    const bandedModelMonthlyZar = legacyPromulgated.monthlyPropertyRatesZar;
+    const bandedModelAnnualZar = bandedModelMonthlyZar * 12;
+    const uniformModelMonthlyZar = currentRoll.uniformMonthlyRatesZar ?? currentRoll.monthlyRatesZar;
+    const uniformModelAnnualZar = currentRoll.uniformAnnualRatesZar ?? currentRoll.annualRatesZar;
     const dualModelComparison = {
-      bandedModelMonthlyZar: currentRoll.monthlyRatesZar,
-      bandedModelAnnualZar: currentRoll.annualRatesZar,
+      bandedModelMonthlyZar,
+      bandedModelAnnualZar,
       uniformModelMonthlyZar,
       uniformModelAnnualZar,
-      monthlyDifferentialZar: currentRoll.monthlyRatesZar - uniformModelMonthlyZar,
-      annualDifferentialZar: currentRoll.annualRatesZar - uniformModelAnnualZar,
+      monthlyDifferentialZar: bandedModelMonthlyZar - uniformModelMonthlyZar,
+      annualDifferentialZar: bandedModelAnnualZar - uniformModelAnnualZar,
       statutoryDisclaimer: SAPOA_LITIGATION_DISCLAIMER,
     };
 

@@ -74,7 +74,7 @@ import {
   DialogDescription,
 } from '@/components/ui/Dialog';
 import { Button } from '@/components/ui/Button';
-import { COCT_FY2025_STANDARD_FACTORS } from '@/services/SpatialComputationService';
+import { COCT_POST_SAPOA_2026_27_FACTORS } from '@/services/SpatialComputationService';
 import {
   CADASTRE_COLUMN_PREVIEW,
   CADASTRE_GEOJSON_COLUMN_PREVIEW,
@@ -414,7 +414,7 @@ export const ExportChoiceDialog: React.FC<ExportChoiceDialogProps> = ({
                   <span className="font-semibold text-surface-700">CRS &amp; Datum:</span> EPSG:4326 [lng, lat] (WGS84 — QGIS/ArcGIS default).
                 </p>
                 <p>
-                  <span className="font-semibold text-surface-700">CSV Encoding:</span> BOM UTF-8, RFC4180 quoted strings, ZAR as integers; FY2025 band rates include the applicable rebate. Standard factors: {COCT_FY2025_STANDARD_FACTORS.residential} residential / {COCT_FY2025_STANDARD_FACTORS.commercial} commercial.
+                  <span className="font-semibold text-surface-700">CSV Encoding:</span> BOM UTF-8, RFC4180 quoted strings, ZAR as integers; FY2026/27 post-SAPOA uniform rates (0% VAT). Standard factors: {COCT_POST_SAPOA_2026_27_FACTORS.residential} residential / {COCT_POST_SAPOA_2026_27_FACTORS.commercial} commercial.
                 </p>
                 {enabledFormats.has('dxf') && (
                   <p>

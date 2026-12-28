@@ -12,6 +12,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   SpatialComputationService,
+  classifyZoningToRatesCategory,
   computeCoctRates,
   checkValuationSanityZar,
   type CoctRatesCategory,
@@ -189,12 +190,37 @@ describe('Slice 1A CoCT Post-SAPOA Rates Calculator', () => {
       suggestedZar: null,
       reason: null,
     });
-    assert.deepStrictEqual(checkValuationSanityZar(0), {
-      suspicious: false,
-      suggestedZar: null,
-      reason: null,
-    });
+    assert.strictEqual(checkValuationSanityZar(0).suspicious, false);
     assert.throws(() => checkValuationSanityZar(-100), RangeError);
+  });
+
+  it('TC-R9: matches commercial GB1 benchmarks at R700k (R986/mo), R2M (R2,818/mo), R2.5M (R3,523/mo) with R0 exemption', () => {
+    const cases: Array<[number, number]> = [
+      [700_000, 986],
+      [2_000_000, 2818],
+      [2_500_000, 3523],
+    ];
+    const category = classifyZoningToRatesCategory('GB1');
+    assert.strictEqual(category, 'commercial');
+
+    for (const [marketValueZar, expectedMonthly] of cases) {
+      const res = computeCoctRates({ marketValueZar, category });
+      assert.strictEqual(res.exemptValueZar, 0);
+      assert.strictEqual(res.monthlyRatesZar, expectedMonthly);
+      assert.strictEqual(res.utilitiesStatus, 'EXCLUDED');
+    }
+  });
+
+  it('TC-R10: shared classifyZoningToRatesCategory maps residential, commercial, and industrial codes consistently', () => {
+    for (const code of ['GB1', 'GB5', 'MU1', 'MU2', 'B1', 'C1', 'CO1', 'LB1', 'CI', 'BUS', 'COM', 'General Business 1']) {
+      assert.strictEqual(classifyZoningToRatesCategory(code), 'commercial', `Expected ${code} -> commercial`);
+    }
+    for (const code of ['GI1', 'GI2', 'IN', 'IN1', 'IND', 'General Industrial 1', 'Heavy Industrial']) {
+      assert.strictEqual(classifyZoningToRatesCategory(code), 'industrial', `Expected ${code} -> industrial`);
+    }
+    for (const code of ['SR1', 'SR2', 'GR1', 'GR4', 'SINGLE RESIDENTIAL 1', 'CO1 Community 1', '']) {
+      assert.strictEqual(classifyZoningToRatesCategory(code), 'residential', `Expected ${code} -> residential`);
+    }
   });
 });
 

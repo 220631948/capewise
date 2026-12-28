@@ -88,7 +88,7 @@ import { useProjects } from '@/hooks/useProjects';
 import { useCompareState } from '@/contexts/CompareContext';
 import { auth } from '@/lib/firebase';
 import { calculateStatutoryBulk, getDmsZoningParams } from '@/services/ZoningEnvelopeMassingService';
-import { coctFY2025 } from '@/services/SpatialComputationService';
+import { classifyZoningToRatesCategory, computeCoctRates } from '@/services/SpatialComputationService';
 import { isCapeFlatsLowLyingCatchment, evaluateFloodAndWaterTableRisk } from '@/services/riskService';
 import turfArea from '@turf/area';
 import turfLength from '@turf/length';
@@ -448,7 +448,11 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
       const val = feature.lastValuation || feature.landValue || valuationResult.estimatedValue || 0;
       if (!val || val <= 0) return null;
 
-      return coctFY2025(val, feature.zoning || 'Single Residential 1');
+      return computeCoctRates({
+        marketValueZar: val,
+        category: classifyZoningToRatesCategory(feature.zoning || 'Single Residential 1'),
+        includeFixedUtilities: true,
+      });
     } catch (e) {
       console.warn("Rates scorecard computation error:", e);
       return null;

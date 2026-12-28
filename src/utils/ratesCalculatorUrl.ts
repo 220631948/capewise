@@ -41,7 +41,10 @@
  * ============================================================
  */
 
-import type { CoctRatesCategory } from '@/services/SpatialComputationService';
+import {
+  classifyZoningToRatesCategory,
+  type CoctRatesCategory,
+} from '@/services/SpatialComputationService';
 import type { CoctWaterMeterSizeMm } from '@/components/property/coctUtilityTariffs';
 
 export const VALID_RATES_METER_SIZES_MM: readonly CoctWaterMeterSizeMm[] = [
@@ -87,18 +90,7 @@ export function parseRatesValuation(raw: string | null): number | undefined {
 }
 
 export function inferRatesCategoryFromZoning(zoning?: string | null): CoctRatesCategory {
-  if (!zoning) return 'residential';
-  const upper = zoning.toUpperCase();
-  if (/(?:^|[\s\-_/])(GI|IND)(?:[\d\s\-_/]|$)|\bINDUSTRIAL\b/.test(upper)) {
-    return 'industrial';
-  }
-  if (
-    /(?:^|[\s\-_/])(GB|MU|LB|CI|BUS|COM)(?:[\d\s\-_/]|$)|\bCOMMERCIAL\b|\bBUSINESS\b/.test(upper) &&
-    !/\bSINGLE RESIDENTIAL\b/.test(upper)
-  ) {
-    return 'commercial';
-  }
-  return 'residential';
+  return classifyZoningToRatesCategory(zoning);
 }
 
 export function buildRatesCalculatorSearchParams(input: RatesCalculatorQueryInput): URLSearchParams {

@@ -68,7 +68,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { SpatialComputationService } from '../SpatialComputationService';
+import { SpatialComputationService, computeCoctRates } from '../SpatialComputationService';
 import { calculatePropertyValuation, filterAndRankComparables } from '../valuationService';
 import type { ComparableSale } from '../../types/valuation';
 import { calculatePriceForecast } from '../forecastService';
@@ -549,7 +549,7 @@ async function main(): Promise<void> {
     assert.equal(res.totalMonthlyUtilityEstimateZar, 978);
     const com = SpatialComputationService.coctFY2025(1450000, 'GB1 General Business');
     assert.equal(com.isCommercial, true);
-    assert.equal(com.monthlyPropertyRatesZar, 1294);
+    assert.equal(com.monthlyPropertyRatesZar, 1523);
     const fy24 = SpatialComputationService.computeValuationMatrix(1450000, 'Single Residential 1', '2024');
     assert.ok(fy24.monthlyPropertyRatesZar !== res.monthlyPropertyRatesZar, 'FY bands must differ across tariff years');
   });
@@ -1065,10 +1065,18 @@ async function main(): Promise<void> {
     assert.deepEqual(reprojectLoToWgs84(18.4877, -34.0547), [18.4877, -34.0547]);
   });
 
-  // 41. Canonical monthly rates helper matches the FY2025 matrix.
+  // 41. Canonical monthly rates helper delegates to computeCoctRates().
   await check('valuation/canonical-monthly-rates', () => {
-    assert.equal(SpatialComputationService.coctMonthlyRates(1_000_000, false), 312);
-    assert.equal(SpatialComputationService.coctMonthlyRates(1_000_000, true), 893);
+    const resExpected = computeCoctRates({
+      marketValueZar: 1_000_000,
+      category: 'residential',
+    }).monthlyRatesZar;
+    const comExpected = computeCoctRates({
+      marketValueZar: 1_000_000,
+      category: 'commercial',
+    }).monthlyRatesZar;
+    assert.equal(SpatialComputationService.coctMonthlyRates(1_000_000, false), resExpected);
+    assert.equal(SpatialComputationService.coctMonthlyRates(1_000_000, true), comExpected);
   });
 
   await check('valuation/export-formula-includes-band-rebate', async () => {
@@ -1087,18 +1095,20 @@ async function main(): Promise<void> {
       const blob = resolveObjectURL(anchor.href);
       assert.ok(blob);
       const exported = JSON.parse(await blob.text());
-      assert.match(exported.rateFormula, /band rebate/i);
+      assert.match(exported.rateFormula, /post-SAPOA/i);
       assert.match(exported.rateFormula, /round/i);
       assert.match(exported.rateFormula, /\/ 12/);
-      const matrix = SpatialComputationService.coctFY2025(1_000_000, 'SR1');
-      assert.equal(matrix.band.rebatePercent, 15);
+      const canonical = computeCoctRates({
+        marketValueZar: 1_000_000,
+        category: 'residential',
+      });
+      assert.equal(canonical.exemptValueZar, 620_000);
       assert.equal(
-        Math.round((matrix.taxableValueZar * matrix.band.residentialRateFactor / 12) * (1 - matrix.band.rebatePercent / 100)),
-        matrix.monthlyPropertyRatesZar
+        Math.round((canonical.rateableValueZar * canonical.rateFactor) / 12),
+        canonical.monthlyRatesZar
       );
-      assert.equal(matrix.monthlyPropertyRatesZar, 312);
-      assert.match(readRepo('src/services/cadastreExportService.ts'), /monthly base[^\n]*band rebate/i);
-      assert.match(readRepo('src/components/export/ExportChoiceDialog.tsx'), /band rates include the applicable rebate/i);
+      assert.match(readRepo('src/services/cadastreExportService.ts'), /computeCoctRates/);
+      assert.match(readRepo('src/components/export/ExportChoiceDialog.tsx'), /COCT_POST_SAPOA_2026_27_FACTORS/);
     } finally {
       globalThis.document = originalDocument;
       if (anchor.href) URL.revokeObjectURL(anchor.href);

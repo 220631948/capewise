@@ -157,8 +157,8 @@ describe('feasibilityDossierBuilder: shared pure browser-safe builder', () => {
     });
 
     assert.deepStrictEqual(fromBuilder.municipalRates, fromService.municipalRates);
-    assert.strictEqual(fromBuilder.municipalRates.interimUniformModel.rateFactor, 0.01308);
-    assert.match(fromBuilder.municipalRates.interimUniformModel.description, /1\.308% Commercial Base/);
+    assert.strictEqual(fromBuilder.municipalRates.interimUniformModel.rateFactor, 0.01691);
+    assert.match(fromBuilder.municipalRates.interimUniformModel.description, /Active Post-SAPOA FY2026\/27 Uniform Rate \(Commercial \/ Industrial\)/);
     assert.strictEqual(
       fromBuilder.legalAndProvenance.cryptographicSealSha256,
       fromService.legalAndProvenance.cryptographicSealSha256

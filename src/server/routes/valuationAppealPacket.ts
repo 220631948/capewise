@@ -54,7 +54,7 @@
  */
 
 import type { RequestHandler } from 'express';
-import { coctFY2025 } from '../../services/SpatialComputationService.ts';
+import { computeCoctRates } from '../../services/SpatialComputationService.ts';
 import {
   computeCanonicalPayloadDigest,
   createReportSealRecord,
@@ -126,11 +126,12 @@ export function createValuationAppealPacketHandler(
           });
         }
 
-        const currentMatrix = coctFY2025(rollValuationZar, isCommercial ? 'Commercial' : 'Single Residential 1');
-        const proposedMatrix = coctFY2025(proposedValuationZar, isCommercial ? 'Commercial' : 'Single Residential 1');
+        const category = isCommercial ? 'commercial' : 'residential';
+        const currentRates = computeCoctRates({ marketValueZar: rollValuationZar, category });
+        const proposedRates = computeCoctRates({ marketValueZar: proposedValuationZar, category });
 
-        const currentRatesMonthly = currentMatrix.monthlyPropertyRatesZar;
-        const proposedRatesMonthly = proposedMatrix.monthlyPropertyRatesZar;
+        const currentRatesMonthly = currentRates.monthlyRatesZar;
+        const proposedRatesMonthly = proposedRates.monthlyRatesZar;
         const monthlySavings = Math.max(0, currentRatesMonthly - proposedRatesMonthly);
         const annualSavings = monthlySavings * 12;
         const fiveYearSavings = annualSavings * 5;
@@ -230,7 +231,7 @@ export function createValuationAppealPacketHandler(
           { label: 'PHYSICAL STREET ADDRESS', val: streetAddress },
           { label: 'SPATIAL ANCHOR (EPSG:4326)', val: `[${coordLng.toFixed(4)}, ${coordLat.toFixed(4)}]` },
           { label: 'ZONING CLASSIFICATION', val: isCommercial ? 'Business & Commercial (GB1)' : 'Single Residential 1 (SR1)' },
-          { label: 'RATING CATEGORY APPLIED', val: isCommercial ? `Commercial (Factor ${currentMatrix.band.commercialRateFactor})` : `Residential (Factor ${currentMatrix.band.residentialRateFactor})` }
+          { label: 'RATING CATEGORY APPLIED', val: isCommercial ? `Commercial (Factor ${currentRates.rateFactor})` : `Residential (Factor ${currentRates.rateFactor})` }
         ];
 
         const colWidth = (pageWidth - margin * 2) / 2;

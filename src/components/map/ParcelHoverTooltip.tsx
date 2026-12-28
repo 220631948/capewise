@@ -68,7 +68,7 @@ import React, { useLayoutEffect, useMemo, useRef } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { Building, MapPin, Tag, Waves } from 'lucide-react';
 import type { ParcelRecord } from '@/types/domain';
-import { SpatialComputationService } from '@/services/SpatialComputationService';
+import { classifyZoningToRatesCategory, computeCoctRates } from '@/services/SpatialComputationService';
 import { isCapeFlatsLowLyingCatchment } from '@/services/riskService';
 import { useHoveredParcelSelector, type HoveredParcelData } from '@/store/mapHoverStore';
 
@@ -138,10 +138,13 @@ const ParcelHoverTooltipInner: React.FC<ParcelHoverTooltipProps> = ({
       ? Math.round(valuation / record.pricePerSqm)
       : 620;
 
-    // Statutory rates math is single-sourced via the canonical coctFY2025()
+    // Statutory rates math is single-sourced via the canonical computeCoctRates()
     // entry — rate factors are never hardcoded here.
     const monthlyRatesZar = Math.round(
-      SpatialComputationService.coctFY2025(valuation, zoning).monthlyPropertyRatesZar
+      computeCoctRates({
+        marketValueZar: Number.isFinite(valuation) && valuation > 0 ? valuation : 0,
+        category: classifyZoningToRatesCategory(zoning),
+      }).monthlyRatesZar
     );
 
     const isLowLyingCatchment = isCapeFlatsLowLyingCatchment(

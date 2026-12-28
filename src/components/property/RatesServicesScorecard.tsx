@@ -75,6 +75,7 @@ import {
 import { ANNEXURE6_FIXED_UTILITIES_VERIFIED } from '@/config/complianceFlags';
 import {
   SpatialComputationService,
+  classifyZoningToRatesCategory,
   computeCoctRates,
 } from '../../services/SpatialComputationService';
 
@@ -123,19 +124,24 @@ export const RatesServicesScorecard: React.FC<RatesServicesScorecardProps> = ({
     }
 
     const baseZoning = parcel.zoning || 'Single Residential 1';
-    const legacyMatrix = SpatialComputationService.computeValuationMatrix(
-      valuationVal,
-      baseZoning,
-      selectedYear === '2026' ? '2025' : selectedYear
-    );
+    const category = classifyZoningToRatesCategory(baseZoning);
     const postSapoa = computeCoctRates({
       marketValueZar: valuationVal,
-      category: legacyMatrix.isCommercial ? 'commercial' : 'residential',
+      category,
       includeFixedUtilities: true,
     });
+    const legacyMatrix =
+      selectedYear === '2026'
+        ? null
+        : SpatialComputationService.computeValuationMatrix(
+            valuationVal,
+            baseZoning,
+            selectedYear
+          );
 
     return {
       valuationVal,
+      isCommercial: category !== 'residential',
       legacyMatrix,
       postSapoa,
     };
@@ -253,17 +259,17 @@ export const RatesServicesScorecard: React.FC<RatesServicesScorecardProps> = ({
     );
   }
 
-  const { legacyMatrix: ratesMatrix, postSapoa } = computation;
+  const { isCommercial, legacyMatrix: ratesMatrix, postSapoa } = computation;
   const utilitiesVerified =
     ANNEXURE6_FIXED_UTILITIES_VERIFIED && postSapoa.utilitiesStatus === 'VERIFIED';
   const activeMonthlyRates =
-    selectedYear === '2026' ? postSapoa.monthlyRatesZar : ratesMatrix.monthlyPropertyRatesZar;
+    selectedYear === '2026' || !ratesMatrix ? postSapoa.monthlyRatesZar : ratesMatrix.monthlyPropertyRatesZar;
   const activeExemptZar =
-    selectedYear === '2026' ? postSapoa.exemptValueZar : ratesMatrix.exemptValueZar;
+    selectedYear === '2026' || !ratesMatrix ? postSapoa.exemptValueZar : ratesMatrix.exemptValueZar;
   const activeTaxableZar =
-    selectedYear === '2026' ? postSapoa.rateableValueZar : ratesMatrix.taxableValueZar;
+    selectedYear === '2026' || !ratesMatrix ? postSapoa.rateableValueZar : ratesMatrix.taxableValueZar;
   const activeRateFactor =
-    selectedYear === '2026'
+    selectedYear === '2026' || !ratesMatrix
       ? postSapoa.rateFactor
       : ratesMatrix.isCommercial
         ? ratesMatrix.band.commercialRateFactor
@@ -278,7 +284,7 @@ export const RatesServicesScorecard: React.FC<RatesServicesScorecardProps> = ({
       icon: CircleDollarSign,
       color: 'text-state-success',
       bgColor: 'bg-surface-900/70 border-surface-800 hover:border-primary-500/50',
-      formula: ratesMatrix.isCommercial
+      formula: isCommercial
         ? `Valuation x ${activeRateFactor} factor`
         : `(Valuation - ${formatZar(activeExemptZar, pendingPdfOptions)} exemption) x ${activeRateFactor} factor`
     },
@@ -395,14 +401,14 @@ export const RatesServicesScorecard: React.FC<RatesServicesScorecardProps> = ({
           <div className="flex items-center gap-2 flex-wrap">
             <span className="text-xs font-bold text-surface-100 flex items-center gap-1.5">
               <Receipt className="w-4 h-4 text-primary-400" />
-              {selectedYear === '2026' ? 'FY2026/27 Post-SAPOA Uniform Tariff' : ratesMatrix.band.name}
+              {selectedYear === '2026' || !ratesMatrix ? 'FY2026/27 Post-SAPOA Uniform Tariff' : ratesMatrix.band.name}
             </span>
             <span className="text-[9px] font-black px-2 py-0.5 rounded-full border border-primary-700 bg-primary-950/50 text-primary-300 uppercase tracking-wider font-mono">
-              {selectedYear === '2026' ? 'Uniform Rate' : `Tier: ${ratesMatrix.band.tier}`}
+              {selectedYear === '2026' || !ratesMatrix ? 'Uniform Rate' : `Archival Tier: ${ratesMatrix.band.tier}`}
             </span>
           </div>
           <p className="text-[11px] text-surface-400 tracking-normal leading-relaxed text-left">
-            {selectedYear === '2026'
+            {selectedYear === '2026' || !ratesMatrix
               ? 'Post-SAPOA FY2026/27 uniform property rates schedule.'
               : ratesMatrix.band.description}
             {activeExemptZar > 0 && ` Exemption offset applies on the initial ${formatZar(activeExemptZar, pendingPdfOptions)} value (Net Taxable: ${formatZar(activeTaxableZar, pendingPdfOptions)}).`}

@@ -125,10 +125,10 @@ fi
 # 4. Statutory valuation delegation precondition
 hdr "4. Municipal valuation — code-level precondition"
 
-if grep -rn "coctFY2025" "$SRC/services/SpatialComputationService.ts" >/dev/null 2>&1; then
-  pass "SpatialComputationService delegates rates through coctFY2025()"
+if grep -rn "computeCoctRates" "$SRC/services/SpatialComputationService.ts" >/dev/null 2>&1; then
+  pass "SpatialComputationService delegates rates through canonical computeCoctRates()"
 else
-  fail "SpatialComputationService does not reference the canonical coctFY2025() entry point"
+  fail "SpatialComputationService does not reference the canonical computeCoctRates() entry point"
 fi
 
 # 5. Client secret hygiene

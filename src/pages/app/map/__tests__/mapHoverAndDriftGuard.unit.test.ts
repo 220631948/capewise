@@ -35,7 +35,7 @@ import {
   HOVER_HIGHLIGHT_PAINT,
   ParcelHoverHighlightLayer,
 } from '@/components/map/ParcelHoverHighlightLayer';
-import { SpatialComputationService } from '@/services/SpatialComputationService';
+import { computeCoctRates } from '@/services/SpatialComputationService';
 import {
   CAMERA_DRIFT_THRESHOLDS,
   exceedsCameraDriftThreshold,
@@ -336,10 +336,13 @@ describe('hover leaf isolation & 60-frame pointer sweep render counts', () => {
       assert.strictEqual(lastLayerProps.type, 'line');
       assert.deepStrictEqual(lastLayerProps.paint, HOVER_HIGHLIGHT_PAINT);
 
-      // Verify ParcelHoverTooltip content, coctFY2025 rates, and pointer-events-none
+      // Verify ParcelHoverTooltip content, computeCoctRates rates, and pointer-events-none
       const tooltipText = container.textContent || '';
       const expectedRates = Math.round(
-        SpatialComputationService.coctFY2025(4_800_000, 'SR1 - Single Residential').monthlyPropertyRatesZar
+        computeCoctRates({
+          marketValueZar: 4_800_000,
+          category: 'residential',
+        }).monthlyRatesZar
       );
       assert.ok(tooltipText.includes('Erf 2030'), 'tooltip displays hovered erf number');
       assert.ok(tooltipText.includes('Gardens'), 'tooltip displays hovered suburb');
@@ -347,7 +350,7 @@ describe('hover leaf isolation & 60-frame pointer sweep render counts', () => {
       assert.ok(tooltipText.includes('R 4.80M'), 'tooltip displays hovered valuation');
       assert.ok(
         tooltipText.includes(`R ${expectedRates.toLocaleString()} / mo`),
-        'tooltip computes monthly rates via SpatialComputationService.coctFY2025'
+        'tooltip computes monthly rates via SpatialComputationService.computeCoctRates'
       );
       assert.ok(
         container.innerHTML.includes('pointer-events-none'),

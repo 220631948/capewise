@@ -60,7 +60,7 @@
 import type { RequestHandler } from 'express';
 import crypto from 'crypto';
 import { HousingSuitabilityService, DEFAULT_HOUSING_WEIGHTS } from '../../services/planning/HousingSuitabilityService.ts';
-import { coctFY2025 } from '../../services/SpatialComputationService.ts';
+import { classifyZoningToRatesCategory, computeCoctRates } from '../../services/SpatialComputationService.ts';
 import { resolveServerTenantBranding } from '../../services/branding/enterpriseEligibility.ts';
 import {
   buildBrandedFilename,
@@ -137,9 +137,13 @@ export function createPlanningDossierHandler(deps: PlanningDossierDependencies):
 
       const score = HousingSuitabilityService.evaluateParcelSuitability(parcelRecord, mergedWeights);
 
-      const valuationMatrix = coctFY2025(valuationZar, zoningCode);
-      const monthlyRatesZar = valuationMatrix.monthlyPropertyRatesZar;
-      const utilityEstimateZar = valuationMatrix.totalMonthlyUtilityEstimateZar;
+      const ratesResult = computeCoctRates({
+        marketValueZar: valuationZar,
+        category: classifyZoningToRatesCategory(zoningCode),
+        includeFixedUtilities: true,
+      });
+      const monthlyRatesZar = ratesResult.monthlyRatesZar;
+      const utilityEstimateZar = ratesResult.totalMonthlyInclVatZar;
 
       const dossierId = `dossier-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
       const timestamp = new Date().toISOString().split('.')[0] + 'Z';

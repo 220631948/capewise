@@ -47,7 +47,7 @@ import {
   createPermitwiseDossierCompileHandler,
 } from './planningDossierRoutes.ts';
 import { sanitizeAgentText } from '../text/sanitizeAgentText.ts';
-import { coctFY2025 } from '../../services/SpatialComputationService.ts';
+import { coctFY2025, computeCoctRates } from '../../services/SpatialComputationService.ts';
 
 const realFetch = globalThis.fetch;
 let server: Server | undefined;
@@ -129,8 +129,8 @@ test('dossier generate returns an attested PDF and records the ledger entry', as
   const pdf = Buffer.from(json.pdfBase64, 'base64').toString('latin1');
   assert.ok(pdf.startsWith('%PDF-'), 'payload must be a real PDF');
   assert.ok(ledger.has(json.sha256Digest.toLowerCase()), 'digest must be recorded in shared ledger');
-  const expected = coctFY2025(3500000, 'SR1');
-  assert.equal(json.metadata.monthlyRatesZar, expected.monthlyPropertyRatesZar);
+  const expected = computeCoctRates({ marketValueZar: 3500000, category: 'residential' });
+  assert.equal(json.metadata.monthlyRatesZar, expected.monthlyRatesZar);
 });
 
 async function postCompile(sg26: string, body: unknown) {

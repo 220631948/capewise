@@ -79,7 +79,7 @@ import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/Tabs';
 import { ObjectorParticularsFieldset } from '@/components/valuation/ObjectorParticularsFieldset';
 import { useObjectorParticularsForm } from '@/components/valuation/useObjectorParticularsForm';
 import { ValuationAppealService } from '@/services/valuationAppealService';
-import { SpatialComputationService } from '@/services/SpatialComputationService';
+import { classifyZoningToRatesCategory, computeCoctRates } from '@/services/SpatialComputationService';
 import type {
   ValuationAnomalyAnalysis,
   MpraObjectionFormType,
@@ -218,10 +218,10 @@ export const ValuationAppealStudioDrawer: React.FC<ValuationAppealStudioDrawerPr
         rollValuationZar: analysis.currentRoll.marketValueZar,
         proposedValuationZar: proposedValueInput || analysis.fairMarketEstimateZar,
         currentRatesMonthlyZar: analysis.currentRoll.monthlyRatesZar,
-        proposedRatesMonthlyZar: SpatialComputationService.coctMonthlyRates(
-          proposedValueInput || analysis.fairMarketEstimateZar,
-          analysis.currentRoll.isCommercial
-        ),
+        proposedRatesMonthlyZar: computeCoctRates({
+          marketValueZar: Math.max(0, proposedValueInput || analysis.fairMarketEstimateZar),
+          category: classifyZoningToRatesCategory(analysis.zoningActual),
+        }).monthlyRatesZar,
         selectedGrounds,
         motivationNarrative: motivationText,
         selectedComparables: activeComps,

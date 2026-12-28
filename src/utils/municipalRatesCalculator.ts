@@ -32,16 +32,18 @@
  * ============================================================
  */
 
-import { coctFY2025 } from '@/services/SpatialComputationService';
+import {
+  classifyZoningToRatesCategory,
+  coctFY2025,
+  computeCoctRates,
+  isCommercialOrIndustrialZoning,
+} from '@/services/SpatialComputationService';
 
 export const SAPOA_JUDICIAL_NOTICE =
-  'NOTICE: Municipal property rates tariffs for the City of Cape Town remain subject to High Court litigation (SAPOA v City of Cape Town, 30 April 2026) declaring differential value-band sliding tariffs unlawful. Figures are displayed under both the promulgated sliding scale and the post-judgment interim uniform rate.';
+  'NOTICE: Municipal property rates tariffs for the City of Cape Town remain subject to High Court litigation (SAPOA v City of Cape Town, 30 April 2026) declaring differential value-band sliding tariffs unlawful. Figures are displayed under both the legacy promulgated sliding scale and the active post-SAPOA FY2026/27 uniform rate.';
 
 export const UNVALUED_PARCEL_EXPLANATORY_NOTE =
   'Property not individually valued on current General Valuation Roll (common on state-owned land, newly subdivided erven, or unlinked sectional titles). Valuation and monthly rates require Supplementary Roll inspection or formal valuation.';
-
-const INTERIM_COMMERCIAL_RATE_FACTOR = 0.01308;
-const INTERIM_RESIDENTIAL_RATE_FACTOR = 0.00654;
 
 export interface MunicipalRatesModelResult {
   monthlyRatesZar: number | null;
@@ -70,14 +72,7 @@ export interface MunicipalRatesCalculationOptions {
  * rates selection (GB, MU, CO, IN, GI).
  */
 export function isCommercialZoningCode(zoningCode: string): boolean {
-  const normalized = zoningCode.toUpperCase().trim();
-  return (
-    normalized.includes('GB') ||
-    normalized.includes('MU') ||
-    normalized.includes('CO') ||
-    normalized.includes('IN') ||
-    normalized.includes('GI')
-  );
+  return isCommercialOrIndustrialZoning(zoningCode);
 }
 
 /**
@@ -115,17 +110,16 @@ export function calculateDualModelMunicipalRates(
     };
   }
 
-  const isCommercial = isCommercialZoningCode(normalizedZoning);
+  const category = classifyZoningToRatesCategory(normalizedZoning);
+  const isCommercial = category !== 'residential';
   const promulgated = coctFY2025(rawValuation, normalizedZoning);
   const promulgatedRateFactor = promulgated.isCommercial
     ? promulgated.band.commercialRateFactor
     : promulgated.band.residentialRateFactor;
-  const interimFactor = isCommercial
-    ? INTERIM_COMMERCIAL_RATE_FACTOR
-    : INTERIM_RESIDENTIAL_RATE_FACTOR;
-  const residentialRebate = isCommercial ? 0 : promulgated.exemptValueZar;
-  const interimTaxable = Math.max(0, rawValuation - residentialRebate);
-  const interimMonthly = (interimTaxable * interimFactor) / 12;
+  const postSapoa = computeCoctRates({
+    marketValueZar: rawValuation,
+    category,
+  });
 
   return {
     valuationStatus: 'VALUED',
@@ -134,15 +128,15 @@ export function calculateDualModelMunicipalRates(
       monthlyRatesZar: promulgated.monthlyPropertyRatesZar,
       rateFactor: promulgatedRateFactor,
       annualRatesZar: promulgated.monthlyPropertyRatesZar * 12,
-      description: `City of Cape Town Promulgated Sliding Scale Tariff (coctFY2025 - ${promulgated.band.tier})`,
+      description: `Legacy Promulgated Sliding Scale Tariff (FY2025 - ${promulgated.band.tier})`,
     },
     interimUniformModel: {
-      monthlyRatesZar: interimMonthly,
-      rateFactor: interimFactor,
-      annualRatesZar: interimMonthly * 12,
+      monthlyRatesZar: postSapoa.monthlyRatesZar,
+      rateFactor: postSapoa.rateFactor,
+      annualRatesZar: postSapoa.annualRatesZar,
       description: isCommercial
-        ? 'Post-Judgment Interim Uniform Rate (1.308% Commercial Base)'
-        : 'Post-Judgment Interim Uniform Rate (0.654% Residential Base)',
+        ? 'Active Post-SAPOA FY2026/27 Uniform Rate (Commercial / Industrial)'
+        : 'Active Post-SAPOA FY2026/27 Uniform Rate (Residential)',
     },
     judicialNotice: SAPOA_JUDICIAL_NOTICE,
   };

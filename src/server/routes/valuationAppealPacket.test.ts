@@ -44,7 +44,7 @@ import express from 'express';
 import type { Server } from 'node:http';
 import { createValuationAppealPacketHandler } from './valuationAppealPacket.ts';
 import { sanitizeAgentText } from '../text/sanitizeAgentText.ts';
-import { coctFY2025 } from '../../services/SpatialComputationService.ts';
+import { computeCoctRates } from '../../services/SpatialComputationService.ts';
 import { computeCanonicalPayloadDigest } from '../../services/reports/ReportSealEngine.ts';
 
 const realFetch = globalThis.fetch;
@@ -138,10 +138,10 @@ test('generate-packet returns a valid PDF and unchanged success shape', async ()
   assert.ok(pdf.length > 2000, 'PDF must not be empty');
 });
 
-test('generate-packet delegates statutory rates to coctFY2025', async () => {
-  const current = coctFY2025(4850000, 'Single Residential 1');
-  const proposed = coctFY2025(3950000, 'Single Residential 1');
-  const expectedSavings = Math.max(0, current.monthlyPropertyRatesZar - proposed.monthlyPropertyRatesZar);
+test('generate-packet delegates statutory rates to computeCoctRates', async () => {
+  const current = computeCoctRates({ marketValueZar: 4850000, category: 'residential' });
+  const proposed = computeCoctRates({ marketValueZar: 3950000, category: 'residential' });
+  const expectedSavings = Math.max(0, current.monthlyRatesZar - proposed.monthlyRatesZar);
   const res = await post({ erfNumber: '1042', rollValuationZar: 4850000, proposedValuationZar: 3950000 });
   assert.equal(res.status, 200);
   const json: any = await res.json();
@@ -235,7 +235,7 @@ test('generate-packet ignores spoofed x-tenant-id header and seals/charges verif
 
     assert.equal(res.status, 200);
     const json: any = await res.json();
-    const proposedRates = coctFY2025(3950000, 'Single Residential 1').monthlyPropertyRatesZar;
+    const proposedRates = computeCoctRates({ marketValueZar: 3950000, category: 'residential' }).monthlyRatesZar;
 
     const expectedTenantADigest = computeCanonicalPayloadDigest({
       erfNumber: '1042',

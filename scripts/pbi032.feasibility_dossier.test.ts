@@ -205,10 +205,10 @@ describe('PBI-032: Feasibility Dossier Service Unit & Contract Tests', () => {
     assert.ok(rates.promulgatedModel.monthlyRatesZar > 0);
     assert.equal(typeof rates.promulgatedModel.rateFactor, 'number');
 
-    // Interim uniform rate model (0.654% residential base rate)
-    assert.ok(rates.interimUniformModel, 'Interim uniform rate model must be present');
+    // Active FY2026/27 post-SAPOA uniform rate model (0.701% residential base rate)
+    assert.ok(rates.interimUniformModel, 'Active post-SAPOA uniform rate model must be present');
     assert.ok(rates.interimUniformModel.monthlyRatesZar > 0);
-    assert.equal(rates.interimUniformModel.rateFactor, 0.00654);
+    assert.equal(rates.interimUniformModel.rateFactor, 0.00701);
 
     // Judicial notice citing High Court judgment
     assert.ok(rates.judicialNotice.length > 0);

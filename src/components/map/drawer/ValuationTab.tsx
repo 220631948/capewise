@@ -92,22 +92,13 @@ import { MarketSegmentsPanel } from '@/components/segments/MarketSegmentsPanel';
 import { ForecastPanel } from '@/components/forecast/ForecastPanel';
 import { UdzTaxSimulatorStudio } from '@/components/tax/UdzTaxSimulatorStudio';
 import {
+  classifyZoningToRatesCategory,
   computeCoctRates,
-  type CoctRatesCategory,
 } from '@/services/SpatialComputationService';
 import { cn } from '@/lib/utils';
 import { formatZar } from '@/utils/formatters';
 import { buildRatesCalculatorPath } from '@/utils/ratesCalculatorUrl';
 import type { DrawerTabComponentProps } from './types';
-
-function resolveCategoryFromZoning(zoning?: string): CoctRatesCategory {
-  const z = String(zoning || '').toUpperCase();
-  if (/(?:^|[\s\-_/])(GI|IND)|INDUSTRIAL/i.test(z)) return 'industrial';
-  if (/(?:^|[\s\-_/])(GB|MU|LB|CI|BUS|COM)|COMMERCIAL|BUSINESS/i.test(z) && !/SINGLE RESIDENTIAL/i.test(z)) {
-    return 'commercial';
-  }
-  return 'residential';
-}
 
 export const ValuationTab: React.FC<DrawerTabComponentProps> = ({
   feature,
@@ -134,7 +125,7 @@ export const ValuationTab: React.FC<DrawerTabComponentProps> = ({
   const hasVerifiedValuation =
     valuationResult.estimatedValue != null &&
     valuationResult.valuationMethod !== 'Pending Calibration';
-  const ratesCategory = resolveCategoryFromZoning(feature.zoning);
+  const ratesCategory = classifyZoningToRatesCategory(feature.zoning);
   const postSapoaRates = React.useMemo(() => {
     if (typeof rawValuationZar !== 'number' || !Number.isFinite(rawValuationZar) || rawValuationZar <= 0) {
       return null;
@@ -236,12 +227,16 @@ export const ValuationTab: React.FC<DrawerTabComponentProps> = ({
             <div className="min-w-0">
               <span className="text-surface-500 block text-[10px] font-bold uppercase tracking-wider">FY2026/27 Post-SAPOA Monthly Rates:</span>
               <span className="tabular-nums font-mono font-bold text-primary-700 dark:text-primary-300 text-sm whitespace-nowrap">
-                R {Math.round(postSapoaRates ? postSapoaRates.monthlyRatesZar : coctRatesResult.monthlyPropertyRatesZar).toLocaleString()} / mo
+                R {Math.round(
+                  postSapoaRates
+                    ? postSapoaRates.monthlyRatesZar
+                    : (coctRatesResult.monthlyRatesZar ?? coctRatesResult.monthlyPropertyRatesZar ?? 0)
+                ).toLocaleString()} / mo
               </span>
               <span className="text-[10px] text-surface-500 block">
                 {postSapoaRates
-                  ? `Factor ${postSapoaRates.rateFactor.toFixed(6)} · Exempt R ${postSapoaRates.exemptValueZar.toLocaleString()}${coctRatesResult ? ` (Legacy FY2025: R ${Math.round(coctRatesResult.monthlyPropertyRatesZar).toLocaleString()}/mo)` : ''}`
-                  : 'Legacy FY2025 Roll tariff'}
+                  ? `Factor ${postSapoaRates.rateFactor.toFixed(6)} · Exempt R ${postSapoaRates.exemptValueZar.toLocaleString()}`
+                  : 'FY2026/27 Post-SAPOA statutory tariff'}
               </span>
             </div>
             <div className="min-w-0">

@@ -579,7 +579,7 @@ import {
 } from './src/services/tenancy/inviteClaimHelpers.ts';
 import { createCapewiseMcpServer, type McpActorContext } from './src/mcp/capewiseMcpServer.ts';
 import { propertySpatialContextService } from './src/services/PropertySpatialContextService.ts';
-import { coctFY2025 } from './src/services/SpatialComputationService.ts';
+import { classifyZoningToRatesCategory, computeCoctRates } from './src/services/SpatialComputationService.ts';
 import { CAPE_TOWN_RECORDED_PLACES } from './src/services/neighborhood/fixtures.ts';
 import { COCT_UDZ_GEOJSON } from './src/data/coctUdzBoundaries.ts';
 import { renderMapShell, warmMapShellCache } from './src/entry-server.tsx';
@@ -6366,8 +6366,11 @@ async function startServer() {
 
       const score = HousingSuitabilityService.evaluateParcelSuitability(parcelRecord, mergedWeights);
 
-      const valuationMatrix = coctFY2025(valuationZar, zoningCode);
-      const monthlyRatesZar = valuationMatrix.monthlyPropertyRatesZar;
+      const ratesResult = computeCoctRates({
+        marketValueZar: valuationZar,
+        category: classifyZoningToRatesCategory(zoningCode),
+      });
+      const monthlyRatesZar = ratesResult.monthlyRatesZar;
 
       res.json({
         success: true,
@@ -6786,25 +6789,32 @@ async function startServer() {
       }
 
       // R8 server-side verification: recompute CoCT statutory rates from the
-      // declared valuation + zoning using the canonical coctFY2025() entry point.
+      // declared valuation + zoning using the canonical computeCoctRates() entry point.
       // Never seal a client-fabricated valuation; the server recomputes and
       // rejects material mismatches (>1% tolerance) so fabricated rates cannot
       // enter the cryptographic seal ledger.
       const declaredValuation = Number(payload.municipalRates?.valuationZar ?? 0);
-      const declaredMonthlyRates = Number(payload.municipalRates?.promulgatedModel?.monthlyRatesZar ?? 0);
+      const declaredMonthlyRates = Number(
+        payload.municipalRates?.interimUniformModel?.monthlyRatesZar ??
+        payload.municipalRates?.promulgatedModel?.monthlyRatesZar ??
+        0
+      );
       const declaredZoning = String(payload.zoning?.code || 'SR1');
-      const serverRates = coctFY2025(declaredValuation, declaredZoning);
-      const serverMonthlyRates = serverRates.monthlyPropertyRatesZar;
+      const serverRates = computeCoctRates({
+        marketValueZar: Math.max(0, declaredValuation),
+        category: classifyZoningToRatesCategory(declaredZoning),
+      });
+      const serverMonthlyRates = serverRates.monthlyRatesZar;
       const rateTolerance = Math.max(1, Math.abs(serverMonthlyRates) * 0.01); // 1% or 1 ZAR
       if (Math.abs(declaredMonthlyRates - serverMonthlyRates) > rateTolerance) {
         return res.status(400).json({
-          error: 'Declared monthly rates do not match the canonical coctFY2025 computation.',
+          error: 'Declared monthly rates do not match the canonical computeCoctRates computation.',
           code: 'RATES_MISMATCH',
           declaredMonthlyRatesZar: declaredMonthlyRates,
           serverMonthlyRatesZar: serverMonthlyRates,
           valuationZar: declaredValuation,
           zoningCode: declaredZoning,
-          fiscalYear: '2025',
+          fiscalYear: '2026_27_POST_SAPOA',
         });
       }
       const sealRecord = createReportSealRecord(mapped.canonical, {
@@ -7867,13 +7877,14 @@ async function startServer() {
         const excess = Number((changePercent - medianSuburbGrowth).toFixed(1));
 
         if (changePercent >= thresholdPercent) {
-          const currentMatrix = coctFY2025(p.gv2025, p.zoning);
-          const currentMonthlyRates = currentMatrix.monthlyPropertyRatesZar;
+          const category = classifyZoningToRatesCategory(p.zoning);
+          const currentRates = computeCoctRates({ marketValueZar: p.gv2025, category });
+          const currentMonthlyRates = currentRates.monthlyRatesZar;
 
           // Proposed fair market valuation benchmarked to suburb median growth
           const fairMarketZar = Math.round(p.gv2022 * (1 + medianSuburbGrowth / 100));
-          const proposedMatrix = coctFY2025(fairMarketZar, p.zoning);
-          const proposedMonthlyRates = proposedMatrix.monthlyPropertyRatesZar;
+          const proposedRates = computeCoctRates({ marketValueZar: fairMarketZar, category });
+          const proposedMonthlyRates = proposedRates.monthlyRatesZar;
 
           const monthlySavings = Math.max(0, currentMonthlyRates - proposedMonthlyRates);
           const fiveYearSavings = Math.round(monthlySavings * 12 * 5);

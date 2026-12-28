@@ -59,7 +59,7 @@ import { ExportChoiceDialog } from '@/components/export/ExportChoiceDialog';
 import { PIPELINE_STAGES, PipelineFunnel } from '@/pages/app/DealsPage';
 import { AuthContext } from '@/contexts/AuthContext';
 import { WorkspaceContext } from '@/contexts/WorkspaceContext';
-import { SpatialComputationService } from '@/services/SpatialComputationService';
+import { computeCoctRates } from '@/services/SpatialComputationService';
 import type { DealEvidenceDossier, DealRecord } from '@/types/domain';
 
 function setupDom() {
@@ -180,12 +180,15 @@ test('enrichDealWithStructuredZoning keeps SR1 and residential CoCT FY2025 rates
 
   const cleanEnriched = enrichDealWithStructuredZoning(cleanDeal);
   const noisyEnriched = enrichDealWithStructuredZoning(noisyNotesDeal);
-  const expectedCoct = SpatialComputationService.computeValuationMatrix(5_000_000, 'SR1', '2025');
+  const expectedCoct = computeCoctRates({
+    marketValueZar: 5_000_000,
+    category: 'residential',
+  });
 
-  assert.equal(expectedCoct.isCommercial, false);
+  assert.equal(expectedCoct.category, 'residential');
   assert.equal(noisyEnriched.zoning, 'SR1');
   assert.equal(noisyEnriched.floorFactor, 1.0);
-  assert.equal(noisyEnriched.monthlyRatesZar, expectedCoct.monthlyPropertyRatesZar);
+  assert.equal(noisyEnriched.monthlyRatesZar, expectedCoct.monthlyRatesZar);
   assert.equal(noisyEnriched.monthlyRatesZar, cleanEnriched.monthlyRatesZar);
   assert.equal(noisyEnriched.netAnnualYield, cleanEnriched.netAnnualYield);
 });
@@ -214,11 +217,14 @@ test('enrichDealWithStructuredZoning falls back to UNVERIFIED for legacy deals w
     notes: 'Standard retail strip',
   };
   const gb1Enriched = enrichDealWithStructuredZoning(gb1Deal);
-  const expectedGb1Coct = SpatialComputationService.computeValuationMatrix(4_000_000, 'GB1', '2025');
+  const expectedGb1Coct = computeCoctRates({
+    marketValueZar: 4_000_000,
+    category: 'commercial',
+  });
   assert.equal(gb1Enriched.zoning, 'GB1');
   assert.equal(gb1Enriched.floorFactor, 1.5);
-  assert.equal(expectedGb1Coct.isCommercial, true);
-  assert.equal(gb1Enriched.monthlyRatesZar, expectedGb1Coct.monthlyPropertyRatesZar);
+  assert.equal(expectedGb1Coct.category, 'commercial');
+  assert.equal(gb1Enriched.monthlyRatesZar, expectedGb1Coct.monthlyRatesZar);
 });
 
 test('AddDealDialog saves structured zoningCode and sets zoningEnvelope undefined only when Unverified', async () => {

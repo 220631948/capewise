@@ -82,7 +82,11 @@ import { DataConfidenceTier } from '@/types/confidence';
 import { ValuationMatrixResult } from '@/types/spatial';
 import { downloadBlob } from '@/utils/blobDownload';
 import { formatSg26Code, type ParcelRecord } from '@/types/domain';
-import { SpatialComputationService } from '@/services/SpatialComputationService';
+import {
+  classifyZoningToRatesCategory,
+  computeCoctRates,
+  type ComputeCoctRatesResult,
+} from '@/services/SpatialComputationService';
 import { UdzTaxService } from '@/services/tax/UdzTaxService';
 import { HeritageService } from '@/services/planning/HeritageService';
 import { EnvironmentalHazardService } from '@/services/spatial/EnvironmentalHazardService';
@@ -97,8 +101,10 @@ export interface PropertyOverviewCardProps {
   onGenerateReport?: () => void;
   onCompare?: () => void;
   isComparing?: boolean;
-  coctRatesResult?: ValuationMatrixResult | {
-    monthlyPropertyRatesZar: number;
+  coctRatesResult?: ComputeCoctRatesResult | ValuationMatrixResult | {
+    monthlyRatesZar?: number;
+    monthlyPropertyRatesZar?: number;
+    totalMonthlyInclVatZar?: number;
     totalMonthlyUtilityEstimateZar?: number;
     annualPropertyRatesZar?: number;
     [key: string]: unknown;
@@ -222,21 +228,37 @@ export const PropertyOverviewCard: React.FC<PropertyOverviewCardProps> = ({
   const valTier = valZar > 0 ? DataConfidenceTier.VERIFIED : DataConfidenceTier.UNAVAILABLE;
   const valSource = feature.valuationSource ?? (valZar > 0 ? 'GV2025 Roll' : undefined);
 
-  // 4. Est. Monthly Rates via canonical coctFY2025
+  // 4. Est. Monthly Rates via canonical computeCoctRates
   const ratesResult = useMemo(() => {
     if (coctRatesResult !== undefined && coctRatesResult !== null) {
       return coctRatesResult;
     }
     if (valZar <= 0) return null;
     try {
-      return SpatialComputationService.coctFY2025(valZar, zoning);
+      return computeCoctRates({
+        marketValueZar: valZar,
+        category: classifyZoningToRatesCategory(zoning),
+        includeFixedUtilities: true,
+      });
     } catch {
       return null;
     }
   }, [coctRatesResult, valZar, zoning]);
 
-  const monthlyRates = ratesResult?.monthlyPropertyRatesZar;
-  const totalUtilities = ratesResult?.totalMonthlyUtilityEstimateZar;
+  const monthlyRates = ratesResult
+    ? ('monthlyRatesZar' in ratesResult && typeof ratesResult.monthlyRatesZar === 'number'
+        ? ratesResult.monthlyRatesZar
+        : 'monthlyPropertyRatesZar' in ratesResult && typeof ratesResult.monthlyPropertyRatesZar === 'number'
+          ? ratesResult.monthlyPropertyRatesZar
+          : undefined)
+    : undefined;
+  const totalUtilities = ratesResult
+    ? ('totalMonthlyInclVatZar' in ratesResult && typeof ratesResult.totalMonthlyInclVatZar === 'number'
+        ? ratesResult.totalMonthlyInclVatZar
+        : 'totalMonthlyUtilityEstimateZar' in ratesResult && typeof ratesResult.totalMonthlyUtilityEstimateZar === 'number'
+          ? ratesResult.totalMonthlyUtilityEstimateZar
+          : undefined)
+    : undefined;
   const ratesTier = monthlyRates != null && monthlyRates > 0 ? DataConfidenceTier.COMPUTED : DataConfidenceTier.UNAVAILABLE;
 
   // 5. Land-use
