@@ -24,21 +24,26 @@
  *
  * KEY ELEMENTS:
  *   - PlanningPage (exported React.FC)
- *   - Active studio tabs (observatory, housing, infrastructure, accessibility,
- *     change, hotspots, climate, community, screening, reports, tax_udz)
+ *   - 4 workflow pillars (Overview & Briefings, Site & Zoning, Field & Community,
+ *     Spatial Layers & Resilience) with compact secondary studio selector and
+ *     inline Gated/Preview clearance badges
+ *   - Slide-over PlanningBriefingDrawer for inline advisory briefing progress,
+ *     error retry, findings, evidence citations, and PDF export
  *   - Live Erf search combobox, dynamic suburb selector, provenance banners
  *
  * DEPENDENCIES:
  *   - @/hooks/usePlanningWorkspace
  *   - @/hooks/useErfSearch
  *   - @/hooks/useSuburbDirectory
+ *   - @/components/planning/planningWorkflow
+ *   - @/components/planning/PlanningBriefingDrawer
  *   - @/services/planning/HousingSuitabilityService
  *   - @/types/planning
  *   - lucide-react, @/components/ui/Button, @/components/ui/useToast
  *
  * DATA FLOW:
  *   Input:
- *     URL query params (?suburb=, ?erf=), optional location.state.selectedErf,
+ *     URL query params (?suburb=, ?erf=, ?tab=), optional location.state.selectedErf,
  *     and user studio parameters
  *   Output:
  *     Server-backed planning studios, persisted civic/change mutations,
@@ -52,6 +57,9 @@
  *     fixtures to unified GET /api/planning/workspace hook with live Erf search,
  *     dynamic /api/suburbs directory, provenance badges, Firestore civic/change
  *     persistence, and working Retry recovery.
+ *   - 2026-12-28: Grouped the 11 studios into 4 workflow pillars with compact secondary
+ *     studio pills, inline Gated/Preview badges, ?tab= URL sync, and slide-over
+ *     PlanningBriefingDrawer.
  *
  * AI AGENT NOTES:
  *   - All spatial references adhere to EPSG:4326 [lng, lat] with Null Island rejected.
@@ -112,19 +120,36 @@ import { downloadBlob } from '@/utils/blobDownload';
 import { fetchActiveTenantBranding } from '@/services/branding/clientBranding';
 import { UdzTaxSimulatorStudio } from '@/components/tax/UdzTaxSimulatorStudio';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
+import { PlanningBriefingDrawer } from '@/components/planning/PlanningBriefingDrawer';
+import {
+  PLANNING_WORKFLOW_PILLARS,
+  getDefaultStudioForPillar,
+  getPillarDefinition,
+  getStudioAvailabilityBadge,
+  type PlanningPillarId,
+  type StudioTab,
+} from '@/components/planning/planningWorkflow';
 
-type StudioTab =
-  | 'observatory'
-  | 'housing'
-  | 'infrastructure'
-  | 'accessibility'
-  | 'change'
-  | 'hotspots'
-  | 'climate'
-  | 'community'
-  | 'screening'
-  | 'reports'
-  | 'tax_udz';
+const PILLAR_ICONS: Record<PlanningPillarId, React.ComponentType<{ className?: string; 'aria-hidden'?: boolean }>> = {
+  overview: LayoutDashboard,
+  site_zoning: Building2,
+  field_community: Users,
+  spatial_resilience: Layers,
+};
+
+const STUDIO_ICONS: Record<StudioTab, React.ComponentType<{ className?: string; 'aria-hidden'?: boolean }>> = {
+  observatory: LayoutDashboard,
+  housing: Home,
+  infrastructure: Cpu,
+  accessibility: Clock,
+  change: Layers,
+  hotspots: AlertOctagon,
+  climate: Waves,
+  community: Users,
+  screening: Building2,
+  reports: FileSpreadsheet,
+  tax_udz: Percent,
+};
 
 const CAPE_TOWN_FALLBACK_CENTER: [number, number] = [18.4241, -33.9249];
 
@@ -183,20 +208,22 @@ export const PlanningPage: React.FC = () => {
 
   const incomingErf = (location.state as { selectedErf?: ParcelRecord } | null)?.selectedErf;
 
-  const [activeTab, setActiveTab] = useState<StudioTab>('observatory');
   const [infraUnitsInput, setInfraUnitsInput] = useState<number>(120);
   const [appliedInfraUnits, setAppliedInfraUnits] = useState<number>(120);
   const [housingWeights, setHousingWeights] = useState<HousingSuitabilityWeights>(DEFAULT_HOUSING_WEIGHTS);
 
-  // Unified server-backed planning workspace hook
+  // Unified server-backed planning workspace hook (syncs ?suburb=, ?erf=, and ?tab=)
   const {
     workspace,
     isLoading: isLoadingStudios,
     error: studiosError,
     suburb: selectedGeography,
     erfId: selectedErfId,
+    activeTab,
+    activePillar,
     setSuburb: setSelectedGeography,
     setErfId: setSelectedErfId,
+    setActiveTab,
     retry,
     submitCommunityPin,
     upvoteCommunityPin,
@@ -207,6 +234,13 @@ export const PlanningPage: React.FC = () => {
     initialErfId: incomingErf?.id || null,
     infraUnits: appliedInfraUnits,
   });
+
+  const activePillarDef = getPillarDefinition(activePillar);
+
+  const handleSelectPillar = (pillarId: PlanningPillarId) => {
+    if (pillarId === activePillar) return;
+    setActiveTab(getDefaultStudioForPillar(pillarId));
+  };
 
   // Dynamic suburb directory from live GET /api/suburbs
   const {
@@ -308,8 +342,9 @@ export const PlanningPage: React.FC = () => {
   const [civicDescription, setCivicDescription] = useState<string>('');
   const [isSubmittingPin, setIsSubmittingPin] = useState<boolean>(false);
 
-  // Report generation state
+  // Report generation & inline briefing drawer state
   const [activeReport, setActiveReport] = useState<AutomatedPlanningReport | null>(null);
+  const [isBriefingDrawerOpen, setIsBriefingDrawerOpen] = useState<boolean>(false);
   const [isGeneratingReport, setIsGeneratingReport] = useState<boolean>(false);
   const [isExportingReportPdf, setIsExportingReportPdf] = useState<boolean>(false);
   const [reportPdfError, setReportPdfError] = useState<string | null>(null);
@@ -424,8 +459,10 @@ export const PlanningPage: React.FC = () => {
     const controller = new AbortController();
     reportAbortRef.current = controller;
 
+    setIsBriefingDrawerOpen(true);
     setIsGeneratingReport(true);
     setReportError(null);
+    setReportPdfError(null);
     setReportProgressPct(15);
     const progressTimer = window.setInterval(() => {
       setReportProgressPct((prev) => Math.min(90, prev + 15));
@@ -455,6 +492,46 @@ export const PlanningPage: React.FC = () => {
 
   const handleCancelReport = () => {
     reportAbortRef.current?.abort();
+  };
+
+  const handleExportReportPdf = async () => {
+    if (!activeReport) return;
+    setIsExportingReportPdf(true);
+    setReportPdfError(null);
+    try {
+      const [branding, { composePlanningDossierPdf }] = await Promise.all([
+        fetchActiveTenantBranding(),
+        import('@/services/cartographicPrintService'),
+      ]);
+      const result = await composePlanningDossierPdf({
+        report: activeReport,
+        parcelErf: activeParcel?.erfNumber ? String(activeParcel.erfNumber) : undefined,
+        parcelSuburb: activeParcel?.suburb || selectedGeography,
+        parcelZoning: activeParcel?.zoning || undefined,
+        center: workspaceCenter,
+        branding,
+      });
+      const blob = new Blob([result.bytes.slice().buffer], { type: 'application/pdf' });
+      downloadBlob(blob, result.filename);
+      toast({
+        title: 'Planning dossier exported',
+        description: `Downloaded ${result.filename}`,
+        variant: 'success',
+      });
+    } catch (err) {
+      const message =
+        err instanceof Error && err.message
+          ? err.message
+          : 'Could not generate the planning dossier PDF.';
+      setReportPdfError(message);
+      toast({
+        title: 'PDF export failed',
+        description: message,
+        variant: 'destructive',
+      });
+    } finally {
+      setIsExportingReportPdf(false);
+    }
   };
 
   return (
@@ -599,52 +676,113 @@ export const PlanningPage: React.FC = () => {
         </div>
       </header>
 
-      {/* Navigation Sub-Tabs Bar (11 Studios) */}
-      <div role="tablist" aria-label="Planning studios" className="px-6 bg-elevated border-b border-border-default flex items-center gap-1 overflow-x-auto scrollbar-hide shrink-0">
-        {[
-          { id: 'observatory', label: '1. Observatory', icon: LayoutDashboard },
-          { id: 'housing', label: '2. Housing MCDA', icon: Home },
-          { id: 'infrastructure', label: '3. Infra Digital Twin', icon: Cpu },
-          { id: 'accessibility', label: '4. 15-Min City', icon: Clock },
-          { id: 'change', label: '5. Urban Change', icon: Layers },
-          { id: 'hotspots', label: '6. Service Hotspots', icon: AlertOctagon },
-          { id: 'climate', label: '7. Climate Resilience', icon: Waves },
-          { id: 'community', label: '8. Civic Voice', icon: Users },
-          { id: 'screening', label: '9. Pre-Screening', icon: Building2 },
-          { id: 'reports', label: '10. Automated Reports', icon: FileSpreadsheet },
-          { id: 'tax_udz', label: '11. SARS UDZ Tax Studio', icon: Percent },
-        ].map((tab) => {
-          const Icon = tab.icon;
-          const isActive = activeTab === tab.id;
-          return (
-            <button
-              key={tab.id}
-              id={`studio-tab-${tab.id}`}
-              role="tab"
-              aria-selected={isActive}
-              aria-controls={`studio-panel-${tab.id}`}
-              onClick={() => setActiveTab(tab.id as StudioTab)}
-              onKeyDown={(e) => {
-                if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
-                e.preventDefault();
-                const order: StudioTab[] = ['observatory', 'housing', 'infrastructure', 'accessibility', 'change', 'hotspots', 'climate', 'community', 'screening', 'reports', 'tax_udz'];
-                const idx = order.indexOf(activeTab);
-                const next = e.key === 'ArrowRight' ? order[(idx + 1) % order.length] : order[(idx - 1 + order.length) % order.length];
-                setActiveTab(next);
-              }}
-              className={cn(
-                'px-3 py-2.5 min-h-[44px] text-xs font-semibold flex items-center gap-1.5 border-b-2 transition-all whitespace-nowrap cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
-                isActive
-                  ? 'border-primary-500 text-primary-600 dark:text-primary-400 bg-primary-500/5 font-bold'
-                  : 'border-transparent text-surface-500 hover:text-fg-primary hover:bg-muted/50',
-              )}
-            >
-              <Icon className="w-3.5 h-3.5" aria-hidden />
-              <span>{tab.label}</span>
-            </button>
-          );
-        })}
-      </div>
+      {/* Top-Level Workflow Pillars Bar (4 Pillars) */}
+      <nav aria-label="Planning workspace navigation" className="bg-elevated border-b border-border-default shrink-0">
+        <div
+          role="tablist"
+          aria-label="Planning workflow pillars"
+          className="px-6 flex items-center gap-1 overflow-x-auto scrollbar-hide border-b border-border-default"
+        >
+          {PLANNING_WORKFLOW_PILLARS.map((pillar, pillarIndex) => {
+            const Icon = PILLAR_ICONS[pillar.id];
+            const isActivePillar = activePillar === pillar.id;
+            return (
+              <button
+                key={pillar.id}
+                id={`pillar-tab-${pillar.id}`}
+                type="button"
+                role="tab"
+                aria-selected={isActivePillar}
+                aria-controls="planning-studio-selector"
+                tabIndex={isActivePillar ? 0 : -1}
+                onClick={() => handleSelectPillar(pillar.id)}
+                onKeyDown={(e) => {
+                  const total = PLANNING_WORKFLOW_PILLARS.length;
+                  let nextIndex: number | null = null;
+                  if (e.key === 'ArrowRight') nextIndex = (pillarIndex + 1) % total;
+                  else if (e.key === 'ArrowLeft') nextIndex = (pillarIndex - 1 + total) % total;
+                  else if (e.key === 'Home') nextIndex = 0;
+                  else if (e.key === 'End') nextIndex = total - 1;
+                  if (nextIndex === null) return;
+                  e.preventDefault();
+                  const nextPillar = PLANNING_WORKFLOW_PILLARS[nextIndex];
+                  handleSelectPillar(nextPillar.id);
+                  document.getElementById(`pillar-tab-${nextPillar.id}`)?.focus();
+                }}
+                className={cn(
+                  'px-3.5 py-2.5 min-h-[44px] text-xs font-semibold flex items-center gap-2 border-b-2 transition-all whitespace-nowrap cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
+                  isActivePillar
+                    ? 'border-primary-500 text-primary-600 dark:text-primary-400 bg-primary-500/5 font-bold'
+                    : 'border-transparent text-surface-500 hover:text-fg-primary hover:bg-muted/50',
+                )}
+              >
+                <Icon className="w-3.5 h-3.5 shrink-0" aria-hidden />
+                <span>{pillar.label}</span>
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Compact Secondary Studio Selector Bar (Active Pillar's Studios Only) */}
+        <div
+          id="planning-studio-selector"
+          role="tablist"
+          aria-label={`${activePillarDef.label} studios`}
+          className="px-6 py-2 bg-muted/30 flex items-center gap-2 overflow-x-auto scrollbar-hide"
+        >
+          {activePillarDef.studios.map((studio, studioIndex) => {
+            const Icon = STUDIO_ICONS[studio.id];
+            const isActive = activeTab === studio.id;
+            const badge = getStudioAvailabilityBadge(studio.id, workspace);
+            return (
+              <button
+                key={studio.id}
+                id={`studio-tab-${studio.id}`}
+                type="button"
+                role="tab"
+                aria-selected={isActive}
+                aria-controls={`studio-panel-${studio.id}`}
+                tabIndex={isActive ? 0 : -1}
+                onClick={() => setActiveTab(studio.id)}
+                onKeyDown={(e) => {
+                  const studios = activePillarDef.studios;
+                  let nextIndex: number | null = null;
+                  if (e.key === 'ArrowRight') nextIndex = (studioIndex + 1) % studios.length;
+                  else if (e.key === 'ArrowLeft') nextIndex = (studioIndex - 1 + studios.length) % studios.length;
+                  else if (e.key === 'Home') nextIndex = 0;
+                  else if (e.key === 'End') nextIndex = studios.length - 1;
+                  if (nextIndex === null) return;
+                  e.preventDefault();
+                  const nextStudio = studios[nextIndex];
+                  setActiveTab(nextStudio.id);
+                  document.getElementById(`studio-tab-${nextStudio.id}`)?.focus();
+                }}
+                className={cn(
+                  'px-3 py-1.5 min-h-[44px] rounded-lg text-xs font-semibold flex items-center gap-1.5 border transition-all whitespace-nowrap cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
+                  isActive
+                    ? 'bg-elevated border-primary-500/40 text-primary-600 dark:text-primary-400 shadow-xs font-bold'
+                    : 'bg-transparent border-transparent text-fg-secondary hover:text-fg-primary hover:bg-elevated/70',
+                )}
+              >
+                <Icon className="w-3.5 h-3.5 shrink-0" aria-hidden />
+                <span>{studio.label}</span>
+                {badge && (
+                  <span
+                    className={cn(
+                      'text-[10px] font-bold uppercase font-mono px-1.5 py-0.5 rounded border',
+                      badge === 'Gated'
+                        ? 'bg-state-warning/10 text-state-warning border-state-warning/30'
+                        : 'bg-muted text-fg-secondary border-border-default',
+                    )}
+                  >
+                    {badge}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </div>
+      </nav>
 
       {/* Workspace Body */}
       <div className="flex-1 p-6 overflow-y-auto space-y-6">
@@ -675,10 +813,23 @@ export const PlanningPage: React.FC = () => {
                   Live municipal valuation and spatial indicators synthesized for {selectedGeography}.
                 </p>
               </div>
-              <Button size="sm" onClick={handleGenerateReport} disabled={isGeneratingReport} className="text-xs font-semibold flex items-center gap-1.5 min-h-[44px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring">
-                <FileSpreadsheet className="w-3.5 h-3.5" aria-hidden />
-                <span>{isGeneratingReport ? `Compiling… ${reportProgressPct}%` : 'Generate Advisory Planning Brief'}</span>
-              </Button>
+              <div className="flex flex-wrap items-center gap-2">
+                {activeReport && !isGeneratingReport && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="secondary"
+                    onClick={() => setIsBriefingDrawerOpen(true)}
+                    className="text-xs font-semibold flex items-center gap-1.5 min-h-[44px] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                  >
+                    <span>View Latest Briefing</span>
+                  </Button>
+                )}
+                <Button size="sm" onClick={handleGenerateReport} disabled={isGeneratingReport} className="text-xs font-semibold flex items-center gap-1.5 min-h-[44px] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring">
+                  <FileSpreadsheet className="w-3.5 h-3.5" aria-hidden />
+                  <span>{isGeneratingReport ? `Compiling… ${reportProgressPct}%` : 'Generate Advisory Planning Brief'}</span>
+                </Button>
+              </div>
             </div>
 
             <StudioProvenanceBar provenance={workspace?.studios.observatory.provenance} />
@@ -1552,45 +1703,7 @@ export const PlanningPage: React.FC = () => {
                     size="sm"
                     variant="secondary"
                     disabled={isExportingReportPdf}
-                    onClick={async () => {
-                      if (!activeReport) return;
-                      setIsExportingReportPdf(true);
-                      setReportPdfError(null);
-                      try {
-                        const [branding, { composePlanningDossierPdf }] = await Promise.all([
-                          fetchActiveTenantBranding(),
-                          import('@/services/cartographicPrintService'),
-                        ]);
-                        const result = await composePlanningDossierPdf({
-                          report: activeReport,
-                          parcelErf: activeParcel?.erfNumber ? String(activeParcel.erfNumber) : undefined,
-                          parcelSuburb: activeParcel?.suburb || selectedGeography,
-                          parcelZoning: activeParcel?.zoning || undefined,
-                          center: workspaceCenter,
-                          branding,
-                        });
-                        const blob = new Blob([result.bytes.slice().buffer], { type: 'application/pdf' });
-                        downloadBlob(blob, result.filename);
-                        toast({
-                          title: 'Planning dossier exported',
-                          description: `Downloaded ${result.filename}`,
-                          variant: 'success',
-                        });
-                      } catch (err) {
-                        const message =
-                          err instanceof Error && err.message
-                            ? err.message
-                            : 'Could not generate the planning dossier PDF.';
-                        setReportPdfError(message);
-                        toast({
-                          title: 'PDF export failed',
-                          description: message,
-                          variant: 'destructive',
-                        });
-                      } finally {
-                        setIsExportingReportPdf(false);
-                      }
-                    }}
+                    onClick={() => void handleExportReportPdf()}
                     className="text-xs font-semibold min-h-[44px] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                   >
                     <Download className="w-3.5 h-3.5 mr-1.5" aria-hidden />
@@ -1680,6 +1793,27 @@ export const PlanningPage: React.FC = () => {
           </div>
         )}
       </div>
+
+      {/* Inline Slide-Over Advisory Briefing Drawer */}
+      <PlanningBriefingDrawer
+        isOpen={isBriefingDrawerOpen}
+        onClose={() => setIsBriefingDrawerOpen(false)}
+        suburb={selectedGeography}
+        erfNumber={activeParcel?.erfNumber ? String(activeParcel.erfNumber) : selectedErfId}
+        report={activeReport}
+        isGenerating={isGeneratingReport}
+        progressPct={reportProgressPct}
+        error={reportError}
+        isExportingPdf={isExportingReportPdf}
+        pdfError={reportPdfError}
+        onCancel={handleCancelReport}
+        onRetry={() => void handleGenerateReport()}
+        onExportPdf={() => void handleExportReportPdf()}
+        onOpenFullStudio={() => {
+          setIsBriefingDrawerOpen(false);
+          setActiveTab('reports');
+        }}
+      />
     </div>
   );
 };

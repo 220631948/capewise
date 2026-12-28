@@ -348,3 +348,67 @@ test('usePlanningWorkspace retry() re-issues request preserving suburb and erfId
     dom.cleanup();
   }
 });
+
+test('usePlanningWorkspace hydrates ?tab=tax_udz into activeTab/activePillar and syncs tab changes without refetching', async () => {
+  const dom = setupDom();
+  try {
+    let fetchCount = 0;
+    const fetchImpl: typeof fetch = async () => {
+      fetchCount += 1;
+      return new Response(JSON.stringify(makeWorkspaceFixture('Retreat', null)), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    };
+
+    const harness = await mountWorkspaceHook(
+      dom.container,
+      '/app/planning?suburb=Retreat&tab=tax_udz',
+      fetchImpl,
+    );
+
+    assert.equal(fetchCount, 1);
+    assert.equal(harness.state.suburb, 'Retreat');
+    assert.equal(harness.state.activeTab, 'tax_udz');
+    assert.equal(harness.state.activePillar, 'site_zoning');
+
+    await act(async () => {
+      harness.state.setActiveTab('climate');
+    });
+
+    assert.equal(harness.state.activeTab, 'climate');
+    assert.equal(harness.state.activePillar, 'spatial_resilience');
+    assert(harness.search.includes('suburb=Retreat'), 'suburb param must be preserved');
+    assert(harness.search.includes('tab=climate'), 'tab param must be updated');
+    assert.equal(fetchCount, 1, 'Changing ?tab= must not re-fetch /api/planning/workspace');
+
+    await harness.unmount();
+  } finally {
+    dom.cleanup();
+  }
+});
+
+test('usePlanningWorkspace falls back to observatory/overview when ?tab= is invalid', async () => {
+  const dom = setupDom();
+  try {
+    const fetchImpl: typeof fetch = async () =>
+      new Response(JSON.stringify(makeWorkspaceFixture('Cape Town', null)), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+
+    const harness = await mountWorkspaceHook(
+      dom.container,
+      '/app/planning?suburb=Cape+Town&tab=not_a_real_studio',
+      fetchImpl,
+    );
+
+    assert.equal(harness.state.activeTab, 'observatory');
+    assert.equal(harness.state.activePillar, 'overview');
+
+    await harness.unmount();
+  } finally {
+    dom.cleanup();
+  }
+});
+

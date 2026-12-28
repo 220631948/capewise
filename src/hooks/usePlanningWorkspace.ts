@@ -10,7 +10,8 @@
  *   and advisory planning reports.
  *
  * RESPONSIBILITIES:
- *   - Synchronize selected suburb and optional erfId with URL search params
+ *   - Synchronize selected suburb, optional erfId, and active studio tab (?tab=)
+ *     with URL search params, deriving activePillar automatically
  *   - Fetch GET /api/planning/workspace with Bearer auth and AbortController
  *   - Provide a real retry() trigger that preserves current suburb and erfId
  *   - Execute authenticated mutations against POST /api/planning/community,
@@ -31,13 +32,16 @@
  *   - react-router (useSearchParams)
  *   - @/lib/firebase (auth)
  *   - @/types/planning (PlanningWorkspaceResponse, AutomatedPlanningReport, ...)
+ *   - @/components/planning/planningWorkflow (StudioTab, PlanningPillarId, ...)
  *
  * DATA FLOW:
- *   Input: URL query params (?suburb=, ?erf=), optional initialErfId/initialSuburb, infraUnits
- *   Output: workspace payload, loading/error states, retry(), suburb/erf setters, mutation handlers
+ *   Input: URL query params (?suburb=, ?erf=, ?tab=), optional initialErfId/initialSuburb/initialTab, infraUnits
+ *   Output: workspace payload, loading/error states, activeTab/activePillar, retry(), setters, mutation handlers
  *
  * CHANGE NOTES:
  *   - 2026-12-27: Initial creation replacing PlanningPage multi-step useEffect waterfall.
+ *   - 2026-12-28: Synchronized active studio tab (?tab=) with URL search params and
+ *     derived activePillar automatically without triggering workspace refetches.
  *
  * AI AGENT NOTES:
  *   - Always cancel stale requests via AbortController when suburb, erfId, or
@@ -57,6 +61,13 @@ import type {
   UrbanChangeObservation,
   VerificationStatus,
 } from '@/types/planning';
+import {
+  DEFAULT_STUDIO_TAB,
+  getPillarForStudio,
+  isValidStudioTab,
+  type PlanningPillarId,
+  type StudioTab,
+} from '@/components/planning/planningWorkflow';
 
 const DEFAULT_SUBURB = 'Cape Town';
 
@@ -72,6 +83,7 @@ export interface CommunityPinDraft {
 export interface UsePlanningWorkspaceOptions {
   initialSuburb?: string;
   initialErfId?: string | null;
+  initialTab?: StudioTab;
   infraUnits?: number;
   getIdToken?: () => Promise<string | null>;
   fetchImpl?: typeof fetch;
@@ -83,8 +95,11 @@ export interface UsePlanningWorkspaceResult {
   error: string | null;
   suburb: string;
   erfId: string | null;
+  activeTab: StudioTab;
+  activePillar: PlanningPillarId;
   setSuburb: (nextSuburb: string) => void;
   setErfId: (nextErfId: string | null, nextSuburb?: string) => void;
+  setActiveTab: (nextTab: StudioTab) => void;
   retry: () => void;
   submitCommunityPin: (draft: CommunityPinDraft) => Promise<ParticipatorySubmission>;
   upvoteCommunityPin: (id: string) => Promise<number>;
@@ -118,23 +133,33 @@ async function defaultGetIdToken(): Promise<string | null> {
   }
 }
 
+const defaultFetch: typeof fetch = (input, init) => globalThis.fetch(input, init);
+
 export function usePlanningWorkspace(
   options: UsePlanningWorkspaceOptions = {},
 ): UsePlanningWorkspaceResult {
   const {
     initialSuburb,
     initialErfId,
+    initialTab,
     infraUnits = 120,
     getIdToken = defaultGetIdToken,
-    fetchImpl = fetch,
+    fetchImpl = defaultFetch,
   } = options;
 
   const [searchParams, setSearchParams] = useSearchParams();
   const urlSuburb = searchParams.get('suburb')?.trim() || '';
   const urlErfId = searchParams.get('erf')?.trim() || null;
+  const rawUrlTab = searchParams.get('tab')?.trim() || '';
 
   const suburb = urlSuburb || initialSuburb?.trim() || DEFAULT_SUBURB;
   const erfId = urlErfId || initialErfId?.trim() || null;
+  const activeTab: StudioTab = isValidStudioTab(rawUrlTab)
+    ? rawUrlTab
+    : initialTab && isValidStudioTab(initialTab)
+      ? initialTab
+      : DEFAULT_STUDIO_TAB;
+  const activePillar: PlanningPillarId = getPillarForStudio(activeTab);
 
   const [workspace, setWorkspace] = useState<PlanningWorkspaceResponse | null>(null);
   const [isLoading, setIsLoading] = useState<boolean>(true);
@@ -175,7 +200,8 @@ export function usePlanningWorkspace(
         const headers = await buildAuthHeaders(false);
         if (controller.signal.aborted) return;
 
-        const response = await fetchImplRef.current(
+        const runFetch = fetchImplRef.current;
+        const response = await runFetch(
           `/api/planning/workspace?${params.toString()}`,
           {
             method: 'GET',
@@ -261,6 +287,21 @@ export function usePlanningWorkspace(
     [setSearchParams],
   );
 
+  const setActiveTab = useCallback(
+    (nextTab: StudioTab) => {
+      if (!isValidStudioTab(nextTab)) return;
+      setSearchParams(
+        (prev) => {
+          const next = new URLSearchParams(prev);
+          next.set('tab', nextTab);
+          return next;
+        },
+        { replace: true },
+      );
+    },
+    [setSearchParams],
+  );
+
   const retry = useCallback(() => {
     setReloadNonce((n) => n + 1);
   }, []);
@@ -268,7 +309,8 @@ export function usePlanningWorkspace(
   const submitCommunityPin = useCallback(
     async (draft: CommunityPinDraft): Promise<ParticipatorySubmission> => {
       const headers = await buildAuthHeaders(true);
-      const response = await fetchImplRef.current('/api/planning/community', {
+      const runFetch = fetchImplRef.current;
+      const response = await runFetch('/api/planning/community', {
         method: 'POST',
         headers,
         body: JSON.stringify({
@@ -310,7 +352,8 @@ export function usePlanningWorkspace(
   const upvoteCommunityPin = useCallback(
     async (id: string): Promise<number> => {
       const headers = await buildAuthHeaders(false);
-      const response = await fetchImplRef.current(
+      const runFetch = fetchImplRef.current;
+      const response = await runFetch(
         `/api/planning/community/${encodeURIComponent(id)}/upvote`,
         {
           method: 'POST',
@@ -349,7 +392,8 @@ export function usePlanningWorkspace(
       notes?: string,
     ): Promise<UrbanChangeObservation> => {
       const headers = await buildAuthHeaders(true);
-      const response = await fetchImplRef.current(
+      const runFetch = fetchImplRef.current;
+      const response = await runFetch(
         `/api/planning/change-observations/${encodeURIComponent(id)}`,
         {
           method: 'PATCH',
@@ -393,7 +437,8 @@ export function usePlanningWorkspace(
       signal?: AbortSignal,
     ): Promise<AutomatedPlanningReport> => {
       const headers = await buildAuthHeaders(true);
-      const response = await fetchImplRef.current('/api/planning/workspace/report', {
+      const runFetch = fetchImplRef.current;
+      const response = await runFetch('/api/planning/workspace/report', {
         method: 'POST',
         headers,
         signal,
@@ -419,8 +464,11 @@ export function usePlanningWorkspace(
     error,
     suburb,
     erfId,
+    activeTab,
+    activePillar,
     setSuburb,
     setErfId,
+    setActiveTab,
     retry,
     submitCommunityPin,
     upvoteCommunityPin,
