@@ -7395,11 +7395,8 @@ export const MapPage = () => {
                 <InlineAlert
                   variant="error"
                   emphasis="solid"
-                  title={
-                    <span className="block uppercase tracking-wider text-[11px] font-bold">
-                      Critical Utility Buffer Proximity Alert
-                    </span>
-                  }
+                  title="Critical Utility Buffer Proximity Alert"
+                  titleClassName="block uppercase tracking-wider text-[11px] font-bold"
                   icon={<AlertTriangle className="h-5 w-5 text-state-error-on-solid shrink-0 mt-0.5" aria-hidden="true" />}
                   onDismiss={() => setProximityAlert(null)}
                   dismissLabel="Dismiss alert"
