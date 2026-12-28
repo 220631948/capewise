@@ -974,7 +974,10 @@ export function createZoningEnvelopeFeature(parcel: ParcelEnvelopeInput): Zoning
       ...buildableMetrics,
       id,
       erfNumber: parcel.erfNumber ? String(parcel.erfNumber) : undefined,
-      height: bulk.maxPermissibleHeightMeters,
+      height:
+        parcel.heightOption === 'roof'
+          ? bulk.maxPermissibleHeightRoofMeters
+          : bulk.maxPermissibleHeightMeters,
       baseHeight: 0,
       color: '#0e98d9', // Brand primary-500 cyan-blue styling
       opacity: 0.45,

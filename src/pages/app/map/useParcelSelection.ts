@@ -73,6 +73,7 @@ export function useParcelSelection() {
   const [assembledParcels, setAssembledParcels] = useState<AssembledParcel[]>([]);
   const [is3dEnvelopeActive, setIs3dEnvelopeActive] = useState<boolean>(false);
   const [is3dSetbacksActive, setIs3dSetbacksActive] = useState<boolean>(false);
+  const [heightMode, setHeightMode] = useState<'wallPlate' | 'roof'>('wallPlate');
   const [envelopeScenario, setEnvelopeScenario] = useState<BulkScenario | null>(null);
   const [rightDrawerTab, setRightDrawerTab] = useState<RightDetailDrawerTab>('overview');
   const [drawerMounted, setDrawerMounted] = useState(false);
@@ -85,6 +86,7 @@ export function useParcelSelection() {
     assembledParcels, setAssembledParcels,
     is3dEnvelopeActive, setIs3dEnvelopeActive,
     is3dSetbacksActive, setIs3dSetbacksActive,
+    heightMode, setHeightMode,
     envelopeScenario, setEnvelopeScenario,
     rightDrawerTab, setRightDrawerTab,
     drawerMounted, setDrawerMounted,
