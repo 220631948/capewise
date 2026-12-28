@@ -109,6 +109,11 @@ import {
   CLAIMS_REFRESH_INTERVAL_MS,
 } from '@/contexts/authRefreshController';
 import { areAuthClaimsEqual } from '@/contexts/authClaimSync';
+import {
+  clearCachedIdToken,
+  refreshIdTokenSingleFlight,
+  setCachedIdToken,
+} from '@/utils/apiConfig';
 
 function writeCachedClaimsToStorage(tokenClaims: Record<string, any>): void {
   try {
@@ -278,12 +283,13 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
   }, []);
 
   // Listen for auth-required events dispatched by safeFirestore to proactively refresh token
+  // and synchronize the refreshed credential into the shared apiConfig token cache.
   useEffect(() => {
     const handler = async () => {
       const loaded = getLoadedFirebaseModule();
       if (loaded?.auth.currentUser) {
         try {
-          await loaded.auth.currentUser.getIdToken(true);
+          await refreshIdTokenSingleFlight();
         } catch {
           // Token refresh failure ignored on unauthenticated transitions
         }
@@ -480,6 +486,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
           lastClaimsRefreshAtRef.current = currentUser ? Date.now() : 0;
           if (!currentUser) {
             inFlightRefreshRef.current = null;
+            clearCachedIdToken();
           }
           // Explicitly resolve only AFTER claims polling/fallback finishes in both branches (user and null)
           // so downstream waitForAuthToBeReady polling sees hydrated tenantId/role when available.
@@ -513,6 +520,9 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
               // Force a fresh ID token so custom claims (role / tenantId / superadmin)
               // are re-issued by Firebase Auth and reflect any mid-session grant.
               const tokenResult = await currentUser.getIdTokenResult(true);
+              if (tokenResult?.token) {
+                setCachedIdToken(tokenResult.token);
+              }
               const tokenClaims: Record<string, any> = tokenResult.claims || {};
 
               if (areEffectiveAuthClaimsEqual(claimsRef.current, tokenClaims)) {

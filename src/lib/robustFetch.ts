@@ -56,6 +56,16 @@
  * ============================================================
  */
 import { ApiError, useApiErrorStore } from './apiError';
+import {
+  isNonReplayableBody,
+  isSafeIdempotentMethod,
+  markManagedApiFetchInit,
+  refreshIdTokenSingleFlight,
+} from '@/utils/apiConfig';
+
+export interface RobustFetchOptions extends RequestInit {
+  onRetry?: () => void;
+}
 async function logFailedRequest(url: string, method: string, status: number, latency: number, errorMsg: string) {
   try {
     const { db, auth } = await import('@/lib/firebase');
@@ -130,6 +140,8 @@ export async function robustFetch(url: string, options: RequestInit = {}): Promi
   const method = options.method || 'GET';
   const signal = options.signal;
   let serverErrorRetries = 0;
+  let authRetried = false;
+  let currentOptions: RequestInit = options;
 
   for (let i = 0; i < MAX_RETRIES; i++) {
     if (signal?.aborted) {
@@ -137,7 +149,28 @@ export async function robustFetch(url: string, options: RequestInit = {}): Promi
     }
 
     try {
-      const response = await fetch(url, options);
+      const attemptOptions: RequestInit = { ...currentOptions };
+      markManagedApiFetchInit(attemptOptions);
+      const response = await fetch(url, attemptOptions);
+
+      // One-shot single-flight 401 token refresh and immediate replay.
+      // Never retry consumed/non-cloneable body streams, 403, or 429.
+      if (response.status === 401 && !authRetried) {
+        authRetried = true;
+        if (!isNonReplayableBody(currentOptions.body) && !signal?.aborted) {
+          const previousAuth = new Headers(currentOptions.headers).get('Authorization');
+          const freshToken = await refreshIdTokenSingleFlight();
+          const freshAuth = freshToken ? `Bearer ${freshToken}` : null;
+          if (freshToken && freshAuth && freshAuth !== previousAuth) {
+            cancelResponseBody(response);
+            const retryHeaders = new Headers(currentOptions.headers);
+            retryHeaders.set('Authorization', freshAuth);
+            currentOptions = { ...currentOptions, headers: retryHeaders };
+            i--;
+            continue;
+          }
+        }
+      }
 
       // Retry on 503 (Service Unavailable). Retry 500 at most once:
       // deterministic upstream failures (dead municipal services) must not
@@ -192,7 +225,9 @@ export async function robustFetch(url: string, options: RequestInit = {}): Promi
   }
 
   try {
-    const response = await fetch(url, options);
+    const fallbackOptions: RequestInit = { ...currentOptions };
+    markManagedApiFetchInit(fallbackOptions);
+    const response = await fetch(url, fallbackOptions);
     if (!response.ok) {
       const latency = performance.now() - startTime;
       logFailedRequest(url, method, response.status, latency, `Final fallback returned non-ok status: ${response.status}`);
@@ -207,14 +242,36 @@ export async function robustFetch(url: string, options: RequestInit = {}): Promi
 }
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-export async function fetchJson<T = any>(url: string, options: RequestInit = {}): Promise<T> {
-    const response = await robustFetch(url, options);
+export async function fetchJson<T = any>(url: string, options: RobustFetchOptions = {}): Promise<T> {
+    const { onRetry: customOnRetry, ...requestOptions } = options;
+    const response = await robustFetch(url, requestOptions);
     const status = response.status;
     const setApiError = useApiErrorStore.getState().setApiError;
 
+    const buildRetryHandler = (httpStatus: number): (() => void) | undefined => {
+      if (httpStatus === 401 || httpStatus === 403) {
+        return undefined;
+      }
+      if (customOnRetry) {
+        return customOnRetry;
+      }
+      if (
+        isSafeIdempotentMethod(requestOptions.method) &&
+        !isNonReplayableBody(requestOptions.body) &&
+        !requestOptions.signal?.aborted
+      ) {
+        return () => {
+          const retryHeaders = new Headers(requestOptions.headers);
+          retryHeaders.delete('Authorization');
+          void fetchJson(url, { ...requestOptions, headers: retryHeaders }).catch(() => {});
+        };
+      }
+      return undefined;
+    };
+
     if (!response.ok) {
         const apiError = new ApiError(`HTTP ${status} from ${url}`, status);
-        setApiError(apiError);
+        setApiError(apiError, buildRetryHandler(status));
         throw apiError;
     }
 
@@ -224,7 +281,7 @@ export async function fetchJson<T = any>(url: string, options: RequestInit = {})
     if (!contentType || (!contentType.includes("application/json") && !contentType.includes("application/geo+json"))) {
         console.error(`Expected JSON but got ${contentType} from ${url}. Preview: ${text.substring(0, 500)}`);
         const apiError = new ApiError(`Expected JSON but got ${contentType} from ${url}`, status);
-        setApiError(apiError);
+        setApiError(apiError, buildRetryHandler(status));
         throw apiError;
     }
 
@@ -233,7 +290,7 @@ export async function fetchJson<T = any>(url: string, options: RequestInit = {})
     } catch (e) {
         console.error(`Failed to parse JSON from ${url}. Preview: ${text.substring(0, 500)}`, e);
         const apiError = new ApiError(`Failed to parse JSON from ${url}`, status);
-        setApiError(apiError);
+        setApiError(apiError, buildRetryHandler(status));
         throw apiError;
     }
 }

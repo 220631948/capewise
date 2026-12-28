@@ -154,9 +154,12 @@ describe('ApiErrorBanner hook order (React #310 / CAPEWISE-D regression)', () =>
         });
         assert.strictEqual(container.innerHTML, '', 'clicking dismiss clears 403 banner');
 
-        // Transition: null -> 503 Partial failure
+        // Transition: null -> 503 Partial failure (with replayable onRetry)
         await act(async () => {
-          useApiErrorStore.getState().setApiError(new ApiError('Upstream partial failure', 503));
+          useApiErrorStore.getState().setApiError(
+            new ApiError('Upstream partial failure', 503),
+            () => {},
+          );
         });
         assert.ok(
           container.textContent?.includes('Some data unavailable'),

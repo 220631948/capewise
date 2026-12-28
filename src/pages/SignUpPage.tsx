@@ -106,10 +106,10 @@ export const SignUpPage = () => {
       : '';
 
   const resolveTargetDestination = useCallback(
-    () => resolveInternalReturnDestination(location.state?.from),
-    [location.state],
+    () => resolveInternalReturnDestination(location.state?.from, '/app/map', location.search),
+    [location.state, location.search],
   );
-  const isInviteClaimFlow = isInviteJoinReturnDestination(location.state?.from);
+  const isInviteClaimFlow = isInviteJoinReturnDestination(location.state?.from, location.search);
 
   useEffect(() => {
     if (user && !isProvisioningWorkspace && !isProvisioningRef.current && !isProvisioning && !provisioningFailed) {

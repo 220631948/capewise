@@ -3,6 +3,10 @@
  * PURPOSE: Central API base URL resolver and fetch/XHR interceptor for dev/prod routing.
  * LAST-VERIFIED: 2026-10-31
  * CHANGE NOTES:
+ *   - 2026-12-28: Added single-flight 401 token refresh (`refreshIdTokenSingleFlight`)
+ *     and one-shot replay to `installApiFetchInterceptor`, exported shared token
+ *     cache helpers for `AuthContext` and `robustFetch`, and wired unrecovered
+ *     401/403/5xx reporting into `useApiErrorStore` with safe idempotent `onRetry`.
  *   - 2026-12-21: installApiFetchInterceptor now wraps window.fetch even when apiBase is empty
  *     (same-origin deployments) so /api/* requests always attach the Firebase Bearer token, while
  *     preserving any caller-supplied Authorization header (such as a refreshed token from fetchWithAuthRetry).
@@ -25,6 +29,8 @@
  *     fetch interceptor rewrites /api/* to capewise-fd-dev-api.azurewebsites.net; previously
  *     relative /api paths 404ed on Firebase Hosting (static, no /api proxy).
  */
+
+import { ApiError, useApiErrorStore } from '@/lib/apiError';
 
 export function getApiBaseUrl(): string {
   // In production (Firebase Hosting) route /api/* to the Azure backend via VITE_API_BASE_URL.
@@ -90,7 +96,9 @@ function getCachedApiConfig() {
 
 // Lazy ID-token resolver for authenticated /api/* calls to the Azure backend.
 // Dynamic import avoids any module-load ordering issues with firebase.ts.
-async function resolveApiIdToken(forceRefresh = false): Promise<string | null> {
+type IdTokenResolver = (forceRefresh?: boolean) => Promise<string | null>;
+
+async function defaultResolveApiIdToken(forceRefresh = false): Promise<string | null> {
   try {
     const { auth } = await import('@/lib/firebase');
     return (await auth.currentUser?.getIdToken(forceRefresh)) ?? null;
@@ -99,32 +107,151 @@ async function resolveApiIdToken(forceRefresh = false): Promise<string | null> {
   }
 }
 
-// Add the Firebase ID token as a Bearer token on authenticated /api/* calls.
-function withAuthHeader(init?: RequestInit): RequestInit {
-  const headers = new Headers(init?.headers);
-  if (idTokenCache) headers.set('Authorization', `Bearer ${idTokenCache}`);
-  return { ...init, headers };
+let activeIdTokenResolver: IdTokenResolver = defaultResolveApiIdToken;
+
+async function resolveApiIdToken(forceRefresh = false): Promise<string | null> {
+  try {
+    return await activeIdTokenResolver(forceRefresh);
+  } catch {
+    return null;
+  }
 }
 
 // Cache the ID token briefly to avoid repeated getIdToken() calls within a session.
 let idTokenCache: string | null = null;
 let idTokenCacheTs = 0;
 const ID_TOKEN_CACHE_TTL_MS = 5 * 60 * 1000; // 5 minutes
+let inFlightTokenRefresh: Promise<string | null> | null = null;
 
-function setCachedIdToken(token: string): void {
+export function setCachedIdToken(token: string): void {
   idTokenCache = token;
   idTokenCacheTs = Date.now();
 }
 
-async function getCachedIdToken(): Promise<string | null> {
+export function clearCachedIdToken(): void {
+  idTokenCache = null;
+  idTokenCacheTs = 0;
+}
+
+export async function getCachedIdToken(): Promise<string | null> {
   const now = Date.now();
   if (idTokenCache && now - idTokenCacheTs < ID_TOKEN_CACHE_TTL_MS) {
     return idTokenCache;
   }
-  const token = await resolveApiIdToken();
+  const token = await resolveApiIdToken(false);
   idTokenCache = token;
   idTokenCacheTs = now;
   return token;
+}
+
+/**
+ * Single-flight forced Firebase ID token refresh shared across
+ * installApiFetchInterceptor, fetchWithAuthRetry, robustFetch, and AuthContext.
+ * Concurrent 401s or Firestore auth-required events share one getIdToken(true)
+ * call and write the refreshed credential back into idTokenCache.
+ */
+export async function refreshIdTokenSingleFlight(): Promise<string | null> {
+  if (inFlightTokenRefresh) {
+    return inFlightTokenRefresh;
+  }
+
+  const refreshPromise = (async () => {
+    const freshToken = await resolveApiIdToken(true);
+    if (freshToken) {
+      setCachedIdToken(freshToken);
+    } else {
+      clearCachedIdToken();
+    }
+    return freshToken;
+  })();
+
+  inFlightTokenRefresh = refreshPromise;
+  try {
+    return await refreshPromise;
+  } finally {
+    if (inFlightTokenRefresh === refreshPromise) {
+      inFlightTokenRefresh = null;
+    }
+  }
+}
+
+const SAFE_IDEMPOTENT_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
+
+export function isSafeIdempotentMethod(method?: string | null): boolean {
+  return SAFE_IDEMPOTENT_METHODS.has((method || 'GET').toUpperCase());
+}
+
+export function isNonReplayableBody(body: BodyInit | null | undefined): boolean {
+  if (body === null || body === undefined) return false;
+  if (typeof ReadableStream !== 'undefined' && body instanceof ReadableStream) {
+    return true;
+  }
+  return typeof (body as { getReader?: unknown }).getReader === 'function';
+}
+
+// Tracks RequestInit objects created by callers that manage their own retry
+// and error-banner lifecycle (robustFetch, fetchWithAuthRetry first attempt)
+// so installApiFetchInterceptor still rewrites URLs and attaches cached Bearer
+// tokens without double-retrying 401s or flashing premature banners.
+const managedApiFetchInits = new WeakSet<RequestInit>();
+
+export function markManagedApiFetchInit(init: RequestInit): void {
+  managedApiFetchInits.add(init);
+}
+
+const SILENT_PROBE_PATHS = new Set([
+  '/api/health',
+  '/api/cadastre/tiles/health',
+]);
+
+const GUEST_OPTIONAL_AUTH_PATHS = new Set([
+  '/api/billing/entitlements/status',
+  '/api/tenants/branding',
+]);
+
+function cancelUnreadResponseBody(response: Response): void {
+  try {
+    if (response.body && typeof response.body.cancel === 'function' && !response.bodyUsed) {
+      response.body.cancel().catch(() => {});
+    }
+  } catch {
+    // Ignore stream cancellation failures on synthetic or non-standard Response objects
+  }
+}
+
+function reportApiInterceptorError(
+  apiPath: string,
+  status: number,
+  hadAuthHeader: boolean,
+  onRetry?: () => void,
+): void {
+  const pathname = apiPath.split(/[?#]/)[0] || apiPath;
+  if (SILENT_PROBE_PATHS.has(pathname)) {
+    return;
+  }
+  if (status === 401 && !hadAuthHeader && GUEST_OPTIONAL_AUTH_PATHS.has(pathname)) {
+    return;
+  }
+
+  const store = useApiErrorStore.getState();
+  const existing = store.error;
+
+  if (status === 401) {
+    if (existing?.isAuthError) return;
+    store.setApiError(new ApiError(`HTTP 401 from ${pathname}`, 401));
+    return;
+  }
+
+  if (status === 403) {
+    if (existing?.isAuthError || existing?.isAuthzError) return;
+    store.setApiError(new ApiError(`HTTP 403 from ${pathname}`, 403));
+    return;
+  }
+
+  if (status >= 500 && status < 600) {
+    if (existing?.isAuthError) return;
+    store.setApiError(new ApiError(`HTTP ${status} from ${pathname}`, status), onRetry);
+  }
 }
 
 /**
@@ -158,19 +285,17 @@ export async function fetchWithAuthRetry(
   };
 
   const firstToken = forceRefresh ? null : await getCachedIdToken();
-  let response = await fetch(input, { ...requestInit, headers: buildHeaders(firstToken) });
+  const firstInit: RequestInit = { ...requestInit, headers: buildHeaders(firstToken) };
+  markManagedApiFetchInit(firstInit);
+  let response = await fetch(input, firstInit);
 
   // A 401/403 is the only signal we treat as a stale-claim candidate. Anything
   // else (5xx, offline, malformed body) is a real failure and must not be masked
   // by a token refresh that cannot help it.
   if (response.status === 401 || response.status === 403) {
-    const freshToken = await resolveApiIdToken(true);
+    const freshToken = await refreshIdTokenSingleFlight();
     if (freshToken && freshToken !== firstToken) {
-      // The forced token is now the credential we hold; write it back into the
-      // shared cache. Without this the next ordinary getCachedIdToken() replays
-      // the stale token inside its 5-minute TTL, so every subsequent admin call
-      // pays its own 403-and-retry round trip.
-      setCachedIdToken(freshToken);
+      cancelUnreadResponseBody(response);
       // Re-issue the request with the refreshed credential. Body streams cannot
       // be reused, so re-send from the original init each time.
       response = await fetch(input, { ...requestInit, headers: buildHeaders(freshToken) });
@@ -182,10 +307,39 @@ export async function fetchWithAuthRetry(
 
 // Install fetch/XHR interceptor to rewrite /api/* calls to backend and attach Bearer auth
 let interceptorInstalled = false;
+let savedOriginalFetch: typeof window.fetch | null = null;
+
+/**
+ * Test-only hook to inject a deterministic Firebase ID token resolver without
+ * requiring experimental Node ESM module mocking.
+ */
+export function _setIdTokenResolverForTesting(resolver: IdTokenResolver | null): void {
+  activeIdTokenResolver = resolver ?? defaultResolveApiIdToken;
+}
+
+/**
+ * Test-only hook to reset cached config, token state, and window.fetch patch
+ * between isolated unit test cases.
+ */
+export function _resetApiFetchInterceptorForTesting(): void {
+  if (typeof window !== 'undefined' && savedOriginalFetch) {
+    window.fetch = savedOriginalFetch;
+  }
+  savedOriginalFetch = null;
+  interceptorInstalled = false;
+  cachedApiBaseUrl = null;
+  cachedApiOrigin = null;
+  cachedApiOriginPrefix = null;
+  idTokenCache = null;
+  idTokenCacheTs = 0;
+  inFlightTokenRefresh = null;
+  activeIdTokenResolver = defaultResolveApiIdToken;
+}
+
 export function installApiFetchInterceptor() {
   if (interceptorInstalled) return;
   if (typeof window === 'undefined') return;
-  
+
   const { apiBase, apiOrigin, apiOriginPrefix } = getCachedApiConfig();
   interceptorInstalled = true;
 
@@ -197,49 +351,124 @@ export function installApiFetchInterceptor() {
     }
     return headers;
   };
-  
+
   // Patch fetch (always active for both same-origin and cross-origin deployments so
   // /api/* requests carry Firebase Bearer credentials even when apiBase is empty).
   const originalFetch = window.fetch.bind(window);
+  savedOriginalFetch = window.fetch;
+
+  const executeInterceptedApiFetch = async (
+    apiPath: string,
+    init?: RequestInit,
+    requestInput?: Request,
+  ): Promise<Response> => {
+    const resolvedUrl = resolveApiUrl(apiPath);
+    const isManaged = Boolean(init && managedApiFetchInits.has(init));
+    const method = init?.method ?? requestInput?.method ?? 'GET';
+    const signal = init?.signal ?? requestInput?.signal;
+
+    let canReplay = !isNonReplayableBody(init?.body) && !(requestInput && requestInput.bodyUsed);
+    let retryRequestClone: Request | null = null;
+    if (requestInput && canReplay) {
+      try {
+        retryRequestClone = requestInput.clone();
+      } catch {
+        canReplay = false;
+        retryRequestClone = null;
+      }
+    }
+
+    const headers = await attachBearerIfMissing(init?.headers ?? requestInput?.headers);
+    const usedAuthHeader = headers.get('Authorization');
+
+    const sendRequest = (reqHeaders: Headers, useClone: boolean): Promise<Response> => {
+      if (requestInput) {
+        const sourceRequest = useClone ? retryRequestClone : requestInput;
+        if (!sourceRequest) {
+          return Promise.reject(new Error('Cannot replay consumed Request body'));
+        }
+        return originalFetch(new Request(resolvedUrl, { ...sourceRequest, headers: reqHeaders }), init);
+      }
+      return originalFetch(resolvedUrl, { ...init, headers: reqHeaders });
+    };
+
+    let response = await sendRequest(headers, false);
+
+    // Single-flight 401 refresh and one-shot replay for non-managed /api/* requests.
+    // Never retry 403 or 429, and never replay consumed/non-cloneable body streams.
+    if (response.status === 401 && !isManaged) {
+      const freshToken = await refreshIdTokenSingleFlight();
+      const freshAuthHeader = freshToken ? `Bearer ${freshToken}` : null;
+      if (freshToken && freshAuthHeader && freshAuthHeader !== usedAuthHeader && canReplay && !signal?.aborted) {
+        cancelUnreadResponseBody(response);
+        const retryHeaders = new Headers(init?.headers ?? requestInput?.headers);
+        retryHeaders.set('Authorization', freshAuthHeader);
+        response = await sendRequest(retryHeaders, true);
+      }
+    }
+
+    if (
+      !isManaged &&
+      (response.status === 401 ||
+        response.status === 403 ||
+        (response.status >= 500 && response.status < 600))
+    ) {
+      let onRetry: (() => void) | undefined;
+      if (
+        response.status >= 500 &&
+        response.status < 600 &&
+        isSafeIdempotentMethod(method) &&
+        canReplay &&
+        !signal?.aborted
+      ) {
+        onRetry = () => {
+          if (requestInput) {
+            if (!retryRequestClone) return;
+            try {
+              const nextClone = retryRequestClone.clone();
+              const retryHeaders = new Headers(init?.headers ?? nextClone.headers);
+              retryHeaders.delete('Authorization');
+              void window.fetch(new Request(apiPath, { ...nextClone, headers: retryHeaders }), init).catch(() => {});
+            } catch {
+              // Ignore non-cloneable request on manual retry
+            }
+            return;
+          }
+          const retryHeaders = new Headers(init?.headers);
+          retryHeaders.delete('Authorization');
+          void window.fetch(apiPath, { ...init, headers: retryHeaders }).catch(() => {});
+        };
+      }
+      reportApiInterceptorError(apiPath, response.status, Boolean(usedAuthHeader), onRetry);
+    }
+
+    return response;
+  };
+
   window.fetch = function(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
     try {
       if (typeof input === 'string') {
         // Early exits for performance
         if (input.startsWith('/api/')) {
-          return (async () => {
-            const headers = await attachBearerIfMissing(init?.headers);
-            return originalFetch(resolveApiUrl(input), { ...init, headers });
-          })();
+          return executeInterceptedApiFetch(input, init);
         }
         if (apiOriginPrefix && input.startsWith(apiOriginPrefix)) {
-          return (async () => {
-            const headers = await attachBearerIfMissing(init?.headers);
-            return originalFetch(resolveApiUrl(input.substring(apiOrigin!.length)), { ...init, headers });
-          })();
+          return executeInterceptedApiFetch(input.substring(apiOrigin!.length), init);
         }
         return originalFetch(input, init);
       } else if (input instanceof URL) {
         if (apiOrigin && input.origin === apiOrigin && input.pathname.startsWith('/api/')) {
           const relative = input.pathname + input.search + input.hash;
-          return (async () => {
-            const headers = await attachBearerIfMissing(init?.headers);
-            return originalFetch(resolveApiUrl(relative), { ...init, headers });
-          })();
+          return executeInterceptedApiFetch(relative, init);
         }
         return originalFetch(input, init);
       } else if (input instanceof Request) {
         const url = input.url;
         if (url.startsWith('/api/')) {
-          return (async () => {
-            const headers = await attachBearerIfMissing(init?.headers ?? input.headers);
-            return originalFetch(new Request(resolveApiUrl(url), { ...input, headers }), init);
-          })();
+          return executeInterceptedApiFetch(url, init, input);
         }
         if (apiOriginPrefix && url.startsWith(apiOriginPrefix)) {
-          return (async () => {
-            const headers = await attachBearerIfMissing(init?.headers ?? input.headers);
-            return originalFetch(new Request(resolveApiUrl(url.substring(apiOrigin!.length)), { ...input, headers }), init);
-          })();
+          return executeInterceptedApiFetch(url.substring(apiOrigin!.length), init, input);
         }
         return originalFetch(input, init);
       }
@@ -250,7 +479,7 @@ export function installApiFetchInterceptor() {
   };
   
   // Patch XHR URL rewriting only when an explicit cross-origin apiBase is configured
-  if (!apiBase) return;
+  if (!apiBase || typeof XMLHttpRequest === 'undefined') return;
 
   const originalOpen = XMLHttpRequest.prototype.open;
   XMLHttpRequest.prototype.open = function(method: string, url: string | URL, ...rest: any[]) {

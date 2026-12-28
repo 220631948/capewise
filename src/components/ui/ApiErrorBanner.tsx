@@ -35,6 +35,9 @@
  *           messaging and appropriate actions (sign in, retry, dismiss)
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Replaced window.location.href = '/sign-in' with React Router
+ *     navigation preserving location.state.from and validated ?returnTo=, and
+ *     removed window.location.reload() fallback (hiding Retry when onRetry is null).
  *   - 2026-12-21: Converted from fixed top overlay to in-flow coordinated
  *     operational banner rendered in AppLayout's single operational banner slot
  *     below ImpersonationBanner; fixed useCallback hook order before early return.
@@ -43,25 +46,52 @@
  * ============================================================
  */
 import React from 'react';
+import { UNSAFE_LocationContext, UNSAFE_NavigationContext } from 'react-router';
 import { AlertTriangle, ShieldAlert, X } from 'lucide-react';
 import { Button } from './Button';
 import { IconButton } from './IconButton';
 import { useApiErrorStore } from '@/lib/apiError';
+import { buildSignInReturnUrl } from '@/utils/returnPath';
 
 export const ApiErrorBanner: React.FC = () => {
   const error = useApiErrorStore((s) => s.error);
   const onRetry = useApiErrorStore((s) => s.onRetry);
   const clearApiError = useApiErrorStore((s) => s.clearApiError);
+  const locationContext = React.useContext(UNSAFE_LocationContext);
+  const navigationContext = React.useContext(UNSAFE_NavigationContext);
+
   const dismiss = React.useCallback(() => clearApiError(), [clearApiError]);
   const handleRetry = React.useCallback(() => {
     const retryHandler = onRetry;
     dismiss();
     if (retryHandler) {
       retryHandler();
-    } else {
-      window.location.reload();
     }
   }, [dismiss, onRetry]);
+
+  const handleSignIn = React.useCallback(() => {
+    const activeLocation = locationContext?.location ?? {
+      pathname: typeof window !== 'undefined' ? window.location.pathname : '/app/map',
+      search: typeof window !== 'undefined' ? window.location.search : '',
+      hash: typeof window !== 'undefined' ? window.location.hash : '',
+    };
+    const fromState = {
+      pathname: activeLocation.pathname,
+      search: activeLocation.search,
+      hash: activeLocation.hash,
+    };
+    const signInUrl = buildSignInReturnUrl(fromState);
+    dismiss();
+
+    if (navigationContext?.navigator) {
+      const basename = navigationContext.basename;
+      const targetUrl =
+        basename && basename !== '/' ? `${basename.replace(/\/+$/, '')}${signInUrl}` : signInUrl;
+      navigationContext.navigator.push(targetUrl, { from: fromState });
+    } else if (typeof window !== 'undefined') {
+      window.location.assign(signInUrl);
+    }
+  }, [dismiss, locationContext, navigationContext]);
 
   if (!error) return null;
 
@@ -88,10 +118,7 @@ export const ApiErrorBanner: React.FC = () => {
           <Button
             size="sm"
             variant="outline"
-            onClick={() => {
-              dismiss();
-              window.location.href = '/sign-in';
-            }}
+            onClick={handleSignIn}
             className="min-h-[44px] text-xs text-state-error border-state-error/40 hover:bg-state-error/10"
           >
             Sign in
@@ -158,14 +185,16 @@ export const ApiErrorBanner: React.FC = () => {
         </div>
       </div>
       <div className="ml-auto shrink-0 flex items-center gap-1.5">
-        <Button
-          size="sm"
-          variant="outline"
-          onClick={handleRetry}
-          className="min-h-[44px] text-xs text-state-warning border-state-warning/40 hover:bg-state-warning/10"
-        >
-          Retry
-        </Button>
+        {onRetry && (
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={handleRetry}
+            className="min-h-[44px] text-xs text-state-warning border-state-warning/40 hover:bg-state-warning/10"
+          >
+            Retry
+          </Button>
+        )}
         <IconButton
           type="button"
           size="sm"

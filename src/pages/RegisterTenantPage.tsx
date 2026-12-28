@@ -111,11 +111,17 @@ export const RegisterTenantPage: React.FC = () => {
       }
       await refreshCustomClaims();
 
-      const destination = resolveInternalReturnDestination(location.state?.from);
+      const destination = resolveInternalReturnDestination(
+        location.state?.from,
+        '/app/map',
+        location.search,
+      );
+      const destinationPathname =
+        typeof destination === 'string'
+          ? destination.split(/[?#]/)[0]
+          : destination.pathname;
       const target =
-        typeof destination !== 'string' && destination.pathname === '/register-tenant'
-          ? '/app/map'
-          : destination;
+        destinationPathname === '/register-tenant' ? '/app/map' : destination;
       navigate(target, { replace: true });
     } catch (err: any) {
       console.error(err);

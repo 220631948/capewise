@@ -37,6 +37,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  buildSignInReturnUrl,
   isInviteJoinReturnDestination,
   isSafeInternalPath,
   resolveInternalReturnDestination,
@@ -131,4 +132,70 @@ test('isInviteJoinReturnDestination detects safe /join?invite= targets and rejec
     false,
   );
   assert.equal(isInviteJoinReturnDestination(null), false);
+});
+
+test('resolveInternalReturnDestination falls back to validated ?returnTo= query parameter when state.from is absent', () => {
+  assert.equal(
+    resolveInternalReturnDestination(
+      undefined,
+      '/app/map',
+      '?returnTo=%2Fapp%2Fmap%3Ferf%3D12345%23zoning',
+    ),
+    '/app/map?erf=12345#zoning',
+  );
+
+  // location.state.from takes precedence over ?returnTo= when valid
+  assert.deepEqual(
+    resolveInternalReturnDestination(
+      { pathname: '/app/parcel/999', search: '?tab=rates', hash: '#summary' },
+      '/app/map',
+      '?returnTo=%2Fapp%2Fmap%3Ferf%3D12345',
+    ),
+    { pathname: '/app/parcel/999', search: '?tab=rates', hash: '#summary' },
+  );
+});
+
+test('resolveInternalReturnDestination rejects malicious ?returnTo= values and falls back to /app/map', () => {
+  assert.equal(
+    resolveInternalReturnDestination(undefined, '/app/map', '?returnTo=%2F%2Fevil.com'),
+    '/app/map',
+  );
+  assert.equal(
+    resolveInternalReturnDestination(undefined, '/app/map', '?returnTo=https%3A%2F%2Fevil.com'),
+    '/app/map',
+  );
+  assert.equal(
+    resolveInternalReturnDestination(undefined, '/app/map', '?returnTo=%2F%5Cevil.com'),
+    '/app/map',
+  );
+  assert.equal(
+    resolveInternalReturnDestination(undefined, '/app/map', '?returnTo=javascript%3Aalert(1)'),
+    '/app/map',
+  );
+});
+
+test('buildSignInReturnUrl preserves active pathname, search, and hash and rejects unsafe or sign-in paths', () => {
+  assert.equal(
+    buildSignInReturnUrl({ pathname: '/app/map', search: '?erf=12345', hash: '#zoning' }),
+    '/sign-in?returnTo=%2Fapp%2Fmap%3Ferf%3D12345%23zoning',
+  );
+  assert.equal(buildSignInReturnUrl({ pathname: '/sign-in', search: '?foo=1', hash: '' }), '/sign-in');
+  assert.equal(buildSignInReturnUrl({ pathname: '//evil.com', search: '', hash: '' }), '/sign-in');
+});
+
+test('isInviteJoinReturnDestination detects safe /join?invite= from ?returnTo= query fallback', () => {
+  assert.equal(
+    isInviteJoinReturnDestination(
+      undefined,
+      '?returnTo=%2Fjoin%3Finvite%3DINV-1234567890AB',
+    ),
+    true,
+  );
+  assert.equal(
+    isInviteJoinReturnDestination(
+      undefined,
+      '?returnTo=%2F%2Fevil.com%2Fjoin%3Finvite%3DINV-1234567890AB',
+    ),
+    false,
+  );
 });
