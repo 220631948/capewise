@@ -243,7 +243,7 @@ export const TenantDashboard: React.FC<TenantDashboardProps> = ({
           {profile?.role === 'tenant_admin' || isSuperAdmin ? (
              <button
               onClick={() => setShowCreateModal(true)}
-              className="flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-primary-fill text-[11px] font-bold tracking-wide uppercase text-fg-on-primary hover:bg-primary-fill-hover cursor-pointer transition-colors shadow-sm"
+              className="flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-state-success-solid border border-state-success-border text-[11px] font-bold tracking-wide uppercase text-state-success-on-solid hover:bg-state-success-solid/90 hover:text-state-success-on-solid cursor-pointer transition-colors shadow-sm"
             >
               <UserPlus className="w-3.5 h-3.5" />
               <span>Create User</span>
@@ -366,7 +366,7 @@ export const TenantDashboard: React.FC<TenantDashboardProps> = ({
                           <button
                             onClick={() => handleImpersonateUser(user.id, user.email)}
                             disabled={impingUid === user.id}
-                            className="inline-flex items-center gap-1 px-3 py-1 bg-elevated border border-border-default hover:bg-state-success/15 dark:hover:bg-state-success-bg hover:text-state-success hover:border-state-success-border text-[10px] font-bold text-fg-secondary rounded-md cursor-pointer transition-all disabled:opacity-45 shadow-xs"
+                            className="inline-flex items-center gap-1 min-h-6 px-3 py-1 bg-elevated border border-border-default hover:bg-state-success/15 dark:hover:bg-state-success-bg hover:text-state-success hover:border-state-success-border text-[10px] font-bold text-fg-secondary rounded-md cursor-pointer transition-all disabled:opacity-45 shadow-xs"
                           >
                             <LogIn className="w-3 h-3 shrink-0" />
                             <span>{impingUid === user.id ? 'Starting...' : 'Impersonate Profile'}</span>
