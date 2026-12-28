@@ -2,15 +2,15 @@
  * ============================================================
  * FILE: src/hooks/useProjectEvidence.ts
  * PURPOSE:
- *   Manages project evidence items (images, documents, videos) persisted in
- *   the Firestore `project_evidence` collection, scoped to a project and owner.
- *   Provides fetch, add, and delete operations with an index-fallback query.
+ *   Manages tenant-scoped project evidence items (images, documents, videos)
+ *   through the authenticated server API (`/api/project-evidence`), which
+ *   enforces tenant isolation and attaches a server-computed SHA-256 content
+ *   hash to every created record.
  *
  * RESPONSIBILITIES:
- *   - Fetch evidence for a project, ordered by createdAt
- *   - Add new evidence with Firestore timestamps
- *   - Delete evidence
- *   - Fall back to un-ordered queries when composite indexes are missing
+ *   - Fetch tenant-scoped evidence for a project via GET /api/project-evidence
+ *   - Create evidence with server-computed SHA-256 hash via POST /api/project-evidence
+ *   - Delete evidence via DELETE /api/project-evidence/:evidenceId
  *
  * ARCHITECTURE ROLE:
  *   Evidence library data-access hook for project documentation views.
@@ -21,33 +21,24 @@
  *   - fetchEvidence / addEvidence / deleteEvidence
  *
  * DEPENDENCIES:
- *   - firebase/firestore
- *   - @/lib/safeFirestore (setDoc, getDocs)
- *   - @/lib/firebase (db), @/contexts/AuthContext
+ *   - @/contexts/AuthContext
  *
  * DATA FLOW:
  *   Input:
  *     projectId, authenticated user
  *   Output:
- *     evidence list; writes to the `project_evidence` collection
- *
- * CHANGE NOTES:
- *   - On index errors, retries without orderBy and sorts client-side
- *   - Each evidence item may carry a { lat, lng } location
+ *     tenant-scoped evidence list with SHA-256 contentHash metadata
  *
  * AI AGENT NOTES:
  *   - item.url points to uploaded asset references (see useStorage).
  * ============================================================
  */
 import { useState, useCallback, useEffect } from 'react';
-import { collection, query, where, orderBy, doc, deleteDoc, serverTimestamp } from 'firebase/firestore';
-import { setDoc, getDocs } from '@/lib/safeFirestore';
-import { compareByCreatedAtDesc } from '@/lib/firestoreUtils';
-import { db } from '@/lib/firebase';
 import { useAuth } from '@/contexts/AuthContext';
 
 export interface ProjectEvidence {
   id: string;
+  tenantId?: string;
   projectId: string;
   ownerUid: string;
   type: 'image' | 'document' | 'video';
@@ -58,76 +49,131 @@ export interface ProjectEvidence {
     lat: number;
     lng: number;
   };
-  createdAt: any;
-  updatedAt: any;
+  contentHash?: string;
+  hashAlgorithm?: 'SHA-256';
+  createdAt: unknown;
+  updatedAt: unknown;
 }
 
+export type NewProjectEvidenceInput = Omit<
+  ProjectEvidence,
+  'id' | 'tenantId' | 'ownerUid' | 'contentHash' | 'hashAlgorithm' | 'createdAt' | 'updatedAt' | 'projectId'
+>;
+
 export function useProjectEvidence(projectId?: string) {
-  const { user } = useAuth();
+  const { user, claims } = useAuth();
+  const tenantId = typeof claims?.tenantId === 'string' ? claims.tenantId : null;
   const [evidence, setEvidence] = useState<ProjectEvidence[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const fetchEvidence = useCallback(async () => {
-    if (!user || !projectId) return;
+    if (!user || !projectId) {
+      setEvidence([]);
+      setIsLoading(false);
+      setError(null);
+      return;
+    }
     setIsLoading(true);
     setError(null);
     try {
-      const q = query(
-        collection(db, 'project_evidence'),
-        where('projectId', '==', projectId),
-        where('ownerUid', '==', user.uid),
-        orderBy('createdAt', 'desc')
+      const token = await user.getIdToken();
+      const response = await fetch(
+        `/api/project-evidence?projectId=${encodeURIComponent(projectId)}`,
+        {
+          method: 'GET',
+          headers: {
+            Authorization: `Bearer ${token}`,
+          },
+        },
       );
-      const snap = await getDocs(q);
-      setEvidence(snap.docs.map(doc => ({ id: doc.id, ...doc.data() } as ProjectEvidence)));
-    } catch (err: any) {
-      console.error('Failed to fetch evidence:', err);
-      // Fallback for missing index
-      if (err.message.includes('index')) {
-        const q2 = query(
-          collection(db, 'project_evidence'),
-          where('projectId', '==', projectId),
-          where('ownerUid', '==', user.uid)
-        );
-        const snap = await getDocs(q2);
-        const data = snap.docs.map(doc => ({ id: doc.id, ...doc.data() } as ProjectEvidence));
-        data.sort(compareByCreatedAtDesc);
-        setEvidence(data);
-      } else {
-        setError(err.message || 'Failed to load evidence.');
+      if (!response.ok) {
+        let message = `Failed to load evidence (HTTP ${response.status}).`;
+        try {
+          const payload = (await response.json()) as { error?: string };
+          if (payload?.error) message = payload.error;
+        } catch {
+          // Ignore non-JSON error bodies
+        }
+        throw new Error(message);
       }
+
+      const payload = (await response.json()) as { evidence?: ProjectEvidence[] };
+      setEvidence(Array.isArray(payload.evidence) ? payload.evidence : []);
+    } catch (err: unknown) {
+      console.error('Failed to fetch evidence:', err);
+      setError(err instanceof Error ? err.message : 'Failed to load evidence.');
     } finally {
       setIsLoading(false);
     }
   }, [user, projectId]);
 
   useEffect(() => {
-    fetchEvidence();
-  }, [fetchEvidence]);
+    void fetchEvidence();
+  }, [fetchEvidence, tenantId]);
 
-  const addEvidence = async (data: Omit<ProjectEvidence, 'id' | 'ownerUid' | 'createdAt' | 'updatedAt' | 'projectId'>) => {
-    if (!user || !projectId) throw new Error("Missing context.");
-    const id = crypto.randomUUID();
-    const newEvidence: ProjectEvidence = {
-      ...data,
-      id,
-      projectId,
-      ownerUid: user.uid,
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-    };
-    
-    await setDoc(doc(db, 'project_evidence', id), newEvidence);
-    await fetchEvidence();
-    return id;
-  };
+  const addEvidence = useCallback(
+    async (data: NewProjectEvidenceInput): Promise<string> => {
+      if (!user || !projectId) throw new Error('Missing context.');
 
-  const deleteEvidence = async (id: string) => {
-    if (!user) return;
-    await deleteDoc(doc(db, 'project_evidence', id));
-    await fetchEvidence();
-  };
+      const token = await user.getIdToken();
+      const response = await fetch('/api/project-evidence', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          ...data,
+          projectId,
+        }),
+      });
+
+      if (!response.ok) {
+        let message = `Failed to save evidence (HTTP ${response.status}).`;
+        try {
+          const payload = (await response.json()) as { error?: string };
+          if (payload?.error) message = payload.error;
+        } catch {
+          // Ignore non-JSON error bodies
+        }
+        throw new Error(message);
+      }
+
+      const payload = (await response.json()) as { id: string; evidence?: ProjectEvidence };
+      await fetchEvidence();
+      return payload.id;
+    },
+    [user, projectId, fetchEvidence],
+  );
+
+  const deleteEvidence = useCallback(
+    async (id: string): Promise<void> => {
+      if (!user) return;
+
+      const token = await user.getIdToken();
+      const response = await fetch(`/api/project-evidence/${encodeURIComponent(id)}`, {
+        method: 'DELETE',
+        headers: {
+          Authorization: `Bearer ${token}`,
+        },
+      });
+
+      if (!response.ok) {
+        let message = `Failed to delete evidence (HTTP ${response.status}).`;
+        try {
+          const payload = (await response.json()) as { error?: string };
+          if (payload?.error) message = payload.error;
+        } catch {
+          // Ignore non-JSON error bodies
+        }
+        throw new Error(message);
+      }
+
+      await fetchEvidence();
+    },
+    [user, fetchEvidence],
+  );
 
   return { evidence, isLoading, error, addEvidence, deleteEvidence, fetchEvidence };
 }

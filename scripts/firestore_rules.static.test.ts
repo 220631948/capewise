@@ -440,12 +440,11 @@ test('Firestore Rules: isOwnerUnchanged() helper exists and pins ownerUid on upd
   );
 });
 
-test('Firestore Rules: /tasks, /watchlists, /match_logs, /project_evidence, and /property_attachments split update/delete and pin ownerUid on update', () => {
+test('Firestore Rules: /tasks, /watchlists, /match_logs, and /property_attachments split update/delete and pin ownerUid on update', () => {
   const collections = [
     { name: '/tasks/{taskId}', pattern: /match\s+\/tasks\/\{taskId\}\s*\{([\s\S]*?)\n\s*\}/, superAdmin: false, allowDelete: 'isDocOwner()' },
     { name: '/watchlists/{watchlistId}', pattern: /match\s+\/watchlists\/\{watchlistId\}\s*\{([\s\S]*?)\n\s*\}/, superAdmin: false, allowDelete: 'isDocOwner()' },
     { name: '/match_logs/{logId}', pattern: /match\s+\/match_logs\/\{logId\}\s*\{([\s\S]*?)\n\s*\}/, superAdmin: false, allowDelete: 'false' },
-    { name: '/project_evidence/{evidenceId}', pattern: /match\s+\/project_evidence\/\{evidenceId\}\s*\{([\s\S]*?)\n\s*\}/, superAdmin: true, allowDelete: 'isDocOwner() || isSuperAdmin()' },
     { name: '/property_attachments/{attachmentId}', pattern: /match\s+\/property_attachments\/\{attachmentId\}\s*\{([\s\S]*?)\n\s*\}/, superAdmin: true, allowDelete: 'isDocOwner() || isSuperAdmin()' },
   ];
 
@@ -472,6 +471,23 @@ test('Firestore Rules: /tasks, /watchlists, /match_logs, /project_evidence, and 
     assert.ok(!deleteRule.includes('request.resource'), `${col.name} delete must never reference request.resource`);
     assert.ok(!deleteRule.includes('isRequestOwnerMatch()'), `${col.name} delete must not call isRequestOwnerMatch()`);
     assert.ok(!deleteRule.includes('isOwnerUnchanged()'), `${col.name} delete must not call isOwnerUnchanged()`);
+  }
+});
+
+test('Firestore Rules: /verified_locations and /project_evidence require tenant membership on read and block direct client writes', () => {
+  const serverManagedCollections = [
+    { name: '/verified_locations/{locationId}', pattern: /match\s+\/verified_locations\/\{locationId\}\s*\{([\s\S]*?)\n\s*\}/ },
+    { name: '/project_evidence/{evidenceId}', pattern: /match\s+\/project_evidence\/\{evidenceId\}\s*\{([\s\S]*?)\n\s*\}/ },
+  ];
+
+  for (const col of serverManagedCollections) {
+    const match = rulesContent.match(col.pattern);
+    assert.ok(match, `match ${col.name} rule block must exist in firestore.rules`);
+    const body = match[1];
+    assert.match(body, /allow read:\s*if\s*isDocTenantMember\(\);/, `${col.name} read must require isDocTenantMember()`);
+    assert.match(body, /allow create:\s*if\s*false;/, `${col.name} create must be denied to clients`);
+    assert.match(body, /allow update:\s*if\s*false;/, `${col.name} update must be denied to clients`);
+    assert.match(body, /allow delete:\s*if\s*false;/, `${col.name} delete must be denied to clients`);
   }
 });
 

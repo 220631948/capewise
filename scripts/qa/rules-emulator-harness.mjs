@@ -211,7 +211,7 @@ async function runInner() {
         limit: 5000,
         lastUpdatedAt: '2026-01-01T00:00:00.000Z',
       },
-      'verified_locations/loc-A': { verifiedBy: 'u-su-a' },
+      'verified_locations/loc-A': { verifiedBy: 'u-su-a', tenantId: 'tenant-A' },
       // Adversarial doc for R-SEC-04: owned by u-su-a but tagged tenant-B.
       'deals/deal-mismatch': { ownerUid: 'u-su-a', tenantId: 'tenant-B' },
       // Hardened 9-collection fixtures (erfs, source_catalog, ai_configurations,
@@ -254,8 +254,8 @@ async function runInner() {
       'watchlists/wl-A': { ownerUid: 'u-su-a', name: 'Watchlist A' },
       'watchlists/wl-del': { ownerUid: 'u-su-a', name: 'Watchlist Delete' },
       'match_logs/ml-A': { ownerUid: 'u-su-a', note: 'Log A' },
-      'project_evidence/ev-A': { ownerUid: 'u-su-a', title: 'Evidence A' },
-      'project_evidence/ev-del': { ownerUid: 'u-su-a', title: 'Evidence Delete' },
+      'project_evidence/ev-A': { ownerUid: 'u-su-a', tenantId: 'tenant-A', title: 'Evidence A' },
+      'project_evidence/ev-del': { ownerUid: 'u-su-a', tenantId: 'tenant-A', title: 'Evidence Delete' },
       'property_attachments/att-A': { ownerUid: 'u-su-a', name: 'Attachment A' },
       'property_attachments/att-del': { ownerUid: 'u-su-a', name: 'Attachment Delete' },
     };
@@ -451,18 +451,16 @@ async function runInner() {
   await assert('DENY', 'tenant_invites read by super_admin (Admin SDK only)', 'firestore.rules:222', READ('tenant_invites/CODE', P.SUPER));
   await assert('DENY', 'invites read by super_admin (legacy locked)', 'firestore.rules:226', READ('invites/CODE', P.SUPER));
 
-  // ═══ SCOPE 5 — verified_locations authz (firestore.rules:394-400) ═══════════
-  await assert('ALLOW', 'verified_locations create with verifiedBy=self', 'firestore.rules:397',
-    WRITE('verified_locations/loc-new', P.SU_A, { verifiedBy: 'u-su-a' }, 'create'));
-  await assert('DENY', 'verified_locations create spoofing verifiedBy=other', 'firestore.rules:397',
-    WRITE('verified_locations/loc-spoof', P.SU_A, { verifiedBy: 'u-su-b' }, 'create'));
-  await assert('ALLOW', 'verified_locations update by its verifier', 'firestore.rules:398',
-    WRITE('verified_locations/loc-A', P.SU_A, { verifiedBy: 'u-su-a', note: 'z' }, 'update'));
-  await assert('DENY', 'verified_locations update by NON-verifier', 'firestore.rules:398',
-    WRITE('verified_locations/loc-A', P.SU_B, { verifiedBy: 'u-su-b' }, 'update'));
-  await assert('DENY', 'verified_locations delete by verifier (delete is super_admin only)', 'firestore.rules:399',
-    DEL('verified_locations/loc-A', P.SU_A));
-  await assert('ALLOW', 'verified_locations delete by super_admin', 'firestore.rules:399',
+  // ═══ SCOPE 5 — verified_locations authz (tenant-scoped reads, server API writes only) ═══
+  await assert('ALLOW', 'verified_locations/loc-A read by same-tenant member', 'firestore.rules:492',
+    READ('verified_locations/loc-A', P.SU_A));
+  await assert('DENY', 'verified_locations/loc-A read by cross-tenant member', 'firestore.rules:492',
+    READ('verified_locations/loc-A', P.SU_B));
+  await assert('DENY', 'verified_locations create denied to clients (server API only)', 'firestore.rules:493',
+    WRITE('verified_locations/loc-new', P.SU_A, { verifiedBy: 'u-su-a', tenantId: 'tenant-A' }, 'create'));
+  await assert('DENY', 'verified_locations update denied to clients (server API only)', 'firestore.rules:494',
+    WRITE('verified_locations/loc-A', P.SU_A, { verifiedBy: 'u-su-a', tenantId: 'tenant-A', note: 'z' }, 'update'));
+  await assert('DENY', 'verified_locations delete denied to clients (server API only)', 'firestore.rules:495',
     DEL('verified_locations/loc-A', P.SUPER));
 
   // ═══ SCOPE 6 — hardened nine collections (create/update split, no unscoped owner, super_admin ai_configurations) ═══
@@ -710,15 +708,17 @@ async function runInner() {
   await assert('DENY', 'match_logs/ml-A delete denied', 'firestore.rules:match_logs',
     DEL('match_logs/ml-A', P.SU_A));
 
-  // 6. /project_evidence/{evidenceId}
-  await assert('ALLOW', 'project_evidence/ev-A benign update by owner', 'firestore.rules:project_evidence',
-    WRITE('project_evidence/ev-A', P.SU_A, { ownerUid: 'u-su-a', title: 'Evidence A Updated' }, 'update'));
-  await assert('DENY', 'project_evidence/ev-A cross-user ownerUid rebinding by owner', 'firestore.rules:project_evidence',
-    WRITE('project_evidence/ev-A', P.SU_A, { ownerUid: 'u-su-b', title: 'Hijacked' }, 'update'));
-  await assert('ALLOW', 'project_evidence/ev-A update by super_admin', 'firestore.rules:project_evidence',
-    WRITE('project_evidence/ev-A', P.SUPER, { ownerUid: 'u-su-b', title: 'Reassigned' }, 'update'));
-  await assert('ALLOW', 'project_evidence/ev-del delete by owner (no request.resource)', 'firestore.rules:project_evidence',
-    DEL('project_evidence/ev-del', P.SU_A));
+  // 6. /project_evidence/{evidenceId} (tenant-scoped reads, server API writes only)
+  await assert('ALLOW', 'project_evidence/ev-A read by same-tenant member', 'firestore.rules:project_evidence',
+    READ('project_evidence/ev-A', P.SU_A));
+  await assert('DENY', 'project_evidence/ev-A read by cross-tenant member', 'firestore.rules:project_evidence',
+    READ('project_evidence/ev-A', P.SU_B));
+  await assert('DENY', 'project_evidence create denied to clients (server API only)', 'firestore.rules:project_evidence',
+    WRITE('project_evidence/ev-new', P.SU_A, { ownerUid: 'u-su-a', tenantId: 'tenant-A', title: 'New' }, 'create'));
+  await assert('DENY', 'project_evidence/ev-A update denied to clients (server API only)', 'firestore.rules:project_evidence',
+    WRITE('project_evidence/ev-A', P.SU_A, { ownerUid: 'u-su-a', tenantId: 'tenant-A', title: 'Evidence A Updated' }, 'update'));
+  await assert('DENY', 'project_evidence/ev-del delete denied to clients (server API only)', 'firestore.rules:project_evidence',
+    DEL('project_evidence/ev-del', P.SUPER));
 
   // 7. /property_attachments/{attachmentId}
   await assert('ALLOW', 'property_attachments/att-A benign update by owner', 'firestore.rules:property_attachments',

@@ -634,6 +634,17 @@ import {
   createSavePropertyLeadHandler,
   type PropertyLeadsRouteDependencies,
 } from './src/server/routes/propertyLeadsRoutes.ts';
+import {
+  createListVerifiedLocationsHandler,
+  createUpsertVerifiedLocationHandler,
+  type VerifiedLocationsRouteDependencies,
+} from './src/server/routes/verifiedLocationsRoutes.ts';
+import {
+  createListProjectEvidenceHandler,
+  createCreateProjectEvidenceHandler,
+  createDeleteProjectEvidenceHandler,
+  type ProjectEvidenceRouteDependencies,
+} from './src/server/routes/projectEvidenceRoutes.ts';
 import { createSyncUserHandler, type SyncUserRouteDependencies } from './src/server/routes/syncUserRoutes.ts';
 import {
   createRequireAuthorizedTenant,
@@ -810,6 +821,18 @@ const pmtilesDescriptorLimiter = rateLimit({
   windowMs: 1 * 60 * 1000,
   max: 120,
   message: { code: "RATE_LIMITED", message: "Too many cadastral tile descriptor requests, try again later." },
+  validate: {
+    trustProxy: false,
+    forwardedHeader: false
+  }
+});
+
+const osintEvidenceLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 300,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { success: false, error: "Too many OSINT or evidence requests, try again later.", code: "RATE_LIMITED" },
   validate: {
     trustProxy: false,
     forwardedHeader: false
@@ -5460,6 +5483,22 @@ async function startServer() {
   app.get('/api/keys', requireAuth(), createListApiKeysHandler(apiKeysDeps));
   app.post('/api/keys', requireAuth(), adminWriteLimiter, createCreateApiKeyHandler(apiKeysDeps));
   app.delete('/api/keys/:id', requireAuth(), adminWriteLimiter, createRevokeApiKeyHandler(apiKeysDeps));
+
+  // Tenant-scoped OSINT verified locations and project evidence routes (direct client writes blocked in firestore.rules)
+  const verifiedLocationsDeps: VerifiedLocationsRouteDependencies = {
+    getDb,
+    getAdminApp,
+  };
+  app.get('/api/osint/verified-locations', osintEvidenceLimiter, requireAuth(), createListVerifiedLocationsHandler(verifiedLocationsDeps));
+  app.post('/api/osint/verified-locations', osintEvidenceLimiter, requireAuth(), createUpsertVerifiedLocationHandler(verifiedLocationsDeps));
+
+  const projectEvidenceDeps: ProjectEvidenceRouteDependencies = {
+    getDb,
+    getAdminApp,
+  };
+  app.get('/api/project-evidence', osintEvidenceLimiter, requireAuth(), createListProjectEvidenceHandler(projectEvidenceDeps));
+  app.post('/api/project-evidence', osintEvidenceLimiter, requireAuth(), createCreateProjectEvidenceHandler(projectEvidenceDeps));
+  app.delete('/api/project-evidence/:evidenceId', osintEvidenceLimiter, requireAuth(), createDeleteProjectEvidenceHandler(projectEvidenceDeps));
 
   // B. Load Keep-Like property notes (Google Keep workaround fallback)
   // Handlers live in src/server/routes/propertyNotesRoutes.ts. requireAuth() stays at the

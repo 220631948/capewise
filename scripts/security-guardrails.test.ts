@@ -659,19 +659,44 @@ test('Firestore system collection rules require authentication', () => {
   assert.ok(!/allow read:\s*if\s*true;/.test(systemRule), '/system/{docId} rule must not contain unauthenticated allow read: if true');
 });
 
-test('Firestore verified_locations rules require authentication for read access', () => {
+test('Firestore verified_locations and project_evidence rules enforce tenant-scoped reads and block direct client writes', () => {
   const rulesCode = stripComments(readRepoFile('firestore.rules'));
-  const vlMatch = rulesCode.match(/match\s+\/verified_locations\/\{locationId\}\s*\{([\s\S]*?)\}/);
-  assert.ok(vlMatch, 'verified_locations match block must exist in firestore.rules');
-  const vlRules = vlMatch[1];
-  assert.match(
-    vlRules,
-    /allow\s+read:\s*if\s+isAuth\(\)\s*;/,
-    'verified_locations read access must require authentication (isAuth())',
-  );
-  assert.ok(
-    !/allow\s+read:\s*if\s+true\s*;/.test(vlRules),
-    'verified_locations read access must not allow public unauthenticated reads (allow read: if true)',
-  );
+
+  for (const [collectionName, docParam] of [
+    ['verified_locations', 'locationId'],
+    ['project_evidence', 'evidenceId'],
+  ] as const) {
+    const matchRegex = new RegExp(
+      `match\\s+\\/${collectionName}\\/\\{${docParam}\\}\\s*\\{([\\s\\S]*?)\\}`,
+    );
+    const blockMatch = rulesCode.match(matchRegex);
+    assert.ok(blockMatch, `${collectionName} match block must exist in firestore.rules`);
+    const blockBody = blockMatch[1];
+
+    assert.match(
+      blockBody,
+      /allow\s+read:\s*if\s+isDocTenantMember\(\)\s*;/,
+      `${collectionName} read access must require tenant membership (isDocTenantMember())`,
+    );
+    assert.ok(
+      !/allow\s+read:\s*if\s+(?:true|isAuth\(\))\s*;/.test(blockBody),
+      `${collectionName} read access must not allow unscoped reads`,
+    );
+    assert.match(
+      blockBody,
+      /allow\s+create:\s*if\s+false\s*;/,
+      `${collectionName} must block direct client creates`,
+    );
+    assert.match(
+      blockBody,
+      /allow\s+update:\s*if\s+false\s*;/,
+      `${collectionName} must block direct client updates`,
+    );
+    assert.match(
+      blockBody,
+      /allow\s+delete:\s*if\s+false\s*;/,
+      `${collectionName} must block direct client deletes`,
+    );
+  }
 });
 

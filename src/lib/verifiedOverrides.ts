@@ -56,7 +56,8 @@ export interface MergedOverrideBatchResult {
 }
 
 /**
- * Index verified location overrides for a single layer by `override.id` in O(O) time.
+ * Index verified location overrides for a single layer by `override.featureId`
+ * (falling back to legacy `override.id`) in O(O) time.
  * Preserves first-match semantics matching `Array.prototype.find`.
  */
 export function indexVerifiedOverrides(
@@ -68,8 +69,13 @@ export function indexVerifiedOverrides(
 
   for (let i = 0; i < overrides.length; i++) {
     const override = overrides[i];
-    if (override && override.layerId === layerId && override.id && !index.has(override.id)) {
-      index.set(override.id, override);
+    if (!override || override.layerId !== layerId) continue;
+    const key =
+      typeof override.featureId === 'string' && override.featureId.length > 0
+        ? override.featureId
+        : override.id;
+    if (key && !index.has(key)) {
+      index.set(key, override);
     }
   }
 
@@ -94,7 +100,7 @@ export function mergeVerifiedOverridesBatch(
     const f = features[i];
     const fId = f.properties?.OBJECTID?.toString() || f.properties?.id?.toString();
     const expectedDocId = `${layerConfig.id}_${fId}`;
-    const override = overrideMap.get(expectedDocId);
+    const override = fId ? (overrideMap.get(fId) ?? overrideMap.get(expectedDocId)) : undefined;
 
     const geometryType = f.geometry?.type || 'Unknown';
     const isDerivedDisplayPoint = geometryType === 'Polygon' || geometryType === 'MultiPolygon';
@@ -225,7 +231,7 @@ export function prepareLayerExportGeoJSON(
 
     const fId = f.properties.OBJECTID?.toString() || f.properties.id?.toString();
     const expectedDocId = `${layerId}_${fId}`;
-    const override = overrideMap.get(expectedDocId);
+    const override = fId ? (overrideMap.get(fId) ?? overrideMap.get(expectedDocId)) : undefined;
 
     const properties: Record<string, any> = { ...f.properties };
 

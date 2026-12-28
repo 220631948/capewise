@@ -3,13 +3,13 @@
  * FILE: src/hooks/useOSINTVerification.ts
  * PURPOSE:
  *   Persists analyst-verified coordinate corrections for OSINT-flagged features
- *   into Firestore `verified_locations`, and marks the originating feature as
- *   pending review when writable.
- *   Supplies the verification workflow for inaccurate source coordinates.
+ *   through the tenant-scoped server API (`POST /api/osint/verified-locations`),
+ *   and invalidates the tenant verified-locations cache so map layers and
+ *   exports reflect updates immediately without a page reload.
  *
  * RESPONSIBILITIES:
- *   - Write a verification record keyed by layerId_featureId
- *   - Best-effort update of the imported feature's verification_status
+ *   - Send authenticated coordinate verification payloads to the server API
+ *   - Invalidate the tenant's verified-locations cache on success
  *
  * ARCHITECTURE ROLE:
  *   Write side of the verified-locations override pipeline (read side is
@@ -20,65 +20,77 @@
  *   - saveVerification(layerId, featureId, originalCoords, newCoords, reason)
  *
  * DEPENDENCIES:
- *   - firebase/firestore (doc, serverTimestamp)
- *   - @/lib/safeFirestore (setDoc, updateDoc)
- *   - ../lib/firebase (db), @/contexts/AuthContext (user)
+ *   - @/contexts/AuthContext (user, claims)
+ *   - ./useVerifiedLocations (invalidateVerifiedLocationsCache, VerifiedLocation)
  *
  * DATA FLOW:
  *   Input:
  *     layerId, featureId, original/new [lng,lat] coords, analyst reason
  *   Output:
- *     writes to verified_locations and (best-effort) importedGeoJsonLayers
- *
- * CHANGE NOTES:
- *   - Feature update is best-effort; read-only or external tilesets are ignored
- *   - Requires an authenticated user
+ *     POST /api/osint/verified-locations -> invalidates tenant cache
  *
  * AI AGENT NOTES:
  *   - Coordinate arrays follow [longitude, latitude] WGS84 order.
  * ============================================================
  */
-import { doc, serverTimestamp } from 'firebase/firestore';
-import { setDoc, updateDoc } from '@/lib/safeFirestore';
-import { db } from '../lib/firebase';
+import { useCallback } from 'react';
 import { useAuth } from '@/contexts/AuthContext';
+import {
+  invalidateVerifiedLocationsCache,
+  type VerifiedLocation,
+} from './useVerifiedLocations';
 
 export function useOSINTVerification() {
-  const { user } = useAuth();
-  
-  const saveVerification = async (
-    layerId: string, 
-    featureId: string, 
-    originalCoords: [number, number], 
-    newCoords: [number, number], 
-    reason: string
-  ) => {
-    if (!user) throw new Error("Must be logged in");
-    
-    // Create verification record
-    const docId = `${layerId}_${featureId}`;
-    await setDoc(doc(db, 'verified_locations', docId), {
-      layerId,
-      originalCoords,
-      newCoords,
-      reason,
-      verifiedBy: user.uid,
-      verifiedAt: serverTimestamp()
-    });
+  const { user, claims } = useAuth();
 
-    // Attempt to update the imported feature's properties if it exists.
-    // If it fails, that means we don't have write access or it's not an imported feature (e.g. vector tile).
-    try {
-      const featureRef = doc(db, 'importedGeoJsonLayers', layerId, 'features', featureId);
-      await updateDoc(featureRef, {
-        'properties.verification_status': 'pending_review',
-        updatedAt: serverTimestamp(),
+  const saveVerification = useCallback(
+    async (
+      layerId: string,
+      featureId: string,
+      originalCoords: [number, number],
+      newCoords: [number, number],
+      reason: string,
+    ): Promise<VerifiedLocation> => {
+      if (!user) throw new Error('Must be logged in');
+
+      const token = await user.getIdToken();
+      const response = await fetch('/api/osint/verified-locations', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          layerId,
+          featureId,
+          originalCoords,
+          newCoords,
+          reason,
+        }),
       });
-    } catch (e) {
-      console.warn("Could not update original feature verification_status. It might be read-only or an external tileset.", e);
-    }
-  };
+
+      if (!response.ok) {
+        let message = `Failed to save verification (HTTP ${response.status})`;
+        try {
+          const payload = (await response.json()) as { error?: string };
+          if (payload?.error) message = payload.error;
+        } catch {
+          // Ignore non-JSON error bodies
+        }
+        throw new Error(message);
+      }
+
+      const payload = (await response.json()) as { location: VerifiedLocation };
+      const tenantKey =
+        (typeof claims?.tenantId === 'string' && claims.tenantId.trim()) ||
+        payload.location?.tenantId ||
+        user.uid;
+      invalidateVerifiedLocationsCache(tenantKey);
+
+      return payload.location;
+    },
+    [user, claims],
+  );
 
   return { saveVerification };
 }
-

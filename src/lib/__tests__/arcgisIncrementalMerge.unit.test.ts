@@ -328,6 +328,50 @@ describe('verifiedOverrides indexing and incremental merge', () => {
     // Raw cache remains untouched
     assert.deepEqual(rawCollection.features[1].geometry.coordinates, [18.43, -33.93]);
   });
+
+  it('matches tenant-scoped overrides by featureId and retains legacy ${layerId}_${featureId} fallback', () => {
+    const tenantScopedOverride = {
+      ...makeOverride('schools', 1, 1),
+      id: 'tenant-alpha_schools_1',
+      tenantId: 'tenant-alpha',
+      featureId: '1',
+      newCoords: [18.501, -33.901] as [number, number],
+      reason: 'Tenant-scoped override',
+    };
+    const legacyOverride = {
+      ...makeOverride('schools', 2, 2),
+      id: 'schools_2',
+      newCoords: [18.502, -33.902] as [number, number],
+      reason: 'Legacy override',
+    };
+
+    const rawCollection = {
+      type: 'FeatureCollection',
+      features: [makePointFeature(1, [18.42, -33.92]), makePointFeature(2, [18.43, -33.93])],
+    };
+
+    const merged = applyVerifiedOverridesWithIndex(
+      rawCollection,
+      [tenantScopedOverride, legacyOverride],
+      SAMPLE_LAYER,
+    );
+    assert.equal(merged.features[0].properties.isVerified, true);
+    assert.equal(merged.features[0].properties.verifiedReason, 'Tenant-scoped override');
+    assert.deepEqual(merged.features[0].geometry.coordinates, [18.501, -33.901]);
+    assert.equal(merged.features[1].properties.isVerified, true);
+    assert.equal(merged.features[1].properties.verifiedReason, 'Legacy override');
+    assert.deepEqual(merged.features[1].geometry.coordinates, [18.502, -33.902]);
+
+    const exported = prepareLayerExportGeoJSON(
+      rawCollection,
+      'schools',
+      [tenantScopedOverride, legacyOverride],
+    );
+    assert.equal(exported.features[0].properties.verifiedReason, 'Tenant-scoped override');
+    assert.deepEqual(exported.features[0].geometry.coordinates, [18.501, -33.901]);
+    assert.equal(exported.features[1].properties.verifiedReason, 'Legacy override');
+    assert.deepEqual(exported.features[1].geometry.coordinates, [18.502, -33.902]);
+  });
 });
 
 describe('prepareLayerExportGeoJSON immutability and output parity', () => {

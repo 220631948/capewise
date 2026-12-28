@@ -2,19 +2,20 @@
  * ============================================================
  * FILE: src/hooks/__tests__/useProjectEvidence.test.ts
  * PURPOSE:
- *   Unit test suite for useProjectEvidence hook logic.
- *   Contains:
- *   1. Zero-dependency test runner testing the pure hook logic,
- *      state transitions, query ordering, missing index fallback,
- *      and error handling.
- *   2. Draft @testing-library/react renderHook harness proposal for
- *      React 19 / DOM testing stack review.
+ *   Unit test suite for useProjectEvidence API-backed hook logic.
+ *   Verifies:
+ *   - Missing user or projectId short-circuits without calling the API
+ *   - fetchEvidence sends Bearer auth to GET /api/project-evidence?projectId=...
+ *     and preserves server-returned tenantId + SHA-256 contentHash metadata
+ *   - addEvidence posts to POST /api/project-evidence and refreshes list
+ *   - deleteEvidence calls DELETE /api/project-evidence/:id and refreshes list
+ *   - HTTP error responses populate error state cleanly
  * ============================================================
  */
 
-import assert from 'node:assert';
+import assert from 'node:assert/strict';
+import type { ProjectEvidence, NewProjectEvidenceInput } from '../useProjectEvidence';
 
-// --- Part 1: Zero-Dependency Pure Logic Test Suite ---
 let passed = 0;
 let failed = 0;
 
@@ -31,107 +32,101 @@ function test(name: string, fn: () => void | Promise<void>) {
   })();
 }
 
-interface User {
+interface MockUser {
   uid: string;
-  email?: string;
+  getIdToken: () => Promise<string>;
 }
 
-interface ProjectEvidence {
-  id: string;
-  projectId: string;
-  ownerUid: string;
-  type: 'image' | 'document' | 'video';
+interface FetchRequest {
   url: string;
-  thumbnailUrl?: string;
-  caption: string;
-  location?: {
-    lat: number;
-    lng: number;
-  };
-  createdAt: any;
-  updatedAt: any;
+  init?: RequestInit;
 }
 
-// Harness modeling useProjectEvidence state and async flow deterministically
-function createHookHarness(
-  user: User | null,
-  projectId?: string,
-  firestoreOps?: {
-    getDocsImpl?: (q: any) => Promise<{ docs: Array<{ id: string; data: () => any }> }>;
-    setDocImpl?: (docRef: any, data: any) => Promise<void>;
-    deleteDocImpl?: (docRef: any) => Promise<void>;
-  }
+function createEvidenceApiHarness(
+  user: MockUser | null,
+  projectId: string | undefined,
+  fetchImpl: (
+    url: string,
+    init?: RequestInit,
+  ) => Promise<{ ok: boolean; status: number; json: () => Promise<Record<string, unknown>> }>,
 ) {
   let evidence: ProjectEvidence[] = [];
   let isLoading = false;
   let error: string | null = null;
 
   const fetchEvidence = async () => {
-    if (!user || !projectId) return;
+    if (!user || !projectId) {
+      evidence = [];
+      isLoading = false;
+      error = null;
+      return;
+    }
     isLoading = true;
     error = null;
     try {
-      const q = {
-        collectionName: 'project_evidence',
-        projectId,
-        ownerUid: user.uid,
-        hasOrderBy: true,
-      };
-      const snap = await (firestoreOps?.getDocsImpl
-        ? firestoreOps.getDocsImpl(q)
-        : Promise.resolve({ docs: [] }));
-
-      evidence = snap.docs.map((doc) => ({ id: doc.id, ...doc.data() } as ProjectEvidence));
-    } catch (err: any) {
-      if (err.message && err.message.includes('index')) {
-        const q2 = {
-          collectionName: 'project_evidence',
-          projectId,
-          ownerUid: user.uid,
-          hasOrderBy: false,
-        };
-        const snap = await (firestoreOps?.getDocsImpl
-          ? firestoreOps.getDocsImpl(q2)
-          : Promise.resolve({ docs: [] }));
-
-        const data = snap.docs.map((doc) => ({ id: doc.id, ...doc.data() } as ProjectEvidence));
-        data.sort(
-          (a, b) => (b.createdAt?.toMillis?.() || 0) - (a.createdAt?.toMillis?.() || 0)
+      const token = await user.getIdToken();
+      const response = await fetchImpl(
+        `/api/project-evidence?projectId=${encodeURIComponent(projectId)}`,
+        {
+          method: 'GET',
+          headers: { Authorization: `Bearer ${token}` },
+        },
+      );
+      if (!response.ok) {
+        const body = await response.json().catch(() => ({} as Record<string, unknown>));
+        throw new Error(
+          typeof body.error === 'string'
+            ? body.error
+            : `Failed to load evidence (HTTP ${response.status}).`,
         );
-        evidence = data;
-      } else {
-        error = err.message || 'Failed to load evidence.';
       }
+      const payload = await response.json();
+      evidence = Array.isArray(payload.evidence) ? (payload.evidence as ProjectEvidence[]) : [];
+    } catch (err: unknown) {
+      error = err instanceof Error ? err.message : 'Failed to load evidence.';
     } finally {
       isLoading = false;
     }
   };
 
-  const addEvidence = async (
-    data: Omit<ProjectEvidence, 'id' | 'ownerUid' | 'createdAt' | 'updatedAt' | 'projectId'>
-  ) => {
+  const addEvidence = async (data: NewProjectEvidenceInput) => {
     if (!user || !projectId) throw new Error('Missing context.');
-    const id = 'test-uuid-1234';
-    const newEvidence: ProjectEvidence = {
-      ...data,
-      id,
-      projectId,
-      ownerUid: user.uid,
-      createdAt: { toMillis: () => Date.now() },
-      updatedAt: { toMillis: () => Date.now() },
-    };
-
-    if (firestoreOps?.setDocImpl) {
-      await firestoreOps.setDocImpl({ id }, newEvidence);
+    const token = await user.getIdToken();
+    const response = await fetchImpl('/api/project-evidence', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({ ...data, projectId }),
+    });
+    if (!response.ok) {
+      const body = await response.json().catch(() => ({} as Record<string, unknown>));
+      throw new Error(
+        typeof body.error === 'string'
+          ? body.error
+          : `Failed to save evidence (HTTP ${response.status}).`,
+      );
     }
+    const payload = await response.json();
     await fetchEvidence();
-    return id;
+    return payload.id as string;
   };
 
   const deleteEvidence = async (id: string) => {
     if (!user) return;
-    if (firestoreOps?.deleteDocImpl) {
-      await firestoreOps.deleteDocImpl({ id });
+    const token = await user.getIdToken();
+    const response = await fetchImpl(`/api/project-evidence/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    if (!response.ok) {
+      const body = await response.json().catch(() => ({} as Record<string, unknown>));
+      throw new Error(
+        typeof body.error === 'string'
+          ? body.error
+          : `Failed to delete evidence (HTTP ${response.status}).`,
+      );
     }
     await fetchEvidence();
   };
@@ -145,134 +140,126 @@ function createHookHarness(
 }
 
 async function runAllTests() {
-  console.log('--- useProjectEvidence Zero-Dependency Unit Test Suite ---');
+  console.log('--- useProjectEvidence Tenant-Scoped API Unit Test Suite ---');
 
-  // Scenario 1: Missing user or projectId short-circuits without fetching
-  await test('Scenario 1: Missing user or projectId short-circuits without error or query', async () => {
-    let getDocsCalled = false;
-    const harness1 = createHookHarness(null, 'proj-1', {
-      getDocsImpl: async () => {
-        getDocsCalled = true;
-        return { docs: [] };
-      },
+  await test('Scenario 1: Missing user or projectId short-circuits without API request', async () => {
+    let called = false;
+    const h1 = createEvidenceApiHarness(null, 'proj-1', async () => {
+      called = true;
+      return { ok: true, status: 200, json: async () => ({ evidence: [] }) };
     });
+    await h1.fetchEvidence();
+    assert.equal(called, false);
+    assert.deepEqual(h1.getState().evidence, []);
 
-    await harness1.fetchEvidence();
-    assert.strictEqual(getDocsCalled, false, 'Should not query Firestore if user is null');
-    assert.deepStrictEqual(harness1.getState().evidence, []);
-    assert.strictEqual(harness1.getState().isLoading, false);
-    assert.strictEqual(harness1.getState().error, null);
-
-    const harness2 = createHookHarness({ uid: 'user-1' }, undefined, {
-      getDocsImpl: async () => {
-        getDocsCalled = true;
-        return { docs: [] };
+    const h2 = createEvidenceApiHarness(
+      { uid: 'user-1', getIdToken: async () => 'token-1' },
+      undefined,
+      async () => {
+        called = true;
+        return { ok: true, status: 200, json: async () => ({ evidence: [] }) };
       },
-    });
-
-    await harness2.fetchEvidence();
-    assert.strictEqual(getDocsCalled, false, 'Should not query Firestore if projectId is undefined');
+    );
+    await h2.fetchEvidence();
+    assert.equal(called, false);
   });
 
-  // Scenario 2: fetchEvidence happy path mapping
-  await test('Scenario 2: fetchEvidence converts Firestore docs to ProjectEvidence array', async () => {
-    const mockUser = { uid: 'user-123' };
-    const mockProjectId = 'proj-456';
-    const mockDocs = [
-      {
-        id: 'ev-1',
-        data: () => ({
-          projectId: mockProjectId,
-          ownerUid: mockUser.uid,
-          type: 'image',
-          url: 'https://example.com/photo.jpg',
-          caption: 'Site boundary photo',
-          createdAt: { toMillis: () => 2000 },
-          updatedAt: { toMillis: () => 2000 },
-        }),
-      },
-    ];
+  await test('Scenario 2: fetchEvidence sends Bearer auth and receives tenantId + SHA-256 contentHash', async () => {
+    const requests: FetchRequest[] = [];
+    const mockRecord: ProjectEvidence = {
+      id: 'ev-1',
+      tenantId: 'tenant-alpha',
+      projectId: 'proj-456',
+      ownerUid: 'user-123',
+      type: 'image',
+      url: 'https://example.com/photo.jpg',
+      caption: 'Site boundary photo',
+      contentHash: 'f'.repeat(64),
+      hashAlgorithm: 'SHA-256',
+      createdAt: '2026-12-28T10:00:00.000Z',
+      updatedAt: '2026-12-28T10:00:00.000Z',
+    };
 
-    const harness = createHookHarness(mockUser, mockProjectId, {
-      getDocsImpl: async () => ({ docs: mockDocs }),
-    });
+    const harness = createEvidenceApiHarness(
+      { uid: 'user-123', getIdToken: async () => 'bearer-abc' },
+      'proj-456',
+      async (url, init) => {
+        requests.push({ url, init });
+        return { ok: true, status: 200, json: async () => ({ evidence: [mockRecord] }) };
+      },
+    );
 
     await harness.fetchEvidence();
     const state = harness.getState();
-    assert.strictEqual(state.isLoading, false);
-    assert.strictEqual(state.error, null);
-    assert.strictEqual(state.evidence.length, 1);
-    assert.strictEqual(state.evidence[0].id, 'ev-1');
-    assert.strictEqual(state.evidence[0].caption, 'Site boundary photo');
+    assert.equal(requests.length, 1);
+    assert.equal(requests[0].url, '/api/project-evidence?projectId=proj-456');
+    assert.equal((requests[0].init?.headers as Record<string, string>)?.Authorization, 'Bearer bearer-abc');
+    assert.equal(state.evidence.length, 1);
+    assert.equal(state.evidence[0].tenantId, 'tenant-alpha');
+    assert.equal(state.evidence[0].contentHash, 'f'.repeat(64));
   });
 
-  // Scenario 3: Missing Firestore index fallback and client-side sorting
-  await test('Scenario 3: Missing Firestore index retries without orderBy and sorts client-side', async () => {
-    const mockUser = { uid: 'user-123' };
-    const mockProjectId = 'proj-456';
-    let callCount = 0;
-
-    const unorderedDocs = [
-      {
-        id: 'ev-old',
-        data: () => ({
-          projectId: mockProjectId,
-          ownerUid: mockUser.uid,
-          type: 'document',
-          url: 'https://example.com/old.pdf',
-          caption: 'Old report',
-          createdAt: { toMillis: () => 1000 },
-        }),
-      },
-      {
-        id: 'ev-new',
-        data: () => ({
-          projectId: mockProjectId,
-          ownerUid: mockUser.uid,
-          type: 'document',
-          url: 'https://example.com/new.pdf',
-          caption: 'New report',
-          createdAt: { toMillis: () => 5000 },
-        }),
-      },
-    ];
-
-    const harness = createHookHarness(mockUser, mockProjectId, {
-      getDocsImpl: async (q) => {
-        callCount++;
-        if (q.hasOrderBy) {
-          throw new Error('The query requires an index. You can create it here: https://firebase...');
+  await test('Scenario 3: addEvidence and deleteEvidence call server API and refresh state', async () => {
+    const items: ProjectEvidence[] = [];
+    const harness = createEvidenceApiHarness(
+      { uid: 'user-123', getIdToken: async () => 'bearer-abc' },
+      'proj-456',
+      async (url, init) => {
+        if (init?.method === 'POST' && url === '/api/project-evidence') {
+          const parsed = JSON.parse(String(init.body));
+          const created: ProjectEvidence = {
+            id: 'ev-created-1',
+            tenantId: 'tenant-alpha',
+            projectId: parsed.projectId,
+            ownerUid: 'user-123',
+            type: parsed.type,
+            url: parsed.url,
+            caption: parsed.caption,
+            contentHash: 'e'.repeat(64),
+            hashAlgorithm: 'SHA-256',
+            createdAt: '2026-12-28T10:00:00.000Z',
+            updatedAt: '2026-12-28T10:00:00.000Z',
+          };
+          items.push(created);
+          return { ok: true, status: 201, json: async () => ({ id: created.id, evidence: created }) };
         }
-        return { docs: unorderedDocs };
+        if (init?.method === 'DELETE' && url === '/api/project-evidence/ev-created-1') {
+          items.splice(0, items.length);
+          return { ok: true, status: 200, json: async () => ({ success: true }) };
+        }
+        return { ok: true, status: 200, json: async () => ({ evidence: [...items] }) };
       },
-    });
+    );
 
-    await harness.fetchEvidence();
-    const state = harness.getState();
-    assert.strictEqual(callCount, 2, 'Should attempt indexed query first and fall back to unindexed query');
-    assert.strictEqual(state.error, null);
-    assert.strictEqual(state.evidence.length, 2);
-    // Verified sorted desc by createdAt
-    assert.strictEqual(state.evidence[0].id, 'ev-new');
-    assert.strictEqual(state.evidence[1].id, 'ev-old');
+    const createdId = await harness.addEvidence({
+      type: 'image',
+      url: 'https://example.com/new.jpg',
+      caption: 'New field photo',
+    });
+    assert.equal(createdId, 'ev-created-1');
+    assert.equal(harness.getState().evidence.length, 1);
+    assert.equal(harness.getState().evidence[0].contentHash, 'e'.repeat(64));
+
+    await harness.deleteEvidence('ev-created-1');
+    assert.equal(harness.getState().evidence.length, 0);
   });
 
-  // Scenario 4: Generic Firestore fetch error handling
-  await test('Scenario 4: Generic Firestore error sets error state', async () => {
-    const mockUser = { uid: 'user-123' };
-    const mockProjectId = 'proj-456';
-
-    const harness = createHookHarness(mockUser, mockProjectId, {
-      getDocsImpl: async () => {
-        throw new Error('Permission denied');
-      },
-    });
+  await test('Scenario 4: API 403/500 response sets error state cleanly', async () => {
+    const harness = createEvidenceApiHarness(
+      { uid: 'user-123', getIdToken: async () => 'bearer-abc' },
+      'proj-456',
+      async () => ({
+        ok: false,
+        status: 403,
+        json: async () => ({ error: 'Cross-tenant project evidence access is not permitted.' }),
+      }),
+    );
 
     await harness.fetchEvidence();
     const state = harness.getState();
-    assert.strictEqual(state.isLoading, false);
-    assert.strictEqual(state.error, 'Permission denied');
-    assert.deepStrictEqual(state.evidence, []);
+    assert.equal(state.isLoading, false);
+    assert.equal(state.error, 'Cross-tenant project evidence access is not permitted.');
+    assert.deepEqual(state.evidence, []);
   });
 
   console.log(`\nSUMMARY: ${passed} passed, ${failed} failed.`);
@@ -285,30 +272,3 @@ runAllTests().catch((err) => {
   console.error('Fatal error in test runner:', err);
   process.exit(1);
 });
-
-/*
- * --- Part 2: HARNESS PROPOSAL (@testing-library/react renderHook) ---
- * Below is the renderHook implementation ready to be enabled once devDependencies
- * (@testing-library/react v16+ & jsdom v24+) are approved and installed:
- *
- * ```typescript
- * import { renderHook, waitFor } from '@testing-library/react';
- * import { useProjectEvidence } from '../useProjectEvidence';
- *
- * // Mock AuthContext and safeFirestore
- * vi.mock('@/contexts/AuthContext', () => ({
- *   useAuth: () => ({ user: { uid: 'user-123' } }),
- * }));
- *
- * vi.mock('@/lib/safeFirestore', () => ({
- *   getDocs: vi.fn(),
- *   setDoc: vi.fn(),
- * }));
- *
- * test('renderHook - fetches evidence for authenticated user and project', async () => {
- *   const { result } = renderHook(() => useProjectEvidence('proj-123'));
- *   await waitFor(() => expect(result.current.isLoading).toBe(false));
- *   expect(result.current.evidence).toBeDefined();
- * });
- * ```
- */
