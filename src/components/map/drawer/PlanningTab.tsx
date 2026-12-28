@@ -65,7 +65,7 @@ export const PlanningTab: React.FC<DrawerTabComponentProps> = ({
   className,
 }) => {
   return (
-    <div className={cn("space-y-4 animate-in fade-in", className)}>
+    <div className={cn("space-y-4", className)}>
       {/* 3D Volumetric Massing Envelope */}
       <Parcel3DMassingCard
         feature={feature}

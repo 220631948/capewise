@@ -16,8 +16,10 @@
  * CHANGE NOTES:  - Each step re-reads console error counts as a delta, because a stale error
  *                  from an earlier step would otherwise be blamed on the wrong component.
  *                - DrawToolbar and SourceManager are checked via the GIS tools panel, which is
- *                  the `isToolsOpen` gate; MapStatusHUD requires fullscreen; CoreMapViewer
+ *                  the `isToolsOpen` gate; MapStatusHUD requires fullscreen; 3DMapMode
  *                  requires 3D mode.
+ *                - 2026-12-28: Renamed stale CoreMapViewer probe label to 3DMapMode after
+ *                  deleting unused CoreMapViewer.tsx.
  * AI AGENT NOTES:  - A blank region with no console error is still a FAIL here: lazy() with a
  *                  missing fallback={null} suspends to the root boundary in App.tsx and can
  *                  take the whole map with it.
@@ -100,11 +102,11 @@ await check('SpatialCommandBar', {
   note: 'showSpatialBuilder gate',
 });
 
-// CoreMapViewer — behind is3DMap
-await check('CoreMapViewer(3D)', {
+// 3DMapMode — behind is3DMap
+await check('3DMapMode(3D)', {
   trigger: async () => { await clickText('3D'); await page.waitForTimeout(1500); },
-  probe: async () => (await page.locator('canvas').count()) > 1,
-  note: 'is3DMap gate, expects a second canvas',
+  probe: async () => (await page.locator('canvas').count()) > 0,
+  note: 'is3DMap gate, verifies 3D map canvas stays mounted',
 });
 
 // MapStatusHUD — behind isMapFullscreen

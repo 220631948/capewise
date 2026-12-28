@@ -50,6 +50,8 @@ import React, { useState, useRef } from 'react';
 import { Link } from 'react-router';
 import { useOGCAutoDetection } from '../../hooks/useOGCAutoDetection';
 import { Button } from '../ui/Button';
+import { Checkbox } from '../ui/Checkbox';
+import { IconButton } from '../ui/IconButton';
 import { Input } from '../ui/Input';
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/components/ui/Dialog';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/Tabs';
@@ -166,7 +168,7 @@ export const AddLayerDialog: React.FC<{ onClose: () => void, onAdd: (source: any
             </TabsTrigger>
           </TabsList>
 
-          <TabsContent value="url" className="mt-0 space-y-4 animate-in fade-in-50 slide-in-from-left-2">
+          <TabsContent value="url" className="mt-0 space-y-4">
             <div className="space-y-1.5">
                <label className="text-[10px] font-bold uppercase tracking-widest text-surface-400 ml-1">Identity Reference</label>
                <Input 
@@ -192,7 +194,7 @@ export const AddLayerDialog: React.FC<{ onClose: () => void, onAdd: (source: any
                  {isDetecting ? 'Sensing Service Type...' : 'Analyze & Inject'}
               </Button>
             ) : (
-              <div className="bg-primary-500/10 p-4 rounded-xl text-xs border border-primary-500/20 animate-in slide-in-from-bottom-2">
+              <div className="bg-primary-500/10 p-4 rounded-xl text-xs border border-primary-500/20 motion-enter-fade">
                  <p className="font-bold text-primary-400 border-b border-primary-500/20 pb-2 mb-3 flex justify-between">
                    <span>Protocol Isolated</span>
                    <span className="text-[11px] bg-primary-500/20 px-1.5 py-0.5 rounded tracking-tighter text-primary-300">{detectedService.type}</span>
@@ -208,14 +210,14 @@ export const AddLayerDialog: React.FC<{ onClose: () => void, onAdd: (source: any
               </div>
             )}
 
-            {ogcError && <InlineAlert variant="error" className="text-[10px] font-medium animate-in shake-in-1">{ogcError}</InlineAlert>}
+            {ogcError && <InlineAlert variant="error" className="text-[10px] font-medium motion-enter-fade">{ogcError}</InlineAlert>}
           </TabsContent>
 
-          <TabsContent value="upload" className="mt-0 space-y-4 animate-in fade-in-50 slide-in-from-right-2">
+          <TabsContent value="upload" className="mt-0 space-y-4">
             {!uploadFile ? (
               <button
                 type="button"
-                className="w-full border-2 border-dashed border-surface-200 dark:border-surface-700 rounded-xl p-8 flex flex-col items-center justify-center text-center cursor-pointer hover:border-primary-400 hover:bg-primary-500/5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                className="w-full border-2 border-dashed border-border-default rounded-xl p-8 flex flex-col items-center justify-center text-center cursor-pointer hover:border-primary-400 hover:bg-primary-500/5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                 onClick={() => fileInputRef.current?.click()}
                 onDragOver={(e) => e.preventDefault()}
                 onDrop={(e) => {
@@ -230,24 +232,25 @@ export const AddLayerDialog: React.FC<{ onClose: () => void, onAdd: (source: any
                 }}
               >
                 <FolderUp className="w-8 h-8 text-surface-400 mb-3" aria-hidden="true" />
-                <p className="text-xs font-medium text-surface-700 dark:text-surface-300">Click to browse or drag file here</p>
+                <p className="text-xs font-medium text-fg-secondary">Click to browse or drag file here</p>
                 <p className="text-[10px] text-surface-400 mt-1">Supports .geojson, .kml, .kmz, or zipped Shapefile (.zip) up to 25MB</p>
               </button>
             ) : (
-              <div className="bg-surface-50 dark:bg-surface-800 border border-surface-200 dark:border-surface-700 p-4 rounded-xl relative">
-                <button 
+              <div className="bg-elevated border border-border-default p-4 rounded-xl relative">
+                <IconButton
+                  type="button"
+                  size="compact"
+                  icon={X}
+                  label="Remove selected file"
                   onClick={() => setUploadFile(null)}
-                  aria-label="Remove selected file"
-                  className="absolute top-2 right-2 p-1 bg-surface-50 dark:bg-surface-700 rounded-full text-surface-400 hover:text-state-error shadow-sm border border-surface-100 dark:border-surface-600"
-                >
-                  <X className="w-3 h-3" />
-                </button>
+                  className="absolute top-2 right-2 bg-muted rounded-full text-surface-400 hover:text-state-error shadow-sm border border-border-default"
+                />
                 <div className="flex items-center gap-3 mb-4">
                   <div className="w-10 h-10 bg-primary-500/10 text-primary-500 rounded-lg flex items-center justify-center shrink-0">
                     <FolderUp className="w-5 h-5" />
                   </div>
                   <div className="min-w-0 pr-6">
-                    <p className="text-xs font-bold text-surface-900 dark:text-surface-100 truncate" title={uploadFile.name}>{uploadFile.name}</p>
+                    <p className="text-xs font-bold text-fg-primary truncate" title={uploadFile.name}>{uploadFile.name}</p>
                     <p className="text-[10px] text-surface-500 font-mono mt-0.5">{(uploadFile.size / 1024).toFixed(1)} KB</p>
                   </div>
                 </div>
@@ -257,24 +260,24 @@ export const AddLayerDialog: React.FC<{ onClose: () => void, onAdd: (source: any
                    <Input 
                      value={uploadName} 
                      onChange={e => setUploadName(e.target.value)}
-                     className="h-10 bg-surface-50 dark:bg-surface-900 border-surface-200 dark:border-surface-700 text-xs rounded-lg font-medium text-surface-900 dark:text-surface-100"
+                     className="h-10 bg-elevated border-border-default text-xs rounded-lg font-medium text-fg-primary"
                    />
                 </div>
 
-                <label className="mt-3 flex items-start gap-2.5 cursor-pointer select-none">
-                  <input
-                    type="checkbox"
+                <div className="mt-3 flex min-h-6 items-start gap-2.5 select-none">
+                  <Checkbox
+                    id="add-layer-enrich-coct"
                     checked={enrichWithCoct}
-                    onChange={(e) => setEnrichWithCoct(e.target.checked)}
-                    className="mt-0.5 rounded border-surface-300 text-primary-500 focus:ring-focus-ring"
+                    onCheckedChange={(checked) => setEnrichWithCoct(checked === true)}
+                    className="mt-0.5"
                   />
-                  <span className="text-[11px] text-surface-700 dark:text-surface-300 leading-snug">
+                  <label htmlFor="add-layer-enrich-coct" className="min-h-6 text-[11px] text-fg-secondary leading-snug cursor-pointer">
                     <strong className="font-semibold">Enrich with CoCT cadastre &amp; zoning</strong>
                     <span className="block text-[10px] text-surface-500">
                       Runs an async spatial lookup in the background to attach erf numbers, zoning, and official addresses.
                     </span>
-                  </span>
-                </label>
+                  </label>
+                </div>
               </div>
             )}
             
@@ -295,7 +298,7 @@ export const AddLayerDialog: React.FC<{ onClose: () => void, onAdd: (source: any
                  {isImporting ? 'Validating & Uploading...' : 'Upload & Validate Layer'}
               </Button>
             ) : validationResults && (
-              <div className="bg-state-success-bg border border-state-success-border rounded-xl p-4 text-xs animate-in slide-in-from-bottom-2">
+              <div className="bg-state-success-bg border border-state-success-border rounded-xl p-4 text-xs motion-enter-fade">
                 <div className="flex items-center gap-2 mb-3">
                   <CheckCircle2 className="w-5 h-5 text-state-success" />
                   <span className="font-bold text-state-success">Upload Successful</span>
@@ -330,7 +333,7 @@ export const AddLayerDialog: React.FC<{ onClose: () => void, onAdd: (source: any
               </div>
             )}
 
-            {uploadError && <InlineAlert variant="error" className="text-[10px] font-medium animate-in shake-in-1">{uploadError}</InlineAlert>}
+            {uploadError && <InlineAlert variant="error" className="text-[10px] font-medium motion-enter-fade">{uploadError}</InlineAlert>}
 
             <div className="flex items-center justify-between gap-2 rounded-lg border border-surface-200 bg-surface-100/70 px-3 py-2 text-[11px] text-surface-600">
               <span>Need live CoCT cadastre &amp; zoning enrichment?</span>

@@ -52,6 +52,7 @@
  */
 import React, { useState, useEffect } from 'react';
 import { Clock, Home, Pencil, Map, Navigation, Trash2, X } from 'lucide-react';
+import { IconButton } from '@/components/ui/IconButton';
 import { cn } from '@/lib/utils';
 import { ACTIVITY_EVENT_NAME, type RecentActivity } from './RecentActivityUtils';
 
@@ -141,7 +142,7 @@ export const RecentActivityPanel: React.FC<RecentActivityPanelProps> = ({ onRest
       style={style}
       className={cn(
         // max-w cap: fixed w-80 panel must not overflow 320px viewports.
-        "w-80 max-w-[calc(100vw-2rem)] max-h-[460px] flex flex-col rounded-2xl bg-surface-50/95 dark:bg-surface-100/95 border border-surface-200/80 dark:border-surface-300/80 shadow-2xl p-4 overflow-hidden text-xs text-surface-600 backdrop-blur-md animate-fade-in pointer-events-auto",
+        "w-80 max-w-[calc(100vw-2rem)] max-h-[460px] flex flex-col rounded-2xl bg-surface-50/95 dark:bg-surface-100/95 border border-surface-200/80 dark:border-surface-300/80 shadow-2xl p-4 overflow-hidden text-xs text-surface-600 backdrop-blur-md motion-enter-fade pointer-events-auto",
         className ? className : "absolute bottom-10 left-44 z-[var(--z-drawer,50)]"
       )}
     >
@@ -153,22 +154,24 @@ export const RecentActivityPanel: React.FC<RecentActivityPanelProps> = ({ onRest
         </div>
         <div className="flex items-center gap-2">
           {activities.length > 0 && (
-            <button
-              onClick={clearHistory}
+            <IconButton
+              type="button"
+              size="compact"
+              icon={Trash2}
+              label="Clear interaction history"
               title="Clear Interaction Vault"
-              aria-label="Clear interaction history"
-              className="p-1 hover:bg-state-error-bg border border-surface-800 rounded text-surface-400 hover:text-state-error cursor-pointer"
-            >
-              <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
-            </button>
+              onClick={clearHistory}
+              className="hover:bg-state-error-bg border border-surface-800 rounded text-surface-400 hover:text-state-error"
+            />
           )}
-          <button
+          <IconButton
+            type="button"
+            size="compact"
+            icon={X}
+            label="Close recent activity"
             onClick={() => setIsOpen(false)}
-            aria-label="Close recent activity"
-            className="text-surface-400 hover:text-white cursor-pointer p-1 rounded hover:bg-surface-900"
-          >
-            <X className="w-3.5 h-3.5" aria-hidden="true" />
-          </button>
+            className="text-surface-400 hover:text-white rounded hover:bg-surface-900"
+          />
         </div>
       </div>
 
@@ -193,10 +196,10 @@ export const RecentActivityPanel: React.FC<RecentActivityPanelProps> = ({ onRest
                 </div>
                 <div className="flex-1 min-w-0 space-y-0.5">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-[9px] font-mono text-surface-500 uppercase tracking-widest font-bold">
+                    <span className="text-caption font-mono text-surface-500 uppercase tracking-widest font-bold">
                       {act.type}
                     </span>
-                    <span className="text-[9px] font-mono text-surface-500 shrink-0">
+                    <span className="text-caption font-mono text-surface-500 shrink-0">
                       {formatTime(act.timestamp)}
                     </span>
                   </div>

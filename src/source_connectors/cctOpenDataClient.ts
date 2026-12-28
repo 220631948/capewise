@@ -96,6 +96,17 @@ import cleanCoords from '@turf/clean-coords';
 const turf = { point, buffer, centroid, rewind, cleanCoords };
 import { fetchJson } from '../lib/robustFetch';
 import { getApiBaseUrl } from '../utils/apiConfig';
+import {
+  hydrateLiveCadastreRecords,
+  geoJsonFeaturesToCadastreSeeds,
+} from '../services/offlineCadastreService';
+
+function writeThroughLiveFeatures(features: unknown[], shardKey: string): void {
+  if (!Array.isArray(features) || features.length === 0) return;
+  const seeds = geoJsonFeaturesToCadastreSeeds(features);
+  if (seeds.length === 0) return;
+  void hydrateLiveCadastreRecords(seeds, { shardKey }).catch(() => {});
+}
 
 // ============================================================
 // TIER 1: FAST LRU MEMORY CACHE (<10ms)
@@ -548,6 +559,7 @@ export async function queryCCTParcelsByCoords(lng: number, lat: number) {
     const normalized = normalizeGeoJSON(data);
     if (normalized?.features?.length > 0) {
       geoJsonQueryCache.set(cacheKey, normalized);
+      writeThroughLiveFeatures(normalized.features, 'cct-coords');
     }
     return normalized;
   } catch {
@@ -1256,6 +1268,7 @@ export async function queryCCTParcelById(objectId: string, options: { signal?: A
     const normalized = normalizeGeoJSON(data);
     if (normalized?.features?.length > 0) {
       geoJsonQueryCache.set(cacheKey, normalized);
+      writeThroughLiveFeatures(normalized.features, 'cct-by-id');
     }
     return normalized;
   } catch {
@@ -1308,6 +1321,9 @@ export async function searchCCTParcels(searchTerm: string) {
     const data = await proxiedFetch(url);
     const normalized = normalizeGeoJSON(data);
     geoJsonQueryCache.set(cacheKey, normalized);
+    if (normalized?.features?.length > 0) {
+      writeThroughLiveFeatures(normalized.features, 'cct-search');
+    }
     return normalized;
   } catch {
     return { type: "FeatureCollection", features: [] };

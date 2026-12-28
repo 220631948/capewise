@@ -69,6 +69,10 @@ import type {
   BrandingResolutionInput,
   ResolvedPdfBranding,
 } from '@/services/branding/types';
+import {
+  sanitizePdfText,
+  type SanitizePdfTextOptions,
+} from '@/services/pdf/pdfTextLayout';
 
 export interface PropertyPDFData {
   erfNumber: string;
@@ -620,20 +624,14 @@ export async function generatePropertyPDFReport(data: PropertyPDFData): Promise<
 // Multi-Parcel Comparison Underwriting Dossier PDF (A4 Landscape, max 4 parcels)
 // ---------------------------------------------------------------------------
 
-function sanitizePdfText(input: string): string {
-  return input
-    .replace(/[\u2018\u2019]/g, "'")
-    .replace(/[\u201C\u201D]/g, '"')
-    .replace(/[\u2013\u2014]/g, '-')
-    .replace(/\u2022/g, '*')
-    .replace(/\u00B2/g, '2')
-    .replace(/[^\x20-\x7E]/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
-}
+const COMPARISON_DOSSIER_SANITIZE_OPTIONS: SanitizePdfTextOptions = {
+  bulletReplacement: '*',
+  replaceSuperscriptTwo: true,
+  asciiOnly: true,
+};
 
 function wrapTextToLines(text: string, maxCharsPerLine: number, maxLines: number): string[] {
-  const clean = sanitizePdfText(text);
+  const clean = sanitizePdfText(text, COMPARISON_DOSSIER_SANITIZE_OPTIONS);
   if (!clean) return ['Not available'];
   const words = clean.split(' ');
   const lines: string[] = [];
@@ -728,7 +726,7 @@ export async function buildComparisonDossierPdfBytes(
       font: fontBold,
       color: rgb(1, 1, 1),
     });
-    page.drawText(sanitizePdfText(subtitle), {
+    page.drawText(sanitizePdfText(subtitle, COMPARISON_DOSSIER_SANITIZE_OPTIONS), {
       x: margin,
       y: pageHeight - 44,
       size: 8.5,
@@ -736,7 +734,10 @@ export async function buildComparisonDossierPdfBytes(
       color: rgb(0.8, 0.88, 0.95),
     });
     page.drawText(
-      sanitizePdfText(`Generated: ${dossier.generatedAt.slice(0, 19).replace('T', ' ')} UTC | Schema v${dossier.schemaVersion}`),
+      sanitizePdfText(
+        `Generated: ${dossier.generatedAt.slice(0, 19).replace('T', ' ')} UTC | Schema v${dossier.schemaVersion}`,
+        COMPARISON_DOSSIER_SANITIZE_OPTIONS
+      ),
       {
         x: pageWidth - margin - 265,
         y: pageHeight - 36,
@@ -758,7 +759,10 @@ export async function buildComparisonDossierPdfBytes(
       color: colorBorder,
     });
     page.drawText(
-      sanitizePdfText(`Sources: ${provenanceSources || 'City of Cape Town Open Data'} | CoCT DMS 2015 Indicative Schedule`),
+      sanitizePdfText(
+        `Sources: ${provenanceSources || 'City of Cape Town Open Data'} | CoCT DMS 2015 Indicative Schedule`,
+        COMPARISON_DOSSIER_SANITIZE_OPTIONS
+      ),
       {
         x: margin,
         y: 20,
@@ -809,7 +813,7 @@ export async function buildComparisonDossierPdfBytes(
     let scoreY = cursorY - 14;
     for (const s of dossier.scores) {
       const line = `#${s.rank} ${s.label} - Total: ${s.total !== null ? `${s.total}/100` : 'Insufficient data'} (Extent: ${s.extent ?? 'N/A'}, Affordability: ${s.affordability ?? 'N/A'}, Evidence: ${s.evidence ?? 'N/A'}${s.missing.length > 0 ? `, Missing: ${s.missing.join(', ')}` : ''})`;
-      page1.drawText(sanitizePdfText(line).slice(0, 138), {
+      page1.drawText(sanitizePdfText(line, COMPARISON_DOSSIER_SANITIZE_OPTIONS).slice(0, 138), {
         x: margin + 10,
         y: scoreY,
         size: 8,
@@ -865,7 +869,7 @@ export async function buildComparisonDossierPdfBytes(
     const colX = margin + labelColWidth + idx * dataColWidth;
     const score = scoreById.get(entry.id);
     const colTitle = `${score ? `#${score.rank} ` : ''}${entry.title}`;
-    page1.drawText(sanitizePdfText(colTitle).slice(0, maxCharsPerCell), {
+    page1.drawText(sanitizePdfText(colTitle, COMPARISON_DOSSIER_SANITIZE_OPTIONS).slice(0, maxCharsPerCell), {
       x: colX + 6,
       y: cursorY - 15,
       size: 8,
@@ -978,7 +982,7 @@ export async function buildComparisonDossierPdfBytes(
       borderWidth: 0.4,
     });
 
-    activePage.drawText(sanitizePdfText(row.label), {
+    activePage.drawText(sanitizePdfText(row.label, COMPARISON_DOSSIER_SANITIZE_OPTIONS), {
       x: margin + 6,
       y: cursorY - 12,
       size: 7.5,

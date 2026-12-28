@@ -53,6 +53,8 @@
  *     `src/entry-server.tsx` to ENTRY_POINTS after removing 55 dead UI files.
  *   - 2026-12-25: Deleted 10 orphaned UI/map modules and tightened UI_ALLOWLIST
  *     from 12 entries down to 2 static-contract-read-only UI files.
+ *   - 2026-12-28: Removed src/hooks/useSiteReport.ts from ALLOWLIST after
+ *     deleting the unused hook module.
  *
  * AI AGENT NOTES:
  *   - Never widen ALLOWLIST or UI_ALLOWLIST to silence a newly orphaned module;
@@ -89,7 +91,7 @@ export const ALLOWLIST = new Map([
 ]);
 
 /**
- * Strictly bounded UI exceptions (2 files): UI modules intentionally retained
+ * Strictly bounded UI exceptions (1 file): UI modules intentionally retained
  * despite not being reachable from production entry points because active
  * static contract tests read them. Never add new entries to silence newly
  * orphaned UI files — wire them in or delete them instead.
@@ -98,10 +100,6 @@ export const UI_ALLOWLIST = new Map([
   [
     'src/components/landing/LiveMvpGisCard.tsx',
     'Static contract test read via readFileSync in WorkspaceOnboardingModal.unit.test.ts and scripts/workspace-onboarding-flow.static.test.ts',
-  ],
-  [
-    'src/components/property/RatesScorecard.tsx',
-    'Static contract test read via readRepoFile in scripts/slice1a.truthAndRoutes.test.ts',
   ],
 ]);
 

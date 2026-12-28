@@ -31,7 +31,7 @@ import assert from 'node:assert/strict';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { InlineAlert } from '@/components/ui/InlineAlert';
-import { InlineAlert as BarrelInlineAlert } from '@/components/ui';
+import { InlineAlert as BarrelInlineAlert, HeadingSection } from '@/components/ui';
 
 describe('InlineAlert', () => {
   it('is re-exported from the UI barrel index', () => {
@@ -84,5 +84,134 @@ describe('InlineAlert', () => {
       )
     );
     assert.ok(customIconHtml.includes('data-custom-icon="yes"'));
+  });
+
+  it('renders title as a div by default and supports titleAs heading tags (h2, h3, h4) and titleClassName', () => {
+    const defaultHtml = renderToStaticMarkup(
+      React.createElement(
+        InlineAlert,
+        { variant: 'error', title: 'Default Title', titleClassName: 'text-xs font-bold' },
+        'Error body'
+      )
+    );
+    assert.match(defaultHtml, /role="alert"/);
+    assert.match(defaultHtml, /<div class="[^"]*font-bold[^"]*">Default Title<\/div>/);
+    assert.doesNotMatch(defaultHtml, /<h[1-6]/, 'default titleAs must not render a heading element');
+
+    for (const tag of ['h2', 'h3', 'h4'] as const) {
+      const errorHtml = renderToStaticMarkup(
+        React.createElement(
+          InlineAlert,
+          { variant: 'error', title: `Error ${tag}`, titleAs: tag, titleClassName: 'text-state-error' },
+          'Alert detail'
+        )
+      );
+      assert.match(errorHtml, /role="alert"/, `${tag} error alert must keep role="alert"`);
+      assert.match(
+        errorHtml,
+        new RegExp(`<${tag} class="[^"]*font-semibold[^"]*text-state-error[^"]*">Error ${tag}</${tag}>`),
+        `titleAs="${tag}" must render <${tag}> with merged titleClassName`
+      );
+
+      const statusHtml = renderToStaticMarkup(
+        React.createElement(
+          InlineAlert,
+          { variant: 'warning', title: `Status ${tag}`, titleAs: tag },
+          'Status detail'
+        )
+      );
+      assert.match(statusHtml, /role="status"/, `${tag} warning alert must keep role="status"`);
+      assert.match(
+        statusHtml,
+        new RegExp(`<${tag} class="font-semibold">Status ${tag}</${tag}>`),
+        `titleAs="${tag}" must render <${tag}> for status variants`
+      );
+    }
+  });
+
+  it('renders solid emphasis variants with bg-state-*-solid, border-state-*-border, and text-state-*-on-solid', () => {
+    const cases = [
+      { variant: 'error' as const, token: 'state-error', expectedRole: 'alert' },
+      { variant: 'warning' as const, token: 'state-warning', expectedRole: 'status' },
+      { variant: 'success' as const, token: 'state-success', expectedRole: 'status' },
+      { variant: 'info' as const, token: 'state-info', expectedRole: 'status' },
+    ];
+
+    for (const { variant, token, expectedRole } of cases) {
+      const html = renderToStaticMarkup(
+        React.createElement(InlineAlert, { variant, emphasis: 'solid' }, `Solid ${variant} message`)
+      );
+      assert.match(html, new RegExp(`role="${expectedRole}"`), `solid ${variant} must expose role="${expectedRole}"`);
+      assert.ok(html.includes(`bg-${token}-solid`), `solid ${variant} must use bg-${token}-solid`);
+      assert.ok(html.includes(`border-${token}-border`), `solid ${variant} must use border-${token}-border`);
+      assert.ok(html.includes(`text-${token}-on-solid`), `solid ${variant} must use text-${token}-on-solid`);
+      assert.match(html, /aria-hidden="true"/, `solid ${variant} default icon must be aria-hidden`);
+    }
+  });
+
+  it('renders an accessible dismiss button with on-solid foreground when onDismiss is provided', () => {
+    const html = renderToStaticMarkup(
+      React.createElement(
+        InlineAlert,
+        {
+          variant: 'error',
+          emphasis: 'solid',
+          onDismiss: () => {},
+          dismissLabel: 'Dismiss proximity alert',
+        },
+        'Critical buffer proximity warning'
+      )
+    );
+    assert.match(html, /role="alert"/);
+    assert.match(html, /<button[^>]*type="button"[^>]*aria-label="Dismiss proximity alert"/);
+    assert.match(html, /text-state-error-on-solid/);
+  });
+  it('renders title as a div by default and as the active SectionHeading level when titleAsHeading is true', () => {
+    const defaultHtml = renderToStaticMarkup(
+      React.createElement(
+        HeadingSection,
+        null,
+        React.createElement(InlineAlert, { variant: 'error', title: 'Plain Title' }, 'Body text')
+      )
+    );
+    assert.match(defaultHtml, /<div class="font-semibold">Plain Title<\/div>/);
+    assert.doesNotMatch(defaultHtml, /<h[1-6]\b/);
+
+    const h2Html = renderToStaticMarkup(
+      React.createElement(
+        HeadingSection,
+        null,
+        React.createElement(
+          InlineAlert,
+          {
+            variant: 'error',
+            title: 'Nested H2 Alert',
+            titleAsHeading: true,
+            titleClassName: 'text-xs font-bold',
+          },
+          'Error details'
+        )
+      )
+    );
+    assert.match(h2Html, /role="alert"/);
+    assert.match(h2Html, /<h2 class="text-xs font-bold">Nested H2 Alert<\/h2>/);
+
+    const h3Html = renderToStaticMarkup(
+      React.createElement(
+        HeadingSection,
+        null,
+        React.createElement(
+          HeadingSection,
+          null,
+          React.createElement(
+            InlineAlert,
+            { variant: 'warning', title: 'Nested H3 Notice', titleAsHeading: true },
+            'Warning details'
+          )
+        )
+      )
+    );
+    assert.match(h3Html, /role="status"/);
+    assert.match(h3Html, /<h3 class="font-semibold">Nested H3 Notice<\/h3>/);
   });
 });

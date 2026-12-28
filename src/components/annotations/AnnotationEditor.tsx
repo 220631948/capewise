@@ -55,6 +55,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router';
 import { Card, CardHeader, CardTitle, CardContent, CardDescription } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
+import { IconButton } from '@/components/ui/IconButton';
 import { Input } from '@/components/ui/Input';
 import { Textarea } from '@/components/ui/Textarea';
 import { X, MessageSquare, Building2, ShieldAlert, Upload, Image as ImageIcon, Loader2 } from 'lucide-react';
@@ -151,9 +152,14 @@ export const AnnotationEditor: React.FC<AnnotationEditorProps> = ({
             {initialTitle ? 'Edit Annotation' : 'New Annotation'}
           </CardTitle>
         </div>
-        <button onClick={onClose} aria-label="Close annotation editor" className="text-surface-400 hover:text-surface-900 transition-colors">
-          <X className="h-4 w-4" />
-        </button>
+        <IconButton
+          type="button"
+          size="compact"
+          icon={X}
+          label="Close annotation editor"
+          onClick={onClose}
+          className="text-surface-400 hover:text-surface-900"
+        />
       </CardHeader>
       <CardContent className="p-4 space-y-4">
         <div className="space-y-1">
@@ -241,14 +247,14 @@ export const AnnotationEditor: React.FC<AnnotationEditorProps> = ({
             {imageUrl && (
                <div className="w-full h-24 rounded-md border border-surface-200 overflow-hidden mt-2 relative group bg-surface-50">
                  <img src={imageUrl} alt="preview" className="w-full h-full object-cover" onError={() => setImageUrl('')}/>
-                 <button
+                 <IconButton
                    type="button"
+                   size="compact"
+                   icon={X}
+                   label="Remove image"
                    onClick={() => setImageUrl('')}
-                   className="absolute top-1 right-1 p-1 bg-black/50 text-white rounded reveal-on-hover-or-focus focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
-                   aria-label="Remove image"
-                 >
-                   <X className="w-3 h-3" aria-hidden="true" />
-                 </button>
+                   className="absolute top-1 right-1 bg-black/50 text-white hover:bg-black/70 hover:text-white rounded reveal-on-hover-or-focus"
+                 />
                </div>
             )}
           </div>
@@ -263,7 +269,7 @@ export const AnnotationEditor: React.FC<AnnotationEditorProps> = ({
               value={projectId}
               onChange={(e) => setProjectId(e.target.value)}
               aria-label="Link Project"
-              className="w-full h-8 px-2 bg-surface-50 border border-surface-200 rounded-md text-xs focus:outline-none focus:ring-1 focus:ring-surface-400"
+              className="w-full h-8 px-2 bg-surface-50 border border-border-control rounded-md text-xs focus:outline-none focus:ring-1 focus:ring-surface-400"
             >
               <option value="">None</option>
               {projects.map(p => (
@@ -276,7 +282,7 @@ export const AnnotationEditor: React.FC<AnnotationEditorProps> = ({
             <label className="text-[10px] font-bold uppercase tracking-wider text-surface-700">Display Style</label>
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-1">
-                <label htmlFor="annotation-stroke-color" className="text-[9px] text-surface-500 font-bold uppercase">Stroke</label>
+                <label htmlFor="annotation-stroke-color" className="text-caption text-surface-500 font-bold uppercase">Stroke</label>
                 <div className="flex items-center gap-2">
                   <input 
                     id="annotation-stroke-color"
@@ -299,7 +305,7 @@ export const AnnotationEditor: React.FC<AnnotationEditorProps> = ({
                 </div>
               </div>
               <div className="space-y-1">
-                <label htmlFor="annotation-fill-color" className="text-[9px] text-surface-500 font-bold uppercase">Fill</label>
+                <label htmlFor="annotation-fill-color" className="text-caption text-surface-500 font-bold uppercase">Fill</label>
                 <div className="flex items-center gap-2">
                   <input 
                     id="annotation-fill-color"
@@ -358,7 +364,7 @@ export const AnnotationEditor: React.FC<AnnotationEditorProps> = ({
           <Button 
             onClick={handleSave} 
             disabled={isSaving || !title.trim()}
-            className="w-full h-9 text-xs font-semibold"
+            className="w-full h-9 bg-state-error-solid hover:bg-state-error-solid/90 text-state-error-on-solid text-xs font-semibold"
           >
             {isSaving ? 'Saving...' : (initialTitle ? 'Update Annotation' : 'Save Annotation')}
           </Button>

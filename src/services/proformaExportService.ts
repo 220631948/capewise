@@ -30,6 +30,7 @@
  *
  * DEPENDENCIES:
  *   - pdf-lib (dynamically imported inside async PDF builders only)
+ *   - @/services/pdf/pdfTextLayout (sanitizePdfText, wrapTextLines)
  *   - @/services/dossierStatutoryConstants (DOSSIER_STATUTORY_DISCLAIMER)
  *   - @/utils/blobDownload (downloadBlob)
  *   - @/utils/formatters (formatZar, formatNumberZa)
@@ -56,6 +57,12 @@
  */
 
 import type { PDFDocument, PDFFont, PDFPage, RGB } from 'pdf-lib';
+import {
+  sanitizePdfText,
+  wrapTextLines,
+  type SanitizePdfTextOptions,
+  type WrapTextLinesOptions,
+} from '@/services/pdf/pdfTextLayout';
 import { DOSSIER_STATUTORY_DISCLAIMER } from '@/services/dossierStatutoryConstants';
 import type {
   ComputeCoctRatesResult,
@@ -207,28 +214,26 @@ function sanitizeFilenameSegment(raw?: string | null): string {
   return cleaned || 'custom';
 }
 
-/**
- * Normalizes Unicode characters so pdf-lib WinAnsi StandardFonts never throw
- * encoding errors on narrow NBSP, em-dashes, arrows, or non-Latin1 glyphs.
- */
-function sanitizePdfText(input: string): string {
-  return input
-    .replace(/[\u00A0\u202F\u2007]/g, ' ')
-    .replace(/[—–]/g, '-')
-    .replace(/[‘’]/g, "'")
-    .replace(/[“”]/g, '"')
-    .replace(/→/g, '->')
-    .replace(/•/g, '-')
-    .replace(/²/g, '2')
-    .replace(/[^\x20-\x7E\xA0-\xFF]/g, '');
-}
+const PROFORMA_SANITIZE_OPTIONS: SanitizePdfTextOptions = {
+  bulletReplacement: '-',
+  replaceSuperscriptTwo: true,
+  stripNonWinAnsiWithSpace: false,
+  collapseWhitespace: false,
+  trim: false,
+};
+
+const PROFORMA_WRAP_OPTIONS: WrapTextLinesOptions = {
+  emptyFallback: [''],
+  splitOverlongTokens: false,
+  sanitizeOptions: PROFORMA_SANITIZE_OPTIONS,
+};
 
 function formatZarPdf(val: number | null | undefined): string {
-  return sanitizePdfText(formatZar(val, WHOLE_ZAR_OPTIONS));
+  return sanitizePdfText(formatZar(val, WHOLE_ZAR_OPTIONS), PROFORMA_SANITIZE_OPTIONS);
 }
 
 function formatNumPdf(val: number | null | undefined): string {
-  return sanitizePdfText(formatNumberZa(val, '0'));
+  return sanitizePdfText(formatNumberZa(val, '0'), PROFORMA_SANITIZE_OPTIONS);
 }
 
 function formatProjectTypeLabel(type: UdzProjectType): string {
@@ -279,35 +284,6 @@ interface PdfWriterContext {
   subtitle: string;
 }
 
-function wrapTextLines(
-  text: string,
-  font: PDFFont,
-  size: number,
-  maxWidth: number
-): string[] {
-  const safe = sanitizePdfText(text);
-  if (!safe.trim()) return [''];
-  const words = safe.split(/\s+/);
-  const lines: string[] = [];
-  let current = '';
-
-  for (const word of words) {
-    const candidate = current ? `${current} ${word}` : word;
-    if (font.widthOfTextAtSize(candidate, size) <= maxWidth) {
-      current = candidate;
-    } else {
-      if (current) {
-        lines.push(current);
-      }
-      current = word;
-    }
-  }
-  if (current) {
-    lines.push(current);
-  }
-  return lines;
-}
-
 function drawHeaderBanner(ctx: PdfWriterContext): void {
   const { page, pageWidth, pageHeight, marginX, fontBold, fontRegular, theme } = ctx;
   const bannerHeight = 64;
@@ -319,7 +295,7 @@ function drawHeaderBanner(ctx: PdfWriterContext): void {
     color: theme.primary,
   });
 
-  page.drawText(sanitizePdfText(ctx.title), {
+  page.drawText(sanitizePdfText(ctx.title, PROFORMA_SANITIZE_OPTIONS), {
     x: marginX,
     y: pageHeight - 28,
     size: 14,
@@ -327,7 +303,7 @@ function drawHeaderBanner(ctx: PdfWriterContext): void {
     color: theme.surfaceLight,
   });
 
-  page.drawText(sanitizePdfText(ctx.subtitle), {
+  page.drawText(sanitizePdfText(ctx.subtitle, PROFORMA_SANITIZE_OPTIONS), {
     x: marginX,
     y: pageHeight - 46,
     size: 8.5,
@@ -349,7 +325,7 @@ function ensureSpace(ctx: PdfWriterContext, neededHeight: number): void {
 
 function drawSectionHeading(ctx: PdfWriterContext, heading: string): void {
   ensureSpace(ctx, 26);
-  ctx.page.drawText(sanitizePdfText(heading.toUpperCase()), {
+  ctx.page.drawText(sanitizePdfText(heading.toUpperCase(), PROFORMA_SANITIZE_OPTIONS), {
     x: ctx.marginX,
     y: ctx.cursorY,
     size: 9.5,
@@ -378,14 +354,14 @@ function drawKeyValuePairs(
     const left = pairs[i];
     const right = pairs[i + 1];
 
-    ctx.page.drawText(sanitizePdfText(left[0]), {
+    ctx.page.drawText(sanitizePdfText(left[0], PROFORMA_SANITIZE_OPTIONS), {
       x: ctx.marginX,
       y: ctx.cursorY,
       size: 7.5,
       font: ctx.fontRegular,
       color: ctx.theme.textMuted,
     });
-    ctx.page.drawText(sanitizePdfText(left[1]), {
+    ctx.page.drawText(sanitizePdfText(left[1], PROFORMA_SANITIZE_OPTIONS), {
       x: ctx.marginX,
       y: ctx.cursorY - 11,
       size: 9,
@@ -394,14 +370,14 @@ function drawKeyValuePairs(
     });
 
     if (right) {
-      ctx.page.drawText(sanitizePdfText(right[0]), {
+      ctx.page.drawText(sanitizePdfText(right[0], PROFORMA_SANITIZE_OPTIONS), {
         x: ctx.marginX + colWidth,
         y: ctx.cursorY,
         size: 7.5,
         font: ctx.fontRegular,
         color: ctx.theme.textMuted,
       });
-      ctx.page.drawText(sanitizePdfText(right[1]), {
+      ctx.page.drawText(sanitizePdfText(right[1], PROFORMA_SANITIZE_OPTIONS), {
         x: ctx.marginX + colWidth,
         y: ctx.cursorY - 11,
         size: 9,
@@ -423,7 +399,7 @@ function drawParagraph(
   const font = options?.bold ? ctx.fontBold : ctx.fontRegular;
   const color = options?.color ?? ctx.theme.textDark;
   const maxWidth = ctx.pageWidth - ctx.marginX * 2;
-  const lines = wrapTextLines(text, font, size, maxWidth);
+  const lines = wrapTextLines(text, font, size, maxWidth, undefined, PROFORMA_WRAP_OPTIONS);
   const lineHeight = size + 3.5;
 
   for (const line of lines) {
@@ -446,7 +422,7 @@ function drawCalloutBox(
   body: string
 ): void {
   const maxWidth = ctx.pageWidth - ctx.marginX * 2 - 16;
-  const lines = wrapTextLines(body, ctx.fontRegular, 8, maxWidth);
+  const lines = wrapTextLines(body, ctx.fontRegular, 8, maxWidth, undefined, PROFORMA_WRAP_OPTIONS);
   const boxHeight = 20 + lines.length * 11 + 8;
   ensureSpace(ctx, boxHeight + 8);
 
@@ -462,7 +438,7 @@ function drawCalloutBox(
   });
 
   let textY = ctx.cursorY - 4;
-  ctx.page.drawText(sanitizePdfText(heading), {
+  ctx.page.drawText(sanitizePdfText(heading, PROFORMA_SANITIZE_OPTIONS), {
     x: ctx.marginX + 8,
     y: textY,
     size: 8.5,
@@ -503,7 +479,7 @@ function drawTable(
     });
     let x = ctx.marginX + 4;
     headers.forEach((header, idx) => {
-      ctx.page.drawText(sanitizePdfText(header), {
+      ctx.page.drawText(sanitizePdfText(header, PROFORMA_SANITIZE_OPTIONS), {
         x,
         y: ctx.cursorY - 7,
         size: 7.5,
@@ -526,7 +502,7 @@ function drawTable(
 
     let x = ctx.marginX + 4;
     row.forEach((cell, idx) => {
-      const safeCell = sanitizePdfText(cell);
+      const safeCell = sanitizePdfText(cell, PROFORMA_SANITIZE_OPTIONS);
       const maxChars = Math.max(8, Math.floor((colWidths[idx] - 6) / 4.2));
       const truncated =
         safeCell.length > maxChars ? `${safeCell.slice(0, maxChars - 3)}...` : safeCell;
@@ -563,7 +539,14 @@ function finalizeFooters(ctx: PdfWriterContext, footerNote: string): void {
       thickness: 0.5,
       color: ctx.theme.border,
     });
-    const noteLines = wrapTextLines(footerNote, ctx.fontRegular, 6.2, width - ctx.marginX * 2 - 60);
+    const noteLines = wrapTextLines(
+      footerNote,
+      ctx.fontRegular,
+      6.2,
+      width - ctx.marginX * 2 - 60,
+      undefined,
+      PROFORMA_WRAP_OPTIONS
+    );
     let y = 37;
     for (const line of noteLines.slice(0, 3)) {
       page.drawText(line, {
@@ -593,7 +576,7 @@ async function createPdfContext(
 ): Promise<PdfWriterContext> {
   const { PDFDocument, rgb, StandardFonts } = await import('pdf-lib');
   const doc = await PDFDocument.create();
-  doc.setTitle(sanitizePdfText(metadataTitle));
+  doc.setTitle(sanitizePdfText(metadataTitle, PROFORMA_SANITIZE_OPTIONS));
   doc.setAuthor('CapeWise Urban Property Intelligence');
   doc.setCreationDate(generatedAt ? new Date(generatedAt) : new Date());
 

@@ -34,6 +34,7 @@
  *     Layer ordering/visibility updates applied to the map.
  *
  * CHANGE NOTES:
+ *   - 2026-12-27: Split renderLayerGroup accordion header into two rows (row 1: icon + truncated title + chevron; row 2: active-count pill + sibling batch-toggle IconButton), tightened tracking-wider to tracking-wide, and replaced line-clamp-3 with min-w-0 flex-1 truncate + title={groupName} so category headings never clip mid-word at 1280x800.
  *   - 2026-11-07: Applied Refined Spatial Studio aesthetic (glassmorphic sticky search header, tabular-nums formatting, removed dark:bg-surface-100 inversion, cleaned prohibited text-white and border-black tokens).
  *   - 2026-10-28: Standardized group helper text to text-surface-700 to ensure automatic dark mode contrast flip (>=4.5:1).
  *   - Reordering updates z-order; capabilities gate per-layer tooling.
@@ -66,6 +67,7 @@
  *   - 2026-10-26: Normalized sticky header border and background tokens to surface-200/dark:surface-100 to eliminate dark-mode white inversion.
  *   - 2026-12-05: Cadastral symbology slice — per-layer palette button opens SymbologyPanel in a dialog; configs live in the shared layerSymbologyStore so ActiveVectorLayer receives them; entry gated by layerDataRights (fail closed).
  *   - 2026-12-24: Replaced JSON.parse(JSON.stringify(layerData)) deep clone and linear override scan in handleExportLayer with single-pass Map-indexed shallow cloning via prepareLayerExportGeoJSON.
+ *   - 2026-12-27: Replaced color-only 8px amber data-rights dot on the symbology trigger with a shape-coded warning StatusBadge icon indicator.
  *
  * AI AGENT NOTES:
  *   - Keep layer ids stable across reorders for MapLibre layer refs.
@@ -98,6 +100,7 @@ import {
   Palette
 } from "lucide-react";
 import { Button } from "@/components/ui/Button";
+import { StatusBadge } from "@/components/ui/StatusBadge";
 import { IconButton } from "@/components/ui/IconButton";
 import { Switch } from "@/components/ui/Switch";
 import { cn } from "@/lib/utils";
@@ -165,11 +168,11 @@ const SortableActiveLayerItem = ({ id, name, layerInfo, onToggle, isSelected, on
       style={style}
       className={cn(
         "flex items-center gap-3 p-1.5 rounded-xl transition-colors",
-        "bg-surface-50 dark:bg-surface-800/60 text-surface-900 dark:text-surface-100 border border-surface-200/50 dark:border-surface-700/40",
+        "bg-elevated/60 text-fg-primary border border-border-default/50",
         isSelected && "ring-2 ring-primary-500/50 bg-primary-500/10"
       )}
     >
-      <div {...attributes} {...listeners} aria-label={`Drag to reorder ${name}`} className="cursor-grab hover:bg-surface-200 dark:hover:bg-surface-700 rounded min-h-[44px] min-w-[44px] flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring">
+      <div {...attributes} {...listeners} aria-label={`Drag to reorder ${name}`} className="cursor-grab hover:bg-muted rounded min-h-[44px] min-w-[44px] flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring">
         <GripVertical className="h-3.5 w-3.5 text-surface-400" />
       </div>
       {typeof position === 'number' && typeof total === 'number' && onMovePrev && onMoveNext && (
@@ -202,7 +205,7 @@ const SortableActiveLayerItem = ({ id, name, layerInfo, onToggle, isSelected, on
         <div className="flex items-center gap-1.5 w-full min-w-0">
           <span className="truncate flex-1 min-w-0 font-medium" title={name}>{name}</span>
           {layerStatus[id]?.loaded !== undefined && (
-              <span className="text-[10px] text-surface-700 dark:text-surface-300 bg-surface-100 dark:bg-surface-800 px-1.5 py-0.5 rounded-full shrink-0 font-mono tabular-nums ml-1">
+              <span className="text-[10px] text-fg-secondary bg-muted px-1.5 py-0.5 rounded-full shrink-0 font-mono tabular-nums ml-1">
                 {layerStatus[id].loaded}{layerStatus[id].total ? ` / ${layerStatus[id].total}` : ''}
               </span>
           )}
@@ -258,11 +261,13 @@ const SortableActiveLayerItem = ({ id, name, layerInfo, onToggle, isSelected, on
             : "bg-transparent text-surface-500 hover:text-surface-700 hover:bg-surface-100"
         )}
       >
-        <Palette className="h-4 w-4" />
+        <Palette className="h-4 w-4" aria-hidden="true" />
         {layerRights !== 'approved' && (
-          <span
-            aria-hidden="true"
-            className="absolute -top-0.5 -right-0.5 h-2 w-2 rounded-full bg-state-warning"
+          <StatusBadge
+            state="warning"
+            appearance="icon"
+            size="sm"
+            className="absolute top-1 right-1"
           />
         )}
       </button>
@@ -607,33 +612,43 @@ export const LayerPanel = React.memo<LayerPanelProps>(({
           real <button> and the batch control is its sibling, which also removes the
           e.target!==e.currentTarget keyboard guard this structure used to need.
         */}
-        <div className="text-xs font-bold uppercase tracking-wider text-surface-500 mb-1 flex items-center gap-2">
-          <button
-            type="button"
-            onClick={handleToggleGroup}
-            aria-expanded={groupIsOpen}
-            title={helperText}
-            className="flex items-center gap-2 flex-1 min-w-0 cursor-pointer select-none hover:text-surface-700 dark:hover:text-surface-300 transition-colors text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring rounded py-0.5"
-          >
-            {icon}
-            <span className="flex-1 min-w-0 line-clamp-3 leading-tight">{groupName}</span>
+        <div className="mb-1 space-y-1">
+          <div className="flex items-center">
+            <button
+              type="button"
+              onClick={handleToggleGroup}
+              aria-expanded={groupIsOpen}
+              title={helperText}
+              className="min-h-6 w-full flex items-center gap-1.5 min-w-0 text-xs font-bold uppercase tracking-wide text-surface-500 cursor-pointer select-none hover:text-fg-secondary transition-colors text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring rounded py-0.5 [&>svg]:shrink-0"
+            >
+              {icon}
+              <span
+                data-layer-group-heading="true"
+                title={groupName}
+                className="min-w-0 flex-1 truncate leading-tight"
+              >
+                {groupName}
+              </span>
+              <ChevronRight className={cn("h-3.5 w-3.5 transition-transform shrink-0 text-surface-400 ml-auto", groupIsOpen && "rotate-90")} />
+            </button>
+          </div>
+          <div className="flex items-center justify-between gap-2 pl-5 pr-0.5">
             <span className={cn(
               "text-[10px] font-semibold px-1.5 py-0.5 rounded-full font-mono tabular-nums shrink-0",
-              activeInGroupCount > 0 ? "bg-primary-500/10 text-primary-600 dark:text-primary-400 font-bold" : "text-surface-700 dark:text-surface-300 bg-surface-100 dark:bg-surface-800"
+              activeInGroupCount > 0 ? "bg-primary-500/10 text-primary-600 dark:text-primary-400 font-bold" : "text-fg-secondary bg-muted"
             )}>
               {activeInGroupCount}/{layersToRender.length}
             </span>
-            <ChevronRight className={cn("h-4 w-4 transition-transform shrink-0 text-surface-400 ml-auto", groupIsOpen && "rotate-90")} />
-          </button>
-          <button
-            type="button"
-            onClick={handleBatchToggleGroup}
-            title={isAllActive ? `Disable All layers in ${groupName}` : `Enable All layers in ${groupName}`}
-            aria-label={`${isAllActive ? "Disable All" : "Enable All"} layers in ${groupName}`}
-            className="p-1 rounded border border-surface-200 hover:border-primary-300 text-surface-600 hover:text-primary-600 bg-surface-50 shadow-2xs transition-colors shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
-          >
-            {isAllActive ? <EyeOff className="h-3.5 w-3.5" aria-hidden="true" /> : <Eye className="h-3.5 w-3.5" aria-hidden="true" />}
-          </button>
+            <IconButton
+              type="button"
+              size="compact"
+              icon={isAllActive ? EyeOff : Eye}
+              label={`${isAllActive ? "Disable All" : "Enable All"} layers in ${groupName}`}
+              title={isAllActive ? `Disable All layers in ${groupName}` : `Enable All layers in ${groupName}`}
+              onClick={handleBatchToggleGroup}
+              className="rounded border border-surface-200 hover:border-primary-300 text-surface-600 hover:text-primary-600 bg-surface-50 shadow-2xs"
+            />
+          </div>
         </div>
         {!searchTerm && (
           <p className="text-[10px] text-surface-700 mb-2 leading-tight px-1 ml-5 font-medium">
@@ -690,7 +705,7 @@ export const LayerPanel = React.memo<LayerPanelProps>(({
                       {layer.name}
                     </span>
                     {isActive && layerStatus[layer.id]?.loaded !== undefined && (
-                       <span className="text-[10px] text-surface-700 dark:text-surface-300 bg-surface-100 dark:bg-surface-800 px-1.5 py-0.5 rounded-full shrink-0 font-mono tabular-nums ml-1">
+                       <span className="text-[10px] text-fg-secondary bg-muted px-1.5 py-0.5 rounded-full shrink-0 font-mono tabular-nums ml-1">
                          {layerStatus[layer.id].loaded}{layerStatus[layer.id].total ? ` / ${layerStatus[layer.id].total}` : ''}
                        </span>
                     )}
@@ -720,7 +735,7 @@ export const LayerPanel = React.memo<LayerPanelProps>(({
                             {it.label}
                           </span>
                         ))}
-                        {lg.items.length > 4 && <span className="text-[11px] text-surface-600 dark:text-surface-300 font-medium">+{lg.items.length - 4}</span>}
+                        {lg.items.length > 4 && <span className="text-[11px] text-fg-secondary font-medium">+{lg.items.length - 4}</span>}
                       </div>
                     );
                   })()}
@@ -798,7 +813,7 @@ export const LayerPanel = React.memo<LayerPanelProps>(({
   return (
     <div
       className={cn(
-        "w-full bg-surface-50 flex flex-col h-full z-10 transition-all",
+        "w-full bg-surface-50 flex flex-col h-full z-status transition-all",
         className,
       )}
     >
@@ -840,7 +855,7 @@ export const LayerPanel = React.memo<LayerPanelProps>(({
       )}
 
 
-      <div className="sticky top-0 z-20 px-4 py-2 border-b border-surface-200/70 dark:border-surface-700/60 flex items-center gap-2 bg-surface-50/90 dark:bg-surface-900/90 backdrop-blur-md">
+      <div className="sticky top-0 z-controls px-2.5 py-2 border-b border-border-default/70 flex items-center gap-2 bg-elevated/90 backdrop-blur-md">
         <div className="relative flex-1 group">
           <label htmlFor="layer-panel-search" className="sr-only">Search layers</label>
           <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-surface-400 group-focus-within:text-primary-500 transition-colors" />
@@ -851,31 +866,31 @@ export const LayerPanel = React.memo<LayerPanelProps>(({
             placeholder="Search layers..."
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
-            className="w-full pl-8 pr-8 py-2 min-h-[44px] bg-surface-50 dark:bg-surface-800 border border-surface-200/70 dark:border-surface-700/60 rounded-xl text-xs outline-none focus:ring-1 focus:ring-primary-500/30 focus:border-primary-500/50 transition-all font-medium placeholder:text-surface-400 text-surface-900 dark:text-surface-100"
+            className="w-full pl-8 pr-8 py-2 min-h-[44px] bg-elevated border border-border-control/70 rounded-xl text-xs outline-none focus:ring-1 focus:ring-primary-500/30 focus:border-primary-500/50 transition-all font-medium placeholder:text-fg-placeholder placeholder:opacity-100 text-fg-primary"
             aria-label="Search layers"
           />
           {searchTerm && (
             <button 
               onClick={() => setSearchTerm("")}
               aria-label="Clear search query"
-              className="absolute right-2 top-1/2 -translate-y-1/2 min-h-[44px] min-w-[44px] flex items-center justify-center hover:bg-surface-100 dark:hover:bg-surface-700/60 rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+              className="absolute right-2 top-1/2 -translate-y-1/2 min-h-[44px] min-w-[44px] flex items-center justify-center hover:bg-muted/60 rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
             >
-              <X className="h-3 w-3 text-surface-400 hover:text-surface-600 dark:hover:text-surface-300" />
+              <X className="h-3 w-3 text-surface-400 hover:text-fg-secondary" />
             </button>
           )}
         </div>
       </div>
 
-      <div id="layer-panel-body" className="flex-1 overflow-y-auto overscroll-contain p-4 space-y-6">
+      <div id="layer-panel-body" className="flex-1 overflow-y-auto overscroll-contain px-2.5 py-4 space-y-6">
         {/* Active Layers Section (Drag to Reorder) */}
         {!searchTerm && activeLayers.length > 0 && (
-          <section className="bg-surface-50 -mx-4 px-4 py-3 border-y border-surface-200">
+          <section className="bg-surface-50 -mx-2.5 px-2.5 py-3 border-y border-surface-200">
              <button
                type="button"
                onClick={() => toggleSection('activeLayers')}
                aria-expanded={!collapsedSections.activeLayers}
                aria-controls="layer-panel-section-active-layers"
-               className="w-full flex items-center justify-between text-xs font-bold uppercase tracking-wider text-surface-500 mb-1 hover:text-surface-700 transition-colors"
+               className="min-h-6 w-full flex items-center justify-between text-xs font-bold uppercase tracking-wider text-surface-500 mb-1 hover:text-surface-700 transition-colors"
              >
                <span className="flex items-center gap-2">
                  <Layers className="h-3.5 w-3.5" />
@@ -885,7 +900,7 @@ export const LayerPanel = React.memo<LayerPanelProps>(({
              </button>
              {!collapsedSections.activeLayers && (
                <div id="layer-panel-section-active-layers" className="mt-2 animate-fadeIn">
-                 <p className="text-[10px] text-surface-600 dark:text-surface-300 mb-2 leading-tight px-1">
+                 <p className="text-[10px] text-fg-secondary mb-2 leading-tight px-1">
                    Drag layers to reorder them on the map. Top layers render above bottom layers.
                  </p>
                  <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
@@ -969,7 +984,7 @@ export const LayerPanel = React.memo<LayerPanelProps>(({
                onClick={() => toggleSection('municipalityFilter')}
                aria-expanded={!collapsedSections.municipalityFilter}
                aria-controls="layer-panel-section-municipality-filter"
-               className="w-full flex items-center justify-between text-xs font-bold uppercase tracking-wider text-surface-500 mb-1 hover:text-surface-700 transition-colors"
+               className="min-h-6 w-full flex items-center justify-between text-xs font-bold uppercase tracking-wider text-surface-500 mb-1 hover:text-surface-700 transition-colors"
              >
                <span className="flex items-center gap-2">
                  <MapPin className="h-3.5 w-3.5" />
@@ -979,7 +994,7 @@ export const LayerPanel = React.memo<LayerPanelProps>(({
              </button>
              {!collapsedSections.municipalityFilter && (
                <div id="layer-panel-section-municipality-filter" className="mt-2 animate-fadeIn">
-                 <p className="text-[10px] text-surface-600 dark:text-surface-400 mb-2 leading-tight px-1 font-medium">
+                 <p className="text-[10px] text-fg-secondary mb-2 leading-tight px-1 font-medium">
                    Isolate features by municipality boundary.
                  </p>
                  <MunicipalitySelector />
@@ -996,7 +1011,7 @@ export const LayerPanel = React.memo<LayerPanelProps>(({
                onClick={() => toggleSection('basemaps')}
                aria-expanded={!collapsedSections.basemaps}
                aria-controls="layer-panel-section-basemaps"
-               className="w-full flex items-center justify-between text-xs font-bold uppercase tracking-wider text-surface-500 mb-1 hover:text-surface-700 transition-colors"
+               className="min-h-6 w-full flex items-center justify-between text-xs font-bold uppercase tracking-wider text-surface-500 mb-1 hover:text-surface-700 transition-colors"
              >
                <span className="flex items-center gap-2">
                  <LayoutTemplate className="h-3.5 w-3.5" />
@@ -1006,7 +1021,7 @@ export const LayerPanel = React.memo<LayerPanelProps>(({
              </button>
              {!collapsedSections.basemaps && (
                <div id="layer-panel-section-basemaps" className="mt-3 space-y-4 animate-fadeIn">
-                 <p className="text-[10px] text-surface-600 dark:text-surface-400 mb-2 leading-tight px-1 font-medium">
+                 <p className="text-[10px] text-fg-secondary mb-2 leading-tight px-1 font-medium">
                    Base contextual map style.
                  </p>
                  <div className="grid grid-cols-2 lg:grid-cols-4 gap-2">
@@ -1032,7 +1047,7 @@ export const LayerPanel = React.memo<LayerPanelProps>(({
                    >
                      <div className="aspect-video flex items-center justify-center relative bg-state-success-bg">
                        <div className="absolute inset-0 bg-[url('https://www.transparenttextures.com/patterns/clean-textile.png')] opacity-30"></div>
-                       <LayoutTemplate className="h-4 w-4 text-state-success relative z-10" />
+                       <LayoutTemplate className="h-4 w-4 text-state-success relative z-status" />
                      </div>
                      <div className="absolute inset-x-0 bottom-0 bg-surface-50/90 text-surface-900 text-[10px] font-medium py-1 px-1 border-t border-surface-200">
                        Terrain
@@ -1047,7 +1062,7 @@ export const LayerPanel = React.memo<LayerPanelProps>(({
                    >
                      <div className="aspect-video bg-surface-800 flex items-center justify-center relative">
                        <div className="absolute inset-0 bg-[url('https://www.transparenttextures.com/patterns/stardust.png')] opacity-30"></div>
-                       <Eye className="h-4 w-4 text-surface-300 relative z-10" />
+                       <Eye className="h-4 w-4 text-surface-300 relative z-status" />
                      </div>
                      <div className="absolute inset-x-0 bottom-0 bg-surface-900/90 text-surface-100 text-[10px] font-medium py-1 px-1 border-t border-surface-700">                       Hybrid
                      </div>
@@ -1061,7 +1076,7 @@ export const LayerPanel = React.memo<LayerPanelProps>(({
                    >
                      <div className="aspect-video bg-surface-900 flex items-center justify-center relative">
                        <div className="absolute inset-0 bg-[url('https://www.transparenttextures.com/patterns/stardust.png')] opacity-40"></div>
-                       <EyeOff className="h-4 w-4 text-surface-400 relative z-10" />
+                       <EyeOff className="h-4 w-4 text-surface-400 relative z-status" />
                      </div>
                      <div className="absolute inset-x-0 bottom-0 bg-surface-900/90 text-surface-100 text-[10px] font-medium py-1 px-1 border-t border-surface-700">
                        Satellite
@@ -1104,7 +1119,7 @@ export const LayerPanel = React.memo<LayerPanelProps>(({
                              onClick={() => setMapTheme(t.id)}
                              aria-pressed={mapTheme === t.id}
                              className={cn(
-                                "flex-1 py-1 px-2 text-[10px] font-bold rounded-md transition-all border",
+                                "min-h-6 flex-1 py-1 px-2 text-[10px] font-bold rounded-md transition-all border",
                                 mapTheme === t.id ? "bg-surface-800 text-surface-100 border-surface-800 shadow-sm" : "bg-surface-50 text-surface-600 border-surface-200 hover:bg-surface-100"
                              )}
                           >
@@ -1193,7 +1208,7 @@ export const LayerPanel = React.memo<LayerPanelProps>(({
 
         {/* Private Data Import Section (Tenant Only) */}
         {profile?.tenantId && (
-          <section className="bg-primary-500/10 -mx-4 px-4 py-4 border-y border-primary-500/20">
+          <section className="bg-primary-500/10 -mx-2.5 px-2.5 py-4 border-y border-primary-500/20">
             <div className="flex items-center justify-between mb-3">
               <h3 className="text-[10px] font-bold uppercase tracking-widest text-primary-700 dark:text-primary-300 flex items-center gap-2 font-mono">
                 <FileStack className="h-3.5 w-3.5" />
