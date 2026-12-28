@@ -867,4 +867,50 @@ describe('SingleFlightProxyCoordinator & /api/proxy handlers', () => {
       assert.equal(isPrivateIpAddress(ip, family), false, `expected public: ${ip}`);
     }
   });
+
+  test('reconstructs canonical allowlisted URL and rejects encoded path separators or malformed encoding', async () => {
+    const fetchedUrls: string[] = [];
+    const handlers = createProxyHandlers({
+      allowedDomains: TEST_ALLOWED_DOMAINS,
+      lookup: makePublicLookup(),
+      fetchImpl: async (url) => {
+        fetchedUrls.push(url);
+        return makeMockResponse('{"ok":true}');
+      },
+    });
+
+    await withTestServer(
+      (app) => {
+        app.get('/api/proxy', handlers.preLimiterMiddleware, handlers.proxyHandler);
+      },
+      async (baseUrl) => {
+        const forbiddenUrls = [
+          'https://services6.arcgis.com/foo%2fbar',
+          'https://services6.arcgis.com/foo%5cbar',
+        ];
+        for (const badUrl of forbiddenUrls) {
+          const res = await fetch(`${baseUrl}/api/proxy?url=${encodeURIComponent(badUrl)}`);
+          assert.equal(res.status, 403, `expected 403 for ${badUrl}`);
+        }
+
+        const malformedRes = await fetch(
+          `${baseUrl}/api/proxy?url=${encodeURIComponent('https://services6.arcgis.com/%E0%A4%A')}`
+        );
+        assert.equal(malformedRes.status, 200);
+        const malformedBody = (await malformedRes.json()) as { fallback: boolean; error: string };
+        assert.equal(malformedBody.fallback, true);
+        assert.equal(fetchedUrls.length, 0);
+
+        const validRes = await fetch(
+          `${baseUrl}/api/proxy?url=${encodeURIComponent(
+            'https://services6.arcgis.com/Cape%20Town/FeatureServer/0/query?where=1%3D1&f=json#frag'
+          )}`
+        );
+        assert.equal(validRes.status, 200);
+        assert.deepEqual(fetchedUrls, [
+          'https://services6.arcgis.com/Cape%20Town/FeatureServer/0/query?where=1%3D1&f=json',
+        ]);
+      }
+    );
+  });
 });

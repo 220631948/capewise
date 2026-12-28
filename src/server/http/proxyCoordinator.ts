@@ -28,7 +28,8 @@
  *     Content-Disposition: attachment headers on non-JSON responses.
  *   - 2026-12-28: Hardened SSRF guards — restricted ports to 443, enforced GET/POST
  *     method allowlist (HTTP 405), checked all DNS lookup records ({ all: true,
- *     verbatim: true }), passed canonical parsedUrl.toString() to fetchImpl, and
+ *     verbatim: true }), reconstructed canonical upstream URLs from the allowlisted
+ *     host + segment-encoded path (rejecting encoded traversal) + query string, and
  *     expanded isPrivateIpAddress using node:net IP parsing with fail-closed checks.
  * ============================================================
  */
@@ -181,7 +182,7 @@ export class ProxyLruCache {
 }
 
 export type ProxyUrlValidationResult =
-  | { ok: true; parsedUrl: URL }
+  | { ok: true; parsedUrl: URL; canonicalHost: string; canonicalUrl: string }
   | { ok: false; status: 400 | 403; error: string; invalidSyntax?: boolean };
 
 export function validateProxyTargetUrl(
@@ -212,7 +213,15 @@ export function validateProxyTargetUrl(
     };
   }
 
-  if (!allowedDomains.has(parsedUrl.hostname)) {
+  let canonicalHost: string | undefined;
+  for (const domain of allowedDomains) {
+    if (domain === parsedUrl.hostname) {
+      canonicalHost = domain;
+      break;
+    }
+  }
+
+  if (!canonicalHost) {
     return {
       ok: false,
       status: 403,
@@ -236,7 +245,42 @@ export function validateProxyTargetUrl(
     };
   }
 
-  return { ok: true, parsedUrl };
+  const rawSegments = parsedUrl.pathname.split('/');
+  const encodedSegments: string[] = [];
+  for (let i = 1; i < rawSegments.length; i++) {
+    const segment = rawSegments[i];
+    if (segment === '') {
+      if (i === rawSegments.length - 1) {
+        encodedSegments.push('');
+      }
+      continue;
+    }
+    let decoded: string;
+    try {
+      decoded = decodeURIComponent(segment);
+    } catch {
+      return {
+        ok: false,
+        status: 400,
+        error: 'Invalid URL',
+        invalidSyntax: true,
+      };
+    }
+    if (decoded === '.' || decoded === '..' || decoded.includes('/') || decoded.includes('\\')) {
+      return {
+        ok: false,
+        status: 403,
+        error: 'Path traversal in proxied URL forbidden',
+      };
+    }
+    encodedSegments.push(encodeURIComponent(decoded));
+  }
+
+  const canonicalPath = `/${encodedSegments.join('/')}`;
+  const canonicalSearch = parsedUrl.search.length > 1 ? `?${parsedUrl.search.slice(1)}` : '';
+  const canonicalUrl = `https://${canonicalHost}${canonicalPath}${canonicalSearch}`;
+
+  return { ok: true, parsedUrl, canonicalHost, canonicalUrl };
 }
 
 function isPrivateIpv4Octets(a: number, b: number, _c: number, _d: number): boolean {
@@ -806,29 +850,28 @@ export function createProxyHandlers(options: CreateProxyHandlersOptions): ProxyH
 
   const executeUpstreamFetch = async (
     url: string,
-    parsedUrl: URL,
+    canonicalHost: string,
+    canonicalUrl: string,
     method: string,
     req: Request,
     upstreamSignal: AbortSignal
   ): Promise<ProxyFetchOutcome> => {
     try {
-      const rawRecords = await lookup(parsedUrl.hostname, { all: true, verbatim: true });
+      const rawRecords = await lookup(canonicalHost, { all: true, verbatim: true });
       if (upstreamSignal.aborted) return { kind: 'aborted' };
 
       const records = Array.isArray(rawRecords) ? rawRecords : rawRecords ? [rawRecords] : [];
       if (records.length === 0) {
-        console.warn(
-          `[PROXY] Blocked destination with empty DNS response: ${parsedUrl.hostname}`
-        );
-        return { kind: 'private_ip', hostname: parsedUrl.hostname, ip: '' };
+        console.warn(`[PROXY] Blocked destination with empty DNS response: ${canonicalHost}`);
+        return { kind: 'private_ip', hostname: canonicalHost, ip: '' };
       }
 
       for (const record of records) {
         if (isPrivateIpAddress(record.address, record.family)) {
           console.warn(
-            `[PROXY] Blocked private IP destination: ${parsedUrl.hostname} -> ${record.address}`
+            `[PROXY] Blocked private IP destination: ${canonicalHost} -> ${record.address}`
           );
-          return { kind: 'private_ip', hostname: parsedUrl.hostname, ip: record.address };
+          return { kind: 'private_ip', hostname: canonicalHost, ip: record.address };
         }
       }
 
@@ -889,7 +932,7 @@ export function createProxyHandlers(options: CreateProxyHandlersOptions): ProxyH
         const timeout = setTimeout(abortAttempt, attemptTimeoutMs);
         upstreamSignal.addEventListener('abort', abortAttempt, { once: true });
         try {
-          response = await fetchImpl(parsedUrl.toString(), {
+          response = await fetchImpl(canonicalUrl, {
             ...fetchOptions,
             signal: attemptAbort.signal,
           });
@@ -1024,7 +1067,8 @@ export function createProxyHandlers(options: CreateProxyHandlersOptions): ProxyH
 
   interface ProxyLocals {
     proxyLeaderTicket?: LeaderTicket<ProxyFetchOutcome>;
-    proxyParsedUrl?: URL;
+    proxyCanonicalHost?: string;
+    proxyCanonicalUrl?: string;
     proxyUrl?: string;
     proxyClientAbort?: AbortController;
   }
@@ -1075,7 +1119,8 @@ export function createProxyHandlers(options: CreateProxyHandlersOptions): ProxyH
     // proxyLimiter terminates the response (e.g. HTTP 429) before start().
     const locals = res.locals as ProxyLocals;
     locals.proxyLeaderTicket = reservation.ticket;
-    locals.proxyParsedUrl = validation.parsedUrl;
+    locals.proxyCanonicalHost = validation.canonicalHost;
+    locals.proxyCanonicalUrl = validation.canonicalUrl;
     locals.proxyUrl = url;
     locals.proxyClientAbort = clientAbort;
 
@@ -1111,8 +1156,9 @@ export function createProxyHandlers(options: CreateProxyHandlersOptions): ProxyH
 
     const clientAbort = locals.proxyClientAbort ?? attachClientAbort(res);
 
-    let parsedUrl = locals.proxyParsedUrl;
-    if (!parsedUrl) {
+    let canonicalHost = locals.proxyCanonicalHost;
+    let canonicalUrl = locals.proxyCanonicalUrl;
+    if (!canonicalHost || !canonicalUrl) {
       const validation = validateProxyTargetUrl(url, allowedDomains);
       if (validation.ok === false) {
         if (validation.invalidSyntax) {
@@ -1130,7 +1176,8 @@ export function createProxyHandlers(options: CreateProxyHandlersOptions): ProxyH
         res.status(validation.status).json({ error: validation.error });
         return;
       }
-      parsedUrl = validation.parsedUrl;
+      canonicalHost = validation.canonicalHost;
+      canonicalUrl = validation.canonicalUrl;
     }
 
     if (req.method === 'GET') {
@@ -1153,7 +1200,7 @@ export function createProxyHandlers(options: CreateProxyHandlersOptions): ProxyH
       }
 
       const outcome = await ticket.start((upstreamSignal) =>
-        executeUpstreamFetch(url, parsedUrl, 'GET', req, upstreamSignal)
+        executeUpstreamFetch(url, canonicalHost, canonicalUrl, 'GET', req, upstreamSignal)
       );
       sendProxyOutcome(req, res, url, outcome, clientAbort.signal);
       return;
@@ -1162,7 +1209,8 @@ export function createProxyHandlers(options: CreateProxyHandlersOptions): ProxyH
     // Non-GET (e.g. POST): never cached or coalesced.
     const outcome = await executeUpstreamFetch(
       url,
-      parsedUrl,
+      canonicalHost,
+      canonicalUrl,
       req.method,
       req,
       clientAbort.signal
