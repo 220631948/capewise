@@ -328,7 +328,7 @@ export const RatesServicesScorecard: React.FC<RatesServicesScorecardProps> = ({
               key={yr}
               onClick={() => setSelectedYear(yr)}
               className={cn(
-                "flex-1 sm:flex-initial px-2.5 py-0.5 text-[9px] font-bold uppercase tracking-wider rounded transition-all cursor-pointer",
+                "min-h-6 flex-1 sm:flex-initial px-2.5 py-0.5 text-[9px] font-bold uppercase tracking-wider rounded transition-all cursor-pointer",
                 selectedYear === yr
                   ? "bg-primary-500 text-surface-900 font-bold shadow-sm"
                   : "text-surface-400 hover:text-surface-200 hover:bg-surface-800/40"
@@ -357,7 +357,7 @@ export const RatesServicesScorecard: React.FC<RatesServicesScorecardProps> = ({
                 <Icon className={cn("w-4 h-4 shrink-0", item.color)} />
               </div>
               
-              <div className="mt-5 space-y-1 select-none">
+              <div className="mt-5 space-y-1">
                 <span className="text-xl md:text-2xl font-mono font-black tracking-tight text-surface-100 block">
                   {formatZar(item.value, pendingPdfOptions)}
                   {item.value !== null && (
@@ -375,7 +375,7 @@ export const RatesServicesScorecard: React.FC<RatesServicesScorecardProps> = ({
 
       {/* Aggregate valuation band summary matrix info card */}
       <div className="bg-surface-900/80 border border-surface-800 rounded-2xl p-4 flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-4">
-        <div className="space-y-1.5 flex-1 select-none">
+        <div className="space-y-1.5 flex-1">
           <div className="flex items-center gap-2 flex-wrap">
             <span className="text-xs font-bold text-surface-100 flex items-center gap-1.5">
               <Receipt className="w-4 h-4 text-primary-400" />
@@ -437,7 +437,7 @@ export const RatesServicesScorecard: React.FC<RatesServicesScorecardProps> = ({
       </div>
 
       {/* South Africa POPIA Privacy Shield */}
-      <div className="p-3 bg-surface-900/30 border border-surface-900 rounded-xl flex items-start gap-2.5 text-[9px] text-surface-500 leading-normal select-none">
+      <div className="p-3 bg-surface-900/30 border border-surface-900 rounded-xl flex items-start gap-2.5 text-[9px] text-surface-500 leading-normal">
         <ShieldAlert className="w-4 h-4 text-surface-600 shrink-0 mt-0.5" />
         <p className="text-justify leading-relaxed">
           <strong>POPIA Safeguard & Disclaimer:</strong> Personal ownership structures are fully scrubbed in alignment with Section 18 of the South African Protection of Personal Information Act. Rates estimates are strictly advisory, computed on typical municipal tariff schedules for standard utility footprints in CCT. Consumption variables may affect billing.

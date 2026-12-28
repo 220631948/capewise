@@ -380,7 +380,7 @@ export const ValuationTab: React.FC<DrawerTabComponentProps> = ({
               id="cma-radius-km"
               value={compRadiusKm}
               onChange={(e) => setCompRadiusKm(Number(e.target.value))}
-              className="w-full min-w-0 text-xs tabular-nums font-mono bg-muted border border-border-default rounded-lg px-2.5 py-1.5 min-h-[44px] text-fg-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer"
+              className="w-full min-w-0 text-xs tabular-nums font-mono bg-muted border border-border-control rounded-lg px-2.5 py-1.5 min-h-[44px] text-fg-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer"
             >
               <option value={0.5}>0.5 km</option>
               <option value={1.0}>1.0 km</option>
@@ -395,7 +395,7 @@ export const ValuationTab: React.FC<DrawerTabComponentProps> = ({
               id="cma-zoning-match"
               value={compZoningMatchOnly ? 'exact' : 'any'}
               onChange={(e) => setCompZoningMatchOnly(e.target.value === 'exact')}
-              className="w-full min-w-0 text-xs font-sans bg-muted border border-border-default rounded-lg px-2.5 py-1.5 min-h-[44px] text-fg-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer"
+              className="w-full min-w-0 text-xs font-sans bg-muted border border-border-control rounded-lg px-2.5 py-1.5 min-h-[44px] text-fg-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer"
             >
               <option value="any">Any Zoning</option>
               <option value="exact">Exact Zoning</option>
@@ -416,7 +416,7 @@ export const ValuationTab: React.FC<DrawerTabComponentProps> = ({
               }
               aria-describedby={!hasVerifiedTransferDates ? 'cma-date-window-hint' : undefined}
               className={cn(
-                'w-full min-w-0 text-xs tabular-nums font-mono bg-muted border border-border-default rounded-lg px-2.5 py-1.5 min-h-[44px] text-fg-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
+                'w-full min-w-0 text-xs tabular-nums font-mono bg-muted border border-border-control rounded-lg px-2.5 py-1.5 min-h-[44px] text-fg-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
                 hasVerifiedTransferDates ? 'cursor-pointer' : 'opacity-60 cursor-not-allowed'
               )}
             >

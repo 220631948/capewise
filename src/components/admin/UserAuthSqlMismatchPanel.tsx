@@ -350,7 +350,7 @@ export const UserAuthSqlMismatchPanel: React.FC<UserAuthSqlMismatchPanelProps> =
           <div className="flex items-center gap-2 pt-1">
             <button
               onClick={handleFixMismatches}
-              className="inline-flex items-center gap-1.5 px-3 py-1 bg-state-warning-bg border border-state-warning-border hover:bg-state-warning/20 text-state-warning text-xs font-bold rounded cursor-pointer transition-colors"
+              className="inline-flex items-center gap-1.5 px-3 py-1 bg-state-warning-solid hover:opacity-90 text-state-warning-on-solid text-xs font-bold rounded cursor-pointer transition-opacity"
             >
               <Wrench className="w-3.5 h-3.5" />
               <span>Auto-Fix 'usr-3' Mapping Now</span>
@@ -375,7 +375,7 @@ export const UserAuthSqlMismatchPanel: React.FC<UserAuthSqlMismatchPanelProps> =
               placeholder="Filter mismatches by UID, email, or issue..."
               value={filter}
               onChange={e => setFilter(e.target.value)}
-              className="px-2.5 py-1 text-xs bg-elevated border border-border-default rounded outline-none focus:border-primary-500 text-surface-900 dark:text-white w-64"
+              className="px-2.5 py-1 text-xs bg-elevated border border-border-control rounded outline-none focus:border-primary-500 text-surface-900 dark:text-white w-64"
             />
           </div>
 
