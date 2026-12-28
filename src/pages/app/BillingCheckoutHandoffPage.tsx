@@ -31,6 +31,7 @@
  * DEPENDENCIES:
  *   - react, react-router (Link, useNavigate, useSearchParams)
  *   - lucide-react
+ *   - @/hooks/useRouteMeta (useRouteMeta)
  *   - @/contexts/AuthContext (useOptionalAuth)
  *   - @/lib/firebase (auth)
  *   - @/lib/roles (canManageBilling)
@@ -44,6 +45,7 @@
  *   Output: Explicit PayFast redirect, in-place plan change, or skip to /app/map
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Added useRouteMeta({ title: 'Billing Checkout — CapeWise GIS' }) for WCAG 2.2 SC 2.4.2 coverage.
  *   - 2026-12-28: Initial implementation for dedicated post-auth checkout handoff.
  *
  * AI AGENT NOTES:
@@ -68,6 +70,7 @@ import {
   ShieldAlert,
   Users,
 } from 'lucide-react';
+import { useRouteMeta } from '@/hooks/useRouteMeta';
 import { useOptionalAuth } from '@/contexts/AuthContext';
 import { auth } from '@/lib/firebase';
 import { canManageBilling } from '@/lib/roles';
@@ -119,6 +122,8 @@ export const BillingCheckoutHandoffPage: React.FC<BillingCheckoutHandoffPageProp
   getIdTokenOverride,
   redirectToCheckoutOverride,
 }) => {
+  useRouteMeta({ title: 'Billing Checkout — CapeWise GIS' });
+
   const authContext = useOptionalAuth();
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
