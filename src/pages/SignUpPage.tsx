@@ -35,6 +35,9 @@
  *      src/contexts/AuthContext.tsx relies on exactly that state)
  *
  * CHANGE NOTES:
+ *   - 2026-12-27: Removed eager provisionPersonalWorkspace calls and
+ *     deferPersonalWorkspaceProvisioning branching; personal workspace
+ *     provisioning now happens lazily on /app/* entry.
  *   - 2026-10-07 WCAG: three contrast-probe fixes on the dark sign-up card —
  *     "Identity Sync" badge `text-surface-500`→`text-surface-400` (3.82:1),
  *     Verified Endpoints `text-surface-600`→`text-surface-400` (2.46:1), and
@@ -53,7 +56,7 @@
  *   - Tenant context is required before provisioning user documents
  * ============================================================
  */
-import React, { useState, useEffect, useRef, useCallback } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { Card, CardContent, CardFooter } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
@@ -64,10 +67,7 @@ import { motion } from 'motion/react';
 import { WebGLBackground } from '@/components/ui/WebGLBackground';
 import { ShieldCheck, UserPlus, Eye, EyeOff } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import {
-  isInviteJoinReturnDestination,
-  resolveInternalReturnDestination,
-} from '@/utils/returnPath';
+import { resolveInternalReturnDestination } from '@/utils/returnPath';
 import { AUTH_COPY } from '@/utils/displayCopy';
 
 import { useRouteMeta } from '@/hooks/useRouteMeta';
@@ -77,16 +77,13 @@ export const SignUpPage = () => {
     description:
       'Create a CapeWise analyst account for evidence-led property valuation, zoning and spatial buffer work in the City of Cape Town.',
   });
-  const { signUpWithEmail, signInWithGoogle, provisionPersonalWorkspace, user, isProvisioningWorkspace } = useAuth();
+  const { signUpWithEmail, signInWithGoogle, user, isProvisioningWorkspace } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
   const [error, setError] = useState('');
   const [errorField, setErrorField] = useState<'email' | 'confirmPassword' | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [isGoogleLoading, setIsGoogleLoading] = useState(false);
-  const [isProvisioning, setIsProvisioning] = useState(false);
-  const [provisioningFailed, setProvisioningFailed] = useState(false);
-  const isProvisioningRef = useRef(false);
   const [isLowGPU, setIsLowGPU] = useState(false);
   
   useEffect(() => {
@@ -109,13 +106,12 @@ export const SignUpPage = () => {
     () => resolveInternalReturnDestination(location.state?.from),
     [location.state],
   );
-  const isInviteClaimFlow = isInviteJoinReturnDestination(location.state?.from);
 
   useEffect(() => {
-    if (user && !isProvisioningWorkspace && !isProvisioningRef.current && !isProvisioning && !provisioningFailed) {
+    if (user && !isProvisioningWorkspace) {
       navigate(resolveTargetDestination(), { replace: true });
     }
-  }, [user, isProvisioningWorkspace, isProvisioning, provisioningFailed, navigate, resolveTargetDestination]);
+  }, [user, isProvisioningWorkspace, navigate, resolveTargetDestination]);
 
   const getAuthErrorMessage = (error: unknown) => {
     const code = getAuthErrorCode(error);
@@ -135,30 +131,6 @@ export const SignUpPage = () => {
     }
   };
 
-  const handleRetryWorkspaceProvisioning = async () => {
-    const currentUser = auth.currentUser || user;
-    if (!currentUser) return;
-    try {
-      setError('');
-      setProvisioningFailed(false);
-      isProvisioningRef.current = true;
-      setIsProvisioning(true);
-      if (!provisionPersonalWorkspace) {
-        throw new Error('Workspace provisioning is unavailable.');
-      }
-      await provisionPersonalWorkspace(currentUser);
-      isProvisioningRef.current = false;
-      setIsProvisioning(false);
-      navigate(resolveTargetDestination(), { replace: true });
-    } catch (err: unknown) {
-      console.error(err);
-      isProvisioningRef.current = false;
-      setIsProvisioning(false);
-      setProvisioningFailed(true);
-      setError(getAuthErrorMessage(err));
-    }
-  };
-
   const handleEmailSignUp = async (e: React.SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (password !== confirmPassword) {
@@ -171,32 +143,18 @@ export const SignUpPage = () => {
     try {
       setError('');
       setErrorField(null);
-      setProvisioningFailed(false);
-      isProvisioningRef.current = true;
       setIsLoading(true);
-      setIsProvisioning(true);
-      await signUpWithEmail(email, password, {
-        deferPersonalWorkspaceProvisioning: isInviteClaimFlow,
-      });
+      await signUpWithEmail(email, password);
       const activeUser = auth.currentUser;
       if (!activeUser) {
         throw new Error('Account created, but session could not be verified.');
       }
-      if (!isInviteClaimFlow) {
-        await provisionPersonalWorkspace(activeUser);
-      }
-      isProvisioningRef.current = false;
-      setIsProvisioning(false);
       setIsLoading(false);
       navigate(resolveTargetDestination(), { replace: true });
     } catch (err: unknown) {
       console.error(err);
-      isProvisioningRef.current = false;
-      setIsProvisioning(false);
       setIsLoading(false);
-      if (auth.currentUser) {
-        setProvisioningFailed(true);
-      } else {
+      if (!auth.currentUser) {
         setErrorField('email');
         document.getElementById('email')?.focus();
       }
@@ -207,33 +165,18 @@ export const SignUpPage = () => {
   const handleGoogleSignUp = async () => {
     setError('');
     setErrorField(null);
-    setProvisioningFailed(false);
-    isProvisioningRef.current = true;
     setIsGoogleLoading(true);
-    setIsProvisioning(true);
     try {
-      const signedInUser = await signInWithGoogle({
-        deferPersonalWorkspaceProvisioning: isInviteClaimFlow,
-      });
+      const signedInUser = await signInWithGoogle();
       const activeUser = signedInUser || auth.currentUser;
       if (!activeUser) {
         throw new Error('Google sign-up completed, but session could not be verified.');
       }
-      if (!isInviteClaimFlow) {
-        await provisionPersonalWorkspace(activeUser);
-      }
-      isProvisioningRef.current = false;
-      setIsProvisioning(false);
       setIsGoogleLoading(false);
       navigate(resolveTargetDestination(), { replace: true });
     } catch (err: unknown) {
       console.error(err);
-      isProvisioningRef.current = false;
-      setIsProvisioning(false);
       setIsGoogleLoading(false);
-      if (auth.currentUser) {
-        setProvisioningFailed(true);
-      }
       setError(getAuthErrorMessage(err));
     }
   };
@@ -337,20 +280,9 @@ export const SignUpPage = () => {
                 </div>
                 {error && <div id="signup-error" role="alert" aria-live="assertive" className="text-[11px] font-bold text-state-error mt-2 flex items-center gap-2 bg-state-error/10 p-3 rounded-xl border border-state-error/20 uppercase tracking-wider font-mono"><ShieldCheck aria-hidden="true" className="h-4 w-4 shrink-0" /><span>{error}</span></div>}
               </div>
-              {provisioningFailed && (auth.currentUser || user) ? (
-                <Button
-                  type="button"
-                  onClick={handleRetryWorkspaceProvisioning}
-                  className="w-full min-h-[60px] font-bold text-base rounded-2xl shadow-lg shadow-primary-600/20 transition-all active:scale-[0.98] border-0"
-                  disabled={isProvisioning}
-                >
-                  {isProvisioning ? 'Setting up workspace...' : 'Retry Workspace Setup'}
-                </Button>
-              ) : (
-                <Button type="submit" className="w-full min-h-[60px] font-bold text-base rounded-2xl shadow-lg shadow-primary-600/20 transition-all active:scale-[0.98] border-0" disabled={isLoading || isGoogleLoading || isProvisioning}>
-                  {isProvisioning ? 'Setting up workspace...' : isLoading ? AUTH_COPY.signUpBusy : AUTH_COPY.signUpAction}
-                </Button>
-              )}
+              <Button type="submit" className="w-full min-h-[60px] font-bold text-base rounded-2xl shadow-lg shadow-primary-600/20 transition-all active:scale-[0.98] border-0" disabled={isLoading || isGoogleLoading}>
+                {isLoading ? AUTH_COPY.signUpBusy : AUTH_COPY.signUpAction}
+              </Button>
             </form>
 
             <div className="relative">

@@ -41,6 +41,11 @@
  *     JSON provisioning result with tenantId and customToken when minted.
  *
  * CHANGE NOTES:
+ *   - 2026-12-27: Added createRegisterTenantHandler and archiveEmptyLegacyPersonalTenants
+ *     so POST /api/register-tenant archives any empty legacy personal_{uid} or
+ *     tenant_personal_{uid} tenant owned by the caller before assigning organization
+ *     claims (preserving super_admin claims if present), and skipped archived personal
+ *     tenants in createAutoProvisionWorkspaceHandler.
  *   - 2026-12-21: Unified personal workspace provisioning handlers across
  *     POST /api/provision-personal-workspace and POST /api/workspace/auto-provision.
  *   - 2026-12-24: Preserve existing tenant roles (defaulting to standard_user when
@@ -62,6 +67,241 @@ import { sendSafeError } from '../http/sendSafeError.ts';
 export interface WorkspaceProvisioningDependencies {
   getDb: () => any;
   getAdminAuth: () => Auth | null;
+  getAdminApp?: () => unknown;
+}
+
+function isEmptyLegacyPersonalTenantOwnedByCaller(
+  uid: string,
+  candidateTenantId: string,
+  tenantData: Record<string, unknown> | null | undefined,
+): boolean {
+  if (!tenantData || typeof tenantData !== 'object') return false;
+  if (
+    candidateTenantId !== `personal_${uid}` &&
+    candidateTenantId !== `tenant_personal_${uid}`
+  ) {
+    return false;
+  }
+  if (tenantData.status === 'archived') return false;
+
+  const isPersonal =
+    tenantData.workspaceType === 'personal' || tenantData.type === 'personal';
+  if (!isPersonal) return false;
+
+  const hasMatchingOwner =
+    tenantData.ownerId === uid || tenantData.ownerUid === uid;
+  if (!hasMatchingOwner) return false;
+
+  if (typeof tenantData.ownerId === 'string' && tenantData.ownerId !== uid) {
+    return false;
+  }
+  if (typeof tenantData.ownerUid === 'string' && tenantData.ownerUid !== uid) {
+    return false;
+  }
+  if (typeof tenantData.currentUsers === 'number' && tenantData.currentUsers > 1) {
+    return false;
+  }
+  if (typeof tenantData.maxUsers === 'number' && tenantData.maxUsers > 1) {
+    return false;
+  }
+  return true;
+}
+
+/**
+ * Archives any empty legacy `personal_<uid>` or `tenant_personal_<uid>` tenant
+ * owned by `uid` when the caller registers a new organization tenant.
+ * Returns the list of archived personal tenant IDs.
+ */
+export async function archiveEmptyLegacyPersonalTenants(
+  db: {
+    collection: (name: string) => {
+      doc: (id: string) => {
+        get: () => Promise<{ exists?: boolean; data: () => Record<string, unknown> | undefined }>;
+        set: (payload: Record<string, unknown>, opts?: { merge?: boolean }) => Promise<unknown>;
+      };
+      where?: (
+        field: string,
+        op: string,
+        value: string,
+      ) => {
+        get: () => Promise<{ docs?: Array<{ id?: string; data?: () => Record<string, unknown> }> }>;
+      };
+    };
+  },
+  uid: string,
+  replacementTenantId: string,
+  nowIso: string = new Date().toISOString(),
+): Promise<string[]> {
+  const candidates = [`personal_${uid}`, `tenant_personal_${uid}`];
+  const archived: string[] = [];
+
+  for (const candidateId of candidates) {
+    const tenantRef = db.collection('tenants').doc(candidateId);
+    const snap = await tenantRef.get().catch(() => null);
+    if (!snap?.exists) continue;
+    const data = snap.data() as Record<string, unknown> | undefined;
+    if (!isEmptyLegacyPersonalTenantOwnedByCaller(uid, candidateId, data)) {
+      continue;
+    }
+
+    // If Firestore query support is available, confirm no other user belongs to this tenant.
+    const usersCollection = db.collection('users');
+    if (usersCollection && typeof usersCollection.where === 'function') {
+      try {
+        const membersSnap = await usersCollection.where('tenantId', '==', candidateId).get();
+        const otherMembers = (membersSnap?.docs || []).filter(
+          (docSnap: { id?: string; data?: () => Record<string, unknown> }) => {
+            const memberUid = docSnap.id || docSnap.data?.()?.uid;
+            return memberUid && memberUid !== uid;
+          },
+        );
+        if (otherMembers.length > 0) {
+          continue;
+        }
+      } catch {
+        // Proceed when query mock/index is unavailable; ownership and seat count already verified.
+      }
+    }
+
+    await tenantRef.set(
+      {
+        status: 'archived',
+        archivedAt: nowIso,
+        archivedReason: 'upgraded_to_organization',
+        replacedByTenantId: replacementTenantId,
+        currentUsers: 0,
+        updatedAt: nowIso,
+      },
+      { merge: true },
+    );
+    archived.push(candidateId);
+  }
+
+  return archived;
+}
+
+/**
+ * POST /api/register-tenant — creates a new organization tenant for the
+ * authenticated caller, archives any empty legacy personal_{uid} /
+ * tenant_personal_{uid} tenant owned by the caller, assigns custom claims
+ * (preserving super_admin if already held), and returns a customToken.
+ */
+export function createRegisterTenantHandler(
+  deps: WorkspaceProvisioningDependencies,
+): RequestHandler {
+  return async (req, res) => {
+    const db = deps.getDb();
+    const adminAuth = deps.getAdminAuth();
+    const adminApp = deps.getAdminApp ? deps.getAdminApp() : adminAuth;
+    if (!adminApp || !adminAuth || !db) {
+      return res.status(500).json({ error: 'Firebase Admin not initialized' });
+    }
+
+    const { tenantName } = req.body || {};
+    if (!tenantName) {
+      return res.status(400).json({ error: 'Missing tenantName' });
+    }
+
+    try {
+      const { decodedToken } = (req as AuthedRequest).auth;
+      const uid = decodedToken.uid;
+      const email = decodedToken.email || '';
+
+      let existingClaims: Record<string, unknown> = {};
+      if (typeof adminAuth.getUser === 'function') {
+        try {
+          const authUser = await adminAuth.getUser(uid);
+          if (authUser?.customClaims && typeof authUser.customClaims === 'object') {
+            existingClaims = { ...authUser.customClaims };
+          }
+        } catch {
+          if (decodedToken.role) existingClaims.role = decodedToken.role;
+          if (decodedToken.tenantId) existingClaims.tenantId = decodedToken.tenantId;
+          if (decodedToken.superadmin) existingClaims.superadmin = decodedToken.superadmin;
+        }
+      }
+
+      const isSuperAdmin =
+        existingClaims.superadmin === true ||
+        decodedToken.superadmin === true ||
+        existingClaims.role === 'super_admin' ||
+        decodedToken.role === 'super_admin';
+
+      const resolvedRole = isSuperAdmin ? 'super_admin' : 'tenant_admin';
+      const tenantId = 'tenant_' + Math.random().toString(36).slice(2, 11);
+      const nowIso = new Date().toISOString();
+
+      // Archive any empty legacy personal_<uid> or tenant_personal_<uid> tenant owned by the caller
+      // before assigning the new organization claims.
+      const archivedPersonalTenantIds = await archiveEmptyLegacyPersonalTenants(
+        db,
+        uid,
+        tenantId,
+        nowIso,
+      );
+
+      // Create Tenant
+      await db.collection('tenants').doc(tenantId).set({
+        id: tenantId,
+        tenantId,
+        name: tenantName,
+        ownerId: uid,
+        workspaceType: 'organization',
+        maxUsers: 50,
+        currentUsers: 1,
+        status: 'active',
+        createdAt: nowIso,
+      });
+
+      // Set custom claims (never downgrade super_admin)
+      const claims: Record<string, unknown> = {
+        ...existingClaims,
+        role: resolvedRole,
+        tenantId,
+      };
+      if (isSuperAdmin) {
+        claims.superadmin = true;
+      }
+      await adminAuth.setCustomUserClaims(uid, claims);
+
+      // Save to Firestore (users + user_profiles)
+      const firestoreUser = {
+        uid,
+        email,
+        role: resolvedRole,
+        tenantId,
+        workspaceType: 'organization',
+        isSuperAdmin,
+      };
+
+      await Promise.all([
+        db.collection('users').doc(uid).set(firestoreUser, { merge: true }),
+        db.collection('user_profiles').doc(uid).set(
+          {
+            uid,
+            role: resolvedRole,
+            tenantId,
+            tenantName,
+            workspaceType: 'organization',
+            updatedAt: nowIso,
+          },
+          { merge: true },
+        ),
+      ]);
+
+      const customToken = await adminAuth.createCustomToken(uid, claims);
+
+      return res.json({
+        message: 'Tenant registered successfully',
+        tenantId,
+        customToken,
+        ...(archivedPersonalTenantIds.length > 0 ? { archivedPersonalTenantIds } : {}),
+      });
+    } catch (err: unknown) {
+      console.error('REGISTER_TENANT_ERROR', (err as Error)?.stack || err);
+      sendSafeError(res, err);
+    }
+  };
 }
 
 function nonEmptyString(value: unknown): string | null {
@@ -325,9 +565,9 @@ export function createAutoProvisionWorkspaceHandler(
           db.collection('tenants').doc(canonicalPersonalTenantId).get().catch(() => null),
           db.collection('tenants').doc(legacyPersonalTenantId).get().catch(() => null),
         ]);
-        if (canonicalTenantSnap?.exists) {
+        if (canonicalTenantSnap?.exists && canonicalTenantSnap.data()?.status !== 'archived') {
           existingPersonalTenantId = canonicalPersonalTenantId;
-        } else if (legacyTenantSnap?.exists) {
+        } else if (legacyTenantSnap?.exists && legacyTenantSnap.data()?.status !== 'archived') {
           existingPersonalTenantId = legacyPersonalTenantId;
         }
       }

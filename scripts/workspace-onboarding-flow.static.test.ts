@@ -87,14 +87,18 @@ test('Requirement 3 & 6: RegisterTenantPage preserves state={{ from: location }}
   assert.match(code, /location\.state/);
 });
 
-test('Requirement 5: AuthContext provisions personal workspace via /api/workspace/auto-provision and exchanges customToken', () => {
+test('Requirement 5: AuthContext provisions personal workspace via /api/provision-personal-workspace lazily on /app/* entry and exchanges customToken', () => {
   const authContextCode = readCode('src/contexts/AuthContext.tsx');
-  assert.ok(authContextCode.includes('/api/workspace/auto-provision'));
+  assert.ok(authContextCode.includes('/api/provision-personal-workspace'));
   assert.ok(authContextCode.includes('signInWithCustomToken'));
+  assert.ok(authContextCode.includes('sendEmailVerification'));
 
   const signUpCode = readCode('src/pages/SignUpPage.tsx');
   assert.ok(!signUpCode.includes('signInWithCustomToken'));
-  assert.ok(signUpCode.includes('provisionPersonalWorkspace'));
+  assert.ok(!signUpCode.includes('provisionPersonalWorkspace'));
+
+  const guardCode = readCode('src/components/TenantAuthGuard.tsx');
+  assert.ok(guardCode.includes('useLazyPersonalWorkspaceProvisioning'));
 });
 
 test('Requirement 6: TenantAuthGuard renders WorkspaceOnboardingModal inline while preserving sign-in redirect state', () => {

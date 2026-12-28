@@ -46,6 +46,11 @@
  *     AuthContext value; Zustand appStore auth sync; localStorage caches
  *
  * CHANGE NOTES:
+ *   - 2026-12-27: Removed eager personal workspace provisioning from signInWithGoogle
+ *     and signUpWithEmail so /join and /register-tenant flows remain tenantless until
+ *     invite redemption or org creation; dispatched non-blocking sendEmailVerification
+ *     in signUpWithEmail for unverified accounts; pointed provisionPersonalWorkspace
+ *     at idempotent POST /api/provision-personal-workspace with in-flight deduplication.
  *   - 2026-12-21: Removed the 30-second periodic token polling setInterval;
  *     claim refreshes are now driven by Firestore `user_profiles/{uid}`
  *     snapshots in ProfileProvider alongside onIdTokenChanged, RequireRole,
@@ -120,10 +125,6 @@ function writeCachedClaimsToStorage(tokenClaims: Record<string, any>): void {
   }
 }
 
-export interface AuthSignInOptions {
-  deferPersonalWorkspaceProvisioning?: boolean;
-}
-
 interface AuthContextType {
   user: User | null;
   claims: Record<string, any> | null;
@@ -131,8 +132,8 @@ interface AuthContextType {
   isProvisioningWorkspace?: boolean;
   isAuthReady: boolean;
   googleAccessToken: string | null;
-  signInWithGoogle: (options?: AuthSignInOptions) => Promise<User>;
-  signUpWithEmail: (email: string, pass: string, options?: AuthSignInOptions) => Promise<void>;
+  signInWithGoogle: () => Promise<User>;
+  signUpWithEmail: (email: string, pass: string) => Promise<void>;
   signInWithEmail: (email: string, pass: string) => Promise<void>;
   provisionPersonalWorkspace?: (firebaseUser?: User | null) => Promise<void>;
   logout: () => Promise<void>;
@@ -257,6 +258,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
   const [loading, setLoading] = useState(true);
   const [isProvisioningWorkspace, setIsProvisioningWorkspace] = useState(false);
   const provisioningDepthRef = React.useRef(0);
+  const inFlightProvisioningRef = React.useRef<{ uid: string; promise: Promise<void> } | null>(null);
   const [isAuthReady, setIsAuthReady] = useState(false);
   const isAuthReadyRef = React.useRef(false);
   isAuthReadyRef.current = isAuthReady;
@@ -652,66 +654,80 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
   }, []);
 
   const provisionPersonalWorkspace = useCallback(async (firebaseUser?: User | null) => {
-    beginWorkspaceProvisioning();
-    try {
-      const targetUser = firebaseUser ?? getLoadedFirebaseModule()?.auth.currentUser ?? userRef.current;
-      if (!targetUser) {
-        throw new Error('Authentication session could not be verified.');
-      }
+    const targetUser = firebaseUser ?? getLoadedFirebaseModule()?.auth.currentUser ?? userRef.current;
+    if (!targetUser) {
+      throw new Error('Authentication session could not be verified.');
+    }
 
-      const tokenResult = await targetUser.getIdTokenResult();
-      const existingClaims = tokenResult?.claims || {};
-      if (
-        existingClaims.tenantId ||
-        existingClaims.superadmin === true ||
-        existingClaims.role === 'super_admin'
-      ) {
-        return;
-      }
+    if (inFlightProvisioningRef.current && inFlightProvisioningRef.current.uid === targetUser.uid) {
+      return inFlightProvisioningRef.current.promise;
+    }
 
-      const idToken = await targetUser.getIdToken();
-      const response = await fetch('/api/workspace/auto-provision', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${idToken}`,
-        },
-      });
+    const runProvisioning = async () => {
+      beginWorkspaceProvisioning();
+      try {
+        const tokenResult = await targetUser.getIdTokenResult();
+        const existingClaims = tokenResult?.claims || {};
+        if (
+          existingClaims.tenantId ||
+          existingClaims.superadmin === true ||
+          existingClaims.role === 'super_admin'
+        ) {
+          return;
+        }
 
-      const data = await response.json().catch(() => ({}));
-      if (!response.ok) {
-        console.warn('[AuthContext] Personal workspace auto-provisioning returned status:', response.status);
-        throw new Error(data?.error || 'Failed to set up personal workspace.');
-      }
+        const idToken = await targetUser.getIdToken();
+        const response = await fetch('/api/provision-personal-workspace', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${idToken}`,
+          },
+        });
 
-      if (data?.customToken) {
-        const [{ auth }, { signInWithCustomToken }] = await Promise.all([
-          loadFirebaseModule(),
-          loadFirebaseAuth(),
-        ]);
-        await signInWithCustomToken(auth, data.customToken);
-        const refreshedUser = auth.currentUser || targetUser;
-        const refreshedResult = await refreshedUser.getIdTokenResult(true);
-        const refreshedClaims = refreshedResult?.claims || null;
-        if (refreshedClaims && (refreshedClaims.role || refreshedClaims.tenantId)) {
-          (refreshedUser as any).tenantId = refreshedClaims.tenantId || null;
-          (refreshedUser as any).role = refreshedClaims.role || null;
-          (refreshedUser as any).superadmin = refreshedClaims.superadmin || false;
-          writeCachedClaimsToStorage(refreshedClaims);
-          if (isMountedRef.current) {
-            claimsRef.current = refreshedClaims;
-            userRef.current = refreshedUser;
-            setClaims(refreshedClaims);
-            setUser(refreshedUser);
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) {
+          console.warn('[AuthContext] Personal workspace provisioning returned status:', response.status);
+          throw new Error(data?.error || 'Failed to set up personal workspace.');
+        }
+
+        if (data?.customToken) {
+          const [{ auth }, { signInWithCustomToken }] = await Promise.all([
+            loadFirebaseModule(),
+            loadFirebaseAuth(),
+          ]);
+          await signInWithCustomToken(auth, data.customToken);
+          const refreshedUser = auth.currentUser || targetUser;
+          const refreshedResult = await refreshedUser.getIdTokenResult(true);
+          const refreshedClaims = refreshedResult?.claims || null;
+          if (refreshedClaims && (refreshedClaims.role || refreshedClaims.tenantId)) {
+            (refreshedUser as any).tenantId = refreshedClaims.tenantId || null;
+            (refreshedUser as any).role = refreshedClaims.role || null;
+            (refreshedUser as any).superadmin = refreshedClaims.superadmin || false;
+            writeCachedClaimsToStorage(refreshedClaims);
+            if (isMountedRef.current) {
+              claimsRef.current = refreshedClaims;
+              userRef.current = refreshedUser;
+              setClaims(refreshedClaims);
+              setUser(refreshedUser);
+              useAppStore.getState().setAuth(refreshedUser, googleAccessTokenRef.current);
+            }
           }
         }
+      } catch (err) {
+        console.warn('[AuthContext] Personal workspace provisioning failed:', err);
+        throw err;
+      } finally {
+        if (inFlightProvisioningRef.current?.uid === targetUser.uid) {
+          inFlightProvisioningRef.current = null;
+        }
+        endWorkspaceProvisioning();
       }
-    } catch (err) {
-      console.warn('[AuthContext] Personal workspace auto-provisioning failed:', err);
-      throw err;
-    } finally {
-      endWorkspaceProvisioning();
-    }
+    };
+
+    const promise = runProvisioning();
+    inFlightProvisioningRef.current = { uid: targetUser.uid, promise };
+    return promise;
   }, [beginWorkspaceProvisioning, endWorkspaceProvisioning]);
 
   // Visibility-gated, cooldown-throttled claims refresh during an active session:
@@ -752,50 +768,40 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
 
     return controller.start();
   }, [user, isAuthReady]);
-  const shouldAutoProvision = true;
   const signInWithGoogle = useCallback(async () => {
-    setIsProvisioningWorkspace(true);
-    try {
-      await initializeAuthListener();
-      const { auth, signInWithGoogle: firebaseSignInWithGoogle, getCachedGoogleAccessToken } = await loadFirebaseModule();
-      const resultUser = await firebaseSignInWithGoogle();
-      setGoogleAccessToken(getCachedGoogleAccessToken());
-      if (resultUser && shouldAutoProvision) {
-        await provisionPersonalWorkspace(resultUser);
-      }
-      return auth.currentUser || resultUser;
-    } finally {
-      endWorkspaceProvisioning();
-    }
-  }, [initializeAuthListener, provisionPersonalWorkspace, endWorkspaceProvisioning, shouldAutoProvision]);
+    await initializeAuthListener();
+    const { auth, signInWithGoogle: firebaseSignInWithGoogle, getCachedGoogleAccessToken } = await loadFirebaseModule();
+    const resultUser = await firebaseSignInWithGoogle();
+    setGoogleAccessToken(getCachedGoogleAccessToken());
+    return auth.currentUser || resultUser;
+  }, [initializeAuthListener]);
 
-  const signUpWithEmail = useCallback(async (email: string, pass: string, options?: AuthSignInOptions) => {
-    const shouldAutoProvision = !options?.deferPersonalWorkspaceProvisioning;
-    if (shouldAutoProvision) {
-      setIsProvisioningWorkspace(true);
-    }
-    try {
-      await initializeAuthListener();
-      const [{ auth, ensureUserDocuments }, { createUserWithEmailAndPassword }] = await Promise.all([
-        loadFirebaseModule(),
-        loadFirebaseAuth(),
-      ]);
-      const result = await createUserWithEmailAndPassword(auth, email, pass);
-      if (result.user) {
-        justSignedUpUidRef.current = result.user.uid;
+  const signUpWithEmail = useCallback(async (email: string, pass: string) => {
+    await initializeAuthListener();
+    const [
+      { auth, ensureUserDocuments },
+      { createUserWithEmailAndPassword, sendEmailVerification },
+    ] = await Promise.all([
+      loadFirebaseModule(),
+      loadFirebaseAuth(),
+    ]);
+    const result = await createUserWithEmailAndPassword(auth, email, pass);
+    if (result.user) {
+      justSignedUpUidRef.current = result.user.uid;
+      try {
+        await ensureUserDocuments(result.user);
+      } catch (err) {
+        console.error('[AuthContext] User document sync failed on sign-up:', err);
+      }
+      if (!result.user.emailVerified) {
         try {
-          await ensureUserDocuments(result.user);
+          await sendEmailVerification(result.user);
         } catch (err) {
-          console.error('[AuthContext] User document sync failed on sign-up:', err);
-        }
-        if (shouldAutoProvision) {
-          await provisionPersonalWorkspace(result.user);
+          console.warn('[AuthContext] Verification email dispatch failed on sign-up:', err);
         }
       }
-    } finally {
-      endWorkspaceProvisioning();
     }
-  }, [initializeAuthListener, provisionPersonalWorkspace, endWorkspaceProvisioning]);
+  }, [initializeAuthListener]);
   
   const signInWithEmail = useCallback(async (email: string, pass: string) => {
     await initializeAuthListener();

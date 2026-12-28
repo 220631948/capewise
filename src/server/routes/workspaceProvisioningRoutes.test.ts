@@ -48,10 +48,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import express, { type Response } from 'express';
+import type { Auth } from 'firebase-admin/auth';
 import type { AuthedRequest } from '../authGuard.ts';
 import {
   createProvisionPersonalWorkspaceHandler,
   createAutoProvisionWorkspaceHandler,
+  createRegisterTenantHandler,
 } from './workspaceProvisioningRoutes.ts';
 
 function createMockFirestore() {
@@ -829,4 +831,149 @@ test('auto-provision fails closed with 500 when Firebase Admin or DB is unavaila
 
   assert.equal(mockRes.getStatus(), 500);
   assert.match(mockRes.getBody().error, /not initialized/i);
+});
+
+test('register-tenant archives empty legacy personal_<uid> and tenant_personal_<uid> tenants owned by caller', async () => {
+  const db = createInMemoryFirestore({
+    tenants: {
+      personal_uid_org_1: {
+        id: 'personal_uid_org_1',
+        tenantId: 'personal_uid_org_1',
+        name: "Solo User's Workspace",
+        ownerId: 'uid_org_1',
+        workspaceType: 'personal',
+        status: 'active',
+        maxUsers: 1,
+        currentUsers: 1,
+      },
+      tenant_personal_uid_org_1: {
+        id: 'tenant_personal_uid_org_1',
+        tenantId: 'tenant_personal_uid_org_1',
+        name: "Solo User's Workspace",
+        ownerUid: 'uid_org_1',
+        workspaceType: 'personal',
+        status: 'active',
+      },
+    },
+  });
+  const { adminAuth, claimsByUid } = createMockAdminApp({
+    uid_org_1: { role: 'tenant_admin', tenantId: 'personal_uid_org_1' },
+  });
+
+  const handler = createRegisterTenantHandler({
+    getDb: () => db,
+    getAdminAuth: () => adminAuth as unknown as Auth,
+    getAdminApp: () => ({}),
+  });
+
+  const req: unknown = {
+    body: { tenantName: 'Table Mountain Properties' },
+    auth: {
+      decodedToken: {
+        uid: 'uid_org_1',
+        email: 'founder@tablemountain.example',
+      },
+    },
+  };
+  const mockRes = createMockRes();
+
+  await handler(req as unknown as AuthedRequest, mockRes.res, () => {});
+
+  assert.equal(mockRes.getStatus(), 200);
+  const body = mockRes.getBody();
+  assert.ok(typeof body.tenantId === 'string' && body.tenantId.startsWith('tenant_'));
+  assert.deepEqual(body.archivedPersonalTenantIds, [
+    'personal_uid_org_1',
+    'tenant_personal_uid_org_1',
+  ]);
+
+  assert.equal(db.store.tenants.personal_uid_org_1.status, 'archived');
+  assert.equal(db.store.tenants.personal_uid_org_1.replacedByTenantId, body.tenantId);
+  assert.equal(db.store.tenants.tenant_personal_uid_org_1.status, 'archived');
+  assert.equal(db.store.tenants.tenant_personal_uid_org_1.replacedByTenantId, body.tenantId);
+
+  const orgTenant = db.store.tenants[body.tenantId];
+  assert.ok(orgTenant);
+  assert.equal(orgTenant.workspaceType, 'organization');
+  assert.equal(orgTenant.name, 'Table Mountain Properties');
+  assert.equal(claimsByUid.get('uid_org_1')?.tenantId, body.tenantId);
+  assert.equal(claimsByUid.get('uid_org_1')?.role, 'tenant_admin');
+});
+
+test('register-tenant does not archive non-owned or multi-user personal tenant documents', async () => {
+  const db = createInMemoryFirestore({
+    tenants: {
+      personal_uid_org_2: {
+        id: 'personal_uid_org_2',
+        ownerId: 'different_owner',
+        workspaceType: 'personal',
+        status: 'active',
+        currentUsers: 1,
+      },
+      tenant_personal_uid_org_2: {
+        id: 'tenant_personal_uid_org_2',
+        ownerId: 'uid_org_2',
+        workspaceType: 'personal',
+        status: 'active',
+        currentUsers: 2,
+      },
+    },
+  });
+  const { adminAuth } = createMockAdminApp();
+
+  const handler = createRegisterTenantHandler({
+    getDb: () => db,
+    getAdminAuth: () => adminAuth as unknown as Auth,
+    getAdminApp: () => ({}),
+  });
+
+  const req: unknown = {
+    body: { tenantName: 'Atlantic Valuations' },
+    auth: {
+      decodedToken: { uid: 'uid_org_2', email: 'lead@atlantic.example' },
+    },
+  };
+  const mockRes = createMockRes();
+
+  await handler(req as unknown as AuthedRequest, mockRes.res, () => {});
+
+  assert.equal(mockRes.getStatus(), 200);
+  assert.equal(mockRes.getBody().archivedPersonalTenantIds, undefined);
+  assert.equal(db.store.tenants.personal_uid_org_2.status, 'active');
+  assert.equal(db.store.tenants.tenant_personal_uid_org_2.status, 'active');
+});
+
+test('register-tenant never downgrades super_admin claims', async () => {
+  const db = createInMemoryFirestore();
+  const { adminAuth, claimsByUid } = createMockAdminApp({
+    uid_super_1: { role: 'super_admin', superadmin: true },
+  });
+
+  const handler = createRegisterTenantHandler({
+    getDb: () => db,
+    getAdminAuth: () => adminAuth as unknown as Auth,
+    getAdminApp: () => ({}),
+  });
+
+  const req: unknown = {
+    body: { tenantName: 'Platform Ops Org' },
+    auth: {
+      decodedToken: {
+        uid: 'uid_super_1',
+        email: 'admin@capewise.example',
+        role: 'super_admin',
+        superadmin: true,
+      },
+    },
+  };
+  const mockRes = createMockRes();
+
+  await handler(req as unknown as AuthedRequest, mockRes.res, () => {});
+
+  assert.equal(mockRes.getStatus(), 200);
+  const claims = claimsByUid.get('uid_super_1');
+  assert.equal(claims?.role, 'super_admin');
+  assert.equal(claims?.superadmin, true);
+  assert.equal(claims?.tenantId, mockRes.getBody().tenantId);
+  assert.equal(db.store.users.uid_super_1.isSuperAdmin, true);
 });

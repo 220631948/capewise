@@ -33,6 +33,9 @@
  *     successful sign-in -> navigate to tenant-scoped /app route
  *
  * CHANGE NOTES:
+ *   - 2026-12-27: Removed deferPersonalWorkspaceProvisioning branching now that
+ *     personal workspace provisioning is deferred lazily to /app/* entry, and
+ *     added !provisioningFailed guard to the post-auth redirect effect.
  *   - 2026-12-27: Replaced non-underlined Create an account link with shared
  *     InlineLink primitive (resting underline + focus-visible ring).
  *   - 2026-12-21: Migrated AnimatePresence import from framer-motion to motion/react so recovery status transitions share one presence context.
@@ -72,10 +75,7 @@ const WebGLBackground = lazy(() =>
 );
 import { ShieldCheck, MapPin, Eye, EyeOff, AlertCircle, CheckCircle } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import {
-  isInviteJoinReturnDestination,
-  resolveInternalReturnDestination,
-} from '@/utils/returnPath';
+import { resolveInternalReturnDestination } from '@/utils/returnPath';
 import { AUTH_COPY } from '@/utils/displayCopy';
 
 import { useRouteMeta } from '@/hooks/useRouteMeta';
@@ -94,6 +94,7 @@ export const SignInPage = () => {
   const [isCredentialAlert, setIsCredentialAlert] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [isGoogleLoading, setIsGoogleLoading] = useState(false);
+  const [provisioningFailed, setProvisioningFailed] = useState(false);
   const [isLowGPU, setIsLowGPU] = useState(false);
   
   const [showPassword, setShowPassword] = useState(false);
@@ -137,10 +138,10 @@ export const SignInPage = () => {
       : '';
 
   useEffect(() => {
-    if (user && !isProvisioningWorkspace) {
+    if (user && !isProvisioningWorkspace && !provisioningFailed) {
       navigate(resolveInternalReturnDestination(location.state?.from), { replace: true });
     }
-  }, [user, isProvisioningWorkspace, navigate, location]);
+  }, [user, isProvisioningWorkspace, provisioningFailed, navigate, location]);
 
   const getAuthErrorMessage = (error: unknown) => {
     const code = getAuthErrorCode(error);
@@ -168,6 +169,7 @@ export const SignInPage = () => {
     try {
       setError('');
       setIsCredentialAlert(false);
+      setProvisioningFailed(false);
       setIsLoading(true);
       
       // NOTE: no dev-login fallback here. This page previously retried failed
@@ -195,14 +197,16 @@ export const SignInPage = () => {
     }
   };
 
-  const isInviteClaimFlow = isInviteJoinReturnDestination(location.state?.from);
-
   const handleGoogleSignIn = () => {
     setError('');
+    setProvisioningFailed(false);
     setIsGoogleLoading(true);
-    signInWithGoogle({ deferPersonalWorkspaceProvisioning: isInviteClaimFlow })
+    signInWithGoogle()
       .catch((err: unknown) => {
         console.error(err);
+        if (auth.currentUser) {
+          setProvisioningFailed(true);
+        }
         setError(getAuthErrorMessage(err));
       })
       .finally(() => {

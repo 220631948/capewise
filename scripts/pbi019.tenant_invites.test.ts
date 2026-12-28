@@ -723,12 +723,19 @@ test('/join route, auth hydration, provisioning deferral, and invite preview end
   const joinPageSource = fs.readFileSync(path.resolve(process.cwd(), 'src/pages/JoinPage.tsx'), 'utf8');
   const serverSource = fs.readFileSync(path.resolve(process.cwd(), 'server.ts'), 'utf8');
 
+  const signUpCode = signUpSource
+    .replace(/\/\*[\s\S]*?\*\//g, '')
+    .replace(/(^|[^:])\/\/[^\n]*/g, '$1');
   assert.ok(appSource.includes('path="/join"'), 'src/App.tsx must mount /join route');
   assert.ok(authContextSource.includes("'/join'"), 'AuthContext IMMEDIATE_AUTH_EXACT_PATHS must include /join');
   assert.ok(
-    signUpSource.includes('isInviteJoinReturnDestination') &&
-    signUpSource.includes('deferPersonalWorkspaceProvisioning'),
-    'SignUpPage must defer personal workspace provisioning during /join invite claim flows'
+    !signUpCode.includes('deferPersonalWorkspaceProvisioning') &&
+    !signUpCode.includes('provisionPersonalWorkspace'),
+    'SignUpPage must not eagerly provision personal workspaces or rely on per-caller deferral flags'
+  );
+  assert.ok(
+    authContextSource.includes('sendEmailVerification'),
+    'AuthContext signUpWithEmail must dispatch sendEmailVerification for newly created unverified accounts'
   );
   assert.ok(joinPageSource.includes('/api/invite/preview'), 'JoinPage must call GET /api/invite/preview');
   assert.ok(joinPageSource.includes('/api/invite/validate'), 'JoinPage must call POST /api/invite/validate');
