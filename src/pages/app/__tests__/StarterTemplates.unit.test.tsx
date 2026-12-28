@@ -66,6 +66,7 @@ function setupDom(): DomEnv {
     Node: g.Node,
     Event: g.Event,
     MouseEvent: g.MouseEvent,
+    MutationObserver: g.MutationObserver,
     IS_REACT_ACT_ENVIRONMENT: g.IS_REACT_ACT_ENVIRONMENT,
   };
 
@@ -78,6 +79,7 @@ function setupDom(): DomEnv {
   g.Node = dom.window.Node;
   g.Event = dom.window.Event;
   g.MouseEvent = dom.window.MouseEvent;
+  g.MutationObserver = dom.window.MutationObserver;
   g.IS_REACT_ACT_ENVIRONMENT = true;
 
   return {
@@ -93,6 +95,7 @@ function setupDom(): DomEnv {
       g.Node = prev.Node;
       g.Event = prev.Event;
       g.MouseEvent = prev.MouseEvent;
+      g.MutationObserver = prev.MutationObserver;
       g.IS_REACT_ACT_ENVIRONMENT = prev.IS_REACT_ACT_ENVIRONMENT;
       dom.window.close();
     },

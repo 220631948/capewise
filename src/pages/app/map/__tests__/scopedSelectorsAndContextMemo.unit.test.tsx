@@ -37,7 +37,6 @@ import { useAgentScratchpadStore } from '@/store/agentScratchpadStore';
 import { useAppStore } from '@/store/appStore';
 import { useGisAgentShell } from '@/pages/app/map/useGisAgentShell';
 import { useBufferAnalysis } from '@/pages/app/map/useBufferAnalysis';
-import { DockedHUDToolbar } from '@/components/map/DockedHUDToolbar';
 import { AgentScratchpadLayers } from '@/components/map/AgentScratchpadLayers';
 import { UnifiedIntelligenceRail } from '@/components/agent/UnifiedIntelligenceRail';
 import { AuthContext } from '@/contexts/AuthContext';
@@ -230,6 +229,7 @@ describe('Scoped Zustand selectors — overlayRegistryStore', () => {
 
   it('DockedHUDToolbar triggers zero re-renders on unrelated overlay mutations', async () => {
     await withDom(async ({ mount }) => {
+      const { DockedHUDToolbar } = await import('@/components/map/DockedHUDToolbar');
       let renderCount = 0;
 
       await mount(

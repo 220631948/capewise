@@ -40,10 +40,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import React, { act } from 'react';
 import { JSDOM } from 'jsdom';
-import {
-  CommercialSnapshotCheckoutModal,
-  getDossierAcknowledgementCopy,
-} from '@/components/commercial/CommercialSnapshotCheckoutModal';
+import type { CommercialSnapshotCheckoutModal as CommercialSnapshotCheckoutModalComponent } from '@/components/commercial/CommercialSnapshotCheckoutModal';
 
 interface ModalTestContext {
   dom: JSDOM;
@@ -51,7 +48,7 @@ interface ModalTestContext {
 }
 
 async function withCheckoutModal(
-  props: Partial<React.ComponentProps<typeof CommercialSnapshotCheckoutModal>>,
+  props: Partial<React.ComponentProps<typeof CommercialSnapshotCheckoutModalComponent>>,
   fetchImpl: typeof fetch,
   fn: (ctx: ModalTestContext) => Promise<void>
 ): Promise<void> {
@@ -106,6 +103,9 @@ async function withCheckoutModal(
   g.fetch = fetchImpl;
 
   const { createRoot } = await import('react-dom/client');
+  const { CommercialSnapshotCheckoutModal } = await import(
+    '@/components/commercial/CommercialSnapshotCheckoutModal'
+  );
   const container = dom.window.document.getElementById('root')!;
   const root = createRoot(container);
 
@@ -369,6 +369,9 @@ describe('CommercialSnapshotCheckoutModal', () => {
     const mockFetch = (async () => new Response('{}', { status: 200 })) as typeof fetch;
 
     await withCheckoutModal({}, mockFetch, async ({ rootNode }) => {
+      const { getDossierAcknowledgementCopy } = await import(
+        '@/components/commercial/CommercialSnapshotCheckoutModal'
+      );
       const checkbox = rootNode.querySelector('#checkout-acknowledge') as HTMLInputElement;
       const label = rootNode.querySelector('label[for="checkout-acknowledge"]') as HTMLLabelElement;
       assert.ok(checkbox && label);
