@@ -355,28 +355,17 @@ export const ImpersonationProvider: React.FC<{children: React.ReactNode}> = ({ c
     <ImpersonationContext.Provider value={value}>
       {children}
       {toast && (
-        <div
+        <InlineAlert
           id="impersonation-toast"
-          className="fixed bottom-6 right-6 z-50 max-w-sm rounded-lg bg-elevated shadow-2xl"
+          variant="error"
+          emphasis="solid"
+          icon={<AlertTriangle className="h-5 w-5 text-state-error-on-solid shrink-0" aria-hidden="true" />}
+          onDismiss={() => setToast(null)}
+          dismissLabel="Dismiss impersonation notice"
+          className="fixed bottom-6 right-6 z-50 items-center gap-3 px-4 py-3.5 text-sm font-semibold shadow-2xl animate-bounce max-w-sm"
         >
-          <InlineAlert
-            variant={toast.type === 'success' ? 'success' : 'error'}
-            icon={<AlertTriangle className="h-5 w-5 shrink-0 mt-0.5" aria-hidden="true" />}
-            className="items-center px-4 py-3.5 text-sm font-semibold"
-          >
-            <div className="flex items-center gap-3">
-              <span className="flex-1">{toast.message}</span>
-              <button
-                type="button"
-                onClick={() => setToast(null)}
-                aria-label="Dismiss notification"
-                className="text-current hover:opacity-80 transition-opacity cursor-pointer text-lg font-bold p-1 leading-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring rounded"
-              >
-                &times;
-              </button>
-            </div>
-          </InlineAlert>
-        </div>
+          <span>{toast.message}</span>
+        </InlineAlert>
       )}
     </ImpersonationContext.Provider>
   );
