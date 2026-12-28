@@ -95,7 +95,7 @@ function derivePersonalWorkspaceName(displayName: string | null | undefined, ema
 export function createProvisionPersonalWorkspaceHandler(
   deps: WorkspaceProvisioningDependencies,
 ): RequestHandler {
-  return async (req, res) => {
+  return async (req, res, _next) => {
     const db = deps.getDb();
     const adminAuth = deps.getAdminAuth();
     if (!adminAuth || !db) {
@@ -431,7 +431,7 @@ export function createAutoProvisionWorkspaceHandler(
 export function createUpgradeWorkspaceToOrganizationHandler(
   deps: WorkspaceProvisioningDependencies,
 ): RequestHandler {
-  return async (req, res) => {
+  return async (req, res, _next) => {
     const db = deps.getDb();
     if (!db) {
       return res.status(500).json({ error: 'Database not initialized' });
