@@ -211,7 +211,8 @@ async function runInner() {
         limit: 5000,
         lastUpdatedAt: '2026-01-01T00:00:00.000Z',
       },
-      'verified_locations/loc-A': { verifiedBy: 'u-su-a' },
+      'verified_locations/loc-A': { tenantId: 'tenant-A', layerId: 'schools', featureId: '101', verifiedBy: 'u-su-a' },
+      'verified_locations/loc-solo': { tenantId: 'u-solo', layerId: 'schools', featureId: '102', verifiedBy: 'u-solo' },
       // Adversarial doc for R-SEC-04: owned by u-su-a but tagged tenant-B.
       'deals/deal-mismatch': { ownerUid: 'u-su-a', tenantId: 'tenant-B' },
       // Hardened 9-collection fixtures (erfs, source_catalog, ai_configurations,
@@ -254,8 +255,10 @@ async function runInner() {
       'watchlists/wl-A': { ownerUid: 'u-su-a', name: 'Watchlist A' },
       'watchlists/wl-del': { ownerUid: 'u-su-a', name: 'Watchlist Delete' },
       'match_logs/ml-A': { ownerUid: 'u-su-a', note: 'Log A' },
-      'project_evidence/ev-A': { ownerUid: 'u-su-a', title: 'Evidence A' },
-      'project_evidence/ev-del': { ownerUid: 'u-su-a', title: 'Evidence Delete' },
+      'project_evidence/ev-A': { ownerUid: 'u-su-a', tenantId: 'tenant-A', title: 'Evidence A' },
+      'project_evidence/ev-del': { ownerUid: 'u-su-a', tenantId: 'tenant-A', title: 'Evidence Delete' },
+      'project_evidence/ev-mismatch': { ownerUid: 'u-su-a', tenantId: 'tenant-B', title: 'Evidence Mismatch' },
+      'project_evidence/ev-solo': { ownerUid: 'u-solo', tenantId: 'u-solo', title: 'Evidence Solo' },
       'property_attachments/att-A': { ownerUid: 'u-su-a', name: 'Attachment A' },
       'property_attachments/att-del': { ownerUid: 'u-su-a', name: 'Attachment Delete' },
     };
@@ -451,18 +454,44 @@ async function runInner() {
   await assert('DENY', 'tenant_invites read by super_admin (Admin SDK only)', 'firestore.rules:222', READ('tenant_invites/CODE', P.SUPER));
   await assert('DENY', 'invites read by super_admin (legacy locked)', 'firestore.rules:226', READ('invites/CODE', P.SUPER));
 
-  // ═══ SCOPE 5 — verified_locations authz (firestore.rules:394-400) ═══════════
-  await assert('ALLOW', 'verified_locations create with verifiedBy=self', 'firestore.rules:397',
-    WRITE('verified_locations/loc-new', P.SU_A, { verifiedBy: 'u-su-a' }, 'create'));
-  await assert('DENY', 'verified_locations create spoofing verifiedBy=other', 'firestore.rules:397',
-    WRITE('verified_locations/loc-spoof', P.SU_A, { verifiedBy: 'u-su-b' }, 'create'));
-  await assert('ALLOW', 'verified_locations update by its verifier', 'firestore.rules:398',
-    WRITE('verified_locations/loc-A', P.SU_A, { verifiedBy: 'u-su-a', note: 'z' }, 'update'));
-  await assert('DENY', 'verified_locations update by NON-verifier', 'firestore.rules:398',
-    WRITE('verified_locations/loc-A', P.SU_B, { verifiedBy: 'u-su-b' }, 'update'));
-  await assert('DENY', 'verified_locations delete by verifier (delete is super_admin only)', 'firestore.rules:399',
+  // ═══ SCOPE 5 — verified_locations tenant-scoped authz ══════════════════════
+  await assert('ALLOW', 'verified_locations read by same-tenant member', 'firestore.rules:verified_locations',
+    READ('verified_locations/loc-A', P.SU_A));
+  await assert('ALLOW', 'verified_locations read by same-tenant colleague', 'firestore.rules:verified_locations',
+    READ('verified_locations/loc-A', P.SU_C));
+  await assert('DENY', 'verified_locations cross-tenant read by tenant-B member', 'firestore.rules:verified_locations',
+    READ('verified_locations/loc-A', P.SU_B));
+  await assert('DENY', 'verified_locations cross-tenant read by solo user', 'firestore.rules:verified_locations',
+    READ('verified_locations/loc-A', P.SOLO));
+  await assert('ALLOW', 'verified_locations read by super_admin', 'firestore.rules:verified_locations',
+    READ('verified_locations/loc-A', P.SUPER));
+  await assert('ALLOW', 'verified_locations solo read by solo verifier', 'firestore.rules:verified_locations',
+    READ('verified_locations/loc-solo', P.SOLO));
+  await assert('ALLOW', 'verified_locations create with tenantId=self and verifiedBy=self', 'firestore.rules:verified_locations',
+    WRITE('verified_locations/tenant-A_schools_201', P.SU_A, { tenantId: 'tenant-A', layerId: 'schools', featureId: '201', verifiedBy: 'u-su-a' }, 'create'));
+  await assert('DENY', 'verified_locations cross-tenant create with foreign tenantId', 'firestore.rules:verified_locations',
+    WRITE('verified_locations/tenant-B_schools_201', P.SU_A, { tenantId: 'tenant-B', layerId: 'schools', featureId: '201', verifiedBy: 'u-su-a' }, 'create'));
+  await assert('DENY', 'verified_locations create spoofing verifiedBy=other', 'firestore.rules:verified_locations',
+    WRITE('verified_locations/loc-spoof', P.SU_A, { tenantId: 'tenant-A', verifiedBy: 'u-su-b' }, 'create'));
+  await assert('ALLOW', 'verified_locations solo create with tenantId=uid and verifiedBy=uid', 'firestore.rules:verified_locations',
+    WRITE('verified_locations/u-solo_schools_202', P.SOLO, { tenantId: 'u-solo', layerId: 'schools', featureId: '202', verifiedBy: 'u-solo' }, 'create'));
+  await assert('ALLOW', 'verified_locations update by original verifier in same tenant', 'firestore.rules:verified_locations',
+    WRITE('verified_locations/loc-A', P.SU_A, { tenantId: 'tenant-A', verifiedBy: 'u-su-a', note: 'z' }, 'update'));
+  await assert('ALLOW', 'verified_locations update by same-tenant admin', 'firestore.rules:verified_locations',
+    WRITE('verified_locations/loc-A', P.TA_A, { tenantId: 'tenant-A', verifiedBy: 'u-ta-a', note: 'admin-override' }, 'update'));
+  await assert('DENY', 'verified_locations update by same-tenant non-admin colleague', 'firestore.rules:verified_locations',
+    WRITE('verified_locations/loc-A', P.SU_C, { tenantId: 'tenant-A', verifiedBy: 'u-su-c' }, 'update'));
+  await assert('DENY', 'verified_locations update by cross-tenant user', 'firestore.rules:verified_locations',
+    WRITE('verified_locations/loc-A', P.SU_B, { tenantId: 'tenant-A', verifiedBy: 'u-su-b' }, 'update'));
+  await assert('DENY', 'verified_locations update by cross-tenant admin', 'firestore.rules:verified_locations',
+    WRITE('verified_locations/loc-A', P.TA_B, { tenantId: 'tenant-A', verifiedBy: 'u-ta-b' }, 'update'));
+  await assert('DENY', 'verified_locations tenantId rebinding on update by verifier', 'firestore.rules:verified_locations',
+    WRITE('verified_locations/loc-A', P.SU_A, { tenantId: 'tenant-B', verifiedBy: 'u-su-a' }, 'update'));
+  await assert('DENY', 'verified_locations tenantId rebinding on update by tenant_admin', 'firestore.rules:verified_locations',
+    WRITE('verified_locations/loc-A', P.TA_A, { tenantId: 'tenant-B', verifiedBy: 'u-ta-a' }, 'update'));
+  await assert('DENY', 'verified_locations delete by verifier (delete is super_admin only)', 'firestore.rules:verified_locations',
     DEL('verified_locations/loc-A', P.SU_A));
-  await assert('ALLOW', 'verified_locations delete by super_admin', 'firestore.rules:399',
+  await assert('ALLOW', 'verified_locations delete by super_admin', 'firestore.rules:verified_locations',
     DEL('verified_locations/loc-A', P.SUPER));
 
   // ═══ SCOPE 6 — hardened nine collections (create/update split, no unscoped owner, super_admin ai_configurations) ═══
@@ -711,12 +740,28 @@ async function runInner() {
     DEL('match_logs/ml-A', P.SU_A));
 
   // 6. /project_evidence/{evidenceId}
-  await assert('ALLOW', 'project_evidence/ev-A benign update by owner', 'firestore.rules:project_evidence',
-    WRITE('project_evidence/ev-A', P.SU_A, { ownerUid: 'u-su-a', title: 'Evidence A Updated' }, 'update'));
+  await assert('ALLOW', 'project_evidence/ev-A read by same-tenant member', 'firestore.rules:project_evidence',
+    READ('project_evidence/ev-A', P.SU_A));
+  await assert('DENY', 'project_evidence/ev-A cross-tenant read by tenant-B member', 'firestore.rules:project_evidence',
+    READ('project_evidence/ev-A', P.SU_B));
+  await assert('DENY', 'project_evidence/ev-mismatch cross-tenant read by ownerUid on foreign tenant doc', 'firestore.rules:project_evidence',
+    READ('project_evidence/ev-mismatch', P.SU_A));
+  await assert('ALLOW', 'project_evidence/ev-solo read by solo owner', 'firestore.rules:project_evidence',
+    READ('project_evidence/ev-solo', P.SOLO));
+  await assert('ALLOW', 'project_evidence/ev-new create in own tenant', 'firestore.rules:project_evidence',
+    WRITE('project_evidence/ev-new', P.SU_A, { ownerUid: 'u-su-a', tenantId: 'tenant-A', title: 'New Evidence' }, 'create'));
+  await assert('DENY', 'project_evidence/ev-cross cross-tenant create with foreign tenantId', 'firestore.rules:project_evidence',
+    WRITE('project_evidence/ev-cross', P.SU_A, { ownerUid: 'u-su-a', tenantId: 'tenant-B', title: 'Injected' }, 'create'));
+  await assert('ALLOW', 'project_evidence/ev-A benign update by owner in same tenant', 'firestore.rules:project_evidence',
+    WRITE('project_evidence/ev-A', P.SU_A, { ownerUid: 'u-su-a', tenantId: 'tenant-A', title: 'Evidence A Updated' }, 'update'));
   await assert('DENY', 'project_evidence/ev-A cross-user ownerUid rebinding by owner', 'firestore.rules:project_evidence',
-    WRITE('project_evidence/ev-A', P.SU_A, { ownerUid: 'u-su-b', title: 'Hijacked' }, 'update'));
+    WRITE('project_evidence/ev-A', P.SU_A, { ownerUid: 'u-su-b', tenantId: 'tenant-A', title: 'Hijacked' }, 'update'));
+  await assert('DENY', 'project_evidence/ev-A cross-tenant tenantId rebinding by owner', 'firestore.rules:project_evidence',
+    WRITE('project_evidence/ev-A', P.SU_A, { ownerUid: 'u-su-a', tenantId: 'tenant-B', title: 'Rebound' }, 'update'));
   await assert('ALLOW', 'project_evidence/ev-A update by super_admin', 'firestore.rules:project_evidence',
-    WRITE('project_evidence/ev-A', P.SUPER, { ownerUid: 'u-su-b', title: 'Reassigned' }, 'update'));
+    WRITE('project_evidence/ev-A', P.SUPER, { ownerUid: 'u-su-b', tenantId: 'tenant-B', title: 'Reassigned' }, 'update'));
+  await assert('DENY', 'project_evidence/ev-del cross-tenant delete denied', 'firestore.rules:project_evidence',
+    DEL('project_evidence/ev-del', P.SU_B));
   await assert('ALLOW', 'project_evidence/ev-del delete by owner (no request.resource)', 'firestore.rules:project_evidence',
     DEL('project_evidence/ev-del', P.SU_A));
 

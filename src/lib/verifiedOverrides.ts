@@ -32,6 +32,8 @@
  *     Merged features + helper features (line-*, ghost-*) or clean export FeatureCollection
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Match overrides by explicit `featureId` first with fallback to
+ *     legacy `${layerId}_${featureId}` document IDs for tenant-prefixed doc keys.
  *   - 2026-12-24: Created to replace O(F * O) linear override scans and
  *     JSON.parse(JSON.stringify(...)) deep clones during vector layer streaming and export.
  *
@@ -56,8 +58,9 @@ export interface MergedOverrideBatchResult {
 }
 
 /**
- * Index verified location overrides for a single layer by `override.id` in O(O) time.
- * Preserves first-match semantics matching `Array.prototype.find`.
+ * Index verified location overrides for a single layer in O(O) time.
+ * Keys by `override.featureId` when present, falling back to `override.id`
+ * for legacy `${layerId}_${featureId}` records. Preserves first-match semantics.
  */
 export function indexVerifiedOverrides(
   overrides: readonly VerifiedLocation[] | null | undefined,
@@ -68,12 +71,27 @@ export function indexVerifiedOverrides(
 
   for (let i = 0; i < overrides.length; i++) {
     const override = overrides[i];
-    if (override && override.layerId === layerId && override.id && !index.has(override.id)) {
-      index.set(override.id, override);
+    if (!override || override.layerId !== layerId) continue;
+    const key = override.featureId ? String(override.featureId) : override.id;
+    if (key && !index.has(key)) {
+      index.set(key, override);
     }
   }
 
   return index;
+}
+
+/**
+ * Resolve a verified override for a feature by explicit `featureId` first,
+ * falling back to the legacy `${layerId}_${featureId}` document ID key.
+ */
+function lookupVerifiedOverride(
+  overrideMap: ReadonlyMap<string, VerifiedLocation>,
+  layerId: string,
+  featureId: string | undefined
+): VerifiedLocation | undefined {
+  if (!featureId) return undefined;
+  return overrideMap.get(featureId) ?? overrideMap.get(`${layerId}_${featureId}`);
 }
 
 /**
@@ -93,8 +111,7 @@ export function mergeVerifiedOverridesBatch(
   for (let i = 0; i < features.length; i++) {
     const f = features[i];
     const fId = f.properties?.OBJECTID?.toString() || f.properties?.id?.toString();
-    const expectedDocId = `${layerConfig.id}_${fId}`;
-    const override = overrideMap.get(expectedDocId);
+    const override = lookupVerifiedOverride(overrideMap, layerConfig.id, fId);
 
     const geometryType = f.geometry?.type || 'Unknown';
     const isDerivedDisplayPoint = geometryType === 'Polygon' || geometryType === 'MultiPolygon';
@@ -224,8 +241,7 @@ export function prepareLayerExportGeoJSON(
     }
 
     const fId = f.properties.OBJECTID?.toString() || f.properties.id?.toString();
-    const expectedDocId = `${layerId}_${fId}`;
-    const override = overrideMap.get(expectedDocId);
+    const override = lookupVerifiedOverride(overrideMap, layerId, fId);
 
     const properties: Record<string, any> = { ...f.properties };
 

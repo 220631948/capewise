@@ -445,7 +445,7 @@ test('Firestore Rules: /tasks, /watchlists, /match_logs, /project_evidence, and 
     { name: '/tasks/{taskId}', pattern: /match\s+\/tasks\/\{taskId\}\s*\{([\s\S]*?)\n\s*\}/, superAdmin: false, allowDelete: 'isDocOwner()' },
     { name: '/watchlists/{watchlistId}', pattern: /match\s+\/watchlists\/\{watchlistId\}\s*\{([\s\S]*?)\n\s*\}/, superAdmin: false, allowDelete: 'isDocOwner()' },
     { name: '/match_logs/{logId}', pattern: /match\s+\/match_logs\/\{logId\}\s*\{([\s\S]*?)\n\s*\}/, superAdmin: false, allowDelete: 'false' },
-    { name: '/project_evidence/{evidenceId}', pattern: /match\s+\/project_evidence\/\{evidenceId\}\s*\{([\s\S]*?)\n\s*\}/, superAdmin: true, allowDelete: 'isDocOwner() || isSuperAdmin()' },
+    { name: '/project_evidence/{evidenceId}', pattern: /match\s+\/project_evidence\/\{evidenceId\}\s*\{([\s\S]*?)\n\s*\}/, superAdmin: true, allowDelete: 'isDocTenantMember()' },
     { name: '/property_attachments/{attachmentId}', pattern: /match\s+\/property_attachments\/\{attachmentId\}\s*\{([\s\S]*?)\n\s*\}/, superAdmin: true, allowDelete: 'isDocOwner() || isSuperAdmin()' },
   ];
 
@@ -473,5 +473,23 @@ test('Firestore Rules: /tasks, /watchlists, /match_logs, /project_evidence, and 
     assert.ok(!deleteRule.includes('isRequestOwnerMatch()'), `${col.name} delete must not call isRequestOwnerMatch()`);
     assert.ok(!deleteRule.includes('isOwnerUnchanged()'), `${col.name} delete must not call isOwnerUnchanged()`);
   }
+});
+
+test('Firestore Rules: /verified_locations and /project_evidence enforce tenant scoping and tenantId immutability', () => {
+  const vlMatch = rulesContent.match(/match\s+\/verified_locations\/\{locationId\}\s*\{([\s\S]*?)\n\s*\}/);
+  assert.ok(vlMatch, 'match /verified_locations/{locationId} rule block must exist in firestore.rules');
+  const vlBody = vlMatch[1];
+  assert.ok(vlBody.includes('isDocTenantMember()'), '/verified_locations must enforce isDocTenantMember()');
+  assert.ok(vlBody.includes('isRequestTenantMatch()'), '/verified_locations must enforce isRequestTenantMatch()');
+  assert.ok(vlBody.includes('isTenantUnchanged()'), '/verified_locations update must enforce isTenantUnchanged()');
+  assert.ok(vlBody.includes("isTenantAdmin(resource.data.get('tenantId', ''))"), '/verified_locations update must allow same-tenant admin');
+  assert.ok(!/allow\s+read:\s*if\s+isAuth\(\)\s*;/.test(vlBody), '/verified_locations must not allow unscoped isAuth() reads');
+
+  const peMatch = rulesContent.match(/match\s+\/project_evidence\/\{evidenceId\}\s*\{([\s\S]*?)\n\s*\}/);
+  assert.ok(peMatch, 'match /project_evidence/{evidenceId} rule block must exist in firestore.rules');
+  const peBody = peMatch[1];
+  assert.match(peBody, /allow read:\s*if\s+isDocTenantMember\(\);/, '/project_evidence read must enforce isDocTenantMember()');
+  assert.ok(peBody.includes('isRequestTenantMatch()'), '/project_evidence must enforce isRequestTenantMatch()');
+  assert.ok(peBody.includes('isTenantUnchanged()'), '/project_evidence update must enforce isTenantUnchanged()');
 });
 

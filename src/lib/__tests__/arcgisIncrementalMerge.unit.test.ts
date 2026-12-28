@@ -328,6 +328,50 @@ describe('verifiedOverrides indexing and incremental merge', () => {
     // Raw cache remains untouched
     assert.deepEqual(rawCollection.features[1].geometry.coordinates, [18.43, -33.93]);
   });
+
+  it('matches tenant-prefixed overrides by featureId while preserving legacy layerId_featureId fallback', () => {
+    const tenantPrefixed: VerifiedLocation = {
+      id: 'tenant-A_schools_1',
+      tenantId: 'tenant-A',
+      layerId: 'schools',
+      featureId: '1',
+      originalCoords: [18.42, -33.92],
+      newCoords: [18.431, -33.931],
+      reason: 'Tenant A verified entrance',
+      verifiedBy: 'u-analyst-a',
+      verifiedAt: { seconds: 1735001000 },
+    };
+    const legacyOverride = makeOverride('schools', 2, 1);
+
+    const map = indexVerifiedOverrides([tenantPrefixed, legacyOverride], 'schools');
+    assert.equal(map.get('1')?.id, 'tenant-A_schools_1');
+    assert.equal(map.get('schools_2')?.id, 'schools_2');
+
+    const rawCollection = {
+      type: 'FeatureCollection',
+      features: [makePointFeature(1, [18.42, -33.92]), makePointFeature(2, [18.43, -33.93])],
+    };
+
+    const merged = applyVerifiedOverridesWithIndex(
+      rawCollection,
+      [tenantPrefixed, legacyOverride],
+      SAMPLE_LAYER
+    );
+    assert.equal(merged.features[0].properties.isVerified, true);
+    assert.deepEqual(merged.features[0].geometry.coordinates, [18.431, -33.931]);
+    assert.equal(merged.features[1].properties.isVerified, true);
+    assert.deepEqual(merged.features[1].geometry.coordinates, legacyOverride.newCoords);
+
+    const exported = prepareLayerExportGeoJSON(
+      rawCollection,
+      'schools',
+      [tenantPrefixed, legacyOverride]
+    );
+    assert.equal(exported.features[0].properties.verifiedReason, 'Tenant A verified entrance');
+    assert.deepEqual(exported.features[0].geometry.coordinates, [18.431, -33.931]);
+    assert.equal(exported.features[1].properties.verifiedReason, legacyOverride.reason);
+    assert.deepEqual(exported.features[1].geometry.coordinates, legacyOverride.newCoords);
+  });
 });
 
 describe('prepareLayerExportGeoJSON immutability and output parity', () => {

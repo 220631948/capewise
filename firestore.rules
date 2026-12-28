@@ -32,6 +32,9 @@ rules_version = '2';
  *     allow/deny per match path
  *
  * CHANGE NOTES:
+ *   - 2026-12-28 SECURITY: Enforced tenant scoping, solo-verifier support,
+ *     same-tenant admin updates, and tenantId immutability on /verified_locations;
+ *     enforced tenant scoping and tenantId immutability on /project_evidence.
  *   - 2026-12-26 SECURITY: Pinned superadmin in isSelfEscalatingCreate() and
  *     pinned superadmin + roles on /users/{uid} and /user_profiles/{uid} updates;
  *     enforced isRequestTenantMatch() + isTenantUnchanged() on /import_jobs/{jobId}
@@ -219,6 +222,14 @@ service cloud.firestore {
       return isSuperAdmin() || (
         request.resource.data.get('ownerUid', '') == resource.data.get('ownerUid', '')
       );
+    }
+
+    // Solo-user scope for verified_locations (keyed by verifiedBy instead of ownerUid).
+    function isSoloVerifiedLocation(data) {
+      return isAuth() &&
+        request.auth.token.get('tenantId', '') == '' &&
+        data.get('verifiedBy', '') == request.auth.uid &&
+        (data.get('tenantId', '') == '' || data.get('tenantId', '') == request.auth.uid);
     }
 
     function isRequestOwnerMatch() {
@@ -487,11 +498,26 @@ service cloud.firestore {
       allow delete: if isSuperAdmin();
     }
 
-    // ─── Verified Locations ──────────────────────────────────────────
+    // ─── Verified Locations (tenant-scoped) ──────────────────────────
     match /verified_locations/{locationId} {
-      allow read: if isAuth();
-      allow create: if isAuth() && request.resource.data.get('verifiedBy', '') == request.auth.uid;
-      allow update: if isAuth() && resource.data.get('verifiedBy', '') == request.auth.uid && request.resource.data.get('verifiedBy', '') == request.auth.uid;
+      allow read: if isDocTenantMember() || isSoloVerifiedLocation(resource.data);
+      allow create: if isAuth() &&
+        request.resource.data.get('verifiedBy', '') == request.auth.uid &&
+        (isRequestTenantMatch() || isSoloVerifiedLocation(request.resource.data));
+      allow update: if isAuth() &&
+        (isDocTenantMember() || isSoloVerifiedLocation(resource.data)) &&
+        (isRequestTenantMatch() || isSoloVerifiedLocation(request.resource.data)) &&
+        isTenantUnchanged() &&
+        (
+          isSuperAdmin() ||
+          (
+            request.resource.data.get('verifiedBy', '') == request.auth.uid &&
+            (
+              resource.data.get('verifiedBy', '') == request.auth.uid ||
+              isTenantAdmin(resource.data.get('tenantId', ''))
+            )
+          )
+        );
       allow delete: if isSuperAdmin();
     }
 
@@ -525,12 +551,12 @@ service cloud.firestore {
       }
     }
 
-    // ─── Project Evidence ────────────────────────────────────────────
+    // ─── Project Evidence (tenant-scoped) ────────────────────────────
     match /project_evidence/{evidenceId} {
-      allow read: if isAuth() && (isDocOwner() || isSuperAdmin());
-      allow create: if isRequestOwnerMatch();
-      allow update: if (isDocOwner() && isRequestOwnerMatch() && isOwnerUnchanged()) || isSuperAdmin();
-      allow delete: if isDocOwner() || isSuperAdmin();
+      allow read: if isDocTenantMember();
+      allow create: if isRequestOwnerMatch() && isRequestTenantMatch();
+      allow update: if (isDocTenantMember() && isRequestTenantMatch() && isTenantUnchanged() && isDocOwner() && isRequestOwnerMatch() && isOwnerUnchanged()) || isSuperAdmin();
+      allow delete: if (isDocTenantMember() && (isDocOwner() || isTenantAdmin(resource.data.get('tenantId', '')))) || isSuperAdmin();
     }
 
     // ─── Property Attachments ────────────────────────────────────────

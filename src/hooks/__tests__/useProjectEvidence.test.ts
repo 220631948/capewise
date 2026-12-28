@@ -13,6 +13,7 @@
  */
 
 import assert from 'node:assert';
+import { computeEvidenceSha256 } from '../useProjectEvidence';
 
 // --- Part 1: Zero-Dependency Pure Logic Test Suite ---
 let passed = 0;
@@ -33,6 +34,7 @@ function test(name: string, fn: () => void | Promise<void>) {
 
 interface User {
   uid: string;
+  tenantId?: string | null;
   email?: string;
 }
 
@@ -40,6 +42,8 @@ interface ProjectEvidence {
   id: string;
   projectId: string;
   ownerUid: string;
+  tenantId: string;
+  sha256Hash?: string;
   type: 'image' | 'document' | 'video';
   url: string;
   thumbnailUrl?: string;
@@ -65,14 +69,16 @@ function createHookHarness(
   let evidence: ProjectEvidence[] = [];
   let isLoading = false;
   let error: string | null = null;
+  const tenantId = user ? user.tenantId || user.uid : null;
 
   const fetchEvidence = async () => {
-    if (!user || !projectId) return;
+    if (!user || !tenantId || !projectId) return;
     isLoading = true;
     error = null;
     try {
       const q = {
         collectionName: 'project_evidence',
+        tenantId,
         projectId,
         ownerUid: user.uid,
         hasOrderBy: true,
@@ -86,6 +92,7 @@ function createHookHarness(
       if (err.message && err.message.includes('index')) {
         const q2 = {
           collectionName: 'project_evidence',
+          tenantId,
           projectId,
           ownerUid: user.uid,
           hasOrderBy: false,
@@ -108,15 +115,26 @@ function createHookHarness(
   };
 
   const addEvidence = async (
-    data: Omit<ProjectEvidence, 'id' | 'ownerUid' | 'createdAt' | 'updatedAt' | 'projectId'>
+    data: Omit<ProjectEvidence, 'id' | 'ownerUid' | 'tenantId' | 'sha256Hash' | 'createdAt' | 'updatedAt' | 'projectId'>
   ) => {
-    if (!user || !projectId) throw new Error('Missing context.');
+    if (!user || !tenantId || !projectId) throw new Error('Missing context.');
     const id = 'test-uuid-1234';
+    const sha256Hash = await computeEvidenceSha256({
+      projectId,
+      tenantId,
+      type: data.type,
+      url: data.url,
+      caption: data.caption,
+      thumbnailUrl: data.thumbnailUrl,
+      location: data.location,
+    });
     const newEvidence: ProjectEvidence = {
       ...data,
       id,
       projectId,
       ownerUid: user.uid,
+      tenantId,
+      sha256Hash,
       createdAt: { toMillis: () => Date.now() },
       updatedAt: { toMillis: () => Date.now() },
     };
@@ -273,6 +291,83 @@ async function runAllTests() {
     assert.strictEqual(state.isLoading, false);
     assert.strictEqual(state.error, 'Permission denied');
     assert.deepStrictEqual(state.evidence, []);
+  });
+
+  // Scenario 5: tenantId scoping on fetchEvidence (primary + index fallback) and solo fallback
+  await test('Scenario 5: fetchEvidence scopes primary and index-fallback queries by tenantId', async () => {
+    const queries: Array<{ tenantId: string; projectId: string; ownerUid: string; hasOrderBy: boolean }> = [];
+    const tenantUser = { uid: 'user-123', tenantId: 'tenant-A' };
+    const harness = createHookHarness(tenantUser, 'proj-456', {
+      getDocsImpl: async (q) => {
+        queries.push(q);
+        if (q.hasOrderBy) {
+          throw new Error('The query requires an index.');
+        }
+        return { docs: [] };
+      },
+    });
+
+    await harness.fetchEvidence();
+    assert.strictEqual(queries.length, 2);
+    assert.strictEqual(queries[0].tenantId, 'tenant-A');
+    assert.strictEqual(queries[1].tenantId, 'tenant-A');
+
+    const soloQueries: Array<{ tenantId: string; projectId: string; ownerUid: string; hasOrderBy: boolean }> = [];
+    const soloHarness = createHookHarness({ uid: 'solo-789' }, 'proj-456', {
+      getDocsImpl: async (q) => {
+        soloQueries.push(q);
+        return { docs: [] };
+      },
+    });
+    await soloHarness.fetchEvidence();
+    assert.strictEqual(soloQueries.length, 1);
+    assert.strictEqual(soloQueries[0].tenantId, 'solo-789');
+  });
+
+  // Scenario 6: addEvidence writes tenantId and Web Crypto SHA-256 content hash
+  await test('Scenario 6: addEvidence writes tenantId and deterministic SHA-256 sha256Hash', async () => {
+    let writtenPayload: ProjectEvidence | null = null;
+    const tenantUser = { uid: 'user-123', tenantId: 'tenant-A' };
+    const harness = createHookHarness(tenantUser, 'proj-456', {
+      setDocImpl: async (_ref, data) => {
+        writtenPayload = data;
+      },
+    });
+
+    await harness.addEvidence({
+      type: 'image',
+      url: 'https://example.com/site-photo.jpg',
+      caption: 'North boundary wall',
+      location: { lat: -33.9249, lng: 18.4241 },
+    });
+
+    assert.ok(writtenPayload, 'setDoc must be called with evidence payload');
+    assert.strictEqual(writtenPayload.tenantId, 'tenant-A');
+    assert.strictEqual(writtenPayload.ownerUid, 'user-123');
+    assert.ok(
+      typeof writtenPayload.sha256Hash === 'string' && /^[a-f0-9]{64}$/.test(writtenPayload.sha256Hash),
+      `sha256Hash must be a 64-character lowercase hex SHA-256 digest (got ${writtenPayload.sha256Hash})`
+    );
+
+    const recomputed = await computeEvidenceSha256({
+      projectId: 'proj-456',
+      tenantId: 'tenant-A',
+      type: 'image',
+      url: 'https://example.com/site-photo.jpg',
+      caption: 'North boundary wall',
+      location: { lat: -33.9249, lng: 18.4241 },
+    });
+    assert.strictEqual(writtenPayload.sha256Hash, recomputed, 'SHA-256 hash must be deterministic');
+
+    const tampered = await computeEvidenceSha256({
+      projectId: 'proj-456',
+      tenantId: 'tenant-A',
+      type: 'image',
+      url: 'https://example.com/site-photo.jpg',
+      caption: 'Tampered caption',
+      location: { lat: -33.9249, lng: 18.4241 },
+    });
+    assert.notStrictEqual(writtenPayload.sha256Hash, tampered, 'SHA-256 hash must change when content changes');
   });
 
   console.log(`\nSUMMARY: ${passed} passed, ${failed} failed.`);

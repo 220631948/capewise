@@ -659,19 +659,55 @@ test('Firestore system collection rules require authentication', () => {
   assert.ok(!/allow read:\s*if\s*true;/.test(systemRule), '/system/{docId} rule must not contain unauthenticated allow read: if true');
 });
 
-test('Firestore verified_locations rules require authentication for read access', () => {
+test('Firestore verified_locations rules enforce tenant scoping, solo-verifier scope, and tenantId immutability', () => {
   const rulesCode = stripComments(readRepoFile('firestore.rules'));
   const vlMatch = rulesCode.match(/match\s+\/verified_locations\/\{locationId\}\s*\{([\s\S]*?)\}/);
   assert.ok(vlMatch, 'verified_locations match block must exist in firestore.rules');
   const vlRules = vlMatch[1];
   assert.match(
     vlRules,
-    /allow\s+read:\s*if\s+isAuth\(\)\s*;/,
-    'verified_locations read access must require authentication (isAuth())',
+    /allow\s+read:\s*if\s+isDocTenantMember\(\)/,
+    'verified_locations read access must enforce tenant membership via isDocTenantMember()',
   );
   assert.ok(
     !/allow\s+read:\s*if\s+true\s*;/.test(vlRules),
     'verified_locations read access must not allow public unauthenticated reads (allow read: if true)',
+  );
+  assert.ok(
+    !/allow\s+read:\s*if\s+isAuth\(\)\s*;/.test(vlRules),
+    'verified_locations read access must not allow unscoped cross-tenant reads (allow read: if isAuth())',
+  );
+  assert.ok(
+    vlRules.includes('isRequestTenantMatch()'),
+    'verified_locations writes must enforce isRequestTenantMatch()',
+  );
+  assert.ok(
+    vlRules.includes('isTenantUnchanged()'),
+    'verified_locations updates must prevent tenantId rebinding via isTenantUnchanged()',
+  );
+  assert.ok(
+    vlRules.includes("isTenantAdmin(resource.data.get('tenantId', ''))"),
+    'verified_locations updates must allow same-tenant admins alongside the original verifier',
+  );
+});
+
+test('Firestore project_evidence rules enforce tenant scoping and tenantId immutability', () => {
+  const rulesCode = stripComments(readRepoFile('firestore.rules'));
+  const peMatch = rulesCode.match(/match\s+\/project_evidence\/\{evidenceId\}\s*\{([\s\S]*?)\}/);
+  assert.ok(peMatch, 'project_evidence match block must exist in firestore.rules');
+  const peRules = peMatch[1];
+  assert.match(
+    peRules,
+    /allow\s+read:\s*if\s+isDocTenantMember\(\)\s*;/,
+    'project_evidence read access must enforce isDocTenantMember()',
+  );
+  assert.ok(
+    peRules.includes('isRequestTenantMatch()'),
+    'project_evidence create/update must enforce isRequestTenantMatch()',
+  );
+  assert.ok(
+    peRules.includes('isTenantUnchanged()'),
+    'project_evidence update must prevent tenantId rebinding via isTenantUnchanged()',
   );
 });
 
