@@ -58,7 +58,8 @@
     "smoke:pmtiles": "tsx scripts/pmtiles-smoke-test.ts",
     "test:hooks": "tsx src/hooks/__tests__/useProjectEvidence.test.ts",
     "data:suburbs": "node scripts/data/generate-suburb-choropleth.mjs",
-    "jargon:gate": "node scripts/qa/verify-user-facing-jargon-leaks.mjs"
+    "jargon:gate": "node scripts/qa/verify-user-facing-jargon-leaks.mjs",
+    "e2e:ci": "npx playwright test --project=ci-critical-desktop --project=ci-critical-mobile"
   },
   "dependencies": {
     "@azure/storage-blob": "^12.34.0",

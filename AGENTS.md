@@ -155,6 +155,13 @@ npm run build
 node scripts/qa/a11y-ci-audit.mjs --base-url http://127.0.0.1:3001 --out-dir a11y-audit-out
 ```
 
+Critical-journey E2E suite (mirrors `jobs.e2e-critical-journeys` in `.github/workflows/ci.yml`; deterministic stubbed Playwright specs against a built local server):
+
+```bash
+npm run build
+PLAYWRIGHT_BASE_URL=http://127.0.0.1:3001 npm run e2e:ci
+```
+
 **Proof discipline:** a gate that did not run is NOT RUN, never green. Wrapper exit codes can mask earlier failures (tsx IPC EPERM returns 0) — verify by reading the actual output. Evidence beats assertion; state exact commands and their tails.
 
 ## Completion protocol

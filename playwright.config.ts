@@ -40,12 +40,42 @@
  *     here; only DOM/behaviour/a11y are. Verify real GPU pacing on a device.
  * ============================================================
  */
+import fs from 'node:fs';
 import { defineConfig, devices } from '@playwright/test';
 import dotenv from 'dotenv';
 
 dotenv.config();
 
 const OVERRIDE_BASE = process.env.PLAYWRIGHT_BASE_URL;
+
+function resolveChromiumExecutablePath(): string | undefined {
+  const candidates = [
+    process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH,
+    '/usr/bin/google-chrome',
+    '/opt/google/chrome/chrome',
+    '/usr/bin/chromium',
+  ];
+  for (const candidate of candidates) {
+    if (candidate && fs.existsSync(candidate)) {
+      return candidate;
+    }
+  }
+  return undefined;
+}
+
+const CHROMIUM_EXECUTABLE_PATH = resolveChromiumExecutablePath();
+const CHROMIUM_LAUNCH_OPTIONS = {
+  ...(CHROMIUM_EXECUTABLE_PATH ? { executablePath: CHROMIUM_EXECUTABLE_PATH } : {}),
+  args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage', '--disable-gpu'],
+};
+
+const CRITICAL_JOURNEY_SPECS = [
+  'commercial-checkout-and-recovery.spec.ts',
+  'rates-calculator-journey.spec.ts',
+  'verify-seal-journey.spec.ts',
+  'join-and-onboarding.spec.ts',
+  'error-recovery.spec.ts',
+];
 
 export default defineConfig({
   testDir: 'e2e-verification',
@@ -73,14 +103,31 @@ export default defineConfig({
       },
   projects: [
     {
+      name: 'ci-critical-desktop',
+      testMatch: CRITICAL_JOURNEY_SPECS,
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 1280, height: 720 },
+        trace: 'retain-on-failure',
+        launchOptions: CHROMIUM_LAUNCH_OPTIONS,
+      },
+    },
+    {
+      name: 'ci-critical-mobile',
+      testMatch: CRITICAL_JOURNEY_SPECS,
+      use: {
+        ...devices['Pixel 5'],
+        viewport: { width: 390, height: 844 },
+        trace: 'retain-on-failure',
+        launchOptions: CHROMIUM_LAUNCH_OPTIONS,
+      },
+    },
+    {
       name: 'chromium-desktop',
       use: {
         ...devices['Desktop Chrome'],
         viewport: { width: 1280, height: 720 },
-        launchOptions: {
-          executablePath: '/opt/google/chrome/chrome',
-          args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage', '--disable-gpu'],
-        },
+        launchOptions: CHROMIUM_LAUNCH_OPTIONS,
       },
     },
     {
@@ -88,10 +135,7 @@ export default defineConfig({
       use: {
         ...devices['Pixel 5'],
         viewport: { width: 390, height: 844 },
-        launchOptions: {
-          executablePath: '/opt/google/chrome/chrome',
-          args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage', '--disable-gpu'],
-        },
+        launchOptions: CHROMIUM_LAUNCH_OPTIONS,
       },
     },
     {
