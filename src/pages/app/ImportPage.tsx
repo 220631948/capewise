@@ -1308,7 +1308,7 @@ const stallTrackerRef = useRef<StallTracker | null>(null);
                           id={`gis-col-map-${fieldMeta.key}`}
                           value={columnMapping[fieldMeta.key] ?? ''}
                           onChange={(e) => handleMappingChange(fieldMeta.key, e.target.value)}
-                          className="w-full rounded border border-surface-300 bg-surface-50 px-2.5 py-1.5 text-sm text-surface-900 focus:outline-none focus:ring-2 focus:ring-focus-ring"
+                          className="w-full rounded border border-border-control bg-surface-50 px-2.5 py-1.5 text-sm text-surface-900 focus:outline-none focus:ring-2 focus:ring-focus-ring"
                         >
                           <option value="">(Auto / Spatial lookup)</option>
                           {gisPreview.headers.map((h) => (
@@ -1394,7 +1394,7 @@ const stallTrackerRef = useRef<StallTracker | null>(null);
                           id={`col-map-${fieldMeta.key}`}
                           value={columnMapping[fieldMeta.key] ?? ''}
                           onChange={(e) => handleMappingChange(fieldMeta.key, e.target.value)}
-                          className="w-full rounded border border-surface-300 bg-surface-50 px-2.5 py-1.5 text-sm text-surface-900 focus:outline-none focus:ring-2 focus:ring-focus-ring"
+                          className="w-full rounded border border-border-control bg-surface-50 px-2.5 py-1.5 text-sm text-surface-900 focus:outline-none focus:ring-2 focus:ring-focus-ring"
                         >
                           <option value="">(Unmapped)</option>
                           {headers.map((h) => (
@@ -1850,7 +1850,7 @@ const stallTrackerRef = useRef<StallTracker | null>(null);
                           id="import-target-project"
                           value={selectedProjectId}
                           onChange={(e) => setSelectedProjectId(e.target.value)}
-                          className="w-full rounded border border-surface-300 bg-surface-50 px-2.5 py-1.5 text-sm text-surface-900 focus:outline-none focus:ring-2 focus:ring-focus-ring"
+                          className="w-full rounded border border-border-control bg-surface-50 px-2.5 py-1.5 text-sm text-surface-900 focus:outline-none focus:ring-2 focus:ring-focus-ring"
                         >
                           {projects.map((project) => (
                             <option key={project.id} value={project.id}>
@@ -1874,7 +1874,7 @@ const stallTrackerRef = useRef<StallTracker | null>(null);
                             value={newProjectTitle}
                             onChange={(e) => setNewProjectTitle(e.target.value)}
                             placeholder="e.g. Green Point Acquisition List"
-                            className="w-full rounded border border-surface-300 bg-surface-50 px-2.5 py-1.5 text-sm text-surface-900 focus:outline-none focus:ring-2 focus:ring-focus-ring"
+                            className="w-full rounded border border-border-control bg-surface-50 px-2.5 py-1.5 text-sm text-surface-900 focus:outline-none focus:ring-2 focus:ring-focus-ring"
                           />
                         </div>
                       )}
@@ -1929,7 +1929,7 @@ const stallTrackerRef = useRef<StallTracker | null>(null);
                           value={watchlistName}
                           onChange={(e) => setWatchlistName(e.target.value)}
                           placeholder="e.g. Green Point GR4 Watchlist"
-                          className="w-full rounded border border-surface-300 bg-surface-50 px-2.5 py-1.5 text-sm text-surface-900 focus:outline-none focus:ring-2 focus:ring-focus-ring"
+                          className="w-full rounded border border-border-control bg-surface-50 px-2.5 py-1.5 text-sm text-surface-900 focus:outline-none focus:ring-2 focus:ring-focus-ring"
                         />
                       </div>
                       <div className="space-y-1">
@@ -1945,7 +1945,7 @@ const stallTrackerRef = useRef<StallTracker | null>(null);
                           value={watchlistSuburb}
                           onChange={(e) => setWatchlistSuburb(e.target.value)}
                           placeholder="e.g. GREEN POINT"
-                          className="w-full rounded border border-surface-300 bg-surface-50 px-2.5 py-1.5 text-sm text-surface-900 focus:outline-none focus:ring-2 focus:ring-focus-ring"
+                          className="w-full rounded border border-border-control bg-surface-50 px-2.5 py-1.5 text-sm text-surface-900 focus:outline-none focus:ring-2 focus:ring-focus-ring"
                         />
                       </div>
                       <div className="space-y-1">
@@ -1961,7 +1961,7 @@ const stallTrackerRef = useRef<StallTracker | null>(null);
                           value={watchlistZoning}
                           onChange={(e) => setWatchlistZoning(e.target.value)}
                           placeholder="e.g. GR4"
-                          className="w-full rounded border border-surface-300 bg-surface-50 px-2.5 py-1.5 text-sm text-surface-900 focus:outline-none focus:ring-2 focus:ring-focus-ring"
+                          className="w-full rounded border border-border-control bg-surface-50 px-2.5 py-1.5 text-sm text-surface-900 focus:outline-none focus:ring-2 focus:ring-focus-ring"
                         />
                       </div>
                     </div>

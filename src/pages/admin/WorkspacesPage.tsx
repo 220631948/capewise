@@ -258,7 +258,7 @@ export const WorkspacesPage: React.FC = () => {
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Search workspaces by name or admin email..."
-            className="w-full pl-9 pr-4 py-2 text-sm rounded-lg border border-border-default bg-elevated text-fg-primary focus:outline-none focus:ring-2 focus:ring-primary-500"
+            className="w-full pl-9 pr-4 py-2 text-sm rounded-lg border border-border-control bg-elevated text-fg-primary focus:outline-none focus:ring-2 focus:ring-primary-500"
           />
         </div>
       </div>
@@ -363,7 +363,7 @@ export const WorkspacesPage: React.FC = () => {
                   max={500}
                   value={editingSeats}
                   onChange={(e) => setEditingSeats(parseInt(e.target.value, 10) || selectedWorkspace.seatCount)}
-                  className="w-full px-3 py-2 text-sm rounded-lg border border-border-default bg-muted text-fg-primary focus:outline-none focus:ring-2 focus:ring-primary-500"
+                  className="w-full px-3 py-2 text-sm rounded-lg border border-border-control bg-muted text-fg-primary focus:outline-none focus:ring-2 focus:ring-primary-500"
                 />
               </div>
 
