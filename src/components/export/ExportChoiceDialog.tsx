@@ -508,7 +508,7 @@ export const ExportChoiceDialog: React.FC<ExportChoiceDialogProps> = ({
                 <FileSpreadsheet className="h-4 w-4 shrink-0" aria-hidden />
                 <span className="flex flex-col items-center leading-none sm:items-start">
                   <span className="text-xs font-bold">CSV</span>
-                  <span className="hidden font-mono text-[9px] font-normal opacity-80 sm:inline">.csv</span>
+                  <span className="hidden font-mono text-caption font-normal opacity-80 sm:inline">.csv</span>
                 </span>
               </Button>
             )}
@@ -524,7 +524,7 @@ export const ExportChoiceDialog: React.FC<ExportChoiceDialogProps> = ({
                 <MapPin className="h-4 w-4 shrink-0" aria-hidden />
                 <span className="flex flex-col items-center leading-none sm:items-start">
                   <span className="text-xs font-bold">GeoJSON</span>
-                  <span className="hidden font-mono text-[9px] font-normal opacity-70 sm:inline">.geojson</span>
+                  <span className="hidden font-mono text-caption font-normal opacity-70 sm:inline">.geojson</span>
                 </span>
               </Button>
             )}
@@ -540,7 +540,7 @@ export const ExportChoiceDialog: React.FC<ExportChoiceDialogProps> = ({
                 <Compass className="h-4 w-4 shrink-0" aria-hidden />
                 <span className="flex flex-col items-center leading-none sm:items-start">
                   <span className="text-xs font-bold">DXF</span>
-                  <span className="hidden font-mono text-[9px] font-normal opacity-70 sm:inline">.dxf</span>
+                  <span className="hidden font-mono text-caption font-normal opacity-70 sm:inline">.dxf</span>
                 </span>
               </Button>
             )}
@@ -604,7 +604,7 @@ export const ExportChoiceDialog: React.FC<ExportChoiceDialogProps> = ({
                 <FileText className="h-4 w-4 shrink-0" aria-hidden />
                 <span className="flex flex-col items-center leading-none sm:items-start">
                   <span className="text-xs font-bold">PDF</span>
-                  <span className="hidden font-mono text-[9px] font-normal opacity-70 sm:inline">.pdf</span>
+                  <span className="hidden font-mono text-caption font-normal opacity-70 sm:inline">.pdf</span>
                 </span>
               </Button>
             )}
@@ -620,7 +620,7 @@ export const ExportChoiceDialog: React.FC<ExportChoiceDialogProps> = ({
                 <FileJson className="h-4 w-4 shrink-0" aria-hidden />
                 <span className="flex flex-col items-center leading-none sm:items-start">
                   <span className="text-xs font-bold">JSON</span>
-                  <span className="hidden font-mono text-[9px] font-normal opacity-70 sm:inline">.json</span>
+                  <span className="hidden font-mono text-caption font-normal opacity-70 sm:inline">.json</span>
                 </span>
               </Button>
             )}
