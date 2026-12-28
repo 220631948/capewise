@@ -35,6 +35,30 @@
 
 export type EnvironmentalDataAvailability = 'available' | 'unavailable';
 
+export type WildfireFuelLoadClass = 'LOW' | 'MODERATE' | 'HIGH' | 'VERY_HIGH';
+export type WildfireWindExposureTier = 'LOW' | 'MODERATE' | 'HIGH' | 'EXTREME';
+
+export interface BiophysicalSourceAvailability {
+  status: 'available' | 'unavailable';
+  sourceId: string;
+  attribution: string;
+  unavailableReason?: 'timeout' | 'upstream_error' | 'invalid_response' | 'disabled';
+}
+
+export interface BiophysicalWildfireFactors {
+  fuelLoadClass: WildfireFuelLoadClass | null;
+  vegetationType?: string;
+  windSpeedKmh: number | null;
+  windDirectionDegrees: number | null;
+  windGustsKmh: number | null;
+  windExposureTier: WildfireWindExposureTier | null;
+  windBlowingTowardParcel?: boolean;
+  availability: {
+    sanbiWui: BiophysicalSourceAvailability;
+    openMeteoWind: BiophysicalSourceAvailability;
+  };
+}
+
 export interface EnvironmentalRiskQuery {
   parcelSg26: string;
   coordinates: [number, number];
@@ -66,7 +90,8 @@ export interface EnvironmentalRiskResult {
   activeFiresWithin10km: number | null;
   historicalFiresWithin5km: number | null;
   activeHotspots: FirmsHotspot[];
-  wuiDistanceMeters: null;
+  wuiDistanceMeters: number | null;
+  biophysicalFactors?: BiophysicalWildfireFactors;
   dataAvailability: EnvironmentalDataAvailability;
   unavailableReason?: 'timeout' | 'upstream_error' | 'invalid_response';
   provenance: EnvironmentalRiskProvenance;

@@ -48,6 +48,7 @@ import React, { useMemo } from 'react';
 import { Layers, Activity, Check, X } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { useParcelAsyncFetch } from '@/hooks/useParcelAsyncFetch';
+import { fetchWithAuthRetry } from '@/utils/apiConfig';
 import { PropertySpatialContextCard } from '@/components/map/PropertySpatialContextCard';
 import { EnvironmentalHazardCard } from '@/components/planning/EnvironmentalHazardCard';
 import { EnvironmentalHazardService } from '@/services/spatial/EnvironmentalHazardService';
@@ -133,15 +134,22 @@ export const EnvironmentTab: React.FC<DrawerTabComponentProps> = ({
       deps: [sg26Code, wildfireLng, wildfireLat],
       fetcher: async (signal) => {
         if (!wildfireCoords || !sg26Code) return null;
-        const res = await fetch('/api/environmental/risk', {
+        const res = await fetchWithAuthRetry('/api/environmental/risk', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ parcelSg26: String(sg26Code), coordinates: wildfireCoords }),
           signal,
         });
         if (!res.ok) return null;
-        const data = (await res.json()) as EnvironmentalRiskResult | null;
-        return data && typeof data === 'object' ? data : null;
+        const payload = (await res.json()) as
+          | { data?: EnvironmentalRiskResult | null }
+          | EnvironmentalRiskResult
+          | null;
+        const unwrapped: EnvironmentalRiskResult | null =
+          payload && typeof payload === 'object' && 'data' in payload
+            ? (payload.data ?? null)
+            : (payload as EnvironmentalRiskResult | null);
+        return unwrapped && typeof unwrapped === 'object' ? unwrapped : null;
       },
     });
 

@@ -58,6 +58,7 @@ import type {
   ProviderHealthStatus
 } from '@/types/geospatialProvider';
 import { dataGovernor } from '@/services/DataGovernor';
+import { combineFirmsAcquisitionDateTime } from '@/services/environmental/firmsClient';
 import { haversineKilometers } from '@/utils/haversine';
 import { findDiscoveredLayerMetadata } from './providerLayerHelpers';
 
@@ -191,7 +192,7 @@ export class FirmsFireProvider implements GeospatialDataProvider {
 
         return {
           activeFireCountRegional: hotspots.length,
-          nearestFireDistanceKm: nearestDistKm ? Math.round(nearestDistKm * 10) / 10 : null,
+          nearestFireDistanceKm: nearestDistKm !== null ? Math.round(nearestDistKm * 10) / 10 : null,
           nearestFireCoordinates: nearestCoords,
           wuiRiskTier: riskTier,
           seasonalContext: isFireSeason
@@ -237,14 +238,26 @@ export class FirmsFireProvider implements GeospatialDataProvider {
               Number.isFinite(f.geometry.coordinates[0]) &&
               Number.isFinite(f.geometry.coordinates[1])
             )
-            .map((f: any, idx: number) => ({
-              id: f.id || `hotspot_${idx}`,
-              coordinates: [f.geometry.coordinates[0], f.geometry.coordinates[1]] as [number, number],
-              brightnessKelvin: f.properties?.brightness || 320,
-              confidence: f.properties?.confidence || 'nominal',
-              acquisitionDate: f.properties?.acq_date || new Date().toISOString(),
-              satellite: f.properties?.satellite || 'VIIRS'
-            }));
+            .map((f: any, idx: number) => {
+              const rawBrightness = f.properties?.bright_ti4 ?? f.properties?.brightness;
+              const numericBrightness = typeof rawBrightness === 'number'
+                ? rawBrightness
+                : Number.parseFloat(String(rawBrightness ?? ''));
+              const acquisitionDate =
+                (typeof f.properties?.acq_datetime === 'string' && f.properties.acq_datetime.trim())
+                || combineFirmsAcquisitionDateTime(f.properties?.acq_date, f.properties?.acq_time)
+                || (typeof f.properties?.acquisitionDate === 'string' && f.properties.acquisitionDate.trim())
+                || '';
+              return {
+                id: f.id || `hotspot_${idx}`,
+                coordinates: [f.geometry.coordinates[0], f.geometry.coordinates[1]] as [number, number],
+                brightnessKelvin: Number.isFinite(numericBrightness) ? numericBrightness : 0,
+                confidence: f.properties?.confidence || 'nominal',
+                acquisitionDate,
+                satellite: f.properties?.satellite || 'VIIRS'
+              };
+            })
+            .filter((spot: FireHotspotRecord) => Boolean(spot.acquisitionDate));
         }
       }
     } catch {

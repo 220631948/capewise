@@ -4,14 +4,17 @@
  * PURPOSE:
  *   Visual UI card for PBI-052 Wildfire Exposure & Fynbos WUI Screener.
  *   Displays NASA FIRMS active hotspot proximity, 5-year fire history,
- *   and Table Mountain National Park Wildland-Urban Interface (WUI) exposure.
+ *   SANBI BGIS WUI distance & fuel load class, and Open-Meteo fire-weather
+ *   wind conditions.
  *
  * RESPONSIBILITIES:
  *   - Quad-state statutory display (HIGH, MODERATE, LOW, UNAVAILABLE)
  *   - Strictly enforce ZERO false "fire-safe" or "clear" badges under PRAR-X Pattern 2
  *   - Display active hotspots within 10km, distance to nearest detection, and historical count
- *   - Render Cape Peninsula Fynbos Fire Ecology & Disaster Management Act §53 statutory disclosure
- *   - Fully accessible with WCAG AA contrast and surface-50..950 tokens
+ *   - Display WUI boundary distance, fynbos fuel load class, and wind conditions with
+ *     explicit source attribution and partial unavailability indicators
+ *   - Render Cape Peninsula Fynbos Fire Ecology & National Veld and Forest Fire Act notice
+ *   - Fully accessible with WCAG AA contrast and surface-50..900 tokens
  *
  * ARCHITECTURE ROLE:
  *   Environmental risk component embedded inside EnvironmentTab in RightDetailDrawer.
@@ -21,24 +24,54 @@
  *   - WildfireRiskCardProps
  *
  * DEPENDENCIES:
- *   - react, lucide-react (Flame, ShieldAlert, AlertTriangle, Info, Clock, MapPin)
- *   - @/components/ui/Badge, @/lib/utils (cn)
+ *   - react, lucide-react (Flame, ShieldAlert, AlertTriangle, Info, Clock, Trees, Wind)
+ *   - @/lib/utils (cn)
  *   - @/types/environmentalRisk (EnvironmentalRiskResult)
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Added Phase 2 WUI distance, SANBI fuel-load class, and Open-Meteo
+ *     wind exposure metrics with explicit partial-availability handling.
  *   - 2026-11-07: Authored for PBI-052 feature completion (DEC-FEAT-05).
  * ============================================================
  */
 
 import React from 'react';
-import { Flame, ShieldAlert, AlertTriangle, Info, Clock } from 'lucide-react';
+import { Flame, ShieldAlert, AlertTriangle, Info, Clock, Trees, Wind } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import type { EnvironmentalRiskResult } from '@/types/environmentalRisk';
+import type { EnvironmentalRiskResult, WildfireFuelLoadClass } from '@/types/environmentalRisk';
 
 export interface WildfireRiskCardProps {
   assessment: EnvironmentalRiskResult | null;
   isLoading?: boolean;
   className?: string;
+}
+
+function formatMeters(meters: number): string {
+  if (meters <= 0) return '0 m (Inside WUI)';
+  if (meters >= 1000) return `${(meters / 1000).toFixed(1)} km`;
+  return `${Math.round(meters)} m`;
+}
+
+function formatCompassDirection(degrees: number | null): string {
+  if (degrees === null || !Number.isFinite(degrees)) return '';
+  const sectors = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
+  const idx = Math.round((((degrees % 360) + 360) % 360) / 45) % 8;
+  return sectors[idx];
+}
+
+function formatFuelClass(fuelClass: WildfireFuelLoadClass | null): string {
+  switch (fuelClass) {
+    case 'VERY_HIGH':
+      return 'Very High';
+    case 'HIGH':
+      return 'High';
+    case 'MODERATE':
+      return 'Moderate';
+    case 'LOW':
+      return 'Low';
+    default:
+      return 'Unavailable';
+  }
 }
 
 export const WildfireRiskCard: React.FC<WildfireRiskCardProps> = ({
@@ -60,6 +93,8 @@ export const WildfireRiskCard: React.FC<WildfireRiskCardProps> = ({
   const activeCount = assessment?.activeFiresWithin10km ?? 0;
   const historicalCount = assessment?.historicalFiresWithin5km ?? 0;
   const nearestDistanceM = assessment?.nearestFireDistanceMeters;
+  const biophysical = assessment?.biophysicalFactors;
+  const showBiophysical = Boolean(biophysical) || assessment?.wuiDistanceMeters != null;
 
   // Format distance
   const formattedDistance = nearestDistanceM != null
@@ -67,6 +102,27 @@ export const WildfireRiskCard: React.FC<WildfireRiskCardProps> = ({
       ? `${(nearestDistanceM / 1000).toFixed(1)} km`
       : `${Math.round(nearestDistanceM)} m`
     : 'None active within 10 km';
+
+  const sanbiAvailable = biophysical
+    ? biophysical.availability.sanbiWui.status === 'available'
+    : assessment?.wuiDistanceMeters != null;
+  const windAvailable = biophysical
+    ? biophysical.availability.openMeteoWind.status === 'available'
+    : false;
+
+  const formattedWuiDistance = sanbiAvailable
+    ? assessment?.wuiDistanceMeters != null
+      ? formatMeters(assessment.wuiDistanceMeters)
+      : 'Beyond 3 km'
+    : 'Unavailable';
+
+  const formattedFuelLoad = sanbiAvailable && biophysical
+    ? formatFuelClass(biophysical.fuelLoadClass)
+    : 'Unavailable';
+
+  const formattedWind = windAvailable && biophysical && biophysical.windSpeedKmh !== null
+    ? `${Math.round(biophysical.windSpeedKmh)} km/h ${formatCompassDirection(biophysical.windDirectionDegrees)}`.trim()
+    : 'Unavailable';
 
   // PRAR-X Pattern 2: Quad-state mapping with ZERO "clear" or "fire-safe" badges
   const getBadgeConfig = () => {
@@ -121,7 +177,7 @@ export const WildfireRiskCard: React.FC<WildfireRiskCardProps> = ({
               Wildfire & Fynbos WUI Screener
             </h5>
             <p className="text-[11px] text-fg-secondary">
-              NASA FIRMS NRT thermal detection & TMNP interface
+              NASA FIRMS thermal detection & Cape Peninsula WUI
             </p>
           </div>
         </div>
@@ -138,13 +194,13 @@ export const WildfireRiskCard: React.FC<WildfireRiskCardProps> = ({
         </span>
       </div>
 
-      {/* Metrics Grid */}
+      {/* Primary FIRMS Metrics Grid */}
       <div className="grid grid-cols-3 gap-2 text-center">
         <div className="p-2.5 rounded-lg bg-muted/60 border border-border-default/50">
           <span className="text-[10px] uppercase font-bold text-fg-secondary">
             Active (72h)
           </span>
-          <p className="text-sm font-mono font-bold text-fg-primary mt-0.5">
+          <p className="text-sm font-mono tabular-nums font-bold text-fg-primary mt-0.5">
             {assessment ? activeCount : '—'}
           </p>
         </div>
@@ -153,7 +209,7 @@ export const WildfireRiskCard: React.FC<WildfireRiskCardProps> = ({
           <span className="text-[10px] uppercase font-bold text-fg-secondary">
             Nearest Fire
           </span>
-          <p className="text-xs font-mono font-semibold text-fg-primary mt-0.5 truncate" title={formattedDistance}>
+          <p className="text-xs font-mono tabular-nums font-semibold text-fg-primary mt-0.5 truncate" title={formattedDistance}>
             {assessment ? formattedDistance : '—'}
           </p>
         </div>
@@ -162,11 +218,80 @@ export const WildfireRiskCard: React.FC<WildfireRiskCardProps> = ({
           <span className="text-[10px] uppercase font-bold text-fg-secondary">
             5-Yr History
           </span>
-          <p className="text-sm font-mono font-bold text-fg-primary mt-0.5">
+          <p className="text-sm font-mono tabular-nums font-bold text-fg-primary mt-0.5">
             {assessment ? `${historicalCount} fires` : '—'}
           </p>
         </div>
       </div>
+
+      {/* Biophysical WUI, Fuel Load & Wind Conditions */}
+      {showBiophysical && (
+        <div
+          data-testid="wildfire-biophysical-section"
+          className="space-y-2 pt-0.5"
+        >
+          <div className="grid grid-cols-3 gap-2 text-center">
+            <div className="p-2.5 rounded-lg bg-muted/60 border border-border-default/50">
+              <span className="text-[10px] uppercase font-bold text-fg-secondary flex items-center justify-center gap-1">
+                <Trees className="h-3 w-3 text-surface-500 shrink-0" />
+                <span>WUI Distance</span>
+              </span>
+              <p
+                className="text-xs font-mono tabular-nums font-semibold text-fg-primary mt-0.5 truncate"
+                title={formattedWuiDistance}
+              >
+                {formattedWuiDistance}
+              </p>
+            </div>
+
+            <div className="p-2.5 rounded-lg bg-muted/60 border border-border-default/50">
+              <span className="text-[10px] uppercase font-bold text-fg-secondary">
+                Fuel Load
+              </span>
+              <p
+                className="text-xs font-mono font-semibold text-fg-primary mt-0.5 truncate"
+                title={biophysical?.vegetationType || formattedFuelLoad}
+              >
+                {formattedFuelLoad}
+              </p>
+              {sanbiAvailable && biophysical?.vegetationType && (
+                <p className="text-[10px] text-fg-secondary truncate" title={biophysical.vegetationType}>
+                  {biophysical.vegetationType}
+                </p>
+              )}
+            </div>
+
+            <div className="p-2.5 rounded-lg bg-muted/60 border border-border-default/50">
+              <span className="text-[10px] uppercase font-bold text-fg-secondary flex items-center justify-center gap-1">
+                <Wind className="h-3 w-3 text-surface-500 shrink-0" />
+                <span>Wind</span>
+              </span>
+              <p
+                className="text-xs font-mono tabular-nums font-semibold text-fg-primary mt-0.5 truncate"
+                title={formattedWind}
+              >
+                {formattedWind}
+              </p>
+              {windAvailable && biophysical?.windGustsKmh !== null && biophysical?.windGustsKmh !== undefined && (
+                <p className="text-[10px] font-mono tabular-nums text-fg-secondary truncate">
+                  Gusts {Math.round(biophysical.windGustsKmh)} km/h
+                </p>
+              )}
+              {windAvailable && biophysical?.windBlowingTowardParcel && (
+                <p className="text-[10px] font-semibold text-state-error truncate">
+                  Toward parcel
+                </p>
+              )}
+            </div>
+          </div>
+
+          {biophysical && (
+            <p className="text-[10px] text-fg-secondary leading-snug">
+              Sources: NASA FIRMS; SANBI BGIS ({sanbiAvailable ? 'available' : 'unavailable'}); Open-Meteo wind ({windAvailable ? 'available' : 'unavailable'}).
+            </p>
+          )}
+        </div>
+      )}
 
       {/* Statutory & Provenance Notice */}
       <div className="p-2.5 rounded-lg bg-muted/40 border border-border-default/40 text-[11px] text-fg-secondary space-y-1">
