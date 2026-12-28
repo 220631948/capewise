@@ -66,21 +66,21 @@
  * ============================================================
  */
 import type { AgentEngineDeps, CapeWiseTool } from '../types';
-import { spatialBufferTool } from './spatialBuffer';
-import { spatialIntersectionTool } from './spatialIntersection';
+import { createSpatialBufferTool } from './spatialBuffer';
+import { createSpatialIntersectionTool } from './spatialIntersection';
 import { createCctFeatureTools } from './cctFeatureTools';
 import { createParcelLookupTool } from './parcelLookup';
 import { createOsmQueryTool } from './osmQuery';
 import { createOsmGeocoderTool } from './osmGeocoder';
 import { evidenceCompileTool } from './evidenceCompile';
-import { stacSentinelNdviTool } from './stacSentinelNdvi';
+import { createStacSentinelNdviTool } from './stacSentinelNdvi';
 import { envSolarTool } from './envSolar';
-import { envAirQualityTool } from './envAirQuality';
-import { geminiAreaSummaryTool } from './geminiAreaSummary';
+import { createEnvAirQualityTool } from './envAirQuality';
+import { createGeminiAreaSummaryTool } from './geminiAreaSummary';
 import { createNeighborhoodProfileTool } from './neighborhoodProfile';
 import { createTaxUdzSimulatorTool } from './taxUdzSimulator';
 import { createCctComparablesTool } from './cctComparables';
-import { floodRiskTool } from './floodRisk';
+import { createFloodRiskTool } from './floodRisk';
 import { createDevelopmentPrecedentTool } from './developmentPrecedent';
 import { createHeritageLookupTool } from './heritageLookup';
 
@@ -138,21 +138,21 @@ export function createDefaultRegistry(
   deps: AgentEngineDeps
 ): CapeWiseTool[] {
   const registry: CapeWiseTool[] = [
-    widen(spatialBufferTool),
-    widen(spatialIntersectionTool),
-    ...createCctFeatureTools(deps.fetch),
+    widen(createSpatialBufferTool(deps)),
+    widen(createSpatialIntersectionTool(deps)),
+    ...createCctFeatureTools(deps),
     widen(createParcelLookupTool(deps)),
     widen(createOsmQueryTool(deps)),
     widen(createOsmGeocoderTool(deps)),
-    widen(stacSentinelNdviTool),
+    widen(createStacSentinelNdviTool(deps)),
     widen(envSolarTool),
-    widen(envAirQualityTool),
-    widen(geminiAreaSummaryTool),
+    widen(createEnvAirQualityTool(deps)),
+    widen(createGeminiAreaSummaryTool(deps)),
     widen(createNeighborhoodProfileTool(deps)),
     widen(createTaxUdzSimulatorTool(deps)),
     widen(evidenceCompileTool),
-    widen(createCctComparablesTool(deps.fetch)),
-    widen(floodRiskTool),
+    widen(createCctComparablesTool(deps)),
+    widen(createFloodRiskTool(deps)),
     widen(createDevelopmentPrecedentTool(deps)),
     widen(createHeritageLookupTool(deps)),
   ];

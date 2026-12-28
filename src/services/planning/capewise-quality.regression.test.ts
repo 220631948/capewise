@@ -52,7 +52,7 @@
  *     tests for checks 28 (ZoningEnvelopeMassingService), 29 (riskService isCapeFlatsLowLyingCatchment),
  *     and 30 (SpatialComputationService.filterComparableSales); added check 31 for
  *     formatSg26Code strict 26-character Surveyor-General cadastre key invariants.
- *   - Added check 32 for EvidenceEngine coordinate validation, Null Island rejection, and finding linkage.
+ *   - Historical check 32 (formerly legacy EvidenceEngine) superseded by unified EvidenceLedgerService and agent-core evidence_compile SHA-256 sealing.
  *   - Added check 43 for the pre-commit governance hook: docs-only commits pass without
  *     `typescript`, while a source file without the parser aborts the commit (fail closed).
  *

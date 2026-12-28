@@ -181,9 +181,9 @@ export function createOsmQueryTool(deps: AgentEngineDeps): CapeWiseTool<OsmQuery
     const evidence: EvidenceItem = {
       id: `${ctx.traceId}:osm_query`,
       source: 'osm',
-      sourceUrl,
+      sourceUrl: sourceUrl || OVERPASS_ENDPOINTS[0],
       toolName: 'osm_query',
-      capturedAt: new Date().toISOString(),
+      capturedAt: deps.now().toISOString(),
       geometryType: 'point',
       confidence: 'high',
       tier: 1,

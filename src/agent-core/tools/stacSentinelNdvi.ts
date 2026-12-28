@@ -44,6 +44,7 @@
  */
 
 import type {
+  AgentEngineDeps,
   AgentToolContext,
   CapeWiseTool,
   EvidenceItem,
@@ -73,8 +74,11 @@ export interface StacSentinelNdviOutput {
   };
 }
 
-export const stacSentinelNdviTool: CapeWiseTool<StacSentinelNdviInput> = {
-  name: "stac_sentinel_ndvi",
+export function createStacSentinelNdviTool(
+  deps: Pick<AgentEngineDeps, 'fetch' | 'now'>
+): CapeWiseTool<StacSentinelNdviInput> {
+  return {
+    name: "stac_sentinel_ndvi",
   description:
     "Retrieve Sentinel-2 L2A scene metadata and NDVI band asset URLs over a Cape Town bounding box. The vegetation index is not computed by this tool.",
   inputSchema: {
@@ -116,7 +120,7 @@ export const stacSentinelNdviTool: CapeWiseTool<StacSentinelNdviInput> = {
     }
 
     const days = input.daysLookback ?? 30;
-    const now = new Date();
+    const now = deps.now();
     const startDate = new Date(now.getTime() - days * 24 * 60 * 60 * 1000);
     const datetime = `${startDate.toISOString()}/${now.toISOString()}`;
 
@@ -134,7 +138,7 @@ export const stacSentinelNdviTool: CapeWiseTool<StacSentinelNdviInput> = {
 
     let scene: any = null;
     try {
-      const res = await fetch(stacEndpoint, {
+      const res = await deps.fetch(stacEndpoint, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(body),
@@ -196,7 +200,7 @@ export const stacSentinelNdviTool: CapeWiseTool<StacSentinelNdviInput> = {
       source: "stac-sentinel2",
       sourceUrl: "https://earth-search.aws.element84.com/v1",
       toolName: "stac_sentinel_ndvi",
-      capturedAt: new Date().toISOString(),
+      capturedAt: deps.now().toISOString(),
       geometryType: "polygon",
       confidence: isMarginalCloud ? "medium" : "high",
       tier: 1,
@@ -216,4 +220,11 @@ export const stacSentinelNdviTool: CapeWiseTool<StacSentinelNdviInput> = {
       evidence: [evidence],
     };
   },
-};
+  };
+}
+
+export const stacSentinelNdviTool: CapeWiseTool<StacSentinelNdviInput> =
+  createStacSentinelNdviTool({
+    fetch: (input, init) => globalThis.fetch(input, init),
+    now: () => new Date(),
+  });

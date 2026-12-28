@@ -33,6 +33,8 @@
  * CHANGE NOTES:
  *   - propertyLeads added for CRM intake.
  *   - fieldImportBatches, fieldInspections, inspectionPhotos added for QField surveying.
+ *   - 2026-12-28: Added `evidence` table matching postgres-planning-schema.sql:L176-L189
+ *     for tenant-scoped SHA-256 evidence ledger persistence.
  *
  * AI AGENT NOTES:
  *   - Keep column names aligned with db/operations.ts queries.
@@ -40,7 +42,7 @@
  * ============================================================
  */
 import { relations } from 'drizzle-orm';
-import { integer, pgTable, serial, text, timestamp, boolean } from 'drizzle-orm/pg-core';
+import { integer, jsonb, pgTable, serial, text, timestamp, boolean } from 'drizzle-orm/pg-core';
 
 // Define the 'users' table
 export const users = pgTable('users', {
@@ -209,4 +211,23 @@ export const inspectionPhotosRelations = relations(inspectionPhotos, ({ one }) =
     references: [fieldInspections.id],
   }),
 }));
+
+// ============================================================
+// Unified Evidence Ledger (matches postgres-planning-schema.sql:L176-L189)
+// ============================================================
+
+export const evidence = pgTable('evidence', {
+  id: serial('id').primaryKey(),
+  propertyId: integer('property_id'),
+  query: text('query').notNull(),
+  inputsJson: jsonb('inputs_json').notNull(),
+  outputsJson: jsonb('outputs_json').notNull(),
+  origin: text('origin').notNull(),
+  resultType: text('result_type').notNull(),
+  provenance: text('provenance').notNull(),
+  version: text('version').notNull().default('1.0.0'),
+  tenantId: text('tenant_id').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+});
 

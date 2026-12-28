@@ -91,7 +91,7 @@ function assertValidCenter(lngLat: LngLat): void {
   });
 }
 
-function getFixturePlaces(center: [number, number]): PlaceRecord[] {
+function getFixturePlaces(center: [number, number], fetchedAtIso: string): PlaceRecord[] {
   return CAPE_TOWN_RECORDED_PLACES.map(p => {
     const category = classifyPlaceTypes(p.types, p.primaryType) || 'education';
     const dist = calculateStraightLineDistanceMeters(center, [p.location.longitude, p.location.latitude]);
@@ -112,7 +112,7 @@ function getFixturePlaces(center: [number, number]): PlaceRecord[] {
       websiteUri: p.websiteUri,
       source: 'fixture',
       tier: 'provider',
-      fetchedAt: new Date().toISOString(),
+      fetchedAt: fetchedAtIso,
     };
   });
 }
@@ -172,6 +172,8 @@ export function createNeighborhoodProfileTool(
       let rawPlaces: PlaceRecord[] = [];
       let provider: 'google-places' | 'osm' | 'fixture' | 'hybrid' = 'fixture';
 
+      const capturedAtIso = deps.now().toISOString();
+
       try {
         const res = await deps.fetch('/api/places/nearbySearch', {
           method: 'POST',
@@ -196,12 +198,12 @@ export function createNeighborhoodProfileTool(
         }
       } catch {
         // Fallback gracefully to offline fixtures if server fetch fails
-        rawPlaces = getFixturePlaces(input.center);
+        rawPlaces = getFixturePlaces(input.center, capturedAtIso);
         provider = 'fixture';
       }
 
       if (rawPlaces.length === 0) {
-        rawPlaces = getFixturePlaces(input.center);
+        rawPlaces = getFixturePlaces(input.center, capturedAtIso);
         provider = 'fixture';
       }
 
@@ -222,12 +224,19 @@ export function createNeighborhoodProfileTool(
       );
 
       // Convert domain evidence items to agent-core EvidenceItem format
+      const providerSourceUrl =
+        provider === 'google-places'
+          ? 'https://places.googleapis.com/v1/places:searchNearby'
+          : provider === 'osm'
+            ? 'https://overpass-api.de/api/interpreter'
+            : 'urn:capewise:tool:neighborhood_profile:fixture';
+
       const evidenceItems: EvidenceItem[] = profile.evidence.map((item, idx) => ({
         id: item.id || `${ctx.traceId}:neighborhood:${idx}`,
         source: item.source,
-        sourceUrl: '',
+        sourceUrl: item.tier === 0 ? 'urn:capewise:tool:neighborhood_profile' : providerSourceUrl,
         toolName: 'neighborhood_profile',
-        capturedAt: deps.now().toISOString(),
+        capturedAt: capturedAtIso,
         geometryType: item.id.includes('straightline') ? 'polygon' : 'point',
         confidence: item.tier === 0 ? 'high' : 'medium',
         tier: (item.tier === 'provider' ? 1 : item.tier) as 0 | 1 | 2,

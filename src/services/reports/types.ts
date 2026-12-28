@@ -26,6 +26,15 @@ export interface CanonicalSealPayload {
   tenantId: string;
 }
 
+export type ReportSealType =
+  | 'due_diligence_dossier'
+  | 'valuation_objection_pack'
+  | 'site_assembly_memo'
+  | 'feasibility_dossier'
+  | 'solar_insights_report'
+  | 'agent_run'
+  | 'field_inspection';
+
 export interface ReportSealRecord {
   id: string;                    // Full 64-char lowercase SHA-256 Hex Digest
   shortCode: string;             // e.g. "CW-A1B2C3D4"
@@ -40,7 +49,7 @@ export interface ReportSealRecord {
   generatedByUserId?: string;
   generatedAt: string;
   expiresAt: string | null;
-  reportType: 'due_diligence_dossier' | 'valuation_objection_pack' | 'site_assembly_memo' | 'feasibility_dossier' | 'solar_insights_report';
+  reportType: ReportSealType;
   canonicalJson: string;
   pdfBinarySha256?: string;      // SHA-256 of final PDF artefact bytes (PBI-042)
   supersedesSealId?: string;     // Link to historical baseline that this report replaces (PBI-035)

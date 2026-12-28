@@ -53,6 +53,8 @@ import crypto from 'node:crypto';
 import type { Request, Response } from 'express';
 import { createEngine, type AgentStreamEvent } from '../../agent-core/index.ts';
 import type { AuthedRequest } from '../authGuard.ts';
+import { EvidenceLedgerService } from '../../services/evidence/EvidenceLedgerService.ts';
+import type { ReportSealStore } from '../../services/reports/ReportSealStore.ts';
 
 export const AGENT_SESSION_TTL_MS = 5 * 60 * 1000;
 
@@ -95,6 +97,8 @@ export interface AgentStreamRouteDeps {
   now?: () => number;
   fetchImpl?: typeof fetch;
   ttlMs?: number;
+  evidenceLedger?: EvidenceLedgerService;
+  sealStore?: Pick<ReportSealStore, 'saveSeal'> | null;
 }
 
 export function sanitizeStreamQuery(raw: unknown): string {
@@ -203,6 +207,12 @@ export function createAgentStreamHandlers(deps: AgentStreamRouteDeps = {}) {
   const now = deps.now ?? (() => Date.now());
   const baseFetch = deps.fetchImpl ?? globalThis.fetch.bind(globalThis);
   const ttlMs = deps.ttlMs ?? AGENT_SESSION_TTL_MS;
+  const evidenceLedger =
+    deps.evidenceLedger ??
+    new EvidenceLedgerService({
+      sealStore: deps.sealStore ?? null,
+      now: () => new Date(now()),
+    });
 
   const sessions = new Map<string, AgentRunSession>();
 
@@ -489,7 +499,9 @@ export function createAgentStreamHandlers(deps: AgentStreamRouteDeps = {}) {
       };
       session.listeners.add(primaryListener);
 
-      const onStreamEvent = (event: AgentStreamEvent) => {
+      let deferredDoneEvent: AgentStreamEvent | null = null;
+
+      const emitStreamEvent = (event: AgentStreamEvent) => {
         if (session.canceled || session.abortController.signal.aborted) {
           return;
         }
@@ -505,6 +517,17 @@ export function createAgentStreamHandlers(deps: AgentStreamRouteDeps = {}) {
         for (const listener of Array.from(session.listeners)) {
           listener.write(sseFormatted);
         }
+      };
+
+      const onStreamEvent = (event: AgentStreamEvent) => {
+        if (session.canceled || session.abortController.signal.aborted) {
+          return;
+        }
+        if (event.type === 'done') {
+          deferredDoneEvent = event;
+          return;
+        }
+        emitStreamEvent(event);
       };
 
       res.on('close', () => {
@@ -533,7 +556,26 @@ export function createAgentStreamHandlers(deps: AgentStreamRouteDeps = {}) {
             onStreamEvent
           );
 
-          if (!session.canceled) {
+          if (!session.canceled && !abortController.signal.aborted) {
+            const seal = await evidenceLedger.sealAndPersistAgentRun({
+              tenantId: verifiedTenantId,
+              userId: verifiedUserId,
+              query: safeQuery,
+              run,
+              ...(safeCenter ? { center: safeCenter } : {}),
+              ...(safeErfNo ? { erfNo: safeErfNo } : {}),
+              ...(safeSuburb ? { suburb: safeSuburb } : {}),
+            });
+            run.seal = seal;
+
+            if (deferredDoneEvent && deferredDoneEvent.type === 'done') {
+              emitStreamEvent({
+                ...deferredDoneEvent,
+                result: run,
+                seal,
+              });
+            }
+
             session.completed = true;
             session.finalResult = run;
           }

@@ -34,6 +34,8 @@
  *
  * CHANGE NOTES:
  *   - 2026-09-06: Initial collect-once guardian for POC 6.
+ *   - 2026-12-28: Added canonical JSON serialization and deterministic SHA-256
+ *     digest calculation per EvidenceItem and across the compiled block.
  *
  * AI AGENT NOTES:
  *   - Do not re-assign tiers here; sealing (Tier 2) happens later in the
@@ -41,6 +43,7 @@
  *   - Preserve sourceUrl verbatim from upstream tools; never rewrite URLs.
  * ============================================================
  */
+import crypto from 'node:crypto';
 import type {
   AgentToolContext,
   CapeWiseTool,
@@ -56,13 +59,77 @@ export interface EvidenceCompileInput {
 export interface EvidenceCompileOutput {
   count: number;
   items: EvidenceItem[];
+  blockDigest: string;
+  shortCode: string;
   notes?: string;
+}
+
+function canonicalizeValue(value: unknown): unknown {
+  if (Array.isArray(value)) {
+    return value.map(canonicalizeValue);
+  }
+  if (value !== null && typeof value === 'object') {
+    const record = value as Record<string, unknown>;
+    const sorted: Record<string, unknown> = {};
+    for (const key of Object.keys(record).sort()) {
+      const entry = record[key];
+      if (entry !== undefined) {
+        sorted[key] = canonicalizeValue(entry);
+      }
+    }
+    return sorted;
+  }
+  return value;
+}
+
+/**
+ * Produces a deterministic canonical JSON representation of an EvidenceItem,
+ * omitting any pre-existing `sha256` field so re-compilation is idempotent.
+ */
+export function canonicalizeEvidenceItem(item: EvidenceItem): string {
+  const { sha256: _existing, ...unsigned } = item;
+  return JSON.stringify(canonicalizeValue(unsigned));
+}
+
+/**
+ * Computes a 64-character lowercase hex SHA-256 digest for a single EvidenceItem.
+ */
+export function computeEvidenceItemDigest(item: EvidenceItem): string {
+  const canonicalJson = canonicalizeEvidenceItem(item);
+  return crypto.createHash('sha256').update(canonicalJson).digest('hex').toLowerCase();
+}
+
+/**
+ * Computes a 64-character lowercase hex SHA-256 digest over a compiled block
+ * of evidence items and optional compilation notes.
+ */
+export function computeEvidenceBlockDigest(
+  items: EvidenceItem[],
+  notes?: string
+): string {
+  const payload = canonicalizeValue({
+    items: items.map((item) => ({
+      id: item.id,
+      sha256: item.sha256 ?? computeEvidenceItemDigest(item),
+    })),
+    ...(notes !== undefined ? { notes } : {}),
+  });
+  return crypto
+    .createHash('sha256')
+    .update(JSON.stringify(payload))
+    .digest('hex')
+    .toLowerCase();
+}
+
+export function deriveEvidenceShortCode(fullHexDigest: string): string {
+  const clean = fullHexDigest.toLowerCase().replace(/[^a-f0-9]/g, '');
+  return `CW-${clean.slice(0, 8).toUpperCase()}`;
 }
 
 export const evidenceCompileTool: CapeWiseTool<EvidenceCompileInput> = {
   name: 'evidence_compile',
   description:
-    'Collect and de-duplicate evidence items from previous steps into the run evidence block.',
+    'Collect, de-duplicate, canonicalize, and SHA-256 digest evidence items from previous steps into the run evidence block.',
   inputSchema: {
     type: 'object',
     properties: {
@@ -76,23 +143,30 @@ export const evidenceCompileTool: CapeWiseTool<EvidenceCompileInput> = {
   requiresAuth: true,
   egress: [],
   handler: (input, _ctx: AgentToolContext): ToolResult => {
+    const incoming = Array.isArray(input?.items) ? input.items : [];
     const seen = new Set<string>();
     const merged: EvidenceItem[] = [];
-    for (const item of input.items) {
+    for (const item of incoming) {
+      if (!item || typeof item !== 'object' || typeof item.id !== 'string') {
+        continue;
+      }
       if (seen.has(item.id)) continue;
       seen.add(item.id);
-      merged.push(item);
+      const sha256 = computeEvidenceItemDigest(item);
+      merged.push({
+        ...item,
+        sha256,
+      });
     }
+    const blockDigest = computeEvidenceBlockDigest(merged, input?.notes);
+    const shortCode = deriveEvidenceShortCode(blockDigest);
     const output: EvidenceCompileOutput = {
       count: merged.length,
       items: merged,
-      notes: input.notes,
+      blockDigest,
+      shortCode,
+      ...(input?.notes !== undefined ? { notes: input.notes } : {}),
     };
-    // Only claim a count when something was actually compiled. The planner
-    // reaches this tool with an empty items array (it cannot know what earlier
-    // steps will collect), so an unconditional "Compiled 0 evidence items" line
-    // contradicted the Sources line that answerFromSteps derives from the real
-    // collected evidence.
     return {
       content: [
         { type: 'json', data: output },
@@ -101,6 +175,10 @@ export const evidenceCompileTool: CapeWiseTool<EvidenceCompileInput> = {
           : []),
       ],
       evidence: merged,
+      annotations: {
+        blockDigest,
+        shortCode,
+      },
     };
   },
 };

@@ -57,6 +57,8 @@ import {
   createRequireAuthorizedTenant,
   getAuthorizedTenantId,
 } from '../middleware/requireAuthorizedTenant.ts';
+import type { EvidenceLedgerService } from '../../services/evidence/EvidenceLedgerService.ts';
+import type { ReportSealStore } from '../../services/reports/ReportSealStore.ts';
 
 const execFileAsync = promisify(execFile);
 const EXTRACTOR_TIMEOUT_MS = 30_000;
@@ -143,6 +145,8 @@ const requireSurveyTenant = createRequireAuthorizedTenant({
 
 export interface SurveyRouterOptions {
   extractorScript?: string;
+  evidenceLedger?: EvidenceLedgerService;
+  sealStore?: Pick<ReportSealStore, 'saveSeal'> | null;
 }
 
 export function createSurveyRouter(
@@ -536,7 +540,11 @@ export function createSurveyRouter(
           tenantId,
           qaStatus as 'approved' | 'rejected',
           reviewerUid,
-          qaNotes
+          qaNotes,
+          {
+            ...(options?.evidenceLedger ? { evidenceLedger: options.evidenceLedger } : {}),
+            ...(options?.sealStore !== undefined ? { sealStore: options.sealStore } : {}),
+          }
         );
 
         if (!result.success) {
@@ -548,6 +556,7 @@ export function createSurveyRouter(
           inspectionId: id,
           qaStatus,
           evidenceId: result.evidenceId,
+          ...(result.seal ? { seal: result.seal } : {}),
           reviewedBy: reviewerUid,
         });
       } catch (err: any) {

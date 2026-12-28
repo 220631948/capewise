@@ -39,6 +39,11 @@ import { db as sqlDb } from './index.ts';
 import * as sqlSchema from './schema.ts';
 import { eq, and, desc, inArray } from 'drizzle-orm';
 import type { VerifiedEvidenceItem, EvidenceProvenance } from '../types/evidence.ts';
+import {
+  EvidenceLedgerService,
+  type FieldInspectionSealSummary,
+} from '../services/evidence/EvidenceLedgerService.ts';
+import type { ReportSealStore } from '../services/reports/ReportSealStore.ts';
 
 const isSqlActive = (): boolean => {
   return !!process.env.SQL_HOST;
@@ -311,17 +316,29 @@ export async function getFieldInspectionsByParcel(parcelId: string, tenantId: st
   return results.sort((a, b) => (b.createdAt?.getTime() || 0) - (a.createdAt?.getTime() || 0));
 }
 
+export interface FieldInspectionQaOptions {
+  evidenceLedger?: EvidenceLedgerService;
+  sealStore?: Pick<ReportSealStore, 'saveSeal'> | null;
+}
+
 /**
  * Execute QA Review on a field inspection.
- * When approved, mints a VerifiedEvidenceItem into CapeWise's evidence store.
+ * When approved, mints and seals a VerifiedEvidenceItem into CapeWise's
+ * unified evidence ledger (Postgres `evidence` table + `ReportSealStore`).
  */
 export async function updateFieldInspectionQa(
   inspectionId: string,
   tenantId: string,
   qaStatus: 'approved' | 'rejected',
   reviewerUid: string,
-  qaNotes?: string
-): Promise<{ success: boolean; evidenceId?: string; error?: string }> {
+  qaNotes?: string,
+  options?: FieldInspectionQaOptions
+): Promise<{
+  success: boolean;
+  evidenceId?: string;
+  seal?: FieldInspectionSealSummary;
+  error?: string;
+}> {
   const now = new Date();
   let inspection: any = null;
 
@@ -353,9 +370,10 @@ export async function updateFieldInspectionQa(
     return { success: false, error: `Inspection ${inspectionId} not found for tenant ${tenantId}` };
   }
 
-  let evidenceId: string | undefined = undefined;
+  let evidenceId: string | undefined;
+  let seal: FieldInspectionSealSummary | undefined;
 
-  // Additive Evidence Ledger: When approved, mint an immutable VerifiedEvidenceItem
+  // Additive Evidence Ledger: When approved, mint and seal an immutable VerifiedEvidenceItem
   if (qaStatus === 'approved') {
     evidenceId = `EVID_FIELD_${inspectionId}`;
     const latNum = parseFloat(inspection.lat);
@@ -377,7 +395,7 @@ export async function updateFieldInspectionQa(
       type: 'field_observation',
       title: `Field Inspection: ${inspection.parcelId} (${inspection.accessStatus})`,
       description: `Observed Land Use: ${inspection.observedLandUse || 'Unspecified'}; Condition: ${inspection.buildingCondition || 'Unspecified'}. Notes: ${inspection.notes || 'None'}. Blockage: ${inspection.blockageReason || 'None'}.`,
-      coordinates: !isNaN(lngNum) && !isNaN(latNum) ? [lngNum, latNum] : undefined,
+      ...(!isNaN(lngNum) && !isNaN(latNum) ? { coordinates: [lngNum, latNum] as [number, number] } : {}),
       provenance,
       rawPayload: {
         inspectionId: inspection.id,
@@ -387,14 +405,30 @@ export async function updateFieldInspectionQa(
         observedLandUse: inspection.observedLandUse,
         gnssAccuracyM: inspection.gnssAccuracyM,
         qaReviewerUid: reviewerUid,
-        qaNotes,
+        ...(qaNotes !== undefined ? { qaNotes } : {}),
       },
       verified: true,
       verifiedAt: now.toISOString(),
       verifierUid: reviewerUid,
     };
 
-    console.log(`[SURVEY-DB] Minted immutable VerifiedEvidenceItem ${evidenceId} for parcel ${inspection.parcelId}`);
+    const ledger =
+      options?.evidenceLedger ??
+      new EvidenceLedgerService({
+        sealStore: options?.sealStore ?? null,
+        now: () => now,
+      });
+
+    seal = await ledger.sealAndPersistFieldInspection({
+      tenantId,
+      reviewerUid,
+      inspectionId,
+      evidenceItem,
+    });
+
+    console.log(
+      `[SURVEY-DB] Minted & sealed VerifiedEvidenceItem ${evidenceId} (${seal.shortCode}) for parcel ${inspection.parcelId}`
+    );
   }
 
   // Update SQL record
@@ -431,5 +465,9 @@ export async function updateFieldInspectionQa(
     memInspections.set(inspectionId, item);
   }
 
-  return { success: true, evidenceId };
+  return {
+    success: true,
+    ...(evidenceId ? { evidenceId } : {}),
+    ...(seal ? { seal } : {}),
+  };
 }

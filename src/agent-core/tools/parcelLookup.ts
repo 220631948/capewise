@@ -101,7 +101,7 @@ export function createParcelLookupTool(
         source: 'cct-open-data',
         sourceUrl: COCT_PARCEL_SOURCE,
         toolName: 'parcel_lookup',
-        capturedAt: new Date().toISOString(),
+        capturedAt: deps.now().toISOString(),
         geometryType: 'polygon',
         confidence: 'high',
         tier: 1,

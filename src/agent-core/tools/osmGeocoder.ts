@@ -200,7 +200,7 @@ export function createOsmGeocoderTool(
       source: 'osm',
       sourceUrl: `${NOMINATIM_BASE}/`,
       toolName: 'osm_geocoder',
-      capturedAt: new Date().toISOString(),
+      capturedAt: deps.now().toISOString(),
       geometryType: 'point',
       confidence: 'high',
       tier: 1,

@@ -56,6 +56,7 @@
  * ============================================================
  */
 import type {
+  AgentEngineDeps,
   AgentToolContext,
   CapeWiseTool,
   EvidenceItem,
@@ -151,8 +152,11 @@ function floodIndexFromVerdict(verdict: FloodVerdict): 'LOW' | 'MODERATE' | 'ELE
   }
 }
 
-export const floodRiskTool: CapeWiseTool<FloodRiskInput> = {
-  name: 'flood_risk',
+export function createFloodRiskTool(
+  deps: Pick<AgentEngineDeps, 'now'>
+): CapeWiseTool<FloodRiskInput> {
+  return {
+    name: 'flood_risk',
   description:
     'Assess flood and coastal setback risk for a Cape Town parcel using geographic proximity heuristics. Returns a quad-state verdict, contributing factors and recommendations. Indicative pre-screen only — not an authoritative flood certificate.',
   inputSchema: {
@@ -268,9 +272,9 @@ export const floodRiskTool: CapeWiseTool<FloodRiskInput> = {
     const evidence: EvidenceItem = {
       id: `${ctx.traceId}:flood_risk`,
       source: 'computed',
-      sourceUrl: '',
+      sourceUrl: 'urn:capewise:tool:flood_risk',
       toolName: 'flood_risk',
-      capturedAt: new Date().toISOString(),
+      capturedAt: deps.now().toISOString(),
       geometryType: 'point',
       confidence: 'low',
       tier: 0,
@@ -291,4 +295,8 @@ export const floodRiskTool: CapeWiseTool<FloodRiskInput> = {
       evidence: [evidence],
     };
   },
-};
+  };
+}
+
+export const floodRiskTool: CapeWiseTool<FloodRiskInput> =
+  createFloodRiskTool({ now: () => new Date() });

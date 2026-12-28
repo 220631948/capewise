@@ -50,6 +50,8 @@
  *     for Beyond Limits Cycle 2 GeoAI queries.
  *   - 2026-12-25: Added optional AbortSignal to AgentToolContext and structured
  *     session_status event variant to AgentStreamEvent for replay/cancel parity.
+ *   - 2026-12-28: Added optional sha256 digest to EvidenceItem and AgentRunSealSummary
+ *     seal summary to AgentRunResult and done stream events.
  *
  * AI AGENT NOTES:
  *   - EPSG:4326 [lng, lat] is the only portable coordinate convention here.
@@ -104,6 +106,17 @@ export interface EvidenceItem {
   confidence: 'high' | 'medium' | 'low';
   tier: 0 | 1 | 2;
   assertions: string[];
+  sha256?: string;
+}
+
+export interface AgentRunSealSummary {
+  id: string;
+  shortCode: string;
+  blockDigest: string;
+  itemCount: number;
+  sealedAt: string;
+  persistedToPostgres?: boolean;
+  persistedToSealStore?: boolean;
 }
 
 export interface ToolResult {
@@ -168,6 +181,7 @@ export interface AgentRunResult {
   totalCostCent: number;
   converged: boolean;
   badges: AgentBadge[];
+  seal?: AgentRunSealSummary;
 }
 
 export interface AgentEngineDeps {
@@ -234,6 +248,7 @@ export type AgentStreamEvent =
       type: 'done';
       runId: string;
       result: AgentRunResult;
+      seal?: AgentRunSealSummary;
       timestamp: string;
     }
   | {

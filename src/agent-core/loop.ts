@@ -49,6 +49,8 @@
  *     step duration tracking, and Dual-Mode Hybrid Planner integration.
  *   - 2026-12-25: Propagated ctx.signal AbortSignal through planning and step
  *     execution to stop in-flight work and suppress events after cancellation.
+ *   - 2026-12-28: Injected collectedEvidence into evidence_compile during
+ *     resolveInput and propagated compiled SHA-256 digests and seal summary.
  *
  * AI AGENT NOTES:
  *   - The $step input resolver must fail fast on missing references.
@@ -64,6 +66,7 @@ import type {
   AgentBadge,
   AgentPlanStep,
   AgentRunResult,
+  AgentRunSealSummary,
   AgentStepResult,
   AgentStreamCallback,
   AgentToolContext,
@@ -123,6 +126,7 @@ export class AgentEngine {
     const collectedEvidence: EvidenceItem[] = [];
     const badges: AgentBadge[] = [];
     const governor = new BudgetGovernor(ctx.budgetRemainingCent, MAX_STEPS);
+    let compiledSeal: AgentRunSealSummary | undefined;
 
     await onEvent?.({
       type: 'run_start',
@@ -153,7 +157,7 @@ export class AgentEngine {
         });
 
         try {
-          const resolvedInput = this.resolveInput(step, stepResults);
+          const resolvedInput = this.resolveInput(step, stepResults, collectedEvidence);
           const tool = findTool(this.registry, toolName);
 
           // Pre-flight budget verification
@@ -176,7 +180,8 @@ export class AgentEngine {
 
           for (const item of result.evidence ?? []) {
             this.throwIfAborted(ctx.signal);
-            if (!collectedEvidence.find((e) => e.id === item.id)) {
+            const existingIdx = collectedEvidence.findIndex((e) => e.id === item.id);
+            if (existingIdx === -1) {
               collectedEvidence.push(item);
               await onEvent?.({
                 type: 'evidence_captured',
@@ -185,6 +190,37 @@ export class AgentEngine {
                 evidence: item,
                 timestamp: this.deps.now().toISOString(),
               });
+            } else if (item.sha256 && !collectedEvidence[existingIdx].sha256) {
+              collectedEvidence[existingIdx] = item;
+            }
+          }
+
+          if (toolName === 'evidence_compile') {
+            const jsonContent = result.content.find((c) => c.type === 'json');
+            const compileData =
+              jsonContent && jsonContent.type === 'json' && jsonContent.data && typeof jsonContent.data === 'object'
+                ? (jsonContent.data as Record<string, unknown>)
+                : null;
+            const blockDigest =
+              compileData && typeof compileData.blockDigest === 'string'
+                ? compileData.blockDigest
+                : typeof result.annotations?.blockDigest === 'string'
+                  ? result.annotations.blockDigest
+                  : null;
+            const shortCode =
+              compileData && typeof compileData.shortCode === 'string'
+                ? compileData.shortCode
+                : typeof result.annotations?.shortCode === 'string'
+                  ? result.annotations.shortCode
+                  : null;
+            if (blockDigest && shortCode) {
+              compiledSeal = {
+                id: blockDigest,
+                shortCode,
+                blockDigest,
+                itemCount: collectedEvidence.length,
+                sealedAt: this.deps.now().toISOString(),
+              };
             }
           }
         } catch (err) {
@@ -236,12 +272,14 @@ export class AgentEngine {
         totalCostCent: governor.getSpentCents(),
         converged: stepResults.length > 0 && stepResults.every((s) => s.ok),
         badges,
+        ...(compiledSeal ? { seal: compiledSeal } : {}),
       };
 
       await onEvent?.({
         type: 'done',
         runId,
         result: runResult,
+        ...(compiledSeal ? { seal: compiledSeal } : {}),
         timestamp: this.deps.now().toISOString(),
       });
 
@@ -264,9 +302,13 @@ export class AgentEngine {
 
   private resolveInput(
     step: AgentPlanStep,
-    prior: AgentStepResult[]
+    prior: AgentStepResult[],
+    collectedEvidence: EvidenceItem[] = []
   ): unknown {
     if (!step.input || typeof step.input !== 'object') {
+      if (step.toolName === 'evidence_compile') {
+        return { items: [...collectedEvidence] };
+      }
       return step.input;
     }
     const input = step.input as Record<string, unknown>;
@@ -281,6 +323,15 @@ export class AgentEngine {
       } else {
         resolved[key] = value;
       }
+    }
+    if (step.toolName === 'evidence_compile') {
+      const explicitItems = Array.isArray(resolved.items)
+        ? (resolved.items as EvidenceItem[])
+        : [];
+      resolved.items =
+        explicitItems.length > 0
+          ? [...collectedEvidence, ...explicitItems]
+          : [...collectedEvidence];
     }
     return resolved;
   }
