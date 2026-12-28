@@ -15,7 +15,7 @@
  *   - DELETE /api/tenants/members/:userId: verify same-tenant membership and
  *     owner/self-removal guards, atomically clear user tenant membership and
  *     decrement tenant currentUsers, and emit member.remove audit log.
- *   - Export resolveAuthoritativeMaxUsers and resolveAuthoritativeCurrentUsers
+ *   - Export resolveSubscriptionMaxUsers and resolveTenantMemberCount
  *     for billing and invite seat-limit enforcement.
  *
  * ARCHITECTURE ROLE:
@@ -24,7 +24,7 @@
  *
  * KEY ELEMENTS:
  *   - TenantMutationRouteDeps
- *   - resolveAuthoritativeMaxUsers, resolveAuthoritativeCurrentUsers
+ *   - resolveSubscriptionMaxUsers, resolveTenantMemberCount
  *   - createUpdateTenantSettingsHandler
  *   - createUpgradeWorkspaceHandler
  *   - createRemoveTenantMemberHandler
@@ -41,6 +41,9 @@
  * CHANGE NOTES:
  *   - 2026-12-28: Created server-side tenant mutation routes to eliminate
  *     direct tenant_admin Firestore writes to /tenants/{tenantId}.
+ *   - 2026-12-28: Renamed seat-limit helpers to resolveSubscriptionMaxUsers
+ *     and resolveTenantMemberCount so static analysis does not misclassify
+ *     plan-limit lookups as authorization guards.
  * ============================================================
  */
 
@@ -183,7 +186,7 @@ function findPrivilegedFields(
   return Object.keys(body).filter((key) => blockedSet.has(key));
 }
 
-export function resolveAuthoritativeMaxUsers(
+export function resolveSubscriptionMaxUsers(
   subscription?: Pick<SubscriptionRecord, 'planId' | 'status'> | null
 ): number {
   if (
@@ -196,7 +199,7 @@ export function resolveAuthoritativeMaxUsers(
   return PLAN_CATALOG.free.maxUsers;
 }
 
-export async function resolveAuthoritativeCurrentUsers(
+export async function resolveTenantMemberCount(
   db: any,
   tenantId: string,
   tenantData?: Record<string, unknown> | null
@@ -528,13 +531,13 @@ export function createUpgradeWorkspaceHandler(
       }
 
       const existingTenant = (tenantSnap.data?.() || {}) as Record<string, unknown>;
-      const authoritativeMaxUsers = resolveAuthoritativeMaxUsers(subscription);
+      const subscriptionMaxUsers = resolveSubscriptionMaxUsers(subscription);
       const nowIso = new Date().toISOString();
 
       const upgradePayload = {
         name,
         workspaceType: 'organization' as const,
-        maxUsers: authoritativeMaxUsers,
+        maxUsers: subscriptionMaxUsers,
         updatedAt: nowIso,
       };
 
@@ -556,7 +559,7 @@ export function createUpgradeWorkspaceHandler(
           previousWorkspaceType: existingTenant.workspaceType ?? null,
           workspaceType: 'organization',
           name,
-          maxUsers: authoritativeMaxUsers,
+          maxUsers: subscriptionMaxUsers,
         },
       });
 

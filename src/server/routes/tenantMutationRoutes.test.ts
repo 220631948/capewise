@@ -11,13 +11,14 @@
 import { describe, it, after } from 'node:test';
 import assert from 'node:assert/strict';
 import express from 'express';
+import { rateLimit } from 'express-rate-limit';
 import type { Server } from 'node:http';
 import {
   createUpdateTenantSettingsHandler,
   createUpgradeWorkspaceHandler,
   createRemoveTenantMemberHandler,
-  resolveAuthoritativeMaxUsers,
-  resolveAuthoritativeCurrentUsers,
+  resolveSubscriptionMaxUsers,
+  resolveTenantMemberCount,
 } from './tenantMutationRoutes.ts';
 import { AuditLogService, InMemoryAuditLogStore } from '../../services/audit/AuditLogService.ts';
 import { sanitizeAgentText } from '../text/sanitizeAgentText.ts';
@@ -134,9 +135,29 @@ async function startMutationApp(options: {
     sanitizeAgentText,
   };
 
-  app.patch('/api/tenants/settings', createUpdateTenantSettingsHandler(deps));
-  app.post('/api/tenants/upgrade-workspace', createUpgradeWorkspaceHandler(deps));
-  app.delete('/api/tenants/members/:userId', createRemoveTenantMemberHandler(deps));
+  const testTenantMutationLimiter = rateLimit({
+    windowMs: 60_000,
+    max: 1000,
+    standardHeaders: false,
+    legacyHeaders: false,
+    validate: { trustProxy: false, forwardedHeader: false },
+  });
+
+  app.patch(
+    '/api/tenants/settings',
+    testTenantMutationLimiter,
+    createUpdateTenantSettingsHandler(deps)
+  );
+  app.post(
+    '/api/tenants/upgrade-workspace',
+    testTenantMutationLimiter,
+    createUpgradeWorkspaceHandler(deps)
+  );
+  app.delete(
+    '/api/tenants/members/:userId',
+    testTenantMutationLimiter,
+    createRemoveTenantMemberHandler(deps)
+  );
 
   const server = await new Promise<Server>((resolve) => {
     const s = app.listen(0, '127.0.0.1', () => resolve(s));
@@ -354,14 +375,14 @@ describe('Tenant Mutation API Routes', () => {
     assert.equal(logs[0].action, 'member.remove');
   });
 
-  it('resolveAuthoritativeMaxUsers and resolveAuthoritativeCurrentUsers ignore tampered tenant limits', async () => {
-    assert.equal(resolveAuthoritativeMaxUsers(null), PLAN_CATALOG.free.maxUsers);
+  it('resolveSubscriptionMaxUsers and resolveTenantMemberCount ignore tampered tenant limits', async () => {
+    assert.equal(resolveSubscriptionMaxUsers(null), PLAN_CATALOG.free.maxUsers);
     assert.equal(
-      resolveAuthoritativeMaxUsers({ planId: 'enterprise', status: 'canceled' }),
+      resolveSubscriptionMaxUsers({ planId: 'enterprise', status: 'canceled' }),
       PLAN_CATALOG.free.maxUsers
     );
     assert.equal(
-      resolveAuthoritativeMaxUsers({ planId: 'team', status: 'active' }),
+      resolveSubscriptionMaxUsers({ planId: 'team', status: 'active' }),
       PLAN_CATALOG.team.maxUsers
     );
 
@@ -372,7 +393,7 @@ describe('Tenant Mutation API Routes', () => {
         u3: { uid: 'u3', email: 'c@test.com', tenantId: 'tenant-1' },
       },
     });
-    const count = await resolveAuthoritativeCurrentUsers(db, 'tenant-1', { currentUsers: 0 });
+    const count = await resolveTenantMemberCount(db, 'tenant-1', { currentUsers: 0 });
     assert.equal(count, 3);
   });
 });

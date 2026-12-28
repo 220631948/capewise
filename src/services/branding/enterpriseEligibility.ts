@@ -47,9 +47,12 @@ export async function isTenantEnterpriseEligible(
   try {
     const subStore = new SubscriptionStore({ db });
     const subscription = await subStore.getSubscription(tenantId);
+    const planTier =
+      subscription?.planId ??
+      (subscription as { plan?: unknown } | null)?.plan;
     return Boolean(
       subscription &&
-      subscription.planId === 'enterprise' &&
+      planTier === 'enterprise' &&
       subscription.status === 'active'
     );
   } catch {
