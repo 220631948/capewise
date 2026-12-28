@@ -475,3 +475,21 @@ test('Firestore Rules: /tasks, /watchlists, /match_logs, /project_evidence, and 
   }
 });
 
+test('Firestore Rules: /planning_spatial_cache and /planning_cadastre_cache deny all direct client reads and writes', () => {
+  const spatialMatch = rulesContent.match(/match\s+\/planning_spatial_cache\/\{cacheKey\}\s*\{([\s\S]*?)\}/);
+  assert.ok(spatialMatch, 'match /planning_spatial_cache/{cacheKey} rule block must exist in firestore.rules');
+  assert.match(
+    spatialMatch[1],
+    /allow read, write:\s*if\s+false;/,
+    '/planning_spatial_cache/{cacheKey} must deny all client reads and writes (Admin SDK only)',
+  );
+
+  const cadastreMatch = rulesContent.match(/match\s+\/planning_cadastre_cache\/\{cacheKey\}\s*\{([\s\S]*?)\}/);
+  assert.ok(cadastreMatch, 'match /planning_cadastre_cache/{cacheKey} rule block must exist in firestore.rules');
+  assert.match(
+    cadastreMatch[1],
+    /allow read, write:\s*if\s+false;/,
+    '/planning_cadastre_cache/{cacheKey} must deny all client reads and writes (Admin SDK only)',
+  );
+});
+

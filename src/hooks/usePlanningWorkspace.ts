@@ -53,6 +53,7 @@ import type {
   AutomatedPlanningReport,
   CivicFeedbackCategory,
   ParticipatorySubmission,
+  PlanningInfrastructureScenarioResponse,
   PlanningWorkspaceResponse,
   UrbanChangeObservation,
   VerificationStatus,
@@ -141,10 +142,18 @@ export function usePlanningWorkspace(
   const [error, setError] = useState<string | null>(null);
   const [reloadNonce, setReloadNonce] = useState<number>(0);
 
+  const normalizedInfraUnits =
+    Number.isFinite(infraUnits) && infraUnits > 0 ? Math.round(infraUnits) : 120;
+
   const getIdTokenRef = useRef(getIdToken);
   getIdTokenRef.current = getIdToken;
   const fetchImplRef = useRef(fetchImpl);
   fetchImplRef.current = fetchImpl;
+  const suburbRef = useRef(suburb);
+  suburbRef.current = suburb;
+  const infraUnitsRef = useRef(normalizedInfraUnits);
+  infraUnitsRef.current = normalizedInfraUnits;
+  const lastLoadedInfraUnitsRef = useRef(normalizedInfraUnits);
 
   const buildAuthHeaders = useCallback(async (includeJson = false): Promise<Record<string, string>> => {
     const token = await getIdTokenRef.current();
@@ -160,6 +169,8 @@ export function usePlanningWorkspace(
 
   useEffect(() => {
     const controller = new AbortController();
+    const initialUnits = infraUnitsRef.current;
+    lastLoadedInfraUnitsRef.current = initialUnits;
 
     const loadWorkspace = async () => {
       setIsLoading(true);
@@ -168,8 +179,8 @@ export function usePlanningWorkspace(
         const params = new URLSearchParams();
         if (suburb) params.set('suburb', suburb);
         if (erfId) params.set('erfId', erfId);
-        if (Number.isFinite(infraUnits) && infraUnits > 0) {
-          params.set('infraUnits', String(Math.round(infraUnits)));
+        if (initialUnits > 0) {
+          params.set('infraUnits', String(initialUnits));
         }
 
         const headers = await buildAuthHeaders(false);
@@ -219,7 +230,78 @@ export function usePlanningWorkspace(
     return () => {
       controller.abort();
     };
-  }, [suburb, erfId, infraUnits, reloadNonce, buildAuthHeaders]);
+  }, [suburb, erfId, reloadNonce, buildAuthHeaders]);
+
+  useEffect(() => {
+    if (lastLoadedInfraUnitsRef.current === normalizedInfraUnits) {
+      return;
+    }
+    lastLoadedInfraUnitsRef.current = normalizedInfraUnits;
+
+    const controller = new AbortController();
+
+    const loadInfrastructureScenario = async () => {
+      try {
+        const params = new URLSearchParams();
+        if (suburbRef.current) params.set('suburb', suburbRef.current);
+        params.set('infraUnits', String(normalizedInfraUnits));
+
+        const headers = await buildAuthHeaders(false);
+        if (controller.signal.aborted) return;
+
+        const response = await fetchImplRef.current(
+          `/api/planning/infrastructure-scenario?${params.toString()}`,
+          {
+            method: 'GET',
+            headers,
+            signal: controller.signal,
+          },
+        );
+
+        if (!response.ok) {
+          let message = `Infrastructure scenario request failed (HTTP ${response.status}).`;
+          try {
+            const errJson = (await response.json()) as { error?: string };
+            if (typeof errJson?.error === 'string' && errJson.error.trim()) {
+              message = errJson.error;
+            }
+          } catch {
+            // Keep default message when response body is not JSON.
+          }
+          throw new Error(message);
+        }
+
+        const data = (await response.json()) as PlanningInfrastructureScenarioResponse;
+        if (controller.signal.aborted) return;
+        setWorkspace((prev) => {
+          if (!prev) return prev;
+          return {
+            ...prev,
+            studios: {
+              ...prev.studios,
+              infrastructure: {
+                result: data.result,
+                provenance: data.provenance,
+              },
+            },
+          };
+        });
+      } catch (err: unknown) {
+        if (isAbortError(err) || controller.signal.aborted) return;
+        const message =
+          err instanceof Error && err.message
+            ? err.message
+            : 'Unable to recalculate infrastructure scenario.';
+        setError(message);
+      }
+    };
+
+    void loadInfrastructureScenario();
+
+    return () => {
+      controller.abort();
+    };
+  }, [normalizedInfraUnits, buildAuthHeaders]);
 
   const setSuburb = useCallback(
     (nextSuburb: string) => {

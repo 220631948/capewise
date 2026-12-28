@@ -645,6 +645,15 @@ service cloud.firestore {
       allow read, write: if false; // Server-only via Admin SDK
     }
 
+    // ─── Planning Spatial & Cadastre Caches (server Admin SDK only) ──
+    match /planning_spatial_cache/{cacheKey} {
+      allow read, write: if false; // Server-only via Admin SDK
+    }
+
+    match /planning_cadastre_cache/{cacheKey} {
+      allow read, write: if false; // Server-only via Admin SDK
+    }
+
     // ─── Diagnostics ─────────────────────────────────────────────────
     match /diagnostics/{docId} {
       allow read: if isSuperAdmin();

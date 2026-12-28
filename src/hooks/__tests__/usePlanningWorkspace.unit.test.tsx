@@ -348,3 +348,127 @@ test('usePlanningWorkspace retry() re-issues request preserving suburb and erfId
     dom.cleanup();
   }
 });
+
+test('usePlanningWorkspace changing infraUnits calls only GET /api/planning/infrastructure-scenario and patches studios.infrastructure', async () => {
+  const dom = setupDom();
+  try {
+    const [{ createRoot }, { usePlanningWorkspace }] = await Promise.all([
+      import('react-dom/client'),
+      import('../usePlanningWorkspace'),
+    ]);
+
+    const calls: Array<{ url: string; signal?: AbortSignal; authHeader: string | null }> = [];
+    const scenarioFirst = createDeferred<Response>();
+    const scenarioSecond = createDeferred<Response>();
+    let scenarioCallIndex = 0;
+
+    const fetchImpl: typeof fetch = async (input, init) => {
+      const url = String(input);
+      const headers = new Headers(init?.headers);
+      calls.push({
+        url,
+        signal: init?.signal ?? undefined,
+        authHeader: headers.get('Authorization'),
+      });
+      if (url.startsWith('/api/planning/workspace')) {
+        return new Response(JSON.stringify(makeWorkspaceFixture('Sea Point', '12345')), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      scenarioCallIndex += 1;
+      return scenarioCallIndex === 1 ? scenarioFirst.promise : scenarioSecond.promise;
+    };
+
+    let hookRef!: UsePlanningWorkspaceResult;
+    let setUnitsFn!: (units: number) => void;
+
+    function Harness() {
+      const [units, setUnits] = React.useState(120);
+      setUnitsFn = setUnits;
+      hookRef = usePlanningWorkspace({
+        infraUnits: units,
+        getIdToken: async () => 'test-bearer-token',
+        fetchImpl,
+      });
+      return null;
+    }
+
+    let root!: Root;
+    await act(async () => {
+      root = createRoot(dom.container);
+      root.render(
+        React.createElement(
+          MemoryRouter,
+          { initialEntries: ['/app/planning?suburb=Sea+Point&erf=12345'] },
+          React.createElement(Harness),
+        ),
+      );
+    });
+
+    assert.equal(calls.length, 1);
+    assert(calls[0].url.startsWith('/api/planning/workspace?'));
+    assert.equal(hookRef.workspace?.studios.infrastructure.result.input.projectedNewUnits, 120);
+    const originalObservatory = hookRef.workspace?.studios.observatory;
+
+    // First infraUnits update -> calls only /api/planning/infrastructure-scenario
+    await act(async () => {
+      setUnitsFn(250);
+    });
+
+    assert.equal(calls.length, 2);
+    assert(calls[1].url.startsWith('/api/planning/infrastructure-scenario?'));
+    assert(calls[1].url.includes('suburb=Sea+Point'));
+    assert(calls[1].url.includes('infraUnits=250'));
+    assert.equal(calls[1].authHeader, 'Bearer test-bearer-token');
+
+    // Second infraUnits update while first scenario is in flight -> aborts first scenario
+    await act(async () => {
+      setUnitsFn(400);
+    });
+
+    assert.equal(calls[1].signal?.aborted, true, 'Stale scenario request must be aborted');
+    assert.equal(calls.length, 3);
+    assert(calls[2].url.startsWith('/api/planning/infrastructure-scenario?'));
+    assert(calls[2].url.includes('infraUnits=400'));
+
+    const updatedFixture = makeWorkspaceFixture('Sea Point', '12345').studios.infrastructure;
+    updatedFixture.result.id = 'sc-400';
+    updatedFixture.result.input.projectedNewUnits = 400;
+    updatedFixture.result.differenceSummary = 'Updated 400-unit scenario.';
+
+    await act(async () => {
+      scenarioSecond.resolve(
+        new Response(
+          JSON.stringify({
+            success: true,
+            suburb: 'Sea Point',
+            generatedAt: '2026-12-27T12:05:00.000Z',
+            tenantId: 'tenant-alpha',
+            result: updatedFixture.result,
+            provenance: updatedFixture.provenance,
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        ),
+      );
+      await scenarioSecond.promise;
+    });
+
+    // Zero additional calls to /api/planning/workspace
+    const workspaceCalls = calls.filter((c) => c.url.startsWith('/api/planning/workspace'));
+    assert.equal(workspaceCalls.length, 1);
+    assert.equal(hookRef.workspace?.studios.infrastructure.result.id, 'sc-400');
+    assert.equal(hookRef.workspace?.studios.infrastructure.result.input.projectedNewUnits, 400);
+    assert.strictEqual(
+      hookRef.workspace?.studios.observatory,
+      originalObservatory,
+      'Other studios must remain untouched',
+    );
+
+    await act(async () => {
+      root.unmount();
+    });
+  } finally {
+    dom.cleanup();
+  }
+});

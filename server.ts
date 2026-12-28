@@ -685,6 +685,7 @@ import {
 } from './src/server/routes/areaSummaryRoutes.ts';
 import {
   createPlanningWorkspaceGetHandler,
+  createPlanningInfrastructureScenarioGetHandler,
   createPlanningCommunityPostHandler,
   createPlanningCommunityUpvoteHandler,
   createPlanningChangeVerificationPatchHandler,
@@ -5826,6 +5827,12 @@ async function startServer() {
     planningLimiter,
     requireAuth(),
     createPlanningWorkspaceGetHandler(planningWorkspaceDeps),
+  );
+  app.get(
+    '/api/planning/infrastructure-scenario',
+    planningLimiter,
+    requireAuth(),
+    createPlanningInfrastructureScenarioGetHandler(planningWorkspaceDeps),
   );
   app.post(
     '/api/planning/community',

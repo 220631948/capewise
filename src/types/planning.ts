@@ -629,3 +629,13 @@ export interface PlanningWorkspaceResponse {
   agentActivities: PlanningAgentActivity[];
 }
 
+export interface PlanningInfrastructureScenarioResponse {
+  success: true;
+  suburb: string;
+  generatedAt: string;
+  tenantId: string;
+  result: InfrastructureScenarioResult;
+  provenance: StudioProvenance;
+}
+
+

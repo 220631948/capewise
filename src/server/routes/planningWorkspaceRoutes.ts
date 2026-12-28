@@ -72,7 +72,7 @@
 
 import type { Request, Response, RequestHandler } from 'express';
 import { BigQuery } from '@google-cloud/bigquery';
-import { FieldValue, type Firestore } from 'firebase-admin/firestore';
+import { FieldValue, Timestamp, type Firestore } from 'firebase-admin/firestore';
 import type { AuthedRequest } from '../authGuard.ts';
 import { sendSafeError } from '../http/sendSafeError.ts';
 import { BIGQUERY_MAX_BYTES_BILLED } from './bigqueryAnalyticsRoutes.ts';
@@ -99,6 +99,7 @@ import type {
   ObservatoryMetric,
   ParcelClimateResilienceProfile,
   ParticipatorySubmission,
+  PlanningInfrastructureScenarioResponse,
   PlanningSuburbSummary,
   PlanningWorkspaceResponse,
   StudioProvenance,
@@ -108,10 +109,15 @@ import type {
 
 export const PLANNING_COMMUNITY_COLLECTION = 'planning_community_submissions';
 export const PLANNING_CHANGE_COLLECTION = 'planning_change_observations';
+export const PLANNING_SPATIAL_CACHE_COLLECTION = 'planning_spatial_cache';
+export const PLANNING_CADASTRE_CACHE_COLLECTION = 'planning_cadastre_cache';
 
 const DEFAULT_SUBURB = 'Cape Town';
 const CAPE_TOWN_CBD_CENTER: [number, number] = [18.4241, -33.9249];
 const CADASTRE_TIMEOUT_MS = 6000;
+const BIGQUERY_SPATIAL_TIMEOUT_MS = 8000;
+const DEFAULT_SPATIAL_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
+const DEFAULT_CADASTRE_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
 const WORKSPACE_BBOX_HALF_SPAN_DEG = 0.015;
 
 const ALLOWED_CIVIC_CATEGORIES = new Set<CivicFeedbackCategory>([
@@ -159,6 +165,7 @@ export interface PlanningBigQueryQueryOptions {
   parameterMode: 'NAMED';
   useLegacySql: false;
   maximumBytesBilled: string;
+  jobTimeoutMs?: number;
 }
 
 export interface PlanningBigQueryClientLike {
@@ -177,6 +184,8 @@ export interface PlanningWorkspaceDependencies {
   isCommercialClearanceApproved?: () => boolean;
   increment?: (n: number) => unknown;
   now?: () => Date;
+  spatialCacheTtlMs?: number;
+  cadastreCacheTtlMs?: number;
 }
 
 export function resetCommunityRateBucketsForTest(): void {
@@ -479,10 +488,73 @@ function extractRingCentroid(geometry: any): [number, number] | null {
   return v.ok ? v.coord : null;
 }
 
+type CadastreParcelLookupResult = {
+  parcel: ParcelRecord | null;
+  status: 'live' | 'empty' | 'unavailable';
+};
+
+type BigQuerySpatialSummary = {
+  featureCount: number;
+  amenityCount: number;
+  available: boolean;
+};
+
+function readExpiresAtMs(value: unknown): number | null {
+  if (
+    value &&
+    typeof value === 'object' &&
+    'toMillis' in value &&
+    typeof (value as { toMillis: unknown }).toMillis === 'function'
+  ) {
+    const ms = (value as { toMillis: () => number }).toMillis();
+    return Number.isFinite(ms) ? ms : null;
+  }
+  if (value instanceof Date) {
+    const ms = value.getTime();
+    return Number.isFinite(ms) ? ms : null;
+  }
+  if (typeof value === 'number') {
+    return Number.isFinite(value) ? value : null;
+  }
+  if (typeof value === 'string') {
+    const ms = Date.parse(value);
+    return Number.isFinite(ms) ? ms : null;
+  }
+  return null;
+}
+
+function stripUndefinedValues<T>(value: T): T {
+  if (Array.isArray(value)) {
+    return value.map((item) => stripUndefinedValues(item)) as unknown as T;
+  }
+  if (value && typeof value === 'object' && !(value instanceof Date)) {
+    const cleaned: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+      if (v !== undefined) {
+        cleaned[k] = stripUndefinedValues(v);
+      }
+    }
+    return cleaned as T;
+  }
+  return value;
+}
+
+function normalizeCadastreCacheKey(erfId: string): string | null {
+  const trimmed = erfId.trim();
+  if (trimmed.startsWith('cct-')) {
+    const objectId = trimmed.slice(4);
+    return /^\d{1,12}$/.test(objectId) ? `cct-${objectId}` : null;
+  }
+  if (/^\d{1,10}$/.test(trimmed)) {
+    return `erf-${trimmed}`;
+  }
+  return null;
+}
+
 async function fetchAllowlistedCadastreParcel(
   erfId: string,
   fetchImpl: typeof fetch,
-): Promise<{ parcel: ParcelRecord | null; status: 'live' | 'empty' | 'unavailable' }> {
+): Promise<CadastreParcelLookupResult> {
   const trimmed = erfId.trim();
   const baseUrl = CCT_UPSTREAMS.parcels;
   const target = new URL(`${baseUrl}/query`);
@@ -565,10 +637,75 @@ async function fetchAllowlistedCadastreParcel(
   }
 }
 
+async function fetchAllowlistedCadastreParcelCached(
+  erfId: string,
+  fetchImpl: typeof fetch,
+  deps: PlanningWorkspaceDependencies,
+  inFlight: Map<string, Promise<CadastreParcelLookupResult>>,
+  nowMs: number,
+): Promise<CadastreParcelLookupResult> {
+  const cacheKey = normalizeCadastreCacheKey(erfId);
+  if (!cacheKey) {
+    return { parcel: null, status: 'empty' };
+  }
+
+  const existing = inFlight.get(cacheKey);
+  if (existing) {
+    return existing;
+  }
+
+  const ttlMs = deps.cadastreCacheTtlMs ?? DEFAULT_CADASTRE_CACHE_TTL_MS;
+  const lookupPromise = (async (): Promise<CadastreParcelLookupResult> => {
+    const db = deps.getDb();
+    if (db) {
+      try {
+        const snap = await db.collection(PLANNING_CADASTRE_CACHE_COLLECTION).doc(cacheKey).get();
+        if (snap.exists) {
+          const data = snap.data() as Record<string, unknown> | undefined;
+          const expiresAtMs = readExpiresAtMs(data?.expiresAt);
+          if (
+            expiresAtMs !== null &&
+            expiresAtMs > nowMs &&
+            data?.parcel &&
+            typeof data.parcel === 'object'
+          ) {
+            return { parcel: data.parcel as ParcelRecord, status: 'live' };
+          }
+        }
+      } catch {
+        // Fall through to live ArcGIS lookup when Firestore is unavailable
+      }
+    }
+
+    const liveResult = await fetchAllowlistedCadastreParcel(erfId, fetchImpl);
+    if (liveResult.status === 'live' && liveResult.parcel && db) {
+      try {
+        await db
+          .collection(PLANNING_CADASTRE_CACHE_COLLECTION)
+          .doc(cacheKey)
+          .set({
+            erfKey: cacheKey,
+            parcel: stripUndefinedValues(liveResult.parcel),
+            cachedAt: new Date(nowMs).toISOString(),
+            expiresAt: Timestamp.fromMillis(nowMs + ttlMs),
+          });
+      } catch {
+        // Non-blocking cache write failure
+      }
+    }
+    return liveResult;
+  })().finally(() => {
+    inFlight.delete(cacheKey);
+  });
+
+  inFlight.set(cacheKey, lookupPromise);
+  return lookupPromise;
+}
+
 async function queryBigQuerySpatialSummary(
   center: [number, number],
   deps: PlanningWorkspaceDependencies,
-): Promise<{ featureCount: number; amenityCount: number; available: boolean }> {
+): Promise<BigQuerySpatialSummary> {
   const createClient =
     deps.createBigQueryClient ?? (() => new BigQuery() as unknown as PlanningBigQueryClientLike);
   const minLng = Number((center[0] - WORKSPACE_BBOX_HALF_SPAN_DEG).toFixed(5));
@@ -606,6 +743,7 @@ async function queryBigQuerySpatialSummary(
       parameterMode: 'NAMED',
       useLegacySql: false,
       maximumBytesBilled: BIGQUERY_MAX_BYTES_BILLED,
+      jobTimeoutMs: BIGQUERY_SPATIAL_TIMEOUT_MS,
     });
 
     const first = rows?.[0];
@@ -617,6 +755,79 @@ async function queryBigQuerySpatialSummary(
   } catch {
     return { featureCount: 0, amenityCount: 0, available: false };
   }
+}
+
+async function queryBigQuerySpatialSummaryCached(
+  center: [number, number],
+  deps: PlanningWorkspaceDependencies,
+  inFlight: Map<string, Promise<BigQuerySpatialSummary>>,
+  nowMs: number,
+): Promise<BigQuerySpatialSummary> {
+  const minLng = Number((center[0] - WORKSPACE_BBOX_HALF_SPAN_DEG).toFixed(5));
+  const maxLng = Number((center[0] + WORKSPACE_BBOX_HALF_SPAN_DEG).toFixed(5));
+  const minLat = Number((center[1] - WORKSPACE_BBOX_HALF_SPAN_DEG).toFixed(5));
+  const maxLat = Number((center[1] + WORKSPACE_BBOX_HALF_SPAN_DEG).toFixed(5));
+  const cacheKey = `bbox_${minLng}_${minLat}_${maxLng}_${maxLat}`;
+
+  const existing = inFlight.get(cacheKey);
+  if (existing) {
+    return existing;
+  }
+
+  const ttlMs = deps.spatialCacheTtlMs ?? DEFAULT_SPATIAL_CACHE_TTL_MS;
+  const queryPromise = (async (): Promise<BigQuerySpatialSummary> => {
+    const db = deps.getDb();
+    if (db) {
+      try {
+        const snap = await db.collection(PLANNING_SPATIAL_CACHE_COLLECTION).doc(cacheKey).get();
+        if (snap.exists) {
+          const data = snap.data() as Record<string, unknown> | undefined;
+          const expiresAtMs = readExpiresAtMs(data?.expiresAt);
+          if (
+            expiresAtMs !== null &&
+            expiresAtMs > nowMs &&
+            typeof data?.featureCount === 'number' &&
+            Number.isFinite(data.featureCount) &&
+            typeof data?.amenityCount === 'number' &&
+            Number.isFinite(data.amenityCount)
+          ) {
+            return {
+              featureCount: data.featureCount,
+              amenityCount: data.amenityCount,
+              available: true,
+            };
+          }
+        }
+      } catch {
+        // Fall through to live BigQuery scan when Firestore is unavailable
+      }
+    }
+
+    const liveSummary = await queryBigQuerySpatialSummary(center, deps);
+    if (liveSummary.available && db) {
+      try {
+        await db
+          .collection(PLANNING_SPATIAL_CACHE_COLLECTION)
+          .doc(cacheKey)
+          .set({
+            bboxKey: cacheKey,
+            bbox: { minLng, minLat, maxLng, maxLat },
+            featureCount: liveSummary.featureCount,
+            amenityCount: liveSummary.amenityCount,
+            cachedAt: new Date(nowMs).toISOString(),
+            expiresAt: Timestamp.fromMillis(nowMs + ttlMs),
+          });
+      } catch {
+        // Non-blocking cache write failure
+      }
+    }
+    return liveSummary;
+  })().finally(() => {
+    inFlight.delete(cacheKey);
+  });
+
+  inFlight.set(cacheKey, queryPromise);
+  return queryPromise;
 }
 
 function buildObservatoryMetrics(
@@ -1143,6 +1354,8 @@ export function createPlanningWorkspaceGetHandler(
     deps.isCommercialClearanceApproved ??
     (() => process.env.COCT_COMMERCIAL_CLEARANCE_APPROVED === 'true');
   const now = deps.now ?? (() => new Date());
+  const inFlightCadastre = new Map<string, Promise<CadastreParcelLookupResult>>();
+  const inFlightSpatial = new Map<string, Promise<BigQuerySpatialSummary>>();
 
   return async (req: Request, res: Response) => {
     try {
@@ -1181,13 +1394,15 @@ export function createPlanningWorkspaceGetHandler(
       const dateOnly = nowIso.slice(0, 10);
       const commercialClearanceApproved = isCleared();
 
+      const nowMs = nowDate.getTime();
+
       // 1. Live suburb directory & optional allowlisted parcel lookup in parallel
       const [suburbsResult, parcelLookup] = await Promise.all([
         loadSuburbs()
           .then((list) => ({ ok: true as const, list }))
           .catch(() => ({ ok: false as const, list: [] as SuburbListItem[] })),
         rawErfId
-          ? fetchAllowlistedCadastreParcel(rawErfId, fetchImpl)
+          ? fetchAllowlistedCadastreParcelCached(rawErfId, fetchImpl, deps, inFlightCadastre, nowMs)
           : Promise.resolve({ parcel: null, status: 'empty' as const }),
       ]);
 
@@ -1225,7 +1440,7 @@ export function createPlanningWorkspaceGetHandler(
       const [communityResult, changeResult, bqSummary] = await Promise.all([
         fetchTenantCommunitySubmissions(db, verified.tenantId, resolvedSuburb),
         fetchTenantChangeObservations(db, verified.tenantId, resolvedSuburb),
-        queryBigQuerySpatialSummary(center, deps),
+        queryBigQuerySpatialSummaryCached(center, deps, inFlightSpatial, nowMs),
       ]);
 
       // 3. Assemble studio payloads with explicit provenance
@@ -1815,6 +2030,119 @@ export function createPlanningReportPostHandler(
     } catch (err) {
       console.error('[API] POST /api/planning/workspace/report failed:', err);
       return sendSafeError(res, err, { message: 'Failed to compile planning briefing.' });
+    }
+  };
+}
+
+/**
+ * GET /api/planning/infrastructure-scenario
+ * Lightweight server-owned infrastructure demand calculation backed by cached
+ * suburb directory counts (zero BigQuery, ArcGIS, or Firestore queries).
+ */
+export function createPlanningInfrastructureScenarioGetHandler(
+  deps: PlanningWorkspaceDependencies,
+): RequestHandler {
+  const loadSuburbs = deps.getSuburbList ?? getSuburbList;
+  const now = deps.now ?? (() => new Date());
+
+  return async (req: Request, res: Response) => {
+    try {
+      const verified = resolveVerifiedPlanningAuth(req);
+      if (!verified) {
+        return res.status(401).json({
+          error: 'Authentication required to run infrastructure scenario.',
+          code: 'UNAUTHENTICATED',
+        });
+      }
+
+      let requestedSuburb = DEFAULT_SUBURB;
+      if (req.query.suburb !== undefined) {
+        if (typeof req.query.suburb !== 'string') {
+          return res.status(400).json({
+            error: 'Invalid suburb parameter.',
+            code: 'INVALID_SUBURB',
+          });
+        }
+        const cleaned = sanitizeText(req.query.suburb, 120);
+        if (!cleaned) {
+          return res.status(400).json({
+            error: 'Invalid suburb parameter.',
+            code: 'INVALID_SUBURB',
+          });
+        }
+        requestedSuburb = cleaned;
+      }
+
+      let infraUnits = 120;
+      if (req.query.infraUnits !== undefined) {
+        if (typeof req.query.infraUnits !== 'string') {
+          return res.status(400).json({
+            error: 'infraUnits must be an integer between 1 and 50000.',
+            code: 'INVALID_INFRA_UNITS',
+          });
+        }
+        const trimmedUnits = req.query.infraUnits.trim();
+        if (!/^\d+$/.test(trimmedUnits)) {
+          return res.status(400).json({
+            error: 'infraUnits must be an integer between 1 and 50000.',
+            code: 'INVALID_INFRA_UNITS',
+          });
+        }
+        const parsedUnits = Number(trimmedUnits);
+        if (!Number.isSafeInteger(parsedUnits) || parsedUnits < 1 || parsedUnits > 50_000) {
+          return res.status(400).json({
+            error: 'infraUnits must be an integer between 1 and 50000.',
+            code: 'INVALID_INFRA_UNITS',
+          });
+        }
+        infraUnits = parsedUnits;
+      }
+
+      const nowDate = now();
+      const nowIso = nowDate.toISOString();
+      const dateOnly = nowIso.slice(0, 10);
+
+      const suburbs = await loadSuburbs().catch(() => [] as SuburbListItem[]);
+      const matchedSuburb = matchSuburbEntry(suburbs, requestedSuburb);
+      const resolvedSuburb = matchedSuburb?.suburb || requestedSuburb;
+
+      const suburbStats: PlanningSuburbSummary | null = matchedSuburb
+        ? {
+            suburb: matchedSuburb.suburb,
+            medianValueZar: matchedSuburb.medianValueZar ?? 0,
+            propertyCount: matchedSuburb.propertyCount,
+            medianLandExtentM2:
+              matchedSuburb.medianValueZar && matchedSuburb.zarPerSqm && matchedSuburb.zarPerSqm > 0
+                ? Math.round(matchedSuburb.medianValueZar / matchedSuburb.zarPerSqm)
+                : 0,
+            zarPerSqm: matchedSuburb.zarPerSqm ?? 0,
+            valueChangePct: matchedSuburb.valueChangePct ?? 0,
+            source: matchedSuburb.provenanceBadge || 'CoCT GV2025 Valuation Roll',
+            lastUpdated: dateOnly,
+          }
+        : null;
+
+      const { result, provenance } = buildInfrastructureScenario(
+        resolvedSuburb,
+        suburbStats,
+        infraUnits,
+        verified.tenantId,
+        nowIso,
+      );
+
+      const payload: PlanningInfrastructureScenarioResponse = {
+        success: true,
+        suburb: resolvedSuburb,
+        generatedAt: nowIso,
+        tenantId: verified.tenantId,
+        result,
+        provenance,
+      };
+
+      return res.json(payload);
+    } catch (err) {
+      console.error('[API] GET /api/planning/infrastructure-scenario failed:', err);
+      return sendSafeError(res, err, { message: 'Failed to calculate infrastructure scenario.' });
     }
   };
 }
