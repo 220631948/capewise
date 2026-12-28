@@ -672,7 +672,10 @@ export const RatesCalculatorPanel: React.FC<RatesCalculatorPanelProps> = ({
           </span>
           <div className="grid gap-2 sm:grid-cols-2" role="radiogroup" aria-label="Property Rating Category">
             {CATEGORY_OPTIONS.map((opt) => {
-              const selected = category === opt.id;
+              const selected =
+                opt.id === 'commercial'
+                  ? category === 'commercial' || category === 'industrial'
+                  : category === opt.id;
               return (
                 <button
                   key={opt.id}

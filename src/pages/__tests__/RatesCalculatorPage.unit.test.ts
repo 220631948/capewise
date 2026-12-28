@@ -167,4 +167,144 @@ describe('Slice 1A Public Pages & RatesCalculatorPanel Unit Suite', () => {
       dom.window.close();
     }
   });
+
+  it('jsdom: RatesCalculatorPage honors ?cat=industrial and ?val= query-param prefill', async () => {
+    const dom = new JSDOM('<!doctype html><html><body><div id="app"></div></body></html>', {
+      url: 'http://localhost/rates?cat=industrial&val=4000000',
+    });
+
+    const prevWindow = globalThis.window;
+    const prevDocument = globalThis.document;
+    const prevAct = (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT;
+
+    (globalThis as Record<string, unknown>).window = dom.window;
+    (globalThis as Record<string, unknown>).document = dom.window.document;
+    (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
+
+    const { createRoot } = await import('react-dom/client');
+    const container = dom.window.document.getElementById('app')!;
+    const root = createRoot(container);
+
+    try {
+      await act(async () => {
+        root.render(
+          React.createElement(
+            MemoryRouter,
+            { initialEntries: ['/rates?cat=industrial&val=4000000'] },
+            React.createElement(RatesCalculatorPage)
+          )
+        );
+      });
+
+      const input = container.querySelector('#rates-valuation-input') as HTMLInputElement;
+      assert.ok(input, 'Valuation input must render');
+      assert.strictEqual(input.value, '4000000');
+
+      const radios = Array.from(container.querySelectorAll('[role="radio"]')) as HTMLButtonElement[];
+      const commercialRadio = radios.find((el) => (el.textContent || '').includes('Industrial'));
+      const residentialRadio = radios.find((el) => (el.textContent || '').includes('Residential'));
+      assert.ok(commercialRadio && residentialRadio, 'Both category radio buttons must render');
+      assert.strictEqual(commercialRadio.getAttribute('aria-checked'), 'true', 'Industrial query param must select Commercial / Business & Industrial');
+      assert.strictEqual(residentialRadio.getAttribute('aria-checked'), 'false');
+
+      // Industrial uses the 0.01691 factor with R 0 exemption
+      const expectedIndustrialMonthly = Math.round((4_000_000 * 0.01691) / 12);
+      const text = container.textContent || '';
+      assert.ok(text.includes('0.01691'), 'Industrial rate factor must be displayed');
+      assert.ok(
+        text.includes(String(expectedIndustrialMonthly)) ||
+          text.includes(expectedIndustrialMonthly.toLocaleString('en-ZA')) ||
+          text.includes(expectedIndustrialMonthly.toLocaleString('en-US')),
+        `Expected industrial monthly rate ${expectedIndustrialMonthly} in rendered output`
+      );
+    } finally {
+      await act(async () => {
+        root.unmount();
+      });
+      (globalThis as Record<string, unknown>).window = prevWindow;
+      (globalThis as Record<string, unknown>).document = prevDocument;
+      (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = prevAct;
+      dom.window.close();
+    }
+  });
+
+  it('jsdom: RatesCalculatorPanel switches rating categories and water meter sizes interactively', async () => {
+    const dom = new JSDOM('<!doctype html><html><body><div id="app"></div></body></html>', {
+      url: 'http://localhost/rates',
+    });
+
+    const prevWindow = globalThis.window;
+    const prevDocument = globalThis.document;
+    const prevAct = (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT;
+
+    (globalThis as Record<string, unknown>).window = dom.window;
+    (globalThis as Record<string, unknown>).document = dom.window.document;
+    (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
+
+    const { createRoot } = await import('react-dom/client');
+    const container = dom.window.document.getElementById('app')!;
+    const root = createRoot(container);
+
+    try {
+      await act(async () => {
+        root.render(
+          React.createElement(
+            MemoryRouter,
+            null,
+            React.createElement(RatesCalculatorPanel, {
+              variant: 'editorial',
+              initialValuationZar: 3_000_000,
+              initialCategory: 'residential',
+            })
+          )
+        );
+      });
+
+      const radios = Array.from(container.querySelectorAll('[role="radio"]')) as HTMLButtonElement[];
+      const commercialRadio = radios.find((el) => (el.textContent || '').includes('Commercial'));
+      const residentialRadio = radios.find((el) => (el.textContent || '').includes('Residential'));
+      assert.ok(commercialRadio && residentialRadio);
+      assert.strictEqual(residentialRadio.getAttribute('aria-checked'), 'true');
+
+      // Switch to commercial / industrial
+      await act(async () => {
+        commercialRadio.click();
+      });
+      assert.strictEqual(commercialRadio.getAttribute('aria-checked'), 'true');
+      assert.strictEqual(residentialRadio.getAttribute('aria-checked'), 'false');
+
+      const expectedCommercialMonthly = Math.round((3_000_000 * 0.01691) / 12);
+      const afterCommercialText = container.textContent || '';
+      assert.ok(
+        afterCommercialText.includes(String(expectedCommercialMonthly)) ||
+          afterCommercialText.includes(expectedCommercialMonthly.toLocaleString('en-ZA')) ||
+          afterCommercialText.includes(expectedCommercialMonthly.toLocaleString('en-US')),
+        `Switching to commercial must update monthly rate to ${expectedCommercialMonthly}`
+      );
+
+      // Change water meter diameter from 15mm to 40mm
+      const meterSelect = container.querySelector('#rates-meter-select') as HTMLSelectElement;
+      assert.ok(meterSelect, 'Meter size select must render');
+      assert.strictEqual(meterSelect.value, '15');
+
+      await act(async () => {
+        const setter = Object.getOwnPropertyDescriptor(dom.window.HTMLSelectElement.prototype, 'value')?.set;
+        setter?.call(meterSelect, '40');
+        meterSelect.dispatchEvent(new dom.window.Event('change', { bubbles: true }));
+      });
+      assert.strictEqual(meterSelect.value, '40');
+      assert.ok(
+        (container.textContent || '').includes('(40mm)'),
+        'Switching meter diameter must update fixed utility banner to (40mm)'
+      );
+    } finally {
+      await act(async () => {
+        root.unmount();
+      });
+      (globalThis as Record<string, unknown>).window = prevWindow;
+      (globalThis as Record<string, unknown>).document = prevDocument;
+      (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = prevAct;
+      dom.window.close();
+    }
+  });
 });
