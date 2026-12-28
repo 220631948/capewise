@@ -14,7 +14,7 @@ import { UrbanObservatoryService } from '../UrbanObservatoryService.ts';
 import { InfrastructureDemandService } from '../InfrastructureDemandService.ts';
 import { ServiceHotspotService } from '../ServiceHotspotService.ts';
 import { UrbanChangeDetectionService } from '../UrbanChangeDetectionService.ts';
-import { CommunityMappingService } from '../CommunityMappingService.ts';
+import { CommunityMappingService, stripPii } from '../CommunityMappingService.ts';
 
 const FORBIDDEN_RETREAT_LEAKS = [
   'Retreat Road',
@@ -124,4 +124,27 @@ test('UrbanChangeDetectionService filters registered features by suburb and retu
 test('CommunityMappingService returns empty array for fresh tenant with zero hardcoded Retreat/Cafda seed records', async () => {
   const freshTenantPosts = await CommunityMappingService.getSubmissions('tenant-clean-isolation-test');
   assert.deepEqual(freshTenantPosts, []);
+});
+
+test('stripPii redacts emails, SA phones, and control chars in linear time without ReDoS', () => {
+  assert.equal(
+    stripPii('Contact planner+ward1@capetown.gov.za. Call 082 555 1234 or email a_b%c@sub.domain.co.za!'),
+    'Contact [redacted-email]. Call [redacted-phone] or email [redacted-email]!',
+  );
+  assert.equal(stripPii('Invalid a@.com and user@localhost stay intact'), 'Invalid a@.com and user@localhost stay intact');
+  assert.equal(stripPii('foo@bar@baz.com'), 'foo@[redacted-email]');
+  assert.equal(stripPii('hello\u0000\u0007world'), 'helloworld');
+
+  const pathologicalInputs = [
+    '%'.repeat(50_000),
+    '%'.repeat(50_000) + '@',
+    'a@' + 'a.'.repeat(25_000),
+  ];
+  for (const input of pathologicalInputs) {
+    const start = performance.now();
+    const result = stripPii(input);
+    const elapsedMs = performance.now() - start;
+    assert.equal(result, input);
+    assert.ok(elapsedMs < 250, `stripPii should run in linear time, took ${elapsedMs.toFixed(1)}ms`);
+  }
 });

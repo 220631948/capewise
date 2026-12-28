@@ -45,6 +45,8 @@
  *   - 2026-09-04 contract-alignment: category allowlist reconciled to the
  *     CivicFeedbackCategory union (8 members); geometry accepts LineString
  *     (legacy Route alias retained).
+ *   - 2026-12-27 SECURITY: replaced polynomial email regex in stripPii with a
+ *     linear-time O(n) scanner to eliminate ReDoS (CodeQL js/polynomial-redos).
  *
  * AI AGENT NOTES:
  *   - AI summaries must NEVER alter, overwrite, or delete original raw citizen submissions.
@@ -82,11 +84,95 @@ function checkSubmitRate(key: string): void {
   submitThrottle.set(key, hits);
 }
 
+function isAsciiLetter(code: number): boolean {
+  return (code >= 65 && code <= 90) || (code >= 97 && code <= 122);
+}
+
+function isAsciiDigit(code: number): boolean {
+  return code >= 48 && code <= 57;
+}
+
+function isEmailLocalChar(code: number): boolean {
+  return (
+    isAsciiLetter(code) ||
+    isAsciiDigit(code) ||
+    code === 46 || // '.'
+    code === 95 || // '_'
+    code === 37 || // '%'
+    code === 43 || // '+'
+    code === 45 // '-'
+  );
+}
+
+function isEmailDomainChar(code: number): boolean {
+  return isAsciiLetter(code) || isAsciiDigit(code) || code === 46 || code === 45;
+}
+
+/**
+ * Linear-time O(n) email redaction replacing /[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi
+ * without regex backtracking on untrusted input.
+ */
+function redactEmails(input: string): string {
+  if (!input.includes('@')) return input;
+
+  let out = '';
+  let cursor = 0;
+  let searchFrom = 0;
+
+  while (searchFrom < input.length) {
+    const at = input.indexOf('@', searchFrom);
+    if (at === -1) break;
+
+    let localStart = at;
+    while (localStart > cursor && isEmailLocalChar(input.charCodeAt(localStart - 1))) {
+      localStart--;
+    }
+
+    let domainEnd = at + 1;
+    while (domainEnd < input.length && isEmailDomainChar(input.charCodeAt(domainEnd))) {
+      domainEnd++;
+    }
+
+    let matchEnd = -1;
+    if (localStart < at && domainEnd - (at + 1) >= 4) {
+      let i = domainEnd - 1;
+      while (i > at + 1) {
+        if (isAsciiLetter(input.charCodeAt(i))) {
+          const lettersEnd = i + 1;
+          while (i > at + 1 && isAsciiLetter(input.charCodeAt(i - 1))) {
+            i--;
+          }
+          const lettersStart = i;
+          if (
+            lettersEnd - lettersStart >= 2 &&
+            lettersStart - 1 > at + 1 &&
+            input.charCodeAt(lettersStart - 1) === 46
+          ) {
+            matchEnd = lettersEnd;
+            break;
+          }
+        }
+        i--;
+      }
+    }
+
+    if (matchEnd !== -1) {
+      out += input.slice(cursor, localStart) + '[redacted-email]';
+      cursor = matchEnd;
+      searchFrom = matchEnd;
+    } else {
+      searchFrom = at + 1;
+    }
+  }
+
+  return cursor === 0 ? input : out + input.slice(cursor);
+}
+
 export function stripPii(s: string): string {
-  return String(s || '')
+  const withoutControls = String(s || '')
     // eslint-disable-next-line no-control-regex -- strips C0 control chars from untrusted submission text
-    .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, '')
-    .replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi, '[redacted-email]')
+    .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, '');
+  return redactEmails(withoutControls)
     .replace(/\b(\+?27|0)\s?[1-9]\d{1}[\s-]?\d{3}[\s-]?\d{4}\b/g, '[redacted-phone]');
 }
 
