@@ -51,7 +51,7 @@
 
 import crypto from 'node:crypto';
 import type { Request, Response } from 'express';
-import { createEngine, type AgentStreamEvent } from '../../agent-core/index.ts';
+import { createEngine, type AgentEngineDeps, type AgentStreamEvent } from '../../agent-core/index.ts';
 import type { AuthedRequest } from '../authGuard.ts';
 
 export const AGENT_SESSION_TTL_MS = 5 * 60 * 1000;
@@ -95,6 +95,9 @@ export interface AgentStreamRouteDeps {
   now?: () => number;
   fetchImpl?: typeof fetch;
   ttlMs?: number;
+  routingProvider?: AgentEngineDeps['routingProvider'];
+  routingHost?: string;
+  titilerUrl?: string;
 }
 
 export function sanitizeStreamQuery(raw: unknown): string {
@@ -472,6 +475,9 @@ export function createAgentStreamHandlers(deps: AgentStreamRouteDeps = {}) {
         fetch: createAbortableFetch(baseFetch, abortController.signal),
         now: () => new Date(now()),
         newId: () => crypto.randomUUID(),
+        routingProvider: deps.routingProvider,
+        routingHost: deps.routingHost,
+        titilerUrl: deps.titilerUrl,
       });
 
       const primaryListener: AgentStreamListener = {

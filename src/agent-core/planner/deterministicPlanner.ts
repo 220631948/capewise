@@ -80,6 +80,47 @@ const INTENT_KEYWORDS: Record<Exclude<AgentIntent, 'unknown'>, string[]> = {
     'buffer',
   ],
   zoning_at_point: ['zoning', 'zoned', 'land use', 'zone at'],
+  zoning_envelope_massing: [
+    '3d envelope',
+    'zoning envelope',
+    'massing',
+    'bulk envelope',
+    'maximum gfa',
+    'max gfa',
+    'permissible gfa',
+    'floor factor',
+    'buildable footprint',
+    'permissible height',
+    'building setback',
+    'zoning setback',
+    'setbacks',
+  ],
+  routed_isochrone: [
+    'isochrone',
+    '15 minute walk',
+    '15-minute walk',
+    '10 minute walk',
+    '10-minute walk',
+    '5 minute walk',
+    '5-minute walk',
+    'walking contour',
+    'walking catchment',
+    'catchment',
+    'walkable within',
+    'travel-time',
+    'travel time',
+  ],
+  stac_temporal_change: [
+    'change detection',
+    'vegetation change',
+    'ndvi change',
+    'ndbi',
+    'built-up change',
+    'satellite change',
+    'temporal change',
+    'between two dates',
+    'multi-date',
+  ],
   valuation_lookup: ['valuation', 'value of', 'market value', 'rates'],
   tax_udz_inquiry: [
     'tax',
@@ -139,6 +180,9 @@ export function classifyIntent(query: string): AgentIntent {
   const scores: Record<Exclude<AgentIntent, 'unknown'>, number> = {
     parcels_in_buffer: 0,
     zoning_at_point: 0,
+    zoning_envelope_massing: 0,
+    routed_isochrone: 0,
+    stac_temporal_change: 0,
     valuation_lookup: 0,
     tax_udz_inquiry: 0,
     development_precedent: 0,
@@ -156,6 +200,17 @@ export function classifyIntent(query: string): AgentIntent {
         scores[intent] += 1;
       }
     }
+  }
+  // Explicit 3D zoning envelope, routed isochrone, and satellite change intents take priority
+  // over generic terms like "feasibility" or "within ".
+  if (scores.zoning_envelope_massing > 0) {
+    return 'zoning_envelope_massing';
+  }
+  if (scores.routed_isochrone > 0) {
+    return 'routed_isochrone';
+  }
+  if (scores.stac_temporal_change > 0) {
+    return 'stac_temporal_change';
   }
   // Composite due diligence wins when explicitly requested alongside domain words.
   if (scores.parcel_due_diligence > 0) {
@@ -207,6 +262,67 @@ export function extractRadiusMeters(query: string): number | undefined {
   if (!match) return undefined;
   const value = Number(match[1]);
   return Number.isFinite(value) && value > 0 ? value : undefined;
+}
+
+export function extractZoningCode(query: string): string {
+  const match = query.match(/\b(SR[12]|GR[1-6]|GB[1-7]|MU[1-3]|GI[12]|LB[12]|CO[12]|OS[1-3]|TR[12]|AG|RU)\b/i);
+  return match ? match[1].toUpperCase() : 'SR1';
+}
+
+export function extractParcelAreaSqm(query: string): number {
+  const match = query.match(/\b(\d{2,6}(?:\.\d{1,2})?)\s*(?:m2|m²|sqm|sq\s*m|square\s*meters|square\s*metres)\b/i);
+  if (!match) return 500;
+  const parsed = Number(match[1]);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : 500;
+}
+
+export function extractChangeDateWindows(query: string): {
+  baselineDateRange: string;
+  targetDateRange: string;
+  index: 'ndvi' | 'ndbi';
+} {
+  const index: 'ndvi' | 'ndbi' =
+    /\b(ndbi|built-up|built up|urbanization|urbanisation|impervious)\b/i.test(query)
+      ? 'ndbi'
+      : 'ndvi';
+
+  const isoDates = query.match(/\b\d{4}-\d{2}-\d{2}\b/g);
+  if (isoDates && isoDates.length >= 4) {
+    return {
+      baselineDateRange: `${isoDates[0]}/${isoDates[1]}`,
+      targetDateRange: `${isoDates[2]}/${isoDates[3]}`,
+      index,
+    };
+  }
+  if (isoDates && isoDates.length >= 2) {
+    return {
+      baselineDateRange: isoDates[0],
+      targetDateRange: isoDates[1],
+      index,
+    };
+  }
+
+  const years = query.match(/\b(201[5-9]|202\d)\b/g);
+  if (years && years.length >= 2) {
+    const [y1, y2] = [years[0], years[1]].sort();
+    return {
+      baselineDateRange: `${y1}-01-01/${y1}-03-31`,
+      targetDateRange: `${y2}-01-01/${y2}-03-31`,
+      index,
+    };
+  }
+
+  const now = new Date();
+  const targetEnd = now.toISOString().slice(0, 10);
+  const targetStart = new Date(now.getTime() - 90 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+  const baseEnd = new Date(now.getTime() - 365 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+  const baseStart = new Date(now.getTime() - 455 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+
+  return {
+    baselineDateRange: `${baseStart}/${baseEnd}`,
+    targetDateRange: `${targetStart}/${targetEnd}`,
+    index,
+  };
 }
 
 export const DEFAULT_TAX_CAPEX_ZAR = 10_000_000;
@@ -340,6 +456,58 @@ export function plan(request: RunRequest): AgentPlan {
       toolName: 'cct_zoning',
       input: { lngLat: center },
       rationale: 'Resolve the zoning code at the queried point.',
+    });
+  } else if (intent === 'zoning_envelope_massing') {
+    const zoningCode = extractZoningCode(query);
+    const parcelAreaSqm = extractParcelAreaSqm(query);
+    const { erfNo } = extractErfAndSuburb(query, request);
+    steps.push({
+      stepId: '1',
+      toolName: 'zoning_envelope_massing',
+      input: {
+        zoningCode,
+        parcelAreaSqm,
+        ...(center ? { center } : {}),
+        ...(erfNo ? { erfNumber: erfNo } : {}),
+      },
+      rationale: 'Compute deterministic City of Cape Town DMS statutory bulk, setbacks, and 3D envelope metrics.',
+    });
+  } else if (intent === 'routed_isochrone') {
+    if (!center) {
+      return fallback(query, 'routed_isochrone', 'center coordinates are required');
+    }
+    steps.push({
+      stepId: '1',
+      toolName: 'routed_isochrone',
+      input: {
+        origin: center,
+        minutes: [5, 10, 15],
+        mode: 'walking',
+      },
+      rationale: 'Compute street-network 5, 10, and 15 minute walking isochrone polygons.',
+    });
+  } else if (intent === 'stac_temporal_change') {
+    if (!center) {
+      return fallback(query, 'stac_temporal_change', 'center coordinates are required');
+    }
+    const { baselineDateRange, targetDateRange, index } = extractChangeDateWindows(query);
+    const deltaDeg = 0.005;
+    const bbox: [number, number, number, number] = [
+      Number((center[0] - deltaDeg).toFixed(6)),
+      Number((center[1] - deltaDeg).toFixed(6)),
+      Number((center[0] + deltaDeg).toFixed(6)),
+      Number((center[1] + deltaDeg).toFixed(6)),
+    ];
+    steps.push({
+      stepId: '1',
+      toolName: 'stac_temporal_change',
+      input: {
+        bbox,
+        baselineDateRange,
+        targetDateRange,
+        index,
+      },
+      rationale: `Compare paired Sentinel-2 L2A scenes (${baselineDateRange} vs ${targetDateRange}) for ${index.toUpperCase()} change detection.`,
     });
   } else if (intent === 'valuation_lookup') {
     steps.push({

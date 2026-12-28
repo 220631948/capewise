@@ -83,6 +83,9 @@ import { createCctComparablesTool } from './cctComparables';
 import { floodRiskTool } from './floodRisk';
 import { createDevelopmentPrecedentTool } from './developmentPrecedent';
 import { createHeritageLookupTool } from './heritageLookup';
+import { createZoningEnvelopeMassingTool } from './zoningEnvelopeMassing';
+import { createRoutedIsochroneTool } from './routedIsochrone';
+import { createStacTemporalChangeTool } from './stacTemporalChange';
 
 export type {
   CapeWiseTool,
@@ -126,6 +129,9 @@ export const REGISTERED_TOOL_NAMES: ReadonlySet<string> = new Set<string>([
   'flood_risk',
   'development_precedent',
   'heritage_lookup',
+  'zoning_envelope_massing',
+  'routed_isochrone',
+  'stac_temporal_change',
 ]);
 
 function widen<TSchema>(
@@ -155,6 +161,9 @@ export function createDefaultRegistry(
     widen(floodRiskTool),
     widen(createDevelopmentPrecedentTool(deps)),
     widen(createHeritageLookupTool(deps)),
+    widen(createZoningEnvelopeMassingTool(deps)),
+    widen(createRoutedIsochroneTool(deps)),
+    widen(createStacTemporalChangeTool(deps)),
   ];
 
   // Drift guard both directions. A tool built here but missing from

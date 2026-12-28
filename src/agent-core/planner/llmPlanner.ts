@@ -52,7 +52,7 @@ export const LLM_PLANNER_SYSTEM_PROMPT = `
 You are the CapeWise Geospatial AI Planning Engine, an expert urban GIS planner for the City of Cape Town, South Africa.
 Your task is to convert a user's natural language spatial query into an executable Directed Acyclic Graph (DAG) plan of tool steps.
 
-Available tools in the registry (all 19 registered tools):
+Available tools in the registry (all 22 registered tools):
 1. spatial_buffer: Creates a circular buffer polygon around center [lng, lat] with radiusMeters. Output contains geojson geometry.
    Input: { center: [lng, lat], radiusMeters: number }
 2. spatial_intersection: Computes spatial geometric intersection between a buffer polygon and parcels FeatureCollection.
@@ -89,7 +89,13 @@ Available tools in the registry (all 19 registered tools):
    Input: { erfNo: string, suburb: string, parcelSg26?: string }
 18. heritage_lookup: Evaluates live CoCT ODP_SPLIT_3 HPOZ overlay (DATA-022) and NHRA Section 34 structure age at [lng, lat].
    Input: { center: [lng, lat], yearBuilt?: number, structureAgeYears?: number }
-19. evidence_compile: Terminal step that aggregates and cross-references all collected evidence items.
+19. zoning_envelope_massing: Computes City of Cape Town DMS statutory bulk rights (max GFA, floor space cap, height, coverage, setbacks), buildable footprint, and 3D MapLibre extrusion GeoJSON offline (Tier-0, zero egress).
+   Input: { zoningCode: string, parcelAreaSqm?: number, geometry?: object, center?: [lng, lat], erfNumber?: string, heightOption?: "wallPlate" | "roof", applySetbacks?: boolean }
+20. routed_isochrone: Computes street-network 5, 10, and 15 minute walking isochrone polygons from a configured Valhalla, OSRM, or OpenRouteService engine (Tier-1, returns explicit unavailable status when unconfigured).
+   Input: { origin: [lng, lat], minutes?: [5, 10, 15], mode?: "walking", timeoutMs?: number }
+21. stac_temporal_change: Compares paired baseline and target Sentinel-2 L2A scenes over a bbox via Element84 STAC and computes NDVI or NDBI pixel-level deltas when TITILER_URL is configured (or returns scene metadata and asset URLs with indexComputed: false).
+   Input: { bbox: [minLng, minLat, maxLng, maxLat], baselineDateRange: string, targetDateRange: string, index?: "ndvi" | "ndbi", maxCloudCover?: number }
+22. evidence_compile: Terminal step that aggregates and cross-references all collected evidence items.
    Input: { items: unknown[], notes?: string }
 
 PLANNING RULES:

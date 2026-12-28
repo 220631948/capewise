@@ -4,8 +4,9 @@ PURPOSE: Canonical contract for the dependency-free rule-based spatial agent - e
   loop semantics, evidence tiers, tool contracts, egress enforcement, and build gates
   (AGENTS.md §13 and §14 detail layer).
 CANONICAL-FOR: src/agent-core/**, server.ts (agent routes), scripts/poc6-demo.ts
-LAST-VERIFIED: 2026-12-06
+LAST-VERIFIED: 2026-12-28
 CHANGE NOTES:
+  - 2026-12-28: Updated registered tool count to 22 (added zoning_envelope_massing, routed_isochrone, and stac_temporal_change) and documented direct server-side egress hosts for routing engines and TiTiler.
   - 2026-12-06: Updated registered tool count to 19 (added development_precedent and heritage_lookup) per Beyond Limits Cycle 2.
   - 2026-11-11: Updated §1 /api/proxy allowlist and SSRF controls to match server.ts:977-1047 (exact 20-host Set, HTTPS-only, DNS private-IP block, redirect: 'manual', 10s timeout, proxyLimiter).
   - 2026-10-02: promoted from .claude/rules/agent-core.md during instruction-system refactor; fact corrections applied
@@ -59,17 +60,18 @@ External wire data is always Tier 1, never Tier 0. Label answers as evidence-bac
 ## Tool registry
 
 `src/agent-core/tools/registry.ts` is the canonical and complete list of registered tools
-(`createDefaultRegistry(deps)`, `findTool(registry, name)`). **Count as of 2026-12-06: 19**,
+(`createDefaultRegistry(deps)`, `findTool(registry, name)`). **Count as of 2026-12-28: 22**,
 established by constructing the registry at runtime rather than by reading prose:
 
 ```bash
 npx tsx -e "import {createDefaultRegistry} from './src/agent-core/tools/registry.ts';
-  const r = createDefaultRegistry({fetch: globalThis.fetch, now: () => 0, newId: () => 'x'});
+  const r = createDefaultRegistry({fetch: globalThis.fetch, now: () => new Date(), newId: () => 'x'});
   console.log(r.length, r.map(t => t.name).join(','));"
-# 19 spatial_buffer,spatial_intersection,cct_parcels,cct_zoning,cct_valuations,parcel_lookup,
+# 22 spatial_buffer,spatial_intersection,cct_parcels,cct_zoning,cct_valuations,parcel_lookup,
 #    osm_query,osm_geocoder,stac_sentinel_ndvi,env_solar,env_airquality,gemini_area_summary,
 #    neighborhood_profile,tax_udz_simulator,evidence_compile,cct_comparables,flood_risk,
-#    development_precedent,heritage_lookup
+#    development_precedent,heritage_lookup,zoning_envelope_massing,routed_isochrone,
+#    stac_temporal_change
 ```
 
 `cct_parcels`/`cct_zoning`/`cct_valuations` arrive via a spread (`...createCctFeatureTools()`), so
@@ -103,6 +105,21 @@ identifying `User-Agent` and `Referer` per the Nominatim usage policy. Reverse m
 fabricate coordinates.
 
 Both OSM tools assert ODbL attribution: `OSM data is © OpenStreetMap contributors (ODbL)`.
+
+`zoning_envelope_massing` computes City of Cape Town DMS statutory bulk, floor space caps, setbacks,
+buildable footprint, and 3D MapLibre extrusion GeoJSON offline (`egress: []`, Tier-0 `computed`).
+Rejects Null-Island `[0, 0]` and out-of-range EPSG:4326 coordinates.
+
+`routed_isochrone` calls the injected `AccessibilityNetworkProvider` (`AgentEngineDeps.routingProvider`)
+backed by Valhalla, OSRM, or OpenRouteService to return validated 5, 10, and 15 minute walking
+contour polygons with `networkVersion` provenance (Tier-1). Never falls back to radial circles or
+synthetic polygons when unconfigured or timed out.
+
+`stac_temporal_change` queries paired baseline and target Sentinel-2 L2A scenes from Element84 Earth
+Search STAC (`earth-search.aws.element84.com`) with cloud-cover filtering. When `TITILER_URL` (or
+`deps.titilerUrl`) is configured, it validates COG band URLs via `validateNdviAssetUrl` and computes
+real NDVI or NDBI statistics and deltas; when absent or unreachable, it returns paired scene metadata,
+verified asset URLs, and `indexComputed: false` without fabricating numeric deltas.
 
 ## Egress enforcement
 
@@ -155,12 +172,14 @@ Blob, or an agent-core tool whose handler calls a server route) are **not** gove
 `/api/proxy`. Adding them to `allowedDomains` would let any authenticated client proxy arbitrary
 requests to those hosts, so they stay out of the browser allowlist by design.
 
-Direct-egress inventory (verified 2026-10-28):
+Direct-egress inventory (verified 2026-12-28):
 
 | Host | Consumer | Access path |
 |---|---|---|
 | `solar.googleapis.com` | `POST /api/maps/solar`; `env_solar` tool declaration | Server-side `fetch` with the server-held Maps key. `env_solar` makes no direct call; it resolves through the route (`src/agent-core/tools/envSolar.ts`). |
 | `places.googleapis.com` | `/api/places/*`, `/api/maps/places` and `/api/maps/autocomplete` routes; `neighborhood_profile` tool declaration | Server-side `fetch`. The agent tool calls `/api/places/nearbySearch` through injected `deps.fetch`, never the host directly (`src/agent-core/tools/neighborhoodProfile.ts`). |
+| Configured routing engine host (`ROUTING_ENGINE_URL` / `VALHALLA_URL` / `OSRM_URL` / `OPENROUTESERVICE_URL`) | `POST /api/accessibility/scorecard`; `routed_isochrone` tool declaration | Server-side `fetch` via `RoutingNetworkProviderAdapter` (`src/services/urban/RoutingNetworkProviderAdapter.ts`). Host is dynamically declared in `routed_isochrone.egress` when configured and kept out of `/api/proxy`. |
+| Configured TiTiler host (`TITILER_URL`) | `GET /api/raster/stac/tiles/:z/:x/:y.png`; `stac_temporal_change` tool declaration | Server-side `fetch` for allowlisted Sentinel-2 COG statistics (`validateNdviAssetUrl`). Host is dynamically declared in `stac_temporal_change.egress` alongside `earth-search.aws.element84.com` and kept out of `/api/proxy`. |
 
 A new direct-egress host must be declared in the owning tool's `tool.egress` (when an agent tool
 represents it) **and** recorded in this inventory. It must not be added to `/api/proxy` unless

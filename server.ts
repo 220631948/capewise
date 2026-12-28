@@ -594,6 +594,8 @@ import { createDevelopmentPrecedentRouter } from './src/server/routes/developmen
 import { registerPlacesRoutes } from './src/server/routes/placesRoutes.ts';
 import { registerHealthRoute } from './src/server/routes/healthRoute.ts';
 import { createAccessibilityRouter } from './src/server/routes/accessibilityRoutes.ts';
+import { AccessibilityScorecardService } from './src/services/urban/AccessibilityScorecardService.ts';
+import { createRoutingNetworkProviderFromEnv } from './src/services/urban/RoutingNetworkProviderAdapter.ts';
 import { createNdviRouter } from './src/server/routes/ndviRoutes.ts';
 import { createCadastreTilesHealthHandler } from './src/server/routes/cadastreTilesHealthRoute.ts';
 import { createGeocodeRouter } from './src/server/routes/geocodeRoutes.ts';
@@ -4941,10 +4943,14 @@ async function startServer() {
       const verifiedUserId = decodedToken.uid;
       const verifiedTenantId = decodedToken.tenantId || decodedToken.uid;
 
+      const routingProvider = createRoutingNetworkProviderFromEnv();
       const engine = createEngine({
         fetch: globalThis.fetch.bind(globalThis),
         now: () => new Date(),
         newId: () => crypto.randomUUID(),
+        routingProvider,
+        routingHost: routingProvider?.host,
+        titilerUrl: process.env.TITILER_URL,
       });
 
       const run = await engine.run(
@@ -4975,8 +4981,12 @@ async function startServer() {
   });
 
   // --- AGENT STREAMING, FINGERPRINTED REPLAY & CANCELLATION (ADR-0016 / D16) ---
+  const configuredRoutingProvider = createRoutingNetworkProviderFromEnv();
   const agentStreamHandlers = createAgentStreamHandlers({
     createEngine,
+    routingProvider: configuredRoutingProvider,
+    routingHost: configuredRoutingProvider?.host,
+    titilerUrl: process.env.TITILER_URL,
   });
 
   app.post('/api/agent/stream', geminiLimiter, requireAuth(), agentStreamHandlers.streamHandler);
@@ -5512,7 +5522,18 @@ async function startServer() {
   app.use('/api/planning/parcels', mapsLimiter);
   app.use(createDevelopmentPrecedentRouter(requireAuth()));
   app.use('/api/accessibility/scorecard', mapsLimiter);
-  app.use(createAccessibilityRouter(undefined, requireAuth()));
+  const routingTimeoutRaw = Number(process.env.ROUTING_ENGINE_TIMEOUT_MS);
+  const accessibilityTimeoutMs =
+    Number.isFinite(routingTimeoutRaw) && routingTimeoutRaw > 0
+      ? routingTimeoutRaw
+      : configuredRoutingProvider
+        ? 5_000
+        : undefined;
+  const accessibilityService = new AccessibilityScorecardService({
+    networkProvider: configuredRoutingProvider,
+    timeoutMs: accessibilityTimeoutMs,
+  });
+  app.use(createAccessibilityRouter(accessibilityService, requireAuth()));
   app.use('/api/raster/stac', mapsLimiter);
   app.use(createNdviRouter());
   registerSuburbRoutes(app);

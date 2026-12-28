@@ -67,6 +67,7 @@ import type {
   Polygon,
   Position,
 } from 'geojson';
+import type { AccessibilityNetworkProvider } from '../types/accessibilityScorecard';
 
 export type LngLat = [number, number];
 
@@ -80,6 +81,9 @@ export type AgentRole =
 export type AgentIntent =
   | 'parcels_in_buffer'
   | 'zoning_at_point'
+  | 'zoning_envelope_massing'
+  | 'routed_isochrone'
+  | 'stac_temporal_change'
   | 'valuation_lookup'
   | 'tax_udz_inquiry'
   | 'development_precedent'
@@ -178,6 +182,9 @@ export interface AgentEngineDeps {
     input: { erfNo?: string; lngLat?: LngLat },
     ctx: AgentToolContext
   ) => Promise<Feature | FeatureCollection | null>;
+  routingProvider?: AccessibilityNetworkProvider;
+  routingHost?: string;
+  titilerUrl?: string;
 }
 
 export interface RunRequest {

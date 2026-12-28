@@ -1,8 +1,9 @@
 <!--
 FILE: docs/agent/mcp-tool-inventory.md
 PURPOSE: Agent capability, contract, or tool-inventory reference.
-LAST-VERIFIED: 2026-12-06
+LAST-VERIFIED: 2026-12-28
 CHANGE NOTES:
+  - 2026-12-28: Added zoning_envelope_massing (Tier-0), routed_isochrone (Tier-1), and stac_temporal_change (Tier-1) plus egress host notes.
   - 2026-12-06: Added development_precedent and heritage_lookup Tier-2 planning tools (Beyond Limits Cycle 2).
   - Added slim documentation header per docs/AGENTS.md header requirement; no content changed.
 -->
@@ -33,6 +34,8 @@ There is **no MCP (Model Context Protocol) integration** anywhere in the codebas
 | `parcels_in_buffer` | New (agent-core) | — | `center, radiusM` | Intersected parcels | Core spatial query |
 | `osm_query` | Overpass (direct) | POST | `query (QL), timeoutSeconds?, maxElements?` | OSM elements (nodes/ways/relations) | "What amenities/facilities are here?" |
 | `osm_geocoder` | Nominatim (direct) | GET | `query` OR `lat, lon`, `limit?` | Resolved address + coordinates | "Where is X?" |
+| `routed_isochrone` | Configured routing engine (Valhalla / OSRM / OpenRouteService) | POST/GET | `origin, minutes?, mode?, timeoutMs?` | Validated 5, 10, 15-min walking GeoJSON polygons (`status: 'unavailable'` when unconfigured) | "What is within a 15-minute walk?" |
+| `stac_temporal_change` | Element84 STAC (`earth-search.aws.element84.com`) + optional `TITILER_URL` | POST/GET | `bbox, baselineDateRange, targetDateRange, index?, maxCloudCover?` | Paired Sentinel-2 L2A scenes + real NDVI/NDBI deltas when TiTiler configured (`indexComputed: false` otherwise) | "Did vegetation or built-up cover change between two dates?" |
 
 ### Tier 2: Planning Intelligence
 
@@ -46,6 +49,7 @@ There is **no MCP (Model Context Protocol) integration** anywhere in the codebas
 | `hotspot_scan` | `/api/planning/hotspots` | `bounds` | Spatial hotspot detection |
 | `development_precedent` | `developmentPrecedentService` (DATA-021) | `erfNo, suburb, parcelSg26?` | Official CoCT building-plan approval history |
 | `heritage_lookup` | `hpozLiveAdapter` (DATA-022 `ODP_SPLIT_3`) | `center, yearBuilt?, structureAgeYears?` | Live HPOZ overlay + NHRA Section 34 review |
+| `zoning_envelope_massing` | Local (`ZoningEnvelopeMassingService`, zero egress) | `zoningCode, parcelAreaSqm?, geometry?, center?, erfNumber?, heightOption?, applySetbacks?` | Offline City of Cape Town DMS statutory bulk, setbacks, buildable footprint, and 3D MapLibre extrusion GeoJSON |
 
 ### Tier 3: AI / Evidence
 
@@ -111,7 +115,7 @@ api.opencagedata.com          ← OpenCage geocoder
 
 `earthengine.googleapis.com` is documented as a future GEE host but is **NOT** in the allowlist.
 
-Agent-core tools MUST respect this allowlist: every host a tool reaches through the browser gateway via `tool.egress` must appear here. Adding a browser-gateway host requires adding it to BOTH `tool.egress` and `server.ts` `allowedDomains` (OSINT constraint #4). Direct server-side hosts (for example `solar.googleapis.com` and `places.googleapis.com`) are declared in `tool.egress` only and recorded in the direct-egress inventory in `docs/engineering/domains/agent-core.md` § Egress enforcement; they are deliberately absent from the proxy allowlist.
+Agent-core tools MUST respect this allowlist: every host a tool reaches through the browser gateway via `tool.egress` must appear here. Adding a browser-gateway host requires adding it to BOTH `tool.egress` and `server.ts` `allowedDomains` (OSINT constraint #4). Direct server-side hosts (for example `solar.googleapis.com`, `places.googleapis.com`, configured Valhalla/OSRM/OpenRouteService routing engine hosts via `ROUTING_ENGINE_URL` / `VALHALLA_URL` / `OSRM_URL` / `OPENROUTESERVICE_URL`, and `TITILER_URL` for `stac_temporal_change`) are declared in `tool.egress` only and recorded in the direct-egress inventory in `docs/engineering/domains/agent-core.md` § Egress enforcement; they are deliberately absent from the proxy allowlist. `zoning_envelope_massing` runs locally with `egress: []`.
 
 ## 5. Priority for Phase 1 Scaffold
 
