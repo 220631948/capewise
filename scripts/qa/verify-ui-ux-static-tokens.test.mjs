@@ -577,4 +577,62 @@ describe('verify-ui-ux-static-tokens.mjs strict token lockout gate', () => {
       assert.match(unlockedPass.stdout, /✔ PASS @font-face "JetBrains Mono": declared 400 800 \(expected 400 800\)/);
     });
   });
+
+  test('requires @layer base h1/h2/h3 var(--font-display) binding and rejects font-sans on <h1>', () => {
+    withTempWorkspace((tmpDir) => {
+      const srcDir = path.join(tmpDir, 'src');
+      fs.mkdirSync(srcDir, { recursive: true });
+      fs.writeFileSync(
+        path.join(srcDir, 'HeadingWidget.tsx'),
+        [
+          'export const HeadingWidget = ({ compact }: { compact?: boolean }) => (',
+          '  <section>',
+          '    <h1 className="text-4xl font-bold font-sans">Catalog</h1>',
+          '    <h1 className={`text-2xl ${compact ? "font-sans" : ""}`}>Dynamic</h1>',
+          '    <h2 className="text-xs font-mono uppercase">Compact Mono Heading</h2>',
+          '    <p className="text-sm font-sans">Body copy</p>',
+          '  </section>',
+          ');',
+        ].join('\n')
+      );
+
+      const h1Fail = runGate(srcDir);
+      assert.notStrictEqual(h1Fail.status, 0, 'Expected font-sans on <h1> to fail');
+      assert.match(h1Fail.stdout, /Contradictory font-sans override on <h1> element .*:\s*2/);
+
+      fs.writeFileSync(
+        path.join(srcDir, 'HeadingWidget.tsx'),
+        [
+          'export const HeadingWidget = () => (',
+          '  <section>',
+          '    <h1 className="text-4xl font-bold">Catalog</h1>',
+          '    <h2 className="text-xs font-mono uppercase">Compact Mono Heading</h2>',
+          '    <p className="text-sm font-sans">Body copy</p>',
+          '  </section>',
+          ');',
+        ].join('\n')
+      );
+
+      const realCss = fs.readFileSync(path.resolve('src/index.css'), 'utf8');
+      const missingBaseCssPath = path.join(tmpDir, 'missing-base-headings.css');
+      const missingBaseCss = realCss.replace(
+        /h1,\s*h2,\s*h3\s*\{\s*font-family:\s*var\(--font-display\);\s*\}/,
+        ''
+      );
+      fs.writeFileSync(missingBaseCssPath, missingBaseCss);
+
+      const cssFail = runGate(srcDir, ['--css-path', missingBaseCssPath]);
+      assert.notStrictEqual(cssFail.status, 0, 'Expected missing @layer base heading rule to fail');
+      assert.match(cssFail.stdout, /✖ FAIL @layer base "h1": missing font-family: var\(--font-display\)/);
+      assert.match(cssFail.stdout, /✖ FAIL @layer base "h2": missing font-family: var\(--font-display\)/);
+      assert.match(cssFail.stdout, /✖ FAIL @layer base "h3": missing font-family: var\(--font-display\)/);
+
+      const passRes = runGate(srcDir);
+      assert.strictEqual(passRes.status, 0, `Expected valid @layer base headings and clean <h1> to pass, got:\n${passRes.stdout}\n${passRes.stderr}`);
+      assert.match(passRes.stdout, /✔ PASS @layer base "h1": bound to var\(--font-display\)/);
+      assert.match(passRes.stdout, /✔ PASS @layer base "h2": bound to var\(--font-display\)/);
+      assert.match(passRes.stdout, /✔ PASS @layer base "h3": bound to var\(--font-display\)/);
+      assert.match(passRes.stdout, /Contradictory font-sans override on <h1> element .*:\s*0/);
+    });
+  });
 });

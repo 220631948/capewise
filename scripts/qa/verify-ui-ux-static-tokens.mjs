@@ -29,6 +29,8 @@
  *   Output: per-class findings + summary; exit 1 when any FAIL class is non-zero
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Added fail-closed checks requiring src/index.css @layer base to bind
+ *     h1, h2, and h3 to var(--font-display) and rejecting font-sans on <h1> elements.
  *   - 2026-12-27: Added fail-closed checks rejecting unbacked tailwindcss-animate
  *     classes (animate-in, animate-out, animate-fade-in, fade-in/out, zoom-in/out,
  *     slide-in-from-*, slide-out-to-*, shake-in-*) across src/ and raw shadow-*
@@ -333,6 +335,57 @@ for (const req of REQUIRED_FONT_WEIGHT_RANGES) {
   );
 }
 
+const REQUIRED_BASE_DISPLAY_HEADINGS = ['h1', 'h2', 'h3'];
+
+function extractLayerBaseBlocks(cssText) {
+  const clean = cssText.replace(/\/\*[\s\S]*?\*\//g, '');
+  const blocks = [];
+  const re = /@layer\s+base\s*\{/g;
+  let match;
+  while ((match = re.exec(clean)) !== null) {
+    const start = match.index + match[0].length;
+    let depth = 1;
+    let i = start;
+    while (i < clean.length && depth > 0) {
+      if (clean[i] === '{') depth++;
+      else if (clean[i] === '}') depth--;
+      i++;
+    }
+    if (depth === 0) {
+      blocks.push(clean.slice(start, i - 1));
+    }
+  }
+  return blocks;
+}
+
+function findBaseDisplayHeadings(cssText) {
+  const bound = new Set();
+  for (const block of extractLayerBaseBlocks(cssText)) {
+    for (const ruleMatch of block.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+      const selectors = ruleMatch[1];
+      const declarationsText = ruleMatch[2];
+      if (/font-family\s*:\s*var\(\s*--font-display\s*\)\s*(?:;|$)/i.test(declarationsText)) {
+        for (const rawSel of selectors.split(',')) {
+          const sel = rawSel.trim().toLowerCase();
+          if (sel) bound.add(sel);
+        }
+      }
+    }
+  }
+  return bound;
+}
+
+const baseDisplayHeadings = findBaseDisplayHeadings(css);
+console.log('\n1c. Base heading display typography (@layer base -> var(--font-display)):');
+let baseHeadingFails = 0;
+for (const heading of REQUIRED_BASE_DISPLAY_HEADINGS) {
+  const pass = baseDisplayHeadings.has(heading);
+  if (!pass) baseHeadingFails++;
+  console.log(
+    `  ${pass ? '✔ PASS' : '✖ FAIL'} @layer base "${heading}": ${pass ? 'bound to var(--font-display)' : 'missing font-family: var(--font-display)'}`
+  );
+}
+
 // ------------------------------------------------------------------ scan ---
 // Whole-line comments and block comments only. `//` inside a URL string once
 // swallowed the rest of the line and hid real violations.
@@ -394,6 +447,7 @@ const findings = {
   undefinedZToken: [],
   rawNumericZIndex: [],
   sub10pxText: [],
+  h1FontSansOverride: [],
   surface950: [],
   whiteBlack: [],
   whiteBlackOpacity: [],
@@ -479,6 +533,7 @@ const DARK_SURFACE_TEXT_RE =
   /(?<![a-zA-Z0-9_:-])text-surface-(?:700|800|900)(?:\/\d{1,3})?(?![a-zA-Z0-9_/-])/;
 const ANY_BG_CLASS_RE =
   /(?<![a-zA-Z0-9_:-])bg-(?:canvas|elevated|muted|inverse|primary|surface|state|white|black|transparent|linear|radial|conic|\[)/;
+const FONT_SANS_UTILITY_RE = /(?<![a-zA-Z0-9_-])font-sans(?![a-zA-Z0-9_-])/;
 
 function extractClassVariants(node, sourceFile) {
   if (!node) return [''];
@@ -628,6 +683,24 @@ function scanAst(rel, raw, filePath) {
       );
     }
   };
+  const checkHeadingFontContract = (openingNode) => {
+    const tag = openingNode.tagName.getText(sourceFile);
+    if (tag !== 'h1') return;
+    const classAttr = openingNode.attributes.properties.find(
+      (attr) => ts.isJsxAttribute(attr) && attr.name.getText(sourceFile) === 'className'
+    );
+    if (!classAttr || !ts.isJsxAttribute(classAttr) || !classAttr.initializer) return;
+    const line = sourceFile.getLineAndCharacterOfPosition(classAttr.getStart(sourceFile)).line + 1;
+    const segments = collectClassSegments(classAttr.initializer);
+    for (const seg of segments) {
+      if (FONT_SANS_UTILITY_RE.test(seg)) {
+        findings.h1FontSansOverride.push(
+          `${rel}:${line} (<h1> applies font-sans; remove so it inherits var(--font-display) from @layer base)`
+        );
+        break;
+      }
+    }
+  };
   const checkClassNameContracts = (openingNode, jsxChildren = [], inheritedBg = null) => {
     const classAttr = openingNode.attributes.properties.find(
       (attr) => ts.isJsxAttribute(attr) && attr.name.getText(sourceFile) === 'className'
@@ -715,6 +788,7 @@ function scanAst(rel, raw, filePath) {
     if (ts.isJsxElement(node)) {
       const nextBg = checkClassNameContracts(node.openingElement, node.children, inheritedBg);
       checkRawFormControlContrast(node.openingElement);
+      checkHeadingFontContract(node.openingElement);
       if (node.openingElement.tagName.getText(sourceFile) === 'button') {
         const labelled = node.openingElement.attributes.properties.some(
           (attr) =>
@@ -732,6 +806,7 @@ function scanAst(rel, raw, filePath) {
     } else if (ts.isJsxSelfClosingElement(node)) {
       checkClassNameContracts(node, [], inheritedBg);
       checkRawFormControlContrast(node);
+      checkHeadingFontContract(node);
       return;
     }
     ts.forEachChild(node, (child) => visit(child, inheritedBg));
@@ -862,6 +937,7 @@ gatesFailed += report('Raw shadow-* utility on Radix overlay primitive (use shad
 gatesFailed += report('Undefined --z-* custom property (declare token in src/index.css @theme)', findings.undefinedZToken, { show: 50 });
 gatesFailed += report('Raw numeric z-* utility in map/app surfaces (use semantic z-canvas..z-toast tokens)', findings.rawNumericZIndex, { show: 50 });
 gatesFailed += report('Sub-10px arbitrary text utility (use text-caption [10px] or semantic @theme scale)', findings.sub10pxText, { show: 50 });
+gatesFailed += report('Contradictory font-sans override on <h1> element (headings inherit Space Grotesk via @layer base)', findings.h1FontSansOverride, { show: 50 });
 gatesFailed += report('surface-950 outside .public-editorial (LPD-005)', findings.surface950, { fail: true, show: 50 });
 gatesFailed += report('white/black surface or border utility', findings.whiteBlack, { fail: true, show: 50 });
 gatesFailed += report('white/black opacity overlay utility (authenticated app)', findings.whiteBlackOpacity, { fail: false, show: 50 });
@@ -875,15 +951,16 @@ if (exemptions.length > 0) {
 console.log('\n--- Summary ---');
 console.log(`Contrast pairs: ${pairs.length} (${pairs.length - contrastFails} passing, ${contrastFails} failing)`);
 console.log(`Font weight ranges: ${REQUIRED_FONT_WEIGHT_RANGES.length} (${REQUIRED_FONT_WEIGHT_RANGES.length - fontWeightFails} passing, ${fontWeightFails} failing)`);
+console.log(`Base display headings: ${REQUIRED_BASE_DISPLAY_HEADINGS.length} (${REQUIRED_BASE_DISPLAY_HEADINGS.length - baseHeadingFails} passing, ${baseHeadingFails} failing)`);
 console.log(`Files scanned: ${files.length} (${exemptions.length} exempted)`);
 console.log(
   `Fail classes with findings: ${failClassCount}` +
     ` | Ledger: white/black opacity ${findings.whiteBlackOpacity.length}, arbitrary text-[>=10px] ${findings.arbitraryTextPx.length}`
 );
 
-if (contrastFails === 0 && fontWeightFails === 0 && gatesFailed === 0) {
+if (contrastFails === 0 && fontWeightFails === 0 && baseHeadingFails === 0 && gatesFailed === 0) {
   console.log('\n✔ All token, contrast and UI-hygiene checks passed.');
   process.exit(0);
 }
-console.log(`\n✖ Gate failed: ${contrastFails} contrast pair(s), ${fontWeightFails} font weight range(s), ${gatesFailed} contract class(es).`);
+console.log(`\n✖ Gate failed: ${contrastFails} contrast pair(s), ${fontWeightFails} font weight range(s), ${baseHeadingFails} base heading rule(s), ${gatesFailed} contract class(es).`);
 process.exit(1);

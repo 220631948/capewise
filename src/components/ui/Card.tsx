@@ -30,6 +30,8 @@
  *   - CardDescription AA surface-600; focus-within ring for composite cards
  *   - 2026-09-07: Removed conflicting dark: overrides (dark:bg-surface-900,
  *     dark:text-surface-50) so surface-* flips cleanly as designed in index.css.
+ *   - 2026-12-28: Added explicit font-display to CardTitle so card h2 headings
+ *     document and render Space Grotesk consistently.
  *
  * AI AGENT NOTES:
  *   - All parts must be exported together in the named export block
@@ -59,7 +61,7 @@ CardHeader.displayName = "CardHeader";
 const CardTitle = ({ className = "", ref, ...props }: React.ComponentProps<"h2">) => (
   <h2
     ref={ref}
-    className={`font-semibold leading-none tracking-tight text-surface-900 ${className}`}
+    className={`font-display font-semibold leading-none tracking-tight text-surface-900 ${className}`}
     {...props}
   />
 );

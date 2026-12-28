@@ -41,6 +41,8 @@
  *     0→142px once the header laid out and scored 0.845 of this page's CLS (desktop 0.910→0.0015).
  *   - 2026-12-26 WCAG 1.4.10: Main container padding updated to `px-4 sm:px-8` and
  *     spotlight action buttons wrapped with `flex-wrap` for 320px reflow and SC 1.4.12 text spacing.
+ *   - 2026-12-28: Removed contradictory font-sans classes from the page h1 and section h2
+ *     headings so they inherit Space Grotesk from @layer base.
  *   - No leading directive; header inserted at top of file
  *
  * AI AGENT NOTES:
@@ -165,7 +167,7 @@ export const SourcesPage = () => {
           </div>
           
           <div className="space-y-4">
-            <h1 className="text-4xl md:text-6xl font-bold tracking-tight text-white flex items-center gap-4 font-sans">
+            <h1 className="text-4xl md:text-6xl font-bold tracking-tight text-white flex items-center gap-4">
               <Database className="h-12 w-12 text-state-error drop-shadow-[0_0_15px_rgba(244,63,94,0.4)]" />
               Spatial Data Catalog
             </h1>
@@ -269,7 +271,7 @@ export const SourcesPage = () => {
         {/* Section 1: Public Sources */}
         <section className="space-y-6">
           <div className="border-b border-surface-800/80 pb-3 flex items-center justify-between">
-            <h2 className="text-xl font-semibold text-white flex items-center gap-2 font-sans">
+            <h2 className="text-xl font-semibold text-white flex items-center gap-2">
               <ShieldCheck className="h-5 w-5 text-state-success" />
               Authoritative Public Registries
             </h2>
@@ -314,7 +316,7 @@ export const SourcesPage = () => {
         {/* Section 2: Contextual Data */}
         <section className="space-y-6">
           <div className="border-b border-surface-800/80 pb-3 flex items-center justify-between">
-            <h2 className="text-xl font-semibold text-white flex items-center gap-2 font-sans">
+            <h2 className="text-xl font-semibold text-white flex items-center gap-2">
               <Database className="h-5 w-5 text-primary-400" />
               Open Contextual Datasets
             </h2>
@@ -359,7 +361,7 @@ export const SourcesPage = () => {
         {/* Section 3: Imagery */}
         <section className="space-y-6">
           <div className="border-b border-surface-800/80 pb-3 flex items-center justify-between">
-            <h2 className="text-xl font-semibold text-white flex items-center gap-2 font-sans">
+            <h2 className="text-xl font-semibold text-white flex items-center gap-2">
               <Server className="h-5 w-5 text-state-warning" />
               Analytical Remote Sensing & Imagery
             </h2>
@@ -404,7 +406,7 @@ export const SourcesPage = () => {
         {/* Section 4: Commercial Registry */}
         <section className="space-y-6">
           <div className="border-b border-surface-800/80 pb-3 flex items-center justify-between">
-            <h2 className="text-xl font-semibold text-surface-200 flex items-center gap-2 font-sans">
+            <h2 className="text-xl font-semibold text-surface-200 flex items-center gap-2">
               <ShieldCheck className="h-5 w-5 text-surface-300" />
               Enterprise Registries & Market Layers
             </h2>

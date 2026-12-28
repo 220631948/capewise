@@ -48,6 +48,8 @@
  *     display-xl 64px, display-lg 52px, h3 20px, body 16px, small 14px, meta 12px.
  *     Added spacing scale (workspace-xs..4xl) and panel dimension tokens
  *     (panel-left-width/collapsed, panel-right-width/min/max) for tri-panel workspace.
+ *   - 2026-12-28: Bound base h1, h2, h3 elements to var(--font-display) inside @layer base
+ *     so Space Grotesk applies consistently while utility overrides (e.g. font-mono) still win.
  *     Prior tighter scale (72/56/18/15/13/11 px) preserved in component overrides
  *     where GIS data density demands it.
  *   - 2026-10-13 (LPD-011): Google Fonts replaced with 3 self-hosted wght-variable latin woff2
@@ -785,6 +787,12 @@
 }
 
 @layer base {
+  h1,
+  h2,
+  h3 {
+    font-family: var(--font-display);
+  }
+
   [data-scroll-padding-container="true"] {
     scroll-padding-top: var(--scroll-padding-top, 0px);
     scroll-padding-bottom: var(--scroll-padding-bottom, 0px);
