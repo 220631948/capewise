@@ -189,7 +189,7 @@ export async function archiveEmptyLegacyPersonalTenants(
 export function createRegisterTenantHandler(
   deps: WorkspaceProvisioningDependencies,
 ): RequestHandler {
-  return async (req, res) => {
+  return async (req, res, _next) => {
     const db = deps.getDb();
     const adminAuth = deps.getAdminAuth();
     const adminApp = deps.getAdminApp ? deps.getAdminApp() : adminAuth;
