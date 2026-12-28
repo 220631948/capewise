@@ -47,6 +47,7 @@
 
 import { validateDagPlan } from './dagValidator';
 import type { AgentPlan, RunRequest } from '../types';
+import { scrubLlmPayload } from '../../utils/popiaScrubber';
 
 export const LLM_PLANNER_SYSTEM_PROMPT = `
 You are the CapeWise Geospatial AI Planning Engine, an expert urban GIS planner for the City of Cape Town, South Africa.
@@ -100,10 +101,19 @@ PLANNING RULES:
 - Output MUST be valid JSON conforming to the requested schema.
 `;
 
+export interface LlmPlannerDeps {
+  generateContent?: (params: {
+    model: string;
+    contents: string;
+    config: Record<string, unknown>;
+  }) => Promise<{ text?: string }>;
+}
+
 export async function planWithLlm(
   request: RunRequest,
   apiKey?: string,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  deps?: LlmPlannerDeps
 ): Promise<AgentPlan | null> {
   if (signal?.aborted) {
     const abortErr = new Error('Agent planning aborted');
@@ -115,81 +125,102 @@ export async function planWithLlm(
     apiKey ||
     (typeof process !== 'undefined' && process.env ? process.env.GEMINI_API_KEY : undefined);
 
-  if (!resolvedKey) {
+  if (!resolvedKey && !deps?.generateContent) {
     return null;
   }
 
   try {
-    const { GoogleGenAI, Type } = await import('@google/genai');
-    if (signal?.aborted) {
-      const abortErr = new Error('Agent planning aborted');
-      abortErr.name = 'AbortError';
-      throw abortErr;
-    }
-    const ai = new GoogleGenAI({
-      apiKey: resolvedKey,
-      httpOptions: {
-        headers: {
-          'User-Agent': 'capewise-agent-planner',
+    const scrubbedRequest = scrubLlmPayload(request);
+    const prompt = scrubLlmPayload(
+      `User Query: "${scrubbedRequest.query}"\n` +
+        (scrubbedRequest.center ? `Center hint: [${scrubbedRequest.center[0]}, ${scrubbedRequest.center[1]}]\n` : '') +
+        (scrubbedRequest.radiusMeters ? `Radius hint: ${scrubbedRequest.radiusMeters}m\n` : '') +
+        (scrubbedRequest.erfNo ? `ERF No hint: ${scrubbedRequest.erfNo}\n` : '') +
+        (scrubbedRequest.suburb ? `Suburb hint: ${scrubbedRequest.suburb}\n` : '') +
+        `Generate the optimal tool execution DAG plan.`
+    );
+
+    let response: { text?: string };
+    if (deps?.generateContent) {
+      if (signal?.aborted) {
+        const abortErr = new Error('Agent planning aborted');
+        abortErr.name = 'AbortError';
+        throw abortErr;
+      }
+      response = await deps.generateContent({
+        model: 'gemini-3-flash-preview',
+        contents: prompt,
+        config: {
+          abortSignal: signal,
+          systemInstruction: LLM_PLANNER_SYSTEM_PROMPT,
+          responseMimeType: 'application/json',
         },
-      },
-    });
+      });
+    } else {
+      const { GoogleGenAI, Type } = await import('@google/genai');
+      if (signal?.aborted) {
+        const abortErr = new Error('Agent planning aborted');
+        abortErr.name = 'AbortError';
+        throw abortErr;
+      }
+      const ai = new GoogleGenAI({
+        apiKey: resolvedKey!,
+        httpOptions: {
+          headers: {
+            'User-Agent': 'capewise-agent-planner',
+          },
+        },
+      });
 
-    const prompt = `User Query: "${request.query}"\n` +
-      (request.center ? `Center hint: [${request.center[0]}, ${request.center[1]}]\n` : '') +
-      (request.radiusMeters ? `Radius hint: ${request.radiusMeters}m\n` : '') +
-      (request.erfNo ? `ERF No hint: ${request.erfNo}\n` : '') +
-      (request.suburb ? `Suburb hint: ${request.suburb}\n` : '') +
-      `Generate the optimal tool execution DAG plan.`;
-
-    const response = await ai.models.generateContent({
-      model: 'gemini-3-flash-preview',
-      contents: prompt,
-      config: {
-        abortSignal: signal,
-        systemInstruction: LLM_PLANNER_SYSTEM_PROMPT,
-        responseMimeType: 'application/json',
-        responseSchema: {
-          type: Type.OBJECT,
-          properties: {
-            intent: {
-              type: Type.STRING,
-              description: "High level intent category (e.g. 'parcels_in_buffer', 'zoning_at_point', 'valuation_lookup', 'osm_amenity_search', 'ndvi_vegetation_analysis', 'multi_criteria_spatial')",
-            },
-            query: {
-              type: Type.STRING,
-              description: 'The original user query',
-            },
-            steps: {
-              type: Type.ARRAY,
-              items: {
-                type: Type.OBJECT,
-                properties: {
-                  stepId: {
-                    type: Type.STRING,
-                    description: "Step index (e.g. '1', '2', '3')",
+      response = await ai.models.generateContent({
+        model: 'gemini-3-flash-preview',
+        contents: prompt,
+        config: {
+          abortSignal: signal,
+          systemInstruction: LLM_PLANNER_SYSTEM_PROMPT,
+          responseMimeType: 'application/json',
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              intent: {
+                type: Type.STRING,
+                description: "High level intent category (e.g. 'parcels_in_buffer', 'zoning_at_point', 'valuation_lookup', 'osm_amenity_search', 'ndvi_vegetation_analysis', 'multi_criteria_spatial')",
+              },
+              query: {
+                type: Type.STRING,
+                description: 'The original user query',
+              },
+              steps: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    stepId: {
+                      type: Type.STRING,
+                      description: "Step index (e.g. '1', '2', '3')",
+                    },
+                    toolName: {
+                      type: Type.STRING,
+                      description: 'Exact tool name from the registry',
+                    },
+                    rationale: {
+                      type: Type.STRING,
+                      description: 'Why this step is necessary',
+                    },
+                    input: {
+                      type: Type.OBJECT,
+                      description: 'Input parameters or step references for the tool',
+                    },
                   },
-                  toolName: {
-                    type: Type.STRING,
-                    description: 'Exact tool name from the registry',
-                  },
-                  rationale: {
-                    type: Type.STRING,
-                    description: 'Why this step is necessary',
-                  },
-                  input: {
-                    type: Type.OBJECT,
-                    description: 'Input parameters or step references for the tool',
-                  },
+                  required: ['stepId', 'toolName', 'rationale', 'input'],
                 },
-                required: ['stepId', 'toolName', 'rationale', 'input'],
               },
             },
+            required: ['intent', 'query', 'steps'],
           },
-          required: ['intent', 'query', 'steps'],
         },
-      },
-    });
+      });
+    }
 
     const rawText = response.text;
     if (!rawText) return null;

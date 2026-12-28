@@ -66,6 +66,7 @@ import type { Auth } from 'firebase-admin/auth';
 import { App } from 'firebase-admin/app';
 import { FieldValue, Timestamp, getFirestore, type Firestore } from 'firebase-admin/firestore';
 import { scrubObject } from '../middleware/llmPayloadScrubber.ts';
+import { scrubLlmPayload } from '../../utils/popiaScrubber.ts';
 import { resolveSolarProviderKey, buildSolarInsightsUrl } from '../../services/solar/solarProviderKey.ts';
 import { resolveWardDemographics } from '../../data/wardDemographics.ts';
 import { sendSafeError } from '../http/sendSafeError.ts';
@@ -75,12 +76,19 @@ import {
   QUOTA_RESPONSES,
 } from '../quota/tenantQuotaGuard.ts';
 
+export interface GeminiGenerateContentParams {
+  model: string;
+  contents: string;
+  config?: Record<string, unknown>;
+}
+
 export interface GeminiRouteDependencies {
   adminAuth?: Auth | null;
   getAdminAuth?: () => Auth | null;
   getAdminApp?: () => App | null;
   adminApp?: App | null;
   getDb?: () => Firestore | null;
+  generateContent?: (params: GeminiGenerateContentParams) => Promise<{ text?: string }>;
 }
 
 const AREA_SUMMARY_CLASS_TTL_MS: Record<string, number> = {
@@ -177,20 +185,36 @@ export function createGeminiHandler(deps: GeminiRouteDependencies): RequestHandl
     }
 
     try {
-      const { GoogleGenAI } = await import("@google/genai");
-      const ai = new GoogleGenAI({
-        apiKey,
-        httpOptions: {
-          headers: {
-            'User-Agent': 'aistudio-build',
-          }
+      const invokeModel = async (params: GeminiGenerateContentParams): Promise<{ text?: string }> => {
+        const scrubbedContents = scrubLlmPayload(params.contents);
+        const scrubbedConfig = params.config ? scrubLlmPayload(params.config) : undefined;
+        if (deps.generateContent) {
+          return deps.generateContent({
+            model: params.model,
+            contents: scrubbedContents,
+            ...(scrubbedConfig ? { config: scrubbedConfig } : {}),
+          });
         }
-      });
+        const { GoogleGenAI } = await import("@google/genai");
+        const ai = new GoogleGenAI({
+          apiKey,
+          httpOptions: {
+            headers: {
+              'User-Agent': 'aistudio-build',
+            }
+          }
+        });
+        return ai.models.generateContent({
+          model: params.model,
+          contents: scrubbedContents,
+          ...(scrubbedConfig ? { config: scrubbedConfig } : {}),
+        });
+      };
 
       if (action === 'parseQuery') {
-        const result = await ai.models.generateContent({
+        const result = await invokeModel({
           model: "gemini-3-flash-preview",
-          contents: `Parse the following search query into spatial mapping filters JSON: "${payload.query}"
+          contents: scrubLlmPayload(`Parse the following search query into spatial mapping filters JSON: "${payload.query}"
           
           The available filters are:
           - priceMin (number)
@@ -201,7 +225,7 @@ export function createGeminiHandler(deps: GeminiRouteDependencies): RequestHandl
           - propertyExtentsMax (number in square meters)
           - keyword (string)
           
-          Return ONLY the JSON object.`,
+          Return ONLY the JSON object.`),
           config: {
             responseMimeType: "application/json",
           }
@@ -209,7 +233,9 @@ export function createGeminiHandler(deps: GeminiRouteDependencies): RequestHandl
         return res.json({ text: result.text });
       } else if (action === 'chat' || action === 'insights') {
         const config: any = {
-          systemInstruction: payload.systemInstruction,
+          systemInstruction: typeof payload.systemInstruction === 'string'
+            ? scrubLlmPayload(payload.systemInstruction)
+            : payload.systemInstruction,
         };
         
         let targetModel = payload.model || "gemini-2.5-flash";
@@ -226,9 +252,9 @@ export function createGeminiHandler(deps: GeminiRouteDependencies): RequestHandl
           delete config.maxOutputTokens;
         }
 
-        const result = await ai.models.generateContent({
+        const result = await invokeModel({
           model: targetModel,
-          contents: payload.prompt,
+          contents: scrubLlmPayload(typeof payload.prompt === 'string' ? payload.prompt : String(payload.message ?? '')),
           config,
         });
 
@@ -531,9 +557,10 @@ export function createGeminiHandler(deps: GeminiRouteDependencies): RequestHandl
         const packHash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(JSON.stringify(evidencePack)));
         const finalHash = [...new Uint8Array(packHash)].map(b => b.toString(16).padStart(2, '0')).join('');
 
-        // Prompt construction with scrubbed pack
-        const scrubbed = JSON.parse(JSON.stringify(evidencePack, (k, v) => {
-          if (['ownerName', 'ownerType', 'ownershipCategory', 'idNumber', 'userId', 'tenantId'].includes(k)) return undefined;
+        // Prompt construction with scrubbed pack (canonical SCRUB_KEYS + POPIA string redaction)
+        const popiaScrubbedPack = scrubLlmPayload(evidencePack);
+        const scrubbed = JSON.parse(JSON.stringify(popiaScrubbedPack, (k, v) => {
+          if (['userId', 'tenantId'].includes(k)) return undefined;
           if (typeof v === 'string' && v.length > 500) return v.slice(0, 500);
           return v;
         }));
@@ -573,11 +600,9 @@ Return JSON only.`;
         // Citation validator with one retry
         let validated: any = null;
         for (let attempt = 0; attempt < 2; attempt++) {
-          const { GoogleGenAI } = await import("@google/genai");
-          const ai = new GoogleGenAI({ apiKey, httpOptions: { headers: { 'User-Agent': 'aistudio-build' } } });
-          const summary = await ai.models.generateContent({
+          const summary = await invokeModel({
             model: "gemini-3-flash-preview",
-            contents: attempt === 1 ? `${prompt}\n\nPREVIOUS ATTEMPT FAILED VALIDATION. Every evidenceTable.sourceId MUST match an id in the packet's evidence array. Fix and retry.` : prompt,
+            contents: scrubLlmPayload(attempt === 1 ? `${prompt}\n\nPREVIOUS ATTEMPT FAILED VALIDATION. Every evidenceTable.sourceId MUST match an id in the packet's evidence array. Fix and retry.` : prompt),
             config: { responseMimeType: "application/json", temperature: 0.2 },
           });
 
@@ -737,16 +762,6 @@ export function createSpatialAnalyzeHandler(deps: GeminiRouteDependencies): Requ
     }
 
     try {
-      const { GoogleGenAI } = await import("@google/genai");
-      const ai = new GoogleGenAI({
-        apiKey,
-        httpOptions: {
-          headers: {
-            'User-Agent': 'aistudio-build-spatial',
-          }
-        }
-      });
-
       // Context construction for the AI
       let spatialContext = "No specific viewport bounding box was provided.";
       if (boundingBox && boundingBox.length === 4) {
@@ -757,11 +772,14 @@ export function createSpatialAnalyzeHandler(deps: GeminiRouteDependencies): Requ
 Approximate viewport center coordinates: Latitude ${centerLat.toFixed(5)}, Longitude ${centerLng.toFixed(5)}. This corresponds to a real-world location within the Cape Town metropolitan area or Western Cape region.`;
       }
 
-      const layersContext = activeLayerIds.length > 0 
-        ? `The user currently has these GIS layer IDs enabled: ${activeLayerIds.join(', ')}.`
+      const scrubbedActiveLayers = scrubLlmPayload(activeLayerIds);
+      const scrubbedUserPrompt = scrubLlmPayload(userPrompt);
+
+      const layersContext = scrubbedActiveLayers.length > 0 
+        ? `The user currently has these GIS layer IDs enabled: ${scrubbedActiveLayers.join(', ')}.`
         : "No active GIS layers are currently enabled.";
 
-      const promptMessage = `
+      const promptMessage = scrubLlmPayload(`
 [Geospatial Context]
 ${spatialContext}
 
@@ -769,10 +787,10 @@ ${spatialContext}
 ${layersContext}
 
 [User Request/Inquiry]
-"${userPrompt}"
+"${scrubbedUserPrompt}"
 
 Please perform a precise, data-driven geospatial synthesis and spatial analysis corresponding to the user request. Break your findings down clearly, ensuring that you adhere fully to your role as a rigorous South African Spatial Analyst in the Western Cape. Specify any spatial uncertainties or additional data checks needed.
-`;
+`);
 
       const systemInstruction = `You are a ruthless, highly authoritative, data-driven South African Spatial Analyst and GIS consultant specializing in the Cape Town Metropolitan Municipality and broader Western Cape property markets. 
 
@@ -787,14 +805,35 @@ Your answers MUST adhere to the following rules:
 4. Recommend concrete technical or next-logical next checks (e.g., consulting the official City of Cape Town Zoning Map Viewer, requesting a Zoning Scheme Certificate, evaluating sub-surface soil conditions for slope stability, checking municipal service connection capacity, or filing physical Section 137 clearances).
 5. Structure your output with highly scannable Markdown headings, bullet points, and brief tables where appropriate to summarize zoning limits or potential overlay restrictions.`;
 
-      const response = await ai.models.generateContent({
-        model: "gemini-2.5-flash", // Using high-performance gemini-2.5-flash for real-time synthesis
-        contents: promptMessage,
-        config: {
-          systemInstruction,
-          temperature: 0.2, // Keep it precise and less creative
-        }
-      });
+      let response: { text?: string };
+      if (deps.generateContent) {
+        response = await deps.generateContent({
+          model: "gemini-2.5-flash",
+          contents: promptMessage,
+          config: {
+            systemInstruction,
+            temperature: 0.2,
+          },
+        });
+      } else {
+        const { GoogleGenAI } = await import("@google/genai");
+        const ai = new GoogleGenAI({
+          apiKey,
+          httpOptions: {
+            headers: {
+              'User-Agent': 'aistudio-build-spatial',
+            }
+          }
+        });
+        response = await ai.models.generateContent({
+          model: "gemini-2.5-flash", // Using high-performance gemini-2.5-flash for real-time synthesis
+          contents: promptMessage,
+          config: {
+            systemInstruction,
+            temperature: 0.2, // Keep it precise and less creative
+          }
+        });
+      }
 
       const text = response.text || "Failed to generate spatial analysis text.";
       res.json({ analysis: text, timestamp: new Date().toISOString() });

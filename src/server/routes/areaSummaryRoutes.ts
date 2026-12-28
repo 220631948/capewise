@@ -60,6 +60,7 @@ import {
   QUOTA_RESPONSES,
 } from '../quota/tenantQuotaGuard.ts';
 import { BIGQUERY_MAX_BYTES_BILLED } from './bigqueryAnalyticsRoutes.ts';
+import { scrubLlmPayload } from '../../utils/popiaScrubber.ts';
 
 /** Maximum permitted bounding box span in degrees (longitude or latitude). */
 export const AREA_SUMMARY_MAX_BBOX_SPAN_DEG = 2;
@@ -175,12 +176,13 @@ export function resolveAreaSummaryQuotaTenant(req: Request): string | null {
   return null;
 }
 
-async function defaultGenerateSummary({ apiKey, prompt }: { apiKey: string; prompt: string }): Promise<string> {
+export async function defaultGenerateSummary({ apiKey, prompt }: { apiKey: string; prompt: string }): Promise<string> {
   const { GoogleGenAI } = await import('@google/genai');
   const ai = new GoogleGenAI({ apiKey });
+  const scrubbedPrompt = scrubLlmPayload(prompt);
   const response = await ai.models.generateContent({
     model: 'gemini-2.5-flash',
-    contents: prompt,
+    contents: scrubbedPrompt,
   });
   return response.text || 'Failed to generate AI summary.';
 }
@@ -302,11 +304,11 @@ export function createAreaSummaryHandler(deps: AreaSummaryRouteDependencies): Re
       if (genaiKey) {
         let geminiSucceeded = false;
         try {
-          const prompt = `You are a Senior Geospatial Analyst. Analyze the following data bounds and return a natural language summary of the area's geography and statistics.
+          const prompt = scrubLlmPayload(`You are a Senior Geospatial Analyst. Analyze the following data bounds and return a natural language summary of the area's geography and statistics.
           Bounding Box: [${rawBbox.join(', ')}]
           Earth Engine Terrain Stats: ${JSON.stringify(terrainStats)}
           BigQuery Analysis: ${bqResults}
-          Provide a concise 2-paragraph summary covering infrastructure potential and terrain suitability.`;
+          Provide a concise 2-paragraph summary covering infrastructure potential and terrain suitability.`);
 
           aiSummary = await generateSummary({ apiKey: genaiKey, prompt });
           geminiSucceeded = true;

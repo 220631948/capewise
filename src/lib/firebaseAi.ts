@@ -32,6 +32,10 @@
  *     Generated text responses, structured JSON spatial analytics
  *
  * CHANGE NOTES:
+ *   - 2026-12-28 SECURITY: Restricted Firebase AI Logic SDK calls strictly to
+ *     InferenceMode.ONLY_ON_DEVICE (local Gemini Nano only). Removed direct
+ *     browser-to-cloud Gemini fallback so all cloud inference routes through
+ *     the server-scrubbed /api/gemini Express proxy.
  *   - 2026-12-21 SECURITY: Guarded syncConfigToFirestore() behind verified
  *     super_admin custom claims so non-super-admin browsers never attempt to
  *     write global /ai_configurations/default.
@@ -40,8 +44,9 @@
  *     as info instead of error to satisfy zero-console-issue mandate.
  *
  * AI AGENT NOTES:
- *   - Requires VITE_FIREBASE_AI_* env vars for cloud defaults
- *   - Requires VITE_FIREBASE_API_KEY to be set for firebase/ai SDK
+ *   - Never invoke cloud Gemini directly from the browser (ONLY_ON_DEVICE only).
+ *   - All cloud inference must fall back to /api/gemini so server-side POPIA
+ *     scrubbing runs before any prompt reaches Google Cloud.
  * ============================================================
  */
 import { app, auth, db } from '@/lib/firebase';
@@ -53,6 +58,7 @@ import {
   GoogleAIBackend,
   InferenceMode,
 } from 'firebase/ai';
+import type { HybridParams } from 'firebase/ai';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Types
@@ -68,17 +74,17 @@ export interface FirebaseAiOptions {
 }
 
 export interface GenerateOptions {
-  /** Which AI pathway to use. Defaults to 'firebase-ai'. */
+  /** Which AI pathway to use. Defaults to 'proxy'. */
   provider?: AiProvider;
   systemInstruction?: string;
-  /** Model override (firebase-ai path only). */
+  /** Model override (proxy path). */
   model?: string;
-  /** Streaming (firebase-ai path only). Generator yields text chunks. */
+  /** Streaming flag. */
   stream?: boolean;
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// PATH A — Firebase AI Logic SDK
+// PATH A — Firebase AI Logic SDK (Strictly On-Device Gemini Nano Only)
 // ─────────────────────────────────────────────────────────────────────────────
 
 /** Lazily initialised Firebase AI instance (avoids cold-start crashes). */
@@ -88,7 +94,7 @@ function getFirebaseAiInstance() {
   if (!_firebaseAiInstance) {
     try {
       _firebaseAiInstance = getAI(app, { backend: new GoogleAIBackend() });
-      console.log('[FirebaseAI/SDK] Firebase AI Logic service initialised (GoogleAIBackend).');
+      console.log('[FirebaseAI/SDK] Firebase AI Logic service initialised (on-device only).');
     } catch (err) {
       console.error('[FirebaseAI/SDK] Failed to initialise Firebase AI Logic service:', err);
       throw err;
@@ -98,89 +104,47 @@ function getFirebaseAiInstance() {
 }
 
 /**
+ * Build a strictly on-device model config for Firebase AI Logic SDK.
+ * Never configures direct cloud inference so browser traffic cannot
+ * bypass server-side POPIA scrubbing on /api/gemini.
+ */
+export function buildOnDeviceModelConfig(): HybridParams {
+  return {
+    mode: InferenceMode.ONLY_ON_DEVICE,
+    onDeviceParams: {},
+  };
+}
+
+/**
  * Generate text via the Firebase AI Logic SDK (PATH A).
- * Prefers on-device Gemini Nano; falls back to cloud Gemini automatically.
+ * Strictly runs on-device Gemini Nano (`InferenceMode.ONLY_ON_DEVICE`); throws
+ * if unavailable so callers fall back to the scrubbed `/api/gemini` proxy.
  */
 async function generateViaFirebaseAiSdk(
   prompt: string,
-  options?: {
-    systemInstruction?: string;
-    model?: string;
-    preferOnDevice?: boolean;
-  },
 ): Promise<string> {
   const ai = getFirebaseAiInstance();
-  const modelName = options?.model ?? 'gemini-2.5-flash';
-  const inferenceMode = options?.preferOnDevice !== false
-    ? InferenceMode.PREFER_ON_DEVICE
-    : InferenceMode.ONLY_IN_CLOUD;
-
-  const modelConfig: any = inferenceMode === InferenceMode.PREFER_ON_DEVICE
-    ? {
-        mode: inferenceMode,
-        inCloudParams: {
-          model: modelName,
-          ...(options?.systemInstruction
-            ? { systemInstruction: { role: 'system', parts: [{ text: options.systemInstruction }] } }
-            : {}),
-        },
-        onDeviceParams: {}
-      }
-    : {
-        model: modelName,
-        mode: inferenceMode,
-        ...(options?.systemInstruction
-          ? { systemInstruction: { role: 'system', parts: [{ text: options.systemInstruction }] } }
-          : {}),
-      };
-
+  const modelConfig = buildOnDeviceModelConfig();
   const model = getGenerativeModel(ai, modelConfig);
 
-  console.log(`[FirebaseAI/SDK] Generating via ${modelName} (mode: ${inferenceMode})...`);
+  console.log(`[FirebaseAI/SDK] Generating on-device (mode: ${modelConfig.mode})...`);
   const result = await model.generateContent(prompt);
   return result.response.text();
 }
 
 /**
  * Streaming generate via the Firebase AI Logic SDK (PATH A).
- * Yields text chunks as they arrive.
+ * Strictly runs on-device Gemini Nano (`InferenceMode.ONLY_ON_DEVICE`); throws
+ * if unavailable so callers fall back to the scrubbed `/api/gemini` proxy.
  */
 async function* streamViaFirebaseAiSdk(
   prompt: string,
-  options?: {
-    systemInstruction?: string;
-    model?: string;
-    preferOnDevice?: boolean;
-  },
 ): AsyncGenerator<string> {
   const ai = getFirebaseAiInstance();
-  const modelName = options?.model ?? 'gemini-2.5-flash';
-  const inferenceMode = options?.preferOnDevice !== false
-    ? InferenceMode.PREFER_ON_DEVICE
-    : InferenceMode.ONLY_IN_CLOUD;
-
-  const modelConfig: any = inferenceMode === InferenceMode.PREFER_ON_DEVICE
-    ? {
-        mode: inferenceMode,
-        inCloudParams: {
-          model: modelName,
-          ...(options?.systemInstruction
-            ? { systemInstruction: { role: 'system', parts: [{ text: options.systemInstruction }] } }
-            : {}),
-        },
-        onDeviceParams: {}
-      }
-    : {
-        model: modelName,
-        mode: inferenceMode,
-        ...(options?.systemInstruction
-          ? { systemInstruction: { role: 'system', parts: [{ text: options.systemInstruction }] } }
-          : {}),
-      };
-
+  const modelConfig = buildOnDeviceModelConfig();
   const model = getGenerativeModel(ai, modelConfig);
 
-  console.log(`[FirebaseAI/SDK] Streaming via ${modelName} (mode: ${inferenceMode})...`);
+  console.log(`[FirebaseAI/SDK] Streaming on-device (mode: ${modelConfig.mode})...`);
   const result = await model.generateContentStream(prompt);
 
   for await (const chunk of result.stream) {
@@ -189,12 +153,24 @@ async function* streamViaFirebaseAiSdk(
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// PATH B — Server Proxy (existing implementation, preserved verbatim)
+// PATH B — Server Proxy (POPIA-scrubbed Express /api/gemini endpoint)
 // ─────────────────────────────────────────────────────────────────────────────
 
+async function buildProxyHeaders(): Promise<Record<string, string>> {
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  try {
+    const idToken = await auth.currentUser?.getIdToken();
+    if (idToken) {
+      headers['Authorization'] = `Bearer ${idToken}`;
+    }
+  } catch {
+    // Unauthenticated callers fall through; server handles 401 cleanly.
+  }
+  return headers;
+}
+
 /**
- * Falls back to our secure server proxy endpoint mapped to the local env's
- * Gemini Developer API context.  This is the original implementation.
+ * Routes cloud inference through the POPIA-scrubbed `/api/gemini` server proxy.
  */
 async function generateCloudText(
   prompt: string,
@@ -204,10 +180,10 @@ async function generateCloudText(
   console.log(`[FirebaseAI/Proxy] Deploying query to cloud-tier '${model}' via /api/gemini proxy...`);
   const response = await fetch('/api/gemini', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: await buildProxyHeaders(),
     body: JSON.stringify({
       action: 'chat',
-      payload: { prompt, systemInstruction, model },
+      payload: { message: prompt, prompt, systemInstruction, model },
     }),
   });
 
@@ -225,7 +201,7 @@ async function generateCloudText(
 
 /**
  * Streaming via server proxy (SSE / line-delimited JSON).
- * Yields text chunks as they stream from /api/gemini.
+ * Yields text chunks as they stream from `/api/gemini`.
  */
 async function* streamViaProxy(
   prompt: string,
@@ -235,10 +211,10 @@ async function* streamViaProxy(
   console.log(`[FirebaseAI/Proxy] Streaming from /api/gemini (${model})...`);
   const response = await fetch('/api/gemini', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: await buildProxyHeaders(),
     body: JSON.stringify({
       action: 'chat',
-      payload: { prompt, systemInstruction, model, stream: true },
+      payload: { message: prompt, prompt, systemInstruction, model, stream: true },
     }),
   });
 
@@ -373,41 +349,33 @@ export class FirebaseAiLogic {
 
     const provider = opts.provider ?? 'proxy';
 
-    if (provider === 'firebase-ai') {
+    if (provider === 'firebase-ai' && this.options.mode !== 'cloud_only') {
       try {
-        return await generateViaFirebaseAiSdk(prompt, {
-          systemInstruction: opts.systemInstruction,
-          model: opts.model ?? this.options.defaultModel,
-          preferOnDevice: this.options.mode === 'prefer_on_device',
-        });
+        return await generateViaFirebaseAiSdk(prompt);
       } catch (sdkErr: any) {
-        console.warn(`[FirebaseAI] firebase/ai SDK failed (${sdkErr?.message}). Falling back to proxy...`);
-        // Fallback to proxy on SDK failure
-        return await generateCloudText(prompt, opts.systemInstruction, this.options.defaultModel);
+        console.warn(`[FirebaseAI] On-device Gemini Nano unavailable (${sdkErr?.message}). Falling back to /api/gemini proxy...`);
+        return await generateCloudText(prompt, opts.systemInstruction, opts.model ?? this.options.defaultModel);
       }
     }
 
-    // proxy path
+    // proxy path (POPIA-scrubbed server gateway)
     return await generateCloudText(prompt, opts.systemInstruction, opts.model ?? this.options.defaultModel);
   }
 
   /**
    * Streaming generation.
-   * Yields text chunks as they arrive from the chosen provider.
+   * Yields text chunks from on-device Gemini Nano (when available and selected)
+   * or falls back to the POPIA-scrubbed `/api/gemini` server proxy.
    */
   async *streamContent(prompt: string, options?: GenerateOptions): AsyncGenerator<string> {
     const provider = options?.provider ?? 'proxy';
 
-    if (provider === 'firebase-ai') {
+    if (provider === 'firebase-ai' && this.options.mode !== 'cloud_only') {
       try {
-        yield* streamViaFirebaseAiSdk(prompt, {
-          systemInstruction: options?.systemInstruction,
-          model: options?.model ?? this.options.defaultModel,
-          preferOnDevice: this.options.mode === 'prefer_on_device',
-        });
+        yield* streamViaFirebaseAiSdk(prompt);
         return;
       } catch (sdkErr: any) {
-        console.warn(`[FirebaseAI] SDK stream failed (${sdkErr?.message}). Falling back to proxy stream...`);
+        console.warn(`[FirebaseAI] On-device SDK stream unavailable (${sdkErr?.message}). Falling back to /api/gemini proxy stream...`);
       }
     }
 

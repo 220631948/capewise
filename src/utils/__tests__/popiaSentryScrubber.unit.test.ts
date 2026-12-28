@@ -99,6 +99,15 @@ test('scrubPopiaText applies client and server POPIA profiles with exact tokens 
     scrubPopiaText('Ref 123456789012 and 12345678901234', CLIENT_POPIA_PROFILE),
     'Ref 123456789012 and 12345678901234',
   );
+
+  // Formatted SA phone numbers (spaces, hyphens, +27 (0) prefix) must also be redacted.
+  assert.equal(
+    scrubPopiaText(
+      'Call 082 123 4567, 082-123-4567, +27 82 123 4567, +27-82-123-4567, or +27 (0) 21 555 1234',
+      SERVER_POPIA_PROFILE,
+    ),
+    'Call [REDACTED_PHONE], [REDACTED_PHONE], [REDACTED_PHONE], [REDACTED_PHONE], or [REDACTED_PHONE]',
+  );
 });
 
 test('scrubPopiaText preserves client vs server email regex behavior for + and % local parts', () => {
