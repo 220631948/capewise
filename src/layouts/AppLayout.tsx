@@ -152,7 +152,6 @@ import { MotionToggle } from '@/components/MotionToggle';
 
 import { useTheme } from '@/contexts/ThemeContext';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/DropdownMenu';
-import { signOutUser } from '@/lib/firebase';
 import { useToast } from '@/components/ui/useToast';
 import { useConnectionHealth } from '@/contexts/ConnectionHealthContext';
 import { useRouteFocusReset } from '@/hooks/useRouteFocusReset';
@@ -181,7 +180,7 @@ export function selectOperationalBanner(params: {
 }
 
 export const AppLayout = () => {
-  const { user, isAuthReady, hasPermission } = useAuth();
+  const { user, isAuthReady, hasPermission, logout } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
   const connectivityDescId = useId();
@@ -214,10 +213,9 @@ export const AppLayout = () => {
 
   const handleSignOut = async () => {
     try {
-      await signOutUser();
-    } catch {
-      // signOutUser already clears claim cache + map local state on its own
-      // error path; surface nothing fatal to the user.
+      await logout();
+    } catch (err) {
+      console.warn('[AppLayout] Sign-out failed:', err);
     }
   };
 

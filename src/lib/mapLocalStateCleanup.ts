@@ -45,7 +45,7 @@ export const MAP_SESSION_STORAGE_KEY = 'capewise_map_session_state';
  * Clears: localStorage capewise_map_session_state, all capewise_layer_prefs_*
  * keys, and both IndexedDB stores (layer_preferences + sync_queue).
  */
-export function clearAllMapLocalState(): void {
+export async function clearAllMapLocalState(): Promise<void> {
   if (typeof window === 'undefined') return;
   try {
     localStorage.removeItem(MAP_SESSION_STORAGE_KEY);
@@ -56,8 +56,10 @@ export function clearAllMapLocalState(): void {
   } catch (err) {
     console.warn('clearAllMapLocalState localStorage failed:', err);
   }
-  // Clear IndexedDB stores (best-effort async — not awaited on logout)
-  clearAllLocalPreferences().catch((err) =>
-    console.warn('clearAllMapLocalState IDB failed:', err)
-  );
+  // Clear IndexedDB stores (best-effort async — awaited on logout)
+  try {
+    await clearAllLocalPreferences();
+  } catch (err) {
+    console.warn('clearAllMapLocalState IDB failed:', err);
+  }
 }

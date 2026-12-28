@@ -44,6 +44,8 @@
 
 const CACHE_DB_NAME = 'cape-town-property-cache-db';
 const CACHE_DB_VERSION = 1;
+const CACHE_STORE_NAMES = ['properties', 'search_queries', 'project_assets'] as const;
+type CacheStoreName = (typeof CACHE_STORE_NAMES)[number];
 
 export interface CacheRecord<T> {
   key: string;
@@ -53,6 +55,10 @@ export interface CacheRecord<T> {
 
 const openCacheDB = (): Promise<IDBDatabase> => {
   return new Promise((resolve, reject) => {
+    if (typeof indexedDB === 'undefined') {
+      reject(new Error('IndexedDB is unavailable'));
+      return;
+    }
     const request = indexedDB.open(CACHE_DB_NAME, CACHE_DB_VERSION);
     request.onupgradeneeded = (event) => {
       const db = (event.target as IDBOpenDBRequest).result;
@@ -73,7 +79,8 @@ const openCacheDB = (): Promise<IDBDatabase> => {
       }
     };
     request.onsuccess = () => resolve(request.result);
-    request.onerror = () => reject(request.error);
+    request.onerror = () => reject(request.error ?? new Error('IndexedDB open error'));
+    request.onblocked = () => reject(new Error('IndexedDB open blocked'));
   });
 };
 
@@ -155,7 +162,7 @@ export const appCacheService = {
   /**
    * Clears the entire cache store.
    */
-  async clearStore(storeName: 'properties' | 'search_queries' | 'project_assets'): Promise<void> {
+  async clearStore(storeName: CacheStoreName): Promise<void> {
     try {
       const db = await openCacheDB();
       return new Promise((resolve) => {
@@ -163,9 +170,57 @@ export const appCacheService = {
         const store = transaction.objectStore(storeName);
         store.clear();
         transaction.oncomplete = () => resolve();
+        transaction.onerror = () => {
+          console.warn(`Cache clear transaction error for store ${storeName}:`, transaction.error);
+          resolve();
+        };
+        transaction.onabort = () => {
+          console.warn(`Cache clear transaction aborted for store ${storeName}:`, transaction.error);
+          resolve();
+        };
       });
     } catch (e) {
       console.warn(`Cache clear failed for store ${storeName}:`, e);
+    }
+  },
+
+  /**
+   * Clears all object stores in cape-town-property-cache-db (properties,
+   * search_queries, project_assets). Best-effort: logs warnings and resolves
+   * cleanly on transaction/open/blocked errors so sign-out never hangs.
+   */
+  async clearAll(): Promise<void> {
+    try {
+      const db = await openCacheDB();
+      const storeNames = CACHE_STORE_NAMES.filter((name) =>
+        db.objectStoreNames.contains(name)
+      );
+      if (storeNames.length === 0) {
+        db.close?.();
+        return;
+      }
+      await new Promise<void>((resolve) => {
+        const transaction = db.transaction(storeNames, 'readwrite');
+        for (const storeName of storeNames) {
+          transaction.objectStore(storeName).clear();
+        }
+        transaction.oncomplete = () => {
+          db.close?.();
+          resolve();
+        };
+        transaction.onerror = () => {
+          console.warn('Cache clearAll transaction error:', transaction.error);
+          db.close?.();
+          resolve();
+        };
+        transaction.onabort = () => {
+          console.warn('Cache clearAll transaction aborted:', transaction.error);
+          db.close?.();
+          resolve();
+        };
+      });
+    } catch (e) {
+      console.warn('Cache clearAll failed:', e);
     }
   }
 };

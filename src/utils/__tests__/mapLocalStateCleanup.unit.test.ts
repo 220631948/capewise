@@ -123,10 +123,7 @@ test('2. clearAllMapLocalState removes session state, all capewise_layer_prefs_*
     env.dom.window.localStorage.setItem('capewise_layer_prefs_uid2', JSON.stringify({ activeLayers: ['zoning_dms'] }));
     env.dom.window.localStorage.setItem('vite-ui-theme', 'dark');
 
-    clearAllMapLocalState();
-
-    // Flush microtasks for best-effort async IndexedDB cleanup
-    await new Promise((resolve) => setTimeout(resolve, 25));
+    await clearAllMapLocalState();
 
     assert.equal(env.dom.window.localStorage.getItem('capewise_map_session_state'), null);
     assert.equal(env.dom.window.localStorage.getItem('capewise_layer_prefs_uid1'), null);

@@ -42,11 +42,15 @@ function makeStorage(initial: Record<string, string>): Pick<Storage, 'length' | 
 }
 
 describe('purgeCapewiseStorage (SEC-001)', () => {
-  test('1. removes capewise_ and capewise. keys, keeps everything else', () => {
+  test('1. removes capewise_ and capewise. keys plus unprefixed user/workspace keys, keeps everything else', () => {
     const storage = makeStorage({
       capewise_cached_claims: '{}',
       capewise_layer_prefs_u1: '{}',
       'capewise.workspace.mobile-snaps.v1': '{}',
+      recentPropertySearches: '["Erf 123"]',
+      workspace_active_tenant_id: 'tenant-1',
+      workspace_active_project_id: 'proj-1',
+      layerPanelOpenGroups: '["cadastre"]',
       'vite-ui-theme': 'dark',
       'firebase:authUser:abc': 'token',
     });

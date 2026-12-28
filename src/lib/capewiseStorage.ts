@@ -7,8 +7,9 @@
  *   state must not survive on a shared device after the user leaves.
  *
  * RESPONSIBILITIES:
- *   - Remove every `capewise_*` / `capewise.*` key from the storages
- *     handed in, tolerating unavailable storage and partial failures.
+ *   - Remove every `capewise_*` / `capewise.*` key and explicit unprefixed
+ *     user/workspace keys from the storages handed in, tolerating unavailable
+ *     storage and partial failures.
  *
  * ARCHITECTURE ROLE:
  *   Called from AuthContext.logout; no React or Firebase dependency so
@@ -29,6 +30,9 @@
  * CHANGE NOTES:
  *   - 2026-11-11: Added for SEC-001. Theme preference is intentionally
  *     not in this namespace (`vite-ui-theme`), so it survives sign-out.
+ *   - 2026-12-28: Added explicit unprefixed user/workspace keys
+ *     (`recentPropertySearches`, `workspace_active_tenant_id`,
+ *     `workspace_active_project_id`, `layerPanelOpenGroups`) to sign-out purge.
  *
  * AI AGENT NOTES:
  *   - Collect keys before removing: Storage.length shrinks while iterating
@@ -38,8 +42,17 @@
 
 type PurgeableStorage = Pick<Storage, 'length' | 'key' | 'removeItem'>;
 
+const UNPREFIXED_CAPEWISE_KEYS = new Set<string>([
+  'recentPropertySearches',
+  'workspace_active_tenant_id',
+  'workspace_active_project_id',
+  'layerPanelOpenGroups',
+]);
+
 const isCapewiseKey = (key: string): boolean =>
-  key.startsWith('capewise_') || key.startsWith('capewise.');
+  key.startsWith('capewise_') ||
+  key.startsWith('capewise.') ||
+  UNPREFIXED_CAPEWISE_KEYS.has(key);
 
 /** Removes all CapeWise-namespaced keys from each storage. Never throws. */
 export function purgeCapewiseStorage(storages: PurgeableStorage[]): void {

@@ -102,6 +102,7 @@ import { normalizeRole } from '@/lib/roles';
 import { clearAllMapLocalState } from '@/lib/mapLocalStateCleanup';
 import { clearPersistedCompareItems } from '@/contexts/CompareContext';
 import { purgeCapewiseStorage } from '@/lib/capewiseStorage';
+import { appCacheService } from '@/services/appCacheService';
 import {
   areEffectiveAuthClaimsEqual,
   createVisibilityGatedRefreshController,
@@ -826,9 +827,21 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
       // Storage unavailable; never fatal on sign-out.
     }
     // Decision A (2026-09-28): Server-side restore only. Clear all local map
-    // state (localStorage + IndexedDB) on logout to prevent cross-user data leakage.
-    clearAllMapLocalState();
-    clearPersistedCompareItems();
+    // state (localStorage + IndexedDB) and cached property/search IndexedDB
+    // stores on logout to prevent cross-user data leakage.
+    await Promise.all([
+      clearAllMapLocalState().catch((err) => {
+        console.warn('[AuthContext] clearAllMapLocalState failed on logout:', err);
+      }),
+      appCacheService.clearAll().catch((err) => {
+        console.warn('[AuthContext] appCacheService.clearAll failed on logout:', err);
+      }),
+    ]);
+    try {
+      clearPersistedCompareItems();
+    } catch {
+      // Storage unavailable; never fatal on sign-out.
+    }
     // SEC-001 (2026-11-11 QA): drop every remaining CapeWise-namespaced key
     // (claims, prefs, activity, workspace snaps) from both storages. Theme
     // lives under `vite-ui-theme` and intentionally survives.
