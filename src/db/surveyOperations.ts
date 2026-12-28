@@ -449,8 +449,10 @@ export async function updateFieldInspectionQa(
       }
     }
 
+    const safeEvidenceId = String(evidenceId).replace(/[\r\n]/g, '');
+    const safeParcelId = String(inspection.parcelId).replace(/[\r\n]/g, '');
     console.log(
-      `[SURVEY-DB] Minted immutable VerifiedEvidenceItem ${evidenceId} (seal ${shortCode}) for parcel ${inspection.parcelId}`
+      `[SURVEY-DB] Minted immutable VerifiedEvidenceItem ${safeEvidenceId} (seal ${shortCode}) for parcel ${safeParcelId}`
     );
   }
 

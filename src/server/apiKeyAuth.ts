@@ -104,7 +104,7 @@ export type ApiKeyVerifyResult =
       reason: 'malformed' | 'not_found' | 'revoked' | 'unavailable';
     };
 
-export async function verifyTenantApiKey(
+async function resolveTenantRecord(
   rawKey: string,
   deps: ApiKeyVerifyDeps,
 ): Promise<ApiKeyVerifyResult> {
@@ -161,6 +161,13 @@ export async function verifyTenantApiKey(
   };
 }
 
+export async function verifyTenantApiKey(
+  rawKey: string,
+  deps: ApiKeyVerifyDeps,
+): Promise<ApiKeyVerifyResult> {
+  return resolveTenantRecord(rawKey, deps);
+}
+
 /**
  * Express middleware that accepts either an active tenant API key
  * (`x-api-key` or `Authorization: Bearer cw_live_*`) or a standard
@@ -184,7 +191,7 @@ export function createRequireAuthOrApiKey(
     }
 
     try {
-      const result = await verifyTenantApiKey(apiKey, apiKeyDeps);
+      const result = await resolveTenantRecord(apiKey, apiKeyDeps);
       if (!result.valid) {
         const failure = result as Extract<ApiKeyVerifyResult, { valid: false }>;
         if (failure.reason === 'unavailable') {
