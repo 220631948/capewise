@@ -57,6 +57,8 @@
  * CHANGE NOTES:
  *   - 2026-12-27: Initial implementation replacing client-side mock waterfalls,
  *     synthetic Retreat fixtures, and ephemeral in-memory stores.
+ *   - 2026-12-27: Replaced polynomial email regex in stripPopiaPii with a
+ *     linear-time scanner to prevent ReDoS on repeated '%' inputs.
  *
  * AI AGENT NOTES:
  *   - Derive tenantId exclusively from req.auth.identity / decodedToken; never
@@ -181,11 +183,102 @@ export function resetCommunityRateBucketsForTest(): void {
   communitySubmitRateBuckets.clear();
 }
 
+function isEmailLocalChar(code: number): boolean {
+  return (
+    (code >= 48 && code <= 57) || // 0-9
+    (code >= 65 && code <= 90) || // A-Z
+    (code >= 97 && code <= 122) || // a-z
+    code === 46 || // .
+    code === 95 || // _
+    code === 37 || // %
+    code === 43 || // +
+    code === 45 // -
+  );
+}
+
+function isEmailDomainChar(code: number): boolean {
+  return (
+    (code >= 48 && code <= 57) || // 0-9
+    (code >= 65 && code <= 90) || // A-Z
+    (code >= 97 && code <= 122) || // a-z
+    code === 46 || // .
+    code === 45 // -
+  );
+}
+
+function isAsciiLetter(code: number): boolean {
+  return (code >= 65 && code <= 90) || (code >= 97 && code <= 122);
+}
+
+/**
+ * Linear-time O(n) email redactor avoiding polynomial regex backtracking on
+ * untrusted inputs (e.g. long runs of '%' or '.').
+ */
+function redactEmails(input: string): string {
+  if (!input.includes('@')) return input;
+  const parts: string[] = [];
+  let cursor = 0;
+  let searchFrom = 0;
+
+  while (searchFrom < input.length) {
+    const atIdx = input.indexOf('@', searchFrom);
+    if (atIdx === -1) break;
+
+    let localStart = atIdx;
+    while (localStart > cursor && isEmailLocalChar(input.charCodeAt(localStart - 1))) {
+      localStart -= 1;
+    }
+
+    let domainEnd = atIdx + 1;
+    while (domainEnd < input.length && isEmailDomainChar(input.charCodeAt(domainEnd))) {
+      domainEnd += 1;
+    }
+
+    while (
+      domainEnd > atIdx + 1 &&
+      (input.charCodeAt(domainEnd - 1) === 46 || input.charCodeAt(domainEnd - 1) === 45)
+    ) {
+      domainEnd -= 1;
+    }
+
+    const hasLocal = localStart < atIdx;
+    const domainStart = atIdx + 1;
+    let lastDot = -1;
+    for (let i = domainEnd - 1; i > domainStart; i -= 1) {
+      if (input.charCodeAt(i) === 46) {
+        lastDot = i;
+        break;
+      }
+    }
+    let hasValidTld = lastDot > domainStart && domainEnd - (lastDot + 1) >= 2;
+    if (hasValidTld) {
+      for (let i = lastDot + 1; i < domainEnd; i += 1) {
+        if (!isAsciiLetter(input.charCodeAt(i))) {
+          hasValidTld = false;
+          break;
+        }
+      }
+    }
+
+    if (hasLocal && hasValidTld) {
+      parts.push(input.slice(cursor, localStart), '[redacted-email]');
+      cursor = domainEnd;
+      searchFrom = domainEnd;
+    } else {
+      searchFrom = atIdx + 1;
+    }
+  }
+
+  if (cursor === 0) return input;
+  parts.push(input.slice(cursor));
+  return parts.join('');
+}
+
 export function stripPopiaPii(raw: string): string {
-  return String(raw || '')
+  const withoutControlChars = String(raw || '')
     // eslint-disable-next-line no-control-regex -- strips C0 control chars from untrusted submission text
-    .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, '')
-    .replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi, '[redacted-email]')
+    .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, '');
+  return redactEmails(withoutControlChars)
     .replace(/\b(\+?27|0)\s?[1-9]\d{1}[\s-]?\d{3}[\s-]?\d{4}\b/g, '[redacted-phone]')
     .replace(/\b\d{13}\b/g, '[redacted-id]')
     .trim();
