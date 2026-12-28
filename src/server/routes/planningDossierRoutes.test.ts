@@ -29,6 +29,7 @@
  *   Output: status codes and JSON bodies asserted against the pre-move shape.
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Aligned Enterprise subscription mock fixture to canonical `planId: 'enterprise'` field after removing `/tenants/{tenantId}.tier` fallback.
  *   - 2026-11-17: Created with the S3 extraction, following contextRoutes.test.ts.
  *   - The ledger is injected because the verify routes in server.ts share it.
  *
@@ -261,7 +262,7 @@ test('dossier generate applies Enterprise white-label branding and falls back cl
           if (col === 'subscriptions' && id === 'ent-tenant') {
             return {
               exists: true,
-              data: () => ({ tenantId: 'ent-tenant', plan: 'enterprise', status: 'active' }),
+              data: () => ({ tenantId: 'ent-tenant', planId: 'enterprise', status: 'active' }),
             };
           }
           return { exists: false, data: () => undefined };

@@ -28,6 +28,7 @@
  *   Output: status codes and JSON bodies asserted against the pre-move shape.
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Aligned Enterprise subscription mock fixture to canonical `planId: 'enterprise'` field after removing `/tenants/{tenantId}.tier` fallback.
  *   - 2026-11-17: Created with the S2 extraction, following contextRoutes.test.ts.
  *   - Middleware (planningLimiter, requireAuth, entitlement) stays in server.ts
  *     and is intentionally absent here; this tests the handler alone.
@@ -320,7 +321,7 @@ test('generate-packet applies Enterprise white-label branding with unreachable l
               exists: true,
               data: () => ({
                 tenantId: 'ent-val-tenant',
-                plan: 'enterprise',
+                planId: 'enterprise',
                 status: 'active',
                 exportsUsed: 0,
                 exportQuota: 20,
