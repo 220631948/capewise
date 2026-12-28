@@ -223,6 +223,10 @@ function manualChunks(id: string): string | undefined {
   ) {
     return 'vendor-pdf';
   }
+  // ── Sentry client observability (vendor-sentry) ────────────────────────────
+  if (id.includes('/@sentry/')) {
+    return 'vendor-sentry';
+  }
   return undefined;
 }
 
@@ -261,6 +265,7 @@ export default defineConfig(() => {
               },
               { name: 'vendor-turf', test: /\/@turf\//, priority: 10 },
               { name: 'vendor-pdf', test: /\/pdf-lib\//, priority: 10 },
+              { name: 'vendor-sentry', test: /\/@sentry\//, priority: 10 },
               { name: manualChunks, debugName: 'manual-chunks' },
             ],
           },

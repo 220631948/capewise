@@ -18,13 +18,13 @@
  * ============================================================
  */
 import React from 'react';
-import { captureException } from '@/lib/sentry';
+import { captureExceptionLazy, type SentryErrorReporter } from '@/lib/sentry';
 
 export interface DrawerErrorBoundaryProps {
   children: React.ReactNode;
   resetKey?: string;
   /** Override for testing Sentry reporting without mutating ESM exports. */
-  reportError?: typeof captureException;
+  reportError?: SentryErrorReporter;
 }
 
 interface DrawerErrorBoundaryState {
@@ -45,8 +45,7 @@ export class DrawerErrorBoundary extends React.Component<
   componentDidCatch(error: Error, errorInfo: React.ErrorInfo) {
     const componentStack = errorInfo?.componentStack || 'No stack';
     console.warn('DrawerErrorBoundary caught an error in detail panel:', error, errorInfo);
-    const reporter = this.props.reportError ?? captureException;
-    reporter(error, {
+    const context = {
       tags: {
         boundary: 'parcel-drawer',
       },
@@ -54,7 +53,13 @@ export class DrawerErrorBoundary extends React.Component<
         componentStack,
         resetKey: this.props.resetKey,
       },
-    });
+    };
+
+    if (this.props.reportError) {
+      this.props.reportError(error, context);
+    } else {
+      void captureExceptionLazy(error, context);
+    }
   }
 
   componentDidUpdate(prevProps: DrawerErrorBoundaryProps) {

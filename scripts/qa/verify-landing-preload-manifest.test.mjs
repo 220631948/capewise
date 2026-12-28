@@ -75,6 +75,7 @@ const FORBIDDEN_EAGER_CHUNKS = [
   { label: 'vendor-radix', pattern: /\/vendor-radix-[^/]+\.js$/ },
   { label: 'vendor-ui-', pattern: /\/vendor-ui-[^/]+\.js$/ },
   { label: 'mapsDiagnostics', pattern: /\/mapsDiagnostics-[^/]+\.js$/ },
+  { label: 'vendor-sentry', pattern: /\/vendor-sentry-[^/]+\.js$/ },
 ];
 
 let buildDir = DIST_DIR;
@@ -140,12 +141,13 @@ test('detector catches forbidden eager preloads in a known-bad manifest fixture'
       <link rel="modulepreload" crossorigin href="/assets/mapLayerRegistry-456.js">
       <link rel="modulepreload" crossorigin href="/assets/vendor-ui-789.js">
       <link rel="modulepreload" crossorigin href="/assets/mapsDiagnostics-012.js">
+      <link rel="modulepreload" crossorigin href="/assets/vendor-sentry-345.js">
     </head></html>
   `;
   const violations = findForbiddenEagerPreloads(badHtml);
   assert.deepEqual(
     violations.map((v) => v.forbidden).sort(),
-    ['mapLayerRegistry', 'mapsDiagnostics', 'vendor-firebase', 'vendor-ui-'],
+    ['mapLayerRegistry', 'mapsDiagnostics', 'vendor-firebase', 'vendor-sentry', 'vendor-ui-'],
   );
 });
 

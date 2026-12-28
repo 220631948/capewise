@@ -29,6 +29,9 @@
  *     Mounted React tree, service worker registration
  *
  * CHANGE NOTES:
+ *   - 2026-12-27 landing perf: deferred Sentry SDK bootstrap until post-hydration
+ *     window.load + idle callback via src/lib/sentry.ts, replacing eager initSentry()
+ *     with bounded pre-hydration error buffering and deferred React 19 error hooks.
  *   - Installed cross-origin API fetch interceptor from @/utils/apiConfig
  *   - Warnings rendered via UI banner, not native alerts
  *   - 2026-09-14 landing perf: removed eager MapLibre config import so
@@ -51,12 +54,14 @@ import App from './App.tsx';
 import './index.css';
 import { installApiFetchInterceptor } from './utils/apiConfig';
 import { initAnalytics } from './services/analytics/ga4AnalyticsHelper';
-import { initSentry, reactErrorHandler } from './lib/sentry';
+import {
+  createDeferredReactErrorHandler,
+  installEarlyErrorBuffer,
+  scheduleSentryInit,
+  shouldEnableClientSentry,
+} from './lib/sentry';
 import { installChunkErrorRecovery } from './lib/chunkErrorRecovery';
 import { RootErrorBoundary } from './components/layout/RootErrorBoundary';
-
-// Initialize Sentry error tracking and telemetry early
-initSentry();
 
 // Install cross-origin API fetch interceptor for production Azure backend
 installApiFetchInterceptor();
@@ -86,6 +91,10 @@ window.addEventListener('error', (event) => {
   }
 });
 
+// Buffer pre-hydration window errors (ignoring benign HMR websocket errors) until
+// Sentry initializes at idle time and GlobalHandlers takes over cleanly.
+installEarlyErrorBuffer();
+
 if ('serviceWorker' in navigator) {
   window.addEventListener('load', () => {
     navigator.serviceWorker.register('/sw.js').then(
@@ -101,8 +110,8 @@ if ('serviceWorker' in navigator) {
 
 const container = document.getElementById('root')!;
 const rootInstance = createRoot(container, {
-  onUncaughtError: reactErrorHandler(),
-  onRecoverableError: reactErrorHandler(),
+  onUncaughtError: createDeferredReactErrorHandler('onUncaughtError'),
+  onRecoverableError: createDeferredReactErrorHandler('onRecoverableError'),
 });
 
 document.getElementById('debug-initial-load')?.remove();
@@ -113,3 +122,8 @@ rootInstance.render(
     </RootErrorBoundary>
   </StrictMode>
 );
+
+// Defer Sentry SDK download and initialization until after window.load + idle
+if (shouldEnableClientSentry()) {
+  void scheduleSentryInit();
+}

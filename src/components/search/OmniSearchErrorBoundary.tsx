@@ -17,7 +17,7 @@
  * ============================================================
  */
 import React, { Component, type ErrorInfo } from 'react';
-import { captureException } from '@/lib/sentry';
+import { captureExceptionLazy, type SentryErrorReporter } from '@/lib/sentry';
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/components/ui/Dialog';
 
 export interface OmniSearchErrorBoundaryProps {
@@ -25,7 +25,7 @@ export interface OmniSearchErrorBoundaryProps {
   fallback?: React.ReactNode;
   onClose?: () => void;
   /** Override for testing Sentry reporting without mutating ESM exports. */
-  reportError?: typeof captureException;
+  reportError?: SentryErrorReporter;
 }
 
 interface OmniSearchErrorBoundaryState {
@@ -47,15 +47,20 @@ export class OmniSearchErrorBoundary extends Component<
     const componentStack = errorInfo?.componentStack || 'No stack';
     console.error('[OmniSearchErrorBoundary] Caught React error:', error);
     console.error('[OmniSearchErrorBoundary] Component stack:', componentStack);
-    const reporter = this.props.reportError ?? captureException;
-    reporter(error, {
+    const context = {
       tags: {
         boundary: 'omni-search',
       },
       extra: {
         componentStack,
       },
-    });
+    };
+
+    if (this.props.reportError) {
+      this.props.reportError(error, context);
+    } else {
+      void captureExceptionLazy(error, context);
+    }
   }
 
   handleRetry = () => {

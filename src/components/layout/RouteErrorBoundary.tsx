@@ -27,7 +27,7 @@
  *   - react, react-router (useLocation, Link)
  *   - lucide-react (AlertTriangle, RefreshCw, Home, Map, WifiOff)
  *   - @/components/ui/Button
- *   - @/lib/sentry (captureException)
+ *   - @/lib/sentry (captureExceptionLazy, SentryErrorReporter)
  *   - @/lib/chunkErrorRecovery (isChunkLoadError, hasAttemptedChunkReload)
  *
  * DATA FLOW:
@@ -37,6 +37,8 @@
  *     children on healthy render, or branded recovery card on caught error
  *
  * CHANGE NOTES:
+ *   - 2026-12-27: Switched to captureExceptionLazy so @sentry/react loads on
+ *     demand inside componentDidCatch instead of statically on route mount.
  *   - 2026-12-21: Initial implementation to isolate route crashes inside layout shells,
  *     wire Sentry reporting, and preserve stale-chunk reload guidance.
  *
@@ -51,7 +53,7 @@ import React, { Component, type ErrorInfo, type ReactNode } from 'react';
 import { Link, useLocation } from 'react-router';
 import { AlertTriangle, RefreshCw, Compass, Home, WifiOff } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
-import { captureException } from '@/lib/sentry';
+import { captureExceptionLazy, type SentryErrorReporter } from '@/lib/sentry';
 import { isChunkLoadError, hasAttemptedChunkReload } from '@/lib/chunkErrorRecovery';
 
 export interface RouteErrorBoundaryProps {
@@ -64,7 +66,7 @@ export interface RouteErrorBoundaryProps {
   /** Override for testing production vs development stack visibility. */
   isProduction?: boolean;
   /** Override for testing Sentry reporting without mutating ESM exports. */
-  reportError?: typeof captureException;
+  reportError?: SentryErrorReporter;
 }
 
 interface RouteErrorBoundaryInnerProps extends RouteErrorBoundaryProps {
@@ -105,8 +107,7 @@ class RouteErrorBoundaryInner extends Component<
       componentStack
     );
 
-    const reporter = this.props.reportError ?? captureException;
-    reporter(error, {
+    const context = {
       tags: {
         boundary: 'route',
         shell: this.props.shellName || 'unknown',
@@ -116,7 +117,13 @@ class RouteErrorBoundaryInner extends Component<
         search: this.props.routeSearch,
         componentStack,
       },
-    });
+    };
+
+    if (this.props.reportError) {
+      this.props.reportError(error, context);
+    } else {
+      void captureExceptionLazy(error, context);
+    }
   }
 
   componentDidUpdate(prevProps: RouteErrorBoundaryInnerProps) {

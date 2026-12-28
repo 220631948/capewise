@@ -23,7 +23,7 @@
  * DEPENDENCIES:
  *   - react
  *   - lucide-react (AlertTriangle, RefreshCw, Home, WifiOff)
- *   - @/lib/sentry (captureException)
+ *   - @/lib/sentry (captureExceptionLazy, SentryErrorReporter)
  *   - @/lib/chunkErrorRecovery (isChunkLoadError, hasAttemptedChunkReload)
  *
  * DATA FLOW:
@@ -33,6 +33,8 @@
  *     children on healthy render, or design-token recovery screen on caught error
  *
  * CHANGE NOTES:
+ *   - 2026-12-27: Switched to captureExceptionLazy so @sentry/react stays out
+ *     of the entry bundle and loads on demand when a boundary catches an error.
  *   - 2026-12-21: Extracted from src/main.tsx and migrated off inline red HTML
  *     onto CapeWise design tokens with production stack-trace gating.
  *
@@ -43,7 +45,7 @@
  */
 import React, { Component, type ErrorInfo, type ReactNode } from 'react';
 import { AlertTriangle, RefreshCw, Home, WifiOff } from 'lucide-react';
-import { captureException } from '@/lib/sentry';
+import { captureExceptionLazy, type SentryErrorReporter } from '@/lib/sentry';
 import { isChunkLoadError, hasAttemptedChunkReload } from '@/lib/chunkErrorRecovery';
 
 export interface RootErrorBoundaryProps {
@@ -51,7 +53,7 @@ export interface RootErrorBoundaryProps {
   /** Override for testing production vs development stack visibility. */
   isProduction?: boolean;
   /** Override for testing Sentry reporting without mutating ESM exports. */
-  reportError?: typeof captureException;
+  reportError?: SentryErrorReporter;
 }
 
 interface RootErrorBoundaryState {
@@ -86,15 +88,20 @@ export class RootErrorBoundary extends Component<
     console.error('RootErrorBoundary ComponentStack:\n' + componentStack);
     this.setState({ componentStack });
 
-    const reporter = this.props.reportError ?? captureException;
-    reporter(error, {
+    const context = {
       tags: {
         boundary: 'root',
       },
       extra: {
         componentStack,
       },
-    });
+    };
+
+    if (this.props.reportError) {
+      this.props.reportError(error, context);
+    } else {
+      void captureExceptionLazy(error, context);
+    }
   }
 
   handleRetry = () => {

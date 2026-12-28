@@ -2,233 +2,441 @@
  * ============================================================
  * FILE: src/lib/sentry.ts
  * PURPOSE:
- *   Frontend Sentry error tracking and telemetry client for CapeWise.
- *   Initializes Sentry for React 19, attaches privacy & POPIA data
- *   scrubbing guards, and configures lightweight performance tracing.
+ *   Entry-safe frontend Sentry facade for CapeWise. Re-exports pure
+ *   configuration and POPIA scrubbing helpers from src/lib/sentryConfig.ts
+ *   and coordinates post-hydration idle bootstrap, bounded pre-hydration
+ *   error buffering, temporary window listener handoff, and on-demand
+ *   error boundary reporting via dynamic import of src/lib/sentryRuntime.ts.
  *
  * RESPONSIBILITIES:
- *   - Initialize @sentry/react with DSN, environment, and release
- *   - Scrub sensitive personal data, ownership info, API keys, and
- *     truncate GPS coordinates to 2 decimal places (POPIA compliance)
- *   - Export Sentry instance, ErrorBoundary, and error capture helpers
+ *   - Re-export pure config and POPIA scrubbing helpers with zero static
+ *     @sentry/react imports
+ *   - Buffer early pre-hydration window/React errors in a bounded array
+ *     while respecting Vite HMR websocket suppression
+ *   - Defer dynamic import('./sentryRuntime') until after window.load and
+ *     requestIdleCallback (with setTimeout fallback) when Sentry is enabled
+ *   - Detach temporary window listeners right before Sentry.init() attaches
+ *     GlobalHandlers and flush buffered errors once without duplicates
+ *   - Provide captureExceptionLazy() for on-demand error boundary reporting
+ *     with silent rejection handling
  *
  * ARCHITECTURE ROLE:
- *   Client-side observability layer under src/lib/ for application monitoring.
+ *   Thin entry-path observability coordinator under src/lib/ keeping
+ *   @sentry/react out of the initial JS payload.
  *
  * KEY ELEMENTS:
- *   - initSentry: bootstrap function called during app mount
- *   - scrubPopiaAndSecrets: deep string/object sanitization pipeline
- *   - SentryErrorBoundary: React component crash boundary
- *   - captureException / captureMessage: safe error dispatch wrappers
+ *   - Pure re-exports from ./sentryConfig
+ *   - isBenignWebsocketError
+ *   - installEarlyErrorBuffer
+ *   - createDeferredReactErrorHandler
+ *   - scheduleSentryInit
+ *   - captureExceptionLazy
  *
  * DEPENDENCIES:
- *   - @sentry/react
- *   - ../utils/popiaScrubber (CLIENT_POPIA_PROFILE)
- *   - ../utils/sentryScrubber (scrubSentryText, scrubSentryEvent)
+ *   - ./sentryConfig
+ *   - ./sentryRuntime (dynamic import() only)
  *
  * DATA FLOW:
  *   Input:
- *     Unhandled exceptions, React crashes, manual error captures
+ *     Early window/React/boundary errors and post-hydration idle trigger
  *   Output:
- *     Sanitized, anonymized Sentry error and transaction payloads
+ *     Lazy-loaded sentryRuntime initialization and scrubbed event dispatch
  *
  * CHANGE NOTES:
- *   - 2026-12-26: Added configurable release/environment resolution (VITE_SENTRY_RELEASE /
- *     VITE_SENTRY_ENVIRONMENT), optional localhost opt-in (VITE_SENTRY_ENABLE_DEV=true),
- *     and exported reactErrorHandler for React 19 createRoot hooks.
- *   - 2026-12-26: Delegated scrubText and beforeSendScrubber to pure shared
- *     modules src/utils/popiaScrubber.ts and src/utils/sentryScrubber.ts.
- *   - 2026-11-07: Gated envelope transmission on localhost/127.0.0.1 or VITE_DISABLE_SENTRY=true to prevent net::ERR_INTERNET_DISCONNECTED in offline sandbox audits.
- *   - 2026-11-01: Initial implementation with POPIA scrubbing and React 19 support
+ *   - 2026-12-27: Split @sentry/react runtime into src/lib/sentryRuntime.ts
+ *     and pure config/scrubber into src/lib/sentryConfig.ts; added post-hydration
+ *     idle scheduling, bounded early-error buffer, listener handoff, and
+ *     on-demand boundary capture.
  *
  * AI AGENT NOTES:
- *   - Never log raw API keys, bearer tokens, erf owner names, or full-precision coordinates
+ *   - Never add a static runtime import of @sentry/react or ./sentryRuntime here.
+ *   - Preserve all pure re-exports so POPIA scrubber tests keep importing from src/lib/sentry.ts.
  * ============================================================
  */
-import * as Sentry from '@sentry/react';
-import { CLIENT_POPIA_PROFILE } from '../utils/popiaScrubber';
-import { scrubSentryEvent, scrubSentryText } from '../utils/sentryScrubber';
+import {
+  shouldEnableClientSentry,
+  type ClientSentryEnv,
+  type SentryCaptureContext,
+} from './sentryConfig';
 
-export interface ClientSentryEnv {
-  VITE_SENTRY_DSN?: string;
-  VITE_SENTRY_ENVIRONMENT?: string;
-  VITE_SENTRY_RELEASE?: string;
-  VITE_SENTRY_ENABLE_DEV?: string;
-  VITE_DISABLE_SENTRY?: string;
-  VITE_GIT_SHA?: string;
-  VITE_COMMIT_SHA?: string;
-  MODE?: string;
-  PROD?: boolean;
+export {
+  CAPEWISE_SENTRY_DSN,
+  beforeSendScrubber,
+  getClientSentryConfig,
+  isLocalHostname,
+  resolveClientSentryEnvironment,
+  resolveClientSentryRelease,
+  scrubText,
+  shouldEnableClientSentry,
+  truncateCoordinates,
+  type ClientSentryConfig,
+  type ClientSentryEnv,
+  type SentryCaptureContext,
+  type SentryErrorReporter,
+} from './sentryConfig';
+
+export interface SentryRuntimeModule {
+  initSentryRuntime: (
+    env?: ClientSentryEnv,
+    hostname?: string,
+    onBeforeInit?: () => void
+  ) => boolean;
+  captureException: (
+    exception: unknown,
+    context?: SentryCaptureContext
+  ) => unknown;
+  reactErrorHandler?: () => (
+    error: unknown,
+    errorInfo: { componentStack?: string }
+  ) => void;
 }
 
-export interface ClientSentryConfig {
-  dsn: string;
-  enabled: boolean;
-  environment: string;
-  release: string;
-  tracesSampleRate: number;
+export interface BufferedSentryError {
+  error: unknown;
+  context?: SentryCaptureContext;
 }
 
-export const CAPEWISE_SENTRY_DSN =
-  (typeof process !== 'undefined' && process.env.SENTRY_DSN) ||
-  (typeof import.meta !== 'undefined' && import.meta.env?.VITE_SENTRY_DSN) ||
-  '';
+export interface SentryLoaderOptions {
+  env?: ClientSentryEnv;
+  hostname?: string;
+  loadRuntime?: () => Promise<SentryRuntimeModule>;
+  win?: Window & typeof globalThis;
+  doc?: Document;
+  idleTimeoutMs?: number;
+  fallbackDelayMs?: number;
+}
+
+export const MAX_BUFFERED_ERRORS = 20;
+
+let loadedRuntime: SentryRuntimeModule | null = null;
+let runtimeInitialized = false;
+let runtimeLoadPromise: Promise<SentryRuntimeModule | null> | null = null;
+let activeDetachEarlyListeners: (() => void) | null = null;
+let cachedReactHandlers: Partial<
+  Record<
+    'onUncaughtError' | 'onRecoverableError',
+    (error: unknown, errorInfo: { componentStack?: string }) => void
+  >
+> = {};
+const bufferedErrors: BufferedSentryError[] = [];
 
 /**
- * Recursively sanitize text against POPIA identifiers and secret patterns.
+ * Returns true for benign Vite HMR websocket disconnection errors that
+ * src/main.tsx suppresses during development.
  */
-export function scrubText(input: string): string {
-  return scrubSentryText(input, { popia: CLIENT_POPIA_PROFILE });
-}
+export function isBenignWebsocketError(
+  message?: unknown,
+  error?: unknown
+): boolean {
+  const messageStr = message ? String(message) : '';
+  const errorStr = error ? String(error) : '';
+  const nestedMessageStr =
+    error && typeof error === 'object' && 'message' in error
+      ? String((error as { message?: unknown }).message ?? '')
+      : '';
 
-/**
- * Truncate coordinate array [lng, lat] to 2 decimal places to hide exact properties
- * while preserving regional spatial context.
- */
-export function truncateCoordinates(coords: [number, number]): [number, number] {
-  return [
-    Math.round(coords[0] * 100) / 100,
-    Math.round(coords[1] * 100) / 100,
-  ];
-}
-
-/**
- * Sentry beforeSend hook to scrub sensitive information before egress.
- */
-export function beforeSendScrubber(
-  event: Sentry.ErrorEvent,
-  _hint?: Sentry.EventHint
-): Sentry.ErrorEvent | null {
-  return scrubSentryEvent(event, scrubText);
-}
-
-const LOCAL_IPV4_RE = /^\d+\.\d+\.\d+\.\d+$/;
-
-/**
- * Returns true for localhost / loopback / raw IPv4 dev hosts.
- */
-export function isLocalHostname(hostname: string): boolean {
-  const normalized = hostname.trim().toLowerCase();
   return (
-    normalized === 'localhost' ||
-    normalized === '127.0.0.1' ||
-    normalized === '::1' ||
-    normalized === '[::1]' ||
-    LOCAL_IPV4_RE.test(normalized)
+    messageStr.toLowerCase().includes('websocket') ||
+    errorStr.toLowerCase().includes('websocket') ||
+    nestedMessageStr.toLowerCase().includes('websocket')
   );
 }
 
-/**
- * Resolve client Sentry environment from Vite env vars with sensible defaults.
- */
-export function resolveClientSentryEnvironment(env?: ClientSentryEnv): string {
-  const explicit = env?.VITE_SENTRY_ENVIRONMENT?.trim();
-  if (explicit) return explicit;
-  const mode = env?.MODE?.trim();
-  if (mode) return mode;
-  return env?.PROD === true ? 'production' : 'development';
-}
-
-/**
- * Resolve client Sentry release from Vite env vars without hardcoding a stale version.
- */
-export function resolveClientSentryRelease(env?: ClientSentryEnv): string {
-  const explicit = env?.VITE_SENTRY_RELEASE?.trim();
-  if (explicit) return explicit;
-  const sha = (env?.VITE_GIT_SHA || env?.VITE_COMMIT_SHA || '').trim();
-  if (sha) return `capewise@${sha.slice(0, 7)}`;
-  return 'capewise@dev';
-}
-
-/**
- * Determine whether client Sentry telemetry should activate for the given env and host.
- * Disabled by default on localhost unless VITE_SENTRY_ENABLE_DEV=true is explicitly set.
- */
-export function shouldEnableClientSentry(
-  env?: ClientSentryEnv,
-  hostname?: string
-): boolean {
-  const dsn = (env?.VITE_SENTRY_DSN || '').trim();
-  if (!dsn) return false;
-  if (env?.VITE_DISABLE_SENTRY === 'true') return false;
-
-  const host =
-    hostname ?? (typeof window !== 'undefined' ? window.location.hostname : '');
-  const isLocal = host ? isLocalHostname(host) : false;
-  const devOptIn = env?.VITE_SENTRY_ENABLE_DEV === 'true';
-
-  if (isLocal && !devOptIn) {
-    return false;
+function enqueueBufferedError(entry: BufferedSentryError): void {
+  if (bufferedErrors.length >= MAX_BUFFERED_ERRORS) {
+    bufferedErrors.shift();
   }
-  return true;
+  bufferedErrors.push(entry);
+}
+
+function detachActiveEarlyListeners(): void {
+  if (activeDetachEarlyListeners) {
+    const detach = activeDetachEarlyListeners;
+    activeDetachEarlyListeners = null;
+    detach();
+  }
+}
+
+function flushBufferedErrors(runtime: SentryRuntimeModule): void {
+  if (bufferedErrors.length === 0) {
+    return;
+  }
+  const toFlush = bufferedErrors.splice(0, bufferedErrors.length);
+  for (const entry of toFlush) {
+    try {
+      runtime.captureException(entry.error, entry.context);
+    } catch {
+      // Never allow telemetry flush failures to crash the app
+    }
+  }
+}
+
+async function loadAndInitSentryRuntime(
+  options?: SentryLoaderOptions
+): Promise<SentryRuntimeModule | null> {
+  if (!shouldEnableClientSentry(options?.env, options?.hostname)) {
+    return null;
+  }
+
+  if (runtimeInitialized && loadedRuntime) {
+    detachActiveEarlyListeners();
+    flushBufferedErrors(loadedRuntime);
+    return loadedRuntime;
+  }
+
+  if (!runtimeLoadPromise) {
+    const importer =
+      options?.loadRuntime ??
+      (() => import('./sentryRuntime') as Promise<SentryRuntimeModule>);
+
+    runtimeLoadPromise = importer()
+      .then((runtime) => {
+        const didInit = runtime.initSentryRuntime(
+          options?.env,
+          options?.hostname,
+          detachActiveEarlyListeners
+        );
+        if (!didInit) {
+          return null;
+        }
+        loadedRuntime = runtime;
+        runtimeInitialized = true;
+        flushBufferedErrors(runtime);
+        return runtime;
+      })
+      .catch(() => {
+        // Silently swallow network/ad-blocker chunk load failures so
+        // telemetry never triggers secondary crashes.
+        return null;
+      })
+      .finally(() => {
+        runtimeLoadPromise = null;
+      });
+  }
+
+  return runtimeLoadPromise;
 }
 
 /**
- * Resolve the complete client Sentry configuration for initialization or testing.
+ * Install lightweight pre-hydration window `error` and `unhandledrejection`
+ * listeners that buffer early failures in a bounded array and trigger
+ * on-demand Sentry initialization. Automatically detaches right before
+ * Sentry.init() attaches GlobalHandlers to prevent duplicate reports.
  */
-export function getClientSentryConfig(
-  env?: ClientSentryEnv,
-  hostname?: string
-): ClientSentryConfig {
-  const runtimeEnv: ClientSentryEnv =
-    env ??
-    (typeof import.meta !== 'undefined' && import.meta.env
-      ? (import.meta.env as unknown as ClientSentryEnv)
-      : {});
-  const dsn = (runtimeEnv.VITE_SENTRY_DSN || CAPEWISE_SENTRY_DSN || '').trim();
-  const effectiveEnv: ClientSentryEnv = dsn
-    ? { ...runtimeEnv, VITE_SENTRY_DSN: dsn }
-    : runtimeEnv;
-  const environment = resolveClientSentryEnvironment(effectiveEnv);
-  const isProd = effectiveEnv.PROD === true || environment === 'production';
+export function installEarlyErrorBuffer(
+  options?: SentryLoaderOptions
+): () => void {
+  const targetWindow =
+    options?.win ?? (typeof window !== 'undefined' ? window : undefined);
 
-  return {
-    dsn,
-    enabled: shouldEnableClientSentry(effectiveEnv, hostname),
-    environment,
-    release: resolveClientSentryRelease(effectiveEnv),
-    tracesSampleRate: isProd ? 0.1 : 1.0,
+  if (
+    !targetWindow ||
+    runtimeInitialized ||
+    !shouldEnableClientSentry(options?.env, options?.hostname)
+  ) {
+    return () => {};
+  }
+
+  // Replace any previously registered temporary listeners cleanly.
+  detachActiveEarlyListeners();
+
+  const onWindowError = (event: Event) => {
+    const errEvent = event as ErrorEvent;
+    if (isBenignWebsocketError(errEvent.message, errEvent.error)) {
+      return;
+    }
+    const err =
+      errEvent.error ??
+      (errEvent.message ? new Error(String(errEvent.message)) : null);
+    if (!err) {
+      return;
+    }
+    enqueueBufferedError({
+      error: err,
+      context: {
+        tags: {
+          capturePhase: 'pre-hydration',
+          mechanism: 'window.onerror',
+        },
+      },
+    });
+    void loadAndInitSentryRuntime(options);
+  };
+
+  const onUnhandledRejection = (event: Event) => {
+    const rejectionEvent = event as PromiseRejectionEvent;
+    if (isBenignWebsocketError(undefined, rejectionEvent.reason)) {
+      return;
+    }
+    if (rejectionEvent.reason === undefined || rejectionEvent.reason === null) {
+      return;
+    }
+    enqueueBufferedError({
+      error: rejectionEvent.reason,
+      context: {
+        tags: {
+          capturePhase: 'pre-hydration',
+          mechanism: 'window.onunhandledrejection',
+        },
+      },
+    });
+    void loadAndInitSentryRuntime(options);
+  };
+
+  targetWindow.addEventListener('error', onWindowError);
+  targetWindow.addEventListener('unhandledrejection', onUnhandledRejection);
+
+  let detached = false;
+  const detach = () => {
+    if (detached) return;
+    detached = true;
+    targetWindow.removeEventListener('error', onWindowError);
+    targetWindow.removeEventListener('unhandledrejection', onUnhandledRejection);
+    if (activeDetachEarlyListeners === detach) {
+      activeDetachEarlyListeners = null;
+    }
+  };
+
+  activeDetachEarlyListeners = detach;
+  return detach;
+}
+
+/**
+ * Create a lightweight React 19 `onUncaughtError` / `onRecoverableError`
+ * forwarder for `createRoot` without importing @sentry/react eagerly.
+ */
+export function createDeferredReactErrorHandler(
+  hookName: 'onUncaughtError' | 'onRecoverableError',
+  options?: SentryLoaderOptions
+): (error: unknown, errorInfo?: { componentStack?: string }) => void {
+  return (error: unknown, errorInfo?: { componentStack?: string }) => {
+    if (!shouldEnableClientSentry(options?.env, options?.hostname)) {
+      return;
+    }
+
+    if (runtimeInitialized && loadedRuntime) {
+      try {
+        if (loadedRuntime.reactErrorHandler) {
+          if (!cachedReactHandlers[hookName]) {
+            cachedReactHandlers[hookName] = loadedRuntime.reactErrorHandler();
+          }
+          cachedReactHandlers[hookName]?.(error, errorInfo ?? {});
+        } else {
+          loadedRuntime.captureException(error, {
+            tags: { reactErrorHook: hookName },
+            extra: { componentStack: errorInfo?.componentStack },
+          });
+        }
+      } catch {
+        // Never allow telemetry forwarding to throw inside React error hooks
+      }
+      return;
+    }
+
+    enqueueBufferedError({
+      error,
+      context: {
+        tags: {
+          capturePhase: 'pre-hydration',
+          reactErrorHook: hookName,
+        },
+        extra: {
+          componentStack: errorInfo?.componentStack,
+        },
+      },
+    });
+    void loadAndInitSentryRuntime(options);
   };
 }
 
 /**
- * Initialize client-side Sentry error tracking and tracing.
- * Strictly optional: no-op when VITE_SENTRY_DSN is unset or disabled on localhost.
+ * Lazily report an exception (e.g. from React error boundaries) by dynamically
+ * loading src/lib/sentryRuntime.ts on demand only when Sentry is enabled.
+ * Silently swallows rejected dynamic imports.
  */
-export function initSentry(
-  env?: ClientSentryEnv,
-  hostname?: string
-): boolean {
-  const config = getClientSentryConfig(env, hostname);
-
-  if (!config.dsn) {
-    console.warn('[Sentry] No DSN provided, telemetry disabled');
-    return false;
+export async function captureExceptionLazy(
+  error: unknown,
+  context?: SentryCaptureContext,
+  options?: SentryLoaderOptions
+): Promise<void> {
+  if (!shouldEnableClientSentry(options?.env, options?.hostname)) {
+    return;
   }
 
-  if (!config.enabled) {
-    // Sentry active telemetry is gated off on localhost by default
-    // (opt in locally with VITE_SENTRY_ENABLE_DEV=true) to prevent
-    // net::ERR_INTERNET_DISCONNECTED and console noise during local runs.
-    return false;
+  if (runtimeInitialized && loadedRuntime) {
+    try {
+      loadedRuntime.captureException(error, context);
+    } catch {
+      // Silently ignore telemetry dispatch errors
+    }
+    return;
   }
 
-  Sentry.init({
-    dsn: config.dsn,
-    environment: config.environment,
-    release: config.release,
-    // Lightweight performance tracing: 10% in production, 100% in non-prod
-    tracesSampleRate: config.tracesSampleRate,
-    ignoreErrors: [/websocket/i],
-    beforeSend: beforeSendScrubber,
-  });
-
-  return true;
+  enqueueBufferedError({ error, context });
+  await loadAndInitSentryRuntime(options);
 }
 
-export const captureException = Sentry.captureException;
-export const captureMessage = Sentry.captureMessage;
-export const SentryErrorBoundary = Sentry.ErrorBoundary;
-export const reactErrorHandler = Sentry.reactErrorHandler;
+/**
+ * Schedule async Sentry runtime bootstrap after `window.load` and
+ * `requestIdleCallback` (with a `setTimeout` fallback) only when
+ * `shouldEnableClientSentry()` returns `true`.
+ */
+export function scheduleSentryInit(
+  options?: SentryLoaderOptions
+): Promise<boolean> {
+  if (!shouldEnableClientSentry(options?.env, options?.hostname)) {
+    return Promise.resolve(false);
+  }
 
-export default Sentry;
+  const targetWindow =
+    options?.win ?? (typeof window !== 'undefined' ? window : undefined);
+  const targetDocument =
+    options?.doc ?? (typeof document !== 'undefined' ? document : undefined);
+
+  if (!targetWindow) {
+    return Promise.resolve(false);
+  }
+
+  const idleTimeoutMs = options?.idleTimeoutMs ?? 4000;
+  const fallbackDelayMs = options?.fallbackDelayMs ?? 1500;
+
+  return new Promise<boolean>((resolve) => {
+    const runBootstrap = () => {
+      void loadAndInitSentryRuntime(options).then((runtime) => {
+        resolve(runtime !== null);
+      });
+    };
+
+    const scheduleIdle = () => {
+      if (typeof targetWindow.requestIdleCallback === 'function') {
+        targetWindow.requestIdleCallback(
+          () => {
+            runBootstrap();
+          },
+          { timeout: idleTimeoutMs }
+        );
+      } else {
+        targetWindow.setTimeout(runBootstrap, fallbackDelayMs);
+      }
+    };
+
+    if (!targetDocument || targetDocument.readyState === 'complete') {
+      scheduleIdle();
+      return;
+    }
+
+    targetWindow.addEventListener('load', scheduleIdle, { once: true });
+  });
+}
+
+/**
+ * Internal test-only helper to reset module-level loader state between unit tests.
+ */
+export function __resetSentryLoaderStateForTests(): void {
+  detachActiveEarlyListeners();
+  loadedRuntime = null;
+  runtimeInitialized = false;
+  runtimeLoadPromise = null;
+  cachedReactHandlers = {};
+  bufferedErrors.length = 0;
+}

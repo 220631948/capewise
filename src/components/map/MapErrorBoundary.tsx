@@ -13,14 +13,14 @@
  */
 import React from 'react';
 import { AlertTriangle, RefreshCw } from 'lucide-react';
-import { captureException } from '@/lib/sentry';
+import { captureExceptionLazy, type SentryErrorReporter } from '@/lib/sentry';
 
 interface Props {
   children: React.ReactNode;
   fallback?: React.ReactNode;
   fallbackTitle?: string;
   /** Override for testing Sentry reporting without mutating ESM exports. */
-  reportError?: typeof captureException;
+  reportError?: SentryErrorReporter;
 }
 
 interface State {
@@ -38,8 +38,7 @@ export class MapErrorBoundary extends React.Component<Props, State> {
   componentDidCatch(error: Error, info: React.ErrorInfo) {
     const componentStack = info?.componentStack || 'No stack';
     console.error('[MapErrorBoundary] Map render error:', error, componentStack);
-    const reporter = this.props.reportError ?? captureException;
-    reporter(error, {
+    const context = {
       tags: {
         boundary: 'map',
       },
@@ -47,7 +46,13 @@ export class MapErrorBoundary extends React.Component<Props, State> {
         componentStack,
         fallbackTitle: this.props.fallbackTitle,
       },
-    });
+    };
+
+    if (this.props.reportError) {
+      this.props.reportError(error, context);
+    } else {
+      void captureExceptionLazy(error, context);
+    }
   }
 
   handleReset = () => {
