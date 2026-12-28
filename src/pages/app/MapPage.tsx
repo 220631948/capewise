@@ -28,6 +28,9 @@
  *   - MapPage component (named export; locate with `grep -n "^export const MapPage"`)
  *   - buildDrawingAnnotationMarkers / DrawingAnnotationInput (module-scope, pure, exported):
  *     the annotation marker anchor contract, kept testable without mounting the page
+ *   - isEditableKeyboardTarget / resolveMapSelectionShortcut (module-scope, pure, exported):
+ *     WCAG 2.2 SC 2.1.4-compliant Alt+Shift+Digit1..4 selection mode shortcut resolver and
+ *     editable/form-control keyboard target guard
  *   - deferredMapChrome: the four map overlays now behind lazy() boundaries (MapLegend,
  *     ParcelHoverTooltip, SpatialDiagnosticsOverlay, MapRightRail)
  *   - loadPlanningOverlayServices / peekPlanningOverlayServices: activation-gated loader for
@@ -74,6 +77,9 @@
  *     reprojected to EPSG:3857 viewport by MapLibre
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Required Alt+Shift modifier (Digit1..Digit4) for global map selection mode
+ *     shortcuts and expanded editable/form-control target guards (SELECT, contenteditable
+ *     ancestors, ARIA textbox/combobox/listbox) to comply with WCAG 2.2 SC 2.1.4.
  *   - 2026-12-27: Added dedicated HUD overlay portal root (z-drawer) inside the map viewport
  *     host, exposed its ref/node via MapWorkspaceProvider, portaled critical alerts
  *     (ParcelLookupErrorAlert and utility buffer proximity alerts) into it, and migrated
@@ -514,7 +520,7 @@ import { getViewportBBox } from "@/utils/getViewportBBox";
 import { isFeatureInBBox, computeAABB } from "@/utils/spatialFilter";
 import { queryScopedRenderedFeatures } from "@/utils/scopedViewportQuery";
 import type { ExportMapContext } from "@/components/map/ExportDataModal";
-import { useSpatialSelection } from "@/hooks/useSpatialSelection";
+import { useSpatialSelection, type SelectionMode } from "@/hooks/useSpatialSelection";
 import { useParametricBuffer } from "@/hooks/useParametricBuffer";
 import {
   buildSaveViewActiveFilters,
@@ -713,6 +719,83 @@ export function resolveFocusErfHandoff(focusErf: unknown): FocusErfHandoffResolu
   };
 
   return { kind: 'focusErf', parcel: enrichedErf };
+}
+
+export interface KeyboardShortcutTargetLike {
+  tagName?: string;
+  isContentEditable?: boolean;
+  getAttribute?: (name: string) => string | null;
+  closest?: (selector: string) => Element | null;
+}
+
+export interface MapSelectionShortcutEvent {
+  altKey: boolean;
+  shiftKey: boolean;
+  ctrlKey: boolean;
+  metaKey: boolean;
+  code: string;
+  target?: EventTarget | KeyboardShortcutTargetLike | null;
+}
+
+const EDITABLE_ARIA_ROLES = new Set(['textbox', 'combobox', 'listbox']);
+
+export function isEditableKeyboardTarget(
+  target: EventTarget | KeyboardShortcutTargetLike | null,
+): boolean {
+  if (!target || typeof target !== 'object') return false;
+
+  const candidate = target as KeyboardShortcutTargetLike;
+  const tagName = typeof candidate.tagName === 'string' ? candidate.tagName.toUpperCase() : '';
+  if (tagName === 'INPUT' || tagName === 'TEXTAREA' || tagName === 'SELECT') {
+    return true;
+  }
+
+  if (candidate.isContentEditable) {
+    return true;
+  }
+
+  if (typeof candidate.getAttribute === 'function') {
+    const contentEditableAttr = candidate.getAttribute('contenteditable');
+    if (contentEditableAttr === '' || contentEditableAttr?.toLowerCase() === 'true') {
+      return true;
+    }
+
+    const role = candidate.getAttribute('role')?.trim().toLowerCase();
+    if (role && EDITABLE_ARIA_ROLES.has(role)) {
+      return true;
+    }
+  }
+
+  if (typeof candidate.closest === 'function') {
+    if (candidate.closest('[contenteditable="true"]')) {
+      return true;
+    }
+    if (candidate.closest('[role="textbox"], [role="combobox"], [role="listbox"]')) {
+      return true;
+    }
+  }
+
+  return false;
+}
+
+export function resolveMapSelectionShortcut(
+  e: MapSelectionShortcutEvent,
+): SelectionMode | null {
+  if (isEditableKeyboardTarget(e.target ?? null)) return null;
+  if (!e.altKey || !e.shiftKey || e.ctrlKey || e.metaKey) return null;
+
+  switch (e.code) {
+    case 'Digit1':
+      return 'single';
+    case 'Digit2':
+      return 'multi';
+    case 'Digit3':
+      return 'lasso';
+    case 'Digit4':
+      return 'box';
+    default:
+      return null;
+  }
 }
 
 export const MapPage = () => {
@@ -4336,16 +4419,17 @@ export const MapPage = () => {
   const handleSelectionModeChangeRef = useRef(handleSelectionModeChange);
   handleSelectionModeChangeRef.current = handleSelectionModeChange;
 
-  // Keyboard shortcuts for selection modes (1-4) when not typing
+  // Keyboard shortcuts for selection modes (Alt+Shift+1..4) and Escape dismissal when not typing
   React.useEffect(() => {
     const h = (e: KeyboardEvent) => {
-      const target = e.target as HTMLElement;
-      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) return;
+      if (isEditableKeyboardTarget(e.target)) return;
+      const selectionMode = resolveMapSelectionShortcut(e);
+      if (selectionMode) {
+        e.preventDefault();
+        handleSelectionModeChangeRef.current(selectionMode);
+        return;
+      }
       if (e.metaKey || e.ctrlKey || e.altKey) return;
-      if (e.key === '1') handleSelectionModeChangeRef.current('single');
-      if (e.key === '2') handleSelectionModeChangeRef.current('multi');
-      if (e.key === '3') handleSelectionModeChangeRef.current('lasso');
-      if (e.key === '4') handleSelectionModeChangeRef.current('box');
       if (e.key === 'Escape') {
         if (contextMenu) {
           setContextMenu(null);
