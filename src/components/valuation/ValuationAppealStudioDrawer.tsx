@@ -497,7 +497,7 @@ export const ValuationAppealStudioDrawer: React.FC<ValuationAppealStudioDrawerPr
                       <div className="text-[10px] uppercase font-bold text-state-error tracking-wider flex items-center justify-between">
                         <span>GV2025 Certified Roll</span>
                         {!isRollValuationMissing && analysis.percentageChange !== null && (
-                          <span className="text-[9px] px-1.5 py-0.5 rounded bg-state-error-bg text-state-error font-bold">
+                          <span className="text-caption px-1.5 py-0.5 rounded bg-state-error-bg text-state-error font-bold">
                             {analysis.percentageChange >= 0 ? '+' : ''}{analysis.percentageChange}%
                           </span>
                         )}
@@ -564,7 +564,7 @@ export const ValuationAppealStudioDrawer: React.FC<ValuationAppealStudioDrawerPr
                   <div className="p-4 rounded-xl border border-state-success-border bg-state-success-bg">
                     <div className="text-[10px] uppercase font-bold text-state-success tracking-wider flex items-center justify-between">
                       <span>Potential Statutory Rates Relief</span>
-                      <span className="text-[9px] px-2 py-0.5 rounded-full bg-state-success-bg text-state-success font-bold">
+                      <span className="text-caption px-2 py-0.5 rounded-full bg-state-success-bg text-state-success font-bold">
                         Viability: {analysis.appealViability}
                       </span>
                     </div>
@@ -698,7 +698,7 @@ export const ValuationAppealStudioDrawer: React.FC<ValuationAppealStudioDrawerPr
                             <div className="flex-1 text-xs">
                               <div className="font-semibold text-fg-primary flex items-center justify-between">
                                 <span>{ground.label}</span>
-                                <span className="text-[9px] px-1.5 py-0.2 rounded bg-muted font-mono">
+                                <span className="text-caption px-1.5 py-0.2 rounded bg-muted font-mono">
                                   {ground.strength}
                                 </span>
                               </div>
@@ -900,7 +900,7 @@ export const ValuationAppealStudioDrawer: React.FC<ValuationAppealStudioDrawerPr
 
                       <Button
                         variant="default"
-                        className="w-full flex items-center justify-center gap-2"
+                        className="w-full flex items-center justify-center gap-2 bg-state-success-solid hover:bg-state-success-solid/90 text-state-success-on-solid"
                         onClick={handleDownloadPdf}
                       >
                         <Download className="w-4 h-4" />

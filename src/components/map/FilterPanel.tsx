@@ -38,6 +38,9 @@
  *     immediately drive live MapLibre layer filters and Zoom to Fit Results.
  *
  * CHANGE NOTES:
+ *   - 2026-12-27: Defaulted watchlistsHook and mapFiltersHook props, merged
+ *     filters.zoning with filters.zonings, and persisted areaMin/areaMax on
+ *     watchlist save.
  *   - 2026-12-24: Fixed handleSaveWatchlistConfirm to save all selected locations
  *     (municipalities), propertyTypes, allotmentAreas, and zonings into matching
  *     WatchlistFilters fields with alertsEnabled: true; surfaced active suburb and
@@ -160,9 +163,10 @@ export const FilterPanel: React.FC<FilterPanelProps> = ({
   onClose,
   className,
   onZoomToFit,
-  watchlistsHook,
+  watchlistsHook = useWatchlists,
+  mapFiltersHook = useMapFilters,
 }) => {
-  const { filters, setFilters, clearFilters, activeCount } = useMapFilters();
+  const { filters, setFilters, clearFilters, activeCount } = mapFiltersHook();
 
   const {
     availableMunicipalities,
@@ -239,13 +243,26 @@ export const FilterPanel: React.FC<FilterPanelProps> = ({
     item: string,
     key: 'locations' | 'propertyTypes' | 'features' | 'allotmentAreas' | 'zonings' | 'zoning'
   ) => {
-    const newArr = arr.includes(item) ? arr.filter(i => i !== item) : arr.concat([item]);
+    const isRemoving = arr.includes(item);
+    const newArr = isRemoving ? arr.filter(i => i !== item) : arr.concat([item]);
     if (key === 'locations') setFilters({ locations: newArr });
-    else if (key === 'zoning') setFilters({ zoning: newArr });
+    else if (key === 'zoning') {
+      setFilters(
+        isRemoving
+          ? { zoning: newArr, zonings: filters.zonings.filter((z) => z !== item) }
+          : { zoning: newArr },
+      );
+    }
     else if (key === 'propertyTypes') setFilters({ propertyTypes: newArr });
     else if (key === 'features') setFilters({ features: newArr });
     else if (key === 'allotmentAreas') setFilters({ allotmentAreas: newArr });
-    else if (key === 'zonings') setFilters({ zonings: newArr });
+    else if (key === 'zonings') {
+      setFilters(
+        isRemoving
+          ? { zonings: newArr, zoning: filters.zoning.filter((z) => z !== item) }
+          : { zonings: newArr },
+      );
+    }
   };
 
   const handleSaveWatchlist = () => {
@@ -270,14 +287,27 @@ export const FilterPanel: React.FC<FilterPanelProps> = ({
         watchlistFilters.allotmentAreas = [...filters.allotmentAreas];
         watchlistFilters.allotmentArea = filters.allotmentAreas[0];
       }
-      if (filters.zonings.length > 0) {
-        watchlistFilters.zonings = [...filters.zonings];
-        watchlistFilters.zoning = filters.zonings[0];
+      const mergedZonings = Array.from(
+        new Set(
+          [...filters.zonings, ...filters.zoning]
+            .map((z) => z.trim())
+            .filter(Boolean),
+        ),
+      );
+      if (mergedZonings.length > 0) {
+        watchlistFilters.zonings = mergedZonings;
+        watchlistFilters.zoning = mergedZonings[0];
       }
-      if (filters.priceMin !== null && !Number.isNaN(filters.priceMin)) {
+      if (filters.areaMin !== null && Number.isFinite(filters.areaMin) && filters.areaMin >= 0) {
+        watchlistFilters.areaMin = filters.areaMin;
+      }
+      if (filters.areaMax !== null && Number.isFinite(filters.areaMax) && filters.areaMax >= 0) {
+        watchlistFilters.areaMax = filters.areaMax;
+      }
+      if (filters.priceMin !== null && Number.isFinite(filters.priceMin) && filters.priceMin >= 0) {
         watchlistFilters.minPrice = filters.priceMin;
       }
-      if (filters.priceMax !== null && !Number.isNaN(filters.priceMax)) {
+      if (filters.priceMax !== null && Number.isFinite(filters.priceMax) && filters.priceMax >= 0) {
         watchlistFilters.maxPrice = filters.priceMax;
       }
 
@@ -691,7 +721,7 @@ export const FilterPanel: React.FC<FilterPanelProps> = ({
           </DialogHeader>
           <form onSubmit={handleSaveWatchlistConfirm} className="space-y-4 text-xs">
             <div className="space-y-1">
-              <label className="text-surface-500 uppercase tracking-widest text-[9px] font-mono font-bold block">
+              <label className="text-surface-500 uppercase tracking-widest text-caption font-mono font-bold block">
                 Watchlist Name
               </label>
               <Input

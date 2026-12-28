@@ -350,7 +350,7 @@ export const UserAuthSqlMismatchPanel: React.FC<UserAuthSqlMismatchPanelProps> =
           <div className="flex items-center gap-2 pt-1">
             <button
               onClick={handleFixMismatches}
-              className="inline-flex items-center gap-1.5 px-3 py-1 bg-state-warning-bg border border-state-warning-border hover:bg-state-warning/20 text-state-warning text-xs font-bold rounded cursor-pointer transition-colors"
+              className="inline-flex items-center gap-1.5 px-3 py-1 bg-state-warning-solid hover:opacity-90 text-state-warning-on-solid text-xs font-bold rounded cursor-pointer transition-opacity"
             >
               <Wrench className="w-3.5 h-3.5" />
               <span>Auto-Fix 'usr-3' Mapping Now</span>
@@ -405,7 +405,7 @@ export const UserAuthSqlMismatchPanel: React.FC<UserAuthSqlMismatchPanelProps> =
                     <tr key={item.id} className="hover:bg-muted/30 transition-colors">
                       <td className="py-3 px-3">
                         <div className="flex flex-col gap-1">
-                          <span className={`px-2 py-0.5 rounded font-mono text-[9px] font-bold uppercase inline-block w-max border ${
+                          <span className={`px-2 py-0.5 rounded font-mono text-caption font-bold uppercase inline-block w-max border ${
                             item.severity === 'CRITICAL' 
                               ? 'bg-state-error/10 text-state-error border-state-error/25'
                               : item.severity === 'HIGH'

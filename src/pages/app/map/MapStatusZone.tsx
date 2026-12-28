@@ -40,6 +40,8 @@
  *   Output: Camera resets, style toggles, layer attribution removals
  *
  * CHANGE NOTES:
+ *   - 2026-12-27: Forward `isDarkSurface` to OverviewMiniMap so dark basemaps
+ *     and dark-intelligence map themes both select dark overview tiles.
  *    - 2026-11-29 (unslop pass 8): bearing caption moved to sentence case with normal
  *     tracking at 11px (L10). Top-left, mini-map and control-stack wrappers
  *     transition left / right rather than transition-all (L17). The Google Live
@@ -72,6 +74,7 @@ import { OverviewMiniMap } from "@/components/map/OverviewMiniMap";
 import { useOverlayRegistry } from "@/store/overlayRegistryStore";
 import { useOptionalMapWorkspace } from "./MapWorkspaceContext";
 import type { UnifiedBaseStyle, HeatmapMode } from "@/types/spatial";
+import type { Viewpoint } from "./capeTownViewpoints";
 
 export interface MapStatusZoneProps {
   viewState: {
@@ -103,6 +106,7 @@ export interface MapStatusZoneProps {
   onUpdateInjectedLayerOpacity: (id: string, opacity: number) => void;
   viewportBBox: [number, number, number, number] | null;
   mapTheme: string;
+  isDarkSurface?: boolean;
   getMapStyle: (theme: string) => any;
   handleMiniMapClick: (lng: number, lat: number) => void;
   isMapReady: boolean;
@@ -112,6 +116,10 @@ export interface MapStatusZoneProps {
   isTableDrawerOpen?: boolean;
   /** Zoom to the browser's reported location. */
   onLocateUser?: () => void;
+  /** Fly to a curated 3D landmark viewpoint. */
+  onSelectViewpoint?: (viewpoint: Viewpoint) => void;
+  /** Currently active 3D landmark viewpoint name or id. */
+  activeViewpoint?: string | null;
 }
 
 export const MapStatusZone: React.FC<MapStatusZoneProps> = ({
@@ -138,6 +146,7 @@ export const MapStatusZone: React.FC<MapStatusZoneProps> = ({
   onUpdateInjectedLayerOpacity,
   viewportBBox,
   mapTheme,
+  isDarkSurface,
   getMapStyle,
   handleMiniMapClick,
   isMapReady,
@@ -145,6 +154,8 @@ export const MapStatusZone: React.FC<MapStatusZoneProps> = ({
   showGeoprocessing = false,
   isTableDrawerOpen = false,
   onLocateUser,
+  onSelectViewpoint,
+  activeViewpoint = null,
 }) => {
   const isMobileSheetOpen = useOverlayRegistry((s) => s.isMobileSheetOpen);
   const workspace = useOptionalMapWorkspace();
@@ -158,13 +169,13 @@ export const MapStatusZone: React.FC<MapStatusZoneProps> = ({
   return (
     <div
       data-zone="map-status"
-      className="absolute inset-0 pointer-events-none isolate z-[var(--z-controls,20)]"
+      className="absolute inset-0 pointer-events-none"
     >
       {/* Top-Left Orientation Telemetry & Traffic Container (Slice 1: MapCompass retired;
           reset-north lives in UnifiedMapControlStack — this is read-only telemetry) */}
       <div
         className={cn(
-          "absolute top-[calc(var(--hud-top-inset)+8.5rem)] sm:top-[calc(var(--hud-top-inset)+4.5rem)] flex flex-col items-start gap-2 pointer-events-auto max-w-[calc(100vw-5.5rem)] sm:max-w-[232px] transition-[left,top] duration-300",
+          "absolute top-[calc(var(--hud-top-inset)+8.5rem)] sm:top-[calc(var(--hud-top-inset)+4.5rem)] z-controls flex flex-col items-start gap-2 pointer-events-auto max-w-[calc(100vw-5.5rem)] sm:max-w-[232px] transition-[left,top] duration-300",
           "left-[var(--hud-side-inset)]",
         )}
       >
@@ -257,7 +268,7 @@ export const MapStatusZone: React.FC<MapStatusZoneProps> = ({
 
       {/* Collapsible Active Layers Map Legend (Bottom-Left; collapsed/hidden on mobile <768px) */}
       {!showGeoprocessing && (
-        <div className="hidden md:block absolute bottom-[calc(var(--hud-bottom-inset)+6rem)] left-[var(--hud-side-inset)] pointer-events-auto max-w-[calc(100vw-1rem)]">
+        <div className="hidden md:block absolute bottom-[calc(var(--hud-bottom-inset)+6rem)] left-[var(--hud-side-inset)] z-controls pointer-events-auto max-w-[calc(100vw-1rem)]">
           <Suspense fallback={null}>
             <MapLegend activeLayers={activeLayers} />
           </Suspense>
@@ -287,6 +298,7 @@ export const MapStatusZone: React.FC<MapStatusZoneProps> = ({
                 mainViewState={viewState}
                 viewportBBox={viewportBBox}
                 mapTheme={mapTheme}
+                isDarkSurface={isDarkSurface ?? (mapTheme === 'dark-intelligence' || currentBaseMap === 'dark')}
                 getMapStyle={getMapStyle}
                 onMiniMapClick={handleMiniMapClick}
               />
@@ -309,6 +321,8 @@ export const MapStatusZone: React.FC<MapStatusZoneProps> = ({
             onZoomIn={() => mapRef.current?.zoomIn()}
             onZoomOut={() => mapRef.current?.zoomOut()}
             onLocate={onLocateUser}
+            onSelectViewpoint={onSelectViewpoint}
+            activeViewpoint={activeViewpoint}
             currentBaseMap={currentBaseMap}
             onSelectBaseMap={onSelectBaseMap}
             activeHeatmap={activeHeatmap}
@@ -341,7 +355,7 @@ export const MapStatusZone: React.FC<MapStatusZoneProps> = ({
           aria-pressed={isTimeSeriesActive}
           aria-label={isTimeSeriesActive ? 'Yr — Close time-series slider' : 'Yr — Open spatial time-series slider'}
           title={isTimeSeriesActive ? 'Hide timeline' : 'Spatial timeline'}
-          className="hidden md:flex pointer-events-auto min-h-[44px] min-w-[44px] items-center justify-center rounded-xl border border-border-default/70 bg-elevated/85 text-fg-secondary shadow-xl backdrop-blur-md transition-colors hover:bg-muted hover:text-fg-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring cursor-pointer"
+          className="hidden md:flex relative z-controls pointer-events-auto min-h-[44px] min-w-[44px] items-center justify-center rounded-xl border border-border-default/70 bg-elevated/85 text-fg-secondary shadow-xl backdrop-blur-md transition-colors hover:bg-muted hover:text-fg-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring cursor-pointer"
         >
           <span className="text-xs font-mono tabular-nums font-bold" aria-hidden="true" title="Historical Aerial Imagery Year">Yr</span>
         </button>
