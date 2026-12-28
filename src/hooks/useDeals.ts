@@ -24,11 +24,11 @@
  *   - DealStage, DealRecord (canonical, re-exported from domain.ts)
  *   - UpdateDealOptions
  *   - useDeals()
- *   - fetchDeals / createDeal / updateDeal / updateDealStage / archiveDeal / restoreDeal / deleteDeal / retryPendingSync
+ *   - fetchDeals / createDeal / updateDeal / updateDealStage / updateDealStagesBatch / archiveDeal / restoreDeal / deleteDeal / retryPendingSync
  *
  * DEPENDENCIES:
  *   - firebase/firestore (collection, query, where, doc, onSnapshot)
- *   - @/lib/safeFirestore (setDoc, updateDoc, getDoc, getDocs, deleteDoc)
+ *   - @/lib/safeFirestore (setDoc, updateDoc, getDoc, getDocs, deleteDoc, commitBatchOperations)
  *   - @/lib/firebase (db)
  *   - @/contexts/AuthContext, @/contexts/WorkspaceContext
  *   - @/types/domain (DealRecord, DealStage, normalizeDealStage)
@@ -56,7 +56,15 @@
  */
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { collection, query, where, doc, onSnapshot } from 'firebase/firestore';
-import { setDoc, updateDoc, getDoc, getDocs, deleteDoc } from '@/lib/safeFirestore';
+import {
+  setDoc,
+  updateDoc,
+  getDoc,
+  getDocs,
+  deleteDoc,
+  commitBatchOperations,
+  type BatchWriteOperation,
+} from '@/lib/safeFirestore';
 import { db } from '@/lib/firebase';
 import { useAuth } from '@/contexts/AuthContext';
 import { useWorkspace } from '@/contexts/WorkspaceContext';
@@ -68,23 +76,30 @@ import {
   enqueuePendingDealCreate,
   enqueuePendingDealUpdate,
   enqueuePendingStageUpdate,
+  enqueuePendingStageUpdatesBatch,
   formatDealErrorMessage,
   mergeDealsWithPendingQueue,
   PENDING_DEALS_UPDATED_EVENT,
   readPendingDealQueue,
   removePendingDealOperation,
+  removePendingDealOperations,
   replayPendingDealQueue,
   writePendingDealQueue,
   type DealMutationResult,
+  type DealMutationStatus,
   type PendingDealOperation,
   type RetryPendingSyncResult,
 } from '@/lib/dealSyncQueue';
 
 const SESSION_STORAGE_KEY = 'capewise_session_deals';
 
-function getSessionDeals(): DealRecord[] {
+function getSessionDeals(
+  storage?: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'> | null,
+): DealRecord[] {
   try {
-    const raw = sessionStorage.getItem(SESSION_STORAGE_KEY);
+    const target = storage !== undefined ? storage : sessionStorage;
+    if (!target) return [];
+    const raw = target.getItem(SESSION_STORAGE_KEY);
     if (!raw) return [];
     const parsed = JSON.parse(raw);
     return Array.isArray(parsed) ? parsed : [];
@@ -93,9 +108,14 @@ function getSessionDeals(): DealRecord[] {
   }
 }
 
-function saveSessionDeals(deals: DealRecord[]): boolean {
+function saveSessionDeals(
+  deals: DealRecord[],
+  storage?: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'> | null,
+): boolean {
   try {
-    sessionStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(deals));
+    const target = storage !== undefined ? storage : sessionStorage;
+    if (!target) return false;
+    target.setItem(SESSION_STORAGE_KEY, JSON.stringify(deals));
     return true;
   } catch {
     return false;
@@ -142,6 +162,32 @@ export interface UpdateDealOptions {
   forceOverwrite?: boolean;
 }
 
+export interface DealStageUpdateInput {
+  id: string;
+  stage: DealStage | string;
+}
+
+export interface DealBatchMutationResult {
+  status: DealMutationStatus;
+  dealIds: string[];
+  persistedCount: number;
+  stagedCount: number;
+  failedCount: number;
+  error?: string;
+}
+
+export interface UseDealsDeps {
+  setDoc?: typeof setDoc;
+  updateDoc?: typeof updateDoc;
+  getDoc?: typeof getDoc;
+  getDocs?: typeof getDocs;
+  deleteDoc?: typeof deleteDoc;
+  onSnapshot?: typeof onSnapshot;
+  commitBatchOperations?: typeof commitBatchOperations;
+  storage?: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'> | null;
+  sessionStorage?: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'> | null;
+}
+
 export class DealMutationError extends Error {
   public readonly operation: DealMutationOperation;
   public readonly cause?: unknown;
@@ -154,7 +200,7 @@ export class DealMutationError extends Error {
   }
 }
 
-export function useDeals() {
+export function useDeals(deps?: UseDealsDeps) {
   const { user, claims } = useAuth();
   const { activeProject } = useWorkspace();
   const [allDeals, setAllDeals] = useState<DealRecord[]>([]);
@@ -163,6 +209,8 @@ export function useDeals() {
   const [pendingSyncItems, setPendingSyncItems] = useState<PendingDealOperation[]>([]);
   const [isSyncingPending, setIsSyncingPending] = useState(false);
   const isSyncingRef = useRef(false);
+  const depsRef = useRef(deps);
+  depsRef.current = deps;
 
   /**
    * Real organization tenantId (null for solo users whose tenantId is unset or equals their own uid).
@@ -218,14 +266,15 @@ export function useDeals() {
 
   const applyFirestoreList = useCallback(
     (firestoreList: DealRecord[], uid: string, tenantScope: string) => {
-      const queued = readPendingDealQueue(uid, tenantScope);
+      const queueStorage = depsRef.current?.storage;
+      const queued = readPendingDealQueue(uid, tenantScope, queueStorage);
       const { mergedDeals, remainingPending, prunedCount } = mergeDealsWithPendingQueue(
         firestoreList,
         queued,
       );
 
       if (prunedCount > 0) {
-        writePendingDealQueue(uid, tenantScope, remainingPending);
+        writePendingDealQueue(uid, tenantScope, remainingPending, queueStorage);
         notifyPendingDealsUpdated(uid, tenantScope);
       }
       setPendingSyncItems(remainingPending);
@@ -242,7 +291,7 @@ export function useDeals() {
     }
 
     const syncFromStorage = () => {
-      setPendingSyncItems(readPendingDealQueue(user.uid, effectiveTenantId));
+      setPendingSyncItems(readPendingDealQueue(user.uid, effectiveTenantId, depsRef.current?.storage));
     };
 
     syncFromStorage();
@@ -267,7 +316,7 @@ export function useDeals() {
     setError(null);
 
     if (!user?.uid) {
-      const localList = getSessionDeals().map((d) => ({
+      const localList = getSessionDeals(depsRef.current?.sessionStorage).map((d) => ({
         ...d,
         stage: normalizeDealStage(String(d.stage)),
       }));
@@ -288,7 +337,47 @@ export function useDeals() {
     const activeTenantScope = effectiveTenantId;
     setIsLoading(true);
 
-    const unsubscribe = onSnapshot(
+    // When a test harness injects a mocked `getDocs` without an `onSnapshot` mock,
+    // load the initial snapshot via the injected `getDocs` once on mount.
+    if (depsRef.current?.getDocs && !depsRef.current?.onSnapshot) {
+      const injectedGetDocs = depsRef.current.getDocs;
+      void (async () => {
+        try {
+          const snap = await injectedGetDocs(q);
+          if (!isActive) return;
+          const firestoreList = snap.docs.map((d) =>
+            normalizeDealDoc(d.id, d.data() as Record<string, unknown>),
+          );
+          applyFirestoreList(firestoreList, activeUid, activeTenantScope);
+          setError(null);
+        } catch (err: unknown) {
+          if (!isActive) return;
+          const message =
+            err instanceof Error && err.message
+              ? err.message
+              : 'Failed to load deals. Please check your connection and retry.';
+          console.warn('Error loading deals:', err);
+          setError(message);
+
+          const queued = readPendingDealQueue(activeUid, activeTenantScope, depsRef.current?.storage);
+          setPendingSyncItems(queued);
+          const pendingCreatedDeals = queued
+            .filter((item): item is Extract<PendingDealOperation, { type: 'create' }> => item.type === 'create')
+            .map((item) => item.deal);
+          setAllDeals((prev) => (prev.length > 0 ? prev : pendingCreatedDeals));
+        } finally {
+          if (isActive) {
+            setIsLoading(false);
+          }
+        }
+      })();
+      return () => {
+        isActive = false;
+      };
+    }
+
+    const onSnapshotFn = depsRef.current?.onSnapshot ?? onSnapshot;
+    const unsubscribe = onSnapshotFn(
       q,
       (snap) => {
         if (!isActive) return;
@@ -308,7 +397,7 @@ export function useDeals() {
         console.warn('Error in deals onSnapshot listener:', err);
         setError(message);
 
-        const queued = readPendingDealQueue(activeUid, activeTenantScope);
+        const queued = readPendingDealQueue(activeUid, activeTenantScope, depsRef.current?.storage);
         setPendingSyncItems(queued);
         const pendingCreatedDeals = queued
           .filter((item): item is Extract<PendingDealOperation, { type: 'create' }> => item.type === 'create')
@@ -332,7 +421,8 @@ export function useDeals() {
       if (user?.uid) {
         const q = buildDealsQuery();
         if (!q) return;
-        const snap = await getDocs(q);
+        const getDocsFn = depsRef.current?.getDocs ?? getDocs;
+        const snap = await getDocsFn(q);
         const firestoreList = snap.docs.map((d) =>
           normalizeDealDoc(d.id, d.data() as Record<string, unknown>),
         );
@@ -340,7 +430,7 @@ export function useDeals() {
         return;
       }
 
-      const localList = getSessionDeals().map((d) => ({
+      const localList = getSessionDeals(depsRef.current?.sessionStorage).map((d) => ({
         ...d,
         stage: normalizeDealStage(String(d.stage)),
       }));
@@ -355,7 +445,7 @@ export function useDeals() {
       setError(message);
 
       if (user?.uid) {
-        const queued = readPendingDealQueue(user.uid, effectiveTenantId);
+        const queued = readPendingDealQueue(user.uid, effectiveTenantId, depsRef.current?.storage);
         setPendingSyncItems(queued);
         const pendingCreatedDeals = queued
           .filter((item): item is Extract<PendingDealOperation, { type: 'create' }> => item.type === 'create')
@@ -393,14 +483,16 @@ export function useDeals() {
     } as DealRecord;
 
     if (user?.uid) {
+      const setDocFn = depsRef.current?.setDoc ?? setDoc;
+      const queueStorage = depsRef.current?.storage;
       try {
-        await setDoc(doc(db, 'deals', id), newDeal);
+        await setDocFn(doc(db, 'deals', id), newDeal);
       } catch (err: unknown) {
         const message = formatDealErrorMessage(err, 'Failed to save deal.');
         const classification = classifyDealWriteError(err);
 
         if (classification === 'transient') {
-          const staged = enqueuePendingDealCreate(user.uid, effectiveTenantId, newDeal, message);
+          const staged = enqueuePendingDealCreate(user.uid, effectiveTenantId, newDeal, message, queueStorage);
           if (!staged.ok) {
             return {
               status: 'failed',
@@ -425,7 +517,7 @@ export function useDeals() {
         };
       }
 
-      const remaining = removePendingDealOperation(user.uid, effectiveTenantId, id);
+      const remaining = removePendingDealOperation(user.uid, effectiveTenantId, id, queueStorage);
       setPendingSyncItems(remaining);
       notifyPendingDealsUpdated(user.uid, effectiveTenantId);
       setAllDeals((prev) => [newDeal, ...prev.filter((d) => d.id !== id)]);
@@ -433,8 +525,11 @@ export function useDeals() {
     }
 
     // Guest / unauthenticated offline session persistence
-    const currentSession = getSessionDeals();
-    const saved = saveSessionDeals([newDeal, ...currentSession.filter((d) => d.id !== id)]);
+    const currentSession = getSessionDeals(depsRef.current?.sessionStorage);
+    const saved = saveSessionDeals(
+      [newDeal, ...currentSession.filter((d) => d.id !== id)],
+      depsRef.current?.sessionStorage,
+    );
     if (!saved) {
       return {
         status: 'failed',
@@ -442,7 +537,7 @@ export function useDeals() {
         error: 'Unable to save deal in browser session storage (storage quota exceeded or unavailable).',
       };
     }
-    setAllDeals([newDeal, ...currentSession.filter((d) => d.id !== id)]);
+    setAllDeals((prev) => [newDeal, ...prev.filter((d) => d.id !== id)]);
     return { status: 'staged_locally', dealId: id };
   }, [user?.uid, effectiveTenantId]);
 
@@ -564,7 +659,11 @@ export function useDeals() {
     const now = new Date().toISOString();
 
     if (user?.uid) {
-      const queued = readPendingDealQueue(user.uid, effectiveTenantId);
+      const queueStorage = depsRef.current?.storage;
+      const setDocFn = depsRef.current?.setDoc ?? setDoc;
+      const updateDocFn = depsRef.current?.updateDoc ?? updateDoc;
+      const getDocFn = depsRef.current?.getDoc ?? getDoc;
+      const queued = readPendingDealQueue(user.uid, effectiveTenantId, queueStorage);
       const pendingCreate = queued.find(
         (item): item is Extract<PendingDealOperation, { type: 'create' }> =>
           item.dealId === id && item.type === 'create',
@@ -577,7 +676,7 @@ export function useDeals() {
           updatedAt: now,
         };
         try {
-          await setDoc(doc(db, 'deals', id), updatedDraft);
+          await setDocFn(doc(db, 'deals', id), updatedDraft);
         } catch (err: unknown) {
           const message = formatDealErrorMessage(err, 'Failed to sync staged deal update.');
           const classification = classifyDealWriteError(err);
@@ -588,7 +687,7 @@ export function useDeals() {
               id,
               normalizedUpdates,
               now,
-              { expectedUpdatedAt: options?.expectedUpdatedAt, lastError: message },
+              { expectedUpdatedAt: options?.expectedUpdatedAt, lastError: message, storage: queueStorage },
             );
             if (!staged.ok) {
               return { status: 'failed', dealId: id, error: staged.error };
@@ -601,7 +700,7 @@ export function useDeals() {
           return { status: 'failed', dealId: id, error: message };
         }
 
-        const remaining = removePendingDealOperation(user.uid, effectiveTenantId, id);
+        const remaining = removePendingDealOperation(user.uid, effectiveTenantId, id, queueStorage);
         setPendingSyncItems(remaining);
         notifyPendingDealsUpdated(user.uid, effectiveTenantId);
         setAllDeals((prev) => prev.map((d) => (d.id === id ? { ...d, ...normalizedUpdates, updatedAt: now } : d)));
@@ -611,7 +710,7 @@ export function useDeals() {
       // Optimistic concurrency check on updatedAt
       if (options?.expectedUpdatedAt && !options.forceOverwrite) {
         try {
-          const latestSnap = await getDoc(doc(db, 'deals', id));
+          const latestSnap = await getDocFn(doc(db, 'deals', id));
           if (latestSnap.exists()) {
             const remoteDeal = normalizeDealDoc(
               latestSnap.id,
@@ -639,7 +738,7 @@ export function useDeals() {
               id,
               normalizedUpdates,
               now,
-              { expectedUpdatedAt: options.expectedUpdatedAt, lastError: message },
+              { expectedUpdatedAt: options.expectedUpdatedAt, lastError: message, storage: queueStorage },
             );
             if (!staged.ok) {
               return { status: 'failed', dealId: id, error: staged.error };
@@ -654,7 +753,7 @@ export function useDeals() {
       }
 
       try {
-        await updateDoc(doc(db, 'deals', id), { ...normalizedUpdates, updatedAt: now });
+        await updateDocFn(doc(db, 'deals', id), { ...normalizedUpdates, updatedAt: now });
       } catch (err: unknown) {
         const message = formatDealErrorMessage(err, 'Failed to update deal.');
         const classification = classifyDealWriteError(err);
@@ -665,7 +764,7 @@ export function useDeals() {
             id,
             normalizedUpdates,
             now,
-            { expectedUpdatedAt: options?.expectedUpdatedAt, lastError: message },
+            { expectedUpdatedAt: options?.expectedUpdatedAt, lastError: message, storage: queueStorage },
           );
           if (!staged.ok) {
             return { status: 'failed', dealId: id, error: staged.error };
@@ -678,18 +777,18 @@ export function useDeals() {
         return { status: 'failed', dealId: id, error: message };
       }
 
-      const remaining = removePendingDealOperation(user.uid, effectiveTenantId, id);
+      const remaining = removePendingDealOperation(user.uid, effectiveTenantId, id, queueStorage);
       setPendingSyncItems(remaining);
       notifyPendingDealsUpdated(user.uid, effectiveTenantId);
       setAllDeals((prev) => prev.map((d) => (d.id === id ? { ...d, ...normalizedUpdates, updatedAt: now } : d)));
       return { status: 'persisted', dealId: id };
     }
 
-    const currentSession = getSessionDeals();
+    const currentSession = getSessionDeals(depsRef.current?.sessionStorage);
     const existingIndex = currentSession.findIndex((d) => d.id === id);
     if (existingIndex >= 0) {
       currentSession[existingIndex] = { ...currentSession[existingIndex], ...normalizedUpdates, updatedAt: now };
-      if (!saveSessionDeals(currentSession)) {
+      if (!saveSessionDeals(currentSession, depsRef.current?.sessionStorage)) {
         return {
           status: 'failed',
           dealId: id,
@@ -867,6 +966,191 @@ export function useDeals() {
     return { status: 'staged_locally', dealId: id };
   }, [user?.uid, effectiveTenantId]);
 
+  const updateDealStagesBatch = useCallback(async (
+    updates: ReadonlyArray<DealStageUpdateInput>,
+  ): Promise<DealBatchMutationResult> => {
+    if (updates.length === 0) {
+      return {
+        status: 'persisted',
+        dealIds: [],
+        persistedCount: 0,
+        stagedCount: 0,
+        failedCount: 0,
+      };
+    }
+
+    const normalizedById = new Map<string, DealStage>();
+    for (const entry of updates) {
+      if (!entry.id) continue;
+      normalizedById.set(entry.id, normalizeDealStage(String(entry.stage)));
+    }
+
+    const targetIds = Array.from(normalizedById.keys());
+    if (targetIds.length === 0) {
+      return {
+        status: 'persisted',
+        dealIds: [],
+        persistedCount: 0,
+        stagedCount: 0,
+        failedCount: 0,
+      };
+    }
+
+    const now = new Date().toISOString();
+
+    if (user?.uid) {
+      const queueStorage = depsRef.current?.storage;
+      const commitBatchFn = depsRef.current?.commitBatchOperations ?? commitBatchOperations;
+      const queued = readPendingDealQueue(user.uid, effectiveTenantId, queueStorage);
+      const pendingCreateById = new Map<string, Extract<PendingDealOperation, { type: 'create' }>>();
+      for (const item of queued) {
+        if (item.type === 'create') {
+          pendingCreateById.set(item.dealId, item);
+        }
+      }
+
+      const operations: BatchWriteOperation[] = targetIds.map((id) => {
+        const stage = normalizedById.get(id)!;
+        const pendingCreate = pendingCreateById.get(id);
+        if (pendingCreate) {
+          const updatedDraft: DealRecord = {
+            ...pendingCreate.deal,
+            stage,
+            updatedAt: now,
+          };
+          return {
+            type: 'set',
+            reference: doc(db, 'deals', id),
+            data: updatedDraft,
+          };
+        }
+        return {
+          type: 'update',
+          reference: doc(db, 'deals', id),
+          data: { stage, updatedAt: now },
+        };
+      });
+
+      try {
+        await commitBatchFn(db, operations);
+      } catch (err: unknown) {
+        const message = formatDealErrorMessage(err, 'Failed to update deal stages.');
+        const classification = classifyDealWriteError(err);
+
+        if (classification === 'transient') {
+          const staged = enqueuePendingStageUpdatesBatch(
+            user.uid,
+            effectiveTenantId,
+            targetIds.map((id) => ({ dealId: id, stage: normalizedById.get(id)! })),
+            now,
+            message,
+            queueStorage,
+            queued,
+          );
+          if (!staged.ok) {
+            return {
+              status: 'failed',
+              dealIds: targetIds,
+              persistedCount: 0,
+              stagedCount: 0,
+              failedCount: targetIds.length,
+              error: staged.error,
+            };
+          }
+          setPendingSyncItems(staged.items);
+          setAllDeals((prev) =>
+            prev.map((d) => {
+              const nextStage = normalizedById.get(d.id);
+              return nextStage ? { ...d, stage: nextStage, updatedAt: now } : d;
+            }),
+          );
+          notifyPendingDealsUpdated(user.uid, effectiveTenantId);
+          return {
+            status: 'staged_locally',
+            dealIds: targetIds,
+            persistedCount: 0,
+            stagedCount: targetIds.length,
+            failedCount: 0,
+            error: message,
+          };
+        }
+
+        return {
+          status: 'failed',
+          dealIds: targetIds,
+          persistedCount: 0,
+          stagedCount: 0,
+          failedCount: targetIds.length,
+          error: message,
+        };
+      }
+
+      const targetIdSet = new Set(targetIds);
+      const { items: remaining } = removePendingDealOperations(
+        user.uid,
+        effectiveTenantId,
+        targetIdSet,
+        queueStorage,
+        queued,
+      );
+      setPendingSyncItems(remaining);
+      notifyPendingDealsUpdated(user.uid, effectiveTenantId);
+      setAllDeals((prev) =>
+        prev.map((d) => {
+          const nextStage = normalizedById.get(d.id);
+          return nextStage ? { ...d, stage: nextStage, updatedAt: now } : d;
+        }),
+      );
+      return {
+        status: 'persisted',
+        dealIds: targetIds,
+        persistedCount: targetIds.length,
+        stagedCount: 0,
+        failedCount: 0,
+      };
+    }
+
+    // Guest / unauthenticated session persistence: single read, Map update, single write, single state update
+    const guestStorage = depsRef.current?.sessionStorage;
+    const currentSession = getSessionDeals(guestStorage);
+    const sessionById = new Map<string, DealRecord>();
+    for (const d of currentSession) {
+      sessionById.set(d.id, d);
+    }
+    let sessionChanged = false;
+    for (const [id, nextStage] of normalizedById.entries()) {
+      const existing = sessionById.get(id);
+      if (existing) {
+        sessionById.set(id, { ...existing, stage: nextStage, updatedAt: now });
+        sessionChanged = true;
+      }
+    }
+    if (sessionChanged && !saveSessionDeals(Array.from(sessionById.values()), guestStorage)) {
+      return {
+        status: 'failed',
+        dealIds: targetIds,
+        persistedCount: 0,
+        stagedCount: 0,
+        failedCount: targetIds.length,
+        error: 'Unable to save stage updates in browser session storage.',
+      };
+    }
+
+    setAllDeals((prev) =>
+      prev.map((d) => {
+        const nextStage = normalizedById.get(d.id);
+        return nextStage ? { ...d, stage: nextStage, updatedAt: now } : d;
+      }),
+    );
+    return {
+      status: 'staged_locally',
+      dealIds: targetIds,
+      persistedCount: 0,
+      stagedCount: targetIds.length,
+      failedCount: 0,
+    };
+  }, [user?.uid, effectiveTenantId]);
+
   const retryPendingSync = useCallback(async (targetDealId?: string): Promise<RetryPendingSyncResult> => {
     if (!user?.uid) {
       return { syncedCount: 0, failedCount: 0, remainingCount: 0, errors: [] };
@@ -928,6 +1212,7 @@ export function useDeals() {
     fetchDeals,
     createDeal,
     updateDealStage,
+    updateDealStagesBatch,
     retryPendingSync,
     updateDeal,
     archiveDeal,

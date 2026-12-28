@@ -20,7 +20,8 @@
  *   - DealMutationStatus, DealMutationResult, PendingDealOperation, RetryPendingSyncResult
  *   - classifyDealWriteError
  *   - getPendingDealsStorageKey, readPendingDealQueue, writePendingDealQueue
- *   - enqueuePendingDealCreate, enqueuePendingStageUpdate, removePendingDealOperation
+ *   - enqueuePendingDealCreate, enqueuePendingStageUpdate, enqueuePendingStageUpdatesBatch
+ *   - removePendingDealOperation, removePendingDealOperations
  *   - mergeDealsWithPendingQueue, replayPendingDealQueue
  *
  * DEPENDENCIES:
@@ -647,6 +648,93 @@ export function enqueuePendingDealArchive(
   return { ok: true, items: next };
 }
 
+export interface PendingStageUpdateEntry {
+  dealId: string;
+  stage: DealStage;
+}
+
+export function enqueuePendingStageUpdatesBatch(
+  ownerUid: string,
+  tenantId: string,
+  updates: ReadonlyArray<PendingStageUpdateEntry>,
+  updatedAt: string,
+  lastError?: string,
+  storage?: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'> | null,
+  preloadedQueue?: PendingDealOperation[],
+): EnqueuePendingResult {
+  const current = preloadedQueue ? [...preloadedQueue] : readPendingDealQueue(ownerUid, tenantId, storage);
+  if (updates.length === 0) {
+    return { ok: true, items: current };
+  }
+
+  const normalizedById = new Map<string, DealStage>();
+  for (const entry of updates) {
+    if (!entry.dealId) continue;
+    normalizedById.set(entry.dealId, normalizeDealStage(String(entry.stage)));
+  }
+
+  if (normalizedById.size === 0) {
+    return { ok: true, items: current };
+  }
+
+  const handledIds = new Set<string>();
+  const next: PendingDealOperation[] = [];
+
+  for (const item of current) {
+    const nextStage = normalizedById.get(item.dealId);
+    if (!nextStage) {
+      next.push(item);
+      continue;
+    }
+
+    if (item.type === 'create') {
+      handledIds.add(item.dealId);
+      next.push({
+        ...item,
+        deal: {
+          ...item.deal,
+          stage: nextStage,
+          updatedAt,
+        },
+        ...(lastError ? { lastError } : {}),
+      });
+    } else if (item.type === 'update') {
+      handledIds.add(item.dealId);
+      next.push({
+        ...item,
+        updates: {
+          ...item.updates,
+          stage: nextStage,
+        },
+        updatedAt,
+        ...(lastError ? { lastError } : {}),
+      });
+    }
+    // Existing updateStage entries for affected deals are replaced below
+  }
+
+  const queuedAt = new Date().toISOString();
+  for (const [dealId, stage] of normalizedById.entries()) {
+    if (handledIds.has(dealId)) continue;
+    next.push({
+      type: 'updateStage',
+      dealId,
+      ownerUid,
+      tenantId,
+      stage,
+      updatedAt,
+      queuedAt,
+      ...(lastError ? { lastError } : {}),
+    });
+  }
+
+  const writeResult = writePendingDealQueue(ownerUid, tenantId, next, storage);
+  if (!writeResult.ok) {
+    return { ok: false, items: current, error: writeResult.error || 'Failed to write pending stage updates.' };
+  }
+  return { ok: true, items: next };
+}
+
 export function removePendingDealOperation(
   ownerUid: string,
   tenantId: string,
@@ -659,6 +747,26 @@ export function removePendingDealOperation(
     writePendingDealQueue(ownerUid, tenantId, next, storage);
   }
   return next;
+}
+
+export function removePendingDealOperations(
+  ownerUid: string,
+  tenantId: string,
+  dealIds: ReadonlySet<string> | ReadonlyArray<string>,
+  storage?: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'> | null,
+  preloadedQueue?: PendingDealOperation[],
+): { items: PendingDealOperation[]; changed: boolean } {
+  const current = preloadedQueue ? [...preloadedQueue] : readPendingDealQueue(ownerUid, tenantId, storage);
+  const idSet = dealIds instanceof Set ? dealIds : new Set(dealIds);
+  if (idSet.size === 0) {
+    return { items: current, changed: false };
+  }
+  const next = current.filter((item) => !idSet.has(item.dealId));
+  const changed = next.length !== current.length;
+  if (changed) {
+    writePendingDealQueue(ownerUid, tenantId, next, storage);
+  }
+  return { items: next, changed };
 }
 
 /**

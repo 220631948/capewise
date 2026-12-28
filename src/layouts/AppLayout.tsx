@@ -619,7 +619,7 @@ export const AppLayout = () => {
           <div
             ref={mainScrollContainerRef}
             data-scroll-padding-container="true"
-            className="flex-1 relative overflow-y-auto overflow-x-hidden select-none h-full flex flex-col scroll-pad-has-bottom-bar"
+            className="flex-1 relative overflow-y-auto overflow-x-hidden h-full flex flex-col scroll-pad-has-bottom-bar"
           >
             <RouteErrorBoundary
               shellName="app-layout"

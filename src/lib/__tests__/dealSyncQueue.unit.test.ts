@@ -46,9 +46,11 @@ import {
   enqueuePendingDealCreate,
   enqueuePendingDealUpdate,
   enqueuePendingStageUpdate,
+  enqueuePendingStageUpdatesBatch,
   getPendingDealsStorageKey,
   mergeDealsWithPendingQueue,
   readPendingDealQueue,
+  removePendingDealOperations,
   replayPendingDealQueue,
 } from '../dealSyncQueue';
 
@@ -340,4 +342,81 @@ test('enqueuePendingDealUpdate and enqueuePendingDealArchive preserve offline ed
   assert.equal(replayedArchives.length, 1);
   assert.equal(replayedArchives[0].dealId, 'deal-collab-2');
   assert.equal(replayedArchives[0].archivedAt, '2026-12-25T11:05:00.000Z');
+});
+
+test('enqueuePendingStageUpdatesBatch and removePendingDealOperations persist in a single storage write', () => {
+  let setCalls = 0;
+  let removeCalls = 0;
+  const baseStorage = createMemoryStorage();
+  const countingStorage: Storage = {
+    get length() {
+      return baseStorage.length;
+    },
+    clear: () => baseStorage.clear(),
+    getItem: (key) => baseStorage.getItem(key),
+    key: (index) => baseStorage.key(index),
+    removeItem: (key) => {
+      removeCalls += 1;
+      baseStorage.removeItem(key);
+    },
+    setItem: (key, value) => {
+      setCalls += 1;
+      baseStorage.setItem(key, value);
+    },
+  };
+
+  // Seed one pending create draft and one untouched deal
+  enqueuePendingDealCreate('user-a', 'tenant-1', makeDeal({ id: 'deal-create', stage: 'lead' }), 'offline', countingStorage);
+  enqueuePendingStageUpdate('user-a', 'tenant-1', 'deal-untouched', 'offer', '2026-12-27T08:00:00.000Z', 'offline', countingStorage);
+  setCalls = 0;
+  removeCalls = 0;
+
+  const staged = enqueuePendingStageUpdatesBatch(
+    'user-a',
+    'tenant-1',
+    [
+      { dealId: 'deal-create', stage: 'site_analysis' },
+      { dealId: 'deal-2', stage: 'due_diligence' },
+      { dealId: 'deal-3', stage: 'valuation' },
+    ],
+    '2026-12-27T12:00:00.000Z',
+    'offline',
+    countingStorage,
+  );
+
+  assert.equal(staged.ok, true);
+  assert.equal(setCalls, 1, 'bulk stage enqueue must perform 1 storage setItem call');
+  assert.equal(removeCalls, 0);
+
+  const afterEnqueue = readPendingDealQueue('user-a', 'tenant-1', countingStorage);
+  assert.equal(afterEnqueue.length, 4);
+  const createItem = afterEnqueue.find((i) => i.dealId === 'deal-create');
+  assert.equal(createItem?.type, 'create');
+  if (createItem?.type === 'create') {
+    assert.equal(createItem.deal.stage, 'site_analysis');
+  }
+
+  // Bulk removal of the 3 affected deals performs 1 storage write and preserves untouched deal
+  setCalls = 0;
+  removeCalls = 0;
+  const removed = removePendingDealOperations(
+    'user-a',
+    'tenant-1',
+    new Set(['deal-create', 'deal-2', 'deal-3']),
+    countingStorage,
+  );
+  assert.equal(removed.changed, true);
+  assert.equal(setCalls, 1, 'bulk removal must perform 1 storage write');
+  assert.deepEqual(
+    removed.items.map((i) => i.dealId),
+    ['deal-untouched'],
+  );
+
+  // Removing IDs not in queue performs 0 storage writes
+  setCalls = 0;
+  removeCalls = 0;
+  const noop = removePendingDealOperations('user-a', 'tenant-1', ['deal-missing'], countingStorage);
+  assert.equal(noop.changed, false);
+  assert.equal(setCalls, 0);
+  assert.equal(removeCalls, 0);
 });
