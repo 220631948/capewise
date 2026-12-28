@@ -12,6 +12,8 @@
  *   - Verify DialogContent supports size presets, top alignment, and hideCloseButton
  *   - Verify custom-rules/no-raw-fixed-overlay rejects hand-rolled fixed inset-0 overlays
  *     outside src/components/ui/ while allowing src/components/ui/ primitives
+ *   - Verify tw-animate-css is installed/imported and all 8 Radix overlay primitives use
+ *     semantic shadow-elevation-{1,2,3} tokens without raw shadow-md/lg/2xl regressions
  * ============================================================
  */
 import { describe, test, beforeEach, afterEach } from 'node:test';
@@ -87,6 +89,7 @@ describe('Shared Radix overlay primitives and z-index hierarchy', () => {
     const dialogEl = dom.window.document.body.querySelector('[role="dialog"]');
     assert.ok(dialogEl, 'Dialog must render role="dialog" in document.body portal');
     assert.ok(dialogEl.className.includes('z-dialog'), 'DialogContent must use z-dialog');
+    assert.ok(dialogEl.className.includes('shadow-elevation-3'), 'DialogContent must use shadow-elevation-3');
     assert.ok(dialogEl.className.includes('max-w-2xl'), 'DialogContent size="2xl" must apply max-w-2xl');
     assert.ok(dialogEl.className.includes('top-16'), 'DialogContent align="top" must anchor near top');
     assert.strictEqual(
@@ -117,6 +120,7 @@ describe('Shared Radix overlay primitives and z-index hierarchy', () => {
     const alertEl = dom.window.document.body.querySelector('[role="alertdialog"]');
     assert.ok(alertEl, 'AlertDialog must render role="alertdialog"');
     assert.ok(alertEl.className.includes('z-dialog'), 'AlertDialogContent must use z-dialog');
+    assert.ok(alertEl.className.includes('shadow-elevation-3'), 'AlertDialogContent must use shadow-elevation-3');
   });
 
   test('Drawer and Sheet render with z-drawer so dialogs stack above drawers', () => {
@@ -144,6 +148,7 @@ describe('Shared Radix overlay primitives and z-index hierarchy', () => {
     for (const el of dialogs) {
       assert.ok(el.className.includes('z-drawer'), 'Drawer and Sheet must use z-drawer (50)');
       assert.ok(!el.className.includes('z-dialog'), 'Drawer and Sheet must not use z-dialog');
+      assert.ok(el.className.includes('shadow-elevation-3'), 'Drawer and Sheet must use shadow-elevation-3');
     }
   });
 
@@ -203,6 +208,73 @@ describe('Shared Radix overlay primitives and z-index hierarchy', () => {
     ];
     for (const rel of legacyPaths) {
       assert.strictEqual(fs.existsSync(path.resolve(process.cwd(), rel)), false, `${rel} should be removed`);
+    }
+  });
+
+  test('tw-animate-css is installed, imported in src/index.css, and covered by reduced-motion rules', () => {
+    const pkg = JSON.parse(fs.readFileSync(path.resolve(process.cwd(), 'package.json'), 'utf8')) as {
+      dependencies?: Record<string, string>;
+      devDependencies?: Record<string, string>;
+    };
+    const hasTwAnimate = Boolean(
+      pkg.dependencies?.['tw-animate-css'] || pkg.devDependencies?.['tw-animate-css']
+    );
+    assert.ok(hasTwAnimate, 'package.json must include tw-animate-css');
+
+    const indexCss = fs.readFileSync(path.resolve(process.cwd(), 'src/index.css'), 'utf8');
+    assert.match(
+      indexCss,
+      /@import\s+"tailwindcss";\r?\n@import\s+"tw-animate-css";/,
+      'src/index.css must import tw-animate-css directly after tailwindcss'
+    );
+    assert.match(
+      indexCss,
+      /@media\s*\(prefers-reduced-motion:\s*reduce\)[\s\S]*?animation-duration:\s*0\.01ms\s*!important;[\s\S]*?\.animate-spin\s*\{\s*animation-duration:\s*1s\s*!important;/,
+      'prefers-reduced-motion: reduce must collapse animation-duration to 0.01ms while exempting .animate-spin'
+    );
+    assert.match(
+      indexCss,
+      /:root\[data-reduce-motion="true"\]\s*\*[\s\S]*?animation-duration:\s*0\.01ms\s*!important;[\s\S]*?:root\[data-reduce-motion="true"\]\s*\.animate-spin\s*\{\s*animation-duration:\s*1s\s*!important;/,
+      ':root[data-reduce-motion="true"] must collapse animation-duration to 0.01ms while exempting .animate-spin'
+    );
+  });
+
+  test('all 8 Radix overlay primitives use semantic shadow-elevation-* tokens without raw shadow-md/lg/2xl or conflicting center slide transforms', () => {
+    const overlayExpectations: Array<{ file: string; expectedElevation: RegExp }> = [
+      { file: 'Dialog.tsx', expectedElevation: /\bshadow-elevation-3\b/ },
+      { file: 'AlertDialog.tsx', expectedElevation: /\bshadow-elevation-3\b/ },
+      { file: 'Drawer.tsx', expectedElevation: /\bshadow-elevation-3\b/ },
+      { file: 'Sheet.tsx', expectedElevation: /\bshadow-elevation-3\b/ },
+      { file: 'DropdownMenu.tsx', expectedElevation: /\bshadow-elevation-2\b/ },
+      { file: 'Toast.tsx', expectedElevation: /\bshadow-elevation-2\b/ },
+      { file: 'select.tsx', expectedElevation: /\bshadow-elevation-2\b/ },
+      { file: 'Tooltip.tsx', expectedElevation: /\bshadow-elevation-[12]\b/ },
+    ];
+
+    for (const { file, expectedElevation } of overlayExpectations) {
+      const fullPath = path.resolve(process.cwd(), 'src/components/ui', file);
+      const raw = fs.readFileSync(fullPath, 'utf8');
+      // Strip block and line comments so historical CHANGE NOTES do not trigger false positives
+      const codeOnly = raw.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
+
+      assert.match(codeOnly, expectedElevation, `${file} must apply semantic elevation token (${expectedElevation})`);
+      assert.doesNotMatch(
+        codeOnly,
+        /\bshadow-(?:md|lg|2xl)\b/,
+        `${file} must not regress to raw shadow-md, shadow-lg, or shadow-2xl`
+      );
+    }
+
+    // Centered Dialog and AlertDialog must not combine Tailwind v4 translate-x-[-50%] with
+    // tw-animate-css slide-in-from-left-1/2 / slide-in-from-top-[48%] (causes double-translation jump).
+    for (const centeredFile of ['Dialog.tsx', 'AlertDialog.tsx']) {
+      const raw = fs.readFileSync(path.resolve(process.cwd(), 'src/components/ui', centeredFile), 'utf8');
+      const codeOnly = raw.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
+      assert.doesNotMatch(
+        codeOnly,
+        /\bslide-(?:in-from|out-to)-(?:left-1\/2|top-\[48%\])/,
+        `${centeredFile} must not combine centered translate with slide-in-from-left-1/2 or slide-in-from-top-[48%]`
+      );
     }
   });
 });

@@ -38,9 +38,12 @@
  *   - 2026-12-21: Migrated overlay, content, drag handle, title, and description to
  *     semantic theme tokens (bg-elevated, border-border-default, text-fg-primary,
  *     text-fg-secondary) to eliminate dark-mode double-inversion.
+ *   - 2026-12-27: Activated `tw-animate-css` slide-in-from-bottom/slide-out-to-bottom
+ *     animations and migrated `shadow-2xl` to `shadow-elevation-3`.
  *
  * AI AGENT NOTES:
- *   - Keep slide-in-from-bottom enter/exit animations intact
+ *   - Bottom slide-in/slide-out animations are powered by `tw-animate-css` and governed
+ *     by the global reduced-motion rules in `src/index.css`; keep `shadow-elevation-3`.
  *   - Focus ring uses --focus-ring; 44px close target
  * ============================================================
  */
@@ -82,7 +85,7 @@ export const DrawerContent = ({
     <DialogPrimitive.Content
       ref={ref}
       className={cn(
-        "fixed inset-x-0 bottom-0 z-drawer max-h-[96%] flex flex-col rounded-t-2xl border border-border-default bg-elevated text-fg-primary shadow-2xl duration-200 data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:slide-out-to-bottom data-[state=open]:slide-in-from-bottom",
+        "fixed inset-x-0 bottom-0 z-drawer max-h-[96%] flex flex-col rounded-t-2xl border border-border-default bg-elevated text-fg-primary shadow-elevation-3 duration-200 data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:slide-out-to-bottom data-[state=open]:slide-in-from-bottom",
         className
       )}
       {...props}

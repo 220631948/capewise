@@ -89,6 +89,7 @@
  * ============================================================
  */
 @import "tailwindcss";
+@import "tw-animate-css";
 
 /*
  * Self-hosted web fonts (LPD-011, corrected 2026-10-13) — replaces the Google Fonts stylesheet
@@ -1161,11 +1162,10 @@ body {
    are handled separately by App.tsx:191 <MotionConfig reducedMotion="user">.
    Informational motion is exempt: Loader2's spin is the only loading affordance inside a
    button, so freezing it would remove information rather than motion.
-   NOT covered here, because it does not exist: the `animate-in / animate-out / zoom-in-95 /
-   slide-in-*` classes on Dialog, AlertDialog, Sheet and Drawer content are INERT — there is
-   no tailwindcss-animate plugin and no Tailwind config in this project, so those overlays
-   have never animated (computed animation-duration = 0s with reduced motion off). Their file
-   headers claiming "slide/zoom enter-exit animations" are stale. */
+   Overlay enter/exit animations (`animate-in`, `animate-out`, `fade-in-*`, `zoom-in-*`,
+   `slide-in-*`) on Dialog, AlertDialog, Sheet, Drawer, DropdownMenu, Tooltip, Select, and
+   Toast are powered by `tw-animate-css` (imported after `@import "tailwindcss"`) and are
+   covered by the global `animation-duration: 0.01ms !important` reduced-motion rules below. */
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

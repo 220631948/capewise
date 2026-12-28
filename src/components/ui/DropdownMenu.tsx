@@ -36,6 +36,7 @@
  *   - 2026-12-21: Migrated portal content, items, labels, separators, and shortcuts
  *     to semantic theme tokens (bg-elevated, bg-muted, border-border-default,
  *     text-fg-primary, text-fg-secondary).
+ *   - 2026-12-27: Migrated `shadow-lg` to `shadow-elevation-2` for theme-aware elevation.
  *
  * AI AGENT NOTES:
  *   - Keep all named exports; consumers rely on the full surface
@@ -84,7 +85,7 @@ export const DropdownMenuSubContent = ({
   <DropdownMenuPrimitive.SubContent
     ref={ref}
     className={cn(
-      "z-50 min-w-[8rem] overflow-hidden rounded-lg border border-border-default bg-elevated p-1 text-fg-primary shadow-lg data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95",
+      "z-50 min-w-[8rem] overflow-hidden rounded-lg border border-border-default bg-elevated p-1 text-fg-primary shadow-elevation-2 data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95",
       className
     )}
     {...props}
@@ -103,7 +104,7 @@ export const DropdownMenuContent = ({
       ref={ref}
       sideOffset={sideOffset}
       className={cn(
-        "z-50 min-w-[8rem] overflow-hidden rounded-lg border border-border-default bg-elevated p-1 text-fg-primary shadow-lg data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95",
+        "z-50 min-w-[8rem] overflow-hidden rounded-lg border border-border-default bg-elevated p-1 text-fg-primary shadow-elevation-2 data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95",
         className
       )}
       {...props}

@@ -41,6 +41,7 @@
  *   - 2026-12-21: Migrated overlay, content, title, description, and close trigger
  *     to semantic theme tokens (bg-elevated, border-border-default, text-fg-primary,
  *     text-fg-secondary) to eliminate dark-mode double-inversion.
+ *   - 2026-12-27: Migrated `shadow-lg` to `shadow-elevation-3` for theme-aware elevation.
  *
  * AI AGENT NOTES:
  *   - Keep per-side slide classes in sideClasses map
@@ -100,7 +101,7 @@ export const SheetContent = ({
       <DialogPrimitive.Content
         ref={ref}
         className={cn(
-          "fixed z-drawer gap-4 bg-elevated p-5 sm:p-6 shadow-lg transition ease-in-out data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:duration-300 data-[state=open]:duration-500 border border-border-default text-fg-primary",
+          "fixed z-drawer gap-4 bg-elevated p-5 sm:p-6 shadow-elevation-3 transition ease-in-out data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:duration-300 data-[state=open]:duration-500 border border-border-default text-fg-primary",
           sideClasses[side],
           className
         )}
