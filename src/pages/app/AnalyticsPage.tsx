@@ -25,7 +25,7 @@
  * KEY ELEMENTS:
  *   - AnalyticsPage component (named export)
  *   - renderZoningPieShape, renderPropertyTypeBarShape, renderSubAreaPriceBarShape
- *   - buildSuburbCsv, buildSuburbJson export builders
+ *   - buildSuburbCsv, buildSuburbJson, getOfflinePythonTemplate builders
  *
  * DEPENDENCIES:
  *   - recharts (BarChart, PieChart, Sector, Rectangle, ResponsiveContainer)
@@ -40,6 +40,8 @@
  *   Output: Live GV2025 charts, tables, AI briefs, and downloadable CSV/JSON/Python files
  *
  * CHANGE NOTES:
+ *   - 2026-12-27: Serialized SEARCH_FILTER in getOfflinePythonTemplate with JSON.stringify
+ *     to escape backslashes, quotes, and control characters (fixes CodeQL js/incomplete-sanitization).
  *   - 2026-12-27: Removed legacy static seed dataset, artificial fetch/export delays, and
  *     simulated CLI console. Wired live GET /api/suburbs and GET /api/suburbs/summary,
  *     real CSV/JSON exports, live Suburb Filter & Export Workbench, and explicit
@@ -214,13 +216,13 @@ export function buildSuburbJson(
   );
 }
 
-function getOfflinePythonTemplate(
+export function getOfflinePythonTemplate(
   template: string,
   valuationCapZar: number,
   minPropertyCount: number,
   searchFilter: string,
 ): string {
-  const safeSearch = searchFilter.replace(/"/g, '\\"');
+  const serializedSearchFilter = JSON.stringify(searchFilter);
   if (template === 'valuation_bands') {
     return `import pandas as pd
 
@@ -233,7 +235,7 @@ function getOfflinePythonTemplate(
 CSV_PATH = "capewise_gv2025_suburbs.csv"
 VALUATION_CAP_ZAR = ${valuationCapZar}
 MIN_PROPERTIES = ${minPropertyCount}
-SEARCH_FILTER = "${safeSearch}"
+SEARCH_FILTER = ${serializedSearchFilter}
 
 df = pd.read_csv(CSV_PATH)
 filtered = df[

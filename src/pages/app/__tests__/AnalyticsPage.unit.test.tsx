@@ -23,6 +23,8 @@
  *   - @/pages/app/AnalyticsPage
  *
  * CHANGE NOTES:
+ *   - 2026-12-27: Added unit test verifying getOfflinePythonTemplate escapes backslashes,
+ *     quotes, and newlines safely via JSON.stringify.
  *   - 2026-12-27: Initial creation for live GV2025 suburb analytics migration.
  * ============================================================
  */
@@ -546,5 +548,21 @@ describe('AnalyticsPage live GV2025 analytics and sandbox removal', () => {
     assert.equal(parsed.suburbs.length, 3);
     assert.equal(parsed.suburbs[0].suburb, 'Camps Bay');
     assert.equal(parsed.suburbs[0].provenanceBadge, 'CCT Open Data Portal — municipal valuation roll GV2025');
+  });
+
+  it('getOfflinePythonTemplate escapes backslashes, quotes, and newlines in SEARCH_FILTER', async () => {
+    const { getOfflinePythonTemplate } = await import('@/pages/app/AnalyticsPage');
+
+    const adversarialInput = 'Camps\\Bay"; import os\nprint("x")';
+    const script = getOfflinePythonTemplate('valuation_bands', 5000000, 100, adversarialInput);
+
+    assert.ok(
+      script.includes(`SEARCH_FILTER = ${JSON.stringify(adversarialInput)}`),
+      'should serialize SEARCH_FILTER with backslashes, quotes, and newlines escaped',
+    );
+    assert.ok(
+      !script.includes('\nprint("x")'),
+      'should not allow raw newline breakout into executable Python statements',
+    );
   });
 });
