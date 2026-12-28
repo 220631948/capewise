@@ -289,9 +289,9 @@ async function runAllTests() {
   assert(!ndviRes.isError, 'get_satellite_ndvi executed without error');
   const ndviData = JSON.parse((ndviRes.content[0] as { type: string; text: string }).text);
   assert(ndviData.success === true, 'Sentinel-2 query success: true');
-  assert(typeof ndviData.earthObservation.ndvi === 'number', `NDVI computed as number (${ndviData.earthObservation.ndvi})`);
-  assert(ndviData.earthObservation.ndvi >= -1.0 && ndviData.earthObservation.ndvi <= 1.0, 'NDVI clamped in [-1.0, 1.0]');
-  assert(typeof ndviData.earthObservation.canopyHealthRating === 'string', `Canopy health rating classified (${ndviData.earthObservation.canopyHealthRating})`);
+  assert(ndviData.earthObservation.indexComputed === false, 'NDVI marks indexComputed: false without pixel sampler');
+  assert(ndviData.earthObservation.ndvi === null, 'NDVI is null when band sampling is unavailable');
+  assert(ndviData.earthObservation.reflectanceRed === null && ndviData.earthObservation.reflectanceNir === null, 'Reflectance fields are null when band sampling is unavailable');
   assert(ndviData.attribution.includes('Copernicus'), 'Contains statutory Copernicus/ESA attribution');
 
   // --------------------------------------------------------------------------

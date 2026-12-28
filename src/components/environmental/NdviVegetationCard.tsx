@@ -36,18 +36,36 @@ import { cn } from '@/lib/utils';
 
 export interface NdviVegetationCardProps {
   ndviScore?: number | null;
-  sceneDate?: string;
-  cloudCoverPct?: number;
+  indexComputed?: boolean;
+  sceneId?: string | null;
+  sceneDate?: string | null;
+  cloudCoverPct?: number | null;
+  statusMessage?: string | null;
   isLayerActive?: boolean;
   onToggleLayer?: () => void;
   isLoading?: boolean;
   className?: string;
 }
 
+function formatNdviScore(val: number): string {
+  if (val > 0) return `+${val.toFixed(2)}`;
+  if (val < 0) return val.toFixed(2);
+  return '0.00';
+}
+
+function formatSceneDate(raw: string | null | undefined): string | null {
+  if (!raw || !raw.trim()) return null;
+  const trimmed = raw.trim();
+  return /^\d{4}-\d{2}-\d{2}/.test(trimmed) ? trimmed.slice(0, 10) : trimmed;
+}
+
 export const NdviVegetationCard: React.FC<NdviVegetationCardProps> = ({
-  ndviScore = 0.42,
-  sceneDate = '2026-10-28',
-  cloudCoverPct = 2.4,
+  ndviScore = null,
+  indexComputed,
+  sceneId = null,
+  sceneDate = null,
+  cloudCoverPct = null,
+  statusMessage = null,
   isLayerActive = false,
   onToggleLayer,
   isLoading = false,
@@ -62,7 +80,14 @@ export const NdviVegetationCard: React.FC<NdviVegetationCardProps> = ({
     );
   }
 
-  const score = ndviScore ?? 0.38;
+  const hasNdviScore =
+    typeof ndviScore === 'number' &&
+    Number.isFinite(ndviScore) &&
+    indexComputed !== false;
+
+  const formattedDate = formatSceneDate(sceneDate);
+  const hasCloudCover = typeof cloudCoverPct === 'number' && Number.isFinite(cloudCoverPct);
+  const hasSceneMetadata = Boolean(sceneId || formattedDate || hasCloudCover);
 
   const getVegetationClass = (val: number) => {
     if (val >= 0.6) return { label: 'Dense Canopy / Lush Garden', color: 'text-state-success', bg: 'bg-state-success/10 border-state-success/20' };
@@ -71,7 +96,7 @@ export const NdviVegetationCard: React.FC<NdviVegetationCardProps> = ({
     return { label: 'Built Surface / Bare Ground', color: 'text-fg-secondary', bg: 'bg-surface-500/10 border-surface-500/20' };
   };
 
-  const vegInfo = getVegetationClass(score);
+  const vegInfo = hasNdviScore ? getVegetationClass(ndviScore) : null;
 
   return (
     <div
@@ -97,32 +122,61 @@ export const NdviVegetationCard: React.FC<NdviVegetationCardProps> = ({
           </div>
         </div>
 
-        <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-state-success/10 text-state-success border border-state-success/20 shrink-0">
-          STAC L2A
+        <span
+          className={cn(
+            "text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full border shrink-0",
+            hasNdviScore
+              ? "bg-state-success/10 text-state-success border-state-success/20"
+              : "bg-muted text-fg-secondary border-border-default"
+          )}
+        >
+          {hasNdviScore ? 'STAC L2A' : 'NDVI Unavailable'}
         </span>
       </div>
 
       {/* Primary Metric Banner */}
-      <div className={cn("p-3 rounded-xl border flex items-center justify-between", vegInfo.bg)}>
-        <div className="flex items-center gap-3">
-          <div className="h-10 w-10 rounded-lg bg-elevated/80 flex items-center justify-center shrink-0">
-            <Satellite className="h-5 w-5 text-state-success" />
+      {hasNdviScore && vegInfo ? (
+        <div className={cn("p-3 rounded-xl border flex items-center justify-between", vegInfo.bg)}>
+          <div className="flex items-center gap-3">
+            <div className="h-10 w-10 rounded-lg bg-elevated/80 flex items-center justify-center shrink-0">
+              <Satellite className="h-5 w-5 text-state-success" />
+            </div>
+            <div>
+              <span className="text-[10px] uppercase font-bold tracking-wider opacity-80">
+                Mean NDVI Index
+              </span>
+              <p className="text-xl font-mono font-bold leading-none mt-0.5">
+                {formatNdviScore(ndviScore)}
+              </p>
+            </div>
           </div>
-          <div>
-            <span className="text-[10px] uppercase font-bold tracking-wider opacity-80">
-              Mean NDVI Index
+
+          <div className="text-right">
+            <span className="text-xs font-semibold block">{vegInfo.label}</span>
+            <span className="text-[10px] opacity-75 font-mono">B08 NIR / B04 Red</span>
+          </div>
+        </div>
+      ) : (
+        <div
+          data-testid="ndvi-unavailable-banner"
+          className="p-3 rounded-xl border border-border-default bg-muted/60 flex items-start gap-3"
+        >
+          <div className="h-10 w-10 rounded-lg bg-elevated/80 flex items-center justify-center shrink-0">
+            <Satellite className="h-5 w-5 text-surface-500" />
+          </div>
+          <div className="min-w-0">
+            <span className="text-[10px] uppercase font-bold tracking-wider text-fg-secondary block">
+              Parcel NDVI Unavailable
             </span>
-            <p className="text-xl font-mono font-bold leading-none mt-0.5">
-              +{score.toFixed(2)}
+            <p className="text-xs text-fg-secondary leading-relaxed mt-0.5">
+              {statusMessage ||
+                (hasSceneMetadata
+                  ? 'Verified STAC scene metadata is shown below. Parcel-level NDVI band sampling is currently unavailable.'
+                  : 'No recent Sentinel-2 scene or parcel NDVI measurement is currently available.')}
             </p>
           </div>
         </div>
-
-        <div className="text-right">
-          <span className="text-xs font-semibold block">{vegInfo.label}</span>
-          <span className="text-[10px] opacity-75 font-mono">B08 NIR / B04 Red</span>
-        </div>
-      </div>
+      )}
 
       {/* Scene Metadata Grid */}
       <div className="grid grid-cols-2 gap-2 text-xs">
@@ -131,7 +185,9 @@ export const NdviVegetationCard: React.FC<NdviVegetationCardProps> = ({
             <Sun className="h-3.5 w-3.5 text-surface-500" />
             Acquisition Date
           </span>
-          <span className="font-mono font-bold text-fg-primary">{sceneDate}</span>
+          <span className="font-mono font-bold text-fg-primary">
+            {formattedDate ?? 'Unavailable'}
+          </span>
         </div>
 
         <div className="p-2.5 rounded-lg bg-muted/60 border border-border-default/50 flex items-center justify-between">
@@ -139,7 +195,9 @@ export const NdviVegetationCard: React.FC<NdviVegetationCardProps> = ({
             <Cloud className="h-3.5 w-3.5 text-surface-500" />
             Cloud Cover
           </span>
-          <span className="font-mono font-bold text-fg-primary">{cloudCoverPct}%</span>
+          <span className="font-mono font-bold text-fg-primary">
+            {hasCloudCover ? `${cloudCoverPct.toFixed(1)}%` : 'Unavailable'}
+          </span>
         </div>
       </div>
 
@@ -169,10 +227,10 @@ export const NdviVegetationCard: React.FC<NdviVegetationCardProps> = ({
       <div className="p-2.5 rounded-lg bg-muted/40 border border-border-default/40 text-[11px] text-fg-secondary space-y-1">
         <div className="flex items-center gap-1.5 font-medium text-fg-secondary">
           <AlertCircle className="h-3.5 w-3.5 text-surface-500 shrink-0" />
-          <span>TiTiler Dynamic Raster Proxy (PBI-054)</span>
+          <span>Copernicus Sentinel-2 STAC Status</span>
         </div>
         <p className="leading-relaxed text-[10px] text-fg-secondary">
-          Band math is computed on-the-fly via Planetary Computer STAC COG assets. When remote TiTiler workers are offline, cached scene metadata and estimated canopy indices are rendered gracefully.
+          Verified Copernicus Sentinel-2 L2A scene metadata is queried via public STAC catalogs. Parcel-level NDVI scores remain unavailable until live raster band sampling is enabled.
         </p>
       </div>
     </div>

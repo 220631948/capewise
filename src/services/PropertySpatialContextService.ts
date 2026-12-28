@@ -226,7 +226,7 @@ export class PropertySpatialContextService {
     }
 
     // Earth Observation derived opportunities & risks
-    if (eoData) {
+    if (eoData && eoData.indexComputed && eoData.ndvi !== null) {
       if (eoData.ndvi > 0.5) {
         opportunities.push(`High vegetative canopy vigor (NDVI: ${eoData.ndvi.toFixed(2)}) supports microclimate cooling and urban biodiversity.`);
       }
@@ -276,9 +276,9 @@ export class PropertySpatialContextService {
         source: 'Copernicus Sentinel-2 (ESA) via Element84 STAC',
         license: 'Copernicus Open Access / CC BY 4.0',
         attribution: 'Contains modified Copernicus Sentinel data (ESA) processed via STAC',
-        lifecycleState: eoState,
+        lifecycleState: eoData?.lifecycleStatus ?? eoState,
         retrievedAt: nowIso,
-        confidence: eoData ? 'CONFIRMED' : 'INFERRED'
+        confidence: eoData && eoData.sceneId ? 'CONFIRMED' : 'INFERRED'
       },
       {
         layer: 'Wildfire Hotspots & WUI Risk',
@@ -315,7 +315,7 @@ export class PropertySpatialContextService {
     if (fireData?.wuiRiskTier === 'EXTREME') composite -= 15;
     else if (fireData?.wuiRiskTier === 'HIGH') composite -= 8;
     if (floodIndex === 'HIGH') composite -= 10;
-    if (eoData) {
+    if (eoData && eoData.indexComputed) {
       if (eoData.canopyHealthRating === 'EXCELLENT') composite += 4;
       else if (eoData.urbanHeatResilienceIndex === 'VULNERABLE') composite -= 4;
     }

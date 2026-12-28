@@ -200,6 +200,9 @@ async function runTests() {
   assert(obsA.data?.sceneId === obsB.data?.sceneId, 'Both concurrent callers received identical Sentinel-2 scene');
   assert(obsA.data?.cloudCoverPercent === 4.2, 'Scene cloud cover percent extracted correctly (4.2%)');
   assert(obsA.data?.lifecycleStatus === 'LIVE', `Recent acquisition (2d) tagged with LIVE status (${obsA.data?.lifecycleStatus})`);
+  assert(obsA.data?.indexComputed === false, 'Without customReflectanceSampler, indexComputed is false');
+  assert(obsA.data?.ndvi === null, 'Without customReflectanceSampler, ndvi is null');
+  assert(obsA.data?.reflectanceRed === null && obsA.data?.reflectanceNir === null, 'Without customReflectanceSampler, reflectance fields are null');
 
   // -------------------------------------------------------------------------
   // 4. Cloud Cover Fail-Soft Fallback to Nearest Clear Scene (90 Days)
@@ -240,6 +243,30 @@ async function runTests() {
   assert(obsCloudFallback.data?.lifecycleStatus === 'RECENT', `Historical acquisition (14d) tagged as RECENT (${obsCloudFallback.data?.lifecycleStatus})`);
 
   // -------------------------------------------------------------------------
+  // 4b. Fail-Closed Zero-Scene Handling & Explicit Reflectance Sampler Support
+  // -------------------------------------------------------------------------
+  console.log('\n[4b] Zero-Scene Fail-Closed Behavior & Explicit Reflectance Sampler');
+
+  const emptyObs = await provider.getParcelObservation(18.5123, -33.9876, {
+    customSceneFetcher: async () => [],
+    forceFresh: true
+  });
+  assert(emptyObs.data?.indexComputed === false, 'Zero-scene observation returns indexComputed: false');
+  assert(emptyObs.data?.sceneId === null, 'Zero-scene observation returns sceneId: null (no synthetic baseline)');
+  assert(emptyObs.data?.ndvi === null, 'Zero-scene observation returns ndvi: null');
+  assert(emptyObs.data?.reflectanceRed === null && emptyObs.data?.reflectanceNir === null, 'Zero-scene observation returns null reflectances');
+  assert(emptyObs.data?.lifecycleStatus === 'UNAVAILABLE', `Zero-scene observation tagged as UNAVAILABLE (${emptyObs.data?.lifecycleStatus})`);
+
+  const sampledObs = await provider.getParcelObservation(18.5223, -33.9776, {
+    customSceneFetcher: cloudyFetcher,
+    customReflectanceSampler: async () => ({ nir: 0.58, red: 0.08 }),
+    forceFresh: true
+  });
+  assert(sampledObs.data?.indexComputed === true, 'Explicit customReflectanceSampler sets indexComputed: true');
+  assert(sampledObs.data?.ndvi === 0.7576, `Explicit customReflectanceSampler computes exact NDVI (${sampledObs.data?.ndvi})`);
+  assert(sampledObs.data?.canopyHealthRating === 'EXCELLENT', `Explicit sampler classifies canopy (${sampledObs.data?.canopyHealthRating})`);
+
+  // -------------------------------------------------------------------------
   // 5. PropertySpatialContextService Holistic Dossier Integration
   // -------------------------------------------------------------------------
   console.log('\n[5] Holistic Property Spatial Dossier Integration');
@@ -256,9 +283,10 @@ async function runTests() {
 
   assert(dossier.environmentalContext.earthObservation !== null, 'Earth Observation successfully integrated into PropertySpatialDossier');
   const eoResult = dossier.environmentalContext.earthObservation;
-  assert(typeof eoResult?.ndvi === 'number', `NDVI present as numeric figure (${eoResult?.ndvi})`);
-  assert(Boolean(eoResult?.canopyHealthRating), `Canopy health rating populated (${eoResult?.canopyHealthRating})`);
-  assert(Boolean(eoResult?.urbanHeatResilienceIndex), `Urban heat resilience index populated (${eoResult?.urbanHeatResilienceIndex})`);
+  assert(eoResult?.indexComputed === false, 'Dossier earthObservation marks indexComputed: false without pixel sampler');
+  assert(eoResult?.ndvi === null, 'Dossier earthObservation emits null NDVI without pixel sampler');
+  assert(eoResult?.canopyHealthRating === null, 'Dossier earthObservation emits null canopyHealthRating without pixel sampler');
+  assert(eoResult?.urbanHeatResilienceIndex === null, 'Dossier earthObservation emits null urbanHeatResilienceIndex without pixel sampler');
 
   // Check provenance trail has Copernicus entry
   const copernicusProvenance = dossier.provenanceTrail.find(p => p.source.toLowerCase().includes('copernicus'));

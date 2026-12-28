@@ -54,6 +54,7 @@ import { EnvironmentalHazardService } from '@/services/spatial/EnvironmentalHaza
 import type { EnvironmentalHazardResult } from '@/types/environmentalHazard';
 import { WildfireRiskCard } from '@/components/environmental/WildfireRiskCard';
 import { NdviVegetationCard } from '@/components/environmental/NdviVegetationCard';
+import type { PropertyEarthObservationSummary } from '@/services/geospatialProviders/StacSentinelProvider';
 import type { EnvironmentalRiskResult } from '@/types/environmentalRisk';
 import { FloodWaterTableRiskCard } from './FloodWaterTableRiskCard';
 import { EnvironmentalSummaryCard } from '@/components/map/EnvironmentalSummaryCard';
@@ -145,6 +146,31 @@ export const EnvironmentTab: React.FC<DrawerTabComponentProps> = ({
       },
     });
 
+  const { data: earthObservation, isLoading: isEarthObservationLoading } =
+    useParcelAsyncFetch<PropertyEarthObservationSummary>({
+      parcelKey: String(feature?.id ?? sg26Code ?? ''),
+      enabled: Boolean(wildfireCoords),
+      deps: [wildfireLng, wildfireLat],
+      fetcher: async (signal) => {
+        if (!wildfireCoords) return null;
+        const [lon, lat] = wildfireCoords;
+        const res = await fetch(
+          `/api/context/earth-observation?lat=${encodeURIComponent(String(lat))}&lon=${encodeURIComponent(String(lon))}`,
+          { signal },
+        );
+        if (!res.ok) return null;
+        const payload = (await res.json()) as
+          | { data?: PropertyEarthObservationSummary | null }
+          | PropertyEarthObservationSummary
+          | null;
+        if (!payload || typeof payload !== 'object') return null;
+        if ('data' in payload) {
+          return payload.data && typeof payload.data === 'object' ? payload.data : null;
+        }
+        return payload as PropertyEarthObservationSummary;
+      },
+    });
+
   return (
     <div className={cn("space-y-4 animate-in fade-in", className)}>
       {/* Real-time Environmental & Spatial Context Dossier */}
@@ -163,7 +189,15 @@ export const EnvironmentTab: React.FC<DrawerTabComponentProps> = ({
       />
 
       {/* PBI-054: Sentinel-2 STAC Dynamic NDVI Vegetation Health */}
-      <NdviVegetationCard />
+      <NdviVegetationCard
+        ndviScore={earthObservation?.indexComputed ? earthObservation.ndvi : null}
+        indexComputed={earthObservation?.indexComputed ?? false}
+        sceneId={earthObservation?.sceneId ?? null}
+        sceneDate={earthObservation?.acquisitionDate ?? null}
+        cloudCoverPct={earthObservation?.cloudCoverPercent ?? null}
+        statusMessage={earthObservation?.statusMessage ?? null}
+        isLoading={isEarthObservationLoading}
+      />
 
       {/* Statutory Flood Risk, Catchment Basin & Groundwater Intelligence */}
       <FloodWaterTableRiskCard feature={feature} elevationM={elevation} />

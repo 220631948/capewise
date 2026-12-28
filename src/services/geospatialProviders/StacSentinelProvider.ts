@@ -95,9 +95,9 @@ export interface StacSceneSummary {
 export interface PropertyEarthObservationSummary {
   parcelCoordinates: [number, number]; // [lon, lat]
   bbox: [number, number, number, number]; // [minLon, minLat, maxLon, maxLat]
-  sceneId: string;
-  acquisitionDate: string;
-  cloudCoverPercent: number;
+  sceneId: string | null;
+  acquisitionDate: string | null;
+  cloudCoverPercent: number | null;
   fallbackApplied: boolean;
   fallbackDaysAgo?: number;
   originalScene?: {
@@ -105,15 +105,17 @@ export interface PropertyEarthObservationSummary {
     acquisitionDate: string;
     cloudCoverPercent: number;
   };
-  ndvi: number;
-  reflectanceRed: number;
-  reflectanceNir: number;
-  canopyHealthRating: CanopyHealthRating;
-  canopyHealthDescription: string;
-  urbanHeatResilienceIndex: UrbanHeatResilienceTier;
-  urbanHeatResilienceDescription: string;
-  burnScarRiskTier: BurnScarRiskTier;
-  burnScarRiskDescription: string;
+  indexComputed: boolean;
+  statusMessage?: string;
+  ndvi: number | null;
+  reflectanceRed: number | null;
+  reflectanceNir: number | null;
+  canopyHealthRating: CanopyHealthRating | null;
+  canopyHealthDescription: string | null;
+  urbanHeatResilienceIndex: UrbanHeatResilienceTier | null;
+  urbanHeatResilienceDescription: string | null;
+  burnScarRiskTier: BurnScarRiskTier | null;
+  burnScarRiskDescription: string | null;
   lifecycleStatus: DataLifecycleState;
   thumbnailUrl?: string;
   visualAssetUrl?: string;
@@ -483,33 +485,27 @@ export class StacSentinelProvider implements GeospatialDataProvider {
 
         const now = Date.now();
 
-        // Baseline fail-soft fallback if no scenes returned
+        // Fail closed when STAC returns zero scenes in the lookback window
         if (!scenes || scenes.length === 0) {
-          const baselineRed = 0.16;
-          const baselineNir = 0.32;
-          const baselineNdvi = computeNdvi(baselineNir, baselineRed);
-          const canopy = classifyCanopyHealth(baselineNdvi);
-          const heat = classifyUrbanHeatResilience(baselineNdvi);
-          const burn = classifyBurnScarRisk(baselineNdvi, false);
-
           return {
             parcelCoordinates: [lon, lat],
             bbox,
-            sceneId: 'sentinel2-cct-regional-baseline',
-            acquisitionDate: new Date(now - 45 * 24 * 3600 * 1000).toISOString(),
-            cloudCoverPercent: 10,
-            fallbackApplied: true,
-            fallbackDaysAgo: 45,
-            ndvi: baselineNdvi,
-            reflectanceRed: baselineRed,
-            reflectanceNir: baselineNir,
-            canopyHealthRating: canopy.rating,
-            canopyHealthDescription: canopy.description,
-            urbanHeatResilienceIndex: heat.tier,
-            urbanHeatResilienceDescription: heat.description,
-            burnScarRiskTier: burn.tier,
-            burnScarRiskDescription: burn.description,
-            lifecycleStatus: 'STALE',
+            sceneId: null,
+            acquisitionDate: null,
+            cloudCoverPercent: null,
+            fallbackApplied: false,
+            indexComputed: false,
+            statusMessage: 'No recent Sentinel-2 scenes found within the lookback window.',
+            ndvi: null,
+            reflectanceRed: null,
+            reflectanceNir: null,
+            canopyHealthRating: null,
+            canopyHealthDescription: null,
+            urbanHeatResilienceIndex: null,
+            urbanHeatResilienceDescription: null,
+            burnScarRiskTier: null,
+            burnScarRiskDescription: null,
+            lifecycleStatus: 'UNAVAILABLE',
             retrievedAt: new Date(now).toISOString(),
             attribution: this.defaultAttribution
           };
@@ -566,25 +562,44 @@ export class StacSentinelProvider implements GeospatialDataProvider {
           lifecycleStatus = 'RECENT';
         }
 
-        // Extract reflectance values
-        let redReflectance: number;
-        let nirReflectance: number;
+        const sceneMetadataBase = {
+          parcelCoordinates: [lon, lat] as [number, number],
+          bbox,
+          sceneId: chosenScene.id,
+          acquisitionDate: chosenScene.datetime,
+          cloudCoverPercent: chosenScene.cloudCoverPercent,
+          fallbackApplied,
+          ...(fallbackApplied ? { fallbackDaysAgo: daysAgo } : {}),
+          ...(originalSceneInfo ? { originalScene: originalSceneInfo } : {}),
+          lifecycleStatus,
+          ...(chosenScene.thumbnailUrl ? { thumbnailUrl: chosenScene.thumbnailUrl } : {}),
+          ...(chosenScene.assets.visualUrl ? { visualAssetUrl: chosenScene.assets.visualUrl } : {}),
+          retrievedAt: new Date(now).toISOString(),
+          attribution: this.defaultAttribution
+        };
 
-        if (options?.customReflectanceSampler) {
-          const sampled = await options.customReflectanceSampler(chosenScene, lon, lat);
-          redReflectance = sampled.red;
-          nirReflectance = sampled.nir;
-        } else {
-          // Derive realistic reflectance from scene properties / vegetation context
-          const vegPct = typeof chosenScene.properties?.['s2:vegetation_percentage'] === 'number'
-            ? (chosenScene.properties['s2:vegetation_percentage'] as number)
-            : 45;
-
-          // Scale reflectance: higher vegetation percentage translates to higher NIR and lower Red
-          const factor = Math.max(0.1, Math.min(1.0, vegPct / 100));
-          nirReflectance = Math.round((0.20 + factor * 0.45) * 1000) / 1000;
-          redReflectance = Math.round((0.22 - factor * 0.12) * 1000) / 1000;
+        // Fail closed unless an explicit pixel reflectance sampler is configured
+        if (!options?.customReflectanceSampler) {
+          return {
+            ...sceneMetadataBase,
+            indexComputed: false,
+            statusMessage:
+              'Verified Sentinel-2 scene metadata retrieved. Parcel-level NDVI band sampling is currently unavailable.',
+            ndvi: null,
+            reflectanceRed: null,
+            reflectanceNir: null,
+            canopyHealthRating: null,
+            canopyHealthDescription: null,
+            urbanHeatResilienceIndex: null,
+            urbanHeatResilienceDescription: null,
+            burnScarRiskTier: null,
+            burnScarRiskDescription: null
+          };
         }
+
+        const sampled = await options.customReflectanceSampler(chosenScene, lon, lat);
+        const redReflectance = sampled.red;
+        const nirReflectance = sampled.nir;
 
         const ndvi = computeNdvi(nirReflectance, redReflectance);
         const currentMonth = new Date().getMonth() + 1;
@@ -595,14 +610,8 @@ export class StacSentinelProvider implements GeospatialDataProvider {
         const burn = classifyBurnScarRisk(ndvi, isDrySeason);
 
         return {
-          parcelCoordinates: [lon, lat],
-          bbox,
-          sceneId: chosenScene.id,
-          acquisitionDate: chosenScene.datetime,
-          cloudCoverPercent: chosenScene.cloudCoverPercent,
-          fallbackApplied,
-          fallbackDaysAgo: fallbackApplied ? daysAgo : undefined,
-          originalScene: originalSceneInfo,
+          ...sceneMetadataBase,
+          indexComputed: true,
           ndvi,
           reflectanceRed: redReflectance,
           reflectanceNir: nirReflectance,
@@ -611,12 +620,7 @@ export class StacSentinelProvider implements GeospatialDataProvider {
           urbanHeatResilienceIndex: heat.tier,
           urbanHeatResilienceDescription: heat.description,
           burnScarRiskTier: burn.tier,
-          burnScarRiskDescription: burn.description,
-          lifecycleStatus,
-          thumbnailUrl: chosenScene.thumbnailUrl,
-          visualAssetUrl: chosenScene.assets.visualUrl,
-          retrievedAt: new Date(now).toISOString(),
-          attribution: this.defaultAttribution
+          burnScarRiskDescription: burn.description
         };
       },
       {
