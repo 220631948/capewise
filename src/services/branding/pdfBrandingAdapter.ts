@@ -10,7 +10,8 @@
  *   - Enforce Enterprise tier eligibility for white-label branding removal
  *   - Resolve canonical CapeWise defaults for non-Enterprise or unbranded tenants
  *   - Build sanitized agency-branded or canonical CapeWise export filenames
- *   - Safely fetch and validate PNG logos (<=200KB, PNG magic bytes) with non-fatal fallback
+ *   - Safely fetch and validate PNG logos (<=200KB, PNG magic bytes, HTTPS-only,
+ *     private/metadata IP blocking, redirect blocking, streaming byte limit) with non-fatal fallback
  *   - Safely embed PNG logos into pdf-lib documents without throwing
  *
  * ARCHITECTURE ROLE:
@@ -40,6 +41,14 @@ import type {
 } from './types.js';
 
 export const MAX_BRANDING_LOGO_BYTES = 200 * 1024;
+export const MAX_BRANDING_LOGO_BASE64_CHARS = Math.ceil(MAX_BRANDING_LOGO_BYTES / 3) * 4;
+
+export interface DnsLookupEntry {
+  address: string;
+  family?: number;
+}
+
+export type DnsLookupAllFn = (hostname: string) => Promise<DnsLookupEntry[]>;
 
 export const CANONICAL_CAPEWISE_BRANDING = {
   agencyName: 'CapeWise Urban Property Intelligence',
@@ -99,16 +108,204 @@ export function darkenRgb(color: BrandingResolvedColors, factor = 0.7): Branding
   };
 }
 
+const DATA_PNG_BASE64_PREFIX = 'data:image/png;base64,';
+const BASE64_BODY_RE = /^[A-Za-z0-9+/]+={0,2}$/;
+const IPV4_DOTTED_RE = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/;
+const NUMERIC_OR_DOTTED_NUMERIC_HOST_RE = /^(\d+|0x[0-9a-f]+)(\.(\d+|0x[0-9a-f]+))*$/i;
+const BLOCKED_HOSTNAMES = new Set(['localhost', 'localhost.localdomain', 'metadata', 'metadata.google.internal']);
+
+function parseIpv4Octets(address: string): [number, number, number, number] | null {
+  const match = IPV4_DOTTED_RE.exec(address);
+  if (!match) return null;
+  const octets = [Number(match[1]), Number(match[2]), Number(match[3]), Number(match[4])];
+  if (octets.some((o) => !Number.isInteger(o) || o < 0 || o > 255)) {
+    return null;
+  }
+  return [octets[0], octets[1], octets[2], octets[3]];
+}
+
+function isBlockedIpv4Octets(a: number, b: number, _c: number, _d: number): boolean {
+  if (a === 0) return true; // 0.0.0.0/8 (unspecified / this network)
+  if (a === 10) return true; // 10.0.0.0/8 (RFC1918)
+  if (a === 100 && b >= 64 && b <= 127) return true; // 100.64.0.0/10 (CGNAT)
+  if (a === 127) return true; // 127.0.0.0/8 (loopback)
+  if (a === 169 && b === 254) return true; // 169.254.0.0/16 (link-local & cloud metadata)
+  if (a === 172 && b >= 16 && b <= 31) return true; // 172.16.0.0/12 (RFC1918)
+  if (a === 192 && b === 168) return true; // 192.168.0.0/16 (RFC1918)
+  if (a >= 224) return true; // 224.0.0.0/4 multicast + 240.0.0.0/4 reserved/broadcast
+  return false;
+}
+
+/**
+ * Returns true if an IPv4 or IPv6 address belongs to a private, loopback,
+ * link-local, cloud metadata, CGNAT, ULA, multicast, reserved, or unparseable range.
+ */
+export function isBlockedBrandingIpAddress(rawAddress: string): boolean {
+  if (typeof rawAddress !== 'string') return true;
+  const trimmed = rawAddress.trim().toLowerCase().replace(/^\[|\]$/g, '').split('%')[0];
+  if (!trimmed) return true;
+
+  const ipv4 = parseIpv4Octets(trimmed);
+  if (ipv4) {
+    return isBlockedIpv4Octets(ipv4[0], ipv4[1], ipv4[2], ipv4[3]);
+  }
+
+  if (!trimmed.includes(':')) {
+    return true; // Unparseable IP literal — fail closed
+  }
+
+  // IPv6 unspecified or loopback
+  if (trimmed === '::' || trimmed === '::1' || /^0+:0+:0+:0+:0+:0+:0+:[01]$/.test(trimmed)) {
+    return true;
+  }
+
+  // IPv4-mapped IPv6 in dotted form (e.g. ::ffff:127.0.0.1 or ::ffff:169.254.169.254)
+  const v4MappedDotted = /^::ffff:(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})$/.exec(trimmed);
+  if (v4MappedDotted) {
+    const mapped = parseIpv4Octets(v4MappedDotted[1]);
+    return mapped ? isBlockedIpv4Octets(mapped[0], mapped[1], mapped[2], mapped[3]) : true;
+  }
+
+  // IPv4-mapped IPv6 in hex form (e.g. ::ffff:7f00:1 or ::ffff:a9fe:a9fe)
+  const v4MappedHex = /^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(trimmed);
+  if (v4MappedHex) {
+    const hi = parseInt(v4MappedHex[1], 16);
+    const lo = parseInt(v4MappedHex[2], 16);
+    return isBlockedIpv4Octets((hi >> 8) & 0xff, hi & 0xff, (lo >> 8) & 0xff, lo & 0xff);
+  }
+
+  // IPv4-compatible IPv6 (::a.b.c.d)
+  const v4Compat = /^::(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})$/.exec(trimmed);
+  if (v4Compat) {
+    const mapped = parseIpv4Octets(v4Compat[1]);
+    return mapped ? isBlockedIpv4Octets(mapped[0], mapped[1], mapped[2], mapped[3]) : true;
+  }
+
+  // Extract first hextet for prefix checks (fc00::/7 ULA, fe80::/10 link-local, ff00::/8 multicast)
+  const firstSegment = trimmed.split(':')[0];
+  if (firstSegment) {
+    const firstHextet = parseInt(firstSegment, 16);
+    if (Number.isNaN(firstHextet)) return true;
+    if ((firstHextet & 0xfe00) === 0xfc00) return true; // fc00::/7 (ULA)
+    if ((firstHextet & 0xffc0) === 0xfe80) return true; // fe80::/10 (link-local)
+    if ((firstHextet & 0xff00) === 0xff00) return true; // ff00::/8 (multicast)
+  }
+
+  return false;
+}
+
+function isIpLiteralOrDisallowedHostname(rawHostname: string): boolean {
+  const normalized = rawHostname.trim().toLowerCase().replace(/\.+$/, '');
+  if (!normalized) return true;
+
+  // Reject IPv6 literals (bracketed or colon-containing)
+  if (normalized.startsWith('[') || normalized.endsWith(']') || normalized.includes(':')) {
+    return true;
+  }
+
+  // Reject IPv4 / numeric / hex IP literals
+  if (NUMERIC_OR_DOTTED_NUMERIC_HOST_RE.test(normalized)) {
+    return true;
+  }
+
+  // Reject localhost, local, internal, and single-label hostnames
+  if (
+    BLOCKED_HOSTNAMES.has(normalized) ||
+    normalized.endsWith('.localhost') ||
+    normalized.endsWith('.local') ||
+    normalized.endsWith('.internal') ||
+    !normalized.includes('.')
+  ) {
+    return true;
+  }
+
+  return false;
+}
+
 export function isValidBrandingLogoUrl(value?: string | null): value is string {
   if (typeof value !== 'string') return false;
   const trimmed = value.trim();
   if (!trimmed) return false;
-  if (trimmed.startsWith('data:image/png;base64,')) {
-    return true;
+
+  if (trimmed.startsWith(DATA_PNG_BASE64_PREFIX)) {
+    const compact = trimmed.slice(DATA_PNG_BASE64_PREFIX.length).replace(/\s+/g, '');
+    if (!compact || compact.length > MAX_BRANDING_LOGO_BASE64_CHARS || compact.length % 4 === 1) {
+      return false;
+    }
+    if (!BASE64_BODY_RE.test(compact)) {
+      return false;
+    }
+    const padding = compact.endsWith('==') ? 2 : compact.endsWith('=') ? 1 : 0;
+    const estimatedBytes = Math.floor((compact.length * 3) / 4) - padding;
+    return estimatedBytes > 0 && estimatedBytes <= MAX_BRANDING_LOGO_BYTES;
   }
+
   try {
     const parsed = new URL(trimmed);
-    return parsed.protocol === 'https:' || parsed.protocol === 'http:';
+    if (parsed.protocol !== 'https:') {
+      return false;
+    }
+    if (parsed.username || parsed.password) {
+      return false;
+    }
+    if (isIpLiteralOrDisallowedHostname(parsed.hostname)) {
+      return false;
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function resolveNodeDnsLookupAll(hostname: string): Promise<DnsLookupEntry[]> {
+  const dnsModuleSpecifier = 'node:dns/promises';
+  const dns = (await import(/* @vite-ignore */ dnsModuleSpecifier)) as {
+    lookup: (
+      host: string,
+      opts: { all: true; verbatim: true }
+    ) => Promise<DnsLookupEntry[]>;
+  };
+  return dns.lookup(hostname, { all: true, verbatim: true });
+}
+
+/**
+ * Validates that a branding logo URL passes syntax rules and, for remote HTTPS
+ * URLs in a Node runtime (or when a custom `dnsLookup` is supplied), resolves
+ * exclusively to public IP addresses (blocking loopback, RFC1918, link-local,
+ * and cloud metadata ranges).
+ */
+export async function validateBrandingLogoUrlDns(
+  logoUrl?: string | null,
+  options?: { dnsLookup?: DnsLookupAllFn }
+): Promise<boolean> {
+  if (!isValidBrandingLogoUrl(logoUrl)) {
+    return false;
+  }
+
+  const trimmed = logoUrl.trim();
+  if (trimmed.startsWith(DATA_PNG_BASE64_PREFIX)) {
+    return true;
+  }
+
+  const isNodeRuntime =
+    typeof process !== 'undefined' && Boolean(process.versions?.node);
+  const lookupFn = options?.dnsLookup ?? (isNodeRuntime ? resolveNodeDnsLookupAll : null);
+  if (!lookupFn) {
+    return true;
+  }
+
+  try {
+    const parsed = new URL(trimmed);
+    const records = await lookupFn(parsed.hostname);
+    if (!Array.isArray(records) || records.length === 0) {
+      return false;
+    }
+    for (const entry of records) {
+      if (!entry || isBlockedBrandingIpAddress(entry.address)) {
+        return false;
+      }
+    }
+    return true;
   } catch {
     return false;
   }
@@ -239,16 +436,16 @@ export function isPngBytes(bytes: Uint8Array | null | undefined): bytes is Uint8
 
 export async function tryFetchLogoPngBytes(
   logoUrl?: string | null,
-  options?: { fetchImpl?: typeof fetch; timeoutMs?: number }
+  options?: { fetchImpl?: typeof fetch; timeoutMs?: number; dnsLookup?: DnsLookupAllFn }
 ): Promise<Uint8Array | null> {
   if (!isValidBrandingLogoUrl(logoUrl)) {
     return null;
   }
 
   const trimmed = logoUrl.trim();
-  if (trimmed.startsWith('data:image/png;base64,')) {
+  if (trimmed.startsWith(DATA_PNG_BASE64_PREFIX)) {
     try {
-      const base64 = trimmed.slice('data:image/png;base64,'.length);
+      const base64 = trimmed.slice(DATA_PNG_BASE64_PREFIX.length).replace(/\s+/g, '');
       let bytes: Uint8Array;
       if (typeof Buffer !== 'undefined') {
         bytes = new Uint8Array(Buffer.from(base64, 'base64'));
@@ -259,13 +456,20 @@ export async function tryFetchLogoPngBytes(
           bytes[i] = binary.charCodeAt(i);
         }
       }
-      if (bytes.byteLength > MAX_BRANDING_LOGO_BYTES || !isPngBytes(bytes)) {
+      if (bytes.byteLength === 0 || bytes.byteLength > MAX_BRANDING_LOGO_BYTES || !isPngBytes(bytes)) {
         return null;
       }
       return bytes;
     } catch {
       return null;
     }
+  }
+
+  const dnsSafe = await validateBrandingLogoUrlDns(trimmed, {
+    dnsLookup: options?.dnsLookup,
+  });
+  if (!dnsSafe) {
+    return null;
   }
 
   const fetchFn = options?.fetchImpl ?? (typeof fetch === 'function' ? fetch : null);
@@ -280,18 +484,66 @@ export async function tryFetchLogoPngBytes(
   try {
     const res = await fetchFn(trimmed, {
       method: 'GET',
+      redirect: 'error',
       ...(controller ? { signal: controller.signal } : {}),
     });
-    if (!res.ok) {
+    if ((res.status >= 300 && res.status < 400) || !res.ok) {
+      await res.body?.cancel?.().catch(() => {});
       return null;
     }
+
     const contentLengthHeader = res.headers?.get?.('content-length');
-    if (contentLengthHeader && Number(contentLengthHeader) > MAX_BRANDING_LOGO_BYTES) {
+    if (contentLengthHeader !== null && contentLengthHeader !== undefined && contentLengthHeader !== '') {
+      const declaredBytes = Number(contentLengthHeader);
+      if (Number.isFinite(declaredBytes) && declaredBytes > MAX_BRANDING_LOGO_BYTES) {
+        controller?.abort();
+        await res.body?.cancel?.().catch(() => {});
+        return null;
+      }
+    }
+
+    if (!res.body || typeof res.body.getReader !== 'function') {
       return null;
     }
-    const arrayBuffer = await res.arrayBuffer();
-    const bytes = new Uint8Array(arrayBuffer);
-    if (bytes.byteLength === 0 || bytes.byteLength > MAX_BRANDING_LOGO_BYTES || !isPngBytes(bytes)) {
+
+    const reader = res.body.getReader();
+    const chunks: Uint8Array[] = [];
+    let totalBytes = 0;
+
+    try {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        if (!value || value.byteLength === 0) continue;
+
+        totalBytes += value.byteLength;
+        if (totalBytes > MAX_BRANDING_LOGO_BYTES) {
+          controller?.abort();
+          await reader.cancel().catch(() => {});
+          return null;
+        }
+        chunks.push(value);
+      }
+    } finally {
+      try {
+        reader.releaseLock();
+      } catch {
+        // Ignore if reader is already cancelled/released
+      }
+    }
+
+    if (totalBytes === 0 || totalBytes > MAX_BRANDING_LOGO_BYTES) {
+      return null;
+    }
+
+    const bytes = new Uint8Array(totalBytes);
+    let offset = 0;
+    for (const chunk of chunks) {
+      bytes.set(chunk, offset);
+      offset += chunk.byteLength;
+    }
+
+    if (!isPngBytes(bytes)) {
       return null;
     }
     return bytes;
@@ -312,6 +564,7 @@ export async function embedBrandingLogoInPdf(
     maxHeight?: number;
     fetchImpl?: typeof fetch;
     timeoutMs?: number;
+    dnsLookup?: DnsLookupAllFn;
   }
 ): Promise<{ image: PDFImage; width: number; height: number } | null> {
   if (!branding.isWhiteLabeled) {
@@ -324,6 +577,7 @@ export async function embedBrandingLogoInPdf(
       : await tryFetchLogoPngBytes(branding.logoUrl, {
           fetchImpl: options?.fetchImpl,
           timeoutMs: options?.timeoutMs,
+          dnsLookup: options?.dnsLookup,
         });
 
   if (!bytes) {

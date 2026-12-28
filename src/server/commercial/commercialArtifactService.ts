@@ -46,6 +46,12 @@
  */
 
 import { buildDossierPdfFromPayload } from '../../services/dossierPdfService.js';
+import { resolveServerTenantBranding } from '../../services/branding/enterpriseEligibility.js';
+import { resolvePdfBranding } from '../../services/branding/pdfBrandingAdapter.js';
+import type {
+  BrandingResolutionInput,
+  ResolvedPdfBranding,
+} from '../../services/branding/types.js';
 import {
   FeasibilityDossierService,
   type DossierProfile,
@@ -149,6 +155,7 @@ export interface FulfillSealedDossierParams {
   tenantId?: string;
   generatedByUserId?: string;
   fixedTimestamp?: string;
+  branding?: ResolvedPdfBranding | BrandingResolutionInput | null;
 }
 
 export interface FulfillSealedDossierResult {
@@ -185,6 +192,7 @@ export async function fulfillAndStoreSealedDossier(
   deps: {
     sealStore: ReportSealStore;
     blobStore: ArtifactBlobStore;
+    db?: unknown;
   }
 ): Promise<FulfillSealedDossierResult> {
   const erfNumber = String(params.erfNumber || '').trim();
@@ -215,13 +223,24 @@ export async function fulfillAndStoreSealedDossier(
     },
   } as unknown as ErfRecord;
 
+  const effectiveTenantId = params.tenantId || 'public';
+  const effectiveDb = deps.db ?? (deps.sealStore as unknown as { db?: unknown })?.db;
+  const resolvedBranding =
+    params.branding !== undefined
+      ? resolvePdfBranding(params.branding)
+      : effectiveDb && effectiveTenantId !== 'public'
+        ? await resolveServerTenantBranding(effectiveDb, effectiveTenantId)
+        : resolvePdfBranding(null, { enterpriseEligible: false });
+
   const dossierPayload = await FeasibilityDossierService.generateDossier(erfRecord, {
     profile: params.profile,
-    tenantId: params.tenantId || 'public',
+    tenantId: effectiveTenantId,
     fixedTimestamp: params.fixedTimestamp,
   });
 
-  const pdfBytes = await buildDossierPdfFromPayload(dossierPayload);
+  const pdfBytes = await buildDossierPdfFromPayload(dossierPayload, {
+    branding: resolvedBranding,
+  });
   const pdfBinarySha256 = computeArtifactDigest(pdfBytes);
 
   const canonicalObj = {

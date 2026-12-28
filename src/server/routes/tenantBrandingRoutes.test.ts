@@ -16,6 +16,10 @@ import {
   createGetTenantBrandingHandler,
   createSaveTenantBrandingHandler,
 } from './tenantBrandingRoutes.ts';
+import {
+  MAX_BRANDING_LOGO_BYTES,
+  type DnsLookupAllFn,
+} from '../../services/branding/pdfBrandingAdapter.ts';
 import { sanitizeAgentText } from '../text/sanitizeAgentText.ts';
 
 function createInMemoryFirestore(seed?: {
@@ -89,9 +93,10 @@ const openServers: Server[] = [];
 async function startBrandingApp(options: {
   db: any;
   identity?: { uid?: string; tenantId?: string | null; role?: string; isSuperAdmin?: boolean } | null;
+  dnsLookup?: DnsLookupAllFn;
 }) {
   const app = express();
-  app.use(express.json());
+  app.use(express.json({ limit: '1mb' }));
   app.use((req, _res, next) => {
     if (options.identity !== null) {
       (req as any).auth = {
@@ -105,7 +110,11 @@ async function startBrandingApp(options: {
     }
     next();
   });
-  const deps = { getDb: () => options.db, sanitizeAgentText };
+  const deps = {
+    getDb: () => options.db,
+    sanitizeAgentText,
+    dnsLookup: options.dnsLookup ?? (async () => [{ address: '93.184.216.34', family: 4 }]),
+  };
   app.get('/api/tenants/branding', createGetTenantBrandingHandler(deps));
   app.put('/api/tenants/branding', createSaveTenantBrandingHandler(deps));
 
@@ -241,5 +250,48 @@ describe('Tenant Branding API Routes (/api/tenants/branding)', () => {
     });
     assert.equal(badHexRes.status, 400);
     assert.equal(((await badHexRes.json()) as any).code, 'INVALID_PRIMARY_COLOR');
+  });
+
+  it('PUT rejects http:, private/metadata IP literals, oversized base64 URIs, and DNS-resolved private IPs', async () => {
+    const db = createInMemoryFirestore({
+      tenants: { 'tenant-ent': { name: 'Agency', tier: 'enterprise' } },
+      subscriptions: { 'tenant-ent': { tenantId: 'tenant-ent', planId: 'enterprise', status: 'active' } },
+    });
+
+    const dnsMap: Record<string, Array<{ address: string; family: number }>> = {
+      'loopback.evil.example': [{ address: '127.0.0.1', family: 4 }],
+      'metadata.evil.example': [{ address: '169.254.169.254', family: 4 }],
+      'rfc1918.evil.example': [{ address: '10.0.0.42', family: 4 }],
+    };
+    const baseUrl = await startBrandingApp({
+      db,
+      dnsLookup: async (hostname) => dnsMap[hostname] ?? [{ address: '93.184.216.34', family: 4 }],
+    });
+
+    const oversizedDataUri = `data:image/png;base64,${Buffer.alloc(MAX_BRANDING_LOGO_BYTES + 32, 0x42).toString('base64')}`;
+    const rejectedLogoUrls = [
+      'http://cdn.example.com/logo.png',
+      'https://127.0.0.1/logo.png',
+      'https://169.254.169.254/latest/meta-data/',
+      'https://192.168.1.5/logo.png',
+      'https://user:pass@cdn.example.com/logo.png',
+      'https://loopback.evil.example/logo.png',
+      'https://metadata.evil.example/logo.png',
+      'https://rfc1918.evil.example/logo.png',
+      oversizedDataUri,
+    ];
+
+    for (const logoUrl of rejectedLogoUrls) {
+      const res = await fetch(`${baseUrl}/api/tenants/branding`, {
+        method: 'PUT',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          agencyName: 'Agency',
+          logoUrl,
+        }),
+      });
+      assert.equal(res.status, 400, `Expected 400 for logoUrl=${logoUrl.slice(0, 64)}`);
+      assert.equal(((await res.json()) as { code?: string }).code, 'INVALID_LOGO_URL');
+    }
   });
 });

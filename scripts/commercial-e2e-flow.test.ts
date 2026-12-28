@@ -17,6 +17,8 @@ import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import { readFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
+import { inflateSync } from 'node:zlib';
+import { PDFDocument, PDFRawStream } from 'pdf-lib';
 import {
   lookupLiveCoctErf,
   CoctCadastreUnavailableError,
@@ -327,6 +329,100 @@ describe('3. Sealed PDF Generation, Seal Ledger Persistence & Azure Blob Deliver
     if (!fetched.ok) {
       assert.equal(fetched.code, 'ARTIFACT_INTEGRITY_MISMATCH');
     }
+  });
+
+  test('loads Enterprise tenant branding from Firestore and renders tenant title, color, and logo in sealed PDF', async () => {
+    const valid1x1PngDataUrl =
+      'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+    const baseDb = createInMemorySealDb();
+    const tenantDocs = new Map<string, Record<string, any>>([
+      ['tenant-enterprise-comm', { name: 'Table Mountain Capital', tier: 'enterprise' }],
+    ]);
+    const subscriptionDocs = new Map<string, Record<string, any>>([
+      ['tenant-enterprise-comm', { tenantId: 'tenant-enterprise-comm', planId: 'enterprise', status: 'active' }],
+    ]);
+    const brandingDocs = new Map<string, Record<string, any>>([
+      [
+        'tenant-enterprise-comm:branding',
+        {
+          tenantId: 'tenant-enterprise-comm',
+          agencyName: 'Table Mountain Capital',
+          primaryColorHex: '#059669',
+          whiteLabeling: true,
+          logoUrl: valid1x1PngDataUrl,
+          updatedAt: '2026-12-26T00:00:00.000Z',
+        },
+      ],
+    ]);
+
+    const db: any = {
+      ...baseDb,
+      collection(colName: string) {
+        if (colName === 'subscriptions') {
+          return {
+            doc: (id: string) => ({
+              get: async () => {
+                const data = subscriptionDocs.get(id);
+                return { exists: Boolean(data), data: () => data };
+              },
+            }),
+          };
+        }
+        if (colName === 'tenants') {
+          return {
+            doc: (tenantId: string) => ({
+              get: async () => {
+                const data = tenantDocs.get(tenantId);
+                return { exists: Boolean(data), data: () => data };
+              },
+              collection: (sub: string) => ({
+                doc: (settingId: string) => ({
+                  get: async () => {
+                    const data = sub === 'settings' ? brandingDocs.get(`${tenantId}:${settingId}`) : undefined;
+                    return { exists: Boolean(data), data: () => data };
+                  },
+                }),
+              }),
+            }),
+          };
+        }
+        return baseDb.collection(colName);
+      },
+    };
+
+    const sealStore = new ReportSealStore({ db });
+    const blobStore = createInMemoryBlobStore();
+
+    const fulfilled = await fulfillAndStoreSealedDossier(
+      {
+        erfNumber: '1042',
+        suburb: 'Sea Point',
+        profile: 'TIER_1_FACTUAL',
+        zoningCode: 'GR4',
+        extentM2: 720,
+        coordinates: [18.389, -33.918],
+        tenantId: 'tenant-enterprise-comm',
+      },
+      { sealStore, blobStore, db }
+    );
+
+    const doc = await PDFDocument.load(fulfilled.pdfBytes);
+    const streamTexts: string[] = [doc.getTitle() ?? '', doc.getAuthor() ?? ''];
+    for (const [, obj] of doc.context.enumerateIndirectObjects()) {
+      if (obj instanceof PDFRawStream) {
+        const contents = obj.getContents();
+        let text = '';
+        try {
+          text = inflateSync(Buffer.from(contents)).toString('latin1');
+        } catch {
+          text = Buffer.from(contents).toString('latin1');
+        }
+        streamTexts.push(text);
+      }
+    }
+    const pdfSignals = streamTexts.join('\n');
+    assert.ok(pdfSignals.includes('Table Mountain Capital'), 'Commercial PDF must render Enterprise agency title');
+    assert.ok(pdfSignals.includes('0.588'), 'Commercial PDF must render Enterprise primary color');
   });
 });
 

@@ -16,13 +16,26 @@ import { JSDOM } from 'jsdom';
 import { PDFDocument, PDFRawStream } from 'pdf-lib';
 import {
   CANONICAL_CAPEWISE_BRANDING,
+  MAX_BRANDING_LOGO_BYTES,
   buildBrandedFilename,
+  isBlockedBrandingIpAddress,
+  isValidBrandingLogoUrl,
   resolveAccentColorHex,
   resolvePdfBranding,
   tryFetchLogoPngBytes,
+  type DnsLookupAllFn,
 } from '../pdfBrandingAdapter.ts';
-import { buildPropertyPDFReportBytes } from '../../../utils/pdfGenerator.ts';
+import {
+  buildComparisonDossierPdfBytes,
+  buildPropertyPDFReportBytes,
+} from '../../../utils/pdfGenerator.ts';
 import { buildDossierPdfDocument, buildDossierPdfFromPayload } from '../../dossierPdfService.ts';
+import {
+  buildAssemblyPdf,
+  buildRatesPdf,
+  buildUdzPdf,
+} from '../../proformaExportService.ts';
+import { buildCadastreGisPdfBytes } from '../../cadastreExportService.ts';
 import { FeasibilityDossierService } from '../../permitwise/FeasibilityDossierService.ts';
 import { generateDossierPdf } from '../../solar/solarDossierPdfService.ts';
 import { TwoBranchComparisonService } from '../../solar/twoBranchComparisonService.ts';
@@ -451,5 +464,367 @@ describe('Shared PDF Branding Adapter', () => {
       run2.sealRecord.pdfBinarySha256,
       'Sealed branded solar dossier must remain deterministic'
     );
+  });
+
+  it('isValidBrandingLogoUrl rejects http:, credentials, IP literals, localhost, and oversized base64 URIs', () => {
+    // Valid public HTTPS & bounded PNG data URI
+    assert.equal(isValidBrandingLogoUrl('https://cdn.example.com/logo.png'), true);
+    assert.equal(isValidBrandingLogoUrl(VALID_PNG_DATA_URL), true);
+
+    // Reject plain HTTP, non-HTTP schemes, and embedded credentials
+    assert.equal(isValidBrandingLogoUrl('http://cdn.example.com/logo.png'), false);
+    assert.equal(isValidBrandingLogoUrl('javascript:alert(1)'), false);
+    assert.equal(isValidBrandingLogoUrl('https://user:pass@cdn.example.com/logo.png'), false);
+
+    // Reject IP literals, loopback, RFC1918, cloud metadata, and internal hostnames
+    assert.equal(isValidBrandingLogoUrl('https://127.0.0.1/logo.png'), false);
+    assert.equal(isValidBrandingLogoUrl('https://169.254.169.254/latest/meta-data/'), false);
+    assert.equal(isValidBrandingLogoUrl('https://10.0.0.1/logo.png'), false);
+    assert.equal(isValidBrandingLogoUrl('https://172.16.0.1/logo.png'), false);
+    assert.equal(isValidBrandingLogoUrl('https://192.168.1.10/logo.png'), false);
+    assert.equal(isValidBrandingLogoUrl('https://[::1]/logo.png'), false);
+    assert.equal(isValidBrandingLogoUrl('https://[fe80::1]/logo.png'), false);
+    assert.equal(isValidBrandingLogoUrl('https://localhost/logo.png'), false);
+    assert.equal(isValidBrandingLogoUrl('https://metadata.google.internal/logo.png'), false);
+
+    // Reject oversized base64 PNG data URI exceeding MAX_BRANDING_LOGO_BYTES
+    const oversizedBytes = Buffer.alloc(MAX_BRANDING_LOGO_BYTES + 16, 0x41);
+    const oversizedDataUrl = `data:image/png;base64,${oversizedBytes.toString('base64')}`;
+    assert.equal(isValidBrandingLogoUrl(oversizedDataUrl), false);
+
+    // IP range classifier checks
+    assert.equal(isBlockedBrandingIpAddress('127.0.0.1'), true);
+    assert.equal(isBlockedBrandingIpAddress('169.254.169.254'), true);
+    assert.equal(isBlockedBrandingIpAddress('10.20.30.40'), true);
+    assert.equal(isBlockedBrandingIpAddress('172.16.0.1'), true);
+    assert.equal(isBlockedBrandingIpAddress('172.31.255.254'), true);
+    assert.equal(isBlockedBrandingIpAddress('192.168.0.1'), true);
+    assert.equal(isBlockedBrandingIpAddress('::1'), true);
+    assert.equal(isBlockedBrandingIpAddress('fe80::1'), true);
+    assert.equal(isBlockedBrandingIpAddress('fc00::1'), true);
+    assert.equal(isBlockedBrandingIpAddress('::ffff:169.254.169.254'), true);
+    assert.equal(isBlockedBrandingIpAddress('::ffff:a9fe:a9fe'), true);
+    assert.equal(isBlockedBrandingIpAddress('172.217.112.4'), false);
+    assert.equal(isBlockedBrandingIpAddress('93.184.216.34'), false);
+  });
+
+  it('tryFetchLogoPngBytes blocks private/metadata DNS targets, 3xx redirects, and aborts oversized chunked streams', async () => {
+    const blockedIps = [
+      '127.0.0.1',
+      '169.254.169.254',
+      '10.0.0.5',
+      '172.16.5.4',
+      '192.168.1.50',
+      '::1',
+      'fe80::1',
+      '::ffff:127.0.0.1',
+    ];
+
+    for (const ip of blockedIps) {
+      let fetchCalled = false;
+      const dnsLookup: DnsLookupAllFn = async () => [{ address: ip, family: ip.includes(':') ? 6 : 4 }];
+      const result = await tryFetchLogoPngBytes('https://rebind.example.com/logo.png', {
+        dnsLookup,
+        fetchImpl: (async () => {
+          fetchCalled = true;
+          return new Response(VALID_1X1_PNG_BYTES, { status: 200 });
+        }) as typeof fetch,
+      });
+      assert.equal(result, null, `Expected null when hostname resolves to ${ip}`);
+      assert.equal(fetchCalled, false, `Must not call fetch when hostname resolves to ${ip}`);
+    }
+
+    const publicDns: DnsLookupAllFn = async () => [{ address: '93.184.216.34', family: 4 }];
+
+    // Verify redirect: 'error' is passed and 3xx redirects are rejected
+    let observedRedirectMode: RequestRedirect | undefined;
+    const redirectResult = await tryFetchLogoPngBytes('https://cdn.example.com/redirect-logo.png', {
+      dnsLookup: publicDns,
+      fetchImpl: (async (_input, init) => {
+        observedRedirectMode = init?.redirect;
+        return new Response(null, { status: 302, headers: { location: 'http://169.254.169.254/latest' } });
+      }) as typeof fetch,
+    });
+    assert.equal(observedRedirectMode, 'error');
+    assert.equal(redirectResult, null);
+
+    // Mock chunked HTTP response without Content-Length exceeding MAX_BRANDING_LOGO_BYTES
+    const chunkSize = 80 * 1024; // 3 chunks = 240KB > 200KB
+    let chunksPulled = 0;
+    let streamCancelled = false;
+    let signalAborted = false;
+
+    const oversizedStream = new ReadableStream<Uint8Array>(
+      {
+        pull(controller) {
+          chunksPulled += 1;
+          const chunk = new Uint8Array(chunkSize);
+          if (chunksPulled === 1) {
+            chunk.set(VALID_1X1_PNG_BYTES, 0);
+          }
+          controller.enqueue(chunk);
+          if (chunksPulled >= 10) {
+            controller.close();
+          }
+        },
+        cancel() {
+          streamCancelled = true;
+        },
+      },
+      { highWaterMark: 0 }
+    );
+
+    const chunkedResult = await tryFetchLogoPngBytes('https://cdn.example.com/chunked-huge.png', {
+      dnsLookup: publicDns,
+      fetchImpl: (async (_input, init) => {
+        init?.signal?.addEventListener('abort', () => {
+          signalAborted = true;
+        });
+        return new Response(oversizedStream, { status: 200 });
+      }) as typeof fetch,
+    });
+    assert.equal(chunkedResult, null, 'Oversized chunked response must return null');
+    assert.equal(streamCancelled, true, 'Oversized chunked stream must be cancelled mid-stream');
+    assert.equal(signalAborted, true, 'AbortController must abort on oversized chunked stream');
+    assert.ok(chunksPulled <= 3, `Stream should abort at chunk 3, pulled ${chunksPulled}`);
+
+    // Valid public HTTPS PNG succeeds via streaming reader
+    const validResult = await tryFetchLogoPngBytes('https://cdn.example.com/valid.png', {
+      dnsLookup: publicDns,
+      fetchImpl: (async () =>
+        new Response(VALID_1X1_PNG_BYTES, {
+          status: 200,
+          headers: { 'content-type': 'image/png' },
+        })) as typeof fetch,
+    });
+    assert.ok(validResult && validResult.byteLength === VALID_1X1_PNG_BYTES.byteLength);
+  });
+
+  it('comparison, proforma, and cadastre GIS PDF exporters render Enterprise branding when active', async () => {
+    const enterpriseBranding = {
+      agencyName: 'Atlantic Crest Valuations',
+      primaryColorHex: '#059669', // rgb(0.020, 0.588, 0.412)
+      whiteLabeling: true,
+      logoPngBytes: VALID_1X1_PNG_BYTES,
+    };
+    const expectedRgbSignal = '0.588';
+
+    // 1. Comparison Dossier PDF
+    const comparisonDossier: Parameters<typeof buildComparisonDossierPdfBytes>[0] = {
+      schemaVersion: '1.0.0',
+      generatedAt: '2026-12-26T10:00:00.000Z',
+      weights: { extent: 40, affordability: 30, evidence: 30 },
+      statutoryDisclaimer: 'Indicative CoCT DMS 2015 schedule.',
+      scores: [
+        { id: 'p1', label: 'Erf 1042', rank: 1, total: 88, extent: 90, affordability: 85, evidence: 89, missing: [] },
+      ],
+      entries: [
+        {
+          id: 'p1',
+          title: 'Erf 1042 Sea Point',
+          erfNumber: '1042',
+          address: '10 Main Rd',
+          suburb: 'Sea Point',
+          allotmentArea: 'Sea Point',
+          extentM2: 650,
+          valuationZar: 4_800_000,
+          monthlyRatesZar: 2_500,
+          totalMonthlyUtilityEstimateZar: 3_400,
+          zoningCode: 'GR4',
+          zoningCategory: 'General Residential',
+          zoningName: 'GR4',
+          dmsRules: {
+            code: 'GR4',
+            name: 'General Residential 4',
+            category: 'General Residential',
+            maxFloorFactor: 1.5,
+            maxCoveragePct: 60,
+            maxHeightM: 24,
+            primaryUses: ['Flats'],
+            consentUses: [],
+            additionalUses: [],
+            statutoryNotice: 'Indicative DMS 2015.',
+          },
+          center: { lng: 18.389, lat: -33.918 },
+          provenance: {
+            sourceId: 'coct-open-data',
+            sourceName: 'CoCT Open Data',
+            verificationStatus: 'verified',
+            retrievedAt: '2026-12-26T00:00:00.000Z',
+          },
+        } as unknown as Parameters<typeof buildComparisonDossierPdfBytes>[0]['entries'][number],
+      ],
+    };
+    const comparisonBytes = await buildComparisonDossierPdfBytes(comparisonDossier, {
+      branding: enterpriseBranding,
+    });
+    const comparisonSignals = await extractPdfTextSignals(comparisonBytes);
+    assert.ok(comparisonSignals.includes('ATLANTIC CREST VALUATIONS'));
+    assert.ok(comparisonSignals.includes(expectedRgbSignal));
+
+    // 2. Proforma PDFs (Assembly, Rates, UDZ)
+    const assemblyBytes = await buildAssemblyPdf({
+      parcels: [
+        {
+          id: '1',
+          erfNumber: '1042',
+          suburb: 'Sea Point',
+          municipality: 'City of Cape Town',
+          currentZoning: 'GR4',
+          areaSqm: 650,
+          currentValuationZar: 4_800_000,
+          geometry: {
+            type: 'Feature',
+            properties: {},
+            geometry: {
+              type: 'Polygon',
+              coordinates: [
+                [
+                  [18.388, -33.918],
+                  [18.389, -33.918],
+                  [18.389, -33.919],
+                  [18.388, -33.919],
+                  [18.388, -33.918],
+                ],
+              ],
+            },
+          },
+        },
+      ],
+      combinedAreaSqm: 650,
+      combinedPerimeterMeters: 110,
+      asIsScenario: {
+        id: 'as-is',
+        name: 'As-Is Baseline',
+        zoningCode: 'SR1',
+        zoningName: 'Single Residential 1',
+        far: 1.0,
+        maxHeightMeters: 10,
+        estimatedStoreys: 2,
+        maxCoveragePercent: 50,
+        groundFloorFootprintSqm: 325,
+        permissibleGlaSqm: 650,
+        estimatedResidentialUnits: 1,
+        requiredParkingBays: 2,
+        estimatedGdvZar: 8_000_000,
+        monthlyRatesZar: 2_200,
+        primaryUses: ['Dwelling house'],
+        setbacks: { street: '3.5m', side: '3.0m', rear: '3.0m' },
+      },
+      proposedScenario: {
+        id: 'proposed',
+        name: 'Proposed GR4',
+        zoningCode: 'GR4',
+        zoningName: 'General Residential 4',
+        far: 1.5,
+        maxHeightMeters: 24,
+        estimatedStoreys: 6,
+        maxCoveragePercent: 60,
+        groundFloorFootprintSqm: 390,
+        permissibleGlaSqm: 975,
+        estimatedResidentialUnits: 12,
+        requiredParkingBays: 12,
+        estimatedGdvZar: 22_000_000,
+        monthlyRatesZar: 4_100,
+        primaryUses: ['Flats'],
+        setbacks: { street: '4.5m', side: '4.5m', rear: '4.5m' },
+      },
+      comparison: {
+        glaDeltaSqm: 325,
+        glaPercentageLift: 50,
+        unitsDelta: 11,
+        parkingDeltaBays: 10,
+        gdvDeltaZar: 14_000_000,
+        ratesDeltaZar: 1_900,
+      },
+      generatedAt: '2026-12-26T10:00:00.000Z',
+      branding: enterpriseBranding,
+    });
+    const assemblySignals = await extractPdfTextSignals(assemblyBytes);
+    assert.ok(assemblySignals.includes('ATLANTIC CREST VALUATIONS'));
+    assert.ok(assemblySignals.includes(expectedRgbSignal));
+
+    const ratesPayload: Parameters<typeof buildRatesPdf>[0] = {
+      calculation: {
+        taxYear: '2026/27',
+        category: 'residential',
+        marketValueZar: 5_000_000,
+        exemptValueZar: 620_000,
+        rateableValueZar: 4_380_000,
+        rateFactor: 0.006344,
+        monthlyRatesZar: 2_316,
+        annualRatesZar: 27_787,
+        rebateCapExceeded: false,
+        utilitiesStatus: 'UNVERIFIED_EXCLUDED',
+        totalFixedUtilitiesInclVatZar: null,
+        disclaimers: ['Indicative estimate only.'],
+      } as unknown as Parameters<typeof buildRatesPdf>[0]['calculation'],
+      erfNumber: '1042',
+      zoning: 'GR4',
+      meterSizeMm: 20,
+      includeFixedUtilities: false,
+      annexure6FixedVerified: false,
+      generatedAt: '2026-12-26T10:00:00.000Z',
+      branding: enterpriseBranding,
+    };
+    const ratesBytes = await buildRatesPdf(ratesPayload);
+    const ratesSignals = await extractPdfTextSignals(ratesBytes);
+    assert.ok(ratesSignals.includes('ATLANTIC CREST VALUATIONS'));
+    assert.ok(ratesSignals.includes(expectedRgbSignal));
+
+    const udzPayload: Parameters<typeof buildUdzPdf>[0] = {
+      amortization: {
+        projectType: 'new_erection',
+        acquisitionMode: 'direct_cost',
+        rawExpenditureZar: 10_000_000,
+        totalQualifyingCapexZar: 10_000_000,
+        deemedQualifyingPercent: 100,
+        marginalTaxRatePercent: 27,
+        discountRatePercent: 10,
+        totalTaxSavingsZar: 2_700_000,
+        npvTaxSavingsZar: 1_850_000,
+        statutoryReference: 'Income Tax Act Section 13quat',
+        disclaimer: 'Advisory simulation only.',
+        annualSchedule: [
+          { year: 1, ratePercent: 20, writeOffZar: 2_000_000, taxSavingsZar: 540_000, cumulativeTaxSavingsZar: 540_000, discountedSavingsZar: 490_909 },
+        ],
+      } as unknown as Parameters<typeof buildUdzPdf>[0]['amortization'],
+      erfNumber: '1042',
+      suburb: 'Woodstock',
+      generatedAt: '2026-12-26T10:00:00.000Z',
+      branding: enterpriseBranding,
+    };
+    const udzBytes = await buildUdzPdf(udzPayload);
+    const udzSignals = await extractPdfTextSignals(udzBytes);
+    assert.ok(udzSignals.includes('ATLANTIC CREST VALUATIONS'));
+    assert.ok(udzSignals.includes(expectedRgbSignal));
+
+    // 3. Cadastre GIS PDF
+    const cadastreBytes = await buildCadastreGisPdfBytes(
+      [
+        {
+          id: 'p1',
+          erfNumber: '1042',
+          suburb: 'Sea Point',
+          address: '10 Main Rd',
+          municipality: 'City of Cape Town',
+          allotmentArea: 'Sea Point',
+          zoningCode: 'GR4',
+          zoningDescription: 'General Residential 4',
+          extentM2: 650,
+          valuationZar: 4_800_000,
+          center: { lng: 18.389, lat: -33.918 },
+        },
+      ],
+      {
+        mode: 'selected',
+        tenantId: 'tenant-ent',
+        dateStr: '2026-12-26',
+        branding: enterpriseBranding,
+      }
+    );
+    const cadastreSignals = await extractPdfTextSignals(cadastreBytes);
+    assert.ok(cadastreSignals.includes('ATLANTIC CREST VALUATIONS'));
+    assert.ok(cadastreSignals.includes(expectedRgbSignal));
   });
 });

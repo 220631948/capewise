@@ -674,15 +674,30 @@ function formatDossierDevelopmentControls(entry: ComparisonDossierEntry): string
   return parts.length > 0 ? parts.join(' | ') : 'Not specified in DMS schedule';
 }
 
+export interface ComparisonDossierPdfOptions {
+  branding?: ResolvedPdfBranding | BrandingResolutionInput | null;
+}
+
 /**
  * Builds a multi-parcel A4 landscape underwriting dossier PDF as raw bytes.
  * Bounded to the first 4 parcels in `dossier.entries`.
  */
 export async function buildComparisonDossierPdfBytes(
-  dossier: ComparisonDossier
+  dossier: ComparisonDossier,
+  options?: ComparisonDossierPdfOptions
 ): Promise<Uint8Array> {
   const { PDFDocument, rgb, StandardFonts } = await import('pdf-lib');
+  const resolvedBranding =
+    options?.branding !== undefined
+      ? resolvePdfBranding(options.branding)
+      : await fetchActiveTenantBranding();
+
   const pdfDoc = await PDFDocument.create();
+  pdfDoc.setTitle(
+    sanitizePdfText(`${resolvedBranding.displayName} - Multi-Parcel Underwriting Dossier`)
+  );
+  pdfDoc.setAuthor(sanitizePdfText(resolvedBranding.displayName));
+
   const fontRegular = await pdfDoc.embedFont(StandardFonts.Helvetica);
   const fontBold = await pdfDoc.embedFont(StandardFonts.HelveticaBold);
   const fontMono = await pdfDoc.embedFont(StandardFonts.Courier);
@@ -693,13 +708,24 @@ export async function buildComparisonDossierPdfBytes(
   const margin = 32;
   const contentWidth = pageWidth - margin * 2;
 
-  const colorBrand = rgb(0.055, 0.596, 0.851); // CapeWise primary-500 (#0e98d9)
+  const colorBrand = resolvedBranding.isWhiteLabeled
+    ? rgb(resolvedBranding.primaryRgb.r, resolvedBranding.primaryRgb.g, resolvedBranding.primaryRgb.b)
+    : rgb(0.055, 0.596, 0.851); // CapeWise primary-500 (#0e98d9)
   const colorHeaderBg = rgb(0.08, 0.14, 0.22);
   const colorTextDark = rgb(0.1, 0.12, 0.15);
   const colorTextMuted = rgb(0.4, 0.44, 0.5);
   const colorRowAlt = rgb(0.96, 0.97, 0.99);
   const colorBorder = rgb(0.84, 0.87, 0.91);
   const colorNoticeBg = rgb(0.95, 0.97, 1.0);
+
+  const embeddedLogo = await embedBrandingLogoInPdf(pdfDoc, resolvedBranding, {
+    maxWidth: 32,
+    maxHeight: 32,
+  });
+
+  const headerTitle = resolvedBranding.isWhiteLabeled
+    ? `${sanitizePdfText(resolvedBranding.displayNameUpper)} - MULTI-PARCEL UNDERWRITING DOSSIER`
+    : 'CAPEWISE GIS - MULTI-PARCEL UNDERWRITING DOSSIER';
 
   const entries = dossier.entries.slice(0, 4);
   const scoreById = new Map(dossier.scores.map((s) => [s.id, s]));
@@ -721,15 +747,25 @@ export async function buildComparisonDossierPdfBytes(
       height: 3,
       color: colorBrand,
     });
-    page.drawText('CAPEWISE GIS - MULTI-PARCEL UNDERWRITING DOSSIER', {
-      x: margin,
+    let headerTextX = margin;
+    if (embeddedLogo) {
+      page.drawImage(embeddedLogo.image, {
+        x: margin,
+        y: pageHeight - 27 - embeddedLogo.height / 2,
+        width: embeddedLogo.width,
+        height: embeddedLogo.height,
+      });
+      headerTextX = margin + embeddedLogo.width + 10;
+    }
+    page.drawText(headerTitle, {
+      x: headerTextX,
       y: pageHeight - 28,
       size: 13,
       font: fontBold,
       color: rgb(1, 1, 1),
     });
     page.drawText(sanitizePdfText(subtitle), {
-      x: margin,
+      x: headerTextX,
       y: pageHeight - 44,
       size: 8.5,
       font: fontRegular,
@@ -1051,10 +1087,21 @@ export async function buildComparisonDossierPdfBytes(
  * Generates and downloads a multi-parcel PDF underwriting dossier.
  */
 export async function generateComparisonDossierPDF(
-  dossier: ComparisonDossier
+  dossier: ComparisonDossier,
+  options?: ComparisonDossierPdfOptions
 ): Promise<string> {
-  const pdfBytes = await buildComparisonDossierPdfBytes(dossier);
-  const filename = getComparisonExportFilename('pdf', dossier.generatedAt.slice(0, 10));
+  const resolvedBranding =
+    options?.branding !== undefined
+      ? resolvePdfBranding(options.branding)
+      : await fetchActiveTenantBranding();
+  const pdfBytes = await buildComparisonDossierPdfBytes(dossier, { branding: resolvedBranding });
+  const dateSlug = dossier.generatedAt.slice(0, 10);
+  const defaultFilename = getComparisonExportFilename('pdf', dateSlug);
+  const filename = buildBrandedFilename(
+    resolvedBranding,
+    `comparison_dossier_${dateSlug}.pdf`,
+    { defaultFilename, lowercase: true }
+  );
   const blob = new Blob([pdfBytes], { type: 'application/pdf' });
   downloadBlob(blob, filename);
   return filename;

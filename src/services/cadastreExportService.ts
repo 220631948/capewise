@@ -75,6 +75,16 @@ import {
   isNullIsland as isNullIslandGuard,
 } from '@/utils/coordinateGuards';
 import { formatZar, formatNumberZa } from '@/utils/formatters';
+import {
+  buildBrandedFilename,
+  embedBrandingLogoInPdf,
+  resolvePdfBranding,
+} from '@/services/branding/pdfBrandingAdapter';
+import { fetchActiveTenantBranding } from '@/services/branding/clientBranding';
+import type {
+  BrandingResolutionInput,
+  ResolvedPdfBranding,
+} from '@/services/branding/types';
 
 export type { DxfCoordinateMode } from '@/utils/geoExport';
 
@@ -716,6 +726,7 @@ export interface GisPdfOptions {
   maxRows?: number;
   /** Optional MapLibre canvas PNG data URL (`data:image/png;base64,...`) captured via preserveDrawingBuffer. */
   mapSnapshotDataUrl?: string | null;
+  branding?: ResolvedPdfBranding | BrandingResolutionInput | null;
 }
 
 function decodePngDataUrl(dataUrl: string | null | undefined): Uint8Array | null {
@@ -760,18 +771,32 @@ export async function buildCadastreGisPdfBytes(
   const totalRates = records.reduce((s, r) => s + coctRateFor(r).monthlyRates, 0);
 
   const { PDFDocument, rgb, StandardFonts } = await import('pdf-lib');
+  const resolvedBranding =
+    opts.branding !== undefined
+      ? resolvePdfBranding(opts.branding)
+      : await fetchActiveTenantBranding();
+
   const pdfDoc = await PDFDocument.create();
+  pdfDoc.setTitle(`${resolvedBranding.displayName} - GIS Planner Dossier`);
+  pdfDoc.setAuthor(resolvedBranding.displayName);
   const font = await pdfDoc.embedFont(StandardFonts.Helvetica);
   const fontBold = await pdfDoc.embedFont(StandardFonts.HelveticaBold);
   const fontMono = await pdfDoc.embedFont(StandardFonts.Courier);
 
-  // Palette — approximates surface/primary/state tokens for print (light paper)
-  const primary = rgb(0.055, 0.596, 0.851); // primary-500 #0e98d9
+  // Palette — resolved tenant primary or CapeWise default tokens for print (light paper)
+  const primary = resolvedBranding.isWhiteLabeled
+    ? rgb(resolvedBranding.primaryRgb.r, resolvedBranding.primaryRgb.g, resolvedBranding.primaryRgb.b)
+    : rgb(0.055, 0.596, 0.851); // primary-500 #0e98d9
   const surface900 = rgb(0.06, 0.09, 0.16); // surface-900 approx
   const surface500 = rgb(0.39, 0.45, 0.55);
   const border = rgb(0.85, 0.88, 0.92);
   const cardBg = rgb(0.96, 0.97, 0.98);
   const slate = rgb(0.12, 0.16, 0.23);
+
+  const embeddedLogo = await embedBrandingLogoInPdf(pdfDoc, resolvedBranding, {
+    maxWidth: 28,
+    maxHeight: 28,
+  });
 
   const addPage = (): ReturnType<typeof pdfDoc.addPage> => pdfDoc.addPage([842, 595]); // A4 landscape for table
   let page: ReturnType<typeof pdfDoc.addPage> = addPage();
@@ -794,8 +819,21 @@ export async function buildCadastreGisPdfBytes(
 
   // ── Header banner
   page.drawRectangle({ x: 0, y: 595 - 44, width: 842, height: 44, color: primary });
-  drawText('CAPEWISE  —  GIS PLANNER DOSSIER', margin, 595 - 22, 11, rgb(1, 1, 1), fontBold);
-  drawText(`EPSG:4326  ·  GV2025 Roll  ·  DMS 2015  ·  ${opts.datasetLabel ?? 'Cadastre & Valuation'}`, margin, 595 - 34, 6.5, rgb(0.92, 0.96, 1));
+  let headerTextX = margin;
+  if (embeddedLogo) {
+    page.drawImage(embeddedLogo.image, {
+      x: margin,
+      y: 595 - 22 - embeddedLogo.height / 2,
+      width: embeddedLogo.width,
+      height: embeddedLogo.height,
+    });
+    headerTextX = margin + embeddedLogo.width + 10;
+  }
+  const headerTitle = resolvedBranding.isWhiteLabeled
+    ? `${resolvedBranding.displayNameUpper}  —  GIS PLANNER DOSSIER`
+    : 'CAPEWISE  —  GIS PLANNER DOSSIER';
+  drawText(headerTitle, headerTextX, 595 - 22, 11, rgb(1, 1, 1), fontBold);
+  drawText(`EPSG:4326  ·  GV2025 Roll  ·  DMS 2015  ·  ${opts.datasetLabel ?? 'Cadastre & Valuation'}`, headerTextX, 595 - 34, 6.5, rgb(0.92, 0.96, 1));
   const tenantLabel = opts.tenantId ? `Tenant: ${String(opts.tenantId).slice(0, 22)}` : 'Tenant: current workspace';
   drawText(`${dateStr}  ·  ${records.length} parcels  ·  Mode: ${opts.mode.toUpperCase()}  ·  ${tenantLabel}`, 842 - margin - 360, 595 - 22, 7, rgb(1, 1, 1), fontMono);
   drawText('Tenant-scoped — no cross-tenant data · DEMO labels where fixture provenance is synthetic', 842 - margin - 360, 595 - 32, 5.5, rgb(0.92, 0.96, 1));
@@ -979,7 +1017,10 @@ export async function buildCadastreGisPdfBytes(
   // ── Disclaimer footer (brand + demo)
   const footerY = 18;
   page.drawLine({ start: { x: margin, y: footerY + 14 }, end: { x: 842 - margin, y: footerY + 14 }, thickness: 0.5, color: border });
-  drawText('CapeWise GIS — City of Cape Town Urban Property Intelligence · Cadastre dossiers are statutory excerpts, not deeds; verify with Deeds Office / SG diagram.', margin, footerY + 6, 5.5, surface500);
+  const footerBrandPrefix = resolvedBranding.isWhiteLabeled
+    ? `${resolvedBranding.displayName} —`
+    : 'CapeWise GIS —';
+  drawText(`${footerBrandPrefix} City of Cape Town Urban Property Intelligence · Cadastre dossiers are statutory excerpts, not deeds; verify with Deeds Office / SG diagram.`, margin, footerY + 6, 5.5, surface500);
   drawText(`Demo / fixture parcels are labelled DEMO where synthetic (e.g. fixture erf 1029 Cafda Village). Tenant-scoped export — no cross-tenant leakage.`, margin, footerY - 2, 5.5, surface500);
   drawText(`Page 1 of ${pdfDoc.getPageCount()}`, 842 - margin - 62, footerY + 6, 5.5, surface500, fontMono);
 
@@ -1000,10 +1041,23 @@ export async function generateCadastreGisPdf(
 ): Promise<string> {
   if (records.length === 0) throw new Error('No records to export.');
   const dateStr = opts.dateStr ?? isoDate();
-  const filename = getExportFilename('pdf', opts.mode, dateStr);
+  const resolvedBranding =
+    opts.branding !== undefined
+      ? resolvePdfBranding(opts.branding)
+      : await fetchActiveTenantBranding();
+  const defaultFilename = getExportFilename('pdf', opts.mode, dateStr);
+  const filename = buildBrandedFilename(
+    resolvedBranding,
+    `cadastre_${opts.mode}_${dateStr}.pdf`,
+    { defaultFilename, lowercase: true }
+  );
 
   try {
-    const bytes = await buildCadastreGisPdfBytes(records, { ...opts, dateStr });
+    const bytes = await buildCadastreGisPdfBytes(records, {
+      ...opts,
+      dateStr,
+      branding: resolvedBranding,
+    });
     const blob = new Blob([bytes as unknown as BlobPart], { type: 'application/pdf' });
     downloadBlob(blob, filename);
     return filename;

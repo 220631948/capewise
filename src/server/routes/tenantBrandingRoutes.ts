@@ -41,6 +41,8 @@ import {
   isValidBrandingLogoUrl,
   normalizeHexColor,
   resolveAccentColorHex,
+  validateBrandingLogoUrlDns,
+  type DnsLookupAllFn,
 } from '../../services/branding/pdfBrandingAdapter.ts';
 import { isTenantEnterpriseEligible } from '../../services/branding/enterpriseEligibility.ts';
 import type { TenantBrandingConfig } from '../../services/branding/types.ts';
@@ -48,6 +50,7 @@ import type { TenantBrandingConfig } from '../../services/branding/types.ts';
 export interface TenantBrandingRouteDeps {
   getDb: () => any;
   sanitizeAgentText: (value: string, max?: number) => string;
+  dnsLookup?: DnsLookupAllFn;
 }
 
 function resolveVerifiedTenantId(req: any): string {
@@ -171,11 +174,22 @@ export function createSaveTenantBrandingHandler(
 
       const rawLogoUrl =
         typeof body.logoUrl === 'string' ? body.logoUrl.trim() : '';
-      if (rawLogoUrl && !isValidBrandingLogoUrl(rawLogoUrl)) {
-        return res.status(400).json({
-          error: 'Logo URL must be a valid http(s) URL.',
-          code: 'INVALID_LOGO_URL',
+      if (rawLogoUrl) {
+        if (!isValidBrandingLogoUrl(rawLogoUrl)) {
+          return res.status(400).json({
+            error: 'Logo URL must be a valid public HTTPS URL or a PNG data URI within the 200KB size limit.',
+            code: 'INVALID_LOGO_URL',
+          });
+        }
+        const dnsAllowed = await validateBrandingLogoUrlDns(rawLogoUrl, {
+          dnsLookup: deps.dnsLookup,
         });
+        if (!dnsAllowed) {
+          return res.status(400).json({
+            error: 'Logo URL host could not be verified as a public address.',
+            code: 'INVALID_LOGO_URL',
+          });
+        }
       }
 
       const requestedWhiteLabeling = body.whiteLabeling === true;

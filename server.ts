@@ -7490,7 +7490,7 @@ async function startServer() {
           coordinates: matchedParcel?.coordinates,
           tenantId: rawBody.uid ? `tenant_${rawBody.uid}` : 'public',
         },
-        { sealStore, blobStore }
+        { sealStore, blobStore, db }
       );
 
       const payload = {
@@ -7605,7 +7605,7 @@ async function startServer() {
           tenantId: tenantId || 'public',
           generatedByUserId: userId,
         },
-        { sealStore, blobStore }
+        { sealStore, blobStore, db }
       );
 
       const result = await gateway.fulfillConciergeOrder({
