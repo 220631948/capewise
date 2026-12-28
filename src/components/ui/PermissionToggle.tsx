@@ -33,6 +33,8 @@
  * CHANGE NOTES:
  *   - Requires an authenticated user; fetches a fresh ID token per toggle
  *   - Added role=switch + aria-checked + aria-label for WCAG 2.1 4.1.2 compliance (Workstream E, 2026-09-04)
+ *   - 2026-12-27: Migrated track to bg-primary-fill / bg-border-control and thumb to
+ *     bg-fg-on-primary for WCAG 2.2 SC 1.4.11 AA contrast across light and dark modes.
  *
  * AI AGENT NOTES:
  *   - Endpoint lives behind the app's backend; keep Bearer token flow intact
