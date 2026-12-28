@@ -21,7 +21,8 @@ import {
   RatesCalculatorPanel,
   deriveRatesUiState,
 } from '@/components/rates/RatesCalculatorPanel';
-import { buildRatesCalculatorPath } from '@/utils/ratesCalculatorUrl';
+import { buildMapParcelPath, buildRatesCalculatorPath } from '@/utils/ratesCalculatorUrl';
+import { DOSSIER_TIERS } from '@/components/commercial/DossierTierComparisonTable';
 
 describe('Slice 1A Public Pages & RatesCalculatorPanel Unit Suite', () => {
   it('renders RatesCalculatorPage, PaiaPage, and TermsPage via SSR without throwing', () => {
@@ -373,6 +374,264 @@ describe('Slice 1A Public Pages & RatesCalculatorPanel Unit Suite', () => {
       g.window = prevWindow;
       g.document = prevDocument;
       g.IS_REACT_ACT_ENVIRONMENT = prevAct;
+      dom.window.close();
+    }
+  });
+
+  it('buildMapParcelPath builds /app/map?erf=<encoded> without location param and falls back to /app/map', () => {
+    assert.strictEqual(buildMapParcelPath(), '/app/map');
+    assert.strictEqual(buildMapParcelPath(null), '/app/map');
+    assert.strictEqual(buildMapParcelPath(''), '/app/map');
+    assert.strictEqual(buildMapParcelPath('   '), '/app/map');
+    assert.strictEqual(buildMapParcelPath(' 1234 '), '/app/map?erf=1234');
+    assert.strictEqual(buildMapParcelPath('1234/5'), '/app/map?erf=1234%2F5');
+    assert.strictEqual(buildMapParcelPath('ERF 99').includes('location='), false);
+  });
+
+  it('renders RatesCalculatorPage via SSR without AuthProvider with ?erf= map link and dossier CTA', () => {
+    const html = renderToStaticMarkup(
+      React.createElement(
+        MemoryRouter,
+        { initialEntries: ['/rates?erf=9901&suburb=CLAREMONT'] },
+        React.createElement(RatesCalculatorPage)
+      )
+    );
+    assert.ok(html.includes('/app/map?erf=9901'), 'SSR output must include ?erf=9901 map handoff');
+    assert.ok(
+      html.includes(`R${DOSSIER_TIERS.TIER_1_FACTUAL.priceZar}`),
+      'SSR output must include dossier CTA price from DOSSIER_TIERS'
+    );
+  });
+
+  it('omits dossier CTA in workspace variant and when onRequestDossier is not provided', () => {
+    const workspaceHtml = renderToStaticMarkup(
+      React.createElement(
+        MemoryRouter,
+        null,
+        React.createElement(RatesCalculatorPanel, {
+          variant: 'workspace',
+          erfNumber: '1234',
+        })
+      )
+    );
+    assert.strictEqual(workspaceHtml.includes('Order Property Dossier'), false);
+    assert.strictEqual(workspaceHtml.includes('Open Live Parcel Map'), false);
+
+    const editorialWithoutCallbackHtml = renderToStaticMarkup(
+      React.createElement(
+        MemoryRouter,
+        null,
+        React.createElement(RatesCalculatorPanel, {
+          variant: 'editorial',
+          erfNumber: '1234',
+        })
+      )
+    );
+    assert.strictEqual(editorialWithoutCallbackHtml.includes('Order Property Dossier'), false);
+    assert.ok(editorialWithoutCallbackHtml.includes('/app/map?erf=1234'));
+  });
+
+  it('updates ?erf= map link on parcel resolution and opens prefilled CommercialSnapshotCheckoutModal on dossier CTA click', async () => {
+    const dom = new JSDOM('<!doctype html><html><body><div id="app"></div></body></html>', {
+      url: 'http://localhost/rates',
+    });
+
+    const g = globalThis as Record<string, unknown>;
+    const domGlobalKeys = [
+      'window',
+      'document',
+      'EventTarget',
+      'Event',
+      'CustomEvent',
+      'NodeFilter',
+      'HTMLElement',
+      'HTMLInputElement',
+      'HTMLTextAreaElement',
+      'HTMLSelectElement',
+      'HTMLFormElement',
+      'SVGElement',
+      'Element',
+      'Node',
+      'MutationObserver',
+      'getComputedStyle',
+      'requestAnimationFrame',
+      'cancelAnimationFrame',
+      'IS_REACT_ACT_ENVIRONMENT',
+      'fetch',
+    ] as const;
+    const savedGlobals = new Map<string, unknown>();
+    for (const key of domGlobalKeys) {
+      savedGlobals.set(key, g[key]);
+    }
+
+    g.window = dom.window;
+    g.document = dom.window.document;
+    g.EventTarget = dom.window.EventTarget;
+    g.Event = dom.window.Event;
+    g.CustomEvent = dom.window.CustomEvent;
+    g.NodeFilter = dom.window.NodeFilter;
+    g.HTMLElement = dom.window.HTMLElement;
+    g.HTMLInputElement = dom.window.HTMLInputElement;
+    g.HTMLTextAreaElement = dom.window.HTMLTextAreaElement;
+    g.HTMLSelectElement = dom.window.HTMLSelectElement;
+    g.HTMLFormElement = dom.window.HTMLFormElement;
+    g.SVGElement = dom.window.SVGElement;
+    g.Element = dom.window.Element;
+    g.Node = dom.window.Node;
+    g.MutationObserver = dom.window.MutationObserver;
+    g.getComputedStyle = dom.window.getComputedStyle.bind(dom.window);
+    g.requestAnimationFrame =
+      dom.window.requestAnimationFrame?.bind(dom.window) ??
+      ((cb: FrameRequestCallback) => setTimeout(() => cb(Date.now()), 0));
+    g.cancelAnimationFrame =
+      dom.window.cancelAnimationFrame?.bind(dom.window) ?? ((id: number) => clearTimeout(id));
+    g.IS_REACT_ACT_ENVIRONMENT = true;
+    g.fetch = async (input: string | URL) => {
+      const url = String(input);
+      if (url.includes('/api/commercial/lookup/erf')) {
+        return new Response(
+          JSON.stringify({
+            found: true,
+            erfNumber: '1234',
+            suburb: 'SEA POINT',
+            zoning: 'GR4',
+            extentM2: 650,
+            address: '10 Main Road, Sea Point',
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      return new Response(JSON.stringify({}), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    };
+
+    const { createRoot } = await import('react-dom/client');
+    const container = dom.window.document.getElementById('app')!;
+    const root = createRoot(container);
+
+    const setNativeValue = (el: HTMLInputElement, value: string) => {
+      const setter = Object.getOwnPropertyDescriptor(
+        dom.window.HTMLInputElement.prototype,
+        'value'
+      )?.set;
+      setter?.call(el, value);
+      el.dispatchEvent(new dom.window.Event('input', { bubbles: true }));
+    };
+
+    try {
+      await act(async () => {
+        root.render(
+          React.createElement(
+            MemoryRouter,
+            { initialEntries: ['/rates'] },
+            React.createElement(RatesCalculatorPage)
+          )
+        );
+      });
+
+      // Before resolution: map link falls back to bare /app/map
+      const findMapLink = () =>
+        Array.from<Element>(container.querySelectorAll('a')).find((a) =>
+          (a.textContent || '').includes('Open Live Parcel Map')
+        ) as HTMLAnchorElement | undefined;
+
+      const findDossierBtn = () =>
+        Array.from<Element>(container.querySelectorAll('button')).find((b) =>
+          (b.textContent || '').includes('Order Property Dossier')
+        ) as HTMLButtonElement | undefined;
+
+      const initialMapLink = findMapLink();
+      assert.ok(initialMapLink, 'Open Live Parcel Map link must render');
+      assert.strictEqual(initialMapLink.getAttribute('href'), '/app/map');
+
+      // Clicking dossier CTA with no erf resolved opens modal with editable empty erf input
+      const dossierBtnBefore = findDossierBtn();
+      assert.ok(dossierBtnBefore, 'Dossier CTA button must render in editorial mode');
+      assert.ok(
+        (dossierBtnBefore.textContent || '').includes(
+          `R${DOSSIER_TIERS.TIER_1_FACTUAL.priceZar}`
+        ),
+        'Dossier CTA must display Tier 1 price from DOSSIER_TIERS'
+      );
+
+      await act(async () => {
+        dossierBtnBefore.click();
+      });
+      // Wait for React.lazy modal chunk to resolve
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 100));
+      });
+
+      const emptyErfInput = dom.window.document.querySelector(
+        '#checkout-erf-number'
+      ) as HTMLInputElement | null;
+      assert.ok(emptyErfInput, 'Checkout modal must render editable erf input when no erf is resolved');
+      assert.strictEqual(emptyErfInput.value, '');
+
+      // Close modal
+      const closeBtn = Array.from<Element>(dom.window.document.querySelectorAll('button')).find(
+        (b) =>
+          b.getAttribute('aria-label') === 'Close checkout modal' ||
+          (b.textContent || '').trim() === 'Cancel'
+      ) as HTMLButtonElement | undefined;
+      assert.ok(closeBtn, 'Modal must have a close/cancel button');
+      await act(async () => {
+        closeBtn.click();
+      });
+
+      // Perform live parcel lookup for Erf 1234 in Sea Point
+      const erfInput = container.querySelector('#rates-erf-input') as HTMLInputElement | null;
+      const suburbInput = container.querySelector('#rates-suburb-input') as HTMLInputElement | null;
+      assert.ok(erfInput && suburbInput, 'Erf and suburb lookup inputs must render');
+
+      await act(async () => {
+        setNativeValue(erfInput, '1234');
+        setNativeValue(suburbInput, 'SEA POINT');
+      });
+
+      const lookupBtn = Array.from<Element>(container.querySelectorAll('button')).find((b) =>
+        (b.textContent || '').includes('Look up Erf')
+      ) as HTMLButtonElement | undefined;
+      assert.ok(lookupBtn, 'Look up Erf button must render');
+
+      await act(async () => {
+        lookupBtn.click();
+      });
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      });
+
+      // After resolution: map link carries ?erf=1234
+      const resolvedMapLink = findMapLink();
+      assert.strictEqual(resolvedMapLink?.getAttribute('href'), '/app/map?erf=1234');
+
+      // Clicking dossier CTA now opens modal pre-filled with Erf 1234 and SEA POINT
+      const dossierBtnAfter = findDossierBtn();
+      assert.ok(dossierBtnAfter);
+      await act(async () => {
+        dossierBtnAfter.click();
+      });
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      });
+
+      const modalText = dom.window.document.body.textContent || '';
+      assert.ok(modalText.includes('1234'), 'Modal must display pre-filled erfNumber 1234');
+      assert.ok(modalText.includes('SEA POINT'), 'Modal must display pre-filled suburb SEA POINT');
+      assert.ok(
+        modalText.includes(DOSSIER_TIERS.TIER_1_FACTUAL.shortLabel) ||
+          modalText.includes('Tier 1'),
+        'Modal must default to TIER_1_FACTUAL'
+      );
+    } finally {
+      await act(async () => {
+        root.unmount();
+      });
+      for (const [key, value] of savedGlobals.entries()) {
+        g[key] = value;
+      }
       dom.window.close();
     }
   });
