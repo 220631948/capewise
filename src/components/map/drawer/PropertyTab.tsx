@@ -110,6 +110,21 @@ export const PropertyTab: React.FC<DrawerTabComponentProps> = ({
           });
         }}
         onAskAI={() => {
+          const featAny = feature as any;
+          const erfNo = String(feature.erfNumber || feature.id || '').trim() || undefined;
+          const suburb = String(feature.allotmentArea || featAny.suburb || 'Cape Town').trim();
+          const rawLng = feature.center?.lng ?? featAny.centroidLng;
+          const rawLat = feature.center?.lat ?? featAny.centroidLat;
+          const center =
+            typeof rawLng === 'number' &&
+            typeof rawLat === 'number' &&
+            Number.isFinite(rawLng) &&
+            Number.isFinite(rawLat) &&
+            !(rawLng === 0 && rawLat === 0)
+              ? ([rawLng, rawLat] as [number, number])
+              : undefined;
+          const sg26Code = String(featAny.sg26Code || feature.propertyId || '').trim() || undefined;
+
           toast({
             title: "Asking CapeWise AI",
             description: `Analyzing ${erfLabel} for zoning, bulk headroom, and statutory rates.`,
@@ -117,7 +132,14 @@ export const PropertyTab: React.FC<DrawerTabComponentProps> = ({
           });
           window.dispatchEvent(new CustomEvent("capewise:open-gis-agent"));
           window.dispatchEvent(new CustomEvent("capewise:gis-agent:query", {
-            detail: { query: `Analyze ERF ${feature.erfNumber || feature.id} in ${feature.allotmentArea || (feature as any).suburb || "Cape Town"} for zoning bulk and statutory rates` }
+            detail: {
+              query: `Analyze ERF ${feature.erfNumber || feature.id} in ${suburb} for zoning bulk and statutory rates`,
+              erfNo,
+              suburb,
+              center,
+              sg26Code,
+              autoRun: true,
+            }
           }));
         }}
         onGenerateReport={async () => {

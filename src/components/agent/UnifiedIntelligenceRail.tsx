@@ -61,7 +61,7 @@
  * ============================================================
  */
 
-import React, { useState, useRef, useEffect, useCallback } from 'react';
+import React, { useState, useRef, useEffect, useCallback, useMemo } from 'react';
 import {
   Bot,
   Play,
@@ -82,6 +82,14 @@ import {
   FileCheck,
   BookmarkPlus,
   RotateCcw,
+  Download,
+  FileText,
+  Layers,
+  MapPin,
+  Pentagon,
+  SlidersHorizontal,
+  Plus,
+  History,
 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { IconButton } from '@/components/ui/IconButton';
@@ -90,15 +98,46 @@ import { InlineAlert } from '@/components/ui/InlineAlert';
 import { cn } from '@/lib/utils';
 import { useAgentScratchpadStore } from '@/store/agentScratchpadStore';
 import { useOverlayRegistry } from '@/store/overlayRegistryStore';
-import type { Feature, FeatureCollection } from 'geojson';
-import type { AgentPlan, AgentStreamEvent, EvidenceItem } from '@/agent-core/types';
+import {
+  sanitizeActiveLayers,
+  validateAoiGeometry,
+  validateVisibleBounds,
+} from '@/agent-core/validation';
+import type { Feature, FeatureCollection, MultiPolygon, Polygon } from 'geojson';
+import type {
+  AgentPlan,
+  AgentStreamEvent,
+  ConversationTurn,
+  EvidenceItem,
+  StepOverrides,
+  ToolResult,
+  VisibleBounds,
+} from '@/agent-core/types';
+import {
+  normalizeParcelCenter,
+  type GisAgentQueryDetail,
+  type PendingGisAgentQueryPayload,
+  type SelectedParcelContext,
+} from './agentContextTypes';
+import {
+  buildAgentGeoJsonBundle,
+  buildAgentMarkdownBrief,
+  exportSealedAgentDossierPdf,
+  scrubExportPii,
+  triggerBrowserDownload,
+} from './agentExportUtils';
 
 interface UnifiedIntelligenceRailProps {
   isOpen: boolean;
   onClose: () => void;
   viewportCenter?: [number, number]; // [lng, lat]
+  visibleBounds?: number[][] | VisibleBounds;
+  activeLayers?: string[];
+  selectedParcel?: SelectedParcelContext | null;
+  aoiGeometry?: Polygon | MultiPolygon | null;
   onSaveToWorkspace?: (features: FeatureCollection, title: string) => void;
   initialQuery?: string;
+  initialQueryPayload?: PendingGisAgentQueryPayload | null;
 }
 
 interface UiStep {
@@ -109,6 +148,39 @@ interface UiStep {
   durationMs?: number;
   error?: string;
   evidenceCount?: number;
+  input?: Record<string, unknown>;
+  result?: ToolResult;
+}
+
+interface CompletedTurn {
+  id: string;
+  query: string;
+  plan: AgentPlan | null;
+  steps: UiStep[];
+  evidence: EvidenceItem[];
+  answer: string;
+  completedAt: string;
+}
+
+function extractEditableScalars(
+  input?: Record<string, unknown>
+): Array<{ key: string; value: string | number | boolean; type: 'number' | 'string' | 'boolean' }> {
+  if (!input || typeof input !== 'object') return [];
+  const fields: Array<{
+    key: string;
+    value: string | number | boolean;
+    type: 'number' | 'string' | 'boolean';
+  }> = [];
+  for (const [key, val] of Object.entries(input)) {
+    if (typeof val === 'number' && Number.isFinite(val)) {
+      fields.push({ key, value: val, type: 'number' });
+    } else if (typeof val === 'string') {
+      fields.push({ key, value: val, type: 'string' });
+    } else if (typeof val === 'boolean') {
+      fields.push({ key, value: val, type: 'boolean' });
+    }
+  }
+  return fields;
 }
 
 type RunStatus =
@@ -149,17 +221,48 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
   isOpen,
   onClose,
   viewportCenter,
+  visibleBounds,
+  activeLayers,
+  selectedParcel,
+  aoiGeometry,
   onSaveToWorkspace,
   initialQuery,
+  initialQueryPayload,
 }) => {
-  const [query, setQuery] = useState(initialQuery || '');
+  const [query, setQuery] = useState(initialQueryPayload?.query || initialQuery || '');
   const [runStatus, setRunStatus] = useState<RunStatus>('idle');
   const [currentPlan, setCurrentPlan] = useState<AgentPlan | null>(null);
   const [steps, setSteps] = useState<UiStep[]>([]);
   const [evidenceList, setEvidenceList] = useState<EvidenceItem[]>([]);
   const [finalAnswer, setFinalAnswer] = useState<string | null>(null);
   const [connectionNotice, setConnectionNotice] = useState<string | null>(null);
+  const [turnHistory, setTurnHistory] = useState<CompletedTurn[]>([]);
+  const [parcelOverride, setParcelOverride] = useState<SelectedParcelContext | null>(null);
+  const [expandedStepIds, setExpandedStepIds] = useState<Record<string, boolean>>({});
+  const [stepDrafts, setStepDrafts] = useState<
+    Record<string, Record<string, string | number | boolean>>
+  >({});
+  const [isExportMenuOpen, setIsExportMenuOpen] = useState(false);
+  const [isExportingPdf, setIsExportingPdf] = useState(false);
+  const [exportNotice, setExportNotice] = useState<string | null>(null);
   const isRunning = runStatus === 'running';
+
+  const validatedVisibleBounds = useMemo(
+    () => validateVisibleBounds(visibleBounds),
+    [visibleBounds]
+  );
+  const sanitizedActiveLayers = useMemo(
+    () => sanitizeActiveLayers(activeLayers),
+    [activeLayers]
+  );
+  const aoiValidation = useMemo(
+    () => (aoiGeometry ? validateAoiGeometry(aoiGeometry) : null),
+    [aoiGeometry]
+  );
+  const validatedAoiGeometry = aoiValidation && aoiValidation.ok ? aoiValidation.geometry : undefined;
+  const activeParcelContext = parcelOverride ?? selectedParcel ?? null;
+  const effectiveCenter = activeParcelContext?.center ?? viewportCenter;
+
   // Replay/resume bookkeeping.
   //
   // The server's ring buffer (/api/agent/stream) is keyed by the runId we supply
@@ -172,7 +275,12 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
   const resumeViewportCenterRef = useRef<[number, number] | undefined>(undefined);
   const collectedFeaturesRef = useRef<Feature[]>([]);
   const runGenerationRef = useRef(0);
+  const lastExecutedQueryRef = useRef<string>('');
+  const lastAutoRunRequestKeyRef = useRef<number | null>(null);
+  const lastEventTriggerRef = useRef<{ sig: string; at: number } | null>(null);
+  const exportMenuRef = useRef<HTMLDivElement | null>(null);
   const [expandedSections, setExpandedSections] = useState<Record<string, boolean>>({
+    history: false,
     steps: true,
     evidence: true,
     answer: true,
@@ -181,21 +289,30 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
   const abortControllerRef = useRef<AbortController | null>(null);
 
   useEffect(() => {
-    if (initialQuery) {
+    if (initialQuery && !initialQueryPayload) {
       setQuery(initialQuery);
     }
-  }, [initialQuery]);
+  }, [initialQuery, initialQueryPayload]);
 
   useEffect(() => {
-    const handleSetQuery = (e: Event) => {
-      const customEvent = e as CustomEvent<{ query?: string }>;
-      if (customEvent.detail?.query) {
-        setQuery(customEvent.detail.query);
+    if (!isExportMenuOpen) return;
+    const handlePointerDown = (event: MouseEvent) => {
+      if (exportMenuRef.current && !exportMenuRef.current.contains(event.target as Node)) {
+        setIsExportMenuOpen(false);
       }
     };
-    window.addEventListener('capewise:gis-agent:query', handleSetQuery);
-    return () => window.removeEventListener('capewise:gis-agent:query', handleSetQuery);
-  }, []);
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setIsExportMenuOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handlePointerDown);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handlePointerDown);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [isExportMenuOpen]);
   const scratchpadFeatures = useAgentScratchpadStore((s) => s.features);
   const activeEvidenceId = useAgentScratchpadStore((s) => s.activeEvidenceId);
   const isScratchpadVisible = useAgentScratchpadStore((s) => s.isVisible);
@@ -283,35 +400,85 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
   }, [clearResumeState]);
 
   const executeQuery = useCallback(
-    async (queryText: string, options?: { resume?: boolean }) => {
+    async (
+      queryText: string,
+      options?: {
+        resume?: boolean;
+        parcelOverride?: SelectedParcelContext | null;
+        stepOverrides?: StepOverrides;
+      }
+    ) => {
       const trimmed = queryText.trim();
       if (!trimmed || runStatus === 'running') return;
 
+      const resolvedParcel =
+        options?.parcelOverride !== undefined ? options.parcelOverride : activeParcelContext;
+      const resolvedCenter = resolvedParcel?.center ?? viewportCenter;
+
       const canResume =
         Boolean(options?.resume) &&
+        !options?.stepOverrides &&
         runStatus === 'interrupted' &&
         resumeRunIdRef.current !== null &&
         resumeQueryRef.current === trimmed &&
-        viewportCentersMatch(resumeViewportCenterRef.current, viewportCenter);
+        viewportCentersMatch(resumeViewportCenterRef.current, resolvedCenter);
 
       const generation = runGenerationRef.current + 1;
       runGenerationRef.current = generation;
 
       setRunStatus('running');
       setConnectionNotice(null);
+      setExportNotice(null);
+
+      let nextConversationHistory: ConversationTurn[] = turnHistory.map((t) => ({
+        query: t.query,
+        answer: t.answer,
+        intent: t.plan?.intent,
+        timestamp: t.completedAt,
+      }));
 
       if (!canResume) {
+        if (
+          runStatus === 'completed' &&
+          finalAnswer &&
+          lastExecutedQueryRef.current &&
+          !options?.stepOverrides
+        ) {
+          const archivedTurn: CompletedTurn = {
+            id: crypto.randomUUID(),
+            query: lastExecutedQueryRef.current,
+            plan: currentPlan,
+            steps,
+            evidence: evidenceList,
+            answer: finalAnswer,
+            completedAt: new Date().toISOString(),
+          };
+          setTurnHistory((prev) => [...prev.slice(-9), archivedTurn]);
+          nextConversationHistory = [
+            ...nextConversationHistory.slice(-9),
+            {
+              query: archivedTurn.query,
+              answer: archivedTurn.answer,
+              intent: archivedTurn.plan?.intent,
+              timestamp: archivedTurn.completedAt,
+            },
+          ];
+        }
+
+        lastExecutedQueryRef.current = trimmed;
         setCurrentPlan(null);
         setSteps([]);
         setEvidenceList([]);
         setFinalAnswer(null);
+        setExpandedStepIds({});
+        setStepDrafts({});
         clearScratchpad();
         collectedFeaturesRef.current = [];
         resumeRunIdRef.current = crypto.randomUUID();
         lastEventIdRef.current = -1;
         resumeQueryRef.current = trimmed;
-        resumeViewportCenterRef.current = viewportCenter
-          ? [viewportCenter[0], viewportCenter[1]]
+        resumeViewportCenterRef.current = resolvedCenter
+          ? [resolvedCenter[0], resolvedCenter[1]]
           : undefined;
       }
 
@@ -324,8 +491,8 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
         const requestPayload: Record<string, unknown> = {
           mode,
           query: trimmed,
-          center: viewportCenter
-            ? { lng: viewportCenter[0], lat: viewportCenter[1] }
+          center: resolvedCenter
+            ? { lng: resolvedCenter[0], lat: resolvedCenter[1] }
             : undefined,
           // Fresh runs always mint a new runId with no lastEventId. Only an
           // explicit Resume after a mid-stream network interruption sends
@@ -333,6 +500,27 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
           // not Last-Event-ID, because CORS allowedHeaders omits that header).
           runId: resumeRunIdRef.current ?? undefined,
         };
+        if (resolvedParcel?.erfNo) {
+          requestPayload.erfNo = resolvedParcel.erfNo;
+        }
+        if (resolvedParcel?.suburb) {
+          requestPayload.suburb = resolvedParcel.suburb;
+        }
+        if (validatedVisibleBounds) {
+          requestPayload.visibleBounds = validatedVisibleBounds;
+        }
+        if (sanitizedActiveLayers && sanitizedActiveLayers.length > 0) {
+          requestPayload.activeLayers = sanitizedActiveLayers;
+        }
+        if (validatedAoiGeometry) {
+          requestPayload.aoiGeometry = validatedAoiGeometry;
+        }
+        if (nextConversationHistory.length > 0) {
+          requestPayload.conversationHistory = nextConversationHistory;
+        }
+        if (options?.stepOverrides && Object.keys(options.stepOverrides).length > 0) {
+          requestPayload.stepOverrides = options.stepOverrides;
+        }
         if (canResume && lastEventIdRef.current >= 0) {
           requestPayload.lastEventId = lastEventIdRef.current;
         }
@@ -390,12 +578,25 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
                     toolName: s.toolName,
                     rationale: s.rationale,
                     status: 'pending',
+                    input:
+                      s.input && typeof s.input === 'object'
+                        ? { ...(s.input as Record<string, unknown>) }
+                        : undefined,
                   }))
                 );
               } else if (event.type === 'step_start') {
                 setSteps((prev) =>
                   prev.map((s) =>
-                    s.stepId === event.stepId ? { ...s, status: 'running' } : s
+                    s.stepId === event.stepId
+                      ? {
+                          ...s,
+                          status: 'running',
+                          input:
+                            event.input && typeof event.input === 'object' && !Array.isArray(event.input)
+                              ? { ...(event.input as Record<string, unknown>) }
+                              : s.input,
+                        }
+                      : s
                   )
                 );
               } else if (event.type === 'step_complete') {
@@ -408,6 +609,7 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
                           durationMs: event.durationMs,
                           error: event.error,
                           evidenceCount: event.evidenceCount,
+                          result: event.result,
                         }
                       : s
                   )
@@ -518,8 +720,243 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
         }
       }
     },
-    [runStatus, viewportCenter, clearScratchpad, setScratchpadFeatures, clearResumeState]
+    [
+      runStatus,
+      activeParcelContext,
+      viewportCenter,
+      turnHistory,
+      finalAnswer,
+      currentPlan,
+      steps,
+      evidenceList,
+      validatedVisibleBounds,
+      sanitizedActiveLayers,
+      validatedAoiGeometry,
+      clearScratchpad,
+      setScratchpadFeatures,
+      clearResumeState,
+    ]
   );
+
+  const applyStructuredQueryDetail = useCallback(
+    (detail: Partial<GisAgentQueryDetail>) => {
+      if (!detail.query) return;
+      const normalizedCenter = normalizeParcelCenter(detail.center);
+      const hasParcelFields = Boolean(
+        detail.erfNo || detail.suburb || normalizedCenter || detail.sg26Code
+      );
+      const nextParcel: SelectedParcelContext | null = hasParcelFields
+        ? {
+            ...(selectedParcel ?? {}),
+            erfNo: detail.erfNo ?? selectedParcel?.erfNo,
+            suburb: detail.suburb ?? selectedParcel?.suburb,
+            center: normalizedCenter ?? selectedParcel?.center,
+            sg26Code: detail.sg26Code ?? selectedParcel?.sg26Code,
+          }
+        : null;
+
+      if (nextParcel) {
+        setParcelOverride(nextParcel);
+      }
+      setQuery(detail.query);
+
+      if (detail.autoRun) {
+        void executeQuery(detail.query, {
+          parcelOverride: nextParcel ?? activeParcelContext,
+        });
+      }
+    },
+    [selectedParcel, activeParcelContext, executeQuery]
+  );
+
+  useEffect(() => {
+    const handleSetQuery = (e: Event) => {
+      const customEvent = e as CustomEvent<Partial<GisAgentQueryDetail>>;
+      const detail = customEvent.detail;
+      if (!detail?.query) return;
+      const sig = `${detail.query}|${detail.erfNo ?? ''}|${detail.suburb ?? ''}`;
+      lastEventTriggerRef.current = { sig, at: Date.now() };
+      applyStructuredQueryDetail(detail);
+    };
+    window.addEventListener('capewise:gis-agent:query', handleSetQuery);
+    return () => window.removeEventListener('capewise:gis-agent:query', handleSetQuery);
+  }, [applyStructuredQueryDetail]);
+
+  useEffect(() => {
+    if (!isOpen || !initialQueryPayload) return;
+    if (lastAutoRunRequestKeyRef.current === initialQueryPayload.requestKey) return;
+    lastAutoRunRequestKeyRef.current = initialQueryPayload.requestKey;
+
+    const sig = `${initialQueryPayload.query}|${initialQueryPayload.erfNo ?? ''}|${initialQueryPayload.suburb ?? ''}`;
+    const recent = lastEventTriggerRef.current;
+    if (recent && recent.sig === sig && Date.now() - recent.at < 250) {
+      return;
+    }
+    applyStructuredQueryDetail(initialQueryPayload);
+  }, [isOpen, initialQueryPayload, applyStructuredQueryDetail]);
+
+  const handleNewSession = useCallback(() => {
+    if (isRunning) {
+      handleStop();
+    }
+    clearResumeState();
+    setTurnHistory([]);
+    setCurrentPlan(null);
+    setSteps([]);
+    setEvidenceList([]);
+    setFinalAnswer(null);
+    setConnectionNotice(null);
+    setExportNotice(null);
+    setParcelOverride(null);
+    setExpandedStepIds({});
+    setStepDrafts({});
+    setQuery('');
+    setRunStatus('idle');
+    lastExecutedQueryRef.current = '';
+    collectedFeaturesRef.current = [];
+    clearScratchpad();
+  }, [isRunning, handleStop, clearResumeState, clearScratchpad]);
+
+  const toggleStepInspector = useCallback((step: UiStep) => {
+    setExpandedStepIds((prev) => {
+      const nextOpen = !prev[step.stepId];
+      if (nextOpen) {
+        setStepDrafts((drafts) => {
+          if (drafts[step.stepId]) return drafts;
+          const scalars = extractEditableScalars(step.input);
+          const initial: Record<string, string | number | boolean> = {};
+          for (const field of scalars) {
+            initial[field.key] = field.value;
+          }
+          return { ...drafts, [step.stepId]: initial };
+        });
+      }
+      return { ...prev, [step.stepId]: nextOpen };
+    });
+  }, []);
+
+  const handleStepDraftChange = useCallback(
+    (stepId: string, key: string, value: string | number | boolean) => {
+      setStepDrafts((prev) => ({
+        ...prev,
+        [stepId]: {
+          ...(prev[stepId] ?? {}),
+          [key]: value,
+        },
+      }));
+    },
+    []
+  );
+
+  const handleRerunStep = useCallback(
+    (step: UiStep) => {
+      if (isRunning) return;
+      const targetQuery = currentPlan?.query || lastExecutedQueryRef.current || query;
+      if (!targetQuery.trim()) return;
+      const draft = stepDrafts[step.stepId] ?? {};
+      const scalars = extractEditableScalars(step.input);
+      const overrideFields: Record<string, unknown> = {};
+      for (const field of scalars) {
+        const rawVal = Object.prototype.hasOwnProperty.call(draft, field.key)
+          ? draft[field.key]
+          : field.value;
+        if (field.type === 'number') {
+          const parsed = Number(rawVal);
+          if (Number.isFinite(parsed)) {
+            overrideFields[field.key] = parsed;
+          }
+        } else if (field.type === 'boolean') {
+          overrideFields[field.key] = Boolean(rawVal);
+        } else {
+          overrideFields[field.key] = String(rawVal);
+        }
+      }
+      void executeQuery(targetQuery, {
+        stepOverrides: {
+          [step.stepId]: overrideFields,
+        },
+      });
+    },
+    [isRunning, currentPlan?.query, query, stepDrafts, executeQuery]
+  );
+
+  const handleExportMarkdown = useCallback(() => {
+    const activeQuery = currentPlan?.query || lastExecutedQueryRef.current || query;
+    const markdown = buildAgentMarkdownBrief({
+      query: activeQuery,
+      steps,
+      evidence: evidenceList,
+      finalAnswer,
+      parcelContext: activeParcelContext,
+      center: effectiveCenter,
+      visibleBounds: validatedVisibleBounds,
+      activeLayers: sanitizedActiveLayers,
+      aoiGeometry: validatedAoiGeometry,
+    });
+    const slug = (activeParcelContext?.erfNo || 'spatial-brief').replace(/[^a-zA-Z0-9_-]/g, '_');
+    triggerBrowserDownload(
+      new Blob([markdown], { type: 'text/markdown;charset=utf-8' }),
+      `CapeWise_Brief_${slug}.md`
+    );
+    setIsExportMenuOpen(false);
+    setExportNotice(null);
+  }, [
+    currentPlan?.query,
+    query,
+    steps,
+    evidenceList,
+    finalAnswer,
+    activeParcelContext,
+    effectiveCenter,
+    validatedVisibleBounds,
+    sanitizedActiveLayers,
+    validatedAoiGeometry,
+  ]);
+
+  const handleExportGeoJson = useCallback(() => {
+    if (scratchpadFeatures.features.length === 0) return;
+    const activeQuery = currentPlan?.query || lastExecutedQueryRef.current || query;
+    const bundle = buildAgentGeoJsonBundle({
+      scratchpadFeatures,
+      query: activeQuery,
+      evidence: evidenceList,
+      parcelContext: activeParcelContext,
+    });
+    const slug = (activeParcelContext?.erfNo || 'spatial-layer').replace(/[^a-zA-Z0-9_-]/g, '_');
+    triggerBrowserDownload(
+      new Blob([JSON.stringify(bundle, null, 2)], { type: 'application/geo+json;charset=utf-8' }),
+      `CapeWise_Layer_${slug}.geojson`
+    );
+    setIsExportMenuOpen(false);
+    setExportNotice(null);
+  }, [scratchpadFeatures, currentPlan?.query, query, evidenceList, activeParcelContext]);
+
+  const handleExportSealedPdf = useCallback(async () => {
+    if (!activeParcelContext || (!activeParcelContext.erfNo && !activeParcelContext.sg26Code)) {
+      return;
+    }
+    setIsExportingPdf(true);
+    setExportNotice(null);
+    try {
+      const activeQuery = currentPlan?.query || lastExecutedQueryRef.current || query;
+      const { bytes, filename } = await exportSealedAgentDossierPdf({
+        parcelContext: activeParcelContext,
+        center: effectiveCenter,
+        query: activeQuery,
+        finalAnswer,
+        evidence: evidenceList,
+      });
+      const copy = new Uint8Array(bytes.byteLength);
+      copy.set(bytes);
+      triggerBrowserDownload(new Blob([copy], { type: 'application/pdf' }), filename);
+      setIsExportMenuOpen(false);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      setExportNotice(`Sealed PDF export failed: ${msg}`);
+    } finally {
+      setIsExportingPdf(false);
+    }
+  }, [activeParcelContext, currentPlan?.query, query, effectiveCenter, finalAnswer, evidenceList]);
 
   const handleResume = useCallback(() => {
     const targetQuery = resumeQueryRef.current ?? query;
@@ -567,6 +1004,18 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
           </div>
         </div>
         <div className="flex items-center gap-1">
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            onClick={handleNewSession}
+            aria-label="New Session"
+            title="Start a new session and clear history"
+            className="h-8 px-2 text-[11px] flex items-center gap-1 text-surface-600 hover:text-surface-900"
+          >
+            <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>New Session</span>
+          </Button>
           <IconButton
             type="button"
             size="compact"
@@ -578,6 +1027,64 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
           />
         </div>
       </div>
+
+      {/* Spatial Context Chips */}
+      {(activeParcelContext?.erfNo ||
+        activeParcelContext?.suburb ||
+        validatedAoiGeometry ||
+        validatedVisibleBounds ||
+        (sanitizedActiveLayers && sanitizedActiveLayers.length > 0)) && (
+        <div
+          aria-label="Attached spatial context"
+          className="px-3 py-2 border-b border-surface-200 bg-surface-100/40 flex flex-wrap items-center gap-1.5 shrink-0"
+        >
+          {(activeParcelContext?.erfNo || activeParcelContext?.suburb) && (
+            <Badge
+              variant="outline"
+              className="text-[10px] px-2 py-0.5 flex items-center gap-1 border-primary-500/40 bg-primary-500/10 text-primary-600 dark:text-primary-400"
+            >
+              <MapPin className="w-3 h-3 shrink-0" aria-hidden="true" />
+              <span>
+                {[
+                  activeParcelContext.erfNo ? `ERF ${activeParcelContext.erfNo}` : null,
+                  activeParcelContext.suburb || null,
+                ]
+                  .filter(Boolean)
+                  .join(' · ')}
+              </span>
+            </Badge>
+          )}
+          {validatedAoiGeometry && (
+            <Badge
+              variant="outline"
+              className="text-[10px] px-2 py-0.5 flex items-center gap-1 border-state-info/40 bg-state-info-bg text-state-info"
+            >
+              <Pentagon className="w-3 h-3 shrink-0" aria-hidden="true" />
+              <span>Drawn AOI ({validatedAoiGeometry.type})</span>
+            </Badge>
+          )}
+          {sanitizedActiveLayers && sanitizedActiveLayers.length > 0 && (
+            <Badge
+              variant="outline"
+              className="text-[10px] px-2 py-0.5 flex items-center gap-1 border-surface-300 text-surface-600"
+            >
+              <Layers className="w-3 h-3 shrink-0" aria-hidden="true" />
+              <span>
+                {sanitizedActiveLayers.length}{' '}
+                {sanitizedActiveLayers.length === 1 ? 'layer' : 'layers'}
+              </span>
+            </Badge>
+          )}
+          {validatedVisibleBounds && (
+            <Badge
+              variant="outline"
+              className="text-[10px] px-2 py-0.5 border-surface-300 text-surface-500 font-mono"
+            >
+              Viewport Bounds
+            </Badge>
+          )}
+        </div>
+      )}
 
       {/* Query Bar */}
       <div className="p-3 border-b border-surface-200 shrink-0 space-y-2.5">
@@ -663,6 +1170,58 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
           </InlineAlert>
         )}
 
+        {exportNotice && (
+          <InlineAlert variant="error" title="Export Failed">
+            <p>{exportNotice}</p>
+          </InlineAlert>
+        )}
+
+        {/* Prior Turn History */}
+        {turnHistory.length > 0 && (
+          <div className="border border-surface-200 rounded-xl overflow-hidden bg-surface-100/30">
+            <button
+              type="button"
+              onClick={() => toggleSection('history')}
+              aria-expanded={expandedSections.history}
+              aria-controls="intelligence-rail-history-panel"
+              className="w-full flex items-center justify-between px-3.5 py-2.5 bg-surface-100/80 text-surface-900 font-semibold"
+            >
+              <div className="flex items-center gap-2">
+                <History className="w-4 h-4 text-surface-500" aria-hidden="true" />
+                <span>Previous Turns ({turnHistory.length})</span>
+              </div>
+              {expandedSections.history ? (
+                <ChevronUp className="w-4 h-4" />
+              ) : (
+                <ChevronDown className="w-4 h-4" />
+              )}
+            </button>
+
+            {expandedSections.history && (
+              <div
+                id="intelligence-rail-history-panel"
+                className="divide-y divide-surface-200/60"
+              >
+                {turnHistory.map((turn, idx) => (
+                  <div key={turn.id} className="p-3 space-y-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-semibold text-surface-800 text-[11px]">
+                        Turn {idx + 1}: {turn.query}
+                      </span>
+                      <span className="text-[10px] text-surface-400 shrink-0">
+                        {turn.steps.length} steps
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-surface-600 line-clamp-3 whitespace-pre-line">
+                      {turn.answer}
+                    </p>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
         {/* Execution Plan & Live Steps */}
         {steps.length > 0 && (
           <div className="border border-surface-200 rounded-xl overflow-hidden bg-surface-100/40">
@@ -683,36 +1242,160 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
 
             {expandedSections.steps && (
               <div id="intelligence-rail-steps-panel" className="divide-y divide-surface-200/60">
-                {steps.map((step) => (
-                  <div key={step.stepId} className="p-3 flex items-start gap-2.5">
-                    <div className="mt-0.5 shrink-0">
-                      {step.status === 'completed' && <CheckCircle2 className="w-4 h-4 text-state-success" />}
-                      {step.status === 'running' && <Loader2 className="w-4 h-4 animate-spin text-primary-500" />}
-                      {step.status === 'error' && <AlertTriangle className="w-4 h-4 text-state-warning" />}
-                      {step.status === 'pending' && <div className="w-4 h-4 rounded-full border border-surface-400" />}
-                    </div>
-                    <div className="flex-1 min-w-0">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="font-semibold text-surface-900 font-mono text-[11px]">
-                          {step.toolName}
-                        </span>
-                        {step.durationMs !== undefined && (
-                          <span className="text-[10px] text-surface-400 font-mono">
-                            {step.durationMs}ms
-                          </span>
-                        )}
+                {steps.map((step) => {
+                  const isStepExpanded = Boolean(expandedStepIds[step.stepId]);
+                  const editableFields = extractEditableScalars(step.input);
+                  const stepDraft = stepDrafts[step.stepId] ?? {};
+                  return (
+                    <div key={step.stepId} className="p-3 space-y-2">
+                      <div className="flex items-start gap-2.5">
+                        <div className="mt-0.5 shrink-0">
+                          {step.status === 'completed' && <CheckCircle2 className="w-4 h-4 text-state-success" />}
+                          {step.status === 'running' && <Loader2 className="w-4 h-4 animate-spin text-primary-500" />}
+                          {step.status === 'error' && <AlertTriangle className="w-4 h-4 text-state-warning" />}
+                          {step.status === 'pending' && <div className="w-4 h-4 rounded-full border border-surface-400" />}
+                        </div>
+                        <div className="flex-1 min-w-0">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-semibold text-surface-900 font-mono text-[11px]">
+                              {step.toolName}
+                            </span>
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              {step.durationMs !== undefined && (
+                                <span className="text-[10px] text-surface-400 font-mono">
+                                  {step.durationMs}ms
+                                </span>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() => toggleStepInspector(step)}
+                                aria-expanded={isStepExpanded}
+                                aria-label={`Inspect ${step.toolName} step ${step.stepId}`}
+                                className="min-h-6 px-1.5 inline-flex items-center gap-1 rounded text-[10px] font-medium text-surface-600 hover:text-primary-600 hover:bg-surface-200/60 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                              >
+                                <SlidersHorizontal className="w-3 h-3" aria-hidden="true" />
+                                <span>{isStepExpanded ? 'Hide' : 'Inspect'}</span>
+                              </button>
+                            </div>
+                          </div>
+                          <p className="text-[11px] text-surface-600 dark:text-surface-400 mt-0.5">
+                            {step.rationale}
+                          </p>
+                          {step.error && (
+                            <p className="text-[10px] text-state-error mt-1 bg-state-error-bg p-1.5 rounded">
+                              {step.error}
+                            </p>
+                          )}
+                        </div>
                       </div>
-                      <p className="text-[11px] text-surface-600 dark:text-surface-400 mt-0.5">
-                        {step.rationale}
-                      </p>
-                      {step.error && (
-                        <p className="text-[10px] text-state-error mt-1 bg-state-error/10 p-1.5 rounded">
-                          {step.error}
-                        </p>
+
+                      {isStepExpanded && (
+                        <div className="ml-6 p-2.5 rounded-lg border border-surface-200 bg-surface-50 space-y-2.5">
+                          {editableFields.length > 0 && (
+                            <div className="space-y-2">
+                              <div className="text-[10px] font-semibold uppercase tracking-wider text-surface-500">
+                                Parameters
+                              </div>
+                              <div className="grid grid-cols-1 gap-2">
+                                {editableFields.map((field) => {
+                                  const inputId = `step-${step.stepId}-param-${field.key}`;
+                                  const draftValue = Object.prototype.hasOwnProperty.call(
+                                    stepDraft,
+                                    field.key
+                                  )
+                                    ? stepDraft[field.key]
+                                    : field.value;
+                                  return (
+                                    <div key={field.key} className="flex items-center justify-between gap-2">
+                                      <label
+                                        htmlFor={inputId}
+                                        className="text-[11px] font-mono text-surface-700 truncate"
+                                      >
+                                        {field.key}
+                                      </label>
+                                      {field.type === 'boolean' ? (
+                                        <label
+                                          htmlFor={inputId}
+                                          className="min-h-6 min-w-6 inline-flex items-center justify-center cursor-pointer"
+                                        >
+                                          <input
+                                            id={inputId}
+                                            type="checkbox"
+                                            checked={Boolean(draftValue)}
+                                            disabled={isRunning}
+                                            onChange={(e) =>
+                                              handleStepDraftChange(
+                                                step.stepId,
+                                                field.key,
+                                                e.target.checked
+                                              )
+                                            }
+                                            className="h-4 w-4 rounded border border-border-control"
+                                          />
+                                        </label>
+                                      ) : (
+                                        <input
+                                          id={inputId}
+                                          type={field.type === 'number' ? 'number' : 'text'}
+                                          value={String(draftValue ?? '')}
+                                          disabled={isRunning}
+                                          placeholder={`Enter ${field.key}`}
+                                          onChange={(e) =>
+                                            handleStepDraftChange(
+                                              step.stepId,
+                                              field.key,
+                                              field.type === 'number'
+                                                ? e.target.value
+                                                : e.target.value
+                                            )
+                                          }
+                                          className="w-36 h-7 px-2 text-[11px] font-mono rounded-md bg-surface-100 border border-border-control text-surface-900 placeholder:text-fg-placeholder focus:outline-none focus:ring-2 focus:ring-primary-500/30"
+                                        />
+                                      )}
+                                    </div>
+                                  );
+                                })}
+                              </div>
+                              <div className="flex justify-end pt-1">
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant="outline"
+                                  disabled={isRunning}
+                                  onClick={() => handleRerunStep(step)}
+                                  className="h-7 px-2.5 text-[11px] flex items-center gap-1"
+                                >
+                                  <RotateCcw className="w-3 h-3" aria-hidden="true" />
+                                  <span>Rerun Step</span>
+                                </Button>
+                              </div>
+                            </div>
+                          )}
+
+                          <div className="space-y-1">
+                            <div className="text-[10px] font-semibold uppercase tracking-wider text-surface-500">
+                              Raw Input
+                            </div>
+                            <pre className="p-2 rounded bg-surface-100 text-[10px] font-mono text-surface-700 overflow-x-auto max-h-32">
+                              {JSON.stringify(scrubExportPii(step.input ?? {}), null, 2)}
+                            </pre>
+                          </div>
+
+                          {step.result && (
+                            <div className="space-y-1">
+                              <div className="text-[10px] font-semibold uppercase tracking-wider text-surface-500">
+                                Raw Result
+                              </div>
+                              <pre className="p-2 rounded bg-surface-100 text-[10px] font-mono text-surface-700 overflow-x-auto max-h-40">
+                                {JSON.stringify(scrubExportPii(step.result), null, 2)}
+                              </pre>
+                            </div>
+                          )}
+                        </div>
                       )}
                     </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             )}
           </div>
@@ -853,7 +1536,7 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
         )}
       </div>
 
-      {/* Footer / Scratchpad Controls */}
+      {/* Footer / Scratchpad & Export Controls */}
       <div className="p-3 border-t border-surface-200 shrink-0 bg-surface-100/50 flex items-center justify-between gap-2">
         <div className="flex items-center gap-1.5">
           <Button
@@ -881,17 +1564,92 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
           </Button>
         </div>
 
-        {onSaveToWorkspace && (
-          <Button
-            size="sm"
-            onClick={handleSaveToWorkspace}
-            disabled={scratchpadFeatures.features.length === 0}
-            className="h-8 px-2.5 text-[11px] flex items-center gap-1 bg-state-success-solid hover:bg-state-success-solid/90 text-state-success-on-solid rounded-lg"
-          >
-            <BookmarkPlus className="w-3.5 h-3.5" />
-            <span>Save to Workspace</span>
-          </Button>
-        )}
+        <div className="flex items-center gap-1.5">
+          <div ref={exportMenuRef} className="relative">
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              aria-haspopup="menu"
+              aria-expanded={isExportMenuOpen}
+              disabled={
+                isRunning ||
+                (steps.length === 0 &&
+                  !finalAnswer &&
+                  scratchpadFeatures.features.length === 0)
+              }
+              onClick={() => setIsExportMenuOpen((prev) => !prev)}
+              className="h-8 px-2.5 text-[11px] flex items-center gap-1"
+            >
+              {isExportingPdf ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+              ) : (
+                <Download className="w-3.5 h-3.5" aria-hidden="true" />
+              )}
+              <span>Export</span>
+            </Button>
+
+            {isExportMenuOpen && (
+              <div
+                role="menu"
+                aria-label="Export agent deliverables"
+                className="absolute bottom-full right-0 mb-1.5 w-56 rounded-xl border border-surface-200 bg-surface-50 shadow-xl py-1 z-50"
+              >
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={handleExportMarkdown}
+                  className="w-full min-h-8 px-3 py-1.5 text-left text-[11px] text-surface-800 hover:bg-surface-100 flex items-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                >
+                  <FileText className="w-3.5 h-3.5 text-primary-500 shrink-0" aria-hidden="true" />
+                  <span>Markdown Brief (.md)</span>
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  disabled={scratchpadFeatures.features.length === 0}
+                  onClick={handleExportGeoJson}
+                  className="w-full min-h-8 px-3 py-1.5 text-left text-[11px] text-surface-800 hover:bg-surface-100 disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                >
+                  <Layers className="w-3.5 h-3.5 text-primary-500 shrink-0" aria-hidden="true" />
+                  <span>GeoJSON Layer (.geojson)</span>
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  disabled={
+                    isExportingPdf ||
+                    (!activeParcelContext?.erfNo && !activeParcelContext?.sg26Code)
+                  }
+                  onClick={() => void handleExportSealedPdf()}
+                  title={
+                    !activeParcelContext?.erfNo && !activeParcelContext?.sg26Code
+                      ? 'Select a parcel to export a sealed PDF dossier'
+                      : 'Compile and download cryptographically sealed PDF dossier'
+                  }
+                  className="w-full min-h-8 px-3 py-1.5 text-left text-[11px] text-surface-800 hover:bg-surface-100 disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                >
+                  <ShieldCheck className="w-3.5 h-3.5 text-state-success shrink-0" aria-hidden="true" />
+                  <span>
+                    {isExportingPdf ? 'Compiling Sealed PDF...' : 'Sealed PDF Dossier (.pdf)'}
+                  </span>
+                </button>
+              </div>
+            )}
+          </div>
+
+          {onSaveToWorkspace && (
+            <Button
+              size="sm"
+              onClick={handleSaveToWorkspace}
+              disabled={scratchpadFeatures.features.length === 0}
+              className="h-8 px-2.5 text-[11px] flex items-center gap-1 bg-state-success-solid hover:bg-state-success-solid/90 text-state-success-on-solid rounded-lg"
+            >
+              <BookmarkPlus className="w-3.5 h-3.5" />
+              <span>Save to Workspace</span>
+            </Button>
+          )}
+        </div>
       </div>
     </aside>
   );

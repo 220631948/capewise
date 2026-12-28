@@ -135,11 +135,33 @@ export async function planWithLlm(
       },
     });
 
+    const boundsSummary = request.visibleBounds
+      ? `Visible map bounds: [[${request.visibleBounds[0][0]}, ${request.visibleBounds[0][1]}], [${request.visibleBounds[1][0]}, ${request.visibleBounds[1][1]}]]\n`
+      : '';
+    const layersSummary =
+      request.activeLayers && request.activeLayers.length > 0
+        ? `Active map layers: ${request.activeLayers.join(', ')}\n`
+        : '';
+    const aoiSummary = request.aoiGeometry
+      ? `Drawn AOI geometry (${request.aoiGeometry.type}) is attached; scope spatial parcel/constraint queries to this boundary.\n`
+      : '';
+    const historySummary =
+      request.conversationHistory && request.conversationHistory.length > 0
+        ? `Prior session turns:\n${request.conversationHistory
+            .slice(-3)
+            .map((t, idx) => `  ${idx + 1}. Q: "${t.query}" -> A: "${t.answer.slice(0, 240)}"`)
+            .join('\n')}\n`
+        : '';
+
     const prompt = `User Query: "${request.query}"\n` +
       (request.center ? `Center hint: [${request.center[0]}, ${request.center[1]}]\n` : '') +
       (request.radiusMeters ? `Radius hint: ${request.radiusMeters}m\n` : '') +
       (request.erfNo ? `ERF No hint: ${request.erfNo}\n` : '') +
       (request.suburb ? `Suburb hint: ${request.suburb}\n` : '') +
+      boundsSummary +
+      layersSummary +
+      aoiSummary +
+      historySummary +
       `Generate the optimal tool execution DAG plan.`;
 
     const response = await ai.models.generateContent({

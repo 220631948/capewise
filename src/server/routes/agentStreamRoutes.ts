@@ -51,7 +51,19 @@
 
 import crypto from 'node:crypto';
 import type { Request, Response } from 'express';
-import { createEngine, type AgentStreamEvent } from '../../agent-core/index.ts';
+import {
+  createEngine,
+  validateAoiGeometry,
+  validateVisibleBounds,
+  sanitizeActiveLayers,
+  sanitizeConversationHistory,
+  sanitizeStepOverrides,
+  type AgentStreamEvent,
+  type MultiPolygon,
+  type Polygon,
+  type StepOverrides,
+  type VisibleBounds,
+} from '../../agent-core/index.ts';
 import type { AuthedRequest } from '../authGuard.ts';
 
 export const AGENT_SESSION_TTL_MS = 5 * 60 * 1000;
@@ -62,6 +74,10 @@ export interface AgentStreamFingerprintInput {
   radiusMeters?: number;
   erfNo?: string;
   suburb?: string;
+  visibleBounds?: VisibleBounds;
+  activeLayers?: string[];
+  aoiGeometry?: Polygon | MultiPolygon;
+  stepOverrides?: StepOverrides;
 }
 
 export interface BufferedAgentEvent {
@@ -126,6 +142,34 @@ export function parseSafeCenter(raw: unknown): [number, number] | undefined {
   return undefined;
 }
 
+function canonicalizeStepOverrides(
+  overrides?: StepOverrides
+): Record<string, Record<string, unknown>> | null {
+  if (!overrides) return null;
+  const stepIds = Object.keys(overrides).sort();
+  if (stepIds.length === 0) return null;
+  const normalized: Record<string, Record<string, unknown>> = {};
+  for (const stepId of stepIds) {
+    const fields = overrides[stepId];
+    if (!fields || typeof fields !== 'object') continue;
+    const keys = Object.keys(fields).sort();
+    if (keys.length === 0) continue;
+    const sortedFields: Record<string, unknown> = {};
+    for (const k of keys) {
+      const v = fields[k];
+      if (typeof v === 'number' && Number.isFinite(v)) {
+        sortedFields[k] = Math.round(v * 1e6) / 1e6;
+      } else if (typeof v === 'string') {
+        sortedFields[k] = v.trim();
+      } else {
+        sortedFields[k] = v;
+      }
+    }
+    normalized[stepId] = sortedFields;
+  }
+  return Object.keys(normalized).length > 0 ? normalized : null;
+}
+
 export function computeAgentRequestFingerprint(
   input: AgentStreamFingerprintInput
 ): string {
@@ -159,12 +203,30 @@ export function computeAgentRequestFingerprint(
       ? input.suburb.trim().slice(0, 64).toLowerCase()
       : null;
 
+  const normalizedBounds = validateVisibleBounds(input.visibleBounds) ?? null;
+
+  const normalizedActiveLayers =
+    Array.isArray(input.activeLayers) && input.activeLayers.length > 0
+      ? [...new Set(input.activeLayers.map((l) => l.trim().toLowerCase()).filter(Boolean))].sort()
+      : null;
+
+  const aoiCheck = input.aoiGeometry ? validateAoiGeometry(input.aoiGeometry) : null;
+  const normalizedAoi = aoiCheck && aoiCheck.ok ? aoiCheck.geometry : null;
+
+  const normalizedStepOverrides = canonicalizeStepOverrides(
+    sanitizeStepOverrides(input.stepOverrides)
+  );
+
   const canonical = JSON.stringify({
     query: normalizedQuery,
     center: normalizedCenter,
     radiusMeters: normalizedRadius,
     erfNo: normalizedErfNo,
     suburb: normalizedSuburb,
+    visibleBounds: normalizedBounds,
+    activeLayers: normalizedActiveLayers,
+    aoiGeometry: normalizedAoi,
+    stepOverrides: normalizedStepOverrides,
   });
 
   return crypto.createHash('sha256').update(canonical).digest('hex');
@@ -273,6 +335,21 @@ export function createAgentStreamHandlers(deps: AgentStreamRouteDeps = {}) {
         typeof body.suburb === 'string' && body.suburb.trim().length > 0
           ? body.suburb.trim().slice(0, 64)
           : undefined;
+      const safeVisibleBounds = validateVisibleBounds(body.visibleBounds);
+      const safeActiveLayers = sanitizeActiveLayers(body.activeLayers);
+      const safeConversationHistory = sanitizeConversationHistory(body.conversationHistory);
+      const safeStepOverrides = sanitizeStepOverrides(body.stepOverrides);
+
+      let safeAoiGeometry: Polygon | MultiPolygon | undefined;
+      let aoiValidationError: string | null = null;
+      if (body.aoiGeometry !== undefined && body.aoiGeometry !== null) {
+        const aoiResult = validateAoiGeometry(body.aoiGeometry);
+        if (aoiResult.ok) {
+          safeAoiGeometry = aoiResult.geometry;
+        } else if ('error' in aoiResult) {
+          aoiValidationError = aoiResult.error;
+        }
+      }
 
       res.writeHead(200, {
         'Content-Type': 'text/event-stream',
@@ -314,6 +391,17 @@ export function createAgentStreamHandlers(deps: AgentStreamRouteDeps = {}) {
 
       pruneSessions();
 
+      if (aoiValidationError) {
+        sendSseMessage(null, {
+          type: 'error',
+          runId: requestedRunId ?? '',
+          code: 'INVALID_AOI_GEOMETRY',
+          message: aoiValidationError,
+          timestamp: new Date(now()).toISOString(),
+        });
+        return endResponse();
+      }
+
       const isExplicitResume = mode === 'resume';
       const isImplicitResume =
         mode === undefined && Boolean(requestedRunId && sessions.has(requestedRunId));
@@ -351,6 +439,10 @@ export function createAgentStreamHandlers(deps: AgentStreamRouteDeps = {}) {
           radiusMeters: safeRadiusMeters,
           erfNo: safeErfNo,
           suburb: safeSuburb,
+          visibleBounds: safeVisibleBounds,
+          activeLayers: safeActiveLayers,
+          aoiGeometry: safeAoiGeometry,
+          stepOverrides: safeStepOverrides,
         });
 
         if (incomingFingerprint !== session.fingerprint) {
@@ -449,6 +541,10 @@ export function createAgentStreamHandlers(deps: AgentStreamRouteDeps = {}) {
         radiusMeters: safeRadiusMeters,
         erfNo: safeErfNo,
         suburb: safeSuburb,
+        visibleBounds: safeVisibleBounds,
+        activeLayers: safeActiveLayers,
+        aoiGeometry: safeAoiGeometry,
+        stepOverrides: safeStepOverrides,
       });
 
       const abortController = new AbortController();
@@ -521,6 +617,11 @@ export function createAgentStreamHandlers(deps: AgentStreamRouteDeps = {}) {
               radiusMeters: safeRadiusMeters,
               erfNo: safeErfNo,
               suburb: safeSuburb,
+              visibleBounds: safeVisibleBounds,
+              activeLayers: safeActiveLayers,
+              aoiGeometry: safeAoiGeometry,
+              conversationHistory: safeConversationHistory,
+              stepOverrides: safeStepOverrides,
             },
             {
               userId: verifiedUserId,

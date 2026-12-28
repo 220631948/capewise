@@ -51,6 +51,11 @@ import { Bot, MessageSquare, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { useHudExclusiveExpandSubscription } from '@/store/overlayRegistryStore';
+import type { MultiPolygon, Polygon } from 'geojson';
+import type {
+  PendingGisAgentQueryPayload,
+  SelectedParcelContext,
+} from '@/components/agent/agentContextTypes';
 
 export type RightRailTab = 'agent' | 'chat';
 
@@ -67,10 +72,16 @@ export interface MapRightRailProps {
   onClose: () => void;
   /** Initial query for GIS agent */
   initialQuery?: string;
+  /** Structured query payload with optional parcel metadata and autoRun flag */
+  initialQueryPayload?: PendingGisAgentQueryPayload | null;
   /** Viewport center [lng, lat] for agent context */
   viewportCenter?: [number, number];
-  /** Active layer IDs for chat context */
+  /** Active layer IDs for agent and chat context */
   activeLayers: string[];
+  /** Selected parcel metadata for agent due diligence & dossier export */
+  selectedParcel?: SelectedParcelContext | null;
+  /** Active drawn AOI polygon for agent spatial scoping */
+  aoiGeometry?: Polygon | MultiPolygon | null;
   /** Callback to get visible map features for chat context */
   getVisibleFeatures: () => Record<string, unknown>[];
   /** Current map viewport stats for chat */
@@ -115,8 +126,11 @@ export const MapRightRail = React.memo<MapRightRailProps>(({
   showMarketChat,
   onClose,
   initialQuery,
+  initialQueryPayload,
   viewportCenter,
   activeLayers,
+  selectedParcel,
+  aoiGeometry,
   getVisibleFeatures,
   viewportStats,
 }) => {
@@ -232,7 +246,12 @@ export const MapRightRail = React.memo<MapRightRailProps>(({
                 isOpen={showGisAgent}
                 onClose={onClose}
                 initialQuery={initialQuery}
+                initialQueryPayload={initialQueryPayload}
                 viewportCenter={viewportCenter}
+                visibleBounds={viewportStats.visibleBounds}
+                activeLayers={activeLayers}
+                selectedParcel={selectedParcel}
+                aoiGeometry={aoiGeometry}
               />
             </Suspense>
           </div>

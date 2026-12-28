@@ -68,6 +68,7 @@ import type {
   AgentPlanStep,
   RunRequest,
 } from '../types';
+import { computeGeometryCentroid } from '../validation';
 import type { UdzProjectType } from '../../types/tax';
 
 const INTENT_KEYWORDS: Record<Exclude<AgentIntent, 'unknown'>, string[]> = {
@@ -302,35 +303,46 @@ export function plan(request: RunRequest): AgentPlan {
   const intent = classifyIntent(query);
   const radiusMeters =
     request.radiusMeters ?? extractRadiusMeters(query) ?? 500;
-  const center = request.center;
+  const center =
+    request.center ??
+    (request.aoiGeometry ? computeGeometryCentroid(request.aoiGeometry) : undefined);
 
   const steps: AgentPlanStep[] = [];
 
   if (intent === 'parcels_in_buffer') {
-    if (!center) {
-      return fallback(query, 'parcels_in_buffer', 'center coordinates are required');
+    if (request.aoiGeometry) {
+      steps.push({
+        stepId: '1',
+        toolName: 'cct_parcels',
+        input: { polygonJson: request.aoiGeometry, maxFeatures: 200 },
+        rationale: 'Fetch parcels intersecting the drawn area of interest from the CoCT Property layer.',
+      });
+    } else {
+      if (!center) {
+        return fallback(query, 'parcels_in_buffer', 'center coordinates are required');
+      }
+      steps.push({
+        stepId: '1',
+        toolName: 'spatial_buffer',
+        input: { center, radiusMeters },
+        rationale: 'Radial buffer around the requested center.',
+      });
+      steps.push({
+        stepId: '2',
+        toolName: 'cct_parcels',
+        input: { polygonJson: { $step: '1', field: 'geometry' }, maxFeatures: 200 },
+        rationale: 'Fetch parcels intersecting the buffer from the CoCT Property layer.',
+      });
+      steps.push({
+        stepId: '3',
+        toolName: 'spatial_intersection',
+        input: {
+          parcels: { $step: '2' },
+          buffer: { $step: '1' },
+        },
+        rationale: 'Filter fetched parcels down to the buffer.',
+      });
     }
-    steps.push({
-      stepId: '1',
-      toolName: 'spatial_buffer',
-      input: { center, radiusMeters },
-      rationale: 'Radial buffer around the requested center.',
-    });
-    steps.push({
-      stepId: '2',
-      toolName: 'cct_parcels',
-      input: { polygonJson: { $step: '1', field: 'geometry' }, maxFeatures: 200 },
-      rationale: 'Fetch parcels intersecting the buffer from the CoCT Property layer.',
-    });
-    steps.push({
-      stepId: '3',
-      toolName: 'spatial_intersection',
-      input: {
-        parcels: { $step: '2' },
-        buffer: { $step: '1' },
-      },
-      rationale: 'Filter fetched parcels down to the buffer.',
-    });
   } else if (intent === 'zoning_at_point') {
     if (!center) {
       return fallback(query, 'zoning_at_point', 'center coordinates are required');

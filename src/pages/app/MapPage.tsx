@@ -575,6 +575,13 @@ import { useOpenDataRuntime } from './map/useOpenDataRuntime';
 import { useDrawSession } from './map/useDrawSession';
 import { useBufferAnalysis } from './map/useBufferAnalysis';
 import { useGisAgentShell } from './map/useGisAgentShell';
+import { validateAoiGeometry } from '@/agent-core/validation';
+import {
+  normalizeParcelCenter,
+  type GisAgentQueryDetail,
+  type SelectedParcelContext,
+} from '@/components/agent/agentContextTypes';
+import type { MultiPolygon, Polygon } from 'geojson';
 import {
   useMapSessionBinding,
   applyMapStateToSearchParams,
@@ -1214,11 +1221,14 @@ export const MapPage = () => {
   // see design doc §12.3 finding 1.
   const {
     pendingGisAgentQuery, setPendingGisAgentQuery,
+    pendingGisAgentPayload, setPendingGisAgentPayload,
     showSpatialBuilder, setShowSpatialBuilder,
     showGisAgent, setShowGisAgent,
     rightRailTab, setRightRailTab,
     gisAgentState, setGisAgentState,
   } = useGisAgentShell();
+
+  const gisAgentRequestSeqRef = useRef(0);
 
   // Listen for open spreadsheet, open geoprocessing, open data hub, and open gis agent custom events
   useEffect(() => {
@@ -1235,9 +1245,20 @@ export const MapPage = () => {
       }
     };
     const handleGisAgentQuery = (e: Event) => {
-      const customEvent = e as CustomEvent<{ query?: string }>;
-      if (customEvent.detail?.query) {
-        setPendingGisAgentQuery(customEvent.detail.query);
+      const customEvent = e as CustomEvent<Partial<GisAgentQueryDetail>>;
+      const detail = customEvent.detail;
+      if (detail?.query) {
+        gisAgentRequestSeqRef.current += 1;
+        setPendingGisAgentQuery(detail.query);
+        setPendingGisAgentPayload({
+          query: detail.query,
+          erfNo: detail.erfNo,
+          suburb: detail.suburb,
+          center: detail.center,
+          sg26Code: detail.sg26Code,
+          autoRun: Boolean(detail.autoRun),
+          requestKey: gisAgentRequestSeqRef.current,
+        });
         setRightRailTab('agent');
         setShowMarketChat(false);
         setShowGisAgent(true);
@@ -1259,7 +1280,7 @@ export const MapPage = () => {
       window.removeEventListener('capewise:open-gis-agent', handleOpenGisAgent);
       window.removeEventListener('capewise:gis-agent:query', handleGisAgentQuery);
     };
-  }, [isPanelExpanded, setIsOpenDataModalOpen, setIsPanelExpanded, setPendingGisAgentQuery, setRightRailTab, setShowGisAgent, setShowMarketChat]);
+  }, [isPanelExpanded, setIsOpenDataModalOpen, setIsPanelExpanded, setPendingGisAgentPayload, setPendingGisAgentQuery, setRightRailTab, setShowGisAgent, setShowMarketChat]);
 
   const [accordionOpen, setAccordionOpen] = useState<{
     layers: boolean;
@@ -5101,6 +5122,47 @@ export const MapPage = () => {
     };
   }, [rightRailCameraKey, activeLayers]);
 
+  const rightRailSelectedParcel = useMemo<SelectedParcelContext | null>(() => {
+    if (!selectedErf) return null;
+    const erfAny = selectedErf as unknown as Record<string, unknown>;
+    const erfNo = String(selectedErf.erfNumber || selectedErf.id || '').trim() || undefined;
+    const suburb =
+      String(selectedErf.allotmentArea || erfAny.suburb || '').trim() || undefined;
+    const sg26Code =
+      String(erfAny.sg26Code || selectedErf.propertyId || '').trim() || undefined;
+    const center = normalizeParcelCenter(
+      selectedErf.center ??
+        (typeof erfAny.centroidLng === 'number' && typeof erfAny.centroidLat === 'number'
+          ? [erfAny.centroidLng, erfAny.centroidLat]
+          : undefined)
+    );
+    return {
+      erfNo,
+      suburb,
+      center,
+      sg26Code,
+      zoning: selectedErf.zoning || undefined,
+      areaSqm: typeof selectedErf.areaSqm === 'number' ? selectedErf.areaSqm : undefined,
+      lastValuation:
+        typeof selectedErf.lastValuation === 'number' ? selectedErf.lastValuation : undefined,
+      address: selectedErf.address || undefined,
+    };
+  }, [selectedErf]);
+
+  const rightRailAoiGeometry = useMemo<Polygon | MultiPolygon | null>(() => {
+    for (let i = activeDrawings.length - 1; i >= 0; i -= 1) {
+      const drawing = activeDrawings[i];
+      if (drawing.geometryType !== 'Polygon' && drawing.geometryType !== 'MultiPolygon') {
+        continue;
+      }
+      const checked = validateAoiGeometry(drawing.geometry);
+      if (checked.ok) {
+        return checked.geometry;
+      }
+    }
+    return null;
+  }, [activeDrawings]);
+
   const handleGetVisibleFeatures = useCallback(() => {
     const map = mapRef.current?.getMap();
     if (!map) return [];
@@ -7511,8 +7573,11 @@ export const MapPage = () => {
                 showMarketChat={showMarketChat && activeMajorOverlay === 'market-chat'}
                 onClose={handleCloseRightRail}
                 initialQuery={pendingGisAgentQuery || undefined}
+                initialQueryPayload={pendingGisAgentPayload}
                 viewportCenter={rightRailViewportCenter}
                 activeLayers={activeLayers}
+                selectedParcel={rightRailSelectedParcel}
+                aoiGeometry={rightRailAoiGeometry}
                 viewportStats={rightRailViewportStats}
                 getVisibleFeatures={handleGetVisibleFeatures}
               />

@@ -180,12 +180,28 @@ export interface AgentEngineDeps {
   ) => Promise<Feature | FeatureCollection | null>;
 }
 
+export type VisibleBounds = [[number, number], [number, number]];
+
+export interface ConversationTurn {
+  query: string;
+  answer: string;
+  intent?: AgentIntent;
+  timestamp?: string;
+}
+
+export type StepOverrides = Record<string, Record<string, unknown>>;
+
 export interface RunRequest {
   query: string;
   center?: LngLat;
   radiusMeters?: number;
   erfNo?: string;
   suburb?: string;
+  visibleBounds?: VisibleBounds;
+  activeLayers?: string[];
+  aoiGeometry?: Polygon | MultiPolygon;
+  conversationHistory?: ConversationTurn[];
+  stepOverrides?: StepOverrides;
 }
 
 export type AgentStreamEvent =

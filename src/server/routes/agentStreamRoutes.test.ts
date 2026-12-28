@@ -55,11 +55,13 @@ import {
 } from './agentStreamRoutes.ts';
 import {
   AgentEngine,
+  plan,
   type AgentRunResult,
   type AgentStreamCallback,
   type AgentStreamEvent,
   type AgentToolContext,
   type CapeWiseTool,
+  type Polygon,
   type RunRequest,
 } from '../../agent-core/index.ts';
 
@@ -690,5 +692,291 @@ describe('agentStreamRoutes integration', () => {
       !emittedEvents.some((e) => e.type === 'step_complete' || e.type === 'done' || e.type === 'error'),
       'No step_complete, done, or error events should be emitted after abort'
     );
+  });
+
+  test('computeAgentRequestFingerprint includes visibleBounds, activeLayers, aoiGeometry, and stepOverrides', () => {
+    const aoiA: Polygon = {
+      type: 'Polygon',
+      coordinates: [
+        [
+          [18.41, -33.93],
+          [18.43, -33.93],
+          [18.43, -33.91],
+          [18.41, -33.91],
+          [18.41, -33.93],
+        ],
+      ],
+    };
+    const aoiB: Polygon = {
+      type: 'Polygon',
+      coordinates: [
+        [
+          [18.42, -33.93],
+          [18.44, -33.93],
+          [18.44, -33.91],
+          [18.42, -33.91],
+          [18.42, -33.93],
+        ],
+      ],
+    };
+
+    const base = computeAgentRequestFingerprint({
+      query: '500m buffer around Cape Town Station',
+      center: [18.4241, -33.9249],
+      visibleBounds: [
+        [18.39, -33.95],
+        [18.46, -33.9],
+      ],
+      activeLayers: ['zoning', 'flood_risk'],
+      aoiGeometry: aoiA,
+      stepOverrides: { '1': { radiusMeters: 1000, suburb: 'Sea Point' } },
+    });
+
+    // Layer order and override key order normalize identically
+    const equivalent = computeAgentRequestFingerprint({
+      query: '500m buffer around Cape Town Station',
+      center: [18.4241, -33.9249],
+      visibleBounds: [
+        [18.39, -33.95],
+        [18.46, -33.9],
+      ],
+      activeLayers: ['flood_risk', 'zoning'],
+      aoiGeometry: aoiA,
+      stepOverrides: { '1': { suburb: 'Sea Point', radiusMeters: 1000 } },
+    });
+
+    const changedBounds = computeAgentRequestFingerprint({
+      query: '500m buffer around Cape Town Station',
+      center: [18.4241, -33.9249],
+      visibleBounds: [
+        [18.35, -33.98],
+        [18.5, -33.88],
+      ],
+      activeLayers: ['zoning', 'flood_risk'],
+      aoiGeometry: aoiA,
+      stepOverrides: { '1': { radiusMeters: 1000, suburb: 'Sea Point' } },
+    });
+
+    const changedLayers = computeAgentRequestFingerprint({
+      query: '500m buffer around Cape Town Station',
+      center: [18.4241, -33.9249],
+      visibleBounds: [
+        [18.39, -33.95],
+        [18.46, -33.9],
+      ],
+      activeLayers: ['zoning'],
+      aoiGeometry: aoiA,
+      stepOverrides: { '1': { radiusMeters: 1000, suburb: 'Sea Point' } },
+    });
+
+    const changedAoi = computeAgentRequestFingerprint({
+      query: '500m buffer around Cape Town Station',
+      center: [18.4241, -33.9249],
+      visibleBounds: [
+        [18.39, -33.95],
+        [18.46, -33.9],
+      ],
+      activeLayers: ['zoning', 'flood_risk'],
+      aoiGeometry: aoiB,
+      stepOverrides: { '1': { radiusMeters: 1000, suburb: 'Sea Point' } },
+    });
+
+    const changedOverride = computeAgentRequestFingerprint({
+      query: '500m buffer around Cape Town Station',
+      center: [18.4241, -33.9249],
+      visibleBounds: [
+        [18.39, -33.95],
+        [18.46, -33.9],
+      ],
+      activeLayers: ['zoning', 'flood_risk'],
+      aoiGeometry: aoiA,
+      stepOverrides: { '1': { radiusMeters: 750, suburb: 'Sea Point' } },
+    });
+
+    assert.equal(base, equivalent);
+    assert.notEqual(base, changedBounds);
+    assert.notEqual(base, changedLayers);
+    assert.notEqual(base, changedAoi);
+    assert.notEqual(base, changedOverride);
+  });
+
+  test('rejects invalid or oversized aoiGeometry with INVALID_AOI_GEOMETRY error event', async () => {
+    let engineCalled = false;
+    const fakeCreateEngine = (() => ({
+      run: async () => {
+        engineCalled = true;
+        return makeFakeResult('never');
+      },
+    })) as unknown as NonNullable<AgentStreamRouteDeps['createEngine']>;
+
+    await withTestServer({ createEngine: fakeCreateEngine }, async ({ baseUrl }) => {
+      // Out-of-bounds WGS84 polygon
+      const badBoundsRes = await fetch(`${baseUrl}/api/agent/stream`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          mode: 'run',
+          query: 'Parcels within drawn boundary',
+          aoiGeometry: {
+            type: 'Polygon',
+            coordinates: [
+              [
+                [210, -33.93],
+                [18.43, -33.93],
+                [18.43, -33.91],
+                [210, -33.93],
+              ],
+            ],
+          },
+        }),
+      });
+      const badBoundsFrames = parseSseFrames(await badBoundsRes.text());
+      assert.equal(badBoundsFrames.length, 1);
+      assert.equal(badBoundsFrames[0].data.type, 'error');
+      if (badBoundsFrames[0].data.type === 'error') {
+        assert.equal(badBoundsFrames[0].data.code, 'INVALID_AOI_GEOMETRY');
+      }
+      assert.equal(engineCalled, false);
+
+      // Oversized vertex count (> 500 vertices)
+      const hugeRing: [number, number][] = [];
+      for (let i = 0; i < 520; i += 1) {
+        hugeRing.push([18.4 + i * 0.0001, -33.92]);
+      }
+      hugeRing.push(hugeRing[0]);
+      const oversizedRes = await fetch(`${baseUrl}/api/agent/stream`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          mode: 'run',
+          query: 'Parcels within drawn boundary',
+          aoiGeometry: {
+            type: 'Polygon',
+            coordinates: [hugeRing],
+          },
+        }),
+      });
+      const oversizedFrames = parseSseFrames(await oversizedRes.text());
+      assert.equal(oversizedFrames.length, 1);
+      assert.equal(oversizedFrames[0].data.type, 'error');
+      if (oversizedFrames[0].data.type === 'error') {
+        assert.equal(oversizedFrames[0].data.code, 'INVALID_AOI_GEOMETRY');
+      }
+      assert.equal(engineCalled, false);
+    });
+  });
+
+  test('AgentEngine.run applies stepOverrides while enforcing BudgetGovernor limits and planner scopes to aoiGeometry', async () => {
+    const aoi: Polygon = {
+      type: 'Polygon',
+      coordinates: [
+        [
+          [18.41, -33.93],
+          [18.43, -33.93],
+          [18.43, -33.91],
+          [18.41, -33.91],
+          [18.41, -33.93],
+        ],
+      ],
+    };
+
+    const aoiPlan = plan({
+      query: 'parcels within drawn boundary',
+      aoiGeometry: aoi,
+    });
+    assert.equal(aoiPlan.steps[0].toolName, 'cct_parcels');
+    assert.deepEqual(aoiPlan.steps[0].input.polygonJson, aoi);
+
+    const observedInputs: Record<string, unknown>[] = [];
+    const tools: CapeWiseTool[] = [
+      {
+        name: 'spatial_buffer',
+        description: 'buffer tool',
+        inputSchema: {},
+        tier: 'spatial',
+        costEstimateCent: 10,
+        requiresAuth: false,
+        egress: [],
+        handler: async (input) => {
+          observedInputs.push(input as Record<string, unknown>);
+          return {
+            content: [
+              { type: 'text', text: `Buffered ${(input as Record<string, unknown>).radiusMeters}m` },
+              { type: 'json', data: { geometry: aoi } },
+            ],
+            evidence: [],
+          };
+        },
+      },
+      {
+        name: 'cct_parcels',
+        description: 'parcels tool',
+        inputSchema: {},
+        tier: 'spatial',
+        costEstimateCent: 50,
+        requiresAuth: false,
+        egress: [],
+        handler: async () => ({
+          content: [{ type: 'text', text: 'parcels fetched' }],
+          evidence: [],
+        }),
+      },
+      {
+        name: 'spatial_intersection',
+        description: 'intersect tool',
+        inputSchema: {},
+        tier: 'spatial',
+        costEstimateCent: 5,
+        requiresAuth: false,
+        egress: [],
+        handler: async () => ({
+          content: [{ type: 'text', text: 'intersected' }],
+          evidence: [],
+        }),
+      },
+      {
+        name: 'evidence_compile',
+        description: 'compile tool',
+        inputSchema: {},
+        tier: 'evidence',
+        costEstimateCent: 0,
+        requiresAuth: false,
+        egress: [],
+        handler: async () => ({
+          content: [{ type: 'text', text: 'compiled' }],
+          evidence: [],
+        }),
+      },
+    ];
+
+    const engine = new AgentEngine(tools, {
+      fetch: globalThis.fetch.bind(globalThis),
+      now: () => new Date(),
+      newId: () => 'id-override-1',
+    });
+
+    // Budget = 20 cents: step 1 (10c) succeeds with overridden radiusMeters=1000,
+    // step 2 (50c) is blocked by BudgetGovernor!
+    const result = await engine.run(
+      {
+        query: '500m buffer around Cape Town Station',
+        center: [18.4241, -33.9249],
+        stepOverrides: {
+          '1': { radiusMeters: 1000 },
+        },
+      },
+      {
+        userId: 'u1',
+        tenantId: 't1',
+        sessionId: 's-override',
+        traceId: 'trace-override',
+        budgetRemainingCent: 20,
+      }
+    );
+
+    assert.equal(observedInputs.length, 1);
+    assert.equal(observedInputs[0].radiusMeters, 1000);
+    assert.ok(result.badges.includes('budget-limited'));
+    assert.equal(result.totalCostCent, 10);
   });
 });

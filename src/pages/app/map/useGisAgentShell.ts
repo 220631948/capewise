@@ -56,12 +56,14 @@
 import { useState, useMemo } from 'react';
 import { useOverlayRegistry } from '@/store/overlayRegistryStore';
 import type { RightRailTab } from '@/components/map/rail/MapRightRail';
+import type { PendingGisAgentQueryPayload } from '@/components/agent/agentContextTypes';
 
 export function useGisAgentShell() {
   const showSpatialBuilder = useOverlayRegistry((s) => s.showSpatialBuilder);
   const setSpatialBuilderOpen = useOverlayRegistry((s) => s.setSpatialBuilderOpen);
 
   const [pendingGisAgentQuery, setPendingGisAgentQuery] = useState<string | null>(null);
+  const [pendingGisAgentPayload, setPendingGisAgentPayload] = useState<PendingGisAgentQueryPayload | null>(null);
   const [showGisAgent, setShowGisAgent] = useState(false);
   const [rightRailTab, setRightRailTab] = useState<RightRailTab>('agent');
   const [gisAgentState, setGisAgentState] = useState<any>(null);
@@ -72,6 +74,8 @@ export function useGisAgentShell() {
     () => ({
       pendingGisAgentQuery,
       setPendingGisAgentQuery,
+      pendingGisAgentPayload,
+      setPendingGisAgentPayload,
       showSpatialBuilder,
       setSpatialBuilderOpen: setSpatialBuilderOpen as (open: boolean) => void,
       setShowSpatialBuilder: setSpatialBuilderOpen as (open: boolean) => void,
@@ -84,6 +88,7 @@ export function useGisAgentShell() {
     }),
     [
       pendingGisAgentQuery,
+      pendingGisAgentPayload,
       showSpatialBuilder,
       setSpatialBuilderOpen,
       showGisAgent,

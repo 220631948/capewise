@@ -119,6 +119,34 @@ export class AgentEngine {
 
     this.throwIfAborted(ctx.signal);
 
+    if (request.stepOverrides && Object.keys(request.stepOverrides).length > 0) {
+      const forbiddenKeys = new Set(['__proto__', 'constructor', 'prototype']);
+      planned = {
+        ...planned,
+        steps: planned.steps.map((step) => {
+          const override = Object.prototype.hasOwnProperty.call(
+            request.stepOverrides,
+            step.stepId
+          )
+            ? request.stepOverrides![step.stepId]
+            : undefined;
+          if (!override || typeof override !== 'object') {
+            return step;
+          }
+          const mergedInput: Record<string, unknown> = { ...step.input };
+          for (const [k, v] of Object.entries(override)) {
+            if (!forbiddenKeys.has(k)) {
+              mergedInput[k] = v;
+            }
+          }
+          return {
+            ...step,
+            input: mergedInput,
+          };
+        }),
+      };
+    }
+
     const stepResults: AgentStepResult[] = [];
     const collectedEvidence: EvidenceItem[] = [];
     const badges: AgentBadge[] = [];

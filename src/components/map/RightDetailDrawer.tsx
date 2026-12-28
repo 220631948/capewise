@@ -653,13 +653,31 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
 
   const handleConsultAi = () => {
     if (!feature) return;
+    const featAny = feature as any;
+    const erfNo = String(feature.erfNumber || feature.id || '').trim() || undefined;
+    const suburb = String(feature.allotmentArea || featAny.suburb || 'Cape Town').trim();
+    const rawLng = feature.center?.lng ?? featAny.centroidLng;
+    const rawLat = feature.center?.lat ?? featAny.centroidLat;
+    const center =
+      typeof rawLng === 'number' &&
+      typeof rawLat === 'number' &&
+      Number.isFinite(rawLng) &&
+      Number.isFinite(rawLat) &&
+      !(rawLng === 0 && rawLat === 0)
+        ? ([rawLng, rawLat] as [number, number])
+        : undefined;
+    const sg26Code = String(featAny.sg26Code || feature.propertyId || '').trim() || undefined;
+
     window.dispatchEvent(new CustomEvent("capewise:open-gis-agent"));
     window.dispatchEvent(
       new CustomEvent("capewise:gis-agent:query", {
         detail: {
-          query: `Analyze ERF ${feature.erfNumber || feature.id} in ${
-            feature.allotmentArea || (feature as any).suburb || "Cape Town"
-          } for statutory zoning, bulk headroom, and municipal rates`,
+          query: `Analyze ERF ${feature.erfNumber || feature.id} in ${suburb} for statutory zoning, bulk headroom, and municipal rates`,
+          erfNo,
+          suburb,
+          center,
+          sg26Code,
+          autoRun: true,
         },
       })
     );

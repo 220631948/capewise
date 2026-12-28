@@ -66,5 +66,16 @@ export { planHybrid, planSync } from './planner/hybridPlanner';
 export { validateDagPlan, ALLOWED_TOOL_NAMES } from './planner/dagValidator';
 export { planWithLlm } from './planner/llmPlanner';
 export { BudgetGovernor, MAX_STEPS, formatZarCents, sanitizeCent } from './governor/BudgetGovernor';
+export {
+  MAX_AOI_VERTICES,
+  MAX_AOI_BYTES,
+  validateAoiGeometry,
+  validateVisibleBounds,
+  sanitizeActiveLayers,
+  sanitizeConversationHistory,
+  sanitizeStepOverrides,
+  computeGeometryCentroid,
+} from './validation';
+export type { AoiValidationResult } from './validation';
 export * from './types';
 export type { AgentEngineDeps };
