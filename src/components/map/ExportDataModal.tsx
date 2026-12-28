@@ -390,7 +390,7 @@ export const ExportDataModal: React.FC<ExportDataModalProps> = ({
                 <Layers className="h-5 w-5 text-surface-500 shrink-0" aria-hidden="true" />
                 <div className="flex-1 min-w-0">
                   <p className="font-bold text-[11px]">Map Drawings & Annotations</p>
-                  <p className="text-[9px] text-surface-600 mt-0.5">
+                  <p className="text-caption text-surface-600 mt-0.5">
                     Exports all customized polygons, pins, and label cards currently created.
                   </p>
                 </div>
@@ -414,7 +414,7 @@ export const ExportDataModal: React.FC<ExportDataModalProps> = ({
                       ? `Selected Property Parcels (${parcelPreview.parcelCount})`
                       : 'Selected Property Parcel'}
                   </p>
-                  <p className="text-[9px] text-surface-600 mt-0.5">
+                  <p className="text-caption text-surface-600 mt-0.5">
                     {parcelPreview.parcelCount > 1
                       ? `Export all ${parcelPreview.parcelCount} selected parcels from the map in one file.`
                       : parcelPreview.parcelCount === 1
@@ -438,7 +438,7 @@ export const ExportDataModal: React.FC<ExportDataModalProps> = ({
                 <Layers className="h-5 w-5 text-surface-500 shrink-0" aria-hidden="true" />
                 <div className="flex-1 min-w-0">
                   <p className="font-bold text-[11px]">Active GIS Layers</p>
-                  <p className="text-[9px] text-surface-600 mt-0.5">
+                  <p className="text-caption text-surface-600 mt-0.5">
                     {layerSnapshots.length === 0
                       ? 'No active layers toggled on in the map workspace.'
                       : `${layerSnapshots.length} active ${layerSnapshots.length === 1 ? 'layer' : 'layers'} · ${totalRenderedVectorFeatures} rendered ${totalRenderedVectorFeatures === 1 ? 'feature' : 'features'} in viewport`}
@@ -503,7 +503,7 @@ export const ExportDataModal: React.FC<ExportDataModalProps> = ({
                               {snap.name}
                             </span>
                             <div className="flex items-center gap-1.5 shrink-0">
-                              <span className="text-[9px] uppercase tracking-wide px-1.5 py-0.5 rounded bg-surface-100 text-surface-700 font-medium">
+                              <span className="text-caption uppercase tracking-wide px-1.5 py-0.5 rounded bg-surface-100 text-surface-700 font-medium">
                                 {snap.category}
                               </span>
                               <span className="text-[10px] font-mono text-surface-700">
@@ -513,13 +513,13 @@ export const ExportDataModal: React.FC<ExportDataModalProps> = ({
                           </div>
 
                           {snap.attribution && (
-                            <p className="text-[9px] text-surface-500 mt-0.5 truncate">
+                            <p className="text-caption text-surface-500 mt-0.5 truncate">
                               Attribution: {snap.attribution}
                             </p>
                           )}
 
                           {snap.isRestricted && (
-                            <p className="text-[9px] text-state-warning mt-0.5 leading-snug">
+                            <p className="text-caption text-state-warning mt-0.5 leading-snug">
                               {isLocked
                                 ? `Locked (restricted rights): ${snap.license || 'Written publisher permission required before export.'}`
                                 : 'Restricted rights override enabled for this export.'}
@@ -527,13 +527,13 @@ export const ExportDataModal: React.FC<ExportDataModalProps> = ({
                           )}
 
                           {snap.isRasterOnly && (
-                            <p className="text-[9px] text-surface-500 mt-0.5">
+                            <p className="text-caption text-surface-500 mt-0.5">
                               Raster overlay — no vector geometry available to export.
                             </p>
                           )}
 
                           {!snap.isRasterOnly && snap.featureCount === 0 && (
-                            <p className="text-[9px] text-state-warning mt-0.5">
+                            <p className="text-caption text-state-warning mt-0.5">
                               {snap.isBelowMinZoom && typeof snap.minZoom === 'number'
                                 ? `0 rendered features — zoom in to level ${snap.minZoom}+ to load this layer.`
                                 : '0 rendered features in current viewport — zoom in or pan to layer coverage.'}
@@ -575,7 +575,7 @@ export const ExportDataModal: React.FC<ExportDataModalProps> = ({
 
               <div className="bg-surface-50 border border-surface-200 p-3 rounded-xl flex gap-2 items-start">
                 <Info className="h-3.5 w-3.5 text-surface-500 shrink-0 mt-0.5" aria-hidden="true" />
-                <p className="text-[9.5px] text-surface-600 leading-normal">
+                <p className="text-caption text-surface-600 leading-normal">
                   Viewport extraction exports vector features currently visible at the active zoom level.
                   {hasActiveVectorTileLayer
                     ? ' Vector-tile layers (erf_boundaries, wcg-provincial-cadastre, cct-udz-boundary) may clip polygons at tile edges.'
@@ -679,7 +679,7 @@ export const ExportDataModal: React.FC<ExportDataModalProps> = ({
                     )}
                   >
                     <span className="text-[10px] font-bold leading-tight">{opt.label}</span>
-                    <span className="text-[9px] font-mono text-surface-600 mt-0.5">{opt.sub}</span>
+                    <span className="text-caption font-mono text-surface-600 mt-0.5">{opt.sub}</span>
                   </button>
                 ))}
               </div>
@@ -715,7 +715,7 @@ export const ExportDataModal: React.FC<ExportDataModalProps> = ({
             Cancel
           </Button>
           <Button
-            className="flex-1 font-bold text-[11px]"
+            className="flex-1 bg-state-success-solid hover:bg-state-success-solid/90 text-state-success-on-solid font-bold text-[11px]"
             onClick={handleStartExport}
             disabled={isExporting}
           >

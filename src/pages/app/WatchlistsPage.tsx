@@ -148,6 +148,12 @@ export function buildWatchlistMapUrl(filters: WatchlistFilters): string {
     });
   }
 
+  if (filters.areaMin != null && Number.isFinite(filters.areaMin) && filters.areaMin >= 0) {
+    params.set('areaMin', String(filters.areaMin));
+  }
+  if (filters.areaMax != null && Number.isFinite(filters.areaMax) && filters.areaMax >= 0) {
+    params.set('areaMax', String(filters.areaMax));
+  }
   if (filters.minPrice != null && !Number.isNaN(filters.minPrice)) {
     params.set('priceMin', String(filters.minPrice));
   }
@@ -401,7 +407,7 @@ export const WatchlistsPage = ({
   );
 
   return (
-    <div className="flex-1 overflow-auto bg-surface-50 z-0 p-8 h-full">
+    <div className="flex-1 overflow-auto bg-surface-50 z-canvas p-8 h-full">
       <div className="max-w-4xl mx-auto space-y-8">
         
         <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
@@ -508,7 +514,7 @@ export const WatchlistsPage = ({
                </div>
             </div>
             <div className="mt-6 flex gap-3">
-               <Button onClick={() => handleSaveForm()} disabled={!newWatchlist.name.trim() || isSavingWatchlist}>
+               <Button variant="primary" onClick={() => handleSaveForm()} disabled={!newWatchlist.name.trim() || isSavingWatchlist}>
                  {isSavingWatchlist
                    ? <><Loader2 className="h-4 w-4 mr-2 animate-spin" /> Saving...</>
                    : editingWatchlist ? 'Update Watchlist' : 'Save Watchlist'}

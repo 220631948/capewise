@@ -282,7 +282,7 @@ export const AnnotationEditor: React.FC<AnnotationEditorProps> = ({
             <label className="text-[10px] font-bold uppercase tracking-wider text-surface-700">Display Style</label>
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-1">
-                <label htmlFor="annotation-stroke-color" className="text-[9px] text-surface-500 font-bold uppercase">Stroke</label>
+                <label htmlFor="annotation-stroke-color" className="text-caption text-surface-500 font-bold uppercase">Stroke</label>
                 <div className="flex items-center gap-2">
                   <input 
                     id="annotation-stroke-color"
@@ -305,7 +305,7 @@ export const AnnotationEditor: React.FC<AnnotationEditorProps> = ({
                 </div>
               </div>
               <div className="space-y-1">
-                <label htmlFor="annotation-fill-color" className="text-[9px] text-surface-500 font-bold uppercase">Fill</label>
+                <label htmlFor="annotation-fill-color" className="text-caption text-surface-500 font-bold uppercase">Fill</label>
                 <div className="flex items-center gap-2">
                   <input 
                     id="annotation-fill-color"
@@ -364,7 +364,7 @@ export const AnnotationEditor: React.FC<AnnotationEditorProps> = ({
           <Button 
             onClick={handleSave} 
             disabled={isSaving || !title.trim()}
-            className="w-full h-9 text-xs font-semibold"
+            className="w-full h-9 bg-state-error-solid hover:bg-state-error-solid/90 text-state-error-on-solid text-xs font-semibold"
           >
             {isSaving ? 'Saving...' : (initialTitle ? 'Update Annotation' : 'Save Annotation')}
           </Button>

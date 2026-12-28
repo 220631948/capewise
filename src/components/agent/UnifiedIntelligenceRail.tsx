@@ -762,7 +762,7 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
                             <Badge
                               variant="outline"
                               className={cn(
-                                'text-[9px] px-1.5 py-0 uppercase tracking-wider font-semibold',
+                                'text-caption px-1.5 py-0 uppercase tracking-wider font-semibold',
                                 item.tier === 0 && 'border-surface-400 text-surface-600',
                                 item.tier === 1 && 'border-primary-500 text-primary-600 dark:text-primary-400',
                                 item.tier === 2 && 'border-state-success text-state-success'
@@ -886,7 +886,7 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
             size="sm"
             onClick={handleSaveToWorkspace}
             disabled={scratchpadFeatures.features.length === 0}
-            className="h-8 px-2.5 text-[11px] flex items-center gap-1 rounded-lg"
+            className="h-8 px-2.5 text-[11px] flex items-center gap-1 bg-state-success-solid hover:bg-state-success-solid/90 text-state-success-on-solid rounded-lg"
           >
             <BookmarkPlus className="w-3.5 h-3.5" />
             <span>Save to Workspace</span>
