@@ -3172,7 +3172,7 @@ async function startServer() {
   });
 
   // 2. Incoming PSP Webhook (PayFast ITN & Stripe events: recurring subscriptions & single-parcel dossiers)
-  app.post("/api/billing/webhook", async (req, res) => {
+  app.post("/api/billing/webhook", billingLimiter, async (req, res) => {
     const db = getDb();
     if (!db) {
       return res.status(500).json({ error: "Database not initialized" });
@@ -7514,7 +7514,7 @@ async function startServer() {
   // 4c. Payment webhook — verifies signature, builds sealed PDF, saves seal,
   // uploads exact PDF bytes to Azure Blob Storage, and issues 24hr entitlement token.
   // Idempotent: duplicate webhook delivery short-circuits with alreadyProcessed=true.
-  app.post('/api/commercial/webhook/payment', async (req, res) => {
+  app.post('/api/commercial/webhook/payment', planningLimiter, async (req, res) => {
     try {
       const rawBody = req.body;
       const headers = req.headers as Record<string, any>;
@@ -7526,6 +7526,17 @@ async function startServer() {
       const provider = gateway.getProvider();
       if (!provider || provider instanceof MockPaymentProvider) {
         return res.status(503).json({ error: 'Payment gateway not configured', code: 'PSP_NOT_CONFIGURED' });
+      }
+
+      // Verify cryptographic signature via the configured payment provider before inspecting untrusted payload fields
+      const rawBodyBuf = (req as WebhookRawBodyRequest).rawBody;
+      const verificationBody =
+        provider instanceof StripePaymentProvider && rawBodyBuf
+          ? rawBodyBuf.toString('utf8')
+          : rawBody;
+      const signatureValid = await gateway.verifyWebhookSignature(headers, verificationBody);
+      if (!signatureValid) {
+        return res.status(401).json({ error: 'Invalid webhook signature', code: 'INVALID_WEBHOOK_SIGNATURE' });
       }
 
       if (!rawBody || typeof rawBody !== 'object' || Array.isArray(rawBody) || Object.keys(rawBody).length === 0) {
@@ -7569,17 +7580,6 @@ async function startServer() {
           : undefined;
       const uid = stripeEvent ? stripeEvent.uid : rawBody.uid;
       const metadata = stripeEvent ? stripeEvent.metadata : rawBody?.metadata;
-
-      // Verify cryptographic signature via the configured payment provider
-      const rawBodyBuf = (req as WebhookRawBodyRequest).rawBody;
-      const verificationBody =
-        provider instanceof StripePaymentProvider && rawBodyBuf
-          ? rawBodyBuf.toString('utf8')
-          : rawBody;
-      const signatureValid = await gateway.verifyWebhookSignature(headers, verificationBody);
-      if (!signatureValid) {
-        return res.status(401).json({ error: 'Invalid webhook signature', code: 'INVALID_WEBHOOK_SIGNATURE' });
-      }
 
       if (normalizedStatus !== 'COMPLETE') {
         return res.status(400).json({ error: 'PAYMENT_NOT_COMPLETE', code: 'PAYMENT_NOT_COMPLETE' });
