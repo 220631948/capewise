@@ -217,10 +217,10 @@ function drawEnvironmentalHazardPanel(params: {
   const { engine, compact, evaluation, floodRiskTier, palette } = params;
   const verdict = evaluation?.verdict ?? 'UNKNOWN';
 
-  let boxBg = palette.surfaceLight;
-  let boxBorder = palette.dividerColor;
-  let headlineColor = palette.textDark;
-  let headline = 'ENVIRONMENTAL HAZARD SCREENING: UNKNOWN / UNVERIFIED';
+  let boxBg: RGB;
+  let boxBorder: RGB;
+  let headlineColor: RGB;
+  let headline: string;
   const bodyLines: string[] = [];
 
   if (!evaluation || verdict === 'UNKNOWN') {
