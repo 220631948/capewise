@@ -820,6 +820,18 @@ const pmtilesDescriptorLimiter = rateLimit({
   }
 });
 
+const erfsWriteLimiter = rateLimit({
+  windowMs: 1 * 60 * 1000,
+  max: 60,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { success: false, error: "Too many ERF write requests, try again later.", code: "RATE_LIMITED" },
+  validate: {
+    trustProxy: false,
+    forwardedHeader: false
+  }
+});
+
 let firebaseConfig: FirebaseAdminConfig | null = null;
 const googleMapsSessionCache: { [key: string]: { session: string; expires: number } } = {};
 
@@ -4650,8 +4662,8 @@ async function startServer() {
     getAdminApp: () => adminApp,
     onMutated: () => propertyTileService.clearCaches(),
   };
-  app.post('/api/erfs', requireAuth(), createCreateErfHandler(erfsRouteDeps));
-  app.patch('/api/erfs/:erfId', requireAuth(), createUpdateErfHandler(erfsRouteDeps));
+  app.post('/api/erfs', erfsWriteLimiter, requireAuth(), createCreateErfHandler(erfsRouteDeps));
+  app.patch('/api/erfs/:erfId', erfsWriteLimiter, requireAuth(), createUpdateErfHandler(erfsRouteDeps));
 
   // Authoritative Western Cape Provincial Cadastre & Regional Farms GeoJSON (Decision D18)
   let cachedProvincialCadastreGeoJson: unknown = null;

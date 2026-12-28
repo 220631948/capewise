@@ -71,7 +71,7 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
 
 /** POST /api/erfs — create a tenant-scoped ERF with synchronous spatialBuckets. */
 export function createCreateErfHandler(deps: ErfsRouteDependencies): RequestHandler {
-  return async (req, res) => {
+  return async (req, res, _next) => {
     const db = deps.getDb();
     if (!deps.getAdminApp() || !db) {
       return res.status(500).json({ error: 'Firebase Admin not initialized' });
@@ -138,7 +138,7 @@ export function createCreateErfHandler(deps: ErfsRouteDependencies): RequestHand
 
 /** PATCH /api/erfs/:erfId — update a tenant-scoped ERF and recompute spatialBuckets. */
 export function createUpdateErfHandler(deps: ErfsRouteDependencies): RequestHandler {
-  return async (req, res) => {
+  return async (req, res, _next) => {
     const db = deps.getDb();
     if (!deps.getAdminApp() || !db) {
       return res.status(500).json({ error: 'Firebase Admin not initialized' });
