@@ -29,17 +29,18 @@
  *   - DossierPdfOptions
  *
  * DEPENDENCIES:
- *   - pdf-lib (PDFDocument, rgb, StandardFonts — dynamically imported)
- *   - @/services/pdf/pdfTextLayout (sanitizePdfText, truncateText, wrapTextLines)
- *   - @/services/branding/pdfBrandingAdapter (embedBrandingLogoInPdf, resolveContrastTextPalette, resolvePdfBranding)
+ *   - pdf-lib (PDFDocument, rgb, StandardFonts, degrees — dynamically imported)
+ *   - @/services/pdf/pdfDocumentEngine (PdfDocumentEngine, sanitizePdfText)
+ *   - @/services/pdf/pdfLayoutPrimitives (drawDiagonalWatermark)
+ *   - @/services/branding/pdfBrandingAdapter (embedBrandingLogoInPdf, resolvePdfBranding)
  *   - @/services/permitwise/FeasibilityDossierService (type-only: FeasibilityDossierPayload)
  *   - @/utils/feasibilityDossierBuilder (buildBaseFeasibilityDossierPayload)
  *
  * CHANGE NOTES:
- *   - 2026-12-27: Adopted shared pdfTextLayout helpers (WinAnsi sanitization,
- *     font-metric wrapping/truncation), WCAG contrast-safe header inks, dynamic
- *     Page 1 metadata and Page 2 Hard Blocker boxes, centered vector cadastre
- *     plate, wrapped customDisclaimer, and standardized m² area units.
+ *   - 2026-12-27: Migrated buildDossierPdfFromPayload and buildStatutorySummaryPdf
+ *     to the declarative block-flow PdfDocumentEngine with auto-pagination,
+ *     consolidated WinAnsi sanitization, WCAG 2.1 banner contrast tokens,
+ *     standardized m² units, and multi-line customDisclaimer flow.
  *   - 2026-12-27: Delegated buildLocalTier1FallbackPayload to the pure browser-safe
  *     buildBaseFeasibilityDossierPayload helper in src/utils/feasibilityDossierBuilder.ts
  *     (which composes municipalRatesCalculator.ts, dmsZoningRightsMapper.ts,
@@ -60,18 +61,12 @@
  * ============================================================
  */
 
-import type { PDFPage, PDFFont, RGB } from 'pdf-lib';
+import type { RGB } from 'pdf-lib';
 import type { FeasibilityDossierPayload } from '@/services/permitwise/FeasibilityDossierService';
 import { buildBaseFeasibilityDossierPayload } from '@/utils/feasibilityDossierBuilder';
 import { resolveApiUrl } from '@/utils/apiConfig';
 import {
-  sanitizePdfText,
-  truncateText,
-  wrapTextLines,
-} from '@/services/pdf/pdfTextLayout';
-import {
   embedBrandingLogoInPdf,
-  resolveContrastTextPalette,
   resolvePdfBranding,
 } from '@/services/branding/pdfBrandingAdapter';
 import type {
@@ -79,8 +74,15 @@ import type {
   ResolvedPdfBranding,
 } from '@/services/branding/types';
 import { DOSSIER_STATUTORY_DISCLAIMER } from '@/services/dossierStatutoryConstants';
+import {
+  PdfDocumentEngine,
+  sanitizePdfText,
+  type PdfDrawRecord,
+} from '@/services/pdf/pdfDocumentEngine';
+import { drawDiagonalWatermark } from '@/services/pdf/pdfLayoutPrimitives';
 
 export { DOSSIER_STATUTORY_DISCLAIMER };
+export const DEFAULT_ADVISORY_WATERMARK_TEXT = 'ADVISORY PREVIEW - NOT CERTIFIED';
 
 export interface DossierPdfReportOptions {
   erfNumber: string;
@@ -101,6 +103,13 @@ export interface DossierPdfOptions {
   mapSnapshotBase64?: string;
   notes?: string;
   branding?: ResolvedPdfBranding | BrandingResolutionInput | null;
+  /** Optional diagnostic callback receiving every text draw record for layout verification. */
+  onLayoutAudit?: (records: readonly PdfDrawRecord[]) => void;
+  /**
+   * Draws a deterministic diagonal advisory watermark on every page when true
+   * or a non-empty string (used for unentitled feasibility preview/print flows).
+   */
+  advisoryWatermark?: boolean | string;
 }
 
 type RgbFactory = (red: number, green: number, blue: number) => RGB;
@@ -108,64 +117,57 @@ type RgbFactory = (red: number, green: number, blue: number) => RGB;
 interface DossierPalette {
   primaryColor: RGB;
   primaryDark: RGB;
-  headerText: RGB;
-  headerSubtext: RGB;
-  darkHeaderText: RGB;
-  darkHeaderSubtext: RGB;
+  primaryOnColor: RGB;
+  primaryOnColorMuted: RGB;
+  primaryDarkOnColor: RGB;
+  primaryDarkOnColorMuted: RGB;
   surfaceLight: RGB;
+  mapBg: RGB;
+  parcelFill: RGB;
   textDark: RGB;
   textMuted: RGB;
   dividerColor: RGB;
   alertAmberBg: RGB;
+  alertAmberBorder: RGB;
   alertAmberText: RGB;
   alertRedBg: RGB;
   alertRedText: RGB;
   successGreenText: RGB;
 }
 
-// Theme Palette (Resolved Tenant Branding or CapeWise Canonical Design Tokens)
+// Theme Palette (Resolved Tenant Branding or CapeWise Canonical Design Tokens with WCAG AA inks)
 function createDossierPalette(rgb: RgbFactory, branding: ResolvedPdfBranding): DossierPalette {
-  const canonicalPrimary = { r: 0.05, g: 0.60, b: 0.85 }; // Primary Blue #0e98d9
-  const canonicalPrimaryDark = { r: 0.03, g: 0.40, b: 0.60 };
-  const primaryContrast = branding.isWhiteLabeled
-    ? { textRgb: branding.headerTextRgb, subtextRgb: branding.headerSubtextRgb }
-    : resolveContrastTextPalette(canonicalPrimary);
-  const darkContrast = branding.isWhiteLabeled
-    ? { textRgb: branding.darkHeaderTextRgb, subtextRgb: branding.darkHeaderSubtextRgb }
-    : resolveContrastTextPalette(canonicalPrimaryDark);
-
   return {
-    primaryColor: branding.isWhiteLabeled
-      ? rgb(branding.primaryRgb.r, branding.primaryRgb.g, branding.primaryRgb.b)
-      : rgb(canonicalPrimary.r, canonicalPrimary.g, canonicalPrimary.b),
-    primaryDark: branding.isWhiteLabeled
-      ? rgb(branding.primaryDarkRgb.r, branding.primaryDarkRgb.g, branding.primaryDarkRgb.b)
-      : rgb(canonicalPrimaryDark.r, canonicalPrimaryDark.g, canonicalPrimaryDark.b),
-    headerText: rgb(
-      primaryContrast.textRgb.r,
-      primaryContrast.textRgb.g,
-      primaryContrast.textRgb.b
+    primaryColor: rgb(branding.primaryRgb.r, branding.primaryRgb.g, branding.primaryRgb.b),
+    primaryDark: rgb(branding.primaryDarkRgb.r, branding.primaryDarkRgb.g, branding.primaryDarkRgb.b),
+    primaryOnColor: rgb(
+      branding.primaryOnColorRgb.r,
+      branding.primaryOnColorRgb.g,
+      branding.primaryOnColorRgb.b
     ),
-    headerSubtext: rgb(
-      primaryContrast.subtextRgb.r,
-      primaryContrast.subtextRgb.g,
-      primaryContrast.subtextRgb.b
+    primaryOnColorMuted: rgb(
+      branding.primaryOnColorMutedRgb.r,
+      branding.primaryOnColorMutedRgb.g,
+      branding.primaryOnColorMutedRgb.b
     ),
-    darkHeaderText: rgb(
-      darkContrast.textRgb.r,
-      darkContrast.textRgb.g,
-      darkContrast.textRgb.b
+    primaryDarkOnColor: rgb(
+      branding.primaryDarkOnColorRgb.r,
+      branding.primaryDarkOnColorRgb.g,
+      branding.primaryDarkOnColorRgb.b
     ),
-    darkHeaderSubtext: rgb(
-      darkContrast.subtextRgb.r,
-      darkContrast.subtextRgb.g,
-      darkContrast.subtextRgb.b
+    primaryDarkOnColorMuted: rgb(
+      branding.primaryDarkOnColorMutedRgb.r,
+      branding.primaryDarkOnColorMutedRgb.g,
+      branding.primaryDarkOnColorMutedRgb.b
     ),
     surfaceLight: rgb(0.96, 0.97, 0.98), // Surface 50
+    mapBg: rgb(0.97, 0.98, 0.99),
+    parcelFill: rgb(0.92, 0.96, 0.99),
     textDark: rgb(0.10, 0.14, 0.18),
     textMuted: rgb(0.42, 0.46, 0.52),
     dividerColor: rgb(0.85, 0.88, 0.92),
     alertAmberBg: rgb(0.99, 0.96, 0.88),
+    alertAmberBorder: rgb(0.95, 0.85, 0.65),
     alertAmberText: rgb(0.70, 0.45, 0.05),
     alertRedBg: rgb(0.99, 0.92, 0.92),
     alertRedText: rgb(0.75, 0.15, 0.15),
@@ -173,103 +175,43 @@ function createDossierPalette(rgb: RgbFactory, branding: ResolvedPdfBranding): D
   };
 }
 
-/**
- * Draws the standardized footer with seal, short code, and statutory notice.
- */
-function drawPageFooter(
-  page: PDFPage,
-  fontRegular: PDFFont,
-  fontBold: PDFFont,
-  payload: FeasibilityDossierPayload,
-  pageIndex: number,
-  totalPages: number,
-  colors: Pick<DossierPalette, 'dividerColor' | 'textMuted' | 'primaryDark'>
-) {
-  const { dividerColor, textMuted, primaryDark } = colors;
-  const { width } = page.getSize();
-  const footerY = 24;
-
-  // Divider line
-  page.drawLine({
-    start: { x: 36, y: footerY + 22 },
-    end: { x: width - 36, y: footerY + 22 },
-    thickness: 0.5,
-    color: dividerColor,
-  });
-
-  // Statutory notice (small)
-  page.drawText(
-    'STATUTORY NOTICE: Automated spatial intelligence under CoCT Policy 27781. Not a formal s42 zoning certificate or SACPLAN advice.',
-    {
-      x: 36,
-      y: footerY + 12,
-      size: 6.5,
-      font: fontRegular,
-      color: textMuted,
-    }
-  );
-
-  // Verification short code and URL
-  page.drawText(
-    sanitizePdfText(
-      `VERIFICATION: https://capewise.io/verify/${payload.legalAndProvenance.shortCode} | SEAL: ${payload.legalAndProvenance.cryptographicSealSha256.slice(0, 16)}...`
-    ),
-    {
-      x: 36,
-      y: footerY + 2,
-      size: 6.5,
-      font: fontBold,
-      color: primaryDark,
-    }
-  );
-
-  // Page numbering
-  page.drawText(`Page ${pageIndex + 1} of ${totalPages}`, {
-    x: width - 85,
-    y: footerY + 2,
-    size: 7,
-    font: fontRegular,
-    color: textMuted,
-  });
+function decodeBase64ToBytes(base64Data: string): Uint8Array {
+  if (typeof Buffer !== 'undefined') {
+    return new Uint8Array(Buffer.from(base64Data, 'base64'));
+  }
+  const binary = atob(base64Data);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i += 1) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return bytes;
 }
 
 /**
- * Builds a publication-grade vector PDF document from a FeasibilityDossierPayload.
+ * Builds a publication-grade vector PDF document from a FeasibilityDossierPayload
+ * using the declarative block-flow PdfDocumentEngine.
  */
 export async function buildDossierPdfFromPayload(
   payload: FeasibilityDossierPayload,
   options?: DossierPdfOptions
 ): Promise<Uint8Array> {
-  const { PDFDocument, rgb, StandardFonts } = await import('pdf-lib');
+  const { PDFDocument, rgb, StandardFonts, degrees } = await import('pdf-lib');
   const resolvedBranding = resolvePdfBranding(options?.branding ?? null);
   const palette = createDossierPalette(rgb, resolvedBranding);
-  const {
-    primaryColor,
-    primaryDark,
-    headerText,
-    headerSubtext,
-    darkHeaderText,
-    darkHeaderSubtext,
-    surfaceLight,
-    textDark,
-    textMuted,
-    dividerColor,
-    alertAmberBg,
-    alertAmberText,
-    alertRedBg,
-    alertRedText,
-    successGreenText,
-  } = palette;
 
   const isProfileA = payload.dossierProfile === 'TIER_1_FACTUAL';
   const pdfDoc = await PDFDocument.create();
 
   const brandName = resolvedBranding.isWhiteLabeled ? resolvedBranding.displayName : 'CapeWise';
   const titlePrefix = isProfileA ? `${brandName} Factual Snapshot` : `${brandName} Feasibility Dossier`;
-  pdfDoc.setTitle(sanitizePdfText(`${titlePrefix} - Erf ${payload.property.erfNumber} ${payload.property.suburb}`));
+  pdfDoc.setTitle(
+    sanitizePdfText(`${titlePrefix} - Erf ${payload.property.erfNumber} ${payload.property.suburb}`)
+  );
   pdfDoc.setAuthor(
     sanitizePdfText(
-      resolvedBranding.isWhiteLabeled ? resolvedBranding.displayName : 'CapeWise Spatial Intelligence Engine'
+      resolvedBranding.isWhiteLabeled
+        ? resolvedBranding.displayName
+        : 'CapeWise Spatial Intelligence Engine'
     )
   );
   pdfDoc.setSubject(
@@ -286,854 +228,363 @@ export async function buildDossierPdfFromPayload(
   const fontBold = await pdfDoc.embedFont(StandardFonts.HelveticaBold);
   const fontRegular = await pdfDoc.embedFont(StandardFonts.Helvetica);
 
-  // A4 Page dimensions in points: 595.28 x 841.89
-  const [pageWidth, pageHeight] = [595.28, 841.89];
+  const engine = new PdfDocumentEngine({
+    pdfDoc,
+    fontRegular,
+    fontBold,
+    rgb,
+  });
 
   // =========================================================================
   // PAGE 1: Executive Summary, Cadastre, Zoning, Rates & Seal
   // =========================================================================
-  const page1 = pdfDoc.addPage([pageWidth, pageHeight]);
-
-  // Header Banner
-  page1.drawRectangle({
-    x: 0,
-    y: pageHeight - 70,
-    width: pageWidth,
-    height: 70,
-    color: primaryColor,
-  });
-
   const embeddedLogo = await embedBrandingLogoInPdf(pdfDoc, resolvedBranding, {
     maxWidth: 40,
     maxHeight: 40,
-  });
-  let headerTextX = 36;
-  if (embeddedLogo) {
-    page1.drawImage(embeddedLogo.image, {
-      x: 36,
-      y: pageHeight - 35 - embeddedLogo.height / 2,
-      width: embeddedLogo.width,
-      height: embeddedLogo.height,
-    });
-    headerTextX = 36 + embeddedLogo.width + 12;
-  }
-
-  const maxHeaderTextWidth = Math.max(40, pageWidth - 180 - headerTextX - 8);
-  const rawHeaderTitle = resolvedBranding.isWhiteLabeled
-    ? resolvedBranding.displayNameUpper
-    : 'CAPEWISE PROPERTY INTELLIGENCE';
-
-  page1.drawText(truncateText(rawHeaderTitle, fontBold, 15, maxHeaderTextWidth), {
-    x: headerTextX,
-    y: pageHeight - 32,
-    size: 15,
-    font: fontBold,
-    color: headerText,
   });
 
   const subtitle = isProfileA
     ? 'VERIFIED PROPERTY & ZONING FACTUAL SNAPSHOT (SCHEDULE 3 DMS 2015)'
     : 'DEVELOPMENT MANAGEMENT SCHEME FEASIBILITY & ZONING DOSSIER';
 
-  page1.drawText(truncateText(subtitle, fontRegular, 8.5, maxHeaderTextWidth), {
-    x: headerTextX,
-    y: pageHeight - 48,
-    size: 8.5,
-    font: fontRegular,
-    color: headerSubtext,
+  engine.drawHeaderBar({
+    backgroundColor: palette.primaryColor,
+    titleColor: palette.primaryOnColor,
+    subtitleColor: palette.primaryOnColorMuted,
+    title: resolvedBranding.isWhiteLabeled
+      ? resolvedBranding.displayNameUpper
+      : 'CAPEWISE PROPERTY INTELLIGENCE',
+    subtitle,
+    titleSize: 14.5,
+    subtitleSize: 8.2,
+    minHeight: 70,
+    bottomGap: 12,
+    logo: embeddedLogo,
+    metaLines: [
+      { text: `SHORT CODE: ${payload.legalAndProvenance.shortCode}`, bold: true, size: 9 },
+      { text: `DATE: ${payload.generatedAt.slice(0, 10)} UTC`, bold: false, size: 7.5 },
+    ],
   });
 
-  page1.drawText(
-    truncateText(`SHORT CODE: ${payload.legalAndProvenance.shortCode}`, fontBold, 9, 144),
-    {
-      x: pageWidth - 180,
-      y: pageHeight - 32,
-      size: 9,
-      font: fontBold,
-      color: headerText,
-    }
-  );
-
-  page1.drawText(
-    truncateText(`DATE: ${payload.generatedAt.slice(0, 10)} UTC`, fontRegular, 7.5, 144),
-    {
-      x: pageWidth - 180,
-      y: pageHeight - 46,
-      size: 7.5,
-      font: fontRegular,
-      color: headerSubtext,
-    }
-  );
-
-  let currentY = pageHeight - 85;
-
-  // 1. Property Metadata Panel (dynamically sized to contain wrapped CADASTRE & LICENSE lines)
-  const metaCardX = 36;
-  const metaCardWidth = pageWidth - 72;
-  const metaCardInnerRight = metaCardX + metaCardWidth - 8;
-  const leftColX = 48;
-  const rightColX = 280;
-  const leftColMaxWidth = rightColX - leftColX - 10;
-  const rightColMaxWidth = metaCardInnerRight - rightColX;
-
-  const erfHeadingText = truncateText(
-    `ERF ${payload.property.erfNumber} - ${payload.property.suburb.toUpperCase()}`,
-    fontBold,
-    12,
-    metaCardInnerRight - leftColX
-  );
-  const sg26Text = truncateText(`SG26: ${payload.property.sg26Code}`, fontRegular, 8, leftColMaxWidth);
-  const extentText = truncateText(
-    `EXTENT: ${payload.property.extentM2.toLocaleString()} m²`,
-    fontBold,
-    8,
-    leftColMaxWidth
-  );
-  const municipalityLines = wrapTextLines(
-    `MUNICIPALITY: ${payload.property.municipality}`,
-    fontRegular,
-    8,
-    rightColMaxWidth
-  );
-  const ownerLines = wrapTextLines(
-    `OWNER: ${payload.property.registeredOwner}`,
-    fontRegular,
-    8,
-    rightColMaxWidth
-  );
-  const cadastreLines = wrapTextLines(
-    `CADASTRE: ${payload.legalAndProvenance.cadastralSource}`,
-    fontRegular,
-    7,
-    rightColMaxWidth
-  );
-  const licenseLines = wrapTextLines(
-    `LICENSE: ${payload.legalAndProvenance.dataLicenseAttribution}`,
-    fontRegular,
-    7,
-    rightColMaxWidth
-  );
-
-  const rightGroups: Array<{ lines: string[]; size: number; step: number; gapAfter: number }> = [
-    { lines: municipalityLines, size: 8, step: 10, gapAfter: 3 },
-    { lines: ownerLines, size: 8, step: 10, gapAfter: 3 },
-    { lines: cadastreLines, size: 7, step: 9, gapAfter: 2.5 },
-    { lines: licenseLines, size: 7, step: 9, gapAfter: 0 },
-  ];
-
-  let rightTotalOffset = 32;
-  for (const group of rightGroups) {
-    const count = Math.max(1, group.lines.length);
-    rightTotalOffset += count * group.step + group.gapAfter;
-  }
-  const metadataPanelHeight = Math.max(55, rightTotalOffset + 4);
-
-  page1.drawRectangle({
-    x: metaCardX,
-    y: currentY - metadataPanelHeight,
-    width: metaCardWidth,
-    height: metadataPanelHeight,
-    color: surfaceLight,
-    borderColor: dividerColor,
-    borderWidth: 0.5,
+  // 1. Property Metadata Panel (Auto-sizing 2-column card)
+  engine.drawKeyValuePanel({
+    title: `ERF ${payload.property.erfNumber} - ${payload.property.suburb.toUpperCase()}`,
+    titleColor: palette.textDark,
+    titleSize: 11.5,
+    backgroundColor: palette.surfaceLight,
+    borderColor: palette.dividerColor,
+    defaultLabelColor: palette.textDark,
+    defaultValueColor: palette.textMuted,
+    leftColumnRatio: 0.42,
+    paddingX: 12,
+    paddingY: 8,
+    bottomGap: 12,
+    leftItems: [
+      { label: 'SG26', value: payload.property.sg26Code, size: 7.8 },
+      {
+        label: 'EXTENT',
+        value: `${payload.property.extentM2.toLocaleString()} m²`,
+        valueBold: true,
+        valueColor: palette.textDark,
+        size: 7.8,
+      },
+    ],
+    rightItems: [
+      { label: 'MUNICIPALITY', value: payload.property.municipality, size: 7.5 },
+      { label: 'OWNER', value: payload.property.registeredOwner, size: 7.5 },
+      { label: 'CADASTRE', value: payload.legalAndProvenance.cadastralSource, size: 6.8 },
+      { label: 'LICENSE', value: payload.legalAndProvenance.dataLicenseAttribution, size: 6.8 },
+    ],
   });
-
-  page1.drawText(erfHeadingText, {
-    x: leftColX,
-    y: currentY - 18,
-    size: 12,
-    font: fontBold,
-    color: textDark,
-  });
-
-  page1.drawText(sg26Text, {
-    x: leftColX,
-    y: currentY - 32,
-    size: 8,
-    font: fontRegular,
-    color: textMuted,
-  });
-
-  page1.drawText(extentText, {
-    x: leftColX,
-    y: currentY - 45,
-    size: 8,
-    font: fontBold,
-    color: textDark,
-  });
-
-  let rightY = currentY - 32;
-  for (const group of rightGroups) {
-    if (group.lines.length === 0) {
-      rightY -= group.step + group.gapAfter;
-      continue;
-    }
-    for (const line of group.lines) {
-      page1.drawText(line, {
-        x: rightColX,
-        y: rightY,
-        size: group.size,
-        font: fontRegular,
-        color: textMuted,
-      });
-      rightY -= group.step;
-    }
-    rightY -= group.gapAfter;
-  }
-
-  currentY -= metadataPanelHeight + 12;
 
   // 2. Spatial Map Plate (Dual-Mode: Embedded image or Vector Frame)
-  const mapPlateHeight = 110;
-  let embeddedImageSuccess = false;
-
+  let embeddedMapImage = null;
   if (options?.mapSnapshotBase64) {
     try {
       const base64Data = options.mapSnapshotBase64.replace(/^data:image\/\w+;base64,/, '');
-      const imageBytes = Buffer.from(base64Data, 'base64');
-      const embeddedImage = options.mapSnapshotBase64.includes('image/png')
+      const imageBytes = decodeBase64ToBytes(base64Data);
+      embeddedMapImage = options.mapSnapshotBase64.includes('image/png')
         ? await pdfDoc.embedPng(imageBytes)
         : await pdfDoc.embedJpg(imageBytes);
-
-      page1.drawImage(embeddedImage, {
-        x: 36,
-        y: currentY - mapPlateHeight,
-        width: pageWidth - 72,
-        height: mapPlateHeight,
-      });
-      embeddedImageSuccess = true;
     } catch {
-      embeddedImageSuccess = false;
+      embeddedMapImage = null;
     }
   }
 
-  if (!embeddedImageSuccess) {
-    // In-Engine Vector Cadastre Diagram Fallback
-    page1.drawRectangle({
-      x: 36,
-      y: currentY - mapPlateHeight,
-      width: pageWidth - 72,
-      height: mapPlateHeight,
-      color: rgb(0.97, 0.98, 0.99),
-      borderColor: dividerColor,
-      borderWidth: 0.5,
-    });
-
-    page1.drawText('CADASTRAL SPATIAL BOUNDARY - EPSG:4326 WGS84', {
-      x: 48,
-      y: currentY - 18,
-      size: 8,
-      font: fontBold,
-      color: textMuted,
-    });
-
-    // Draw centered vector parcel boundary simulation inside the map plate
-    const cadastreBoxWidth = 160;
-    const cadastreBoxHeight = 70;
-    const cadastreBoxX = 36 + (pageWidth - 72 - cadastreBoxWidth) / 2;
-    page1.drawRectangle({
-      x: cadastreBoxX,
-      y: currentY - 95,
-      width: cadastreBoxWidth,
-      height: cadastreBoxHeight,
-      color: rgb(0.92, 0.96, 0.99),
-      borderColor: primaryColor,
-      borderWidth: 1.5,
-    });
-
-    const erfPlateLabel = truncateText(
-      `ERF ${payload.property.erfNumber}`,
-      fontBold,
-      10,
-      cadastreBoxWidth - 16
-    );
-    const erfPlateWidth = fontBold.widthOfTextAtSize(erfPlateLabel, 10);
-    page1.drawText(erfPlateLabel, {
-      x: cadastreBoxX + (cadastreBoxWidth - erfPlateWidth) / 2,
-      y: currentY - 62,
-      size: 10,
-      font: fontBold,
-      color: primaryDark,
-    });
-
-    const areaPlateLabel = truncateText(
-      `${payload.property.extentM2.toLocaleString()} m²`,
-      fontRegular,
-      8,
-      cadastreBoxWidth - 16
-    );
-    const areaPlateWidth = fontRegular.widthOfTextAtSize(areaPlateLabel, 8);
-    page1.drawText(areaPlateLabel, {
-      x: cadastreBoxX + (cadastreBoxWidth - areaPlateWidth) / 2,
-      y: currentY - 74,
-      size: 8,
-      font: fontRegular,
-      color: textMuted,
-    });
-
-    page1.drawText('NORTH [N]', {
-      x: pageWidth - 85,
-      y: currentY - 25,
-      size: 9,
-      font: fontBold,
-      color: primaryColor,
-    });
-  }
-
-  currentY -= mapPlateHeight + 15;
-
-  // 3. DMS 2015 Base Zoning Rights (Two-Column Layout)
-  page1.drawText(
-    truncateText(
-      `ZONING RIGHTS: ${payload.zoning.code} - ${payload.zoning.schemeName.toUpperCase()}`,
-      fontBold,
-      10,
-      pageWidth - 72
-    ),
-    {
-      x: 36,
-      y: currentY,
-      size: 10,
-      font: fontBold,
-      color: primaryDark,
-    }
-  );
-
-  currentY -= 8;
-  page1.drawLine({
-    start: { x: 36, y: currentY },
-    end: { x: pageWidth - 36, y: currentY },
-    thickness: 0.5,
-    color: dividerColor,
+  engine.drawMapFrame({
+    height: 104,
+    embeddedImage: embeddedMapImage,
+    fallbackTitle: 'CADASTRAL SPATIAL BOUNDARY - EPSG:4326 WGS84',
+    fallbackPrimaryLabel: `ERF ${payload.property.erfNumber}`,
+    fallbackSecondaryLabel: `${payload.property.extentM2.toLocaleString()} m²`,
+    backgroundColor: palette.mapBg,
+    borderColor: palette.dividerColor,
+    parcelFillColor: palette.parcelFill,
+    parcelBorderColor: palette.primaryColor,
+    titleColor: palette.textMuted,
+    primaryLabelColor: palette.primaryDark,
+    secondaryLabelColor: palette.textMuted,
+    compassColor: palette.primaryColor,
+    bottomGap: 12,
   });
 
-  currentY -= 14;
-
-  // Column headers
-  page1.drawText('PRIMARY PERMITTED USES', {
-    x: 48,
-    y: currentY,
-    size: 8,
-    font: fontBold,
-    color: textDark,
+  // 3. DMS 2015 Base Zoning Rights (Two-Column Auto-Wrapping List)
+  engine.drawSectionHeading({
+    text: `ZONING RIGHTS: ${payload.zoning.code} - ${payload.zoning.schemeName.toUpperCase()}`,
+    color: palette.primaryDark,
+    dividerColor: palette.dividerColor,
+    size: 9.5,
+    keepWithNextHeight: 40,
+    bottomGap: 8,
   });
 
-  page1.drawText('CONSENT USES (MPT APPROVAL REQUIRED)', {
-    x: 280,
-    y: currentY,
-    size: 8,
-    font: fontBold,
-    color: textDark,
+  engine.drawTwoColumnList({
+    leftHeading: 'PRIMARY PERMITTED USES',
+    rightHeading: 'CONSENT USES (MPT APPROVAL REQUIRED)',
+    leftItems: payload.zoning.primaryRights,
+    rightItems: payload.zoning.consentUses,
+    headingColor: palette.textDark,
+    leftItemColor: palette.textDark,
+    rightItemColor: palette.textMuted,
+    headingSize: 8,
+    itemSize: 7.4,
+    lineHeight: 10,
+    bottomGap: 10,
   });
-
-  currentY -= 12;
-
-  const maxUsesToShow = 6;
-  const primaryUses = payload.zoning.primaryRights.slice(0, maxUsesToShow);
-  const consentUses = payload.zoning.consentUses.slice(0, maxUsesToShow);
-
-  const linesCount = Math.max(primaryUses.length, consentUses.length);
-  for (let i = 0; i < linesCount; i++) {
-    if (primaryUses[i]) {
-      page1.drawText(truncateText(`- ${primaryUses[i]}`, fontRegular, 7.5, leftColMaxWidth), {
-        x: 48,
-        y: currentY - i * 11,
-        size: 7.5,
-        font: fontRegular,
-        color: textDark,
-      });
-    }
-    if (consentUses[i]) {
-      page1.drawText(truncateText(`- ${consentUses[i]}`, fontRegular, 7.5, rightColMaxWidth), {
-        x: 280,
-        y: currentY - i * 11,
-        size: 7.5,
-        font: fontRegular,
-        color: textMuted,
-      });
-    }
-  }
-
-  currentY -= linesCount * 11 + 15;
 
   // 4. Municipal Rates & Dual-Model Panel
-  page1.drawText('MUNICIPAL VALUATION & STATUTORY RATES UNDERWRITING', {
-    x: 36,
-    y: currentY,
-    size: 10,
-    font: fontBold,
-    color: primaryDark,
+  engine.drawSectionHeading({
+    text: 'MUNICIPAL VALUATION & STATUTORY RATES UNDERWRITING',
+    color: palette.primaryDark,
+    dividerColor: palette.dividerColor,
+    size: 9.5,
+    keepWithNextHeight: 75,
+    bottomGap: 8,
   });
-
-  currentY -= 8;
-  page1.drawLine({
-    start: { x: 36, y: currentY },
-    end: { x: pageWidth - 36, y: currentY },
-    thickness: 0.5,
-    color: dividerColor,
-  });
-
-  currentY -= 14;
 
   const valStatusText =
     payload.municipalRates.valuationStatus === 'VALUED'
       ? `R ${payload.municipalRates.valuationZar?.toLocaleString()}`
       : 'R - (Not Assessed on General Roll)';
 
-  page1.drawText(sanitizePdfText(`GENERAL VALUATION ROLL: ${valStatusText}`), {
-    x: 48,
-    y: currentY,
-    size: 8.5,
-    font: fontBold,
-    color: textDark,
-  });
-
-  currentY -= 16;
-
-  // Dual Rate Cards
-  const cardWidth = (pageWidth - 72 - 12) / 2;
-  const cardHeight = 44;
-
-  // Card 1: Promulgated Tariff
-  page1.drawRectangle({
-    x: 36,
-    y: currentY - cardHeight,
-    width: cardWidth,
-    height: cardHeight,
-    color: surfaceLight,
-    borderColor: dividerColor,
-    borderWidth: 0.5,
+  engine.drawParagraphs({
+    text: `GENERAL VALUATION ROLL: ${valStatusText}`,
+    color: palette.textDark,
+    size: 8.2,
+    lineHeight: 11,
+    indentX: 8,
+    boldFirstLine: true,
+    bottomGap: 6,
   });
 
   const promMonthly = payload.municipalRates.promulgatedModel.monthlyRatesZar;
-  page1.drawText('MODEL A: PROMULGATED SLIDING TARIFF', {
-    x: 44,
-    y: currentY - 12,
-    size: 6.5,
-    font: fontBold,
-    color: textMuted,
-  });
+  const interimMonthly = payload.municipalRates.interimUniformModel.monthlyRatesZar;
 
-  page1.drawText(
-    sanitizePdfText(promMonthly ? `R ${Math.round(promMonthly).toLocaleString()} / month` : 'N/A'),
-    {
-      x: 44,
-      y: currentY - 26,
-      size: 11,
-      font: fontBold,
-      color: textDark,
-    }
-  );
-
-  page1.drawText(
-    truncateText(
-      payload.municipalRates.promulgatedModel.rateFactor
+  engine.drawDualRateCards({
+    left: {
+      heading: 'MODEL A: PROMULGATED SLIDING TARIFF',
+      figure: promMonthly ? `R ${Math.round(promMonthly).toLocaleString()} / month` : 'N/A',
+      subtext: payload.municipalRates.promulgatedModel.rateFactor
         ? `Factor: ${payload.municipalRates.promulgatedModel.rateFactor} (coctFY2025)`
         : 'Unvalued parcel',
-      fontRegular,
-      6.5,
-      cardWidth - 16
-    ),
-    {
-      x: 44,
-      y: currentY - 38,
-      size: 6.5,
-      font: fontRegular,
-      color: textMuted,
-    }
-  );
-
-  // Card 2: Interim Uniform Rate
-  const card2X = 36 + cardWidth + 12;
-  page1.drawRectangle({
-    x: card2X,
-    y: currentY - cardHeight,
-    width: cardWidth,
-    height: cardHeight,
-    color: surfaceLight,
-    borderColor: dividerColor,
-    borderWidth: 0.5,
-  });
-
-  const interimMonthly = payload.municipalRates.interimUniformModel.monthlyRatesZar;
-  page1.drawText('MODEL B: CITY AMENDED 2026/27 RATES', {
-    x: card2X + 8,
-    y: currentY - 12,
-    size: 6.5,
-    font: fontBold,
-    color: textMuted,
-  });
-
-  page1.drawText(
-    sanitizePdfText(interimMonthly ? `R ${Math.round(interimMonthly).toLocaleString()} / month` : 'N/A'),
-    {
-      x: card2X + 8,
-      y: currentY - 26,
-      size: 11,
-      font: fontBold,
-      color: textDark,
-    }
-  );
-
-  page1.drawText(
-    truncateText(
-      payload.municipalRates.interimUniformModel.rateFactor
+    },
+    right: {
+      heading: 'MODEL B: CITY AMENDED 2026/27 RATES',
+      figure: interimMonthly ? `R ${Math.round(interimMonthly).toLocaleString()} / month` : 'N/A',
+      subtext: payload.municipalRates.interimUniformModel.rateFactor
         ? `Factor: ${payload.municipalRates.interimUniformModel.rateFactor} (${(payload.municipalRates.interimUniformModel.rateFactor * 100).toFixed(2)}% Base; R620,000 rates-free residential)`
         : 'Unvalued parcel',
-      fontRegular,
-      6.5,
-      cardWidth - 16
-    ),
-    {
-      x: card2X + 8,
-      y: currentY - 38,
-      size: 6.5,
-      font: fontRegular,
-      color: textMuted,
-    }
-  );
-
-  currentY -= cardHeight + 12;
+    },
+    backgroundColor: palette.surfaceLight,
+    borderColor: palette.dividerColor,
+    headingColor: palette.textMuted,
+    figureColor: palette.textDark,
+    subtextColor: palette.textMuted,
+    gap: 12,
+    bottomGap: 8,
+  });
 
   // Judicial Notice Banner
-  page1.drawRectangle({
-    x: 36,
-    y: currentY - 26,
-    width: pageWidth - 72,
-    height: 26,
-    color: alertAmberBg,
-    borderColor: rgb(0.95, 0.85, 0.65),
-    borderWidth: 0.5,
+  engine.drawAlertBanner({
+    title: 'JUDICIAL NOTICE (SAPOA v CITY OF CAPE TOWN, HIGH COURT 30 APRIL 2026):',
+    body: 'Sliding-scale value bands declared unlawful; City tariffs subject to ongoing litigation. Both rates models displayed for transparency.',
+    backgroundColor: palette.alertAmberBg,
+    borderColor: palette.alertAmberBorder,
+    titleColor: palette.alertAmberText,
+    bodyColor: palette.alertAmberText,
+    titleSize: 6.5,
+    bodySize: 6.2,
+    paddingX: 8,
+    paddingY: 6,
+    bottomGap: 8,
   });
-
-  page1.drawText('JUDICIAL NOTICE (SAPOA v CITY OF CAPE TOWN, HIGH COURT 30 APRIL 2026):', {
-    x: 44,
-    y: currentY - 10,
-    size: 6.5,
-    font: fontBold,
-    color: alertAmberText,
-  });
-
-  page1.drawText(
-    'Sliding-scale value bands declared unlawful; City tariffs subject to ongoing litigation. Both rates models displayed for transparency.',
-    {
-      x: 44,
-      y: currentY - 20,
-      size: 6.2,
-      font: fontRegular,
-      color: alertAmberText,
-    }
-  );
 
   // =========================================================================
   // PAGE 2 (Profile B Only): 3D Massing, Departures & Scoring
   // =========================================================================
   if (!isProfileA && payload.statutoryEnvelope) {
-    const page2 = pdfDoc.addPage([pageWidth, pageHeight]);
+    engine.addPage(0);
 
-    // Page 2 Header Banner
-    page2.drawRectangle({
-      x: 0,
-      y: pageHeight - 55,
-      width: pageWidth,
-      height: 55,
-      color: primaryDark,
+    engine.drawHeaderBar({
+      backgroundColor: palette.primaryDark,
+      titleColor: palette.primaryDarkOnColor,
+      subtitleColor: palette.primaryDarkOnColorMuted,
+      title: 'PERMITWISE DEVELOPMENT FEASIBILITY & 3D MASSING',
+      subtitle: `ERF ${payload.property.erfNumber} ${payload.property.suburb.toUpperCase()} | 3D STATUTORY BULK ENVELOPE`,
+      titleSize: 13,
+      subtitleSize: 8,
+      minHeight: 55,
+      bottomGap: 16,
     });
-
-    page2.drawText(
-      truncateText('PERMITWISE DEVELOPMENT FEASIBILITY & 3D MASSING', fontBold, 13, pageWidth - 72),
-      {
-        x: 36,
-        y: pageHeight - 28,
-        size: 13,
-        font: fontBold,
-        color: darkHeaderText,
-      }
-    );
-
-    page2.drawText(
-      truncateText(
-        `ERF ${payload.property.erfNumber} ${payload.property.suburb.toUpperCase()} | 3D STATUTORY BULK ENVELOPE`,
-        fontRegular,
-        8,
-        pageWidth - 72
-      ),
-      {
-        x: 36,
-        y: pageHeight - 42,
-        size: 8,
-        font: fontRegular,
-        color: darkHeaderSubtext,
-      }
-    );
-
-    let p2Y = pageHeight - 75;
 
     // 1. Statutory Bulk Envelope Cards (6-grid)
-    page2.drawText('STATUTORY BUILDING ENVELOPE (DMS 2015 LIMITS)', {
-      x: 36,
-      y: p2Y,
+    engine.drawSectionHeading({
+      text: 'STATUTORY BUILDING ENVELOPE (DMS 2015 LIMITS)',
+      color: palette.textDark,
+      dividerColor: palette.dividerColor,
       size: 9.5,
-      font: fontBold,
-      color: textDark,
+      keepWithNextHeight: 88,
+      bottomGap: 10,
     });
-
-    p2Y -= 8;
-    page2.drawLine({
-      start: { x: 36, y: p2Y },
-      end: { x: pageWidth - 36, y: p2Y },
-      thickness: 0.5,
-      color: dividerColor,
-    });
-
-    p2Y -= 14;
 
     const env = payload.statutoryEnvelope;
-    const gridCols = 3;
-    const colWidth = (pageWidth - 72 - 16) / gridCols;
-    const gridRowHeight = 40;
-
-    const envMetrics = [
-      { label: 'PERMISSIBLE HEIGHT', value: `${env.permissibleHeightM} m` },
-      { label: 'FLOOR FACTOR (FAR)', value: `${env.floorFactor}` },
-      { label: 'PERMISSIBLE GFA', value: `${env.permissibleGfaM2.toLocaleString()} m²` },
-      { label: 'MAX COVERAGE', value: `${env.maxCoveragePercent}%` },
-      { label: 'MAX FOOTPRINT', value: `${env.maxCoverageFootprintM2.toLocaleString()} m²` },
-      { label: 'SETBACKS (STREET/COMMON)', value: `${env.streetSetbackM}m / ${env.commonSetbackM}m` },
-    ];
-
-    envMetrics.forEach((m, idx) => {
-      const col = idx % gridCols;
-      const row = Math.floor(idx / gridCols);
-      const cardX = 36 + col * (colWidth + 8);
-      const cardY = p2Y - (row + 1) * gridRowHeight;
-
-      page2.drawRectangle({
-        x: cardX,
-        y: cardY,
-        width: colWidth,
-        height: gridRowHeight - 6,
-        color: surfaceLight,
-        borderColor: dividerColor,
-        borderWidth: 0.5,
-      });
-
-      page2.drawText(sanitizePdfText(m.label), {
-        x: cardX + 8,
-        y: cardY + gridRowHeight - 16,
-        size: 6,
-        font: fontBold,
-        color: textMuted,
-      });
-
-      page2.drawText(truncateText(m.value, fontBold, 10, colWidth - 16), {
-        x: cardX + 8,
-        y: cardY + 8,
-        size: 10,
-        font: fontBold,
-        color: textDark,
-      });
+    engine.drawMetricGrid({
+      columns: 3,
+      items: [
+        { label: 'PERMISSIBLE HEIGHT', value: `${env.permissibleHeightM} m` },
+        { label: 'FLOOR FACTOR (FAR)', value: `${env.floorFactor}` },
+        { label: 'PERMISSIBLE GFA', value: `${env.permissibleGfaM2.toLocaleString()} m²` },
+        { label: 'MAX COVERAGE', value: `${env.maxCoveragePercent}%` },
+        { label: 'MAX FOOTPRINT', value: `${env.maxCoverageFootprintM2.toLocaleString()} m²` },
+        { label: 'SETBACKS (STREET/COMMON)', value: `${env.streetSetbackM}m / ${env.commonSetbackM}m` },
+      ],
+      backgroundColor: palette.surfaceLight,
+      borderColor: palette.dividerColor,
+      labelColor: palette.textMuted,
+      valueColor: palette.textDark,
+      bottomGap: 14,
     });
-
-    p2Y -= 2 * gridRowHeight + 15;
 
     // 2. Section 42 Departure Pre-Screening
-    page2.drawText('SECTION 42 DEPARTURE PRE-SCREENING & HARD BLOCKERS', {
-      x: 36,
-      y: p2Y,
+    engine.drawSectionHeading({
+      text: 'SECTION 42 DEPARTURE PRE-SCREENING & HARD BLOCKERS',
+      color: palette.textDark,
+      dividerColor: palette.dividerColor,
       size: 9.5,
-      font: fontBold,
-      color: textDark,
+      keepWithNextHeight: 42,
+      bottomGap: 10,
     });
-
-    p2Y -= 8;
-    page2.drawLine({
-      start: { x: 36, y: p2Y },
-      end: { x: pageWidth - 36, y: p2Y },
-      thickness: 0.5,
-      color: dividerColor,
-    });
-
-    p2Y -= 16;
 
     const dep = payload.departures;
     const hasBlockers = dep?.hardBlockersDetected;
-    const blockerTextMaxWidth = pageWidth - 96;
-    const blockerHeadline = hasBlockers
-      ? `HARD BLOCKER IDENTIFIED: ${dep?.blockersSummary.join(', ') || 'Statutory Impediment'}`
-      : `DEPARTURES REQUIRED: ${dep?.requiredDeparturesCount ?? 0} departures detected against standard scheme limits`;
-    const blockerLines = wrapTextLines(blockerHeadline, fontBold, 7.5, blockerTextMaxWidth);
-    const noticeLines = wrapTextLines(
-      'Notice: Mathematical departure simulation only. Final approvals reside with the Municipal Planning Tribunal (MPT).',
-      fontRegular,
-      6.5,
-      blockerTextMaxWidth
-    );
-    const blockerBannerHeight = Math.max(
-      32,
-      13 + blockerLines.length * 10 + 3 + noticeLines.length * 8.5 + 4
-    );
 
-    page2.drawRectangle({
-      x: 36,
-      y: p2Y - blockerBannerHeight,
-      width: pageWidth - 72,
-      height: blockerBannerHeight,
-      color: hasBlockers ? alertRedBg : surfaceLight,
-      borderColor: hasBlockers ? alertRedText : dividerColor,
-      borderWidth: 0.5,
+    engine.drawAlertBanner({
+      title: hasBlockers
+        ? `HARD BLOCKER IDENTIFIED: ${dep?.blockersSummary.join(', ') || 'Statutory Impediment'}`
+        : `DEPARTURES REQUIRED: ${dep?.requiredDeparturesCount ?? 0} departures detected against standard scheme limits`,
+      body: 'Notice: Mathematical departure simulation only. Final approvals reside with the Municipal Planning Tribunal (MPT).',
+      backgroundColor: hasBlockers ? palette.alertRedBg : palette.surfaceLight,
+      borderColor: hasBlockers ? palette.alertRedText : palette.dividerColor,
+      titleColor: hasBlockers ? palette.alertRedText : palette.textDark,
+      bodyColor: palette.textMuted,
+      titleSize: 7.5,
+      bodySize: 6.5,
+      paddingX: 10,
+      paddingY: 7,
+      bottomGap: 14,
     });
-
-    blockerLines.forEach((line, idx) => {
-      page2.drawText(line, {
-        x: 48,
-        y: p2Y - 13 - idx * 10,
-        size: 7.5,
-        font: fontBold,
-        color: hasBlockers ? alertRedText : textDark,
-      });
-    });
-
-    const noticeStartY = p2Y - 13 - blockerLines.length * 10 - 3;
-    noticeLines.forEach((line, idx) => {
-      page2.drawText(line, {
-        x: 48,
-        y: noticeStartY - idx * 8.5,
-        size: 6.5,
-        font: fontRegular,
-        color: textMuted,
-      });
-    });
-
-    p2Y -= blockerBannerHeight + 16;
 
     // 3. Opportunity Scoring Card
     const score = payload.opportunityScoring;
     if (score) {
-      page2.drawText('DEVELOPMENT OPPORTUNITY SCORING (ADR-0025 MCDA WEIGHTING)', {
-        x: 36,
-        y: p2Y,
+      engine.drawSectionHeading({
+        text: 'DEVELOPMENT OPPORTUNITY SCORING (ADR-0025 MCDA WEIGHTING)',
+        color: palette.textDark,
+        dividerColor: palette.dividerColor,
         size: 9.5,
-        font: fontBold,
-        color: textDark,
+        keepWithNextHeight: 36,
+        bottomGap: 10,
       });
 
-      p2Y -= 8;
-      page2.drawLine({
-        start: { x: 36, y: p2Y },
-        end: { x: pageWidth - 36, y: p2Y },
-        thickness: 0.5,
-        color: dividerColor,
+      engine.drawParagraphs({
+        text: `OVERALL OPPORTUNITY SCORE: ${score.score} / 100 (${score.tier})`,
+        color: score.score >= 70 ? palette.successGreenText : palette.textDark,
+        size: 11,
+        lineHeight: 14,
+        indentX: 8,
+        boldFirstLine: true,
+        bottomGap: 4,
       });
 
-      p2Y -= 16;
-
-      page2.drawText(
-        sanitizePdfText(`OVERALL OPPORTUNITY SCORE: ${score.score} / 100 (${score.tier})`),
-        {
-          x: 48,
-          y: p2Y,
-          size: 11,
-          font: fontBold,
-          color: score.score >= 70 ? successGreenText : textDark,
-        }
-      );
-
-      p2Y -= 14;
-
-      page2.drawText(
-        truncateText(
-          `ZONING CAPACITY: ${score.zoningCapacityScore}/100 | TRANSIT ACCESSIBILITY: ${score.accessibilityScore}/100 | CLIMATE RESILIENCE: ${score.climateResilienceScore}/100`,
-          fontRegular,
-          7.5,
-          pageWidth - 96
-        ),
-        {
-          x: 48,
-          y: p2Y,
-          size: 7.5,
-          font: fontRegular,
-          color: textMuted,
-        }
-      );
-
-      p2Y -= 20;
+      engine.drawParagraphs({
+        text: `ZONING CAPACITY: ${score.zoningCapacityScore}/100   |   TRANSIT ACCESSIBILITY: ${score.accessibilityScore}/100   |   CLIMATE RESILIENCE: ${score.climateResilienceScore}/100`,
+        color: palette.textMuted,
+        size: 7.5,
+        lineHeight: 10.5,
+        indentX: 8,
+        bottomGap: 14,
+      });
     }
 
     // 4. Environmental Hazards (Fail-Closed Zero-Mock Rule)
-    page2.drawText('ENVIRONMENTAL HAZARD SCREENING & CATCHMENT DISCLOSURE', {
-      x: 36,
-      y: p2Y,
+    engine.drawSectionHeading({
+      text: 'ENVIRONMENTAL HAZARD SCREENING & CATCHMENT DISCLOSURE',
+      color: palette.textDark,
+      dividerColor: palette.dividerColor,
       size: 9.5,
-      font: fontBold,
-      color: textDark,
+      keepWithNextHeight: 38,
+      bottomGap: 10,
     });
 
-    p2Y -= 8;
-    page2.drawLine({
-      start: { x: 36, y: p2Y },
-      end: { x: pageWidth - 36, y: p2Y },
-      thickness: 0.5,
-      color: dividerColor,
+    engine.drawAlertBanner({
+      title: '1:100yr FLOODLINE EXPOSURE: RECORD NOT RELEASED IN OPEN MUNICIPAL REPOSITORY',
+      body: 'Site-specific hydrological assessment required. Synthetic mock flood fixtures are strictly quarantined to preserve evidence integrity.',
+      backgroundColor: palette.surfaceLight,
+      borderColor: palette.dividerColor,
+      titleColor: palette.alertAmberText,
+      bodyColor: palette.textMuted,
+      titleSize: 7,
+      bodySize: 6.5,
+      paddingX: 10,
+      paddingY: 7,
+      bottomGap: 10,
     });
-
-    p2Y -= 14;
-
-    page2.drawRectangle({
-      x: 36,
-      y: p2Y - 28,
-      width: pageWidth - 72,
-      height: 28,
-      color: surfaceLight,
-      borderColor: dividerColor,
-      borderWidth: 0.5,
-    });
-
-    page2.drawText('1:100yr FLOODLINE EXPOSURE: RECORD NOT RELEASED IN OPEN MUNICIPAL REPOSITORY', {
-      x: 48,
-      y: p2Y - 12,
-      size: 7,
-      font: fontBold,
-      color: alertAmberText,
-    });
-
-    page2.drawText(
-      'Site-specific hydrological assessment required. Synthetic mock flood fixtures are strictly quarantined to preserve evidence integrity.',
-      {
-        x: 48,
-        y: p2Y - 22,
-        size: 6.5,
-        font: fontRegular,
-        color: textMuted,
-      }
-    );
   }
 
-  // Draw footers across all generated pages
-  const totalPages = pdfDoc.getPageCount();
-  for (let i = 0; i < totalPages; i++) {
-    const page = pdfDoc.getPage(i);
-    if (resolvedBranding.customDisclaimer && i === totalPages - 1) {
-      const disclaimerLines = wrapTextLines(
-        resolvedBranding.customDisclaimer,
-        fontRegular,
-        6.5,
-        pageWidth - 72,
-        3
-      );
-      disclaimerLines.forEach((line, idx) => {
-        page.drawText(line, {
-          x: 36,
-          y: 52 + (disclaimerLines.length - 1 - idx) * 8.5,
-          size: 6.5,
-          font: fontRegular,
-          color: textMuted,
-        });
-      });
+  // Multi-line custom white-label disclaimer flowing cleanly above the final footer
+  if (resolvedBranding.customDisclaimer) {
+    engine.drawCustomDisclaimer(resolvedBranding.customDisclaimer, {
+      backgroundColor: palette.surfaceLight,
+      borderColor: palette.dividerColor,
+      textColor: palette.textMuted,
+    });
+  }
+
+  // Stamp standardized footers across all generated pages with accurate Page X of Y
+  engine.finalizeFooters({
+    dividerColor: palette.dividerColor,
+    noticeText:
+      'STATUTORY NOTICE: Automated spatial intelligence under CoCT Policy 27781. Not a formal s42 zoning certificate or SACPLAN advice.',
+    noticeColor: palette.textMuted,
+    verificationText: `VERIFICATION: https://capewise.io/verify/${payload.legalAndProvenance.shortCode}   |   SEAL: ${payload.legalAndProvenance.cryptographicSealSha256.slice(0, 16)}...`,
+    verificationColor: palette.primaryDark,
+    pageNumberColor: palette.textMuted,
+    noticeSize: 6.5,
+    verificationSize: 6.5,
+  });
+
+  if (options?.advisoryWatermark) {
+    const watermarkLabel =
+      typeof options.advisoryWatermark === 'string' && options.advisoryWatermark.trim().length > 0
+        ? options.advisoryWatermark.trim()
+        : DEFAULT_ADVISORY_WATERMARK_TEXT;
+    const totalPages = pdfDoc.getPageCount();
+    for (let i = 0; i < totalPages; i++) {
+      drawDiagonalWatermark(pdfDoc.getPage(i), fontBold, watermarkLabel, rgb, degrees);
     }
-    drawPageFooter(page, fontRegular, fontBold, payload, i, totalPages, palette);
   }
 
+  options?.onLayoutAudit?.(engine.getDrawRecords());
   return await pdfDoc.save();
 }
 
@@ -1236,32 +687,8 @@ export interface StatutorySummaryPdfOptions {
   narrative?: string | null;
   disclaimer: string;
   branding?: ResolvedPdfBranding | BrandingResolutionInput | null;
-}
-
-function wrapPdfLines(text: string, maxChars: number): string[] {
-  const paragraphs = text.split(/\r?\n/);
-  const lines: string[] = [];
-  for (const para of paragraphs) {
-    const trimmed = para.trim();
-    if (!trimmed) {
-      lines.push('');
-      continue;
-    }
-    const words = trimmed.split(/\s+/);
-    let current = '';
-    for (const word of words) {
-      if (!current) {
-        current = word;
-      } else if (current.length + 1 + word.length <= maxChars) {
-        current += ` ${word}`;
-      } else {
-        lines.push(current);
-        current = word;
-      }
-    }
-    if (current) lines.push(current);
-  }
-  return lines;
+  /** Optional diagnostic callback receiving every text draw record for layout verification. */
+  onLayoutAudit?: (records: readonly PdfDrawRecord[]) => void;
 }
 
 function computeSimpleVerificationDigest(seed: string): { shortCode: string; digestHex: string } {
@@ -1306,64 +733,50 @@ export async function buildStatutorySummaryPdf(
   const { shortCode, digestHex } = computeSimpleVerificationDigest(digestSeed);
 
   pdfDoc.setTitle(sanitizePdfText(`${options.title} - Erf ${options.erfNumber}`));
-  pdfDoc.setAuthor('CapeWise Spatial Intelligence Engine');
+  pdfDoc.setAuthor(
+    sanitizePdfText(
+      resolvedBranding.isWhiteLabeled
+        ? resolvedBranding.displayName
+        : 'CapeWise Spatial Intelligence Engine'
+    )
+  );
   pdfDoc.setSubject(sanitizePdfText(`Statutory Dossier [${shortCode}] - Erf ${options.erfNumber}`));
   pdfDoc.setCreationDate(new Date(generatedAt));
 
   const fontBold = await pdfDoc.embedFont(StandardFonts.HelveticaBold);
   const fontRegular = await pdfDoc.embedFont(StandardFonts.Helvetica);
 
-  const [pageWidth, pageHeight] = [595.28, 841.89];
-  const marginX = 36;
-  const contentWidth = pageWidth - marginX * 2;
-  const minY = 66;
+  const engine = new PdfDocumentEngine({
+    pdfDoc,
+    fontRegular,
+    fontBold,
+    rgb,
+  });
 
-  let page = pdfDoc.addPage([pageWidth, pageHeight]);
-  let y = pageHeight - 86;
+  const embeddedLogo = await embedBrandingLogoInPdf(pdfDoc, resolvedBranding, {
+    maxWidth: 40,
+    maxHeight: 40,
+  });
 
   // Header Banner on Page 1
-  page.drawRectangle({
-    x: 0,
-    y: pageHeight - 70,
-    width: pageWidth,
-    height: 70,
-    color: palette.primaryColor,
+  engine.drawHeaderBar({
+    backgroundColor: palette.primaryColor,
+    titleColor: palette.primaryOnColor,
+    subtitleColor: palette.primaryOnColorMuted,
+    title: resolvedBranding.isWhiteLabeled
+      ? resolvedBranding.displayNameUpper
+      : 'CAPEWISE STATUTORY DUE-DILIGENCE DOSSIER',
+    subtitle: options.title.toUpperCase(),
+    titleSize: 13.5,
+    subtitleSize: 8.5,
+    minHeight: 70,
+    bottomGap: 14,
+    logo: embeddedLogo,
+    metaLines: [
+      { text: `CODE: ${shortCode}`, bold: true, size: 8.5 },
+      { text: `VERSION: v${options.version} | ${generatedAt.slice(0, 10)}`, bold: false, size: 7.5 },
+    ],
   });
-  page.drawText('CAPEWISE STATUTORY DUE-DILIGENCE DOSSIER', {
-    x: marginX,
-    y: pageHeight - 30,
-    size: 13.5,
-    font: fontBold,
-    color: rgb(1, 1, 1),
-  });
-  page.drawText(sanitizePdfText(options.title.toUpperCase()), {
-    x: marginX,
-    y: pageHeight - 48,
-    size: 8.5,
-    font: fontRegular,
-    color: rgb(0.92, 0.97, 1),
-  });
-  page.drawText(`CODE: ${shortCode}`, {
-    x: pageWidth - 155,
-    y: pageHeight - 30,
-    size: 8.5,
-    font: fontBold,
-    color: rgb(1, 1, 1),
-  });
-  page.drawText(`VERSION: v${options.version} | ${generatedAt.slice(0, 10)}`, {
-    x: pageWidth - 155,
-    y: pageHeight - 46,
-    size: 7.5,
-    font: fontRegular,
-    color: rgb(0.92, 0.97, 1),
-  });
-
-  const ensureSpace = (needed: number) => {
-    if (y - needed < minY) {
-      page = pdfDoc.addPage([pageWidth, pageHeight]);
-      y = pageHeight - 48;
-    }
-  };
 
   // Parcel & Provenance Box
   const provenanceTokens = [
@@ -1374,192 +787,110 @@ export async function buildStatutorySummaryPdf(
     .filter(Boolean)
     .join(' | ');
 
-  page.drawRectangle({
-    x: marginX,
-    y: y - 62,
-    width: contentWidth,
-    height: 62,
-    color: palette.surfaceLight,
+  engine.drawKeyValuePanel({
+    title: `ERF ${options.erfNumber} - ${options.suburb.toUpperCase()}`,
+    titleColor: palette.textDark,
+    titleSize: 11,
+    backgroundColor: palette.surfaceLight,
     borderColor: palette.dividerColor,
-    borderWidth: 0.5,
+    defaultLabelColor: palette.textDark,
+    defaultValueColor: palette.textMuted,
+    paddingX: 12,
+    paddingY: 8,
+    bottomGap: 14,
+    leftItems: [
+      {
+        label: 'PARCEL ID',
+        value: `${options.parcelId}   |   COORDS (EPSG:4326): [${options.coordinates[0].toFixed(5)}, ${options.coordinates[1].toFixed(5)}]`,
+        size: 7.5,
+      },
+      {
+        label: 'PROVENANCE',
+        value: `${provenanceTokens}   |   PROJECT: ${options.projectId || 'Unlinked'}   |   DOSSIER: ${options.dossierId || 'Unsaved'}`,
+        valueBold: true,
+        valueColor: palette.primaryDark,
+        size: 7,
+      },
+    ],
   });
-  page.drawText(sanitizePdfText(`ERF ${options.erfNumber} - ${options.suburb.toUpperCase()}`), {
-    x: marginX + 12,
-    y: y - 18,
-    size: 11,
-    font: fontBold,
-    color: palette.textDark,
-  });
-  page.drawText(
-    sanitizePdfText(
-      `PARCEL ID: ${options.parcelId}   |   COORDS (EPSG:4326): [${options.coordinates[0].toFixed(5)}, ${options.coordinates[1].toFixed(5)}]`
-    ),
-    {
-      x: marginX + 12,
-      y: y - 34,
-      size: 7.5,
-      font: fontRegular,
-      color: palette.textMuted,
-    }
-  );
-  page.drawText(
-    sanitizePdfText(
-      `PROVENANCE: ${provenanceTokens}   |   PROJECT: ${options.projectId || 'Unlinked'}   |   DOSSIER: ${options.dossierId || 'Unsaved'}`
-    ),
-    {
-      x: marginX + 12,
-      y: y - 48,
-      size: 7,
-      font: fontBold,
-      color: palette.primaryDark,
-    }
-  );
-
-  y -= 78;
 
   // Sections
   for (const section of options.sections) {
-    ensureSpace(34 + section.rows.length * 14);
-    page.drawText(sanitizePdfText(section.heading.toUpperCase()), {
-      x: marginX,
-      y,
-      size: 9.5,
-      font: fontBold,
+    engine.drawSectionHeading({
+      text: section.heading.toUpperCase(),
       color: palette.primaryDark,
+      dividerColor: palette.dividerColor,
+      size: 9.5,
+      keepWithNextHeight: 28,
+      bottomGap: 10,
     });
-    y -= 6;
-    page.drawLine({
-      start: { x: marginX, y },
-      end: { x: pageWidth - marginX, y },
-      thickness: 0.5,
-      color: palette.dividerColor,
-    });
-    y -= 14;
 
-    for (const row of section.rows) {
-      const wrappedVal = wrapPdfLines(sanitizePdfText(row.value), 68);
-      ensureSpace(Math.max(14, wrappedVal.length * 11 + 4));
-      page.drawText(sanitizePdfText(`${row.label}:`), {
-        x: marginX + 6,
-        y,
-        size: 8,
-        font: fontBold,
-        color: palette.textDark,
-      });
-      wrappedVal.forEach((line, idx) => {
-        page.drawText(line, {
-          x: marginX + 165,
-          y: y - idx * 11,
-          size: 8,
-          font: fontRegular,
-          color: palette.textMuted,
-        });
-      });
-      y -= Math.max(14, wrappedVal.length * 11 + 3);
-    }
-    y -= 8;
+    engine.drawKeyValueRows({
+      rows: section.rows,
+      labelColor: palette.textDark,
+      valueColor: palette.textMuted,
+      labelColumnWidth: 155,
+      size: 8,
+      lineHeight: 11,
+      bottomGap: 8,
+    });
   }
 
   // Optional narrative (e.g. AI / template planning motivation)
   if (options.narrative && options.narrative.trim()) {
-    const narrativeLines = wrapPdfLines(sanitizePdfText(options.narrative.trim()), 95);
-    ensureSpace(32);
-    page.drawText('STATUTORY NARRATIVE / MOTIVATION DRAFT (ADVISORY)', {
-      x: marginX,
-      y,
-      size: 9.5,
-      font: fontBold,
+    engine.drawSectionHeading({
+      text: 'STATUTORY NARRATIVE / MOTIVATION DRAFT (ADVISORY)',
       color: palette.primaryDark,
+      dividerColor: palette.dividerColor,
+      size: 9.5,
+      keepWithNextHeight: 26,
+      bottomGap: 10,
     });
-    y -= 6;
-    page.drawLine({
-      start: { x: marginX, y },
-      end: { x: pageWidth - marginX, y },
-      thickness: 0.5,
-      color: palette.dividerColor,
-    });
-    y -= 13;
 
-    for (const line of narrativeLines) {
-      ensureSpace(12);
-      if (line) {
-        page.drawText(line, {
-          x: marginX + 6,
-          y,
-          size: 7.5,
-          font: fontRegular,
-          color: palette.textDark,
-        });
-      }
-      y -= 10.5;
-    }
-    y -= 8;
+    engine.drawParagraphs({
+      text: options.narrative.trim(),
+      color: palette.textDark,
+      size: 7.5,
+      lineHeight: 10.5,
+      indentX: 6,
+      bottomGap: 8,
+    });
   }
 
   // Disclaimer Box
-  const disclaimerLines = wrapPdfLines(sanitizePdfText(options.disclaimer), 94);
-  const disclaimerHeight = disclaimerLines.length * 10 + 18;
-  ensureSpace(disclaimerHeight + 10);
-  page.drawRectangle({
-    x: marginX,
-    y: y - disclaimerHeight,
-    width: contentWidth,
-    height: disclaimerHeight,
-    color: palette.alertAmberBg,
+  engine.drawAlertBanner({
+    body: options.disclaimer,
+    backgroundColor: palette.alertAmberBg,
     borderColor: palette.dividerColor,
-    borderWidth: 0.5,
-  });
-  disclaimerLines.forEach((line, idx) => {
-    page.drawText(line, {
-      x: marginX + 8,
-      y: y - 12 - idx * 10,
-      size: 6.8,
-      font: idx === 0 ? fontBold : fontRegular,
-      color: palette.alertAmberText,
-    });
+    titleColor: palette.alertAmberText,
+    bodyColor: palette.alertAmberText,
+    bodySize: 6.8,
+    paddingX: 8,
+    paddingY: 7,
+    bottomGap: 8,
   });
 
-  // Footer across all pages
-  const totalPages = pdfDoc.getPageCount();
-  for (let i = 0; i < totalPages; i++) {
-    const p = pdfDoc.getPage(i);
-    const footerY = 24;
-    p.drawLine({
-      start: { x: marginX, y: footerY + 22 },
-      end: { x: pageWidth - marginX, y: footerY + 22 },
-      thickness: 0.5,
-      color: palette.dividerColor,
-    });
-    p.drawText(
-      'STATUTORY NOTICE: Non-authoritative advisory brief. Formal approvals require CoCT / HWC / SACPLAN / registered valuer verification.',
-      {
-        x: marginX,
-        y: footerY + 12,
-        size: 6.3,
-        font: fontRegular,
-        color: palette.textMuted,
-      }
-    );
-    p.drawText(
-      sanitizePdfText(
-        `VERIFICATION: https://capewise.io/verify/${shortCode}  |  PROVENANCE: ${options.provenance.parcelSource}  |  DIGEST: ${digestHex}`
-      ),
-      {
-        x: marginX,
-        y: footerY + 2,
-        size: 6.3,
-        font: fontBold,
-        color: palette.primaryDark,
-      }
-    );
-    p.drawText(`Page ${i + 1} of ${totalPages}`, {
-      x: pageWidth - 85,
-      y: footerY + 2,
-      size: 7,
-      font: fontRegular,
-      color: palette.textMuted,
+  if (resolvedBranding.customDisclaimer) {
+    engine.drawCustomDisclaimer(resolvedBranding.customDisclaimer, {
+      backgroundColor: palette.surfaceLight,
+      borderColor: palette.dividerColor,
+      textColor: palette.textMuted,
     });
   }
 
+  // Footer across all pages
+  engine.finalizeFooters({
+    dividerColor: palette.dividerColor,
+    noticeText:
+      'STATUTORY NOTICE: Non-authoritative advisory brief. Formal approvals require CoCT / HWC / SACPLAN / registered valuer verification.',
+    noticeColor: palette.textMuted,
+    verificationText: `VERIFICATION: https://capewise.io/verify/${shortCode}  |  PROVENANCE: ${options.provenance.parcelSource}  |  DIGEST: ${digestHex}`,
+    verificationColor: palette.primaryDark,
+    pageNumberColor: palette.textMuted,
+    noticeSize: 6.3,
+    verificationSize: 6.3,
+  });
+
+  options.onLayoutAudit?.(engine.getDrawRecords());
   return await pdfDoc.save();
 }

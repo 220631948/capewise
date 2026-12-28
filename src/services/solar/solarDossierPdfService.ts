@@ -36,7 +36,6 @@
  *   - src/types/solarReport (SolarScreeningDossier, SolarEvidenceManifest)
  *   - src/services/reports/ReportSealEngine (createReportSealRecordWithArtifact)
  *   - src/services/reports/ReportSealStore (saveSeal)
- *   - node:crypto (SHA-256 for artefact digest)
  *
  * DATA FLOW:
  *   Input:  SolarScreeningDossier (manifest, two-branch comparison,
