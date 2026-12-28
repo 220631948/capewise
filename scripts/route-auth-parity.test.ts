@@ -30,7 +30,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import http from 'node:http';
 import path from 'node:path';
+import express from 'express';
+import { rateLimit } from 'express-rate-limit';
 import ts from 'typescript';
 
 const serverPath = path.resolve(process.cwd(), 'server.ts');
@@ -345,6 +348,199 @@ test('Tenant branding routes must apply rate limiting before authorization middl
       limiterIdx >= 0 && limiterIdx < authIdx,
       `${route.method.toUpperCase()} ${route.path} must apply a rate limiter before ${route.authPrefix} (limiterIdx=${limiterIdx}, authIdx=${authIdx}). Got: ${args.join(', ')}`
     );
+  }
+});
+
+test('Global /api baseline limiter is mounted after /api CORS, before all /api routes, and skips /api/health', () => {
+  assert.match(
+    serverContent,
+    /const\s+apiBaselineLimiter\s*=\s*rateLimit\s*\(/,
+    'server.ts must define apiBaselineLimiter with express-rate-limit'
+  );
+
+  // Ensure apiBaselineLimiter defines a skip predicate for /health.
+  const defStart = serverContent.indexOf('const apiBaselineLimiter = rateLimit(');
+  assert.ok(defStart >= 0, 'apiBaselineLimiter definition must exist');
+  const defSnippet = serverContent.slice(defStart, defStart + 800);
+  assert.match(
+    defSnippet,
+    /skip\s*:\s*\([^)]*\)\s*=>[\s\S]*?['"]\/health['"]/,
+    'apiBaselineLimiter must skip /api/health probes'
+  );
+
+  const corsIdx = serverContent.indexOf("app.use('/api', cors(");
+  const baselineMountIdx = serverContent.indexOf("app.use('/api', apiBaselineLimiter)");
+  assert.ok(corsIdx >= 0, "app.use('/api', cors(...)) must exist in server.ts");
+  assert.ok(
+    baselineMountIdx > corsIdx,
+    "app.use('/api', apiBaselineLimiter) must be mounted immediately after /api CORS middleware"
+  );
+
+  // Verify the mount occurs before the first registered /api/* route handler.
+  const firstApiRouteMatch = /app\.(?:get|post|put|patch|delete|all)\(\s*['"]\/api\//.exec(serverContent);
+  assert.ok(firstApiRouteMatch, 'server.ts must register /api/* routes');
+  assert.ok(
+    baselineMountIdx < firstApiRouteMatch.index,
+    "app.use('/api', apiBaselineLimiter) must be mounted before all /api/* route registrations"
+  );
+});
+
+test('High-risk and previously misordered routes run rate limiters before auth middleware (CodeQL js/missing-rate-limiting)', () => {
+  const preAuthRateLimitedRoutes = [
+    // 4 high-risk routes reusing existing strict limiters
+    { method: 'post', path: '/api/spatial-analyze', limiter: 'geminiLimiter', authPrefix: 'requireAuth(' },
+    { method: 'post', path: '/api/admin/invite', limiter: 'adminWriteLimiter', authPrefix: 'adminRequireRole(' },
+    { method: 'post', path: '/api/add-member', limiter: 'adminWriteLimiter', authPrefix: 'requireAuth(' },
+    { method: 'post', path: '/api/user/permissions', limiter: 'adminWriteLimiter', authPrefix: 'requireAuth(' },
+    // 11 reordered routes where limiter now runs before auth
+    { method: 'post', path: '/api/admin/audit-log', limiter: 'adminWriteLimiter', authPrefix: 'requireAuth(' },
+    { method: 'post', path: '/api/admin/invites', limiter: 'adminWriteLimiter', authPrefix: 'adminRequireRole(' },
+    { method: 'get', path: '/api/admin/invites', limiter: 'adminWriteLimiter', authPrefix: 'adminRequireRole(' },
+    { method: 'delete', path: '/api/admin/invites/:code', limiter: 'adminWriteLimiter', authPrefix: 'adminRequireRole(' },
+    { method: 'post', path: '/api/admin/create-user', limiter: 'adminWriteLimiter', authPrefix: 'adminRequireRole(' },
+    { method: 'post', path: '/api/admin/force-password-reset', limiter: 'adminWriteLimiter', authPrefix: 'adminRequireRole(' },
+    { method: 'post', path: '/api/keys', limiter: 'adminWriteLimiter', authPrefix: 'requireAuth(' },
+    { method: 'delete', path: '/api/keys/:id', limiter: 'adminWriteLimiter', authPrefix: 'requireAuth(' },
+    { method: 'post', path: '/api/register-tenant', limiter: 'registerTenantLimiter', authPrefix: 'requireAuth(' },
+    { method: 'post', path: '/api/provision-personal-workspace', limiter: 'registerTenantLimiter', authPrefix: 'requireAuth(' },
+    { method: 'post', path: '/api/workspace/auto-provision', limiter: 'autoProvisionLimiter', authPrefix: 'requireAuth(' },
+  ];
+
+  for (const route of preAuthRateLimitedRoutes) {
+    const args = getRouteMiddlewareArgs(serverContent, route.method, route.path);
+    assert.ok(args !== null, `Route ${route.method.toUpperCase()} ${route.path} must exist in server.ts`);
+
+    const limiterIdx = args.findIndex((arg) => arg === route.limiter);
+    const authIdx = args.findIndex((arg) => arg.startsWith(route.authPrefix));
+    assert.ok(
+      limiterIdx >= 0,
+      `${route.method.toUpperCase()} ${route.path} must mount ${route.limiter}. Got: ${args.join(', ')}`
+    );
+    assert.ok(
+      authIdx >= 0,
+      `${route.method.toUpperCase()} ${route.path} must mount ${route.authPrefix}. Got: ${args.join(', ')}`
+    );
+    assert.ok(
+      limiterIdx < authIdx,
+      `${route.method.toUpperCase()} ${route.path} must run ${route.limiter} before ${route.authPrefix} (limiterIdx=${limiterIdx}, authIdx=${authIdx}). Got: ${args.join(', ')}`
+    );
+  }
+
+  // Global invariant: no Express route in server.ts may place a *Limiter after requireAuth() or adminRequireRole().
+  const sourceFile = ts.createSourceFile('server.ts', serverContent, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
+  const misordered: string[] = [];
+  const visit = (node: ts.Node): void => {
+    if (
+      ts.isCallExpression(node) &&
+      ts.isPropertyAccessExpression(node.expression) &&
+      ts.isIdentifier(node.expression.expression) &&
+      node.expression.expression.text === 'app' &&
+      EXPRESS_HTTP_METHODS.has(node.expression.name.text) &&
+      node.arguments.length >= 3
+    ) {
+      const firstArg = node.arguments[0];
+      const routeLabel =
+        ts.isStringLiteral(firstArg) || ts.isNoSubstitutionTemplateLiteral(firstArg)
+          ? `${node.expression.name.text.toUpperCase()} ${firstArg.text}`
+          : node.expression.name.text.toUpperCase();
+      const args = node.arguments.slice(1).map((a) => a.getText(sourceFile));
+      const authIdx = args.findIndex((a) => a.startsWith('requireAuth(') || a.startsWith('adminRequireRole('));
+      const postAuthLimiter = args.findIndex((a, idx) => idx > authIdx && /Limiter$/.test(a));
+      if (authIdx >= 0 && postAuthLimiter >= 0) {
+        const line = sourceFile.getLineAndCharacterOfPosition(node.getStart(sourceFile)).line + 1;
+        misordered.push(`${routeLabel} (line ${line}): ${args[postAuthLimiter]} after ${args[authIdx]}`);
+      }
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(sourceFile);
+
+  assert.deepEqual(
+    misordered,
+    [],
+    `Found routes with rate limiters registered after auth middleware:\n${misordered.join('\n')}`
+  );
+});
+
+test('HTTP behavioral regression: /api baseline limiter returns 429, skips /api/health, and pre-auth route limiter blocks bursts before auth executes', async () => {
+  const testApp = express();
+  let authCalls = 0;
+
+  const baselineLimiter = rateLimit({
+    windowMs: 60 * 1000,
+    max: 5,
+    standardHeaders: true,
+    legacyHeaders: false,
+    skip: (req) => {
+      const normalizedPath = req.path.replace(/\/+$/, '');
+      return normalizedPath === '/health' || normalizedPath === '/api/health';
+    },
+    message: { success: false, error: 'Too many API requests, please try again later.', code: 'RATE_LIMITED' },
+    validate: { trustProxy: false, forwardedHeader: false },
+  });
+
+  const strictRouteLimiter = rateLimit({
+    windowMs: 60 * 1000,
+    max: 2,
+    message: { success: false, error: 'Too many admin write requests, try again later.', code: 'RATE_LIMITED' },
+    validate: { trustProxy: false, forwardedHeader: false },
+  });
+
+  const spyRequireAuth: express.RequestHandler = (_req, res) => {
+    authCalls += 1;
+    res.status(401).json({ error: 'Unauthorized' });
+  };
+
+  testApp.use('/api', baselineLimiter);
+  testApp.get('/api/health', (_req, res) => {
+    res.json({ status: 'ok' });
+  });
+  testApp.post('/api/admin/audit-log', strictRouteLimiter, spyRequireAuth, (_req, res) => {
+    res.json({ ok: true });
+  });
+  testApp.post('/api/billing/webhook', (_req, res) => {
+    res.json({ received: true });
+  });
+
+  const server = await new Promise<http.Server>((resolve) => {
+    const s = testApp.listen(0, '127.0.0.1', () => resolve(s));
+  });
+
+  try {
+    const address = server.address();
+    assert.ok(address && typeof address === 'object', 'ephemeral server must bind to a port');
+    const baseUrl = `http://127.0.0.1:${address.port}`;
+
+    // 1. /api/health must never be throttled even beyond the baseline limit (max=5)
+    for (let i = 0; i < 7; i++) {
+      const res = await fetch(`${baseUrl}/api/health`);
+      assert.equal(res.status, 200, `/api/health request #${i + 1} must bypass baseline limiter`);
+    }
+
+    // 2. Unauthenticated burst to a reordered route: first 2 reach auth (401), 3rd returns 429 before auth runs
+    const r1 = await fetch(`${baseUrl}/api/admin/audit-log`, { method: 'POST' });
+    const r2 = await fetch(`${baseUrl}/api/admin/audit-log`, { method: 'POST' });
+    const r3 = await fetch(`${baseUrl}/api/admin/audit-log`, { method: 'POST' });
+    assert.equal(r1.status, 401);
+    assert.equal(r2.status, 401);
+    assert.equal(r3.status, 429, '3rd request to reordered route must return 429 from route limiter');
+    assert.equal(authCalls, 2, 'auth middleware must not execute once route limiter trips');
+
+    // 3. Baseline limiter protects routes without a dedicated limiter (3 requests already consumed above: r1, r2, r3)
+    const w1 = await fetch(`${baseUrl}/api/billing/webhook`, { method: 'POST' });
+    const w2 = await fetch(`${baseUrl}/api/billing/webhook`, { method: 'POST' });
+    const w3 = await fetch(`${baseUrl}/api/billing/webhook`, { method: 'POST' });
+    assert.equal(w1.status, 200);
+    assert.equal(w2.status, 200);
+    assert.equal(w3.status, 429, 'exceeding /api baseline limit must return HTTP 429');
+
+    // 4. Even after baseline limiter is tripped, /api/health must still return 200
+    const healthAfterTrip = await fetch(`${baseUrl}/api/health`);
+    assert.equal(healthAfterTrip.status, 200, '/api/health must still return 200 after /api baseline limiter trips');
+  } finally {
+    await new Promise<void>((resolve, reject) => {
+      server.close((err) => (err ? reject(err) : resolve()));
+    });
   }
 });
 

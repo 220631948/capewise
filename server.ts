@@ -816,6 +816,25 @@ const pmtilesDescriptorLimiter = rateLimit({
   }
 });
 
+// Global /api baseline limiter mounted after /api CORS and before all API routes.
+// High enough for multi-layer map viewport bursts while bounding unthrottled flood traffic;
+// skips /api/health so readiness/liveness probes never receive HTTP 429.
+const apiBaselineLimiter = rateLimit({
+  windowMs: 1 * 60 * 1000,
+  max: 600,
+  standardHeaders: true,
+  legacyHeaders: false,
+  skip: (req) => {
+    const normalizedPath = req.path.replace(/\/+$/, '');
+    return normalizedPath === '/health' || normalizedPath === '/api/health';
+  },
+  message: { success: false, error: "Too many API requests, please try again later.", code: "RATE_LIMITED" },
+  validate: {
+    trustProxy: false,
+    forwardedHeader: false
+  }
+});
+
 let firebaseConfig: FirebaseAdminConfig | null = null;
 const googleMapsSessionCache: { [key: string]: { session: string; expires: number } } = {};
 
@@ -1131,6 +1150,7 @@ async function startServer() {
     port: PORT,
     corsOriginsEnv: process.env.CORS_ORIGINS,
   })));
+  app.use('/api', apiBaselineLimiter);
   app.use(express.json());
   app.use(express.urlencoded({ extended: true, limit: '10mb' }));
   // In-memory byte-bounded LRU cache and single-flight coordinator for proxied GeoJSON & vector tiles (Decision D-03)
@@ -1739,7 +1759,7 @@ async function startServer() {
 
   app.post('/api/gemini', geminiLimiter, createGeminiHandler(geminiRouteDeps));
 
-  app.post('/api/spatial-analyze', requireAuth(), createSpatialAnalyzeHandler(geminiRouteDeps));
+  app.post('/api/spatial-analyze', geminiLimiter, requireAuth(), createSpatialAnalyzeHandler(geminiRouteDeps));
 
   // Google Maps Platform Proxies limits
   const mapsLimiter = rateLimit({
@@ -1948,7 +1968,7 @@ async function startServer() {
     }
   });
 
-  app.post('/api/admin/audit-log', requireAuth(), adminWriteLimiter, async (req, res) => {
+  app.post('/api/admin/audit-log', adminWriteLimiter, requireAuth(), async (req, res) => {
     const { identity } = (req as AuthedRequest).auth;
     const body = (req.body ?? {}) as Record<string, unknown>;
 
@@ -2082,7 +2102,7 @@ async function startServer() {
     }
   });
 
-  app.post('/api/admin/invites', adminRequireRole(['tenant_admin', 'super_admin']), adminWriteLimiter, async (req, res) => {
+  app.post('/api/admin/invites', adminWriteLimiter, adminRequireRole(['tenant_admin', 'super_admin']), async (req, res) => {
     const { decodedToken, identity } = (req as AuthedRequest).auth;
     const requester = {
       uid: decodedToken.uid,
@@ -2144,7 +2164,7 @@ async function startServer() {
     }
   });
 
-  app.get('/api/admin/invites', adminRequireRole(['tenant_admin', 'super_admin']), adminWriteLimiter, async (req, res) => {
+  app.get('/api/admin/invites', adminWriteLimiter, adminRequireRole(['tenant_admin', 'super_admin']), async (req, res) => {
     const { identity } = (req as AuthedRequest).auth;
     const requester = {
       role: identity.role || 'standard_user',
@@ -2164,7 +2184,7 @@ async function startServer() {
     }
   });
 
-  app.delete('/api/admin/invites/:code', adminRequireRole(['tenant_admin', 'super_admin']), adminWriteLimiter, async (req, res) => {
+  app.delete('/api/admin/invites/:code', adminWriteLimiter, adminRequireRole(['tenant_admin', 'super_admin']), async (req, res) => {
     const { decodedToken, identity } = (req as AuthedRequest).auth;
     const requester = {
       uid: decodedToken.uid,
@@ -2689,7 +2709,7 @@ async function startServer() {
   }
 
 
-  app.post('/api/admin/create-user', adminRequireRole(['tenant_admin', 'owner']), adminWriteLimiter, async (req, res) => {
+  app.post('/api/admin/create-user', adminWriteLimiter, adminRequireRole(['tenant_admin', 'owner']), async (req, res) => {
     const db = getDb();
     if (!getAdminApp() || !db) return res.status(500).json({error: 'Firebase Admin not initialized'});
 
@@ -2751,7 +2771,7 @@ async function startServer() {
     }
   });
 
-  app.post('/api/admin/invite', adminRequireRole(['tenant_admin', 'owner']), async (req, res) => {
+  app.post('/api/admin/invite', adminWriteLimiter, adminRequireRole(['tenant_admin', 'owner']), async (req, res) => {
     const db = getDb();
     if (!getAdminApp() || !db) return res.status(500).json({error: 'Firebase Admin not initialized'});
 
@@ -2821,7 +2841,7 @@ async function startServer() {
     generatePasswordResetLink: (email) => getAdminAuth()!.generatePasswordResetLink(email),
   });
 
-  app.post('/api/admin/force-password-reset', adminRequireRole(['tenant_admin', 'owner']), adminWriteLimiter, forcePasswordResetHandler);
+  app.post('/api/admin/force-password-reset', adminWriteLimiter, adminRequireRole(['tenant_admin', 'owner']), forcePasswordResetHandler);
 
   const enrichPropertyContextHandler = createEnrichPropertyContextHandler({ getDb });
   app.post('/api/property/context/enrich', requireAuth(), (req, res, next) =>
@@ -5458,8 +5478,8 @@ async function startServer() {
     getAdminApp: () => adminApp,
   };
   app.get('/api/keys', requireAuth(), createListApiKeysHandler(apiKeysDeps));
-  app.post('/api/keys', requireAuth(), adminWriteLimiter, createCreateApiKeyHandler(apiKeysDeps));
-  app.delete('/api/keys/:id', requireAuth(), adminWriteLimiter, createRevokeApiKeyHandler(apiKeysDeps));
+  app.post('/api/keys', adminWriteLimiter, requireAuth(), createCreateApiKeyHandler(apiKeysDeps));
+  app.delete('/api/keys/:id', adminWriteLimiter, requireAuth(), createRevokeApiKeyHandler(apiKeysDeps));
 
   // B. Load Keep-Like property notes (Google Keep workaround fallback)
   // Handlers live in src/server/routes/propertyNotesRoutes.ts. requireAuth() stays at the
@@ -5517,7 +5537,7 @@ async function startServer() {
   app.use(createNdviRouter());
   registerSuburbRoutes(app);
 
-  app.post('/api/register-tenant', requireAuth(), registerTenantLimiter, async (req, res) => {
+  app.post('/api/register-tenant', registerTenantLimiter, requireAuth(), async (req, res) => {
     const db = getDb();
     if (!getAdminApp() || !db) return res.status(500).json({error: 'Firebase Admin not initialized'});
     const { tenantName } = req.body;
@@ -5589,8 +5609,8 @@ async function startServer() {
 
   app.post(
     '/api/provision-personal-workspace',
-    requireAuth(),
     registerTenantLimiter,
+    requireAuth(),
     createProvisionPersonalWorkspaceHandler({
       getDb,
       getAdminAuth,
@@ -5599,8 +5619,8 @@ async function startServer() {
 
   app.post(
     '/api/workspace/auto-provision',
-    requireAuth(),
     autoProvisionLimiter,
+    requireAuth(),
     createAutoProvisionWorkspaceHandler({
       getDb,
       getAdminAuth,
@@ -8345,7 +8365,7 @@ async function startServer() {
     }
   });
 
-  app.post('/api/add-member', requireAuth(), async (req, res) => {
+  app.post('/api/add-member', adminWriteLimiter, requireAuth(), async (req, res) => {
     const db = getDb();
     if (!getAdminApp() || !db) return res.status(500).json({error: 'Firebase Admin not initialized'});
     // Bearer verify + identity resolution handled by requireAuth (Phase 2); syncs users and user_profiles.
@@ -8490,7 +8510,7 @@ async function startServer() {
     }
   });
 
-  app.post('/api/user/permissions', requireAuth(), async (req, res) => {
+  app.post('/api/user/permissions', adminWriteLimiter, requireAuth(), async (req, res) => {
     const db = getDb();
     if (!getAdminApp() || !db) return res.status(500).json({ error: 'Firebase Admin not initialized' });
 
