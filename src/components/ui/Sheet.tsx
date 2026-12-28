@@ -41,6 +41,9 @@
  *   - 2026-12-21: Migrated overlay, content, title, description, and close trigger
  *     to semantic theme tokens (bg-elevated, border-border-default, text-fg-primary,
  *     text-fg-secondary) to eliminate dark-mode double-inversion.
+ *   - 2026-12-27: Replaced inert slide classes with internal overlay-backdrop-motion
+ *     and directional overlay-sheet-{top,bottom,left,right}-motion utilities, and
+ *     replaced raw shadow-lg with shadow-elevation-3.
  *
  * AI AGENT NOTES:
  *   - Keep per-side slide classes in sideClasses map
@@ -66,7 +69,7 @@ export const SheetOverlay = ({
   <DialogPrimitive.Overlay
     ref={ref}
     className={cn(
-      "fixed inset-0 z-drawer bg-inverse/60 backdrop-blur-sm data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0",
+      "fixed inset-0 z-drawer bg-inverse/60 backdrop-blur-sm overlay-backdrop-motion",
       className
     )}
     {...props}
@@ -88,10 +91,10 @@ export const SheetContent = ({
   ...props
 }: SheetContentProps) => {
   const sideClasses = {
-    top: "inset-x-0 top-0 border-b data-[state=closed]:slide-out-to-top data-[state=open]:slide-in-from-top",
-    bottom: "inset-x-0 bottom-0 border-t data-[state=closed]:slide-out-to-bottom data-[state=open]:slide-in-from-bottom",
-    left: "inset-y-0 left-0 h-full w-3/4 border-r data-[state=closed]:slide-out-to-left data-[state=open]:slide-in-from-left sm:max-w-sm",
-    right: "inset-y-0 right-0 h-full w-3/4 border-l data-[state=closed]:slide-out-to-right data-[state=open]:slide-in-from-right sm:max-w-sm"
+    top: "inset-x-0 top-0 border-b overlay-sheet-top-motion",
+    bottom: "inset-x-0 bottom-0 border-t overlay-sheet-bottom-motion",
+    left: "inset-y-0 left-0 h-full w-3/4 border-r overlay-sheet-left-motion sm:max-w-sm",
+    right: "inset-y-0 right-0 h-full w-3/4 border-l overlay-sheet-right-motion sm:max-w-sm"
   };
 
   return (
@@ -100,7 +103,7 @@ export const SheetContent = ({
       <DialogPrimitive.Content
         ref={ref}
         className={cn(
-          "fixed z-drawer gap-4 bg-elevated p-5 sm:p-6 shadow-lg transition ease-in-out data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:duration-300 data-[state=open]:duration-500 border border-border-default text-fg-primary",
+          "fixed z-drawer gap-4 bg-elevated p-5 sm:p-6 shadow-elevation-3 border border-border-default text-fg-primary",
           sideClasses[side],
           className
         )}

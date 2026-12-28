@@ -143,7 +143,7 @@ describe('verify-ui-ux-static-tokens.mjs strict token lockout gate', () => {
         [
           'export const GoodBadge = () => <span className="bg-state-success-bg border border-state-success-border text-state-success">Verified</span>;',
           'export const GoodLowOpacity = () => <span className="bg-state-warning/20 text-state-warning">Pending</span>;',
-          'export const GoodSelection = () => <div className="bg-surface-950 text-surface-50 selection:bg-state-error/30">Copy</div>;',
+          'export const GoodSelection = () => <div className="public-editorial bg-surface-950 text-surface-50 selection:bg-state-error/30">Copy</div>;',
           'export const GoodDot = () => <span className="w-2 h-2 rounded-full bg-state-success" aria-hidden="true" />;',
         ].join('\n')
       );
@@ -340,6 +340,164 @@ describe('verify-ui-ux-static-tokens.mjs strict token lockout gate', () => {
       assert.match(passRes.stdout, /Dark-mode double-inverted surface background .*:\s*0/);
       assert.match(passRes.stdout, /Dark-mode double-inverted surface text .*:\s*0/);
       assert.match(passRes.stdout, /Same-polarity surface bg\/text pairing .*:\s*0/);
+    });
+  });
+
+  test('rejects unbacked animate-in/slide-in/zoom-in classes and raw shadow-* utilities on Radix overlay primitives', () => {
+    withTempWorkspace((tmpDir) => {
+      const uiDir = path.join(tmpDir, 'src', 'components', 'ui');
+      fs.mkdirSync(uiDir, { recursive: true });
+
+      fs.writeFileSync(
+        path.join(uiDir, 'Dialog.tsx'),
+        [
+          'export const BadDialog = () => (',
+          '  <div className="bg-elevated text-fg-primary shadow-2xl data-[state=open]:animate-in data-[state=open]:zoom-in-95 data-[state=open]:slide-in-from-bottom">',
+          '    Modal',
+          '  </div>',
+          ');',
+        ].join('\n')
+      );
+
+      const failRes = runGate(path.join(tmpDir, 'src'));
+      assert.notStrictEqual(failRes.status, 0, 'Expected non-zero exit for unbacked animations and raw overlay shadows');
+      assert.match(failRes.stdout, /Unbacked animation utility class .*:\s*3/);
+      assert.match(failRes.stdout, /Raw shadow-\* utility on Radix overlay primitive .*:\s*1/);
+
+      fs.writeFileSync(
+        path.join(uiDir, 'Dialog.tsx'),
+        [
+          'export const GoodDialog = () => (',
+          '  <div className="bg-elevated text-fg-primary shadow-elevation-3 overlay-modal-motion">',
+          '    Modal',
+          '  </div>',
+          ');',
+        ].join('\n')
+      );
+
+      const passRes = runGate(path.join(tmpDir, 'src'));
+      assert.strictEqual(passRes.status, 0, `Expected internal overlay motion and elevation tokens to pass, got:\n${passRes.stdout}\n${passRes.stderr}`);
+      assert.match(passRes.stdout, /Unbacked animation utility class .*:\s*0/);
+      assert.match(passRes.stdout, /Raw shadow-\* utility on Radix overlay primitive .*:\s*0/);
+    });
+  });
+
+  test('fails default mode on authenticated bg-surface-950 and border-white while allowing .public-editorial, test files, and opacity overlays', () => {
+    withTempWorkspace((tmpDir) => {
+      const srcDir = path.join(tmpDir, 'src');
+      fs.mkdirSync(path.join(srcDir, 'pages', 'app'), { recursive: true });
+      fs.mkdirSync(path.join(srcDir, 'components', 'landing'), { recursive: true });
+      fs.mkdirSync(path.join(srcDir, 'components', '__tests__'), { recursive: true });
+
+      // Authenticated violations
+      fs.writeFileSync(
+        path.join(srcDir, 'pages', 'app', 'AuthMap.tsx'),
+        'export const AuthMap = () => <div className="bg-surface-950 border border-white">Map</div>;\n'
+      );
+      // Public editorial & test files should be allowed
+      fs.writeFileSync(
+        path.join(srcDir, 'pages', 'Landing.tsx'),
+        'export const Landing = () => <div className="bg-surface-950 text-surface-50">Hero</div>;\n'
+      );
+      fs.writeFileSync(
+        path.join(srcDir, 'components', 'landing', 'HeroCard.tsx'),
+        'export const HeroCard = () => <div className="bg-surface-950 text-surface-50">Card</div>;\n'
+      );
+      fs.writeFileSync(
+        path.join(srcDir, 'pages', 'NotFoundPage.tsx'),
+        'export const NotFoundPage = () => <div className="public-editorial bg-surface-950 text-surface-50">404</div>;\n'
+      );
+      fs.writeFileSync(
+        path.join(srcDir, 'components', '__tests__', 'RegexAssertion.unit.test.ts'),
+        'export const pattern = /bg-surface-950|border-white/;\n'
+      );
+
+      const failRes = runGate(srcDir);
+      assert.notStrictEqual(failRes.status, 0, 'Expected default mode to fail on authenticated bg-surface-950 and border-white');
+      assert.match(failRes.stdout, /✖ FAIL surface-950 outside \.public-editorial \(LPD-005\): 1/);
+      assert.match(failRes.stdout, /✖ FAIL white\/black surface or border utility: 1/);
+      assert.match(failRes.stdout, /AuthMap\.tsx/);
+      assert.doesNotMatch(failRes.stdout, /Landing\.tsx/);
+      assert.doesNotMatch(failRes.stdout, /HeroCard\.tsx/);
+      assert.doesNotMatch(failRes.stdout, /NotFoundPage\.tsx/);
+      assert.doesNotMatch(failRes.stdout, /RegexAssertion\.unit\.test\.ts/);
+
+      // Fix authenticated file and verify opacity-qualified white/black overlays stay warning-only in default mode
+      fs.writeFileSync(
+        path.join(srcDir, 'pages', 'app', 'AuthMap.tsx'),
+        'export const AuthMap = () => <div className="bg-inverse border border-border-default"><span className="bg-black/40 border border-white/10">Overlay</span></div>;\n'
+      );
+
+      const passRes = runGate(srcDir);
+      assert.strictEqual(passRes.status, 0, `Expected pass for .public-editorial, test files, and authenticated opacity overlays, got:\n${passRes.stdout}\n${passRes.stderr}`);
+      assert.match(passRes.stdout, /✔ surface-950 outside \.public-editorial \(LPD-005\): 0/);
+      assert.match(passRes.stdout, /✔ white\/black surface or border utility: 0/);
+      assert.match(passRes.stdout, /⚠ LEDGER white\/black opacity overlay utility \(authenticated app\): 2/);
+    });
+  });
+
+  test('fails on undefined --z-* custom properties and raw numeric z-* utilities in map/app surfaces, and passes on semantic z-* tokens', () => {
+    withTempWorkspace((tmpDir) => {
+      const srcDir = path.join(tmpDir, 'src');
+      const mapDir = path.join(srcDir, 'components', 'map');
+      const appDir = path.join(srcDir, 'pages', 'app');
+      fs.mkdirSync(mapDir, { recursive: true });
+      fs.mkdirSync(appDir, { recursive: true });
+
+      fs.writeFileSync(
+        path.join(mapDir, 'BadMapHud.tsx'),
+        [
+          'export const BadMapHud = () => (',
+          '  <div className="relative z-20">',
+          '    <div className="absolute inset-0 z-[1] z-[var(--z-missing-layer,25)]">Overlay</div>',
+          '  </div>',
+          ');',
+        ].join('\n')
+      );
+      fs.writeFileSync(
+        path.join(appDir, 'BadAppPage.tsx'),
+        [
+          'export const BadAppPage = () => (',
+          '  <div className="z-0">',
+          '    <a href="#main" className="focus:z-[100]">Skip</a>',
+          '    <div className="z-40">Bar</div>',
+          '  </div>',
+          ');',
+        ].join('\n')
+      );
+
+      const failRes = runGate(srcDir);
+      assert.notStrictEqual(failRes.status, 0, 'Expected non-zero exit for undefined --z-* and raw numeric z-* classes');
+      assert.match(failRes.stdout, /Undefined --z-\* custom property .*:\s*1/);
+      assert.match(failRes.stdout, /--z-missing-layer/);
+      assert.match(failRes.stdout, /Raw numeric z-\* utility in map\/app surfaces .*:\s*5/);
+
+      fs.writeFileSync(
+        path.join(mapDir, 'BadMapHud.tsx'),
+        [
+          'export const GoodMapHud = () => (',
+          '  <div className="relative z-controls">',
+          '    <div className="absolute inset-0 z-status z-[var(--z-banner,20)]">Overlay</div>',
+          '  </div>',
+          ');',
+        ].join('\n')
+      );
+      fs.writeFileSync(
+        path.join(appDir, 'BadAppPage.tsx'),
+        [
+          'export const GoodAppPage = () => (',
+          '  <div className="z-canvas">',
+          '    <a href="#main" className="focus:z-modal">Skip</a>',
+          '    <div className="z-dock">Bar</div>',
+          '  </div>',
+          ');',
+        ].join('\n')
+      );
+
+      const passRes = runGate(srcDir);
+      assert.strictEqual(passRes.status, 0, `Expected semantic z-* tokens to pass, got:\n${passRes.stdout}\n${passRes.stderr}`);
+      assert.match(passRes.stdout, /Undefined --z-\* custom property .*:\s*0/);
+      assert.match(passRes.stdout, /Raw numeric z-\* utility in map\/app surfaces .*:\s*0/);
     });
   });
 

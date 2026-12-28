@@ -873,7 +873,7 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
       )}
 
       {successMsg && (
-        <div role="status" aria-live="polite" className="bg-state-success-bg border border-state-success-border text-state-success p-4 rounded-xl flex items-center gap-3 text-sm animate-fade-in shadow-xs">
+        <div role="status" aria-live="polite" className="bg-state-success-bg border border-state-success-border text-state-success p-4 rounded-xl flex items-center gap-3 text-sm motion-enter-fade shadow-xs">
           <Check aria-hidden="true" className="w-5 h-5 text-state-success shrink-0" />
           <span className="font-medium">{successMsg}</span>
         </div>
@@ -884,7 +884,7 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
           role="alert"
           aria-live="assertive"
           data-testid="profile-sync-warning"
-          className="bg-state-warning-bg border border-state-warning-border text-state-warning p-4 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-sm animate-fade-in shadow-xs"
+          className="bg-state-warning-bg border border-state-warning-border text-state-warning p-4 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-sm motion-enter-fade shadow-xs"
         >
           <div className="flex items-start gap-3">
             <AlertTriangle aria-hidden="true" className="w-5 h-5 text-state-warning shrink-0 mt-0.5" />
@@ -905,7 +905,7 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
       )}
 
       {errorMsg && (
-        <div role="alert" aria-live="assertive" className="bg-state-error-bg border border-state-error-border text-state-error p-4 rounded-xl flex items-center gap-3 text-sm animate-fade-in shadow-xs">
+        <div role="alert" aria-live="assertive" className="bg-state-error-bg border border-state-error-border text-state-error p-4 rounded-xl flex items-center gap-3 text-sm motion-enter-fade shadow-xs">
           <AlertTriangle aria-hidden="true" className="w-5 h-5 text-state-error shrink-0" />
           <span className="font-medium">{errorMsg}</span>
         </div>
@@ -1775,7 +1775,7 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
       <div
         ref={bottomActionBarRef}
         data-fixed-bottom-bar="true"
-        className="fixed bottom-0 left-0 right-0 bg-surface-50/90 backdrop-blur-md border-t border-surface-200 shadow-2xl py-4 px-8 z-40 flex justify-between items-center max-w-full"
+        className="fixed bottom-0 left-0 right-0 bg-surface-50/90 backdrop-blur-md border-t border-surface-200 shadow-2xl py-4 px-8 z-dock flex justify-between items-center max-w-full"
       >
         <div className="max-w-6xl w-full mx-auto flex justify-between items-center gap-4">
           <div className="hidden sm:flex flex-col text-left">

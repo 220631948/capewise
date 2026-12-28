@@ -12,6 +12,7 @@
  */
 
 import crypto from 'node:crypto';
+import { canonicalizeObject, deriveShortCode } from './canonicalSeal.js';
 import type {
   AgentOsintRunSealPayload,
   CanonicalSealPayload,
@@ -20,30 +21,9 @@ import type {
   ReportSealType,
 } from './types.js';
 
+export { canonicalizeObject, deriveShortCode };
+
 const CAPE_TOWN_DEFAULT_COORDS: [number, number] = [18.4241, -33.9249];
-
-function canonicalizeValue(val: unknown): unknown {
-  if (Array.isArray(val)) {
-    return val.map((item) => canonicalizeValue(item));
-  }
-  if (val !== null && typeof val === 'object') {
-    const record = val as Record<string, unknown>;
-    const sortedKeys = Object.keys(record).sort();
-    const sortedObj: Record<string, unknown> = {};
-    for (const key of sortedKeys) {
-      const entry = record[key];
-      if (entry !== undefined) {
-        sortedObj[key] = canonicalizeValue(entry);
-      }
-    }
-    return sortedObj;
-  }
-  return val;
-}
-
-export function canonicalizeObject(obj: Record<string, any>): string {
-  return JSON.stringify(canonicalizeValue(obj));
-}
 
 /**
  * Computes the lowercase SHA-256 hex digest of a canonical JSON report seal payload.
@@ -76,7 +56,7 @@ function computeCanonicalSha256(canonicalJson: string): string {
 }
 
 export function computeCanonicalPayloadDigest(payload: CanonicalSealPayload): string {
-  const canonicalJson = canonicalizeObject(payload as unknown as Record<string, any>);
+  const canonicalJson = canonicalizeObject(payload as unknown as Record<string, unknown>);
   return computeCanonicalSha256(canonicalJson);
 }
 
@@ -89,12 +69,6 @@ export function computeArtifactDigest(pdfBytes: Uint8Array | Buffer): string {
   return crypto.createHash('sha256').update(pdfBytes).digest('hex').toLowerCase();
 }
 
-export function deriveShortCode(fullHexDigest: string): string {
-  const clean = fullHexDigest.toLowerCase().replace(/[^a-f0-9]/g, '');
-  const prefix = clean.slice(0, 8).toUpperCase();
-  return `CW-${prefix}`;
-}
-
 export function createReportSealRecord(
   payload: CanonicalSealPayload,
   options: {
@@ -104,7 +78,7 @@ export function createReportSealRecord(
     expiresAt?: string | null;
   }
 ): ReportSealRecord {
-  const canonicalJson = canonicalizeObject(payload as unknown as Record<string, any>);
+  const canonicalJson = canonicalizeObject(payload as unknown as Record<string, unknown>);
   const id = computeCanonicalSha256(canonicalJson);
   const shortCode = deriveShortCode(id);
 
@@ -156,7 +130,7 @@ export function createAgentRunSealRecord(
     expiresAt?: string | null;
   }
 ): ReportSealRecord {
-  const canonicalJson = canonicalizeObject(payload as unknown as Record<string, any>);
+  const canonicalJson = canonicalizeObject(payload as unknown as Record<string, unknown>);
   const id = computeCanonicalSha256(canonicalJson);
   const shortCode = deriveShortCode(id);
 
@@ -189,7 +163,7 @@ export function createFieldInspectionSealRecord(
     expiresAt?: string | null;
   }
 ): ReportSealRecord {
-  const canonicalJson = canonicalizeObject(payload as unknown as Record<string, any>);
+  const canonicalJson = canonicalizeObject(payload as unknown as Record<string, unknown>);
   const id = computeCanonicalSha256(canonicalJson);
   const shortCode = deriveShortCode(id);
 

@@ -249,7 +249,7 @@ export const PropertyPDFReport = ({ properties, lngLat, layerId, constructionYea
           </div>
         </div>
 
-        <div className="border border-surface-200 rounded-lg overflow-hidden animate-in fade-in">
+        <div className="border border-surface-200 rounded-lg overflow-hidden">
           <Table disableWrapper caption="Historical property valuation trend" className="w-full text-left border-collapse text-xs">
             <thead>
               <tr className="bg-surface-100 text-surface-700 font-bold border-b border-surface-200">
