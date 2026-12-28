@@ -940,32 +940,36 @@ export function registerMcpRoutes(
       }
     }
 
-    if (authHeader && authHeader.startsWith('Bearer ')) {
-      const token = authHeader.slice(7);
-      if (options.verifyIdToken) {
-        try {
-          const decoded = await options.verifyIdToken(token, true);
-          const result: McpAuthResult = { authed: true, decoded };
-          mcpAuthCache.set(req, result);
-          return result;
-        } catch {
-          const result: McpAuthResult = { authed: false, invalidBearer: true };
-          mcpAuthCache.set(req, result);
-          return result;
-        }
+    if (!authHeader || !authHeader.startsWith('Bearer ')) {
+      const result: McpAuthResult = { authed: false };
+      mcpAuthCache.set(req, result);
+      return result;
+    }
+
+    const token = authHeader.slice(7);
+    if (options.verifyIdToken) {
+      try {
+        const decoded = await options.verifyIdToken(token, true);
+        const result: McpAuthResult = { authed: true, decoded };
+        mcpAuthCache.set(req, result);
+        return result;
+      } catch {
+        const result: McpAuthResult = { authed: false, invalidBearer: true };
+        mcpAuthCache.set(req, result);
+        return result;
       }
-      const adminAuth = getAdminAuth();
-      if (adminAuth) {
-        try {
-          const decoded = await adminAuth.verifyIdToken(token, true);
-          const result: McpAuthResult = { authed: true, decoded: decoded as McpDecodedTokenLike };
-          mcpAuthCache.set(req, result);
-          return result;
-        } catch {
-          const result: McpAuthResult = { authed: false, invalidBearer: true };
-          mcpAuthCache.set(req, result);
-          return result;
-        }
+    }
+    const adminAuth = getAdminAuth();
+    if (adminAuth) {
+      try {
+        const decoded = await adminAuth.verifyIdToken(token, true);
+        const result: McpAuthResult = { authed: true, decoded: decoded as McpDecodedTokenLike };
+        mcpAuthCache.set(req, result);
+        return result;
+      } catch {
+        const result: McpAuthResult = { authed: false, invalidBearer: true };
+        mcpAuthCache.set(req, result);
+        return result;
       }
     }
 
@@ -1055,7 +1059,10 @@ export function registerMcpRoutes(
     }
   };
 
-  const authorizeExistingSession = async (
+  const sanitizeMcpSessionIdForLog = (sessionId: string): string =>
+    sessionId.replace(/[\r\n]/g, '');
+
+  const resolveOwnedExistingSession = async (
     sessionId: string,
     result: McpAuthResult,
     res: express.Response
@@ -1108,13 +1115,13 @@ export function registerMcpRoutes(
     const sessionId = extractMcpSessionIdHeader(req);
 
     if (sessionId) {
-      const session = await authorizeExistingSession(sessionId, result, res);
+      const session = await resolveOwnedExistingSession(sessionId, result, res);
       if (!session) return;
 
       try {
         await session.transport.handleRequest(req, res, req.body);
       } catch (err: unknown) {
-        console.error('[MCP HTTP] Error processing POST for session', sessionId, err);
+        console.error('[MCP HTTP] Error processing POST for session', sanitizeMcpSessionIdForLog(sessionId), err);
         if (!res.headersSent) {
           res.status(500).json({ error: 'Failed to process MCP request' });
         }
@@ -1224,13 +1231,13 @@ export function registerMcpRoutes(
       });
     }
 
-    const session = await authorizeExistingSession(sessionId, result, res);
+    const session = await resolveOwnedExistingSession(sessionId, result, res);
     if (!session) return;
 
     try {
       await session.transport.handleRequest(req, res);
     } catch (err: unknown) {
-      console.error(`[MCP HTTP] Error processing ${req.method} for session`, sessionId, err);
+      console.error(`[MCP HTTP] Error processing ${req.method} for session`, sanitizeMcpSessionIdForLog(sessionId), err);
       if (!res.headersSent) {
         res.status(500).json({ error: 'Failed to process MCP session request' });
       }

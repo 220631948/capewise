@@ -8,7 +8,7 @@
  *
  * RESPONSIBILITIES:
  *   - Represent MCP session ownership metadata (authMode, ownerUid, tenantId, apiKeyFingerprint, role, isSuperAdmin, TTL)
- *   - Compute deterministic SHA-256 fingerprints for env-configured MCP API keys
+ *   - Compute deterministic scrypt-derived fingerprints for env-configured MCP API keys
  *   - Extract normalized caller principal from verified Firebase ID tokens or API-key auth
  *   - Enforce strict same-principal ownership before routing POST/GET/DELETE requests to a transport
  *   - Detect live identity drift (tenantId, role, isSuperAdmin) on bearer sessions for immediate eviction
@@ -25,7 +25,7 @@
  *   - extractMcpCallerPrincipal, isMcpSessionOwner, hasMcpSessionIdentityDrifted, isMcpSessionExpired
  *
  * DEPENDENCIES:
- *   - node:crypto (SHA-256 deterministic key fingerprinting)
+ *   - node:crypto (scrypt KDF deterministic key fingerprinting)
  *
  * DATA FLOW:
  *   Input: Verified auth result from authenticateMcp + stored session record + live resolved identity
@@ -34,7 +34,7 @@
  * CHANGE NOTES:
  *   - 2026-12-21: Initial implementation binding MCP SSE sessions to their opening caller
  *     to prevent cross-user/cross-tenant session hijacking (CWE-639).
- *   - 2026-12-28: Added SHA-256 API-key fingerprinting (apiKeyFingerprint/apiKeyId), strict
+ *   - 2026-12-28: Added scrypt-derived API-key fingerprinting (apiKeyFingerprint/apiKeyId), strict
  *     symmetric bearer tenantId matching, and live identity drift detection (tenantId/role/isSuperAdmin).
  *
  * AI AGENT NOTES:
@@ -96,12 +96,26 @@ function normalizeNonEmptyString(value: unknown): string | null {
   return trimmed.length > 0 ? trimmed : null;
 }
 
+const MCP_API_KEY_FINGERPRINT_SALT = 'capewise-mcp-api-key-fingerprint-v1';
+const MCP_API_KEY_FINGERPRINT_CACHE_MAX = 128;
+const mcpApiKeyFingerprintCache = new Map<string, string>();
+
 /**
- * Computes a deterministic SHA-256 hex fingerprint for an already-verified MCP API key.
- * Used as a non-secret session-binding and rate-limit principal identifier.
+ * Computes a deterministic scrypt-derived 64-char hex fingerprint for an
+ * already-verified MCP API key. Used as a non-secret session-binding and
+ * rate-limit principal identifier. Results are memoized in a bounded map
+ * because keys are server-configured environment values.
  */
 export function computeMcpApiKeyFingerprint(rawKey: string): string {
-  return crypto.createHash('sha256').update(rawKey, 'utf8').digest('hex');
+  const cached = mcpApiKeyFingerprintCache.get(rawKey);
+  if (cached) return cached;
+
+  const derived = crypto.scryptSync(rawKey, MCP_API_KEY_FINGERPRINT_SALT, 32).toString('hex');
+  if (mcpApiKeyFingerprintCache.size >= MCP_API_KEY_FINGERPRINT_CACHE_MAX) {
+    mcpApiKeyFingerprintCache.clear();
+  }
+  mcpApiKeyFingerprintCache.set(rawKey, derived);
+  return derived;
 }
 
 /**
