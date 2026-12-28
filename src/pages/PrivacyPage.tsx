@@ -11,29 +11,40 @@
  *   - List data categories collected (Firebase Auth profile, map/view
  *     preferences, parcels searched, uploaded datasets)
  *   - State retention periods and deletion mechanics per category
- *   - State third-party sharing (CoCT open data read-only; Azure Blob
- *     for the visitor's own uploads only; GA4 denied by default)
- *   - POPIA consent posture (analytics consent denied until granted)
+ *   - Disclose active third-party services and POPIA Section 72 cross-border
+ *     processors (Azure, Firebase, Gemini, Algolia, GA4, Sentry, Google Maps/
+ *     Solar, Open-Meteo, OpenCage, OpenAQ, OpenStreetMap/Nominatim,
+ *     Element84 STAC, Carto/OpenFreeMap)
+ *   - POPIA consent posture with interactive analytics opt-in/opt-out switch
  *   - Provide clear links back to Home and to /support
  *
  * ARCHITECTURE ROLE:
  *   Public route ('/privacy') under PublicLayout; marketing/trust page.
- *   No auth required; no backend call; static copy only.
+ *   No auth required; persists analytics consent choice in browser storage.
  *
  * KEY ELEMENTS:
  *   - PrivacyPage (exported component)
  *   - Data category cards with retention + deletion sub-sections
- *   - Third-party sharing table
+ *   - Third-party sharing table and POPIA Section 72 cross-border register
+ *   - Analytics consent switch bound to setAnalyticsConsent()
  *   - Contact / support link
  *
  * DEPENDENCIES:
  *   - react, react-router (Link)
  *   - @/hooks/useRouteMeta
+ *   - @/components/ui/Switch, @/components/ui/Label
+ *   - @/services/analytics/ga4AnalyticsHelper
  *
  * DATA FLOW:
- *   Input: none (static copy). Output: rendered policy page.
+ *   Input: persisted analytics consent state. Output: rendered policy page
+ *   and consent state updates via setAnalyticsConsent().
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Added interactive analytics consent switch bound to
+ *     setAnalyticsConsent(); expanded third-party and POPIA Section 72
+ *     cross-border tables to include Sentry, Google Maps/Solar APIs,
+ *     Open-Meteo, OpenCage, OpenAQ, OpenStreetMap/Nominatim, Element84 STAC,
+ *     and Carto/OpenFreeMap; removed contradictory "Other third parties: None" row.
  *   - 2026-11-30: Replaced page-owned <main id="main-content"> with <div>;
  *     PublicLayout owns the sole top-level <main> landmark, fixing
  *     landmark-main-is-top-level / landmark-no-duplicate-main /
@@ -50,19 +61,29 @@
  *   - Link back to Home exists (footer nav + breadcrumb-style link).
  */
 
-import React from 'react';
+import React, { useState } from 'react';
 import { Link } from 'react-router';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
 import { Badge } from '@/components/ui/Badge';
+import { Label } from '@/components/ui/Label';
+import { Switch } from '@/components/ui/Switch';
 import { Table, TableHead } from '@/components/ui/Table';
+import { getAnalyticsConsent, setAnalyticsConsent } from '@/services/analytics/ga4AnalyticsHelper';
 import { ShieldCheck, Mail, Clock, Trash2, ExternalLink, Link as LinkIcon } from 'lucide-react';
 
 export const PrivacyPage: React.FC = () => {
+  const [analyticsConsent, setAnalyticsConsentState] = useState(() => getAnalyticsConsent());
+
   useRouteMeta({
     title: 'Privacy Policy — CapeWise GIS',
     description:
       'What data CapeWise collects, how long it is retained, how to delete it, and who receives it. POPIA-aligned, consent-defaults-denied.',
   });
+
+  const handleAnalyticsConsentChange = (checked: boolean) => {
+    setAnalyticsConsent(checked);
+    setAnalyticsConsentState(checked ? 'granted' : 'denied');
+  };
 
   return (
     <div className="min-h-screen bg-surface-950 text-surface-100 py-12 px-4 sm:px-6 lg:px-8">
@@ -193,47 +214,118 @@ export const PrivacyPage: React.FC = () => {
         {/* Third parties */}
         <section className="space-y-6">
           <h2 id="privacy-data-recipients-heading" className="text-xl font-bold text-surface-50">Who receives your data</h2>
-          <div className="bg-surface-900 border border-surface-800 rounded-xl p-5">
+          {/* eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- WCAG 2.2 SC 2.1.1 scrollable-region-focusable requires keyboard focus on overflow-x-auto table containers */}
+          <div tabIndex={0} role="region" aria-label="Who receives your data" className="bg-surface-900 border border-surface-800 rounded-xl p-5 overflow-x-auto focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring">
             <Table disableWrapper aria-labelledby="privacy-data-recipients-heading" className="w-full text-left text-sm">
               <thead>
                 <tr className="border-b border-surface-800">
-                  <TableHead className="h-auto px-0 pb-2 text-surface-200 font-mono font-bold">Recipient</TableHead>
-                  <TableHead className="h-auto px-0 pb-2 text-surface-200 font-mono font-bold">What is shared</TableHead>
+                  <TableHead className="h-auto px-0 pb-2 pr-4 text-surface-200 font-mono font-bold">Recipient</TableHead>
+                  <TableHead className="h-auto px-0 pb-2 pr-4 text-surface-200 font-mono font-bold">What is shared</TableHead>
                   <TableHead className="h-auto px-0 pb-2 text-surface-200 font-mono font-bold">Purpose</TableHead>
                 </tr>
               </thead>
               <tbody className="divide-y divide-surface-800">
                 <tr>
-                  <td className="py-3 text-surface-200 font-mono">City of Cape Town open data</td>
-                  <td className="py-3 text-surface-300">Nothing from you</td>
+                  <td className="py-3 pr-4 text-surface-200 font-mono">City of Cape Town open data</td>
+                  <td className="py-3 pr-4 text-surface-300">Nothing from you</td>
                   <td className="py-3 text-surface-300">Read-only municipal layers (parcels, zoning, valuation) served to all users.</td>
                 </tr>
                 <tr>
-                  <td className="py-3 text-surface-200 font-mono">Azure Blob Storage</td>
-                  <td className="py-3 text-surface-300">Only datasets you choose to upload</td>
+                  <td className="py-3 pr-4 text-surface-200 font-mono">Azure Blob Storage</td>
+                  <td className="py-3 pr-4 text-surface-300">Only datasets you choose to upload</td>
                   <td className="py-3 text-surface-300">Private storage under <code className="font-mono text-surface-200">users/{'uid'}/</code>; accessed via short-lived SAS tokens.</td>
                 </tr>
                 <tr>
-                  <td className="py-3 text-surface-200 font-mono">Google Analytics (GA4)</td>
-                  <td className="py-3 text-surface-300">Nothing unless you consent</td>
-                  <td className="py-3 text-surface-300">Consent is denied by default; no beacon fires until you grant it in settings.</td>
+                  <td className="py-3 pr-4 text-surface-200 font-mono">Google Analytics (GA4)</td>
+                  <td className="py-3 pr-4 text-surface-300">Nothing unless you consent</td>
+                  <td className="py-3 text-surface-300">Consent is denied by default; the analytics script is not loaded until you opt in below or in settings.</td>
                 </tr>
                 <tr>
-                  <td className="py-3 text-surface-200 font-mono">Other third parties</td>
-                  <td className="py-3 text-surface-300">None</td>
-                  <td className="py-3 text-surface-300">We do not sell, rent, or share your personal data with advertisers or data brokers.</td>
+                  <td className="py-3 pr-4 text-surface-200 font-mono">Sentry</td>
+                  <td className="py-3 pr-4 text-surface-300">Runtime error reports, stack traces, and performance traces</td>
+                  <td className="py-3 text-surface-300">Application reliability monitoring and crash diagnostics.</td>
+                </tr>
+                <tr>
+                  <td className="py-3 pr-4 text-surface-200 font-mono">Google Maps &amp; Solar APIs</td>
+                  <td className="py-3 pr-4 text-surface-300">Requested map coordinates, place queries, and rooftop locations</td>
+                  <td className="py-3 text-surface-300">Interactive mapping, place geocoding, and rooftop solar potential estimates.</td>
+                </tr>
+                <tr>
+                  <td className="py-3 pr-4 text-surface-200 font-mono">Open-Meteo</td>
+                  <td className="py-3 pr-4 text-surface-300">Selected site coordinates (latitude and longitude)</td>
+                  <td className="py-3 text-surface-300">Local weather forecasts and solar irradiance lookups for property analysis.</td>
+                </tr>
+                <tr>
+                  <td className="py-3 pr-4 text-surface-200 font-mono">OpenCage</td>
+                  <td className="py-3 pr-4 text-surface-300">Address strings or map coordinates entered for search</td>
+                  <td className="py-3 text-surface-300">Forward and reverse geocoding for property and address lookups.</td>
+                </tr>
+                <tr>
+                  <td className="py-3 pr-4 text-surface-200 font-mono">OpenAQ</td>
+                  <td className="py-3 pr-4 text-surface-300">Selected site coordinates and search radius</td>
+                  <td className="py-3 text-surface-300">Ambient air quality readings near an inspected parcel.</td>
+                </tr>
+                <tr>
+                  <td className="py-3 pr-4 text-surface-200 font-mono">OpenStreetMap / Nominatim</td>
+                  <td className="py-3 pr-4 text-surface-300">Address search strings and map coordinates</td>
+                  <td className="py-3 text-surface-300">Open geocoding fallback and public place-name resolution.</td>
+                </tr>
+                <tr>
+                  <td className="py-3 pr-4 text-surface-200 font-mono">Element84 STAC</td>
+                  <td className="py-3 pr-4 text-surface-300">Parcel bounding boxes and date ranges</td>
+                  <td className="py-3 text-surface-300">Sentinel-2 satellite imagery queries for vegetation (NDVI) analysis.</td>
+                </tr>
+                <tr>
+                  <td className="py-3 pr-4 text-surface-200 font-mono">Carto &amp; OpenFreeMap</td>
+                  <td className="py-3 pr-4 text-surface-300">Standard browser tile requests (map viewport tile coordinates and IP)</td>
+                  <td className="py-3 text-surface-300">Base map vector and raster map tiles rendered in the map canvas.</td>
                 </tr>
               </tbody>
             </Table>
           </div>
+          <p className="text-xs text-surface-300">
+            We do not sell, rent, or trade your personal data to advertisers or data brokers.
+          </p>
         </section>
 
         {/* POPIA */}
         <section className="space-y-4">
           <h2 className="text-xl font-bold text-surface-50">POPIA, Section 18 Transparency &amp; Section 72 Cross-Border Transfers</h2>
           <p className="text-sm text-surface-300 leading-relaxed">
-            CapeWise operates under the South African Protection of Personal Information Act, 2013 (POPIA). Analytics and marketing cookies are denied by default. No personal information is processed for automated profiling without your explicit consent, and you may withdraw consent at any time in settings. Formal Information Officer registration with the Information Regulator (South Africa) is tracked as part of pre-launch compliance prior to general commercial release.
+            CapeWise operates under the South African Protection of Personal Information Act, 2013 (POPIA). Analytics and marketing cookies are denied by default. No personal information is processed for automated profiling without your explicit consent, and you may grant or withdraw consent at any time below or in settings. Formal Information Officer registration with the Information Regulator (South Africa) is tracked as part of pre-launch compliance prior to general commercial release.
           </p>
+
+          {/* Analytics consent preference */}
+          <div className="bg-surface-900 border border-surface-800 rounded-xl p-5 flex items-center justify-between gap-4">
+            <div className="space-y-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <Label
+                  htmlFor="privacy-analytics-consent"
+                  className="inline-flex min-h-11 items-center cursor-pointer text-sm font-semibold text-surface-100"
+                >
+                  Product Analytics (Google Analytics 4)
+                </Label>
+                <Badge
+                  variant={analyticsConsent === 'granted' ? 'success' : 'secondary'}
+                  className="font-mono text-[11px]"
+                >
+                  {analyticsConsent === 'granted' ? 'Enabled' : 'Denied by default'}
+                </Badge>
+              </div>
+              <p id="privacy-analytics-consent-desc" className="text-xs text-surface-300 leading-relaxed">
+                {analyticsConsent === 'granted'
+                  ? 'Product analytics consent is granted in this browser. Toggle off at any time to stop further analytics events.'
+                  : 'Consent is off. The Google Analytics script is not loaded and no analytics beacons are sent until you enable this switch.'}
+              </p>
+            </div>
+            <Switch
+              id="privacy-analytics-consent"
+              checked={analyticsConsent === 'granted'}
+              onCheckedChange={handleAnalyticsConsentChange}
+              aria-describedby="privacy-analytics-consent-desc"
+              className="focus-visible:ring-offset-surface-900"
+            />
+          </div>
 
           {/* eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- WCAG 2.2 SC 2.1.1 scrollable-region-focusable requires keyboard focus on overflow-x-auto table containers */}
           <div tabIndex={0} role="region" aria-label="POPIA Section 72 Cross-Border Processing Register" className="bg-surface-900 border border-surface-800 rounded-xl p-5 overflow-x-auto focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring">
@@ -284,7 +376,55 @@ export const PrivacyPage: React.FC = () => {
                   <td className="py-2.5 pr-3 text-surface-200 font-mono">Google Analytics (GA4)</td>
                   <td className="py-2.5 pr-3 text-surface-300">Google Cloud (opt-in only)</td>
                   <td className="py-2.5 pr-3 text-surface-300">Aggregated telemetry only after explicit consent</td>
-                  <td className="py-2.5 text-surface-300">Denied by default under POPIA consent controls</td>
+                  <td className="py-2.5 text-surface-300">Denied by default; script load deferred until POPIA opt-in</td>
+                </tr>
+                <tr>
+                  <td className="py-2.5 pr-3 text-surface-200 font-mono">Sentry</td>
+                  <td className="py-2.5 pr-3 text-surface-300">US / EU cloud ingest (Sentry)</td>
+                  <td className="py-2.5 pr-3 text-surface-300">Error stack traces, runtime telemetry &amp; scrubbed event payloads</td>
+                  <td className="py-2.5 text-surface-300">Sentry DPA / SCCs, TLS encryption &amp; client/server payload scrubbing</td>
+                </tr>
+                <tr>
+                  <td className="py-2.5 pr-3 text-surface-200 font-mono">Google Maps &amp; Solar APIs</td>
+                  <td className="py-2.5 pr-3 text-surface-300">Google Cloud global endpoints</td>
+                  <td className="py-2.5 pr-3 text-surface-300">Map viewport coordinates, place lookups &amp; rooftop solar requests</td>
+                  <td className="py-2.5 text-surface-300">Google Maps Platform terms, TLS encryption &amp; scoped API keys</td>
+                </tr>
+                <tr>
+                  <td className="py-2.5 pr-3 text-surface-200 font-mono">Open-Meteo</td>
+                  <td className="py-2.5 pr-3 text-surface-300">European Union (Germany)</td>
+                  <td className="py-2.5 pr-3 text-surface-300">Non-personal site coordinates for weather &amp; solar irradiance</td>
+                  <td className="py-2.5 text-surface-300">EU GDPR adequacy; no account identifiers transmitted</td>
+                </tr>
+                <tr>
+                  <td className="py-2.5 pr-3 text-surface-200 font-mono">OpenCage</td>
+                  <td className="py-2.5 pr-3 text-surface-300">European Union (Germany)</td>
+                  <td className="py-2.5 pr-3 text-surface-300">Address search queries &amp; map coordinates for geocoding</td>
+                  <td className="py-2.5 text-surface-300">EU GDPR adequacy &amp; TLS encryption; no user profile data sent</td>
+                </tr>
+                <tr>
+                  <td className="py-2.5 pr-3 text-surface-200 font-mono">OpenAQ</td>
+                  <td className="py-2.5 pr-3 text-surface-300">United States (AWS)</td>
+                  <td className="py-2.5 pr-3 text-surface-300">Non-personal parcel coordinates &amp; search radius</td>
+                  <td className="py-2.5 text-surface-300">Public environmental API over TLS; no personal identifiers sent</td>
+                </tr>
+                <tr>
+                  <td className="py-2.5 pr-3 text-surface-200 font-mono">OpenStreetMap / Nominatim</td>
+                  <td className="py-2.5 pr-3 text-surface-300">European Union / UK (OSMF)</td>
+                  <td className="py-2.5 pr-3 text-surface-300">Address lookup strings &amp; coordinates for geocoding fallback</td>
+                  <td className="py-2.5 text-surface-300">EU/UK adequacy &amp; TLS encryption; no account identifiers sent</td>
+                </tr>
+                <tr>
+                  <td className="py-2.5 pr-3 text-surface-200 font-mono">Element84 STAC</td>
+                  <td className="py-2.5 pr-3 text-surface-300">United States (AWS us-west-2)</td>
+                  <td className="py-2.5 pr-3 text-surface-300">Spatial bounding boxes &amp; dates for Sentinel-2 imagery metadata</td>
+                  <td className="py-2.5 text-surface-300">Public Earth-observation catalog over TLS; no personal data sent</td>
+                </tr>
+                <tr>
+                  <td className="py-2.5 pr-3 text-surface-200 font-mono">Carto &amp; OpenFreeMap</td>
+                  <td className="py-2.5 pr-3 text-surface-300">Global CDN edge nodes</td>
+                  <td className="py-2.5 pr-3 text-surface-300">Standard HTTPS tile requests (tile coordinates &amp; client IP)</td>
+                  <td className="py-2.5 text-surface-300">TLS-encrypted static tile delivery; no CapeWise account data sent</td>
                 </tr>
               </tbody>
             </Table>
