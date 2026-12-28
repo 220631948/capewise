@@ -25,7 +25,7 @@
  *
  * DEPENDENCIES:
  *   - node:crypto (createHmac, randomBytes)
- *   - express (Request, Response, RequestHandler)
+ *   - express (NextFunction, Request, Response, RequestHandler)
  *   - ../../types/analytics (ParcelSaltResponse, QuarterId)
  *
  * DATA FLOW:
@@ -43,7 +43,7 @@
  */
 
 import { createHmac, randomBytes } from 'node:crypto';
-import type { Request, Response, RequestHandler } from 'express';
+import type { NextFunction, Request, Response, RequestHandler } from 'express';
 import type { ParcelSaltResponse, QuarterId } from '../../types/analytics';
 
 const MAX_CACHE_SECONDS = 3600;
@@ -107,7 +107,7 @@ export function createParcelSaltHandler(
   const getSecret = options.getSecret ?? resolveDefaultSecret;
   const getNow = options.now ?? (() => new Date());
 
-  return (_req: Request, res: Response) => {
+  return (_req: Request, res: Response, _next: NextFunction) => {
     const current = getNow();
     const window = computeQuarterWindow(current);
     const secret = getSecret().trim() || EPHEMERAL_FALLBACK_SECRET;
