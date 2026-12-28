@@ -22,7 +22,7 @@
  * ============================================================
  */
 
-import React, { useState, useEffect, useContext, useId } from 'react';
+import React, { useState, useEffect, useContext, useId, useRef, useCallback } from 'react';
 import { useSearchParams } from 'react-router';
 import {
   Compass,
@@ -53,7 +53,11 @@ import {
   listStatutoryDossiers,
   saveStatutoryDossier,
 } from '@/services/statutoryDossierClient';
-import type { StatutoryDossierRecord, StatutoryParcelSource } from '@/types/statutoryDossier';
+import type {
+  StatutoryDossierRecord,
+  StatutoryDossierSummary,
+  StatutoryParcelSource,
+} from '@/types/statutoryDossier';
 import { downloadPdfBytes } from '@/utils/blobDownload';
 
 export interface WizardState {
@@ -159,7 +163,8 @@ export const RezoningWizard: React.FC = () => {
   );
   const [savedDossierId, setSavedDossierId] = useState<string | null>(urlDossierId || null);
   const [savedVersion, setSavedVersion] = useState<number>(1);
-  const [savedDrafts, setSavedDrafts] = useState<StatutoryDossierRecord<WizardState>[]>([]);
+  const [savedDrafts, setSavedDrafts] = useState<StatutoryDossierSummary[]>([]);
+  const resumeRequestIdRef = useRef<number>(0);
   const [currentStep, setCurrentStep] = useState<number>(1);
   const [loading, setLoading] = useState<boolean>(false);
   const [isPersisting, setIsPersisting] = useState<boolean>(false);
@@ -230,6 +235,28 @@ export const RezoningWizard: React.FC = () => {
     },
   });
 
+  // Cancel any in-flight draft hydration when unmounting
+  useEffect(() => {
+    return () => {
+      resumeRequestIdRef.current += 1;
+    };
+  }, []);
+
+  const applyHydratedDossier = useCallback((record: StatutoryDossierRecord<WizardState>) => {
+    setSelectedProjectId(record.projectId);
+    setSavedDossierId(record.id);
+    setSavedVersion(record.version);
+    if (record.payload) {
+      setState((prev) => ({
+        ...prev,
+        ...record.payload,
+        parcelId: record.payload.parcelId || record.parcelId,
+        erfNumber: record.payload.erfNumber || record.erfNumber,
+        parcelProvenance: record.provenance?.parcelSource ?? prev.parcelProvenance,
+      }));
+    }
+  }, []);
+
   // Load saved rezoning drafts for the selected project
   useEffect(() => {
     if (!selectedProjectId) return;
@@ -238,7 +265,7 @@ export const RezoningWizard: React.FC = () => {
       try {
         const list = await listStatutoryDossiers(selectedProjectId, { dossierType: 'rezoning' });
         if (!cancelled) {
-          setSavedDrafts(list as unknown as StatutoryDossierRecord<WizardState>[]);
+          setSavedDrafts(list);
         }
       } catch {
         if (!cancelled) setSavedDrafts([]);
@@ -257,18 +284,7 @@ export const RezoningWizard: React.FC = () => {
       try {
         const record = await getStatutoryDossier<WizardState>(urlProjectId, urlDossierId);
         if (cancelled) return;
-        setSelectedProjectId(record.projectId);
-        setSavedDossierId(record.id);
-        setSavedVersion(record.version);
-        if (record.payload) {
-          setState((prev) => ({
-            ...prev,
-            ...record.payload,
-            parcelId: record.payload.parcelId || record.parcelId,
-            erfNumber: record.payload.erfNumber || record.erfNumber,
-            parcelProvenance: record.provenance?.parcelSource ?? prev.parcelProvenance,
-          }));
-        }
+        applyHydratedDossier(record);
       } catch (err: unknown) {
         if (cancelled) return;
         const msg = err instanceof Error ? err.message : 'Unable to hydrate saved rezoning dossier.';
@@ -278,7 +294,7 @@ export const RezoningWizard: React.FC = () => {
     return () => {
       cancelled = true;
     };
-  }, [urlProjectId, urlDossierId]);
+  }, [urlProjectId, urlDossierId, applyHydratedDossier]);
 
   const currentBulk = calculateStatutoryBulk({
     parcelAreaM2: Math.max(state.extentM2, 10),
@@ -295,25 +311,25 @@ export const RezoningWizard: React.FC = () => {
     await resolveErf(state.erfNumber.trim());
   };
 
-  const handleResumeDraft = (dossierId: string) => {
+  const handleResumeDraft = async (dossierId: string) => {
+    const requestId = ++resumeRequestIdRef.current;
+    if (!dossierId) return;
     const match = savedDrafts.find((d) => d.id === dossierId);
     if (!match) return;
-    setSavedDossierId(match.id);
-    setSavedVersion(match.version);
     setPersistenceError(null);
-    if (match.payload) {
-      setState((prev) => ({
-        ...prev,
-        ...match.payload,
-        parcelId: match.payload.parcelId || match.parcelId,
-        erfNumber: match.payload.erfNumber || match.erfNumber,
-        parcelProvenance: match.provenance?.parcelSource ?? prev.parcelProvenance,
-      }));
+    try {
+      const record = await getStatutoryDossier<WizardState>(selectedProjectId, dossierId);
+      if (resumeRequestIdRef.current !== requestId) return;
+      applyHydratedDossier(record);
+      toast({
+        title: 'Rezoning Draft Restored',
+        description: `Loaded "${record.title}" (v${record.version}).`,
+      });
+    } catch (err: unknown) {
+      if (resumeRequestIdRef.current !== requestId) return;
+      const msg = err instanceof Error ? err.message : 'Unable to hydrate saved rezoning dossier.';
+      setPersistenceError(msg);
     }
-    toast({
-      title: 'Rezoning Draft Restored',
-      description: `Loaded "${match.title}" (v${match.version}).`,
-    });
   };
 
   const persistWizardState = async (): Promise<StatutoryDossierRecord<WizardState>> => {
@@ -335,7 +351,8 @@ export const RezoningWizard: React.FC = () => {
     });
     setSavedDossierId(saved.id);
     setSavedVersion(saved.version);
-    setSavedDrafts((prev) => [saved, ...prev.filter((d) => d.id !== saved.id)]);
+    const { payload: _omittedPayload, ...savedSummary } = saved;
+    setSavedDrafts((prev) => [savedSummary, ...prev.filter((d) => d.id !== saved.id)]);
     return saved;
   };
 
@@ -534,6 +551,7 @@ Ground every point in actual DMS 2015 and MPBL Section 99 criteria. Include expl
               id={projectSelectId}
               value={selectedProjectId}
               onChange={(e) => {
+                resumeRequestIdRef.current += 1;
                 setSelectedProjectId(e.target.value);
                 setSavedDossierId(null);
               }}
@@ -558,7 +576,9 @@ Ground every point in actual DMS 2015 and MPBL Section 99 criteria. Include expl
               <select
                 id={savedDraftSelectId}
                 value={savedDossierId || ''}
-                onChange={(e) => handleResumeDraft(e.target.value)}
+                onChange={(e) => {
+                  void handleResumeDraft(e.target.value);
+                }}
                 className="rounded-lg border border-border-control bg-elevated px-2.5 py-2 text-xs text-fg-primary min-h-[44px]"
               >
                 <option value="">Resume Saved Draft ({savedDrafts.length})</option>

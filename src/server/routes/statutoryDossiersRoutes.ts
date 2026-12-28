@@ -29,6 +29,7 @@ import { sendSafeError } from '../http/sendSafeError.ts';
 import type {
   StatutoryDossierProvenance,
   StatutoryDossierRecord,
+  StatutoryDossierSummary,
   StatutoryDossierType,
   StatutoryHeritageSource,
   StatutoryParcelSource,
@@ -45,6 +46,31 @@ const COLLECTION_NAME = 'statutory_dossiers';
 const PROJECTS_COLLECTION = 'saved_projects';
 const ID_RE = /^[A-Za-z0-9][A-Za-z0-9\-_:.]{0,127}$/;
 const MAX_PAYLOAD_BYTES = 100_000;
+const DEFAULT_LIST_LIMIT = 50;
+const MAX_LIST_LIMIT = 100;
+
+const LIST_PROJECTION_FIELDS = [
+  'id',
+  'projectId',
+  'ownerUid',
+  'tenantId',
+  'dossierType',
+  'erfNumber',
+  'parcelId',
+  'suburb',
+  'title',
+  'version',
+  'provenance',
+  'createdAt',
+  'updatedAt',
+] as const;
+
+function parseListLimit(raw: unknown): number {
+  if (typeof raw !== 'string' && typeof raw !== 'number') return DEFAULT_LIST_LIMIT;
+  const parsed = Number.parseInt(String(raw).trim(), 10);
+  if (!Number.isFinite(parsed) || Number.isNaN(parsed)) return DEFAULT_LIST_LIMIT;
+  return Math.min(MAX_LIST_LIMIT, Math.max(1, parsed));
+}
 
 const VALID_DOSSIER_TYPES = new Set<StatutoryDossierType>([
   'rezoning',
@@ -193,20 +219,32 @@ export function createListStatutoryDossiersHandler(
         });
       }
 
-      const snap = await db.collection(COLLECTION_NAME).where('projectId', '==', projectId).get();
       const filterErf = typeof req.query.erfNumber === 'string' ? req.query.erfNumber.trim() : '';
       const filterType = typeof req.query.dossierType === 'string' ? req.query.dossierType.trim() : '';
+      const limit = parseListLimit(req.query.limit);
 
-      const dossiers: StatutoryDossierRecord[] = [];
-      for (const doc of snap.docs) {
-        const data = doc.data() as StatutoryDossierRecord;
-        if (!canAccessRecord(data, uid, tenantId, isSuperAdmin)) continue;
-        if (filterErf && data.erfNumber !== filterErf) continue;
-        if (filterType && data.dossierType !== filterType) continue;
-        dossiers.push({ ...data, id: data.id || doc.id });
+      let query = db.collection(COLLECTION_NAME).where('projectId', '==', projectId);
+      if (filterType) {
+        query = query.where('dossierType', '==', filterType);
+      }
+      if (filterErf) {
+        query = query.where('erfNumber', '==', filterErf);
       }
 
-      dossiers.sort((a, b) => String(b.updatedAt || '').localeCompare(String(a.updatedAt || '')));
+      const snap = await query
+        .orderBy('updatedAt', 'desc')
+        .limit(limit)
+        .select(...LIST_PROJECTION_FIELDS)
+        .get();
+
+      const dossiers: StatutoryDossierSummary[] = [];
+      for (const doc of snap.docs) {
+        const data = doc.data() as Partial<StatutoryDossierRecord>;
+        if (!canAccessRecord(data, uid, tenantId, isSuperAdmin)) continue;
+        const { payload: _omittedPayload, ...metadata } = data;
+        dossiers.push({ ...(metadata as StatutoryDossierSummary), id: metadata.id || doc.id });
+      }
+
       return res.status(200).json({ success: true, dossiers });
     } catch (err: unknown) {
       console.error('[API] Listing statutory dossiers failed:', err);

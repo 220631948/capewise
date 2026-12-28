@@ -29,6 +29,7 @@ import {
 import type {
   SaveStatutoryDossierInput,
   StatutoryDossierRecord,
+  StatutoryDossierSummary,
   StatutoryDossierType,
 } from '@/types/statutoryDossier';
 
@@ -65,9 +66,9 @@ async function parseErrorMessage(res: Response, fallback: string): Promise<strin
 
 export async function listStatutoryDossiers(
   projectId: string,
-  filters: { erfNumber?: string; dossierType?: StatutoryDossierType } = {},
+  filters: { erfNumber?: string; dossierType?: StatutoryDossierType; limit?: number } = {},
   deps: StatutoryClientDeps = {}
-): Promise<StatutoryDossierRecord[]> {
+): Promise<StatutoryDossierSummary[]> {
   const fetchImpl = deps.fetchImpl ?? fetch;
   const getToken = deps.getToken ?? defaultGetToken;
   const token = await getToken();
@@ -78,6 +79,9 @@ export async function listStatutoryDossiers(
   const params = new URLSearchParams();
   if (filters.erfNumber) params.set('erfNumber', filters.erfNumber);
   if (filters.dossierType) params.set('dossierType', filters.dossierType);
+  if (filters.limit !== undefined && Number.isFinite(filters.limit)) {
+    params.set('limit', String(Math.trunc(filters.limit)));
+  }
   const qs = params.toString() ? `?${params.toString()}` : '';
 
   const res = await fetchImpl(
@@ -95,7 +99,7 @@ export async function listStatutoryDossiers(
     throw new Error(await parseErrorMessage(res, 'Failed to load statutory dossiers'));
   }
 
-  const body = (await res.json()) as { dossiers?: StatutoryDossierRecord[] };
+  const body = (await res.json()) as { dossiers?: StatutoryDossierSummary[] };
   return Array.isArray(body.dossiers) ? body.dossiers : [];
 }
 

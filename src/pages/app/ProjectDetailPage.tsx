@@ -111,7 +111,7 @@ import {
   extractAdoptableDossierParcels,
   resolveBookmarkNavigation,
 } from '@/lib/projectVerification';
-import type { StatutoryDossierRecord } from '@/types/statutoryDossier';
+import type { StatutoryDossierSummary } from '@/types/statutoryDossier';
 
 export interface ProjectDetailPageProps {
   useProjectsHook?: typeof useProjects;
@@ -162,7 +162,7 @@ export const ProjectDetailPage: React.FC<ProjectDetailPageProps> = ({
   useAppTitleOverride(project?.title?.trim() || null);
   const [isDeleteOpen, setIsDeleteOpen] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
-  const [statutoryDossiers, setStatutoryDossiers] = useState<StatutoryDossierRecord[]>([]);
+  const [statutoryDossiers, setStatutoryDossiers] = useState<StatutoryDossierSummary[]>([]);
   const [isLoadingDossiers, setIsLoadingDossiers] = useState(false);
   const [dossiersError, setDossiersError] = useState<string | null>(null);
   const bookmarkIds = useActionLabelIds('project-bookmark');

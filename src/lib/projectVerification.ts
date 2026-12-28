@@ -29,10 +29,10 @@
  *   - @/hooks/useBookmarks (Bookmark)
  *   - @/hooks/useProjects (LinkedProjectParcel, SavedProject)
  *   - @/hooks/useProjectEvidence (ProjectEvidence)
- *   - @/types/statutoryDossier (StatutoryDossierRecord, StatutoryParcelSource)
+ *   - @/types/statutoryDossier (StatutoryDossierSummary, StatutoryParcelSource)
  *
  * DATA FLOW:
- *   Input:  SavedProject, StatutoryDossierRecord[], ProjectEvidence[], Bookmark
+ *   Input:  SavedProject, StatutoryDossierSummary[], ProjectEvidence[], Bookmark
  *   Output: Typed navigation targets, findings summary, preflight checklist
  *
  * CHANGE NOTES:
@@ -50,7 +50,7 @@ import {
   type MapNavigationState,
 } from '@/lib/mapNavigationState';
 import type {
-  StatutoryDossierRecord,
+  StatutoryDossierSummary,
   StatutoryHeritageSource,
   StatutoryParcelSource,
 } from '@/types/statutoryDossier';
@@ -71,7 +71,7 @@ export interface AdoptableDossierParcel {
 export interface DeterministicSpatialFinding {
   id: string;
   title: string;
-  dossierType: StatutoryDossierRecord['dossierType'];
+  dossierType: StatutoryDossierSummary['dossierType'];
   version: number;
   erfNumber: string;
   parcelId: string;
@@ -112,7 +112,7 @@ export interface ProjectPreflightEvaluation {
 /**
  * Builds the canonical reopen URL for a persisted statutory dossier.
  */
-export function buildStatutoryDossierReopenUrl(dossier: StatutoryDossierRecord): string {
+export function buildStatutoryDossierReopenUrl(dossier: StatutoryDossierSummary): string {
   const targetRoute =
     dossier.dossierType === 'rezoning'
       ? '/app/planning/wizard'
@@ -159,7 +159,7 @@ export function resolveBookmarkNavigation(bookmark: Pick<Bookmark, 'type' | 'fea
  * can promote a dossier parcel to the project's `linkedParcel` in one click.
  */
 export function extractAdoptableDossierParcels(
-  dossiers: StatutoryDossierRecord[]
+  dossiers: StatutoryDossierSummary[]
 ): AdoptableDossierParcel[] {
   const seen = new Set<string>();
   const results: AdoptableDossierParcel[] = [];
@@ -191,7 +191,7 @@ export function extractAdoptableDossierParcels(
  */
 export function buildSpatialFindingsSummary(
   linkedParcel: LinkedProjectParcel | null | undefined,
-  dossiers: StatutoryDossierRecord[]
+  dossiers: StatutoryDossierSummary[]
 ): SpatialFindingsSummary {
   const findings: DeterministicSpatialFinding[] = dossiers.map((dossier) => {
     const parcelSource: StatutoryParcelSource = dossier.provenance?.parcelSource ?? 'live-cadastre';
@@ -232,7 +232,7 @@ export function buildSpatialFindingsSummary(
  */
 export function evaluateProjectPreflight(
   project: Pick<SavedProject, 'linkedParcel'>,
-  dossiers: StatutoryDossierRecord[],
+  dossiers: StatutoryDossierSummary[],
   evidence: ProjectEvidence[]
 ): ProjectPreflightEvaluation {
   const linkedParcel = project.linkedParcel ?? null;

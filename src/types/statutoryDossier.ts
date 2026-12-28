@@ -9,6 +9,7 @@
  * RESPONSIBILITIES:
  *   - Define StatutoryDossierType union and verified provenance enums.
  *   - Define StatutoryDossierRecord persisted in Firestore `statutory_dossiers`.
+ *   - Define StatutoryDossierSummary metadata-only projection for list responses.
  *   - Define SaveStatutoryDossierInput request contract shared by Express
  *     routes and the frontend client.
  *
@@ -47,6 +48,8 @@ export interface StatutoryDossierRecord<TPayload = Record<string, unknown>> {
   createdAt: string;
   updatedAt: string;
 }
+
+export type StatutoryDossierSummary = Omit<StatutoryDossierRecord, 'payload'>;
 
 export interface SaveStatutoryDossierInput<TPayload = Record<string, unknown>> {
   dossierId: string | null;

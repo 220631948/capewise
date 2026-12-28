@@ -21,15 +21,25 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import type { Request, Response as ExpressResponse } from 'express';
+import type { App } from 'firebase-admin/app';
 import {
   createListStatutoryDossiersHandler,
   createGetStatutoryDossierHandler,
   createSaveStatutoryDossierHandler,
 } from './statutoryDossiersRoutes.ts';
-import { saveStatutoryDossier } from '../../services/statutoryDossierClient.ts';
+import { listStatutoryDossiers, saveStatutoryDossier } from '../../services/statutoryDossierClient.ts';
+
+interface MockQueryState {
+  filters: Array<{ field: string; op: string; value: unknown }>;
+  orderByField: string | null;
+  orderByDirection: 'asc' | 'desc';
+  limitCount: number | null;
+  selectFields: string[] | null;
+}
 
 class MockFirestoreDb {
   private collections = new Map<string, Map<string, Record<string, unknown>>>();
+  public lastQuery: MockQueryState | null = null;
 
   public seed(collectionName: string, docId: string, data: Record<string, unknown>) {
     if (!this.collections.has(collectionName)) {
@@ -38,11 +48,95 @@ class MockFirestoreDb {
     this.collections.get(collectionName)!.set(docId, { ...data });
   }
 
+  private buildQuery(store: Map<string, Record<string, unknown>>, state: MockQueryState) {
+    const query = {
+      where: (field: string, op: string, value: unknown) =>
+        this.buildQuery(store, {
+          ...state,
+          filters: [...state.filters, { field, op, value }],
+        }),
+      orderBy: (field: string, direction: 'asc' | 'desc' = 'asc') =>
+        this.buildQuery(store, {
+          ...state,
+          orderByField: field,
+          orderByDirection: direction,
+        }),
+      limit: (count: number) =>
+        this.buildQuery(store, {
+          ...state,
+          limitCount: count,
+        }),
+      select: (...fields: string[]) =>
+        this.buildQuery(store, {
+          ...state,
+          selectFields: fields,
+        }),
+      get: async () => {
+        this.lastQuery = {
+          filters: [...state.filters],
+          orderByField: state.orderByField,
+          orderByDirection: state.orderByDirection,
+          limitCount: state.limitCount,
+          selectFields: state.selectFields ? [...state.selectFields] : null,
+        };
+
+        let entries: Array<[string, Record<string, unknown>]> = [];
+        for (const [id, data] of store.entries()) {
+          const matches = state.filters.every((f) => f.op === '==' && data[f.field] === f.value);
+          if (matches) {
+            entries.push([id, data]);
+          }
+        }
+
+        if (state.orderByField) {
+          const field = state.orderByField;
+          const dir = state.orderByDirection === 'desc' ? -1 : 1;
+          entries.sort(([, a], [, b]) => {
+            const aVal = a[field];
+            const bVal = b[field];
+            if (typeof aVal === 'number' && typeof bVal === 'number') {
+              return (aVal - bVal) * dir;
+            }
+            return String(aVal ?? '').localeCompare(String(bVal ?? '')) * dir;
+          });
+        }
+
+        if (typeof state.limitCount === 'number') {
+          entries = entries.slice(0, state.limitCount);
+        }
+
+        const docs = entries.map(([id, data]) => {
+          const projected: Record<string, unknown> = state.selectFields
+            ? Object.fromEntries(
+                state.selectFields
+                  .filter((field) => Object.prototype.hasOwnProperty.call(data, field))
+                  .map((field) => [field, structuredClone(data[field])])
+              )
+            : { ...data };
+          return {
+            id,
+            data: () => ({ ...projected }),
+          };
+        });
+
+        return { docs };
+      },
+    };
+    return query;
+  }
+
   public collection(name: string) {
     if (!this.collections.has(name)) {
       this.collections.set(name, new Map());
     }
     const store = this.collections.get(name)!;
+    const baseQuery = this.buildQuery(store, {
+      filters: [],
+      orderByField: null,
+      orderByDirection: 'asc',
+      limitCount: null,
+      selectFields: null,
+    });
     return {
       doc: (id: string) => ({
         get: async () => ({
@@ -64,17 +158,11 @@ class MockFirestoreDb {
           store.set(id, structuredClone(data));
         },
       }),
-      where: (field: string, op: string, value: unknown) => ({
-        get: async () => {
-          const docs: Array<{ id: string; data: () => Record<string, unknown> }> = [];
-          for (const [id, data] of store.entries()) {
-            if (op === '==' && data[field] === value) {
-              docs.push({ id, data: () => ({ ...data }) });
-            }
-          }
-          return { docs };
-        },
-      }),
+      where: baseQuery.where,
+      orderBy: baseQuery.orderBy,
+      limit: baseQuery.limit,
+      select: baseQuery.select,
+      get: baseQuery.get,
     };
   }
 }
@@ -440,5 +528,206 @@ describe('statutoryDossiersRoutes auth isolation & persistence', () => {
         ),
       /Database unavailable/
     );
+  });
+
+  it('projects metadata-only fields on list, pushes filters/order/limit to Firestore, and preserves payload on detail', async () => {
+    const db = new MockFirestoreDb();
+    db.seed('saved_projects', 'proj-alpha', { ownerUid: 'user-a', tenantId: 'tenant-a' });
+
+    const largeBlob = 'x'.repeat(20_000);
+    const seedDossier = (
+      id: string,
+      dossierType: 'rezoning' | 'heritage' | 'valuation_appeal',
+      erfNumber: string,
+      updatedAt: string
+    ) => {
+      db.seed('statutory_dossiers', id, {
+        id,
+        projectId: 'proj-alpha',
+        ownerUid: 'user-a',
+        tenantId: 'tenant-a',
+        dossierType,
+        erfNumber,
+        parcelId: `cct-${erfNumber}`,
+        suburb: 'Claremont',
+        title: `${dossierType} — Erf ${erfNumber}`,
+        version: 2,
+        provenance: {
+          parcelSource: 'live-cadastre',
+          heritageSource: null,
+          datasetId: 'cct-property-featureserver',
+          retrievedAt: updatedAt,
+        },
+        payload: { draftNotes: largeBlob, erfNumber },
+        createdAt: '2026-12-20T08:00:00.000Z',
+        updatedAt,
+      });
+    };
+
+    // Seed intentionally out of chronological order
+    seedDossier('sd-1', 'rezoning', '1423', '2026-12-21T10:00:00.000Z');
+    seedDossier('sd-2', 'heritage', '1423', '2026-12-24T10:00:00.000Z');
+    seedDossier('sd-3', 'rezoning', '2415', '2026-12-25T10:00:00.000Z');
+    seedDossier('sd-4', 'rezoning', '1423', '2026-12-23T10:00:00.000Z');
+    seedDossier('sd-5', 'valuation_appeal', '2415', '2026-12-22T10:00:00.000Z');
+
+    const deps = { getDb: () => db, getAdminApp: () => ({} as unknown as App) };
+    const listHandler = createListStatutoryDossiersHandler(deps);
+    const getHandler = createGetStatutoryDossierHandler(deps);
+
+    // 1. Default list: metadata-only, descending updatedAt, default limit 50
+    const defaultRes = makeMockRes();
+    await listHandler(
+      makeAuthedReq({
+        uid: 'user-a',
+        tenantId: 'tenant-a',
+        params: { projectId: 'proj-alpha' },
+      }),
+      defaultRes.res,
+      () => {}
+    );
+    assert.strictEqual(defaultRes.getStatus(), 200);
+    const allSummaries = defaultRes.getBody().dossiers as Array<Record<string, unknown>>;
+    assert.deepStrictEqual(
+      allSummaries.map((d) => d.id),
+      ['sd-3', 'sd-2', 'sd-4', 'sd-5', 'sd-1']
+    );
+    for (const summary of allSummaries) {
+      assert.strictEqual('payload' in summary, false);
+      assert.strictEqual(summary.ownerUid, 'user-a');
+      assert.strictEqual(summary.tenantId, 'tenant-a');
+      assert.ok(summary.provenance);
+    }
+    assert.strictEqual(db.lastQuery?.orderByField, 'updatedAt');
+    assert.strictEqual(db.lastQuery?.orderByDirection, 'desc');
+    assert.strictEqual(db.lastQuery?.limitCount, 50);
+    assert.ok(db.lastQuery?.selectFields?.includes('ownerUid'));
+    assert.ok(db.lastQuery?.selectFields?.includes('tenantId'));
+    assert.strictEqual(db.lastQuery?.selectFields?.includes('payload'), false);
+    assert.ok(Buffer.byteLength(JSON.stringify(defaultRes.getBody()), 'utf8') < 5_000);
+
+    // 2. Combined dossierType + erfNumber filters pushed to Firestore
+    const filteredRes = makeMockRes();
+    await listHandler(
+      makeAuthedReq({
+        uid: 'user-a',
+        tenantId: 'tenant-a',
+        params: { projectId: 'proj-alpha' },
+        query: { dossierType: 'rezoning', erfNumber: '1423' },
+      }),
+      filteredRes.res,
+      () => {}
+    );
+    assert.strictEqual(filteredRes.getStatus(), 200);
+    assert.deepStrictEqual(
+      filteredRes.getBody().dossiers.map((d: Record<string, unknown>) => d.id),
+      ['sd-4', 'sd-1']
+    );
+    assert.deepStrictEqual(db.lastQuery?.filters, [
+      { field: 'projectId', op: '==', value: 'proj-alpha' },
+      { field: 'dossierType', op: '==', value: 'rezoning' },
+      { field: 'erfNumber', op: '==', value: '1423' },
+    ]);
+
+    // 3. Explicit limit and clamping of invalid/excessive limits to [1, 100]
+    const limitedRes = makeMockRes();
+    await listHandler(
+      makeAuthedReq({
+        uid: 'user-a',
+        tenantId: 'tenant-a',
+        params: { projectId: 'proj-alpha' },
+        query: { limit: '2' },
+      }),
+      limitedRes.res,
+      () => {}
+    );
+    assert.strictEqual(limitedRes.getStatus(), 200);
+    assert.deepStrictEqual(
+      limitedRes.getBody().dossiers.map((d: Record<string, unknown>) => d.id),
+      ['sd-3', 'sd-2']
+    );
+    assert.strictEqual(db.lastQuery?.limitCount, 2);
+
+    const zeroLimitRes = makeMockRes();
+    await listHandler(
+      makeAuthedReq({
+        uid: 'user-a',
+        tenantId: 'tenant-a',
+        params: { projectId: 'proj-alpha' },
+        query: { limit: '0' },
+      }),
+      zeroLimitRes.res,
+      () => {}
+    );
+    assert.strictEqual(zeroLimitRes.getStatus(), 200);
+    assert.strictEqual(db.lastQuery?.limitCount, 1);
+    assert.strictEqual(zeroLimitRes.getBody().dossiers.length, 1);
+
+    const excessiveLimitRes = makeMockRes();
+    await listHandler(
+      makeAuthedReq({
+        uid: 'user-a',
+        tenantId: 'tenant-a',
+        params: { projectId: 'proj-alpha' },
+        query: { limit: '999' },
+      }),
+      excessiveLimitRes.res,
+      () => {}
+    );
+    assert.strictEqual(excessiveLimitRes.getStatus(), 200);
+    assert.strictEqual(db.lastQuery?.limitCount, 100);
+
+    const invalidLimitRes = makeMockRes();
+    await listHandler(
+      makeAuthedReq({
+        uid: 'user-a',
+        tenantId: 'tenant-a',
+        params: { projectId: 'proj-alpha' },
+        query: { limit: 'not-a-number' },
+      }),
+      invalidLimitRes.res,
+      () => {}
+    );
+    assert.strictEqual(invalidLimitRes.getStatus(), 200);
+    assert.strictEqual(db.lastQuery?.limitCount, 50);
+
+    // 4. Detail endpoint still returns full payload intact
+    const detailRes = makeMockRes();
+    await getHandler(
+      makeAuthedReq({
+        uid: 'user-a',
+        tenantId: 'tenant-a',
+        params: { projectId: 'proj-alpha', dossierId: 'sd-3' },
+      }),
+      detailRes.res,
+      () => {}
+    );
+    assert.strictEqual(detailRes.getStatus(), 200);
+    assert.strictEqual(detailRes.getBody().dossier.payload.draftNotes, largeBlob);
+  });
+
+  it('listStatutoryDossiers client forwards optional limit query parameter', async () => {
+    let capturedUrl = '';
+    const result = await listStatutoryDossiers(
+      'proj-alpha',
+      { dossierType: 'rezoning', erfNumber: '1423', limit: 25 },
+      {
+        getToken: async () => 'valid-token',
+        apiBaseUrl: 'http://localhost:3000',
+        fetchImpl: async (input) => {
+          capturedUrl = String(input);
+          return new globalThis.Response(JSON.stringify({ success: true, dossiers: [] }), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          });
+        },
+      }
+    );
+    assert.deepStrictEqual(result, []);
+    const parsed = new URL(capturedUrl);
+    assert.strictEqual(parsed.pathname, '/api/projects/proj-alpha/statutory-dossiers');
+    assert.strictEqual(parsed.searchParams.get('dossierType'), 'rezoning');
+    assert.strictEqual(parsed.searchParams.get('erfNumber'), '1423');
+    assert.strictEqual(parsed.searchParams.get('limit'), '25');
   });
 });
