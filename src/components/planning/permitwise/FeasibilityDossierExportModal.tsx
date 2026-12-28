@@ -578,7 +578,7 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
                             startCheckout();
                           }
                         }}
-                        disabled={isGenerating || Boolean(generationError) || !dossier || isCheckingOut}
+                        disabled={isCheckingOut}
                         className="inline-flex min-h-[44px] items-center gap-1 rounded-lg border border-state-warning-border bg-surface-50 px-2.5 py-1.5 text-[11px] font-bold text-surface-900 hover:bg-surface-100 transition-colors cursor-pointer disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring shrink-0"
                       >
                         Unlock Parcel (R{DOSSIER_TIERS[selectedProfile].priceZar})
