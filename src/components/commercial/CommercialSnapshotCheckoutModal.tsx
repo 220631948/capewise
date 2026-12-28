@@ -101,6 +101,8 @@ export interface CommercialSnapshotCheckoutModalProps {
   /** Signed-in account email, when one exists. Optional: guests supply their own. */
   user?: { email?: string | null } | null;
   initialProfile?: DossierProfile;
+  /** Optional prior Tier 1 order ID so the server applies the R251 Tier 1 -> Tier 2 upgrade credit. */
+  upgradeFromOrderId?: string;
   onComplete?: (result: {
     sealId: string;
     shortCode: string;
@@ -146,6 +148,7 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
   erfNumber: initialErfNumber,
   suburb,
   initialProfile = 'TIER_1_FACTUAL',
+  upgradeFromOrderId,
   onComplete,
 }) => {
   const [parcelUnlockedOnError, setParcelUnlockedOnError] = useState(false);
@@ -211,11 +214,17 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
     onClose();
   }, [initialProfile, onClose]);
 
+  // Keep upgradeFromOrderId fresh in a ref so handleCreateSession's closure stays current
+  // without altering the tracked checkout session dependency tuple.
+  const upgradeFromOrderIdRef = React.useRef(upgradeFromOrderId);
+  upgradeFromOrderIdRef.current = upgradeFromOrderId;
+
   // Step 2: Create checkout session (defined before handleLookup so dependency closure stays fresh)
   const handleCreateSession = useCallback(
     async (lookupResult?: any, suburbOverride?: string) => {
       const targetSuburb = suburbOverride || lookupResult?.suburb || selectedSuburb;
       const resolvedErf = lookupResult?.erfNumber || erfNumber.trim();
+      const activeUpgradeFromOrderId = upgradeFromOrderIdRef.current;
       setState('session');
       setIsLoading(true);
 
@@ -235,6 +244,7 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
             suburb: targetSuburb,
             sg26: lookupResult?.sg26Code,
             buyerEmail: buyerEmail.trim(),
+            ...(activeUpgradeFromOrderId ? { upgradeFromOrderId: activeUpgradeFromOrderId } : {}),
             returnUrl: window.location.origin + '/commercial/success',
             cancelUrl: window.location.origin + `/commercial/cancel?${cancelQuery}`,
           }),
@@ -585,6 +595,22 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
                       className="w-full min-h-[44px] px-3 rounded-lg border border-border-control bg-surface-100 text-surface-900 placeholder:text-fg-placeholder placeholder:opacity-100 focus-visible:ring-2 focus-visible:ring-primary-500 focus-visible:outline-none"
                     />
                   </div>
+                </div>
+              )}
+
+              {/* Upgrade credit banner when upgrading from a prior Tier 1 order */}
+              {upgradeFromOrderId && selectedProfile === 'TIER_2_FEASIBILITY' && (
+                <div
+                  role="status"
+                  className="rounded-lg border border-state-success/40 bg-state-success/10 p-3 text-xs text-fg-primary"
+                >
+                  <p className="font-semibold text-state-success">
+                    Tier 1 upgrade credit applied — pay only R251
+                  </p>
+                  <p className="mt-0.5 text-fg-secondary">
+                    Your prior R199 Tier 1 Fact Pack purchase is credited automatically toward the
+                    R450 Tier 2 Full Feasibility Dossier at checkout.
+                  </p>
                 </div>
               )}
 

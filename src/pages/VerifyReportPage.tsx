@@ -25,7 +25,7 @@
  * ============================================================
  */
 
-import React, { useState, useEffect, useCallback, useRef } from 'react';
+import React, { lazy, Suspense, useState, useEffect, useCallback, useRef } from 'react';
 import { useParams, useNavigate } from 'react-router';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
 import {
@@ -44,6 +44,14 @@ import { Badge } from '@/components/ui/Badge';
 import type { SanitizedPublicVerification } from '@/services/reports/ReportVerificationService';
 import { InlineAlert } from '@/components/ui/InlineAlert';
 import { HeadingSection, SectionHeading } from '@/components/ui/SectionHeading';
+import { PublicConversionBanner } from '@/components/commercial/PublicConversionBanner';
+import { getPopiaWarrantyNotice } from '@/components/commercial/DossierTierComparisonTable';
+
+const CommercialSnapshotCheckoutModal = lazy(() =>
+  import('@/components/commercial/CommercialSnapshotCheckoutModal').then((m) => ({
+    default: m.CommercialSnapshotCheckoutModal,
+  }))
+);
 
 export function formatVerificationTimestamp(verifiedAt?: string | null): string | null {
   if (!verifiedAt || !Number.isFinite(Date.parse(verifiedAt))) {
@@ -66,6 +74,7 @@ export const VerifyReportPage: React.FC = () => {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [verification, setVerification] = useState<SanitizedPublicVerification | null>(null);
+  const [checkoutOpen, setCheckoutOpen] = useState(false);
 
   // File verification state
   const [fileComputing, setFileComputing] = useState(false);
@@ -512,8 +521,40 @@ export const VerifyReportPage: React.FC = () => {
               <span className="truncate max-w-sm">Full Digest: {verification.sealId}</span>
             </div>
 
+            {/* Viral Recipient Conversion CTA */}
+            <PublicConversionBanner
+              testId="verify-recipient-cta"
+              eyebrow="Need a report for another parcel?"
+              title="Order a sealed dossier for your own Cape Town Erf"
+              description="Generate a tamper-evident property, zoning, and municipal valuation dossier for any City of Cape Town parcel from R199 via instant PayFast checkout, or set up a multi-seat workspace for your team."
+              primaryAction={{
+                label: 'Order Sealed Dossier (From R199)',
+                onClick: () => setCheckoutOpen(true),
+                icon: <ShieldCheck className="h-4 w-4 shrink-0" aria-hidden="true" />,
+                testId: 'verify-buy-dossier-cta',
+              }}
+              secondaryAction={{
+                label: 'Start a Team Workspace',
+                to: '/sign-up',
+                testId: 'verify-team-signup-cta',
+              }}
+              footnote={getPopiaWarrantyNotice()}
+            />
+
           </div>
           </HeadingSection>
+        )}
+
+        {checkoutOpen && (
+          <Suspense fallback={null}>
+            <CommercialSnapshotCheckoutModal
+              isOpen={checkoutOpen}
+              onClose={() => setCheckoutOpen(false)}
+              erfNumber=""
+              suburb=""
+              initialProfile="TIER_1_FACTUAL"
+            />
+          </Suspense>
         )}
 
       </div>

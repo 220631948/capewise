@@ -59,10 +59,18 @@
  * ============================================================
  */
 
-import React, { useState } from 'react';
+import React, { lazy, Suspense, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
-import { Mail, MapPin, CheckCircle2, AlertTriangle, ArrowRight } from 'lucide-react';
+import { Mail, MapPin, CheckCircle2, AlertTriangle, ArrowRight, ShieldCheck } from 'lucide-react';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
+import { PublicConversionBanner } from '@/components/commercial/PublicConversionBanner';
+import { getPopiaWarrantyNotice } from '@/components/commercial/DossierTierComparisonTable';
+
+const CommercialSnapshotCheckoutModal = lazy(() =>
+  import('@/components/commercial/CommercialSnapshotCheckoutModal').then((m) => ({
+    default: m.CommercialSnapshotCheckoutModal,
+  }))
+);
 
 const INTENTS = [
   {
@@ -116,6 +124,7 @@ export const PilotInterestPage: React.FC = () => {
   const [note, setNote] = useState('');
   const [status, setStatus] = useState<Status>('idle');
   const [errorMessage, setErrorMessage] = useState('');
+  const [checkoutOpen, setCheckoutOpen] = useState(false);
 
   const emailValid = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email.trim());
 
@@ -179,14 +188,48 @@ export const PilotInterestPage: React.FC = () => {
             Request & Pilot Interest
           </div>
           <h1 className="text-3xl sm:text-4xl font-extrabold tracking-tight text-surface-50">
-            Request a dossier
+            Instant Dossiers &amp; Enterprise Enquiries
           </h1>
           <p className="text-sm sm:text-base text-surface-300 leading-relaxed">
-            Online checkout is not live yet. Leave an email address and we will confirm your request
-            by email before any payment is arranged. Rate figures in every report are advisory and
-            must be confirmed against the current municipal valuation roll.
+            Self-serve PayFast checkout for single-parcel sealed dossiers (from R199) and team
+            workspace onboarding are live now. Use the instant options below, or send a custom
+            enterprise or pilot enquiry using the form. Rate figures in every report are advisory
+            and must be confirmed against the current municipal valuation roll.
           </p>
         </header>
+
+        <PublicConversionBanner
+          testId="pilot-self-serve-banner"
+          eyebrow="Live Self-Serve Access"
+          title="Skip the wait — buy an instant dossier or launch a workspace"
+          description="Order a cryptographically sealed City of Cape Town dossier immediately via PayFast checkout, or create a multi-seat workspace with transparent monthly ZAR plans."
+          primaryAction={{
+            label: erfNumber.trim()
+              ? `Buy Instant Dossier for Erf ${erfNumber.trim()}`
+              : 'Buy Instant Dossier (From R199)',
+            onClick: () => setCheckoutOpen(true),
+            icon: <ShieldCheck className="h-4 w-4 shrink-0" aria-hidden="true" />,
+            testId: 'pilot-instant-checkout-cta',
+          }}
+          secondaryAction={{
+            label: 'Create Free Workspace',
+            to: '/sign-up',
+            testId: 'pilot-signup-cta',
+          }}
+          footnote={getPopiaWarrantyNotice()}
+        />
+
+        {checkoutOpen && (
+          <Suspense fallback={null}>
+            <CommercialSnapshotCheckoutModal
+              isOpen={checkoutOpen}
+              onClose={() => setCheckoutOpen(false)}
+              erfNumber={erfNumber.trim()}
+              suburb={suburb.trim()}
+              initialProfile="TIER_1_FACTUAL"
+            />
+          </Suspense>
+        )}
 
         {status === 'success' ? (
           <div

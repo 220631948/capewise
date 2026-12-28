@@ -155,7 +155,8 @@ export const PricingSection: React.FC<PricingSectionProps> = ({ authOverride }) 
 
   return (
     <section
-      className="relative z-10 border-t border-surface-900 bg-surface-950 py-24 px-4 sm:py-32 sm:px-6"
+      id="pricing"
+      className="relative z-10 border-t border-surface-900 bg-surface-950 py-24 px-4 sm:py-32 sm:px-6 scroll-mt-20"
       aria-labelledby="pricing-heading"
     >
       <div className="max-w-7xl mx-auto">

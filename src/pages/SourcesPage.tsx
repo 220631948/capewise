@@ -50,10 +50,10 @@
 import React, { useState, useEffect } from "react";
 import { useSourceCatalog } from "@/hooks/useSourceCatalog";
 import { ProvenanceCard } from "@/components/ui/ProvenanceCard";
-import { Search, Database, ShieldCheck, Server, Layers, HelpCircle, Globe, Sparkles } from "lucide-react";
+import { Search, Database, ShieldCheck, Server, Layers, HelpCircle, Globe, Sparkles, Building2 } from "lucide-react";
 import { DataStatusBanner } from "@/components/ui/DataStatusBanner";
 import { ConnectionDashboard } from "@/components/ui/ConnectionDashboard";
-import { useNavigate } from "react-router";
+import { Link, useNavigate } from "react-router";
 import { motion, AnimatePresence } from "motion/react";
 import { SkeletonBlock } from "@/components/ui/SkeletonBlock";
 import { WebGLBackground } from "@/components/ui/WebGLBackground";
@@ -231,6 +231,14 @@ export const SourcesPage = () => {
               <Layers className="w-4 h-4 text-state-success" />
               <span>View Map</span>
             </button>
+            <Link
+              to="/pilot?intent=team_workspace&source=sources"
+              data-testid="sources-enterprise-cta"
+              className="inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-primary-500/40 bg-primary-500/15 px-4 py-2.5 text-sm font-semibold text-primary-200 hover:bg-primary-500/25 hover:text-surface-50 transition-all focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+            >
+              <Building2 className="w-4 h-4 text-primary-300" aria-hidden="true" />
+              <span>Enterprise Workspace</span>
+            </Link>
           </div>
         </section>
         

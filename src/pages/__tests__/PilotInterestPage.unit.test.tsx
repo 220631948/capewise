@@ -177,4 +177,28 @@ describe('PilotInterestPage', () => {
       }
     );
   });
+
+  it('replaces stale offline checkout claim with instant PayFast checkout and /sign-up self-serve actions', async () => {
+    await withPilotDom('/pilot?erf=4567', async ({ container }) => {
+      const text = container.textContent || '';
+      assert.ok(
+        !/online checkout is not live yet/i.test(text),
+        'PilotInterestPage must not claim online checkout is not live yet'
+      );
+
+      const checkoutBtn = container.querySelector(
+        '[data-testid="pilot-instant-checkout-cta"]'
+      ) as HTMLButtonElement | null;
+      const signUpLink = container.querySelector(
+        '[data-testid="pilot-signup-cta"]'
+      ) as HTMLAnchorElement | null;
+
+      assert.ok(checkoutBtn, 'instant PayFast checkout button must render');
+      assert.ok(
+        checkoutBtn.textContent?.includes('Erf 4567'),
+        'instant checkout CTA should reflect hydrated ?erf= query parameter'
+      );
+      assert.strictEqual(signUpLink?.getAttribute('href'), '/sign-up');
+    });
+  });
 });

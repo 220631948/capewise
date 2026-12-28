@@ -42,7 +42,7 @@
  * ============================================================
  */
 
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router';
 import {
   Calculator,
@@ -62,7 +62,17 @@ import {
   Search,
   MapPin,
   Building2,
+  Scale,
+  ShieldCheck,
 } from 'lucide-react';
+import { PublicConversionBanner } from '@/components/commercial/PublicConversionBanner';
+import { getPopiaWarrantyNotice } from '@/components/commercial/DossierTierComparisonTable';
+
+const CommercialSnapshotCheckoutModal = lazy(() =>
+  import('@/components/commercial/CommercialSnapshotCheckoutModal').then((m) => ({
+    default: m.CommercialSnapshotCheckoutModal,
+  }))
+);
 import {
   COCT_POST_SAPOA_2026_27_FACTORS,
   checkValuationSanityZar,
@@ -381,6 +391,7 @@ export const RatesCalculatorPanel: React.FC<RatesCalculatorPanelProps> = ({
   const [saveNotice, setSaveNotice] = useState<'idle' | 'unauthorized' | 'saved'>('idle');
   const [retryCount, setRetryCount] = useState<number>(0);
   const [isExportingPdf, setIsExportingPdf] = useState<boolean>(false);
+  const [checkoutOpen, setCheckoutOpen] = useState<boolean>(false);
   const [savedSnapshots, setSavedSnapshots] = useState<RatesSnapshotRecord[]>(() =>
     readRatesSnapshots(resolvedInitialErf || undefined)
   );
@@ -1406,6 +1417,54 @@ export const RatesCalculatorPanel: React.FC<RatesCalculatorPanelProps> = ({
               </p>
             )}
           </div>
+
+          {/* Contextual Public Conversion Banner (editorial /rates only) */}
+          {isEditorial && (() => {
+            const checkoutErf = (activeErfNumber || erfInput).trim();
+            const checkoutSuburb = (activeSuburb || suburbInput).trim();
+            const appealsTo = checkoutErf
+              ? `/app/appeals?erf=${encodeURIComponent(checkoutErf)}`
+              : '/app/appeals';
+
+            return (
+              <PublicConversionBanner
+                testId="rates-conversion-banner"
+                eyebrow="Sealed Property Dossier"
+                title={
+                  checkoutErf
+                    ? `Order a sealed dossier for Erf ${checkoutErf}${checkoutSuburb ? ` (${checkoutSuburb})` : ''}`
+                    : 'Turn this rates estimate into a sealed property dossier'
+                }
+                description="Get a cryptographically sealed City of Cape Town parcel report with zoning, GV2025 valuation summary, and post-SAPOA rates from R199 (Tier 1) or R450 (Tier 2 Full Feasibility) via instant PayFast checkout."
+                primaryAction={{
+                  label: 'Buy Sealed Dossier (From R199)',
+                  onClick: () => setCheckoutOpen(true),
+                  icon: <ShieldCheck className="h-4 w-4 shrink-0" aria-hidden="true" />,
+                  testId: 'rates-buy-dossier-cta',
+                }}
+                secondaryAction={{
+                  label: 'Rates look too high? Check GV2025 objection eligibility',
+                  to: appealsTo,
+                  icon: <Scale className="h-4 w-4 shrink-0" aria-hidden="true" />,
+                  testId: 'rates-appeals-cta',
+                }}
+                footnote={`Figures are advisory and must be confirmed against the official municipal valuation roll. ${getPopiaWarrantyNotice()}`}
+                className="mt-4"
+              />
+            );
+          })()}
+
+          {isEditorial && checkoutOpen && (
+            <Suspense fallback={null}>
+              <CommercialSnapshotCheckoutModal
+                isOpen={checkoutOpen}
+                onClose={() => setCheckoutOpen(false)}
+                erfNumber={(activeErfNumber || erfInput).trim()}
+                suburb={(activeSuburb || suburbInput).trim()}
+                initialProfile="TIER_1_FACTUAL"
+              />
+            </Suspense>
+          )}
 
           {/* Saved Snapshots Comparison Strip */}
           {savedSnapshots.length > 0 && (

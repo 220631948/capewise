@@ -231,4 +231,59 @@ describe('CommercialSuccessPage', () => {
       );
     });
   });
+
+  it('renders R251 Tier 1 to Tier 2 upgrade CTA and Pro workspace signup link for PAID TIER_1_FACTUAL orders', async () => {
+    const mockFetch = (async () =>
+      new Response(
+        JSON.stringify({
+          status: 'PAID',
+          orderId: 'ord-tier1-777',
+          profile: 'TIER_1_FACTUAL',
+          sealId: 'seal-tier1-demo',
+          shortCode: 'CW-TIER1001',
+          entitlementToken: 'sample-tier1-token',
+          erfNumber: '1029',
+          suburb: 'Sea Point',
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      )) as typeof fetch;
+
+    await withSuccessPageDom('/commercial/success?session_id=sess-tier1-777', mockFetch, async ({ container }) => {
+      const upsell = container.querySelector('[data-testid="commercial-success-upsell"]');
+      const upgradeBtn = container.querySelector('[data-testid="success-tier2-upgrade-cta"]');
+      const proLink = container.querySelector('[data-testid="success-pro-signup-cta"]') as HTMLAnchorElement | null;
+
+      assert.ok(upsell, 'post-purchase upsell banner must render for paid orders');
+      assert.ok(upgradeBtn, 'TIER_1_FACTUAL orders must show the Tier 2 R251 upgrade button');
+      assert.match(upgradeBtn.textContent || '', /R251/i);
+      assert.strictEqual(proLink?.getAttribute('href'), '/sign-up');
+    });
+  });
+
+  it('renders Pro workspace signup CTA without Tier 1 upgrade button for PAID TIER_2_FEASIBILITY orders', async () => {
+    const mockFetch = (async () =>
+      new Response(
+        JSON.stringify({
+          status: 'PAID',
+          orderId: 'ord-tier2-888',
+          profile: 'TIER_2_FEASIBILITY',
+          sealId: 'seal-tier2-demo',
+          shortCode: 'CW-TIER2002',
+          entitlementToken: 'sample-tier2-token',
+          erfNumber: '1029',
+          suburb: 'Sea Point',
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      )) as typeof fetch;
+
+    await withSuccessPageDom('/commercial/success?session_id=sess-tier2-888', mockFetch, async ({ container }) => {
+      const upsell = container.querySelector('[data-testid="commercial-success-upsell"]');
+      const upgradeBtn = container.querySelector('[data-testid="success-tier2-upgrade-cta"]');
+      const proLink = container.querySelector('[data-testid="success-pro-signup-cta"]') as HTMLAnchorElement | null;
+
+      assert.ok(upsell, 'post-purchase upsell banner must render for paid Tier 2 orders');
+      assert.strictEqual(upgradeBtn, null, 'TIER_2_FEASIBILITY orders must not show Tier 1->2 upgrade CTA');
+      assert.strictEqual(proLink?.getAttribute('href'), '/sign-up');
+    });
+  });
 });

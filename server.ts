@@ -7289,7 +7289,7 @@ async function startServer() {
   // 4b. Commercial checkout session — creates payment session for Profile A or B.
   app.post('/api/commercial/checkout/snapshot', planningLimiter, async (req, res) => {
     try {
-      const { profile, erfNumber, suburb, buyerEmail, returnUrl, cancelUrl, sg26 } = req.body || {};
+      const { profile, erfNumber, suburb, buyerEmail, returnUrl, cancelUrl, sg26, upgradeFromOrderId } = req.body || {};
       if (!profile || !erfNumber || !suburb || !buyerEmail || !returnUrl || !cancelUrl) {
         return res.status(400).json({
           error: 'Missing required checkout fields',
@@ -7318,6 +7318,41 @@ async function startServer() {
         return res.status(503).json({ error: 'Payment gateway not configured', code: 'PSP_NOT_CONFIGURED' });
       }
 
+      let resolvedUpgradeFromOrderId: string | undefined;
+      let priorPaidAmountZar: number | undefined;
+      if (profile === 'TIER_2_FEASIBILITY' && typeof upgradeFromOrderId === 'string' && upgradeFromOrderId.trim()) {
+        const cleanOrderId = upgradeFromOrderId.trim();
+        const db = getDb();
+        if (db) {
+          let priorTx: Record<string, unknown> | null = null;
+          const byId = await db.collection('commercial_transactions').doc(cleanOrderId).get();
+          if (byId.exists) {
+            priorTx = byId.data() as Record<string, unknown>;
+          } else {
+            const byOrderId = await db
+              .collection('commercial_transactions')
+              .where('orderId', '==', cleanOrderId)
+              .limit(1)
+              .get();
+            if (!byOrderId.empty) {
+              priorTx = byOrderId.docs[0].data() as Record<string, unknown>;
+            }
+          }
+          if (
+            priorTx &&
+            priorTx.status === 'PAID' &&
+            priorTx.profile === 'TIER_1_FACTUAL' &&
+            (!priorTx.erfNumber || String(priorTx.erfNumber).trim() === String(erfNumber).trim())
+          ) {
+            resolvedUpgradeFromOrderId = cleanOrderId;
+            priorPaidAmountZar =
+              typeof priorTx.amountZar === 'number' && priorTx.amountZar > 0
+                ? priorTx.amountZar
+                : 199;
+          }
+        }
+      }
+
       const notifyUrl = resolveCheckoutNotifyUrl('/api/commercial/webhook/payment', checkoutUrlConfig);
 
       const session = await gateway.createCheckoutSession({
@@ -7329,6 +7364,8 @@ async function startServer() {
         cancelUrl: validatedCancelUrl.url,
         notifyUrl,
         sg26: sg26 ? String(sg26) : undefined,
+        upgradeFromOrderId: resolvedUpgradeFromOrderId,
+        priorPaidAmountZar,
       });
 
       res.json(session);
@@ -7374,14 +7411,16 @@ async function startServer() {
         if (seal) shortCode = seal.shortCode;
       }
 
+      const isPaid = txData.status === 'PAID';
       res.json({
         status: txData.status || 'PENDING',
+        orderId: isPaid ? String(txData.orderId || txData.pspReference || bySession.docs[0].id) : undefined,
         sealId,
         shortCode,
         entitlementToken: txData.entitlementToken,
         erfNumber: txData.erfNumber,
         suburb: txData.suburb,
-        profile: txData.profile,
+        profile: isPaid ? txData.profile : undefined,
         downloadUrl:
           sealId && txData.entitlementToken
             ? `/api/commercial/artifacts/${sealId}/download?token=${encodeURIComponent(txData.entitlementToken)}`

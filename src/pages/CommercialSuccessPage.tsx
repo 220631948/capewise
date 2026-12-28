@@ -46,7 +46,7 @@
  * ============================================================
  */
 
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import {
   ArrowRight,
@@ -56,12 +56,26 @@ import {
   ShieldCheck,
   AlertCircle,
   Clock,
+  Sparkles,
 } from 'lucide-react';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
 import { resolveApiUrl } from '@/utils/apiConfig';
 import { downloadBlob } from '@/utils/blobDownload';
+import { PublicConversionBanner } from '@/components/commercial/PublicConversionBanner';
+import {
+  getPopiaWarrantyNotice,
+  type DossierProfile,
+} from '@/components/commercial/DossierTierComparisonTable';
+
+const CommercialSnapshotCheckoutModal = lazy(() =>
+  import('@/components/commercial/CommercialSnapshotCheckoutModal').then((m) => ({
+    default: m.CommercialSnapshotCheckoutModal,
+  }))
+);
 
 interface OrderEntitlement {
+  orderId?: string;
+  profile?: DossierProfile;
   sealId: string;
   shortCode: string;
   entitlementToken: string;
@@ -94,6 +108,8 @@ export const CommercialSuccessPage: React.FC = () => {
   const [entitlement, setEntitlement] = useState<OrderEntitlement | null>(null);
   const [errorMessage, setErrorMessage] = useState<string>('');
   const [isExpired, setIsExpired] = useState(false);
+  const [checkoutOpen, setCheckoutOpen] = useState(false);
+  const [checkoutMode, setCheckoutMode] = useState<'upgrade' | 'new'>('upgrade');
   const pollAttemptsRef = useRef(0);
   const isMountedRef = useRef(true);
 
@@ -129,7 +145,13 @@ export const CommercialSuccessPage: React.FC = () => {
       if (!isMountedRef.current) return;
       if (data?.status === 'PAID' && data?.sealId && data?.entitlementToken) {
         pollAttemptsRef.current = 0;
+        const resolvedProfile: DossierProfile | undefined =
+          data.profile === 'TIER_1_FACTUAL' || data.profile === 'TIER_2_FEASIBILITY'
+            ? data.profile
+            : undefined;
         setEntitlement({
+          orderId: typeof data.orderId === 'string' && data.orderId.trim() ? data.orderId.trim() : undefined,
+          profile: resolvedProfile,
           sealId: data.sealId,
           shortCode: data.shortCode || `CW-${String(data.sealId).slice(0, 8).toUpperCase()}`,
           entitlementToken: data.entitlementToken,
@@ -460,6 +482,71 @@ export const CommercialSuccessPage: React.FC = () => {
               </Link>
             </div>
           </section>
+        )}
+
+        {entitlement && (status === 'ready' || status === 'downloading' || status === 'downloaded') && (
+          entitlement.profile === 'TIER_1_FACTUAL' ? (
+            <PublicConversionBanner
+              testId="commercial-success-upsell"
+              eyebrow="R199 Credit Eligible · Post-Purchase Upgrade"
+              title="Upgrade to Tier 2 Full Feasibility for just R251"
+              description="Apply your R199 Tier 1 Fact Pack payment as an automatic credit toward the R450 Tier 2 Full Feasibility Dossier (buildable envelope, hazard screening, and departure analysis) — or start a Pro workspace for unlimited ongoing parcel research."
+              primaryAction={{
+                label: 'Upgrade to Tier 2 (Pay R251)',
+                onClick: () => {
+                  setCheckoutMode('upgrade');
+                  setCheckoutOpen(true);
+                },
+                icon: <Sparkles className="w-4 h-4 shrink-0" aria-hidden="true" />,
+                testId: 'success-tier2-upgrade-cta',
+              }}
+              secondaryAction={{
+                label: 'Start a Pro Workspace',
+                to: '/sign-up',
+                testId: 'success-pro-signup-cta',
+              }}
+              footnote={getPopiaWarrantyNotice()}
+            />
+          ) : (
+            <PublicConversionBanner
+              testId="commercial-success-upsell"
+              eyebrow="Ongoing Property Intelligence"
+              title="Continue your work in a CapeWise Pro Workspace"
+              description="Track watchlists, compare GV2025 valuations, run live map overlays, and generate team dossiers under a predictable monthly ZAR plan — or order a sealed dossier for another Cape Town Erf."
+              primaryAction={{
+                label: 'Start a Pro Workspace',
+                to: '/sign-up',
+                icon: <Sparkles className="w-4 h-4 shrink-0" aria-hidden="true" />,
+                testId: 'success-pro-signup-cta',
+              }}
+              secondaryAction={{
+                label: 'Order Another Dossier',
+                onClick: () => {
+                  setCheckoutMode('new');
+                  setCheckoutOpen(true);
+                },
+                testId: 'success-another-dossier-cta',
+              }}
+              footnote={getPopiaWarrantyNotice()}
+            />
+          )
+        )}
+
+        {checkoutOpen && (
+          <Suspense fallback={null}>
+            <CommercialSnapshotCheckoutModal
+              isOpen={checkoutOpen}
+              onClose={() => setCheckoutOpen(false)}
+              erfNumber={checkoutMode === 'upgrade' ? (entitlement?.erfNumber || '') : ''}
+              suburb={checkoutMode === 'upgrade' ? (entitlement?.suburb || '') : ''}
+              initialProfile={checkoutMode === 'upgrade' ? 'TIER_2_FEASIBILITY' : 'TIER_1_FACTUAL'}
+              upgradeFromOrderId={
+                checkoutMode === 'upgrade' && entitlement?.profile === 'TIER_1_FACTUAL'
+                  ? entitlement.orderId
+                  : undefined
+              }
+            />
+          </Suspense>
         )}
 
         {!entitlement && status === 'ready' && (
