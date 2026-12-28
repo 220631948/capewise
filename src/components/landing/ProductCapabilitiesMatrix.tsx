@@ -491,7 +491,7 @@ export const ProductCapabilitiesMatrix: React.FC = () => {
                       </h3>
 
                       {/* Technical Basis Pill */}
-                      <div className="mb-3 text-meta font-mono text-surface-200 bg-surface-950/80 rounded-lg px-2.5 py-1.5 border border-surface-50/10 truncate">
+                      <div className="mb-3 min-w-0 text-meta font-mono text-surface-200 bg-surface-950/80 rounded-lg px-2.5 py-1.5 border border-surface-50/10 whitespace-normal break-words">
                         <span className="text-surface-400 font-sans mr-1">Basis:</span>
                         {spec.technicalBasis}
                       </div>
