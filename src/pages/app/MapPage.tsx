@@ -5238,9 +5238,11 @@ export const MapPage = () => {
               onToggleExpanded={() => setIsPanelExpanded(!isPanelExpanded)}
             filterContent={
               <div className="p-3 bg-surface-50 dark:bg-surface-100">
-                <Suspense fallback={<div className="p-4 text-xs text-surface-400">Loading filters...</div>}>
-                  <FilterPanel onClose={() => handleSetFilterPanelOpen(false)} onZoomToFit={handleZoomToFitFilters} />
-                </Suspense>
+                <MapErrorBoundary fallbackTitle="Filters unavailable">
+                  <Suspense fallback={<div className="p-4 text-xs text-surface-400">Loading filters...</div>}>
+                    <FilterPanel onClose={() => handleSetFilterPanelOpen(false)} onZoomToFit={handleZoomToFitFilters} />
+                  </Suspense>
+                </MapErrorBoundary>
               </div>
             }
             bookmarksContent={
@@ -7405,11 +7407,8 @@ export const MapPage = () => {
                 <InlineAlert
                   variant="error"
                   emphasis="solid"
-                  title={
-                    <span className="block uppercase tracking-wider text-[11px] font-bold">
-                      Critical Utility Buffer Proximity Alert
-                    </span>
-                  }
+                  title="Critical Utility Buffer Proximity Alert"
+                  titleClassName="block uppercase tracking-wider text-[11px] font-bold"
                   icon={<AlertTriangle className="h-5 w-5 text-state-error-on-solid shrink-0 mt-0.5" aria-hidden="true" />}
                   onDismiss={() => setProximityAlert(null)}
                   dismissLabel="Dismiss alert"

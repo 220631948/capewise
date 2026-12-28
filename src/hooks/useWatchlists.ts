@@ -35,6 +35,7 @@
  *     watchlists and matchLogs lists; writes to `watchlists` / `match_logs`
  *
  * CHANGE NOTES:
+ *   - 2026-12-27: Added optional areaMin and areaMax site area bounds to WatchlistFilters.
  *   - 2026-12-24: Extended WatchlistFilters with optional allotmentAreas, zonings,
  *     municipalities, and propertyTypes arrays while preserving legacy fields.
  *   - 2026-11-06: Added `alertsEnabled` to Watchlist schema; all mutations are
@@ -62,6 +63,8 @@ import { recordOnboardingStep } from './useOnboardingState';
 export interface WatchlistFilters {
   minPrice?: number;
   maxPrice?: number;
+  areaMin?: number;
+  areaMax?: number;
   zoning?: string;
   zonings?: string[];
   allotmentArea?: string;
