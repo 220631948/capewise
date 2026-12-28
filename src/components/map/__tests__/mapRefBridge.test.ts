@@ -109,3 +109,59 @@ test("coalesces pre-load resize and passes later commands through immediately", 
 
   assert.deepEqual(calls, ["resize", 'jumpTo:{"zoom":15}', "zoomIn"]);
 });
+
+test("queues pre-load panBy and easeTo bearing/pitch modifiers in order and exposes getBearing", () => {
+  const calls: Array<[string, unknown[]]> = [];
+  let bearing = 45;
+  const mapRef = {
+    getBearing: () => bearing,
+    panBy: (...args: unknown[]) => calls.push(["panBy", args]),
+    easeTo: (...args: unknown[]) => calls.push(["easeTo", args]),
+    jumpTo: (...args: unknown[]) => calls.push(["jumpTo", args]),
+    flyTo: (...args: unknown[]) => calls.push(["flyTo", args]),
+  };
+  const bridge = createMapRefBridge();
+
+  // Safe default before attach / markReady
+  assert.equal(bridge.getBearing(), 0);
+
+  bridge.flyTo({ center: [18.4241, -33.9249], zoom: 14 });
+  bridge.panBy([0, -120], { duration: 250 });
+  bridge.easeTo({ bearing: 15, duration: 250 });
+  bridge.panBy([120, 0]);
+  bridge.easeTo({ pitch: 30, duration: 0 });
+  bridge.attach(mapRef);
+
+  assert.equal(bridge.getBearing(), 0);
+  assert.deepEqual(calls, []);
+
+  bridge.markReady();
+
+  assert.equal(bridge.getBearing(), 45);
+  assert.deepEqual(calls, [
+    ["jumpTo", [{ center: [18.4241, -33.9249], zoom: 14 }]],
+    ["panBy", [[0, -120], { duration: 250 }]],
+    ["easeTo", [{ bearing: 15, duration: 250 }]],
+    ["panBy", [[120, 0]]],
+    ["easeTo", [{ pitch: 30, duration: 0 }]],
+  ]);
+
+  // Direct passthrough once ready
+  bearing = 90;
+  assert.equal(bridge.getBearing(), 90);
+  bridge.panBy([-120, 0], { duration: 0 });
+  assert.deepEqual(calls[calls.length - 1], ["panBy", [[-120, 0], { duration: 0 }]]);
+});
+
+test("mapRefBridge.ts stays free of MapLibre and React runtime imports", async () => {
+  const fs = await import("node:fs");
+  const path = await import("node:path");
+  const source = fs.readFileSync(
+    path.resolve(process.cwd(), "src/components/map/mapRefBridge.ts"),
+    "utf8",
+  );
+  assert.doesNotMatch(source, /\bfrom\s+['"]maplibre-gl/);
+  assert.doesNotMatch(source, /\bfrom\s+['"]react-map-gl/);
+  assert.doesNotMatch(source, /\bfrom\s+['"]react['"]/);
+});
+

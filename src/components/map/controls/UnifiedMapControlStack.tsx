@@ -69,6 +69,8 @@
  *     Zoom commands, style selection, overlay toggles, camera pitch mutations.
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Mounted shared MapCameraPad collapsible single-pointer camera
+ *     controls with mutual exclusion against Basemap & Overlays and 3D Viewpoints.
  *    - 2026-11-29 (unslop pass 8/9): quota status dot no longer pulses on threshold
  *     state alone - useQuotaMonitor exposes no in-flight probe, so a persistent
  *     pulse read as live work that was not happening (L1). Flyout section labels
@@ -137,6 +139,8 @@ import { useQuotaMonitor } from '@/hooks/useQuotaMonitor';
 import { MapPresetSelector } from '@/components/map/MapPresetSelector';
 import { useOptionalMapWorkspace } from '@/pages/app/map/MapWorkspaceContext';
 import { CAPE_TOWN_VIEWPOINTS, type Viewpoint } from '@/pages/app/map/capeTownViewpoints';
+import { useMotionPreference } from '@/contexts/MotionPreferenceContext';
+import { MapCameraPad, clampPitch, normalizeBearing } from './MapCameraPad';
 
 // Re-export HeatmapMode for consumers migrating from FloatingMapFAB
 export type { HeatmapMode } from '@/types/spatial';
@@ -156,6 +160,14 @@ export interface UnifiedMapControlStackProps {
   onResetNorth: () => void;
   /** Current compass bearing */
   bearing?: number;
+  /** Current 3D pitch in degrees */
+  pitch?: number;
+  /** Pan the map by [dx, dy] screen pixels */
+  onPanBy?: (offset: [number, number]) => void;
+  /** Rotate bearing incrementally in degrees */
+  onRotateBy?: (deltaDegrees: number) => void;
+  /** Adjust 3D pitch incrementally in degrees */
+  onPitchBy?: (deltaDegrees: number) => void;
   /** Current base map style */
   currentBaseMap: UnifiedBaseStyle;
   /** Select base map style */
@@ -229,6 +241,10 @@ export const UnifiedMapControlStack: React.FC<UnifiedMapControlStackProps> = ({
   onToggle3D,
   onResetNorth,
   bearing = 0,
+  pitch = 0,
+  onPanBy,
+  onRotateBy,
+  onPitchBy,
   currentBaseMap,
   onSelectBaseMap,
   activeHeatmap = 'none',
@@ -252,9 +268,11 @@ export const UnifiedMapControlStack: React.FC<UnifiedMapControlStackProps> = ({
 }) => {
   const [layersMenuOpen, setLayersMenuOpen] = useState(false);
   const [viewpointsMenuOpen, setViewpointsMenuOpen] = useState(false);
+  const [cameraPadOpen, setCameraPadOpen] = useState(false);
   const [quotaExpanded, setQuotaExpanded] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
   const { apiCallsCount, quotaLimit, isNearingLimit, isExceeded, recordApiCall } = useQuotaMonitor();
+  const { isMotionReduced } = useMotionPreference();
 
   useEffect(() => {
     if (!is3D) {
@@ -279,6 +297,7 @@ export const UnifiedMapControlStack: React.FC<UnifiedMapControlStackProps> = ({
       if (menuRef.current && !menuRef.current.contains(target as Node)) {
         setLayersMenuOpen(false);
         setViewpointsMenuOpen(false);
+        setCameraPadOpen(false);
       }
     };
     window.addEventListener('keydown', handleKeyDown);
@@ -293,6 +312,51 @@ export const UnifiedMapControlStack: React.FC<UnifiedMapControlStackProps> = ({
   const handleSelectBaseMap = (id: UnifiedBaseStyle) => {
     onSelectBaseMap(id);
     recordApiCall(3);
+  };
+
+  const handleCameraPanBy = (offset: [number, number]) => {
+    if (onPanBy) {
+      onPanBy(offset);
+      return;
+    }
+    const rawMap = mapRef.current as unknown as {
+      panBy?: (o: [number, number], opts?: { duration?: number }) => void;
+    } | null;
+    rawMap?.panBy?.(offset, { duration: isMotionReduced ? 0 : 250 });
+  };
+
+  const handleCameraRotateBy = (deltaDegrees: number) => {
+    if (onRotateBy) {
+      onRotateBy(deltaDegrees);
+      return;
+    }
+    const rawMap = mapRef.current as unknown as {
+      getBearing?: () => number;
+      easeTo?: (opts: { bearing: number; duration: number; essential?: boolean }) => void;
+    } | null;
+    const currentBearing = typeof rawMap?.getBearing === 'function' ? rawMap.getBearing() : bearing;
+    rawMap?.easeTo?.({
+      bearing: normalizeBearing(currentBearing + deltaDegrees),
+      duration: isMotionReduced ? 0 : 250,
+      essential: true,
+    });
+  };
+
+  const handleCameraPitchBy = (deltaDegrees: number) => {
+    if (onPitchBy) {
+      onPitchBy(deltaDegrees);
+      return;
+    }
+    const rawMap = mapRef.current as unknown as {
+      getPitch?: () => number;
+      easeTo?: (opts: { pitch: number; duration: number; essential?: boolean }) => void;
+    } | null;
+    const currentPitch = typeof rawMap?.getPitch === 'function' ? rawMap.getPitch() : pitch;
+    rawMap?.easeTo?.({
+      pitch: clampPitch(currentPitch + deltaDegrees),
+      duration: isMotionReduced ? 0 : 250,
+      essential: true,
+    });
   };
 
   const workspace = useOptionalMapWorkspace();
@@ -620,7 +684,11 @@ export const UnifiedMapControlStack: React.FC<UnifiedMapControlStackProps> = ({
         {/* Basemap / Overlays Menu Trigger */}
         <button
           type="button"
-          onClick={() => setLayersMenuOpen(!layersMenuOpen)}
+          onClick={() => {
+            setViewpointsMenuOpen(false);
+            setCameraPadOpen(false);
+            setLayersMenuOpen(!layersMenuOpen);
+          }}
           aria-expanded={layersMenuOpen}
           aria-label="Toggle Basemap and Overlays menu"
           title="Basemap & Overlays"
@@ -657,6 +725,7 @@ export const UnifiedMapControlStack: React.FC<UnifiedMapControlStackProps> = ({
             type="button"
             onClick={() => {
               setLayersMenuOpen(false);
+              setCameraPadOpen(false);
               setViewpointsMenuOpen((prev) => !prev);
             }}
             aria-expanded={viewpointsMenuOpen}
@@ -688,6 +757,26 @@ export const UnifiedMapControlStack: React.FC<UnifiedMapControlStackProps> = ({
             style={{ transform: `rotate(${-bearing}deg)` }}
           />
         </button>
+
+        {/* Collapsible Single-Pointer Camera Navigation Pad */}
+        <MapCameraPad
+          open={cameraPadOpen}
+          onOpenChange={(nextOpen) => {
+            if (nextOpen) {
+              setLayersMenuOpen(false);
+              setViewpointsMenuOpen(false);
+            }
+            setCameraPadOpen(nextOpen);
+          }}
+          bearing={bearing}
+          pitch={pitch}
+          onPanBy={handleCameraPanBy}
+          onRotateBy={handleCameraRotateBy}
+          onPitchBy={handleCameraPitchBy}
+          onResetNorth={onResetNorth}
+          popoverSide="left"
+          popoverAlign="center"
+        />
 
         <div className="h-px w-6 bg-muted/70 my-0.5" aria-hidden="true" />
 

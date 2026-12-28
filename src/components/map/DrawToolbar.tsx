@@ -32,6 +32,8 @@
  *     Mode change events; zoom/rotate commands.
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Mounted shared MapCameraPad inside DrawToolbar navigation group
+ *     for single-pointer pan, rotate, pitch, and reset-north controls.
  *   - Mode changes propagate to the underlying MapboxDraw instance.
  *   - Accessibility: added aria-label="Layer Opacity" on range input for WCAG AA compliance.
  *   - Enforces min 44x44px touch targets on mobile and aria-describedby tooltips.
@@ -69,6 +71,8 @@ import { IconButton } from '@/components/ui/IconButton';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/Tooltip';
 import { useMap } from 'react-map-gl/maplibre';
 import { useOverlayRegistry } from '@/store/overlayRegistryStore';
+import { useMotionPreference } from '@/contexts/MotionPreferenceContext';
+import { MapCameraPad, clampPitch, normalizeBearing } from '@/components/map/controls/MapCameraPad';
 
 export type DrawMode = 'select' | 'point' | 'line' | 'polygon' | 'square' | 'edit' | 'radius';
 
@@ -121,6 +125,9 @@ export const DrawToolbar: React.FC<DrawToolbarProps> = ({
   opacityCallbackRef.current = onLayerOpacityChange;
   const currentMode = activeMode || mode || 'select';
   const { current: map } = useMap();
+  const { isMotionReduced } = useMotionPreference();
+  const [cameraBearing, setCameraBearing] = useState(0);
+  const [cameraPitch, setCameraPitch] = useState(0);
 
   const handleZoomIn = () => {
     map?.zoomIn();
@@ -131,7 +138,27 @@ export const DrawToolbar: React.FC<DrawToolbarProps> = ({
   };
 
   const handleResetBearing = () => {
-    map?.resetNorthPitch();
+    map?.resetNorthPitch({ duration: isMotionReduced ? 0 : 400 });
+    setCameraBearing(0);
+    setCameraPitch(0);
+  };
+
+  const handlePanBy = (offset: [number, number]) => {
+    map?.panBy(offset, { duration: isMotionReduced ? 0 : 250 });
+  };
+
+  const handleRotateBy = (deltaDegrees: number) => {
+    const currentBearing = typeof map?.getBearing === 'function' ? map.getBearing() : cameraBearing;
+    const nextBearing = normalizeBearing(currentBearing + deltaDegrees);
+    map?.easeTo({ bearing: nextBearing, duration: isMotionReduced ? 0 : 250, essential: true });
+    setCameraBearing(nextBearing);
+  };
+
+  const handlePitchBy = (deltaDegrees: number) => {
+    const currentPitch = typeof map?.getPitch === 'function' ? map.getPitch() : cameraPitch;
+    const nextPitch = clampPitch(currentPitch + deltaDegrees);
+    map?.easeTo({ pitch: nextPitch, duration: isMotionReduced ? 0 : 250, essential: true });
+    setCameraPitch(nextPitch);
   };
 
   const [isMinimized, setIsMinimized] = useState(false);
@@ -293,6 +320,16 @@ export const DrawToolbar: React.FC<DrawToolbarProps> = ({
             icon={Compass} 
             label="Reset North" 
             onClick={handleResetBearing} 
+          />
+          <MapCameraPad
+            bearing={cameraBearing}
+            pitch={cameraPitch}
+            onPanBy={handlePanBy}
+            onRotateBy={handleRotateBy}
+            onPitchBy={handlePitchBy}
+            onResetNorth={handleResetBearing}
+            popoverSide="left"
+            popoverAlign="bottom"
           />
         </div>
         

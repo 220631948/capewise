@@ -40,6 +40,8 @@
  *   Output: Camera resets, style toggles, layer attribution removals
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Forwarded bearing, pitch, and single-pointer camera callbacks
+ *     (onPanBy, onRotateBy, onPitchBy) to UnifiedMapControlStack.
  *   - 2026-12-27: Forward `isDarkSurface` to OverviewMiniMap so dark basemaps
  *     and dark-intelligence map themes both select dark overview tiles.
  *    - 2026-11-29 (unslop pass 8): bearing caption moved to sentence case with normal
@@ -89,6 +91,9 @@ export interface MapStatusZoneProps {
   is3D: boolean;
   onToggle3D: () => void;
   onResetNorth: () => void;
+  onPanBy?: (offset: [number, number]) => void;
+  onRotateBy?: (deltaDegrees: number) => void;
+  onPitchBy?: (deltaDegrees: number) => void;
   isMapFullscreen: boolean;
   setIsMapFullscreen: (fs: boolean) => void;
   showCrosshair: boolean;
@@ -129,6 +134,9 @@ export const MapStatusZone: React.FC<MapStatusZoneProps> = ({
   is3D,
   onToggle3D,
   onResetNorth,
+  onPanBy,
+  onRotateBy,
+  onPitchBy,
   isMapFullscreen,
   setIsMapFullscreen,
   showCrosshair,
@@ -315,9 +323,14 @@ export const MapStatusZone: React.FC<MapStatusZoneProps> = ({
         <Suspense fallback={null}>
           <UnifiedMapControlStack
             currentViewport={viewState}
+            bearing={viewState.bearing ?? 0}
+            pitch={viewState.pitch ?? 0}
             is3D={is3D}
             onToggle3D={onToggle3D}
             onResetNorth={onResetNorth}
+            onPanBy={onPanBy}
+            onRotateBy={onRotateBy}
+            onPitchBy={onPitchBy}
             onZoomIn={() => mapRef.current?.zoomIn()}
             onZoomOut={() => mapRef.current?.zoomOut()}
             onLocate={onLocateUser}

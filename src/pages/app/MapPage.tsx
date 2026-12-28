@@ -2438,12 +2438,50 @@ export const MapPage = () => {
       mapRef.current.flyTo({
         pitch: 0,
         bearing: 0,
-        duration: 1000,
+        duration: isMotionReduced ? 0 : 1000,
         essential: true
       });
       setViewState(vs => ({ ...vs, pitch: 0, bearing: 0 }));
     }
-  }, [setViewState]);
+    setIs3DMap(false);
+    setActiveViewpoint(null);
+  }, [isMotionReduced, setIs3DMap, setViewState]);
+
+  const handlePanBy = useCallback((offset: [number, number]) => {
+    mapRef.current?.panBy(offset, { duration: isMotionReduced ? 0 : 250 });
+  }, [isMotionReduced]);
+
+  const handleRotateBy = useCallback((deltaDegrees: number) => {
+    const currentBearing =
+      typeof mapRef.current?.getBearing === 'function'
+        ? mapRef.current.getBearing()
+        : (viewState.bearing ?? 0);
+    const nextBearing = ((Math.round(currentBearing + deltaDegrees) % 360) + 360) % 360;
+    mapRef.current?.easeTo({
+      bearing: nextBearing,
+      duration: isMotionReduced ? 0 : 250,
+      essential: true,
+    });
+    setViewState(vs => ({ ...vs, bearing: nextBearing }));
+  }, [isMotionReduced, setViewState, viewState.bearing]);
+
+  const handlePitchBy = useCallback((deltaDegrees: number) => {
+    const currentPitch =
+      typeof mapRef.current?.getPitch === 'function'
+        ? mapRef.current.getPitch()
+        : (viewState.pitch ?? 0);
+    const nextPitch = Math.max(0, Math.min(60, Math.round(currentPitch + deltaDegrees)));
+    mapRef.current?.easeTo({
+      pitch: nextPitch,
+      duration: isMotionReduced ? 0 : 250,
+      essential: true,
+    });
+    setViewState(vs => ({ ...vs, pitch: nextPitch }));
+    setIs3DMap(nextPitch > 0);
+    if (nextPitch === 0) {
+      setActiveViewpoint(null);
+    }
+  }, [isMotionReduced, setIs3DMap, setViewState, viewState.pitch]);
 
   const handleJumpToLocation = useCallback((center: { lat: number; lng: number }, zoom = 15) => {
     if (mapRef.current) {
@@ -7149,6 +7187,9 @@ export const MapPage = () => {
               is3D={is3DMap}
               onToggle3D={handleToggle3D}
               onResetNorth={handleResetNorth}
+              onPanBy={handlePanBy}
+              onRotateBy={handleRotateBy}
+              onPitchBy={handlePitchBy}
               isMapFullscreen={isMapFullscreen}
               setIsMapFullscreen={setIsMapFullscreen}
               showCrosshair={showCrosshair}
