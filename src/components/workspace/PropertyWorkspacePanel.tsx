@@ -45,13 +45,16 @@
  *     to GET /api/db/* reads (requireAuth + RequesterScope server-side).
  *   - 2026-12-26: Delegated Google Meet space provisioning to shared
  *     src/services/googleMeetService.ts helper.
+ *   - 2026-12-27: Parallelized /api/db/* slice fetches with AbortController
+ *     keyed on propId/user, fixed isLoadingDbData cleanup, and scoped
+ *     post-write refreshes to the modified domain slice.
  *
  * AI AGENT NOTES:
  *   - The property ID used for relational lookups is
  *     parcel.erfNumber || parcel.id || 'unknown'.
  * ============================================================
  */
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useAuth } from '@/contexts/AuthContext';
 import { usePropertyAttachments } from '@/hooks/usePropertyAttachments';
 import { createGoogleMeetSpace } from '@/services/googleMeetService';
@@ -96,9 +99,18 @@ interface PropertyWorkspacePanelProps {
   insights?: string | null;
 }
 
+function isAbortError(err: unknown): boolean {
+  return (
+    (err instanceof DOMException && err.name === 'AbortError') ||
+    (err instanceof Error && err.name === 'AbortError') ||
+    (typeof err === 'object' && err !== null && (err as { name?: unknown }).name === 'AbortError')
+  );
+}
+
 export const PropertyWorkspacePanel = ({ parcel, valuation, risk, insights }: PropertyWorkspacePanelProps) => {
   const { user, googleAccessToken, signInWithGoogle, logout } = useAuth();
-  const { attachments: pickerAttachments, addAttachment: addPickerAttachment, removeAttachment: removePickerAttachment } = usePropertyAttachments(parcel?.erfNumber || parcel?.id || 'unknown');
+  const propId: string | null = parcel ? String(parcel.erfNumber || parcel.id || 'unknown') : null;
+  const { attachments: pickerAttachments, addAttachment: addPickerAttachment, removeAttachment: removePickerAttachment } = usePropertyAttachments(propId ?? 'unknown');
   const [isPickerLoading, setIsPickerLoading] = useState(false);
   const { toast } = useToast();
 
@@ -162,46 +174,120 @@ export const PropertyWorkspacePanel = ({ parcel, valuation, risk, insights }: Pr
     syncUserDb();
   }, [user]);
 
-  // Fetch relational data for the active map parcel selection
-  const fetchDbData = async () => {
-    const propId = parcel?.erfNumber || parcel?.id || 'unknown';
-    setIsLoadingDbData(true);
+  // Shared auth-header helper for /api/db/* requests
+  const getDbAuthHeaders = useCallback(async (): Promise<Record<string, string>> => {
+    // Phase C (Task 1): GET /api/db/* requires a verified identity
+    // (requireAuth + RequesterScope), so attach the Bearer token like the
+    // POST handlers below. Without it the reads 401 and render empty.
+    const idToken = await user?.getIdToken();
+    return idToken ? { Authorization: `Bearer ${idToken}` } : {};
+  }, [user]);
+
+  const fetchNotes = useCallback(async (
+    targetPropId: string,
+    authHeaders: Record<string, string>,
+    signal?: AbortSignal
+  ) => {
     try {
-      // Phase C (Task 1): GET /api/db/* requires a verified identity
-      // (requireAuth + RequesterScope), so attach the Bearer token like the
-      // POST handlers below. Without it the reads 401 and render empty.
-      const idToken = await user?.getIdToken();
-      const authHeaders = idToken ? { Authorization: `Bearer ${idToken}` } : {};
-      // 1. Property notes
-      const notesRes = await fetch(`/api/db/property-notes/${propId}`, { headers: authHeaders });
+      const notesRes = await fetch(`/api/db/property-notes/${targetPropId}`, {
+        headers: authHeaders,
+        ...(signal ? { signal } : {}),
+      });
+      if (signal?.aborted) return;
       if (notesRes.ok) {
-        setDbNotes(await notesRes.json());
-      }
-      // 2. Geospatial physical observations
-      const obsRes = await fetch(`/api/db/field-observations/${propId}`, { headers: authHeaders });
-      if (obsRes.ok) {
-        setDbObservations(await obsRes.json());
-      }
-      // 3. CRM leads
-      const leadsRes = await fetch(`/api/db/property-leads/${propId}`, { headers: authHeaders });
-      if (leadsRes.ok) {
-        setDbLeads(await leadsRes.json());
+        const data = await notesRes.json();
+        if (!signal?.aborted) {
+          setDbNotes(data);
+        }
       }
     } catch (err) {
-      console.warn('[DB-FETCH-WARN] Relational fetching failed gracefully:', err);
-    } finally {
-      setLoadingAction(null);
+      if (signal?.aborted || isAbortError(err)) return;
+      console.warn('[DB-FETCH-WARN] Property notes fetching failed gracefully:', err);
     }
-  };
+  }, []);
 
-  const fetchDbDataRef = React.useRef(fetchDbData);
-  fetchDbDataRef.current = fetchDbData;
+  const fetchObservations = useCallback(async (
+    targetPropId: string,
+    authHeaders: Record<string, string>,
+    signal?: AbortSignal
+  ) => {
+    try {
+      const obsRes = await fetch(`/api/db/field-observations/${targetPropId}`, {
+        headers: authHeaders,
+        ...(signal ? { signal } : {}),
+      });
+      if (signal?.aborted) return;
+      if (obsRes.ok) {
+        const data = await obsRes.json();
+        if (!signal?.aborted) {
+          setDbObservations(data);
+        }
+      }
+    } catch (err) {
+      if (signal?.aborted || isAbortError(err)) return;
+      console.warn('[DB-FETCH-WARN] Field observations fetching failed gracefully:', err);
+    }
+  }, []);
+
+  const fetchLeads = useCallback(async (
+    targetPropId: string,
+    authHeaders: Record<string, string>,
+    signal?: AbortSignal
+  ) => {
+    try {
+      const leadsRes = await fetch(`/api/db/property-leads/${targetPropId}`, {
+        headers: authHeaders,
+        ...(signal ? { signal } : {}),
+      });
+      if (signal?.aborted) return;
+      if (leadsRes.ok) {
+        const data = await leadsRes.json();
+        if (!signal?.aborted) {
+          setDbLeads(data);
+        }
+      }
+    } catch (err) {
+      if (signal?.aborted || isAbortError(err)) return;
+      console.warn('[DB-FETCH-WARN] Property leads fetching failed gracefully:', err);
+    }
+  }, []);
+
+  // Fetch relational data for the active map parcel selection concurrently
+  const fetchDbData = useCallback(async (targetPropId: string, signal?: AbortSignal) => {
+    setIsLoadingDbData(true);
+    try {
+      const authHeaders = await getDbAuthHeaders();
+      if (signal?.aborted) return;
+      await Promise.allSettled([
+        fetchNotes(targetPropId, authHeaders, signal),
+        fetchObservations(targetPropId, authHeaders, signal),
+        fetchLeads(targetPropId, authHeaders, signal),
+      ]);
+    } catch (err) {
+      if (!signal?.aborted && !isAbortError(err)) {
+        console.warn('[DB-FETCH-WARN] Relational fetching failed gracefully:', err);
+      }
+    } finally {
+      if (!signal?.aborted) {
+        setIsLoadingDbData(false);
+      }
+    }
+  }, [getDbAuthHeaders, fetchNotes, fetchObservations, fetchLeads]);
+
+  const dbFetchAbortRef = useRef<AbortController | null>(null);
 
   useEffect(() => {
-    if (parcel) {
-      fetchDbDataRef.current();
-    }
-  }, [parcel]);
+    if (!propId) return;
+    const controller = new AbortController();
+    dbFetchAbortRef.current = controller;
+    void fetchDbData(propId, controller.signal);
+    return () => {
+      controller.abort();
+      if (dbFetchAbortRef.current === controller) {
+        dbFetchAbortRef.current = null;
+      }
+    };
+  }, [propId, user, fetchDbData]);
 
   // Handler for adding dynamic notes
   const handleAddNote = async (e: React.SubmitEvent<HTMLFormElement>) => {
@@ -235,7 +321,7 @@ export const PropertyWorkspacePanel = ({ parcel, valuation, risk, insights }: Pr
         setNewNoteContent('');
         setNewNoteColor('white');
         setNewNoteIsPinned(false);
-        fetchDbData();
+        void fetchNotes(propId, { Authorization: `Bearer ${idToken}` }, dbFetchAbortRef.current?.signal);
 
         // Optional dual-dispatch to Google Keep if Google session is authenticated
         if (googleAccessToken) {
@@ -299,7 +385,9 @@ export const PropertyWorkspacePanel = ({ parcel, valuation, risk, insights }: Pr
             });
             return;
           }
-          await fetchDbData();
+          const targetPropId = propId ?? 'unknown';
+          const authHeaders = await getDbAuthHeaders();
+          await fetchNotes(targetPropId, authHeaders, dbFetchAbortRef.current?.signal);
         } catch (err: unknown) {
           console.error('Failed to delete note:', err);
           const message =
@@ -345,7 +433,7 @@ export const PropertyWorkspacePanel = ({ parcel, valuation, risk, insights }: Pr
       if (res.ok) {
         setNewObservationText('');
         setNewObservationRisk('low');
-        fetchDbData();
+        void fetchObservations(propId, { Authorization: `Bearer ${idToken}` }, dbFetchAbortRef.current?.signal);
       }
     } catch (err) {
       console.error('Failed saving field record:', err);
@@ -383,7 +471,7 @@ export const PropertyWorkspacePanel = ({ parcel, valuation, risk, insights }: Pr
         setNewLeadInterest('cold');
         setNewLeadBudget('');
         setNewLeadNotes('');
-        fetchDbData();
+        void fetchLeads(propId, { Authorization: `Bearer ${idToken}` }, dbFetchAbortRef.current?.signal);
       }
     } catch (err) {
       console.error('Failed recording CRM pipeline lead:', err);
@@ -1140,7 +1228,11 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
         });
         
         // Refresh observation panel automatically
-        fetchDbData();
+        void fetchObservations(
+          propId ?? 'unknown',
+          { Authorization: `Bearer ${idToken}` },
+          dbFetchAbortRef.current?.signal
+        );
       }
 
       setActionSuccess(prev => ({ 
@@ -1720,7 +1812,7 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
                   type="date" 
                   value={inspectionDate}
                   onChange={(e) => setInspectionDate(e.target.value)}
-                  className="w-full text-xs p-1.5 border border-surface-200 rounded text-surface-800 focus:outline-primary-500" 
+                  className="w-full text-xs p-1.5 border border-border-control rounded text-surface-800 focus:outline-primary-500" 
                 />
               </div>
               <div className="space-y-1">
@@ -1729,7 +1821,7 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
                   type="time" 
                   value={inspectionTime}
                   onChange={(e) => setInspectionTime(e.target.value)}
-                  className="w-full text-xs p-1.5 border border-surface-200 rounded text-surface-800 focus:outline-primary-500" 
+                  className="w-full text-xs p-1.5 border border-border-control rounded text-surface-800 focus:outline-primary-500" 
                 />
               </div>
             </div>
@@ -1791,7 +1883,7 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
                 <p className="font-bold">Virtual Workspace Room Created</p>
                 <div className="flex items-center justify-between gap-2 p-1.5 bg-surface-50 border border-state-success/25 rounded-lg">
                   <span className="font-mono text-[10px] text-surface-900 select-all font-bold">{createdMeet?.code}</span>
-                  <a href={createdMeet?.url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 font-semibold text-xs text-fg-on-primary bg-primary-fill hover:bg-primary-fill-hover px-2.5 py-1 rounded-md transition-all active:scale-95 shadow-sm">
+                  <a href={createdMeet?.url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 font-semibold text-xs text-state-success-on-solid bg-state-success-solid hover:bg-state-success-solid/90 px-2.5 py-1 rounded-md transition-all active:scale-95 shadow-sm">
                     Join Call <ExternalLink className="w-2.5 h-2.5" />
                   </a>
                 </div>
@@ -1876,7 +1968,7 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
                   <select 
                     value={selectedContactEmail}
                     onChange={(e) => setSelectedContactEmail(e.target.value)}
-                    className="w-full text-xs p-1.5 bg-surface-50 border border-surface-200 rounded text-surface-800 pr-8 appearance-none focus:outline-primary-500 cursor-pointer"
+                    className="w-full text-xs p-1.5 bg-surface-50 border border-border-control rounded text-surface-800 pr-8 appearance-none focus:outline-primary-500 cursor-pointer"
                   >
                     {contacts.map((c, idx) => (
                       <option key={idx} value={c.email}>{c.name} ({c.email})</option>
@@ -1890,7 +1982,7 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
                   placeholder="Enter custom email address..." 
                   value={selectedContactEmail}
                   onChange={(e) => setSelectedContactEmail(e.target.value)}
-                  className="w-full text-xs p-1.5 border border-surface-200 rounded text-surface-800 focus:outline-primary-500"
+                  className="w-full text-xs p-1.5 border border-border-control rounded text-surface-800 focus:outline-primary-500"
                 />
               )}
             </div>
@@ -2132,7 +2224,7 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
                   <select 
                     value={selectedChatSpaceId}
                     onChange={(e) => setSelectedChatSpaceId(e.target.value)}
-                    className="w-full text-xs p-1.5 bg-surface-50 border border-surface-200 rounded text-surface-800 pr-8 appearance-none focus:outline-primary-500 cursor-pointer"
+                    className="w-full text-xs p-1.5 bg-surface-50 border border-border-control rounded text-surface-800 pr-8 appearance-none focus:outline-primary-500 cursor-pointer"
                   >
                     {chatSpaces.map((s, idx) => (
                       <option key={idx} value={s.id}>{s.name}</option>
@@ -2146,7 +2238,7 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
                   placeholder="Enter Space ID (e.g., spaces/AAAAa12...)" 
                   value={selectedChatSpaceId}
                   onChange={(e) => setSelectedChatSpaceId(e.target.value)}
-                  className="w-full text-xs p-1.5 border border-surface-200 rounded text-surface-800 focus:outline-primary-500"
+                  className="w-full text-xs p-1.5 border border-border-control rounded text-surface-800 focus:outline-primary-500"
                 />
               )}
             </div>
@@ -2159,7 +2251,7 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
                 placeholder="Compose a custom notification (or leave empty to dispatch automatic status ledger)..."
                 value={chatMessageText}
                 onChange={(e) => setChatMessageText(e.target.value)}
-                className="w-full text-xs p-1.5 border border-surface-200 rounded text-surface-800 focus:outline-primary-500 resize-none"
+                className="w-full text-xs p-1.5 border border-border-control rounded text-surface-800 focus:outline-primary-500 resize-none"
               />
             </div>
           </div>
@@ -2248,7 +2340,7 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
                       placeholder="Note Title" 
                       value={newNoteTitle}
                       onChange={(e) => setNewNoteTitle(e.target.value)}
-                      className="w-full text-xs p-2 border border-surface-200 rounded focus:outline-primary-500"
+                      className="w-full text-xs p-2 border border-border-control rounded focus:outline-primary-500"
                     />
                   </div>
                   
@@ -2258,7 +2350,7 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
                       rows={3}
                       value={newNoteContent}
                       onChange={(e) => setNewNoteContent(e.target.value)}
-                      className="w-full text-xs p-2 border border-surface-200 rounded focus:outline-primary-500 resize-none"
+                      className="w-full text-xs p-2 border border-border-control rounded focus:outline-primary-500 resize-none"
                     />
                   </div>
 
@@ -2415,7 +2507,7 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
                       rows={3}
                       value={newObservationText}
                       onChange={(e) => setNewObservationText(e.target.value)}
-                      className="w-full text-xs p-2 border border-surface-200 rounded focus:outline-primary-500 resize-none"
+                      className="w-full text-xs p-2 border border-border-control rounded focus:outline-primary-500 resize-none"
                     />
                   </div>
 
@@ -2424,7 +2516,7 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
                     <select
                       value={newObservationRisk}
                       onChange={(e) => setNewObservationRisk(e.target.value)}
-                      className="w-full text-xs p-1.5 border border-surface-200 rounded text-surface-800 bg-surface-50"
+                      className="w-full text-xs p-1.5 border border-border-control rounded text-surface-800 bg-surface-50"
                     >
                       <option value="low">Low Risk - Compliant State</option>
                       <option value="medium">Medium Risk - Requires Verification</option>
@@ -2514,7 +2606,7 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
                       placeholder="e.g. Redefine Properties Ltd" 
                       value={newLeadName}
                       onChange={(e) => setNewLeadName(e.target.value)}
-                      className="w-full text-xs p-2 border border-surface-200 rounded focus:outline-primary-500"
+                      className="w-full text-xs p-2 border border-border-control rounded focus:outline-primary-500"
                     />
                   </div>
 
@@ -2525,7 +2617,7 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
                       placeholder="e.g. projects@redefine.co.za / +27..." 
                       value={newLeadContact}
                       onChange={(e) => setNewLeadContact(e.target.value)}
-                      className="w-full text-xs p-2 border border-surface-200 rounded focus:outline-primary-500"
+                      className="w-full text-xs p-2 border border-border-control rounded focus:outline-primary-500"
                     />
                   </div>
 
@@ -2537,7 +2629,7 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
                         placeholder="ZAR Budget" 
                         value={newLeadBudget}
                         onChange={(e) => setNewLeadBudget(e.target.value)}
-                        className="w-full text-xs p-2 border border-surface-200 rounded focus:outline-primary-500"
+                        className="w-full text-xs p-2 border border-border-control rounded focus:outline-primary-500"
                       />
                     </div>
                     
@@ -2546,7 +2638,7 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
                       <select
                         value={newLeadInterest}
                         onChange={(e) => setNewLeadInterest(e.target.value)}
-                        className="w-full text-xs p-1.5 border border-surface-200 rounded text-surface-800 bg-surface-50"
+                        className="w-full text-xs p-1.5 border border-border-control rounded text-surface-800 bg-surface-50"
                       >
                         <option value="cold">Cold Inquiry</option>
                         <option value="warm">Warm Prospect</option>
@@ -2562,7 +2654,7 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
                       rows={2}
                       value={newLeadNotes}
                       onChange={(e) => setNewLeadNotes(e.target.value)}
-                      className="w-full text-xs p-2 border border-surface-200 rounded focus:outline-primary-500 resize-none"
+                      className="w-full text-xs p-2 border border-border-control rounded focus:outline-primary-500 resize-none"
                     />
                   </div>
 

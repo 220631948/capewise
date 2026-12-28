@@ -45,6 +45,7 @@
  */
 
 import React, { useState } from 'react';
+import { IconButton } from '@/components/ui/IconButton';
 import {
   ShieldAlert,
   AlertTriangle,
@@ -195,14 +196,14 @@ export const StatutoryBlockerAlertCard: React.FC<StatutoryBlockerAlertCardProps>
 
         {/* Expand/Collapse Toggle */}
         {(activeFindings.length > 0 || statutoryNotices.length > 0) && (
-          <button
+          <IconButton
             type="button"
+            size="compact"
+            icon={expanded ? ChevronUp : ChevronDown}
+            label={expanded ? 'Collapse findings' : 'Expand findings'}
             onClick={() => setExpanded(!expanded)}
-            className="p-1 rounded text-fg-secondary hover:bg-muted/50 transition-colors"
-            aria-label={expanded ? 'Collapse findings' : 'Expand findings'}
-          >
-            {expanded ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
-          </button>
+            className="rounded text-fg-secondary hover:bg-muted/50"
+          />
         )}
       </div>
 

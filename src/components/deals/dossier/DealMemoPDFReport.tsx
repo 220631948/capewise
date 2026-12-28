@@ -474,3 +474,9 @@ export const DealMemoPDFReport = ({ deal, branding, ref }: DealMemoPDFReportProp
 };
 
 DealMemoPDFReport.displayName = 'DealMemoPDFReport';
+
+export {
+  buildDealMemoPdfBytes,
+  type DealMemoPdfDeal,
+  type DealMemoPdfOptions,
+} from '@/services/pdf/dealMemoPdfBuilder';

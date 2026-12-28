@@ -66,17 +66,16 @@
  * ============================================================
  */
 
-import React, { useState, useRef, useMemo } from 'react';
+import React, { useState, useMemo } from 'react';
 import { useNavigate } from 'react-router';
-import { useReactToPrint } from 'react-to-print';
 import type { DealRecord, DealStage } from '@/types/domain';
 import { DEAL_STAGE_LABELS, nextDealStage, prevDealStage } from '@/types/domain';
 import { ConfidenceBadge } from '@/components/ui/ConfidenceBadge';
 import { Button } from '@/components/ui/Button';
+import { IconButton } from '@/components/ui/IconButton';
 import { Sheet, SheetContent, SheetTitle, SheetDescription } from '@/components/ui/Sheet';
 import { useToast } from '@/components/ui/useToast';
 import { useAsyncAction } from '@/hooks/useAsyncAction';
-import { DealMemoPDFReport } from '@/components/deals/dossier/DealMemoPDFReport';
 import {
   DEAL_DOSSIER_ZAR_OPTIONS,
   deriveDealRatesData,
@@ -84,6 +83,9 @@ import {
   deriveDueDiligenceSummary,
   type DossierDealRecord,
 } from '@/components/deals/dossier/dealDossierDerivations';
+import { fetchActiveTenantBranding } from '@/services/branding/clientBranding';
+import { buildBrandedFilename } from '@/services/branding/pdfBrandingAdapter';
+import { downloadPdfBytes } from '@/utils/blobDownload';
 
 
 import {
@@ -129,7 +131,7 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
   const navigate = useNavigate();
   const { toast } = useToast();
   const [activeTab, setActiveTab] = useState<DossierTab>('underwriting');
-  const reportRef = useRef<HTMLDivElement>(null);
+  const [isExportingMemo, setIsExportingMemo] = useState(false);
 
   const { execute: executeStageChange, isPending: isStageActionPending } = useAsyncAction(
     async (dealId: string, targetStage: DealStage) => {
@@ -141,10 +143,44 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
 
   const isStageBusy = Boolean(isStageUpdating || isStageActionPending);
 
-  const handlePrint = useReactToPrint({
-    contentRef: reportRef,
-    documentTitle: deal ? `CapeWise_IC_Memo_${deal.parcelId}_${deal.projectName.replace(/\s+/g, '_')}` : 'CapeWise_IC_Memo',
-  });
+  const handleExportIcMemo = async () => {
+    if (!deal || isExportingMemo) return;
+    setIsExportingMemo(true);
+    try {
+      const brandingPromise = fetchActiveTenantBranding();
+      const { buildDealMemoPdfBytes } = await import(
+        '@/components/deals/dossier/DealMemoPDFReport'
+      );
+      const resolvedBranding = await brandingPromise;
+      const pdfBytes = await buildDealMemoPdfBytes({
+        deal,
+        branding: resolvedBranding,
+      });
+
+      const parcelSegment = deal.parcelId.replace(/[^a-zA-Z0-9_-]+/g, '_') || 'Parcel';
+      const projectSegment = deal.projectName.replace(/[^a-zA-Z0-9_-]+/g, '_') || 'Deal';
+      const filename = buildBrandedFilename(
+        resolvedBranding,
+        `IC_Memo_${parcelSegment}_${projectSegment}.pdf`,
+        {
+          defaultFilename: `CapeWise_IC_Memo_${parcelSegment}_${projectSegment}.pdf`,
+        }
+      );
+
+      downloadPdfBytes(pdfBytes, filename);
+    } catch (err: unknown) {
+      toast({
+        title: 'IC Memo Export Failed',
+        description:
+          err instanceof Error
+            ? err.message
+            : 'Unable to generate Investment Committee Memo PDF.',
+        variant: 'destructive',
+      });
+    } finally {
+      setIsExportingMemo(false);
+    }
+  };
 
   const dossier = deal?.evidenceDossier;
 
@@ -297,12 +333,14 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
               type="button"
               variant="outline"
               size="sm"
-              onClick={() => handlePrint()}
+              disabled={isExportingMemo}
+              aria-busy={isExportingMemo}
+              onClick={() => void handleExportIcMemo()}
               className="bg-primary-600 hover:bg-primary-500 text-surface-50 border-primary-500 font-semibold text-xs gap-1.5 h-8 shadow-sm"
               title="Export 1-Click Investment Committee Deal Memo PDF"
             >
               <Printer className="w-3.5 h-3.5" />
-              <span>IC Memo</span>
+              <span>{isExportingMemo ? 'Generating…' : 'IC Memo'}</span>
             </Button>
 
             <button
@@ -382,7 +420,13 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
           {/* Tab Content Body */}
           <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-4">
             {/* TAB 1: UNDERWRITING */}
-            <TabsContent value="underwriting" className="mt-0">
+            <TabsContent
+              value="underwriting"
+              forceMount
+              hidden={activeTab !== 'underwriting'}
+              className="mt-0"
+            >
+              {activeTab === 'underwriting' && (
               <div className="space-y-4">
               {/* Valuation & Yield Summary */}
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
@@ -464,11 +508,18 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
                   <p className="mt-0.5">{ratesData.formulaRef}. Underwriting values are preserved as frozen audit-proof snapshots upon deal creation.</p>
                 </div>
               </div>
-            </div>
+              </div>
+              )}
           </TabsContent>
 
           {/* TAB 2: ZONING & RIGHTS */}
-          <TabsContent value="zoning" className="mt-0">
+          <TabsContent
+            value="zoning"
+            forceMount
+            hidden={activeTab !== 'zoning'}
+            className="mt-0"
+          >
+            {activeTab === 'zoning' && (
             <div className="space-y-4">
               {!zoningInfo.isVerified && (
                 <div
@@ -534,10 +585,17 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
                 )}
               </div>
             </div>
+            )}
           </TabsContent>
 
           {/* TAB 3: SPATIAL EVIDENCE */}
-          <TabsContent value="evidence" className="mt-0">
+          <TabsContent
+            value="evidence"
+            forceMount
+            hidden={activeTab !== 'evidence'}
+            className="mt-0"
+          >
+            {activeTab === 'evidence' && (
             <div className="space-y-3">
               <div className="flex items-center justify-between text-xs text-surface-400 font-mono">
                 <span>Frozen Spatial Findings ({spatialFindings.length})</span>
@@ -563,10 +621,17 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
                 ))
               )}
             </div>
+            )}
           </TabsContent>
 
           {/* TAB 4: DUE DILIGENCE CHECKLIST */}
-          <TabsContent value="checklist" className="mt-0">
+          <TabsContent
+            value="checklist"
+            forceMount
+            hidden={activeTab !== 'checklist'}
+            className="mt-0"
+          >
+            {activeTab === 'checklist' && (
             <div className="space-y-4">
               <div className="p-3 bg-surface-900/60 border border-surface-800 rounded-xl">
                 <div className="flex items-center justify-between mb-2">
@@ -606,18 +671,15 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
                             : 'bg-surface-900/80 border-surface-700/80 text-surface-200'
                         )}
                       >
-                        <button
+                        <IconButton
                           type="button"
+                          size="compact"
+                          icon={isVerified ? CheckSquare : Square}
+                          label={`Toggle ${item.title}`}
                           onClick={() => handleToggleChecklistItem(item.id)}
-                          className="mt-0.5 text-surface-400 hover:text-primary-400 cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-focus-ring rounded"
-                          aria-label={`Toggle ${item.title}`}
-                        >
-                          {isVerified ? (
-                            <CheckSquare className="w-4 h-4 text-state-success" />
-                          ) : (
-                            <Square className="w-4 h-4 text-surface-500" />
-                          )}
-                        </button>
+                          iconClassName={isVerified ? 'w-4 h-4 text-state-success' : 'w-4 h-4 text-surface-500'}
+                          className="mt-0.5 text-surface-400 hover:text-primary-400 rounded"
+                        />
 
                         <div className="flex-1 min-w-0">
                           <div className="flex items-center gap-2 flex-wrap mb-0.5">
@@ -643,6 +705,7 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
                 )}
               </div>
             </div>
+            )}
           </TabsContent>
         </div>
         </Tabs>
@@ -686,13 +749,6 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
             )}
           </div>
         </div>
-
-      {/* Hidden Printable IC Deal Memo Target for react-to-print */}
-      <div className="hidden">
-        <div ref={reportRef}>
-          <DealMemoPDFReport deal={deal} />
-        </div>
-      </div>
       </SheetContent>
     </Sheet>
   );
