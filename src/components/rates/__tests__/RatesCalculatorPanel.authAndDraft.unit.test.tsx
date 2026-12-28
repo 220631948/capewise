@@ -226,7 +226,7 @@ describe('RatesCalculatorPanel Draft Hydration, Editorial Auth & PublicLayout Re
         });
 
         assert.ok(
-          container.textContent?.includes('Snapshot saved to local workspace drafts.'),
+          container.textContent?.includes("Snapshot saved to this browser's local workspace storage."),
           'Signed-in editorial user must see saved confirmation notice',
         );
         assert.ok(

@@ -34,19 +34,20 @@
  * ============================================================
  */
 
-import React from 'react';
+import React, { useCallback } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { Calculator, Link as LinkIcon } from 'lucide-react';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
-import { RatesCalculatorPanel } from '@/components/rates/RatesCalculatorPanel';
-import type { CoctRatesCategory } from '@/services/SpatialComputationService';
-
-function parseCategory(raw: string | null): CoctRatesCategory | undefined {
-  if (raw === 'residential' || raw === 'commercial') {
-    return raw;
-  }
-  return undefined;
-}
+import {
+  RatesCalculatorPanel,
+  type RatesCalculatorStateSnapshot,
+} from '@/components/rates/RatesCalculatorPanel';
+import {
+  buildRatesCalculatorSearchParams,
+  parseRatesCategory,
+  parseRatesMeterSize,
+  parseRatesValuation,
+} from '@/utils/ratesCalculatorUrl';
 
 export const RatesCalculatorPage: React.FC = () => {
   useRouteMeta({
@@ -55,11 +56,41 @@ export const RatesCalculatorPage: React.FC = () => {
       'Estimate City of Cape Town FY2026/27 post-SAPOA property rates, residential threshold exemptions, and utility availability charges.',
   });
 
-  const [searchParams] = useSearchParams();
-  const rawVal = Number(searchParams.get('val'));
-  const initialValuationZar =
-    searchParams.has('val') && Number.isFinite(rawVal) && rawVal >= 0 ? rawVal : undefined;
-  const initialCategory = parseCategory(searchParams.get('cat'));
+  const [searchParams, setSearchParams] = useSearchParams();
+  const hasExplicitUrlParams =
+    searchParams.has('val') ||
+    searchParams.has('cat') ||
+    searchParams.has('meter') ||
+    searchParams.has('erf') ||
+    searchParams.has('suburb');
+
+  const initialValuationZar = parseRatesValuation(searchParams.get('val'));
+  const initialCategory = parseRatesCategory(searchParams.get('cat'));
+  const initialMeterSizeMm = parseRatesMeterSize(searchParams.get('meter'));
+  const initialErf = searchParams.get('erf')?.trim() || undefined;
+  const initialSuburb = searchParams.get('suburb')?.trim() || undefined;
+
+  const handleStateChange = useCallback(
+    (state: RatesCalculatorStateSnapshot) => {
+      const nextParams = buildRatesCalculatorSearchParams({
+        val: state.marketValueZar,
+        cat: state.category,
+        meter: state.meterSizeMm,
+        erf: state.erfNumber ?? null,
+        suburb: state.suburb ?? null,
+      });
+      setSearchParams(
+        (prev) => {
+          if (prev.toString() === nextParams.toString()) {
+            return prev;
+          }
+          return nextParams;
+        },
+        { replace: true }
+      );
+    },
+    [setSearchParams]
+  );
 
   return (
     <div className="public-editorial min-h-screen bg-surface-950 text-surface-100 py-12 px-4 sm:px-6 lg:px-8">
@@ -97,6 +128,11 @@ export const RatesCalculatorPage: React.FC = () => {
           variant="editorial"
           initialValuationZar={initialValuationZar}
           initialCategory={initialCategory}
+          initialMeterSizeMm={initialMeterSizeMm}
+          erfNumber={initialErf}
+          initialSuburb={initialSuburb}
+          hasExplicitUrlParams={hasExplicitUrlParams}
+          onStateChange={handleStateChange}
         />
 
         <footer className="rounded-xl border border-surface-800 bg-surface-900 p-5 text-xs text-surface-300 flex flex-wrap items-center justify-between gap-3">
