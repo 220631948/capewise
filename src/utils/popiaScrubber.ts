@@ -36,6 +36,9 @@
  * CHANGE NOTES:
  *   - 2026-12-26: Extracted pure POPIA text scrubbing from src/lib/utils.ts
  *     and src/server/sentry.ts to eliminate regex duplication across runtimes.
+ *   - 2026-12-28: Expanded SA_PHONE_PATTERN for spaced/hyphenated SA numbers
+ *     and added canonical POPIA_SCRUB_KEYS + recursive scrubPopiaValue /
+ *     scrubPopiaObjectInPlace helpers for unified LLM payload sanitisation.
  *
  * AI AGENT NOTES:
  *   - Keep this module strictly free of clsx, tailwind-merge, and Sentry SDK imports.
@@ -54,8 +57,13 @@ export interface PopiaScrubOptions {
   emailPattern: RegExp;
 }
 
+export interface PopiaPayloadScrubOptions {
+  popia?: PopiaScrubOptions;
+  extraScrubKeys?: Iterable<string>;
+}
+
 export const SA_ID_PATTERN = /\b\d{13}\b/g;
-export const SA_PHONE_PATTERN = /(?:\+27|0)\d{9}/g;
+export const SA_PHONE_PATTERN = /(?<![\d.])(?:\+27(?:[ -]?\(0\))?[ -]?|0)[1-9]\d(?:[ -]?\d){7}(?!\d)/g;
 
 export const CLIENT_EMAIL_PATTERN =
   /([a-zA-Z0-9._-]+@[a-zA-Z0-9._-]+\.[a-zA-Z0-9_-]+)/gi;
@@ -85,6 +93,24 @@ export const SERVER_POPIA_PROFILE: PopiaScrubOptions = {
 };
 
 /**
+ * Canonical denylist of parcel/owner keys that must never leave the server
+ * in outbound LLM prompts or payloads (POPIA / tenant isolation).
+ */
+export const POPIA_SCRUB_KEYS: ReadonlySet<string> = new Set([
+  'owner',
+  'ownerName',
+  'ownerType',
+  'ownershipCategory',
+  'idNumber',
+  'owner_id',
+  'owner_email',
+  'titleDeedNumber',
+  'bondAmount',
+  'marketValue',
+  'purchasePrice',
+]);
+
+/**
  * Redact 13-digit SA IDs, email addresses, and South African phone numbers
  * from a text string using the provided POPIA token and email-pattern profile.
  */
@@ -97,7 +123,126 @@ export function scrubPopiaText(
   scrubbed = scrubbed.replace(SA_ID_PATTERN, options.tokens.id);
   // Remove emails
   scrubbed = scrubbed.replace(options.emailPattern, options.tokens.email);
-  // Remove phone numbers e.g. 0821234567, +27821234567
+  // Remove phone numbers e.g. 0821234567, 082 123 4567, 082-123-4567, +27 82 123 4567
   scrubbed = scrubbed.replace(SA_PHONE_PATTERN, options.tokens.phone);
   return scrubbed;
+}
+
+function buildEffectiveKeySet(extraScrubKeys?: Iterable<string>): ReadonlySet<string> {
+  if (!extraScrubKeys) {
+    return POPIA_SCRUB_KEYS;
+  }
+  const merged = new Set<string>(POPIA_SCRUB_KEYS);
+  for (const key of extraScrubKeys) {
+    merged.add(key);
+  }
+  return merged;
+}
+
+/**
+ * Recursively return a POPIA-scrubbed copy of any value:
+ * - Removes all POPIA_SCRUB_KEYS (plus any extraScrubKeys) at every nesting depth
+ * - Applies scrubPopiaText() to every string value at every nesting depth
+ * - Safe against circular references
+ */
+export function scrubPopiaValue<T>(
+  value: T,
+  options: PopiaPayloadScrubOptions = {}
+): T {
+  const popiaProfile = options.popia ?? SERVER_POPIA_PROFILE;
+  const scrubKeys = buildEffectiveKeySet(options.extraScrubKeys);
+  const seen = new WeakMap<object, unknown>();
+
+  const walk = (current: unknown): unknown => {
+    if (current === null || current === undefined) {
+      return current;
+    }
+    if (typeof current === 'string') {
+      return scrubPopiaText(current, popiaProfile);
+    }
+    if (typeof current !== 'object') {
+      return current;
+    }
+    if (current instanceof Date) {
+      return new Date(current.getTime());
+    }
+    if (seen.has(current)) {
+      return seen.get(current);
+    }
+    if (Array.isArray(current)) {
+      const out: unknown[] = [];
+      seen.set(current, out);
+      for (const item of current) {
+        out.push(walk(item));
+      }
+      return out;
+    }
+    const record = current as Record<string, unknown>;
+    const out: Record<string, unknown> = {};
+    seen.set(current, out);
+    for (const key of Object.keys(record)) {
+      if (scrubKeys.has(key)) {
+        continue;
+      }
+      out[key] = walk(record[key]);
+    }
+    return out;
+  };
+
+  return walk(value) as T;
+}
+
+/**
+ * Recursively scrub an object/array/string in place:
+ * - Deletes all POPIA_SCRUB_KEYS (plus any extraScrubKeys) at every nesting depth
+ * - Replaces every string value at every nesting depth with scrubPopiaText()
+ * - Safe against circular references
+ */
+export function scrubPopiaObjectInPlace<T>(
+  value: T,
+  options: PopiaPayloadScrubOptions = {}
+): T {
+  const popiaProfile = options.popia ?? SERVER_POPIA_PROFILE;
+  const scrubKeys = buildEffectiveKeySet(options.extraScrubKeys);
+  const seen = new WeakSet<object>();
+
+  const walk = (current: unknown): unknown => {
+    if (current === null || current === undefined) {
+      return current;
+    }
+    if (typeof current === 'string') {
+      return scrubPopiaText(current, popiaProfile);
+    }
+    if (typeof current !== 'object') {
+      return current;
+    }
+    if (seen.has(current)) {
+      return current;
+    }
+    seen.add(current);
+
+    if (Array.isArray(current)) {
+      for (let i = 0; i < current.length; i += 1) {
+        current[i] = walk(current[i]);
+      }
+      return current;
+    }
+
+    const record = current as Record<string, unknown>;
+    for (const key of Object.keys(record)) {
+      if (scrubKeys.has(key)) {
+        delete record[key];
+      } else {
+        const nextVal = record[key];
+        if (typeof nextVal === 'string') {
+          record[key] = scrubPopiaText(nextVal, popiaProfile);
+        } else if (nextVal && typeof nextVal === 'object') {
+          walk(nextVal);
+        }
+      }
+    }
+    return current;
+  };
+
+  return walk(value) as T;
 }

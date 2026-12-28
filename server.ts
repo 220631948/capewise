@@ -656,6 +656,11 @@ import {
   type GeminiRouteDependencies,
 } from './src/server/routes/geminiRoutes.ts';
 import {
+  geminiGateway,
+  POPIA_SCRUB_ERROR_MESSAGE,
+  PopiaScrubError,
+} from './src/server/ai/geminiGateway.ts';
+import {
   createEarthEngineStatusHandler,
   createEarthEngineCatalogHandler,
   createEarthEngineTileHandler,
@@ -4816,15 +4821,7 @@ async function startServer() {
          const apiKey = process.env.GEMINI_API_KEY;
          if (!apiKey) throw new Error("Gemini API key missing");
          
-         const { GoogleGenAI, Type } = await import("@google/genai");
-         const ai = new GoogleGenAI({
-           apiKey,
-           httpOptions: {
-             headers: {
-               'User-Agent': 'aistudio-build',
-             }
-           }
-         });
+         const Type = await geminiGateway.loadSchemaTypes();
          
           const systemPrompt = `
             You are an advanced GIS Agent specialized in analyzing Cape Town urban planning, real estate, and spatial datasets.
@@ -4841,9 +4838,13 @@ async function startServer() {
            Provide your detailed findings, reports, and recommendations in the 'insights' field as a clean, professionally formatted Markdown document.
          `;
          
-         const response = await ai.models.generateContent({
+         const response = await geminiGateway.generateContent({
+           apiKey,
            model: "gemini-3.5-flash",
-           contents: systemPrompt,
+           prompt: systemPrompt,
+           httpHeaders: {
+             'User-Agent': 'aistudio-build',
+           },
            config: {
              responseMimeType: "application/json",
              responseSchema: {
@@ -4906,10 +4907,10 @@ async function startServer() {
             suggestedLayers: parsedData.suggestedLayers || [],
             completedAt: FieldValue.serverTimestamp()
          });
-       } catch (err) {
+       } catch (err: unknown) {
          await reportRef.update({
             status: 'error',
-            error: err.message
+            error: err instanceof PopiaScrubError ? POPIA_SCRUB_ERROR_MESSAGE : (err instanceof Error ? err.message : 'GIS analysis failed')
          });
        }
     })();

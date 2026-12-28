@@ -66,6 +66,13 @@ import type { Auth } from 'firebase-admin/auth';
 import { App } from 'firebase-admin/app';
 import { FieldValue, Timestamp, getFirestore, type Firestore } from 'firebase-admin/firestore';
 import { scrubObject } from '../middleware/llmPayloadScrubber.ts';
+import {
+  geminiGateway,
+  POPIA_SCRUB_ERROR_MESSAGE,
+  PopiaScrubError,
+  type GeminiClientExecutor,
+} from '../ai/geminiGateway.ts';
+import { SERVER_POPIA_PROFILE, scrubPopiaValue } from '../../utils/popiaScrubber.ts';
 import { resolveSolarProviderKey, buildSolarInsightsUrl } from '../../services/solar/solarProviderKey.ts';
 import { resolveWardDemographics } from '../../data/wardDemographics.ts';
 import { sendSafeError } from '../http/sendSafeError.ts';
@@ -81,6 +88,8 @@ export interface GeminiRouteDependencies {
   getAdminApp?: () => App | null;
   adminApp?: App | null;
   getDb?: () => Firestore | null;
+  generateClient?: GeminiClientExecutor;
+  scrub?: <T>(value: T) => T;
 }
 
 const AREA_SUMMARY_CLASS_TTL_MS: Record<string, number> = {
@@ -177,20 +186,13 @@ export function createGeminiHandler(deps: GeminiRouteDependencies): RequestHandl
     }
 
     try {
-      const { GoogleGenAI } = await import("@google/genai");
-      const ai = new GoogleGenAI({
-        apiKey,
-        httpOptions: {
-          headers: {
-            'User-Agent': 'aistudio-build',
-          }
-        }
-      });
+      const gatewayHeaders = { 'User-Agent': 'aistudio-build' };
 
       if (action === 'parseQuery') {
-        const result = await ai.models.generateContent({
+        const result = await geminiGateway.generateContent({
+          apiKey,
           model: "gemini-3-flash-preview",
-          contents: `Parse the following search query into spatial mapping filters JSON: "${payload.query}"
+          prompt: `Parse the following search query into spatial mapping filters JSON: "${payload.query}"
           
           The available filters are:
           - priceMin (number)
@@ -204,13 +206,14 @@ export function createGeminiHandler(deps: GeminiRouteDependencies): RequestHandl
           Return ONLY the JSON object.`,
           config: {
             responseMimeType: "application/json",
-          }
+          },
+          httpHeaders: gatewayHeaders,
+          generateClient: deps.generateClient,
+          scrub: deps.scrub,
         });
         return res.json({ text: result.text });
       } else if (action === 'chat' || action === 'insights') {
-        const config: any = {
-          systemInstruction: payload.systemInstruction,
-        };
+        const config: Record<string, unknown> = {};
         
         let targetModel = payload.model || "gemini-2.5-flash";
         
@@ -226,10 +229,15 @@ export function createGeminiHandler(deps: GeminiRouteDependencies): RequestHandl
           delete config.maxOutputTokens;
         }
 
-        const result = await ai.models.generateContent({
+        const result = await geminiGateway.generateContent({
+          apiKey,
           model: targetModel,
-          contents: payload.prompt,
+          prompt: typeof payload.prompt === 'string' ? payload.prompt : String(payload.message ?? ''),
+          systemInstruction: typeof payload.systemInstruction === 'string' ? payload.systemInstruction : undefined,
           config,
+          httpHeaders: gatewayHeaders,
+          generateClient: deps.generateClient,
+          scrub: deps.scrub,
         });
 
         return res.json({ text: result.text });
@@ -531,9 +539,12 @@ export function createGeminiHandler(deps: GeminiRouteDependencies): RequestHandl
         const packHash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(JSON.stringify(evidencePack)));
         const finalHash = [...new Uint8Array(packHash)].map(b => b.toString(16).padStart(2, '0')).join('');
 
-        // Prompt construction with scrubbed pack
-        const scrubbed = JSON.parse(JSON.stringify(evidencePack, (k, v) => {
-          if (['ownerName', 'ownerType', 'ownershipCategory', 'idNumber', 'userId', 'tenantId'].includes(k)) return undefined;
+        // Prompt construction with POPIA-scrubbed pack (canonical keys + userId/tenantId + free-text PII)
+        const popiaScrubbedPack = scrubPopiaValue(evidencePack, {
+          popia: SERVER_POPIA_PROFILE,
+          extraScrubKeys: ['userId', 'tenantId'],
+        });
+        const scrubbed = JSON.parse(JSON.stringify(popiaScrubbedPack, (_k, v) => {
           if (typeof v === 'string' && v.length > 500) return v.slice(0, 500);
           return v;
         }));
@@ -573,12 +584,14 @@ Return JSON only.`;
         // Citation validator with one retry
         let validated: any = null;
         for (let attempt = 0; attempt < 2; attempt++) {
-          const { GoogleGenAI } = await import("@google/genai");
-          const ai = new GoogleGenAI({ apiKey, httpOptions: { headers: { 'User-Agent': 'aistudio-build' } } });
-          const summary = await ai.models.generateContent({
+          const summary = await geminiGateway.generateContent({
+            apiKey,
             model: "gemini-3-flash-preview",
-            contents: attempt === 1 ? `${prompt}\n\nPREVIOUS ATTEMPT FAILED VALIDATION. Every evidenceTable.sourceId MUST match an id in the packet's evidence array. Fix and retry.` : prompt,
+            prompt: attempt === 1 ? `${prompt}\n\nPREVIOUS ATTEMPT FAILED VALIDATION. Every evidenceTable.sourceId MUST match an id in the packet's evidence array. Fix and retry.` : prompt,
             config: { responseMimeType: "application/json", temperature: 0.2 },
+            httpHeaders: gatewayHeaders,
+            generateClient: deps.generateClient,
+            scrub: deps.scrub,
           });
 
           let parsed: any = {};
@@ -671,6 +684,9 @@ Return JSON only.`;
       
       res.status(400).json({ error: "Invalid action" });
     } catch (err: any) {
+      if (err instanceof PopiaScrubError) {
+        return res.status(500).json({ error: POPIA_SCRUB_ERROR_MESSAGE });
+      }
       const isQuotaError = err.message?.includes("429") || err.status === 429 || JSON.stringify(err).includes("RESOURCE_EXHAUSTED");
       const isUnavailableError = err.message?.includes("503") || err.status === 503 || JSON.stringify(err).includes("UNAVAILABLE");
       
@@ -737,16 +753,6 @@ export function createSpatialAnalyzeHandler(deps: GeminiRouteDependencies): Requ
     }
 
     try {
-      const { GoogleGenAI } = await import("@google/genai");
-      const ai = new GoogleGenAI({
-        apiKey,
-        httpOptions: {
-          headers: {
-            'User-Agent': 'aistudio-build-spatial',
-          }
-        }
-      });
-
       // Context construction for the AI
       let spatialContext = "No specific viewport bounding box was provided.";
       if (boundingBox && boundingBox.length === 4) {
@@ -787,18 +793,27 @@ Your answers MUST adhere to the following rules:
 4. Recommend concrete technical or next-logical next checks (e.g., consulting the official City of Cape Town Zoning Map Viewer, requesting a Zoning Scheme Certificate, evaluating sub-surface soil conditions for slope stability, checking municipal service connection capacity, or filing physical Section 137 clearances).
 5. Structure your output with highly scannable Markdown headings, bullet points, and brief tables where appropriate to summarize zoning limits or potential overlay restrictions.`;
 
-      const response = await ai.models.generateContent({
+      const response = await geminiGateway.generateContent({
+        apiKey,
         model: "gemini-2.5-flash", // Using high-performance gemini-2.5-flash for real-time synthesis
-        contents: promptMessage,
+        prompt: promptMessage,
+        systemInstruction,
         config: {
-          systemInstruction,
           temperature: 0.2, // Keep it precise and less creative
-        }
+        },
+        httpHeaders: {
+          'User-Agent': 'aistudio-build-spatial',
+        },
+        generateClient: deps.generateClient,
+        scrub: deps.scrub,
       });
 
       const text = response.text || "Failed to generate spatial analysis text.";
       res.json({ analysis: text, timestamp: new Date().toISOString() });
     } catch (err: any) {
+      if (err instanceof PopiaScrubError) {
+        return res.status(500).json({ error: POPIA_SCRUB_ERROR_MESSAGE });
+      }
       console.error('Spatial Analyze error:', err);
       sendSafeError(res, err, { message: "Failed to synthesize geospatial text analysis" });
     }

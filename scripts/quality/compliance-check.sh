@@ -90,6 +90,32 @@ else
   fail "scrubParcelData not referenced in src/ — PII may reach external LLM payloads"
 fi
 
+GATEWAY_FILE="$SRC/server/ai/geminiGateway.ts"
+if [[ -f "$GATEWAY_FILE" ]] && grep -q 'scrubPopiaValue' "$GATEWAY_FILE"; then
+  pass "Unified server-side POPIA Gemini gateway present at src/server/ai/geminiGateway.ts"
+else
+  fail "Unified POPIA Gemini gateway missing or not enforcing scrubPopiaValue at src/server/ai/geminiGateway.ts"
+fi
+
+DIRECT_GENAI=$(grep -rnE "(@google/genai|\.models\.generateContent\s*\()" "$SRC" "$REPO_ROOT/server.ts" "$REPO_ROOT/functions/src" \
+  --include='*.ts' --include='*.tsx' 2>/dev/null \
+  | grep -v "$GATEWAY_FILE" \
+  | grep -vE '(\.test\.|__tests__|^\s*[^:]+:[0-9]+:\s*\*|^\s*[^:]+:[0-9]+:\s*//)' || true)
+if [[ -z "$DIRECT_GENAI" ]]; then
+  pass "No direct @google/genai or models.generateContent calls outside src/server/ai/geminiGateway.ts"
+else
+  fail "Direct @google/genai or models.generateContent call(s) bypass the unified POPIA gateway: $(printf '%s' "$DIRECT_GENAI" | cut -d: -f1-2 | tr '\n' ' ')"
+fi
+
+DIRECT_FIREBASE_AI_CLOUD=$(grep -rnE "(from ['\"]firebase/ai['\"]|getGenerativeModel\s*\(|InferenceMode\.(ONLY_IN_CLOUD|PREFER_ON_DEVICE)|model\.generateContent(Stream)?\s*\()" "$SRC" \
+  --include='*.ts' --include='*.tsx' 2>/dev/null \
+  | grep -vE '(\.test\.|__tests__|^\s*[^:]+:[0-9]+:\s*\*|^\s*[^:]+:[0-9]+:\s*//)' || true)
+if [[ -z "$DIRECT_FIREBASE_AI_CLOUD" ]]; then
+  pass "No direct browser-to-cloud firebase/ai generateContent calls in src/"
+else
+  fail "Direct cloud firebase/ai call(s) found in src/ (must route through /api/gemini): $(printf '%s' "$DIRECT_FIREBASE_AI_CLOUD" | cut -d: -f1-2 | tr '\n' ' ')"
+fi
+
 # 2. Tenancy / authorization preconditions
 hdr "2. Tenancy & authorization — code-level preconditions"
 

@@ -37,67 +37,33 @@
  *     rather than repaired: the handler-level scrubObject() is the enforcement
  *     point and dead code here was a documentation hazard.
  *   - 2026-12-17: Header corrected. This module does not defend any route by itself.
+ *   - 2026-12-28: Delegated SCRUB_KEYS and scrubObject() to src/utils/popiaScrubber.ts
+ *     so both restricted keys and free-text strings (SA IDs, emails, formatted SA
+ *     phone numbers) are redacted recursively at every nesting depth.
  *
  * AI AGENT NOTES:
- *   - Field list is a DENYLIST. A new parcel field must be added here AND to
- *     src/services/geminiService.ts:scrubParcelData, or it will reach the model.
+ *   - Field list is a DENYLIST owned by src/utils/popiaScrubber.ts (POPIA_SCRUB_KEYS).
+ *     Both server routes and client scrubParcelData share that canonical set.
  *   - Never log the scrubbed values.
- *   - Known limitation: free-text fields (payload.prompt, userPrompt) cannot be
- *     denylist-scrubbed. They are bounded by length caps in server.ts instead.
  * ============================================================
  */
 
-// Fields that must never be sent to LLMs (POPIA / tenant isolation)
-// NOTE: 'owner' is the field that actually exists on ErfRecord
-// (src/types/spatial.ts) and the one the previous list missed - a review found
-// that the four ownerName/ownerType/ownershipCategory/idNumber names deleted by
-// the client scrubber do not exist on that type, so the real owner name was
-// passing through. The legacy names are kept deliberately: they cost nothing and
-// cover other parcel-shaped payloads.
-const SCRUB_KEYS = new Set([
-  'owner',
-  'ownerName',
-  'ownerType',
-  'ownershipCategory',
-  'idNumber',
-  'owner_id',
-  'owner_email',
-  'titleDeedNumber',
-  'bondAmount',
-  'marketValue',
-  'purchasePrice',
-]);
+import {
+  POPIA_SCRUB_KEYS,
+  SERVER_POPIA_PROFILE,
+  scrubPopiaObjectInPlace,
+} from '../../utils/popiaScrubber';
+
+// Canonical POPIA denylist shared across server routes, agent planner, Cloud Functions, and client.
+const SCRUB_KEYS = POPIA_SCRUB_KEYS;
 
 /**
- * Recursively remove SCRUB_KEYS from any object or array.
- * Mutates the input in place and returns it.
+ * Recursively remove SCRUB_KEYS and redact free-text POPIA identifiers
+ * (13-digit SA IDs, emails, formatted SA phone numbers) from any object,
+ * array, or string. Mutates objects/arrays in place and returns the result.
  */
 export function scrubObject<T>(obj: T): T {
-  if (obj === null || obj === undefined) {
-    return obj;
-  }
-
-  if (Array.isArray(obj)) {
-    for (const item of obj) {
-      scrubObject(item);
-    }
-    return obj;
-  }
-
-  if (typeof obj === 'object') {
-    for (const key of Object.keys(obj)) {
-      if (SCRUB_KEYS.has(key)) {
-        delete (obj as any)[key];
-      } else {
-        const value = (obj as any)[key];
-        if (value && typeof value === 'object') {
-          scrubObject(value);
-        }
-      }
-    }
-  }
-
-  return obj;
+  return scrubPopiaObjectInPlace(obj, { popia: SERVER_POPIA_PROFILE });
 }
 
 // Export SCRUB_KEYS for testing/inspection

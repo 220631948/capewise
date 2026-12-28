@@ -54,8 +54,11 @@ import type * as SentryNode from '@sentry/node';
 
 import {
   CLIENT_POPIA_PROFILE,
+  POPIA_SCRUB_KEYS,
   SERVER_POPIA_PROFILE,
+  scrubPopiaObjectInPlace,
   scrubPopiaText,
+  scrubPopiaValue,
 } from '../popiaScrubber.ts';
 import {
   POSTGRES_SECRET_PATTERN,
@@ -330,4 +333,70 @@ test('pure scrubber modules have zero third-party imports and callers do not dup
     assert.equal(source.includes('AIzaSy'), false);
     assert.equal(source.includes('postgres:\\/\\/'), false);
   }
+});
+
+test('scrubPopiaText redacts formatted SA phone numbers while preserving spatial terms, erf numbers, coords, and zoning codes', () => {
+  const input = [
+    'Erf 1042 in Claremont (SR1 / GR2 / MU3) at [-33.9249, 18.4241], SG26 C01600070000104200000.',
+    'Phones: 082 123 4567, 082-123-4567, +27 82 123 4567, +27-21-555-1234, +27 (0)82 123 4567.',
+    'Date 2026-12-28, decimal 0.0001234567.',
+  ].join(' ');
+
+  const scrubbed = scrubPopiaText(input, SERVER_POPIA_PROFILE);
+
+  assert.equal(scrubbed.includes('082 123 4567'), false);
+  assert.equal(scrubbed.includes('082-123-4567'), false);
+  assert.equal(scrubbed.includes('+27 82 123 4567'), false);
+  assert.equal(scrubbed.includes('+27-21-555-1234'), false);
+  assert.equal(scrubbed.includes('+27 (0)82 123 4567'), false);
+
+  assert.equal(scrubbed.includes('Erf 1042'), true);
+  assert.equal(scrubbed.includes('SR1 / GR2 / MU3'), true);
+  assert.equal(scrubbed.includes('[-33.9249, 18.4241]'), true);
+  assert.equal(scrubbed.includes('C01600070000104200000'), true);
+  assert.equal(scrubbed.includes('2026-12-28'), true);
+  assert.equal(scrubbed.includes('0.0001234567'), true);
+});
+
+test('scrubPopiaValue and scrubPopiaObjectInPlace strip all POPIA_SCRUB_KEYS and scrub nested free-text strings', () => {
+  assert.equal(POPIA_SCRUB_KEYS.has('owner_id'), true);
+  assert.equal(POPIA_SCRUB_KEYS.has('owner_email'), true);
+  assert.equal(POPIA_SCRUB_KEYS.has('titleDeedNumber'), true);
+  assert.equal(POPIA_SCRUB_KEYS.has('bondAmount'), true);
+  assert.equal(POPIA_SCRUB_KEYS.has('marketValue'), true);
+  assert.equal(POPIA_SCRUB_KEYS.has('purchasePrice'), true);
+
+  const raw = {
+    erfNumber: '1042',
+    owner: 'Jan',
+    owner_id: 'uid-1',
+    owner_email: 'jan@example.co.za',
+    titleDeedNumber: 'T123/2020',
+    bondAmount: 500000,
+    marketValue: 1200000,
+    purchasePrice: 950000,
+    notes: ['Call 082 123 4567', { detail: 'ID 8001015009087 email jan@example.co.za', ownerName: 'Secret' }],
+  };
+
+  const cloned = scrubPopiaValue(raw, { popia: SERVER_POPIA_PROFILE });
+  assert.equal('owner' in cloned, false);
+  assert.equal('owner_id' in cloned, false);
+  assert.equal('owner_email' in cloned, false);
+  assert.equal('titleDeedNumber' in cloned, false);
+  assert.equal('bondAmount' in cloned, false);
+  assert.equal('marketValue' in cloned, false);
+  assert.equal('purchasePrice' in cloned, false);
+  assert.equal(cloned.erfNumber, '1042');
+  assert.equal(cloned.notes[0], 'Call [REDACTED_PHONE]');
+  assert.equal((cloned.notes[1] as Record<string, unknown>).detail, 'ID [REDACTED_ID] email [REDACTED_EMAIL]');
+  assert.equal('ownerName' in (cloned.notes[1] as Record<string, unknown>), false);
+  // Original object must not be mutated by scrubPopiaValue
+  assert.equal(raw.owner, 'Jan');
+
+  // In-place scrubbing mutates and returns the same reference
+  const inPlaceTarget = structuredClone(raw);
+  const inPlaceResult = scrubPopiaObjectInPlace(inPlaceTarget, { popia: SERVER_POPIA_PROFILE });
+  assert.equal(inPlaceResult, inPlaceTarget);
+  assert.equal('owner_id' in inPlaceTarget, false);
+  assert.equal(inPlaceTarget.notes[0], 'Call [REDACTED_PHONE]');
 });

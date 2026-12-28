@@ -60,6 +60,12 @@ import {
   QUOTA_RESPONSES,
 } from '../quota/tenantQuotaGuard.ts';
 import { BIGQUERY_MAX_BYTES_BILLED } from './bigqueryAnalyticsRoutes.ts';
+import {
+  geminiGateway,
+  POPIA_SCRUB_ERROR_MESSAGE,
+  PopiaScrubError,
+  type GeminiClientExecutor,
+} from '../ai/geminiGateway.ts';
 
 /** Maximum permitted bounding box span in degrees (longitude or latitude). */
 export const AREA_SUMMARY_MAX_BBOX_SPAN_DEG = 2;
@@ -89,6 +95,8 @@ export interface AreaSummaryRouteDependencies {
   getGeminiApiKey?: () => string | undefined;
   getEarthEngineApiKey?: () => string | undefined;
   generateSummary?: (params: { apiKey: string; prompt: string }) => Promise<string>;
+  generateClient?: GeminiClientExecutor;
+  scrub?: <T>(value: T) => T;
   increment?: (n: number) => unknown;
   now?: () => Date;
 }
@@ -175,12 +183,23 @@ export function resolveAreaSummaryQuotaTenant(req: Request): string | null {
   return null;
 }
 
-async function defaultGenerateSummary({ apiKey, prompt }: { apiKey: string; prompt: string }): Promise<string> {
-  const { GoogleGenAI } = await import('@google/genai');
-  const ai = new GoogleGenAI({ apiKey });
-  const response = await ai.models.generateContent({
+async function defaultGenerateSummary({
+  apiKey,
+  prompt,
+  generateClient,
+  scrub,
+}: {
+  apiKey: string;
+  prompt: string;
+  generateClient?: GeminiClientExecutor;
+  scrub?: <T>(value: T) => T;
+}): Promise<string> {
+  const response = await geminiGateway.generateContent({
+    apiKey,
     model: 'gemini-2.5-flash',
-    contents: prompt,
+    prompt,
+    generateClient,
+    scrub,
   });
   return response.text || 'Failed to generate AI summary.';
 }
@@ -190,7 +209,14 @@ export function createAreaSummaryHandler(deps: AreaSummaryRouteDependencies): Re
     deps.createBigQueryClient ?? (() => new BigQuery() as unknown as AreaSummaryBigQueryClientLike);
   const getGeminiApiKey = deps.getGeminiApiKey ?? (() => process.env.GEMINI_API_KEY);
   const getEarthEngineApiKey = deps.getEarthEngineApiKey ?? (() => process.env.GOOGLE_EARTH_ENGINE_API);
-  const generateSummary = deps.generateSummary ?? defaultGenerateSummary;
+  const generateSummary =
+    deps.generateSummary ??
+    ((params: { apiKey: string; prompt: string }) =>
+      defaultGenerateSummary({
+        ...params,
+        generateClient: deps.generateClient,
+        scrub: deps.scrub,
+      }));
   const increment = deps.increment ?? ((n: number) => FieldValue.increment(n));
   const now = deps.now ?? (() => new Date());
 
@@ -311,6 +337,9 @@ export function createAreaSummaryHandler(deps: AreaSummaryRouteDependencies): Re
           aiSummary = await generateSummary({ apiKey: genaiKey, prompt });
           geminiSucceeded = true;
         } catch (genAiErr: unknown) {
+          if (genAiErr instanceof PopiaScrubError) {
+            return res.status(500).json({ error: POPIA_SCRUB_ERROR_MESSAGE });
+          }
           const message = genAiErr instanceof Error ? genAiErr.message : String(genAiErr);
           console.warn('Gemini API error during summary (503/unavailable usually):', message);
           aiSummary = 'AI analysis is currently unavailable (model experiencing high demand or quota exceeded).';

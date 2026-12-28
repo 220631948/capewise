@@ -47,6 +47,10 @@
 
 import { validateDagPlan } from './dagValidator';
 import type { AgentPlan, RunRequest } from '../types';
+import {
+  geminiGateway,
+  type GeminiClientExecutor,
+} from '../../server/ai/geminiGateway';
 
 export const LLM_PLANNER_SYSTEM_PROMPT = `
 You are the CapeWise Geospatial AI Planning Engine, an expert urban GIS planner for the City of Cape Town, South Africa.
@@ -103,7 +107,8 @@ PLANNING RULES:
 export async function planWithLlm(
   request: RunRequest,
   apiKey?: string,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  generateClient?: GeminiClientExecutor
 ): Promise<AgentPlan | null> {
   if (signal?.aborted) {
     const abortErr = new Error('Agent planning aborted');
@@ -120,20 +125,12 @@ export async function planWithLlm(
   }
 
   try {
-    const { GoogleGenAI, Type } = await import('@google/genai');
+    const Type = await geminiGateway.loadSchemaTypes();
     if (signal?.aborted) {
       const abortErr = new Error('Agent planning aborted');
       abortErr.name = 'AbortError';
       throw abortErr;
     }
-    const ai = new GoogleGenAI({
-      apiKey: resolvedKey,
-      httpOptions: {
-        headers: {
-          'User-Agent': 'capewise-agent-planner',
-        },
-      },
-    });
 
     const prompt = `User Query: "${request.query}"\n` +
       (request.center ? `Center hint: [${request.center[0]}, ${request.center[1]}]\n` : '') +
@@ -142,12 +139,16 @@ export async function planWithLlm(
       (request.suburb ? `Suburb hint: ${request.suburb}\n` : '') +
       `Generate the optimal tool execution DAG plan.`;
 
-    const response = await ai.models.generateContent({
+    const response = await geminiGateway.generateContent({
+      apiKey: resolvedKey,
       model: 'gemini-3-flash-preview',
-      contents: prompt,
+      prompt,
+      systemInstruction: LLM_PLANNER_SYSTEM_PROMPT,
+      httpHeaders: {
+        'User-Agent': 'capewise-agent-planner',
+      },
       config: {
         abortSignal: signal,
-        systemInstruction: LLM_PLANNER_SYSTEM_PROMPT,
         responseMimeType: 'application/json',
         responseSchema: {
           type: Type.OBJECT,
@@ -189,6 +190,7 @@ export async function planWithLlm(
           required: ['intent', 'query', 'steps'],
         },
       },
+      generateClient,
     });
 
     const rawText = response.text;
