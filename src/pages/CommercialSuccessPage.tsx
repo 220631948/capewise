@@ -25,6 +25,7 @@
  * DEPENDENCIES:
  *   - react, react-router (Link, useSearchParams)
  *   - @/hooks/useRouteMeta
+ *   - @/hooks/useVisibilityAwarePoll
  *   - @/utils/apiConfig (resolveApiUrl)
  *   - lucide-react
  *
@@ -33,6 +34,9 @@
  *   Output: Verified sealed PDF download and verification links
  *
  * CHANGE NOTES:
+ *   - 2026-12-27: Migrated PENDING polling and manual Check again rechecks onto
+ *     useVisibilityAwarePoll (single-flight sequential execution, AbortController,
+ *     visibility pause/resume, bounded exponential backoff up to 8000ms within 60s).
  *   - 2026-12-26: Bounded PENDING order polling to 20 attempts (60s at 3s intervals),
  *     handled explicit FAILED/CANCELLED statuses immediately, and added delayed-confirmation
  *     recovery UI with manual Check again, /support/report-recovery, and /support links.
@@ -58,6 +62,10 @@ import {
   Clock,
 } from 'lucide-react';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
+import {
+  useVisibilityAwarePoll,
+  isAbortError,
+} from '@/hooks/useVisibilityAwarePoll';
 import { resolveApiUrl } from '@/utils/apiConfig';
 import { downloadBlob } from '@/utils/blobDownload';
 
@@ -71,7 +79,9 @@ interface OrderEntitlement {
 }
 
 export const POLL_INTERVAL_MS = 3000;
+export const MAX_POLL_DELAY_MS = 8000;
 export const MAX_POLL_ATTEMPTS = 20;
+export const MAX_POLL_ELAPSED_MS = 60_000;
 
 type PageStatus =
   | 'loading'
@@ -94,7 +104,6 @@ export const CommercialSuccessPage: React.FC = () => {
   const [entitlement, setEntitlement] = useState<OrderEntitlement | null>(null);
   const [errorMessage, setErrorMessage] = useState<string>('');
   const [isExpired, setIsExpired] = useState(false);
-  const pollAttemptsRef = useRef(0);
   const isMountedRef = useRef(true);
 
   useEffect(() => {
@@ -113,22 +122,30 @@ export const CommercialSuccessPage: React.FC = () => {
     searchParams.get('m_payment_id') ||
     '';
 
-  const checkOrderStatus = useCallback(async (ref: string) => {
-    if (!ref) {
-      setStatus('ready');
-      return;
-    }
+  const hasDirectEntitlement = Boolean(directToken && directSealId);
+  const shouldPollOrder = !hasDirectEntitlement && Boolean(orderRef);
 
-    try {
-      const res = await fetch(resolveApiUrl(`/api/commercial/orders/${encodeURIComponent(ref)}/status`));
+  const { recheckNow } = useVisibilityAwarePoll({
+    enabled: shouldPollOrder,
+    key: orderRef,
+    immediate: true,
+    baseDelayMs: POLL_INTERVAL_MS,
+    maxDelayMs: MAX_POLL_DELAY_MS,
+    maxAttempts: MAX_POLL_ATTEMPTS,
+    maxElapsedMs: MAX_POLL_ELAPSED_MS,
+    pollFn: async ({ signal }) => {
+      const res = await fetch(
+        resolveApiUrl(`/api/commercial/orders/${encodeURIComponent(orderRef)}/status`),
+        { signal }
+      );
       if (!res.ok) {
         const body = await res.json().catch(() => ({}));
         throw new Error(body?.error || 'Could not confirm your order status yet.');
       }
       const data = await res.json();
-      if (!isMountedRef.current) return;
+      if (signal.aborted || !isMountedRef.current) return 'stop';
+
       if (data?.status === 'PAID' && data?.sealId && data?.entitlementToken) {
-        pollAttemptsRef.current = 0;
         setEntitlement({
           sealId: data.sealId,
           shortCode: data.shortCode || `CW-${String(data.sealId).slice(0, 8).toUpperCase()}`,
@@ -140,37 +157,47 @@ export const CommercialSuccessPage: React.FC = () => {
           suburb: data.suburb,
         });
         setStatus('ready');
-      } else if (data?.status === 'FAILED' || data?.status === 'CANCELLED') {
-        pollAttemptsRef.current = 0;
+        return 'stop';
+      }
+
+      if (data?.status === 'FAILED' || data?.status === 'CANCELLED') {
         setStatus('error');
         setErrorMessage(
           data.status === 'CANCELLED'
             ? 'This payment was cancelled and no dossier was issued. You can start a new checkout or contact support.'
             : 'This payment could not be completed and no dossier was issued. Please retry checkout or contact support.'
         );
-      } else {
-        pollAttemptsRef.current += 1;
-        if (pollAttemptsRef.current >= MAX_POLL_ATTEMPTS) {
-          setStatus('timed_out');
-        } else {
-          setStatus('pending');
-        }
+        return 'stop';
       }
-    } catch (err: any) {
+
+      setStatus('pending');
+      return 'continue';
+    },
+    onTimeout: () => {
       if (!isMountedRef.current) return;
+      setStatus('timed_out');
+    },
+    onError: (err) => {
+      if (!isMountedRef.current || isAbortError(err)) return;
+      const message =
+        err instanceof Error && err.message
+          ? err.message
+          : 'Unable to verify payment status right now. Please retry.';
       setStatus('error');
-      setErrorMessage(err?.message || 'Unable to verify payment status right now. Please retry.');
-    }
-  }, []);
+      setErrorMessage(message);
+    },
+  });
 
   const handleManualRecheck = useCallback(() => {
-    pollAttemptsRef.current = 0;
+    if (!orderRef) {
+      setStatus('ready');
+      return;
+    }
     setErrorMessage('');
-    void checkOrderStatus(orderRef);
-  }, [checkOrderStatus, orderRef]);
+    void recheckNow({ resetLimits: true });
+  }, [orderRef, recheckNow]);
 
   useEffect(() => {
-    pollAttemptsRef.current = 0;
     if (directToken && directSealId) {
       setEntitlement({
         sealId: directSealId,
@@ -182,20 +209,10 @@ export const CommercialSuccessPage: React.FC = () => {
       return;
     }
 
-    if (orderRef) {
-      void checkOrderStatus(orderRef);
-    } else {
+    if (!orderRef) {
       setStatus('ready');
     }
-  }, [directToken, directSealId, directShortCode, orderRef, checkOrderStatus]);
-
-  useEffect(() => {
-    if (status !== 'pending' || !orderRef) return;
-    const timer = window.setInterval(() => {
-      void checkOrderStatus(orderRef);
-    }, POLL_INTERVAL_MS);
-    return () => window.clearInterval(timer);
-  }, [status, orderRef, checkOrderStatus]);
+  }, [directToken, directSealId, directShortCode, orderRef]);
 
   const handleDownload = async () => {
     if (!entitlement) return;
@@ -228,9 +245,13 @@ export const CommercialSuccessPage: React.FC = () => {
       const blob = await response.blob();
       downloadBlob(blob, `capewise-dossier-${entitlement.shortCode}.pdf`);
       setStatus('downloaded');
-    } catch (err: any) {
+    } catch (err: unknown) {
       setStatus('error');
-      setErrorMessage(err?.message || 'Unable to download your PDF dossier. Please try again.');
+      const message =
+        err instanceof Error && err.message
+          ? err.message
+          : 'Unable to download your PDF dossier. Please try again.';
+      setErrorMessage(message);
     }
   };
 
