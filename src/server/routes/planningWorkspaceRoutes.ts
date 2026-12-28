@@ -194,13 +194,17 @@ interface BoundedCacheEntry<T> {
   expiresAt: number;
 }
 
+interface InFlightEntry<T> {
+  promise: Promise<T>;
+}
+
 /**
  * Bounded LRU + TTL cache with single-flight in-flight deduplication.
  * Mirrors ProxyLruCache eviction bounds and suburbRegistryService generation guards.
  */
 class BoundedTtlSingleFlightCache<T> {
   private readonly entries = new Map<string, BoundedCacheEntry<T>>();
-  private readonly inFlight = new Map<string, Promise<T>>();
+  private readonly inFlight = new Map<string, InFlightEntry<T>>();
   private generation = 0;
   private readonly maxEntries: number;
   private readonly ttlMs: number;
@@ -252,23 +256,25 @@ class BoundedTtlSingleFlightCache<T> {
 
     const existingInFlight = this.inFlight.get(key);
     if (existingInFlight) {
-      return existingInFlight;
+      return existingInFlight.promise;
     }
 
     const requestGeneration = this.generation;
-    const promise = (async () => {
-      const result = await loader();
-      if (requestGeneration === this.generation && shouldCache(result)) {
-        this.set(key, result, getNowMs());
-      }
-      return result;
-    })();
+    const entry: InFlightEntry<T> = {
+      promise: (async () => {
+        const result = await loader();
+        if (requestGeneration === this.generation && shouldCache(result)) {
+          this.set(key, result, getNowMs());
+        }
+        return result;
+      })(),
+    };
 
-    this.inFlight.set(key, promise);
+    this.inFlight.set(key, entry);
     try {
-      return await promise;
+      return await entry.promise;
     } finally {
-      if (this.inFlight.get(key) === promise) {
+      if (this.inFlight.get(key) === entry) {
         this.inFlight.delete(key);
       }
     }
