@@ -96,7 +96,7 @@ PLANNING RULES:
 - Coordinates are standard WGS84 EPSG:4326: [longitude, latitude]. Cape Town is around lng: 18.42, lat: -33.92. Never emit [0, 0].
 - Cap total steps at 1 to 7 steps plus 1 terminal evidence_compile step (maximum 8 steps).
 - Steps can reference outputs of strictly earlier steps via JSON reference: { "$step": "1", "field": "geometry" }.
-- Terminal step MUST always be evidence_compile with { items: [], notes: "..." }.
+- Terminal step MUST always be evidence_compile with { items: [], notes: "..." } (AgentEngine automatically injects collected evidence from prior steps when items is empty).
 - Output MUST be valid JSON conforming to the requested schema.
 `;
 

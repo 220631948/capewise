@@ -221,25 +221,37 @@ export function createNeighborhoodProfileTool(
         false
       );
 
-      // Convert domain evidence items to agent-core EvidenceItem format
-      const evidenceItems: EvidenceItem[] = profile.evidence.map((item, idx) => ({
-        id: item.id || `${ctx.traceId}:neighborhood:${idx}`,
-        source: item.source,
-        sourceUrl: '',
-        toolName: 'neighborhood_profile',
-        capturedAt: deps.now().toISOString(),
-        geometryType: item.id.includes('straightline') ? 'polygon' : 'point',
-        confidence: item.tier === 0 ? 'high' : 'medium',
-        tier: (item.tier === 'provider' ? 1 : item.tier) as 0 | 1 | 2,
-        assertions: [item.claim],
-      }));
+      // Convert domain evidence items to agent-core EvidenceItem format.
+      // D9: Fixture fallbacks are offline recorded data, never verified open/provider
+      // facts — emit no evidence items in fixture mode so downstream grounding checks
+      // never suppress the unverified warning.
+      const isFixtureFallback = provider === 'fixture';
+      const evidenceItems: EvidenceItem[] = isFixtureFallback
+        ? []
+        : profile.evidence
+            .filter((item) => item.source !== 'fixture')
+            .map((item, idx) => ({
+              id: item.id || `${ctx.traceId}:neighborhood:${idx}`,
+              source: item.source,
+              sourceUrl: '',
+              toolName: 'neighborhood_profile',
+              capturedAt: deps.now().toISOString(),
+              geometryType: item.id.includes('straightline') ? 'polygon' : 'point',
+              confidence: item.tier === 0 ? 'high' : 'medium',
+              tier: (item.tier === 'provider' ? 1 : item.tier) as 0 | 1 | 2,
+              assertions: [item.claim],
+            }));
 
       const nearestDesc = profile.nearestIndicators
         .filter(n => n.nearestPlaceName)
         .map(n => `${n.label}: ${n.nearestPlaceName} (${n.straightLineDistanceMeters}m)`)
         .join(', ');
 
-      const summaryText = `Neighborhood Profile for ${profile.parcelId} within ${profile.radiusMeters}m: ${profile.totalAmenitiesCount} total amenities across ${profile.categories.filter(c => c.count > 0).length} categories. Nearest places: ${nearestDesc || 'none within radius'}. Walking route distances unconfigured (straight-line geodesic only).`;
+      const fixtureNotice = isFixtureFallback
+        ? ' Fixture fallback: offline recorded places used because live Places lookup was unavailable; results are unverified.'
+        : '';
+
+      const summaryText = `Neighborhood Profile for ${profile.parcelId} within ${profile.radiusMeters}m: ${profile.totalAmenitiesCount} total amenities across ${profile.categories.filter(c => c.count > 0).length} categories. Nearest places: ${nearestDesc || 'none within radius'}. Walking route distances unconfigured (straight-line geodesic only).${fixtureNotice}`;
 
       return {
         content: [
@@ -254,6 +266,8 @@ export function createNeighborhoodProfileTool(
               nearestIndicators: profile.nearestIndicators,
               summaryText,
               provider: profile.provider,
+              isFixtureFallback,
+              provenance: isFixtureFallback ? 'fixture-fallback' : profile.provider,
             },
           },
           {

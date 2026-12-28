@@ -452,11 +452,13 @@ export function plan(request: RunRequest): AgentPlan {
     return fallback(query, intent, undefined);
   }
 
+  // AgentEngine automatically injects collectedEvidence from prior steps into
+  // evidence_compile whenever items is empty.
   steps.push({
     stepId: String(steps.length + 1),
     toolName: 'evidence_compile',
     input: { items: [], notes: `Intents plan for '${query}'` },
-    rationale: 'Bound the run evidence block.',
+    rationale: 'Bound and compile prior step evidence into the run evidence block.',
   });
 
   return { intent, query, steps };

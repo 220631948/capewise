@@ -73,6 +73,54 @@ import type {
   RunRequest,
 } from './types';
 
+export type ProtectedClaimCategory =
+  | 'valuation'
+  | 'zoning_code'
+  | 'area'
+  | 'coordinate';
+
+const VALUATION_CLAIM_RE =
+  /(?:\bR\s?\d[\d,\s]*(?:\.\d+)?(?:\s?(?:[mkMK]|million|billion|thousand))?\b|\bZAR\s?\d[\d,\s]*(?:\.\d+)?(?:\s?(?:[mkMK]|million|billion|thousand))?\b)/;
+
+const ZONING_CODE_CLAIM_RE =
+  /\b(?:SR[12]|GR[1-6]|GB[1-7]|LB[12]|MU[1-3]|GI[12]|OS[1-3]|CO[12]|TR[12]|RI[12]|LI[12]|AG|RU|UT)\b/;
+
+const AREA_CLAIM_RE =
+  /\b\d[\d,]*(?:\.\d+)?\s*(?:m²(?![a-zA-Z0-9])|(?:m2|sqm|sq\.?\s*m|square\s+met(?:re|er)s?|hectares?|ha)\b)/i;
+
+const COORDINATE_CLAIM_RE =
+  /(?:\[\s*-?\d{1,3}\.\d{2,}\s*,\s*-?\d{1,3}\.\d{2,}\s*\]|-?\d{1,3}\.\d{3,}\s*,\s*-?\d{1,3}\.\d{3,}|-?\d{1,3}\.\d{2,}\s*°\s*[NSEW])/i;
+
+export function detectProtectedClaims(text: string): ProtectedClaimCategory[] {
+  const found: ProtectedClaimCategory[] = [];
+  if (VALUATION_CLAIM_RE.test(text)) found.push('valuation');
+  if (ZONING_CODE_CLAIM_RE.test(text)) found.push('zoning_code');
+  if (AREA_CLAIM_RE.test(text)) found.push('area');
+  if (COORDINATE_CLAIM_RE.test(text)) found.push('coordinate');
+  return found;
+}
+
+function extractReferencedStepIds(value: unknown, out: Set<string>): void {
+  if (!value || typeof value !== 'object') return;
+  if (Array.isArray(value)) {
+    for (const entry of value) {
+      extractReferencedStepIds(entry, out);
+    }
+    return;
+  }
+  const obj = value as Record<string, unknown>;
+  if (typeof obj.$step === 'string' && obj.$step.length > 0) {
+    out.add(obj.$step);
+  }
+  for (const nested of Object.values(obj)) {
+    extractReferencedStepIds(nested, out);
+  }
+}
+
+function isGroundedEvidence(item: EvidenceItem): boolean {
+  return item.tier === 0 || item.tier === 1;
+}
+
 export class AgentEngine {
   private readonly registry: CapeWiseTool[];
   private readonly deps: AgentEngineDeps;
@@ -165,7 +213,12 @@ export class AgentEngine {
           }
 
           const reservation = governor.reserve(tool.costEstimateCent);
-          const handlerInput = resolvedInput as Record<string, unknown>;
+          const rawHandlerInput = resolvedInput as Record<string, unknown>;
+          const handlerInput =
+            toolName === 'evidence_compile' &&
+            (!Array.isArray(rawHandlerInput?.items) || rawHandlerInput.items.length === 0)
+              ? { ...(rawHandlerInput ?? {}), items: [...collectedEvidence] }
+              : rawHandlerInput;
           result = await tool.handler(
             handlerInput,
             { ...ctx, traceId }
@@ -304,14 +357,76 @@ export class AgentEngine {
     return payload.data;
   }
 
+  private stepHasGroundedEvidence(
+    step: AgentStepResult,
+    plannedSteps: AgentPlanStep[],
+    allSteps: AgentStepResult[]
+  ): boolean {
+    if (step.result?.evidence?.some(isGroundedEvidence)) {
+      return true;
+    }
+
+    const plannedById = new Map(plannedSteps.map((p) => [p.stepId, p]));
+    const resultById = new Map(allSteps.map((s) => [s.stepId, s]));
+    const visited = new Set<string>([step.stepId]);
+    const queue: string[] = [];
+
+    const initialPlanned = plannedById.get(step.stepId);
+    if (initialPlanned) {
+      const refs = new Set<string>();
+      extractReferencedStepIds(initialPlanned.input, refs);
+      for (const refId of refs) {
+        if (!visited.has(refId)) {
+          visited.add(refId);
+          queue.push(refId);
+        }
+      }
+    }
+
+    while (queue.length > 0) {
+      const currentId = queue.shift()!;
+      const refResult = resultById.get(currentId);
+      if (refResult?.ok && refResult.result?.evidence?.some(isGroundedEvidence)) {
+        return true;
+      }
+      const refPlanned = plannedById.get(currentId);
+      if (refPlanned) {
+        const nestedRefs = new Set<string>();
+        extractReferencedStepIds(refPlanned.input, nestedRefs);
+        for (const nextId of nestedRefs) {
+          if (!visited.has(nextId)) {
+            visited.add(nextId);
+            queue.push(nextId);
+          }
+        }
+      }
+    }
+
+    return false;
+  }
+
   private answerFromSteps(
     steps: AgentStepResult[],
-    _plannedSteps: AgentPlanStep[],
+    plannedSteps: AgentPlanStep[],
     badges: AgentBadge[],
     evidence: EvidenceItem[] = []
   ): string {
+    const addBadge = (badge: AgentBadge): void => {
+      if (!badges.includes(badge)) {
+        badges.push(badge);
+      }
+    };
+
+    // D9: the agent must not present a figure as verified unless verifiable
+    // tier-0 or tier-1 evidence backs it.
+    const grounded = evidence.filter(isGroundedEvidence);
+    const hasTier2 = evidence.some((e) => e.tier === 2);
+
     const successes = steps.filter((s) => s.ok);
     if (successes.length === 0) {
+      if (grounded.length === 0) {
+        addBadge('general-knowledge');
+      }
       return `I could not complete the request with the available tools. ${
         badges.includes('general-knowledge')
           ? 'This is general knowledge, not city data.'
@@ -319,10 +434,36 @@ export class AgentEngine {
       }`;
     }
 
-    // D9: the agent must not present a figure as verified unless some tier-0 or
-    // tier-1 evidence backs it. A run whose only support is tier 2, or which
-    // produced no evidence at all, says so instead of reading as authoritative.
-    const grounded = evidence.filter((e) => e.tier === 0 || e.tier === 1);
+    // D9 claim checker: verify every step emitting protected cadastral figures
+    // (valuations, zoning codes, areas, coordinates) has tier-0 or tier-1
+    // evidence from that step or a referenced $step.
+    const ungroundedSteps: Array<{
+      stepId: string;
+      toolName: string;
+      categories: ProtectedClaimCategory[];
+    }> = [];
+
+    for (const step of successes) {
+      const textBlocks = (step.result?.content ?? [])
+        .filter((c): c is { type: 'text'; text: string } => c.type === 'text')
+        .map((c) => c.text);
+      if (textBlocks.length === 0) continue;
+
+      const categories = detectProtectedClaims(textBlocks.join('\n'));
+      if (categories.length === 0) continue;
+
+      if (!this.stepHasGroundedEvidence(step, plannedSteps, steps)) {
+        ungroundedSteps.push({
+          stepId: step.stepId,
+          toolName: step.toolName,
+          categories,
+        });
+      }
+    }
+
+    if (grounded.length === 0 || ungroundedSteps.length > 0) {
+      addBadge('general-knowledge');
+    }
 
     // Only steps that produced human-readable text belong in the answer. A
     // json-only step (evidence_compile aggregates; the spatial tools return
@@ -347,11 +488,25 @@ export class AgentEngine {
           [...new Set(grounded.map((e) => `${e.source} [tier ${e.tier}]`))].join('; ')
         : `\n\nSources: none. No tier-0 (computed) or tier-1 (open data) evidence was produced for this answer, so treat every figure above as unverified and confirm it against the municipal source.`;
 
-    const advisory = '\n\nAdvisory: AI-generated insights are indicative and advisory. Always verify against official municipal certificates.';
-    const composed = answer + sourceLine;
-    return composed.includes('AI-generated insights are indicative and advisory')
+    const unverifiedClaimNotice =
+      ungroundedSteps.length > 0 && grounded.length > 0
+        ? `\n\nUnverified claim warning (D9): ${ungroundedSteps
+            .map((u) => `${u.toolName} (step ${u.stepId}: ${u.categories.join(', ')})`)
+            .join('; ')} asserted protected figures without tier-0 or tier-1 evidence; treat these figures as unverified and confirm against official municipal sources.`
+        : '';
+
+    let composed = answer + sourceLine + unverifiedClaimNotice;
+
+    if (hasTier2 && !composed.includes('AI-generated insight')) {
+      composed +=
+        '\n\nAI-generated insight: Portions of this response include tier-2 AI synthesis and are indicative only.';
+    }
+
+    const verificationNotice =
+      '\n\nAlways verify against official municipal certificates.';
+    return composed.includes('Always verify against official municipal certificates')
       ? composed
-      : composed + advisory;
+      : composed + verificationNotice;
   }
 }
 

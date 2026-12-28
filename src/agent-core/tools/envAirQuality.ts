@@ -68,18 +68,16 @@ export const envAirQualityTool: CapeWiseTool<EnvAirQualityInput> = {
       throw new Error('SpatialThresholdFailure: Null-Island rejected.');
     }
     return {
-      content: [{ type: 'json', data: { center: [lon, lat], note: 'Resolve via GET /api/context/air-quality at runtime.' } }],
-      evidence: [{
-        id: `env-aq-${lon.toFixed(4)}-${lat.toFixed(4)}`,
-        source: 'open-meteo-air-quality',
-        sourceUrl: 'https://open-meteo.com/en/docs/air-quality-api',
-        toolName: 'env_airquality',
-        capturedAt: new Date().toISOString(),
-        geometryType: 'point',
-        confidence: 'medium',
-        tier: 1,
-        assertions: ['Current modelled AQI via Open-Meteo; CoCT PM10 is historical context only.'],
+      content: [{
+        type: 'json',
+        data: {
+          center: [lon, lat],
+          status: 'not-executed',
+          endpoint: '/api/context/air-quality',
+          note: 'No air quality lookup is performed in agent-core; resolve via GET /api/context/air-quality. No evidence is emitted until a provider response is obtained.',
+        },
       }],
+      evidence: [],
     };
   },
 };

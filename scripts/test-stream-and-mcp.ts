@@ -181,8 +181,8 @@ async function testStreamingExecution(): Promise<void> {
 
   assert.ok(result.stepResults.length > 0, 'Should produce step results');
   assert.ok(
-    result.answer.includes('AI-generated insights are indicative and advisory'),
-    'Synthesized answer must append statutory advisory notice'
+    result.answer.includes('Always verify against official municipal certificates'),
+    'Synthesized answer must append municipal verification notice'
   );
   console.log(`✓ Streaming execution emitted ${capturedEvents.length} events across ${result.stepResults.length} steps`);
 }

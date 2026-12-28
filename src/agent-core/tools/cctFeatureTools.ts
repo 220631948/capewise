@@ -163,14 +163,17 @@ export function createCctFeatureTools(
           { type: 'json', data: { features: fc.features, ...summary } },
           { type: 'text', text: `Found ${summary.featureCount} parcels` },
         ],
-        evidence: [
-          makeEvidence(
-            ctx.traceId,
-            'cct_parcels',
-            COCT_FEATURE_ENDPOINTS.parcels,
-            [`Returned ${summary.featureCount} parcels from CoCT Property layer`]
-          ),
-        ],
+        evidence:
+          fc.features.length > 0
+            ? [
+                makeEvidence(
+                  ctx.traceId,
+                  'cct_parcels',
+                  COCT_FEATURE_ENDPOINTS.parcels,
+                  [`Returned ${summary.featureCount} parcels from CoCT Property layer`]
+                ),
+              ]
+            : [],
       };
     },
   };
@@ -199,24 +202,29 @@ export function createCctFeatureTools(
         { center: input.lngLat, maxFeatures: 5 },
         fetcher
       );
-      const zoneCode =
+      const rawZoneCode =
         fc.features[0]?.properties?.CODE ??
         fc.features[0]?.properties?.ZONING_CODE ??
         fc.features[0]?.properties?.INT_ZONE_CODE ??
         'unknown';
+      const zoneCode = String(rawZoneCode).trim() || 'unknown';
+      const hasVerifiedZoning =
+        fc.features.length > 0 && zoneCode.toLowerCase() !== 'unknown';
       return {
         content: [
           { type: 'json', data: summarize(fc) },
-          { type: 'text', text: `Zoning code at point: ${String(zoneCode)}` },
+          { type: 'text', text: `Zoning code at point: ${zoneCode}` },
         ],
-        evidence: [
-          makeEvidence(
-            ctx.traceId,
-            'cct_zoning',
-            COCT_FEATURE_ENDPOINTS.zoning,
-            [`Zone code resolved: ${String(zoneCode)}`]
-          ),
-        ],
+        evidence: hasVerifiedZoning
+          ? [
+              makeEvidence(
+                ctx.traceId,
+                'cct_zoning',
+                COCT_FEATURE_ENDPOINTS.zoning,
+                [`Zone code resolved: ${zoneCode}`]
+              ),
+            ]
+          : [],
       };
     },
   };
@@ -257,16 +265,19 @@ export function createCctFeatureTools(
             text: `Resolved ${fc.features.length} parcel registry record(s); valuation figures are not exposed by this endpoint`,
           },
         ],
-        evidence: [
-          makeEvidence(
-            ctx.traceId,
-            'cct_valuations',
-            COCT_FEATURE_ENDPOINTS.parcels,
-            [
-              `Resolved ${fc.features.length} CoCT parcel registry record(s); market/statutory valuation not published on Property FeatureServer`,
-            ]
-          ),
-        ],
+        evidence:
+          fc.features.length > 0
+            ? [
+                makeEvidence(
+                  ctx.traceId,
+                  'cct_valuations',
+                  COCT_FEATURE_ENDPOINTS.parcels,
+                  [
+                    `Resolved ${fc.features.length} CoCT parcel registry record(s); market/statutory valuation not published on Property FeatureServer`,
+                  ]
+                ),
+              ]
+            : [],
       };
     },
   };

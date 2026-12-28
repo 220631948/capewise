@@ -234,15 +234,20 @@ export function createCctComparablesTool(
         normalizeComparable(f, input.center)
       );
 
-      const evidence = makeComparableEvidence(
-        ctx.traceId,
-        COCT_FEATURE_ENDPOINTS.parcels,
-        [
-          `Queried CoCT Property FeatureServer for parcels within ${radiusMeters}m of [${input.center[0]}, ${input.center[1]}]`,
-          'Comparables are spatial neighbours only; no sale price or market value is asserted',
-        ],
-        comparables.length
-      );
+      const evidence =
+        comparables.length > 0
+          ? [
+              makeComparableEvidence(
+                ctx.traceId,
+                COCT_FEATURE_ENDPOINTS.parcels,
+                [
+                  `Queried CoCT Property FeatureServer for parcels within ${radiusMeters}m of [${input.center[0]}, ${input.center[1]}]`,
+                  'Comparables are spatial neighbours only; no sale price or market value is asserted',
+                ],
+                comparables.length
+              ),
+            ]
+          : [];
 
       return {
         content: [
@@ -262,7 +267,7 @@ export function createCctComparablesTool(
             text: `Found ${comparables.length} comparable candidate parcel(s) within ${radiusMeters}m of [${input.center.join(', ')}].`,
           },
         ],
-        evidence: [evidence],
+        evidence,
       };
     },
   };

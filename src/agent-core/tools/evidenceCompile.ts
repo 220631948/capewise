@@ -55,6 +55,12 @@ export interface EvidenceCompileInput {
 
 export interface EvidenceCompileOutput {
   count: number;
+  verifiedCount: number;
+  tierCounts: {
+    tier0: number;
+    tier1: number;
+    tier2: number;
+  };
   items: EvidenceItem[];
   notes?: string;
 }
@@ -78,26 +84,33 @@ export const evidenceCompileTool: CapeWiseTool<EvidenceCompileInput> = {
   handler: (input, _ctx: AgentToolContext): ToolResult => {
     const seen = new Set<string>();
     const merged: EvidenceItem[] = [];
-    for (const item of input.items) {
-      if (seen.has(item.id)) continue;
+    const tierCounts = { tier0: 0, tier1: 0, tier2: 0 };
+    const rawItems = Array.isArray(input.items) ? input.items : [];
+    for (const item of rawItems) {
+      if (!item || typeof item.id !== 'string' || seen.has(item.id)) continue;
       seen.add(item.id);
       merged.push(item);
+      if (item.tier === 0) tierCounts.tier0 += 1;
+      else if (item.tier === 1) tierCounts.tier1 += 1;
+      else if (item.tier === 2) tierCounts.tier2 += 1;
     }
     const output: EvidenceCompileOutput = {
       count: merged.length,
+      verifiedCount: tierCounts.tier0 + tierCounts.tier1,
+      tierCounts,
       items: merged,
       notes: input.notes,
     };
-    // Only claim a count when something was actually compiled. The planner
-    // reaches this tool with an empty items array (it cannot know what earlier
-    // steps will collect), so an unconditional "Compiled 0 evidence items" line
-    // contradicted the Sources line that answerFromSteps derives from the real
-    // collected evidence.
     return {
       content: [
         { type: 'json', data: output },
         ...(merged.length > 0
-          ? [{ type: 'text' as const, text: `Compiled ${merged.length} evidence items` }]
+          ? [
+              {
+                type: 'text' as const,
+                text: `Compiled ${merged.length} evidence items (tier 0: ${tierCounts.tier0}, tier 1: ${tierCounts.tier1}, tier 2: ${tierCounts.tier2})`,
+              },
+            ]
           : []),
       ],
       evidence: merged,
