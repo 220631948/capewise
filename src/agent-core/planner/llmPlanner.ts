@@ -47,6 +47,7 @@
 
 import { validateDagPlan } from './dagValidator';
 import type { AgentPlan, RunRequest } from '../types';
+import { SERVER_POPIA_PROFILE, scrubPopiaText } from '../../utils/popiaScrubber';
 
 export const LLM_PLANNER_SYSTEM_PROMPT = `
 You are the CapeWise Geospatial AI Planning Engine, an expert urban GIS planner for the City of Cape Town, South Africa.
@@ -135,12 +136,13 @@ export async function planWithLlm(
       },
     });
 
-    const prompt = `User Query: "${request.query}"\n` +
+    const rawPrompt = `User Query: "${request.query}"\n` +
       (request.center ? `Center hint: [${request.center[0]}, ${request.center[1]}]\n` : '') +
       (request.radiusMeters ? `Radius hint: ${request.radiusMeters}m\n` : '') +
       (request.erfNo ? `ERF No hint: ${request.erfNo}\n` : '') +
       (request.suburb ? `Suburb hint: ${request.suburb}\n` : '') +
       `Generate the optimal tool execution DAG plan.`;
+    const prompt = scrubPopiaText(rawPrompt, SERVER_POPIA_PROFILE);
 
     const response = await ai.models.generateContent({
       model: 'gemini-3-flash-preview',

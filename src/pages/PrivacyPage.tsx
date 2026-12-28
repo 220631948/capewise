@@ -269,10 +269,10 @@ export const PrivacyPage: React.FC = () => {
                   <td className="py-2.5 text-surface-300">Tenant-scoped rules &amp; Google Cloud DPA</td>
                 </tr>
                 <tr>
-                  <td className="py-2.5 pr-3 text-surface-200 font-mono">Google Gemini API</td>
+                  <td className="py-2.5 pr-3 text-surface-200 font-mono">Google Gemini API &amp; Firebase AI</td>
                   <td className="py-2.5 pr-3 text-surface-300">Google Cloud global endpoints</td>
-                  <td className="py-2.5 pr-3 text-surface-300">Scrubbed parcel attributes only (via <code className="font-mono text-surface-200">scrubParcelData</code>)</td>
-                  <td className="py-2.5 text-surface-300">Owner/contact PII stripped server-side before inference</td>
+                  <td className="py-2.5 pr-3 text-surface-300">Scrubbed parcel attributes and spatial prompts (via <code className="font-mono text-surface-200">scrubParcelData</code> and POPIA text redaction)</td>
+                  <td className="py-2.5 text-surface-300">Owner and contact PII stripped server-side on API and Cloud Function routes, with client-side redaction before optional browser Firebase AI calls</td>
                 </tr>
                 <tr>
                   <td className="py-2.5 pr-3 text-surface-200 font-mono">Algolia Search</td>

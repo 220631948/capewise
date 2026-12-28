@@ -66,6 +66,7 @@ import type { Auth } from 'firebase-admin/auth';
 import { App } from 'firebase-admin/app';
 import { FieldValue, Timestamp, getFirestore, type Firestore } from 'firebase-admin/firestore';
 import { scrubObject } from '../middleware/llmPayloadScrubber.ts';
+import { SERVER_POPIA_PROFILE, scrubPopiaText } from '../../utils/popiaScrubber.ts';
 import { resolveSolarProviderKey, buildSolarInsightsUrl } from '../../services/solar/solarProviderKey.ts';
 import { resolveWardDemographics } from '../../data/wardDemographics.ts';
 import { sendSafeError } from '../http/sendSafeError.ts';
@@ -736,6 +737,15 @@ export function createSpatialAnalyzeHandler(deps: GeminiRouteDependencies): Requ
       return res.status(400).json({ error: "Invalid payload: activeLayerIds must be an array of strings" });
     }
 
+    let scrubbedUserPrompt: string;
+    let scrubbedActiveLayerIds: string[];
+    try {
+      scrubbedUserPrompt = scrubPopiaText(userPrompt, SERVER_POPIA_PROFILE);
+      scrubbedActiveLayerIds = activeLayerIds.map((id: string) => scrubPopiaText(id, SERVER_POPIA_PROFILE));
+    } catch {
+      return res.status(500).json({ error: 'Payload could not be sanitised; request rejected.' });
+    }
+
     try {
       const { GoogleGenAI } = await import("@google/genai");
       const ai = new GoogleGenAI({
@@ -757,8 +767,8 @@ export function createSpatialAnalyzeHandler(deps: GeminiRouteDependencies): Requ
 Approximate viewport center coordinates: Latitude ${centerLat.toFixed(5)}, Longitude ${centerLng.toFixed(5)}. This corresponds to a real-world location within the Cape Town metropolitan area or Western Cape region.`;
       }
 
-      const layersContext = activeLayerIds.length > 0 
-        ? `The user currently has these GIS layer IDs enabled: ${activeLayerIds.join(', ')}.`
+      const layersContext = scrubbedActiveLayerIds.length > 0 
+        ? `The user currently has these GIS layer IDs enabled: ${scrubbedActiveLayerIds.join(', ')}.`
         : "No active GIS layers are currently enabled.";
 
       const promptMessage = `
@@ -769,7 +779,7 @@ ${spatialContext}
 ${layersContext}
 
 [User Request/Inquiry]
-"${userPrompt}"
+"${scrubbedUserPrompt}"
 
 Please perform a precise, data-driven geospatial synthesis and spatial analysis corresponding to the user request. Break your findings down clearly, ensuring that you adhere fully to your role as a rigorous South African Spatial Analyst in the Western Cape. Specify any spatial uncertainties or additional data checks needed.
 `;

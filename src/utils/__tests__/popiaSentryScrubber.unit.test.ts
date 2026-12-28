@@ -54,7 +54,9 @@ import type * as SentryNode from '@sentry/node';
 
 import {
   CLIENT_POPIA_PROFILE,
+  POPIA_SCRUB_KEYS,
   SERVER_POPIA_PROFILE,
+  scrubPopiaObject,
   scrubPopiaText,
 } from '../popiaScrubber.ts';
 import {
@@ -99,6 +101,68 @@ test('scrubPopiaText applies client and server POPIA profiles with exact tokens 
     scrubPopiaText('Ref 123456789012 and 12345678901234', CLIENT_POPIA_PROFILE),
     'Ref 123456789012 and 12345678901234',
   );
+});
+
+test('scrubPopiaText redacts space- and hyphen-formatted SA phone numbers without corrupting cadastral codes', () => {
+  const formatted = [
+    'Mobile 082 123 4567',
+    'Hyphen 082-123-4567',
+    'Intl space +27 82 123 4567',
+    'Intl hyphen +27-21-555-1234',
+    'Intl zero +27 (0)82 123 4567',
+    'Landline 021 555-1234',
+  ].join(' | ');
+
+  assert.equal(
+    scrubPopiaText(formatted, SERVER_POPIA_PROFILE),
+    [
+      'Mobile [REDACTED_PHONE]',
+      'Hyphen [REDACTED_PHONE]',
+      'Intl space [REDACTED_PHONE]',
+      'Intl hyphen [REDACTED_PHONE]',
+      'Intl zero [REDACTED_PHONE]',
+      'Landline [REDACTED_PHONE]',
+    ].join(' | '),
+  );
+
+  // Zero-padded codes, SG21/SG26 codes, coordinates, and longer numeric IDs must survive untouched.
+  const safeCodes = 'SG21 C01600070001234500000, zero 0000012345, long 10821234567, coord -33.9249, 18.4241';
+  assert.equal(scrubPopiaText(safeCodes, SERVER_POPIA_PROFILE), safeCodes);
+});
+
+test('scrubPopiaObject recursively strips all 11 POPIA_SCRUB_KEYS and scrubs nested strings without mutating input', () => {
+  const input = {
+    erfNumber: '12345',
+    owner: 'Jan van der Merwe',
+    ownerName: 'Jan van der Merwe',
+    ownerType: 'Individual',
+    ownershipCategory: 'Freehold',
+    idNumber: '8001015009087',
+    owner_id: 'uid-99',
+    owner_email: 'jan@example.co.za',
+    titleDeedNumber: 'T12345/2020',
+    bondAmount: 1500000,
+    marketValue: 2500000,
+    purchasePrice: 2100000,
+    notes: 'Call 082 123 4567 or email agent@example.co.za',
+    nested: {
+      owner_email: 'nested@example.co.za',
+      titleDeedNumber: 'T99999/2021',
+      tags: ['zoning:SR1', 'phone +27-82-123-4567'],
+    },
+  };
+
+  const scrubbed = scrubPopiaObject(input, SERVER_POPIA_PROFILE) as Record<string, unknown>;
+  for (const key of POPIA_SCRUB_KEYS) {
+    assert.equal(key in scrubbed, false, `expected ${key} to be stripped`);
+  }
+  assert.equal(scrubbed.erfNumber, '12345');
+  assert.equal(scrubbed.notes, 'Call [REDACTED_PHONE] or email [REDACTED_EMAIL]');
+  assert.deepEqual(scrubbed.nested, {
+    tags: ['zoning:SR1', 'phone [REDACTED_PHONE]'],
+  });
+  // Input object must remain unmutated.
+  assert.equal(input.owner_email, 'jan@example.co.za');
 });
 
 test('scrubPopiaText preserves client vs server email regex behavior for + and % local parts', () => {

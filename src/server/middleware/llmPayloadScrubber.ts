@@ -2,103 +2,138 @@
  * ============================================================
  * FILE: src/server/middleware/llmPayloadScrubber.ts
  * PURPOSE:
- *   Shared PII scrubber for LLM-bound payloads. Single source of truth for
- *   which fields must never leave the server in an outbound prompt.
+ *   Shared PII scrubber and fail-closed Express middleware for LLM-bound
+ *   payloads. Single source of truth for stripping denied parcel/owner keys
+ *   and redacting free-text POPIA PII before outbound Gemini calls.
  *
  * RESPONSIBILITIES:
  *   - SCRUB_KEYS: the field names removed from any payload
- *   - scrubObject(): recursive, in-place scrubber for objects/arrays
+ *   - scrubObject(): recursive, in-place scrubber for objects, arrays, and strings
+ *   - createPopiaScrubMiddleware() / scrubAiRequestBody: fail-closed Express
+ *     middleware that scrubs req.body before AI route handlers run
  *
  * ARCHITECTURE ROLE:
- *   A helper module, NOT a middleware. Enforcement is in the route handler
- *   that is about to call the model, because that is the only place that is
- *   guaranteed to run for every request:
- *     server.ts                -> POST /api/gemini (live route)
- *     src/server/routes/geminiRoutes.ts:createGeminiHandler() (extracted handler)
- *   Any new LLM-bound route must call scrubObject() the same way.
+ *   Mounted on AI Express routes in server.ts (/api/gemini, /api/spatial-analyze,
+ *   /api/gisAgent, /api/agent/run, /api/agent/stream, /api/analytics/area-summary)
+ *   and also invoked directly inside route handlers for defense in depth.
  *
  * KEY ELEMENTS:
  *   - SCRUB_KEYS
  *   - scrubObject
+ *   - createPopiaScrubMiddleware
+ *   - scrubAiRequestBody
  *
  * DEPENDENCIES:
- *   - none
+ *   - express (RequestHandler type)
+ *   - ../../utils/popiaScrubber.ts (POPIA_SCRUB_KEYS, SERVER_POPIA_PROFILE, scrubPopiaText)
  *
  * DATA FLOW:
- *   Input: a payload object (req.body.payload, or a handler-built packet)
- *   Output: the same object with SCRUB_KEYS removed at every depth
+ *   Input: req.body or a payload object/array/string
+ *   Output: payload with SCRUB_KEYS removed at every depth and all string
+ *           values scrubbed with SERVER_POPIA_PROFILE (or HTTP 500 on error)
  *
  * CHANGE NOTES:
  *   - 2026-11-13: Created as single source replacing ad-hoc scrubParcelData calls.
- *   - 2026-12-17: Removed scrubLlmPayload()/scrubLlmPayloadSync(). The middleware
- *     was never mounted (no importer in server.ts) and only ever touched
- *     res.locals, so it could not scrub req.body and its catch block failed open.
- *     Its header also falsely claimed it was applied to four routes. Deleted
- *     rather than repaired: the handler-level scrubObject() is the enforcement
- *     point and dead code here was a documentation hazard.
- *   - 2026-12-17: Header corrected. This module does not defend any route by itself.
+ *   - 2026-12-17: Removed dead res.locals middleware that failed open.
+ *   - 2026-12-28: Upgraded scrubObject to redact free-text PII via scrubPopiaText
+ *     with SERVER_POPIA_PROFILE on every string property and array element, and
+ *     added fail-closed req.body Express middleware (scrubAiRequestBody).
  *
  * AI AGENT NOTES:
- *   - Field list is a DENYLIST. A new parcel field must be added here AND to
- *     src/services/geminiService.ts:scrubParcelData, or it will reach the model.
+ *   - Field list is sourced from POPIA_SCRUB_KEYS in src/utils/popiaScrubber.ts.
  *   - Never log the scrubbed values.
- *   - Known limitation: free-text fields (payload.prompt, userPrompt) cannot be
- *     denylist-scrubbed. They are bounded by length caps in server.ts instead.
+ *   - Fail closed (HTTP 500) if scrubbing throws an error.
  * ============================================================
  */
 
-// Fields that must never be sent to LLMs (POPIA / tenant isolation)
-// NOTE: 'owner' is the field that actually exists on ErfRecord
-// (src/types/spatial.ts) and the one the previous list missed - a review found
-// that the four ownerName/ownerType/ownershipCategory/idNumber names deleted by
-// the client scrubber do not exist on that type, so the real owner name was
-// passing through. The legacy names are kept deliberately: they cost nothing and
-// cover other parcel-shaped payloads.
-const SCRUB_KEYS = new Set([
-  'owner',
-  'ownerName',
-  'ownerType',
-  'ownershipCategory',
-  'idNumber',
-  'owner_id',
-  'owner_email',
-  'titleDeedNumber',
-  'bondAmount',
-  'marketValue',
-  'purchasePrice',
-]);
+import type { RequestHandler } from 'express';
+import {
+  POPIA_SCRUB_KEYS,
+  SERVER_POPIA_PROFILE,
+  scrubPopiaText,
+} from '../../utils/popiaScrubber.ts';
 
-/**
- * Recursively remove SCRUB_KEYS from any object or array.
- * Mutates the input in place and returns it.
- */
-export function scrubObject<T>(obj: T): T {
+// Fields that must never be sent to LLMs (POPIA / tenant isolation)
+const SCRUB_KEYS = new Set<string>(POPIA_SCRUB_KEYS);
+
+function scrubObjectInternal<T>(obj: T, seen: WeakSet<object>): T {
   if (obj === null || obj === undefined) {
     return obj;
   }
 
+  if (typeof obj === 'string') {
+    return scrubPopiaText(obj, SERVER_POPIA_PROFILE) as unknown as T;
+  }
+
+  if (typeof obj !== 'object') {
+    return obj;
+  }
+
+  if (seen.has(obj)) {
+    return obj;
+  }
+  seen.add(obj);
+
   if (Array.isArray(obj)) {
-    for (const item of obj) {
-      scrubObject(item);
+    for (let i = 0; i < obj.length; i += 1) {
+      const item = obj[i];
+      if (typeof item === 'string') {
+        obj[i] = scrubPopiaText(item, SERVER_POPIA_PROFILE);
+      } else if (item && typeof item === 'object') {
+        scrubObjectInternal(item, seen);
+      }
     }
     return obj;
   }
 
-  if (typeof obj === 'object') {
-    for (const key of Object.keys(obj)) {
-      if (SCRUB_KEYS.has(key)) {
-        delete (obj as any)[key];
-      } else {
-        const value = (obj as any)[key];
-        if (value && typeof value === 'object') {
-          scrubObject(value);
-        }
+  const record = obj as Record<string, unknown>;
+  for (const key of Object.keys(record)) {
+    if (SCRUB_KEYS.has(key)) {
+      delete record[key];
+    } else {
+      const value = record[key];
+      if (typeof value === 'string') {
+        record[key] = scrubPopiaText(value, SERVER_POPIA_PROFILE);
+      } else if (value && typeof value === 'object') {
+        scrubObjectInternal(value, seen);
       }
     }
   }
 
   return obj;
 }
+
+/**
+ * Recursively remove SCRUB_KEYS from any object or array and redact free-text
+ * POPIA PII (SA IDs, emails, formatted SA phone numbers) from all string values
+ * and array elements using SERVER_POPIA_PROFILE.
+ * Mutates objects/arrays in place and returns the scrubbed value.
+ */
+export function scrubObject<T>(obj: T): T {
+  return scrubObjectInternal(obj, new WeakSet<object>());
+}
+
+/**
+ * Fail-closed Express middleware factory that scrubs req.body in place before
+ * AI route handlers execute. Rejects the request with HTTP 500 if scrubbing throws.
+ */
+export function createPopiaScrubMiddleware(
+  scrubber: <T>(payload: T) => T = scrubObject
+): RequestHandler {
+  return (req, res, next) => {
+    try {
+      if (req.body !== undefined && req.body !== null) {
+        req.body = scrubber(req.body);
+      }
+      next();
+    } catch {
+      res.status(500).json({ error: 'Payload could not be sanitised; request rejected.' });
+    }
+  };
+}
+
+/** Shared fail-closed Express middleware for AI routes. */
+export const scrubAiRequestBody: RequestHandler = createPopiaScrubMiddleware();
 
 // Export SCRUB_KEYS for testing/inspection
 export { SCRUB_KEYS };

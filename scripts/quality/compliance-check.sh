@@ -90,6 +90,15 @@ else
   fail "scrubParcelData not referenced in src/ — PII may reach external LLM payloads"
 fi
 
+POPIA_AI_GATE="$REPO_ROOT/scripts/qa/verify-popia-ai-scrubbing.mjs"
+if [[ ! -f "$POPIA_AI_GATE" ]]; then
+  blocked "scripts/qa/verify-popia-ai-scrubbing.mjs is required for POPIA AI scrubbing verification and was not found"
+elif node "$POPIA_AI_GATE" >/dev/null 2>&1; then
+  pass "verify-popia-ai-scrubbing passed (all generateContent/generateContentStream files scrub POPIA PII)"
+else
+  fail "verify-popia-ai-scrubbing reported unscrubbed AI call sites — run: node scripts/qa/verify-popia-ai-scrubbing.mjs"
+fi
+
 # 2. Tenancy / authorization preconditions
 hdr "2. Tenancy & authorization — code-level preconditions"
 

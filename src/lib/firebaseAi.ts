@@ -53,6 +53,7 @@ import {
   GoogleAIBackend,
   InferenceMode,
 } from 'firebase/ai';
+import { CLIENT_POPIA_PROFILE, scrubPopiaText } from '@/utils/popiaScrubber';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Types
@@ -111,6 +112,10 @@ async function generateViaFirebaseAiSdk(
 ): Promise<string> {
   const ai = getFirebaseAiInstance();
   const modelName = options?.model ?? 'gemini-2.5-flash';
+  const scrubbedPrompt = scrubPopiaText(prompt, CLIENT_POPIA_PROFILE);
+  const scrubbedSystemInstruction = options?.systemInstruction
+    ? scrubPopiaText(options.systemInstruction, CLIENT_POPIA_PROFILE)
+    : undefined;
   const inferenceMode = options?.preferOnDevice !== false
     ? InferenceMode.PREFER_ON_DEVICE
     : InferenceMode.ONLY_IN_CLOUD;
@@ -120,8 +125,8 @@ async function generateViaFirebaseAiSdk(
         mode: inferenceMode,
         inCloudParams: {
           model: modelName,
-          ...(options?.systemInstruction
-            ? { systemInstruction: { role: 'system', parts: [{ text: options.systemInstruction }] } }
+          ...(scrubbedSystemInstruction
+            ? { systemInstruction: { role: 'system', parts: [{ text: scrubbedSystemInstruction }] } }
             : {}),
         },
         onDeviceParams: {}
@@ -129,15 +134,15 @@ async function generateViaFirebaseAiSdk(
     : {
         model: modelName,
         mode: inferenceMode,
-        ...(options?.systemInstruction
-          ? { systemInstruction: { role: 'system', parts: [{ text: options.systemInstruction }] } }
+        ...(scrubbedSystemInstruction
+          ? { systemInstruction: { role: 'system', parts: [{ text: scrubbedSystemInstruction }] } }
           : {}),
       };
 
   const model = getGenerativeModel(ai, modelConfig);
 
   console.log(`[FirebaseAI/SDK] Generating via ${modelName} (mode: ${inferenceMode})...`);
-  const result = await model.generateContent(prompt);
+  const result = await model.generateContent(scrubbedPrompt);
   return result.response.text();
 }
 
@@ -155,6 +160,10 @@ async function* streamViaFirebaseAiSdk(
 ): AsyncGenerator<string> {
   const ai = getFirebaseAiInstance();
   const modelName = options?.model ?? 'gemini-2.5-flash';
+  const scrubbedPrompt = scrubPopiaText(prompt, CLIENT_POPIA_PROFILE);
+  const scrubbedSystemInstruction = options?.systemInstruction
+    ? scrubPopiaText(options.systemInstruction, CLIENT_POPIA_PROFILE)
+    : undefined;
   const inferenceMode = options?.preferOnDevice !== false
     ? InferenceMode.PREFER_ON_DEVICE
     : InferenceMode.ONLY_IN_CLOUD;
@@ -164,8 +173,8 @@ async function* streamViaFirebaseAiSdk(
         mode: inferenceMode,
         inCloudParams: {
           model: modelName,
-          ...(options?.systemInstruction
-            ? { systemInstruction: { role: 'system', parts: [{ text: options.systemInstruction }] } }
+          ...(scrubbedSystemInstruction
+            ? { systemInstruction: { role: 'system', parts: [{ text: scrubbedSystemInstruction }] } }
             : {}),
         },
         onDeviceParams: {}
@@ -173,15 +182,15 @@ async function* streamViaFirebaseAiSdk(
     : {
         model: modelName,
         mode: inferenceMode,
-        ...(options?.systemInstruction
-          ? { systemInstruction: { role: 'system', parts: [{ text: options.systemInstruction }] } }
+        ...(scrubbedSystemInstruction
+          ? { systemInstruction: { role: 'system', parts: [{ text: scrubbedSystemInstruction }] } }
           : {}),
       };
 
   const model = getGenerativeModel(ai, modelConfig);
 
   console.log(`[FirebaseAI/SDK] Streaming via ${modelName} (mode: ${inferenceMode})...`);
-  const result = await model.generateContentStream(prompt);
+  const result = await model.generateContentStream(scrubbedPrompt);
 
   for await (const chunk of result.stream) {
     yield chunk.text();
