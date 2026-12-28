@@ -331,3 +331,59 @@ test('the summary reports null totals when nothing was recorded', () => {
   assert.equal(summary.totalRecordedValueZar, null);
   assert.equal(summary.earliestSubmissionDate, null);
 });
+
+test('exceededTransferLimit with zero matching suburb rows yields TRUNCATED_INCOMPLETE instead of NO_RECORD_ON_REGISTER', async () => {
+  const foreignRow = { ...ROW, Case_ID: 888, Suburb: 'WOODLANDS' };
+  const truncatedFetch = (async () =>
+    new Response(
+      JSON.stringify({
+        features: [{ attributes: foreignRow }],
+        exceededTransferLimit: true,
+      }),
+      { status: 200, headers: { 'content-type': 'application/json' } },
+    )) as unknown as typeof fetch;
+
+  const result = await queryDevelopmentPrecedent(
+    { parcelSg26: 'C0670013000204880000000000', erfNumber: 1, suburb: 'HUNTERS CREEK' },
+    { fetchImpl: truncatedFetch, endpoint: ENDPOINT },
+  );
+
+  assert.equal(result.evidenceTier, 'TRUNCATED_INCOMPLETE');
+  assert.notEqual(result.evidenceTier, 'NO_RECORD_ON_REGISTER');
+  assert.equal(result.truncated, true);
+  assert.ok(result.truncationWarning && result.truncationWarning.includes('200-row transfer limit'));
+  assert.equal(result.records.length, 0);
+  assert.equal(result.summary, null);
+});
+
+test('exceededTransferLimit with matching rows preserves official records and sets truncation warning', async () => {
+  const truncatedMatchFetch = (async () =>
+    new Response(
+      JSON.stringify({
+        features: [{ attributes: ROW }],
+        exceededTransferLimit: true,
+      }),
+      { status: 200, headers: { 'content-type': 'application/json' } },
+    )) as unknown as typeof fetch;
+
+  const result = await queryDevelopmentPrecedent(
+    { parcelSg26: 'C0670013000204880000000000', erfNumber: 20488, suburb: 'HUNTERS CREEK' },
+    { fetchImpl: truncatedMatchFetch, endpoint: ENDPOINT },
+  );
+
+  assert.equal(result.evidenceTier, 'TIER_1_OFFICIAL_REGISTER');
+  assert.equal(result.records.length, 1);
+  assert.equal(result.truncated, true);
+  assert.ok(result.truncationWarning && result.truncationWarning.includes('200-row transfer limit'));
+});
+
+test('provenance dataset label and register coverage align with 2014 to 2025 service URL', async () => {
+  const result = await queryDevelopmentPrecedent(
+    { parcelSg26: 'C0670013000204880000000000', erfNumber: 20488, suburb: 'HUNTERS CREEK' },
+    { fetchImpl: stubFetch([ROW]), endpoint: ENDPOINT },
+  );
+
+  assert.equal(result.provenance.dataset, 'Building Plan Approvals 2014 to 2025');
+  assert.ok(result.provenance.registerCoverage.includes('2014 to 2025'));
+  assert.ok(!result.provenance.registerCoverage.includes('2026-06-23'));
+});

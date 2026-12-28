@@ -39,12 +39,16 @@
  *   for this parcel. This is the only tier that carries statutory weight.
  * - NO_RECORD_ON_REGISTER — the register was reached and answered, but holds no
  *   approval history for this parcel. Absence of record, never a clearance.
+ * - TRUNCATED_INCOMPLETE — the register query hit its transfer limit (200 rows)
+ *   before matching this parcel's suburb, so absence of rows cannot be reported
+ *   as NO_RECORD_ON_REGISTER.
  * - UPSTREAM_UNAVAILABLE — the register could not be reached or returned an
  *   unusable response. No inference is drawn from this state.
  */
 export type DevelopmentPrecedentEvidenceTier =
   | 'TIER_1_OFFICIAL_REGISTER'
   | 'NO_RECORD_ON_REGISTER'
+  | 'TRUNCATED_INCOMPLETE'
   | 'UPSTREAM_UNAVAILABLE';
 
 /**
@@ -112,6 +116,10 @@ export interface DevelopmentPrecedentResult {
   summary: DevelopmentPrecedentSummary | null;
   /** Present only when the tier is UPSTREAM_UNAVAILABLE. */
   unavailableReason: 'timeout' | 'upstream_error' | 'invalid_response' | null;
+  /** True when ArcGIS returned exceededTransferLimit: true on the query page. */
+  truncated?: boolean;
+  /** Non-clearance warning surfaced whenever upstream results were truncated. */
+  truncationWarning?: string | null;
   /** Dated provenance for the exact dataset and query that produced this result. */
   provenance: {
     provider: string;

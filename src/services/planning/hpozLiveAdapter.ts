@@ -49,6 +49,7 @@ import pointToPolygonDistance from '@turf/point-to-polygon-distance';
 import { multiPolygon, point, polygon } from '@turf/helpers';
 import type { Feature, FeatureCollection, MultiPolygon, Polygon, Position } from 'geojson';
 import { COCT_HERITAGE_BOUNDARIES } from '../../data/coctHeritageBoundaries';
+import { COCT_COMMERCIAL_CLEARANCE_APPROVED } from '../../config/complianceFlags';
 import {
   NULL_ISLAND_EPSILON_1E4,
   extractValidLngLat,
@@ -70,6 +71,7 @@ export type HeritageVerdict =
   | 'WITHIN_50M_BUFFER'
   | 'OUTSIDE_MAPPED_EXTENT'
   | 'UNKNOWN_COVERAGE'
+  | 'INDICATIVE_ONLY'
   | 'REVIEW_REQUIRED';
 
 export type HeritageDataSource = 'cct-odp-split3-live' | 'cct-hpoz-static-seed';
@@ -143,6 +145,8 @@ export interface HpozLiveDeps {
   timeoutMs?: number;
   endpoint?: string;
   bypassCache?: boolean;
+  /** Optional override for COCT_COMMERCIAL_CLEARANCE_APPROVED (defaults to complianceFlags.ts). */
+  commercialClearanceApproved?: boolean;
 }
 
 interface LiveCacheEntry {
@@ -176,15 +180,28 @@ function formatGazetteDate(raw: unknown): string | null {
   return Number.isNaN(parsed) ? s : new Date(parsed).toISOString().slice(0, 10);
 }
 
-function deriveProtectionTier(
+export function deriveProtectionTier(
   grade: string | null,
   status: string | null
 ): 'National' | 'Provincial' | 'Local' {
-  const norm = `${grade ?? ''} ${status ?? ''}`.toLowerCase();
-  if (norm.includes('grade 1') || norm.includes('national') || norm.includes('nhs')) {
+  const gradeTrim = (grade ?? '').trim().toLowerCase().replace(/\s+/g, ' ');
+  const norm = `${gradeTrim} ${(status ?? '').trim().toLowerCase()}`;
+  if (
+    gradeTrim === 'i' ||
+    gradeTrim === '1' ||
+    /\bgrade\s+(?:1|i)\b/.test(norm) ||
+    norm.includes('national') ||
+    norm.includes('nhs')
+  ) {
     return 'National';
   }
-  if (norm.includes('grade 2') || norm.includes('provincial') || norm.includes('phs')) {
+  if (
+    gradeTrim === 'ii' ||
+    gradeTrim === '2' ||
+    /\bgrade\s+(?:2|ii)\b/.test(norm) ||
+    norm.includes('provincial') ||
+    norm.includes('phs')
+  ) {
     return 'Provincial';
   }
   return 'Local';
@@ -407,17 +424,20 @@ function buildInsideResult(
   }
 ): HeritageStatusResult {
   const p = feature.properties;
+  const isStaticSeed = meta.dataSource === 'cct-hpoz-static-seed';
   return {
-    verdict: 'INSIDE_MAPPED_HPOZ',
+    verdict: isStaticSeed ? 'INDICATIVE_ONLY' : 'INSIDE_MAPPED_HPOZ',
     status: 'inside',
     zoneId: p.zoneId,
     zoneName: p.zoneName,
     grade: p.grading,
     protectionTier: p.protectionTier,
-    permitRequired: true,
+    permitRequired: !isStaticSeed,
     advisoryReview: true,
     distanceMeters: 0,
-    provenanceNote: `Promulgated HPOZ precinct (${p.proclamationGazette}). NHRA Section 34 and CoCT MPBL heritage approval procedures apply. Advisory review only — not an official permit determination.`,
+    provenanceNote: isStaticSeed
+      ? `Indicative only: coordinates fall within an approximate static HPOZ seed boundary for ${p.zoneName} (${p.proclamationGazette}). Full CoCT HPOZ inventory coverage is unavailable; verify directly with CoCT Environment & Heritage Management and Heritage Western Cape (HWC).`
+      : `Promulgated HPOZ precinct (${p.proclamationGazette}). NHRA Section 34 and CoCT MPBL heritage approval procedures apply. Advisory review only — not an official permit determination.`,
     proclamationGazette: p.proclamationGazette,
     section34,
     isStructureAge60Plus: section34.isStructureAge60Plus,
@@ -485,10 +505,12 @@ export function evaluateHeritageAgainstFeatures(
       }
     }
 
+    const isStaticSeed = meta.dataSource === 'cct-hpoz-static-seed';
+
     if (features.length === 0) {
       return {
-        verdict: 'OUTSIDE_MAPPED_EXTENT',
-        status: 'clear',
+        verdict: 'UNKNOWN_COVERAGE',
+        status: 'unknown',
         zoneId: null,
         zoneName: null,
         grade: null,
@@ -497,7 +519,7 @@ export function evaluateHeritageAgainstFeatures(
         advisoryReview: false,
         distanceMeters: -1,
         provenanceNote:
-          'No promulgated HPOZ overlay polygons present in current dataset. Outside mapped HPOZ does not mean heritage-clear — general Section 34 NHRA 60-year structure rule applies province-wide.',
+          'No promulgated HPOZ overlay polygons present in current dataset; full HPOZ coverage is unavailable. Absence of mapped polygons does not mean heritage-clear — general Section 34 NHRA 60-year structure rule applies province-wide.',
         proclamationGazette: null,
         section34,
         isStructureAge60Plus: section34.isStructureAge60Plus,
@@ -528,8 +550,9 @@ export function evaluateHeritageAgainstFeatures(
 
     if (roundedDistance <= 50) {
       const p = nearestFeature.properties;
+      const distMeters = Math.max(1, roundedDistance);
       return {
-        verdict: 'WITHIN_50M_BUFFER',
+        verdict: isStaticSeed ? 'INDICATIVE_ONLY' : 'WITHIN_50M_BUFFER',
         status: 'buffer_50m',
         zoneId: p.zoneId,
         zoneName: p.zoneName,
@@ -537,8 +560,10 @@ export function evaluateHeritageAgainstFeatures(
         protectionTier: p.protectionTier,
         permitRequired: false,
         advisoryReview: true,
-        distanceMeters: Math.max(1, roundedDistance),
-        provenanceNote: `Within 50m statutory buffer of ${p.zoneName} (${p.proclamationGazette}). Heritage visual impact assessment advisory review applies.`,
+        distanceMeters: distMeters,
+        provenanceNote: isStaticSeed
+          ? `Indicative proximity (~${distMeters}m from approximate static HPOZ seed for ${p.zoneName}, ${p.proclamationGazette}). Estimated advisory proximity indicator only — full CoCT HPOZ coverage is unavailable; verify directly with CoCT Environment & Heritage Management.`
+          : `Estimated advisory proximity (~${distMeters}m from ${p.zoneName}, ${p.proclamationGazette}). Visual impact advisory review may apply; confirm boundaries with CoCT Environment & Heritage Management.`,
         proclamationGazette: p.proclamationGazette,
         section34,
         isStructureAge60Plus: section34.isStructureAge60Plus,
@@ -556,6 +581,31 @@ export function evaluateHeritageAgainstFeatures(
       };
     }
 
+    if (isStaticSeed) {
+      return {
+        verdict: 'UNKNOWN_COVERAGE',
+        status: 'unknown',
+        zoneId: null,
+        zoneName: null,
+        grade: null,
+        protectionTier: null,
+        permitRequired: false,
+        advisoryReview: false,
+        distanceMeters: Math.max(51, roundedDistance),
+        provenanceNote:
+          'Full CoCT HPOZ coverage is unavailable (static fallback covers only five approximate precincts). Outside mapped HPOZ does not mean heritage-clear — verify directly with CoCT Environment & Heritage Management and note that general Section 34 NHRA 60-year structure rule applies province-wide.',
+        proclamationGazette: null,
+        section34,
+        isStructureAge60Plus: section34.isStructureAge60Plus,
+        structureAgeYears: section34.ageYears,
+        datasetId: meta.datasetId,
+        datasetVersionDate: meta.datasetVersionDate,
+        retrievedAt: meta.retrievedAt,
+        dataSource: meta.dataSource,
+        liveFallbackReason: meta.liveFallbackReason ?? null,
+      };
+    }
+
     return {
       verdict: 'OUTSIDE_MAPPED_EXTENT',
       status: 'clear',
@@ -567,7 +617,7 @@ export function evaluateHeritageAgainstFeatures(
       advisoryReview: false,
       distanceMeters: Math.max(51, roundedDistance),
       provenanceNote:
-        'Property is beyond 50m buffer of any promulgated CoCT HPOZ precinct. Note: Outside mapped HPOZ does not mean heritage-clear — general Section 34 NHRA 60-year structure rule applies province-wide.',
+        'Property is outside mapped CoCT HPOZ polygons in the live dataset. Note: Outside mapped HPOZ does not mean heritage-clear — general Section 34 NHRA 60-year structure rule applies province-wide.',
       proclamationGazette: null,
       section34,
       isStructureAge60Plus: section34.isStructureAge60Plus,
@@ -606,6 +656,14 @@ export function evaluateHeritageAgainstFeatures(
 export async function fetchLiveHpozFeatures(
   deps: HpozLiveDeps = {}
 ): Promise<{ features: NormalizedHpozFeature[]; retrievedAt: string }> {
+  const clearanceApproved =
+    deps.commercialClearanceApproved ?? COCT_COMMERCIAL_CLEARANCE_APPROVED;
+  if (!clearanceApproved) {
+    throw new Error(
+      'Live CoCT HPOZ query disabled: municipal commercial clearance is not approved.'
+    );
+  }
+
   const nowFn = deps.now ?? (() => new Date());
   const nowDate = nowFn();
   const nowMs = nowDate.getTime();
@@ -670,6 +728,26 @@ export async function evaluateHeritageLive(
 ): Promise<HeritageStatusResult> {
   const nowFn = deps.now ?? (() => new Date());
   const nowDate = nowFn();
+
+  const clearanceApproved =
+    deps.commercialClearanceApproved ?? COCT_COMMERCIAL_CLEARANCE_APPROVED;
+
+  if (!clearanceApproved) {
+    return evaluateHeritageAgainstFeatures(
+      lngLat,
+      normalizeStaticHpozFeatures(),
+      options,
+      {
+        datasetId: STATIC_HERITAGE_DATASET_ID,
+        datasetVersionDate: STATIC_HERITAGE_DATASET_VERSION_DATE,
+        retrievedAt: nowDate.toISOString(),
+        dataSource: 'cct-hpoz-static-seed',
+        liveFallbackReason:
+          'Live CoCT HPOZ query disabled: municipal commercial clearance is not approved.',
+      },
+      nowDate
+    );
+  }
 
   try {
     const { features, retrievedAt } = await fetchLiveHpozFeatures(deps);

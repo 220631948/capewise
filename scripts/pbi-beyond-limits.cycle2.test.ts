@@ -43,6 +43,7 @@ import { join } from 'node:path';
 
 import {
   clearLiveHpozCache,
+  deriveProtectionTier,
   evaluateHeritageLive,
   parseLiveHpozGeoJson,
 } from '@/services/planning/hpozLiveAdapter';
@@ -134,14 +135,18 @@ describe('Beyond Limits Cycle 2 — Live ODP_SPLIT_3 Heritage Adapter (DATA-022)
     assert.equal(parsed[1].geometry.type, 'MultiPolygon');
   });
 
-  it('evaluates live ODP_SPLIT_3 polygon hit with DATA-022 provenance and TTL cache', async () => {
+  it('evaluates live ODP_SPLIT_3 polygon hit with DATA-022 provenance and TTL cache when commercial clearance is approved', async () => {
     let calls = 0;
     const mockFetch = (async () => {
       calls++;
       return new Response(JSON.stringify(SAMPLE_LIVE_HPOZ_GEOJSON), { status: 200 });
     }) as unknown as typeof fetch;
 
-    const first = await evaluateHeritageLive([18.408, -33.910], { yearBuilt: 1940 }, { fetchImpl: mockFetch });
+    const first = await evaluateHeritageLive(
+      [18.408, -33.910],
+      { yearBuilt: 1940 },
+      { fetchImpl: mockFetch, commercialClearanceApproved: true }
+    );
     assert.equal(first.verdict, 'INSIDE_MAPPED_HPOZ');
     assert.equal(first.zoneName, 'Green Point HPOZ');
     assert.equal(first.dataSource, 'cct-odp-split3-live');
@@ -149,25 +154,59 @@ describe('Beyond Limits Cycle 2 — Live ODP_SPLIT_3 Heritage Adapter (DATA-022)
     assert.equal(first.planNumber, 'TPZ11293');
     assert.equal(first.section34.section34Triggered, true);
 
-    const second = await evaluateHeritageLive([18.447, -34.128], undefined, { fetchImpl: mockFetch });
+    const second = await evaluateHeritageLive([18.447, -34.128], undefined, {
+      fetchImpl: mockFetch,
+      commercialClearanceApproved: true,
+    });
     assert.equal(second.verdict, 'INSIDE_MAPPED_HPOZ');
     assert.equal(second.zoneName, 'Kalk Bay Multi HPOZ');
     assert.equal(calls, 1, 'TTL cache must avoid redundant ODP_SPLIT_3 fetch');
   });
 
-  it('falls back honestly to static boundaries when ODP_SPLIT_3 fails', async () => {
+  it('fails closed without calling esapqa.capetown.gov.za when COCT_COMMERCIAL_CLEARANCE_APPROVED is false', async () => {
+    let fetchCalled = false;
+    const mockFetch = (async () => {
+      fetchCalled = true;
+      return new Response(JSON.stringify(SAMPLE_LIVE_HPOZ_GEOJSON), { status: 200 });
+    }) as unknown as typeof fetch;
+
+    const outsideRes = await evaluateHeritageLive([18.648, -33.834], undefined, {
+      fetchImpl: mockFetch,
+    });
+    assert.equal(fetchCalled, false, 'Must not invoke upstream fetch when commercial clearance is false');
+    assert.equal(outsideRes.dataSource, 'cct-hpoz-static-seed');
+    assert.equal(outsideRes.verdict, 'UNKNOWN_COVERAGE');
+    assert.equal(outsideRes.status, 'unknown');
+    assert.notEqual(outsideRes.status, 'clear');
+    assert.ok(!outsideRes.provenanceNote.toLowerCase().includes('50m statutory buffer'));
+    assert.match(outsideRes.liveFallbackReason ?? '', /commercial clearance/i);
+  });
+
+  it('normalizes Roman-numeral Grade I and Grade II in deriveProtectionTier without misclassifying Grade III', () => {
+    assert.equal(deriveProtectionTier('Grade I', null), 'National');
+    assert.equal(deriveProtectionTier('I', null), 'National');
+    assert.equal(deriveProtectionTier('Grade 1', null), 'National');
+    assert.equal(deriveProtectionTier('Grade II', null), 'Provincial');
+    assert.equal(deriveProtectionTier('II', null), 'Provincial');
+    assert.equal(deriveProtectionTier('Grade 2', null), 'Provincial');
+    assert.equal(deriveProtectionTier('Grade IIIA', null), 'Local');
+    assert.equal(deriveProtectionTier('Grade 3A', null), 'Local');
+  });
+
+  it('falls back honestly to indicative static boundaries when ODP_SPLIT_3 fails', async () => {
     const failingFetch = (async () => new Response('Upstream Error', { status: 503 })) as unknown as typeof fetch;
 
     const res = await HeritageService.checkHeritageStatusLive([18.4135, -33.9210], undefined, {
       fetchImpl: failingFetch,
+      commercialClearanceApproved: true,
     });
-    assert.equal(res.verdict, 'INSIDE_MAPPED_HPOZ');
+    assert.equal(res.verdict, 'INDICATIVE_ONLY');
     assert.equal(res.zoneName, 'Bo-Kaap Historic Precinct');
     assert.equal(res.dataSource, 'cct-hpoz-static-seed');
     assert.match(res.liveFallbackReason ?? '', /503/);
   });
 
-  it('handleHeritageRequest surfaces live ODP_SPLIT_3 assessment when fetchImpl succeeds', async () => {
+  it('handleHeritageRequest surfaces live ODP_SPLIT_3 assessment when fetchImpl succeeds and clearance is approved', async () => {
     let status = 0;
     let body: any = null;
     const res = {
@@ -188,7 +227,7 @@ describe('Beyond Limits Cycle 2 — Live ODP_SPLIT_3 Heritage Adapter (DATA-022)
         auth: { decodedToken: { uid: 'u1' } },
       },
       res,
-      { fetchImpl: mockFetch }
+      { fetchImpl: mockFetch, commercialClearanceApproved: true }
     );
 
     assert.equal(status, 200);
@@ -328,6 +367,7 @@ describe('Beyond Limits Cycle 2 — GeoAI Natural-Language Engine & Prompt Parit
       fetch: mockFetch,
       now: () => new Date('2026-12-06T10:00:00Z'),
       newId: () => 'cycle2-test',
+      commercialClearanceApproved: true,
     };
     const registry = createDefaultRegistry(deps);
     const engine = new AgentEngine(registry, deps);

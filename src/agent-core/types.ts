@@ -174,6 +174,7 @@ export interface AgentEngineDeps {
   fetch: typeof fetch;
   now: () => Date;
   newId: () => string;
+  commercialClearanceApproved?: boolean;
   parcelLookup?: (
     input: { erfNo?: string; lngLat?: LngLat },
     ctx: AgentToolContext

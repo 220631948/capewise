@@ -67,7 +67,7 @@ export const COCT_HERITAGE_BOUNDARIES: FeatureCollection<Polygon, HeritageZonePr
         zoneId: 'hpoz-cct-bokaap',
         zoneName: 'Bo-Kaap Historic Precinct',
         grading: 'Grade 1',
-        proclamationGazette: 'Government Gazette No. 42363 (Notice 2019/33)',
+        proclamationGazette: 'Government Gazette No. 42479 (Notice 685, 24 May 2019)',
         protectionTier: 'National',
         regulatoryNotice:
           'Declared National Heritage Site under NHRA Section 27. Any alteration, demolition, or subdivision requires SAHRA and HWC permit under Section 34.',

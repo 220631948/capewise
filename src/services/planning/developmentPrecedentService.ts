@@ -52,14 +52,15 @@ export const BUILDING_PLAN_REGISTER_URL =
 
 export const BUILDING_PLAN_REGISTER_ITEM_ID = 'a9a32e2ecc074b318ee0ad136fb7e2af';
 
-const BUILDING_PLAN_DATASET = 'Building Plan Approvals 2014 to 2026';
+const BUILDING_PLAN_DATASET = 'Building Plan Approvals 2014 to 2025';
 
 const BUILDING_PLAN_ATTRIBUTION = 'City of Cape Town Open Data Portal — Building Plan Approvals';
 
 const BUILDING_PLAN_LICENCE =
   'City of Cape Town Open Data Terms of Use (capetown.gov.za/General/Terms-of-use-open-data)';
 
-const REGISTER_COVERAGE = 'Published register coverage: submission dates from 2007-03-06 to 2026-06-23';
+const REGISTER_COVERAGE =
+  'Published register coverage: City of Cape Town Building Plan Approvals 2014 to 2025 dataset (confirm current-year records directly with the City)';
 
 const DEFAULT_TIMEOUT_MS = 8_000;
 const MAX_RESPONSE_BYTES = 2_000_000;
@@ -255,6 +256,8 @@ function buildResult(params: {
   tier: DevelopmentPrecedentEvidenceTier;
   records: DevelopmentPrecedentRecord[];
   unavailableReason: DevelopmentPrecedentResult['unavailableReason'];
+  truncated?: boolean;
+  truncationWarning?: string | null;
   endpoint: string;
   retrievedAt: string;
 }): DevelopmentPrecedentResult {
@@ -267,6 +270,8 @@ function buildResult(params: {
     records: isOfficial ? params.records : [],
     summary: isOfficial ? summariseRecords(params.records) : null,
     unavailableReason: isOfficial ? null : params.unavailableReason,
+    truncated: Boolean(params.truncated),
+    truncationWarning: params.truncationWarning ?? null,
     provenance: buildProvenance(params.endpoint, params.retrievedAt),
     statutoryNotice: DEVELOPMENT_PRECEDENT_STATUTORY_NOTICE,
   };
@@ -274,7 +279,7 @@ function buildResult(params: {
 
 async function readBoundedJson(
   response: Response,
-): Promise<{ features?: ArcGisFeature[] }> {
+): Promise<{ features?: ArcGisFeature[]; exceededTransferLimit?: boolean }> {
   const contentLength = Number(response.headers.get('content-length'));
   if (Number.isFinite(contentLength) && contentLength > MAX_RESPONSE_BYTES) {
     throw new DevelopmentPrecedentUpstreamError(
@@ -304,7 +309,7 @@ async function readBoundedJson(
       'Building-plan register returned an unexpected payload.',
     );
   }
-  return parsed as { features?: ArcGisFeature[] };
+  return parsed as { features?: ArcGisFeature[]; exceededTransferLimit?: boolean };
 }
 
 /**
@@ -363,7 +368,7 @@ export async function queryDevelopmentPrecedent(
     f: 'json',
   });
 
-  let payload: { features?: ArcGisFeature[] };
+  let payload: { features?: ArcGisFeature[]; exceededTransferLimit?: boolean };
   try {
     const response = await fetchImpl(`${endpoint}?${params.toString()}`, {
       signal: AbortSignal.timeout(timeoutMs),
@@ -408,6 +413,7 @@ export async function queryDevelopmentPrecedent(
   }
 
   const features = Array.isArray(payload.features) ? payload.features : [];
+  const truncated = payload.exceededTransferLimit === true;
 
   const matched = features
     .filter((feature) => {
@@ -421,6 +427,26 @@ export async function queryDevelopmentPrecedent(
     .filter((record): record is DevelopmentPrecedentRecord => record !== null)
     .sort((a, b) => (a.submissionDate ?? '').localeCompare(b.submissionDate ?? ''));
 
+  if (truncated && matched.length === 0) {
+    return buildResult({
+      query,
+      erfNumber,
+      suburb,
+      tier: 'TRUNCATED_INCOMPLETE',
+      records: [],
+      unavailableReason: null,
+      truncated: true,
+      truncationWarning:
+        'Upstream building-plan register query exceeded the 200-row transfer limit across Cape Town suburbs. Zero matching rows in this truncated page do not mean no approvals exist for this parcel; verify directly with the City of Cape Town.',
+      endpoint,
+      retrievedAt,
+    });
+  }
+
+  const truncationWarning = truncated
+    ? 'Upstream building-plan register query exceeded the 200-row transfer limit across Cape Town suburbs. Additional approvals for this parcel may exist beyond the returned page; verify directly with the City of Cape Town.'
+    : null;
+
   return buildResult({
     query,
     erfNumber,
@@ -428,6 +454,8 @@ export async function queryDevelopmentPrecedent(
     tier: matched.length > 0 ? 'TIER_1_OFFICIAL_REGISTER' : 'NO_RECORD_ON_REGISTER',
     records: matched,
     unavailableReason: null,
+    truncated,
+    truncationWarning,
     endpoint,
     retrievedAt,
   });

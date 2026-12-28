@@ -181,6 +181,7 @@ export interface HeritageRouteDeps {
   verifyToken?: (token: string) => Promise<{ uid: string; [key: string]: any }>;
   fetchImpl?: typeof fetch;
   live?: boolean;
+  commercialClearanceApproved?: boolean;
 }
 
 const PLANNING_ID_RE = /^[A-Za-z0-9][A-Za-z0-9\-_:.]{0,127}$/;
@@ -360,6 +361,7 @@ export async function handleHeritageRequest(
       : await HeritageService.checkHeritageStatusLive([lng, lat], heritageOptions, {
           fetchImpl: deps?.fetchImpl,
           timeoutMs: 12_000,
+          commercialClearanceApproved: deps?.commercialClearanceApproved,
         });
 
   res.status(200).json({

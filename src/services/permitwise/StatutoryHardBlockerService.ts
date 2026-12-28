@@ -45,7 +45,8 @@ export interface SubScreenerAdapters {
       | 'INSIDE_MAPPED_HPOZ'
       | 'WITHIN_50M_BUFFER'
       | 'OUTSIDE_MAPPED_EXTENT'
-      | 'UNKNOWN_COVERAGE';
+      | 'UNKNOWN_COVERAGE'
+      | 'INDICATIVE_ONLY';
     grade?: string;
     isStructureAge60Plus?: boolean | null;
     structureAgeYears?: number | null;
@@ -140,8 +141,20 @@ export class StatutoryHardBlockerService {
     // raw boolean flags, so the gate works before those layers are ingested.
     const heritageScreener = context?.subScreeners?.heritageScreener;
     const environmentalScreener = context?.subScreeners?.environmentalScreener;
-    const isDeclaredGrade = (grade?: string) =>
-      grade === 'Grade 1' || grade === 'Grade 2' || grade === '1' || grade === '2';
+    const isDeclaredGrade = (grade?: string): boolean => {
+      if (!grade) return false;
+      const norm = grade.trim().toLowerCase().replace(/\s+/g, ' ');
+      return (
+        norm === 'grade 1' ||
+        norm === 'grade 2' ||
+        norm === '1' ||
+        norm === '2' ||
+        norm === 'grade i' ||
+        norm === 'grade ii' ||
+        norm === 'i' ||
+        norm === 'ii'
+      );
+    };
     const screenerHazardTypes = environmentalScreener?.hazardTypes ?? [];
     const screenerHazardIntersects = environmentalScreener?.verdict === 'HAZARD_INTERSECTS';
     const screenerHeritageTriggered =
@@ -334,14 +347,15 @@ export class StatutoryHardBlockerService {
     findings.push({
       key: 'SLOPE_GEOTECHNICAL_BURDEN',
       name: 'Severe Topographic Slope Constraint (>25% Grade)',
-      statute: 'City of Cape Town Municipal Planning By-Law MPBL §161',
+      statute:
+        'National Building Regulations & Building Standards Act 103 of 1977 (SANS 10400-H) & CoCT Municipal Planning By-Law (Site Development / Geotechnical Review)',
       severity: 'CONDITIONAL_GATE',
       reason:
-        'Slope exceeds 25% grade. Development requires certified geotechnical foundation engineering investigation and Council slope departure approval.',
+        'Slope exceeds 25% grade. Development requires certified geotechnical foundation engineering investigation and municipal site development / departure review.',
       active: isSteepSlope,
       scoreDeduction: 20,
       statutoryNotice:
-        'DMS Section 161: Slopes exceeding 25% require certified geotechnical engineering investigation and Council slope departure approval.',
+        'Geotechnical / Steep Slope Advisory: Slopes exceeding 25% require a certified geotechnical engineering investigation (SANS 10400-H) and municipal site development / departure review.',
     });
 
     // Compute Totals & Verdict

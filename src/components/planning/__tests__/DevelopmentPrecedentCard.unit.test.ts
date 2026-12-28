@@ -191,4 +191,16 @@ describe('DevelopmentPrecedentCard Unit Tests', () => {
     const props = element.props as { result: DevelopmentPrecedentResult };
     assert.equal(props.result.evidenceTier, 'TIER_1_OFFICIAL_REGISTER');
   });
+
+  test('8. The truncated state renders an explicit truncation warning without claiming no record', () => {
+    const result = baseResult({
+      evidenceTier: 'TRUNCATED_INCOMPLETE',
+      truncated: true,
+      truncationWarning:
+        'Upstream building-plan register query exceeded the 200-row transfer limit across Cape Town suburbs.',
+    });
+    const element = React.createElement(DevelopmentPrecedentCard, { result });
+    assert.ok(React.isValidElement(element));
+    assert.ok(CARD_SOURCE.includes('Register query truncated'));
+  });
 });

@@ -106,6 +106,7 @@ export function createHeritageLookupTool(
         {
           fetchImpl: deps.fetch,
           now: deps.now,
+          commercialClearanceApproved: deps.commercialClearanceApproved,
         }
       );
 

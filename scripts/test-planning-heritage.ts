@@ -107,60 +107,61 @@ console.log('====================================================\n');
 // ============================================================================
 console.log('--- SECTION 1: HPOZ Spatial Engine & Buffer Assertions ---');
 
-// 1.1 Bo-Kaap Historic Precinct (Grade 1 / National Heritage Site)
+// 1.1 Bo-Kaap Historic Precinct (Grade 1 / National Heritage Site, static seed -> INDICATIVE_ONLY)
 const bokaapCoord: [number, number] = [18.4135, -33.9210];
 const bokaapRes = HeritageService.checkHeritageStatus(bokaapCoord);
-assert(bokaapRes.status === 'inside', 'Bo-Kaap coordinate resolves to inside HPOZ');
-assert(bokaapRes.verdict === 'INSIDE_MAPPED_HPOZ', 'Bo-Kaap coordinate resolves to canonical verdict INSIDE_MAPPED_HPOZ');
+assert(bokaapRes.status === 'inside', 'Bo-Kaap coordinate resolves to inside static HPOZ seed');
+assert(bokaapRes.verdict === 'INDICATIVE_ONLY', 'Bo-Kaap static seed resolves to canonical verdict INDICATIVE_ONLY');
 assert(bokaapRes.grade === 'Grade 1', 'Bo-Kaap carries Grade 1 heritage grading');
 assert(bokaapRes.protectionTier === 'National', 'Bo-Kaap carries National protection tier');
-assert(bokaapRes.permitRequired === true, 'Bo-Kaap inside requires NHRA Section 34 permit');
+assert(bokaapRes.permitRequired === false, 'Bo-Kaap static seed does not assert mandatory permit determination');
 assert(bokaapRes.advisoryReview === true, 'Bo-Kaap inside triggers advisory review');
 assert(bokaapRes.distanceMeters === 0, 'Bo-Kaap inside distance to boundary is 0m');
 assert(bokaapRes.zoneId === 'hpoz-cct-bokaap', 'Bo-Kaap zoneId matches hpoz-cct-bokaap');
 assert(
-  typeof bokaapRes.proclamationGazette === 'string' && bokaapRes.proclamationGazette.includes('42363'),
-  'Bo-Kaap references Government Gazette No. 42363'
+  bokaapRes.proclamationGazette === 'Government Gazette No. 42479 (Notice 685, 24 May 2019)',
+  'Bo-Kaap references Government Gazette No. 42479 (Notice 685, 24 May 2019)'
 );
 
-// 1.2 Wynberg Historic Village & Chelsea Core (Grade 3A / Local)
+// 1.2 Wynberg Historic Village & Chelsea Core (Grade 3A / Local, static seed -> INDICATIVE_ONLY)
 const wynbergCoord: [number, number] = [18.4640, -34.0010];
 const wynbergRes = HeritageService.checkHeritageStatus(wynbergCoord);
-assert(wynbergRes.status === 'inside', 'Wynberg Village coordinate resolves to inside HPOZ');
-assert(wynbergRes.verdict === 'INSIDE_MAPPED_HPOZ', 'Wynberg Village coordinate resolves to canonical verdict INSIDE_MAPPED_HPOZ');
+assert(wynbergRes.status === 'inside', 'Wynberg Village coordinate resolves to inside static HPOZ seed');
+assert(wynbergRes.verdict === 'INDICATIVE_ONLY', 'Wynberg Village static seed resolves to canonical verdict INDICATIVE_ONLY');
 assert(wynbergRes.grade === 'Grade 3A', 'Wynberg Village carries Grade 3A grading');
 assert(wynbergRes.protectionTier === 'Local', 'Wynberg Village carries Local protection tier');
-assert(wynbergRes.permitRequired === true, 'Wynberg Village inside requires permit');
+assert(wynbergRes.permitRequired === false, 'Wynberg Village static seed does not assert mandatory permit determination');
 assert(wynbergRes.zoneId === 'hpoz-cct-wynberg-village', 'Wynberg zoneId matches hpoz-cct-wynberg-village');
 
-// 1.3 Retreat Historical Station Precinct (Grade 3A / Local)
+// 1.3 Retreat Historical Station Precinct (Grade 3A / Local, static seed -> INDICATIVE_ONLY)
 const retreatCoord: [number, number] = [18.4720, -34.0540];
 const retreatRes = HeritageService.checkHeritageStatus(retreatCoord);
-assert(retreatRes.status === 'inside', 'Retreat Station coordinate resolves to inside HPOZ');
-assert(retreatRes.verdict === 'INSIDE_MAPPED_HPOZ', 'Retreat Station coordinate resolves to canonical verdict INSIDE_MAPPED_HPOZ');
+assert(retreatRes.status === 'inside', 'Retreat Station coordinate resolves to inside static HPOZ seed');
+assert(retreatRes.verdict === 'INDICATIVE_ONLY', 'Retreat Station static seed resolves to canonical verdict INDICATIVE_ONLY');
 assert(retreatRes.grade === 'Grade 3A', 'Retreat Station carries Grade 3A grading');
 assert(retreatRes.protectionTier === 'Local', 'Retreat Station carries Local protection tier');
-assert(retreatRes.permitRequired === true, 'Retreat Station inside requires permit');
+assert(retreatRes.permitRequired === false, 'Retreat Station static seed does not assert mandatory permit determination');
 assert(retreatRes.zoneId === 'hpoz-cct-retreat-station', 'Retreat Station zoneId matches hpoz-cct-retreat-station');
 
-// 1.4 Proximity Buffer: ~18-20m east of Bo-Kaap border
+// 1.4 Proximity Indicator: ~18-20m east of Bo-Kaap border (static seed -> INDICATIVE_ONLY, no statutory buffer claim)
 const bufferCoord: [number, number] = [18.4172, -33.9210];
 const bufferRes = HeritageService.checkHeritageStatus(bufferCoord);
 assert(bufferRes.status === 'buffer_50m', 'Coordinate 18m from Bo-Kaap resolves to buffer_50m');
-assert(bufferRes.verdict === 'WITHIN_50M_BUFFER', 'Coordinate 18m from Bo-Kaap resolves to canonical verdict WITHIN_50M_BUFFER');
-assert(bufferRes.advisoryReview === true, 'Within 50m buffer triggers advisory review');
-assert(bufferRes.permitRequired === false, 'Within 50m buffer does NOT require Section 34 permit');
+assert(bufferRes.verdict === 'INDICATIVE_ONLY', 'Coordinate 18m from Bo-Kaap static seed resolves to INDICATIVE_ONLY');
+assert(!bufferRes.provenanceNote.toLowerCase().includes('50m statutory buffer'), 'Proximity note must never claim a 50m statutory buffer');
+assert(bufferRes.advisoryReview === true, 'Within 50m proximity triggers advisory review');
+assert(bufferRes.permitRequired === false, 'Within 50m proximity does NOT require Section 34 permit');
 assert(bufferRes.distanceMeters > 0 && bufferRes.distanceMeters <= 50, `Distance is within 50m (got ${bufferRes.distanceMeters}m)`);
 assert(bufferRes.zoneId === 'hpoz-cct-bokaap', 'Nearest zone identified as Bo-Kaap');
 
-// 1.5 Distant Coordinate (Durbanville)
+// 1.5 Distant Coordinate (Durbanville, static seed -> UNKNOWN_COVERAGE, never clear)
 const durbanvilleCoord: [number, number] = [18.6480, -33.8340];
 const durbanvilleRes = HeritageService.checkHeritageStatus(durbanvilleCoord);
-assert(durbanvilleRes.status === 'clear', 'Durbanville coordinate is clear of HPOZ zones');
-assert(durbanvilleRes.verdict === 'OUTSIDE_MAPPED_EXTENT', 'Durbanville coordinate resolves to canonical verdict OUTSIDE_MAPPED_EXTENT');
-assert(durbanvilleRes.permitRequired === false, 'Clear coordinate requires no permit');
-assert(durbanvilleRes.advisoryReview === false, 'Clear coordinate requires no advisory review');
-assert(durbanvilleRes.distanceMeters > 10000, `Clear coordinate distance is >10km (got ${durbanvilleRes.distanceMeters}m)`);
+assert(durbanvilleRes.status === 'unknown', 'Durbanville coordinate on static seed fails closed to unknown (never clear)');
+assert(durbanvilleRes.verdict === 'UNKNOWN_COVERAGE', 'Durbanville coordinate on static seed resolves to UNKNOWN_COVERAGE');
+assert(durbanvilleRes.permitRequired === false, 'Unknown coverage coordinate requires no permit');
+assert(durbanvilleRes.advisoryReview === false, 'Unknown coverage coordinate requires no advisory review');
+assert(durbanvilleRes.distanceMeters > 10000, `Distant coordinate distance is >10km (got ${durbanvilleRes.distanceMeters}m)`);
 assert(durbanvilleRes.provenanceNote.includes('Outside mapped HPOZ does not mean heritage-clear'), 'Outside HPOZ note warns about Section 34');
 
 // 1.6 Null Island [0,0] & Invalid Coordinate Guardrails
@@ -176,7 +177,7 @@ assert(nullInputRes.verdict === 'UNKNOWN_COVERAGE', 'Null input evaluates to can
 
 const objCoordRes = HeritageService.checkHeritageStatus({ lng: 18.4135, lat: -33.9210 });
 assert(objCoordRes.status === 'inside', 'Object coordinates {lng, lat} evaluate correctly');
-assert(objCoordRes.verdict === 'INSIDE_MAPPED_HPOZ', 'Object coordinates resolve to canonical verdict INSIDE_MAPPED_HPOZ');
+assert(objCoordRes.verdict === 'INDICATIVE_ONLY', 'Object coordinates on static seed resolve to canonical verdict INDICATIVE_ONLY');
 
 // 1.7 Boundary GeoJSON Integrity
 const hpozGeoJson = HeritageService.getHeritageBoundariesGeoJson();
@@ -309,11 +310,11 @@ await handleHeritageRequest(
 );
 assert(testRouteStatus === 200, 'Authenticated request with parcel lookup returns HTTP 200');
 assert(testRoutePayload?.success === true, 'Response indicates success: true');
-assert(testRoutePayload?.data?.verdict === 'INSIDE_MAPPED_HPOZ', 'Resolved parcel returns canonical verdict INSIDE_MAPPED_HPOZ');
+assert(testRoutePayload?.data?.verdict === 'INDICATIVE_ONLY', 'Resolved parcel on gated static fallback returns INDICATIVE_ONLY');
 assert(testRoutePayload?.data?.section34?.source === 'user-entered', 'Section 34 source is user-entered');
 assert(testRoutePayload?.data?.section34?.section34Triggered === true, 'Section 34 triggered for year 1948');
 
-// Case 1.9.D: Authenticated request with explicit coordinates and young structure -> 200 OK + OUTSIDE_MAPPED_EXTENT
+// Case 1.9.D: Authenticated request with explicit coordinates and young structure -> 200 OK + UNKNOWN_COVERAGE (gated static fallback)
 await handleHeritageRequest(
   {
     query: { lng: '18.6480', lat: '-33.8340', yearBuilt: '2010' },
@@ -325,7 +326,8 @@ await handleHeritageRequest(
   }
 );
 assert(testRouteStatus === 200, 'Explicit coordinates return HTTP 200');
-assert(testRoutePayload?.data?.verdict === 'OUTSIDE_MAPPED_EXTENT', 'Durbanville coords return canonical verdict OUTSIDE_MAPPED_EXTENT');
+assert(testRoutePayload?.data?.verdict === 'UNKNOWN_COVERAGE', 'Durbanville coords on gated static fallback return UNKNOWN_COVERAGE');
+assert(testRoutePayload?.data?.status !== 'clear', 'Durbanville coords on gated static fallback never return status clear');
 assert(testRoutePayload?.data?.section34?.isStructureAge60Plus === false, 'Structure built 2010 evaluates to isStructureAge60Plus: false');
 
 // Case 1.9.E: Request with missing token and NO verifyToken (fail-closed) -> 401 UNAUTHENTICATED
@@ -396,7 +398,7 @@ assert(
   'Bo-Kaap parcel names Bo-Kaap overlay in rule evaluation'
 );
 
-// Case 1.10.B: PlanningScreeningService for clear parcel does not make false "heritage-clear" negative claim
+// Case 1.10.B: PlanningScreeningService for distant parcel fails closed on static seed (never emits clear or 50m statutory buffer)
 const clearScreening = PlanningScreeningService.evaluateProposal(
   {
     id: 'wcgp-durbanville',
@@ -412,10 +414,33 @@ const clearScreening = PlanningScreeningService.evaluateProposal(
   }
 );
 const clearHeritageRule = clearScreening.ruleEvaluations.find((r) => r.ruleId === 'NHRA-HERITAGE-04');
-assert(clearHeritageRule?.status === 'clear', 'Durbanville parcel has status clear for overlay');
+assert(clearHeritageRule?.status === 'insufficient_data', 'Durbanville parcel fails closed to insufficient_data on static fallback');
 assert(
-  clearHeritageRule?.message.includes('Outside mapped overlay does not imply heritage-clear'),
-  'Clear parcel message explicitly preserves Section 34 non-clear notice'
+  clearHeritageRule?.message.includes('Outside mapped HPOZ does not mean heritage-clear'),
+  'Durbanville parcel message explicitly preserves Section 34 non-clear notice'
+);
+
+// Case 1.10.B2: PlanningScreeningService proximity to Bo-Kaap never claims "50m statutory HPOZ buffer"
+const proximityScreening = PlanningScreeningService.evaluateProposal(
+  {
+    id: 'wcgp-bokaap-adj',
+    erfNumber: '1030',
+    center: { lng: 18.4172, lat: -33.9210 },
+    zoning: 'SR1',
+    areaSqm: 500,
+  } as any,
+  {
+    proposedLandUse: 'Residential Multi-Unit',
+    estimatedFloorAreaM2: 250,
+    estimatedUnits: 2,
+  }
+);
+const proximityHeritageRule = proximityScreening.ruleEvaluations.find((r) => r.ruleId === 'NHRA-HERITAGE-04');
+assert(proximityHeritageRule?.status === 'review_required', 'Adjacent parcel triggers review_required');
+assert(
+  !String(proximityHeritageRule?.thresholdValue ?? '').toLowerCase().includes('statutory hpoz buffer') &&
+    !String(proximityHeritageRule?.message ?? '').toLowerCase().includes('50m statutory buffer'),
+  'PlanningScreeningService never emits 50m statutory buffer claim'
 );
 
 // Case 1.10.C: MapLayer canonical ID reachability (Defect C.1)
@@ -809,7 +834,7 @@ assert(boKaapSection.heritage?.status === 'inside', 'Bo-Kaap parcel is inside HP
 assert(boKaapSection.heritage?.zoneId === 'hpoz-cct-bokaap', 'Bo-Kaap zoneId matches hpoz-cct-bokaap');
 assert(boKaapSection.heritage?.grade === 'Grade 1', 'Bo-Kaap grading is Grade 1');
 assert(boKaapSection.heritage?.protectionTier === 'National', 'Bo-Kaap protection tier is National');
-assert(boKaapSection.heritage?.permitRequired === true, 'Bo-Kaap requires NHRA §34 permit');
+assert(boKaapSection.heritage?.permitRequired === false, 'Bo-Kaap static seed does not assert mandatory permit determination');
 assert(boKaapSection.developmentRights !== null, 'Bo-Kaap returns non-null development rights');
 assert(boKaapSection.developmentRights?.zoningCode === 'SR1', 'Bo-Kaap zoning code is SR1');
 assert(boKaapSection.developmentRights?.zoningCategory === 'Residential', 'Bo-Kaap is categorized as Residential');
@@ -843,13 +868,14 @@ assert(cbdSection.developmentRights?.commercialBulk?.floorFactor === 4.0, 'CBD G
 assert(cbdSection.developmentRights?.commercialBulk?.maxPermissibleGfaSqm === 4000, 'CBD GB5 on 1000m² permits 4000m² GFA');
 assert(cbdSection.developmentRights?.secondaryDwelling === null, 'CBD commercial parcel has no secondary dwelling rights');
 
-// 4.4 Clear Distant Property (Durbanville)
+// 4.4 Distant Property (Durbanville, static seed -> unknown, never clear)
 const durbanvilleSection = buildPlanningSection(
   { zoning: 'SR1', area: 800 },
   [18.6480, -33.8340]
 );
 assert(durbanvilleSection.coordValid === true, 'Durbanville parcel coordinates are valid');
-assert(durbanvilleSection.heritage?.status === 'clear', 'Durbanville parcel is clear of HPOZ');
+assert(durbanvilleSection.heritage?.status === 'unknown', 'Durbanville parcel fails closed to unknown on static seed');
+assert(durbanvilleSection.heritage?.verdict === 'UNKNOWN_COVERAGE', 'Durbanville parcel returns UNKNOWN_COVERAGE on static seed');
 assert(durbanvilleSection.heritage?.permitRequired === false, 'Durbanville requires no heritage permit');
 assert(durbanvilleSection.developmentRights?.secondaryDwelling?.permitted === true, 'Durbanville permits secondary dwelling');
 
@@ -887,7 +913,7 @@ const boKaap1952 = buildPlanningSection(
   { zoning: 'SR1', area: 500, yearBuilt: 1952 },
   [18.4135, -33.9215]
 );
-assert(boKaap1952.heritage?.verdict === 'INSIDE_MAPPED_HPOZ', 'Bo-Kaap carries canonical verdict INSIDE_MAPPED_HPOZ in dossier');
+assert(boKaap1952.heritage?.verdict === 'INDICATIVE_ONLY', 'Bo-Kaap static seed carries INDICATIVE_ONLY in dossier');
 assert(boKaap1952.heritage?.section34.isStructureAge60Plus === true, 'Dossier 1952 structure evaluates isStructureAge60Plus: true');
 assert(boKaap1952.heritage?.section34.source === 'user-entered', 'Dossier structure age source is user-entered');
 assert(boKaap1952.heritage?.section34.section34Triggered === true, 'Dossier 1952 structure triggers section 34 review prompt');
@@ -897,7 +923,7 @@ const durbanville1952 = buildPlanningSection(
   [18.6480, -33.8340],
   { yearBuilt: 1952 }
 );
-assert(durbanville1952.heritage?.verdict === 'OUTSIDE_MAPPED_EXTENT', 'Durbanville carries canonical verdict OUTSIDE_MAPPED_EXTENT in dossier');
+assert(durbanville1952.heritage?.verdict === 'UNKNOWN_COVERAGE', 'Durbanville static seed carries UNKNOWN_COVERAGE in dossier');
 assert(durbanville1952.heritage?.section34.section34Triggered === true, 'Outside HPOZ 1952 structure triggers Section 34 review prompt');
 
 const durbanville2018 = buildPlanningSection(

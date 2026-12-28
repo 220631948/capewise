@@ -132,7 +132,7 @@ describe('resolveParcelByErf & statutory pipeline contracts', () => {
     );
 
     assert.strictEqual(apiStatus, 200);
-    assert.strictEqual(apiBody.assessment.verdict, 'INSIDE_MAPPED_HPOZ');
+    assert.strictEqual(apiBody.assessment.verdict, 'INDICATIVE_ONLY');
 
     // Verify client calls GET /api/planning/heritage/:parcelId and returns identical verdict & provenance
     const clientResult = await fetchLiveHeritageScreening(
@@ -164,7 +164,8 @@ describe('resolveParcelByErf & statutory pipeline contracts', () => {
         },
       }
     );
-    assert.strictEqual(durbanville.verdict, 'OUTSIDE_MAPPED_EXTENT');
+    assert.strictEqual(durbanville.verdict, 'UNKNOWN_COVERAGE');
+    assert.notStrictEqual(durbanville.status, 'clear');
     assert.ok(
       durbanville.provenanceNote.toLowerCase().includes('does not mean heritage-clear'),
       'Outside mapped HPOZ must explicitly note it is not heritage-clear'

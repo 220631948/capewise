@@ -346,4 +346,48 @@ test('PBI-029: Statutory Hard Blocker Gate Suite', async (t) => {
     assert.strictEqual((result as any).effectiveRiskScore, 100, 'Effective risk score must be pinned to 100 for fatal blocker');
   });
 
+  await t.test('14. Regression: Roman-numeral Grade I/II activates HERITAGE_GRADE_1_OR_2 and Grade III does not', () => {
+    for (const grade of ['Grade I', 'Grade II', 'I', 'II', 'Grade 1', 'Grade 2', '1', '2']) {
+      const assessment = StatutoryHardBlockerService.evaluate('C01600070000102900000', {
+        isHeritageProtected: true,
+        heritageGrade: grade,
+        isCoastalHazardZone: false,
+        isFloodLineHazard: false,
+        evidenceProvenance: 'SERVER_VERIFIED_SPATIAL',
+      });
+      const finding = assessment.findings.find((f) => f.key === 'HERITAGE_GRADE_1_OR_2');
+      assert.strictEqual(finding?.active, true, `Expected HERITAGE_GRADE_1_OR_2 active for grade "${grade}"`);
+      assert.strictEqual(assessment.hasFatalBlocker, true);
+    }
+
+    for (const nonFatalGrade of ['Grade III', 'Grade IIIA', 'Grade 3A', '3A']) {
+      const assessment = StatutoryHardBlockerService.evaluate('C01600070000102900000', {
+        isHeritageProtected: true,
+        heritageGrade: nonFatalGrade,
+        isCoastalHazardZone: false,
+        isFloodLineHazard: false,
+        evidenceProvenance: 'SERVER_VERIFIED_SPATIAL',
+      });
+      const finding = assessment.findings.find((f) => f.key === 'HERITAGE_GRADE_1_OR_2');
+      assert.strictEqual(finding?.active, false, `Expected HERITAGE_GRADE_1_OR_2 inactive for grade "${nonFatalGrade}"`);
+    }
+  });
+
+  await t.test('15. Regression: SLOPE_GEOTECHNICAL_BURDEN omits incorrect MPBL §161 and DMS Section 161 citations', () => {
+    const assessment = StatutoryHardBlockerService.evaluate('C01600070000102900000', {
+      isHeritageProtected: false,
+      isCoastalHazardZone: false,
+      isFloodLineHazard: false,
+      slopePercentage: 32,
+      evidenceProvenance: 'SERVER_VERIFIED_SPATIAL',
+    });
+    const slopeFinding = assessment.findings.find((f) => f.key === 'SLOPE_GEOTECHNICAL_BURDEN');
+    assert.strictEqual(slopeFinding?.active, true);
+    assert.strictEqual(assessment.verdict, 'CONDITIONAL_CLEARANCE_REQUIRED');
+    const serialized = `${slopeFinding?.statute ?? ''} ${slopeFinding?.statutoryNotice ?? ''} ${slopeFinding?.reason ?? ''}`;
+    assert.ok(!serialized.includes('MPBL §161'), 'Must not cite MPBL §161');
+    assert.ok(!serialized.includes('DMS Section 161'), 'Must not cite DMS Section 161');
+    assert.ok(serialized.includes('SANS 10400-H'), 'Should reference valid geotechnical standard SANS 10400-H');
+  });
+
 });

@@ -127,13 +127,16 @@ export function createDevelopmentPrecedentTool(
 
         const summary =
           result.evidenceTier === 'TIER_1_OFFICIAL_REGISTER' && result.summary
-            ? `Development precedent for Erf ${result.erfNumber ?? erfNumber} (${result.suburb ?? suburb}): ${result.summary.approvalCount} official approval(s) recorded (${result.summary.earliestSubmissionDate ?? 'n/a'} to ${result.summary.latestSubmissionDate ?? 'n/a'})${valueLabel}.`
-            : result.evidenceTier === 'UPSTREAM_UNAVAILABLE'
-              ? `Development precedent for Erf ${result.erfNumber ?? erfNumber} (${result.suburb ?? suburb}): UPSTREAM_UNAVAILABLE (${result.unavailableReason ?? 'unavailable'}).`
-              : `Development precedent for Erf ${result.erfNumber ?? erfNumber} (${result.suburb ?? suburb}): NO_RECORD_ON_REGISTER (0 matching rows in Building Plan Approvals 2014–2026; absence of a record is not a refusal or compliance determination).`;
+            ? `Development precedent for Erf ${result.erfNumber ?? erfNumber} (${result.suburb ?? suburb}): ${result.summary.approvalCount} official approval(s) recorded (${result.summary.earliestSubmissionDate ?? 'n/a'} to ${result.summary.latestSubmissionDate ?? 'n/a'})${valueLabel}.${result.truncated && result.truncationWarning ? ` Warning: ${result.truncationWarning}` : ''}`
+            : result.evidenceTier === 'TRUNCATED_INCOMPLETE'
+              ? `Development precedent for Erf ${result.erfNumber ?? erfNumber} (${result.suburb ?? suburb}): TRUNCATED_INCOMPLETE (${result.truncationWarning ?? 'upstream 200-row transfer limit exceeded; no-record assertion withheld'}).`
+              : result.evidenceTier === 'UPSTREAM_UNAVAILABLE'
+                ? `Development precedent for Erf ${result.erfNumber ?? erfNumber} (${result.suburb ?? suburb}): UPSTREAM_UNAVAILABLE (${result.unavailableReason ?? 'unavailable'}).`
+                : `Development precedent for Erf ${result.erfNumber ?? erfNumber} (${result.suburb ?? suburb}): NO_RECORD_ON_REGISTER (0 matching rows in Building Plan Approvals 2014–2025; absence of a record is not a refusal or compliance determination).`;
 
         const evidence: EvidenceItem[] =
-          result.evidenceTier === 'UPSTREAM_UNAVAILABLE'
+          result.evidenceTier === 'UPSTREAM_UNAVAILABLE' ||
+          result.evidenceTier === 'TRUNCATED_INCOMPLETE'
             ? []
             : [
                 {

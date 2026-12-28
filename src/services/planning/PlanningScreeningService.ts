@@ -241,10 +241,14 @@ export class PlanningScreeningService {
 
     const isInsideHpoz = heritageResult.verdict === 'INSIDE_MAPPED_HPOZ';
     const isBuffer50m = heritageResult.verdict === 'WITHIN_50M_BUFFER';
+    const isIndicative = heritageResult.verdict === 'INDICATIVE_ONLY';
+    const isUnknownCoverage =
+      heritageResult.verdict === 'UNKNOWN_COVERAGE' ||
+      heritageResult.dataSource === 'cct-hpoz-static-seed';
     const isSec34Triggered = Boolean(heritageResult.section34?.section34Triggered);
     const hasManualHeritageFlag = Boolean(proposal.hasHeritageStructure || (parcel as any).isHeritage);
 
-    if (isInsideHpoz || hasManualHeritageFlag || isSec34Triggered || isBuffer50m) {
+    if (isInsideHpoz || isIndicative || hasManualHeritageFlag || isSec34Triggered || isBuffer50m) {
       let thresholdValue = 'Section 34 NHRA / HPOZ statutory review';
       let proposedValue = 'Heritage asset flagged';
       let policyRef = 'National Heritage Resources Act (Act 25 of 1999) & CoCT HPOZ Overlay';
@@ -255,16 +259,23 @@ export class PlanningScreeningService {
         proposedValue = heritageResult.zoneName || 'Inside HPOZ';
         policyRef = heritageResult.proclamationGazette || policyRef;
         followUp = 'Heritage approval required from CoCT and HWC prior to development.';
+      } else if (isIndicative && heritageResult.status === 'inside') {
+        thresholdValue = `Indicative HPOZ seed overlap (${heritageResult.grade || 'Unverified'})`;
+        proposedValue = heritageResult.zoneName || 'Indicative HPOZ overlap';
+        policyRef = heritageResult.proclamationGazette || policyRef;
+        followUp =
+          'Full HPOZ coverage is unavailable; verify official HPOZ status with CoCT Environment & Heritage Management and Heritage Western Cape (HWC).';
       } else if (isSec34Triggered) {
         thresholdValue = 'Structure age >= 60 years (NHRA §34)';
         proposedValue = `Structure age: ${heritageResult.section34.ageYears} years (source: ${heritageResult.section34.source})`;
         policyRef = 'National Heritage Resources Act (Act 25 of 1999) Section 34';
         followUp = 'HWC demolition/alteration permit verification required before structural work.';
-      } else if (isBuffer50m) {
-        thresholdValue = 'Within 50m statutory HPOZ buffer';
-        proposedValue = `Adjacent to ${heritageResult.zoneName || 'HPOZ'} (${heritageResult.distanceMeters}m)`;
-        policyRef = 'CoCT Development Management Scheme (DMS 2015)';
-        followUp = 'Heritage visual impact advisory review recommended.';
+      } else if (isBuffer50m || isIndicative) {
+        thresholdValue = 'Estimated advisory proximity to HPOZ (indicative only)';
+        proposedValue = `Adjacent to ${heritageResult.zoneName || 'HPOZ'} (~${heritageResult.distanceMeters}m)`;
+        policyRef = 'CoCT Development Management Scheme (DMS 2015) — Advisory Proximity Indicator';
+        followUp =
+          'Heritage visual impact advisory review recommended; confirm official HPOZ boundaries with CoCT Environment & Heritage Management.';
       }
 
       ruleEvaluations.push({
@@ -278,6 +289,22 @@ export class PlanningScreeningService {
         message: heritageResult.provenanceNote || 'Structure or precinct triggered heritage preservation assessment.',
         policyReference: policyRef,
         recommendedFollowUp: followUp,
+      });
+    } else if (isUnknownCoverage) {
+      ruleEvaluations.push({
+        ruleId: 'NHRA-HERITAGE-04',
+        ruleName: 'National Heritage Resources Act (Section 34 / HPOZ)',
+        ruleVersion: '2023.4',
+        category: 'heritage',
+        status: 'insufficient_data',
+        thresholdValue: 'Full CoCT HPOZ coverage unavailable',
+        proposedValue: 'Coverage unverified (indicative static fallback)',
+        message:
+          heritageResult.provenanceNote ||
+          'Full CoCT HPOZ coverage is unavailable. Outside mapped overlay does not imply heritage-clear; Section 34 NHRA 60-year structure review applies province-wide.',
+        policyReference: 'CoCT Heritage Inventory & NHRA Act 25 of 1999',
+        recommendedFollowUp:
+          'Verify official HPOZ status with CoCT Environment & Heritage Management and confirm structure construction year before alteration or demolition.',
       });
     } else {
       ruleEvaluations.push({

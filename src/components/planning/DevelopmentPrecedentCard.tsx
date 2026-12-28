@@ -80,6 +80,7 @@ export const DevelopmentPrecedentCard: React.FC<DevelopmentPrecedentCardProps> =
 
   const isOfficial = result.evidenceTier === 'TIER_1_OFFICIAL_REGISTER';
   const isUnavailable = result.evidenceTier === 'UPSTREAM_UNAVAILABLE';
+  const isTruncatedIncomplete = result.evidenceTier === 'TRUNCATED_INCOMPLETE';
   const summary = result.summary;
 
   const statusConfig = isUnavailable
@@ -93,7 +94,19 @@ export const DevelopmentPrecedentCard: React.FC<DevelopmentPrecedentCardProps> =
         description:
           'The City of Cape Town building-plan register could not be reached, so no approval history is shown. Nothing has been inferred about this parcel.',
       }
-    : isOfficial
+    : isTruncatedIncomplete
+      ? {
+          badgeText: 'Register query truncated',
+          badgeClass:
+            'bg-state-warning/10 text-state-warning border-state-warning/30',
+          icon: Info,
+          iconColor: 'text-state-warning',
+          title: 'Incomplete register page (200-row limit reached)',
+          description:
+            result.truncationWarning ??
+            'The City building-plan register query exceeded the 200-row transfer limit across Cape Town suburbs, so absence of matching rows in this page does not indicate no approvals exist.',
+        }
+      : isOfficial
       ? {
           badgeText: `${summary?.approvalCount ?? 0} approval${(summary?.approvalCount ?? 0) === 1 ? '' : 's'} on record`,
           badgeClass:
@@ -147,6 +160,12 @@ export const DevelopmentPrecedentCard: React.FC<DevelopmentPrecedentCardProps> =
           {statusConfig.title}
         </p>
         <p className="mt-1 text-sm text-fg-secondary">{statusConfig.description}</p>
+
+        {isOfficial && result.truncated && result.truncationWarning && (
+          <p className="mt-2 rounded-lg border border-state-warning/30 bg-state-warning/10 px-3 py-2 text-xs text-state-warning">
+            {result.truncationWarning}
+          </p>
+        )}
 
         {isOfficial && summary ? (
           <>
