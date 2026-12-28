@@ -112,6 +112,35 @@ for (const configuration of ['unconfigured', 'mock', 'merchant'] as const) {
         assert.equal(webhook.status, 503, 'webhook must fail closed with 503 when no PSP is configured');
         assert.equal(webhookBody.code, 'PSP_NOT_CONFIGURED');
       }
+
+      // Commercial payment webhook must enforce the exact same fail-closed parity
+      // as /api/billing/webhook across unconfigured, mock, and merchant modes.
+      const commercialWebhook = await fetch(`${base}/api/commercial/webhook/payment`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ status: 'COMPLETE', pspReference: 'unauthenticated-probe' }),
+      });
+      const commercialWebhookBody = await commercialWebhook.json() as { code?: string; entitlementToken?: string };
+      assert.equal(
+        commercialWebhookBody.entitlementToken,
+        undefined,
+        'commercial webhook must never issue an entitlement token'
+      );
+      if (configuration === 'merchant') {
+        assert.equal(
+          commercialWebhook.status,
+          401,
+          'a configured PSP must reject an unsigned commercial webhook'
+        );
+        assert.equal(commercialWebhookBody.code, 'INVALID_WEBHOOK_SIGNATURE');
+      } else {
+        assert.equal(
+          commercialWebhook.status,
+          503,
+          'commercial webhook must fail closed with 503 when no PSP is configured'
+        );
+        assert.equal(commercialWebhookBody.code, 'PSP_NOT_CONFIGURED');
+      }
     } finally {
       child.kill('SIGTERM');
       if (child.exitCode === null && child.signalCode === null) {
