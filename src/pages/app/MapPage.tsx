@@ -290,6 +290,10 @@
  *     handleMapMouseMove with imperative MapLibre GeoJSONSource.setData() and
  *     DOM-ref tooltip positioning via parcelHoverController, added style-reload
  *     re-sync, and fixed stale viewState closures in onMove/onMoveEnd.
+ *   - 2026-12-28: Reordered static map <Source>/<Layer> blocks into the five
+ *     canonical tiers (raster/terrain, vector/imported overlays, buffers,
+ *     selection/hover highlights with fill-before-line, draw chrome/annotations)
+ *     and wired useLayerOrderReconciler for runtime moveLayer() enforcement.
  *
  * AI AGENT NOTES:
  *   - Prefer adding new map features as separate components/hooks rather than
@@ -366,7 +370,7 @@ const UnavailableMapPrimitive = () => null;
 import { MapSourceContract } from "@/contracts/MapSourceContract";
 import { executeMapParcelLookup } from "./map/MapParcelLookupErrorBanner";
 import { executeIntersectCreateDeal, type IntersectDealPayload } from "./map/intersectDealHandler";
-import { useStableDrawOrder } from "@/hooks/useStableDrawOrder";
+import { useLayerOrderReconciler } from "@/hooks/useLayerOrderReconciler";
 import { ALL_SOURCES } from "@/sources";
 import { useProjects } from "@/hooks/useProjects";
 import { useErfSearch } from "@/hooks/useErfSearch";
@@ -2701,7 +2705,30 @@ export const MapPage = () => {
     const t = setTimeout(() => setIsBasemapSwitching(false), 650);
     return () => clearTimeout(t);
   }, [baseMap]);
-  useStableDrawOrder(mapRef as any, [baseMap, activeLayers, layerOpacities, historicalYear, isMapReady], isBasemapSwitching);
+  useLayerOrderReconciler(
+    mapRef as any,
+    [
+      baseMap,
+      activeLayers,
+      historicalYear,
+      isMapReady,
+      showHillshade,
+      is3DMap,
+      Boolean(projectMaskGeoJson),
+      showSuburbChoropleth,
+      suburbChoroplethMetric,
+      showBuffer,
+      Boolean(bufferFeature),
+      Boolean(geoprocessingBuffer),
+      Boolean(parametricBuffer.bufferFeature),
+      spatialSelection.selectedCount,
+      selectedErf?.id ?? null,
+      drawToolsActivated,
+      importedLayers.length,
+      injectedOpenDataLayers.length,
+    ],
+    isBasemapSwitching
+  );
   
   const { similarParcelsState, setSimilarParcelsState, handleFindSimilar } = useSimilarParcels(mapRef);
 
@@ -5550,6 +5577,7 @@ export const MapPage = () => {
       >
         {isMapReady && (
           <>
+            {/* === TIER 0: Raster & Terrain === */}
             {basemapMounted && (
             <>
             <Source 
@@ -5607,20 +5635,6 @@ export const MapPage = () => {
             </>
             )}
 
-        {/* Project Mask Layer */}
-        {projectMaskGeoJson && (
-          <Source id="project-mask-src" type="geojson" data={projectMaskGeoJson}>
-            <Layer
-              id="project-mask-layer"
-              type="fill"
-              paint={{
-                'fill-color': '#0f172a',
-                'fill-opacity': 0.65
-              }}
-            />
-          </Source>
-        )}
-
         {/* Base Map AWS DEM terrain tiles for 3D/Hillshade rendering */}
         {(showHillshade || is3DMap) && (
           <Source
@@ -5659,6 +5673,21 @@ export const MapPage = () => {
           </React.Fragment>
         )}
 
+            {/* === TIER 1: Vector & Imported Overlays === */}
+        {/* Project Mask Layer */}
+        {projectMaskGeoJson && (
+          <Source id="project-mask-src" type="geojson" data={projectMaskGeoJson}>
+            <Layer
+              id="project-mask-layer"
+              type="fill"
+              paint={{
+                'fill-color': '#0f172a',
+                'fill-opacity': 0.65
+              }}
+            />
+          </Source>
+        )}
+
         {/* Topographic Contours Layer */}
         {activeLayers.includes('contours') && (
           <Source
@@ -5680,129 +5709,6 @@ export const MapPage = () => {
             />
           </Source>
         )}
-        
-        {/* User Location */}
-        {userLocation && (
-          <Source id="user-location-src" type="geojson" data={{
-            type: 'Feature',
-            geometry: { type: 'Point', coordinates: userLocation },
-            properties: {}
-          }}>
-            <Layer
-              id="user-location-halo"
-              type="circle"
-              paint={{
-                'circle-radius': 12,
-                'circle-color': '#3b82f6',
-                'circle-opacity': 0.2,
-                'circle-stroke-width': 2,
-                'circle-stroke-color': '#3b82f6'
-              }}
-            />
-            <Layer
-              id="user-location-point"
-              type="circle"
-              paint={{
-                'circle-radius': 6,
-                'circle-color': '#3b82f6',
-                'circle-stroke-width': 2,
-                'circle-stroke-color': '#ffffff'
-              }}
-            />
-          </Source>
-        )}
-
-        {/* Hover Highlight (isolated leaf subscriber to mapHoverStore) */}
-        <ParcelHoverHighlightLayer SourceComponent={Source} LayerComponent={Layer} />
-
-        {/* Selection Highlight */}
-        {selectedErf?.geometry && (
-          <Source id="selection-highlight-src" type="geojson" data={{
-            type: 'Feature',
-            geometry: selectedErf.geometry as any,
-            properties: {}
-          }}>
-            <Layer
-              id="selection-highlight-layer"
-              type="line"
-              paint={{
-                'line-color': '#ef4444',
-                'line-width': 4,
-                'line-opacity': 1
-              }}
-            />
-            <Layer
-              id="selection-highlight-fill"
-              type="fill"
-              paint={{
-                'fill-color': '#ef4444',
-                'fill-opacity': 0.1
-              }}
-            />
-          </Source>
-        )}
-
-        {/* Similar Parcels Highlight Overlay */}
-        {similarParcelsState && similarParcelsState.matches.length > 0 && (
-          <>
-          {similarParcelsState.matches.some((m) => String(m.id).startsWith('synth-erf-')) && (
-            <div
-              role="status"
-              className="pointer-events-auto absolute top-20 left-1/2 -translate-x-1/2 z-[var(--z-banner,20)] px-3 py-1.5 rounded-lg bg-state-warning/15 border border-state-warning/40 text-fg-primary text-xs font-semibold shadow-sm backdrop-blur-sm"
-            >
-              Simulated Fixture Geometry — Not Official Deeds/CMA Sales
-            </div>
-          )}
-          <Source id="similar-parcels-src" type="geojson" data={{
-            type: 'FeatureCollection',
-            features: similarParcelsState.matches.map(m => ({
-              type: 'Feature',
-              geometry: m.geometry,
-              properties: {
-                erfNo: m.erfNo,
-                similarityScore: m.similarityScore,
-                zoning: m.zoning
-              }
-            }))
-          }}>
-            <Layer
-              id="similar-parcels-fill"
-              type="fill"
-              paint={{
-                'fill-color': '#f59e0b',
-                'fill-opacity': 0.35
-              }}
-            />
-            <Layer
-              id="similar-parcels-line"
-              type="line"
-              paint={{
-                'line-color': '#f59e0b',
-                'line-width': 3.5,
-                'line-dasharray': [2, 1]
-              }}
-            />
-          </Source>
-          </>
-        )}
-
-        {/* Similar Parcels Markers / Badges */}
-        {similarParcelsState?.matches.map(m => (
-          <Marker key={`similar-marker-${m.id}`} longitude={m.lngLat[0]} latitude={m.lngLat[1]} anchor="center">
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                mapRef.current?.flyTo({ center: m.lngLat, zoom: 17.5, duration: 1200 });
-              }}
-              className="min-h-6 bg-surface-50/95 dark:bg-surface-100/95 text-fg-primary border border-state-warning/50 hover:border-state-warning text-[11px] font-medium px-2 py-0.5 rounded-full shadow-xl transition-colors flex items-center gap-1.5 font-mono cursor-pointer"
-              title={`ERF ${m.erfNo} - ${m.similarityScore}% match (${m.zoning})`}
-            >
-              <span>ERF {m.erfNo}</span>
-              <span className="text-state-warning tabular-nums">{m.similarityScore}%</span>
-            </button>
-          </Marker>
-        ))}
 
         {isMapReady && (
           <Suspense fallback={null}>
@@ -6404,28 +6310,6 @@ export const MapPage = () => {
           </Source>
         )}
 
-              {geoprocessingBuffer && (
-                <Source id="geoprocessing-buffer" type="geojson" data={geoprocessingBuffer}>
-                  <Layer
-                    id="geoprocessing-buffer-fill"
-                    type="fill"
-                    paint={{
-                      "fill-color": "#0ea5e9", // sky-500
-                      "fill-opacity": 0.18,
-                    }}
-                  />
-                  <Layer
-                    id="geoprocessing-buffer-line"
-                    type="line"
-                    paint={{
-                      "line-color": "#0284c7", // sky-600
-                      "line-width": 2.5,
-                      "line-dasharray": [3, 3],
-                    }}
-                  />
-                </Source>
-              )}
-
               <MapFilterEngineBridge />
 
               {VECTOR_LAYERS.map(layer => (
@@ -6441,158 +6325,10 @@ export const MapPage = () => {
                 ) : null
               ))}
 
-              {/* === Parametric Buffer (EPSG:4326 Turf buffer steps 64) — under selection, above vectors === */}
-              {parametricBuffer.bufferFeature && (
-                <Suspense fallback={null}>
-                  <ParametricBufferLayers bufferFeature={parametricBuffer.bufferFeature as any} />
-                </Suspense>
-              )}
-
               {/* === Agent Scratchpad (Live Streaming Intelligence Vector Overlay) === */}
               <Suspense fallback={null}>
                 <AgentScratchpadLayers />
               </Suspense>
-
-              {/* === Spatial Selection Highlight (primary-500 #0e98d9) — above buffer, below draw === */}
-              {spatialSelection.selectedCount > 0 && (
-                <Suspense fallback={null}>
-                  <SelectionHighlightLayers selectionCollection={spatialSelection.selectionCollection as any} />
-                </Suspense>
-              )}
-
-
-{(selectedErf?.zoningFeature as any)?.geometry && (
-                <Source
-                  id="selected-erf-zoning-source"
-                  type="geojson"
-                  data={{
-                    type: "FeatureCollection",
-                    features: [
-                      {
-                        type: "Feature",
-                        geometry: (selectedErf.zoningFeature as any).geometry,
-                        properties: {},
-                      },
-                    ],
-                  }}
-                >
-                  <Layer
-                    id="selected-erf-zoning-fill"
-                    type="fill"
-                    paint={{
-                      "fill-color": themeConfig.highContrast ? "#fbbf24" : "#f59e0b", // amber-400 or amber-500
-                      "fill-opacity": 0.4
-                    } as any}
-                  />
-                  <Layer
-                    id="selected-erf-zoning-line"
-                    type="line"
-                    paint={{
-                      "line-color": themeConfig.highContrast ? "#fbbf24" : "#f59e0b",
-                      "line-width": 4,
-                      "line-blur": 1
-                    }}
-                  />
-                  <Layer
-                    id="selected-erf-zoning-glow"
-                    type="line"
-                    paint={{
-                      "line-color": themeConfig.highContrast ? "#fbbf24" : "#f59e0b",
-                      "line-width": 12,
-                      "line-opacity": 0.3,
-                      "line-blur": 10
-                    }}
-                  />
-                </Source>
-              )}
-              {selectedErf?.geometry && (
-                <Source
-                  id="selected-erf-source"
-                  type="geojson"
-                  data={{
-                    type: "FeatureCollection",
-                    features: [
-                      {
-                        type: "Feature",
-                        geometry: selectedErf.geometry as any,
-                        properties: {},
-                      },
-                    ],
-                  }}
-                >
-                  <Layer
-                    id="selected-erf-fill"
-                    type="fill"
-                    paint={{
-                      "fill-color": themeConfig.highContrast ? "#60a5fa" : "#38bdf8",
-                      "fill-opacity": 0.5
-                    }}
-                  />
-                  <Layer
-                    id="selected-erf-line"
-                    type="line"
-                    paint={{
-                      "line-color": themeConfig.highContrast ? "#60a5fa" : "#0ea5e9",
-                      "line-width": 5
-                    }}
-                  />
-                  <Layer
-                    id="selected-erf-glow"
-                    type="line"
-                    paint={{
-                      "line-color": themeConfig.highContrast ? "#60a5fa" : "#0ea5e9",
-                      "line-width": 15,
-                      "line-opacity": 0.4,
-                      "line-blur": 15
-                    }}
-                  />
-                </Source>
-              )}
-
-
-              {/* Task-2 perf: DrawControl (mapbox-gl-draw ~187KB vendor-draw) mounts
-                  only once draw tools activate or the user_drawings layer is
-                  visible (saved drawings render through this control) — never
-                  before first map paint. Latched via drawToolsActivated. */}
-              {(isMapReady && (drawToolsActivated || activeLayers.includes("user_drawings"))) && (
-                <Suspense fallback={null}>
-                  <DrawControl
-                    ref={drawRef}
-                    onReady={handleDrawReady}
-                    onCreate={onDrawCreate}
-                    onUpdate={onDrawUpdate}
-                    onSelectionChange={onSelectionChange}
-                  />
-                </Suspense>
-              )}
-
-              {/* Selected ERF highlight */}
-                            {/* Buffer Layer */}
-              {showBuffer && bufferFeature && (
-                <Source
-                  id="buffer-source"
-                  type="geojson"
-                  data={bufferFeature}
-                >
-                  <Layer
-                    id="buffer-fill"
-                    type="fill"
-                    paint={{
-                      "fill-color": "#8b5cf6", // violet-500
-                      "fill-opacity": 0.15,
-                    }}
-                  />
-                  <Layer
-                    id="buffer-line"
-                    type="line"
-                    paint={{
-                      "line-color": "#8b5cf6", // violet-500
-                      "line-width": 2,
-                      "line-dasharray": [2, 2],
-                    }}
-                  />
-                </Source>
-              )}
 
               {/* === 15-Minute City Walkability Isochrones Overlay === */}
               {activeLayers.includes('planning_isochrones') && planningIsochronesGeoJSON && (
@@ -6667,11 +6403,6 @@ export const MapPage = () => {
                   />
                 </Source>
               )}
-
-              {/* Neighborhood Profile & Accessibility Intelligence: Amenity Points & Buffer */}
-              <Suspense fallback={null}>
-                <NeighborhoodMapLayers selectedParcelId={selectedErf ? String(selectedErf.id) : null} />
-              </Suspense>
 
               {activeLayers.includes("imported_geojson") && importedLayers.map(layer => {
                 const data = layer.geojson || (layer.features ? { type: "FeatureCollection", features: layer.features } : null);
@@ -6821,6 +6552,305 @@ export const MapPage = () => {
                   />
                 </Source>
               ))}
+
+        {/* User Location */}
+        {userLocation && (
+          <Source id="user-location-src" type="geojson" data={{
+            type: 'Feature',
+            geometry: { type: 'Point', coordinates: userLocation },
+            properties: {}
+          }}>
+            <Layer
+              id="user-location-halo"
+              type="circle"
+              paint={{
+                'circle-radius': 12,
+                'circle-color': '#3b82f6',
+                'circle-opacity': 0.2,
+                'circle-stroke-width': 2,
+                'circle-stroke-color': '#3b82f6'
+              }}
+            />
+            <Layer
+              id="user-location-point"
+              type="circle"
+              paint={{
+                'circle-radius': 6,
+                'circle-color': '#3b82f6',
+                'circle-stroke-width': 2,
+                'circle-stroke-color': '#ffffff'
+              }}
+            />
+          </Source>
+        )}
+
+            {/* === TIER 2: Buffers === */}
+              {geoprocessingBuffer && (
+                <Source id="geoprocessing-buffer" type="geojson" data={geoprocessingBuffer}>
+                  <Layer
+                    id="geoprocessing-buffer-fill"
+                    type="fill"
+                    paint={{
+                      "fill-color": "#0ea5e9", // sky-500
+                      "fill-opacity": 0.18,
+                    }}
+                  />
+                  <Layer
+                    id="geoprocessing-buffer-line"
+                    type="line"
+                    paint={{
+                      "line-color": "#0284c7", // sky-600
+                      "line-width": 2.5,
+                      "line-dasharray": [3, 3],
+                    }}
+                  />
+                </Source>
+              )}
+
+              {/* === Parametric Buffer (EPSG:4326 Turf buffer steps 64) — under selection, above vectors === */}
+              {parametricBuffer.bufferFeature && (
+                <Suspense fallback={null}>
+                  <ParametricBufferLayers bufferFeature={parametricBuffer.bufferFeature as any} />
+                </Suspense>
+              )}
+
+                            {/* Buffer Layer */}
+              {showBuffer && bufferFeature && (
+                <Source
+                  id="buffer-source"
+                  type="geojson"
+                  data={bufferFeature}
+                >
+                  <Layer
+                    id="buffer-fill"
+                    type="fill"
+                    paint={{
+                      "fill-color": "#8b5cf6", // violet-500
+                      "fill-opacity": 0.15,
+                    }}
+                  />
+                  <Layer
+                    id="buffer-line"
+                    type="line"
+                    paint={{
+                      "line-color": "#8b5cf6", // violet-500
+                      "line-width": 2,
+                      "line-dasharray": [2, 2],
+                    }}
+                  />
+                </Source>
+              )}
+
+              {/* Neighborhood Profile & Accessibility Intelligence: Amenity Points & Buffer */}
+              <Suspense fallback={null}>
+                <NeighborhoodMapLayers selectedParcelId={selectedErf ? String(selectedErf.id) : null} />
+              </Suspense>
+
+            {/* === TIER 3: Selection & Hover Highlights === */}
+        {/* Similar Parcels Highlight Overlay */}
+        {similarParcelsState && similarParcelsState.matches.length > 0 && (
+          <>
+          {similarParcelsState.matches.some((m) => String(m.id).startsWith('synth-erf-')) && (
+            <div
+              role="status"
+              className="pointer-events-auto absolute top-20 left-1/2 -translate-x-1/2 z-[var(--z-banner,20)] px-3 py-1.5 rounded-lg bg-state-warning/15 border border-state-warning/40 text-fg-primary text-xs font-semibold shadow-sm backdrop-blur-sm"
+            >
+              Simulated Fixture Geometry — Not Official Deeds/CMA Sales
+            </div>
+          )}
+          <Source id="similar-parcels-src" type="geojson" data={{
+            type: 'FeatureCollection',
+            features: similarParcelsState.matches.map(m => ({
+              type: 'Feature',
+              geometry: m.geometry,
+              properties: {
+                erfNo: m.erfNo,
+                similarityScore: m.similarityScore,
+                zoning: m.zoning
+              }
+            }))
+          }}>
+            <Layer
+              id="similar-parcels-fill"
+              type="fill"
+              paint={{
+                'fill-color': '#f59e0b',
+                'fill-opacity': 0.35
+              }}
+            />
+            <Layer
+              id="similar-parcels-line"
+              type="line"
+              paint={{
+                'line-color': '#f59e0b',
+                'line-width': 3.5,
+                'line-dasharray': [2, 1]
+              }}
+            />
+          </Source>
+          </>
+        )}
+
+        {/* Similar Parcels Markers / Badges */}
+        {similarParcelsState?.matches.map(m => (
+          <Marker key={`similar-marker-${m.id}`} longitude={m.lngLat[0]} latitude={m.lngLat[1]} anchor="center">
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                mapRef.current?.flyTo({ center: m.lngLat, zoom: 17.5, duration: 1200 });
+              }}
+              className="min-h-6 bg-surface-50/95 dark:bg-surface-100/95 text-fg-primary border border-state-warning/50 hover:border-state-warning text-[11px] font-medium px-2 py-0.5 rounded-full shadow-xl transition-colors flex items-center gap-1.5 font-mono cursor-pointer"
+              title={`ERF ${m.erfNo} - ${m.similarityScore}% match (${m.zoning})`}
+            >
+              <span>ERF {m.erfNo}</span>
+              <span className="text-state-warning tabular-nums">{m.similarityScore}%</span>
+            </button>
+          </Marker>
+        ))}
+
+        {/* Hover Highlight (isolated leaf subscriber to mapHoverStore) */}
+        <ParcelHoverHighlightLayer SourceComponent={Source} LayerComponent={Layer} />
+
+              {/* === Spatial Selection Highlight (primary-500 #0e98d9) — above buffer, below draw === */}
+              {spatialSelection.selectedCount > 0 && (
+                <Suspense fallback={null}>
+                  <SelectionHighlightLayers selectionCollection={spatialSelection.selectionCollection as any} />
+                </Suspense>
+              )}
+
+
+{(selectedErf?.zoningFeature as any)?.geometry && (
+                <Source
+                  id="selected-erf-zoning-source"
+                  type="geojson"
+                  data={{
+                    type: "FeatureCollection",
+                    features: [
+                      {
+                        type: "Feature",
+                        geometry: (selectedErf.zoningFeature as any).geometry,
+                        properties: {},
+                      },
+                    ],
+                  }}
+                >
+                  <Layer
+                    id="selected-erf-zoning-fill"
+                    type="fill"
+                    paint={{
+                      "fill-color": themeConfig.highContrast ? "#fbbf24" : "#f59e0b", // amber-400 or amber-500
+                      "fill-opacity": 0.4
+                    } as any}
+                  />
+                  <Layer
+                    id="selected-erf-zoning-line"
+                    type="line"
+                    paint={{
+                      "line-color": themeConfig.highContrast ? "#fbbf24" : "#f59e0b",
+                      "line-width": 4,
+                      "line-blur": 1
+                    }}
+                  />
+                  <Layer
+                    id="selected-erf-zoning-glow"
+                    type="line"
+                    paint={{
+                      "line-color": themeConfig.highContrast ? "#fbbf24" : "#f59e0b",
+                      "line-width": 12,
+                      "line-opacity": 0.3,
+                      "line-blur": 10
+                    }}
+                  />
+                </Source>
+              )}
+              {selectedErf?.geometry && (
+                <Source
+                  id="selected-erf-source"
+                  type="geojson"
+                  data={{
+                    type: "FeatureCollection",
+                    features: [
+                      {
+                        type: "Feature",
+                        geometry: selectedErf.geometry as any,
+                        properties: {},
+                      },
+                    ],
+                  }}
+                >
+                  <Layer
+                    id="selected-erf-fill"
+                    type="fill"
+                    paint={{
+                      "fill-color": themeConfig.highContrast ? "#60a5fa" : "#38bdf8",
+                      "fill-opacity": 0.5
+                    }}
+                  />
+                  <Layer
+                    id="selected-erf-line"
+                    type="line"
+                    paint={{
+                      "line-color": themeConfig.highContrast ? "#60a5fa" : "#0ea5e9",
+                      "line-width": 5
+                    }}
+                  />
+                  <Layer
+                    id="selected-erf-glow"
+                    type="line"
+                    paint={{
+                      "line-color": themeConfig.highContrast ? "#60a5fa" : "#0ea5e9",
+                      "line-width": 15,
+                      "line-opacity": 0.4,
+                      "line-blur": 15
+                    }}
+                  />
+                </Source>
+              )}
+
+        {/* Selection Highlight */}
+        {selectedErf?.geometry && (
+          <Source id="selection-highlight-src" type="geojson" data={{
+            type: 'Feature',
+            geometry: selectedErf.geometry as any,
+            properties: {}
+          }}>
+            <Layer
+              id="selection-highlight-fill"
+              type="fill"
+              paint={{
+                'fill-color': '#ef4444',
+                'fill-opacity': 0.1
+              }}
+            />
+            <Layer
+              id="selection-highlight-layer"
+              type="line"
+              paint={{
+                'line-color': '#ef4444',
+                'line-width': 4,
+                'line-opacity': 1
+              }}
+            />
+          </Source>
+        )}
+
+            {/* === TIER 4: Draw Chrome & Annotations === */}
+              {/* Task-2 perf: DrawControl (mapbox-gl-draw ~187KB vendor-draw) mounts
+                  only once draw tools activate or the user_drawings layer is
+                  visible (saved drawings render through this control) — never
+                  before first map paint. Latched via drawToolsActivated. */}
+              {(isMapReady && (drawToolsActivated || activeLayers.includes("user_drawings"))) && (
+                <Suspense fallback={null}>
+                  <DrawControl
+                    ref={drawRef}
+                    onReady={handleDrawReady}
+                    onCreate={onDrawCreate}
+                    onUpdate={onDrawUpdate}
+                    onSelectionChange={onSelectionChange}
+                  />
+                </Suspense>
+              )}
 
               <Source id="map-annotations" type="geojson" data={{
                 type: 'FeatureCollection',
