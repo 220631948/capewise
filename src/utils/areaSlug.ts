@@ -106,6 +106,14 @@ export function buildAreaDetailPath(suburbName: string): string {
 }
 
 /**
+ * Builds the canonical public SEO Suburb Detail route path for a suburb name.
+ */
+export function buildPublicSuburbPath(suburbName: string): string {
+  const slug = toAreaSlug(suburbName);
+  return slug ? `/suburbs/${slug}` : '/suburbs';
+}
+
+/**
  * Builds the canonical Map Workspace path centered on a suburb's extent.
  */
 export function buildAreaMapPath(suburbName: string): string {

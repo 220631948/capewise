@@ -40,6 +40,7 @@ import {
   isInviteJoinReturnDestination,
   isSafeInternalPath,
   resolveInternalReturnDestination,
+  resolveReturnDestinationWithQuery,
 } from '../returnPath.ts';
 
 test('isSafeInternalPath accepts single-slash internal paths and rejects open redirects', () => {
@@ -131,4 +132,44 @@ test('isInviteJoinReturnDestination detects safe /join?invite= targets and rejec
     false,
   );
   assert.equal(isInviteJoinReturnDestination(null), false);
+});
+
+test('resolveReturnDestinationWithQuery reads safe ?next= query param and rejects unsafe values', () => {
+  assert.equal(
+    resolveReturnDestinationWithQuery(undefined, '?next=%2Fapp%2Fareas%2Fsea-point'),
+    '/app/areas/sea-point',
+  );
+  assert.equal(
+    resolveReturnDestinationWithQuery(undefined, '?next=/app/areas/camps-bay'),
+    '/app/areas/camps-bay',
+  );
+  assert.equal(
+    resolveReturnDestinationWithQuery(undefined, '?next=https://evil.example/phish'),
+    '/app/map',
+  );
+  assert.equal(
+    resolveReturnDestinationWithQuery(undefined, '?next=//evil.example/phish'),
+    '/app/map',
+  );
+  assert.equal(
+    resolveReturnDestinationWithQuery(undefined, '?next=/\\evil.example'),
+    '/app/map',
+  );
+  assert.equal(
+    resolveReturnDestinationWithQuery(undefined, '?next=javascript:alert(1)'),
+    '/app/map',
+  );
+  // Explicit valid location.state.from takes precedence over ?next=
+  assert.deepEqual(
+    resolveReturnDestinationWithQuery(
+      { pathname: '/app/projects', search: '?tab=active', hash: '' },
+      '?next=/app/areas/sea-point',
+    ),
+    { pathname: '/app/projects', search: '?tab=active', hash: '' },
+  );
+  // Unsafe location.state.from falls back to safe ?next=
+  assert.equal(
+    resolveReturnDestinationWithQuery('//evil.example', '?next=/app/areas/sea-point'),
+    '/app/areas/sea-point',
+  );
 });

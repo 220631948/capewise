@@ -1,6 +1,8 @@
 # Robots.txt for CapeWise WebGIS
 User-agent: *
 Allow: /
+Allow: /suburbs
+Allow: /suburbs/*
 Allow: /sources
 Allow: /sources/*
 Allow: /sign-in

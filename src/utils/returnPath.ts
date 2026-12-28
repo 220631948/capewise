@@ -82,6 +82,31 @@ export function resolveInternalReturnDestination(
   return fallback;
 }
 
+/**
+ * Resolves a safe internal return destination from router location state first,
+ * then falls back to an optional `?next=` query parameter. Any external or
+ * malformed candidate is rejected by `resolveInternalReturnDestination`.
+ */
+export function resolveReturnDestinationWithQuery(
+  fromState: unknown,
+  search: string,
+  fallback = '/app/map',
+): ResolvedReturnDestination {
+  if (fromState !== undefined && fromState !== null) {
+    const fromResolved = resolveInternalReturnDestination(fromState, '');
+    if (fromResolved) {
+      return fromResolved;
+    }
+  }
+
+  const nextParam = new URLSearchParams(search).get('next');
+  if (nextParam) {
+    return resolveInternalReturnDestination(nextParam, fallback);
+  }
+
+  return fallback;
+}
+
 export function isInviteJoinReturnDestination(from: unknown): boolean {
   const resolved = resolveInternalReturnDestination(from, '');
   if (!resolved) return false;
