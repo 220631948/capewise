@@ -33,6 +33,9 @@
  *   Output: Verified sealed PDF download and verification links
  *
  * CHANGE NOTES:
+ *   - 2026-12-27: Replaced window.setInterval polling with sequential
+ *     window.setTimeout scheduling, AbortController cancellation with
+ *     in-flight guards for manual rechecks, and document.hidden pausing.
  *   - 2026-12-26: Bounded PENDING order polling to 20 attempts (60s at 3s intervals),
  *     handled explicit FAILED/CANCELLED statuses immediately, and added delayed-confirmation
  *     recovery UI with manual Check again, /support/report-recovery, and /support links.
@@ -82,6 +85,13 @@ type PageStatus =
   | 'downloaded'
   | 'error';
 
+type OrderCheckOutcome = 'paid' | 'pending' | 'timed_out' | 'terminal' | 'aborted' | 'skipped';
+
+function isAbortError(err: unknown): boolean {
+  if (!err || typeof err !== 'object') return false;
+  return (err as { name?: unknown }).name === 'AbortError';
+}
+
 export const CommercialSuccessPage: React.FC = () => {
   useRouteMeta({
     title: 'Payment complete — CapeWise GIS',
@@ -94,15 +104,37 @@ export const CommercialSuccessPage: React.FC = () => {
   const [entitlement, setEntitlement] = useState<OrderEntitlement | null>(null);
   const [errorMessage, setErrorMessage] = useState<string>('');
   const [isExpired, setIsExpired] = useState(false);
+  const [pollCycle, setPollCycle] = useState(0);
   const pollAttemptsRef = useRef(0);
   const isMountedRef = useRef(true);
+  const pollTimeoutRef = useRef<number | null>(null);
+  const statusAbortControllerRef = useRef<AbortController | null>(null);
+  const statusInFlightRef = useRef(false);
+  const statusRequestIdRef = useRef(0);
+
+  const clearPollTimeout = useCallback(() => {
+    if (pollTimeoutRef.current !== null) {
+      window.clearTimeout(pollTimeoutRef.current);
+      pollTimeoutRef.current = null;
+    }
+  }, []);
+
+  const abortStatusCheck = useCallback(() => {
+    if (statusAbortControllerRef.current) {
+      statusAbortControllerRef.current.abort();
+      statusAbortControllerRef.current = null;
+    }
+    statusInFlightRef.current = false;
+  }, []);
 
   useEffect(() => {
     isMountedRef.current = true;
     return () => {
       isMountedRef.current = false;
+      clearPollTimeout();
+      abortStatusCheck();
     };
-  }, []);
+  }, [clearPollTimeout, abortStatusCheck]);
 
   const directToken = searchParams.get('token');
   const directSealId = searchParams.get('sealId');
@@ -113,63 +145,119 @@ export const CommercialSuccessPage: React.FC = () => {
     searchParams.get('m_payment_id') ||
     '';
 
-  const checkOrderStatus = useCallback(async (ref: string) => {
-    if (!ref) {
-      setStatus('ready');
-      return;
-    }
+  const checkOrderStatus = useCallback(
+    async (ref: string, options?: { supersede?: boolean }): Promise<OrderCheckOutcome> => {
+      const supersede = Boolean(options?.supersede);
 
-    try {
-      const res = await fetch(resolveApiUrl(`/api/commercial/orders/${encodeURIComponent(ref)}/status`));
-      if (!res.ok) {
-        const body = await res.json().catch(() => ({}));
-        throw new Error(body?.error || 'Could not confirm your order status yet.');
+      if (!supersede && statusInFlightRef.current) {
+        return 'skipped';
       }
-      const data = await res.json();
-      if (!isMountedRef.current) return;
-      if (data?.status === 'PAID' && data?.sealId && data?.entitlementToken) {
-        pollAttemptsRef.current = 0;
-        setEntitlement({
-          sealId: data.sealId,
-          shortCode: data.shortCode || `CW-${String(data.sealId).slice(0, 8).toUpperCase()}`,
-          entitlementToken: data.entitlementToken,
-          downloadUrl:
-            data.downloadUrl ||
-            `/api/commercial/artifacts/${encodeURIComponent(data.sealId)}/download?token=${encodeURIComponent(data.entitlementToken)}`,
-          erfNumber: data.erfNumber,
-          suburb: data.suburb,
-        });
+
+      if (supersede) {
+        clearPollTimeout();
+        abortStatusCheck();
+      }
+
+      if (!ref) {
         setStatus('ready');
-      } else if (data?.status === 'FAILED' || data?.status === 'CANCELLED') {
-        pollAttemptsRef.current = 0;
+        return 'terminal';
+      }
+
+      const controller = new AbortController();
+      statusAbortControllerRef.current = controller;
+      statusInFlightRef.current = true;
+      const requestId = ++statusRequestIdRef.current;
+
+      const isCurrent = (): boolean =>
+        !controller.signal.aborted &&
+        isMountedRef.current &&
+        requestId === statusRequestIdRef.current;
+
+      try {
+        const res = await fetch(
+          resolveApiUrl(`/api/commercial/orders/${encodeURIComponent(ref)}/status`),
+          { signal: controller.signal }
+        );
+        if (!isCurrent()) return 'aborted';
+
+        if (!res.ok) {
+          const body = await res.json().catch(() => ({}));
+          if (!isCurrent()) return 'aborted';
+          throw new Error(body?.error || 'Could not confirm your order status yet.');
+        }
+
+        const data = await res.json();
+        if (!isCurrent()) return 'aborted';
+
+        if (data?.status === 'PAID' && data?.sealId && data?.entitlementToken) {
+          pollAttemptsRef.current = 0;
+          setEntitlement({
+            sealId: data.sealId,
+            shortCode: data.shortCode || `CW-${String(data.sealId).slice(0, 8).toUpperCase()}`,
+            entitlementToken: data.entitlementToken,
+            downloadUrl:
+              data.downloadUrl ||
+              `/api/commercial/artifacts/${encodeURIComponent(data.sealId)}/download?token=${encodeURIComponent(data.entitlementToken)}`,
+            erfNumber: data.erfNumber,
+            suburb: data.suburb,
+          });
+          setStatus('ready');
+          return 'paid';
+        } else if (data?.status === 'FAILED' || data?.status === 'CANCELLED') {
+          pollAttemptsRef.current = 0;
+          setStatus('error');
+          setErrorMessage(
+            data.status === 'CANCELLED'
+              ? 'This payment was cancelled and no dossier was issued. You can start a new checkout or contact support.'
+              : 'This payment could not be completed and no dossier was issued. Please retry checkout or contact support.'
+          );
+          return 'terminal';
+        } else {
+          pollAttemptsRef.current += 1;
+          if (pollAttemptsRef.current >= MAX_POLL_ATTEMPTS) {
+            setStatus('timed_out');
+            return 'timed_out';
+          } else {
+            setStatus('pending');
+            return 'pending';
+          }
+        }
+      } catch (err: unknown) {
+        if (controller.signal.aborted || isAbortError(err) || !isCurrent()) {
+          return 'aborted';
+        }
         setStatus('error');
         setErrorMessage(
-          data.status === 'CANCELLED'
-            ? 'This payment was cancelled and no dossier was issued. You can start a new checkout or contact support.'
-            : 'This payment could not be completed and no dossier was issued. Please retry checkout or contact support.'
+          err instanceof Error && err.message
+            ? err.message
+            : 'Unable to verify payment status right now. Please retry.'
         );
-      } else {
-        pollAttemptsRef.current += 1;
-        if (pollAttemptsRef.current >= MAX_POLL_ATTEMPTS) {
-          setStatus('timed_out');
-        } else {
-          setStatus('pending');
+        return 'terminal';
+      } finally {
+        if (statusAbortControllerRef.current === controller) {
+          statusAbortControllerRef.current = null;
+          statusInFlightRef.current = false;
         }
       }
-    } catch (err: any) {
-      if (!isMountedRef.current) return;
-      setStatus('error');
-      setErrorMessage(err?.message || 'Unable to verify payment status right now. Please retry.');
-    }
-  }, []);
+    },
+    [abortStatusCheck, clearPollTimeout]
+  );
 
   const handleManualRecheck = useCallback(() => {
+    clearPollTimeout();
+    abortStatusCheck();
     pollAttemptsRef.current = 0;
     setErrorMessage('');
-    void checkOrderStatus(orderRef);
-  }, [checkOrderStatus, orderRef]);
+    void checkOrderStatus(orderRef, { supersede: true }).then((outcome) => {
+      if (outcome === 'pending' && isMountedRef.current) {
+        setPollCycle((cycle) => cycle + 1);
+      }
+    });
+  }, [abortStatusCheck, checkOrderStatus, clearPollTimeout, orderRef]);
 
   useEffect(() => {
+    clearPollTimeout();
+    abortStatusCheck();
     pollAttemptsRef.current = 0;
     if (directToken && directSealId) {
       setEntitlement({
@@ -183,19 +271,84 @@ export const CommercialSuccessPage: React.FC = () => {
     }
 
     if (orderRef) {
-      void checkOrderStatus(orderRef);
+      void checkOrderStatus(orderRef, { supersede: true });
     } else {
       setStatus('ready');
     }
-  }, [directToken, directSealId, directShortCode, orderRef, checkOrderStatus]);
+
+    return () => {
+      clearPollTimeout();
+      abortStatusCheck();
+    };
+  }, [
+    directToken,
+    directSealId,
+    directShortCode,
+    orderRef,
+    checkOrderStatus,
+    clearPollTimeout,
+    abortStatusCheck,
+  ]);
 
   useEffect(() => {
-    if (status !== 'pending' || !orderRef) return;
-    const timer = window.setInterval(() => {
-      void checkOrderStatus(orderRef);
-    }, POLL_INTERVAL_MS);
-    return () => window.clearInterval(timer);
-  }, [status, orderRef, checkOrderStatus]);
+    if (status !== 'pending' || !orderRef) {
+      clearPollTimeout();
+      return;
+    }
+
+    let cancelled = false;
+
+    const scheduleNextPoll = () => {
+      if (cancelled || !isMountedRef.current) return;
+      if (typeof document !== 'undefined' && document.hidden) {
+        clearPollTimeout();
+        return;
+      }
+      if (statusInFlightRef.current || pollTimeoutRef.current !== null) return;
+      pollTimeoutRef.current = window.setTimeout(() => {
+        pollTimeoutRef.current = null;
+        void runPollAttempt();
+      }, POLL_INTERVAL_MS);
+    };
+
+    const runPollAttempt = async () => {
+      if (cancelled || !isMountedRef.current) return;
+      if (typeof document !== 'undefined' && document.hidden) {
+        clearPollTimeout();
+        return;
+      }
+      const outcome = await checkOrderStatus(orderRef);
+      if (cancelled || !isMountedRef.current) return;
+      if (outcome === 'pending') {
+        scheduleNextPoll();
+      }
+    };
+
+    const handleVisibilityChange = () => {
+      if (cancelled || !isMountedRef.current) return;
+      if (document.hidden) {
+        clearPollTimeout();
+      } else {
+        clearPollTimeout();
+        if (!statusInFlightRef.current) {
+          void runPollAttempt();
+        }
+      }
+    };
+
+    scheduleNextPoll();
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', handleVisibilityChange);
+    }
+
+    return () => {
+      cancelled = true;
+      clearPollTimeout();
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', handleVisibilityChange);
+      }
+    };
+  }, [status, orderRef, pollCycle, checkOrderStatus, clearPollTimeout]);
 
   const handleDownload = async () => {
     if (!entitlement) return;
@@ -228,9 +381,13 @@ export const CommercialSuccessPage: React.FC = () => {
       const blob = await response.blob();
       downloadBlob(blob, `capewise-dossier-${entitlement.shortCode}.pdf`);
       setStatus('downloaded');
-    } catch (err: any) {
+    } catch (err: unknown) {
       setStatus('error');
-      setErrorMessage(err?.message || 'Unable to download your PDF dossier. Please try again.');
+      setErrorMessage(
+        err instanceof Error && err.message
+          ? err.message
+          : 'Unable to download your PDF dossier. Please try again.'
+      );
     }
   };
 

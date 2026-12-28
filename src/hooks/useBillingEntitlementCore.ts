@@ -12,7 +12,8 @@
  *     active key guards so stale responses and errors fail closed
  *   - Initiate checkout via /api/billing/create-checkout-session
  *   - Handle mock completion via /api/billing/mock-complete or live payment
- *     popup polling every 2000ms up to 30 attempts
+ *     popup sequential polling every 2000ms up to 30 attempts with abort
+ *     cancellation and tab visibility pausing
  *
  * ARCHITECTURE ROLE:
  *   Internal billing entitlement core delegated to by public hooks
@@ -36,6 +37,9 @@
  *     isLoading, isCheckingOut, checkoutError, checkStatus, startCheckout)
  *
  * CHANGE NOTES:
+ *   - 2026-12-27: Replaced unguarded setInterval checkout polling with
+ *     sequential setTimeout polling, AbortController cancellation, unmount/
+ *     supersede promise resolution, and document.hidden visibility pausing.
  *   - Extracted from useDossierEntitlement and useEntitlement to unify
  *     PBI-039 fail-closed state handling and checkout polling logic.
  *
@@ -91,6 +95,13 @@ export interface BillingEntitlementState {
 }
 
 const DEFAULT_RETURN_URL = 'https://capewise.co.za/app/map';
+const CHECKOUT_POLL_INTERVAL_MS = 2000;
+const CHECKOUT_MAX_POLL_ATTEMPTS = 30;
+
+function isAbortError(err: unknown): boolean {
+  if (!err || typeof err !== 'object') return false;
+  return (err as { name?: unknown }).name === 'AbortError';
+}
 
 export function useBillingEntitlementCore({
   requestKey,
@@ -114,7 +125,12 @@ export function useBillingEntitlementCore({
   const [isCheckingOut, setIsCheckingOut] = useState(false);
   const [checkoutError, setCheckoutError] = useState<string | null>(null);
 
-  const pollIntervalRef = useRef<NodeJS.Timeout | null>(null);
+  const pollTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pollVisibilityCleanupRef = useRef<(() => void) | null>(null);
+  const pollSessionIdRef = useRef(0);
+  const statusAbortControllerRef = useRef<AbortController | null>(null);
+  const checkoutResolveRef = useRef<((entitled: boolean) => void) | null>(null);
+  const isMountedRef = useRef(true);
   const popupRef = useRef<Window | null>(null);
   // Monotonic id for the latest status request. A response that arrives after a
   // newer request started (parcel/profile/feature switch, unmount) must not write state.
@@ -124,29 +140,67 @@ export function useBillingEntitlementCore({
   // directly, e.g. by a poll timer, must not write or report a grant).
   const activeKeyRef = useRef('');
 
-  const clearPolling = useCallback(() => {
-    if (pollIntervalRef.current) {
-      clearInterval(pollIntervalRef.current);
-      pollIntervalRef.current = null;
+  const clearPollTimeout = useCallback(() => {
+    if (pollTimeoutRef.current !== null) {
+      clearTimeout(pollTimeoutRef.current);
+      pollTimeoutRef.current = null;
     }
   }, []);
 
+  const clearPolling = useCallback(() => {
+    pollSessionIdRef.current += 1;
+    clearPollTimeout();
+    if (pollVisibilityCleanupRef.current) {
+      pollVisibilityCleanupRef.current();
+      pollVisibilityCleanupRef.current = null;
+    }
+  }, [clearPollTimeout]);
+
+  const abortStatusRequest = useCallback(() => {
+    if (statusAbortControllerRef.current) {
+      statusAbortControllerRef.current.abort();
+      statusAbortControllerRef.current = null;
+    }
+  }, []);
+
+  const resolvePendingCheckout = useCallback(
+    (result: boolean, expectedResolve?: (entitled: boolean) => void) => {
+      const resolve = checkoutResolveRef.current;
+      if (!resolve) return;
+      if (expectedResolve && resolve !== expectedResolve) return;
+      checkoutResolveRef.current = null;
+      resolve(result);
+    },
+    []
+  );
+
   useEffect(() => {
+    isMountedRef.current = true;
     return () => {
+      isMountedRef.current = false;
       clearPolling();
+      abortStatusRequest();
+      resolvePendingCheckout(false);
       if (popupRef.current && !popupRef.current.closed) {
         popupRef.current.close();
       }
     };
-  }, [clearPolling]);
+  }, [clearPolling, abortStatusRequest, resolvePendingCheckout]);
 
   // Check entitlement status on server
   const checkStatus = useCallback(async (): Promise<boolean> => {
+    // A stale closure from a previous parcel/profile/feature key must never
+    // abort the active key's request or write state.
+    if (requestKey !== activeKeyRef.current) return false;
+
+    abortStatusRequest();
     const requestId = ++statusRequestIdRef.current;
 
     // A response only counts when it belongs to the request the UI still shows.
     const isCurrent = (): boolean =>
-      requestId === statusRequestIdRef.current && requestKey === activeKeyRef.current;
+      isMountedRef.current &&
+      requestId === statusRequestIdRef.current &&
+      requestKey === activeKeyRef.current;
 
     // Deny locally; ignore the write when a newer request has already started.
     const applyDenied = (subscriptionMeta?: {
@@ -173,7 +227,11 @@ export function useBillingEntitlementCore({
     if (!hasRequiredKeys) return applyDenied();
 
     const idToken = await auth.currentUser?.getIdToken().catch(() => null);
+    if (!isCurrent()) return false;
     if (!idToken) return applyDenied();
+
+    const controller = new AbortController();
+    statusAbortControllerRef.current = controller;
 
     try {
       setIsLoading(true);
@@ -183,7 +241,12 @@ export function useBillingEntitlementCore({
         headers: {
           Authorization: `Bearer ${idToken}`,
         },
+        signal: controller.signal,
       });
+
+      if (controller.signal.aborted || !isCurrent()) {
+        return false;
+      }
 
       if (!resp.ok) {
         setIsLoading(false);
@@ -193,6 +256,10 @@ export function useBillingEntitlementCore({
       }
 
       const data = await resp.json();
+      if (controller.signal.aborted || !isCurrent()) {
+        return false;
+      }
+
       setIsLoading(false);
       // Auth lost while the request was in flight: a sign-out must never leave
       // an entitlement grant behind.
@@ -234,12 +301,24 @@ export function useBillingEntitlementCore({
       }
       return applyDenied();
     } catch (err) {
+      if (controller.signal.aborted || isAbortError(err)) {
+        if (isCurrent()) {
+          setIsLoading(false);
+        }
+        return false;
+      }
       console.warn(`[${logTag}] checkStatus error:`, err);
-      setIsLoading(false);
+      if (isCurrent()) {
+        setIsLoading(false);
+      }
       // Same regression: an offline/failed check must not retain entitlement.
       return applyDenied();
+    } finally {
+      if (statusAbortControllerRef.current === controller) {
+        statusAbortControllerRef.current = null;
+      }
     }
-  }, [requestKey, hasRequiredKeys, statusQuery, logTag]);
+  }, [requestKey, hasRequiredKeys, statusQuery, logTag, abortStatusRequest]);
 
   // Track the parcel/profile/feature key the UI currently shows so stale
   // responses are recognised. Declared before the query effect so a re-render
@@ -251,14 +330,26 @@ export function useBillingEntitlementCore({
   // Query on mount or when key inputs change
   useEffect(() => {
     checkStatus();
-  }, [checkStatus]);
+    return () => {
+      clearPolling();
+      abortStatusRequest();
+      resolvePendingCheckout(false);
+      if (isMountedRef.current) {
+        setIsCheckingOut(false);
+      }
+    };
+  }, [checkStatus, clearPolling, abortStatusRequest, resolvePendingCheckout]);
 
   // Start checkout flow
   const startCheckout = useCallback(async (): Promise<boolean> => {
+    clearPolling();
+    abortStatusRequest();
+    resolvePendingCheckout(false);
     setCheckoutError(null);
     setIsCheckingOut(true);
 
     const idToken = await auth.currentUser?.getIdToken().catch(() => null);
+    if (!isMountedRef.current) return false;
     if (!idToken) {
       setCheckoutError(unauthenticatedError);
       setIsCheckingOut(false);
@@ -282,12 +373,15 @@ export function useBillingEntitlementCore({
         ),
       });
 
+      if (!isMountedRef.current) return false;
+
       if (!resp.ok) {
         const errJson = await resp.json().catch(() => ({}));
         throw new Error(errJson.error || `Checkout failed (HTTP ${resp.status})`);
       }
 
       const session = await resp.json();
+      if (!isMountedRef.current) return false;
 
       // If mock mode is active, complete immediately
       if (session.isMock) {
@@ -306,11 +400,14 @@ export function useBillingEntitlementCore({
           ),
         });
 
+        if (!isMountedRef.current) return false;
+
         if (!completeResp.ok) {
           throw new Error('Mock payment auto-completion failed');
         }
 
         const completeData = await completeResp.json();
+        if (!isMountedRef.current) return false;
         setIsEntitled(true);
         setEntitlementSource('per_parcel_token');
         setEntitlementToken(completeData.entitlementToken);
@@ -327,36 +424,110 @@ export function useBillingEntitlementCore({
       );
       popupRef.current = popup;
 
-      // Start polling for payment completion
+      // Start sequential abortable polling for payment completion
       return new Promise<boolean>((resolve) => {
-        let attempts = 0;
-        const maxAttempts = 30; // 30 * 2s = 60s
-
         clearPolling();
-        pollIntervalRef.current = setInterval(async () => {
-          attempts++;
-          const entitled = await checkStatus();
+        checkoutResolveRef.current = resolve;
 
-          if (entitled) {
+        const sessionId = pollSessionIdRef.current;
+        let attempts = 0;
+        let inFlight = false;
+
+        const isSessionActive = (): boolean =>
+          isMountedRef.current && pollSessionIdRef.current === sessionId;
+
+        const finishCheckout = (entitled: boolean) => {
+          if (pollSessionIdRef.current === sessionId) {
             clearPolling();
-            if (popupRef.current && !popupRef.current.closed) {
-              popupRef.current.close();
-            }
+          }
+          if (entitled && popupRef.current && !popupRef.current.closed) {
+            popupRef.current.close();
+          }
+          if (isMountedRef.current) {
             setIsCheckingOut(false);
-            resolve(true);
+          }
+          resolvePendingCheckout(entitled, resolve);
+        };
+
+        const scheduleNext = () => {
+          if (!isSessionActive()) return;
+          if (typeof document !== 'undefined' && document.hidden) {
+            clearPollTimeout();
+            return;
+          }
+          if (inFlight || pollTimeoutRef.current !== null) return;
+          pollTimeoutRef.current = setTimeout(() => {
+            pollTimeoutRef.current = null;
+            void runAttempt();
+          }, CHECKOUT_POLL_INTERVAL_MS);
+        };
+
+        const runAttempt = async () => {
+          if (!isSessionActive() || inFlight) return;
+          if (typeof document !== 'undefined' && document.hidden) {
+            clearPollTimeout();
             return;
           }
 
-          if (attempts >= maxAttempts || (popupRef.current && popupRef.current.closed)) {
+          inFlight = true;
+          attempts += 1;
+          let entitled = false;
+          try {
+            entitled = await checkStatus();
+          } finally {
+            inFlight = false;
+          }
+
+          if (!isSessionActive()) return;
+
+          if (entitled) {
+            finishCheckout(true);
+            return;
+          }
+
+          if (attempts >= CHECKOUT_MAX_POLL_ATTEMPTS || (popupRef.current && popupRef.current.closed)) {
             clearPolling();
-            setIsCheckingOut(false);
+            if (isMountedRef.current) {
+              setIsCheckingOut(false);
+            }
             // One final check in case popup just closed after payment
             const finalCheck = await checkStatus();
-            resolve(finalCheck);
+            if (!isMountedRef.current) {
+              resolvePendingCheckout(false, resolve);
+              return;
+            }
+            if (finalCheck && popupRef.current && !popupRef.current.closed) {
+              popupRef.current.close();
+            }
+            resolvePendingCheckout(finalCheck, resolve);
+            return;
           }
-        }, 2000);
+
+          scheduleNext();
+        };
+
+        if (typeof document !== 'undefined') {
+          const handleVisibilityChange = () => {
+            if (!isSessionActive()) return;
+            if (document.hidden) {
+              clearPollTimeout();
+            } else {
+              clearPollTimeout();
+              if (!inFlight) {
+                void runAttempt();
+              }
+            }
+          };
+          document.addEventListener('visibilitychange', handleVisibilityChange);
+          pollVisibilityCleanupRef.current = () => {
+            document.removeEventListener('visibilitychange', handleVisibilityChange);
+          };
+        }
+
+        scheduleNext();
       });
     } catch (err) {
+      if (!isMountedRef.current) return false;
       const msg = err instanceof Error ? err.message : 'Checkout failed';
       setCheckoutError(msg);
       setIsCheckingOut(false);
@@ -369,6 +540,9 @@ export function useBillingEntitlementCore({
     unauthenticatedError,
     checkStatus,
     clearPolling,
+    clearPollTimeout,
+    abortStatusRequest,
+    resolvePendingCheckout,
   ]);
 
   return {

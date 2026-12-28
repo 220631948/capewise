@@ -12,12 +12,15 @@
  *   - Verify timed-out state renders Check again, /support/report-recovery, and /support links
  *   - Verify clicking Check again triggers a fresh status check and transitions to ready on PAID
  *   - Verify explicit FAILED or CANCELLED status stops polling immediately and renders an alert
+ *   - Verify slow-network (3500ms) responses never overlap and stop cleanly at MAX_POLL_ATTEMPTS
+ *   - Verify manual recheck during an in-flight poll aborts the prior fetch without overlapping
+ *   - Verify polling pauses when document.hidden is true and resumes on visibilitychange
  *
  * ARCHITECTURE ROLE:
  *   Regression test suite for src/pages/CommercialSuccessPage.tsx.
  *
  * KEY ELEMENTS:
- *   - Deterministic interval driver over JSDOM window.setInterval / clearInterval
+ *   - Deterministic timeout driver over JSDOM window.setTimeout / clearTimeout
  *   - Mock fetch for /api/commercial/orders/:reference/status
  *
  * DEPENDENCIES:
@@ -26,9 +29,11 @@
  *
  * DATA FLOW:
  *   Input: /commercial/success?session_id=... and mocked status responses
- *   Output: assertions on fetch count, active intervals, and rendered recovery controls
+ *   Output: assertions on fetch count, active timers, abort signals, and rendered recovery controls
  *
  * CHANGE NOTES:
+ *   - 2026-12-27: Migrated timer harness to sequential setTimeout/clearTimeout and added
+ *     slow-network, manual recheck abort, and visibility pause/resume regression tests.
  *   - 2026-12-26: Created unit test suite for CommercialSuccessPage bounded polling and terminal statuses.
  * ============================================================
  */
@@ -44,16 +49,23 @@ import {
   POLL_INTERVAL_MS,
 } from '@/pages/CommercialSuccessPage';
 
-interface IntervalHarness {
+interface TimeoutHarness {
   activeCount: () => number;
   lastDelay: () => number | null;
   tick: () => Promise<void>;
+  setHidden: (hidden: boolean) => Promise<void>;
+}
+
+function createAbortError(): Error {
+  const err = new Error('The operation was aborted.');
+  err.name = 'AbortError';
+  return err;
 }
 
 async function withSuccessPageDom(
   initialEntry: string,
   fetchImpl: typeof fetch,
-  fn: (ctx: { dom: JSDOM; container: HTMLElement; intervals: IntervalHarness }) => Promise<void>
+  fn: (ctx: { dom: JSDOM; container: HTMLElement; timers: TimeoutHarness }) => Promise<void>
 ): Promise<void> {
   const dom = new JSDOM('<!doctype html><html><body><div id="app"></div></body></html>', {
     url: `http://localhost${initialEntry}`,
@@ -67,19 +79,25 @@ async function withSuccessPageDom(
 
   let nextId = 1;
   let recordedDelay: number | null = null;
-  const activeIntervals = new Map<number, () => void>();
+  let hiddenState = false;
+  const activeTimeouts = new Map<number, () => void>();
 
-  (dom.window as unknown as Record<string, unknown>).setInterval = (
+  Object.defineProperty(dom.window.document, 'hidden', {
+    configurable: true,
+    get: () => hiddenState,
+  });
+
+  (dom.window as unknown as Record<string, unknown>).setTimeout = (
     cb: () => void,
     delay?: number
   ) => {
     const id = nextId++;
     recordedDelay = delay ?? null;
-    activeIntervals.set(id, cb);
+    activeTimeouts.set(id, cb);
     return id;
   };
-  (dom.window as unknown as Record<string, unknown>).clearInterval = (id: number) => {
-    activeIntervals.delete(id);
+  (dom.window as unknown as Record<string, unknown>).clearTimeout = (id: number) => {
+    activeTimeouts.delete(id);
   };
 
   g.window = dom.window;
@@ -91,17 +109,28 @@ async function withSuccessPageDom(
   const container = dom.window.document.getElementById('app')!;
   const root = createRoot(container);
 
-  const intervals: IntervalHarness = {
-    activeCount: () => activeIntervals.size,
+  const timers: TimeoutHarness = {
+    activeCount: () => activeTimeouts.size,
     lastDelay: () => recordedDelay,
     tick: async () => {
-      const callbacks = Array.from(activeIntervals.values());
-      for (const cb of callbacks) {
+      const entries = Array.from(activeTimeouts.entries());
+      for (const [id, cb] of entries) {
+        if (!activeTimeouts.has(id)) continue;
+        activeTimeouts.delete(id);
         await act(async () => {
           cb();
           await Promise.resolve();
+          await Promise.resolve();
         });
       }
+    },
+    setHidden: async (hidden: boolean) => {
+      hiddenState = hidden;
+      await act(async () => {
+        dom.window.document.dispatchEvent(new dom.window.Event('visibilitychange'));
+        await Promise.resolve();
+        await Promise.resolve();
+      });
     },
   };
 
@@ -122,9 +151,10 @@ async function withSuccessPageDom(
         )
       );
       await Promise.resolve();
+      await Promise.resolve();
     });
 
-    await fn({ dom, container, intervals });
+    await fn({ dom, container, timers });
   } finally {
     await act(async () => {
       root.unmount();
@@ -163,21 +193,21 @@ describe('CommercialSuccessPage', () => {
       });
     }) as typeof fetch;
 
-    await withSuccessPageDom('/commercial/success?session_id=order-ref-101', mockFetch, async ({ container, intervals }) => {
+    await withSuccessPageDom('/commercial/success?session_id=order-ref-101', mockFetch, async ({ container, timers }) => {
       assert.strictEqual(fetchCount, 1, 'initial mount must check order status once');
-      assert.strictEqual(intervals.activeCount(), 1, 'pending status must schedule polling interval');
-      assert.strictEqual(intervals.lastDelay(), POLL_INTERVAL_MS);
+      assert.strictEqual(timers.activeCount(), 1, 'pending status must schedule sequential polling timeout');
+      assert.strictEqual(timers.lastDelay(), POLL_INTERVAL_MS);
 
       // Drive remaining attempts up to the 20-attempt cap
       for (let i = 1; i < MAX_POLL_ATTEMPTS; i += 1) {
-        await intervals.tick();
+        await timers.tick();
       }
 
       assert.strictEqual(fetchCount, MAX_POLL_ATTEMPTS, 'polling must run up to MAX_POLL_ATTEMPTS');
       assert.strictEqual(
-        intervals.activeCount(),
+        timers.activeCount(),
         0,
-        'polling interval must stop automatically once MAX_POLL_ATTEMPTS is reached'
+        'polling timer must stop automatically once MAX_POLL_ATTEMPTS is reached'
       );
 
       // Verify delayed-confirmation UI and recovery links
@@ -195,6 +225,7 @@ describe('CommercialSuccessPage', () => {
       shouldReturnPaid = true;
       await act(async () => {
         checkAgainBtn.click();
+        await Promise.resolve();
         await Promise.resolve();
       });
 
@@ -214,9 +245,9 @@ describe('CommercialSuccessPage', () => {
       });
     }) as typeof fetch;
 
-    await withSuccessPageDom('/commercial/success?session_id=order-failed-1', mockFetch, async ({ container, intervals }) => {
+    await withSuccessPageDom('/commercial/success?session_id=order-failed-1', mockFetch, async ({ container, timers }) => {
       assert.strictEqual(fetchCount, 1);
-      assert.strictEqual(intervals.activeCount(), 0, 'FAILED status must not start polling');
+      assert.strictEqual(timers.activeCount(), 0, 'FAILED status must not start polling');
 
       const alertEl = container.querySelector('[role="alert"]');
       assert.ok(alertEl, 'FAILED status must render an error alert');
@@ -229,6 +260,227 @@ describe('CommercialSuccessPage', () => {
         container.querySelector('a[href="/support"]'),
         'error state must include Support link'
       );
+    });
+  });
+
+  it('caps concurrent requests at 1 under 3500ms latency and stops cleanly at MAX_POLL_ATTEMPTS', async () => {
+    const LATENCY_MS = 3500;
+    let fetchCount = 0;
+    let inFlight = 0;
+    let maxConcurrent = 0;
+    let virtualNow = 0;
+    const pendingResponses: Array<{ resolveAt: number; resolve: (res: Response) => void }> = [];
+
+    const mockFetch = (async (_input: RequestInfo | URL, init?: RequestInit) => {
+      fetchCount += 1;
+      inFlight += 1;
+      maxConcurrent = Math.max(maxConcurrent, inFlight);
+
+      return new Promise<Response>((resolve, reject) => {
+        const signal = init?.signal;
+        const onAbort = () => {
+          inFlight -= 1;
+          reject(createAbortError());
+        };
+        if (signal?.aborted) {
+          onAbort();
+          return;
+        }
+        signal?.addEventListener('abort', onAbort, { once: true });
+        pendingResponses.push({
+          resolveAt: virtualNow + LATENCY_MS,
+          resolve: (res) => {
+            signal?.removeEventListener('abort', onAbort);
+            inFlight -= 1;
+            resolve(res);
+          },
+        });
+      });
+    }) as typeof fetch;
+
+    const flushInFlightResponse = async () => {
+      const next = pendingResponses.shift();
+      assert.ok(next, 'expected an in-flight status fetch');
+      virtualNow = next.resolveAt;
+      await act(async () => {
+        next.resolve(
+          new Response(JSON.stringify({ status: 'PENDING' }), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          })
+        );
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+    };
+
+    await withSuccessPageDom('/commercial/success?session_id=order-slow-3500', mockFetch, async ({ container, timers }) => {
+      // Initial mount request is in flight for 3500ms; no timer is scheduled while in flight
+      assert.strictEqual(fetchCount, 1);
+      assert.strictEqual(inFlight, 1);
+      assert.strictEqual(timers.activeCount(), 0);
+
+      await flushInFlightResponse();
+      assert.strictEqual(timers.activeCount(), 1, 'timer schedules only after slow response settles');
+      assert.strictEqual(timers.lastDelay(), POLL_INTERVAL_MS);
+
+      for (let attempt = 2; attempt <= MAX_POLL_ATTEMPTS; attempt += 1) {
+        virtualNow += POLL_INTERVAL_MS;
+        await timers.tick();
+        assert.strictEqual(fetchCount, attempt);
+        assert.strictEqual(inFlight, 1);
+        assert.strictEqual(
+          timers.activeCount(),
+          0,
+          'no next timeout may be scheduled while a 3500ms request is still in flight'
+        );
+
+        await flushInFlightResponse();
+      }
+
+      assert.strictEqual(fetchCount, MAX_POLL_ATTEMPTS, 'must not overshoot MAX_POLL_ATTEMPTS');
+      assert.strictEqual(maxConcurrent, 1, 'must never exceed 1 concurrent status request');
+      assert.strictEqual(inFlight, 0);
+      assert.strictEqual(timers.activeCount(), 0, 'polling must stop after attempt 20');
+      assert.match(container.textContent || '', /taking longer than expected/i);
+    });
+  });
+
+  it('aborts an in-flight automatic poll when Check again is clicked and prevents overlapping fetches', async () => {
+    let fetchCount = 0;
+    let activeFetches = 0;
+    let maxActiveFetches = 0;
+    const signals: Array<AbortSignal | undefined> = [];
+    const resolvers: Array<(res: Response) => void> = [];
+
+    const mockFetch = (async (_input: RequestInfo | URL, init?: RequestInit) => {
+      fetchCount += 1;
+      activeFetches += 1;
+      maxActiveFetches = Math.max(maxActiveFetches, activeFetches);
+      const signal = init?.signal;
+      signals.push(signal);
+
+      // First mount request resolves immediately as PENDING
+      if (fetchCount === 1) {
+        activeFetches -= 1;
+        return new Response(JSON.stringify({ status: 'PENDING' }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+
+      return new Promise<Response>((resolve, reject) => {
+        const onAbort = () => {
+          activeFetches -= 1;
+          reject(createAbortError());
+        };
+        if (signal?.aborted) {
+          onAbort();
+          return;
+        }
+        signal?.addEventListener('abort', onAbort, { once: true });
+        resolvers.push((res) => {
+          signal?.removeEventListener('abort', onAbort);
+          activeFetches -= 1;
+          resolve(res);
+        });
+      });
+    }) as typeof fetch;
+
+    await withSuccessPageDom('/commercial/success?session_id=order-recheck-1', mockFetch, async ({ container, timers }) => {
+      assert.strictEqual(fetchCount, 1);
+      assert.strictEqual(timers.activeCount(), 1);
+
+      // Start automatic poll #2 (remains in flight)
+      await timers.tick();
+      assert.strictEqual(fetchCount, 2);
+      assert.strictEqual(activeFetches, 1);
+      assert.strictEqual(signals[1]?.aborted, false);
+
+      // Click Check again while poll #2 is still in flight
+      const checkAgainBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+        b.textContent?.includes('Check again')
+      );
+      assert.ok(checkAgainBtn, 'pending view must render Check again button');
+
+      await act(async () => {
+        checkAgainBtn.click();
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+
+      assert.strictEqual(signals[1]?.aborted, true, 'prior in-flight poll must be aborted');
+      assert.strictEqual(fetchCount, 3, 'manual recheck must fire one fresh request');
+      assert.strictEqual(activeFetches, 1, 'only the fresh manual recheck should be active');
+      assert.strictEqual(maxActiveFetches, 1, 'requests must never overlap');
+      assert.strictEqual(
+        container.querySelector('[role="alert"]'),
+        null,
+        'aborted poll must not render a spurious error alert'
+      );
+
+      // Resolve the fresh manual recheck with PAID
+      const resolveManual = resolvers.pop();
+      assert.ok(resolveManual);
+      await act(async () => {
+        resolveManual(
+          new Response(
+            JSON.stringify({
+              status: 'PAID',
+              sealId: 'seal-recheck-paid',
+              shortCode: 'CW-RECHECK1',
+              entitlementToken: 'sample-download-claim-value',
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } }
+          )
+        );
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+
+      assert.strictEqual(activeFetches, 0);
+      assert.strictEqual(timers.activeCount(), 0);
+      assert.match(container.textContent || '', /Your sealed PDF is ready/i);
+    });
+  });
+
+  it('pauses automatic polling while document.hidden is true and resumes immediately on visibilitychange', async () => {
+    let fetchCount = 0;
+
+    const mockFetch = (async () => {
+      fetchCount += 1;
+      if (fetchCount >= 2) {
+        return new Response(
+          JSON.stringify({
+            status: 'PAID',
+            sealId: 'seal-visible-paid',
+            shortCode: 'CW-VISIBLE1',
+            entitlementToken: 'sample-download-claim-value',
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      return new Response(JSON.stringify({ status: 'PENDING' }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }) as typeof fetch;
+
+    await withSuccessPageDom('/commercial/success?session_id=order-vis-1', mockFetch, async ({ container, timers }) => {
+      assert.strictEqual(fetchCount, 1);
+      assert.strictEqual(timers.activeCount(), 1, 'initial PENDING should schedule a poll timer');
+
+      // Hide tab -> timer must be cleared and 0 background polls run
+      await timers.setHidden(true);
+      assert.strictEqual(timers.activeCount(), 0, 'polling timer must pause while document is hidden');
+      await timers.tick();
+      assert.strictEqual(fetchCount, 1, 'hidden tab must send 0 background polling requests');
+
+      // Return to tab -> immediate check runs and confirms PAID
+      await timers.setHidden(false);
+      assert.strictEqual(fetchCount, 2, 'returning to visible tab must trigger an immediate check');
+      assert.strictEqual(timers.activeCount(), 0, 'polling stops once PAID');
+      assert.match(container.textContent || '', /Your sealed PDF is ready/i);
     });
   });
 });
