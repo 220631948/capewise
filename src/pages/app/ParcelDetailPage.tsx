@@ -902,10 +902,10 @@ export const ParcelDetailPage = ({
                  <div className="md:col-span-2 space-y-6">
                     <div className="bg-surface-50 rounded-lg border border-surface-200 p-6 shadow-sm h-full">
                       <div className="flex items-center justify-between border-b border-surface-100 pb-4 mb-6">
-                        <h3 className="text-lg font-semibold text-surface-900 flex items-center gap-2">
+                        <h2 className="text-lg font-semibold text-surface-900 flex items-center gap-2">
                           <AlertTriangle className="w-5 h-5 text-state-warning" />
                           Risk Assessment Breakdown
-                        </h3>
+                        </h2>
                         <div className="flex gap-2">
                           <Badge variant="outline" className="text-[11px] uppercase tracking-tighter">
                             Ref: PR-{parcelId?.slice(-6).toUpperCase()}
@@ -921,7 +921,7 @@ export const ParcelDetailPage = ({
                               <div className={cn("w-1 h-auto rounded-full", display.barClass)} />
                               <div className="flex-1">
                                 <div className="flex justify-between items-center mb-2 gap-2">
-                                  <h4 className="text-sm font-bold text-surface-900 uppercase tracking-tight">{sub.category}</h4>
+                                  <h3 className="text-sm font-bold text-surface-900 uppercase tracking-tight">{sub.category}</h3>
                                   <span className={cn(
                                     "text-xs font-mono font-bold px-2 py-0.5 rounded border shrink-0",
                                     display.badgeClass
@@ -943,9 +943,9 @@ export const ParcelDetailPage = ({
                       </div>
                       
                       <div className="mt-8 p-4 rounded-lg border border-primary-100 bg-primary-50/50">
-                        <h4 className="text-xs font-bold text-primary-900 uppercase mb-2 flex items-center gap-1.5">
+                        <h3 className="text-xs font-bold text-primary-900 uppercase mb-2 flex items-center gap-1.5">
                           <Info className="h-3.5 w-3.5" /> Environmental Outlook
-                        </h4>
+                        </h3>
                         <p className="text-[11px] text-primary-800 leading-relaxed italic">
                            The risk assessment factors in current climate trajectories and topological constraints. Flood hazard classification is based on the 1:100 year flood line projections from municipal datasets. Coastal exposure risk incorporates sea-level rise projections for 2050.
                         </p>
@@ -956,10 +956,10 @@ export const ParcelDetailPage = ({
           </TabsContent>
           <TabsContent value="market" className="mt-0 bg-surface-50 rounded-lg border border-surface-200 p-6 space-y-6 shadow-sm">
               <div className="flex items-center justify-between border-b border-surface-100 pb-4">
-                 <h3 className="text-lg font-semibold text-surface-900 flex items-center gap-2">
+                 <h2 className="text-lg font-semibold text-surface-900 flex items-center gap-2">
                     <Home className="w-5 h-5 text-state-success" />
                     Valuation & Market Data
-                 </h3>
+                 </h2>
                  <Badge variant="outline" className="bg-surface-50 text-surface-500">
                     {valuation?.confidenceCategory || 'Medium'} Confidence
                  </Badge>
@@ -975,7 +975,7 @@ export const ParcelDetailPage = ({
                  </div>
                  
                  <div className="space-y-4">
-                    <h4 className="text-sm font-bold text-surface-900 uppercase">Valuation Context</h4>
+                    <h3 className="text-sm font-bold text-surface-900 uppercase">Valuation Context</h3>
                     <p className="text-sm text-surface-600">
                       Automated valuation models (AVM) incorporate spatial variables, zoning rights, and proximal market activity to estimate current worth.
                     </p>
@@ -986,7 +986,7 @@ export const ParcelDetailPage = ({
               </div>
 
               <div className="pt-6 border-t border-surface-100">
-                <h4 className="text-sm font-bold text-surface-900 uppercase mb-4">Value Trajectory & Forecast</h4>
+                <h3 className="text-sm font-bold text-surface-900 uppercase mb-4">Value Trajectory & Forecast</h3>
                 <div className="bg-surface-50 p-6 rounded-lg border border-surface-200">
                   <Suspense fallback={<Skeleton className="h-64 w-full" />}>
                     <PriceForecastChart 
@@ -1002,7 +1002,7 @@ export const ParcelDetailPage = ({
 
               {/* Municipal Service Charges & Rates Assessment */}
               <div className="pt-6 border-t border-surface-100 space-y-4">
-                <h4 className="text-sm font-bold text-surface-900 uppercase">CoCT Rates & Basic Service Charges</h4>
+                <h3 className="text-sm font-bold text-surface-900 uppercase">CoCT Rates & Basic Service Charges</h3>
                 <div className="p-6 rounded-xl bg-surface-900 text-surface-100 border border-surface-900 shadow-xl">
                   <Suspense fallback={<Skeleton className="h-48 w-full" />}>
                     <RatesServicesScorecard />
@@ -1012,8 +1012,8 @@ export const ParcelDetailPage = ({
 
               {/* Advanced Geospatial Radial Comparable Sales Finder */}
               <div className="pt-6 border-t border-surface-100 space-y-4">
-                <h4 className="text-sm font-bold text-surface-900 uppercase">Geospatial Radial Comparable Analysis</h4>
-                <div className="p-1 rounded-xl bg-surface-50 dark:bg-surface-900 border border-surface-200 dark:border-surface-800 shadow-sm">
+                <h3 className="text-sm font-bold text-surface-900 uppercase">Geospatial Radial Comparable Analysis</h3>
+                <div className="p-1 rounded-xl bg-elevated border border-border-default shadow-sm">
                   <Suspense fallback={<Skeleton className="h-64 w-full" />}>
                     <ComparableSalesPanel
                       parcelId={parcelData?.id ? String(parcelData.id) : parcelId}
@@ -1187,7 +1187,7 @@ export const ParcelDetailPage = ({
                 }}
               />
           </TabsContent>
-          <TabsContent value="tax_udz" className="mt-0 space-y-6 bg-surface-50 dark:bg-surface-900 rounded-lg border border-surface-200 dark:border-surface-800 p-6 shadow-sm">
+          <TabsContent value="tax_udz" className="mt-0 space-y-6 bg-elevated rounded-lg border border-border-default p-6 shadow-sm">
               <Suspense fallback={<TabPanelSkeleton heightClass="h-80" />}>
                 <UdzTaxSimulatorStudio
                   feature={parcelData}
