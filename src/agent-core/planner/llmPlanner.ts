@@ -179,7 +179,6 @@ export async function planWithLlm(
       if (!quota.allowed) {
         if (reservedCent > 0) {
           options.governor?.rollback(reservedCent);
-          reservedCent = 0;
         }
         return null;
       }
