@@ -93,6 +93,8 @@ export const AnalyticsConsentControl: React.FC<AnalyticsConsentControlProps> = (
   className = '',
 }) => {
   const switchId = useId();
+  const labelId = useId();
+  const statusId = useId();
   const [consent, setConsent] = useState<AnalyticsConsentState>(() => getAnalyticsConsent());
   const ga4Configured = isGa4Configured();
   const isGranted = consent === 'granted';
@@ -118,7 +120,7 @@ export const AnalyticsConsentControl: React.FC<AnalyticsConsentControlProps> = (
         data-testid="public-analytics-consent"
       >
         <div className="flex flex-col gap-0.5">
-          <label htmlFor={switchId} className="font-semibold text-surface-100 cursor-pointer">
+          <label id={labelId} htmlFor={switchId} className="font-semibold text-surface-100 cursor-pointer">
             Product Analytics (POPIA)
           </label>
           <span className="text-[11px] text-surface-300">
@@ -133,7 +135,7 @@ export const AnalyticsConsentControl: React.FC<AnalyticsConsentControlProps> = (
           id={switchId}
           type="button"
           aria-pressed={isGranted}
-          aria-label="Toggle product analytics consent"
+          aria-labelledby={`${labelId} ${statusId}`}
           onClick={handleToggle}
           className="inline-flex min-h-[44px] min-w-[44px] items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-surface-100 transition-colors hover:bg-surface-800/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2 focus-visible:ring-offset-surface-950"
         >
@@ -149,7 +151,7 @@ export const AnalyticsConsentControl: React.FC<AnalyticsConsentControlProps> = (
               }`}
             />
           </span>
-          <span>{isGranted ? 'Analytics On' : 'Analytics Off'}</span>
+          <span id={statusId}>{isGranted ? 'Analytics On' : 'Analytics Off'}</span>
         </button>
       </div>
     );
@@ -180,7 +182,7 @@ export const AnalyticsConsentControl: React.FC<AnalyticsConsentControlProps> = (
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div className="space-y-1">
           <div className="flex flex-wrap items-center gap-2">
-            <label htmlFor={switchId} className={headingClasses}>
+            <label id={labelId} htmlFor={switchId} className={headingClasses}>
               Product Analytics Consent (POPIA)
             </label>
             <span
@@ -196,7 +198,7 @@ export const AnalyticsConsentControl: React.FC<AnalyticsConsentControlProps> = (
           id={switchId}
           type="button"
           aria-pressed={isGranted}
-          aria-label="Toggle product analytics consent"
+          aria-labelledby={`${labelId} ${statusId}`}
           onClick={handleToggle}
           className={toggleButtonClasses}
         >
@@ -212,7 +214,7 @@ export const AnalyticsConsentControl: React.FC<AnalyticsConsentControlProps> = (
               }`}
             />
           </span>
-          <span>{isGranted ? 'Enabled' : 'Disabled'}</span>
+          <span id={statusId}>{isGranted ? 'Enabled' : 'Disabled'}</span>
         </button>
       </div>
     </div>

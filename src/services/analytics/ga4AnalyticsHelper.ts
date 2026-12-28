@@ -271,7 +271,7 @@ export async function emitFunnelEvent(
     let firstPartyDispatched = false;
     if (typeof globalThis.fetch === 'function') {
       try {
-        let targetUrl = FUNNEL_EVENT_ENDPOINT;
+        let targetUrl: string;
         try {
           targetUrl = resolveApiUrl(FUNNEL_EVENT_ENDPOINT);
         } catch {

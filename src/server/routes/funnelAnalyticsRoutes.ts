@@ -300,31 +300,59 @@ export function validateFunnelEventRequest(body: unknown): FunnelValidationResul
         code: 'PARAM_TOO_LONG',
       };
     }
-    if (key === 'parcel_hash' && (typeof value !== 'string' || !PARCEL_HASH_PATTERN.test(value))) {
-      return {
-        ok: false,
-        error: 'parcel_hash must be a 64-character SHA-256 hex digest.',
-        code: 'INVALID_PARCEL_HASH',
-      };
+    switch (key) {
+      case 'parcel_hash':
+        if (typeof value !== 'string' || !PARCEL_HASH_PATTERN.test(value)) {
+          return {
+            ok: false,
+            error: 'parcel_hash must be a 64-character SHA-256 hex digest.',
+            code: 'INVALID_PARCEL_HASH',
+          };
+        }
+        candidateParams.parcel_hash = value;
+        break;
+      case 'salt_quarter':
+        if (typeof value !== 'string' || !QUARTER_PATTERN.test(value)) {
+          return {
+            ok: false,
+            error: 'salt_quarter must match YYYY-QN.',
+            code: 'INVALID_SALT_QUARTER',
+          };
+        }
+        candidateParams.salt_quarter = value;
+        break;
+      case 'dossier_tier':
+        if (typeof value !== 'string' || !ALLOWED_DOSSIER_TIERS.has(value as DossierTier)) {
+          return {
+            ok: false,
+            error: 'dossier_tier must be TIER_1_FACTUAL, TIER_2_FEASIBILITY, or unknown.',
+            code: 'INVALID_DOSSIER_TIER',
+          };
+        }
+        candidateParams.dossier_tier = value;
+        break;
+      case 'entry_point':
+        candidateParams.entry_point = value;
+        break;
+      case 'surface':
+        candidateParams.surface = value;
+        break;
+      case 'lookup_status':
+        candidateParams.lookup_status = value;
+        break;
+      case 'handoff_source':
+        candidateParams.handoff_source = value;
+        break;
+      case 'parcel_linked':
+        candidateParams.parcel_linked = value;
+        break;
+      default:
+        return {
+          ok: false,
+          error: `off-catalog param: ${key}`,
+          code: 'CATALOG_SCRUB_REJECTED',
+        };
     }
-    if (key === 'salt_quarter' && (typeof value !== 'string' || !QUARTER_PATTERN.test(value))) {
-      return {
-        ok: false,
-        error: 'salt_quarter must match YYYY-QN.',
-        code: 'INVALID_SALT_QUARTER',
-      };
-    }
-    if (
-      key === 'dossier_tier' &&
-      (typeof value !== 'string' || !ALLOWED_DOSSIER_TIERS.has(value as DossierTier))
-    ) {
-      return {
-        ok: false,
-        error: 'dossier_tier must be TIER_1_FACTUAL, TIER_2_FEASIBILITY, or unknown.',
-        code: 'INVALID_DOSSIER_TIER',
-      };
-    }
-    candidateParams[key] = value;
   }
 
   const verdict = scrubEventParams(record.event, candidateParams);
