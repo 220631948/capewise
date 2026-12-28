@@ -68,7 +68,7 @@ function setNativeValue(element: HTMLInputElement | HTMLTextAreaElement | HTMLSe
 }
 
 describe('SupportPage interactive & accessibility suite', () => {
-  it('renders via SSR with support form and no self-referential /support FAQ link', () => {
+  it('renders via SSR with support form, aligned FAQ links, and no stale navigation or tenant copy', () => {
     const html = renderToStaticMarkup(
       React.createElement(
         MemoryRouter,
@@ -77,8 +77,24 @@ describe('SupportPage interactive & accessibility suite', () => {
       ),
     );
     assert.ok(html.includes('id="support-form"'), 'support form must be rendered');
+    assert.ok(html.includes('href="/app/watchlists"'), 'reminders FAQ must link to /app/watchlists');
+    assert.ok(html.includes('Watchlists &amp; Alerts'), 'reminders FAQ must mention Watchlists & Alerts');
+    assert.ok(html.includes('href="/app/bookmarks"'), 'reminders FAQ must keep /app/bookmarks link');
     assert.ok(html.includes('href="#support-form"'), 'reminders FAQ must link to #support-form');
+    assert.ok(html.includes('href="/app/library"'), 'saved items FAQ must link to /app/library');
+    assert.ok(html.includes('Workspace Library'), 'saved items FAQ must reference Workspace Library sidebar group');
+    assert.ok(html.includes('href="/app/saved-maps"'), 'saved items FAQ must keep /app/saved-maps link');
+    assert.ok(html.includes('href="/app/drawings"'), 'saved items FAQ must keep /app/drawings link');
+    assert.ok(html.includes('href="/app/settings?tab=billing"'), 'billing FAQ must link to /app/settings?tab=billing');
+    assert.ok(html.includes('Org Settings'), 'billing FAQ must label /app/settings as Org Settings');
     assert.ok(!html.includes('href="/support"'), 'must not contain self-referential /support link');
+    assert.ok(
+      !html.includes('does not yet ship a notification/reminder service'),
+      'must not claim CapeWise lacks a reminder service',
+    );
+    assert.ok(!html.includes('from the app header'), 'must not point users to the app header for saved items');
+    assert.ok(!html.includes('scoped to your tenant'), 'must not use internal tenant jargon');
+    assert.ok(!html.includes('Tenant Settings'), 'must not label /app/settings as Tenant Settings');
   });
 
   it('prefills category, erf number, and suburb from URL query parameters', async () => {

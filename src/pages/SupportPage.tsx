@@ -35,6 +35,9 @@
  *   Output: POST /api/support/tickets -> confirmation card with referenceId.
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Aligned FAQ 1, FAQ 2, and FAQ 6 copy and links with shipped
+ *     Watchlists & Alerts (/app/watchlists), Workspace Library sidebar navigation
+ *     (/app/library), and Org Settings (/app/settings?tab=billing).
  *   - 2026-12-21: Added interactive support ticket form with URL query prefill,
  *     fixed FAQ disclosure state and aria-expanded toggling, and replaced the
  *     self-referential /support link with an in-page #support-form anchor.
@@ -146,17 +149,21 @@ export const SupportPage: React.FC = () => {
       q: 'How do I set a reminder for a parcel?',
       a: (
         <>
-          Open the parcel on the map, then use the bookmark or draw tools to save it. CapeWise does
-          not yet ship a notification/reminder service — saved parcels appear in your{' '}
+          After signing in, open{' '}
+          <Link to="/app/watchlists" className={linkClass}>
+            Watchlists &amp; Alerts
+          </Link>{' '}
+          to monitor parcels by suburb, price range, or zoning. You can toggle alerts per watchlist
+          and view new matches from header notifications. To save an individual parcel for quick
+          reference, bookmark it from the map and revisit it in{' '}
           <Link to="/app/bookmarks" className={linkClass}>
             Bookmarks
           </Link>{' '}
-          (after sign in) so you can return to them. If you need alerts for zoning changes or
-          valuation updates, let us know via{' '}
+          (sign in required). If you need custom alert criteria, let us know via{' '}
           <a href="#support-form" onClick={handleFocusSupportForm} className={linkClass}>
             the support form above
-          </a>{' '}
-          and we will prioritize it.
+          </a>
+          .
         </>
       ),
     },
@@ -164,16 +171,22 @@ export const SupportPage: React.FC = () => {
       q: 'Where are my saved maps and drawings?',
       a: (
         <>
-          After signing in, go to{' '}
+          After signing in, expand{' '}
+          <strong className="font-semibold text-surface-100">Workspace Library</strong> in the
+          sidebar and open{' '}
+          <Link to="/app/library" className={linkClass}>
+            Library &mdash; All Saved
+          </Link>
+          , or go directly to{' '}
           <Link to="/app/saved-maps" className={linkClass}>
             Saved Maps
           </Link>{' '}
-          or{' '}
+          and{' '}
           <Link to="/app/drawings" className={linkClass}>
             Drawings
-          </Link>{' '}
-          from the app header. Both are scoped to your tenant, so teammates in the same organization
-          can see them too.
+          </Link>
+          . Both are scoped to your organization, so teammates in the same organization can see them
+          too.
         </>
       ),
     },
@@ -233,7 +246,7 @@ export const SupportPage: React.FC = () => {
           owners can upgrade to self-serve monthly ZAR plans — Pro (R299/mo), Team (R660/mo), or
           Enterprise (R1,990/mo) — download VAT-ready receipts, or cancel auto-renewal anytime from{' '}
           <Link to="/app/settings?tab=billing" className={linkClass}>
-            Tenant Settings &rarr; Billing &amp; Plans
+            Org Settings &rarr; Billing &amp; Plans
           </Link>
           .
         </>
