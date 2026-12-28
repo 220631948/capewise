@@ -561,7 +561,7 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
             <h2 className="text-sm font-bold text-surface-900 leading-tight">
               Unified Intelligence Rail
             </h2>
-            <p className="text-[11px] text-surface-500 dark:text-surface-400">
+            <p className="text-micro text-surface-500 dark:text-surface-400">
               Autonomous Spatial GIS & Evidence Guardian
             </p>
           </div>
@@ -636,7 +636,7 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
 
         {/* Preset Prompt Chips */}
         <div className="flex items-center gap-1.5 overflow-x-auto pb-1 no-scrollbar">
-          <span className="text-[10px] uppercase tracking-wider text-surface-400 font-semibold shrink-0">
+          <span className="text-caption uppercase tracking-wider text-surface-400 font-semibold shrink-0">
             Presets:
           </span>
           {PRESET_QUERIES.map((preset, idx) => (
@@ -647,7 +647,7 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
                 executeQuery(preset);
               }}
               disabled={isRunning}
-              className="min-h-6 text-[11px] whitespace-nowrap px-2.5 py-1 rounded-full bg-surface-200/60 hover:bg-primary-50 dark:hover:bg-primary-950/40 text-surface-700 hover:text-primary-600 dark:hover:text-primary-400 border border-surface-300/40 transition-colors"
+              className="min-h-6 text-micro whitespace-nowrap px-2.5 py-1 rounded-full bg-surface-200/60 hover:bg-primary-50 dark:hover:bg-primary-950/40 text-surface-700 hover:text-primary-600 dark:hover:text-primary-400 border border-surface-300/40 transition-colors"
             >
               {preset.split(' ').slice(0, 4).join(' ')}...
             </button>
@@ -693,20 +693,20 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
                     </div>
                     <div className="flex-1 min-w-0">
                       <div className="flex items-center justify-between gap-2">
-                        <span className="font-semibold text-surface-900 font-mono text-[11px]">
+                        <span className="font-semibold text-surface-900 font-mono text-micro">
                           {step.toolName}
                         </span>
                         {step.durationMs !== undefined && (
-                          <span className="text-[10px] text-surface-400 font-mono">
+                          <span className="text-caption text-surface-400 font-mono">
                             {step.durationMs}ms
                           </span>
                         )}
                       </div>
-                      <p className="text-[11px] text-surface-600 dark:text-surface-400 mt-0.5">
+                      <p className="text-micro text-surface-600 dark:text-surface-400 mt-0.5">
                         {step.rationale}
                       </p>
                       {step.error && (
-                        <p className="text-[10px] text-state-error mt-1 bg-state-error/10 p-1.5 rounded">
+                        <p className="text-caption text-state-error mt-1 bg-state-error/10 p-1.5 rounded">
                           {step.error}
                         </p>
                       )}
@@ -770,25 +770,25 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
                             >
                               Tier {item.tier}
                             </Badge>
-                            <span className="font-semibold text-surface-800 text-[11px] truncate">
+                            <span className="font-semibold text-surface-800 text-micro truncate">
                               {item.toolName}
                             </span>
                           </div>
-                          <span className="text-[10px] text-surface-400 font-mono">
+                          <span className="text-caption text-surface-400 font-mono">
                             {item.confidence}
                           </span>
                         </div>
 
                         <div className="space-y-1">
                           {item.assertions.map((assertion, idx) => (
-                            <p key={idx} className="text-[11px] text-surface-600">
+                            <p key={idx} className="text-micro text-surface-600">
                               • {assertion}
                             </p>
                           ))}
                         </div>
                       </button>
 
-                      <div className="flex items-center justify-between mt-2 pt-1.5 border-t border-surface-200/40 text-[10px] text-surface-400">
+                      <div className="flex items-center justify-between mt-2 pt-1.5 border-t border-surface-200/40 text-caption text-surface-400">
                         <span className="truncate max-w-[200px]">Source: {item.source}</span>
                         {item.sourceUrl && (
                           <a
@@ -861,7 +861,7 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
             variant="ghost"
             onClick={toggleScratchpadVisibility}
             disabled={scratchpadFeatures.features.length === 0}
-            className="h-8 px-2 text-[11px] flex items-center gap-1 text-surface-600"
+            className="h-8 px-2 text-micro flex items-center gap-1 text-surface-600"
             title={isScratchpadVisible ? 'Hide map overlay' : 'Show map overlay'}
           >
             {isScratchpadVisible ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
@@ -873,7 +873,7 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
             variant="ghost"
             onClick={handleClearScratchpad}
             disabled={scratchpadFeatures.features.length === 0}
-            className="h-8 px-2 text-[11px] flex items-center gap-1 text-surface-500 hover:text-state-error"
+            className="h-8 px-2 text-micro flex items-center gap-1 text-surface-500 hover:text-state-error"
             title="Clear map scratchpad"
           >
             <Trash2 className="w-3.5 h-3.5" />
@@ -886,7 +886,7 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
             size="sm"
             onClick={handleSaveToWorkspace}
             disabled={scratchpadFeatures.features.length === 0}
-            className="h-8 px-2.5 text-[11px] flex items-center gap-1 bg-state-success-solid hover:bg-state-success-solid/90 text-state-success-on-solid rounded-lg"
+            className="h-8 px-2.5 text-micro flex items-center gap-1 bg-state-success-solid hover:bg-state-success-solid/90 text-state-success-on-solid rounded-lg"
           >
             <BookmarkPlus className="w-3.5 h-3.5" />
             <span>Save to Workspace</span>

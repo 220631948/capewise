@@ -83,7 +83,7 @@ export const TenantPermissionsPage: React.FC = () => {
                   <div>
                     <div className="text-sm font-bold text-surface-900 flex items-center gap-2">
                        {p.name}
-                       <code className="text-[10px] font-mono text-surface-400 bg-surface-50 px-1.5 py-0.5 rounded uppercase">{p.id}</code>
+                       <code className="text-caption font-mono text-surface-400 bg-surface-50 px-1.5 py-0.5 rounded uppercase">{p.id}</code>
                     </div>
                     <p className="text-xs text-surface-500 mt-1">{p.desc}</p>
                   </div>

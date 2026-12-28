@@ -276,7 +276,7 @@ export const SuperAdminUsersPage: React.FC = () => {
         >
           <table className="w-full text-left text-xs tabular-nums text-fg-secondary">
             <caption className="sr-only">Platform users with organization, role integrity status and administrative actions.</caption>
-            <thead className="bg-elevated/40 text-[10px] font-mono text-surface-500 uppercase tracking-wider border-b border-border-default">
+            <thead className="bg-elevated/40 text-caption font-mono text-surface-500 uppercase tracking-wider border-b border-border-default">
               <tr>
                 <th scope="col" className="py-3 px-4">User Details</th>
                 <th scope="col" className="py-3 px-4">Organization / Tenant</th>
@@ -374,7 +374,7 @@ export const SuperAdminUsersPage: React.FC = () => {
                                 </span>
                               )}
                             </span>
-                            <span className="text-[10px] text-surface-400 dark:text-surface-500 lowercase font-mono mt-0.5 truncate flex items-center gap-1">
+                            <span className="text-caption text-surface-400 dark:text-surface-500 lowercase font-mono mt-0.5 truncate flex items-center gap-1">
                               <Mail className="w-3 h-3 shrink-0" />
                               {user.email}
                             </span>
@@ -391,7 +391,7 @@ export const SuperAdminUsersPage: React.FC = () => {
                       </td>
                       <td className="py-4 px-4">
                         <div className="flex flex-col gap-1 items-start">
-                          <span className={`px-2 py-0.5 rounded text-[11px] font-mono tracking-wide font-bold inline-block border ${
+                          <span className={`px-2 py-0.5 rounded text-micro font-mono tracking-wide font-bold inline-block border ${
                             user.role === 'super_admin'
                               ? "bg-state-error-bg dark:bg-state-error/10 text-state-error border-state-error-border dark:border-state-error/20"
                               : user.role === 'tenant_admin'
@@ -403,7 +403,7 @@ export const SuperAdminUsersPage: React.FC = () => {
 
                           {/* Role status indicator badges */}
                           {hasInconsistency ? (
-                            <div className="flex flex-col gap-0.5 text-[11px] font-mono">
+                            <div className="flex flex-col gap-0.5 text-micro font-mono">
                               {roleMismatch && (
                                 <span className="text-state-warning font-bold flex items-center gap-1">
                                   <AlertTriangle className="w-3 h-3 shrink-0 text-state-warning" />
@@ -424,7 +424,7 @@ export const SuperAdminUsersPage: React.FC = () => {
                               )}
                             </div>
                           ) : (
-                            <span className="text-[11px] text-state-success font-mono font-medium flex items-center gap-1">
+                            <span className="text-micro text-state-success font-mono font-medium flex items-center gap-1">
                               <CheckCircle2 className="w-3 h-3" />
                               Auth & SQL Synced
                             </span>
@@ -437,7 +437,7 @@ export const SuperAdminUsersPage: React.FC = () => {
                           <button
                             onClick={() => handleSyncUserRole(user.id)}
                             disabled={syncingUid === user.id}
-                            className={`inline-flex items-center gap-1 min-h-6 px-2.5 py-1 text-[10px] font-bold rounded-md cursor-pointer transition-all border focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring ${
+                            className={`inline-flex items-center gap-1 min-h-6 px-2.5 py-1 text-caption font-bold rounded-md cursor-pointer transition-all border focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring ${
                               hasInconsistency
                                 ? 'bg-state-warning-solid hover:bg-state-warning-solid/90 text-state-warning-on-solid border-state-warning-border shadow-xs'
                                 : 'bg-elevated hover:bg-muted text-fg-secondary border-border-default'
@@ -451,12 +451,12 @@ export const SuperAdminUsersPage: React.FC = () => {
 
                           {/* Impersonate Button */}
                           {isSelf ? (
-                            <span className="text-[10px] text-surface-400 dark:text-surface-600 font-mono">Self</span>
+                            <span className="text-caption text-surface-400 dark:text-surface-600 font-mono">Self</span>
                           ) : isImpEligible ? (
                             <button
                               onClick={() => startImpersonating(user.id, user.email)}
                               disabled={impingUid === user.id}
-                              className="inline-flex items-center gap-1.5 min-h-6 px-3 py-1 bg-elevated border border-border-default hover:bg-state-success/15 dark:hover:bg-state-success-bg hover:text-state-success hover:border-state-success-border text-[11px] font-semibold text-fg-secondary rounded-lg cursor-pointer transition-all disabled:opacity-40 shadow-xs focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
+                              className="inline-flex items-center gap-1.5 min-h-6 px-3 py-1 bg-elevated border border-border-default hover:bg-state-success/15 dark:hover:bg-state-success-bg hover:text-state-success hover:border-state-success-border text-micro font-semibold text-fg-secondary rounded-lg cursor-pointer transition-all disabled:opacity-40 shadow-xs focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
                               title={`Impersonate user ${user.email}`}
                               aria-label={impingUid === user.id ? `Loading... impersonate ${user.email}` : `Impersonate user ${user.email}`}
                             >
@@ -464,7 +464,7 @@ export const SuperAdminUsersPage: React.FC = () => {
                               <span>{impingUid === user.id ? 'Loading...' : 'Impersonate'}</span>
                             </button>
                           ) : (
-                            <span className="text-[10px] text-surface-400 dark:text-surface-600" title="SuperAdmins can impersonate Tenant Admins cleanly">
+                            <span className="text-caption text-surface-400 dark:text-surface-600" title="SuperAdmins can impersonate Tenant Admins cleanly">
                               Restricted
                             </span>
                           )}

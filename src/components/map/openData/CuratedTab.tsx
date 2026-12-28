@@ -94,7 +94,7 @@ export const CuratedTab: React.FC<CuratedTabProps> = ({
                 </button>
               </h3>
             </div>
-            <span className="shrink-0 text-[10px] font-mono px-2 py-0.5 rounded bg-surface-800 text-surface-400 border border-surface-700">
+            <span className="shrink-0 text-caption font-mono px-2 py-0.5 rounded bg-surface-800 text-surface-400 border border-surface-700">
               {item.geometryType.toUpperCase()}
             </span>
           </div>
@@ -107,12 +107,12 @@ export const CuratedTab: React.FC<CuratedTabProps> = ({
             {item.tags.slice(0, 3).map(tag => (
               <span
                 key={tag}
-                className="text-[10px] font-mono text-surface-400 bg-surface-900 px-1.5 py-0.5 rounded border border-surface-800"
+                className="text-caption font-mono text-surface-400 bg-surface-900 px-1.5 py-0.5 rounded border border-surface-800"
               >
                 #{tag}
               </span>
             ))}
-            <span className="text-[10px] font-mono text-surface-500 self-center">
+            <span className="text-caption font-mono text-surface-500 self-center">
               • {item.recordCountEstimate}
             </span>
           </div>
@@ -122,7 +122,7 @@ export const CuratedTab: React.FC<CuratedTabProps> = ({
         <div
           className="relative z-status pt-3 border-t border-surface-800/60 flex items-center justify-between gap-2"
         >
-          <span className="text-[10px] text-surface-500 truncate max-w-[150px]">
+          <span className="text-caption text-surface-500 truncate max-w-[150px]">
             {item.attribution.split('—')[0]}
           </span>
           <div className="flex items-center gap-1.5">

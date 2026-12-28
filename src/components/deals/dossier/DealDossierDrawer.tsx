@@ -309,7 +309,7 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
               <span className="text-primary-400 font-semibold">[{deal.parcelId}]</span>
               <span className="truncate">{deal.address || 'Cape Town Metro'}</span>
               {dossier && (
-                <span className="px-1.5 py-0.2 rounded bg-primary-500/10 text-primary-400 border border-primary-500/20 text-[10px]">
+                <span className="px-1.5 py-0.2 rounded bg-primary-500/10 text-primary-400 border border-primary-500/20 text-caption">
                   v{dossier.snapshotVersion} Snapshot
                 </span>
               )}
@@ -367,14 +367,14 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
             ) : (
               <AlertTriangle className="w-4 h-4 text-state-warning shrink-0" />
             )}
-            <span className="truncate text-[11px]">
+            <span className="truncate text-micro">
               {isAllVerified
                 ? 'All statutory due diligence items verified. Ready for Investment Committee submission.'
                 : `Advisory Notice: ${dueDiligenceList.length - verifiedCount} due diligence items pending verification.`}
             </span>
           </div>
 
-          <div className="font-mono text-[10px] font-bold shrink-0 bg-surface-900/60 px-2 py-0.5 rounded border border-surface-800">
+          <div className="font-mono text-caption font-bold shrink-0 bg-surface-900/60 px-2 py-0.5 rounded border border-surface-800">
             {verifiedCount}/{dueDiligenceList.length} Verified
           </div>
         </div>
@@ -399,7 +399,7 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
             <TabsTrigger variant="underline" value="evidence" className="gap-1.5">
               <span>Spatial Evidence</span>
               {spatialFindings.length > 0 && (
-                <span className="text-[10px] bg-surface-800 px-1.5 py-0.2 rounded-full text-surface-300">
+                <span className="text-caption bg-surface-800 px-1.5 py-0.2 rounded-full text-surface-300">
                   {spatialFindings.length}
                 </span>
               )}
@@ -408,7 +408,7 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
               <span>Due Diligence</span>
               {dueDiligenceList.length > 0 && (
                 <span className={cn(
-                  'text-[10px] px-1.5 py-0.2 rounded-full',
+                  'text-caption px-1.5 py-0.2 rounded-full',
                   isAllVerified ? 'bg-state-success/20 text-state-success' : 'bg-state-warning/20 text-state-warning'
                 )}>
                   {dueDiligenceList.length - verifiedCount} open
@@ -431,25 +431,25 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
               {/* Valuation & Yield Summary */}
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                 <div className="p-3 bg-surface-900/60 border border-surface-800 rounded-xl">
-                  <span className="text-[10px] text-surface-400 block uppercase font-mono">Valuation (ZAR)</span>
+                  <span className="text-caption text-surface-400 block uppercase font-mono">Valuation (ZAR)</span>
                   <span className="text-base font-bold text-state-success font-mono">
                     {formatZar(ratesData.valuationZar, DEAL_DOSSIER_ZAR_OPTIONS)}
                   </span>
                 </div>
                 <div className="p-3 bg-surface-900/60 border border-surface-800 rounded-xl">
-                  <span className="text-[10px] text-surface-400 block uppercase font-mono">Net Yield</span>
+                  <span className="text-caption text-surface-400 block uppercase font-mono">Net Yield</span>
                   <span className="text-base font-bold text-state-warning font-mono">
                     {deal.netAnnualYield ?? 8.5}%
                   </span>
                 </div>
                 <div className="p-3 bg-surface-900/60 border border-surface-800 rounded-xl">
-                  <span className="text-[10px] text-surface-400 block uppercase font-mono">Rates Factor</span>
+                  <span className="text-caption text-surface-400 block uppercase font-mono">Rates Factor</span>
                   <span className="text-base font-bold text-primary-400 font-mono">
                     {((ratesData.rateFactor || 0) * 100).toFixed(2)}%
                   </span>
                 </div>
                 <div className="p-3 bg-surface-900/60 border border-surface-800 rounded-xl">
-                  <span className="text-[10px] text-surface-400 block uppercase font-mono">Total Overhead</span>
+                  <span className="text-caption text-surface-400 block uppercase font-mono">Total Overhead</span>
                   <span className="text-base font-bold text-primary-400 font-mono">
                     {formatZar(ratesData.totalMonthlyOverhead, DEAL_DOSSIER_ZAR_OPTIONS)}/mo
                   </span>
@@ -460,7 +460,7 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
               <div className="p-4 bg-surface-900/70 border border-surface-800 rounded-xl space-y-3 font-mono text-xs">
                 <div className="flex items-center justify-between pb-2 border-b border-surface-800">
                   <span className="font-bold text-surface-200">Statutory CoCT Rates & Utilities</span>
-                  <span className="text-[10px] text-primary-400 bg-primary-500/10 border border-primary-500/20 px-2 py-0.5 rounded">
+                  <span className="text-caption text-primary-400 bg-primary-500/10 border border-primary-500/20 px-2 py-0.5 rounded">
                     {ratesData.fiscalYear} Schedule
                   </span>
                 </div>
@@ -501,7 +501,7 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
               </div>
 
               {/* Legal Formula Citation */}
-              <div className="p-3 bg-surface-900/40 border border-surface-800/80 rounded-xl flex items-start gap-2 text-[11px] text-surface-400">
+              <div className="p-3 bg-surface-900/40 border border-surface-800/80 rounded-xl flex items-start gap-2 text-micro text-surface-400">
                 <ShieldCheck className="w-4 h-4 text-primary-400 shrink-0 mt-0.5" />
                 <div>
                   <div className="font-semibold text-surface-300">Statutory Citation & Compliance</div>
@@ -529,7 +529,7 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
                   <AlertTriangle className="w-4 h-4 text-state-warning shrink-0 mt-0.5" aria-hidden="true" />
                   <div>
                     <div className="font-semibold">Unverified Zoning Envelope</div>
-                    <p className="text-[11px] mt-0.5">
+                    <p className="text-micro mt-0.5">
                       No frozen DMS 2015 zoning envelope is attached to this deal. Height, coverage, floor factor, and permissible uses are unavailable until verified against City of Cape Town zoning records.
                     </p>
                   </div>
@@ -538,23 +538,23 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
 
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                 <div className="p-3 bg-surface-900/60 border border-surface-800 rounded-xl">
-                  <span className="text-[10px] text-surface-400 block uppercase font-mono">Zoning Scheme</span>
+                  <span className="text-caption text-surface-400 block uppercase font-mono">Zoning Scheme</span>
                   <span className="text-base font-bold text-primary-400 font-mono">{zoningInfo.zoningCode}</span>
                 </div>
                 <div className="p-3 bg-surface-900/60 border border-surface-800 rounded-xl">
-                  <span className="text-[10px] text-surface-400 block uppercase font-mono">Floor Factor (FAR)</span>
+                  <span className="text-caption text-surface-400 block uppercase font-mono">Floor Factor (FAR)</span>
                   <span className="text-base font-bold text-surface-100 font-mono">
                     {zoningInfo.floorFactor != null ? zoningInfo.floorFactor : 'Unavailable'}
                   </span>
                 </div>
                 <div className="p-3 bg-surface-900/60 border border-surface-800 rounded-xl">
-                  <span className="text-[10px] text-surface-400 block uppercase font-mono">Max Height</span>
+                  <span className="text-caption text-surface-400 block uppercase font-mono">Max Height</span>
                   <span className="text-base font-bold text-surface-100 font-mono">
                     {zoningInfo.maxHeightMeters != null ? `${zoningInfo.maxHeightMeters}m` : 'Unavailable'}
                   </span>
                 </div>
                 <div className="p-3 bg-surface-900/60 border border-surface-800 rounded-xl">
-                  <span className="text-[10px] text-surface-400 block uppercase font-mono">Max Coverage</span>
+                  <span className="text-caption text-surface-400 block uppercase font-mono">Max Coverage</span>
                   <span className="text-base font-bold text-surface-100 font-mono">
                     {zoningInfo.maxCoveragePercent != null ? `${zoningInfo.maxCoveragePercent}%` : 'Unavailable'}
                   </span>
@@ -614,7 +614,7 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
                       <ConfidenceBadge tier={finding.tier} size="sm" source={finding.source} />
                     </div>
                     <p className="text-xs text-surface-400 font-sans leading-relaxed">{finding.details}</p>
-                    <div className="flex items-center gap-2 pt-1 font-mono text-[10px] text-surface-500">
+                    <div className="flex items-center gap-2 pt-1 font-mono text-caption text-surface-500">
                       <span>Source: {finding.source}</span>
                     </div>
                   </div>
@@ -691,10 +691,10 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
                             </span>
                           </div>
                           {item.notes && (
-                            <p className="text-[11px] text-surface-400 leading-normal">{item.notes}</p>
+                            <p className="text-micro text-surface-400 leading-normal">{item.notes}</p>
                           )}
                           {item.verifiedAt && (
-                            <div className="text-[10px] font-mono text-state-success/80 mt-1">
+                            <div className="text-caption font-mono text-state-success/80 mt-1">
                               Verified {item.verifiedAt.slice(0, 10)}
                             </div>
                           )}

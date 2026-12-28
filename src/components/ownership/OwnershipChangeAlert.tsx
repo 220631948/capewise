@@ -54,7 +54,7 @@ export const OwnershipChangeAlert: React.FC<Props> = ({ event, className }) => {
           <span className="text-xs font-bold text-primary-800 uppercase tracking-wider">
             Ownership change detected
           </span>
-          <p className="text-[10px] text-primary-600/80 mb-2">
+          <p className="text-caption text-primary-600/80 mb-2">
             Ownership changes are detected using title deed transfer records.
           </p>
           

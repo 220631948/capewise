@@ -242,10 +242,10 @@ export const SuperAdminAuditDashboard = () => {
                   {/* Left block */}
                   <div className="flex flex-col gap-1.5 flex-1 min-w-0">
                      <div className="flex items-center gap-2">
-                       <span className={`text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-sm border ${log.action?.includes('delete') ? 'bg-state-error/10 border-state-error/20 text-state-error' : 'bg-primary-500/10 border-primary-500/20 text-primary-500'}`}>
+                       <span className={`text-caption font-bold uppercase tracking-wider px-2 py-0.5 rounded-sm border ${log.action?.includes('delete') ? 'bg-state-error/10 border-state-error/20 text-state-error' : 'bg-primary-500/10 border-primary-500/20 text-primary-500'}`}>
                           {log.action}
                        </span>
-                       <span className="text-[10px] text-surface-600 flex items-center gap-1 font-mono">
+                       <span className="text-caption text-surface-600 flex items-center gap-1 font-mono">
                           <Calendar className="w-3 h-3" />
                           {(toFirestoreDate(log.timestamp) ?? new Date()).toLocaleString()}
                        </span>
@@ -257,9 +257,9 @@ export const SuperAdminAuditDashboard = () => {
                   
                   {/* Right block / details */}
                   <div className="flex flex-col gap-1 shrink-0 w-full sm:w-1/3">
-                    <span className="text-[10px] uppercase font-mono text-surface-500">Target ID: {log.targetId || 'N/A'}</span>
+                    <span className="text-caption uppercase font-mono text-surface-500">Target ID: {log.targetId || 'N/A'}</span>
                     {log.justification && (
-                      <span className="text-[10px] font-mono text-state-warning bg-state-warning-bg border border-state-warning-border px-2 py-1 rounded truncate">
+                      <span className="text-caption font-mono text-state-warning bg-state-warning-bg border border-state-warning-border px-2 py-1 rounded truncate">
                         Note: {log.justification}
                       </span>
                     )}

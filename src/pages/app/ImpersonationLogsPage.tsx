@@ -131,7 +131,7 @@ export const ImpersonationLogsPage: React.FC = () => {
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs tabular-nums text-fg-secondary">
             <caption className="sr-only">Impersonation audit log with reference, admin, target user, action mode and time.</caption>
-            <thead className="bg-elevated/40 text-[10px] font-mono text-surface-500 uppercase tracking-wider border-b border-border-default">
+            <thead className="bg-elevated/40 text-caption font-mono text-surface-500 uppercase tracking-wider border-b border-border-default">
               <tr>
                 <th scope="col" className="py-3 px-4">Log Reference ID</th>
                 <th scope="col" className="py-3 px-4">Authorized Admin</th>
@@ -156,7 +156,7 @@ export const ImpersonationLogsPage: React.FC = () => {
               ) : (
                 filteredLogs.map(log => (
                   <tr key={log.id} className="hover:bg-muted/10 transition-colors">
-                    <td className="py-4 px-4 font-mono text-[11px] text-surface-400 dark:text-surface-500">
+                    <td className="py-4 px-4 font-mono text-micro text-surface-400 dark:text-surface-500">
                       {log.id}
                     </td>
                     <td className="py-4 px-4">
@@ -164,7 +164,7 @@ export const ImpersonationLogsPage: React.FC = () => {
                         <span className="font-semibold text-fg-primary">
                           {log.extra?.adminEmail || 'GCP Admin Claim'}
                         </span>
-                        <span className="text-[10px] text-surface-400 dark:text-surface-500 font-mono mt-0.5 truncate max-w-[150px]">
+                        <span className="text-caption text-surface-400 dark:text-surface-500 font-mono mt-0.5 truncate max-w-[150px]">
                           UID: {log.adminUid}
                         </span>
                       </div>
@@ -174,7 +174,7 @@ export const ImpersonationLogsPage: React.FC = () => {
                         <span className="font-semibold text-fg-primary">
                           {log.extra?.targetEmail || 'Client Analyst'}
                         </span>
-                        <span className="text-[10px] text-surface-400 dark:text-surface-500 font-mono mt-0.5 truncate max-w-[150px]">
+                        <span className="text-caption text-surface-400 dark:text-surface-500 font-mono mt-0.5 truncate max-w-[150px]">
                           UID: {log.targetUid}
                         </span>
                       </div>
@@ -188,7 +188,7 @@ export const ImpersonationLogsPage: React.FC = () => {
                         {log.extra?.mode?.toUpperCase() || 'IMPERSONATE'}
                       </span>
                     </td>
-                    <td className="py-4 px-4 text-right text-[11px] font-mono text-surface-400 dark:text-surface-500">
+                    <td className="py-4 px-4 text-right text-micro font-mono text-surface-400 dark:text-surface-500">
                       {log.timestamp ? new Date(log.timestamp).toLocaleString() : 'N/A'}
                     </td>
                   </tr>

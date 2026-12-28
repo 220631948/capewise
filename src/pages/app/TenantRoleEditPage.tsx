@@ -262,7 +262,7 @@ export const TenantRoleEditPage: React.FC = () => {
                       <p className={cn("text-sm font-bold", selectedPerms.includes(perm.id) ? "text-primary-900" : "text-surface-900")}>
                         {perm.name}
                       </p>
-                      <p className="text-[11px] text-surface-500 leading-tight mt-0.5">
+                      <p className="text-micro text-surface-500 leading-tight mt-0.5">
                         {perm.description}
                       </p>
                     </div>

@@ -478,7 +478,7 @@ const AddDealDialogInner: React.FC<
         <form onSubmit={(e) => handleSubmit(e, false)} className="space-y-3.5 mt-2">
           {/* Project Name */}
           <div>
-            <label htmlFor="modal-deal-projectName" className="text-[11px] font-semibold text-surface-300 block mb-1">
+            <label htmlFor="modal-deal-projectName" className="text-micro font-semibold text-surface-300 block mb-1">
               Acquisition / Project Name *
             </label>
             <Input
@@ -494,7 +494,7 @@ const AddDealDialogInner: React.FC<
           {/* Parcel ID & Address Row */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
-              <label htmlFor="modal-deal-parcelId" className="text-[11px] font-semibold text-surface-300 block mb-1">
+              <label htmlFor="modal-deal-parcelId" className="text-micro font-semibold text-surface-300 block mb-1">
                 Parcel ID / Erf Number *
               </label>
               <div className="relative">
@@ -511,7 +511,7 @@ const AddDealDialogInner: React.FC<
             </div>
 
             <div>
-              <label htmlFor="modal-deal-address" className="text-[11px] font-semibold text-surface-300 block mb-1">
+              <label htmlFor="modal-deal-address" className="text-micro font-semibold text-surface-300 block mb-1">
                 Street Address / Suburb
               </label>
               <Input
@@ -526,7 +526,7 @@ const AddDealDialogInner: React.FC<
 
           {/* Structured DMS 2015 Zoning Row */}
           <div>
-            <label htmlFor="modal-deal-zoningCode" className="text-[11px] font-semibold text-surface-300 block mb-1">
+            <label htmlFor="modal-deal-zoningCode" className="text-micro font-semibold text-surface-300 block mb-1">
               DMS 2015 Zoning Scheme
             </label>
             <select
@@ -550,7 +550,7 @@ const AddDealDialogInner: React.FC<
           {/* Stage & Priority Row */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
-              <label htmlFor="modal-deal-stage" className="text-[11px] font-semibold text-surface-300 block mb-1">
+              <label htmlFor="modal-deal-stage" className="text-micro font-semibold text-surface-300 block mb-1">
                 Initial Pipeline Stage
               </label>
               <div className="relative">
@@ -571,7 +571,7 @@ const AddDealDialogInner: React.FC<
             </div>
 
             <div>
-              <label htmlFor="modal-deal-priority" className="text-[11px] font-semibold text-surface-300 block mb-1">
+              <label htmlFor="modal-deal-priority" className="text-micro font-semibold text-surface-300 block mb-1">
                 Deal Priority
               </label>
               <select
@@ -590,7 +590,7 @@ const AddDealDialogInner: React.FC<
           {/* Valuation & Target Date Row */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
-              <label htmlFor="modal-deal-value" className="text-[11px] font-semibold text-surface-300 block mb-1">
+              <label htmlFor="modal-deal-value" className="text-micro font-semibold text-surface-300 block mb-1">
                 Estimated Valuation (ZAR)
               </label>
               <div className="relative">
@@ -607,7 +607,7 @@ const AddDealDialogInner: React.FC<
             </div>
 
             <div>
-              <label htmlFor="modal-deal-targetDate" className="text-[11px] font-semibold text-surface-300 block mb-1">
+              <label htmlFor="modal-deal-targetDate" className="text-micro font-semibold text-surface-300 block mb-1">
                 Target Close Date
               </label>
               <div className="relative">
@@ -627,22 +627,22 @@ const AddDealDialogInner: React.FC<
           {parseFloat(value) > 0 && (
             <div className="p-3 rounded-xl bg-muted border border-border-default space-y-1.5 text-xs font-mono">
               <div className="flex items-center justify-between text-fg-secondary">
-                <span className="text-[11px]">CoCT Valuation (ZAR):</span>
+                <span className="text-micro">CoCT Valuation (ZAR):</span>
                 <span className="font-bold text-fg-primary">R {(parseFloat(value) || 0).toLocaleString()}</span>
               </div>
-              <div className="flex items-center justify-between text-fg-secondary text-[11px]">
+              <div className="flex items-center justify-between text-fg-secondary text-micro">
                 <span>Zoning Tariff Scheme:</span>
                 <span className={cn("px-1.5 py-0.5 rounded font-semibold", liveUnderwriting.isCommercial ? "bg-zoning-commercial/10 text-zoning-commercial border border-zoning-commercial/20" : "bg-zoning-residential/10 text-zoning-residential border border-zoning-residential/20")}>
                   {liveUnderwriting.isCommercial ? "Commercial / Business" : "Residential SR/GR"} ({((liveUnderwriting.rateFactor || 0) * 100).toFixed(2)}%)
                 </span>
               </div>
               {liveUnderwriting.rebateDeduction > 0 && (
-                <div className="flex items-center justify-between text-state-success text-[11px]">
+                <div className="flex items-center justify-between text-state-success text-micro">
                   <span>Statutory Rebate Deduction:</span>
                   <span>- R {liveUnderwriting.rebateDeduction.toLocaleString()}</span>
                 </div>
               )}
-              <div className="flex items-center justify-between text-[11px] text-fg-secondary">
+              <div className="flex items-center justify-between text-micro text-fg-secondary">
                 <span>Fixed Services (Refuse + Water + Elec):</span>
                 <span>R {(liveUnderwriting.refuseCharge + liveUnderwriting.waterCharge + (liveUnderwriting.electricityCharge || 0)).toLocaleString()} / mo</span>
               </div>
@@ -662,15 +662,15 @@ const AddDealDialogInner: React.FC<
             >
               <div className="flex items-center gap-2">
                 <FileCheck className="w-4 h-4 text-primary-500" />
-                <span className="font-bold font-display text-[11px] text-fg-primary">
+                <span className="font-bold font-display text-micro text-fg-primary">
                   Captured Underwriting & Spatial Evidence
                 </span>
-                <span className="text-[10px] font-mono px-1.5 py-0.2 rounded bg-primary-500/10 text-primary-600 dark:text-primary-400 border border-primary-500/20">
+                <span className="text-caption font-mono px-1.5 py-0.2 rounded bg-primary-500/10 text-primary-600 dark:text-primary-400 border border-primary-500/20">
                   v1.0 Frozen Snapshot
                 </span>
               </div>
               <div className="flex items-center gap-1.5 text-surface-500">
-                <span className="text-[10px]">
+                <span className="text-caption">
                   {isEvidenceExpanded ? 'Collapse' : 'Preview Evidence'}
                 </span>
                 {isEvidenceExpanded ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
@@ -679,7 +679,7 @@ const AddDealDialogInner: React.FC<
 
             {isEvidenceExpanded && (
               <div className="p-3 pt-0 border-t border-border-default space-y-2 mt-2">
-                <div className="grid grid-cols-2 gap-2 text-[10px] font-mono text-fg-secondary">
+                <div className="grid grid-cols-2 gap-2 text-caption font-mono text-fg-secondary">
                   <div>
                     <span className="text-surface-400 dark:text-surface-500 block">Cadastral Area Extent:</span>
                     <span className="font-semibold text-fg-primary">
@@ -703,12 +703,12 @@ const AddDealDialogInner: React.FC<
 
                 {initialData?.spatialFindings && initialData.spatialFindings.length > 0 && (
                   <div>
-                    <span className="text-[10px] font-semibold text-fg-secondary block mb-1">
+                    <span className="text-caption font-semibold text-fg-secondary block mb-1">
                       Active Spatial Findings ({initialData.spatialFindings.length}):
                     </span>
                     <div className="space-y-1">
                       {initialData.spatialFindings.map((finding) => (
-                        <div key={finding.id} className="p-1.5 rounded bg-muted/50 border border-border-default text-[10px] flex items-start justify-between gap-1.5">
+                        <div key={finding.id} className="p-1.5 rounded bg-muted/50 border border-border-default text-caption flex items-start justify-between gap-1.5">
                           <div>
                             <span className="font-semibold text-fg-primary">{finding.title}</span>
                             <p className="text-fg-secondary text-caption line-clamp-1">{finding.details}</p>
@@ -720,7 +720,7 @@ const AddDealDialogInner: React.FC<
                   </div>
                 )}
 
-                <div className="p-2 rounded bg-state-warning/10 border border-state-warning/20 text-[10px] text-state-warning flex items-start gap-1.5">
+                <div className="p-2 rounded bg-state-warning/10 border border-state-warning/20 text-caption text-state-warning flex items-start gap-1.5">
                   <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5 text-state-warning" />
                   <span>
                     Saving this deal will freeze these spatial findings, statutory rates, and due-diligence items into an audit-proof investment dossier on the CRM board.
@@ -732,7 +732,7 @@ const AddDealDialogInner: React.FC<
 
           {/* Notes & Zoning Context */}
           <div>
-            <label htmlFor="modal-deal-notes" className="text-[11px] font-semibold text-surface-300 block mb-1">
+            <label htmlFor="modal-deal-notes" className="text-micro font-semibold text-surface-300 block mb-1">
               Zoning, Due Diligence & Investment Notes
             </label>
             <Textarea
@@ -745,7 +745,7 @@ const AddDealDialogInner: React.FC<
           </div>
 
           {/* Statutory Compliance Footer Banner */}
-          <div className="flex items-center gap-2 p-2 rounded-lg bg-surface-900/60 border border-surface-800 text-[10px] text-surface-400">
+          <div className="flex items-center gap-2 p-2 rounded-lg bg-surface-900/60 border border-surface-800 text-caption text-surface-400">
             <ShieldCheck className="w-3.5 h-3.5 text-primary-400 shrink-0" />
             <span>Automated GV2025 rates overhead and yield are computed strictly via City of Cape Town sliding-tier formulas.</span>
           </div>

@@ -181,7 +181,7 @@ export const EnvironmentTab: React.FC<DrawerTabComponentProps> = ({
                   <h5 className="text-sm font-semibold text-fg-primary">
                     500m Catchment Buffer
                   </h5>
-                  <span className="text-[10px] font-bold uppercase tracking-wider bg-primary-100 dark:bg-primary-950 text-primary-700 dark:text-primary-300 px-2 py-0.5 rounded-full border border-primary-200/50 dark:border-primary-800/50">
+                  <span className="text-caption font-bold uppercase tracking-wider bg-primary-100 dark:bg-primary-950 text-primary-700 dark:text-primary-300 px-2 py-0.5 rounded-full border border-primary-200/50 dark:border-primary-800/50">
                     ~6 min walk
                   </span>
                 </div>
@@ -233,11 +233,11 @@ export const EnvironmentTab: React.FC<DrawerTabComponentProps> = ({
           {showBuffer && (
             <div className="pt-2 border-t border-border-default/80 space-y-2.5">
               <div className="flex items-center justify-between px-1">
-                <span className="text-[10px] font-bold text-surface-500 uppercase tracking-wider font-mono">
+                <span className="text-caption font-bold text-surface-500 uppercase tracking-wider font-mono">
                   Catchment Intelligence
                 </span>
                 {isAnalyzingBuffer && (
-                  <div className="flex items-center gap-1.5 text-[10px] text-primary-500 font-mono">
+                  <div className="flex items-center gap-1.5 text-caption text-primary-500 font-mono">
                     <Activity className="h-3 w-3 animate-spin" />
                     <span>Scanning vector layers…</span>
                   </div>
@@ -249,7 +249,7 @@ export const EnvironmentTab: React.FC<DrawerTabComponentProps> = ({
                   <p className="text-xs font-medium text-fg-secondary">
                     No intersecting features detected in active layers.
                   </p>
-                  <p className="text-[11px] text-fg-secondary">
+                  <p className="text-micro text-fg-secondary">
                     Tip: Enable Infrastructure (Clinics, Schools) or Transport overlays in the left panel to detect specific amenities.
                   </p>
                 </div>

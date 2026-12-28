@@ -147,22 +147,22 @@ export const CustomFeedTab: React.FC<CustomFeedTabProps> = ({
               Feed Validated: {validatedCustomPayload.recordCount} Features Ingested
             </h4>
           </div>
-          <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-surface-900 text-surface-300 border border-surface-700">
+          <span className="text-caption font-mono px-2 py-0.5 rounded bg-surface-900 text-surface-300 border border-surface-700">
             EPSG:4326 WGS84
           </span>
         </div>
 
-        <div className="grid grid-cols-3 gap-2 text-[11px] bg-surface-900/60 p-2.5 rounded-lg border border-surface-800 font-mono">
+        <div className="grid grid-cols-3 gap-2 text-micro bg-surface-900/60 p-2.5 rounded-lg border border-surface-800 font-mono">
           <div>
-            <span className="text-surface-500 block text-[10px]">Feature Count</span>
+            <span className="text-surface-500 block text-caption">Feature Count</span>
             <span className="text-surface-200 font-bold">{validatedCustomPayload.recordCount}</span>
           </div>
           <div>
-            <span className="text-surface-500 block text-[10px]">Provenance</span>
+            <span className="text-surface-500 block text-caption">Provenance</span>
             <span className="text-primary-400 font-bold">LIVE EXTERNAL</span>
           </div>
           <div>
-            <span className="text-surface-500 block text-[10px]">Null-Island Rejection</span>
+            <span className="text-surface-500 block text-caption">Null-Island Rejection</span>
             <span className="text-state-success font-bold">PASSED (0 errors)</span>
           </div>
         </div>

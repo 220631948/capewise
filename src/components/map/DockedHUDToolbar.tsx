@@ -313,7 +313,7 @@ export const DockedHUDToolbar: React.FC<DockedHUDToolbarProps> = ({
       {/* Selected Count Badge & Clear */}
       {selectedCount > 0 && (
         <div className="flex shrink-0 items-center gap-1 pl-1 pr-1.5 bg-primary-950/80 border border-primary-500/40 rounded-lg text-primary-300 text-xs font-bold">
-          <span className="px-1.5 py-0.5 rounded bg-primary-500/20 text-[11px]">{selectedCount}</span>
+          <span className="px-1.5 py-0.5 rounded bg-primary-500/20 text-micro">{selectedCount}</span>
           {onClearSelection && (
             <button
               type="button"

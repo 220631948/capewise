@@ -113,16 +113,16 @@ export const AuditTrail = () => {
                 <div className="flex items-center justify-between mb-1.5">
                    <div className="flex items-center gap-2">
                      <span className="text-xs font-bold text-white uppercase tracking-wider">{log.action?.replace(/_/g, ' ')}</span>
-                     <span className="text-[10px] px-1.5 py-0.5 rounded-sm bg-surface-800 border border-surface-700 font-mono text-surface-400 flex items-center gap-1">
+                     <span className="text-caption px-1.5 py-0.5 rounded-sm bg-surface-800 border border-surface-700 font-mono text-surface-400 flex items-center gap-1">
                         <Clock className="w-3 h-3" />
                         {(toFirestoreDate(log.timestamp) ?? new Date()).toLocaleString()}
                      </span>
                    </div>
-                   <span className="text-[10px] uppercase font-mono text-primary-400/80 font-bold bg-primary-950/30 px-2 py-0.5 rounded">
+                   <span className="text-caption uppercase font-mono text-primary-400/80 font-bold bg-primary-950/30 px-2 py-0.5 rounded">
                      {log.actorEmail} ({log.actorRole})
                    </span>
                 </div>
-                <div className="text-[11px] text-surface-400 flex items-center gap-2">
+                <div className="text-micro text-surface-400 flex items-center gap-2">
                   <FileText className="w-3.5 h-3.5 text-surface-500 shrink-0" />
                   <span className="truncate">Target ID: {log.targetId} {log.justification ? ` | Justification: ${log.justification}` : ''}</span>
                 </div>

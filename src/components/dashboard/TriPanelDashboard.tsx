@@ -367,12 +367,12 @@ export const TriPanelDashboard: React.FC<TriPanelDashboardProps> = ({
             <TrendingUp className="w-4 h-4 text-primary-500" aria-hidden="true" /> Workspace Health & Activity
           </h2>
           {partialFailureNotices.length > 0 ? (
-            <span className="text-[11px] font-medium text-state-warning flex items-center gap-1">
+            <span className="text-micro font-medium text-state-warning flex items-center gap-1">
               <AlertTriangle className="w-3.5 h-3.5" aria-hidden="true" />
               {partialFailureNotices.join(', ')} temporarily unavailable
             </span>
           ) : (
-            <span className="text-[11px] font-mono text-state-success font-semibold flex items-center gap-1">
+            <span className="text-micro font-mono text-state-success font-semibold flex items-center gap-1">
               <span className="w-2 h-2 rounded-full bg-state-success" aria-hidden="true"></span> Live workspace data
             </span>
           )}
@@ -385,9 +385,9 @@ export const TriPanelDashboard: React.FC<TriPanelDashboardProps> = ({
                 {KPI_ICONS[kpi.id]}
               </div>
               <div className="min-w-0">
-                <span className="text-[11px] font-medium text-surface-600 block">{kpi.title}</span>
+                <span className="text-micro font-medium text-surface-600 block">{kpi.title}</span>
                 <span className="text-lg font-bold text-surface-900 tabular-nums">{kpi.value}</span>
-                <span className="text-[10px] text-surface-600 block truncate">{kpi.subtitle}</span>
+                <span className="text-caption text-surface-600 block truncate">{kpi.subtitle}</span>
               </div>
             </Card>
           ))}
@@ -422,7 +422,7 @@ export const TriPanelDashboard: React.FC<TriPanelDashboardProps> = ({
                 <div className="space-y-1">
                   <div className="flex items-center gap-2 flex-wrap">
                     <span
-                      className={`text-[10px] font-bold px-2 py-0.5 rounded border ${
+                      className={`text-caption font-bold px-2 py-0.5 rounded border ${
                         item.urgency === 'HIGH'
                           ? 'bg-state-error-bg text-state-error border-state-error-border'
                           : 'bg-state-warning-bg text-state-warning border-state-warning-border'
@@ -495,7 +495,7 @@ export const TriPanelDashboard: React.FC<TriPanelDashboardProps> = ({
                 <p className="text-xs font-semibold uppercase tracking-wider text-surface-600">
                   Workspace setup checklist
                 </p>
-                <span className="text-[11px] font-mono text-surface-600 tabular-nums">
+                <span className="text-micro font-mono text-surface-600 tabular-nums">
                   {completedStepsCount}/3 complete
                 </span>
               </div>
@@ -529,14 +529,14 @@ export const TriPanelDashboard: React.FC<TriPanelDashboardProps> = ({
                       <button
                         type="button"
                         onClick={onCreateProject}
-                        className="min-h-6 text-[11px] font-semibold text-primary-600 hover:text-primary-700 shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring rounded px-1.5 py-1"
+                        className="min-h-6 text-micro font-semibold text-primary-600 hover:text-primary-700 shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring rounded px-1.5 py-1"
                       >
                         {step.actionLabel}
                       </button>
                     ) : (
                       <Link
                         to={step.to}
-                        className="text-[11px] font-semibold text-primary-600 hover:text-primary-700 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring rounded px-1.5 py-1"
+                        className="text-micro font-semibold text-primary-600 hover:text-primary-700 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring rounded px-1.5 py-1"
                       >
                         {step.actionLabel}
                       </Link>
@@ -584,15 +584,15 @@ export const TriPanelDashboard: React.FC<TriPanelDashboardProps> = ({
                 >
                   <div>
                     <div className="flex items-center justify-between gap-2 mb-2">
-                      <span className="text-[10px] uppercase font-bold tracking-wider text-surface-600 bg-surface-100 px-2 py-0.5 rounded border border-surface-200">
+                      <span className="text-caption uppercase font-bold tracking-wider text-surface-600 bg-surface-100 px-2 py-0.5 rounded border border-surface-200">
                         {proj.privacy}
                       </span>
                       {hasSources ? (
-                        <span className="text-[11px] font-medium text-state-success flex items-center gap-1">
+                        <span className="text-micro font-medium text-state-success flex items-center gap-1">
                           <ShieldCheck className="w-3.5 h-3.5" aria-hidden="true" /> {proj.sourceRefs.length} Verified
                         </span>
                       ) : (
-                        <span className="text-[11px] font-medium text-state-warning flex items-center gap-1">
+                        <span className="text-micro font-medium text-state-warning flex items-center gap-1">
                           <AlertTriangle className="w-3.5 h-3.5" aria-hidden="true" /> No Sources
                         </span>
                       )}
@@ -604,11 +604,11 @@ export const TriPanelDashboard: React.FC<TriPanelDashboardProps> = ({
                     </p>
                   </div>
 
-                  <div className="pt-3 border-t border-surface-200 flex items-center justify-between text-[11px] text-surface-600">
+                  <div className="pt-3 border-t border-surface-200 flex items-center justify-between text-micro text-surface-600">
                     <span className="flex items-center gap-1">
                       <Sparkles className="w-3.5 h-3.5 text-primary-500" aria-hidden="true" /> Evidence & Findings
                     </span>
-                    <span className="flex items-center gap-1 font-mono text-[10px]">
+                    <span className="flex items-center gap-1 font-mono text-caption">
                       <Clock className="w-3 h-3" aria-hidden="true" /> Recent
                     </span>
                   </div>

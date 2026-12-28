@@ -129,11 +129,11 @@ export const SolarPotentialPanel: React.FC<SolarPotentialPanelProps> = ({ center
        <Card className="p-4 bg-surface-50 border border-surface-200 shadow-none">
           <div className="flex items-center gap-2 text-surface-500 mb-2">
             <Sun className="h-4 w-4" />
-            <h4 className="text-[11px] font-bold uppercase tracking-wider text-fg-primary">Solar Potential</h4>
+            <h4 className="text-micro font-bold uppercase tracking-wider text-fg-primary">Solar Potential</h4>
             <span className="text-caption uppercase font-bold text-surface-500 bg-surface-200/60 px-1.5 py-0.5 rounded border border-surface-200">{solarBadgeLabel('unavailable')}</span>
           </div>
           <p className="text-xs text-fg-secondary">{unavailable}</p>
-          <p className="mt-1 text-[10px] text-surface-500">Source: Google Solar API via server proxy. No heuristic values shown.</p>
+          <p className="mt-1 text-caption text-surface-500">Source: Google Solar API via server proxy. No heuristic values shown.</p>
        </Card>
      );
   }
@@ -153,14 +153,14 @@ export const SolarPotentialPanel: React.FC<SolarPotentialPanelProps> = ({ center
       <Card className="p-4 bg-surface-50 border border-surface-200 shadow-none">
         <div className="flex items-center gap-2 text-surface-500 mb-2">
           <Sun className="h-4 w-4" />
-          <h4 className="text-[11px] font-bold uppercase tracking-wider text-fg-primary">Solar Potential</h4>
+          <h4 className="text-micro font-bold uppercase tracking-wider text-fg-primary">Solar Potential</h4>
           <span className="text-caption uppercase font-bold text-surface-500 bg-surface-200/60 px-1.5 py-0.5 rounded border border-surface-200">{solarBadgeLabel('no-coverage')}</span>
         </div>
         <p className="text-xs text-fg-secondary">
           No modelled solar potential is available for this location. CapeWise does not estimate panel counts or annual
           yield without solar-provider data.
         </p>
-        <p className="mt-1 text-[10px] text-surface-500">Source: Google Solar API via server proxy.</p>
+        <p className="mt-1 text-caption text-surface-500">Source: Google Solar API via server proxy.</p>
       </Card>
     );
   }
@@ -175,7 +175,7 @@ export const SolarPotentialPanel: React.FC<SolarPotentialPanelProps> = ({ center
       <div className="flex items-center justify-between mb-3">
          <div className="flex items-center gap-2 text-state-warning">
            <Sun className="h-4 w-4 text-state-warning" />
-           <h4 className="text-[11px] font-bold uppercase tracking-wider text-fg-primary">Solar Potential</h4>
+           <h4 className="text-micro font-bold uppercase tracking-wider text-fg-primary">Solar Potential</h4>
          </div>
           <span className="text-caption uppercase font-bold text-state-warning bg-state-warning/10 px-1.5 py-0.5 rounded border border-state-warning/20">
             {solarBadgeLabel('available')}
@@ -195,7 +195,7 @@ export const SolarPotentialPanel: React.FC<SolarPotentialPanelProps> = ({ center
          </div>
       </div>
       
-      <p className="text-[10px] text-fg-secondary leading-relaxed text-center px-2">
+      <p className="text-caption text-fg-secondary leading-relaxed text-center px-2">
         Based on ~{panelsCount} viable solar panels on clear roof space ({Math.round(roofArea)} m²).
         {' '}Heuristic conversion: 400 W/panel, 1500 kWh/m²·yr. Not authoritative engineering.
       </p>

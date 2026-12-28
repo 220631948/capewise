@@ -4,8 +4,9 @@ PURPOSE: Canonical Tailwind v4 token contract - surface range, valid shades, sem
   colors, map layer ordering, and archived theme files (AGENTS.md §7 detail layer).
 CANONICAL-FOR: src/index.css, src/**/*.tsx, src/components/ui/**, src/components/map/**,
   src/pages/app/**
-LAST-VERIFIED: 2026-12-27
+LAST-VERIFIED: 2026-12-28
 CHANGE NOTES:
+  - 2026-12-28: codified 11px text-micro GIS dense-data intermediate token, semantic scrim/on-dark overlay tokens, and strict default-mode gating for arbitrary pixel text and authenticated white/black opacity overlays.
   - 2026-12-27: documented unlocked variable font weight axes (Inter 100 900, JetBrains Mono 400 800) and 10px text-caption compact typography floor.
   - 2026-10-02: promoted from .claude/rules/design-tokens.md during instruction-system refactor; fact corrections applied
 -->
@@ -21,10 +22,13 @@ CHANGE NOTES:
   axes in `src/index.css`: `Inter` (`100 900`), `Space Grotesk` (`300 700`), and `JetBrains Mono`
   (`400 800`) so bold monospace readouts never trigger browser faux-bolding.
 - Prefer semantic `@theme` typography utilities (`text-display-xl/lg/md`, `text-h1/h2/h3`,
-  `text-body`, `text-small`, `text-meta`, `text-caption`).
+  `text-body`, `text-small`, `text-meta`, `text-micro`, `text-caption`).
+- `text-micro` (`0.6875rem` / `11px`, line-height `1.4`) is the intermediate GIS dense-data step
+  between `text-meta` (`12px`) and `text-caption` (`10px`). Reserve `text-micro` for high-density
+  GIS tables and controls; marketing and prose views should use `text-meta` or `text-small`.
 - `text-caption` (`0.625rem` / `10px`) is the minimum compact floor for dense GIS badges,
-  keyboard hints, and metadata captions. Sub-10px arbitrary `text-[...px]` utilities are forbidden
-  in non-exempt source files and enforced by `npm run ui:tokens`.
+  keyboard hints, and metadata captions. All arbitrary `text-[...px]` utilities are forbidden
+  in non-exempt source files and fail closed under `npm run ui:tokens`.
 
 ## Canonical primary
 
@@ -33,8 +37,13 @@ CHANGE NOTES:
 
 ## Surfaces
 
-Use `surface-50` through `surface-900` for surfaces and borders. They flip automatically in
-dark mode. Never use `white`, `black`, `slate-*`, or `zinc-*`.
+Use `surface-50` through `surface-900` (or semantic `bg-canvas`/`bg-elevated`/`bg-muted` and
+`border-border-default`) for surfaces and borders. They flip automatically in dark mode. Never use
+`white`, `black`, `slate-*`, or `zinc-*` (including opacity-qualified `bg-white/*`, `border-white/*`,
+`bg-black/*`, `border-black/*` in authenticated app files). For photo scrims and on-dark container
+overlays/borders, use the semantic scrim and on-dark tokens (`bg-scrim-soft`/`medium`/`strong`,
+`bg-overlay-dark-subtle`/`medium`, `bg-overlay-on-dark`, `border-border-on-dark-subtle`/
+`border-border-on-dark`/`border-border-on-dark-strong`).
 
 `surface-950` is defined in `src/index.css` but is **not sanctioned for surface use** - it is
 outside the documented 50–900 range. Do not reach for it.

@@ -209,7 +209,7 @@ export const GoogleNearbyPlaces: React.FC<GoogleNearbyPlacesProps> = ({ location
         <button
           type="button"
           onClick={handleRetry}
-          className="mt-2 min-h-6 px-3 py-1.5 rounded-full text-[11px] font-semibold bg-elevated text-fg-primary border border-border-default hover:border-primary-500/40 focus-ring inline-flex items-center gap-1.5 transition-colors"
+          className="mt-2 min-h-6 px-3 py-1.5 rounded-full text-micro font-semibold bg-elevated text-fg-primary border border-border-default hover:border-primary-500/40 focus-ring inline-flex items-center gap-1.5 transition-colors"
         >
           <RefreshCw className="h-3 w-3" />
           Try again
@@ -236,7 +236,7 @@ export const GoogleNearbyPlaces: React.FC<GoogleNearbyPlacesProps> = ({ location
         <button 
           onClick={() => setSelectedCategory(null)}
           className={cn(
-            "min-h-6 px-2.5 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider transition-[color,background-color,border-color,opacity,transform] border",
+            "min-h-6 px-2.5 py-1 rounded-full text-caption font-bold uppercase tracking-wider transition-[color,background-color,border-color,opacity,transform] border",
             !selectedCategory ? "bg-primary-500 text-white border-primary-500 shadow-md scale-105" : "bg-elevated text-surface-500 border-border-default hover:border-surface-300"
           )}
         >
@@ -247,7 +247,7 @@ export const GoogleNearbyPlaces: React.FC<GoogleNearbyPlacesProps> = ({ location
             key={key}
             onClick={() => setSelectedCategory(key)}
             className={cn(
-               "min-h-6 px-2.5 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider transition-[color,background-color,border-color,opacity,transform] border flex items-center gap-1.5",
+               "min-h-6 px-2.5 py-1 rounded-full text-caption font-bold uppercase tracking-wider transition-[color,background-color,border-color,opacity,transform] border flex items-center gap-1.5",
                selectedCategory === key ? "bg-primary-500 text-white border-primary-500 shadow-md scale-105" : "bg-elevated text-surface-500 border-border-default hover:border-surface-300"
             )}
           >
@@ -267,13 +267,13 @@ export const GoogleNearbyPlaces: React.FC<GoogleNearbyPlacesProps> = ({ location
                <div className="flex items-center justify-between gap-2">
                  <p className="text-xs font-bold text-fg-primary truncate tracking-tight">{place.displayName?.text}</p>
                  {place.rating && (
-                   <div className="flex items-center gap-0.5 text-state-warning font-bold text-[10px] shrink-0 bg-state-warning-bg px-1.5 py-0.5 rounded">
+                   <div className="flex items-center gap-0.5 text-state-warning font-bold text-caption shrink-0 bg-state-warning-bg px-1.5 py-0.5 rounded">
                      <Star className="w-2.5 h-2.5 fill-current" />
                      {place.rating.toFixed(1)}
                    </div>
                  )}
                </div>
-               <p className="text-[10px] text-surface-500 truncate mt-0.5">{place.formattedAddress}</p>
+               <p className="text-caption text-surface-500 truncate mt-0.5">{place.formattedAddress}</p>
                <div className="flex items-center gap-2 mt-1.5">
                   <span className="text-caption font-extrabold uppercase text-primary-400 tracking-tighter">
                     {place.primaryType?.replace('_', ' ')}
@@ -289,7 +289,7 @@ export const GoogleNearbyPlaces: React.FC<GoogleNearbyPlacesProps> = ({ location
         ))}
 
         {filteredPlaces.length > 15 && (
-           <p className="text-[10px] text-surface-400 text-center font-medium py-2">
+           <p className="text-caption text-surface-400 text-center font-medium py-2">
              + {filteredPlaces.length - 15} more amenities nearby
            </p>
         )}
@@ -297,7 +297,7 @@ export const GoogleNearbyPlaces: React.FC<GoogleNearbyPlacesProps> = ({ location
 
       <div className="bg-primary-500/10 p-4 rounded-xl border border-primary-500/20 flex items-start gap-3">
          <Info className="h-4 w-4 text-primary-400 shrink-0 mt-0.5" />
-         <p className="text-[10px] leading-relaxed text-primary-300 italic">
+         <p className="text-caption leading-relaxed text-primary-300 italic">
            Amenities are enriched via Google Places (New). Ratings match local crowd-sourced data as of today. 
            Proximity metrics can influence property yield and lifestyle indices.
          </p>

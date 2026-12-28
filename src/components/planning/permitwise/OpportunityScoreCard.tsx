@@ -191,7 +191,7 @@ export const OpportunityScoreCard: React.FC<OpportunityScoreCardProps> = ({ parc
         <div className="flex items-start justify-between">
           <div>
             <div className="flex items-center gap-2">
-              <span className="text-[10px] font-bold uppercase tracking-wider text-primary-600 dark:text-primary-400 flex items-center gap-1.5">
+              <span className="text-caption font-bold uppercase tracking-wider text-primary-600 dark:text-primary-400 flex items-center gap-1.5">
                 <Sparkles className="w-3.5 h-3.5" />
                 Development Opportunity Score
               </span>
@@ -205,7 +205,7 @@ export const OpportunityScoreCard: React.FC<OpportunityScoreCardProps> = ({ parc
             <p className="text-xs text-fg-secondary mt-0.5">
               Site Extent: {evaluation.siteAreaSqm.toLocaleString()} m² • CoCT DMS 2015 Schedule
             </p>
-            <p className="text-[10px] text-state-warning/90 dark:text-state-warning/90 mt-1 flex items-center gap-1">
+            <p className="text-caption text-state-warning/90 dark:text-state-warning/90 mt-1 flex items-center gap-1">
               <Info className="w-3 h-3 shrink-0" />
               Caller/user scenario evaluation; not certified by City of Cape Town.
             </p>
@@ -221,7 +221,7 @@ export const OpportunityScoreCard: React.FC<OpportunityScoreCardProps> = ({ parc
               </span>
             </div>
             <span
-              className={`inline-flex items-center px-2 py-0.5 mt-1 rounded-md text-[10px] font-bold border ${theme.badgeBg}`}
+              className={`inline-flex items-center px-2 py-0.5 mt-1 rounded-md text-caption font-bold border ${theme.badgeBg}`}
             >
               {theme.label}
             </span>
@@ -244,11 +244,11 @@ export const OpportunityScoreCard: React.FC<OpportunityScoreCardProps> = ({ parc
             <ShieldAlert className="w-4 h-4 shrink-0" />
             <span>Potential constraint reported — score capped at 25</span>
           </div>
-          <p className="text-[11px] text-fg-secondary leading-relaxed">
+          <p className="text-micro text-fg-secondary leading-relaxed">
             This scenario includes a possible constraint. Verify its applicability with the
             responsible authority before relying on the score.
           </p>
-          <ul className="space-y-1 mt-1 text-[11px] text-state-error font-medium">
+          <ul className="space-y-1 mt-1 text-micro text-state-error font-medium">
             {evaluation.reportedPotentialBlockers.map((blocker, idx) => (
               <li key={idx} className="flex items-start gap-1.5">
                 <span className="text-state-error font-bold">•</span>
@@ -266,56 +266,56 @@ export const OpportunityScoreCard: React.FC<OpportunityScoreCardProps> = ({ parc
             <Layers className="w-3.5 h-3.5 text-primary-500" />
             Scenario Building Envelope & Bulk Headroom
           </span>
-          <span className="text-[10px] font-semibold text-fg-secondary">
+          <span className="text-caption font-semibold text-fg-secondary">
             DMS 2015 Table B
           </span>
         </div>
 
         <div className="grid grid-cols-2 gap-2.5">
           <div className="p-2.5 bg-muted/50 rounded-lg">
-            <span className="text-[10px] text-fg-secondary block font-medium">
+            <span className="text-caption text-fg-secondary block font-medium">
               Scenario Ground Coverage
             </span>
             <span className="text-sm font-bold text-fg-primary">
               {evaluation.envelope.maxCoverageAreaSqm.toLocaleString()} m²
             </span>
-            <span className="text-[10px] text-fg-secondary block mt-0.5">
+            <span className="text-caption text-fg-secondary block mt-0.5">
               {evaluation.envelope.maxCoveragePct}% of erf extent
             </span>
           </div>
 
           <div className="p-2.5 bg-muted/50 rounded-lg">
-            <span className="text-[10px] text-fg-secondary block font-medium">
+            <span className="text-caption text-fg-secondary block font-medium">
               Scenario Bulk (GFA)
             </span>
             <span className="text-sm font-bold text-fg-primary">
               {evaluation.envelope.maxPermissibleGfaSqm.toLocaleString()} m²
             </span>
-            <span className="text-[10px] text-fg-secondary block mt-0.5">
+            <span className="text-caption text-fg-secondary block mt-0.5">
               Floor Factor (FAR): {evaluation.envelope.floorFactor}
             </span>
           </div>
 
           <div className="p-2.5 bg-muted/50 rounded-lg">
-            <span className="text-[10px] text-fg-secondary block font-medium">
+            <span className="text-caption text-fg-secondary block font-medium">
               Height & Storeys
             </span>
             <span className="text-sm font-bold text-fg-primary">
               {evaluation.envelope.maxHeightM} m
             </span>
-            <span className="text-[10px] text-fg-secondary block mt-0.5">
+            <span className="text-caption text-fg-secondary block mt-0.5">
               About {evaluation.envelope.maxStoreys} estimated storeys
             </span>
           </div>
 
           <div className="p-2.5 bg-muted/50 rounded-lg border border-primary-500/20">
-            <span className="text-[10px] text-primary-600 dark:text-primary-400 block font-bold">
+            <span className="text-caption text-primary-600 dark:text-primary-400 block font-bold">
               Unutilized Zoning Headroom
             </span>
             <span className="text-sm font-extrabold text-primary-600 dark:text-primary-400">
               {evaluation.headroom.zoningHeadroomSqm.toLocaleString()} m²
             </span>
-            <span className="text-[10px] text-fg-secondary block mt-0.5">
+            <span className="text-caption text-fg-secondary block mt-0.5">
               {Math.round(evaluation.headroom.headroomRatio * 100)}% unbuilt capacity
             </span>
           </div>
@@ -329,14 +329,14 @@ export const OpportunityScoreCard: React.FC<OpportunityScoreCardProps> = ({ parc
             <Car className="w-3.5 h-3.5 text-primary-500" />
             Parking Overlay Relief (DMS 2015 Ch. 15)
           </span>
-          <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-primary-500/10 text-primary-600 dark:text-primary-400 border border-primary-500/20">
+          <span className="text-caption font-bold px-2 py-0.5 rounded-full bg-primary-500/10 text-primary-600 dark:text-primary-400 border border-primary-500/20">
             {evaluation.parking.parkingZone} Zone
           </span>
         </div>
 
         <div className="flex items-center justify-between p-2.5 bg-muted/50 rounded-lg text-xs">
           <div>
-            <span className="text-fg-secondary block text-[10px]">
+            <span className="text-fg-secondary block text-caption">
               Standard DMS Ratio
             </span>
             <span className="font-semibold text-fg-primary">
@@ -344,7 +344,7 @@ export const OpportunityScoreCard: React.FC<OpportunityScoreCardProps> = ({ parc
             </span>
           </div>
           <div className="text-right">
-            <span className="text-fg-secondary block text-[10px]">
+            <span className="text-fg-secondary block text-caption">
               Effective Requirement
             </span>
             <span className="font-bold text-primary-600 dark:text-primary-400 text-sm">
@@ -353,7 +353,7 @@ export const OpportunityScoreCard: React.FC<OpportunityScoreCardProps> = ({ parc
           </div>
         </div>
 
-        <p className="text-[11px] text-fg-secondary leading-normal">
+        <p className="text-micro text-fg-secondary leading-normal">
           {evaluation.parking.citation}
         </p>
       </div>
@@ -365,7 +365,7 @@ export const OpportunityScoreCard: React.FC<OpportunityScoreCardProps> = ({ parc
             <Activity className="w-3.5 h-3.5 text-primary-500" />
             5-Factor Scenario Evaluation
           </span>
-          <span className="text-[10px] font-medium text-fg-secondary">
+          <span className="text-caption font-medium text-fg-secondary">
             Total: {evaluation.rawCompositeScore} pts
           </span>
         </div>
@@ -379,7 +379,7 @@ export const OpportunityScoreCard: React.FC<OpportunityScoreCardProps> = ({ parc
               </span>
               <span className="font-bold text-fg-primary">
                 {evaluation.subScores.zoningHeadroom} / 100
-                <span className="text-surface-500 text-[10px] ml-1">
+                <span className="text-surface-500 text-caption ml-1">
                   (+{(evaluation.subScores.zoningHeadroom * 0.3).toFixed(1)} pts)
                 </span>
               </span>
@@ -400,7 +400,7 @@ export const OpportunityScoreCard: React.FC<OpportunityScoreCardProps> = ({ parc
               </span>
               <span className="font-bold text-fg-primary">
                 {evaluation.subScores.infrastructureCapacity} / 100
-                <span className="text-surface-500 text-[10px] ml-1">
+                <span className="text-surface-500 text-caption ml-1">
                   (+{(evaluation.subScores.infrastructureCapacity * 0.25).toFixed(1)} pts)
                 </span>
               </span>
@@ -421,7 +421,7 @@ export const OpportunityScoreCard: React.FC<OpportunityScoreCardProps> = ({ parc
               </span>
               <span className="font-bold text-fg-primary">
                 {evaluation.subScores.transitAccessibility} / 100
-                <span className="text-surface-500 text-[10px] ml-1">
+                <span className="text-surface-500 text-caption ml-1">
                   (+{(evaluation.subScores.transitAccessibility * 0.2).toFixed(1)} pts)
                 </span>
               </span>
@@ -442,7 +442,7 @@ export const OpportunityScoreCard: React.FC<OpportunityScoreCardProps> = ({ parc
               </span>
               <span className="font-bold text-fg-primary">
                 {evaluation.subScores.slopeBuildability} / 100
-                <span className="text-surface-500 text-[10px] ml-1">
+                <span className="text-surface-500 text-caption ml-1">
                   (+{(evaluation.subScores.slopeBuildability * 0.15).toFixed(1)} pts)
                 </span>
               </span>
@@ -463,7 +463,7 @@ export const OpportunityScoreCard: React.FC<OpportunityScoreCardProps> = ({ parc
               </span>
               <span className="font-bold text-fg-primary">
                 {evaluation.subScores.neighborhoodSynergy} / 100
-                <span className="text-surface-500 text-[10px] ml-1">
+                <span className="text-surface-500 text-caption ml-1">
                   (+{(evaluation.subScores.neighborhoodSynergy * 0.1).toFixed(1)} pts)
                 </span>
               </span>
@@ -565,7 +565,7 @@ export const OpportunityScoreCard: React.FC<OpportunityScoreCardProps> = ({ parc
 
             {/* Blocker simulation toggles */}
             <div className="pt-2 border-t border-border-default space-y-2">
-              <span className="text-[11px] font-bold text-fg-secondary block">
+              <span className="text-micro font-bold text-fg-secondary block">
                 Simulate potential constraints
               </span>
               <div className="grid grid-cols-2 gap-2 text-xs">
@@ -618,7 +618,7 @@ export const OpportunityScoreCard: React.FC<OpportunityScoreCardProps> = ({ parc
       {/* 7. Legal Disclaimer Banner */}
       <div className="p-3 bg-muted/60 rounded-xl border border-border-default flex items-start gap-2.5">
         <Info className="w-4 h-4 text-surface-400 mt-0.5 shrink-0" />
-        <p className="text-[11px] text-fg-secondary leading-normal">
+        <p className="text-micro text-fg-secondary leading-normal">
           Indicative scenarios use a DMS 2015 rule table and unverified inputs. Unspecified built
           area is assumed to be zero; other controls are scenario settings. Confirm applicable
           rules and parcel facts before relying on these estimates.

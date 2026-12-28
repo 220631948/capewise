@@ -585,20 +585,20 @@ export const InsightsTab: React.FC = () => {
                   <CardContent className="space-y-3">
                     <div className="grid grid-cols-2 gap-3">
                       <div className="p-3 bg-surface-50 rounded-lg border border-surface-200 text-center">
-                        <div className="text-[10px] text-surface-500 uppercase tracking-wider font-bold">Annual Yield</div>
+                        <div className="text-caption text-surface-500 uppercase tracking-wider font-bold">Annual Yield</div>
                         <div className="text-lg font-bold text-surface-900 font-mono">
                           {Math.round(coctCausal.totalPvYieldKwh).toLocaleString()} kWh/yr
                         </div>
                       </div>
                       <div className="p-3 bg-surface-50 rounded-lg border border-surface-200 text-center">
-                        <div className="text-[10px] text-surface-500 uppercase tracking-wider font-bold">Simple Payback</div>
+                        <div className="text-caption text-surface-500 uppercase tracking-wider font-bold">Simple Payback</div>
                         <div className="text-lg font-bold text-surface-900 font-mono">
                           {formatPayback(assessmentResult.coctFinancing.baseMetrics.simplePaybackYears)}
                         </div>
                       </div>
                     </div>
                     <div className="p-3 bg-surface-50 rounded-lg border border-surface-200 space-y-1.5">
-                      <div className="text-[10px] text-surface-500 uppercase tracking-wider font-bold mb-1">
+                      <div className="text-caption text-surface-500 uppercase tracking-wider font-bold mb-1">
                         Dispatch &amp; Lifecycle Summary
                       </div>
                       <div className="flex justify-between text-xs text-surface-600">
@@ -624,7 +624,7 @@ export const InsightsTab: React.FC = () => {
                         </span>
                       </div>
                     </div>
-                    <div className="mt-2 flex flex-wrap items-center gap-2 text-[10px]">
+                    <div className="mt-2 flex flex-wrap items-center gap-2 text-caption">
                       <ProvenanceBadge status="ESTIMATED" citation="Modelled dispatch & 20-year lifecycle financing" />
                       <ProvenanceBadge status="SOURCE-BACKED" citation={coctPlan?.sourceCitation || 'City of Cape Town tariff schedule'} />
                     </div>
@@ -649,20 +649,20 @@ export const InsightsTab: React.FC = () => {
                   <CardContent className="space-y-3">
                     <div className="grid grid-cols-2 gap-3">
                       <div className="p-3 bg-surface-50 rounded-lg border border-surface-200 text-center">
-                        <div className="text-[10px] text-surface-500 uppercase tracking-wider font-bold">Annual Yield</div>
+                        <div className="text-caption text-surface-500 uppercase tracking-wider font-bold">Annual Yield</div>
                         <div className="text-lg font-bold text-surface-900 font-mono">
                           {Math.round(eskomCausal.totalPvYieldKwh).toLocaleString()} kWh/yr
                         </div>
                       </div>
                       <div className="p-3 bg-surface-50 rounded-lg border border-surface-200 text-center">
-                        <div className="text-[10px] text-surface-500 uppercase tracking-wider font-bold">Simple Payback</div>
+                        <div className="text-caption text-surface-500 uppercase tracking-wider font-bold">Simple Payback</div>
                         <div className="text-lg font-bold text-surface-900 font-mono">
                           {formatPayback(assessmentResult.eskomFinancing.baseMetrics.simplePaybackYears)}
                         </div>
                       </div>
                     </div>
                     <div className="p-3 bg-surface-50 rounded-lg border border-surface-200 space-y-1.5">
-                      <div className="text-[10px] text-surface-500 uppercase tracking-wider font-bold mb-1">
+                      <div className="text-caption text-surface-500 uppercase tracking-wider font-bold mb-1">
                         Dispatch &amp; Lifecycle Summary
                       </div>
                       <div className="flex justify-between text-xs text-surface-600">
@@ -693,7 +693,7 @@ export const InsightsTab: React.FC = () => {
                         <span>Eskom tariff schedule applied independently without assuming municipal feed-in credit.</span>
                       </div>
                     </div>
-                    <div className="mt-2 flex flex-wrap items-center gap-2 text-[10px]">
+                    <div className="mt-2 flex flex-wrap items-center gap-2 text-caption">
                       <ProvenanceBadge status="ESTIMATED" citation="Modelled dispatch & 20-year lifecycle financing" />
                       <ProvenanceBadge status="SOURCE-BACKED" citation={eskomPlan?.sourceCitation || 'Eskom tariff schedule'} />
                     </div>
@@ -717,7 +717,7 @@ export const InsightsTab: React.FC = () => {
                         ? `${formatZar(coctCausal.totalSavingsZar)}/yr`
                         : `${formatZar(eskomCausal.totalSavingsZar)}/yr`}
                   </span>
-                  <span className="ml-auto text-[11px] italic text-surface-500">
+                  <span className="ml-auto text-micro italic text-surface-500">
                     Upper bound shown as secondary reference only
                   </span>
                 </div>

@@ -352,15 +352,15 @@ export const MapPresetSelector: React.FC<MapPresetSelectorProps> = ({
         )}
       >
             <div className="flex items-center justify-between border-b border-border-default/70 pb-2">
-              <span className="text-[10px] font-bold uppercase tracking-wider text-surface-500 flex items-center gap-1.5 font-mono">
+              <span className="text-caption font-bold uppercase tracking-wider text-surface-500 flex items-center gap-1.5 font-mono">
                 <Bookmark className="w-4 h-4 text-primary-500" /> Layer Presets Config
               </span>
-              <span className="text-[10px] text-surface-500 font-mono tabular-nums">Cmd+1 to Cmd+5</span>
+              <span className="text-caption text-surface-500 font-mono tabular-nums">Cmd+1 to Cmd+5</span>
             </div>
 
             {/* Standard System Presets */}
             <div className="flex flex-col gap-1 max-h-48 overflow-y-auto pr-1">
-              <span className="text-[10px] uppercase font-bold tracking-wider text-surface-500 font-mono mb-1">Standard Presets</span>
+              <span className="text-caption uppercase font-bold tracking-wider text-surface-500 font-mono mb-1">Standard Presets</span>
               {SYSTEM_PRESETS.map((preset, idx) => {
                 const isActive = isPresetMatching(preset);
                 return (
@@ -379,13 +379,13 @@ export const MapPresetSelector: React.FC<MapPresetSelectorProps> = ({
                     )}
                   >
                     <div className="flex flex-col min-w-0 pr-2">
-                      <span className="font-semibold truncate text-[11px] flex items-center gap-1.5">
-                        <span className="text-[10px] uppercase font-mono text-fg-secondary bg-muted/80 px-1.5 py-0.5 rounded shrink-0 tabular-nums font-bold">
+                      <span className="font-semibold truncate text-micro flex items-center gap-1.5">
+                        <span className="text-caption uppercase font-mono text-fg-secondary bg-muted/80 px-1.5 py-0.5 rounded shrink-0 tabular-nums font-bold">
                           {idx + 1}
                         </span>
                         <span>{preset.name}</span>
                       </span>
-                      <span className="text-[11px] text-surface-500 truncate mt-0.5">{preset.description}</span>
+                      <span className="text-micro text-surface-500 truncate mt-0.5">{preset.description}</span>
                     </div>
                     {isActive && <Check className="w-3.5 h-3.5 text-primary-500 shrink-0" />}
                   </button>
@@ -395,13 +395,13 @@ export const MapPresetSelector: React.FC<MapPresetSelectorProps> = ({
 
             {/* Custom User Presets */}
             <div className="flex flex-col gap-1 border-t border-border-default/70 pt-2 max-h-40 overflow-y-auto">
-              <span className="text-[10px] uppercase font-bold tracking-wider text-fynbos-gold font-mono mb-1">My Saved Layouts</span>
+              <span className="text-caption uppercase font-bold tracking-wider text-fynbos-gold font-mono mb-1">My Saved Layouts</span>
               {loading ? (
                 <div className="flex items-center justify-center p-3">
                   <Loader2 className="w-4 h-4 animate-spin text-primary-500" />
                 </div>
               ) : customPresets.length === 0 ? (
-                <div className="p-3 text-center text-[10px] text-surface-500 flex items-center justify-center gap-1">
+                <div className="p-3 text-center text-caption text-surface-500 flex items-center justify-center gap-1">
                   <Info className="w-3.5 h-3.5" /> No custom presets saved yet
                 </div>
               ) : (
@@ -423,8 +423,8 @@ export const MapPresetSelector: React.FC<MapPresetSelectorProps> = ({
                       )}
                     >
                       <div className="flex flex-col min-w-0">
-                        <span className="font-semibold truncate text-[11px]">{preset.name}</span>
-                        <span className="text-[11px] text-surface-500 truncate mt-0.5">{preset.description}</span>
+                        <span className="font-semibold truncate text-micro">{preset.name}</span>
+                        <span className="text-micro text-surface-500 truncate mt-0.5">{preset.description}</span>
                       </div>
                       {isActive && <Check className="w-3.5 h-3.5 text-state-warning shrink-0" />}
                     </button>

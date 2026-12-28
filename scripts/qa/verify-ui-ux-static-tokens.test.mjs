@@ -382,7 +382,7 @@ describe('verify-ui-ux-static-tokens.mjs strict token lockout gate', () => {
     });
   });
 
-  test('fails default mode on authenticated bg-surface-950 and border-white while allowing .public-editorial, test files, and opacity overlays', () => {
+  test('fails default mode on authenticated bg-surface-950, border-white, and white/black opacity overlays while allowing .public-editorial, test files, and semantic scrim/overlay tokens', () => {
     withTempWorkspace((tmpDir) => {
       const srcDir = path.join(tmpDir, 'src');
       fs.mkdirSync(path.join(srcDir, 'pages', 'app'), { recursive: true });
@@ -422,17 +422,29 @@ describe('verify-ui-ux-static-tokens.mjs strict token lockout gate', () => {
       assert.doesNotMatch(failRes.stdout, /NotFoundPage\.tsx/);
       assert.doesNotMatch(failRes.stdout, /RegexAssertion\.unit\.test\.ts/);
 
-      // Fix authenticated file and verify opacity-qualified white/black overlays stay warning-only in default mode
+      // Opacity-qualified white/black overlays must also fail in default mode for authenticated files
       fs.writeFileSync(
         path.join(srcDir, 'pages', 'app', 'AuthMap.tsx'),
         'export const AuthMap = () => <div className="bg-inverse border border-border-default"><span className="bg-black/40 border border-white/10">Overlay</span></div>;\n'
       );
 
+      const opacityFailRes = runGate(srcDir);
+      assert.notStrictEqual(opacityFailRes.status, 0, 'Expected default mode to fail on authenticated white/black opacity overlays');
+      assert.match(opacityFailRes.stdout, /✔ surface-950 outside \.public-editorial \(LPD-005\): 0/);
+      assert.match(opacityFailRes.stdout, /✔ white\/black surface or border utility: 0/);
+      assert.match(opacityFailRes.stdout, /✖ FAIL white\/black opacity overlay utility \(authenticated app\): 2/);
+
+      // Replacing raw opacity overlays with semantic scrim/on-dark tokens passes cleanly
+      fs.writeFileSync(
+        path.join(srcDir, 'pages', 'app', 'AuthMap.tsx'),
+        'export const AuthMap = () => <div className="bg-inverse border border-border-default"><span className="bg-scrim-soft hover:bg-scrim-strong bg-overlay-on-dark border border-border-on-dark">Overlay</span></div>;\n'
+      );
+
       const passRes = runGate(srcDir);
-      assert.strictEqual(passRes.status, 0, `Expected pass for .public-editorial, test files, and authenticated opacity overlays, got:\n${passRes.stdout}\n${passRes.stderr}`);
+      assert.strictEqual(passRes.status, 0, `Expected pass for .public-editorial, test files, and semantic overlay tokens, got:\n${passRes.stdout}\n${passRes.stderr}`);
       assert.match(passRes.stdout, /✔ surface-950 outside \.public-editorial \(LPD-005\): 0/);
       assert.match(passRes.stdout, /✔ white\/black surface or border utility: 0/);
-      assert.match(passRes.stdout, /⚠ LEDGER white\/black opacity overlay utility \(authenticated app\): 2/);
+      assert.match(passRes.stdout, /✔ white\/black opacity overlay utility \(authenticated app\): 0/);
     });
   });
 
@@ -501,7 +513,7 @@ describe('verify-ui-ux-static-tokens.mjs strict token lockout gate', () => {
     });
   });
 
-  test('fails on sub-10px arbitrary text utilities, tracks >=10px in ledger (failing under --strict), and respects token-exempt-file', () => {
+  test('fails default mode on sub-10px and >=10px arbitrary pixel text utilities, passes on semantic text-caption/text-micro/text-meta, and respects token-exempt-file', () => {
     withTempWorkspace((tmpDir) => {
       const srcDir = path.join(tmpDir, 'src');
       fs.mkdirSync(srcDir, { recursive: true });
@@ -529,9 +541,10 @@ describe('verify-ui-ux-static-tokens.mjs strict token lockout gate', () => {
       fs.writeFileSync(
         path.join(srcDir, 'MicroTextWidget.tsx'),
         [
-          'export const SemanticAndLedgerWidget = () => (',
+          'export const ArbitraryPixelTextWidget = () => (',
           '  <div>',
           '    <span className="text-caption">Caption</span>',
+          '    <span className="text-micro">Micro</span>',
           '    <span className="text-meta">Meta</span>',
           '    <span className="text-[10px] sm:text-[11px]">Legacy arbitrary</span>',
           '  </div>',
@@ -539,14 +552,32 @@ describe('verify-ui-ux-static-tokens.mjs strict token lockout gate', () => {
         ].join('\n')
       );
 
-      const ledgerPass = runGate(srcDir);
-      assert.strictEqual(ledgerPass.status, 0, `Expected >=10px arbitrary text to pass as ledger, got:\n${ledgerPass.stdout}\n${ledgerPass.stderr}`);
-      assert.match(ledgerPass.stdout, /Sub-10px arbitrary text utility .*:\s*0/);
-      assert.match(ledgerPass.stdout, /⚠ LEDGER Arbitrary pixel text utility >=10px .*:\s*2/);
+      const defaultFail = runGate(srcDir);
+      assert.notStrictEqual(defaultFail.status, 0, 'Expected default mode to fail on >=10px arbitrary pixel text utilities');
+      assert.match(defaultFail.stdout, /Sub-10px arbitrary text utility .*:\s*0/);
+      assert.match(defaultFail.stdout, /✖ FAIL Arbitrary pixel text utility >=10px .*:\s*2/);
 
-      const strictFail = runGate(srcDir, ['--strict']);
-      assert.notStrictEqual(strictFail.status, 0, 'Expected --strict to fail on >=10px arbitrary text ledger');
-      assert.match(strictFail.stdout, /✖ FAIL \(--strict\) Arbitrary pixel text utility >=10px .*:\s*2/);
+      fs.writeFileSync(
+        path.join(srcDir, 'MicroTextWidget.tsx'),
+        [
+          'export const SemanticTextWidget = () => (',
+          '  <div>',
+          '    <span className="text-caption">Caption</span>',
+          '    <span className="text-micro">Micro</span>',
+          '    <span className="text-meta">Meta</span>',
+          '    <span className="text-caption sm:text-micro">Responsive semantic</span>',
+          '  </div>',
+          ');',
+        ].join('\n')
+      );
+
+      const semanticPass = runGate(srcDir);
+      assert.strictEqual(semanticPass.status, 0, `Expected semantic text-caption/text-micro/text-meta to pass, got:\n${semanticPass.stdout}\n${semanticPass.stderr}`);
+      assert.match(semanticPass.stdout, /Sub-10px arbitrary text utility .*:\s*0/);
+      assert.match(semanticPass.stdout, /✔ Arbitrary pixel text utility >=10px .*:\s*0/);
+
+      const strictPass = runGate(srcDir, ['--strict']);
+      assert.strictEqual(strictPass.status, 0, `Expected --strict to pass on semantic text tokens, got:\n${strictPass.stdout}\n${strictPass.stderr}`);
     });
   });
 

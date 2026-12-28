@@ -292,7 +292,7 @@ export const MapToolsZone: React.FC<MapToolsZoneProps> = ({
               {isBufferPanelOpen ? "Hide Buffer" : "Buffer Tools"}
             </button>
             {parametricBuffer.bufferFeature && (
-              <span className="font-mono tabular-nums text-[11px] text-fg-secondary">
+              <span className="font-mono tabular-nums text-micro text-fg-secondary">
                 · {parametricBuffer.intersectingFlat.length} intersecting
               </span>
             )}
@@ -437,7 +437,7 @@ export const MapToolsZone: React.FC<MapToolsZoneProps> = ({
                   Similar Parcels Highlighted (
                   <span className="font-mono tabular-nums">{similarParcelsState.matches.length}</span> Matches)
                 </h4>
-                <p className="text-[10px] text-fg-secondary">
+                <p className="text-caption text-fg-secondary">
                   Anchor: ERF <span className="font-mono tabular-nums">{similarParcelsState.anchor.erfNo}</span> (
                   {similarParcelsState.anchor.suburb}) • Zoning:{" "}
                   {similarParcelsState.anchor.zoning}
@@ -472,11 +472,11 @@ export const MapToolsZone: React.FC<MapToolsZoneProps> = ({
                   <span className="font-mono tabular-nums font-bold text-xs text-fg-primary">
                     ERF {m.erfNo}
                   </span>
-                  <span className="text-[11px] bg-state-warning/20 text-state-warning dark:text-state-warning px-1.5 py-0.5 rounded font-bold font-mono tabular-nums">
+                  <span className="text-micro bg-state-warning/20 text-state-warning dark:text-state-warning px-1.5 py-0.5 rounded font-bold font-mono tabular-nums">
                     {m.similarityScore}%
                   </span>
                 </div>
-                <p className="text-[10px] text-fg-secondary mt-0.5 truncate">
+                <p className="text-caption text-fg-secondary mt-0.5 truncate">
                   Zoning: {m.zoning}
                 </p>
               </button>

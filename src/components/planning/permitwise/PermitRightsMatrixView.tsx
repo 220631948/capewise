@@ -288,43 +288,43 @@ export const PermitRightsMatrixView: React.FC<PermitRightsMatrixViewProps> = ({ 
     switch (status) {
       case 'PRIMARY_RIGHT':
         return (
-          <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded bg-state-success/10 text-state-success border border-state-success/25">
+          <span className="inline-flex items-center gap-1 text-caption font-bold px-2 py-0.5 rounded bg-state-success/10 text-state-success border border-state-success/25">
             <CheckCircle2 className="w-3 h-3" /> PRIMARY RIGHT
           </span>
         );
       case 'ADDITIONAL_USE':
         return (
-          <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded bg-state-info/10 text-state-info border border-state-info/25">
+          <span className="inline-flex items-center gap-1 text-caption font-bold px-2 py-0.5 rounded bg-state-info/10 text-state-info border border-state-info/25">
             <Sparkles className="w-3 h-3" /> ADDITIONAL USE (CONDITIONAL)
           </span>
         );
       case 'CONSENT_REQUIRED':
         return (
-          <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded bg-state-warning/10 text-state-warning border border-state-warning/25">
+          <span className="inline-flex items-center gap-1 text-caption font-bold px-2 py-0.5 rounded bg-state-warning/10 text-state-warning border border-state-warning/25">
             <AlertTriangle className="w-3 h-3" /> CONSENT USE REQUIRED
           </span>
         );
       case 'REZONING_REQUIRED':
         return (
-          <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded bg-state-error/10 text-state-error border border-state-error/25">
+          <span className="inline-flex items-center gap-1 text-caption font-bold px-2 py-0.5 rounded bg-state-error/10 text-state-error border border-state-error/25">
             <AlertTriangle className="w-3 h-3" /> REZONING REQUIRED
           </span>
         );
       case 'DEPARTURE_REQUIRED':
         return (
-          <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded bg-state-warning/10 text-state-warning border border-state-warning/25">
+          <span className="inline-flex items-center gap-1 text-caption font-bold px-2 py-0.5 rounded bg-state-warning/10 text-state-warning border border-state-warning/25">
             <AlertTriangle className="w-3 h-3" /> DEPARTURE REQUIRED
           </span>
         );
       case 'INSUFFICIENT_EVIDENCE':
         return (
-          <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded bg-surface-500/10 text-fg-secondary border border-surface-500/20">
+          <span className="inline-flex items-center gap-1 text-caption font-bold px-2 py-0.5 rounded bg-surface-500/10 text-fg-secondary border border-surface-500/20">
             <AlertTriangle className="w-3 h-3" /> INSUFFICIENT EVIDENCE
           </span>
         );
       case 'AMBIGUOUS':
         return (
-          <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded bg-state-warning/10 text-state-warning border border-state-warning/25">
+          <span className="inline-flex items-center gap-1 text-caption font-bold px-2 py-0.5 rounded bg-state-warning/10 text-state-warning border border-state-warning/25">
             <AlertTriangle className="w-3 h-3" /> SCALE AMBIGUOUS
           </span>
         );
@@ -343,7 +343,7 @@ export const PermitRightsMatrixView: React.FC<PermitRightsMatrixViewProps> = ({ 
               <span className="text-xs font-mono font-bold px-2 py-0.5 rounded bg-primary-500/10 text-primary-600 dark:text-primary-400 border border-primary-500/20">
                 {zoneRules.code}
               </span>
-              <span className="text-[10px] uppercase font-bold tracking-wider text-surface-500">
+              <span className="text-caption uppercase font-bold tracking-wider text-surface-500">
                 {zoneRules.category}
               </span>
             </div>
@@ -355,21 +355,21 @@ export const PermitRightsMatrixView: React.FC<PermitRightsMatrixViewProps> = ({ 
         </div>
 
         {/* Zoning Statutory Envelope Chips */}
-        <div className="grid grid-cols-3 gap-2 mt-3 pt-3 border-t border-border-default text-[11px]">
+        <div className="grid grid-cols-3 gap-2 mt-3 pt-3 border-t border-border-default text-micro">
           <div>
-            <span className="block text-surface-500 text-[10px]">Max Floor Factor</span>
+            <span className="block text-surface-500 text-caption">Max Floor Factor</span>
             <span className="font-semibold font-mono text-fg-primary">
               {zoneRules.maxFloorFactor ?? 1.0}
             </span>
           </div>
           <div>
-            <span className="block text-surface-500 text-[10px]">Max Coverage</span>
+            <span className="block text-surface-500 text-caption">Max Coverage</span>
             <span className="font-semibold font-mono text-fg-primary">
               {zoneRules.maxCoveragePct ? `${zoneRules.maxCoveragePct}%` : '50%'}
             </span>
           </div>
           <div>
-            <span className="block text-surface-500 text-[10px]">Max Height</span>
+            <span className="block text-surface-500 text-caption">Max Height</span>
             <span className="font-semibold font-mono text-fg-primary">
               {zoneRules.maxHeightM ? `${zoneRules.maxHeightM}m` : '10.0m'}
             </span>
@@ -400,7 +400,7 @@ export const PermitRightsMatrixView: React.FC<PermitRightsMatrixViewProps> = ({ 
               key={cat}
               type="button"
               onClick={() => setSelectedFilter(cat)}
-              className={`px-2.5 py-1 min-h-[32px] text-[11px] font-semibold rounded-full transition-colors cursor-pointer border ${
+              className={`px-2.5 py-1 min-h-[32px] text-micro font-semibold rounded-full transition-colors cursor-pointer border ${
                 selectedFilter === cat
                   ? 'bg-primary-500 text-white border-primary-500'
                   : 'bg-muted text-fg-secondary border-border-default hover:border-border-default'
@@ -430,7 +430,7 @@ export const PermitRightsMatrixView: React.FC<PermitRightsMatrixViewProps> = ({ 
             </span>
           </div>
           {isSlowHint && (
-            <span className="text-[10px] font-mono text-surface-500 shrink-0">Slow response hint</span>
+            <span className="text-caption font-mono text-surface-500 shrink-0">Slow response hint</span>
           )}
         </div>
       )}
@@ -453,7 +453,7 @@ export const PermitRightsMatrixView: React.FC<PermitRightsMatrixViewProps> = ({ 
                 size="sm"
                 variant="default"
                 onClick={() => navigate('/signin')}
-                className="text-[11px] h-7 px-3 bg-primary-500 hover:bg-primary-600 text-white shrink-0 cursor-pointer"
+                className="text-micro h-7 px-3 bg-primary-500 hover:bg-primary-600 text-white shrink-0 cursor-pointer"
               >
                 Sign In
               </Button>
@@ -461,14 +461,14 @@ export const PermitRightsMatrixView: React.FC<PermitRightsMatrixViewProps> = ({ 
               <button
                 type="button"
                 onClick={() => setRetryTrigger((prev) => prev + 1)}
-                className="flex items-center gap-1 min-h-6 text-[11px] font-bold text-primary-600 dark:text-primary-400 hover:underline shrink-0 cursor-pointer"
+                className="flex items-center gap-1 min-h-6 text-micro font-bold text-primary-600 dark:text-primary-400 hover:underline shrink-0 cursor-pointer"
               >
                 <RotateCcw className="w-3 h-3" /> Retry
               </button>
             )}
           </div>
           {isSlowHint && (
-            <span className="text-[10px] font-mono text-surface-500 shrink-0">Slow response hint</span>
+            <span className="text-caption font-mono text-surface-500 shrink-0">Slow response hint</span>
           )}
         </div>
       )}
@@ -491,7 +491,7 @@ export const PermitRightsMatrixView: React.FC<PermitRightsMatrixViewProps> = ({ 
                 size="sm"
                 variant="default"
                 onClick={() => navigate('/signin')}
-                className="text-[11px] h-7 px-3 bg-primary-500 hover:bg-primary-600 text-white shrink-0 cursor-pointer"
+                className="text-micro h-7 px-3 bg-primary-500 hover:bg-primary-600 text-white shrink-0 cursor-pointer"
               >
                 Sign In
               </Button>
@@ -499,7 +499,7 @@ export const PermitRightsMatrixView: React.FC<PermitRightsMatrixViewProps> = ({ 
               <button
                 type="button"
                 onClick={() => setRetryTrigger((prev) => prev + 1)}
-                className="flex items-center gap-1 min-h-6 text-[11px] font-bold text-primary-600 dark:text-primary-400 hover:underline shrink-0 cursor-pointer"
+                className="flex items-center gap-1 min-h-6 text-micro font-bold text-primary-600 dark:text-primary-400 hover:underline shrink-0 cursor-pointer"
               >
                 <RotateCcw className="w-3 h-3" /> Retry
               </button>
@@ -519,7 +519,7 @@ export const PermitRightsMatrixView: React.FC<PermitRightsMatrixViewProps> = ({ 
               </div>
               {getStatusBadge(evalResult.primaryVerdict)}
             </div>
-            <p className="text-[11px] text-surface-500">
+            <p className="text-micro text-surface-500">
               {evalResult.ambiguity?.details ||
                 'No statutory pathways identified. Proposed use or zoning is unassessed under the verified scheme.'}
             </p>
@@ -539,18 +539,18 @@ export const PermitRightsMatrixView: React.FC<PermitRightsMatrixViewProps> = ({ 
 
             {/* Ambiguity or Scale Details */}
             {evalResult.status === 'AMBIGUOUS' && evalResult.ambiguity && (
-              <div className="p-2.5 rounded-lg bg-state-warning/10 border border-state-warning/25 text-[11px] text-state-warning space-y-1.5">
+              <div className="p-2.5 rounded-lg bg-state-warning/10 border border-state-warning/25 text-micro text-state-warning space-y-1.5">
                 <p className="font-medium">{evalResult.ambiguity.details}</p>
                 {evalResult.ambiguity.conditionalBreakdown && evalResult.ambiguity.conditionalBreakdown.length > 0 && (
                   <div className="space-y-1 pt-1">
-                    <span className="text-[10px] font-bold uppercase tracking-wider text-surface-500">
+                    <span className="text-caption font-bold uppercase tracking-wider text-surface-500">
                       Scale Condition Breakdown
                     </span>
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
                       {evalResult.ambiguity.conditionalBreakdown.map((item, idx) => (
                         <div
                           key={idx}
-                          className="p-1.5 rounded bg-elevated border border-border-default text-[10px]"
+                          className="p-1.5 rounded bg-elevated border border-border-default text-caption"
                         >
                           <span className="font-bold text-fg-primary block">{item.condition}</span>
                           <span className="text-state-warning font-semibold">{item.verdict.replace(/_/g, ' ')}</span>
@@ -571,20 +571,20 @@ export const PermitRightsMatrixView: React.FC<PermitRightsMatrixViewProps> = ({ 
                     className="p-2.5 rounded-lg border border-border-default bg-elevated text-xs space-y-1.5"
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-[11px] font-bold text-fg-primary">
+                      <span className="text-micro font-bold text-fg-primary">
                         {pathway.basis === 'USE_SCALE_CEILING' ? 'Scale Ceiling Departure' : 'Statutory Entitlement Pathway'}
                       </span>
                       {getStatusBadge(pathway.verdict)}
                     </div>
                     {pathway.notes && (
-                      <p className="text-[11px] text-fg-secondary">{pathway.notes}</p>
+                      <p className="text-micro text-fg-secondary">{pathway.notes}</p>
                     )}
 
                     {/* Dual Citations Display */}
-                    <div className="pt-1.5 border-t border-border-default space-y-1 text-[11px]">
+                    <div className="pt-1.5 border-t border-border-default space-y-1 text-micro">
                       {pathway.applicationType && (
                         <div className="flex items-start gap-1.5">
-                          <span className="text-[10px] font-mono font-bold text-primary-600 dark:text-primary-400 bg-primary-500/10 px-1.5 py-0.5 rounded shrink-0">
+                          <span className="text-caption font-mono font-bold text-primary-600 dark:text-primary-400 bg-primary-500/10 px-1.5 py-0.5 rounded shrink-0">
                             MPBL Application
                           </span>
                           <span className="text-fg-secondary font-medium">
@@ -593,7 +593,7 @@ export const PermitRightsMatrixView: React.FC<PermitRightsMatrixViewProps> = ({ 
                         </div>
                       )}
                       <div className="flex items-start gap-1.5">
-                        <span className="text-[10px] font-mono font-bold text-state-info bg-state-info/10 px-1.5 py-0.5 rounded shrink-0">
+                        <span className="text-caption font-mono font-bold text-state-info bg-state-info/10 px-1.5 py-0.5 rounded shrink-0">
                           Scheme Right
                         </span>
                         <span className="text-fg-secondary font-medium">
@@ -609,7 +609,7 @@ export const PermitRightsMatrixView: React.FC<PermitRightsMatrixViewProps> = ({ 
             {/* Partial Failure Notice: when a formal application verdict lacks checklist */}
             {['CONSENT_REQUIRED', 'REZONING_REQUIRED', 'DEPARTURE_REQUIRED'].includes(evalResult.primaryVerdict) &&
               (!evalResult.checklist || evalResult.checklist.length === 0) && (
-                <div className="p-2 rounded bg-state-warning/10 border border-state-warning/25 text-[10px] text-state-warning font-medium">
+                <div className="p-2 rounded bg-state-warning/10 border border-state-warning/25 text-caption text-state-warning font-medium">
                   Advisory note: Submission checklist currently unavailable for this category; feasibility classification is retained.
                 </div>
               )}
@@ -633,7 +633,7 @@ export const PermitRightsMatrixView: React.FC<PermitRightsMatrixViewProps> = ({ 
                     {evalResult.checklist.map((item) => (
                       <div
                         key={item.id}
-                        className="text-[11px] py-1 border-b border-border-default last:border-b-0 space-y-0.5"
+                        className="text-micro py-1 border-b border-border-default last:border-b-0 space-y-0.5"
                       >
                         <div className="font-semibold text-fg-primary flex items-center justify-between gap-2">
                           <span>{item.label}</span>
@@ -641,7 +641,7 @@ export const PermitRightsMatrixView: React.FC<PermitRightsMatrixViewProps> = ({ 
                             <span className="text-caption font-mono text-state-error uppercase font-bold">Required</span>
                           )}
                         </div>
-                        <p className="text-[10px] text-surface-500">{item.description}</p>
+                        <p className="text-caption text-surface-500">{item.description}</p>
                         {item.citation && (
                           <span className="text-caption font-mono text-surface-400 block">
                             Citation: {item.citation.citation}
@@ -667,10 +667,10 @@ export const PermitRightsMatrixView: React.FC<PermitRightsMatrixViewProps> = ({ 
               </div>
               {getStatusBadge(intentMatch.regulatoryStatus)}
             </div>
-            <p className="text-[11px] text-fg-secondary">
+            <p className="text-micro text-fg-secondary">
               {intentMatch.explanation}
             </p>
-            <div className="text-[10px] font-mono text-surface-400 flex items-center gap-2">
+            <div className="text-caption font-mono text-surface-400 flex items-center gap-2">
               <span>By-law: {intentMatch.policyReference}</span>
               {intentMatch.applicationType && (
                 <span>• Application: {intentMatch.applicationType}</span>
@@ -691,7 +691,7 @@ export const PermitRightsMatrixView: React.FC<PermitRightsMatrixViewProps> = ({ 
               </div>
               {getStatusBadge(evalResult.primaryVerdict)}
             </div>
-            <p className="text-[11px] text-surface-500">
+            <p className="text-micro text-surface-500">
               {evalResult.ambiguity?.details ||
                 'No statutory pathways identified. Proposed use or zoning is unassessed under the verified scheme.'}
             </p>
@@ -711,18 +711,18 @@ export const PermitRightsMatrixView: React.FC<PermitRightsMatrixViewProps> = ({ 
 
             {/* Ambiguity or Scale Details */}
             {evalResult.status === 'AMBIGUOUS' && evalResult.ambiguity && (
-              <div className="p-2.5 rounded-lg bg-state-warning/10 border border-state-warning/25 text-[11px] text-state-warning space-y-1.5">
+              <div className="p-2.5 rounded-lg bg-state-warning/10 border border-state-warning/25 text-micro text-state-warning space-y-1.5">
                 <p className="font-medium">{evalResult.ambiguity.details}</p>
                 {evalResult.ambiguity.conditionalBreakdown && evalResult.ambiguity.conditionalBreakdown.length > 0 && (
                   <div className="space-y-1 pt-1">
-                    <span className="text-[10px] font-bold uppercase tracking-wider text-surface-500">
+                    <span className="text-caption font-bold uppercase tracking-wider text-surface-500">
                       Scale Condition Breakdown
                     </span>
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
                       {evalResult.ambiguity.conditionalBreakdown.map((item, idx) => (
                         <div
                           key={idx}
-                          className="p-1.5 rounded bg-elevated border border-border-default text-[10px]"
+                          className="p-1.5 rounded bg-elevated border border-border-default text-caption"
                         >
                           <span className="font-bold text-fg-primary block">{item.condition}</span>
                           <span className="text-state-warning font-semibold">{item.verdict.replace(/_/g, ' ')}</span>
@@ -743,20 +743,20 @@ export const PermitRightsMatrixView: React.FC<PermitRightsMatrixViewProps> = ({ 
                     className="p-2.5 rounded-lg border border-border-default bg-elevated text-xs space-y-1.5"
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-[11px] font-bold text-fg-primary">
+                      <span className="text-micro font-bold text-fg-primary">
                         {pathway.basis === 'USE_SCALE_CEILING' ? 'Scale Ceiling Departure' : 'Statutory Entitlement Pathway'}
                       </span>
                       {getStatusBadge(pathway.verdict)}
                     </div>
                     {pathway.notes && (
-                      <p className="text-[11px] text-fg-secondary">{pathway.notes}</p>
+                      <p className="text-micro text-fg-secondary">{pathway.notes}</p>
                     )}
 
                     {/* Dual Citations Display */}
-                    <div className="pt-1.5 border-t border-border-default space-y-1 text-[11px]">
+                    <div className="pt-1.5 border-t border-border-default space-y-1 text-micro">
                       {pathway.applicationType && (
                         <div className="flex items-start gap-1.5">
-                          <span className="text-[10px] font-mono font-bold text-primary-600 dark:text-primary-400 bg-primary-500/10 px-1.5 py-0.5 rounded shrink-0">
+                          <span className="text-caption font-mono font-bold text-primary-600 dark:text-primary-400 bg-primary-500/10 px-1.5 py-0.5 rounded shrink-0">
                             MPBL Application
                           </span>
                           <span className="text-fg-secondary font-medium">
@@ -765,7 +765,7 @@ export const PermitRightsMatrixView: React.FC<PermitRightsMatrixViewProps> = ({ 
                         </div>
                       )}
                       <div className="flex items-start gap-1.5">
-                        <span className="text-[10px] font-mono font-bold text-state-info bg-state-info/10 px-1.5 py-0.5 rounded shrink-0">
+                        <span className="text-caption font-mono font-bold text-state-info bg-state-info/10 px-1.5 py-0.5 rounded shrink-0">
                           Scheme Right
                         </span>
                         <span className="text-fg-secondary font-medium">
@@ -781,7 +781,7 @@ export const PermitRightsMatrixView: React.FC<PermitRightsMatrixViewProps> = ({ 
             {/* Partial Failure Notice: when a formal application verdict lacks checklist */}
             {['CONSENT_REQUIRED', 'REZONING_REQUIRED', 'DEPARTURE_REQUIRED'].includes(evalResult.primaryVerdict) &&
               (!evalResult.checklist || evalResult.checklist.length === 0) && (
-                <div className="p-2 rounded bg-state-warning/10 border border-state-warning/25 text-[10px] text-state-warning font-medium">
+                <div className="p-2 rounded bg-state-warning/10 border border-state-warning/25 text-caption text-state-warning font-medium">
                   Advisory note: Submission checklist currently unavailable for this category; feasibility classification is retained.
                 </div>
               )}
@@ -805,7 +805,7 @@ export const PermitRightsMatrixView: React.FC<PermitRightsMatrixViewProps> = ({ 
                     {evalResult.checklist.map((item) => (
                       <div
                         key={item.id}
-                        className="text-[11px] py-1 border-b border-border-default last:border-b-0 space-y-0.5"
+                        className="text-micro py-1 border-b border-border-default last:border-b-0 space-y-0.5"
                       >
                         <div className="font-semibold text-fg-primary flex items-center justify-between gap-2">
                           <span>{item.label}</span>
@@ -813,7 +813,7 @@ export const PermitRightsMatrixView: React.FC<PermitRightsMatrixViewProps> = ({ 
                             <span className="text-caption font-mono text-state-error uppercase font-bold">Required</span>
                           )}
                         </div>
-                        <p className="text-[10px] text-surface-500">{item.description}</p>
+                        <p className="text-caption text-surface-500">{item.description}</p>
                         {item.citation && (
                           <span className="text-caption font-mono text-surface-400 block">
                             Citation: {item.citation.citation}
@@ -839,10 +839,10 @@ export const PermitRightsMatrixView: React.FC<PermitRightsMatrixViewProps> = ({ 
               </div>
               {getStatusBadge(intentMatch.regulatoryStatus)}
             </div>
-            <p className="text-[11px] text-fg-secondary">
+            <p className="text-micro text-fg-secondary">
               {intentMatch.explanation}
             </p>
-            <div className="text-[10px] font-mono text-surface-400 flex items-center gap-2">
+            <div className="text-caption font-mono text-surface-400 flex items-center gap-2">
               <span>By-law: {intentMatch.policyReference}</span>
               {intentMatch.applicationType && (
                 <span>• Application: {intentMatch.applicationType}</span>
@@ -863,7 +863,7 @@ export const PermitRightsMatrixView: React.FC<PermitRightsMatrixViewProps> = ({ 
               </div>
               {getStatusBadge(evalResult.primaryVerdict)}
             </div>
-            <p className="text-[11px] text-surface-500">
+            <p className="text-micro text-surface-500">
               {evalResult.ambiguity?.details ||
                 'No statutory pathways identified. Proposed use or zoning is unassessed under the verified scheme.'}
             </p>
@@ -883,18 +883,18 @@ export const PermitRightsMatrixView: React.FC<PermitRightsMatrixViewProps> = ({ 
 
             {/* Ambiguity or Scale Details */}
             {evalResult.status === 'AMBIGUOUS' && evalResult.ambiguity && (
-              <div className="p-2.5 rounded-lg bg-state-warning/10 border border-state-warning/25 text-[11px] text-state-warning space-y-1.5">
+              <div className="p-2.5 rounded-lg bg-state-warning/10 border border-state-warning/25 text-micro text-state-warning space-y-1.5">
                 <p className="font-medium">{evalResult.ambiguity.details}</p>
                 {evalResult.ambiguity.conditionalBreakdown && evalResult.ambiguity.conditionalBreakdown.length > 0 && (
                   <div className="space-y-1 pt-1">
-                    <span className="text-[10px] font-bold uppercase tracking-wider text-surface-500">
+                    <span className="text-caption font-bold uppercase tracking-wider text-surface-500">
                       Scale Condition Breakdown
                     </span>
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
                       {evalResult.ambiguity.conditionalBreakdown.map((item, idx) => (
                         <div
                           key={idx}
-                          className="p-1.5 rounded bg-elevated border border-border-default text-[10px]"
+                          className="p-1.5 rounded bg-elevated border border-border-default text-caption"
                         >
                           <span className="font-bold text-fg-primary block">{item.condition}</span>
                           <span className="text-state-warning font-semibold">{item.verdict.replace(/_/g, ' ')}</span>
@@ -915,20 +915,20 @@ export const PermitRightsMatrixView: React.FC<PermitRightsMatrixViewProps> = ({ 
                     className="p-2.5 rounded-lg border border-border-default bg-elevated text-xs space-y-1.5"
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-[11px] font-bold text-fg-primary">
+                      <span className="text-micro font-bold text-fg-primary">
                         {pathway.basis === 'USE_SCALE_CEILING' ? 'Scale Ceiling Departure' : 'Statutory Entitlement Pathway'}
                       </span>
                       {getStatusBadge(pathway.verdict)}
                     </div>
                     {pathway.notes && (
-                      <p className="text-[11px] text-fg-secondary">{pathway.notes}</p>
+                      <p className="text-micro text-fg-secondary">{pathway.notes}</p>
                     )}
 
                     {/* Dual Citations Display */}
-                    <div className="pt-1.5 border-t border-border-default space-y-1 text-[11px]">
+                    <div className="pt-1.5 border-t border-border-default space-y-1 text-micro">
                       {pathway.applicationType && (
                         <div className="flex items-start gap-1.5">
-                          <span className="text-[10px] font-mono font-bold text-primary-600 dark:text-primary-400 bg-primary-500/10 px-1.5 py-0.5 rounded shrink-0">
+                          <span className="text-caption font-mono font-bold text-primary-600 dark:text-primary-400 bg-primary-500/10 px-1.5 py-0.5 rounded shrink-0">
                             MPBL Application
                           </span>
                           <span className="text-fg-secondary font-medium">
@@ -937,7 +937,7 @@ export const PermitRightsMatrixView: React.FC<PermitRightsMatrixViewProps> = ({ 
                         </div>
                       )}
                       <div className="flex items-start gap-1.5">
-                        <span className="text-[10px] font-mono font-bold text-state-info bg-state-info/10 px-1.5 py-0.5 rounded shrink-0">
+                        <span className="text-caption font-mono font-bold text-state-info bg-state-info/10 px-1.5 py-0.5 rounded shrink-0">
                           Scheme Right
                         </span>
                         <span className="text-fg-secondary font-medium">
@@ -953,7 +953,7 @@ export const PermitRightsMatrixView: React.FC<PermitRightsMatrixViewProps> = ({ 
             {/* Partial Failure Notice: when a formal application verdict lacks checklist */}
             {['CONSENT_REQUIRED', 'REZONING_REQUIRED', 'DEPARTURE_REQUIRED'].includes(evalResult.primaryVerdict) &&
               (!evalResult.checklist || evalResult.checklist.length === 0) && (
-                <div className="p-2 rounded bg-state-warning/10 border border-state-warning/25 text-[10px] text-state-warning font-medium">
+                <div className="p-2 rounded bg-state-warning/10 border border-state-warning/25 text-caption text-state-warning font-medium">
                   Advisory note: Submission checklist currently unavailable for this category; feasibility classification is retained.
                 </div>
               )}
@@ -977,7 +977,7 @@ export const PermitRightsMatrixView: React.FC<PermitRightsMatrixViewProps> = ({ 
                     {evalResult.checklist.map((item) => (
                       <div
                         key={item.id}
-                        className="text-[11px] py-1 border-b border-border-default last:border-b-0 space-y-0.5"
+                        className="text-micro py-1 border-b border-border-default last:border-b-0 space-y-0.5"
                       >
                         <div className="font-semibold text-fg-primary flex items-center justify-between gap-2">
                           <span>{item.label}</span>
@@ -985,7 +985,7 @@ export const PermitRightsMatrixView: React.FC<PermitRightsMatrixViewProps> = ({ 
                             <span className="text-caption font-mono text-state-error uppercase font-bold">Required</span>
                           )}
                         </div>
-                        <p className="text-[10px] text-surface-500">{item.description}</p>
+                        <p className="text-caption text-surface-500">{item.description}</p>
                         {item.citation && (
                           <span className="text-caption font-mono text-surface-400 block">
                             Citation: {item.citation.citation}
@@ -1011,10 +1011,10 @@ export const PermitRightsMatrixView: React.FC<PermitRightsMatrixViewProps> = ({ 
               </div>
               {getStatusBadge(intentMatch.regulatoryStatus)}
             </div>
-            <p className="text-[11px] text-fg-secondary">
+            <p className="text-micro text-fg-secondary">
               {intentMatch.explanation}
             </p>
-            <div className="text-[10px] font-mono text-surface-400 flex items-center gap-2">
+            <div className="text-caption font-mono text-surface-400 flex items-center gap-2">
               <span>By-law: {intentMatch.policyReference}</span>
               {intentMatch.applicationType && (
                 <span>• Application: {intentMatch.applicationType}</span>
@@ -1031,7 +1031,7 @@ export const PermitRightsMatrixView: React.FC<PermitRightsMatrixViewProps> = ({ 
             <h4 className="text-xs font-bold uppercase tracking-wider text-surface-500">
               Primary Permitted Rights
             </h4>
-            <span className="text-[10px] font-mono text-state-success">
+            <span className="text-caption font-mono text-state-success">
               As of Right
             </span>
           </div>
@@ -1046,13 +1046,13 @@ export const PermitRightsMatrixView: React.FC<PermitRightsMatrixViewProps> = ({ 
                     {use.useName}
                   </span>
                   {use.sectionReference && (
-                    <span className="text-[10px] font-mono text-surface-400">
+                    <span className="text-caption font-mono text-surface-400">
                       {use.sectionReference}
                     </span>
                   )}
                 </div>
                 {use.description && (
-                  <p className="text-[11px] text-surface-500 mt-1">{use.description}</p>
+                  <p className="text-micro text-surface-500 mt-1">{use.description}</p>
                 )}
               </div>
             ))}
@@ -1071,7 +1071,7 @@ export const PermitRightsMatrixView: React.FC<PermitRightsMatrixViewProps> = ({ 
                   <h4 className="text-xs font-bold uppercase tracking-wider text-surface-500">
                     Additional Use Rights
                   </h4>
-                  <span className="text-[10px] font-mono text-state-info">
+                  <span className="text-caption font-mono text-state-info">
                     Statutory Conditions Apply
                   </span>
                 </div>
@@ -1086,7 +1086,7 @@ export const PermitRightsMatrixView: React.FC<PermitRightsMatrixViewProps> = ({ 
                           {use.useName}
                         </span>
                         {use.sectionReference && (
-                          <span className="text-[10px] font-mono text-surface-400">
+                          <span className="text-caption font-mono text-surface-400">
                             {use.sectionReference}
                           </span>
                         )}
@@ -1096,7 +1096,7 @@ export const PermitRightsMatrixView: React.FC<PermitRightsMatrixViewProps> = ({ 
                           {use.conditions.map((cond: string, ci: number) => (
                             <span
                               key={ci}
-                              className="text-[10px] px-1.5 py-0.5 rounded bg-muted text-fg-secondary font-mono"
+                              className="text-caption px-1.5 py-0.5 rounded bg-muted text-fg-secondary font-mono"
                             >
                               {cond}
                             </span>
@@ -1117,7 +1117,7 @@ export const PermitRightsMatrixView: React.FC<PermitRightsMatrixViewProps> = ({ 
                   <h4 className="text-xs font-bold uppercase tracking-wider text-surface-500">
                     Consent Uses (Section 42(i))
                   </h4>
-                  <span className="text-[10px] font-mono text-state-warning">
+                  <span className="text-caption font-mono text-state-warning">
                     Municipal Approval Required
                   </span>
                 </div>
@@ -1131,12 +1131,12 @@ export const PermitRightsMatrixView: React.FC<PermitRightsMatrixViewProps> = ({ 
                         <span className="text-xs font-bold text-fg-primary">
                           {use.useName}
                         </span>
-                        <span className="text-[10px] font-mono text-surface-400">
+                        <span className="text-caption font-mono text-surface-400">
                           {use.applicationType || 'Section 42(i)'}
                         </span>
                       </div>
                       {use.description && (
-                        <p className="text-[11px] text-surface-500 mt-1">{use.description}</p>
+                        <p className="text-micro text-surface-500 mt-1">{use.description}</p>
                       )}
                     </div>
                   ))}
@@ -1164,7 +1164,7 @@ export const PermitRightsMatrixView: React.FC<PermitRightsMatrixViewProps> = ({ 
             <h4 className="text-xs font-bold text-white mb-1">
               Unlock Full Land Use & Consent Matrix
             </h4>
-            <p className="text-[11px] text-surface-300 max-w-xs mb-3">
+            <p className="text-micro text-surface-300 max-w-xs mb-3">
               Sign in to unlock full statutory additional and consent use matrix with departure delta evaluation.
             </p>
             <Button
@@ -1180,7 +1180,7 @@ export const PermitRightsMatrixView: React.FC<PermitRightsMatrixViewProps> = ({ 
       )}
 
       {/* 6. Statutory Disclaimer Box (RES-022 / DEC-PERM026-06) */}
-      <div className="p-3 rounded-xl border border-border-default bg-muted/50 text-[10px] text-surface-500 space-y-1">
+      <div className="p-3 rounded-xl border border-border-default bg-muted/50 text-caption text-surface-500 space-y-1">
         <div className="flex items-center gap-1.5 font-semibold text-fg-secondary">
           <Info className="w-3.5 h-3.5 text-primary-500 shrink-0" />
           <span>Statutory Intelligence Disclaimer</span>

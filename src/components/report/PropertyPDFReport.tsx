@@ -192,7 +192,7 @@ export const PropertyPDFReport = ({ properties, lngLat, layerId, constructionYea
           </div>
         </div>
         <div className="text-right">
-          <span className="bg-primary-50 text-primary-700 text-[10px] font-bold px-3 py-1 rounded-full uppercase tracking-wider">
+          <span className="bg-primary-50 text-primary-700 text-caption font-bold px-3 py-1 rounded-full uppercase tracking-wider">
             Spatial Record
           </span>
           <p className="text-xs font-medium text-surface-500 mt-2 font-mono">Date: {new Date().toLocaleDateString()}</p>
@@ -206,19 +206,19 @@ export const PropertyPDFReport = ({ properties, lngLat, layerId, constructionYea
         </h2>
         <div className="grid grid-cols-2 gap-4 bg-surface-50 p-4 rounded-lg border border-surface-200">
           <div>
-            <p className="text-[10px] text-surface-400 font-bold uppercase tracking-wider">Property Reference</p>
+            <p className="text-caption text-surface-400 font-bold uppercase tracking-wider">Property Reference</p>
             <p className="text-sm font-semibold text-surface-800">ERF {erfNumber} ({allotmentArea})</p>
           </div>
           <div>
-            <p className="text-[10px] text-surface-400 font-bold uppercase tracking-wider">Zoning Classification</p>
+            <p className="text-caption text-surface-400 font-bold uppercase tracking-wider">Zoning Classification</p>
             <p className="text-sm font-semibold text-surface-800">{zoningCode}</p>
           </div>
           <div>
-            <p className="text-[10px] text-surface-400 font-bold uppercase tracking-wider">Estimated Area</p>
+            <p className="text-caption text-surface-400 font-bold uppercase tracking-wider">Estimated Area</p>
             <p className="text-sm font-semibold text-surface-800">{areaSqm !== null ? `${areaSqm.toFixed(1)} sqm` : UNKNOWN_LABEL}</p>
           </div>
           <div>
-            <p className="text-[10px] text-surface-400 font-bold uppercase tracking-wider">Coordinates (Lng/Lat)</p>
+            <p className="text-caption text-surface-400 font-bold uppercase tracking-wider">Coordinates (Lng/Lat)</p>
             <p className="text-sm font-mono text-surface-800">{lngLat[0].toFixed(5)}, {lngLat[1].toFixed(5)}</p>
           </div>
         </div>
@@ -232,17 +232,17 @@ export const PropertyPDFReport = ({ properties, lngLat, layerId, constructionYea
         
         <div className="grid grid-cols-3 gap-4 mb-4">
           <div className="bg-state-success-bg border border-state-success-border rounded-lg p-3 text-center">
-            <p className="text-[10px] text-state-success font-bold uppercase">Official Value (Base)</p>
+            <p className="text-caption text-state-success font-bold uppercase">Official Value (Base)</p>
             <p className="text-lg font-bold text-state-success mt-1">{officialValueZar !== null ? formatCurrency(officialValueZar) : UNKNOWN_LABEL}</p>
           </div>
           <div className="bg-state-success-bg border border-state-success-border rounded-lg p-3 text-center">
-            <p className="text-[10px] text-state-success font-bold uppercase">Annual growth momentum</p>
+            <p className="text-caption text-state-success font-bold uppercase">Annual growth momentum</p>
             <p className="text-lg font-bold text-state-success mt-1">
               {!hasHistory ? UNKNOWN_LABEL : historyAllEstimated ? 'Estimated trajectory' : 'Recorded series'}
             </p>
           </div>
           <div className="bg-state-success-bg border border-state-success-border rounded-lg p-3 text-center">
-            <p className="text-[10px] text-state-success font-bold uppercase">Confidence Categorization</p>
+            <p className="text-caption text-state-success font-bold uppercase">Confidence Categorization</p>
             <p className="text-lg font-bold text-state-success mt-1">
               {dataQuality.valuation === 'official' ? 'Official record' : UNKNOWN_LABEL}
             </p>
@@ -280,7 +280,7 @@ export const PropertyPDFReport = ({ properties, lngLat, layerId, constructionYea
 
         {/* Dynamic Valuation Trend Momentum Chart */}
         <div className="mt-5 bg-surface-50 p-4 rounded-lg border border-surface-200 print:break-inside-avoid">
-          <p className="text-[10px] text-surface-500 font-bold uppercase tracking-wider mb-3">6-Year Valuation Momentum Chart</p>
+          <p className="text-caption text-surface-500 font-bold uppercase tracking-wider mb-3">6-Year Valuation Momentum Chart</p>
           {hasHistory ? (
           <div className="w-full flex justify-center items-center">
             <AccessibleChartContainer
@@ -369,7 +369,7 @@ export const PropertyPDFReport = ({ properties, lngLat, layerId, constructionYea
         <h2 className="text-lg font-bold text-surface-800 border-b border-surface-200 pb-1 mb-3">
           4. UDZ Tax Position (Advisory)
         </h2>
-        <p className="text-[10px] font-bold uppercase tracking-wider text-surface-500 mb-3">
+        <p className="text-caption font-bold uppercase tracking-wider text-surface-500 mb-3">
           ILLUSTRATIVE — not tax advice
         </p>
 
@@ -392,25 +392,25 @@ export const PropertyPDFReport = ({ properties, lngLat, layerId, constructionYea
 
         <div className="grid grid-cols-3 gap-4 mb-4">
           <div className="bg-surface-50 border border-surface-200 rounded-lg p-3 text-center">
-            <p className="text-[10px] text-surface-500 font-bold uppercase">Illustrative capex (refurb)</p>
+            <p className="text-caption text-surface-500 font-bold uppercase">Illustrative capex (refurb)</p>
             <p className="text-lg font-bold text-surface-800 mt-1">
               {taxSection.illustration ? formatCurrency(taxSection.illustration.totalQualifyingCapexZar) : UNKNOWN_LABEL}
             </p>
           </div>
           <div className="bg-surface-50 border border-surface-200 rounded-lg p-3 text-center">
-            <p className="text-[10px] text-surface-500 font-bold uppercase">Illustrative 5-yr tax saving</p>
+            <p className="text-caption text-surface-500 font-bold uppercase">Illustrative 5-yr tax saving</p>
             <p className="text-lg font-bold text-surface-800 mt-1">
               {taxSection.illustration ? formatCurrency(taxSection.illustration.totalTaxSavingsZar) : UNKNOWN_LABEL}
             </p>
           </div>
           <div className="bg-surface-50 border border-surface-200 rounded-lg p-3 text-center">
-            <p className="text-[10px] text-surface-500 font-bold uppercase">Illustrative NPV of saving</p>
+            <p className="text-caption text-surface-500 font-bold uppercase">Illustrative NPV of saving</p>
             <p className="text-lg font-bold text-surface-800 mt-1">
               {taxSection.illustration ? formatCurrency(taxSection.illustration.npvTaxSavingsZar) : UNKNOWN_LABEL}
             </p>
           </div>
         </div>
-        <p className="text-[10px] text-surface-500 italic mb-4">
+        <p className="text-caption text-surface-500 italic mb-4">
           Illustrative 5-year refurbishment example on a fixed R10m capex — not parcel data, not tax advice.
         </p>
 
@@ -428,7 +428,7 @@ export const PropertyPDFReport = ({ properties, lngLat, layerId, constructionYea
         <h2 className="text-lg font-bold text-surface-800 border-b border-surface-200 pb-1 mb-3">
           5. Statutory Development Rights & Heritage Clearance (Advisory)
         </h2>
-        <p className="text-[10px] font-bold uppercase tracking-wider text-surface-500 mb-3">
+        <p className="text-caption font-bold uppercase tracking-wider text-surface-500 mb-3">
           STATUTORY SCHEME — City of Cape Town Development Management Scheme (DMS 2015)
         </p>
 
@@ -440,7 +440,7 @@ export const PropertyPDFReport = ({ properties, lngLat, layerId, constructionYea
               Heritage Protection Overlay Clearance (NHRA Act 25 of 1999)
             </p>
             {planningSection.heritage && (
-              <span className="text-[10px] font-mono px-2 py-0.5 rounded font-semibold uppercase border border-surface-300 bg-surface-100 text-surface-700">
+              <span className="text-caption font-mono px-2 py-0.5 rounded font-semibold uppercase border border-surface-300 bg-surface-100 text-surface-700">
                 {planningSection.heritage.verdict}
               </span>
             )}
@@ -458,7 +458,7 @@ export const PropertyPDFReport = ({ properties, lngLat, layerId, constructionYea
                 Statutory Trigger: Section 34 NHRA permit required for any alteration, addition, or demolition of structures older than 60 years.
               </p>
               {planningSection.heritage.proclamationGazette && (
-                <p className="text-[10px] text-surface-500">
+                <p className="text-caption text-surface-500">
                   Proclamation: {planningSection.heritage.proclamationGazette}
                 </p>
               )}
@@ -479,7 +479,7 @@ export const PropertyPDFReport = ({ properties, lngLat, layerId, constructionYea
                 <ShieldCheck className="w-4 h-4 text-surface-600" />
                 <span>Outside Mapped HPOZ Extent — No mapped heritage overlay restrictions on record.</span>
               </div>
-              <p className="text-[11px] text-surface-500 italic">
+              <p className="text-micro text-surface-500 italic">
                 Statutory Notice: Section 34 NHRA 60-year structure demolition protection applies province-wide regardless of overlay boundary.
               </p>
             </div>
@@ -489,16 +489,16 @@ export const PropertyPDFReport = ({ properties, lngLat, layerId, constructionYea
           {planningSection.heritage?.section34 && (
             <div className="mt-2 pt-2 border-t border-surface-200 text-xs">
               <div className="flex items-center justify-between mb-1">
-                <span className="font-bold text-surface-800 uppercase text-[10px] flex items-center gap-1">
+                <span className="font-bold text-surface-800 uppercase text-caption flex items-center gap-1">
                   <Info className="w-3 h-3 text-primary-500" />
                   Section 34 NHRA 60-Year Structure Screener
                 </span>
-                <span className="text-[10px] font-mono text-surface-500">
+                <span className="text-caption font-mono text-surface-500">
                   Source: {planningSection.heritage.section34.source}
                   {planningSection.heritage.section34.yearBuilt ? ` (Year: ${planningSection.heritage.section34.yearBuilt})` : ''}
                 </span>
               </div>
-              <p className="text-[11px] leading-relaxed text-surface-600">
+              <p className="text-micro leading-relaxed text-surface-600">
                 {planningSection.heritage.section34.advisoryNotice}
               </p>
             </div>
@@ -510,27 +510,27 @@ export const PropertyPDFReport = ({ properties, lngLat, layerId, constructionYea
           <>
             <div className="grid grid-cols-3 gap-4 mb-4">
               <div className="bg-surface-50 border border-surface-200 rounded-lg p-3 text-center">
-                <p className="text-[10px] text-surface-500 font-bold uppercase">Zoning Classification</p>
+                <p className="text-caption text-surface-500 font-bold uppercase">Zoning Classification</p>
                 <p className="text-base font-bold text-surface-800 mt-1">
                   {planningSection.developmentRights.zoningCode}
                 </p>
-                <p className="text-[10px] text-surface-500">{planningSection.developmentRights.zoningCategory}</p>
+                <p className="text-caption text-surface-500">{planningSection.developmentRights.zoningCategory}</p>
               </div>
               <div className="bg-surface-50 border border-surface-200 rounded-lg p-3 text-center">
-                <p className="text-[10px] text-surface-500 font-bold uppercase">Site Coverage Ceiling</p>
+                <p className="text-caption text-surface-500 font-bold uppercase">Site Coverage Ceiling</p>
                 <p className="text-base font-bold text-surface-800 mt-1">
                   {planningSection.developmentRights.coveragePct}%
                 </p>
-                <p className="text-[10px] text-surface-500">
+                <p className="text-caption text-surface-500">
                   Max {planningSection.developmentRights.maxCoverageSqm.toLocaleString()} m²
                 </p>
               </div>
               <div className="bg-surface-50 border border-surface-200 rounded-lg p-3 text-center">
-                <p className="text-[10px] text-surface-500 font-bold uppercase">Max Permissible Bulk</p>
+                <p className="text-caption text-surface-500 font-bold uppercase">Max Permissible Bulk</p>
                 <p className="text-base font-bold text-surface-800 mt-1">
                   {planningSection.developmentRights.maxGfaSqm.toLocaleString()} m²
                 </p>
-                <p className="text-[10px] text-surface-500">Gross Floor Area (GFA)</p>
+                <p className="text-caption text-surface-500">Gross Floor Area (GFA)</p>
               </div>
             </div>
 
@@ -542,7 +542,7 @@ export const PropertyPDFReport = ({ properties, lngLat, layerId, constructionYea
                 </p>
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs mb-3">
                   <div className="p-2 rounded bg-surface-100/70 border border-surface-200">
-                    <span className="text-[10px] text-surface-500 block">Status</span>
+                    <span className="text-caption text-surface-500 block">Status</span>
                     <span className="font-bold text-state-success">
                       {planningSection.developmentRights.secondaryDwelling.permitted
                         ? 'Primary Right (Permitted)'
@@ -550,25 +550,25 @@ export const PropertyPDFReport = ({ properties, lngLat, layerId, constructionYea
                     </span>
                   </div>
                   <div className="p-2 rounded bg-surface-100/70 border border-surface-200">
-                    <span className="text-[10px] text-surface-500 block">Max Floor Space</span>
+                    <span className="text-caption text-surface-500 block">Max Floor Space</span>
                     <span className="font-bold text-surface-800">
                       {planningSection.developmentRights.secondaryDwelling.maxFootprintSqm} m²
                     </span>
                   </div>
                   <div className="p-2 rounded bg-surface-100/70 border border-surface-200">
-                    <span className="text-[10px] text-surface-500 block">Height Limit</span>
+                    <span className="text-caption text-surface-500 block">Height Limit</span>
                     <span className="font-bold text-surface-800">
                       {planningSection.developmentRights.secondaryDwelling.maxHeightRoofM}m
                     </span>
                   </div>
                   <div className="p-2 rounded bg-surface-100/70 border border-surface-200">
-                    <span className="text-[10px] text-surface-500 block">Parking Required</span>
+                    <span className="text-caption text-surface-500 block">Parking Required</span>
                     <span className="font-bold text-surface-800">
                       {planningSection.developmentRights.parkingStandard.secondaryDwellingBays} bay(s)
                     </span>
                   </div>
                 </div>
-                <p className="text-[10px] text-surface-500 italic">
+                <p className="text-caption text-surface-500 italic">
                   Statutory condition: Second dwelling floor space cannot exceed 120m² or 50% of main dwelling.
                 </p>
               </div>
@@ -582,25 +582,25 @@ export const PropertyPDFReport = ({ properties, lngLat, layerId, constructionYea
                 </p>
                 <div className="grid grid-cols-3 gap-2 text-xs mb-3">
                   <div className="p-2 rounded bg-surface-100/70 border border-surface-200">
-                    <span className="text-[10px] text-surface-500 block">Floor Factor</span>
+                    <span className="text-caption text-surface-500 block">Floor Factor</span>
                     <span className="font-bold text-surface-800">
                       FAR {planningSection.developmentRights.commercialBulk.floorFactor.toFixed(1)}
                     </span>
                   </div>
                   <div className="p-2 rounded bg-surface-100/70 border border-surface-200">
-                    <span className="text-[10px] text-surface-500 block">Max Height</span>
+                    <span className="text-caption text-surface-500 block">Max Height</span>
                     <span className="font-bold text-surface-800">
                       {planningSection.developmentRights.commercialBulk.maxHeightM}m
                     </span>
                   </div>
                   <div className="p-2 rounded bg-surface-100/70 border border-surface-200">
-                    <span className="text-[10px] text-surface-500 block">Max GFA</span>
+                    <span className="text-caption text-surface-500 block">Max GFA</span>
                     <span className="font-bold text-surface-800">
                       {planningSection.developmentRights.commercialBulk.maxPermissibleGfaSqm.toLocaleString()} m²
                     </span>
                   </div>
                 </div>
-                <p className="text-[10px] text-surface-600">
+                <p className="text-caption text-surface-600">
                   <strong>Permitted uses:</strong> {planningSection.developmentRights.commercialBulk.primaryUses.join(', ')}
                 </p>
               </div>
@@ -608,22 +608,22 @@ export const PropertyPDFReport = ({ properties, lngLat, layerId, constructionYea
 
             {/* Boundary Setbacks */}
             <div className="bg-surface-50 border border-surface-200 p-3 rounded-lg mb-4">
-              <p className="text-[10px] text-surface-500 font-bold uppercase mb-2">Statutory Building Line Setbacks</p>
+              <p className="text-caption text-surface-500 font-bold uppercase mb-2">Statutory Building Line Setbacks</p>
               <div className="grid grid-cols-3 gap-2 text-center text-xs">
                 <div>
-                  <span className="text-[10px] text-surface-500 block">Street Boundary</span>
+                  <span className="text-caption text-surface-500 block">Street Boundary</span>
                   <span className="font-bold font-mono text-surface-800">
                     {planningSection.developmentRights.setbacks.streetSetbackM.toFixed(1)}m
                   </span>
                 </div>
                 <div>
-                  <span className="text-[10px] text-surface-500 block">Common Boundary</span>
+                  <span className="text-caption text-surface-500 block">Common Boundary</span>
                   <span className="font-bold font-mono text-surface-800">
                     {planningSection.developmentRights.setbacks.commonSetbackM.toFixed(1)}m
                   </span>
                 </div>
                 <div>
-                  <span className="text-[10px] text-surface-500 block">Rear Boundary</span>
+                  <span className="text-caption text-surface-500 block">Rear Boundary</span>
                   <span className="font-bold font-mono text-surface-800">
                     {planningSection.developmentRights.setbacks.rearSetbackM.toFixed(1)}m
                   </span>
@@ -643,7 +643,7 @@ export const PropertyPDFReport = ({ properties, lngLat, layerId, constructionYea
       </div>
 
       {/* Caveat & Verification Footer */}
-      <div className="border-t border-surface-200 mt-8 pt-4 space-y-2 text-[10px] text-surface-400">
+      <div className="border-t border-surface-200 mt-8 pt-4 space-y-2 text-caption text-surface-400">
         {resolvedBranding.customDisclaimer && (
           <p className="leading-tight text-surface-600 font-medium">
             {resolvedBranding.customDisclaimer}

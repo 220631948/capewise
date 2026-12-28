@@ -146,7 +146,7 @@ export const FloodWaterTableRiskCard: React.FC<FloodWaterTableRiskCardProps> = (
             <h4 className="text-xs font-bold text-fg-primary uppercase tracking-wider leading-tight">
               Flood Risk & Groundwater
             </h4>
-            <p className="text-[10px] text-fg-secondary">
+            <p className="text-caption text-fg-secondary">
               CoCT Catchment & Stormwater By-Law Compliance
             </p>
           </div>
@@ -154,7 +154,7 @@ export const FloodWaterTableRiskCard: React.FC<FloodWaterTableRiskCardProps> = (
 
         <span
           className={cn(
-            'text-[10px] font-bold uppercase tracking-wider px-2.5 py-1 rounded-full border',
+            'text-caption font-bold uppercase tracking-wider px-2.5 py-1 rounded-full border',
             getTierColor(risk.floodRiskTier)
           )}
         >
@@ -166,13 +166,13 @@ export const FloodWaterTableRiskCard: React.FC<FloodWaterTableRiskCardProps> = (
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-left">
         {/* Metric 1: Stormwater Basin */}
         <div className="sm:col-span-2 bg-muted/70 p-2.5 rounded-lg border border-border-default/60">
-          <span className="text-[11px] uppercase font-bold text-surface-400 block mb-0.5 tracking-wider">
+          <span className="text-micro uppercase font-bold text-surface-400 block mb-0.5 tracking-wider">
             Stormwater Basin
           </span>
           <span className="text-xs font-bold text-fg-primary block truncate" title={risk.catchmentName}>
             {risk.catchmentName}
           </span>
-          <span className="text-[10px] text-surface-400 block mt-0.5">
+          <span className="text-caption text-surface-400 block mt-0.5">
             {risk.isLowLyingCatchment ? 'Low-lying detention zone' : 'Standard regional basin'}
           </span>
         </div>
@@ -180,7 +180,7 @@ export const FloodWaterTableRiskCard: React.FC<FloodWaterTableRiskCardProps> = (
         {/* Metric 2: Seasonal Water Table */}
         <div className="bg-muted/70 p-2.5 rounded-lg border border-border-default/60">
           <div className="flex items-center justify-between mb-0.5">
-            <span className="text-[11px] uppercase font-bold text-surface-400 tracking-wider">
+            <span className="text-micro uppercase font-bold text-surface-400 tracking-wider">
               Water Table
             </span>
             {risk.waterTableDepthEstimate === '< 1.5m (Shallow)' && (
@@ -195,14 +195,14 @@ export const FloodWaterTableRiskCard: React.FC<FloodWaterTableRiskCardProps> = (
           )}>
             {risk.waterTableDepthEstimate}
           </span>
-          <span className="text-[10px] text-surface-400 block mt-0.5">
+          <span className="text-caption text-surface-400 block mt-0.5">
             ~{risk.waterTableDepthM}m below ground level
           </span>
         </div>
 
         {/* Metric 3: Floodline Exposure */}
         <div className="bg-muted/70 p-2.5 rounded-lg border border-border-default/60">
-          <span className="text-[11px] uppercase font-bold text-surface-400 block mb-0.5 tracking-wider">
+          <span className="text-micro uppercase font-bold text-surface-400 block mb-0.5 tracking-wider">
             Floodline Status
           </span>
           <span className={cn(
@@ -213,7 +213,7 @@ export const FloodWaterTableRiskCard: React.FC<FloodWaterTableRiskCardProps> = (
           )}>
             {risk.isFloodHazardArea ? '1:50 / 1:100yr Line' : 'Outside Floodline'}
           </span>
-          <span className="text-[10px] text-surface-400 block mt-0.5">
+          <span className="text-caption text-surface-400 block mt-0.5">
             {risk.isFloodHazardArea ? 'Statutory attenuation active' : 'Standard drainage profile'}
           </span>
         </div>
@@ -224,7 +224,7 @@ export const FloodWaterTableRiskCard: React.FC<FloodWaterTableRiskCardProps> = (
         <div className="bg-state-error/10 border border-state-error/30 rounded-xl p-3 flex items-start gap-2.5">
           <ShieldAlert className="w-4 h-4 text-state-error shrink-0 mt-0.5" />
           <div className="space-y-0.5">
-            <span className="text-[10px] font-bold text-state-error uppercase tracking-wider block">
+            <span className="text-caption font-bold text-state-error uppercase tracking-wider block">
               Statutory Flood Line Notice
             </span>
             <p className="text-xs text-state-error leading-relaxed">
@@ -239,7 +239,7 @@ export const FloodWaterTableRiskCard: React.FC<FloodWaterTableRiskCardProps> = (
         <div className="bg-state-info/10 border border-state-info/30 rounded-xl p-3 flex items-start gap-2.5">
           <Droplets className="w-4 h-4 text-state-info shrink-0 mt-0.5" />
           <div className="space-y-0.5">
-            <span className="text-[10px] font-bold text-state-info uppercase tracking-wider block">
+            <span className="text-caption font-bold text-state-info uppercase tracking-wider block">
               Seasonal Shallow Water Table Alert
             </span>
             <p className="text-xs text-state-info leading-relaxed">
@@ -251,7 +251,7 @@ export const FloodWaterTableRiskCard: React.FC<FloodWaterTableRiskCardProps> = (
 
       {/* Civil Engineering Recommendations */}
       <div className="space-y-2 pt-1 border-t border-border-default/60">
-        <span className="text-[10px] font-bold text-fg-secondary uppercase tracking-wider block">
+        <span className="text-caption font-bold text-fg-secondary uppercase tracking-wider block">
           Civil Engineering & Planning Controls
         </span>
         <ul className="space-y-1.5">
@@ -265,7 +265,7 @@ export const FloodWaterTableRiskCard: React.FC<FloodWaterTableRiskCardProps> = (
       </div>
 
       {/* Statutory By-Law Citation Footer */}
-      <div className="pt-2 border-t border-border-default/60 flex items-center gap-1.5 text-[10px] text-surface-400 dark:text-surface-500">
+      <div className="pt-2 border-t border-border-default/60 flex items-center gap-1.5 text-caption text-surface-400 dark:text-surface-500">
         <FileText className="w-3.5 h-3.5 shrink-0" />
         <span>
           Statutory Authority: City of Cape Town Stormwater Management By-Law (2005) & Management of Urban Stormwater Impacts Policy.

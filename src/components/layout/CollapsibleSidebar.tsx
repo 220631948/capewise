@@ -213,7 +213,7 @@ export const CollapsibleSidebar: React.FC<CollapsibleSidebarProps> = ({
         <div className="px-3 pt-3.5 pb-1 shrink-0">
           <div className="p-2.5 w-full rounded-lg bg-surface-100/60 dark:bg-surface-200/60 border border-surface-200/80 dark:border-surface-300/80 flex flex-col gap-2">
             {!isCollapsed && (
-              <div className="flex items-center justify-between text-[10px] font-mono uppercase tracking-widest text-surface-500 px-0.5 font-bold">
+              <div className="flex items-center justify-between text-caption font-mono uppercase tracking-widest text-surface-500 px-0.5 font-bold">
                 <span>View Mode</span>
                 <span className={cn(
                   "px-1.5 py-0.5 rounded text-caption tracking-wide font-semibold",
@@ -512,7 +512,7 @@ export const CollapsibleSidebar: React.FC<CollapsibleSidebarProps> = ({
                   {!user ? 'Guest' : user?.displayName || 'Advisory Agent'}
                 </span>
                 {user && (
-                  <span className="text-[10px] font-mono text-surface-500 truncate lowercase">
+                  <span className="text-caption font-mono text-surface-500 truncate lowercase">
                     {user?.email || 'portal-default@capewise.gov'}
                   </span>
                 )}

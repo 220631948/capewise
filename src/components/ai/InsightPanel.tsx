@@ -250,7 +250,7 @@ export const InsightPanel: React.FC<InsightPanelProps> = ({ feature, valuationRe
             value={engine}
             onChange={(e) => setEngine(e.target.value as 'gemini' | 'local')}
             aria-label="Select AI synthesis engine"
-            className="text-[10px] bg-surface-100 border border-border-control rounded px-2 py-1 outline-none focus:border-primary-400 font-medium"
+            className="text-caption bg-surface-100 border border-border-control rounded px-2 py-1 outline-none focus:border-primary-400 font-medium"
           >
             <option value="gemini">Gemini AI</option>
             <option value="local">Local Heuristic</option>

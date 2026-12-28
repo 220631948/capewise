@@ -152,7 +152,7 @@ export const KanbanCard: React.FC<KanbanCardProps> = ({ deal, stageConfig, isUns
           </div>
         </div>
         {isUnsynced && onRetrySync && (
-          <div className="flex items-center justify-between gap-2 mb-2 px-2 py-1.5 rounded-lg bg-state-warning/10 border border-state-warning/30 text-[10px] font-mono text-state-warning">
+          <div className="flex items-center justify-between gap-2 mb-2 px-2 py-1.5 rounded-lg bg-state-warning/10 border border-state-warning/30 text-caption font-mono text-state-warning">
             <span>Pending cloud sync</span>
             <button
               type="button"
@@ -165,16 +165,16 @@ export const KanbanCard: React.FC<KanbanCardProps> = ({ deal, stageConfig, isUns
             </button>
           </div>
         )}
-        <div className="text-[11px] text-surface-300 font-sans flex items-center gap-1 mb-2 line-clamp-1">
+        <div className="text-micro text-surface-300 font-sans flex items-center gap-1 mb-2 line-clamp-1">
           <MapPin className="h-3 w-3 text-surface-500 shrink-0" aria-hidden />
           <span className="font-mono text-surface-400">[{deal.parcelId}]</span>
           <span className="truncate">{deal.address || 'Cape Town Metro'}</span>
         </div>
         <div className="flex items-baseline justify-between mb-2 gap-2">
           <div className="font-mono text-sm font-bold text-state-success">{formatZar(deal.value)}</div>
-          <div className="text-[10px] font-mono text-state-warning font-bold bg-state-warning/10 px-1.5 py-0.5 rounded shrink-0">{deal.netAnnualYield}% Yield</div>
+          <div className="text-caption font-mono text-state-warning font-bold bg-state-warning/10 px-1.5 py-0.5 rounded shrink-0">{deal.netAnnualYield}% Yield</div>
         </div>
-        <div className="grid grid-cols-2 gap-1 text-[10px] font-mono text-surface-400 bg-surface-900/80 p-2 rounded-lg border border-surface-800 mb-2">
+        <div className="grid grid-cols-2 gap-1 text-caption font-mono text-surface-400 bg-surface-900/80 p-2 rounded-lg border border-surface-800 mb-2">
           <div>
             <span className="text-surface-500 block">Est. Rates (CoCT):</span>
             <span className="text-surface-200 font-semibold">{formatZar(deal.monthlyRatesZar)}/mo</span>
@@ -187,7 +187,7 @@ export const KanbanCard: React.FC<KanbanCardProps> = ({ deal, stageConfig, isUns
             </span>
           </div>
         </div>
-        <div className="flex flex-wrap gap-1.5 text-[10px] font-mono text-surface-400 mb-2">
+        <div className="flex flex-wrap gap-1.5 text-caption font-mono text-surface-400 mb-2">
           <span className="inline-flex items-center gap-1 bg-surface-900 px-2 py-1 rounded-full border border-surface-800">
             <User className="h-3 w-3" aria-hidden />
             {assigned}
@@ -223,17 +223,17 @@ export const KanbanCard: React.FC<KanbanCardProps> = ({ deal, stageConfig, isUns
           </div>
         )}
 
-        <p className="text-[10px] text-surface-300 bg-surface-900/60 p-2 rounded-lg border border-surface-800 mb-1 leading-relaxed">
+        <p className="text-caption text-surface-300 bg-surface-900/60 p-2 rounded-lg border border-surface-800 mb-1 leading-relaxed">
           <span className="font-semibold text-surface-200">Next:</span> {nextActionForStage(deal.stage)}
         </p>
-        {deal.notes && <p className="text-[10px] text-surface-400 font-light line-clamp-2 bg-surface-900/60 p-2 rounded-lg border border-surface-800">{deal.notes}</p>}
+        {deal.notes && <p className="text-caption text-surface-400 font-light line-clamp-2 bg-surface-900/60 p-2 rounded-lg border border-surface-800">{deal.notes}</p>}
       </div>
       <div className="flex items-center justify-between pt-2 border-t border-surface-700/80 text-xs">
         <div className="flex items-center gap-2">
           <button
             type="button"
             onClick={onLocate}
-            className="min-h-[44px] text-[11px] text-primary-400 hover:text-primary-300 flex items-center gap-1 font-medium cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring rounded px-1"
+            className="min-h-[44px] text-micro text-primary-400 hover:text-primary-300 flex items-center gap-1 font-medium cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring rounded px-1"
             title="Inspect on Map"
           >
             <MapIcon className="h-3 w-3" aria-hidden /> Map
@@ -242,17 +242,17 @@ export const KanbanCard: React.FC<KanbanCardProps> = ({ deal, stageConfig, isUns
             <button
               type="button"
               onClick={onSelect}
-              className="min-h-[44px] text-[11px] text-surface-400 hover:text-surface-100 flex items-center gap-1 font-medium cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-focus-ring rounded px-1"
+              className="min-h-[44px] text-micro text-surface-400 hover:text-surface-100 flex items-center gap-1 font-medium cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-focus-ring rounded px-1"
               title="Open In-Pipeline Intelligence Dossier"
             >
               <FileText className="h-3 w-3" aria-hidden /> Dossier
             </button>
           ) : (
-            <Link to={`/app/parcel/${deal.parcelId}`} className="min-h-[44px] text-[11px] text-surface-400 hover:text-surface-100 flex items-center gap-1 font-medium" title="View Parcel Dossier">
+            <Link to={`/app/parcel/${deal.parcelId}`} className="min-h-[44px] text-micro text-surface-400 hover:text-surface-100 flex items-center gap-1 font-medium" title="View Parcel Dossier">
               <FileText className="h-3 w-3" aria-hidden /> Dossier
             </Link>
           )}
-          <Link to={`/app/parcel/${deal.parcelId}`} className="hidden sm:inline-flex min-h-[44px] text-[11px] text-surface-500 hover:text-surface-100 items-center gap-1">
+          <Link to={`/app/parcel/${deal.parcelId}`} className="hidden sm:inline-flex min-h-[44px] text-micro text-surface-500 hover:text-surface-100 items-center gap-1">
             <Building2 className="h-3 w-3" aria-hidden /> ERF
           </Link>
         </div>

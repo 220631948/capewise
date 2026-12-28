@@ -109,7 +109,7 @@ export const MapSearchZone: React.FC<MapSearchZoneProps> = ({
         {isToolActive && (
           <div className="min-w-0 flex items-center gap-2 bg-elevated/85 backdrop-blur-md border border-border-default/70 shadow-xl rounded-xl p-1.5 transition-[top] duration-300 overflow-x-auto sm:overflow-visible scrollbar-none">
             <div className="flex items-center gap-3 px-2 py-1 motion-enter-pop">
-              <div className="flex items-center gap-2 text-[11px] font-bold tracking-normal text-primary-600 dark:text-primary-400">
+              <div className="flex items-center gap-2 text-micro font-bold tracking-normal text-primary-600 dark:text-primary-400">
                 {activePrimaryTool === "draw" && <PenTool className="w-4 h-4" />}
                 {activePrimaryTool === "measure" && <Ruler className="w-4 h-4" />}
                 {activePrimaryTool === "buffer" && <Layers className="w-4 h-4" />}

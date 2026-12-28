@@ -56,7 +56,7 @@ export const ForecastPanel: React.FC<Props> = ({ forecast, className }) => {
   return (
     <div className={cn("bg-surface-50 p-4 rounded-lg border border-surface-200 mt-4", className)}>
       <div className="flex items-start justify-between mb-3">
-        <span className="text-[10px] uppercase font-bold text-surface-400 tracking-wider flex items-center gap-1.5">
+        <span className="text-caption uppercase font-bold text-surface-400 tracking-wider flex items-center gap-1.5">
           <TrendIcon className={cn("h-3 w-3", trendColor)} /> 5-Year Price Forecast
         </span>
         <ConfidenceScoreBadge 

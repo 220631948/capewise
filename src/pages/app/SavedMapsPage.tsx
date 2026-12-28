@@ -386,10 +386,10 @@ export const SavedMapsPage = ({
                   </p>
 
                   <div className="text-xs text-surface-500 flex items-center gap-2">
-                     <span className="font-mono text-[10px] bg-surface-100 px-1.5 py-0.5 rounded border border-surface-200">
+                     <span className="font-mono text-caption bg-surface-100 px-1.5 py-0.5 rounded border border-surface-200">
                         Z: {Math.round(map.viewport.zoom)}
                      </span>
-                     <span className="font-mono text-[10px] bg-surface-100 px-1.5 py-0.5 rounded border border-surface-200">
+                     <span className="font-mono text-caption bg-surface-100 px-1.5 py-0.5 rounded border border-surface-200">
                         {map.visibleLayers.length} Layers
                      </span>
                   </div>

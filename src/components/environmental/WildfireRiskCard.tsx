@@ -120,7 +120,7 @@ export const WildfireRiskCard: React.FC<WildfireRiskCardProps> = ({
             <h5 className="text-sm font-semibold text-fg-primary flex items-center gap-1.5">
               Wildfire & Fynbos WUI Screener
             </h5>
-            <p className="text-[11px] text-fg-secondary">
+            <p className="text-micro text-fg-secondary">
               NASA FIRMS NRT thermal detection & TMNP interface
             </p>
           </div>
@@ -129,7 +129,7 @@ export const WildfireRiskCard: React.FC<WildfireRiskCardProps> = ({
         {/* Status Badge */}
         <span
           className={cn(
-            "text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full border flex items-center gap-1 shrink-0",
+            "text-caption font-bold uppercase tracking-wider px-2 py-0.5 rounded-full border flex items-center gap-1 shrink-0",
             badge.bgClass
           )}
         >
@@ -141,7 +141,7 @@ export const WildfireRiskCard: React.FC<WildfireRiskCardProps> = ({
       {/* Metrics Grid */}
       <div className="grid grid-cols-3 gap-2 text-center">
         <div className="p-2.5 rounded-lg bg-muted/60 border border-border-default/50">
-          <span className="text-[10px] uppercase font-bold text-fg-secondary">
+          <span className="text-caption uppercase font-bold text-fg-secondary">
             Active (72h)
           </span>
           <p className="text-sm font-mono font-bold text-fg-primary mt-0.5">
@@ -150,7 +150,7 @@ export const WildfireRiskCard: React.FC<WildfireRiskCardProps> = ({
         </div>
 
         <div className="p-2.5 rounded-lg bg-muted/60 border border-border-default/50">
-          <span className="text-[10px] uppercase font-bold text-fg-secondary">
+          <span className="text-caption uppercase font-bold text-fg-secondary">
             Nearest Fire
           </span>
           <p className="text-xs font-mono font-semibold text-fg-primary mt-0.5 truncate" title={formattedDistance}>
@@ -159,7 +159,7 @@ export const WildfireRiskCard: React.FC<WildfireRiskCardProps> = ({
         </div>
 
         <div className="p-2.5 rounded-lg bg-muted/60 border border-border-default/50">
-          <span className="text-[10px] uppercase font-bold text-fg-secondary">
+          <span className="text-caption uppercase font-bold text-fg-secondary">
             5-Yr History
           </span>
           <p className="text-sm font-mono font-bold text-fg-primary mt-0.5">
@@ -169,12 +169,12 @@ export const WildfireRiskCard: React.FC<WildfireRiskCardProps> = ({
       </div>
 
       {/* Statutory & Provenance Notice */}
-      <div className="p-2.5 rounded-lg bg-muted/40 border border-border-default/40 text-[11px] text-fg-secondary space-y-1">
+      <div className="p-2.5 rounded-lg bg-muted/40 border border-border-default/40 text-micro text-fg-secondary space-y-1">
         <div className="flex items-center gap-1.5 font-medium text-fg-secondary">
           <Clock className="h-3.5 w-3.5 text-surface-500 shrink-0" />
           <span>Fynbos Fire Regime Notice (National Veld & Forest Fire Act 101 of 1998)</span>
         </div>
-        <p className="leading-relaxed text-[10px] text-fg-secondary">
+        <p className="leading-relaxed text-caption text-fg-secondary">
           Table Mountain fynbos vegetation has a natural 10–15 year fire cycle. Absence of active thermal anomalies does not guarantee fire immunity. Insurers and developers must verify firebreaks and municipal clearing notices.
         </p>
       </div>

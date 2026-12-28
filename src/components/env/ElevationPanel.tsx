@@ -104,7 +104,7 @@ export const ElevationPanel: React.FC<ElevationPanelProps> = ({ center }) => {
          <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
          <div className="flex-1">
            <h4 className="text-xs font-semibold mb-1">Elevation Unavailable</h4>
-           <span className="text-[10px] leading-tight flex">{error}</span>
+           <span className="text-caption leading-tight flex">{error}</span>
          </div>
        </Card>
      );

@@ -255,7 +255,7 @@ export const MapWorkspacePanels = React.memo<MapWorkspacePanelsProps>(({
         {/* Universal GIS Lookup & Open Data Access */}
         <div className="p-3.5 border-b border-border-default bg-canvas/95 backdrop-blur-md shrink-0 z-[var(--z-tool-strip,30)] relative space-y-2">
           <div className="flex flex-col gap-2">
-            <span className="text-[11px] font-medium tracking-normal text-fg-secondary font-mono whitespace-nowrap truncate">
+            <span className="text-micro font-medium tracking-normal text-fg-secondary font-mono whitespace-nowrap truncate">
               Universal GIS Lookup
             </span>
             <button
@@ -263,7 +263,7 @@ export const MapWorkspacePanels = React.memo<MapWorkspacePanelsProps>(({
               onClick={() => setIsOpenDataModalOpen(true)}
               title="Open City of Cape Town & Western Cape Open Data Portal Explorer"
               aria-label="Open Data — Open Data Portal Explorer"
-              className="w-full justify-center min-h-[44px] text-[11px] font-bold text-primary-700 dark:text-primary-300 hover:text-primary-800 dark:hover:text-primary-200 flex items-center gap-1.5 cursor-pointer bg-primary-500/10 dark:bg-primary-500/20 hover:bg-primary-500/20 dark:hover:bg-primary-500/25 px-2.5 py-1.5 rounded-xl border border-primary-500/30 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring whitespace-nowrap"
+              className="w-full justify-center min-h-[44px] text-micro font-bold text-primary-700 dark:text-primary-300 hover:text-primary-800 dark:hover:text-primary-200 flex items-center gap-1.5 cursor-pointer bg-primary-500/10 dark:bg-primary-500/20 hover:bg-primary-500/20 dark:hover:bg-primary-500/25 px-2.5 py-1.5 rounded-xl border border-primary-500/30 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring whitespace-nowrap"
             >
               <Globe className="w-3.5 h-3.5 shrink-0" />
               <span>Open Data</span>
@@ -288,7 +288,7 @@ export const MapWorkspacePanels = React.memo<MapWorkspacePanelsProps>(({
                 </span>
               </span>
               <div className="flex items-center gap-2 shrink-0">
-                <span className="font-mono text-[11px] tabular-nums text-fg-secondary">
+                <span className="font-mono text-micro tabular-nums text-fg-secondary">
                   {activeLayers.length}
                 </span>
                 <ChevronDown
@@ -318,7 +318,7 @@ export const MapWorkspacePanels = React.memo<MapWorkspacePanelsProps>(({
                   </span>
                   <span
                     className={cn(
-                      "font-mono text-[11px] tracking-normal shrink-0",
+                      "font-mono text-micro tracking-normal shrink-0",
                       showPriceHeatmap
                         ? "text-state-warning"
                         : "text-fg-secondary"
@@ -374,7 +374,7 @@ export const MapWorkspacePanels = React.memo<MapWorkspacePanelsProps>(({
                   <span className="min-w-0 truncate">SAPS Crime Category</span>
                 </span>
                 <div className="flex items-center gap-2 shrink-0">
-                  <span className="font-mono text-[11px] tracking-normal text-state-error">
+                  <span className="font-mono text-micro tracking-normal text-state-error">
                     {crimeCategory}
                   </span>
                   <ChevronDown
@@ -387,7 +387,7 @@ export const MapWorkspacePanels = React.memo<MapWorkspacePanelsProps>(({
               </button>
               {accordionOpen.crime && (
                 <div className="p-3 bg-elevated/60 border-t border-border-default flex flex-col gap-2">
-                  <span className="text-[11px] font-semibold text-fg-secondary px-1">
+                  <span className="text-micro font-semibold text-fg-secondary px-1">
                     Select stat profile:
                   </span>
                   <div className="grid grid-cols-1 gap-1.5">
@@ -405,7 +405,7 @@ export const MapWorkspacePanels = React.memo<MapWorkspacePanelsProps>(({
                         <span className="h-2 w-2 rounded-full bg-state-error" />
                         Residential Burglary
                       </span>
-                      <span className="font-mono text-[11px] tracking-normal text-state-error tabular-nums">
+                      <span className="font-mono text-micro tracking-normal text-state-error tabular-nums">
                         High (hotspot)
                       </span>
                     </button>

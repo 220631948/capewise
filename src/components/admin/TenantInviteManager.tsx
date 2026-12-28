@@ -402,7 +402,7 @@ export const TenantInviteManager: React.FC = () => {
             className="w-full text-left border-collapse text-xs"
           >
             <caption className="sr-only">Active and historic organization invitations</caption>
-            <thead className="bg-surface-50 border-b border-surface-200 text-surface-500 font-semibold uppercase tracking-wider text-[11px]">
+            <thead className="bg-surface-50 border-b border-surface-200 text-surface-500 font-semibold uppercase tracking-wider text-micro">
               <tr>
                 <th scope="col" className="px-4 py-3">Invite Code</th>
                 <th scope="col" className="px-4 py-3">Tenant</th>
@@ -437,11 +437,11 @@ export const TenantInviteManager: React.FC = () => {
                       </td>
                       <td className="px-4 py-3 text-surface-700">
                         <div className="font-medium">{inv.tenantName}</div>
-                        <div className="text-[10px] text-surface-400 font-mono">{inv.tenantId}</div>
+                        <div className="text-caption text-surface-400 font-mono">{inv.tenantId}</div>
                       </td>
                       <td className="px-4 py-3">
                         <span className={cn(
-                          "px-2 py-0.5 rounded-full text-[10px] font-bold uppercase",
+                          "px-2 py-0.5 rounded-full text-caption font-bold uppercase",
                           inv.role === 'super_admin' ? "bg-state-error-bg text-state-error" :
                           inv.role === 'tenant_admin' ? "bg-state-warning-bg text-state-warning" :
                           "bg-primary-100 text-primary-800"
@@ -455,7 +455,7 @@ export const TenantInviteManager: React.FC = () => {
                       </td>
                       <td className="px-4 py-3 text-surface-600">
                         {inv.targetEmail || inv.email ? (
-                          <span className="flex items-center gap-1 font-mono text-[11px]">
+                          <span className="flex items-center gap-1 font-mono text-micro">
                             <Mail className="w-3 h-3 text-surface-400" />
                             {inv.targetEmail || inv.email}
                           </span>
@@ -468,19 +468,19 @@ export const TenantInviteManager: React.FC = () => {
                       </td>
                       <td className="px-4 py-3">
                         {isActive ? (
-                          <span className="inline-flex items-center gap-1 text-[10px] font-bold text-state-success bg-state-success-bg px-2 py-0.5 rounded-full border border-state-success-border">
+                          <span className="inline-flex items-center gap-1 text-caption font-bold text-state-success bg-state-success-bg px-2 py-0.5 rounded-full border border-state-success-border">
                             Active
                           </span>
                         ) : isRevoked ? (
-                          <span className="inline-flex items-center gap-1 text-[10px] font-bold text-state-error bg-state-error-bg px-2 py-0.5 rounded-full border border-state-error-border">
+                          <span className="inline-flex items-center gap-1 text-caption font-bold text-state-error bg-state-error-bg px-2 py-0.5 rounded-full border border-state-error-border">
                             Revoked
                           </span>
                         ) : isExpired ? (
-                          <span className="inline-flex items-center gap-1 text-[10px] font-bold text-surface-600 bg-surface-100 px-2 py-0.5 rounded-full border border-surface-200">
+                          <span className="inline-flex items-center gap-1 text-caption font-bold text-surface-600 bg-surface-100 px-2 py-0.5 rounded-full border border-surface-200">
                             Expired
                           </span>
                         ) : (
-                          <span className="inline-flex items-center gap-1 text-[10px] font-bold text-state-warning bg-state-warning-bg px-2 py-0.5 rounded-full border border-state-warning-border">
+                          <span className="inline-flex items-center gap-1 text-caption font-bold text-state-warning bg-state-warning-bg px-2 py-0.5 rounded-full border border-state-warning-border">
                             Exhausted
                           </span>
                         )}

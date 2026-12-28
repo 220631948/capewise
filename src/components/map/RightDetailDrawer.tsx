@@ -880,7 +880,7 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
                 </div>
 
                 <div className="space-y-1">
-                  <span className="text-[10px] uppercase font-bold text-surface-500 tracking-wider">Title</span>
+                  <span className="text-caption uppercase font-bold text-surface-500 tracking-wider">Title</span>
                   <p className="text-sm font-semibold text-fg-primary tabular-nums font-mono">
                     {feature.erfNumber || 'Untitled Drawing'}
                   </p>
@@ -889,14 +889,14 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
                 <TabsContent value="overview" className="mt-0 space-y-4 pt-2">
                     <div className="grid grid-cols-2 gap-3">
                       <div className="bg-muted/70 p-3 rounded-lg border border-border-default/60 flex flex-col justify-center">
-                        <span className="text-[10px] uppercase font-bold text-surface-500 tracking-wider">Geometry</span>
+                        <span className="text-caption uppercase font-bold text-surface-500 tracking-wider">Geometry</span>
                         <p className="text-xs font-mono text-fg-secondary">
                           {feature.geometry?.type}
                         </p>
                       </div>
                       {drawingMetrics && (drawingMetrics.area || drawingMetrics.length) ? (
                         <div className="bg-muted/70 p-3 rounded-lg border border-border-default/60 flex flex-col justify-center">
-                          <span className="text-[10px] uppercase font-bold text-surface-500 tracking-wider">
+                          <span className="text-caption uppercase font-bold text-surface-500 tracking-wider">
                             {drawingMetrics.area ? 'Area / Perimeter' : 'Length'}
                           </span>
                           <p className="tabular-nums font-mono text-xs font-semibold text-fg-secondary">
@@ -907,7 +907,7 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
                         </div>
                       ) : (
                         <div className="bg-muted/70 p-3 rounded-lg border border-border-default/60 flex flex-col justify-center">
-                          <span className="text-[10px] uppercase font-bold text-surface-500 tracking-wider">Project</span>
+                          <span className="text-caption uppercase font-bold text-surface-500 tracking-wider">Project</span>
                           <p className="text-xs font-mono text-fg-secondary">
                             {feature.allotmentArea?.replace('Project: ', '') || 'None'}
                           </p>
@@ -916,7 +916,7 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
                     </div>
 
                     <div className="pt-2">
-                      <h4 className="text-[10px] font-bold uppercase tracking-wider text-surface-500 mb-2">
+                      <h4 className="text-caption font-bold uppercase tracking-wider text-surface-500 mb-2">
                         Style Properties
                       </h4>
                       <div className="space-y-1">
@@ -969,7 +969,7 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
                       <Button
                         size="sm"
                         variant="outline"
-                        className="min-h-[44px] text-[10px] font-bold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                        className="min-h-[44px] text-caption font-bold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                         onClick={() => setIsEditingNote(true)}
                       >
                         + NEW NOTE

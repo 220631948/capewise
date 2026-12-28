@@ -101,7 +101,7 @@ function MapShell(): React.ReactNode {
           </h2>
         </div>
         <div className="p-3 bg-surface-50 dark:bg-surface-100">
-          <p className="text-[10px] text-surface-700 mb-2 leading-tight px-1 font-medium">
+          <p className="text-caption text-surface-700 mb-2 leading-tight px-1 font-medium">
             15-minute accessibility isochrones, statutory catchment floodlines,
             and municipal C3 maintenance hotspots.
           </p>

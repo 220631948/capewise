@@ -104,7 +104,7 @@ const HeaderCell: React.FC<{
       <button
         type="button"
         onClick={() => onSort(column.name)}
-        className="flex min-h-[36px] min-w-0 flex-1 items-center gap-1 px-2 text-left text-[11px] font-semibold uppercase tracking-wide text-fg-secondary hover:text-fg-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+        className="flex min-h-[36px] min-w-0 flex-1 items-center gap-1 px-2 text-left text-micro font-semibold uppercase tracking-wide text-fg-secondary hover:text-fg-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
         title={`Sort by ${column.name}`}
       >
         <span className="truncate">{column.name}</span>
@@ -250,11 +250,11 @@ export const FeatureAttributeTable: React.FC<FeatureAttributeTableProps> = ({
       <header className="flex flex-wrap items-center gap-2 border-b border-border-default px-3 py-2">
         <div className="flex items-center gap-2">
           <h2 className="text-sm font-semibold text-fg-primary">Attribute table</h2>
-          <span className="rounded-full bg-muted px-2 py-0.5 text-[11px] font-semibold tabular-nums text-fg-secondary">
+          <span className="rounded-full bg-muted px-2 py-0.5 text-micro font-semibold tabular-nums text-fg-secondary">
             {sorted.length} of {features?.length ?? 0}
           </span>
           {!isCitywide && (
-            <span className="rounded-full bg-primary-500/15 px-2 py-0.5 text-[11px] font-semibold text-primary-700 dark:text-primary-300">
+            <span className="rounded-full bg-primary-500/15 px-2 py-0.5 text-micro font-semibold text-primary-700 dark:text-primary-300">
               Scope: {scopeSuburbs.length} suburb{scopeSuburbs.length === 1 ? '' : 's'}
             </span>
           )}

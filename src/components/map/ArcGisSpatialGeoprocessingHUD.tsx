@@ -552,11 +552,11 @@ export const ArcGisSpatialGeoprocessingHUD: React.FC<ArcGisSpatialGeoprocessingH
               <h2 className="text-sm font-bold text-fg-primary font-display">
                 ArcGIS Pro Geoprocessing Engine
               </h2>
-              <span className="text-[10px] font-mono font-bold bg-primary-500/20 text-primary-700 dark:text-primary-300 border border-primary-500/40 px-1.5 py-0.2 rounded">
+              <span className="text-caption font-mono font-bold bg-primary-500/20 text-primary-700 dark:text-primary-300 border border-primary-500/40 px-1.5 py-0.2 rounded">
                 Turf.js Geodesic
               </span>
             </div>
-            <p className="text-[10px] text-surface-500 tabular-nums font-mono font-semibold">
+            <p className="text-caption text-surface-500 tabular-nums font-mono font-semibold">
               Center: [{center[0].toFixed(4)}, {center[1].toFixed(4)}] • WGS84
             </p>
           </div>
@@ -615,7 +615,7 @@ export const ArcGisSpatialGeoprocessingHUD: React.FC<ArcGisSpatialGeoprocessingH
                 {/* Distance Presets */}
                 <div className="space-y-2">
                   <div className="flex items-center justify-between text-xs">
-                    <label className="text-[10px] font-bold uppercase tracking-wider text-surface-500">
+                    <label className="text-caption font-bold uppercase tracking-wider text-surface-500">
                       Geodesic Catchment Radius
                     </label>
                     <span className="tabular-nums font-mono text-xs font-semibold text-primary-600 dark:text-primary-400 bg-primary-500/10 px-2 py-0.5 rounded border border-primary-500/30">
@@ -652,7 +652,7 @@ export const ArcGisSpatialGeoprocessingHUD: React.FC<ArcGisSpatialGeoprocessingH
                       aria-label="Geodesic Buffer Radius Slider"
                       className="w-full h-2 bg-muted rounded-lg appearance-none cursor-pointer accent-primary-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                     />
-                    <div className="flex justify-between text-[10px] tabular-nums font-mono text-surface-500 mt-1">
+                    <div className="flex justify-between text-caption tabular-nums font-mono text-surface-500 mt-1">
                       <span>50m (Immediate)</span>
                       <span>500m (Walkable)</span>
                       <span>1km (Neighborhood)</span>
@@ -664,7 +664,7 @@ export const ArcGisSpatialGeoprocessingHUD: React.FC<ArcGisSpatialGeoprocessingH
                 {/* Real-time Feature Intersection Summary */}
                 <div className="bg-muted/70 border border-border-default/80 rounded-2xl p-3.5 space-y-3">
                   <div className="flex items-center justify-between text-xs border-b border-border-default/70 pb-2">
-                    <span className="text-[10px] font-bold uppercase tracking-wider text-surface-500">Intersected Parcels</span>
+                    <span className="text-caption font-bold uppercase tracking-wider text-surface-500">Intersected Parcels</span>
                     <span className="tabular-nums font-mono text-xs font-semibold text-state-success dark:text-state-success bg-state-success/10 px-2 py-0.5 rounded border border-state-success/30">
                       {intersectedParcels.length} Cadastral Erven
                     </span>
@@ -672,11 +672,11 @@ export const ArcGisSpatialGeoprocessingHUD: React.FC<ArcGisSpatialGeoprocessingH
 
                   <div className="grid grid-cols-2 gap-2 text-xs">
                     <div className="bg-elevated p-2.5 rounded-xl border border-border-default">
-                      <span className="text-[10px] font-bold uppercase tracking-wider text-surface-500 block mb-0.5">Total Roll Valuation</span>
+                      <span className="text-caption font-bold uppercase tracking-wider text-surface-500 block mb-0.5">Total Roll Valuation</span>
                       <span className="tabular-nums font-mono text-xs font-semibold text-fg-primary">{formatZar(aggregateMetrics.totalValuation)}</span>
                     </div>
                     <div className="bg-elevated p-2.5 rounded-xl border border-border-default">
-                      <span className="text-[10px] font-bold uppercase tracking-wider text-surface-500 block mb-0.5">Total Cadastral Extent</span>
+                      <span className="text-caption font-bold uppercase tracking-wider text-surface-500 block mb-0.5">Total Cadastral Extent</span>
                       <span className="tabular-nums font-mono text-xs font-semibold text-primary-600 dark:text-primary-400">{(aggregateMetrics.totalExtentM2 / 10000).toFixed(2)} Ha</span>
                     </div>
                   </div>
@@ -689,7 +689,7 @@ export const ArcGisSpatialGeoprocessingHUD: React.FC<ArcGisSpatialGeoprocessingH
 
                 {/* Zoning Breakdown Chips */}
                 <div className="space-y-1.5">
-                  <span className="text-[10px] font-bold uppercase tracking-wider text-surface-500 block">
+                  <span className="text-caption font-bold uppercase tracking-wider text-surface-500 block">
                     Zoning Distribution Within Intersect
                   </span>
                   <div className="flex flex-wrap gap-1.5">
@@ -699,7 +699,7 @@ export const ArcGisSpatialGeoprocessingHUD: React.FC<ArcGisSpatialGeoprocessingH
                         className="text-xs tabular-nums font-mono font-semibold bg-muted text-fg-secondary border border-border-default px-2 py-1 rounded-lg flex items-center gap-1.5"
                       >
                         <span className="text-primary-600 dark:text-primary-400">{zoning}</span>
-                        <span className="text-surface-500 text-[10px]">({count})</span>
+                        <span className="text-surface-500 text-caption">({count})</span>
                       </span>
                     ))}
                   </div>
@@ -713,7 +713,7 @@ export const ArcGisSpatialGeoprocessingHUD: React.FC<ArcGisSpatialGeoprocessingH
                 {/* Composite Walkability & Infrastructure Gauge */}
                 <div className="bg-elevated border border-border-default/80 rounded-2xl p-4 flex items-center justify-between">
                   <div>
-                    <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-primary-600 dark:text-primary-400 block mb-1">
+                    <span className="text-caption font-mono font-bold uppercase tracking-wider text-primary-600 dark:text-primary-400 block mb-1">
                       Composite Urban Amenity Index
                     </span>
                     <div className="flex items-baseline gap-2">
@@ -780,10 +780,10 @@ export const ArcGisSpatialGeoprocessingHUD: React.FC<ArcGisSpatialGeoprocessingH
 
                         <div className="text-right shrink-0">
                           <div className="tabular-nums font-mono font-bold text-xs text-fg-primary">
-                            {cat.score} <span className="text-[10px] text-surface-500">/ 100</span>
+                            {cat.score} <span className="text-caption text-surface-500">/ 100</span>
                           </div>
                           <span className={cn(
-                            "text-[10px] tabular-nums font-mono uppercase font-bold",
+                            "text-caption tabular-nums font-mono uppercase font-bold",
                             cat.status === 'optimal' ? "text-state-success dark:text-state-success" :
                             cat.status === 'adequate' ? "text-state-warning dark:text-state-warning" : "text-state-error dark:text-state-error"
                           )}>

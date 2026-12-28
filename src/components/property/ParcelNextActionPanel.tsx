@@ -102,13 +102,13 @@ export const ParcelNextActionPanel: React.FC<ParcelNextActionPanelProps> = ({ pa
   return (
     <div className={cn('grid grid-cols-1 gap-2 sm:grid-cols-2', className)}>
       <div className="rounded-lg border border-border-default bg-elevated/40 p-3">
-        <p className="flex items-center gap-1 text-[10px] font-bold uppercase tracking-widest text-surface-500">
+        <p className="flex items-center gap-1 text-caption font-bold uppercase tracking-widest text-surface-500">
           <Users className="h-3 w-3" aria-hidden /> Ownership / Deal metadata
         </p>
         <p className="mt-1 text-sm font-semibold text-fg-primary">
           {(parcel as unknown as { ownerName?: string }).ownerName ?? 'POPIA-restricted or not available'}
         </p>
-        <p className="text-[11px] text-surface-500">
+        <p className="text-micro text-surface-500">
           {(parcel as unknown as { ownerType?: string }).ownerType ?? 'Individual/Entity'}
           {(parcel as unknown as { ownershipCategory?: string }).ownershipCategory ? ` · ${(parcel as unknown as { ownershipCategory: string }).ownershipCategory}` : ''}
         </p>
@@ -122,10 +122,10 @@ export const ParcelNextActionPanel: React.FC<ParcelNextActionPanelProps> = ({ pa
               >
                 <span className="min-w-0">
                   <span className="block truncate text-xs font-bold text-fg-primary">{d.projectName}</span>
-                  <span className="text-[11px] font-mono text-surface-500">
+                  <span className="text-micro font-mono text-surface-500">
                     {DEAL_STAGE_LABELS[d.stage as DealStage] ?? String(d.stage)} · R {(d.value || 0).toLocaleString()}
                   </span>
-                  <span className="mt-0.5 flex items-center gap-1 text-[10px] text-surface-500">
+                  <span className="mt-0.5 flex items-center gap-1 text-caption text-surface-500">
                     <Users className="h-3 w-3" aria-hidden />
                     {(d.assignedTo ?? []).join(', ') || d.ownerUid} ·{' '}
                     <Calendar className="h-3 w-3" aria-hidden />
@@ -142,12 +142,12 @@ export const ParcelNextActionPanel: React.FC<ParcelNextActionPanelProps> = ({ pa
       </div>
 
       <div className="rounded-lg border border-border-default bg-elevated/40 p-3 flex flex-col">
-        <p className="flex items-center gap-1 text-[10px] font-bold uppercase tracking-widest text-surface-500">
+        <p className="flex items-center gap-1 text-caption font-bold uppercase tracking-widest text-surface-500">
           <Calendar className="h-3 w-3" aria-hidden /> Next action
         </p>
         <p className="mt-1 text-xs font-semibold leading-relaxed text-fg-primary">{nextAction}</p>
         {relatedDeals.length > 0 && (
-          <p className="mt-1 text-[11px] text-surface-500">
+          <p className="mt-1 text-micro text-surface-500">
             Next: {nextActionForStage(relatedDeals[0].stage as DealStage)}
           </p>
         )}
@@ -164,7 +164,7 @@ export const ParcelNextActionPanel: React.FC<ParcelNextActionPanelProps> = ({ pa
             <Link to="/app/deals" className="flex-1">Pipeline</Link>
           </Button>
         </div>
-        <p className="mt-2 text-[11px] text-surface-500">
+        <p className="mt-2 text-micro text-surface-500">
           Deals: {relatedDeals.length} linked · scoped to your active workspace
         </p>
       </div>
@@ -173,7 +173,7 @@ export const ParcelNextActionPanel: React.FC<ParcelNextActionPanelProps> = ({ pa
         <span className="flex items-center gap-1.5 text-xs font-semibold text-primary-700 dark:text-primary-300">
           <Building2 className="h-3.5 w-3.5" aria-hidden /> CRM handoff
         </span>
-        <span className="text-[11px] font-mono text-fg-secondary">
+        <span className="text-micro font-mono text-fg-secondary">
           MAP→SELECTION→TABLE→DETAIL→DEAL→EXPORT
         </span>
       </div>

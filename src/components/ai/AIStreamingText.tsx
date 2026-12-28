@@ -141,7 +141,7 @@ export const AIStreamingText: React.FC<AIStreamingTextProps> = ({
       {isStreaming && (
         <div className="flex items-center gap-2 mt-3 text-primary-500">
           <Loader2 className="w-3 h-3 animate-spin" aria-hidden="true" />
-          <span className="text-[10px] font-medium tracking-wide uppercase italic">Generating Insight...</span>
+          <span className="text-caption font-medium tracking-wide uppercase italic">Generating Insight...</span>
         </div>
       )}
       {!isStreaming && streamError && (
@@ -158,7 +158,7 @@ export const AIStreamingText: React.FC<AIStreamingTextProps> = ({
                   ? 'AI synthesis stream interrupted — partial output shown above.'
                   : 'AI synthesis failed before output could be generated.'}
               </p>
-              <p className="text-[11px] text-surface-700 dark:text-surface-300 break-words">
+              <p className="text-micro text-surface-700 dark:text-surface-300 break-words">
                 {streamError}
               </p>
             </div>
@@ -180,7 +180,7 @@ export const AIStreamingText: React.FC<AIStreamingTextProps> = ({
       {!isStreaming && !streamError && text && (
         <div
           data-testid="ai-stream-complete-footer"
-          className="mt-3 flex items-center gap-1.5 text-[10px] uppercase tracking-widest font-bold text-surface-600"
+          className="mt-3 flex items-center gap-1.5 text-caption uppercase tracking-widest font-bold text-surface-600"
         >
           <Sparkles className="w-3 h-3" aria-hidden="true" />
           <span>AI-generated insight based on available data</span>

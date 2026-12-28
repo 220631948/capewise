@@ -805,8 +805,8 @@ const ParcelDetailPageContent = () => {
                       variant="secondary"
                       className={
                         isVerifiedRecord
-                          ? 'bg-state-success-bg text-state-success border border-state-success-border font-mono text-[11px]'
-                          : 'bg-state-warning-bg text-state-warning border border-state-warning-border font-mono text-[11px]'
+                          ? 'bg-state-success-bg text-state-success border border-state-success-border font-mono text-micro'
+                          : 'bg-state-warning-bg text-state-warning border border-state-warning-border font-mono text-micro'
                       }
                     >
                       {isVerifiedRecord ? 'Verified Record' : 'Demo — Unverified'}
@@ -903,7 +903,7 @@ const ParcelDetailPageContent = () => {
                           Risk Assessment Breakdown
                         </h2>
                         <div className="flex gap-2">
-                          <Badge variant="outline" className="text-[11px] uppercase tracking-tighter">
+                          <Badge variant="outline" className="text-micro uppercase tracking-tighter">
                             Ref: PR-{parcelId?.slice(-6).toUpperCase()}
                           </Badge>
                         </div>
@@ -927,7 +927,7 @@ const ParcelDetailPageContent = () => {
                                 </div>
                                 <ul className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-1">
                                   {sub.factors.map((f, j) => (
-                                    <li key={j} className="text-[11px] text-surface-600 flex items-start gap-1.5">
+                                    <li key={j} className="text-micro text-surface-600 flex items-start gap-1.5">
                                       <span className="text-surface-300 mt-1">•</span> {f}
                                     </li>
                                   ))}
@@ -942,7 +942,7 @@ const ParcelDetailPageContent = () => {
                         <h3 className="text-xs font-bold text-primary-900 uppercase mb-2 flex items-center gap-1.5">
                           <Info className="h-3.5 w-3.5" /> Environmental Outlook
                         </h3>
-                        <p className="text-[11px] text-primary-800 leading-relaxed italic">
+                        <p className="text-micro text-primary-800 leading-relaxed italic">
                            The risk assessment factors in current climate trajectories and topological constraints. Flood hazard classification is based on the 1:100 year flood line projections from municipal datasets. Coastal exposure risk incorporates sea-level rise projections for 2050.
                         </p>
                       </div>
@@ -1050,7 +1050,7 @@ const ParcelDetailPageContent = () => {
                             />
                           </Suspense>
                           {isStreetViewLoaded && (
-                            <div className="absolute top-2 right-2 bg-surface-900/70 backdrop-blur-sm text-surface-100 text-[11px] px-2 py-0.5 rounded pointer-events-none">
+                            <div className="absolute top-2 right-2 bg-surface-900/70 backdrop-blur-sm text-surface-100 text-micro px-2 py-0.5 rounded pointer-events-none">
                                Google Street View™
                             </div>
                           )}

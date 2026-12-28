@@ -173,7 +173,7 @@ export const SiteMeasurementHUD: React.FC<SiteMeasurementHUDProps> = ({
                 LIVE GIS
               </span>
             </h4>
-            <p className="text-[10px] text-surface-500">Draw on canvas to measure real-time site dimensions</p>
+            <p className="text-caption text-surface-500">Draw on canvas to measure real-time site dimensions</p>
           </div>
         </div>
         <button
@@ -238,7 +238,7 @@ export const SiteMeasurementHUD: React.FC<SiteMeasurementHUDProps> = ({
 
       {/* Units Switcher */}
       <div className="flex items-center justify-between mb-2 px-1">
-        <span className="text-[10px] font-bold uppercase tracking-wider text-surface-500">Units</span>
+        <span className="text-caption font-bold uppercase tracking-wider text-surface-500">Units</span>
         <div className="flex gap-1 bg-muted/80 rounded-xl p-1 border border-border-default/80" role="toolbar" aria-label="Measurement units system">
           <button
             type="button"

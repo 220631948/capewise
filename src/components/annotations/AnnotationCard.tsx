@@ -109,7 +109,7 @@ export const AnnotationCard: React.FC<AnnotationCardProps> = ({
                 <div className="p-1 px-1.5 rounded bg-surface-100 border border-surface-200 text-caption font-bold uppercase tracking-wider text-surface-500 flex items-center gap-1">
                    <TargetIcon className="h-2 w-2" /> {annotation.targetType.replace('-', ' ')}
                 </div>
-                <span className="text-[10px] text-surface-400 font-medium flex items-center gap-1">
+                <span className="text-caption text-surface-400 font-medium flex items-center gap-1">
                    <Clock className="h-2.5 w-2.5" />
                    {updatedAtMs !== null ? format(updatedAtMs, 'MMM d, yyyy') : 'Recently'}
                 </span>
@@ -132,7 +132,7 @@ export const AnnotationCard: React.FC<AnnotationCardProps> = ({
 
         <div className="flex flex-wrap gap-2 mb-4">
            {projectName && (
-             <div className="flex items-center gap-1.5 text-[10px] text-state-error font-semibold bg-state-error-bg px-2 py-1 rounded w-fit border border-state-error-border">
+             <div className="flex items-center gap-1.5 text-caption text-state-error font-semibold bg-state-error-bg px-2 py-1 rounded w-fit border border-state-error-border">
                 <Building2 className="h-2.5 w-2.5" />
                 {projectName}
              </div>
@@ -155,7 +155,7 @@ export const AnnotationCard: React.FC<AnnotationCardProps> = ({
            <Button 
              variant="outline" 
              size="sm" 
-             className="h-7 text-[10px] font-bold uppercase"
+             className="h-7 text-caption font-bold uppercase"
              onClick={() => onEdit(annotation)}
              aria-labelledby={editAction.labelledBy}
              itemContext={annotation.title}
@@ -165,7 +165,7 @@ export const AnnotationCard: React.FC<AnnotationCardProps> = ({
            <Button 
              variant="outline" 
              size="sm" 
-             className="h-7 text-[10px] font-bold uppercase"
+             className="h-7 text-caption font-bold uppercase"
              onClick={() => onView(annotation)}
              aria-labelledby={viewAction.labelledBy}
              itemContext={annotation.title}

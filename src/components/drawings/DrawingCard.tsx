@@ -131,7 +131,7 @@ export const DrawingCard: React.FC<DrawingCardProps> = ({
              <h3 className="font-semibold text-surface-900 leading-tight truncate mb-1" title={drawing.title}>
                {drawing.title || 'Untitled Drawing'}
              </h3>
-             <div className="flex items-center gap-2 text-[10px] text-surface-400 font-medium">
+             <div className="flex items-center gap-2 text-caption text-surface-400 font-medium">
                 <span className="capitalize">{drawing.geometryType}</span>
                 <span>&bull;</span>
                 <span className="flex items-center gap-1">
@@ -146,7 +146,7 @@ export const DrawingCard: React.FC<DrawingCardProps> = ({
 
           <div className="space-y-2 mb-4">
              {projectName && (
-               <div className="flex items-center gap-1.5 text-[10px] text-state-error font-semibold bg-state-error-bg px-2 py-1 rounded w-fit border border-state-error-border">
+               <div className="flex items-center gap-1.5 text-caption text-state-error font-semibold bg-state-error-bg px-2 py-1 rounded w-fit border border-state-error-border">
                   <FolderOpen className="h-2.5 w-2.5" />
                   {projectName}
                </div>
@@ -180,7 +180,7 @@ export const DrawingCard: React.FC<DrawingCardProps> = ({
              <Button 
                variant="outline" 
                size="sm" 
-               className="flex-1 h-8 text-[10px] font-bold uppercase"
+               className="flex-1 h-8 text-caption font-bold uppercase"
                onClick={() => onView(drawing)}
              >
                 <MapIcon className="h-3 w-3 mr-1.5" /> View on Map

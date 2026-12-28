@@ -140,7 +140,7 @@ export const MapWorkbenchActions = React.memo<MapWorkbenchActionsProps>(
             align="end"
             className="w-64 bg-elevated border border-border-default/80 shadow-xl"
           >
-            <DropdownMenuLabel className="text-[11px] font-mono text-surface-500">
+            <DropdownMenuLabel className="text-micro font-mono text-surface-500">
               Map &amp; Parcel Exports
             </DropdownMenuLabel>
             <DropdownMenuSeparator />
@@ -151,7 +151,7 @@ export const MapWorkbenchActions = React.memo<MapWorkbenchActionsProps>(
               <Download className="w-4 h-4 text-primary-500 shrink-0" aria-hidden="true" />
               <div className="flex flex-col">
                 <span className="text-xs font-semibold">Export Data</span>
-                <span className="text-[11px] text-surface-500">
+                <span className="text-micro text-surface-500">
                   GeoJSON, KML, CSV, DXF (Lo19 / WGS84)
                 </span>
               </div>
@@ -163,7 +163,7 @@ export const MapWorkbenchActions = React.memo<MapWorkbenchActionsProps>(
               <Camera className="w-4 h-4 text-primary-500 shrink-0" aria-hidden="true" />
               <div className="flex flex-col">
                 <span className="text-xs font-semibold">Capture View</span>
-                <span className="text-[11px] text-surface-500">
+                <span className="text-micro text-surface-500">
                   Download current map viewport (PNG)
                 </span>
               </div>
@@ -176,7 +176,7 @@ export const MapWorkbenchActions = React.memo<MapWorkbenchActionsProps>(
                 <Printer className="w-4 h-4 text-primary-500 shrink-0" aria-hidden="true" />
                 <div className="flex flex-col">
                   <span className="text-xs font-semibold">Print Map Sheet</span>
-                  <span className="text-[11px] text-surface-500">
+                  <span className="text-micro text-surface-500">
                     A4 / A3 cartographic PDF with legend &amp; scale
                   </span>
                 </div>
@@ -189,7 +189,7 @@ export const MapWorkbenchActions = React.memo<MapWorkbenchActionsProps>(
               <FileSpreadsheet className="w-4 h-4 text-primary-500 shrink-0" aria-hidden="true" />
               <div className="flex flex-col">
                 <span className="text-xs font-semibold">Parcel Table Export</span>
-                <span className="text-[11px] text-surface-500">
+                <span className="text-micro text-surface-500">
                   CSV, GeoJSON, DXF, PDF, JSON spreadsheet
                 </span>
               </div>
@@ -223,7 +223,7 @@ export const MapWorkbenchActions = React.memo<MapWorkbenchActionsProps>(
             align="end"
             className="w-56 bg-elevated border border-border-default/80 shadow-xl"
           >
-            <DropdownMenuLabel className="text-[11px] font-mono text-surface-500">
+            <DropdownMenuLabel className="text-micro font-mono text-surface-500">
               Intelligence Rail
             </DropdownMenuLabel>
             <DropdownMenuSeparator />
@@ -276,7 +276,7 @@ export const MapWorkbenchActions = React.memo<MapWorkbenchActionsProps>(
             align="end"
             className="w-60 bg-elevated border border-border-default/80 shadow-xl"
           >
-            <DropdownMenuLabel className="text-[11px] font-mono text-surface-500">
+            <DropdownMenuLabel className="text-micro font-mono text-surface-500">
               Workbench Utilities
             </DropdownMenuLabel>
             <DropdownMenuSeparator />

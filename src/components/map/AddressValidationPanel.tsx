@@ -98,19 +98,19 @@ export const AddressValidationPanel: React.FC<AddressValidationPanelProps> = ({ 
                 <div className="flex items-start gap-2">
                     <SearchCheck className="w-4 h-4 text-state-success mt-0.5 shrink-0" />
                     <div>
-                        <p className="text-[11px] font-bold text-surface-900 leading-none">Standardized Postal Address</p>
-                        <p className="text-[10px] text-surface-500 mt-1">{addressData.formattedAddress}</p>
+                        <p className="text-micro font-bold text-surface-900 leading-none">Standardized Postal Address</p>
+                        <p className="text-caption text-surface-500 mt-1">{addressData.formattedAddress}</p>
                     </div>
                 </div>
 
                 <div className="grid grid-cols-2 gap-2 pt-1">
                     <div className="bg-surface-50/50 p-2 rounded border border-state-success/50">
                         <span className="text-caption uppercase font-bold text-surface-400 block mb-0.5">Match Level</span>
-                        <span className="text-[10px] font-bold text-surface-700">{verdict.validationGranularity}</span>
+                        <span className="text-caption font-bold text-surface-700">{verdict.validationGranularity}</span>
                     </div>
                     <div className="bg-surface-50/50 p-2 rounded border border-state-success/50">
                         <span className="text-caption uppercase font-bold text-surface-400 block mb-0.5">Verification</span>
-                        <span className="text-[10px] font-bold text-state-success flex items-center gap-1">
+                        <span className="text-caption font-bold text-state-success flex items-center gap-1">
                             {verdict.hasUnconfirmedComponents ? (
                                 <><AlertTriangle className="w-2.5 h-2.5 text-state-warning" /> Unconfirmed</>
                             ) : (

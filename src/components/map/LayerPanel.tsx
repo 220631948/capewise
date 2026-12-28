@@ -205,7 +205,7 @@ const SortableActiveLayerItem = ({ id, name, layerInfo, onToggle, isSelected, on
         <div className="flex items-center gap-1.5 w-full min-w-0">
           <span className="truncate flex-1 min-w-0 font-medium" title={name}>{name}</span>
           {layerStatus[id]?.loaded !== undefined && (
-              <span className="text-[10px] text-fg-secondary bg-muted px-1.5 py-0.5 rounded-full shrink-0 font-mono tabular-nums ml-1">
+              <span className="text-caption text-fg-secondary bg-muted px-1.5 py-0.5 rounded-full shrink-0 font-mono tabular-nums ml-1">
                 {layerStatus[id].loaded}{layerStatus[id].total ? ` / ${layerStatus[id].total}` : ''}
               </span>
           )}
@@ -213,7 +213,7 @@ const SortableActiveLayerItem = ({ id, name, layerInfo, onToggle, isSelected, on
             <Loader2 className="h-3 w-3 animate-spin text-surface-400 shrink-0" aria-hidden="true" />
           )}
           {layerStatus[id]?.error && (
-            <span className="text-[10px] text-state-error shrink-0" title={layerStatus[id]?.error || "Error"}>⚠️</span>
+            <span className="text-caption text-state-error shrink-0" title={layerStatus[id]?.error || "Error"}>⚠️</span>
           )}
         </div>
       </button>
@@ -634,7 +634,7 @@ export const LayerPanel = React.memo<LayerPanelProps>(({
           </div>
           <div className="flex items-center justify-between gap-2 pl-5 pr-0.5">
             <span className={cn(
-              "text-[10px] font-semibold px-1.5 py-0.5 rounded-full font-mono tabular-nums shrink-0",
+              "text-caption font-semibold px-1.5 py-0.5 rounded-full font-mono tabular-nums shrink-0",
               activeInGroupCount > 0 ? "bg-primary-500/10 text-primary-600 dark:text-primary-400 font-bold" : "text-fg-secondary bg-muted"
             )}>
               {activeInGroupCount}/{layersToRender.length}
@@ -651,7 +651,7 @@ export const LayerPanel = React.memo<LayerPanelProps>(({
           </div>
         </div>
         {!searchTerm && (
-          <p className="text-[10px] text-surface-700 mb-2 leading-tight px-1 ml-5 font-medium">
+          <p className="text-caption text-surface-700 mb-2 leading-tight px-1 ml-5 font-medium">
             {helperText}
           </p>
         )}
@@ -705,7 +705,7 @@ export const LayerPanel = React.memo<LayerPanelProps>(({
                       {layer.name}
                     </span>
                     {isActive && layerStatus[layer.id]?.loaded !== undefined && (
-                       <span className="text-[10px] text-fg-secondary bg-muted px-1.5 py-0.5 rounded-full shrink-0 font-mono tabular-nums ml-1">
+                       <span className="text-caption text-fg-secondary bg-muted px-1.5 py-0.5 rounded-full shrink-0 font-mono tabular-nums ml-1">
                          {layerStatus[layer.id].loaded}{layerStatus[layer.id].total ? ` / ${layerStatus[layer.id].total}` : ''}
                        </span>
                     )}
@@ -713,14 +713,14 @@ export const LayerPanel = React.memo<LayerPanelProps>(({
                       <Loader2 className="h-3 w-3 animate-spin text-surface-400 shrink-0" />
                     )}
                     {isActive && layerStatus[layer.id]?.error && (
-                      <span className="text-[10px] text-state-error shrink-0" title={layerStatus[layer.id]?.error || "Error"}>⚠️</span>
+                      <span className="text-caption text-state-error shrink-0" title={layerStatus[layer.id]?.error || "Error"}>⚠️</span>
                     )}
                   </div>
                   {caps && (
                     <div className="flex items-center gap-1 mt-0.5">
                       {caps.supportsOffline && <span title="Supports Offline Cache"><WifiOff className="h-2.5 w-2.5 text-surface-400" /></span>}
                       {caps.supportsFiltering && <span title="Supports Municipality Filtering"><Filter className="h-2.5 w-2.5 text-surface-400" /></span>}
-                      {caps.geometryType && <span className="text-[11px] text-surface-700 px-1 border border-surface-300 rounded font-medium">{caps.geometryType}</span>}
+                      {caps.geometryType && <span className="text-micro text-surface-700 px-1 border border-surface-300 rounded font-medium">{caps.geometryType}</span>}
                     </div>
                   )}
                   {isSelected && (() => {
@@ -730,12 +730,12 @@ export const LayerPanel = React.memo<LayerPanelProps>(({
                     return (
                       <div className="flex flex-wrap gap-1 mt-1.5">
                         {lg.items.slice(0, 4).map((it: any, idx: number) => (
-                          <span key={idx} className="inline-flex items-center gap-1 text-[11px] px-1.5 py-0.5 rounded-full border border-surface-200 bg-surface-50 text-surface-700">
+                          <span key={idx} className="inline-flex items-center gap-1 text-micro px-1.5 py-0.5 rounded-full border border-surface-200 bg-surface-50 text-surface-700">
                             {it.color && <span className="w-2 h-2 rounded-sm shrink-0 border border-surface-900/10 dark:border-surface-100/10" style={{ backgroundColor: it.color }} />}
                             {it.label}
                           </span>
                         ))}
-                        {lg.items.length > 4 && <span className="text-[11px] text-fg-secondary font-medium">+{lg.items.length - 4}</span>}
+                        {lg.items.length > 4 && <span className="text-micro text-fg-secondary font-medium">+{lg.items.length - 4}</span>}
                       </div>
                     );
                   })()}
@@ -900,7 +900,7 @@ export const LayerPanel = React.memo<LayerPanelProps>(({
              </button>
              {!collapsedSections.activeLayers && (
                <div id="layer-panel-section-active-layers" className="mt-2 animate-fadeIn">
-                 <p className="text-[10px] text-fg-secondary mb-2 leading-tight px-1">
+                 <p className="text-caption text-fg-secondary mb-2 leading-tight px-1">
                    Drag layers to reorder them on the map. Top layers render above bottom layers.
                  </p>
                  <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
@@ -909,7 +909,7 @@ export const LayerPanel = React.memo<LayerPanelProps>(({
                         <div className="flex items-center justify-between gap-2 p-2 mb-1 bg-primary-50 border border-primary-100 rounded-lg">
                            <div className="flex items-center gap-2 min-w-0">
                               <div className="w-2 h-2 rounded-full bg-primary-500 animate-ping shrink-0" />
-                              <label htmlFor="layer-panel-project-pulse" className="text-[10px] font-bold text-primary-700 uppercase tracking-tight cursor-pointer">Spatial Project Pulse</label>
+                              <label htmlFor="layer-panel-project-pulse" className="text-caption font-bold text-primary-700 uppercase tracking-tight cursor-pointer">Spatial Project Pulse</label>
                            </div>
                            <Switch
                              id="layer-panel-project-pulse"
@@ -920,11 +920,11 @@ export const LayerPanel = React.memo<LayerPanelProps>(({
                         </div>
                         <div className="flex items-center justify-between gap-2 p-2 mb-1 bg-primary-50 dark:bg-primary-950 border border-primary-100 dark:border-primary-800 rounded-lg">
                            <div className="flex flex-col gap-0.5 min-w-0">
-                              <label htmlFor="layer-panel-suburb-choropleth" className="text-[10px] font-bold text-primary-700 dark:text-primary-300 uppercase tracking-tight cursor-pointer">
+                              <label htmlFor="layer-panel-suburb-choropleth" className="text-caption font-bold text-primary-700 dark:text-primary-300 uppercase tracking-tight cursor-pointer">
                                 Suburb Valuation Choropleth
                               </label>
                               <span className={cn(
-                                "text-[11px] leading-tight",
+                                "text-micro leading-tight",
                                 suburbChoroplethError
                                   ? "text-state-error"
                                   : "text-primary-600/80 dark:text-primary-400/80"
@@ -994,7 +994,7 @@ export const LayerPanel = React.memo<LayerPanelProps>(({
              </button>
              {!collapsedSections.municipalityFilter && (
                <div id="layer-panel-section-municipality-filter" className="mt-2 animate-fadeIn">
-                 <p className="text-[10px] text-fg-secondary mb-2 leading-tight px-1 font-medium">
+                 <p className="text-caption text-fg-secondary mb-2 leading-tight px-1 font-medium">
                    Isolate features by municipality boundary.
                  </p>
                  <MunicipalitySelector />
@@ -1021,7 +1021,7 @@ export const LayerPanel = React.memo<LayerPanelProps>(({
              </button>
              {!collapsedSections.basemaps && (
                <div id="layer-panel-section-basemaps" className="mt-3 space-y-4 animate-fadeIn">
-                 <p className="text-[10px] text-fg-secondary mb-2 leading-tight px-1 font-medium">
+                 <p className="text-caption text-fg-secondary mb-2 leading-tight px-1 font-medium">
                    Base contextual map style.
                  </p>
                  <div className="grid grid-cols-2 lg:grid-cols-4 gap-2">
@@ -1034,7 +1034,7 @@ export const LayerPanel = React.memo<LayerPanelProps>(({
                      <div className="aspect-video bg-surface-100 flex items-center justify-center bg-[url('https://www.transparenttextures.com/patterns/cubes.png')]">
                        <LayoutTemplate className="h-4 w-4 text-surface-400" />
                      </div>
-                     <div className="absolute inset-x-0 bottom-0 bg-surface-50/90 text-[10px] font-medium py-1 px-1 border-t border-surface-200">
+                     <div className="absolute inset-x-0 bottom-0 bg-surface-50/90 text-caption font-medium py-1 px-1 border-t border-surface-200">
                        Roadmap
                      </div>
                    </button>
@@ -1049,7 +1049,7 @@ export const LayerPanel = React.memo<LayerPanelProps>(({
                        <div className="absolute inset-0 bg-[url('https://www.transparenttextures.com/patterns/clean-textile.png')] opacity-30"></div>
                        <LayoutTemplate className="h-4 w-4 text-state-success relative z-status" />
                      </div>
-                     <div className="absolute inset-x-0 bottom-0 bg-surface-50/90 text-surface-900 text-[10px] font-medium py-1 px-1 border-t border-surface-200">
+                     <div className="absolute inset-x-0 bottom-0 bg-surface-50/90 text-surface-900 text-caption font-medium py-1 px-1 border-t border-surface-200">
                        Terrain
                      </div>
                    </button>
@@ -1064,7 +1064,7 @@ export const LayerPanel = React.memo<LayerPanelProps>(({
                        <div className="absolute inset-0 bg-[url('https://www.transparenttextures.com/patterns/stardust.png')] opacity-30"></div>
                        <Eye className="h-4 w-4 text-surface-300 relative z-status" />
                      </div>
-                     <div className="absolute inset-x-0 bottom-0 bg-surface-900/90 text-surface-100 text-[10px] font-medium py-1 px-1 border-t border-surface-700">                       Hybrid
+                     <div className="absolute inset-x-0 bottom-0 bg-surface-900/90 text-surface-100 text-caption font-medium py-1 px-1 border-t border-surface-700">                       Hybrid
                      </div>
                    </button>
                    <button
@@ -1078,7 +1078,7 @@ export const LayerPanel = React.memo<LayerPanelProps>(({
                        <div className="absolute inset-0 bg-[url('https://www.transparenttextures.com/patterns/stardust.png')] opacity-40"></div>
                        <EyeOff className="h-4 w-4 text-surface-400 relative z-status" />
                      </div>
-                     <div className="absolute inset-x-0 bottom-0 bg-surface-900/90 text-surface-100 text-[10px] font-medium py-1 px-1 border-t border-surface-700">
+                     <div className="absolute inset-x-0 bottom-0 bg-surface-900/90 text-surface-100 text-caption font-medium py-1 px-1 border-t border-surface-700">
                        Satellite
                      </div>
                    </button>
@@ -1119,7 +1119,7 @@ export const LayerPanel = React.memo<LayerPanelProps>(({
                              onClick={() => setMapTheme(t.id)}
                              aria-pressed={mapTheme === t.id}
                              className={cn(
-                                "min-h-6 flex-1 py-1 px-2 text-[10px] font-bold rounded-md transition-all border",
+                                "min-h-6 flex-1 py-1 px-2 text-caption font-bold rounded-md transition-all border",
                                 mapTheme === t.id ? "bg-surface-800 text-surface-100 border-surface-800 shadow-sm" : "bg-surface-50 text-surface-600 border-surface-200 hover:bg-surface-100"
                              )}
                           >
@@ -1155,7 +1155,7 @@ export const LayerPanel = React.memo<LayerPanelProps>(({
                           onChange={(e) => setHistoricalYear(parseInt(e.target.value, 10))}
                           className="w-full h-1.5 bg-surface-200 rounded-lg appearance-none cursor-pointer accent-primary-500"
                         />
-                        <div className="flex justify-between mt-1 text-[10px] text-surface-500 font-medium font-mono">
+                        <div className="flex justify-between mt-1 text-caption text-surface-500 font-medium font-mono">
                           <span>1984</span>
                           <span className="text-primary-600 font-bold bg-primary-50 px-1.5 py-0.5 rounded">{historicalYear}</span>
                           <span>2023</span>
@@ -1210,17 +1210,17 @@ export const LayerPanel = React.memo<LayerPanelProps>(({
         {profile?.tenantId && (
           <section className="bg-primary-500/10 -mx-2.5 px-2.5 py-4 border-y border-primary-500/20">
             <div className="flex items-center justify-between mb-3">
-              <h3 className="text-[10px] font-bold uppercase tracking-widest text-primary-700 dark:text-primary-300 flex items-center gap-2 font-mono">
+              <h3 className="text-caption font-bold uppercase tracking-widest text-primary-700 dark:text-primary-300 flex items-center gap-2 font-mono">
                 <FileStack className="h-3.5 w-3.5" />
                 Private Tenant Data
               </h3>
-              <div className="px-1.5 py-0.5 rounded-full bg-primary-500/20 text-primary-700 dark:text-primary-300 text-[11px] font-bold font-mono">
+              <div className="px-1.5 py-0.5 rounded-full bg-primary-500/20 text-primary-700 dark:text-primary-300 text-micro font-bold font-mono">
                 TENANT SCOPED
               </div>
             </div>
             
             <div className="space-y-3">
-              <div className="text-[11px] text-primary-700/80 dark:text-primary-300/80 leading-relaxed font-sans">
+              <div className="text-micro text-primary-700/80 dark:text-primary-300/80 leading-relaxed font-sans">
                 Imported GeoJSON layers are isolated to <strong>{profile.fullName || 'Organization'}</strong>.
               </div>
 
@@ -1243,7 +1243,7 @@ export const LayerPanel = React.memo<LayerPanelProps>(({
                  <Button 
                    variant="outline" 
                    size="sm" 
-                   className="w-full text-[10px] h-8 border-primary-500/30 bg-surface-50 hover:bg-primary-500/10 text-primary-600 dark:text-primary-400 font-bold border-dashed cursor-pointer font-mono"
+                   className="w-full text-caption h-8 border-primary-500/30 bg-surface-50 hover:bg-primary-500/10 text-primary-600 dark:text-primary-400 font-bold border-dashed cursor-pointer font-mono"
                    onClick={() => document.getElementById('geojson-import-input')?.click()}
                  >
                    <Plus className="w-3 h-3 mr-1" /> File
@@ -1251,7 +1251,7 @@ export const LayerPanel = React.memo<LayerPanelProps>(({
                  <Button 
                    variant="outline" 
                    size="sm" 
-                   className="w-full text-[10px] h-8 border-primary-500/30 bg-surface-50 hover:bg-primary-500/10 text-primary-600 dark:text-primary-400 font-bold border-dashed cursor-pointer font-mono"
+                   className="w-full text-caption h-8 border-primary-500/30 bg-surface-50 hover:bg-primary-500/10 text-primary-600 dark:text-primary-400 font-bold border-dashed cursor-pointer font-mono"
                    onClick={() => {
                       setCustomGeoJsonUrl('');
                       setShowUrlImportModal(true);
@@ -1289,7 +1289,7 @@ export const LayerPanel = React.memo<LayerPanelProps>(({
                  />
                  </label>
               </div>
-              <div className="mt-2 flex items-center justify-between text-[10px] text-surface-500">
+              <div className="mt-2 flex items-center justify-between text-caption text-surface-500">
                 <span>.geojson, .kml, .kmz, Shapefile (.zip)</span>
                 <Link
                   to="/app/import"
@@ -1300,7 +1300,7 @@ export const LayerPanel = React.memo<LayerPanelProps>(({
               </div>
 
               {isImporting && (
-                <div className="flex items-center gap-2 text-[10px] text-primary-600 dark:text-primary-400 animate-pulse font-medium">
+                <div className="flex items-center gap-2 text-caption text-primary-600 dark:text-primary-400 animate-pulse font-medium">
                   <Loader2 className="w-3 h-3 animate-spin" /> Processing geometry...
                 </div>
               )}
@@ -1347,7 +1347,7 @@ export const LayerPanel = React.memo<LayerPanelProps>(({
             className="space-y-4 text-xs"
           >
             <div className="space-y-1">
-              <label className="text-surface-500 uppercase tracking-widest text-[11px] font-mono font-bold block">
+              <label className="text-surface-500 uppercase tracking-widest text-micro font-mono font-bold block">
                 GeoJSON URL
               </label>
               <Input

@@ -19,7 +19,7 @@
  *   - @import tailwindcss + self-hosted @font-face (Inter, Space Grotesk, JetBrains Mono;
  *     latin woff2 under /assets/fonts/ — no third-party font origin, LPD-011 2026-10-13)
  *   - @theme block; @custom-variant dark; :root / .dark variables
- *   - Typography scale (--text-display-xl/lg/md, --text-h1/h2/h3, --text-body/small/meta/caption)
+ *   - Typography scale (--text-display-xl/lg/md, --text-h1/h2/h3, --text-body/small/meta/micro/caption)
  *   - Elevation scale (--shadow-elevation-1/2/3 via var indirection, strengthened in .dark)
  *
  * DEPENDENCIES:
@@ -82,6 +82,10 @@
  *   - 2026-12-27: Unlocked native OpenType fvar weight axes on self-hosted variable fonts
  *     (Inter 100 900, JetBrains Mono 400 800) to eliminate browser faux-bolding, and added
  *     --text-caption (0.625rem / 10px) as the compact GIS badge/caption floor below text-meta.
+ *   - 2026-12-28: Codified --text-micro (0.6875rem / 11px, line-height 1.4) between --text-meta
+ *     and --text-caption for high-density GIS tables and controls, and added semantic scrim and
+ *     on-dark overlay/border tokens across :root, .dark, and .public-editorial for zero-drift
+ *     strict token gating.
  *
  * AI AGENT NOTES:
  *   - Prefer semantic tokens (bg-canvas/elevated/muted/inverse/primary-fill, text-fg-primary/
@@ -299,6 +303,20 @@
   --color-border-default: var(--border-default);
   --color-border-control: var(--border-control);
 
+  /* Semantic photo scrims and on-dark container overlay/border tokens
+     (defined in :root, .dark, and .public-editorial).
+     Generates bg-scrim-soft/medium/strong, bg-overlay-dark-subtle/medium,
+     bg-overlay-on-dark, and border-border-on-dark-subtle/default/strong. */
+  --color-scrim-soft: var(--scrim-soft);
+  --color-scrim-medium: var(--scrim-medium);
+  --color-scrim-strong: var(--scrim-strong);
+  --color-overlay-dark-subtle: var(--overlay-dark-subtle);
+  --color-overlay-dark-medium: var(--overlay-dark-medium);
+  --color-overlay-on-dark: var(--overlay-on-dark);
+  --color-border-on-dark-subtle: var(--border-on-dark-subtle);
+  --color-border-on-dark: var(--border-on-dark);
+  --color-border-on-dark-strong: var(--border-on-dark-strong);
+
   /* Semantic status tokens (define --state-* in :root / .dark) */
   --color-state-success: var(--state-success);
   --color-state-success-bg: var(--state-success-bg);
@@ -324,11 +342,15 @@
 
   /* Typography scale — semantic sizes (Tailwind v4 --text-* tokens).
      Generates utilities: text-display-xl/lg/md, text-h1/h2/h3,
-     text-body, text-small, text-meta, text-caption.
+     text-body, text-small, text-meta, text-micro, text-caption.
      2026-09-15 UI Evolution: aligned to spec — 64/52/40/32/24/20/16/14/12 px.
      2026-12-27: added --text-caption (10px / 0.625rem) as the minimum compact
      GIS badge, kbd, and metadata floor below text-meta (12px); sub-10px text is
-     disallowed in non-exempt UI files by verify-ui-ux-static-tokens.mjs. */
+     disallowed in non-exempt UI files by verify-ui-ux-static-tokens.mjs.
+     2026-12-28: added --text-micro (11px / 0.6875rem) as the GIS dense-data
+     intermediate step between text-meta (12px) and text-caption (10px).
+     NOTE: --text-micro is reserved for high-density GIS tables and controls;
+     new marketing or prose views should still use text-meta or text-small. */
   --text-display-xl: 4rem;
   --text-display-xl--line-height: 1.05;
   --text-display-xl--letter-spacing: -0.02em;
@@ -351,6 +373,9 @@
   --text-small--line-height: 1.5;
   --text-meta: 0.75rem;
   --text-meta--line-height: 1.45;
+  /* GIS dense-data intermediate step (11px) — reserved for high-density GIS tables and controls */
+  --text-micro: 0.6875rem;
+  --text-micro--line-height: 1.4;
   --text-caption: 0.625rem;
   --text-caption--line-height: 1.4;
 
@@ -474,6 +499,17 @@
   --fg-placeholder: #5A677A;
   --border-default: #CBD5E1;
   --border-control: #64748B;
+
+  /* Semantic photo scrims and on-dark container overlays/borders (light mode) */
+  --scrim-soft: rgba(0, 0, 0, 0.40);
+  --scrim-medium: rgba(0, 0, 0, 0.50);
+  --scrim-strong: rgba(0, 0, 0, 0.70);
+  --overlay-dark-subtle: rgba(0, 0, 0, 0.10);
+  --overlay-dark-medium: rgba(0, 0, 0, 0.20);
+  --overlay-on-dark: rgba(255, 255, 255, 0.10);
+  --border-on-dark-subtle: rgba(255, 255, 255, 0.08);
+  --border-on-dark: rgba(255, 255, 255, 0.12);
+  --border-on-dark-strong: rgba(255, 255, 255, 0.20);
 
   /*
    * WCAG AA text contrast (Wave 3, 2026-11-29). The @theme primary-500 (#0e98d9)
@@ -674,6 +710,17 @@
   --fg-placeholder: #A3B2C6;
   --border-default: #334155;
   --border-control: #94A3B8;
+
+  /* Semantic photo scrims and on-dark container overlays/borders (dark mode) */
+  --scrim-soft: rgba(0, 0, 0, 0.45);
+  --scrim-medium: rgba(0, 0, 0, 0.55);
+  --scrim-strong: rgba(0, 0, 0, 0.75);
+  --overlay-dark-subtle: rgba(0, 0, 0, 0.16);
+  --overlay-dark-medium: rgba(0, 0, 0, 0.28);
+  --overlay-on-dark: rgba(255, 255, 255, 0.12);
+  --border-on-dark-subtle: rgba(255, 255, 255, 0.10);
+  --border-on-dark: rgba(255, 255, 255, 0.16);
+  --border-on-dark-strong: rgba(255, 255, 255, 0.24);
 
   /*
    * Dark-mode re-pin of the zoning categorical ramp (OI-2, 2026-11-29). The
@@ -1020,6 +1067,15 @@ body {
   --fg-placeholder: #A3B2C6;
   --border-default: #1E293B;
   --border-control: #94A3B8;
+  --scrim-soft: rgba(0, 0, 0, 0.45);
+  --scrim-medium: rgba(0, 0, 0, 0.55);
+  --scrim-strong: rgba(0, 0, 0, 0.75);
+  --overlay-dark-subtle: rgba(0, 0, 0, 0.16);
+  --overlay-dark-medium: rgba(0, 0, 0, 0.28);
+  --overlay-on-dark: rgba(255, 255, 255, 0.12);
+  --border-on-dark-subtle: rgba(255, 255, 255, 0.10);
+  --border-on-dark: rgba(255, 255, 255, 0.16);
+  --border-on-dark-strong: rgba(255, 255, 255, 0.24);
   --color-canvas: #020617;
   --color-elevated: #0F172A;
   --color-muted: #1E293B;
@@ -1033,6 +1089,15 @@ body {
   --color-fg-placeholder: #A3B2C6;
   --color-border-default: #1E293B;
   --color-border-control: #94A3B8;
+  --color-scrim-soft: rgba(0, 0, 0, 0.45);
+  --color-scrim-medium: rgba(0, 0, 0, 0.55);
+  --color-scrim-strong: rgba(0, 0, 0, 0.75);
+  --color-overlay-dark-subtle: rgba(0, 0, 0, 0.16);
+  --color-overlay-dark-medium: rgba(0, 0, 0, 0.28);
+  --color-overlay-on-dark: rgba(255, 255, 255, 0.12);
+  --color-border-on-dark-subtle: rgba(255, 255, 255, 0.10);
+  --color-border-on-dark: rgba(255, 255, 255, 0.16);
+  --color-border-on-dark-strong: rgba(255, 255, 255, 0.24);
   /* Default top HUD inset for public routes (header + mobile nav fallback before ResizeObserver) */
   --hud-top-inset: calc(env(safe-area-inset-top, 0px) + 12.25rem);
 }

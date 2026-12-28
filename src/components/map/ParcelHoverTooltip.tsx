@@ -198,14 +198,14 @@ const ParcelHoverTooltipInner: React.FC<ParcelHoverTooltipProps> = ({
                 <Building className="w-3.5 h-3.5" />
                 <span className="tabular-nums font-mono text-xs font-semibold">Erf {metrics.erfNum}</span>
               </div>
-              <span className="px-1.5 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider bg-state-success/20 text-state-success border border-state-success/30">
+              <span className="px-1.5 py-0.5 rounded text-caption font-bold uppercase tracking-wider bg-state-success/20 text-state-success border border-state-success/30">
                 GV2025 Roll
               </span>
             </div>
 
             {/* Low-Lying Catchment Alert */}
             {metrics.isLowLyingCatchment && (
-              <div className="flex items-center justify-between px-2 py-1 rounded bg-primary-950/80 border border-primary-700/60 text-[10px] font-bold text-primary-300">
+              <div className="flex items-center justify-between px-2 py-1 rounded bg-primary-950/80 border border-primary-700/60 text-caption font-bold text-primary-300">
                 <span className="flex items-center gap-1">
                   <Waves className="w-3 h-3 text-primary-400 shrink-0" />
                   Catchment Basin
@@ -229,20 +229,20 @@ const ParcelHoverTooltipInner: React.FC<ParcelHoverTooltipProps> = ({
             {/* Metrics Grid */}
             <div className="grid grid-cols-2 gap-1.5 pt-1 text-xs">
               <div className="p-2 rounded-xl bg-muted/80 border border-border-default/80">
-                <div className="text-[10px] font-bold uppercase tracking-wider text-surface-500">Market Val</div>
+                <div className="text-caption font-bold uppercase tracking-wider text-surface-500">Market Val</div>
                 <div className="tabular-nums font-mono text-xs font-semibold text-state-success">
                   {metrics.valuation >= 1000000 ? `R ${(metrics.valuation / 1000000).toFixed(2)}M` : `R ${(metrics.valuation / 1000).toFixed(0)}k`}
                 </div>
               </div>
               <div className="p-2 rounded-xl bg-muted/80 border border-border-default/80">
-                <div className="text-[10px] font-bold uppercase tracking-wider text-surface-500">Est. Rates</div>
+                <div className="text-caption font-bold uppercase tracking-wider text-surface-500">Est. Rates</div>
                 <div className="tabular-nums font-mono text-xs font-semibold text-state-warning">R {metrics.monthlyRatesZar.toLocaleString()} / mo</div>
               </div>
             </div>
 
             {/* Footer Area Tag */}
             <div className="flex items-center justify-between text-xs pt-1 border-t border-border-default/70">
-              <span className="text-[10px] font-bold uppercase tracking-wider text-surface-500">Cadastral Extent:</span>
+              <span className="text-caption font-bold uppercase tracking-wider text-surface-500">Cadastral Extent:</span>
               <span className="tabular-nums font-mono text-xs font-semibold text-primary-600 dark:text-primary-400">{metrics.areaSqm.toLocaleString()} m²</span>
             </div>
           </motion.div>

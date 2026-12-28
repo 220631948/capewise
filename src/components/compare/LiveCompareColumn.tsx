@@ -84,7 +84,7 @@ const ComparisonCard = ({ children }: { children: React.ReactNode }) => (
 
 const DataRow = ({ label, value }: { label: string; value: React.ReactNode }) => (
   <div className="flex flex-col gap-0.5">
-    <span className="text-[11px] font-medium text-surface-500 uppercase tracking-tight">{label}</span>
+    <span className="text-micro font-medium text-surface-500 uppercase tracking-tight">{label}</span>
     <span className="text-sm text-surface-900 leading-snug">{value}</span>
   </div>
 );
@@ -166,7 +166,7 @@ export const LiveCompareColumn: React.FC<LiveCompareColumnProps> = ({
               : item.type.replace('-', ' ')}
           </span>
           {score && score.total !== null && (
-            <span className="rounded-full bg-primary-500/15 px-2 py-0.5 font-mono text-[10px] font-bold text-primary-700 dark:text-primary-300">
+            <span className="rounded-full bg-primary-500/15 px-2 py-0.5 font-mono text-caption font-bold text-primary-700 dark:text-primary-300">
               #{score.rank} • {score.total}/100
             </span>
           )}
@@ -252,7 +252,7 @@ export const LiveCompareColumn: React.FC<LiveCompareColumnProps> = ({
             {controlsSummary && (
               <DataRow label="Development Controls" value={controlsSummary} />
             )}
-            <p className="text-[11px] leading-snug text-surface-500 border-t border-surface-200 pt-2">
+            <p className="text-micro leading-snug text-surface-500 border-t border-surface-200 pt-2">
               {entry.dmsRules?.statutoryNotice || COCT_DMS_2015_STATUTORY_DISCLAIMER}
             </p>
           </>
@@ -263,7 +263,7 @@ export const LiveCompareColumn: React.FC<LiveCompareColumnProps> = ({
               value="Zoning and planning rules are not yet connected to a verified source."
             />
             <DataRow label="DMS 2015 Primary Uses" value={<MissingValue />} />
-            <p className="text-[11px] leading-snug text-surface-500 border-t border-surface-200 pt-2">
+            <p className="text-micro leading-snug text-surface-500 border-t border-surface-200 pt-2">
               {COCT_DMS_2015_STATUTORY_DISCLAIMER}
             </p>
           </>
@@ -414,7 +414,7 @@ export const LiveCompareColumn: React.FC<LiveCompareColumnProps> = ({
                 qualityBadge: isHydratedLive ? 'Verified' : 'unknown',
               }}
             />
-            <div className="text-[11px] text-surface-500 space-y-0.5 pt-1 border-t border-surface-200">
+            <div className="text-micro text-surface-500 space-y-0.5 pt-1 border-t border-surface-200">
               <p>
                 <span className="font-semibold text-surface-700">Verification:</span>{' '}
                 {entry.provenance.verificationStatus}

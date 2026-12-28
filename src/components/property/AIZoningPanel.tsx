@@ -242,7 +242,7 @@ isGR ? `- **Institution / Care facility / Retirement village**
             <div className="h-8 w-8 animate-spin rounded-full border-2 border-state-success border-t-transparent" />
             <div className="flex flex-col items-center gap-1">
               <span className="text-xs font-semibold text-state-success font-mono animate-pulse">Running CCT-DMS Policy Query...</span>
-              <span className="text-[10px] text-state-success/70">Consulting statutory land use registers and overlay guidelines</span>
+              <span className="text-caption text-state-success/70">Consulting statutory land use registers and overlay guidelines</span>
             </div>
           </div>
         ) : error ? (
@@ -255,7 +255,7 @@ isGR ? `- **Institution / Care facility / Retirement village**
                 variant="outline"
                 size="sm"
                 onClick={fetchAIZoningExplanation}
-                className="mt-3 border-state-error-border text-state-error hover:bg-state-error-bg h-7 text-[10px] uppercase font-bold"
+                className="mt-3 border-state-error-border text-state-error hover:bg-state-error-bg h-7 text-caption uppercase font-bold"
               >
                 Retry Request
               </Button>

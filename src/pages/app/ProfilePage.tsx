@@ -377,7 +377,7 @@ export const ProfilePage = ({ layerPreferencesOverride }: ProfilePageProps = {})
                   {user?.displayName?.charAt(0) || user?.email?.charAt(0) || 'U'}
                 </div>
               )}
-              <div className="absolute inset-0 flex items-center justify-center rounded-full bg-black/40 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity">
+              <div className="absolute inset-0 flex items-center justify-center rounded-full bg-scrim-soft opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity">
                 <Edit2 className="h-5 w-5 text-white" aria-hidden="true" />
               </div>
               <span className="sr-only">Upload Avatar Photo</span>
@@ -454,7 +454,7 @@ export const ProfilePage = ({ layerPreferencesOverride }: ProfilePageProps = {})
                   <summary className="cursor-pointer font-medium text-surface-700 select-none">
                     Account &amp; support IDs
                   </summary>
-                  <dl className="mt-2 grid grid-cols-1 sm:grid-cols-2 gap-2 font-mono text-[11px]">
+                  <dl className="mt-2 grid grid-cols-1 sm:grid-cols-2 gap-2 font-mono text-micro">
                     {profile?.tenantId && (
                       <div>
                         <dt className="text-surface-500">Workspace ID</dt>

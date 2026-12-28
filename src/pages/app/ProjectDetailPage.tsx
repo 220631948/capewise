@@ -506,7 +506,7 @@ export const ProjectDetailPage: React.FC<ProjectDetailPageProps> = ({
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-3 mb-1">
                 <h1 className="min-w-0 break-words text-xl font-bold text-fg-primary tracking-tight">{project.title}</h1>
-                <span className="text-[11px] uppercase font-bold tracking-wider text-surface-500 bg-muted px-2 py-0.5 rounded border border-border-default">
+                <span className="text-micro uppercase font-bold tracking-wider text-surface-500 bg-muted px-2 py-0.5 rounded border border-border-default">
                   {project.privacy}
                 </span>
               </div>
@@ -605,7 +605,7 @@ export const ProjectDetailPage: React.FC<ProjectDetailPageProps> = ({
                           Erf {linkedParcel.erfNumber} · {linkedParcel.suburb}
                         </h3>
                         <span
-                          className={`text-[11px] font-mono font-semibold px-2 py-0.5 rounded ${
+                          className={`text-micro font-mono font-semibold px-2 py-0.5 rounded ${
                             linkedParcel.source === 'live-cadastre'
                               ? 'bg-state-success-bg text-state-success'
                               : 'bg-state-warning-bg text-state-warning'
@@ -704,7 +704,7 @@ export const ProjectDetailPage: React.FC<ProjectDetailPageProps> = ({
                             Erf {parcelCandidate.erfNumber} · {parcelCandidate.suburb}
                           </p>
                           <span
-                            className={`text-[11px] font-mono font-semibold px-1.5 py-0.5 rounded ${
+                            className={`text-micro font-mono font-semibold px-1.5 py-0.5 rounded ${
                               parcelCandidate.provenance === 'live-cadastre'
                                 ? 'bg-state-success-bg text-state-success'
                                 : 'bg-state-warning-bg text-state-warning'
@@ -713,7 +713,7 @@ export const ProjectDetailPage: React.FC<ProjectDetailPageProps> = ({
                             {parcelCandidate.provenance}
                           </span>
                         </div>
-                        <p className="text-[11px] text-surface-500">
+                        <p className="text-micro text-surface-500">
                           {parcelCandidate.address} · Parcel ID {parcelCandidate.parcelId}
                         </p>
                       </div>
@@ -833,14 +833,14 @@ export const ProjectDetailPage: React.FC<ProjectDetailPageProps> = ({
                             <h3 className="text-xs font-semibold text-fg-primary truncate">
                               {dossier.title}
                             </h3>
-                            <span className="text-[11px] uppercase font-bold px-1.5 py-0.5 rounded bg-muted text-fg-secondary">
+                            <span className="text-micro uppercase font-bold px-1.5 py-0.5 rounded bg-muted text-fg-secondary">
                               {dossier.dossierType.replace('_', ' ')} v{dossier.version}
                             </span>
-                            <span className="text-[11px] font-mono px-1.5 py-0.5 rounded bg-primary-500/10 text-primary-700 dark:text-primary-300">
+                            <span className="text-micro font-mono px-1.5 py-0.5 rounded bg-primary-500/10 text-primary-700 dark:text-primary-300">
                               {dossier.provenance?.parcelSource || 'live-cadastre'}
                             </span>
                           </div>
-                          <p className="text-[11px] text-surface-500">
+                          <p className="text-micro text-surface-500">
                             Erf {dossier.erfNumber} · {dossier.suburb} · Updated {dossier.updatedAt?.slice(0, 10)}
                           </p>
                         </div>
@@ -886,7 +886,7 @@ export const ProjectDetailPage: React.FC<ProjectDetailPageProps> = ({
                       </div>
                       <div className="flex-1 min-w-0">
                         <h3 className="font-medium text-fg-primary text-xs truncate">Saved Map Reference</h3>
-                        <p className="text-[11px] text-surface-500 font-mono truncate">{mapId}</p>
+                        <p className="text-micro text-surface-500 font-mono truncate">{mapId}</p>
                       </div>
                       <div className="flex items-center gap-1 shrink-0">
                         <Button
@@ -949,12 +949,12 @@ export const ProjectDetailPage: React.FC<ProjectDetailPageProps> = ({
                     <Card key={bk.id} className="p-3 flex flex-col gap-1.5">
                       <div className="flex items-start justify-between">
                         <h3 id={itemIds.headingId} className="font-semibold text-fg-primary text-xs line-clamp-1">{bk.label}</h3>
-                        <span className="text-[11px] uppercase font-bold text-surface-400 bg-muted px-1.5 py-0.5 rounded">{bk.type}</span>
+                        <span className="text-micro uppercase font-bold text-surface-400 bg-muted px-1.5 py-0.5 rounded">{bk.type}</span>
                       </div>
-                      {bk.notes && <p className="text-[11px] text-surface-500 line-clamp-2">{bk.notes}</p>}
+                      {bk.notes && <p className="text-micro text-surface-500 line-clamp-2">{bk.notes}</p>}
 
                       <div className="mt-auto pt-1 flex items-center justify-between">
-                        <div className="flex items-center gap-1 text-[11px] font-bold text-state-success bg-state-success-bg px-1.5 py-0.5 rounded">
+                        <div className="flex items-center gap-1 text-micro font-bold text-state-success bg-state-success-bg px-1.5 py-0.5 rounded">
                           <BookmarkIcon className="h-3 w-3" aria-hidden="true" /> Saved bookmark
                         </div>
                         <Button
@@ -1009,7 +1009,7 @@ export const ProjectDetailPage: React.FC<ProjectDetailPageProps> = ({
                         </div>
                         <div>
                           <h3 id={itemIds.headingId} className="text-xs font-semibold text-fg-primary">{d.title}</h3>
-                          <p className="text-[11px] text-surface-500 uppercase font-bold tracking-tight">{d.geometryType}</p>
+                          <p className="text-micro text-surface-500 uppercase font-bold tracking-tight">{d.geometryType}</p>
                         </div>
                       </div>
                       <Button variant="ghost" size="sm" className="min-h-[44px] text-xs font-bold uppercase" onClick={() => navigate('/app/map', { state: { focusDrawing: d } })} aria-labelledby={viewAction.labelledBy} itemContext={d.title}><span id={viewAction.labelId}>View</span></Button>
@@ -1053,7 +1053,7 @@ export const ProjectDetailPage: React.FC<ProjectDetailPageProps> = ({
                     <Card key={note.id} className="p-3 flex items-center justify-between gap-3">
                       <div className="min-w-0">
                         <h3 id={itemIds.headingId} className="text-xs font-semibold text-fg-primary truncate">{note.title}</h3>
-                        <p className="text-[11px] text-surface-500 line-clamp-2">{note.body}</p>
+                        <p className="text-micro text-surface-500 line-clamp-2">{note.body}</p>
                       </div>
                       <Button variant="ghost" size="sm" className="min-h-[44px] text-xs font-bold uppercase shrink-0" onClick={() => navigate('/app/map', { state: { focusAnnotation: note } })} aria-labelledby={viewAction.labelledBy} itemContext={note.title}><span id={viewAction.labelId}>View</span></Button>
                     </Card>
@@ -1115,7 +1115,7 @@ export const ProjectDetailPage: React.FC<ProjectDetailPageProps> = ({
                       <ImageIcon className="h-5 w-5 text-surface-400" aria-hidden="true" />
                     </div>
                     <p className="text-surface-500 font-medium text-xs mb-1">No field photos uploaded yet.</p>
-                    <p className="text-surface-400 text-[11px]">Collect site photos to enrich field evidence records.</p>
+                    <p className="text-surface-400 text-micro">Collect site photos to enrich field evidence records.</p>
                   </div>
                 }
               >
@@ -1128,7 +1128,7 @@ export const ProjectDetailPage: React.FC<ProjectDetailPageProps> = ({
                         className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
                       />
                       <div className="absolute inset-0 bg-linear-to-t from-surface-900/75 via-transparent to-transparent opacity-0 group-hover:opacity-100 transition-opacity flex flex-col justify-end p-2.5">
-                        <p className="text-surface-50 text-[11px] font-bold uppercase tracking-wider truncate">{item.caption}</p>
+                        <p className="text-surface-50 text-micro font-bold uppercase tracking-wider truncate">{item.caption}</p>
                       </div>
                     </div>
                   ))}
@@ -1143,29 +1143,29 @@ export const ProjectDetailPage: React.FC<ProjectDetailPageProps> = ({
               <h2 className="text-xs font-bold uppercase tracking-wider text-surface-400 mb-2">Workspace Metadata</h2>
               <div className="space-y-3 text-xs">
                 <div className="flex flex-col gap-0.5">
-                  <span className="text-[11px] font-medium text-surface-500 uppercase tracking-wide">Status</span>
+                  <span className="text-micro font-medium text-surface-500 uppercase tracking-wide">Status</span>
                   <div className="flex items-center gap-1.5 font-semibold text-fg-primary">
                     <div className="w-2 h-2 rounded-full bg-state-info" /> {project.status === 'archived' ? 'Archived' : 'Active'}
                   </div>
                 </div>
                 <div className="flex flex-col gap-0.5">
-                  <span className="text-[11px] font-medium text-surface-500 uppercase tracking-wide">Linked Parcel</span>
+                  <span className="text-micro font-medium text-surface-500 uppercase tracking-wide">Linked Parcel</span>
                   <span className="font-semibold text-fg-primary">
                     {linkedParcel ? `Erf ${linkedParcel.erfNumber} · ${linkedParcel.suburb}` : 'Not linked'}
                   </span>
                 </div>
                 <div className="flex flex-col gap-0.5">
-                  <span className="text-[11px] font-medium text-surface-500 uppercase tracking-wide">Spatial Datum</span>
+                  <span className="text-micro font-medium text-surface-500 uppercase tracking-wide">Spatial Datum</span>
                   <span className="font-mono text-fg-primary">EPSG:4326 (WGS84)</span>
                 </div>
                 <div className="flex flex-col gap-0.5">
-                  <span className="text-[11px] font-medium text-surface-500 uppercase tracking-wide">Evidence Items</span>
+                  <span className="text-micro font-medium text-surface-500 uppercase tracking-wide">Evidence Items</span>
                   <span className="font-semibold text-fg-secondary">
                     {isLoadingEvidence ? 'Loading uploads…' : evidenceError ? 'Unavailable' : `${rawEvidence.length} uploaded · not verified`}
                   </span>
                 </div>
                 <div className="flex flex-col gap-0.5">
-                  <span className="text-[11px] font-medium text-surface-500 uppercase tracking-wide">Statutory Findings</span>
+                  <span className="text-micro font-medium text-surface-500 uppercase tracking-wide">Statutory Findings</span>
                   <span className="font-semibold text-fg-secondary">
                     {findingsSummary.totalCount > 0
                       ? `${findingsSummary.totalCount} persisted ${findingsSummary.totalCount === 1 ? 'dossier' : 'dossiers'}`
@@ -1281,7 +1281,7 @@ export const ProjectDetailPage: React.FC<ProjectDetailPageProps> = ({
                       Erf {linkedParcel.erfNumber} · {linkedParcel.suburb}
                     </h2>
                     <span
-                      className={`text-[11px] font-mono font-semibold px-2 py-0.5 rounded ${
+                      className={`text-micro font-mono font-semibold px-2 py-0.5 rounded ${
                         linkedParcel.source === 'live-cadastre'
                           ? 'bg-state-success-bg text-state-success'
                           : 'bg-state-warning-bg text-state-warning'
@@ -1357,11 +1357,11 @@ export const ProjectDetailPage: React.FC<ProjectDetailPageProps> = ({
                           <h3 className="text-sm font-semibold text-fg-primary">
                             {finding.title}
                           </h3>
-                          <span className="text-[11px] uppercase font-bold px-1.5 py-0.5 rounded bg-muted text-fg-secondary">
+                          <span className="text-micro uppercase font-bold px-1.5 py-0.5 rounded bg-muted text-fg-secondary">
                             {finding.dossierType.replace('_', ' ')} v{finding.version}
                           </span>
                           <span
-                            className={`text-[11px] font-semibold px-1.5 py-0.5 rounded ${
+                            className={`text-micro font-semibold px-1.5 py-0.5 rounded ${
                               finding.matchesLinkedParcel
                                 ? 'bg-state-success-bg text-state-success'
                                 : 'bg-state-warning-bg text-state-warning'
@@ -1370,7 +1370,7 @@ export const ProjectDetailPage: React.FC<ProjectDetailPageProps> = ({
                             {finding.matchesLinkedParcel ? 'Matches linked parcel' : `Erf ${finding.erfNumber}`}
                           </span>
                         </div>
-                        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-surface-500 font-mono">
+                        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-micro text-surface-500 font-mono">
                           <span>parcelSource: {finding.parcelSource}</span>
                           <span>heritageSource: {finding.heritageSource ?? 'none'}</span>
                           <span>retrievedAt: {finding.retrievedAt}</span>
@@ -1473,7 +1473,7 @@ export const ProjectDetailPage: React.FC<ProjectDetailPageProps> = ({
                         <p className="text-xs text-fg-secondary mt-0.5">{check.detail}</p>
                       </div>
                     </div>
-                    <span className={`text-[11px] font-bold uppercase px-2 py-0.5 rounded shrink-0 self-start ${badgeClass}`}>
+                    <span className={`text-micro font-bold uppercase px-2 py-0.5 rounded shrink-0 self-start ${badgeClass}`}>
                       {badgeLabel}
                     </span>
                   </li>

@@ -439,7 +439,7 @@ export const SitesTab: React.FC = () => {
             <Layers className="h-4 w-4 text-primary-600" aria-hidden="true" />
             <span>CRS:</span>
             <span className="font-semibold text-surface-900">{selectedSite?.primaryCrs ?? 'EPSG:32734'}</span>
-            <span className="text-[10px] text-surface-500">(UTM Zone 34S)</span>
+            <span className="text-caption text-surface-500">(UTM Zone 34S)</span>
           </div>
 
           <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-state-success/10 border border-state-success/20 text-xs font-semibold text-state-success">
@@ -573,7 +573,7 @@ export const SitesTab: React.FC = () => {
                     >
                       <div className="flex items-center justify-between">
                         <span className="text-sm font-medium text-surface-900">{capture.name || 'Rooftop Plane'}</span>
-                        <Badge variant="outline" className="text-[10px] bg-surface-200 text-surface-700">
+                        <Badge variant="outline" className="text-caption bg-surface-200 text-surface-700">
                           {capture.crs}
                         </Badge>
                       </div>
@@ -610,7 +610,7 @@ export const SitesTab: React.FC = () => {
                     {/* Metric Diagnostics Grid */}
                     <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 shrink-0">
                       <div className="p-3 rounded-lg bg-surface-200/60 border border-surface-200">
-                        <div className="text-[11px] text-surface-500 flex items-center gap-1">
+                        <div className="text-micro text-surface-500 flex items-center gap-1">
                           <Maximize2 className="h-3 w-3" aria-hidden="true" />
                           Area (Metric)
                         </div>
@@ -620,7 +620,7 @@ export const SitesTab: React.FC = () => {
                       </div>
 
                       <div className="p-3 rounded-lg bg-surface-200/60 border border-surface-200">
-                        <div className="text-[11px] text-surface-500 flex items-center gap-1">
+                        <div className="text-micro text-surface-500 flex items-center gap-1">
                           <Sun className="h-3 w-3" aria-hidden="true" />
                           Pitch Angle
                         </div>
@@ -630,7 +630,7 @@ export const SitesTab: React.FC = () => {
                       </div>
 
                       <div className="p-3 rounded-lg bg-surface-200/60 border border-surface-200">
-                        <div className="text-[11px] text-surface-500 flex items-center gap-1">
+                        <div className="text-micro text-surface-500 flex items-center gap-1">
                           <Compass className="h-3 w-3" aria-hidden="true" />
                           Azimuth
                         </div>
@@ -640,7 +640,7 @@ export const SitesTab: React.FC = () => {
                       </div>
 
                       <div className="p-3 rounded-lg bg-surface-200/60 border border-surface-200">
-                        <div className="text-[11px] text-surface-500 flex items-center gap-1">
+                        <div className="text-micro text-surface-500 flex items-center gap-1">
                           <FileBadge className="h-3 w-3" aria-hidden="true" />
                           Linear Rings
                         </div>
@@ -652,7 +652,7 @@ export const SitesTab: React.FC = () => {
 
                     {/* Polygon Ring Coordinate Inspector */}
                     <div className="p-4 rounded-lg bg-surface-900 text-surface-100 font-mono text-xs space-y-2 flex-1 min-h-0 overflow-y-auto">
-                      <div className="flex items-center justify-between text-surface-400 text-[11px] shrink-0">
+                      <div className="flex items-center justify-between text-surface-400 text-micro shrink-0">
                         <span>GeoJSON Polygon Exterior Ring Coordinates [lng, lat]</span>
                         <span className="text-state-success font-semibold">Closed &amp; Valid</span>
                       </div>

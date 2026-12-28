@@ -652,7 +652,7 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
                       : 'border-border-control'
                   } bg-surface-50 text-surface-900 placeholder:text-fg-placeholder placeholder:opacity-100 focus-visible:ring-2 focus-visible:ring-primary-500 focus-visible:outline-none`}
                 />
-                <p id="checkout-buyer-email-help" className="text-[11px] leading-relaxed text-fg-secondary">
+                <p id="checkout-buyer-email-help" className="text-micro leading-relaxed text-fg-secondary">
                   The payment provider sends your receipt here, and your download link is valid for 24 hours.
                   {buyerEmail.length > 0 && !buyerEmailValid && (
                     <span className="block font-medium text-state-error">Enter a valid email address.</span>

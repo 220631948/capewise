@@ -280,7 +280,7 @@ export const DataStatusDashboard: React.FC = () => {
           <div className="bg-surface-50 border border-surface-200 rounded-xl overflow-hidden shadow-sm">
              <div className="px-5 py-4 border-b border-surface-200 bg-surface-50 flex items-center justify-between">
                 <h2 className="font-semibold text-surface-900">Background Processing (Cloud Functions)</h2>
-                <span className="text-[10px] bg-primary-100 text-primary-700 px-2 py-0.5 rounded-full font-bold uppercase tracking-wider">Simulated</span>
+                <span className="text-caption bg-primary-100 text-primary-700 px-2 py-0.5 rounded-full font-bold uppercase tracking-wider">Simulated</span>
              </div>
              <div className="p-6 grid grid-cols-1 md:grid-cols-2 gap-6">
                 <div className="space-y-3">
@@ -324,9 +324,9 @@ export const DataStatusDashboard: React.FC = () => {
                       <div className="flex-1 h-2 bg-surface-100 rounded-full overflow-hidden">
                          <div className="h-full bg-state-success w-[100%]" />
                       </div>
-                      <span className="text-[10px] font-bold text-state-success">IDLE</span>
+                      <span className="text-caption font-bold text-state-success">IDLE</span>
                    </div>
-                   <p className="text-[10px] text-surface-400 italic">No pending files in organization bucket.</p>
+                   <p className="text-caption text-surface-400 italic">No pending files in organization bucket.</p>
                 </div>
              </div>
           </div>

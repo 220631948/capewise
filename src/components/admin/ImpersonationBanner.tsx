@@ -78,13 +78,13 @@ export const ImpersonationBanner = () => {
     >
       <div className="max-w-7xl mx-auto px-4 sm:px-6 py-2 flex flex-col sm:flex-row items-center justify-between gap-2.5">
         <div className="flex items-center gap-3 min-w-0">
-          <div className="flex items-center justify-center bg-black/20 rounded-lg p-1.5 shrink-0 border border-white/20 shadow-inner">
+          <div className="flex items-center justify-center bg-overlay-dark-medium rounded-lg p-1.5 shrink-0 border border-border-on-dark-strong shadow-inner">
             <ShieldAlert className="w-5 h-5 text-state-warning" aria-hidden="true" />
           </div>
 
           <div className="flex flex-col sm:flex-row sm:items-center gap-1 sm:gap-3 text-xs min-w-0">
             <div className="flex items-center gap-1.5">
-              <span className="bg-state-warning-bg text-state-warning border border-state-warning-border px-2 py-0.5 rounded text-[10px] font-bold tracking-wider uppercase flex items-center gap-1 shrink-0">
+              <span className="bg-state-warning-bg text-state-warning border border-state-warning-border px-2 py-0.5 rounded text-caption font-bold tracking-wider uppercase flex items-center gap-1 shrink-0">
                 <span className="h-1.5 w-1.5 rounded-full bg-state-warning" aria-hidden="true" />
                 Impersonating Session
               </span>
@@ -102,7 +102,7 @@ export const ImpersonationBanner = () => {
                 {impersonatedIdentifier}
               </span>
               {impersonatingAdminUid && (
-                <span className="text-[11px] text-state-warning/80 font-mono hidden md:inline">
+                <span className="text-micro text-state-warning/80 font-mono hidden md:inline">
                   (Admin: {impersonatingAdminUid}{impersonatorRole ? ` • ${impersonatorRole}` : ''})
                 </span>
               )}
@@ -111,7 +111,7 @@ export const ImpersonationBanner = () => {
         </div>
 
         <div className="flex items-center gap-3 shrink-0">
-          <span className="hidden lg:inline-flex items-center gap-1 text-[10px] uppercase font-mono text-state-warning/70 bg-black/10 px-2 py-1 rounded">
+          <span className="hidden lg:inline-flex items-center gap-1 text-caption uppercase font-mono text-state-warning/70 bg-overlay-dark-subtle px-2 py-1 rounded">
             <Eye className="w-3 h-3 text-state-warning" />
             Audit Logging Active
           </span>

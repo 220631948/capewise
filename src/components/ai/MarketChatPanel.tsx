@@ -195,7 +195,7 @@ export const MarketChatPanel: React.FC<MarketChatPanelProps> = ({ onClose, viewp
             value={engine} 
             onChange={(e) => setEngine(e.target.value as 'gemini' | 'local')}
             aria-label="Select AI engine"
-            className="text-[10px] bg-primary-100 border border-primary-200 text-primary-800 rounded px-1.5 py-0.5 outline-none focus:border-primary-400 font-medium mr-1"
+            className="text-caption bg-primary-100 border border-primary-200 text-primary-800 rounded px-1.5 py-0.5 outline-none focus:border-primary-400 font-medium mr-1"
           >
             <option value="gemini">Gemini API</option>
             <option value="local">Local Mode</option>

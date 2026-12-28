@@ -150,7 +150,7 @@ export const RegisterTenantPage: React.FC = () => {
               <Link to="/sign-in" state={{ from: location }}>Sign In Instead</Link>
             </Button>
           </div>
-          <p className="mt-6 text-[10px] text-surface-200 uppercase tracking-widest font-semibold font-mono">Secure Professional Access</p>
+          <p className="mt-6 text-caption text-surface-200 uppercase tracking-widest font-semibold font-mono">Secure Professional Access</p>
         </motion.div>
       </div>
     );
@@ -180,7 +180,7 @@ export const RegisterTenantPage: React.FC = () => {
 
           <form onSubmit={handleSubmit} className="space-y-6">
             <div className="space-y-2">
-              <label htmlFor="tenantName" className="block text-[10px] uppercase font-semibold tracking-widest text-primary-400/90 ml-1 font-mono">
+              <label htmlFor="tenantName" className="block text-caption uppercase font-semibold tracking-widest text-primary-400/90 ml-1 font-mono">
                 Workspace Name
               </label>
               <input
@@ -200,14 +200,14 @@ export const RegisterTenantPage: React.FC = () => {
 
             <div className="bg-primary-950/20 border border-primary-500/20 rounded-xl p-4 flex gap-4">
               <ShieldCheck className="w-5 h-5 text-primary-400 shrink-0 mt-0.5" />
-              <div className="text-[10px] text-surface-200 leading-relaxed font-mono">
+              <div className="text-caption text-surface-200 leading-relaxed font-mono">
                 <p className="font-bold mb-1 uppercase tracking-wider text-primary-400">Workspace Privacy</p>
                 <p>Your team&apos;s projects, layers, and saved maps are isolated to this workspace with role-based access.</p>
               </div>
             </div>
 
             {error && (
-              <div id="register-tenant-error" role="alert" aria-live="assertive" className="text-[11px] font-bold text-state-error mt-2 flex items-center gap-2 bg-state-error/10 p-3 rounded-xl border border-state-error/20 uppercase tracking-wider font-mono">
+              <div id="register-tenant-error" role="alert" aria-live="assertive" className="text-micro font-bold text-state-error mt-2 flex items-center gap-2 bg-state-error/10 p-3 rounded-xl border border-state-error/20 uppercase tracking-wider font-mono">
                 <ShieldCheck aria-hidden="true" className="h-4 w-4 shrink-0" />
                 {error}
               </div>
@@ -231,7 +231,7 @@ export const RegisterTenantPage: React.FC = () => {
         </div>
         
         <div className="p-5 bg-surface-950/60 border-t border-surface-800 text-center">
-          <p className="text-[11px] text-surface-200 font-bold uppercase tracking-[0.2em] font-mono">
+          <p className="text-micro text-surface-200 font-bold uppercase tracking-[0.2em] font-mono">
             Encrypted Connection Active • City of Cape Town
           </p>
         </div>

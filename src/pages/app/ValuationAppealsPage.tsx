@@ -705,7 +705,7 @@ export const ValuationAppealsPage: React.FC = () => {
             <div className="flex items-center justify-between text-xs text-surface-600">
               <span>Anomaly Severity</span>
               <span
-                className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                className={`rounded-full px-2 py-0.5 text-caption font-bold ${
                   analysis.appealViability === 'HIGH'
                     ? 'bg-state-error/15 text-state-error'
                     : 'bg-state-warning/15 text-state-warning'
@@ -836,7 +836,7 @@ export const ValuationAppealsPage: React.FC = () => {
                           <span className="text-sm font-semibold text-surface-900">
                             {ground.label}
                           </span>
-                          <span className="rounded bg-surface-200 px-1.5 py-0.5 text-[10px] font-mono text-surface-600">
+                          <span className="rounded bg-surface-200 px-1.5 py-0.5 text-caption font-mono text-surface-600">
                             {ground.statutoryReference}
                           </span>
                         </div>
@@ -862,7 +862,7 @@ export const ValuationAppealsPage: React.FC = () => {
                 wrapperClassName="mt-4"
                 className="w-full text-left text-xs text-surface-700"
               >
-                <thead className="border-b border-surface-200 bg-surface-200/40 text-[11px] uppercase tracking-wider text-surface-600">
+                <thead className="border-b border-surface-200 bg-surface-200/40 text-micro uppercase tracking-wider text-surface-600">
                   <tr>
                     <TableHead className="h-auto px-0 py-2.5 pl-3 font-bold text-inherit">Erf & Address</TableHead>
                     <TableHead className="h-auto px-0 py-2.5 font-bold text-inherit">Date</TableHead>
@@ -923,7 +923,7 @@ export const ValuationAppealsPage: React.FC = () => {
                     onChange={(e) => setProposedValuation(Number(e.target.value))}
                     className="mt-2 w-full accent-primary-500"
                   />
-                  <div className="mt-1 flex justify-between text-[10px] text-surface-600 font-mono">
+                  <div className="mt-1 flex justify-between text-caption text-surface-600 font-mono">
                     <span>R {(Math.round(analysis.previousRoll.marketValueZar * 0.9)).toLocaleString('en-ZA')}</span>
                     <span>Fair Est: R {analysis.fairMarketEstimateZar.toLocaleString('en-ZA')}</span>
                     <span>Roll: R {analysis.currentRoll.marketValueZar.toLocaleString('en-ZA')}</span>
@@ -1018,7 +1018,7 @@ export const ValuationAppealsPage: React.FC = () => {
                 <ObjectorParticularsFieldset form={objectorForm} density="standard" />
 
                 {!objectorForm.isValid && (
-                  <p className="text-[11px] text-surface-600 dark:text-surface-400">
+                  <p className="text-micro text-surface-600 dark:text-surface-400">
                     Complete all required objector particulars above to enable MPRA PDF export.
                   </p>
                 )}

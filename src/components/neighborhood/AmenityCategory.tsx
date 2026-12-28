@@ -99,7 +99,7 @@ export const AmenityCategoryCard: React.FC<AmenityCategoryCardProps> = ({
             <h4 className="text-xs font-semibold text-fg-primary truncate">
               {summary.label}
             </h4>
-            <p className="text-[11px] text-fg-secondary truncate">
+            <p className="text-micro text-fg-secondary truncate">
               {summary.nearestPlace
                 ? `Nearest: ${summary.nearestPlace.name} (${summary.nearestStraightLineDistanceMeters}m)`
                 : 'No amenities within radius'}
@@ -108,7 +108,7 @@ export const AmenityCategoryCard: React.FC<AmenityCategoryCardProps> = ({
         </div>
 
         <div className="flex items-center gap-2 shrink-0">
-          <span className="px-2 py-0.5 rounded-full text-[11px] font-medium bg-muted text-fg-secondary">
+          <span className="px-2 py-0.5 rounded-full text-micro font-medium bg-muted text-fg-secondary">
             {summary.count}
           </span>
           {isExpanded ? (
@@ -137,7 +137,7 @@ export const AmenityCategoryCard: React.FC<AmenityCategoryCardProps> = ({
                     {place.name}
                   </p>
                   {place.formattedAddress && (
-                    <p className="text-[10px] text-fg-secondary truncate mt-0.5 flex items-center gap-1">
+                    <p className="text-caption text-fg-secondary truncate mt-0.5 flex items-center gap-1">
                       <MapPin className="w-2.5 h-2.5 shrink-0" aria-hidden="true" />
                       {place.formattedAddress}
                     </p>
@@ -145,11 +145,11 @@ export const AmenityCategoryCard: React.FC<AmenityCategoryCardProps> = ({
                 </div>
 
                 <div className="text-right shrink-0">
-                  <span className="inline-block px-1.5 py-0.5 rounded text-[10px] font-mono font-medium bg-muted/70 text-fg-primary">
+                  <span className="inline-block px-1.5 py-0.5 rounded text-caption font-mono font-medium bg-muted/70 text-fg-primary">
                     {place.straightLineDistanceMeters}m
                   </span>
                   {place.rating !== undefined && (
-                    <div className="flex items-center justify-end gap-1 text-[10px] text-state-warning mt-1">
+                    <div className="flex items-center justify-end gap-1 text-caption text-state-warning mt-1">
                       <Star className="w-2.5 h-2.5 fill-state-warning" aria-hidden="true" />
                       <span>{place.rating.toFixed(1)}</span>
                     </div>
@@ -158,7 +158,7 @@ export const AmenityCategoryCard: React.FC<AmenityCategoryCardProps> = ({
               </button>
 
               {place.websiteUri && (
-                <div className="mt-2 pt-1.5 border-t border-border-default/40 flex items-center justify-between text-[10px]">
+                <div className="mt-2 pt-1.5 border-t border-border-default/40 flex items-center justify-between text-caption">
                   <a
                     href={place.websiteUri}
                     target="_blank"

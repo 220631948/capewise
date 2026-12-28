@@ -180,7 +180,7 @@ export const ArchitectureEngineeringSection: React.FC = () => {
                         <Icon className="h-5 w-5 text-primary-400" aria-hidden="true" />
                       </div>
                       <div>
-                        <span className="text-[10px] font-bold uppercase tracking-widest text-surface-400">
+                        <span className="text-caption font-bold uppercase tracking-widest text-surface-400">
                           Architecture Pillar 0{idx + 1}
                         </span>
                         <h3 className="font-display text-lg font-bold text-white tracking-tight">
@@ -188,7 +188,7 @@ export const ArchitectureEngineeringSection: React.FC = () => {
                         </h3>
                       </div>
                     </div>
-                    <span className="font-mono text-[10px] font-bold uppercase tracking-wider rounded-full px-2.5 py-1 border border-surface-50/15 bg-surface-950 text-surface-300">
+                    <span className="font-mono text-caption font-bold uppercase tracking-wider rounded-full px-2.5 py-1 border border-surface-50/15 bg-surface-950 text-surface-300">
                       {pillar.badge}
                     </span>
                   </div>
@@ -206,7 +206,7 @@ export const ArchitectureEngineeringSection: React.FC = () => {
 
                   {/* Architectural Invariants */}
                   <div className="mb-6 space-y-2.5">
-                    <h4 className="text-[11px] font-bold uppercase tracking-wider text-surface-400">
+                    <h4 className="text-micro font-bold uppercase tracking-wider text-surface-400">
                       System Invariants & Enforcement
                     </h4>
                     <ul className="space-y-2">
@@ -228,7 +228,7 @@ export const ArchitectureEngineeringSection: React.FC = () => {
                   {pillar.techStack.map((tech, i) => (
                     <span
                       key={i}
-                      className="inline-flex items-center rounded-md border border-surface-50/10 bg-surface-950/70 px-2 py-0.5 text-[10px] font-mono text-surface-300"
+                      className="inline-flex items-center rounded-md border border-surface-50/10 bg-surface-950/70 px-2 py-0.5 text-caption font-mono text-surface-300"
                     >
                       {tech}
                     </span>
@@ -245,7 +245,7 @@ export const ArchitectureEngineeringSection: React.FC = () => {
             <div className="lg:col-span-7">
               <div className="mb-3 flex items-center gap-2">
                 <GeoBadge label="Open Spatial Pipeline" variant="authority" />
-                <span className="text-[11px] font-mono text-surface-400">Real-Time Synchronization</span>
+                <span className="text-micro font-mono text-surface-400">Real-Time Synchronization</span>
               </div>
               <h3 className="mb-3 font-display text-2xl font-bold text-white tracking-tight">
                 Authentic City of Cape Town & Provincial Open Data
@@ -272,46 +272,46 @@ export const ArchitectureEngineeringSection: React.FC = () => {
 
             <div className="lg:col-span-5 grid grid-cols-2 gap-3">
               <div className="rounded-xl border border-surface-50/10 bg-surface-950/80 p-4">
-                <div className="text-[10px] font-bold uppercase tracking-wider text-primary-400">
+                <div className="text-caption font-bold uppercase tracking-wider text-primary-400">
                   Cadastral Footprint
                 </div>
                 <div className="font-display text-2xl font-extrabold text-white mt-1">
                   850,000+
                 </div>
-                <div className="text-[11px] text-surface-400 mt-1 font-light">
+                <div className="text-micro text-surface-400 mt-1 font-light">
                   Erf parcels across CoCT metro
                 </div>
               </div>
               <div className="rounded-xl border border-surface-50/10 bg-surface-950/80 p-4">
-                <div className="text-[10px] font-bold uppercase tracking-wider text-accent-cyan-400">
+                <div className="text-caption font-bold uppercase tracking-wider text-accent-cyan-400">
                   Statutory Zones
                 </div>
                 <div className="font-display text-2xl font-extrabold text-white mt-1">
                   23 Base Zones
                 </div>
-                <div className="text-[11px] text-surface-400 mt-1 font-light">
+                <div className="text-micro text-surface-400 mt-1 font-light">
                   DMS 2015 Scheme rules modeled
                 </div>
               </div>
               <div className="rounded-xl border border-surface-50/10 bg-surface-950/80 p-4">
-                <div className="text-[10px] font-bold uppercase tracking-wider text-accent-emerald-400">
+                <div className="text-caption font-bold uppercase tracking-wider text-accent-emerald-400">
                   Data Accuracy
                 </div>
                 <div className="font-display text-2xl font-extrabold text-white mt-1">
                   Sub-Meter
                 </div>
-                <div className="text-[11px] text-surface-400 mt-1 font-light">
+                <div className="text-micro text-surface-400 mt-1 font-light">
                   Geodesic Turf.js spatial buffers
                 </div>
               </div>
               <div className="rounded-xl border border-surface-50/10 bg-surface-950/80 p-4">
-                <div className="text-[10px] font-bold uppercase tracking-wider text-accent-amber-400">
+                <div className="text-caption font-bold uppercase tracking-wider text-accent-amber-400">
                   Multi-Tenancy
                 </div>
                 <div className="font-display text-2xl font-extrabold text-white mt-1">
                   Zero-Leak
                 </div>
-                <div className="text-[11px] text-surface-400 mt-1 font-light">
+                <div className="text-micro text-surface-400 mt-1 font-light">
                   Tenant-isolated Firestore & Auth
                 </div>
               </div>

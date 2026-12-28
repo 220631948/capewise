@@ -314,7 +314,7 @@ export const PrintMapSheetModal: React.FC<PrintMapSheetModalProps> = ({
                       )}
                     >
                       {size}
-                      <span className="block text-[10px] font-mono font-normal opacity-80">
+                      <span className="block text-caption font-mono font-normal opacity-80">
                         {size === 'A4' ? '210 x 297 mm' : '297 x 420 mm'}
                       </span>
                     </button>
@@ -344,7 +344,7 @@ export const PrintMapSheetModal: React.FC<PrintMapSheetModalProps> = ({
                       )}
                     >
                       {orient}
-                      <span className="block text-[10px] font-mono font-normal opacity-80">
+                      <span className="block text-caption font-mono font-normal opacity-80">
                         {orient === 'landscape' ? 'Wide map' : 'Tall brief'}
                       </span>
                     </button>
@@ -468,11 +468,11 @@ export const PrintMapSheetModal: React.FC<PrintMapSheetModalProps> = ({
                 <FileText className="h-3.5 w-3.5 text-primary-500" aria-hidden="true" />
                 {paperSize} {orientation} ({sheetDims.widthMm} x {sheetDims.heightMm} mm)
               </span>
-              <span className="font-mono text-[11px] text-fg-secondary">
+              <span className="font-mono text-micro text-fg-secondary">
                 Branding: {branding.displayName}
               </span>
             </div>
-            <div className="text-[11px] font-mono text-fg-secondary">
+            <div className="text-micro font-mono text-fg-secondary">
               {coordinatePreview ? (
                 <>
                   <div>{coordinatePreview.wgs84Label}</div>
@@ -485,7 +485,7 @@ export const PrintMapSheetModal: React.FC<PrintMapSheetModalProps> = ({
               )}
             </div>
             {activeLayers.length === 0 && showLegend && (
-              <p className="text-[11px] text-surface-500 pt-1">
+              <p className="text-micro text-surface-500 pt-1">
                 No thematic overlays are currently active — the legend panel will display a basemap-only note.
               </p>
             )}

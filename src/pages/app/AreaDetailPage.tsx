@@ -687,7 +687,7 @@ export const AreaDetailPage = () => {
                                 <ArrowUpRight className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                               </Link>
                               {project?.status && (
-                                <span className="text-[10px] font-semibold uppercase tracking-wide px-2 py-0.5 rounded bg-surface-200 text-surface-700">
+                                <span className="text-caption font-semibold uppercase tracking-wide px-2 py-0.5 rounded bg-surface-200 text-surface-700">
                                   {project.status}
                                 </span>
                               )}

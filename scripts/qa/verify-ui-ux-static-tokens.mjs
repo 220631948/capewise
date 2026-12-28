@@ -29,6 +29,9 @@
  *   Output: per-class findings + summary; exit 1 when any FAIL class is non-zero
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Promoted authenticated white/black opacity overlays and arbitrary
+ *     pixel text utilities (>=10px) from warning ledgers to fail: true by default
+ *     after codifying --text-micro (11px) and semantic scrim/on-dark overlay tokens.
  *   - 2026-12-27: Added fail-closed checks rejecting unbacked tailwindcss-animate
  *     classes (animate-in, animate-out, animate-fade-in, fade-in/out, zoom-in/out,
  *     slide-in-from-*, slide-out-to-*, shake-in-*) across src/ and raw shadow-*
@@ -864,8 +867,8 @@ gatesFailed += report('Raw numeric z-* utility in map/app surfaces (use semantic
 gatesFailed += report('Sub-10px arbitrary text utility (use text-caption [10px] or semantic @theme scale)', findings.sub10pxText, { show: 50 });
 gatesFailed += report('surface-950 outside .public-editorial (LPD-005)', findings.surface950, { fail: true, show: 50 });
 gatesFailed += report('white/black surface or border utility', findings.whiteBlack, { fail: true, show: 50 });
-gatesFailed += report('white/black opacity overlay utility (authenticated app)', findings.whiteBlackOpacity, { fail: false, show: 50 });
-gatesFailed += report('Arbitrary pixel text utility >=10px (migrate incrementally to @theme --text-* tokens)', findings.arbitraryTextPx, { fail: false, show: 5 });
+gatesFailed += report('white/black opacity overlay utility (authenticated app)', findings.whiteBlackOpacity, { fail: true, show: 50 });
+gatesFailed += report('Arbitrary pixel text utility >=10px (use semantic @theme --text-* tokens such as text-caption / text-micro / text-meta)', findings.arbitraryTextPx, { fail: true, show: 50 });
 
 if (exemptions.length > 0) {
   console.log(`  ℹ Exempted files: ${exemptions.length}`);
@@ -876,10 +879,7 @@ console.log('\n--- Summary ---');
 console.log(`Contrast pairs: ${pairs.length} (${pairs.length - contrastFails} passing, ${contrastFails} failing)`);
 console.log(`Font weight ranges: ${REQUIRED_FONT_WEIGHT_RANGES.length} (${REQUIRED_FONT_WEIGHT_RANGES.length - fontWeightFails} passing, ${fontWeightFails} failing)`);
 console.log(`Files scanned: ${files.length} (${exemptions.length} exempted)`);
-console.log(
-  `Fail classes with findings: ${failClassCount}` +
-    ` | Ledger: white/black opacity ${findings.whiteBlackOpacity.length}, arbitrary text-[>=10px] ${findings.arbitraryTextPx.length}`
-);
+console.log(`Fail classes with findings: ${failClassCount}`);
 
 if (contrastFails === 0 && fontWeightFails === 0 && gatesFailed === 0) {
   console.log('\n✔ All token, contrast and UI-hygiene checks passed.');

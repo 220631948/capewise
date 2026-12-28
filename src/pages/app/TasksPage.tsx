@@ -163,7 +163,7 @@ const SortableTaskItem = ({
       low: "bg-primary-50 text-primary-600 border-primary-100"
     };
     return (
-      <Badge variant="outline" className={cn("text-[10px] px-1.5 py-0 border capitalize font-normal", colors[task.priority || 'medium'])}>
+      <Badge variant="outline" className={cn("text-caption px-1.5 py-0 border capitalize font-normal", colors[task.priority || 'medium'])}>
         <Flag className="w-2.5 h-2.5 mr-1" />
         {task.priority || 'medium'}
       </Badge>
@@ -176,7 +176,7 @@ const SortableTaskItem = ({
     const isOverdue = !isDone && date < new Date() && date.toDateString() !== new Date().toDateString();
     
     return (
-      <div className={cn("flex items-center gap-1 text-[10px]", isOverdue ? "text-state-error font-medium" : "text-surface-400")}>
+      <div className={cn("flex items-center gap-1 text-caption", isOverdue ? "text-state-error font-medium" : "text-surface-400")}>
         {isOverdue && <AlertTriangle className="w-3 h-3 text-state-error" />}
         <Calendar className="w-3 h-3" />
         {date.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}
@@ -213,7 +213,7 @@ const SortableTaskItem = ({
           />
           <div className="grid grid-cols-2 gap-3">
             <div className="space-y-1">
-              <label htmlFor={`edit-task-priority-${task.id}`} className="text-[10px] font-bold text-surface-500 uppercase tracking-wider ml-1">Priority</label>
+              <label htmlFor={`edit-task-priority-${task.id}`} className="text-caption font-bold text-surface-500 uppercase tracking-wider ml-1">Priority</label>
               <select
                 id={`edit-task-priority-${task.id}`}
                 name="editTaskPriority"
@@ -228,7 +228,7 @@ const SortableTaskItem = ({
               </select>
             </div>
             <div className="space-y-1">
-              <label htmlFor={`edit-task-due-date-${task.id}`} className="text-[10px] font-bold text-surface-500 uppercase tracking-wider ml-1">Due Date</label>
+              <label htmlFor={`edit-task-due-date-${task.id}`} className="text-caption font-bold text-surface-500 uppercase tracking-wider ml-1">Due Date</label>
               <Input 
                 id={`edit-task-due-date-${task.id}`}
                 name="editTaskDueDate"
@@ -236,7 +236,7 @@ const SortableTaskItem = ({
                 value={editDueDate}
                 onChange={(e) => setEditDueDate(e.target.value)}
                 aria-label="Edit task due date"
-                className="text-[10px] h-8 py-1"
+                className="text-caption h-8 py-1"
               />
             </div>
           </div>
@@ -330,7 +330,7 @@ const SortableTaskItem = ({
             
             {!isSubtask && subtaskCount > 0 && (
               <Badge variant="outline" className={cn(
-                "text-[10px] px-1.5 py-0 border font-normal",
+                "text-caption px-1.5 py-0 border font-normal",
                 incompleteSubtaskCount > 0 ? "bg-state-warning-bg text-state-warning border-state-warning-border" : "bg-state-success-bg text-state-success border-state-success-border"
               )}>
                 <ListChecks className="w-2.5 h-2.5 mr-1" />
@@ -576,7 +576,7 @@ export const TasksPage = () => {
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div className="space-y-1.5">
-                  <label htmlFor="new-task-priority" className="text-[10px] font-bold text-surface-500 uppercase tracking-wider ml-1">Priority</label>
+                  <label htmlFor="new-task-priority" className="text-caption font-bold text-surface-500 uppercase tracking-wider ml-1">Priority</label>
                   <select
                     id="new-task-priority"
                     name="newTaskPriority"
@@ -591,7 +591,7 @@ export const TasksPage = () => {
                   </select>
                 </div>
                 <div className="space-y-1.5">
-                  <label htmlFor="new-task-due-date" className="text-[10px] font-bold text-surface-500 uppercase tracking-wider ml-1">Due Date</label>
+                  <label htmlFor="new-task-due-date" className="text-caption font-bold text-surface-500 uppercase tracking-wider ml-1">Due Date</label>
                   <Input 
                     id="new-task-due-date"
                     name="newTaskDueDate"
@@ -626,7 +626,7 @@ export const TasksPage = () => {
                   key={f}
                   onClick={() => setStatusFilter(f)}
                   className={cn(
-                    "text-[10px] font-bold uppercase tracking-wider px-3 py-1.5 rounded-md transition-all", 
+                    "text-caption font-bold uppercase tracking-wider px-3 py-1.5 rounded-md transition-all", 
                     statusFilter === f 
                       ? "bg-surface-50 text-primary-600 shadow-sm ring-1 ring-surface-200" 
                       : "text-surface-400 hover:text-surface-600"
@@ -643,7 +643,7 @@ export const TasksPage = () => {
                   key={p}
                   onClick={() => setFilterPriority(p)}
                   className={cn(
-                    "text-[10px] font-bold uppercase tracking-wider px-3 py-1.5 rounded-md transition-all", 
+                    "text-caption font-bold uppercase tracking-wider px-3 py-1.5 rounded-md transition-all", 
                     filterPriority === p 
                       ? "bg-surface-50 text-state-warning shadow-sm ring-1 ring-surface-200" 
                       : "text-surface-400 hover:text-surface-600"
@@ -656,9 +656,9 @@ export const TasksPage = () => {
           </div>
           
           <div className="flex items-center gap-2 mt-2 lg:mt-0">
-             <span className="text-[10px] font-bold uppercase tracking-widest text-surface-400 whitespace-nowrap">Sort:</span>
+             <span className="text-caption font-bold uppercase tracking-widest text-surface-400 whitespace-nowrap">Sort:</span>
              <select 
-               className="text-[11px] font-medium bg-surface-50 border border-border-control rounded-lg py-1.5 pl-2 pr-8 focus:outline-none focus:ring-1 focus:ring-primary-500"
+               className="text-micro font-medium bg-surface-50 border border-border-control rounded-lg py-1.5 pl-2 pr-8 focus:outline-none focus:ring-1 focus:ring-primary-500"
                value={sortBy}
                onChange={(e) => setSortBy(e.target.value as 'order' | 'priority' | 'dueDate')}
              >
@@ -690,7 +690,7 @@ export const TasksPage = () => {
           <div className="text-center p-12 text-surface-500 bg-surface-50 rounded-xl">
              <Search className="w-8 h-8 text-surface-300 mx-auto mb-2 opacity-50" />
              <p className="text-sm">No tasks match your current filters.</p>
-             <Button variant="link" size="sm" onClick={() => { setStatusFilter('all'); setFilterPriority('all'); setSearchQuery(''); }} className="mt-1 text-primary-600 font-bold uppercase tracking-widest text-[10px]">
+             <Button variant="link" size="sm" onClick={() => { setStatusFilter('all'); setFilterPriority('all'); setSearchQuery(''); }} className="mt-1 text-primary-600 font-bold uppercase tracking-widest text-caption">
                Clear all filters
              </Button>
           </div>

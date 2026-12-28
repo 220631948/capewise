@@ -433,12 +433,12 @@ export const AppScreensExplorer: React.FC = () => {
                   <div className="mb-4 flex flex-wrap items-center gap-2.5">
                     <GeoBadge label={selectedWorkstation.category} variant="live" />
                     <span
-                      className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-bold uppercase tracking-wider ${selectedWorkstation.accentColor}`}
+                      className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-micro font-bold uppercase tracking-wider ${selectedWorkstation.accentColor}`}
                     >
                       {selectedWorkstation.badgeLabel}
                     </span>
                     {selectedWorkstation.isAuthGated && (
-                      <span className="inline-flex items-center gap-1 text-[11px] font-medium text-surface-400">
+                      <span className="inline-flex items-center gap-1 text-micro font-medium text-surface-400">
                         <Lock className="h-3 w-3 text-surface-400" aria-hidden="true" /> (sign-in required)
                       </span>
                     )}
@@ -482,7 +482,7 @@ export const AppScreensExplorer: React.FC = () => {
                         key={idx}
                         className="rounded-xl border border-surface-50/10 bg-surface-950/70 p-2.5 backdrop-blur-sm"
                       >
-                        <div className="text-[10px] font-medium text-surface-400 uppercase tracking-wider truncate">
+                        <div className="text-caption font-medium text-surface-400 uppercase tracking-wider truncate">
                           {t.label}
                         </div>
                         <div className="text-xs font-bold text-white truncate mt-0.5">
@@ -521,18 +521,18 @@ export const AppScreensExplorer: React.FC = () => {
                   <div className="mb-4 flex items-center justify-between border-b border-surface-50/15 pb-3">
                     <div className="flex items-center gap-2">
                       <div className="h-2.5 w-2.5 rounded-full bg-accent-emerald-400 animate-pulse" />
-                      <span className="text-[11px] font-mono font-bold uppercase tracking-wider text-accent-emerald-300">
+                      <span className="text-micro font-mono font-bold uppercase tracking-wider text-accent-emerald-300">
                         {selectedWorkstation.mockupData.status}
                       </span>
                     </div>
-                    <span className="text-[11px] font-mono text-surface-400">
+                    <span className="text-micro font-mono text-surface-400">
                       EPSG:4326 • Cape Town
                     </span>
                   </div>
 
                   {/* HUD Title & Target */}
                   <div className="mb-4">
-                    <div className="text-[10px] font-bold uppercase tracking-wider text-primary-400">
+                    <div className="text-caption font-bold uppercase tracking-wider text-primary-400">
                       Active Spatial Context
                     </div>
                     <div className="font-display text-sm font-bold text-white mt-0.5">
@@ -542,7 +542,7 @@ export const AppScreensExplorer: React.FC = () => {
 
                   {/* Simulated Visual Screen Canvas */}
                   <div className="mb-5 rounded-xl border border-surface-50/20 bg-surface-950/90 p-4 shadow-inner">
-                    <div className="mb-3 flex items-center justify-between text-[11px] font-medium text-surface-400">
+                    <div className="mb-3 flex items-center justify-between text-micro font-medium text-surface-400">
                       <span>Simulated Layer Switchboard</span>
                       <Layers className="h-3.5 w-3.5 text-primary-400" aria-hidden="true" />
                     </div>
@@ -571,14 +571,14 @@ export const AppScreensExplorer: React.FC = () => {
 
                   {/* Source Chips */}
                   <div className="space-y-2">
-                    <div className="text-[10px] font-bold uppercase tracking-wider text-surface-400">
+                    <div className="text-caption font-bold uppercase tracking-wider text-surface-400">
                       Verified Data Ingestion Feeds
                     </div>
                     <div className="flex flex-wrap gap-1.5">
                       {selectedWorkstation.sources.map((srcId) => (
                         <div
                           key={srcId}
-                          className="inline-flex items-center gap-1.5 rounded-lg border border-surface-50/10 bg-surface-950/60 px-2.5 py-1 text-[11px] font-mono text-surface-300"
+                          className="inline-flex items-center gap-1.5 rounded-lg border border-surface-50/10 bg-surface-950/60 px-2.5 py-1 text-micro font-mono text-surface-300"
                         >
                           <span className="h-1.5 w-1.5 rounded-full bg-primary-400" />
                           <span>{srcId}</span>
@@ -589,7 +589,7 @@ export const AppScreensExplorer: React.FC = () => {
                 </div>
 
                 {/* Footer Attribution Note */}
-                <div className="mt-6 border-t border-surface-50/15 pt-3 text-[11px] text-surface-400 flex items-center justify-between">
+                <div className="mt-6 border-t border-surface-50/15 pt-3 text-micro text-surface-400 flex items-center justify-between">
                   <span>Advisory spatial intelligence · CoCT Connected</span>
                   <Link
                     to={selectedWorkstation.route}

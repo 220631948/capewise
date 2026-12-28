@@ -169,7 +169,7 @@ export const WatchlistAlertsPopover: React.FC<WatchlistAlertsPopoverProps> = ({
           {effectiveUnreadCount > 0 && (
             <span
               aria-hidden="true"
-              className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-primary-600 text-surface-50 text-[10px] font-mono font-bold flex items-center justify-center border border-surface-50"
+              className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-primary-600 text-surface-50 text-caption font-mono font-bold flex items-center justify-center border border-surface-50"
             >
               {effectiveUnreadCount > 99 ? '99+' : effectiveUnreadCount}
             </span>
@@ -189,7 +189,7 @@ export const WatchlistAlertsPopover: React.FC<WatchlistAlertsPopoverProps> = ({
               Watchlist Alerts
             </span>
             {effectiveUnreadCount > 0 && (
-              <span className="text-[10px] font-mono font-semibold px-1.5 py-0.5 rounded-full bg-primary-500/15 text-primary-700 dark:text-primary-400">
+              <span className="text-caption font-mono font-semibold px-1.5 py-0.5 rounded-full bg-primary-500/15 text-primary-700 dark:text-primary-400">
                 {effectiveUnreadCount} unread
               </span>
             )}
@@ -200,7 +200,7 @@ export const WatchlistAlertsPopover: React.FC<WatchlistAlertsPopoverProps> = ({
               type="button"
               onClick={() => void handleMarkAllRead()}
               disabled={busyId === 'all'}
-              className="inline-flex min-h-[44px] items-center gap-1 px-2 text-[11px] font-medium text-primary-600 dark:text-primary-400 hover:bg-surface-100 rounded-md cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring transition-colors shrink-0"
+              className="inline-flex min-h-[44px] items-center gap-1 px-2 text-micro font-medium text-primary-600 dark:text-primary-400 hover:bg-surface-100 rounded-md cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring transition-colors shrink-0"
               aria-label="Mark all read — watchlist alerts"
             >
               <CheckCheck className="h-3.5 w-3.5" aria-hidden="true" />
@@ -225,7 +225,7 @@ export const WatchlistAlertsPopover: React.FC<WatchlistAlertsPopoverProps> = ({
               <p className="text-xs font-semibold text-surface-900">
                 No watchlist alerts yet
               </p>
-              <p className="text-[11px] text-surface-600">
+              <p className="text-micro text-surface-600">
                 New property matches will appear here so you can inspect them without leaving the map.
               </p>
             </div>
@@ -264,11 +264,11 @@ export const WatchlistAlertsPopover: React.FC<WatchlistAlertsPopoverProps> = ({
                           ERF {log.erfNumber}
                         </span>
                       </div>
-                      <p className="text-[11px] text-surface-600 truncate mt-0.5">
+                      <p className="text-micro text-surface-600 truncate mt-0.5">
                         {log.allotmentArea || 'Cape Town'}
                         {watchlistName ? ` · ${watchlistName}` : ''}
                       </p>
-                      <p className="text-[10px] font-mono text-surface-500 mt-0.5">
+                      <p className="text-caption font-mono text-surface-500 mt-0.5">
                         {formatMatchedTimestamp(log.matchedAt)}
                       </p>
                     </div>

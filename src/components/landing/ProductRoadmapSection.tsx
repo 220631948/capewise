@@ -244,7 +244,7 @@ export const ProductRoadmapSection: React.FC = () => {
                       >
                         <div>
                           <div className="flex items-center justify-between mb-2">
-                            <span className="font-mono text-[10px] font-bold uppercase tracking-wider text-primary-300 bg-surface-950/70 px-2 py-0.5 rounded border border-surface-50/10">
+                            <span className="font-mono text-caption font-bold uppercase tracking-wider text-primary-300 bg-surface-950/70 px-2 py-0.5 rounded border border-surface-50/10">
                               {item.tag}
                             </span>
                             <ItemIcon className="h-4 w-4 text-surface-400" aria-hidden="true" />
@@ -262,7 +262,7 @@ export const ProductRoadmapSection: React.FC = () => {
                         {/* Deliverables */}
                         <div className="border-t border-surface-50/10 pt-3 space-y-1">
                           {item.deliverables.map((del, dIdx) => (
-                            <div key={dIdx} className="flex items-center gap-2 text-[11px] text-surface-300">
+                            <div key={dIdx} className="flex items-center gap-2 text-micro text-surface-300">
                               <span className="h-1 w-1 rounded-full bg-primary-400 shrink-0" />
                               <span>{del}</span>
                             </div>

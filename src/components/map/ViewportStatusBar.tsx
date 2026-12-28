@@ -78,7 +78,7 @@ export const ViewportStatusBar: React.FC<ViewportStatusBarProps> = ({
   }, [lat, lng]);
 
   return (
-    <div className={cn("h-8 bg-surface-100 border-t border-surface-200 flex items-center px-4 justify-between text-[11px] font-medium text-surface-700 font-mono tracking-tight shrink-0 z-[var(--z-controls,20)]", className)}>
+    <div className={cn("h-8 bg-surface-100 border-t border-surface-200 flex items-center px-4 justify-between text-micro font-medium text-surface-700 font-mono tracking-tight shrink-0 z-[var(--z-controls,20)]", className)}>
       <div className="flex items-center gap-3 sm:gap-4">
         <span className="flex items-center gap-1.5" title="Current Zoom Level">
           <Navigation className="h-3 w-3 text-surface-600 shrink-0" />
@@ -108,7 +108,7 @@ export const ViewportStatusBar: React.FC<ViewportStatusBarProps> = ({
       
       <div className="flex items-center gap-4 text-surface-600">
         <span className="hidden sm:inline-block border-l border-surface-200 pl-4">EPSG:4326 (WGS84)</span>
-        <span className="hidden md:inline-block border-l border-surface-200 pl-4 font-sans text-[11px] font-medium text-surface-700">Cape Town Urban Property Intelligence</span>
+        <span className="hidden md:inline-block border-l border-surface-200 pl-4 font-sans text-micro font-medium text-surface-700">Cape Town Urban Property Intelligence</span>
       </div>
     </div>
   );

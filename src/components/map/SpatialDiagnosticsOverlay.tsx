@@ -450,7 +450,7 @@ export const SpatialDiagnosticsOverlay: React.FC<SpatialDiagnosticsOverlayProps>
         <TabsList
           variant="segmented"
           aria-label="Spatial diagnostics views"
-          className="w-full border-b border-border-default/70 text-[11px] font-mono shrink-0 bg-muted/50 rounded-xl p-0.5 my-2"
+          className="w-full border-b border-border-default/70 text-micro font-mono shrink-0 bg-muted/50 rounded-xl p-0.5 my-2"
         >
           <TabsTrigger
             variant="segmented"
@@ -480,30 +480,30 @@ export const SpatialDiagnosticsOverlay: React.FC<SpatialDiagnosticsOverlayProps>
           {/* Main Stats Row */}
           <div className="grid grid-cols-2 gap-2 py-3 shrink-0 border-b border-border-default/70">
             <div className="bg-muted/70 border border-border-default/80 rounded-xl p-2.5 space-y-1">
-              <span className="text-[11px] font-semibold text-surface-500 block">Render speed</span>
+              <span className="text-micro font-semibold text-surface-500 block">Render speed</span>
               <div className="flex items-baseline gap-1">
                 <span className={`tabular-nums font-mono text-xs font-semibold ${getFpsColor(fps)}`}>{fps}</span>
-                <span className="text-[11px] text-surface-500 font-mono">fps</span>
+                <span className="text-micro text-surface-500 font-mono">fps</span>
               </div>
-              <span className="text-[10px] text-surface-500 block truncate">Viewport refresh timing</span>
+              <span className="text-caption text-surface-500 block truncate">Viewport refresh timing</span>
             </div>
 
             <div className="bg-muted/70 border border-border-default/80 rounded-xl p-2.5 space-y-1">
-              <span className="text-[11px] font-semibold text-surface-500 block">Sync latency</span>
+              <span className="text-micro font-semibold text-surface-500 block">Sync latency</span>
               <div className="flex items-baseline gap-1">
                 <span className={`tabular-nums font-mono text-xs font-semibold ${getLatencyColor(averageLatency)}`}>
                   {averageLatency > 0 ? `${averageLatency}` : '0'}
                 </span>
-                <span className="text-[11px] text-surface-500 font-mono">ms</span>
+                <span className="text-micro text-surface-500 font-mono">ms</span>
               </div>
-              <span className="text-[10px] text-surface-500 block truncate">Mean spatial asset pull</span>
+              <span className="text-caption text-surface-500 block truncate">Mean spatial asset pull</span>
             </div>
           </div>
 
           {/* Live Data Latencies & Tiles */}
           <div className="py-2.5 flex-1 overflow-y-auto space-y-2 max-h-36 border-b border-border-default/70">
             <div className="flex items-center justify-between">
-              <span className="text-[10px] font-mono text-surface-500 uppercase tracking-wider block font-bold">
+              <span className="text-caption font-mono text-surface-500 uppercase tracking-wider block font-bold">
                 Data Load Chronology (CCT GIS)
               </span>
               <Wifi className="w-3 h-3 text-surface-500" />
@@ -540,7 +540,7 @@ export const SpatialDiagnosticsOverlay: React.FC<SpatialDiagnosticsOverlayProps>
 
           {/* Diagnostics Events & System Console Warnings */}
           <div className="pt-2.5 space-y-1.5 shrink-0">
-            <span className="text-[10px] font-mono text-surface-500 uppercase tracking-wider block font-bold">
+            <span className="text-caption font-mono text-surface-500 uppercase tracking-wider block font-bold">
               System Verification Event Log
             </span>
             <div className="space-y-1 h-16 overflow-y-auto pr-1">
@@ -584,14 +584,14 @@ export const SpatialDiagnosticsOverlay: React.FC<SpatialDiagnosticsOverlayProps>
           <div className="py-3 flex-1 overflow-y-auto space-y-4 max-h-[400px]">
           {/* User Session Info */}
           <div className="space-y-2">
-            <span className="text-[10px] font-mono text-surface-500 uppercase tracking-wider block font-bold">
+            <span className="text-caption font-mono text-surface-500 uppercase tracking-wider block font-bold">
               User Identity Claims
             </span>
             <div className="bg-muted/70 border border-border-default/80 rounded-xl p-2.5 space-y-2 text-fg-secondary">
               <div className="flex items-center gap-2">
                 <User className="w-4 h-4 text-state-success shrink-0" />
                 <div className="truncate font-mono">
-                  <p className="text-[10px] font-bold uppercase tracking-wider text-surface-500">AUTH STATUS</p>
+                  <p className="text-caption font-bold uppercase tracking-wider text-surface-500">AUTH STATUS</p>
                   <p className="text-xs font-semibold text-fg-primary leading-normal">
                     {authLoading ? 'Loading auth...' : user ? 'AUTHENTICATED' : 'ANONYMOUS'}
                   </p>
@@ -625,14 +625,14 @@ export const SpatialDiagnosticsOverlay: React.FC<SpatialDiagnosticsOverlayProps>
 
           {/* Firestore Safe Trace Section */}
           <div className="space-y-2 border-t border-border-default/70 pt-3">
-            <span className="text-[10px] font-mono text-surface-500 uppercase tracking-wider block font-bold">
+            <span className="text-caption font-mono text-surface-500 uppercase tracking-wider block font-bold">
               Firestore Trace Engine
             </span>
             <div className="bg-muted/70 border border-border-default/80 rounded-xl p-2.5 space-y-2">
               <div className="flex items-center gap-2">
                 <Database className="w-4 h-4 text-state-error shrink-0" />
                 <div className="truncate">
-                  <p className="text-[10px] font-bold uppercase tracking-wider text-surface-500">LAST SECURE ACCESS</p>
+                  <p className="text-caption font-bold uppercase tracking-wider text-surface-500">LAST SECURE ACCESS</p>
                   <p className="text-xs font-semibold text-fg-primary leading-normal uppercase">
                     {lastFsOp ? `${lastFsOp.operationType} Operation` : 'No operations trace'}
                   </p>
@@ -662,7 +662,7 @@ export const SpatialDiagnosticsOverlay: React.FC<SpatialDiagnosticsOverlayProps>
                   
                   {lastFsOp.status !== 'success' && lastFsOp.error && (
                     <div className="bg-state-error/10 border border-state-error/20 p-2 rounded-lg text-xs text-state-error mt-2 whitespace-pre-wrap font-mono leading-relaxed">
-                      <div className="font-bold flex items-center gap-1 mb-1 text-[10px] uppercase">
+                      <div className="font-bold flex items-center gap-1 mb-1 text-caption uppercase">
                         <Shield className="w-3 h-3 text-state-error" /> REASON FOR ACCESS REJECTION:
                       </div>
                       {lastFsOp.error}
@@ -683,7 +683,7 @@ export const SpatialDiagnosticsOverlay: React.FC<SpatialDiagnosticsOverlayProps>
           {/* CRITICAL SERVICES TAB */}
           <div className="py-3 flex-1 overflow-y-auto space-y-4 max-h-[400px]">
           <div className="flex items-center justify-between border-b border-border-default/70 pb-2">
-            <span className="text-[10px] font-mono text-surface-500 uppercase tracking-wider block font-bold">
+            <span className="text-caption font-mono text-surface-500 uppercase tracking-wider block font-bold">
               Real-Time Service Diagnostics
             </span>
             <button
@@ -708,7 +708,7 @@ export const SpatialDiagnosticsOverlay: React.FC<SpatialDiagnosticsOverlayProps>
                       <Database aria-hidden="true" className={`w-4 h-4 shrink-0 ${serviceStatus.firebase.status === 'healthy' ? 'text-state-success' : serviceStatus.firebase.status === 'degraded' || serviceStatus.firebase.status === 'checking' ? 'text-state-warning' : 'text-state-error'}`} />
                       <div className="font-mono min-w-0">
                         <p className="text-xs font-bold text-fg-primary">Firebase Connection</p>
-                        <p className="text-[10px] text-surface-500 leading-normal">{serviceStatus.firebase.message}</p>
+                        <p className="text-caption text-surface-500 leading-normal">{serviceStatus.firebase.message}</p>
                       </div>
                     </div>
                     <div className="flex items-center gap-1.5 shrink-0 tabular-nums font-mono text-xs font-semibold">
@@ -734,7 +734,7 @@ export const SpatialDiagnosticsOverlay: React.FC<SpatialDiagnosticsOverlayProps>
                       <Activity aria-hidden="true" className={`w-4 h-4 shrink-0 ${serviceStatus.maps.status === 'healthy' ? 'text-state-success' : serviceStatus.maps.status === 'checking' || serviceStatus.maps.status === 'degraded' ? 'text-state-warning' : 'text-state-error'}`} />
                       <div className="font-mono min-w-0">
                         <p className="text-xs font-bold text-fg-primary">Google Maps JS API</p>
-                        <p className="text-[10px] text-surface-500 leading-normal">{serviceStatus.maps.message}</p>
+                        <p className="text-caption text-surface-500 leading-normal">{serviceStatus.maps.message}</p>
                       </div>
                     </div>
                     <div className="flex items-center gap-1.5 shrink-0 tabular-nums font-mono text-xs font-semibold">
@@ -760,7 +760,7 @@ export const SpatialDiagnosticsOverlay: React.FC<SpatialDiagnosticsOverlayProps>
                       <Terminal aria-hidden="true" className={`w-4 h-4 shrink-0 ${serviceStatus.algolia.status === 'healthy' ? 'text-state-success' : serviceStatus.algolia.status === 'degraded' || serviceStatus.algolia.status === 'checking' ? 'text-state-warning' : 'text-state-error'}`} />
                       <div className="font-mono min-w-0">
                         <p className="text-xs font-bold text-fg-primary">Algolia Property Index</p>
-                        <p className="text-[10px] text-surface-500 leading-normal">{serviceStatus.algolia.message}</p>
+                        <p className="text-caption text-surface-500 leading-normal">{serviceStatus.algolia.message}</p>
                       </div>
                     </div>
                     <div className="flex items-center gap-1.5 shrink-0 tabular-nums font-mono text-xs font-semibold">

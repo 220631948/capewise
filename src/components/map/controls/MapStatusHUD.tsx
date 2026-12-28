@@ -100,7 +100,7 @@ export const MapStatusHUD: React.FC<MapStatusHUDProps> = ({
             transition={{ duration: 0.15 }}
             className="rounded-xl border border-border-default/70 bg-elevated/85 p-3 shadow-xl backdrop-blur-md max-w-xs"
           >
-            <span className="text-[11px] font-bold tracking-normal text-surface-500 block mb-2 font-display">
+            <span className="text-micro font-bold tracking-normal text-surface-500 block mb-2 font-display">
               Active layer symbology
             </span>
             <div className="space-y-1.5 text-xs">

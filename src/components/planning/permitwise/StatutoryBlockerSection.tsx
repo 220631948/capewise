@@ -379,7 +379,7 @@ export const StatutoryBlockerSection: React.FC<StatutoryBlockerSectionProps> = (
   return (
     <div className="space-y-2" data-testid="statutory-blocker-ready">
       <div className="flex items-center justify-between gap-2 px-0.5">
-        <span className="text-[10px] font-bold uppercase tracking-wider text-surface-600">
+        <span className="text-caption font-bold uppercase tracking-wider text-surface-600">
           Statutory Blocker Screening
         </span>
         <Button

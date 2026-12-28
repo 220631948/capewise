@@ -1050,7 +1050,7 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
           </span>
         </button>
         <div className="hidden sm:flex items-center gap-1.5 shrink-0 ml-2 pointer-events-none">
-          <kbd aria-hidden="true" className="hidden sm:inline-flex items-center gap-0.5 px-1.5 py-0.5 text-[10px] font-mono font-bold text-surface-700 bg-surface-200/60 border border-surface-300/60 rounded shadow-2xs">
+          <kbd aria-hidden="true" className="hidden sm:inline-flex items-center gap-0.5 px-1.5 py-0.5 text-caption font-mono font-bold text-surface-700 bg-surface-200/60 border border-surface-300/60 rounded shadow-2xs">
             <span>⌘</span>
             <span>K</span>
           </kbd>
@@ -1190,7 +1190,7 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
               aria-label="Search mode"
               className="px-3 sm:px-4 py-2 border-b border-surface-200 bg-surface-100/40 flex items-center gap-1.5 sm:gap-2 overflow-x-auto no-scrollbar"
             >
-              <span className="text-[10px] font-bold text-surface-400 uppercase tracking-widest mr-1 shrink-0">
+              <span className="text-caption font-bold text-surface-400 uppercase tracking-widest mr-1 shrink-0">
                 Mode:
               </span>
               <button
@@ -1313,7 +1313,7 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
               {filterMode === 'ai' && (
                 <div className="space-y-3 p-2">
                   <div className="flex items-center justify-between">
-                    <span className="text-[11px] font-bold text-surface-400 uppercase tracking-wider flex items-center gap-1.5">
+                    <span className="text-micro font-bold text-surface-400 uppercase tracking-wider flex items-center gap-1.5">
                       Natural Language Spatial Synthesis
                     </span>
                     {query && (
@@ -1335,7 +1335,7 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
                     </InlineAlert>
                   )}
                   <div className="space-y-1.5">
-                    <span className="text-[10px] font-semibold text-surface-500 uppercase tracking-widest block pl-1">
+                    <span className="text-caption font-semibold text-surface-500 uppercase tracking-widest block pl-1">
                       Recommended Query Prompts:
                     </span>
                     {AI_PRESET_PROMPTS.map((prompt, idx) => (
@@ -1362,7 +1362,7 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
                 <div role="group" aria-labelledby={pagesGroupLabelId} className="space-y-1 p-2">
                   <span
                     id={pagesGroupLabelId}
-                    className="text-[11px] font-bold text-surface-500 uppercase tracking-wider flex items-center gap-1.5 pb-1"
+                    className="text-micro font-bold text-surface-500 uppercase tracking-wider flex items-center gap-1.5 pb-1"
                   >
                     <Navigation className="w-3.5 h-3.5 text-primary-500" aria-hidden="true" />
                     Workspace Pages ({matchingPages.length})
@@ -1394,11 +1394,11 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
                               <span className="text-xs font-bold text-surface-900 truncate">
                                 {page.label}
                               </span>
-                              <span className="text-[10px] font-mono text-surface-500 truncate">
+                              <span className="text-caption font-mono text-surface-500 truncate">
                                 {page.fullPath}
                               </span>
                             </div>
-                            <span className="text-[11px] text-surface-600 truncate">
+                            <span className="text-micro text-surface-600 truncate">
                               {page.description}
                             </span>
                           </div>
@@ -1414,7 +1414,7 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
               {(filterMode === 'layers' || (filterMode === 'all' && matchingLayers.length > 0)) && (
                 <div className="space-y-1.5 p-2">
                   <div className="flex items-center justify-between pb-1">
-                    <span className="text-[11px] font-bold text-surface-400 uppercase tracking-wider flex items-center gap-1.5">
+                    <span className="text-micro font-bold text-surface-400 uppercase tracking-wider flex items-center gap-1.5">
                       <Layers className="w-3.5 h-3.5 text-state-success" />
                       Map Layers & Stylers ({matchingLayers.length})
                     </span>
@@ -1474,7 +1474,7 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
                 <div role="group" aria-labelledby={suburbsGroupLabelId} className="space-y-1 p-2">
                   <span
                     id={suburbsGroupLabelId}
-                    className="text-[11px] font-bold text-surface-500 uppercase tracking-wider flex items-center gap-1.5 pb-1"
+                    className="text-micro font-bold text-surface-500 uppercase tracking-wider flex items-center gap-1.5 pb-1"
                   >
                     <MapPinned className="w-3.5 h-3.5 text-primary-500" aria-hidden="true" />
                     Suburbs &amp; Areas ({matchingSuburbs.length})
@@ -1509,11 +1509,11 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
                                 <span className="text-xs font-bold text-fg-primary truncate">
                                   {suburbItem.suburb}
                                 </span>
-                                <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-primary-100 text-primary-700 shrink-0">
+                                <span className="text-caption font-semibold px-1.5 py-0.5 rounded bg-primary-100 text-primary-700 shrink-0">
                                   Area profile
                                 </span>
                               </div>
-                              <span className="text-[11px] text-fg-secondary truncate">
+                              <span className="text-micro text-fg-secondary truncate">
                                 {suburbItem.medianValueZar != null
                                   ? `Median R ${Math.round(suburbItem.medianValueZar).toLocaleString('en-ZA')}`
                                   : 'Live suburb profile'}
@@ -1545,7 +1545,7 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
                 <div role="group" aria-labelledby={parcelsGroupLabelId} className="space-y-1 p-2">
                   <span
                     id={parcelsGroupLabelId}
-                    className="text-[11px] font-bold text-surface-400 uppercase tracking-wider flex items-center gap-1.5 pb-1"
+                    className="text-micro font-bold text-surface-400 uppercase tracking-wider flex items-center gap-1.5 pb-1"
                   >
                     <MapPin className="w-3.5 h-3.5 text-primary-500" aria-hidden="true" />
                     {filterMode === 'places' ? `Google Places (${googleResults.length})` : `Parcels & Places (${combinedAddressResults.length})`}
@@ -1643,12 +1643,12 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
                             </div>
                             {/* Bottom row: Formatted address + Area (m²) pill */}
                             <div className="flex items-center gap-2 min-w-0">
-                              <span className="text-[11px] text-fg-secondary truncate">
+                              <span className="text-micro text-fg-secondary truncate">
                                 {hit.formattedAddress || hit.address?.street || hit.address || hit.suburb || 'City of Cape Town'}
                               </span>
                               {areaFormatted && (
                                 <span
-                                  className="text-[10px] font-mono font-semibold px-1.5 py-0.5 rounded bg-muted/80 text-fg-secondary border border-border-default shrink-0"
+                                  className="text-caption font-mono font-semibold px-1.5 py-0.5 rounded bg-muted/80 text-fg-secondary border border-border-default shrink-0"
                                   title={`Cadastral Extent: ${areaFormatted}`}
                                   aria-label={`Area: ${areaFormatted}`}
                                 >
@@ -1683,7 +1683,7 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
                     );
                   })}
                   {totalSearching && (
-                    <div className="flex items-center justify-center gap-2 py-2 text-[11px] text-surface-400">
+                    <div className="flex items-center justify-center gap-2 py-2 text-micro text-surface-400">
                       <Loader2 className="w-3 h-3 animate-spin" /> Searching Algolia + Places…
                     </div>
                   )}
@@ -1694,14 +1694,14 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
               {!query && recentSearches.length > 0 && filterMode !== 'ai' && (
                 <div className="p-2 space-y-1.5">
                   <div className="flex items-center justify-between pb-1">
-                    <span className="text-[11px] font-bold text-surface-400 uppercase tracking-wider flex items-center gap-1.5">
+                    <span className="text-micro font-bold text-surface-400 uppercase tracking-wider flex items-center gap-1.5">
                       <Clock className="w-3.5 h-3.5 text-surface-400" />
                       Recent Searches
                     </span>
                     <button
                       type="button"
                       onClick={clearAllRecentSearches}
-                      className="inline-flex min-h-6 items-center px-1.5 rounded text-[10px] font-bold text-surface-400 hover:text-fg-secondary transition-colors cursor-pointer target-min-24 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                      className="inline-flex min-h-6 items-center px-1.5 rounded text-caption font-bold text-surface-400 hover:text-fg-secondary transition-colors cursor-pointer target-min-24 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                     >
                       Clear All
                     </button>
@@ -1746,14 +1746,14 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
                   <p className="text-xs font-semibold text-fg-secondary">
                     No results found for "{query}"
                   </p>
-                  <p className="text-[11px] text-surface-400 max-w-xs">
+                  <p className="text-micro text-surface-400 max-w-xs">
                     Try switching filter modes or asking an AI spatial query like "Find SR1 properties in Rondebosch".
                   </p>
                   {erfAuthNotice && (
                     <button
                       type="button"
                       onClick={() => navigate('/sign-in')}
-                      className="mt-1 min-h-6 text-[11px] font-semibold text-primary-600 hover:text-primary-700 underline"
+                      className="mt-1 min-h-6 text-micro font-semibold text-primary-600 hover:text-primary-700 underline"
                     >
                       {erfAuthNotice}
                     </button>
@@ -1773,7 +1773,7 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
             </div>
 
             {/* Footer Status & Navigation Help */}
-            <div className="px-4 py-2.5 bg-surface-100/60 border-t border-surface-200 text-[10px] text-surface-600 flex items-center justify-between">
+            <div className="px-4 py-2.5 bg-surface-100/60 border-t border-surface-200 text-caption text-surface-600 flex items-center justify-between">
               <div className="flex items-center gap-3">
                 <span className="flex items-center gap-1">
                   <kbd className="px-1 py-0.5 bg-surface-200 rounded text-caption font-mono">↑↓</kbd> Navigate

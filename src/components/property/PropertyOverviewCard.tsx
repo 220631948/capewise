@@ -360,14 +360,14 @@ export const PropertyOverviewCard: React.FC<PropertyOverviewCardProps> = ({
               ERF {erfNumber}
             </span>
             {isDemoArea && (
-              <span className="rounded-full border border-state-warning-border bg-state-warning-bg px-2 py-0.5 text-[10px] font-bold uppercase text-state-warning">
+              <span className="rounded-full border border-state-warning-border bg-state-warning-bg px-2 py-0.5 text-caption font-bold uppercase text-state-warning">
                 Demo fixture
               </span>
             )}
             {udzEligibility && (
               <span
                 className={cn(
-                  'rounded-full border px-2 py-0.5 text-[10px] font-bold uppercase inline-flex items-center gap-1',
+                  'rounded-full border px-2 py-0.5 text-caption font-bold uppercase inline-flex items-center gap-1',
                   udzEligibility.isEligible
                     ? 'border-primary-500/30 bg-primary-500/10 text-primary-700 dark:text-primary-300'
                     : 'border-border-default bg-muted text-fg-secondary'
@@ -384,7 +384,7 @@ export const PropertyOverviewCard: React.FC<PropertyOverviewCardProps> = ({
             )}
             {heritageStatus && heritageStatus.status === 'inside' && (
               <span
-                className="rounded-full border border-state-warning/30 bg-state-warning/10 px-2 py-0.5 text-[10px] font-bold uppercase text-state-warning inline-flex items-center gap-1.5"
+                className="rounded-full border border-state-warning/30 bg-state-warning/10 px-2 py-0.5 text-caption font-bold uppercase text-state-warning inline-flex items-center gap-1.5"
                 title={`Declared Heritage Protection Overlay Zone: ${heritageStatus.zoneName} (${heritageStatus.grade}). Permit required under NHRA Section 34.`}
               >
                 <span>🏛️ HPOZ: {heritageStatus.zoneName}</span>
@@ -393,7 +393,7 @@ export const PropertyOverviewCard: React.FC<PropertyOverviewCardProps> = ({
             )}
             {heritageStatus && heritageStatus.status === 'buffer_50m' && (
               <span
-                className="rounded-full border border-state-warning/30 bg-state-warning/10 px-2 py-0.5 text-[10px] font-bold uppercase text-state-warning inline-flex items-center gap-1.5"
+                className="rounded-full border border-state-warning/30 bg-state-warning/10 px-2 py-0.5 text-caption font-bold uppercase text-state-warning inline-flex items-center gap-1.5"
                 title={`Within 50m buffer of ${heritageStatus.zoneName}. Heritage visual impact advisory review applies.`}
               >
                 <span>🏛️ Near HPOZ (50m)</span>
@@ -403,7 +403,7 @@ export const PropertyOverviewCard: React.FC<PropertyOverviewCardProps> = ({
             {/* Environmental Flood & Coastal Setback Screener (PBI-016 / QDR-088) */}
             {envHazardStatus && envHazardStatus.verdict === 'HAZARD_INTERSECTS' && (
               <span
-                className="rounded-full border border-state-error/30 bg-state-error/10 px-2 py-0.5 text-[10px] font-bold uppercase text-state-error inline-flex items-center gap-1.5"
+                className="rounded-full border border-state-error/30 bg-state-error/10 px-2 py-0.5 text-caption font-bold uppercase text-state-error inline-flex items-center gap-1.5"
                 title={`Promulgated Environmental Hazard Intersects: ${envHazardStatus.primaryHazard?.watercourseOrReach ?? 'Hazard Zone'}. ${envHazardStatus.statutoryNotice}`}
               >
                 <span>🌊 Hazard Intersects</span>
@@ -412,7 +412,7 @@ export const PropertyOverviewCard: React.FC<PropertyOverviewCardProps> = ({
             )}
             {envHazardStatus && envHazardStatus.verdict === 'BUFFER_PROXIMITY' && (
               <span
-                className="rounded-full border border-state-warning/30 bg-state-warning/10 px-2 py-0.5 text-[10px] font-bold uppercase text-state-warning inline-flex items-center gap-1.5"
+                className="rounded-full border border-state-warning/30 bg-state-warning/10 px-2 py-0.5 text-caption font-bold uppercase text-state-warning inline-flex items-center gap-1.5"
                 title={`Within 100m metric buffer of ${envHazardStatus.primaryHazard?.watercourseOrReach ?? 'Hazard Zone'} (${envHazardStatus.nearestDistanceMeters}m). ${envHazardStatus.statutoryNotice}`}
               >
                 <span>⚠️ Near Hazard ({envHazardStatus.nearestDistanceMeters}m)</span>
@@ -421,7 +421,7 @@ export const PropertyOverviewCard: React.FC<PropertyOverviewCardProps> = ({
             )}
             {envHazardStatus && envHazardStatus.verdict === 'NO_MAPPED_INTERSECTION' && (
               <span
-                className="rounded-full border border-border-default bg-muted px-2 py-0.5 text-[10px] font-bold uppercase text-fg-secondary inline-flex items-center gap-1.5"
+                className="rounded-full border border-border-default bg-muted px-2 py-0.5 text-caption font-bold uppercase text-fg-secondary inline-flex items-center gap-1.5"
                 title={envHazardStatus.statutoryNotice}
               >
                 <span>🌊 No Mapped Hazard</span>
@@ -436,7 +436,7 @@ export const PropertyOverviewCard: React.FC<PropertyOverviewCardProps> = ({
               type="button"
               onClick={handleCopySg26}
               aria-describedby={`${idPrefix}-sg26-desc`}
-              className="min-h-6 inline-flex items-center gap-1 font-mono text-[10px] px-2 py-1 rounded bg-muted/80 border border-border-default text-fg-secondary hover:bg-muted transition-colors cursor-pointer focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-none"
+              className="min-h-6 inline-flex items-center gap-1 font-mono text-caption px-2 py-1 rounded bg-muted/80 border border-border-default text-fg-secondary hover:bg-muted transition-colors cursor-pointer focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-none"
               title={`Surveyor-General Key: ${sg26Code} (Click to copy)`}
             >
               <span className="text-surface-400 font-sans">SG:</span>
@@ -457,7 +457,7 @@ export const PropertyOverviewCard: React.FC<PropertyOverviewCardProps> = ({
                   onClick={handleQuickExportDxf}
                   aria-describedby={`${idPrefix}-dxf-desc`}
                   title="Download AutoCAD DXF boundary (Hartebeesthoek94 Lo19 metres)"
-                  className="min-h-[44px] inline-flex items-center gap-1 rounded-md border border-primary-500/40 bg-primary-500/10 px-2.5 py-1 text-[11px] font-bold text-primary-700 dark:text-primary-300 hover:bg-primary-500/20 transition-colors cursor-pointer focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-none"
+                  className="min-h-[44px] inline-flex items-center gap-1 rounded-md border border-primary-500/40 bg-primary-500/10 px-2.5 py-1 text-micro font-bold text-primary-700 dark:text-primary-300 hover:bg-primary-500/20 transition-colors cursor-pointer focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-none"
                 >
                   <Compass className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                   <span>Export DXF</span>
@@ -492,7 +492,7 @@ export const PropertyOverviewCard: React.FC<PropertyOverviewCardProps> = ({
         {/* Metric 1: Area (m²) */}
         <div className="rounded-lg border border-border-default bg-elevated/40 p-3 flex flex-col justify-between">
           <div className="flex items-center justify-between gap-1.5 mb-1.5">
-            <span className="text-[10px] font-bold uppercase tracking-wider text-fg-secondary flex items-center gap-1">
+            <span className="text-caption font-bold uppercase tracking-wider text-fg-secondary flex items-center gap-1">
               <Ruler className="h-3 w-3 text-primary-600 dark:text-primary-400 shrink-0" aria-hidden="true" />
               Area
             </span>
@@ -504,7 +504,7 @@ export const PropertyOverviewCard: React.FC<PropertyOverviewCardProps> = ({
             </p>
           </div>
           <div className="pt-1.5 border-t border-border-default/60">
-            <p className="font-mono text-[11px] text-fg-secondary break-words leading-tight">
+            <p className="font-mono text-micro text-fg-secondary break-words leading-tight">
               {areaSqm != null && acres && ha ? `${ha} ha · ${acres} ac` : 'Cadastral extent'}
             </p>
           </div>
@@ -513,7 +513,7 @@ export const PropertyOverviewCard: React.FC<PropertyOverviewCardProps> = ({
         {/* Metric 2: Zoning & Category */}
         <div className="rounded-lg border border-border-default bg-elevated/40 p-3 flex flex-col justify-between">
           <div className="flex items-center justify-between gap-1.5 mb-1.5">
-            <span className="text-[10px] font-bold uppercase tracking-wider text-fg-secondary flex items-center gap-1">
+            <span className="text-caption font-bold uppercase tracking-wider text-fg-secondary flex items-center gap-1">
               <Tag className="h-3 w-3 text-primary-600 dark:text-primary-400 shrink-0" aria-hidden="true" />
               Zoning
             </span>
@@ -525,7 +525,7 @@ export const PropertyOverviewCard: React.FC<PropertyOverviewCardProps> = ({
             </p>
           </div>
           <div className="pt-1.5 border-t border-border-default/60">
-            <p className="text-[11px] font-medium text-fg-secondary break-words leading-tight" title={zoningCat}>
+            <p className="text-micro font-medium text-fg-secondary break-words leading-tight" title={zoningCat}>
               {zoningCat}
             </p>
           </div>
@@ -534,7 +534,7 @@ export const PropertyOverviewCard: React.FC<PropertyOverviewCardProps> = ({
         {/* Metric 3: Municipal Valuation */}
         <div className="rounded-lg border border-border-default bg-elevated/40 p-3 flex flex-col justify-between">
           <div className="flex items-center justify-between gap-1.5 mb-1.5">
-            <span className="text-[10px] font-bold uppercase tracking-wider text-fg-secondary flex items-center gap-1">
+            <span className="text-caption font-bold uppercase tracking-wider text-fg-secondary flex items-center gap-1">
               <CircleDollarSign className="h-3 w-3 text-primary-600 dark:text-primary-400 shrink-0" aria-hidden="true" />
               Valuation
             </span>
@@ -546,7 +546,7 @@ export const PropertyOverviewCard: React.FC<PropertyOverviewCardProps> = ({
             </p>
           </div>
           <div className="pt-1.5 border-t border-border-default/60">
-            <p className="text-[11px] font-medium text-fg-secondary break-words leading-tight">
+            <p className="text-micro font-medium text-fg-secondary break-words leading-tight">
               {valZar > 0 ? (valSource || 'GV2025 Roll') : 'Not on valuation roll'}
             </p>
           </div>
@@ -555,7 +555,7 @@ export const PropertyOverviewCard: React.FC<PropertyOverviewCardProps> = ({
         {/* Metric 4: Est. Monthly Rates */}
         <div className="rounded-lg border border-border-default bg-elevated/40 p-3 flex flex-col justify-between">
           <div className="flex items-center justify-between gap-1.5 mb-1.5">
-            <span className="text-[10px] font-bold uppercase tracking-wider text-fg-secondary flex items-center gap-1">
+            <span className="text-caption font-bold uppercase tracking-wider text-fg-secondary flex items-center gap-1">
               <Receipt className="h-3 w-3 text-primary-600 dark:text-primary-400 shrink-0" aria-hidden="true" />
               Monthly Rates
             </span>
@@ -567,7 +567,7 @@ export const PropertyOverviewCard: React.FC<PropertyOverviewCardProps> = ({
             </p>
           </div>
           <div className="pt-1.5 border-t border-border-default/60">
-            <p className="font-mono text-[11px] text-fg-secondary break-words leading-tight">
+            <p className="font-mono text-micro text-fg-secondary break-words leading-tight">
               {totalUtilities != null && totalUtilities > 0
                 ? `Utilities: R ${Math.round(totalUtilities).toLocaleString()} / mo`
                 : 'City of Cape Town FY2025 tariff'}
@@ -578,7 +578,7 @@ export const PropertyOverviewCard: React.FC<PropertyOverviewCardProps> = ({
         {/* Metric 5: Land-use */}
         <div className="rounded-lg border border-border-default bg-elevated/40 p-3 flex flex-col justify-between">
           <div className="flex items-center justify-between gap-1.5 mb-1.5">
-            <span className="text-[10px] font-bold uppercase tracking-wider text-fg-secondary flex items-center gap-1">
+            <span className="text-caption font-bold uppercase tracking-wider text-fg-secondary flex items-center gap-1">
               <Building2 className="h-3 w-3 text-primary-600 dark:text-primary-400 shrink-0" aria-hidden="true" />
               Land-use
             </span>
@@ -590,7 +590,7 @@ export const PropertyOverviewCard: React.FC<PropertyOverviewCardProps> = ({
             </p>
           </div>
           <div className="pt-1.5 border-t border-border-default/60">
-            <p className="text-[11px] font-medium text-fg-secondary break-words leading-tight" title={propType}>
+            <p className="text-micro font-medium text-fg-secondary break-words leading-tight" title={propType}>
               {propType}
             </p>
           </div>
@@ -599,7 +599,7 @@ export const PropertyOverviewCard: React.FC<PropertyOverviewCardProps> = ({
         {/* Metric 6: Location WGS84 */}
         <div className="rounded-lg border border-border-default bg-elevated/40 p-3 flex flex-col justify-between">
           <div className="flex items-center justify-between gap-1.5 mb-1.5">
-            <span className="text-[10px] font-bold uppercase tracking-wider text-fg-secondary flex items-center gap-1">
+            <span className="text-caption font-bold uppercase tracking-wider text-fg-secondary flex items-center gap-1">
               <MapPin className="h-3 w-3 text-primary-600 dark:text-primary-400 shrink-0" aria-hidden="true" />
               Location WGS84
             </span>

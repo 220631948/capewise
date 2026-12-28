@@ -422,7 +422,7 @@ export const ComparableSalesPanel: React.FC<ComparableSalesPanelProps> = ({
           <div className="text-base font-bold font-mono tabular-nums text-primary-600 dark:text-primary-400 mt-0.5">
             {formatCurrency(summary.distanceWeightedEstimateZar, salesFallbackOptions)}
           </div>
-          <div className="text-[11px] font-mono tabular-nums text-surface-500 mt-0.5">
+          <div className="text-micro font-mono tabular-nums text-surface-500 mt-0.5">
             Median: {summary.medianPricePerSqm != null ? `${formatCurrency(summary.medianPricePerSqm, salesFallbackOptions)}/m²` : '—'}
           </div>
         </div>
@@ -434,7 +434,7 @@ export const ComparableSalesPanel: React.FC<ComparableSalesPanelProps> = ({
           <div className="text-base font-bold font-mono tabular-nums text-fg-primary mt-0.5">
             {formatCurrency(summary.municipalValuationZar, salesFallbackOptions)}
           </div>
-          <div className="text-[11px] text-surface-500 mt-0.5">
+          <div className="text-micro text-surface-500 mt-0.5">
             Ref: FY2025 Statutory Valuation
           </div>
         </div>
@@ -460,7 +460,7 @@ export const ComparableSalesPanel: React.FC<ComparableSalesPanelProps> = ({
               <span className="text-base font-bold font-mono text-surface-400">N/A</span>
             )}
           </div>
-          <div className="text-[11px] text-surface-500 mt-0.5">
+          <div className="text-micro text-surface-500 mt-0.5">
             Peer Roll vs Subject Roll
           </div>
         </div>
@@ -470,7 +470,7 @@ export const ComparableSalesPanel: React.FC<ComparableSalesPanelProps> = ({
       <div>
         <h4 className="text-xs font-semibold text-fg-secondary mb-2 flex items-center justify-between">
           <span>Ranked Comparable Parcels ({summary.comparableCount})</span>
-          <span className="text-[11px] font-normal text-surface-500">
+          <span className="text-micro font-normal text-surface-500">
             {isHydratingRemote ? 'Hydrating CoCT neighbors...' : 'Sorted by similarity score'}
           </span>
         </h4>
@@ -512,14 +512,14 @@ export const ComparableSalesPanel: React.FC<ComparableSalesPanelProps> = ({
                   <div className="space-y-0.5 min-w-0 flex-1">
                     <div className="font-semibold text-fg-primary flex items-center gap-1.5 flex-wrap">
                       <span className="truncate">{comp.displayLabel}</span>
-                      <span className="px-1.5 py-0.5 text-[10px] font-mono rounded bg-muted text-fg-secondary">
+                      <span className="px-1.5 py-0.5 text-caption font-mono rounded bg-muted text-fg-secondary">
                         {comp.zoningCode || comp.zoning}
                       </span>
-                      <span className="text-[10px] font-mono text-primary-700 dark:text-primary-300 font-semibold">
+                      <span className="text-caption font-mono text-primary-700 dark:text-primary-300 font-semibold">
                         {comp.score}% match
                       </span>
                     </div>
-                    <div className="flex items-center gap-3 text-[11px] text-fg-secondary flex-wrap font-mono tabular-nums">
+                    <div className="flex items-center gap-3 text-micro text-fg-secondary flex-wrap font-mono tabular-nums">
                       <span>ERF {comp.erfNumber}</span>
                       <span className="flex items-center gap-0.5">
                         <MapPin className="w-3 h-3 text-primary-500" aria-hidden="true" />
@@ -545,13 +545,13 @@ export const ComparableSalesPanel: React.FC<ComparableSalesPanelProps> = ({
                         size="sm"
                       />
                     </div>
-                    <div className="text-[11px] font-mono tabular-nums text-surface-500">
+                    <div className="text-micro font-mono tabular-nums text-surface-500">
                       {comp.pricePerSqm != null ? `R ${comp.pricePerSqm.toLocaleString()}/m²` : 'Rate/m² unavailable'}
                     </div>
                   </div>
                 </div>
 
-                <div className="flex items-center justify-between gap-2 pt-1 border-t border-border-default/70 text-[10px] text-fg-secondary w-full">
+                <div className="flex items-center justify-between gap-2 pt-1 border-t border-border-default/70 text-caption text-fg-secondary w-full">
                   <span className="inline-flex items-center gap-1">
                     <span>Deeds Sale Price:</span>
                     <ConfidenceBadge

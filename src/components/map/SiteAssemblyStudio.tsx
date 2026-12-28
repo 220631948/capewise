@@ -284,7 +284,7 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
             </div>
             <div>
               <h3 className="text-sm font-bold tracking-tight">Site Assembly Studio</h3>
-              <p className="text-[11px] text-surface-500 dark:text-surface-400">
+              <p className="text-micro text-surface-500 dark:text-surface-400">
                 {parcels.length} Erven Combined • {combinedAreaSqm.toLocaleString()} m² Total Area
               </p>
             </div>
@@ -330,7 +330,7 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
             {/* Quick Metric Highlights */}
             <div className="grid grid-cols-2 gap-2">
               <div className="p-3 bg-surface-100/90 rounded-xl border border-surface-200">
-                <span className="text-[10px] uppercase tracking-wider font-semibold text-surface-500">
+                <span className="text-caption uppercase tracking-wider font-semibold text-surface-500">
                   Permissible GLA
                 </span>
                 <div className="flex items-baseline gap-1 mt-0.5">
@@ -339,14 +339,14 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
                   </span>
                   <span className="text-xs text-surface-500">m²</span>
                 </div>
-                <div className="flex items-center gap-1 mt-1 text-[11px] font-semibold text-state-success">
+                <div className="flex items-center gap-1 mt-1 text-micro font-semibold text-state-success">
                   <TrendingUp className="w-3 h-3" />
                   <span>+{comparison.glaPercentageLift}% vs As-Is</span>
                 </div>
               </div>
 
               <div className="p-3 bg-surface-100/90 rounded-xl border border-surface-200">
-                <span className="text-[10px] uppercase tracking-wider font-semibold text-surface-500">
+                <span className="text-caption uppercase tracking-wider font-semibold text-surface-500">
                   Residential Units
                 </span>
                 <div className="flex items-baseline gap-1 mt-0.5">
@@ -355,14 +355,14 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
                   </span>
                   <span className="text-xs text-surface-500">units</span>
                 </div>
-                <div className="flex items-center gap-1 mt-1 text-[11px] font-semibold text-primary-500">
+                <div className="flex items-center gap-1 mt-1 text-micro font-semibold text-primary-500">
                   <Home className="w-3 h-3" />
                   <span>+{comparison.unitsDelta} added</span>
                 </div>
               </div>
 
               <div className="p-3 bg-surface-100/90 rounded-xl border border-surface-200">
-                <span className="text-[10px] uppercase tracking-wider font-semibold text-surface-500">
+                <span className="text-caption uppercase tracking-wider font-semibold text-surface-500">
                   Required Parking
                 </span>
                 <div className="flex items-baseline gap-1 mt-0.5">
@@ -371,14 +371,14 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
                   </span>
                   <span className="text-xs text-surface-500">bays</span>
                 </div>
-                <div className="flex items-center gap-1 mt-1 text-[11px] text-surface-500">
+                <div className="flex items-center gap-1 mt-1 text-micro text-surface-500">
                   <Car className="w-3 h-3" />
                   <span>PT1/PT2 Concessions</span>
                 </div>
               </div>
 
               <div className="p-3 bg-surface-100/90 rounded-xl border border-surface-200">
-                <span className="text-[10px] uppercase tracking-wider font-semibold text-surface-500">
+                <span className="text-caption uppercase tracking-wider font-semibold text-surface-500">
                   Projected GDV
                 </span>
                 <div className="flex items-baseline gap-1 mt-0.5">
@@ -386,7 +386,7 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
                     R{(proposedScenario.estimatedGdvZar / 1000000).toFixed(1)}M
                   </span>
                 </div>
-                <div className="flex items-center gap-1 mt-1 text-[11px] font-semibold text-state-success">
+                <div className="flex items-center gap-1 mt-1 text-micro font-semibold text-state-success">
                   <Coins className="w-3 h-3" />
                   <span>+R{(comparison.gdvDeltaZar / 1000000).toFixed(1)}M Lift</span>
                 </div>
@@ -399,7 +399,7 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
                 <label className="text-xs font-bold text-surface-700">
                   Proposed Target Zoning
                 </label>
-                <span className="text-[11px] px-2 py-0.5 rounded-full bg-primary-100 dark:bg-primary-950 text-primary-600 dark:text-primary-400 font-semibold">
+                <span className="text-micro px-2 py-0.5 rounded-full bg-primary-100 dark:bg-primary-950 text-primary-600 dark:text-primary-400 font-semibold">
                   CoCT Scheme
                 </span>
               </div>
@@ -519,7 +519,7 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
                 <h4 className="text-xs font-bold text-surface-900 mb-1">
                   AI Planning Review Not Generated
                 </h4>
-                <p className="text-[11px] text-surface-500 mb-4">
+                <p className="text-micro text-surface-500 mb-4">
                   Run Gemini 2.5 Pro statutory analysis to evaluate CoCT Municipal Planning By-Law risks, bulk infrastructure DC levies, and optimal tenant mix.
                 </p>
                 <button
@@ -543,12 +543,12 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
                       <div className="flex items-center gap-1.5">
                         <span className="text-xs font-bold">Feasibility Index</span>
                         {aiReport.isOfflineFallback && (
-                          <span className="text-[10px] px-1.5 py-0.2 bg-state-warning/15 dark:bg-state-warning/20 text-state-warning rounded">
+                          <span className="text-caption px-1.5 py-0.2 bg-state-warning/15 dark:bg-state-warning/20 text-state-warning rounded">
                             CoCT Heuristic Model
                           </span>
                         )}
                       </div>
-                      <p className="text-[11px] text-state-success font-semibold">
+                      <p className="text-micro text-state-success font-semibold">
                         {aiReport.recommendationRating.replace(/_/g, ' ')}
                       </p>
                     </div>
@@ -566,7 +566,7 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
 
                 {/* Recommended Development Mix */}
                 <div className="p-3 bg-surface-100/50 rounded-xl border border-surface-200 space-y-2">
-                  <h5 className="text-[11px] font-bold text-surface-600 uppercase tracking-wider">
+                  <h5 className="text-micro font-bold text-surface-600 uppercase tracking-wider">
                     Recommended Space Allocation
                   </h5>
                   <div className="space-y-1.5">
@@ -589,7 +589,7 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
 
                 {/* Statutory By-Law Hurdles */}
                 <div className="space-y-2">
-                  <h5 className="text-[11px] font-bold text-surface-600 uppercase tracking-wider">
+                  <h5 className="text-micro font-bold text-surface-600 uppercase tracking-wider">
                     Statutory & By-Law Risk Analysis
                   </h5>
                   {aiReport.statutoryHurdles.map((hurdle, idx) => (
@@ -606,7 +606,7 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
                           )}
                           <span className="text-xs font-bold">{hurdle.title}</span>
                         </div>
-                        <span className={`text-[10px] px-1.5 py-0.5 rounded font-semibold ${
+                        <span className={`text-caption px-1.5 py-0.5 rounded font-semibold ${
                           hurdle.severity === 'HIGH'
                             ? 'bg-state-error-bg text-state-error'
                             : hurdle.severity === 'MEDIUM'
@@ -616,13 +616,13 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
                           {hurdle.severity}
                         </span>
                       </div>
-                      <p className="text-[10px] font-mono text-surface-500">
+                      <p className="text-caption font-mono text-surface-500">
                         {hurdle.byLawReference}
                       </p>
                       <p className="text-xs text-surface-600">
                         {hurdle.description}
                       </p>
-                      <div className="p-2 bg-primary-50 dark:bg-primary-950/40 rounded-lg text-[11px] text-primary-700 dark:text-primary-300 border border-primary-200 dark:border-primary-900">
+                      <div className="p-2 bg-primary-50 dark:bg-primary-950/40 rounded-lg text-micro text-primary-700 dark:text-primary-300 border border-primary-200 dark:border-primary-900">
                         <span className="font-semibold">Mitigation: </span>
                         {hurdle.mitigationStrategy}
                       </div>
@@ -645,11 +645,11 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
                 <div>
                   <div className="flex items-center gap-1.5">
                     <span className="text-xs font-bold">Erf {parcel.erfNumber}</span>
-                    <span className="text-[10px] px-1.5 py-0.2 bg-surface-200 rounded font-semibold">
+                    <span className="text-caption px-1.5 py-0.2 bg-surface-200 rounded font-semibold">
                       {parcel.currentZoning}
                     </span>
                   </div>
-                  <p className="text-[11px] text-surface-500">
+                  <p className="text-micro text-surface-500">
                     {parcel.suburb} • {parcel.areaSqm.toLocaleString()} m² • R{(parcel.currentValuationZar / 1000000).toFixed(1)}M Val
                   </p>
                 </div>

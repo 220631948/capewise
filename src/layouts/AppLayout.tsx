@@ -587,11 +587,11 @@ export const AppLayout = () => {
                     <p className="text-xs font-medium text-fg-primary">
                       {user?.displayName || user?.email || 'User'}
                     </p>
-                    <p className="text-[10px] text-fg-secondary truncate">
+                    <p className="text-caption text-fg-secondary truncate">
                       {user?.email || '—'}
                     </p>
                   </div>
-                  <div className="px-4 py-2 text-[11px] text-fg-secondary border-b border-border-default/50">
+                  <div className="px-4 py-2 text-micro text-fg-secondary border-b border-border-default/50">
                     {formatRoleLabel(profile?.role)} · {profile ? formatWorkspaceLabel({ tenantName: profile.tenantName, tenantId: profile.tenantId, fallback: 'Personal workspace' }) : 'Loading…'}
                   </div>
                   <DropdownMenuSeparator />

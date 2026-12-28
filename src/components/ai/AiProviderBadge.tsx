@@ -118,7 +118,7 @@ export const AiProviderBadge: React.FC<AiProviderBadgeProps> = ({
         )}
         <span>{current.label}</span>
         {onDeviceCapable && isFirebaseAi && (
-          <span className="text-[10px] font-normal opacity-70">· on-device</span>
+          <span className="text-caption font-normal opacity-70">· on-device</span>
         )}
         {interactive && <ChevronDown className="h-3 w-3 opacity-60" aria-hidden />}
       </button>

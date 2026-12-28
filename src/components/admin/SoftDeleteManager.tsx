@@ -228,7 +228,7 @@ export const SoftDeleteManager = () => {
                 <div className="mb-3 sm:mb-0">
                   <div className="flex items-center gap-2 mb-1">
                     <span className="text-sm font-semibold text-surface-200">{ent.name}</span>
-                    <span className="text-[10px] uppercase font-mono px-2 py-0.5 rounded-full bg-surface-700 text-surface-300">
+                    <span className="text-caption uppercase font-mono px-2 py-0.5 rounded-full bg-surface-700 text-surface-300">
                       {ent.type}
                     </span>
                   </div>

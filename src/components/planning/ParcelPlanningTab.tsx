@@ -364,7 +364,7 @@ export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({
           <div className="p-4 rounded-xl border border-primary-500/30 bg-linear-to-br from-primary-500/10 via-surface-50 to-surface-100 dark:from-primary-900/40 dark:via-surface-900 dark:to-surface-900 shadow-sm relative overflow-hidden">
             <div className="flex items-start justify-between">
               <div>
-                <span className="text-[10px] font-bold uppercase tracking-widest text-primary-600 dark:text-primary-400 flex items-center gap-1.5">
+                <span className="text-caption font-bold uppercase tracking-widest text-primary-600 dark:text-primary-400 flex items-center gap-1.5">
                   <Sparkles className="w-3.5 h-3.5" />
                   Urban Development Potential
                 </span>
@@ -381,7 +381,7 @@ export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({
                   {isLoadingPotential ? '…' : potentialProfile ? `${potentialProfile.developmentPotentialScore}` : '—'}
                   <span className="text-xs font-normal text-surface-400">/100</span>
                 </div>
-                <span className="text-[10px] font-semibold text-state-success">
+                <span className="text-caption font-semibold text-state-success">
                   {isLoadingPotential ? 'Evaluating…' : feasibilityTier}
                 </span>
               </div>
@@ -391,7 +391,7 @@ export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({
             {potentialProfile && (
               <div className="mt-4 pt-3 border-t border-border-default space-y-2 text-xs">
                 <div>
-                  <div className="flex justify-between text-[11px] mb-1">
+                  <div className="flex justify-between text-micro mb-1">
                     <span className="text-surface-500">Zoning Envelope Capacity</span>
                     <span className="font-semibold text-fg-primary font-mono">
                       {potentialProfile.scoreBreakdown.zoningCapacityScore}%
@@ -406,7 +406,7 @@ export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({
                 </div>
 
                 <div>
-                  <div className="flex justify-between text-[11px] mb-1">
+                  <div className="flex justify-between text-micro mb-1">
                     <span className="text-surface-500">15-Min Transit & Amenities</span>
                     <span className="font-semibold text-fg-primary font-mono">
                       {potentialProfile.scoreBreakdown.accessibilityScore}%
@@ -421,7 +421,7 @@ export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({
                 </div>
 
                 <div>
-                  <div className="flex justify-between text-[11px] mb-1">
+                  <div className="flex justify-between text-micro mb-1">
                     <span className="text-surface-500">Climate & Catchment Resilience</span>
                     <span className="font-semibold text-fg-primary font-mono">
                       {potentialProfile.scoreBreakdown.climateResilienceScore}%
@@ -438,7 +438,7 @@ export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({
             )}
 
             {potentialError && !isLoadingPotential && (
-              <div role="alert" className="mt-4 p-3 rounded-lg border border-state-error/30 text-[11px] space-y-2">
+              <div role="alert" className="mt-4 p-3 rounded-lg border border-state-error/30 text-micro space-y-2">
                 <p className="font-semibold">Potential evaluation unavailable: {potentialError}</p>
                 <Button size="sm" variant="secondary" onClick={handleRetryPotential} className="min-h-[44px] text-xs font-semibold cursor-pointer">
                   <RefreshCw className="w-3.5 h-3.5 mr-1.5" aria-hidden /> Retry evaluation
@@ -446,7 +446,7 @@ export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({
               </div>
             )}
             {!potentialProfile && !isLoadingPotential && !potentialError && (
-              <p role="status" className="mt-4 p-3 rounded-lg border border-dashed border-border-default text-[11px] text-surface-500">
+              <p role="status" className="mt-4 p-3 rounded-lg border border-dashed border-border-default text-micro text-surface-500">
                 [missing] Insufficient verified data to score this parcel. Scores are modeled estimates, not municipal determinations.
               </p>
             )}
@@ -496,7 +496,7 @@ export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({
               </Button>
             </div>
             {potentialProfile && (
-              <p className="mt-2 text-[10px] text-surface-400 font-mono">Evaluated: {potentialProfile.dataFreshnessTimestamp} • {potentialProfile.licenseAttribution}</p>
+              <p className="mt-2 text-caption text-surface-400 font-mono">Evaluated: {potentialProfile.dataFreshnessTimestamp} • {potentialProfile.licenseAttribution}</p>
             )}
           </div>
 
@@ -513,13 +513,13 @@ export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({
             </div>
 
             {potentialProfile ? (
-              <p className="text-[11px] text-fg-secondary leading-relaxed">
+              <p className="text-micro text-fg-secondary leading-relaxed">
                 <span className="font-mono text-surface-400">[estimate]</span> {potentialProfile.fifteenMinuteAccessSummary}
               </p>
             ) : (
-              <p role="status" className="text-[11px] text-surface-500 italic">[missing] Accessibility snapshot unavailable until potential evaluation completes.</p>
+              <p role="status" className="text-micro text-surface-500 italic">[missing] Accessibility snapshot unavailable until potential evaluation completes.</p>
             )}
-            <p className="text-[10px] text-surface-400 font-mono">Units: index 0–100, walking minutes, metres (m). Derived model — advisory only.</p>
+            <p className="text-caption text-surface-400 font-mono">Units: index 0–100, walking minutes, metres (m). Derived model — advisory only.</p>
           </div>
 
           {/* 4. Climate Resilience Snapshot */}
@@ -535,13 +535,13 @@ export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({
             </div>
 
             {potentialProfile ? (
-              <p className="text-[11px] text-surface-500 leading-relaxed">
+              <p className="text-micro text-surface-500 leading-relaxed">
                 <span className="font-mono text-surface-400">[estimate]</span> {potentialProfile.climateExposureSummary} Statutory constraints: {potentialProfile.statutoryConstraints.join(' ')}
               </p>
             ) : (
-              <p role="status" className="text-[11px] text-surface-500 italic">[missing] Climate snapshot unavailable until potential evaluation completes.</p>
+              <p role="status" className="text-micro text-surface-500 italic">[missing] Climate snapshot unavailable until potential evaluation completes.</p>
             )}
-            <p className="text-[10px] text-surface-400 font-mono">Units: metres (m), return period years. Verify against CoCT catchment registers.</p>
+            <p className="text-caption text-surface-400 font-mono">Units: metres (m), return period years. Verify against CoCT catchment registers.</p>
           </div>
 
           {/* 4b. Statutory Environmental Floodlines & Coastal Setback Screener (PBI-016 / QDR-088) */}

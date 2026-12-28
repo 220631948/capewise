@@ -110,7 +110,7 @@ export const InteractionHUD: React.FC<InteractionHUDProps> = ({
             <div className="flex items-center gap-2.5">
               <Compass className="h-4 w-4 text-primary-400" aria-hidden="true" />
               <div>
-                <span className="text-[10px] font-bold uppercase tracking-wider text-surface-400">
+                <span className="text-caption font-bold uppercase tracking-wider text-surface-400">
                   {activeActLabel || 'Cape Town Film'}
                 </span>
                 <div className="flex items-center gap-2 text-xs font-mono text-surface-200">

@@ -432,12 +432,12 @@ export const FeaturePopupContent: React.FC<FeaturePopupProps> = ({
               <MapPin className="h-4 w-4 text-primary-600 dark:text-primary-400 shrink-0" />
               {isDrawingAnnotation ? 'Map Annotation' : `ERF ${erfNo} — ${suburb}`}
             </h4>
-            <span className="text-[10px] font-bold text-surface-500 uppercase tracking-wider mt-0.5 block">
+            <span className="text-caption font-bold text-surface-500 uppercase tracking-wider mt-0.5 block">
                {isDrawingAnnotation ? popupInfo.feature.properties?.title : `Layer: ${layerName}`}
             </span>
           </div>
           {zoningDetails && (
-            <span className="bg-primary-500/15 text-primary-700 dark:text-primary-300 border border-primary-500/35 px-2 py-0.5 rounded-lg text-[10px] font-mono font-bold tracking-wider shrink-0">
+            <span className="bg-primary-500/15 text-primary-700 dark:text-primary-300 border border-primary-500/35 px-2 py-0.5 rounded-lg text-caption font-mono font-bold tracking-wider shrink-0">
               {zoningDetails.code}
             </span>
           )}
@@ -448,7 +448,7 @@ export const FeaturePopupContent: React.FC<FeaturePopupProps> = ({
           {!isDrawingAnnotation && (
             <div className="bg-muted/70 border border-border-default/80 rounded-xl p-3 space-y-2.5 shadow-sm">
               <div className="flex items-center justify-between border-b border-border-default/70 pb-2">
-                <span className="text-[10px] font-bold uppercase tracking-wider text-primary-600 dark:text-primary-400 flex items-center gap-1.5">
+                <span className="text-caption font-bold uppercase tracking-wider text-primary-600 dark:text-primary-400 flex items-center gap-1.5">
                   <Building2 className="w-3.5 h-3.5 text-primary-600 dark:text-primary-400" />
                   Property Summary
                 </span>
@@ -484,7 +484,7 @@ export const FeaturePopupContent: React.FC<FeaturePopupProps> = ({
                       Find Similar
                     </button>
                   )}
-                  <span className="text-[10px] bg-primary-500/15 text-primary-700 dark:text-primary-300 border border-primary-500/35 px-2 py-0.5 rounded tabular-nums font-mono font-bold">
+                  <span className="text-caption bg-primary-500/15 text-primary-700 dark:text-primary-300 border border-primary-500/35 px-2 py-0.5 rounded tabular-nums font-mono font-bold">
                     ERF {erfNo}
                   </span>
                 </div>
@@ -494,14 +494,14 @@ export const FeaturePopupContent: React.FC<FeaturePopupProps> = ({
               {isLowLyingCatchment && (
                 <div className="bg-state-info/10 border border-state-info/30 p-2.5 rounded-lg space-y-1">
                   <div className="flex items-center justify-between">
-                    <span className="text-[10px] uppercase font-bold text-state-info tracking-wider flex items-center gap-1">
+                    <span className="text-caption uppercase font-bold text-state-info tracking-wider flex items-center gap-1">
                       <Waves className="w-3 h-3 text-state-info" /> Stormwater Catchment
                     </span>
-                    <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-state-info/15 text-state-info border border-state-info/30">
+                    <span className="text-caption font-bold px-1.5 py-0.5 rounded bg-state-info/15 text-state-info border border-state-info/30">
                       Shallow Water Table
                     </span>
                   </div>
-                  <p className="text-[10px] text-fg-secondary leading-tight">
+                  <p className="text-caption text-fg-secondary leading-tight">
                     Low-lying Cape Flats basin. Subsurface stormwater detention required under City of Cape Town Stormwater By-Law.
                   </p>
                 </div>
@@ -510,15 +510,15 @@ export const FeaturePopupContent: React.FC<FeaturePopupProps> = ({
               {/* 1. Basic Erf Details Grid */}
               <div className="grid grid-cols-2 gap-2">
                 <div className="bg-elevated p-2.5 rounded-xl border border-border-default">
-                  <span className="block text-[10px] uppercase font-bold text-surface-500 tracking-wider">Erf Number</span>
+                  <span className="block text-caption uppercase font-bold text-surface-500 tracking-wider">Erf Number</span>
                   <span className="block text-xs tabular-nums font-mono font-bold text-fg-primary truncate">{erfNo}</span>
                 </div>
                 <div className="bg-elevated p-2.5 rounded-xl border border-border-default">
-                  <span className="block text-[10px] uppercase font-bold text-surface-500 tracking-wider">Suburb / Area</span>
+                  <span className="block text-caption uppercase font-bold text-surface-500 tracking-wider">Suburb / Area</span>
                   <span className="block text-xs font-semibold text-fg-primary truncate">{suburb}</span>
                 </div>
                 <div className="bg-elevated p-2.5 rounded-xl border border-border-default">
-                  <span className="block text-[10px] uppercase font-bold text-surface-500 tracking-wider">Extent Area</span>
+                  <span className="block text-caption uppercase font-bold text-surface-500 tracking-wider">Extent Area</span>
                   <span className="block text-xs tabular-nums font-mono font-bold text-primary-600 dark:text-primary-400">
                     {areaSqm ? `${Math.round(Number(areaSqm))} m²` : 'N/A'}
                   </span>
@@ -528,7 +528,7 @@ export const FeaturePopupContent: React.FC<FeaturePopupProps> = ({
                   className="bg-elevated p-2.5 rounded-xl border border-border-default"
                 >
                   <div className="flex items-center justify-between gap-1">
-                    <span className="block text-[10px] uppercase font-bold text-surface-500 tracking-wider">Official Valuation</span>
+                    <span className="block text-caption uppercase font-bold text-surface-500 tracking-wider">Official Valuation</span>
                     {valuationState.status === 'official' && (
                       <span
                         data-testid="popup-valuation-source-badge"
@@ -564,10 +564,10 @@ export const FeaturePopupContent: React.FC<FeaturePopupProps> = ({
               {/* 2. Owner Classification */}
               <div className="bg-elevated p-2.5 rounded-xl border border-border-default space-y-1">
                 <div className="flex items-center justify-between">
-                  <span className="text-[10px] uppercase font-bold text-surface-500 tracking-wider flex items-center gap-1">
+                  <span className="text-caption uppercase font-bold text-surface-500 tracking-wider flex items-center gap-1">
                     <UserCheck className="w-3 h-3 text-primary-600 dark:text-primary-400" /> Owner Classification
                   </span>
-                  <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded border ${ownerClass.badgeColor}`}>
+                  <span className={`text-caption font-bold px-1.5 py-0.5 rounded border ${ownerClass.badgeColor}`}>
                     {ownerClass.category}
                   </span>
                 </div>
@@ -579,7 +579,7 @@ export const FeaturePopupContent: React.FC<FeaturePopupProps> = ({
                 <div className="bg-elevated p-2.5 rounded-xl border border-border-default space-y-2">
                   <div className="flex items-center justify-between">
                     <div>
-                      <span className="text-[10px] uppercase font-bold text-surface-500 tracking-wider block">Land Use Zoning</span>
+                      <span className="text-caption uppercase font-bold text-surface-500 tracking-wider block">Land Use Zoning</span>
                       <span className="text-xs font-bold text-fg-primary block mt-0.5">{zoningDetails.name}</span>
                     </div>
                     <span className="bg-primary-500/10 text-primary-700 dark:text-primary-300 border border-primary-500/30 px-2 py-0.5 rounded text-xs tabular-nums font-mono font-bold">
@@ -589,29 +589,29 @@ export const FeaturePopupContent: React.FC<FeaturePopupProps> = ({
 
                   <div className="grid grid-cols-2 gap-1.5 text-xs pt-1.5 border-t border-border-default">
                     <div>
-                      <span className="text-[10px] uppercase font-bold text-surface-500 tracking-wider block">Category</span>
+                      <span className="text-caption uppercase font-bold text-surface-500 tracking-wider block">Category</span>
                       <span className="text-primary-700 dark:text-primary-300 font-semibold">{zoningDetails.category}</span>
                     </div>
                     <div>
-                      <span className="text-[10px] uppercase font-bold text-surface-500 tracking-wider block">Height Limit</span>
+                      <span className="text-caption uppercase font-bold text-surface-500 tracking-wider block">Height Limit</span>
                       <span className="text-fg-secondary tabular-nums font-mono font-semibold">{zoningDetails.maxHeight}</span>
                     </div>
                     <div>
-                      <span className="text-[10px] uppercase font-bold text-surface-500 tracking-wider block">Max Coverage</span>
+                      <span className="text-caption uppercase font-bold text-surface-500 tracking-wider block">Max Coverage</span>
                       <span className="text-primary-700 dark:text-primary-300 tabular-nums font-mono font-semibold">{zoningDetails.maxCoverage}</span>
                     </div>
                     <div>
-                      <span className="text-[10px] uppercase font-bold text-surface-500 tracking-wider block">FAR / Floor Factor</span>
+                      <span className="text-caption uppercase font-bold text-surface-500 tracking-wider block">FAR / Floor Factor</span>
                       <span className="text-state-warning tabular-nums font-mono font-semibold">{zoningDetails.far}</span>
                     </div>
                   </div>
 
                   {zoningDetails.primaryUses && zoningDetails.primaryUses.length > 0 && (
                     <div className="pt-1.5 border-t border-border-default">
-                      <span className="text-[10px] uppercase font-bold text-surface-500 tracking-wider block mb-1">Primary Permitted Uses</span>
+                      <span className="text-caption uppercase font-bold text-surface-500 tracking-wider block mb-1">Primary Permitted Uses</span>
                       <div className="flex flex-wrap gap-1">
                         {zoningDetails.primaryUses.map((use, i) => (
-                          <span key={i} className="bg-muted text-fg-secondary text-[10px] px-1.5 py-0.5 rounded border border-border-default">
+                          <span key={i} className="bg-muted text-fg-secondary text-caption px-1.5 py-0.5 rounded border border-border-default">
                             {use}
                           </span>
                         ))}
@@ -627,7 +627,7 @@ export const FeaturePopupContent: React.FC<FeaturePopupProps> = ({
           {!isDrawingAnnotation && (
             <div className="bg-elevated border border-border-default rounded-xl p-2.5 space-y-2 shadow-sm">
               <div className="flex items-center justify-between">
-                <span className="text-[10px] font-bold uppercase tracking-wider text-surface-500 flex items-center gap-1.5">
+                <span className="text-caption font-bold uppercase tracking-wider text-surface-500 flex items-center gap-1.5">
                   <ImageIcon className="w-3.5 h-3.5 text-primary-600 dark:text-primary-400" />
                   {imageryMode === 'streetview'
                     ? `Property Media & Photos (${carouselIndex + 1}/${streetViewSlides.length})`
@@ -636,7 +636,7 @@ export const FeaturePopupContent: React.FC<FeaturePopupProps> = ({
                 {imageryMode === 'streetview' && (
                   <span
                     data-testid="popup-imagery-badge"
-                    className="text-[10px] font-bold text-primary-700 dark:text-primary-300 bg-primary-500/10 border border-primary-500/30 px-1.5 py-0.5 rounded"
+                    className="text-caption font-bold text-primary-700 dark:text-primary-300 bg-primary-500/10 border border-primary-500/30 px-1.5 py-0.5 rounded"
                   >
                     {activeSlide.category}
                   </span>
@@ -644,7 +644,7 @@ export const FeaturePopupContent: React.FC<FeaturePopupProps> = ({
                 {imageryMode === 'cadastral' && (
                   <span
                     data-testid="popup-imagery-badge"
-                    className="text-[10px] font-bold text-primary-700 dark:text-primary-300 bg-primary-500/10 border border-primary-500/30 px-1.5 py-0.5 rounded flex items-center gap-1"
+                    className="text-caption font-bold text-primary-700 dark:text-primary-300 bg-primary-500/10 border border-primary-500/30 px-1.5 py-0.5 rounded flex items-center gap-1"
                   >
                     <MapIcon className="w-3 h-3" aria-hidden="true" />
                     Cadastral Aerial Context
@@ -660,7 +660,7 @@ export const FeaturePopupContent: React.FC<FeaturePopupProps> = ({
                     className="w-full h-full flex flex-col items-center justify-center gap-1.5 text-surface-500"
                   >
                     <Loader2 className="w-5 h-5 animate-spin text-primary-500" aria-hidden="true" />
-                    <span className="text-[10px] font-bold uppercase tracking-wider">Checking imagery...</span>
+                    <span className="text-caption font-bold uppercase tracking-wider">Checking imagery...</span>
                   </div>
                 )}
 
@@ -670,10 +670,10 @@ export const FeaturePopupContent: React.FC<FeaturePopupProps> = ({
                     className="w-full h-full flex flex-col items-center justify-center p-3 text-center"
                   >
                     <Camera className="w-5 h-5 text-surface-400 mb-1" aria-hidden="true" />
-                    <span className="text-[10px] font-bold uppercase tracking-wider text-fg-secondary">
+                    <span className="text-caption font-bold uppercase tracking-wider text-fg-secondary">
                       Imagery Unavailable
                     </span>
-                    <span className="text-[10px] text-surface-500 mt-0.5">
+                    <span className="text-caption text-surface-500 mt-0.5">
                       {coordsValid ? 'Street View and cadastral thumbnail unavailable' : 'Invalid parcel coordinates'}
                     </span>
                   </div>
@@ -734,7 +734,7 @@ export const FeaturePopupContent: React.FC<FeaturePopupProps> = ({
                       ) : (
                         <div className="w-full h-full flex flex-col items-center justify-center gap-1.5 text-surface-500">
                           <Loader2 className="w-5 h-5 animate-spin text-primary-500" aria-hidden="true" />
-                          <span className="text-[10px] font-bold uppercase tracking-wider">Loading Street View...</span>
+                          <span className="text-caption font-bold uppercase tracking-wider">Loading Street View...</span>
                         </div>
                       )}
                     </button>
@@ -847,7 +847,7 @@ export const FeaturePopupContent: React.FC<FeaturePopupProps> = ({
               .slice(0, 6)
               .map(([key, value]) => (
                 <div key={key} className="bg-elevated p-2.5 rounded-xl border border-border-default col-span-2 sm:col-span-1">
-                  <span className="block text-[10px] text-surface-500 uppercase font-bold tracking-wider mb-0.5 truncate" title={key.replace(/_/g, ' ')}>
+                  <span className="block text-caption text-surface-500 uppercase font-bold tracking-wider mb-0.5 truncate" title={key.replace(/_/g, ' ')}>
                     {key.replace(/_/g, ' ')}
                   </span>
                   <span className="block text-xs font-semibold tabular-nums font-mono text-fg-primary truncate" title={String(value)}>
@@ -864,7 +864,7 @@ export const FeaturePopupContent: React.FC<FeaturePopupProps> = ({
               className="bg-elevated border border-border-default rounded-xl p-2.5 shadow-sm"
             >
               <div className="flex items-center justify-between gap-2 mb-1">
-                <span className="text-[10px] text-state-success uppercase font-bold tracking-wider flex items-center gap-1.5 leading-none">
+                <span className="text-caption text-state-success uppercase font-bold tracking-wider flex items-center gap-1.5 leading-none">
                   <TrendingUp className="h-3.5 w-3.5 text-state-success" /> Illustrative Valuation Trajectory (ZAR)
                 </span>
                 <span className="text-caption uppercase font-semibold tracking-wider text-surface-500">
@@ -885,7 +885,7 @@ export const FeaturePopupContent: React.FC<FeaturePopupProps> = ({
                   />
                 </Suspense>
               </div>
-              <p className="text-[10px] text-surface-500 mt-1">
+              <p className="text-caption text-surface-500 mt-1">
                 Illustrative 6-year projection anchored to official roll valuation.
               </p>
             </div>
@@ -1085,7 +1085,7 @@ export const FeaturePopupContent: React.FC<FeaturePopupProps> = ({
                 <>
                   {/* Heading Direction Selectors */}
                   <div className="flex items-center gap-2">
-                    <span className="text-[10px] font-bold text-surface-500 uppercase tracking-wider">Compass POV:</span>
+                    <span className="text-caption font-bold text-surface-500 uppercase tracking-wider">Compass POV:</span>
                     <div className="flex gap-1 bg-muted p-1 rounded-xl border border-border-default">
                       {[
                         { label: 'North (0°)', heading: 0 },
@@ -1110,7 +1110,7 @@ export const FeaturePopupContent: React.FC<FeaturePopupProps> = ({
 
                   {/* Pitch Angle Controls */}
                   <div className="flex items-center gap-2">
-                    <span className="text-[10px] font-bold text-surface-500 uppercase tracking-wider">Pitch:</span>
+                    <span className="text-caption font-bold text-surface-500 uppercase tracking-wider">Pitch:</span>
                     <div className="flex gap-1 bg-muted p-1 rounded-xl border border-border-default">
                       {[
                         { label: 'Ground (-10°)', pitch: -10 },

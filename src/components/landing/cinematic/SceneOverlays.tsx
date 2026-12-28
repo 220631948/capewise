@@ -179,11 +179,11 @@ export const SceneOverlays: React.FC<SceneOverlaysProps> = ({
           >
             {/* Provenance badges */}
             <div className="mb-2 sm:mb-3 pr-14 sm:pr-0 flex flex-wrap items-center gap-1.5 sm:gap-2">
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-primary-500/35 bg-primary-500/10 px-2.5 py-1 sm:px-3 sm:py-1.5 text-[10px] sm:text-[11px] font-bold uppercase tracking-wider text-primary-200 backdrop-blur-sm">
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-primary-500/35 bg-primary-500/10 px-2.5 py-1 sm:px-3 sm:py-1.5 text-caption sm:text-micro font-bold uppercase tracking-wider text-primary-200 backdrop-blur-sm">
                 <ShieldCheck className="h-3.5 w-3.5 text-state-success" aria-hidden="true" />
                 Cape Town open spatial data
               </span>
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-accent-cyan-500/30 bg-accent-cyan-500/10 px-2.5 py-1 sm:px-3 sm:py-1.5 text-[10px] sm:text-[11px] font-bold uppercase tracking-wider text-accent-cyan-200 backdrop-blur-sm">
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-accent-cyan-500/30 bg-accent-cyan-500/10 px-2.5 py-1 sm:px-3 sm:py-1.5 text-caption sm:text-micro font-bold uppercase tracking-wider text-accent-cyan-200 backdrop-blur-sm">
                 Advisory analysis · not a statutory determination
               </span>
             </div>
@@ -214,7 +214,7 @@ export const SceneOverlays: React.FC<SceneOverlaysProps> = ({
                       });
                     }}
                     aria-pressed={isSelected}
-                    className={`inline-flex min-h-[44px] items-center gap-1 sm:gap-1.5 rounded-full border px-2.5 py-1 sm:px-3.5 sm:py-1.5 text-[10px] sm:text-[11px] font-semibold uppercase tracking-wide sm:tracking-wider backdrop-blur-md transition-all focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] ${
+                    className={`inline-flex min-h-[44px] items-center gap-1 sm:gap-1.5 rounded-full border px-2.5 py-1 sm:px-3.5 sm:py-1.5 text-caption sm:text-micro font-semibold uppercase tracking-wide sm:tracking-wider backdrop-blur-md transition-all focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] ${
                       isSelected
                         ? 'border-primary-500/60 bg-primary-500/20 text-primary-100'
                         : 'border-surface-50/15 bg-surface-950/60 text-surface-200 hover:border-primary-500/50 hover:bg-primary-500/20 hover:text-white'
@@ -242,7 +242,7 @@ export const SceneOverlays: React.FC<SceneOverlaysProps> = ({
               >
                 <div className="flex items-start justify-between gap-4">
                   <div>
-                    <p className="mb-1 flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-primary-300">
+                    <p className="mb-1 flex items-center gap-1.5 text-caption font-bold uppercase tracking-wider text-primary-300">
                       <MapPin className="h-3 w-3 text-primary-400" aria-hidden="true" />
                       {activePoint.label}
                     </p>
@@ -265,7 +265,7 @@ export const SceneOverlays: React.FC<SceneOverlaysProps> = ({
                     {activePoint.stat}
                   </div>
                   <div className="text-sm text-surface-200">{activePoint.statLabel}</div>
-                  <div className="mt-1 text-[11px] italic text-surface-400">
+                  <div className="mt-1 text-micro italic text-surface-400">
                     Illustrative overlay on public data. Figures are advisory estimates from this
                     product&apos;s FY2025 band table — verify against the CoCT Valuation Roll.
                   </div>
@@ -287,11 +287,11 @@ export const SceneOverlays: React.FC<SceneOverlaysProps> = ({
             className="max-w-xl rounded-3xl border border-primary-500/30 bg-surface-950/85 p-6 shadow-2xl backdrop-blur-xl sm:p-8"
           >
             <div className="mb-3 flex items-center gap-2">
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-accent-cyan-500/40 bg-accent-cyan-500/10 px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-accent-cyan-300">
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-accent-cyan-500/40 bg-accent-cyan-500/10 px-3 py-1 text-caption font-bold uppercase tracking-wider text-accent-cyan-300">
                 <Mountain className="h-3 w-3" aria-hidden="true" />
                 AWS Terrarium Elevation (1,085m)
               </span>
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-surface-50/15 bg-surface-900/60 px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-surface-300">
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-surface-50/15 bg-surface-900/60 px-3 py-1 text-caption font-bold uppercase tracking-wider text-surface-300">
                 <Building2 className="h-3 w-3" aria-hidden="true" />
                 OpenFreeMap 3D Massing
               </span>
@@ -310,7 +310,7 @@ export const SceneOverlays: React.FC<SceneOverlaysProps> = ({
 
             <div className="mt-5 grid grid-cols-2 gap-3">
               <div className="rounded-xl border border-surface-50/10 bg-surface-900/70 p-3.5">
-                <div className="text-[10px] font-bold uppercase tracking-wider text-primary-300">
+                <div className="text-caption font-bold uppercase tracking-wider text-primary-300">
                   Elevation Mesh
                 </div>
                 <div className="mt-1 text-base font-bold text-white">Table Mountain</div>
@@ -318,7 +318,7 @@ export const SceneOverlays: React.FC<SceneOverlaysProps> = ({
               </div>
 
               <div className="rounded-xl border border-surface-50/10 bg-surface-900/70 p-3.5">
-                <div className="text-[10px] font-bold uppercase tracking-wider text-primary-300">
+                <div className="text-caption font-bold uppercase tracking-wider text-primary-300">
                   Vector Heights
                 </div>
                 <div className="mt-1 text-base font-bold text-white">CBD Skyline</div>
@@ -339,7 +339,7 @@ export const SceneOverlays: React.FC<SceneOverlaysProps> = ({
             className="max-w-xl rounded-3xl border border-accent-emerald-500/30 bg-surface-950/85 p-6 shadow-2xl backdrop-blur-xl sm:p-8"
           >
             <div className="mb-3 flex items-center gap-2">
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-accent-emerald-500/40 bg-accent-emerald-500/10 px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-accent-emerald-300">
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-accent-emerald-500/40 bg-accent-emerald-500/10 px-3 py-1 text-caption font-bold uppercase tracking-wider text-accent-emerald-300">
                 <Briefcase className="h-3 w-3" aria-hidden="true" />
                 CoCT Planning By-Law (DMS 2015)
               </span>
@@ -393,11 +393,11 @@ export const SceneOverlays: React.FC<SceneOverlaysProps> = ({
             className="max-w-xl rounded-3xl border border-primary-500/40 bg-surface-950/90 p-6 shadow-2xl backdrop-blur-xl sm:p-8"
           >
             <div className="mb-3 flex items-center gap-2">
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-primary-500/40 bg-primary-500/10 px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-primary-200">
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-primary-500/40 bg-primary-500/10 px-3 py-1 text-caption font-bold uppercase tracking-wider text-primary-200">
                 <Calculator className="h-3 w-3" aria-hidden="true" />
                 Live Geodesic Analysis (Turf.js)
               </span>
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-surface-50/15 bg-surface-900/60 px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-surface-300">
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-surface-50/15 bg-surface-900/60 px-3 py-1 text-caption font-bold uppercase tracking-wider text-surface-300">
                 Erf 1029 Gardens
               </span>
             </div>
@@ -431,7 +431,7 @@ export const SceneOverlays: React.FC<SceneOverlaysProps> = ({
               </div>
             </div>
 
-            <p className="mt-3 text-[11px] italic text-surface-400">
+            <p className="mt-3 text-micro italic text-surface-400">
               Figures model CoCT FY2025 residential band tariffs. Verify against the formal City
               Valuation Roll.
             </p>

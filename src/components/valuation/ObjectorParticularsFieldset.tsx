@@ -87,7 +87,7 @@ export const ObjectorParticularsFieldset: React.FC<ObjectorParticularsFieldsetPr
     : 'space-y-3 rounded-xl border border-border-default bg-muted/30 p-3.5';
 
   const labelClassName = isCompact
-    ? 'mb-0.5 block text-[10px] font-medium text-fg-secondary'
+    ? 'mb-0.5 block text-caption font-medium text-fg-secondary'
     : 'mb-1 block text-xs font-medium text-fg-secondary';
 
   const twoColumnGridClassName = isCompact
@@ -134,7 +134,7 @@ export const ObjectorParticularsFieldset: React.FC<ObjectorParticularsFieldsetPr
           className={inputClass(Boolean(fullNameError))}
         />
         {fullNameError && (
-          <p id={`${objectorNameId}-error`} role="alert" className="mt-1 text-[11px] text-state-error">
+          <p id={`${objectorNameId}-error`} role="alert" className="mt-1 text-micro text-state-error">
             {fullNameError}
           </p>
         )}
@@ -164,7 +164,7 @@ export const ObjectorParticularsFieldset: React.FC<ObjectorParticularsFieldsetPr
             <p
               id={`${objectorIdNumberId}-error`}
               role="alert"
-              className="mt-1 text-[11px] text-state-error"
+              className="mt-1 text-micro text-state-error"
             >
               {idNumberError}
             </p>
@@ -214,7 +214,7 @@ export const ObjectorParticularsFieldset: React.FC<ObjectorParticularsFieldsetPr
             <p
               id={`${objectorPhoneId}-error`}
               role="alert"
-              className="mt-1 text-[11px] text-state-error"
+              className="mt-1 text-micro text-state-error"
             >
               {contactPhoneError}
             </p>
@@ -242,7 +242,7 @@ export const ObjectorParticularsFieldset: React.FC<ObjectorParticularsFieldsetPr
             className={inputClass(Boolean(emailError))}
           />
           {emailError && (
-            <p id={`${objectorEmailId}-error`} role="alert" className="mt-1 text-[11px] text-state-error">
+            <p id={`${objectorEmailId}-error`} role="alert" className="mt-1 text-micro text-state-error">
               {emailError}
             </p>
           )}
@@ -273,7 +273,7 @@ export const ObjectorParticularsFieldset: React.FC<ObjectorParticularsFieldsetPr
           <p
             id={`${objectorAddressId}-error`}
             role="alert"
-            className="mt-1 text-[11px] text-state-error"
+            className="mt-1 text-micro text-state-error"
           >
             {postalAddressError}
           </p>

@@ -243,7 +243,7 @@ export const LiveMvpGisCard: React.FC = () => {
         <div>
           <div className="flex items-center gap-2 mb-1">
             {/* P0 contrast: label uses surface-50 (14:1 on dark) — state-success #16a34a alone is 3.67:1 at 10px. Green cue kept via dot + tint. */}
-            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md text-[10px] font-mono font-bold uppercase tracking-wider bg-state-success/20 text-surface-50 border border-state-success/30">
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md text-caption font-mono font-bold uppercase tracking-wider bg-state-success/20 text-surface-50 border border-state-success/30">
               <span className="w-1.5 h-1.5 rounded-full bg-state-success" aria-hidden="true" /> Interactive demonstration · sample data
             </span>
             <span className="text-surface-400 text-xs font-mono">Cape Town fixtures · no live cadastre feed</span>
@@ -281,9 +281,9 @@ export const LiveMvpGisCard: React.FC = () => {
           <span className="font-bold text-sm sm:text-base">
             {current.address}, {current.suburb}
           </span>
-          <span className="text-surface-300 font-mono text-[11px] bg-surface-800 px-2 py-0.5 rounded">{current.erfNumber}</span>
+          <span className="text-surface-300 font-mono text-micro bg-surface-800 px-2 py-0.5 rounded">{current.erfNumber}</span>
         </div>
-        <div className="flex items-center gap-3 font-mono text-[11px] text-surface-300">
+        <div className="flex items-center gap-3 font-mono text-micro text-surface-300">
           <span>{current.extentSqm} m2 Extent</span>
           <span>-</span>
           <span>
@@ -304,7 +304,7 @@ export const LiveMvpGisCard: React.FC = () => {
             layerMode={activeTab === 'hotspots' ? 'hotspots' : 'buffer'}
             hotspotsGeoJSON={hotspotsData}
           />
-          <div className="mt-2 flex items-center justify-between text-[10px] font-mono text-surface-400">
+          <div className="mt-2 flex items-center justify-between text-caption font-mono text-surface-400">
             <span>
               Illustrative SVG schematic — not a live basemap. Buffer circle computed by Turf.js from EPSG:4326 [lng, lat].
             </span>
@@ -315,42 +315,42 @@ export const LiveMvpGisCard: React.FC = () => {
         </div>
         <div className="lg:col-span-2 flex flex-col gap-3">
           <div className="rounded-2xl bg-surface-950/80 border border-surface-800 p-4">
-            <div className="text-[11px] font-mono font-bold uppercase tracking-wider text-surface-300">Demonstration Metrics</div>
+            <div className="text-micro font-mono font-bold uppercase tracking-wider text-surface-300">Demonstration Metrics</div>
             <div className="mt-3 grid grid-cols-2 gap-3">
               <div>
-                <div className="text-[10px] font-mono uppercase tracking-wider text-surface-400">Buffer</div>
+                <div className="text-caption font-mono uppercase tracking-wider text-surface-400">Buffer</div>
                 <div className="text-sm font-bold text-white font-mono">500 m geodesic</div>
-                <div className="text-[11px] text-surface-300 font-mono">steps 64 - Turf.js</div>
+                <div className="text-micro text-surface-300 font-mono">steps 64 - Turf.js</div>
               </div>
               <div>
-                <div className="text-[10px] font-mono uppercase tracking-wider text-surface-400">Latency</div>
+                <div className="text-caption font-mono uppercase tracking-wider text-surface-400">Latency</div>
                 <div className="text-sm font-bold text-state-success font-mono">
                   {bufferLatencyMs !== null ? `${bufferLatencyMs.toFixed(2)} ms` : "-- ms"}
                 </div>
-                <div className="text-[11px] text-surface-300 font-mono">Measured in your browser</div>
+                <div className="text-micro text-surface-300 font-mono">Measured in your browser</div>
               </div>
               <div>
-                <div className="text-[10px] font-mono uppercase tracking-wider text-surface-400">Buffer Area</div>
+                <div className="text-caption font-mono uppercase tracking-wider text-surface-400">Buffer Area</div>
                 <div className="text-sm font-bold text-white font-mono">{bufferAreaSqm !== null ? `${bufferAreaSqm.toLocaleString()} m2` : "-- m2"}</div>
-                <div className="text-[11px] text-surface-300 font-mono">Turf.js spherical area</div>
+                <div className="text-micro text-surface-300 font-mono">Turf.js spherical area</div>
               </div>
               <div>
-                <div className="text-[10px] font-mono uppercase tracking-wider text-surface-400">Erf Overlay</div>
+                <div className="text-caption font-mono uppercase tracking-wider text-surface-400">Erf Overlay</div>
                 <div className="text-sm font-bold text-fynbos-gold font-mono">{current.extentSqm} m2</div>
-                <div className="text-[11px] text-surface-300 font-mono">{current.zoningCode} - fynbos-gold</div>
+                <div className="text-micro text-surface-300 font-mono">{current.zoningCode} - fynbos-gold</div>
               </div>
             </div>
-            <div className="mt-3 flex items-center gap-2 rounded-xl bg-state-success/10 border border-state-success/20 px-3 py-2 text-[11px] text-state-success">
+            <div className="mt-3 flex items-center gap-2 rounded-xl bg-state-success/10 border border-state-success/20 px-3 py-2 text-micro text-state-success">
               <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
               Geodesic maths, computed in the browser · Coordinate bounds validated
             </div>
           </div>
           <div className="rounded-2xl bg-surface-950/60 border border-surface-800 p-4">
-            <div className="text-[11px] font-mono font-bold uppercase tracking-wider text-surface-300">SHA-256 Seal (sample payload)</div>
-            <div className="mt-2 rounded-lg bg-surface-900 border border-surface-800 p-2.5 font-mono text-[11px] text-surface-300 break-all leading-relaxed">
+            <div className="text-micro font-mono font-bold uppercase tracking-wider text-surface-300">SHA-256 Seal (sample payload)</div>
+            <div className="mt-2 rounded-lg bg-surface-900 border border-surface-800 p-2.5 font-mono text-micro text-surface-300 break-all leading-relaxed">
               {liveDigest}
             </div>
-            <div className="mt-1 text-[10px] font-mono text-surface-400 truncate" title={digestInput}>
+            <div className="mt-1 text-caption font-mono text-surface-400 truncate" title={digestInput}>
               input: {digestInput.slice(0, 48)}...
             </div>
           </div>
@@ -441,7 +441,7 @@ export const LiveMvpGisCard: React.FC = () => {
                 <div>
                   <span className="text-surface-300 text-xs font-mono uppercase tracking-wider font-semibold">Sample Market Valuation</span>
                   <div className="text-2xl font-bold text-white font-mono mt-1">R {current.valuationZar.toLocaleString()}</div>
-                  <p className="text-surface-300 text-[11px] mt-1">Demonstration fixture value — not retrieved from the City of Cape Town General Valuation Roll.</p>
+                  <p className="text-surface-300 text-micro mt-1">Demonstration fixture value — not retrieved from the City of Cape Town General Valuation Roll.</p>
                 </div>
                 <div className="pt-3 border-t border-surface-800/80 flex items-center justify-between text-xs text-surface-200">
                   <span>Rebate Applied:</span>
@@ -455,7 +455,7 @@ export const LiveMvpGisCard: React.FC = () => {
                   <div className="text-2xl font-bold text-primary-400 font-mono mt-1">
                     R {monthlyRates.toLocaleString()} <span className="text-xs text-surface-300 font-sans">/ mo</span>
                   </div>
-                  <p className="text-surface-300 text-[11px] mt-1">
+                  <p className="text-surface-300 text-micro mt-1">
                     Model output on R {taxableValuation.toLocaleString()} taxable @ {(rateFactor * 100).toFixed(2)}% — advisory estimate, not a municipal bill.
                   </p>
                 </div>
@@ -471,13 +471,13 @@ export const LiveMvpGisCard: React.FC = () => {
                   <div className="text-2xl font-bold text-state-info font-mono mt-1">
                     R {totalMonthlyOverhead.toLocaleString()} <span className="text-xs text-surface-300 font-sans">/ mo</span>
                   </div>
-                  <p className="text-surface-300 text-[11px] mt-1">Water, electricity-service and refuse components come from the FY2025 band model; actual charges depend on the registered account.</p>
+                  <p className="text-surface-300 text-micro mt-1">Water, electricity-service and refuse components come from the FY2025 band model; actual charges depend on the registered account.</p>
                 </div>
                 <div className="pt-3 border-t border-surface-800/80 flex items-center justify-between text-xs text-surface-200">
                   <span className="flex items-center gap-1">
                     <Shield className="w-3.5 h-3.5" /> Advisory model output
                   </span>
-                  <span className="text-surface-300 text-[10px] font-mono">Not a rates account</span>
+                  <span className="text-surface-300 text-caption font-mono">Not a rates account</span>
                 </div>
               </div>
             </motion.div>
@@ -494,7 +494,7 @@ export const LiveMvpGisCard: React.FC = () => {
               <div className="bg-surface-950/80 border border-surface-800 rounded-2xl p-4.5">
                 <span className="text-surface-300 text-xs font-mono uppercase tracking-wider font-semibold">Walkability and Proximity</span>
                 <div className="text-2xl font-bold text-state-info font-mono mt-1">{current.walkabilityScore} / 100</div>
-                <p className="text-surface-300 text-[11px] mt-1">
+                <p className="text-surface-300 text-micro mt-1">
                   Sample score shown for demonstration; in the product, proximity analysis runs against open data.
                 </p>
               </div>
@@ -502,7 +502,7 @@ export const LiveMvpGisCard: React.FC = () => {
               <div className="bg-surface-950/80 border border-surface-800 rounded-2xl p-4.5">
                 <span className="text-surface-300 text-xs font-mono uppercase tracking-wider font-semibold">500m Geodesic Services</span>
                 <div className="text-2xl font-bold text-white font-mono mt-1">{current.amenitiesCount} Essential POIs</div>
-                <p className="text-surface-300 text-[11px] mt-1">
+                <p className="text-surface-300 text-micro mt-1">
                   POI counts are fixture values. The product itself computes buffers with Turf.js spherical distance.
                 </p>
               </div>
@@ -511,9 +511,9 @@ export const LiveMvpGisCard: React.FC = () => {
                 <div>
                   <span className="text-surface-300 text-xs font-mono uppercase tracking-wider font-semibold">Transit Proximity</span>
                   <div className="text-sm font-bold text-state-info mt-1">Illustrative only</div>
-                  <p className="text-surface-300 text-[11px] mt-1">No live isochrone or transit routing runs in this demonstration.</p>
+                  <p className="text-surface-300 text-micro mt-1">No live isochrone or transit routing runs in this demonstration.</p>
                 </div>
-                <div className="text-[10px] font-mono text-state-info pt-2 border-t border-surface-800 font-semibold">
+                <div className="text-caption font-mono text-state-info pt-2 border-t border-surface-800 font-semibold">
                   Buffer compute latency: {bufferLatencyMs !== null ? `${bufferLatencyMs.toFixed(2)} ms` : "-- ms"} (Turf circle, steps 64)
                 </div>
               </div>
@@ -543,7 +543,7 @@ export const LiveMvpGisCard: React.FC = () => {
                       ? "High-Density Residential + Retail"
                       : "Multi-Unit Townhouse / Boutique Flats"}
                 </div>
-                <p className="text-surface-300 text-[11px] mt-1">
+                <p className="text-surface-300 text-micro mt-1">
                   Indicative development rights for this sample zoning code under the CoCT DMS — advisory pre-screening only, not a compliance determination.
                 </p>
               </div>
@@ -554,9 +554,9 @@ export const LiveMvpGisCard: React.FC = () => {
                   <div className="text-sm font-bold text-state-warning mt-1 flex items-center gap-1.5">
                     <Shield className="w-4 h-4" /> Not assessed in this demo
                   </div>
-                  <p className="text-surface-300 text-[11px] mt-1">Heritage, flood and coastal overlay screening runs in the product — no clearance is asserted for this sample parcel.</p>
+                  <p className="text-surface-300 text-micro mt-1">Heritage, flood and coastal overlay screening runs in the product — no clearance is asserted for this sample parcel.</p>
                 </div>
-                <div className="text-[10px] font-mono text-surface-300 pt-2 border-t border-surface-800 font-semibold">
+                <div className="text-caption font-mono text-surface-300 pt-2 border-t border-surface-800 font-semibold">
                   Advisory only — confers no land-use rights
                 </div>
               </div>
@@ -578,7 +578,7 @@ export const LiveMvpGisCard: React.FC = () => {
                     <div className="text-2xl font-bold text-accent-rose-400 font-mono mt-1">
                       {hotspotsData ? `${hotspotsData.features?.length ?? 0} Hotspot Nodes` : "-- Hotspot Nodes"}
                     </div>
-                    <p className="text-surface-300 text-[11px] mt-1">
+                    <p className="text-surface-300 text-micro mt-1">
                       Sample nodes standing in for water, sewer and stormwater service requests near {current.suburb.split(',')[0]}.
                     </p>
                   </div>
@@ -594,7 +594,7 @@ export const LiveMvpGisCard: React.FC = () => {
                     <div className="text-2xl font-bold text-accent-emerald-400 font-mono mt-1">
                       {current.walkabilityScore}% Integrated
                     </div>
-                    <p className="text-surface-300 text-[11px] mt-1">
+                    <p className="text-surface-300 text-micro mt-1">
                       Pedestrian walking isochrones to clinics, schools, and transport interchanges.
                     </p>
                   </div>
@@ -610,7 +610,7 @@ export const LiveMvpGisCard: React.FC = () => {
                     <div className="text-2xl font-bold text-state-info font-mono mt-1">
                       Catchment Floodline
                     </div>
-                    <p className="text-surface-300 text-[11px] mt-1">
+                    <p className="text-surface-300 text-micro mt-1">
                       Floodline exposure is illustrative here. Multi-hazard screening does run in the product, but
                       on hand-authored sample flood geometry — no published CoCT floodline layer is connected, and
                       the map overlay this card opens is labelled 1:100-year.
@@ -618,13 +618,13 @@ export const LiveMvpGisCard: React.FC = () => {
                   </div>
                   <div className="pt-3 border-t border-surface-800/80 flex items-center justify-between text-xs text-surface-200">
                     <span>Mitigation Status:</span>
-                    <span className="text-surface-300 text-[10px] font-mono">Not assessed in demo</span>
+                    <span className="text-surface-300 text-caption font-mono">Not assessed in demo</span>
                   </div>
                 </div>
               </div>
 
               <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-surface-800/80 text-xs">
-                <span className="text-surface-400 font-mono text-[11px]">
+                <span className="text-surface-400 font-mono text-micro">
                   Sample nodes styled on CoCT C3 service requests; full MCDA screening lives in the planning workspace (sign-in required).
                 </span>
                 <div className="flex items-center gap-2">
@@ -673,10 +673,10 @@ export const LiveMvpGisCard: React.FC = () => {
                 <div>
                   <h3 className="text-sm font-bold text-white flex items-center gap-2">
                     Cryptographic Payload Seal
-                    <span className="text-[10px] bg-state-success/20 text-state-success px-2 py-0.5 rounded font-mono">SHA-256</span>
+                    <span className="text-caption bg-state-success/20 text-state-success px-2 py-0.5 rounded font-mono">SHA-256</span>
                   </h3>
                   <p className="text-xs text-surface-300 font-mono mt-1 break-all select-all">{liveDigest}</p>
-                  <p className="text-[11px] text-surface-300 mt-1">
+                  <p className="text-micro text-surface-300 mt-1">
                     SHA-256 digest computed in your browser over this sample payload ({current.address} | {current.erfNumber}) — it attests to these bytes only, certifies no underlying data, and carries no conveyancing status.
                   </p>
                 </div>

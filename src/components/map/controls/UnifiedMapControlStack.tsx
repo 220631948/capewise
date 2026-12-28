@@ -323,7 +323,7 @@ export const UnifiedMapControlStack: React.FC<UnifiedMapControlStackProps> = ({
             className="absolute top-0 right-full mr-3 z-drawer w-72 max-h-[min(520px,calc(100vh-14rem))] overflow-y-auto rounded-xl border border-border-default/70 bg-elevated/85 p-3 shadow-xl backdrop-blur-md"
           >
             <div className="flex items-center justify-between pb-2 mb-2 border-b border-border-default/70">
-              <span className="text-[11px] font-bold tracking-normal text-fg-primary font-display">
+              <span className="text-micro font-bold tracking-normal text-fg-primary font-display">
                 Basemap & Overlays
               </span>
               <button
@@ -338,7 +338,7 @@ export const UnifiedMapControlStack: React.FC<UnifiedMapControlStackProps> = ({
 
             {/* Basemap Selection Grid */}
             <div className="mb-3">
-              <span className="text-[11px] font-bold tracking-normal text-surface-500 block mb-1.5">
+              <span className="text-micro font-bold tracking-normal text-surface-500 block mb-1.5">
                 Basemap Style
               </span>
               <div className="grid grid-cols-2 gap-1.5">
@@ -362,7 +362,7 @@ export const UnifiedMapControlStack: React.FC<UnifiedMapControlStackProps> = ({
                         <span className="truncate flex-1">{styleOpt.label}</span>
                         {isSelected && <Check className="w-3.5 h-3.5 text-primary-500 shrink-0 ml-1" />}
                       </div>
-                      <span className="text-[11px] text-surface-400 font-light mt-0.5 line-clamp-1">{styleOpt.desc}</span>
+                      <span className="text-micro text-surface-400 font-light mt-0.5 line-clamp-1">{styleOpt.desc}</span>
                     </button>
                   );
                 })}
@@ -371,7 +371,7 @@ export const UnifiedMapControlStack: React.FC<UnifiedMapControlStackProps> = ({
 
             {/* Overlays Section */}
             <div className="mb-3 pt-2 border-t border-border-default/70">
-              <span className="text-[11px] font-bold tracking-normal text-surface-500 block mb-1.5">
+              <span className="text-micro font-bold tracking-normal text-surface-500 block mb-1.5">
                 Dynamic Overlays
               </span>
               <div className="space-y-1">
@@ -398,7 +398,7 @@ export const UnifiedMapControlStack: React.FC<UnifiedMapControlStackProps> = ({
 
                 {onToggleHeatmap && (
                   <div className="pt-1">
-                    <span className="text-[11px] font-bold tracking-normal text-surface-500 block mb-1">Heatmap Density Mode</span>
+                    <span className="text-micro font-bold tracking-normal text-surface-500 block mb-1">Heatmap Density Mode</span>
                     <div className="grid grid-cols-2 gap-1">
                       {(['none', 'valuation', 'price_sqm', 'zoning_density'] as HeatmapMode[]).map((mode) => (
                         <button
@@ -425,7 +425,7 @@ export const UnifiedMapControlStack: React.FC<UnifiedMapControlStackProps> = ({
 
             {/* Map Presets Section */}
             <div className="mb-3 pt-2 border-t border-border-default/70">
-              <span className="text-[11px] font-bold tracking-normal text-surface-500 block mb-1.5">
+              <span className="text-micro font-bold tracking-normal text-surface-500 block mb-1.5">
                 Map Presets
               </span>
               <MapPresetSelector
@@ -447,7 +447,7 @@ export const UnifiedMapControlStack: React.FC<UnifiedMapControlStackProps> = ({
             {/* Quick Location Jumps */}
             {onJumpToLocation && (
               <div className="pt-2 border-t border-border-default/70">
-                <span className="text-[11px] font-bold tracking-normal text-surface-500 block mb-1.5">
+                <span className="text-micro font-bold tracking-normal text-surface-500 block mb-1.5">
                   Cape Town Nodes
                 </span>
                 <div className="grid grid-cols-2 gap-1">
@@ -486,7 +486,7 @@ export const UnifiedMapControlStack: React.FC<UnifiedMapControlStackProps> = ({
             className="absolute top-0 right-full mr-3 z-drawer w-64 max-h-[min(420px,calc(100vh-14rem))] overflow-y-auto rounded-xl border border-border-default/70 bg-elevated/90 p-3 shadow-xl backdrop-blur-md"
           >
             <div className="flex items-center justify-between pb-2 mb-2 border-b border-border-default/70">
-              <span className="flex items-center gap-1.5 text-[11px] font-bold tracking-normal text-fg-primary font-display">
+              <span className="flex items-center gap-1.5 text-micro font-bold tracking-normal text-fg-primary font-display">
                 <Globe className="w-3.5 h-3.5 text-primary-500" aria-hidden="true" />
                 3D Landmarks
               </span>
@@ -540,7 +540,7 @@ export const UnifiedMapControlStack: React.FC<UnifiedMapControlStackProps> = ({
                         aria-hidden="true"
                       />
                     </div>
-                    <span className="text-[11px] text-surface-500 line-clamp-1">
+                    <span className="text-micro text-surface-500 line-clamp-1">
                       {vp.description}
                     </span>
                   </button>
@@ -558,7 +558,7 @@ export const UnifiedMapControlStack: React.FC<UnifiedMapControlStackProps> = ({
           onClick={() => setQuotaExpanded(!quotaExpanded)}
           aria-expanded={quotaExpanded}
           className={cn(
-            'relative z-controls flex min-h-[44px] items-center gap-1.5 px-3 py-2 rounded-full text-[11px] font-mono tabular-nums border backdrop-blur-md cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
+            'relative z-controls flex min-h-[44px] items-center gap-1.5 px-3 py-2 rounded-full text-micro font-mono tabular-nums border backdrop-blur-md cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
             isExceeded
               ? 'border-state-error/40 bg-state-error/10 text-state-error font-semibold'
               : isNearingLimit
@@ -584,7 +584,7 @@ export const UnifiedMapControlStack: React.FC<UnifiedMapControlStackProps> = ({
               data-overlay-id="quota-monitor-flyout"
               className="absolute bottom-0 right-full mr-3 z-drawer w-48 rounded-xl border border-border-default/70 bg-elevated/85 p-2.5 backdrop-blur-md shadow-xl overflow-hidden"
             >
-              <div className="flex items-center justify-between text-[11px] text-surface-500 font-mono tabular-nums mb-1.5">
+              <div className="flex items-center justify-between text-micro text-surface-500 font-mono tabular-nums mb-1.5">
                 <span className="flex items-center gap-1 font-semibold text-fg-secondary">
                   <Gauge className="w-3 h-3 text-primary-400" /> API requests
                 </span>
@@ -600,12 +600,12 @@ export const UnifiedMapControlStack: React.FC<UnifiedMapControlStackProps> = ({
                 />
               </div>
               {isExceeded ? (
-                <div className="flex items-center gap-1 text-[11px] text-state-error font-medium mt-1">
+                <div className="flex items-center gap-1 text-micro text-state-error font-medium mt-1">
                   <ShieldAlert className="w-3 h-3 shrink-0" />
                   <span>Daily limit reached — fallback cache active</span>
                 </div>
               ) : isNearingLimit ? (
-                <div className="flex items-center gap-1 text-[11px] text-state-warning font-medium mt-1">
+                <div className="flex items-center gap-1 text-micro text-state-warning font-medium mt-1">
                   <AlertTriangle className="w-3 h-3 shrink-0" />
                   <span>Approaching 80% threshold</span>
                 </div>
