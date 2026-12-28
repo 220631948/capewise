@@ -38,6 +38,7 @@
  *     rendered layout chrome wrapping child route content via <Outlet/>
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Replaced fixed header height (h-14 sm:h-16), flex-nowrap, overflow-hidden, and shrink-0 on OmniSearchPalette/action bar containers with min-h-14 sm:min-h-16 py-1.5 and flex-wrap min-w-0 to eliminate clipping at 200% text resize (WCAG 2.2 SC 1.4.4 / SC 1.4.10).
  *   - 2026-12-26: Added scroll-pad-has-bottom-bar on the inner main scroll container so descendant fixed bottom action bars (e.g. TenantSettingsPage) automatically receive bottom scroll-padding clearance via CSS :has().
  *   - 2026-12-24: Budgeted mobile header width below sm: (icon-only 44x44px brand link, tightened px-2/gap-1.5 spacing, shrink-0 mobile menu button and search slot) so all guest and authenticated controls fit within 320px without collapsing the 44x44px OmniSearchPalette trigger.
  *   - 2026-12-21: Consolidated header chrome and banner priority: single CapeWise GIS brand mark per viewport, merged duplicate connectivity pills into one status pill with EPSG:4326 on lg+, coordinated operational banners (offline > profileError > apiError) beneath ImpersonationBanner, and removed continuous animate-pulse/animate-bounce from static chrome.
@@ -435,17 +436,17 @@ export const AppLayout = () => {
 
         {/* Top Global Command Navigation Header (Jakob's Law) */}
         <header className={cn(
-          "shrink-0 border-b border-surface-200 bg-surface-50/90 backdrop-blur-md text-surface-900 items-center justify-between gap-1.5 sm:gap-2 px-2 sm:px-6 z-20 transition-all flex-nowrap overflow-hidden",
+          "shrink-0 border-b border-surface-200 bg-surface-50/90 backdrop-blur-md text-surface-900 items-center justify-between gap-1.5 sm:gap-2 px-2 sm:px-6 py-1.5 z-20 transition-all flex-wrap",
           showFullscreenElements
             ? "hidden"
-            : "flex h-14 sm:h-16"
+            : "flex min-h-14 sm:min-h-16"
         )}>
           {/* Single brand mark: visible on mobile when drawer is closed, and on desktop only when CollapsibleSidebar is not mounted */}
           {!mobileMenuOpen && (
             <Link
               to="/app/map"
               className={cn(
-                "min-h-[44px] min-w-[44px] items-center justify-center gap-2.5 rounded-lg px-1 hover:opacity-80 transition-opacity focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] shrink-0",
+                "min-h-[44px] min-w-[44px] items-center justify-center gap-2.5 rounded-lg px-1 hover:opacity-80 transition-opacity focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]",
                 showDesktopSidebar ? "flex md:hidden" : "flex"
               )}
               aria-label="CapeWise GIS — go to map"
@@ -473,7 +474,7 @@ export const AppLayout = () => {
             </button>
 
             {/* Unified Omni-Search & Command Palette Bar */}
-            <div className="relative shrink-0 sm:flex-1 sm:min-w-0 max-w-full sm:max-w-md z-50">
+            <div className="relative min-w-0 sm:flex-1 max-w-full sm:max-w-md z-50">
                <OmniSearchPalette
                   onSelectResult={(hit) => {
                     const lng = hit.lng || hit.center?.lng || (hit.geometry?.coordinates && hit.geometry.coordinates[0]);
@@ -495,7 +496,7 @@ export const AppLayout = () => {
           </div>
 
           {/* Top-Right action items list */}
-          <div className="flex items-center gap-1.5 sm:gap-3 shrink-0">
+          <div className="flex flex-wrap min-w-0 items-center gap-1.5 sm:gap-3">
             {/* Unified Connectivity Health & Projection Pill */}
             <button
               type="button"
@@ -545,7 +546,7 @@ export const AppLayout = () => {
 
             {/* Profiling thumbnail avatar status + account menu (FUNC-002) or Guest auth CTAs */}
             {!user ? (
-              <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+              <div className="flex flex-wrap min-w-0 items-center gap-1.5 sm:gap-2">
                 <Link
                   to="/sign-in"
                   state={{ from: location }}

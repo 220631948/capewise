@@ -31,6 +31,7 @@
  *     rendered public header/footer with routed child content via <Outlet/>
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Replaced fixed header height (h-16 sm:h-20) and shrink-0 clusters with min-h-16 sm:min-h-20 py-2, flex-wrap, and tightened mobile spacing for WCAG 2.2 SC 1.4.4 / SC 1.4.10 compliance.
  *   - 2026-12-26: Added relative z-30 to PublicLayout footer so fixed z-20 landing HUD overlays never obscure focused footer links (WCAG 2.2 SC 2.4.11).
  *   - 2026-12-21: Restored visible compact CapeWise wordmark beside the icon on mobile (<sm) and replaced the two-row wrapped mobile nav strip with a single-row compact header and collapsible 44x44px mobile navigation menu.
  *   - Upgraded header and footer contrast for WCAG 2.2 AA (5.85:1)
@@ -116,8 +117,8 @@ export const PublicLayout: React.FC = () => {
         Skip to main content
       </a>
       <header ref={headerRef} className="sticky top-0 z-50 w-full border-b border-surface-800 bg-surface-950/90 backdrop-blur-xl">
-        <div className="max-w-7xl mx-auto px-3 sm:px-6 h-16 sm:h-20 flex items-center justify-between gap-2 sm:gap-3">
-          <Link to="/" className="flex min-h-[44px] items-center gap-2.5 sm:gap-4 rounded-lg hover:opacity-80 transition-opacity focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] shrink-0">
+        <div className="max-w-7xl mx-auto px-2.5 sm:px-6 min-h-16 sm:min-h-20 py-2 flex flex-wrap items-center justify-between gap-1.5 sm:gap-3">
+          <Link to="/" className="flex min-h-[44px] min-w-0 items-center gap-2 sm:gap-4 rounded-lg hover:opacity-80 transition-opacity focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]">
             <div className="w-9 h-9 sm:w-10 sm:h-10 bg-primary-600 rounded-xl flex items-center justify-center text-white shrink-0 shadow-lg shadow-primary-600/20">
               <MapPin className="h-5 w-5 sm:h-6 sm:w-6" aria-hidden="true" />
             </div>
@@ -130,18 +131,18 @@ export const PublicLayout: React.FC = () => {
               <span className="hidden sm:block text-surface-200 font-light text-[11px] uppercase tracking-[0.2em] mt-0.5">Urban Property Intelligence</span>
             </div>
           </Link>
-          <nav aria-label="Primary" className="hidden md:flex items-center gap-8 text-xs font-bold text-surface-200 uppercase tracking-wider font-mono">
+          <nav aria-label="Primary" className="hidden md:flex flex-wrap min-w-0 items-center gap-x-6 gap-y-1 lg:gap-x-8 text-xs font-bold text-surface-200 uppercase tracking-wider font-mono">
             {/* min-h-[44px] satisfies WCAG 2.2 touch target sizing */}
             <Link to="/app/map" className="inline-flex min-h-[44px] py-1.5 px-2 items-center rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] hover:text-primary-400 transition-colors">Live Map</Link>
             <Link to="/rates" className="inline-flex min-h-[44px] py-1.5 px-2 items-center rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] hover:text-primary-400 transition-colors">Rates Calculator</Link>
             <Link to="/sources" className="inline-flex min-h-[44px] py-1.5 px-2 items-center rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] hover:text-primary-400 transition-colors">Catalog</Link>
             <Link to="/verify" className="inline-flex min-h-[44px] py-1.5 px-2 items-center rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] hover:text-primary-400 transition-colors">Verify Report</Link>
           </nav>
-          <div className="flex items-center gap-1.5 sm:gap-3 shrink-0">
+          <div className="flex flex-wrap min-w-0 items-center gap-1.5 sm:gap-3">
             <MotionToggle surface="public" />
             {user ? (
-              <div className="flex items-center gap-1.5 sm:gap-3">
-                <Button asChild className="min-h-[44px] rounded-full bg-primary-600 hover:bg-primary-700 dark:bg-primary-600 dark:hover:bg-primary-700 text-white font-bold px-3 sm:px-6 shadow-xl border-0 text-xs">
+              <div className="flex flex-wrap min-w-0 items-center gap-1.5 sm:gap-3">
+                <Button asChild className="min-h-[44px] rounded-full bg-primary-600 hover:bg-primary-700 dark:bg-primary-600 dark:hover:bg-primary-700 text-white font-bold px-2.5 sm:px-6 shadow-xl border-0 text-xs">
                   <Link to="/app/map">Workbench</Link>
                 </Button>
                 <Button 
@@ -163,7 +164,7 @@ export const PublicLayout: React.FC = () => {
                 <Button variant="ghost" asChild className="hidden sm:inline-flex min-h-[44px] text-surface-200 hover:text-white hover:bg-surface-800 font-semibold text-xs">
                   <Link to="/sign-in">Sign In</Link>
                 </Button>
-                <Button asChild className="min-h-[44px] bg-primary-600 hover:bg-primary-700 dark:bg-primary-600 dark:hover:bg-primary-700 text-white font-bold rounded-full px-3 sm:px-6 shadow-lg shadow-primary-600/20 border-0 text-xs focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]">
+                <Button asChild className="min-h-[44px] bg-primary-600 hover:bg-primary-700 dark:bg-primary-600 dark:hover:bg-primary-700 text-white font-bold rounded-full px-2.5 sm:px-6 shadow-lg shadow-primary-600/20 border-0 text-xs focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]">
                   <Link to="/sign-up">Get Started</Link>
                 </Button>
               </>
