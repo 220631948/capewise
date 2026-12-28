@@ -72,7 +72,7 @@ export const PropertyComparisonModal: React.FC = () => {
 
   if (isMinimized) {
     return (
-      <div className="fixed bottom-6 cursor-pointer left-1/2 -translate-x-1/2 z-dock bg-surface-50 rounded-full shadow-2xl border border-primary-200 px-5 py-3 flex items-center gap-4 animate-in slide-in-from-bottom-5">
+      <div className="fixed bottom-6 cursor-pointer left-1/2 -translate-x-1/2 z-dock bg-surface-50 rounded-full shadow-2xl border border-primary-200 px-5 py-3 flex items-center gap-4 motion-enter-up">
         <div className="flex items-center gap-2">
           <div className="p-1.5 bg-primary-100 text-primary-700 rounded-full animate-pulse">
             <Scale className="w-4 h-4" />

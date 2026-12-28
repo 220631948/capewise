@@ -205,4 +205,77 @@ describe('Shared Radix overlay primitives and z-index hierarchy', () => {
       assert.strictEqual(fs.existsSync(path.resolve(process.cwd(), rel)), false, `${rel} should be removed`);
     }
   });
+
+  test('all 8 Radix overlay primitives use internal motion utilities and shadow-elevation tokens backed by src/index.css', () => {
+    const css = fs.readFileSync(path.resolve(process.cwd(), 'src/index.css'), 'utf8');
+
+    const requiredKeyframes = [
+      'cw-fade-in',
+      'cw-fade-out',
+      'cw-modal-in',
+      'cw-modal-out',
+      'cw-popover-in',
+      'cw-popover-out',
+      'cw-slide-in-top',
+      'cw-slide-out-top',
+      'cw-slide-in-bottom',
+      'cw-slide-out-bottom',
+      'cw-slide-in-left',
+      'cw-slide-out-left',
+      'cw-slide-in-right',
+      'cw-slide-out-right',
+      'cw-toast-in-top',
+      'cw-toast-in-bottom',
+      'cw-toast-out-right',
+    ];
+    for (const kf of requiredKeyframes) {
+      assert.match(css, new RegExp(`@keyframes\\s+${kf}\\b`), `src/index.css must define @keyframes ${kf}`);
+    }
+
+    const requiredUtilities = [
+      'overlay-backdrop-motion',
+      'overlay-modal-motion',
+      'overlay-drawer-motion',
+      'overlay-sheet-top-motion',
+      'overlay-sheet-bottom-motion',
+      'overlay-sheet-left-motion',
+      'overlay-sheet-right-motion',
+      'overlay-popover-motion',
+      'overlay-toast-motion',
+      'motion-enter-fade',
+      'motion-enter-up',
+      'motion-enter-down',
+      'motion-enter-pop',
+    ];
+    for (const util of requiredUtilities) {
+      assert.match(css, new RegExp(`@utility\\s+${util}\\b`), `src/index.css must define @utility ${util}`);
+    }
+
+    // Reduced motion overrides must collapse all custom animations to 0.01ms
+    assert.match(css, /@media \(prefers-reduced-motion: reduce\)[\s\S]*?animation-duration:\s*0\.01ms !important;/);
+    assert.match(css, /:root\[data-reduce-motion="true"\] \*[\s\S]*?animation-duration:\s*0\.01ms !important;/);
+
+    const primitiveContracts: Array<{ file: string; motion: string[]; elevation: string }> = [
+      { file: 'src/components/ui/Dialog.tsx', motion: ['overlay-backdrop-motion', 'overlay-modal-motion'], elevation: 'shadow-elevation-3' },
+      { file: 'src/components/ui/AlertDialog.tsx', motion: ['overlay-backdrop-motion', 'overlay-modal-motion'], elevation: 'shadow-elevation-3' },
+      { file: 'src/components/ui/Drawer.tsx', motion: ['overlay-backdrop-motion', 'overlay-drawer-motion'], elevation: 'shadow-elevation-3' },
+      { file: 'src/components/ui/Sheet.tsx', motion: ['overlay-backdrop-motion', 'overlay-sheet-top-motion', 'overlay-sheet-bottom-motion', 'overlay-sheet-left-motion', 'overlay-sheet-right-motion'], elevation: 'shadow-elevation-3' },
+      { file: 'src/components/ui/DropdownMenu.tsx', motion: ['overlay-popover-motion'], elevation: 'shadow-elevation-2' },
+      { file: 'src/components/ui/Tooltip.tsx', motion: ['overlay-popover-motion'], elevation: 'shadow-elevation-1' },
+      { file: 'src/components/ui/select.tsx', motion: ['overlay-popover-motion'], elevation: 'shadow-elevation-2' },
+      { file: 'src/components/ui/Toast.tsx', motion: ['overlay-toast-motion'], elevation: 'shadow-elevation-2' },
+    ];
+
+    for (const { file, motion, elevation } of primitiveContracts) {
+      const src = fs
+        .readFileSync(path.resolve(process.cwd(), file), 'utf8')
+        .replace(/\/\*[\s\S]*?\*\//g, '')
+        .replace(/^\s*\/\/.*$/gm, '');
+      for (const m of motion) {
+        assert.ok(src.includes(m), `${file} must use ${m}`);
+      }
+      assert.ok(src.includes(elevation), `${file} must use ${elevation}`);
+      assert.doesNotMatch(src, /(?<![a-zA-Z0-9_-])shadow-(?:2xs|xs|sm|md|lg|xl|2xl)\b/, `${file} must not use raw shadow-* utilities`);
+    }
+  });
 });

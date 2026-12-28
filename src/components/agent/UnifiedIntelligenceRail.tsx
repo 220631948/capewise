@@ -548,7 +548,7 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
       className={cn(
         'fixed top-16 right-0 z-40 w-full sm:w-[460px] md:w-[500px] h-[calc(100vh-4rem)]',
         'bg-surface-50/95 backdrop-blur-md border-l border-surface-200',
-        'shadow-2xl flex flex-col transition-all duration-300 pointer-events-auto select-text animate-in slide-in-from-right'
+        'shadow-2xl flex flex-col transition-all duration-300 pointer-events-auto select-text motion-enter-fade'
       )}
     >
       {/* Header */}
