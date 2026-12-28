@@ -318,32 +318,28 @@ export function sanitizeStepOverrides(raw: unknown): StepOverrides | undefined {
   const entries = Object.entries(raw as Record<string, unknown>);
   if (entries.length === 0) return undefined;
 
-  const out: StepOverrides = Object.create(null) as StepOverrides;
-  let stepCount = 0;
+  const outMap = new Map<string, Record<string, unknown>>();
 
   for (const [rawStepId, rawFields] of entries) {
-    if (stepCount >= MAX_STEP_OVERRIDE_STEPS) break;
+    if (outMap.size >= MAX_STEP_OVERRIDE_STEPS) break;
     const stepId = rawStepId.trim().slice(0, 64);
     if (!stepId || FORBIDDEN_KEYS.has(stepId)) continue;
     if (!rawFields || typeof rawFields !== 'object' || Array.isArray(rawFields)) continue;
 
-    const cleanFields: Record<string, unknown> = {};
-    let fieldCount = 0;
+    const fieldMap = new Map<string, unknown>();
     for (const [rawKey, rawVal] of Object.entries(rawFields as Record<string, unknown>)) {
-      if (fieldCount >= MAX_STEP_OVERRIDE_FIELDS) break;
+      if (fieldMap.size >= MAX_STEP_OVERRIDE_FIELDS) break;
       const key = rawKey.trim().slice(0, 64);
       if (!key || FORBIDDEN_KEYS.has(key)) continue;
       const safeVal = sanitizeOverrideScalar(rawVal);
       if (safeVal === undefined) continue;
-      cleanFields[key] = safeVal;
-      fieldCount += 1;
+      fieldMap.set(key, safeVal);
     }
 
-    if (fieldCount > 0) {
-      out[stepId] = cleanFields;
-      stepCount += 1;
+    if (fieldMap.size > 0) {
+      outMap.set(stepId, Object.fromEntries(fieldMap));
     }
   }
 
-  return stepCount > 0 ? { ...out } : undefined;
+  return outMap.size > 0 ? (Object.fromEntries(outMap) as StepOverrides) : undefined;
 }

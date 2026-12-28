@@ -539,7 +539,8 @@ describe('UnifiedIntelligenceRail full spatial context, step editing, and export
 
     assert.ok(md.includes('# CapeWise Spatial Due-Diligence Brief'));
     assert.ok(md.includes('Zoned GR4'));
-    assert.ok(md.includes('https://citymaps.capetown.gov.za'));
+    const sourceLine = md.split('\n').find((line) => line.startsWith('- **Source:** '));
+    assert.equal(sourceLine, '- **Source:** CoCT DMS ([Source](https://citymaps.capetown.gov.za))');
     assert.ok(!md.includes('Jane Doe'));
 
     const geojson = buildAgentGeoJsonBundle({
