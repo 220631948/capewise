@@ -132,10 +132,57 @@ function formatDate(iso?: string | null): string {
   });
 }
 
-function downloadVatReceipt(invoice: InvoiceRecord, tenantName: string): void {
-  const lines = [
-    'CAPEWISE URBAN PROPERTY INTELLIGENCE — TAX INVOICE / PAYMENT RECEIPT',
+export interface ReceiptSupplierConfig {
+  vatNumberConfigured?: boolean;
+  vatRegistrationNumber?: string | null;
+  legalEntityName?: string | null;
+  physicalAddress?: string | null;
+}
+
+const SA_VAT_NUMBER_RE = /^4\d{9}$/;
+
+function hasValidSupplierVat(supplier?: ReceiptSupplierConfig | null): boolean {
+  if (!supplier?.vatNumberConfigured) return false;
+  if (typeof supplier.vatRegistrationNumber !== 'string') return false;
+  return SA_VAT_NUMBER_RE.test(supplier.vatRegistrationNumber.trim());
+}
+
+export function buildPaymentReceiptText(
+  invoice: InvoiceRecord,
+  tenantName: string,
+  supplier?: ReceiptSupplierConfig | null
+): string {
+  const isVatInvoice = hasValidSupplierVat(supplier);
+  const header = isVatInvoice
+    ? 'CAPEWISE URBAN PROPERTY INTELLIGENCE — TAX INVOICE / PAYMENT RECEIPT'
+    : 'CAPEWISE URBAN PROPERTY INTELLIGENCE — PAYMENT RECEIPT';
+
+  const supplierLines: string[] = [];
+  if (supplier?.legalEntityName) {
+    supplierLines.push(`Supplier       : ${supplier.legalEntityName}`);
+  }
+  if (supplier?.physicalAddress) {
+    supplierLines.push(`Address        : ${supplier.physicalAddress}`);
+  }
+  if (isVatInvoice && supplier?.vatRegistrationNumber) {
+    supplierLines.push(`VAT Number     : ${supplier.vatRegistrationNumber.trim()}`);
+  }
+
+  const amountLines = isVatInvoice
+    ? [
+        `Subtotal (Excl): ${formatZar(invoice.subtotalZar, BILLING_ZAR_OPTIONS)}`,
+        `VAT (15%)      : ${formatZar(invoice.vatZar, BILLING_ZAR_OPTIONS)}`,
+        `Total (ZAR)    : ${formatZar(invoice.amountZar, BILLING_ZAR_OPTIONS)}`,
+      ]
+    : [
+        `Total (ZAR)    : ${formatZar(invoice.amountZar, BILLING_ZAR_OPTIONS)}`,
+        'Note           : Non-VAT payment receipt (supplier not VAT-registered).',
+      ];
+
+  return [
+    header,
     '====================================================================',
+    ...supplierLines,
     `Invoice Number : ${invoice.invoiceNumber}`,
     `Date           : ${formatDate(invoice.createdAt)}`,
     `Workspace      : ${tenantName || invoice.tenantId}`,
@@ -145,13 +192,18 @@ function downloadVatReceipt(invoice: InvoiceRecord, tenantName: string): void {
     `Status         : ${invoice.status.toUpperCase()}`,
     '--------------------------------------------------------------------',
     `Description    : ${invoice.description}`,
-    `Subtotal (Excl): ${formatZar(invoice.subtotalZar, BILLING_ZAR_OPTIONS)}`,
-    `VAT (15%)      : ${formatZar(invoice.vatZar, BILLING_ZAR_OPTIONS)}`,
-    `Total (ZAR)    : ${formatZar(invoice.amountZar, BILLING_ZAR_OPTIONS)}`,
+    ...amountLines,
     '====================================================================',
     'Thank you for subscribing to CapeWise.',
   ].join('\n');
+}
 
+function downloadVatReceipt(
+  invoice: InvoiceRecord,
+  tenantName: string,
+  supplier?: ReceiptSupplierConfig | null
+): void {
+  const lines = buildPaymentReceiptText(invoice, tenantName, supplier);
   const blob = new Blob([lines], { type: 'text/plain;charset=utf-8' });
   downloadBlob(blob, `${invoice.invoiceNumber}.txt`);
 }
@@ -178,6 +230,9 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
   const [plans, setPlans] = useState<SubscriptionPlanDefinition[]>(() => listPublicPlans());
   const [invoices, setInvoices] = useState<InvoiceRecord[]>([]);
   const [pspConfigured, setPspConfigured] = useState(true);
+  const [commercialLaunchReady, setCommercialLaunchReady] = useState(true);
+  const [vatNumberConfigured, setVatNumberConfigured] = useState(false);
+  const [supplierInfo, setSupplierInfo] = useState<ReceiptSupplierConfig | null>(null);
   const [upgradingPlan, setUpgradingPlan] = useState<PaidPlanTier | null>(null);
   const [pendingPlanChange, setPendingPlanChange] = useState<SubscriptionPlanDefinition | null>(null);
   const [canceling, setCanceling] = useState(false);
@@ -252,6 +307,22 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
       if (typeof subPayload.pspConfigured === 'boolean') {
         setPspConfigured(subPayload.pspConfigured);
       }
+      if (typeof subPayload.commercialLaunchReady === 'boolean') {
+        setCommercialLaunchReady(subPayload.commercialLaunchReady);
+      }
+      if (typeof subPayload.vatNumberConfigured === 'boolean') {
+        setVatNumberConfigured(subPayload.vatNumberConfigured);
+      }
+      if (subPayload.supplier && typeof subPayload.supplier === 'object') {
+        setSupplierInfo({
+          vatNumberConfigured: Boolean(subPayload.vatNumberConfigured),
+          vatRegistrationNumber: subPayload.supplier.vatRegistrationNumber ?? null,
+          legalEntityName: subPayload.supplier.legalEntityName ?? null,
+          physicalAddress: subPayload.supplier.physicalAddress ?? null,
+        });
+      } else {
+        setSupplierInfo(null);
+      }
 
       if (canManageBilling) {
         const invRes = await fetch('/api/billing/invoices', { headers });
@@ -310,6 +381,14 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
 
       const payload = await res.json().catch(() => ({}));
       if (!res.ok) {
+        if (payload?.code === 'COMMERCIAL_LEGAL_NOT_CONFIGURED') {
+          setCommercialLaunchReady(false);
+          setCheckoutError(
+            payload?.error ||
+              'Paid workspace subscriptions are paused pending South African commercial launch and corporate registration.'
+          );
+          return;
+        }
         if (payload?.code === 'PSP_NOT_CONFIGURED') {
           setCheckoutError(
             'PayFast merchant credentials are not configured on this server yet. Contact your platform administrator to enable live checkout.'
@@ -516,7 +595,34 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
         </div>
       )}
 
-      {canManageBilling && !pspConfigured && (
+      {canManageBilling && !commercialLaunchReady && (
+        <div
+          data-testid="billing-prelaunch-banner"
+          role="note"
+          className="p-4 rounded-xl bg-state-warning-bg border border-state-warning-border text-state-warning flex items-start gap-3 text-xs"
+        >
+          <AlertTriangle className="w-4 h-4 text-state-warning shrink-0 mt-0.5" />
+          <div className="space-y-1">
+            <span className="font-bold text-state-warning block">
+              Paid subscriptions are paused pending commercial launch
+            </span>
+            <p className="leading-relaxed text-state-warning/90">
+              CapeWise is currently in pre-launch evaluation while South African corporate registration
+              and Information Officer filings are finalised. Plan upgrades are disabled until commercial
+              release. Continue using pre-launch evaluation features or{' '}
+              <a
+                href="/support"
+                className="underline underline-offset-2 font-semibold text-state-warning hover:opacity-80"
+              >
+                contact Support
+              </a>
+              .
+            </p>
+          </div>
+        </div>
+      )}
+
+      {canManageBilling && commercialLaunchReady && !pspConfigured && (
         <div className="p-4 rounded-xl bg-state-warning-bg border border-state-warning-border text-state-warning flex items-start gap-3 text-xs">
           <AlertTriangle className="w-4 h-4 text-state-warning shrink-0 mt-0.5" />
           <span>
@@ -553,7 +659,9 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
             <p className="text-sm font-bold text-surface-900">
               {activePlan.monthlyPriceZar === 0
                 ? 'R0 / month'
-                : `${formatZar(activePlan.monthlyPriceZar, BILLING_ZAR_OPTIONS)} / month (incl. 15% VAT)`}
+                : vatNumberConfigured
+                  ? `${formatZar(activePlan.monthlyPriceZar, BILLING_ZAR_OPTIONS)} / month (incl. 15% VAT)`
+                  : `${formatZar(activePlan.monthlyPriceZar, BILLING_ZAR_OPTIONS)} / month (ZAR)`}
             </p>
           </div>
 
@@ -658,7 +766,9 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
         <div>
           <h3 className="text-sm font-bold text-surface-900">Monthly ZAR Subscription Tiers</h3>
           <p className="text-xs text-surface-500 mt-0.5">
-            All prices are billed monthly in South African Rand (ZAR, VAT inclusive) via PayFast recurring subscriptions.
+            {vatNumberConfigured
+              ? 'All prices are billed monthly in South African Rand (ZAR, VAT inclusive) via PayFast recurring subscriptions.'
+              : 'All prices are billed monthly in South African Rand (ZAR) via PayFast recurring subscriptions once commercial billing launches.'}
           </p>
         </div>
 
@@ -732,7 +842,7 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
                             size="sm"
                             variant={isDowngrade ? 'outline' : 'primary'}
                             className="w-full text-xs font-semibold"
-                            disabled={Boolean(upgradingPlan) || exceedsSeats}
+                            disabled={Boolean(upgradingPlan) || exceedsSeats || !commercialLaunchReady}
                             data-testid={`plan-action-${plan.id}`}
                             onClick={() => setPendingPlanChange(plan)}
                           >
@@ -780,10 +890,12 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
           <div>
             <h3 className="text-sm font-bold text-surface-900 flex items-center gap-2">
               <Receipt className="w-4 h-4 text-primary-600" />
-              Payment History &amp; VAT Receipts
+              {vatNumberConfigured ? 'Payment History & VAT Receipts' : 'Payment History & Receipts'}
             </h3>
             <p className="text-xs text-surface-500 mt-0.5">
-              Immutable receipts recorded from verified PayFast subscription payments (15% SA VAT inclusive).
+              {vatNumberConfigured
+                ? 'Immutable receipts recorded from verified PayFast subscription payments (15% SA VAT inclusive).'
+                : 'Immutable payment receipts recorded from verified PayFast subscription payments.'}
             </p>
           </div>
         </div>
@@ -815,7 +927,9 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
                 <TableHead className="h-auto px-4 py-3 font-bold text-inherit">Invoice</TableHead>
                 <TableHead className="h-auto px-4 py-3 font-bold text-inherit">Date</TableHead>
                 <TableHead className="h-auto px-4 py-3 font-bold text-inherit">Description</TableHead>
-                <TableHead className="h-auto px-4 py-3 font-bold text-inherit text-right">VAT (15%)</TableHead>
+                <TableHead className="h-auto px-4 py-3 font-bold text-inherit text-right">
+                  {vatNumberConfigured ? 'VAT (15%)' : 'Tax'}
+                </TableHead>
                 <TableHead className="h-auto px-4 py-3 font-bold text-inherit text-right">Total</TableHead>
                 <TableHead className="h-auto px-4 py-3 font-bold text-inherit">Status</TableHead>
                 <TableHead className="h-auto px-4 py-3 font-bold text-inherit text-right">Receipt</TableHead>
@@ -827,7 +941,9 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
                     <td className="px-4 py-3 font-mono font-semibold text-surface-900">{inv.invoiceNumber}</td>
                     <td className="px-4 py-3 text-surface-600">{formatDate(inv.createdAt)}</td>
                     <td className="px-4 py-3 text-surface-800">{inv.description}</td>
-                    <td className="px-4 py-3 text-right font-mono text-surface-600">{formatZar(inv.vatZar, BILLING_ZAR_OPTIONS)}</td>
+                    <td className="px-4 py-3 text-right font-mono text-surface-600">
+                      {vatNumberConfigured ? formatZar(inv.vatZar, BILLING_ZAR_OPTIONS) : '—'}
+                    </td>
                     <td className="px-4 py-3 text-right font-mono font-bold text-surface-900">
                       {formatZar(inv.amountZar, BILLING_ZAR_OPTIONS)}
                     </td>
@@ -849,7 +965,7 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
                         type="button"
                         size="sm"
                         variant="outline"
-                        onClick={() => downloadVatReceipt(inv, tenantName || tenantId)}
+                        onClick={() => downloadVatReceipt(inv, tenantName || tenantId, supplierInfo)}
                         aria-label={`Download receipt ${inv.invoiceNumber}`}
                       >
                         <Download className="w-3.5 h-3.5 mr-1" />

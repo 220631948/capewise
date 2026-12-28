@@ -332,6 +332,11 @@ test(
       PAYFAST_PASSPHRASE: 'test-signing-phrase',
       PAYFAST_SANDBOX: 'true',
       PAYMENT_HMAC_SECRET: 'test-hmac-secret',
+      LEGAL_ENTITY_NAME: 'CapeWise Geospatial (Pty) Ltd',
+      CIPC_REGISTRATION_NUMBER: '2026/123456/07',
+      LEGAL_PHYSICAL_ADDRESS: '12 Bree Street, Cape Town, 8001, South Africa',
+      INFORMATION_OFFICER_CONTACT: 'Information Officer — legal@capewise.co.za',
+      VAT_STATUS: 'not_registered',
     };
 
     const child = spawn(process.execPath, ['--import', 'tsx', 'server.ts'], {

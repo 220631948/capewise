@@ -90,6 +90,34 @@ else
   fail "scrubParcelData not referenced in src/ — PII may reach external LLM payloads"
 fi
 
+if [[ -f "$SRC/server/commercial/commercialReadiness.ts" ]] && grep -q "COMMERCIAL_LEGAL_NOT_CONFIGURED" "$SRC/server/commercial/commercialReadiness.ts" 2>/dev/null; then
+  pass "Server-side statutory readiness validator present with COMMERCIAL_LEGAL_NOT_CONFIGURED"
+else
+  fail "src/server/commercial/commercialReadiness.ts missing COMMERCIAL_LEGAL_NOT_CONFIGURED fail-closed validator"
+fi
+
+if node -e '
+  const fs = require("node:fs");
+  const src = fs.readFileSync(process.argv[1], "utf8");
+  const billingGated = /app\.post\(\s*["\x27]\/api\/billing\/create-checkout-session["\x27][\s\S]{0,240}requireCommercialLaunchReady/.test(src);
+  const snapshotGated = /app\.post\(\s*["\x27]\/api\/commercial\/checkout\/snapshot["\x27][\s\S]{0,160}requireCommercialLaunchReady/.test(src);
+  process.exit(billingGated && snapshotGated ? 0 : 1);
+' "$REPO_ROOT/server.ts" 2>/dev/null; then
+  pass "Paid checkout routes (/api/billing/create-checkout-session and /api/commercial/checkout/snapshot) enforce requireCommercialLaunchReady"
+else
+  fail "Paid checkout routes in server.ts must enforce requireCommercialLaunchReady to fail closed without statutory config"
+fi
+
+if node -e '
+  const fs = require("node:fs");
+  const src = fs.readFileSync(process.argv[1], "utf8");
+  process.exit(/Other third parties[\s\S]{0,80}>None</.test(src) ? 1 : 0);
+' "$SRC/pages/PrivacyPage.tsx" 2>/dev/null; then
+  pass "PrivacyPage.tsx does not contain the \"Other third parties: None\" contradiction"
+else
+  fail "PrivacyPage.tsx still contains the \"Other third parties: None\" contradiction"
+fi
+
 # 2. Tenancy / authorization preconditions
 hdr "2. Tenancy & authorization — code-level preconditions"
 

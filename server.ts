@@ -702,6 +702,13 @@ import {
   createSaveTenantBrandingHandler,
 } from './src/server/routes/tenantBrandingRoutes.ts';
 import { sanitizeAgentText } from './src/server/text/sanitizeAgentText.ts';
+import {
+  createCommercialReadinessMiddleware,
+  getCommercialReadiness,
+  toPublicCommercialReadiness,
+} from './src/server/commercial/commercialReadiness.ts';
+
+const requireCommercialLaunchReady = createCommercialReadinessMiddleware();
 
 const impersonateLimiter = rateLimit({
   windowMs: 15 * 60 * 1000, // 15 minutes
@@ -2882,6 +2889,7 @@ async function startServer() {
     "/api/billing/create-checkout-session",
     billingLimiter,
     requireAuth({ structuredErrors: true }),
+    requireCommercialLaunchReady,
     requireDbInitialized,
     requireSubscriptionCheckoutTenant,
     async (req: express.Request, res: express.Response) => {
@@ -3311,11 +3319,14 @@ async function startServer() {
         maxUsers: Number(tenantData.maxUsers ?? (subscription as { maxUsers?: number })?.maxUsers ?? plan?.maxUsers),
       };
 
+      const commercialReadiness = toPublicCommercialReadiness(getCommercialReadiness(process.env));
+
       res.json({
         subscription,
         seatUsage,
         plans: listPublicPlans(),
         pspConfigured: resolvePaymentProvider(process.env) !== null,
+        ...commercialReadiness,
       });
     } catch (err) {
       sendSafeError(res, err);
@@ -7286,8 +7297,13 @@ async function startServer() {
     }
   });
 
+  // 4a-ii. Read-only commercial launch readiness status for pre-launch UI gating.
+  app.get('/api/commercial/readiness', planningLimiter, (_req, res) => {
+    res.json(toPublicCommercialReadiness(getCommercialReadiness(process.env)));
+  });
+
   // 4b. Commercial checkout session — creates payment session for Profile A or B.
-  app.post('/api/commercial/checkout/snapshot', planningLimiter, async (req, res) => {
+  app.post('/api/commercial/checkout/snapshot', planningLimiter, requireCommercialLaunchReady, async (req, res) => {
     try {
       const { profile, erfNumber, suburb, buyerEmail, returnUrl, cancelUrl, sg26 } = req.body || {};
       if (!profile || !erfNumber || !suburb || !buyerEmail || !returnUrl || !cancelUrl) {

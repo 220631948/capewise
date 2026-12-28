@@ -393,4 +393,53 @@ describe('CommercialSnapshotCheckoutModal', () => {
       assert.match(tier2Expected, /independent verification/i);
     });
   });
+
+  it('displays a pre-launch notice and disables payment submission when /api/commercial/readiness reports commercialLaunchReady=false', async () => {
+    let checkoutAttempted = false;
+    const mockFetch = (async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes('/api/commercial/readiness')) {
+        return new Response(
+          JSON.stringify({
+            commercialLaunchReady: false,
+            vatRegistered: false,
+            vatNumberConfigured: false,
+            code: 'COMMERCIAL_LEGAL_NOT_CONFIGURED',
+            supplier: null,
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      if (url.includes('/api/commercial/checkout/snapshot')) {
+        checkoutAttempted = true;
+      }
+      return new Response('{}', { status: 404 });
+    }) as typeof fetch;
+
+    await withCheckoutModal({}, mockFetch, async ({ dom, rootNode }) => {
+      await act(async () => {
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+
+      const notice = rootNode.querySelector('[data-testid="commercial-prelaunch-notice"]');
+      assert.ok(notice, 'pre-launch notice must render when commercialLaunchReady is false');
+      assert.match(notice.textContent || '', /paused pending commercial launch/i);
+
+      const erfInput = rootNode.querySelector('#checkout-erf-number') as HTMLInputElement;
+      const emailInput = rootNode.querySelector('#checkout-buyer-email') as HTMLInputElement;
+      const ackCheckbox = rootNode.querySelector('#checkout-acknowledge') as HTMLInputElement;
+
+      await act(async () => {
+        setInputValue(dom, erfInput, '1029');
+        setInputValue(dom, emailInput, 'buyer@example.com');
+        ackCheckbox.click();
+      });
+
+      const pausedBtn = findButtonByText(rootNode, 'Paid Checkout Paused (Pre-Launch)');
+      assert.ok(pausedBtn, 'checkout CTA must clearly state Paid Checkout Paused (Pre-Launch)');
+      assert.strictEqual(pausedBtn.disabled, true, 'checkout CTA must stay disabled while readiness gate is closed');
+      assert.strictEqual(checkoutAttempted, false);
+    });
+  });
 });

@@ -13,7 +13,12 @@ import assert from 'node:assert/strict';
 import React, { act } from 'react';
 import { JSDOM } from 'jsdom';
 import { auth } from '@/lib/firebase';
-import { BillingPlansTab, type BillingPlansTabProps } from '@/components/settings/BillingPlansTab';
+import {
+  BillingPlansTab,
+  buildPaymentReceiptText,
+  type BillingPlansTabProps,
+  type InvoiceRecord,
+} from '@/components/settings/BillingPlansTab';
 import { listPublicPlans } from '@/services/billing/planCatalog';
 
 async function withBillingTabDom(
@@ -329,5 +334,101 @@ describe('BillingPlansTab UI states', () => {
         }
       }
     );
+  });
+
+  it('displays a pre-launch banner and disables paid plan upgrades when commercialLaunchReady is false', async () => {
+    const mockFetch: typeof fetch = async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes('/api/billing/subscription')) {
+        return new Response(
+          JSON.stringify({
+            subscription: {
+              tenantId: 'tenant-1',
+              planId: 'free',
+              status: 'active',
+              currentPeriodStart: null,
+              currentPeriodEnd: null,
+              exportQuota: 5,
+              exportsUsed: 0,
+              maxUsers: 2,
+              monthlyPriceZar: 0,
+              cancelAtPeriodEnd: false,
+            },
+            seatUsage: { currentUsers: 1, maxUsers: 2 },
+            plans: listPublicPlans(),
+            pspConfigured: false,
+            commercialLaunchReady: false,
+            vatRegistered: false,
+            vatNumberConfigured: false,
+            code: 'COMMERCIAL_LEGAL_NOT_CONFIGURED',
+            supplier: null,
+          }),
+          { status: 200 }
+        );
+      }
+      if (url.includes('/api/billing/invoices')) {
+        return new Response(JSON.stringify({ invoices: [] }), { status: 200 });
+      }
+      return new Response('{}', { status: 404 });
+    };
+
+    await withBillingTabDom(
+      { tenantId: 'tenant-1', tenantName: 'Alpha', canManageBilling: true },
+      mockFetch,
+      async ({ container }) => {
+        const prelaunchBanner = container.querySelector('[data-testid="billing-prelaunch-banner"]');
+        assert.ok(prelaunchBanner, 'Pre-launch banner must render when commercialLaunchReady is false');
+        assert.match(prelaunchBanner.textContent || '', /paused pending commercial launch/i);
+
+        for (const planId of ['pro', 'team', 'enterprise']) {
+          const btn = container.querySelector(`[data-testid="plan-action-${planId}"]`) as HTMLButtonElement | null;
+          assert.ok(btn, `Plan action button for ${planId} must render`);
+          assert.equal(btn.disabled, true, `Plan action button for ${planId} must be disabled during pre-launch`);
+        }
+      }
+    );
+  });
+
+  it('suppresses TAX INVOICE and 15% VAT lines in receipts when supplier VAT registration is unconfigured', () => {
+    const sampleInvoice: InvoiceRecord = {
+      id: 'inv-1',
+      gatewayPaymentId: 'pf-1001',
+      tenantId: 'tenant-1',
+      amountZar: 299,
+      subtotalZar: 260,
+      vatZar: 39,
+      currency: 'ZAR',
+      status: 'succeeded',
+      gatewayId: 'payfast',
+      planId: 'pro',
+      invoiceNumber: 'INV-2026-0001',
+      description: 'CapeWise Pro Plan',
+      createdAt: '2026-12-01T00:00:00.000Z',
+    };
+
+    const nonVatText = buildPaymentReceiptText(sampleInvoice, 'Alpha', null);
+    assert.equal(nonVatText.includes('TAX INVOICE'), false, 'Non-VAT receipt must not contain TAX INVOICE');
+    assert.equal(nonVatText.includes('VAT (15%)'), false, 'Non-VAT receipt must not contain VAT (15%)');
+    assert.equal(nonVatText.includes('Subtotal (Excl)'), false, 'Non-VAT receipt must not contain Subtotal (Excl)');
+    assert.ok(nonVatText.includes('PAYMENT RECEIPT'), 'Non-VAT receipt must clearly state PAYMENT RECEIPT');
+    assert.ok(nonVatText.includes('Non-VAT payment receipt'), 'Non-VAT receipt must include non-VAT note');
+
+    const invalidVatText = buildPaymentReceiptText(sampleInvoice, 'Alpha', {
+      vatNumberConfigured: true,
+      vatRegistrationNumber: 'INVALID',
+    });
+    assert.equal(invalidVatText.includes('TAX INVOICE'), false, 'Invalid VAT number must suppress TAX INVOICE');
+    assert.equal(invalidVatText.includes('VAT (15%)'), false, 'Invalid VAT number must suppress VAT (15%)');
+
+    const validVatText = buildPaymentReceiptText(sampleInvoice, 'Alpha', {
+      vatNumberConfigured: true,
+      vatRegistrationNumber: '4123456789',
+      legalEntityName: 'CapeWise Geospatial (Pty) Ltd',
+      physicalAddress: '12 Bree Street, Cape Town, 8001',
+    });
+    assert.ok(validVatText.includes('TAX INVOICE / PAYMENT RECEIPT'), 'Configured VAT supplier must emit TAX INVOICE');
+    assert.ok(validVatText.includes('VAT (15%)'), 'Configured VAT supplier must emit 15% VAT line');
+    assert.ok(validVatText.includes('4123456789'), 'Configured VAT supplier must include VAT registration number');
+    assert.ok(validVatText.includes('CapeWise Geospatial (Pty) Ltd'), 'Configured VAT supplier must include legal entity name');
   });
 });

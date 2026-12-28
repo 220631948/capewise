@@ -171,6 +171,7 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
   const [error, setError] = useState<CheckoutError | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [acknowledged, setAcknowledged] = useState(false);
+  const [commercialLaunchReady, setCommercialLaunchReady] = useState(true);
   const buyerEmailInputRef = React.useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -179,6 +180,36 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
     setSelectedSuburb(suburb);
     setParcelUnlockedOnError(false);
   }, [initialErfNumber, initialProfile, suburb, isOpen]);
+
+  // Query read-only server commercial readiness so paid checkout is cleanly disabled during pre-launch.
+  useEffect(() => {
+    if (!isOpen) return;
+    let cancelled = false;
+    void (async () => {
+      try {
+        const res = await fetch(resolveApiUrl('/api/commercial/readiness'));
+        if (cancelled) return;
+        if (res.ok) {
+          const payload = await res.json().catch(() => null);
+          if (!cancelled && payload && typeof payload.commercialLaunchReady === 'boolean') {
+            setCommercialLaunchReady(payload.commercialLaunchReady);
+          }
+          return;
+        }
+        if (res.status === 503) {
+          const payload = await res.json().catch(() => null);
+          if (!cancelled && payload?.code === 'COMMERCIAL_LEGAL_NOT_CONFIGURED') {
+            setCommercialLaunchReady(false);
+          }
+        }
+      } catch {
+        // Keep modal usable if readiness probe is unavailable; server still enforces the gate fail-closed.
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen]);
 
   // Prefill the buyer email from the signed-in account when the modal opens.
   // Guests see an empty field and must supply one; it is required server-side.
@@ -242,6 +273,19 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
 
         if (!response.ok) {
           const errorData = await response.json().catch(() => ({}));
+          if (errorData?.code === 'COMMERCIAL_LEGAL_NOT_CONFIGURED') {
+            setCommercialLaunchReady(false);
+            setState('idle');
+            setIsLoading(false);
+            setError({
+              message:
+                errorData.error ||
+                'Paid dossier checkouts are paused pending commercial launch and statutory registration.',
+              code: 'COMMERCIAL_LEGAL_NOT_CONFIGURED',
+              retryable: false,
+            });
+            return;
+          }
           throw new Error(errorData.error || `Checkout failed: ${response.status}`);
         }
 
@@ -462,6 +506,43 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
 
         {/* Body */}
         <div className="flex-1 overflow-y-auto p-6 space-y-6">
+          {/* Pre-launch statutory gate notice */}
+          {!commercialLaunchReady && (
+            <div
+              data-testid="commercial-prelaunch-notice"
+              role="note"
+              className="rounded-lg border border-state-warning-border bg-state-warning-bg p-4 text-state-warning"
+            >
+              <div className="flex items-start gap-3">
+                <AlertCircle className="w-5 h-5 text-state-warning shrink-0 mt-0.5" />
+                <div className="space-y-1.5 text-xs leading-relaxed">
+                  <p className="text-sm font-semibold text-state-warning">
+                    Paid checkouts are paused pending commercial launch
+                  </p>
+                  <p className="text-state-warning/90">
+                    CapeWise is currently operating in pre-launch evaluation while South African corporate
+                    registration and Information Officer filings are being finalised. Payment submission is
+                    disabled until commercial release.
+                  </p>
+                  <div className="flex flex-wrap gap-3 pt-1">
+                    <a
+                      href="/app/map"
+                      className="inline-flex min-h-[44px] items-center rounded-lg border border-state-warning-border px-3 font-semibold text-state-warning hover:bg-surface-100/20 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                    >
+                      Continue free map evaluation
+                    </a>
+                    <a
+                      href="/support"
+                      className="inline-flex min-h-[44px] items-center rounded-lg border border-state-warning-border px-3 font-semibold text-state-warning hover:bg-surface-100/20 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                    >
+                      Contact Support
+                    </a>
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+
           {/* State: Error alert (rendered for any non-null error, including inline validation) */}
           {error && (
             <div
@@ -665,7 +746,7 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
                 onClick={() => {
                   void handleLookup();
                 }}
-                disabled={isLoading || !acknowledged || !buyerEmailValid || !erfNumberValid}
+                disabled={isLoading || !acknowledged || !buyerEmailValid || !erfNumberValid || !commercialLaunchReady}
                 className="w-full min-h-[44px] bg-primary-600 hover:bg-primary-700 disabled:opacity-50"
               >
                 {isLoading ? (
@@ -673,7 +754,11 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
                 ) : (
                   <CreditCard className="w-4 h-4 mr-2" />
                 )}
-                {state === 'session' ? 'Redirecting to payment…' : 'Create Checkout Session'}
+                {!commercialLaunchReady
+                  ? 'Paid Checkout Paused (Pre-Launch)'
+                  : state === 'session'
+                    ? 'Redirecting to payment…'
+                    : 'Create Checkout Session'}
               </Button>
 
               {session && (

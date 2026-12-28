@@ -219,7 +219,12 @@ export const PrivacyPage: React.FC = () => {
                   <td className="py-3 text-surface-300">Consent is denied by default; no beacon fires until you grant it in settings.</td>
                 </tr>
                 <tr>
-                  <td className="py-3 text-surface-200 font-mono">Other third parties</td>
+                  <td className="py-3 text-surface-200 font-mono">Operational processors</td>
+                  <td className="py-3 text-surface-300">Purpose-limited account, telemetry, email, or billing data</td>
+                  <td className="py-3 text-surface-300">Error monitoring (Sentry), read-only spatial analytics (BigQuery), transactional invite email (Resend), and payment gateways (PayFast / Stripe, active only once commercial launch opens). See the Section 72 register below.</td>
+                </tr>
+                <tr>
+                  <td className="py-3 text-surface-200 font-mono">Advertisers &amp; data brokers</td>
                   <td className="py-3 text-surface-300">None</td>
                   <td className="py-3 text-surface-300">We do not sell, rent, or share your personal data with advertisers or data brokers.</td>
                 </tr>
@@ -232,8 +237,75 @@ export const PrivacyPage: React.FC = () => {
         <section className="space-y-4">
           <h2 className="text-xl font-bold text-surface-50">POPIA, Section 18 Transparency &amp; Section 72 Cross-Border Transfers</h2>
           <p className="text-sm text-surface-300 leading-relaxed">
-            CapeWise operates under the South African Protection of Personal Information Act, 2013 (POPIA). Analytics and marketing cookies are denied by default. No personal information is processed for automated profiling without your explicit consent, and you may withdraw consent at any time in settings. Formal Information Officer registration with the Information Regulator (South Africa) is tracked as part of pre-launch compliance prior to general commercial release.
+            CapeWise operates under the South African Protection of Personal Information Act, 2013 (POPIA). Analytics and marketing cookies are denied by default. No personal information is processed for automated profiling without your explicit consent, and you may withdraw consent at any time in settings. CapeWise is currently in pre-launch evaluation; formal South African corporate registration and Information Officer filing with the Information Regulator (South Africa) are tracked prior to general commercial release, and paid checkouts remain gated until those statutory particulars are finalised.
           </p>
+
+          <div className="bg-surface-900 border border-surface-800 rounded-xl p-5 space-y-4">
+            <h3 className="text-sm font-semibold text-surface-100">
+              POPIA Section 18: Mandatory vs. Voluntary Information &amp; Data Subject Rights
+            </h3>
+            <div className="space-y-3 text-sm text-surface-300 leading-relaxed">
+              <div>
+                <h4 className="font-semibold text-surface-200">Mandatory information (POPIA Section 18(1)(d) and Section 18(1)(e))</h4>
+                <p className="mt-1">
+                  To create an authenticated workspace account, your email address and sign-in credentials are mandatory so we can authenticate your session, enforce workspace access controls, and send essential security notices. If you decline to provide these fields, you cannot sign in to a workspace, but you may still use public pages and guest map exploration. Once commercial billing opens, a valid buyer email address and payment details will be mandatory to issue receipts and 24-hour dossier download links.
+                </p>
+              </div>
+              <div>
+                <h4 className="font-semibold text-surface-200">Voluntary information</h4>
+                <p className="mt-1">
+                  Display name, custom uploaded spatial datasets, saved projects or bookmarks, support enquiries, and optional Google Analytics (GA4) telemetry consent are voluntary. Declining voluntary fields or keeping analytics denied does not prevent you from exploring public municipal map layers.
+                </p>
+              </div>
+              <div>
+                <h4 className="font-semibold text-surface-200">Right to object, access, correct, and delete</h4>
+                <p className="mt-1">
+                  Under POPIA Section 11(3), you have the right to object on reasonable grounds relating to your particular situation to the processing of your personal information. Under POPIA Section 69, you have the right to object at any time to the processing of personal information for direct marketing by means of unsolicited electronic communications. You may also request confirmation, access, correction, or deletion of your personal information under POPIA Section 23 and Section 24 via your account settings or{' '}
+                  <Link to="/support" className="text-primary-400 hover:text-primary-300 underline underline-offset-4">
+                    Support &amp; FAQ
+                  </Link>
+                  .
+                </p>
+              </div>
+            </div>
+          </div>
+
+          <div className="bg-surface-900 border border-surface-800 rounded-xl p-5 space-y-2 text-sm text-surface-300">
+            <h3 className="text-sm font-semibold text-surface-100">
+              Lodging a Complaint with the Information Regulator (South Africa)
+            </h3>
+            <p className="leading-relaxed">
+              If you believe your personal information has been unlawfully processed or your POPIA or PAIA request has not been satisfactorily resolved, you have the right to lodge a complaint with the Information Regulator (South Africa):
+            </p>
+            <ul className="space-y-1 text-xs text-surface-300 list-disc pl-5">
+              <li>
+                <strong className="text-surface-100">Physical Address:</strong> JD House, 27 Stiemens Street, Braamfontein, Johannesburg, 2001 (P.O. Box 31533, Braamfontein, Johannesburg, 2017)
+              </li>
+              <li>
+                <strong className="text-surface-100">Website:</strong>{' '}
+                <a
+                  href="https://inforegulator.org.za"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="text-primary-400 hover:text-primary-300 underline underline-offset-4"
+                >
+                  https://inforegulator.org.za
+                </a>
+              </li>
+              <li>
+                <strong className="text-surface-100">POPIA Complaints:</strong>{' '}
+                <code className="font-mono text-surface-200">POPIAComplaints@inforegulator.org.za</code>
+              </li>
+              <li>
+                <strong className="text-surface-100">PAIA Complaints:</strong>{' '}
+                <code className="font-mono text-surface-200">PAIAComplaints@inforegulator.org.za</code>
+              </li>
+              <li>
+                <strong className="text-surface-100">General Enquiries:</strong>{' '}
+                <code className="font-mono text-surface-200">enquiries@inforegulator.org.za</code>
+              </li>
+            </ul>
+          </div>
 
           {/* eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- WCAG 2.2 SC 2.1.1 scrollable-region-focusable requires keyboard focus on overflow-x-auto table containers */}
           <div tabIndex={0} role="region" aria-label="POPIA Section 72 Cross-Border Processing Register" className="bg-surface-900 border border-surface-800 rounded-xl p-5 overflow-x-auto focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring">
@@ -285,6 +357,36 @@ export const PrivacyPage: React.FC = () => {
                   <td className="py-2.5 pr-3 text-surface-300">Google Cloud (opt-in only)</td>
                   <td className="py-2.5 pr-3 text-surface-300">Aggregated telemetry only after explicit consent</td>
                   <td className="py-2.5 text-surface-300">Denied by default under POPIA consent controls</td>
+                </tr>
+                <tr>
+                  <td className="py-2.5 pr-3 text-surface-200 font-mono">Sentry</td>
+                  <td className="py-2.5 pr-3 text-surface-300">United States (Sentry Cloud)</td>
+                  <td className="py-2.5 pr-3 text-surface-300">Application error diagnostics &amp; stack traces when DSN is configured</td>
+                  <td className="py-2.5 text-surface-300">Sentry DPA, Standard Contractual Clauses, TLS &amp; PII scrubbing</td>
+                </tr>
+                <tr>
+                  <td className="py-2.5 pr-3 text-surface-200 font-mono">PayFast</td>
+                  <td className="py-2.5 pr-3 text-surface-300">South Africa</td>
+                  <td className="py-2.5 pr-3 text-surface-300">Buyer email, order reference &amp; payment confirmation (commercial launch only)</td>
+                  <td className="py-2.5 text-surface-300">South African processor subject to POPIA &amp; PCI-DSS controls</td>
+                </tr>
+                <tr>
+                  <td className="py-2.5 pr-3 text-surface-200 font-mono">Stripe</td>
+                  <td className="py-2.5 pr-3 text-surface-300">United States / Global</td>
+                  <td className="py-2.5 pr-3 text-surface-300">Buyer email, checkout metadata &amp; webhook verification (optional gateway, commercial launch only)</td>
+                  <td className="py-2.5 text-surface-300">Stripe DPA, Standard Contractual Clauses &amp; PCI-DSS Level 1</td>
+                </tr>
+                <tr>
+                  <td className="py-2.5 pr-3 text-surface-200 font-mono">Google BigQuery</td>
+                  <td className="py-2.5 pr-3 text-surface-300">Google Cloud (US / multi-region)</td>
+                  <td className="py-2.5 pr-3 text-surface-300">Read-only public geospatial dataset queries (OpenStreetMap &amp; municipal features)</td>
+                  <td className="py-2.5 text-surface-300">Google Cloud DPA &amp; server-side allowlisted read-only query templates</td>
+                </tr>
+                <tr>
+                  <td className="py-2.5 pr-3 text-surface-200 font-mono">Resend</td>
+                  <td className="py-2.5 pr-3 text-surface-300">United States</td>
+                  <td className="py-2.5 pr-3 text-surface-300">Workspace invitation recipient email &amp; delivery metadata when configured</td>
+                  <td className="py-2.5 text-surface-300">Resend DPA, TLS encryption &amp; purpose-limited transactional email delivery</td>
                 </tr>
               </tbody>
             </Table>
