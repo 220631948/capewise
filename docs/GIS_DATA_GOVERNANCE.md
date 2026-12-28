@@ -108,7 +108,7 @@ Distinguish public parcel geometry from identifiable owner/contact information, 
 - [ ] Effective date and retrieval time both tracked when supplied.
 - [ ] Missing and conflicting sources render an honest state.
 - [ ] Attribution and export rights checked for public/private/paid outputs separately.
-- [ ] Provider outage, schema drift, stale data and invalid polygons covered by fixtures.
+- [x] Provider outage, schema drift, stale data and invalid polygons covered by fixtures.
 - [ ] Dataset owner, source refresh and retention policy identified.
 
 ## Repository reconciliation (2026-10-09)

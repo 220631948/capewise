@@ -73,7 +73,7 @@ export function createParcelLookupTool(
     tier: 'spatial',
     costEstimateCent: 0,
     requiresAuth: true,
-    egress: ['services6.arcgis.com', 'esapqa.capetown.gov.za'],
+    egress: ['services6.arcgis.com', 'citymaps.capetown.gov.za', 'esapqa.capetown.gov.za'],
     handler: async (
       input,
       ctx: AgentToolContext

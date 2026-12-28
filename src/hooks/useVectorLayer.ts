@@ -111,6 +111,7 @@ import {
   getAllVectorLayerConfigs as getCanonicalVectorConfigs,
   resolveCanonicalId,
 } from '@/registry/mapLayerRegistry';
+import { resolveCoctGisUrl } from '@/config/gisHostConfig';
 
 // Fallback hardcoded set retained only for offline/bundling edge cases where
 // the canonical registry fails to load. Do not extend — edit mapLayerRegistry.ts.
@@ -140,7 +141,7 @@ const FALLBACK_VECTOR_LAYERS: VectorLayerConfig[] = [
   {
     id: 'schools',
     name: 'Schools',
-    url: 'https://esapqa.capetown.gov.za/agsext/rest/services/Theme_Based/Community_Services/MapServer/6',
+    url: resolveCoctGisUrl('/agsext/rest/services/Theme_Based/Community_Services/MapServer/6'),
     color: '#3b82f6',
     icon: 'book-open',
     fields: '*',
@@ -148,7 +149,7 @@ const FALLBACK_VECTOR_LAYERS: VectorLayerConfig[] = [
   {
     id: 'health_care',
     name: 'Health Care Facilities',
-    url: 'https://esapqa.capetown.gov.za/agsext/rest/services/Theme_Based/ODP_SPLIT_2/FeatureServer/13',
+    url: resolveCoctGisUrl('/agsext/rest/services/Theme_Based/ODP_SPLIT_2/FeatureServer/13'),
     color: '#ef4444',
     icon: 'activity',
     fields: '*',
@@ -156,7 +157,7 @@ const FALLBACK_VECTOR_LAYERS: VectorLayerConfig[] = [
   {
     id: 'taxi_routes',
     name: 'Taxi Routes',
-    url: 'https://esapqa.capetown.gov.za/agsext/rest/services/Theme_Based/ODP_SPLIT_6/FeatureServer/11',
+    url: resolveCoctGisUrl('/agsext/rest/services/Theme_Based/ODP_SPLIT_6/FeatureServer/11'),
     color: '#f97316',
     icon: 'train',
     fields: '*',
@@ -164,7 +165,7 @@ const FALLBACK_VECTOR_LAYERS: VectorLayerConfig[] = [
   {
     id: 'libraries',
     name: 'Libraries',
-    url: 'https://esapqa.capetown.gov.za/agsext/rest/services/Theme_Based/ODP_SPLIT_1/FeatureServer/15',
+    url: resolveCoctGisUrl('/agsext/rest/services/Theme_Based/ODP_SPLIT_1/FeatureServer/15'),
     color: '#8b5cf6',
     icon: 'library',
     fields: '*',
@@ -172,7 +173,7 @@ const FALLBACK_VECTOR_LAYERS: VectorLayerConfig[] = [
   {
     id: 'parks',
     name: 'Parks & Recreation',
-    url: 'https://esapqa.capetown.gov.za/agsext/rest/services/Theme_Based/ODP_SPLIT_2/FeatureServer/3',
+    url: resolveCoctGisUrl('/agsext/rest/services/Theme_Based/ODP_SPLIT_2/FeatureServer/3'),
     color: '#10b981',
     icon: 'leaf',
     fields: '*',
@@ -180,7 +181,7 @@ const FALLBACK_VECTOR_LAYERS: VectorLayerConfig[] = [
   {
     id: 'informal_trading',
     name: 'Informal Trading',
-    url: 'https://esapqa.capetown.gov.za/agsext/rest/services/Theme_Based/ODP_SPLIT_2/FeatureServer/11',
+    url: resolveCoctGisUrl('/agsext/rest/services/Theme_Based/ODP_SPLIT_2/FeatureServer/11'),
     color: '#f59e0b',
     icon: 'message-square',
     fields: '*',
@@ -188,7 +189,7 @@ const FALLBACK_VECTOR_LAYERS: VectorLayerConfig[] = [
   {
     id: 'electricity_substations',
     name: 'Electricity Generation',
-    url: 'https://esapqa.capetown.gov.za/agsext/rest/services/Theme_Based/ODP_SPLIT_1/FeatureServer/0',
+    url: resolveCoctGisUrl('/agsext/rest/services/Theme_Based/ODP_SPLIT_1/FeatureServer/0'),
     color: '#fbbf24',
     icon: 'zap',
     fields: '*',
@@ -196,7 +197,7 @@ const FALLBACK_VECTOR_LAYERS: VectorLayerConfig[] = [
   {
     id: 'sports_grounds',
     name: 'Sports Grounds',
-    url: 'https://esapqa.capetown.gov.za/agsext/rest/services/Theme_Based/ODP_SPLIT_2/FeatureServer/1',
+    url: resolveCoctGisUrl('/agsext/rest/services/Theme_Based/ODP_SPLIT_2/FeatureServer/1'),
     color: '#3b82f6',
     icon: 'droplets',
     fields: '*',
@@ -207,7 +208,7 @@ const FALLBACK_VECTOR_LAYERS: VectorLayerConfig[] = [
   {
     id: 'split_zoning',
     name: 'Split Zoning Fragments (ODP)',
-    url: 'https://esapqa.capetown.gov.za/agsext/rest/services/Theme_Based/ODP_SPLIT_4/FeatureServer/1',
+    url: resolveCoctGisUrl('/agsext/rest/services/Theme_Based/ODP_SPLIT_4/FeatureServer/1'),
     color: '#8b5cf6',
     icon: 'layers',
     fields: '*',
@@ -216,7 +217,7 @@ const FALLBACK_VECTOR_LAYERS: VectorLayerConfig[] = [
   {
     id: 'odp_libraries',
     name: 'Libraries (ODP Live)',
-    url: 'https://esapqa.capetown.gov.za/agsext/rest/services/Theme_Based/ODP_SPLIT_1/FeatureServer/15',
+    url: resolveCoctGisUrl('/agsext/rest/services/Theme_Based/ODP_SPLIT_1/FeatureServer/15'),
     color: '#3b82f6',
     icon: 'library',
     fields: '*',
@@ -225,7 +226,7 @@ const FALLBACK_VECTOR_LAYERS: VectorLayerConfig[] = [
   {
     id: 'odp_health',
     name: 'Health Care Facilities (ODP Live)',
-    url: 'https://esapqa.capetown.gov.za/agsext/rest/services/Theme_Based/ODP_SPLIT_2/FeatureServer/13',
+    url: resolveCoctGisUrl('/agsext/rest/services/Theme_Based/ODP_SPLIT_2/FeatureServer/13'),
     color: '#0e98d9',
     icon: 'activity',
     fields: '*',
@@ -234,7 +235,7 @@ const FALLBACK_VECTOR_LAYERS: VectorLayerConfig[] = [
   {
     id: 'odp_myciti_stops',
     name: 'MyCiTi Stops (ODP Live)',
-    url: 'https://esapqa.capetown.gov.za/agsext/rest/services/Theme_Based/ODP_SPLIT_6/FeatureServer/10',
+    url: resolveCoctGisUrl('/agsext/rest/services/Theme_Based/ODP_SPLIT_6/FeatureServer/10'),
     color: '#0e98d9',
     icon: 'bus',
     fields: '*',
@@ -243,7 +244,7 @@ const FALLBACK_VECTOR_LAYERS: VectorLayerConfig[] = [
   {
     id: 'odp_parks',
     name: 'Parks (ODP Live)',
-    url: 'https://esapqa.capetown.gov.za/agsext/rest/services/Theme_Based/ODP_SPLIT_2/FeatureServer/3',
+    url: resolveCoctGisUrl('/agsext/rest/services/Theme_Based/ODP_SPLIT_2/FeatureServer/3'),
     color: '#22c55e',
     icon: 'leaf',
     fields: '*',

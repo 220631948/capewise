@@ -54,10 +54,10 @@
  *   - Yield batches progressively to prevent render latency spikes
  * ============================================================
  */
-async function proxiedFetch(url: string, options: RequestInit = {}) {
-  const proxyUrl = new URL('/api/proxy', window.location.origin);
-  proxyUrl.searchParams.set('url', url);
+import { buildCoctFailoverUrls } from '../config/gisHostConfig';
 
+async function proxiedFetch(url: string, options: RequestInit = {}) {
+  const candidates = buildCoctFailoverUrls(url);
   const fetchOptions: RequestInit = {
     ...options,
     headers: {
@@ -66,8 +66,37 @@ async function proxiedFetch(url: string, options: RequestInit = {}) {
     }
   };
 
-  const response = await fetch(proxyUrl.toString(), fetchOptions);
-  return response;
+  let lastResponse: Response | null = null;
+  let lastError: unknown = null;
+
+  for (let i = 0; i < candidates.length; i++) {
+    const candidate = candidates[i];
+    const hasMore = i < candidates.length - 1;
+    const proxyUrl = new URL('/api/proxy', window.location.origin);
+    proxyUrl.searchParams.set('url', candidate);
+
+    try {
+      const response = await fetch(proxyUrl.toString(), fetchOptions);
+      if (
+        !response.ok &&
+        hasMore &&
+        (response.status >= 500 || response.status === 404 || response.status === 408)
+      ) {
+        response.body?.cancel?.().catch(() => {});
+        lastResponse = response;
+        continue;
+      }
+      return response;
+    } catch (err) {
+      if (options.signal?.aborted) throw err;
+      lastError = err;
+      if (hasMore) continue;
+      throw err;
+    }
+  }
+
+  if (lastResponse) return lastResponse;
+  throw lastError ?? new Error(`Failed to fetch ${url}`);
 }
 
 async function safeParseJson(response: Response): Promise<any> {

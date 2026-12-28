@@ -53,9 +53,12 @@ import {
   NULL_ISLAND_EPSILON_1E4,
   extractValidLngLat,
 } from '../../utils/coordinateGuards';
+import { buildCoctFailoverUrls, resolveCoctGisUrl } from '../../config/gisHostConfig';
+import { assertNoArcGisError } from '../../lib/arcgisPayloadGuard';
 
-export const ODP_SPLIT_3_HPOZ_URL =
-  'https://esapqa.capetown.gov.za/agsext/rest/services/Theme_Based/ODP_SPLIT_3/FeatureServer/3/query';
+export const ODP_SPLIT_3_HPOZ_URL = resolveCoctGisUrl(
+  '/agsext/rest/services/Theme_Based/ODP_SPLIT_3/FeatureServer/3/query'
+);
 
 export const STATIC_HERITAGE_DATASET_ID = 'cct-heritage-overlay-v1';
 export const STATIC_HERITAGE_DATASET_VERSION_DATE = '2025-06-30';
@@ -619,7 +622,9 @@ export async function fetchLiveHpozFeatures(
     throw new Error('fetch is not available for live HPOZ query');
   }
 
-  const baseUrl = deps.endpoint ?? ODP_SPLIT_3_HPOZ_URL;
+  const candidateEndpoints = deps.endpoint
+    ? [deps.endpoint]
+    : buildCoctFailoverUrls(ODP_SPLIT_3_HPOZ_URL);
   const params = new URLSearchParams({
     where: '1=1',
     outFields:
@@ -631,36 +636,48 @@ export async function fetchLiveHpozFeatures(
   });
 
   const timeoutMs = deps.timeoutMs ?? DEFAULT_TIMEOUT_MS;
-  const res = await fetchImpl(`${baseUrl}?${params.toString()}`, {
-    method: 'GET',
-    headers: { Accept: 'application/geo+json, application/json' },
-    signal: AbortSignal.timeout(timeoutMs),
-  });
-  if (!res.ok) {
-    throw new Error(`HPOZ live upstream HTTP ${res.status}`);
-  }
-  const rawText = await res.text();
+  let lastError: unknown = null;
 
-  if (rawText.length > MAX_RESPONSE_BYTES) {
-    throw new Error('HPOZ live response exceeded size budget');
+  for (let i = 0; i < candidateEndpoints.length; i++) {
+    const baseUrl = candidateEndpoints[i];
+    try {
+      const res = await fetchImpl(`${baseUrl}?${params.toString()}`, {
+        method: 'GET',
+        headers: { Accept: 'application/geo+json, application/json' },
+        signal: AbortSignal.timeout(timeoutMs),
+      });
+      if (!res.ok) {
+        throw new Error(`HPOZ live upstream HTTP ${res.status}`);
+      }
+      const rawText = await res.text();
+
+      if (rawText.length > MAX_RESPONSE_BYTES) {
+        throw new Error('HPOZ live response exceeded size budget');
+      }
+
+      const parsed = JSON.parse(rawText);
+      assertNoArcGisError(parsed, baseUrl);
+      const features = parseLiveHpozGeoJson(parsed);
+      if (features.length === 0) {
+        throw new Error('HPOZ live endpoint returned zero valid polygons');
+      }
+
+      const retrievedAt = nowDate.toISOString();
+      if (!deps.endpoint) {
+        liveCache = {
+          features,
+          fetchedAtMs: nowMs,
+          retrievedAtIso: retrievedAt,
+        };
+      }
+
+      return { features, retrievedAt };
+    } catch (err) {
+      lastError = err;
+    }
   }
 
-  const parsed = JSON.parse(rawText);
-  const features = parseLiveHpozGeoJson(parsed);
-  if (features.length === 0) {
-    throw new Error('HPOZ live endpoint returned zero valid polygons');
-  }
-
-  const retrievedAt = nowDate.toISOString();
-  if (!deps.endpoint) {
-    liveCache = {
-      features,
-      fetchedAtMs: nowMs,
-      retrievedAtIso: retrievedAt,
-    };
-  }
-
-  return { features, retrievedAt };
+  throw lastError ?? new Error('HPOZ live upstream unavailable');
 }
 
 export async function evaluateHeritageLive(

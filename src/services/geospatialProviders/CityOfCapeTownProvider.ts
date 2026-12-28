@@ -62,13 +62,15 @@ import {
 import type { OpenDatasetItem } from '@/types/openData';
 import type { FeatureCollection } from 'geojson';
 import { filterDiscoveredLayers, findLayerMetadata } from './providerLayerHelpers';
+import { resolveCoctGisUrl } from '@/config/gisHostConfig';
+import { extractArcGisError } from '@/lib/arcgisPayloadGuard';
 
 export class CityOfCapeTownProvider implements GeospatialDataProvider {
   readonly id = 'cct-arcgis-provider';
   readonly name = 'City of Cape Town Open Data';
   readonly sourceType = 'cct_arcgis_hub' as const;
   readonly description =
-    'Official statutory GIS cadastre, zoning, valuation rolls, and municipal infrastructure from City of Cape Town ArcGIS Online Organization nyYfO9SxHU2ChQd9 and esapqa.capetown.gov.za.';
+    'Official statutory GIS cadastre, zoning, valuation rolls, and municipal infrastructure from City of Cape Town ArcGIS Online Organization nyYfO9SxHU2ChQd9 and citymaps.capetown.gov.za.';
   readonly defaultAttribution =
     'City of Cape Town — Open Data Portal (Spatial Planning & Environment)';
 
@@ -124,20 +126,50 @@ export class CityOfCapeTownProvider implements GeospatialDataProvider {
     };
   }
 
+  private async probeEndpoint(
+    label: string,
+    targetUrl: string
+  ): Promise<{ ok: boolean; message?: string }> {
+    const proxyUrl = `/api/proxy?url=${encodeURIComponent(targetUrl)}`;
+    const res = await fetch(proxyUrl);
+    if (!res.ok) {
+      return { ok: false, message: `${label} returned HTTP ${res.status}` };
+    }
+    let payload: unknown;
+    try {
+      payload = await res.json();
+    } catch {
+      return { ok: false, message: `${label} returned invalid JSON` };
+    }
+    const arcGisError = extractArcGisError(payload);
+    if (arcGisError) {
+      const code = arcGisError.code !== undefined ? ` (${arcGisError.code})` : '';
+      return { ok: false, message: `${label} ArcGIS error${code}: ${arcGisError.message}` };
+    }
+    return { ok: true };
+  }
+
   async checkHealth(): Promise<ProviderHealthStatus> {
     const startTime = Date.now();
     try {
-      // Test proxy reachability via a lightweight ArcGIS server ping
-      const testUrl =
+      const arcgisOnlineUrl =
         'https://services6.arcgis.com/nyYfO9SxHU2ChQd9/arcgis/rest/services?f=json';
-      const proxyUrl = `/api/proxy?url=${encodeURIComponent(testUrl)}`;
-      const res = await fetch(proxyUrl);
+      const coctPrimaryUrl = resolveCoctGisUrl('/agsext/rest/services?f=json');
+
+      const [arcgisProbe, coctProbe] = await Promise.all([
+        this.probeEndpoint('CoCT ArcGIS Online (services6.arcgis.com)', arcgisOnlineUrl),
+        this.probeEndpoint('CoCT GIS primary host', coctPrimaryUrl),
+      ]);
       const latencyMs = Date.now() - startTime;
 
-      if (!res.ok) {
+      const failures: string[] = [];
+      if (!arcgisProbe.ok && arcgisProbe.message) failures.push(arcgisProbe.message);
+      if (!coctProbe.ok && coctProbe.message) failures.push(coctProbe.message);
+
+      if (failures.length > 0) {
         return {
           status: 'degraded',
-          message: `CoCT ArcGIS proxy returned HTTP ${res.status}`,
+          message: failures.join('; '),
           lastChecked: new Date().toISOString(),
           latencyMs
         };
@@ -145,7 +177,7 @@ export class CityOfCapeTownProvider implements GeospatialDataProvider {
 
       return {
         status: 'ready',
-        message: 'City of Cape Town ArcGIS FeatureServer online and responsive',
+        message: 'City of Cape Town ArcGIS Online and primary GIS host online and responsive',
         lastChecked: new Date().toISOString(),
         latencyMs
       };

@@ -60,6 +60,7 @@ import {
 import type { OpenDatasetItem } from '@/types/openData';
 import type { FeatureCollection } from 'geojson';
 import { filterDiscoveredLayers, findLayerMetadata } from './providerLayerHelpers';
+import { extractArcGisError } from '@/lib/arcgisPayloadGuard';
 
 export class WesternCapeProvider implements GeospatialDataProvider {
   readonly id = 'western-cape-spatial-provider';
@@ -183,6 +184,29 @@ export class WesternCapeProvider implements GeospatialDataProvider {
         return {
           status: 'degraded',
           message: `Western Cape GIS proxy returned HTTP ${res.status}`,
+          lastChecked: new Date().toISOString(),
+          latencyMs
+        };
+      }
+
+      let payload: unknown;
+      try {
+        payload = await res.json();
+      } catch {
+        return {
+          status: 'degraded',
+          message: 'Western Cape GIS proxy returned invalid JSON',
+          lastChecked: new Date().toISOString(),
+          latencyMs
+        };
+      }
+
+      const arcGisError = extractArcGisError(payload);
+      if (arcGisError) {
+        const code = arcGisError.code !== undefined ? ` (${arcGisError.code})` : '';
+        return {
+          status: 'degraded',
+          message: `Western Cape GIS ArcGIS error${code}: ${arcGisError.message}`,
           lastChecked: new Date().toISOString(),
           latencyMs
         };

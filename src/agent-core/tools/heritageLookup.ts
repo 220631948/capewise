@@ -75,7 +75,7 @@ export function createHeritageLookupTool(
     tier: 'planning',
     costEstimateCent: 0,
     requiresAuth: true,
-    egress: ['esapqa.capetown.gov.za'],
+    egress: ['citymaps.capetown.gov.za', 'esapqa.capetown.gov.za'],
     handler: async (
       input,
       ctx: AgentToolContext

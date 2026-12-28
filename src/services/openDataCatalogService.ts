@@ -48,6 +48,8 @@
 import type { OpenDatasetItem, OpenDatasetFeaturePayload, OpenDatasetCategory } from '@/types/openData';
 import type { Feature } from 'geojson';
 import { downloadBlob } from '@/utils/blobDownload';
+import { resolveCoctGisUrl } from '@/config/gisHostConfig';
+import { assertNoArcGisError, fetchArcGisJsonWithFailover } from '@/lib/arcgisPayloadGuard';
 
 export const CURATED_OPEN_DATASETS: OpenDatasetItem[] = [
   {
@@ -217,7 +219,7 @@ export const CURATED_OPEN_DATASETS: OpenDatasetItem[] = [
     title: 'MyCiTi Bus Stations and Stops',
     category: 'infrastructure',
     description: 'Spatial locations of all active MyCiTi Integrated Rapid Transit (IRT) trunk stations, feeder stops, and transport interchanges.',
-    serviceUrl: 'https://esapqa.capetown.gov.za/arcgis/rest/services/Hosted/ODP_SPLIT_6/FeatureServer',
+    serviceUrl: resolveCoctGisUrl('/agsext/rest/services/Theme_Based/ODP_SPLIT_6/FeatureServer'),
     layerId: 10,
     geometryType: 'point',
     attribution: 'City of Cape Town — Urban Mobility Directorate (MyCiTi)',
@@ -235,7 +237,7 @@ export const CURATED_OPEN_DATASETS: OpenDatasetItem[] = [
     title: 'Public Parking Management Zones',
     category: 'infrastructure',
     description: 'Demarcated on-street and off-street municipal managed parking bays, tariff zones, and enforcement perimeters.',
-    serviceUrl: 'https://esapqa.capetown.gov.za/arcgis/rest/services/Hosted/ODP_SPLIT_4/FeatureServer',
+    serviceUrl: resolveCoctGisUrl('/agsext/rest/services/Theme_Based/ODP_SPLIT_4/FeatureServer'),
     layerId: 0,
     geometryType: 'polygon',
     attribution: 'City of Cape Town — Transport Directorate',
@@ -253,7 +255,7 @@ export const CURATED_OPEN_DATASETS: OpenDatasetItem[] = [
     title: 'City Health Clinics and Care Centers',
     category: 'civic',
     description: 'Municipal community health care clinics, primary healthcare centers, and environmental health offices.',
-    serviceUrl: 'https://esapqa.capetown.gov.za/arcgis/rest/services/Hosted/ODP_SPLIT_2/FeatureServer',
+    serviceUrl: resolveCoctGisUrl('/agsext/rest/services/Theme_Based/ODP_SPLIT_2/FeatureServer'),
     layerId: 13,
     geometryType: 'point',
     attribution: 'City of Cape Town — City Health Directorate',
@@ -271,7 +273,7 @@ export const CURATED_OPEN_DATASETS: OpenDatasetItem[] = [
     title: 'Public Libraries and Knowledge Centers',
     category: 'civic',
     description: 'City of Cape Town municipal public library network, children reading zones, and SmartCape digital access nodes.',
-    serviceUrl: 'https://esapqa.capetown.gov.za/arcgis/rest/services/Hosted/ODP_SPLIT_1/FeatureServer',
+    serviceUrl: resolveCoctGisUrl('/agsext/rest/services/Theme_Based/ODP_SPLIT_1/FeatureServer'),
     layerId: 15,
     geometryType: 'point',
     attribution: 'City of Cape Town — Library and Information Services',
@@ -289,7 +291,7 @@ export const CURATED_OPEN_DATASETS: OpenDatasetItem[] = [
     title: 'Public Parks, Greenbelts and Nature Reserves',
     category: 'civic',
     description: 'Municipal district parks, neighbourhood play parks, conservation greenbelts, and public open recreational spaces.',
-    serviceUrl: 'https://esapqa.capetown.gov.za/arcgis/rest/services/Hosted/ODP_SPLIT_2/FeatureServer',
+    serviceUrl: resolveCoctGisUrl('/agsext/rest/services/Theme_Based/ODP_SPLIT_2/FeatureServer'),
     layerId: 3,
     geometryType: 'polygon',
     attribution: 'City of Cape Town — Community Services and Parks',
@@ -359,11 +361,41 @@ export interface QueryDatasetOptions {
   limit?: number;
   bbox?: [number, number, number, number]; // [minLng, minLat, maxLng, maxLat]
   where?: string;
+  timeoutMs?: number;
+  fetchImpl?: typeof fetch;
+}
+
+/**
+ * Builds an explicit comma-separated ArcGIS `outFields` list from
+ * `dataset.keyFields` plus `OBJECTID` so catalog queries never request `outFields=*`.
+ */
+export function buildDatasetOutFields(dataset: Pick<OpenDatasetItem, 'keyFields'>): string {
+  const fields: string[] = [];
+  const seen = new Set<string>();
+
+  const addField = (raw: string) => {
+    const trimmed = raw.trim();
+    if (!trimmed || trimmed === '*') return;
+    const upper = trimmed.toUpperCase();
+    if (seen.has(upper)) return;
+    seen.add(upper);
+    fields.push(trimmed);
+  };
+
+  addField('OBJECTID');
+  for (const field of dataset.keyFields ?? []) {
+    if (typeof field === 'string') {
+      addField(field);
+    }
+  }
+
+  return fields.length > 0 ? fields.join(',') : 'OBJECTID';
 }
 
 /**
  * Queries an Open Data FeatureServer endpoint via the backend /api/proxy.
- * Enforces EPSG:4326 outSR and rejects Null-Island / invalid geometries.
+ * Enforces explicit outFields projection, CoCT host failover, ArcGIS HTTP-200
+ * `{ error }` detection, EPSG:4326 outSR, and Null-Island coordinate guardrails.
  */
 export async function queryOpenDatasetGeoJson(
   dataset: OpenDatasetItem,
@@ -371,11 +403,12 @@ export async function queryOpenDatasetGeoJson(
 ): Promise<OpenDatasetFeaturePayload> {
   const limit = options.limit || 50;
   const whereClause = options.where || '1=1';
-  
-  // Construct the ArcGIS query URL
+  const outFields = buildDatasetOutFields(dataset);
+
+  // Construct the ArcGIS query URL with explicit outFields (never '*')
   const queryParams = new URLSearchParams({
     where: whereClause,
-    outFields: '*',
+    outFields,
     outSR: '4326',
     f: 'geojson',
     resultRecordCount: String(limit)
@@ -390,19 +423,22 @@ export async function queryOpenDatasetGeoJson(
   }
 
   const endpoint = `${dataset.serviceUrl}/${dataset.layerId}/query?${queryParams.toString()}`;
-  const proxyUrl = `/api/proxy?url=${encodeURIComponent(endpoint)}`;
 
-  try {
-    const res = await fetch(proxyUrl);
-    if (!res.ok) {
-      throw new Error(`Proxy error ${res.status}: ${res.statusText}`);
-    }
+  const { data, resolvedUrl } = await fetchArcGisJsonWithFailover<{
+    type?: string;
+    features?: unknown[];
+    error?: unknown;
+  }>(endpoint, {
+    useProxy: true,
+    timeoutMs: options.timeoutMs ?? 15_000,
+    fetchImpl: options.fetchImpl,
+  });
 
-    const data = await res.json();
-    
-    // Validate FeatureCollection structure
-    if (!data || data.type !== 'FeatureCollection' || !Array.isArray(data.features)) {
-      // If table or non-standard format, wrap gracefully
+  assertNoArcGisError(data, resolvedUrl);
+
+  // Validate FeatureCollection structure
+  if (!data || data.type !== 'FeatureCollection' || !Array.isArray(data.features)) {
+    if (dataset.geometryType === 'table') {
       return {
         datasetId: dataset.id,
         datasetTitle: dataset.title,
@@ -416,46 +452,35 @@ export async function queryOpenDatasetGeoJson(
         color: dataset.color
       };
     }
-
-    // Filter out Null-Island coordinates ([0,0] or far outside Cape Town extent)
-    const validFeatures: Feature[] = data.features.filter((f: any) => {
-      if (!f.geometry) return false;
-      if (f.geometry.type === 'Point') {
-        const [lng, lat] = f.geometry.coordinates;
-        if (Math.abs(lng) < 0.001 && Math.abs(lat) < 0.001) return false; // Null Island
-        // South Africa bounds roughly [16..33, -35..-22]
-        return lng >= 16 && lng <= 21 && lat >= -36 && lat <= -30;
-      }
-      return true;
-    });
-
-    return {
-      datasetId: dataset.id,
-      datasetTitle: dataset.title,
-      featureCollection: {
-        type: 'FeatureCollection',
-        features: validFeatures
-      },
-      fetchedAt: new Date().toISOString(),
-      recordCount: validFeatures.length,
-      geometryType: dataset.geometryType,
-      color: dataset.color
-    };
-  } catch (err) {
-    console.error(`[OpenDataCatalogService] Failed to query dataset ${dataset.id}:`, err);
-    return {
-      datasetId: dataset.id,
-      datasetTitle: dataset.title,
-      featureCollection: {
-        type: 'FeatureCollection',
-        features: []
-      },
-      fetchedAt: new Date().toISOString(),
-      recordCount: 0,
-      geometryType: dataset.geometryType,
-      color: dataset.color
-    };
+    throw new Error(
+      `Unexpected ArcGIS GeoJSON response for dataset ${dataset.id}: missing FeatureCollection`
+    );
   }
+
+  // Filter out Null-Island coordinates ([0,0] or far outside Cape Town extent)
+  const validFeatures: Feature[] = (data.features as any[]).filter((f: any) => {
+    if (!f.geometry) return false;
+    if (f.geometry.type === 'Point') {
+      const [lng, lat] = f.geometry.coordinates;
+      if (Math.abs(lng) < 0.001 && Math.abs(lat) < 0.001) return false; // Null Island
+      // South Africa bounds roughly [16..33, -35..-22]
+      return lng >= 16 && lng <= 21 && lat >= -36 && lat <= -30;
+    }
+    return true;
+  });
+
+  return {
+    datasetId: dataset.id,
+    datasetTitle: dataset.title,
+    featureCollection: {
+      type: 'FeatureCollection',
+      features: validFeatures
+    },
+    fetchedAt: new Date().toISOString(),
+    recordCount: validFeatures.length,
+    geometryType: dataset.geometryType,
+    color: dataset.color
+  };
 }
 
 /**

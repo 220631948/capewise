@@ -1,0 +1,39 @@
+# FILE: .github/workflows/gis-schema-drift.yml
+# Scheduled and manual upstream GIS ?f=json schema drift check for wired CoCT ODP and WCG layers.
+# Intentionally NOT triggered on pull_request so PR CI stays deterministic and offline.
+
+name: GIS Upstream Schema Drift Check
+
+on:
+  schedule:
+    # Weekly on Mondays at 04:00 UTC (06:00 SAST)
+    - cron: '0 4 * * 1'
+  workflow_dispatch:
+    inputs:
+      timeout_ms:
+        description: 'Per-layer request timeout in milliseconds'
+        required: false
+        default: '15000'
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  verify-gis-schema:
+    name: Verify Wired GIS Upstream Schemas
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: '.nvmrc'
+
+      - name: Run GIS upstream ?f=json schema drift verification
+        env:
+          SCHEMA_TIMEOUT_MS: ${{ inputs.timeout_ms || '15000' }}
+        run: node scripts/qa/verify-gis-upstream-schema.mjs --timeout="$SCHEMA_TIMEOUT_MS"

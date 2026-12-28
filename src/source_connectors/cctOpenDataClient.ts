@@ -462,6 +462,8 @@ function buildRecordFromCadastreRecord(rec: CadastreParcelRecord): any {
 // TIER 3: UPSTREAM MUNICIPAL PROXY & RESILIENT CONNECTOR
 // ============================================================
 import { CCT_OPEN_DATA_CONFIG } from '@/config/cctOpenDataConfig';
+import { buildCoctFailoverUrls, resolveCoctGisUrl } from '@/config/gisHostConfig';
+import { assertNoArcGisError } from '@/lib/arcgisPayloadGuard';
 export { CCT_OPEN_DATA_CONFIG };
 
 async function proxiedFetch(url: string, options: RequestInit = {}): Promise<any> {
@@ -474,23 +476,37 @@ async function proxiedFetch(url: string, options: RequestInit = {}): Promise<any
   if (!origin) {
     throw new Error('[CCT Connector] API base URL is not configured. Set VITE_API_BASE_URL (client) or API_BASE_URL (server) before running server-side CoCT lookups.');
   }
-  let targetUrl: string;
-  if (url.startsWith('/')) {
-    targetUrl = `${origin}${url}`;
-  } else {
-    const proxyUrl = new URL('/api/proxy', origin);
-    proxyUrl.searchParams.set('url', url);
-    targetUrl = proxyUrl.toString();
+
+  const candidateUrls = url.startsWith('/') ? [url] : buildCoctFailoverUrls(url);
+
+  for (let i = 0; i < candidateUrls.length; i++) {
+    const candidate = candidateUrls[i];
+    let targetUrl: string;
+    if (candidate.startsWith('/')) {
+      targetUrl = `${origin}${candidate}`;
+    } else {
+      const proxyUrl = new URL('/api/proxy', origin);
+      proxyUrl.searchParams.set('url', candidate);
+      targetUrl = proxyUrl.toString();
+    }
+
+    try {
+      const data = await fetchJson(targetUrl, options);
+      assertNoArcGisError(data, candidate);
+      return data;
+    } catch (error) {
+      // Propagate aborts so a bounded deadline (AbortSignal.timeout) actually
+      // stops the lookup instead of being masked as an empty result.
+      if (error instanceof Error && error.name === 'AbortError') throw error;
+      if (options.signal?.aborted) throw error;
+      if (i < candidateUrls.length - 1) {
+        continue;
+      }
+      return { type: "FeatureCollection", features: [] };
+    }
   }
 
-  try {
-    return await fetchJson(targetUrl, options);
-  } catch (error) {
-    // Propagate aborts so a bounded deadline (AbortSignal.timeout) actually
-    // stops the lookup instead of being masked as an empty result.
-    if (error instanceof Error && error.name === 'AbortError') throw error;
-    return { type: "FeatureCollection", features: [] };
-  }
+  return { type: "FeatureCollection", features: [] };
 }
 
 function normalizeGeoJSON(data: any) {
@@ -584,8 +600,9 @@ export async function queryCCTZoningByCoords(lng: number, lat: number) {
 // Verified live per RES-ODP-001 (2026-11-28): Street Address Numbers layer,
 // esriGeometryPoint, 12 address fields, HTTP 200 OK on ODP_SPLIT_6.
 // Queried via /api/proxy (same allowlist route as parcels/zoning, see server.ts).
-export const STREET_ADDRESS_NUMBERS_ENDPOINT =
-  'https://esapqa.capetown.gov.za/agsext/rest/services/Theme_Based/ODP_SPLIT_6/FeatureServer/1';
+export const STREET_ADDRESS_NUMBERS_ENDPOINT = resolveCoctGisUrl(
+  '/agsext/rest/services/Theme_Based/ODP_SPLIT_6/FeatureServer/1'
+);
 
 // Western Cape bounds (EPSG:4326 [lng, lat]) — rejects coordinates clearly
 // outside the City of Cape Town jurisdiction before they reach the upstream.

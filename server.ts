@@ -302,6 +302,7 @@ if (typeof __filename !== 'undefined' && String(__filename).endsWith('.cjs')) {
 
 import { safeErrorMessage, sendSafeError, isBodyParserError } from './src/server/http/sendSafeError.ts';
 import { contentSecurityPolicyForMode } from './src/server/contentSecurityPolicy';
+import { hydrateWcgProvincialCadastre } from './src/server/wcgCadastreHydration';
 import { validateSupportTicketPayload } from './src/lib/supportTickets.ts';
 import {
   createMockPaymentCompleteHandler,
@@ -4665,34 +4666,17 @@ async function startServer() {
   }
 
   // Background hydration from authoritative live WCG Surveyor General MapServer endpoint
+  // Bounded by AbortSignal.timeout(15_000), inspects HTTP-200 ArcGIS { error } payloads,
+  // and logs structured warnings on failure while preserving non-fatal local seed fallback.
   (async () => {
-    try {
-      const wcgUrl = "https://gis.westerncape.gov.za/server2/rest/services/SpatialDataWarehouse/SG_PlanningCadastre/MapServer/2/query?where=1%3D1&outFields=OBJECTID,PRCL_KEY,TAG_VALUE,MUNICNAME,DISTRICT_N,GEOM_AREA,CSG_link,RD_name&f=geojson&resultRecordCount=300";
-      const response = await fetch(wcgUrl);
-      if (response.ok) {
-        const data = await response.json();
-        if (data && data.features && data.features.length > 0) {
-          for (const f of data.features) {
-            f.properties = f.properties || {};
-            f.properties.CATEGORY = "cadastre";
-            f.properties.PROVENANCE = "WCG_SURVEYOR_GENERAL_LIVE";
-            f.properties.ERF_NO = f.properties.TAG_VALUE || f.properties.PRCL_KEY;
-            f.properties.FARM_NAME = f.properties.RD_name ? `${f.properties.RD_name} Farm` : "Western Cape Farm Portion";
-            f.properties.PORTION_NO = f.properties.TAG_VALUE || "";
-            f.properties.DISTRICT = f.properties.DISTRICT_N || "";
-            f.properties.MUNICIPALITY = f.properties.MUNICNAME || "";
-            f.properties.AREA_M2 = f.properties.GEOM_AREA || 0;
-          }
-          cachedProvincialCadastreGeoJson = data;
-          invalidateLayerTileCache(tileCache, [
-            'wcg-provincial-cadastre',
-            'provincial_cadastre',
-            'wcg_cadastre',
-          ]);
-        }
-      }
-    } catch (err) {
-      // Non-fatal, offline seed data is used
+    const hydrated = await hydrateWcgProvincialCadastre();
+    if (hydrated && hydrated.features.length > 0) {
+      cachedProvincialCadastreGeoJson = hydrated;
+      invalidateLayerTileCache(tileCache, [
+        'wcg-provincial-cadastre',
+        'provincial_cadastre',
+        'wcg_cadastre',
+      ]);
     }
   })();
 
