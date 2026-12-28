@@ -7,7 +7,8 @@
  *   Section 49 Objection Dossier preparation.
  *
  * RESPONSIBILITIES:
- *   - Calculate statutory CoCT property rates per AGENTS.md §5
+ *   - Calculate statutory CoCT FY2026/27 post-SAPOA property rates via computeCoctRates()
+ *   - Fail closed on agricultural rating categories pending official tariff verification
  *   - Benchmark parcel valuation changes across roll cycles (GV2022 vs GV2025)
  *   - Detect statistical anomalies (>15-25% variance over suburb median)
  *   - Formulate recommended statutory grounds under MPRA Act 6 of 2004
@@ -21,15 +22,17 @@
  *
  * KEY ELEMENTS:
  *   - ValuationAppealService object
- *   - computeValuationRollRecord (rates math adhering to AGENTS.md §5)
+ *   - classifyAppealZoning (residential/commercial/industrial/agricultural classifier)
+ *   - computeValuationRollRecord (delegates to canonical FY2026/27 computeCoctRates)
  *   - analyzeParcelValuationAnomaly (statistical anomaly detection engine)
  *   - generateMpraObjectionPacket (API request to Express backend)
  *   - downloadObjectionPdf (Blob download trigger)
  *   - scanSuburbAnomalies (suburb-wide overvaluation scanner)
  *
  * DEPENDENCIES:
+ *   - @/services/SpatialComputationService (computeCoctRates, COCT_POST_SAPOA_2026_27_FACTORS)
  *   - @/types/valuationAppeal (domain contracts and models)
- *   - @/types/spatial (ErfRecord, ParcelRecord)
+ *   - @/utils/blobDownload (downloadPdfBytes)
  *
  * DATA FLOW:
  *   Input:
@@ -38,20 +41,21 @@
  *     ValuationAnomalyAnalysis model, MpraObjectionPacketResponse with certified PDF.
  *
  * CHANGE NOTES:
- *   - FY2025 rate calculations use coctFY2025; source tariff applicability remains unverified.
+ *   - 2026-12-28: Migrated from legacy coctFY2025 to canonical FY2026/27 post-SAPOA
+ *     computeCoctRates() and added Form C routing with fail-closed agricultural gating.
  *   - 2026-09-04: Created for Track B Statutory Valuation Anomaly & Appeal Engine wave.
- *   - Incorporates AGENTS.md §5 residential R300k rebate & commercial tariff rate equations.
  *   - Rejects Null-Island [0,0] spatial coordinates explicitly.
  *
  * AI AGENT NOTES:
- *   - Do NOT invent fake municipal rolls; preserve transparent provenance and disclaimers.
- *   - Ensure rate factor 0.0063 (residential) and 0.0126 (commercial) remain single-sourced.
+ *   - Do NOT invent fake municipal rolls or agricultural tariff factors.
+ *   - Always delegate FY2026/27 rates math to computeCoctRates() in SpatialComputationService.ts.
  * ============================================================
  */
 
 import {
-  COCT_FY2025_STANDARD_FACTORS,
-  SpatialComputationService,
+  COCT_POST_SAPOA_2026_27_FACTORS,
+  computeCoctRates,
+  type CoctRatesCategory,
 } from '@/services/SpatialComputationService';
 import { downloadPdfBytes } from '@/utils/blobDownload';
 import type {
@@ -62,19 +66,61 @@ import type {
   AnomalyType,
   StatutoryGroundItem,
   ComparableAppealEvidence,
+  MpraObjectionFormType,
+  FormCPropertySubtype,
   MpraObjectionPayload,
   MpraObjectionPacketResponse,
   SuburbAnomalyScanResult
 } from '@/types/valuationAppeal';
 
+export type AppealRatesCategory = CoctRatesCategory | 'agricultural';
+
 export const SAPOA_LITIGATION_DISCLAIMER =
-  'NOTICE: Municipal property rates tariffs for the City of Cape Town remain subject to High Court litigation (SAPOA v City of Cape Town, 30 April 2026) declaring differential value-band sliding tariffs unlawful. Figures are displayed under both the promulgated sliding scale and the post-judgment interim uniform rate.';
+  'NOTICE: Municipal property rates estimates use the City of Cape Town FY2026/27 post-SAPOA uniform tariff schedule (effective 1 July 2026 following SAPOA v City of Cape Town, 30 April 2026), applying the 0.007010 residential factor (R620,000 exemption up to R8,000,000) and 0.016910 commercial/industrial factor.';
+
+export const AGRICULTURAL_TARIFF_PENDING_NOTICE =
+  'City of Cape Town FY2026/27 agricultural tariff factors are pending official verification. Estimated municipal rates and savings are withheld; you may still prepare and export a statutory Form C objection dossier.';
+
+export function classifyAppealZoning(zoningCode: string = 'SR1'): AppealRatesCategory {
+  const trimmed = zoningCode.trim();
+  if (/^(AG|AGR|RU|RURAL|FARM)\d*\b|\bAGRICULTUR|\bRURAL\b/i.test(trimmed)) {
+    return 'agricultural';
+  }
+  if (/^(GI|IN|IND)\d*\b|\bINDUSTRIAL\b/i.test(trimmed)) {
+    return 'industrial';
+  }
+  if (
+    /^(GB|MU|LB|CI|BUS|COM|B|C)\d*\b|\bCOMMERCIAL\b|\bBUSINESS\b/i.test(trimmed) &&
+    !/\bSINGLE RESIDENTIAL\b/i.test(trimmed)
+  ) {
+    return 'commercial';
+  }
+  return 'residential';
+}
+
+export function resolveEffectiveAppealCategory(
+  formType: MpraObjectionFormType,
+  formCSubtype?: FormCPropertySubtype,
+  zoningCode?: string
+): AppealRatesCategory {
+  if (formType === 'FORM_C_AGRICULTURAL_SECTIONAL') {
+    if (formCSubtype === 'AGRICULTURAL') return 'agricultural';
+    if (formCSubtype === 'SECTIONAL_TITLE_COMMERCIAL') return 'commercial';
+    if (formCSubtype === 'SECTIONAL_TITLE_RESIDENTIAL') return 'residential';
+    return classifyAppealZoning(zoningCode);
+  }
+  if (formType === 'FORM_B_COMMERCIAL') {
+    return classifyAppealZoning(zoningCode) === 'industrial' ? 'industrial' : 'commercial';
+  }
+  return 'residential';
+}
 
 export class ValuationAppealService {
   /**
-   * Computes statutory CoCT property rates by delegating to the canonical
-   * FY2025 matrix (R300,000 residential exemption + band rebate).
-   * Never reintroduce local rate factors here.
+   * Computes statutory CoCT FY2026/27 post-SAPOA property rates by delegating to
+   * the canonical computeCoctRates() engine (0.007010 residential with R620,000
+   * exemption up to R8,000,000; 0.016910 commercial/industrial).
+   * Agricultural categories fail closed with a pending-verification notice.
    */
   public static computeValuationRollRecord(
     rollCycle: ValuationRollCycle,
@@ -82,26 +128,62 @@ export class ValuationAppealService {
     extentM2: number,
     zoningCode: string = 'SR1',
     valuationDateOverride?: string,
-    effectiveDateOverride?: string
+    effectiveDateOverride?: string,
+    categoryOverride?: AppealRatesCategory
   ): ValuationRollRecord {
-    const isCommercial = /^(GB|MU|GI|B|C|IN)/i.test(zoningCode.trim());
-    const ratesMatrix = SpatialComputationService.coctFY2025(
-      marketValueZar,
-      isCommercial ? 'General Business GB1' : 'Single Residential 1'
-    );
-    const rateFactor = isCommercial ? ratesMatrix.band.commercialRateFactor : ratesMatrix.band.residentialRateFactor;
-    const exemptValueZar = isCommercial ? 0 : Math.min(marketValueZar, ratesMatrix.exemptValueZar);
-    const taxableValueZar = ratesMatrix.taxableValueZar;
-    const monthlyRatesZar = ratesMatrix.monthlyPropertyRatesZar;
-    const annualRatesZar = monthlyRatesZar * 12;
-
+    const category = categoryOverride ?? classifyAppealZoning(zoningCode);
     const defaultValuationDate = rollCycle === 'GV2022' ? '2022-07-01' : '2025-07-01';
     const defaultEffectiveDate = rollCycle === 'GV2022' ? '2023-07-01' : '2026-07-01';
 
-    // Uniform-rate model: statutory band factor from coctFY2025() applied to taxable value (no rebate, no banding)
-    const uniformRateFactor = isCommercial ? ratesMatrix.band.commercialRateFactor : ratesMatrix.band.residentialRateFactor;
-    const uniformMonthlyRatesZar = Math.round((taxableValueZar * uniformRateFactor) / 12);
-    const uniformAnnualRatesZar = uniformMonthlyRatesZar * 12;
+    if (category === 'agricultural') {
+      // Preserve fail-closed agricultural tariff guard in SpatialComputationService.computeCoctRates
+      let verificationNotice = AGRICULTURAL_TARIFF_PENDING_NOTICE;
+      try {
+        computeCoctRates({
+          marketValueZar,
+          category: 'agricultural' as CoctRatesCategory,
+          includeFixedUtilities: false,
+        });
+      } catch (err: unknown) {
+        if (err instanceof Error && err.message) {
+          verificationNotice = AGRICULTURAL_TARIFF_PENDING_NOTICE;
+        }
+      }
+
+      return {
+        rollCycle,
+        valuationDate: valuationDateOverride || defaultValuationDate,
+        effectiveDate: effectiveDateOverride || defaultEffectiveDate,
+        marketValueZar,
+        extentM2,
+        ratingCategory: 'Agricultural (Tariff Pending Verification)',
+        zoningCode,
+        isCommercial: false,
+        isAgricultural: true,
+        tariffPendingVerification: true,
+        tariffVerificationNotice: verificationNotice,
+        rateFactor: 0,
+        exemptValueZar: 0,
+        taxableValueZar: marketValueZar,
+        monthlyRatesZar: 0,
+        annualRatesZar: 0,
+        valuationSource: `City of Cape Town ${rollCycle} Certified Roll`,
+        sapoaLitigationNotice: SAPOA_LITIGATION_DISCLAIMER,
+      };
+    }
+
+    const rates = computeCoctRates({
+      marketValueZar,
+      category,
+      includeFixedUtilities: false,
+    });
+    const isCommercial = category === 'commercial' || category === 'industrial';
+    const ratingCategory =
+      category === 'industrial'
+        ? 'Industrial'
+        : category === 'commercial'
+          ? 'Business and Commercial'
+          : 'Residential';
 
     return {
       rollCycle,
@@ -109,18 +191,21 @@ export class ValuationAppealService {
       effectiveDate: effectiveDateOverride || defaultEffectiveDate,
       marketValueZar,
       extentM2,
-      ratingCategory: isCommercial ? 'Business and Commercial' : 'Residential',
+      ratingCategory,
       zoningCode,
       isCommercial,
-      rateFactor,
-      exemptValueZar,
-      taxableValueZar,
-      monthlyRatesZar,
-      annualRatesZar,
+      isAgricultural: false,
+      tariffPendingVerification: false,
+      rebateCapExceeded: rates.rebateCapExceeded,
+      rateFactor: rates.rateFactor,
+      exemptValueZar: rates.exemptValueZar,
+      taxableValueZar: rates.rateableValueZar,
+      monthlyRatesZar: rates.monthlyRatesZar,
+      annualRatesZar: rates.annualRatesZar,
       valuationSource: `City of Cape Town ${rollCycle} Certified Roll`,
-      uniformRateFactor,
-      uniformMonthlyRatesZar,
-      uniformAnnualRatesZar,
+      uniformRateFactor: rates.rateFactor,
+      uniformMonthlyRatesZar: rates.monthlyRatesZar,
+      uniformAnnualRatesZar: rates.annualRatesZar,
       sapoaLitigationNotice: SAPOA_LITIGATION_DISCLAIMER,
     };
   }
@@ -223,9 +308,10 @@ export class ValuationAppealService {
     }
 
     // Check category mismatch
-    const isZoningCommercial = /^(GB|MU|GI|B|C)/i.test(zoning);
+    const zoningCategory = classifyAppealZoning(zoning);
+    const isZoningCommercial = zoningCategory === 'commercial' || zoningCategory === 'industrial';
     const isRollCommercial = currentRoll.isCommercial;
-    const hasCategoryMismatch = isZoningCommercial !== isRollCommercial;
+    const hasCategoryMismatch = !currentRoll.isAgricultural && isZoningCommercial !== isRollCommercial;
     if (hasCategoryMismatch) {
       anomalyType = 'zoning_category_mismatch';
       anomalySeverity = 'CRITICAL';
@@ -242,8 +328,12 @@ export class ValuationAppealService {
     const fairMarketEstimateZar = proposedValuationOverride || Math.round(previousRoll.marketValueZar * (1 + (suburbMedianPercentageChange / 100)));
     const proposedRoll = this.computeValuationRollRecord('GV2025', fairMarketEstimateZar, extentM2, zoning);
 
-    const potentialMonthlySavingsZar = Math.max(0, currentRoll.monthlyRatesZar - proposedRoll.monthlyRatesZar);
-    const potentialAnnualSavingsZar = potentialMonthlySavingsZar * 12;
+    const potentialMonthlySavingsZar = currentRoll.tariffPendingVerification
+      ? 0
+      : Math.max(0, currentRoll.monthlyRatesZar - proposedRoll.monthlyRatesZar);
+    const potentialAnnualSavingsZar = currentRoll.tariffPendingVerification
+      ? 0
+      : Math.max(0, currentRoll.annualRatesZar - proposedRoll.annualRatesZar);
     const potentialFiveYearCycleSavingsZar = potentialAnnualSavingsZar * 5;
 
     // Build statutory grounds under MPRA Section 49
@@ -261,9 +351,9 @@ export class ValuationAppealService {
         code: 'INCORRECT_CATEGORY',
         label: 'Rating Category Misclassification (Section 49(1)(b))',
         statutoryReference: 'MPRA Act 6 of 2004 Section 49(1)(b)',
-        description: hasCategoryMismatch 
-          ? `Property is rated under '${currentRoll.ratingCategory}' with tariff factor ${currentRoll.rateFactor}, whereas approved land use and zoning is '${zoning}', which warrants residential category factor ${COCT_FY2025_STANDARD_FACTORS.residential}.`
-          : `Verify that the rating category correctly reflects permitted primary use under the City of Cape Town Municipal Planning By-Law without inappropriate commercial tariff surcharge.`,
+        description: hasCategoryMismatch
+          ? `Property is rated under '${currentRoll.ratingCategory}' with FY2026/27 post-SAPOA tariff factor ${currentRoll.rateFactor.toFixed(6)}, whereas approved land use and zoning is '${zoning}', which warrants the residential FY2026/27 factor ${COCT_POST_SAPOA_2026_27_FACTORS.residential.toFixed(6)} (with R ${COCT_POST_SAPOA_2026_27_FACTORS.residentialExemptionZar.toLocaleString()} exemption up to R ${COCT_POST_SAPOA_2026_27_FACTORS.residentialExemptionCapZar.toLocaleString()}).`
+          : `Verify that the rating category correctly reflects permitted primary use under the City of Cape Town Municipal Planning By-Law without an incorrect commercial FY2026/27 tariff surcharge (${COCT_POST_SAPOA_2026_27_FACTORS.commercial.toFixed(6)} vs ${COCT_POST_SAPOA_2026_27_FACTORS.residential.toFixed(6)} residential).`,
         strength: hasCategoryMismatch ? 'STRONG' : 'EVIDENTIARY',
         recommendedEvidence: 'Approved zoning certificate and primary municipal utility account showing residential usage.',
         selected: hasCategoryMismatch
@@ -345,10 +435,12 @@ export class ValuationAppealService {
       }
     ];
 
-    const uniformModelMonthlyZar =
-      currentRoll.uniformMonthlyRatesZar ??
-      Math.round((currentRoll.taxableValueZar * currentRoll.rateFactor) / 12);
-    const uniformModelAnnualZar = uniformModelMonthlyZar * 12;
+    const uniformModelMonthlyZar = currentRoll.tariffPendingVerification
+      ? 0
+      : currentRoll.uniformMonthlyRatesZar ?? currentRoll.monthlyRatesZar;
+    const uniformModelAnnualZar = currentRoll.tariffPendingVerification
+      ? 0
+      : currentRoll.uniformAnnualRatesZar ?? currentRoll.annualRatesZar;
     const dualModelComparison = {
       bandedModelMonthlyZar: currentRoll.monthlyRatesZar,
       bandedModelAnnualZar: currentRoll.annualRatesZar,
@@ -393,13 +485,17 @@ export class ValuationAppealService {
   }
 
   /**
-   * Assembles and validates an MPRA Section 49 Form A (Residential) or Form B (Commercial) payload.
-   * Routes residential zonings to FORM_A_RESIDENTIAL and commercial to FORM_B_COMMERCIAL per AC-010-03.
+   * Assembles and validates an MPRA Section 49 Form A (Residential), Form B (Commercial),
+   * or Form C (Agricultural / Sectional Title) payload.
+   * Defaults residential to FORM_A_RESIDENTIAL, commercial/industrial to FORM_B_COMMERCIAL,
+   * and agricultural to FORM_C_AGRICULTURAL_SECTIONAL.
    */
   public static assembleMpraObjectionPayload(
     analysis: ValuationAnomalyAnalysis,
     objector: import('@/types/valuationAppeal').ObjectorDetails,
     options?: {
+      formType?: MpraObjectionFormType;
+      formCSubtype?: FormCPropertySubtype;
       motivationNarrative?: string;
       proposedValuationOverrideZar?: number;
       selectedGroundCodes?: string[];
@@ -417,17 +513,47 @@ export class ValuationAppealService {
       throw new Error('Objector phone and email are required');
     }
 
-    const isCommercial = analysis.currentRoll.isCommercial;
-    const formType: import('@/types/valuationAppeal').MpraObjectionFormType = isCommercial
-      ? 'FORM_B_COMMERCIAL'
-      : 'FORM_A_RESIDENTIAL';
+    const defaultFormType: MpraObjectionFormType = analysis.currentRoll.isAgricultural
+      ? 'FORM_C_AGRICULTURAL_SECTIONAL'
+      : analysis.currentRoll.isCommercial
+        ? 'FORM_B_COMMERCIAL'
+        : 'FORM_A_RESIDENTIAL';
+    const formType: MpraObjectionFormType = options?.formType ?? defaultFormType;
+    const formCSubtype: FormCPropertySubtype | undefined =
+      formType === 'FORM_C_AGRICULTURAL_SECTIONAL'
+        ? options?.formCSubtype ??
+          (analysis.currentRoll.isAgricultural
+            ? 'AGRICULTURAL'
+            : analysis.currentRoll.isCommercial
+              ? 'SECTIONAL_TITLE_COMMERCIAL'
+              : 'SECTIONAL_TITLE_RESIDENTIAL')
+        : undefined;
+
+    const effectiveCategory = resolveEffectiveAppealCategory(
+      formType,
+      formCSubtype,
+      analysis.zoningActual
+    );
+    const isAgricultural = effectiveCategory === 'agricultural';
 
     const proposedValuationZar = options?.proposedValuationOverrideZar ?? analysis.fairMarketEstimateZar;
+    const currentRollForForm = this.computeValuationRollRecord(
+      'GV2025',
+      analysis.currentRoll.marketValueZar,
+      analysis.cadastralExtentM2,
+      analysis.zoningActual,
+      undefined,
+      undefined,
+      effectiveCategory
+    );
     const proposedRoll = this.computeValuationRollRecord(
       'GV2025',
       proposedValuationZar,
       analysis.cadastralExtentM2,
-      analysis.zoningActual
+      analysis.zoningActual,
+      undefined,
+      undefined,
+      effectiveCategory
     );
 
     const selectedGrounds = options?.selectedGroundCodes ??
@@ -442,6 +568,8 @@ export class ValuationAppealService {
 
     return {
       formType,
+      ...(formCSubtype ? { formCSubtype } : {}),
+      ...(isAgricultural ? { isAgricultural: true } : {}),
       erfNumber: analysis.erfNumber,
       suburb: analysis.suburb,
       allotmentArea: analysis.suburb,
@@ -449,8 +577,8 @@ export class ValuationAppealService {
       objector,
       rollValuationZar: analysis.currentRoll.marketValueZar,
       proposedValuationZar,
-      currentRatesMonthlyZar: analysis.currentRoll.monthlyRatesZar,
-      proposedRatesMonthlyZar: proposedRoll.monthlyRatesZar,
+      currentRatesMonthlyZar: isAgricultural ? null : currentRollForForm.monthlyRatesZar,
+      proposedRatesMonthlyZar: isAgricultural ? null : proposedRoll.monthlyRatesZar,
       selectedGrounds,
       motivationNarrative,
       selectedComparables,

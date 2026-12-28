@@ -27,13 +27,14 @@
  *   - ValuationAppealStudioDrawer component
  *   - Anomaly Radar tab (dual-roll cards, severity gauge, 5-year savings)
  *   - Grounds & Evidence tab (Section 49 checkboxes, interactive value slider, comps table)
- *   - Generate & Sign tab (objector details, Form A/B selector, PDF synthesis)
+ *   - Generate & Sign tab (objector details, Form A/B/C selector, GV2025 checklist, PDF synthesis)
  *
  * DEPENDENCIES:
  *   - React, motion/react (AnimatePresence, motion)
  *   - lucide-react icons
  *   - @/components/ui/Button, @/components/ui/Badge
  *   - @/components/ui/useToast (useToast)
+ *   - @/components/valuation/Gv2025FilingChecklistCard
  *   - @/services/valuationAppealService (ValuationAppealService)
  *   - @/types/valuationAppeal (domain types)
  *
@@ -41,9 +42,12 @@
  *   Input:
  *     selectedParcel, coordinates [lng, lat] EPSG:4326, tenantId
  *   Output:
- *     Interactive rates analysis, server-rendered MPRA Objection PDF
+ *     Interactive FY2026/27 rates analysis, server-rendered MPRA Objection PDF
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Migrated to canonical FY2026/27 post-SAPOA rates engine, added Form C
+ *     (Agricultural / Sectional Title) with fail-closed agricultural tariff gating, and
+ *     added the GV2025 City of Cape Town filing checklist card.
  *   - 2026-09-04: Created for Track B Statutory Valuation Anomaly & Appeal Engine wave.
  *   - Strictly utilizes surface-* and primary-* design tokens from index.css.
  *   - Adheres to zero raw alerts policy via useToast.
@@ -54,7 +58,7 @@
  *
  * AI AGENT NOTES:
  *   - Coordinates must adhere to EPSG:4326 standard [longitude, latitude].
- *   - CoCT rate calculations conform to AGENTS.md §5.
+ *   - All CoCT FY2026/27 rates delegate to computeCoctRates() via ValuationAppealService.
  * ============================================================
  */
 
@@ -77,12 +81,17 @@ import { IconButton } from '@/components/ui/IconButton';
 import { useToast } from '@/components/ui/useToast';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/Tabs';
 import { ObjectorParticularsFieldset } from '@/components/valuation/ObjectorParticularsFieldset';
+import { Gv2025FilingChecklistCard } from '@/components/valuation/Gv2025FilingChecklistCard';
 import { useObjectorParticularsForm } from '@/components/valuation/useObjectorParticularsForm';
-import { ValuationAppealService } from '@/services/valuationAppealService';
-import { SpatialComputationService } from '@/services/SpatialComputationService';
+import {
+  AGRICULTURAL_TARIFF_PENDING_NOTICE,
+  ValuationAppealService,
+  resolveEffectiveAppealCategory,
+} from '@/services/valuationAppealService';
 import type {
   ValuationAnomalyAnalysis,
   MpraObjectionFormType,
+  FormCPropertySubtype,
   MpraObjectionPacketResponse,
   ComparableAppealEvidence
 } from '@/types/valuationAppeal';
@@ -116,6 +125,7 @@ export const ValuationAppealStudioDrawer: React.FC<ValuationAppealStudioDrawerPr
 
   const [activeTab, setActiveTab] = useState<'radar' | 'grounds' | 'packet'>('radar');
   const [formType, setFormType] = useState<MpraObjectionFormType>('FORM_A_RESIDENTIAL');
+  const [formCSubtype, setFormCSubtype] = useState<FormCPropertySubtype>('SECTIONAL_TITLE_RESIDENTIAL');
   const [proposedValueInput, setProposedValueInput] = useState<number | null>(null);
   const [selectedGrounds, setSelectedGrounds] = useState<string[]>(['OVERSTATED_MARKET_VALUE']);
   const [motivationText, setMotivationText] = useState<string>('');
@@ -168,14 +178,78 @@ export const ValuationAppealStudioDrawer: React.FC<ValuationAppealStudioDrawerPr
       setMotivationText(
         `Formal Objection under Section 49 of the Local Government: Municipal Property Rates Act (Act 6 of 2004). The GV2025 certified valuation of R ${currentAnalysis.currentRoll.marketValueZar.toLocaleString()} represents an unjustified spike of +${currentAnalysis.percentageChange}% over the previous roll cycle, exceeding the suburb median growth of +${currentAnalysis.suburbMedianPercentageChange}%. Verified comparable sales within the catchment demonstrate that fair arm's length market value as of 1 July 2025 does not exceed R ${(currentProposedValue || currentAnalysis.fairMarketEstimateZar).toLocaleString()}.`
       );
-      // Auto-set commercial form if zoning is commercial
-      if (currentAnalysis.currentRoll.isCommercial) {
+      // Auto-set statutory form category based on parcel zoning
+      if (currentAnalysis.currentRoll.isAgricultural) {
+        setFormType('FORM_C_AGRICULTURAL_SECTIONAL');
+        setFormCSubtype('AGRICULTURAL');
+      } else if (currentAnalysis.currentRoll.isCommercial) {
         setFormType('FORM_B_COMMERCIAL');
       } else {
         setFormType('FORM_A_RESIDENTIAL');
       }
     }
   }, [selectedParcel]);
+
+  const effectiveCategory = useMemo(
+    () =>
+      resolveEffectiveAppealCategory(
+        formType,
+        formType === 'FORM_C_AGRICULTURAL_SECTIONAL' ? formCSubtype : undefined,
+        selectedParcel?.zoningCode
+      ),
+    [formType, formCSubtype, selectedParcel?.zoningCode]
+  );
+
+  const isAgriculturalTariffPending = effectiveCategory === 'agricultural';
+
+  const activeCurrentRoll = useMemo(() => {
+    if (!analysis) return null;
+    return ValuationAppealService.computeValuationRollRecord(
+      'GV2025',
+      analysis.currentRoll.marketValueZar,
+      analysis.currentRoll.extentM2,
+      analysis.currentRoll.zoningCode,
+      undefined,
+      undefined,
+      effectiveCategory
+    );
+  }, [analysis, effectiveCategory]);
+
+  const activePreviousRoll = useMemo(() => {
+    if (!analysis) return null;
+    return ValuationAppealService.computeValuationRollRecord(
+      'GV2022',
+      analysis.previousRoll.marketValueZar,
+      analysis.previousRoll.extentM2,
+      analysis.previousRoll.zoningCode,
+      undefined,
+      undefined,
+      effectiveCategory
+    );
+  }, [analysis, effectiveCategory]);
+
+  const activeProposedRoll = useMemo(() => {
+    if (!analysis) return null;
+    return ValuationAppealService.computeValuationRollRecord(
+      'GV2025',
+      proposedValueInput || analysis.fairMarketEstimateZar,
+      analysis.currentRoll.extentM2,
+      analysis.currentRoll.zoningCode,
+      undefined,
+      undefined,
+      effectiveCategory
+    );
+  }, [analysis, proposedValueInput, effectiveCategory]);
+
+  const monthlySavingsZar =
+    activeCurrentRoll && activeProposedRoll && !isAgriculturalTariffPending
+      ? Math.max(0, activeCurrentRoll.monthlyRatesZar - activeProposedRoll.monthlyRatesZar)
+      : 0;
+  const annualSavingsZar =
+    activeCurrentRoll && activeProposedRoll && !isAgriculturalTariffPending
+      ? Math.max(0, activeCurrentRoll.annualRatesZar - activeProposedRoll.annualRatesZar)
+      : 0;
+  const fiveYearSavingsZar = annualSavingsZar * 5;
 
   const toggleGround = (code: string) => {
     setSelectedGrounds(prev =>
@@ -210,6 +284,8 @@ export const ValuationAppealStudioDrawer: React.FC<ValuationAppealStudioDrawerPr
 
       const payload = {
         formType,
+        ...(formType === 'FORM_C_AGRICULTURAL_SECTIONAL' ? { formCSubtype } : {}),
+        ...(isAgriculturalTariffPending ? { isAgricultural: true } : {}),
         erfNumber: analysis.erfNumber,
         suburb: analysis.suburb,
         allotmentArea: selectedParcel.allotmentArea || analysis.suburb,
@@ -217,11 +293,14 @@ export const ValuationAppealStudioDrawer: React.FC<ValuationAppealStudioDrawerPr
         objector: objectorForm.sanitized,
         rollValuationZar: analysis.currentRoll.marketValueZar,
         proposedValuationZar: proposedValueInput || analysis.fairMarketEstimateZar,
-        currentRatesMonthlyZar: analysis.currentRoll.monthlyRatesZar,
-        proposedRatesMonthlyZar: SpatialComputationService.coctMonthlyRates(
-          proposedValueInput || analysis.fairMarketEstimateZar,
-          analysis.currentRoll.isCommercial
-        ),
+        currentRatesMonthlyZar:
+          isAgriculturalTariffPending || !activeCurrentRoll
+            ? null
+            : activeCurrentRoll.monthlyRatesZar,
+        proposedRatesMonthlyZar:
+          isAgriculturalTariffPending || !activeProposedRoll
+            ? null
+            : activeProposedRoll.monthlyRatesZar,
         selectedGrounds,
         motivationNarrative: motivationText,
         selectedComparables: activeComps,
@@ -234,7 +313,10 @@ export const ValuationAppealStudioDrawer: React.FC<ValuationAppealStudioDrawerPr
 
       toast({
         title: 'MPRA Objection Packet Assembled',
-        description: `Ref: ${result.objectionNumber} · Projected 5-yr savings: R ${result.summary.projectedFiveYearSavingsZar.toLocaleString()}`,
+        description:
+          result.summary.projectedFiveYearSavingsZar !== null
+            ? `Ref: ${result.objectionNumber} · Projected 5-yr savings: R ${result.summary.projectedFiveYearSavingsZar.toLocaleString()}`
+            : `Ref: ${result.objectionNumber} · Form C ready (agricultural tariff pending verification)`,
         variant: 'default'
       });
     } catch (err: any) {
@@ -355,7 +437,9 @@ export const ValuationAppealStudioDrawer: React.FC<ValuationAppealStudioDrawerPr
                         R {analysis.previousRoll.marketValueZar.toLocaleString()}
                       </div>
                       <div className="text-[10px] text-surface-500 mt-0.5">
-                        Rates: R {analysis.previousRoll.monthlyRatesZar.toLocaleString()}/mo
+                        {isAgriculturalTariffPending || !activePreviousRoll
+                          ? 'Rates: Pending agricultural verification'
+                          : `Rates: R ${activePreviousRoll.monthlyRatesZar.toLocaleString()}/mo`}
                       </div>
                     </div>
 
@@ -370,7 +454,9 @@ export const ValuationAppealStudioDrawer: React.FC<ValuationAppealStudioDrawerPr
                         R {analysis.currentRoll.marketValueZar.toLocaleString()}
                       </div>
                       <div className="text-[10px] text-state-error/80 dark:text-state-error mt-0.5">
-                        Rates: R {analysis.currentRoll.monthlyRatesZar.toLocaleString()}/mo
+                        {isAgriculturalTariffPending || !activeCurrentRoll
+                          ? 'Rates: Pending agricultural verification'
+                          : `Rates: R ${activeCurrentRoll.monthlyRatesZar.toLocaleString()}/mo`}
                       </div>
                     </div>
                   </div>
@@ -411,36 +497,51 @@ export const ValuationAppealStudioDrawer: React.FC<ValuationAppealStudioDrawerPr
                   </div>
 
                   {/* Cumulative Financial Savings Hero Card */}
-                  <div className="p-4 rounded-xl border border-state-success-border bg-state-success-bg">
-                    <div className="text-[10px] uppercase font-bold text-state-success tracking-wider flex items-center justify-between">
-                      <span>Potential Statutory Rates Relief</span>
-                      <span className="text-caption px-2 py-0.5 rounded-full bg-state-success-bg text-state-success font-bold">
-                        Viability: {analysis.appealViability}
-                      </span>
+                  {isAgriculturalTariffPending ? (
+                    <div
+                      role="status"
+                      className="p-4 rounded-xl border border-state-warning-border bg-state-warning-bg text-xs space-y-1.5"
+                    >
+                      <div className="flex items-center gap-1.5 font-semibold text-state-warning">
+                        <AlertTriangle className="w-4 h-4 shrink-0" aria-hidden="true" />
+                        <span>Agricultural Tariff Pending Verification (FY2026/27)</span>
+                      </div>
+                      <p className="text-[11px] text-fg-secondary leading-relaxed">
+                        {AGRICULTURAL_TARIFF_PENDING_NOTICE}
+                      </p>
                     </div>
-
-                    <div className="text-2xl font-bold text-state-success mt-1">
-                      R {analysis.potentialFiveYearCycleSavingsZar.toLocaleString()} ZAR
-                    </div>
-                    <div className="text-xs text-state-success font-medium mt-0.5">
-                      Cumulative 5-Year General Valuation Cycle Savings
-                    </div>
-
-                    <div className="grid grid-cols-2 gap-2 mt-3 pt-3 border-t border-state-success/60 dark:border-state-success-border text-xs">
-                      <div>
-                        <span className="text-surface-500 text-[10px] block">Monthly Rates Relief</span>
-                        <span className="font-semibold text-fg-primary">
-                          R {analysis.potentialMonthlySavingsZar.toLocaleString()} / mo
+                  ) : (
+                    <div className="p-4 rounded-xl border border-state-success-border bg-state-success-bg">
+                      <div className="text-[10px] uppercase font-bold text-state-success tracking-wider flex items-center justify-between">
+                        <span>Potential FY2026/27 Post-SAPOA Rates Relief</span>
+                        <span className="text-caption px-2 py-0.5 rounded-full bg-state-success-bg text-state-success font-bold">
+                          Viability: {analysis.appealViability}
                         </span>
                       </div>
-                      <div>
-                        <span className="text-surface-500 text-[10px] block">Annual Rates Relief</span>
-                        <span className="font-semibold text-fg-primary">
-                          R {analysis.potentialAnnualSavingsZar.toLocaleString()} / yr
-                        </span>
+
+                      <div className="text-2xl font-bold text-state-success mt-1">
+                        R {fiveYearSavingsZar.toLocaleString()} ZAR
+                      </div>
+                      <div className="text-xs text-state-success font-medium mt-0.5">
+                        Cumulative 5-Year General Valuation Cycle Savings
+                      </div>
+
+                      <div className="grid grid-cols-2 gap-2 mt-3 pt-3 border-t border-state-success/60 dark:border-state-success-border text-xs">
+                        <div>
+                          <span className="text-surface-500 text-[10px] block">Monthly Rates Relief</span>
+                          <span className="font-semibold text-fg-primary">
+                            R {monthlySavingsZar.toLocaleString()} / mo
+                          </span>
+                        </div>
+                        <div>
+                          <span className="text-surface-500 text-[10px] block">Annual Rates Relief</span>
+                          <span className="font-semibold text-fg-primary">
+                            R {annualSavingsZar.toLocaleString()} / yr
+                          </span>
+                        </div>
                       </div>
                     </div>
-                  </div>
+                  )}
 
                   {/* Summary Cadastral Facts */}
                   <div className="p-3 rounded-lg border border-border-default bg-muted/40 text-xs space-y-1.5">
@@ -453,12 +554,20 @@ export const ValuationAppealStudioDrawer: React.FC<ValuationAppealStudioDrawerPr
                       <span>{analysis.cadastralExtentM2.toLocaleString()} m²</span>
                     </div>
                     <div className="flex justify-between">
-                      <span className="text-surface-500">CoCT Rate Factor</span>
-                      <span className="font-mono">{analysis.currentRoll.rateFactor} ({analysis.currentRoll.ratingCategory})</span>
+                      <span className="text-surface-500">CoCT FY2026/27 Rate Factor</span>
+                      <span className="font-mono">
+                        {isAgriculturalTariffPending || !activeCurrentRoll
+                          ? 'Pending Verification (Agricultural)'
+                          : `${activeCurrentRoll.rateFactor.toFixed(6)} (${activeCurrentRoll.ratingCategory})`}
+                      </span>
                     </div>
                     <div className="flex justify-between">
-                      <span className="text-surface-500">Statutory Rebate</span>
-                      <span>R {analysis.currentRoll.exemptValueZar.toLocaleString()}</span>
+                      <span className="text-surface-500">Statutory Exemption</span>
+                      <span>
+                        {isAgriculturalTariffPending || !activeCurrentRoll
+                          ? 'Pending Verification'
+                          : `R ${activeCurrentRoll.exemptValueZar.toLocaleString()}`}
+                      </span>
                     </div>
                   </div>
 
@@ -618,34 +727,101 @@ export const ValuationAppealStudioDrawer: React.FC<ValuationAppealStudioDrawerPr
               <TabsContent value="packet" className="mt-0">
                 <div className="space-y-4">
                   {/* Form Type Selector */}
-                  <div className="p-3 rounded-lg border border-border-default bg-muted/40">
-                    <span className="text-[10px] uppercase font-bold text-surface-400 tracking-wider block mb-2">
+                  <div className="p-3 rounded-lg border border-border-default bg-muted/40 space-y-2.5">
+                    <span className="text-[10px] uppercase font-bold text-surface-400 tracking-wider block">
                       Statutory Form Category (MPRA Section 49 / 50)
                     </span>
-                    <div className="grid grid-cols-2 gap-2">
+                    <div className="grid grid-cols-3 gap-1.5">
                       <button
                         type="button"
                         onClick={() => setFormType('FORM_A_RESIDENTIAL')}
-                        className={`py-2 px-3 rounded-md text-xs font-semibold border transition-colors ${
+                        className={`py-2 px-2 rounded-md text-xs font-semibold border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring ${
                           formType === 'FORM_A_RESIDENTIAL'
-                            ? 'border-primary-500 bg-primary-500 text-white'
+                            ? 'border-primary-500 bg-primary-500 text-surface-50'
                             : 'border-border-default bg-elevated text-fg-secondary'
                         }`}
                       >
-                        Form A: Residential
+                        Form A: Res
                       </button>
                       <button
                         type="button"
                         onClick={() => setFormType('FORM_B_COMMERCIAL')}
-                        className={`py-2 px-3 rounded-md text-xs font-semibold border transition-colors ${
+                        className={`py-2 px-2 rounded-md text-xs font-semibold border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring ${
                           formType === 'FORM_B_COMMERCIAL'
-                            ? 'border-primary-500 bg-primary-500 text-white'
+                            ? 'border-primary-500 bg-primary-500 text-surface-50'
                             : 'border-border-default bg-elevated text-fg-secondary'
                         }`}
                       >
-                        Form B: Commercial
+                        Form B: Comm
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setFormType('FORM_C_AGRICULTURAL_SECTIONAL')}
+                        className={`py-2 px-2 rounded-md text-xs font-semibold border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring ${
+                          formType === 'FORM_C_AGRICULTURAL_SECTIONAL'
+                            ? 'border-primary-500 bg-primary-500 text-surface-50'
+                            : 'border-border-default bg-elevated text-fg-secondary'
+                        }`}
+                      >
+                        Form C: Agri / Sect
                       </button>
                     </div>
+
+                    {formType === 'FORM_C_AGRICULTURAL_SECTIONAL' && (
+                      <div className="pt-2 border-t border-border-default space-y-1.5">
+                        <span className="text-[10px] font-semibold text-fg-secondary block">
+                          Form C Property Sub-Category
+                        </span>
+                        <div className="grid grid-cols-3 gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => setFormCSubtype('SECTIONAL_TITLE_RESIDENTIAL')}
+                            className={`py-1.5 px-2 rounded text-[11px] font-medium border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring ${
+                              formCSubtype === 'SECTIONAL_TITLE_RESIDENTIAL'
+                                ? 'border-primary-500 bg-primary-500/10 text-primary-700 dark:text-primary-300 font-semibold'
+                                : 'border-border-default bg-elevated text-fg-secondary'
+                            }`}
+                          >
+                            Sectional (Res)
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setFormCSubtype('SECTIONAL_TITLE_COMMERCIAL')}
+                            className={`py-1.5 px-2 rounded text-[11px] font-medium border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring ${
+                              formCSubtype === 'SECTIONAL_TITLE_COMMERCIAL'
+                                ? 'border-primary-500 bg-primary-500/10 text-primary-700 dark:text-primary-300 font-semibold'
+                                : 'border-border-default bg-elevated text-fg-secondary'
+                            }`}
+                          >
+                            Sectional (Comm)
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setFormCSubtype('AGRICULTURAL')}
+                            className={`py-1.5 px-2 rounded text-[11px] font-medium border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring ${
+                              formCSubtype === 'AGRICULTURAL'
+                                ? 'border-state-warning bg-state-warning/10 text-state-warning font-semibold'
+                                : 'border-border-default bg-elevated text-fg-secondary'
+                            }`}
+                          >
+                            Agricultural
+                          </button>
+                        </div>
+                      </div>
+                    )}
+
+                    {isAgriculturalTariffPending && (
+                      <div
+                        role="status"
+                        className="rounded-lg border border-state-warning-border bg-state-warning-bg p-2.5 text-[11px] text-fg-secondary space-y-1"
+                      >
+                        <div className="flex items-center gap-1.5 font-semibold text-state-warning">
+                          <AlertTriangle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                          <span>Agricultural Tariff Pending Verification</span>
+                        </div>
+                        <p>{AGRICULTURAL_TARIFF_PENDING_NOTICE}</p>
+                      </div>
+                    )}
                   </div>
 
                   {/* Objector Particulars Form */}
@@ -663,13 +839,20 @@ export const ValuationAppealStudioDrawer: React.FC<ValuationAppealStudioDrawerPr
                     </div>
                     <div className="flex justify-between font-semibold">
                       <span>Projected 5-Yr Tax Relief:</span>
-                      <span className="text-state-success">R {analysis.potentialFiveYearCycleSavingsZar.toLocaleString()}</span>
+                      <span className={isAgriculturalTariffPending ? 'text-state-warning' : 'text-state-success'}>
+                        {isAgriculturalTariffPending
+                          ? 'Pending Verification'
+                          : `R ${fiveYearSavingsZar.toLocaleString()}`}
+                      </span>
                     </div>
                     <div className="flex justify-between text-surface-500 text-[11px]">
                       <span>Evidence Attached:</span>
                       <span>{comparables.filter(c => c.selected).length} Comparable Sales · {selectedGrounds.length} Grounds</span>
                     </div>
                   </div>
+
+                  {/* GV2025 City of Cape Town Filing Checklist */}
+                  <Gv2025FilingChecklistCard density="compact" />
 
                   {!objectorForm.isValid && (
                     <p className="text-[11px] text-fg-secondary">

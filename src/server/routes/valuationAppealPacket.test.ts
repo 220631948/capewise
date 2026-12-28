@@ -10,7 +10,7 @@
  *
  * RESPONSIBILITIES:
  *   - Assert a default fixture returns success with a %PDF payload
- *   - Assert summary fields come from coctFY2025(), not hardcoded rates
+ *   - Assert summary fields come from computeCoctRates() (FY2026/27 post-SAPOA), not hardcoded rates
  *   - Assert [0, 0] is rejected with 400 NULL_ISLAND
  *   - Assert the promoted sanitizeAgentText keeps its byte semantics
  *
@@ -40,12 +40,37 @@
 
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
+import { inflateSync } from 'node:zlib';
 import express from 'express';
 import type { Server } from 'node:http';
 import { createValuationAppealPacketHandler } from './valuationAppealPacket.ts';
 import { sanitizeAgentText } from '../text/sanitizeAgentText.ts';
-import { coctFY2025 } from '../../services/SpatialComputationService.ts';
+import { computeCoctRates } from '../../services/SpatialComputationService.ts';
 import { computeCanonicalPayloadDigest } from '../../services/reports/ReportSealEngine.ts';
+
+function extractPdfText(pdfBase64: string): string {
+  const buf = Buffer.from(pdfBase64, 'base64');
+  const latin1 = buf.toString('latin1');
+  let rawText = latin1;
+  const streamRegex = /stream\r?\n([\s\S]*?)\r?\nendstream/g;
+  let match: RegExpExecArray | null;
+  while ((match = streamRegex.exec(latin1)) !== null) {
+    try {
+      const rawStream = Buffer.from(match[1], 'latin1');
+      rawText += '\n' + inflateSync(rawStream).toString('latin1');
+    } catch {
+      // Non-FlateDecode stream; skip
+    }
+  }
+  const decodedHex: string[] = [];
+  const hexLiteralRegex = /<([0-9A-Fa-f]{4,})>/g;
+  while ((match = hexLiteralRegex.exec(rawText)) !== null) {
+    if (match[1].length % 2 === 0) {
+      decodedHex.push(Buffer.from(match[1], 'hex').toString('latin1'));
+    }
+  }
+  return rawText + '\n' + decodedHex.join('\n');
+}
 
 const realFetch = globalThis.fetch;
 let server: Server | undefined;
@@ -138,17 +163,121 @@ test('generate-packet returns a valid PDF and unchanged success shape', async ()
   assert.ok(pdf.length > 2000, 'PDF must not be empty');
 });
 
-test('generate-packet delegates statutory rates to coctFY2025', async () => {
-  const current = coctFY2025(4850000, 'Single Residential 1');
-  const proposed = coctFY2025(3950000, 'Single Residential 1');
-  const expectedSavings = Math.max(0, current.monthlyPropertyRatesZar - proposed.monthlyPropertyRatesZar);
-  const res = await post({ erfNumber: '1042', rollValuationZar: 4850000, proposedValuationZar: 3950000 });
+test('generate-packet delegates statutory rates to FY2026/27 computeCoctRates (residential <= R8M, > R8M, commercial)', async () => {
+  // Residential <= R8,000,000 (0.007010 factor + R620,000 exemption)
+  const currentRes = computeCoctRates({ marketValueZar: 4_850_000, category: 'residential' });
+  const proposedRes = computeCoctRates({ marketValueZar: 3_950_000, category: 'residential' });
+  const expectedMonthlySavings = Math.max(0, currentRes.monthlyRatesZar - proposedRes.monthlyRatesZar);
+  const expectedAnnualSavings = Math.max(0, currentRes.annualRatesZar - proposedRes.annualRatesZar);
+
+  const res = await post({ erfNumber: '1042', rollValuationZar: 4_850_000, proposedValuationZar: 3_950_000 });
   assert.equal(res.status, 200);
   const json: any = await res.json();
-  assert.equal(json.summary.currentRollValuationZar, 4850000);
-  assert.equal(json.summary.projectedMonthlySavingsZar, expectedSavings);
-  assert.equal(json.summary.projectedAnnualSavingsZar, expectedSavings * 12);
-  assert.equal(json.summary.projectedFiveYearSavingsZar, expectedSavings * 60);
+  assert.equal(json.tariffVerificationStatus, 'VERIFIED_FY2026_27');
+  assert.equal(json.summary.currentRollValuationZar, 4_850_000);
+  assert.equal(json.summary.currentMonthlyRatesZar, currentRes.monthlyRatesZar);
+  assert.equal(json.summary.proposedMonthlyRatesZar, proposedRes.monthlyRatesZar);
+  assert.equal(json.summary.currentAnnualRatesZar, currentRes.annualRatesZar);
+  assert.equal(json.summary.proposedAnnualRatesZar, proposedRes.annualRatesZar);
+  assert.equal(json.summary.projectedMonthlySavingsZar, expectedMonthlySavings);
+  assert.equal(json.summary.projectedAnnualSavingsZar, expectedAnnualSavings);
+  assert.equal(json.summary.projectedFiveYearSavingsZar, expectedAnnualSavings * 5);
+
+  const resPdfText = extractPdfText(json.pdfBase64);
+  assert.ok(resPdfText.includes('FORM A: RESIDENTIAL'), 'PDF must render Form A header');
+  assert.ok(resPdfText.includes('FY2026/27'), 'PDF must reference FY2026/27 tariffs');
+  assert.ok(!/FY2025/i.test(resPdfText), 'PDF must not reference legacy FY2025 tariffs');
+
+  // Residential > R8,000,000 (0.007010 factor + R0 exemption)
+  const highResCurrent = computeCoctRates({ marketValueZar: 10_000_000, category: 'residential' });
+  const highResProposed = computeCoctRates({ marketValueZar: 8_500_000, category: 'residential' });
+  const highResResponse = await post({
+    formType: 'FORM_A_RESIDENTIAL',
+    erfNumber: '15286',
+    rollValuationZar: 10_000_000,
+    proposedValuationZar: 8_500_000,
+  });
+  assert.equal(highResResponse.status, 200);
+  const highResJson: any = await highResResponse.json();
+  assert.equal(highResJson.summary.currentMonthlyRatesZar, highResCurrent.monthlyRatesZar);
+  assert.equal(highResJson.summary.proposedMonthlyRatesZar, highResProposed.monthlyRatesZar);
+  assert.equal(highResCurrent.exemptValueZar, 0);
+
+  // Commercial (0.016910 factor + R0 exemption)
+  const commCurrent = computeCoctRates({ marketValueZar: 12_000_000, category: 'commercial' });
+  const commProposed = computeCoctRates({ marketValueZar: 9_000_000, category: 'commercial' });
+  const commResponse = await post({
+    formType: 'FORM_B_COMMERCIAL',
+    erfNumber: '5501',
+    rollValuationZar: 12_000_000,
+    proposedValuationZar: 9_000_000,
+  });
+  assert.equal(commResponse.status, 200);
+  const commJson: any = await commResponse.json();
+  assert.equal(commJson.formType, 'FORM_B_COMMERCIAL');
+  assert.equal(commJson.summary.currentMonthlyRatesZar, commCurrent.monthlyRatesZar);
+  assert.equal(commJson.summary.proposedMonthlyRatesZar, commProposed.monthlyRatesZar);
+  assert.ok(extractPdfText(commJson.pdfBase64).includes('FORM B: NON-RESIDENTIAL'));
+});
+
+test('generate-packet supports Form C Sectional Title (Residential & Commercial) and fails closed on Agricultural', async () => {
+  // Form C Sectional Title (Residential)
+  const sectResExpected = computeCoctRates({ marketValueZar: 3_500_000, category: 'residential' });
+  const sectRes = await post({
+    formType: 'FORM_C_AGRICULTURAL_SECTIONAL',
+    formCSubtype: 'SECTIONAL_TITLE_RESIDENTIAL',
+    erfNumber: '2045',
+    suburb: 'Sea Point',
+    rollValuationZar: 3_500_000,
+    proposedValuationZar: 2_900_000,
+  });
+  assert.equal(sectRes.status, 200);
+  const sectResJson: any = await sectRes.json();
+  assert.equal(sectResJson.formType, 'FORM_C_AGRICULTURAL_SECTIONAL');
+  assert.equal(sectResJson.formCSubtype, 'SECTIONAL_TITLE_RESIDENTIAL');
+  assert.equal(sectResJson.tariffVerificationStatus, 'VERIFIED_FY2026_27');
+  assert.equal(sectResJson.summary.currentMonthlyRatesZar, sectResExpected.monthlyRatesZar);
+  assert.ok(extractPdfText(sectResJson.pdfBase64).includes('FORM C: SECTIONAL TITLE (RESIDENTIAL)'));
+
+  // Form C Sectional Title (Commercial)
+  const sectCommExpected = computeCoctRates({ marketValueZar: 7_500_000, category: 'commercial' });
+  const sectComm = await post({
+    formType: 'FORM_C_AGRICULTURAL_SECTIONAL',
+    formCSubtype: 'SECTIONAL_TITLE_COMMERCIAL',
+    erfNumber: '3100',
+    suburb: 'Century City',
+    rollValuationZar: 7_500_000,
+    proposedValuationZar: 6_200_000,
+  });
+  assert.equal(sectComm.status, 200);
+  const sectCommJson: any = await sectComm.json();
+  assert.equal(sectCommJson.formCSubtype, 'SECTIONAL_TITLE_COMMERCIAL');
+  assert.equal(sectCommJson.summary.currentMonthlyRatesZar, sectCommExpected.monthlyRatesZar);
+  assert.ok(extractPdfText(sectCommJson.pdfBase64).includes('FORM C: SECTIONAL TITLE (COMMERCIAL)'));
+
+  // Form C Agricultural (fail-closed, no crash, no invented tariff)
+  const agri = await post({
+    formType: 'FORM_C_AGRICULTURAL_SECTIONAL',
+    formCSubtype: 'AGRICULTURAL',
+    erfNumber: '9001',
+    suburb: 'Constantia',
+    rollValuationZar: 18_000_000,
+    proposedValuationZar: 14_000_000,
+  });
+  assert.equal(agri.status, 200);
+  const agriJson: any = await agri.json();
+  assert.equal(agriJson.formType, 'FORM_C_AGRICULTURAL_SECTIONAL');
+  assert.equal(agriJson.formCSubtype, 'AGRICULTURAL');
+  assert.equal(agriJson.tariffVerificationStatus, 'PENDING_AGRICULTURAL_VERIFICATION');
+  assert.ok(agriJson.tariffVerificationNotice?.includes('pending official verification'));
+  assert.equal(agriJson.summary.currentMonthlyRatesZar, null);
+  assert.equal(agriJson.summary.proposedMonthlyRatesZar, null);
+  assert.equal(agriJson.summary.projectedMonthlySavingsZar, null);
+  assert.equal(agriJson.summary.projectedAnnualSavingsZar, null);
+  assert.equal(agriJson.summary.projectedFiveYearSavingsZar, null);
+  const agriPdfText = extractPdfText(agriJson.pdfBase64);
+  assert.ok(agriPdfText.includes('FORM C: AGRICULTURAL'), 'PDF must render Form C Agricultural header');
+  assert.ok(agriPdfText.includes('AGRICULTURAL TARIFF PENDING VERIFICATION'), 'PDF must render tariff verification notice');
 });
 
 test('generate-packet rejects Null Island with the original error contract', async () => {
@@ -235,7 +364,10 @@ test('generate-packet ignores spoofed x-tenant-id header and seals/charges verif
 
     assert.equal(res.status, 200);
     const json: any = await res.json();
-    const proposedRates = coctFY2025(3950000, 'Single Residential 1').monthlyPropertyRatesZar;
+    const proposedRates = computeCoctRates({
+      marketValueZar: 3_950_000,
+      category: 'residential',
+    }).monthlyRatesZar;
 
     const expectedTenantADigest = computeCanonicalPayloadDigest({
       erfNumber: '1042',

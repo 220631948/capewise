@@ -3,15 +3,14 @@
  * FILE: src/server/routes/valuationAppealPacket.ts
  * PURPOSE:
  *   Handler factory for POST /api/valuation/appeal/generate-packet (CoCT MPRA
- *   Section 49 Form A / Form B objection packet). Extracted verbatim from
- *   server.ts as a behavior-preserving modularization slice: validation order,
- *   default values, PDF layout, seal computation, usage tracking, response
- *   shape and error contract are unchanged.
+ *   Section 49 Form A / Form B / Form C objection packet). Extracted from
+ *   server.ts and aligned with the canonical FY2026/27 post-SAPOA rates engine.
  *
  * RESPONSIBILITIES:
  *   - Validate and default the objection payload (erf, suburb, objector, values)
  *   - Reject Null-Island spatial anchors with 400 NULL_ISLAND
- *   - Delegate statutory rates to coctFY2025() (never hardcode rates)
+ *   - Delegate statutory FY2026/27 post-SAPOA rates to computeCoctRates()
+ *   - Fail closed on agricultural Form C requests without inventing rate factors
  *   - Render the 2-page A4 objection dossier with pdf-lib
  *   - Seal the report, record export usage, and return base64 PDF + summary
  *
@@ -29,24 +28,27 @@
  * DEPENDENCIES:
  *   - express (RequestHandler)
  *   - pdf-lib (dynamic import, unchanged from the original)
- *   - ../../services/SpatialComputationService.ts (coctFY2025)
+ *   - ../../services/SpatialComputationService.ts (computeCoctRates, COCT_POST_SAPOA_2026_27_FACTORS)
  *   - ../../services/reports/ReportSealEngine.ts (digest/short code/record)
  *   - ../../services/reports/ReportSealStore.ts, ../../services/billing/SubscriptionStore.ts
  *   - injected: getDb, sanitizeAgentText, clampInt, planningError
  *
  * DATA FLOW:
- *   Input: authenticated JSON body (formType, erfNumber, suburb, objector,
+ *   Input: authenticated JSON body (formType, formCSubtype, erfNumber, suburb, objector,
  *   valuations, coordinates, grounds, comparables).
  *   Output: { success, packetId, objectionNumber, generatedAt, filename,
- *   formType, seal, summary, pdfBase64 } or a structured error.
+ *   formType, formCSubtype, tariffVerificationStatus, seal, summary, pdfBase64 } or a structured error.
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Migrated from legacy coctFY2025() to canonical FY2026/27 post-SAPOA
+ *     computeCoctRates(), added Form C (Sectional Title & Agricultural), and fail-closed
+ *     agricultural tariff handling.
  *   - Tenant identity for sealing and quota usage is strictly derived from
  *     verified req.auth.identity.tenantId (missing/empty rejects with 403 TENANT_REQUIRED).
- *   - coctFY2025() is the only permitted source of statutory rates.
  *
  * AI AGENT NOTES:
- *   - Never hardcode a valuation rate here; call coctFY2025().
+ *   - Never hardcode a valuation rate here; call computeCoctRates().
+ *   - Preserve fail-closed agricultural tariff gating when agricultural Form C is requested.
  *   - Keep the PDF layout constants and the NULL_ISLAND error string verbatim;
  *     both are contract-bearing.
  *   - Do not add middleware here — registration lives in server.ts.
@@ -54,7 +56,11 @@
  */
 
 import type { RequestHandler } from 'express';
-import { coctFY2025 } from '../../services/SpatialComputationService.ts';
+import {
+  COCT_POST_SAPOA_2026_27_FACTORS,
+  computeCoctRates,
+  type CoctRatesCategory,
+} from '../../services/SpatialComputationService.ts';
 import {
   computeCanonicalPayloadDigest,
   createReportSealRecord,
@@ -91,8 +97,26 @@ export function createValuationAppealPacketHandler(
         }
 
         const raw = req.body || {};
-        const formType = raw.formType === 'FORM_B_COMMERCIAL' ? 'FORM_B_COMMERCIAL' : 'FORM_A_RESIDENTIAL';
-        const isCommercial = formType === 'FORM_B_COMMERCIAL';
+        const formType =
+          raw.formType === 'FORM_B_COMMERCIAL'
+            ? 'FORM_B_COMMERCIAL'
+            : raw.formType === 'FORM_C_AGRICULTURAL_SECTIONAL'
+              ? 'FORM_C_AGRICULTURAL_SECTIONAL'
+              : 'FORM_A_RESIDENTIAL';
+        const formCSubtype =
+          formType === 'FORM_C_AGRICULTURAL_SECTIONAL'
+            ? raw.formCSubtype === 'AGRICULTURAL' || raw.isAgricultural === true
+              ? 'AGRICULTURAL'
+              : raw.formCSubtype === 'SECTIONAL_TITLE_COMMERCIAL'
+                ? 'SECTIONAL_TITLE_COMMERCIAL'
+                : 'SECTIONAL_TITLE_RESIDENTIAL'
+            : undefined;
+        const isAgriculturalFormC =
+          formType === 'FORM_C_AGRICULTURAL_SECTIONAL' && formCSubtype === 'AGRICULTURAL';
+        const isCommercial =
+          formType === 'FORM_B_COMMERCIAL' ||
+          (formType === 'FORM_C_AGRICULTURAL_SECTIONAL' &&
+            formCSubtype === 'SECTIONAL_TITLE_COMMERCIAL');
 
         const erfNumber = String(raw.erfNumber || '1042').replace(/^erf\s*/i, '').trim();
         const suburb = sanitizeAgentText(raw.suburb || 'Cape Town Metro', 80);
@@ -126,14 +150,55 @@ export function createValuationAppealPacketHandler(
           });
         }
 
-        const currentMatrix = coctFY2025(rollValuationZar, isCommercial ? 'Commercial' : 'Single Residential 1');
-        const proposedMatrix = coctFY2025(proposedValuationZar, isCommercial ? 'Commercial' : 'Single Residential 1');
+        const AGRICULTURAL_TARIFF_NOTICE =
+          'City of Cape Town FY2026/27 agricultural tariff factors are pending official verification. Estimated municipal rates and savings are withheld on this Form C dossier.';
 
-        const currentRatesMonthly = currentMatrix.monthlyPropertyRatesZar;
-        const proposedRatesMonthly = proposedMatrix.monthlyPropertyRatesZar;
-        const monthlySavings = Math.max(0, currentRatesMonthly - proposedRatesMonthly);
-        const annualSavings = monthlySavings * 12;
-        const fiveYearSavings = annualSavings * 5;
+        let currentRates: ReturnType<typeof computeCoctRates> | null = null;
+        let proposedRates: ReturnType<typeof computeCoctRates> | null = null;
+        let currentRatesMonthly: number | null = null;
+        let proposedRatesMonthly: number | null = null;
+        let currentRatesAnnual: number | null = null;
+        let proposedRatesAnnual: number | null = null;
+        let monthlySavings: number | null = null;
+        let annualSavings: number | null = null;
+        let fiveYearSavings: number | null = null;
+        let tariffVerificationStatus: 'VERIFIED_FY2026_27' | 'PENDING_AGRICULTURAL_VERIFICATION' =
+          'VERIFIED_FY2026_27';
+        let tariffVerificationNotice: string | undefined;
+
+        if (isAgriculturalFormC) {
+          // Preserve fail-closed agricultural tariff gating in computeCoctRates()
+          try {
+            computeCoctRates({
+              marketValueZar: rollValuationZar,
+              category: 'agricultural' as CoctRatesCategory,
+              includeFixedUtilities: false,
+            });
+          } catch {
+            // Expected fail-closed guard until official CoCT agricultural tariffs are verified
+          }
+          tariffVerificationStatus = 'PENDING_AGRICULTURAL_VERIFICATION';
+          tariffVerificationNotice = AGRICULTURAL_TARIFF_NOTICE;
+        } else {
+          const ratesCategory: CoctRatesCategory = isCommercial ? 'commercial' : 'residential';
+          currentRates = computeCoctRates({
+            marketValueZar: rollValuationZar,
+            category: ratesCategory,
+            includeFixedUtilities: false,
+          });
+          proposedRates = computeCoctRates({
+            marketValueZar: proposedValuationZar,
+            category: ratesCategory,
+            includeFixedUtilities: false,
+          });
+          currentRatesMonthly = currentRates.monthlyRatesZar;
+          proposedRatesMonthly = proposedRates.monthlyRatesZar;
+          currentRatesAnnual = currentRates.annualRatesZar;
+          proposedRatesAnnual = proposedRates.annualRatesZar;
+          monthlySavings = Math.max(0, currentRatesMonthly - proposedRatesMonthly);
+          annualSavings = Math.max(0, currentRatesAnnual - proposedRatesAnnual);
+          fiveYearSavings = annualSavings * 5;
+        }
         const valuationReduction = Math.max(0, rollValuationZar - proposedValuationZar);
 
         const selectedGrounds: string[] = Array.isArray(raw.selectedGrounds) ? raw.selectedGrounds : [
@@ -205,7 +270,17 @@ export function createValuationAppealPacketHandler(
         }
         drawTextOnPage(page1, 'CITY OF CAPE TOWN - VALUATION SERVICES DIRECTORATE', p1HeaderX, pageHeight - 24, 11, rgb(1, 1, 1), fontBold);
         drawTextOnPage(page1, 'LOCAL GOVERNMENT: MUNICIPAL PROPERTY RATES ACT (ACT NO. 6 OF 2004)', p1HeaderX, pageHeight - 38, 7.5, rgb(0.9, 0.96, 1), fontBold);
-        drawTextOnPage(page1, `FORM ${isCommercial ? 'B: NON-RESIDENTIAL' : 'A: RESIDENTIAL'} - FORMAL NOTICE OF OBJECTION (SECTION 49)`, p1HeaderX, pageHeight - 52, 8.5, rgb(1, 0.95, 0.7), fontBold);
+        const formHeaderTitle =
+          formType === 'FORM_B_COMMERCIAL'
+            ? 'FORM B: NON-RESIDENTIAL - FORMAL NOTICE OF OBJECTION (SECTION 49)'
+            : formType === 'FORM_C_AGRICULTURAL_SECTIONAL'
+              ? formCSubtype === 'AGRICULTURAL'
+                ? 'FORM C: AGRICULTURAL - FORMAL NOTICE OF OBJECTION (SECTION 49)'
+                : formCSubtype === 'SECTIONAL_TITLE_COMMERCIAL'
+                  ? 'FORM C: SECTIONAL TITLE (COMMERCIAL) - FORMAL NOTICE OF OBJECTION (SECTION 49)'
+                  : 'FORM C: SECTIONAL TITLE (RESIDENTIAL) - FORMAL NOTICE OF OBJECTION (SECTION 49)'
+              : 'FORM A: RESIDENTIAL - FORMAL NOTICE OF OBJECTION (SECTION 49)';
+        drawTextOnPage(page1, formHeaderTitle, p1HeaderX, pageHeight - 52, 8.5, rgb(1, 0.95, 0.7), fontBold);
         if (resolvedBranding.isWhiteLabeled) {
           drawTextOnPage(page1, `PREPARED BY: ${resolvedBranding.displayNameUpper.slice(0, 32)}`, pageWidth - margin - 170, pageHeight - 22, 6.5, rgb(1, 1, 1), fontBold);
         }
@@ -224,13 +299,27 @@ export function createValuationAppealPacketHandler(
         page1.drawLine({ start: { x: margin, y: p1Cursor }, end: { x: pageWidth - margin, y: p1Cursor }, color: border, thickness: 1 });
         p1Cursor -= 14;
 
+        const zoningLabel = isAgriculturalFormC
+          ? 'Agricultural / Rural Holding (AG)'
+          : formType === 'FORM_C_AGRICULTURAL_SECTIONAL'
+            ? isCommercial
+              ? 'Sectional Title - Commercial'
+              : 'Sectional Title - Residential'
+            : isCommercial
+              ? 'Business & Commercial (GB1)'
+              : 'Single Residential 1 (SR1)';
+        const ratingCategoryLabel = isAgriculturalFormC
+          ? 'Agricultural (FY2026/27 Tariff Pending)'
+          : isCommercial
+            ? `Commercial FY2026/27 (Factor ${currentRates!.rateFactor.toFixed(6)})`
+            : `Residential FY2026/27 (Factor ${currentRates!.rateFactor.toFixed(6)})`;
         const cadGrid = [
           { label: 'ERF / PROPERTY NUMBER', val: `Erf ${erfNumber}` },
           { label: 'ALLOTMENT AREA / SUBURB', val: `${allotmentArea} / ${suburb}` },
           { label: 'PHYSICAL STREET ADDRESS', val: streetAddress },
           { label: 'SPATIAL ANCHOR (EPSG:4326)', val: `[${coordLng.toFixed(4)}, ${coordLat.toFixed(4)}]` },
-          { label: 'ZONING CLASSIFICATION', val: isCommercial ? 'Business & Commercial (GB1)' : 'Single Residential 1 (SR1)' },
-          { label: 'RATING CATEGORY APPLIED', val: isCommercial ? `Commercial (Factor ${currentMatrix.band.commercialRateFactor})` : `Residential (Factor ${currentMatrix.band.residentialRateFactor})` }
+          { label: 'ZONING CLASSIFICATION', val: zoningLabel },
+          { label: 'RATING CATEGORY APPLIED', val: ratingCategoryLabel }
         ];
 
         const colWidth = (pageWidth - margin * 2) / 2;
@@ -284,25 +373,37 @@ export function createValuationAppealPacketHandler(
         });
         p1Cursor -= Math.ceil(objGrid.length / 2) * 22 + 14;
 
-        // Section 4: Proposed Fair Market Valuation & Statutory Rate Impact
-        drawTextOnPage(page1, '4. PROPOSED VALUATION & STATUTORY RATES IMPACT SCHEDULE', margin, p1Cursor, 9, surface900, fontBold);
+        // Section 4: Proposed Fair Market Valuation & FY2026/27 Post-SAPOA Rate Impact
+        drawTextOnPage(page1, '4. PROPOSED VALUATION & FY2026/27 POST-SAPOA RATES IMPACT SCHEDULE', margin, p1Cursor, 9, surface900, fontBold);
         p1Cursor -= 6;
         page1.drawLine({ start: { x: margin, y: p1Cursor }, end: { x: pageWidth - margin, y: p1Cursor }, color: border, thickness: 1 });
         p1Cursor -= 14;
 
         // Rate Schedule Box
-        page1.drawRectangle({ x: margin, y: p1Cursor - 78, width: pageWidth - margin * 2, height: 78, color: cardBg, borderColor: border, borderWidth: 1 });
+        page1.drawRectangle({ x: margin, y: p1Cursor - 82, width: pageWidth - margin * 2, height: 82, color: cardBg, borderColor: border, borderWidth: 1 });
 
         drawTextOnPage(page1, `PROPOSED MARKET VALUE: R ${proposedValuationZar.toLocaleString()}`, margin + 12, p1Cursor - 16, 11, successColor, fontBold);
         drawTextOnPage(page1, `REQUESTED VALUATION REDUCTION: -R ${valuationReduction.toLocaleString()} (-${((valuationReduction / rollValuationZar) * 100).toFixed(1)}%)`, margin + 12, p1Cursor - 30, 8, surface700, fontBold);
 
         page1.drawLine({ start: { x: margin + 12, y: p1Cursor - 38 }, end: { x: pageWidth - margin - 12, y: p1Cursor - 38 }, color: border, thickness: 0.5 });
 
-        drawTextOnPage(page1, `CERTIFIED MONTHLY RATES: R ${currentRatesMonthly.toLocaleString()} / mo`, margin + 12, p1Cursor - 52, 7.5, surface500);
-        drawTextOnPage(page1, `PROPOSED MONTHLY RATES: R ${proposedRatesMonthly.toLocaleString()} / mo`, margin + 180, p1Cursor - 52, 7.5, successColor, fontBold);
-        drawTextOnPage(page1, `MONTHLY SAVINGS: R ${monthlySavings.toLocaleString()} / mo`, margin + 350, p1Cursor - 52, 7.5, primaryDark, fontBold);
+        if (isAgriculturalFormC) {
+          drawTextOnPage(page1, 'AGRICULTURAL TARIFF PENDING VERIFICATION (FY2026/27)', margin + 12, p1Cursor - 53, 7.5, alertColor, fontBold);
+          drawTextOnPage(page1, 'City of Cape Town FY2026/27 agricultural rate factors are pending official verification.', margin + 12, p1Cursor - 65, 7, surface700);
+          drawTextOnPage(page1, 'Estimated monthly rates and 5-year cycle savings are intentionally withheld on this Form C dossier.', margin + 12, p1Cursor - 76, 7, surface700);
+        } else {
+          drawTextOnPage(page1, `CERTIFIED MONTHLY RATES: R ${currentRatesMonthly!.toLocaleString()} / mo`, margin + 12, p1Cursor - 52, 7.5, surface500);
+          drawTextOnPage(page1, `PROPOSED MONTHLY RATES: R ${proposedRatesMonthly!.toLocaleString()} / mo`, margin + 180, p1Cursor - 52, 7.5, successColor, fontBold);
+          drawTextOnPage(page1, `MONTHLY SAVINGS: R ${monthlySavings!.toLocaleString()} / mo`, margin + 350, p1Cursor - 52, 7.5, primaryDark, fontBold);
 
-        drawTextOnPage(page1, `PROJECTED 5-YEAR VALUATION CYCLE SAVINGS: R ${fiveYearSavings.toLocaleString()} ZAR (CUMULATIVE TAX RELIEF)`, margin + 12, p1Cursor - 68, 8, primaryDark, fontBold);
+          drawTextOnPage(page1, `PROJECTED 5-YEAR VALUATION CYCLE SAVINGS: R ${fiveYearSavings!.toLocaleString()} ZAR (FY2026/27 POST-SAPOA)`, margin + 12, p1Cursor - 66, 7.5, primaryDark, fontBold);
+          const exemptionCaption = isCommercial
+            ? `FY2026/27 Post-SAPOA Commercial/Industrial factor ${COCT_POST_SAPOA_2026_27_FACTORS.commercial.toFixed(6)} · R 0 exemption`
+            : currentRates!.rebateCapExceeded
+              ? `FY2026/27 Post-SAPOA Residential factor ${COCT_POST_SAPOA_2026_27_FACTORS.residential.toFixed(6)} · R 0 exemption (above R 8,000,000 cap)`
+              : `FY2026/27 Post-SAPOA Residential factor ${COCT_POST_SAPOA_2026_27_FACTORS.residential.toFixed(6)} · R ${COCT_POST_SAPOA_2026_27_FACTORS.residentialExemptionZar.toLocaleString()} exemption (up to R 8,000,000)`;
+          drawTextOnPage(page1, exemptionCaption, margin + 12, p1Cursor - 77, 6.5, surface500);
+        }
 
         // Page 1 Footer
         const footerBrandPrefix = resolvedBranding.isWhiteLabeled
@@ -448,12 +549,14 @@ export function createValuationAppealPacketHandler(
         );
 
         // Cryptographic Report Sealing & Usage Tracking (bound to verified auth tenantId)
+        const sealZoningCode = isAgriculturalFormC ? 'AG' : isCommercial ? 'GB1' : 'SR1';
+        const sealMonthlyRates = proposedRatesMonthly ?? 0;
         const sealDigest = computeCanonicalPayloadDigest({
           erfNumber,
           allotmentArea: suburb,
           valuationZar: proposedValuationZar,
-          monthlyRatesZar: proposedRatesMonthly,
-          zoningCode: isCommercial ? 'GB1' : 'SR1',
+          monthlyRatesZar: sealMonthlyRates,
+          zoningCode: sealZoningCode,
           coordinates: [coordLng, coordLat],
           generatedAt: timestamp,
           tenantId
@@ -464,8 +567,8 @@ export function createValuationAppealPacketHandler(
             erfNumber,
             allotmentArea: suburb,
             valuationZar: proposedValuationZar,
-            monthlyRatesZar: proposedRatesMonthly,
-            zoningCode: isCommercial ? 'GB1' : 'SR1',
+            monthlyRatesZar: sealMonthlyRates,
+            zoningCode: sealZoningCode,
             coordinates: [coordLng, coordLat],
             generatedAt: timestamp,
             tenantId
@@ -498,6 +601,9 @@ export function createValuationAppealPacketHandler(
           generatedAt: timestamp,
           filename,
           formType,
+          ...(formCSubtype ? { formCSubtype } : {}),
+          tariffVerificationStatus,
+          ...(tariffVerificationNotice ? { tariffVerificationNotice } : {}),
           seal: {
             hash: sealDigest,
             shortCode,
@@ -509,6 +615,10 @@ export function createValuationAppealPacketHandler(
             currentRollValuationZar: rollValuationZar,
             proposedValuationZar,
             valuationReductionZar: valuationReduction,
+            currentMonthlyRatesZar: currentRatesMonthly,
+            proposedMonthlyRatesZar: proposedRatesMonthly,
+            currentAnnualRatesZar: currentRatesAnnual,
+            proposedAnnualRatesZar: proposedRatesAnnual,
             projectedMonthlySavingsZar: monthlySavings,
             projectedAnnualSavingsZar: annualSavings,
             projectedFiveYearSavingsZar: fiveYearSavings,

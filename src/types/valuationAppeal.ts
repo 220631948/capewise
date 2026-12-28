@@ -11,8 +11,9 @@
  *   - Define valuation roll cycle types (GV2018, GV2022, GV2025, Supplementary)
  *   - Structure valuation roll records with statutory tax calculations
  *   - Formulate anomaly classifications, severity scores, and potential savings
- *   - Specify MPRA Section 49 / Section 50 Form A (Residential) and Form B
- *     (Commercial) objection request payloads and PDF packet responses
+ *   - Specify MPRA Section 49 / Section 50 Form A (Residential), Form B
+ *     (Commercial), and Form C (Agricultural / Sectional Title) objection
+ *     request payloads and PDF packet responses
  *   - Enforce EPSG:4326 coordinate representation standard
  *
  * ARCHITECTURE ROLE:
@@ -27,7 +28,8 @@
  *   - ValuationAnomalyAnalysis interface
  *   - StatutoryGroundItem interface
  *   - ComparableAppealEvidence interface
- *   - MpraObjectionFormType union ('FORM_A_RESIDENTIAL' | 'FORM_B_COMMERCIAL')
+ *   - MpraObjectionFormType union ('FORM_A_RESIDENTIAL' | 'FORM_B_COMMERCIAL' | 'FORM_C_AGRICULTURAL_SECTIONAL')
+ *   - FormCPropertySubtype union ('SECTIONAL_TITLE_RESIDENTIAL' | 'SECTIONAL_TITLE_COMMERCIAL' | 'AGRICULTURAL')
  *   - MpraObjectionPayload interface
  *   - MpraObjectionPacketResponse interface
  *   - SuburbAnomalyScanResult interface
@@ -42,12 +44,14 @@
  *     Validated analysis reports, tax differential matrices, and certified PDF objection bundles.
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Migrated to canonical FY2026/27 post-SAPOA rates engine and added Form C
+ *     (Agricultural / Sectional Title) with fail-closed agricultural tariff gating.
  *   - 2026-09-04: Created for Track B Statutory Valuation Anomaly & Appeal Engine wave.
- *   - Incorporates City of Cape Town sliding statutory tariff equations per AGENTS.md §5.
  *   - Strictly enforces WGS84 [longitude, latitude] coordinate pairs.
  *
  * AI AGENT NOTES:
- *   - Rate factors adhere to AGENTS.md §5 (residential: 0.0063 with R300k rebate; commercial: 0.0126).
+ *   - Rate calculations delegate to computeCoctRates() in SpatialComputationService.ts
+ *     (FY2026/27 post-SAPOA: 0.007010 residential with R620k exemption up to R8M; 0.016910 commercial).
  *   - Never anchor calculations at [0,0] (Null-Island guardrail).
  * ============================================================
  */
@@ -71,11 +75,15 @@ export interface ValuationRollRecord {
   effectiveDate: string; // e.g., '2023-07-01' or '2026-07-01'
   marketValueZar: number;
   extentM2: number;
-  ratingCategory: string; // 'Residential', 'Business & Commercial', 'Industrial'
+  ratingCategory: string; // 'Residential', 'Business and Commercial', 'Industrial', 'Agricultural (Tariff Pending Verification)'
   zoningCode: string;
   isCommercial: boolean;
-  rateFactor: number; // 0.0063 (residential) or 0.0126 (commercial)
-  exemptValueZar: number; // R300,000 for residential, 0 for commercial
+  isAgricultural?: boolean;
+  tariffPendingVerification?: boolean;
+  tariffVerificationNotice?: string;
+  rebateCapExceeded?: boolean;
+  rateFactor: number; // 0.007010 (residential) or 0.016910 (commercial/industrial); 0 when agricultural tariff pending
+  exemptValueZar: number; // R620,000 for residential <= R8,000,000; 0 above cap or commercial
   taxableValueZar: number;
   monthlyRatesZar: number;
   annualRatesZar: number;
@@ -151,7 +159,15 @@ export interface ValuationAnomalyAnalysis {
   sapoaLitigationNotice?: string;
 }
 
-export type MpraObjectionFormType = 'FORM_A_RESIDENTIAL' | 'FORM_B_COMMERCIAL';
+export type MpraObjectionFormType =
+  | 'FORM_A_RESIDENTIAL'
+  | 'FORM_B_COMMERCIAL'
+  | 'FORM_C_AGRICULTURAL_SECTIONAL';
+
+export type FormCPropertySubtype =
+  | 'SECTIONAL_TITLE_RESIDENTIAL'
+  | 'SECTIONAL_TITLE_COMMERCIAL'
+  | 'AGRICULTURAL';
 
 export interface ObjectorDetails {
   fullName: string;
@@ -165,6 +181,8 @@ export interface ObjectorDetails {
 
 export interface MpraObjectionPayload {
   formType: MpraObjectionFormType;
+  formCSubtype?: FormCPropertySubtype;
+  isAgricultural?: boolean;
   erfNumber: string;
   suburb: string;
   allotmentArea?: string;
@@ -173,8 +191,8 @@ export interface MpraObjectionPayload {
   objector: ObjectorDetails;
   rollValuationZar: number;
   proposedValuationZar: number;
-  currentRatesMonthlyZar: number;
-  proposedRatesMonthlyZar: number;
+  currentRatesMonthlyZar: number | null;
+  proposedRatesMonthlyZar: number | null;
   selectedGrounds: string[];
   motivationNarrative: string;
   selectedComparables: ComparableAppealEvidence[];
@@ -200,15 +218,22 @@ export interface MpraObjectionPacketResponse {
   filename: string;
   pdfBase64: string;
   formType: MpraObjectionFormType;
+  formCSubtype?: FormCPropertySubtype;
+  tariffVerificationStatus?: 'VERIFIED_FY2026_27' | 'PENDING_AGRICULTURAL_VERIFICATION';
+  tariffVerificationNotice?: string;
   summary: {
     erfNumber: string;
     suburb: string;
     currentRollValuationZar: number;
     proposedValuationZar: number;
     valuationReductionZar: number;
-    projectedMonthlySavingsZar: number;
-    projectedAnnualSavingsZar: number;
-    projectedFiveYearSavingsZar: number;
+    currentMonthlyRatesZar?: number | null;
+    proposedMonthlyRatesZar?: number | null;
+    currentAnnualRatesZar?: number | null;
+    proposedAnnualRatesZar?: number | null;
+    projectedMonthlySavingsZar: number | null;
+    projectedAnnualSavingsZar: number | null;
+    projectedFiveYearSavingsZar: number | null;
     groundsCount: number;
     comparablesCount: number;
   };
