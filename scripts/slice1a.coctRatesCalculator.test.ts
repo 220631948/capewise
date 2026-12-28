@@ -17,7 +17,12 @@ import {
   type CoctRatesCategory,
   type CoctWaterMeterSizeMm,
 } from '@/services/SpatialComputationService';
-import { COCT_ANNEXURE6_2026_27_METER_CHARGES } from '@/components/property/coctUtilityTariffs';
+import {
+  COCT_ANNEXURE6_2026_27_METER_CHARGES,
+  COCT_TARIFF_CONFIG,
+  UtilityTariffExpiredError,
+  getActiveCoctTariffConfig,
+} from '@/components/property/coctUtilityTariffs';
 import {
   ANNEXURE6_FIXED_UTILITIES_VERIFIED,
   COCT_COMMERCIAL_CLEARANCE_APPROVED,
@@ -45,16 +50,29 @@ describe('Slice 1A CoCT Post-SAPOA Rates Calculator', () => {
     assert.strictEqual(res.totalMonthlyInclVatZar, res.monthlyRatesZar);
   });
 
-  it('TC-R2: removes R620k exemption when residential valuation exceeds R8,000,000 cap', () => {
+  it('TC-R2: retains mandatory R15,000 MPRA Section 17(1)(h) floor when residential valuation exceeds R8,000,000 cap', () => {
     const res = computeCoctRates({
       marketValueZar: 8_500_000,
       category: 'residential',
     });
 
-    assert.strictEqual(res.exemptValueZar, 0);
+    assert.strictEqual(res.exemptValueZar, 15_000);
     assert.strictEqual(res.rebateCapExceeded, true);
-    assert.strictEqual(res.rateableValueZar, 8_500_000);
-    assert.strictEqual(res.monthlyRatesZar, Math.round((8_500_000 * 0.00701) / 12));
+    assert.strictEqual(res.rateableValueZar, 8_485_000);
+    assert.strictEqual(res.annualRatesZar, Math.round(8_485_000 * 0.00701));
+    assert.strictEqual(res.monthlyRatesZar, Math.round((8_485_000 * 0.00701) / 12));
+    assert.strictEqual(res.sourceAttribution.effectiveFrom, '2026-07-01');
+    assert.strictEqual(res.sourceAttribution.effectiveTo, '2027-06-30');
+    assert.ok(res.sourceAttribution.sourceUrl.startsWith('https://www.capetown.gov.za/'));
+
+    const highValue = computeCoctRates({
+      marketValueZar: 9_000_000,
+      category: 'residential',
+    });
+    assert.strictEqual(highValue.exemptValueZar, 15_000);
+    assert.strictEqual(highValue.rateableValueZar, 8_985_000);
+    assert.strictEqual(highValue.annualRatesZar, 62_985);
+    assert.strictEqual(highValue.rebateCapExceeded, true);
 
     const boundary = computeCoctRates({
       marketValueZar: 8_000_000,
@@ -117,39 +135,78 @@ describe('Slice 1A CoCT Post-SAPOA Rates Calculator', () => {
     assert.strictEqual(legacy.monthlyPropertyRatesZar, 513);
   });
 
-  it('TC-R7: enumerates all 9 CoctWaterMeterSizeMm keys and blocks unverified Annexure 6 utility totals', () => {
-    assert.strictEqual(ANNEXURE6_FIXED_UTILITIES_VERIFIED, false);
+  it('TC-R7: verifies all 38 Annexure 6 meter cells are non-null and enables fixed utility totals when verified', () => {
+    assert.strictEqual(ANNEXURE6_FIXED_UTILITIES_VERIFIED, true);
     assert.strictEqual(COCT_COMMERCIAL_CLEARANCE_APPROVED, false);
 
     const expectedSizes: CoctWaterMeterSizeMm[] = [15, 20, 25, 32, 40, 50, 80, 100, 150];
+    let verifiedCellCount = 0;
     for (const size of expectedSizes) {
-      assert.ok(size in COCT_ANNEXURE6_2026_27_METER_CHARGES.water.domestic);
-      assert.ok(size in COCT_ANNEXURE6_2026_27_METER_CHARGES.water.nonDomestic);
-      assert.ok(size in COCT_ANNEXURE6_2026_27_METER_CHARGES.sanitation.domestic);
-      assert.ok(size in COCT_ANNEXURE6_2026_27_METER_CHARGES.sanitation.nonDomestic);
+      for (const entry of [
+        COCT_ANNEXURE6_2026_27_METER_CHARGES.water.domestic[size],
+        COCT_ANNEXURE6_2026_27_METER_CHARGES.water.nonDomestic[size],
+        COCT_ANNEXURE6_2026_27_METER_CHARGES.sanitation.domestic[size],
+        COCT_ANNEXURE6_2026_27_METER_CHARGES.sanitation.nonDomestic[size],
+      ]) {
+        assert.ok(entry != null);
+        assert.strictEqual(typeof entry.exVat, 'number');
+        assert.strictEqual(typeof entry.inclVat, 'number');
+        assert.strictEqual(entry.status, 'VERIFIED');
+        verifiedCellCount += 1;
+      }
     }
+    for (const refuseEntry of [
+      COCT_ANNEXURE6_2026_27_METER_CHARGES.refuse.domestic240L,
+      COCT_ANNEXURE6_2026_27_METER_CHARGES.refuse.nonDomestic,
+    ]) {
+      assert.strictEqual(typeof refuseEntry.exVat, 'number');
+      assert.strictEqual(typeof refuseEntry.inclVat, 'number');
+      assert.strictEqual(refuseEntry.status, 'VERIFIED');
+      verifiedCellCount += 1;
+    }
+    assert.strictEqual(verifiedCellCount, 38);
 
-    const gatedDefault = computeCoctRates({
+    const verifiedResidential32 = computeCoctRates({
+      marketValueZar: 9_000_000,
+      category: 'residential',
+      meterSizeMm: 32,
+      includeFixedUtilities: true,
+    });
+    assert.strictEqual(verifiedResidential32.utilitiesStatus, 'VERIFIED');
+    assert.strictEqual(verifiedResidential32.utilities.waterFixedInclVatZar, 288.75);
+    assert.strictEqual(verifiedResidential32.utilities.sanitationFixedInclVatZar, 157.84);
+    assert.strictEqual(verifiedResidential32.utilities.refuseInclVatZar, 213.0);
+    assert.strictEqual(verifiedResidential32.totalFixedUtilitiesInclVatZar, 659.59);
+
+    // Explicit unverified override still gates fixed utilities cleanly
+    const gatedOverride = computeCoctRates({
       marketValueZar: 2_500_000,
       category: 'residential',
       meterSizeMm: 15,
       includeFixedUtilities: true,
+      annexure6FixedVerified: false,
     });
-    assert.strictEqual(gatedDefault.utilitiesStatus, 'PENDING_PRIMARY_ANNEXURE6_PDF');
-    assert.strictEqual(gatedDefault.totalFixedUtilitiesExVatZar, null);
-    assert.strictEqual(gatedDefault.totalFixedUtilitiesInclVatZar, null);
+    assert.strictEqual(gatedOverride.utilitiesStatus, 'PENDING_PRIMARY_ANNEXURE6_PDF');
+    assert.strictEqual(gatedOverride.totalFixedUtilitiesExVatZar, null);
+    assert.strictEqual(gatedOverride.totalFixedUtilitiesInclVatZar, null);
+  });
 
-    // Even if verified flag is overridden true in tests, missing sanitation row for commercial 25mm refuses partial sum
-    const partialMissing = computeCoctRates({
-      marketValueZar: 5_000_000,
-      category: 'commercial',
-      meterSizeMm: 25,
-      includeFixedUtilities: true,
-      annexure6FixedVerified: true,
-    });
-    assert.strictEqual(partialMissing.utilitiesStatus, 'PENDING_PRIMARY_ANNEXURE6_PDF');
-    assert.strictEqual(partialMissing.totalFixedUtilitiesExVatZar, null);
-    assert.strictEqual(partialMissing.totalFixedUtilitiesInclVatZar, null);
+  it('TC-R9: COCT_TARIFF_CONFIG carries FY2026/27 metadata and fails closed past effectiveTo', () => {
+    assert.strictEqual(COCT_TARIFF_CONFIG.fiscalYear, '2026/2027');
+    assert.strictEqual(COCT_TARIFF_CONFIG.effectiveFrom, '2026-07-01');
+    assert.strictEqual(COCT_TARIFF_CONFIG.effectiveTo, '2027-06-30');
+    assert.ok(COCT_TARIFF_CONFIG.sourceUrl.startsWith('https://www.capetown.gov.za/'));
+
+    const active = getActiveCoctTariffConfig(new Date('2026-12-28T00:00:00Z').getTime());
+    assert.strictEqual(active.fiscalYear, '2026/2027');
+
+    assert.throws(
+      () => getActiveCoctTariffConfig(new Date('2027-07-01T00:00:00Z').getTime()),
+      (err: unknown) =>
+        err instanceof UtilityTariffExpiredError &&
+        err.code === 'UTILITY_TARIFF_EXPIRED' &&
+        err.effectiveTo === '2027-06-30'
+    );
   });
 
   it('TC-R8: rejects invalid/negative/agricultural inputs and catches shorthand or low ZAR typos', () => {

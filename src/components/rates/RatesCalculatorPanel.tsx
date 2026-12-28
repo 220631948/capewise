@@ -180,7 +180,9 @@ function normalizeSnapshotItem(
   const category: CoctRatesCategory = isValidCategory(obj.category) ? obj.category : 'residential';
   const meterCandidate = Number(obj.meterSizeMm);
   const meterSizeMm = (
-    [15, 20, 25, 40, 50, 80, 100, 150].includes(meterCandidate) ? meterCandidate : 15
+    (VALID_RATES_METER_SIZES_MM as readonly number[]).includes(meterCandidate)
+      ? meterCandidate
+      : 15
   ) as CoctWaterMeterSizeMm;
   const annualRatesZar = Number.isFinite(Number(obj.annualRatesZar))
     ? Number(obj.annualRatesZar)
@@ -1274,11 +1276,31 @@ export const RatesCalculatorPanel: React.FC<RatesCalculatorPanelProps> = ({
             >
               <Info className="h-4 w-4 shrink-0 mt-0.5" />
               <span>
-                Residential exemption of R 620,000 applies only to properties valued at R 8,000,000 or
-                below; properties above the statutory cap are rated on full market value.
+                The R 605,000 discretionary residential reduction applies only to properties valued
+                at R 8,000,000 or below; above R 8,000,000 that discretionary reduction expires,
+                while the mandatory R 15,000 MPRA Section 17(1)(h) statutory floor remains applied.
               </span>
             </div>
           )}
+
+          <div
+            className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-surface-700/20 px-3 py-2 text-[11px]"
+            data-testid="rates-primary-source-attribution"
+          >
+            <span className={subtleTextClass}>
+              Schedule effective {calculation.sourceAttribution.effectiveFrom} to{' '}
+              {calculation.sourceAttribution.effectiveTo} ·{' '}
+              {calculation.sourceAttribution.sourceCitation}
+            </span>
+            <a
+              href={calculation.sourceAttribution.sourceUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="font-semibold text-primary-500 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+            >
+              Official CoCT Annexure 6 PDF
+            </a>
+          </div>
 
           {/* Fixed Utilities Gate Status */}
           {includeFixedUtilities && (

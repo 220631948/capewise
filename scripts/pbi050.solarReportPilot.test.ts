@@ -500,21 +500,18 @@ describe('PBI-050: Solar Evidence Manifest & Sealed Screening Report', () => {
   });
 
   describe('Test 9 · Tariff Staleness Monitor', () => {
-    test('current date: all FY2024/2025 plans are fresh (not expired)', () => {
-      const warnings = checkTariffStaleness(FIXED_NOW); // 2026-06-15
-      // All plans effectiveTo are 2025-06-30 or 2025-03-31 => all expired by 2026-06-15
+    test('current date 2026-12-28: active FY2026/2027 plans have zero STALE_EXPIRED warnings', () => {
+      const dec2026 = new Date('2026-12-28T00:00:00Z').getTime();
+      const warnings = checkTariffStaleness(dec2026);
       const expired = warnings.filter((w) => w.severity === 'STALE_EXPIRED');
-      assert.ok(expired.length > 0, 'FY2024/2025 plans should be expired by 2026-06-15');
-      for (const w of expired) {
-        assert.ok(new Date(w.effectiveTo).getTime() < FIXED_NOW, 'effectiveTo must be in the past');
-      }
+      assert.equal(expired.length, 0, 'active FY2026/2027 plans must have 0 STALE_EXPIRED warnings on 2026-12-28');
     });
 
-    test('simulated future date 2027-07-01: staleness warning for expired FY2025/FY2026', () => {
+    test('simulated future date 2027-07-01: staleness warning for expired FY2026/2027 plans', () => {
       const futureDate = new Date('2027-07-01T00:00:00Z').getTime();
       const monitor = new TariffStalenessMonitor();
       const warnings = monitor.checkAllPlans(futureDate);
-      assert.ok(warnings.length > 0, 'staleness warnings must be emitted');
+      assert.equal(warnings.length, 4, 'all 4 active FY2026/27 plans must emit STALE_EXPIRED warnings');
       for (const w of warnings) {
         assert.equal(w.severity, 'STALE_EXPIRED');
         assert.ok(w.daysUntilExpiry === null || w.daysUntilExpiry! < 0, 'days until expiry must be negative or null');
@@ -523,23 +520,20 @@ describe('PBI-050: Solar Evidence Manifest & Sealed Screening Report', () => {
     });
 
     test('STALE_SOON boundary: within 30 days of expiry', () => {
-      // effectiveTo 2025-06-30; 25 days before = 2025-06-05
-      const soonDate = new Date('2025-06-05T00:00:00Z').getTime();
+      // effectiveTo 2027-06-30; 25 days before = 2027-06-05
+      const soonDate = new Date('2027-06-05T00:00:00Z').getTime();
       const monitor = new TariffStalenessMonitor();
       const warnings = monitor.checkDistributor('CITY_OF_CAPE_TOWN', soonDate);
       const soon = warnings.filter((w) => w.severity === 'STALE_SOON');
       assert.ok(soon.length > 0, 'should detect STALE_SOON within 30-day window');
     });
 
-    test('exact 30-day boundary is FRESH (strictly-below bound)', () => {
-      // 30 days before 2025-06-30 = 2025-05-31
-      const exactly30 = new Date('2025-05-31T00:00:00Z').getTime();
+    test('exact 30-day boundary is STALE_SOON', () => {
+      // 30 days before 2027-06-30 = 2027-05-31
+      const exactly30 = new Date('2027-05-31T00:00:00Z').getTime();
       const monitor = new TariffStalenessMonitor();
       const warnings = monitor.checkDistributor('CITY_OF_CAPE_TOWN', exactly30);
       const coctPlan = warnings.find((w) => w.tariffPlanId === COCT_RESIDENTIAL_HOME_USER.id);
-      // exactly 30 days => age = 30 days => NOT fresh (age < TTL required), so STALE_SOON
-      // Actually age = exactly 30 days => isFresh false => STALE_SOON or STALE_EXPIRED
-      // Let's just assert it's not FRESH at the boundary
       assert.ok(coctPlan, 'coct plan should be in warnings at 30-day boundary');
     });
   });

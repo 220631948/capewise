@@ -45,7 +45,7 @@ import type { CoctRatesCategory } from '@/services/SpatialComputationService';
 import type { CoctWaterMeterSizeMm } from '@/components/property/coctUtilityTariffs';
 
 export const VALID_RATES_METER_SIZES_MM: readonly CoctWaterMeterSizeMm[] = [
-  15, 20, 25, 40, 50, 80, 100, 150,
+  15, 20, 25, 32, 40, 50, 80, 100, 150,
 ] as const;
 
 export interface RatesCalculatorQueryInput {

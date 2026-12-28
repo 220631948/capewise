@@ -15,10 +15,12 @@ import assert from 'node:assert/strict';
 import type { Request, Response } from 'express';
 import {
   clearScreeningMetricsCache,
+  getActiveScreeningTariff,
   getCachedScreeningMetrics,
   getSuburbMetric,
   handleGetScreeningMetricsRequest,
 } from '../src/services/solar/screeningTileService.ts';
+import { TariffExpiredError } from '../src/services/solar/tariffPlanStore.ts';
 
 function createMockRes() {
   const captured = { status: 200, body: undefined as any };
@@ -89,5 +91,17 @@ describe('Solar Screening Metrics Cache & GET /api/solar/screening', () => {
     await handleGetScreeningMetricsRequest({ query: { metric: 'invalid_metric' } } as unknown as Request, invalid.res);
     assert.equal(invalid.captured.status, 400);
     assert.equal(invalid.captured.body.code, 'INVALID_METRIC');
+  });
+
+  test('getActiveScreeningTariff resolves FY2026/27 CoCT plan and fails closed past effectiveTo', () => {
+    const active = getActiveScreeningTariff(new Date('2026-12-28T00:00:00Z').getTime());
+    assert.equal(active.id, 'coct-residential-home-user-2026-2027');
+    assert.equal(active.effectiveFiscalYear, '2026/2027');
+    assert.ok(active.sourceUrl?.startsWith('https://www.capetown.gov.za/'));
+
+    assert.throws(
+      () => getActiveScreeningTariff(new Date('2027-07-01T00:00:00Z').getTime()),
+      (err: unknown) => err instanceof TariffExpiredError && err.code === 'TARIFF_EXPIRED'
+    );
   });
 });

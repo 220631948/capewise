@@ -48,7 +48,114 @@ import {
   ElectricitySeason,
 } from '../../types/solarDispatch';
 
-export const COCT_RESIDENTIAL_HOME_USER: TariffPlan = {
+const COCT_ELECTRICITY_2026_27_SOURCE_URL =
+  'https://www.capetown.gov.za/media/jm1duvwu/budget-2026-27_ann06-25-electricitygenerationanddistribution-consumptionandgeneration.pdf';
+
+const ESKOM_2026_27_SOURCE_URL =
+  'https://www.eskom.co.za/distribution/wp-content/uploads/2026/03/20260226-Schedule-of-standard-prices-for-01-April-2026-Public-1.pdf';
+
+export const COCT_RESIDENTIAL_HOME_USER_2026_27: TariffPlan = {
+  id: 'coct-residential-home-user-2026-2027',
+  distributor: 'CITY_OF_CAPE_TOWN',
+  tariffName: 'City of Cape Town Home User (SSEG Ready)',
+  tariffClass: 'RESIDENTIAL',
+  effectiveFiscalYear: '2026/2027',
+  effectiveFrom: '2026-07-01',
+  effectiveTo: '2027-06-30',
+  fixedDailyChargeZar: 12.13, // R368.96/month Service & Wires charge excl. VAT / (365/12)
+  isTimeOfUse: false,
+  flatEnergyRateZarPerKwh: 3.0952, // Block 1 (0-600 kWh): 309.52 c/kWh excl. VAT
+  exportTariffZarPerKwh: 1.3298, // Residential SSEG Feed-in 107.98 c/kWh + 25.00 c/kWh Council incentive excl. VAT
+  exportApproved: true,
+  publishedExVatZar: 3.0952,
+  publishedInclVatZar: 3.5595, // 355.95 c/kWh incl. 15% VAT
+  vatDiscrepancyFlagged: false,
+  sourceCitation:
+    'City of Cape Town 2026/27 Budget (June 2026) Annexure 6 — Section 25: Electricity Generation and Distribution',
+  sourceUrl: COCT_ELECTRICITY_2026_27_SOURCE_URL,
+};
+
+export const COCT_COMMERCIAL_SMALL_TOU_2026_27: TariffPlan = {
+  id: 'coct-commercial-small-tou-2026-2027',
+  distributor: 'CITY_OF_CAPE_TOWN',
+  tariffName: 'City of Cape Town Low Voltage TOU',
+  tariffClass: 'COMMERCIAL_SMALL',
+  effectiveFiscalYear: '2026/2027',
+  effectiveFrom: '2026-07-01',
+  effectiveTo: '2027-06-30',
+  fixedDailyChargeZar: 82.85, // R2,519.88/month Service charge excl. VAT / (365/12)
+  isTimeOfUse: true,
+  highDemandTouRates: {
+    peakRateZarPerKwh: 7.797, // 779.70 c/kWh excl. VAT (896.66 c/kWh incl. VAT)
+    standardRateZarPerKwh: 2.4492, // 244.92 c/kWh excl. VAT (281.66 c/kWh incl. VAT)
+    offPeakRateZarPerKwh: 1.8549, // 185.49 c/kWh excl. VAT (213.31 c/kWh incl. VAT)
+  },
+  lowDemandTouRates: {
+    peakRateZarPerKwh: 3.6258, // 362.58 c/kWh excl. VAT (416.97 c/kWh incl. VAT)
+    standardRateZarPerKwh: 2.3302, // 233.02 c/kWh excl. VAT (267.97 c/kWh incl. VAT)
+    offPeakRateZarPerKwh: 1.8549, // 185.49 c/kWh excl. VAT (213.31 c/kWh incl. VAT)
+  },
+  exportTariffZarPerKwh: 1.2118, // Non-Residential SSEG Feed-in Tariff 1 (96.18 c/kWh + 25.00 c/kWh incentive excl. VAT)
+  exportApproved: true,
+  publishedExVatZar: 7.797,
+  publishedInclVatZar: 8.9666,
+  vatDiscrepancyFlagged: false,
+  sourceCitation:
+    'City of Cape Town 2026/27 Budget (June 2026) Annexure 6 — Section 25: Electricity Generation and Distribution',
+  sourceUrl: COCT_ELECTRICITY_2026_27_SOURCE_URL,
+};
+
+export const ESKOM_DIRECT_HOMEPOWER_2026_27: TariffPlan = {
+  id: 'eskom-direct-homepower-2026-2027',
+  distributor: 'ESKOM_DIRECT',
+  tariffName: 'Eskom Homepower Standard (Homepower 4)',
+  tariffClass: 'RESIDENTIAL',
+  effectiveFiscalYear: '2026/2027',
+  effectiveFrom: '2026-04-01',
+  effectiveTo: '2027-03-31',
+  fixedDailyChargeZar: 15.53, // Homepower 4: R9.08 network capacity + R5.74 service & admin + R0.71 generation capacity (excl. VAT)
+  isTimeOfUse: false,
+  flatEnergyRateZarPerKwh: 3.0918, // 280.05 energy + 0.45 ancillary + 28.68 network demand = 309.18 c/kWh excl. VAT
+  exportTariffZarPerKwh: 0.0, // Eskom residential feed-in is unapproved by default
+  exportApproved: false,
+  publishedExVatZar: 3.0918,
+  publishedInclVatZar: 3.5556, // 322.06 + 0.52 + 32.98 = 355.56 c/kWh incl. 15% VAT
+  vatDiscrepancyFlagged: false,
+  sourceCitation: 'Eskom Schedule of Standard Prices 2026/2027 (Table 12: Homepower Non-Local Authority)',
+  sourceUrl: ESKOM_2026_27_SOURCE_URL,
+};
+
+export const ESKOM_DIRECT_COMMERCIAL_MINIFLEX_2026_27: TariffPlan = {
+  id: 'eskom-direct-miniflex-tou-2026-2027',
+  distributor: 'ESKOM_DIRECT',
+  tariffName: 'Eskom Miniflex Low Voltage TOU (>900km, <500V)',
+  tariffClass: 'COMMERCIAL_SMALL',
+  effectiveFiscalYear: '2026/2027',
+  effectiveFrom: '2026-04-01',
+  effectiveTo: '2027-03-31',
+  fixedDailyChargeZar: 15.73, // <=100 kVA: R14.94 service + R0.79 admin per POD/day excl. VAT
+  isTimeOfUse: true,
+  highDemandTouRates: {
+    peakRateZarPerKwh: 7.6146, // 761.46 c/kWh excl. VAT (875.68 c/kWh incl. VAT)
+    standardRateZarPerKwh: 1.9036, // 190.36 c/kWh excl. VAT (218.91 c/kWh incl. VAT)
+    offPeakRateZarPerKwh: 1.2691, // 126.91 c/kWh excl. VAT (145.95 c/kWh incl. VAT)
+  },
+  lowDemandTouRates: {
+    peakRateZarPerKwh: 3.1602, // 316.02 c/kWh excl. VAT (363.42 c/kWh incl. VAT)
+    standardRateZarPerKwh: 1.7767, // 177.67 c/kWh excl. VAT (204.32 c/kWh incl. VAT)
+    offPeakRateZarPerKwh: 1.2691, // 126.91 c/kWh excl. VAT (145.95 c/kWh incl. VAT)
+  },
+  exportTariffZarPerKwh: 0.0,
+  exportApproved: false,
+  publishedExVatZar: 7.6146,
+  publishedInclVatZar: 8.7568,
+  vatDiscrepancyFlagged: false,
+  sourceCitation: 'Eskom Schedule of Standard Prices 2026/2027 (Table 3: Miniflex Non-Local Authority)',
+  sourceUrl: ESKOM_2026_27_SOURCE_URL,
+};
+
+// Historical FY2024/25 plans retained solely for explicit historical replay / audit callers.
+export const COCT_RESIDENTIAL_HOME_USER_2024_25: TariffPlan = {
   id: 'coct-residential-home-user-2024-2025',
   distributor: 'CITY_OF_CAPE_TOWN',
   tariffName: 'City of Cape Town Home User (SSEG Ready)',
@@ -65,9 +172,11 @@ export const COCT_RESIDENTIAL_HOME_USER: TariffPlan = {
   publishedInclVatZar: 3.933,
   vatDiscrepancyFlagged: false,
   sourceCitation: 'City of Cape Town Approved Budget & Tariff Book (FY 2024/2025)',
+  sourceUrl: 'https://www.capetown.gov.za/family-and-home/meet-the-city/the-city-budget',
+  isHistorical: true,
 };
 
-export const COCT_COMMERCIAL_SMALL_TOU: TariffPlan = {
+export const COCT_COMMERCIAL_SMALL_TOU_2024_25: TariffPlan = {
   id: 'coct-commercial-small-tou-2024-2025',
   distributor: 'CITY_OF_CAPE_TOWN',
   tariffName: 'City of Cape Town Small Power TOU',
@@ -90,9 +199,11 @@ export const COCT_COMMERCIAL_SMALL_TOU: TariffPlan = {
   exportTariffZarPerKwh: 1.25,
   exportApproved: true,
   sourceCitation: 'City of Cape Town Approved Budget & Tariff Book (FY 2024/2025)',
+  sourceUrl: 'https://www.capetown.gov.za/family-and-home/meet-the-city/the-city-budget',
+  isHistorical: true,
 };
 
-export const ESKOM_DIRECT_HOMEPOWER: TariffPlan = {
+export const ESKOM_DIRECT_HOMEPOWER_2024_25: TariffPlan = {
   id: 'eskom-direct-homepower-2024-2025',
   distributor: 'ESKOM_DIRECT',
   tariffName: 'Eskom Homepower Standard',
@@ -109,9 +220,11 @@ export const ESKOM_DIRECT_HOMEPOWER: TariffPlan = {
   publishedInclVatZar: 3.657,
   vatDiscrepancyFlagged: false,
   sourceCitation: 'Eskom Schedule of Standard Prices 2024/2025',
+  sourceUrl: 'https://www.eskom.co.za/distribution/wp-content/uploads/2024/02/Schedule-of-standard-prices-2024_25-V1.pdf',
+  isHistorical: true,
 };
 
-export const ESKOM_DIRECT_COMMERCIAL_MINIFLEX: TariffPlan = {
+export const ESKOM_DIRECT_COMMERCIAL_MINIFLEX_2024_25: TariffPlan = {
   id: 'eskom-direct-miniflex-tou-2024-2025',
   distributor: 'ESKOM_DIRECT',
   tariffName: 'Eskom Miniflex Low Voltage TOU',
@@ -134,13 +247,25 @@ export const ESKOM_DIRECT_COMMERCIAL_MINIFLEX: TariffPlan = {
   exportTariffZarPerKwh: 0.0,
   exportApproved: false,
   sourceCitation: 'Eskom Schedule of Standard Prices 2024/2025',
+  sourceUrl: 'https://www.eskom.co.za/distribution/wp-content/uploads/2024/02/Schedule-of-standard-prices-2024_25-V1.pdf',
+  isHistorical: true,
 };
 
+// Canonical active default aliases point to verified FY2026/27 schedules.
+export const COCT_RESIDENTIAL_HOME_USER: TariffPlan = COCT_RESIDENTIAL_HOME_USER_2026_27;
+export const COCT_COMMERCIAL_SMALL_TOU: TariffPlan = COCT_COMMERCIAL_SMALL_TOU_2026_27;
+export const ESKOM_DIRECT_HOMEPOWER: TariffPlan = ESKOM_DIRECT_HOMEPOWER_2026_27;
+export const ESKOM_DIRECT_COMMERCIAL_MINIFLEX: TariffPlan = ESKOM_DIRECT_COMMERCIAL_MINIFLEX_2026_27;
+
 export const TARIFF_PLANS_REGISTRY: Record<string, TariffPlan> = {
-  [COCT_RESIDENTIAL_HOME_USER.id]: COCT_RESIDENTIAL_HOME_USER,
-  [COCT_COMMERCIAL_SMALL_TOU.id]: COCT_COMMERCIAL_SMALL_TOU,
-  [ESKOM_DIRECT_HOMEPOWER.id]: ESKOM_DIRECT_HOMEPOWER,
-  [ESKOM_DIRECT_COMMERCIAL_MINIFLEX.id]: ESKOM_DIRECT_COMMERCIAL_MINIFLEX,
+  [COCT_RESIDENTIAL_HOME_USER_2026_27.id]: COCT_RESIDENTIAL_HOME_USER_2026_27,
+  [COCT_COMMERCIAL_SMALL_TOU_2026_27.id]: COCT_COMMERCIAL_SMALL_TOU_2026_27,
+  [ESKOM_DIRECT_HOMEPOWER_2026_27.id]: ESKOM_DIRECT_HOMEPOWER_2026_27,
+  [ESKOM_DIRECT_COMMERCIAL_MINIFLEX_2026_27.id]: ESKOM_DIRECT_COMMERCIAL_MINIFLEX_2026_27,
+  [COCT_RESIDENTIAL_HOME_USER_2024_25.id]: COCT_RESIDENTIAL_HOME_USER_2024_25,
+  [COCT_COMMERCIAL_SMALL_TOU_2024_25.id]: COCT_COMMERCIAL_SMALL_TOU_2024_25,
+  [ESKOM_DIRECT_HOMEPOWER_2024_25.id]: ESKOM_DIRECT_HOMEPOWER_2024_25,
+  [ESKOM_DIRECT_COMMERCIAL_MINIFLEX_2024_25.id]: ESKOM_DIRECT_COMMERCIAL_MINIFLEX_2024_25,
 };
 
 /**
@@ -282,26 +407,79 @@ export function reconcileTariffVat(
   };
 }
 
-export function getTariffPlanById(id: string): TariffPlan | null {
-  return TARIFF_PLANS_REGISTRY[id] ?? null;
+export class TariffExpiredError extends Error {
+  public readonly code = 'TARIFF_EXPIRED' as const;
+  public readonly tariffPlanId: string;
+  public readonly distributor: DistributorBranch;
+  public readonly effectiveTo: string;
+  public readonly referenceDate: string;
+
+  constructor(plan: TariffPlan, nowMs: number) {
+    const referenceDate = new Date(nowMs).toISOString();
+    super(
+      `Tariff plan "${plan.tariffName}" (${plan.id}) expired on ${plan.effectiveTo} (reference date: ${referenceDate}).`
+    );
+    this.name = 'TariffExpiredError';
+    this.tariffPlanId = plan.id;
+    this.distributor = plan.distributor;
+    this.effectiveTo = plan.effectiveTo;
+    this.referenceDate = referenceDate;
+  }
 }
 
-export function getPlansByDistributor(distributor: DistributorBranch): TariffPlan[] {
+export interface TariffLookupOptions {
+  nowMs?: number;
+  allowExpired?: boolean;
+}
+
+/**
+ * Checks whether a tariff plan is expired relative to nowMs (aligned with TariffStalenessMonitor).
+ */
+export function isTariffPlanExpired(plan: TariffPlan, nowMs: number = Date.now()): boolean {
+  const effectiveToMs = new Date(plan.effectiveTo).getTime();
+  if (Number.isNaN(effectiveToMs)) return true;
+  return nowMs > effectiveToMs;
+}
+
+export function getTariffPlanById(
+  id: string,
+  options?: TariffLookupOptions
+): TariffPlan | null {
+  const plan = TARIFF_PLANS_REGISTRY[id] ?? null;
+  if (!plan) return null;
+  const nowMs = options?.nowMs ?? Date.now();
+  if (!options?.allowExpired && isTariffPlanExpired(plan, nowMs)) {
+    throw new TariffExpiredError(plan, nowMs);
+  }
+  return plan;
+}
+
+export function getPlansByDistributor(
+  distributor: DistributorBranch,
+  options?: { includeHistorical?: boolean }
+): TariffPlan[] {
   return Object.values(TARIFF_PLANS_REGISTRY).filter(
-    (p) => p.distributor === distributor
+    (p) => p.distributor === distributor && (options?.includeHistorical || !p.isHistorical)
   );
 }
 
 export function getDefaultPlanForBranch(
   distributor: DistributorBranch,
-  tariffClass: CustomerTariffClass = 'RESIDENTIAL'
+  tariffClass: CustomerTariffClass = 'RESIDENTIAL',
+  options?: { nowMs?: number }
 ): TariffPlan {
-  if (distributor === 'CITY_OF_CAPE_TOWN') {
-    return tariffClass === 'RESIDENTIAL'
-      ? COCT_RESIDENTIAL_HOME_USER
-      : COCT_COMMERCIAL_SMALL_TOU;
+  const plan =
+    distributor === 'CITY_OF_CAPE_TOWN'
+      ? tariffClass === 'RESIDENTIAL'
+        ? COCT_RESIDENTIAL_HOME_USER_2026_27
+        : COCT_COMMERCIAL_SMALL_TOU_2026_27
+      : tariffClass === 'RESIDENTIAL'
+        ? ESKOM_DIRECT_HOMEPOWER_2026_27
+        : ESKOM_DIRECT_COMMERCIAL_MINIFLEX_2026_27;
+
+  const nowMs = options?.nowMs ?? Date.now();
+  if (isTariffPlanExpired(plan, nowMs)) {
+    throw new TariffExpiredError(plan, nowMs);
   }
-  return tariffClass === 'RESIDENTIAL'
-    ? ESKOM_DIRECT_HOMEPOWER
-    : ESKOM_DIRECT_COMMERCIAL_MINIFLEX;
+  return plan;
 }

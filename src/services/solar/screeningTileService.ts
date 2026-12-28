@@ -38,7 +38,7 @@ import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import type express from 'express';
 import { fetchPvgisTmy, type TmyDataset } from './pvgisAdapter';
-import { TARIFF_PLANS_REGISTRY } from './tariffPlanStore';
+import { getDefaultPlanForBranch } from './tariffPlanStore';
 import { resolveSolarProviderKey } from './solarProviderKey';
 import { safeErrorMessage } from '../../server/http/sendSafeError.ts';
 
@@ -91,8 +91,11 @@ const CAPE_TOWN_SUBURB_CENTROIDS: readonly SuburbCentroidEntry[] = [
   { suburbId: 'stellenbosch', suburbName: 'Stellenbosch', centroid: [18.8602, -33.9361], estimatedRoofAreaM2: 11000, referenceStation: { lat: -34.0757, lon: 18.8433 } },
 ] as const;
 
-const ACTIVE_TARIFF = TARIFF_PLANS_REGISTRY['coct-residential-home-user-2024-2025'];
-const TILE_VERSION = '2026-11-12-v1';
+export function getActiveScreeningTariff(nowMs: number = Date.now()) {
+  return getDefaultPlanForBranch('CITY_OF_CAPE_TOWN', 'RESIDENTIAL', { nowMs });
+}
+
+const TILE_VERSION = '2026-12-28-v2';
 
 let cachedScreeningSnapshot: ScreeningMetricsSnapshot | null = null;
 
@@ -121,7 +124,8 @@ function computeSuburbOpportunityScore(
 ): SuburbSolarMetric[] {
   const roofAreaM2 = suburb.estimatedRoofAreaM2;
   const annualGhKwhM2 = tmy.annualGhKwhM2;
-  const activeRateZarPerKwh = ACTIVE_TARIFF.flatEnergyRateZarPerKwh ?? 3.42;
+  const activeTariff = getActiveScreeningTariff();
+  const activeRateZarPerKwh = activeTariff.flatEnergyRateZarPerKwh ?? 3.0952;
 
   // Orientation factor using assumed default azimuth (North = 0°, optimal for Southern Hemisphere)
   const orientation = orientationFactor(0);

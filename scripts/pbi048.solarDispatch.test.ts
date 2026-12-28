@@ -45,11 +45,14 @@ import {
   COCT_COMMERCIAL_SMALL_TOU,
   ESKOM_DIRECT_HOMEPOWER,
   ESKOM_DIRECT_COMMERCIAL_MINIFLEX,
+  COCT_RESIDENTIAL_HOME_USER_2024_25,
+  TariffExpiredError,
   resolveElectricitySeason,
   resolveTouPeriod,
   resolveActiveEnergyRate,
   reconcileTariffVat,
   getDefaultPlanForBranch,
+  getTariffPlanById,
 } from '../src/services/solar/tariffPlanStore';
 import { SolarDispatchEngine } from '../src/services/solar/solarDispatchEngine';
 import { TwoBranchComparisonService } from '../src/services/solar/twoBranchComparisonService';
@@ -61,20 +64,45 @@ import {
 } from '../src/types/solarDispatch';
 
 describe('PBI-048 — Tariff Plan Store', () => {
-  it('1. provides dated CoCT and Eskom tariff plans with correct metadata', () => {
+  it('1. provides dated FY2026/27 CoCT and Eskom tariff plans with primary-source URLs and fail-closed expiry', () => {
+    assert.equal(COCT_RESIDENTIAL_HOME_USER.id, 'coct-residential-home-user-2026-2027');
     assert.equal(COCT_RESIDENTIAL_HOME_USER.distributor, 'CITY_OF_CAPE_TOWN');
+    assert.equal(COCT_RESIDENTIAL_HOME_USER.effectiveFiscalYear, '2026/2027');
     assert.equal(COCT_RESIDENTIAL_HOME_USER.exportApproved, true);
-    assert.equal(COCT_RESIDENTIAL_HOME_USER.exportTariffZarPerKwh, 1.25);
+    assert.equal(COCT_RESIDENTIAL_HOME_USER.exportTariffZarPerKwh, 1.3298);
+    assert.ok(COCT_RESIDENTIAL_HOME_USER.sourceUrl?.startsWith('https://www.capetown.gov.za/'));
 
+    assert.equal(ESKOM_DIRECT_HOMEPOWER.id, 'eskom-direct-homepower-2026-2027');
     assert.equal(ESKOM_DIRECT_HOMEPOWER.distributor, 'ESKOM_DIRECT');
+    assert.equal(ESKOM_DIRECT_HOMEPOWER.effectiveFiscalYear, '2026/2027');
     assert.equal(ESKOM_DIRECT_HOMEPOWER.exportApproved, false);
     assert.equal(ESKOM_DIRECT_HOMEPOWER.exportTariffZarPerKwh, 0.0);
+    assert.ok(ESKOM_DIRECT_HOMEPOWER.sourceUrl?.startsWith('https://www.eskom.co.za/'));
 
-    const coctDefault = getDefaultPlanForBranch('CITY_OF_CAPE_TOWN', 'RESIDENTIAL');
+    const activeNow = new Date('2026-12-28T00:00:00Z').getTime();
+    const coctDefault = getDefaultPlanForBranch('CITY_OF_CAPE_TOWN', 'RESIDENTIAL', { nowMs: activeNow });
     assert.equal(coctDefault.id, COCT_RESIDENTIAL_HOME_USER.id);
 
-    const eskomCommercial = getDefaultPlanForBranch('ESKOM_DIRECT', 'COMMERCIAL_SMALL');
+    const eskomCommercial = getDefaultPlanForBranch('ESKOM_DIRECT', 'COMMERCIAL_SMALL', { nowMs: activeNow });
     assert.equal(eskomCommercial.id, ESKOM_DIRECT_COMMERCIAL_MINIFLEX.id);
+
+    // Fail-closed expiry gating past effectiveTo
+    const pastExpiry = new Date('2027-07-01T00:00:00Z').getTime();
+    assert.throws(
+      () => getDefaultPlanForBranch('CITY_OF_CAPE_TOWN', 'RESIDENTIAL', { nowMs: pastExpiry }),
+      (err: unknown) => err instanceof TariffExpiredError && err.code === 'TARIFF_EXPIRED'
+    );
+    assert.throws(
+      () => getTariffPlanById(COCT_RESIDENTIAL_HOME_USER_2024_25.id, { nowMs: activeNow }),
+      (err: unknown) => err instanceof TariffExpiredError && err.code === 'TARIFF_EXPIRED'
+    );
+
+    // Explicit historical replay opt-in returns the FY2024/25 plan
+    const historical = getTariffPlanById(COCT_RESIDENTIAL_HOME_USER_2024_25.id, {
+      nowMs: activeNow,
+      allowExpired: true,
+    });
+    assert.equal(historical?.id, COCT_RESIDENTIAL_HOME_USER_2024_25.id);
   });
 
   it('2. resolves electricity seasons correctly for Western Cape / South Africa', () => {

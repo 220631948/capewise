@@ -225,17 +225,13 @@ describe('PBI-050 routes: GET /api/solar/tariffs/staleness', () => {
 
     assert.ok(Array.isArray(captured.body.warnings));
     assert.equal(captured.body.warningCount, captured.body.warnings.length);
-    assert.ok(captured.body.warnings.length > 0, 'shipped FY2024/2025 plans are past effectiveTo today');
-
-    for (const warning of captured.body.warnings) {
-      assert.equal(typeof warning.tariffPlanId, 'string');
-      assert.ok(['CITY_OF_CAPE_TOWN', 'ESKOM_DIRECT'].includes(warning.distributor));
-      assert.ok(['FRESH', 'STALE_SOON', 'STALE_EXPIRED'].includes(warning.severity));
-      assert.equal(typeof warning.message, 'string');
-    }
-    assert.ok(
-      captured.body.warnings.every((w: any) => w.severity === 'STALE_EXPIRED'),
-      'every shipped plan expired on 2025-06-30'
+    const expiredWarnings = captured.body.warnings.filter(
+      (w: any) => w.severity === 'STALE_EXPIRED'
+    );
+    assert.equal(
+      expiredWarnings.length,
+      0,
+      'active FY2026/2027 plans must have zero STALE_EXPIRED warnings on current date'
     );
   });
 

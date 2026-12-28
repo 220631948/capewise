@@ -45,13 +45,15 @@ Do not extend this list; reconcile on touch.
   tables live in `COCT_TEMPORAL_VALUATION_BANDS`.
 - `computeCoctRates(input)` (`src/services/SpatialComputationService.ts`) - canonical FY2026/27
   post-SAPOA uniform rates entry (`taxYear: '2026_27_POST_SAPOA'`, `COCT_POST_SAPOA_2026_27_FACTORS`:
-  `residential: 0.007010`, `commercial: 0.016910`, `residentialExemptionZar: 620_000`,
-  `residentialExemptionCapZar: 8_000_000`). Supports `'residential' | 'commercial' | 'industrial'`
-  (agricultural gated/throws), applies R620,000 residential exemption only when market value <=
-  R8,000,000 (`rebateCapExceeded`), applies 0% VAT on property rates, and gates Annexure 6 fixed
-  utility charges (`COCT_ANNEXURE6_2026_27_METER_CHARGES` in
-  `src/components/property/coctUtilityTariffs.ts`) behind `ANNEXURE6_FIXED_UTILITIES_VERIFIED`
-  (`src/config/complianceFlags.ts`).
+  `residential: 0.007010`, `commercial: 0.016910`, `residentialMpraFloorZar: 15_000`,
+  `residentialExemptionZar: 620_000`, `residentialExemptionCapZar: 8_000_000`, plus primary-source
+  `sourceUrl` and `effectiveFrom`/`effectiveTo`). Supports `'residential' | 'commercial' | 'industrial'`
+  (agricultural gated/throws), applies R620,000 residential exemption (R15,000 MPRA floor + R605,000
+  discretionary reduction) when market value <= R8,000,000 and retains the mandatory R15,000 MPRA
+  Section 17(1)(h) floor above R8,000,000 (`rebateCapExceeded`), applies 0% VAT on property rates,
+  and serves verified Annexure 6 fixed utility charges (`COCT_ANNEXURE6_2026_27_METER_CHARGES` in
+  `src/components/property/coctUtilityTariffs.ts`, all 38 cells verified from primary PDFs) behind
+  `ANNEXURE6_FIXED_UTILITIES_VERIFIED` (`src/config/complianceFlags.ts`).
 - `checkValuationSanityZar(val)` - flags suspiciously low inputs (`< 50` as `'MILLIONS_SHORTHAND'`,
   `50..49_999` as `'UNUSUALLY_LOW_ZAR'`) before rates calculation.
 

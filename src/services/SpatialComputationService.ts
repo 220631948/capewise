@@ -178,6 +178,13 @@ export interface ComputeCoctRatesResult {
   totalFixedUtilitiesInclVatZar: number | null;
   totalMonthlyExVatZar: number;
   totalMonthlyInclVatZar: number;
+  sourceAttribution: {
+    fiscalYear: '2026/2027';
+    effectiveFrom: string;
+    effectiveTo: string;
+    sourceCitation: string;
+    sourceUrl: string;
+  };
   disclaimers: string[];
 }
 
@@ -188,10 +195,18 @@ export interface ValuationSanityCheck {
 }
 
 export const COCT_POST_SAPOA_2026_27_FACTORS = {
+  fiscalYear: '2026/2027',
+  effectiveFrom: '2026-07-01',
+  effectiveTo: '2027-06-30',
   residential: 0.007010,
   commercial: 0.016910,
+  residentialMpraFloorZar: 15_000,
   residentialExemptionZar: 620_000,
   residentialExemptionCapZar: 8_000_000,
+  sourceCitation:
+    'City of Cape Town 2026/27 Budget (June 2026) Annexure 6 — Section 29: Property Rates',
+  sourceUrl:
+    'https://www.capetown.gov.za/_documents/resource.capetown.gov.za/documentcentre/Documents/Financial%20documents/Budget-2026-27_Ann06-29-Finance-Valuations-PropertyRates.pdf',
 } as const;
 
 /**
@@ -1131,10 +1146,11 @@ export function computeCoctRates(input: ComputeCoctRatesInput): ComputeCoctRates
   const rebateCapExceeded =
     isResidential &&
     marketValueZar > COCT_POST_SAPOA_2026_27_FACTORS.residentialExemptionCapZar;
-  const exemptValueZar =
-    isResidential && !rebateCapExceeded
-      ? Math.min(marketValueZar, COCT_POST_SAPOA_2026_27_FACTORS.residentialExemptionZar)
-      : 0;
+  const exemptValueZar = isResidential
+    ? rebateCapExceeded
+      ? Math.min(marketValueZar, COCT_POST_SAPOA_2026_27_FACTORS.residentialMpraFloorZar)
+      : Math.min(marketValueZar, COCT_POST_SAPOA_2026_27_FACTORS.residentialExemptionZar)
+    : 0;
   const rateableValueZar = Math.max(0, marketValueZar - exemptValueZar);
   const rateFactor = isResidential
     ? COCT_POST_SAPOA_2026_27_FACTORS.residential
@@ -1157,8 +1173,17 @@ export function computeCoctRates(input: ComputeCoctRatesInput): ComputeCoctRates
   let totalFixedUtilitiesExVatZar: number | null = null;
   let totalFixedUtilitiesInclVatZar: number | null = null;
 
+  const sourceAttribution: ComputeCoctRatesResult['sourceAttribution'] = {
+    fiscalYear: COCT_POST_SAPOA_2026_27_FACTORS.fiscalYear,
+    effectiveFrom: COCT_POST_SAPOA_2026_27_FACTORS.effectiveFrom,
+    effectiveTo: COCT_POST_SAPOA_2026_27_FACTORS.effectiveTo,
+    sourceCitation: COCT_POST_SAPOA_2026_27_FACTORS.sourceCitation,
+    sourceUrl: COCT_POST_SAPOA_2026_27_FACTORS.sourceUrl,
+  };
+
   const disclaimers = [
-    'FY2026/27 post-SAPOA uniform rates estimate (1 July 2026 to 30 June 2027); excludes indigent, pensioner, and special-rating-area levies.',
+    `FY2026/27 post-SAPOA uniform rates estimate (${sourceAttribution.effectiveFrom} to ${sourceAttribution.effectiveTo}); excludes indigent, pensioner, and special-rating-area levies.`,
+    `Primary source: ${sourceAttribution.sourceCitation} (${sourceAttribution.sourceUrl}).`,
     'Municipal property rates are zero-rated (0% VAT) under South African VAT law.',
   ];
 
@@ -1226,6 +1251,7 @@ export function computeCoctRates(input: ComputeCoctRatesInput): ComputeCoctRates
       Math.round((monthlyRatesZar + (totalFixedUtilitiesExVatZar ?? 0)) * 100) / 100,
     totalMonthlyInclVatZar:
       Math.round((monthlyRatesZar + (totalFixedUtilitiesInclVatZar ?? 0)) * 100) / 100,
+    sourceAttribution,
     disclaimers,
   };
 }

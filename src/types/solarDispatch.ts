@@ -79,6 +79,8 @@ export interface TariffPlan {
   publishedInclVatZar?: number;
   vatDiscrepancyFlagged?: boolean;
   sourceCitation: string;
+  sourceUrl?: string;
+  isHistorical?: boolean;
 }
 
 export interface BatterySpec {

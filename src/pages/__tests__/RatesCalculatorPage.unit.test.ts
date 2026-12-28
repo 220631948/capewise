@@ -20,8 +20,12 @@ import { TermsPage } from '@/pages/TermsPage';
 import {
   RatesCalculatorPanel,
   deriveRatesUiState,
+  readRatesSnapshots,
 } from '@/components/rates/RatesCalculatorPanel';
-import { buildRatesCalculatorPath } from '@/utils/ratesCalculatorUrl';
+import {
+  buildRatesCalculatorPath,
+  parseRatesMeterSize,
+} from '@/utils/ratesCalculatorUrl';
 
 describe('Slice 1A Public Pages & RatesCalculatorPanel Unit Suite', () => {
   it('renders RatesCalculatorPage, PaiaPage, and TermsPage via SSR without throwing', () => {
@@ -370,6 +374,88 @@ describe('Slice 1A Public Pages & RatesCalculatorPanel Unit Suite', () => {
         root2.unmount();
       });
     } finally {
+      g.window = prevWindow;
+      g.document = prevDocument;
+      g.IS_REACT_ACT_ENVIRONMENT = prevAct;
+      dom.window.close();
+    }
+  });
+
+  it('supports 32mm meters across URL, selector, and snapshots, and renders MPRA R15,000 floor notice & primary source above R8,000,000', async () => {
+    assert.strictEqual(parseRatesMeterSize('32'), 32);
+    assert.strictEqual(
+      buildRatesCalculatorPath({ val: 9_000_000, cat: 'residential', meter: 32 }),
+      '/rates?val=9000000&cat=residential&meter=32'
+    );
+
+    const dom = new JSDOM('<!doctype html><html><body><div id="app"></div></body></html>', {
+      url: 'http://localhost/rates',
+    });
+
+    const g = globalThis as Record<string, unknown>;
+    const prevWindow = g.window;
+    const prevDocument = g.document;
+    const prevAct = g.IS_REACT_ACT_ENVIRONMENT;
+
+    g.window = dom.window;
+    g.document = dom.window.document;
+    g.IS_REACT_ACT_ENVIRONMENT = true;
+
+    // Verify normalizeSnapshotItem preserves 32mm
+    dom.window.localStorage.setItem(
+      'capewise:rates-snapshot:32mm-test',
+      JSON.stringify([
+        {
+          id: 'snap-32mm',
+          erfNumber: '32mm-test',
+          marketValueZar: 9_000_000,
+          category: 'residential',
+          meterSizeMm: 32,
+          monthlyRatesZar: 5249,
+          annualRatesZar: 62985,
+          rateFactor: 0.00701,
+          savedAt: '2026-12-28T00:00:00.000Z',
+        },
+      ])
+    );
+    const snapshots = readRatesSnapshots('32mm-test');
+    assert.strictEqual(snapshots.length, 1);
+    assert.strictEqual(snapshots[0].meterSizeMm, 32);
+
+    const { createRoot } = await import('react-dom/client');
+    const container = dom.window.document.getElementById('app')!;
+    const root = createRoot(container);
+
+    try {
+      await act(async () => {
+        root.render(
+          React.createElement(
+            MemoryRouter,
+            { initialEntries: ['/rates?val=9000000&cat=residential&meter=32'] },
+            React.createElement(RatesCalculatorPage)
+          )
+        );
+      });
+
+      const meterSelect = container.querySelector('#rates-meter-select') as HTMLSelectElement | null;
+      assert.strictEqual(meterSelect?.value, '32');
+
+      const text = (container.textContent || '').replace(/\s+/g, ' ');
+      assert.ok(text.includes('62,985') || text.includes('62 985'), 'Must render R 62,985/yr annual rates');
+      assert.ok(text.includes('R 605,000'), 'Cap notice must mention R 605,000 discretionary reduction');
+      assert.ok(text.includes('R 15,000'), 'Cap notice must mention mandatory R 15,000 MPRA floor');
+      assert.ok(text.includes('MPRA Section 17(1)(h)'), 'Cap notice must cite MPRA Section 17(1)(h)');
+
+      const sourceBlock = container.querySelector('[data-testid="rates-primary-source-attribution"]');
+      assert.ok(sourceBlock, 'Must render primary-source attribution block');
+      assert.ok(sourceBlock.textContent?.includes('2026-07-01'));
+      assert.ok(sourceBlock.textContent?.includes('2027-06-30'));
+      const sourceLink = sourceBlock.querySelector('a') as HTMLAnchorElement | null;
+      assert.ok(sourceLink?.href.startsWith('https://www.capetown.gov.za/'));
+    } finally {
+      await act(async () => {
+        root.unmount();
+      });
       g.window = prevWindow;
       g.document = prevDocument;
       g.IS_REACT_ACT_ENVIRONMENT = prevAct;

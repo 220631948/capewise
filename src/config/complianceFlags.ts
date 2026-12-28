@@ -17,7 +17,7 @@
  * ============================================================
  */
 
-export const ANNEXURE6_FIXED_UTILITIES_VERIFIED = false as const;
+export const ANNEXURE6_FIXED_UTILITIES_VERIFIED = true as const;
 
 export const COCT_COMMERCIAL_CLEARANCE_APPROVED = false as const;
 
