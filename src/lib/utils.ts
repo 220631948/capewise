@@ -37,8 +37,31 @@
  * ============================================================
  */
 import { type ClassValue, clsx } from "clsx";
-import { twMerge } from "tailwind-merge";
+import { extendTailwindMerge } from "tailwind-merge";
 import { CLIENT_POPIA_PROFILE, scrubPopiaText } from "../utils/popiaScrubber";
+
+const twMerge = extendTailwindMerge({
+  extend: {
+    classGroups: {
+      "font-size": [
+        {
+          text: [
+            "display-xl",
+            "display-lg",
+            "display-md",
+            "h1",
+            "h2",
+            "h3",
+            "body",
+            "small",
+            "meta",
+            "caption",
+          ],
+        },
+      ],
+    },
+  },
+});
 
 export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));

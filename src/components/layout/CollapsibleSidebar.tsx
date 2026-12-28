@@ -189,7 +189,7 @@ export const CollapsibleSidebar: React.FC<CollapsibleSidebarProps> = ({
                 <span className="font-bold text-sm tracking-tight text-surface-900">
                   CapeWise GIS
                 </span>
-                <span className="font-mono text-[9px] tracking-widest text-surface-500 mt-0.5">
+                <span className="font-mono text-caption tracking-widest text-surface-500 mt-0.5">
                   Cape Town property intelligence
                 </span>
               </motion.div>
@@ -216,7 +216,7 @@ export const CollapsibleSidebar: React.FC<CollapsibleSidebarProps> = ({
               <div className="flex items-center justify-between text-[10px] font-mono uppercase tracking-widest text-surface-500 px-0.5 font-bold">
                 <span>View Mode</span>
                 <span className={cn(
-                  "px-1.5 py-0.5 rounded text-[8px] tracking-wide font-semibold",
+                  "px-1.5 py-0.5 rounded text-caption tracking-wide font-semibold",
                   browseMode === 'admin' 
                     ? "bg-primary-500/10 text-primary-700 dark:text-primary-300 border border-primary-500/25" 
                     : "bg-state-info-bg text-state-info border border-state-info/25"
@@ -263,7 +263,7 @@ export const CollapsibleSidebar: React.FC<CollapsibleSidebarProps> = ({
                   aria-label={`Toggle ${group.label} section`}
                   className="w-full flex items-center justify-between px-2 py-1 text-left text-surface-600 hover:text-surface-900 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring rounded-md"
                 >
-                  <span className="font-mono text-[9px] uppercase tracking-widest font-bold text-surface-500">
+                  <span className="font-mono text-caption uppercase tracking-widest font-bold text-surface-500">
                     {group.label}
                   </span>
                   <ChevronDown className={cn("w-3 h-3 transition-transform duration-200 text-surface-500", expandedGroups[group.key] ? "rotate-180" : "")} />
@@ -357,7 +357,7 @@ export const CollapsibleSidebar: React.FC<CollapsibleSidebarProps> = ({
                                 )}
                               </AnimatePresence>
                               {!isCollapsed && item.badge && (
-                                <span className="z-[var(--z-status,10)] ml-auto shrink-0 rounded-full border border-state-warning/30 bg-state-warning-bg px-1.5 py-0.5 font-mono text-[9px] font-semibold uppercase tracking-wide text-state-warning">
+                                <span className="z-[var(--z-status,10)] ml-auto shrink-0 rounded-full border border-state-warning/30 bg-state-warning-bg px-1.5 py-0.5 font-mono text-caption font-semibold uppercase tracking-wide text-state-warning">
                                   {item.badge}
                                 </span>
                               )}

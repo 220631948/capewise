@@ -69,7 +69,7 @@ describe('Badge primitive', () => {
     const xsHtml = renderToStaticMarkup(
       React.createElement(Badge, { variant: 'warning', size: 'xs', uppercase: true, mono: true }, 'ESTIMATED')
     );
-    assert.ok(xsHtml.includes('text-[9px]'), `Expected size="xs" to include text-[9px], got: ${xsHtml}`);
+    assert.ok(xsHtml.includes('text-caption'), `Expected size="xs" to include text-caption, got: ${xsHtml}`);
     assert.ok(xsHtml.includes('uppercase'), `Expected uppercase prop to include uppercase, got: ${xsHtml}`);
     assert.ok(xsHtml.includes('font-mono'), `Expected mono prop to include font-mono, got: ${xsHtml}`);
     assert.ok(xsHtml.includes('bg-state-warning-bg'), `Expected canonical state token, got: ${xsHtml}`);

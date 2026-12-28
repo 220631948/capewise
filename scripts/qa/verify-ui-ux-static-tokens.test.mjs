@@ -29,8 +29,8 @@ import path from 'node:path';
 
 const SCRIPT_PATH = path.resolve('scripts/qa/verify-ui-ux-static-tokens.mjs');
 
-function runGate(srcDir) {
-  return spawnSync(process.execPath, [SCRIPT_PATH, '--src-dir', srcDir], {
+function runGate(srcDir, extraArgs = []) {
+  return spawnSync(process.execPath, [SCRIPT_PATH, '--src-dir', srcDir, ...extraArgs], {
     encoding: 'utf8',
   });
 }
@@ -347,6 +347,83 @@ describe('verify-ui-ux-static-tokens.mjs strict token lockout gate', () => {
       assert.match(passRes.stdout, /Dark-mode double-inverted surface background .*:\s*0/);
       assert.match(passRes.stdout, /Dark-mode double-inverted surface text .*:\s*0/);
       assert.match(passRes.stdout, /Same-polarity surface bg\/text pairing .*:\s*0/);
+    });
+  });
+
+  test('fails on sub-10px arbitrary text utilities, tracks >=10px in ledger (failing under --strict), and respects token-exempt-file', () => {
+    withTempWorkspace((tmpDir) => {
+      const srcDir = path.join(tmpDir, 'src');
+      fs.mkdirSync(srcDir, { recursive: true });
+
+      fs.writeFileSync(
+        path.join(srcDir, 'MicroTextWidget.tsx'),
+        [
+          'export const MicroTextWidget = () => (',
+          '  <div>',
+          '    <span className="text-[8px]">Tiny</span>',
+          '    <span className="text-[9px] sm:text-[9.5px]">Micro</span>',
+          '  </div>',
+          ');',
+        ].join('\n')
+      );
+      fs.writeFileSync(
+        path.join(srcDir, 'PrintExempt.tsx'),
+        '// token-exempt-file: printable A4 dossier\nexport const PrintExempt = () => <span className="text-[9px]">Print</span>;\n'
+      );
+
+      const sub10Fail = runGate(srcDir);
+      assert.notStrictEqual(sub10Fail.status, 0, 'Expected non-zero exit for sub-10px text utilities');
+      assert.match(sub10Fail.stdout, /Sub-10px arbitrary text utility .*:\s*3/);
+
+      fs.writeFileSync(
+        path.join(srcDir, 'MicroTextWidget.tsx'),
+        [
+          'export const SemanticAndLedgerWidget = () => (',
+          '  <div>',
+          '    <span className="text-caption">Caption</span>',
+          '    <span className="text-meta">Meta</span>',
+          '    <span className="text-[10px] sm:text-[11px]">Legacy arbitrary</span>',
+          '  </div>',
+          ');',
+        ].join('\n')
+      );
+
+      const ledgerPass = runGate(srcDir);
+      assert.strictEqual(ledgerPass.status, 0, `Expected >=10px arbitrary text to pass as ledger, got:\n${ledgerPass.stdout}\n${ledgerPass.stderr}`);
+      assert.match(ledgerPass.stdout, /Sub-10px arbitrary text utility .*:\s*0/);
+      assert.match(ledgerPass.stdout, /⚠ LEDGER Arbitrary pixel text utility >=10px .*:\s*2/);
+
+      const strictFail = runGate(srcDir, ['--strict']);
+      assert.notStrictEqual(strictFail.status, 0, 'Expected --strict to fail on >=10px arbitrary text ledger');
+      assert.match(strictFail.stdout, /✖ FAIL \(--strict\) Arbitrary pixel text utility >=10px .*:\s*2/);
+    });
+  });
+
+  test('fails when @font-face variable weight ranges are clamped in CSS and passes when unlocked', () => {
+    withTempWorkspace((tmpDir) => {
+      const srcDir = path.join(tmpDir, 'src');
+      fs.mkdirSync(srcDir, { recursive: true });
+      fs.writeFileSync(
+        path.join(srcDir, 'Clean.tsx'),
+        'export const Clean = () => <span className="text-caption font-mono font-bold">ERF 1234</span>;\n'
+      );
+
+      const realCss = fs.readFileSync(path.resolve('src/index.css'), 'utf8');
+      const clampedCssPath = path.join(tmpDir, 'clamped.css');
+      const clampedCss = realCss
+        .replace('font-weight: 400 800;', 'font-weight: 400 500;')
+        .replace('font-weight: 100 900;', 'font-weight: 300 700;');
+      fs.writeFileSync(clampedCssPath, clampedCss);
+
+      const clampedFail = runGate(srcDir, ['--css-path', clampedCssPath]);
+      assert.notStrictEqual(clampedFail.status, 0, 'Expected clamped @font-face ranges to fail');
+      assert.match(clampedFail.stdout, /✖ FAIL @font-face "Inter": declared 300 700 \(expected 100 900\)/);
+      assert.match(clampedFail.stdout, /✖ FAIL @font-face "JetBrains Mono": declared 400 500 \(expected 400 800\)/);
+
+      const unlockedPass = runGate(srcDir);
+      assert.strictEqual(unlockedPass.status, 0, `Expected unlocked src/index.css to pass, got:\n${unlockedPass.stdout}\n${unlockedPass.stderr}`);
+      assert.match(unlockedPass.stdout, /✔ PASS @font-face "Inter": declared 100 900 \(expected 100 900\)/);
+      assert.match(unlockedPass.stdout, /✔ PASS @font-face "JetBrains Mono": declared 400 800 \(expected 400 800\)/);
     });
   });
 });

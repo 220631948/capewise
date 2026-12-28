@@ -56,7 +56,7 @@ export interface BadgeProps extends React.HTMLAttributes<HTMLSpanElement> {
 }
 
 const SIZE_CLASSES: Record<NonNullable<BadgeProps['size']>, string> = {
-  xs: 'gap-1 rounded px-1.5 py-0.5 text-[9px] font-bold tracking-wider',
+  xs: 'gap-1 rounded px-1.5 py-0.5 text-caption font-bold tracking-wider',
   sm: 'gap-1 rounded px-2 py-0.5 text-[10px] font-bold tracking-wider',
   md: 'rounded-full px-2.5 py-0.5 text-xs font-medium',
 };

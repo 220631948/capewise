@@ -180,7 +180,7 @@ export const ImpersonationLogsPage: React.FC = () => {
                       </div>
                     </td>
                     <td className="py-4 px-4">
-                      <span className={`px-2 py-0.5 rounded text-[9px] font-mono tracking-wide font-bold inline-block border ${
+                      <span className={`px-2 py-0.5 rounded text-caption font-mono tracking-wide font-bold inline-block border ${
                         log.extra?.mode === 'read-only'
                           ? "bg-state-warning-bg text-state-warning border-state-warning-border dark:border-state-warning/20"
                           : "bg-state-success-bg text-state-success border-state-success-border dark:border-state-success/20"

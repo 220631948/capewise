@@ -347,7 +347,7 @@ export const PropertySpatialContextCard: React.FC<PropertySpatialContextCardProp
               {floodIndex}
             </Badge>
           </div>
-          <span className="text-[9px] text-surface-400">
+          <span className="text-caption text-surface-400">
             {centerLat.toFixed(4)}°, {centerLon.toFixed(4)}°
           </span>
         </div>
@@ -544,7 +544,7 @@ export const PropertySpatialContextCard: React.FC<PropertySpatialContextCardProp
               </span>
             </div>
             {seismicRisk && (
-              <span className="text-[9px] font-bold px-1.5 py-0.5 rounded uppercase bg-surface-200 text-surface-700">
+              <span className="text-caption font-bold px-1.5 py-0.5 rounded uppercase bg-surface-200 text-surface-700">
                 {seismicRisk.baselineHazardTier.replace('_', ' ')}
               </span>
             )}
@@ -622,7 +622,7 @@ export const PropertySpatialContextCard: React.FC<PropertySpatialContextCardProp
                 >
                   NDVI {eo.ndvi.toFixed(2)}
                 </Badge>
-                <Badge variant="outline" className="text-[9px] px-1.5 py-0 uppercase">
+                <Badge variant="outline" className="text-caption px-1.5 py-0 uppercase">
                   {eo.lifecycleStatus}
                 </Badge>
               </div>
@@ -661,7 +661,7 @@ export const PropertySpatialContextCard: React.FC<PropertySpatialContextCardProp
         <div className="p-3 rounded-xl bg-surface-50 border border-surface-200 space-y-2 text-[11px]">
           {dossier.compositeIntelligence.primaryOpportunities.length > 0 && (
             <div className="space-y-1">
-              <span className="text-[9px] font-bold uppercase tracking-wider text-state-success">
+              <span className="text-caption font-bold uppercase tracking-wider text-state-success">
                 Key Strategic Opportunities
               </span>
               <ul className="space-y-0.5">
@@ -677,7 +677,7 @@ export const PropertySpatialContextCard: React.FC<PropertySpatialContextCardProp
 
           {dossier.compositeIntelligence.primaryRiskFlags.length > 0 && (
             <div className="space-y-1 pt-1 border-t border-surface-200">
-              <span className="text-[9px] font-bold uppercase tracking-wider text-state-warning">
+              <span className="text-caption font-bold uppercase tracking-wider text-state-warning">
                 Environmental & Physical Risk Flags
               </span>
               <ul className="space-y-0.5">
