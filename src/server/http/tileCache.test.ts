@@ -438,9 +438,22 @@ describe('server.ts tile cache wiring contract', () => {
       1,
       'layer tile endpoint must store entries via setTileCacheEntry for consistent TTL eviction',
     );
+    const wcgCadastreTileServiceSource = fs.readFileSync(
+      path.join(repoRoot, 'src/server/tiles/wcgProvincialCadastreTileService.ts'),
+      'utf8',
+    );
     assert.ok(
-      serverSource.includes('invalidateLayerTileCache(tileCache, ['),
-      'provincial cadastre background hydration must invalidate all scoped layer cache keys',
+      serverSource.includes('if (WCG_CADASTRE_LAYER_IDS.has(layerId))') &&
+        serverSource.includes('wcgProvincialCadastreTileService.getTilePbf('),
+      'server.ts must delegate provincial cadastre layer tiles to wcgProvincialCadastreTileService.getTilePbf before tileCache',
+    );
+    assert.ok(
+      !serverSource.includes('cachedProvincialCadastreGeoJson'),
+      'server.ts must not retain legacy unpaginated provincial cadastre startup hydration',
+    );
+    assert.ok(
+      wcgCadastreTileServiceSource.includes('BoundedTtlLruCache'),
+      'wcgProvincialCadastreTileService.ts must use BoundedTtlLruCache for consistent TTL eviction',
     );
   });
 });
