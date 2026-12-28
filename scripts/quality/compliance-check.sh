@@ -13,7 +13,7 @@
 # RESPONSIBILITIES:
 #   - Check code-level preconditions: consent default, PII scrubbing, rules anti-escalation,
 #     authGuard tenant scoping, Null-Island coverage, canonical rate delegation, VITE_ hygiene,
-#     untracked .env files, doc-link and documented-script integrity
+#     untracked .env files, dataset licence gate, doc-link and documented-script integrity
 #   - Enumerate regulatory / licensing / statutory items as MANUAL_REQUIRED (never PASS, never gated)
 #   - Deterministic exit codes: 0 = mechanical checks clean, 1 = FAIL, 2 = BLOCKED (missing tool or prerequisite)
 #
@@ -24,7 +24,7 @@
 # USAGE:
 #   bash scripts/quality/compliance-check.sh [--strict] [--skip-docs] [--json]
 #     --strict     treat WARN-class findings as failures
-#     --skip-docs  omit the documentation gates (sections 7)
+#     --skip-docs  omit the documentation gates (section 6)
 #     --json       emit one JSON object per result line for machine parsing
 # ============================================================
 
@@ -150,6 +150,25 @@ else
   FAILURES=$((FAILURES + 1))
 fi
 
+# 5b. Dataset licence gate — machine-enforced registry & map layer parity check
+hdr "5b. Dataset licence gate"
+
+LICENCE_GATE="$REPO_ROOT/scripts/quality/licence-gate.mjs"
+if [[ ! -f "$LICENCE_GATE" ]]; then
+  blocked "scripts/quality/licence-gate.mjs is required for this section and was not found"
+else
+  LICENCE_OUT=""
+  if LICENCE_OUT=$(node "$LICENCE_GATE" 2>&1); then
+    if printf '%s\n' "$LICENCE_OUT" | grep -q "Licence gate: WARN"; then
+      warn "licence-gate passed with non-fatal warnings — run: node scripts/quality/licence-gate.mjs"
+    else
+      pass "licence-gate passed"
+    fi
+  else
+    fail "licence-gate reported a failure — run: node scripts/quality/licence-gate.mjs"
+  fi
+fi
+
 # 6. Documentation gates — mandatory when present; missing tool is BLOCKED, never a silent pass
 hdr "6. Documentation gates"
 
@@ -161,6 +180,12 @@ else
     if [[ ! -f "$p" ]]; then
       blocked "scripts/qa/$gate.mjs is required for this section and was not found"
       continue
+    fi
+    if [[ "$gate" == "verify-permitwise-mount-parity" ]]; then
+      if ! (cd "$REPO_ROOT" && node -e "import('typescript').then(() => process.exit(0)).catch(() => process.exit(1))") >/dev/null 2>&1; then
+        blocked "verify-permitwise-mount-parity requires node_modules/typescript — run npm install"
+        continue
+      fi
     fi
     if node "$p" >/dev/null 2>&1; then
       pass "$gate passed"
