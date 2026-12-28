@@ -1073,12 +1073,14 @@ async function startServer() {
     if (!secretKey) {
       return null; // Fail closed: no HMAC secret configured
     }
+    const db = getDb();
+    if (!db) {
+      return null;
+    }
     return new PaymentGatewayService({
       provider,
       db: {
-        collection: (name: string) => ({
-          doc: (id: string) => getDb()!.collection(name).doc(id),
-        }),
+        collection: (name: string) => getDb()!.collection(name),
         runTransaction: <T>(updateFunction: (transaction: FirebaseFirestore.Transaction) => Promise<T>) =>
           getDb()!.runTransaction(updateFunction),
       },
@@ -2890,7 +2892,9 @@ async function startServer() {
       const body = req.body || {};
       const authReq = req as AuthedRequest;
       const uid = authReq.auth?.identity?.uid || authReq.auth?.decodedToken?.uid;
-      const buyerEmail = authReq.auth?.identity?.email || authReq.auth?.decodedToken?.email || body.buyerEmail || 'buyer@capewise.co.za';
+      const verifiedBuyerEmail =
+        authReq.auth?.identity?.email || authReq.auth?.decodedToken?.email || '';
+      const buyerEmail = verifiedBuyerEmail || 'buyer@capewise.co.za';
 
       // Recurring workspace subscription checkout flow (planId: 'pro' | 'team' | 'enterprise')
       if (body.planId !== undefined) {
@@ -3023,8 +3027,8 @@ async function startServer() {
         erfNumber: String(erfNumber),
         suburb: String(suburb),
         buyerEmail,
-        uid,
-        sg26: sg26 ? String(sg26) : undefined,
+        uid: uid || null,
+        sg26: sg26 ? String(sg26).trim() : null,
         returnUrl: validatedReturnUrl.url,
         cancelUrl: validatedCancelUrl.url,
         notifyUrl,
@@ -3032,11 +3036,14 @@ async function startServer() {
 
       return res.json({
         sessionId: session.sessionId,
+        reference: session.reference,
         checkoutUrl: session.checkoutUrl,
         amountZar: session.amountZar,
         currency: session.currency,
         profile: session.profile,
         isUpgrade: session.isUpgrade,
+        upgradeFromOrderId: session.upgradeFromOrderId,
+        priorPaidAmountZar: session.priorPaidAmountZar,
         isMock: session.isMock ?? false,
       });
     } catch (err) {
@@ -3132,8 +3139,15 @@ async function startServer() {
         });
       }
 
-      const pspReference = payload.m_payment_id || payload.pspReference || payload.pf_payment_id || `pf_${Date.now()}`;
-      const amountZar = Number(payload.amount_gross || payload.amountZar || 199);
+      const pspReference = payload.pf_payment_id || payload.pspReference || payload.m_payment_id || `pf_${Date.now()}`;
+      const sessionId = payload.sessionId || (payload.m_payment_id ? `pf_${payload.m_payment_id}` : pspReference);
+      const checkoutReference =
+        (typeof payload.m_payment_id === 'string' && payload.m_payment_id.trim()) ||
+        (typeof payload.checkoutReference === 'string' && payload.checkoutReference.trim()) ||
+        (typeof sessionId === 'string' && sessionId.startsWith('pf_ord_') ? sessionId.slice(3) : '') ||
+        (typeof pspReference === 'string' && pspReference.startsWith('ord_') ? pspReference : '') ||
+        null;
+      const amountZar = Number(payload.amount_gross ?? payload.amountZar ?? 199);
       const status = (payload.payment_status === 'COMPLETE' || payload.status === 'COMPLETE') ? 'COMPLETE' : (payload.status || 'FAILED');
       const buyerEmail = payload.email_address || payload.buyerEmail || 'buyer@example.com';
       const custom_str1 = payload.custom_str1 || payload.uid;
@@ -3146,12 +3160,13 @@ async function startServer() {
       const result = await Promise.race([
         paymentService.processWebhookPayment({
           pspReference,
-          sessionId: payload.sessionId || pspReference,
+          sessionId,
+          checkoutReference,
           amountZar,
           status: status as any,
           buyerEmail,
           uid: custom_str1,
-          sg26: custom_str2,
+          sg26: payload.custom_str4 || custom_str2,
           erfNumber: payload.item_name || 'Parcel',
           suburb: 'Cape Town',
           profile: custom_str3 as DossierProfile,
@@ -3161,11 +3176,24 @@ async function startServer() {
         ),
       ]);
 
+      if (result.conflict || !result.success) {
+        return res.status(409).json({
+          received: true,
+          success: false,
+          alreadyProcessed: result.alreadyProcessed,
+          conflict: Boolean(result.conflict),
+          code: result.message || 'WEBHOOK_CONFLICT',
+          message: result.message || 'Payment conflict recorded for reconciliation',
+          orderId: result.orderId,
+        });
+      }
+
       return res.status(200).json({
         received: true,
         success: result.success,
         alreadyProcessed: result.alreadyProcessed,
         entitlementToken: result.entitlementToken,
+        orderId: result.orderId,
       });
     } catch (err) {
       console.error('[Billing] Webhook error:', err);
@@ -3235,7 +3263,29 @@ async function startServer() {
         token,
       });
 
-      return res.json(result);
+      let upgradeEligible = false;
+      let upgradeAmountZar = profile === 'TIER_2_FEASIBILITY' ? 450 : 199;
+      let priorPaidAmountZar = 0;
+
+      if (!result.entitled && profile === 'TIER_2_FEASIBILITY' && sg26) {
+        const quote = await withFirestoreTimeout(
+          paymentService.findEligibleTier1Upgrade({
+            uid: uid || null,
+            buyerEmail: buyerEmail || null,
+            sg26,
+          })
+        );
+        upgradeEligible = quote.upgradeEligible;
+        upgradeAmountZar = quote.upgradeAmountZar;
+        priorPaidAmountZar = quote.priorPaidAmountZar;
+      }
+
+      return res.json({
+        ...result,
+        upgradeEligible,
+        upgradeAmountZar,
+        priorPaidAmountZar,
+      });
     } catch (err) {
       if (err?.message === 'FIRESTORE_TIMEOUT') {
         return res.status(503).json({
@@ -7286,6 +7336,52 @@ async function startServer() {
     }
   });
 
+  // 4b-i. Server-verified upgrade price quote for returning commercial snapshot buyers.
+  app.get('/api/commercial/checkout/quote', planningLimiter, async (req, res) => {
+    try {
+      const sg26 = String(req.query.sg26 || '').trim();
+      const buyerEmail = String(req.query.buyerEmail || '').toLowerCase().trim();
+      const profile = (
+        String(req.query.profile || 'TIER_2_FEASIBILITY').trim() === 'TIER_1_FACTUAL'
+          ? 'TIER_1_FACTUAL'
+          : 'TIER_2_FEASIBILITY'
+      ) as DossierProfile;
+
+      const basePriceZar = profile === 'TIER_1_FACTUAL' ? 199 : 450;
+      if (profile !== 'TIER_2_FEASIBILITY' || !sg26 || !buyerEmail) {
+        return res.json({
+          profile,
+          basePriceZar,
+          amountZar: basePriceZar,
+          upgradeEligible: false,
+          upgradeAmountZar: basePriceZar,
+          priorPaidAmountZar: 0,
+        });
+      }
+
+      const gateway = getPaymentGateway();
+      if (!gateway) {
+        return res.status(503).json({ error: 'Payment gateway not configured', code: 'PSP_NOT_CONFIGURED' });
+      }
+
+      const quote = await gateway.findEligibleTier1Upgrade({
+        buyerEmail,
+        sg26,
+      });
+
+      return res.json({
+        profile,
+        basePriceZar,
+        amountZar: quote.upgradeAmountZar,
+        upgradeEligible: quote.upgradeEligible,
+        upgradeAmountZar: quote.upgradeAmountZar,
+        priorPaidAmountZar: quote.priorPaidAmountZar,
+      });
+    } catch (err) {
+      planningError(res, err);
+    }
+  });
+
   // 4b. Commercial checkout session — creates payment session for Profile A or B.
   app.post('/api/commercial/checkout/snapshot', planningLimiter, async (req, res) => {
     try {
@@ -7322,13 +7418,13 @@ async function startServer() {
 
       const session = await gateway.createCheckoutSession({
         profile: profile as 'TIER_1_FACTUAL' | 'TIER_2_FEASIBILITY',
-        erfNumber: String(erfNumber),
-        suburb: String(suburb),
-        buyerEmail: String(buyerEmail),
+        erfNumber: String(erfNumber).trim(),
+        suburb: String(suburb).trim(),
+        buyerEmail: String(buyerEmail).toLowerCase().trim(),
         returnUrl: validatedReturnUrl.url,
         cancelUrl: validatedCancelUrl.url,
         notifyUrl,
-        sg26: sg26 ? String(sg26) : undefined,
+        sg26: sg26 ? String(sg26).trim() : null,
       });
 
       res.json(session);
@@ -7493,9 +7589,18 @@ async function startServer() {
         { sealStore, blobStore }
       );
 
+      const checkoutReference =
+        String(
+          rawBody.m_payment_id ||
+            rawBody.checkoutReference ||
+            (sessionId.startsWith('pf_ord_') ? sessionId.slice(3) : '') ||
+            ''
+        ).trim() || null;
+
       const payload = {
         pspReference,
         sessionId,
+        checkoutReference,
         amountZar,
         status: 'COMPLETE',
         buyerEmail,
@@ -7509,6 +7614,17 @@ async function startServer() {
       };
 
       const result = await gateway.processWebhookPayment(payload as any);
+
+      if (result.conflict || !result.success) {
+        return res.status(409).json({
+          success: false,
+          alreadyProcessed: result.alreadyProcessed,
+          conflict: Boolean(result.conflict),
+          code: result.message || 'WEBHOOK_CONFLICT',
+          message: result.message || 'Payment conflict recorded for reconciliation',
+          orderId: result.orderId,
+        });
+      }
 
       // Record in TransactionLedger for append-only audit trail (idempotent on gatewayPaymentId)
       try {

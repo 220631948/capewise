@@ -113,6 +113,8 @@ export function createMockPaymentCompleteHandler(
     const {
       sessionId = `sess_${Date.now()}`,
       pspReference = `mock_pf_${Date.now()}`,
+      checkoutReference,
+      reference,
       sg26 = 'unknown_sg26',
       erfNumber = '1234',
       suburb = 'Cape Town',
@@ -140,9 +142,17 @@ export function createMockPaymentCompleteHandler(
         });
       }
 
+      const resolvedCheckoutRef =
+        typeof checkoutReference === 'string' && checkoutReference.trim()
+          ? checkoutReference.trim()
+          : typeof reference === 'string' && reference.trim()
+            ? reference.trim()
+            : null;
+
       const result = await paymentService.processWebhookPayment({
         pspReference,
         sessionId,
+        checkoutReference: resolvedCheckoutRef,
         amountZar: Number(amountZar),
         status: 'COMPLETE',
         buyerEmail,
@@ -152,6 +162,16 @@ export function createMockPaymentCompleteHandler(
         suburb: String(suburb),
         profile: profile as DossierProfile,
       });
+
+      if (result.conflict || !result.success) {
+        return res.status(409).json({
+          success: false,
+          conflict: Boolean(result.conflict),
+          code: result.message || 'WEBHOOK_CONFLICT',
+          error: result.message || 'Payment conflict recorded for reconciliation',
+          orderId: result.orderId,
+        });
+      }
 
       return res.json({
         success: true,

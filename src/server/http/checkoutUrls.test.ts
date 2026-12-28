@@ -53,8 +53,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
+import fs from 'node:fs';
 import { createServer } from 'node:net';
 import { setTimeout as delay } from 'node:timers/promises';
+import { startFirestoreEmulatorStub } from './__tests__/firestoreEmulatorStub.ts';
 import {
   DEFAULT_APP_BASE_URL,
   INVALID_REDIRECT_URL_CODE,
@@ -319,12 +321,16 @@ test(
   'live POST /api/commercial/checkout/snapshot rejects untrusted redirect URLs and ignores spoofed Host/X-Forwarded-Proto',
   { timeout: 45000 },
   async () => {
+    const firebaseConfig = JSON.parse(fs.readFileSync('firebase-applet-config.json', 'utf8')) as {
+      projectId: string;
+    };
+    const firestoreStub = await startFirestoreEmulatorStub(firebaseConfig.projectId);
     const port = await freePort();
     const env: NodeJS.ProcessEnv = {
       PATH: process.env.PATH,
       HOME: process.env.HOME,
       NODE_ENV: 'production',
-      FIRESTORE_EMULATOR_HOST: '127.0.0.1:1',
+      FIRESTORE_EMULATOR_HOST: firestoreStub.host,
       GCE_METADATA_HOST: '127.0.0.1:1',
       PORT: String(port),
       PAYFAST_MERCHANT_ID: '10000100',
@@ -416,6 +422,7 @@ test(
       if (child.exitCode === null && child.signalCode === null) {
         await new Promise<void>((resolve) => child.once('exit', () => resolve()));
       }
+      await firestoreStub.close();
     }
   },
 );

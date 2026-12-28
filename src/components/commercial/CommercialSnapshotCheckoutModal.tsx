@@ -98,6 +98,12 @@ export interface CommercialSnapshotCheckoutModalProps {
   onClose: () => void;
   erfNumber: string;
   suburb: string;
+  /** Optional SG26 parcel code when launched from a resolved parcel context. */
+  sg26?: string;
+  /** Optional server-verified upgrade quote from parent entitlement status. */
+  upgradeEligible?: boolean;
+  upgradeAmountZar?: number | null;
+  priorPaidAmountZar?: number;
   /** Signed-in account email, when one exists. Optional: guests supply their own. */
   user?: { email?: string | null } | null;
   initialProfile?: DossierProfile;
@@ -145,6 +151,10 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
   user,
   erfNumber: initialErfNumber,
   suburb,
+  sg26: initialSg26,
+  upgradeEligible: initialUpgradeEligible = false,
+  upgradeAmountZar: initialUpgradeAmountZar = null,
+  priorPaidAmountZar: initialPriorPaidAmountZar = 0,
   initialProfile = 'TIER_1_FACTUAL',
   onComplete,
 }) => {
@@ -171,6 +181,19 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
   const [error, setError] = useState<CheckoutError | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [acknowledged, setAcknowledged] = useState(false);
+  const [upgradeQuote, setUpgradeQuote] = useState<{
+    upgradeEligible: boolean;
+    upgradeAmountZar: number;
+    priorPaidAmountZar: number;
+  } | null>(
+    initialUpgradeEligible && typeof initialUpgradeAmountZar === 'number'
+      ? {
+          upgradeEligible: true,
+          upgradeAmountZar: initialUpgradeAmountZar,
+          priorPaidAmountZar: initialPriorPaidAmountZar,
+        }
+      : null
+  );
   const buyerEmailInputRef = React.useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -178,7 +201,24 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
     setSelectedProfile(initialProfile);
     setSelectedSuburb(suburb);
     setParcelUnlockedOnError(false);
-  }, [initialErfNumber, initialProfile, suburb, isOpen]);
+    setUpgradeQuote(
+      initialUpgradeEligible && typeof initialUpgradeAmountZar === 'number'
+        ? {
+            upgradeEligible: true,
+            upgradeAmountZar: initialUpgradeAmountZar,
+            priorPaidAmountZar: initialPriorPaidAmountZar,
+          }
+        : null
+    );
+  }, [
+    initialErfNumber,
+    initialProfile,
+    suburb,
+    isOpen,
+    initialUpgradeEligible,
+    initialUpgradeAmountZar,
+    initialPriorPaidAmountZar,
+  ]);
 
   // Prefill the buyer email from the signed-in account when the modal opens.
   // Guests see an empty field and must supply one; it is required server-side.
@@ -194,6 +234,44 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
   // A valid email is also required by the PSP session, so validate before enabling the CTA.
   const buyerEmailValid = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(buyerEmail.trim());
   const erfNumberValid = erfNumber.trim().length > 0;
+
+  // Fetch server-verified Tier 1 → Tier 2 upgrade quote when parcel sg26 and buyer email are known.
+  useEffect(() => {
+    const trimmedSg26 = (initialSg26 || '').trim();
+    const trimmedEmail = buyerEmail.trim().toLowerCase();
+    if (!isOpen || !trimmedSg26 || !buyerEmailValid) {
+      return;
+    }
+
+    const controller = new AbortController();
+    const timer = setTimeout(async () => {
+      try {
+        const quoteUrl = resolveApiUrl(
+          `/api/commercial/checkout/quote?sg26=${encodeURIComponent(trimmedSg26)}&buyerEmail=${encodeURIComponent(trimmedEmail)}&profile=TIER_2_FEASIBILITY`
+        );
+        const resp = await fetch(quoteUrl, { signal: controller.signal });
+        if (!resp.ok || controller.signal.aborted) return;
+        const data = await resp.json();
+        if (controller.signal.aborted) return;
+        if (data?.upgradeEligible && typeof data.upgradeAmountZar === 'number') {
+          setUpgradeQuote({
+            upgradeEligible: true,
+            upgradeAmountZar: data.upgradeAmountZar,
+            priorPaidAmountZar: Number(data.priorPaidAmountZar || 0),
+          });
+        } else {
+          setUpgradeQuote(null);
+        }
+      } catch {
+        // Silent fallback to standard catalog pricing if quote endpoint is unreachable
+      }
+    }, 150);
+
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [isOpen, initialSg26, buyerEmail, buyerEmailValid]);
   const clearError = useCallback(() => {
     setError(null);
     setState((prev) => (prev === 'error' ? 'idle' : prev));
@@ -233,7 +311,7 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
             profile: selectedProfile,
             erfNumber: resolvedErf,
             suburb: targetSuburb,
-            sg26: lookupResult?.sg26Code,
+            sg26: lookupResult?.sg26Code || initialSg26 || undefined,
             buyerEmail: buyerEmail.trim(),
             returnUrl: window.location.origin + '/commercial/success',
             cancelUrl: window.location.origin + `/commercial/cancel?${cancelQuery}`,
@@ -265,7 +343,7 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
         setIsLoading(false);
       }
     },
-    [selectedProfile, erfNumber, selectedSuburb, buyerEmail]
+    [selectedProfile, erfNumber, selectedSuburb, buyerEmail, initialSg26]
   );
 
   // Step 1: Lookup erf to disambiguate before checkout
@@ -592,11 +670,26 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
               <DossierTierComparisonTable
                 variant="full"
                 selectedProfile={selectedProfile}
+                tier2UpgradeQuote={upgradeQuote}
                 onSelectTier={(profile) => {
                   setSelectedProfile(profile);
                   if (error) clearError();
                 }}
               />
+
+              {selectedProfile === 'TIER_2_FEASIBILITY' && upgradeQuote?.upgradeEligible && (
+                <div
+                  className="p-3 rounded-lg bg-state-success/10 border border-state-success/30 text-state-success text-xs flex items-center justify-between gap-2"
+                  data-testid="commercial-upgrade-credit-banner"
+                >
+                  <span>
+                    Returning Tier 1 buyer credit applied: R{upgradeQuote.priorPaidAmountZar} off Tier 2 Feasibility.
+                  </span>
+                  <span className="font-mono font-bold shrink-0">
+                    R{upgradeQuote.upgradeAmountZar}
+                  </span>
+                </div>
+              )}
 
               {/* Acknowledgement gate: profile-specific dossier scope & verification notice */}
               <div className="flex items-start gap-3 p-3 rounded-lg border border-border-default bg-elevated/50">
@@ -673,7 +766,11 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
                 ) : (
                   <CreditCard className="w-4 h-4 mr-2" />
                 )}
-                {state === 'session' ? 'Redirecting to payment…' : 'Create Checkout Session'}
+                {state === 'session'
+                  ? 'Redirecting to payment…'
+                  : selectedProfile === 'TIER_2_FEASIBILITY' && upgradeQuote?.upgradeEligible
+                    ? `Create Checkout Session (R${upgradeQuote.upgradeAmountZar})`
+                    : 'Create Checkout Session'}
               </Button>
 
               {session && (

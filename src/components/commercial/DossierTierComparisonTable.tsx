@@ -98,6 +98,11 @@ export interface DossierTierComparisonTableProps {
   onSelectTier?: (profile: DossierProfile) => void;
   variant?: 'full' | 'compact';
   className?: string;
+  tier2UpgradeQuote?: {
+    upgradeEligible: boolean;
+    upgradeAmountZar: number;
+    priorPaidAmountZar: number;
+  } | null;
 }
 
 const renderCellValue = (value: boolean | string, tierLabel: string) => {
@@ -125,9 +130,15 @@ export const DossierTierComparisonTable: React.FC<DossierTierComparisonTableProp
   onSelectTier,
   variant = 'full',
   className,
+  tier2UpgradeQuote = null,
 }) => {
   const tiers = [DOSSIER_TIERS.TIER_1_FACTUAL, DOSSIER_TIERS.TIER_2_FEASIBILITY];
   const isCompact = variant === 'compact';
+  const showTier2Upgrade = Boolean(
+    tier2UpgradeQuote?.upgradeEligible &&
+      typeof tier2UpgradeQuote.upgradeAmountZar === 'number' &&
+      tier2UpgradeQuote.upgradeAmountZar < DOSSIER_TIERS.TIER_2_FEASIBILITY.priceZar
+  );
 
   return (
     <section
@@ -149,6 +160,7 @@ export const DossierTierComparisonTable: React.FC<DossierTierComparisonTableProp
               : 'border-surface-300 bg-surface-100 hover:border-primary-500/60'
           );
 
+          const isTier2UpgradeCard = tier.id === 'TIER_2_FEASIBILITY' && showTier2Upgrade && tier2UpgradeQuote;
           const inner = (
             <div className="flex items-start justify-between gap-2">
               <div className="min-w-0">
@@ -157,10 +169,28 @@ export const DossierTierComparisonTable: React.FC<DossierTierComparisonTableProp
                 <p className="text-[10px] font-medium text-primary-700 dark:text-primary-300 mt-1">
                   {tier.statutoryBasis}
                 </p>
+                {isTier2UpgradeCard && (
+                  <p className="text-[10px] font-semibold text-state-success mt-1">
+                    R{tier2UpgradeQuote.priorPaidAmountZar} Tier 1 credit applied
+                  </p>
+                )}
               </div>
-              <span className="shrink-0 text-sm font-mono font-bold text-primary-600 dark:text-primary-400">
-                R{tier.priceZar}
-              </span>
+              <div className="shrink-0 text-right">
+                {isTier2UpgradeCard ? (
+                  <>
+                    <span className="block text-sm font-mono font-bold text-state-success">
+                      R{tier2UpgradeQuote.upgradeAmountZar}
+                    </span>
+                    <span className="block text-[10px] font-mono text-surface-500 line-through">
+                      R{tier.priceZar}
+                    </span>
+                  </>
+                ) : (
+                  <span className="text-sm font-mono font-bold text-primary-600 dark:text-primary-400">
+                    R{tier.priceZar}
+                  </span>
+                )}
+              </div>
             </div>
           );
 

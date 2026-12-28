@@ -67,6 +67,9 @@ export interface EntitlementState {
   exportsUsed: number | null;
   exportQuota: number | null;
   quotaExhausted: boolean;
+  upgradeEligible: boolean;
+  upgradeAmountZar: number | null;
+  priorPaidAmountZar: number;
   isLoading: boolean;
   isCheckingOut: boolean;
   checkoutError: string | null;

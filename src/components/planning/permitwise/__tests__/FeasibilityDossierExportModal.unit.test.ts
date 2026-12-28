@@ -685,3 +685,84 @@ test('13. Rapid profile switching aborts superseded request via AbortController 
     globalThis.fetch = origFetch;
   }
 });
+
+test('14. FeasibilityDossierExportModal renders R251 upgrade price when entitlement status reports Tier 1 credit', async () => {
+  const { auth } = await import('@/lib/firebase');
+  const origFetch = globalThis.fetch;
+  const origCurrentUserDescriptor = Object.getOwnPropertyDescriptor(auth, 'currentUser');
+  const tier2Dossier = await FeasibilityDossierService.generateDossier(
+    { ...mockFeature, propertyId: 'C016000100005544300000' },
+    { profile: 'TIER_2_FEASIBILITY' }
+  );
+
+  try {
+    Object.defineProperty(auth, 'currentUser', {
+      configurable: true,
+      get: () => ({
+        uid: 'buyer-uid-1',
+        email: 'buyer1@example.com',
+        getIdToken: async () => 'mock-id-token-for-unit-test',
+      }),
+    });
+
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes('/api/billing/entitlements/status')) {
+        return new Response(
+          JSON.stringify({
+            entitled: false,
+            upgradeEligible: true,
+            upgradeAmountZar: 251,
+            priorPaidAmountZar: 199,
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } }
+        );
+      }
+      if (url.includes('/dossier/compile')) {
+        return new Response(JSON.stringify(tier2Dossier), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        });
+      }
+      return new Response('{}', { status: 404 });
+    }) as typeof fetch;
+
+    await withModalDom(async ({ container, document }) => {
+      const root = createRoot(container);
+      try {
+        await act(async () => {
+          root.render(
+            React.createElement(FeasibilityDossierExportModal, {
+              isOpen: true,
+              onClose: () => {},
+              feature: { ...mockFeature, propertyId: 'C016000100005544300000' },
+              initialProfile: 'TIER_2_FEASIBILITY',
+            })
+          );
+        });
+        await flushMicrotasks(5);
+
+        const priceEl = document.querySelector('[data-testid="dossier-checkout-price"]');
+        assert.ok(priceEl, 'dossier checkout price badge must render');
+        assert.equal(priceEl.textContent?.trim(), 'R251');
+        assert.ok(
+          (document.body.textContent || '').includes('R199 Tier 1 credit applied'),
+          'modal must show R199 Tier 1 credit applied notice'
+        );
+        const upgradeBtn = findButtonByText(document, 'Upgrade PDF with PayFast (R251)');
+        assert.ok(upgradeBtn, 'PayFast CTA must render R251 upgrade price');
+      } finally {
+        await act(async () => {
+          root.unmount();
+        });
+      }
+    });
+  } finally {
+    globalThis.fetch = origFetch;
+    if (origCurrentUserDescriptor) {
+      Object.defineProperty(auth, 'currentUser', origCurrentUserDescriptor);
+    } else {
+      delete (auth as unknown as Record<string, unknown>).currentUser;
+    }
+  }
+});

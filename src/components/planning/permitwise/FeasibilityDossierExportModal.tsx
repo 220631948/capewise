@@ -143,6 +143,9 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
     exportsUsed: subscriptionExportsUsed,
     exportQuota: subscriptionExportQuota,
     quotaExhausted: subscriptionQuotaExhausted,
+    upgradeEligible,
+    upgradeAmountZar,
+    priorPaidAmountZar,
     isLoading: isEntitlementLoading,
     isCheckingOut,
     checkoutError,
@@ -153,6 +156,15 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
     erfNumber: erfLabel,
     suburb: suburbLabel,
   });
+
+  const isTier2Upgrade =
+    selectedProfile === 'TIER_2_FEASIBILITY' &&
+    upgradeEligible &&
+    typeof upgradeAmountZar === 'number' &&
+    upgradeAmountZar < DOSSIER_TIERS[selectedProfile].priceZar;
+  const displayedPriceZar = isTier2Upgrade
+    ? upgradeAmountZar
+    : DOSSIER_TIERS[selectedProfile].priceZar;
 
   const effectiveIsEntitled = isEntitled || Boolean(guestEntitledToken);
   const effectiveToken = entitlementToken || guestEntitledToken;
@@ -565,10 +577,21 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
                       </div>
                     </div>
                     <div className="text-right">
-                      <span className="text-sm font-black text-state-success">
-                        R{DOSSIER_TIERS[selectedProfile].priceZar}
+                      <span className="text-sm font-black text-state-success" data-testid="dossier-checkout-price">
+                        R{displayedPriceZar}
                       </span>
-                      <span className="text-[9px] text-surface-500 block font-mono">one-time</span>
+                      {isTier2Upgrade ? (
+                        <>
+                          <span className="text-[10px] text-surface-500 block font-mono line-through">
+                            R{DOSSIER_TIERS[selectedProfile].priceZar}
+                          </span>
+                          <span className="text-[10px] text-state-success block font-semibold">
+                            R{priorPaidAmountZar} Tier 1 credit applied
+                          </span>
+                        </>
+                      ) : (
+                        <span className="text-[9px] text-surface-500 block font-mono">one-time</span>
+                      )}
                     </div>
                   </div>
                   {checkoutError && (
@@ -940,7 +963,9 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
                   <>
                     <CreditCard className="w-3.5 h-3.5" />
                     <span>
-                      Unlock PDF with PayFast (R{DOSSIER_TIERS[selectedProfile].priceZar})
+                      {isTier2Upgrade
+                        ? `Upgrade PDF with PayFast (R${displayedPriceZar})`
+                        : `Unlock PDF with PayFast (R${displayedPriceZar})`}
                     </span>
                   </>
                 )}
@@ -983,6 +1008,10 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
             user={auth.currentUser}
             erfNumber={String(dossier.property.erfNumber || feature.erfNumber || '')}
             suburb={String(dossier.property.suburb || (feature as any).suburb || 'Cape Town')}
+            sg26={sg26Code || undefined}
+            upgradeEligible={upgradeEligible}
+            upgradeAmountZar={upgradeAmountZar}
+            priorPaidAmountZar={priorPaidAmountZar}
             initialProfile={selectedProfile}
             onComplete={async (result) => {
               setIsCommercialCheckoutOpen(false);

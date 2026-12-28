@@ -31,6 +31,13 @@
  *   Output: Checkout session URL, HMAC download token, and transaction records.
  *
  * CHANGE NOTES:
+ *   - 2026-12-28 (checkout intents & atomic credit consumption): added server-side
+ *     `findEligibleTier1Upgrade` lookup, removed trust in caller-supplied
+ *     `priorPaidAmountZar`/`upgradeFromOrderId` inside `createCheckoutSession`,
+ *     persisted `checkout_intents/{reference}` records, and updated
+ *     `processWebhookPayment` to verify intent amount and atomically mark prior
+ *     Tier 1 orders with `upgradedToOrderId` and `consumedAt` inside one Firestore
+ *     transaction (recording `CONFLICT` anomalies on replay or mismatch).
  *   - 2026-12-25 (order status lookup hardening): increased createCheckoutSession order
  *     reference and MockPaymentProvider sessionId entropy from 64-bit to 128-bit
  *     (16 random bytes / 32 hex chars), appended session_id to PayFast return_url before
@@ -86,41 +93,70 @@ export interface CreateCheckoutParams {
   returnUrl: string;
   cancelUrl: string;
   notifyUrl?: string;
-  uid?: string;
-  sg26?: string;
-  upgradeFromOrderId?: string;
+  uid?: string | null;
+  sg26?: string | null;
+  upgradeFromOrderId?: string | null;
   priorPaidAmountZar?: number;
   metadata?: Record<string, any>;
 }
 
+export interface UpgradeEligibilityQuote {
+  upgradeEligible: boolean;
+  upgradeAmountZar: number;
+  priorPaidAmountZar: number;
+  upgradeFromOrderId: string | null;
+}
+
+export interface CheckoutIntentRecord {
+  reference: string;
+  sessionId: string;
+  amountZar: number;
+  profile: DossierProfile;
+  sg26: string | null;
+  erfNumber: string;
+  suburb: string;
+  buyerEmail: string;
+  uid: string | null;
+  upgradeFromOrderId: string | null;
+  priorPaidAmountZar: number;
+  isUpgrade: boolean;
+  status: 'PENDING' | 'COMPLETED' | 'CONFLICT';
+  createdAt: string;
+}
+
 export interface CheckoutSessionResult {
   sessionId: string;
+  reference: string;
   checkoutUrl: string;
   amountZar: number;
   currency: 'ZAR';
   profile: DossierProfile;
   isUpgrade: boolean;
+  upgradeFromOrderId: string | null;
+  priorPaidAmountZar: number;
   isMock?: boolean;
 }
 
 export interface WebhookPayload {
   pspReference: string;
   sessionId: string;
+  checkoutReference?: string | null;
   amountZar: number;
   status: 'COMPLETE' | 'FAILED' | 'CANCELLED';
   buyerEmail: string;
   erfNumber: string;
   suburb: string;
   profile: DossierProfile;
-  uid?: string;
-  sg26?: string;
-  sealId?: string;
+  uid?: string | null;
+  sg26?: string | null;
+  sealId?: string | null;
   metadata?: Record<string, any>;
 }
 
 export interface WebhookProcessResult {
   success: boolean;
   alreadyProcessed: boolean;
+  conflict?: boolean;
   message?: string;
   entitlementToken?: string;
   orderId?: string;
@@ -982,13 +1018,131 @@ export class PaymentGatewayService {
   }
 
   /**
+   * Look up a PAID, unconsumed TIER_1_FACTUAL order in commercial_transactions
+   * matching the parcel (`sg26`) and buyer identity (`uid` or normalized `buyerEmail`).
+   * Server-side pricing authority for Tier 1 → Tier 2 R251 upgrade deltas.
+   */
+  public async findEligibleTier1Upgrade(params: {
+    uid?: string | null;
+    buyerEmail?: string | null;
+    sg26?: string | null;
+  }): Promise<UpgradeEligibilityQuote> {
+    const defaultQuote: UpgradeEligibilityQuote = {
+      upgradeEligible: false,
+      upgradeAmountZar: 450,
+      priorPaidAmountZar: 0,
+      upgradeFromOrderId: null,
+    };
+
+    const normalizedSg26 = typeof params.sg26 === 'string' ? params.sg26.trim() : '';
+    const normalizedUid = typeof params.uid === 'string' ? params.uid.trim() : '';
+    const normalizedEmail = typeof params.buyerEmail === 'string' ? params.buyerEmail.toLowerCase().trim() : '';
+
+    if (!this.db || !normalizedSg26 || (!normalizedUid && !normalizedEmail)) {
+      return defaultQuote;
+    }
+
+    const col = this.db.collection('commercial_transactions');
+    if (typeof col.where !== 'function') {
+      return defaultQuote;
+    }
+
+    const matchesUnconsumedTier1 = (doc: {
+      id: string;
+      data: () => Record<string, unknown> | undefined;
+    }): UpgradeEligibilityQuote | null => {
+      const data = doc.data();
+      if (!data || typeof data !== 'object') return null;
+      if (data.status !== 'PAID' || data.profile !== 'TIER_1_FACTUAL') return null;
+      if (String(data.sg26 || '').trim() !== normalizedSg26) return null;
+      if (data.upgradedToOrderId || data.consumedAt) return null;
+
+      // Cross-user guard: if both caller and stored order carry a uid, they must match.
+      const storedUid = typeof data.uid === 'string' ? data.uid.trim() : '';
+      if (normalizedUid && storedUid && storedUid !== normalizedUid) {
+        return null;
+      }
+
+      const paidAmount = Number(data.amountZar ?? 0);
+      if (!Number.isFinite(paidAmount) || paidAmount <= 0) return null;
+
+      const creditableAmount = Math.min(paidAmount, 199);
+      const { amountZar } = this.calculatePriceZar('TIER_2_FEASIBILITY', creditableAmount);
+      return {
+        upgradeEligible: true,
+        upgradeAmountZar: amountZar,
+        priorPaidAmountZar: creditableAmount,
+        upgradeFromOrderId: doc.id || String(data.pspReference || ''),
+      };
+    };
+
+    const queryByIdentity = async (field: 'uid' | 'buyerEmail', value: string): Promise<UpgradeEligibilityQuote | null> => {
+      const snapshot = await col
+        .where(field, '==', value)
+        .where('sg26', '==', normalizedSg26)
+        .where('profile', '==', 'TIER_1_FACTUAL')
+        .where('status', '==', 'PAID')
+        .get();
+
+      if (!snapshot || snapshot.empty || !Array.isArray(snapshot.docs)) {
+        return null;
+      }
+      for (const doc of snapshot.docs) {
+        const match = matchesUnconsumedTier1(doc);
+        if (match) return match;
+      }
+      return null;
+    };
+
+    try {
+      if (normalizedUid) {
+        const byUid = await queryByIdentity('uid', normalizedUid);
+        if (byUid) return byUid;
+      }
+      if (normalizedEmail) {
+        const byEmail = await queryByIdentity('buyerEmail', normalizedEmail);
+        if (byEmail) return byEmail;
+      }
+    } catch (err) {
+      console.warn('[PaymentGatewayService] findEligibleTier1Upgrade query error:', err);
+    }
+
+    return defaultQuote;
+  }
+
+  /**
    * Create an unauthenticated or authenticated commercial checkout session.
+   * Server is the sole pricing authority: caller-supplied priorPaidAmountZar and
+   * upgradeFromOrderId are ignored in favor of verified commercial_transactions lookups.
    */
   async createCheckoutSession(params: CreateCheckoutParams): Promise<CheckoutSessionResult> {
     if (!this.provider) {
       throw new Error('PSP_NOT_CONFIGURED');
     }
-    const { amountZar, isUpgrade } = this.calculatePriceZar(params.profile, params.priorPaidAmountZar);
+
+    const normalizedBuyerEmail = params.buyerEmail.toLowerCase().trim();
+    const normalizedUid = typeof params.uid === 'string' && params.uid.trim() ? params.uid.trim() : null;
+    const normalizedSg26 = typeof params.sg26 === 'string' && params.sg26.trim() ? params.sg26.trim() : null;
+
+    let verifiedPriorPaidAmountZar = 0;
+    let verifiedUpgradeFromOrderId: string | null = null;
+
+    if (params.profile === 'TIER_2_FEASIBILITY' && normalizedSg26) {
+      const eligibility = await this.findEligibleTier1Upgrade({
+        uid: normalizedUid,
+        buyerEmail: normalizedBuyerEmail,
+        sg26: normalizedSg26,
+      });
+      if (eligibility.upgradeEligible && eligibility.upgradeFromOrderId) {
+        verifiedPriorPaidAmountZar = eligibility.priorPaidAmountZar;
+        verifiedUpgradeFromOrderId = eligibility.upgradeFromOrderId;
+      }
+    }
+
+    const { amountZar, isUpgrade } = this.calculatePriceZar(
+      params.profile,
+      verifiedPriorPaidAmountZar > 0 ? verifiedPriorPaidAmountZar : undefined
+    );
     const reference = `ord_${crypto.randomBytes(16).toString('hex')}`;
     const itemName =
       params.profile === 'TIER_1_FACTUAL'
@@ -998,7 +1152,7 @@ export class PaymentGatewayService {
     const session = await this.provider.createSession({
       amountZar,
       reference,
-      buyerEmail: params.buyerEmail,
+      buyerEmail: normalizedBuyerEmail,
       itemName,
       returnUrl: params.returnUrl,
       cancelUrl: params.cancelUrl,
@@ -1007,17 +1161,39 @@ export class PaymentGatewayService {
         erfNumber: params.erfNumber,
         suburb: params.suburb,
         profile: params.profile,
-        sg26: params.sg26,
+        ...(normalizedSg26 ? { sg26: normalizedSg26 } : {}),
       },
     });
 
+    const intentRecord: CheckoutIntentRecord = {
+      reference,
+      sessionId: session.sessionId,
+      amountZar,
+      profile: params.profile,
+      sg26: normalizedSg26,
+      erfNumber: params.erfNumber,
+      suburb: params.suburb,
+      buyerEmail: normalizedBuyerEmail,
+      uid: normalizedUid,
+      upgradeFromOrderId: verifiedUpgradeFromOrderId,
+      priorPaidAmountZar: verifiedPriorPaidAmountZar,
+      isUpgrade,
+      status: 'PENDING',
+      createdAt: new Date().toISOString(),
+    };
+
+    await this.db.collection('checkout_intents').doc(reference).set(intentRecord);
+
     return {
       sessionId: session.sessionId,
+      reference,
       checkoutUrl: session.checkoutUrl,
       amountZar,
       currency: 'ZAR',
       profile: params.profile,
       isUpgrade,
+      upgradeFromOrderId: verifiedUpgradeFromOrderId,
+      priorPaidAmountZar: verifiedPriorPaidAmountZar,
       isMock: this.provider.name === 'mock',
     };
   }
@@ -1075,7 +1251,24 @@ export class PaymentGatewayService {
   }
 
   /**
-   * Atomically process incoming PSP webhook with Firestore idempotency guarantee.
+   * Resolve checkout_intents document reference from webhook payload fields.
+   */
+  private resolveCheckoutIntentId(payload: WebhookPayload): string {
+    if (typeof payload.checkoutReference === 'string' && payload.checkoutReference.trim()) {
+      return payload.checkoutReference.trim();
+    }
+    if (typeof payload.sessionId === 'string' && payload.sessionId.startsWith('pf_ord_')) {
+      return payload.sessionId.slice(3);
+    }
+    if (typeof payload.pspReference === 'string' && payload.pspReference.startsWith('ord_')) {
+      return payload.pspReference;
+    }
+    return '';
+  }
+
+  /**
+   * Atomically process incoming PSP webhook with Firestore idempotency guarantee,
+   * checkout_intents verification, and single-use Tier 1 credit consumption.
    */
   async processWebhookPayment(payload: WebhookPayload): Promise<WebhookProcessResult> {
     if (payload.status !== 'COMPLETE') {
@@ -1086,8 +1279,11 @@ export class PaymentGatewayService {
       };
     }
     const txRef = this.db.collection('commercial_transactions').doc(payload.pspReference);
+    const intentId = this.resolveCheckoutIntentId(payload);
+    const intentRef = intentId ? this.db.collection('checkout_intents').doc(intentId) : null;
 
     return this.db.runTransaction(async (transaction: any) => {
+      // 1. All transactional reads MUST occur before any writes.
       const existingDoc = await transaction.get(txRef);
       if (existingDoc.exists) {
         const data = existingDoc.data();
@@ -1101,36 +1297,175 @@ export class PaymentGatewayService {
             sealId: data.sealId,
           };
         }
+        if (data.status === 'CONFLICT') {
+          return {
+            success: false,
+            alreadyProcessed: true,
+            conflict: true,
+            message: data.conflictReason || 'UPGRADE_CREDIT_ALREADY_CONSUMED',
+            orderId: data.orderId || data.pspReference,
+          };
+        }
       }
+
+      const intentDoc = intentRef ? await transaction.get(intentRef) : null;
+      const intentData: CheckoutIntentRecord | null =
+        intentDoc && intentDoc.exists ? (intentDoc.data() as CheckoutIntentRecord) : null;
+
+      const priorOrderId =
+        intentData && typeof intentData.upgradeFromOrderId === 'string' && intentData.upgradeFromOrderId.trim()
+          ? intentData.upgradeFromOrderId.trim()
+          : null;
+      const priorOrderRef = priorOrderId
+        ? this.db.collection('commercial_transactions').doc(priorOrderId)
+        : null;
+      const priorOrderDoc = priorOrderRef ? await transaction.get(priorOrderRef) : null;
+      const priorOrderData = priorOrderDoc && priorOrderDoc.exists ? priorOrderDoc.data() : null;
+
+      const nowIso = new Date().toISOString();
+      const receivedAmountZar = Number(payload.amountZar);
+
+      const recordConflict = async (conflictReason: string, extra: Record<string, unknown> = {}) => {
+        const conflictRecord = {
+          pspReference: payload.pspReference,
+          sessionId: payload.sessionId,
+          checkoutReference: intentId || null,
+          amountZar: receivedAmountZar,
+          buyerEmail: (intentData?.buyerEmail || payload.buyerEmail || '').toLowerCase().trim(),
+          uid: intentData?.uid ?? (payload.uid ? String(payload.uid).trim() : null),
+          sg26: intentData?.sg26 ?? (payload.sg26 ? String(payload.sg26).trim() : null),
+          erfNumber: intentData?.erfNumber || payload.erfNumber,
+          suburb: intentData?.suburb || payload.suburb,
+          profile: intentData?.profile || payload.profile,
+          upgradeFromOrderId: priorOrderId,
+          status: 'CONFLICT',
+          conflictReason,
+          reconciliationRequired: true,
+          recordedAt: nowIso,
+          ...extra,
+        };
+        await transaction.set(txRef, conflictRecord);
+        if (intentRef && intentData) {
+          await transaction.set(intentRef, {
+            ...intentData,
+            status: 'CONFLICT',
+            conflictOrderId: payload.pspReference,
+            conflictReason,
+            updatedAt: nowIso,
+          });
+        }
+        return {
+          success: false,
+          alreadyProcessed: false,
+          conflict: true,
+          message: conflictReason,
+          orderId: payload.pspReference,
+        };
+      };
+
+      // 2. Verify checkout intent amount and Tier 1 credit consumption invariants.
+      if (intentData) {
+        const expectedAmountZar = Number(intentData.amountZar);
+        if (!Number.isFinite(receivedAmountZar) || Math.abs(receivedAmountZar - expectedAmountZar) > 0.01) {
+          return recordConflict('AMOUNT_MISMATCH', {
+            expectedAmountZar,
+            receivedAmountZar,
+          });
+        }
+
+        if (priorOrderId) {
+          if (!priorOrderData || priorOrderData.status !== 'PAID' || priorOrderData.profile !== 'TIER_1_FACTUAL') {
+            return recordConflict('INVALID_UPGRADE_SOURCE');
+          }
+
+          if (priorOrderData.upgradedToOrderId || priorOrderData.consumedAt) {
+            return recordConflict('UPGRADE_CREDIT_ALREADY_CONSUMED', {
+              existingUpgradedToOrderId: priorOrderData.upgradedToOrderId || null,
+            });
+          }
+
+          const intentSg26 = intentData.sg26 ? intentData.sg26.trim() : '';
+          const priorSg26 = typeof priorOrderData.sg26 === 'string' ? priorOrderData.sg26.trim() : '';
+          if (!intentSg26 || intentSg26 !== priorSg26) {
+            return recordConflict('UPGRADE_PARCEL_MISMATCH');
+          }
+
+          const intentUid = intentData.uid ? intentData.uid.trim() : '';
+          const priorUid = typeof priorOrderData.uid === 'string' ? priorOrderData.uid.trim() : '';
+          const intentEmail = intentData.buyerEmail.toLowerCase().trim();
+          const priorEmail = String(priorOrderData.buyerEmail || '').toLowerCase().trim();
+          const uidMatches = Boolean(intentUid && priorUid && intentUid === priorUid);
+          const emailMatches = Boolean(
+            intentEmail && priorEmail && intentEmail === priorEmail && (!intentUid || !priorUid || intentUid === priorUid)
+          );
+          if (!uidMatches && !emailMatches) {
+            return recordConflict('UPGRADE_BUYER_MISMATCH');
+          }
+        }
+      } else if (payload.profile === 'TIER_2_FEASIBILITY' && receivedAmountZar < 450) {
+        // Defense-in-depth: never grant a discounted Tier 2 unlock without a verified checkout intent.
+        return recordConflict('UNVERIFIED_DISCOUNTED_UPGRADE', {
+          expectedAmountZar: 450,
+          receivedAmountZar,
+        });
+      }
+
+      // 3. Authoritative settlement metadata (prefer server-persisted checkout intent).
+      const authoritativeBuyerEmail = (intentData?.buyerEmail || payload.buyerEmail).toLowerCase().trim();
+      const authoritativeUid = intentData?.uid ?? (payload.uid ? String(payload.uid).trim() : null);
+      const authoritativeSg26 = intentData?.sg26 ?? (payload.sg26 ? String(payload.sg26).trim() : null);
+      const authoritativeProfile: DossierProfile = intentData?.profile || payload.profile;
+      const authoritativeErfNumber = intentData?.erfNumber || payload.erfNumber;
+      const authoritativeSuburb = intentData?.suburb || payload.suburb;
 
       const dummySealId = payload.sealId || crypto.createHash('sha256').update(payload.pspReference).digest('hex');
       const entitlementToken = this.issueEntitlementToken({
         sealId: dummySealId,
-        buyerEmail: payload.buyerEmail,
-        uid: payload.uid,
-        sg26: payload.sg26,
-        profile: payload.profile,
+        buyerEmail: authoritativeBuyerEmail,
+        uid: authoritativeUid || undefined,
+        sg26: authoritativeSg26 || undefined,
+        profile: authoritativeProfile,
         durationHours: 24,
       });
 
       const orderData = {
         pspReference: payload.pspReference,
         sessionId: payload.sessionId,
-        amountZar: payload.amountZar,
-        buyerEmail: payload.buyerEmail,
-        uid: payload.uid || null,
-        sg26: payload.sg26 || null,
-        erfNumber: payload.erfNumber,
-        suburb: payload.suburb,
-        profile: payload.profile,
+        checkoutReference: intentId || null,
+        amountZar: receivedAmountZar,
+        buyerEmail: authoritativeBuyerEmail,
+        uid: authoritativeUid,
+        sg26: authoritativeSg26,
+        erfNumber: authoritativeErfNumber,
+        suburb: authoritativeSuburb,
+        profile: authoritativeProfile,
+        upgradeFromOrderId: priorOrderId,
+        isUpgrade: Boolean(priorOrderId),
         status: 'PAID',
         entitlementToken,
         sealId: dummySealId,
-        paidAt: new Date().toISOString(),
+        paidAt: nowIso,
         expiresAt: new Date(Date.now() + 24 * 3600 * 1000).toISOString(),
       };
 
       await transaction.set(txRef, orderData);
+
+      if (priorOrderRef && priorOrderData) {
+        await transaction.set(priorOrderRef, {
+          ...priorOrderData,
+          upgradedToOrderId: payload.pspReference,
+          consumedAt: nowIso,
+        });
+      }
+
+      if (intentRef && intentData) {
+        await transaction.set(intentRef, {
+          ...intentData,
+          status: 'COMPLETED',
+          orderId: payload.pspReference,
+          completedAt: nowIso,
+        });
+      }
 
       return {
         success: true,

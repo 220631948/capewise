@@ -58,6 +58,7 @@ export interface BillingCheckoutUrls {
 
 export interface BillingMockCompleteSession {
   sessionId: string;
+  reference?: string;
   amountZar: number;
 }
 
@@ -83,6 +84,9 @@ export interface BillingEntitlementState {
   exportsUsed: number | null;
   exportQuota: number | null;
   quotaExhausted: boolean;
+  upgradeEligible: boolean;
+  upgradeAmountZar: number | null;
+  priorPaidAmountZar: number;
   isLoading: boolean;
   isCheckingOut: boolean;
   checkoutError: string | null;
@@ -110,6 +114,9 @@ export function useBillingEntitlementCore({
   const [exportsUsed, setExportsUsed] = useState<number | null>(null);
   const [exportQuota, setExportQuota] = useState<number | null>(null);
   const [quotaExhausted, setQuotaExhausted] = useState(false);
+  const [upgradeEligible, setUpgradeEligible] = useState(false);
+  const [upgradeAmountZar, setUpgradeAmountZar] = useState<number | null>(null);
+  const [priorPaidAmountZar, setPriorPaidAmountZar] = useState(0);
   const [isLoading, setIsLoading] = useState(false);
   const [isCheckingOut, setIsCheckingOut] = useState(false);
   const [checkoutError, setCheckoutError] = useState<string | null>(null);
@@ -155,6 +162,9 @@ export function useBillingEntitlementCore({
       exportQuota?: number | null;
       quotaExhausted?: boolean;
       entitlementSource?: EntitlementSource | null;
+      upgradeEligible?: boolean;
+      upgradeAmountZar?: number | null;
+      priorPaidAmountZar?: number;
     }): boolean => {
       if (!isCurrent()) return false;
       setIsEntitled(false);
@@ -165,6 +175,17 @@ export function useBillingEntitlementCore({
       setExportsUsed(subscriptionMeta?.exportsUsed ?? null);
       setExportQuota(subscriptionMeta?.exportQuota ?? null);
       setQuotaExhausted(Boolean(subscriptionMeta?.quotaExhausted));
+      setUpgradeEligible(Boolean(subscriptionMeta?.upgradeEligible));
+      setUpgradeAmountZar(
+        typeof subscriptionMeta?.upgradeAmountZar === 'number'
+          ? subscriptionMeta.upgradeAmountZar
+          : null
+      );
+      setPriorPaidAmountZar(
+        typeof subscriptionMeta?.priorPaidAmountZar === 'number'
+          ? subscriptionMeta.priorPaidAmountZar
+          : 0
+      );
       return false;
     };
 
@@ -212,6 +233,12 @@ export function useBillingEntitlementCore({
         data.reason === 'QUOTA_EXHAUSTED' ||
         (parsedExportsUsed !== null && parsedExportQuota !== null && parsedExportsUsed >= parsedExportQuota);
 
+      const parsedUpgradeEligible = Boolean(data.upgradeEligible);
+      const parsedUpgradeAmountZar =
+        typeof data.upgradeAmountZar === 'number' ? data.upgradeAmountZar : null;
+      const parsedPriorPaidAmountZar =
+        typeof data.priorPaidAmountZar === 'number' ? data.priorPaidAmountZar : 0;
+
       if (data.entitled && (source === 'subscription' || Boolean(data.token))) {
         setIsEntitled(true);
         setEntitlementSource(source);
@@ -221,6 +248,9 @@ export function useBillingEntitlementCore({
         setExportsUsed(parsedExportsUsed);
         setExportQuota(parsedExportQuota);
         setQuotaExhausted(false);
+        setUpgradeEligible(false);
+        setUpgradeAmountZar(null);
+        setPriorPaidAmountZar(0);
         return true;
       }
       if (source === 'subscription' && isQuotaExhausted) {
@@ -230,9 +260,16 @@ export function useBillingEntitlementCore({
           exportsUsed: parsedExportsUsed,
           exportQuota: parsedExportQuota,
           quotaExhausted: true,
+          upgradeEligible: parsedUpgradeEligible,
+          upgradeAmountZar: parsedUpgradeAmountZar,
+          priorPaidAmountZar: parsedPriorPaidAmountZar,
         });
       }
-      return applyDenied();
+      return applyDenied({
+        upgradeEligible: parsedUpgradeEligible,
+        upgradeAmountZar: parsedUpgradeAmountZar,
+        priorPaidAmountZar: parsedPriorPaidAmountZar,
+      });
     } catch (err) {
       console.warn(`[${logTag}] checkStatus error:`, err);
       setIsLoading(false);
@@ -301,6 +338,7 @@ export function useBillingEntitlementCore({
           body: JSON.stringify(
             buildMockCompletePayload({
               sessionId: session.sessionId,
+              reference: typeof session.reference === 'string' ? session.reference : undefined,
               amountZar: session.amountZar,
             })
           ),
@@ -380,6 +418,9 @@ export function useBillingEntitlementCore({
     exportsUsed,
     exportQuota,
     quotaExhausted,
+    upgradeEligible,
+    upgradeAmountZar,
+    priorPaidAmountZar,
     isLoading,
     isCheckingOut,
     checkoutError,

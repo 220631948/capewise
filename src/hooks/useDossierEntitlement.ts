@@ -61,6 +61,9 @@ export interface DossierEntitlementState {
   exportsUsed: number | null;
   exportQuota: number | null;
   quotaExhausted: boolean;
+  upgradeEligible: boolean;
+  upgradeAmountZar: number | null;
+  priorPaidAmountZar: number;
   isLoading: boolean;
   isCheckingOut: boolean;
   checkoutError: string | null;
@@ -87,8 +90,9 @@ export function useDossierEntitlement({
   );
 
   const buildMockCompletePayload = useCallback(
-    ({ sessionId, amountZar }: BillingMockCompleteSession) => ({
+    ({ sessionId, reference, amountZar }: BillingMockCompleteSession) => ({
       sessionId,
+      ...(reference ? { checkoutReference: reference } : {}),
       sg26,
       erfNumber,
       suburb,

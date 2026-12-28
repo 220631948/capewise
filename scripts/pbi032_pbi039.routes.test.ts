@@ -50,6 +50,22 @@ describe('PBI-032/PBI-039: Commercial Routes Contract Tests', () => {
           mockDbState[`${colName}/${docId}`] = data;
         },
       }),
+      where: (field: string, op: string, val: any) => {
+        const makeQuery = (filters: Array<[string, string, any]>) => ({
+          where: (f: string, o: string, v: any) => makeQuery([...filters, [f, o, v]]),
+          get: async () => {
+            const docs = Object.keys(mockDbState)
+              .filter((k) => k.startsWith(`${colName}/`))
+              .map((k) => ({ id: k.slice(colName.length + 1), data: () => mockDbState[k] }))
+              .filter((doc) => {
+                const d = doc.data();
+                return filters.every(([f, o, v]) => (o === '==' ? d?.[f] === v : true));
+              });
+            return { empty: docs.length === 0, docs };
+          },
+        });
+        return makeQuery([[field, op, val]]);
+      },
     }),
     runTransaction: async (updateFunction: (transaction: any) => Promise<any>) => {
       const transaction = {
@@ -140,12 +156,25 @@ describe('PBI-032/PBI-039: Commercial Routes Contract Tests', () => {
   });
 
   test('4c. Checkout: upgrade from Profile A to Profile B yields R251 delta', async () => {
-    const params: CreateCheckoutParams = {
-      profile: 'TIER_2_FEASIBILITY',
-      upgradeFromOrderId: 'ord_prior_123',
-      priorPaidAmountZar: 199,
+    const sg26 = 'C01600010000102900000';
+    mockDbState['commercial_transactions/ord_prior_123'] = {
+      pspReference: 'ord_prior_123',
+      sessionId: 'sess_prior_123',
+      amountZar: 199,
+      buyerEmail: 'investor@example.com',
+      sg26,
       erfNumber: '1029',
       suburb: 'Cafda Village, Retreat',
+      profile: 'TIER_1_FACTUAL',
+      status: 'PAID',
+      paidAt: new Date().toISOString(),
+    };
+
+    const params: CreateCheckoutParams = {
+      profile: 'TIER_2_FEASIBILITY',
+      erfNumber: '1029',
+      suburb: 'Cafda Village, Retreat',
+      sg26,
       buyerEmail: 'investor@example.com',
       returnUrl: 'https://capewise.co.za/commercial/success',
       cancelUrl: 'https://capewise.co.za/commercial/cancel',
@@ -155,6 +184,7 @@ describe('PBI-032/PBI-039: Commercial Routes Contract Tests', () => {
 
     assert.equal(session.amountZar, 251);
     assert.equal(session.isUpgrade, true);
+    assert.equal(session.upgradeFromOrderId, 'ord_prior_123');
   });
 
   // ---- Webhook (maps to POST /api/commercial/webhook/payment) ----

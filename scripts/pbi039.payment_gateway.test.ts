@@ -117,22 +117,203 @@ describe('PBI-039: Commercial Payment Gateway & Entitlement Service', () => {
     assert.equal(session.profile, 'TIER_2_FEASIBILITY');
   });
 
-  test('3. Upgrade Checkout: calculates R251 delta when upgrading from Profile A to Profile B', async () => {
-    const params: CreateCheckoutParams = {
-      profile: 'TIER_2_FEASIBILITY',
-      upgradeFromOrderId: 'ord_prior_123',
-      priorPaidAmountZar: 199,
+  test('3. Upgrade Checkout: calculates R251 delta only from verified PAID Tier 1 order and persists checkout_intents', async () => {
+    const sg26 = 'C016000100005544300000';
+    const priorOrderId = 'ord_prior_verified_123';
+    mockDbState[`commercial_transactions/${priorOrderId}`] = {
+      pspReference: priorOrderId,
+      sessionId: 'sess_prior_123',
+      amountZar: 199,
+      buyerEmail: 'investor@example.com',
+      uid: 'uid_investor_1',
+      sg26,
       erfNumber: '55443',
       suburb: 'Claremont',
-      buyerEmail: 'investor@example.com',
-      returnUrl: 'https://capewise.co.za/commercial/success',
-      cancelUrl: 'https://capewise.co.za/commercial/cancel',
+      profile: 'TIER_1_FACTUAL',
+      status: 'PAID',
+      paidAt: new Date().toISOString(),
     };
 
-    const session = await gateway.createCheckoutSession(params);
+    const session = await gateway.createCheckoutSession({
+      profile: 'TIER_2_FEASIBILITY',
+      erfNumber: '55443',
+      suburb: 'Claremont',
+      buyerEmail: 'INVESTOR@example.com',
+      uid: 'uid_investor_1',
+      sg26,
+      returnUrl: 'https://capewise.co.za/commercial/success',
+      cancelUrl: 'https://capewise.co.za/commercial/cancel',
+    });
 
     assert.equal(session.amountZar, 251); // 450 - 199 = 251
     assert.equal(session.isUpgrade, true);
+    assert.equal(session.upgradeFromOrderId, priorOrderId);
+    assert.equal(session.priorPaidAmountZar, 199);
+
+    const intent = mockDbState[`checkout_intents/${session.reference}`];
+    assert.ok(intent, 'checkout_intents record must be persisted');
+    assert.equal(intent.reference, session.reference);
+    assert.equal(intent.amountZar, 251);
+    assert.equal(intent.profile, 'TIER_2_FEASIBILITY');
+    assert.equal(intent.sg26, sg26);
+    assert.equal(intent.buyerEmail, 'investor@example.com');
+    assert.equal(intent.uid, 'uid_investor_1');
+    assert.equal(intent.upgradeFromOrderId, priorOrderId);
+    assert.equal(intent.status, 'PENDING');
+  });
+
+  test('3a. Upgrade Checkout Tamper Resistance: ignores caller-supplied priorPaidAmountZar and upgradeFromOrderId', async () => {
+    const session = await gateway.createCheckoutSession({
+      profile: 'TIER_2_FEASIBILITY',
+      upgradeFromOrderId: 'ord_forged_999',
+      priorPaidAmountZar: 199,
+      erfNumber: '55443',
+      suburb: 'Claremont',
+      buyerEmail: 'newbuyer@example.com',
+      sg26: 'C016000100009999900000',
+      returnUrl: 'https://capewise.co.za/commercial/success',
+      cancelUrl: 'https://capewise.co.za/commercial/cancel',
+    });
+
+    assert.equal(session.amountZar, 450);
+    assert.equal(session.isUpgrade, false);
+    assert.equal(session.upgradeFromOrderId, null);
+    assert.equal(session.priorPaidAmountZar, 0);
+  });
+
+  test('3b. Atomic Credit Consumption: webhook marks Tier 1 order consumed and blocks concurrent replay', async () => {
+    const sg26 = 'C016000100007777700000';
+    const priorOrderId = 'ord_tier1_atomic_777';
+    mockDbState[`commercial_transactions/${priorOrderId}`] = {
+      pspReference: priorOrderId,
+      sessionId: 'sess_tier1_777',
+      amountZar: 199,
+      buyerEmail: 'racebuyer@example.com',
+      uid: 'uid_race_777',
+      sg26,
+      erfNumber: '77777',
+      suburb: 'Claremont',
+      profile: 'TIER_1_FACTUAL',
+      status: 'PAID',
+      paidAt: new Date().toISOString(),
+    };
+
+    // Buyer opens two concurrent Tier 2 checkout tabs before either settles
+    const tab1 = await gateway.createCheckoutSession({
+      profile: 'TIER_2_FEASIBILITY',
+      erfNumber: '77777',
+      suburb: 'Claremont',
+      buyerEmail: 'racebuyer@example.com',
+      uid: 'uid_race_777',
+      sg26,
+      returnUrl: 'https://capewise.co.za/commercial/success',
+      cancelUrl: 'https://capewise.co.za/commercial/cancel',
+    });
+    const tab2 = await gateway.createCheckoutSession({
+      profile: 'TIER_2_FEASIBILITY',
+      erfNumber: '77777',
+      suburb: 'Claremont',
+      buyerEmail: 'racebuyer@example.com',
+      uid: 'uid_race_777',
+      sg26,
+      returnUrl: 'https://capewise.co.za/commercial/success',
+      cancelUrl: 'https://capewise.co.za/commercial/cancel',
+    });
+
+    assert.equal(tab1.amountZar, 251);
+    assert.equal(tab2.amountZar, 251);
+
+    // First webhook settles and consumes the Tier 1 credit atomically
+    const res1 = await gateway.processWebhookPayment({
+      pspReference: 'pf_upgrade_win_1',
+      sessionId: tab1.sessionId,
+      checkoutReference: tab1.reference,
+      amountZar: 251,
+      status: 'COMPLETE',
+      buyerEmail: 'racebuyer@example.com',
+      uid: 'uid_race_777',
+      sg26,
+      erfNumber: '77777',
+      suburb: 'Claremont',
+      profile: 'TIER_2_FEASIBILITY',
+    });
+    assert.equal(res1.success, true);
+    assert.ok(res1.entitlementToken);
+
+    const consumedTier1 = mockDbState[`commercial_transactions/${priorOrderId}`];
+    assert.equal(consumedTier1.upgradedToOrderId, 'pf_upgrade_win_1');
+    assert.ok(consumedTier1.consumedAt);
+    assert.equal(mockDbState[`checkout_intents/${tab1.reference}`].status, 'COMPLETED');
+
+    // Second concurrent webhook settles after credit is consumed -> CONFLICT, no token
+    const res2 = await gateway.processWebhookPayment({
+      pspReference: 'pf_upgrade_lose_2',
+      sessionId: tab2.sessionId,
+      checkoutReference: tab2.reference,
+      amountZar: 251,
+      status: 'COMPLETE',
+      buyerEmail: 'racebuyer@example.com',
+      uid: 'uid_race_777',
+      sg26,
+      erfNumber: '77777',
+      suburb: 'Claremont',
+      profile: 'TIER_2_FEASIBILITY',
+    });
+    assert.equal(res2.success, false);
+    assert.equal(res2.conflict, true);
+    assert.equal(res2.message, 'UPGRADE_CREDIT_ALREADY_CONSUMED');
+    assert.equal(res2.entitlementToken, undefined);
+
+    const conflictTx = mockDbState['commercial_transactions/pf_upgrade_lose_2'];
+    assert.equal(conflictTx.status, 'CONFLICT');
+    assert.equal(conflictTx.reconciliationRequired, true);
+    assert.equal(mockDbState[`checkout_intents/${tab2.reference}`].status, 'CONFLICT');
+
+    // Subsequent checkout quotes full R450 price
+    const tab3 = await gateway.createCheckoutSession({
+      profile: 'TIER_2_FEASIBILITY',
+      erfNumber: '77777',
+      suburb: 'Claremont',
+      buyerEmail: 'racebuyer@example.com',
+      uid: 'uid_race_777',
+      sg26,
+      returnUrl: 'https://capewise.co.za/commercial/success',
+      cancelUrl: 'https://capewise.co.za/commercial/cancel',
+    });
+    assert.equal(tab3.amountZar, 450);
+    assert.equal(tab3.isUpgrade, false);
+    assert.equal(tab3.upgradeFromOrderId, null);
+  });
+
+  test('3c. Webhook Amount Mismatch: rejects payment whose amount does not match checkout_intents', async () => {
+    const session = await gateway.createCheckoutSession({
+      profile: 'TIER_2_FEASIBILITY',
+      erfNumber: '88888',
+      suburb: 'Claremont',
+      buyerEmail: 'mismatch@example.com',
+      sg26: 'C016000100008888800000',
+      returnUrl: 'https://capewise.co.za/commercial/success',
+      cancelUrl: 'https://capewise.co.za/commercial/cancel',
+    });
+    assert.equal(session.amountZar, 450);
+
+    const res = await gateway.processWebhookPayment({
+      pspReference: 'pf_mismatch_888',
+      sessionId: session.sessionId,
+      checkoutReference: session.reference,
+      amountZar: 251,
+      status: 'COMPLETE',
+      buyerEmail: 'mismatch@example.com',
+      sg26: 'C016000100008888800000',
+      erfNumber: '88888',
+      suburb: 'Claremont',
+      profile: 'TIER_2_FEASIBILITY',
+    });
+
+    assert.equal(res.success, false);
+    assert.equal(res.conflict, true);
+    assert.equal(res.message, 'AMOUNT_MISMATCH');
+    assert.equal(res.entitlementToken, undefined);
   });
 
   test('4. Entitlement Token: issues and verifies valid 24-hour signed HMAC token', () => {

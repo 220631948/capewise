@@ -393,4 +393,49 @@ describe('CommercialSnapshotCheckoutModal', () => {
       assert.match(tier2Expected, /independent verification/i);
     });
   });
+
+  it('displays server-verified R251 upgrade pricing and R199 credit applied for returning Tier 1 buyers', async () => {
+    const mockFetch = (async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes('/api/commercial/checkout/quote')) {
+        return new Response(
+          JSON.stringify({
+            profile: 'TIER_2_FEASIBILITY',
+            basePriceZar: 450,
+            amountZar: 251,
+            upgradeEligible: true,
+            upgradeAmountZar: 251,
+            priorPaidAmountZar: 199,
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      return new Response('{}', { status: 404 });
+    }) as typeof fetch;
+
+    await withCheckoutModal(
+      {
+        erfNumber: '55443',
+        suburb: 'Claremont',
+        sg26: 'C016000100005544300000',
+        initialProfile: 'TIER_2_FEASIBILITY',
+        user: { email: 'returning@example.com' },
+      },
+      mockFetch,
+      async ({ rootNode }) => {
+        await act(async () => {
+          await new Promise((resolve) => setTimeout(resolve, 250));
+        });
+
+        const banner = rootNode.querySelector('[data-testid="commercial-upgrade-credit-banner"]');
+        assert.ok(banner, 'upgrade credit banner must render for returning Tier 1 buyer');
+        assert.match(banner.textContent || '', /R199/);
+        assert.match(banner.textContent || '', /R251/);
+
+        const submitBtn = findButtonByText(rootNode, 'Create Checkout Session')!;
+        assert.ok(submitBtn, 'checkout button must exist');
+        assert.match(submitBtn.textContent || '', /R251/);
+      }
+    );
+  });
 });
