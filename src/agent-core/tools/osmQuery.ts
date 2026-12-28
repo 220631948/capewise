@@ -178,17 +178,18 @@ export function createOsmQueryTool(deps: AgentEngineDeps): CapeWiseTool<OsmQuery
       ...(el.tags && Object.keys(el.tags).length > 0 ? { tags: el.tags } : {}),
     }));
 
+    const resolvedSourceUrl = sourceUrl || OVERPASS_ENDPOINTS[0];
     const evidence: EvidenceItem = {
       id: `${ctx.traceId}:osm_query`,
       source: 'osm',
-      sourceUrl,
+      sourceUrl: resolvedSourceUrl,
       toolName: 'osm_query',
-      capturedAt: new Date().toISOString(),
+      capturedAt: deps.now().toISOString(),
       geometryType: 'point',
       confidence: 'high',
       tier: 1,
       assertions: [
-        `Returned ${elements.length} OpenStreetMap element(s) via Overpass (${sourceUrl})`,
+        `Returned ${elements.length} OpenStreetMap element(s) via Overpass (${resolvedSourceUrl})`,
         ...(typeof payload.remark === 'string'
           ? [`Overpass remark: ${payload.remark}`]
           : ['OSM data is © OpenStreetMap contributors (ODbL)']),

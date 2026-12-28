@@ -71,14 +71,15 @@ function makeEvidence(
   traceId: string,
   toolName: string,
   sourceUrl: string,
-  assertions: string[]
+  assertions: string[],
+  capturedAt: string
 ): EvidenceItem {
   return {
     id: `${traceId}:${toolName}`,
     source: 'cct-open-data',
     sourceUrl,
     toolName,
-    capturedAt: new Date().toISOString(),
+    capturedAt,
     geometryType: 'polygon',
     confidence: 'high',
     tier: 1,
@@ -125,7 +126,8 @@ export interface CctValuationsInput {
 }
 
 export function createCctFeatureTools(
-  fetcher: typeof fetch
+  fetcher: typeof fetch,
+  now: () => Date = () => new Date()
 ): CapeWiseTool[] {
   const parcels: CapeWiseTool<CctParcelsInput> = {
     name: 'cct_parcels',
@@ -168,7 +170,8 @@ export function createCctFeatureTools(
             ctx.traceId,
             'cct_parcels',
             COCT_FEATURE_ENDPOINTS.parcels,
-            [`Returned ${summary.featureCount} parcels from CoCT Property layer`]
+            [`Returned ${summary.featureCount} parcels from CoCT Property layer`],
+            now().toISOString()
           ),
         ],
       };
@@ -214,7 +217,8 @@ export function createCctFeatureTools(
             ctx.traceId,
             'cct_zoning',
             COCT_FEATURE_ENDPOINTS.zoning,
-            [`Zone code resolved: ${String(zoneCode)}`]
+            [`Zone code resolved: ${String(zoneCode)}`],
+            now().toISOString()
           ),
         ],
       };
@@ -264,7 +268,8 @@ export function createCctFeatureTools(
             COCT_FEATURE_ENDPOINTS.parcels,
             [
               `Resolved ${fc.features.length} CoCT parcel registry record(s); market/statutory valuation not published on Property FeatureServer`,
-            ]
+            ],
+            now().toISOString()
           ),
         ],
       };

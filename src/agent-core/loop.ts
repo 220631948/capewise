@@ -59,6 +59,7 @@
 
 import { planHybrid, planSync } from './planner';
 import { findTool } from './tools/registry';
+import { computeEvidenceBundleDigest } from './tools/evidenceCompile';
 import { BudgetGovernor, MAX_STEPS } from './governor/BudgetGovernor';
 import type {
   AgentBadge,
@@ -153,7 +154,7 @@ export class AgentEngine {
         });
 
         try {
-          const resolvedInput = this.resolveInput(step, stepResults);
+          const resolvedInput = this.resolveInput(step, stepResults, collectedEvidence);
           const tool = findTool(this.registry, toolName);
 
           // Pre-flight budget verification
@@ -176,7 +177,8 @@ export class AgentEngine {
 
           for (const item of result.evidence ?? []) {
             this.throwIfAborted(ctx.signal);
-            if (!collectedEvidence.find((e) => e.id === item.id)) {
+            const existingIndex = collectedEvidence.findIndex((e) => e.id === item.id);
+            if (existingIndex === -1) {
               collectedEvidence.push(item);
               await onEvent?.({
                 type: 'evidence_captured',
@@ -185,6 +187,11 @@ export class AgentEngine {
                 evidence: item,
                 timestamp: this.deps.now().toISOString(),
               });
+            } else if (item.sha256Digest && !collectedEvidence[existingIndex].sha256Digest) {
+              collectedEvidence[existingIndex] = {
+                ...collectedEvidence[existingIndex],
+                sha256Digest: item.sha256Digest,
+              };
             }
           }
         } catch (err) {
@@ -226,6 +233,13 @@ export class AgentEngine {
       }
 
       const answer = this.answerFromSteps(stepResults, planned.steps, badges, collectedEvidence);
+      const compileStep = [...stepResults]
+        .reverse()
+        .find((s) => s.toolName === 'evidence_compile' && s.ok && s.result);
+      const compiledBundleDigest =
+        typeof compileStep?.result?.annotations?.bundleDigest === 'string'
+          ? compileStep.result.annotations.bundleDigest
+          : computeEvidenceBundleDigest(collectedEvidence);
 
       const runResult: AgentRunResult = {
         traceId,
@@ -233,6 +247,7 @@ export class AgentEngine {
         stepResults,
         answer,
         evidence: collectedEvidence,
+        evidenceDigest: compiledBundleDigest,
         totalCostCent: governor.getSpentCents(),
         converged: stepResults.length > 0 && stepResults.every((s) => s.ok),
         badges,
@@ -264,9 +279,13 @@ export class AgentEngine {
 
   private resolveInput(
     step: AgentPlanStep,
-    prior: AgentStepResult[]
+    prior: AgentStepResult[],
+    collectedEvidence: EvidenceItem[]
   ): unknown {
     if (!step.input || typeof step.input !== 'object') {
+      if (step.toolName === 'evidence_compile') {
+        return { items: [...collectedEvidence] };
+      }
       return step.input;
     }
     const input = step.input as Record<string, unknown>;
@@ -281,6 +300,15 @@ export class AgentEngine {
       } else {
         resolved[key] = value;
       }
+    }
+    if (step.toolName === 'evidence_compile') {
+      const explicitItems = Array.isArray(resolved.items)
+        ? (resolved.items as EvidenceItem[])
+        : [];
+      resolved.items =
+        explicitItems.length > 0
+          ? [...explicitItems, ...collectedEvidence]
+          : [...collectedEvidence];
     }
     return resolved;
   }

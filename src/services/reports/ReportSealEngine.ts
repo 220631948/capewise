@@ -12,20 +12,37 @@
  */
 
 import crypto from 'node:crypto';
-import type { CanonicalSealPayload, ReportSealRecord } from './types.js';
+import type {
+  AgentOsintRunSealPayload,
+  CanonicalSealPayload,
+  FieldInspectionSealPayload,
+  ReportSealRecord,
+  ReportSealType,
+} from './types.js';
+
+const CAPE_TOWN_DEFAULT_COORDS: [number, number] = [18.4241, -33.9249];
+
+function canonicalizeValue(val: unknown): unknown {
+  if (Array.isArray(val)) {
+    return val.map((item) => canonicalizeValue(item));
+  }
+  if (val !== null && typeof val === 'object') {
+    const record = val as Record<string, unknown>;
+    const sortedKeys = Object.keys(record).sort();
+    const sortedObj: Record<string, unknown> = {};
+    for (const key of sortedKeys) {
+      const entry = record[key];
+      if (entry !== undefined) {
+        sortedObj[key] = canonicalizeValue(entry);
+      }
+    }
+    return sortedObj;
+  }
+  return val;
+}
 
 export function canonicalizeObject(obj: Record<string, any>): string {
-  const sortedKeys = Object.keys(obj).sort();
-  const sortedObj: Record<string, any> = {};
-  for (const key of sortedKeys) {
-    const val = obj[key];
-    if (val !== null && typeof val === 'object' && !Array.isArray(val)) {
-      sortedObj[key] = JSON.parse(canonicalizeObject(val));
-    } else {
-      sortedObj[key] = val;
-    }
-  }
-  return JSON.stringify(sortedObj);
+  return JSON.stringify(canonicalizeValue(obj));
 }
 
 export function computeCanonicalPayloadDigest(payload: CanonicalSealPayload): string {
@@ -52,7 +69,7 @@ export function createReportSealRecord(
   payload: CanonicalSealPayload,
   options: {
     parcelId: string;
-    reportType: 'due_diligence_dossier' | 'valuation_objection_pack' | 'site_assembly_memo' | 'feasibility_dossier' | 'solar_insights_report';
+    reportType: ReportSealType;
     generatedByUserId?: string;
     expiresAt?: string | null;
   }
@@ -89,7 +106,7 @@ export function createReportSealRecordWithArtifact(
   payload: CanonicalSealPayload,
   options: {
     parcelId: string;
-    reportType: 'due_diligence_dossier' | 'valuation_objection_pack' | 'site_assembly_memo' | 'feasibility_dossier' | 'solar_insights_report';
+    reportType: ReportSealType;
     generatedByUserId?: string;
     expiresAt?: string | null;
   },
@@ -98,4 +115,70 @@ export function createReportSealRecordWithArtifact(
   const record = createReportSealRecord(payload, options);
   record.pdfBinarySha256 = computeArtifactDigest(pdfBytes);
   return record;
+}
+
+/**
+ * Creates an immutable ReportSealRecord for a completed OSINT agent run.
+ */
+export function createAgentRunSealRecord(
+  payload: AgentOsintRunSealPayload,
+  options?: {
+    expiresAt?: string | null;
+  }
+): ReportSealRecord {
+  const canonicalJson = canonicalizeObject(payload as unknown as Record<string, any>);
+  const id = crypto.createHash('sha256').update(canonicalJson).digest('hex').toLowerCase();
+  const shortCode = deriveShortCode(id);
+
+  return {
+    id,
+    shortCode,
+    parcelId: payload.erfNumber ? `erf:${payload.erfNumber}` : `agent-run:${payload.traceId}`,
+    erfNumber: payload.erfNumber || 'N/A',
+    allotmentArea: payload.suburb || 'Cape Town',
+    valuationZar: 0,
+    monthlyRatesZar: 0,
+    zoningCode: payload.intent || 'agent_osint_run',
+    coordinates: payload.coordinates ?? CAPE_TOWN_DEFAULT_COORDS,
+    tenantId: payload.tenantId,
+    generatedByUserId: payload.userId,
+    generatedAt: payload.generatedAt,
+    expiresAt: options?.expiresAt ?? null,
+    reportType: 'agent_osint_run',
+    canonicalJson,
+    evidenceDigest: payload.evidenceDigest,
+  };
+}
+
+/**
+ * Creates an immutable ReportSealRecord for an approved QField field inspection.
+ */
+export function createFieldInspectionSealRecord(
+  payload: FieldInspectionSealPayload,
+  options?: {
+    expiresAt?: string | null;
+  }
+): ReportSealRecord {
+  const canonicalJson = canonicalizeObject(payload as unknown as Record<string, any>);
+  const id = crypto.createHash('sha256').update(canonicalJson).digest('hex').toLowerCase();
+  const shortCode = deriveShortCode(id);
+
+  return {
+    id,
+    shortCode,
+    parcelId: payload.parcelId,
+    erfNumber: payload.parcelId,
+    allotmentArea: 'Field Inspection',
+    valuationZar: 0,
+    monthlyRatesZar: 0,
+    zoningCode: payload.observedLandUse || 'FIELD_OBSERVATION',
+    coordinates: payload.coordinates ?? CAPE_TOWN_DEFAULT_COORDS,
+    tenantId: payload.tenantId,
+    generatedByUserId: payload.reviewerUid,
+    generatedAt: payload.verifiedAt,
+    expiresAt: options?.expiresAt ?? null,
+    reportType: 'field_inspection_evidence',
+    canonicalJson,
+    evidenceId: payload.evidenceId,
+  };
 }

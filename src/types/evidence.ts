@@ -30,8 +30,8 @@
  *   Input:
  *     Raw research inquiries, spatial analysis results, field observations
  *   Output:
- *     Type-safe structures consumed by EvidenceFindingService,
- *     ReportPreflightService, and UI components
+ *     Type-safe structures consumed by surveyOperations, ReportSealEngine,
+ *     ReportSealStore, and UI components
  *
  * CHANGE NOTES:
  *   - Initial creation for GeoVerity Evidence & Finding pipeline

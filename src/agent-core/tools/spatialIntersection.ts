@@ -52,6 +52,7 @@ import booleanIntersects from '@turf/boolean-intersects';
 import { featureCollection as fc } from '@turf/helpers';
 import type { Feature, FeatureCollection, MultiPolygon, Polygon } from 'geojson';
 import type {
+  AgentEngineDeps,
   AgentToolContext,
   CapeWiseTool,
   EvidenceItem,
@@ -70,73 +71,84 @@ export interface SpatialIntersectionSummary {
   bbox: ReturnType<typeof bbox> | null;
 }
 
-export const spatialIntersectionTool: CapeWiseTool<SpatialIntersectionInput> = {
-  name: 'spatial_intersection',
-  description:
-    'Filter parcel features to those intersecting a given buffer polygon (local, no egress).',
-  inputSchema: {
-    type: 'object',
-    properties: {
-      parcels: { type: 'object' },
-      buffer: { type: 'object' },
+export const SPATIAL_INTERSECTION_SOURCE_URN =
+  'urn:capewise:compute:spatial-intersection';
+
+export function createSpatialIntersectionTool(
+  deps?: Pick<AgentEngineDeps, 'now'>
+): CapeWiseTool<SpatialIntersectionInput> {
+  const getNow = deps?.now ?? (() => new Date());
+  return {
+    name: 'spatial_intersection',
+    description:
+      'Filter parcel features to those intersecting a given buffer polygon (local, no egress).',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        parcels: { type: 'object' },
+        buffer: { type: 'object' },
+      },
+      required: ['parcels', 'buffer'],
     },
-    required: ['parcels', 'buffer'],
-  },
-  tier: 'spatial',
-  costEstimateCent: 0,
-  requiresAuth: true,
-  egress: [],
-  handler: (input, ctx: AgentToolContext): ToolResult => {
-    if (!input.parcels.features || !Array.isArray(input.parcels.features)) {
-      throw new Error('parcels must be a GeoJSON FeatureCollection');
-    }
-    const matched = input.parcels.features.filter((feature) =>
-      booleanIntersects(
-        feature as Feature,
-        input.buffer as Feature
-      )
-    );
-
-    const summary: SpatialIntersectionSummary = {
-      totalParcels: input.parcels.features.length,
-      matched: matched.length,
-      matchedIds: matched
-        .map((feat) =>
-          String(
-            feat.id ??
-              feat.properties?.PRTY_NMBR ??
-              feat.properties?.SL_LAND_PRCL_KEY ??
-              ''
-          )
+    tier: 'spatial',
+    costEstimateCent: 0,
+    requiresAuth: true,
+    egress: [],
+    handler: (input, ctx: AgentToolContext): ToolResult => {
+      if (!input.parcels.features || !Array.isArray(input.parcels.features)) {
+        throw new Error('parcels must be a GeoJSON FeatureCollection');
+      }
+      const matched = input.parcels.features.filter((feature) =>
+        booleanIntersects(
+          feature as Feature,
+          input.buffer as Feature
         )
-        .filter(Boolean)
-        .slice(0, 100),
-      bbox: matched.length > 0 ? (bbox(fc(matched)) as [number, number, number, number]) : null,
-    };
+      );
 
-    const evidence: EvidenceItem = {
-      id: `${ctx.traceId}:intersection`,
-      source: 'computed',
-      sourceUrl: '',
-      toolName: 'spatial_intersection',
-      capturedAt: new Date().toISOString(),
-      geometryType: 'polygon',
-      confidence: 'high',
-      tier: 0,
-      assertions: [
-        `${summary.matched} of ${summary.totalParcels} parcels intersect the buffer`,
-      ],
-    };
+      const summary: SpatialIntersectionSummary = {
+        totalParcels: input.parcels.features.length,
+        matched: matched.length,
+        matchedIds: matched
+          .map((feat) =>
+            String(
+              feat.id ??
+                feat.properties?.PRTY_NMBR ??
+                feat.properties?.SL_LAND_PRCL_KEY ??
+                ''
+            )
+          )
+          .filter(Boolean)
+          .slice(0, 100),
+        bbox: matched.length > 0 ? (bbox(fc(matched)) as [number, number, number, number]) : null,
+      };
 
-    return {
-      content: [
-        { type: 'json', data: summary },
-        {
-          type: 'text',
-          text: `${summary.matched}/${summary.totalParcels} parcels intersect the buffer`,
-        },
-      ],
-      evidence: [evidence],
-    };
-  },
-};
+      const evidence: EvidenceItem = {
+        id: `${ctx.traceId}:intersection`,
+        source: 'computed',
+        sourceUrl: SPATIAL_INTERSECTION_SOURCE_URN,
+        toolName: 'spatial_intersection',
+        capturedAt: getNow().toISOString(),
+        geometryType: 'polygon',
+        confidence: 'high',
+        tier: 0,
+        assertions: [
+          `${summary.matched} of ${summary.totalParcels} parcels intersect the buffer`,
+        ],
+      };
+
+      return {
+        content: [
+          { type: 'json', data: summary },
+          {
+            type: 'text',
+            text: `${summary.matched}/${summary.totalParcels} parcels intersect the buffer`,
+          },
+        ],
+        evidence: [evidence],
+      };
+    },
+  };
+}
+
+export const spatialIntersectionTool: CapeWiseTool<SpatialIntersectionInput> =
+  createSpatialIntersectionTool();

@@ -41,6 +41,7 @@
  *   - Preserve sourceUrl verbatim from upstream tools; never rewrite URLs.
  * ============================================================
  */
+import crypto from 'node:crypto';
 import type {
   AgentToolContext,
   CapeWiseTool,
@@ -56,51 +57,104 @@ export interface EvidenceCompileInput {
 export interface EvidenceCompileOutput {
   count: number;
   items: EvidenceItem[];
+  bundleDigest: string;
   notes?: string;
 }
 
-export const evidenceCompileTool: CapeWiseTool<EvidenceCompileInput> = {
-  name: 'evidence_compile',
-  description:
-    'Collect and de-duplicate evidence items from previous steps into the run evidence block.',
-  inputSchema: {
-    type: 'object',
-    properties: {
-      items: { type: 'array' },
-      notes: { type: 'string' },
-    },
-    required: ['items'],
-  },
-  tier: 'evidence',
-  costEstimateCent: 0,
-  requiresAuth: true,
-  egress: [],
-  handler: (input, _ctx: AgentToolContext): ToolResult => {
-    const seen = new Set<string>();
-    const merged: EvidenceItem[] = [];
-    for (const item of input.items) {
-      if (seen.has(item.id)) continue;
-      seen.add(item.id);
-      merged.push(item);
+export function canonicalizeEvidenceValue(value: unknown): unknown {
+  if (Array.isArray(value)) {
+    return value.map((entry) => canonicalizeEvidenceValue(entry));
+  }
+  if (value !== null && typeof value === 'object') {
+    const record = value as Record<string, unknown>;
+    const sorted: Record<string, unknown> = {};
+    for (const key of Object.keys(record).sort()) {
+      const entry = record[key];
+      if (entry !== undefined) {
+        sorted[key] = canonicalizeEvidenceValue(entry);
+      }
     }
-    const output: EvidenceCompileOutput = {
-      count: merged.length,
-      items: merged,
-      notes: input.notes,
-    };
-    // Only claim a count when something was actually compiled. The planner
-    // reaches this tool with an empty items array (it cannot know what earlier
-    // steps will collect), so an unconditional "Compiled 0 evidence items" line
-    // contradicted the Sources line that answerFromSteps derives from the real
-    // collected evidence.
-    return {
-      content: [
-        { type: 'json', data: output },
-        ...(merged.length > 0
-          ? [{ type: 'text' as const, text: `Compiled ${merged.length} evidence items` }]
-          : []),
-      ],
-      evidence: merged,
-    };
-  },
-};
+    return sorted;
+  }
+  return value;
+}
+
+export function computeEvidenceItemDigest(item: EvidenceItem): string {
+  const { sha256Digest: _existingDigest, ...withoutDigest } = item;
+  const canonical = JSON.stringify(canonicalizeEvidenceValue(withoutDigest));
+  return crypto.createHash('sha256').update(canonical).digest('hex').toLowerCase();
+}
+
+export function computeEvidenceBundleDigest(items: EvidenceItem[]): string {
+  const normalized = items.map((item) => ({
+    ...item,
+    sha256Digest: item.sha256Digest ?? computeEvidenceItemDigest(item),
+  }));
+  const canonical = JSON.stringify(
+    canonicalizeEvidenceValue({
+      count: normalized.length,
+      items: normalized,
+    })
+  );
+  return crypto.createHash('sha256').update(canonical).digest('hex').toLowerCase();
+}
+
+export function createEvidenceCompileTool(): CapeWiseTool<EvidenceCompileInput> {
+  return {
+    name: 'evidence_compile',
+    description:
+      'Collect, de-duplicate, and SHA-256 hash evidence items from previous steps into the run evidence block.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        items: { type: 'array' },
+        notes: { type: 'string' },
+      },
+      required: ['items'],
+    },
+    tier: 'evidence',
+    costEstimateCent: 0,
+    requiresAuth: true,
+    egress: [],
+    handler: (input, _ctx: AgentToolContext): ToolResult => {
+      const seen = new Set<string>();
+      const merged: EvidenceItem[] = [];
+      const rawItems = Array.isArray(input.items) ? input.items : [];
+      for (const item of rawItems) {
+        if (!item || typeof item !== 'object' || typeof item.id !== 'string') continue;
+        if (seen.has(item.id)) continue;
+        seen.add(item.id);
+        const sha256Digest = computeEvidenceItemDigest(item);
+        merged.push({
+          ...item,
+          sha256Digest,
+        });
+      }
+      const bundleDigest = computeEvidenceBundleDigest(merged);
+      const output: EvidenceCompileOutput = {
+        count: merged.length,
+        items: merged,
+        bundleDigest,
+        notes: input.notes,
+      };
+      // Only claim a count when something was actually compiled so an empty run
+      // never contradicts the Sources line assembled by AgentEngine.
+      return {
+        content: [
+          { type: 'json', data: output },
+          ...(merged.length > 0
+            ? [{ type: 'text' as const, text: `Compiled ${merged.length} evidence items` }]
+            : []),
+        ],
+        evidence: merged,
+        annotations: {
+          bundleDigest,
+          evidenceCount: merged.length,
+        },
+      };
+    },
+  };
+}
+
+export const evidenceCompileTool: CapeWiseTool<EvidenceCompileInput> =
+  createEvidenceCompileTool();

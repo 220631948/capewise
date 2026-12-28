@@ -48,6 +48,7 @@
 import buffer from '@turf/buffer';
 import { point } from '@turf/helpers';
 import type {
+  AgentEngineDeps,
   AgentToolContext,
   CapeWiseTool,
   EvidenceItem,
@@ -90,72 +91,82 @@ function assertValidCenter(lngLat: LngLat): void {
   });
 }
 
-export const spatialBufferTool: CapeWiseTool<SpatialBufferInput> = {
-  name: 'spatial_buffer',
-  description:
-    'Compute a radial buffer polygon around a WGS84 [lng, lat] center for the given radius in meters.',
-  inputSchema: {
-    type: 'object',
-    properties: {
-      center: { type: 'array', items: { type: 'number' }, minItems: 2, maxItems: 2 },
-      radiusMeters: { type: 'number', minimum: 1 },
-    },
-    required: ['center', 'radiusMeters'],
-  },
-  tier: 'spatial',
-  costEstimateCent: 0,
-  requiresAuth: true,
-  egress: [],
-  handler: (input, ctx: AgentToolContext): ToolResult => {
-    assertValidCenter(input.center);
-    if (!Number.isFinite(input.radiusMeters) || input.radiusMeters <= 0) {
-      throw new Error('radiusMeters must be a positive finite number');
-    }
+export const SPATIAL_BUFFER_SOURCE_URN = 'urn:capewise:compute:spatial-buffer';
 
-    const buffered = buffer(point(input.center), input.radiusMeters, {
-      units: 'meters',
-    });
-    if (!buffered) {
-      throw new Error(
-        `buffer returned null for center ${JSON.stringify(input.center)}`
-      );
-    }
-
-    const output: SpatialBufferOutput = {
-      type: 'Feature',
-      geometry: {
-        type: buffered.geometry.type,
-        coordinates: buffered.geometry.coordinates,
-      },
+export function createSpatialBufferTool(
+  deps?: Pick<AgentEngineDeps, 'now'>
+): CapeWiseTool<SpatialBufferInput> {
+  const getNow = deps?.now ?? (() => new Date());
+  return {
+    name: 'spatial_buffer',
+    description:
+      'Compute a radial buffer polygon around a WGS84 [lng, lat] center for the given radius in meters.',
+    inputSchema: {
+      type: 'object',
       properties: {
-        radiusMeters: input.radiusMeters,
-        center: input.center,
+        center: { type: 'array', items: { type: 'number' }, minItems: 2, maxItems: 2 },
+        radiusMeters: { type: 'number', minimum: 1 },
       },
-    };
+      required: ['center', 'radiusMeters'],
+    },
+    tier: 'spatial',
+    costEstimateCent: 0,
+    requiresAuth: true,
+    egress: [],
+    handler: (input, ctx: AgentToolContext): ToolResult => {
+      assertValidCenter(input.center);
+      if (!Number.isFinite(input.radiusMeters) || input.radiusMeters <= 0) {
+        throw new Error('radiusMeters must be a positive finite number');
+      }
 
-    const evidence: EvidenceItem = {
-      id: `${ctx.traceId}:buffer`,
-      source: 'computed',
-      sourceUrl: '',
-      toolName: 'spatial_buffer',
-      capturedAt: new Date().toISOString(),
-      geometryType: buffered.geometry.type === 'Polygon' ? 'polygon' : 'multipolygon',
-      confidence: 'high',
-      tier: 0,
-      assertions: [
-        `Computed ${input.radiusMeters}m buffer around [${input.center[0]}, ${input.center[1]}]`,
-      ],
-    };
+      const buffered = buffer(point(input.center), input.radiusMeters, {
+        units: 'meters',
+      });
+      if (!buffered) {
+        throw new Error(
+          `buffer returned null for center ${JSON.stringify(input.center)}`
+        );
+      }
 
-    return {
-      content: [
-        { type: 'json', data: output },
-        {
-          type: 'text',
-          text: `Created a ${input.radiusMeters}m buffer around [${input.center.join(', ')}]`,
+      const output: SpatialBufferOutput = {
+        type: 'Feature',
+        geometry: {
+          type: buffered.geometry.type,
+          coordinates: buffered.geometry.coordinates,
         },
-      ],
-      evidence: [evidence],
-    };
-  },
-};
+        properties: {
+          radiusMeters: input.radiusMeters,
+          center: input.center,
+        },
+      };
+
+      const evidence: EvidenceItem = {
+        id: `${ctx.traceId}:buffer`,
+        source: 'computed',
+        sourceUrl: SPATIAL_BUFFER_SOURCE_URN,
+        toolName: 'spatial_buffer',
+        capturedAt: getNow().toISOString(),
+        geometryType: buffered.geometry.type === 'Polygon' ? 'polygon' : 'multipolygon',
+        confidence: 'high',
+        tier: 0,
+        assertions: [
+          `Computed ${input.radiusMeters}m buffer around [${input.center[0]}, ${input.center[1]}]`,
+        ],
+      };
+
+      return {
+        content: [
+          { type: 'json', data: output },
+          {
+            type: 'text',
+            text: `Created a ${input.radiusMeters}m buffer around [${input.center.join(', ')}]`,
+          },
+        ],
+        evidence: [evidence],
+      };
+    },
+  };
+}
+
+export const spatialBufferTool: CapeWiseTool<SpatialBufferInput> =
+  createSpatialBufferTool();

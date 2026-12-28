@@ -60,7 +60,13 @@ export { AgentEngine };
 export { createDefaultRegistry, findTool } from './tools/registry';
 export { createOsmQueryTool } from './tools/osmQuery';
 export { createOsmGeocoderTool } from './tools/osmGeocoder';
-export { stacSentinelNdviTool } from './tools/stacSentinelNdvi';
+export { stacSentinelNdviTool, createStacSentinelNdviTool } from './tools/stacSentinelNdvi';
+export {
+  evidenceCompileTool,
+  createEvidenceCompileTool,
+  computeEvidenceItemDigest,
+  computeEvidenceBundleDigest,
+} from './tools/evidenceCompile';
 export { plan, classifyIntent, extractRadiusMeters } from './planner/deterministicPlanner';
 export { planHybrid, planSync } from './planner/hybridPlanner';
 export { validateDagPlan, ALLOWED_TOOL_NAMES } from './planner/dagValidator';

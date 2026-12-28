@@ -53,6 +53,8 @@ import crypto from 'node:crypto';
 import type { Request, Response } from 'express';
 import { createEngine, type AgentStreamEvent } from '../../agent-core/index.ts';
 import type { AuthedRequest } from '../authGuard.ts';
+import type { ReportSealStore } from '../../services/reports/ReportSealStore.ts';
+import { sealAgentRun } from '../../services/reports/AgentRunSealingAdapter.ts';
 
 export const AGENT_SESSION_TTL_MS = 5 * 60 * 1000;
 
@@ -95,6 +97,8 @@ export interface AgentStreamRouteDeps {
   now?: () => number;
   fetchImpl?: typeof fetch;
   ttlMs?: number;
+  sealStore?: ReportSealStore;
+  getSealStore?: () => ReportSealStore | undefined;
 }
 
 export function sanitizeStreamQuery(raw: unknown): string {
@@ -489,9 +493,27 @@ export function createAgentStreamHandlers(deps: AgentStreamRouteDeps = {}) {
       };
       session.listeners.add(primaryListener);
 
-      const onStreamEvent = (event: AgentStreamEvent) => {
+      const resolveSealStore = (): ReportSealStore | undefined =>
+        deps.sealStore ?? deps.getSealStore?.();
+
+      const onStreamEvent = async (event: AgentStreamEvent) => {
         if (session.canceled || session.abortController.signal.aborted) {
           return;
+        }
+        if (event.type === 'done' && event.result && !event.result.seal) {
+          await sealAgentRun(
+            event.result,
+            {
+              query: safeQuery,
+              tenantId: verifiedTenantId,
+              userId: verifiedUserId,
+              center: safeCenter,
+              erfNo: safeErfNo,
+              suburb: safeSuburb,
+              sealedAt: new Date(now()).toISOString(),
+            },
+            resolveSealStore()
+          );
         }
         eventSeq += 1;
         const buffered: BufferedAgentEvent = {
@@ -534,6 +556,21 @@ export function createAgentStreamHandlers(deps: AgentStreamRouteDeps = {}) {
           );
 
           if (!session.canceled) {
+            if (!run.seal) {
+              await sealAgentRun(
+                run,
+                {
+                  query: safeQuery,
+                  tenantId: verifiedTenantId,
+                  userId: verifiedUserId,
+                  center: safeCenter,
+                  erfNo: safeErfNo,
+                  suburb: safeSuburb,
+                  sealedAt: new Date(now()).toISOString(),
+                },
+                resolveSealStore()
+              );
+            }
             session.completed = true;
             session.finalResult = run;
           }

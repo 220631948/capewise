@@ -67,7 +67,7 @@ export interface TaxUdzSimulatorInput {
   erfNumber?: string;
 }
 
-export function createTaxUdzSimulatorTool(_deps: AgentEngineDeps): CapeWiseTool {
+export function createTaxUdzSimulatorTool(deps: AgentEngineDeps): CapeWiseTool {
   return {
     name: 'tax_udz_simulator',
     description: 'Calculate SARS Section 13quad accelerated tax depreciation and evaluate CoCT Urban Development Zone (UDZ) spatial eligibility.',
@@ -137,7 +137,7 @@ export function createTaxUdzSimulatorTool(_deps: AgentEngineDeps): CapeWiseTool 
           source: 'computed-tax-udz',
           sourceUrl: 'https://www.sars.gov.za/types-of-tax/corporate-income-tax/urban-development-zones-udz/',
           toolName: 'tax_udz_simulator',
-          capturedAt: new Date().toISOString(),
+          capturedAt: deps.now().toISOString(),
           geometryType: 'polygon',
           confidence: 'high',
           assertions: [

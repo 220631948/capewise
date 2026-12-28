@@ -479,6 +479,7 @@ import { CADASTRE_PARCELS_STORE, CADASTRE_PARCELS_STORE_PROVENANCE, type Cadastr
 import { createEngine } from './src/agent-core/index.ts';
 import { createAgentStreamHandlers } from './src/server/routes/agentStreamRoutes.ts';
 import { ReportSealStore } from "./src/services/reports/ReportSealStore.ts";
+import { sealAgentRun } from './src/services/reports/AgentRunSealingAdapter.ts';
 import type { ReportSealRecord } from './src/services/reports/types.ts';
 import { deriveShortCode, createReportSealRecord } from "./src/services/reports/ReportSealEngine.ts";
 import {
@@ -4947,6 +4948,9 @@ async function startServer() {
         newId: () => crypto.randomUUID(),
       });
 
+      const safeErfNo = typeof body.erfNo === 'string' ? body.erfNo.slice(0, 64) : undefined;
+      const safeSuburb = typeof body.suburb === 'string' ? body.suburb.slice(0, 64) : undefined;
+
       const run = await engine.run(
         {
           query: safeQuery,
@@ -4955,8 +4959,8 @@ async function startServer() {
             typeof body.radiusMeters === 'number' && body.radiusMeters > 0
               ? body.radiusMeters
               : undefined,
-            erfNo: typeof body.erfNo === 'string' ? body.erfNo.slice(0, 64) : undefined,
-            suburb: typeof body.suburb === 'string' ? body.suburb.slice(0, 64) : undefined,
+          erfNo: safeErfNo,
+          suburb: safeSuburb,
         },
         {
           userId: verifiedUserId,
@@ -4967,7 +4971,22 @@ async function startServer() {
         }
       );
 
-      res.json({ run });
+      const db = getDb();
+      const sealStore = db ? new ReportSealStore({ db }) : undefined;
+      const { seal } = await sealAgentRun(
+        run,
+        {
+          query: safeQuery,
+          tenantId: verifiedTenantId,
+          userId: verifiedUserId,
+          center: safeCenter,
+          erfNo: safeErfNo,
+          suburb: safeSuburb,
+        },
+        sealStore
+      );
+
+      res.json({ run, seal });
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
       res.status(500).json({ error: 'Agent run failed', code: 'AGENT_RUN_ERROR', message });
@@ -4977,6 +4996,10 @@ async function startServer() {
   // --- AGENT STREAMING, FINGERPRINTED REPLAY & CANCELLATION (ADR-0016 / D16) ---
   const agentStreamHandlers = createAgentStreamHandlers({
     createEngine,
+    getSealStore: () => {
+      const db = getDb();
+      return db ? new ReportSealStore({ db }) : undefined;
+    },
   });
 
   app.post('/api/agent/stream', geminiLimiter, requireAuth(), agentStreamHandlers.streamHandler);
@@ -5506,7 +5529,14 @@ async function startServer() {
   app.post('/api/db/property-leads/:propertyId', requireAuth(), createSavePropertyLeadHandler(propertyLeadsDeps));
 
   // Mount QField Offline Survey & Ground-Truthing Routes
-  app.use(createSurveyRouter(requireAuth(), adminRequireRole));
+  app.use(
+    createSurveyRouter(requireAuth(), adminRequireRole, {
+      getSealStore: () => {
+        const db = getDb();
+        return db ? new ReportSealStore({ db }) : undefined;
+      },
+    })
+  );
   app.use('/api/environmental/risk', mapsLimiter);
   app.use(createEnvironmentalRiskRouter(requireAuth()));
   app.use('/api/planning/parcels', mapsLimiter);

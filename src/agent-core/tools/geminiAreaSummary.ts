@@ -43,7 +43,7 @@
  *   - OSM strings untrusted; prompt sanitisation happens server-side
  * ============================================================
  */
-import type { AgentToolContext, CapeWiseTool, ToolResult } from '../types';
+import type { AgentEngineDeps, AgentToolContext, CapeWiseTool, ToolResult } from '../types';
 
 export interface GeminiAreaSummaryInput {
   center: [number, number];
@@ -52,63 +52,74 @@ export interface GeminiAreaSummaryInput {
   include?: string[];
 }
 
-export const geminiAreaSummaryTool: CapeWiseTool<GeminiAreaSummaryInput> = {
-  name: 'gemini_area_summary',
-  description: 'Synthesise parcel area summary via server-derived evidence references.',
-  inputSchema: {
-    type: 'object',
-    properties: {
-      center: {
-        type: 'array',
-        items: { type: 'number' },
-        minItems: 2,
-        maxItems: 2,
-        description: '[lon,lat] EPSG:4326 parcel centroid',
-      },
-      erfNumber: { type: 'string', description: 'Optional CoCT erf identifier' },
-      parcelRef: { type: 'string', description: 'Alternative parcel identifier' },
-      include: {
-        type: 'array',
-        items: { type: 'string' },
-        description: 'Optional evidence sections to include (parcel, zoning, osm, environmental, valuation, demographics)',
-      },
-    },
-    required: ['center'],
-  },
-  tier: 'analytics',
-  costEstimateCent: 0,
-  requiresAuth: true,
-  egress: [],
-  handler: async (input, _ctx: AgentToolContext): Promise<ToolResult> => {
-    const [lon, lat] = input.center;
-    if (!Number.isFinite(lon) || !Number.isFinite(lat) || lon < -180 || lon > 180 || lat < -90 || lat > 90) {
-      throw new Error('SpatialBoundaryFailure: gemini_area_summary center out of EPSG:4326 range.');
-    }
-    if (Math.abs(lon) < 0.001 && Math.abs(lat) < 0.001) {
-      throw new Error('SpatialThresholdFailure: Null-Island [0,0] rejected.');
-    }
-    return {
-      content: [{
-        type: 'json',
-        data: {
-          center: [lon, lat],
-          erfNumber: input.erfNumber,
-          parcelRef: input.parcelRef,
-          include: input.include,
-          note: 'Resolve via POST /api/gemini action=areaSummary with references.',
+export const GEMINI_AREA_SUMMARY_SOURCE_URN =
+  'urn:capewise:analytics:gemini-area-summary';
+
+export function createGeminiAreaSummaryTool(
+  deps?: Pick<AgentEngineDeps, 'now'>
+): CapeWiseTool<GeminiAreaSummaryInput> {
+  const getNow = deps?.now ?? (() => new Date());
+  return {
+    name: 'gemini_area_summary',
+    description: 'Synthesise parcel area summary via server-derived evidence references.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        center: {
+          type: 'array',
+          items: { type: 'number' },
+          minItems: 2,
+          maxItems: 2,
+          description: '[lon,lat] EPSG:4326 parcel centroid',
         },
-      }],
-      evidence: [{
-        id: `ai-summary-${lon.toFixed(4)}-${lat.toFixed(4)}`,
-        source: 'gemini-area-summary',
-        sourceUrl: '',
-        toolName: 'gemini_area_summary',
-        capturedAt: new Date().toISOString(),
-        geometryType: 'none',
-        confidence: 'low',
-        tier: 2,
-        assertions: ['Tier-2 interpretation only; facts must cite Tier-0/1 evidence ids.'],
-      }],
-    };
-  },
-};
+        erfNumber: { type: 'string', description: 'Optional CoCT erf identifier' },
+        parcelRef: { type: 'string', description: 'Alternative parcel identifier' },
+        include: {
+          type: 'array',
+          items: { type: 'string' },
+          description: 'Optional evidence sections to include (parcel, zoning, osm, environmental, valuation, demographics)',
+        },
+      },
+      required: ['center'],
+    },
+    tier: 'analytics',
+    costEstimateCent: 0,
+    requiresAuth: true,
+    egress: [],
+    handler: async (input, _ctx: AgentToolContext): Promise<ToolResult> => {
+      const [lon, lat] = input.center;
+      if (!Number.isFinite(lon) || !Number.isFinite(lat) || lon < -180 || lon > 180 || lat < -90 || lat > 90) {
+        throw new Error('SpatialBoundaryFailure: gemini_area_summary center out of EPSG:4326 range.');
+      }
+      if (Math.abs(lon) < 0.001 && Math.abs(lat) < 0.001) {
+        throw new Error('SpatialThresholdFailure: Null-Island [0,0] rejected.');
+      }
+      return {
+        content: [{
+          type: 'json',
+          data: {
+            center: [lon, lat],
+            erfNumber: input.erfNumber,
+            parcelRef: input.parcelRef,
+            include: input.include,
+            note: 'Resolve via POST /api/gemini action=areaSummary with references.',
+          },
+        }],
+        evidence: [{
+          id: `ai-summary-${lon.toFixed(4)}-${lat.toFixed(4)}`,
+          source: 'gemini-area-summary',
+          sourceUrl: GEMINI_AREA_SUMMARY_SOURCE_URN,
+          toolName: 'gemini_area_summary',
+          capturedAt: getNow().toISOString(),
+          geometryType: 'none',
+          confidence: 'low',
+          tier: 2,
+          assertions: ['Tier-2 interpretation only; facts must cite Tier-0/1 evidence ids.'],
+        }],
+      };
+    },
+  };
+}
+
+export const geminiAreaSummaryTool: CapeWiseTool<GeminiAreaSummaryInput> =
+  createGeminiAreaSummaryTool();

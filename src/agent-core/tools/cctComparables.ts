@@ -88,14 +88,15 @@ function makeComparableEvidence(
   traceId: string,
   sourceUrl: string,
   assertions: string[],
-  featureCount: number
+  featureCount: number,
+  capturedAt: string
 ): EvidenceItem {
   return {
     id: `${traceId}:cct_comparables`,
     source: 'cct-open-data',
     sourceUrl,
     toolName: 'cct_comparables',
-    capturedAt: new Date().toISOString(),
+    capturedAt,
     geometryType: 'point',
     confidence: 'medium',
     tier: 1,
@@ -150,7 +151,8 @@ function normalizeComparable(
 }
 
 export function createCctComparablesTool(
-  fetcher: typeof fetch
+  fetcher: typeof fetch,
+  now: () => Date = () => new Date()
 ): CapeWiseTool<CctComparablesInput> {
   return {
     name: 'cct_comparables',
@@ -241,7 +243,8 @@ export function createCctComparablesTool(
           `Queried CoCT Property FeatureServer for parcels within ${radiusMeters}m of [${input.center[0]}, ${input.center[1]}]`,
           'Comparables are spatial neighbours only; no sale price or market value is asserted',
         ],
-        comparables.length
+        comparables.length,
+        now().toISOString()
       );
 
       return {

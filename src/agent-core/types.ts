@@ -104,6 +104,16 @@ export interface EvidenceItem {
   confidence: 'high' | 'medium' | 'low';
   tier: 0 | 1 | 2;
   assertions: string[];
+  sha256Digest?: string;
+}
+
+export interface AgentRunSealMetadata {
+  sealId: string;
+  shortCode: string;
+  reportType: 'agent_osint_run';
+  sealedAt: string;
+  evidenceDigest: string;
+  evidenceCount: number;
 }
 
 export interface ToolResult {
@@ -165,6 +175,8 @@ export interface AgentRunResult {
   stepResults: AgentStepResult[];
   answer: string;
   evidence: EvidenceItem[];
+  evidenceDigest?: string;
+  seal?: AgentRunSealMetadata;
   totalCostCent: number;
   converged: boolean;
   badges: AgentBadge[];

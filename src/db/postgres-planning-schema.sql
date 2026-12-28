@@ -172,7 +172,12 @@ CREATE TABLE IF NOT EXISTS property_observations (
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
--- 3.4 evidence table — audit trail for every computation
+-- 3.4 evidence table — DEPRECATED (zero active writers since commit ae0a6f0e)
+-- Legacy Postgres evidence writers (EvidenceEngine, EvidenceFindingService,
+-- ReportPreflightService) were removed in commit ae0a6f0e. Immutable SHA-256
+-- evidence seals for OSINT agent runs and approved field inspections are now
+-- persisted exclusively in Firestore `/report_seals` via ReportSealStore.
+-- Retained temporarily for backward schema compatibility; do not add new writers.
 CREATE TABLE IF NOT EXISTS evidence (
   id SERIAL PRIMARY KEY,
   property_id INTEGER REFERENCES properties(id) ON DELETE SET NULL,

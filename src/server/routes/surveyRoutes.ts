@@ -53,6 +53,7 @@ import {
   InspectionPhotoInput,
 } from '../../db/surveyOperations.ts';
 import type { AuthedRequest } from '../authGuard.ts';
+import type { ReportSealStore } from '../../services/reports/ReportSealStore.ts';
 import {
   createRequireAuthorizedTenant,
   getAuthorizedTenantId,
@@ -143,6 +144,8 @@ const requireSurveyTenant = createRequireAuthorizedTenant({
 
 export interface SurveyRouterOptions {
   extractorScript?: string;
+  sealStore?: ReportSealStore;
+  getSealStore?: () => ReportSealStore | undefined;
 }
 
 export function createSurveyRouter(
@@ -531,12 +534,14 @@ export function createSurveyRouter(
       }
 
       try {
+        const sealStore = options?.sealStore ?? options?.getSealStore?.();
         const result = await updateFieldInspectionQa(
           id,
           tenantId,
           qaStatus as 'approved' | 'rejected',
           reviewerUid,
-          qaNotes
+          qaNotes,
+          sealStore ? { sealStore } : undefined
         );
 
         if (!result.success) {
@@ -548,6 +553,8 @@ export function createSurveyRouter(
           inspectionId: id,
           qaStatus,
           evidenceId: result.evidenceId,
+          sealId: result.sealId,
+          shortCode: result.shortCode,
           reviewedBy: reviewerUid,
         });
       } catch (err: any) {

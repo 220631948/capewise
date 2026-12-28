@@ -39,6 +39,9 @@ import { db as sqlDb } from './index.ts';
 import * as sqlSchema from './schema.ts';
 import { eq, and, desc, inArray } from 'drizzle-orm';
 import type { VerifiedEvidenceItem, EvidenceProvenance } from '../types/evidence.ts';
+import { createFieldInspectionSealRecord } from '../services/reports/ReportSealEngine.ts';
+import { ReportSealStore } from '../services/reports/ReportSealStore.ts';
+import { getAdminDb } from '../server/firebaseAdmin.ts';
 
 const isSqlActive = (): boolean => {
   return !!process.env.SQL_HOST;
@@ -311,17 +314,29 @@ export async function getFieldInspectionsByParcel(parcelId: string, tenantId: st
   return results.sort((a, b) => (b.createdAt?.getTime() || 0) - (a.createdAt?.getTime() || 0));
 }
 
+export interface UpdateFieldInspectionQaOptions {
+  sealStore?: ReportSealStore;
+}
+
 /**
  * Execute QA Review on a field inspection.
- * When approved, mints a VerifiedEvidenceItem into CapeWise's evidence store.
+ * When approved, mints a VerifiedEvidenceItem and persists an immutable
+ * SHA-256 seal record in ReportSealStore (Firestore /report_seals).
  */
 export async function updateFieldInspectionQa(
   inspectionId: string,
   tenantId: string,
   qaStatus: 'approved' | 'rejected',
   reviewerUid: string,
-  qaNotes?: string
-): Promise<{ success: boolean; evidenceId?: string; error?: string }> {
+  qaNotes?: string,
+  options?: UpdateFieldInspectionQaOptions
+): Promise<{
+  success: boolean;
+  evidenceId?: string;
+  sealId?: string;
+  shortCode?: string;
+  error?: string;
+}> {
   const now = new Date();
   let inspection: any = null;
 
@@ -354,12 +369,19 @@ export async function updateFieldInspectionQa(
   }
 
   let evidenceId: string | undefined = undefined;
+  let sealId: string | undefined = undefined;
+  let shortCode: string | undefined = undefined;
 
   // Additive Evidence Ledger: When approved, mint an immutable VerifiedEvidenceItem
+  // and persist its SHA-256 seal record in ReportSealStore.
   if (qaStatus === 'approved') {
     evidenceId = `EVID_FIELD_${inspectionId}`;
     const latNum = parseFloat(inspection.lat);
     const lngNum = parseFloat(inspection.lng);
+    const hasValidCoords =
+      !isNaN(lngNum) &&
+      !isNaN(latNum) &&
+      !(Math.abs(lngNum) < 0.001 && Math.abs(latNum) < 0.001);
 
     const provenance: EvidenceProvenance = {
       sourceName: 'CapeWise QField Offline Survey',
@@ -377,7 +399,7 @@ export async function updateFieldInspectionQa(
       type: 'field_observation',
       title: `Field Inspection: ${inspection.parcelId} (${inspection.accessStatus})`,
       description: `Observed Land Use: ${inspection.observedLandUse || 'Unspecified'}; Condition: ${inspection.buildingCondition || 'Unspecified'}. Notes: ${inspection.notes || 'None'}. Blockage: ${inspection.blockageReason || 'None'}.`,
-      coordinates: !isNaN(lngNum) && !isNaN(latNum) ? [lngNum, latNum] : undefined,
+      coordinates: hasValidCoords ? [lngNum, latNum] : undefined,
       provenance,
       rawPayload: {
         inspectionId: inspection.id,
@@ -394,7 +416,42 @@ export async function updateFieldInspectionQa(
       verifierUid: reviewerUid,
     };
 
-    console.log(`[SURVEY-DB] Minted immutable VerifiedEvidenceItem ${evidenceId} for parcel ${inspection.parcelId}`);
+    const sealRecord = createFieldInspectionSealRecord({
+      evidenceId: evidenceItem.id,
+      inspectionId: inspection.id,
+      batchId: inspection.batchId,
+      parcelId: inspection.parcelId,
+      tenantId,
+      reviewerUid,
+      verifiedAt: evidenceItem.verifiedAt ?? now.toISOString(),
+      accessStatus: inspection.accessStatus,
+      observedLandUse: inspection.observedLandUse,
+      buildingCondition: inspection.buildingCondition,
+      coordinates: evidenceItem.coordinates,
+      provenance: evidenceItem.provenance as unknown as Record<string, unknown>,
+      rawPayload: evidenceItem.rawPayload,
+    });
+    sealId = sealRecord.id;
+    shortCode = sealRecord.shortCode;
+
+    const resolvedSealStore =
+      options?.sealStore ??
+      (() => {
+        const firestoreDb = getAdminDb();
+        return firestoreDb ? new ReportSealStore({ db: firestoreDb }) : undefined;
+      })();
+
+    if (resolvedSealStore) {
+      try {
+        await resolvedSealStore.saveSeal(sealRecord);
+      } catch (err) {
+        console.error('[SURVEY-DB] Failed to persist field inspection seal to ReportSealStore:', err);
+      }
+    }
+
+    console.log(
+      `[SURVEY-DB] Minted immutable VerifiedEvidenceItem ${evidenceId} (seal ${shortCode}) for parcel ${inspection.parcelId}`
+    );
   }
 
   // Update SQL record
@@ -431,5 +488,7 @@ export async function updateFieldInspectionQa(
     memInspections.set(inspectionId, item);
   }
 
-  return { success: true, evidenceId };
+  return { success: true, evidenceId, sealId, shortCode };
 }
+
+export const reviewFieldInspection = updateFieldInspectionQa;
