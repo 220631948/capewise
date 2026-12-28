@@ -221,6 +221,31 @@ async function runSmokeTests() {
     `got ${invalidRadiusRes.data?.code}`
   );
 
+  // --- 5. CSP Violation Report Endpoint Probe ---
+  console.log('\n--- 5. CSP Violation Report Endpoint Probe ---');
+  const cspReportUrl = `${AZURE_API_HOST}/api/csp-report`;
+  const cspReportRes = await probeWithRetry(cspReportUrl, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/csp-report',
+    },
+    body: JSON.stringify({
+      'csp-report': {
+        'document-uri': `${FIREBASE_SPA_HOST}/`,
+        'violated-directive': 'script-src',
+        'effective-directive': 'script-src',
+        'blocked-uri': 'https://example.invalid/smoke-test.js',
+        disposition: 'report',
+      },
+    }),
+  });
+  assert(
+    cspReportRes.status === 204,
+    `POST ${cspReportUrl} returned HTTP 204`,
+    `got HTTP ${cspReportRes.status}`
+  );
+  console.log(`    CSP report response time: ${cspReportRes.durationMs}ms`);
+
   console.log('\n====================================================');
   console.log(`SMOKE TEST RESULTS: ${passedTests} / ${totalTests} assertions passed.`);
   console.log('====================================================\n');

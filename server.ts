@@ -64,6 +64,10 @@ if (typeof __filename !== 'undefined' && String(__filename).endsWith('.cjs')) {
  *   Output: GeoJSON features, Vector Tile Protobufs, AI analyses, Auth tokens
  *
  * CHANGE NOTES:
+ *   - 2026-12-28 (CSP report endpoint): mounted public rate-limited, 16kb body-capped
+ *     POST /api/csp-report via src/server/routes/cspReportRoute.ts alongside /api/health
+ *     to accept application/csp-report, application/reports+json, and application/json
+ *     violation reports with scrubbed logging and Sentry telemetry.
  *   - 2026-12-26 (billing response sanitization): replaced inline sanitizeSubscription with shared
  *     sanitizeSubscriptionForClient across GET /api/billing/subscription and applied it to
  *     POST /api/billing/subscription/cancel, /resume, /change-plan, and /create-customer-portal
@@ -593,6 +597,7 @@ import { createEnvironmentalRiskRouter } from './src/server/routes/environmental
 import { createDevelopmentPrecedentRouter } from './src/server/routes/developmentPrecedentRoutes.ts';
 import { registerPlacesRoutes } from './src/server/routes/placesRoutes.ts';
 import { registerHealthRoute } from './src/server/routes/healthRoute.ts';
+import { registerCspReportRoute } from './src/server/routes/cspReportRoute.ts';
 import { createAccessibilityRouter } from './src/server/routes/accessibilityRoutes.ts';
 import { createNdviRouter } from './src/server/routes/ndviRoutes.ts';
 import { createCadastreTilesHealthHandler } from './src/server/routes/cadastreTilesHealthRoute.ts';
@@ -740,6 +745,13 @@ const searchLimiter = rateLimit({
   windowMs: 1 * 60 * 1000,
   max: 60,
   message: { success: false, error: "Too many search requests, try again later.", code: "RATE_LIMITED" },
+  validate: { trustProxy: false, forwardedHeader: false }
+});
+
+const cspReportLimiter = rateLimit({
+  windowMs: 1 * 60 * 1000,
+  max: 60,
+  message: { error: "rate_limited", detail: "Too many CSP reports, try again later." },
   validate: { trustProxy: false, forwardedHeader: false }
 });
 
@@ -1174,6 +1186,10 @@ async function startServer() {
   // Health Check — registered unconditionally before the dev/prod branch so
   // /api/health answers in production (dist) as well as dev (Vite middleware).
   registerHealthRoute(app, { getAdminApp });
+
+  // CSP Violation Reports — registered unconditionally alongside /api/health so
+  // browser report-uri and Reporting API payloads are accepted before the /api/ 404 catch-all.
+  registerCspReportRoute(app, { limiter: cspReportLimiter });
 
   // ---------------------------------------------------------------------------
   // Development auth bootstrap (OPT-IN, default OFF)
