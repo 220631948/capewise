@@ -1034,7 +1034,7 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
       {/* 1. Primary Search Trigger Input (Docked in Header / Toolbar) */}
       <div
         className={cn(
-          "relative flex items-center w-auto sm:w-full max-w-md bg-surface-100/90 hover:bg-surface-200/80 border border-surface-200 rounded-xl p-0 sm:px-3 sm:py-1.5 transition-all duration-200 shadow-xs group",
+          "relative flex items-center min-h-[44px] h-auto min-w-0 w-auto sm:w-full max-w-md bg-surface-100/90 hover:bg-surface-200/80 border border-surface-200 rounded-xl p-0 sm:px-3 sm:py-1.5 transition-all duration-200 shadow-xs group",
           className
         )}
       >
@@ -1042,10 +1042,10 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
           type="button"
           onClick={() => setIsOpen(true)}
           aria-label="Search pages, address, erf, AI spatial query, layers"
-          className="flex items-center justify-center sm:justify-start sm:flex-1 shrink-0 min-w-[44px] min-h-[44px] sm:min-h-[36px] overflow-hidden text-left bg-transparent border-none p-0 cursor-pointer rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+          className="flex items-center justify-center sm:justify-start sm:flex-1 shrink-0 min-w-[44px] sm:min-w-0 min-h-[44px] h-auto text-left bg-transparent border-none p-0 cursor-pointer rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
         >
           <Search className="w-4 h-4 text-surface-500 group-hover:text-primary-500 transition-colors shrink-0 sm:mr-2" />
-          <span className="hidden sm:inline text-xs text-surface-700 select-none truncate pr-2 flex-1 font-medium">
+          <span className="hidden sm:inline text-xs text-surface-700 select-none whitespace-normal break-words leading-snug pr-2 flex-1 min-w-0 font-medium">
             Search pages, address, erf, AI spatial query, layers
           </span>
         </button>

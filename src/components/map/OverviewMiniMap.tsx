@@ -345,7 +345,7 @@ export const OverviewMiniMap: React.FC<OverviewMiniMapProps> = ({
       )}>
         <div className="flex items-center gap-1.5 min-w-0">
           <Compass className="h-3.5 w-3.5 text-primary-500 shrink-0" aria-hidden="true" />
-          <span className="text-micro font-medium tracking-normal text-surface-500 font-mono truncate">Overview Map</span>
+          <span className="text-micro font-medium tracking-normal text-surface-500 font-mono whitespace-normal break-words leading-tight">Overview Map</span>
         </div>
         <div className="flex items-center gap-0.5 shrink-0">
           {isOpen && (
