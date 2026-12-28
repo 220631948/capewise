@@ -240,31 +240,48 @@ export class PlanningScreeningService {
     });
 
     const isInsideHpoz = heritageResult.verdict === 'INSIDE_MAPPED_HPOZ';
-    const isBuffer50m = heritageResult.verdict === 'WITHIN_50M_BUFFER';
+    const isIndicativeHpoz = heritageResult.verdict === 'INDICATIVE_ONLY';
+    const isAdvisoryProximity =
+      heritageResult.verdict === 'ADVISORY_PROXIMITY_50M' ||
+      heritageResult.verdict === 'WITHIN_50M_BUFFER';
+    const isHeritageUnavailable =
+      heritageResult.verdict === 'UNAVAILABLE' ||
+      heritageResult.verdict === 'UNKNOWN_COVERAGE';
     const isSec34Triggered = Boolean(heritageResult.section34?.section34Triggered);
     const hasManualHeritageFlag = Boolean(proposal.hasHeritageStructure || (parcel as any).isHeritage);
 
-    if (isInsideHpoz || hasManualHeritageFlag || isSec34Triggered || isBuffer50m) {
+    if (
+      isInsideHpoz ||
+      isIndicativeHpoz ||
+      hasManualHeritageFlag ||
+      isSec34Triggered ||
+      isAdvisoryProximity
+    ) {
       let thresholdValue = 'Section 34 NHRA / HPOZ statutory review';
       let proposedValue = 'Heritage asset flagged';
       let policyRef = 'National Heritage Resources Act (Act 25 of 1999) & CoCT HPOZ Overlay';
       let followUp = 'Engage Heritage Western Cape (HWC) and CoCT Environment & Heritage Management.';
 
       if (isInsideHpoz) {
-        thresholdValue = `Promulgated HPOZ precinct (${heritageResult.grade || 'Protected'})`;
+        thresholdValue = `Mapped HPOZ precinct (${heritageResult.grade || 'Protected'})`;
         proposedValue = heritageResult.zoneName || 'Inside HPOZ';
         policyRef = heritageResult.proclamationGazette || policyRef;
-        followUp = 'Heritage approval required from CoCT and HWC prior to development.';
+        followUp = 'Verify official HPOZ status and heritage approval requirements with CoCT and HWC prior to development.';
+      } else if (isIndicativeHpoz) {
+        thresholdValue = `Indicative HPOZ seed match (${heritageResult.grade || 'Unverified'})`;
+        proposedValue = `${heritageResult.zoneName || 'Indicative HPOZ seed'} (unverified static seed)`;
+        policyRef = heritageResult.proclamationGazette || policyRef;
+        followUp = 'Static seed boundary only — verify official HPOZ status with CoCT Environment & Heritage Management.';
       } else if (isSec34Triggered) {
         thresholdValue = 'Structure age >= 60 years (NHRA §34)';
         proposedValue = `Structure age: ${heritageResult.section34.ageYears} years (source: ${heritageResult.section34.source})`;
         policyRef = 'National Heritage Resources Act (Act 25 of 1999) Section 34';
         followUp = 'HWC demolition/alteration permit verification required before structural work.';
-      } else if (isBuffer50m) {
-        thresholdValue = 'Within 50m statutory HPOZ buffer';
-        proposedValue = `Adjacent to ${heritageResult.zoneName || 'HPOZ'} (${heritageResult.distanceMeters}m)`;
-        policyRef = 'CoCT Development Management Scheme (DMS 2015)';
-        followUp = 'Heritage visual impact advisory review recommended.';
+      } else if (isAdvisoryProximity) {
+        thresholdValue = 'Non-statutory advisory proximity (<=50m from live HPOZ geometry)';
+        proposedValue = `Near ${heritageResult.zoneName || 'HPOZ'} (~${heritageResult.distanceMeters}m, advisory only)`;
+        policyRef = 'Non-statutory advisory proximity check (no 50m statutory HPOZ buffer under CoCT MPBL)';
+        followUp = 'Optional heritage visual context advisory review recommended.';
       }
 
       ruleEvaluations.push({
@@ -279,15 +296,29 @@ export class PlanningScreeningService {
         policyReference: policyRef,
         recommendedFollowUp: followUp,
       });
+    } else if (isHeritageUnavailable) {
+      ruleEvaluations.push({
+        ruleId: 'NHRA-HERITAGE-04',
+        ruleName: 'National Heritage Resources Act (Section 34 / HPOZ)',
+        ruleVersion: '2023.4',
+        category: 'heritage',
+        status: 'insufficient_data',
+        thresholdValue: 'Live CoCT HPOZ layer unavailable or awaiting clearance',
+        proposedValue: 'Heritage overlay status unverified',
+        message: heritageResult.provenanceNote,
+        policyReference: 'CoCT Heritage Inventory & NHRA Act 25 of 1999 (Section 34)',
+        recommendedFollowUp:
+          'Verify official HPOZ status against City of Cape Town records and confirm structure construction year under NHRA Section 34.',
+      });
     } else {
       ruleEvaluations.push({
         ruleId: 'NHRA-HERITAGE-04',
         ruleName: 'National Heritage Resources Act (Section 34 / HPOZ)',
         ruleVersion: '2023.4',
         category: 'heritage',
-        status: 'clear',
-        thresholdValue: 'Outside mapped HPOZ overlay',
-        proposedValue: 'Not inside mapped overlay',
+        status: 'review_required',
+        thresholdValue: 'Outside mapped HPOZ overlay (Section 34 NHRA applies province-wide)',
+        proposedValue: 'Not inside mapped live HPOZ overlay',
         message:
           'Outside mapped HPOZ extent. Note: Outside mapped overlay does not imply heritage-clear; Section 34 NHRA 60-year structure review applies province-wide.',
         policyReference: 'CoCT Heritage Inventory & NHRA Act 25 of 1999',
@@ -301,6 +332,8 @@ export class PlanningScreeningService {
       overallStatus = 'constraint_identified';
     } else if (ruleEvaluations.some(r => r.status === 'review_required')) {
       overallStatus = 'review_required';
+    } else if (ruleEvaluations.some(r => r.status === 'insufficient_data')) {
+      overallStatus = 'insufficient_data';
     }
 
     return {

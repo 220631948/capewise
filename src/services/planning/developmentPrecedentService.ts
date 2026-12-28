@@ -52,22 +52,29 @@ export const BUILDING_PLAN_REGISTER_URL =
 
 export const BUILDING_PLAN_REGISTER_ITEM_ID = 'a9a32e2ecc074b318ee0ad136fb7e2af';
 
-const BUILDING_PLAN_DATASET = 'Building Plan Approvals 2014 to 2026';
+const BUILDING_PLAN_DATASET = 'Building Plan Approvals 2014 to 2025';
 
 const BUILDING_PLAN_ATTRIBUTION = 'City of Cape Town Open Data Portal — Building Plan Approvals';
 
 const BUILDING_PLAN_LICENCE =
   'City of Cape Town Open Data Terms of Use (capetown.gov.za/General/Terms-of-use-open-data)';
 
-const REGISTER_COVERAGE = 'Published register coverage: submission dates from 2007-03-06 to 2026-06-23';
+const REGISTER_COVERAGE =
+  'Queried service: Building_Plan_Approvals_2014_to_2025 (verify current published coverage window against CoCT Open Data Portal metadata)';
 
 const DEFAULT_TIMEOUT_MS = 8_000;
 const MAX_RESPONSE_BYTES = 2_000_000;
+const DEFAULT_PAGE_SIZE = 200;
+const DEFAULT_MAX_PAGES = 10;
 
 export const DEVELOPMENT_PRECEDENT_STATUTORY_NOTICE =
   'Statutory development precedent: the City of Cape Town building-plan register records plans the City approved. ' +
   'A parcel with no record on the register is not thereby refused, and a recorded approval is not a compliance ' +
   'determination for any current application. Confirm every figure with the City before relying on it.';
+
+export const DEVELOPMENT_PRECEDENT_TRUNCATED_NOTICE =
+  'WARNING (TRUNCATED_INCOMPLETE): The building-plan register reported exceededTransferLimit after reaching the pagination safety cap. ' +
+  'Returned rows are incomplete and must NOT be treated as a complete register or absence of approvals. Verify directly with City of Cape Town records.';
 
 export class DevelopmentPrecedentInputError extends Error {
   public readonly code = 'INVALID_PARCEL_IDENTITY';
@@ -93,6 +100,8 @@ export interface DevelopmentPrecedentDependencies {
   now?: () => Date;
   timeoutMs?: number;
   endpoint?: string;
+  pageSize?: number;
+  maxPages?: number;
 }
 
 export interface DevelopmentPrecedentQuery {
@@ -257,33 +266,46 @@ function buildResult(params: {
   unavailableReason: DevelopmentPrecedentResult['unavailableReason'];
   endpoint: string;
   retrievedAt: string;
+  truncated?: boolean;
 }): DevelopmentPrecedentResult {
   const isOfficial = params.tier === 'TIER_1_OFFICIAL_REGISTER';
+  const isTruncated = params.tier === 'TRUNCATED_INCOMPLETE';
+  const exposeRecords = isOfficial || isTruncated;
   return {
     parcelSg26: parseOptionalString(params.query.parcelSg26),
     erfNumber: params.erfNumber,
     suburb: params.suburb,
     evidenceTier: params.tier,
-    records: isOfficial ? params.records : [],
-    summary: isOfficial ? summariseRecords(params.records) : null,
-    unavailableReason: isOfficial ? null : params.unavailableReason,
+    truncated: Boolean(params.truncated || isTruncated),
+    records: exposeRecords ? params.records : [],
+    summary: exposeRecords && params.records.length > 0 ? summariseRecords(params.records) : null,
+    unavailableReason: params.tier === 'UPSTREAM_UNAVAILABLE' ? params.unavailableReason : null,
     provenance: buildProvenance(params.endpoint, params.retrievedAt),
-    statutoryNotice: DEVELOPMENT_PRECEDENT_STATUTORY_NOTICE,
+    statutoryNotice: isTruncated
+      ? `${DEVELOPMENT_PRECEDENT_TRUNCATED_NOTICE} ${DEVELOPMENT_PRECEDENT_STATUTORY_NOTICE}`
+      : DEVELOPMENT_PRECEDENT_STATUTORY_NOTICE,
   };
+}
+
+interface ArcGisQueryPayload {
+  features?: ArcGisFeature[];
+  exceededTransferLimit?: boolean;
 }
 
 async function readBoundedJson(
   response: Response,
-): Promise<{ features?: ArcGisFeature[] }> {
+  remainingBytes: number,
+): Promise<{ payload: ArcGisQueryPayload; bytesRead: number }> {
   const contentLength = Number(response.headers.get('content-length'));
-  if (Number.isFinite(contentLength) && contentLength > MAX_RESPONSE_BYTES) {
+  if (Number.isFinite(contentLength) && contentLength > remainingBytes) {
     throw new DevelopmentPrecedentUpstreamError(
       'invalid_response',
       'Building-plan register response exceeded the size limit.',
     );
   }
   const text = await response.text();
-  if (new TextEncoder().encode(text).byteLength > MAX_RESPONSE_BYTES) {
+  const bytesRead = new TextEncoder().encode(text).byteLength;
+  if (bytesRead > remainingBytes) {
     throw new DevelopmentPrecedentUpstreamError(
       'invalid_response',
       'Building-plan register response exceeded the size limit.',
@@ -304,7 +326,15 @@ async function readBoundedJson(
       'Building-plan register returned an unexpected payload.',
     );
   }
-  return parsed as { features?: ArcGisFeature[] };
+  return { payload: parsed as ArcGisQueryPayload, bytesRead };
+}
+
+function buildArcGisWhereClause(erfNumber: string, targetSuburb: string): string {
+  const sqlSuburb = targetSuburb.replace(/'/g, "''").replace(/[%_]/g, '').trim();
+  if (sqlSuburb.length > 0) {
+    return `ERF_Number = ${Number(erfNumber)} AND UPPER(Suburb) LIKE '${sqlSuburb}%'`;
+  }
+  return `ERF_Number = ${Number(erfNumber)}`;
 }
 
 /**
@@ -339,45 +369,73 @@ export async function queryDevelopmentPrecedent(
 
   const retrievedAt = now().toISOString();
   const targetSuburb = normaliseSuburbLabel(suburb);
+  const pageSize = Math.max(1, Math.min(2000, Math.floor(deps.pageSize ?? DEFAULT_PAGE_SIZE)));
+  const maxPages = Math.max(1, Math.min(50, Math.floor(deps.maxPages ?? DEFAULT_MAX_PAGES)));
+  const whereClause = buildArcGisWhereClause(erfNumber, targetSuburb);
+  const outFields = [
+    'Case_ID',
+    'ERF_Number',
+    'Suburb',
+    'Case_Type',
+    'Type_of_Work_Description',
+    'Submission_Date',
+    'Approval_Date',
+    'Commencement_Date',
+    'Completion_Date',
+    'Area_of_New_Work',
+    'Number_of_Units',
+    'Building_Work_Value',
+    'Financial_Year',
+    'District_Office__',
+  ].join(',');
 
-  const params = new URLSearchParams({
-    where: `ERF_Number = ${Number(erfNumber)}`,
-    outFields: [
-      'Case_ID',
-      'ERF_Number',
-      'Suburb',
-      'Case_Type',
-      'Type_of_Work_Description',
-      'Submission_Date',
-      'Approval_Date',
-      'Commencement_Date',
-      'Completion_Date',
-      'Area_of_New_Work',
-      'Number_of_Units',
-      'Building_Work_Value',
-      'Financial_Year',
-      'District_Office__',
-    ].join(','),
-    resultRecordCount: '200',
-    returnGeometry: 'false',
-    f: 'json',
-  });
+  const allFeatures: ArcGisFeature[] = [];
+  let truncated = false;
+  let offset = 0;
+  let remainingBytes = MAX_RESPONSE_BYTES;
 
-  let payload: { features?: ArcGisFeature[] };
   try {
-    const response = await fetchImpl(`${endpoint}?${params.toString()}`, {
-      signal: AbortSignal.timeout(timeoutMs),
-      headers: { Accept: 'application/json' },
-    });
+    for (let page = 0; page < maxPages; page++) {
+      const params = new URLSearchParams({
+        where: whereClause,
+        outFields,
+        resultRecordCount: String(pageSize),
+        resultOffset: String(offset),
+        returnGeometry: 'false',
+        f: 'json',
+      });
 
-    if (!response.ok) {
-      throw new DevelopmentPrecedentUpstreamError(
-        'upstream_error',
-        `Building-plan register responded with HTTP ${response.status}.`,
-      );
+      const response = await fetchImpl(`${endpoint}?${params.toString()}`, {
+        signal: AbortSignal.timeout(timeoutMs),
+        headers: { Accept: 'application/json' },
+      });
+
+      if (!response.ok) {
+        throw new DevelopmentPrecedentUpstreamError(
+          'upstream_error',
+          `Building-plan register responded with HTTP ${response.status}.`,
+        );
+      }
+
+      const { payload, bytesRead } = await readBoundedJson(response, remainingBytes);
+      remainingBytes -= bytesRead;
+
+      const pageFeatures = Array.isArray(payload.features) ? payload.features : [];
+      allFeatures.push(...pageFeatures);
+
+      const hasMore = payload.exceededTransferLimit === true;
+      if (!hasMore) {
+        truncated = false;
+        break;
+      }
+
+      if (pageFeatures.length === 0 || page === maxPages - 1) {
+        truncated = true;
+        break;
+      }
+
+      offset += pageFeatures.length;
     }
-
-    payload = await readBoundedJson(response);
   } catch (error) {
     if (error instanceof DevelopmentPrecedentUpstreamError) {
       return buildResult({
@@ -407,9 +465,7 @@ export async function queryDevelopmentPrecedent(
     });
   }
 
-  const features = Array.isArray(payload.features) ? payload.features : [];
-
-  const matched = features
+  const matched = allFeatures
     .filter((feature) => {
       const rowSuburb = parseOptionalString(feature.attributes?.Suburb);
       if (!rowSuburb) return false;
@@ -421,14 +477,21 @@ export async function queryDevelopmentPrecedent(
     .filter((record): record is DevelopmentPrecedentRecord => record !== null)
     .sort((a, b) => (a.submissionDate ?? '').localeCompare(b.submissionDate ?? ''));
 
+  const tier: DevelopmentPrecedentEvidenceTier = truncated
+    ? 'TRUNCATED_INCOMPLETE'
+    : matched.length > 0
+      ? 'TIER_1_OFFICIAL_REGISTER'
+      : 'NO_RECORD_ON_REGISTER';
+
   return buildResult({
     query,
     erfNumber,
     suburb,
-    tier: matched.length > 0 ? 'TIER_1_OFFICIAL_REGISTER' : 'NO_RECORD_ON_REGISTER',
+    tier,
     records: matched,
     unavailableReason: null,
     endpoint,
     retrievedAt,
+    truncated,
   });
 }

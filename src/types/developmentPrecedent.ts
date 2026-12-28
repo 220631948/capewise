@@ -39,12 +39,16 @@
  *   for this parcel. This is the only tier that carries statutory weight.
  * - NO_RECORD_ON_REGISTER — the register was reached and answered, but holds no
  *   approval history for this parcel. Absence of record, never a clearance.
+ * - TRUNCATED_INCOMPLETE — the register query reached its pagination safety cap
+ *   while exceededTransferLimit remained true; results are incomplete and must
+ *   never be asserted as NO_RECORD_ON_REGISTER.
  * - UPSTREAM_UNAVAILABLE — the register could not be reached or returned an
  *   unusable response. No inference is drawn from this state.
  */
 export type DevelopmentPrecedentEvidenceTier =
   | 'TIER_1_OFFICIAL_REGISTER'
   | 'NO_RECORD_ON_REGISTER'
+  | 'TRUNCATED_INCOMPLETE'
   | 'UPSTREAM_UNAVAILABLE';
 
 /**
@@ -106,9 +110,11 @@ export interface DevelopmentPrecedentResult {
   /** The suburb label used for the lookup, as supplied by the cadastral layer. */
   suburb: string | null;
   evidenceTier: DevelopmentPrecedentEvidenceTier;
-  /** Empty when the tier is not TIER_1_OFFICIAL_REGISTER. */
+  /** True when pagination hit its safety cap while upstream still reported exceededTransferLimit. */
+  truncated?: boolean;
+  /** Empty when the tier is UPSTREAM_UNAVAILABLE or NO_RECORD_ON_REGISTER. */
   records: DevelopmentPrecedentRecord[];
-  /** Null when the tier is not TIER_1_OFFICIAL_REGISTER. */
+  /** Null when no records are present or the tier is UPSTREAM_UNAVAILABLE. */
   summary: DevelopmentPrecedentSummary | null;
   /** Present only when the tier is UPSTREAM_UNAVAILABLE. */
   unavailableReason: 'timeout' | 'upstream_error' | 'invalid_response' | null;

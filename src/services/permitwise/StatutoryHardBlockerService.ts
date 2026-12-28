@@ -19,6 +19,11 @@ import {
   validatePermitwiseSg26Param,
   findParcelInStore,
 } from './permitwiseRouteHelpers';
+import { evaluateNhraSection38 } from '../planning/HeritageService';
+import {
+  isDeclaredHeritageGrade,
+  isGrade3Heritage,
+} from '../planning/hpozLiveAdapter';
 
 export { isValidSg26 };
 
@@ -43,8 +48,11 @@ export interface SubScreenerAdapters {
       | 'BUFFER_PROXIMITY'
       | 'OUTSIDE_MAPPED_HPOZ'
       | 'INSIDE_MAPPED_HPOZ'
+      | 'ADVISORY_PROXIMITY_50M'
       | 'WITHIN_50M_BUFFER'
       | 'OUTSIDE_MAPPED_EXTENT'
+      | 'INDICATIVE_ONLY'
+      | 'UNAVAILABLE'
       | 'UNKNOWN_COVERAGE';
     grade?: string;
     isStructureAge60Plus?: boolean | null;
@@ -83,6 +91,13 @@ export interface ProposalContext {
   additionalFar?: number;
   isDemolitionOrAlteration?: boolean;
   hasOnSiteSewagePackagePlant?: boolean;
+  /** NHRA Section 38(1) development triggers */
+  siteAreaSqm?: number;
+  affectedErvenCount?: number;
+  changesCharacterOfSite?: boolean;
+  isRezoning?: boolean;
+  rezoningAreaSqm?: number;
+  linearDevelopmentLengthM?: number;
 }
 
 export interface SpatialBlockerContext {
@@ -91,6 +106,8 @@ export interface SpatialBlockerContext {
   isHeritageProtected?: boolean;
   isStructureAge60Plus?: boolean;
   structureAgeYears?: number;
+  siteAreaSqm?: number;
+  affectedErvenCount?: number;
   isCoastalHazardZone?: boolean;
   isCoastalSetbackZone?: boolean;
   isFloodLineHazard?: boolean;
@@ -140,19 +157,21 @@ export class StatutoryHardBlockerService {
     // raw boolean flags, so the gate works before those layers are ingested.
     const heritageScreener = context?.subScreeners?.heritageScreener;
     const environmentalScreener = context?.subScreeners?.environmentalScreener;
-    const isDeclaredGrade = (grade?: string) =>
-      grade === 'Grade 1' || grade === 'Grade 2' || grade === '1' || grade === '2';
+    const consentPrerequisiteEngine = context?.subScreeners?.consentPrerequisiteEngine;
+    const isDeclaredGrade = (grade?: string) => isDeclaredHeritageGrade(grade);
+    const isGrade3 = (grade?: string) => isGrade3Heritage(grade);
     const screenerHazardTypes = environmentalScreener?.hazardTypes ?? [];
     const screenerHazardIntersects = environmentalScreener?.verdict === 'HAZARD_INTERSECTS';
     const screenerHeritageTriggered =
       heritageScreener?.verdict === 'TRIGGERED' ||
       heritageScreener?.verdict === 'INSIDE_MAPPED_HPOZ';
 
-    // 1. Heritage: Grade 1 or 2 Declared Site / HPOZ Demolition Ban (FATAL_BLOCKER)
+    // 1. Heritage: Grade 1 or 2 (I / II) Declared Site (FATAL_BLOCKER)
     const isHeritageFatal = Boolean(
       context?.isHeritageGrade1Or2 ||
-        (context?.isHeritageProtected && isDeclaredGrade(context?.heritageGrade)) ||
-        (screenerHeritageTriggered && isDeclaredGrade(heritageScreener?.grade))
+        (context?.isHeritageProtected !== false && isDeclaredGrade(context?.heritageGrade)) ||
+        (screenerHeritageTriggered && isDeclaredGrade(heritageScreener?.grade)) ||
+        isDeclaredGrade(heritageScreener?.grade)
     );
 
     findings.push({
@@ -166,6 +185,53 @@ export class StatutoryHardBlockerService {
       scoreDeduction: 0,
       statutoryNotice:
         'NHRA §27: Declared National/Provincial Heritage Site. Strict statutory bar on unauthorized development or demolition.',
+    });
+
+    // 1b. Heritage: HPOZ / Grade 3A-3C Local Heritage Resource (CONDITIONAL_GATE)
+    const isHpozOrGrade3 = Boolean(
+      !isHeritageFatal &&
+        ((context?.isHeritageProtected !== false && isGrade3(context?.heritageGrade)) ||
+          (context?.isHeritageProtected === true && !isDeclaredGrade(context?.heritageGrade)) ||
+          (screenerHeritageTriggered && !isDeclaredGrade(heritageScreener?.grade)) ||
+          isGrade3(heritageScreener?.grade))
+    );
+
+    findings.push({
+      key: 'HERITAGE_HPOZ_OR_GRADE_3',
+      name: 'Heritage Protection Overlay Zone (HPOZ) / Grade 3A–3C Resource',
+      statute: 'City of Cape Town Municipal Planning By-Law (MPBL) & NHRA §34',
+      severity: 'CONDITIONAL_GATE',
+      reason:
+        'Parcel lies within a Heritage Protection Overlay Zone (HPOZ) or carries a Grade 3A, 3B, or 3C local heritage grading. External alterations, additions, or demolition require CoCT Environment & Heritage Management consent.',
+      active: isHpozOrGrade3,
+      scoreDeduction: 15,
+      statutoryNotice:
+        'CoCT MPBL HPOZ / Grade 3A–3C: Heritage consent from CoCT Environment & Heritage Management (and HWC where applicable) is required prior to external alterations or demolition.',
+    });
+
+    // 1c. Heritage: NHRA Section 38(1) Notice of Intent to Develop (CONDITIONAL_GATE)
+    const section38Eval = evaluateNhraSection38({
+      siteAreaSqm: proposal?.siteAreaSqm ?? context?.siteAreaSqm,
+      affectedErvenCount: proposal?.affectedErvenCount ?? context?.affectedErvenCount,
+      changesCharacterOfSite: proposal?.changesCharacterOfSite,
+      isRezoning:
+        proposal?.isRezoning ??
+        (consentPrerequisiteEngine?.requiredApplicationType === 'REZONING' ? true : undefined),
+      rezoningAreaSqm: proposal?.rezoningAreaSqm,
+      linearDevelopmentLengthM: proposal?.linearDevelopmentLengthM,
+    });
+
+    findings.push({
+      key: 'HERITAGE_NHRA_SECTION_38_NID',
+      name: 'NHRA Section 38(1) Notice of Intent to Develop (NID)',
+      statute: 'National Heritage Resources Act (Act 25 of 1999) NHRA §38(1)',
+      severity: 'CONDITIONAL_GATE',
+      reason: section38Eval.triggered
+        ? section38Eval.triggers.map((t) => t.description).join(' ')
+        : 'Development parameters do not exceed NHRA §38(1) NID thresholds (>5,000 m² site, 3+ erven, >10,000 m² rezoning, or >300 m linear works).',
+      active: section38Eval.triggered,
+      scoreDeduction: 15,
+      statutoryNotice: section38Eval.advisoryNotice,
     });
 
     // 2. Heritage: Structure Age >= 60 Years (CONDITIONAL_GATE)
@@ -334,14 +400,15 @@ export class StatutoryHardBlockerService {
     findings.push({
       key: 'SLOPE_GEOTECHNICAL_BURDEN',
       name: 'Severe Topographic Slope Constraint (>25% Grade)',
-      statute: 'City of Cape Town Municipal Planning By-Law MPBL §161',
+      statute:
+        'National Building Regulations (SANS 10400) & CoCT Municipal Planning By-Law (Geotechnical & Departure Review)',
       severity: 'CONDITIONAL_GATE',
       reason:
-        'Slope exceeds 25% grade. Development requires certified geotechnical foundation engineering investigation and Council slope departure approval.',
+        'Slope exceeds 25% grade. Development requires certified geotechnical foundation engineering investigation and municipal building-plan / departure review.',
       active: isSteepSlope,
       scoreDeduction: 20,
       statutoryNotice:
-        'DMS Section 161: Slopes exceeding 25% require certified geotechnical engineering investigation and Council slope departure approval.',
+        'Geotechnical & Municipal Departure Notice: Slopes exceeding 25% require a certified geotechnical engineering investigation and municipal departure review prior to foundation works.',
     });
 
     // Compute Totals & Verdict
@@ -385,7 +452,9 @@ export class StatutoryHardBlockerService {
     // (or supplied via sub-screeners) before any "no identified blockers" advisory is
     // emitted. A parcel nobody screened must never read as a screened-clean parcel.
     const hasHeritageAttested =
-      context?.isHeritageProtected !== undefined || context?.isHeritageGrade1Or2 !== undefined;
+      context?.isHeritageProtected !== undefined ||
+      context?.isHeritageGrade1Or2 !== undefined ||
+      context?.heritageGrade !== undefined;
     const hasCoastalAttested = context?.isCoastalHazardZone !== undefined;
     const hasFloodAttested = context?.isFloodLineHazard !== undefined;
     const hasCoreLayerEvidence =

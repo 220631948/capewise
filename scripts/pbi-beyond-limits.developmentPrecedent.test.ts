@@ -173,6 +173,86 @@ test('a row for the same erf number in another suburb is never attributed', asyn
   assert.equal(result.summary, null);
 });
 
+test('where clause pushes suburb filter into ArcGIS query and metadata matches 2014-to-2025 service', async () => {
+  let capturedUrl = '';
+  const inspectingFetch = (async (input: RequestInfo | URL) => {
+    capturedUrl = String(input);
+    return new Response(JSON.stringify({ features: [{ attributes: ROW }] }), {
+      status: 200,
+      headers: { 'content-type': 'application/json' },
+    });
+  }) as unknown as typeof fetch;
+
+  const result = await queryDevelopmentPrecedent(
+    { parcelSg26: 'C0670013000204880000000000', erfNumber: 20488, suburb: 'HUNTERS CREEK' },
+    { fetchImpl: inspectingFetch, endpoint: ENDPOINT },
+  );
+
+  const parsedUrl = new URL(capturedUrl);
+  const whereParam = parsedUrl.searchParams.get('where') ?? '';
+  assert.match(whereParam, /ERF_Number = 20488/);
+  assert.match(whereParam, /UPPER\(Suburb\) LIKE 'HUNTERS CREEK%'/);
+  assert.equal(result.provenance.dataset, 'Building Plan Approvals 2014 to 2025');
+  assert.ok(!result.provenance.registerCoverage.includes('2026-06-23'));
+});
+
+test('paginates with resultOffset when exceededTransferLimit is true', async () => {
+  const seenOffsets: string[] = [];
+  const paginatedFetch = (async (input: RequestInfo | URL) => {
+    const url = new URL(String(input));
+    const offset = url.searchParams.get('resultOffset') ?? '0';
+    seenOffsets.push(offset);
+
+    if (offset === '0') {
+      return new Response(
+        JSON.stringify({
+          features: [{ attributes: { ...ROW, Case_ID: 1001 } }],
+          exceededTransferLimit: true,
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } },
+      );
+    }
+    return new Response(
+      JSON.stringify({
+        features: [{ attributes: { ...ROW, Case_ID: 1002 } }],
+        exceededTransferLimit: false,
+      }),
+      { status: 200, headers: { 'content-type': 'application/json' } },
+    );
+  }) as unknown as typeof fetch;
+
+  const result = await queryDevelopmentPrecedent(
+    { erfNumber: 20488, suburb: 'HUNTERS CREEK' },
+    { fetchImpl: paginatedFetch, endpoint: ENDPOINT, pageSize: 1, maxPages: 5 },
+  );
+
+  assert.deepEqual(seenOffsets, ['0', '1']);
+  assert.equal(result.evidenceTier, 'TIER_1_OFFICIAL_REGISTER');
+  assert.equal(result.truncated, false);
+  assert.equal(result.records.length, 2);
+});
+
+test('returns TRUNCATED_INCOMPLETE instead of NO_RECORD_ON_REGISTER when pagination hits safety cap', async () => {
+  const alwaysTruncatedFetch = (async () =>
+    new Response(
+      JSON.stringify({
+        features: [{ attributes: { ...ROW, Case_ID: 9999, Suburb: 'OTHER SUBURB' } }],
+        exceededTransferLimit: true,
+      }),
+      { status: 200, headers: { 'content-type': 'application/json' } },
+    )) as unknown as typeof fetch;
+
+  const result = await queryDevelopmentPrecedent(
+    { erfNumber: 20488, suburb: 'HUNTERS CREEK' },
+    { fetchImpl: alwaysTruncatedFetch, endpoint: ENDPOINT, pageSize: 1, maxPages: 2 },
+  );
+
+  assert.equal(result.evidenceTier, 'TRUNCATED_INCOMPLETE');
+  assert.notEqual(result.evidenceTier, 'NO_RECORD_ON_REGISTER');
+  assert.equal(result.truncated, true);
+  assert.match(result.statutoryNotice, /TRUNCATED_INCOMPLETE/);
+});
+
 test('suburb-label variance still resolves to the right parcel', async () => {
   const variant = { ...ROW, Suburb: 'NYANGA (CAPE)' };
   const result = await queryDevelopmentPrecedent(

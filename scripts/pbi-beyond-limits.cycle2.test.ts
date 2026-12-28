@@ -43,9 +43,11 @@ import { join } from 'node:path';
 
 import {
   clearLiveHpozCache,
+  deriveProtectionTier,
   evaluateHeritageLive,
   parseLiveHpozGeoJson,
 } from '@/services/planning/hpozLiveAdapter';
+import { createDevelopmentPrecedentTool } from '@/agent-core/tools/developmentPrecedent';
 import { HeritageService, handleHeritageRequest } from '@/services/planning/HeritageService';
 import { AgentEngine } from '@/agent-core/loop';
 import {
@@ -134,40 +136,100 @@ describe('Beyond Limits Cycle 2 — Live ODP_SPLIT_3 Heritage Adapter (DATA-022)
     assert.equal(parsed[1].geometry.type, 'MultiPolygon');
   });
 
-  it('evaluates live ODP_SPLIT_3 polygon hit with DATA-022 provenance and TTL cache', async () => {
+  it('evaluates live cleared HPOZ polygon hit with DATA-022 provenance and TTL cache when clearance is approved', async () => {
     let calls = 0;
     const mockFetch = (async () => {
       calls++;
       return new Response(JSON.stringify(SAMPLE_LIVE_HPOZ_GEOJSON), { status: 200 });
     }) as unknown as typeof fetch;
 
-    const first = await evaluateHeritageLive([18.408, -33.910], { yearBuilt: 1940 }, { fetchImpl: mockFetch });
-    assert.equal(first.verdict, 'INSIDE_MAPPED_HPOZ');
-    assert.equal(first.zoneName, 'Green Point HPOZ');
-    assert.equal(first.dataSource, 'cct-odp-split3-live');
-    assert.equal(first.datasetId, 'DATA-022');
-    assert.equal(first.planNumber, 'TPZ11293');
-    assert.equal(first.section34.section34Triggered, true);
+    const prevEnv = process.env.COCT_HPOZ_ENDPOINT;
+    process.env.COCT_HPOZ_ENDPOINT = 'https://cleared-hpoz.example.test/FeatureServer/3/query';
+    try {
+      const first = await evaluateHeritageLive(
+        [18.408, -33.910],
+        { yearBuilt: 1940 },
+        { fetchImpl: mockFetch, commercialClearanceApproved: true }
+      );
+      assert.equal(first.verdict, 'INSIDE_MAPPED_HPOZ');
+      assert.equal(first.zoneName, 'Green Point HPOZ');
+      assert.equal(first.dataSource, 'cct-odp-split3-live');
+      assert.equal(first.datasetId, 'DATA-022');
+      assert.equal(first.planNumber, 'TPZ11293');
+      assert.equal(first.section34.section34Triggered, true);
 
-    const second = await evaluateHeritageLive([18.447, -34.128], undefined, { fetchImpl: mockFetch });
-    assert.equal(second.verdict, 'INSIDE_MAPPED_HPOZ');
-    assert.equal(second.zoneName, 'Kalk Bay Multi HPOZ');
-    assert.equal(calls, 1, 'TTL cache must avoid redundant ODP_SPLIT_3 fetch');
+      const second = await evaluateHeritageLive(
+        [18.447, -34.128],
+        undefined,
+        { fetchImpl: mockFetch, commercialClearanceApproved: true }
+      );
+      assert.equal(second.verdict, 'INSIDE_MAPPED_HPOZ');
+      assert.equal(second.zoneName, 'Kalk Bay Multi HPOZ');
+      assert.equal(calls, 1, 'TTL cache must avoid redundant HPOZ fetch');
+
+      // Non-statutory advisory proximity (~18m east of Green Point polygon)
+      const near = await evaluateHeritageLive(
+        [18.4122, -33.910],
+        undefined,
+        { fetchImpl: mockFetch, commercialClearanceApproved: true }
+      );
+      assert.equal(near.verdict, 'ADVISORY_PROXIMITY_50M');
+      assert.equal(near.status, 'advisory_proximity');
+      assert.ok(!near.provenanceNote.toLowerCase().includes('50m statutory buffer'));
+      assert.match(near.provenanceNote, /Non-statutory advisory proximity/i);
+    } finally {
+      if (prevEnv === undefined) {
+        delete process.env.COCT_HPOZ_ENDPOINT;
+      } else {
+        process.env.COCT_HPOZ_ENDPOINT = prevEnv;
+      }
+    }
   });
 
-  it('falls back honestly to static boundaries when ODP_SPLIT_3 fails', async () => {
+  it('fails closed to INDICATIVE_ONLY / UNAVAILABLE when COCT_COMMERCIAL_CLEARANCE_APPROVED is false', async () => {
+    let fetchCalled = false;
+    const mockFetch = (async () => {
+      fetchCalled = true;
+      return new Response(JSON.stringify(SAMPLE_LIVE_HPOZ_GEOJSON), { status: 200 });
+    }) as unknown as typeof fetch;
+
+    const insideSeed = await evaluateHeritageLive([18.4135, -33.9210], undefined, { fetchImpl: mockFetch });
+    assert.equal(fetchCalled, false, 'Must not call live HPOZ endpoint when commercial clearance is false');
+    assert.equal(insideSeed.verdict, 'INDICATIVE_ONLY');
+    assert.equal(insideSeed.status, 'indicative');
+    assert.ok(!insideSeed.provenanceNote.includes('Promulgated HPOZ'));
+
+    const outsideSeed = await evaluateHeritageLive([18.472, -33.938], undefined, { fetchImpl: mockFetch });
+    assert.equal(outsideSeed.verdict, 'UNAVAILABLE');
+    assert.equal(outsideSeed.status, 'unavailable');
+    assert.notEqual(outsideSeed.status, 'clear');
+  });
+
+  it('normalizes Roman numerals (Grade I, Grade II, I, II) in deriveProtectionTier', () => {
+    assert.equal(deriveProtectionTier('Grade I', null), 'National');
+    assert.equal(deriveProtectionTier('I', null), 'National');
+    assert.equal(deriveProtectionTier('Grade 1', null), 'National');
+    assert.equal(deriveProtectionTier('Grade II', null), 'Provincial');
+    assert.equal(deriveProtectionTier('II', null), 'Provincial');
+    assert.equal(deriveProtectionTier('Grade 2', null), 'Provincial');
+    assert.equal(deriveProtectionTier('Grade 3A', null), 'Local');
+  });
+
+  it('falls back honestly to INDICATIVE_ONLY / UNAVAILABLE when live HPOZ fails', async () => {
     const failingFetch = (async () => new Response('Upstream Error', { status: 503 })) as unknown as typeof fetch;
 
     const res = await HeritageService.checkHeritageStatusLive([18.4135, -33.9210], undefined, {
       fetchImpl: failingFetch,
+      endpoint: 'https://cleared-hpoz.example.test/FeatureServer/3/query',
+      commercialClearanceApproved: true,
     });
-    assert.equal(res.verdict, 'INSIDE_MAPPED_HPOZ');
+    assert.equal(res.verdict, 'INDICATIVE_ONLY');
     assert.equal(res.zoneName, 'Bo-Kaap Historic Precinct');
     assert.equal(res.dataSource, 'cct-hpoz-static-seed');
     assert.match(res.liveFallbackReason ?? '', /503/);
   });
 
-  it('handleHeritageRequest surfaces live ODP_SPLIT_3 assessment when fetchImpl succeeds', async () => {
+  it('handleHeritageRequest surfaces live assessment when clearance is approved and endpoint configured', async () => {
     let status = 0;
     let body: any = null;
     const res = {
@@ -188,7 +250,11 @@ describe('Beyond Limits Cycle 2 — Live ODP_SPLIT_3 Heritage Adapter (DATA-022)
         auth: { decodedToken: { uid: 'u1' } },
       },
       res,
-      { fetchImpl: mockFetch }
+      {
+        fetchImpl: mockFetch,
+        endpoint: 'https://cleared-hpoz.example.test/FeatureServer/3/query',
+        commercialClearanceApproved: true,
+      }
     );
 
     assert.equal(status, 200);
@@ -348,13 +414,55 @@ describe('Beyond Limits Cycle 2 — GeoAI Natural-Language Engine & Prompt Parit
 
     assert.equal(run.converged, true);
     assert.equal(run.totalCostCent, 0);
-    assert.ok(run.evidence.some((e) => e.toolName === 'heritage_lookup' && e.tier === 1));
     assert.ok(run.evidence.some((e) => e.toolName === 'development_precedent' && e.tier === 1));
     assert.ok(run.evidence.some((e) => e.toolName === 'flood_risk' && e.tier === 0));
-    assert.match(run.answer, /Green Point HPOZ/);
+    assert.match(run.answer, /UNAVAILABLE/);
     assert.match(run.answer, /1 official approval\(s\)/);
     assert.match(run.answer, /Sources \(\d+\):/);
     assert.match(run.answer, /AI-generated insights are indicative and advisory/);
+  });
+
+  it('createDevelopmentPrecedentTool returns INVALID_INPUT for missing erfNumber/suburb and suppresses Tier-1 on TRUNCATED_INCOMPLETE', async () => {
+    const tool = createDevelopmentPrecedentTool({
+      fetch: (async () =>
+        new Response(
+          JSON.stringify({
+            features: [{ attributes: { Case_ID: 1, ERF_Number: 1, Suburb: 'OTHER' } }],
+            exceededTransferLimit: true,
+          }),
+          { status: 200 }
+        )) as unknown as typeof fetch,
+      now: () => new Date('2026-12-28T00:00:00Z'),
+      newId: () => 'id-dp',
+    });
+
+    const ctx = {
+      userId: 'u',
+      tenantId: 't',
+      sessionId: 's',
+      traceId: 'tr-dp',
+      budgetRemainingCent: 100,
+    };
+
+    const missingSuburb = await tool.handler({ erfNumber: '123' }, ctx);
+    const missingJson = missingSuburb.content.find((c) => c.type === 'json')?.data as any;
+    assert.equal(missingJson?.evidenceTier, 'INVALID_INPUT');
+    assert.notEqual(missingJson?.evidenceTier, 'UPSTREAM_UNAVAILABLE');
+    assert.equal(missingJson?.reason, 'INVALID_PARCEL_IDENTITY');
+    assert.equal(missingSuburb.evidence.length, 0);
+
+    const invalidErf = await tool.handler({ erfNumber: 'not-a-number', suburb: 'WOODSTOCK' }, ctx);
+    const invalidJson = invalidErf.content.find((c) => c.type === 'json')?.data as any;
+    assert.equal(invalidJson?.evidenceTier, 'INVALID_INPUT');
+    assert.notEqual(invalidJson?.evidenceTier, 'UPSTREAM_UNAVAILABLE');
+
+    const truncatedRes = await tool.handler({ erfNumber: '1', suburb: 'WOODSTOCK' }, ctx);
+    const truncatedText = truncatedRes.content.find((c) => c.type === 'text')?.text ?? '';
+    const truncatedJson = truncatedRes.content.find((c) => c.type === 'json')?.data as any;
+    assert.equal(truncatedJson?.evidenceTier, 'TRUNCATED_INCOMPLETE');
+    assert.match(truncatedText, /TRUNCATED_INCOMPLETE/);
+    assert.ok(!truncatedText.includes('NO_RECORD_ON_REGISTER'));
+    assert.equal(truncatedRes.evidence.length, 0, 'Must suppress Tier-1 evidence when truncated');
   });
 
   it('rejects Null-Island [0, 0] in heritage_lookup', async () => {

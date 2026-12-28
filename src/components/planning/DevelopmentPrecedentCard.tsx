@@ -79,6 +79,7 @@ export const DevelopmentPrecedentCard: React.FC<DevelopmentPrecedentCardProps> =
   const [showCases, setShowCases] = useState(false);
 
   const isOfficial = result.evidenceTier === 'TIER_1_OFFICIAL_REGISTER';
+  const isTruncated = result.evidenceTier === 'TRUNCATED_INCOMPLETE';
   const isUnavailable = result.evidenceTier === 'UPSTREAM_UNAVAILABLE';
   const summary = result.summary;
 
@@ -93,27 +94,38 @@ export const DevelopmentPrecedentCard: React.FC<DevelopmentPrecedentCardProps> =
         description:
           'The City of Cape Town building-plan register could not be reached, so no approval history is shown. Nothing has been inferred about this parcel.',
       }
-    : isOfficial
+    : isTruncated
       ? {
-          badgeText: `${summary?.approvalCount ?? 0} approval${(summary?.approvalCount ?? 0) === 1 ? '' : 's'} on record`,
+          badgeText: 'Incomplete register result (truncated)',
           badgeClass:
-            'bg-primary-50 text-primary-800 dark:bg-primary-950/40 dark:text-primary-300 border-primary-200 dark:border-primary-800',
-          icon: Building2,
-          iconColor: 'text-primary-600 dark:text-primary-400',
-          title: 'Statutory development precedent on record',
-          description:
-            'These are building plans the City of Cape Town approved for this parcel. They show what was approved, not what may be built today.',
-        }
-      : {
-          badgeText: 'No approval history on record',
-          badgeClass:
-            'bg-muted text-fg-primary border-border-default',
+            'bg-state-warning-bg text-state-warning border-state-warning/30',
           icon: Info,
-          iconColor: 'text-fg-secondary',
-          title: 'No building-plan approval on record',
+          iconColor: 'text-state-warning',
+          title: 'Approval history truncated — incomplete register',
           description:
-            'The City building-plan register holds no approval for this parcel. That is an absence of record, not a refusal of consent and not a statement that development is permitted.',
-        };
+            'The City of Cape Town building-plan register exceeded its pagination transfer limit before all rows could be fetched. Verify complete approval history directly with the City.',
+        }
+      : isOfficial
+        ? {
+            badgeText: `${summary?.approvalCount ?? 0} approval${(summary?.approvalCount ?? 0) === 1 ? '' : 's'} on record`,
+            badgeClass:
+              'bg-primary-50 text-primary-800 dark:bg-primary-950/40 dark:text-primary-300 border-primary-200 dark:border-primary-800',
+            icon: Building2,
+            iconColor: 'text-primary-600 dark:text-primary-400',
+            title: 'Statutory development precedent on record',
+            description:
+              'These are building plans the City of Cape Town approved for this parcel. They show what was approved, not what may be built today.',
+          }
+        : {
+            badgeText: 'No approval history on record',
+            badgeClass:
+              'bg-muted text-fg-primary border-border-default',
+            icon: Info,
+            iconColor: 'text-fg-secondary',
+            title: 'No building-plan approval on record',
+            description:
+              'The City building-plan register holds no approval for this parcel. That is an absence of record, not a refusal of consent and not a statement that development is permitted.',
+          };
 
   const StatusIcon = statusConfig.icon;
 

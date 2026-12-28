@@ -7,12 +7,13 @@
  *   Section 34 and the City of Cape Town Municipal Planning By-Law (MPBL).
  *
  * RESPONSIBILITIES:
- *   - Evaluate EPSG:4326 parcel coordinates against promulgated CoCT HPOZ polygons
- *   - Determine canonical tri-state verdict model:
- *     'INSIDE_MAPPED_HPOZ' | 'WITHIN_50M_BUFFER' | 'OUTSIDE_MAPPED_EXTENT'
- *     (with backward-compatible 'inside' | 'buffer_50m' | 'clear' | 'unknown' legacyStatus)
+ *   - Evaluate EPSG:4326 parcel coordinates against indicative CoCT HPOZ seed
+ *     or approved live CoCT HPOZ polygons (failing closed to INDICATIVE_ONLY / UNAVAILABLE)
  *   - Evaluate Section 34 NHRA 60-year structure demolition protection with
  *     user-entered construction year fallback (source: 'user-entered')
+ *   - Evaluate Section 38(1) NHRA Notice of Intent to Develop (NID) triggers:
+ *     site area > 5,000 m², character change across 3+ erven, rezoning > 10,000 m²,
+ *     and linear development > 300 m
  *   - Enforce non-negotiable safe-harbor notices (Outside mapped HPOZ is not heritage-clear)
  *   - Safely handle null, uninitialized, or Null Island [0, 0] coordinates with 'UNKNOWN_COVERAGE'
  *   - Provide GeoJSON accessor utilities for mapping and export pipelines
@@ -91,6 +92,116 @@ export type {
   StructureAgeEvaluation,
 };
 
+export type NhraSection38TriggerCode =
+  | 'SITE_AREA_OVER_5000M2'
+  | 'CHARACTER_CHANGE_3_PLUS_ERVEN'
+  | 'REZONING_OVER_10000M2'
+  | 'LINEAR_DEVELOPMENT_OVER_300M';
+
+export interface NhraSection38Input {
+  siteAreaSqm?: number | null;
+  affectedErvenCount?: number | null;
+  changesCharacterOfSite?: boolean | null;
+  isRezoning?: boolean | null;
+  rezoningAreaSqm?: number | null;
+  linearDevelopmentLengthM?: number | null;
+}
+
+export interface NhraSection38TriggerDetail {
+  code: NhraSection38TriggerCode;
+  subsection: 's38(1)(a)' | 's38(1)(c)(i)' | 's38(1)(c)(ii)' | 's38(1)(d)';
+  description: string;
+}
+
+export interface NhraSection38Evaluation {
+  triggered: boolean;
+  triggers: NhraSection38TriggerDetail[];
+  advisoryNotice: string;
+}
+
+/**
+ * Evaluates National Heritage Resources Act (Act 25 of 1999) Section 38(1)
+ * triggers requiring a mandatory Notice of Intent to Develop (NID) to
+ * Heritage Western Cape (HWC):
+ *   - s38(1)(a): linear development or barrier exceeding 300 m
+ *   - s38(1)(c)(i): development changing the character of a site exceeding 5,000 m²
+ *   - s38(1)(c)(ii): development changing the character of 3 or more existing erven
+ *   - s38(1)(d): rezoning of a site exceeding 10,000 m²
+ */
+export function evaluateNhraSection38(input?: NhraSection38Input): NhraSection38Evaluation {
+  const triggers: NhraSection38TriggerDetail[] = [];
+
+  const siteAreaSqm =
+    input?.siteAreaSqm !== undefined && input.siteAreaSqm !== null && Number.isFinite(input.siteAreaSqm)
+      ? Number(input.siteAreaSqm)
+      : null;
+
+  const affectedErvenCount =
+    input?.affectedErvenCount !== undefined &&
+    input.affectedErvenCount !== null &&
+    Number.isFinite(input.affectedErvenCount)
+      ? Math.floor(Number(input.affectedErvenCount))
+      : null;
+
+  const rezoningAreaSqm =
+    input?.rezoningAreaSqm !== undefined &&
+    input.rezoningAreaSqm !== null &&
+    Number.isFinite(input.rezoningAreaSqm)
+      ? Number(input.rezoningAreaSqm)
+      : null;
+
+  const linearLengthM =
+    input?.linearDevelopmentLengthM !== undefined &&
+    input.linearDevelopmentLengthM !== null &&
+    Number.isFinite(input.linearDevelopmentLengthM)
+      ? Number(input.linearDevelopmentLengthM)
+      : null;
+
+  if (linearLengthM !== null && linearLengthM > 300) {
+    triggers.push({
+      code: 'LINEAR_DEVELOPMENT_OVER_300M',
+      subsection: 's38(1)(a)',
+      description: `Linear development or barrier length (${linearLengthM} m) exceeds 300 m under NHRA §38(1)(a).`,
+    });
+  }
+
+  if (siteAreaSqm !== null && siteAreaSqm > 5000 && input?.changesCharacterOfSite !== false) {
+    triggers.push({
+      code: 'SITE_AREA_OVER_5000M2',
+      subsection: 's38(1)(c)(i)',
+      description: `Development site extent (${siteAreaSqm} m²) exceeds 5,000 m² under NHRA §38(1)(c)(i).`,
+    });
+  }
+
+  if (affectedErvenCount !== null && affectedErvenCount >= 3 && input?.changesCharacterOfSite !== false) {
+    triggers.push({
+      code: 'CHARACTER_CHANGE_3_PLUS_ERVEN',
+      subsection: 's38(1)(c)(ii)',
+      description: `Development affecting ${affectedErvenCount} erven (3+ erven) triggers NHRA §38(1)(c)(ii).`,
+    });
+  }
+
+  const effectiveRezoningArea = rezoningAreaSqm ?? (input?.isRezoning ? siteAreaSqm : null);
+  if (effectiveRezoningArea !== null && effectiveRezoningArea > 10000) {
+    triggers.push({
+      code: 'REZONING_OVER_10000M2',
+      subsection: 's38(1)(d)',
+      description: `Rezoning extent (${effectiveRezoningArea} m²) exceeds 10,000 m² under NHRA §38(1)(d).`,
+    });
+  }
+
+  const triggered = triggers.length > 0;
+  const advisoryNotice = triggered
+    ? `NHRA §38(1) Notice of Intent to Develop (NID) triggered (${triggers.map((t) => t.subsection).join(', ')}): Submit a NID to Heritage Western Cape (HWC) before commencing development.`
+    : 'No NHRA §38(1) threshold triggered from supplied development parameters. Confirm site extent, consolidation count, rezoning area, and linear works length prior to submission.';
+
+  return {
+    triggered,
+    triggers,
+    advisoryNotice,
+  };
+}
+
 export class HeritageService {
   public static readonly DATASET_ID = STATIC_HERITAGE_DATASET_ID;
   public static readonly DATASET_VERSION_DATE = STATIC_HERITAGE_DATASET_VERSION_DATE;
@@ -100,6 +211,13 @@ export class HeritageService {
    */
   public static evaluateSection34(options?: HeritageCheckOptions): StructureAgeEvaluation {
     return evaluateSection34Shared(options);
+  }
+
+  /**
+   * Evaluates Section 38(1) NHRA Notice of Intent to Develop (NID) triggers.
+   */
+  public static evaluateSection38(input?: NhraSection38Input): NhraSection38Evaluation {
+    return evaluateNhraSection38(input);
   }
 
   /**
@@ -181,6 +299,8 @@ export interface HeritageRouteDeps {
   verifyToken?: (token: string) => Promise<{ uid: string; [key: string]: any }>;
   fetchImpl?: typeof fetch;
   live?: boolean;
+  endpoint?: string;
+  commercialClearanceApproved?: boolean;
 }
 
 const PLANNING_ID_RE = /^[A-Za-z0-9][A-Za-z0-9\-_:.]{0,127}$/;
@@ -360,6 +480,8 @@ export async function handleHeritageRequest(
       : await HeritageService.checkHeritageStatusLive([lng, lat], heritageOptions, {
           fetchImpl: deps?.fetchImpl,
           timeoutMs: 12_000,
+          endpoint: deps?.endpoint,
+          commercialClearanceApproved: deps?.commercialClearanceApproved,
         });
 
   res.status(200).json({

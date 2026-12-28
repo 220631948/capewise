@@ -214,6 +214,74 @@ test('PBI-029: Statutory Hard Blocker Gate Suite', async (t) => {
     assert.strictEqual(assessment.fatalBlockersCount >= 2, true);
   });
 
+  await t.test('11c. Roman-numeral Grade I/II, HPOZ Grade 3A-3C, NHRA s38(1) triggers, and slope citation', () => {
+    // Roman numeral Grade I and Grade II trigger HERITAGE_GRADE_1_OR_2 FATAL_BLOCKER
+    for (const grade of ['Grade I', 'Grade II', 'I', 'II']) {
+      const res = StatutoryHardBlockerService.evaluate('C01600070000102900000', {
+        isHeritageProtected: true,
+        heritageGrade: grade,
+        isCoastalHazardZone: false,
+        isFloodLineHazard: false,
+        evidenceProvenance: 'SERVER_VERIFIED_SPATIAL',
+      });
+      const fatalFinding = res.findings.find((f) => f.key === 'HERITAGE_GRADE_1_OR_2');
+      assert.strictEqual(fatalFinding?.active, true, `${grade} must activate HERITAGE_GRADE_1_OR_2`);
+      assert.strictEqual(res.hasFatalBlocker, true);
+      assert.strictEqual(res.verdict, 'AUTHORITATIVE_FATAL_BLOCKER');
+    }
+
+    // HPOZ and Grade 3A, 3B, 3C activate HERITAGE_HPOZ_OR_GRADE_3 CONDITIONAL_GATE
+    for (const grade of ['Grade 3A', 'Grade 3B', 'Grade 3C']) {
+      const res = StatutoryHardBlockerService.evaluate('C01600070000102900000', {
+        isHeritageProtected: true,
+        heritageGrade: grade,
+        isCoastalHazardZone: false,
+        isFloodLineHazard: false,
+        evidenceProvenance: 'SERVER_VERIFIED_SPATIAL',
+      });
+      const grade3Finding = res.findings.find((f) => f.key === 'HERITAGE_HPOZ_OR_GRADE_3');
+      assert.strictEqual(grade3Finding?.active, true, `${grade} must activate HERITAGE_HPOZ_OR_GRADE_3`);
+      assert.strictEqual(grade3Finding?.severity, 'CONDITIONAL_GATE');
+      assert.strictEqual(res.hasFatalBlocker, false);
+      assert.strictEqual(res.verdict, 'CONDITIONAL_CLEARANCE_REQUIRED');
+    }
+
+    // All four NHRA Section 38(1) triggers activate HERITAGE_NHRA_SECTION_38_NID
+    const baseClean: SpatialBlockerContext = {
+      isHeritageProtected: false,
+      isCoastalHazardZone: false,
+      isFloodLineHazard: false,
+      evidenceProvenance: 'SERVER_VERIFIED_SPATIAL',
+    };
+    const s38Cases: Array<{ label: string; proposal: ProposalContext; expectedSub: string }> = [
+      { label: 'site > 5,000 m²', proposal: { siteAreaSqm: 5500 }, expectedSub: 's38(1)(c)(i)' },
+      { label: '3+ erven consolidation', proposal: { affectedErvenCount: 3 }, expectedSub: 's38(1)(c)(ii)' },
+      { label: 'rezoning > 10,000 m²', proposal: { isRezoning: true, rezoningAreaSqm: 12000 }, expectedSub: 's38(1)(d)' },
+      { label: 'linear works > 300 m', proposal: { linearDevelopmentLengthM: 450 }, expectedSub: 's38(1)(a)' },
+    ];
+    for (const c of s38Cases) {
+      const res = StatutoryHardBlockerService.evaluate('C01600070000102900000', baseClean, c.proposal);
+      const nidFinding = res.findings.find((f) => f.key === 'HERITAGE_NHRA_SECTION_38_NID');
+      assert.strictEqual(nidFinding?.active, true, `NHRA s38(1) must trigger for ${c.label}`);
+      assert.strictEqual(nidFinding?.severity, 'CONDITIONAL_GATE');
+      assert.ok(
+        nidFinding?.statutoryNotice.includes(c.expectedSub),
+        `NHRA s38(1) notice must cite ${c.expectedSub}`
+      );
+      assert.strictEqual(res.verdict, 'CONDITIONAL_CLEARANCE_REQUIRED');
+    }
+
+    // Slope finding omits MPBL §161 and DMS Section 161
+    const slopeRes = StatutoryHardBlockerService.evaluate('C01600070000102900000', {
+      ...baseClean,
+      slopePercentage: 30,
+    });
+    const slopeFinding = slopeRes.findings.find((f) => f.key === 'SLOPE_GEOTECHNICAL_BURDEN');
+    assert.strictEqual(slopeFinding?.active, true);
+    assert.ok(!slopeFinding?.statute.includes('161'), 'Slope statute must not cite MPBL §161');
+    assert.ok(!slopeFinding?.statutoryNotice.includes('161'), 'Slope notice must not cite DMS Section 161');
+  });
+
   await t.test('11b. Sub-Screener Adapter: Canonical Tri-State Verdict (INSIDE_MAPPED_HPOZ) & Section 34 User-Entered Age', () => {
     // Case A: Inside HPOZ with canonical INSIDE_MAPPED_HPOZ verdict -> Fatal Blocker
     const canonicalFatalContext: SpatialBlockerContext = {

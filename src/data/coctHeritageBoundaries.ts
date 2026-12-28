@@ -2,26 +2,27 @@
  * ============================================================
  * FILE: src/data/coctHeritageBoundaries.ts
  * PURPOSE:
- *   Statutory spatial boundaries and regulatory metadata for promulgated
- *   City of Cape Town Heritage Protection Overlay Zones (HPOZ) established
- *   under the City of Cape Town Municipal Planning By-Law (MPBL) and the
- *   National Heritage Resources Act (Act 25 of 1999, NHRA).
+ *   Approximate indicative seed polygons and reference metadata for five
+ *   City of Cape Town Heritage Protection Overlay Zones (HPOZ). This static
+ *   collection is NOT an authoritative cadastral HPOZ boundary register and
+ *   must never be used to assert heritage clearance or statutory buffers.
  *
  * RESPONSIBILITIES:
- *   - Provide GeoJSON Polygon boundary definitions (EPSG:4326) for core promulgated HPOZ nodes:
+ *   - Provide approximate GeoJSON Polygon seed definitions (EPSG:4326) for five reference nodes:
  *       1. Bo-Kaap Historic Precinct (Grade 1 / National Heritage Site)
  *       2. Cape Town Central & St George's Historic Precinct (Grade 2)
  *       3. Wynberg Historic Village & Chelsea Core (Grade 3A)
  *       4. Simon's Town Historic Naval Precinct (Grade 2)
  *       5. Retreat Historical Station Precinct (Grade 3A)
- *   - Supply statutory heritage grading, Gazette proclamation notices, and regulatory notices
- *   - Export authoritative COCT_HERITAGE_BOUNDARIES FeatureCollection for spatial analysis and map display
+ *   - Supply reference heritage grading, Gazette proclamation notices, and advisory notices
+ *   - Export indicative COCT_HERITAGE_BOUNDARIES seed FeatureCollection for non-authoritative fallback only
  *
  * ARCHITECTURE ROLE:
- *   Authoritative GIS dataset consumed by HeritageService, MapLayerRegistry,
+ *   Indicative seed dataset consumed by hpozLiveAdapter, HeritageService, MapLayerRegistry,
  *   RightDetailDrawer, and PropertyOverviewCard.
  *
  * KEY ELEMENTS:
+ *   - COCT_HERITAGE_BOUNDARIES_IS_INDICATIVE_SEED
  *   - COCT_HERITAGE_BOUNDARIES (FeatureCollection<Polygon, HeritageZoneProperties>)
  *   - HeritageZoneProperties (interface)
  *   - HeritageZoneFeature (type alias)
@@ -31,12 +32,14 @@
  *
  * DATA FLOW:
  *   Input:
- *     None (static promulgated spatial dataset)
+ *     None (static indicative seed dataset)
  *   Output:
- *     Authoritative HPOZ GeoJSON FeatureCollection with grading and gazette metadata
+ *     Approximate HPOZ GeoJSON FeatureCollection with grading and gazette metadata
  *
  * CHANGE NOTES:
  *   - 2026-09-14: Initial creation for Planning Scheme & Heritage Spatial Register Package (Task 1).
+ *   - 2026-12-28: Corrected Bo-Kaap proclamationGazette to Government Gazette No. 42479
+ *     (Notice 685, 24 May 2019) and marked static collection as indicative seed data only.
  *
  * AI AGENT NOTES:
  *   - Coordinates are strictly [longitude, latitude] in WGS84 (EPSG:4326).
@@ -57,6 +60,8 @@ export interface HeritageZoneProperties {
 
 export type HeritageZoneFeature = Feature<Polygon, HeritageZoneProperties>;
 
+export const COCT_HERITAGE_BOUNDARIES_IS_INDICATIVE_SEED = true as const;
+
 export const COCT_HERITAGE_BOUNDARIES: FeatureCollection<Polygon, HeritageZoneProperties> = {
   type: 'FeatureCollection',
   features: [
@@ -67,7 +72,7 @@ export const COCT_HERITAGE_BOUNDARIES: FeatureCollection<Polygon, HeritageZonePr
         zoneId: 'hpoz-cct-bokaap',
         zoneName: 'Bo-Kaap Historic Precinct',
         grading: 'Grade 1',
-        proclamationGazette: 'Government Gazette No. 42363 (Notice 2019/33)',
+        proclamationGazette: 'Government Gazette No. 42479 (Notice 685, 24 May 2019)',
         protectionTier: 'National',
         regulatoryNotice:
           'Declared National Heritage Site under NHRA Section 27. Any alteration, demolition, or subdivision requires SAHRA and HWC permit under Section 34.',

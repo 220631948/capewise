@@ -33,7 +33,8 @@
  *   - 2026-12-06: Created for Beyond Limits Cycle 2 GeoAI + DATA-022 vertical.
  *
  * AI AGENT NOTES:
- *   - Egress host esapqa.capetown.gov.za is already in /api/proxy allowedDomains.
+ *   - Live HPOZ queries are gated by COCT_COMMERCIAL_CLEARANCE_APPROVED and require
+ *     a configured production-cleared endpoint (no hardcoded QA host).
  * ============================================================
  */
 
@@ -46,8 +47,8 @@ import type {
   ToolResult,
 } from '../types';
 import {
-  ODP_SPLIT_3_HPOZ_URL,
   evaluateHeritageLive,
+  resolveConfiguredHpozEndpoint,
 } from '../../services/planning/hpozLiveAdapter';
 
 export interface HeritageLookupToolInput {
@@ -75,7 +76,7 @@ export function createHeritageLookupTool(
     tier: 'planning',
     costEstimateCent: 0,
     requiresAuth: true,
-    egress: ['esapqa.capetown.gov.za'],
+    egress: [],
     handler: async (
       input,
       ctx: AgentToolContext
@@ -110,33 +111,45 @@ export function createHeritageLookupTool(
       );
 
       const isLive = result.dataSource === 'cct-odp-split3-live';
+      const configuredEndpoint = resolveConfiguredHpozEndpoint();
       const locationPart =
         result.verdict === 'INSIDE_MAPPED_HPOZ'
           ? `INSIDE_MAPPED_HPOZ (${result.zoneName}${result.proclamationGazette ? `, ${result.proclamationGazette}` : ''})`
-          : result.verdict === 'WITHIN_50M_BUFFER'
-            ? `WITHIN_50M_BUFFER (${result.distanceMeters}m from ${result.zoneName})`
-            : `${result.verdict} (outside 50m of mapped HPOZ; Section 34 NHRA applies province-wide — never heritage-clear)`;
+          : result.verdict === 'INDICATIVE_ONLY'
+            ? `INDICATIVE_ONLY (${result.zoneName}${result.proclamationGazette ? `, ${result.proclamationGazette}` : ''}; approximate static seed — verify against official CoCT HPOZ records)`
+            : result.verdict === 'ADVISORY_PROXIMITY_50M' || result.verdict === 'WITHIN_50M_BUFFER'
+              ? `ADVISORY_PROXIMITY_50M (non-statutory advisory proximity ~${result.distanceMeters}m from ${result.zoneName})`
+              : result.verdict === 'UNAVAILABLE'
+                ? 'UNAVAILABLE (live CoCT HPOZ layer unavailable or awaiting commercial clearance; verify against official CoCT records — never heritage-clear)'
+                : `${result.verdict} (outside mapped HPOZ; Section 34 NHRA applies province-wide — never heritage-clear)`;
 
       const summary = `Heritage check [${result.dataSource ?? 'cct-hpoz-static-seed'}]: ${locationPart}. ${result.section34.advisoryNotice}`;
 
-      const evidence: EvidenceItem = {
-        id: `${ctx.traceId}:heritage_lookup`,
-        source: isLive ? 'cct-open-data' : 'computed',
-        sourceUrl: isLive ? ODP_SPLIT_3_HPOZ_URL : 'local://coctHeritageBoundaries',
-        toolName: 'heritage_lookup',
-        capturedAt: result.retrievedAt,
-        geometryType: 'polygon',
-        confidence: isLive ? 'high' : 'medium',
-        tier: isLive ? 1 : 0,
-        assertions: [summary],
-      };
+      const evidence: EvidenceItem[] =
+        result.verdict === 'UNAVAILABLE'
+          ? []
+          : [
+              {
+                id: `${ctx.traceId}:heritage_lookup`,
+                source: isLive ? 'cct-open-data' : 'computed',
+                sourceUrl: isLive
+                  ? (configuredEndpoint ?? 'coct-hpoz-configured-endpoint')
+                  : 'local://coctHeritageBoundaries-indicative-seed',
+                toolName: 'heritage_lookup',
+                capturedAt: result.retrievedAt,
+                geometryType: 'polygon',
+                confidence: isLive ? 'high' : 'low',
+                tier: isLive ? 1 : 0,
+                assertions: [summary],
+              },
+            ];
 
       return {
         content: [
           { type: 'text', text: summary },
           { type: 'json', data: result },
         ],
-        evidence: [evidence],
+        evidence,
       };
     },
   };

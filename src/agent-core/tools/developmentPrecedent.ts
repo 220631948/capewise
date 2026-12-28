@@ -66,7 +66,7 @@ export function createDevelopmentPrecedentTool(
   return {
     name: 'development_precedent',
     description:
-      'Query the official City of Cape Town Building Plan Approvals (2014–2026) register for an erf number and suburb.',
+      'Query the official City of Cape Town Building Plan Approvals (2014–2025) register for an erf number and suburb.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -97,7 +97,8 @@ export function createDevelopmentPrecedentTool(
             {
               type: 'json',
               data: {
-                evidenceTier: 'UPSTREAM_UNAVAILABLE',
+                evidenceTier: 'INVALID_INPUT',
+                errorCode: 'INVALID_PARCEL_IDENTITY',
                 reason: 'INVALID_PARCEL_IDENTITY',
                 message: 'Both erfNumber and suburb are required to query the building-plan register.',
               },
@@ -128,12 +129,15 @@ export function createDevelopmentPrecedentTool(
         const summary =
           result.evidenceTier === 'TIER_1_OFFICIAL_REGISTER' && result.summary
             ? `Development precedent for Erf ${result.erfNumber ?? erfNumber} (${result.suburb ?? suburb}): ${result.summary.approvalCount} official approval(s) recorded (${result.summary.earliestSubmissionDate ?? 'n/a'} to ${result.summary.latestSubmissionDate ?? 'n/a'})${valueLabel}.`
-            : result.evidenceTier === 'UPSTREAM_UNAVAILABLE'
-              ? `Development precedent for Erf ${result.erfNumber ?? erfNumber} (${result.suburb ?? suburb}): UPSTREAM_UNAVAILABLE (${result.unavailableReason ?? 'unavailable'}).`
-              : `Development precedent for Erf ${result.erfNumber ?? erfNumber} (${result.suburb ?? suburb}): NO_RECORD_ON_REGISTER (0 matching rows in Building Plan Approvals 2014–2026; absence of a record is not a refusal or compliance determination).`;
+            : result.evidenceTier === 'TRUNCATED_INCOMPLETE'
+              ? `Development precedent for Erf ${result.erfNumber ?? erfNumber} (${result.suburb ?? suburb}): TRUNCATED_INCOMPLETE (${result.records.length} partial row(s) retrieved before pagination cap; register response was truncated and cannot confirm absence of approvals).`
+              : result.evidenceTier === 'UPSTREAM_UNAVAILABLE'
+                ? `Development precedent for Erf ${result.erfNumber ?? erfNumber} (${result.suburb ?? suburb}): UPSTREAM_UNAVAILABLE (${result.unavailableReason ?? 'unavailable'}).`
+                : `Development precedent for Erf ${result.erfNumber ?? erfNumber} (${result.suburb ?? suburb}): NO_RECORD_ON_REGISTER (0 matching rows in Building Plan Approvals 2014–2025; absence of a record is not a refusal or compliance determination).`;
 
         const evidence: EvidenceItem[] =
-          result.evidenceTier === 'UPSTREAM_UNAVAILABLE'
+          result.evidenceTier === 'UPSTREAM_UNAVAILABLE' ||
+          result.evidenceTier === 'TRUNCATED_INCOMPLETE'
             ? []
             : [
                 {
@@ -161,7 +165,15 @@ export function createDevelopmentPrecedentTool(
           return {
             content: [
               { type: 'text', text: `Development precedent skipped: ${err.message}` },
-              { type: 'json', data: { evidenceTier: 'UPSTREAM_UNAVAILABLE', reason: err.code, message: err.message } },
+              {
+                type: 'json',
+                data: {
+                  evidenceTier: 'INVALID_INPUT',
+                  errorCode: err.code,
+                  reason: err.code,
+                  message: err.message,
+                },
+              },
             ],
             evidence: [],
           };
