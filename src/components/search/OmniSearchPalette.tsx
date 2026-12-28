@@ -31,9 +31,9 @@
  * DEPENDENCIES:
  *   - React, react-router, lucide-react
  *   - @/services/offlineCadastreService (searchOfflineCadastre, getOfflineGeometry)
- *   - @/lib/algolia (searchClient, PROPERTIES_INDEX, buildAlgoliaFilters, buildAuthHeaders)
- *   - @/hooks/useRecentSearches, @/hooks/useErfSearch, @/hooks/useVectorLayer
- *   - @/services/geminiService, @/services/geocodingService (via useErfSearch)
+ *   - @/hooks/useOmniSearchController (unified Algolia/proxy/Tier2, Google Places, and ERF async lifecycle)
+ *   - @/hooks/useRecentSearches, @/hooks/useVectorLayer
+ *   - @/services/geminiService
  *   - @/types/domain (isValidLngLat, assertValidLngLat, LngLatTuple)
  *   - @/contexts/AuthContext + useProfile for tenantId
  *   - @/components/ui/useToast for silent error feedback
@@ -47,6 +47,9 @@
  *     navigation to /app/map, onSelectResult callback, marker placement via map:center-on-feature
  *
  * CHANGE NOTES:
+ *   - 2026-12-26: Extracted Algolia/proxy/Tier2, Google Places, and supplemental ERF
+ *     provider orchestration into useOmniSearchController with shared AbortController,
+ *     monotonic generation guards, and composite LRU/in-flight keying.
  *   - 2026-12-26: Added WAI-ARIA 1.2 combobox attributes (role="combobox",
  *     aria-autocomplete="list", aria-expanded, aria-controls, clamped
  *     aria-activedescendant), listbox/group/option semantics, aria-pressed on
@@ -123,15 +126,14 @@ import {
   ArrowRight,
   Navigation
 } from 'lucide-react';
-import { searchClient, PROPERTIES_INDEX, buildAlgoliaFilters, buildAuthHeaders } from '@/lib/algolia';
 import { searchOfflineCadastre, getOfflineGeometry } from '@/services/offlineCadastreService';
 import { useRecentSearches } from '@/hooks/useRecentSearches';
 import { VECTOR_LAYERS, VectorLayerConfig } from '@/hooks/useVectorLayer';
 import { geminiService, SpatialQueryFilters } from '@/services/geminiService';
-import { CADASTRE_PARCELS_STORE } from '@/source_connectors/cctOpenDataClient';
-import { useErfSearch } from '@/hooks/useErfSearch';
+import { useOmniSearchController } from '@/hooks/useOmniSearchController';
 import { useAuth } from '@/contexts/AuthContext';
 import { useProfile } from '@/contexts/useProfile';
+import { IconButton } from '@/components/ui/IconButton';
 import { InlineAlert } from '@/components/ui/InlineAlert';
 import { useToast } from '@/components/ui/useToast';
 import { isValidLngLat, assertValidLngLat, formatSg26Code } from '@/types/domain';
@@ -153,8 +155,6 @@ import { OmniSearchErrorBoundary } from './OmniSearchErrorBoundary';
 export { OmniSearchErrorBoundary };
 
 export type FilterMode = 'all' | 'pages' | 'address' | 'places' | 'ai' | 'layers';
-
-const ALGOLIA_INDEX_NAME = PROPERTIES_INDEX;
 
 const getSpeechRecognitionCtor = (): (new () => any) | null =>
   typeof window !== 'undefined'
@@ -181,13 +181,9 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
   const [isOpen, setIsOpen] = useState(false);
   const [query, setQuery] = useState('');
   const [filterMode, setFilterMode] = useState<FilterMode>('all');
-  const [results, setResults] = useState<any[]>([]);
   const [instantCadastreResults, setInstantCadastreResults] = useState<any[]>([]);
-  const [googleResults, setGoogleResults] = useState<any[]>([]);
   const [matchingSuburbs, setMatchingSuburbs] = useState<SuburbListItem[]>([]);
   const [matchingLayers, setMatchingLayers] = useState<VectorLayerConfig[]>([]);
-  const [isSearching, setIsSearching] = useState(false);
-  const [isGoogleSearching, setIsGoogleSearching] = useState(false);
   const [isAiProcessing, setIsAiProcessing] = useState(false);
   const [aiError, setAiError] = useState<string | null>(null);
   const [selectedIndex, setSelectedIndex] = useState(0);
@@ -211,17 +207,9 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
   const { profile, isSuperAdmin, isTenantAdmin } = useProfile();
   const tenantId = (claims?.tenantId as string) || (profile?.tenantId as string) || (user as any)?.tenantId || null;
   const { recentSearches, saveRecentSearch, removeRecentSearch, clearAllRecentSearches } = useRecentSearches(8);
-  const { searchSuggestions: erfSearchSuggestions, results: erfResults, authNotice: erfAuthNotice } = useErfSearch();
-
   // Google Places session token + map center bias
   const [sessionToken, setSessionToken] = useState<string>('');
-  const lastQueryRef = useRef<string>('');
-  const algoliaTimerRef = useRef<number | null>(null);
-  const googleTimerRef = useRef<number | null>(null);
-  const erfTimerRef = useRef<number | null>(null);
   const suburbTimerRef = useRef<number | null>(null);
-  // In-memory LRU query cache for sub-16ms instant response on repeat/backspace typing
-  const searchCacheRef = useRef<Map<string, any[]>>(new Map());
 
   const effectiveMapCenter = mapCenter || { latitude: -33.9249, longitude: 18.4241 } as any;
   // Normalize mapCenter shape: allow {lat,lng} or {latitude,longitude}
@@ -268,9 +256,7 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
       }, 50);
     } else {
       setQuery('');
-      setResults([]);
       setInstantCadastreResults([]);
-      setGoogleResults([]);
       setMatchingSuburbs([]);
       setMatchingLayers([]);
       setSelectedIndex(0);
@@ -469,204 +455,31 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
     };
   }, [query, filterMode, biasCenter.latitude, biasCenter.longitude, normalizeAndGuard]);
 
-  // Debounced Algolia search 250ms + tenant isolation + EPSG guards, no duplicate per keystroke
-  useEffect(() => {
-    if (filterMode === 'ai' || filterMode === 'layers' || filterMode === 'pages') {
-      if (filterMode !== 'layers') setResults(prev => (prev.length === 0 ? prev : []));
-      return;
-    }
-    if (filterMode === 'places') {
-      setResults(prev => (prev.length === 0 ? prev : []));
-      return;
-    }
-    if (!query.trim()) {
-      setResults(prev => (prev.length === 0 ? prev : []));
-      setIsSearching(prev => (prev === false ? prev : false));
-      return;
-    }
-    const cacheKey = `${filterMode}:${tenantId || 'global'}:${query.trim().toLowerCase()}`;
-    if (searchCacheRef.current.has(cacheKey)) {
-      setResults(searchCacheRef.current.get(cacheKey) || []);
-      setIsSearching(false);
-      return;
-    }
-    if (lastQueryRef.current === `algolia:${query}`) return;
-    if (algoliaTimerRef.current) window.clearTimeout(algoliaTimerRef.current);
-    const timer = window.setTimeout(async () => {
-      if (lastQueryRef.current === `algolia:${query}`) return;
-      lastQueryRef.current = `algolia:${query}`;
-      setIsSearching(true);
-      try {
-        let hits: any[] = [];
-        try {
-          const filters = buildAlgoliaFilters(tenantId);
-          const { results: searchResults } = await searchClient.search({
-            requests: [
-              {
-                indexName: ALGOLIA_INDEX_NAME,
-                query,
-                hitsPerPage: 6,
-                ...(filters ? { filters, params: { filters } } as any : {}),
-              } as any
-            ]
-          } as any);
-          const firstResult: any = (searchResults as any)?.[0];
-          hits = (firstResult && 'hits' in firstResult) ? firstResult.hits : [];
-          // EPSG guard
-          hits = hits.map(normalizeAndGuard).filter(Boolean);
-        } catch (algoliaErr) {
-          // Fallback to backend API search proxy with tenantId
-          try {
-            const url = new URL('/api/search', window.location.origin);
-            url.searchParams.set('q', query);
-            if (tenantId) url.searchParams.set('tenantId', tenantId);
-            const res = await fetch(url.toString(), { headers: await buildAuthHeaders() });
-            if (res.ok) {
-              const data = await res.json();
-              hits = (data.hits || []).map(normalizeAndGuard).filter(Boolean);
-            }
-          } catch {
-            // silent
-          }
-        }
-        // Direct Tier 2 cadastre match if Algolia/Proxy returned 0 results
-        if (hits.length === 0) {
-          const qLower = query.toLowerCase();
-          const matchedParcels = CADASTRE_PARCELS_STORE.filter(p =>
-            p.address.toLowerCase().includes(qLower) ||
-            p.erfNumber.toLowerCase().includes(qLower) ||
-            p.suburb.toLowerCase().includes(qLower) ||
-            p.allotmentArea.toLowerCase().includes(qLower)
-          );
-          if (matchedParcels.length > 0) {
-            hits = matchedParcels.map(p => normalizeAndGuard({
-              objectID: p.id,
-              id: p.id,
-              name: p.address,
-              formattedAddress: p.address,
-              erfNumber: p.erfNumber,
-              suburb: p.suburb,
-              municipality: p.municipality,
-              zoning: p.zoningCode,
-              zoningDescription: p.zoningDescription,
-              lastValuation: p.valuationZar,
-              valuationZar: p.valuationZar,
-              extentM2: (p as any).extentM2,
-              extentSqm: (p as any).extentM2 || (p as any).extentSqm,
-              areaSqm: (p as any).extentM2 || (p as any).areaSqm,
-              center: p.center,
-              lng: p.center.lng,
-              lat: p.center.lat,
-              geometry: { type: 'Polygon', coordinates: p.coordinates }
-            })).filter(Boolean);
-          }
-        }
-        searchCacheRef.current.set(cacheKey, hits);
-        if (searchCacheRef.current.size > 100) {
-          const firstKey = searchCacheRef.current.keys().next().value;
-          if (firstKey) searchCacheRef.current.delete(firstKey);
-        }
-        setResults(hits as any[]);
-        if (hits.length === 0) {
-          // trigger Google fallback implicitly via google effect
-        }
-      } catch (err) {
-        console.warn('Search fallback error:', err);
-        setResults([]);
-        toast({ title: 'Search unavailable', description: 'Parcel search is temporarily unavailable.', variant: 'destructive' } as any);
-      } finally {
-        setIsSearching(false);
-      }
-    }, 250);
-    algoliaTimerRef.current = timer as unknown as number;
-    return () => {
-      if (algoliaTimerRef.current) window.clearTimeout(algoliaTimerRef.current);
-    };
-  }, [query, filterMode, tenantId, normalizeAndGuard, toast]);
+  const handleSearchError = useCallback(() => {
+    toast({
+      title: 'Search unavailable',
+      description: 'Parcel search is temporarily unavailable.',
+      variant: 'destructive',
+    } as any);
+  }, [toast]);
 
-  // Debounced Google Places 300ms, sessionToken, bias to mapCenter — used for mode:'places' only (all/address use Algolia/CCT fallback)
-  // Verification track: restrict Places to explicit mode to avoid cascade loops with results.length
-  useEffect(() => {
-    const shouldRunGoogle = filterMode === 'places';
-    if (!shouldRunGoogle) {
-      setGoogleResults(prev => (prev.length === 0 ? prev : []));
-      setIsGoogleSearching(prev => (prev === false ? prev : false));
-      return;
-    }
-    if (!query.trim() || query.trim().length < 3) {
-      setGoogleResults(prev => (prev.length === 0 ? prev : []));
-      return;
-    }
-    if (googleTimerRef.current) window.clearTimeout(googleTimerRef.current);
-    const timer = window.setTimeout(async () => {
-      setIsGoogleSearching(true);
-      try {
-        const response = await fetchWithAuthRetry('/api/maps/autocomplete', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            input: query,
-            sessionToken,
-            locationBias: {
-              circle: {
-                center: { latitude: biasCenter.latitude, longitude: biasCenter.longitude },
-                radius: 50000.0
-              }
-            }
-          })
-        });
-        if (!response.ok) {
-          setGoogleResults([]);
-          return;
-        }
-        const data = await response.json();
-        const suggestions: any[] = data.suggestions || [];
-        // Map suggestions to normalized hits; we store placePrediction and will fetch details on select
-        // For immediate list, we show structuredFormat mainText; coordinates resolved on selection
-        // To allow EPSG guard, we cannot guard yet (no coords); so keep as google-type hits
-        const mapped = suggestions.slice(0, 6).map((s: any) => ({
-          objectID: s.placePrediction.placeId,
-          id: s.placePrediction.placeId,
-          name: s.placePrediction.structuredFormat?.mainText?.text || s.placePrediction.text?.text || query,
-          formattedAddress: s.placePrediction.text?.text || '',
-          suburb: s.placePrediction.structuredFormat?.secondaryText?.text || 'Cape Town',
-          _isGooglePlace: true,
-          _placePrediction: s.placePrediction,
-          // no lng/lat yet, will resolve on select
-        }));
-        setGoogleResults(mapped);
-      } catch (err) {
-        console.warn('Google autocomplete failed:', err);
-        setGoogleResults([]);
-      } finally {
-        setIsGoogleSearching(false);
-      }
-    }, 300);
-    googleTimerRef.current = timer as unknown as number;
-    return () => {
-      if (googleTimerRef.current) window.clearTimeout(googleTimerRef.current);
-    };
-  }, [query, filterMode, sessionToken, biasCenter.latitude, biasCenter.longitude, results.length]);
-
-  // useErfSearch as sole ERF/geocoding client — debounce and merge when Algolia+Google have <3 hits
-  useEffect(() => {
-    if (filterMode === 'ai' || filterMode === 'layers' || filterMode === 'places' || filterMode === 'pages') return;
-    if (!query.trim() || query.trim().length < 2) return;
-    const shouldSupplement = results.length < 3 && googleResults.length < 3;
-    if (!shouldSupplement) return;
-    if (erfTimerRef.current) window.clearTimeout(erfTimerRef.current);
-    const timer = window.setTimeout(async () => {
-      try {
-        await erfSearchSuggestions(query, { lat: biasCenter.latitude, lng: biasCenter.longitude } as any);
-      } catch (_e) {
-        // silent — erf supplement is best-effort
-      }
-    }, 250);
-    erfTimerRef.current = timer as unknown as number;
-    return () => {
-      if (erfTimerRef.current) window.clearTimeout(erfTimerRef.current);
-    };
-  }, [query, filterMode, results.length, googleResults.length, biasCenter.latitude, biasCenter.longitude, erfSearchSuggestions]);
+  const {
+    results,
+    googleResults,
+    erfResults,
+    erfAuthNotice,
+    isSearching,
+    isGoogleSearching,
+  } = useOmniSearchController({
+    isOpen,
+    query,
+    filterMode,
+    tenantId,
+    sessionToken,
+    biasCenter,
+    normalizeAndGuard,
+    onSearchError: handleSearchError,
+  });
 
   // Merge erfResults into display when supplementing
   const erfHitsNormalized = (erfResults || []).map((r: any) => {
@@ -1273,31 +1086,31 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
               {totalSearching || isAiProcessing ? (
                 <Loader2 className="w-4 h-4 text-primary-500 animate-spin shrink-0" aria-hidden="true" />
               ) : query ? (
-                <button
+                <IconButton
                   type="button"
+                  size="compact"
+                  icon={X}
+                  label="Clear query"
                   onClick={() => setQuery('')}
-                  className="p-1 text-surface-400 hover:text-surface-600 rounded-md transition-colors"
-                  aria-label="Clear query"
-                >
-                  <X className="w-4 h-4" aria-hidden="true" />
-                </button>
+                  className="text-surface-400 hover:text-surface-600 rounded-md"
+                />
               ) : null}
               {speechRecognitionCtor && (
-                <button
+                <IconButton
                   type="button"
-                  onClick={toggleVoiceListening}
+                  size="compact"
+                  icon={isListening ? Mic : MicOff}
+                  label="Voice search"
+                  title={isListening ? "Stop voice search" : "Voice search (en-ZA)"}
                   aria-pressed={isListening}
+                  onClick={toggleVoiceListening}
                   className={cn(
-                    "p-1.5 rounded-lg border transition-all cursor-pointer",
+                    "rounded-lg border",
                     isListening
                       ? "bg-state-error-bg border-state-error-border text-state-error animate-pulse"
                       : "border-surface-200 text-surface-400 hover:text-surface-600 hover:bg-surface-100"
                   )}
-                  title={isListening ? "Stop voice search" : "Voice search (en-ZA)"}
-                  aria-label="Voice search"
-                >
-                  {isListening ? <Mic className="w-4 h-4" aria-hidden="true" /> : <MicOff className="w-4 h-4" aria-hidden="true" />}
-                </button>
+                />
               )}
               <button
                 type="button"
@@ -1421,7 +1234,7 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
             </div>
 
             {/* Results Body */}
-            <div className="flex-1 overflow-y-auto p-2 sm:p-3 divide-y divide-surface-100 dark:divide-surface-800/40">
+            <div className="flex-1 overflow-y-auto p-2 sm:p-3 divide-y divide-border-default">
               {/* Programmatic listbox owning selectable option IDs across Pages, Suburbs, and Parcels while keeping secondary action buttons outside role="listbox" and role="option" */}
               {hasSelectableOptions && (
                 <div
@@ -1625,19 +1438,19 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
                           className="flex flex-1 items-center justify-between gap-3 min-w-0 min-h-[44px] px-2 py-1.5 rounded-lg text-left cursor-pointer group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                         >
                           <div className="flex items-center gap-3 min-w-0 flex-1">
-                            <div className="p-2 rounded-lg bg-surface-100 dark:bg-surface-800 text-primary-600 dark:text-primary-400 group-hover:bg-primary-100 dark:group-hover:bg-primary-900/40 transition-colors shrink-0">
+                            <div className="p-2 rounded-lg bg-muted text-primary-600 dark:text-primary-400 group-hover:bg-primary-100 dark:group-hover:bg-primary-900/40 transition-colors shrink-0">
                               <MapPinned className="w-4 h-4" aria-hidden="true" />
                             </div>
                             <div className="flex flex-col min-w-0 flex-1">
                               <div className="flex items-center gap-2 min-w-0">
-                                <span className="text-xs font-bold text-surface-900 dark:text-surface-100 truncate">
+                                <span className="text-xs font-bold text-fg-primary truncate">
                                   {suburbItem.suburb}
                                 </span>
                                 <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-primary-100 text-primary-700 shrink-0">
                                   Area profile
                                 </span>
                               </div>
-                              <span className="text-[11px] text-surface-500 dark:text-surface-400 truncate">
+                              <span className="text-[11px] text-fg-secondary truncate">
                                 {suburbItem.medianValueZar != null
                                   ? `Median R ${Math.round(suburbItem.medianValueZar).toLocaleString('en-ZA')}`
                                   : 'Live suburb profile'}
@@ -1653,7 +1466,7 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
                           type="button"
                           onClick={() => handleFocusSuburbOnMap(suburbItem.suburb)}
                           aria-label={`View on map: ${suburbItem.suburb}`}
-                          className="inline-flex items-center justify-center gap-1 min-h-[44px] min-w-[44px] px-2.5 py-2 rounded-lg border border-surface-200 dark:border-surface-700 bg-surface-50 dark:bg-surface-900 text-xs font-medium text-surface-700 dark:text-surface-200 hover:bg-surface-100 dark:hover:bg-surface-800 hover:text-primary-700 transition-colors shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                          className="inline-flex items-center justify-center gap-1 min-h-[44px] min-w-[44px] px-2.5 py-2 rounded-lg border border-border-default bg-elevated text-xs font-medium text-fg-secondary hover:bg-muted hover:text-primary-700 transition-colors shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                         >
                           <MapPin className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                           <span>View on map</span>
@@ -1704,14 +1517,14 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
                           className="flex flex-1 items-center justify-between min-w-0 min-h-[44px] p-1.5 rounded-lg cursor-pointer group text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                         >
                         <div className="flex items-center gap-3 min-w-0 flex-1">
-                          <div className="p-2 rounded-lg bg-surface-100 dark:bg-surface-800 text-primary-500 group-hover:bg-primary-100 dark:group-hover:bg-primary-900 transition-colors shrink-0">
+                          <div className="p-2 rounded-lg bg-muted text-primary-500 group-hover:bg-primary-100 dark:group-hover:bg-primary-900 transition-colors shrink-0">
                             <Building className="w-4 h-4" />
                           </div>
                           <div className="flex flex-col min-w-0 space-y-1 flex-1">
                             {/* Top row: Erf/Name, Instant badge, Zoning badge, Confidence badge, Suburb pill, Low-lying indicator */}
                             <div className="flex items-center gap-1.5 flex-wrap">
                               <span
-                                className="text-xs font-bold text-surface-900 dark:text-surface-100 truncate"
+                                className="text-xs font-bold text-fg-primary truncate"
                                 title={sg26 ? `Surveyor-General Key: ${sg26}` : undefined}
                               >
                                 {hit.erfNumber ? `Erf ${hit.erfNumber}` : (hit.name || `Parcel ${hit.objectID || hit.id}`)}
@@ -1750,7 +1563,7 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
                                 className="shrink-0"
                               />
                               {suburbName && (
-                                <span className="text-[9px] font-medium px-1.5 py-0.5 rounded bg-surface-200/80 dark:bg-surface-800 text-surface-700 dark:text-surface-300 border border-surface-300/40 dark:border-surface-700/50 shrink-0 truncate max-w-[120px]">
+                                <span className="text-[9px] font-medium px-1.5 py-0.5 rounded bg-muted/80 text-fg-secondary border border-border-default/40 shrink-0 truncate max-w-[120px]">
                                   {suburbName}
                                 </span>
                               )}
@@ -1762,12 +1575,12 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
                             </div>
                             {/* Bottom row: Formatted address + Area (m²) pill */}
                             <div className="flex items-center gap-2 min-w-0">
-                              <span className="text-[11px] text-surface-500 dark:text-surface-400 truncate">
+                              <span className="text-[11px] text-fg-secondary truncate">
                                 {hit.formattedAddress || hit.address?.street || hit.address || hit.suburb || 'City of Cape Town'}
                               </span>
                               {areaFormatted && (
                                 <span
-                                  className="text-[10px] font-mono font-semibold px-1.5 py-0.5 rounded bg-surface-100 dark:bg-surface-800/80 text-surface-600 dark:text-surface-300 border border-surface-200 dark:border-surface-700 shrink-0"
+                                  className="text-[10px] font-mono font-semibold px-1.5 py-0.5 rounded bg-muted/80 text-fg-secondary border border-border-default shrink-0"
                                   title={`Cadastral Extent: ${areaFormatted}`}
                                   aria-label={`Area: ${areaFormatted}`}
                                 >
@@ -1792,7 +1605,7 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
                             type="button"
                             onClick={() => handleOpenAreaProfile(profileSuburb)}
                             aria-label={`Area profile: ${profileSuburb}`}
-                            className="inline-flex items-center justify-center gap-1 min-h-[44px] min-w-[44px] px-2.5 py-2 rounded-lg border border-surface-200 dark:border-surface-700 bg-surface-50 dark:bg-surface-900 text-xs font-medium text-primary-700 dark:text-primary-400 hover:bg-primary-50 dark:hover:bg-primary-950/40 transition-colors shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                            className="inline-flex items-center justify-center gap-1 min-h-[44px] min-w-[44px] px-2.5 py-2 rounded-lg border border-border-default bg-elevated text-xs font-medium text-primary-700 dark:text-primary-400 hover:bg-primary-50 dark:hover:bg-primary-950/40 transition-colors shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                           >
                             <MapPinned className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                             <span>Area profile</span>
@@ -1820,7 +1633,7 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
                     <button
                       type="button"
                       onClick={clearAllRecentSearches}
-                      className="inline-flex min-h-6 items-center px-1.5 rounded text-[10px] font-bold text-surface-400 hover:text-surface-700 dark:hover:text-surface-200 transition-colors cursor-pointer target-min-24 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                      className="inline-flex min-h-6 items-center px-1.5 rounded text-[10px] font-bold text-surface-400 hover:text-fg-secondary transition-colors cursor-pointer target-min-24 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                     >
                       Clear All
                     </button>
@@ -1829,28 +1642,29 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
                     {recentSearches.map((item, idx) => (
                       <span
                         key={idx}
-                        className="inline-flex items-center rounded-lg bg-surface-100 dark:bg-surface-800 text-xs font-medium text-surface-700 dark:text-surface-200 overflow-hidden"
+                        className="inline-flex items-center rounded-lg bg-muted text-xs font-medium text-fg-secondary overflow-hidden"
                       >
                         <button
                           type="button"
                           onClick={() => {
                             setQuery(item);
                           }}
-                          className="inline-flex items-center gap-1.5 pl-3 pr-1.5 py-1.5 hover:bg-surface-200 dark:hover:bg-surface-700 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus-ring"
+                          className="inline-flex items-center gap-1.5 pl-3 pr-1.5 py-1.5 hover:bg-muted transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus-ring"
                         >
                           <Clock className="w-3 h-3 text-surface-400 shrink-0" aria-hidden="true" />
                           <span className="truncate max-w-[200px]">{item}</span>
                         </button>
-                        <button
+                        <IconButton
                           type="button"
+                          size="compact"
+                          icon={X}
+                          label={`Remove ${item} from recent searches`}
                           onClick={() => {
                             removeRecentSearch(item);
                           }}
-                          className="px-1.5 py-1.5 text-surface-400 hover:text-surface-700 dark:hover:text-surface-200 hover:bg-surface-200 dark:hover:bg-surface-700 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus-ring"
-                          aria-label={`Remove ${item} from recent searches`}
-                        >
-                          <X className="w-3 h-3" aria-hidden="true" />
-                        </button>
+                          iconClassName="w-3 h-3"
+                          className="rounded-none text-surface-400 hover:text-fg-secondary hover:bg-muted"
+                        />
                       </span>
                     ))}
                   </div>
@@ -1861,7 +1675,7 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
               {query && !totalSearching && !isAiProcessing && matchingPages.length === 0 && matchingSuburbs.length === 0 && combinedAddressResults.length === 0 && matchingLayers.length === 0 && (
                 <div className="py-8 text-center flex flex-col items-center justify-center gap-2">
                   <Search className="w-8 h-8 text-surface-300 dark:text-surface-600" />
-                  <p className="text-xs font-semibold text-surface-700 dark:text-surface-300">
+                  <p className="text-xs font-semibold text-fg-secondary">
                     No results found for "{query}"
                   </p>
                   <p className="text-[11px] text-surface-400 max-w-xs">
@@ -1871,7 +1685,7 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
                     <button
                       type="button"
                       onClick={() => navigate('/sign-in')}
-                      className="mt-1 text-[11px] font-semibold text-primary-600 hover:text-primary-700 underline"
+                      className="mt-1 min-h-6 text-[11px] font-semibold text-primary-600 hover:text-primary-700 underline"
                     >
                       {erfAuthNotice}
                     </button>

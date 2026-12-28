@@ -592,7 +592,7 @@ export const InsightsTab: React.FC<InsightsTabProps> = ({
                   step={0.5}
                   value={config.systemKwp}
                   onChange={(e) => setConfig({ ...config, systemKwp: Math.max(0, Number(e.target.value) || 0) })}
-                  className="w-full p-2 bg-surface-50 border border-surface-200 rounded-lg text-sm text-surface-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                  className="w-full p-2 bg-surface-50 border border-border-control rounded-lg text-sm text-surface-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                 />
                 <span className="text-xs text-surface-500">kWp</span>
               </div>
@@ -609,7 +609,7 @@ export const InsightsTab: React.FC<InsightsTabProps> = ({
                   step={1}
                   value={config.batteryKwh}
                   onChange={(e) => setConfig({ ...config, batteryKwh: Math.max(0, Number(e.target.value) || 0) })}
-                  className="w-full p-2 bg-surface-50 border border-surface-200 rounded-lg text-sm text-surface-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                  className="w-full p-2 bg-surface-50 border border-border-control rounded-lg text-sm text-surface-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                 />
                 <span className="text-xs text-surface-500">kWh</span>
               </div>
@@ -626,7 +626,7 @@ export const InsightsTab: React.FC<InsightsTabProps> = ({
                   max={360}
                   value={config.azimuth}
                   onChange={(e) => setConfig({ ...config, azimuth: Math.max(0, Math.min(360, Number(e.target.value) || 0)) })}
-                  className="w-full p-2 bg-surface-50 border border-surface-200 rounded-lg text-sm text-surface-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                  className="w-full p-2 bg-surface-50 border border-border-control rounded-lg text-sm text-surface-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                 />
                 <span className="text-xs text-surface-500">0 = North</span>
               </div>
@@ -643,7 +643,7 @@ export const InsightsTab: React.FC<InsightsTabProps> = ({
                   max={90}
                   value={config.tilt}
                   onChange={(e) => setConfig({ ...config, tilt: Math.max(0, Math.min(90, Number(e.target.value) || 0)) })}
-                  className="w-full p-2 bg-surface-50 border border-surface-200 rounded-lg text-sm text-surface-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                  className="w-full p-2 bg-surface-50 border border-border-control rounded-lg text-sm text-surface-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                 />
                 <span className="text-xs text-surface-500">0 = flat</span>
               </div>

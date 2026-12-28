@@ -51,6 +51,10 @@ import type {
   GeospatialLayerMetadata,
   ProviderHealthStatus
 } from '@/types/geospatialProvider';
+import {
+  filterDiscoveredLayers,
+  findDiscoveredLayerMetadata
+} from './providerLayerHelpers';
 
 export class EarthEngineProvider implements GeospatialDataProvider {
   readonly id = 'earth-engine-provider';
@@ -266,22 +270,11 @@ export class EarthEngineProvider implements GeospatialDataProvider {
       }
     ];
 
-    const cleanQuery = (query || '').toLowerCase().trim();
-    return satelliteCatalog.filter(layer => {
-      const matchesCat = !category || category === 'all' || layer.category === category;
-      const matchesQ =
-        !cleanQuery ||
-        layer.title.toLowerCase().includes(cleanQuery) ||
-        layer.description.toLowerCase().includes(cleanQuery) ||
-        layer.metadata.tags.some(t => t.toLowerCase().includes(cleanQuery));
-      return matchesCat && matchesQ;
-    });
+    return filterDiscoveredLayers(satelliteCatalog, query, category);
   }
 
   async getLayerMetadata(layerId: string): Promise<GeospatialLayerMetadata | null> {
-    const layers = await this.discoverLayers();
-    const match = layers.find(l => l.id === layerId);
-    return match ? match.metadata : null;
+    return findDiscoveredLayerMetadata(this, layerId);
   }
 
   getTileUrlTemplate(layerId: string): string | null {

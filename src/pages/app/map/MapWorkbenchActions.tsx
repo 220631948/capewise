@@ -59,6 +59,7 @@ import {
   FileSpreadsheet,
   MessageSquare,
   MoreHorizontal,
+  Printer,
   Video,
 } from "lucide-react";
 import {
@@ -76,6 +77,7 @@ import { cn } from "@/lib/utils";
 export interface MapWorkbenchActionsProps {
   onOpenExportData: () => void;
   onCaptureView: () => void;
+  onOpenPrintMapSheet?: () => void;
   onOpenParcelTableExport: () => void;
   showGisAgent: boolean;
   onToggleGisAgent: () => void;
@@ -90,6 +92,7 @@ export const MapWorkbenchActions = React.memo<MapWorkbenchActionsProps>(
   ({
     onOpenExportData,
     onCaptureView,
+    onOpenPrintMapSheet,
     onOpenParcelTableExport,
     showGisAgent,
     onToggleGisAgent,
@@ -126,7 +129,7 @@ export const MapWorkbenchActions = React.memo<MapWorkbenchActionsProps>(
               type="button"
               aria-label="Export map data, image, or parcel table"
               title="Export"
-              className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-1.5 rounded-xl border border-surface-200/70 dark:border-surface-700/60 bg-surface-50/90 dark:bg-surface-900/90 px-3 py-2 text-xs font-semibold text-surface-800 dark:text-surface-200 shadow-lg backdrop-blur-md hover:bg-surface-100 dark:hover:bg-surface-800 hover:text-primary-600 dark:hover:text-primary-400 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+              className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-1.5 rounded-xl border border-border-default/70 bg-elevated/90 px-3 py-2 text-xs font-semibold text-fg-primary shadow-lg backdrop-blur-md hover:bg-muted hover:text-primary-600 dark:hover:text-primary-400 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
             >
               <Download className="w-4 h-4 text-primary-500 shrink-0" aria-hidden="true" />
               <span className="hidden lg:inline">Export</span>
@@ -135,7 +138,7 @@ export const MapWorkbenchActions = React.memo<MapWorkbenchActionsProps>(
           </DropdownMenuTrigger>
           <DropdownMenuContent
             align="end"
-            className="w-64 bg-surface-50 dark:bg-surface-900 border border-surface-200/80 dark:border-surface-800 shadow-xl"
+            className="w-64 bg-elevated border border-border-default/80 shadow-xl"
           >
             <DropdownMenuLabel className="text-[11px] font-mono text-surface-500">
               Map &amp; Parcel Exports
@@ -143,7 +146,7 @@ export const MapWorkbenchActions = React.memo<MapWorkbenchActionsProps>(
             <DropdownMenuSeparator />
             <DropdownMenuItem
               onClick={onOpenExportData}
-              className="cursor-pointer gap-2.5 min-h-[44px] px-3 py-2 text-surface-800 dark:text-surface-200"
+              className="cursor-pointer gap-2.5 min-h-[44px] px-3 py-2 text-fg-primary"
             >
               <Download className="w-4 h-4 text-primary-500 shrink-0" aria-hidden="true" />
               <div className="flex flex-col">
@@ -155,7 +158,7 @@ export const MapWorkbenchActions = React.memo<MapWorkbenchActionsProps>(
             </DropdownMenuItem>
             <DropdownMenuItem
               onClick={onCaptureView}
-              className="cursor-pointer gap-2.5 min-h-[44px] px-3 py-2 text-surface-800 dark:text-surface-200"
+              className="cursor-pointer gap-2.5 min-h-[44px] px-3 py-2 text-fg-primary"
             >
               <Camera className="w-4 h-4 text-primary-500 shrink-0" aria-hidden="true" />
               <div className="flex flex-col">
@@ -165,9 +168,23 @@ export const MapWorkbenchActions = React.memo<MapWorkbenchActionsProps>(
                 </span>
               </div>
             </DropdownMenuItem>
+            {onOpenPrintMapSheet && (
+              <DropdownMenuItem
+                onClick={onOpenPrintMapSheet}
+                className="cursor-pointer gap-2.5 min-h-[44px] px-3 py-2 text-fg-primary"
+              >
+                <Printer className="w-4 h-4 text-primary-500 shrink-0" aria-hidden="true" />
+                <div className="flex flex-col">
+                  <span className="text-xs font-semibold">Print Map Sheet</span>
+                  <span className="text-[11px] text-surface-500">
+                    A4 / A3 cartographic PDF with legend &amp; scale
+                  </span>
+                </div>
+              </DropdownMenuItem>
+            )}
             <DropdownMenuItem
               onClick={onOpenParcelTableExport}
-              className="cursor-pointer gap-2.5 min-h-[44px] px-3 py-2 text-surface-800 dark:text-surface-200"
+              className="cursor-pointer gap-2.5 min-h-[44px] px-3 py-2 text-fg-primary"
             >
               <FileSpreadsheet className="w-4 h-4 text-primary-500 shrink-0" aria-hidden="true" />
               <div className="flex flex-col">
@@ -192,7 +209,7 @@ export const MapWorkbenchActions = React.memo<MapWorkbenchActionsProps>(
                 "inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-semibold shadow-lg backdrop-blur-md transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
                 isRightRailActive
                   ? "bg-primary-500/15 text-primary-700 dark:text-primary-300 border-primary-500/40 ring-1 ring-primary-500/30"
-                  : "bg-surface-50/90 dark:bg-surface-900/90 text-surface-800 dark:text-surface-200 border-surface-200/70 dark:border-surface-700/60 hover:bg-surface-100 dark:hover:bg-surface-800 hover:text-primary-600 dark:hover:text-primary-400"
+                  : "bg-elevated/90 text-fg-primary border-border-default/70 hover:bg-muted hover:text-primary-600 dark:hover:text-primary-400"
               )}
             >
               <Bot className="w-4 h-4 text-primary-500 shrink-0" aria-hidden="true" />
@@ -204,7 +221,7 @@ export const MapWorkbenchActions = React.memo<MapWorkbenchActionsProps>(
           </DropdownMenuTrigger>
           <DropdownMenuContent
             align="end"
-            className="w-56 bg-surface-50 dark:bg-surface-900 border border-surface-200/80 dark:border-surface-800 shadow-xl"
+            className="w-56 bg-elevated border border-border-default/80 shadow-xl"
           >
             <DropdownMenuLabel className="text-[11px] font-mono text-surface-500">
               Intelligence Rail
@@ -216,7 +233,7 @@ export const MapWorkbenchActions = React.memo<MapWorkbenchActionsProps>(
                 "cursor-pointer gap-2.5 min-h-[44px] px-3 py-2",
                 showGisAgent
                   ? "bg-primary-500/10 text-primary-700 dark:text-primary-300 font-semibold"
-                  : "text-surface-800 dark:text-surface-200"
+                  : "text-fg-primary"
               )}
             >
               <Bot className="w-4 h-4 text-primary-500 shrink-0" aria-hidden="true" />
@@ -228,7 +245,7 @@ export const MapWorkbenchActions = React.memo<MapWorkbenchActionsProps>(
                 "cursor-pointer gap-2.5 min-h-[44px] px-3 py-2",
                 showMarketChat
                   ? "bg-primary-500/10 text-primary-700 dark:text-primary-300 font-semibold"
-                  : "text-surface-800 dark:text-surface-200"
+                  : "text-fg-primary"
               )}
             >
               <MessageSquare className="w-4 h-4 text-primary-500 shrink-0" aria-hidden="true" />
@@ -248,7 +265,7 @@ export const MapWorkbenchActions = React.memo<MapWorkbenchActionsProps>(
                 "inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-semibold shadow-lg backdrop-blur-md transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
                 showCollaborationPanel
                   ? "bg-primary-500/15 text-primary-700 dark:text-primary-300 border-primary-500/40 ring-1 ring-primary-500/30"
-                  : "bg-surface-50/90 dark:bg-surface-900/90 text-surface-800 dark:text-surface-200 border-surface-200/70 dark:border-surface-700/60 hover:bg-surface-100 dark:hover:bg-surface-800 hover:text-primary-600 dark:hover:text-primary-400"
+                  : "bg-elevated/90 text-fg-primary border-border-default/70 hover:bg-muted hover:text-primary-600 dark:hover:text-primary-400"
               )}
             >
               <MoreHorizontal className="w-4 h-4 shrink-0" aria-hidden="true" />
@@ -257,7 +274,7 @@ export const MapWorkbenchActions = React.memo<MapWorkbenchActionsProps>(
           </DropdownMenuTrigger>
           <DropdownMenuContent
             align="end"
-            className="w-60 bg-surface-50 dark:bg-surface-900 border border-surface-200/80 dark:border-surface-800 shadow-xl"
+            className="w-60 bg-elevated border border-border-default/80 shadow-xl"
           >
             <DropdownMenuLabel className="text-[11px] font-mono text-surface-500">
               Workbench Utilities
@@ -269,7 +286,7 @@ export const MapWorkbenchActions = React.memo<MapWorkbenchActionsProps>(
                 "cursor-pointer gap-2.5 min-h-[44px] px-3 py-2",
                 showCollaborationPanel
                   ? "bg-primary-500/10 text-primary-700 dark:text-primary-300 font-semibold"
-                  : "text-surface-800 dark:text-surface-200"
+                  : "text-fg-primary"
               )}
             >
               <Video className="w-4 h-4 text-primary-500 shrink-0" aria-hidden="true" />
@@ -278,7 +295,7 @@ export const MapWorkbenchActions = React.memo<MapWorkbenchActionsProps>(
             {onOpenRatesCalculator && (
               <DropdownMenuItem
                 onClick={onOpenRatesCalculator}
-                className="cursor-pointer gap-2.5 min-h-[44px] px-3 py-2 text-surface-800 dark:text-surface-200"
+                className="cursor-pointer gap-2.5 min-h-[44px] px-3 py-2 text-fg-primary"
               >
                 <Calculator className="w-4 h-4 text-primary-500 shrink-0" aria-hidden="true" />
                 <span className="text-xs font-semibold">
