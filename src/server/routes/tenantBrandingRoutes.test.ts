@@ -242,4 +242,136 @@ describe('Tenant Branding API Routes (/api/tenants/branding)', () => {
     assert.equal(badHexRes.status, 400);
     assert.equal(((await badHexRes.json()) as any).code, 'INVALID_PRIMARY_COLOR');
   });
+
+  it('PUT rejects whiteLabeling=true when /subscriptions/{tenantId} is absent, non-enterprise, canceled, or expired even if tenants.tier is enterprise', async () => {
+    const cases = [
+      {
+        label: 'absent subscription',
+        subscriptions: {},
+      },
+      {
+        label: 'non-enterprise subscription',
+        subscriptions: {
+          'tenant-spoof': { tenantId: 'tenant-spoof', planId: 'team', status: 'active' },
+        },
+      },
+      {
+        label: 'canceled enterprise subscription',
+        subscriptions: {
+          'tenant-spoof': {
+            tenantId: 'tenant-spoof',
+            planId: 'enterprise',
+            status: 'canceled',
+            cancelAtPeriodEnd: true,
+          },
+        },
+      },
+      {
+        label: 'expired cancelAtPeriodEnd enterprise subscription',
+        subscriptions: {
+          'tenant-spoof': {
+            tenantId: 'tenant-spoof',
+            planId: 'enterprise',
+            status: 'active',
+            cancelAtPeriodEnd: true,
+            currentPeriodEnd: '2020-01-01T00:00:00.000Z',
+          },
+        },
+      },
+    ];
+
+    for (const testCase of cases) {
+      const db = createInMemoryFirestore({
+        tenants: { 'tenant-spoof': { name: 'Spoofed Agency', tier: 'enterprise' } },
+        subscriptions: testCase.subscriptions,
+      });
+      const baseUrl = await startBrandingApp({
+        db,
+        identity: { uid: 'admin-1', tenantId: 'tenant-spoof', role: 'tenant_admin', isSuperAdmin: false },
+      });
+
+      const res = await fetch(`${baseUrl}/api/tenants/branding`, {
+        method: 'PUT',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          agencyName: 'Spoofed Agency',
+          whiteLabeling: true,
+        }),
+      });
+      assert.equal(res.status, 403, `Expected 403 for ${testCase.label}`);
+      const json = (await res.json()) as { code?: string };
+      assert.equal(json.code, 'ENTERPRISE_REQUIRED', `Expected ENTERPRISE_REQUIRED for ${testCase.label}`);
+    }
+  });
+
+  it('PUT fails closed with 403 ENTERPRISE_REQUIRED when subscription lookup throws even if tenants.tier is enterprise', async () => {
+    const db = createInMemoryFirestore({
+      tenants: { 'tenant-err': { name: 'Err Agency', tier: 'enterprise' } },
+    });
+    const origCollection = db.collection.bind(db);
+    db.collection = (name: string) => {
+      if (name === 'subscriptions') {
+        return {
+          doc() {
+            return {
+              async get() {
+                throw new Error('Firestore transient error');
+              },
+            };
+          },
+        };
+      }
+      return origCollection(name);
+    };
+
+    const baseUrl = await startBrandingApp({
+      db,
+      identity: { uid: 'admin-1', tenantId: 'tenant-err', role: 'tenant_admin', isSuperAdmin: false },
+    });
+
+    const res = await fetch(`${baseUrl}/api/tenants/branding`, {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        agencyName: 'Err Agency',
+        whiteLabeling: true,
+      }),
+    });
+    assert.equal(res.status, 403);
+    assert.equal(((await res.json()) as { code?: string }).code, 'ENTERPRISE_REQUIRED');
+  });
+
+  it('PUT honors active Enterprise subscription with cancelAtPeriodEnd=true while paid period is still active', async () => {
+    const futureIso = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
+    const db = createInMemoryFirestore({
+      tenants: { 'tenant-grace': { name: 'Grace Agency', tier: 'standard' } },
+      subscriptions: {
+        'tenant-grace': {
+          tenantId: 'tenant-grace',
+          planId: 'enterprise',
+          status: 'active',
+          cancelAtPeriodEnd: true,
+          currentPeriodEnd: futureIso,
+        },
+      },
+    });
+
+    const baseUrl = await startBrandingApp({
+      db,
+      identity: { uid: 'admin-1', tenantId: 'tenant-grace', role: 'tenant_admin', isSuperAdmin: false },
+    });
+
+    const res = await fetch(`${baseUrl}/api/tenants/branding`, {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        agencyName: 'Grace Agency',
+        whiteLabeling: true,
+      }),
+    });
+    assert.equal(res.status, 200);
+    const json = (await res.json()) as { enterpriseEligible?: boolean; branding?: { whiteLabeling?: boolean } };
+    assert.equal(json.enterpriseEligible, true);
+    assert.equal(json.branding?.whiteLabeling, true);
+  });
 });

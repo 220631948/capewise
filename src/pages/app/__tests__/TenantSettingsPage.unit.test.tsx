@@ -368,7 +368,6 @@ describe('TenantSettingsPage', () => {
           sessionTimeout: '60',
           auditLogEnabled: false,
           themeAccent: 'teal',
-          whiteLabeling: true,
           defaultZoom: '14',
         });
 
@@ -486,6 +485,8 @@ describe('TenantSettingsPage', () => {
     };
 
     let profileCalls = 0;
+    let saveTenantCalls = 0;
+    const upgradeCalls: Array<Record<string, unknown>> = [];
     const receivedPayloads: Array<Record<string, unknown>> = [];
     const updateProfileMock: ProfileContextValue['updateProfile'] = async (patch) => {
       profileCalls += 1;
@@ -495,43 +496,80 @@ describe('TenantSettingsPage', () => {
       }
     };
 
-    await withTenantSettingsDom(
-      personalTenant,
-      async ({ dom, container }) => {
-        const upgradeBtn = Array.from(container.querySelectorAll('button')).find(
-          (b) => b.textContent?.trim() === 'Upgrade to Organization'
+    const prevFetch = globalThis.fetch;
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      const method = (init?.method ?? 'GET').toUpperCase();
+      if (url === '/api/tenants/upgrade-to-organization' && method === 'POST') {
+        const body = JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>;
+        upgradeCalls.push(body);
+        return new Response(
+          JSON.stringify({
+            success: true,
+            tenant: {
+              id: 'tenant-personal-1',
+              name: String(body.name || 'Solo Analyst'),
+              workspaceType: 'organization',
+              maxUsers: 2,
+            },
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } }
         );
-        assert.ok(upgradeBtn, 'Upgrade to Organization button must render for personal workspace');
-
-        await act(async () => {
-          upgradeBtn.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true }));
-          await Promise.resolve();
-        });
-
-        const warning = container.querySelector('[data-testid="profile-sync-warning"]');
-        assert.ok(warning, 'profile sync warning banner must render on upgrade profile sync failure');
-
-        const retryBtn = container.querySelector('[data-testid="retry-profile-sync-btn"]') as HTMLButtonElement;
-        assert.ok(retryBtn);
-
-        await act(async () => {
-          retryBtn.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true }));
-          await Promise.resolve();
-        });
-
-        assert.equal(profileCalls, 2);
-        assert.deepEqual(receivedPayloads[1], {
-          tenantName: 'Solo Analyst',
-          workspaceType: 'organization',
-        });
-        assert.equal(container.querySelector('[data-testid="profile-sync-warning"]'), null);
-      },
-      {
-        saveTenant: async () => {},
-        updateProfile: updateProfileMock,
-        profileOverrides: { workspaceType: 'personal' },
       }
-    );
+      return new Response(JSON.stringify({ keys: [] }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      });
+    }) as typeof fetch;
+
+    try {
+      await withTenantSettingsDom(
+        personalTenant,
+        async ({ dom, container }) => {
+          const upgradeBtn = Array.from(container.querySelectorAll('button')).find(
+            (b) => b.textContent?.trim() === 'Upgrade to Organization'
+          );
+          assert.ok(upgradeBtn, 'Upgrade to Organization button must render for personal workspace');
+
+          await act(async () => {
+            upgradeBtn.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true }));
+            await flushMicrotasks();
+          });
+
+          assert.equal(saveTenantCalls, 0, 'workspace upgrade must not write privileged fields directly via saveTenant');
+          assert.equal(upgradeCalls.length, 1, 'workspace upgrade must call POST /api/tenants/upgrade-to-organization');
+          assert.equal(upgradeCalls[0].name, 'Solo Analyst');
+
+          const warning = container.querySelector('[data-testid="profile-sync-warning"]');
+          assert.ok(warning, 'profile sync warning banner must render on upgrade profile sync failure');
+
+          const retryBtn = container.querySelector('[data-testid="retry-profile-sync-btn"]') as HTMLButtonElement;
+          assert.ok(retryBtn);
+
+          await act(async () => {
+            retryBtn.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true }));
+            await flushMicrotasks();
+          });
+
+          assert.equal(profileCalls, 2);
+          assert.deepEqual(receivedPayloads[1], {
+            tenantName: 'Solo Analyst',
+            workspaceType: 'organization',
+          });
+          assert.equal(container.querySelector('[data-testid="profile-sync-warning"]'), null);
+        },
+        {
+          saveTenant: async () => {
+            saveTenantCalls += 1;
+          },
+          getIdToken: async () => 'test-id-token',
+          updateProfile: updateProfileMock,
+          profileOverrides: { workspaceType: 'personal' },
+        }
+      );
+    } finally {
+      globalThis.fetch = prevFetch;
+    }
   });
 
   it('loads, creates, and revokes API keys through authenticated /api/keys calls', async () => {
@@ -762,7 +800,9 @@ describe('TenantSettingsPage', () => {
       return uploadedUrl;
     };
 
+    const savedPatches: Array<Partial<Tenant>> = [];
     const saveTenant = async (_tenantId: string, data: Partial<Tenant>) => {
+      savedPatches.push(data);
       Object.assign(persistedTenant, data);
     };
 
@@ -835,6 +875,10 @@ describe('TenantSettingsPage', () => {
           assert.equal(putBrandingBodies[0].logoUrl, uploadedUrl);
           assert.equal(putBrandingBodies[0].customDisclaimer, 'Prepared by Broll Cape Valuations.');
           assert.equal(putBrandingBodies[0].whiteLabeling, true);
+          assert.equal(savedPatches.length, 1, 'saveTenant must be called once');
+          assert.equal('whiteLabeling' in savedPatches[0], false, 'saveTenant must not write whiteLabeling directly to Firestore');
+          assert.equal('maxUsers' in savedPatches[0], false, 'saveTenant must not write maxUsers directly to Firestore');
+          assert.equal('tier' in savedPatches[0], false, 'saveTenant must not write tier directly to Firestore');
           assert.equal(persistedTenant.logoUrl, uploadedUrl);
         },
         {

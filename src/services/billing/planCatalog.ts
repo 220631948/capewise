@@ -31,7 +31,7 @@
  * ============================================================
  */
 
-import { isPlanTier, type PlanTier } from './types.js';
+import { isPlanTier, type PlanTier, type SubscriptionRecord } from './types.js';
 
 export type PaidPlanTier = Exclude<PlanTier, 'free'>;
 
@@ -134,6 +134,34 @@ export function listPublicPlans(): SubscriptionPlanDefinition[] {
     PLAN_CATALOG.team,
     PLAN_CATALOG.enterprise,
   ];
+}
+
+/**
+ * Derive authoritative seat limits strictly from /subscriptions/{tenantId}
+ * and PLAN_CATALOG, never trusting client-writable tenant document fields.
+ * Honors cancelAtPeriodEnd only while status === 'active' and currentPeriodEnd > now.
+ */
+export function resolveAuthoritativeMaxUsers(
+  subscription: Partial<SubscriptionRecord> | null | undefined,
+  now: Date = new Date()
+): number {
+  if (!subscription || subscription.status !== 'active') {
+    return PLAN_CATALOG.free.maxUsers;
+  }
+
+  if (subscription.cancelAtPeriodEnd && subscription.currentPeriodEnd) {
+    const periodEndMs = Date.parse(subscription.currentPeriodEnd);
+    if (!Number.isNaN(periodEndMs) && periodEndMs <= now.getTime()) {
+      return PLAN_CATALOG.free.maxUsers;
+    }
+  }
+
+  const planId = isPlanTier(subscription.planId) ? subscription.planId : 'free';
+  const subMaxUsers = subscription.maxUsers;
+  if (typeof subMaxUsers === 'number' && Number.isFinite(subMaxUsers) && subMaxUsers > 0) {
+    return subMaxUsers;
+  }
+  return PLAN_CATALOG[planId].maxUsers;
 }
 
 /**

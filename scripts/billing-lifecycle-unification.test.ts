@@ -20,6 +20,8 @@ import { JSDOM } from 'jsdom';
 import { BillingEntitlementResolver } from '../src/services/billing/BillingEntitlementResolver.ts';
 import { SubscriptionStore } from '../src/services/billing/SubscriptionStore.ts';
 import { SubscriptionWebhookProcessor } from '../src/services/billing/SubscriptionWebhookProcessor.ts';
+import { PLAN_CATALOG } from '../src/services/billing/planCatalog.ts';
+import { isTenantEnterpriseEligible } from '../src/services/branding/enterpriseEligibility.ts';
 import {
   PayFastPaymentProvider,
   PaymentGatewayService,
@@ -413,6 +415,44 @@ describe('SubscriptionWebhookProcessor prior-token cleanup & SubscriptionStore l
     const tenantSnap = await fakeDb.collection('tenants').doc('tenant-life').get();
     assert.equal(tenantSnap.data()?.maxUsers, 5);
     assert.equal(tenantSnap.data()?.tier, 'standard');
+  });
+
+  test('CANCELLED webhook atomically marks subscription canceled, resets tenant tier to standard and maxUsers to free limit, and revokes Enterprise eligibility', async () => {
+    const fakeDb = createFakeFirestore();
+    const processor = new SubscriptionWebhookProcessor({ db: fakeDb as any });
+
+    // Seed active Enterprise subscription and tenant via COMPLETE webhook
+    const activateRes = await processor.process({
+      tenantId: 'tenant-ent-cancel',
+      planId: 'enterprise',
+      gatewayPaymentId: 'pf_ent_activate_1',
+      gatewayId: 'payfast',
+      status: 'COMPLETE',
+      now: new Date('2026-12-01T10:00:00.000Z'),
+    });
+    assert.equal(activateRes.success, true);
+    assert.equal(await isTenantEnterpriseEligible(fakeDb, 'tenant-ent-cancel'), true);
+    assert.equal((await fakeDb.collection('tenants').doc('tenant-ent-cancel').get()).data()?.tier, 'enterprise');
+    assert.equal((await fakeDb.collection('tenants').doc('tenant-ent-cancel').get()).data()?.maxUsers, PLAN_CATALOG.enterprise.maxUsers);
+
+    // Process CANCELLED webhook
+    const cancelRes = await processor.process({
+      tenantId: 'tenant-ent-cancel',
+      planId: 'enterprise',
+      gatewayPaymentId: 'pf_ent_cancel_1',
+      gatewayId: 'payfast',
+      status: 'CANCELLED',
+      now: new Date('2026-12-28T10:00:00.000Z'),
+    });
+
+    assert.equal(cancelRes.success, true);
+    assert.equal(cancelRes.subscription?.status, 'canceled');
+    assert.equal(cancelRes.subscription?.cancelAtPeriodEnd, true);
+
+    const tenantAfter = (await fakeDb.collection('tenants').doc('tenant-ent-cancel').get()).data();
+    assert.equal(tenantAfter?.tier, 'standard');
+    assert.equal(tenantAfter?.maxUsers, PLAN_CATALOG.free.maxUsers);
+    assert.equal(await isTenantEnterpriseEligible(fakeDb, 'tenant-ent-cancel'), false);
   });
 });
 

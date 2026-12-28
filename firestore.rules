@@ -151,6 +151,25 @@ service cloud.firestore {
       );
     }
 
+    function isAllowedTenantSettingsUpdate() {
+      return request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+        'name',
+        'primaryDomain',
+        'currency',
+        'language',
+        'timezone',
+        'mfaEnabled',
+        'passwordExpiration',
+        'sessionTimeout',
+        'auditLogEnabled',
+        'themeAccent',
+        'defaultZoom',
+        'logoUrl',
+        'customDisclaimer',
+        'updatedAt'
+      ]);
+    }
+
     function isTenantMember(tenantId) {
       return isAuth() && (
         isSuperAdmin() ||
@@ -339,7 +358,7 @@ service cloud.firestore {
     match /tenants/{tenantId} {
       allow read: if isTenantMember(tenantId);
       allow create: if isSuperAdmin();
-      allow update: if isTenantAdmin(tenantId) || isSuperAdmin();
+      allow update: if isSuperAdmin() || (isTenantAdmin(tenantId) && isAllowedTenantSettingsUpdate());
       allow delete: if isSuperAdmin();
 
       match /roles/{roleId} {

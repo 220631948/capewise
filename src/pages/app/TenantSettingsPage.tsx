@@ -500,7 +500,6 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
         sessionTimeout,
         auditLogEnabled,
         themeAccent,
-        whiteLabeling: effectiveWhiteLabeling,
         defaultZoom,
         ...(effectiveLogoUrl || tenant?.logoUrl || logoRemoved ? { logoUrl: effectiveLogoUrl } : {}),
         ...(trimmedDisclaimer || tenant?.customDisclaimer ? { customDisclaimer: trimmedDisclaimer } : {}),
@@ -543,7 +542,15 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
       setLogoRemoved(false);
       setLogoError(null);
       invalidateTenantBrandingCache();
-      setTenant((prev) => (prev ? { ...prev, ...settingsPatch } : prev));
+      setTenant((prev) =>
+        prev
+          ? {
+              ...prev,
+              ...settingsPatch,
+              ...(idToken ? { whiteLabeling: effectiveWhiteLabeling } : {}),
+            }
+          : prev
+      );
       setSuccessMsg('Workspace configurations saved successfully.');
       try {
         await updateProfile({ tenantName: trimmedName });
@@ -580,13 +587,35 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
     setErrorMsg(null);
     setProfileSyncWarning(null);
     try {
-      const nextMaxUsers = Math.max(tenant?.maxUsers || 1, 50);
+      const idToken = await resolveIdToken();
+      if (!idToken) {
+        throw new Error('You must be signed in to upgrade your workspace.');
+      }
+
+      const upgradeRes = await fetch('/api/tenants/upgrade-to-organization', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${idToken}`,
+        },
+        body: JSON.stringify({
+          name: trimmedName,
+        }),
+      });
+      const upgradeData = await upgradeRes.json().catch(() => ({}));
+      if (!upgradeRes.ok) {
+        throw new Error(upgradeData.error || 'Failed to upgrade workspace to organization.');
+      }
+
+      const nextMaxUsers =
+        typeof upgradeData?.tenant?.maxUsers === 'number'
+          ? upgradeData.tenant.maxUsers
+          : tenant?.maxUsers || 2;
       const upgradePatch: Partial<Tenant> = {
-        name: trimmedName,
+        name: upgradeData?.tenant?.name || trimmedName,
         workspaceType: 'organization',
         maxUsers: nextMaxUsers,
       };
-      await saveTenant(profile.tenantId, upgradePatch);
       setTenant((prev) => ({
         ...(prev || {
           id: profile.tenantId!,

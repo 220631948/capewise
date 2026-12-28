@@ -527,6 +527,7 @@ import {
   isPaidPlanTier,
   listPublicPlans,
   calculateVatBreakdownZar,
+  resolveAuthoritativeMaxUsers,
 } from './src/services/billing/planCatalog.ts';
 import { isPlanTier } from './src/services/billing/types.ts';
 import { SubscriptionWebhookProcessor } from './src/services/billing/SubscriptionWebhookProcessor.ts';
@@ -701,6 +702,11 @@ import {
   createGetTenantBrandingHandler,
   createSaveTenantBrandingHandler,
 } from './src/server/routes/tenantBrandingRoutes.ts';
+import {
+  createUpgradeTenantToOrganizationHandler,
+  createRemoveTenantMemberHandler,
+  resolveAuthoritativeCurrentUsers,
+} from './src/server/routes/tenantManagementRoutes.ts';
 import { sanitizeAgentText } from './src/server/text/sanitizeAgentText.ts';
 
 const impersonateLimiter = rateLimit({
@@ -2222,6 +2228,26 @@ async function startServer() {
     createSaveTenantBrandingHandler(tenantBrandingDeps)
   );
 
+  // Privileged tenant management routes (Admin SDK only — /tenants/{tenantId} rules forbid client billing/ownership writes)
+  const tenantManagementDeps = {
+    getDb,
+    getAuth: getAdminAuth,
+    sanitizeAgentText,
+    getAuditLogService,
+  };
+  app.post(
+    '/api/tenants/upgrade-to-organization',
+    adminWriteLimiter,
+    adminRequireRole(['tenant_admin', 'owner', 'super_admin']),
+    createUpgradeTenantToOrganizationHandler(tenantManagementDeps)
+  );
+  app.delete(
+    '/api/tenants/members/:userId',
+    adminWriteLimiter,
+    adminRequireRole(['tenant_admin', 'owner', 'super_admin']),
+    createRemoveTenantMemberHandler(tenantManagementDeps)
+  );
+
   const requireDbInitialized: express.RequestHandler = (_req, res, next) => {
     if (!getDb()) {
       res.status(500).json({ error: 'Database not initialized' });
@@ -2277,12 +2303,11 @@ async function startServer() {
       if (!tenantSnap.exists) {
         return res.status(404).json({ error: 'Tenant not found', code: 'TENANT_NOT_FOUND' });
       }
-      const tenantData = tenantSnap.data() || {};
+      const tenantData = tenantSnap.exists ? (tenantSnap.data() || {}) : {};
       const subStore = new SubscriptionStore({ db });
       const subscription = await subStore.getSubscription(resolvedTenantId);
-      const planMaxUsers = subscription?.maxUsers ?? (subscription?.planId ? PLAN_CATALOG[subscription.planId]?.maxUsers : undefined);
-      const maxUsers = Number(tenantData.maxUsers ?? planMaxUsers ?? PLAN_CATALOG.free.maxUsers);
-      const currentUsers = Number(tenantData.currentUsers ?? 1);
+      const maxUsers = resolveAuthoritativeMaxUsers(subscription);
+      const currentUsers = await resolveAuthoritativeCurrentUsers(db, resolvedTenantId, tenantData);
 
       if (currentUsers >= maxUsers) {
         return res.status(409).json({
@@ -3282,11 +3307,12 @@ async function startServer() {
       const tenantData = tenantSnap.exists ? (tenantSnap.data() || {}) : {};
       const planId = storedSub?.planId && isPlanTier(storedSub.planId) ? storedSub.planId : 'free';
       const plan = PLAN_CATALOG[planId];
+      const authoritativeMaxUsers = resolveAuthoritativeMaxUsers(storedSub);
 
       const subscription = storedSub
         ? sanitizeSubscriptionForClient({
             ...storedSub,
-            maxUsers: storedSub.maxUsers ?? plan.maxUsers,
+            maxUsers: authoritativeMaxUsers,
             monthlyPriceZar: storedSub.monthlyPriceZar ?? plan.monthlyPriceZar,
             cancelAtPeriodEnd: Boolean(storedSub.cancelAtPeriodEnd),
           })
@@ -3298,7 +3324,7 @@ async function startServer() {
             currentPeriodEnd: null,
             exportQuota: PLAN_CATALOG.free.exportQuota,
             exportsUsed: 0,
-            maxUsers: Number(tenantData.maxUsers ?? PLAN_CATALOG.free.maxUsers),
+            maxUsers: PLAN_CATALOG.free.maxUsers,
             monthlyPriceZar: 0,
             cancelAtPeriodEnd: false,
             canceledAt: null,
@@ -3307,8 +3333,8 @@ async function startServer() {
           };
 
       const seatUsage = {
-        currentUsers: Number(tenantData.currentUsers ?? 1),
-        maxUsers: Number(tenantData.maxUsers ?? (subscription as { maxUsers?: number })?.maxUsers ?? plan?.maxUsers),
+        currentUsers: await resolveAuthoritativeCurrentUsers(db, tenantId, tenantData),
+        maxUsers: authoritativeMaxUsers,
       };
 
       res.json({
@@ -3614,9 +3640,9 @@ async function startServer() {
         const direction: 'upgrade' | 'downgrade' =
           targetPlan.monthlyPriceZar < currentPlan.monthlyPriceZar ? 'downgrade' : 'upgrade';
 
-        // Enforce active workspace seat limit before downgrading
+        // Enforce active workspace seat limit before downgrading (authoritative member count vs PLAN_CATALOG)
         const tenantData = tenantSnap.exists ? (tenantSnap.data() || {}) : {};
-        const currentUsers = Number(tenantData.currentUsers ?? 1);
+        const currentUsers = await resolveAuthoritativeCurrentUsers(db, tenantId, tenantData);
         if (currentUsers > targetPlan.maxUsers) {
           const seatsToFree = currentUsers - targetPlan.maxUsers;
           return res.status(409).json({

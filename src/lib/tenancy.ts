@@ -43,7 +43,7 @@ import {
   db, 
   auth 
 } from './firebase';
-import { doc, getDoc, collection, query, where, getDocs, serverTimestamp, increment, deleteDoc } from 'firebase/firestore';
+import { doc, getDoc, collection, query, where, getDocs, serverTimestamp, deleteDoc } from 'firebase/firestore';
 import { setDoc, updateDoc } from '@/lib/safeFirestore';;
 
 export interface TenantSettingsValues {
@@ -328,16 +328,24 @@ export const updateMemberRole = async (userId: string, newRole: string, crudPerm
 };
 
 export const removeMemberFromTenant = async (tenantId: string, userId: string) => {
-  const userRef = doc(db, 'users', userId);
-  await updateDoc(userRef, {
-    tenantId: null,
-    role: null,
-    updatedAt: serverTimestamp()
+  const currentUser = auth.currentUser;
+  if (!currentUser) {
+    throw new Error('You must be signed in to remove team members.');
+  }
+
+  const idToken = await currentUser.getIdToken();
+  const response = await fetch(`/api/tenants/members/${encodeURIComponent(userId)}`, {
+    method: 'DELETE',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${idToken}`,
+    },
+    body: JSON.stringify({ tenantId }),
   });
 
-  // Decrement tenant user count
-  const tenantRef = doc(db, 'tenants', tenantId);
-  await updateDoc(tenantRef, {
-    currentUsers: increment(-1)
-  });
+  const payload = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    throw new Error(payload?.error || 'Failed to remove team member.');
+  }
+  return payload;
 };

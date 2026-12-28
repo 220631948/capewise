@@ -113,7 +113,10 @@ export class SubscriptionWebhookProcessor {
 
     if (input.status === 'CANCELLED') {
       return this.deps.db.runTransaction(async (transaction: any) => {
-        const subSnap = await transaction.get(subRef);
+        const [subSnap, tenantSnap] = await Promise.all([
+          transaction.get(subRef),
+          transaction.get(tenantRef),
+        ]);
         const existingSub = subSnap.exists ? (subSnap.data() as SubscriptionRecord) : null;
         if (!existingSub) {
           return { success: true, alreadyProcessed: false, message: 'SUBSCRIPTION_NOT_FOUND' };
@@ -125,7 +128,19 @@ export class SubscriptionWebhookProcessor {
           canceledAt: nowIso,
           updatedAt: nowIso,
         };
+        const existingTenant = tenantSnap.exists ? tenantSnap.data() : {};
         transaction.set(subRef, updatedSub, { merge: true });
+        transaction.set(
+          tenantRef,
+          {
+            ...existingTenant,
+            id: existingTenant?.id || tenantId,
+            tier: 'standard',
+            maxUsers: PLAN_CATALOG.free.maxUsers,
+            updatedAt: nowIso,
+          },
+          { merge: true }
+        );
         return {
           success: true,
           alreadyProcessed: false,

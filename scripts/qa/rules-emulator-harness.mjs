@@ -201,7 +201,17 @@ async function runInner() {
       // the reserved `__platform__` collection id from any write path (Admin SDK or
       // REST), so its get/update assertions cannot be exercised offline. See skips.
       'audit_logs/log-1': { actorUid: 'u-super' },
-      'tenants/tenant-A': { name: 'Tenant A' },
+      'tenants/tenant-A': {
+        name: 'Tenant A',
+        maxUsers: 2,
+        currentUsers: 1,
+        tier: 'standard',
+        status: 'active',
+        workspaceType: 'organization',
+        ownerId: 'u-ta-a',
+        ownerUid: 'u-ta-a',
+        whiteLabeling: false,
+      },
       'tenants/tenant-B': { name: 'Tenant B' },
       'tenants/tenant-A/auditLogs/log-1': { actorUid: 'u-su-a' },
       'tenants/tenant-A/config/cfg-1': { k: 'v' },
@@ -300,6 +310,14 @@ async function runInner() {
     // NOTE: this emulator's :commit rejects a `{deletion}` write ("Payload isn't
     // valid"), so document deletes go through the direct DELETE endpoint instead.
     const write = { update: { name: resName(path), fields: typed(fields) }, currentDocument: { exists: mode === 'update' } };
+    return rest('POST', ':commit', principal, { writes: [write] });
+  };
+  const PATCH = (path, principal, fields) => {
+    const write = {
+      update: { name: resName(path), fields: typed(fields) },
+      updateMask: { fieldPaths: Object.keys(fields) },
+      currentDocument: { exists: true },
+    };
     return rest('POST', ':commit', principal, { writes: [write] });
   };
   // Direct Firestore Document API delete — the rules engine evaluates `allow delete`
@@ -729,6 +747,34 @@ async function runInner() {
     WRITE('property_attachments/att-A', P.SUPER, { ownerUid: 'u-su-b', name: 'Reassigned' }, 'update'));
   await assert('ALLOW', 'property_attachments/att-del delete by owner (no request.resource)', 'firestore.rules:property_attachments',
     DEL('property_attachments/att-del', P.SU_A));
+
+  // ═══ SCOPE 11 — /tenants/{tenantId} non-billing settings allowlist ═══
+  await assert('ALLOW', 'tenants/tenant-A allowlisted settings update by tenant_admin', 'firestore.rules:tenants',
+    PATCH('tenants/tenant-A', P.TA_A, {
+      name: 'Tenant A Renamed',
+      timezone: 'UTC+2 (SAST)',
+      currency: 'ZAR',
+      defaultZoom: '14',
+      updatedAt: '2026-12-28T00:00:00.000Z',
+    }));
+  await assert('DENY', 'tenants/tenant-A maxUsers update by tenant_admin', 'firestore.rules:tenants',
+    PATCH('tenants/tenant-A', P.TA_A, { maxUsers: 500 }));
+  await assert('DENY', 'tenants/tenant-A currentUsers update by tenant_admin', 'firestore.rules:tenants',
+    PATCH('tenants/tenant-A', P.TA_A, { currentUsers: 0 }));
+  await assert('DENY', 'tenants/tenant-A tier update by tenant_admin', 'firestore.rules:tenants',
+    PATCH('tenants/tenant-A', P.TA_A, { tier: 'enterprise' }));
+  await assert('DENY', 'tenants/tenant-A status update by tenant_admin', 'firestore.rules:tenants',
+    PATCH('tenants/tenant-A', P.TA_A, { status: 'suspended' }));
+  await assert('DENY', 'tenants/tenant-A workspaceType update by tenant_admin', 'firestore.rules:tenants',
+    PATCH('tenants/tenant-A', P.TA_A, { workspaceType: 'personal' }));
+  await assert('DENY', 'tenants/tenant-A ownerId update by tenant_admin', 'firestore.rules:tenants',
+    PATCH('tenants/tenant-A', P.TA_A, { ownerId: 'u-su-a' }));
+  await assert('DENY', 'tenants/tenant-A ownerUid update by tenant_admin', 'firestore.rules:tenants',
+    PATCH('tenants/tenant-A', P.TA_A, { ownerUid: 'u-su-a' }));
+  await assert('DENY', 'tenants/tenant-A whiteLabeling update by tenant_admin', 'firestore.rules:tenants',
+    PATCH('tenants/tenant-A', P.TA_A, { whiteLabeling: true }));
+  await assert('ALLOW', 'tenants/tenant-A privileged fields update by super_admin', 'firestore.rules:tenants',
+    PATCH('tenants/tenant-A', P.SUPER, { tier: 'enterprise', maxUsers: 50, status: 'active' }));
 
   // ═══ canary: unauthenticated read must be denied (proves tokens gate request.auth) ═══
   await assert('DENY', 'system/probe get by anonymous', 'firestore.rules:197', READ('system/probe', P.ANON));

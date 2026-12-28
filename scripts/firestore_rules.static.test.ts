@@ -475,3 +475,58 @@ test('Firestore Rules: /tasks, /watchlists, /match_logs, /project_evidence, and 
   }
 });
 
+test('Firestore Rules: /tenants/{tenantId} restricts tenant_admin updates to explicit non-billing settings allowlist while preserving super_admin', () => {
+  const helperMatch = rulesContent.match(/function\s+isAllowedTenantSettingsUpdate\(\)\s*\{([\s\S]*?)\n\s*\}/);
+  assert.ok(helperMatch, 'isAllowedTenantSettingsUpdate() helper must exist in firestore.rules');
+  const helperBody = helperMatch[1];
+
+  assert.ok(
+    helperBody.includes('request.resource.data.diff(resource.data).affectedKeys().hasOnly(['),
+    'isAllowedTenantSettingsUpdate() must use affectedKeys().hasOnly([...])'
+  );
+
+  const allowedFields = [
+    'name',
+    'primaryDomain',
+    'currency',
+    'language',
+    'timezone',
+    'mfaEnabled',
+    'passwordExpiration',
+    'sessionTimeout',
+    'auditLogEnabled',
+    'themeAccent',
+    'defaultZoom',
+    'logoUrl',
+    'customDisclaimer',
+    'updatedAt',
+  ];
+  for (const field of allowedFields) {
+    assert.ok(helperBody.includes(`'${field}'`), `Allowlist must include '${field}'`);
+  }
+
+  const forbiddenFields = [
+    'maxUsers',
+    'currentUsers',
+    'tier',
+    'status',
+    'workspaceType',
+    'ownerId',
+    'ownerUid',
+    'whiteLabeling',
+  ];
+  for (const field of forbiddenFields) {
+    assert.ok(!helperBody.includes(`'${field}'`), `Allowlist must NOT include privileged field '${field}'`);
+  }
+
+  const tenantMatch = rulesContent.match(/match\s+\/tenants\/\{tenantId\}\s*\{([\s\S]*?)match\s+\/roles\/\{roleId\}/);
+  assert.ok(tenantMatch, 'match /tenants/{tenantId} block must exist in firestore.rules');
+  const tenantBody = tenantMatch[1];
+  const updateRule = tenantBody.match(/allow update:[^;]+;/)?.[0];
+  assert.ok(updateRule, '/tenants/{tenantId} must define an allow update rule');
+  assert.ok(updateRule.includes('isSuperAdmin()'), '/tenants/{tenantId} update must preserve isSuperAdmin()');
+  assert.ok(updateRule.includes('isTenantAdmin(tenantId)'), '/tenants/{tenantId} update must scope to isTenantAdmin(tenantId)');
+  assert.ok(updateRule.includes('isAllowedTenantSettingsUpdate()'), '/tenants/{tenantId} update must enforce isAllowedTenantSettingsUpdate()');
+});
+
+

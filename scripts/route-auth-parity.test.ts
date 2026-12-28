@@ -324,13 +324,15 @@ function getRouteMiddlewareArgs(
   return matchedArgs;
 }
 
-test('Tenant branding routes must apply rate limiting before authorization middleware (CodeQL js/missing-rate-limiting)', () => {
-  const brandingRoutes = [
+test('Tenant branding and management routes must apply rate limiting before authorization middleware (CodeQL js/missing-rate-limiting)', () => {
+  const tenantRoutes = [
     { method: 'get', path: '/api/tenants/branding', authPrefix: 'requireAuth(' },
     { method: 'put', path: '/api/tenants/branding', authPrefix: 'adminRequireRole(' },
+    { method: 'post', path: '/api/tenants/upgrade-to-organization', authPrefix: 'adminRequireRole(' },
+    { method: 'delete', path: '/api/tenants/members/:userId', authPrefix: 'adminRequireRole(' },
   ];
 
-  for (const route of brandingRoutes) {
+  for (const route of tenantRoutes) {
     const args = getRouteMiddlewareArgs(serverContent, route.method, route.path);
     assert.ok(args !== null, `Route ${route.method.toUpperCase()} ${route.path} must exist in server.ts`);
 
