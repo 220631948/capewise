@@ -24,8 +24,9 @@ Compact contract for agents working on this repo. Precedence: user instruction >
 - `npm run test:quarantine` — runs all suites in `QUARANTINED_TESTS` (`scripts/qa/run-discovered-tests.mjs --quarantined`), prints per-suite pass/fail status, flags passing suites as promotion candidates, and appends a Markdown status table to `$GITHUB_STEP_SUMMARY` when set (non-blocking CI `tests-quarantine` job). Promotion workflow: fix a quarantined suite locally, confirm it passes via `npm run test:quarantine`, remove it from `QUARANTINED_TESTS` in `scripts/qa/run-discovered-tests.mjs`, and decrement `MAX_QUARANTINED_TESTS` in `scripts/qa/run-discovered-tests.test.mjs`.
 - `npm run test:all` — delegates to `npm run test:discover` (used by `npm run gates` and `.github/workflows/deploy-production.yml`)
 - `npm run test:quality`, `npm run test:authz`, `npm run test:domain`, `npm run test:unit` — focused manual test lanes (validated by `npm run qa:test-scripts`)
+- `npm run gates:fast` — runs all 15 non-secret fast blocking CI gates in sequence (`lint`, `ui:tokens`, `qa:conflict-markers`, `qa:test-scripts`, `qa:reachability`, `security:env-names`, `compliance:check`, `docs:links`, `citations:gate`, `docs:specs`, `docs:mermaid`, `governance:gate -- --dir .`, `jargon:gate -- --dir .`, `qa:ci-parity`, and `npm --prefix functions run build`); shared by `npm run gates` and `.githooks/pre-push`
 - `npm run qa:test-scripts` — verify `package.json` test scripts have no stray runner tokens, duplicates, or missing files (CI `security-compliance` job)
-- `npm run qa:ci-parity` — verify blocking `.github/workflows/ci.yml` gates match `package.json` `gates` and `AGENTS.md` and block retired commands across live instruction surfaces (CI `security-compliance` job)
+- `npm run qa:ci-parity` — verify blocking `.github/workflows/ci.yml` gates match `package.json` `gates`, `.githooks/pre-push` (via `npm run gates:fast` and fail-closed `security-gate.sh --full`, rejecting hardcoded `npx eslint`), and `AGENTS.md`, and block retired commands across live instruction surfaces (CI `security-compliance` job)
 - `npm run citations:gate` — verify instruction citations have no dead numbered sections or unresolved heading references (CI `security-compliance` job)
 - `npm run jargon:gate -- --dir .` — verify user-facing copy under `src/` contains no internal engineering jargon leaks (CI `security-compliance` job)
 - `npm run security:scan` — gitleaks (whole history)
@@ -113,7 +114,7 @@ Before changing a file, read every `AGENTS.md` from repo root down to that direc
 
 ## Quality gates
 
-Run before push/merge; paste output tails. For a unified local sweep of fast blocking checks, run `npm run gates` (runs lint/typecheck, `ui:tokens`, `test:all`, `qa:conflict-markers`, `qa:test-scripts`, `verify-lazy-chunk-boundaries.mjs --if-built`, `qa:reachability`, `security:env-names`, `security:gate`, `compliance:check`, `docs:links`, `citations:gate`, `docs:specs`, `docs:mermaid`, `governance:gate`, `jargon:gate`, `qa:ci-parity`, and `npm --prefix functions run build`).
+Run before push/merge; paste output tails. For fast local verification without running tests or production builds, run `npm run gates:fast` (the 15 non-secret fast blocking CI gates shared with `.githooks/pre-push`, which also runs fail-closed `bash scripts/quality/security-gate.sh --full`). For a unified local sweep of blocking checks, run `npm run gates` (composes `npm run gates:fast` with `test:all`, `verify-lazy-chunk-boundaries.mjs --if-built`, and `security:gate`). `npm run qa:ci-parity` enforces parity across `.github/workflows/ci.yml`, `package.json` `gates`, `.githooks/pre-push`, and this section.
 
 ```bash
 npm run typecheck

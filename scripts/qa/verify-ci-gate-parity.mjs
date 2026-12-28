@@ -3,26 +3,33 @@
  * FILE: scripts/qa/verify-ci-gate-parity.mjs
  * PURPOSE:
  *   Fail-closed parity guardrail between `.github/workflows/ci.yml`,
- *   `package.json` (`scripts.gates`), `AGENTS.md` (`## Quality gates`),
- *   and live agent/contributor instruction surfaces and templates.
+ *   `package.json` (`scripts.gates` / `scripts.gates:fast`), `.githooks/pre-push`,
+ *   `AGENTS.md` (`## Quality gates`), and live agent/contributor instruction
+ *   surfaces and templates.
  *
  * RESPONSIBILITIES:
  *   - Parse blocking CI jobs (`jobs.gate.needs`) and extract blocking `npm run`
  *     gates, direct QA/security script invocations, `run-gates` composite usage,
  *     and `npm --prefix functions run build` from `.github/workflows/ci.yml`
  *   - Verify every blocking local-safe CI gate is wired into `package.json` `gates`
+ *   - Verify every non-exempt fast blocking CI gate is covered by `.githooks/pre-push`
+ *     (expanding multi-level `npm run <alias>` references against `package.json`)
+ *     and reject hardcoded `npx eslint` invocations inside `.githooks/pre-push`
  *   - Verify every blocking CI gate is documented in `AGENTS.md` `## Quality gates`
  *   - Fail on banned obsolete command/branch/job patterns (`npx eslint "src/" --quiet`,
  *     `origin main`, and removed `validate` job references) across live instruction
  *     surfaces and templates while preserving archive exemptions
  *
  * ARCHITECTURE ROLE:
- *   Wired into `package.json` (`qa:ci-parity` and `gates`) and `.github/workflows/ci.yml`
- *   (`jobs.security-compliance`). Complements `scripts/qa/verify-documented-scripts.mjs`.
+ *   Wired into `package.json` (`qa:ci-parity`, `gates:fast`, and `gates`) and
+ *   `.github/workflows/ci.yml` (`jobs.security-compliance`). Complements
+ *   `scripts/qa/verify-documented-scripts.mjs`.
  *
  * KEY ELEMENTS:
  *   - parseBlockingCiGates(): extracts blocking gates from `.github/workflows/ci.yml`
  *   - checkPackageJsonGatesParity(): verifies `package.json` `scripts.gates` coverage
+ *   - checkPrePushHookParity(): verifies `.githooks/pre-push` fast gate coverage
+ *   - checkPrePushHardcodedEslint(): rejects hardcoded `npx eslint` in `.githooks/pre-push`
  *   - checkAgentsMdParity(): verifies `AGENTS.md` `## Quality gates` coverage
  *   - checkBannedObsoletePatterns(): scans live instruction surfaces and templates
  *   - verifyCiGateParity(): orchestrates all checks for CLI and unit tests
@@ -31,12 +38,16 @@
  *   - node:fs, node:path, node:url, node:child_process (built-in Node modules only)
  *
  * DATA FLOW:
- *   Input:  `.github/workflows/ci.yml`, `package.json`, `AGENTS.md`, and live instruction/template files
+ *   Input:  `.github/workflows/ci.yml`, `package.json`, `.githooks/pre-push`,
+ *           `AGENTS.md`, and live instruction/template files
  *   Output: PASS/FAIL report on stdout/stderr; exit 0 on parity, exit 1 on drift
  *
  * CHANGE NOTES:
  *   - 2026-12-26: Created to eliminate false-green local gate runs and prevent
  *     future drift between CI, local scripts, and instruction surfaces.
+ *   - 2026-12-28: Added `.githooks/pre-push` parity enforcement with multi-level
+ *     `npm run <alias>` expansion, explicit `PRE_PUSH_EXEMPT` map for slow gates,
+ *     and fail-closed rejection of hardcoded `npx eslint` in `.githooks/pre-push`.
  * ============================================================
  */
 
@@ -78,6 +89,27 @@ const PACKAGE_GATES_EXEMPT = new Map([
     'Full Vite+esbuild production build is intentionally run separately from fast local `npm run gates` (which checks `verify-lazy-chunk-boundaries.mjs --if-built`).',
   ],
 ]);
+
+/**
+ * Slow blocking CI gates intentionally omitted from `.githooks/pre-push` so
+ * local pushes stay fast (still enforced in CI and documented in `AGENTS.md`).
+ */
+export const PRE_PUSH_EXEMPT = new Map([
+  [
+    'npm run build',
+    'Full Vite+esbuild production build is intentionally omitted from `.githooks/pre-push` to keep local pushes fast; enforced in CI `lint-typecheck-build`.',
+  ],
+  [
+    'npm run qa:lazy-chunks',
+    'Requires `dist/` output from `npm run build`; intentionally omitted from `.githooks/pre-push` and enforced in CI `lint-typecheck-build`.',
+  ],
+  [
+    'npm run test:discover',
+    'Full discovered test suite is slow for local pushes; intentionally omitted from `.githooks/pre-push` and enforced in CI `tests` matrix and local `npm run gates`.',
+  ],
+]);
+
+const HARDCODED_NPX_ESLINT_RE = /\bnpx\s+(?:-[a-zA-Z0-9-]+\s+)*eslint\b/;
 
 /**
  * Banned obsolete patterns that must never reappear in live instruction
@@ -235,24 +267,55 @@ function collectCommandsFromText(text, gates) {
 }
 
 /**
- * Expand `scripts.gates` (following one level of `npm run <alias>` indirection
- * such as `test:all -> npm run test:discover`) to check whether a blocking CI
- * gate is covered by `package.json`.
+ * Expand `npm run <alias>` references recursively against `package.json` scripts
+ * (supporting multi-level delegation such as `gates -> gates:fast -> lint` and
+ * `pre-push -> gates:fast -> lint`) while guarding against cycles.
  */
-function isGateCoveredByPackageGates(gate, scripts) {
+export function collectExpandedGatesFromText(text, scripts, maxDepth = 5) {
+  const covered = new Set();
+  const visitedAliases = new Set();
+
+  function visit(commandText, depth) {
+    if (!commandText) return;
+    collectCommandsFromText(commandText, covered);
+
+    if (depth >= maxDepth) return;
+    for (const match of commandText.matchAll(NPM_RUN_RE)) {
+      const aliasName = match[1];
+      if (visitedAliases.has(aliasName)) continue;
+      visitedAliases.add(aliasName);
+      const aliasBody = scripts?.[aliasName] ?? '';
+      if (aliasBody) {
+        visit(aliasBody, depth + 1);
+      }
+    }
+  }
+
+  visit(text, 0);
+  return covered;
+}
+
+/**
+ * Strip full-line shell comments (`# ...`) from a hook script so commented-out
+ * commands cannot satisfy parity checks.
+ */
+function stripShellCommentLines(scriptContent) {
+  return scriptContent
+    .split(/\r?\n/)
+    .filter((line) => !line.trimStart().startsWith('#'))
+    .join('\n');
+}
+
+/**
+ * Expand `scripts.gates` (following multi-level `npm run <alias>` indirection
+ * such as `gates -> gates:fast -> lint` and `test:all -> test:discover`) to
+ * check whether a blocking CI gate is covered by `package.json`.
+ */
+function isGateCoveredByPackageGates(gate, scripts, coveredGates) {
   const gatesCmd = scripts?.gates ?? '';
   if (!gatesCmd) return false;
 
-  if (gatesCmd.includes(gate)) return true;
-
-  // Check alias delegation (e.g., `npm run test:all` -> `npm run test:discover`).
-  for (const match of gatesCmd.matchAll(NPM_RUN_RE)) {
-    const aliasName = match[1];
-    const aliasBody = scripts?.[aliasName] ?? '';
-    if (aliasBody.includes(gate)) {
-      return true;
-    }
-  }
+  if (coveredGates.has(gate) || gatesCmd.includes(gate)) return true;
 
   // `npm run qa:lazy-chunks` is satisfied by `verify-lazy-chunk-boundaries.mjs --if-built`.
   if (gate === 'npm run qa:lazy-chunks' && gatesCmd.includes('verify-lazy-chunk-boundaries.mjs')) {
@@ -266,14 +329,62 @@ function isGateCoveredByPackageGates(gate, scripts) {
  * Verify every non-exempt blocking CI gate is present in `package.json` `scripts.gates`.
  */
 export function checkPackageJsonGatesParity(blockingGates, packageJsonScripts) {
+  const coveredGates = collectExpandedGatesFromText(
+    packageJsonScripts?.gates ?? '',
+    packageJsonScripts,
+  );
   const missing = [];
   for (const gate of blockingGates) {
     if (PACKAGE_GATES_EXEMPT.has(gate)) continue;
-    if (!isGateCoveredByPackageGates(gate, packageJsonScripts)) {
+    if (!isGateCoveredByPackageGates(gate, packageJsonScripts, coveredGates)) {
       missing.push(gate);
     }
   }
   return missing;
+}
+
+/**
+ * Verify every non-exempt fast blocking CI gate is covered by `.githooks/pre-push`
+ * (expanding `npm run <alias>` references against `package.json` scripts).
+ */
+export function checkPrePushHookParity(blockingGates, prePushContent, packageJsonScripts) {
+  const activeScript = stripShellCommentLines(prePushContent ?? '');
+  const coveredGates = collectExpandedGatesFromText(activeScript, packageJsonScripts);
+  const missing = [];
+
+  for (const gate of blockingGates) {
+    if (PRE_PUSH_EXEMPT.has(gate)) continue;
+    if (!coveredGates.has(gate)) {
+      missing.push(gate);
+    }
+  }
+
+  return missing;
+}
+
+/**
+ * Reject hardcoded `npx eslint` invocations inside `.githooks/pre-push` so lint
+ * targets and warning ceilings remain centralized in `package.json` `scripts.lint`.
+ */
+export function checkPrePushHardcodedEslint(prePushContent) {
+  const violations = [];
+  const lines = (prePushContent ?? '').split(/\r?\n/);
+
+  lines.forEach((line, idx) => {
+    const trimmed = line.trim();
+    if (!trimmed || trimmed.startsWith('#')) return;
+    if (HARDCODED_NPX_ESLINT_RE.test(line)) {
+      violations.push({
+        file: '.githooks/pre-push',
+        line: idx + 1,
+        ruleId: 'hardcoded-pre-push-eslint',
+        label: 'hardcoded npx eslint in .githooks/pre-push (delegate to npm run gates:fast / npm run lint)',
+        text: trimmed,
+      });
+    }
+  });
+
+  return violations;
 }
 
 /**
@@ -401,15 +512,20 @@ export function verifyCiGateParity({
   packageJsonScripts,
   agentsMdContent,
   instructionFiles,
+  prePushContent = '',
 }) {
   const blockingGates = parseBlockingCiGates(ciYmlContent);
   const missingInPackageGates = checkPackageJsonGatesParity(blockingGates, packageJsonScripts);
+  const missingInPrePush = checkPrePushHookParity(blockingGates, prePushContent, packageJsonScripts);
+  const prePushViolations = checkPrePushHardcodedEslint(prePushContent);
   const missingInAgentsMd = checkAgentsMdParity(blockingGates, agentsMdContent);
   const bannedPatternViolations = checkBannedObsoletePatterns(instructionFiles);
 
   const ok =
     blockingGates.length > 0 &&
     missingInPackageGates.length === 0 &&
+    missingInPrePush.length === 0 &&
+    prePushViolations.length === 0 &&
     missingInAgentsMd.length === 0 &&
     bannedPatternViolations.length === 0;
 
@@ -417,6 +533,8 @@ export function verifyCiGateParity({
     ok,
     blockingGates,
     missingInPackageGates,
+    missingInPrePush,
+    prePushViolations,
     missingInAgentsMd,
     bannedPatternViolations,
   };
@@ -426,6 +544,8 @@ function main() {
   const ciYmlContent = readFileSync(resolve(REPO_ROOT, '.github/workflows/ci.yml'), 'utf8');
   const pkg = JSON.parse(readFileSync(resolve(REPO_ROOT, 'package.json'), 'utf8'));
   const agentsMdContent = readFileSync(resolve(REPO_ROOT, 'AGENTS.md'), 'utf8');
+  const prePushPath = resolve(REPO_ROOT, '.githooks/pre-push');
+  const prePushContent = existsSync(prePushPath) ? readFileSync(prePushPath, 'utf8') : '';
   const instructionFiles = discoverLiveInstructionSurfaces(REPO_ROOT);
 
   const result = verifyCiGateParity({
@@ -433,14 +553,17 @@ function main() {
     packageJsonScripts: pkg.scripts ?? {},
     agentsMdContent,
     instructionFiles,
+    prePushContent,
   });
 
   console.log(
-    `[qa:ci-parity] Parsed ${result.blockingGates.length} blocking CI gate(s) from .github/workflows/ci.yml; scanned ${instructionFiles.length} live instruction/template surface(s).`,
+    `[qa:ci-parity] Parsed ${result.blockingGates.length} blocking CI gate(s) from .github/workflows/ci.yml; scanned .githooks/pre-push and ${instructionFiles.length} live instruction/template surface(s).`,
   );
 
   if (result.ok) {
-    console.log('[qa:ci-parity] PASS - package.json `gates`, AGENTS.md, and live instruction surfaces match CI.');
+    console.log(
+      '[qa:ci-parity] PASS - package.json `gates`, .githooks/pre-push, AGENTS.md, and live instruction surfaces match CI.',
+    );
     process.exit(0);
   }
 
@@ -452,6 +575,20 @@ function main() {
     console.error('[qa:ci-parity] FAIL - blocking CI gate(s) missing from package.json `scripts.gates`:');
     for (const gate of result.missingInPackageGates) {
       console.error(`  - ${gate}`);
+    }
+  }
+
+  if (result.missingInPrePush.length > 0) {
+    console.error('[qa:ci-parity] FAIL - fast blocking CI gate(s) missing from .githooks/pre-push:');
+    for (const gate of result.missingInPrePush) {
+      console.error(`  - ${gate}`);
+    }
+  }
+
+  if (result.prePushViolations.length > 0) {
+    console.error('[qa:ci-parity] FAIL - disallowed pattern(s) found in .githooks/pre-push:');
+    for (const v of result.prePushViolations) {
+      console.error(`  - ${v.file}:${v.line} [${v.ruleId}] (${v.label}): ${v.text}`);
     }
   }
 

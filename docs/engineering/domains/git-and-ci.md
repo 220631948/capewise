@@ -3,8 +3,9 @@ FILE: docs/engineering/domains/git-and-ci.md
 PURPOSE: Canonical trunk protection, branch protocol, CI gate-job contract, and local merge gate
   (AGENTS.md §11 detail layer).
 CANONICAL-FOR: "**/*" (branching and merge gate for all repo work)
-LAST-VERIFIED: 2026-12-25 (CI runs five parallel jobs: lint-typecheck-build, 4-leg sharded test:discover matrix, security-compliance including qa:test-scripts/docs:specs/docs:mermaid/qa:reachability/security:env-names and actionlint/zizmor workflow linting, a11y-audit, and functions-build, gated by jobs.gate; shared setup-node-npm & run-gates actions with actions/setup-node@v4 reading .nvmrc for Node 24 LTS; includes npm run ui:tokens; excludes runner-blocked GDAL/Firestore emulator integration steps; jules-pr-reconcile.yml includes read-only conflict-triage job; .gitattributes limits merge=union to CHANGELOG.md)
+LAST-VERIFIED: 2026-12-28 (CI runs five parallel jobs: lint-typecheck-build, 4-leg sharded test:discover matrix, security-compliance including qa:test-scripts/qa:ci-parity/docs:specs/docs:mermaid/qa:reachability/security:env-names and actionlint/zizmor workflow linting, a11y-audit, and functions-build, gated by jobs.gate; shared setup-node-npm & run-gates actions with actions/setup-node@v4 reading .nvmrc for Node 24 LTS; package.json `gates:fast` unifies the 15 non-secret fast blocking CI gates shared by `npm run gates` and `.githooks/pre-push`, and `npm run qa:ci-parity` enforces `.githooks/pre-push` parity)
 CHANGE NOTES:
+  - 2026-12-28: documented `npm run gates:fast` as the shared fast blocking gate suite for `npm run gates` and `.githooks/pre-push`, and noted that `npm run qa:ci-parity` enforces `.githooks/pre-push` parity (exempting slow `build`, `qa:lazy-chunks`, and `test:discover` and rejecting hardcoded `npx eslint`).
   - 2026-12-25: sharded `npm run test:discover` across the 4-leg CI `tests` matrix (`--shard=1/4`..`4/4`), pointed `test:all` to `npm run test:discover`, and documented `npm run test:discover` in local gate docs.
   - 2026-12-25: documented automated conflict-triage job, hot-file/wave labels, `.gitattributes` union-merge scope, `package-lock.json` regeneration, and clean branch recreation for historical secret-scan findings.
   - 2026-12-24: standardized CI and local runtime docs on Node 24 LTS (>=24.15.0 via .nvmrc and ./.github/actions/setup-node-npm) and documented local actionlint/zizmor checks.
@@ -127,6 +128,7 @@ and run separately. `npm run gates` remains the local check set (running `npm ru
 Run from the repo root on Node 24 LTS (`>=24.15.0`; run `nvm use` to read `.nvmrc`) before opening a PR:
 
 ```bash
+npm run gates:fast
 npm run test:discover
 npm run gates
 npm run ui:tokens
@@ -135,7 +137,10 @@ npm --prefix functions ci
 npm --prefix functions run build
 ```
 
-`npm run lint` is `eslint --max-warnings=1879 src/ server.ts bin/ scripts/learning/ scripts/qa/ scripts/data/ functions/src/ firestore.rules && npm run typecheck`, matching the CI `lint-typecheck-build` job (via `./.github/actions/run-gates`).
+- `npm run gates:fast` runs all 15 non-secret fast blocking CI gates in sequence (`lint`, `ui:tokens`, `qa:conflict-markers`, `qa:test-scripts`, `qa:reachability`, `security:env-names`, `compliance:check`, `docs:links`, `citations:gate`, `docs:specs`, `docs:mermaid`, `governance:gate -- --dir .`, `jargon:gate -- --dir .`, `qa:ci-parity`, and `npm --prefix functions run build`). Both `npm run gates` and `.githooks/pre-push` delegate to `npm run gates:fast`.
+- `.githooks/pre-push` runs fail-closed `bash scripts/quality/security-gate.sh --full` followed by `npm run gates:fast` (covering all 16 fast blocking CI gates while keeping slow `npm run build`, `npm run qa:lazy-chunks`, and `npm run test:discover` out of local pushes).
+- `npm run qa:ci-parity` enforces parity across `.github/workflows/ci.yml`, `package.json` `gates`, `.githooks/pre-push`, and `AGENTS.md`, failing closed if a fast blocking CI gate is omitted or if `.githooks/pre-push` hardcodes `npx eslint`.
+- `npm run lint` is `eslint --max-warnings=1879 src/ server.ts bin/ scripts/learning/ scripts/qa/ scripts/data/ functions/src/ firestore.rules && npm run typecheck`, matching the CI `lint-typecheck-build` job (via `./.github/actions/run-gates`).
 
 When editing files under `.github/workflows/` or `.github/actions/`, also run the workflow linters locally (mirroring `jobs.security-compliance` in `.github/workflows/ci.yml`):
 
