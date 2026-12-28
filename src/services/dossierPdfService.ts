@@ -37,6 +37,11 @@
  *   - @/utils/feasibilityDossierBuilder (buildBaseFeasibilityDossierPayload)
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Switched map frame parcelBorderColor and compassColor to
+ *     contrast-clamped palette.primaryDark, fixed zero monthly rates to render
+ *     "R 0 / month" via finite-number checks, removed internal ADR-0025 jargon
+ *     from Opportunity Scoring heading, and wired options.notes rendering and
+ *     forwarding.
  *   - 2026-12-27: Migrated buildDossierPdfFromPayload and buildStatutorySummaryPdf
  *     to the declarative block-flow PdfDocumentEngine with auto-pagination,
  *     consolidated WinAnsi sanitization, WCAG 2.1 banner contrast tokens,
@@ -316,11 +321,11 @@ export async function buildDossierPdfFromPayload(
     backgroundColor: palette.mapBg,
     borderColor: palette.dividerColor,
     parcelFillColor: palette.parcelFill,
-    parcelBorderColor: palette.primaryColor,
+    parcelBorderColor: palette.primaryDark,
     titleColor: palette.textMuted,
     primaryLabelColor: palette.primaryDark,
     secondaryLabelColor: palette.textMuted,
-    compassColor: palette.primaryColor,
+    compassColor: palette.primaryDark,
     bottomGap: 12,
   });
 
@@ -375,18 +380,20 @@ export async function buildDossierPdfFromPayload(
 
   const promMonthly = payload.municipalRates.promulgatedModel.monthlyRatesZar;
   const interimMonthly = payload.municipalRates.interimUniformModel.monthlyRatesZar;
+  const hasPromMonthly = typeof promMonthly === 'number' && Number.isFinite(promMonthly);
+  const hasInterimMonthly = typeof interimMonthly === 'number' && Number.isFinite(interimMonthly);
 
   engine.drawDualRateCards({
     left: {
       heading: 'MODEL A: PROMULGATED SLIDING TARIFF',
-      figure: promMonthly ? `R ${Math.round(promMonthly).toLocaleString()} / month` : 'N/A',
+      figure: hasPromMonthly ? `R ${Math.round(promMonthly).toLocaleString()} / month` : 'N/A',
       subtext: payload.municipalRates.promulgatedModel.rateFactor
         ? `Factor: ${payload.municipalRates.promulgatedModel.rateFactor} (coctFY2025)`
         : 'Unvalued parcel',
     },
     right: {
       heading: 'MODEL B: CITY AMENDED 2026/27 RATES',
-      figure: interimMonthly ? `R ${Math.round(interimMonthly).toLocaleString()} / month` : 'N/A',
+      figure: hasInterimMonthly ? `R ${Math.round(interimMonthly).toLocaleString()} / month` : 'N/A',
       subtext: payload.municipalRates.interimUniformModel.rateFactor
         ? `Factor: ${payload.municipalRates.interimUniformModel.rateFactor} (${(payload.municipalRates.interimUniformModel.rateFactor * 100).toFixed(2)}% Base; R620,000 rates-free residential)`
         : 'Unvalued parcel',
@@ -494,7 +501,7 @@ export async function buildDossierPdfFromPayload(
     const score = payload.opportunityScoring;
     if (score) {
       engine.drawSectionHeading({
-        text: 'DEVELOPMENT OPPORTUNITY SCORING (ADR-0025 MCDA WEIGHTING)',
+        text: 'DEVELOPMENT OPPORTUNITY SCORING (WEIGHTED MULTI-CRITERIA ANALYSIS)',
         color: palette.textDark,
         dividerColor: palette.dividerColor,
         size: 9.5,
@@ -543,6 +550,30 @@ export async function buildDossierPdfFromPayload(
       bodySize: 6.5,
       paddingX: 10,
       paddingY: 7,
+      bottomGap: 10,
+    });
+  }
+
+  const cleanNotes =
+    typeof options?.notes === 'string'
+      ? sanitizePdfText(options.notes, { preserveNewlines: true }).trim()
+      : '';
+  if (cleanNotes.length > 0) {
+    engine.drawSectionHeading({
+      text: 'ADVISORY NOTES',
+      color: palette.primaryDark,
+      dividerColor: palette.dividerColor,
+      size: 9.5,
+      keepWithNextHeight: 26,
+      bottomGap: 8,
+    });
+
+    engine.drawParagraphs({
+      text: cleanNotes,
+      color: palette.textDark,
+      size: 7.5,
+      lineHeight: 10.5,
+      indentX: 6,
       bottomGap: 10,
     });
   }
@@ -619,6 +650,7 @@ export async function buildDossierPdfDocument(
     zoningCode = 'SR1',
     extentM2 = 540,
     municipalValuationZar = 0,
+    notes,
     branding,
   } = options;
 
@@ -657,7 +689,17 @@ export async function buildDossierPdfDocument(
     payload = await buildLocalTier1FallbackPayload(options);
   }
 
-  return await buildDossierPdfFromPayload(payload, branding !== undefined ? { branding } : undefined);
+  const pdfOptions: DossierPdfOptions = {};
+  if (branding !== undefined) {
+    pdfOptions.branding = branding;
+  }
+  if (typeof notes === 'string' && notes.trim().length > 0) {
+    pdfOptions.notes = notes;
+  }
+  return await buildDossierPdfFromPayload(
+    payload,
+    Object.keys(pdfOptions).length > 0 ? pdfOptions : undefined
+  );
 }
 
 export interface StatutorySummaryPdfOptions {
