@@ -7326,6 +7326,30 @@ async function startServer() {
   // 4b. Commercial checkout session — creates payment session for Profile A or B.
   app.post('/api/commercial/checkout/snapshot', planningLimiter, async (req, res) => {
     try {
+      // Optional authenticated attribution: verify Firebase Bearer token up front
+      // (before user-controlled body validation) so signed-in purchases attach
+      // verified uid while keeping guests unblocked. Never trust client-supplied
+      // uid or priorPaidAmountZar from req.body.
+      let verifiedUid: string | undefined;
+      let verifiedEmail: string | undefined;
+      const authHeader = req.headers.authorization;
+      const adminAuth = getAdminAuth();
+      if (typeof authHeader === 'string' && authHeader.startsWith('Bearer ') && adminAuth) {
+        try {
+          const decoded = await adminAuth.verifyIdToken(authHeader.slice(7).trim());
+          if (decoded?.uid) {
+            verifiedUid = String(decoded.uid);
+          }
+          if (decoded?.email) {
+            verifiedEmail = String(decoded.email);
+          }
+        } catch {
+          // Guest-reachable endpoint: ignore invalid/expired bearer tokens.
+          verifiedUid = undefined;
+          verifiedEmail = undefined;
+        }
+      }
+
       const { profile, erfNumber, suburb, buyerEmail, returnUrl, cancelUrl, sg26 } = req.body || {};
       if (!profile || !erfNumber || !suburb || !buyerEmail || !returnUrl || !cancelUrl) {
         return res.status(400).json({
@@ -7353,29 +7377,6 @@ async function startServer() {
       const gateway = getPaymentGateway();
       if (!gateway) {
         return res.status(503).json({ error: 'Payment gateway not configured', code: 'PSP_NOT_CONFIGURED' });
-      }
-
-      // Optional authenticated attribution: verify Firebase Bearer token when
-      // present so signed-in purchases attach verified uid while keeping guests unblocked.
-      // Never trust client-supplied uid or priorPaidAmountZar from req.body.
-      let verifiedUid: string | undefined;
-      let verifiedEmail: string | undefined;
-      const authHeader = req.headers.authorization;
-      const adminAuth = getAdminAuth();
-      if (typeof authHeader === 'string' && authHeader.startsWith('Bearer ') && adminAuth) {
-        try {
-          const decoded = await adminAuth.verifyIdToken(authHeader.slice(7).trim());
-          if (decoded?.uid) {
-            verifiedUid = String(decoded.uid);
-          }
-          if (decoded?.email) {
-            verifiedEmail = String(decoded.email);
-          }
-        } catch {
-          // Guest-reachable endpoint: ignore invalid/expired bearer tokens.
-          verifiedUid = undefined;
-          verifiedEmail = undefined;
-        }
       }
 
       const resolvedProfile: DossierProfile =
