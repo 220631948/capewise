@@ -1,0 +1,38 @@
+# ============================================================
+# FILE: .github/codeql/codeql-config.yml
+# PURPOSE:
+#   Restrict GitHub CodeQL analysis to explicit production source
+#   paths so generated reports, QA harnesses, fixtures, and local
+#   scripts do not generate Code Scanning alert noise.
+#
+# RESPONSIBILITIES:
+#   - Define the authoritative `paths` allowlist of production
+#     code roots scanned by `.github/workflows/codeql.yml`
+#
+# ARCHITECTURE ROLE:
+#   Referenced via `config-file: ./.github/codeql/codeql-config.yml`
+#   in `.github/workflows/codeql.yml` (`github/codeql-action/init`).
+#
+# KEY ELEMENTS:
+#   - `paths`: explicit allowlist (`src/**`, `server.ts`,
+#     `functions/src/**`, `public/**`, `index.html`)
+#
+# CHANGE NOTES:
+#   - 2026-12-28: initial production `paths` allowlist to exclude
+#     non-production directories (`artifacts/`, `docs/`,
+#     `e2e-verification/`, `scripts/`, and future QA/scratch dirs)
+#     from CodeQL scanning.
+#
+# AI AGENT NOTES:
+#   - When adding a new production package or runtime source root,
+#     add it to `paths` below so CodeQL covers it automatically.
+# ============================================================
+
+name: "CapeWise Production CodeQL Config"
+
+paths:
+  - src/**
+  - server.ts
+  - functions/src/**
+  - public/**
+  - index.html

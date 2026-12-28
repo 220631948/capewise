@@ -8,7 +8,10 @@
 #   enforced natively.
 #
 # RESPONSIBILITIES:
-#   - Static vulnerability analysis of first-party code
+#   - Static vulnerability analysis of first-party production code
+#     scoped to the explicit `paths` allowlist in
+#     `.github/codeql/codeql-config.yml` (`src/**`, `server.ts`,
+#     `functions/src/**`, `public/**`, `index.html`)
 #   - Upload SARIF findings to GitHub Code Scanning
 #   - Fail closed if analysis produces no non-empty SARIF output
 #
@@ -16,11 +19,12 @@
 #   Complements ci.yml gitleaks (secrets) and GitGuardian.
 #
 # KEY ELEMENTS:
-#   - jobs.analyze (codeql-action init/analyze — no build step — plus
-#     non-empty SARIF verification)
+#   - jobs.analyze (codeql-action init with `.github/codeql/codeql-config.yml`
+#     / analyze — no build step — plus non-empty SARIF verification)
 #
 # DEPENDENCIES:
 #   - github/codeql-action v4 bundle (init, analyze)
+#   - .github/codeql/codeql-config.yml (production `paths` allowlist)
 #
 # DATA FLOW:
 #   Input:
@@ -46,11 +50,20 @@
 #     `security-events: write` (with `contents: read`, `actions: read`,
 #     `pull-requests: read`) to `jobs.analyze` for zizmor compliance.
 #   - 2026-12-25: retired legacy main branch from push/pull_request triggers.
+#   - 2026-12-28: scoped analysis to production roots via
+#     `config-file: ./.github/codeql/codeql-config.yml` (`src/**`, `server.ts`,
+#     `functions/src/**`, `public/**`, `index.html`) so non-production
+#     directories (`artifacts/`, `docs/`, `e2e-verification/`, `scripts/`)
+#     do not emit Code Scanning noise.
 #
 # AI AGENT NOTES:
 #   - Repository Code Security settings must keep Default Setup disabled
 #     (so it does not conflict with Advanced Setup uploads), and branch
 #     ruleset 22940676 enforcement is a repository settings change.
+#   - CodeQL uses an explicit production `paths` allowlist in
+#     `.github/codeql/codeql-config.yml`; contributors MUST update
+#     `codeql-config.yml` when adding a new production directory or
+#     runtime source root so it receives automated CodeQL coverage.
 # ============================================================
 
 name: "CodeQL Security Analysis"
@@ -93,6 +106,7 @@ jobs:
         with:
           languages: 'javascript-typescript'
           queries: security-extended,security-and-quality
+          config-file: ./.github/codeql/codeql-config.yml
 
       - name: Perform CodeQL Analysis
         uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4
