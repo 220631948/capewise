@@ -8,23 +8,34 @@
  * RESPONSIBILITIES:
  *   - Assert single-ring polygons, holes and multi-part suburbs
  *   - Assert malformed rings are dropped instead of rendering garbage
+ *   - Assert buildUrl requests OFC_SBRB_NAME,SL_OFC_SBRB_KEY
+ *   - Assert toFeatureCollection populates numeric suburbKey and guards missing keys
+ *   - Assert fetchAllFeatures fetches offset 0 once and falls back cleanly on host failure
  *
  * ARCHITECTURE ROLE:
  *   The generator writes a committed artifact that every map render
- *   depends on, so its geometry conversion needs a guard rail.
+ *   depends on, so its geometry conversion and fetch/key pipeline need guard rails.
  *
  * DEPENDENCIES:
  *   - node:test, node:assert/strict
- *   - ./generate-suburb-choropleth.mjs (ringsToGeometry)
+ *   - ./generate-suburb-choropleth.mjs (ringsToGeometry, buildUrl, fetchAllFeatures, toFeatureCollection)
  *
  * CHANGE NOTES:
  *   - 2026-11-11: Initial creation.
+ *   - 2026-12-28: Added unit coverage for SL_OFC_SBRB_KEY outFields, suburbKey
+ *     extraction/guard, and single offset-0 fetching in fetchAllFeatures.
  * ============================================================
  */
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { ringsToGeometry } from './generate-suburb-choropleth.mjs';
+import {
+  buildUrl,
+  DEFAULT_OUT_FIELDS,
+  fetchAllFeatures,
+  ringsToGeometry,
+  toFeatureCollection,
+} from './generate-suburb-choropleth.mjs';
 
 // Clockwise square 0..10 (shoelace negative -> exterior ring).
 const OUTER = [
@@ -130,4 +141,121 @@ test('rings lacking a consistent orientation fall back to separate parts', () =>
   const geometry = ringsToGeometry([first, second]);
   assert.equal(geometry.type, 'MultiPolygon');
   assert.equal(geometry.coordinates.length, 2);
+});
+
+test('buildUrl requests OFC_SBRB_NAME,SL_OFC_SBRB_KEY with deterministic pagination params', () => {
+  const url = new URL(buildUrl('https://citymaps.capetown.gov.za', 200));
+  assert.equal(url.searchParams.get('outFields'), DEFAULT_OUT_FIELDS);
+  assert.equal(url.searchParams.get('outFields'), 'OFC_SBRB_NAME,SL_OFC_SBRB_KEY');
+  assert.equal(url.searchParams.get('orderByFields'), 'OBJECTID');
+  assert.equal(url.searchParams.get('resultOffset'), '200');
+  assert.equal(url.searchParams.get('resultRecordCount'), '200');
+  assert.equal(url.searchParams.get('outSR'), '4326');
+});
+
+test('toFeatureCollection extracts numeric SL_OFC_SBRB_KEY and rejects features missing suburbKey', () => {
+  const validCollection = toFeatureCollection(
+    [
+      {
+        attributes: { OFC_SBRB_NAME: 'Parow', SL_OFC_SBRB_KEY: 101 },
+        geometry: { rings: [OUTER] },
+      },
+      {
+        attributes: { OFC_SBRB_NAME: 'Parow Industria', SL_OFC_SBRB_KEY: 102 },
+        geometry: { rings: [OUTER] },
+      },
+    ],
+    { minFeatures: 2 },
+  );
+
+  assert.equal(validCollection.features.length, 2);
+  assert.equal(validCollection.features[0].properties.suburb, 'PAROW');
+  assert.equal(validCollection.features[0].properties.suburbKey, 101);
+  assert.equal(validCollection.features[1].properties.suburb, 'PAROW INDUSTRIA');
+  assert.equal(validCollection.features[1].properties.suburbKey, 102);
+
+  assert.throws(
+    () =>
+      toFeatureCollection(
+        [
+          {
+            attributes: { OFC_SBRB_NAME: 'Parow', SL_OFC_SBRB_KEY: null },
+            geometry: { rings: [OUTER] },
+          },
+        ],
+        { minFeatures: 1 },
+      ),
+    /missing a numeric suburbKey/,
+  );
+});
+
+test('fetchAllFeatures fetches offset 0 once per run and reuses the initial host-selection response', async () => {
+  const requestedOffsets = [];
+  const requestedHosts = [];
+  const fakeFetchJson = async (urlString) => {
+    const parsed = new URL(urlString);
+    const offset = Number(parsed.searchParams.get('resultOffset'));
+    requestedOffsets.push(offset);
+    requestedHosts.push(parsed.origin);
+
+    if (offset === 0) {
+      return {
+        features: [
+          { attributes: { OFC_SBRB_NAME: 'SEA POINT', SL_OFC_SBRB_KEY: 1 }, geometry: { rings: [OUTER] } },
+        ],
+        exceededTransferLimit: true,
+      };
+    }
+    if (offset === 1) {
+      return {
+        features: [
+          { attributes: { OFC_SBRB_NAME: 'GREEN POINT', SL_OFC_SBRB_KEY: 2 }, geometry: { rings: [OUTER] } },
+        ],
+        exceededTransferLimit: false,
+      };
+    }
+    throw new Error(`unexpected offset ${offset}`);
+  };
+
+  const features = await fetchAllFeatures({
+    fetchJsonImpl: fakeFetchJson,
+    hosts: ['https://primary.example', 'https://fallback.example'],
+    useCache: false,
+    pageAttempts: 1,
+    sleepImpl: async () => {},
+  });
+
+  assert.equal(features.length, 2);
+  assert.deepEqual(requestedOffsets, [0, 1], 'offset 0 must be fetched only once');
+  assert.deepEqual(requestedHosts, ['https://primary.example', 'https://primary.example']);
+});
+
+test('fetchAllFeatures falls back cleanly to secondary host without re-fetching offset 0', async () => {
+  const calls = [];
+  const fakeFetchJson = async (urlString) => {
+    const parsed = new URL(urlString);
+    const offset = Number(parsed.searchParams.get('resultOffset'));
+    calls.push(`${parsed.origin}@${offset}`);
+
+    if (parsed.origin === 'https://primary.example') {
+      throw new Error('upstream HTTP 503');
+    }
+    return {
+      features: [
+        { attributes: { OFC_SBRB_NAME: 'ATHLONE', SL_OFC_SBRB_KEY: 5 }, geometry: { rings: [OUTER] } },
+      ],
+      exceededTransferLimit: false,
+    };
+  };
+
+  const features = await fetchAllFeatures({
+    fetchJsonImpl: fakeFetchJson,
+    hosts: ['https://primary.example', 'https://fallback.example'],
+    useCache: false,
+    pageAttempts: 1,
+    sleepImpl: async () => {},
+  });
+
+  assert.equal(features.length, 1);
+  assert.deepEqual(calls, ['https://primary.example@0', 'https://fallback.example@0']);
 });

@@ -32,6 +32,9 @@
  * CHANGE NOTES:
  *   - 2026-11-11: Initial creation, then switched from f=geojson to f=json
  *     because the QA host rejects unpaginated geojson exports.
+ *   - 2026-12-28: Request SL_OFC_SBRB_KEY in buildUrl (with OBJECTID schema
+ *     fallback on ArcGIS 400), reuse page 0 from host selection, and guard
+ *     toFeatureCollection against missing numeric suburbKey values.
  *
  * AI AGENT NOTES:
  *   - Run with: npm run data:suburbs
@@ -45,6 +48,7 @@
  */
 
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import https from 'node:https';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -62,15 +66,17 @@ const HOSTS = [
   'https://citymaps.capetown.gov.za',
   'https://esapqa.capetown.gov.za',
 ];
+export const DEFAULT_OUT_FIELDS = 'OFC_SBRB_NAME,SL_OFC_SBRB_KEY';
+const FALLBACK_OUT_FIELDS = 'OFC_SBRB_NAME,OBJECTID';
 const PAGE_SIZE = 200;
 const EXPECTED_MIN_FEATURES = 700;
 const REQUEST_TIMEOUT_MS = 120_000;
 const PAGE_ATTEMPTS = 40;
 
-function buildUrl(host, offset) {
+export function buildUrl(host, offset, outFields = DEFAULT_OUT_FIELDS) {
   const params = new URLSearchParams({
     where: '1=1',
-    outFields: 'OFC_SBRB_NAME',
+    outFields,
     returnGeometry: 'true',
     outSR: '4326',
     f: 'json',
@@ -86,19 +92,35 @@ function buildUrl(host, offset) {
 }
 
 async function fetchJson(url) {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
-  try {
-    const response = await fetch(url, { signal: controller.signal });
-    if (!response.ok) throw new Error(`upstream HTTP ${response.status}`);
-    const payload = await response.json();
-    if (payload?.error) {
-      throw new Error(`upstream error ${payload.error.code}: ${payload.error.message}`);
-    }
-    return payload;
-  } finally {
-    clearTimeout(timer);
-  }
+  return new Promise((resolvePromise, reject) => {
+    const req = https.get(url, { timeout: REQUEST_TIMEOUT_MS }, (res) => {
+      const status = res.statusCode ?? 0;
+      if (status < 200 || status >= 300) {
+        res.resume();
+        reject(new Error(`upstream HTTP ${status}`));
+        return;
+      }
+      const chunks = [];
+      res.on('data', (chunk) => chunks.push(chunk));
+      res.on('end', () => {
+        try {
+          const payload = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+          if (payload?.error) {
+            reject(new Error(`upstream error ${payload.error.code}: ${payload.error.message}`));
+            return;
+          }
+          resolvePromise(payload);
+        } catch (error) {
+          reject(error);
+        }
+      });
+      res.on('error', reject);
+    });
+    req.on('timeout', () => {
+      req.destroy(new Error(`upstream request timed out after ${REQUEST_TIMEOUT_MS}ms`));
+    });
+    req.on('error', reject);
+  });
 }
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -118,56 +140,126 @@ async function writeCachedPage(offset, payload) {
   await writeFile(pageCachePath(offset), JSON.stringify(payload));
 }
 
-const activeHost = HOSTS[0];
-let featuresCollected = 0;
+function isUnsupportedFieldError(error) {
+  return error instanceof Error && /upstream error 400\b/.test(error.message);
+}
 
 /** Both City GIS hosts return transient 400/503s under load; retry with backoff.
  *  Pick one host for the entire run so pages are never mixed across two
  *  potentially-divergent snapshots. If the primary host can't serve the first
  *  page, fall back to host B for the whole run. Don't switch mid-collection. */
-async function fetchPage(host, offset) {
-  const cached = await readCachedPage(offset);
-  if (cached) {
-    console.log(`    @${offset} cached`);
-    return cached;
+async function fetchPage(
+  host,
+  offset,
+  {
+    outFields = DEFAULT_OUT_FIELDS,
+    fetchJsonImpl = fetchJson,
+    useCache = true,
+    pageAttempts = PAGE_ATTEMPTS,
+    sleepImpl = sleep,
+  } = {}
+) {
+  if (useCache) {
+    const cached = await readCachedPage(offset);
+    if (cached) {
+      console.log(`    @${offset} cached`);
+      return cached;
+    }
   }
   let lastError;
-  for (let attempt = 0; attempt < PAGE_ATTEMPTS; attempt++) {
+  for (let attempt = 0; attempt < pageAttempts; attempt++) {
     try {
-      const payload = await fetchJson(buildUrl(host, offset));
-      await writeCachedPage(offset, payload);
+      const payload = await fetchJsonImpl(buildUrl(host, offset, outFields));
+      if (useCache) {
+        await writeCachedPage(offset, payload);
+      }
       return payload;
     } catch (error) {
       lastError = error;
       console.warn(`    @${offset} attempt ${attempt + 1} on ${new URL(host).host}: ${error.message}`);
-      await sleep(Math.min(20_000, 1500 * 2 ** Math.min(attempt, 5)));
+      await sleepImpl(Math.min(20_000, 1500 * 2 ** Math.min(attempt, 5)));
     }
   }
   throw lastError;
 }
 
-async function fetchAllFeatures() {
-  // Pick one host for the entire run. If host A can't serve the first page,
-  // fall back to host B for the whole run. Don't switch mid-collection to
-  // avoid mixing snapshots from two hosts.
-  let runHost = activeHost;
+async function probeInitialPage(host, { fetchJsonImpl, useCache }) {
   try {
-    await fetchJson(buildUrl(runHost, 0));
-  } catch {
-    const fallback = HOSTS.find((h) => h !== runHost);
-    if (fallback) runHost = fallback;
+    const payload = await fetchJsonImpl(buildUrl(host, 0, DEFAULT_OUT_FIELDS));
+    if (useCache) await writeCachedPage(0, payload);
+    return { host, outFields: DEFAULT_OUT_FIELDS, page: payload };
+  } catch (error) {
+    if (isUnsupportedFieldError(error)) {
+      const payload = await fetchJsonImpl(buildUrl(host, 0, FALLBACK_OUT_FIELDS));
+      if (useCache) await writeCachedPage(0, payload);
+      return { host, outFields: FALLBACK_OUT_FIELDS, page: payload };
+    }
+    throw error;
+  }
+}
+
+export async function fetchAllFeatures({
+  fetchJsonImpl = fetchJson,
+  hosts = HOSTS,
+  useCache = true,
+  pageAttempts = PAGE_ATTEMPTS,
+  sleepImpl = sleep,
+} = {}) {
+  // Pick one host for the entire run and reuse its offset-0 response instead of
+  // discarding a probe response and re-fetching offset 0.
+  let runHost = hosts[0];
+  let runOutFields = DEFAULT_OUT_FIELDS;
+  let initialPage = null;
+
+  if (useCache) {
+    initialPage = await readCachedPage(0);
+  }
+
+  if (!initialPage) {
+    let lastProbeError;
+    for (let attempt = 0; attempt < pageAttempts && !initialPage; attempt++) {
+      for (const candidateHost of hosts) {
+        try {
+          const result = await probeInitialPage(candidateHost, { fetchJsonImpl, useCache });
+          runHost = result.host;
+          runOutFields = result.outFields;
+          initialPage = result.page;
+          break;
+        } catch (error) {
+          lastProbeError = error;
+          console.warn(
+            `    @0 probe attempt ${attempt + 1} on ${new URL(candidateHost).host}: ${error.message}`
+          );
+        }
+      }
+      if (!initialPage && attempt + 1 < pageAttempts) {
+        await sleepImpl(Math.min(20_000, 1500 * 2 ** Math.min(attempt, 5)));
+      }
+    }
+    if (!initialPage) {
+      throw lastProbeError ?? new Error('unable to fetch initial suburb polygon page');
+    }
   }
 
   const features = [];
   let offset = 0;
   for (;;) {
-    const page = await fetchPage(runHost, offset);
+    const page =
+      offset === 0 && initialPage
+        ? initialPage
+        : await fetchPage(runHost, offset, {
+            outFields: runOutFields,
+            fetchJsonImpl,
+            useCache,
+            pageAttempts,
+            sleepImpl,
+          });
+    if (offset === 0) initialPage = null;
     const batch = page.features ?? [];
     if (!Array.isArray(page.features)) {
       throw new Error(`upstream page at offset ${offset} returned no features array`);
     }
     features.push(...batch);
-    featuresCollected += batch.length;
     const exceededTransferLimit = Boolean(page?.exceededTransferLimit);
     const exhausted = batch.length < PAGE_SIZE && !exceededTransferLimit;
     // An empty page at offset > 0 means the upstream has no more data; this is
@@ -264,11 +356,12 @@ function pointInRing(point, ring) {
   return inside;
 }
 
-function toFeatureCollection(rawFeatures) {
+export function toFeatureCollection(rawFeatures, { minFeatures = EXPECTED_MIN_FEATURES } = {}) {
   const featuresByName = new Map();
   for (const feature of rawFeatures) {
     const name = String(feature?.attributes?.OFC_SBRB_NAME ?? '').trim().toUpperCase();
-    const key = feature?.attributes?.SL_OFC_SBRB_KEY ?? null;
+    const rawKey = feature?.attributes?.SL_OFC_SBRB_KEY ?? feature?.attributes?.OBJECTID ?? null;
+    const key = typeof rawKey === 'number' && Number.isFinite(rawKey) ? rawKey : null;
     const geometry = ringsToGeometry(feature?.geometry?.rings);
     if (!name || !geometry) continue;
     const existing = featuresByName.get(name);
@@ -278,18 +371,26 @@ function toFeatureCollection(rawFeatures) {
       const merged = mergeGeometries(existing.geometry, geometry);
       existing.geometry = merged;
       existing.properties.suburbKey =
-        typeof key === 'number' ? key : existing.properties.suburbKey;
+        key !== null ? key : existing.properties.suburbKey;
     } else {
       featuresByName.set(name, {
         type: 'Feature',
-        properties: { suburb: name, suburbKey: typeof key === 'number' ? key : null },
+        properties: { suburb: name, suburbKey: key },
         geometry,
       });
     }
   }
   const features = Array.from(featuresByName.values());
-  if (features.length < EXPECTED_MIN_FEATURES) {
+  if (features.length < minFeatures) {
     throw new Error(`only ${features.length} usable polygons after filtering`);
+  }
+  const missingKeyFeatures = features.filter(
+    (f) => typeof f.properties.suburbKey !== 'number' || !Number.isFinite(f.properties.suburbKey)
+  );
+  if (missingKeyFeatures.length > 0) {
+    throw new Error(
+      `refusing to write suburb choropleth: ${missingKeyFeatures.length} of ${features.length} features are missing a numeric suburbKey`
+    );
   }
   return { type: 'FeatureCollection', features };
 }

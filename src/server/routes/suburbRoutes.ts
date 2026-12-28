@@ -38,6 +38,9 @@
  *     with async node:fs/promises loading, single-flight cold-start coalescing,
  *     process-lifetime caching in production (zero disk I/O after first load),
  *     optional async mtimeMs revalidation outside production, and warm/reset helpers.
+ *   - 2026-12-28: Exported collision-safe normalizeSuburbName (preserving EXT, EXTENSION,
+ *     INDUSTRIA, VILLAGE) and updated /api/suburbs/choropleth to join by suburbKey first
+ *     with collision-safe normalized name fallback.
  *
  * AI AGENT NOTES:
  *   - Public route (no requireAuth) matching the public dashboard page it serves.
@@ -72,16 +75,113 @@ function isChoroplethMetric(value: string): value is ChoroplethMetric {
 
 /**
  * CoCT spells suburb names inconsistently between the boundary layer and the
- * valuation roll (case, " / " separators, trailing extensions). Join on a
- * normalised name, never on raw equality, and report the unmatched count
- * instead of silently dropping polygons.
+ * valuation roll (case, " / " separators, hyphens). Normalize only case,
+ * punctuation, and whitespace — never strip EXT, EXTENSION, INDUSTRIA, or
+ * VILLAGE, which distinguish distinct Cape Town suburbs.
  */
-function normalizeSuburbName(name: string): string {
+export function normalizeSuburbName(name: string): string {
   return name
     .toUpperCase()
     .replace(/[^A-Z0-9]+/g, ' ')
-    .replace(/\b(EXT|EXTENSION|INDUSTRIA|VILLAGE)\b/g, '')
     .trim();
+}
+
+export interface ChoroplethArtifactFeature {
+  properties: Record<string, unknown>;
+  geometry: unknown;
+}
+
+export interface JoinedChoroplethResult {
+  features: Array<{
+    type: 'Feature';
+    properties: Record<string, unknown>;
+    geometry: unknown;
+  }>;
+  matched: number;
+  unmatched: number;
+}
+
+/**
+ * Joins static suburb boundary polygons with valuation roll rows.
+ * Matches by numeric suburbKey first, then falls back to collision-safe
+ * normalizeSuburbName lookup. Colliding keys/names are excluded from lookup
+ * rather than silently overwriting another suburb's valuation.
+ */
+export function joinChoroplethFeatures(
+  artifactFeatures: ChoroplethArtifactFeature[],
+  rows: SuburbListItem[],
+  metricParam: ChoroplethMetric,
+): JoinedChoroplethResult {
+  const bySuburbKey = new Map<number, SuburbListItem>();
+  const collidingSuburbKeys = new Set<number>();
+  const byNormalizedName = new Map<string, SuburbListItem>();
+  const collidingNormalizedNames = new Set<string>();
+
+  for (const row of rows) {
+    if (typeof row.suburbKey === 'number' && Number.isFinite(row.suburbKey)) {
+      if (collidingSuburbKeys.has(row.suburbKey) || bySuburbKey.has(row.suburbKey)) {
+        bySuburbKey.delete(row.suburbKey);
+        collidingSuburbKeys.add(row.suburbKey);
+      } else {
+        bySuburbKey.set(row.suburbKey, row);
+      }
+    }
+
+    const normalized = normalizeSuburbName(row.suburb);
+    if (!normalized) continue;
+    if (collidingNormalizedNames.has(normalized) || byNormalizedName.has(normalized)) {
+      byNormalizedName.delete(normalized);
+      collidingNormalizedNames.add(normalized);
+    } else {
+      byNormalizedName.set(normalized, row);
+    }
+  }
+
+  let matched = 0;
+  let unmatched = 0;
+  const features = artifactFeatures.map((feature) => {
+    const rawName = typeof feature.properties?.suburb === 'string' ? feature.properties.suburb : '';
+    const featureKey =
+      typeof feature.properties?.suburbKey === 'number' && Number.isFinite(feature.properties.suburbKey)
+        ? feature.properties.suburbKey
+        : null;
+
+    let row = featureKey !== null ? bySuburbKey.get(featureKey) : undefined;
+    if (!row && rawName) {
+      const normalized = normalizeSuburbName(rawName);
+      if (normalized) {
+        row = byNormalizedName.get(normalized);
+      }
+    }
+
+    if (!row) {
+      unmatched += 1;
+      // Keep unvalued polygons, null-valued and with their original label, so the boundary still draws.
+      return {
+        type: 'Feature' as const,
+        properties: { suburb: rawName, metric: metricParam, value: null, provenanceBadge: null },
+        geometry: feature.geometry,
+      };
+    }
+
+    matched += 1;
+    return {
+      type: 'Feature' as const,
+      properties: {
+        suburb: row.suburb,
+        metric: metricParam,
+        value: row[metricParam],
+        medianValueZar: row.medianValueZar,
+        zarPerSqm: row.zarPerSqm,
+        propertyCount: row.propertyCount,
+        valueChangePct: row.valueChangePct,
+        provenanceBadge: row.provenanceBadge,
+      },
+      geometry: feature.geometry,
+    };
+  });
+
+  return { features, matched, unmatched };
 }
 
 interface CachedChoropleth {
@@ -290,39 +390,11 @@ export function registerSuburbRoutes(app: Express): void {
       return;
     }
 
-    const byNormalizedName = new Map<string, SuburbListItem>();
-    for (const row of rows) byNormalizedName.set(normalizeSuburbName(row.suburb), row);
-
-    let matched = 0;
-    let unmatched = 0;
-    const features = artifact.artifact.features.flatMap((feature) => {
-      const rawName = typeof feature.properties?.suburb === 'string' ? feature.properties.suburb : '';
-      const row = byNormalizedName.get(normalizeSuburbName(rawName));
-      if (!row) {
-        unmatched += 1;
-        // Keep unvalued polygons, null-valued, so the boundary still draws.
-        return [{
-          type: 'Feature' as const,
-          properties: { suburb: rawName, metric: metricParam, value: null, provenanceBadge: row?.provenanceBadge ?? null },
-          geometry: feature.geometry,
-        }];
-      }
-      matched += 1;
-      return [{
-        type: 'Feature' as const,
-        properties: {
-          suburb: row.suburb,
-          metric: metricParam,
-          value: row[metricParam],
-          medianValueZar: row.medianValueZar,
-          zarPerSqm: row.zarPerSqm,
-          propertyCount: row.propertyCount,
-          valueChangePct: row.valueChangePct,
-          provenanceBadge: row.provenanceBadge,
-        },
-        geometry: feature.geometry,
-      }];
-    });
+    const { features, matched, unmatched } = joinChoroplethFeatures(
+      artifact.artifact.features,
+      rows,
+      metricParam,
+    );
 
     res.json({
       type: 'FeatureCollection',

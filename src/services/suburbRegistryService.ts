@@ -39,6 +39,9 @@
  *   - 2026-12-24: Added explicit 5-field projection (`VALUATION_OUT_FIELDS`) and
  *     `returnGeometry=false` on VALUATION_QUERY_URL, plus a bounded singleton in-memory
  *     TTL cache with in-flight request deduplication and `resetSuburbListCache()` for tests.
+ *   - 2026-12-28: Added deterministic ArcGIS pagination (`orderByFields=FID`,
+ *     `resultOffset`, `resultRecordCount`), `exceededTransferLimit` continuation,
+ *     and explicit `payload.error` / empty-truncated-page failure guards.
  *
  * AI AGENT NOTES:
  *   - Uses the CoCT Open Data Portal FeatureServers directly.
@@ -48,17 +51,33 @@
  */
 
 import type { SuburbListItem } from '../types/suburb';
-import { enrichSuburbStats } from './suburbValuationService';
+import { enrichSuburbStats, type RawValuationSuburbRow } from './suburbValuationService';
 
 export const VALUATION_OUT_FIELDS =
   'OFFICIAL_SUBURB,GV2025_VAL,GV2022_VAL,MED_LAND_EXTENT_m2,NUM_RES_PROP';
 
-const VALUATION_QUERY_URL =
+export const VALUATION_ORDER_BY_FIELDS = 'FID';
+export const VALUATION_PAGE_SIZE = 1000;
+
+const VALUATION_QUERY_BASE_URL =
   'https://services6.arcgis.com/nyYfO9SxHU2ChQd9/arcgis/rest/services' +
-  `/Valuations_Suburbs_for_2022_and_2025/FeatureServer/0/query?where=1%3D1&outFields=${VALUATION_OUT_FIELDS}&returnGeometry=false&f=json`;
+  '/Valuations_Suburbs_for_2022_and_2025/FeatureServer/0/query';
 
 const UPSTREAM_TIMEOUT_MS = 8000;
 const SUBURB_CACHE_TTL_MS = 15 * 60 * 1000;
+
+function buildValuationQueryUrl(offset: number, pageSize = VALUATION_PAGE_SIZE): string {
+  const params = new URLSearchParams({
+    where: '1=1',
+    outFields: VALUATION_OUT_FIELDS,
+    returnGeometry: 'false',
+    orderByFields: VALUATION_ORDER_BY_FIELDS,
+    resultOffset: String(offset),
+    resultRecordCount: String(pageSize),
+    f: 'json',
+  });
+  return `${VALUATION_QUERY_BASE_URL}?${params.toString()}`;
+}
 
 interface SuburbCacheEntry {
   data: SuburbListItem[];
@@ -79,15 +98,49 @@ export function resetSuburbListCache(): void {
   inFlightSuburbRequest = null;
 }
 
-async function fetchValuationSuburbs(): Promise<any[]> {
-  const response = await fetch(VALUATION_QUERY_URL, {
-    signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
-  });
-  if (!response.ok) {
-    throw new Error(`CoCT valuation roll request failed: HTTP ${response.status}`);
+async function fetchValuationSuburbs(): Promise<RawValuationSuburbRow[]> {
+  const allAttributes: RawValuationSuburbRow[] = [];
+  let offset = 0;
+
+  for (;;) {
+    const response = await fetch(buildValuationQueryUrl(offset), {
+      signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
+    });
+    if (!response.ok) {
+      throw new Error(`CoCT valuation roll request failed: HTTP ${response.status}`);
+    }
+    const payload = await response.json();
+    if (payload?.error) {
+      const code = payload.error.code ?? 'unknown';
+      const message = payload.error.message ?? 'Upstream ArcGIS error';
+      throw new Error(`CoCT valuation roll error ${code}: ${message}`);
+    }
+
+    const batch = Array.isArray(payload?.features) ? payload.features : [];
+    const exceededTransferLimit = Boolean(payload?.exceededTransferLimit);
+
+    if (batch.length === 0) {
+      if (exceededTransferLimit) {
+        throw new Error(
+          `CoCT valuation roll returned an empty page at offset ${offset} with exceededTransferLimit=true`
+        );
+      }
+      break;
+    }
+
+    for (const feature of batch) {
+      if (feature?.attributes) {
+        allAttributes.push(feature.attributes);
+      }
+    }
+
+    if (!exceededTransferLimit) {
+      break;
+    }
+    offset += batch.length;
   }
-  const data = await response.json();
-  return data.features?.map((f: any) => f.attributes) ?? [];
+
+  return allAttributes;
 }
 
 /**

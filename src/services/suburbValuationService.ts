@@ -28,6 +28,7 @@
  *
  * CHANGE NOTES:
  *   - 2026-11-10: Initial creation per design doc docs/designs/suburb-comparison-dashboard.md
+ *   - 2026-12-28: Map numeric SL_OFC_SBRB_KEY into SuburbListItem.suburbKey when supplied.
  *
  * AI AGENT NOTES:
  *   - Guard against zero/null extentM2 to avoid division by zero.
@@ -38,8 +39,22 @@
 
 import { SuburbListItem } from '../types/suburb';
 
-export function enrichSuburbStats(suburbs: any[]): SuburbListItem[] {
+export interface RawValuationSuburbRow {
+  OFFICIAL_SUBURB?: string | null;
+  SL_OFC_SBRB_KEY?: number | null;
+  GV2025_VAL?: number | null;
+  GV2022_VAL?: number | null;
+  MED_LAND_EXTENT_m2?: number | null;
+  MED_TOT_BLD_AREA_m2?: number | null;
+  NUM_RES_PROP?: number | null;
+  [key: string]: unknown;
+}
+
+export function enrichSuburbStats(suburbs: RawValuationSuburbRow[]): SuburbListItem[] {
   return suburbs.map((s) => {
+    const rawSuburbKey = s.SL_OFC_SBRB_KEY;
+    const suburbKey =
+      typeof rawSuburbKey === 'number' && Number.isFinite(rawSuburbKey) ? rawSuburbKey : null;
     const medianValueZar = s.GV2025_VAL ?? null;
     // ZAR/m² = GV2025 median valuation divided by the median land extent.
     // The roll also carries MED_TOT_BLD_AREA_m2 (median building floor area); building area
@@ -56,6 +71,7 @@ export function enrichSuburbStats(suburbs: any[]): SuburbListItem[] {
 
     return {
       suburb: s.OFFICIAL_SUBURB ?? '',
+      suburbKey,
       medianValueZar,
       zarPerSqm,
       propertyCount,

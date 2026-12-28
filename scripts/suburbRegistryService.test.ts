@@ -30,7 +30,9 @@ import assert from 'node:assert/strict';
 import {
   getSuburbList,
   resetSuburbListCache,
+  VALUATION_ORDER_BY_FIELDS,
   VALUATION_OUT_FIELDS,
+  VALUATION_PAGE_SIZE,
 } from '../src/services/suburbRegistryService';
 
 const VALUATION_URL = /Valuations_Suburbs_for_2022_and_2025/;
@@ -238,5 +240,106 @@ describe('suburbRegistryService.getSuburbList', () => {
     const recovered = await getSuburbList();
     assert.strictEqual(fetchCalls, 2);
     assert.strictEqual(recovered.length, 3);
+  });
+
+  it('sends deterministic orderByFields, resultOffset, and resultRecordCount pagination params', async () => {
+    let capturedUrl = '';
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    globalThis.fetch = mock.fn(async (input: any) => {
+      capturedUrl = String(input?.url ?? input);
+      return { ok: true, status: 200, json: async () => REALISTIC_ROLL } as unknown as Response;
+    }) as unknown as typeof globalThis.fetch;
+
+    await getSuburbList();
+    const parsed = new URL(capturedUrl);
+    assert.strictEqual(parsed.searchParams.get('orderByFields'), VALUATION_ORDER_BY_FIELDS);
+    assert.strictEqual(parsed.searchParams.get('resultOffset'), '0');
+    assert.strictEqual(parsed.searchParams.get('resultRecordCount'), String(VALUATION_PAGE_SIZE));
+  });
+
+  it('paginates through all pages while exceededTransferLimit is true and stops when false', async () => {
+    const requestedOffsets: string[] = [];
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    globalThis.fetch = mock.fn(async (input: any) => {
+      const parsed = new URL(String(input?.url ?? input));
+      const offset = parsed.searchParams.get('resultOffset') ?? '';
+      requestedOffsets.push(offset);
+
+      if (offset === '0') {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            exceededTransferLimit: true,
+            features: [
+              rollFeature({
+                OFFICIAL_SUBURB: 'Parow',
+                SL_OFC_SBRB_KEY: 101,
+                GV2022_VAL: 1800000,
+                GV2025_VAL: 2000000,
+                MED_LAND_EXTENT_m2: 500,
+                NUM_RES_PROP: 900,
+              }),
+              rollFeature({
+                OFFICIAL_SUBURB: 'Parow Industria',
+                SL_OFC_SBRB_KEY: 102,
+                GV2022_VAL: 3000000,
+                GV2025_VAL: 3500000,
+                MED_LAND_EXTENT_m2: 1000,
+                NUM_RES_PROP: 120,
+              }),
+            ],
+          }),
+        } as unknown as Response;
+      }
+
+      if (offset === '2') {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            exceededTransferLimit: false,
+            features: [
+              rollFeature({
+                OFFICIAL_SUBURB: 'Montana Extension',
+                SL_OFC_SBRB_KEY: 205,
+                GV2022_VAL: 1200000,
+                GV2025_VAL: 1350000,
+                MED_LAND_EXTENT_m2: 450,
+                NUM_RES_PROP: 410,
+              }),
+            ],
+          }),
+        } as unknown as Response;
+      }
+
+      throw new Error(`unexpected resultOffset ${offset}`);
+    }) as unknown as typeof globalThis.fetch;
+
+    const result = await getSuburbList();
+    assert.deepStrictEqual(requestedOffsets, ['0', '2']);
+    assert.deepStrictEqual(
+      result.map((r) => [r.suburb, r.suburbKey]),
+      [
+        ['Parow', 101],
+        ['Parow Industria', 102],
+        ['Montana Extension', 205],
+      ],
+    );
+  });
+
+  it('throws on an ArcGIS payload.error even when HTTP status is 200', async () => {
+    stubFetchOk({
+      error: { code: 400, message: 'Invalid query parameters' },
+    });
+    await assert.rejects(() => getSuburbList(), /CoCT valuation roll error 400: Invalid query parameters/);
+  });
+
+  it('throws on an empty page when exceededTransferLimit is true', async () => {
+    stubFetchOk({
+      features: [],
+      exceededTransferLimit: true,
+    });
+    await assert.rejects(() => getSuburbList(), /empty page at offset 0 with exceededTransferLimit=true/);
   });
 });

@@ -22,6 +22,7 @@
  *
  * CHANGE NOTES:
  *   - 2026-11-10: Initial creation per design doc docs/designs/suburb-comparison-dashboard.md
+ *   - 2026-12-28: Added optional suburbKey to SuburbListItem for primary-key choropleth joins.
  *
  * AI AGENT NOTES:
  *   - Keep field names stable; downstream components depend on them.
@@ -40,6 +41,7 @@ export interface SuburbStats {
 
 export interface SuburbListItem {
   suburb: string;
+  suburbKey?: number | null;
   medianValueZar: number | null;
   zarPerSqm: number | null;
   propertyCount: number;
