@@ -268,6 +268,8 @@ export interface ProbeUpstreamHealthOptions {
   headers?: Record<string, string>;
   body?: string;
   okMessage?: string;
+  /** When true, probe all endpoints in parallel and report degraded if only a subset succeed. */
+  probeAll?: boolean;
 }
 
 /**
@@ -287,16 +289,13 @@ export async function probeUpstreamHealth(
     };
   }
 
-  const mirrorResults: Array<{
+  const probeOne = async (endpoint: string): Promise<{
     endpoint: string;
     ok: boolean;
     statusCode?: number;
     latencyMs?: number;
     error?: string;
-  }> = [];
-
-  for (let i = 0; i < endpoints.length; i++) {
-    const endpoint = endpoints[i];
+  }> => {
     const started = Date.now();
     try {
       const response = await fetchWithOsintTimeout(
@@ -314,43 +313,102 @@ export async function probeUpstreamHealth(
         }
       );
       const latencyMs = Math.max(0, Date.now() - started);
-
       if (response.ok) {
-        mirrorResults.push({
+        return {
           endpoint,
           ok: true,
           statusCode: response.status,
           latencyMs,
-        });
-        return {
-          status: i === 0 ? 'ready' : 'degraded',
-          latencyMs,
-          message:
-            i === 0
-              ? (options.okMessage ?? `${options.providerName} operational`)
-              : `${options.providerName} operational via fallback mirror (${endpoint})`,
-          lastChecked: checkedAt,
-          details: {
-            activeEndpoint: endpoint,
-            mirrorsChecked: mirrorResults.length,
-            mirrorResults,
-          },
         };
       }
-
-      mirrorResults.push({
+      return {
         endpoint,
         ok: false,
         statusCode: response.status,
         latencyMs,
         error: `HTTP ${response.status}`,
-      });
+      };
     } catch (err: unknown) {
-      mirrorResults.push({
+      return {
         endpoint,
         ok: false,
         error: err instanceof Error ? err.message : String(err),
-      });
+      };
+    }
+  };
+
+  if (options.probeAll) {
+    const mirrorResults = await Promise.all(endpoints.map((ep) => probeOne(ep)));
+    const healthy = mirrorResults.filter((m) => m.ok);
+    const totalCount = endpoints.length;
+
+    if (healthy.length === totalCount) {
+      return {
+        status: 'ready',
+        latencyMs: healthy[0]?.latencyMs,
+        message: options.okMessage ?? `All ${totalCount} ${options.providerName} mirrors operational`,
+        lastChecked: checkedAt,
+        details: {
+          activeEndpoint: healthy[0]?.endpoint,
+          mirrorsChecked: mirrorResults.length,
+          mirrorResults,
+        },
+      };
+    }
+
+    if (healthy.length > 0) {
+      return {
+        status: 'degraded',
+        latencyMs: healthy[0]?.latencyMs,
+        message: `${healthy.length}/${totalCount} ${options.providerName} mirrors operational`,
+        lastChecked: checkedAt,
+        details: {
+          activeEndpoint: healthy[0]?.endpoint,
+          mirrorsChecked: mirrorResults.length,
+          mirrorResults,
+        },
+      };
+    }
+
+    return {
+      status: 'offline',
+      message: `${options.providerName} unreachable across ${totalCount} endpoint(s): ${mirrorResults[0]?.error ?? 'network failure'}`,
+      lastChecked: checkedAt,
+      details: {
+        mirrorsChecked: mirrorResults.length,
+        mirrorResults,
+      },
+    };
+  }
+
+  const mirrorResults: Array<{
+    endpoint: string;
+    ok: boolean;
+    statusCode?: number;
+    latencyMs?: number;
+    error?: string;
+  }> = [];
+
+  for (let i = 0; i < endpoints.length; i++) {
+    const endpoint = endpoints[i];
+    const result = await probeOne(endpoint);
+    mirrorResults.push(result);
+
+    if (result.ok) {
+      return {
+        status: i === 0 ? 'ready' : 'degraded',
+        latencyMs: result.latencyMs,
+        message:
+          i === 0
+            ? (options.okMessage ?? `${options.providerName} operational`)
+            : `${options.providerName} operational via fallback mirror (${endpoint})`,
+        lastChecked: checkedAt,
+        details: {
+          activeEndpoint: endpoint,
+          mirrorsChecked: mirrorResults.length,
+          mirrorResults,
+        },
+      };
     }
   }
 

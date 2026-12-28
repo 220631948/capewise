@@ -37,7 +37,7 @@
  *   - Debounce nearby queries on pan to avoid request storms.
  * ============================================================
  */
-import React, { useEffect, useState, useMemo } from 'react';
+import React, { useEffect, useState, useMemo, useCallback } from 'react';
 import {
   AlertTriangle,
   Bus,
@@ -73,6 +73,12 @@ interface NearbyPlaceItem {
   userRatingCount?: number;
 }
 
+export type NearbyPlaceCategoryKey = GooglePlaceCategoryKey;
+
+export function classifyNearbyPlaceCategory(primaryType?: string | null): NearbyPlaceCategoryKey {
+  return classifyGooglePlaceCategory(primaryType);
+}
+
 interface GoogleNearbyPlacesProps {
   location: { lat: number; lng: number };
   radius?: number;
@@ -85,6 +91,10 @@ export const GoogleNearbyPlaces: React.FC<GoogleNearbyPlacesProps> = ({ location
   const [outageMessage, setOutageMessage] = useState<string | null>(null);
   const [reloadCount, setReloadCount] = useState(0);
   const [selectedCategory, setSelectedCategory] = useState<GooglePlaceCategoryKey | null>(null);
+
+  const handleRetry = useCallback(() => {
+    setReloadCount((prev) => prev + 1);
+  }, []);
 
   useEffect(() => {
     if (!location) return;
@@ -135,8 +145,8 @@ export const GoogleNearbyPlaces: React.FC<GoogleNearbyPlacesProps> = ({ location
         setPlaces(nextPlaces);
         setFeedStatus(nextPlaces.length > 0 ? parsed.status : 'empty');
       } catch (error) {
-        console.error('Nearby Places Error:', error);
         if (!active) return;
+        console.error('Nearby Places Error:', error);
         setFeedStatus('unavailable');
         setOutageMessage('Unable to reach the nearby places service right now.');
         setPlaces([]);
@@ -203,7 +213,7 @@ export const GoogleNearbyPlaces: React.FC<GoogleNearbyPlacesProps> = ({ location
         </div>
         <div>
           <h4 className="text-sm font-semibold text-fg-primary">
-            Nearby Places Service Unavailable
+            Nearby Places Unavailable
           </h4>
           <p className="text-xs text-surface-600 dark:text-surface-300 mt-1 max-w-[280px]">
             {outageMessage || 'Live nearby amenities could not be loaded right now.'}
@@ -211,7 +221,7 @@ export const GoogleNearbyPlaces: React.FC<GoogleNearbyPlacesProps> = ({ location
         </div>
         <button
           type="button"
-          onClick={() => setReloadCount((c) => c + 1)}
+          onClick={handleRetry}
           className="focus-ring inline-flex items-center gap-1.5 min-h-8 px-3 py-1.5 rounded-lg text-xs font-semibold bg-elevated text-fg-primary border border-border-default hover:border-primary-500 transition-colors"
         >
           <RefreshCw className="h-3.5 w-3.5" />

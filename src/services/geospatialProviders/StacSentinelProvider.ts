@@ -121,6 +121,7 @@ export interface PropertyEarthObservationSummary {
   };
   ndvi: number | null;
   ndviMeasured: boolean;
+  indexComputed?: boolean;
   ndviUnavailableReason?: string;
   reflectanceRed: number | null;
   reflectanceNir: number | null;
@@ -471,8 +472,7 @@ export class StacSentinelProvider implements GeospatialDataProvider {
     });
 
     // 2. Snap to 0.01° spatial grid bucket (~1.1 km) for DataGovernor coalescing
-    const samplerSuffix = options?.customReflectanceSampler ? '_sampled' : '';
-    const gridKey = `stac_sentinel_eo_${dataGovernor.roundCoordinateGrid(lon, lat, 0.01)}${samplerSuffix}`;
+    const gridKey = `stac_sentinel_eo_${dataGovernor.roundCoordinateGrid(lon, lat, 0.01)}`;
 
     const governed = await dataGovernor.executeGovernedQuery<PropertyEarthObservationSummary>(
       gridKey,
@@ -513,6 +513,7 @@ export class StacSentinelProvider implements GeospatialDataProvider {
             fallbackApplied: false,
             ndvi: null,
             ndviMeasured: false,
+            indexComputed: false,
             ndviUnavailableReason:
               `No Sentinel-2 scenes were returned within the last ${maxLookbackDays} days for this parcel.`,
             reflectanceRed: null,
@@ -607,6 +608,7 @@ export class StacSentinelProvider implements GeospatialDataProvider {
             originalScene: originalSceneInfo,
             ndvi,
             ndviMeasured: true,
+            indexComputed: true,
             reflectanceRed: redReflectance,
             reflectanceNir: nirReflectance,
             canopyHealthRating: canopy.rating,
@@ -636,6 +638,7 @@ export class StacSentinelProvider implements GeospatialDataProvider {
           originalScene: originalSceneInfo,
           ndvi: null,
           ndviMeasured: false,
+          indexComputed: false,
           ndviUnavailableReason:
             'Parcel NDVI requires B04/B08 pixel reflectance sampling; only verified scene metadata was retrieved.',
           reflectanceRed: null,
@@ -712,6 +715,7 @@ export class StacSentinelProvider implements GeospatialDataProvider {
     const fetchImpl = options?.fetchImpl ?? this.fetchImpl;
     const timeoutMs = options?.timeoutMs ?? 8000;
     let lastError: OsintUpstreamError | null = null;
+    const errors: string[] = [];
 
     for (const endpoint of endpoints) {
       try {
@@ -760,9 +764,16 @@ export class StacSentinelProvider implements GeospatialDataProvider {
       } catch (err: unknown) {
         if (err instanceof OsintUpstreamError) {
           lastError = err;
+          errors.push(
+            err.statusCode
+              ? `${endpoint}: HTTP ${err.statusCode}`
+              : `${endpoint}: ${err.message}`
+          );
         } else {
+          const detail = err instanceof Error ? err.message : String(err);
+          errors.push(`${endpoint}: ${detail}`);
           lastError = new OsintUpstreamError(
-            `STAC scene query failed at ${endpoint}: ${err instanceof Error ? err.message : String(err)}`,
+            `STAC scene query failed at ${endpoint}: ${detail}`,
             {
               code: 'OSINT_STAC_ERROR',
               providerId: this.id,
@@ -774,12 +785,15 @@ export class StacSentinelProvider implements GeospatialDataProvider {
       }
     }
 
-    throw (
-      lastError ??
-      new OsintUpstreamError('All STAC endpoints failed to respond', {
-        code: 'OSINT_STAC_UNAVAILABLE',
+    throw new OsintUpstreamError(
+      `STAC search failed across all endpoints (${errors.join('; ')})`,
+      {
+        code: lastError?.code ?? 'OSINT_STAC_UNAVAILABLE',
+        statusCode: lastError?.statusCode,
         providerId: this.id,
-      })
+        endpoint: lastError?.endpoint,
+        cause: lastError ?? undefined,
+      }
     );
   }
 

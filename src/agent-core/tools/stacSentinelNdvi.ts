@@ -114,7 +114,7 @@ interface StacFeaturePayload {
 }
 
 export function createStacSentinelNdviTool(
-  deps?: Pick<AgentEngineDeps, "fetch">,
+  deps?: Partial<Pick<AgentEngineDeps, "fetch" | "now">>,
   options?: CreateStacSentinelNdviToolOptions
 ): CapeWiseTool<StacSentinelNdviInput> {
   const defaultCollections =
@@ -125,6 +125,7 @@ export function createStacSentinelNdviTool(
   const endpoints = options?.endpoints?.length
     ? options.endpoints
     : DEFAULT_STAC_ENDPOINTS;
+  const nowFn: () => Date = deps?.now ?? (() => new Date());
 
   return {
     name: "stac_sentinel_ndvi",
@@ -176,7 +177,7 @@ export function createStacSentinelNdviTool(
           ? input.collections
           : defaultCollections;
 
-      const now = new Date();
+      const now = nowFn();
       const startDate = new Date(now.getTime() - days * 24 * 60 * 60 * 1000);
       const datetime = `${startDate.toISOString()}/${now.toISOString()}`;
 
@@ -196,6 +197,7 @@ export function createStacSentinelNdviTool(
       let resolvedEndpoint = endpoints[0];
       let succeeded = false;
       let lastError: OsintUpstreamError | null = null;
+      const errors: string[] = [];
 
       for (const endpoint of endpoints) {
         try {
@@ -226,12 +228,19 @@ export function createStacSentinelNdviTool(
         } catch (err: unknown) {
           if (err instanceof OsintUpstreamError) {
             lastError = err;
+            errors.push(
+              err.statusCode
+                ? `${endpoint}: HTTP ${err.statusCode}`
+                : `${endpoint}: ${err.message}`
+            );
             if (err.code === "OSINT_ABORTED") {
               throw err;
             }
           } else {
+            const detail = err instanceof Error ? err.message : String(err);
+            errors.push(`${endpoint}: ${detail}`);
             lastError = new OsintUpstreamError(
-              `STAC query failed at ${endpoint}: ${err instanceof Error ? err.message : String(err)}`,
+              `STAC query failed at ${endpoint}: ${detail}`,
               {
                 code: "OSINT_STAC_ERROR",
                 providerId: "stac_sentinel_ndvi",
@@ -244,16 +253,19 @@ export function createStacSentinelNdviTool(
       }
 
       if (!succeeded) {
-        throw (
-          lastError ??
-          new OsintUpstreamError("All configured STAC endpoints failed", {
-            code: "OSINT_STAC_UNAVAILABLE",
+        throw new OsintUpstreamError(
+          `STAC Sentinel-2 search failed across all endpoints (${errors.join("; ")})`,
+          {
+            code: lastError?.code ?? "OSINT_STAC_UNAVAILABLE",
+            statusCode: lastError?.statusCode,
             providerId: "stac_sentinel_ndvi",
-          })
+            endpoint: lastError?.endpoint,
+            cause: lastError ?? undefined,
+          }
         );
       }
 
-      const retrievedAt = new Date().toISOString();
+      const retrievedAt = now.toISOString();
       const sourceUrl = resolvedEndpoint.replace(/\/search$/, "");
 
       if (!scene) {

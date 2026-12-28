@@ -303,7 +303,7 @@ export class PropertySpatialContextService {
       if (eoData.ndvi > 0.5) {
         opportunities.push(`High vegetative canopy vigor (NDVI: ${eoData.ndvi.toFixed(2)}) supports microclimate cooling and urban biodiversity.`);
       }
-      if (eoData.urbanHeatResilienceIndex === 'VULNERABLE') {
+      if (eoData.urbanHeatResilienceIndex === 'VULNERABLE' && eoData.ndvi !== null) {
         riskFlags.push(`Urban Heat Vulnerability: Minimal vegetative canopy (NDVI: ${eoData.ndvi.toFixed(2)}) indicates heightened surface heat island exposure.`);
       }
       if (eoData.burnScarRiskTier === 'HIGH') {

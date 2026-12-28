@@ -95,6 +95,16 @@ export type GovernedTransitSummaryResponse = GovernedResponse<PropertyTransitSum
   reliability: OsintReliabilityEnvelope<PropertyTransitSummary>;
 };
 
+export function classifyTransitOsmTags(
+  tags?: Record<string, string | undefined>
+): 'bus_stop' | 'train_station' | 'taxi_rank' | null {
+  const kind = classifyOsmElement(tags).transitKind;
+  if (kind === 'bus_stop' || kind === 'train_station' || kind === 'taxi_rank') {
+    return kind;
+  }
+  return null;
+}
+
 export class OsmTransportProvider implements GeospatialDataProvider {
   public readonly id = 'osm-transport-provider';
   public readonly name = 'OpenStreetMap Transit & Walkability';
@@ -123,6 +133,7 @@ export class OsmTransportProvider implements GeospatialDataProvider {
       providerName: 'Overpass transit query service',
       timeoutMs: 5000,
       fetchImpl: this.fetchImpl,
+      probeAll: true,
       headers: {
         Accept: 'text/plain, application/json;q=0.9',
         'User-Agent': 'CapeWise-GIS/2.0',
@@ -306,6 +317,7 @@ export class OsmTransportProvider implements GeospatialDataProvider {
     `.trim();
 
     let lastError: OsintUpstreamError | null = null;
+    const errors: string[] = [];
 
     for (const mirror of this.OVERPASS_MIRRORS) {
       try {
@@ -337,6 +349,7 @@ export class OsmTransportProvider implements GeospatialDataProvider {
           }>;
         };
         if (!Array.isArray(data.elements)) {
+          errors.push(`${mirror}: malformed Overpass response`);
           lastError = new OsintUpstreamError('Overpass mirror returned malformed elements payload', {
             code: 'OSINT_MALFORMED_RESPONSE',
             providerId: this.id,
@@ -372,9 +385,16 @@ export class OsmTransportProvider implements GeospatialDataProvider {
       } catch (err: unknown) {
         if (err instanceof OsintUpstreamError) {
           lastError = err;
+          errors.push(
+            err.statusCode
+              ? `${mirror}: HTTP ${err.statusCode}`
+              : `${mirror}: ${err.message}`
+          );
         } else {
+          const detail = err instanceof Error ? err.message : String(err);
+          errors.push(`${mirror}: ${detail}`);
           lastError = new OsintUpstreamError(
-            `Overpass mirror ${mirror} failed: ${err instanceof Error ? err.message : String(err)}`,
+            `Overpass mirror ${mirror} failed: ${detail}`,
             {
               code: 'OSINT_OVERPASS_ERROR',
               providerId: this.id,
@@ -386,12 +406,15 @@ export class OsmTransportProvider implements GeospatialDataProvider {
       }
     }
 
-    throw (
-      lastError ??
-      new OsintUpstreamError('All Overpass mirrors are unreachable', {
-        code: 'OSINT_OVERPASS_UNAVAILABLE',
+    throw new OsintUpstreamError(
+      `Overpass transit query failed across all mirrors (${errors.join('; ')})`,
+      {
+        code: lastError?.code ?? 'OSINT_OVERPASS_UNAVAILABLE',
+        statusCode: lastError?.statusCode,
         providerId: this.id,
-      })
+        endpoint: lastError?.endpoint,
+        cause: lastError ?? undefined,
+      }
     );
   }
 }
