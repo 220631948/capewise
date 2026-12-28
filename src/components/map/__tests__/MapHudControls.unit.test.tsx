@@ -237,6 +237,18 @@ describe('MapHudControls pure helpers & semantic React HUD components', () => {
 
     const unsafe = parseAttributionHtml('<a href="javascript:alert(1)">BadLink</a>');
     assert.deepStrictEqual(unsafe, [{ type: 'text', text: 'BadLink' }]);
+
+    // Single-pass entity decoding must not double-unescape &amp;lt; into <
+    const doubleEncoded = parseAttributionHtml('A &amp;lt; B &amp; C');
+    assert.deepStrictEqual(doubleEncoded, [{ type: 'text', text: 'A &lt; B & C' }]);
+
+    // Nested/malformed tags must not leave raw HTML tags in output
+    const nestedTags = parseAttributionHtml('Before <scr<script>ipt>After <unclosed');
+    assert.strictEqual(nestedTags.length, 1);
+    assert.strictEqual(nestedTags[0].type, 'text');
+    assert.ok(!nestedTags[0].text.includes('<script'));
+    assert.ok(!nestedTags[0].text.includes('<'));
+    assert.ok(!nestedTags[0].text.includes('>'));
   });
 
   it('computeGeodesicScale matches Web Mercator metric scale across zoom and latitude', async () => {

@@ -36,6 +36,10 @@
  * CHANGE NOTES:
  *   - 2026-12-27: Initial creation replacing native MapLibre DOM chrome
  *     across 2D and 3D map viewports.
+ *   - 2026-12-28: Replaced multi-pass HTML entity decoding and regex tag
+ *     stripping with single-pass entity lookup and character-level scanning
+ *     to resolve CodeQL js/double-escaping and
+ *     js/incomplete-multi-character-sanitization alerts.
  *
  * AI AGENT NOTES:
  *   - Never use dangerouslySetInnerHTML for attribution rendering.
@@ -102,9 +106,33 @@ function resolveMapInstance(
   return candidate;
 }
 
+function extractPlainText(input: string, tagReplacement = ''): string {
+  let out = '';
+  let inTag = false;
+  for (let i = 0; i < input.length; i++) {
+    const ch = input[i];
+    if (ch === '<') {
+      inTag = true;
+      continue;
+    }
+    if (ch === '>') {
+      if (inTag) {
+        inTag = false;
+        if (tagReplacement) {
+          out += tagReplacement;
+        }
+      }
+      continue;
+    }
+    if (!inTag) {
+      out += ch;
+    }
+  }
+  return out;
+}
+
 function normalizeAttributionKey(raw: string): string {
-  return raw
-    .replace(/<[^>]+>/g, ' ')
+  return extractPlainText(raw, ' ')
     .replace(/\s+/g, ' ')
     .trim()
     .toLowerCase();
@@ -173,14 +201,20 @@ function isSafeHttpUrl(rawHref: string): boolean {
   }
 }
 
+const HTML_ENTITY_MAP: Record<string, string> = {
+  '&copy;': '©',
+  '&amp;': '&',
+  '&lt;': '<',
+  '&gt;': '>',
+  '&quot;': '"',
+  '&#39;': "'",
+};
+
 function decodeHtmlEntities(input: string): string {
-  return input
-    .replace(/&copy;/gi, '©')
-    .replace(/&amp;/gi, '&')
-    .replace(/&lt;/gi, '<')
-    .replace(/&gt;/gi, '>')
-    .replace(/&quot;/gi, '"')
-    .replace(/&#39;/gi, "'");
+  return input.replace(
+    /&(?:copy|amp|lt|gt|quot|#39);/gi,
+    (entity) => HTML_ENTITY_MAP[entity.toLowerCase()] ?? entity,
+  );
 }
 
 /**
@@ -196,7 +230,7 @@ export function parseAttributionHtml(raw: string): AttributionSegment[] {
   while ((match = anchorRegex.exec(raw)) !== null) {
     if (match.index > lastIndex) {
       const textBefore = decodeHtmlEntities(
-        raw.slice(lastIndex, match.index).replace(/<[^>]+>/g, ''),
+        extractPlainText(raw.slice(lastIndex, match.index)),
       );
       if (textBefore) {
         segments.push({ type: 'text', text: textBefore });
@@ -204,7 +238,7 @@ export function parseAttributionHtml(raw: string): AttributionSegment[] {
     }
 
     const href = (match[1] ?? match[2] ?? '').trim();
-    const label = decodeHtmlEntities(match[3].replace(/<[^>]+>/g, '')).trim();
+    const label = decodeHtmlEntities(extractPlainText(match[3])).trim();
     if (label) {
       if (href && isSafeHttpUrl(href)) {
         segments.push({ type: 'link', text: label, href });
@@ -217,7 +251,7 @@ export function parseAttributionHtml(raw: string): AttributionSegment[] {
   }
 
   if (lastIndex < raw.length) {
-    const trailing = decodeHtmlEntities(raw.slice(lastIndex).replace(/<[^>]+>/g, ''));
+    const trailing = decodeHtmlEntities(extractPlainText(raw.slice(lastIndex)));
     if (trailing) {
       segments.push({ type: 'text', text: trailing });
     }
