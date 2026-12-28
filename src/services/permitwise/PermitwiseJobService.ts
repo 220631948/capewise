@@ -458,17 +458,19 @@ export function computeDedupeHash(
   if (jobType === 'feasibility') {
     const normalizedSg26 = normalizeSg26(sg26OrKey);
     const normalizedProposal = proposal ? JSON.stringify(proposal, Object.keys(proposal).sort()) : '{}';
-    return crypto
+    const payloadDigest = crypto
       .createHash('sha256')
-      .update(`${tenantId}::${normalizedSg26}::${normalizedProposal}`)
+      .update(`${normalizedSg26}::${normalizedProposal}`)
       .digest('hex');
+    return `${tenantId}:${payloadDigest}`;
   }
   const normalizedKey = sg26OrKey.trim().toLowerCase();
   const normalizedProposal = proposal ? stableStringify(proposal) : '{}';
-  return crypto
+  const payloadDigest = crypto
     .createHash('sha256')
-    .update(`${tenantId}::${jobType}::${normalizedKey}::${normalizedProposal}`)
+    .update(`${jobType}::${normalizedKey}::${normalizedProposal}`)
     .digest('hex');
+  return `${tenantId}:${payloadDigest}`;
 }
 
 export interface PermitwiseJobServiceDeps {
