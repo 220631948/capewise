@@ -111,5 +111,10 @@ test('createHealthHandler reports telemetryEnabled true when Sentry is enabled w
   handler({} as never, res as never, (() => {}) as never);
   const body = result.body as Record<string, unknown>;
   assert.equal(body.telemetryEnabled, true);
-  assert.ok(!JSON.stringify(body).includes('sentry.io'), 'health payload must never expose a DSN');
+  assert.deepEqual(
+    Object.keys(body).sort(),
+    ['hasAdmin', 'mode', 'status', 'telemetryEnabled', 'timestamp'],
+    'health payload must only expose non-secret liveness keys',
+  );
+  assert.equal(typeof body.telemetryEnabled, 'boolean');
 });

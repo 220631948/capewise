@@ -81,7 +81,7 @@ export function sendSafeError(res: Response, err: unknown, opts: SafeErrorOption
     // Telemetry must never break the response path.
   }
   if (opts.text) {
-    res.status(status).send(safeErrorMessage(err, opts));
+    res.status(status).send(opts.message || 'An internal server error occurred.');
     return;
   }
   res.status(status).json({

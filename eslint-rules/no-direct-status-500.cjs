@@ -8,7 +8,8 @@
  * ============================================================
  */
 
-const TEST_FILE_RE = /(?:^|[\\/])__tests__[\\/]|\.(?:test|spec)\.[cm]?[jt]sx?$/;
+const TEST_DIR_RE = /(?:^|[\\/])__tests__[\\/]/;
+const TEST_SUFFIX_RE = /\.(?:test|spec)\.[cm]?[jt]sx?$/;
 const SEND_SAFE_ERROR_RE = /(?:^|[\\/])src[\\/]server[\\/]http[\\/]sendSafeError\.ts$/;
 const SERVER_FILE_RE = /(?:^|[\\/])(?:server\.ts|src[\\/]server[\\/].+\.ts)$/;
 
@@ -30,7 +31,7 @@ module.exports = {
     const filename = (context.filename || '').replace(/\\/g, '/');
 
     // Allow the sendSafeError implementation itself and test files.
-    if (SEND_SAFE_ERROR_RE.test(filename) || TEST_FILE_RE.test(filename)) {
+    if (SEND_SAFE_ERROR_RE.test(filename) || TEST_DIR_RE.test(filename) || TEST_SUFFIX_RE.test(filename)) {
       return {};
     }
 
