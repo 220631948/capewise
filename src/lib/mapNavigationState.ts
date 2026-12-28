@@ -101,6 +101,8 @@ export interface MapNavigationState {
   focusDrawing?: Drawing;
   activateLayers?: string[];
   showBuffer?: boolean;
+  viewMode?: '2d' | '3d';
+  drawerTab?: string;
 }
 
 export interface ResolvedMapHandoff {
@@ -109,6 +111,8 @@ export interface ResolvedMapHandoff {
   focusDrawing?: Drawing;
   activateLayers: string[];
   showBuffer: boolean;
+  viewMode?: '2d' | '3d';
+  drawerTab?: string;
 }
 
 export interface CameraHandoffParams {
@@ -116,6 +120,8 @@ export interface CameraHandoffParams {
   zoom?: number;
   activateLayers?: string[];
   showBuffer?: boolean;
+  viewMode?: '2d' | '3d';
+  drawerTab?: string;
 }
 
 export interface ErfLookupHandoffParams {
@@ -127,6 +133,8 @@ export interface ErfLookupHandoffParams {
   fallbackZoom?: number;
   activateLayers?: string[];
   showBuffer?: boolean;
+  viewMode?: '2d' | '3d';
+  drawerTab?: string;
 }
 
 export interface ParcelFocusHandoffParams {
@@ -136,6 +144,8 @@ export interface ParcelFocusHandoffParams {
   targetZoom?: number;
   activateLayers?: string[];
   showBuffer?: boolean;
+  viewMode?: '2d' | '3d';
+  drawerTab?: string;
 }
 
 function isFiniteNumber(value: unknown): value is number {
@@ -238,6 +248,12 @@ export function buildCameraHandoff(params: CameraHandoffParams): MapNavigationSt
   if (params.showBuffer) {
     state.showBuffer = true;
   }
+  if (params.viewMode === '2d' || params.viewMode === '3d') {
+    state.viewMode = params.viewMode;
+  }
+  if (normalizeString(params.drawerTab)) {
+    state.drawerTab = normalizeString(params.drawerTab);
+  }
   return state;
 }
 
@@ -267,6 +283,12 @@ export function buildErfLookupHandoff(params: ErfLookupHandoffParams): MapNaviga
   if (params.showBuffer) {
     state.showBuffer = true;
   }
+  if (params.viewMode === '2d' || params.viewMode === '3d') {
+    state.viewMode = params.viewMode;
+  }
+  if (normalizeString(params.drawerTab)) {
+    state.drawerTab = normalizeString(params.drawerTab);
+  }
   return state;
 }
 
@@ -291,6 +313,12 @@ export function buildParcelFocusHandoff(params: ParcelFocusHandoffParams): MapNa
   }
   if (params.showBuffer) {
     state.showBuffer = true;
+  }
+  if (params.viewMode === '2d' || params.viewMode === '3d') {
+    state.viewMode = params.viewMode;
+  }
+  if (normalizeString(params.drawerTab)) {
+    state.drawerTab = normalizeString(params.drawerTab);
   }
   return state;
 }
@@ -566,6 +594,8 @@ export function resolveMapHandoff(rawState: unknown): ResolvedMapHandoff {
       : undefined;
   const activateLayers = normalizeActivateLayers(state.activateLayers);
   const showBuffer = state.showBuffer === true;
+  const viewMode = state.viewMode === '3d' || state.viewMode === '2d' ? state.viewMode : undefined;
+  const drawerTab = normalizeString(state.drawerTab);
 
   const intent =
     state.mapHandoff !== undefined
@@ -578,6 +608,8 @@ export function resolveMapHandoff(rawState: unknown): ResolvedMapHandoff {
     ...(focusDrawing ? { focusDrawing } : {}),
     activateLayers,
     showBuffer,
+    ...(viewMode ? { viewMode } : {}),
+    ...(drawerTab ? { drawerTab } : {}),
   };
 }
 
@@ -589,4 +621,30 @@ export function resolveMapHandoff(rawState: unknown): ResolvedMapHandoff {
 export function hasMapHandoffIntent(rawState: unknown): boolean {
   const resolved = resolveMapHandoff(rawState);
   return Boolean(resolved.intent || resolved.savedMapId || resolved.focusDrawing);
+}
+
+export interface ParsedMap3DQueryIntent {
+  is3D: boolean;
+  erf?: string;
+  viewpoint?: string;
+  tab?: string;
+}
+
+/**
+ * Pure parser for 3D deep-link query parameters (`?view=3d`, `?erf=`,
+ * `?viewpoint=`, and optional `?tab=`).
+ */
+export function parseMap3DQueryIntent(search: string | URLSearchParams): ParsedMap3DQueryIntent {
+  const params = typeof search === 'string' ? new URLSearchParams(search) : search;
+  const viewRaw = params.get('view')?.trim().toLowerCase();
+  const erf = normalizeString(params.get('erf'));
+  const viewpoint = normalizeString(params.get('viewpoint'));
+  const tab = normalizeString(params.get('tab'))?.toLowerCase();
+
+  return {
+    is3D: viewRaw === '3d',
+    ...(erf ? { erf } : {}),
+    ...(viewpoint ? { viewpoint } : {}),
+    ...(tab ? { tab } : {}),
+  };
 }
