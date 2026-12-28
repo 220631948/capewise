@@ -59,6 +59,18 @@
 import { datasets, DatasetMetadata } from '@/types/dataset-registry';
 import { Wgs84Coord, GeoJSONGeometry } from '@/types/spatial';
 import { Evidence, EvidenceOrigin, EvidenceResultType, createEvidence } from '@/types/evidence-model';
+import {
+  queryLiveAmenitiesForBbox,
+  type LiveAmenityQueryOptions,
+} from '../urban/LiveAmenityQueryService';
+
+// Default Cape Town metro bounding box when caller omits explicit bbox
+const CAPE_TOWN_METRO_BBOX: BoundingBox = {
+  minLng: 18.30,
+  minLat: -34.36,
+  maxLng: 19.01,
+  maxLat: -33.48,
+};
 
 export interface BoundingBox {
   minLng: number;
@@ -238,11 +250,52 @@ export class DatasetAdapterService {
   public static async queryFeatures(
     datasetId: string,
     bbox?: BoundingBox,
-    limit = 50
+    limit = 50,
+    liveOptions?: LiveAmenityQueryOptions
   ): Promise<NormalizedPlanningFeature[]> {
     const meta = this.getMetadata(datasetId);
     if (bbox !== undefined) this.validateBoundingBox(bbox);
     const safeLimit = Math.min(Math.max(Math.floor(limit) || 50, 1), 200);
+
+    if (datasetId === 'coct_social_facilities' || datasetId === 'coct_public_transit') {
+      const targetKind =
+        datasetId === 'coct_public_transit' ? 'public_transit' : 'social_facilities';
+      const queryBbox = bbox ?? CAPE_TOWN_METRO_BBOX;
+      const liveRecords = await queryLiveAmenitiesForBbox(queryBbox, {
+        ...liveOptions,
+        limit: safeLimit * 2,
+      });
+
+      return liveRecords
+        .filter((record) => record.datasetKind === targetKind)
+        .filter((record) =>
+          !bbox ||
+          this.featureInBbox(
+            record.geometry.geometry.coordinates,
+            'Point',
+            bbox
+          )
+        )
+        .slice(0, safeLimit)
+        .map((record) => ({
+          id: record.id,
+          datasetId,
+          datasetVersion: meta.version,
+          geometryType: 'Point',
+          coordinates: record.geometry.geometry.coordinates,
+          properties: {
+            ...(record.properties ?? {}),
+            name: record.name,
+            category: record.planningCategory,
+            source: record.source,
+          },
+          provenance: {
+            source: record.source === 'coct-odp' ? meta.source : 'https://overpass-api.de/api/interpreter',
+            licence: record.licence,
+            custodian: record.custodian,
+          },
+        }));
+    }
 
     type FixtureRow = Omit<NormalizedPlanningFeature, 'datasetVersion' | 'provenance'>;
     const stamp = (rows: FixtureRow[]): NormalizedPlanningFeature[] =>
@@ -255,72 +308,8 @@ export class DatasetAdapterService {
           provenance: { source: meta.source, licence: meta.licence, custodian: 'City of Cape Town' },
         }));
 
-    // Provide robust CoCT fixtures for registered datasets
+    // Provide robust CoCT fixtures for remaining registered overlay datasets
     switch (datasetId) {
-      case 'coct_social_facilities':
-        return stamp([
-          {
-            id: 'sf-retreat-clinic',
-            datasetId,
-            geometryType: 'Point',
-            coordinates: [18.4735, -34.0565],
-            properties: { name: 'Retreat Community Health Centre', category: 'clinic', beds: 40, subDistrict: 'Southern' }
-          },
-          {
-            id: 'sf-cafda-primary',
-            datasetId,
-            geometryType: 'Point',
-            coordinates: [18.4745, -34.0592],
-            properties: { name: 'Cafda Primary School', category: 'school', studentCapacity: 650, quintile: 3 }
-          },
-          {
-            id: 'sf-retreat-library',
-            datasetId,
-            geometryType: 'Point',
-            coordinates: [18.4715, -34.0558],
-            properties: { name: 'Retreat Public Library', category: 'library', digitalAccessTerminals: 12 }
-          },
-          {
-            id: 'sf-retreat-park',
-            datasetId,
-            geometryType: 'Point',
-            coordinates: [18.4710, -34.0601],
-            properties: { name: 'Cafda Village Recreation Park', category: 'park_open_space', extentSqm: 12400 }
-          },
-          {
-            id: 'sf-retreat-ecd',
-            datasetId,
-            geometryType: 'Point',
-            coordinates: [18.4728, -34.0575],
-            properties: { name: 'Little Sunbeams Early Childhood Centre', category: 'early_childhood', capacity: 85 }
-          }
-        ]);
-
-      case 'coct_public_transit':
-        return stamp([
-          {
-            id: 'pt-retreat-station',
-            datasetId,
-            geometryType: 'Point',
-            coordinates: [18.4750, -34.0550],
-            properties: { name: 'Retreat Railway Interchange', mode: 'rail', lines: ['Southern Line', 'Cape Flats Line'], frequencyMinutes: 15 }
-          },
-          {
-            id: 'pt-retreat-bus-stop-1',
-            datasetId,
-            geometryType: 'Point',
-            coordinates: [18.4725, -34.0570],
-            properties: { name: 'Retreat Road Golden Arrow Stop', mode: 'bus', routes: ['101', '104'], frequencyMinutes: 20 }
-          },
-          {
-            id: 'pt-cafda-taxi-rank',
-            datasetId,
-            geometryType: 'Point',
-            coordinates: [18.4740, -34.0585],
-            properties: { name: 'Cafda Village Minibus Taxi Node', mode: 'taxi', destinations: ['Wynberg', 'Mitchells Plain'] }
-          }
-        ]);
-
       case 'coct_flood_zones':
         return stamp([
           {

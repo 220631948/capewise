@@ -22,6 +22,7 @@
 import type { Wgs84Coord } from './spatial';
 
 export type AccessibilityMinutes = 5 | 10 | 15;
+export type AccessibilityTravelMode = 'walking' | 'driving' | 'transit';
 export type AccessibilityStatus = 'available' | 'unavailable' | 'timeout';
 export type AccessibilityEvidenceTier = 'Tier 0' | 'unavailable';
 
@@ -43,8 +44,23 @@ export interface AccessibilityAmenity {
 export interface AccessibilityNetworkRequest {
   origin: Wgs84Coord;
   minutes: readonly AccessibilityMinutes[];
-  mode: 'walking';
+  mode: AccessibilityTravelMode;
   timeoutMs: number;
+}
+
+export interface RoutedDistanceResult {
+  routeDistanceMeters: number;
+  routeDurationMinutes: number;
+  provider?: string;
+}
+
+export interface RouteMetricsProvider {
+  getRouteMetrics(
+    origin: Wgs84Coord,
+    destination: Wgs84Coord,
+    mode?: AccessibilityTravelMode,
+    timeoutMs?: number
+  ): Promise<RoutedDistanceResult | null>;
 }
 
 export interface NetworkContourSet {
@@ -84,6 +100,7 @@ export interface AccessibilityAmenityCounts {
 
 export interface AccessibilityScorecard {
   parcelSg26: string;
+  mode?: AccessibilityTravelMode;
   status: AccessibilityStatus;
   walkScore15Min: number | null;
   transitScore15Min: number | null;

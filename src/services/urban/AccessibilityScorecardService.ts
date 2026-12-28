@@ -38,6 +38,7 @@ import type {
   AccessibilityNetworkProvider,
   AccessibilityNetworkRequest,
   AccessibilityScorecard,
+  AccessibilityTravelMode,
   NetworkContourResult,
   NetworkContourSet
 } from '../../types/accessibilityScorecard';
@@ -105,7 +106,8 @@ export class AccessibilityScorecardService {
   public async computeScorecard(
     parcelSg26: string,
     origin: Wgs84Coord,
-    amenities: readonly AccessibilityAmenity[] = []
+    amenities: readonly AccessibilityAmenity[] = [],
+    mode: AccessibilityTravelMode = 'walking'
   ): Promise<AccessibilityScorecard> {
     validateOrigin(origin);
     if (!parcelSg26 || typeof parcelSg26 !== 'string') {
@@ -115,13 +117,14 @@ export class AccessibilityScorecardService {
     const result = await this.networkProvider.getContours({
       origin,
       minutes: MINUTES,
-      mode: 'walking',
+      mode,
       timeoutMs: this.timeoutMs
     });
 
     if (result.status !== 'available') {
       return {
         parcelSg26,
+        mode,
         status: result.status,
         walkScore15Min: null,
         transitScore15Min: null,
@@ -141,6 +144,7 @@ export class AccessibilityScorecardService {
 
     return {
       parcelSg26,
+      mode,
       status: 'available',
       walkScore15Min: Math.min(100, total * 10),
       transitScore15Min: Math.min(

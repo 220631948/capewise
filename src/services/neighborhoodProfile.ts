@@ -171,36 +171,160 @@ export function calculateStraightLineDistanceMeters(
   return Math.round(distKm * 1000);
 }
 
+export interface RouteMetricsEntry {
+  routeDistanceMeters: number;
+  routeDurationMinutes: number;
+}
+
+export interface CategorySummaryRoutingOptions {
+  routeMetricsByPlaceId?: ReadonlyMap<string, RouteMetricsEntry> | Record<string, RouteMetricsEntry>;
+  routeUnavailableReason?: string;
+}
+
+function lookupRouteMetrics(
+  place: PlaceRecord,
+  options?: CategorySummaryRoutingOptions
+): RouteMetricsEntry | null {
+  const fromMap =
+    options?.routeMetricsByPlaceId instanceof Map
+      ? options.routeMetricsByPlaceId.get(place.id)
+      : options?.routeMetricsByPlaceId &&
+        Object.prototype.hasOwnProperty.call(options.routeMetricsByPlaceId, place.id)
+      ? options.routeMetricsByPlaceId[place.id]
+      : undefined;
+
+  if (
+    fromMap &&
+    typeof fromMap.routeDistanceMeters === 'number' &&
+    Number.isFinite(fromMap.routeDistanceMeters) &&
+    typeof fromMap.routeDurationMinutes === 'number' &&
+    Number.isFinite(fromMap.routeDurationMinutes)
+  ) {
+    return {
+      routeDistanceMeters: Math.round(fromMap.routeDistanceMeters),
+      routeDurationMinutes: Math.max(1, Math.round(fromMap.routeDurationMinutes)),
+    };
+  }
+
+  if (
+    typeof place.routeDistanceMeters === 'number' &&
+    Number.isFinite(place.routeDistanceMeters) &&
+    typeof place.routeDurationMinutes === 'number' &&
+    Number.isFinite(place.routeDurationMinutes)
+  ) {
+    return {
+      routeDistanceMeters: Math.round(place.routeDistanceMeters),
+      routeDurationMinutes: Math.max(1, Math.round(place.routeDurationMinutes)),
+    };
+  }
+
+  return null;
+}
+
 /**
- * Groups places into category summaries with counts, nearest distance, and transit caveats.
+ * Optionally enriches nearby places with routed distance and travel duration
+ * using an active RouteMetricsProvider (bounded by timeout and maxPlaces).
+ */
+export async function enrichPlacesWithRouting(
+  center: [number, number],
+  places: readonly PlaceRecord[],
+  routeProvider?: {
+    getRouteMetrics: (
+      origin: [number, number],
+      destination: [number, number],
+      mode?: 'walking' | 'driving' | 'transit',
+      timeoutMs?: number
+    ) => Promise<RouteMetricsEntry | null>;
+  } | null,
+  options: {
+    mode?: 'walking' | 'driving' | 'transit';
+    timeoutMs?: number;
+    maxPlaces?: number;
+  } = {}
+): Promise<Map<string, RouteMetricsEntry>> {
+  assertValidWgs84Coord(center);
+  const results = new Map<string, RouteMetricsEntry>();
+  if (!routeProvider || places.length === 0) return results;
+
+  const maxPlaces = Math.min(Math.max(1, options.maxPlaces ?? 12), 24);
+  const mode = options.mode ?? 'walking';
+  const timeoutMs = options.timeoutMs ?? 2000;
+
+  const nearest = [...places]
+    .sort((a, b) => a.straightLineDistanceMeters - b.straightLineDistanceMeters)
+    .slice(0, maxPlaces);
+
+  await Promise.all(
+    nearest.map(async (place) => {
+      try {
+        const metrics = await routeProvider.getRouteMetrics(center, place.location, mode, timeoutMs);
+        if (
+          metrics &&
+          Number.isFinite(metrics.routeDistanceMeters) &&
+          Number.isFinite(metrics.routeDurationMinutes)
+        ) {
+          results.set(place.id, {
+            routeDistanceMeters: Math.round(metrics.routeDistanceMeters),
+            routeDurationMinutes: Math.max(1, Math.round(metrics.routeDurationMinutes)),
+          });
+        }
+      } catch {
+        // Leave individual place unrouted so straight-line fallback + reason remain explicit
+      }
+    })
+  );
+
+  return results;
+}
+
+/**
+ * Groups places into category summaries with counts, nearest distance, optional
+ * routed distance/duration, and transit caveats.
  */
 export function buildCategorySummaries(
   center: [number, number],
-  places: PlaceRecord[]
+  places: PlaceRecord[],
+  routingOptions?: CategorySummaryRoutingOptions
 ): CategorySummary[] {
   assertValidWgs84Coord(center);
 
+  const fallbackReason = routingOptions?.routeUnavailableReason ?? 'routes_api_unconfigured';
   const categories = Object.keys(CATEGORY_PLACE_TYPES) as AmenityCategory[];
 
   return categories.map(cat => {
     const label = CATEGORY_LABELS[cat] || cat;
-    const catPlaces = places
+    const catPlaces: PlaceRecord[] = places
       .filter(p => p.category === cat)
-      .map(p => {
+      .map((p): PlaceRecord => {
         // Recalculate straight-line distance relative to parcel center
         const straightDist = calculateStraightLineDistanceMeters(center, p.location);
+        const routed = lookupRouteMetrics(p, routingOptions);
+        if (routed) {
+          const { routeUnavailableReason: _omitted, ...rest } = p;
+          void _omitted;
+          return {
+            ...rest,
+            straightLineDistanceMeters: straightDist,
+            routeDistanceMeters: routed.routeDistanceMeters,
+            routeDurationMinutes: routed.routeDurationMinutes,
+          };
+        }
         return {
           ...p,
           straightLineDistanceMeters: straightDist,
           routeDistanceMeters: null,
           routeDurationMinutes: null,
-          routeUnavailableReason: 'routes_api_unconfigured',
+          routeUnavailableReason: p.routeUnavailableReason || fallbackReason,
         };
       })
       .sort((a, b) => a.straightLineDistanceMeters - b.straightLineDistanceMeters);
 
     const nearestPlace = catPlaces[0] || null;
     const nearestStraightLineDistanceMeters = nearestPlace ? nearestPlace.straightLineDistanceMeters : null;
+    const hasNearestRoute =
+      nearestPlace !== null &&
+      typeof nearestPlace.routeDistanceMeters === 'number' &&
+      typeof nearestPlace.routeDurationMinutes === 'number';
 
     return {
       category: cat,
@@ -208,8 +332,11 @@ export function buildCategorySummaries(
       count: catPlaces.length,
       nearestPlace,
       nearestStraightLineDistanceMeters,
-      routeDistanceMeters: null,
-      routeUnavailableReason: 'routes_api_unconfigured',
+      routeDistanceMeters: hasNearestRoute ? nearestPlace.routeDistanceMeters : null,
+      routeDurationMinutes: hasNearestRoute ? nearestPlace.routeDurationMinutes : null,
+      ...(hasNearestRoute
+        ? {}
+        : { routeUnavailableReason: nearestPlace?.routeUnavailableReason || fallbackReason }),
       places: catPlaces,
       caveat: CATEGORY_COVERAGE_CAVEATS[cat],
     };
@@ -218,20 +345,28 @@ export function buildCategorySummaries(
 
 /**
  * Builds non-composite, transparent nearest category proximity indicators.
- * Per Operating Contract §2, no weighted composite score is computed in v1.
+ * Populates routed distance and duration when available; preserves
+ * routeUnavailableReason only when routing is unavailable.
  */
 export function buildNearestCategoryIndicators(
   summaries: CategorySummary[]
 ): NearestCategoryIndicator[] {
-  return summaries.map(s => ({
-    category: s.category,
-    label: s.label,
-    nearestPlaceName: s.nearestPlace ? s.nearestPlace.name : null,
-    straightLineDistanceMeters: s.nearestStraightLineDistanceMeters,
-    routeDistanceMeters: null,
-    routeDurationMinutes: null,
-    routeUnavailableReason: 'routes_api_unconfigured',
-  }));
+  return summaries.map(s => {
+    const hasRoute =
+      typeof s.routeDistanceMeters === 'number' &&
+      typeof s.routeDurationMinutes === 'number';
+    return {
+      category: s.category,
+      label: s.label,
+      nearestPlaceName: s.nearestPlace ? s.nearestPlace.name : null,
+      straightLineDistanceMeters: s.nearestStraightLineDistanceMeters,
+      routeDistanceMeters: hasRoute ? s.routeDistanceMeters : null,
+      routeDurationMinutes: hasRoute ? (s.routeDurationMinutes ?? null) : null,
+      ...(hasRoute
+        ? {}
+        : { routeUnavailableReason: s.routeUnavailableReason || 'routes_api_unconfigured' }),
+    };
+  });
 }
 
 /**
@@ -242,29 +377,37 @@ export function buildAmenityGeoJson(
 ): FeatureCollection<Point> {
   return {
     type: 'FeatureCollection',
-    features: places.map(p => ({
-      type: 'Feature',
-      id: p.id,
-      geometry: {
-        type: 'Point',
-        coordinates: p.location,
-      },
-      properties: {
+    features: places.map(p => {
+      const hasRoute =
+        typeof p.routeDistanceMeters === 'number' &&
+        typeof p.routeDurationMinutes === 'number';
+      return {
+        type: 'Feature',
         id: p.id,
-        name: p.name,
-        category: p.category,
-        primaryType: p.primaryType,
-        formattedAddress: p.formattedAddress,
-        straightLineDistanceMeters: p.straightLineDistanceMeters,
-        routeDistanceMeters: null,
-        routeUnavailableReason: 'routes_api_unconfigured',
-        rating: p.rating,
-        userRatingCount: p.userRatingCount,
-        websiteUri: p.websiteUri,
-        tier: p.tier,
-        source: p.source,
-      },
-    })),
+        geometry: {
+          type: 'Point',
+          coordinates: p.location,
+        },
+        properties: {
+          id: p.id,
+          name: p.name,
+          category: p.category,
+          primaryType: p.primaryType,
+          formattedAddress: p.formattedAddress,
+          straightLineDistanceMeters: p.straightLineDistanceMeters,
+          routeDistanceMeters: hasRoute ? p.routeDistanceMeters : null,
+          routeDurationMinutes: hasRoute ? p.routeDurationMinutes : null,
+          ...(hasRoute
+            ? {}
+            : { routeUnavailableReason: p.routeUnavailableReason || 'routes_api_unconfigured' }),
+          rating: p.rating,
+          userRatingCount: p.userRatingCount,
+          websiteUri: p.websiteUri,
+          tier: p.tier,
+          source: p.source,
+        },
+      };
+    }),
   };
 }
 
@@ -278,14 +421,15 @@ export function calculateNeighborhoodProfile(
   radiusMeters: AllowedRadius,
   places: PlaceRecord[],
   provider: 'google-places' | 'osm' | 'fixture' | 'hybrid' = 'google-places',
-  cached: boolean = false
+  cached: boolean = false,
+  routingOptions?: CategorySummaryRoutingOptions
 ): NeighborhoodProfileResult {
   assertValidWgs84Coord(center);
   if (!isAllowedRadius(radiusMeters)) {
     throw new Error(`Invalid radius ${radiusMeters}. Allowed search radii are: ${ALLOWED_RADII.join(', ')}`);
   }
 
-  const summaries = buildCategorySummaries(center, places);
+  const summaries = buildCategorySummaries(center, places, routingOptions);
   const nearestIndicators = buildNearestCategoryIndicators(summaries);
   const totalAmenitiesCount = summaries.reduce((acc, s) => acc + s.count, 0);
 

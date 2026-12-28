@@ -52,8 +52,68 @@
 
 import { FifteenMinuteCityProfile, DestinationCategory, TravelMode, DestinationPoint, AccessibilityIsochroneBand } from '@/types/planning';
 import { Wgs84Coord } from '@/types/spatial';
+import type {
+  AccessibilityStatus,
+  AccessibilityTravelMode,
+  NetworkContourSet,
+} from '@/types/accessibilityScorecard';
 import { DatasetAdapterService } from './DatasetAdapterService';
+import { bboxFromOrigin } from '../urban/LiveAmenityQueryService';
 import { haversineMeters } from '@/utils/haversine';
+
+export interface RoutedIsochroneGeoJsonResult {
+  status: AccessibilityStatus;
+  mode: AccessibilityTravelMode;
+  geojson: GeoJSON.FeatureCollection | null;
+  networkVersion?: string;
+  reason?: string;
+}
+
+export interface RoutedIsochroneFetchOptions {
+  fetcher?: typeof fetch;
+  signal?: AbortSignal;
+  authToken?: string | null;
+  timeoutMs?: number;
+}
+
+const ROUTED_BAND_STYLES: ReadonlyArray<{
+  key: 'minutes15' | 'minutes10' | 'minutes5';
+  minutes: 15 | 10 | 5;
+  color: string;
+}> = [
+  { key: 'minutes15', minutes: 15, color: '#0369a1' },
+  { key: 'minutes10', minutes: 10, color: '#0e98d9' },
+  { key: 'minutes5', minutes: 5, color: '#10b981' },
+];
+
+export function contourSetToGeoJSON(
+  contours: NetworkContourSet,
+  mode: AccessibilityTravelMode = 'walking'
+): GeoJSON.FeatureCollection {
+  const modeLabel = mode === 'driving' ? 'Drive' : mode === 'transit' ? 'Transit' : 'Walk';
+  const features: GeoJSON.Feature<GeoJSON.Polygon>[] = ROUTED_BAND_STYLES.map((band) => {
+    const src = contours[band.key];
+    return {
+      type: 'Feature',
+      properties: {
+        ...(src.properties ?? {}),
+        minutes: band.minutes,
+        mode,
+        color: band.color,
+        label: `${band.minutes} Min ${modeLabel}`,
+        type: 'routed_isochrone_band',
+        geometryKind: 'network-routed',
+        networkVersion: contours.networkVersion,
+      },
+      geometry: src.geometry,
+    };
+  });
+
+  return {
+    type: 'FeatureCollection',
+    features,
+  };
+}
 
 export class FifteenMinuteCityService {
   /**
@@ -67,9 +127,10 @@ export class FifteenMinuteCityService {
     const lng = Array.isArray(origin) ? origin[0] : (origin as any).lng ?? (origin as any).longitude;
     const lat = Array.isArray(origin) ? origin[1] : (origin as any).lat ?? (origin as any).latitude;
 
-    // Fetch registered social facilities and transit points within the broader catchment area
-    const socialFeatures = await DatasetAdapterService.queryFeatures('coct_social_facilities', undefined, 20);
-    const transitFeatures = await DatasetAdapterService.queryFeatures('coct_public_transit', undefined, 10);
+    // Fetch live social facilities and transit points within a 1.5km bounding box around origin
+    const catchmentBbox = bboxFromOrigin([lng, lat], 1500);
+    const socialFeatures = await DatasetAdapterService.queryFeatures('coct_social_facilities', catchmentBbox, 20);
+    const transitFeatures = await DatasetAdapterService.queryFeatures('coct_public_transit', catchmentBbox, 10);
 
     const allFeatures = [...socialFeatures, ...transitFeatures];
 
@@ -186,7 +247,93 @@ export class FifteenMinuteCityService {
   }
 
   /**
-   * Generates a GeoJSON FeatureCollection of 5, 10, and 15 minute walkability isochrone bands.
+   * Fetches network-routed 5, 10, and 15 minute GeoJSON Polygon contours from
+   * POST /api/spatial/isochrone. Never downgrades an unavailable or timed-out
+   * routing provider into synthetic radial polygons.
+   */
+  public static async getRoutedIsochronesGeoJSON(
+    center: [number, number],
+    mode: AccessibilityTravelMode = 'walking',
+    options: RoutedIsochroneFetchOptions = {}
+  ): Promise<RoutedIsochroneGeoJsonResult> {
+    DatasetAdapterService.validateCoordinates(center);
+    const fetchImpl = options.fetcher ?? globalThis.fetch?.bind(globalThis);
+    if (!fetchImpl) {
+      return {
+        status: 'unavailable',
+        mode,
+        geojson: null,
+        reason: 'Fetch API is unavailable in the current runtime.',
+      };
+    }
+
+    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+    if (options.authToken) {
+      headers.Authorization = `Bearer ${options.authToken}`;
+    }
+
+    try {
+      const response = await fetchImpl('/api/spatial/isochrone', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          origin: center,
+          mode,
+          minutes: [5, 10, 15],
+          ...(typeof options.timeoutMs === 'number' ? { timeoutMs: options.timeoutMs } : {}),
+        }),
+        signal: options.signal,
+      });
+
+      if (!response.ok) {
+        return {
+          status: 'unavailable',
+          mode,
+          geojson: null,
+          reason: `Routing proxy returned HTTP ${response.status}.`,
+        };
+      }
+
+      const payload = (await response.json()) as {
+        status?: AccessibilityStatus;
+        contours?: NetworkContourSet | null;
+        unavailableReason?: string;
+        provenance?: { networkVersion?: string };
+      };
+
+      if (payload.status !== 'available' || !payload.contours) {
+        return {
+          status: payload.status === 'timeout' ? 'timeout' : 'unavailable',
+          mode,
+          geojson: null,
+          networkVersion: payload.provenance?.networkVersion,
+          reason:
+            payload.unavailableReason ||
+            'Network routing provider is unavailable for this area.',
+        };
+      }
+
+      return {
+        status: 'available',
+        mode,
+        geojson: contourSetToGeoJSON(payload.contours, mode),
+        networkVersion: payload.contours.networkVersion,
+      };
+    } catch (error) {
+      const isTimeout =
+        error instanceof Error && (error.name === 'AbortError' || /timeout|abort/i.test(error.message));
+      return {
+        status: isTimeout ? 'timeout' : 'unavailable',
+        mode,
+        geojson: null,
+        reason: error instanceof Error ? error.message : 'Failed to fetch routed isochrones.',
+      };
+    }
+  }
+
+  /**
+   * @deprecated Retired from active drawer workflows. Retained only for legacy
+   * straight-line estimate contract tests; use getRoutedIsochronesGeoJSON instead.
    */
   public static getIsochronesGeoJSON(center: [number, number]): GeoJSON.FeatureCollection {
     DatasetAdapterService.validateCoordinates(center);

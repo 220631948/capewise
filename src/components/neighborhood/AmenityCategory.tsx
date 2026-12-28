@@ -101,7 +101,9 @@ export const AmenityCategoryCard: React.FC<AmenityCategoryCardProps> = ({
             </h4>
             <p className="text-[11px] text-fg-secondary truncate">
               {summary.nearestPlace
-                ? `Nearest: ${summary.nearestPlace.name} (${summary.nearestStraightLineDistanceMeters}m)`
+                ? summary.routeDistanceMeters !== null && summary.routeDurationMinutes != null
+                  ? `Nearest: ${summary.nearestPlace.name} (${summary.routeDurationMinutes} min / ${summary.routeDistanceMeters}m routed • ${summary.nearestStraightLineDistanceMeters}m direct)`
+                  : `Nearest: ${summary.nearestPlace.name} (${summary.nearestStraightLineDistanceMeters}m)`
                 : 'No amenities within radius'}
             </p>
           </div>
@@ -145,9 +147,20 @@ export const AmenityCategoryCard: React.FC<AmenityCategoryCardProps> = ({
                 </div>
 
                 <div className="text-right shrink-0">
-                  <span className="inline-block px-1.5 py-0.5 rounded text-[10px] font-mono font-medium bg-muted/70 text-fg-primary">
-                    {place.straightLineDistanceMeters}m
-                  </span>
+                  {place.routeDistanceMeters !== null && place.routeDurationMinutes !== null ? (
+                    <div className="space-y-0.5">
+                      <span className="inline-block px-1.5 py-0.5 rounded text-[10px] font-mono font-semibold bg-primary-500/10 text-primary-700 dark:text-primary-300 tabular-nums">
+                        {place.routeDurationMinutes} min • {place.routeDistanceMeters}m
+                      </span>
+                      <span className="block text-[10px] font-mono text-fg-secondary tabular-nums">
+                        {place.straightLineDistanceMeters}m direct
+                      </span>
+                    </div>
+                  ) : (
+                    <span className="inline-block px-1.5 py-0.5 rounded text-[10px] font-mono font-medium bg-muted/70 text-fg-primary tabular-nums">
+                      {place.straightLineDistanceMeters}m
+                    </span>
+                  )}
                   {place.rating !== undefined && (
                     <div className="flex items-center justify-end gap-1 text-[10px] text-state-warning mt-1">
                       <Star className="w-2.5 h-2.5 fill-state-warning" aria-hidden="true" />

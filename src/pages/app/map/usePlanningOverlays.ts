@@ -76,17 +76,30 @@ export function usePlanningOverlays({ activeLayers, selectedErf, toast }: UsePla
     // The services are loaded on activation, so this gate is now async. `cancelled` keeps a
     // stale layer/erf change from writing over the newer one (the previous body was
     // synchronous and did not need it).
+    const controller = new AbortController();
     let cancelled = false;
     setPlanningOverlayLoading(true);
     setPlanningOverlayError(null);
     loadPlanningOverlayServices()
-      .then(({ FifteenMinuteCityService }) => {
+      .then(async ({ FifteenMinuteCityService }) => {
         if (cancelled) return;
-        setPlanningIsochronesGeoJSON(FifteenMinuteCityService.getIsochronesGeoJSON(center));
+        const result = await FifteenMinuteCityService.getRoutedIsochronesGeoJSON(center, 'walking', {
+          signal: controller.signal,
+        });
+        if (cancelled) return;
+        if (result.status === 'available' && result.geojson) {
+          setPlanningIsochronesGeoJSON(result.geojson);
+        } else {
+          setPlanningIsochronesGeoJSON(null);
+          setPlanningOverlayError(
+            result.reason || 'Routed travel-time contours are unavailable.'
+          );
+        }
       })
       .catch((err: any) => {
         if (cancelled) return;
         console.error('Failed to generate 15-minute city isochrones:', err);
+        setPlanningIsochronesGeoJSON(null);
         setPlanningOverlayError(err?.message || 'Failed to compute isochrones');
       })
       .finally(() => {
@@ -94,6 +107,7 @@ export function usePlanningOverlays({ activeLayers, selectedErf, toast }: UsePla
       });
     return () => {
       cancelled = true;
+      controller.abort();
     };
   }, [activeLayers, selectedErf?.id, selectedErf?.center, selectedCenterStr]);
 

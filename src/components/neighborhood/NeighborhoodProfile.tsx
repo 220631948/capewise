@@ -70,7 +70,9 @@ import {
 import {
   calculateNeighborhoodProfile,
   extractRepresentativePoint,
+  type RouteMetricsEntry,
 } from '../../services/neighborhoodProfile';
+import { auth } from '@/lib/firebase';
 import { AccessibilitySummary } from './AccessibilitySummary';
 import { InlineAlert } from '@/components/ui/InlineAlert';
 import { Checkbox } from '@/components/ui/Checkbox';
@@ -172,13 +174,59 @@ export const NeighborhoodProfile: React.FC<NeighborhoodProfileProps> = ({
       }
 
       const places: PlaceRecord[] = data.places || [];
+
+      // Attempt optional routed distance & duration lookup for nearest places
+      let routeMetricsByPlaceId: Record<string, RouteMetricsEntry> | undefined;
+      let routeUnavailableReason: string | undefined;
+      if (places.length > 0) {
+        try {
+          const routeHeaders: Record<string, string> = { 'Content-Type': 'application/json' };
+          const token = await auth?.currentUser?.getIdToken?.().catch(() => null);
+          if (token) {
+            routeHeaders.Authorization = `Bearer ${token}`;
+          }
+          const topDestinations = [...places]
+            .sort((a, b) => a.straightLineDistanceMeters - b.straightLineDistanceMeters)
+            .slice(0, 12)
+            .map((p) => ({ id: p.id, coordinates: p.location }));
+          const routeRes = await fetch('/api/spatial/route-metrics', {
+            method: 'POST',
+            headers: routeHeaders,
+            body: JSON.stringify({
+              origin: centerCoord,
+              destinations: topDestinations,
+              mode: 'walking',
+              timeoutMs: 2000,
+            }),
+          });
+          if (routeRes.ok) {
+            const routeData = (await routeRes.json()) as {
+              status?: string;
+              metrics?: Record<string, RouteMetricsEntry>;
+              reason?: string;
+            };
+            if (routeData.status === 'available' && routeData.metrics) {
+              routeMetricsByPlaceId = routeData.metrics;
+            } else if (routeData.reason) {
+              routeUnavailableReason = routeData.reason;
+            }
+          }
+        } catch {
+          // Non-blocking: fall back to straight-line distances with explicit unavailable reason
+        }
+      }
+
       const computedProfile = calculateNeighborhoodProfile(
         parcelId,
         centerCoord,
         selectedRadius,
         places,
         data.provider || 'google-places',
-        Boolean(data.cached)
+        Boolean(data.cached),
+        {
+          ...(routeMetricsByPlaceId ? { routeMetricsByPlaceId } : {}),
+          ...(routeUnavailableReason ? { routeUnavailableReason } : {}),
+        }
       );
 
       setProfileResult(computedProfile);

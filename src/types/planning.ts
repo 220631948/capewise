@@ -173,7 +173,7 @@ export interface DestinationPoint {
   mode: TravelMode;
 }
 
-export type AccessibilityGeometryKind = 'straight-line-estimate';
+export type AccessibilityGeometryKind = 'network-routed' | 'straight-line-estimate';
 
 export interface AccessibilityIsochroneBand {
   timeMinutes: number; // e.g. 5, 10, 15

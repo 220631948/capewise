@@ -594,6 +594,9 @@ import { createDevelopmentPrecedentRouter } from './src/server/routes/developmen
 import { registerPlacesRoutes } from './src/server/routes/placesRoutes.ts';
 import { registerHealthRoute } from './src/server/routes/healthRoute.ts';
 import { createAccessibilityRouter } from './src/server/routes/accessibilityRoutes.ts';
+import { createIsochroneRouter } from './src/server/routes/isochroneRoutes.ts';
+import { AccessibilityScorecardService } from './src/services/urban/AccessibilityScorecardService.ts';
+import { createRoutedIsochroneProviderAdapterFromEnv } from './src/services/urban/RoutedIsochroneProviderAdapter.ts';
 import { createNdviRouter } from './src/server/routes/ndviRoutes.ts';
 import { createCadastreTilesHealthHandler } from './src/server/routes/cadastreTilesHealthRoute.ts';
 import { createGeocodeRouter } from './src/server/routes/geocodeRoutes.ts';
@@ -5511,8 +5514,20 @@ async function startServer() {
   app.use(createEnvironmentalRiskRouter(requireAuth()));
   app.use('/api/planning/parcels', mapsLimiter);
   app.use(createDevelopmentPrecedentRouter(requireAuth()));
+  const routedIsochroneAdapter = createRoutedIsochroneProviderAdapterFromEnv();
+  const accessibilityTimeoutMs = Number(process.env.ROUTING_TIMEOUT_MS);
+  const accessibilityService = new AccessibilityScorecardService({
+    networkProvider: routedIsochroneAdapter,
+    timeoutMs:
+      Number.isFinite(accessibilityTimeoutMs) && accessibilityTimeoutMs >= 50
+        ? accessibilityTimeoutMs
+        : 4000,
+  });
+  app.use('/api/spatial/isochrone', mapsLimiter);
+  app.use('/api/spatial/route-metrics', mapsLimiter);
+  app.use(createIsochroneRouter(routedIsochroneAdapter, requireAuth()));
   app.use('/api/accessibility/scorecard', mapsLimiter);
-  app.use(createAccessibilityRouter(undefined, requireAuth()));
+  app.use(createAccessibilityRouter(accessibilityService, requireAuth()));
   app.use('/api/raster/stac', mapsLimiter);
   app.use(createNdviRouter());
   registerSuburbRoutes(app);

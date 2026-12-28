@@ -42,11 +42,16 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { Source, Layer } from 'react-map-gl/maplibre';
 import type { FeatureCollection, Point } from 'geojson';
 import { PlaceRecord } from '../../types/neighborhood';
+import type {
+  AccessibilityTravelMode,
+  NetworkContourSet,
+} from '../../types/accessibilityScorecard';
 import { isAllowedRadius } from '../../services/neighborhood/categoryMap';
 import {
   buildAmenityGeoJson,
   generateSearchBufferCircle,
 } from '../../services/neighborhoodProfile';
+import { contourSetToGeoJSON } from '../../services/planning/FifteenMinuteCityService';
 
 interface NeighborhoodMapLayersProps {
   selectedParcelId?: string | null;
@@ -74,13 +79,18 @@ export const NeighborhoodMapLayers: React.FC<NeighborhoodMapLayersProps> = ({
   const [amenityPlaces, setAmenityPlaces] = useState<PlaceRecord[]>([]);
   const [searchRadius, setSearchRadius] = useState<number>(0);
   const [searchCenter, setSearchCenter] = useState<[number, number] | null>(null);
+  const [routedContours, setRoutedContours] = useState<NetworkContourSet | null>(null);
+  const [routedMode, setRoutedMode] = useState<AccessibilityTravelMode>('walking');
+  const [showRoutedContours, setShowRoutedContours] = useState<boolean>(false);
 
-  // Clear layers when selected parcel is unselected
+  // Clear layers when selected parcel is unselected or changed
   useEffect(() => {
     if (!selectedParcelId) {
       setAmenityPlaces([]);
       setSearchRadius(0);
       setSearchCenter(null);
+      setRoutedContours(null);
+      setShowRoutedContours(false);
     }
   }, [selectedParcelId]);
 
@@ -102,6 +112,37 @@ export const NeighborhoodMapLayers: React.FC<NeighborhoodMapLayersProps> = ({
       window.removeEventListener('map:set-amenities', handleSetAmenities);
     };
   }, []);
+
+  // Listen to 'map:set-isochrones' dispatched by PropertyTab / AccessibilityScorecardCard
+  useEffect(() => {
+    const handleSetIsochrones = (e: Event) => {
+      const detail = (e as CustomEvent<{
+        contours?: NetworkContourSet | null;
+        mode?: AccessibilityTravelMode;
+        visible?: boolean;
+      }>).detail || {};
+      setRoutedContours(detail.contours ?? null);
+      if (detail.mode) {
+        setRoutedMode(detail.mode);
+      }
+      setShowRoutedContours(Boolean(detail.visible && detail.contours));
+    };
+
+    window.addEventListener('map:set-isochrones', handleSetIsochrones);
+    return () => {
+      window.removeEventListener('map:set-isochrones', handleSetIsochrones);
+    };
+  }, []);
+
+  // Compute GeoJSON for routed 5, 10, and 15 minute isochrone contours
+  const routedIsochroneGeoJson = useMemo(() => {
+    if (!showRoutedContours || !routedContours) return null;
+    try {
+      return contourSetToGeoJSON(routedContours, routedMode);
+    } catch {
+      return null;
+    }
+  }, [showRoutedContours, routedContours, routedMode]);
 
   // Compute GeoJSON for points
   const pointsGeoJson: FeatureCollection<Point> = useMemo(() => {
@@ -125,11 +166,34 @@ export const NeighborhoodMapLayers: React.FC<NeighborhoodMapLayersProps> = ({
     }
   }, [searchCenter, searchRadius]);
 
-  const hasData = amenityPlaces.length > 0 || Boolean(bufferGeoJson);
+  const hasData =
+    amenityPlaces.length > 0 || Boolean(bufferGeoJson) || Boolean(routedIsochroneGeoJson);
   if (!hasData) return null;
 
   return (
     <>
+      {/* Routed 5 / 10 / 15 Minute Isochrone Contours Layer */}
+      {routedIsochroneGeoJson && (
+        <Source id="routed-isochrone-src" type="geojson" data={routedIsochroneGeoJson}>
+          <Layer
+            id="routed-isochrone-fill"
+            type="fill"
+            paint={{
+              'fill-color': ['get', 'color'],
+              'fill-opacity': 0.16,
+            }}
+          />
+          <Layer
+            id="routed-isochrone-line"
+            type="line"
+            paint={{
+              'line-color': ['get', 'color'],
+              'line-width': 2.5,
+              'line-opacity': 0.85,
+            }}
+          />
+        </Source>
+      )}
       {/* Search Buffer Polygon Layer */}
       {bufferGeoJson && (
         <Source id="neighborhood-buffer-src" type="geojson" data={bufferGeoJson}>

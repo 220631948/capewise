@@ -80,6 +80,12 @@ export const AccessibilitySummary: React.FC<AccessibilitySummaryProps> = ({
   className = '',
 }) => {
   const transitSummary = summaries.find(s => s.category === 'public_transport');
+  const hasAnyRoutedMetrics = indicators.some(
+    ind => ind.routeDistanceMeters !== null && ind.routeDurationMinutes !== null
+  );
+  const firstUnavailableReason =
+    indicators.find(ind => ind.routeUnavailableReason)?.routeUnavailableReason ??
+    'routes_api_unconfigured';
 
   return (
     <div className={`space-y-4 ${className}`}>
@@ -92,12 +98,16 @@ export const AccessibilitySummary: React.FC<AccessibilitySummaryProps> = ({
           </h5>
         </div>
         <p className="text-xs text-fg-secondary mb-3 leading-relaxed">
-          Straight-line geodesic distance computed via Turf.js on WGS84 coordinates. No weighted composite score is computed in v1 to ensure transparent, audit-ready indicators.
+          {hasAnyRoutedMetrics
+            ? 'Shows routed travel distance and duration alongside straight-line geodesic distance.'
+            : 'Straight-line geodesic distance computed via Turf.js on WGS84 coordinates. No weighted composite score is computed in v1 to ensure transparent, audit-ready indicators.'}
         </p>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
           {indicators.map(ind => {
             const Icon = CATEGORY_ICONS[ind.category] || Info;
+            const hasRoute =
+              ind.routeDistanceMeters !== null && ind.routeDurationMinutes !== null;
             return (
               <div
                 key={ind.category}
@@ -115,11 +125,24 @@ export const AccessibilitySummary: React.FC<AccessibilitySummaryProps> = ({
                   </div>
                 </div>
                 <div className="text-right shrink-0">
-                  <span className="text-[11px] font-mono font-medium text-fg-primary">
-                    {ind.straightLineDistanceMeters !== null
-                      ? `${ind.straightLineDistanceMeters}m`
-                      : '—'}
-                  </span>
+                  {hasRoute ? (
+                    <div className="space-y-0.5">
+                      <span className="block text-[11px] font-mono font-semibold text-primary-700 dark:text-primary-300 tabular-nums">
+                        {ind.routeDurationMinutes} min • {ind.routeDistanceMeters}m
+                      </span>
+                      <span className="block text-[10px] font-mono text-fg-secondary tabular-nums">
+                        {ind.straightLineDistanceMeters !== null
+                          ? `${ind.straightLineDistanceMeters}m direct`
+                          : '—'}
+                      </span>
+                    </div>
+                  ) : (
+                    <span className="text-[11px] font-mono font-medium text-fg-primary tabular-nums">
+                      {ind.straightLineDistanceMeters !== null
+                        ? `${ind.straightLineDistanceMeters}m`
+                        : '—'}
+                    </span>
+                  )}
                 </div>
               </div>
             );
@@ -127,18 +150,20 @@ export const AccessibilitySummary: React.FC<AccessibilitySummaryProps> = ({
         </div>
       </div>
 
-      {/* Routes API Notice */}
-      <div className="flex items-start gap-2.5 p-3 rounded-lg bg-muted/40 border border-border-default text-fg-secondary">
-        <Route className="w-4 h-4 text-surface-400 shrink-0 mt-0.5" />
-        <div className="text-xs leading-relaxed">
-          <span className="font-semibold text-fg-primary">Route Distance:</span>{' '}
-          Turn-by-turn route calculations are currently unconfigured on this environment (
-          <code className="px-1 py-0.5 bg-muted rounded text-[10px]">
-            routes_api_unconfigured
-          </code>
-          ). Distances represent exact straight-line geodesic measurements.
+      {/* Routes API Notice — shown only when routing is unavailable */}
+      {!hasAnyRoutedMetrics && (
+        <div className="flex items-start gap-2.5 p-3 rounded-lg bg-muted/40 border border-border-default text-fg-secondary">
+          <Route className="w-4 h-4 text-surface-400 shrink-0 mt-0.5" />
+          <div className="text-xs leading-relaxed">
+            <span className="font-semibold text-fg-primary">Route Distance:</span>{' '}
+            Turn-by-turn route calculations are currently unavailable (
+            <code className="px-1 py-0.5 bg-muted rounded text-[10px]">
+              {firstUnavailableReason}
+            </code>
+            ). Distances represent straight-line geodesic measurements.
+          </div>
         </div>
-      </div>
+      )}
 
       {/* Cape Town Transit Reality Caveat */}
       {transitSummary?.caveat && (

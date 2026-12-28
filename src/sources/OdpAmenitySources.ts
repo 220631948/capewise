@@ -82,6 +82,42 @@
  * ============================================================
  */
 import { MapSourceContract } from '../contracts/MapSourceContract';
+import { COCT_COMMERCIAL_CLEARANCE_APPROVED } from '../config/complianceFlags';
+
+/**
+ * Returns true only when CoCT commercial redistribution clearance has been
+ * explicitly approved either at compile time or via server environment flag.
+ */
+export function isCoctCommercialClearanceApproved(): boolean {
+  if (COCT_COMMERCIAL_CLEARANCE_APPROVED) return true;
+  if (typeof process !== 'undefined' && process.env?.COCT_COMMERCIAL_CLEARANCE_APPROVED === 'true') {
+    return true;
+  }
+  return false;
+}
+
+/**
+ * Returns cleared CoCT ODP amenity FeatureServer URLs when commercial clearance
+ * is approved, or an empty object when COCT_COMMERCIAL_CLEARANCE_APPROVED=false.
+ */
+export function getClearedOdpAmenityUrls(): Partial<{
+  libraries: string;
+  health: string;
+  mycitiStops: string;
+  parks: string;
+  railway: string;
+}> {
+  if (!isCoctCommercialClearanceApproved()) {
+    return {};
+  }
+  return {
+    libraries: ODP_LIBRARIES_FEATURE_URL,
+    health: ODP_HEALTH_FEATURE_URL,
+    mycitiStops: ODP_MYCITI_STOPS_FEATURE_URL,
+    parks: ODP_PARKS_FEATURE_URL,
+    railway: ODP_RAILWAY_FEATURE_URL,
+  };
+}
 
 // Verified-live public ODP FeatureServer layer roots (EPSG:4326).
 export const ODP_PARKING_FEATURE_URL =

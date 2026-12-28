@@ -56,7 +56,7 @@
  * ============================================================
  */
 
-import React from 'react';
+import React, { useState, useEffect } from 'react';
 import { 
   Building2, 
   Map, 
@@ -75,6 +75,8 @@ import { ParcelOverlaysList } from '@/components/property/ParcelOverlaysList';
 import { ParcelNextActionPanel } from '@/components/property/ParcelNextActionPanel';
 import { ParcelNotesPanel } from '@/components/property/ParcelNotesPanel';
 import { AccessibilityScorecardCard } from '@/components/property/AccessibilityScorecardCard';
+import { useAccessibilityScorecard } from '@/hooks/useAccessibilityScorecard';
+import type { AccessibilityTravelMode } from '@/types/accessibilityScorecard';
 import { detectOwnershipChange } from '@/services/ownershipService';
 import { cn, scrubPopiaData } from '@/lib/utils';
 import { DossierTierComparisonTable } from '@/components/commercial/DossierTierComparisonTable';
@@ -95,6 +97,46 @@ export const PropertyTab: React.FC<DrawerTabComponentProps> = ({
   className,
 }) => {
   const { toast } = useToast();
+  const [accessibilityMode, setAccessibilityMode] = useState<AccessibilityTravelMode>('walking');
+  const [showContoursOnMap, setShowContoursOnMap] = useState(false);
+  const {
+    scorecard: accessibilityScorecard,
+    isLoading: isAccessibilityLoading,
+    refetch: refetchAccessibility,
+  } = useAccessibilityScorecard(feature as unknown as Parameters<typeof useAccessibilityScorecard>[0], accessibilityMode);
+
+  // Sync routed isochrone contours to MapLibre via 'map:set-isochrones' and clear on unmount/parcel switch
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    window.dispatchEvent(
+      new CustomEvent('map:set-isochrones', {
+        detail: {
+          contours:
+            showContoursOnMap && accessibilityScorecard?.status === 'available'
+              ? accessibilityScorecard.isochroneContours
+              : null,
+          mode: accessibilityMode,
+          visible: Boolean(
+            showContoursOnMap &&
+              accessibilityScorecard?.status === 'available' &&
+              accessibilityScorecard.isochroneContours
+          ),
+        },
+      })
+    );
+  }, [showContoursOnMap, accessibilityScorecard, accessibilityMode]);
+
+  useEffect(() => {
+    return () => {
+      if (typeof window === 'undefined') return;
+      window.dispatchEvent(
+        new CustomEvent('map:set-isochrones', {
+          detail: { contours: null, mode: 'walking', visible: false },
+        })
+      );
+    };
+  }, [feature?.id]);
+
   const erfLabel = feature ? `ERF ${feature.erfNumber || feature.id}` : 'this parcel';
   return (
     <div className={cn("space-y-4 animate-in fade-in", className)}>
@@ -251,8 +293,17 @@ export const PropertyTab: React.FC<DrawerTabComponentProps> = ({
       <ParcelNextActionPanel parcel={feature as unknown as Record<string, unknown>} onCreateDeal={() => setIsAddDealOpen(true)} className="mt-3" />
       <ParcelNotesPanel parcel={feature as unknown as Record<string, unknown>} className="mt-3" />
 
-      {/* PBI-053: 15-Minute City & Transit Accessibility Scorecard */}
-      <AccessibilityScorecardCard scorecard={null} className="mt-3" />
+      {/* 15-Minute City & Transit Accessibility Scorecard */}
+      <AccessibilityScorecardCard
+        scorecard={accessibilityScorecard}
+        isLoading={isAccessibilityLoading}
+        mode={accessibilityMode}
+        onModeChange={setAccessibilityMode}
+        showContoursOnMap={showContoursOnMap}
+        onToggleContoursOnMap={() => setShowContoursOnMap((prev) => !prev)}
+        onRetry={refetchAccessibility}
+        className="mt-3"
+      />
 
       {/* Raw Source Attributes Expander */}
       <details className="group">

@@ -102,6 +102,7 @@ export interface CategorySummary {
   nearestPlace: PlaceRecord | null;
   nearestStraightLineDistanceMeters: number | null;
   routeDistanceMeters: number | null;
+  routeDurationMinutes?: number | null;
   routeUnavailableReason?: string;
   places: PlaceRecord[];
   caveat?: string;
@@ -112,9 +113,9 @@ export interface NearestCategoryIndicator {
   label: string;
   nearestPlaceName: string | null;
   straightLineDistanceMeters: number | null;
-  routeDistanceMeters: null;
-  routeDurationMinutes: null;
-  routeUnavailableReason: string;
+  routeDistanceMeters: number | null;
+  routeDurationMinutes: number | null;
+  routeUnavailableReason?: string;
 }
 
 export interface NeighborhoodProfileResult {
