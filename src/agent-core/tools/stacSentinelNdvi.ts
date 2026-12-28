@@ -117,9 +117,11 @@ interface StacSceneFeature {
 }
 
 export function createStacSentinelNdviTool(
-  deps?: Partial<Pick<AgentEngineDeps, "fetch">>,
+  deps?: Partial<Pick<AgentEngineDeps, "fetch" | "now">>,
   options?: StacSentinelNdviOptions
 ): CapeWiseTool<StacSentinelNdviInput> {
+  const nowFn: () => Date = deps?.now ?? (() => new Date());
+
   return {
     name: "stac_sentinel_ndvi",
     description:
@@ -163,7 +165,7 @@ export function createStacSentinelNdviTool(
       }
 
       const days = input.daysLookback ?? 30;
-      const now = new Date();
+      const now = nowFn();
       const startDate = new Date(now.getTime() - days * 24 * 60 * 60 * 1000);
       const datetime = `${startDate.toISOString()}/${now.toISOString()}`;
 
@@ -187,8 +189,9 @@ export function createStacSentinelNdviTool(
       let scene: StacSceneFeature | null = null;
       let resolvedCatalog: StacCatalogEndpoint = STAC_SENTINEL_CATALOGS[0];
 
+      let result;
       try {
-        const result = await fetchWithOsintPolicy(
+        result = await fetchWithOsintPolicy(
           STAC_SENTINEL_CATALOGS.map((catalog) => ({
             url: catalog.searchUrl,
             host: catalog.host,
@@ -201,18 +204,25 @@ export function createStacSentinelNdviTool(
             timeoutMs: options?.timeoutMs,
           }
         );
-
-        resolvedCatalog =
-          STAC_SENTINEL_CATALOGS[result.attemptIndex] ?? STAC_SENTINEL_CATALOGS[0];
-
-        if (result.response.ok) {
-          const data = (await result.response.json()) as { features?: StacSceneFeature[] };
-          if (Array.isArray(data.features) && data.features.length > 0) {
-            scene = data.features[0];
-          }
-        }
       } catch (err) {
-        console.warn("[stacSentinelNdvi] STAC search failed across all catalogs:", err);
+        const detail = err instanceof Error ? err.message : String(err);
+        throw new Error(
+          `STAC Sentinel-2 search failed across all endpoints (${detail})`
+        );
+      }
+
+      resolvedCatalog =
+        STAC_SENTINEL_CATALOGS[result.attemptIndex] ?? STAC_SENTINEL_CATALOGS[0];
+
+      if (!result.response.ok) {
+        throw new Error(
+          `STAC Sentinel-2 search failed across all endpoints (${resolvedCatalog.searchUrl}: HTTP ${result.response.status})`
+        );
+      }
+
+      const data = (await result.response.json()) as { features?: StacSceneFeature[] };
+      if (Array.isArray(data.features) && data.features.length > 0) {
+        scene = data.features[0];
       }
 
       if (!scene) {
@@ -220,7 +230,7 @@ export function createStacSentinelNdviTool(
           content: [
             {
               type: "text",
-              text: `No cloud-free Sentinel-2 satellite passes found within ${days} days over bounding box [${input.bbox.join(", ")}]. External cloud occlusion or offline gateway.`,
+              text: `No cloud-free Sentinel-2 satellite passes found within ${days} days over bounding box [${input.bbox.join(", ")}].`,
             },
           ],
           evidence: [],
@@ -264,7 +274,7 @@ export function createStacSentinelNdviTool(
         source: "stac-sentinel2",
         sourceUrl: resolvedCatalog.catalogUrl,
         toolName: "stac_sentinel_ndvi",
-        capturedAt: new Date().toISOString(),
+        capturedAt: now.toISOString(),
         geometryType: "polygon",
         confidence: isMarginalCloud ? "medium" : "high",
         tier: 1,

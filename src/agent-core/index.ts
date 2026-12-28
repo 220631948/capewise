@@ -60,7 +60,7 @@ export { AgentEngine };
 export { createDefaultRegistry, findTool } from './tools/registry';
 export { createOsmQueryTool } from './tools/osmQuery';
 export { createOsmGeocoderTool } from './tools/osmGeocoder';
-export { stacSentinelNdviTool, createStacSentinelNdviTool } from './tools/stacSentinelNdvi';
+export { createStacSentinelNdviTool, stacSentinelNdviTool } from './tools/stacSentinelNdvi';
 export { createWesternCapeGisTool } from './tools/westernCapeGis';
 export { createStreetViewMetadataTool } from './tools/streetViewMetadata';
 export { plan, classifyIntent, extractRadiusMeters } from './planner/deterministicPlanner';
