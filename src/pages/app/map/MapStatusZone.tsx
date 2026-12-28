@@ -74,6 +74,7 @@ import { OverviewMiniMap } from "@/components/map/OverviewMiniMap";
 import { useOverlayRegistry } from "@/store/overlayRegistryStore";
 import { useOptionalMapWorkspace } from "./MapWorkspaceContext";
 import type { UnifiedBaseStyle, HeatmapMode } from "@/types/spatial";
+import type { Viewpoint } from "./capeTownViewpoints";
 
 export interface MapStatusZoneProps {
   viewState: {
@@ -115,6 +116,10 @@ export interface MapStatusZoneProps {
   isTableDrawerOpen?: boolean;
   /** Zoom to the browser's reported location. */
   onLocateUser?: () => void;
+  /** Fly to a curated 3D landmark viewpoint. */
+  onSelectViewpoint?: (viewpoint: Viewpoint) => void;
+  /** Currently active 3D landmark viewpoint name or id. */
+  activeViewpoint?: string | null;
 }
 
 export const MapStatusZone: React.FC<MapStatusZoneProps> = ({
@@ -149,6 +154,8 @@ export const MapStatusZone: React.FC<MapStatusZoneProps> = ({
   showGeoprocessing = false,
   isTableDrawerOpen = false,
   onLocateUser,
+  onSelectViewpoint,
+  activeViewpoint = null,
 }) => {
   const isMobileSheetOpen = useOverlayRegistry((s) => s.isMobileSheetOpen);
   const workspace = useOptionalMapWorkspace();
@@ -314,6 +321,8 @@ export const MapStatusZone: React.FC<MapStatusZoneProps> = ({
             onZoomIn={() => mapRef.current?.zoomIn()}
             onZoomOut={() => mapRef.current?.zoomOut()}
             onLocate={onLocateUser}
+            onSelectViewpoint={onSelectViewpoint}
+            activeViewpoint={activeViewpoint}
             currentBaseMap={currentBaseMap}
             onSelectBaseMap={onSelectBaseMap}
             activeHeatmap={activeHeatmap}
