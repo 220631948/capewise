@@ -13,7 +13,7 @@ import assert from 'node:assert/strict';
 import React, { act } from 'react';
 import { JSDOM } from 'jsdom';
 import { auth } from '@/lib/firebase';
-import { BillingPlansTab, type BillingPlansTabProps } from '@/components/settings/BillingPlansTab';
+import type { BillingPlansTabProps } from '@/components/settings/BillingPlansTab';
 import { listPublicPlans } from '@/services/billing/planCatalog';
 
 async function withBillingTabDom(
@@ -28,6 +28,20 @@ async function withBillingTabDom(
 
   const prevWindow = globalThis.window;
   const prevDocument = globalThis.document;
+  const prevHTMLElement = globalThis.HTMLElement;
+  const prevElement = globalThis.Element;
+  const prevNode = globalThis.Node;
+  const prevSVGElement = globalThis.SVGElement;
+  const prevEvent = globalThis.Event;
+  const prevEventTarget = globalThis.EventTarget;
+  const prevCustomEvent = globalThis.CustomEvent;
+  const prevNodeFilter = globalThis.NodeFilter;
+  const prevHTMLButtonElement = globalThis.HTMLButtonElement;
+  const prevHTMLInputElement = globalThis.HTMLInputElement;
+  const prevKeyboardEvent = globalThis.KeyboardEvent;
+  const prevMouseEvent = globalThis.MouseEvent;
+  const prevResizeObserver = (globalThis as Record<string, unknown>).ResizeObserver;
+  const prevMutationObserver = globalThis.MutationObserver;
   const prevFetch = globalThis.fetch;
   const prevUser = auth.currentUser;
   const prevAct = (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT;
@@ -35,8 +49,29 @@ async function withBillingTabDom(
   const prevRaf = (globalThis as Record<string, unknown>).requestAnimationFrame;
   const prevCaf = (globalThis as Record<string, unknown>).cancelAnimationFrame;
 
+  class MockResizeObserver {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  }
+
   (globalThis as Record<string, unknown>).window = dom.window;
   (globalThis as Record<string, unknown>).document = dom.window.document;
+  (globalThis as Record<string, unknown>).HTMLElement = dom.window.HTMLElement;
+  (globalThis as Record<string, unknown>).Element = dom.window.Element;
+  (globalThis as Record<string, unknown>).Node = dom.window.Node;
+  (globalThis as Record<string, unknown>).SVGElement = dom.window.SVGElement;
+  (globalThis as Record<string, unknown>).Event = dom.window.Event;
+  (globalThis as Record<string, unknown>).EventTarget = dom.window.EventTarget;
+  (globalThis as Record<string, unknown>).CustomEvent = dom.window.CustomEvent;
+  (globalThis as Record<string, unknown>).NodeFilter = dom.window.NodeFilter;
+  (globalThis as Record<string, unknown>).HTMLButtonElement = dom.window.HTMLButtonElement;
+  (globalThis as Record<string, unknown>).HTMLInputElement = dom.window.HTMLInputElement;
+  (globalThis as Record<string, unknown>).KeyboardEvent = dom.window.KeyboardEvent;
+  (globalThis as Record<string, unknown>).MouseEvent = dom.window.MouseEvent;
+  (globalThis as Record<string, unknown>).ResizeObserver = MockResizeObserver;
+  (globalThis as Record<string, unknown>).MutationObserver = dom.window.MutationObserver;
+  (dom.window as unknown as Record<string, unknown>).ResizeObserver = MockResizeObserver;
   (globalThis as Record<string, unknown>).getComputedStyle = dom.window.getComputedStyle.bind(dom.window);
   (globalThis as Record<string, unknown>).requestAnimationFrame =
     dom.window.requestAnimationFrame?.bind(dom.window) ?? ((cb: FrameRequestCallback) => setTimeout(cb, 0));
@@ -51,6 +86,7 @@ async function withBillingTabDom(
   };
 
   const { createRoot } = await import('react-dom/client');
+  const { BillingPlansTab } = await import('@/components/settings/BillingPlansTab');
   const container = dom.window.document.getElementById('app')!;
   const root = createRoot(container);
 
@@ -62,6 +98,9 @@ async function withBillingTabDom(
       await Promise.resolve();
       await Promise.resolve();
     });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
 
     await fn({ dom, container });
   } finally {
@@ -72,6 +111,20 @@ async function withBillingTabDom(
     (auth as any).currentUser = prevUser;
     (globalThis as Record<string, unknown>).window = prevWindow;
     (globalThis as Record<string, unknown>).document = prevDocument;
+    (globalThis as Record<string, unknown>).HTMLElement = prevHTMLElement;
+    (globalThis as Record<string, unknown>).Element = prevElement;
+    (globalThis as Record<string, unknown>).Node = prevNode;
+    (globalThis as Record<string, unknown>).SVGElement = prevSVGElement;
+    (globalThis as Record<string, unknown>).Event = prevEvent;
+    (globalThis as Record<string, unknown>).EventTarget = prevEventTarget;
+    (globalThis as Record<string, unknown>).CustomEvent = prevCustomEvent;
+    (globalThis as Record<string, unknown>).NodeFilter = prevNodeFilter;
+    (globalThis as Record<string, unknown>).HTMLButtonElement = prevHTMLButtonElement;
+    (globalThis as Record<string, unknown>).HTMLInputElement = prevHTMLInputElement;
+    (globalThis as Record<string, unknown>).KeyboardEvent = prevKeyboardEvent;
+    (globalThis as Record<string, unknown>).MouseEvent = prevMouseEvent;
+    (globalThis as Record<string, unknown>).ResizeObserver = prevResizeObserver;
+    (globalThis as Record<string, unknown>).MutationObserver = prevMutationObserver;
     (globalThis as Record<string, unknown>).getComputedStyle = prevGetComputedStyle;
     (globalThis as Record<string, unknown>).requestAnimationFrame = prevRaf;
     (globalThis as Record<string, unknown>).cancelAnimationFrame = prevCaf;
@@ -327,6 +380,137 @@ describe('BillingPlansTab UI states', () => {
         for (const th of headers) {
           assert.equal(th.getAttribute('scope'), 'col', `Header "${th.textContent}" must declare scope="col"`);
         }
+      }
+    );
+  });
+
+  it('highlights selectedPlanId, opens confirmation dialog for eligible billing admin on free plan without auto-submitting checkout, and clears query on dismissal', async () => {
+    const postCalls: string[] = [];
+    let clearedCount = 0;
+    const mockFetch: typeof fetch = async (input: any, init?: any) => {
+      const url = String(input);
+      if (init?.method === 'POST') {
+        postCalls.push(url);
+      }
+      if (url.includes('/api/billing/subscription')) {
+        return new Response(
+          JSON.stringify({
+            subscription: {
+              tenantId: 'tenant-1',
+              planId: 'free',
+              status: 'active',
+              currentPeriodStart: null,
+              currentPeriodEnd: null,
+              exportQuota: 5,
+              exportsUsed: 0,
+              maxUsers: 2,
+              monthlyPriceZar: 0,
+              cancelAtPeriodEnd: false,
+            },
+            seatUsage: { currentUsers: 1, maxUsers: 2 },
+            plans: listPublicPlans(),
+            pspConfigured: true,
+          }),
+          { status: 200 }
+        );
+      }
+      if (url.includes('/api/billing/invoices')) {
+        return new Response(JSON.stringify({ invoices: [] }), { status: 200 });
+      }
+      return new Response('{}', { status: 404 });
+    };
+
+    await withBillingTabDom(
+      {
+        tenantId: 'tenant-1',
+        tenantName: 'Alpha',
+        canManageBilling: true,
+        selectedPlanId: 'team',
+        onClearSelectedPlan: () => {
+          clearedCount += 1;
+        },
+      },
+      mockFetch,
+      async ({ dom, container }) => {
+        const teamCard = container.querySelector('[data-testid="plan-card-team"]');
+        assert.ok(teamCard, 'Team card must render');
+        assert.equal(teamCard.getAttribute('data-selected-plan'), 'true', 'Team card must be marked selected');
+
+        const dialog = dom.window.document.querySelector('[role="alertdialog"]');
+        assert.ok(dialog, 'Confirmation dialog must open automatically for eligible billing admin');
+        assert.match(dialog.textContent || '', /Upgrade to Team/);
+        assert.equal(postCalls.length, 0, 'Must never auto-submit checkout on page load');
+
+        const cancelBtn = Array.from<HTMLButtonElement>(
+          dialog.querySelectorAll('button') as Iterable<HTMLButtonElement>
+        ).find((b) => (b.textContent || '').trim() === 'Cancel');
+        assert.ok(cancelBtn, 'Cancel button must render inside confirmation dialog');
+
+        await act(async () => {
+          cancelBtn.click();
+          await Promise.resolve();
+        });
+
+        assert.equal(clearedCount, 1, 'Dismissing confirmation dialog must call onClearSelectedPlan');
+      }
+    );
+  });
+
+  it('does not open confirmation dialog when user lacks manage_billing, already uses the requested tier, or exceeds seat limits', async () => {
+    const createFetch = (planId: 'free' | 'team', currentUsers: number): typeof fetch => async (input: any) => {
+      const url = String(input);
+      if (url.includes('/api/billing/subscription')) {
+        return new Response(
+          JSON.stringify({
+            subscription: {
+              tenantId: 'tenant-1',
+              planId,
+              status: 'active',
+              currentPeriodStart: '2026-12-01T00:00:00.000Z',
+              currentPeriodEnd: '2027-01-01T00:00:00.000Z',
+              exportQuota: planId === 'team' ? 200 : 5,
+              exportsUsed: 0,
+              maxUsers: planId === 'team' ? 15 : 2,
+              monthlyPriceZar: planId === 'team' ? 660 : 0,
+              cancelAtPeriodEnd: false,
+            },
+            seatUsage: { currentUsers, maxUsers: planId === 'team' ? 15 : 2 },
+            plans: listPublicPlans(),
+            pspConfigured: true,
+          }),
+          { status: 200 }
+        );
+      }
+      if (url.includes('/api/billing/invoices')) {
+        return new Response(JSON.stringify({ invoices: [] }), { status: 200 });
+      }
+      return new Response('{}', { status: 404 });
+    };
+
+    // Case 1: lacks manage_billing
+    await withBillingTabDom(
+      { tenantId: 'tenant-1', tenantName: 'Alpha', canManageBilling: false, selectedPlanId: 'team' },
+      createFetch('free', 1),
+      async ({ dom }) => {
+        assert.equal(dom.window.document.querySelector('[role="alertdialog"]'), null);
+      }
+    );
+
+    // Case 2: already on requested tier
+    await withBillingTabDom(
+      { tenantId: 'tenant-1', tenantName: 'Alpha', canManageBilling: true, selectedPlanId: 'team' },
+      createFetch('team', 2),
+      async ({ dom }) => {
+        assert.equal(dom.window.document.querySelector('[role="alertdialog"]'), null);
+      }
+    );
+
+    // Case 3: downgrade exceeds seat limit (8 seats > Pro's 5 seats)
+    await withBillingTabDom(
+      { tenantId: 'tenant-1', tenantName: 'Alpha', canManageBilling: true, selectedPlanId: 'pro' },
+      createFetch('team', 8),
+      async ({ dom }) => {
+        assert.equal(dom.window.document.querySelector('[role="alertdialog"]'), null);
       }
     );
   });

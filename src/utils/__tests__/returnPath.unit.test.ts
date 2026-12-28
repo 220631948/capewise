@@ -37,8 +37,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  buildAuthSwitchPath,
   isInviteJoinReturnDestination,
   isSafeInternalPath,
+  parseSelectedPaidPlan,
+  resolveAuthRedirectDestination,
   resolveInternalReturnDestination,
 } from '../returnPath.ts';
 
@@ -131,4 +134,53 @@ test('isInviteJoinReturnDestination detects safe /join?invite= targets and rejec
     false,
   );
   assert.equal(isInviteJoinReturnDestination(null), false);
+});
+
+test('parseSelectedPaidPlan accepts paid tiers and rejects free or unknown values', () => {
+  assert.equal(parseSelectedPaidPlan('?plan=pro'), 'pro');
+  assert.equal(parseSelectedPaidPlan('?plan=team'), 'team');
+  assert.equal(parseSelectedPaidPlan('?plan=enterprise'), 'enterprise');
+  assert.equal(parseSelectedPaidPlan('?plan=free'), null);
+  assert.equal(parseSelectedPaidPlan('?plan=invalid'), null);
+  assert.equal(parseSelectedPaidPlan(''), null);
+});
+
+test('resolveAuthRedirectDestination honors explicit from over ?plan= and falls back safely', () => {
+  assert.equal(
+    resolveAuthRedirectDestination(undefined, '?plan=team'),
+    '/app/settings?tab=billing&plan=team',
+  );
+  assert.equal(
+    resolveAuthRedirectDestination(undefined, '?plan=invalid'),
+    '/app/map',
+  );
+  assert.equal(
+    resolveAuthRedirectDestination(undefined, '?plan=free'),
+    '/app/map',
+  );
+  // Explicit invite or internal deep link always takes precedence over ?plan=
+  assert.deepEqual(
+    resolveAuthRedirectDestination(
+      { pathname: '/join', search: '?invite=INV-1234567890AB', hash: '' },
+      '?plan=pro',
+    ),
+    { pathname: '/join', search: '?invite=INV-1234567890AB', hash: '' },
+  );
+  // Open-redirect attempts in from are ignored, falling back to valid ?plan= or /app/map
+  assert.equal(
+    resolveAuthRedirectDestination('//evil.example/steal', '?plan=pro'),
+    '/app/settings?tab=billing&plan=pro',
+  );
+  assert.equal(
+    resolveAuthRedirectDestination('https://evil.example/steal', '?plan=invalid'),
+    '/app/map',
+  );
+});
+
+test('buildAuthSwitchPath preserves valid paid ?plan= across sign-up/sign-in toggles', () => {
+  assert.equal(buildAuthSwitchPath('/sign-in', '?plan=pro'), '/sign-in?plan=pro');
+  assert.equal(buildAuthSwitchPath('/sign-up', '?plan=enterprise'), '/sign-up?plan=enterprise');
+  assert.equal(buildAuthSwitchPath('/sign-in', '?plan=free'), '/sign-in');
+  assert.equal(buildAuthSwitchPath('/sign-up', '?plan=invalid'), '/sign-up');
+  assert.equal(buildAuthSwitchPath('/sign-in', ''), '/sign-in');
 });

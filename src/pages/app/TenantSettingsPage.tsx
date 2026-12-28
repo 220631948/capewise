@@ -76,6 +76,7 @@ import { resolveAccentColorHex } from '@/services/branding/pdfBrandingAdapter';
 import { invalidateTenantBrandingCache } from '@/services/branding/clientBranding';
 import { canManageBilling } from '@/lib/roles';
 import { BillingPlansTab } from '@/components/settings/BillingPlansTab';
+import { isPaidPlanTier, type PaidPlanTier } from '@/services/billing/planCatalog';
 import { HeadingSection, SectionHeading } from '@/components/ui/SectionHeading';
 import { 
   Shield, 
@@ -180,6 +181,21 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
     billingReturnParam === 'success' || billingReturnParam === 'cancelled'
       ? billingReturnParam
       : null;
+  const requestedPlanParam = searchParams.get('plan');
+  const selectedPlanId: PaidPlanTier | null = isPaidPlanTier(requestedPlanParam)
+    ? requestedPlanParam
+    : null;
+  const handleClearSelectedPlan = useCallback(() => {
+    setSearchParams(
+      (prev) => {
+        if (!prev.has('plan')) return prev;
+        const next = new URLSearchParams(prev);
+        next.delete('plan');
+        return next;
+      },
+      { replace: true },
+    );
+  }, [setSearchParams]);
   // Tab states & active setting values
   const [activeTab, setActiveTab] = useState<string>(() => {
     if (requestedTab === 'billing') return 'billing';
@@ -1758,6 +1774,8 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
                 tenantName={tenant?.name || orgName}
                 canManageBilling={hasBillingAccess}
                 billingReturnStatus={billingReturnStatus}
+                selectedPlanId={selectedPlanId}
+                onClearSelectedPlan={handleClearSelectedPlan}
                 onSubscriptionChanged={async () => {
                   if (profile?.tenantId) {
                     const refreshed = await loadTenant(profile.tenantId);

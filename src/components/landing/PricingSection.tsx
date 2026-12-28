@@ -67,6 +67,7 @@ import {
 import { useOptionalAuth } from "@/contexts/AuthContext";
 import { canManageBilling } from "@/lib/roles";
 import {
+  isPaidPlanTier,
   listPublicPlans,
   type SubscriptionPlanDefinition,
 } from "@/services/billing/planCatalog";
@@ -99,9 +100,11 @@ export function resolveSubscriptionPlanCta(
   plan: SubscriptionPlanDefinition,
   options: { isAuthenticated: boolean; isBillingAdmin: boolean }
 ): SubscriptionPlanCta {
+  const isPaid = isPaidPlanTier(plan.id);
+
   if (options.isBillingAdmin) {
     return {
-      to: "/app/settings?tab=billing",
+      to: isPaid ? `/app/settings?tab=billing&plan=${plan.id}` : "/app/settings?tab=billing",
       label: plan.monthlyPriceZar === 0 ? "Manage in Billing" : `Choose ${plan.name}`,
       note: "Self-serve PayFast checkout and VAT receipts in Settings > Billing.",
     };
@@ -116,7 +119,7 @@ export function resolveSubscriptionPlanCta(
   }
 
   return {
-    to: "/sign-up",
+    to: isPaid ? `/sign-up?plan=${plan.id}` : "/sign-up",
     label: plan.monthlyPriceZar === 0 ? "Start free pilot" : `Start with ${plan.name}`,
     note:
       plan.monthlyPriceZar === 0
@@ -126,6 +129,8 @@ export function resolveSubscriptionPlanCta(
 }
 
 export interface PricingSectionProps {
+  /** Heading tag for the section title ('h1' on /pricing, 'h2' on /). */
+  headingAs?: "h1" | "h2";
   /** Optional auth override for isolated unit testing. */
   authOverride?: {
     user: User | null;
@@ -134,7 +139,11 @@ export interface PricingSectionProps {
   };
 }
 
-export const PricingSection: React.FC<PricingSectionProps> = ({ authOverride }) => {
+export const PricingSection: React.FC<PricingSectionProps> = ({
+  headingAs = "h2",
+  authOverride,
+}) => {
+  const CardHeading = headingAs === "h1" ? "h2" : "h3";
   const reduceMotion = useReducedMotion();
   const authContext = useOptionalAuth();
   const user = authOverride ? authOverride.user : (authContext?.user ?? null);
@@ -162,6 +171,7 @@ export const PricingSection: React.FC<PricingSectionProps> = ({ authOverride }) 
         <SpatialSectionHeader
           eyebrow="Pricing & Self-Serve Access"
           id="pricing-heading"
+          headingAs={headingAs}
           title={
             <>
               Transparent ZAR plans that{" "}
@@ -186,9 +196,9 @@ export const PricingSection: React.FC<PricingSectionProps> = ({ authOverride }) 
           <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 lg:items-center">
             <div className="lg:col-span-8">
               <div className="mb-2 flex flex-wrap items-center gap-2">
-                <h3 className="font-display text-xl font-bold text-surface-50">
+                <CardHeading className="font-display text-xl font-bold text-surface-50">
                   Explore &amp; Instant Reports
-                </h3>
+                </CardHeading>
                 <span className="rounded border border-primary-500/40 bg-primary-500/15 px-2.5 py-0.5 font-mono text-[10px] font-bold uppercase text-primary-300">
                   Guest · Pay-per-dossier
                 </span>
@@ -265,9 +275,9 @@ export const PricingSection: React.FC<PricingSectionProps> = ({ authOverride }) 
                   {/* Name + badge */}
                   <div className="mb-4">
                     <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-                      <h3 className="font-display text-lg font-bold text-surface-50">
+                      <CardHeading className="font-display text-lg font-bold text-surface-50">
                         {plan.name}
-                      </h3>
+                      </CardHeading>
                       {isPopular && (
                         <span className="rounded border border-primary-500/40 bg-primary-500/15 px-2 py-0.5 font-mono text-[10px] font-bold uppercase text-primary-300">
                           Most Popular

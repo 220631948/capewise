@@ -65,9 +65,13 @@ import { WebGLBackground } from '@/components/ui/WebGLBackground';
 import { ShieldCheck, UserPlus, Eye, EyeOff } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import {
+  buildAuthSwitchPath,
   isInviteJoinReturnDestination,
-  resolveInternalReturnDestination,
+  parseSelectedPaidPlan,
+  resolveAuthRedirectDestination,
 } from '@/utils/returnPath';
+import { getPlanDefinition } from '@/services/billing/planCatalog';
+import { formatZar } from '@/utils/formatters';
 import { AUTH_COPY } from '@/utils/displayCopy';
 
 import { useRouteMeta } from '@/hooks/useRouteMeta';
@@ -105,9 +109,13 @@ export const SignUpPage = () => {
       ? error.code
       : '';
 
+  const selectedPlanId = parseSelectedPaidPlan(location.search);
+  const selectedPlan = selectedPlanId ? getPlanDefinition(selectedPlanId) : null;
+  const signInSwitchPath = buildAuthSwitchPath('/sign-in', location.search);
+
   const resolveTargetDestination = useCallback(
-    () => resolveInternalReturnDestination(location.state?.from),
-    [location.state],
+    () => resolveAuthRedirectDestination(location.state?.from, location.search),
+    [location.state, location.search],
   );
   const isInviteClaimFlow = isInviteJoinReturnDestination(location.state?.from);
 
@@ -253,6 +261,23 @@ export const SignUpPage = () => {
           </div>
           <h1 className="text-4xl font-bold tracking-tight text-white mb-3 font-display">{AUTH_COPY.signUpTitle}</h1>
           <p className="text-surface-200 font-light tracking-wide">{AUTH_COPY.signUpSubtitle}</p>
+          {selectedPlan && (
+            <div
+              data-testid="selected-plan-badge"
+              className="mt-4 inline-flex items-center gap-2 rounded-full border border-primary-500/40 bg-primary-500/15 px-4 py-1.5 text-xs font-mono font-bold text-primary-200"
+            >
+              <span>Selected plan:</span>
+              <span className="text-surface-50">
+                {selectedPlan.name} ·{' '}
+                {formatZar(selectedPlan.monthlyPriceZar, {
+                  spaceAfterSymbol: false,
+                  maximumFractionDigits: 2,
+                  omitWholeDecimals: true,
+                })}
+                /mo
+              </span>
+            </div>
+          )}
         </div>
 
         <Card 
@@ -395,7 +420,7 @@ export const SignUpPage = () => {
           <CardFooter className="flex flex-col gap-6 bg-surface-50/[0.02] p-10 pt-8 border-t border-white/5">
             <div className="flex w-full items-center justify-between gap-4">
               <Button variant="ghost" className="text-surface-300 hover:text-white min-h-[44px] text-[11px] font-bold uppercase tracking-widest px-0 hover:bg-transparent" asChild>
-                <Link to="/sign-in" state={location.state}>Existing Account</Link>
+                <Link to={signInSwitchPath} state={location.state}>Existing Account</Link>
               </Button>
               <div className="flex items-center gap-2 text-[11px] text-surface-200 uppercase tracking-[0.2em] font-mono font-bold">
                 <ShieldCheck className="h-3 w-3 text-state-success/50" />

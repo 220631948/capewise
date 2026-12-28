@@ -73,9 +73,13 @@ const WebGLBackground = lazy(() =>
 import { ShieldCheck, MapPin, Eye, EyeOff, AlertCircle, CheckCircle } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import {
+  buildAuthSwitchPath,
   isInviteJoinReturnDestination,
-  resolveInternalReturnDestination,
+  parseSelectedPaidPlan,
+  resolveAuthRedirectDestination,
 } from '@/utils/returnPath';
+import { getPlanDefinition } from '@/services/billing/planCatalog';
+import { formatZar } from '@/utils/formatters';
 import { AUTH_COPY } from '@/utils/displayCopy';
 
 import { useRouteMeta } from '@/hooks/useRouteMeta';
@@ -90,6 +94,9 @@ export const SignInPage = () => {
   const location = useLocation();
   const searchParams = new URLSearchParams(location.search);
   const tenantId = searchParams.get('tenantId');
+  const selectedPlanId = parseSelectedPaidPlan(location.search);
+  const selectedPlan = selectedPlanId ? getPlanDefinition(selectedPlanId) : null;
+  const signUpSwitchPath = buildAuthSwitchPath('/sign-up', location.search);
   const [error, setError] = useState('');
   const [isCredentialAlert, setIsCredentialAlert] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
@@ -138,7 +145,7 @@ export const SignInPage = () => {
 
   useEffect(() => {
     if (user && !isProvisioningWorkspace) {
-      navigate(resolveInternalReturnDestination(location.state?.from), { replace: true });
+      navigate(resolveAuthRedirectDestination(location.state?.from, location.search), { replace: true });
     }
   }, [user, isProvisioningWorkspace, navigate, location]);
 
@@ -227,6 +234,23 @@ export const SignInPage = () => {
           </div>
           <h1 className="text-3xl font-semibold tracking-tight text-surface-50 mb-2 font-display">{AUTH_COPY.signInTitle}</h1>
           <p className="text-surface-200 text-sm font-light tracking-wide">{AUTH_COPY.signInSubtitle}</p>
+          {selectedPlan && (
+            <div
+              data-testid="selected-plan-badge"
+              className="mt-4 inline-flex items-center gap-2 rounded-full border border-primary-500/40 bg-primary-500/15 px-4 py-1.5 text-xs font-mono font-bold text-primary-200"
+            >
+              <span>Selected plan:</span>
+              <span className="text-surface-50">
+                {selectedPlan.name} ·{' '}
+                {formatZar(selectedPlan.monthlyPriceZar, {
+                  spaceAfterSymbol: false,
+                  maximumFractionDigits: 2,
+                  omitWholeDecimals: true,
+                })}
+                /mo
+              </span>
+            </div>
+          )}
         </div>
 
         <Card 
@@ -414,7 +438,7 @@ export const SignInPage = () => {
           <CardFooter className="flex flex-col gap-5 bg-surface-50/[0.02] p-8 pt-6 border-t border-surface-700/40">
              <div className="text-center w-full">
               <p className="text-xs text-surface-200 font-light">
-                New to CapeWise? <InlineLink to="/sign-up" state={location.state} tone="editorial">Create an account</InlineLink>
+                New to CapeWise? <InlineLink to={signUpSwitchPath} state={location.state} tone="editorial">Create an account</InlineLink>
               </p>
             </div>
             <div className="flex w-full items-center justify-center gap-4">

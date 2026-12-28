@@ -279,6 +279,7 @@ export interface SpatialSectionHeaderProps {
   subtitle?: string;
   id?: string;
   center?: boolean;
+  headingAs?: "h1" | "h2";
   children?: React.ReactNode;
 }
 
@@ -288,9 +289,11 @@ export const SpatialSectionHeader: React.FC<SpatialSectionHeaderProps> = ({
   subtitle,
   id,
   center = true,
+  headingAs = "h2",
   children,
 }) => {
   const reduceMotion = useReducedMotion();
+  const HeadingTag = headingAs;
 
   return (
     <motion.div
@@ -303,12 +306,12 @@ export const SpatialSectionHeader: React.FC<SpatialSectionHeaderProps> = ({
       <span className="mb-3 inline-block rounded-full border border-primary-500/20 bg-primary-500/10 px-3 py-1 font-mono text-xs font-bold uppercase tracking-widest text-primary-400">
         {eyebrow}
       </span>
-      <h2
+      <HeadingTag
         id={id}
         className="mb-4 font-display text-3xl font-bold tracking-tight text-balance text-white sm:text-4xl md:text-5xl"
       >
         {title}
-      </h2>
+      </HeadingTag>
       {subtitle && (
         <p className="text-base font-light leading-relaxed text-balance text-surface-300 sm:text-lg">
           {subtitle}

@@ -154,6 +154,9 @@ const SupportPage = lazy(() =>
 const RatesCalculatorPage = lazy(() =>
   import('@/pages/RatesCalculatorPage').then(m => ({ default: m.RatesCalculatorPage }))
 );
+const PricingPage = lazy(() =>
+  import('@/pages/PricingPage').then(m => ({ default: m.PricingPage }))
+);
 const PaiaPage = lazy(() =>
   import('@/pages/PaiaPage').then(m => ({ default: m.PaiaPage }))
 );
@@ -402,6 +405,7 @@ export default function App() {
                     {/* Public cryptographic seal verification (PBI-033 / FEAT-PERM-004) */}
                     <Route path="/verify" element={<VerifyReportPage />} />
                     <Route path="/verify/:sealId" element={<VerifyReportPage />} />
+                    <Route path="/pricing" element={<PricingPage />} />
                     <Route path="/rates" element={<RatesCalculatorPage />} />
                     <Route path="/privacy" element={<PrivacyPage />} />
                     <Route path="/paia" element={<PaiaPage />} />

@@ -42,7 +42,7 @@
  * ============================================================
  */
 
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   CreditCard,
   Check,
@@ -68,6 +68,7 @@ import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { InlineAlert } from '@/components/ui/InlineAlert';
 import { useToast } from '@/components/ui/useToast';
 import {
+  isPaidPlanTier,
   listPublicPlans,
   type PaidPlanTier,
   type SubscriptionPlanDefinition,
@@ -117,6 +118,8 @@ export interface BillingPlansTabProps {
   tenantName?: string;
   canManageBilling: boolean;
   billingReturnStatus?: 'success' | 'cancelled' | null;
+  selectedPlanId?: PaidPlanTier | null;
+  onClearSelectedPlan?: () => void;
   onSubscriptionChanged?: () => void;
   getIdTokenOverride?: () => Promise<string>;
 }
@@ -161,6 +164,8 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
   tenantName,
   canManageBilling,
   billingReturnStatus,
+  selectedPlanId,
+  onClearSelectedPlan,
   onSubscriptionChanged,
   getIdTokenOverride,
 }) => {
@@ -183,6 +188,14 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
   const [canceling, setCanceling] = useState(false);
   const [resuming, setResuming] = useState(false);
   const [showCancelConfirm, setShowCancelConfirm] = useState(false);
+  const handledSelectedPlanRef = useRef<PaidPlanTier | null>(null);
+  const clearedSelectedPlanRef = useRef<PaidPlanTier | null>(null);
+
+  const clearSelectedPlanIntent = useCallback(() => {
+    if (!selectedPlanId || clearedSelectedPlanRef.current === selectedPlanId) return;
+    clearedSelectedPlanRef.current = selectedPlanId;
+    onClearSelectedPlan?.();
+  }, [selectedPlanId, onClearSelectedPlan]);
 
   const resolveAuthHeaders = useCallback(async () => {
     if (getIdTokenOverride) {
@@ -274,6 +287,27 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
     loadBillingData();
   }, [loadBillingData]);
 
+  useEffect(() => {
+    if (!selectedPlanId || !isPaidPlanTier(selectedPlanId)) {
+      handledSelectedPlanRef.current = null;
+      clearedSelectedPlanRef.current = null;
+      return;
+    }
+    if (loading || error || !canManageBilling) return;
+    if (handledSelectedPlanRef.current === selectedPlanId) return;
+
+    const currentPlanId: PlanTier = subscription?.planId || 'free';
+    const targetPlan = plans.find((plan) => plan.id === selectedPlanId);
+    if (!targetPlan) return;
+
+    handledSelectedPlanRef.current = selectedPlanId;
+
+    if (targetPlan.id === currentPlanId) return;
+    if (seatUsage.currentUsers > targetPlan.maxUsers) return;
+
+    setPendingPlanChange(targetPlan);
+  }, [selectedPlanId, loading, error, canManageBilling, subscription, plans, seatUsage.currentUsers]);
+
   const handleConfirmPlanChange = async () => {
     if (!pendingPlanChange) return;
     const planId = pendingPlanChange.id as PaidPlanTier;
@@ -281,6 +315,7 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
       subscription && subscription.planId !== 'free' && subscription.status === 'active'
     );
     setPendingPlanChange(null);
+    clearSelectedPlanIntent();
     setCheckoutError(null);
     setUpgradingPlan(planId);
     try {
@@ -666,24 +701,33 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
           {plans.map((plan) => {
             const isCurrent = plan.id === activePlanId;
             const isPaid = plan.id !== 'free';
+            const isSelected = Boolean(selectedPlanId && isPaidPlanTier(selectedPlanId) && plan.id === selectedPlanId);
             const isLoadingThis = upgradingPlan === plan.id;
 
             return (
               <div
                 key={plan.id}
                 data-testid={`plan-card-${plan.id}`}
+                data-selected-plan={isSelected ? 'true' : undefined}
                 className={`rounded-2xl border p-5 flex flex-col justify-between space-y-5 transition ${
-                  isCurrent
-                    ? 'border-primary-500 bg-primary-50/40 ring-1 ring-primary-500'
-                    : plan.popular
-                      ? 'border-primary-300 bg-surface-50 shadow-sm'
-                      : 'border-surface-200 bg-surface-50'
+                  isSelected && !isCurrent
+                    ? 'border-primary-500 bg-primary-50/50 ring-2 ring-primary-500/70 shadow-md'
+                    : isCurrent
+                      ? 'border-primary-500 bg-primary-50/40 ring-1 ring-primary-500'
+                      : plan.popular
+                        ? 'border-primary-300 bg-surface-50 shadow-sm'
+                        : 'border-surface-200 bg-surface-50'
                 }`}
               >
                 <div className="space-y-3">
                   <div className="flex items-center justify-between gap-2">
                     <h4 className="text-sm font-bold text-surface-900">{plan.name}</h4>
-                    {plan.popular && !isCurrent && (
+                    {isSelected && !isCurrent && (
+                      <span className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-primary-600 text-fg-on-primary">
+                        Selected
+                      </span>
+                    )}
+                    {plan.popular && !isCurrent && !isSelected && (
                       <span className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-primary-100 text-primary-700">
                         Popular
                       </span>
@@ -867,7 +911,10 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
       <ConfirmDialog
         open={Boolean(pendingPlanChange)}
         onOpenChange={(open) => {
-          if (!open) setPendingPlanChange(null);
+          if (!open) {
+            setPendingPlanChange(null);
+            clearSelectedPlanIntent();
+          }
         }}
         onConfirm={handleConfirmPlanChange}
         title={

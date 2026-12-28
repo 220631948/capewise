@@ -37,6 +37,8 @@
  * ============================================================
  */
 
+import { isPaidPlanTier, type PaidPlanTier } from '../services/billing/planCatalog';
+
 export interface ReturnLocationLike {
   pathname?: unknown;
   search?: unknown;
@@ -80,6 +82,37 @@ export function resolveInternalReturnDestination(
   }
 
   return fallback;
+}
+
+export function parseSelectedPaidPlan(search: string): PaidPlanTier | null {
+  const raw = new URLSearchParams(search).get('plan');
+  return isPaidPlanTier(raw) ? raw : null;
+}
+
+export function resolveAuthRedirectDestination(
+  from: unknown,
+  search: string,
+  fallback = '/app/map',
+): ResolvedReturnDestination {
+  const explicitFrom = resolveInternalReturnDestination(from, '');
+  if (explicitFrom) {
+    return explicitFrom;
+  }
+
+  const selectedPlan = parseSelectedPaidPlan(search);
+  if (selectedPlan) {
+    return `/app/settings?tab=billing&plan=${selectedPlan}`;
+  }
+
+  return fallback;
+}
+
+export function buildAuthSwitchPath(
+  targetPathname: '/sign-in' | '/sign-up',
+  search: string,
+): string {
+  const selectedPlan = parseSelectedPaidPlan(search);
+  return selectedPlan ? `${targetPathname}?plan=${selectedPlan}` : targetPathname;
 }
 
 export function isInviteJoinReturnDestination(from: unknown): boolean {
