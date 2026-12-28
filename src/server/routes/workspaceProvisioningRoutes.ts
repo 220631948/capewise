@@ -54,7 +54,7 @@
  * ============================================================
  */
 
-import type { RequestHandler } from 'express';
+import type { Express, RequestHandler } from 'express';
 import type { Auth } from 'firebase-admin/auth';
 import type { AuthedRequest } from '../authGuard.ts';
 import { sendSafeError } from '../http/sendSafeError.ts';
@@ -414,4 +414,39 @@ export function createAutoProvisionWorkspaceHandler(
       sendSafeError(res, err, { message: 'Failed to provision workspace.' });
     }
   };
+}
+
+export interface MountWorkspaceProvisioningRoutesDeps extends WorkspaceProvisioningDependencies {
+  requireAuthMiddleware: RequestHandler;
+  registerTenantLimiter: RequestHandler;
+  autoProvisionLimiter: RequestHandler;
+}
+
+/**
+ * Mounts both personal workspace provisioning endpoints with their required
+ * authentication and rate-limiting middleware stacks.
+ */
+export function mountWorkspaceProvisioningRoutes(
+  app: Express,
+  deps: MountWorkspaceProvisioningRoutesDeps,
+): void {
+  app.post(
+    '/api/provision-personal-workspace',
+    deps.requireAuthMiddleware,
+    deps.registerTenantLimiter,
+    createProvisionPersonalWorkspaceHandler({
+      getDb: deps.getDb,
+      getAdminAuth: deps.getAdminAuth,
+    }),
+  );
+
+  app.post(
+    '/api/workspace/auto-provision',
+    deps.requireAuthMiddleware,
+    deps.autoProvisionLimiter,
+    createAutoProvisionWorkspaceHandler({
+      getDb: deps.getDb,
+      getAdminAuth: deps.getAdminAuth,
+    }),
+  );
 }

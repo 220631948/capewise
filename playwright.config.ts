@@ -40,12 +40,20 @@
  *     here; only DOM/behaviour/a11y are. Verify real GPU pacing on a device.
  * ============================================================
  */
+import fs from 'node:fs';
 import { defineConfig, devices } from '@playwright/test';
 import dotenv from 'dotenv';
 
 dotenv.config();
 
 const OVERRIDE_BASE = process.env.PLAYWRIGHT_BASE_URL;
+const CHROME_EXECUTABLE_CANDIDATES = [
+  '/opt/google/chrome/chrome',
+  '/usr/bin/google-chrome',
+  '/usr/bin/chromium',
+  '/usr/bin/chromium-browser',
+];
+const RESOLVED_CHROME_PATH = CHROME_EXECUTABLE_CANDIDATES.find((candidate) => fs.existsSync(candidate));
 
 export default defineConfig({
   testDir: 'e2e-verification',
@@ -78,7 +86,7 @@ export default defineConfig({
         ...devices['Desktop Chrome'],
         viewport: { width: 1280, height: 720 },
         launchOptions: {
-          executablePath: '/opt/google/chrome/chrome',
+          ...(RESOLVED_CHROME_PATH ? { executablePath: RESOLVED_CHROME_PATH } : {}),
           args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage', '--disable-gpu'],
         },
       },
@@ -89,7 +97,7 @@ export default defineConfig({
         ...devices['Pixel 5'],
         viewport: { width: 390, height: 844 },
         launchOptions: {
-          executablePath: '/opt/google/chrome/chrome',
+          ...(RESOLVED_CHROME_PATH ? { executablePath: RESOLVED_CHROME_PATH } : {}),
           args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage', '--disable-gpu'],
         },
       },

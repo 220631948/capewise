@@ -84,7 +84,7 @@
  */
 
 import { execFileSync, spawnSync } from 'node:child_process';
-import { appendFileSync, existsSync } from 'node:fs';
+import { appendFileSync, existsSync, readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -690,6 +690,57 @@ function main() {
   }
 
   process.exit(0);
+}
+
+/**
+ * Classifies whether a test file's source is a pure static source-grep test:
+ * reads production source files via `readFileSync` without importing any local
+ * runtime module (ignoring type-only `import type` statements).
+ */
+export function isPureStaticGrepTestSource(source) {
+  if (!/\breadFileSync\s*\(/.test(source)) {
+    return false;
+  }
+
+  // Strip type-only imports before checking for local runtime module imports.
+  const withoutTypeImports = source.replace(/^\s*import\s+type\b[^\n]*$/gm, '');
+  const hasLocalRuntimeImport =
+    /\bfrom\s+['"](?:\.\.?\/|@\/)/.test(withoutTypeImports) ||
+    /\bimport\s*\(\s*['"](?:\.\.?\/|@\/)/.test(withoutTypeImports) ||
+    /\brequire\s*\(\s*['"](?:\.\.?\/|@\/)/.test(withoutTypeImports);
+
+  if (hasLocalRuntimeImport) {
+    return false;
+  }
+
+  // Must inspect production source or rules rather than purely temp fixtures.
+  return /(?:src\/|server\.ts|firestore\.rules|index\.css)/.test(source);
+}
+
+/**
+ * Scans all discovered tracked test files (excluding QA runner meta-tests under
+ * `scripts/qa/`) and returns a sorted list of pure static source-grep test files.
+ */
+export function findPureStaticGrepTests(repoRoot = REPO_ROOT) {
+  const { included, quarantined } = discoverTestFiles(repoRoot);
+  const candidates = [...included, ...quarantined.map((q) => q.file)].sort();
+  const matches = [];
+
+  for (const relPath of candidates) {
+    if (relPath.startsWith('scripts/qa/')) {
+      continue;
+    }
+    const absPath = resolve(repoRoot, relPath);
+    if (!existsSync(absPath)) {
+      continue;
+    }
+    const source = readFileSync(absPath, 'utf8');
+    if (isPureStaticGrepTestSource(source)) {
+      matches.push(relPath);
+    }
+  }
+
+  return matches;
 }
 
 const isDirectRun =

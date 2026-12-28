@@ -48,10 +48,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import express, { type Response } from 'express';
-import type { AuthedRequest } from '../authGuard.ts';
+import { rateLimit } from 'express-rate-limit';
+import { createRequireAuth, type AuthedRequest } from '../authGuard.ts';
 import {
   createProvisionPersonalWorkspaceHandler,
   createAutoProvisionWorkspaceHandler,
+  mountWorkspaceProvisioningRoutes,
 } from './workspaceProvisioningRoutes.ts';
 
 function createMockFirestore() {
@@ -829,4 +831,96 @@ test('auto-provision fails closed with 500 when Firebase Admin or DB is unavaila
 
   assert.equal(mockRes.getStatus(), 500);
   assert.match(mockRes.getBody().error, /not initialized/i);
+});
+
+test('mountWorkspaceProvisioningRoutes enforces requireAuth() (401) and autoProvisionLimiter (429) on POST /api/workspace/auto-provision', async () => {
+  const db = createInMemoryFirestore();
+  const { adminAuth } = createMockAdminApp();
+
+  // 1. Real requireAuth() fails closed with 401 when Authorization header is absent
+  const unauthedApp = express();
+  unauthedApp.use(express.json());
+  mountWorkspaceProvisioningRoutes(unauthedApp, {
+    requireAuthMiddleware: createRequireAuth({
+      verifyToken: async () => {
+        throw new Error('should not be called without token');
+      },
+      resolveIdentity: async () => ({
+        role: null,
+        uid: null,
+        email: null,
+        isSuperAdmin: false,
+      }),
+    }),
+    registerTenantLimiter: (_req, _res, next) => next(),
+    autoProvisionLimiter: (_req, _res, next) => next(),
+    getDb: () => db,
+    getAdminAuth: () => adminAuth as any,
+  });
+
+  const unauthedServer = await new Promise<import('node:http').Server>((resolve) => {
+    const s = unauthedApp.listen(0, '127.0.0.1', () => resolve(s));
+  });
+  try {
+    const addr = unauthedServer.address();
+    assert.ok(addr && typeof addr === 'object');
+    const res = await fetch(`http://127.0.0.1:${addr.port}/api/workspace/auto-provision`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({}),
+    });
+    assert.equal(res.status, 401, 'Unauthenticated POST /api/workspace/auto-provision must return 401');
+  } finally {
+    await new Promise<void>((resolve, reject) => unauthedServer.close((err) => (err ? reject(err) : resolve())));
+  }
+
+  // 2. Real express-rate-limit autoProvisionLimiter returns 429 once limit is exceeded
+  const limitedApp = express();
+  limitedApp.use(express.json());
+  const strictLimiter = rateLimit({
+    windowMs: 60_000,
+    max: 1,
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: { error: 'Too many workspace provisioning requests.', code: 'RATE_LIMITED' },
+  });
+  mountWorkspaceProvisioningRoutes(limitedApp, {
+    requireAuthMiddleware: (req: any, _res, next) => {
+      req.auth = {
+        decodedToken: { uid: 'uid-rate-1', email: 'rate@capewise.test', name: 'Rate Test' },
+        identity: { uid: 'uid-rate-1', email: 'rate@capewise.test', role: null, isSuperAdmin: false, tenantId: null },
+      };
+      next();
+    },
+    registerTenantLimiter: (_req, _res, next) => next(),
+    autoProvisionLimiter: strictLimiter,
+    getDb: () => db,
+    getAdminAuth: () => adminAuth as any,
+  });
+
+  const limitedServer = await new Promise<import('node:http').Server>((resolve) => {
+    const s = limitedApp.listen(0, '127.0.0.1', () => resolve(s));
+  });
+  try {
+    const addr = limitedServer.address();
+    assert.ok(addr && typeof addr === 'object');
+    const first = await fetch(`http://127.0.0.1:${addr.port}/api/workspace/auto-provision`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer mock-token' },
+      body: JSON.stringify({}),
+    });
+    assert.equal(first.status, 200);
+    const firstBody = await first.json();
+    assert.equal(firstBody.provisioned, true);
+    assert.equal(firstBody.tenantId, 'tenant_personal_uid-rate-1');
+
+    const second = await fetch(`http://127.0.0.1:${addr.port}/api/workspace/auto-provision`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer mock-token' },
+      body: JSON.stringify({}),
+    });
+    assert.equal(second.status, 429, 'autoProvisionLimiter must rate-limit repeated calls with 429');
+  } finally {
+    await new Promise<void>((resolve, reject) => limitedServer.close((err) => (err ? reject(err) : resolve())));
+  }
 });

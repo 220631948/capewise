@@ -40,10 +40,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import React, { act } from 'react';
 import { JSDOM } from 'jsdom';
-import {
-  CommercialSnapshotCheckoutModal,
-  getDossierAcknowledgementCopy,
-} from '@/components/commercial/CommercialSnapshotCheckoutModal';
+import type { CommercialSnapshotCheckoutModal as CommercialSnapshotCheckoutModalType } from '@/components/commercial/CommercialSnapshotCheckoutModal';
 
 interface ModalTestContext {
   dom: JSDOM;
@@ -51,7 +48,7 @@ interface ModalTestContext {
 }
 
 async function withCheckoutModal(
-  props: Partial<React.ComponentProps<typeof CommercialSnapshotCheckoutModal>>,
+  props: Partial<React.ComponentProps<typeof CommercialSnapshotCheckoutModalType>>,
   fetchImpl: typeof fetch,
   fn: (ctx: ModalTestContext) => Promise<void>
 ): Promise<void> {
@@ -105,7 +102,10 @@ async function withCheckoutModal(
   g.IS_REACT_ACT_ENVIRONMENT = true;
   g.fetch = fetchImpl;
 
-  const { createRoot } = await import('react-dom/client');
+  const [{ createRoot }, { CommercialSnapshotCheckoutModal }] = await Promise.all([
+    import('react-dom/client'),
+    import('@/components/commercial/CommercialSnapshotCheckoutModal'),
+  ]);
   const container = dom.window.document.getElementById('root')!;
   const root = createRoot(container);
 
@@ -369,6 +369,7 @@ describe('CommercialSnapshotCheckoutModal', () => {
     const mockFetch = (async () => new Response('{}', { status: 200 })) as typeof fetch;
 
     await withCheckoutModal({}, mockFetch, async ({ rootNode }) => {
+      const { getDossierAcknowledgementCopy } = await import('@/components/commercial/CommercialSnapshotCheckoutModal');
       const checkbox = rootNode.querySelector('#checkout-acknowledge') as HTMLInputElement;
       const label = rootNode.querySelector('label[for="checkout-acknowledge"]') as HTMLLabelElement;
       assert.ok(checkbox && label);
@@ -392,5 +393,69 @@ describe('CommercialSnapshotCheckoutModal', () => {
       assert.match(tier2Expected, /mathematical pre-feasibility screening/i);
       assert.match(tier2Expected, /independent verification/i);
     });
+  });
+
+  it('prefills buyer email from signed-in user, gates CTA on valid email, and sends trimmed edited email without stale closure', async () => {
+    let capturedBody: Record<string, unknown> | null = null;
+    const mockFetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.includes('/api/commercial/lookup/erf')) {
+        return new Response(
+          JSON.stringify({ found: true, erfNumber: '1029', suburb: 'Sea Point', sg26Code: 'C01600000000102900000' }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      if (url.includes('/api/commercial/checkout/snapshot')) {
+        capturedBody = JSON.parse(String(init?.body ?? '{}'));
+        return new Response(
+          JSON.stringify({
+            sessionId: 'sess-prefill-1',
+            checkoutUrl: '#payment-redirect',
+            amountZar: 199,
+            profile: 'TIER_1_FACTUAL',
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      return new Response('{}', { status: 404 });
+    }) as typeof fetch;
+
+    // 1. Signed-in user email is prefilled automatically
+    await withCheckoutModal(
+      { erfNumber: '1029', suburb: 'Sea Point', user: { email: 'signed.in@capewise.test' } },
+      mockFetch,
+      async ({ dom, rootNode }) => {
+        const emailInput = rootNode.querySelector('#checkout-buyer-email') as HTMLInputElement;
+        const ackCheckbox = rootNode.querySelector('#checkout-acknowledge') as HTMLInputElement;
+        assert.strictEqual(emailInput.value, 'signed.in@capewise.test');
+
+        const submitBtn = findButtonByText(rootNode, 'Create Checkout Session')!;
+        assert.strictEqual(submitBtn.disabled, true, 'CTA stays disabled until acknowledged');
+
+        await act(async () => {
+          ackCheckbox.click();
+        });
+        assert.strictEqual(submitBtn.disabled, false, 'CTA enables once prefilled email is valid and acknowledged');
+
+        // Clearing email disables CTA again (empty email guard)
+        await act(async () => {
+          setInputValue(dom, emailInput, '');
+        });
+        assert.strictEqual(submitBtn.disabled, true, 'CTA must disable when buyer email is empty');
+
+        // Typing an edited email with whitespace updates closure (no stale empty payload)
+        await act(async () => {
+          setInputValue(dom, emailInput, '  edited.buyer@capewise.test  ');
+        });
+        assert.strictEqual(submitBtn.disabled, false);
+
+        await act(async () => {
+          submitBtn.click();
+        });
+
+        assert.ok(capturedBody, 'Expected POST /api/commercial/checkout/snapshot request');
+        assert.strictEqual(capturedBody.buyerEmail, 'edited.buyer@capewise.test');
+      },
+    );
   });
 });

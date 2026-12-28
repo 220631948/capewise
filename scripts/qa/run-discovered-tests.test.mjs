@@ -54,9 +54,11 @@ import {
   discoverTestFiles,
   ENV_EXCLUDED_TESTS,
   EXCLUDED_TESTS,
+  findPureStaticGrepTests,
   formatQuarantineSummary,
   formatQuarantineSummaryMarkdown,
   ISOLATED_TIMING_TESTS,
+  isPureStaticGrepTestSource,
   parseShardArg,
   QUARANTINED_TESTS,
   selectShardFiles,
@@ -72,6 +74,14 @@ const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
  * decrement `MAX_QUARANTINED_TESTS` in the same PR.
  */
 const MAX_QUARANTINED_TESTS = 13;
+
+/**
+ * Ratchet ceiling for pure `fs.readFileSync` static source-grep test files.
+ * Never increase this constant; whenever a legacy static-grep test is converted
+ * to a runtime jsdom, Express handler, or Playwright test, decrement
+ * `MAX_STATIC_GREP_TESTS` in the same PR.
+ */
+const MAX_STATIC_GREP_TESTS = 18;
 
 /**
  * Locked set of environment-blocked suites that cannot run on stateless GitHub
@@ -543,3 +553,44 @@ test('CLI appends GITHUB_STEP_SUMMARY on shard 1 and unsharded runs without dupl
     rmSync(tempDir, { recursive: true, force: true });
   }
 });
+
+test('isPureStaticGrepTestSource accurately distinguishes pure source-grep tests from runtime tests', () => {
+  const pureStaticGrep = `
+    import { test } from 'node:test';
+    import fs from 'node:fs';
+    test('checks source', () => {
+      const src = fs.readFileSync('src/contexts/AuthContext.tsx', 'utf8');
+      if (!src.includes('useState')) throw new Error('missing');
+    });
+  `;
+  assert.equal(isPureStaticGrepTestSource(pureStaticGrep), true);
+
+  const runtimeTestWithLocalImport = `
+    import { test } from 'node:test';
+    import fs from 'node:fs';
+    import { resolveAppRouteTitle } from '@/config/appRouteTitles';
+    test('checks runtime', () => {
+      const src = fs.readFileSync('src/App.tsx', 'utf8');
+      resolveAppRouteTitle('/app/map');
+    });
+  `;
+  assert.equal(isPureStaticGrepTestSource(runtimeTestWithLocalImport), false);
+
+  const pureRuntimeTest = `
+    import { test } from 'node:test';
+    import { AuthProvider } from '@/contexts/AuthContext';
+    test('mounts provider', () => {});
+  `;
+  assert.equal(isPureStaticGrepTestSource(pureRuntimeTest), false);
+});
+
+test('pure static-grep test count stays within the ratcheted MAX_STATIC_GREP_TESTS ceiling', () => {
+  const staticGrepFiles = findPureStaticGrepTests(REPO_ROOT);
+  assert.ok(
+    staticGrepFiles.length <= MAX_STATIC_GREP_TESTS,
+    `Pure static-grep test count grew to ${staticGrepFiles.length}, exceeding ratcheted ceiling MAX_STATIC_GREP_TESTS (${MAX_STATIC_GREP_TESTS}). ` +
+      `Write runtime jsdom, Express handler, or Playwright tests instead of pure fs.readFileSync source-grep tests.\n` +
+      `Detected files (${staticGrepFiles.length}):\n  - ${staticGrepFiles.join('\n  - ')}`,
+  );
+});
+

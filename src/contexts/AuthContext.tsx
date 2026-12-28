@@ -247,7 +247,39 @@ const LEGACY_DEV_SESSION_KEY = 'capewise_dev_user';
  */
 const seededSectionalDemoTenants = new Set<string>();
 
-export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
+export interface AuthProviderRuntimeDeps {
+  loadFirebaseModule: typeof loadFirebaseModule;
+  loadFirebaseAuth: typeof loadFirebaseAuth;
+  loadFirestore: typeof loadFirestore;
+  getLoadedFirebaseModule: typeof getLoadedFirebaseModule;
+  hasFirebaseSessionHint: typeof hasFirebaseSessionHint;
+  delay: (ms: number) => Promise<void>;
+}
+
+const DEFAULT_AUTH_PROVIDER_DEPS: AuthProviderRuntimeDeps = {
+  loadFirebaseModule,
+  loadFirebaseAuth,
+  loadFirestore,
+  getLoadedFirebaseModule,
+  hasFirebaseSessionHint,
+  delay: (ms: number) => new Promise((resolve) => setTimeout(resolve, ms)),
+};
+
+export const AuthProvider = ({
+  children,
+  testDeps,
+}: {
+  children: React.ReactNode;
+  testDeps?: Partial<AuthProviderRuntimeDeps>;
+}) => {
+  const runtimeDepsRef = React.useRef<AuthProviderRuntimeDeps>({
+    ...DEFAULT_AUTH_PROVIDER_DEPS,
+    ...testDeps,
+  });
+  runtimeDepsRef.current = {
+    ...DEFAULT_AUTH_PROVIDER_DEPS,
+    ...testDeps,
+  };
   const [user, setUser] = useState<User | null>(null);
   const userRef = React.useRef<User | null>(null);
   userRef.current = user;
@@ -280,7 +312,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
   // Listen for auth-required events dispatched by safeFirestore to proactively refresh token
   useEffect(() => {
     const handler = async () => {
-      const loaded = getLoadedFirebaseModule();
+      const loaded = runtimeDepsRef.current.getLoadedFirebaseModule();
       if (loaded?.auth.currentUser) {
         try {
           await loaded.auth.currentUser.getIdToken(true);
@@ -341,9 +373,9 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
     if (initPromiseRef.current) return initPromiseRef.current;
 
     const promise = Promise.all([
-      loadFirebaseModule(),
-      loadFirebaseAuth(),
-      loadFirestore(),
+      runtimeDepsRef.current.loadFirebaseModule(),
+      runtimeDepsRef.current.loadFirebaseAuth(),
+      runtimeDepsRef.current.loadFirestore(),
     ])
       .then(([firebaseMod, authMod, firestoreMod]) => {
         if (!isMountedRef.current || unsubscribeRef.current) return;
@@ -439,7 +471,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
 
               attempts++;
               if (!hasCustomClaims && attempts < maxAttempts) {
-                await new Promise(resolve => setTimeout(resolve, 200));
+                await runtimeDepsRef.current.delay(200);
               }
             }
 
@@ -586,7 +618,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
     if (pendingAuthInitRequest || isAuthRequiredPath(currentPath)) {
       pendingAuthInitRequest = false;
       void initializeAuthListener();
-    } else if (hasFirebaseSessionHint()) {
+    } else if (runtimeDepsRef.current.hasFirebaseSessionHint()) {
       const reqIdle = (
         window as Window & {
           requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
@@ -654,7 +686,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
   const provisionPersonalWorkspace = useCallback(async (firebaseUser?: User | null) => {
     beginWorkspaceProvisioning();
     try {
-      const targetUser = firebaseUser ?? getLoadedFirebaseModule()?.auth.currentUser ?? userRef.current;
+      const targetUser = firebaseUser ?? runtimeDepsRef.current.getLoadedFirebaseModule()?.auth.currentUser ?? userRef.current;
       if (!targetUser) {
         throw new Error('Authentication session could not be verified.');
       }
@@ -686,8 +718,8 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
 
       if (data?.customToken) {
         const [{ auth }, { signInWithCustomToken }] = await Promise.all([
-          loadFirebaseModule(),
-          loadFirebaseAuth(),
+          runtimeDepsRef.current.loadFirebaseModule(),
+          runtimeDepsRef.current.loadFirebaseAuth(),
         ]);
         await signInWithCustomToken(auth, data.customToken);
         const refreshedUser = auth.currentUser || targetUser;
@@ -757,7 +789,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
     setIsProvisioningWorkspace(true);
     try {
       await initializeAuthListener();
-      const { auth, signInWithGoogle: firebaseSignInWithGoogle, getCachedGoogleAccessToken } = await loadFirebaseModule();
+      const { auth, signInWithGoogle: firebaseSignInWithGoogle, getCachedGoogleAccessToken } = await runtimeDepsRef.current.loadFirebaseModule();
       const resultUser = await firebaseSignInWithGoogle();
       setGoogleAccessToken(getCachedGoogleAccessToken());
       if (resultUser && shouldAutoProvision) {
@@ -777,8 +809,8 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
     try {
       await initializeAuthListener();
       const [{ auth, ensureUserDocuments }, { createUserWithEmailAndPassword }] = await Promise.all([
-        loadFirebaseModule(),
-        loadFirebaseAuth(),
+        runtimeDepsRef.current.loadFirebaseModule(),
+        runtimeDepsRef.current.loadFirebaseAuth(),
       ]);
       const result = await createUserWithEmailAndPassword(auth, email, pass);
       if (result.user) {
@@ -800,8 +832,8 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
   const signInWithEmail = useCallback(async (email: string, pass: string) => {
     await initializeAuthListener();
     const [{ auth, ensureUserDocuments }, { signInWithEmailAndPassword }] = await Promise.all([
-      loadFirebaseModule(),
-      loadFirebaseAuth(),
+      runtimeDepsRef.current.loadFirebaseModule(),
+      runtimeDepsRef.current.loadFirebaseAuth(),
     ]);
     const result = await signInWithEmailAndPassword(auth, email, pass);
     if (result.user) {
@@ -849,7 +881,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
       }
       purgeCapewiseStorage(storages);
     }
-    const { signOutUser } = await loadFirebaseModule();
+    const { signOutUser } = await runtimeDepsRef.current.loadFirebaseModule();
     await signOutUser();
     userRef.current = null;
     claimsRef.current = null;

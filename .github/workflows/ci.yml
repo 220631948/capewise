@@ -333,6 +333,11 @@ jobs:
       - name: Run Playwright + axe WCAG 2.2 AA audit across 14 public and guest routes
         run: node scripts/qa/a11y-ci-audit.mjs --base-url http://127.0.0.1:3001 --out-dir a11y-audit-out
 
+      - name: Run Playwright pointer target size and route title/meta checks
+        env:
+          PLAYWRIGHT_BASE_URL: http://127.0.0.1:3001
+        run: npx playwright test e2e-verification/pointer-target-size.spec.ts e2e-verification/route-titles-and-meta.spec.ts --project=chromium-desktop
+
       - name: Upload per-route axe diagnostic JSON artifacts
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

@@ -401,7 +401,6 @@ import {
   getCheckoutUrlConfigFromEnv,
   resolveCheckoutNotifyUrl,
   resolveOptionalCheckoutRedirectUrl,
-  validateCheckoutRedirectUrl,
 } from './src/server/http/checkoutUrls.ts';
 
 // Modular @turf imports (tree-shaken): same v7 functions the @turf/turf barrel
@@ -509,6 +508,7 @@ import {
   type ReportVerificationDeps,
 } from './src/services/reports/ReportVerificationService.ts';
 import { createAutoProvisionWorkspaceHandler } from './src/server/routes/workspaceProvisioningRoutes.ts';
+import { createCommercialSnapshotCheckoutHandler } from './src/server/routes/commercialCheckoutRoutes.ts';
 import { handleOpportunityEvaluationRequest } from './src/services/permitwise/OpportunityScoringService.ts';
 import { PermitwiseJobService } from './src/services/permitwise/PermitwiseJobService.ts';
 import { mapDossierToSealPayload, isSealMappingFailure } from './src/services/permitwise/dossierSealMapping.ts';
@@ -7287,55 +7287,15 @@ async function startServer() {
   });
 
   // 4b. Commercial checkout session — creates payment session for Profile A or B.
-  app.post('/api/commercial/checkout/snapshot', planningLimiter, async (req, res) => {
-    try {
-      const { profile, erfNumber, suburb, buyerEmail, returnUrl, cancelUrl, sg26 } = req.body || {};
-      if (!profile || !erfNumber || !suburb || !buyerEmail || !returnUrl || !cancelUrl) {
-        return res.status(400).json({
-          error: 'Missing required checkout fields',
-          code: 'MISSING_CHECKOUT_FIELDS',
-        });
-      }
-
-      const checkoutUrlConfig = getCheckoutUrlConfigFromEnv(PORT);
-      const validatedReturnUrl = validateCheckoutRedirectUrl(returnUrl, checkoutUrlConfig);
-      if (!validatedReturnUrl.ok) {
-        return res.status(400).json({
-          error: 'Invalid returnUrl: redirect URL must use an allowlisted application origin.',
-          code: INVALID_REDIRECT_URL_CODE,
-        });
-      }
-      const validatedCancelUrl = validateCheckoutRedirectUrl(cancelUrl, checkoutUrlConfig);
-      if (!validatedCancelUrl.ok) {
-        return res.status(400).json({
-          error: 'Invalid cancelUrl: redirect URL must use an allowlisted application origin.',
-          code: INVALID_REDIRECT_URL_CODE,
-        });
-      }
-
-      const gateway = getPaymentGateway();
-      if (!gateway) {
-        return res.status(503).json({ error: 'Payment gateway not configured', code: 'PSP_NOT_CONFIGURED' });
-      }
-
-      const notifyUrl = resolveCheckoutNotifyUrl('/api/commercial/webhook/payment', checkoutUrlConfig);
-
-      const session = await gateway.createCheckoutSession({
-        profile: profile as 'TIER_1_FACTUAL' | 'TIER_2_FEASIBILITY',
-        erfNumber: String(erfNumber),
-        suburb: String(suburb),
-        buyerEmail: String(buyerEmail),
-        returnUrl: validatedReturnUrl.url,
-        cancelUrl: validatedCancelUrl.url,
-        notifyUrl,
-        sg26: sg26 ? String(sg26) : undefined,
-      });
-
-      res.json(session);
-    } catch (err) {
-      planningError(res, err);
-    }
-  });
+  app.post(
+    '/api/commercial/checkout/snapshot',
+    planningLimiter,
+    createCommercialSnapshotCheckoutHandler({
+      port: PORT,
+      getPaymentGateway,
+      onError: planningError,
+    }),
+  );
 
   // 4b-ii. Order fulfillment status polling for /commercial/success return page.
   app.get('/api/commercial/orders/:reference/status', planningLimiter, async (req, res) => {
