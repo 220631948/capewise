@@ -140,7 +140,7 @@ export function createListApiKeysHandler(deps: ApiKeysRouteDependencies): Reques
   return async (req, res) => {
     const db = deps.getDb();
     if (!deps.getAdminApp() || !db) {
-      return res.status(500).json({ error: 'Firebase Admin not initialized' });
+      return void sendSafeError(res, new Error('Firebase Admin not initialized'), { body: { error: 'Firebase Admin not initialized' } });
     }
 
     const authz = resolveAuthorizedTenant(req, res, req.query?.tenantId);
@@ -175,7 +175,7 @@ export function createCreateApiKeyHandler(deps: ApiKeysRouteDependencies): Reque
   return async (req, res) => {
     const db = deps.getDb();
     if (!deps.getAdminApp() || !db) {
-      return res.status(500).json({ error: 'Firebase Admin not initialized' });
+      return void sendSafeError(res, new Error('Firebase Admin not initialized'), { body: { error: 'Firebase Admin not initialized' } });
     }
 
     const body = (req.body && typeof req.body === 'object' && !Array.isArray(req.body))
@@ -243,7 +243,7 @@ export function createRevokeApiKeyHandler(deps: ApiKeysRouteDependencies): Reque
   return async (req, res) => {
     const db = deps.getDb();
     if (!deps.getAdminApp() || !db) {
-      return res.status(500).json({ error: 'Firebase Admin not initialized' });
+      return void sendSafeError(res, new Error('Firebase Admin not initialized'), { body: { error: 'Firebase Admin not initialized' } });
     }
 
     const authz = resolveAuthorizedTenant(req, res, req.query?.tenantId);

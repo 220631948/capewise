@@ -79,6 +79,22 @@ bash "$(dirname "$0")/package-azure-artifact.sh" "${ZIP_PATH}"
 ZIP_SIZE_MB=$(du -m "${ZIP_PATH}" | cut -f1)
 echo "    Package ready: ${ZIP_PATH} (~${ZIP_SIZE_MB} MB)"
 
+# 3.5 Provision Sentry telemetry app settings when SENTRY_DSN is provided
+EFFECTIVE_SENTRY_DSN="${SENTRY_DSN:-${VITE_SENTRY_DSN:-}}"
+if [ -n "${EFFECTIVE_SENTRY_DSN}" ]; then
+  EFFECTIVE_SENTRY_ENV="${SENTRY_ENVIRONMENT:-production}"
+  EFFECTIVE_SENTRY_RELEASE="${SENTRY_RELEASE:-capewise@$(git rev-parse --short HEAD 2>/dev/null || echo 'manual')}"
+  echo "==> 3.5 Provisioning Sentry app settings on Azure App Service (${APP_NAME})..."
+  az webapp config appsettings set \
+    --resource-group "${RESOURCE_GROUP}" \
+    --name "${APP_NAME}" \
+    --settings \
+      "SENTRY_DSN=${EFFECTIVE_SENTRY_DSN}" \
+      "SENTRY_ENVIRONMENT=${EFFECTIVE_SENTRY_ENV}" \
+      "SENTRY_RELEASE=${EFFECTIVE_SENTRY_RELEASE}" \
+    --output none
+fi
+
 # 4. Deploy to Azure App Service
 echo "==> 4. Deploying to Azure App Service (${APP_NAME})..."
 # ZipDeploy POSTs the zip body to https://<app>.scm.azurewebsites.net.

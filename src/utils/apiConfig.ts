@@ -3,6 +3,9 @@
  * PURPOSE: Central API base URL resolver and fetch/XHR interceptor for dev/prod routing.
  * LAST-VERIFIED: 2026-10-31
  * CHANGE NOTES:
+ *   - 2026-12-27: Attached x-request-id, W3C traceparent, and Sentry trace headers
+ *     (sentry-trace, baggage) on /api/* requests inside installApiFetchInterceptor
+ *     for end-to-end SPA -> Express -> Sentry correlation.
  *   - 2026-12-21: installApiFetchInterceptor now wraps window.fetch even when apiBase is empty
  *     (same-origin deployments) so /api/* requests always attach the Firebase Bearer token, while
  *     preserving any caller-supplied Authorization header (such as a refreshed token from fetchWithAuthRetry).
@@ -25,6 +28,8 @@
  *     fetch interceptor rewrites /api/* to capewise-fd-dev-api.azurewebsites.net; previously
  *     relative /api paths 404ed on Firebase Hosting (static, no /api proxy).
  */
+
+import { getTraceData } from '@sentry/react';
 
 export function getApiBaseUrl(): string {
   // In production (Firebase Hosting) route /api/* to the Azure backend via VITE_API_BASE_URL.
@@ -180,6 +185,80 @@ export async function fetchWithAuthRetry(
   return response;
 }
 
+const SENTRY_TRACE_RE = /^([0-9a-f]{32})-([0-9a-f]{16})(?:-([01]))?$/i;
+
+function randomHex(byteLength: number): string {
+  const bytes = new Uint8Array(byteLength);
+  if (typeof globalThis.crypto !== 'undefined' && typeof globalThis.crypto.getRandomValues === 'function') {
+    globalThis.crypto.getRandomValues(bytes);
+  } else {
+    for (let i = 0; i < byteLength; i += 1) {
+      bytes[i] = Math.floor(Math.random() * 256);
+    }
+  }
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+export function generateRequestId(): string {
+  if (typeof globalThis.crypto !== 'undefined' && typeof globalThis.crypto.randomUUID === 'function') {
+    return globalThis.crypto.randomUUID();
+  }
+  return `req-${randomHex(16)}`;
+}
+
+export function traceparentFromSentryTrace(sentryTrace?: string): string | null {
+  if (!sentryTrace) return null;
+  const match = SENTRY_TRACE_RE.exec(sentryTrace.trim());
+  if (!match) return null;
+  const [, traceId, spanId, sampled] = match;
+  const flags = sampled === '0' ? '00' : '01';
+  return `00-${traceId.toLowerCase()}-${spanId.toLowerCase()}-${flags}`;
+}
+
+export function generateW3cTraceparent(): string {
+  return `00-${randomHex(16)}-${randomHex(8)}-01`;
+}
+
+export interface TraceHeaderProvider {
+  (): { 'sentry-trace'?: string; baggage?: string };
+}
+
+/**
+ * Attach distributed correlation headers (`x-request-id`, W3C `traceparent`,
+ * and Sentry `sentry-trace` / `baggage`) without overwriting caller-supplied values.
+ */
+export function attachCorrelationHeaders(
+  headers: Headers,
+  traceDataProvider: TraceHeaderProvider = () => getTraceData(),
+): Headers {
+  if (!headers.has('x-request-id')) {
+    headers.set('x-request-id', generateRequestId());
+  }
+
+  let sentryTrace: string | undefined;
+  let baggage: string | undefined;
+  try {
+    const traceData = traceDataProvider();
+    sentryTrace = traceData?.['sentry-trace']?.trim() || undefined;
+    baggage = traceData?.baggage?.trim() || undefined;
+  } catch {
+    // Tracing headers are best-effort; never block API requests.
+  }
+
+  if (sentryTrace && !headers.has('sentry-trace')) {
+    headers.set('sentry-trace', sentryTrace);
+  }
+  if (baggage && !headers.has('baggage')) {
+    headers.set('baggage', baggage);
+  }
+  if (!headers.has('traceparent')) {
+    const derived = traceparentFromSentryTrace(headers.get('sentry-trace') ?? sentryTrace);
+    headers.set('traceparent', derived ?? generateW3cTraceparent());
+  }
+
+  return headers;
+}
+
 // Install fetch/XHR interceptor to rewrite /api/* calls to backend and attach Bearer auth
 let interceptorInstalled = false;
 export function installApiFetchInterceptor() {
@@ -191,6 +270,7 @@ export function installApiFetchInterceptor() {
 
   const attachBearerIfMissing = async (baseHeaders?: HeadersInit): Promise<Headers> => {
     const headers = new Headers(baseHeaders);
+    attachCorrelationHeaders(headers);
     if (!headers.has('Authorization')) {
       const token = await getCachedIdToken();
       if (token) headers.set('Authorization', `Bearer ${token}`);

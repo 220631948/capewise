@@ -40,6 +40,7 @@ import {
   EnvironmentalRiskInputError,
   queryWildfireRisk,
 } from '../../services/environmental/wildfireRiskService.ts';
+import { sendSafeError } from '../http/sendSafeError.ts';
 
 export async function handleEnvironmentalRiskRequest(
   req: Request,
@@ -74,9 +75,12 @@ export async function handleEnvironmentalRiskRequest(
         message: error.message,
       });
     }
-    return res.status(500).json({
+    return void sendSafeError(res, error, {
       code: 'ENVIRONMENTAL_RISK_ERROR',
-      message: 'Environmental risk analysis could not be completed.',
+      body: {
+        code: 'ENVIRONMENTAL_RISK_ERROR',
+        message: 'Environmental risk analysis could not be completed.',
+      },
     });
   }
 }

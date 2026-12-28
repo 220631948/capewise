@@ -1,0 +1,60 @@
+# ============================================================
+# FILE: .github/workflows/synthetic-monitor.yml
+# PURPOSE:
+#   Scheduled synthetic availability and observability probe against
+#   live production endpoints (Azure App Service API, Firebase Hosting
+#   SPA bundle DSN wiring, and Places fixture pipeline), reporting
+#   Sentry Crons check-ins to project ferdi-fd/capewise.
+#
+# RESPONSIBILITIES:
+#   - Run scripts/smoke-test-deployment.ts every 15 minutes and on demand
+#   - Submit Sentry Crons in_progress -> ok/error check-ins so missed
+#     schedules or probe failures trigger Sentry alerts
+#
+# ARCHITECTURE ROLE:
+#   Continuous synthetic monitor outside deployment windows.
+#
+# DEPENDENCIES:
+#   - actions/checkout (SHA-pinned, persist-credentials: false)
+#   - ./.github/actions/setup-node-npm
+#   - scripts/smoke-test-deployment.ts
+#
+# CHANGE NOTES:
+#   - 2026-12-27: Initial scheduled synthetic probe workflow with Sentry Crons.
+# ============================================================
+
+name: Production Synthetic Monitor (Sentry Crons)
+
+on:
+  schedule:
+    - cron: '*/15 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: production-synthetic-monitor
+  cancel-in-progress: false
+
+jobs:
+  synthetic_probe:
+    name: Synthetic Production Health & Telemetry Probe
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js and install
+        uses: ./.github/actions/setup-node-npm
+
+      - name: Run synthetic production probe with Sentry Crons check-in
+        env:
+          SENTRY_DSN: ${{ secrets.SENTRY_DSN || secrets.VITE_SENTRY_DSN }}
+          SENTRY_ENVIRONMENT: ${{ vars.SENTRY_ENVIRONMENT || 'production' }}
+          SENTRY_CRON_MONITOR_SLUG: capewise-production-synthetic-probe
+          SENTRY_CRON_SCHEDULE: '*/15 * * * *'
+        run: npx tsx scripts/smoke-test-deployment.ts

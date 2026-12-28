@@ -66,6 +66,14 @@ export const CORS_ALLOWED_HEADERS: string[] = [
   'Content-Type',
   'Authorization',
   'x-requested-with',
+  'x-request-id',
+  'traceparent',
+  'sentry-trace',
+  'baggage',
+];
+
+export const CORS_EXPOSED_HEADERS: string[] = [
+  'x-request-id',
 ];
 
 export const CORS_MAX_AGE_SECONDS = 3600;
@@ -118,6 +126,7 @@ function buildAllowedCorsOptions(credentials: boolean): CorsOptions {
     origin: true,
     methods: CORS_ALLOWED_METHODS,
     allowedHeaders: CORS_ALLOWED_HEADERS,
+    exposedHeaders: CORS_EXPOSED_HEADERS,
     credentials,
     maxAge: CORS_MAX_AGE_SECONDS,
   };

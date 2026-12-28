@@ -818,7 +818,7 @@ export function registerPlacesRoutes(app: Express, deps: PlacesRouteDependencies
         statusCode: 500,
         traceId,
       };
-      return res.status(500).json(errPayload);
+      return void sendSafeError(res, err, { code: errPayload.code, body: errPayload as unknown as Record<string, unknown> });
     }
   });
 
@@ -942,7 +942,7 @@ export function registerPlacesRoutes(app: Express, deps: PlacesRouteDependencies
         statusCode: 500,
         traceId,
       };
-      return res.status(500).json(errPayload);
+      return void sendSafeError(res, err, { code: errPayload.code, body: errPayload as unknown as Record<string, unknown> });
     }
   });
 }

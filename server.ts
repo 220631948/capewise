@@ -348,6 +348,11 @@ import {
   registerServerProcessErrorHandlers,
   setupServerErrorHandler,
 } from './src/server/sentry';
+import {
+  createRequestContextMiddleware,
+  createServer5xxInterceptor,
+} from './src/server/http/requestContext.ts';
+import { logServerFatal } from './src/server/logger.ts';
 
 // Initialize server-side Sentry error tracking and performance monitoring
 initServerSentry();
@@ -1001,7 +1006,7 @@ async function startServer() {
       const db = getDb();
       const adminAuth = getAdminAuth();
       if (!adminAuth || !db) {
-        res.status(500).json({ error: 'Firebase Admin not initialized' });
+        sendSafeError(res, new Error('Firebase Admin not initialized'), { body: { error: 'Firebase Admin not initialized' } });
         return;
       }
       const deps: AuthGuardDeps = {
@@ -1024,9 +1029,12 @@ async function startServer() {
       const db = getDb();
       const adminAuth = getAdminAuth();
       if (!adminAuth || !db) {
-        res.status(500).json({
-          error: 'Firebase Admin not initialized',
-          ...(options.structuredErrors ? { code: 'AUTH_PROVIDER_UNAVAILABLE' } : {}),
+        sendSafeError(res, new Error('Firebase Admin not initialized'), {
+          code: options.structuredErrors ? 'AUTH_PROVIDER_UNAVAILABLE' : 'INTERNAL_ERROR',
+          body: {
+            error: 'Firebase Admin not initialized',
+            ...(options.structuredErrors ? { code: 'AUTH_PROVIDER_UNAVAILABLE' } : {}),
+          },
         });
         return;
       }
@@ -1113,6 +1121,11 @@ async function startServer() {
   } else {
     console.info("[INIT] Skipping startup Firestore health check (no explicit Firebase credentials or emulator configured).");
   }
+
+  // Distributed request correlation (x-request-id + W3C traceparent) and
+  // safety-net 5xx Sentry interceptor — mounted before CORS and all routes.
+  app.use(createRequestContextMiddleware());
+  app.use(createServer5xxInterceptor());
 
   // CORS for the Firebase-hosted SPA and (non-production) dev origins calling this backend cross-origin.
   // Allowlist = exact production Hosting origins + optional CORS_ORIGINS (credentialed)
@@ -1295,7 +1308,7 @@ async function startServer() {
       const { email, password } = req.body || {};
 
       const adminAuth = getAdminAuth();
-      if (!adminAuth) return res.status(500).json({ error: 'Firebase Admin not initialized' });
+      if (!adminAuth) return void sendSafeError(res, new Error('Firebase Admin not initialized'), { body: { error: 'Firebase Admin not initialized' } });
       const db = getDb();
 
       const match = devIdentities.find(u => u.email === email && u.password === password);
@@ -1356,7 +1369,7 @@ async function startServer() {
   // Proxy Routes
   app.post('/api/process-geojson', requireAuth(), async (req, res) => {
     const db = getDb();
-    if (!getAdminApp() || !db) return res.status(500).json({error: 'Firebase Admin not initialized'});
+    if (!getAdminApp() || !db) return void sendSafeError(res, new Error('Firebase Admin not initialized'), { body: { error: 'Firebase Admin not initialized' } });
 
     const { layerId, geojson, tenantId } = req.body;
 
@@ -1403,7 +1416,7 @@ async function startServer() {
 
   app.post('/api/recompute-tiles', requireAuth(), async (req, res) => {
     const db = getDb();
-    if (!getAdminApp() || !db) return res.status(500).json({error: 'Firebase Admin not initialized'});
+    if (!getAdminApp() || !db) return void sendSafeError(res, new Error('Firebase Admin not initialized'), { body: { error: 'Firebase Admin not initialized' } });
 
     const { tenantId, dataCollection } = req.body;
 
@@ -1467,7 +1480,7 @@ async function startServer() {
     const requestedTenantId = (req.query.tenantId as string) || undefined;
     const adminAuth = getAdminAuth();
     if (extractBearerToken(req) && !adminAuth) {
-      return res.status(500).json({ error: 'Firebase Admin not initialized' });
+      return sendSafeError(res, new Error('Firebase Admin not initialized'), { body: { error: 'Firebase Admin not initialized' } });
     }
     const searchAccess = await enforceSearchAccess(req, requestedTenantId, {
       verifyToken: (idToken) => adminAuth!.verifyIdToken(idToken),
@@ -1871,7 +1884,7 @@ async function startServer() {
 
   app.post('/api/admin/bootstrap', adminBootstrapLimiter, async (req, res) => {
     const db = getDb();
-    if (!getAdminApp() || !db) return res.status(500).json({error: 'Firebase Admin not initialized'});
+    if (!getAdminApp() || !db) return void sendSafeError(res, new Error('Firebase Admin not initialized'), { body: { error: 'Firebase Admin not initialized' } });
     
     const { tenantId, email, displayName, role, bootstrapSecret } = req.body;
     const SERVER_BOOTSTRAP_SECRET = process.env.ADMIN_BOOTSTRAP_SECRET;
@@ -2215,7 +2228,7 @@ async function startServer() {
 
   const requireDbInitialized: express.RequestHandler = (_req, res, next) => {
     if (!getDb()) {
-      res.status(500).json({ error: 'Database not initialized' });
+      sendSafeError(res, new Error('Database not initialized'), { body: { error: 'Database not initialized' } });
       return;
     }
     next();
@@ -2617,7 +2630,7 @@ async function startServer() {
 
     app.post('/api/auth/seed-if-empty', devSeedLimiter, async (req, res) => {
       const db = getDb();
-      if (!getAdminApp() || !db) return res.status(500).json({ error: 'Firebase Admin not initialized' });
+      if (!getAdminApp() || !db) return void sendSafeError(res, new Error('Firebase Admin not initialized'), { body: { error: 'Firebase Admin not initialized' } });
 
       try {
         const usersSnap = await db.collection('users').limit(1).get();
@@ -2674,7 +2687,7 @@ async function startServer() {
       } catch (err) {
         // Never echo internal error text back to an unauthenticated caller.
         console.error('[DEV_SEED_ERR]', err);
-        return res.status(500).json({ seeded: false, message: "Seeding failed" });
+        return void sendSafeError(res, err, { body: { seeded: false, message: "Seeding failed" } });
       }
     });
   }
@@ -2682,7 +2695,7 @@ async function startServer() {
 
   app.post('/api/admin/create-user', adminRequireRole(['tenant_admin', 'owner']), adminWriteLimiter, async (req, res) => {
     const db = getDb();
-    if (!getAdminApp() || !db) return res.status(500).json({error: 'Firebase Admin not initialized'});
+    if (!getAdminApp() || !db) return void sendSafeError(res, new Error('Firebase Admin not initialized'), { body: { error: 'Firebase Admin not initialized' } });
 
     // Guard-attached auth state (Phase 2): claims-first identity, no inline verify.
     const { identity } = (req as AuthedRequest).auth;
@@ -2744,7 +2757,7 @@ async function startServer() {
 
   app.post('/api/admin/invite', adminRequireRole(['tenant_admin', 'owner']), async (req, res) => {
     const db = getDb();
-    if (!getAdminApp() || !db) return res.status(500).json({error: 'Firebase Admin not initialized'});
+    if (!getAdminApp() || !db) return void sendSafeError(res, new Error('Firebase Admin not initialized'), { body: { error: 'Firebase Admin not initialized' } });
 
     const { decodedToken, identity } = (req as AuthedRequest).auth;
     const isSuper = identity.isSuperAdmin;
@@ -3043,7 +3056,7 @@ async function startServer() {
   app.post("/api/billing/webhook", async (req, res) => {
     const db = getDb();
     if (!db) {
-      return res.status(500).json({ error: "Database not initialized" });
+      return void sendSafeError(res, new Error("Database not initialized"), { body: { error: "Database not initialized" } });
     }
 
     const payload = req.body;
@@ -3168,7 +3181,7 @@ async function startServer() {
   app.get("/api/billing/entitlements/status", requireAuth({ structuredErrors: true }), async (req: express.Request, res: express.Response) => {
     const db = getDb();
     if (!db) {
-      return res.status(500).json({ error: "Database not initialized" });
+      return void sendSafeError(res, new Error("Database not initialized"), { body: { error: "Database not initialized" } });
     }
 
     const authReq = req as AuthedRequest;
@@ -4325,7 +4338,7 @@ async function startServer() {
   app.post('/api/maps/autocomplete', mapsLimiter, requireAuth(), async (req, res) => {
       const { input, sessionToken, locationBias } = req.body;
       const apiKey = process.env.GOOGLE_MAPS_PLATFORM_KEY;
-      if (!apiKey) return res.status(500).json({ error: "Google Maps API key not configured" });
+      if (!apiKey) return void sendSafeError(res, new Error("Google Maps API key not configured"), { body: { error: "Google Maps API key not configured" } });
       
       try {
         const body = { input, sessionToken, locationBias };
@@ -4416,7 +4429,7 @@ async function startServer() {
   app.post('/api/maps/places', mapsLimiter, requireAuth(), async (req, res) => {
       const { textQuery, locationBias } = req.body;
       const apiKey = process.env.GOOGLE_MAPS_PLATFORM_KEY;
-      if (!apiKey) return res.status(500).json({ error: "Google Maps API key not configured" });
+      if (!apiKey) return void sendSafeError(res, new Error("Google Maps API key not configured"), { body: { error: "Google Maps API key not configured" } });
       
       try {
         const body = { textQuery, locationBias };
@@ -4452,7 +4465,7 @@ async function startServer() {
       }
 
       const apiKey = process.env.GOOGLE_MAPS_PLATFORM_KEY;
-      if (!apiKey) return res.status(500).json({ error: "Google Maps API key not configured" });
+      if (!apiKey) return void sendSafeError(res, new Error("Google Maps API key not configured"), { body: { error: "Google Maps API key not configured" } });
 
       const db = getDb();
       const cacheKey = `place_detail_${placeId}`;
@@ -4513,7 +4526,7 @@ async function startServer() {
       }
 
       const apiKey = process.env.GOOGLE_MAPS_PLATFORM_KEY;
-      if (!apiKey) return res.status(500).json({ error: "Google Maps API key not configured" });
+      if (!apiKey) return void sendSafeError(res, new Error("Google Maps API key not configured"), { body: { error: "Google Maps API key not configured" } });
 
       try {
         const url = buildPlacePhotoUrl({ photoName, maxwidth, apiKey });
@@ -4538,7 +4551,7 @@ async function startServer() {
   app.post('/api/maps/routes', mapsLimiter, requireAuth(), async (req, res) => {
       const { origin, destination, travelMode = 'DRIVE' } = req.body;
       const apiKey = process.env.GOOGLE_MAPS_PLATFORM_KEY;
-      if (!apiKey) return res.status(500).json({ error: "Google Maps API key not configured" });
+      if (!apiKey) return void sendSafeError(res, new Error("Google Maps API key not configured"), { body: { error: "Google Maps API key not configured" } });
 
       try {
         const response = await fetch(`https://routes.googleapis.com/distanceMatrix/v1:computeRouteMatrix`, {
@@ -4565,7 +4578,7 @@ async function startServer() {
 
   app.get('/api/property/enrichment/:propertyId', requireAuth({ allowApiKey: true }), async (req, res) => {
     const db = getDb();
-    if (!db) return res.status(500).json({ error: "Firestore down" });
+    if (!db) return void sendSafeError(res, new Error("Firestore down"), { body: { error: "Firestore down" } });
 
     const { identity } = (req as AuthedRequest).auth;
     const callerTenant = identity.tenantId;
@@ -4760,7 +4773,7 @@ async function startServer() {
       res.send(pbfBuffer);
     } catch (err) {
       console.error('Vector Tile Error:', err);
-      res.status(500).send('Tile generation failed');
+      sendSafeError(res, err, { text: 'Tile generation failed', message: 'Tile generation failed' });
     }
   });
 
@@ -4772,7 +4785,7 @@ async function startServer() {
 
   app.post('/api/gisAgent', mapsLimiter, requireAuth(), async (req, res) => {
     const db = getDb();
-    if (!db) return res.status(500).json({ error: 'Firebase not initialized' });
+    if (!db) return void sendSafeError(res, new Error('Firebase not initialized'), { body: { error: 'Firebase not initialized' } });
 
     const { decodedToken, identity } = (req as AuthedRequest).auth;
     const { query, phase } = req.body;
@@ -4961,7 +4974,7 @@ async function startServer() {
       res.json({ run });
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
-      res.status(500).json({ error: 'Agent run failed', code: 'AGENT_RUN_ERROR', message });
+      sendSafeError(res, err, { code: 'AGENT_RUN_ERROR', body: { error: 'Agent run failed', code: 'AGENT_RUN_ERROR', message } });
     }
   });
 
@@ -5087,7 +5100,7 @@ async function startServer() {
       } catch (err: unknown) {
         console.error('[MCP HTTP] Error processing POST for session', sessionId, err);
         if (!res.headersSent) {
-          res.status(500).json({ error: 'Failed to process MCP request' });
+          sendSafeError(res, err, { body: { error: 'Failed to process MCP request' } });
         }
       }
       return;
@@ -5174,7 +5187,7 @@ async function startServer() {
       }
       console.error('[MCP HTTP] Failed to initialize Streamable HTTP transport:', err);
       if (!res.headersSent) {
-        res.status(500).json({ error: 'Failed to initialize MCP session' });
+        sendSafeError(res, err, { body: { error: 'Failed to initialize MCP session' } });
       }
     }
   });
@@ -5211,7 +5224,7 @@ async function startServer() {
     } catch (err: unknown) {
       console.error(`[MCP HTTP] Error processing ${req.method} for session`, sessionId, err);
       if (!res.headersSent) {
-        res.status(500).json({ error: 'Failed to process MCP session request' });
+        sendSafeError(res, err, { body: { error: 'Failed to process MCP session request' } });
       }
     }
   };
@@ -5310,7 +5323,7 @@ async function startServer() {
 
   // Mint a short-lived SAS URL (write for uploads, read for private downloads).
   app.post('/api/storage/azure/sas', azureStorageLimiter, requireAuth(), async (req, res) => {
-    if (!getAdminApp()) return res.status(500).json({ error: 'Firebase Admin not initialized' });
+    if (!getAdminApp()) return void sendSafeError(res, new Error('Firebase Admin not initialized'), { body: { error: 'Firebase Admin not initialized' } });
     // Bearer verify handled by requireAuth (Phase 2).
     const cfg = getAzureStorageConfig();
     if (!cfg) {
@@ -5331,7 +5344,7 @@ async function startServer() {
       const service = sdk.BlobServiceClient.fromConnectionString(cfg.connectionString);
       const credential = service.credential;
       if (!(credential instanceof sdk.StorageSharedKeyCredential)) {
-        return res.status(500).json({ error: 'Azure credential type unsupported for SAS minting.' });
+        return void sendSafeError(res, new Error('Azure credential type unsupported for SAS minting.'), { body: { error: 'Azure credential type unsupported for SAS minting.' } });
       }
       const now = new Date();
       const startsOn = new Date(now.getTime() - 5 * 60 * 1000);
@@ -5363,7 +5376,7 @@ async function startServer() {
   // Delete a user-scoped blob (metadata cleanup; source data retention
   // policy for migrated Firebase objects is unchanged: copy, don't move).
   app.delete('/api/storage/azure/blob', azureStorageLimiter, requireAuth(), async (req, res) => {
-    if (!getAdminApp()) return res.status(500).json({ error: 'Firebase Admin not initialized' });
+    if (!getAdminApp()) return void sendSafeError(res, new Error('Firebase Admin not initialized'), { body: { error: 'Firebase Admin not initialized' } });
     // Bearer verify handled by requireAuth (Phase 2).
     const cfg = getAzureStorageConfig();
     if (!cfg) {
@@ -5510,7 +5523,7 @@ async function startServer() {
 
   app.post('/api/register-tenant', requireAuth(), registerTenantLimiter, async (req, res) => {
     const db = getDb();
-    if (!getAdminApp() || !db) return res.status(500).json({error: 'Firebase Admin not initialized'});
+    if (!getAdminApp() || !db) return void sendSafeError(res, new Error('Firebase Admin not initialized'), { body: { error: 'Firebase Admin not initialized' } });
     const { tenantName } = req.body;
 
     if (!tenantName) {
@@ -5954,7 +5967,7 @@ async function startServer() {
       }
       const bufferFeature = getBufferPolygon([lng, lat], radiusMeters, { steps: steps ?? 64, units: 'meters' });
       if (!bufferFeature) {
-        return res.status(500).json({ error: 'Buffer generation failed', code: 'BUFFER_FAILED' });
+        return void sendSafeError(res, new Error('Buffer generation failed'), { code: 'BUFFER_FAILED', body: { error: 'Buffer generation failed', code: 'BUFFER_FAILED' } });
       }
       res.json({
         feature: bufferFeature,
@@ -6436,10 +6449,13 @@ async function startServer() {
         feature: 'dossier-export',
         upgradeUrl: '/app/settings?tab=billing',
       });
-    } catch {
-      return res.status(500).json({
-        error: 'Failed to verify commercial entitlement',
+    } catch (err) {
+      return void sendSafeError(res, err, {
         code: 'ENTITLEMENT_CHECK_FAILED',
+        body: {
+          error: 'Failed to verify commercial entitlement',
+          code: 'ENTITLEMENT_CHECK_FAILED',
+        },
       });
     }
   };
@@ -6785,7 +6801,7 @@ async function startServer() {
       const meta = await service.getMetadata();
       res.json(meta);
     } catch (err) {
-      res.status(500).json({ error: safeErrorMessage(err, { status: 500, message: 'Failed to read PMTiles metadata' }), code: 'PMTILES_METADATA_ERROR' });
+      sendSafeError(res, err, { code: 'PMTILES_METADATA_ERROR', message: 'Failed to read PMTiles metadata' });
     }
   });
 
@@ -6935,7 +6951,7 @@ async function startServer() {
       const summary = sectionalTitleService.getSchemeByParentErf(parcelId, isSuperAdmin ? undefined : userTenant);
       res.json(summary);
     } catch (err) {
-      res.status(500).json({ error: safeErrorMessage(err, { status: 500, message: 'Internal server error' }), code: 'SCHEME_LOOKUP_FAILED' });
+      sendSafeError(res, err, { code: 'SCHEME_LOOKUP_FAILED', message: 'Internal server error' });
     }
   });
 
@@ -6995,7 +7011,7 @@ async function startServer() {
         },
       });
     } catch (err) {
-      res.status(500).json({ error: safeErrorMessage(err, { status: 500, message: 'Internal server error' }), code: 'PARCEL_DETAIL_FAILED' });
+      sendSafeError(res, err, { code: 'PARCEL_DETAIL_FAILED', message: 'Internal server error' });
     }
   });
 
@@ -7654,10 +7670,13 @@ async function startServer() {
       if (fetched.ok === false) {
         const failCode = 'code' in fetched ? fetched.code : 'ARTIFACT_NOT_FOUND';
         if (failCode === 'ARTIFACT_INTEGRITY_MISMATCH') {
-          return res.status(500).json({
-            error: 'Stored artifact failed cryptographic integrity verification',
+          return void sendSafeError(res, new Error('Stored artifact failed cryptographic integrity verification'), {
             code: 'ARTIFACT_INTEGRITY_MISMATCH',
-            recoveryPath: `/support/report-recovery?sealId=${encodeURIComponent(seal.id)}`,
+            body: {
+              error: 'Stored artifact failed cryptographic integrity verification',
+              code: 'ARTIFACT_INTEGRITY_MISMATCH',
+              recoveryPath: `/support/report-recovery?sealId=${encodeURIComponent(seal.id)}`,
+            },
           });
         }
         return res.status(404).json({
@@ -7886,7 +7905,7 @@ async function startServer() {
 
   app.post('/api/onboard', requireAuth(), async (req, res) => {
     const db = getDb();
-    if (!getAdminApp() || !db) return res.status(500).json({error: 'Firebase Admin not initialized'});
+    if (!getAdminApp() || !db) return void sendSafeError(res, new Error('Firebase Admin not initialized'), { body: { error: 'Firebase Admin not initialized' } });
 
     const { tenantId, tenantName, role } = req.body;
     if (!tenantId || !tenantName) {
@@ -8067,18 +8086,21 @@ async function startServer() {
       return res.status(httpStatus).json(body);
     } catch (err) {
       console.error('[API Invite Preview Error]', err);
-      return res.status(500).json({
-        valid: false,
-        status: 'invalid',
+      return void sendSafeError(res, err, {
         code: 'INVITE_PREVIEW_ERROR',
-        error: 'Unable to check this invitation right now. Please try again.',
+        body: {
+          valid: false,
+          status: 'invalid',
+          code: 'INVITE_PREVIEW_ERROR',
+          error: 'Unable to check this invitation right now. Please try again.',
+        },
       });
     }
   });
 
   app.post('/api/invite/validate', requireAuth(), async (req, res) => {
     const db = getDb();
-    if (!getAdminApp() || !db) return res.status(500).json({error: 'Firebase Admin not initialized'});
+    if (!getAdminApp() || !db) return void sendSafeError(res, new Error('Firebase Admin not initialized'), { body: { error: 'Firebase Admin not initialized' } });
 
     const { inviteCode, confirmPersonalWorkspaceUpgrade } = req.body || {};
     if (!inviteCode || typeof inviteCode !== 'string') {
@@ -8296,7 +8318,7 @@ async function startServer() {
 
   app.post('/api/add-member', requireAuth(), async (req, res) => {
     const db = getDb();
-    if (!getAdminApp() || !db) return res.status(500).json({error: 'Firebase Admin not initialized'});
+    if (!getAdminApp() || !db) return void sendSafeError(res, new Error('Firebase Admin not initialized'), { body: { error: 'Firebase Admin not initialized' } });
     // Bearer verify + identity resolution handled by requireAuth (Phase 2); syncs users and user_profiles.
 
     const { email, role, targetTenantId } = req.body;
@@ -8418,7 +8440,7 @@ async function startServer() {
     // resolved from the verified ID token (claims first, /users/{uid} profile as
     // a gap-filler) by the shared guard. Only the *target* of the check comes
     // from the body.
-    if (!getAdminApp()) return res.status(500).json({ error: 'Firebase Admin not initialized' });
+    if (!getAdminApp()) return void sendSafeError(res, new Error('Firebase Admin not initialized'), { body: { error: 'Firebase Admin not initialized' } });
 
     const { targetUser } = req.body || {};
     if (!targetUser || typeof targetUser !== 'object' || typeof targetUser.tenantId !== 'string') {
@@ -8441,7 +8463,7 @@ async function startServer() {
 
   app.post('/api/user/permissions', requireAuth(), async (req, res) => {
     const db = getDb();
-    if (!getAdminApp() || !db) return res.status(500).json({ error: 'Firebase Admin not initialized' });
+    if (!getAdminApp() || !db) return void sendSafeError(res, new Error('Firebase Admin not initialized'), { body: { error: 'Firebase Admin not initialized' } });
 
     // Bearer verify + identity resolution handled by requireAuth (Phase 2).
 
@@ -8500,7 +8522,7 @@ async function startServer() {
 
   const stopImpersonationHandler = async (req: express.Request, res: express.Response) => {
     const db = getDb();
-    if (!getAdminApp() || !db) return res.status(500).json({error: 'Firebase Admin not initialized'});
+    if (!getAdminApp() || !db) return void sendSafeError(res, new Error('Firebase Admin not initialized'), { body: { error: 'Firebase Admin not initialized' } });
 
     // Bearer verify handled by requireAuth (Phase 2); no identity resolution is
     // needed here -- only the token's impersonatedBy claim matters.
@@ -8526,7 +8548,7 @@ async function startServer() {
   app.post('/api/auth/stop-impersonation', impersonateLimiter, requireAuth(), stopImpersonationHandler);
 
   app.get('/api/admin/firebase-auth-users', impersonateLimiter, adminRequireRole(['super_admin']), async (req, res) => {
-    if (!getAdminApp()) return res.status(500).json({ error: 'Firebase Admin not initialized' });
+    if (!getAdminApp()) return void sendSafeError(res, new Error('Firebase Admin not initialized'), { body: { error: 'Firebase Admin not initialized' } });
     try {
       // super_admin gate enforced by adminRequireRole (Phase 2).
       const listUsersResult = await getAdminAuth()!.listUsers(100);
@@ -8548,7 +8570,7 @@ async function startServer() {
   });
 
   app.get('/api/admin/user-mismatch-report', impersonateLimiter, adminRequireRole(['super_admin']), async (req, res) => {
-    if (!getAdminApp()) return res.status(500).json({ error: 'Firebase Admin not initialized' });
+    if (!getAdminApp()) return void sendSafeError(res, new Error('Firebase Admin not initialized'), { body: { error: 'Firebase Admin not initialized' } });
 
     try {
       // super_admin gate enforced by adminRequireRole (Phase 2).
@@ -8726,7 +8748,7 @@ async function startServer() {
   });
 
   app.post('/api/admin/fix-user-mismatch', impersonateLimiter, adminRequireRole(['super_admin']), async (req, res) => {
-    if (!getAdminApp()) return res.status(500).json({ error: 'Firebase Admin not initialized' });
+    if (!getAdminApp()) return void sendSafeError(res, new Error('Firebase Admin not initialized'), { body: { error: 'Firebase Admin not initialized' } });
 
     try {
       // super_admin gate enforced by adminRequireRole (Phase 2).
@@ -8807,7 +8829,7 @@ async function startServer() {
 
   // Endpoint: Sync roles across Firebase Auth, SQL, and Firestore
   app.post('/api/admin/sync-user-roles', impersonateLimiter, adminRequireRole(['super_admin']), async (req, res) => {
-    if (!getAdminApp()) return res.status(500).json({ error: 'Firebase Admin not initialized' });
+    if (!getAdminApp()) return void sendSafeError(res, new Error('Firebase Admin not initialized'), { body: { error: 'Firebase Admin not initialized' } });
 
     try {
       // super_admin gate enforced by adminRequireRole (Phase 2).
@@ -8859,7 +8881,7 @@ async function startServer() {
   });
 
   app.post('/api/auth/check-user-exists', impersonateLimiter, requireAuth(), async (req, res) => {
-    if (!getAdminApp()) return res.status(500).json({ error: 'Firebase Admin not initialized' });
+    if (!getAdminApp()) return void sendSafeError(res, new Error('Firebase Admin not initialized'), { body: { error: 'Firebase Admin not initialized' } });
     const { targetUid } = req.body;
     if (!targetUid) {
       return res.status(400).json({ error: "Missing targetUid or authorization header" });
@@ -9053,7 +9075,11 @@ async function startServer() {
 }
 
 startServer().catch(async (err) => {
-  console.error("[FATAL] Server failed to start:", err);
+  const message = err instanceof Error ? err.message : String(err);
+  logServerFatal({
+    message: `[FATAL] Server failed to start: ${message}`,
+    mechanism: 'startup',
+  });
   captureServerException(err, { tags: { mechanism: 'startup' } });
   await flushServerSentry(2000);
   process.exit(1);

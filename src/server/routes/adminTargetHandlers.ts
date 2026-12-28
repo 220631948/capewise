@@ -75,7 +75,7 @@ export interface ForcePasswordResetHandlerDeps {
 export function createImpersonateHandler(deps: ImpersonateHandlerDeps): RequestHandler {
   return async (req: Request, res: Response) => {
     if (!deps.isInitialized()) {
-      return res.status(500).json({ error: 'Firebase Admin not initialized' });
+      return void sendSafeError(res, new Error('Firebase Admin not initialized'), { body: { error: 'Firebase Admin not initialized' } });
     }
     const { targetUid } = req.body ?? {};
 
@@ -160,7 +160,7 @@ export function createForcePasswordResetHandler(
 ): RequestHandler {
   return async (req: Request, res: Response) => {
     if (!deps.isInitialized()) {
-      return res.status(500).json({ error: 'Firebase Admin not initialized' });
+      return void sendSafeError(res, new Error('Firebase Admin not initialized'), { body: { error: 'Firebase Admin not initialized' } });
     }
 
     const { identity } = (req as AuthedRequest).auth;

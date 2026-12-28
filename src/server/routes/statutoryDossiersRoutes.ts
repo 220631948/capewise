@@ -168,9 +168,12 @@ export function createListStatutoryDossiersHandler(
   return async (req, res, _next) => {
     const db = deps.getDb();
     if (!deps.getAdminApp() || !db) {
-      return res.status(500).json({
-        error: 'Statutory dossier persistence is unavailable (Firebase Admin not initialized).',
+      return void sendSafeError(res, new Error('Statutory dossier persistence is unavailable (Firebase Admin not initialized).'), {
         code: 'PERSISTENCE_UNAVAILABLE',
+        body: {
+          error: 'Statutory dossier persistence is unavailable (Firebase Admin not initialized).',
+          code: 'PERSISTENCE_UNAVAILABLE',
+        },
       });
     }
 
@@ -222,9 +225,12 @@ export function createGetStatutoryDossierHandler(
   return async (req, res, _next) => {
     const db = deps.getDb();
     if (!deps.getAdminApp() || !db) {
-      return res.status(500).json({
-        error: 'Statutory dossier persistence is unavailable (Firebase Admin not initialized).',
+      return void sendSafeError(res, new Error('Statutory dossier persistence is unavailable (Firebase Admin not initialized).'), {
         code: 'PERSISTENCE_UNAVAILABLE',
+        body: {
+          error: 'Statutory dossier persistence is unavailable (Firebase Admin not initialized).',
+          code: 'PERSISTENCE_UNAVAILABLE',
+        },
       });
     }
 
@@ -279,9 +285,12 @@ export function createSaveStatutoryDossierHandler(
   return async (req, res, _next) => {
     const db = deps.getDb();
     if (!deps.getAdminApp() || !db) {
-      return res.status(500).json({
-        error: 'Statutory dossier persistence is unavailable (Firebase Admin not initialized).',
+      return void sendSafeError(res, new Error('Statutory dossier persistence is unavailable (Firebase Admin not initialized).'), {
         code: 'PERSISTENCE_UNAVAILABLE',
+        body: {
+          error: 'Statutory dossier persistence is unavailable (Firebase Admin not initialized).',
+          code: 'PERSISTENCE_UNAVAILABLE',
+        },
       });
     }
 

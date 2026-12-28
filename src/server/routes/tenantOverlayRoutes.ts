@@ -58,6 +58,7 @@ import {
   enqueueTileRecomputeJob,
   type FirestoreDbLike,
 } from '../../backend/tenantOverlayWorker';
+import { sendSafeError } from '../http/sendSafeError.ts';
 
 export interface AzureTenantStorageConfig {
   connectionString: string;
@@ -261,9 +262,12 @@ export function createTenantOverlayDescriptorHandler(
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : 'Failed to serve tenant overlay descriptor.';
       logger.error('[TenantOverlay] Descriptor request failed:', message);
-      res.status(500).json({
+      sendSafeError(res, err, {
         code: 'TENANT_OVERLAY_ERROR',
-        message: 'Failed to resolve tenant overlay descriptor.',
+        body: {
+          code: 'TENANT_OVERLAY_ERROR',
+          message: 'Failed to resolve tenant overlay descriptor.',
+        },
       });
     }
   };
@@ -312,9 +316,12 @@ export function createTenantOverlayRebuildHandler(
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : 'Failed to queue rebuild.';
       logger.error('[TenantOverlay] Failed to queue rebuild job:', message);
-      res.status(500).json({
+      sendSafeError(res, err, {
         code: 'TENANT_OVERLAY_QUEUE_ERROR',
-        message: 'Failed to enqueue tenant overlay rebuild.',
+        body: {
+          code: 'TENANT_OVERLAY_QUEUE_ERROR',
+          message: 'Failed to enqueue tenant overlay rebuild.',
+        },
       });
     }
   };

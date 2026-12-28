@@ -44,6 +44,7 @@ import {
 } from '../../services/branding/pdfBrandingAdapter.ts';
 import { isTenantEnterpriseEligible } from '../../services/branding/enterpriseEligibility.ts';
 import type { TenantBrandingConfig } from '../../services/branding/types.ts';
+import { sendSafeError } from '../http/sendSafeError.ts';
 
 export interface TenantBrandingRouteDeps {
   getDb: () => any;
@@ -98,9 +99,12 @@ export function createGetTenantBrandingHandler(
       });
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : 'Failed to load tenant branding';
-      return res.status(500).json({
-        error: message,
+      return void sendSafeError(res, err, {
         code: 'BRANDING_LOAD_FAILED',
+        body: {
+          error: message,
+          code: 'BRANDING_LOAD_FAILED',
+        },
       });
     }
   };
@@ -243,9 +247,12 @@ export function createSaveTenantBrandingHandler(
       });
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : 'Failed to save tenant branding';
-      return res.status(500).json({
-        error: message,
+      return void sendSafeError(res, err, {
         code: 'BRANDING_SAVE_FAILED',
+        body: {
+          error: message,
+          code: 'BRANDING_SAVE_FAILED',
+        },
       });
     }
   };

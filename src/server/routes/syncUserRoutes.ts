@@ -66,7 +66,7 @@ export function createSyncUserHandler(
 ): RequestHandler {
   return async (req, res) => {
     const db = deps.getDb();
-    if (!deps.getAdminApp() || !db) return res.status(500).json({ error: 'Firebase Admin not initialized' });
+    if (!deps.getAdminApp() || !db) return void sendSafeError(res, new Error('Firebase Admin not initialized'), { body: { error: 'Firebase Admin not initialized' } });
 
     try {
       // Bearer verify + identity resolution handled by requireAuth (Phase 2);

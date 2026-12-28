@@ -45,6 +45,7 @@
 
 import type { Request, Response, RequestHandler } from 'express';
 import { BigQuery } from '@google-cloud/bigquery';
+import { sendSafeError } from '../http/sendSafeError.ts';
 
 export const BIGQUERY_MAX_BYTES_BILLED = '100000000'; // 100 MB
 export const BIGQUERY_MIN_LIMIT = 1;
@@ -375,7 +376,7 @@ export function createBigQueryAnalyticsHandler(
 
   return async (req: Request, res: Response) => {
     if (!deps.isAdminInitialized()) {
-      return res.status(500).json({ error: 'Firebase Admin not initialized' });
+      return void sendSafeError(res, new Error('Firebase Admin not initialized'), { body: { error: 'Firebase Admin not initialized' } });
     }
 
     const validation = validateBigQueryTemplateRequest(req.body);

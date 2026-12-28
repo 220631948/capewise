@@ -51,6 +51,7 @@ import type { CorsOptions } from 'cors';
 import {
   CORS_ALLOWED_HEADERS,
   CORS_ALLOWED_METHODS,
+  CORS_EXPOSED_HEADERS,
   CORS_MAX_AGE_SECONDS,
   PRODUCTION_CORS_ORIGINS,
   createApiCorsOptionsDelegate,
@@ -178,6 +179,16 @@ test('NODE_ENV=production accepts exact productionOrigins with credentials: true
       assert.equal(
         preflight.headers.get('access-control-allow-headers'),
         CORS_ALLOWED_HEADERS.join(','),
+      );
+      for (const requiredHeader of ['x-request-id', 'traceparent', 'sentry-trace', 'baggage']) {
+        assert.ok(
+          CORS_ALLOWED_HEADERS.includes(requiredHeader),
+          `CORS_ALLOWED_HEADERS must include ${requiredHeader}`,
+        );
+      }
+      assert.equal(
+        preflight.headers.get('access-control-expose-headers'),
+        CORS_EXPOSED_HEADERS.join(','),
       );
       assert.equal(
         preflight.headers.get('access-control-max-age'),

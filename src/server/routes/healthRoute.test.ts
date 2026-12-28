@@ -81,6 +81,24 @@ test('createHealthHandler reports hasAdmin false when admin app missing', () => 
   const body = result.body as Record<string, unknown>;
   assert.equal(body.status, 'ok');
   assert.equal(body.hasAdmin, false);
+  assert.equal(typeof body.telemetryEnabled, 'boolean');
+  assert.equal(typeof body.release, 'string');
+  assert.ok((body.release as string).length > 0, 'release must be a non-empty string');
+});
+
+test('createHealthHandler exposes non-secret telemetryEnabled and release overrides without leaking DSN', () => {
+  const handler = createHealthHandler({
+    ...makeDeps(true),
+    getTelemetryEnabled: () => true,
+    getRelease: () => 'capewise@abc1234',
+  });
+  const { res, result } = makeRes();
+  handler({} as never, res as never, (() => {}) as never);
+  const body = result.body as Record<string, unknown>;
+  assert.equal(body.telemetryEnabled, true);
+  assert.equal(body.release, 'capewise@abc1234');
+  assert.equal(Object.hasOwn(body, 'dsn'), false);
+  assert.equal(Object.hasOwn(body, 'sentryDsn'), false);
 });
 
 test('registerHealthRoute serves GET /api/health publicly (no auth middleware)', async () => {

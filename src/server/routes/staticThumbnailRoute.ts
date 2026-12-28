@@ -50,6 +50,7 @@
 import type { RequestHandler } from 'express';
 import { promisify } from 'node:util';
 import zlib from 'node:zlib';
+import { sendSafeError } from '../http/sendSafeError.ts';
 
 const deflateAsync = promisify(zlib.deflate);
 
@@ -371,7 +372,7 @@ export function createStaticThumbnailHandler(
       return res.send(png);
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : 'Failed to render static thumbnail';
-      return res.status(500).json({ error: message, code: 'thumbnail_render_failure', statusCode: 500 });
+      return void sendSafeError(res, err, { code: 'thumbnail_render_failure', body: { error: message, code: 'thumbnail_render_failure', statusCode: 500 } });
     }
   };
 }

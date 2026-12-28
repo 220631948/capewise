@@ -108,6 +108,26 @@ jobs:
       - name: Setup Node.js and install
         uses: ./.github/actions/setup-node-npm
 
+      - name: Validate required Sentry telemetry & release secrets (fail-fast)
+        env:
+          VITE_SENTRY_DSN: ${{ secrets.VITE_SENTRY_DSN }}
+          SENTRY_DSN: ${{ secrets.SENTRY_DSN }}
+          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
+          SENTRY_ORG: ${{ vars.SENTRY_ORG || 'ferdi-fd' }}
+          SENTRY_PROJECT: ${{ vars.SENTRY_PROJECT || 'capewise' }}
+        run: |
+          set -euo pipefail
+          MISSING=()
+          [ -n "${VITE_SENTRY_DSN}" ] || MISSING+=("secrets.VITE_SENTRY_DSN")
+          [ -n "${SENTRY_DSN:-${VITE_SENTRY_DSN}}" ] || MISSING+=("secrets.SENTRY_DSN")
+          [ -n "${SENTRY_AUTH_TOKEN}" ] || MISSING+=("secrets.SENTRY_AUTH_TOKEN")
+          [ -n "${SENTRY_ORG}" ] || MISSING+=("vars.SENTRY_ORG")
+          [ -n "${SENTRY_PROJECT}" ] || MISSING+=("vars.SENTRY_PROJECT")
+          if [ "${#MISSING[@]}" -gt 0 ]; then
+            echo "ERROR: Missing required Sentry production configuration: ${MISSING[*]}" >&2
+            exit 1
+          fi
+
       - name: Build production bundles
         env:
           SENTRY_ENVIRONMENT: ${{ vars.SENTRY_ENVIRONMENT || 'production' }}
@@ -117,8 +137,53 @@ jobs:
           VITE_SENTRY_RELEASE: capewise@${{ github.sha }}
         run: npm run build
 
-      - name: Package Azure App Service Zip
-        run: bash scripts/package-azure-artifact.sh azure-app.zip
+      - name: Upload server source maps to Sentry release
+        env:
+          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
+          SENTRY_ORG: ${{ vars.SENTRY_ORG || 'ferdi-fd' }}
+          SENTRY_PROJECT: ${{ vars.SENTRY_PROJECT || 'capewise' }}
+          SENTRY_RELEASE: capewise@${{ github.sha }}
+        run: |
+          set -euo pipefail
+          test -f dist/server.cjs.map
+          npx --yes @sentry/cli@2.43.1 releases new "${SENTRY_RELEASE}"
+          npx --yes @sentry/cli@2.43.1 sourcemaps inject dist/server.cjs dist/server.cjs.map
+          npx --yes @sentry/cli@2.43.1 sourcemaps upload --release "${SENTRY_RELEASE}" dist/server.cjs dist/server.cjs.map
+          npx --yes @sentry/cli@2.43.1 releases finalize "${SENTRY_RELEASE}"
+
+      - name: Package Azure App Service Zip (strips source maps)
+        run: |
+          set -euo pipefail
+          bash scripts/package-azure-artifact.sh azure-app.zip
+          if unzip -l azure-app.zip | grep -q '\.map$'; then
+            echo "ERROR: Source map file leaked into azure-app.zip" >&2
+            exit 1
+          fi
+
+      - name: Provision SENTRY_DSN & release app settings on Azure App Service
+        env:
+          AZURE_CREDENTIALS: ${{ secrets.AZURE_CREDENTIALS }}
+          SENTRY_DSN: ${{ secrets.SENTRY_DSN || secrets.VITE_SENTRY_DSN }}
+          SENTRY_ENVIRONMENT: ${{ vars.SENTRY_ENVIRONMENT || 'production' }}
+          SENTRY_RELEASE: capewise@${{ github.sha }}
+        run: |
+          set -euo pipefail
+          if [ -z "${AZURE_CREDENTIALS}" ]; then
+            echo "INFO: secrets.AZURE_CREDENTIALS not set; skipping automated az webapp appsettings sync (ensure SENTRY_DSN is provisioned in Azure App Service)."
+            exit 0
+          fi
+          CLIENT_ID="$(printf '%s' "${AZURE_CREDENTIALS}" | jq -r '.clientId')"
+          CLIENT_SECRET="$(printf '%s' "${AZURE_CREDENTIALS}" | jq -r '.clientSecret')"
+          TENANT_ID="$(printf '%s' "${AZURE_CREDENTIALS}" | jq -r '.tenantId')"
+          az login --service-principal --username "${CLIENT_ID}" --password "${CLIENT_SECRET}" --tenant "${TENANT_ID}" --output none
+          az webapp config appsettings set \
+            --resource-group capewise-storage-rg \
+            --name capewise-fd-dev-api \
+            --settings \
+              "SENTRY_DSN=${SENTRY_DSN}" \
+              "SENTRY_ENVIRONMENT=${SENTRY_ENVIRONMENT}" \
+              "SENTRY_RELEASE=${SENTRY_RELEASE}" \
+            --output none
 
       - name: Deploy to Azure WebApp
         uses: azure/webapps-deploy@02a81bead70021f5284939794bcec79c271ab383 # v3
@@ -143,12 +208,58 @@ jobs:
       - name: Setup Node.js and install
         uses: ./.github/actions/setup-node-npm
 
+      - name: Validate required Sentry SPA & release secrets (fail-fast)
+        env:
+          VITE_SENTRY_DSN: ${{ secrets.VITE_SENTRY_DSN }}
+          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
+          SENTRY_ORG: ${{ vars.SENTRY_ORG || 'ferdi-fd' }}
+          SENTRY_PROJECT: ${{ vars.SENTRY_PROJECT || 'capewise' }}
+        run: |
+          set -euo pipefail
+          MISSING=()
+          [ -n "${VITE_SENTRY_DSN}" ] || MISSING+=("secrets.VITE_SENTRY_DSN")
+          [ -n "${SENTRY_AUTH_TOKEN}" ] || MISSING+=("secrets.SENTRY_AUTH_TOKEN")
+          [ -n "${SENTRY_ORG}" ] || MISSING+=("vars.SENTRY_ORG")
+          [ -n "${SENTRY_PROJECT}" ] || MISSING+=("vars.SENTRY_PROJECT")
+          if [ "${#MISSING[@]}" -gt 0 ]; then
+            echo "ERROR: Missing required Sentry SPA configuration: ${MISSING[*]}" >&2
+            exit 1
+          fi
+
       - name: Build production SPA
         env:
           VITE_SENTRY_DSN: ${{ secrets.VITE_SENTRY_DSN }}
           VITE_SENTRY_ENVIRONMENT: ${{ vars.VITE_SENTRY_ENVIRONMENT || 'production' }}
           VITE_SENTRY_RELEASE: capewise@${{ github.sha }}
         run: npm run build
+
+      - name: Upload Vite SPA source maps to Sentry release
+        env:
+          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
+          SENTRY_ORG: ${{ vars.SENTRY_ORG || 'ferdi-fd' }}
+          SENTRY_PROJECT: ${{ vars.SENTRY_PROJECT || 'capewise' }}
+          SENTRY_RELEASE: capewise@${{ github.sha }}
+        run: |
+          set -euo pipefail
+          MAP_COUNT="$(find dist/assets -type f -name '*.map' | wc -l)"
+          if [ "${MAP_COUNT}" -eq 0 ]; then
+            echo "ERROR: Expected Vite hidden source maps under dist/assets, found 0" >&2
+            exit 1
+          fi
+          npx --yes @sentry/cli@2.43.1 releases new "${SENTRY_RELEASE}"
+          npx --yes @sentry/cli@2.43.1 sourcemaps inject dist/assets
+          npx --yes @sentry/cli@2.43.1 sourcemaps upload --release "${SENTRY_RELEASE}" --url-prefix '~/assets' dist/assets
+          npx --yes @sentry/cli@2.43.1 releases finalize "${SENTRY_RELEASE}"
+
+      - name: Strip source maps before Firebase Hosting deploy
+        run: |
+          set -euo pipefail
+          find dist -type f -name '*.map' -delete
+          REMAINING="$(find dist -type f -name '*.map' | wc -l)"
+          if [ "${REMAINING}" -ne 0 ]; then
+            echo "ERROR: ${REMAINING} .map files remained in dist/ before Firebase deploy" >&2
+            exit 1
+          fi
 
       - name: Deploy to Firebase Hosting
         uses: FirebaseExtended/action-hosting-deploy@29553fc0f0df023a63adbadd02d89f8e4011932a # v0

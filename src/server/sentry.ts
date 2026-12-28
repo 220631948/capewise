@@ -34,6 +34,9 @@
  *     Redacted, POPIA-compliant error payloads transmitted to Sentry
  *
  * CHANGE NOTES:
+ *   - 2026-12-27: Added per-request Sentry dedupe via res.locals.sentryCaptured,
+ *     x-request-id/traceparent scope tagging in createServerErrorHandler, and
+ *     structured JSON logging via src/server/logger.ts for process error handlers.
  *   - 2026-12-26: Replaced deprecated Sentry.setupExpressErrorHandler(app) with
  *     Express 5-compatible createServerErrorHandler middleware; added configurable
  *     SENTRY_RELEASE/SENTRY_ENVIRONMENT resolution, flushServerSentry, and
@@ -54,6 +57,11 @@ import {
   scrubSentryEvent,
   scrubSentryText,
 } from '../utils/sentryScrubber';
+import {
+  getResponseRequestContext,
+  markResponseSentryCaptured,
+} from './http/requestContext';
+import { logServerError, logServerFatal, logServerWarn } from './logger';
 
 export interface ServerSentryEnv {
   SENTRY_DSN?: string;
@@ -81,7 +89,16 @@ export interface ServerErrorHandlerOptions {
   /** Return true when the error should be captured in Sentry. Defaults to status >= 500. */
   shouldHandleError?: (err: unknown, status: number) => boolean;
   /** Override Sentry capture for deterministic unit testing. */
-  capture?: (err: unknown, context: { method: string; path: string; status: number }) => void;
+  capture?: (
+    err: unknown,
+    context: {
+      method: string;
+      path: string;
+      status: number;
+      requestId?: string | null;
+      traceparent?: string | null;
+    }
+  ) => void;
 }
 
 export interface ServerProcessErrorHandlerOptions {
@@ -257,9 +274,20 @@ export function createServerErrorHandler(
     options.shouldHandleError ?? ((_err: unknown, status: number) => status >= 500);
   const capture =
     options.capture ??
-    ((err: unknown, ctx: { method: string; path: string; status: number }) => {
+    ((
+      err: unknown,
+      ctx: {
+        method: string;
+        path: string;
+        status: number;
+        requestId?: string | null;
+        traceparent?: string | null;
+      }
+    ) => {
       Sentry.withScope((scope) => {
         scope.setTag('http.method', ctx.method);
+        if (ctx.requestId) scope.setTag('x-request-id', ctx.requestId);
+        if (ctx.traceparent) scope.setTag('traceparent', ctx.traceparent);
         scope.setExtra('http.path', ctx.path);
         scope.setExtra('http.status_code', ctx.status);
         Sentry.captureException(err);
@@ -269,16 +297,19 @@ export function createServerErrorHandler(
   return (
     err: unknown,
     req: Request,
-    _res: Response,
+    res: Response,
     next: NextFunction
   ): void => {
     const status = resolveErrorStatusCode(err);
-    if (shouldHandleError(err, status)) {
+    if (shouldHandleError(err, status) && markResponseSentryCaptured(res)) {
+      const reqCtx = getResponseRequestContext(res);
       try {
         capture(err, {
-          method: req.method || 'UNKNOWN',
-          path: req.path || '/',
+          method: req.method || reqCtx.method || 'UNKNOWN',
+          path: req.path || reqCtx.route || '/',
           status,
+          requestId: reqCtx.requestId,
+          traceparent: reqCtx.traceparent,
         });
       } catch {
         // Telemetry must never break the Express error response chain.
@@ -319,13 +350,16 @@ export function registerServerProcessErrorHandlers(
   const handleUnhandledRejection = (reason: unknown): void => {
     const message = reason instanceof Error ? reason.message : String(reason);
     if (message.includes('Could not load the default credentials')) {
-      console.warn(
-        '[SERVER] Ignored google-gax missing ADC rejection:',
-        message
-      );
+      logServerWarn({
+        message: `[SERVER] Ignored google-gax missing ADC rejection: ${message}`,
+        mechanism: 'unhandledRejection',
+      });
       return;
     }
-    console.error('[SERVER] Unhandled promise rejection:', reason);
+    logServerError({
+      message: `[SERVER] Unhandled promise rejection: ${message}`,
+      mechanism: 'unhandledRejection',
+    });
     try {
       capture(reason, { tags: { mechanism: 'unhandledRejection' } });
     } catch {
@@ -335,7 +369,10 @@ export function registerServerProcessErrorHandlers(
   };
 
   const handleUncaughtException = (err: Error): void => {
-    console.error('[SERVER] Uncaught exception:', err);
+    logServerFatal({
+      message: `[SERVER] Uncaught exception: ${err?.message || String(err)}`,
+      mechanism: 'uncaughtException',
+    });
     try {
       capture(err, { tags: { mechanism: 'uncaughtException' } });
     } catch {
@@ -354,7 +391,11 @@ export function registerServerProcessErrorHandlers(
     void Promise.resolve()
       .then(() => options.onShutdown?.(signal))
       .catch((err) => {
-        console.error(`[SERVER] Error during ${signal} shutdown:`, err);
+        const message = err instanceof Error ? err.message : String(err);
+        logServerError({
+          message: `[SERVER] Error during ${signal} shutdown: ${message}`,
+          mechanism: signal,
+        });
       })
       .finally(() => {
         void Promise.resolve(flush(flushTimeoutMs)).finally(() => {

@@ -47,6 +47,7 @@ import fs from "fs";
 import path from "path";
 
 import crypto from "crypto";
+import { sendSafeError } from '../http/sendSafeError.ts';
 
 if (getApps().length === 0) {
   initializeApp();
@@ -297,6 +298,6 @@ export const seedDatabase = onRequest({ cors: true }, async (req, res) => {
     });
   } catch (error: any) {
     console.error("[SEED] Cloud Function Failure:", error);
-    res.status(500).json({ success: false, error: error.message });
+    sendSafeError(res, error, { body: { success: false, error: error.message } });
   }
 });

@@ -68,8 +68,9 @@ if [ ! -f "dist/index.html" ]; then
   exit 1
 fi
 
-# 3. Deploy to Firebase Hosting
-echo "==> 3. Deploying to Firebase Hosting (${FIREBASE_PROJECT})..."
+# 3. Strip source maps so .map files are never deployed publicly, then deploy to Firebase Hosting
+echo "==> 3. Stripping source maps from dist/ and deploying to Firebase Hosting (${FIREBASE_PROJECT})..."
+find dist -type f -name '*.map' -delete
 firebase deploy --only hosting --project "${FIREBASE_PROJECT}"
 
 # 4. Post-deploy smoke test

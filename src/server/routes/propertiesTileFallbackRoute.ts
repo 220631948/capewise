@@ -52,6 +52,7 @@ import {
   type FirestoreDocLike,
   type FirestoreSnapshotLike,
 } from '../../backend/tenantOverlayWorker';
+import { sendSafeError } from '../http/sendSafeError.ts';
 
 export interface FallbackCadastreParcel {
   id: string;
@@ -252,7 +253,7 @@ export function createPropertiesTileFallbackHandler(
 
     const db = deps.getDb();
     if (!db) {
-      res.status(500).json({ error: 'Firebase not initialized' });
+      sendSafeError(res, new Error('Firebase not initialized'), { body: { error: 'Firebase not initialized' } });
       return;
     }
 
@@ -318,7 +319,7 @@ export function createPropertiesTileFallbackHandler(
       res.send(pbfBuffer);
     } catch (err: unknown) {
       logger.error('Properties Vector Tile Error:', err);
-      res.status(500).send('Tile generation failed');
+      sendSafeError(res, err, { text: 'Tile generation failed', message: 'Tile generation failed' });
     }
   };
 }

@@ -57,6 +57,7 @@ import {
   createRequireAuthorizedTenant,
   getAuthorizedTenantId,
 } from '../middleware/requireAuthorizedTenant.ts';
+import { sendSafeError } from '../http/sendSafeError.ts';
 
 const execFileAsync = promisify(execFile);
 const EXTRACTOR_TIMEOUT_MS = 30_000;
@@ -453,8 +454,10 @@ export function createSurveyRouter(
       });
     } catch (err: any) {
       console.error('[SURVEY-API] Ingestion failed:', err);
-      return res.status(500).json({
-        error: `Survey package ingestion failed: ${err.message}`,
+      return void sendSafeError(res, err, {
+        body: {
+          error: `Survey package ingestion failed: ${err.message}`,
+        },
       });
     } finally {
       // Clean up any written photos if the request failed before persistence completed
@@ -501,7 +504,7 @@ export function createSurveyRouter(
       });
     } catch (err: any) {
       console.error('[SURVEY-API] Fetching inspections failed:', err);
-      return res.status(500).json({ error: `Failed to fetch inspections: ${err.message}` });
+      return void sendSafeError(res, err, { body: { error: `Failed to fetch inspections: ${err.message}` } });
     }
   });
 
@@ -552,7 +555,7 @@ export function createSurveyRouter(
         });
       } catch (err: any) {
         console.error('[SURVEY-API] QA review failed:', err);
-        return res.status(500).json({ error: `QA review failed: ${err.message}` });
+        return void sendSafeError(res, err, { body: { error: `QA review failed: ${err.message}` } });
       }
     }
   );

@@ -44,6 +44,7 @@ import {
   queryDevelopmentPrecedent,
   type DevelopmentPrecedentDependencies,
 } from '../../services/planning/developmentPrecedentService.ts';
+import { sendSafeError } from '../http/sendSafeError.ts';
 
 export async function handleDevelopmentPrecedentRequest(
   req: Request,
@@ -90,9 +91,12 @@ export async function handleDevelopmentPrecedentRequest(
         message: error.message,
       });
     }
-    return res.status(500).json({
+    return void sendSafeError(res, error, {
       code: 'DEVELOPMENT_PRECEDENT_ERROR',
-      message: 'Development precedent could not be resolved.',
+      body: {
+        code: 'DEVELOPMENT_PRECEDENT_ERROR',
+        message: 'Development precedent could not be resolved.',
+      },
     });
   }
 }

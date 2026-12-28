@@ -234,7 +234,7 @@ export default defineConfig(() => {
     build: {
       outDir: 'dist',
       assetsDir: 'assets',
-      sourcemap: false,
+      sourcemap: 'hidden',
       minify: 'esbuild',
       // maplibre-gl minified is ~1 MB by itself — unavoidable without upstream changes.
       // Raise the warning limit so only truly oversized app chunks surface.
