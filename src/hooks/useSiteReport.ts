@@ -2,156 +2,137 @@
  * ============================================================
  * FILE: src/hooks/useSiteReport.ts
  * PURPOSE:
- *   Resolves the active parcel context for a site report view. The target
- *   parcel comes from route params, a shared localStorage selection, or a
- *   default landmark parcel, and is enriched with a live CCT record fetch.
- *   Falls back to cached/default parcel data on failure.
+ *   Standalone fail-closed hook to resolve the active parcel for a site report
+ *   view. Queries live CoCT cadastre records with { allowFallback: false, signal }
+ *   and surfaces explicit errors when no parcel is selected or lookup fails,
+ *   never substituting localStorage records or synthetic defaults.
  *
  * RESPONSIBILITIES:
- *   - Resolve the active parcel id (params > localStorage > default)
- *   - Fetch live parcel records from CCT open data
- *   - Fall back to cached or default parcel data gracefully
- *   - Expose parcel, isLoading, and error context
+ *   - Resolve the active parcel ID (explicit option > route param > active ID key)
+ *   - Fetch live parcel records via getLiveErfRecordById(..., { allowFallback: false, signal })
+ *   - Abort in-flight fetches on ID change or unmount via AbortController
+ *   - Expose parcel, isLoading, and explicit error state (fail-closed)
  *
  * ARCHITECTURE ROLE:
- *   Parcel-context provider for the site report page and downstream analytics.
+ *   Hardened standalone parcel-context hook for callers outside ParcelDetailPage.
+ *   Panels inside ParcelDetailPage must consume ParcelDetailContext instead.
  *
  * KEY ELEMENTS:
  *   - SiteReportContext interface
+ *   - UseSiteReportOptions interface
  *   - useSiteReport()
- *   - DEFAULT_ACTIVE_PARCEL (Green Point mixed-use landmark parcel)
  *
  * DEPENDENCIES:
  *   - react-router (useParams)
- *   - react (useState, useEffect)
+ *   - react (useState, useEffect, useRef)
  *   - @/source_connectors/cctOpenDataClient (getLiveErfRecordById)
  *
  * DATA FLOW:
  *   Input:
- *     route parcelId; localStorage 'capewise_active_parcel_id' /
- *     'capewise_active_parcel'
+ *     route parcelId (or explicit option / 'capewise_active_parcel_id' key)
  *   Output:
- *     parcel record (any), isLoading, error
+ *     { parcel, isLoading, error }
  *
  * CHANGE NOTES:
+ *   - 2026-12-27: Hardened with { allowFallback: false, signal }, AbortController
+ *     cancellation, and explicit error states; removed silent localStorage
+ *     capewise_active_parcel substitution and hardcoded DEFAULT_ACTIVE_PARCEL (ERF 1554).
  *   - Spatial source prefixes ('cct-', 'wcgp-') are stripped before lookup
- *   - localStorage keys: 'capewise_active_parcel_id', 'capewise_active_parcel'
  *
  * AI AGENT NOTES:
- *   - File also carries an inline JSDoc comment describing the resolution order.
+ *   - Never reintroduce hardcoded parcel defaults or silent localStorage record fallbacks.
  * ============================================================
  */
 import { useParams } from 'react-router';
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { getLiveErfRecordById } from '@/source_connectors/cctOpenDataClient';
+import type { ParcelDetailRecord } from '@/contexts/ParcelDetailContext';
 
 export interface SiteReportContext {
-  parcel: any | null;
+  parcel: ParcelDetailRecord | null;
   isLoading: boolean;
   error: string | null;
 }
 
+export interface UseSiteReportOptions {
+  parcelId?: string;
+  fetchParcelById?: typeof getLiveErfRecordById;
+}
+
+function readStoredActiveParcelId(): string | null {
+  try {
+    if (typeof localStorage === 'undefined') return null;
+    const stored = localStorage.getItem('capewise_active_parcel_id');
+    return stored && stored.trim().length > 0 ? stored.trim() : null;
+  } catch {
+    return null;
+  }
+}
+
 /**
- * Hook to retrieve the current active parcel context for Cape Town GIS analysis.
- * Priority order of target:
- * 1. Router parameters (`parcelId`), fetching from live CCT cadastre records.
- * 2. Shared selection in LocalStorage (set via Map viewport interactions).
- * 3. Default high-precision preset (E.g. Somerset Road retail/residential mixed-use parcel).
+ * Fail-closed hook to retrieve a live Cape Town cadastre parcel record for
+ * standalone site report callers outside ParcelDetailContext.
  */
-export function useSiteReport(): SiteReportContext {
-  const { parcelId } = useParams<{ parcelId?: string }>();
-  const [parcel, setParcel] = useState<any | null>(null);
+export function useSiteReport(options: UseSiteReportOptions = {}): SiteReportContext {
+  const params = useParams<{ parcelId?: string }>();
+  const resolvedRouteId = options.parcelId ?? params.parcelId;
+  const fetchParcelById = options.fetchParcelById ?? getLiveErfRecordById;
+  const fetchRef = useRef(fetchParcelById);
+  fetchRef.current = fetchParcelById;
+
+  const [parcel, setParcel] = useState<ParcelDetailRecord | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    let activeId = parcelId;
+    let cancelled = false;
+    const controller = new AbortController();
+    const activeId = resolvedRouteId || readStoredActiveParcelId();
 
-    // Check if there is an active selected parcel ID in sessionStorage/localStorage if not in params
     if (!activeId) {
-      const storedId = localStorage.getItem('capewise_active_parcel_id');
-      if (storedId) activeId = storedId;
+      setParcel(null);
+      setIsLoading(false);
+      setError('No active parcel selected for site report.');
+      return () => {
+        cancelled = true;
+        controller.abort();
+      };
     }
 
-    if (activeId) {
-      setIsLoading(true);
-      setError(null);
-      
-      // Strip spatial source prefixes
-      const cleanObjectId = activeId.replace('cct-', '').replace('wcgp-', '');
-      
-      getLiveErfRecordById(cleanObjectId)
-        .then((data) => {
-          if (data) {
-            setParcel(data);
-          } else {
-            // Fallback to local storage parsed record if exists
-            const storedRecord = localStorage.getItem('capewise_active_parcel');
-            if (storedRecord) {
-              try {
-                setParcel(JSON.parse(storedRecord));
-              } catch {
-                setParcel(DEFAULT_ACTIVE_PARCEL);
-              }
-            } else {
-              setParcel(DEFAULT_ACTIVE_PARCEL);
-            }
-          }
-          setIsLoading(false);
-        })
-        .catch(() => {
-          // Graceful fallback to cached or default
-          const storedRecord = localStorage.getItem('capewise_active_parcel');
-          if (storedRecord) {
-            try {
-              setParcel(JSON.parse(storedRecord));
-            } catch {
-              setParcel(DEFAULT_ACTIVE_PARCEL);
-            }
-          } else {
-            setParcel(DEFAULT_ACTIVE_PARCEL);
-          }
-          setIsLoading(false);
-        });
-    } else {
-      // Direct load default landmark parcel
-      setParcel(DEFAULT_ACTIVE_PARCEL);
-    }
-  }, [parcelId]);
+    setParcel(null);
+    setIsLoading(true);
+    setError(null);
+
+    const cleanObjectId = activeId.replace(/^cct-/, '').replace(/^wcgp-/, '');
+
+    fetchRef
+      .current(cleanObjectId, { allowFallback: false, signal: controller.signal })
+      .then((data) => {
+        if (cancelled) return;
+        if (data) {
+          setParcel(data);
+        } else {
+          setParcel(null);
+          setError(
+            'The requested parcel record could not be found in the live cadastre registry.'
+          );
+        }
+        setIsLoading(false);
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setParcel(null);
+        setError(
+          'Unable to load the requested parcel record from the live cadastre registry.'
+        );
+        setIsLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+      controller.abort();
+    };
+  }, [resolvedRouteId]);
 
   return { parcel, isLoading, error };
 }
-
-// Default high-quality preset property context representing a landmark parcel in Green Point, Cape Town
-const DEFAULT_ACTIVE_PARCEL = {
-  id: "wcgp-105234",
-  objectId: 105234,
-  erfNumber: "1554",
-  allotmentArea: "Green Point",
-  municipality: "City of Cape Town",
-  address: "98 Somerset Road, Green Point, Cape Town",
-  center: { lat: -33.9114, lng: 18.4116 },
-  status: "live",
-  zoning: "Mixed Use 2 (MU2)",
-  zoningCategory: "Mixed Use",
-  geometry: {
-    type: "Polygon",
-    coordinates: [
-      [
-        [18.4110, -33.9118],
-        [18.4122, -33.9118],
-        [18.4122, -33.9110],
-        [18.4110, -33.9110],
-        [18.4110, -33.9118]
-      ]
-    ]
-  },
-  properties: {
-    OBJECTID: 105234,
-    SHAPE_Area: 840,
-    OFFICIAL_VALUE: 4850000,
-    OFC_VAL: 4850000,
-    Town_name: "Green Point",
-    ZONING: "Mixed Use 2"
-  }
-};
