@@ -122,6 +122,21 @@ export class EnvironmentalHazardService implements IEnvironmentalHazardService {
       const evalPt = point([lng, lat]);
       const hazardFeatures = this.repository.getAllHazards();
 
+      if (!hazardFeatures || hazardFeatures.length === 0) {
+        return {
+          verdict: 'UNKNOWN',
+          hazardIntersects: false,
+          bufferProximity: false,
+          primaryHazard: null,
+          allHazards: [],
+          nearestDistanceMeters: -1,
+          statutoryNotice:
+            'No environmental hazard polygons are loaded in the active spatial dataset. Environmental hazard status is unverified; verify official City of Cape Town floodlines and coastal setback lines.',
+          citations: [],
+          evaluatedAt,
+        };
+      }
+
       const intersectingHazards: HazardIntersectionDetail[] = [];
       const proximalHazards: HazardIntersectionDetail[] = [];
       let minDistanceMeters = Infinity;
@@ -252,6 +267,21 @@ export class EnvironmentalHazardService implements IEnvironmentalHazardService {
 
     try {
       const hazardFeatures = this.repository.getAllHazards();
+      if (!hazardFeatures || hazardFeatures.length === 0) {
+        return {
+          verdict: 'UNKNOWN',
+          hazardIntersects: false,
+          bufferProximity: false,
+          primaryHazard: null,
+          allHazards: [],
+          nearestDistanceMeters: -1,
+          statutoryNotice:
+            'No environmental hazard polygons are loaded in the active spatial dataset. Environmental hazard status is unverified; verify official City of Cape Town floodlines and coastal setback lines.',
+          citations: [],
+          evaluatedAt: new Date().toISOString(),
+        };
+      }
+
       const intersectingHazards: HazardIntersectionDetail[] = [];
       const proximalHazards: HazardIntersectionDetail[] = [];
       let minDistanceMeters = Infinity;
@@ -413,18 +443,28 @@ export class EnvironmentalHazardService implements IEnvironmentalHazardService {
    * Adapts an EnvironmentalHazardResult to StatutoryHardBlockerService subScreeners format.
    */
   public static toBlockerContext(result: EnvironmentalHazardResult): {
-    verdict: 'HAZARD_INTERSECTS' | 'BUFFER_PROXIMITY' | 'NO_MAPPED_INTERSECTION';
-    hazardTypes: Array<'100YR_FLOOD' | 'COASTAL_HIGH_HAZARD' | 'COASTAL_CPZ'>;
+    verdict: 'HAZARD_INTERSECTS' | 'BUFFER_PROXIMITY' | 'NO_MAPPED_INTERSECTION' | 'UNKNOWN';
+    hazardTypes: Array<'50YR_FLOOD' | '100YR_FLOOD' | 'COASTAL_HIGH_HAZARD' | 'COASTAL_CPZ'>;
   } {
-    const hazardTypes: Array<'100YR_FLOOD' | 'COASTAL_HIGH_HAZARD' | 'COASTAL_CPZ'> = [];
+    const hazardTypes: Array<'50YR_FLOOD' | '100YR_FLOOD' | 'COASTAL_HIGH_HAZARD' | 'COASTAL_CPZ'> = [];
 
     for (const h of result.allHazards) {
-      if (h.hazardType === 'flood_1_100') {
-        hazardTypes.push('100YR_FLOOD');
+      if (h.hazardType === 'flood_1_50') {
+        if (!hazardTypes.includes('50YR_FLOOD')) {
+          hazardTypes.push('50YR_FLOOD');
+        }
+      } else if (h.hazardType === 'flood_1_100') {
+        if (!hazardTypes.includes('100YR_FLOOD')) {
+          hazardTypes.push('100YR_FLOOD');
+        }
       } else if (h.hazardType === 'coastal_setback_25yr') {
-        hazardTypes.push('COASTAL_HIGH_HAZARD');
+        if (!hazardTypes.includes('COASTAL_HIGH_HAZARD')) {
+          hazardTypes.push('COASTAL_HIGH_HAZARD');
+        }
       } else if (h.hazardType === 'coastal_setback_100yr' || h.hazardType === 'hwm_buffer_100m') {
-        hazardTypes.push('COASTAL_CPZ');
+        if (!hazardTypes.includes('COASTAL_CPZ')) {
+          hazardTypes.push('COASTAL_CPZ');
+        }
       }
     }
 
@@ -433,7 +473,9 @@ export class EnvironmentalHazardService implements IEnvironmentalHazardService {
         ? 'HAZARD_INTERSECTS'
         : result.verdict === 'BUFFER_PROXIMITY'
           ? 'BUFFER_PROXIMITY'
-          : 'NO_MAPPED_INTERSECTION';
+          : result.verdict === 'UNKNOWN'
+            ? 'UNKNOWN'
+            : 'NO_MAPPED_INTERSECTION';
 
     return {
       verdict,

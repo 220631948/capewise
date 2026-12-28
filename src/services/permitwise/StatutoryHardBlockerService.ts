@@ -58,8 +58,8 @@ export interface SubScreenerAdapters {
     };
   };
   environmentalScreener?: {
-    verdict?: 'HAZARD_INTERSECTS' | 'BUFFER_PROXIMITY' | 'NO_MAPPED_INTERSECTION';
-    hazardTypes?: Array<'100YR_FLOOD' | 'COASTAL_HIGH_HAZARD' | 'COASTAL_CPZ'>;
+    verdict?: 'HAZARD_INTERSECTS' | 'BUFFER_PROXIMITY' | 'NO_MAPPED_INTERSECTION' | 'UNKNOWN';
+    hazardTypes?: Array<'50YR_FLOOD' | '100YR_FLOOD' | 'COASTAL_HIGH_HAZARD' | 'COASTAL_CPZ'>;
   };
   consentPrerequisiteEngine?: {
     requiredApplicationType?: 'REZONING' | 'CONSENT_USE' | 'DEPARTURE' | 'PRIMARY_RIGHT';
@@ -236,10 +236,11 @@ export class StatutoryHardBlockerService {
         'NEMA §17 / Coastal Management: Development within 100m of the High-Water Mark triggers an Environmental Impact Assessment (EIA) / Basic Assessment.',
     });
 
-    // 5. Stormwater: 1:100 Year Stormwater Hazard Corridor (FATAL_BLOCKER)
+    // 5. Stormwater: 1:50 / 1:100 Year Stormwater Hazard Corridor (FATAL_BLOCKER)
     const isFloodFatal = Boolean(
       context?.isFloodLineHazard ||
-        (screenerHazardIntersects && screenerHazardTypes.includes('100YR_FLOOD'))
+        (screenerHazardIntersects &&
+          (screenerHazardTypes.includes('100YR_FLOOD') || screenerHazardTypes.includes('50YR_FLOOD')))
     );
 
     findings.push({

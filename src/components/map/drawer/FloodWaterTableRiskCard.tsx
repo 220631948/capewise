@@ -97,11 +97,14 @@ export const FloodWaterTableRiskCard: React.FC<FloodWaterTableRiskCardProps> = (
       ? elevationM
       : (typeof featAny.elevationM === 'number' ? featAny.elevationM : null);
 
-    const isFlood = Boolean(
-      feature.floodHazardArea ||
-      featAny.floodHazardArea ||
-      (featAny.properties as Record<string, unknown> | undefined)?.FLOOD_HAZARD
-    );
+    const rawFlood: boolean | null =
+      typeof feature.floodHazardArea === 'boolean'
+        ? feature.floodHazardArea
+        : typeof featAny.floodHazardArea === 'boolean'
+          ? featAny.floodHazardArea
+          : typeof (featAny.properties as Record<string, unknown> | undefined)?.FLOOD_HAZARD === 'boolean'
+            ? ((featAny.properties as Record<string, unknown>).FLOOD_HAZARD as boolean)
+            : null;
 
     const lng = feature.center?.lng ?? (featAny.centroidLng as number | undefined) ?? (Array.isArray(featAny.lngLat) ? featAny.lngLat[0] : undefined);
     const lat = feature.center?.lat ?? (featAny.centroidLat as number | undefined) ?? (Array.isArray(featAny.lngLat) ? featAny.lngLat[1] : undefined);
@@ -109,7 +112,7 @@ export const FloodWaterTableRiskCard: React.FC<FloodWaterTableRiskCardProps> = (
       ? [lng, lat]
       : null;
 
-    return evaluateFloodAndWaterTableRisk(sub, elevation, isFlood, coords);
+    return evaluateFloodAndWaterTableRisk(sub, elevation, rawFlood, coords);
   }, [propRisk, feature, elevationM]);
 
   if (!risk) return null;
@@ -122,10 +125,22 @@ export const FloodWaterTableRiskCard: React.FC<FloodWaterTableRiskCardProps> = (
         return 'bg-state-error/10 text-state-error border-state-error/25';
       case 'Moderate':
         return 'bg-state-warning/15 text-state-warning border-state-warning/30';
+      case 'Unverified':
+        return 'bg-muted text-fg-secondary border-border-default';
       default:
         return 'bg-state-success/15 text-state-success border-state-success/30';
     }
   };
+
+  const isFloodUnverified =
+    !risk.isFloodHazardArea &&
+    (risk.floodRiskTier === 'Unverified' ||
+      risk.floodHazardVerdict === 'UNKNOWN' ||
+      risk.isFloodStatusVerified !== true);
+  const isBufferProximity =
+    !risk.isFloodHazardArea &&
+    !isFloodUnverified &&
+    risk.floodHazardVerdict === 'BUFFER_PROXIMITY';
 
   return (
     <div
@@ -158,7 +173,7 @@ export const FloodWaterTableRiskCard: React.FC<FloodWaterTableRiskCardProps> = (
             getTierColor(risk.floodRiskTier)
           )}
         >
-          {risk.floodRiskTier} Risk Tier
+          {risk.floodRiskTier === 'Unverified' ? 'Unverified Status' : `${risk.floodRiskTier} Risk Tier`}
         </span>
       </div>
 
@@ -209,12 +224,28 @@ export const FloodWaterTableRiskCard: React.FC<FloodWaterTableRiskCardProps> = (
             'text-xs font-bold block',
             risk.isFloodHazardArea
               ? 'text-state-error'
-              : 'text-state-success'
+              : isBufferProximity
+                ? 'text-state-warning'
+                : isFloodUnverified
+                  ? 'text-fg-secondary'
+                  : 'text-fg-primary'
           )}>
-            {risk.isFloodHazardArea ? '1:50 / 1:100yr Line' : 'Outside Floodline'}
+            {risk.isFloodHazardArea
+              ? '1:50 / 1:100yr Line'
+              : isBufferProximity
+                ? 'Within 100m Buffer'
+                : isFloodUnverified
+                  ? 'Unverified / Unknown'
+                  : 'No Mapped Intersection'}
           </span>
           <span className="text-[10px] text-surface-400 block mt-0.5">
-            {risk.isFloodHazardArea ? 'Statutory attenuation active' : 'Standard drainage profile'}
+            {risk.isFloodHazardArea
+              ? 'Statutory attenuation active'
+              : isBufferProximity
+                ? 'Verify municipal floodline setback'
+                : isFloodUnverified
+                  ? 'Verify official municipal floodlines'
+                  : 'Indicative pre-screen — verify municipal floodlines'}
           </span>
         </div>
       </div>

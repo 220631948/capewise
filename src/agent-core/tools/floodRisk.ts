@@ -75,9 +75,11 @@ export type FloodVerdict =
   | 'NO_MAPPED_INTERSECTION'
   | 'UNKNOWN';
 
+export type FloodVulnerabilityIndex = 'LOW' | 'MODERATE' | 'ELEVATED' | 'HIGH' | 'UNKNOWN';
+
 export interface FloodRiskOutput {
   verdict: FloodVerdict;
-  floodVulnerabilityIndex: 'LOW' | 'MODERATE' | 'ELEVATED' | 'HIGH';
+  floodVulnerabilityIndex: FloodVulnerabilityIndex;
   distanceToCoastKm: number | null;
   distanceToCapeFlatsKm: number | null;
   contributingFactors: string[];
@@ -86,15 +88,15 @@ export interface FloodRiskOutput {
 }
 
 // Approximate Cape Town coastline reference points ([lng, lat]).
-const COASTLINE_POINTS: LngLat[] = [
+export const COASTLINE_POINTS: readonly LngLat[] = [
   [18.4157, -33.9137], // Table Bay / Woodbridge Island
   [18.4241, -33.9059], // Table Bay / Durbanville coast
   [18.4667, -33.9249], // Table Bay / Salt River mouth area
-  [18.4833, -33.9500], // False Bay / Muizenberg
-  [18.4200, -34.0500], // False Bay / Strandfontein
+  [18.4706, -34.1087], // False Bay / Muizenberg
+  [18.5608, -34.0888], // False Bay / Strandfontein
   [18.3500, -33.9500], // Atlantic / Sea Point
   [18.3900, -34.0000], // Atlantic / Camps Bay
-  [18.4300, -34.1000], // False Bay / Gordon's Bay area
+  [18.8669, -34.1656], // False Bay / Gordon's Bay area
 ];
 
 // Approximate Cape Flats low-lying catchment centroid ([lng, lat]).
@@ -122,6 +124,9 @@ function classifyVerdict(
   distToFlats: number | null,
   includeCoastalSetback: boolean
 ): FloodVerdict {
+  if (distToCoast === null && distToFlats === null) {
+    return 'UNKNOWN';
+  }
   // Highest severity wins.
   if (includeCoastalSetback && distToCoast !== null && distToCoast <= COASTAL_BUFFER_KM) {
     return 'HAZARD_INTERSECTS';
@@ -138,7 +143,7 @@ function classifyVerdict(
   return 'NO_MAPPED_INTERSECTION';
 }
 
-function floodIndexFromVerdict(verdict: FloodVerdict): 'LOW' | 'MODERATE' | 'ELEVATED' | 'HIGH' {
+export function floodIndexFromVerdict(verdict: FloodVerdict): FloodVulnerabilityIndex {
   switch (verdict) {
     case 'HAZARD_INTERSECTS':
       return 'HIGH';
@@ -147,7 +152,7 @@ function floodIndexFromVerdict(verdict: FloodVerdict): 'LOW' | 'MODERATE' | 'ELE
     case 'NO_MAPPED_INTERSECTION':
       return 'MODERATE';
     case 'UNKNOWN':
-      return 'LOW';
+      return 'UNKNOWN';
   }
 }
 
@@ -253,6 +258,8 @@ export const floodRiskTool: CapeWiseTool<FloodRiskInput> = {
         ? 'Indicative pre-screen: parcel is within or adjacent to a coastal setback zone — elevated flood/erosion exposure; not an authoritative flood certificate. Verify with municipal floodline data.'
         : verdict === 'BUFFER_PROXIMITY'
         ? 'Indicative pre-screen: parcel is near a low-lying or coastal area — moderate flood exposure; not an authoritative flood certificate. Confirm with official flood data.'
+        : verdict === 'UNKNOWN'
+        ? 'Indicative pre-screen: flood and coastal setback status is unverified/unknown; not an authoritative flood certificate. Verify with official municipal floodline data before relying on this result.'
         : 'Indicative pre-screen: no significant flood or coastal proximity factors detected at screening resolution; not an authoritative flood certificate. Still verify with official municipal floodline data before relying on this result.';
 
     const output: FloodRiskOutput = {

@@ -64,6 +64,8 @@
  */
 
 import { PropertyRiskResult, RiskBand, RiskSubScore, ConfidenceBand } from '../types/risk';
+import { EnvironmentalHazardService } from './spatial/EnvironmentalHazardService';
+import type { EnvironmentalHazardVerdict } from '../types/environmentalHazard';
 
 export function calculatePropertyRisk(
   floodHazardArea: boolean,
@@ -273,10 +275,12 @@ export function isCapeFlatsLowLyingCatchment(
 
 export interface FloodAndWaterTableRiskResult {
   isFloodHazardArea: boolean;
+  isFloodStatusVerified: boolean;
+  floodHazardVerdict: EnvironmentalHazardVerdict;
   isLowLyingCatchment: boolean;
   waterTableDepthEstimate: '< 1.5m (Shallow)' | '1.5m - 3.0m (Moderate)' | '> 3.0m (Deep)';
   waterTableDepthM: number;
-  floodRiskTier: 'Critical' | 'High' | 'Moderate' | 'Low';
+  floodRiskTier: 'Critical' | 'High' | 'Moderate' | 'Low' | 'Unverified';
   catchmentName: string;
   hasStatutoryWarning: boolean;
   statutoryWarning: string | null;
@@ -293,9 +297,14 @@ export function evaluateFloodAndWaterTableRisk(
   suburbOrAddress?: string | null,
   elevationM?: number | null,
   floodHazardArea?: boolean | null,
-  _coordinates?: [number, number] | null
+  coordinates?: [number, number] | null
 ): FloodAndWaterTableRiskResult {
-  const key = `${suburbOrAddress ?? ''}|${elevationM ?? ''}|${floodHazardArea ? 1 : 0}`;
+  const floodFlagKey = floodHazardArea === true ? '1' : floodHazardArea === false ? '0' : 'u';
+  const coordKey =
+    Array.isArray(coordinates) && coordinates.length >= 2 && Number.isFinite(coordinates[0]) && Number.isFinite(coordinates[1])
+      ? `${coordinates[0]},${coordinates[1]}`
+      : '';
+  const key = `${suburbOrAddress ?? ''}|${elevationM ?? ''}|${floodFlagKey}|${coordKey}`;
 
   const cached = floodRiskEvalCache.get(key);
   if (cached) {
@@ -305,8 +314,38 @@ export function evaluateFloodAndWaterTableRisk(
     };
   }
 
-  const isFloodHazardArea = floodHazardArea === true;
-  const isLowLying = isCapeFlatsLowLyingCatchment(suburbOrAddress, elevationM, floodHazardArea);
+  let isFloodHazardArea = false;
+  let isFloodStatusVerified = false;
+  let floodHazardVerdict: EnvironmentalHazardVerdict = 'UNKNOWN';
+
+  if (floodHazardArea === true) {
+    isFloodHazardArea = true;
+    isFloodStatusVerified = true;
+    floodHazardVerdict = 'HAZARD_INTERSECTS';
+  } else if (floodHazardArea === false) {
+    isFloodHazardArea = false;
+    isFloodStatusVerified = true;
+    floodHazardVerdict = 'NO_MAPPED_INTERSECTION';
+  } else if (coordinates) {
+    const hazardEval = EnvironmentalHazardService.evaluateCoordinate(coordinates);
+    floodHazardVerdict = hazardEval.verdict;
+    if (hazardEval.verdict === 'HAZARD_INTERSECTS') {
+      isFloodHazardArea = true;
+      isFloodStatusVerified = true;
+    } else if (hazardEval.verdict === 'BUFFER_PROXIMITY') {
+      isFloodHazardArea = false;
+      isFloodStatusVerified = true;
+    } else if (hazardEval.verdict === 'NO_MAPPED_INTERSECTION') {
+      isFloodHazardArea = false;
+      isFloodStatusVerified = true;
+    } else {
+      isFloodHazardArea = false;
+      isFloodStatusVerified = false;
+    }
+  }
+
+  const isBufferProximity = floodHazardVerdict === 'BUFFER_PROXIMITY';
+  const isLowLying = isCapeFlatsLowLyingCatchment(suburbOrAddress, elevationM, isFloodHazardArea);
 
   // Suburb check for specific catchment branding using pre-compiled regex
   const s = suburbOrAddress || '';
@@ -329,18 +368,20 @@ export function evaluateFloodAndWaterTableRisk(
   if (isFloodHazardArea || isLowLying) {
     waterTableDepthEstimate = '< 1.5m (Shallow)';
     waterTableDepthM = 1.2;
-  } else if (typeof elevationM === 'number' && !isNaN(elevationM) && elevationM <= 25) {
+  } else if (isBufferProximity || (typeof elevationM === 'number' && !isNaN(elevationM) && elevationM <= 25)) {
     waterTableDepthEstimate = '1.5m - 3.0m (Moderate)';
     waterTableDepthM = 2.4;
   }
 
-  // Flood risk tier
-  let floodRiskTier: 'Critical' | 'High' | 'Moderate' | 'Low' = 'Low';
+  // Flood risk tier (fail closed to Unverified when flood status cannot be verified)
+  let floodRiskTier: 'Critical' | 'High' | 'Moderate' | 'Low' | 'Unverified' = isFloodStatusVerified
+    ? 'Low'
+    : 'Unverified';
   if (isFloodHazardArea) {
     floodRiskTier = 'Critical';
   } else if (isLowLying && typeof elevationM === 'number' && !isNaN(elevationM) && elevationM <= 8) {
     floodRiskTier = 'High';
-  } else if (isLowLying) {
+  } else if (isLowLying || isBufferProximity) {
     floodRiskTier = 'Moderate';
   }
 
@@ -348,6 +389,8 @@ export function evaluateFloodAndWaterTableRisk(
   let statutoryWarning: string | null = null;
   if (isFloodHazardArea) {
     statutoryWarning = 'Statutory 1:50 / 1:100-Year Flood Plain: Parcel intersects designated municipal flood line corridors. Finished Floor Level (FFL) certification and engineering stormwater attenuation mandatory prior to building plan submission.';
+  } else if (isBufferProximity) {
+    statutoryWarning = 'Environmental Hazard Buffer Proximity: Parcel lies within 100m of a mapped municipal floodline or coastal setback line. Heightened stormwater attenuation and freeboard verification apply.';
   } else if (isLowLying) {
     statutoryWarning = 'Low-Lying Stormwater Detention Basin: Property sits within a vulnerable Cape Flats catchment with seasonal stormwater pooling risk under City of Cape Town Stormwater By-Law.';
   }
@@ -362,12 +405,20 @@ export function evaluateFloodAndWaterTableRisk(
     recommendations.push('Establish minimum Finished Floor Level (FFL) at least 150mm above highest adjacent finished road curb or 1:50-year flood level.');
     recommendations.push('Conduct site geotechnical groundwater percolation testing and seasonal water-table logging prior to substructure design.');
     recommendations.push('Submit a comprehensive Stormwater Management Plan (SWMP) compliant with CoCT Catchment, Stormwater and River Management guidelines.');
+  } else if (isBufferProximity) {
+    recommendations.push('Verify parcel setback distance to adjacent 1:50 / 1:100-year municipal floodline or coastal risk line with a registered civil engineer.');
+    recommendations.push('Apply CoCT Stormwater Management By-Law freeboard and on-site runoff attenuation controls prior to plan submission.');
+  } else if (!isFloodStatusVerified) {
+    recommendations.push('Floodline status is unverified (missing parcel coordinates and municipal flood flag). Verify official City of Cape Town 1:50 and 1:100-year floodlines before development planning.');
+    recommendations.push('This indicative pre-screen cannot confirm the absence of statutory flood or coastal restrictions.');
   } else {
-    recommendations.push('Standard municipal stormwater connection applicable; no statutory flood plain restrictions detected.');
+    recommendations.push('Indicative pre-screen found no mapped floodline intersection; confirm official municipal floodlines and standard stormwater connection requirements prior to development.');
   }
 
   const result: FloodAndWaterTableRiskResult = {
     isFloodHazardArea,
+    isFloodStatusVerified,
+    floodHazardVerdict,
     isLowLyingCatchment: isLowLying,
     waterTableDepthEstimate,
     waterTableDepthM,
