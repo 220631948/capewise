@@ -54,7 +54,6 @@
  * ============================================================
  */
 
-import type { PDFPage, PDFFont, RGB } from 'pdf-lib';
 import type { FeasibilityDossierPayload } from '@/services/permitwise/FeasibilityDossierService';
 import { buildBaseFeasibilityDossierPayload } from '@/utils/feasibilityDossierBuilder';
 import { resolveApiUrl } from '@/utils/apiConfig';
@@ -67,8 +66,18 @@ import type {
   ResolvedPdfBranding,
 } from '@/services/branding/types';
 import { DOSSIER_STATUTORY_DISCLAIMER } from '@/services/dossierStatutoryConstants';
+import {
+  A4_HEIGHT,
+  A4_WIDTH,
+  createPdfPalette,
+  drawDiagonalWatermark,
+  drawStandardizedFooters,
+  sanitizePdfText,
+  wrapPdfLines,
+} from '@/services/pdf/pdfLayoutPrimitives';
 
 export { DOSSIER_STATUTORY_DISCLAIMER };
+export const DEFAULT_ADVISORY_WATERMARK_TEXT = 'ADVISORY PREVIEW - NOT CERTIFIED';
 
 export interface DossierPdfReportOptions {
   erfNumber: string;
@@ -89,101 +98,11 @@ export interface DossierPdfOptions {
   mapSnapshotBase64?: string;
   notes?: string;
   branding?: ResolvedPdfBranding | BrandingResolutionInput | null;
-}
-
-type RgbFactory = (red: number, green: number, blue: number) => RGB;
-
-interface DossierPalette {
-  primaryColor: RGB;
-  primaryDark: RGB;
-  surfaceLight: RGB;
-  textDark: RGB;
-  textMuted: RGB;
-  dividerColor: RGB;
-  alertAmberBg: RGB;
-  alertAmberText: RGB;
-  alertRedBg: RGB;
-  alertRedText: RGB;
-  successGreenText: RGB;
-}
-
-// Theme Palette (Resolved Tenant Branding or CapeWise Canonical Design Tokens)
-function createDossierPalette(rgb: RgbFactory, branding: ResolvedPdfBranding): DossierPalette {
-  return {
-    primaryColor: branding.isWhiteLabeled
-      ? rgb(branding.primaryRgb.r, branding.primaryRgb.g, branding.primaryRgb.b)
-      : rgb(0.05, 0.60, 0.85), // Primary Blue #0e98d9
-    primaryDark: branding.isWhiteLabeled
-      ? rgb(branding.primaryDarkRgb.r, branding.primaryDarkRgb.g, branding.primaryDarkRgb.b)
-      : rgb(0.03, 0.40, 0.60),
-    surfaceLight: rgb(0.96, 0.97, 0.98), // Surface 50
-    textDark: rgb(0.10, 0.14, 0.18),
-    textMuted: rgb(0.42, 0.46, 0.52),
-    dividerColor: rgb(0.85, 0.88, 0.92),
-    alertAmberBg: rgb(0.99, 0.96, 0.88),
-    alertAmberText: rgb(0.70, 0.45, 0.05),
-    alertRedBg: rgb(0.99, 0.92, 0.92),
-    alertRedText: rgb(0.75, 0.15, 0.15),
-    successGreenText: rgb(0.10, 0.60, 0.35),
-  };
-}
-
-/**
- * Draws the standardized footer with seal, short code, and statutory notice.
- */
-function drawPageFooter(
-  page: PDFPage,
-  fontRegular: PDFFont,
-  fontBold: PDFFont,
-  payload: FeasibilityDossierPayload,
-  pageIndex: number,
-  totalPages: number,
-  colors: Pick<DossierPalette, 'dividerColor' | 'textMuted' | 'primaryDark'>
-) {
-  const { dividerColor, textMuted, primaryDark } = colors;
-  const { width } = page.getSize();
-  const footerY = 24;
-
-  // Divider line
-  page.drawLine({
-    start: { x: 36, y: footerY + 22 },
-    end: { x: width - 36, y: footerY + 22 },
-    thickness: 0.5,
-    color: dividerColor,
-  });
-
-  // Statutory notice (small)
-  page.drawText(
-    'STATUTORY NOTICE: Automated spatial intelligence under CoCT Policy 27781. Not a formal s42 zoning certificate or SACPLAN advice.',
-    {
-      x: 36,
-      y: footerY + 12,
-      size: 6.5,
-      font: fontRegular,
-      color: textMuted,
-    }
-  );
-
-  // Verification short code and URL
-  page.drawText(
-    `VERIFICATION: https://capewise.io/verify/${payload.legalAndProvenance.shortCode}   |   SEAL: ${payload.legalAndProvenance.cryptographicSealSha256.slice(0, 16)}...`,
-    {
-      x: 36,
-      y: footerY + 2,
-      size: 6.5,
-      font: fontBold,
-      color: primaryDark,
-    }
-  );
-
-  // Page numbering
-  page.drawText(`Page ${pageIndex + 1} of ${totalPages}`, {
-    x: width - 85,
-    y: footerY + 2,
-    size: 7,
-    font: fontRegular,
-    color: textMuted,
-  });
+  /**
+   * Draws a deterministic diagonal advisory watermark on every page when true
+   * or a non-empty string (used for unentitled feasibility preview/print flows).
+   */
+  advisoryWatermark?: boolean | string;
 }
 
 /**
@@ -193,9 +112,9 @@ export async function buildDossierPdfFromPayload(
   payload: FeasibilityDossierPayload,
   options?: DossierPdfOptions
 ): Promise<Uint8Array> {
-  const { PDFDocument, rgb, StandardFonts } = await import('pdf-lib');
+  const { PDFDocument, rgb, StandardFonts, degrees } = await import('pdf-lib');
   const resolvedBranding = resolvePdfBranding(options?.branding ?? null);
-  const palette = createDossierPalette(rgb, resolvedBranding);
+  const palette = createPdfPalette(rgb, resolvedBranding);
   const {
     primaryColor,
     primaryDark,
@@ -224,7 +143,7 @@ export async function buildDossierPdfFromPayload(
   const fontRegular = await pdfDoc.embedFont(StandardFonts.Helvetica);
 
   // A4 Page dimensions in points: 595.28 x 841.89
-  const [pageWidth, pageHeight] = [595.28, 841.89];
+  const [pageWidth, pageHeight] = [A4_WIDTH, A4_HEIGHT];
 
   // =========================================================================
   // PAGE 1: Executive Summary, Cadastre, Zoning, Rates & Seal
@@ -921,20 +840,26 @@ export async function buildDossierPdfFromPayload(
     );
   }
 
-  // Draw footers across all generated pages
-  const totalPages = pdfDoc.getPageCount();
-  for (let i = 0; i < totalPages; i++) {
-    const page = pdfDoc.getPage(i);
-    if (resolvedBranding.customDisclaimer && i === totalPages - 1) {
-      page.drawText(resolvedBranding.customDisclaimer.slice(0, 120), {
-        x: 36,
-        y: 52,
-        size: 6.5,
-        font: fontRegular,
-        color: textMuted,
-      });
+  // Draw footers (and optional diagonal advisory watermark) across all generated pages
+  drawStandardizedFooters(pdfDoc, {
+    fontRegular,
+    fontBold,
+    palette,
+    statutoryNotice:
+      'STATUTORY NOTICE: Automated spatial intelligence under CoCT Policy 27781. Not a formal s42 zoning certificate or SACPLAN advice.',
+    secondaryLine: `VERIFICATION: https://capewise.io/verify/${payload.legalAndProvenance.shortCode}   |   SEAL: ${payload.legalAndProvenance.cryptographicSealSha256.slice(0, 16)}...`,
+    customDisclaimer: resolvedBranding.customDisclaimer,
+  });
+
+  if (options?.advisoryWatermark) {
+    const watermarkLabel =
+      typeof options.advisoryWatermark === 'string' && options.advisoryWatermark.trim().length > 0
+        ? options.advisoryWatermark.trim()
+        : DEFAULT_ADVISORY_WATERMARK_TEXT;
+    const totalPages = pdfDoc.getPageCount();
+    for (let i = 0; i < totalPages; i++) {
+      drawDiagonalWatermark(pdfDoc.getPage(i), fontBold, watermarkLabel, rgb, degrees);
     }
-    drawPageFooter(page, fontRegular, fontBold, payload, i, totalPages, palette);
   }
 
   return await pdfDoc.save();
@@ -1041,42 +966,6 @@ export interface StatutorySummaryPdfOptions {
   branding?: ResolvedPdfBranding | BrandingResolutionInput | null;
 }
 
-function wrapPdfLines(text: string, maxChars: number): string[] {
-  const paragraphs = text.split(/\r?\n/);
-  const lines: string[] = [];
-  for (const para of paragraphs) {
-    const trimmed = para.trim();
-    if (!trimmed) {
-      lines.push('');
-      continue;
-    }
-    const words = trimmed.split(/\s+/);
-    let current = '';
-    for (const word of words) {
-      if (!current) {
-        current = word;
-      } else if (current.length + 1 + word.length <= maxChars) {
-        current += ` ${word}`;
-      } else {
-        lines.push(current);
-        current = word;
-      }
-    }
-    if (current) lines.push(current);
-  }
-  return lines;
-}
-
-function sanitizePdfText(value: string): string {
-  return value
-    .replace(/²/g, '2')
-    .replace(/[–—]/g, '-')
-    .replace(/[“”]/g, '"')
-    .replace(/[‘’]/g, "'")
-    .replace(/·/g, '|')
-    .replace(/[^\x20-\x7E]/g, ' ');
-}
-
 function computeSimpleVerificationDigest(seed: string): { shortCode: string; digestHex: string } {
   let h1 = 0x811c9dc5;
   let h2 = 0x9e3779b9;
@@ -1103,7 +992,7 @@ export async function buildStatutorySummaryPdf(
 ): Promise<Uint8Array> {
   const { PDFDocument, rgb, StandardFonts } = await import('pdf-lib');
   const resolvedBranding = resolvePdfBranding(options.branding ?? null);
-  const palette = createDossierPalette(rgb, resolvedBranding);
+  const palette = createPdfPalette(rgb, resolvedBranding);
   const pdfDoc = await PDFDocument.create();
   const generatedAt = options.provenance.retrievedAt || new Date().toISOString();
   const digestSeed = JSON.stringify({
@@ -1333,46 +1222,16 @@ export async function buildStatutorySummaryPdf(
   });
 
   // Footer across all pages
-  const totalPages = pdfDoc.getPageCount();
-  for (let i = 0; i < totalPages; i++) {
-    const p = pdfDoc.getPage(i);
-    const footerY = 24;
-    p.drawLine({
-      start: { x: marginX, y: footerY + 22 },
-      end: { x: pageWidth - marginX, y: footerY + 22 },
-      thickness: 0.5,
-      color: palette.dividerColor,
-    });
-    p.drawText(
+  drawStandardizedFooters(pdfDoc, {
+    fontRegular,
+    fontBold,
+    palette,
+    statutoryNotice:
       'STATUTORY NOTICE: Non-authoritative advisory brief. Formal approvals require CoCT / HWC / SACPLAN / registered valuer verification.',
-      {
-        x: marginX,
-        y: footerY + 12,
-        size: 6.3,
-        font: fontRegular,
-        color: palette.textMuted,
-      }
-    );
-    p.drawText(
-      sanitizePdfText(
-        `VERIFICATION: https://capewise.io/verify/${shortCode}  |  PROVENANCE: ${options.provenance.parcelSource}  |  DIGEST: ${digestHex}`
-      ),
-      {
-        x: marginX,
-        y: footerY + 2,
-        size: 6.3,
-        font: fontBold,
-        color: palette.primaryDark,
-      }
-    );
-    p.drawText(`Page ${i + 1} of ${totalPages}`, {
-      x: pageWidth - 85,
-      y: footerY + 2,
-      size: 7,
-      font: fontRegular,
-      color: palette.textMuted,
-    });
-  }
+    secondaryLine: `VERIFICATION: https://capewise.io/verify/${shortCode}  |  PROVENANCE: ${options.provenance.parcelSource}  |  DIGEST: ${digestHex}`,
+    customDisclaimer: resolvedBranding.customDisclaimer,
+    marginX,
+  });
 
   return await pdfDoc.save();
 }
