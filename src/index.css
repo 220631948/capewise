@@ -79,6 +79,9 @@
  *     (--link-prose, --link-prose-hover) across :root, .dark, and .public-editorial plus
  *     the shared @utility inline-prose-link class (>=3.0:1 link-to-prose, >=4.5:1 text-to-bg,
  *     hover/focus-visible underline, and focus-visible ring).
+ *   - 2026-12-27: Fixed misspelled .maplibre-ctrl-group selectors to .maplibregl-ctrl-group,
+ *     removed !h-10 !w-10 so 44px touch targets remain authoritative, and added semantic token
+ *     styling plus .dark overrides for native MapLibre controls, scale bars, attribution, and popups.
  *
  * AI AGENT NOTES:
  *   - Prefer semantic tokens (bg-canvas/elevated/muted/inverse/primary-fill, text-fg-primary/
@@ -621,16 +624,33 @@
   left: 0;
 }
 
-.maplibre-ctrl-group {
-  @apply !border-none !shadow-xl !rounded-xl !bg-surface-50/90 !backdrop-blur-md !overflow-hidden transition-all duration-300 ease-in-out origin-center;
+.maplibregl-ctrl-group {
+  @apply !shadow-xl !rounded-xl !backdrop-blur-md !overflow-hidden transition-all duration-300 ease-in-out origin-center;
+  background-color: var(--bg-elevated) !important;
+  color: var(--fg-primary) !important;
+  border: 1px solid var(--border-default) !important;
 }
 
-.maplibre-ctrl-group button {
-  @apply !h-10 !w-10 !border-b !border-surface-100 last:!border-none;
+.maplibregl-ctrl-group button {
+  background-color: transparent !important;
+  color: var(--fg-primary) !important;
+  border-bottom: 1px solid var(--border-default) !important;
+}
+
+.maplibregl-ctrl-group button:last-child {
+  border-bottom: none !important;
+}
+
+.maplibregl-ctrl-group button + button {
+  border-top: none !important;
+}
+
+.maplibregl-ctrl-group button:hover {
+  background-color: var(--bg-muted) !important;
 }
 
 /* Auto-hide/shrink controls on map movement */
-.map-is-moving .maplibre-ctrl-group {
+.map-is-moving .maplibregl-ctrl-group {
   @apply opacity-30 scale-75 pointer-events-none;
 }
 
@@ -847,6 +867,14 @@ body {
   }
 }
 
+.maplibregl-ctrl.maplibregl-ctrl-attrib,
+.maplibregl-ctrl-attrib {
+  background-color: var(--bg-elevated) !important;
+  color: var(--fg-secondary) !important;
+  border: 1px solid var(--border-default) !important;
+  box-shadow: var(--elevation-1) !important;
+}
+
 .maplibregl-ctrl-attrib.maplibregl-compact {
   box-sizing: border-box !important;
   min-width: 44px !important;
@@ -855,6 +883,9 @@ body {
   border-radius: 22px !important;
   display: inline-flex !important;
   align-items: center !important;
+  background-color: var(--bg-elevated) !important;
+  color: var(--fg-secondary) !important;
+  border: 1px solid var(--border-default) !important;
 }
 
 .maplibregl-ctrl-attrib.maplibregl-compact:not(.maplibregl-compact-show) {
@@ -886,6 +917,12 @@ body {
   border-radius: 22px !important;
   background-repeat: no-repeat !important;
   background-position: center !important;
+  background-color: var(--bg-elevated) !important;
+  color: var(--fg-primary) !important;
+}
+
+.maplibregl-ctrl-attrib.maplibregl-compact-show .maplibregl-ctrl-attrib-button {
+  background-color: var(--bg-muted) !important;
 }
 
 .maplibregl-ctrl-attrib a {
@@ -893,6 +930,74 @@ body {
   min-height: auto !important;
   line-height: 1.4 !important;
   padding: 2px 4px !important;
+  color: var(--fg-primary) !important;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.maplibregl-ctrl-attrib a:hover {
+  color: var(--fg-primary) !important;
+  text-decoration: underline;
+}
+
+.maplibregl-ctrl-attrib a:focus-visible {
+  outline: 2px solid var(--focus-ring) !important;
+  outline-offset: 1px !important;
+  border-radius: 2px;
+}
+
+.maplibregl-ctrl-scale {
+  background-color: var(--bg-elevated) !important;
+  color: var(--fg-primary) !important;
+  border-color: var(--fg-secondary) !important;
+  box-shadow: var(--elevation-1) !important;
+}
+
+.maplibregl-popup-content {
+  background-color: var(--bg-elevated) !important;
+  color: var(--fg-primary) !important;
+  border: 1px solid var(--border-default) !important;
+  box-shadow: var(--elevation-3) !important;
+}
+
+.maplibregl-popup-anchor-top .maplibregl-popup-tip,
+.maplibregl-popup-anchor-top-left .maplibregl-popup-tip,
+.maplibregl-popup-anchor-top-right .maplibregl-popup-tip {
+  border-bottom-color: var(--bg-elevated) !important;
+}
+
+.maplibregl-popup-anchor-bottom .maplibregl-popup-tip,
+.maplibregl-popup-anchor-bottom-left .maplibregl-popup-tip,
+.maplibregl-popup-anchor-bottom-right .maplibregl-popup-tip {
+  border-top-color: var(--bg-elevated) !important;
+}
+
+.maplibregl-popup-anchor-left .maplibregl-popup-tip {
+  border-right-color: var(--bg-elevated) !important;
+}
+
+.maplibregl-popup-anchor-right .maplibregl-popup-tip {
+  border-left-color: var(--bg-elevated) !important;
+}
+
+.maplibregl-popup-close-button {
+  color: var(--fg-secondary) !important;
+  min-width: 44px !important;
+  min-height: 44px !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  background-color: transparent !important;
+}
+
+.maplibregl-popup-close-button:hover {
+  color: var(--fg-primary) !important;
+  background-color: var(--bg-muted) !important;
+}
+
+.maplibregl-popup-close-button:focus-visible {
+  outline: 2px solid var(--focus-ring) !important;
+  outline-offset: -2px !important;
 }
 
 .maplibregl-ctrl button {
@@ -903,6 +1008,89 @@ body {
 .maplibregl-ctrl button:focus-visible {
   outline: 2px solid var(--focus-ring) !important;
   outline-offset: -2px !important;
+}
+
+/* Dark-mode overrides for native MapLibre controls, popups, and SVG button icons */
+.dark .maplibregl-ctrl-group {
+  background-color: var(--bg-elevated) !important;
+  color: var(--fg-primary) !important;
+  border-color: var(--border-default) !important;
+}
+
+.dark .maplibregl-ctrl-group button {
+  background-color: transparent !important;
+  color: var(--fg-primary) !important;
+  border-bottom-color: var(--border-default) !important;
+}
+
+.dark .maplibregl-ctrl-group button:hover {
+  background-color: var(--bg-muted) !important;
+}
+
+.dark .maplibregl-ctrl-group button .maplibregl-ctrl-icon {
+  filter: invert(1) hue-rotate(180deg) brightness(1.15);
+}
+
+.dark .maplibregl-ctrl.maplibregl-ctrl-attrib,
+.dark .maplibregl-ctrl-attrib,
+.dark .maplibregl-ctrl-attrib.maplibregl-compact {
+  background-color: var(--bg-elevated) !important;
+  color: var(--fg-secondary) !important;
+  border-color: var(--border-default) !important;
+}
+
+.dark .maplibregl-ctrl-attrib a {
+  color: var(--fg-primary) !important;
+}
+
+.dark .maplibregl-ctrl-attrib-button {
+  background-color: var(--bg-elevated) !important;
+  background-image: url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' fill-rule='evenodd' viewBox='0 0 20 20' fill='white'%3E%3Cpath d='M4 10a6 6 0 1 0 12 0 6 6 0 1 0-12 0m5-3a1 1 0 1 0 2 0 1 1 0 1 0-2 0m0 3a1 1 0 1 1 2 0v3a1 1 0 1 1-2 0'/%3E%3C/svg%3E") !important;
+}
+
+.dark .maplibregl-ctrl-attrib.maplibregl-compact-show .maplibregl-ctrl-attrib-button {
+  background-color: var(--bg-muted) !important;
+}
+
+.dark .maplibregl-ctrl-scale {
+  background-color: var(--bg-elevated) !important;
+  color: var(--fg-primary) !important;
+  border-color: var(--fg-secondary) !important;
+}
+
+.dark .maplibregl-popup-content {
+  background-color: var(--bg-elevated) !important;
+  color: var(--fg-primary) !important;
+  border-color: var(--border-default) !important;
+}
+
+.dark .maplibregl-popup-anchor-top .maplibregl-popup-tip,
+.dark .maplibregl-popup-anchor-top-left .maplibregl-popup-tip,
+.dark .maplibregl-popup-anchor-top-right .maplibregl-popup-tip {
+  border-bottom-color: var(--bg-elevated) !important;
+}
+
+.dark .maplibregl-popup-anchor-bottom .maplibregl-popup-tip,
+.dark .maplibregl-popup-anchor-bottom-left .maplibregl-popup-tip,
+.dark .maplibregl-popup-anchor-bottom-right .maplibregl-popup-tip {
+  border-top-color: var(--bg-elevated) !important;
+}
+
+.dark .maplibregl-popup-anchor-left .maplibregl-popup-tip {
+  border-right-color: var(--bg-elevated) !important;
+}
+
+.dark .maplibregl-popup-anchor-right .maplibregl-popup-tip {
+  border-left-color: var(--bg-elevated) !important;
+}
+
+.dark .maplibregl-popup-close-button {
+  color: var(--fg-secondary) !important;
+}
+
+.dark .maplibregl-popup-close-button:hover {
+  color: var(--fg-primary) !important;
+  background-color: var(--bg-muted) !important;
 }
 
 /* ============================================================
