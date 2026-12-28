@@ -60,9 +60,12 @@ async function withDom(fn: (h: DomHarness) => Promise<void>): Promise<void> {
   const prev = {
     window: g.window,
     document: g.document,
+    getComputedStyle: g.getComputedStyle,
     HTMLElement: g.HTMLElement,
     HTMLInputElement: g.HTMLInputElement,
+    HTMLButtonElement: g.HTMLButtonElement,
     HTMLFormElement: g.HTMLFormElement,
+    SVGElement: g.SVGElement,
     NodeFilter: g.NodeFilter,
     Element: g.Element,
     Node: g.Node,
@@ -72,15 +75,32 @@ async function withDom(fn: (h: DomHarness) => Promise<void>): Promise<void> {
     MouseEvent: g.MouseEvent,
     KeyboardEvent: g.KeyboardEvent,
     MutationObserver: g.MutationObserver,
+    ResizeObserver: g.ResizeObserver,
+    requestAnimationFrame: g.requestAnimationFrame,
+    cancelAnimationFrame: g.cancelAnimationFrame,
     localStorage: g.localStorage,
     actEnv: g.IS_REACT_ACT_ENVIRONMENT,
   };
 
+  class ResizeObserverStub {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  }
+  const raf = (cb: FrameRequestCallback) => setTimeout(cb, 0);
+  const caf = (id: number) => clearTimeout(id);
+  (dom.window as unknown as Record<string, unknown>).ResizeObserver = ResizeObserverStub;
+  (dom.window as unknown as Record<string, unknown>).requestAnimationFrame = raf;
+  (dom.window as unknown as Record<string, unknown>).cancelAnimationFrame = caf;
+
   g.window = dom.window;
   g.document = dom.window.document;
+  g.getComputedStyle = dom.window.getComputedStyle.bind(dom.window);
   g.HTMLElement = dom.window.HTMLElement;
   g.HTMLInputElement = dom.window.HTMLInputElement;
+  g.HTMLButtonElement = dom.window.HTMLButtonElement;
   g.HTMLFormElement = dom.window.HTMLFormElement;
+  g.SVGElement = dom.window.SVGElement;
   g.NodeFilter = dom.window.NodeFilter;
   g.Element = dom.window.Element;
   g.Node = dom.window.Node;
@@ -90,6 +110,9 @@ async function withDom(fn: (h: DomHarness) => Promise<void>): Promise<void> {
   g.MouseEvent = dom.window.MouseEvent;
   g.KeyboardEvent = dom.window.KeyboardEvent;
   g.MutationObserver = dom.window.MutationObserver;
+  g.ResizeObserver = ResizeObserverStub;
+  g.requestAnimationFrame = raf;
+  g.cancelAnimationFrame = caf;
   g.localStorage = dom.window.localStorage;
   g.IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -156,9 +179,12 @@ async function withDom(fn: (h: DomHarness) => Promise<void>): Promise<void> {
     await harness.unmount();
     g.window = prev.window;
     g.document = prev.document;
+    g.getComputedStyle = prev.getComputedStyle;
     g.HTMLElement = prev.HTMLElement;
     g.HTMLInputElement = prev.HTMLInputElement;
+    g.HTMLButtonElement = prev.HTMLButtonElement;
     g.HTMLFormElement = prev.HTMLFormElement;
+    g.SVGElement = prev.SVGElement;
     g.NodeFilter = prev.NodeFilter;
     g.Element = prev.Element;
     g.Node = prev.Node;
@@ -168,6 +194,9 @@ async function withDom(fn: (h: DomHarness) => Promise<void>): Promise<void> {
     g.MouseEvent = prev.MouseEvent;
     g.KeyboardEvent = prev.KeyboardEvent;
     g.MutationObserver = prev.MutationObserver;
+    g.ResizeObserver = prev.ResizeObserver;
+    g.requestAnimationFrame = prev.requestAnimationFrame;
+    g.cancelAnimationFrame = prev.cancelAnimationFrame;
     g.localStorage = prev.localStorage;
     g.IS_REACT_ACT_ENVIRONMENT = prev.actEnv;
     dom.window.close();
@@ -332,14 +361,14 @@ describe('ProfilePage', () => {
       // Check 5th layer
       const fifthId = VERIFIED_SOURCES[4].sourceId;
       const sixthId = VERIFIED_SOURCES[5].sourceId;
-      const fifthBox = h.doc.getElementById(`layer-pref-${fifthId}`) as HTMLInputElement;
-      const sixthBox = h.doc.getElementById(`layer-pref-${sixthId}`) as HTMLInputElement;
+      const fifthBox = h.doc.getElementById(`layer-pref-${fifthId}`) as HTMLButtonElement;
+      const sixthBox = h.doc.getElementById(`layer-pref-${sixthId}`) as HTMLButtonElement;
       assert.equal(fifthBox.disabled, false);
       assert.equal(sixthBox.disabled, false);
 
       await h.click(fifthBox);
       assert.equal(counter?.textContent?.trim(), `5 / ${MAX_STARTUP_LAYERS} selected`);
-      assert.equal(fifthBox.checked, true);
+      assert.equal(fifthBox.getAttribute('aria-checked'), 'true');
       assert.equal(fifthBox.disabled, false, 'Selected boxes must stay enabled so user can uncheck');
       assert.equal(sixthBox.disabled, true, 'Unchecked boxes must be disabled at 5 layers');
 
@@ -378,7 +407,7 @@ describe('ProfilePage', () => {
       // Unchecked 8th checkbox is disabled
       const eighthBox = h.doc.getElementById(
         `layer-pref-${VERIFIED_SOURCES[7].sourceId}`,
-      ) as HTMLInputElement;
+      ) as HTMLButtonElement;
       assert.equal(eighthBox.disabled, true);
 
       // Save is blocked while > 5 layers are selected

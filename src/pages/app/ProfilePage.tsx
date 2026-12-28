@@ -783,7 +783,7 @@ export const ProfilePage = ({
                       id="notif-email-alerts"
                       name="notifEmailAlerts"
                       type="checkbox" 
-                      className="rounded text-primary-600 focus:ring-primary-500 w-5 h-5 border-surface-300"
+                      className="rounded text-primary-600 focus:ring-primary-500 w-5 h-5 border-border-control"
                       checked={emailAlerts}
                       onChange={e => setEmailAlerts(e.target.checked)}
                       aria-label="Email Alerts"
