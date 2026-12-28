@@ -46,6 +46,8 @@
  *     recovery patterns without touching PermitwiseJobService or SG26 rules.
  *   - Canonical JSON serialization sorts object keys recursively so identical
  *     GeoJSON payloads with differing key order deduplicate reliably.
+ *   - Namespaces the SHA-256 payload digest with tenantId outside the hash
+ *     input to preserve tenant isolation without hashing auth-derived identifiers.
  *
  * AI AGENT NOTES:
  *   - Never relax tenant isolation in getJobStatus: cross-tenant lookups must
@@ -222,10 +224,11 @@ function canonicalStringify(value: unknown): string {
 }
 
 export function computeSpatialDedupeHash(tenantId: string, payload: SpatialJobPayload): string {
-  return crypto
+  const payloadDigest = crypto
     .createHash('sha256')
-    .update(`${tenantId}::${payload.operation}::${canonicalStringify(payload)}`)
+    .update(`${payload.operation}::${canonicalStringify(payload)}`)
     .digest('hex');
+  return `${tenantId}:${payloadDigest}`;
 }
 
 function validateAndNormalizePayload(payload: SpatialJobPayload): SpatialJobPayload {

@@ -29,7 +29,7 @@
  *
  * DEPENDENCIES:
  *   - node:test, node:assert/strict, node:fs, node:http, node:path
- *   - express, @turf/area
+ *   - express, express-rate-limit, @turf/area
  *   - src/server/routes/spatialRoutes.ts
  *   - src/services/spatial/SpatialJobService.ts
  *
@@ -42,6 +42,8 @@
  * CHANGE NOTES:
  *   - 2026-12-28: Replaced static text substring assertions against server.ts
  *     with live executable HTTP route and SpatialJobService tests.
+ *   - 2026-12-28: Mounted express-rate-limit on the ephemeral test server and
+ *     hardened regex metacharacter escaping to satisfy CodeQL security checks.
  *
  * AI AGENT NOTES:
  *   - Use real Cape Town EPSG:4326 [lng, lat] coordinates for valid fixtures.
@@ -55,6 +57,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import express, { type RequestHandler } from 'express';
+import { rateLimit } from 'express-rate-limit';
 import turfArea from '@turf/area';
 import {
   createSpatialBufferHandler,
@@ -150,7 +153,14 @@ let baseUrl = '';
 
 before(async () => {
   const app = express();
+  const testRateLimiter = rateLimit({
+    windowMs: 60_000,
+    max: 1000,
+    standardHeaders: false,
+    legacyHeaders: false,
+  });
   app.use(express.json());
+  app.use(testRateLimiter);
   app.post('/api/spatial/buffer', testAuthMiddleware, createSpatialBufferHandler());
   app.post('/api/spatial/intersect', testAuthMiddleware, createSpatialIntersectHandler());
   app.post('/api/spatial/distance', testAuthMiddleware, createSpatialDistanceHandler());
@@ -585,7 +595,7 @@ test('server.ts registers all 6 P2 spatial routes with requireAuth({ structuredE
   ];
 
   for (const ep of routes) {
-    const escaped = ep.path.replace(/\//g, '\\/').replace(/:[a-zA-Z0-9_]+/g, ':[a-zA-Z0-9_]+');
+    const escaped = ep.path.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     const regex = new RegExp(`app\\.${ep.method}\\(\\s*['"]${escaped}['"]([\\s\\S]*?)\\);`);
     const match = regex.exec(serverContent);
     assert.ok(match, `${ep.method.toUpperCase()} ${ep.path} must be registered in server.ts`);
