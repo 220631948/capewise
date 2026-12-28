@@ -26,7 +26,10 @@ import {
   resolveServerSentryEnvironment,
   resolveServerSentryRelease,
   scrubServerText,
+  serverBeforeBreadcrumbScrubber,
   serverBeforeSendScrubber,
+  serverBeforeSendTransactionScrubber,
+  type ServerTransactionEvent,
 } from '../sentry';
 
 async function withTestServer(
@@ -324,11 +327,59 @@ describe('backend POPIA scrubbing and static wiring contracts', () => {
         ip_address: '127.0.0.1',
         username: 'jan',
       },
+      request: {
+        url: 'https://api.capewise.co.za/parcels?lat=-33.92487&lng=18.42419&email=jan@example.com',
+        headers: { Authorization: 'Bearer server.jwt.token', Cookie: 'sid=secret' },
+      },
+      extra: {
+        coords: [18.42419, -33.92487],
+        db: 'postgres://u:p@db:5432/app',
+      },
+      contexts: {
+        parcel: { lat: -33.92487, lng: 18.42419 },
+      },
+      tags: {
+        userEmail: 'jan@example.com',
+      },
     } as unknown as SentryTypes.ErrorEvent);
     assert.ok(event);
     assert.strictEqual(event.user?.email, undefined);
     assert.strictEqual(event.user?.ip_address, undefined);
     assert.strictEqual(event.user?.id, 'tenant_u');
+    assert.strictEqual(
+      event.request?.url,
+      'https://api.capewise.co.za/parcels?lat=-33.92&lng=18.42&email=[REDACTED_EMAIL]'
+    );
+    assert.strictEqual(event.request?.headers?.Authorization, '[REDACTED_SECRET]');
+    assert.strictEqual(event.request?.headers?.Cookie, '[REDACTED_SECRET]');
+    assert.deepStrictEqual((event.extra as any)?.coords, [18.42, -33.92]);
+    assert.ok(!String((event.extra as any)?.db).includes('u:p@'));
+    assert.deepStrictEqual((event.contexts as any)?.parcel, { lat: -33.92, lng: 18.42 });
+    assert.strictEqual((event.tags as any)?.userEmail, '[REDACTED_EMAIL]');
+
+    const tx = serverBeforeSendTransactionScrubber({
+      request: {
+        url: 'https://api.capewise.co.za/parcels?lat=-33.92487&lng=18.42419',
+        headers: { Authorization: 'Bearer tx.jwt.token' },
+      },
+      extra: { parcelCoords: [18.42419, -33.92487] },
+      tags: { contact: 'jan@example.com' },
+    } as unknown as ServerTransactionEvent);
+    assert.ok(tx);
+    assert.strictEqual(tx.request?.url, 'https://api.capewise.co.za/parcels?lat=-33.92&lng=18.42');
+    assert.strictEqual(tx.request?.headers?.Authorization, '[REDACTED_SECRET]');
+    assert.deepStrictEqual((tx.extra as any)?.parcelCoords, [18.42, -33.92]);
+    assert.strictEqual((tx.tags as any)?.contact, '[REDACTED_EMAIL]');
+
+    const crumb = serverBeforeBreadcrumbScrubber({
+      message: 'SQL query postgres://u:p@db:5432/app at 18.42419, -33.92487',
+      data: { email: 'jan@example.com', coords: [18.42419, -33.92487] },
+    });
+    assert.ok(crumb);
+    assert.ok(!crumb.message?.includes('u:p@'));
+    assert.ok(crumb.message?.includes('18.42, -33.92'));
+    assert.strictEqual(crumb.data?.email, '[REDACTED_EMAIL]');
+    assert.deepStrictEqual(crumb.data?.coords, [18.42, -33.92]);
   });
 
   test('static wiring contract: no deprecated setupExpressErrorHandler and server.ts wires lifecycle handlers', () => {
@@ -345,6 +396,14 @@ describe('backend POPIA scrubbing and static wiring contracts', () => {
     assert.ok(
       !serverSentryCodeOnly.includes('Sentry.setupExpressErrorHandler'),
       'src/server/sentry.ts must not call deprecated Sentry.setupExpressErrorHandler'
+    );
+    assert.ok(
+      serverSentryCodeOnly.includes('beforeSendTransaction: serverBeforeSendTransactionScrubber'),
+      'src/server/sentry.ts must wire serverBeforeSendTransactionScrubber into Sentry.init'
+    );
+    assert.ok(
+      serverSentryCodeOnly.includes('beforeBreadcrumb: serverBeforeBreadcrumbScrubber'),
+      'src/server/sentry.ts must wire serverBeforeBreadcrumbScrubber into Sentry.init'
     );
     assert.ok(serverTs.includes('initServerSentry()'), 'server.ts must call initServerSentry()');
     assert.ok(

@@ -33,6 +33,9 @@
  *     Sanitized, anonymized Sentry error and transaction payloads
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Switched client Sentry to crash-only (tracesSampleRate: 0),
+ *     added beforeBreadcrumbScrubber hook, and delegated truncateCoordinates
+ *     to src/utils/sentryScrubber.ts.
  *   - 2026-12-26: Added configurable release/environment resolution (VITE_SENTRY_RELEASE /
  *     VITE_SENTRY_ENVIRONMENT), optional localhost opt-in (VITE_SENTRY_ENABLE_DEV=true),
  *     and exported reactErrorHandler for React 19 createRoot hooks.
@@ -47,7 +50,14 @@
  */
 import * as Sentry from '@sentry/react';
 import { CLIENT_POPIA_PROFILE } from '../utils/popiaScrubber';
-import { scrubSentryEvent, scrubSentryText } from '../utils/sentryScrubber';
+import {
+  scrubSentryBreadcrumb,
+  scrubSentryEvent,
+  scrubSentryText,
+  truncateCoordinates,
+} from '../utils/sentryScrubber';
+
+export { truncateCoordinates };
 
 export interface ClientSentryEnv {
   VITE_SENTRY_DSN?: string;
@@ -82,17 +92,6 @@ export function scrubText(input: string): string {
 }
 
 /**
- * Truncate coordinate array [lng, lat] to 2 decimal places to hide exact properties
- * while preserving regional spatial context.
- */
-export function truncateCoordinates(coords: [number, number]): [number, number] {
-  return [
-    Math.round(coords[0] * 100) / 100,
-    Math.round(coords[1] * 100) / 100,
-  ];
-}
-
-/**
  * Sentry beforeSend hook to scrub sensitive information before egress.
  */
 export function beforeSendScrubber(
@@ -100,6 +99,16 @@ export function beforeSendScrubber(
   _hint?: Sentry.EventHint
 ): Sentry.ErrorEvent | null {
   return scrubSentryEvent(event, scrubText);
+}
+
+/**
+ * Sentry beforeBreadcrumb hook to scrub PII, secrets, and exact coordinates at capture time.
+ */
+export function beforeBreadcrumbScrubber(
+  breadcrumb: Sentry.Breadcrumb,
+  _hint?: Sentry.BreadcrumbHint
+): Sentry.Breadcrumb | null {
+  return scrubSentryBreadcrumb(breadcrumb, scrubText);
 }
 
 const LOCAL_IPV4_RE = /^\d+\.\d+\.\d+\.\d+$/;
@@ -180,14 +189,14 @@ export function getClientSentryConfig(
     ? { ...runtimeEnv, VITE_SENTRY_DSN: dsn }
     : runtimeEnv;
   const environment = resolveClientSentryEnvironment(effectiveEnv);
-  const isProd = effectiveEnv.PROD === true || environment === 'production';
 
   return {
     dsn,
     enabled: shouldEnableClientSentry(effectiveEnv, hostname),
     environment,
     release: resolveClientSentryRelease(effectiveEnv),
-    tracesSampleRate: isProd ? 0.1 : 1.0,
+    // Crash-only client Sentry: browser performance tracing is disabled (POPIA minimal telemetry).
+    tracesSampleRate: 0,
   };
 }
 
@@ -217,10 +226,11 @@ export function initSentry(
     dsn: config.dsn,
     environment: config.environment,
     release: config.release,
-    // Lightweight performance tracing: 10% in production, 100% in non-prod
-    tracesSampleRate: config.tracesSampleRate,
+    // Crash-only telemetry: disable browser performance tracing
+    tracesSampleRate: 0,
     ignoreErrors: [/websocket/i],
     beforeSend: beforeSendScrubber,
+    beforeBreadcrumb: beforeBreadcrumbScrubber,
   });
 
   return true;

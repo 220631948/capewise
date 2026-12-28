@@ -34,6 +34,9 @@
  *     Redacted, POPIA-compliant error payloads transmitted to Sentry
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Added serverBeforeSendTransactionScrubber and
+ *     serverBeforeBreadcrumbScrubber hooks to Sentry.init() so transactions
+ *     and breadcrumbs are deeply scrubbed before egress.
  *   - 2026-12-26: Replaced deprecated Sentry.setupExpressErrorHandler(app) with
  *     Express 5-compatible createServerErrorHandler middleware; added configurable
  *     SENTRY_RELEASE/SENTRY_ENVIRONMENT resolution, flushServerSentry, and
@@ -51,6 +54,7 @@ import type { ErrorRequestHandler, Express, NextFunction, Request, Response } fr
 import { SERVER_POPIA_PROFILE } from '../utils/popiaScrubber';
 import {
   POSTGRES_SECRET_PATTERN,
+  scrubSentryBreadcrumb,
   scrubSentryEvent,
   scrubSentryText,
 } from '../utils/sentryScrubber';
@@ -113,6 +117,24 @@ export function serverBeforeSendScrubber(
   _hint?: Sentry.EventHint
 ): Sentry.ErrorEvent | null {
   return scrubSentryEvent(event, scrubServerText);
+}
+
+export type ServerTransactionEvent = Parameters<
+  NonNullable<Sentry.NodeOptions['beforeSendTransaction']>
+>[0];
+
+export function serverBeforeSendTransactionScrubber(
+  event: ServerTransactionEvent,
+  _hint?: Sentry.EventHint
+): ServerTransactionEvent | null {
+  return scrubSentryEvent(event, scrubServerText);
+}
+
+export function serverBeforeBreadcrumbScrubber(
+  breadcrumb: Sentry.Breadcrumb,
+  _hint?: Sentry.BreadcrumbHint
+): Sentry.Breadcrumb | null {
+  return scrubSentryBreadcrumb(breadcrumb, scrubServerText);
 }
 
 function isBodyParserFailure(err: unknown): boolean {
@@ -239,6 +261,8 @@ export function initServerSentry(env: ServerSentryEnv = process.env): boolean {
     release: config.release,
     tracesSampleRate: config.tracesSampleRate,
     beforeSend: serverBeforeSendScrubber,
+    beforeSendTransaction: serverBeforeSendTransactionScrubber,
+    beforeBreadcrumb: serverBeforeBreadcrumbScrubber,
   });
 
   return true;

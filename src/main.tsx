@@ -35,6 +35,9 @@
  *     maplibre-gl + pmtiles stay out of the entry bundle; every lazy
  *     map-creating module now imports @/utils/maplibreConfig itself
  *     (idempotent), which runs before any Map instance mounts.
+ *   - 2026-12-28 POPIA minimal telemetry: removed unconditional startup
+ *     initAnalytics() call; GA4 now initializes strictly on demand when
+ *     a user explicitly opts in via Tenant Settings or restores a prior grant.
  *   - 2026-09-20 bootstrap: initAnalytics() runs right after the API fetch
  *     interceptor; no-op unless VITE_GA4_MEASUREMENT_ID is configured, and
  *     defaults to denied consent until a user opts in via Tenant Settings.
@@ -50,7 +53,6 @@ import { createRoot } from 'react-dom/client';
 import App from './App.tsx';
 import './index.css';
 import { installApiFetchInterceptor } from './utils/apiConfig';
-import { initAnalytics } from './services/analytics/ga4AnalyticsHelper';
 import { initSentry, reactErrorHandler } from './lib/sentry';
 import { installChunkErrorRecovery } from './lib/chunkErrorRecovery';
 import { RootErrorBoundary } from './components/layout/RootErrorBoundary';
@@ -60,9 +62,6 @@ initSentry();
 
 // Install cross-origin API fetch interceptor for production Azure backend
 installApiFetchInterceptor();
-
-// Initialize GA4 analytics early (no-op unless a measurement ID is configured; consent denied by default)
-initAnalytics();
 
 // Recover from stale lazy-route chunks after a deploy (blank-screen guard)
 installChunkErrorRecovery();

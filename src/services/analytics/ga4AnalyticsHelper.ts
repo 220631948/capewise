@@ -31,6 +31,9 @@
  *   Output: gtag event dispatch; boolean sent (false = dropped/no-op).
  *
  * CHANGE NOTES:
+ *   - 2026-12-28 POPIA minimal telemetry: gated gtag/js script injection and
+ *     GA4 bootstrap strictly behind explicit consent (setAnalyticsConsent(true)
+ *     or restoration of a prior 'granted' choice in localStorage).
  *   - No measurement ID = silent no-op mode; safe for dev and tests.
  *   - Node/SSR reads fall back to process.env when Vite's module-local env is absent.
  *   - Consent persists in localStorage; init() restores a prior grant.
@@ -125,17 +128,10 @@ function restoreConsent(): AnalyticsConsentState {
 }
 
 /**
- * Bootstrap GA4. Returns false (silent no-op mode) when no measurement
- * ID is configured. Storage consent defaults to denied; a persisted
- * prior grant is restored, otherwise nothing fires until opt-in.
+ * Inject gtag.js and initialize GA4 with default-denied consent followed by
+ * explicit analytics_storage grant. Only called after explicit user consent.
  */
-export function initAnalytics(): boolean {
-  const id = readMeasurementId();
-  if (!id) {
-    initialized = false;
-    measurementId = null;
-    return false;
-  }
+function bootstrapGtag(id: string): void {
   measurementId = id;
   ensureGtagStub(id);
   window.gtag?.('consent', 'default', {
@@ -148,21 +144,49 @@ export function initAnalytics(): boolean {
     allow_google_signals: false,
     allow_ad_personalization_signals: false,
   });
-  consent = restoreConsent();
-  if (consent === 'granted') {
-    window.gtag?.('consent', 'update', { analytics_storage: 'granted' });
-  }
+  window.gtag?.('consent', 'update', { analytics_storage: 'granted' });
   initialized = true;
+}
+
+/**
+ * Bootstrap GA4 only when a measurement ID is configured AND an explicit
+ * prior consent grant exists in localStorage. Returns false (zero script
+ * injection, zero network beacons) when unconsented or unconfigured.
+ */
+export function initAnalytics(): boolean {
+  const id = readMeasurementId();
+  consent = restoreConsent();
+  if (!id || consent !== 'granted') {
+    initialized = false;
+    measurementId = null;
+    return false;
+  }
+  bootstrapGtag(id);
   return true;
 }
 
-/** Explicit opt-in/opt-out. Persists and applies to gtag immediately. */
+/**
+ * Explicit opt-in/opt-out. Persists choice and initializes gtag/js on demand
+ * when granted; revoking consent prevents any further event emission.
+ */
 export function setAnalyticsConsent(granted: boolean): void {
   consent = granted ? 'granted' : 'denied';
   persistConsent(consent);
+  if (granted) {
+    if (!initialized || !measurementId) {
+      const id = readMeasurementId();
+      if (!id) return;
+      bootstrapGtag(id);
+      return;
+    }
+    window.gtag?.('consent', 'update', {
+      analytics_storage: 'granted',
+    });
+    return;
+  }
   if (!initialized || !measurementId) return;
   window.gtag?.('consent', 'update', {
-    analytics_storage: granted ? 'granted' : 'denied',
+    analytics_storage: 'denied',
   });
 }
 

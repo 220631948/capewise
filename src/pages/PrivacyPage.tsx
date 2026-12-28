@@ -34,6 +34,9 @@
  *   Input: none (static copy). Output: rendered policy page.
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Documented scrubbed crash-only Sentry error reporting,
+ *     confirmed no non-essential cookies are set, and aligned GA4 disclosure
+ *     with on-demand opt-in script loading.
  *   - 2026-11-30: Replaced page-owned <main id="main-content"> with <div>;
  *     PublicLayout owns the sole top-level <main> landmark, fixing
  *     landmark-main-is-top-level / landmark-no-duplicate-main /
@@ -216,7 +219,12 @@ export const PrivacyPage: React.FC = () => {
                 <tr>
                   <td className="py-3 text-surface-200 font-mono">Google Analytics (GA4)</td>
                   <td className="py-3 text-surface-300">Nothing unless you consent</td>
-                  <td className="py-3 text-surface-300">Consent is denied by default; no beacon fires until you grant it in settings.</td>
+                  <td className="py-3 text-surface-300">Consent is denied by default; no script loads or beacon fires until you grant it in settings.</td>
+                </tr>
+                <tr>
+                  <td className="py-3 text-surface-200 font-mono">Sentry (error reporting)</td>
+                  <td className="py-3 text-surface-300">Scrubbed crash reports only</td>
+                  <td className="py-3 text-surface-300">Crash-only diagnostics with browser performance tracing disabled. Personal identifiers, tokens, and exact coordinates are removed or truncated before sending.</td>
                 </tr>
                 <tr>
                   <td className="py-3 text-surface-200 font-mono">Other third parties</td>
@@ -232,7 +240,7 @@ export const PrivacyPage: React.FC = () => {
         <section className="space-y-4">
           <h2 className="text-xl font-bold text-surface-50">POPIA, Section 18 Transparency &amp; Section 72 Cross-Border Transfers</h2>
           <p className="text-sm text-surface-300 leading-relaxed">
-            CapeWise operates under the South African Protection of Personal Information Act, 2013 (POPIA). Analytics and marketing cookies are denied by default. No personal information is processed for automated profiling without your explicit consent, and you may withdraw consent at any time in settings. Formal Information Officer registration with the Information Regulator (South Africa) is tracked as part of pre-launch compliance prior to general commercial release.
+            CapeWise operates under the South African Protection of Personal Information Act, 2013 (POPIA). No non-essential cookies are set — workspace layout preferences are stored locally in your browser, and analytics remain disabled until you explicitly opt in. No personal information is processed for automated profiling without your explicit consent, and you may withdraw consent at any time in settings. Formal Information Officer registration with the Information Regulator (South Africa) is tracked as part of pre-launch compliance prior to general commercial release.
           </p>
 
           {/* eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- WCAG 2.2 SC 2.1.1 scrollable-region-focusable requires keyboard focus on overflow-x-auto table containers */}
@@ -284,7 +292,13 @@ export const PrivacyPage: React.FC = () => {
                   <td className="py-2.5 pr-3 text-surface-200 font-mono">Google Analytics (GA4)</td>
                   <td className="py-2.5 pr-3 text-surface-300">Google Cloud (opt-in only)</td>
                   <td className="py-2.5 pr-3 text-surface-300">Aggregated telemetry only after explicit consent</td>
-                  <td className="py-2.5 text-surface-300">Denied by default under POPIA consent controls</td>
+                  <td className="py-2.5 text-surface-300">Denied by default under POPIA consent controls; script loads only after opt-in</td>
+                </tr>
+                <tr>
+                  <td className="py-2.5 pr-3 text-surface-200 font-mono">Sentry (error reporting)</td>
+                  <td className="py-2.5 pr-3 text-surface-300">Sentry Cloud (US / EU)</td>
+                  <td className="py-2.5 pr-3 text-surface-300">Scrubbed crash reports only (browser tracing disabled)</td>
+                  <td className="py-2.5 text-surface-300">Personal identifiers, credentials, and exact coordinates scrubbed before sending</td>
                 </tr>
               </tbody>
             </Table>

@@ -13,6 +13,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type * as SentryTypes from '@sentry/react';
 import {
+  beforeBreadcrumbScrubber,
   beforeSendScrubber,
   getClientSentryConfig,
   initSentry,
@@ -127,6 +128,19 @@ describe('frontend Sentry configuration and release/environment resolution', () 
     assert.strictEqual(localCfg.enabled, false);
     assert.strictEqual(localCfg.environment, 'staging');
     assert.strictEqual(localCfg.release, 'capewise@abc1234');
+    assert.strictEqual(localCfg.tracesSampleRate, 0);
+
+    const prodCfg = getClientSentryConfig(
+      {
+        VITE_SENTRY_DSN: 'https://public-key@o123.ingest.sentry.io/456',
+        MODE: 'production',
+        PROD: true,
+      },
+      'app.capewise.co.za'
+    );
+    assert.strictEqual(prodCfg.enabled, true);
+    assert.strictEqual(prodCfg.tracesSampleRate, 0, 'client Sentry must stay crash-only with tracesSampleRate 0');
+
     assert.strictEqual(
       initSentry(
         { VITE_SENTRY_DSN: 'https://public-key@o123.ingest.sentry.io/456' },
@@ -152,6 +166,20 @@ describe('frontend Sentry configuration and release/environment resolution', () 
         ip_address: '10.0.0.1',
         username: 'jsmith',
       },
+      request: {
+        url: 'https://app.capewise.co.za/api/parcels?lat=-33.92487&lng=18.42419',
+        headers: { Authorization: 'Bearer secret.jwt.token' },
+      },
+      extra: {
+        coords: [18.42419, -33.92487],
+        contact: 'john@example.com',
+      },
+      contexts: {
+        parcel: { lat: -33.92487, lng: 18.42419 },
+      },
+      tags: {
+        ownerEmail: 'john@example.com',
+      },
     } as unknown as SentryTypes.ErrorEvent);
 
     assert.ok(event);
@@ -161,17 +189,54 @@ describe('frontend Sentry configuration and release/environment resolution', () 
     assert.strictEqual(event.user?.ip_address, undefined);
     assert.strictEqual(event.user?.username, undefined);
     assert.strictEqual(event.user?.id, 'user_123');
+    assert.strictEqual(
+      event.request?.url,
+      'https://app.capewise.co.za/api/parcels?lat=-33.92&lng=18.42'
+    );
+    assert.strictEqual(event.request?.headers?.Authorization, '[REDACTED_SECRET]');
+    assert.deepStrictEqual((event.extra as any)?.coords, [18.42, -33.92]);
+    assert.strictEqual((event.extra as any)?.contact, '[REDACTED EMAIL]');
+    assert.deepStrictEqual((event.contexts as any)?.parcel, { lat: -33.92, lng: 18.42 });
+    assert.strictEqual((event.tags as any)?.ownerEmail, '[REDACTED EMAIL]');
+
+    const crumb = beforeBreadcrumbScrubber({
+      message: 'Fetched parcel for john@example.com at 18.42419, -33.92487',
+      data: {
+        coords: [18.42419, -33.92487],
+        phone: '+27821234567',
+      },
+    });
+    assert.ok(crumb);
+    assert.strictEqual(crumb.message, 'Fetched parcel for [REDACTED EMAIL] at 18.42, -33.92');
+    assert.deepStrictEqual(crumb.data?.coords, [18.42, -33.92]);
+    assert.strictEqual(crumb.data?.phone, '[REDACTED PHONE]');
   });
 
-  test('static wiring contract: src/main.tsx initializes Sentry, React 19 error hooks, and RootErrorBoundary', () => {
+  test('static wiring contract: src/main.tsx initializes Sentry, omits startup initAnalytics, and client Sentry wires crash-only beforeBreadcrumb', () => {
     const repoRoot = process.cwd();
     const mainTsx = fs.readFileSync(path.join(repoRoot, 'src/main.tsx'), 'utf8');
+    const clientSentry = fs.readFileSync(path.join(repoRoot, 'src/lib/sentry.ts'), 'utf8');
     const rootBoundary = fs.readFileSync(
       path.join(repoRoot, 'src/components/layout/RootErrorBoundary.tsx'),
       'utf8'
     );
 
+    const mainCodeOnly = mainTsx
+      .replace(/\/\*[\s\S]*?\*\//g, '')
+      .replace(/\/\/.*$/gm, '');
     assert.ok(mainTsx.includes('initSentry()'), 'src/main.tsx must call initSentry()');
+    assert.ok(
+      !mainCodeOnly.includes('initAnalytics('),
+      'src/main.tsx must not unconditionally call initAnalytics() on startup'
+    );
+    assert.ok(
+      clientSentry.includes('tracesSampleRate: 0'),
+      'src/lib/sentry.ts must keep client Sentry crash-only (tracesSampleRate: 0)'
+    );
+    assert.ok(
+      clientSentry.includes('beforeBreadcrumb: beforeBreadcrumbScrubber'),
+      'src/lib/sentry.ts must wire beforeBreadcrumbScrubber into Sentry.init'
+    );
     assert.ok(
       mainTsx.includes('onUncaughtError: reactErrorHandler()'),
       'src/main.tsx must wire React 19 onUncaughtError to Sentry reactErrorHandler'

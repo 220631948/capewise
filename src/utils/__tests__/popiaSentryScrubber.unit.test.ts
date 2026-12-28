@@ -59,8 +59,11 @@ import {
 } from '../popiaScrubber.ts';
 import {
   POSTGRES_SECRET_PATTERN,
+  REDACTED_SECRET_TOKEN,
+  scrubSentryBreadcrumb,
   scrubSentryEvent,
   scrubSentryText,
+  truncateCoordinates,
 } from '../sentryScrubber.ts';
 import { cn, scrubPopiaData } from '../../lib/utils.ts';
 import { beforeSendScrubber, scrubText } from '../../lib/sentry.ts';
@@ -305,6 +308,114 @@ test('scrubSentryEvent leaves nullish user.id untouched while stripping PII fiel
   assert.equal('ip_address' in (event.user ?? {}), false);
   assert.equal('email' in (event.user ?? {}), false);
   assert.equal('username' in (event.user ?? {}), false);
+});
+
+test('scrubSentryEvent recursively scrubs request, extra, contexts, tags, and truncates coordinates', () => {
+  const cyclic: Record<string, unknown> = { email: 'cycle@example.com' };
+  cyclic.self = cyclic;
+
+  const event = scrubSentryEvent(
+    {
+      message: 'Parcel lookup at 18.42419, -33.92487 for jan@example.com',
+      request: {
+        url: 'https://capewise.co.za/api/parcels?lat=-33.92487&lng=18.42419&email=jan@example.com',
+        query_string: 'lat=-33.92487&lng=18.42419&phone=0821234567',
+        headers: {
+          Authorization: SYNTHETIC_BEARER,
+          Cookie: 'session=top-secret-cookie',
+          'X-Api-Key': 'raw-api-key-value',
+          'X-Owner': SYNTHETIC_OWNER_KV,
+        },
+        cookies: {
+          sid: 'abc-secret-session',
+        },
+        data: {
+          center: [18.42419, -33.92487],
+          nested: { idNumber: '8001015009087' },
+        },
+      },
+      extra: {
+        parcelCoords: [18.42419, -33.92487],
+        queryBbox: [18.41234, -33.95678, 18.49876, -33.90123],
+        location: { lat: -33.92487, lng: 18.42419, note: 'Call +27821234567' },
+        cyclic,
+      },
+      contexts: {
+        parcel: {
+          latitude: -33.92487,
+          longitude: 18.42419,
+          ownerLine: SYNTHETIC_OWNER_KV,
+          polygon: [[18.42419, -33.92487], [18.43555, -33.91666]],
+        },
+      },
+      tags: {
+        contact: 'admin@example.com',
+        coords: '-33.92487, 18.42419',
+        safeTag: 'zoning',
+      },
+    },
+    scrubText,
+  );
+
+  assert.equal(event.message, 'Parcel lookup at 18.42, -33.92 for [REDACTED EMAIL]');
+  assert.equal(
+    event.request?.url,
+    'https://capewise.co.za/api/parcels?lat=-33.92&lng=18.42&email=[REDACTED EMAIL]',
+  );
+  assert.equal(event.request?.query_string, 'lat=-33.92&lng=18.42&phone=[REDACTED PHONE]');
+  assert.equal(event.request?.headers?.Authorization, REDACTED_SECRET_TOKEN);
+  assert.equal(event.request?.headers?.Cookie, REDACTED_SECRET_TOKEN);
+  assert.equal(event.request?.headers?.['X-Api-Key'], REDACTED_SECRET_TOKEN);
+  assert.equal(event.request?.headers?.['X-Owner'], REDACTED_SECRET_TOKEN);
+  assert.deepEqual(event.request?.cookies, { sid: REDACTED_SECRET_TOKEN });
+  assert.deepEqual((event.request?.data as any).center, [18.42, -33.92]);
+  assert.equal((event.request?.data as any).nested.idNumber, '[REDACTED ID]');
+
+  assert.deepEqual(event.extra?.parcelCoords, [18.42, -33.92]);
+  assert.deepEqual(event.extra?.queryBbox, [18.41, -33.96, 18.5, -33.9]);
+  assert.deepEqual(event.extra?.location, {
+    lat: -33.92,
+    lng: 18.42,
+    note: 'Call [REDACTED PHONE]',
+  });
+  assert.equal((event.extra?.cyclic as any).email, '[REDACTED EMAIL]');
+
+  assert.deepEqual(event.contexts?.parcel, {
+    latitude: -33.92,
+    longitude: 18.42,
+    ownerLine: REDACTED_SECRET_TOKEN,
+    polygon: [[18.42, -33.92], [18.44, -33.92]],
+  });
+
+  assert.deepEqual(event.tags, {
+    contact: '[REDACTED EMAIL]',
+    coords: '-33.92, 18.42',
+    safeTag: 'zoning',
+  });
+});
+
+test('scrubSentryBreadcrumb and truncateCoordinates sanitize breadcrumb payloads and coordinates', () => {
+  assert.deepEqual(truncateCoordinates([18.42419, -33.92487]), [18.42, -33.92]);
+
+  const crumb = scrubSentryBreadcrumb(
+    {
+      message: `Clicked parcel at 18.42419, -33.92487 for 8001015009087`,
+      data: {
+        url: 'https://capewise.co.za/api/search?lat=-33.92487&lng=18.42419&email=jan@example.com',
+        authorization: SYNTHETIC_BEARER,
+        coords: [18.42419, -33.92487],
+      },
+    },
+    scrubText,
+  );
+
+  assert.equal(crumb.message, 'Clicked parcel at 18.42, -33.92 for [REDACTED ID]');
+  assert.equal(
+    crumb.data?.url,
+    'https://capewise.co.za/api/search?lat=-33.92&lng=18.42&email=[REDACTED EMAIL]',
+  );
+  assert.equal(crumb.data?.authorization, REDACTED_SECRET_TOKEN);
+  assert.deepEqual(crumb.data?.coords, [18.42, -33.92]);
 });
 
 test('pure scrubber modules have zero third-party imports and callers do not duplicate regexes', () => {

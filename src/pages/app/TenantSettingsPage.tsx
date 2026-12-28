@@ -114,7 +114,7 @@ import {
   DialogTitle,
 } from '@/components/ui/Dialog';
 import { useToast } from '@/components/ui/useToast';
-import { getAnalyticsConsent, isAnalyticsEnabled, setAnalyticsConsent } from '@/services/analytics/ga4AnalyticsHelper';
+import { getAnalyticsConsent, initAnalytics, isAnalyticsEnabled, setAnalyticsConsent } from '@/services/analytics/ga4AnalyticsHelper';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
 import { useAppScrollContainer } from '@/hooks/useAppScrollContainer';
 import { useScrollPaddingOffset } from '@/hooks/useScrollPaddingOffset';
@@ -222,8 +222,14 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
   const [sessionTimeout, setSessionTimeout] = useState(DEFAULT_TENANT_SETTINGS.sessionTimeout);
   const [auditLogEnabled, setAuditLogEnabled] = useState(DEFAULT_TENANT_SETTINGS.auditLogEnabled);
 
-  // Privacy & Analytics sub-states (GA4 consent denied by default)
-  const [analyticsConsent, setAnalyticsConsentState] = useState(getAnalyticsConsent());
+  // Privacy & Analytics sub-states (GA4 consent denied by default; restore explicit prior grant on demand)
+  const [analyticsConsent, setAnalyticsConsentState] = useState(() => {
+    const stored = getAnalyticsConsent();
+    if (stored === 'granted') {
+      initAnalytics();
+    }
+    return stored;
+  });
   const analyticsStatus = !(import.meta as ImportMeta & { env?: Record<string, string | undefined> }).env?.VITE_GA4_MEASUREMENT_ID
     ? { label: 'Not configured', tone: 'info' }
     : isAnalyticsEnabled()
@@ -1425,8 +1431,8 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
                     id="ga4-consent"
                     checked={analyticsConsent === 'granted'}
                     onCheckedChange={(checked) => {
-                      setAnalyticsConsentState(checked ? 'granted' : 'denied');
                       setAnalyticsConsent(checked);
+                      setAnalyticsConsentState(checked ? 'granted' : 'denied');
                     }}
                     aria-label="Toggle Google Analytics consent"
                   />

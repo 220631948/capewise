@@ -16,7 +16,7 @@
  *       * LayerPanel: minSize 15%, maxSize 25%, collapsible to 0%
  *       * Map Viewport: minSize 30% (fluidly expands to 100% of remaining width)
  *       * RightDetailDrawer: minSize 20%, maxSize 45%, collapsible to 0%
- *   - Provide hybrid cookie/localStorage storage adapter with isMounted hydration guard
+ *   - Provide localStorage-only storage adapter with isMounted hydration guard
  *   - Render ergonomic, accessible Separator handle with pill affordance and focus rings
  *   - Shield MapLibre WebGL canvas from pointer capture during active dragging
  *   - Trigger map.resize() on all expand, collapse, drag, and layout update events
@@ -30,7 +30,7 @@
  * KEY ELEMENTS:
  *   - WorkspacePanelLayout (main exported component)
  *   - WorkspaceResizeHandle (custom styled resize handle)
- *   - workspaceLayoutStorage (hybrid cookie + localStorage adapter with sanitization)
+ *   - workspaceLayoutStorage (localStorage-only adapter with layout sanitization)
  *   - PanelImperativeHandle refs for programmatic toggle preservation
  *
  * DEPENDENCIES:
@@ -47,6 +47,9 @@
  *     slide-over sheets on mobile/tablet. Dispatches capewise:map:resize events.
  *
  * CHANGE NOTES:
+ *   - 2026-12-28 (POPIA minimal telemetry): Removed document.cookie persistence
+ *     from workspaceLayoutStorage so panel sizes persist exclusively in
+ *     window.localStorage with zero non-essential cookies.
  *   - 2026-11-30 (a11y restoration): the <1024px discovery bottom sheet had lost
  *     the keyboard semantics of the portalled dialog it replaced — no
  *     role="dialog", Escape did not close it, Tab focus escaped into the obscured
@@ -156,13 +159,12 @@ const triggerMapResize = (() => {
 
 /**
  * Storage adapter implementing LayoutStorage.
- * Reads synchronously from document.cookie first (for zero-CLS pre-rendering readiness),
- * falling back to localStorage. Validates legacy v2 payloads and normalizes flat v4 layouts
- * so totals sum to 100% where possible and collapsed panels do not squeeze the map viewport.
- * Writes mirror to both storage targets with a 1-year max-age.
+ * Persists exclusively in window.localStorage (no non-essential cookies).
+ * Validates legacy v2 payloads and normalizes flat v4 layouts so totals sum
+ * to 100% where possible and collapsed panels do not squeeze the map viewport.
  *
- * Reads are cached for a short TTL to avoid synchronous cookie/localStorage I/O
- * on every render cycle (the cookie read was a ~5% main-thread cost during map load).
+ * Reads are cached for a short TTL to avoid synchronous localStorage I/O
+ * on every render cycle.
  */
 const layoutReadCache = new Map<string, { value: string | null; time: number }>();
 const LAYOUT_CACHE_TTL_MS = 5000;
@@ -177,18 +179,7 @@ export const workspaceLayoutStorage: LayoutStorage = {
         return cached.value;
       }
 
-      let raw: string | null = null;
-      const safeKey = encodeURIComponent(name);
-      const escapedKey = safeKey.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-      const escapedName = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-      const match =
-        document.cookie.match(new RegExp('(?:^|;\\s*)' + escapedKey + '=([^;]+)')) ||
-        document.cookie.match(new RegExp('(?:^|;\\s*)' + escapedName + '=([^;]+)'));
-      if (match && match[1]) {
-        raw = decodeURIComponent(match[1]);
-      } else {
-        raw = window.localStorage.getItem(name);
-      }
+      const raw = window.localStorage.getItem(name);
       if (!raw) {
         layoutReadCache.set(name, { value: null, time: Date.now() });
         return null;
@@ -276,8 +267,6 @@ export const workspaceLayoutStorage: LayoutStorage = {
       if (parsed && typeof parsed === 'object') {
         layoutReadCache.delete(name);
         window.localStorage.setItem(name, value);
-        const safeKey = encodeURIComponent(name);
-        document.cookie = `${safeKey}=${encodeURIComponent(value)}; path=/; max-age=31536000; SameSite=Lax`;
       }
     } catch {
       // Storage quota or sandboxed iframe restriction fallback
