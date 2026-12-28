@@ -84,10 +84,11 @@ function runDossierTrustTests(): void {
   assert(Array.isArray(empty.history) && empty.history.length === 0, 'empty props: history is []');
   assert(
     empty.dataQuality.valuation === 'unknown' &&
-      empty.dataQuality.risk === 'unknown' &&
+      empty.dataQuality.risk === 'environmental-hazard-screened' &&
+      empty.environmentalHazard.verdict === 'NO_MAPPED_INTERSECTION' &&
       empty.dataQuality.coast === 'unknown' &&
       empty.dataQuality.history === 'unavailable',
-    'empty props: dataQuality all unknown/unavailable',
+    'empty props: dataQuality reflects screened hazard and unknown valuation/coast/history',
   );
 
   const nilProps = buildDossierModel(null, LNG_LAT);
@@ -140,16 +141,33 @@ function runDossierTrustTests(): void {
     'model output: no hardcoded coast-distance literal reachable',
   );
 
-  // 4. Flood-flag path: the one genuine signal still derives risk.
+  // 4. Spatial hazard screening path: flood risk comes from EnvironmentalHazardService, not OS zoning strings.
   const osParcel = buildDossierModel({ zoning: 'OS3 Open Space', erfNumber: '111' }, LNG_LAT);
   assert(
-    osParcel.riskScore !== null && osParcel.riskTrend === 'High',
-    'OS zoning: derived non-null High risk band',
+    osParcel.riskScore === null && osParcel.riskTrend === 'unknown',
+    'OS zoning outside flood polygons: does not fabricate High risk from OS string',
     JSON.stringify({ score: osParcel.riskScore, trend: osParcel.riskTrend }),
   );
+  const diepRiverFloodParcel = buildDossierModel(
+    { zoning: 'SR1', erfNumber: '222' },
+    [18.4912, -33.9249],
+  );
   assert(
-    osParcel.dataQuality.risk === 'derived-flood-flag',
-    'OS zoning: risk quality labeled derived-flood-flag',
+    diepRiverFloodParcel.riskScore !== null &&
+      diepRiverFloodParcel.riskTrend === 'High' &&
+      diepRiverFloodParcel.environmentalHazard.verdict === 'HAZARD_INTERSECTS',
+    'Diep River 1:100yr flood coordinate: derived High risk from EnvironmentalHazardService',
+    JSON.stringify({
+      score: diepRiverFloodParcel.riskScore,
+      trend: diepRiverFloodParcel.riskTrend,
+      verdict: diepRiverFloodParcel.environmentalHazard.verdict,
+    }),
+  );
+  const nullIslandParcel = buildDossierModel({ zoning: 'SR1', erfNumber: '333' }, [0, 0]);
+  assert(
+    nullIslandParcel.environmentalHazard.verdict === 'UNKNOWN' &&
+      nullIslandParcel.dataQuality.risk === 'unknown',
+    'Null Island [0,0]: resolves to UNKNOWN without throwing',
   );
   const highFlag = buildDossierModel({ zoning: 'SR1', floodRisk: 'High' }, LNG_LAT);
   assert(

@@ -880,7 +880,7 @@ const emptyPropsSection = buildPlanningSection(
   [18.4135, -33.9215]
 );
 assert(emptyPropsSection.coordValid === true, 'Null properties bag handles safely without throwing');
-assert(emptyPropsSection.developmentRights !== null, 'Null properties bag defaults cleanly to SR1 500m²');
+assert(emptyPropsSection.developmentRights === null, 'Null properties bag fails closed with null developmentRights instead of fabricating SR1 500m²');
 
 // 4.6 Section 34 NHRA Construction Year Integration via Dossier Model
 const boKaap1952 = buildPlanningSection(

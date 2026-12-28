@@ -81,6 +81,8 @@ import {
   DevelopmentRightsService,
   type DevelopmentRightsResult,
 } from '@/services/planning/DevelopmentRightsService';
+import { EnvironmentalHazardService } from '@/services/spatial/EnvironmentalHazardService';
+import type { EnvironmentalHazardResult } from '@/types/environmentalHazard';
 import {
   NULL_ISLAND_EPSILON_1E3,
   isValidLngLat,
@@ -97,7 +99,7 @@ export interface DossierHistoryPoint {
 
 export interface DossierDataQuality {
   valuation: 'official' | 'unknown';
-  risk: 'derived-flood-flag' | 'unknown';
+  risk: 'environmental-hazard-screened' | 'derived-flood-flag' | 'unknown';
   coast: 'measured' | 'unknown';
   history: 'official-anchored' | 'unavailable';
 }
@@ -110,6 +112,7 @@ export interface DossierModel {
   areaSqm: number | null;
   riskScore: number | null;
   riskTrend: DossierRiskTrend;
+  environmentalHazard: EnvironmentalHazardResult;
   distanceToCoastKm: number | null;
   history: DossierHistoryPoint[];
   dataQuality: DossierDataQuality;
@@ -216,7 +219,6 @@ function readExplicitSeries(source: any): { year: number; value: number }[] | nu
  * distances, or rates anywhere on this path.
  */
 export function buildDossierModel(properties: any, lngLat: [number, number]): DossierModel {
-  void lngLat;
   const source = properties && typeof properties === 'object' ? properties : {};
 
   const erfNumber = asDisplayString(
@@ -236,13 +238,26 @@ export function buildDossierModel(properties: any, lngLat: [number, number]): Do
   const areaSqm = firstFiniteNumber(source, AREA_KEYS);
   const distanceToCoastKm = firstFiniteNumber(source, COAST_DISTANCE_KEYS);
 
-  // The ONLY permitted risk signal: flood-flag derivation. Anything else —
-  // including ERF digits — must not influence risk.
-  const zoningText = zoningCode === 'N/A' ? '' : zoningCode;
-  const isFloodFlag =
-    zoningText.includes('OS') || source.floodRisk === 'High';
-  const riskScore = isFloodFlag ? FLOOD_FLAG_RISK_SCORE : null;
-  const riskTrend: DossierRiskTrend = isFloodFlag ? 'High' : 'unknown';
+  // Evaluate parcel coordinates locally against promulgated CoCT flood & coastal
+  // polygons via EnvironmentalHazardService (never depends on OS zoning strings).
+  const environmentalHazard = EnvironmentalHazardService.evaluateCoordinate(lngLat);
+  const isFloodIntersect =
+    environmentalHazard.verdict === 'HAZARD_INTERSECTS' || source.floodRisk === 'High';
+  const isBufferProximity =
+    !isFloodIntersect && environmentalHazard.verdict === 'BUFFER_PROXIMITY';
+
+  const riskScore = isFloodIntersect ? FLOOD_FLAG_RISK_SCORE : null;
+  const riskTrend: DossierRiskTrend = isFloodIntersect
+    ? 'High'
+    : isBufferProximity
+    ? 'Moderate'
+    : 'unknown';
+  const riskQuality: DossierDataQuality['risk'] =
+    environmentalHazard.verdict !== 'UNKNOWN'
+      ? 'environmental-hazard-screened'
+      : source.floodRisk === 'High'
+      ? 'derived-flood-flag'
+      : 'unknown';
 
   // History is emitted ONLY when anchored to a genuine official value.
   let history: DossierHistoryPoint[] = [];
@@ -281,11 +296,12 @@ export function buildDossierModel(properties: any, lngLat: [number, number]): Do
     areaSqm,
     riskScore,
     riskTrend,
+    environmentalHazard,
     distanceToCoastKm,
     history,
     dataQuality: {
       valuation: officialValueZar !== null ? 'official' : 'unknown',
-      risk: isFloodFlag ? 'derived-flood-flag' : 'unknown',
+      risk: riskQuality,
       coast: distanceToCoastKm !== null ? 'measured' : 'unknown',
       history:
         officialValueZar !== null && history.length > 0
@@ -413,24 +429,23 @@ export function buildPlanningSection(
     };
   }
 
-  const zoningCode = String(
+  const rawZoning =
     properties?.zoning ??
-      properties?.ZONING ??
-      properties?.zoningCode ??
-      properties?.LU_ZONING ??
-      'SR1'
-  ).trim();
+    properties?.ZONING ??
+    properties?.zoningCode ??
+    properties?.LU_ZONING ??
+    null;
+  const zoningCode =
+    typeof rawZoning === 'string' && rawZoning.trim() !== '' ? rawZoning.trim() : null;
 
   const areaRaw =
     properties?.SHAPE_Area ??
     properties?.['SHAPE.STArea()'] ??
     properties?.areaSqm ??
     properties?.area ??
-    500;
-  const erfAreaSqm =
-    typeof areaRaw === 'number' && Number.isFinite(areaRaw) && areaRaw > 0
-      ? Math.round(areaRaw)
-      : 500;
+    null;
+  const parsedArea = asFiniteNumber(areaRaw);
+  const erfAreaSqm = parsedArea !== null && parsedArea > 0 ? Math.round(parsedArea) : null;
 
   const yearBuiltCandidate =
     options?.yearBuilt !== undefined
@@ -455,7 +470,10 @@ export function buildPlanningSection(
     source: options?.source ?? (parsedYearBuilt !== null ? 'user-entered' : 'unverified'),
     structureAgeYears: options?.structureAgeYears,
   });
-  const developmentRights = safeEvaluateDevelopmentRights(zoningCode, erfAreaSqm);
+  const developmentRights =
+    zoningCode !== null && erfAreaSqm !== null
+      ? safeEvaluateDevelopmentRights(zoningCode, erfAreaSqm)
+      : null;
 
   return {
     coordValid: true,

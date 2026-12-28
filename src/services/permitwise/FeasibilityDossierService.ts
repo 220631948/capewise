@@ -55,6 +55,11 @@
  */
 
 import { ErfRecord } from '@/types/spatial';
+import type {
+  EnvironmentalHazardResult,
+  EnvironmentalHazardVerdict,
+  HazardType,
+} from '@/types/environmentalHazard';
 import { calculateStatutoryBulk, getDmsZoningParams } from '@/services/ZoningEnvelopeMassingService';
 import { computeArtifactDigestAsync } from '@/services/reports/browserSealDigest';
 import { buildBaseFeasibilityDossierPayload } from '@/utils/feasibilityDossierBuilder';
@@ -69,6 +74,7 @@ export interface FeasibilityDossierOptions {
   climateResilienceScore?: number;
   departuresCount?: number;
   hardBlockers?: string[];
+  floodRiskTier?: string | null;
   tenantId?: string;
   fixedTimestamp?: string;
   /** Optional PDF artefact bytes for seal-after-PDF ordering (PBI-042).
@@ -94,7 +100,7 @@ export interface FeasibilityDossierPayload {
     sg26Code: string;
     suburb: string;
     municipality: string;
-    extentM2: number;
+    extentM2: number | null;
     address?: string;
     registeredOwner: string;
   };
@@ -131,17 +137,23 @@ export interface FeasibilityDossierPayload {
     blockersSummary: string[];
   };
   opportunityScoring?: {
-    score: number;
+    score: number | null;
     tier: string;
-    zoningCapacityScore: number;
-    accessibilityScore: number;
-    climateResilienceScore: number;
+    zoningCapacityScore: number | null;
+    accessibilityScore: number | null;
+    climateResilienceScore: number | null;
   };
   environmentalHazards?: {
+    evaluation: EnvironmentalHazardResult;
     floodLineExposure: {
-      status: 'DATA_NOT_RELEASED' | 'RELEASED';
+      status: EnvironmentalHazardVerdict;
+      verdict: EnvironmentalHazardVerdict;
+      primaryHazardType: HazardType | null;
+      watercourseOrReach: string | null;
+      nearestDistanceMeters: number;
       disclaimer: string;
     };
+    floodRiskTier?: string | null;
     slopeAnalysis?: {
       gradientPercent: number;
       category: string;
@@ -159,6 +171,49 @@ export interface FeasibilityDossierPayload {
   };
 }
 
+function asOptionalFiniteScore(value: unknown): number | null {
+  return typeof value === 'number' && Number.isFinite(value) ? value : null;
+}
+
+function extractFeatureCoordinates(
+  feature: ErfRecord
+): [number, number] | { lat: number; lng: number } | null {
+  if (feature.center && typeof feature.center === 'object') {
+    return feature.center;
+  }
+  const extended = feature as unknown as {
+    lngLat?: unknown;
+    coordinates?: unknown;
+    geometry?: { type?: string; coordinates?: unknown };
+  };
+  if (
+    Array.isArray(extended.lngLat) &&
+    extended.lngLat.length >= 2 &&
+    typeof extended.lngLat[0] === 'number' &&
+    typeof extended.lngLat[1] === 'number'
+  ) {
+    return [extended.lngLat[0], extended.lngLat[1]];
+  }
+  if (
+    Array.isArray(extended.coordinates) &&
+    extended.coordinates.length >= 2 &&
+    typeof extended.coordinates[0] === 'number' &&
+    typeof extended.coordinates[1] === 'number'
+  ) {
+    return [extended.coordinates[0], extended.coordinates[1]];
+  }
+  if (
+    extended.geometry?.type === 'Point' &&
+    Array.isArray(extended.geometry.coordinates) &&
+    extended.geometry.coordinates.length >= 2 &&
+    typeof extended.geometry.coordinates[0] === 'number' &&
+    typeof extended.geometry.coordinates[1] === 'number'
+  ) {
+    return [extended.geometry.coordinates[0], extended.geometry.coordinates[1]];
+  }
+  return null;
+}
+
 export class FeasibilityDossierService {
   /**
    * Compiles an immutable, cryptographically sealed feasibility dossier.
@@ -169,10 +224,11 @@ export class FeasibilityDossierService {
   ): Promise<FeasibilityDossierPayload> {
     const profile: DossierProfile = options?.profile ?? 'TIER_2_FEASIBILITY';
     const erf = String(feature.erfNumber || feature.id || '1029');
-    const extentM2 =
+    const rawExtentM2 =
       Number(feature.areaSqm) ||
-      Number((feature.properties as Record<string, unknown> | undefined)?.['SHAPE.STArea()']) ||
-      540;
+      Number((feature.properties as Record<string, unknown> | undefined)?.['SHAPE.STArea()']);
+    const extentM2: number | null =
+      Number.isFinite(rawExtentM2) && rawExtentM2 > 0 ? rawExtentM2 : null;
     const zoningCode = String(feature.zoning ?? '').toUpperCase().trim();
     const sg26Code =
       (feature as unknown as { sg26Code?: string }).sg26Code ||
@@ -199,7 +255,9 @@ export class FeasibilityDossierService {
       pdfBinarySha256 = await computeArtifactDigestAsync(options.pdfBytes);
     }
 
-    // 1-4. Delegate base payload assembly (rates, zoning rights, canonical SHA-256 seal, provenance)
+    const coordinates = extractFeatureCoordinates(feature);
+
+    // 1-4. Delegate base payload assembly (rates, zoning rights, local flood/coastal screening, canonical SHA-256 seal, provenance)
     const payload = await buildBaseFeasibilityDossierPayload({
       erfNumber: erf,
       sg26Code,
@@ -215,36 +273,41 @@ export class FeasibilityDossierService {
       address: feature.address,
       pdfBinarySha256,
       includeUnvaluedExplanatoryNote: true,
+      coordinates,
+      floodRiskTier: options?.floodRiskTier ?? null,
     });
 
     const zoningResolved = payload.zoning.code !== 'UNAVAILABLE';
 
     // 5. Profile-Specific Field Aggregation
     if (profile === 'TIER_2_FEASIBILITY') {
-      const score = options?.opportunityScore ?? 75;
+      const score = asOptionalFiniteScore(options?.opportunityScore);
       const tier =
-        score >= 75
+        score === null
+          ? 'UNAVAILABLE'
+          : score >= 75
           ? 'Tier 1 (High Development Potential)'
           : score >= 50
           ? 'Tier 2 (Moderate Feasibility)'
           : 'Tier 3 (Constrained Feasibility)';
 
-      payload.statutoryEnvelope = zoningResolved
-        ? (() => {
-            const baseParams = getDmsZoningParams(zoningCode);
-            const bulk = calculateStatutoryBulk({ parcelAreaM2: extentM2, zoningCode });
-            return {
-              permissibleHeightM: bulk.maxPermissibleHeightMeters,
-              permissibleGfaM2: bulk.gfaM2,
-              floorFactor: bulk.floorFactor,
-              maxCoveragePercent: bulk.maxCoveragePercent,
-              maxCoverageFootprintM2: bulk.maxCoverageFootprintM2,
-              streetSetbackM: baseParams.setbacks.streetMeters,
-              commonSetbackM: baseParams.setbacks.commonBoundaryMeters,
-              isFloorSpaceCapped: bulk.isFloorSpaceCapped,
-            };
-          })()
-        : undefined;
+      payload.statutoryEnvelope =
+        zoningResolved && extentM2 !== null
+          ? (() => {
+              const baseParams = getDmsZoningParams(zoningCode);
+              const bulk = calculateStatutoryBulk({ parcelAreaM2: extentM2, zoningCode });
+              return {
+                permissibleHeightM: bulk.maxPermissibleHeightMeters,
+                permissibleGfaM2: bulk.gfaM2,
+                floorFactor: bulk.floorFactor,
+                maxCoveragePercent: bulk.maxCoveragePercent,
+                maxCoverageFootprintM2: bulk.maxCoverageFootprintM2,
+                streetSetbackM: baseParams.setbacks.streetMeters,
+                commonSetbackM: baseParams.setbacks.commonBoundaryMeters,
+                isFloorSpaceCapped: bulk.isFloorSpaceCapped,
+              };
+            })()
+          : undefined;
 
       payload.departures = {
         hasDepartures: (options?.departuresCount ?? 0) > 0,
@@ -256,18 +319,9 @@ export class FeasibilityDossierService {
       payload.opportunityScoring = {
         score,
         tier,
-        zoningCapacityScore: options?.zoningCapacityScore ?? 80,
-        accessibilityScore: options?.accessibilityScore ?? 70,
-        climateResilienceScore: options?.climateResilienceScore ?? 85,
-      };
-
-      // Zero-mock hazard screening: floodlines fail-closed with DATA_NOT_RELEASED
-      payload.environmentalHazards = {
-        floodLineExposure: {
-          status: 'DATA_NOT_RELEASED',
-          disclaimer:
-            'Official 1:100yr Municipal Flood Line Data Not Released in City Open Data Portal — Site-specific hydrological engineering assessment required.',
-        },
+        zoningCapacityScore: asOptionalFiniteScore(options?.zoningCapacityScore),
+        accessibilityScore: asOptionalFiniteScore(options?.accessibilityScore),
+        climateResilienceScore: asOptionalFiniteScore(options?.climateResilienceScore),
       };
     }
 

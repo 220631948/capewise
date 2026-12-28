@@ -363,8 +363,10 @@ describe('PBI-032/PBI-039: Commercial Routes Contract Tests', () => {
     assert.equal(payload.departures, undefined);
     assert.equal(payload.opportunityScoring, undefined);
     assert.equal(payload.statutoryEnvelope, undefined);
-    // Profile A does not include environmentalHazards (fail-closed data is Profile B only)
-    assert.equal(payload.environmentalHazards, undefined);
+    // Profile A now includes synchronous local EnvironmentalHazardService evaluation
+    assert.ok(payload.environmentalHazards, 'Profile A must include local environmental hazard screening');
+    assert.equal(payload.environmentalHazards.evaluation.verdict, 'NO_MAPPED_INTERSECTION');
+    assert.equal(payload.environmentalHazards.floodLineExposure.status, 'NO_MAPPED_INTERSECTION');
   });
 
   test('4l. Dossier: Profile B feasibility includes scoring and statutory envelope', async () => {
@@ -395,7 +397,9 @@ describe('PBI-032/PBI-039: Commercial Routes Contract Tests', () => {
     assert.ok(payload.statutoryEnvelope);
     assert.ok(payload.opportunityScoring);
     assert.equal(payload.opportunityScoring.score, 80);
-    assert.equal(payload.environmentalHazards.floodLineExposure.status, 'DATA_NOT_RELEASED');
+    assert.ok(payload.environmentalHazards);
+    assert.notEqual(payload.environmentalHazards.floodLineExposure.status, 'DATA_NOT_RELEASED' as unknown);
+    assert.equal(payload.environmentalHazards.evaluation.verdict, payload.environmentalHazards.floodLineExposure.status);
   });
 
   // ---- Canonical Digest (seal integrity) ----

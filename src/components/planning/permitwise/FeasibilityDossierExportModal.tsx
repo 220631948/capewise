@@ -591,7 +591,7 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
                       ERF {dossier.property.erfNumber} • {dossier.property.suburb}
                     </h2>
                     <p className="text-[11px] text-surface-600 font-mono">
-                      SG26: {dossier.property.sg26Code} · Extent: {dossier.property.extentM2.toLocaleString()} m²
+                      SG26: {dossier.property.sg26Code} · Extent: {dossier.property.extentM2 !== null ? `${dossier.property.extentM2.toLocaleString()} m²` : 'UNAVAILABLE'}
                     </p>
                     <p className="text-[10px] text-surface-500 font-mono mt-0.5">
                       Owner: {dossier.property.registeredOwner}
@@ -603,7 +603,9 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
                     {dossier.dossierProfile === 'TIER_2_FEASIBILITY' && dossier.opportunityScoring ? (
                       <>
                         <span className="px-2.5 py-1 rounded-full text-xs font-extrabold font-mono bg-primary-500/10 text-primary-600 border border-primary-500/20">
-                          Score: {dossier.opportunityScoring.score}/100
+                          {dossier.opportunityScoring.score !== null
+                            ? `Score: ${dossier.opportunityScoring.score}/100`
+                            : 'Score: NOT EVALUATED'}
                         </span>
                         <span className="text-[10px] text-surface-500 block mt-1">
                           {dossier.opportunityScoring.tier}

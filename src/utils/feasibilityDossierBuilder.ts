@@ -73,6 +73,7 @@ import {
   computeCanonicalPayloadDigestAsync,
   deriveShortCode,
 } from '@/services/reports/browserSealDigest';
+import { EnvironmentalHazardService } from '@/services/spatial/EnvironmentalHazardService';
 import type {
   DossierProfile,
   FeasibilityDossierPayload,
@@ -92,8 +93,8 @@ export interface BaseFeasibilityDossierInput {
   sg26Code: string;
   suburb: string;
   municipality?: string;
-  extentM2: number;
-  /** Caller-normalized zoning code (e.g. '' for fail-closed server compilation or 'SR1' for local fallback). */
+  extentM2: number | null;
+  /** Caller-normalized zoning code (e.g. '' for fail-closed compilation when zoning is absent). */
   zoningCode: string;
   municipalValuationZar: number;
   profile: DossierProfile;
@@ -103,6 +104,10 @@ export interface BaseFeasibilityDossierInput {
   address?: string;
   pdfBinarySha256?: string;
   includeUnvaluedExplanatoryNote: boolean;
+  /** Optional EPSG:4326 parcel coordinates for synchronous local flood & coastal hazard screening. */
+  coordinates?: [number, number] | { lat: number; lng: number } | null;
+  /** Optional caller-supplied flood risk tier label to preserve through PDF rendering. */
+  floodRiskTier?: string | null;
 }
 
 /**
@@ -116,7 +121,9 @@ export async function buildBaseFeasibilityDossierPayload(
   const sg26Code = input.sg26Code;
   const suburb = input.suburb;
   const municipality = input.municipality ?? 'City of Cape Town';
-  const extentM2 = input.extentM2;
+  const rawExtentM2 = input.extentM2 !== null ? Number(input.extentM2) : NaN;
+  const extentM2: number | null =
+    Number.isFinite(rawExtentM2) && rawExtentM2 > 0 ? rawExtentM2 : null;
   const zoningCode = input.zoningCode.toUpperCase().trim();
   const rawValuation = Number(input.municipalValuationZar) || 0;
   const hasValuation = rawValuation > 0;
@@ -135,10 +142,21 @@ export async function buildBaseFeasibilityDossierPayload(
   // 2. Statutory Zoning Rights Table
   const { zoningResolved, zoning } = mapDmsZoningRights(zoningCode);
 
-  // 3. Canonical Payload Serialization & SHA-256 Sealing (POPIA Separable Identity)
+  // 3. Synchronous local flood & coastal setback screening (never throws; fail-closed UNKNOWN)
+  const rawHazardEval = EnvironmentalHazardService.evaluateCoordinate(input.coordinates ?? null);
+  const hazardEval = {
+    ...rawHazardEval,
+    evaluatedAt: generatedIso,
+  };
+  const normalizedFloodRiskTier =
+    typeof input.floodRiskTier === 'string' && input.floodRiskTier.trim() !== ''
+      ? input.floodRiskTier.trim()
+      : null;
+
+  // 4. Canonical Payload Serialization & SHA-256 Sealing (POPIA Separable Identity)
   const canonicalPayload = {
     erf,
-    extentM2,
+    extentM2: extentM2 ?? 0,
     zoningCode: zoningResolved ? zoningCode : 'ZONING_UNAVAILABLE',
     sg26Code,
     valuationZar: hasValuation ? rawValuation : 0,
@@ -152,7 +170,7 @@ export async function buildBaseFeasibilityDossierPayload(
   );
   const shortCode = deriveShortCode(seal);
 
-  // 4. Assemble Dossier Base
+  // 5. Assemble Dossier Base
   return {
     dossierId,
     dossierProfile: profile,
@@ -168,6 +186,18 @@ export async function buildBaseFeasibilityDossierPayload(
     },
     municipalRates,
     zoning,
+    environmentalHazards: {
+      evaluation: hazardEval,
+      floodLineExposure: {
+        status: hazardEval.verdict,
+        verdict: hazardEval.verdict,
+        primaryHazardType: hazardEval.primaryHazard?.hazardType ?? null,
+        watercourseOrReach: hazardEval.primaryHazard?.watercourseOrReach ?? null,
+        nearestDistanceMeters: hazardEval.nearestDistanceMeters,
+        disclaimer: hazardEval.statutoryNotice,
+      },
+      ...(normalizedFloodRiskTier !== null ? { floodRiskTier: normalizedFloodRiskTier } : {}),
+    },
     legalAndProvenance: {
       cryptographicSealSha256: seal,
       shortCode,

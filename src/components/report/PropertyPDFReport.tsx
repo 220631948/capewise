@@ -121,13 +121,12 @@ export const PropertyPDFReport = ({ properties, lngLat, layerId, constructionYea
     areaSqm,
     riskScore,
     riskTrend,
+    environmentalHazard,
     distanceToCoastKm,
     history: historicalTrends,
     dataQuality,
   } = model;
 
-  const isFloodRisk = dataQuality.risk === 'derived-flood-flag';
-  const zoningKnown = zoningCode !== 'N/A';
   const hasHistory = historicalTrends.length > 0;
   const historyAllEstimated = hasHistory && historicalTrends.every((t) => t.estimated);
 
@@ -333,16 +332,32 @@ export const PropertyPDFReport = ({ properties, lngLat, layerId, constructionYea
           }`}>
             <ShieldAlert className="w-5 h-5 shrink-0 mt-0.5 text-current" />
             <div>
-              <p className="text-xs font-bold uppercase">Flood Hazard Vulnerability Index</p>
+              <p className="text-xs font-bold uppercase">Flood & Coastal Hazard Screening</p>
               <p className="text-xs mt-1">
-                {riskScore !== null ? (
-                  <>Risk Classification is marked as <strong className="uppercase">{riskTrend} ({riskScore}/100)</strong>.
-                  {isFloodRisk
-                    ? ' The property falls near or within the City of Cape Town 1:100 year flood line buffer zones.'
-                    : null}</>
+                {environmentalHazard.verdict === 'HAZARD_INTERSECTS' ? (
+                  <>
+                    Verdict: <strong className="uppercase">HAZARD INTERSECTS</strong>
+                    {environmentalHazard.primaryHazard ? ` (${environmentalHazard.primaryHazard.watercourseOrReach})` : ''}.{' '}
+                    {environmentalHazard.statutoryNotice}
+                  </>
+                ) : environmentalHazard.verdict === 'BUFFER_PROXIMITY' ? (
+                  <>
+                    Verdict: <strong className="uppercase">BUFFER PROXIMITY ({environmentalHazard.nearestDistanceMeters}m)</strong>.{' '}
+                    {environmentalHazard.statutoryNotice}
+                  </>
+                ) : environmentalHazard.verdict === 'NO_MAPPED_INTERSECTION' ? (
+                  <>
+                    Verdict: <strong className="uppercase">NO MAPPED INTERSECTION</strong>.{' '}
+                    {environmentalHazard.statutoryNotice}
+                  </>
+                ) : riskScore !== null ? (
+                  <>
+                    Risk Classification is marked as <strong className="uppercase">{riskTrend} ({riskScore}/100)</strong>.
+                  </>
                 ) : (
-                  <>{UNKNOWN_LABEL}: flood exposure is unassessed
-                  {!zoningKnown ? ' — insufficient zoning data' : ' — no flood-flag zoning signal on record'}.</>
+                  <>
+                    <strong className="uppercase">UNKNOWN / UNVERIFIED</strong>: {environmentalHazard.statutoryNotice}
+                  </>
                 )}
               </p>
             </div>

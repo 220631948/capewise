@@ -104,6 +104,7 @@ describe('feasibilityDossierBuilder: shared pure browser-safe builder', () => {
       dossierId: 'DOS-1029-FIXED',
       address: '14 Keurboom Road, Claremont',
       includeUnvaluedExplanatoryNote: true,
+      coordinates: residentialErf.center,
     });
 
     const fromService = await FeasibilityDossierService.generateDossier(residentialErf, {

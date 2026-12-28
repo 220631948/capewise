@@ -239,14 +239,53 @@ describe('PBI-032: Feasibility Dossier Service Unit & Contract Tests', () => {
     assert.doesNotMatch(JSON.stringify(dossier), /John Doe/i);
   });
 
-  test('8. Zero-Mock Hazard Strategy: flood lines fail-closed without synthetic mock fixtures in Profile B', async () => {
+  test('8. Local Environmental Hazard Screening: evaluates real flood & coastal verdicts and fails closed to UNKNOWN when coordinates are missing', async () => {
+    const dossierMissingCoords = await FeasibilityDossierService.generateDossier(mockErfClaremont, {
+      profile: 'TIER_2_FEASIBILITY',
+    });
+
+    assert.ok(dossierMissingCoords.environmentalHazards, 'Environmental hazards section must be present in Profile B');
+    assert.equal(dossierMissingCoords.environmentalHazards.evaluation.verdict, 'UNKNOWN');
+    assert.equal(dossierMissingCoords.environmentalHazards.floodLineExposure.status, 'UNKNOWN');
+    assert.notEqual(dossierMissingCoords.environmentalHazards.floodLineExposure.status, 'DATA_NOT_RELEASED' as unknown);
+
+    const dossierFloodZone = await FeasibilityDossierService.generateDossier(
+      { ...mockErfClaremont, center: { lng: 18.4912, lat: -33.9249 } },
+      { profile: 'TIER_2_FEASIBILITY' }
+    );
+    assert.equal(dossierFloodZone.environmentalHazards?.evaluation.verdict, 'HAZARD_INTERSECTS');
+    assert.equal(dossierFloodZone.environmentalHazards?.floodLineExposure.status, 'HAZARD_INTERSECTS');
+    assert.equal(dossierFloodZone.environmentalHazards?.floodLineExposure.primaryHazardType, 'flood_1_100');
+
+    const dossierCoastalZone = await FeasibilityDossierService.generateDossier(
+      { ...mockErfClaremont, center: { lng: 18.475, lat: -34.105 } },
+      { profile: 'TIER_1_FACTUAL' }
+    );
+    assert.equal(dossierCoastalZone.environmentalHazards?.evaluation.verdict, 'HAZARD_INTERSECTS');
+    assert.equal(dossierCoastalZone.environmentalHazards?.floodLineExposure.primaryHazardType, 'coastal_setback_25yr');
+  });
+
+  test('8b. Score Truthfulness Gate: omitted optional scores emit null/UNAVAILABLE and never fabricate 75, 80, 70, or 85', async () => {
     const dossier = await FeasibilityDossierService.generateDossier(mockErfClaremont, {
       profile: 'TIER_2_FEASIBILITY',
     });
 
-    assert.ok(dossier.environmentalHazards, 'Environmental hazards section must be present in Profile B');
-    assert.equal(dossier.environmentalHazards.floodLineExposure.status, 'DATA_NOT_RELEASED');
-    assert.match(dossier.environmentalHazards.floodLineExposure.disclaimer, /Site-specific hydrological/i);
+    assert.ok(dossier.opportunityScoring, 'Opportunity scoring block must be present in Profile B');
+    assert.equal(dossier.opportunityScoring?.score, null);
+    assert.equal(dossier.opportunityScoring?.tier, 'UNAVAILABLE');
+    assert.equal(dossier.opportunityScoring?.zoningCapacityScore, null);
+    assert.equal(dossier.opportunityScoring?.accessibilityScore, null);
+    assert.equal(dossier.opportunityScoring?.climateResilienceScore, null);
+  });
+
+  test('8c. Missing Parcel Extent: absent areaSqm resolves to null and suppresses statutoryEnvelope instead of fabricating 540m2', async () => {
+    const areaLessErf: ErfRecord = { ...mockErfClaremont, areaSqm: undefined };
+    const dossier = await FeasibilityDossierService.generateDossier(areaLessErf, {
+      profile: 'TIER_2_FEASIBILITY',
+    });
+
+    assert.equal(dossier.property.extentM2, null);
+    assert.equal(dossier.statutoryEnvelope, undefined);
   });
 
   test('9. Statutory Safe-Harbor Disclaimers: includes Act 36 of 2002 and CoCT Policy 27781 citations', async () => {

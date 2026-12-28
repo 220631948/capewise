@@ -201,7 +201,7 @@ export async function fulfillAndStoreSealedDossier(
     allotmentArea: suburb,
     address: params.address || `Erf ${erfNumber}, ${suburb}`,
     zoning: params.zoningCode || '',
-    areaSqm: params.extentM2 && params.extentM2 > 0 ? params.extentM2 : 500,
+    ...(params.extentM2 && params.extentM2 > 0 ? { areaSqm: params.extentM2 } : {}),
     lastValuation: params.valuationZar && params.valuationZar > 0 ? params.valuationZar : 0,
     coordinates,
     geometry: {
