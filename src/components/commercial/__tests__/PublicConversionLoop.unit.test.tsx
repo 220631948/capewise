@@ -126,6 +126,10 @@ describe('Public Conversion Loop System', () => {
         );
       });
 
+      const heading = container.querySelector('h2');
+      assert.ok(heading, 'banner must default to an h2 heading to preserve heading-order');
+      assert.strictEqual(heading.textContent, 'Order a sealed dossier');
+
       const primaryBtn = container.querySelector('[data-testid="banner-primary"]') as HTMLButtonElement | null;
       const secondaryLink = container.querySelector('[data-testid="banner-secondary"]') as HTMLAnchorElement | null;
       assert.ok(primaryBtn, 'primary button must render');

@@ -34,6 +34,8 @@
  *
  * CHANGE NOTES:
  *   - 2026-12-28: Created reusable public conversion banner for the public conversion loop.
+ *   - 2026-12-28: Defaulted banner heading to <h2> (with optional headingLevel prop) to prevent
+ *     heading-order violations directly below <h1> on /pilot and /verify.
  *
  * AI AGENT NOTES:
  *   - Use src/index.css semantic tokens only (surface-*, primary-*, state-*, focus-ring).
@@ -63,6 +65,7 @@ export interface PublicConversionBannerProps {
   secondaryAction?: PublicConversionAction;
   footnote?: string;
   ariaLabel?: string;
+  headingLevel?: 'h2' | 'h3';
   testId?: string;
   className?: string;
 }
@@ -111,9 +114,11 @@ export const PublicConversionBanner: React.FC<PublicConversionBannerProps> = ({
   secondaryAction,
   footnote,
   ariaLabel,
+  headingLevel = 'h2',
   testId,
   className,
 }) => {
+  const HeadingTag = headingLevel;
   return (
     <section
       aria-label={ariaLabel || title}
@@ -130,9 +135,9 @@ export const PublicConversionBanner: React.FC<PublicConversionBannerProps> = ({
               {eyebrow}
             </span>
           )}
-          <h3 className="font-display text-lg sm:text-xl font-bold text-surface-50 leading-snug">
+          <HeadingTag className="font-display text-lg sm:text-xl font-bold text-surface-50 leading-snug">
             {title}
-          </h3>
+          </HeadingTag>
           <p className="text-xs sm:text-sm text-surface-200 leading-relaxed">{description}</p>
         </div>
 
