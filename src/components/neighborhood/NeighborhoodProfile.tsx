@@ -196,7 +196,6 @@ export const NeighborhoodProfile: React.FC<NeighborhoodProfileProps> = ({
               origin: centerCoord,
               destinations: topDestinations,
               mode: 'walking',
-              timeoutMs: 2000,
             }),
           });
           if (routeRes.ok) {

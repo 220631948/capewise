@@ -82,18 +82,13 @@
  * ============================================================
  */
 import { MapSourceContract } from '../contracts/MapSourceContract';
-import { COCT_COMMERCIAL_CLEARANCE_APPROVED } from '../config/complianceFlags';
 
 /**
  * Returns true only when CoCT commercial redistribution clearance has been
- * explicitly approved either at compile time or via server environment flag.
+ * explicitly approved via the server environment flag.
  */
 export function isCoctCommercialClearanceApproved(): boolean {
-  if (COCT_COMMERCIAL_CLEARANCE_APPROVED) return true;
-  if (typeof process !== 'undefined' && process.env?.COCT_COMMERCIAL_CLEARANCE_APPROVED === 'true') {
-    return true;
-  }
-  return false;
+  return typeof process !== 'undefined' && process.env?.COCT_COMMERCIAL_CLEARANCE_APPROVED === 'true';
 }
 
 /**

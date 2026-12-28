@@ -25,11 +25,13 @@
  *   - ../../types/accessibilityScorecard
  *
  * DATA FLOW:
- *   Input: JSON { origin: [lng, lat], mode, minutes, timeoutMs? }
+ *   Input: JSON { origin: [lng, lat], mode, minutes }
  *   Output: JSON { status, mode, minutes, contours, provenance, unavailableReason? }
  *
  * CHANGE NOTES:
  *   - 2026-12-28: Created for live routed isochrone proxy and neighborhood route metrics.
+ *   - 2026-12-28: Enforced server-owned timeout budgets (ignoring client-supplied timeoutMs)
+ *     to prevent user-controlled timer duration resource exhaustion.
  *
  * AI AGENT NOTES:
  *   - Never synthesize radial polygons or fallback estimates when routing is unavailable.
@@ -52,6 +54,8 @@ import type { Wgs84Coord } from '../../types/spatial';
 const ALLOWED_MODES = new Set<AccessibilityTravelMode>(['walking', 'driving', 'transit']);
 const ALLOWED_MINUTES = new Set<AccessibilityMinutes>([5, 10, 15]);
 const DEFAULT_MINUTES: readonly AccessibilityMinutes[] = [5, 10, 15];
+const ISOCHRONE_TIMEOUT_MS = 4000;
+const ROUTE_METRICS_TIMEOUT_MS = 2500;
 
 function parseMode(raw: unknown): AccessibilityTravelMode | null {
   if (raw === undefined || raw === null) return 'walking';
@@ -88,7 +92,6 @@ export function createIsochroneRouter(
         origin?: unknown;
         mode?: unknown;
         minutes?: unknown;
-        timeoutMs?: unknown;
       };
 
       validateOrigin(body.origin as Wgs84Coord);
@@ -111,16 +114,11 @@ export function createIsochroneRouter(
         return;
       }
 
-      const timeoutMs =
-        typeof body.timeoutMs === 'number' && Number.isFinite(body.timeoutMs)
-          ? Math.min(Math.max(50, body.timeoutMs), 10000)
-          : 4000;
-
       const result = await adapter.getContours({
         origin: body.origin as Wgs84Coord,
         mode,
         minutes,
-        timeoutMs,
+        timeoutMs: ISOCHRONE_TIMEOUT_MS,
       });
 
       if (result.status !== 'available') {
@@ -162,7 +160,6 @@ export function createIsochroneRouter(
         origin?: unknown;
         destinations?: unknown;
         mode?: unknown;
-        timeoutMs?: unknown;
       };
 
       validateOrigin(body.origin as Wgs84Coord);
@@ -209,18 +206,13 @@ export function createIsochroneRouter(
         return;
       }
 
-      const timeoutMs =
-        typeof body.timeoutMs === 'number' && Number.isFinite(body.timeoutMs)
-          ? Math.min(Math.max(50, body.timeoutMs), 6000)
-          : 2500;
-
       const entries = await Promise.all(
         capped.map(async (dest) => {
           const metric = await adapter.getRouteMetrics(
             body.origin as Wgs84Coord,
             dest.coordinates as Wgs84Coord,
             mode,
-            timeoutMs
+            ROUTE_METRICS_TIMEOUT_MS
           );
           return [dest.id as string, metric] as const;
         })
