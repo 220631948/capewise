@@ -59,6 +59,14 @@ export interface ResolvedPdfBranding {
   primaryColorHex: string;
   primaryRgb: BrandingResolvedColors;
   primaryDarkRgb: BrandingResolvedColors;
+  /** WCAG 2.1 AA (>= 4.5:1) foreground ink resolved for surfaces painted with primaryRgb. */
+  primaryOnColorRgb: BrandingResolvedColors;
+  /** WCAG 2.1 AA (>= 4.5:1) secondary/subtitle ink resolved for surfaces painted with primaryRgb. */
+  primaryOnColorMutedRgb: BrandingResolvedColors;
+  /** WCAG 2.1 AA (>= 4.5:1) foreground ink resolved for surfaces painted with primaryDarkRgb. */
+  primaryDarkOnColorRgb: BrandingResolvedColors;
+  /** WCAG 2.1 AA (>= 4.5:1) secondary/subtitle ink resolved for surfaces painted with primaryDarkRgb. */
+  primaryDarkOnColorMutedRgb: BrandingResolvedColors;
   /** WCAG contrast-safe title ink for banners using primaryRgb. */
   headerTextRgb: BrandingResolvedColors;
   /** WCAG contrast-safe subtitle ink for banners using primaryRgb. */
