@@ -75,6 +75,7 @@ import {
 } from '@/components/ui/Dialog';
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
+import { RadioGroup, RadioGroupItem } from '@/components/ui/RadioGroup';
 import { cn } from '@/lib/utils';
 import {
   derivePersonalWorkspaceName,
@@ -212,23 +213,19 @@ export const WorkspaceOnboardingModal: React.FC = () => {
         </DialogHeader>
 
         <form onSubmit={handleSubmit} className="space-y-5" noValidate>
-          <div
-            role="radiogroup"
+          <RadioGroup
+            variant="card"
+            value={mode}
+            onValueChange={(next) => handleModeChange(next as WorkspaceOnboardingMode)}
+            disabled={isSubmitting}
             aria-label="Workspace setup mode"
-            className="grid grid-cols-1 gap-3 sm:grid-cols-2"
+            className="grid-cols-1 sm:grid-cols-2"
           >
-            <button
-              type="button"
-              role="radio"
-              aria-checked={mode === 'personal'}
+            <RadioGroupItem
+              variant="card"
+              value="personal"
               disabled={isSubmitting}
-              onClick={() => handleModeChange('personal')}
-              className={cn(
-                'flex min-h-[44px] flex-col items-start gap-2 rounded-xl border p-4 text-left transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
-                mode === 'personal'
-                  ? 'border-primary-500 bg-primary-500/10 shadow-sm'
-                  : 'border-surface-200 bg-surface-100/60 hover:border-surface-300'
-              )}
+              className="gap-2 bg-surface-100/60 transition-all"
             >
               <div className="flex w-full items-center justify-between gap-2">
                 <span className="inline-flex h-9 w-9 items-center justify-center rounded-lg bg-primary-500/15 text-primary-600 dark:text-primary-400">
@@ -254,20 +251,13 @@ export const WorkspaceOnboardingModal: React.FC = () => {
                   One-click setup for solo property and zoning analysis.
                 </p>
               </div>
-            </button>
+            </RadioGroupItem>
 
-            <button
-              type="button"
-              role="radio"
-              aria-checked={mode === 'team'}
+            <RadioGroupItem
+              variant="card"
+              value="team"
               disabled={isSubmitting}
-              onClick={() => handleModeChange('team')}
-              className={cn(
-                'flex min-h-[44px] flex-col items-start gap-2 rounded-xl border p-4 text-left transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
-                mode === 'team'
-                  ? 'border-primary-500 bg-primary-500/10 shadow-sm'
-                  : 'border-surface-200 bg-surface-100/60 hover:border-surface-300'
-              )}
+              className="gap-2 bg-surface-100/60 transition-all"
             >
               <div className="flex w-full items-center justify-between gap-2">
                 <span className="inline-flex h-9 w-9 items-center justify-center rounded-lg bg-primary-500/15 text-primary-600 dark:text-primary-400">
@@ -293,8 +283,8 @@ export const WorkspaceOnboardingModal: React.FC = () => {
                   Name your firm to invite colleagues with role-based access.
                 </p>
               </div>
-            </button>
-          </div>
+            </RadioGroupItem>
+          </RadioGroup>
 
           {mode === 'personal' ? (
             <div className="rounded-xl border border-surface-200 bg-surface-100/70 p-4 space-y-1">

@@ -74,6 +74,7 @@ import {
   DialogDescription,
 } from '@/components/ui/Dialog';
 import { Button } from '@/components/ui/Button';
+import { RadioGroup, RadioGroupItem } from '@/components/ui/RadioGroup';
 import { COCT_FY2025_STANDARD_FACTORS } from '@/services/SpatialComputationService';
 import {
   CADASTRE_COLUMN_PREVIEW,
@@ -449,29 +450,28 @@ export const ExportChoiceDialog: React.FC<ExportChoiceDialogProps> = ({
               2 — Pick format to export <span className="font-normal normal-case tracking-normal text-surface-600">(active scope: {activeCount.toLocaleString('en-ZA')} rows → {mode})</span>
             </h3>
             {enabledFormats.has('dxf') && (
-              <div className="flex items-center gap-1" role="radiogroup" aria-label="DXF coordinate reference system">
+              <div className="flex items-center gap-1">
                 <span className="text-[11px] font-semibold text-surface-600 mr-1">DXF CRS:</span>
-                {([
-                  { id: 'lo19', label: 'Lo19 (m)' },
-                  { id: 'local', label: 'Local [0,0]' },
-                  { id: 'wgs84', label: 'WGS84' },
-                ] as const).map((opt) => (
-                  <button
-                    key={opt.id}
-                    type="button"
-                    role="radio"
-                    aria-checked={dxfCrs === opt.id}
-                    onClick={() => setDxfCrs(opt.id)}
-                    className={cn(
-                      'min-h-[44px] rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
-                      dxfCrs === opt.id
-                        ? 'border-primary-600 bg-primary-500/15 text-primary-800 dark:text-primary-300'
-                        : 'border-surface-300 bg-surface-50 text-surface-700 hover:bg-surface-200',
-                    )}
-                  >
-                    {opt.label}
-                  </button>
-                ))}
+                <RadioGroup
+                  value={dxfCrs}
+                  onValueChange={(next) => setDxfCrs(next as DxfCoordinateMode)}
+                  aria-label="DXF coordinate reference system"
+                  className="flex items-center gap-1"
+                >
+                  {([
+                    { id: 'lo19', label: 'Lo19 (m)' },
+                    { id: 'local', label: 'Local [0,0]' },
+                    { id: 'wgs84', label: 'WGS84' },
+                  ] as const).map((opt) => (
+                    <RadioGroupItem
+                      key={opt.id}
+                      value={opt.id}
+                      className="min-h-[44px] rounded-lg px-2.5 py-1 text-[11px] font-semibold hover:bg-surface-200"
+                    >
+                      {opt.label}
+                    </RadioGroupItem>
+                  ))}
+                </RadioGroup>
               </div>
             )}
           </div>

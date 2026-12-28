@@ -49,6 +49,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { useTheme } from '@/contexts/ThemeContext';
 import { Sun, Moon, Monitor } from 'lucide-react';
+import { RadioGroup, RadioGroupItem } from '@/components/ui/RadioGroup';
 import { cn } from '@/lib/utils';
 
 export interface ThemeToggleProps {
@@ -86,60 +87,41 @@ export const ThemeToggle: React.FC<ThemeToggleProps> = ({
 
   if (variant === 'segmented') {
     return (
-      <div 
-        role="radiogroup" 
-        aria-label="Select color theme" 
-        className={cn("flex items-center gap-1 p-1 bg-surface-100 rounded-lg border border-surface-200", className)}
+      <RadioGroup
+        variant="segmented"
+        value={theme}
+        onValueChange={(next) => setTheme(next as 'light' | 'dark' | 'system')}
+        aria-label="Select color theme"
+        className={cn("flex", className)}
       >
-        <button
-          type="button"
-          role="radio"
-          aria-checked={theme === 'light'}
+        <RadioGroupItem
+          variant="segmented"
+          value="light"
           aria-label="Light mode"
           title="Light mode"
-          onClick={() => setTheme('light')}
-          className={cn(
-            "min-h-[36px] min-w-[36px] p-1.5 rounded-md flex items-center justify-center transition-all duration-150 active:scale-95 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
-            theme === 'light'
-              ? "bg-surface-50 text-surface-900 shadow-xs font-semibold"
-              : "text-surface-600 hover:text-surface-900 hover:bg-surface-50/50"
-          )}
+          className="transition-all duration-150 active:scale-95"
         >
-          <Sun className="h-4 w-4" />
-        </button>
-        <button
-          type="button"
-          role="radio"
-          aria-checked={theme === 'dark'}
+          <Sun className="h-4 w-4" aria-hidden="true" />
+        </RadioGroupItem>
+        <RadioGroupItem
+          variant="segmented"
+          value="dark"
           aria-label="Dark mode"
           title="Dark mode"
-          onClick={() => setTheme('dark')}
-          className={cn(
-            "min-h-[36px] min-w-[36px] p-1.5 rounded-md flex items-center justify-center transition-all duration-150 active:scale-95 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
-            theme === 'dark'
-              ? "bg-surface-50 text-state-warning shadow-xs font-semibold"
-              : "text-surface-600 hover:text-surface-900 hover:bg-surface-50/50"
-          )}
+          className="transition-all duration-150 active:scale-95 data-[state=checked]:text-state-warning"
         >
-          <Moon className="h-4 w-4" />
-        </button>
-        <button
-          type="button"
-          role="radio"
-          aria-checked={theme === 'system'}
+          <Moon className="h-4 w-4" aria-hidden="true" />
+        </RadioGroupItem>
+        <RadioGroupItem
+          variant="segmented"
+          value="system"
           aria-label="System default theme"
           title="System default theme"
-          onClick={() => setTheme('system')}
-          className={cn(
-            "min-h-[36px] min-w-[36px] p-1.5 rounded-md flex items-center justify-center transition-all duration-150 active:scale-95 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
-            theme === 'system'
-              ? "bg-surface-50 text-primary-500 shadow-xs font-semibold"
-              : "text-surface-600 hover:text-surface-900 hover:bg-surface-50/50"
-          )}
+          className="transition-all duration-150 active:scale-95 data-[state=checked]:text-primary-500"
         >
-          <Monitor className="h-4 w-4" />
-        </button>
-      </div>
+          <Monitor className="h-4 w-4" aria-hidden="true" />
+        </RadioGroupItem>
+      </RadioGroup>
     );
   }
 
@@ -156,9 +138,9 @@ export const ThemeToggle: React.FC<ThemeToggleProps> = ({
       )}
     >
       {isDarkEffective ? (
-        <Sun className="h-4 w-4 text-state-warning group-hover:text-state-warning transition-transform group-hover:rotate-45 group-active:scale-110 duration-200" />
+        <Sun className="h-4 w-4 text-state-warning group-hover:text-state-warning transition-transform group-hover:rotate-45 group-active:scale-110 duration-200" aria-hidden="true" />
       ) : (
-        <Moon className="h-4 w-4 text-surface-600 group-hover:text-surface-900 transition-transform group-hover:-rotate-12 group-active:scale-110 duration-200" />
+        <Moon className="h-4 w-4 text-surface-600 group-hover:text-surface-900 transition-transform group-hover:-rotate-12 group-active:scale-110 duration-200" aria-hidden="true" />
       )}
       <span className="sr-only">
         {isDarkEffective ? "Switch to light theme" : "Switch to dark theme"}

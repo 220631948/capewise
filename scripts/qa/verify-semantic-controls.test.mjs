@@ -30,6 +30,7 @@ import tsParser from '@typescript-eslint/parser';
 
 const require = createRequire(import.meta.url);
 const rule = require('../../eslint-rules/no-clickable-non-semantic.cjs');
+const noCustomRadiogroupRule = require('../../eslint-rules/no-custom-radiogroup.cjs');
 
 function lintTsx(code) {
   const linter = new Linter({ configType: 'flat' });
@@ -54,6 +55,31 @@ function lintTsx(code) {
       },
     },
   ], 'TestComponent.tsx');
+}
+
+function lintRadiogroupTsx(code, filename = 'src/components/SampleWidget.tsx') {
+  const linter = new Linter({ configType: 'flat' });
+  return linter.verify(code, [
+    {
+      files: ['**/*.tsx'],
+      languageOptions: {
+        parser: tsParser,
+        parserOptions: {
+          ecmaFeatures: { jsx: true },
+        },
+      },
+      plugins: {
+        'custom-rules': {
+          rules: {
+            'no-custom-radiogroup': noCustomRadiogroupRule,
+          },
+        },
+      },
+      rules: {
+        'custom-rules/no-custom-radiogroup': 'error',
+      },
+    },
+  ], filename);
 }
 
 test('no-clickable-non-semantic flags actionable non-semantic elements', () => {
@@ -106,4 +132,49 @@ test('Table.tsx exports SortableTableHead with aria-sort and native button', () 
   assert.match(content, /export\s*\{[^}]*\bSortableTableHead\b[^}]*\}/);
   assert.match(content, /aria-sort=/);
   assert.match(content, /<button\b[\s\S]*?type="button"/);
+});
+
+test('no-custom-radiogroup flags raw role="radiogroup" and role="radio" outside RadioGroup.tsx', () => {
+  const invalidCases = [
+    'const A = () => <div role="radiogroup"><button type="button" role="radio">One</button></div>;',
+    'const B = () => <div role="radiogroup"><button type="button">One</button></div>;',
+    'const C = () => <button type="button" role="radio" aria-checked={true}>One</button>;',
+  ];
+
+  for (const code of invalidCases) {
+    const messages = lintRadiogroupTsx(code);
+    assert.ok(
+      messages.length >= 1,
+      `Expected >= 1 lint error for: ${code}, got ${JSON.stringify(messages)}`
+    );
+    assert.ok(
+      messages.every((m) => m.ruleId === 'custom-rules/no-custom-radiogroup'),
+      `Unexpected ruleId in ${JSON.stringify(messages)}`
+    );
+  }
+});
+
+test('no-custom-radiogroup allows native <input type="radio"> groups, RadioGroup primitive, and RadioGroup.tsx', () => {
+  const validCases = [
+    'const A = () => <div role="radiogroup" aria-label="Scope"><label><input type="radio" name="s" value="a" />A</label></div>;',
+    `function ScopeRadio() { return <label><input type="radio" name="s" /></label>; }
+     const B = () => <div role="radiogroup" aria-label="Scope"><ScopeRadio /></div>;`,
+    'const C = () => <RadioGroup value="a"><RadioGroupItem value="a">A</RadioGroupItem></RadioGroup>;',
+  ];
+
+  for (const code of validCases) {
+    const messages = lintRadiogroupTsx(code);
+    assert.equal(
+      messages.length,
+      0,
+      `Expected 0 lint errors for: ${code}, got ${JSON.stringify(messages)}`
+    );
+  }
+
+  // Exempt inside src/components/ui/RadioGroup.tsx
+  const exemptMessages = lintRadiogroupTsx(
+    'const P = () => <div role="radiogroup"><button type="button" role="radio">A</button></div>;',
+    'src/components/ui/RadioGroup.tsx'
+  );
+  assert.equal(exemptMessages.length, 0);
 });

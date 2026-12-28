@@ -77,6 +77,7 @@ import {
   type RatesSnapshotRecord,
 } from '@/services/proformaExportService';
 import { useToast } from '@/components/ui/useToast';
+import { RadioGroup, RadioGroupItem } from '@/components/ui/RadioGroup';
 import { formatZar } from '@/utils/formatters';
 import {
   VALID_RATES_METER_SIZES_MM,
@@ -1191,30 +1192,28 @@ export const RatesCalculatorPanel: React.FC<RatesCalculatorPanelProps> = ({
           <span className={`block text-xs font-semibold uppercase tracking-wider ${subtleTextClass}`}>
             Rating Category (FY2026/27 Post-SAPOA Uniform Factors)
           </span>
-          <div className="grid gap-2 sm:grid-cols-3" role="radiogroup" aria-label="Property Rating Category">
-            {CATEGORY_OPTIONS.map((opt) => {
-              const selected = category === opt.id;
-              return (
-                <button
-                  key={opt.id}
-                  type="button"
-                  role="radio"
-                  aria-checked={selected}
-                  onClick={() => setCategory(opt.id)}
-                  className={`flex min-h-[44px] flex-col items-start justify-center rounded-lg border px-3 py-2 text-left transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] ${
-                    selected
-                      ? 'border-primary-500 bg-primary-500/15 text-primary-500'
-                      : isEditorial
-                      ? 'border-surface-700 bg-surface-800/70 text-surface-200 hover:border-surface-600'
-                      : 'border-surface-300 bg-surface-50 text-surface-800 hover:border-surface-400'
-                  }`}
-                >
-                  <span className="text-xs font-semibold">{opt.label}</span>
-                  <span className="text-[11px] font-mono opacity-85">{opt.factorLabel}</span>
-                </button>
-              );
-            })}
-          </div>
+          <RadioGroup
+            value={category}
+            onValueChange={(next) => setCategory(next as CoctRatesCategory)}
+            aria-label="Property Rating Category"
+            className="grid gap-2 sm:grid-cols-3"
+          >
+            {CATEGORY_OPTIONS.map((opt) => (
+              <RadioGroupItem
+                key={opt.id}
+                value={opt.id}
+                variant="card"
+                className={`flex min-h-[44px] flex-col items-start justify-center rounded-lg border px-3 py-2 text-left transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] data-[state=checked]:border-primary-500 data-[state=checked]:bg-primary-500/15 data-[state=checked]:text-primary-500 data-[state=checked]:shadow-none ${
+                  isEditorial
+                    ? 'border-surface-700 bg-surface-800/70 text-surface-200 hover:border-surface-600'
+                    : 'border-surface-300 bg-surface-50 text-surface-800 hover:border-surface-400'
+                }`}
+              >
+                <span className="text-xs font-semibold">{opt.label}</span>
+                <span className="text-[11px] font-mono opacity-85">{opt.factorLabel}</span>
+              </RadioGroupItem>
+            ))}
+          </RadioGroup>
         </div>
       </div>
 

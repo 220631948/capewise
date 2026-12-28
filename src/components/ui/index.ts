@@ -37,6 +37,7 @@
  *   - 2026-12-24: Deleted zero-caller primitives (MapFlythrough, ObservedChartContainer,
  *     ScrollScene, progress) from disk and removed their notes from this barrel.
  *   - 2026-12-27: Added StatusBadge and InlineLink accessibility primitives.
+ *   - 2026-12-28: Added Radix-backed RadioGroup and RadioGroupItem primitives.
  *
  * AI AGENT NOTES:
  *   - Add standard UI components here; heavy 3D modules and source-connected widgets (DataStatusBanner, ConnectionDashboard) must be imported directly
@@ -92,6 +93,14 @@ export { Label } from './Label';
 export { Separator } from './Separator';
 export { Switch } from './Switch';
 export { Checkbox } from './Checkbox';
+export {
+  RadioGroup,
+  RadioGroupItem,
+  radioGroupVariants,
+  radioGroupItemVariants,
+  type RadioGroupProps,
+  type RadioGroupItemProps,
+} from './RadioGroup';
 export { Tooltip, TooltipTrigger, TooltipContent, TooltipProvider } from './Tooltip';
 export { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem, DropdownMenuCheckboxItem, DropdownMenuRadioItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuShortcut, DropdownMenuGroup, DropdownMenuPortal, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuRadioGroup } from './DropdownMenu';
 export { Spinner } from './Spinner';

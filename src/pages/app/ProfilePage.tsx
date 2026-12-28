@@ -58,6 +58,7 @@ import { Link } from 'react-router';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import { Checkbox } from '@/components/ui/Checkbox';
+import { RadioGroup, RadioGroupItem } from '@/components/ui/RadioGroup';
 import { Input } from '@/components/ui/Input';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { InlineAlert } from '@/components/ui/InlineAlert';
@@ -721,53 +722,40 @@ export const ProfilePage = ({ layerPreferencesOverride }: ProfilePageProps = {})
            <CardDescription className="text-surface-600">Customize the interface theme.</CardDescription>
         </CardHeader>
         <CardContent>
-           <div className="flex flex-col sm:flex-row gap-4" role="radiogroup" aria-label="Select appearance theme">
-              <button 
-                type="button"
-                role="radio"
-                aria-checked={theme === 'light'}
+           <RadioGroup
+              value={theme}
+              onValueChange={(next) => setTheme(next as 'light' | 'dark' | 'system')}
+              aria-label="Select appearance theme"
+              className="flex flex-col sm:flex-row gap-4"
+            >
+              <RadioGroupItem
+                variant="card"
+                value="light"
                 aria-label="Light mode"
-                onClick={() => setTheme('light')}
-                className={`flex-1 flex flex-col items-center justify-center p-6 border rounded-xl transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring ${
-                  theme === 'light' 
-                    ? 'border-primary-500 bg-primary-50/70 text-primary-900 ring-2 ring-primary-500/20 font-bold' 
-                    : 'border-surface-200 bg-surface-50 text-surface-600 hover:text-surface-900 hover:bg-surface-100'
-                }`}
+                className="flex-1 flex flex-col items-center justify-center p-6 border rounded-xl transition-all border-surface-200 bg-surface-50 text-surface-600 hover:text-surface-900 hover:bg-surface-100 data-[state=checked]:border-primary-500 data-[state=checked]:bg-primary-50/70 data-[state=checked]:text-primary-900 data-[state=checked]:ring-2 data-[state=checked]:ring-primary-500/20 data-[state=checked]:font-bold data-[state=checked]:shadow-none"
               >
-                <Sun className="h-6 w-6 mb-2 text-state-warning" />
+                <Sun className="h-6 w-6 mb-2 text-state-warning" aria-hidden="true" />
                 <span className="text-sm font-medium">Light</span>
-              </button>
-              <button 
-                type="button"
-                role="radio"
-                aria-checked={theme === 'dark'}
+              </RadioGroupItem>
+              <RadioGroupItem
+                variant="card"
+                value="dark"
                 aria-label="Dark mode"
-                onClick={() => setTheme('dark')}
-                className={`flex-1 flex flex-col items-center justify-center p-6 border rounded-xl transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring ${
-                  theme === 'dark' 
-                    ? 'border-primary-500 bg-primary-500/15 text-primary-400 ring-2 ring-primary-500/30 font-bold' 
-                    : 'border-surface-200 bg-surface-50 text-surface-600 hover:text-surface-900 hover:bg-surface-100'
-                }`}
+                className="flex-1 flex flex-col items-center justify-center p-6 border rounded-xl transition-all border-surface-200 bg-surface-50 text-surface-600 hover:text-surface-900 hover:bg-surface-100 data-[state=checked]:border-primary-500 data-[state=checked]:bg-primary-500/15 data-[state=checked]:text-primary-400 data-[state=checked]:ring-2 data-[state=checked]:ring-primary-500/30 data-[state=checked]:font-bold data-[state=checked]:shadow-none"
               >
-                <Moon className="h-6 w-6 mb-2 text-primary-400" />
+                <Moon className="h-6 w-6 mb-2 text-primary-400" aria-hidden="true" />
                 <span className="text-sm font-medium">Dark</span>
-              </button>
-              <button 
-                type="button"
-                role="radio"
-                aria-checked={theme === 'system'}
+              </RadioGroupItem>
+              <RadioGroupItem
+                variant="card"
+                value="system"
                 aria-label="System default theme"
-                onClick={() => setTheme('system')}
-                className={`flex-1 flex flex-col items-center justify-center p-6 border rounded-xl transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring ${
-                  theme === 'system' 
-                    ? 'border-state-success bg-state-success/15 text-state-success ring-2 ring-state-success/20 font-bold' 
-                    : 'border-surface-200 bg-surface-50 text-surface-600 hover:text-surface-900 hover:bg-surface-100'
-                }`}
+                className="flex-1 flex flex-col items-center justify-center p-6 border rounded-xl transition-all border-surface-200 bg-surface-50 text-surface-600 hover:text-surface-900 hover:bg-surface-100 data-[state=checked]:border-state-success data-[state=checked]:bg-state-success/15 data-[state=checked]:text-state-success data-[state=checked]:ring-2 data-[state=checked]:ring-state-success/20 data-[state=checked]:font-bold data-[state=checked]:shadow-none"
               >
-                <Monitor className="h-6 w-6 mb-2 text-state-success" />
+                <Monitor className="h-6 w-6 mb-2 text-state-success" aria-hidden="true" />
                 <span className="text-sm font-medium">System</span>
-              </button>
-           </div>
+              </RadioGroupItem>
+           </RadioGroup>
         </CardContent>
       </Card>
 
