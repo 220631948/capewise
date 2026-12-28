@@ -5834,12 +5834,7 @@ async function startServer() {
 
       const ref = await db.collection('support_tickets').add(ticket);
       // PII discipline: log the ticket ID and category only, never email addresses or message bodies.
-      console.log(
-        '[SUPPORT] ticket recorded id=%s category=%s source=%s',
-        sanitizeLogValue(ref.id),
-        sanitizeLogValue(category),
-        sanitizeLogValue(source)
-      );
+      console.log('[SUPPORT] ticket recorded id=%s category=%s source=%s', sanitizeLogValue(ref.id), sanitizeLogValue(category), sanitizeLogValue(source));
 
       res.status(201).json({
         success: true,
