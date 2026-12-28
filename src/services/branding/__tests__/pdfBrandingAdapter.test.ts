@@ -17,7 +17,11 @@ import { PDFDocument, PDFRawStream } from 'pdf-lib';
 import {
   CANONICAL_CAPEWISE_BRANDING,
   buildBrandedFilename,
+  computeContrastRatio,
+  computeRelativeLuminance,
+  hexToRgbRatio,
   resolveAccentColorHex,
+  resolveContrastTextPalette,
   resolvePdfBranding,
   tryFetchLogoPngBytes,
 } from '../pdfBrandingAdapter.ts';
@@ -451,5 +455,90 @@ describe('Shared PDF Branding Adapter', () => {
       run2.sealRecord.pdfBinarySha256,
       'Sealed branded solar dossier must remain deterministic'
     );
+  });
+
+  it('computes WCAG 2.1 luminance and selects >= 4.5:1 contrast header inks for light, dark, and mid-tone hex colors', () => {
+    // Boundary luminances
+    assert.equal(computeRelativeLuminance({ r: 0, g: 0, b: 0 }), 0);
+    assert.ok(Math.abs(computeRelativeLuminance({ r: 1, g: 1, b: 1 }) - 1) < 1e-6);
+    assert.ok(
+      Math.abs(computeContrastRatio({ r: 1, g: 1, b: 1 }, { r: 0, g: 0, b: 0 }) - 21) < 1e-6
+    );
+
+    // Light yellow #facc15 -> dark slate ink with >= 4.5:1 contrast
+    const yellowBrand = resolvePdfBranding({
+      agencyName: 'Sunshine Coast Valuers',
+      primaryColorHex: '#facc15',
+      whiteLabeling: true,
+    });
+    assert.ok(
+      yellowBrand.headerTextRgb.r < 0.2 &&
+        yellowBrand.headerTextRgb.g < 0.2 &&
+        yellowBrand.headerTextRgb.b < 0.2,
+      'Light #facc15 banner must select dark slate header text'
+    );
+    assert.ok(
+      computeContrastRatio(yellowBrand.headerTextRgb, yellowBrand.primaryRgb) >= 4.5,
+      'Light #facc15 header text must achieve >= 4.5:1 WCAG AA contrast'
+    );
+    assert.ok(
+      computeContrastRatio(yellowBrand.darkHeaderTextRgb, yellowBrand.primaryDarkRgb) >= 4.5,
+      'Light #facc15 Page 2 dark banner must achieve >= 4.5:1 WCAG AA contrast'
+    );
+
+    // Dark navy #1e3a8a -> white ink with >= 4.5:1 contrast
+    const navyBrand = resolvePdfBranding({
+      agencyName: 'Atlantic Navy Valuers',
+      primaryColorHex: '#1e3a8a',
+      whiteLabeling: true,
+    });
+    assert.deepEqual(navyBrand.headerTextRgb, { r: 1, g: 1, b: 1 });
+    assert.deepEqual(navyBrand.darkHeaderTextRgb, { r: 1, g: 1, b: 1 });
+    assert.ok(computeContrastRatio(navyBrand.headerTextRgb, navyBrand.primaryRgb) >= 4.5);
+
+    // Sweep representative hex palette (including light, dark, saturated, and mid-tone colors)
+    const testColors = [
+      '#000000',
+      '#0f172a',
+      '#1e3a8a',
+      '#0284c7',
+      '#0d9488',
+      '#059669',
+      '#334155',
+      '#7f1d1d',
+      '#dc2626',
+      '#f97316',
+      '#facc15',
+      '#fde047',
+      '#22c55e',
+      '#38bdf8',
+      '#a855f7',
+      '#ec4899',
+      '#767676',
+      '#808080',
+      '#94a3b8',
+      '#e2e8f0',
+      '#ffffff',
+    ];
+    for (const hex of testColors) {
+      const resolved = resolvePdfBranding({
+        agencyName: 'Test Agency',
+        primaryColorHex: hex,
+        whiteLabeling: true,
+      });
+      const primaryRatio = computeContrastRatio(resolved.headerTextRgb, resolved.primaryRgb);
+      const darkRatio = computeContrastRatio(resolved.darkHeaderTextRgb, resolved.primaryDarkRgb);
+      assert.ok(
+        primaryRatio >= 4.5,
+        `Expected >= 4.5:1 contrast on primary ${hex}, got ${primaryRatio.toFixed(2)}:1`
+      );
+      assert.ok(
+        darkRatio >= 4.5,
+        `Expected >= 4.5:1 contrast on primaryDark of ${hex}, got ${darkRatio.toFixed(2)}:1`
+      );
+      // Direct helper parity
+      const direct = resolveContrastTextPalette(hexToRgbRatio(hex));
+      assert.deepEqual(direct.textRgb, resolved.headerTextRgb);
+    }
   });
 });
