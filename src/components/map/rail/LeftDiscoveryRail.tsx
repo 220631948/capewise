@@ -181,7 +181,7 @@ export const LeftDiscoveryRail: React.FC<LeftDiscoveryRailProps> = ({
   };
 
   return (
-    <div className={cn('flex h-full w-full overflow-hidden bg-elevated select-none', className)}>
+    <div className={cn('flex h-full w-full overflow-hidden bg-elevated', className)}>
       {/* 48px Ultra-Slim Discovery Rail */}
       <div className="w-12 h-full flex flex-col items-center justify-between py-2.5 bg-elevated/90 backdrop-blur-md border-r border-border-default/70 shrink-0 z-[var(--z-rail,30)] text-fg-primary">
         {/* Top: Logo & Tool Switchers */}

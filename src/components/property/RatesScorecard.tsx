@@ -264,7 +264,7 @@ export const RatesScorecard: React.FC<RatesScorecardProps> = ({
 
       {/* Aggregate Valuation Band Summary Panel */}
       <div className="bg-inverse border border-surface-800 rounded-xl p-4 flex flex-col lg:flex-row items-start lg:items-center justify-between gap-4">
-        <div className="space-y-1.5 flex-1 select-none">
+        <div className="space-y-1.5 flex-1">
           <div className="flex items-center gap-2 flex-wrap">
             <span className="text-xs font-bold text-fg-inverse flex items-center gap-1.5">
               <Receipt className="w-4 h-4 text-primary-400" />
@@ -322,7 +322,7 @@ export const RatesScorecard: React.FC<RatesScorecardProps> = ({
       </div>
 
       {/* POPIA Privacy Notification Shield */}
-      <div className="p-3 bg-inverse/45 border border-surface-900 rounded-lg flex items-start gap-2 text-[10px] text-fg-inverse/80 leading-normal select-none">
+      <div className="p-3 bg-inverse/45 border border-surface-900 rounded-lg flex items-start gap-2 text-[10px] text-fg-inverse/80 leading-normal">
         <ShieldAlert className="w-4 h-4 text-fg-secondary shrink-0 mt-0.5" />
         <p className="text-justify leading-relaxed">
           <strong>POPIA Safeguard & Disclaimer:</strong> Personal ownership ledger indicators are fully scrubbed under Section 18 of the South African Protection of Personal Information Act. Estimates are strictly advisory and reflect standardized CoCT spatial planning tariffs. Actual charges depend on functional consumption and sub-metering configurations.
