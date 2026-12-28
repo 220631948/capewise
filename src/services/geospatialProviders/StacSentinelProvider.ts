@@ -73,6 +73,7 @@ import {
   filterDiscoveredLayers,
   findDiscoveredLayerMetadata
 } from './providerLayerHelpers';
+import { resolveDatasetProvenance } from '@/config/licenceRegistry';
 
 export type CanopyHealthRating = 'EXCELLENT' | 'GOOD' | 'MODERATE' | 'SPARSE' | 'DEGRADED';
 export type UrbanHeatResilienceTier = 'HIGH' | 'MODERATE' | 'LOW' | 'VULNERABLE';
@@ -333,7 +334,7 @@ export class StacSentinelProvider implements GeospatialDataProvider {
           source: 'stac_sentinel',
           provenance: 'live_external_layer',
           attribution: 'ESA Copernicus Sentinel-2 (Open Access) / Element84 Earth Search',
-          license: 'Creative Commons Attribution 4.0 International (CC BY 4.0)',
+          ...resolveDatasetProvenance('DATA-030', { sourceRevision: 'sentinel-2-l2a' }),
           crs: 'EPSG:4326',
           geometryKind: 'raster',
           renderType: 'raster_tiles',
@@ -365,7 +366,7 @@ export class StacSentinelProvider implements GeospatialDataProvider {
           source: 'stac_sentinel',
           provenance: 'live_external_layer',
           attribution: 'ESA Copernicus Sentinel-2 / Element84',
-          license: 'CC BY 4.0',
+          ...resolveDatasetProvenance('DATA-030', { sourceRevision: 'sentinel-2-l2a' }),
           crs: 'EPSG:4326',
           geometryKind: 'raster',
           renderType: 'raster_tiles',
@@ -395,7 +396,7 @@ export class StacSentinelProvider implements GeospatialDataProvider {
           source: 'stac_sentinel',
           provenance: 'live_external_layer',
           attribution: 'ESA Copernicus Sentinel-2 / Element84',
-          license: 'CC BY 4.0',
+          ...resolveDatasetProvenance('DATA-030', { sourceRevision: 'sentinel-2-l2a' }),
           crs: 'EPSG:4326',
           geometryKind: 'raster',
           renderType: 'raster_tiles',

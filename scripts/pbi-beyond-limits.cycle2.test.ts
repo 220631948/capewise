@@ -409,4 +409,79 @@ describe('Beyond Limits Cycle 2 — Licence-Gate <-> mapLayerRegistry Parity', (
       rmSync(tmpDir, { recursive: true, force: true });
     }
   });
+
+  it('fails closed on missing licenceDatasetId or misleading open-data label in openDataCatalogService fixture', () => {
+    const tmpDir = mkdtempSync(join(tmpdir(), 'cw-licence-catalog-'));
+    try {
+      const fakeCatalog = join(tmpDir, 'fakeOpenDataCatalog.ts');
+      writeFileSync(
+        fakeCatalog,
+        `export const CURATED_OPEN_DATASETS = [\n  {\n    id: 'wcg-provincial-cadastre',\n    licenceDatasetId: 'DATA-028',\n    license: 'Western Cape Open Data License',\n  },\n  {\n    id: 'unlinked-dataset',\n    license: 'Open Data',\n  },\n];\n`,
+        'utf8'
+      );
+      const res = spawnSync(
+        'node',
+        ['scripts/quality/licence-gate.mjs', '--open-data-catalog', fakeCatalog],
+        { cwd: process.cwd(), encoding: 'utf8' }
+      );
+      assert.equal(res.status, 1, 'Expected licence-gate to fail on misleading open-data label and unlinked catalog item');
+      assert.match(res.stderr, /misleading open-data/i);
+      assert.match(res.stderr, /omits licenceDatasetId/);
+    } finally {
+      rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it('fails closed on missing licenceDatasetId or mismatched licence class in dataset-registry fixture', () => {
+    const tmpDir = mkdtempSync(join(tmpdir(), 'cw-licence-dsreg-'));
+    try {
+      const fakeRegistry = join(tmpDir, 'fakeDatasetRegistry.ts');
+      writeFileSync(
+        fakeRegistry,
+        `export const datasets = {\n  coct_service_requests: {\n    id: 'coct_service_requests',\n    licence: 'open',\n    licenceDatasetId: 'DATA-033',\n  },\n  rogue_dataset: {\n    id: 'rogue_dataset',\n    licence: 'open',\n  },\n};\n`,
+        'utf8'
+      );
+      const res = spawnSync(
+        'node',
+        ['scripts/quality/licence-gate.mjs', '--dataset-registry', fakeRegistry],
+        { cwd: process.cwd(), encoding: 'utf8' }
+      );
+      assert.equal(res.status, 1, 'Expected licence-gate to fail on mismatched licence and missing licenceDatasetId');
+      assert.match(res.stderr, /mismatches DATA-033 canonical licence/);
+      assert.match(res.stderr, /omits licenceDatasetId/);
+    } finally {
+      rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it('fails closed on wardDemographics or geospatial provider fixtures lacking canonical licenceDatasetId or using misleading open-data labels', () => {
+    const tmpDir = mkdtempSync(join(tmpdir(), 'cw-licence-providers-'));
+    try {
+      const fakeWards = join(tmpDir, 'fakeWardDemographics.ts');
+      writeFileSync(fakeWards, `export const CCT_METRO_BENCHMARK = { wardId: 'METRO' };\n`, 'utf8');
+      const wardRes = spawnSync(
+        'node',
+        ['scripts/quality/licence-gate.mjs', '--ward-demographics', fakeWards],
+        { cwd: process.cwd(), encoding: 'utf8' }
+      );
+      assert.equal(wardRes.status, 1, 'Expected licence-gate to fail on wardDemographics without licenceDatasetId');
+      assert.match(wardRes.stderr, /omits canonical licenceDatasetId/);
+
+      const fakeProvider = join(tmpDir, 'WesternCapeProvider.ts');
+      writeFileSync(
+        fakeProvider,
+        `export class WesternCapeProvider {\n  meta = { licenceDatasetId: 'DATA-028', license: 'Western Cape Open Data Policy' };\n}\n`,
+        'utf8'
+      );
+      const provRes = spawnSync(
+        'node',
+        ['scripts/quality/licence-gate.mjs', '--providers-dir', tmpDir],
+        { cwd: process.cwd(), encoding: 'utf8' }
+      );
+      assert.equal(provRes.status, 1, 'Expected licence-gate to fail on misleading Western Cape Open Data Policy string');
+      assert.match(provRes.stderr, /Western Cape Open Data/);
+    } finally {
+      rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
 });

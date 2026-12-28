@@ -130,6 +130,7 @@ npm run security:scan
 npm run security:gate
 npm run security:env-names
 npm run compliance:check
+npm run licence:gate
 npm run docs:links
 npm run citations:gate
 npm run docs:specs

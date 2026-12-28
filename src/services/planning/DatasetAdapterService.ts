@@ -59,6 +59,14 @@
 import { datasets, DatasetMetadata } from '@/types/dataset-registry';
 import { Wgs84Coord, GeoJSONGeometry } from '@/types/spatial';
 import { Evidence, EvidenceOrigin, EvidenceResultType, createEvidence } from '@/types/evidence-model';
+import {
+  assertDatasetLicenceAllowed,
+  type LicenceUsageContext,
+} from '@/config/licenceRegistry';
+
+export interface QueryFeaturesOptions {
+  usageContext?: LicenceUsageContext;
+}
 
 export interface BoundingBox {
   minLng: number;
@@ -77,6 +85,7 @@ export interface NormalizedPlanningFeature {
   provenance: {
     source: string;
     licence: string;
+    licenceDatasetId: string;
     custodian: string;
   };
   distanceMeters?: number;
@@ -238,9 +247,17 @@ export class DatasetAdapterService {
   public static async queryFeatures(
     datasetId: string,
     bbox?: BoundingBox,
-    limit = 50
+    limit = 50,
+    options: QueryFeaturesOptions = {}
   ): Promise<NormalizedPlanningFeature[]> {
     const meta = this.getMetadata(datasetId);
+    const usageContext: LicenceUsageContext = options.usageContext ?? 'preview';
+    assertDatasetLicenceAllowed({
+      licenceDatasetId: meta.licenceDatasetId,
+      datasetId: meta.id,
+      datasetLicence: meta.licence,
+      usageContext,
+    });
     if (bbox !== undefined) this.validateBoundingBox(bbox);
     const safeLimit = Math.min(Math.max(Math.floor(limit) || 50, 1), 200);
 
@@ -252,7 +269,12 @@ export class DatasetAdapterService {
         .map((f) => ({
           ...f,
           datasetVersion: meta.version,
-          provenance: { source: meta.source, licence: meta.licence, custodian: 'City of Cape Town' },
+          provenance: {
+            source: meta.source,
+            licence: meta.licenceLabel,
+            licenceDatasetId: meta.licenceDatasetId,
+            custodian: 'City of Cape Town',
+          },
         }));
 
     // Provide robust CoCT fixtures for registered datasets

@@ -55,6 +55,7 @@ import type {
 import { dataGovernor } from '@/services/DataGovernor';
 import { haversineKilometers } from '@/utils/haversine';
 import { findDiscoveredLayerMetadata } from './providerLayerHelpers';
+import { resolveDatasetProvenance } from '@/config/licenceRegistry';
 
 export interface SeismicEventRecord {
   id: string;
@@ -123,7 +124,7 @@ export class UsgsSeismicProvider implements GeospatialDataProvider {
       source: 'usgs_seismic',
       provenance: 'live_external_layer',
       attribution: this.defaultAttribution,
-      license: 'US Gov Public Domain',
+      ...resolveDatasetProvenance('DATA-038', { sourceRevision: 'usgs-earthquake-v1' }),
       crs: 'EPSG:4326',
       geometryKind: 'point',
       renderType: 'vector_geojson',

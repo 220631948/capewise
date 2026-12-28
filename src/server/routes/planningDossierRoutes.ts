@@ -80,6 +80,55 @@ import {
 } from '../../utils/coordinateGuards.ts';
 import type { ErfRecord } from '../../types/spatial.ts';
 import type { VerificationLedgerWritable } from './dossierVerificationLedger.ts';
+import {
+  assertDatasetLicenceAllowed,
+  DatasetLicenceError,
+} from '../../config/licenceRegistry.ts';
+import { datasets as registeredDatasets } from '../../types/dataset-registry.ts';
+import { getOpenDatasetById } from '../../services/openDataCatalogService.ts';
+
+function validateCommercialExportDatasets(raw: Record<string, unknown>): void {
+  const licenceDatasetIds = Array.isArray(raw.licenceDatasetIds)
+    ? raw.licenceDatasetIds.filter((v): v is string => typeof v === 'string' && v.trim().length > 0)
+    : [];
+  for (const licenceDatasetId of licenceDatasetIds) {
+    assertDatasetLicenceAllowed({
+      licenceDatasetId: licenceDatasetId.trim(),
+      usageContext: 'commercial_export',
+    });
+  }
+
+  const datasetIds = Array.isArray(raw.datasetIds)
+    ? raw.datasetIds.filter((v): v is string => typeof v === 'string' && v.trim().length > 0)
+    : [];
+  for (const rawDatasetId of datasetIds) {
+    const datasetId = rawDatasetId.trim();
+    const regMeta = registeredDatasets[datasetId];
+    if (regMeta) {
+      assertDatasetLicenceAllowed({
+        licenceDatasetId: regMeta.licenceDatasetId,
+        datasetId: regMeta.id,
+        datasetLicence: regMeta.licence,
+        usageContext: 'commercial_export',
+      });
+      continue;
+    }
+    const openMeta = getOpenDatasetById(datasetId);
+    if (openMeta) {
+      assertDatasetLicenceAllowed({
+        licenceDatasetId: openMeta.licenceDatasetId,
+        datasetId: openMeta.id,
+        usageContext: 'commercial_export',
+      });
+      continue;
+    }
+    assertDatasetLicenceAllowed({
+      licenceDatasetId: /^DATA-\d+$/i.test(datasetId) ? datasetId.toUpperCase() : undefined,
+      datasetId,
+      usageContext: 'commercial_export',
+    });
+  }
+}
 
 export interface PlanningDossierDependencies {
   getDb: () => any;
@@ -96,6 +145,18 @@ export function createPlanningDossierHandler(deps: PlanningDossierDependencies):
     try {
       const { tenantId } = await resolvePlanningTenant(req);
       const raw = req.body || {};
+      try {
+        validateCommercialExportDatasets(raw);
+      } catch (licenceErr: unknown) {
+        if (licenceErr instanceof DatasetLicenceError) {
+          return res.status(licenceErr.httpStatus).json({
+            success: false,
+            error: licenceErr.message,
+            code: licenceErr.code,
+          });
+        }
+        throw licenceErr;
+      }
       const erfNumber = String(raw.erfNumber || raw.parcelId || '1042').replace(/^erf\s*/i, '').trim();
       const suburb = sanitizeAgentText(raw.suburb || 'Cape Town Metro', 80);
       const zoningCode = String(raw.zoningCode || 'GB1').toUpperCase();
@@ -404,6 +465,19 @@ export function createPermitwiseDossierCompileHandler(
           error: 'A JSON request body with parcel feature data is required.',
           code: 'INVALID_REQUEST_BODY',
         });
+      }
+
+      try {
+        validateCommercialExportDatasets(raw as Record<string, unknown>);
+      } catch (licenceErr: unknown) {
+        if (licenceErr instanceof DatasetLicenceError) {
+          return res.status(licenceErr.httpStatus).json({
+            success: false,
+            error: licenceErr.message,
+            code: licenceErr.code,
+          });
+        }
+        throw licenceErr;
       }
 
       const rawFeature = raw.feature;

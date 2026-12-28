@@ -60,6 +60,7 @@ import type {
 import { dataGovernor } from '@/services/DataGovernor';
 import { haversineKilometers } from '@/utils/haversine';
 import { findDiscoveredLayerMetadata } from './providerLayerHelpers';
+import { resolveDatasetProvenance } from '@/config/licenceRegistry';
 
 export interface FireHotspotRecord {
   id: string;
@@ -109,7 +110,7 @@ export class FirmsFireProvider implements GeospatialDataProvider {
       source: 'nasa_firms',
       provenance: 'live_external_layer',
       attribution: this.defaultAttribution,
-      license: 'US Gov Public Domain / CC0',
+      ...resolveDatasetProvenance('DATA-035', { sourceRevision: 'VIIRS_SNPP_NRT' }),
       crs: 'EPSG:4326',
       geometryKind: 'point',
       renderType: 'vector_geojson',

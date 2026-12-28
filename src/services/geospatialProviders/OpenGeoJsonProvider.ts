@@ -54,6 +54,7 @@ import type {
 } from '@/types/geospatialProvider';
 import type { FeatureCollection, Feature, Geometry } from 'geojson';
 import { filterDiscoveredLayers } from './providerLayerHelpers';
+import { resolveDatasetProvenance } from '@/config/licenceRegistry';
 
 export interface GeoJsonValidationResult {
   valid: boolean;
@@ -222,7 +223,10 @@ export class OpenGeoJsonProvider implements GeospatialDataProvider {
       source: 'open_geojson',
       provenance: 'live_external_layer',
       attribution: layerAttribution,
-      license: 'Open Access / Specified Upstream',
+      ...resolveDatasetProvenance('DATA-034', {
+        retrievedAt: new Date().toISOString(),
+        sourceRevision: url,
+      }),
       crs: 'EPSG:4326',
       geometryKind: 'composite',
       renderType: 'vector_geojson',

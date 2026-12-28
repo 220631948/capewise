@@ -43,6 +43,10 @@
  */
 
 import type { DemographicsWardRecord } from '../types/areaSummary';
+import { resolveLicenceDisplayLabel } from '../config/licenceRegistry';
+
+export const WARD_DEMOGRAPHICS_LICENCE_DATASET_ID = 'DATA-032' as const;
+const WARD_DEMOGRAPHICS_LICENCE_LABEL = resolveLicenceDisplayLabel(WARD_DEMOGRAPHICS_LICENCE_DATASET_ID);
 
 export const CCT_METRO_BENCHMARK: DemographicsWardRecord = {
   wardCode: 'CPT-METRO',
@@ -53,11 +57,16 @@ export const CCT_METRO_BENCHMARK: DemographicsWardRecord = {
   medianAge: 29,
   employmentRate: 72.4,
   censusYear: 2022,
+  licenceDatasetId: WARD_DEMOGRAPHICS_LICENCE_DATASET_ID,
+  licenceLabel: WARD_DEMOGRAPHICS_LICENCE_LABEL,
   attribution: 'StatsSA Census 2022',
   role: 'summary-fuel',
 };
 
-export const CCT_WARD_DEMOGRAPHICS: Record<string, Omit<DemographicsWardRecord, 'attribution' | 'role' | 'censusYear'>> = {
+export const CCT_WARD_DEMOGRAPHICS: Record<
+  string,
+  Omit<DemographicsWardRecord, 'attribution' | 'role' | 'censusYear' | 'licenceDatasetId' | 'licenceLabel'>
+> = {
   // Ward 115: Cape Town CBD, Waterfront, Green Point, Mouille Point, Sea Point
   'Ward 115': {
     wardCode: '19100115',
@@ -174,6 +183,8 @@ export function resolveWardDemographics(
       return {
         ...CCT_WARD_DEMOGRAPHICS[cleanName],
         censusYear: 2022,
+        licenceDatasetId: WARD_DEMOGRAPHICS_LICENCE_DATASET_ID,
+        licenceLabel: WARD_DEMOGRAPHICS_LICENCE_LABEL,
         attribution: 'StatsSA Census 2022',
         role: 'summary-fuel',
       };
@@ -187,6 +198,8 @@ export function resolveWardDemographics(
         return {
           ...CCT_WARD_DEMOGRAPHICS[key],
           censusYear: 2022,
+          licenceDatasetId: WARD_DEMOGRAPHICS_LICENCE_DATASET_ID,
+          licenceLabel: WARD_DEMOGRAPHICS_LICENCE_LABEL,
           attribution: 'StatsSA Census 2022',
           role: 'summary-fuel',
         };
@@ -202,6 +215,8 @@ export function resolveWardDemographics(
       return {
         ...CCT_WARD_DEMOGRAPHICS['Ward 115'],
         censusYear: 2022,
+        licenceDatasetId: WARD_DEMOGRAPHICS_LICENCE_DATASET_ID,
+        licenceLabel: WARD_DEMOGRAPHICS_LICENCE_LABEL,
         attribution: 'StatsSA Census 2022',
         role: 'summary-fuel',
       };
@@ -211,6 +226,8 @@ export function resolveWardDemographics(
       return {
         ...CCT_WARD_DEMOGRAPHICS['Ward 59'],
         censusYear: 2022,
+        licenceDatasetId: WARD_DEMOGRAPHICS_LICENCE_DATASET_ID,
+        licenceLabel: WARD_DEMOGRAPHICS_LICENCE_LABEL,
         attribution: 'StatsSA Census 2022',
         role: 'summary-fuel',
       };
@@ -220,6 +237,8 @@ export function resolveWardDemographics(
       return {
         ...CCT_WARD_DEMOGRAPHICS['Ward 9'],
         censusYear: 2022,
+        licenceDatasetId: WARD_DEMOGRAPHICS_LICENCE_DATASET_ID,
+        licenceLabel: WARD_DEMOGRAPHICS_LICENCE_LABEL,
         attribution: 'StatsSA Census 2022',
         role: 'summary-fuel',
       };

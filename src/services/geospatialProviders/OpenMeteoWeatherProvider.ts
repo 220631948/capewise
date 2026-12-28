@@ -55,6 +55,7 @@ import type {
 } from '@/types/geospatialProvider';
 import { dataGovernor } from '@/services/DataGovernor';
 import { findDiscoveredLayerMetadata } from './providerLayerHelpers';
+import { resolveDatasetProvenance } from '@/config/licenceRegistry';
 
 export interface OpenMeteoWeatherObservation {
   temperatureC: number;
@@ -116,7 +117,7 @@ export class OpenMeteoWeatherProvider implements GeospatialDataProvider {
       source: 'open_meteo',
       provenance: 'live_external_layer',
       attribution: this.defaultAttribution,
-      license: 'CC BY 4.0',
+      ...resolveDatasetProvenance('DATA-036', { sourceRevision: 'open-meteo-v1' }),
       crs: 'EPSG:4326',
       geometryKind: 'point',
       renderType: 'vector_geojson',

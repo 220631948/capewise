@@ -60,6 +60,7 @@ import {
 import type { OpenDatasetItem } from '@/types/openData';
 import type { FeatureCollection } from 'geojson';
 import { filterDiscoveredLayers, findLayerMetadata } from './providerLayerHelpers';
+import { resolveDatasetProvenance } from '@/config/licenceRegistry';
 
 export class WesternCapeProvider implements GeospatialDataProvider {
   readonly id = 'western-cape-spatial-provider';
@@ -90,6 +91,9 @@ export class WesternCapeProvider implements GeospatialDataProvider {
   }
 
   private createFallbackProvincialCadastreLayer(): DiscoveredGeospatialLayer {
+    const provenance = resolveDatasetProvenance('DATA-028', {
+      sourceRevision: 'SG_PlanningCadastre/MapServer/2',
+    });
     const metadata: GeospatialLayerMetadata = {
       id: 'wcg-provincial-cadastre',
       title: 'Western Cape Provincial Cadastre & Farms',
@@ -98,7 +102,7 @@ export class WesternCapeProvider implements GeospatialDataProvider {
       source: 'western_cape_gov',
       provenance: 'live_external_layer',
       attribution: this.defaultAttribution,
-      license: 'Western Cape Open Data Policy',
+      ...provenance,
       crs: 'EPSG:4326',
       geometryKind: 'polygon',
       renderType: 'vector_geojson',
@@ -134,6 +138,10 @@ export class WesternCapeProvider implements GeospatialDataProvider {
   }
 
   private mapOpenDatasetToDiscoveredLayer(item: OpenDatasetItem): DiscoveredGeospatialLayer {
+    const licenceDatasetId = item.licenceDatasetId || 'DATA-028';
+    const provenance = resolveDatasetProvenance(licenceDatasetId, {
+      sourceRevision: `${item.serviceUrl}/${item.layerId}`,
+    });
     const metadata: GeospatialLayerMetadata = {
       id: item.id,
       title: item.title,
@@ -141,7 +149,7 @@ export class WesternCapeProvider implements GeospatialDataProvider {
       source: 'western_cape_gov',
       provenance: 'live_external_layer',
       attribution: item.attribution || this.defaultAttribution,
-      license: item.license || 'Western Cape Open Data Policy',
+      ...provenance,
       crs: 'EPSG:4326',
       geometryKind: item.geometryType,
       renderType: 'vector_geojson',

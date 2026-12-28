@@ -196,6 +196,9 @@ jobs:
       - name: Run Compliance Check
         run: npm run compliance:check
 
+      - name: Run Dataset Licence Gate
+        run: npm run licence:gate
+
       # Conflict-marker integrity. Markers inside comments still compile, so ESLint, tsc,
       # the build and the quality suite all pass while the repository carries merge debris —
       # exactly how 0a781224 shipped 13 marker-bearing files to a default branch. Full-tree

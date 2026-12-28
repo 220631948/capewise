@@ -64,6 +64,8 @@
  * ============================================================
  */
 
+import { resolveLicenceDisplayLabel } from '@/config/licenceRegistry';
+
 export type DatasetTenantScope = "global" | "tenant" | "public";
 
 export interface DatasetMetadata {
@@ -74,6 +76,10 @@ export interface DatasetMetadata {
   source: string; // URL or Firestore collection path
   version: string;
   licence: "open" | "restricted" | "city-owned" | "custom";
+  /** Canonical dataset ID in docs/planning/08-licence-registry.json (e.g. DATA-019). */
+  licenceDatasetId: string;
+  /** Human-readable licence label derived from docs/planning/08-licence-registry.json. */
+  licenceLabel: string;
   tenantScope: DatasetTenantScope;
   lastUpdated: string;
   tags: ReadonlyArray<string>;
@@ -90,6 +96,8 @@ export const datasets: Record<string, DatasetMetadata> = {
     source: "https://opendata.cityofcapetown.gov.za/datasets/urban-extent",
     version: "2024.1",
     licence: "city-owned",
+    licenceDatasetId: "DATA-040",
+    licenceLabel: resolveLicenceDisplayLabel("DATA-040"),
     tenantScope: "global",
     lastUpdated: "2026-08-27",
     tags: ["gis", "basemap", "urban-extent"],
@@ -103,6 +111,8 @@ export const datasets: Record<string, DatasetMetadata> = {
     source: "https://opendata.cityofcapetown.gov.za/datasets/wards",
     version: "2024.1",
     licence: "city-owned",
+    licenceDatasetId: "DATA-024",
+    licenceLabel: resolveLicenceDisplayLabel("DATA-024"),
     tenantScope: "global",
     lastUpdated: "2026-08-27",
     tags: ["gis", "administrative", "wards"],
@@ -117,6 +127,8 @@ export const datasets: Record<string, DatasetMetadata> = {
     source: "https://www.capetown.gov.za/city-government/financial/valuations",
     version: "2024.3",
     licence: "city-owned",
+    licenceDatasetId: "DATA-031",
+    licenceLabel: resolveLicenceDisplayLabel("DATA-031"),
     tenantScope: "global",
     lastUpdated: "2026-08-27",
     tags: ["valuation", "rates", "coct"],
@@ -131,6 +143,8 @@ export const datasets: Record<string, DatasetMetadata> = {
     source: "https://opendata.cityofcapetown.gov.za/datasets/zoning",
     version: "2024.2",
     licence: "city-owned",
+    licenceDatasetId: "DATA-020",
+    licenceLabel: resolveLicenceDisplayLabel("DATA-020"),
     tenantScope: "global",
     lastUpdated: "2026-08-27",
     tags: ["zoning", "land-use", "planning"],
@@ -144,7 +158,9 @@ export const datasets: Record<string, DatasetMetadata> = {
     type: "demographic",
     source: "https://opendata.cityofcapetown.gov.za/datasets/population-density",
     version: "2023.2",
-    licence: "city-owned",
+    licence: "custom",
+    licenceDatasetId: "DATA-032",
+    licenceLabel: resolveLicenceDisplayLabel("DATA-032"),
     tenantScope: "global",
     lastUpdated: "2026-08-27",
     tags: ["demographics", "census", "population"],
@@ -159,6 +175,8 @@ export const datasets: Record<string, DatasetMetadata> = {
     source: "https://opendata.cityofcapetown.gov.za/datasets/flood-zones",
     version: "2024.1",
     licence: "city-owned",
+    licenceDatasetId: "DATA-026",
+    licenceLabel: resolveLicenceDisplayLabel("DATA-026"),
     tenantScope: "global",
     lastUpdated: "2026-08-27",
     tags: ["risk", "flood", "climate"],
@@ -172,6 +190,8 @@ export const datasets: Record<string, DatasetMetadata> = {
     source: "https://opendata.cityofcapetown.gov.za/datasets/fire-risk",
     version: "2024.1",
     licence: "city-owned",
+    licenceDatasetId: "DATA-040",
+    licenceLabel: resolveLicenceDisplayLabel("DATA-040"),
     tenantScope: "global",
     lastUpdated: "2026-08-27",
     tags: ["risk", "fire", "climate"],
@@ -186,6 +206,8 @@ export const datasets: Record<string, DatasetMetadata> = {
     source: "https://opendata.cityofcapetown.gov.za/datasets/infrastructure-inventory",
     version: "2024.1",
     licence: "city-owned",
+    licenceDatasetId: "DATA-025",
+    licenceLabel: resolveLicenceDisplayLabel("DATA-025"),
     tenantScope: "global",
     lastUpdated: "2026-08-27",
     tags: ["infra", "utilities", "networks"],
@@ -200,6 +222,8 @@ export const datasets: Record<string, DatasetMetadata> = {
     source: "firestore:propertyObservations",
     version: "5.0",
     licence: "open",
+    licenceDatasetId: "DATA-034",
+    licenceLabel: resolveLicenceDisplayLabel("DATA-034"),
     tenantScope: "tenant",
     lastUpdated: "2026-08-27",
     tags: ["observation", "user-generated"],
@@ -214,6 +238,8 @@ export const datasets: Record<string, DatasetMetadata> = {
     source: "https://opendata.cityofcapetown.gov.za/datasets/bionet",
     version: "2024.1",
     licence: "city-owned",
+    licenceDatasetId: "DATA-040",
+    licenceLabel: resolveLicenceDisplayLabel("DATA-040"),
     tenantScope: "global",
     lastUpdated: "2026-08-27",
     tags: ["gis", "biodiversity", "environment", "cba"],
@@ -227,6 +253,8 @@ export const datasets: Record<string, DatasetMetadata> = {
     source: "https://opendata.cityofcapetown.gov.za/datasets/social-facilities",
     version: "2024.2",
     licence: "city-owned",
+    licenceDatasetId: "DATA-025",
+    licenceLabel: resolveLicenceDisplayLabel("DATA-025"),
     tenantScope: "global",
     lastUpdated: "2026-08-27",
     tags: ["social", "amenities", "schools", "clinics", "15-minute-city"],
@@ -240,6 +268,8 @@ export const datasets: Record<string, DatasetMetadata> = {
     source: "https://opendata.cityofcapetown.gov.za/datasets/public-transport",
     version: "2024.1",
     licence: "city-owned",
+    licenceDatasetId: "DATA-025",
+    licenceLabel: resolveLicenceDisplayLabel("DATA-025"),
     tenantScope: "global",
     lastUpdated: "2026-08-27",
     tags: ["transport", "transit", "mobility", "isochrones"],
@@ -253,6 +283,8 @@ export const datasets: Record<string, DatasetMetadata> = {
     source: "https://opendata.cityofcapetown.gov.za/datasets/informal-settlements",
     version: "2024.3",
     licence: "city-owned",
+    licenceDatasetId: "DATA-040",
+    licenceLabel: resolveLicenceDisplayLabel("DATA-040"),
     tenantScope: "global",
     lastUpdated: "2026-08-27",
     tags: ["housing", "settlements", "growth-detection", "density"],
@@ -266,6 +298,8 @@ export const datasets: Record<string, DatasetMetadata> = {
     source: "https://opendata.cityofcapetown.gov.za/datasets/c3-notifications",
     version: "2024.4",
     licence: "restricted",
+    licenceDatasetId: "DATA-033",
+    licenceLabel: resolveLicenceDisplayLabel("DATA-033"),
     tenantScope: "global",
     lastUpdated: "2026-08-27",
     tags: ["services", "hotspots", "maintenance", "c3"],
@@ -279,6 +313,8 @@ export const datasets: Record<string, DatasetMetadata> = {
     source: "https://opendata.cityofcapetown.gov.za/datasets/heritage-overlay",
     version: "2023.4",
     licence: "city-owned",
+    licenceDatasetId: "DATA-022",
+    licenceLabel: resolveLicenceDisplayLabel("DATA-022"),
     tenantScope: "global",
     lastUpdated: "2026-08-27",
     tags: ["heritage", "hpoz", "zoning", "screening"],

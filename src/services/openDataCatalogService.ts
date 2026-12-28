@@ -48,6 +48,10 @@
 import type { OpenDatasetItem, OpenDatasetFeaturePayload, OpenDatasetCategory } from '@/types/openData';
 import type { Feature } from 'geojson';
 import { downloadBlob } from '@/utils/blobDownload';
+import {
+  assertDatasetLicenceAllowed,
+  resolveLicenceDisplayLabel,
+} from '@/config/licenceRegistry';
 
 export const CURATED_OPEN_DATASETS: OpenDatasetItem[] = [
   {
@@ -60,7 +64,8 @@ export const CURATED_OPEN_DATASETS: OpenDatasetItem[] = [
     geometryType: 'polygon',
     attribution: 'City of Cape Town — Corporate GIS Cadastre',
     updateCycle: 'Bi-Weekly',
-    license: 'City of Cape Town Open Data Policy',
+    licenceDatasetId: 'DATA-019',
+    license: resolveLicenceDisplayLabel('DATA-019'),
     color: '#0e98d9', // primary-500 ocean blue
     recordCountEstimate: '900,000+ parcels',
     featured: true,
@@ -78,7 +83,8 @@ export const CURATED_OPEN_DATASETS: OpenDatasetItem[] = [
     geometryType: 'polygon',
     attribution: 'City of Cape Town — Spatial Planning & Environment',
     updateCycle: 'Monthly',
-    license: 'City of Cape Town Open Data Policy',
+    licenceDatasetId: 'DATA-020',
+    license: resolveLicenceDisplayLabel('DATA-020'),
     color: '#8b5cf6', // purple zoning
     recordCountEstimate: '850,000+ zones',
     featured: true,
@@ -96,7 +102,8 @@ export const CURATED_OPEN_DATASETS: OpenDatasetItem[] = [
     geometryType: 'polygon',
     attribution: 'City of Cape Town — Municipal Valuations Directorate',
     updateCycle: 'Statutory Roll Cycle',
-    license: 'Local Government Municipal Property Rates Act',
+    licenceDatasetId: 'DATA-031',
+    license: resolveLicenceDisplayLabel('DATA-031'),
     color: '#10b981', // emerald
     recordCountEstimate: '780 suburbs',
     featured: true,
@@ -114,7 +121,8 @@ export const CURATED_OPEN_DATASETS: OpenDatasetItem[] = [
     geometryType: 'polygon',
     attribution: 'City of Cape Town — Environmental Management',
     updateCycle: 'Triennial',
-    license: 'City of Cape Town Open Data Policy',
+    licenceDatasetId: 'DATA-040',
+    license: resolveLicenceDisplayLabel('DATA-040'),
     color: '#15803d', // fynbos green
     recordCountEstimate: '450,000 canopy features',
     featured: true,
@@ -132,7 +140,8 @@ export const CURATED_OPEN_DATASETS: OpenDatasetItem[] = [
     geometryType: 'polygon',
     attribution: 'City of Cape Town — Biodiversity Management Branch',
     updateCycle: 'Annual',
-    license: 'CC-BY-4.0',
+    licenceDatasetId: 'DATA-040',
+    license: resolveLicenceDisplayLabel('DATA-040'),
     color: '#0284c7', // sky blue
     recordCountEstimate: '12,500 wetland zones',
     featured: true,
@@ -150,7 +159,8 @@ export const CURATED_OPEN_DATASETS: OpenDatasetItem[] = [
     geometryType: 'table',
     attribution: 'City of Cape Town — Development Management',
     updateCycle: 'Monthly',
-    license: 'City of Cape Town Open Data Policy',
+    licenceDatasetId: 'DATA-021',
+    license: resolveLicenceDisplayLabel('DATA-021'),
     color: '#f59e0b', // amber
     recordCountEstimate: '180,000 approval records',
     featured: false,
@@ -168,7 +178,8 @@ export const CURATED_OPEN_DATASETS: OpenDatasetItem[] = [
     geometryType: 'point',
     attribution: 'City of Cape Town — C3 Notification System',
     updateCycle: 'Weekly',
-    license: 'City of Cape Town Open Data Policy',
+    licenceDatasetId: 'DATA-033',
+    license: resolveLicenceDisplayLabel('DATA-033'),
     color: '#ef4444', // red
     recordCountEstimate: '320,000 notifications',
     featured: true,
@@ -186,7 +197,8 @@ export const CURATED_OPEN_DATASETS: OpenDatasetItem[] = [
     geometryType: 'polygon',
     attribution: 'City of Cape Town — Water & Sanitation Directorate',
     updateCycle: 'Monthly',
-    license: 'City of Cape Town Open Data Policy',
+    licenceDatasetId: 'DATA-040',
+    license: resolveLicenceDisplayLabel('DATA-040'),
     color: '#06b6d4', // cyan
     recordCountEstimate: '750 suburbs',
     featured: false,
@@ -204,7 +216,8 @@ export const CURATED_OPEN_DATASETS: OpenDatasetItem[] = [
     geometryType: 'point',
     attribution: 'City of Cape Town — Air Quality Management',
     updateCycle: 'Monthly',
-    license: 'City of Cape Town Open Data Policy',
+    licenceDatasetId: 'DATA-040',
+    license: resolveLicenceDisplayLabel('DATA-040'),
     color: '#6366f1', // indigo
     recordCountEstimate: '18 monitoring stations',
     featured: false,
@@ -222,7 +235,8 @@ export const CURATED_OPEN_DATASETS: OpenDatasetItem[] = [
     geometryType: 'point',
     attribution: 'City of Cape Town — Urban Mobility Directorate (MyCiTi)',
     updateCycle: 'Quarterly',
-    license: 'City of Cape Town Open Data Policy',
+    licenceDatasetId: 'DATA-025',
+    license: resolveLicenceDisplayLabel('DATA-025'),
     color: '#ea580c', // orange transit
     recordCountEstimate: '1,450 stops',
     featured: true,
@@ -240,7 +254,8 @@ export const CURATED_OPEN_DATASETS: OpenDatasetItem[] = [
     geometryType: 'polygon',
     attribution: 'City of Cape Town — Transport Directorate',
     updateCycle: 'Annual',
-    license: 'City of Cape Town Open Data Policy',
+    licenceDatasetId: 'DATA-025',
+    license: resolveLicenceDisplayLabel('DATA-025'),
     color: '#64748b', // slate
     recordCountEstimate: '120 parking zones',
     featured: false,
@@ -258,7 +273,8 @@ export const CURATED_OPEN_DATASETS: OpenDatasetItem[] = [
     geometryType: 'point',
     attribution: 'City of Cape Town — City Health Directorate',
     updateCycle: 'Annual',
-    license: 'City of Cape Town Open Data Policy',
+    licenceDatasetId: 'DATA-025',
+    license: resolveLicenceDisplayLabel('DATA-025'),
     color: '#e11d48', // rose
     recordCountEstimate: '159 healthcare sites',
     featured: false,
@@ -276,7 +292,8 @@ export const CURATED_OPEN_DATASETS: OpenDatasetItem[] = [
     geometryType: 'point',
     attribution: 'City of Cape Town — Library and Information Services',
     updateCycle: 'Annual',
-    license: 'City of Cape Town Open Data Policy',
+    licenceDatasetId: 'DATA-025',
+    license: resolveLicenceDisplayLabel('DATA-025'),
     color: '#059669', // emerald
     recordCountEstimate: '102 libraries',
     featured: false,
@@ -294,7 +311,8 @@ export const CURATED_OPEN_DATASETS: OpenDatasetItem[] = [
     geometryType: 'polygon',
     attribution: 'City of Cape Town — Community Services and Parks',
     updateCycle: 'Bi-Annual',
-    license: 'City of Cape Town Open Data Policy',
+    licenceDatasetId: 'DATA-025',
+    license: resolveLicenceDisplayLabel('DATA-025'),
     color: '#16a34a', // green
     recordCountEstimate: '5,800 park zones',
     featured: true,
@@ -312,7 +330,8 @@ export const CURATED_OPEN_DATASETS: OpenDatasetItem[] = [
     geometryType: 'polygon',
     attribution: 'Western Cape Government — Department of Agriculture',
     updateCycle: 'Quarterly',
-    license: 'Western Cape Open Data License',
+    licenceDatasetId: 'DATA-028',
+    license: resolveLicenceDisplayLabel('DATA-028'),
     color: '#d97706', // amber-600
     recordCountEstimate: '1,200,000 features',
     featured: false,
@@ -330,7 +349,8 @@ export const CURATED_OPEN_DATASETS: OpenDatasetItem[] = [
     geometryType: 'table',
     attribution: 'City of Cape Town — Property Management Directorate',
     updateCycle: 'Bi-Annual',
-    license: 'Municipal Asset Transfer Regulations',
+    licenceDatasetId: 'DATA-031',
+    license: resolveLicenceDisplayLabel('DATA-031'),
     color: '#d946ef', // fuchsia
     recordCountEstimate: '450 disposal records',
     featured: false,
@@ -500,7 +520,8 @@ export async function searchLiveArcGisHub(query: string): Promise<OpenDatasetIte
         geometryType: s.name.toLowerCase().includes('station') || s.name.toLowerCase().includes('vendor') ? 'point' : 'polygon',
         attribution: 'City of Cape Town — Live ArcGIS REST Directory',
         updateCycle: 'Dynamic',
-        license: 'City of Cape Town Open Data Policy',
+        licenceDatasetId: 'DATA-040',
+        license: resolveLicenceDisplayLabel('DATA-040'),
         color: '#0e98d9',
         recordCountEstimate: 'Dynamic remote feed',
         featured: false,
@@ -519,6 +540,14 @@ export async function searchLiveArcGisHub(query: string): Promise<OpenDatasetIte
  * Triggers a browser download of the dataset as a GeoJSON file.
  */
 export function exportDatasetToGeoJson(payload: OpenDatasetFeaturePayload): void {
+  const dataset = getOpenDatasetById(payload.datasetId);
+  if (dataset) {
+    assertDatasetLicenceAllowed({
+      licenceDatasetId: dataset.licenceDatasetId,
+      datasetId: dataset.id,
+      usageContext: 'redistribution',
+    });
+  }
   const blob = new Blob([JSON.stringify(payload.featureCollection, null, 2)], {
     type: 'application/geo+json;charset=utf-8'
   });
@@ -529,6 +558,14 @@ export function exportDatasetToGeoJson(payload: OpenDatasetFeaturePayload): void
  * Triggers a browser download of the dataset properties as an RFC4180 CSV file.
  */
 export function exportDatasetToCsv(payload: OpenDatasetFeaturePayload): void {
+  const dataset = getOpenDatasetById(payload.datasetId);
+  if (dataset) {
+    assertDatasetLicenceAllowed({
+      licenceDatasetId: dataset.licenceDatasetId,
+      datasetId: dataset.id,
+      usageContext: 'redistribution',
+    });
+  }
   const features = payload.featureCollection.features;
   if (!features || features.length === 0) return;
 

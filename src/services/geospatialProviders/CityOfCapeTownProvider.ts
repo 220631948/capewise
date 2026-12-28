@@ -62,6 +62,7 @@ import {
 import type { OpenDatasetItem } from '@/types/openData';
 import type { FeatureCollection } from 'geojson';
 import { filterDiscoveredLayers, findLayerMetadata } from './providerLayerHelpers';
+import { resolveDatasetProvenance } from '@/config/licenceRegistry';
 
 export class CityOfCapeTownProvider implements GeospatialDataProvider {
   readonly id = 'cct-arcgis-provider';
@@ -87,6 +88,9 @@ export class CityOfCapeTownProvider implements GeospatialDataProvider {
   }
 
   private mapOpenDatasetToDiscoveredLayer(item: OpenDatasetItem): DiscoveredGeospatialLayer {
+    const provenance = resolveDatasetProvenance(item.licenceDatasetId, {
+      sourceRevision: `${item.serviceUrl}/${item.layerId}`,
+    });
     const metadata: GeospatialLayerMetadata = {
       id: item.id,
       title: item.title,
@@ -94,7 +98,7 @@ export class CityOfCapeTownProvider implements GeospatialDataProvider {
       source: 'cct_arcgis_hub',
       provenance: 'live_external_layer',
       attribution: item.attribution || this.defaultAttribution,
-      license: item.license || 'City of Cape Town Open Data Policy',
+      ...provenance,
       crs: 'EPSG:4326',
       geometryKind: item.geometryType,
       renderType: 'vector_geojson',

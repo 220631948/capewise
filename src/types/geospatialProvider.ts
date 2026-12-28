@@ -48,6 +48,7 @@
  */
 
 import type { FeatureCollection } from 'geojson';
+import type { DatasetCommercialUse } from '@/config/licenceRegistry';
 
 /**
  * Data provenance lineage classification.
@@ -106,6 +107,20 @@ export interface GeospatialLayerMetadata {
   provenance: ProvenanceType;
   attribution: string;
   license: string;
+  /** Canonical dataset ID in docs/planning/08-licence-registry.json (e.g. DATA-019). */
+  licenceDatasetId: string;
+  /** Commercial-use clearance status from docs/planning/08-licence-registry.json. */
+  commercialUse: DatasetCommercialUse;
+  /** Fail-closed redistribution permission derived from canonical licence registry and compliance flags. */
+  redistributionAllowed: boolean;
+  /** ISO-8601 retrieval timestamp when fetched from upstream, or null for static catalog definitions. */
+  retrievedAt: string | null;
+  /** ISO-8601 effective start date of the authoritative source vintage, or null when unspecified. */
+  effectiveFrom: string | null;
+  /** ISO-8601 effective end date of the authoritative source vintage, or null when open-ended/unspecified. */
+  effectiveTo: string | null;
+  /** Authoritative upstream source revision or dataset version identifier, or null when unspecified. */
+  sourceRevision: string | null;
   crs: 'EPSG:4326' | 'EPSG:3857';
   geometryKind: GeospatialGeometryKind;
   renderType: GeospatialRenderType;

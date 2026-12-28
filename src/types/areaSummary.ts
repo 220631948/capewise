@@ -88,6 +88,8 @@ export interface DemographicsWardRecord {
   medianAge?: number;
   employmentRate?: number;
   censusYear: number;
+  licenceDatasetId?: string;  // Canonical DATA-* ID in docs/planning/08-licence-registry.json
+  licenceLabel?: string;      // Resolved display label from canonical licence registry
   attribution: string;        // 'StatsSA Census 2022'
   role: 'summary-fuel';
   unavailable?: string;       // set when ward data unavailable

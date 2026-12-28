@@ -55,6 +55,7 @@ import {
   filterDiscoveredLayers,
   findDiscoveredLayerMetadata
 } from './providerLayerHelpers';
+import { resolveDatasetProvenance } from '@/config/licenceRegistry';
 
 export class EarthEngineProvider implements GeospatialDataProvider {
   readonly id = 'earth-engine-provider';
@@ -146,7 +147,7 @@ export class EarthEngineProvider implements GeospatialDataProvider {
           source: 'google_earth_engine',
           provenance: 'live_external_layer',
           attribution: 'European Space Agency (Copernicus) / Google Earth Engine',
-          license: 'Copernicus Open Access Policy',
+          ...resolveDatasetProvenance('DATA-030', { sourceRevision: 'COPERNICUS/S2_SR_HARMONIZED' }),
           crs: 'EPSG:4326',
           geometryKind: 'raster',
           renderType: 'raster_tiles',
@@ -183,7 +184,7 @@ export class EarthEngineProvider implements GeospatialDataProvider {
           source: 'google_earth_engine',
           provenance: 'live_external_layer',
           attribution: 'Google / World Resources Institute / ESA',
-          license: 'Creative Commons Attribution 4.0 International (CC-BY 4.0)',
+          ...resolveDatasetProvenance('DATA-039', { sourceRevision: 'GOOGLE/DYNAMICWORLD/V1' }),
           crs: 'EPSG:4326',
           geometryKind: 'raster',
           renderType: 'raster_tiles',
@@ -220,7 +221,7 @@ export class EarthEngineProvider implements GeospatialDataProvider {
           source: 'google_earth_engine',
           provenance: 'live_external_layer',
           attribution: 'NASA / USGS / Google Earth Engine',
-          license: 'Public Domain / NASA Open Data Policy',
+          ...resolveDatasetProvenance('DATA-039', { sourceRevision: 'USGS/SRTMGL1_003' }),
           crs: 'EPSG:4326',
           geometryKind: 'raster',
           renderType: 'raster_tiles',
@@ -257,7 +258,7 @@ export class EarthEngineProvider implements GeospatialDataProvider {
           source: 'google_earth_engine',
           provenance: 'live_external_layer',
           attribution: 'USGS / NASA / Google Earth Engine',
-          license: 'USGS Public Domain',
+          ...resolveDatasetProvenance('DATA-039', { sourceRevision: 'LANDSAT/LC09/C02/T1_L2' }),
           crs: 'EPSG:4326',
           geometryKind: 'raster',
           renderType: 'raster_tiles',
