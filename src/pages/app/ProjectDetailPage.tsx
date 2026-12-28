@@ -38,6 +38,10 @@
  *     Project assets, linked parcel persistence, deterministic findings, preflight checks
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Added Conveyancing & s137 tab with ConveyancingRegisterPanel
+ *     (Title-Deed & Servitude Register, MPBL s42(g) clauses, MPBL s137 clearance
+ *     milestones, POPIA-safe pack export) and SubdivisionYieldPanel persisted to
+ *     SavedProject.conveyancingRegister.
  *   - 2026-12-26: Wired Linked Maps Open/Unlink, Bookmark View, and shared hardened
  *     field photo uploads across Overview & Evidence Workbench; added Linked Parcel
  *     card (erf lookup + dossier promotion); replaced disabled Spatial Findings and
@@ -57,7 +61,7 @@
  * ============================================================
  */
 
-import React, { useState, useEffect, useRef, useMemo } from 'react';
+import React, { useState, useEffect, useRef, useMemo, Suspense, lazy } from 'react';
 import { useParams, useNavigate, Link } from 'react-router';
 import {
   ArrowLeft,
@@ -82,6 +86,7 @@ import {
   AlertTriangle,
   XCircle,
   ExternalLink,
+  Landmark,
 } from 'lucide-react';
 import { Button, Skeleton, Card, ErrorState, CollectionStateView } from '@/components/ui';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/Tabs';
@@ -112,6 +117,22 @@ import {
   resolveBookmarkNavigation,
 } from '@/lib/projectVerification';
 import type { StatutoryDossierRecord } from '@/types/statutoryDossier';
+import {
+  summarizeConveyancingClearance,
+  type ConveyancingRegister,
+} from '@/types/conveyancing';
+import type { SubdivisionYieldResult } from '@/types/subdivisionYield';
+
+const SubdivisionYieldPanel = lazy(() =>
+  import('@/components/planning/permitwise/SubdivisionYieldPanel').then((m) => ({
+    default: m.SubdivisionYieldPanel,
+  }))
+);
+const ConveyancingRegisterPanel = lazy(() =>
+  import('@/components/planning/permitwise/ConveyancingRegisterPanel').then((m) => ({
+    default: m.ConveyancingRegisterPanel,
+  }))
+);
 
 export interface ProjectDetailPageProps {
   useProjectsHook?: typeof useProjects;
@@ -143,9 +164,11 @@ export const ProjectDetailPage: React.FC<ProjectDetailPageProps> = ({
     error: projectsError,
     fetchProjects,
     deleteProject,
+    updateProject,
     unlinkSavedMap,
     linkProjectParcel,
     unlinkProjectParcel,
+    updateConveyancingRegister,
   } = useProjectsHook();
   const { bookmarks, isLoading: isLoadingBookmarks, error: bookmarksError, fetchBookmarks } = useBookmarksHook(projectId);
   const { drawings, isLoading: isLoadingDrawings, error: drawingsError, fetchDrawings } = useDrawingsHook(projectId);
@@ -157,7 +180,8 @@ export const ProjectDetailPage: React.FC<ProjectDetailPageProps> = ({
   useRouteMeta({
     title: project?.title ? `${project.title} — CapeWise GIS` : 'Project Detail — CapeWise GIS',
   });
-  const [activeTab, setActiveTab] = useState<'overview' | 'evidence' | 'findings' | 'reports'>('overview');
+  const [activeTab, setActiveTab] = useState<'overview' | 'evidence' | 'findings' | 'conveyancing' | 'reports'>('overview');
+  const [subdivisionResult, setSubdivisionResult] = useState<SubdivisionYieldResult | null>(null);
 
   useAppTitleOverride(project?.title?.trim() || null);
   const [isDeleteOpen, setIsDeleteOpen] = useState(false);
@@ -564,6 +588,13 @@ export const ProjectDetailPage: React.FC<ProjectDetailPageProps> = ({
           </TabsTrigger>
           <TabsTrigger
             variant="underline"
+            value="conveyancing"
+            className="px-4 py-3 text-xs font-semibold"
+          >
+            <Landmark aria-hidden="true" className="w-3.5 h-3.5" /> Conveyancing &amp; s137
+          </TabsTrigger>
+          <TabsTrigger
+            variant="underline"
             value="reports"
             className="px-4 py-3 text-xs font-semibold"
           >
@@ -619,6 +650,15 @@ export const ProjectDetailPage: React.FC<ProjectDetailPageProps> = ({
                       </p>
                     </div>
                     <div className="flex flex-wrap items-center gap-2 shrink-0">
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        className="min-h-[44px] text-xs"
+                        onClick={() => setActiveTab('conveyancing')}
+                      >
+                        <Landmark className="h-3.5 w-3.5 mr-1.5" aria-hidden="true" />
+                        Conveyancing &amp; s137
+                      </Button>
                       <Button
                         variant="outline"
                         size="sm"
@@ -1390,6 +1430,66 @@ export const ProjectDetailPage: React.FC<ProjectDetailPageProps> = ({
               </CollectionStateView>
             </>
           )}
+        </TabsContent>
+
+        <TabsContent value="conveyancing" className="mt-0 space-y-6">
+          <Suspense
+            fallback={
+              <Card className="p-6 space-y-4 border-border-default">
+                <Skeleton className="h-6 w-1/3" />
+                <Skeleton className="h-64 w-full" />
+              </Card>
+            }
+          >
+            <ConveyancingRegisterPanel
+              parcel={{
+                parcelId: linkedParcel?.parcelId,
+                erfNumber: linkedParcel?.erfNumber || project.conveyancingRegister?.erfNumber || 'Unlinked',
+                sg26Code: project.conveyancingRegister?.sg26Code,
+                suburb: linkedParcel?.suburb || 'Cape Town',
+                municipality: 'City of Cape Town',
+              }}
+              projectTitle={project.title}
+              initialRegister={project.conveyancingRegister ?? null}
+              subdivisionResult={subdivisionResult}
+              automatedBlocker={{
+                verdict: 'INSUFFICIENT_EVIDENCE',
+                hasUnverifiedCoreLayers: true,
+              }}
+              onSaveRegister={async (nextReg: ConveyancingRegister) => {
+                if (!project.id) return;
+                if (typeof updateConveyancingRegister === 'function') {
+                  const saved = await updateConveyancingRegister(project.id, nextReg);
+                  setProject((prev) => (prev ? { ...prev, conveyancingRegister: saved } : prev));
+                } else if (typeof updateProject === 'function') {
+                  await updateProject(project.id, { conveyancingRegister: nextReg });
+                  setProject((prev) => (prev ? { ...prev, conveyancingRegister: nextReg } : prev));
+                }
+              }}
+            />
+            <SubdivisionYieldPanel
+              erfNumber={linkedParcel?.erfNumber || project.conveyancingRegister?.erfNumber}
+              sg26Code={project.conveyancingRegister?.sg26Code}
+              zoningCode={
+                typeof statutoryDossiers[0]?.payload?.zoningCode === 'string'
+                  ? statutoryDossiers[0].payload.zoningCode
+                  : typeof statutoryDossiers[0]?.payload?.currentZoning === 'string'
+                    ? statutoryDossiers[0].payload.currentZoning
+                    : null
+              }
+              erfAreaSqm={
+                typeof statutoryDossiers[0]?.payload?.areaSqm === 'number'
+                  ? statutoryDossiers[0].payload.areaSqm
+                  : typeof statutoryDossiers[0]?.payload?.erfAreaSqm === 'number'
+                    ? statutoryDossiers[0].payload.erfAreaSqm
+                    : null
+              }
+              hasRestrictiveSubdivisionClause={
+                summarizeConveyancingClearance(project.conveyancingRegister).hasSubdivisionBanClause
+              }
+              onResultChange={setSubdivisionResult}
+            />
+          </Suspense>
         </TabsContent>
 
         {/* Reports & Preflight Tab */}
