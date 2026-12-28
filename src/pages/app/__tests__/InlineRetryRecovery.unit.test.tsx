@@ -39,6 +39,9 @@
  *   Output: DOM and state assertions confirming inline retry behavior
  *
  * CHANGE NOTES:
+ *   - 2026-12-27: Updated ParcelDetailPage inline retry contract check to verify
+ *     retryTick ownership in ParcelDetailContext and onRetry={retry} wiring in
+ *     ParcelDetailPage after ParcelDetailProvider extraction.
  *   - 2026-12-21: Created to verify inline retry recovery across map and
  *     workspace pages.
  * ============================================================
@@ -285,12 +288,15 @@ describe('Workspace page inline retry wiring contracts', () => {
     assert.match(src, /onRetry=\{\(\) => void fetchBookmarks\(\)\}/, 'BookmarksPage must pass onRetry to ErrorState');
   });
 
-  it('ParcelDetailPage uses retryTick state instead of window.location.reload', () => {
-    const src = readSource('src/pages/app/ParcelDetailPage.tsx');
-    assert.match(src, /const \[retryTick, setRetryTick\] = useState\(0\)/, 'ParcelDetailPage must declare retryTick state');
-    assert.match(src, /\[parcelId, retryTick\]/, 'ParcelDetailPage fetch effect must depend on retryTick');
-    assert.match(src, /onRetry=\{\(\) => setRetryTick\(\(n\) => n \+ 1\)\}/, 'ParcelDetailPage ErrorState must increment retryTick');
-    assert.doesNotMatch(src, /onRetry=\{\(\) => window\.location\.reload\(\)\}/, 'ParcelDetailPage must not reload window on retry');
+  it('ParcelDetailPage uses retryTick state via ParcelDetailContext instead of window.location.reload', () => {
+    const pageSrc = readSource('src/pages/app/ParcelDetailPage.tsx');
+    const contextSrc = readSource('src/contexts/ParcelDetailContext.tsx');
+    assert.match(contextSrc, /const \[retryTick, setRetryTick\] = useState\(0\)/, 'ParcelDetailContext must declare retryTick state');
+    assert.match(contextSrc, /\[parcelId, retryTick\b/, 'ParcelDetailContext fetch effect must depend on retryTick');
+    assert.match(contextSrc, /setRetryTick\(\(n\) => n \+ 1\)/, 'ParcelDetailContext retry callback must increment retryTick');
+    assert.match(pageSrc, /<ParcelDetailProvider\b/, 'ParcelDetailPage must wrap content in ParcelDetailProvider');
+    assert.match(pageSrc, /onRetry=\{retry\}/, 'ParcelDetailPage ErrorState must wire onRetry={retry} from useParcelDetail');
+    assert.doesNotMatch(pageSrc, /onRetry=\{\(\) => window\.location\.reload\(\)\}/, 'ParcelDetailPage must not reload window on retry');
   });
 
   it('MapPage extracts parcel fetching with double-click guard, draw-mode clearing, and inline alert', () => {

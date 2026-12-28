@@ -60,6 +60,7 @@
  */
 
 import React, { useState, useMemo, useEffect } from 'react';
+import { Badge } from '@/components/ui/Badge';
 import { Table, TableHead } from '@/components/ui/Table';
 import { ErfRecord } from '@/types/spatial';
 import { formatZar } from '@/utils/formatters';
@@ -70,7 +71,6 @@ import {
   exportUdzPdf,
   type UdzScenarioPin,
 } from '@/services/proformaExportService';
-import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { useToast } from '@/components/ui/useToast';
 import {
@@ -349,7 +349,8 @@ export const UdzTaxSimulatorStudio: React.FC<UdzTaxSimulatorStudioProps> = ({
               <div className="flex items-center gap-2 flex-wrap">
                 <Badge
                   variant={eligibility.isEligible ? 'success' : 'warning'}
-                  className="rounded px-2 py-0.5 font-bold uppercase tracking-wider"
+                  emphasis="solid"
+                  className="font-bold uppercase tracking-wider px-2 py-0.5 rounded"
                 >
                   {eligibility.isEligible ? 'Eligible for Section 13quat' : 'Outside UDZ Boundary'}
                 </Badge>
@@ -381,7 +382,7 @@ export const UdzTaxSimulatorStudio: React.FC<UdzTaxSimulatorStudioProps> = ({
                 <button
                   type="button"
                   onClick={handleZoneNavigation}
-                  className="mt-2 min-h-6 target-min-24 text-xs font-semibold text-primary-600 dark:text-primary-400 hover:underline flex items-center gap-1 cursor-pointer"
+                  className="mt-2 min-h-6 text-xs font-semibold text-primary-600 dark:text-primary-400 hover:underline flex items-center gap-1 cursor-pointer"
                 >
                   View full zone boundary on map →
                 </button>
@@ -568,7 +569,7 @@ export const UdzTaxSimulatorStudio: React.FC<UdzTaxSimulatorStudioProps> = ({
                 setCapexZar(safeNum);
                 setCapexInputText(String(safeNum));
               }}
-              className="w-full pl-8 pr-3 py-2 text-sm font-semibold rounded-lg bg-elevated border border-border-default text-fg-primary focus:outline-none focus:ring-2 focus:ring-primary-500"
+              className="w-full pl-8 pr-3 py-2 text-sm font-semibold rounded-lg bg-elevated border border-border-control text-fg-primary focus:outline-none focus:ring-2 focus:ring-primary-500"
             />
           </div>
           <div className="flex flex-wrap gap-1.5 pt-1">
@@ -579,7 +580,7 @@ export const UdzTaxSimulatorStudio: React.FC<UdzTaxSimulatorStudioProps> = ({
                   setCapexZar(featureValuation);
                   setCapexInputText(String(featureValuation));
                 }}
-                className="text-[11px] px-2 py-1 rounded border border-primary-300 dark:border-primary-700 bg-primary-50/50 dark:bg-primary-950/40 text-primary-700 dark:text-primary-300 font-semibold cursor-pointer"
+                className="min-h-6 text-[11px] px-2 py-1 rounded border border-primary-300 dark:border-primary-700 bg-primary-50/50 dark:bg-primary-950/40 text-primary-700 dark:text-primary-300 font-semibold cursor-pointer"
                 title="Sync with parcel official municipal valuation"
               >
                 Parcel Roll ({formatZar(featureValuation)})
@@ -593,7 +594,7 @@ export const UdzTaxSimulatorStudio: React.FC<UdzTaxSimulatorStudioProps> = ({
                   setCapexZar(preset.value);
                   setCapexInputText(String(preset.value));
                 }}
-                className={`text-[11px] px-2 py-1 rounded border transition-colors cursor-pointer ${
+                className={`min-h-6 text-[11px] px-2 py-1 rounded border transition-colors cursor-pointer ${
                   capexZar === preset.value
                     ? 'bg-primary-50 text-primary-700 border-primary-300 dark:bg-primary-950 dark:text-primary-300 dark:border-primary-800 font-bold'
                     : 'bg-elevated text-fg-secondary border-border-default hover:border-surface-300'
@@ -876,7 +877,7 @@ export const UdzTaxSimulatorStudio: React.FC<UdzTaxSimulatorStudioProps> = ({
             <button
               type="button"
               onClick={() => setPinnedScenarios([])}
-              className="inline-flex min-h-6 items-center text-xs font-medium text-surface-500 hover:text-state-error transition-colors cursor-pointer"
+              className="min-h-6 text-xs font-medium text-surface-500 hover:text-state-error transition-colors cursor-pointer"
             >
               Clear All
             </button>

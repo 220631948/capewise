@@ -193,7 +193,7 @@ export const AddBookmarkDialog: React.FC<AddBookmarkDialogProps> = ({ isOpen, on
               value={label}
               onChange={(e) => setLabel(e.target.value)}
               placeholder="e.g. Interesting parcel, central business district"
-              className="w-full px-3 py-2 border border-surface-200 rounded-md text-sm focus:outline-none focus:ring-1 focus:ring-state-error bg-surface-50"
+              className="w-full px-3 py-2 border border-border-control rounded-md text-sm focus:outline-none focus:ring-1 focus:ring-state-error bg-surface-50"
             />
           </div>
 
@@ -204,7 +204,7 @@ export const AddBookmarkDialog: React.FC<AddBookmarkDialogProps> = ({ isOpen, on
               onChange={(e) => setNotes(e.target.value)}
               placeholder="Add your analysis or context"
               rows={3}
-              className="w-full px-3 py-2 border border-surface-200 rounded-md text-sm focus:outline-none focus:ring-1 focus:ring-state-error bg-surface-50 resize-none"
+              className="w-full px-3 py-2 border border-border-control rounded-md text-sm focus:outline-none focus:ring-1 focus:ring-state-error bg-surface-50 resize-none"
             />
           </div>
 
@@ -213,7 +213,7 @@ export const AddBookmarkDialog: React.FC<AddBookmarkDialogProps> = ({ isOpen, on
             <select
               value={projectId}
               onChange={(e) => setProjectId(e.target.value)}
-              className="w-full px-3 py-2 border border-surface-200 rounded-md text-sm focus:outline-none focus:ring-1 focus:ring-state-error bg-surface-50"
+              className="w-full px-3 py-2 border border-border-control rounded-md text-sm focus:outline-none focus:ring-1 focus:ring-state-error bg-surface-50"
             >
               <option value="">-- No Project --</option>
               {projects.map((p) => (
