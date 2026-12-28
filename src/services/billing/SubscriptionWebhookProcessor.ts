@@ -142,6 +142,19 @@ export class SubscriptionWebhookProcessor {
       };
     }
 
+    if (
+      typeof input.amountZar !== 'number' ||
+      !Number.isFinite(input.amountZar) ||
+      input.amountZar <= 0 ||
+      Math.abs(input.amountZar - plan.monthlyPriceZar) > 0.01 + 1e-9
+    ) {
+      return {
+        success: false,
+        alreadyProcessed: false,
+        message: 'AMOUNT_MISMATCH',
+      };
+    }
+
     let priorTokenToCancel: string | null = null;
 
     const txResult = await this.deps.db.runTransaction(async (transaction: any) => {

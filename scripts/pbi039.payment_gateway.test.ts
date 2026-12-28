@@ -22,10 +22,12 @@ import {
   doesEntitlementTokenMatchRequest,
   doesProfileCover,
   isValidOrderLookupToken,
+  payfastUrlEncode,
   resolvePaymentProvider,
   type CreateCheckoutParams,
   type WebhookPayload,
 } from '../src/services/commercial/PaymentGatewayService.ts';
+import { SubscriptionWebhookProcessor } from '../src/services/billing/SubscriptionWebhookProcessor.ts';
 
 describe('PBI-039: Commercial Payment Gateway & Entitlement Service', () => {
   const secretKey = 'test-secret-key-for-commercial-tokens';
@@ -804,6 +806,364 @@ describe('PBI-039: Commercial Payment Gateway & Entitlement Service', () => {
       assert.equal(isValidOrderLookupToken('pf_ord_1234'), false);
       assert.equal(isValidOrderLookupToken('pf_ord_' + 'g'.repeat(32)), false);
       assert.equal(isValidOrderLookupToken(''), false);
+    });
+  });
+
+  describe('PayFast ITN Encoding, Merchant/Server Validation, Sandbox Defaults & Amount Integrity', () => {
+    test('26. payfastUrlEncode matches PHP urlencode rules for spaces and ! \' ( ) *', () => {
+      assert.equal(
+        payfastUrlEncode("CapeWise Factual Snapshot (Erf 55443 Claremont)!'*"),
+        'CapeWise+Factual+Snapshot+%28Erf+55443+Claremont%29%21%27%2A'
+      );
+      assert.equal(
+        payfastUrlEncode('  my pass (word)!  '),
+        'my+pass+%28word%29%21'
+      );
+    });
+
+    test('27. PayFast createSession and verifyWebhook produce PHP-compatible MD5 for parenthesized item_name and passphrase with spaces', async () => {
+      const passphrase = 'cape wise (pass)!';
+      const pfProvider = new PayFastPaymentProvider({
+        merchantId: '10000100',
+        merchantKey: '46f0cd694581a',
+        passphrase,
+        isSandbox: true,
+      });
+
+      const session = await pfProvider.createSession({
+        amountZar: 199,
+        reference: 'ord_paren_001',
+        buyerEmail: 'buyer@example.com',
+        itemName: 'CapeWise Factual Snapshot (Erf 55443 Claremont)',
+        returnUrl: 'https://capewise.co.za/commercial/success',
+        cancelUrl: 'https://capewise.co.za/commercial/cancel',
+      });
+
+      // Verify checkout URL query string encodes parentheses and signature matches PHP urlencode rules
+      assert.ok(
+        session.checkoutUrl.includes('item_name=CapeWise+Factual+Snapshot+%28Erf+55443+Claremont%29'),
+        'checkoutUrl must PHP-urlencode parentheses in item_name'
+      );
+      const rawQuery = session.checkoutUrl.split('?')[1];
+      const sigIdx = rawQuery.lastIndexOf('&signature=');
+      assert.ok(sigIdx > 0, 'checkoutUrl must include signature');
+      const paramsBeforeSig = rawQuery.slice(0, sigIdx);
+      const urlSig = rawQuery.slice(sigIdx + '&signature='.length);
+      const expectedCheckoutSig = crypto
+        .createHash('md5')
+        .update(`${paramsBeforeSig}&passphrase=${payfastUrlEncode(passphrase)}`)
+        .digest('hex');
+      assert.equal(urlSig, expectedCheckoutSig);
+
+      // Verify ITN payload with parenthesized item_name & matching merchant_id
+      const itnFields: Record<string, string> = {
+        m_payment_id: 'ord_paren_001',
+        pf_payment_id: '12345678',
+        payment_status: 'COMPLETE',
+        item_name: 'CapeWise Factual Snapshot (Erf 55443 Claremont)',
+        amount_gross: '199.00',
+        merchant_id: '10000100',
+      };
+      const phpParamString =
+        Object.entries(itnFields)
+          .map(([k, v]) => `${k}=${payfastUrlEncode(v)}`)
+          .join('&') + `&passphrase=${payfastUrlEncode(passphrase)}`;
+      const phpSignature = crypto.createHash('md5').update(phpParamString).digest('hex');
+
+      assert.equal(
+        await pfProvider.verifyWebhook({}, { ...itnFields, signature: phpSignature }),
+        true,
+        'ITN with parenthesized item_name signed with PHP urlencode must verify'
+      );
+
+      // Subscription item_name with (Monthly) also verifies
+      const subItnFields: Record<string, string> = {
+        m_payment_id: 'sub_tenant1_abc123',
+        pf_payment_id: '87654321',
+        payment_status: 'COMPLETE',
+        item_name: 'CapeWise Pro Plan (Monthly)',
+        amount_gross: '299.00',
+        merchant_id: '10000100',
+      };
+      const subParamString =
+        Object.entries(subItnFields)
+          .map(([k, v]) => `${k}=${payfastUrlEncode(v)}`)
+          .join('&') + `&passphrase=${payfastUrlEncode(passphrase)}`;
+      const subSignature = crypto.createHash('md5').update(subParamString).digest('hex');
+      assert.equal(await pfProvider.verifyWebhook({}, { ...subItnFields, signature: subSignature }), true);
+    });
+
+    test('28. PayFast verifyWebhook rejects mismatched or empty merchant_id even with valid MD5 signature', async () => {
+      const passphrase = 'test_passphrase_secret';
+      const pfProvider = new PayFastPaymentProvider({
+        merchantId: '10000100',
+        merchantKey: '46f0cd694581a',
+        passphrase,
+        isSandbox: true,
+      });
+
+      const sign = (fields: Record<string, string>) => {
+        const paramString =
+          Object.entries(fields)
+            .filter(([, v]) => v.trim() !== '')
+            .map(([k, v]) => `${k}=${payfastUrlEncode(v)}`)
+            .join('&') + `&passphrase=${payfastUrlEncode(passphrase)}`;
+        return crypto.createHash('md5').update(paramString).digest('hex');
+      };
+
+      const wrongMerchant = {
+        m_payment_id: 'ord_wrong_mid',
+        payment_status: 'COMPLETE',
+        amount_gross: '199.00',
+        merchant_id: '99999999',
+      };
+      assert.equal(
+        await pfProvider.verifyWebhook({}, { ...wrongMerchant, signature: sign(wrongMerchant) }),
+        false,
+        'mismatched merchant_id must be rejected'
+      );
+
+      const emptyMerchant = {
+        m_payment_id: 'ord_empty_mid',
+        payment_status: 'COMPLETE',
+        amount_gross: '199.00',
+        merchant_id: '',
+      };
+      assert.equal(
+        await pfProvider.verifyWebhook({}, { ...emptyMerchant, signature: sign(emptyMerchant) }),
+        false,
+        'empty merchant_id must be rejected'
+      );
+    });
+
+    test('29. PayFast verifyWebhook server-to-server /eng/query/validate confirmation succeeds on VALID and fails closed otherwise', async () => {
+      const passphrase = 'test_passphrase_secret';
+      const itnFields = {
+        m_payment_id: 'ord_s2s_001',
+        payment_status: 'COMPLETE',
+        item_name: 'CapeWise Feasibility Dossier (Erf 1029 Camps Bay)',
+        amount_gross: '450.00',
+        merchant_id: '10000100',
+      };
+      const paramString =
+        Object.entries(itnFields)
+          .map(([k, v]) => `${k}=${payfastUrlEncode(v)}`)
+          .join('&') + `&passphrase=${payfastUrlEncode(passphrase)}`;
+      const signature = crypto.createHash('md5').update(paramString).digest('hex');
+
+      const capturedCalls: Array<{ url: string; body: string }> = [];
+      const validFetch: typeof fetch = async (input, init) => {
+        capturedCalls.push({ url: String(input), body: String(init?.body ?? '') });
+        return new Response('VALID', { status: 200 });
+      };
+
+      const liveProvider = new PayFastPaymentProvider({
+        merchantId: '10000100',
+        merchantKey: '46f0cd694581a',
+        passphrase,
+        isSandbox: false,
+        validateWithServer: true,
+        fetchFn: validFetch,
+      });
+
+      assert.equal(await liveProvider.verifyWebhook({}, { ...itnFields, signature }), true);
+      assert.equal(capturedCalls.length, 1);
+      assert.equal(capturedCalls[0].url, 'https://www.payfast.co.za/eng/query/validate');
+      assert.ok(!capturedCalls[0].body.includes('passphrase='), 'must not send passphrase to /eng/query/validate');
+      assert.ok(!capturedCalls[0].body.includes('signature='), 'must not send signature to /eng/query/validate');
+
+      // INVALID response fails closed
+      const invalidProvider = new PayFastPaymentProvider({
+        merchantId: '10000100',
+        merchantKey: '46f0cd694581a',
+        passphrase,
+        isSandbox: true,
+        validateWithServer: true,
+        fetchFn: async () => new Response('INVALID', { status: 200 }),
+      });
+      assert.equal(await invalidProvider.verifyWebhook({}, { ...itnFields, signature }), false);
+
+      // Network / timeout error fails closed
+      const timeoutProvider = new PayFastPaymentProvider({
+        merchantId: '10000100',
+        merchantKey: '46f0cd694581a',
+        passphrase,
+        isSandbox: true,
+        validateWithServer: true,
+        validateTimeoutMs: 50,
+        fetchFn: async () => {
+          throw new Error('AbortError');
+        },
+      });
+      assert.equal(await timeoutProvider.verifyWebhook({}, { ...itnFields, signature }), false);
+    });
+
+    test('30. resolvePaymentProvider defaults PAYFAST_SANDBOX to false in production and true in non-production', async () => {
+      const prodDefault = resolvePaymentProvider({
+        NODE_ENV: 'production',
+        PAYFAST_MERCHANT_ID: '10000100',
+        PAYFAST_MERCHANT_KEY: '46f0cd694581a',
+      }) as PayFastPaymentProvider;
+      const prodSession = await prodDefault.createSession({
+        amountZar: 199,
+        reference: 'ord_prod_1',
+        buyerEmail: 'buyer@example.com',
+        itemName: 'CapeWise Factual Snapshot (Erf 1)',
+        returnUrl: 'https://capewise.co.za/commercial/success',
+        cancelUrl: 'https://capewise.co.za/commercial/cancel',
+      });
+      assert.ok(
+        prodSession.checkoutUrl.startsWith('https://www.payfast.co.za/eng/process?'),
+        'production without PAYFAST_SANDBOX must target live PayFast'
+      );
+
+      const prodExplicitSandbox = resolvePaymentProvider({
+        NODE_ENV: 'production',
+        PAYFAST_MERCHANT_ID: '10000100',
+        PAYFAST_MERCHANT_KEY: '46f0cd694581a',
+        PAYFAST_SANDBOX: 'true',
+      }) as PayFastPaymentProvider;
+      const prodSandboxSession = await prodExplicitSandbox.createSession({
+        amountZar: 199,
+        reference: 'ord_prod_sbx',
+        buyerEmail: 'buyer@example.com',
+        itemName: 'CapeWise Factual Snapshot (Erf 1)',
+        returnUrl: 'https://capewise.co.za/commercial/success',
+        cancelUrl: 'https://capewise.co.za/commercial/cancel',
+      });
+      assert.ok(
+        prodSandboxSession.checkoutUrl.startsWith('https://sandbox.payfast.co.za/eng/process?'),
+        'production with PAYFAST_SANDBOX=true must target sandbox PayFast'
+      );
+
+      const devDefault = resolvePaymentProvider({
+        NODE_ENV: 'development',
+        PAYFAST_MERCHANT_ID: '10000100',
+        PAYFAST_MERCHANT_KEY: '46f0cd694581a',
+      }) as PayFastPaymentProvider;
+      const devSession = await devDefault.createSession({
+        amountZar: 199,
+        reference: 'ord_dev_1',
+        buyerEmail: 'buyer@example.com',
+        itemName: 'CapeWise Factual Snapshot (Erf 1)',
+        returnUrl: 'https://capewise.co.za/commercial/success',
+        cancelUrl: 'https://capewise.co.za/commercial/cancel',
+      });
+      assert.ok(
+        devSession.checkoutUrl.startsWith('https://sandbox.payfast.co.za/eng/process?'),
+        'non-production without PAYFAST_SANDBOX must default to sandbox PayFast'
+      );
+    });
+
+    test('31. SubscriptionWebhookProcessor rejects missing or underpaid COMPLETE amounts and allows R0.01 tolerance', async () => {
+      const processor = new SubscriptionWebhookProcessor({ db: mockDb as any });
+
+      const missingRes = await processor.process({
+        tenantId: 'tenant-amt-check',
+        planId: 'pro',
+        gatewayPaymentId: 'pf_sub_missing_amt',
+        gatewayId: 'payfast',
+        status: 'COMPLETE',
+      });
+      assert.equal(missingRes.success, false);
+      assert.equal(missingRes.message, 'AMOUNT_MISMATCH');
+      assert.equal(mockDbState['transactions/tx_pf_sub_missing_amt'], undefined);
+
+      const underpaidRes = await processor.process({
+        tenantId: 'tenant-amt-check',
+        planId: 'pro',
+        gatewayPaymentId: 'pf_sub_underpaid',
+        gatewayId: 'payfast',
+        status: 'COMPLETE',
+        amountZar: 199,
+      });
+      assert.equal(underpaidRes.success, false);
+      assert.equal(underpaidRes.message, 'AMOUNT_MISMATCH');
+      assert.equal(mockDbState['transactions/tx_pf_sub_underpaid'], undefined);
+
+      const toleranceRes = await processor.process({
+        tenantId: 'tenant-amt-check',
+        planId: 'pro',
+        gatewayPaymentId: 'pf_sub_tolerance',
+        gatewayId: 'payfast',
+        status: 'COMPLETE',
+        amountZar: 298.99,
+      });
+      assert.equal(toleranceRes.success, true);
+      assert.equal(toleranceRes.transaction?.amountZar, 299);
+    });
+
+    test('32. verifyDossierWebhookAmount enforces Tier 1 (R199), Tier 2 (R450), and verified Tier 1->2 upgrade (R251)', async () => {
+      // Tier 1 exact & tolerance
+      assert.equal(
+        (await gateway.verifyDossierWebhookAmount({ profile: 'TIER_1_FACTUAL', amountZar: 199 })).valid,
+        true
+      );
+      assert.equal(
+        (await gateway.verifyDossierWebhookAmount({ profile: 'TIER_1_FACTUAL', amountZar: 199.01 })).valid,
+        true
+      );
+      assert.equal(
+        (await gateway.verifyDossierWebhookAmount({ profile: 'TIER_1_FACTUAL', amountZar: 198.5 })).valid,
+        false
+      );
+      assert.equal(
+        (await gateway.verifyDossierWebhookAmount({ profile: 'TIER_1_FACTUAL', amountZar: NaN })).valid,
+        false
+      );
+
+      // Tier 2 full price vs underpaid vs unverified upgrade delta
+      assert.equal(
+        (await gateway.verifyDossierWebhookAmount({ profile: 'TIER_2_FEASIBILITY', amountZar: 450 })).valid,
+        true
+      );
+      assert.equal(
+        (await gateway.verifyDossierWebhookAmount({
+          profile: 'TIER_2_FEASIBILITY',
+          amountZar: 251,
+          buyerEmail: 'newbuyer@example.com',
+          sg26: 'C01600000000999900000',
+        })).valid,
+        false,
+        'R251 Tier 2 payment without a prior paid Tier 1 order must be rejected'
+      );
+
+      // Record a prior paid Tier 1 order for buyer + parcel, then verify R251 upgrade succeeds
+      await gateway.processWebhookPayment({
+        pspReference: 'pf_prior_tier1_upgrade_test',
+        sessionId: 'sess_prior_tier1',
+        amountZar: 199,
+        status: 'COMPLETE',
+        buyerEmail: 'upgrader@example.com',
+        uid: 'uid_upgrader',
+        sg26: 'C01600010000777700000',
+        erfNumber: '7777',
+        suburb: 'Claremont',
+        profile: 'TIER_1_FACTUAL',
+      });
+
+      const upgradeCheck = await gateway.verifyDossierWebhookAmount({
+        profile: 'TIER_2_FEASIBILITY',
+        amountZar: 251,
+        buyerEmail: 'upgrader@example.com',
+        uid: 'uid_upgrader',
+        sg26: 'C01600010000777700000',
+        erfNumber: '7777',
+      });
+      assert.equal(upgradeCheck.valid, true);
+      assert.equal(upgradeCheck.isUpgrade, true);
+      assert.equal(upgradeCheck.expectedAmountZar, 251);
+
+      // Different buyer cannot piggyback on someone else's Tier 1 order
+      const otherBuyerCheck = await gateway.verifyDossierWebhookAmount({
+        profile: 'TIER_2_FEASIBILITY',
+        amountZar: 251,
+        buyerEmail: 'attacker@example.com',
+        uid: 'uid_attacker',
+        sg26: 'C01600010000777700000',
+        erfNumber: '7777',
+      });
+      assert.equal(otherBuyerCheck.valid, false);
     });
   });
 });

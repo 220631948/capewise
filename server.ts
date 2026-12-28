@@ -3097,6 +3097,12 @@ async function startServer() {
         const normalizedStatus =
           rawStatus === 'COMPLETE' ? 'COMPLETE' : rawStatus === 'CANCELLED' ? 'CANCELLED' : 'FAILED';
 
+        const rawSubAmount = payload.amount_gross ?? payload.amountZar;
+        const parsedSubAmount =
+          rawSubAmount !== undefined && rawSubAmount !== null && String(rawSubAmount).trim() !== ''
+            ? Number(rawSubAmount)
+            : undefined;
+
         const processor = new SubscriptionWebhookProcessor({
           db,
           cancelPriorSubscription:
@@ -3111,7 +3117,7 @@ async function startServer() {
             gatewayPaymentId,
             gatewayId: provider.name || 'payfast',
             status: normalizedStatus,
-            amountZar: Number(payload.amount_gross || payload.amountZar || 0),
+            amountZar: parsedSubAmount,
             subscriptionToken: typeof payload.token === 'string' ? payload.token : null,
           }),
           new Promise<never>((_, reject) =>
@@ -3121,6 +3127,9 @@ async function startServer() {
 
         if (!subResult.success && subResult.message === 'INVALID_PLAN_TIER') {
           return res.status(400).json({ error: 'Invalid subscription plan tier', code: 'INVALID_PLAN_TIER' });
+        }
+        if (!subResult.success && subResult.message === 'AMOUNT_MISMATCH') {
+          return res.status(400).json({ error: 'Payment amount does not match expected plan price', code: 'AMOUNT_MISMATCH' });
         }
 
         return res.status(200).json({
@@ -3133,12 +3142,36 @@ async function startServer() {
       }
 
       const pspReference = payload.m_payment_id || payload.pspReference || payload.pf_payment_id || `pf_${Date.now()}`;
-      const amountZar = Number(payload.amount_gross || payload.amountZar || 199);
+      const rawAmount = payload.amount_gross ?? payload.amountZar;
+      const amountZar =
+        rawAmount !== undefined && rawAmount !== null && String(rawAmount).trim() !== ''
+          ? Number(rawAmount)
+          : NaN;
       const status = (payload.payment_status === 'COMPLETE' || payload.status === 'COMPLETE') ? 'COMPLETE' : (payload.status || 'FAILED');
       const buyerEmail = payload.email_address || payload.buyerEmail || 'buyer@example.com';
       const custom_str1 = payload.custom_str1 || payload.uid;
       const custom_str2 = payload.custom_str2 || payload.sg26;
       const custom_str3 = payload.custom_str3 || payload.profile || 'TIER_1_FACTUAL';
+      const profile: DossierProfile =
+        String(custom_str3).trim() === 'TIER_2_FEASIBILITY' ? 'TIER_2_FEASIBILITY' : 'TIER_1_FACTUAL';
+
+      if (status === 'COMPLETE') {
+        const amountCheck = await paymentService.verifyDossierWebhookAmount({
+          profile,
+          amountZar,
+          buyerEmail,
+          uid: custom_str1 ? String(custom_str1) : undefined,
+          sg26: custom_str2 ? String(custom_str2) : undefined,
+          erfNumber: payload.erfNumber ? String(payload.erfNumber) : undefined,
+          upgradeFromOrderId: payload.upgradeFromOrderId ? String(payload.upgradeFromOrderId) : undefined,
+        });
+        if (!amountCheck.valid) {
+          return res.status(400).json({
+            error: 'Payment amount does not match expected dossier price',
+            code: 'AMOUNT_MISMATCH',
+          });
+        }
+      }
 
       // A Firestore transaction never rejects when the backend is unreachable — it
       // never settles, so the webhook would hang with no response at all. Bound
@@ -3154,7 +3187,7 @@ async function startServer() {
           sg26: custom_str2,
           erfNumber: payload.item_name || 'Parcel',
           suburb: 'Cape Town',
-          profile: custom_str3 as DossierProfile,
+          profile,
         }),
         new Promise<never>((_, reject) =>
           setTimeout(() => reject(new Error('FIRESTORE_TIMEOUT')), 10000)
@@ -7404,6 +7437,12 @@ async function startServer() {
       if (!gateway) {
         return res.status(503).json({ error: 'Payment gateway not configured', code: 'PSP_NOT_CONFIGURED' });
       }
+      // Reject MockPaymentProvider on webhook routes: MockPaymentProvider.verifyWebhook
+      // accepts any payload, so only a real PSP may authorize commercial fulfillment.
+      const provider = (gateway as any).provider;
+      if (!provider || provider instanceof MockPaymentProvider) {
+        return res.status(503).json({ error: 'Payment gateway not configured', code: 'PSP_NOT_CONFIGURED' });
+      }
 
       // Normalize both PayFast ITN form payloads and JSON webhook payloads
       const normalizedStatus = String(rawBody.payment_status || rawBody.status || '').trim().toUpperCase();
@@ -7411,7 +7450,11 @@ async function startServer() {
       const sessionId = String(
         rawBody.sessionId || (rawBody.m_payment_id ? `pf_${rawBody.m_payment_id}` : '')
       ).trim();
-      const amountZar = Number(rawBody.amount_gross ?? rawBody.amountZar ?? 0);
+      const rawAmount = rawBody.amount_gross ?? rawBody.amountZar;
+      const amountZar =
+        rawAmount !== undefined && rawAmount !== null && String(rawAmount).trim() !== ''
+          ? Number(rawAmount)
+          : NaN;
       const buyerEmail = String(rawBody.email_address || rawBody.buyerEmail || '').trim();
       const erfNumber = String(rawBody.custom_str1 || rawBody.erfNumber || '').trim();
       const suburb = String(rawBody.custom_str2 || rawBody.suburb || 'Cape Town').trim();
@@ -7435,6 +7478,23 @@ async function startServer() {
       const db = getDb();
       if (!db) {
         return res.status(503).json({ error: 'Seal ledger is unreachable', code: 'SEAL_STORE_UNAVAILABLE' });
+      }
+
+      // Verify paid amount against Tier 1 (R199), Tier 2 (R450), or verified Tier 1 -> Tier 2 upgrade (R251)
+      const amountCheck = await gateway.verifyDossierWebhookAmount({
+        profile,
+        amountZar,
+        buyerEmail,
+        uid: rawBody.uid ? String(rawBody.uid) : undefined,
+        sg26,
+        erfNumber,
+        upgradeFromOrderId: rawBody.upgradeFromOrderId ? String(rawBody.upgradeFromOrderId) : undefined,
+      });
+      if (!amountCheck.valid) {
+        return res.status(400).json({
+          error: 'Payment amount does not match expected dossier price',
+          code: 'AMOUNT_MISMATCH',
+        });
       }
 
       // Idempotency fast-path: if already processed, return existing entitlement without rebuilding PDF

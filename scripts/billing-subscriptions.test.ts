@@ -214,13 +214,27 @@ describe('Billing & Plans — Atomic Webhook Processor, Idempotency & Cancellati
     const processor = new SubscriptionWebhookProcessor({ db: fakeDb as any });
     const fixedNow = new Date('2026-12-21T10:00:00.000Z');
 
+    // Underpaid COMPLETE webhook must be rejected before writing subscription or VAT receipt
+    const underpaid = await processor.process({
+      tenantId: 'tenant-pilot',
+      planId: 'pro',
+      gatewayPaymentId: 'pf_itn_9001_underpaid',
+      gatewayId: 'payfast',
+      status: 'COMPLETE',
+      amountZar: 1,
+      subscriptionToken: 'pf_sub_tok_abc',
+      now: fixedNow,
+    });
+    assert.equal(underpaid.success, false);
+    assert.equal(underpaid.message, 'AMOUNT_MISMATCH');
+
     const res = await processor.process({
       tenantId: 'tenant-pilot',
       planId: 'pro',
       gatewayPaymentId: 'pf_itn_9001',
       gatewayId: 'payfast',
       status: 'COMPLETE',
-      amountZar: 1, // Client/payload amount ignored in favor of server PLAN_CATALOG.pro (299)
+      amountZar: 299,
       subscriptionToken: 'pf_sub_tok_abc',
       now: fixedNow,
     });
@@ -263,6 +277,7 @@ describe('Billing & Plans — Atomic Webhook Processor, Idempotency & Cancellati
       gatewayPaymentId: 'pf_itn_9001',
       gatewayId: 'payfast',
       status: 'COMPLETE',
+      amountZar: 299,
       now: new Date('2026-12-21T10:05:00.000Z'),
     });
 

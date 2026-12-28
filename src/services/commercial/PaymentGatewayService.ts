@@ -383,6 +383,47 @@ export class MockPaymentProvider implements IPaymentProvider {
   }
 }
 
+/**
+ * PHP-compatible `urlencode` for PayFast signature generation and ITN verification.
+ * Trims whitespace, encodes spaces as `+`, and percent-encodes `!`, `'`, `(`, `)`, `*`
+ * using uppercase hex digits so parenthesized item names (e.g. `(Erf ...)` and `(Monthly)`)
+ * match PayFast's PHP signature calculation byte-for-byte.
+ */
+export function payfastUrlEncode(value: string): string {
+  return encodeURIComponent(value.trim())
+    .replace(/%20/g, '+')
+    .replace(/[!'()*]/g, (ch) => `%${ch.charCodeAt(0).toString(16).toUpperCase()}`);
+}
+
+export const PAYMENT_AMOUNT_TOLERANCE_ZAR = 0.01;
+
+/**
+ * Checks whether a received ZAR payment amount matches an expected ZAR price within
+ * a small rounding tolerance (default R0.01). Fails closed on missing, non-finite, or <= 0 values.
+ */
+export function isAmountWithinTolerance(
+  receivedZar: number | undefined | null,
+  expectedZar: number,
+  toleranceZar = PAYMENT_AMOUNT_TOLERANCE_ZAR
+): boolean {
+  if (typeof receivedZar !== 'number' || !Number.isFinite(receivedZar) || receivedZar <= 0) {
+    return false;
+  }
+  if (!Number.isFinite(expectedZar) || expectedZar <= 0) {
+    return false;
+  }
+  return Math.abs(receivedZar - expectedZar) <= toleranceZar + 1e-9;
+}
+
+function isRunningInUnitTest(): boolean {
+  return (
+    process.env.NODE_ENV === 'test' ||
+    Boolean(process.env.NODE_TEST_CONTEXT) ||
+    process.execArgv.includes('--test') ||
+    process.argv.some((arg) => /\.test\.[cm]?[jt]sx?$/.test(arg))
+  );
+}
+
 export class PayFastPaymentProvider implements IPaymentProvider {
   name = 'payfast';
 
@@ -393,6 +434,8 @@ export class PayFastPaymentProvider implements IPaymentProvider {
       passphrase?: string;
       isSandbox?: boolean;
       fetchFn?: typeof fetch;
+      validateWithServer?: boolean;
+      validateTimeoutMs?: number;
     }
   ) {}
 
@@ -419,10 +462,7 @@ export class PayFastPaymentProvider implements IPaymentProvider {
 
     const paramString = Object.keys(signedEntries)
       .sort()
-      .map(
-        (key) =>
-          `${key}=${encodeURIComponent(signedEntries[key]).replace(/%20/g, '+')}`
-      )
+      .map((key) => `${key}=${payfastUrlEncode(signedEntries[key])}`)
       .join('&');
 
     return crypto.createHash('md5').update(paramString).digest('hex');
@@ -633,17 +673,23 @@ export class PayFastPaymentProvider implements IPaymentProvider {
       orderedParams.cycles = String(params.subscription.cycles);
     }
 
-    const searchParams = new URLSearchParams(orderedParams);
+    const orderedEntries = Object.entries(orderedParams).filter(
+      ([, value]) => value !== undefined && value !== null && String(value).trim() !== ''
+    );
+    const paramString = orderedEntries
+      .map(([key, value]) => `${key}=${payfastUrlEncode(value)}`)
+      .join('&');
 
-    if (this.config.passphrase) {
-      const pfParamString = searchParams.toString() + `&passphrase=${encodeURIComponent(this.config.passphrase.trim())}`;
+    let queryString = paramString;
+    if (this.config.passphrase && this.config.passphrase.trim()) {
+      const pfParamString = `${paramString}&passphrase=${payfastUrlEncode(this.config.passphrase)}`;
       const signature = crypto.createHash('md5').update(pfParamString).digest('hex');
-      searchParams.append('signature', signature);
+      queryString = `${paramString}&signature=${signature}`;
     }
 
     return {
       sessionId,
-      checkoutUrl: `${baseUrl}?${searchParams.toString()}`,
+      checkoutUrl: `${baseUrl}?${queryString}`,
     };
   }
 
@@ -653,10 +699,15 @@ export class PayFastPaymentProvider implements IPaymentProvider {
     const { signature, ...rest } = rawBody;
     if (!signature || typeof signature !== 'string') return false;
 
-    const passphraseSuffix = `&passphrase=${encodeURIComponent(this.config.passphrase.trim()).replace(/%20/g, '+')}`;
+    if (rest.merchant_id !== undefined) {
+      if (String(rest.merchant_id ?? '').trim() !== this.config.merchantId.trim()) {
+        return false;
+      }
+    }
 
-    const encodeEntry = (k: string) =>
-      `${k}=${encodeURIComponent(String(rest[k]).trim()).replace(/%20/g, '+')}`;
+    const passphraseSuffix = `&passphrase=${payfastUrlEncode(this.config.passphrase)}`;
+
+    const encodeEntry = (k: string) => `${k}=${payfastUrlEncode(String(rest[k]))}`;
 
     const nonEmptyKeys = Object.keys(rest).filter(
       (k) => rest[k] !== undefined && rest[k] !== null && String(rest[k]).trim() !== ''
@@ -670,11 +721,46 @@ export class PayFastPaymentProvider implements IPaymentProvider {
     };
 
     // Check PayFast ITN field order first, then sorted key order (for JSON webhook callers)
-    const rawOrderString = nonEmptyKeys.map(encodeEntry).join('&') + passphraseSuffix;
-    if (compareDigest(rawOrderString)) return true;
+    const rawPayloadString = nonEmptyKeys.map(encodeEntry).join('&');
+    let matchedPayloadString: string | null = null;
+    if (compareDigest(rawPayloadString + passphraseSuffix)) {
+      matchedPayloadString = rawPayloadString;
+    } else {
+      const sortedPayloadString = [...nonEmptyKeys].sort().map(encodeEntry).join('&');
+      if (compareDigest(sortedPayloadString + passphraseSuffix)) {
+        matchedPayloadString = sortedPayloadString;
+      }
+    }
+    if (!matchedPayloadString) return false;
 
-    const sortedOrderString = [...nonEmptyKeys].sort().map(encodeEntry).join('&') + passphraseSuffix;
-    return compareDigest(sortedOrderString);
+    const shouldValidateWithServer =
+      this.config.validateWithServer !== undefined
+        ? this.config.validateWithServer
+        : !isRunningInUnitTest();
+
+    if (!shouldValidateWithServer) {
+      return true;
+    }
+
+    const validateUrl = this.config.isSandbox
+      ? 'https://sandbox.payfast.co.za/eng/query/validate'
+      : 'https://www.payfast.co.za/eng/query/validate';
+    const fetchImpl = this.config.fetchFn ?? fetch;
+    const timeoutMs = this.config.validateTimeoutMs ?? 5000;
+
+    try {
+      const response = await fetchImpl(validateUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: matchedPayloadString,
+        signal: AbortSignal.timeout(timeoutMs),
+      });
+      if (!response.ok) return false;
+      const bodyText = (await response.text()).trim();
+      return bodyText === 'VALID';
+    } catch {
+      return false;
+    }
   }
 }
 
@@ -790,11 +876,15 @@ export function resolvePaymentProvider(
   const merchantId = env.PAYFAST_MERCHANT_ID;
   const merchantKey = env.PAYFAST_MERCHANT_KEY;
   if (merchantId && merchantKey) {
+    const isProduction = env.NODE_ENV === 'production';
+    const isSandbox = isProduction
+      ? env.PAYFAST_SANDBOX === 'true'
+      : env.PAYFAST_SANDBOX !== 'false';
     return new PayFastPaymentProvider({
       merchantId,
       merchantKey,
       passphrase: env.PAYFAST_PASSPHRASE,
-      isSandbox: env.PAYFAST_SANDBOX !== 'false',
+      isSandbox,
     });
   }
 
@@ -878,6 +968,123 @@ export class PaymentGatewayService {
       return { amountZar: upgradeDelta, isUpgrade: true };
     }
     return { amountZar: basePrice, isUpgrade: false };
+  }
+
+  /**
+   * Verify that an incoming dossier webhook payment amount matches the expected
+   * Tier 1 (R199), Tier 2 (R450), or verified Tier 1 -> Tier 2 upgrade delta (R251)
+   * within a R0.01 rounding tolerance.
+   */
+  public async verifyDossierWebhookAmount(params: {
+    profile: DossierProfile;
+    amountZar: number;
+    buyerEmail?: string;
+    uid?: string;
+    sg26?: string;
+    erfNumber?: string;
+    upgradeFromOrderId?: string;
+  }): Promise<{ valid: boolean; expectedAmountZar: number; isUpgrade: boolean }> {
+    const base = this.calculatePriceZar(params.profile);
+    if (typeof params.amountZar !== 'number' || !Number.isFinite(params.amountZar) || params.amountZar <= 0) {
+      return { valid: false, expectedAmountZar: base.amountZar, isUpgrade: false };
+    }
+
+    if (isAmountWithinTolerance(params.amountZar, base.amountZar)) {
+      return { valid: true, expectedAmountZar: base.amountZar, isUpgrade: false };
+    }
+
+    // Legitimate Tier 1 -> Tier 2 upgrade (R251 delta): require a verified prior paid Tier 1 order
+    if (params.profile === 'TIER_2_FEASIBILITY') {
+      const tier1Price = this.calculatePriceZar('TIER_1_FACTUAL').amountZar;
+      const upgradeDelta = this.calculatePriceZar('TIER_2_FEASIBILITY', tier1Price).amountZar;
+      if (isAmountWithinTolerance(params.amountZar, upgradeDelta)) {
+        const hasPriorTier1 = await this.hasVerifiedPriorTier1Order({
+          buyerEmail: params.buyerEmail,
+          uid: params.uid,
+          sg26: params.sg26,
+          erfNumber: params.erfNumber,
+          upgradeFromOrderId: params.upgradeFromOrderId,
+        });
+        if (hasPriorTier1) {
+          return { valid: true, expectedAmountZar: upgradeDelta, isUpgrade: true };
+        }
+      }
+    }
+
+    return { valid: false, expectedAmountZar: base.amountZar, isUpgrade: false };
+  }
+
+  private async hasVerifiedPriorTier1Order(params: {
+    buyerEmail?: string;
+    uid?: string;
+    sg26?: string;
+    erfNumber?: string;
+    upgradeFromOrderId?: string;
+  }): Promise<boolean> {
+    if (!this.db) return false;
+    const tier1Price = this.calculatePriceZar('TIER_1_FACTUAL').amountZar;
+    const normEmail = params.buyerEmail ? params.buyerEmail.toLowerCase().trim() : '';
+    const normUid = params.uid ? params.uid.trim() : '';
+    const normSg26 = params.sg26 ? params.sg26.trim() : '';
+    const normErf = params.erfNumber ? params.erfNumber.trim() : '';
+
+    const matchesPriorTier1 = (data: Record<string, any> | undefined | null): boolean => {
+      if (!data) return false;
+      if (data.status !== 'PAID' || data.profile !== 'TIER_1_FACTUAL') return false;
+      const paidAmount = Number(data.amountZar);
+      if (!Number.isFinite(paidAmount) || paidAmount < tier1Price - PAYMENT_AMOUNT_TOLERANCE_ZAR - 1e-9) {
+        return false;
+      }
+
+      // Buyer must match when buyer identity is available
+      const docUid = typeof data.uid === 'string' ? data.uid.trim() : '';
+      const docEmail = typeof data.buyerEmail === 'string' ? data.buyerEmail.toLowerCase().trim() : '';
+      const buyerMatches =
+        (normUid && docUid && normUid === docUid) ||
+        (normEmail && docEmail && normEmail === docEmail);
+      if (!buyerMatches) return false;
+
+      // Parcel must match by sg26 or erfNumber
+      const docSg26 = typeof data.sg26 === 'string' ? data.sg26.trim() : '';
+      const docErf = typeof data.erfNumber === 'string' ? data.erfNumber.trim() : '';
+      if (normSg26 && docSg26) {
+        return normSg26 === docSg26;
+      }
+      if (normErf && docErf) {
+        return normErf === docErf;
+      }
+      return false;
+    };
+
+    try {
+      const col = this.db.collection('commercial_transactions');
+
+      if (params.upgradeFromOrderId) {
+        const snap = await col.doc(params.upgradeFromOrderId.trim()).get();
+        if (snap?.exists && matchesPriorTier1(snap.data())) {
+          return true;
+        }
+      }
+
+      if (typeof col.where === 'function') {
+        const queryField = normUid ? 'uid' : normEmail ? 'buyerEmail' : null;
+        const queryVal = normUid || normEmail;
+        if (!queryField || !queryVal) return false;
+
+        const snapshot = await col.where(queryField, '==', queryVal).get();
+        if (snapshot && !snapshot.empty) {
+          for (const doc of snapshot.docs) {
+            if (matchesPriorTier1(doc.data())) {
+              return true;
+            }
+          }
+        }
+      }
+    } catch {
+      return false;
+    }
+
+    return false;
   }
 
   /**
