@@ -71,15 +71,20 @@ import type {
 } from '@/services/branding/types';
 import {
   sanitizePdfText,
+  truncateText,
   type SanitizePdfTextOptions,
 } from '@/services/pdf/pdfTextLayout';
+import {
+  isValidLngLat,
+  NULL_ISLAND_EPSILON_EXACT,
+} from '@/utils/coordinateGuards';
 
 export interface PropertyPDFData {
   erfNumber: string;
   suburb: string;
   zoningCode: string;
   officialValue?: number | null;
-  lngLat: [number, number];
+  lngLat?: [number, number] | null;
   areaSqm?: number | null;
   layerName?: string;
   properties?: Record<string, any>;
@@ -132,11 +137,20 @@ export async function buildPropertyPDFReportBytes(
       : await fetchActiveTenantBranding();
 
   const pdfDoc = await PDFDocument.create();
-  pdfDoc.setTitle(`${resolvedBranding.displayName} - ERF ${data.erfNumber} Property Report`);
-  pdfDoc.setAuthor(resolvedBranding.displayName);
+  pdfDoc.setTitle(
+    sanitizePdfText(`${resolvedBranding.displayName} - ERF ${data.erfNumber} Property Report`)
+  );
+  pdfDoc.setAuthor(sanitizePdfText(resolvedBranding.displayName));
 
   const page = pdfDoc.addPage([595.28, 841.89]); // A4 dimensions in points (72 dpi)
   const { width, height } = page.getSize();
+
+  // Validate coordinates once up front (EPSG:4326 bounds + exact Null Island guard)
+  const rawLng = Array.isArray(data.lngLat) ? data.lngLat[0] : undefined;
+  const rawLat = Array.isArray(data.lngLat) ? data.lngLat[1] : undefined;
+  const coordsValid = isValidLngLat(rawLng, rawLat, NULL_ISLAND_EPSILON_EXACT);
+  const validLng = coordsValid ? (rawLng as number) : null;
+  const validLat = coordsValid ? (rawLat as number) : null;
 
   // Load standard fonts
   const fontHelvetica = await pdfDoc.embedFont(StandardFonts.Helvetica);
@@ -182,13 +196,17 @@ export async function buildPropertyPDFReportBytes(
     headerTextX = margin + embeddedLogo.width + 12;
   }
 
-  page.drawText(resolvedBranding.displayNameUpper, {
-    x: headerTextX,
-    y: height - 35,
-    size: 14,
-    font: fontHelveticaBold,
-    color: rgb(1, 1, 1),
-  });
+  const headerMaxWidth = Math.max(40, width - margin - 128 - headerTextX);
+  page.drawText(
+    truncateText(resolvedBranding.displayNameUpper, fontHelveticaBold, 14, headerMaxWidth),
+    {
+      x: headerTextX,
+      y: height - 35,
+      size: 14,
+      font: fontHelveticaBold,
+      color: rgb(1, 1, 1),
+    }
+  );
 
   page.drawText('STATUTORY VALUATION & PROPERTY DOSSIER', {
     x: headerTextX,
@@ -204,7 +222,7 @@ export async function buildPropertyPDFReportBytes(
     day: 'numeric',
   });
 
-  page.drawText(`Date: ${currentDate}`, {
+  page.drawText(truncateText(`Date: ${currentDate}`, fontCourier, 9, 120), {
     x: width - margin - 120,
     y: height - 42,
     size: 9,
@@ -215,21 +233,33 @@ export async function buildPropertyPDFReportBytes(
   cursorY = height - 80;
 
   // 2. Erf & Property Title Header
-  page.drawText(`PROPERTY SUMMARY: ERF ${data.erfNumber}`, {
-    x: margin,
-    y: cursorY,
-    size: 16,
-    font: fontHelveticaBold,
-    color: colorSecondary,
-  });
+  const contentMaxWidth = width - margin * 2;
+  page.drawText(
+    truncateText(`PROPERTY SUMMARY: ERF ${data.erfNumber}`, fontHelveticaBold, 16, contentMaxWidth),
+    {
+      x: margin,
+      y: cursorY,
+      size: 16,
+      font: fontHelveticaBold,
+      color: colorSecondary,
+    }
+  );
 
-  page.drawText(`Location: ${data.suburb}, City of Cape Town Metro`, {
-    x: margin,
-    y: cursorY - 16,
-    size: 10,
-    font: fontHelvetica,
-    color: colorTextMuted,
-  });
+  page.drawText(
+    truncateText(
+      `Location: ${data.suburb}, City of Cape Town Metro`,
+      fontHelvetica,
+      10,
+      contentMaxWidth
+    ),
+    {
+      x: margin,
+      y: cursorY - 16,
+      size: 10,
+      font: fontHelvetica,
+      color: colorTextMuted,
+    }
+  );
 
   cursorY -= 40;
 
@@ -246,6 +276,9 @@ export async function buildPropertyPDFReportBytes(
 
   const col1X = margin + 15;
   const col2X = margin + 280;
+  const col1MaxWidth = col2X - col1X - 15;
+  const col2MaxWidth = width - margin - col2X - 15;
+  const cardFullInnerWidth = width - margin - col1X - 15;
 
   page.drawText('CADASTRAL IDENTIFIERS', {
     x: col1X,
@@ -255,7 +288,7 @@ export async function buildPropertyPDFReportBytes(
     color: colorPrimary,
   });
 
-  page.drawText(`ERF Number: ${data.erfNumber}`, {
+  page.drawText(truncateText(`ERF Number: ${data.erfNumber}`, fontHelvetica, 10, col1MaxWidth), {
     x: col1X,
     y: cursorY - 35,
     size: 10,
@@ -263,13 +296,16 @@ export async function buildPropertyPDFReportBytes(
     color: colorTextDark,
   });
 
-  page.drawText(`Suburb / Allotment: ${data.suburb}`, {
-    x: col1X,
-    y: cursorY - 52,
-    size: 10,
-    font: fontHelvetica,
-    color: colorTextDark,
-  });
+  page.drawText(
+    truncateText(`Suburb / Allotment: ${data.suburb}`, fontHelvetica, 10, col1MaxWidth),
+    {
+      x: col1X,
+      y: cursorY - 52,
+      size: 10,
+      font: fontHelvetica,
+      color: colorTextDark,
+    }
+  );
 
   page.drawText('SPATIAL PARAMETERS', {
     x: col2X,
@@ -280,7 +316,7 @@ export async function buildPropertyPDFReportBytes(
   });
 
   const areaStr = data.areaSqm ? `${Number(data.areaSqm).toFixed(1)} m²` : 'N/A';
-  page.drawText(`Extent Area: ${areaStr}`, {
+  page.drawText(truncateText(`Extent Area: ${areaStr}`, fontHelvetica, 10, col2MaxWidth), {
     x: col2X,
     y: cursorY - 35,
     size: 10,
@@ -288,7 +324,11 @@ export async function buildPropertyPDFReportBytes(
     color: colorTextDark,
   });
 
-  page.drawText(`WGS84 Lng/Lat: ${data.lngLat[0].toFixed(5)}, ${data.lngLat[1].toFixed(5)}`, {
+  const cadastralCoordsText =
+    validLng !== null && validLat !== null
+      ? `WGS84 Lng/Lat: ${validLng.toFixed(5)}, ${validLat.toFixed(5)}`
+      : 'WGS84 Lng/Lat: Coordinates unavailable';
+  page.drawText(truncateText(cadastralCoordsText, fontCourier, 9, col2MaxWidth), {
     x: col2X,
     y: cursorY - 52,
     size: 9,
@@ -321,62 +361,88 @@ export async function buildPropertyPDFReportBytes(
     borderWidth: 1,
   });
 
-  page.drawText(`Zoning Scheme Code: ${zoningDetails.code}`, {
-    x: col1X,
-    y: cursorY - 18,
-    size: 10,
-    font: fontHelveticaBold,
-    color: colorPrimary,
-  });
+  page.drawText(
+    truncateText(`Zoning Scheme Code: ${zoningDetails.code}`, fontHelveticaBold, 10, cardFullInnerWidth),
+    {
+      x: col1X,
+      y: cursorY - 18,
+      size: 10,
+      font: fontHelveticaBold,
+      color: colorPrimary,
+    }
+  );
 
-  page.drawText(`Zoning Description: ${zoningDetails.name}`, {
-    x: col1X,
-    y: cursorY - 33,
-    size: 9,
-    font: fontHelvetica,
-    color: colorTextDark,
-  });
+  page.drawText(
+    truncateText(`Zoning Description: ${zoningDetails.name}`, fontHelvetica, 9, cardFullInnerWidth),
+    {
+      x: col1X,
+      y: cursorY - 33,
+      size: 9,
+      font: fontHelvetica,
+      color: colorTextDark,
+    }
+  );
 
-  page.drawText(`Category: ${zoningDetails.category}`, {
-    x: col1X,
-    y: cursorY - 48,
-    size: 9,
-    font: fontHelvetica,
-    color: colorTextMuted,
-  });
+  page.drawText(
+    truncateText(`Category: ${zoningDetails.category}`, fontHelvetica, 9, cardFullInnerWidth),
+    {
+      x: col1X,
+      y: cursorY - 48,
+      size: 9,
+      font: fontHelvetica,
+      color: colorTextMuted,
+    }
+  );
 
   // Grid of parameters
-  page.drawText(`Max Building Height: ${zoningDetails.maxHeight}`, {
-    x: col1X,
-    y: cursorY - 68,
-    size: 9,
-    font: fontHelvetica,
-    color: colorTextDark,
-  });
+  page.drawText(
+    truncateText(`Max Building Height: ${zoningDetails.maxHeight}`, fontHelvetica, 9, col1MaxWidth),
+    {
+      x: col1X,
+      y: cursorY - 68,
+      size: 9,
+      font: fontHelvetica,
+      color: colorTextDark,
+    }
+  );
 
-  page.drawText(`Floor Factor (FAR): ${zoningDetails.far}`, {
-    x: col1X,
-    y: cursorY - 83,
-    size: 9,
-    font: fontHelvetica,
-    color: colorTextDark,
-  });
+  page.drawText(
+    truncateText(`Floor Factor (FAR): ${zoningDetails.far}`, fontHelvetica, 9, col1MaxWidth),
+    {
+      x: col1X,
+      y: cursorY - 83,
+      size: 9,
+      font: fontHelvetica,
+      color: colorTextDark,
+    }
+  );
 
-  page.drawText(`Max Site Coverage: ${zoningDetails.maxCoverage}`, {
-    x: col2X,
-    y: cursorY - 68,
-    size: 9,
-    font: fontHelvetica,
-    color: colorTextDark,
-  });
+  page.drawText(
+    truncateText(`Max Site Coverage: ${zoningDetails.maxCoverage}`, fontHelvetica, 9, col2MaxWidth),
+    {
+      x: col2X,
+      y: cursorY - 68,
+      size: 9,
+      font: fontHelvetica,
+      color: colorTextDark,
+    }
+  );
 
-  page.drawText(`Setbacks: Street ${zoningDetails.setbacks.street} | Side ${zoningDetails.setbacks.side} | Rear ${zoningDetails.setbacks.rear}`, {
-    x: col1X,
-    y: cursorY - 98,
-    size: 8.5,
-    font: fontHelvetica,
-    color: colorTextMuted,
-  });
+  page.drawText(
+    truncateText(
+      `Setbacks: Street ${zoningDetails.setbacks.street} | Side ${zoningDetails.setbacks.side} | Rear ${zoningDetails.setbacks.rear}`,
+      fontHelvetica,
+      8.5,
+      cardFullInnerWidth
+    ),
+    {
+      x: col1X,
+      y: cursorY - 98,
+      size: 8.5,
+      font: fontHelvetica,
+      color: colorTextMuted,
+    }
+  );
 
   cursorY -= 130;
 
@@ -407,13 +473,21 @@ export async function buildPropertyPDFReportBytes(
     borderWidth: 1,
   });
 
-  page.drawText(`Current Official Base Valuation: ${formattedVal}`, {
-    x: col1X,
-    y: cursorY - 20,
-    size: 11,
-    font: fontHelveticaBold,
-    color: colorPrimary,
-  });
+  page.drawText(
+    truncateText(
+      `Current Official Base Valuation: ${formattedVal}`,
+      fontHelveticaBold,
+      11,
+      cardFullInnerWidth
+    ),
+    {
+      x: col1X,
+      y: cursorY - 20,
+      size: 11,
+      font: fontHelveticaBold,
+      color: colorPrimary,
+    }
+  );
 
   if (valuation.kind === 'official') {
     page.drawText('6-Year Estimated Valuation Trajectory (illustrative):', {
@@ -426,7 +500,7 @@ export async function buildPropertyPDFReportBytes(
 
     const trajectory = buildIllustrativeTrajectory(valuation.value);
     trajectory.forEach((point, idx) => {
-      const valStr = formatZar(point.value);
+      const valStr = truncateText(formatZar(point.value), fontCourier, 7.5, 76);
       const yrX = col1X + (idx * 80);
       page.drawText(`${point.year}:`, { x: yrX, y: cursorY - 55, size: 8, font: fontHelveticaBold, color: colorTextMuted });
       page.drawText(valStr, { x: yrX, y: cursorY - 68, size: 7.5, font: fontCourier, color: colorTextDark });
@@ -440,13 +514,21 @@ export async function buildPropertyPDFReportBytes(
       color: colorTextMuted,
     });
   } else {
-    page.drawText('Official valuation: Unknown — insufficient data. No trajectory available.', {
-      x: col1X,
-      y: cursorY - 38,
-      size: 9,
-      font: fontHelvetica,
-      color: colorTextMuted,
-    });
+    page.drawText(
+      truncateText(
+        'Official valuation: Unknown — insufficient data. No trajectory available.',
+        fontHelvetica,
+        9,
+        cardFullInnerWidth
+      ),
+      {
+        x: col1X,
+        y: cursorY - 38,
+        size: 9,
+        font: fontHelvetica,
+        color: colorTextMuted,
+      }
+    );
   }
 
   cursorY -= 120;
@@ -469,15 +551,6 @@ export async function buildPropertyPDFReportBytes(
   // Null-Island guardrail: reject [0,0] and out-of-range EPSG:4326 before fetch.
   let imageEmbedded = false;
   let staticOverviewUsed = false;
-  const [lng, lat] = data.lngLat;
-  const coordsValid =
-    Number.isFinite(lng) &&
-    Number.isFinite(lat) &&
-    !(lng === 0 && lat === 0) &&
-    lng >= -180 &&
-    lng <= 180 &&
-    lat >= -90 &&
-    lat <= 90;
 
   async function embedImageBytes(imageBytes: ArrayBuffer): Promise<boolean> {
     let embeddedImage;
@@ -500,9 +573,9 @@ export async function buildPropertyPDFReportBytes(
     return true;
   }
 
-  if (coordsValid) {
+  if (coordsValid && validLng !== null && validLat !== null) {
     try {
-      const staticUrl = `${window.location.origin}/api/streetview/static?lat=${lat}&lng=${lng}&size=600x300`;
+      const staticUrl = `${window.location.origin}/api/streetview/static?lat=${validLat}&lng=${validLng}&size=600x300`;
       const imageRes = await fetchWithAuthRetry(staticUrl);
       if (imageRes.ok) {
         imageEmbedded = await embedImageBytes(await imageRes.arrayBuffer());
@@ -512,11 +585,11 @@ export async function buildPropertyPDFReportBytes(
     }
   }
 
-  if (!imageEmbedded && coordsValid) {
+  if (!imageEmbedded && coordsValid && validLng !== null && validLat !== null) {
     try {
       const dLng = 0.005;
       const dLat = 0.0035;
-      const bbox = `${lng - dLng},${lat - dLat},${lng + dLng},${lat + dLat}`;
+      const bbox = `${validLng - dLng},${validLat - dLat},${validLng + dLng},${validLat + dLat}`;
       const thumbUrl =
         `${window.location.origin}/api/map/static-thumbnail` +
         `?bbox=${encodeURIComponent(bbox)}&width=600&height=300&label=${encodeURIComponent(`ERF ${data.erfNumber}`)}`;
@@ -560,7 +633,11 @@ export async function buildPropertyPDFReportBytes(
       color: colorPrimary,
     });
 
-    page.drawText(`Coordinates: Latitude ${data.lngLat[1].toFixed(6)}°, Longitude ${data.lngLat[0].toFixed(6)}°`, {
+    const fallbackCoordsText =
+      validLng !== null && validLat !== null
+        ? `Coordinates: Latitude ${validLat.toFixed(6)}°, Longitude ${validLng.toFixed(6)}°`
+        : 'Coordinates unavailable';
+    page.drawText(truncateText(fallbackCoordsText, fontCourier, 9, imgBoxWidth - 20), {
       x: margin + (imgBoxWidth / 2) - 140,
       y: cursorY - (imgBoxHeight / 2) - 10,
       size: 9,
@@ -580,22 +657,33 @@ export async function buildPropertyPDFReportBytes(
   });
 
   if (resolvedBranding.customDisclaimer) {
-    page.drawText(resolvedBranding.customDisclaimer.slice(0, 110), {
-      x: margin,
-      y: 36,
-      size: 6.5,
-      font: fontHelvetica,
-      color: colorTextMuted,
-    });
+    page.drawText(
+      truncateText(resolvedBranding.customDisclaimer, fontHelvetica, 6.5, contentMaxWidth),
+      {
+        x: margin,
+        y: 36,
+        size: 6.5,
+        font: fontHelvetica,
+        color: colorTextMuted,
+      }
+    );
   }
 
-  page.drawText(`${resolvedBranding.displayName} — City of Cape Town Statutory Property Record`, {
-    x: margin,
-    y: 25,
-    size: 7.5,
-    font: fontHelvetica,
-    color: colorTextMuted,
-  });
+  page.drawText(
+    truncateText(
+      `${resolvedBranding.displayName} — City of Cape Town Statutory Property Record`,
+      fontHelvetica,
+      7.5,
+      contentMaxWidth - 55
+    ),
+    {
+      x: margin,
+      y: 25,
+      size: 7.5,
+      font: fontHelvetica,
+      color: colorTextMuted,
+    }
+  );
 
   page.drawText(`Page 1 of 1`, {
     x: width - margin - 45,

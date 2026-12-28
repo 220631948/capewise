@@ -56,7 +56,7 @@
  * ============================================================
  */
 
-import React from 'react';
+import React, { useState } from 'react';
 import { 
   Building2, 
   Map, 
@@ -79,6 +79,7 @@ import { detectOwnershipChange } from '@/services/ownershipService';
 import { cn, scrubPopiaData } from '@/lib/utils';
 import { DossierTierComparisonTable } from '@/components/commercial/DossierTierComparisonTable';
 import { useToast } from '@/components/ui/useToast';
+import { isValidLngLat, NULL_ISLAND_EPSILON_EXACT } from '@/utils/coordinateGuards';
 import type { DrawerTabComponentProps } from './types';
 
 export const PropertyTab: React.FC<DrawerTabComponentProps> = ({
@@ -95,6 +96,7 @@ export const PropertyTab: React.FC<DrawerTabComponentProps> = ({
   className,
 }) => {
   const { toast } = useToast();
+  const [isExportingPdf, setIsExportingPdf] = useState(false);
   const erfLabel = feature ? `ERF ${feature.erfNumber || feature.id}` : 'this parcel';
   return (
     <div className={cn("space-y-4", className)}>
@@ -120,16 +122,29 @@ export const PropertyTab: React.FC<DrawerTabComponentProps> = ({
             detail: { query: `Analyze ERF ${feature.erfNumber || feature.id} in ${feature.allotmentArea || (feature as any).suburb || "Cape Town"} for zoning bulk and statutory rates` }
           }));
         }}
+        isExportingReport={isExportingPdf}
         onGenerateReport={async () => {
-          if (feature) {
-            const featAny = feature as any;
+          if (!feature || isExportingPdf) return;
+          const featAny = feature as any;
+          const rawLng = feature.center?.lng ?? featAny.centroidLng;
+          const rawLat = feature.center?.lat ?? featAny.centroidLat;
+          if (!isValidLngLat(rawLng, rawLat, NULL_ISLAND_EPSILON_EXACT)) {
+            toast({
+              title: "Missing verified parcel coordinates",
+              description: "Centroid coordinates are unavailable for generating a geospatial PDF report.",
+              variant: "destructive",
+            });
+            return;
+          }
+          setIsExportingPdf(true);
+          try {
             const { generatePropertyPDFReport } = await import('@/utils/pdfGenerator');
             await generatePropertyPDFReport({
               erfNumber: String(feature.erfNumber || feature.id || "N/A"),
               suburb: String(featAny.suburb || feature.allotmentArea || "Cape Town Metro"),
               zoningCode: String(feature.zoning || "N/A"),
               officialValue: feature.lastValuation || featAny.valuation || featAny.marketValueEstimate || null,
-              lngLat: [feature.center?.lng || featAny.centroidLng || 18.4241, feature.center?.lat || featAny.centroidLat || -33.9249],
+              lngLat: [rawLng as number, rawLat as number],
               areaSqm: featAny.extentSqm || featAny.areaSqm || null,
               properties: feature as Record<string, any>,
             });
@@ -138,6 +153,15 @@ export const PropertyTab: React.FC<DrawerTabComponentProps> = ({
               description: `PDF summary ready for ${erfLabel}.`,
               variant: "default",
             });
+          } catch (error) {
+            console.error('PropertyTab PDF export failed:', error);
+            toast({
+              title: "PDF export failed",
+              description: "Unable to generate the property PDF report. Please try again.",
+              variant: "destructive",
+            });
+          } finally {
+            setIsExportingPdf(false);
           }
         }}
         onCompare={handleCompareClick}

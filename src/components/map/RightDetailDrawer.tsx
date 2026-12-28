@@ -103,6 +103,7 @@ import { useMarketSegments } from '@/hooks/useMarketSegments';
 import { usePriceForecast } from '@/hooks/usePriceForecast';
 import { useParcelAsyncFetch } from '@/hooks/useParcelAsyncFetch';
 import { fetchWithAuthRetry } from '@/utils/apiConfig';
+import { isValidLngLat, NULL_ISLAND_EPSILON_EXACT } from '@/utils/coordinateGuards';
 import type { SpatialQueryResult } from '@/services/spatialAnalysisBus';
 import type { AssembledParcel, BulkScenario } from '@/types/siteAssembly';
 import { UdzTaxService } from '@/services/tax/UdzTaxService';
@@ -290,6 +291,7 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
   const [editingNote, setEditingNote] = useState<Annotation | null>(null);
   const [isAddDealOpen, setIsAddDealOpen] = useState(false);
   const [isCommercialModalOpen, setIsCommercialModalOpen] = useState(false);
+  const [isExportingPdf, setIsExportingPdf] = useState(false);
   const [commercialInitialProfile, setCommercialInitialProfile] =
     useState<DossierProfile>('TIER_1_FACTUAL');
   const { deals } = useDeals();
@@ -621,17 +623,11 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
 
   // Secondary Action Handlers
   const handleDownloadPdf = async () => {
-    if (!feature) return;
+    if (!feature || isExportingPdf) return;
     const featAny = feature as any;
     const rawLng = feature.center?.lng ?? featAny.centroidLng;
     const rawLat = feature.center?.lat ?? featAny.centroidLat;
-    if (
-      typeof rawLng !== 'number' ||
-      typeof rawLat !== 'number' ||
-      !Number.isFinite(rawLng) ||
-      !Number.isFinite(rawLat) ||
-      (rawLng === 0 && rawLat === 0)
-    ) {
+    if (!isValidLngLat(rawLng, rawLat, NULL_ISLAND_EPSILON_EXACT)) {
       toast({
         title: "Missing verified parcel coordinates",
         description: "Centroid coordinates are unavailable for generating a geospatial PDF report.",
@@ -639,16 +635,28 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
       });
       return;
     }
-    const { generatePropertyPDFReport } = await import('@/utils/pdfGenerator');
-    await generatePropertyPDFReport({
-      erfNumber: String(feature.erfNumber || feature.id || 'N/A'),
-      suburb: String(featAny.suburb || feature.allotmentArea || 'Cape Town Metro'),
-      zoningCode: String(feature.zoning || 'N/A'),
-      officialValue: feature.lastValuation || featAny.valuation || featAny.marketValueEstimate || null,
-      lngLat: [rawLng, rawLat],
-      areaSqm: featAny.extentSqm || featAny.areaSqm || null,
-      properties: feature as Record<string, any>,
-    });
+    setIsExportingPdf(true);
+    try {
+      const { generatePropertyPDFReport } = await import('@/utils/pdfGenerator');
+      await generatePropertyPDFReport({
+        erfNumber: String(feature.erfNumber || feature.id || 'N/A'),
+        suburb: String(featAny.suburb || feature.allotmentArea || 'Cape Town Metro'),
+        zoningCode: String(feature.zoning || 'N/A'),
+        officialValue: feature.lastValuation || featAny.valuation || featAny.marketValueEstimate || null,
+        lngLat: [rawLng as number, rawLat as number],
+        areaSqm: featAny.extentSqm || featAny.areaSqm || null,
+        properties: feature as Record<string, any>,
+      });
+    } catch (error) {
+      console.error('RightDetailDrawer PDF export failed:', error);
+      toast({
+        title: "PDF export failed",
+        description: "Unable to generate the property PDF report. Please try again.",
+        variant: "destructive",
+      });
+    } finally {
+      setIsExportingPdf(false);
+    }
   };
 
   const handleConsultAi = () => {
@@ -810,9 +818,13 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
                       <span>View Sample PDF (Sea Point Example)</span>
                     </a>
                   </DropdownMenuItem>
-                  <DropdownMenuItem onClick={handleDownloadPdf} className="cursor-pointer gap-2 min-h-[44px] px-3 py-2 text-fg-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring">
+                  <DropdownMenuItem
+                    onClick={handleDownloadPdf}
+                    disabled={isExportingPdf}
+                    className="cursor-pointer gap-2 min-h-[44px] px-3 py-2 text-fg-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring disabled:opacity-50 disabled:cursor-not-allowed"
+                  >
                     <Download className="h-4 w-4 text-fg-secondary" />
-                    <span>Quick Preview PDF</span>
+                    <span>{isExportingPdf ? 'Generating PDF...' : 'Quick Preview PDF'}</span>
                   </DropdownMenuItem>
                   <DropdownMenuItem onClick={() => navigate(`/app/parcel/${feature.id}`)} className="cursor-pointer gap-2 min-h-[44px] px-3 py-2 text-fg-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring">
                     <ExternalLink className="h-4 w-4 text-primary-600 dark:text-primary-400" />

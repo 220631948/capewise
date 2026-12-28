@@ -62,6 +62,7 @@ import { Popup } from "react-map-gl/maplibre";
 import { MapPin, TrendingUp, Building2, Ruler, Camera, FileDown, Loader2, UserCheck, Search, ExternalLink, X, Compass, ChevronLeft, ChevronRight, Image as ImageIcon, Waves, BadgeCheck, Map as MapIcon } from 'lucide-react';
 import { IconButton } from '@/components/ui/IconButton';
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/components/ui/Dialog';
+import { useToast } from '@/components/ui/useToast';
 import { getZoningDetails } from '@/utils/zoningLookup';
 import { isCapeFlatsLowLyingCatchment } from '@/services/riskService';
 import { formatZarCompact } from '@/utils/formatters';
@@ -126,6 +127,7 @@ export const FeaturePopupContent: React.FC<FeaturePopupProps> = ({
   availabilityTimeoutMs = DEFAULT_POPUP_LOOKUP_TIMEOUT_MS,
   onGeneratePdf,
 }) => {
+  const { toast } = useToast();
   const { token: streetViewMediaToken, loading: streetViewMediaTokenLoading } =
     useMapsMediaToken('streetview:static');
   const [isGeneratingPdf, setIsGeneratingPdf] = useState(false);
@@ -390,6 +392,15 @@ export const FeaturePopupContent: React.FC<FeaturePopupProps> = ({
   const domainMax = Math.ceil(yMax + yPadding);
 
   const handleDownloadPdf = async () => {
+    if (isGeneratingPdf) return;
+    if (!coordsValid) {
+      toast({
+        title: 'Missing verified parcel coordinates',
+        description: 'Centroid coordinates are unavailable for generating a geospatial PDF report.',
+        variant: 'destructive',
+      });
+      return;
+    }
     try {
       setIsGeneratingPdf(true);
       const pdfPayload: PropertyPDFData = {
@@ -410,6 +421,11 @@ export const FeaturePopupContent: React.FC<FeaturePopupProps> = ({
       }
     } catch (err) {
       console.error('PDF generation error:', err);
+      toast({
+        title: 'PDF export failed',
+        description: 'Unable to generate the property PDF report. Please try again.',
+        variant: 'destructive',
+      });
     } finally {
       setIsGeneratingPdf(false);
     }

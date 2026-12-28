@@ -154,4 +154,35 @@ describe('PropertyOverviewCard Unit Tests', () => {
     assert.ok(htmlWithPoly.includes('Export DXF'), 'must render Export DXF button when polygon geometry is present');
     assert.ok(htmlWithPoly.includes('Export ERF 1029 boundary as AutoCAD DXF'), 'must include descriptive aria-label');
   });
+
+  test('8. Disables Export Report button and shows Exporting... when isExportingReport is true', () => {
+    const mockErf: ParcelRecord = {
+      id: 'C01600070000102900000',
+      erfNumber: '1029',
+      suburb: 'Milnerton',
+      allotmentArea: 'Milnerton',
+      zoning: 'SR1',
+      center: { lng: 18.4241, lat: -33.9249 },
+      areaSqm: 500,
+    };
+
+    const idleHtml = renderToStaticMarkup(
+      React.createElement(PropertyOverviewCard, {
+        feature: mockErf,
+        isExportingReport: false,
+      })
+    );
+    assert.ok(idleHtml.includes('Export Report'));
+    assert.ok(!idleHtml.includes('Exporting...'));
+
+    const busyHtml = renderToStaticMarkup(
+      React.createElement(PropertyOverviewCard, {
+        feature: mockErf,
+        isExportingReport: true,
+      })
+    );
+    assert.ok(busyHtml.includes('Exporting...'), 'must show Exporting... label when busy');
+    assert.ok(busyHtml.includes('disabled=""'), 'must disable Export Report button when busy');
+    assert.ok(busyHtml.includes('aria-busy="true"'), 'must mark Export Report button aria-busy when busy');
+  });
 });

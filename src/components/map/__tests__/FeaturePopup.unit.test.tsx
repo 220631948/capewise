@@ -407,6 +407,163 @@ describe('FeaturePopup null-safe valuations and Street View fallbacks', () => {
     assert.deepEqual(findBlockedFallbackHosts(env!.dom.window.document.body.innerHTML), []);
   });
 
+  it('shows a destructive toast and resets busy state when PDF export rejects', async () => {
+    const { useToast } = await import('@/components/ui/useToast');
+    let latestToasts: Array<{ title?: React.ReactNode; variant?: string }> = [];
+    let dismissAll: (() => void) | null = null;
+    const ToastObserver: React.FC = () => {
+      const { toasts, dismiss } = useToast();
+      latestToasts = toasts as Array<{ title?: React.ReactNode; variant?: string }>;
+      dismissAll = () => dismiss();
+      return null;
+    };
+
+    clearPopupValuationCache();
+    clearStreetViewAvailabilityCache();
+    clearMapsMediaTokenCache();
+    env = setupDom();
+    globalThis.fetch = (async () =>
+      makeJsonResponse({ token: TEST_MEDIA_SIGNATURE, expiresInSeconds: 300 })) as typeof fetch;
+
+    const [{ createRoot }, { FeaturePopupContent }] = await Promise.all([
+      import('react-dom/client'),
+      import('../FeaturePopup'),
+    ]);
+    const root = createRoot(env.container);
+    unmountRoot = async () => {
+      dismissAll?.();
+      await act(async () => {
+        root.unmount();
+      });
+    };
+
+    const originalConsoleError = console.error;
+    console.error = () => {};
+    try {
+      await act(async () => {
+        root.render(
+          <>
+            <ToastObserver />
+            <FeaturePopupContent
+              popupInfo={{
+                lngLat: [18.4241, -33.9249],
+                layerId: 'layer-erf_boundaries',
+                feature: {
+                  properties: { ERF_NO: '12345', SUBURB: 'Gardens', ZONING: 'SR1' },
+                },
+              }}
+              onClose={() => {}}
+              onBookmark={() => {}}
+              onVerify={() => {}}
+              onGeneratePdf={async () => {
+                throw new Error('Simulated PDF failure');
+              }}
+              fetchFn={(async () => makeJsonResponse({ available: false })) as typeof fetch}
+              fetchLiveRecord={(async () => null) as Parameters<typeof FeaturePopupContent>[0]['fetchLiveRecord']}
+            />
+          </>,
+        );
+      });
+      dismissAll?.();
+
+      const downloadBtn = Array.from(env.container.querySelectorAll('button')).find((b) =>
+        b.textContent?.includes('Download PDF'),
+      ) as HTMLButtonElement | undefined;
+      assert.ok(downloadBtn, 'should render Download PDF button');
+
+      await act(async () => {
+        downloadBtn.click();
+      });
+
+      assert.equal(downloadBtn.disabled, false, 'Download PDF button must re-enable after failure');
+      assert.ok(
+        latestToasts.some(
+          (t) => t.variant === 'destructive' && String(t.title ?? '').includes('PDF export failed'),
+        ),
+        `expected destructive PDF export failed toast, got ${JSON.stringify(latestToasts)}`,
+      );
+    } finally {
+      console.error = originalConsoleError;
+    }
+  });
+
+  it('blocks PDF export and shows a destructive toast when coordinates are invalid [0, 0]', async () => {
+    const { useToast } = await import('@/components/ui/useToast');
+    let latestToasts: Array<{ title?: React.ReactNode; variant?: string }> = [];
+    let dismissAll: (() => void) | null = null;
+    const ToastObserver: React.FC = () => {
+      const { toasts, dismiss } = useToast();
+      latestToasts = toasts as Array<{ title?: React.ReactNode; variant?: string }>;
+      dismissAll = () => dismiss();
+      return null;
+    };
+
+    clearPopupValuationCache();
+    clearStreetViewAvailabilityCache();
+    clearMapsMediaTokenCache();
+    env = setupDom();
+    globalThis.fetch = (async () =>
+      makeJsonResponse({ token: TEST_MEDIA_SIGNATURE, expiresInSeconds: 300 })) as typeof fetch;
+
+    const [{ createRoot }, { FeaturePopupContent }] = await Promise.all([
+      import('react-dom/client'),
+      import('../FeaturePopup'),
+    ]);
+    const root = createRoot(env.container);
+    unmountRoot = async () => {
+      dismissAll?.();
+      await act(async () => {
+        root.unmount();
+      });
+    };
+
+    let pdfCalls = 0;
+    await act(async () => {
+      root.render(
+        <>
+          <ToastObserver />
+          <FeaturePopupContent
+            popupInfo={{
+              lngLat: [0, 0],
+              layerId: 'layer-erf_boundaries',
+              feature: {
+                properties: { ERF_NO: '12345', SUBURB: 'Gardens', ZONING: 'SR1' },
+              },
+            }}
+            onClose={() => {}}
+            onBookmark={() => {}}
+            onVerify={() => {}}
+            onGeneratePdf={async () => {
+              pdfCalls += 1;
+            }}
+            fetchFn={(async () => makeJsonResponse({ available: false })) as typeof fetch}
+            fetchLiveRecord={(async () => null) as Parameters<typeof FeaturePopupContent>[0]['fetchLiveRecord']}
+          />
+        </>,
+      );
+    });
+    dismissAll?.();
+
+    const downloadBtn = Array.from(env.container.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Download PDF'),
+    ) as HTMLButtonElement | undefined;
+    assert.ok(downloadBtn, 'should render Download PDF button');
+
+    await act(async () => {
+      downloadBtn.click();
+    });
+
+    assert.equal(pdfCalls, 0, 'must not call onGeneratePdf when coordinates are invalid');
+    assert.ok(
+      latestToasts.some(
+        (t) =>
+          t.variant === 'destructive' &&
+          String(t.title ?? '').includes('Missing verified parcel coordinates'),
+      ),
+      `expected destructive missing coordinates toast, got ${JSON.stringify(latestToasts)}`,
+    );
+  });
+
   it('contains zero images.unsplash.com or placehold.co URLs in FeaturePopup.tsx', () => {
     const source = fs.readFileSync(
       path.resolve(process.cwd(), 'src/components/map/FeaturePopup.tsx'),

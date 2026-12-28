@@ -516,3 +516,60 @@ test('MapPage wires multi-parcel bulk deal, polygon-filtered assembly handoff, a
     'handleSetRightDrawerOpen must reset activeMajorOverlay only when right-drawer owns the slot',
   );
 });
+
+test('PropertyTab and RightDetailDrawer enforce coordinate guards, busy state, and destructive toasts without CBD fallback', () => {
+  const propertyTabSource = fs.readFileSync(
+    path.resolve(process.cwd(), 'src/components/map/drawer/PropertyTab.tsx'),
+    'utf8',
+  );
+  const drawerSource = fs.readFileSync(
+    path.resolve(process.cwd(), 'src/components/map/RightDetailDrawer.tsx'),
+    'utf8',
+  );
+
+  // Zero Cape Town CBD coordinate fabrication in PropertyTab
+  assert.equal(
+    propertyTabSource.includes('18.4241'),
+    false,
+    'PropertyTab.tsx must not contain Cape Town CBD longitude fallback 18.4241',
+  );
+  assert.equal(
+    propertyTabSource.includes('-33.9249'),
+    false,
+    'PropertyTab.tsx must not contain Cape Town CBD latitude fallback -33.9249',
+  );
+  assert.ok(
+    propertyTabSource.includes('isValidLngLat(rawLng, rawLat, NULL_ISLAND_EPSILON_EXACT)'),
+    'PropertyTab.tsx must validate coordinates with isValidLngLat and NULL_ISLAND_EPSILON_EXACT',
+  );
+  assert.ok(
+    propertyTabSource.includes('isExportingReport={isExportingPdf}'),
+    'PropertyTab.tsx must pass isExportingPdf to PropertyOverviewCard',
+  );
+  assert.ok(
+    propertyTabSource.includes("await import('@/utils/pdfGenerator')"),
+    'PropertyTab.tsx must preserve lazy dynamic import for pdfGenerator',
+  );
+  assert.ok(
+    propertyTabSource.includes('PDF export failed') && propertyTabSource.includes('variant: "destructive"'),
+    'PropertyTab.tsx must emit a destructive toast on PDF export failure',
+  );
+
+  // RightDetailDrawer busy state, try/catch/finally, and destructive error toast
+  assert.ok(
+    drawerSource.includes('isValidLngLat(rawLng, rawLat, NULL_ISLAND_EPSILON_EXACT)'),
+    'RightDetailDrawer.tsx must validate coordinates with isValidLngLat and NULL_ISLAND_EPSILON_EXACT',
+  );
+  assert.ok(
+    drawerSource.includes('disabled={isExportingPdf}'),
+    'RightDetailDrawer.tsx must disable Quick Preview PDF item while exporting',
+  );
+  assert.ok(
+    drawerSource.includes("await import('@/utils/pdfGenerator')"),
+    'RightDetailDrawer.tsx must preserve lazy dynamic import for pdfGenerator',
+  );
+  assert.ok(
+    drawerSource.includes('PDF export failed') && drawerSource.includes('variant: "destructive"'),
+    'RightDetailDrawer.tsx must emit a destructive toast on PDF export failure',
+  );
+});

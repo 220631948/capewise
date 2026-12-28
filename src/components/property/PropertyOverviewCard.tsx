@@ -95,6 +95,7 @@ export interface PropertyOverviewCardProps {
   onAddDeal?: () => void;
   onAskAI?: () => void;
   onGenerateReport?: () => void;
+  isExportingReport?: boolean;
   onCompare?: () => void;
   isComparing?: boolean;
   coctRatesResult?: ValuationMatrixResult | {
@@ -111,6 +112,7 @@ export const PropertyOverviewCard: React.FC<PropertyOverviewCardProps> = ({
   onAddDeal,
   onAskAI,
   onGenerateReport,
+  isExportingReport = false,
   onCompare,
   isComparing = false,
   coctRatesResult,
@@ -664,11 +666,13 @@ export const PropertyOverviewCard: React.FC<PropertyOverviewCardProps> = ({
           <button
             type="button"
             onClick={onGenerateReport}
+            disabled={isExportingReport}
+            aria-busy={isExportingReport || undefined}
             aria-describedby={`${idPrefix}-report-desc`}
-            className="min-h-[44px] px-3 py-2 rounded-lg border border-border-default bg-muted hover:bg-muted text-fg-primary text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-none cursor-pointer active:scale-[0.98]"
+            className="min-h-[44px] px-3 py-2 rounded-lg border border-border-default bg-muted hover:bg-muted text-fg-primary text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-none cursor-pointer active:scale-[0.98] disabled:opacity-50 disabled:cursor-not-allowed"
           >
             <FileDown className="h-4 w-4 shrink-0 text-fg-secondary" aria-hidden="true" />
-            <span>Export Report</span>
+            <span>{isExportingReport ? 'Exporting...' : 'Export Report'}</span>
           </button>
 
           <button
