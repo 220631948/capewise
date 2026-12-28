@@ -293,7 +293,7 @@ export const PlanningErfCombobox: React.FC<PlanningErfComboboxProps> = ({
           id={listboxId}
           role="listbox"
           aria-label="Cape Town Erf and address suggestions"
-          className="absolute z-50 mt-1.5 w-full min-w-[300px] max-h-80 overflow-y-auto rounded-xl border border-border-default bg-elevated shadow-lg py-1"
+          className="absolute z-tool-strip mt-1.5 w-full min-w-[300px] max-h-80 overflow-y-auto rounded-xl border border-border-default bg-elevated shadow-lg py-1"
         >
           {error && (
             <div role="alert" className="px-3 py-2 text-xs text-state-error">

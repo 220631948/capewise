@@ -44,12 +44,21 @@ import { describe, it, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   clearOfflineCadastre,
+  configureOfflineCachePolicy,
   forceInMemoryFallback,
+  geoJsonFeaturesToCadastreSeeds,
   getLastSearchMetrics,
   getOfflineCadastreStats,
+  getOfflineGeometry,
   getOfflineRecordById,
   hydrateCadastreRecords,
+  hydrateLiveCadastreRecords,
+  initializeOfflineCadastre,
+  isOfflineRecordStale,
   normalizeStreetName,
+  OfflineCadastreRecordProvenance,
+  pruneStaleOfflineRecords,
+  resetOfflineCachePolicy,
   searchOfflineCadastre,
   tokenizeAddress,
   type CadastreSeedInput,
@@ -290,6 +299,7 @@ function seedToReferenceMetadata(seed: CadastreSeedInput): OfflineParcelMetadata
 
 describe('offlineCadastreService inverted index & top-K regression suite', () => {
   afterEach(async () => {
+    resetOfflineCachePolicy();
     forceInMemoryFallback(false);
     await clearOfflineCadastre();
   });
@@ -557,5 +567,153 @@ describe('offlineCadastreService inverted index & top-K regression suite', () =>
         g.indexedDB = origIndexedDB;
       }
     }
+  });
+
+  it('hydrates zero synthetic seed fixtures during production initializeOfflineCadastre and gates them to explicit opt-in', async () => {
+    await clearOfflineCadastre();
+
+    // Production runtime initialization must hydrate 0 synthetic seed records
+    await initializeOfflineCadastre();
+    const prodStats = await getOfflineCadastreStats();
+    assert.equal(prodStats.recordCount, 0, 'Production init must hydrate 0 synthetic seeds');
+    assert.equal(await getOfflineRecordById('wcgp-1029'), null);
+    assert.equal((await searchOfflineCadastre('1029')).length, 0);
+
+    // Explicit opt-in (tests / demo mode) hydrates fixtures tagged synthetic_seed
+    await initializeOfflineCadastre({ allowSyntheticSeeds: true });
+    const demoStats = await getOfflineCadastreStats();
+    assert.equal(demoStats.recordCount, 10);
+
+    // Default production lookups still exclude synthetic_seed entries
+    assert.equal(await getOfflineRecordById('wcgp-1029'), null);
+    assert.equal((await searchOfflineCadastre('1029')).length, 0);
+
+    // Explicit includeSyntheticSeeds opt-in retrieves them with explicit provenance & syncedAt
+    const seedRec = await getOfflineRecordById('wcgp-1029', { includeSyntheticSeeds: true });
+    assert.ok(seedRec);
+    assert.equal(seedRec.recordProvenance, OfflineCadastreRecordProvenance.SYNTHETIC_SEED);
+    assert.equal(typeof seedRec.syncedAt, 'number');
+    assert.equal(isOfflineRecordStale(seedRec), true, 'Synthetic seeds are never treated as fresh live data');
+  });
+
+  it('enforces bounded LRU eviction across records and geometries when exceeding maxRecords', async () => {
+    await clearOfflineCadastre();
+    configureOfflineCachePolicy({ maxRecords: 3 });
+
+    const makeParcel = (idx: number): CadastreSeedInput => ({
+      id: `cct-lru-${idx}`,
+      erfNumber: `7100${idx}`,
+      suburb: 'Sea Point',
+      address: `${idx} Beach Road, Sea Point`,
+      zoningCode: 'GR4',
+      center: { lng: 18.39 + idx * 0.0005, lat: -33.918 },
+      coordinates: [[
+        [18.39 + idx * 0.0005, -33.918],
+        [18.3902 + idx * 0.0005, -33.918],
+        [18.3902 + idx * 0.0005, -33.9182],
+        [18.39 + idx * 0.0005, -33.9182],
+        [18.39 + idx * 0.0005, -33.918],
+      ]],
+    });
+
+    await hydrateLiveCadastreRecords([makeParcel(1), makeParcel(2), makeParcel(3)], { useWorker: false });
+    assert.equal((await getOfflineCadastreStats()).recordCount, 3);
+
+    // Touch parcel 1 so parcel 2 becomes the least-recently-used entry
+    const touched = await getOfflineRecordById('cct-lru-1');
+    assert.equal(touched?.id, 'cct-lru-1');
+
+    // Hydrate parcel 4 -> parcel 2 should be evicted
+    await hydrateLiveCadastreRecords([makeParcel(4)], { useWorker: false });
+    assert.equal((await getOfflineCadastreStats()).recordCount, 3);
+    assert.equal(await getOfflineRecordById('cct-lru-2'), null, 'LRU entry cct-lru-2 must be evicted');
+    assert.equal(await getOfflineGeometry('cct-lru-2'), null, 'Evicted parcel geometry must be removed');
+    assert.ok(await getOfflineRecordById('cct-lru-1'), 'Recently accessed cct-lru-1 must remain');
+    assert.ok(await getOfflineRecordById('cct-lru-3'), 'cct-lru-3 must remain');
+    assert.ok(await getOfflineRecordById('cct-lru-4'), 'Newly hydrated cct-lru-4 must remain');
+  });
+
+  it('tracks TTL staleness and prunes expired live_synced_cache records', async () => {
+    await clearOfflineCadastre();
+    configureOfflineCachePolicy({ ttlMs: 1000 });
+
+    const now = Date.now();
+    await hydrateLiveCadastreRecords(
+      [
+        {
+          id: 'cct-stale-1',
+          erfNumber: '61001',
+          suburb: 'Claremont',
+          address: '10 Main Road, Claremont',
+          zoningCode: 'GB5',
+          center: { lng: 18.465, lat: -33.984 },
+          syncedAt: now - 5000,
+        },
+        {
+          id: 'cct-fresh-1',
+          erfNumber: '61002',
+          suburb: 'Claremont',
+          address: '12 Main Road, Claremont',
+          zoningCode: 'GB5',
+          center: { lng: 18.466, lat: -33.984 },
+          syncedAt: now,
+        },
+      ],
+      { useWorker: false }
+    );
+
+    const staleRec = await getOfflineRecordById('cct-stale-1');
+    const freshRec = await getOfflineRecordById('cct-fresh-1');
+    assert.ok(staleRec);
+    assert.ok(freshRec);
+    assert.equal(staleRec.recordProvenance, OfflineCadastreRecordProvenance.LIVE_SYNCED_CACHE);
+    assert.equal(isOfflineRecordStale(staleRec, now), true);
+    assert.equal(isOfflineRecordStale(freshRec, now), false);
+
+    // excludeStale filters out expired records without deleting them
+    const freshOnly = await searchOfflineCadastre('Claremont', { excludeStale: true });
+    assert.deepEqual(freshOnly.map((r) => r.id), ['cct-fresh-1']);
+
+    // pruneStaleOfflineRecords removes expired records from cache
+    const pruned = await pruneStaleOfflineRecords(now);
+    assert.equal(pruned, 1);
+    assert.equal(await getOfflineRecordById('cct-stale-1'), null);
+    assert.ok(await getOfflineRecordById('cct-fresh-1'));
+  });
+
+  it('converts live GeoJSON features to live_synced_cache seeds while rejecting Null Island', () => {
+    const seeds = geoJsonFeaturesToCadastreSeeds([
+      {
+        type: 'Feature',
+        id: 55101,
+        geometry: {
+          type: 'Polygon',
+          coordinates: [[[18.41, -33.91], [18.411, -33.91], [18.411, -33.911], [18.41, -33.911], [18.41, -33.91]]],
+        },
+        properties: {
+          OBJECTID: 55101,
+          PRTY_NMBR: '55101',
+          STR_NAME: 'Somerset',
+          ADR_NO: '18',
+          LU_STR_NAME_TYPE: 'Road',
+          OFC_SBRB_NAME: 'Green Point',
+          ZONING: 'GR4',
+          Shape__Area: 612,
+        },
+      },
+      {
+        type: 'Feature',
+        id: 99999,
+        geometry: { type: 'Point', coordinates: [0, 0] },
+        properties: { OBJECTID: 99999, PRTY_NMBR: '99999' },
+      },
+    ]);
+
+    assert.equal(seeds.length, 1);
+    assert.equal(seeds[0].id, 'cct-55101');
+    assert.equal(seeds[0].erfNumber, '55101');
+    assert.equal(seeds[0].recordProvenance, OfflineCadastreRecordProvenance.LIVE_SYNCED_CACHE);
+    assert.equal(typeof seeds[0].syncedAt, 'number');
+    assert.equal(seeds[0].extentM2, 612);
   });
 });
