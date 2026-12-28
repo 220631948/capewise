@@ -45,13 +45,16 @@
  *     to GET /api/db/* reads (requireAuth + RequesterScope server-side).
  *   - 2026-12-26: Delegated Google Meet space provisioning to shared
  *     src/services/googleMeetService.ts helper.
+ *   - 2026-12-27: Parallelized /api/db/* slice fetches with AbortController
+ *     keyed on propId/user, fixed isLoadingDbData cleanup, and scoped
+ *     post-write refreshes to the modified domain slice.
  *
  * AI AGENT NOTES:
  *   - The property ID used for relational lookups is
  *     parcel.erfNumber || parcel.id || 'unknown'.
  * ============================================================
  */
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useAuth } from '@/contexts/AuthContext';
 import { usePropertyAttachments } from '@/hooks/usePropertyAttachments';
 import { createGoogleMeetSpace } from '@/services/googleMeetService';
@@ -121,9 +124,18 @@ interface PropertyWorkspacePanelProps {
   insights?: string | null;
 }
 
+function isAbortError(err: unknown): boolean {
+  return (
+    (err instanceof DOMException && err.name === 'AbortError') ||
+    (err instanceof Error && err.name === 'AbortError') ||
+    (typeof err === 'object' && err !== null && (err as { name?: unknown }).name === 'AbortError')
+  );
+}
+
 export const PropertyWorkspacePanel = ({ parcel, valuation, risk, insights }: PropertyWorkspacePanelProps) => {
   const { user, googleAccessToken, signInWithGoogle, logout } = useAuth();
-  const { attachments: pickerAttachments, addAttachment: addPickerAttachment, removeAttachment: removePickerAttachment } = usePropertyAttachments(parcel?.erfNumber || parcel?.id || 'unknown');
+  const propId: string | null = parcel ? String(parcel.erfNumber || parcel.id || 'unknown') : null;
+  const { attachments: pickerAttachments, addAttachment: addPickerAttachment, removeAttachment: removePickerAttachment } = usePropertyAttachments(propId ?? 'unknown');
   const [isPickerLoading, setIsPickerLoading] = useState(false);
   const { toast } = useToast();
 
@@ -187,46 +199,120 @@ export const PropertyWorkspacePanel = ({ parcel, valuation, risk, insights }: Pr
     syncUserDb();
   }, [user]);
 
-  // Fetch relational data for the active map parcel selection
-  const fetchDbData = async () => {
-    const propId = parcel?.erfNumber || parcel?.id || 'unknown';
-    setIsLoadingDbData(true);
+  // Shared auth-header helper for /api/db/* requests
+  const getDbAuthHeaders = useCallback(async (): Promise<Record<string, string>> => {
+    // Phase C (Task 1): GET /api/db/* requires a verified identity
+    // (requireAuth + RequesterScope), so attach the Bearer token like the
+    // POST handlers below. Without it the reads 401 and render empty.
+    const idToken = await user?.getIdToken();
+    return idToken ? { Authorization: `Bearer ${idToken}` } : {};
+  }, [user]);
+
+  const fetchNotes = useCallback(async (
+    targetPropId: string,
+    authHeaders: Record<string, string>,
+    signal?: AbortSignal
+  ) => {
     try {
-      // Phase C (Task 1): GET /api/db/* requires a verified identity
-      // (requireAuth + RequesterScope), so attach the Bearer token like the
-      // POST handlers below. Without it the reads 401 and render empty.
-      const idToken = await user?.getIdToken();
-      const authHeaders = idToken ? { Authorization: `Bearer ${idToken}` } : {};
-      // 1. Property notes
-      const notesRes = await fetch(`/api/db/property-notes/${propId}`, { headers: authHeaders });
+      const notesRes = await fetch(`/api/db/property-notes/${targetPropId}`, {
+        headers: authHeaders,
+        ...(signal ? { signal } : {}),
+      });
+      if (signal?.aborted) return;
       if (notesRes.ok) {
-        setDbNotes(await notesRes.json());
-      }
-      // 2. Geospatial physical observations
-      const obsRes = await fetch(`/api/db/field-observations/${propId}`, { headers: authHeaders });
-      if (obsRes.ok) {
-        setDbObservations(await obsRes.json());
-      }
-      // 3. CRM leads
-      const leadsRes = await fetch(`/api/db/property-leads/${propId}`, { headers: authHeaders });
-      if (leadsRes.ok) {
-        setDbLeads(await leadsRes.json());
+        const data = await notesRes.json();
+        if (!signal?.aborted) {
+          setDbNotes(data);
+        }
       }
     } catch (err) {
-      console.warn('[DB-FETCH-WARN] Relational fetching failed gracefully:', err);
-    } finally {
-      setLoadingAction(null);
+      if (signal?.aborted || isAbortError(err)) return;
+      console.warn('[DB-FETCH-WARN] Property notes fetching failed gracefully:', err);
     }
-  };
+  }, []);
 
-  const fetchDbDataRef = React.useRef(fetchDbData);
-  fetchDbDataRef.current = fetchDbData;
+  const fetchObservations = useCallback(async (
+    targetPropId: string,
+    authHeaders: Record<string, string>,
+    signal?: AbortSignal
+  ) => {
+    try {
+      const obsRes = await fetch(`/api/db/field-observations/${targetPropId}`, {
+        headers: authHeaders,
+        ...(signal ? { signal } : {}),
+      });
+      if (signal?.aborted) return;
+      if (obsRes.ok) {
+        const data = await obsRes.json();
+        if (!signal?.aborted) {
+          setDbObservations(data);
+        }
+      }
+    } catch (err) {
+      if (signal?.aborted || isAbortError(err)) return;
+      console.warn('[DB-FETCH-WARN] Field observations fetching failed gracefully:', err);
+    }
+  }, []);
+
+  const fetchLeads = useCallback(async (
+    targetPropId: string,
+    authHeaders: Record<string, string>,
+    signal?: AbortSignal
+  ) => {
+    try {
+      const leadsRes = await fetch(`/api/db/property-leads/${targetPropId}`, {
+        headers: authHeaders,
+        ...(signal ? { signal } : {}),
+      });
+      if (signal?.aborted) return;
+      if (leadsRes.ok) {
+        const data = await leadsRes.json();
+        if (!signal?.aborted) {
+          setDbLeads(data);
+        }
+      }
+    } catch (err) {
+      if (signal?.aborted || isAbortError(err)) return;
+      console.warn('[DB-FETCH-WARN] Property leads fetching failed gracefully:', err);
+    }
+  }, []);
+
+  // Fetch relational data for the active map parcel selection concurrently
+  const fetchDbData = useCallback(async (targetPropId: string, signal?: AbortSignal) => {
+    setIsLoadingDbData(true);
+    try {
+      const authHeaders = await getDbAuthHeaders();
+      if (signal?.aborted) return;
+      await Promise.allSettled([
+        fetchNotes(targetPropId, authHeaders, signal),
+        fetchObservations(targetPropId, authHeaders, signal),
+        fetchLeads(targetPropId, authHeaders, signal),
+      ]);
+    } catch (err) {
+      if (!signal?.aborted && !isAbortError(err)) {
+        console.warn('[DB-FETCH-WARN] Relational fetching failed gracefully:', err);
+      }
+    } finally {
+      if (!signal?.aborted) {
+        setIsLoadingDbData(false);
+      }
+    }
+  }, [getDbAuthHeaders, fetchNotes, fetchObservations, fetchLeads]);
+
+  const dbFetchAbortRef = useRef<AbortController | null>(null);
 
   useEffect(() => {
-    if (parcel) {
-      fetchDbDataRef.current();
-    }
-  }, [parcel]);
+    if (!propId) return;
+    const controller = new AbortController();
+    dbFetchAbortRef.current = controller;
+    void fetchDbData(propId, controller.signal);
+    return () => {
+      controller.abort();
+      if (dbFetchAbortRef.current === controller) {
+        dbFetchAbortRef.current = null;
+      }
+    };
+  }, [propId, user, fetchDbData]);
 
   // Handler for adding dynamic notes
   const handleAddNote = async (e: React.SubmitEvent<HTMLFormElement>) => {
@@ -260,7 +346,7 @@ export const PropertyWorkspacePanel = ({ parcel, valuation, risk, insights }: Pr
         setNewNoteContent('');
         setNewNoteColor('white');
         setNewNoteIsPinned(false);
-        fetchDbData();
+        void fetchNotes(propId, { Authorization: `Bearer ${idToken}` }, dbFetchAbortRef.current?.signal);
 
         // Optional dual-dispatch to Google Keep if Google session is authenticated
         if (googleAccessToken) {
@@ -324,7 +410,9 @@ export const PropertyWorkspacePanel = ({ parcel, valuation, risk, insights }: Pr
             });
             return;
           }
-          await fetchDbData();
+          const targetPropId = propId ?? 'unknown';
+          const authHeaders = await getDbAuthHeaders();
+          await fetchNotes(targetPropId, authHeaders, dbFetchAbortRef.current?.signal);
         } catch (err: unknown) {
           console.error('Failed to delete note:', err);
           const message =
@@ -370,7 +458,7 @@ export const PropertyWorkspacePanel = ({ parcel, valuation, risk, insights }: Pr
       if (res.ok) {
         setNewObservationText('');
         setNewObservationRisk('low');
-        fetchDbData();
+        void fetchObservations(propId, { Authorization: `Bearer ${idToken}` }, dbFetchAbortRef.current?.signal);
       }
     } catch (err) {
       console.error('Failed saving field record:', err);
@@ -408,7 +496,7 @@ export const PropertyWorkspacePanel = ({ parcel, valuation, risk, insights }: Pr
         setNewLeadInterest('cold');
         setNewLeadBudget('');
         setNewLeadNotes('');
-        fetchDbData();
+        void fetchLeads(propId, { Authorization: `Bearer ${idToken}` }, dbFetchAbortRef.current?.signal);
       }
     } catch (err) {
       console.error('Failed recording CRM pipeline lead:', err);
@@ -1165,7 +1253,11 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
         });
         
         // Refresh observation panel automatically
-        fetchDbData();
+        void fetchObservations(
+          propId ?? 'unknown',
+          { Authorization: `Bearer ${idToken}` },
+          dbFetchAbortRef.current?.signal
+        );
       }
 
       setActionSuccess(prev => ({ 
@@ -1627,14 +1719,14 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
 
             {importedRows && (
               <div className="p-2.5 bg-surface-50 border border-surface-200 rounded text-[10px] space-y-1 font-mono max-h-32 overflow-y-auto">
-                <span className="font-bold text-surface-700 block text-[9px] uppercase tracking-wider mb-1">Synced Ledger Rows (Cell Grid):</span>
+                <span className="font-bold text-surface-700 block text-caption uppercase tracking-wider mb-1">Synced Ledger Rows (Cell Grid):</span>
                 {importedRows.slice(0, 8).map((row, idx) => (
                   <div key={idx} className="flex justify-between border-b border-dashed border-surface-200 pb-0.5 last:border-0 last:pb-0 text-surface-600">
                     <span className="truncate max-w-[120px]">{row[0] || '-'}</span>
                     <span className="font-semibold truncate max-w-[100px]">{row[1] || '-'}</span>
                   </div>
                 ))}
-                {importedRows.length > 8 && <span className="text-[9px] text-surface-400 italic block">Total synced cells: {importedRows.length * 4}</span>}
+                {importedRows.length > 8 && <span className="text-caption text-surface-400 italic block">Total synced cells: {importedRows.length * 4}</span>}
               </div>
             )}
           </div>
@@ -1811,7 +1903,7 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
               <WorkspaceActionFeedback
                 variant="success"
                 title="Virtual Workspace Room Created"
-                className="animate-in slide-in-from-top-1"
+                className="motion-enter-down"
               >
                 <div className="flex items-center justify-between gap-2 p-1.5 bg-surface-50 border border-state-success-border rounded-lg">
                   <span className="font-mono text-[10px] text-surface-900 select-all font-bold">{createdMeet?.code}</span>
@@ -1998,14 +2090,14 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
 
             {driveFolderId && (
               <div className="p-2.5 bg-surface-50 border border-surface-200 rounded text-[10px] space-y-1 font-mono max-h-32 overflow-y-auto">
-                <span className="font-bold text-surface-700 block text-[9px] uppercase tracking-wider mb-1">Backup folder: {`Property_Intelligence_ERF_${parcel.erfNumber || parcel.id}`}</span>
+                <span className="font-bold text-surface-700 block text-caption uppercase tracking-wider mb-1">Backup folder: {`Property_Intelligence_ERF_${parcel.erfNumber || parcel.id}`}</span>
                 {driveFiles.length > 0 ? (
                   driveFiles.map((f, idx) => (
                     <div key={idx} className="flex justify-between border-b border-dashed border-surface-200 pb-1 last:border-0 last:pb-0 text-surface-600">
                       <a href={f.webViewLink} target="_blank" rel="noopener noreferrer" className="truncate max-w-[130px] hover:underline hover:text-primary-600 inline-flex items-center gap-1 font-medium">
                         {f.name} <ExternalLink className="w-2.5 h-2.5" />
                       </a>
-                      <span className="text-[9px] text-surface-400">{(f.createdTime || '').split('T')[0]}</span>
+                      <span className="text-caption text-surface-400">{(f.createdTime || '').split('T')[0]}</span>
                     </div>
                   ))
                 ) : (
@@ -2016,7 +2108,7 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
 
             {/* Google Picker Integration Section */}
             <div className="pt-2 border-t border-surface-100">
-              <span className="font-bold text-primary-800 block text-[9px] uppercase tracking-wider mb-1.5 flex items-center gap-1">
+              <span className="font-bold text-primary-800 block text-caption uppercase tracking-wider mb-1.5 flex items-center gap-1">
                 <Pin className="w-3 h-3 text-primary-500 rotate-45 animate-pulse" /> Linked Research Docs (Google Picker)
               </span>
               {pickerAttachments && pickerAttachments.length > 0 ? (
@@ -2046,7 +2138,7 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
                             >
                               {att.fileName}
                             </a>
-                            <span className="text-[8px] text-surface-400 truncate block">by: {att.ownerEmail.split('@')[0]}</span>
+                            <span className="text-caption text-surface-400 truncate block">by: {att.ownerEmail.split('@')[0]}</span>
                           </div>
                         </div>
                         <IconButton
@@ -2145,7 +2237,7 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
 
             {/* Target Space Selection */}
             <div className="space-y-1 mt-2">
-              <label className="text-[9px] font-bold text-surface-500 uppercase tracking-wider block">Target Channel/Space</label>
+              <label className="text-caption font-bold text-surface-500 uppercase tracking-wider block">Target Channel/Space</label>
               {isSearchingChat ? (
                 <div className="flex items-center gap-2 text-xs text-surface-400">
                   <Loader2 className="w-3 h-3 animate-spin text-surface-400" /> Finding joined spaces...
@@ -2176,7 +2268,7 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
 
             {/* Message payload */}
             <div className="space-y-1">
-              <label className="text-[9px] font-bold text-surface-500 uppercase tracking-wider block">Custom Payload Message</label>
+              <label className="text-caption font-bold text-surface-500 uppercase tracking-wider block">Custom Payload Message</label>
               <textarea 
                 rows={2}
                 placeholder="Compose a custom notification (or leave empty to dispatch automatic status ledger)..."
@@ -2380,7 +2472,7 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
                               </p>
                             </div>
 
-                            <div className="mt-3 pt-2 border-t border-black/5 flex items-center justify-between text-[9px] text-surface-400 font-medium">
+                            <div className="mt-3 pt-2 border-t border-black/5 flex items-center justify-between text-caption text-surface-400 font-medium">
                               <span className="truncate max-w-[70%]" title={note.userEmail}>
                                 By: {note.userEmail ? note.userEmail.split('@')[0] : 'Analyst'}
                               </span>
@@ -2455,7 +2547,7 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
                     </select>
                   </div>
 
-                  <div className="p-2 bg-surface-50 border border-surface-100 rounded text-[9px] text-surface-500 flex items-center gap-1.5">
+                  <div className="p-2 bg-surface-50 border border-surface-100 rounded text-caption text-surface-500 flex items-center gap-1.5">
                     <MapPin className="w-3 h-3 text-surface-400 shrink-0" />
                     <span>Auto-tagging current coordinates: <strong>{parcel?.lat || 'N/A'}, {parcel?.lng || 'N/A'}</strong></span>
                   </div>
@@ -2479,11 +2571,11 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
                   ) : dbObservations.length > 0 ? (
                     <div className="space-y-2.5 max-h-[280px] overflow-y-auto pr-1">
                       {dbObservations.map((obs) => {
-                        let riskBadge = <Badge className="bg-surface-100 text-surface-800 font-bold border border-surface-200 px-1.5 text-[9px]">Low Risk</Badge>;
+                        let riskBadge = <Badge className="bg-surface-100 text-surface-800 font-bold border border-surface-200 px-1.5 text-caption">Low Risk</Badge>;
                         if (obs.riskRating === 'medium') {
-                          riskBadge = <Badge className="bg-state-warning/15 text-state-warning font-bold border border-state-warning/30 px-1.5 text-[9px]">Medium Risk</Badge>;
+                          riskBadge = <Badge className="bg-state-warning/15 text-state-warning font-bold border border-state-warning/30 px-1.5 text-caption">Medium Risk</Badge>;
                         } else if (obs.riskRating === 'high') {
-                          riskBadge = <Badge className="bg-state-error/10 text-state-error font-bold border border-state-error/25 px-1.5 text-[9px]">High Risk</Badge>;
+                          riskBadge = <Badge className="bg-state-error/10 text-state-error font-bold border border-state-error/25 px-1.5 text-caption">High Risk</Badge>;
                         }
 
                         return (
@@ -2500,7 +2592,7 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
                                 {new Date(obs.createdAt).toLocaleDateString()} by {obs.userEmail?.split('@')[0]}
                               </span>
                               {obs.lat && obs.lng && (
-                                <span className="flex items-center gap-0.5 font-mono text-[9px]">
+                                <span className="flex items-center gap-0.5 font-mono text-caption">
                                   <MapPin className="w-2.5 h-2.5 text-layer-risk shrink-0" />
                                   {Number(obs.lat).toFixed(4)}, {Number(obs.lng).toFixed(4)}
                                 </span>
@@ -2608,11 +2700,11 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
                   ) : dbLeads.length > 0 ? (
                     <div className="space-y-2.5 max-h-[280px] overflow-y-auto pr-1">
                       {dbLeads.map((lead) => {
-                        let interestBadge = <Badge className="bg-surface-100 text-surface-800 font-bold border border-surface-200 px-1.5 text-[9px]">Cold</Badge>;
+                        let interestBadge = <Badge className="bg-surface-100 text-surface-800 font-bold border border-surface-200 px-1.5 text-caption">Cold</Badge>;
                         if (lead.interestLevel === 'warm') {
-                          interestBadge = <Badge className="bg-state-warning/15 text-state-warning font-bold border border-state-warning/30 px-1.5 text-[9px]">Warm</Badge>;
+                          interestBadge = <Badge className="bg-state-warning/15 text-state-warning font-bold border border-state-warning/30 px-1.5 text-caption">Warm</Badge>;
                         } else if (lead.interestLevel === 'hot') {
-                          interestBadge = <Badge className="bg-state-error/10 text-state-error font-bold border border-state-error/25 px-1.5 text-[9px]">Hot Developer</Badge>;
+                          interestBadge = <Badge className="bg-state-error/10 text-state-error font-bold border border-state-error/25 px-1.5 text-caption">Hot Developer</Badge>;
                         }
 
                         return (
@@ -2627,7 +2719,7 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
                               <div className="flex items-center gap-1.5">
                                 {interestBadge}
                                 {lead.budgetZar && (
-                                  <Badge className="bg-state-info/10 text-state-info border-state-info/25 font-semibold px-2 text-[9px]">
+                                  <Badge className="bg-state-info/10 text-state-info border-state-info/25 font-semibold px-2 text-caption">
                                     Budget: ZAR {lead.budgetZar?.toLocaleString()}
                                   </Badge>
                                 )}
@@ -2640,7 +2732,7 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
                               </p>
                             )}
 
-                            <div className="text-[9px] text-surface-400 text-right font-medium">
+                            <div className="text-caption text-surface-400 text-right font-medium">
                               Logged: {new Date(lead.createdAt).toLocaleDateString()} by {lead.userEmail?.split('@')[0]}
                             </div>
                           </div>

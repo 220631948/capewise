@@ -97,6 +97,7 @@ import {
 } from '@/services/SpatialComputationService';
 import { cn } from '@/lib/utils';
 import { formatZar } from '@/utils/formatters';
+import { buildRatesCalculatorPath } from '@/utils/ratesCalculatorUrl';
 import type { DrawerTabComponentProps } from './types';
 
 function resolveCategoryFromZoning(zoning?: string): CoctRatesCategory {
@@ -203,7 +204,7 @@ export const ValuationTab: React.FC<DrawerTabComponentProps> = ({
   }, [compRadiusKm, setCompRadiusKm, setCompZoningMatchOnly]);
 
   return (
-    <div className={cn("space-y-4 animate-in fade-in", className)}>
+    <div className={cn("space-y-4", className)}>
       {/* Statutory Valuation & Rates Summary Banner */}
       <div className="rounded-xl border border-primary-500/20 bg-primary-500/5 p-4 dark:bg-primary-500/10 space-y-3 shadow-xs">
         <div className="flex items-center justify-between gap-2 flex-wrap">
@@ -277,7 +278,17 @@ export const ValuationTab: React.FC<DrawerTabComponentProps> = ({
             </button>
           ) : (
             <Link
-              to="/rates"
+              to={buildRatesCalculatorPath({
+                val:
+                  typeof rawValuationZar === 'number' &&
+                  Number.isFinite(rawValuationZar) &&
+                  rawValuationZar > 0
+                    ? rawValuationZar
+                    : null,
+                cat: ratesCategory,
+                erf: feature.erfNumber ?? null,
+                suburb: subjectParcelInput.suburb ?? null,
+              })}
               className="inline-flex items-center gap-1.5 min-h-[44px] px-3 py-2 rounded-lg border border-primary-500/30 bg-primary-600 text-surface-50 hover:bg-primary-700 text-xs font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
             >
               <Calculator className="h-3.5 w-3.5" aria-hidden />

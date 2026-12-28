@@ -548,7 +548,7 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
       className={cn(
         'fixed top-16 right-0 z-40 w-full sm:w-[460px] md:w-[500px] h-[calc(100vh-4rem)]',
         'bg-surface-50/95 backdrop-blur-md border-l border-surface-200',
-        'shadow-2xl flex flex-col transition-all duration-300 pointer-events-auto select-text animate-in slide-in-from-right'
+        'shadow-2xl flex flex-col transition-all duration-300 pointer-events-auto select-text motion-enter-fade'
       )}
     >
       {/* Header */}
@@ -767,7 +767,7 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
                             <Badge
                               variant="outline"
                               className={cn(
-                                'text-[9px] px-1.5 py-0 uppercase tracking-wider font-semibold',
+                                'text-caption px-1.5 py-0 uppercase tracking-wider font-semibold',
                                 item.tier === 0 && 'border-surface-400 text-surface-600',
                                 item.tier === 1 && 'border-primary-500 text-primary-600 dark:text-primary-400',
                                 item.tier === 2 && 'border-state-success text-state-success'
