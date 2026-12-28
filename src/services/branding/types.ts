@@ -3,6 +3,14 @@
  * FILE: src/services/branding/types.ts
  * PURPOSE:
  *   Domain models and schemas for Tenant White-Label Corporate Branding (PBI-017 / FEAT-COMM-003).
+ *
+ * RESPONSIBILITIES:
+ *   - Define TenantBrandingConfig, BrandingResolutionInput, BrandingResolvedColors,
+ *     and ResolvedPdfBranding contracts shared across client and server PDF surfaces
+ *
+ * CHANGE NOTES:
+ *   - 2026-12-27: Added WCAG contrast-safe header ink fields (headerTextRgb,
+ *     headerSubtextRgb, darkHeaderTextRgb, darkHeaderSubtextRgb) to ResolvedPdfBranding.
  * ============================================================
  */
 
@@ -51,6 +59,22 @@ export interface ResolvedPdfBranding {
   primaryColorHex: string;
   primaryRgb: BrandingResolvedColors;
   primaryDarkRgb: BrandingResolvedColors;
+  /** WCAG 2.1 AA (>= 4.5:1) foreground ink resolved for surfaces painted with primaryRgb. */
+  primaryOnColorRgb: BrandingResolvedColors;
+  /** WCAG 2.1 AA (>= 4.5:1) secondary/subtitle ink resolved for surfaces painted with primaryRgb. */
+  primaryOnColorMutedRgb: BrandingResolvedColors;
+  /** WCAG 2.1 AA (>= 4.5:1) foreground ink resolved for surfaces painted with primaryDarkRgb. */
+  primaryDarkOnColorRgb: BrandingResolvedColors;
+  /** WCAG 2.1 AA (>= 4.5:1) secondary/subtitle ink resolved for surfaces painted with primaryDarkRgb. */
+  primaryDarkOnColorMutedRgb: BrandingResolvedColors;
+  /** WCAG contrast-safe title ink for banners using primaryRgb. */
+  headerTextRgb: BrandingResolvedColors;
+  /** WCAG contrast-safe subtitle ink for banners using primaryRgb. */
+  headerSubtextRgb: BrandingResolvedColors;
+  /** WCAG contrast-safe title ink for banners using primaryDarkRgb. */
+  darkHeaderTextRgb: BrandingResolvedColors;
+  /** WCAG contrast-safe subtitle ink for banners using primaryDarkRgb. */
+  darkHeaderSubtextRgb: BrandingResolvedColors;
   secondaryColorHex: string;
   logoUrl?: string;
   logoPngBytes?: Uint8Array | null;
