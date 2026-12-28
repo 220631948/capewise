@@ -163,8 +163,8 @@ export const PrivacyPage: React.FC = () => {
                     Custom spatial files you upload via the data import flow. Stored in your private Azure Blob container path ({'users/{uid}/'}), accessed via short-lived SAS tokens.
                   </p>
                   <p className="text-xs text-surface-300 mt-1">
-                    <strong>Retained:</strong> Until you delete the file or your account.{' '}
-                    <strong>Deleted:</strong> via the upload manager or account deletion.
+                    <strong>Retained:</strong> Until you delete the file or your account; orphaned or unmodified blobs under <code className="font-mono text-surface-200">users/</code> and <code className="font-mono text-surface-200">tenants/</code> prefixes are bounded by Azure Blob Storage lifecycle rules (30 days for staging files, snapshots, and versions; 365 days for unmodified blobs).{' '}
+                    <strong>Deleted:</strong> immediately via the upload manager, account deletion, or organization deletion.
                   </p>
                 </div>
               </div>
@@ -172,19 +172,27 @@ export const PrivacyPage: React.FC = () => {
           </div>
         </section>
 
-        {/* Deletion */}
-        <section className="bg-surface-900 border border-surface-800 rounded-xl p-6">
+        {/* Deletion & Retention */}
+        <section className="bg-surface-900 border border-surface-800 rounded-xl p-6 space-y-4">
           <div className="flex items-start gap-3">
             <div className="w-8 h-8 rounded bg-state-error/20 flex items-center justify-center shrink-0 text-state-error">
               <Trash2 className="w-4 h-4" />
             </div>
-            <div>
-              <h3 className="font-semibold text-surface-200">Deleting your data</h3>
-              <p className="text-sm text-surface-300">
-                You can delete your account at any time from your profile settings. Account deletion removes your Firebase Auth profile, stored map preferences, saved projects, bookmarks, and uploaded datasets. Parcel search history is session-only and does not survive sign-out.
+            <div className="space-y-2">
+              <h2 className="text-lg font-semibold text-surface-100">Deleting your data &amp; retention windows</h2>
+              <p className="text-sm text-surface-300 leading-relaxed">
+                You can permanently delete your account at any time from your profile settings. Self-service account deletion immediately cascades across Firebase Auth, Cloud Firestore (user profile, map preferences, saved projects, drawings, annotations, saved views, bookmarks, watchlists, tasks, deals, evidence, attachments, notes, observations, leads, and import records), PostgreSQL relational records, and your private Azure Blob Storage uploads under <code className="font-mono text-surface-200">users/{'uid'}/</code>. Parcel search history is session-only and does not survive sign-out.
               </p>
-              <p className="text-xs text-surface-300 mt-2">
-                If you need help deleting data, contact support or see <Link to="/support" className="text-primary-400 hover:text-primary-300 underline underline-offset-4">Support &amp; FAQ</Link>.
+              <p className="text-sm text-surface-300 leading-relaxed">
+                Organization administrators and platform administrators can permanently delete an organization workspace from the Tenants console, which cascades across tenant Firestore collections and subcollections, detaches member workspace bindings, deletes tenant PostgreSQL records, and removes tenant files under <code className="font-mono text-surface-200">tenants/{'orgId'}/</code>.
+              </p>
+              <p className="text-sm text-surface-300 leading-relaxed">
+                Transient operational records expire automatically via native Cloud Firestore TTL policies: support tickets expire after <strong>90 days</strong>, organization invitations expire at their configured expiry (up to <strong>30 days</strong>), and spatial import job records expire after <strong>30 days</strong>.
+              </p>
+              <p className="text-xs text-surface-300">
+                <strong>POPIA Section 23 data exports &amp; Section 11(3) processing objections:</strong> Automated self-service data export and objection endpoints are not yet live. Until automated workflows launch, submit a data export, correction, or processing objection request via{' '}
+                <Link to="/support" className="text-primary-400 hover:text-primary-300 underline underline-offset-4">Support &amp; FAQ</Link>{' '}
+                (using the POPIA/PAIA category) and our team will process it manually.
               </p>
             </div>
           </div>

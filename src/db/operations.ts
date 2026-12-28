@@ -46,6 +46,7 @@
  */
 import { db as sqlDb } from './index.ts';
 import * as sqlSchema from './schema.ts';
+import * as energySchema from './energySchema.ts';
 import { eq, desc, sql } from 'drizzle-orm';
 
 // Health-check cache for isSqlActive() — avoids hammering PostgreSQL on every
@@ -581,3 +582,105 @@ export async function savePropertyLead(
 
   return { id: docId, firestoreId: docId };
 }
+
+export interface SqlDeletionSummary {
+  skipped: boolean;
+  deletedRows: number;
+}
+
+/**
+ * Deletes all PostgreSQL rows owned by a Firebase Auth UID across src/db/schema.ts.
+ * Foreign keys on property_notes, field_observations, property_leads,
+ * field_inspections, and inspection_photos cascade on delete.
+ */
+export async function deleteUserSqlRecords(uid: string): Promise<SqlDeletionSummary> {
+  if (!(await isSqlActive())) {
+    return { skipped: true, deletedRows: 0 };
+  }
+
+  let deletedRows = 0;
+
+  // Delete QField survey inspections/batches authored by this user (cascades to inspection_photos)
+  const deletedInspections = await sqlDb
+    .delete(sqlSchema.fieldInspections)
+    .where(eq(sqlSchema.fieldInspections.surveyorUserId, uid))
+    .returning({ id: sqlSchema.fieldInspections.id });
+  deletedRows += deletedInspections.length;
+
+  const deletedBatches = await sqlDb
+    .delete(sqlSchema.fieldImportBatches)
+    .where(eq(sqlSchema.fieldImportBatches.surveyorUserId, uid))
+    .returning({ id: sqlSchema.fieldImportBatches.id });
+  deletedRows += deletedBatches.length;
+
+  // Delete user row (cascades property_notes, field_observations, property_leads)
+  const deletedUsers = await sqlDb
+    .delete(sqlSchema.users)
+    .where(eq(sqlSchema.users.uid, uid))
+    .returning({ id: sqlSchema.users.id });
+  deletedRows += deletedUsers.length;
+
+  return { skipped: false, deletedRows };
+}
+
+/**
+ * Deletes all tenant-scoped PostgreSQL rows across src/db/schema.ts and
+ * src/db/energySchema.ts, and detaches tenant_id on any remaining users rows.
+ */
+export async function deleteTenantSqlRecords(tenantId: string): Promise<SqlDeletionSummary> {
+  if (!(await isSqlActive())) {
+    return { skipped: true, deletedRows: 0 };
+  }
+
+  let deletedRows = 0;
+
+  // Delete QField survey inspections and batches (cascades to inspection_photos)
+  const deletedInspections = await sqlDb
+    .delete(sqlSchema.fieldInspections)
+    .where(eq(sqlSchema.fieldInspections.tenantId, tenantId))
+    .returning({ id: sqlSchema.fieldInspections.id });
+  deletedRows += deletedInspections.length;
+
+  const deletedBatches = await sqlDb
+    .delete(sqlSchema.fieldImportBatches)
+    .where(eq(sqlSchema.fieldImportBatches.tenantId, tenantId))
+    .returning({ id: sqlSchema.fieldImportBatches.id });
+  deletedRows += deletedBatches.length;
+
+  // Delete tenant-scoped research notes, field observations, and CRM leads
+  const deletedNotes = await sqlDb
+    .delete(sqlSchema.propertyNotes)
+    .where(eq(sqlSchema.propertyNotes.tenantId, tenantId))
+    .returning({ id: sqlSchema.propertyNotes.id });
+  deletedRows += deletedNotes.length;
+
+  const deletedObs = await sqlDb
+    .delete(sqlSchema.fieldObservations)
+    .where(eq(sqlSchema.fieldObservations.tenantId, tenantId))
+    .returning({ id: sqlSchema.fieldObservations.id });
+  deletedRows += deletedObs.length;
+
+  const deletedLeads = await sqlDb
+    .delete(sqlSchema.propertyLeads)
+    .where(eq(sqlSchema.propertyLeads.tenantId, tenantId))
+    .returning({ id: sqlSchema.propertyLeads.id });
+  deletedRows += deletedLeads.length;
+
+  // Delete tenant-scoped energy assessments (cascades to stages, interval_series, dispatch, financing, sealed_reports)
+  const deletedAssessments = await sqlDb
+    .delete(energySchema.assessments)
+    .where(eq(energySchema.assessments.tenantId, tenantId))
+    .returning({ id: energySchema.assessments.id });
+  deletedRows += deletedAssessments.length;
+
+  // Detach users from the deleted tenant so no orphaned tenant_id references remain
+  const detachedUsers = await sqlDb
+    .update(sqlSchema.users)
+    .set({ tenantId: null })
+    .where(eq(sqlSchema.users.tenantId, tenantId))
+    .returning({ id: sqlSchema.users.id });
+  deletedRows += detachedUsers.length;
+
+  return { skipped: false, deletedRows };
+}
+

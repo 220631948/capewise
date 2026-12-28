@@ -228,14 +228,19 @@ export class FirestoreTenantInviteStore implements TenantInviteStore {
     if (!this.db) return;
     const clean = invite.code.trim().toUpperCase();
     const docRef = this.db.collection('tenant_invites').doc(clean);
+    const parsedExpiry = invite.expiresAt ? new Date(invite.expiresAt) : null;
+    const docPayload =
+      parsedExpiry && !Number.isNaN(parsedExpiry.getTime())
+        ? { ...invite, ttlExpiresAt: parsedExpiry }
+        : invite;
     if (typeof docRef.create === 'function') {
-      await docRef.create(invite);
+      await docRef.create(docPayload);
     } else {
       const existing = await docRef.get();
       if (existing.exists) {
         throw new TenantInviteError('Invite code collision detected; retry creation', 'INVITE_CODE_COLLISION', 409);
       }
-      await docRef.set(invite);
+      await docRef.set(docPayload);
     }
   }
 

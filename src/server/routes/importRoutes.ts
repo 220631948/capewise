@@ -320,6 +320,7 @@ async function persistImportJobToFirestore(
 ): Promise<void> {
   const jobDocRef = db.collection('import_jobs').doc(job.jobId);
   const chunks = chunkEnrichedRows(job.enrichedRows);
+  const ttlExpiresAt = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
 
   // Persist chunked rows subcollection first so readers never see a parent doc with missing chunks.
   for (let start = 0; start < chunks.length; start += FIRESTORE_BATCH_LIMIT) {
@@ -334,6 +335,7 @@ async function persistImportJobToFirestore(
         tenantId: job.tenantId,
         rowsJson: JSON.stringify(chunkRows),
         createdAt: FieldValue.serverTimestamp(),
+        ttlExpiresAt,
       });
     });
     await batch.commit();
@@ -359,6 +361,7 @@ async function persistImportJobToFirestore(
     updatedAt: job.updatedAt,
     createdAtServer: FieldValue.serverTimestamp(),
     updatedAtServer: FieldValue.serverTimestamp(),
+    ttlExpiresAt,
   });
 }
 

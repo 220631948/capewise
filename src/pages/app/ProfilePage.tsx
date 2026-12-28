@@ -139,13 +139,12 @@ export const ProfilePage = ({ layerPreferencesOverride }: ProfilePageProps = {})
 
   const [isDeleteDialogOpen, setIsDeleteDialogOpen] = useState(false);
   const [isSubmittingDeletion, setIsSubmittingDeletion] = useState(false);
-  const [deletionTicketId, setDeletionTicketId] = useState<string | null>(null);
+  const [accountDeleted, setAccountDeleted] = useState(false);
   const [deletionError, setDeletionError] = useState('');
 
   const handleConfirmAccountDeletion = async () => {
-    const accountEmail = user?.email?.trim();
-    if (!accountEmail) {
-      setDeletionError('Your account does not have an email address on file. Use the support page instead.');
+    if (!user || typeof user.getIdToken !== 'function') {
+      setDeletionError('You must be signed in to delete your account.');
       setIsDeleteDialogOpen(false);
       return;
     }
@@ -154,43 +153,35 @@ export const ProfilePage = ({ layerPreferencesOverride }: ProfilePageProps = {})
     setDeletionError('');
 
     try {
-      const headers: Record<string, string> = {
-        'Content-Type': 'application/json',
-      };
-      if (user && typeof user.getIdToken === 'function') {
-        try {
-          const token = await user.getIdToken();
-          if (token) {
-            headers.Authorization = `Bearer ${token}`;
-          }
-        } catch {
-          // Continue with email-identified ticket if token refresh fails.
-        }
+      const token = await user.getIdToken();
+      if (!token) {
+        throw new Error('Could not verify your session. Please sign in again and retry.');
       }
 
-      const response = await fetch('/api/support/tickets', {
-        method: 'POST',
-        headers,
-        body: JSON.stringify({
-          email: accountEmail,
-          category: 'account_deletion',
-          message: 'Account deletion request submitted from profile settings.',
-          source: 'profile_settings',
-        }),
+      const response = await fetch('/api/account', {
+        method: 'DELETE',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ confirm: true }),
       });
 
       const payload = await response.json().catch(() => ({}));
       if (!response.ok) {
-        throw new Error(payload?.error || 'Could not submit account deletion request.');
+        throw new Error(payload?.error || 'Could not delete your account.');
       }
 
-      setDeletionTicketId(String(payload.referenceId || payload.id || ''));
+      setAccountDeleted(true);
       setIsDeleteDialogOpen(false);
+      await logout().catch(() => {
+        // Account has already been removed server-side; ignore local sign-out errors.
+      });
     } catch (err: any) {
       setDeletionError(
         err?.message === 'Failed to fetch'
           ? 'Could not reach the server. Check your connection and try again.'
-          : err?.message || 'Could not submit account deletion request.',
+          : err?.message || 'Could not delete your account.',
       );
       setIsDeleteDialogOpen(false);
     } finally {
@@ -783,7 +774,7 @@ export const ProfilePage = ({ layerPreferencesOverride }: ProfilePageProps = {})
         </CardHeader>
         <CardContent className="space-y-4">
           <p className="text-sm text-surface-700 leading-relaxed">
-            Account deletion removes your account profile, stored map preferences, saved projects, bookmarks, and uploaded datasets. See{' '}
+            Deleting your account immediately and permanently removes your account profile, stored map preferences, saved projects, bookmarks, notes, and uploaded datasets. For data export or processing objection requests, contact support. See{' '}
             <Link
               to="/privacy"
               className="text-primary-600 dark:text-primary-400 hover:underline underline-offset-4 font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring rounded-xs"
@@ -793,19 +784,16 @@ export const ProfilePage = ({ layerPreferencesOverride }: ProfilePageProps = {})
             for full details.
           </p>
 
-          {deletionTicketId && (
+          {accountDeleted && (
             <div
               role="status"
               className="flex items-start gap-2.5 rounded-lg border border-state-success/40 bg-surface-100 p-4 text-sm text-surface-900"
             >
               <CheckCircle2 className="h-5 w-5 text-state-success shrink-0 mt-0.5" aria-hidden="true" />
               <div className="space-y-1">
-                <p className="font-semibold">Account deletion request recorded</p>
+                <p className="font-semibold">Account permanently deleted</p>
                 <p className="text-surface-700">
-                  Reference ID:{' '}
-                  <span className="font-mono font-semibold text-primary-600 dark:text-primary-400">
-                    {deletionTicketId}
-                  </span>
+                  Your account profile, preferences, saved projects, bookmarks, notes, and uploaded datasets have been removed.
                 </p>
               </div>
             </div>
@@ -834,11 +822,11 @@ export const ProfilePage = ({ layerPreferencesOverride }: ProfilePageProps = {})
               type="button"
               variant="outline"
               onClick={() => setIsDeleteDialogOpen(true)}
-              disabled={isSubmittingDeletion}
+              disabled={isSubmittingDeletion || accountDeleted}
               className="min-h-[44px] flex items-center gap-2 border-state-error/50 text-state-error hover:bg-state-error/10 cursor-pointer"
             >
               <Trash2 className="h-4 w-4 shrink-0" aria-hidden="true" />
-              Request Account Deletion
+              Delete Account
             </Button>
           </div>
         </CardContent>
@@ -847,9 +835,9 @@ export const ProfilePage = ({ layerPreferencesOverride }: ProfilePageProps = {})
       <ConfirmDialog
         open={isDeleteDialogOpen}
         onOpenChange={setIsDeleteDialogOpen}
-        title="Request account deletion?"
-        description="This submits an account deletion request for your signed-in email address to remove your account profile, stored map preferences, saved projects, bookmarks, and uploaded datasets."
-        confirmText="Submit deletion request"
+        title="Permanently delete your account?"
+        description="This immediately and permanently deletes your account profile, stored map preferences, saved projects, bookmarks, notes, and uploaded datasets. This action cannot be undone."
+        confirmText="Delete account"
         cancelText="Cancel"
         variant="destructive"
         isLoading={isSubmittingDeletion}

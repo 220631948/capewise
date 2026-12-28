@@ -418,7 +418,9 @@ import {
   getFieldObservations, 
   saveFieldObservation, 
   getPropertyLeads, 
-  savePropertyLead 
+  savePropertyLead,
+  deleteUserSqlRecords,
+  deleteTenantSqlRecords,
 } from './src/db/operations.ts';
 import { db as sqlDb } from './src/db/index.ts';
 import { searchProperties as backendSearchProperties } from './src/backend/searchApi.ts';
@@ -648,6 +650,10 @@ import {
 } from './src/server/routes/apiKeysRoutes.ts';
 import { createProvisionPersonalWorkspaceHandler } from './src/server/routes/workspaceProvisioningRoutes.ts';
 import { createWorkspacesHandler } from './src/server/routes/workspacesRoutes.ts';
+import {
+  createDeleteAccountHandler,
+  createDeleteTenantHandler,
+} from './src/server/routes/cascadingDeletionRoutes.ts';
 import { registerSuburbRoutes } from './src/server/routes/suburbRoutes.ts';
 import { warmChoroplethCache } from './src/server/routes/suburbRoutes.ts';
 import {
@@ -5785,6 +5791,7 @@ async function startServer() {
         uid,
         status: 'open',
         createdAt: FieldValue.serverTimestamp(),
+        ttlExpiresAt: new Date(Date.now() + 90 * 24 * 60 * 60 * 1000),
       };
 
       const db = getDb();
@@ -5809,6 +5816,32 @@ async function startServer() {
       planningError(res, err);
     }
   });
+
+  // ---------------------------------------------------------------------------
+  // Phase 1 Cascading Account & Tenant Deletion (Firestore + SQL + Azure Blob + Auth)
+  // ---------------------------------------------------------------------------
+  const cascadingDeletionDeps = {
+    getDb,
+    getAdminAuth,
+    getAzureStorageConfig,
+    loadAzureBlobSdk,
+    deleteUserSqlRecords,
+    deleteTenantSqlRecords,
+  };
+
+  app.delete(
+    '/api/account',
+    adminWriteLimiter,
+    requireAuth(),
+    createDeleteAccountHandler(cascadingDeletionDeps),
+  );
+
+  app.delete(
+    '/api/tenants/:tenantId',
+    adminWriteLimiter,
+    adminRequireRole(['tenant_admin', 'super_admin']),
+    createDeleteTenantHandler(cascadingDeletionDeps),
+  );
 
   // ---------------------------------------------------------------------------
   // Unified Server-Side Planning Workspace API

@@ -1,0 +1,91 @@
+{
+  "rules": [
+    {
+      "enabled": true,
+      "name": "expire-orphaned-user-uploads",
+      "type": "Lifecycle",
+      "definition": {
+        "actions": {
+          "baseBlob": {
+            "delete": {
+              "daysAfterModificationGreaterThan": 365
+            }
+          },
+          "snapshot": {
+            "delete": {
+              "daysAfterCreationGreaterThan": 30
+            }
+          },
+          "version": {
+            "delete": {
+              "daysAfterCreationGreaterThan": 30
+            }
+          }
+        },
+        "filters": {
+          "blobTypes": [
+            "blockBlob"
+          ],
+          "prefixMatch": [
+            "app-uploads/users/"
+          ]
+        }
+      }
+    },
+    {
+      "enabled": true,
+      "name": "expire-orphaned-tenant-uploads",
+      "type": "Lifecycle",
+      "definition": {
+        "actions": {
+          "baseBlob": {
+            "delete": {
+              "daysAfterModificationGreaterThan": 365
+            }
+          },
+          "snapshot": {
+            "delete": {
+              "daysAfterCreationGreaterThan": 30
+            }
+          },
+          "version": {
+            "delete": {
+              "daysAfterCreationGreaterThan": 30
+            }
+          }
+        },
+        "filters": {
+          "blobTypes": [
+            "blockBlob"
+          ],
+          "prefixMatch": [
+            "app-uploads/tenants/"
+          ]
+        }
+      }
+    },
+    {
+      "enabled": true,
+      "name": "expire-transient-staging-uploads",
+      "type": "Lifecycle",
+      "definition": {
+        "actions": {
+          "baseBlob": {
+            "delete": {
+              "daysAfterModificationGreaterThan": 30
+            }
+          }
+        },
+        "filters": {
+          "blobTypes": [
+            "blockBlob"
+          ],
+          "prefixMatch": [
+            "app-uploads/users/tmp/",
+            "app-uploads/tenants/tmp/"
+          ]
+        }
+      }
+    }
+  ]
+}
