@@ -218,6 +218,7 @@ export function createSolarDossierHandler(
       const result = await generateDossierPdf(dossier, {
         tier: tier as 'PLAIN' | 'SEALED',
         ...(sealDb ? { sealStoreDb: sealDb } : {}),
+        ...(tenantId ? { tenantId } : {}),
         generatedByUserId,
         assumptionsNotice: SOLAR_DEMO_FIXTURE_NOTICE,
         ...(resolvedBranding ? { branding: resolvedBranding } : {}),

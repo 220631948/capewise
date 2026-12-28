@@ -138,18 +138,17 @@ export class ReportSealStore {
 }
 
 /**
- * Verifies artefact-bound integrity: computes SHA-256 over the supplied PDF
- * bytes and compares it against the record's stored pdfBinarySha256.
+ * Verifies artefact-bound integrity against a precomputed SHA-256 hex digest.
  * Returns a PublicVerificationResult with separate claim fields
  * (PBI-042 AC-042-02, AC-042-06).
  *
- * - 'verified'   when stored pdfBinarySha256 matches computed digest
- * - 'tampered'   when stored pdfBinarySha256 differs from computed digest
- * - 'unregistered' when no record exists for the seal id
+ * - 'verified'     when stored pdfBinarySha256 matches computedDigest
+ * - 'tampered'     when stored pdfBinarySha256 differs from computedDigest
+ * - 'unregistered' when no record exists or record lacks pdfBinarySha256
  */
-export function verifyArtifactIntegrity(
+export function verifyArtifactDigest(
   record: ReportSealRecord | null,
-  pdfBytes: Uint8Array | Buffer
+  computedDigest: string
 ): PublicVerificationResult {
   const now = new Date().toISOString();
 
@@ -166,8 +165,8 @@ export function verifyArtifactIntegrity(
     };
   }
 
-  const computedDigest = computeArtifactDigest(pdfBytes);
-  const storedDigest = record.pdfBinarySha256;
+  const normalizedComputed = computedDigest.toLowerCase().trim();
+  const storedDigest = record.pdfBinarySha256?.toLowerCase().trim();
 
   if (!storedDigest) {
     return {
@@ -183,7 +182,7 @@ export function verifyArtifactIntegrity(
     };
   }
 
-  if (computedDigest === storedDigest) {
+  if (normalizedComputed === storedDigest) {
     return {
       status: 'verified',
       sealId: record.id,
@@ -196,7 +195,7 @@ export function verifyArtifactIntegrity(
       generatedAt: record.generatedAt,
       verifiedAt: now,
       attestationText: 'Artefact digest matches sealed record — document intact',
-      integrityClaim: `SHA-256 of PDF bytes (${computedDigest.slice(0, 16)}…) matches sealed record digest`,
+      integrityClaim: `SHA-256 of PDF bytes (${normalizedComputed.slice(0, 16)}…) matches sealed record digest`,
       issuerAuthenticityClaim: 'Seal issued by CapeWise ReportSealEngine (PBI-042)',
       sourceTruthClaim: 'Data sourced from CoCT DMS 2015 and GV2025 roll',
       professionalApprovalClaim: 'Not a substitute for SACPLAN-registered professional advice',
@@ -209,11 +208,32 @@ export function verifyArtifactIntegrity(
     shortCode: record.shortCode,
     verifiedAt: now,
     attestationText: 'PDF bytes differ from sealed digest — document may have been altered',
-    integrityClaim: `SHA-256 of supplied PDF bytes (${computedDigest.slice(0, 16)}…) does NOT match sealed record digest (${storedDigest.slice(0, 16)}…)`,
+    integrityClaim: `SHA-256 of supplied PDF bytes (${normalizedComputed.slice(0, 16)}…) does NOT match sealed record digest (${storedDigest.slice(0, 16)}…)`,
     issuerAuthenticityClaim: 'Seal issued by CapeWise ReportSealEngine (PBI-042) but artefact integrity failed',
     sourceTruthClaim: 'Cannot confirm source truth — artefact bytes have been modified post-seal',
     professionalApprovalClaim: 'Not applicable — artefact integrity failed, professional approval void',
   };
+}
+
+/**
+ * Verifies artefact-bound integrity: computes SHA-256 over the supplied PDF
+ * bytes and compares it against the record's stored pdfBinarySha256.
+ * Returns a PublicVerificationResult with separate claim fields
+ * (PBI-042 AC-042-02, AC-042-06).
+ *
+ * - 'verified'   when stored pdfBinarySha256 matches computed digest
+ * - 'tampered'   when stored pdfBinarySha256 differs from computed digest
+ * - 'unregistered' when no record exists or record lacks pdfBinarySha256
+ */
+export function verifyArtifactIntegrity(
+  record: ReportSealRecord | null,
+  pdfBytes: Uint8Array | Buffer
+): PublicVerificationResult {
+  if (!record) {
+    return verifyArtifactDigest(null, '');
+  }
+  const computedDigest = computeArtifactDigest(pdfBytes);
+  return verifyArtifactDigest(record, computedDigest);
 }
 
 /**

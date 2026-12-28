@@ -126,6 +126,7 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
   const [copiedSeal, setCopiedSeal] = useState(false);
   const [sealState, setSealState] = useState<'idle' | 'registering' | 'registered' | 'error'>('idle');
   const [sealInfo, setSealInfo] = useState<{ shortCode: string; verificationPath: string } | null>(null);
+  const [sealedPdfBase64, setSealedPdfBase64] = useState<string | null>(null);
   const [sealError, setSealError] = useState<string | null>(null);
   const [isCommercialCheckoutOpen, setIsCommercialCheckoutOpen] = useState(false);
   const [guestEntitledToken, setGuestEntitledToken] = useState<string | null>(null);
@@ -186,6 +187,7 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
     setIsGenerating(true);
     setSealState('idle');
     setSealInfo(null);
+    setSealedPdfBase64(null);
     setSealError(null);
     setPdfError(null);
 
@@ -263,9 +265,9 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
   };
 
   // PBI-032: register the computed dossier in the server seal ledger so the
-  // public /api/reports/verify endpoint can resolve the short code.
+  // public /api/reports/verify endpoint can resolve the short code and artifact bytes.
   // Injects Bearer token from Firebase Auth.
-  const handleRegisterSeal = async (): Promise<string | null> => {
+  const handleRegisterSeal = async (): Promise<{ shortCode: string; pdfBase64: string | null } | null> => {
     if (!dossier || !feature.center) {
       setSealError('Missing dossier or parcel center — cannot anchor the seal.');
       setSealState('error');
@@ -305,11 +307,41 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
       }
 
       const shortCode = String(json.shortCode || dossier.legalAndProvenance.shortCode);
+      const serverSealId =
+        typeof json.sealId === 'string' && json.sealId.trim().length > 0
+          ? json.sealId.trim().toLowerCase()
+          : dossier.legalAndProvenance.cryptographicSealSha256;
+      const serverPdfBinarySha256 =
+        typeof json.pdfBinarySha256 === 'string' && json.pdfBinarySha256.trim().length > 0
+          ? json.pdfBinarySha256.trim().toLowerCase()
+          : dossier.legalAndProvenance.pdfBinarySha256;
+      const serverPdfBase64 =
+        typeof json.pdfBase64 === 'string' && json.pdfBase64.trim().length > 0
+          ? json.pdfBase64.trim()
+          : null;
       const verificationPath = String(json.verificationPath || `/api/reports/verify/${shortCode}`);
       setSealInfo({ shortCode, verificationPath });
+      setSealedPdfBase64(serverPdfBase64);
       setSealState('registered');
       dossier.legalAndProvenance.shortCode = shortCode;
-      return shortCode;
+      dossier.legalAndProvenance.cryptographicSealSha256 = serverSealId;
+      if (serverPdfBinarySha256) {
+        dossier.legalAndProvenance.pdfBinarySha256 = serverPdfBinarySha256;
+      }
+      setDossier((prev) =>
+        prev
+          ? {
+              ...prev,
+              legalAndProvenance: {
+                ...prev.legalAndProvenance,
+                shortCode,
+                cryptographicSealSha256: serverSealId,
+                ...(serverPdfBinarySha256 ? { pdfBinarySha256: serverPdfBinarySha256 } : {}),
+              },
+            }
+          : prev
+      );
+      return { shortCode, pdfBase64: serverPdfBase64 };
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Seal registration failed.';
       setSealError(msg);
@@ -318,7 +350,8 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
     }
   };
 
-  // Real Vector PDF download using pdf-lib (buildDossierPdfFromPayload)
+  // Real Vector PDF download using server-sealed bytes when available (falling
+  // back to client-side pdf-lib rendering only if the seal response omitted pdfBase64).
   const handleDownloadVectorPdf = async () => {
     if (!dossier) return;
 
@@ -343,19 +376,32 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
       // Auto-register seal if not yet registered. Block the download until
       // registration succeeds (QDR-130: extend until fulfilled — do not ship an
       // unregistered/unsealed paid artifact).
+      let activePdfBase64 = sealedPdfBase64;
       if (sealState !== 'registered') {
         const registered = await handleRegisterSeal();
         if (!registered) {
           setPdfError('Seal registration failed — download blocked until the seal is registered. Please retry.');
           return;
         }
+        activePdfBase64 = registered.pdfBase64;
       }
 
-      // Generate institutional vector PDF binary (dynamically imported to defer pdf-lib)
       const brandingPromise = fetchActiveTenantBranding();
-      const { buildDossierPdfFromPayload } = await import('@/services/dossierPdfService');
+      let pdfBytes: Uint8Array;
       const resolvedBranding = await brandingPromise;
-      const pdfBytes = await buildDossierPdfFromPayload(dossier, { branding: resolvedBranding });
+
+      if (activePdfBase64) {
+        const binaryString = window.atob(activePdfBase64);
+        const bytes = new Uint8Array(binaryString.length);
+        for (let i = 0; i < binaryString.length; i += 1) {
+          bytes[i] = binaryString.charCodeAt(i);
+        }
+        pdfBytes = bytes;
+      } else {
+        // Generate institutional vector PDF binary (dynamically imported to defer pdf-lib)
+        const { buildDossierPdfFromPayload } = await import('@/services/dossierPdfService');
+        pdfBytes = await buildDossierPdfFromPayload(dossier, { branding: resolvedBranding });
+      }
 
       // Trigger browser download
       const blob = new Blob([pdfBytes], { type: 'application/pdf' });

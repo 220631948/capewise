@@ -243,6 +243,7 @@ test('dossier generate applies Enterprise white-label branding and falls back cl
   const brandedDb = {
     collection: (col: string) => ({
       doc: (id: string) => ({
+        set: async () => {},
         get: async () => {
           if (col === 'tenants' && id === 'ent-tenant') {
             return {

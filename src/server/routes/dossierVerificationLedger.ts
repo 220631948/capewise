@@ -408,9 +408,90 @@ export interface ResolveDossierVerificationDeps {
   getDb: () => ReportSealStoreDeps['db'] | undefined | null;
 }
 
+export const MIN_PLANNING_VERIFY_HEX_PREFIX_LENGTH = 16;
+const FULL_SHORT_CODE_PATTERN = /^cw-[0-9a-z]{8}$/;
+const HEX_PREFIX_OR_DIGEST_PATTERN = /^[0-9a-f]{16,64}$/;
+
 /**
- * Resolves a dossier verification digest/prefix from the bounded in-memory ledger first,
- * falling back to Firestore ReportSealStore on cache miss.
+ * Validates identifiers for public GET /api/planning/dossier/verify/:sha256.
+ * Requires either at least 16 hexadecimal characters (up to a full 64-char
+ * SHA-256 digest) OR a full CW-XXXXXXXX short code. Rejects 8-char hex prefixes.
+ */
+export function isValidPlanningVerifyIdentifier(raw: string): boolean {
+  const clean = normalizeKey(raw);
+  if (!clean) return false;
+  return HEX_PREFIX_OR_DIGEST_PATTERN.test(clean) || FULL_SHORT_CODE_PATTERN.test(clean);
+}
+
+/**
+ * Allowlists public property and attestation fields for GET /api/planning/dossier/verify/:sha256,
+ * redacting internal tenantId, user UIDs, owner PII, and any non-public metadata per
+ * src/services/reports/types.ts.
+ */
+export function sanitizePlanningDossierVerificationMetadata(
+  metadata: unknown
+): Record<string, unknown> {
+  if (!metadata || typeof metadata !== 'object' || Array.isArray(metadata)) {
+    return {};
+  }
+  const src = metadata as Record<string, unknown>;
+  const sanitized: Record<string, unknown> = {};
+
+  if (typeof src.dossierId === 'string' && src.dossierId.trim()) {
+    sanitized.dossierId = src.dossierId;
+  }
+  if (typeof src.erfNumber === 'string' && src.erfNumber.trim()) {
+    sanitized.erfNumber = src.erfNumber;
+  }
+  if (typeof src.suburb === 'string' && src.suburb.trim()) {
+    sanitized.suburb = src.suburb;
+  } else if (typeof src.allotmentArea === 'string' && src.allotmentArea.trim()) {
+    sanitized.suburb = src.allotmentArea;
+  }
+  if (typeof src.extentM2 === 'number' && Number.isFinite(src.extentM2)) {
+    sanitized.extentM2 = src.extentM2;
+  }
+  if (typeof src.zoningCode === 'string' && src.zoningCode.trim()) {
+    sanitized.zoningCode = src.zoningCode;
+  }
+  if (typeof src.valuationZar === 'number' && Number.isFinite(src.valuationZar)) {
+    sanitized.valuationZar = src.valuationZar;
+  }
+  if (typeof src.monthlyRatesZar === 'number' && Number.isFinite(src.monthlyRatesZar)) {
+    sanitized.monthlyRatesZar = src.monthlyRatesZar;
+  }
+  if (typeof src.suitabilityScore === 'number' && Number.isFinite(src.suitabilityScore)) {
+    sanitized.suitabilityScore = src.suitabilityScore;
+  }
+  if (typeof src.suitabilityTier === 'string' && src.suitabilityTier.trim()) {
+    sanitized.suitabilityTier = src.suitabilityTier;
+  }
+  if (
+    Array.isArray(src.coordinates) &&
+    src.coordinates.length === 2 &&
+    typeof src.coordinates[0] === 'number' &&
+    typeof src.coordinates[1] === 'number'
+  ) {
+    sanitized.coordinates = [src.coordinates[0], src.coordinates[1]];
+  }
+  if (typeof src.timestamp === 'string' && src.timestamp.trim()) {
+    sanitized.timestamp = src.timestamp;
+  } else if (typeof src.generatedAt === 'string' && src.generatedAt.trim()) {
+    sanitized.timestamp = src.generatedAt;
+  }
+  if (typeof src.shortCode === 'string' && src.shortCode.trim()) {
+    sanitized.shortCode = src.shortCode;
+  }
+  if (src.dossierProfile === 'TIER_1_FACTUAL' || src.dossierProfile === 'TIER_2_FEASIBILITY') {
+    sanitized.dossierProfile = src.dossierProfile;
+  }
+
+  return sanitized;
+}
+
+/**
+ * Resolves a dossier verification digest/prefix or full shortCode from the
+ * bounded in-memory ledger first, falling back to Firestore ReportSealStore on cache miss.
  */
 export async function resolveDossierVerificationRecord(
   digest: string,
@@ -421,7 +502,9 @@ export async function resolveDossierVerificationRecord(
     return undefined;
   }
 
-  const cached = deps.ledger.findByDigestOrPrefix(clean);
+  const cached = FULL_SHORT_CODE_PATTERN.test(clean)
+    ? deps.ledger.findByIdOrShortCode(clean)
+    : deps.ledger.findByDigestOrPrefix(clean);
   if (cached) {
     return cached;
   }
@@ -437,6 +520,8 @@ export async function resolveDossierVerificationRecord(
 
     if (clean.length === 64) {
       sealRecord = await sealStore.getSealById(clean);
+    } else if (FULL_SHORT_CODE_PATTERN.test(clean)) {
+      sealRecord = await sealStore.getSealByShortCode(clean);
     } else {
       const candidate = await sealStore.getSealByShortCode(clean.slice(0, PREFIX_INDEX_LENGTH));
       if (candidate && candidate.id.toLowerCase().startsWith(clean)) {

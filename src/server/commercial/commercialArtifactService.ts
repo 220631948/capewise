@@ -54,6 +54,7 @@ import {
   canonicalizeObject,
   computeArtifactDigest,
 } from '../../services/reports/ReportSealEngine.js';
+import { sealPdfArtifactPipeline } from '../../services/reports/PdfArtifactSealingService.ts';
 import { ReportSealStore } from '../../services/reports/ReportSealStore.js';
 import type { ReportSealRecord } from '../../services/reports/types.js';
 import type { ErfRecord } from '../../types/spatial.js';
@@ -221,9 +222,6 @@ export async function fulfillAndStoreSealedDossier(
     fixedTimestamp: params.fixedTimestamp,
   });
 
-  const pdfBytes = await buildDossierPdfFromPayload(dossierPayload);
-  const pdfBinarySha256 = computeArtifactDigest(pdfBytes);
-
   const canonicalObj = {
     erfNumber: dossierPayload.property.erfNumber,
     allotmentArea: dossierPayload.property.suburb,
@@ -233,44 +231,46 @@ export async function fulfillAndStoreSealedDossier(
     coordinates,
     generatedAt: dossierPayload.generatedAt,
     tenantId: params.tenantId || 'public',
+    dossierProfile: dossierPayload.dossierProfile,
   };
 
-  const sealRecord: ReportSealRecord = {
-    id: dossierPayload.legalAndProvenance.cryptographicSealSha256,
-    shortCode: dossierPayload.legalAndProvenance.shortCode,
-    parcelId: dossierPayload.property.sg26Code,
-    erfNumber: dossierPayload.property.erfNumber,
-    allotmentArea: dossierPayload.property.suburb,
-    valuationZar: dossierPayload.municipalRates.valuationZar ?? 0,
-    monthlyRatesZar: dossierPayload.municipalRates.promulgatedModel.monthlyRatesZar ?? 0,
-    zoningCode: dossierPayload.zoning.code,
-    coordinates,
-    tenantId: params.tenantId || 'public',
-    ...(params.generatedByUserId ? { generatedByUserId: params.generatedByUserId } : {}),
-    generatedAt: dossierPayload.generatedAt,
-    expiresAt: null,
-    reportType: 'feasibility_dossier',
-    canonicalJson: canonicalizeObject(canonicalObj),
-    pdfBinarySha256,
-  };
-
-  // Upload exact PDF bytes to Azure Blob Storage first, then commit seal record
-  const blobPath = await deps.blobStore.uploadPdf(sealRecord.id, pdfBytes, {
-    sealId: sealRecord.id,
-    shortCode: sealRecord.shortCode,
-    pdfBinarySha256,
-    erfNumber: sealRecord.erfNumber,
-    suburb: sealRecord.allotmentArea,
-    profile: params.profile,
+  const sealed = await sealPdfArtifactPipeline<string>({
+    customRecord: {
+      id: dossierPayload.legalAndProvenance.cryptographicSealSha256,
+      shortCode: dossierPayload.legalAndProvenance.shortCode,
+      canonicalJson: canonicalizeObject(canonicalObj),
+      parcelId: dossierPayload.property.sg26Code,
+      erfNumber: dossierPayload.property.erfNumber,
+      allotmentArea: dossierPayload.property.suburb,
+      valuationZar: dossierPayload.municipalRates.valuationZar ?? 0,
+      monthlyRatesZar: dossierPayload.municipalRates.promulgatedModel.monthlyRatesZar ?? 0,
+      zoningCode: dossierPayload.zoning.code,
+      coordinates,
+      tenantId: params.tenantId || 'public',
+      ...(params.generatedByUserId ? { generatedByUserId: params.generatedByUserId } : {}),
+      generatedAt: dossierPayload.generatedAt,
+      expiresAt: null,
+      reportType: 'feasibility_dossier',
+    },
+    renderPdf: async () => buildDossierPdfFromPayload(dossierPayload),
+    // Upload exact PDF bytes to Azure Blob Storage first, then commit seal record
+    beforePersist: async ({ sealRecord, pdfBytes, pdfBinarySha256 }) =>
+      deps.blobStore.uploadPdf(sealRecord.id, pdfBytes, {
+        sealId: sealRecord.id,
+        shortCode: sealRecord.shortCode,
+        pdfBinarySha256,
+        erfNumber: sealRecord.erfNumber,
+        suburb: sealRecord.allotmentArea,
+        profile: params.profile,
+      }),
+    sealStore: deps.sealStore,
   });
 
-  await deps.sealStore.saveSeal(sealRecord);
-
   return {
-    sealRecord,
-    pdfBytes,
-    pdfBinarySha256,
-    blobPath,
+    sealRecord: sealed.sealRecord,
+    pdfBytes: sealed.pdfBytes,
+    pdfBinarySha256: sealed.pdfBinarySha256,
+    blobPath: sealed.extra,
   };
 }
 

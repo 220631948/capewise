@@ -480,7 +480,10 @@ import { createEngine } from './src/agent-core/index.ts';
 import { createAgentStreamHandlers } from './src/server/routes/agentStreamRoutes.ts';
 import { ReportSealStore } from "./src/services/reports/ReportSealStore.ts";
 import type { ReportSealRecord } from './src/services/reports/types.ts';
-import { deriveShortCode, createReportSealRecord } from "./src/services/reports/ReportSealEngine.ts";
+import { deriveShortCode } from "./src/services/reports/ReportSealEngine.ts";
+import { sealPdfArtifactPipeline } from "./src/services/reports/PdfArtifactSealingService.ts";
+import { buildDossierPdfFromPayload } from "./src/services/dossierPdfService.ts";
+import { resolveServerTenantBranding } from "./src/services/branding/enterpriseEligibility.ts";
 import {
   SubscriptionStore,
   sanitizeSubscriptionForClient,
@@ -669,7 +672,9 @@ import {
   DossierVerificationLedger,
   DEFAULT_DOSSIER_LEDGER_MAX_ENTRIES,
   DEFAULT_DOSSIER_LEDGER_TTL_MS,
+  isValidPlanningVerifyIdentifier,
   resolveDossierVerificationRecord,
+  sanitizePlanningDossierVerificationMetadata,
 } from './src/server/routes/dossierVerificationLedger.ts';
 import {
   createValuationAppealPacketHandler,
@@ -6566,8 +6571,12 @@ async function startServer() {
   app.get('/api/planning/dossier/verify/:sha256', planningLimiter, async (req, res) => {
     try {
       const digest = String(req.params.sha256 || '').toLowerCase().trim();
-      if (!digest || digest.length < 8) {
-        return res.status(400).json({ success: false, error: 'Valid SHA-256 digest parameter required', code: 'INVALID_DIGEST' });
+      if (!isValidPlanningVerifyIdentifier(digest)) {
+        return res.status(400).json({
+          success: false,
+          error: 'Valid SHA-256 digest (at least 16 hex characters) or full CW-XXXXXXXX shortCode is required',
+          code: 'INVALID_DIGEST',
+        });
       }
 
       // Check bounded O(1) ledger first, then fall back to Firestore ReportSealStore
@@ -6594,7 +6603,7 @@ async function startServer() {
         verifiedAt: new Date().toISOString(),
         payloadFingerprint: match.sha256Digest.slice(0, 16),
         attestationText: 'Cryptographically verified against immutable ledger',
-        metadata: match.metadata
+        metadata: sanitizePlanningDossierVerificationMetadata(match.metadata),
       });
     } catch (err) {
       planningError(res, err);
@@ -6807,19 +6816,35 @@ async function startServer() {
           fiscalYear: '2025',
         });
       }
-      const sealRecord = createReportSealRecord(mapped.canonical, {
-        parcelId: sg26,
-        reportType: 'due_diligence_dossier',
-        generatedByUserId: (req as any).auth?.identity?.uid,
-        expiresAt: null,
+      const resolvedBranding = await resolveServerTenantBranding(db, tenantId);
+      const sealed = await sealPdfArtifactPipeline({
+        canonicalPayload: mapped.canonical,
+        sealOptions: {
+          parcelId: sg26,
+          reportType: 'feasibility_dossier',
+          generatedByUserId: (req as any).auth?.identity?.uid,
+          expiresAt: null,
+        },
+        sealStore: new ReportSealStore({ db }),
+        renderPdf: async ({ sealId, shortCode }) => {
+          const syncedPayload = {
+            ...payload,
+            legalAndProvenance: {
+              ...payload.legalAndProvenance,
+              cryptographicSealSha256: sealId,
+              shortCode,
+            },
+          };
+          return buildDossierPdfFromPayload(syncedPayload, { branding: resolvedBranding });
+        },
       });
-      const sealStore = new ReportSealStore({ db });
-      await sealStore.saveSeal(sealRecord);
       res.json({
         status: 'sealed',
-        sealId: sealRecord.id,
-        shortCode: sealRecord.shortCode,
-        verificationPath: `/api/reports/verify/${sealRecord.shortCode}`,
+        sealId: sealed.sealRecord.id,
+        shortCode: sealed.sealRecord.shortCode,
+        pdfBinarySha256: sealed.pdfBinarySha256,
+        pdfBase64: Buffer.from(sealed.pdfBytes).toString('base64'),
+        verificationPath: `/api/reports/verify/${sealed.sealRecord.shortCode}`,
         dossierProfile: String(payload.dossierProfile || ''),
       });
     } catch (err) {
@@ -7670,8 +7695,9 @@ async function startServer() {
         });
       }
 
-      // Verify token's sealId matches the requested sealId
-      if (verification.sealId && verification.sealId !== sealId) {
+      // Require a non-empty token sealId matching the requested route sealId (fail closed)
+      const tokenSealId = typeof verification.sealId === 'string' ? verification.sealId.trim() : '';
+      if (!tokenSealId || tokenSealId !== sealId) {
         return res.status(403).json({
           error: 'Token seal mismatch',
           code: 'TOKEN_SEAL_MISMATCH',

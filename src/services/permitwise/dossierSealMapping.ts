@@ -89,6 +89,11 @@ export function mapDossierToSealPayload(
     return { ok: false, code: 'NULL_ISLAND', message: 'Spatial sealing cannot be anchored on Null Island [0,0].' };
   }
 
+  const dossierProfile =
+    payload.dossierProfile === 'TIER_1_FACTUAL' || payload.dossierProfile === 'TIER_2_FEASIBILITY'
+      ? payload.dossierProfile
+      : undefined;
+
   return {
     ok: true,
     canonical: {
@@ -100,6 +105,7 @@ export function mapDossierToSealPayload(
       coordinates: [lng, lat],
       generatedAt: String(payload.generatedAt),
       tenantId: String(tenantId || 'default-tenant'),
+      ...(dossierProfile ? { dossierProfile } : {}),
     },
   };
 }
