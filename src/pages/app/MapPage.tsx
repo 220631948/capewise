@@ -74,6 +74,10 @@
  *     reprojected to EPSG:3857 viewport by MapLibre
  *
  * CHANGE NOTES:
+ *   - 2026-12-27: Added dedicated HUD overlay portal root (z-drawer) inside the map viewport
+ *     host, exposed its ref/node via MapWorkspaceProvider, portaled critical alerts
+ *     (ParcelLookupErrorAlert and utility buffer proximity alerts) into it, and migrated
+ *     the simulated fixture banner to the canonical z-banner utility.
  *   - 2026-12-24: Support `?importLayer=<layerId>` deep links from `/app/import`:
  *     activates `imported_geojson`, preserves it across profile defaults without
  *     overriding viewState, and fits bounds once the target layer loads.
@@ -311,6 +315,7 @@
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import React, { useState, useEffect, useCallback, useRef, useMemo, lazy, Suspense } from "react";
+import { createPortal } from "react-dom";
 import { useLocation, useNavigate } from "react-router";
 import { recordMapActivity } from "@/components/map/RecentActivityUtils";
 import { IconButton } from "@/components/ui/IconButton";
@@ -715,6 +720,12 @@ export const MapPage = () => {
   const { isMapFullscreen, setIsMapFullscreen, resolvedTheme } = useTheme();
   const mapRef = useRef<any>(null);
   if (!mapRef.current) mapRef.current = createMapRefBridge();
+  const hudOverlayPortalRef = useRef<HTMLDivElement | null>(null);
+  const [hudOverlayPortalElement, setHudOverlayPortalElement] = useState<HTMLDivElement | null>(null);
+  const setHudOverlayPortalHost = useCallback((node: HTMLDivElement | null) => {
+    hudOverlayPortalRef.current = node;
+    setHudOverlayPortalElement(node);
+  }, []);
   const drawRef = useRef<MapboxDraw>(null);
   // Task-2 perf: draw mode requested while DrawControl is still loading its
   // deferred chunk — flushed to the control in handleDrawReady (see below).
@@ -5365,7 +5376,10 @@ export const MapPage = () => {
   }
 
   return (
-    <MapWorkspaceProvider>
+    <MapWorkspaceProvider
+      hudOverlayPortalRef={hudOverlayPortalRef}
+      hudOverlayPortalElement={hudOverlayPortalElement}
+    >
       <div id="app-root-container" role="region" aria-label="Interactive Spatial Intelligence Map" className="relative isolate flex flex-col h-full w-full bg-surface-50 overflow-hidden">
       <h1 className="sr-only">CapeWise Interactive Spatial Intelligence Map</h1>
       <WorkspacePanelLayout
@@ -5588,7 +5602,7 @@ export const MapPage = () => {
                       CapeWise GIS maps require WebGL2 hardware acceleration. Your current environment does not support it.
                     </p>
                     {/* Static SVG Cape Town cadastral preview */}
-                    <div className="relative w-full h-[240px] rounded-xl border border-border-default bg-surface-950 overflow-hidden mb-6">
+                    <div className="relative w-full h-[240px] rounded-xl border border-border-default bg-inverse overflow-hidden mb-6">
                       <svg
                         className="w-full h-full"
                         viewBox="0 0 400 240"
@@ -5619,7 +5633,7 @@ export const MapPage = () => {
                         </g>
                         {/* Center marker */}
                         <circle cx="200" cy="160" r="3" fill="#ffffff" />
-                        <text x="200" y="175" font-family="monospace" font-size="10" fill="#0e98d9" text-anchor="middle">18.4241° E · 33.9249° S</text>
+                        <text x="200" y="175" fontFamily="monospace" fontSize="10" fill="#0e98d9" textAnchor="middle">18.4241° E · 33.9249° S</text>
                       </svg>
                     </div>
                     <p className="text-[11px] text-surface-500 mb-6 leading-relaxed">
@@ -7547,47 +7561,6 @@ export const MapPage = () => {
                 <span>Querying Cadastre Source...</span>
               </motion.div>
             )}
-
-            {!isFetchingFeature && parcelLookupError && (
-              <motion.div
-                key="parcel-lookup-error"
-                initial={{ y: -12, opacity: 0 }}
-                animate={{ y: 0, opacity: 1 }}
-                exit={{ y: -12, opacity: 0 }}
-                className="relative z-drawer"
-              >
-                <ParcelLookupErrorAlert
-                  error={parcelLookupError}
-                  isRetrying={isFetchingFeature}
-                  onRetry={() => void fetchParcelAtCoordinates(parcelLookupError.lng, parcelLookupError.lat)}
-                  onDismiss={() => setParcelLookupError(null)}
-                />
-              </motion.div>
-            )}
-
-            {proximityAlert && (
-              <motion.div
-                initial={{ scale: 0.9, y: -10, opacity: 0 }}
-                animate={{ scale: 1, y: 0, opacity: 1 }}
-                exit={{ scale: 0.9, y: -10, opacity: 0 }}
-                className="pointer-events-auto max-w-[320px] relative z-drawer"
-              >
-                <InlineAlert
-                  variant="error"
-                  emphasis="solid"
-                  title="Critical Utility Buffer Proximity Alert"
-                  titleClassName="block uppercase tracking-wider text-[11px] font-bold"
-                  icon={<AlertTriangle className="h-5 w-5 text-state-error-on-solid shrink-0 mt-0.5" aria-hidden="true" />}
-                  onDismiss={() => setProximityAlert(null)}
-                  dismissLabel="Dismiss alert"
-                  className="backdrop-blur shadow-xl ring-2 ring-state-error/20"
-                >
-                  <p className="leading-normal font-medium">
-                    Your drawn shape lies within <span className="font-bold">{proximityAlert.distance}m</span> of <span className="font-bold underline decoration-2">{proximityAlert.poiName}</span> ({proximityAlert.type}).
-                  </p>
-                </InlineAlert>
-              </motion.div>
-            )}
           </AnimatePresence>
 
           {/* Basemap empty state is owned by MapCanvasStatusOverlay (data-overlay-id
@@ -7617,6 +7590,70 @@ export const MapPage = () => {
             </div>
           )}
               </div>
+
+              {/* Portaled Critical Alerts (rendered into map-hud-overlay-portal above all HUD zones) */}
+              {(() => {
+                const criticalAlertsContent = (
+                  <div
+                    data-overlay-id="map-critical-alerts"
+                    className="absolute top-28 left-1/2 -translate-x-1/2 z-drawer pointer-events-none flex flex-col items-center gap-2 max-w-[calc(100%-1.5rem)]"
+                  >
+                    <AnimatePresence>
+                      {!isFetchingFeature && parcelLookupError && (
+                        <motion.div
+                          key="parcel-lookup-error"
+                          initial={{ y: -12, opacity: 0 }}
+                          animate={{ y: 0, opacity: 1 }}
+                          exit={{ y: -12, opacity: 0 }}
+                        >
+                          <ParcelLookupErrorAlert
+                            error={parcelLookupError}
+                            isRetrying={isFetchingFeature}
+                            onRetry={() => void fetchParcelAtCoordinates(parcelLookupError.lng, parcelLookupError.lat)}
+                            onDismiss={() => setParcelLookupError(null)}
+                          />
+                        </motion.div>
+                      )}
+
+                      {proximityAlert && (
+                        <motion.div
+                          key="proximity-alert"
+                          initial={{ scale: 0.9, y: -10, opacity: 0 }}
+                          animate={{ scale: 1, y: 0, opacity: 1 }}
+                          exit={{ scale: 0.9, y: -10, opacity: 0 }}
+                          className="pointer-events-auto max-w-[320px] relative z-drawer"
+                        >
+                          <InlineAlert
+                            variant="error"
+                            emphasis="solid"
+                            title="Critical Utility Buffer Proximity Alert"
+                            titleClassName="block uppercase tracking-wider text-[11px] font-bold"
+                            icon={<AlertTriangle className="h-5 w-5 text-state-error-on-solid shrink-0 mt-0.5" aria-hidden="true" />}
+                            onDismiss={() => setProximityAlert(null)}
+                            dismissLabel="Dismiss alert"
+                            className="backdrop-blur shadow-xl ring-2 ring-state-error/20"
+                          >
+                            <p className="leading-normal font-medium">
+                              Your drawn shape lies within <span className="font-bold">{proximityAlert.distance}m</span> of <span className="font-bold underline decoration-2">{proximityAlert.poiName}</span> ({proximityAlert.type}).
+                            </p>
+                          </InlineAlert>
+                        </motion.div>
+                      )}
+                    </AnimatePresence>
+                  </div>
+                );
+                return hudOverlayPortalElement
+                  ? createPortal(criticalAlertsContent, hudOverlayPortalElement)
+                  : criticalAlertsContent;
+              })()}
+
+              {/* Dedicated Top-Level HUD Overlay Portal Root (inside map viewport host for standard + fullscreen modes) */}
+              <div
+                ref={setHudOverlayPortalHost}
+                data-overlay-id="map-hud-overlay-portal"
+                data-testid="map-hud-overlay-portal"
+                className="pointer-events-none absolute inset-0 z-drawer"
+              />
             </div>
           </div>
         }
