@@ -3253,8 +3253,8 @@ async function startServer() {
         body.buyerEmail ||
         undefined;
 
-      let orderType: 'subscription' | 'credit_pack' | 'single_dossier' = 'subscription';
-      let subtotalZar = 0;
+      let orderType: 'subscription' | 'credit_pack' | 'single_dossier';
+      let subtotalZar: number;
 
       if (body.creditPackId !== undefined) {
         if (!isCreditPackId(body.creditPackId)) {

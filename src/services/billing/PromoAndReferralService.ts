@@ -160,9 +160,20 @@ export function hashNormalizedEmail(email: string): string {
   return crypto.createHash('sha256').update(normalized).digest('hex').slice(0, 32);
 }
 
+/**
+ * Derives a deterministic 6-character uppercase hex referral code (`CW-REF-XXXXXX`)
+ * from a non-secret workspace tenantId using 32-bit FNV-1a (non-cryptographic
+ * identifier slug, not a password or credential hash).
+ */
 export function deriveTenantReferralCode(tenantId: string): string {
-  const digest = crypto.createHash('sha256').update(`capewise:ref:${tenantId.trim()}`).digest('hex');
-  return `CW-REF-${digest.slice(0, 6).toUpperCase()}`;
+  const input = `capewise:ref:${tenantId.trim()}`;
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < input.length; i += 1) {
+    hash ^= input.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193);
+  }
+  const hex = (hash >>> 0).toString(16).padStart(8, '0').toUpperCase();
+  return `CW-REF-${hex.slice(0, 6)}`;
 }
 
 function sanitizeId(raw: string): string {

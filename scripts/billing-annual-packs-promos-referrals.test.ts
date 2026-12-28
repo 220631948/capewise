@@ -18,7 +18,6 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   PLAN_CATALOG,
-  CREDIT_PACK_CATALOG,
   getPlanPriceForInterval,
   getCreditPackDefinition,
   listCreditPacks,
