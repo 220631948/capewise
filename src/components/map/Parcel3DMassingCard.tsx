@@ -193,7 +193,7 @@ export const Parcel3DMassingCard: React.FC<Parcel3DMassingCardProps> = ({
               className={cn(
                 'px-2.5 py-1 text-[11px] font-semibold rounded-md border transition-colors cursor-pointer min-h-[32px]',
                 effectiveApplySetbacks
-                  ? 'bg-state-success-bg text-state-success border-state-success-border shadow-xs'
+                  ? 'bg-state-success-solid text-state-success-on-solid border-state-success-border shadow-xs'
                   : 'bg-surface-100 text-surface-700 border-surface-300 hover:bg-surface-200'
               )}
             >
@@ -225,7 +225,7 @@ export const Parcel3DMassingCard: React.FC<Parcel3DMassingCardProps> = ({
             type="button"
             onClick={() => setHeightMode('wallPlate')}
             className={cn(
-              'px-2.5 py-1 rounded text-[11px] font-semibold transition-colors',
+              'min-h-6 px-2.5 py-1 rounded text-[11px] font-semibold transition-colors',
               heightMode === 'wallPlate'
                 ? 'bg-surface-50 text-primary-600 dark:text-primary-300 shadow-2xs'
                 : 'text-surface-600 dark:text-surface-400 hover:text-surface-900'
@@ -237,7 +237,7 @@ export const Parcel3DMassingCard: React.FC<Parcel3DMassingCardProps> = ({
             type="button"
             onClick={() => setHeightMode('roof')}
             className={cn(
-              'px-2.5 py-1 rounded text-[11px] font-semibold transition-colors',
+              'min-h-6 px-2.5 py-1 rounded text-[11px] font-semibold transition-colors',
               heightMode === 'roof'
                 ? 'bg-surface-50 text-primary-600 dark:text-primary-300 shadow-2xs'
                 : 'text-surface-600 dark:text-surface-400 hover:text-surface-900'
