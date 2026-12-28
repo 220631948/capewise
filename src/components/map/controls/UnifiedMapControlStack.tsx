@@ -127,6 +127,8 @@ import {
   AlertTriangle,
   LocateFixed,
   Gauge,
+  Globe,
+  Navigation,
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { cn } from '@/lib/utils';
@@ -134,6 +136,7 @@ import type { UnifiedBaseStyle, HeatmapMode } from '@/types/spatial';
 import { useQuotaMonitor } from '@/hooks/useQuotaMonitor';
 import { MapPresetSelector } from '@/components/map/MapPresetSelector';
 import { useOptionalMapWorkspace } from '@/pages/app/map/MapWorkspaceContext';
+import { CAPE_TOWN_VIEWPOINTS, type Viewpoint } from '@/pages/app/map/capeTownViewpoints';
 
 // Re-export HeatmapMode for consumers migrating from FloatingMapFAB
 export type { HeatmapMode } from '@/types/spatial';
@@ -175,6 +178,10 @@ export interface UnifiedMapControlStackProps {
   onToggleTraffic?: () => void;
   /** Jump to predefined Cape Town coordinates */
   onJumpToLocation?: (center: { lat: number; lng: number }, zoom?: number) => void;
+  /** Fly to a curated 3D landmark viewpoint (when is3D is active) */
+  onSelectViewpoint?: (viewpoint: Viewpoint) => void;
+  /** Currently active 3D viewpoint name or id */
+  activeViewpoint?: string | null;
   /** Zoom to the browser's reported location; omit to hide the control */
   onLocate?: () => void;
   /** Active layer IDs for presets */
@@ -233,6 +240,8 @@ export const UnifiedMapControlStack: React.FC<UnifiedMapControlStackProps> = ({
   isTrafficActive = false,
   onToggleTraffic,
   onJumpToLocation,
+  onSelectViewpoint,
+  activeViewpoint = null,
   onLocate,
   activeLayers,
   setActiveLayers,
@@ -242,15 +251,23 @@ export const UnifiedMapControlStack: React.FC<UnifiedMapControlStackProps> = ({
   style,
 }) => {
   const [layersMenuOpen, setLayersMenuOpen] = useState(false);
+  const [viewpointsMenuOpen, setViewpointsMenuOpen] = useState(false);
   const [quotaExpanded, setQuotaExpanded] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
   const { apiCallsCount, quotaLimit, isNearingLimit, isExceeded, recordApiCall } = useQuotaMonitor();
+
+  useEffect(() => {
+    if (!is3D) {
+      setViewpointsMenuOpen(false);
+    }
+  }, [is3D]);
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.defaultPrevented) return;
       if (e.key === 'Escape') {
         setLayersMenuOpen(false);
+        setViewpointsMenuOpen(false);
         setQuotaExpanded(false);
       }
     };
@@ -261,6 +278,7 @@ export const UnifiedMapControlStack: React.FC<UnifiedMapControlStackProps> = ({
       }
       if (menuRef.current && !menuRef.current.contains(target as Node)) {
         setLayersMenuOpen(false);
+        setViewpointsMenuOpen(false);
       }
     };
     window.addEventListener('keydown', handleKeyDown);
@@ -454,6 +472,85 @@ export const UnifiedMapControlStack: React.FC<UnifiedMapControlStackProps> = ({
         )}
       </AnimatePresence>
 
+      {/* 3D Viewpoint Presets Flyout Popover (only when 3D mode is active) */}
+      <AnimatePresence>
+        {is3D && viewpointsMenuOpen && (
+          <motion.div
+            initial={{ opacity: 0, scale: 0.95, y: 10 }}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            exit={{ opacity: 0, scale: 0.95, y: 10 }}
+            transition={{ duration: 0.15 }}
+            data-overlay-id="viewpoints-3d-flyout"
+            role="region"
+            aria-label="3D Viewpoint Presets"
+            className="absolute top-0 right-full mr-3 w-64 max-h-[min(420px,calc(100vh-14rem))] overflow-y-auto rounded-xl border border-border-default/70 bg-elevated/90 p-3 shadow-xl backdrop-blur-md"
+          >
+            <div className="flex items-center justify-between pb-2 mb-2 border-b border-border-default/70">
+              <span className="flex items-center gap-1.5 text-[11px] font-bold tracking-normal text-fg-primary font-display">
+                <Globe className="w-3.5 h-3.5 text-primary-500" aria-hidden="true" />
+                3D Landmarks
+              </span>
+              <button
+                type="button"
+                onClick={() => setViewpointsMenuOpen(false)}
+                className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-2 rounded-lg text-surface-500 hover:text-fg-primary cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                aria-label="Close 3D viewpoints menu"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="space-y-1">
+              {CAPE_TOWN_VIEWPOINTS.map((vp) => {
+                const isSelected = activeViewpoint === vp.name || activeViewpoint === vp.id;
+                return (
+                  <button
+                    key={vp.id}
+                    type="button"
+                    aria-pressed={isSelected}
+                    onClick={() => {
+                      if (onSelectViewpoint) {
+                        onSelectViewpoint(vp);
+                      } else {
+                        mapRef.current?.flyTo({
+                          center: [vp.lng, vp.lat],
+                          zoom: vp.zoom,
+                          pitch: vp.tilt,
+                          bearing: vp.heading,
+                          duration: 1200,
+                        });
+                      }
+                      setViewpointsMenuOpen(false);
+                    }}
+                    className={cn(
+                      'w-full min-h-[44px] text-left px-2.5 py-2 rounded-lg border transition-colors flex flex-col justify-center gap-0.5 group cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
+                      isSelected
+                        ? 'border-primary-500 bg-primary-500/10 text-primary-700 dark:text-primary-300'
+                        : 'border-border-default/70 hover:bg-muted text-fg-secondary'
+                    )}
+                  >
+                    <div className="flex items-center justify-between w-full gap-2">
+                      <span className="text-xs font-semibold truncate text-fg-primary">
+                        {vp.name}
+                      </span>
+                      <Navigation
+                        className={cn(
+                          'w-3 h-3 rotate-45 shrink-0 transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5',
+                          isSelected ? 'text-primary-500' : 'text-surface-500'
+                        )}
+                        aria-hidden="true"
+                      />
+                    </div>
+                    <span className="text-[11px] text-surface-500 line-clamp-1">
+                      {vp.description}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
       {/* Quota Monitor (collapsible pill) */}
       <div className="flex flex-col items-end gap-1">
         <button
@@ -553,6 +650,27 @@ export const UnifiedMapControlStack: React.FC<UnifiedMapControlStackProps> = ({
         >
           <span className="text-xs font-mono tabular-nums font-bold">{is3D ? '3D' : '2D'}</span>
         </button>
+
+        {/* Compact 3D Viewpoints Preset Trigger (visible only in 3D mode) */}
+        {is3D && (
+          <button
+            type="button"
+            onClick={() => {
+              setLayersMenuOpen(false);
+              setViewpointsMenuOpen((prev) => !prev);
+            }}
+            aria-expanded={viewpointsMenuOpen}
+            aria-label="3D Viewpoints"
+            title="3D Landmark Viewpoints"
+            className={cn(
+              'flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl text-fg-secondary hover:bg-muted hover:text-fg-primary cursor-pointer transition-colors',
+              'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
+              viewpointsMenuOpen && 'bg-primary-500/15 text-primary-600 dark:bg-primary-500/25 dark:text-primary-400'
+            )}
+          >
+            <Globe className="w-4 h-4" aria-hidden="true" />
+          </button>
+        )}
 
         {/* Reset North / Compass */}
         <button
