@@ -262,7 +262,7 @@ export const LandingPage: React.FC = () => {
     bottom: {
       refs: interactionHudRef,
     },
-    enabled: !isReducedMotion,
+    enabled: !isReducedMotion && interactionMode === 'USER_EXPLORING',
     deps: [isReducedMotion, interactionMode],
   });
 
@@ -271,7 +271,7 @@ export const LandingPage: React.FC = () => {
   }, []);
 
   return (
-    <div className="relative min-h-screen overflow-x-hidden bg-surface-950 text-white selection:bg-primary-500/30">
+    <div className="relative min-h-screen overflow-x-clip bg-surface-950 text-white selection:bg-primary-500/30">
       {/* ── 1. Single Persistent Background WebGL Map Canvas ───────────────── */}
       {isReducedMotion || !webglAvailable ? (
         /* eslint-disable-next-line custom-rules/no-raw-fixed-overlay -- Full-bleed z-0 reduced-motion background canvas, not a modal overlay */
@@ -310,8 +310,8 @@ export const LandingPage: React.FC = () => {
       {/* ── 3. Accessibility & Motion Controls ─────────────────────────────── */}
       <A11yManager activeActLabel={activeActLabel} />
 
-      {/* ── 4. Spatial Telemetry & Exploration HUD ──────────────────────────── */}
-      {!isReducedMotion && (
+      {/* ── 4. Spatial Telemetry & Exploration HUD (fixed Resume Film pill only during exploration) ── */}
+      {!isReducedMotion && interactionMode === 'USER_EXPLORING' && (
         <ViewportHudShell positioning="fixed" className="z-20">
           <InteractionHUD
             currentPose={currentPose}
@@ -336,6 +336,20 @@ export const LandingPage: React.FC = () => {
           onWaypointSelect={handleWaypointSelect}
           reduceMotion={isReducedMotion}
         />
+        {!isReducedMotion && interactionMode !== 'USER_EXPLORING' && (
+          <div className="pointer-events-none sticky bottom-[var(--hud-bottom-inset)] z-20 flex justify-center px-[var(--hud-side-inset)] pb-2">
+            <InteractionHUD
+              currentPose={currentPose}
+              activeActLabel={activeActLabel}
+              progress={timelineProgress}
+              mode={interactionMode}
+              onTakeFlight={handleTakeFlight}
+              onResumeFilm={handleResumeFilm}
+              hudRef={interactionHudRef}
+              docked
+            />
+          </div>
+        )}
       </div>
 
       {/* ── 6. Unpinned Commercial Conversion Sections (Acts V–VI) ──────────── */}

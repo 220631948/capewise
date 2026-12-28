@@ -163,6 +163,7 @@ export const CommercialCancelPage: React.FC = () => {
             erfNumber={erfNumber}
             suburb={suburb}
             initialProfile={selectedProfile}
+            theme="dark"
           />
         </Suspense>
       )}
