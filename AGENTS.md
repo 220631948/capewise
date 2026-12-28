@@ -20,14 +20,14 @@ Compact contract for agents working on this repo. Precedence: user instruction >
 - `npm run start` — `NODE_ENV=production node dist/server.cjs`
 - `npm run typecheck` — `tsc --noEmit && tsc -p scripts/learning/tsconfig.json --noEmit && tsc -p bin/tsconfig.json --noEmit` (covers root, strict `scripts/learning/`, and strict `bin/`)
 - `npm run lint` — `eslint --max-warnings=1879 src/ server.ts bin/ scripts/learning/ scripts/qa/ scripts/data/ functions/src/ firestore.rules && npm run typecheck`
-- `npm run test:discover` — auto-discovered CI-safe test suite (`scripts/qa/run-discovered-tests.mjs`; supports `--list`, `--shard=<index>/<total>`, and `--quarantined`, splits `ENV_EXCLUDED_TESTS` vs `QUARANTINED_TESTS` with a ratchet cap enforced by `scripts/qa/run-discovered-tests.test.mjs`, and emits a quarantined suite banner to `$GITHUB_STEP_SUMMARY` on unsharded/shard-1 CI runs; used by the 4-leg CI `tests` matrix)
-- `npm run test:quarantine` — runs all suites in `QUARANTINED_TESTS` (`scripts/qa/run-discovered-tests.mjs --quarantined`), prints per-suite pass/fail status, flags passing suites as promotion candidates, and appends a Markdown status table to `$GITHUB_STEP_SUMMARY` when set (non-blocking CI `tests-quarantine` job). Promotion workflow: fix a quarantined suite locally, confirm it passes via `npm run test:quarantine`, remove it from `QUARANTINED_TESTS` in `scripts/qa/run-discovered-tests.mjs`, and decrement `MAX_QUARANTINED_TESTS` in `scripts/qa/run-discovered-tests.test.mjs`.
+- `npm run test:discover` — auto-discovered CI-safe test suite (`scripts/qa/run-discovered-tests.mjs`; supports `--list`, `--shard=<index>/<total>`, and `--quarantined`, splits `ENV_EXCLUDED_TESTS` vs `QUARANTINED_TESTS` with a ratchet cap enforced by `scripts/qa/run-discovered-tests.test.mjs`, and emits a quarantined suite banner to `$GITHUB_STEP_SUMMARY` on unsharded/shard-1 CI runs; used by the 2-leg CI `tests` matrix)
+- `npm run test:quarantine` — runs all suites in `QUARANTINED_TESTS` (`scripts/qa/run-discovered-tests.mjs --quarantined`), prints per-suite pass/fail status, flags passing suites as promotion candidates, and appends a Markdown status table to `$GITHUB_STEP_SUMMARY` when set (non-blocking CI `tests-quarantine` job, triggered on `push` to `master` and `workflow_dispatch` only — excluded from `pull_request` and `merge_group`). Promotion workflow: fix a quarantined suite locally, confirm it passes via `npm run test:quarantine`, remove it from `QUARANTINED_TESTS` in `scripts/qa/run-discovered-tests.mjs`, and decrement `MAX_QUARANTINED_TESTS` in `scripts/qa/run-discovered-tests.test.mjs`.
 - `npm run test:all` — delegates to `npm run test:discover` (used by `npm run gates` and `.github/workflows/deploy-production.yml`)
 - `npm run test:quality`, `npm run test:authz`, `npm run test:domain`, `npm run test:unit` — focused manual test lanes (validated by `npm run qa:test-scripts`)
-- `npm run qa:test-scripts` — verify `package.json` test scripts have no stray runner tokens, duplicates, or missing files (CI `security-compliance` job)
-- `npm run qa:ci-parity` — verify blocking `.github/workflows/ci.yml` gates match `package.json` `gates` and `AGENTS.md` and block retired commands across live instruction surfaces (CI `security-compliance` job)
-- `npm run citations:gate` — verify instruction citations have no dead numbered sections or unresolved heading references (CI `security-compliance` job)
-- `npm run jargon:gate -- --dir .` — verify user-facing copy under `src/` contains no internal engineering jargon leaks (CI `security-compliance` job)
+- `npm run qa:test-scripts` — verify `package.json` test scripts have no stray runner tokens, duplicates, or missing files (CI `verify-and-build` job)
+- `npm run qa:ci-parity` — verify blocking `.github/workflows/ci.yml` gates match `package.json` `gates` and `AGENTS.md` and block retired commands across live instruction surfaces (CI `verify-and-build` job)
+- `npm run citations:gate` — verify instruction citations have no dead numbered sections or unresolved heading references (CI `verify-and-build` job)
+- `npm run jargon:gate -- --dir .` — verify user-facing copy under `src/` contains no internal engineering jargon leaks (CI `verify-and-build` job)
 - `npm run security:scan` — gitleaks (whole history)
 - `npm run smoke` — `tsx scripts/smoke-test-deployment.ts`
 - `npm run test:spatial`, `npm run test:hooks`, `npm run test:health` — focused suites
@@ -141,7 +141,7 @@ npm --prefix functions run build
 
 Shell scripts additionally: `bash -n` + `shellcheck`.
 
-GitHub Actions workflows additionally (mirrors `jobs.security-compliance` in `.github/workflows/ci.yml`; not part of offline `npm run gates` because CI downloads `actionlint`):
+GitHub Actions workflows additionally (mirrors `jobs.verify-and-build` in `.github/workflows/ci.yml`; not part of offline `npm run gates` because CI downloads `actionlint`):
 
 ```bash
 actionlint

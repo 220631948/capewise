@@ -3,8 +3,9 @@ FILE: docs/engineering/domains/git-and-ci.md
 PURPOSE: Canonical trunk protection, branch protocol, CI gate-job contract, and local merge gate
   (AGENTS.md §11 detail layer).
 CANONICAL-FOR: "**/*" (branching and merge gate for all repo work)
-LAST-VERIFIED: 2026-12-25 (CI runs five parallel jobs: lint-typecheck-build, 4-leg sharded test:discover matrix, security-compliance including qa:test-scripts/docs:specs/docs:mermaid/qa:reachability/security:env-names and actionlint/zizmor workflow linting, a11y-audit, and functions-build, gated by jobs.gate; shared setup-node-npm & run-gates actions with actions/setup-node@v4 reading .nvmrc for Node 24 LTS; includes npm run ui:tokens; excludes runner-blocked GDAL/Firestore emulator integration steps; jules-pr-reconcile.yml includes read-only conflict-triage job; .gitattributes limits merge=union to CHANGELOG.md)
+LAST-VERIFIED: 2026-12-28 (CI runs 3 parallel initial jobs on PRs — verify-and-build plus a 2-leg sharded test:discover matrix — followed by a11y-audit consuming the dist/ artifact from verify-and-build and jobs.gate reporting "CI & Security Checks", totaling 5 PR runner slots; non-blocking tests-quarantine runs on push to master and workflow_dispatch only; shared setup-node-npm caches node_modules by exact OS/Node/lockfile key and run-gates enforces ESLint + typecheck; jules-pr-reconcile.yml includes read-only conflict-triage job; .gitattributes limits merge=union to CHANGELOG.md)
 CHANGE NOTES:
+  - 2026-12-28: consolidated lint-typecheck-build, security-compliance, and functions-build into verify-and-build, reduced tests matrix from 4 shards to 2 shards (`--shard=1/2`..`2/2`), shared dist/ artifact with a11y-audit (skipping duplicate npm run build), added exact-key node_modules caching in setup-node-npm, and gated tests-quarantine to push/workflow_dispatch only.
   - 2026-12-25: sharded `npm run test:discover` across the 4-leg CI `tests` matrix (`--shard=1/4`..`4/4`), pointed `test:all` to `npm run test:discover`, and documented `npm run test:discover` in local gate docs.
   - 2026-12-25: documented automated conflict-triage job, hot-file/wave labels, `.gitattributes` union-merge scope, `package-lock.json` regeneration, and clean branch recreation for historical secret-scan findings.
   - 2026-12-24: standardized CI and local runtime docs on Node 24 LTS (>=24.15.0 via .nvmrc and ./.github/actions/setup-node-npm) and documented local actionlint/zizmor checks.
@@ -46,31 +47,39 @@ use the resolved ref.
 ## Required gates before merge
 
 GitHub Actions workflow **`CI & Security Checks`** (`.github/workflows/ci.yml`) owns the
-authoritative gate. It defines five parallel jobs (`lint-typecheck-build`, `tests` (4-leg matrix),
-`security-compliance`, `a11y-audit`, `functions-build`) and `gate` (a confirmation job with
-`needs: [lint-typecheck-build, tests, security-compliance, a11y-audit, functions-build]`). All root
-jobs run on `ubuntu-latest` with Node 24 LTS (`>=24.15.0`, pinned in `.nvmrc`, with bundled npm 11+)
-via `./.github/actions/setup-node-npm`, and `functions-build` runs on `ubuntu-latest` with Node 24
-LTS (via `.nvmrc`) cached on `functions/package-lock.json`:
+authoritative gate. On pull requests it claims 5 total runner slots (3 peak parallel runners):
+3 initial parallel jobs (`verify-and-build` plus a 2-leg `tests` matrix), followed by
+`a11y-audit` (which depends on `verify-and-build` and downloads its compiled `dist/` artifact)
+and `gate` (a confirmation job with `needs: [verify-and-build, tests, a11y-audit]` posting the
+required `"CI & Security Checks"` context). A non-blocking `tests-quarantine` job runs only on
+`push` to `master` and `workflow_dispatch` (excluded from `pull_request` and `merge_group`) with
+step-level `continue-on-error: true` and `$GITHUB_STEP_SUMMARY` reporting. All jobs run on
+`ubuntu-latest` with Node 24 LTS (`>=24.15.0`, pinned in `.nvmrc`, with bundled npm 11+) via
+`./.github/actions/setup-node-npm`, which restores `node_modules` from an exact-key
+`actions/cache` entry (`runner.os` + resolved Node version + `hashFiles('package-lock.json')`,
+no partial `restore-keys`) and runs `npm ci` only on cache miss:
 
-| Action | Version (verified 2026-12-24) |
+| Action | Version (verified 2026-12-28) |
 | ------ | ----------------------------- |
-| `actions/checkout` | `@v4` |
-| `actions/setup-node` | `@v4` (Node 24 LTS via `.nvmrc`, via `./.github/actions/setup-node-npm` and `functions-build`) |
-| `gitleaks/gitleaks-action` | `@v2` |
+| `actions/checkout` | `@v7.0.1` (SHA-pinned) |
+| `actions/setup-node` | `@v4` (SHA-pinned; Node 24 LTS via `.nvmrc`, via `./.github/actions/setup-node-npm`) |
+| `actions/cache` | `@v5.1.0` (SHA-pinned; exact-key `node_modules` cache in `./.github/actions/setup-node-npm`) |
+| `actions/upload-artifact` | `@v7.0.2` (SHA-pinned; 1-day `dist/` artifact + 14-day axe diagnostics) |
+| `actions/download-artifact` | `@v8.0.2` (SHA-pinned; restores `dist/` in `a11y-audit`) |
+| `gitleaks/gitleaks-action` | `@v3.0.0` (SHA-pinned) |
 
-Steps that must be green across the four parallel jobs:
+Steps that must be green across the blocking jobs:
 
 | Job | Step | Command | Purpose |
 | --- | ---- | ------- | ------- |
-| `lint-typecheck-build` | ESLint | `npx eslint --max-warnings=1879 src/ server.ts bin/ scripts/learning/ scripts/qa/ scripts/data/ functions/src/ firestore.rules` (via `./.github/actions/run-gates`) | Enforces react-hooks, frontend/backend/QA script targets, warning ceiling, and Firestore rules in one lint gate |
-| `lint-typecheck-build` | TypeScript | `npm run typecheck` (via `./.github/actions/run-gates`) | Must emit zero errors across root `tsconfig.json`, strict `scripts/learning/tsconfig.json`, and strict `bin/tsconfig.json` |
-| `lint-typecheck-build` | UI Design Tokens | `npm run ui:tokens` | Enforces semantic theme tokens (no raw Tailwind color palettes) |
-| `lint-typecheck-build` | Build | `npm run build` | `vite build` succeeds (Vite `^8.3.5`) |
-| `tests` | Sharded test discovery (shards 1/4–4/4) | `npm run test:discover -- --shard=<1..4>/4` | Deterministically discovers and executes all tracked CI-safe `src/**/*.test.{ts,tsx}`, `scripts/**/*.test.{ts,mjs}`, and legacy `scripts/test-*.ts` suites across 4 parallel shards (`fail-fast: false`), running `ISOLATED_TIMING_TESTS` sequentially on shard 1 only |
-| `security-compliance` | Compliance, QA & Security | `gitleaks/gitleaks-action@v2`, `npm run compliance:check`, conflict markers, `npm run qa:test-scripts`, `npm run docs:links`, `npm run docs:specs`, `npm run docs:mermaid`, `npm run qa:reachability`, `npm run security:env-names`, `npm run governance:gate -- --dir .`, `security-gate.sh`, `actionlint` + `zizmor --no-online-audits .github/workflows/ .github/actions/` | Secret scanning, mechanical compliance preconditions, test-script/link/spec/Mermaid/reachability/env-name/marker/governance hygiene, workflow syntax and security linting |
-| `a11y-audit` | Accessibility Audit | `node scripts/qa/a11y-ci-audit.mjs` | Playwright + `@axe-core/playwright` WCAG 2.2 AA audit across 14 public and guest routes |
-| `functions-build` | Cloud Functions build | `npm --prefix functions ci && npm --prefix functions run build` | Deterministic install + TypeScript compilation for the separate `functions/` package |
+| `verify-and-build` | Compliance, QA & Security | `gitleaks/gitleaks-action@v3`, `npm run compliance:check`, conflict markers, `npm run qa:test-scripts`, `npm run docs:links`, `npm run citations:gate`, `npm run docs:specs`, `npm run docs:mermaid`, `npm run qa:reachability`, `npm run qa:ci-parity`, `npm run security:env-names`, `npm run governance:gate -- --dir .`, `npm run jargon:gate -- --dir .`, `security-gate.sh`, `actionlint` + `zizmor --no-online-audits .github/workflows/ .github/actions/` | Secret scanning, mechanical compliance preconditions, test-script/link/citation/spec/Mermaid/reachability/parity/env-name/marker/governance/jargon hygiene, workflow syntax and security linting |
+| `verify-and-build` | ESLint | `npx eslint --max-warnings=1879 src/ server.ts bin/ scripts/learning/ scripts/qa/ scripts/data/ functions/src/ firestore.rules` (via `./.github/actions/run-gates`) | Enforces react-hooks, frontend/backend/QA script targets, warning ceiling, and Firestore rules in one lint gate |
+| `verify-and-build` | TypeScript | `npm run typecheck` (via `./.github/actions/run-gates`) | Must emit zero errors across root `tsconfig.json`, strict `scripts/learning/tsconfig.json`, and strict `bin/tsconfig.json` |
+| `verify-and-build` | UI Design Tokens | `npm run ui:tokens` | Enforces semantic theme tokens (no raw Tailwind color palettes) |
+| `verify-and-build` | Build & Lazy Chunks | `npm run build` + `npm run qa:lazy-chunks` + `dist/` artifact upload | `vite build` + server bundle succeeds, lazy chunk boundaries hold, and `dist/` is shared with `a11y-audit` |
+| `verify-and-build` | Cloud Functions build | `functions/lib` untracked guard, `firebase.json` predeploy check, `npm --prefix functions ci && npm --prefix functions run build` | Deterministic install + TypeScript compilation for the separate `functions/` package |
+| `tests` | Sharded test discovery (shards 1/2–2/2) | `npm run test:discover -- --shard=<1..2>/2` | Deterministically discovers and executes all tracked CI-safe `src/**/*.test.{ts,tsx}`, `scripts/**/*.test.{ts,mjs}`, and legacy `scripts/test-*.ts` suites across 2 parallel shards (`fail-fast: false`), running `ISOLATED_TIMING_TESTS` sequentially on shard 1 only |
+| `a11y-audit` | Accessibility Audit | Downloads `dist/` artifact + `node scripts/qa/a11y-ci-audit.mjs` | Playwright + `@axe-core/playwright` WCAG 2.2 AA audit across 14 public and guest routes without duplicating `npm run build` |
 
 **Composite action note:** `.github/actions/setup-node-npm/action.yml` and
 `.github/actions/run-gates/action.yml` are consumed by `.github/workflows/ci.yml` so
@@ -79,16 +88,16 @@ Node/npm setup and lint/typecheck gate definitions cannot drift between workflow
 A second workflow, **`CodeQL Security Analysis`** (`.github/workflows/codeql.yml`), runs
 SAST and uploads SARIF results to GitHub Code Scanning (with job-scoped `security-events: write`
 and a fail-closed check confirming non-empty `.sarif` output in `sarif-results/`). Verify it too
-before merge. For local workflow verification (mirroring `jobs.security-compliance` in
+before merge. For local workflow verification (mirroring `jobs.verify-and-build` in
 `.github/workflows/ci.yml`), `AGENTS.md` → "Quality gates" lists `actionlint` and
-`zizmor --no-online-audits .github/workflows/`.
+`zizmor --no-online-audits .github/workflows/ .github/actions/`.
 
 A third workflow, **`Security Scan`** (`.github/workflows/security-scan.yml`), runs a weekly
 `npm audit --audit-level=high` (schedule `0 6 * * 1`, plus `workflow_dispatch`). It complements
 `ci.yml` (gitleaks action + lint, typecheck, build and all test suites) and `codeql.yml` (SAST),
 but is **not** a PR-time gate — there is no
 `.github/workflows/security.yml` in this repository. PR-time security enforcement comes from
-`ci.yml`'s `security-compliance` job plus the local `npm run security:scan` (gitleaks whole-history).
+`ci.yml`'s `verify-and-build` job plus the local `npm run security:scan` (gitleaks whole-history).
 
 ## Testing reality (no `npm test`)
 
@@ -109,14 +118,17 @@ gated anything. The previous line on this page asserted that CI gated on the
 defect class AGENTS.md §11 records as the standing cautionary case, and it survived because
 the phantom-script guard scanned only six files.
 
-CI reality (re-verified 2026-12-25): `.github/workflows/ci.yml` executes on trunk pushes and
-pull requests. Parallel jobs run `lint-typecheck-build` (ESLint, `npm run typecheck`, `ui:tokens`,
-build, `qa:lazy-chunks`), `tests` (4-leg parallel sharded matrix running
-`npm run test:discover -- --shard=1/4` through `4/4` with `fail-fast: false`), `security-compliance` (Gitleaks, `compliance:check`, conflict-marker,
-`qa:test-scripts`, doc-link, `docs:specs`, `docs:mermaid`, `security:env-names`, governance,
-security, and `actionlint` + `zizmor` gates), `a11y-audit` (Playwright + axe), and
-`functions-build` (`npm --prefix functions ci` and `npm --prefix functions run build`),
-aggregated by `jobs.gate` (`CI & Security Checks`).
+CI reality (re-verified 2026-12-28): `.github/workflows/ci.yml` executes on trunk pushes,
+pull requests, merge groups, and manual dispatches. Initial parallel jobs run `verify-and-build`
+(Gitleaks, `compliance:check`, conflict-marker, `qa:test-scripts`, doc-link, `citations:gate`,
+`docs:specs`, `docs:mermaid`, `qa:reachability`, `qa:ci-parity`, `security:env-names`,
+governance/jargon gates, `security-gate.sh`, `actionlint` + `zizmor`, ESLint, `npm run typecheck`,
+`ui:tokens`, `npm run build` + `dist/` upload, `qa:lazy-chunks`, and Cloud Functions guards +
+`npm --prefix functions ci` / `npm --prefix functions run build`) and `tests` (2-leg parallel
+sharded matrix running `npm run test:discover -- --shard=1/2` and `2/2` with `fail-fast: false`),
+followed by `a11y-audit` (Playwright + axe consuming `dist/` from `verify-and-build`) and
+aggregated by `jobs.gate` (`CI & Security Checks`). Non-blocking `tests-quarantine` runs on
+`push` to `master` and `workflow_dispatch` only.
 Integration suites requiring external host infrastructure (`test:rules` with Firebase CLI + JDK
 emulator, and the GDAL field survey pipeline test) are excluded from the GitHub runner merge gate
 and run separately. `npm run gates` remains the local check set (running `npm run test:all` ->
@@ -135,9 +147,9 @@ npm --prefix functions ci
 npm --prefix functions run build
 ```
 
-`npm run lint` is `eslint --max-warnings=1879 src/ server.ts bin/ scripts/learning/ scripts/qa/ scripts/data/ functions/src/ firestore.rules && npm run typecheck`, matching the CI `lint-typecheck-build` job (via `./.github/actions/run-gates`).
+`npm run lint` is `eslint --max-warnings=1879 src/ server.ts bin/ scripts/learning/ scripts/qa/ scripts/data/ functions/src/ firestore.rules && npm run typecheck`, matching the CI `verify-and-build` job (via `./.github/actions/run-gates`).
 
-When editing files under `.github/workflows/` or `.github/actions/`, also run the workflow linters locally (mirroring `jobs.security-compliance` in `.github/workflows/ci.yml`):
+When editing files under `.github/workflows/` or `.github/actions/`, also run the workflow linters locally (mirroring `jobs.verify-and-build` in `.github/workflows/ci.yml`):
 
 ```bash
 actionlint

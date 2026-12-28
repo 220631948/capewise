@@ -2,11 +2,13 @@
 # FILE: .github/actions/setup-node-npm/action.yml
 # PURPOSE:
 #   Reusable composite action installing the repo toolchain: Node.js
-#   24 LTS (via .nvmrc), npm cache keyed on package-lock.json, and npm ci.
+#   24 LTS (via .nvmrc), exact-key node_modules cache keyed on OS,
+#   resolved Node version, and package-lock.json hash, and npm ci on miss.
 #   Single source of runtime truth for all CI workflows in this repo.
 #
 # RESPONSIBILITIES:
-#   - Pin Node runtime via .nvmrc and restore npm cache deterministically
+#   - Pin Node runtime via .nvmrc and restore exact-key node_modules cache deterministically
+#   - Run npm ci only on cache miss (with pinned minimum npm version)
 #
 # ARCHITECTURE ROLE:
 #   Referenced via uses: ./.github/actions/setup-node-npm by every
@@ -18,12 +20,13 @@
 #
 # DEPENDENCIES:
 #   - actions/setup-node@v4 (verified 2026-12-21 against the pin in runs.steps and master #757)
+#   - actions/cache@v5.1.0 (exact-key node_modules cache with no partial restore-keys)
 #
 # DATA FLOW:
 #   Input:
 #     node-version (optional override), node-version-file (.nvmrc), npm-version minimum, repo package-lock.json
 #   Output:
-#     Ready node_modules via npm ci
+#     Ready node_modules via exact cache hit or npm ci
 #
 # CHANGE NOTES:
 #   - Repo uses npm (package-lock.json); never swap in pnpm/yarn here
@@ -36,6 +39,9 @@
 #   - 2026-12-24: pinned actions/setup-node to 40-char commit SHA (# v4) to satisfy
 #     strict zizmor hash-pin policy, and passed inputs.npm-version via step env
 #     to eliminate template-injection in the run step.
+#   - 2026-12-28: added SHA-pinned actions/cache exact-key node_modules cache
+#     (no restore-keys) keyed on runner.os, resolved Node version, and
+#     package-lock.json hash so warm-cache jobs skip redundant npm ci runs.
 #
 # AI AGENT NOTES:
 #   - Every run step in a composite action needs shell: bash
@@ -43,7 +49,7 @@
 #     all CI and deploy workflows (keep in sync with packageManager in package.json).
 # ============================================================
 name: Setup Node.js with npm cache
-description: Install Node.js from .nvmrc (or an explicit override), cache npm, and run npm ci.
+description: Install Node.js from .nvmrc (or an explicit override), restore exact-key node_modules cache, and run npm ci on miss.
 
 inputs:
   node-version:
@@ -63,6 +69,7 @@ runs:
   using: composite
   steps:
     - name: Setup Node.js
+      id: setup-node
       uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
       with:
         node-version: ${{ inputs.node-version }}
@@ -70,7 +77,15 @@ runs:
         cache: npm
         cache-dependency-path: package-lock.json
 
+    - name: Cache node_modules
+      id: cache-node-modules
+      uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+      with:
+        path: node_modules
+        key: node-modules-${{ runner.os }}-${{ steps.setup-node.outputs.node-version }}-${{ hashFiles('package-lock.json') }}
+
     - name: Install dependencies
+      if: steps.cache-node-modules.outputs.cache-hit != 'true'
       shell: bash
       env:
         REQUIRED_NPM_VERSION: ${{ inputs.npm-version }}

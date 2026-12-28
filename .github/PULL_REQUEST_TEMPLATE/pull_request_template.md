@@ -40,7 +40,7 @@ AI AGENT NOTES:
 - `npm run typecheck` → exit (paste tail):
 - `npm run lint` → exit (paste tail):
 - `npm run test:discover` → exit (paste tail):
-- CI (`CI & Security Checks` — `lint-typecheck-build`, 4-shard `tests`, `security-compliance`, `a11y-audit`, `functions-build`; CodeQL, GitGuardian): link or status
+- CI (`CI & Security Checks` — `verify-and-build`, 2-shard `tests`, `a11y-audit`; CodeQL, GitGuardian): link or status
 
 ## Checklist
 - [ ] `npm run typecheck` exit 0 on a clean tree
