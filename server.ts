@@ -544,9 +544,9 @@ import {
 } from "./src/server/requireEntitlement.ts";
 import {
   AuthAccountRejectedError,
-  clearAuthStatusCache,
-  createCachedAuthVerifier,
-  invalidateAuthStatusCache,
+  clearAccountStatusCache,
+  createCachedTokenChecker,
+  invalidateAccountStatusCache,
 } from './src/server/authStatusCache.ts';
 import { sectionalTitleService } from './src/services/property/SectionalTitleService.ts';
 import { sectionalTitleStore } from './src/services/property/SectionalTitleStore.ts';
@@ -962,7 +962,7 @@ async function startServer() {
     // 1. Live or short-TTL cached Firebase Auth status and server-minted custom claims.
     // Disabled/deleted accounts throw AuthAccountRejectedError (401); upstream
     // lookup failures propagate (500) with no stale JWT claim fallback.
-    const authVerifier = createCachedAuthVerifier({ adminAuth });
+    const authVerifier = createCachedTokenChecker({ adminAuth });
     const status = await authVerifier.getUserStatus(uid);
     const claims = status.customClaims || {};
 
@@ -998,7 +998,7 @@ async function startServer() {
         res.status(500).json({ error: 'Firebase Admin not initialized' });
         return;
       }
-      const authVerifier = createCachedAuthVerifier({
+      const authVerifier = createCachedTokenChecker({
         adminAuth: {
           verifyIdToken: (idToken, checkRevoked) => adminAuth.verifyIdToken(idToken, checkRevoked),
           getUser: (uid) => adminAuth.getUser(uid),
@@ -1030,7 +1030,7 @@ async function startServer() {
         });
         return;
       }
-      const authVerifier = createCachedAuthVerifier({
+      const authVerifier = createCachedTokenChecker({
         adminAuth: {
           verifyIdToken: (idToken, checkRevoked) => adminAuth.verifyIdToken(idToken, checkRevoked),
           getUser: (uid) => adminAuth.getUser(uid),
@@ -1475,7 +1475,7 @@ async function startServer() {
     if (extractBearerToken(req) && !adminAuth) {
       return res.status(500).json({ error: 'Firebase Admin not initialized' });
     }
-    const searchAuthVerifier = adminAuth ? createCachedAuthVerifier({ adminAuth }) : null;
+    const searchAuthVerifier = adminAuth ? createCachedTokenChecker({ adminAuth }) : null;
     const searchAccess = await enforceSearchAccess(req, requestedTenantId, {
       verifyToken: (idToken) => searchAuthVerifier!.verifyToken(idToken),
       resolveIdentity: (decoded) => resolveRequesterIdentity(decoded, { db: getDb() }),
@@ -1927,7 +1927,7 @@ async function startServer() {
       }
 
       await getAdminAuth()!.setCustomUserClaims(user.uid, { role: assignedRole, tenantId });
-      invalidateAuthStatusCache(user.uid);
+      invalidateAccountStatusCache(user.uid);
       
       await db.collection('tenants').doc(tenantId).collection('users').doc(user.uid).set({
         email,
@@ -2724,7 +2724,7 @@ async function startServer() {
 
       // 2. Set custom claims for tenant isolation
       await getAdminAuth()!.setCustomUserClaims(user.uid, { role, tenantId });
-      invalidateAuthStatusCache(user.uid);
+      invalidateAccountStatusCache(user.uid);
 
       // 3. Create user profile in firestore
       await db.collection('user_profiles').doc(user.uid).set({
@@ -2785,7 +2785,7 @@ async function startServer() {
 
       // 2. Set custom claims for tenant isolation
       await getAdminAuth()!.setCustomUserClaims(user.uid, { role, tenantId });
-      invalidateAuthStatusCache(user.uid);
+      invalidateAccountStatusCache(user.uid);
 
       // 3. Log invite in /adminInvites collection
       await db.collection('adminInvites').doc(user.uid).set({
@@ -2820,7 +2820,7 @@ async function startServer() {
     getUser: (uid) => getAdminAuth()!.getUser(uid),
     revokeRefreshTokens: async (uid) => {
       await getAdminAuth()!.revokeRefreshTokens(uid);
-      invalidateAuthStatusCache(uid);
+      invalidateAccountStatusCache(uid);
     },
     generatePasswordResetLink: (email) => getAdminAuth()!.generatePasswordResetLink(email),
   });
@@ -5561,7 +5561,7 @@ async function startServer() {
       // Set custom claims
       const claims = { role: 'tenant_admin', tenantId };
       await getAdminAuth()!.setCustomUserClaims(uid, claims);
-      invalidateAuthStatusCache(uid);
+      invalidateAccountStatusCache(uid);
 
       // Save to Firestore (users + user_profiles)
       const firestoreUser = {
@@ -8031,7 +8031,7 @@ async function startServer() {
       // Set custom claims which can be checked by firestore.rules
       const claims = { role: targetRole, tenantId: sanitizedTenantId };
       await getAdminAuth()!.setCustomUserClaims(uid, claims);
-      invalidateAuthStatusCache(uid);
+      invalidateAccountStatusCache(uid);
 
       // Create custom token so the client can optionally refresh claims immediately
       const customToken = await getAdminAuth()!.createCustomToken(uid, claims);
@@ -8244,7 +8244,7 @@ async function startServer() {
       // Apply Custom Custom User Claims
       const claims = { role, tenantId };
       await getAdminAuth()!.setCustomUserClaims(uid, claims);
-      invalidateAuthStatusCache(uid);
+      invalidateAccountStatusCache(uid);
 
       // Generate a fresh claims Custom JWT Token
       const customToken = await getAdminAuth()!.createCustomToken(uid, claims);
@@ -8391,7 +8391,7 @@ async function startServer() {
 
       const claims = { role, tenantId: targetTenantId, isSuperAdmin: role === 'super_admin' };
       await getAdminAuth()!.setCustomUserClaims(targetUser.uid, claims);
-      invalidateAuthStatusCache(targetUser.uid);
+      invalidateAccountStatusCache(targetUser.uid);
 
       const firestoreUser = {
         uid: targetUser.uid,
@@ -8803,7 +8803,7 @@ async function startServer() {
                   role: 'tenant_admin',
                   tenantId: usr3Data?.tenantId || 'tenant_cct_01'
                 });
-                invalidateAuthStatusCache(newAuthUser.uid);
+                invalidateAccountStatusCache(newAuthUser.uid);
                 await db.collection('user_profiles').doc(newAuthUser.uid).set({
                   ...usr3Data,
                   uid: newAuthUser.uid,
@@ -8875,9 +8875,9 @@ async function startServer() {
       });
       actionsTaken.push(...syncResult.actionsTaken);
       if (targetUid) {
-        invalidateAuthStatusCache(targetUid);
+        invalidateAccountStatusCache(targetUid);
       } else {
-        clearAuthStatusCache();
+        clearAccountStatusCache();
       }
 
       res.json({

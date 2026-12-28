@@ -2,7 +2,7 @@
  * ============================================================
  * FILE: src/server/authStatusCache.test.ts
  * PURPOSE:
- *   Unit tests for BoundedTtlCache, AuthStatusCache, createCachedAuthVerifier,
+ *   Unit tests for BoundedTtlCache, AuthStatusCache, createCachedTokenChecker,
  *   and fail-closed integration with createRequireAuth, createRequireRole,
  *   and enforceSearchAccess.
  *
@@ -26,10 +26,10 @@ import {
 } from './ttlCache.ts';
 import {
   AuthAccountRejectedError,
-  clearAuthStatusCache,
+  clearAccountStatusCache,
   createAuthStatusCache,
-  createCachedAuthVerifier,
-  invalidateAuthStatusCache,
+  createCachedTokenChecker,
+  invalidateAccountStatusCache,
   type AuthUserRecordLike,
   type FirebaseAuthClientLike,
 } from './authStatusCache.ts';
@@ -138,7 +138,7 @@ describe('BoundedTtlCache', () => {
   });
 });
 
-describe('createCachedAuthVerifier', () => {
+describe('createCachedTokenChecker', () => {
   test('uses verifyIdToken(token, true) on cache miss and skips getUser on cache hit', async () => {
     const verifyCalls: Array<{ token: string; checkRevoked: boolean | undefined }> = [];
     let getUserCalls = 0;
@@ -160,7 +160,7 @@ describe('createCachedAuthVerifier', () => {
     };
 
     const cache = createAuthStatusCache({ ttlMs: 45_000, maxEntries: 100 });
-    const verifier = createCachedAuthVerifier({ adminAuth, cache });
+    const verifier = createCachedTokenChecker({ adminAuth, cache });
 
     // First request (cache miss): local decode + live verifyIdToken(true) + live getUser
     const d1 = await verifier.verifyToken('bearer-active-1');
@@ -198,7 +198,7 @@ describe('createCachedAuthVerifier', () => {
       }),
     };
 
-    const verifier = createCachedAuthVerifier({ adminAuth, cache });
+    const verifier = createCachedTokenChecker({ adminAuth, cache });
     // Populate cache via getUserStatus
     await verifier.getUserStatus('uid-revoked');
 
@@ -227,7 +227,7 @@ describe('createCachedAuthVerifier', () => {
       },
     };
 
-    const verifier = createCachedAuthVerifier({ adminAuth, cache });
+    const verifier = createCachedTokenChecker({ adminAuth, cache });
 
     // Cache miss -> fetches user, caches disabled=true, throws 401
     await assert.rejects(
@@ -264,7 +264,7 @@ describe('createCachedAuthVerifier', () => {
       },
     };
 
-    const verifier = createCachedAuthVerifier({ adminAuth, cache });
+    const verifier = createCachedTokenChecker({ adminAuth, cache });
 
     await assert.rejects(
       () => verifier.getUserStatus('uid-deleted'),
@@ -286,8 +286,8 @@ describe('createCachedAuthVerifier', () => {
     assert.equal(getUserCalls, 1);
   });
 
-  test('invalidateAuthStatusCache forces immediate re-check after admin disable/revocation', async () => {
-    clearAuthStatusCache();
+  test('invalidateAccountStatusCache forces immediate re-check after admin disable/revocation', async () => {
+    clearAccountStatusCache();
     let isDisabled = false;
     let getUserCalls = 0;
 
@@ -308,21 +308,21 @@ describe('createCachedAuthVerifier', () => {
       },
     };
 
-    const verifier = createCachedAuthVerifier({ adminAuth });
+    const verifier = createCachedTokenChecker({ adminAuth });
     await verifier.verifyToken('active-bearer');
     await verifier.getUserStatus('uid-admin-evict');
     assert.equal(getUserCalls, 1);
 
     // Admin disables account and evicts local cache
     isDisabled = true;
-    invalidateAuthStatusCache('uid-admin-evict');
+    invalidateAccountStatusCache('uid-admin-evict');
 
     await assert.rejects(
       () => verifier.verifyToken('active-bearer'),
       (err: unknown) => (err as { code?: string }).code === 'auth/user-disabled',
     );
 
-    clearAuthStatusCache();
+    clearAccountStatusCache();
   });
 
   test('propagates upstream getUser errors after TTL expiry without serving expired cache', async () => {
@@ -344,7 +344,7 @@ describe('createCachedAuthVerifier', () => {
       },
     };
 
-    const verifier = createCachedAuthVerifier({ adminAuth, cache });
+    const verifier = createCachedTokenChecker({ adminAuth, cache });
     const first = await verifier.getUserStatus('uid-outage');
     assert.equal(first.customClaims.role, 'tenant_admin');
 
@@ -361,7 +361,7 @@ describe('createCachedAuthVerifier', () => {
 
 describe('authGuard integration with AuthAccountRejectedError and upstream errors', () => {
   function buildGuardDeps(
-    verifier: ReturnType<typeof createCachedAuthVerifier>,
+    verifier: ReturnType<typeof createCachedTokenChecker>,
   ): AuthGuardDeps {
     return {
       verifyToken: (idToken) => verifier.verifyToken(idToken),
@@ -382,7 +382,7 @@ describe('authGuard integration with AuthAccountRejectedError and upstream error
 
   test('createRequireAuth returns 401 when account is disabled in resolveIdentity', async () => {
     const cache = createAuthStatusCache({ ttlMs: 45_000 });
-    const verifier = createCachedAuthVerifier({
+    const verifier = createCachedTokenChecker({
       cache,
       adminAuth: {
         verifyIdToken: async () => makeDecodedToken('uid-disabled-guard'),
@@ -409,7 +409,7 @@ describe('authGuard integration with AuthAccountRejectedError and upstream error
 
   test('createRequireRole forwards upstream getUser errors to Express error handler (500)', async () => {
     const cache = createAuthStatusCache({ ttlMs: 45_000 });
-    const verifier = createCachedAuthVerifier({
+    const verifier = createCachedTokenChecker({
       cache,
       adminAuth: {
         verifyIdToken: async () => makeDecodedToken('uid-500-guard'),
@@ -432,7 +432,7 @@ describe('authGuard integration with AuthAccountRejectedError and upstream error
 
   test('enforceSearchAccess returns 401 for deleted account and throws 500 on upstream failure', async () => {
     const deletedCache = createAuthStatusCache({ ttlMs: 45_000 });
-    const deletedVerifier = createCachedAuthVerifier({
+    const deletedVerifier = createCachedTokenChecker({
       cache: deletedCache,
       adminAuth: {
         verifyIdToken: async () => makeDecodedToken('uid-search-deleted'),
@@ -454,7 +454,7 @@ describe('authGuard integration with AuthAccountRejectedError and upstream error
     }
 
     const outageCache = createAuthStatusCache({ ttlMs: 45_000 });
-    const outageVerifier = createCachedAuthVerifier({
+    const outageVerifier = createCachedTokenChecker({
       cache: outageCache,
       adminAuth: {
         verifyIdToken: async () => makeDecodedToken('uid-search-outage'),

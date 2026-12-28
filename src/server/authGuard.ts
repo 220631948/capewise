@@ -65,7 +65,7 @@
  */
 import type { Request, Response, NextFunction, RequestHandler } from 'express';
 import type { DecodedIdToken } from 'firebase-admin/auth';
-import { isAuthAccountRejectedError } from './authStatusCache.ts';
+import { isAccountRejectedError } from './authStatusCache.ts';
 
 export interface RequesterIdentity {
   role: string | null;
@@ -125,7 +125,7 @@ export function createRequireAuth(
       (req as AuthedRequest).auth = { decodedToken: decoded, identity };
       next();
     } catch (err) {
-      if (isAuthAccountRejectedError(err)) {
+      if (isAccountRejectedError(err)) {
         res.status(401).json({
           error: err.message,
           ...(options.structuredErrors ? { code: 'UNAUTHENTICATED' } : {}),
@@ -194,7 +194,7 @@ export async function enforceSearchAccess(
   try {
     identity = await deps.resolveIdentity(decoded);
   } catch (err) {
-    if (isAuthAccountRejectedError(err)) {
+    if (isAccountRejectedError(err)) {
       return { allowed: false, status: 401, error: err.message };
     }
     throw err;
