@@ -34,6 +34,8 @@
  *   - @/types/spatial
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Replaced 'MU3' with 'UNRECOGNIZED_ZONE_XYZ' in unknown-zone test
+ *     since MU3 is now a canonical CoCT DMS base zone in DMS_2015_RULES_MATRIX.
  *   - 2026-12-27: Initial creation alongside extraction of feasibilityDossierBuilder.ts.
  * ============================================================
  */
@@ -225,7 +227,7 @@ describe('feasibilityDossierBuilder: shared pure browser-safe builder', () => {
       sg26Code: 'ERF-1029',
       suburb: 'Claremont',
       extentM2: 540,
-      zoningCode: 'MU3',
+      zoningCode: 'UNRECOGNIZED_ZONE_XYZ',
       municipalValuationZar: 2850000,
       profile: 'TIER_1_FACTUAL',
       generatedAt: FIXED_TIMESTAMP,
