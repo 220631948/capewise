@@ -72,7 +72,7 @@ export const CompareTray = () => {
 
   return (
     <div className="fixed bottom-6 left-4 md:left-[280px] right-6 z-50 pointer-events-none flex justify-center px-4 sm:px-0">
-       <div className="bg-inverse text-fg-inverse border border-border-default shadow-2xl rounded-2xl p-2 md:p-3 flex flex-col md:flex-row items-center gap-4 md:gap-6 pointer-events-auto max-w-full w-full md:w-auto animate-in slide-in-from-bottom-5 fade-in duration-300">
+       <div className="bg-inverse text-fg-inverse border border-border-default shadow-2xl rounded-2xl p-2 md:p-3 flex flex-col md:flex-row items-center gap-4 md:gap-6 pointer-events-auto max-w-full w-full md:w-auto motion-enter-up">
           <div className="flex items-center gap-3 shrink-0 px-2 md:px-0 w-full md:w-auto justify-between md:justify-start">
              <div className="flex items-center gap-2 text-fg-inverse font-medium">
                <Layers className="w-5 h-5 text-fg-inverse/80" />

@@ -29,8 +29,8 @@
  *
  * DEPENDENCIES:
  *   - node:crypto (SHA-256)
+ *   - ../reports/canonicalSeal (canonicalizeObject)
  *   - src/types/solarReport (SolarEvidenceManifest, BuildManifestInput)
- *   - None at runtime beyond standard library
  *
  * DATA FLOW:
  *   Input:  Site geometry, PVGIS TMY metadata, tariff plan versions,
@@ -50,6 +50,7 @@
  */
 
 import crypto from 'node:crypto';
+import { canonicalizeObject } from '../reports/canonicalSeal';
 import type { SolarEvidenceManifest } from '../../types/solarReport';
 
 export interface BuildManifestInput {
@@ -105,19 +106,7 @@ export function scrubManifestPii(input: BuildManifestInput): Omit<BuildManifestI
  * to keep the digest stable across calls.
  */
 export function canonicalManifestJson(manifest: SolarEvidenceManifest): string {
-  const canonicalize = (obj: Record<string, any>): string => {
-    const sorted: Record<string, any> = {};
-    for (const key of Object.keys(obj).sort()) {
-      const val = obj[key];
-      if (val !== null && typeof val === 'object' && !Array.isArray(val)) {
-        sorted[key] = JSON.parse(canonicalize(val));
-      } else {
-        sorted[key] = val;
-      }
-    }
-    return JSON.stringify(sorted);
-  };
-  return canonicalize(manifest as unknown as Record<string, any>);
+  return canonicalizeObject(manifest as unknown as Record<string, unknown>);
 }
 
 /**

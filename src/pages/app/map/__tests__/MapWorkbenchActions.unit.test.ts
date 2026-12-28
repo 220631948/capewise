@@ -16,7 +16,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { MapSearchZone } from '../MapSearchZone';
 import { MapWorkbenchActions } from '../MapWorkbenchActions';
 
-test('MapSearchZone renders AI Command trigger at idle with 44px touch target', () => {
+test('MapSearchZone renders AI Command trigger at idle with mobile left-inset alignment, desktop centering, and 44px touch target', () => {
   const html = renderToStaticMarkup(
     React.createElement(MapSearchZone, {
       showSpatialBuilder: false,
@@ -26,6 +26,15 @@ test('MapSearchZone renders AI Command trigger at idle with 44px touch target', 
   );
 
   assert.ok(html.includes('data-zone="map-search"'));
+  assert.ok(html.includes('left-[var(--hud-side-inset,0.75rem)]'));
+  assert.ok(html.includes('items-start'));
+  assert.ok(html.includes('px-0'));
+  assert.ok(html.includes('sm:left-1/2'));
+  assert.ok(html.includes('sm:-translate-x-1/2'));
+  assert.ok(html.includes('sm:items-center'));
+  assert.ok(html.includes('pointer-events-none'));
+  assert.ok(html.includes('pointer-events-auto'));
+  assert.ok(html.includes('max-w-[calc(100vw-11rem)] sm:max-w-none'));
   assert.ok(html.includes('AI Command'));
   assert.ok(html.includes('aria-label="AI Command"'));
   assert.ok(html.includes('min-h-[44px]'));
