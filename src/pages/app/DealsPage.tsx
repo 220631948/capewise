@@ -122,7 +122,7 @@ import { useToast } from '@/components/ui/useToast';
 import { ActionItemContext } from '@/components/ui/ActionItemContext';
 import { AddDealDialog } from '@/components/deals/AddDealDialog';
 import { formatDealErrorMessage } from '@/components/deals/dealErrorUtils';
-import { runDirectStageUpdate } from '@/components/deals/dealStageMutation';
+import { runDirectStageUpdate, runBulkStageUpdate } from '@/components/deals/dealStageMutation';
 import { enrichDealWithStructuredZoning } from '@/components/deals/dealZoningUtils';
 import { DealDossierDrawer } from '@/components/deals/dossier/DealDossierDrawer';
 import { ExportChoiceDialog } from '@/components/export/ExportChoiceDialog';
@@ -273,7 +273,9 @@ export default function DealsPage() {
     pendingDealIds,
     isSyncingPending,
     fetchDeals,
+    createDeal,
     updateDealStage,
+    updateDealStagesBatch,
     retryPendingSync,
     updateDeal,
   } = useDeals();
@@ -495,6 +497,17 @@ export default function DealsPage() {
     });
   };
 
+  const handleBulkMoveStage = async (_from: DealStage, to: DealStage, ids: string[]) => {
+    return runBulkStageUpdate({
+      dealIds: ids,
+      newStage: to,
+      busyDealIdsRef: busyStageDealIdsRef,
+      setBusyDealIds: setBusyStageDealIds,
+      updateDealStagesBatch,
+      toast,
+    });
+  };
+
   const handleLocateOnMap = (deal: DealRecord) => {
     const rawId = String(deal.parcelId || '').trim();
     const lowerId = rawId.toLowerCase();
@@ -602,27 +615,34 @@ export default function DealsPage() {
   const { execute: handleBatchAdvance, isPending: isBatchAdvancing } = useAsyncAction(
     async () => {
       if (selectedDealIds.size === 0) return;
-      let persisted = 0;
-      let staged = 0;
-      let failed = 0;
+
+      const dealsById = new Map(enrichedDeals.map((deal) => [deal.id, deal]));
+      const updates: Array<{ id: string; stage: DealStage }> = [];
+
       for (const id of selectedDealIds) {
-        const deal = enrichedDeals.find(d => d.id === id);
+        const deal = dealsById.get(id);
         if (deal && deal.stage !== 'closed' && deal.stage !== 'lost') {
           const next = nextDealStage(deal.stage as DealStage);
           if (next) {
-            try {
-              const result = await updateDealStage(id, next);
-              if (result.status === 'persisted') persisted++;
-              else if (result.status === 'staged_locally') staged++;
-              else failed++;
-            } catch {
-              failed++;
-            }
+            updates.push({ id, stage: next });
           }
         }
       }
 
+      if (updates.length === 0) {
+        toast({
+          title: 'No Eligible Deals',
+          description: 'Selected deals are already in a terminal stage.',
+        });
+        return;
+      }
+
+      const result = await updateDealStagesBatch(updates);
+      const persisted = result.persistedIds.length;
+      const staged = result.stagedIds.length;
+      const failed = result.failedIds.length;
       const moved = persisted + staged;
+
       if (moved === 0 && failed > 0) {
         toast({
           title: 'Batch Advance Failed',
@@ -647,15 +667,6 @@ export default function DealsPage() {
           description: `Advanced ${persisted} deal${persisted === 1 ? '' : 's'} to their subsequent stages.`,
           variant: 'success',
         });
-      } else {
-        toast({
-          title: 'No Eligible Deals',
-          description: 'Selected deals are already in a terminal stage.',
-        });
-      }
-
-      if (persisted > 0) {
-        await fetchDeals();
       }
     },
     {
@@ -881,7 +892,7 @@ export default function DealsPage() {
             onAdvance={(id, stage) => handleUpdateStage(id, stage, 'next')}
             onPrev={(id, stage) => handleUpdateStage(id, stage, 'prev')}
             onSelect={(deal) => setActiveDossierDeal(deal as any)}
-            onBulkMove={(_from, to, ids) => ids.forEach(id => handleSetDirectStage(id, to))}
+            onBulkMove={handleBulkMoveStage}
           />
         )}
 
@@ -1328,14 +1339,13 @@ export default function DealsPage() {
         )}
         </CollectionStateView>
       </div>
-      <AddDealDialog isOpen={showAddModal} onClose={()=>setShowAddModal(false)} onSuccess={()=>fetchDeals()} />
+      <AddDealDialog isOpen={showAddModal} onClose={() => setShowAddModal(false)} onCreateDeal={createDeal} />
       <DealDossierDrawer
         deal={activeDossierDeal}
         isOpen={Boolean(activeDossierDeal)}
         onClose={() => setActiveDossierDeal(null)}
         onUpdateDeal={async (id, updates) => {
           await updateDeal(id, updates);
-          await fetchDeals();
         }}
         onStageChange={(id, newStage) => handleSetDirectStage(id, newStage)}
         isStageUpdating={Boolean(activeDossierDeal && busyStageDealIds.has(activeDossierDeal.id))}

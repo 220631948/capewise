@@ -142,7 +142,7 @@ export const AddDealDialog: React.FC<AddDealDialogProps> = (props) => {
 };
 
 const AddDealDialogWithDeals: React.FC<AddDealDialogProps> = (props) => {
-  const { createDeal } = useDeals();
+  const { createDeal } = useDeals({ enabled: false });
   return <AddDealDialogInner {...props} createDeal={createDeal} />;
 };
 

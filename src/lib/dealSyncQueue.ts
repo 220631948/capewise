@@ -20,7 +20,8 @@
  *   - DealMutationStatus, DealMutationResult, PendingDealOperation, RetryPendingSyncResult
  *   - classifyDealWriteError
  *   - getPendingDealsStorageKey, readPendingDealQueue, writePendingDealQueue
- *   - enqueuePendingDealCreate, enqueuePendingStageUpdate, removePendingDealOperation
+ *   - enqueuePendingDealCreate, enqueuePendingStageUpdate, enqueuePendingStageUpdatesBatch
+ *   - removePendingDealOperation, removePendingDealOperationsBatch
  *   - mergeDealsWithPendingQueue, replayPendingDealQueue
  *
  * DEPENDENCIES:
@@ -89,6 +90,12 @@ export interface EnqueuePendingResult {
   ok: boolean;
   items: PendingDealOperation[];
   error?: string;
+}
+
+export interface PendingStageUpdateInput {
+  dealId: string;
+  stage: DealStage;
+  updatedAt: string;
 }
 
 export const PENDING_DEALS_STORAGE_PREFIX = 'capewise_pending_deals_';
@@ -413,6 +420,75 @@ export function enqueuePendingStageUpdate(
   return { ok: true, items: next };
 }
 
+export function enqueuePendingStageUpdatesBatch(
+  ownerUid: string,
+  tenantId: string,
+  updates: ReadonlyArray<PendingStageUpdateInput>,
+  lastError?: string,
+  storage?: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'> | null,
+): EnqueuePendingResult {
+  const current = readPendingDealQueue(ownerUid, tenantId, storage);
+  if (updates.length === 0) {
+    return { ok: true, items: current };
+  }
+
+  const queuedAt = new Date().toISOString();
+  const next = [...current];
+  const indexByDealId = new Map<string, number>();
+  for (let idx = 0; idx < next.length; idx += 1) {
+    indexByDealId.set(next[idx].dealId, idx);
+  }
+
+  for (const update of updates) {
+    const normalizedStage = normalizeDealStage(String(update.stage));
+    const existingIndex = indexByDealId.get(update.dealId);
+
+    if (existingIndex !== undefined) {
+      const existing = next[existingIndex];
+      if (existing.type === 'create') {
+        next[existingIndex] = {
+          ...existing,
+          deal: {
+            ...existing.deal,
+            stage: normalizedStage,
+            updatedAt: update.updatedAt,
+          },
+          ...(lastError ? { lastError } : {}),
+        };
+      } else {
+        next[existingIndex] = {
+          type: 'updateStage',
+          dealId: update.dealId,
+          ownerUid,
+          tenantId,
+          stage: normalizedStage,
+          updatedAt: update.updatedAt,
+          queuedAt,
+          ...(lastError ? { lastError } : {}),
+        };
+      }
+    } else {
+      indexByDealId.set(update.dealId, next.length);
+      next.push({
+        type: 'updateStage',
+        dealId: update.dealId,
+        ownerUid,
+        tenantId,
+        stage: normalizedStage,
+        updatedAt: update.updatedAt,
+        queuedAt,
+        ...(lastError ? { lastError } : {}),
+      });
+    }
+  }
+
+  const writeResult = writePendingDealQueue(ownerUid, tenantId, next, storage);
+  if (!writeResult.ok) {
+    return { ok: false, items: current, error: writeResult.error || 'Failed to write pending stage updates.' };
+  }
+  return { ok: true, items: next };
+}
+
 export function removePendingDealOperation(
   ownerUid: string,
   tenantId: string,
@@ -425,6 +501,25 @@ export function removePendingDealOperation(
     writePendingDealQueue(ownerUid, tenantId, next, storage);
   }
   return next;
+}
+
+export function removePendingDealOperationsBatch(
+  ownerUid: string,
+  tenantId: string,
+  dealIds: ReadonlySet<string> | ReadonlyArray<string>,
+  storage?: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'> | null,
+): { items: PendingDealOperation[]; removedCount: number } {
+  const current = readPendingDealQueue(ownerUid, tenantId, storage);
+  const idSet = dealIds instanceof Set ? dealIds : new Set(dealIds);
+  if (idSet.size === 0 || current.length === 0) {
+    return { items: current, removedCount: 0 };
+  }
+  const next = current.filter((item) => !idSet.has(item.dealId));
+  const removedCount = current.length - next.length;
+  if (removedCount > 0) {
+    writePendingDealQueue(ownerUid, tenantId, next, storage);
+  }
+  return { items: next, removedCount };
 }
 
 /**

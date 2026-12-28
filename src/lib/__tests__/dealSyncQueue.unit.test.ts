@@ -44,9 +44,11 @@ import {
   classifyDealWriteError,
   enqueuePendingDealCreate,
   enqueuePendingStageUpdate,
+  enqueuePendingStageUpdatesBatch,
   getPendingDealsStorageKey,
   mergeDealsWithPendingQueue,
   readPendingDealQueue,
+  removePendingDealOperationsBatch,
   replayPendingDealQueue,
 } from '../dealSyncQueue';
 
@@ -256,4 +258,78 @@ test('mergeDealsWithPendingQueue preserves unsynced drafts and prunes confirmed 
   assert.equal(mergedDeals.find((d) => d.id === 'deal-unsynced')?.stage, 'lead');
   assert.equal(mergedDeals.find((d) => d.id === 'deal-existing')?.stage, 'negotiation');
   assert.equal(mergedDeals.find((d) => d.id === 'deal-synced')?.stage, 'valuation');
+});
+
+test('enqueuePendingStageUpdatesBatch and removePendingDealOperationsBatch perform single-pass storage I/O', () => {
+  const baseStorage = createMemoryStorage();
+  let getCalls = 0;
+  let setCalls = 0;
+  let removeCalls = 0;
+  const instrumentedStorage: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'> = {
+    getItem(key: string) {
+      getCalls += 1;
+      return baseStorage.getItem(key);
+    },
+    setItem(key: string, value: string) {
+      setCalls += 1;
+      baseStorage.setItem(key, value);
+    },
+    removeItem(key: string) {
+      removeCalls += 1;
+      baseStorage.removeItem(key);
+    },
+  };
+
+  // Seed one pending create so we verify it gets updated in place
+  enqueuePendingDealCreate('user-a', 'tenant-1', makeDeal({ id: 'deal-create-1', stage: 'lead' }), 'offline', baseStorage);
+
+  getCalls = 0;
+  setCalls = 0;
+  removeCalls = 0;
+
+  const staged = enqueuePendingStageUpdatesBatch(
+    'user-a',
+    'tenant-1',
+    [
+      { dealId: 'deal-create-1', stage: 'qualified', updatedAt: '2026-12-27T10:00:00.000Z' },
+      { dealId: 'deal-2', stage: 'site_analysis', updatedAt: '2026-12-27T10:00:00.000Z' },
+      { dealId: 'deal-3', stage: 'valuation', updatedAt: '2026-12-27T10:00:00.000Z' },
+    ],
+    'unavailable',
+    instrumentedStorage,
+  );
+
+  assert.equal(staged.ok, true);
+  assert.equal(getCalls, 1, 'bulk stage enqueue should read localStorage once');
+  assert.equal(setCalls, 1, 'bulk stage enqueue should write localStorage once');
+  assert.equal(staged.items.length, 3);
+  const updatedCreate = staged.items.find((i) => i.dealId === 'deal-create-1');
+  assert.equal(updatedCreate?.type, 'create');
+  if (updatedCreate?.type === 'create') {
+    assert.equal(updatedCreate.deal.stage, 'qualified');
+  }
+
+  getCalls = 0;
+  setCalls = 0;
+  removeCalls = 0;
+
+  // Removing IDs not in queue performs 0 writes
+  const noOpRemove = removePendingDealOperationsBatch('user-a', 'tenant-1', ['unknown-id'], instrumentedStorage);
+  assert.equal(noOpRemove.removedCount, 0);
+  assert.equal(getCalls, 1);
+  assert.equal(setCalls, 0);
+  assert.equal(removeCalls, 0);
+
+  // Removing all 3 IDs in one batch performs 1 read + 1 removeItem
+  getCalls = 0;
+  const fullRemove = removePendingDealOperationsBatch(
+    'user-a',
+    'tenant-1',
+    ['deal-create-1', 'deal-2', 'deal-3'],
+    instrumentedStorage,
+  );
+  assert.equal(fullRemove.removedCount, 3);
+  assert.equal(fullRemove.items.length, 0);
+  assert.equal(getCalls, 1);
+  assert.equal(removeCalls, 1);
 });

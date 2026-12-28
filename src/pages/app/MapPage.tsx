@@ -825,7 +825,7 @@ export const MapPage = () => {
   // Task-2 perf: handleDrawReady lives just above handleModeChange (needs
   // setActiveLayers, declared below) — see there.
 
-  const { createDeal } = useDeals();
+  const { createDeal } = useDeals({ enabled: false });
   const [showPrintSheetModal, setShowPrintSheetModal] = useState(false);
   const [intersectDealDraft, setIntersectDealDraft] = useState<IntersectDealPayload | null>(null);
   const { execute: executeIntersectDeal } = useAsyncAction(
