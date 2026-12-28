@@ -439,7 +439,7 @@ export const AppLayout = () => {
           "shrink-0 border-b border-surface-200 bg-surface-50/90 backdrop-blur-md text-surface-900 items-center justify-between gap-1.5 sm:gap-2 px-2 sm:px-6 py-1.5 z-20 transition-all flex-wrap",
           showFullscreenElements
             ? "hidden"
-            : "flex min-h-14 sm:min-h-16"
+            : "flex min-h-14 sm:min-h-16 h-auto"
         )}>
           {/* Single brand mark: visible on mobile when drawer is closed, and on desktop only when CollapsibleSidebar is not mounted */}
           {!mobileMenuOpen && (
@@ -474,7 +474,7 @@ export const AppLayout = () => {
             </button>
 
             {/* Unified Omni-Search & Command Palette Bar */}
-            <div className="relative min-w-0 sm:flex-1 max-w-full sm:max-w-md z-50">
+            <div className="relative min-w-0 sm:flex-1 sm:min-w-[12rem] max-w-full sm:max-w-md z-50">
                <OmniSearchPalette
                   onSelectResult={(hit) => {
                     const lng = hit.lng || hit.center?.lng || (hit.geometry?.coordinates && hit.geometry.coordinates[0]);
