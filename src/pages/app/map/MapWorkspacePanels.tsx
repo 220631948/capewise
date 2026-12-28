@@ -314,7 +314,7 @@ export const MapWorkspacePanels = React.memo<MapWorkspacePanelsProps>(({
                 >
                   <span className="flex items-center gap-2 min-w-0">
                     <Layers className="w-4 h-4 text-state-warning shrink-0" />
-                    <span className="truncate">Price Valuation Heatmap</span>
+                    <span className="whitespace-normal break-words text-left">Price Valuation Heatmap</span>
                   </span>
                   <span
                     className={cn(

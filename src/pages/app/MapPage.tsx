@@ -5518,7 +5518,7 @@ export const MapPage = () => {
                 )}
               >
                 <MapIcon className="h-3.5 w-3.5 shrink-0 text-primary-500" aria-hidden="true" />
-                <span className="truncate text-[11px] font-semibold tracking-tight text-surface-900">
+                <span className="whitespace-normal break-words text-[11px] font-semibold tracking-tight text-surface-900">
                   CapeWise — City of Cape Town Spatial Intelligence
                 </span>
               </div>

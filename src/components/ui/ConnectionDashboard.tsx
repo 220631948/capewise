@@ -80,7 +80,7 @@ export const ConnectionDashboard: React.FC = () => {
                         <p className="text-sm font-medium text-fg-primary break-words">
                            {service.name}
                         </p>
-                        <p className="text-xs text-fg-secondary font-mono mt-0.5 truncate max-w-full sm:max-w-md" title={service.endpoint}>
+                        <p className="text-xs text-fg-secondary font-mono mt-0.5 whitespace-normal break-all max-w-full sm:max-w-md" title={service.endpoint}>
                            {service.endpoint}
                         </p>
                      </div>

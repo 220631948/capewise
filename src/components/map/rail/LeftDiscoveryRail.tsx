@@ -379,7 +379,7 @@ export const LeftDiscoveryRail: React.FC<LeftDiscoveryRailProps> = ({
         <div id="left-discovery-rail-drawer" className="flex-1 h-full flex flex-col min-w-0 bg-elevated/85 backdrop-blur-md border-r border-border-default/70 shadow-xl overflow-hidden">
           {/* Header */}
           <div className="px-3.5 py-2 border-b border-border-default/70 flex items-center justify-between bg-elevated/90 shrink-0 h-13">
-            <h2 className="text-xs font-semibold text-fg-primary font-display truncate">
+            <h2 className="text-xs font-semibold text-fg-primary font-display whitespace-normal break-words min-w-0">
               {getToolTitle()}
             </h2>
             <button

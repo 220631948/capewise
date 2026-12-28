@@ -482,10 +482,10 @@ export const AppScreensExplorer: React.FC = () => {
                         key={idx}
                         className="rounded-xl border border-surface-50/10 bg-surface-950/70 p-2.5 backdrop-blur-sm"
                       >
-                        <div className="text-[10px] font-medium text-surface-400 uppercase tracking-wider truncate">
+                        <div className="text-[10px] font-medium text-surface-400 uppercase tracking-wider whitespace-normal break-words">
                           {t.label}
                         </div>
-                        <div className="text-xs font-bold text-white truncate mt-0.5">
+                        <div className="text-xs font-bold text-white whitespace-normal break-words mt-0.5">
                           {t.value}
                         </div>
                       </div>
