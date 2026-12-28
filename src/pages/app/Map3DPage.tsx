@@ -359,7 +359,7 @@ export const Map3DPage: React.FC = () => {
       <div className="flex-1 relative">
         {!webglAvailable ? (
           <HeadingSection>
-            <div className="absolute inset-0 flex items-center justify-center bg-surface-50 dark:bg-surface-100 p-6 z-0">
+            <div className="absolute inset-0 flex items-center justify-center bg-surface-50 dark:bg-surface-100 p-6 z-canvas">
                <div className="text-center max-w-md bg-surface-50 dark:bg-surface-100 border border-surface-200 dark:border-surface-300 p-8 rounded-2xl shadow-2xl">
                   <div className="h-12 w-12 bg-state-warning/10 border border-state-warning/20 text-state-warning rounded-full flex items-center justify-center mx-auto mb-4">
                     <AlertTriangle className="h-5 w-5 animate-pulse" />
@@ -662,7 +662,7 @@ export const Map3DPage: React.FC = () => {
           </ViewportHudSlot>
         </ViewportHudShell>
 
-        <SpatialDiagnosticsOverlay className="hidden sm:block absolute bottom-[var(--hud-bottom-inset)] left-[var(--hud-side-inset)] z-20" />
+        <SpatialDiagnosticsOverlay className="hidden sm:block absolute bottom-[var(--hud-bottom-inset)] left-[var(--hud-side-inset)] z-controls" />
 
       </div>
     </div>

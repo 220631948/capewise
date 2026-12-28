@@ -400,7 +400,7 @@ export const OverviewMiniMap: React.FC<OverviewMiniMapProps> = ({
                 <div
                   role="status"
                   aria-live="polite"
-                  className="absolute inset-0 z-[1] flex items-center justify-center bg-muted/90 text-[11px] font-mono text-fg-secondary pointer-events-none"
+                  className="absolute inset-0 z-status flex items-center justify-center bg-muted/90 text-[11px] font-mono text-fg-secondary pointer-events-none"
                 >
                   Loading overview tiles…
                 </div>
