@@ -168,7 +168,6 @@ export class AgentEngine {
           const reservation = governor.reserve(tool.costEstimateCent);
           if (!reservation.allowed) {
             badges.push('budget-limited');
-            error = reservation.reason || 'Step could not reserve budget';
             break;
           }
           pendingReservationCent = reservation.reservedCent;
