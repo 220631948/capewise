@@ -42,6 +42,9 @@
  *     results: ParcelRecord[], isSearching, error
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Reordered fetchErfDetails so online live CoCT/Firestore lookups execute before
+ *     getOfflineRecordById, persisted live fetches into IndexedDB strictly as `live_cache`, and
+ *     replaced `statutory_verified` with `cached_offline` on offline cadastre results.
  *   - 2026-12-26: Added optional AbortSignal parameter and internal monotonic sequence guard
  *     to searchSuggestions (plus sequence bump in clearResults and unmount cleanup) so stale
  *     or aborted suggestion lookups never overwrite newer results or loading indicators.
@@ -82,7 +85,9 @@ import {
   searchOfflineCadastre,
   getOfflineRecordById,
   getOfflineGeometry,
-  startProgressiveHydration
+  hydrateCadastreRecords,
+  startProgressiveHydration,
+  type OfflineParcelMetadata,
 } from '@/services/offlineCadastreService';
 import { parseErfQuery, searchMunicipalAreas, generateSyntheticErfRecord } from '@/utils/capeTownMunicipalSearch';
 import type { ParcelRecord, LngLatTuple } from '@/types/domain';
@@ -101,6 +106,114 @@ function isAbortError(err: unknown): boolean {
   if (!err || typeof err !== 'object') return false;
   const name = (err as { name?: unknown }).name;
   return name === 'AbortError' || (typeof DOMException !== 'undefined' && err instanceof DOMException && err.name === 'AbortError');
+}
+
+function isBrowserOnline(): boolean {
+  if (typeof navigator === 'undefined') return true;
+  return navigator.onLine !== false;
+}
+
+async function resolveOfflineCadastreParcel(erfId: string): Promise<ParcelRecord | null> {
+  const offlineRecord: OfflineParcelMetadata | null = await getOfflineRecordById(erfId);
+  if (!offlineRecord) return null;
+
+  const offlineGeom = await getOfflineGeometry(offlineRecord.id);
+  const validCenter = toValidGeoPoint(offlineRecord.center.lng, offlineRecord.center.lat);
+  if (!validCenter) return null;
+
+  const geomType = offlineGeom?.type || 'Polygon';
+  const coordinates = (offlineGeom?.coordinates as any) || [[
+    [offlineRecord.center.lng - 0.0003, offlineRecord.center.lat - 0.0003],
+    [offlineRecord.center.lng + 0.0003, offlineRecord.center.lat - 0.0003],
+    [offlineRecord.center.lng + 0.0003, offlineRecord.center.lat + 0.0003],
+    [offlineRecord.center.lng - 0.0003, offlineRecord.center.lat + 0.0003],
+    [offlineRecord.center.lng - 0.0003, offlineRecord.center.lat - 0.0003]
+  ]];
+
+  return {
+    id: offlineRecord.id,
+    erfNumber: offlineRecord.erfNumber,
+    allotmentArea: offlineRecord.allotmentArea,
+    suburb: offlineRecord.suburb,
+    municipality: offlineRecord.municipality,
+    address: offlineRecord.address,
+    center: validCenter,
+    status: 'cached_offline' as const,
+    zoning: offlineRecord.zoningDescription || offlineRecord.zoningCode,
+    lastValuation: offlineRecord.valuationZar,
+    areaSqm: offlineRecord.extentM2,
+    geometry: { type: geomType, coordinates } as any,
+    parcelFeature: {
+      type: 'Feature',
+      id: offlineRecord.objectId || offlineRecord.id,
+      geometry: { type: geomType, coordinates },
+      properties: {
+        OBJECTID: typeof offlineRecord.objectId === 'number' ? offlineRecord.objectId : 0,
+        TAG_VALUE: offlineRecord.erfNumber,
+        Town_name: offlineRecord.suburb,
+        MUNICNAME: offlineRecord.municipality,
+        ZONING: offlineRecord.zoningDescription || offlineRecord.zoningCode,
+        ADRS_STRT_NAME: offlineRecord.address,
+        MARKET_VALUATION: offlineRecord.valuationZar
+      }
+    },
+    properties: {
+      isOfflineCadastre: true,
+      shardKey: offlineRecord.shardKey,
+      recordOrigin: offlineRecord.recordOrigin,
+    },
+    provenance: 'offline_cadastre',
+    _isInstantCadastre: true,
+    isOffline: true
+  } as any;
+}
+
+async function cacheLiveParcelToOfflineCadastre(record: ParcelRecord): Promise<void> {
+  if (!record || !record.center) return;
+  if (record.status === 'demo' || record.status === 'synthetic' || record.status === 'cached_offline') return;
+  if ((record as any).isOffline || (record as any)._isInstantCadastre) return;
+
+  const validCenter = toValidGeoPoint(record.center.lng, record.center.lat);
+  if (!validCenter) return;
+
+  const geom = record.geometry as { type?: string; coordinates?: number[][][] | number[][][][] } | null | undefined;
+  const coordinates =
+    geom && (geom.type === 'Polygon' || geom.type === 'MultiPolygon') && Array.isArray(geom.coordinates)
+      ? geom.coordinates
+      : undefined;
+
+  const suburb = record.suburb || record.allotmentArea || 'Cape Town';
+  const zoningCode = typeof record.zoning === 'string' && record.zoning.trim() ? record.zoning.trim() : 'Unknown';
+  const rawVal = record.lastValuation ?? record.valuationZar ?? record.marketValuation;
+  const valuationZar = typeof rawVal === 'number' && Number.isFinite(rawVal) ? rawVal : undefined;
+  const rawArea = record.areaSqm ?? record.extentM2 ?? record.extentSqm;
+  const extentM2 = typeof rawArea === 'number' && Number.isFinite(rawArea) ? rawArea : undefined;
+
+  try {
+    await hydrateCadastreRecords(
+      [
+        {
+          id: record.id,
+          objectId: typeof record.objectId === 'number' ? record.objectId : undefined,
+          erfNumber: record.erfNumber || record.id,
+          suburb,
+          allotmentArea: record.allotmentArea || suburb,
+          municipality: record.municipality || 'City of Cape Town',
+          address: record.address || `${suburb}, Cape Town`,
+          zoningCode,
+          zoningDescription: record.zoning,
+          valuationZar,
+          extentM2,
+          center: { lng: validCenter.lng, lat: validCenter.lat },
+          coordinates,
+          recordOrigin: 'live_cache',
+        },
+      ],
+      { recordOrigin: 'live_cache' }
+    );
+  } catch (cacheErr) {
+    console.warn('[useErfSearch] Failed to persist live parcel to offline cadastre cache:', cacheErr);
+  }
 }
 
 export function useErfSearch() {
@@ -124,71 +237,37 @@ export function useErfSearch() {
 
   /**
    * Fetches the absolute latest full data for a single ERF by its ID with local database caching.
+   * When online, live CoCT and Firestore endpoints execute before consulting the offline cadastre store,
+   * and live-fetched parcels are persisted into IndexedDB strictly as `live_cache`.
    */
   const fetchErfDetails = async (erfId: string): Promise<ParcelRecord | null> => {
     setIsSearching(true);
     setError(null);
     try {
-      // 1. Try local IndexedDB property cache
-      const cachedProperty = await appCacheService.get<ParcelRecord>('properties', erfId);
-      if (cachedProperty) {
-        return cachedProperty;
-      }
+      const online = isBrowserOnline();
 
-      // 1.5 Try offline cadastre store
-      const offlineRecord = await getOfflineRecordById(erfId);
-      if (offlineRecord) {
-        const offlineGeom = await getOfflineGeometry(offlineRecord.id);
-        const validCenter = toValidGeoPoint(offlineRecord.center.lng, offlineRecord.center.lat);
-        if (validCenter) {
-          const geomType = offlineGeom?.type || 'Polygon';
-          const coordinates = (offlineGeom?.coordinates as any) || [[
-            [offlineRecord.center.lng - 0.0003, offlineRecord.center.lat - 0.0003],
-            [offlineRecord.center.lng + 0.0003, offlineRecord.center.lat - 0.0003],
-            [offlineRecord.center.lng + 0.0003, offlineRecord.center.lat + 0.0003],
-            [offlineRecord.center.lng - 0.0003, offlineRecord.center.lat + 0.0003],
-            [offlineRecord.center.lng - 0.0003, offlineRecord.center.lat - 0.0003]
-          ]];
-          const resolved: ParcelRecord = {
-            id: offlineRecord.id,
-            erfNumber: offlineRecord.erfNumber,
-            allotmentArea: offlineRecord.allotmentArea,
-            suburb: offlineRecord.suburb,
-            municipality: offlineRecord.municipality,
-            address: offlineRecord.address,
-            center: validCenter,
-            status: 'statutory_verified' as const,
-            zoning: offlineRecord.zoningDescription || offlineRecord.zoningCode,
-            lastValuation: offlineRecord.valuationZar,
-            areaSqm: offlineRecord.extentM2,
-            geometry: { type: geomType, coordinates } as any,
-            parcelFeature: {
-              type: 'Feature',
-              id: offlineRecord.objectId || offlineRecord.id,
-              geometry: { type: geomType, coordinates },
-              properties: {
-                OBJECTID: typeof offlineRecord.objectId === 'number' ? offlineRecord.objectId : 0,
-                TAG_VALUE: offlineRecord.erfNumber,
-                Town_name: offlineRecord.suburb,
-                MUNICNAME: offlineRecord.municipality,
-                ZONING: offlineRecord.zoningDescription || offlineRecord.zoningCode,
-                ADRS_STRT_NAME: offlineRecord.address,
-                MARKET_VALUATION: offlineRecord.valuationZar
-              }
-            },
-            properties: {
-              isOfflineCadastre: true,
-              shardKey: offlineRecord.shardKey
-            },
-            _isInstantCadastre: true,
-            isOffline: true
-          } as any;
-          await appCacheService.set('properties', erfId, resolved);
-          return resolved;
+      // 1. When offline, consult local caches first without waiting on network calls
+      if (!online) {
+        const cachedProperty = await appCacheService.get<ParcelRecord>('properties', erfId);
+        if (cachedProperty) {
+          return cachedProperty;
+        }
+        const offlineResolved = await resolveOfflineCadastreParcel(erfId);
+        if (offlineResolved) {
+          await appCacheService.set('properties', erfId, offlineResolved);
+          return offlineResolved;
+        }
+      } else {
+        // Online: return non-offline cached live property if present
+        const cachedProperty = await appCacheService.get<ParcelRecord>('properties', erfId);
+        if (cachedProperty && !(cachedProperty as any).isOffline && cachedProperty.status !== 'cached_offline') {
+          return cachedProperty;
         }
       }
 
       let result: ParcelRecord | null = null;
+      let isLiveFetch = false;
+
       if (erfId.startsWith('erf-direct-')) {
         const cachedInSearchResults = results.find(r => r.id === erfId);
         if (cachedInSearchResults) return cachedInSearchResults;
@@ -203,6 +282,7 @@ export function useErfSearch() {
       if (erfId.startsWith('cct-')) {
         const objectId = erfId.replace('cct-', '');
         result = await getLiveErfRecordById(objectId);
+        if (result) isLiveFetch = true;
       } else if (erfId.startsWith('wcgp-') || erfId.startsWith('cadastre-')) {
         const p = CADASTRE_PARCELS_STORE.find(x => x.id === erfId);
         if (p) {
@@ -262,6 +342,7 @@ export function useErfSearch() {
           const snap = await getDoc(erfRef);
           if (snap && snap.exists()) {
             result = { id: snap.id, ...snap.data() } as ParcelRecord;
+            isLiveFetch = true;
           }
         } catch (firestoreErr) {
           console.warn("[useErfSearch] Firestore getDoc unavailable, checking local results:", firestoreErr);
@@ -270,11 +351,24 @@ export function useErfSearch() {
         }
       }
 
-      // 2. Write back to local IndexedDB property cache if found
+      // 2. Write live-fetched parcels back to local caches (IndexedDB offline cadastre as live_cache)
       if (result) {
         await appCacheService.set('properties', erfId, result);
+        if (isLiveFetch) {
+          await cacheLiveParcelToOfflineCadastre(result);
+        }
+        return result;
       }
-      return result;
+
+      // 3. Online fallback: consult offline cadastre store only if live lookups returned nothing
+      if (online) {
+        const offlineResolved = await resolveOfflineCadastreParcel(erfId);
+        if (offlineResolved) {
+          return offlineResolved;
+        }
+      }
+
+      return null;
     } catch (err: any) {
       console.error("Fetch details failed:", err);
       setError(err.message || "Failed to load ERF details.");
@@ -396,7 +490,7 @@ export function useErfSearch() {
               municipality: m.municipality,
               address: m.address,
               center: valid,
-              status: 'statutory_verified' as const,
+              status: 'cached_offline' as const,
               zoning: m.zoningDescription || m.zoningCode,
               sg26Code,
               lastValuation: m.valuationZar,
@@ -405,8 +499,10 @@ export function useErfSearch() {
                 isOfflineCadastre: true,
                 shardKey: m.shardKey,
                 zoningCode: m.zoningCode,
-                SG26_CODE: sg26Code
+                SG26_CODE: sg26Code,
+                recordOrigin: m.recordOrigin,
               },
+              provenance: 'offline_cadastre',
               _isInstantCadastre: true,
               isOffline: true
             } as any;

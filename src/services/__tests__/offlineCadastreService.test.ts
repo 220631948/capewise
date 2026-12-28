@@ -44,13 +44,16 @@ import { describe, it, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   clearOfflineCadastre,
+  CORE_CAPE_TOWN_SEED_FIXTURES,
   forceInMemoryFallback,
   getLastSearchMetrics,
   getOfflineCadastreStats,
   getOfflineRecordById,
   hydrateCadastreRecords,
+  initializeOfflineCadastre,
   normalizeStreetName,
   searchOfflineCadastre,
+  startProgressiveHydration,
   tokenizeAddress,
   type CadastreSeedInput,
   type OfflineParcelMetadata,
@@ -557,5 +560,47 @@ describe('offlineCadastreService inverted index & top-K regression suite', () =>
         g.indexedDB = origIndexedDB;
       }
     }
+  });
+
+  it('starts empty in production by default without hydrating CORE_CAPE_TOWN_SEED_FIXTURES', async () => {
+    await clearOfflineCadastre();
+    forceInMemoryFallback(true);
+
+    await initializeOfflineCadastre();
+    startProgressiveHydration();
+
+    const stats = await getOfflineCadastreStats();
+    assert.equal(stats.recordCount, 0, 'Production initialization must not hydrate synthetic seed fixtures');
+    assert.equal((await searchOfflineCadastre('1029')).length, 0, 'Empty store search must not auto-seed fixtures');
+    assert.equal(await getOfflineRecordById('wcgp-1029'), null, 'Synthetic seed wcgp-1029 must not be present');
+  });
+
+  it('tags test-injected seeds as synthetic_seed and live cached records as live_cache', async () => {
+    await clearOfflineCadastre();
+    forceInMemoryFallback(true);
+
+    await initializeOfflineCadastre({ allowSyntheticSeeds: true });
+    const seeded = await getOfflineRecordById(CORE_CAPE_TOWN_SEED_FIXTURES[0].id);
+    assert.ok(seeded, 'Explicit allowSyntheticSeeds opt-in should hydrate CORE_CAPE_TOWN_SEED_FIXTURES');
+    assert.equal(seeded.recordOrigin, 'synthetic_seed');
+
+    await hydrateCadastreRecords(
+      [
+        {
+          id: 'cct-777001',
+          objectId: 777001,
+          erfNumber: '77701',
+          suburb: 'Sea Point',
+          address: '14 Beach Road, Sea Point',
+          zoningCode: 'GR4',
+          center: { lng: 18.3875, lat: -33.9175 },
+        },
+      ],
+      { recordOrigin: 'live_cache' }
+    );
+
+    const liveCached = await getOfflineRecordById('cct-777001');
+    assert.ok(liveCached);
+    assert.equal(liveCached.recordOrigin, 'live_cache');
   });
 });

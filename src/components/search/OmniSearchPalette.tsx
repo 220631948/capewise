@@ -47,6 +47,9 @@
  *     navigation to /app/map, onSelectResult callback, marker placement via map:center-on-feature
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Updated extractConfidenceTier and ConfidenceBadge provenance so offline
+ *     cadastre hits render as DataConfidenceTier.ESTIMATED with source 'Cached Cadastre'
+ *     instead of DataConfidenceTier.VERIFIED / 'CoCT Cadastre'.
  *   - 2026-12-26: Extracted Algolia/proxy/Tier2, Google Places, and supplemental ERF
  *     provider orchestration into useOmniSearchController with shared AbortController,
  *     monotonic generation guards, and composite LRU/in-flight keying.
@@ -155,6 +158,36 @@ import { OmniSearchErrorBoundary } from './OmniSearchErrorBoundary';
 export { OmniSearchErrorBoundary };
 
 export type FilterMode = 'all' | 'pages' | 'address' | 'places' | 'ai' | 'layers';
+
+export function isOfflineCadastreHit(hit: any): boolean {
+  return Boolean(
+    hit?._isInstantCadastre ||
+    hit?.isOffline ||
+    hit?.provenance === 'offline_cadastre' ||
+    hit?.properties?.isOfflineCadastre ||
+    hit?.properties?.provenance === 'offline_cadastre' ||
+    hit?.status === 'cached_offline'
+  );
+}
+
+export function extractConfidenceTier(hit: any): DataConfidenceTier {
+  const isOffline = isOfflineCadastreHit(hit);
+  const isEstimated = Boolean(
+    isOffline ||
+    hit?._isGooglePlace ||
+    hit?.id?.startsWith?.('area-code-') ||
+    hit?.status === 'demo' ||
+    hit?.status === 'synthetic'
+  );
+  const isVerified = !isEstimated && Boolean(hit?.sg26Code);
+  return isVerified ? DataConfidenceTier.VERIFIED : DataConfidenceTier.ESTIMATED;
+}
+
+export function extractConfidenceSource(hit: any): string {
+  if (hit?._isGooglePlace) return 'Google Places';
+  if (isOfflineCadastreHit(hit)) return 'Cached Cadastre';
+  return 'CoCT Cadastre';
+}
 
 const getSpeechRecognitionCtor = (): (new () => any) | null =>
   typeof window !== 'undefined'
@@ -441,6 +474,8 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
           lng: guarded.lng,
           lat: guarded.lat,
           properties: h,
+          provenance: h.provenance,
+          status: 'cached_offline',
           _isInstantCadastre: true,
           isOffline: true,
         };
@@ -852,21 +887,6 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
     const num = typeof rawArea === 'number' ? rawArea : parseFloat(String(rawArea));
     if (isNaN(num) || num <= 0) return null;
     return `${Math.round(num).toLocaleString()} m²`;
-  };
-
-  // Helper for determining data confidence tier
-  const extractConfidenceTier = (hit: any): DataConfidenceTier => {
-    const isEstimated = Boolean(hit._isGooglePlace || hit.id?.startsWith?.('area-code-'));
-    const isVerified =
-      !isEstimated &&
-      Boolean(
-        hit._isInstantCadastre ||
-        hit.isOffline ||
-        hit.provenance === 'offline_cadastre' ||
-        hit.properties?.isOfflineCadastre ||
-        hit.sg26Code
-      );
-    return isVerified ? DataConfidenceTier.VERIFIED : DataConfidenceTier.ESTIMATED;
   };
 
   const totalSearching = isSearching || isGoogleSearching;
@@ -1538,9 +1558,9 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
                                   SG: {sg26}
                                 </span>
                               )}
-                              {(hit._isInstantCadastre || hit.isOffline || hit.provenance === 'offline_cadastre' || hit.properties?.isOfflineCadastre) && (
+                              {isOfflineCadastreHit(hit) && (
                                 <span className="text-[9px] font-mono px-1.5 py-0.5 rounded bg-state-warning/10 text-state-warning border border-state-warning/20 font-semibold flex items-center gap-0.5 shrink-0">
-                                  ⚡ Instant
+                                  ⚡ Cached
                                 </span>
                               )}
                               {hit._isGooglePlace && (
@@ -1559,7 +1579,7 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
                               <ConfidenceBadge
                                 tier={confidenceTier}
                                 size="sm"
-                                source={hit._isGooglePlace ? 'Google Places' : 'CoCT Cadastre'}
+                                source={extractConfidenceSource(hit)}
                                 className="shrink-0"
                               />
                               {suburbName && (

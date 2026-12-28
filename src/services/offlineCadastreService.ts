@@ -52,6 +52,9 @@
  *   - Precomputed normalized address/suburb strings and lowercase fields at hydration and IndexedDB
  *     warm load; added in-memory secondary indexes (exact erf, erf prefix, token, token prefix,
  *     address word, suburb) and bounded top-K heap selection to eliminate linear scans and per-query regex passes.
+ *   - 2026-12-28: Gated CORE_CAPE_TOWN_SEED_FIXTURES hydration behind explicit opt-in (`allowSyntheticSeeds`)
+ *     so production starts with an empty offline store unless real records were cached earlier; added
+ *     `recordOrigin` (`synthetic_seed` | `live_cache`) provenance tagging to OfflineParcelMetadata.
  *
  * AI AGENT NOTES:
  *   - Never flip coordinates: EPSG:4326 format is strictly [longitude, latitude].
@@ -59,6 +62,8 @@
  *   - In-memory fallback must mirror IndexedDB behavior identically.
  * ============================================================
  */
+
+export type OfflineRecordOrigin = 'synthetic_seed' | 'live_cache';
 
 export interface OfflineParcelMetadata {
   id: string;
@@ -82,6 +87,7 @@ export interface OfflineParcelMetadata {
   addressLower?: string;
   suburbLower?: string;
   provenance: 'offline_cadastre';
+  recordOrigin?: OfflineRecordOrigin;
   isOffline: true;
 }
 
@@ -126,6 +132,20 @@ export interface CadastreSeedInput {
   extentM2?: number;
   center: { lng: number; lat: number };
   coordinates?: number[][][] | number[][][][];
+  recordOrigin?: OfflineRecordOrigin;
+}
+
+export interface HydrateCadastreOptions {
+  recordOrigin?: OfflineRecordOrigin;
+}
+
+export interface OfflineCadastreInitOptions {
+  /**
+   * Explicitly opt in to hydrating synthetic CORE_CAPE_TOWN_SEED_FIXTURES.
+   * Defaults to false so production starts with an empty offline store unless
+   * real live_cache records were previously persisted.
+   */
+  allowSyntheticSeeds?: boolean;
 }
 
 // Bounding box limits for Cape Town metropolitan municipality
@@ -614,7 +634,10 @@ export function validateCoordinatesArray(coords: unknown): { valid: boolean; err
 /**
  * Converts a seed record to an indexed metadata record.
  */
-function toOfflineMetadata(input: CadastreSeedInput): { metadata: OfflineParcelMetadata; geometry?: OfflineParcelGeometry } {
+function toOfflineMetadata(
+  input: CadastreSeedInput,
+  defaultOrigin: OfflineRecordOrigin = 'synthetic_seed'
+): { metadata: OfflineParcelMetadata; geometry?: OfflineParcelGeometry } {
   const coordCheck = validateCapeTownLngLat(input.center.lng, input.center.lat);
   if (!coordCheck.valid) {
     throw new Error(`[OfflineCadastre] Cannot index parcel ${input.id}: ${coordCheck.error}`);
@@ -665,6 +688,7 @@ function toOfflineMetadata(input: CadastreSeedInput): { metadata: OfflineParcelM
     addressLower,
     suburbLower,
     provenance: 'offline_cadastre',
+    recordOrigin: input.recordOrigin ?? defaultOrigin,
     isOffline: true,
   };
 
@@ -689,12 +713,16 @@ function toOfflineMetadata(input: CadastreSeedInput): { metadata: OfflineParcelM
 /**
  * Hydrates an array of parcel seed records into IndexedDB and/or in-memory fallback.
  */
-export async function hydrateCadastreRecords(seeds: CadastreSeedInput[]): Promise<number> {
+export async function hydrateCadastreRecords(
+  seeds: CadastreSeedInput[],
+  options: HydrateCadastreOptions = {}
+): Promise<number> {
+  const defaultOrigin: OfflineRecordOrigin = options.recordOrigin ?? 'synthetic_seed';
   const validItems: { metadata: OfflineParcelMetadata; geometry?: OfflineParcelGeometry }[] = [];
 
   for (const seed of seeds) {
     try {
-      const item = toOfflineMetadata(seed);
+      const item = toOfflineMetadata(seed, defaultOrigin);
       validItems.push(item);
     } catch (err) {
       console.warn('[OfflineCadastre] Invariant rejection on seed item:', err);
@@ -832,7 +860,7 @@ export async function searchOfflineCadastre(
     }
   }
 
-  // If still empty, auto-seed defaults
+  // If still empty, mark initialized without seeding synthetic fixtures in production
   if (inMemoryEntries.size === 0) {
     await initializeOfflineCadastre();
   }
@@ -1533,13 +1561,24 @@ export const CORE_CAPE_TOWN_SEED_FIXTURES: CadastreSeedInput[] = [
 ];
 
 /**
- * Initializes the offline cadastre layer and hydrates core Cape Town seeds.
+ * Initializes the offline cadastre layer.
+ * By default, production starts with an empty offline store unless real records were cached earlier.
+ * Synthetic CORE_CAPE_TOWN_SEED_FIXTURES are only hydrated when `allowSyntheticSeeds: true` is explicitly passed.
  */
-export async function initializeOfflineCadastre(): Promise<void> {
+export async function initializeOfflineCadastre(
+  options: OfflineCadastreInitOptions = {}
+): Promise<void> {
+  const allowSyntheticSeeds = options.allowSyntheticSeeds === true;
+
+  if (!allowSyntheticSeeds) {
+    isInitialized = true;
+    return;
+  }
+
   if (initPromise) return initPromise;
   initPromise = (async () => {
     try {
-      await hydrateCadastreRecords(CORE_CAPE_TOWN_SEED_FIXTURES);
+      await hydrateCadastreRecords(CORE_CAPE_TOWN_SEED_FIXTURES, { recordOrigin: 'synthetic_seed' });
       isInitialized = true;
     } catch (err) {
       console.warn('[OfflineCadastre] Seed hydration encountered warning:', err);
@@ -1551,9 +1590,15 @@ export async function initializeOfflineCadastre(): Promise<void> {
 /**
  * Initiates progressive background hydration via dedicated Web Worker on requestIdleCallback
  * with zero main-thread contention, falling back seamlessly to idle main-thread hydration.
+ * Synthetic CORE_CAPE_TOWN_SEED_FIXTURES are gated behind `allowSyntheticSeeds: true` so
+ * production runtime never hydrates hardcoded demo fixtures.
  */
-export function startProgressiveHydration(): void {
+export function startProgressiveHydration(options: OfflineCadastreInitOptions = {}): void {
   if (typeof window === 'undefined') return;
+  if (options.allowSyntheticSeeds !== true) {
+    isInitialized = true;
+    return;
+  }
   if (isInitialized || isHydrating) return;
 
   const scheduleIdle = (callback: () => void) => {
@@ -1584,7 +1629,7 @@ export function startProgressiveHydration(): void {
 
           if (data.type === 'HYDRATION_COMPLETE') {
             const validatedRecords = (data.records || []) as CadastreSeedInput[];
-            hydrateCadastreRecords(validatedRecords).then(() => {
+            hydrateCadastreRecords(validatedRecords, { recordOrigin: 'synthetic_seed' }).then(() => {
               isInitialized = true;
               isHydrating = false;
             }).catch(err => {
@@ -1594,14 +1639,14 @@ export function startProgressiveHydration(): void {
           } else if (data.type === 'ERROR') {
             console.warn('[OfflineCadastre] Worker reported error, falling back to main-thread:', data.error);
             isHydrating = false;
-            initializeOfflineCadastre();
+            initializeOfflineCadastre({ allowSyntheticSeeds: true });
           }
         };
 
         hydrationWorker.onerror = (err) => {
           console.warn('[OfflineCadastre] Worker execution error, falling back to main-thread:', err);
           isHydrating = false;
-          initializeOfflineCadastre();
+          initializeOfflineCadastre({ allowSyntheticSeeds: true });
         };
 
         hydrationWorker.postMessage({
@@ -1619,7 +1664,7 @@ export function startProgressiveHydration(): void {
     }
 
     // Main thread fallback
-    initializeOfflineCadastre().then(() => {
+    initializeOfflineCadastre({ allowSyntheticSeeds: true }).then(() => {
       isHydrating = false;
     }).catch(e => {
       console.warn('[OfflineCadastre] Background hydration error:', e);

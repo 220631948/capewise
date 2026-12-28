@@ -150,8 +150,12 @@ async function runAllOfflineCadastreTests() {
   console.log('\n[3] Hydration & Suburb Sharding');
 
   await initializeOfflineCadastre();
+  const prodDefaultStats = await getOfflineCadastreStats();
+  assert(prodDefaultStats.recordCount === 0, 'Production default initializeOfflineCadastre leaves store empty');
+
+  await initializeOfflineCadastre({ allowSyntheticSeeds: true });
   const stats = await getOfflineCadastreStats();
-  assert(stats.recordCount >= 6, `Seed records hydrated (count: ${stats.recordCount})`);
+  assert(stats.recordCount >= 6, `Seed records hydrated with allowSyntheticSeeds (count: ${stats.recordCount})`);
   assert(stats.geometryCount >= 6, `Seed geometries indexed (count: ${stats.geometryCount})`);
   assert(stats.shardCount >= 4, `Suburb shards created (count: ${stats.shardCount})`);
 
@@ -324,17 +328,23 @@ async function runAllOfflineCadastreTests() {
   assert(corruptLookup === null, 'Corrupt polygon record not present in cache');
 
 
-  // --- Group 12: Cache Reset & Dynamic Re-Seeding ---
-  console.log('\n[12] Cache Reset & Dynamic Re-Seeding');
+  // --- Group 12: Cache Reset & Explicit Opt-In Re-Seeding ---
+  console.log('\n[12] Cache Reset & Explicit Opt-In Re-Seeding');
 
   await clearOfflineCadastre();
   const clearedStats = await getOfflineCadastreStats();
   assert(clearedStats.recordCount === 0, 'Cache completely cleared');
 
-  // Search on empty cache should cleanly trigger auto-reseeding
+  // Default search on empty cache must stay empty (no synthetic auto-reseeding in production)
+  const emptyHits = await searchOfflineCadastre('1029');
+  assert(emptyHits.length === 0, 'Default search on empty cache does not auto-seed synthetic fixtures');
+
+  // Explicit opt-in re-seeding populates fixtures tagged as synthetic_seed
+  await initializeOfflineCadastre({ allowSyntheticSeeds: true });
   const reseededHits = await searchOfflineCadastre('1029');
-  assert(reseededHits.length > 0, 'Auto-reseeding triggered on search after clearOfflineCadastre');
-  assert(reseededHits[0].erfNumber === '1029', 'Correct record retrieved after re-seed');
+  assert(reseededHits.length > 0, 'Explicit allowSyntheticSeeds re-seeding succeeded after clearOfflineCadastre');
+  assert(reseededHits[0].erfNumber === '1029', 'Correct record retrieved after explicit re-seed');
+  assert(reseededHits[0].recordOrigin === 'synthetic_seed', 'Re-seeded fixture tagged with recordOrigin synthetic_seed');
 
 
   // --- Group 13: Background Web Worker Spatial Validation Contract ---
