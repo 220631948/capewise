@@ -46,6 +46,9 @@
  *     AuthContext value; Zustand appStore auth sync; localStorage caches
  *
  * CHANGE NOTES:
+ *   - 2026-12-27: Fixed signInWithGoogle to accept options?: AuthSignInOptions
+ *     and respect deferPersonalWorkspaceProvisioning; added non-blocking
+ *     sendEmailVerification dispatch for unverified accounts in signUpWithEmail.
  *   - 2026-12-21: Removed the 30-second periodic token polling setInterval;
  *     claim refreshes are now driven by Firestore `user_profiles/{uid}`
  *     snapshots in ProfileProvider alongside onIdTokenChanged, RequireRole,
@@ -752,9 +755,11 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
 
     return controller.start();
   }, [user, isAuthReady]);
-  const shouldAutoProvision = true;
-  const signInWithGoogle = useCallback(async () => {
-    setIsProvisioningWorkspace(true);
+  const signInWithGoogle = useCallback(async (options?: AuthSignInOptions) => {
+    const shouldAutoProvision = !options?.deferPersonalWorkspaceProvisioning;
+    if (shouldAutoProvision) {
+      beginWorkspaceProvisioning();
+    }
     try {
       await initializeAuthListener();
       const { auth, signInWithGoogle: firebaseSignInWithGoogle, getCachedGoogleAccessToken } = await loadFirebaseModule();
@@ -765,18 +770,20 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
       }
       return auth.currentUser || resultUser;
     } finally {
-      endWorkspaceProvisioning();
+      if (shouldAutoProvision) {
+        endWorkspaceProvisioning();
+      }
     }
-  }, [initializeAuthListener, provisionPersonalWorkspace, endWorkspaceProvisioning, shouldAutoProvision]);
+  }, [initializeAuthListener, provisionPersonalWorkspace, beginWorkspaceProvisioning, endWorkspaceProvisioning]);
 
   const signUpWithEmail = useCallback(async (email: string, pass: string, options?: AuthSignInOptions) => {
     const shouldAutoProvision = !options?.deferPersonalWorkspaceProvisioning;
     if (shouldAutoProvision) {
-      setIsProvisioningWorkspace(true);
+      beginWorkspaceProvisioning();
     }
     try {
       await initializeAuthListener();
-      const [{ auth, ensureUserDocuments }, { createUserWithEmailAndPassword }] = await Promise.all([
+      const [{ auth, ensureUserDocuments }, { createUserWithEmailAndPassword, sendEmailVerification }] = await Promise.all([
         loadFirebaseModule(),
         loadFirebaseAuth(),
       ]);
@@ -788,14 +795,23 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
         } catch (err) {
           console.error('[AuthContext] User document sync failed on sign-up:', err);
         }
+        if (!result.user.emailVerified) {
+          try {
+            await sendEmailVerification(result.user);
+          } catch (err) {
+            console.warn('[AuthContext] Verification email dispatch failed on sign-up:', err);
+          }
+        }
         if (shouldAutoProvision) {
           await provisionPersonalWorkspace(result.user);
         }
       }
     } finally {
-      endWorkspaceProvisioning();
+      if (shouldAutoProvision) {
+        endWorkspaceProvisioning();
+      }
     }
-  }, [initializeAuthListener, provisionPersonalWorkspace, endWorkspaceProvisioning]);
+  }, [initializeAuthListener, provisionPersonalWorkspace, beginWorkspaceProvisioning, endWorkspaceProvisioning]);
   
   const signInWithEmail = useCallback(async (email: string, pass: string) => {
     await initializeAuthListener();

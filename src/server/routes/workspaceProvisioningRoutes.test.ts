@@ -36,6 +36,9 @@
  *   Output: TAP test assertions on HTTP status, JSON body, Firestore docs, and claims
  *
  * CHANGE NOTES:
+ *   - 2026-12-27: Added unit and authz tests for createRegisterTenantHandler
+ *     (POST /api/register-tenant) covering personal_{uid} and tenant_personal_{uid}
+ *     archival, member/billing guards, org-tenant preservation, and super_admin retention.
  *   - 2026-12-21: Unified test coverage for both personal workspace provisioning handlers.
  *   - 2026-12-24: Added regression tests verifying organization standard_user and
  *     missing-role members retain standard_user and never self-promote to tenant_admin.
@@ -52,6 +55,7 @@ import type { AuthedRequest } from '../authGuard.ts';
 import {
   createProvisionPersonalWorkspaceHandler,
   createAutoProvisionWorkspaceHandler,
+  createRegisterTenantHandler,
 } from './workspaceProvisioningRoutes.ts';
 
 function createMockFirestore() {
@@ -120,6 +124,8 @@ function createInMemoryFirestore(initial: Record<string, Record<string, Record<s
     tenants: { ...(initial.tenants || {}) },
     users: { ...(initial.users || {}) },
     user_profiles: { ...(initial.user_profiles || {}) },
+    subscriptions: { ...(initial.subscriptions || {}) },
+    commercial_transactions: { ...(initial.commercial_transactions || {}) },
   };
   let tenantSetCount = 0;
 
@@ -129,6 +135,26 @@ function createInMemoryFirestore(initial: Record<string, Record<string, Record<s
     collection(name: string) {
       if (!store[name]) store[name] = {};
       return {
+        where(field: string, op: string, value: unknown) {
+          const runQuery = async (maxResults?: number) => {
+            const entries = Object.entries(store[name] || {}).filter(([, doc]) =>
+              op === '==' ? doc[field] === value : false,
+            );
+            const sliced = typeof maxResults === 'number' ? entries.slice(0, maxResults) : entries;
+            const docs = sliced.map(([id, doc]) => ({
+              id,
+              exists: true,
+              data: () => ({ ...doc }),
+            }));
+            return { docs, empty: docs.length === 0 };
+          };
+          return {
+            limit(n: number) {
+              return { get: () => runQuery(n) };
+            },
+            get: () => runQuery(),
+          };
+        },
         doc(id: string) {
           return {
             async get() {
@@ -829,4 +855,285 @@ test('auto-provision fails closed with 500 when Firebase Admin or DB is unavaila
 
   assert.equal(mockRes.getStatus(), 500);
   assert.match(mockRes.getBody().error, /not initialized/i);
+});
+
+// ============================================================
+// POST /api/register-tenant (createRegisterTenantHandler)
+// ============================================================
+
+test('register-tenant archives an empty personal_{uid} tenant before binding user to new organization', async () => {
+  const db = createInMemoryFirestore({
+    tenants: {
+      personal_u1: {
+        id: 'personal_u1',
+        tenantId: 'personal_u1',
+        name: "Alice's Workspace",
+        ownerId: 'u1',
+        workspaceType: 'personal',
+        maxUsers: 1,
+        currentUsers: 1,
+        status: 'active',
+      },
+    },
+    users: {
+      u1: { uid: 'u1', email: 'alice@capewise.test', role: 'tenant_admin', tenantId: 'personal_u1', workspaceType: 'personal' },
+    },
+  });
+  const { adminApp, adminAuth, claimsByUid } = createMockAdminApp({
+    u1: { role: 'tenant_admin', tenantId: 'personal_u1' },
+  });
+
+  const handler = createRegisterTenantHandler({
+    getDb: () => db,
+    getAdminApp: () => adminApp,
+    getAdminAuth: () => adminAuth as any,
+  });
+
+  const req: unknown = {
+    body: { tenantName: 'Table Mountain Properties' },
+    auth: {
+      decodedToken: { uid: 'u1', email: 'alice@capewise.test', role: 'tenant_admin', tenantId: 'personal_u1' },
+    },
+  };
+  const mockRes = createMockRes();
+  await handler(req as unknown as AuthedRequest, mockRes.res, () => {});
+
+  assert.equal(mockRes.getStatus(), 200);
+  const body = mockRes.getBody();
+  assert.ok(body.tenantId.startsWith('tenant_'));
+  assert.equal(body.archivedPersonalTenantId, 'personal_u1');
+  assert.ok(body.customToken);
+
+  // Old personal tenant is archived
+  assert.equal(db.store.tenants.personal_u1.status, 'archived');
+  assert.equal(db.store.tenants.personal_u1.currentUsers, 0);
+  assert.equal(db.store.tenants.personal_u1.supersededByTenantId, body.tenantId);
+
+  // New org tenant is active and user claims/docs point to it
+  assert.equal(db.store.tenants[body.tenantId].workspaceType, 'organization');
+  assert.equal(db.store.tenants[body.tenantId].name, 'Table Mountain Properties');
+  assert.equal(db.store.users.u1.tenantId, body.tenantId);
+  assert.equal(db.store.users.u1.workspaceType, 'organization');
+  assert.equal(db.store.user_profiles.u1.tenantId, body.tenantId);
+  assert.deepEqual(claimsByUid.get('u1'), { role: 'tenant_admin', tenantId: body.tenantId });
+});
+
+test('register-tenant archives an empty tenant_personal_{uid} tenant found in Firestore users/{uid}', async () => {
+  const db = createInMemoryFirestore({
+    tenants: {
+      tenant_personal_u2: {
+        id: 'tenant_personal_u2',
+        tenantId: 'tenant_personal_u2',
+        name: "Bongani's Workspace",
+        ownerUid: 'u2',
+        ownerId: 'u2',
+        workspaceType: 'personal',
+        status: 'active',
+      },
+    },
+    users: {
+      u2: { uid: 'u2', email: 'bongani@capewise.test', role: 'tenant_admin', tenantId: 'tenant_personal_u2' },
+    },
+  });
+  const { adminApp, adminAuth } = createMockAdminApp();
+
+  const handler = createRegisterTenantHandler({
+    getDb: () => db,
+    getAdminApp: () => adminApp,
+    getAdminAuth: () => adminAuth as any,
+  });
+
+  const req: unknown = {
+    body: { tenantName: 'Atlantic Valuations' },
+    auth: {
+      decodedToken: { uid: 'u2', email: 'bongani@capewise.test' },
+    },
+  };
+  const mockRes = createMockRes();
+  await handler(req as unknown as AuthedRequest, mockRes.res, () => {});
+
+  assert.equal(mockRes.getStatus(), 200);
+  assert.equal(mockRes.getBody().archivedPersonalTenantId, 'tenant_personal_u2');
+  assert.equal(db.store.tenants.tenant_personal_u2.status, 'archived');
+  assert.equal(db.store.tenants.tenant_personal_u2.archivedReason, 'organization_registered');
+});
+
+test('register-tenant does NOT archive personal tenant when another member belongs to it', async () => {
+  const db = createInMemoryFirestore({
+    tenants: {
+      personal_u3: {
+        id: 'personal_u3',
+        tenantId: 'personal_u3',
+        name: "Shared Personal",
+        ownerId: 'u3',
+        workspaceType: 'personal',
+        status: 'active',
+      },
+    },
+    users: {
+      u3: { uid: 'u3', tenantId: 'personal_u3' },
+      u_other: { uid: 'u_other', tenantId: 'personal_u3' },
+    },
+  });
+  const { adminApp, adminAuth } = createMockAdminApp({
+    u3: { role: 'tenant_admin', tenantId: 'personal_u3' },
+  });
+
+  const handler = createRegisterTenantHandler({
+    getDb: () => db,
+    getAdminApp: () => adminApp,
+    getAdminAuth: () => adminAuth as any,
+  });
+
+  const req: unknown = {
+    body: { tenantName: 'Cape Holdings' },
+    auth: { decodedToken: { uid: 'u3', email: 'u3@capewise.test', tenantId: 'personal_u3' } },
+  };
+  const mockRes = createMockRes();
+  await handler(req as unknown as AuthedRequest, mockRes.res, () => {});
+
+  assert.equal(mockRes.getStatus(), 200);
+  assert.equal(mockRes.getBody().archivedPersonalTenantId, undefined);
+  assert.equal(db.store.tenants.personal_u3.status, 'active');
+});
+
+test('register-tenant does NOT archive personal tenant when an active subscription or transaction exists', async () => {
+  const db = createInMemoryFirestore({
+    tenants: {
+      tenant_personal_u4: {
+        id: 'tenant_personal_u4',
+        tenantId: 'tenant_personal_u4',
+        ownerId: 'u4',
+        workspaceType: 'personal',
+        status: 'active',
+      },
+    },
+    users: {
+      u4: { uid: 'u4', tenantId: 'tenant_personal_u4' },
+    },
+    subscriptions: {
+      tenant_personal_u4: { tenantId: 'tenant_personal_u4', planId: 'pro', status: 'active' },
+    },
+  });
+  const { adminApp, adminAuth } = createMockAdminApp({
+    u4: { role: 'tenant_admin', tenantId: 'tenant_personal_u4' },
+  });
+
+  const handler = createRegisterTenantHandler({
+    getDb: () => db,
+    getAdminApp: () => adminApp,
+    getAdminAuth: () => adminAuth as any,
+  });
+
+  const req: unknown = {
+    body: { tenantName: 'Paid Personal Upgrade Org' },
+    auth: { decodedToken: { uid: 'u4', email: 'u4@capewise.test', tenantId: 'tenant_personal_u4' } },
+  };
+  const mockRes = createMockRes();
+  await handler(req as unknown as AuthedRequest, mockRes.res, () => {});
+
+  assert.equal(mockRes.getStatus(), 200);
+  assert.equal(mockRes.getBody().archivedPersonalTenantId, undefined);
+  assert.equal(db.store.tenants.tenant_personal_u4.status, 'active');
+});
+
+test('register-tenant never deletes or overwrites an existing organization tenant', async () => {
+  const db = createInMemoryFirestore({
+    tenants: {
+      tenant_existing_org: {
+        id: 'tenant_existing_org',
+        tenantId: 'tenant_existing_org',
+        name: 'Existing Org',
+        ownerId: 'u5',
+        workspaceType: 'organization',
+        status: 'active',
+        currentUsers: 12,
+      },
+    },
+    users: {
+      u5: { uid: 'u5', tenantId: 'tenant_existing_org', workspaceType: 'organization' },
+    },
+  });
+  const { adminApp, adminAuth } = createMockAdminApp({
+    u5: { role: 'tenant_admin', tenantId: 'tenant_existing_org' },
+  });
+
+  const handler = createRegisterTenantHandler({
+    getDb: () => db,
+    getAdminApp: () => adminApp,
+    getAdminAuth: () => adminAuth as any,
+  });
+
+  const req: unknown = {
+    body: { tenantName: 'Second Org' },
+    auth: { decodedToken: { uid: 'u5', email: 'u5@capewise.test', tenantId: 'tenant_existing_org' } },
+  };
+  const mockRes = createMockRes();
+  await handler(req as unknown as AuthedRequest, mockRes.res, () => {});
+
+  assert.equal(mockRes.getStatus(), 200);
+  assert.equal(mockRes.getBody().archivedPersonalTenantId, undefined);
+  assert.equal(db.store.tenants.tenant_existing_org.status, 'active');
+  assert.equal(db.store.tenants.tenant_existing_org.currentUsers, 12);
+  assert.equal(db.store.tenants.tenant_existing_org.name, 'Existing Org');
+});
+
+test('register-tenant never downgrades a super_admin claim', async () => {
+  const db = createInMemoryFirestore({
+    users: {
+      super_1: { uid: 'super_1', role: 'super_admin', isSuperAdmin: true },
+    },
+  });
+  const { adminApp, adminAuth, claimsByUid } = createMockAdminApp({
+    super_1: { role: 'super_admin', superadmin: true },
+  });
+
+  const handler = createRegisterTenantHandler({
+    getDb: () => db,
+    getAdminApp: () => adminApp,
+    getAdminAuth: () => adminAuth as any,
+  });
+
+  const req: unknown = {
+    body: { tenantName: 'Platform Demo Org' },
+    auth: { decodedToken: { uid: 'super_1', email: 'super@capewise.test', role: 'super_admin', superadmin: true } },
+  };
+  const mockRes = createMockRes();
+  await handler(req as unknown as AuthedRequest, mockRes.res, () => {});
+
+  assert.equal(mockRes.getStatus(), 200);
+  const newTenantId = mockRes.getBody().tenantId;
+  assert.deepEqual(claimsByUid.get('super_1'), {
+    role: 'super_admin',
+    superadmin: true,
+    tenantId: newTenantId,
+  });
+  assert.equal(db.store.users.super_1.role, 'super_admin');
+  assert.equal(db.store.users.super_1.isSuperAdmin, true);
+  assert.equal(db.store.user_profiles.super_1.role, 'super_admin');
+});
+
+test('register-tenant returns 400 on missing tenantName and 500 when Firebase Admin is unavailable', async () => {
+  const db = createInMemoryFirestore();
+  const { adminApp, adminAuth } = createMockAdminApp();
+
+  const handler = createRegisterTenantHandler({
+    getDb: () => db,
+    getAdminApp: () => adminApp,
+    getAdminAuth: () => adminAuth as any,
+  });
+
+  const badReq: unknown = { body: { tenantName: '   ' }, auth: { decodedToken: { uid: 'u6' } } };
+  const badRes = createMockRes();
+  await handler(badReq as unknown as AuthedRequest, badRes.res, () => {});
+  assert.equal(badRes.getStatus(), 400);
+
+  const unavailableHandler = createRegisterTenantHandler({
+    getDb: () => null,
+    getAdminApp: () => null,
+    getAdminAuth: () => null,
+  });
+  const failRes = createMockRes();
+  await unavailableHandler({ body: { tenantName: 'Acme' }, auth: { decodedToken: { uid: 'u6' } } } as any, failRes.res, () => {});
+  assert.equal(failRes.getStatus(), 500);
 });

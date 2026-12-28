@@ -33,6 +33,9 @@
  *     successful sign-in -> navigate to tenant-scoped /app route
  *
  * CHANGE NOTES:
+ *   - 2026-12-27: Added provisioningFailed and isProvisioning guards to the
+ *     post-auth redirect effect (matching SignUpPage) and surfaced workspace
+ *     provisioning errors with a retry action.
  *   - 2026-12-27: Replaced non-underlined Create an account link with shared
  *     InlineLink primitive (resting underline + focus-visible ring).
  *   - 2026-12-21: Migrated AnimatePresence import from framer-motion to motion/react so recovery status transitions share one presence context.
@@ -85,7 +88,7 @@ export const SignInPage = () => {
     description:
       'Sign in to your CapeWise workspace to open the spatial property intelligence terminal for the City of Cape Town.',
   });
-  const { signInWithGoogle, user, isProvisioningWorkspace } = useAuth();
+  const { signInWithGoogle, provisionPersonalWorkspace, user, isProvisioningWorkspace } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
   const searchParams = new URLSearchParams(location.search);
@@ -94,6 +97,9 @@ export const SignInPage = () => {
   const [isCredentialAlert, setIsCredentialAlert] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [isGoogleLoading, setIsGoogleLoading] = useState(false);
+  const [isProvisioning, setIsProvisioning] = useState(false);
+  const [provisioningFailed, setProvisioningFailed] = useState(false);
+  const isProvisioningRef = useRef(false);
   const [isLowGPU, setIsLowGPU] = useState(false);
   
   const [showPassword, setShowPassword] = useState(false);
@@ -137,10 +143,10 @@ export const SignInPage = () => {
       : '';
 
   useEffect(() => {
-    if (user && !isProvisioningWorkspace) {
+    if (user && !isProvisioningWorkspace && !isProvisioningRef.current && !isProvisioning && !provisioningFailed) {
       navigate(resolveInternalReturnDestination(location.state?.from), { replace: true });
     }
-  }, [user, isProvisioningWorkspace, navigate, location]);
+  }, [user, isProvisioningWorkspace, isProvisioning, provisioningFailed, navigate, location]);
 
   const getAuthErrorMessage = (error: unknown) => {
     const code = getAuthErrorCode(error);
@@ -159,7 +165,9 @@ export const SignInPage = () => {
       case 'auth/invalid-email':
         return 'Invalid email address format. Check your spelling.';
       default:
-        return 'An unexpected security authentication error occurred.';
+        return error instanceof Error && error.message
+          ? error.message
+          : 'An unexpected security authentication error occurred.';
     }
   };
 
@@ -168,6 +176,7 @@ export const SignInPage = () => {
     try {
       setError('');
       setIsCredentialAlert(false);
+      setProvisioningFailed(false);
       setIsLoading(true);
       
       // NOTE: no dev-login fallback here. This page previously retried failed
@@ -197,17 +206,52 @@ export const SignInPage = () => {
 
   const isInviteClaimFlow = isInviteJoinReturnDestination(location.state?.from);
 
-  const handleGoogleSignIn = () => {
+  const handleRetryWorkspaceProvisioning = async () => {
+    const currentUser = auth.currentUser || user;
+    if (!currentUser) return;
+    try {
+      setError('');
+      setProvisioningFailed(false);
+      isProvisioningRef.current = true;
+      setIsProvisioning(true);
+      if (!provisionPersonalWorkspace) {
+        throw new Error('Workspace provisioning is unavailable.');
+      }
+      await provisionPersonalWorkspace(currentUser);
+      isProvisioningRef.current = false;
+      setIsProvisioning(false);
+      navigate(resolveInternalReturnDestination(location.state?.from), { replace: true });
+    } catch (err: unknown) {
+      console.error(err);
+      setProvisioningFailed(true);
+      isProvisioningRef.current = false;
+      setIsProvisioning(false);
+      setError(getAuthErrorMessage(err));
+    }
+  };
+
+  const handleGoogleSignIn = async () => {
     setError('');
+    setIsCredentialAlert(false);
+    setProvisioningFailed(false);
+    isProvisioningRef.current = true;
     setIsGoogleLoading(true);
-    signInWithGoogle({ deferPersonalWorkspaceProvisioning: isInviteClaimFlow })
-      .catch((err: unknown) => {
-        console.error(err);
-        setError(getAuthErrorMessage(err));
-      })
-      .finally(() => {
-        setIsGoogleLoading(false);
-      });
+    setIsProvisioning(true);
+    try {
+      await signInWithGoogle({ deferPersonalWorkspaceProvisioning: isInviteClaimFlow });
+      isProvisioningRef.current = false;
+      setIsProvisioning(false);
+      setIsGoogleLoading(false);
+    } catch (err: unknown) {
+      console.error(err);
+      if (auth.currentUser) {
+        setProvisioningFailed(true);
+      }
+      isProvisioningRef.current = false;
+      setIsProvisioning(false);
+      setIsGoogleLoading(false);
+      setError(getAuthErrorMessage(err));
+    }
   };
 
   return (
@@ -297,9 +341,20 @@ export const SignInPage = () => {
                   </div>
                 </div>
               </div>
-              <Button type="submit" className="w-full bg-primary-600 hover:bg-primary-500 flex items-center justify-center text-surface-50 min-h-[52px] font-bold tracking-wide text-sm rounded-xl shadow-[0_0_20px_rgba(14,152,217,0.2)] hover:shadow-[0_0_30px_rgba(14,152,217,0.4)] transition-all active:scale-[0.98] border border-primary-400/20" disabled={isLoading || isGoogleLoading}>
-                {isLoading ? AUTH_COPY.signInBusy : AUTH_COPY.signInAction}
-              </Button>
+              {provisioningFailed && (auth.currentUser || user) ? (
+                <Button
+                  type="button"
+                  onClick={handleRetryWorkspaceProvisioning}
+                  className="w-full bg-primary-600 hover:bg-primary-500 flex items-center justify-center text-surface-50 min-h-[52px] font-bold tracking-wide text-sm rounded-xl shadow-[0_0_20px_rgba(14,152,217,0.2)] hover:shadow-[0_0_30px_rgba(14,152,217,0.4)] transition-all active:scale-[0.98] border border-primary-400/20"
+                  disabled={isProvisioning}
+                >
+                  {isProvisioning ? 'Setting up workspace...' : 'Retry Workspace Setup'}
+                </Button>
+              ) : (
+                <Button type="submit" className="w-full bg-primary-600 hover:bg-primary-500 flex items-center justify-center text-surface-50 min-h-[52px] font-bold tracking-wide text-sm rounded-xl shadow-[0_0_20px_rgba(14,152,217,0.2)] hover:shadow-[0_0_30px_rgba(14,152,217,0.4)] transition-all active:scale-[0.98] border border-primary-400/20" disabled={isLoading || isGoogleLoading || isProvisioning}>
+                  {isProvisioning ? 'Setting up workspace...' : isLoading ? AUTH_COPY.signInBusy : AUTH_COPY.signInAction}
+                </Button>
+              )}
               <div className="text-center">
                   <button type="button" onClick={openPasswordRecovery} className="text-xs text-surface-200 hover:text-primary-300 font-bold uppercase tracking-widest transition-colors min-h-[44px] inline-flex items-center">{AUTH_COPY.forgotPasswordLink}</button>
               </div>

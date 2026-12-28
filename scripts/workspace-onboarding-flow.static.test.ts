@@ -28,6 +28,9 @@
  *   Output: TAP assertions
  *
  * CHANGE NOTES:
+ *   - 2026-12-27: Added contract tests for signInWithGoogle deferral, signUpWithEmail
+ *     sendEmailVerification dispatch, SignInPage provisioningFailed guard, JoinPage
+ *     auto-redemption preservation, and POST /api/register-tenant middleware.
  *   - 2026-12-21: Created to pin public CTA unification and auto-provisioning flow.
  *
  * AI AGENT NOTES:
@@ -110,4 +113,63 @@ test('Requirement 4: server.ts mounts POST /api/workspace/auto-provision with re
     rawServer,
     /app\.post\(\s*['"]\/api\/workspace\/auto-provision['"]\s*,\s*requireAuth\(\)\s*,\s*autoProvisionLimiter/,
   );
+  assert.match(
+    rawServer,
+    /app\.post\(\s*['"]\/api\/register-tenant['"]\s*,\s*requireAuth\(\)\s*,\s*registerTenantLimiter/,
+  );
+});
+
+test('Google invite deferral: signInWithGoogle accepts AuthSignInOptions and skips provisioning when deferred', () => {
+  const authContextCode = readCode('src/contexts/AuthContext.tsx');
+  assert.match(
+    authContextCode,
+    /const\s+signInWithGoogle\s*=\s*useCallback\(\s*async\s*\(\s*options\?:\s*AuthSignInOptions\s*\)/,
+    'signInWithGoogle must accept options?: AuthSignInOptions',
+  );
+  assert.doesNotMatch(
+    authContextCode,
+    /const\s+shouldAutoProvision\s*=\s*true\b/,
+    'signInWithGoogle must not hardcode shouldAutoProvision = true',
+  );
+  const googleStart = authContextCode.indexOf('const signInWithGoogle');
+  const signUpStart = authContextCode.indexOf('const signUpWithEmail');
+  assert.ok(googleStart !== -1 && signUpStart > googleStart);
+  const googleBody = authContextCode.slice(googleStart, signUpStart);
+  assert.match(
+    googleBody,
+    /const\s+shouldAutoProvision\s*=\s*!options\?\.deferPersonalWorkspaceProvisioning/,
+  );
+  assert.match(googleBody, /if\s*\(\s*shouldAutoProvision\s*\)\s*\{\s*beginWorkspaceProvisioning\(\)/);
+  assert.match(googleBody, /if\s*\(\s*resultUser\s*&&\s*shouldAutoProvision\s*\)/);
+});
+
+test('Email verification dispatch: signUpWithEmail calls sendEmailVerification for unverified new users without blocking', () => {
+  const authContextCode = readCode('src/contexts/AuthContext.tsx');
+  const signUpStart = authContextCode.indexOf('const signUpWithEmail');
+  const signInStart = authContextCode.indexOf('const signInWithEmail');
+  assert.ok(signUpStart !== -1 && signInStart > signUpStart);
+  const signUpBody = authContextCode.slice(signUpStart, signInStart);
+  assert.ok(signUpBody.includes('sendEmailVerification'), 'signUpWithEmail must load sendEmailVerification');
+  assert.match(
+    signUpBody,
+    /if\s*\(\s*!result\.user\.emailVerified\s*\)\s*\{[\s\S]*?try\s*\{[\s\S]*?await\s+sendEmailVerification\(\s*result\.user\s*\)[\s\S]*?\}\s*catch/,
+    'signUpWithEmail must call sendEmailVerification inside a non-blocking try/catch when !result.user.emailVerified',
+  );
+});
+
+test('SignInPage failure guard: tracks provisioningFailed and blocks redirect when provisioning fails', () => {
+  const signInCode = readCode('src/pages/SignInPage.tsx');
+  assert.match(signInCode, /\[provisioningFailed,\s*setProvisioningFailed\]\s*=\s*useState\(false\)/);
+  assert.match(
+    signInCode,
+    /if\s*\(\s*user\s*&&\s*!isProvisioningWorkspace[\s\S]*?!provisioningFailed\s*\)\s*\{\s*navigate\(/,
+    'SignInPage redirect effect must guard on !provisioningFailed',
+  );
+  assert.match(signInCode, /setProvisioningFailed\(true\)/);
+});
+
+test('JoinPage preserves auto-redemption for tenantless users and confirmation dialog for personal workspaces', () => {
+  const joinCode = readCode('src/pages/JoinPage.tsx');
+  assert.match(joinCode, /if\s*\(\s*!claims\?\.tenantId\s*\)\s*\{[\s\S]*?redeemInvite\(false\)/);
+  assert.match(joinCode, /hasPersonalWorkspaceClaim\s*\|\|\s*Boolean\(upgradePrompt\)/);
 });

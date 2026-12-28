@@ -41,6 +41,10 @@
  *     JSON provisioning result with tenantId and customToken when minted.
  *
  * CHANGE NOTES:
+ *   - 2026-12-27: Added createRegisterTenantHandler for POST /api/register-tenant
+ *     with safe archival of empty auto-provisioned personal tenants (personal_{uid}
+ *     / tenant_personal_{uid}) when no other members or active billing records exist,
+ *     while preserving existing organization tenants and super_admin claims.
  *   - 2026-12-21: Unified personal workspace provisioning handlers across
  *     POST /api/provision-personal-workspace and POST /api/workspace/auto-provision.
  *   - 2026-12-24: Preserve existing tenant roles (defaulting to standard_user when
@@ -58,10 +62,15 @@ import type { RequestHandler } from 'express';
 import type { Auth } from 'firebase-admin/auth';
 import type { AuthedRequest } from '../authGuard.ts';
 import { sendSafeError } from '../http/sendSafeError.ts';
+import {
+  isEligiblePersonalWorkspaceUpgrade,
+  isPersonalTenantIdForUser,
+} from '../../services/tenancy/inviteClaimHelpers.ts';
 
 export interface WorkspaceProvisioningDependencies {
   getDb: () => any;
   getAdminAuth: () => Auth | null;
+  getAdminApp?: () => unknown;
 }
 
 function nonEmptyString(value: unknown): string | null {
@@ -412,6 +421,278 @@ export function createAutoProvisionWorkspaceHandler(
     } catch (err: any) {
       console.error('AUTO_PROVISION_WORKSPACE_ERROR', err?.stack || err);
       sendSafeError(res, err, { message: 'Failed to provision workspace.' });
+    }
+  };
+}
+
+const TERMINAL_SUBSCRIPTION_STATUSES = new Set([
+  'canceled',
+  'cancelled',
+  'expired',
+  'inactive',
+  'revoked',
+]);
+
+const TERMINAL_TRANSACTION_STATUSES = new Set([
+  'failed',
+  'canceled',
+  'cancelled',
+  'refunded',
+  'void',
+]);
+
+async function hasOtherTenantMembers(
+  db: any,
+  tenantId: string,
+  ownerUid: string,
+): Promise<boolean> {
+  try {
+    const usersCol = db.collection('users');
+    if (typeof usersCol?.where !== 'function') {
+      return false;
+    }
+    const snap = await usersCol.where('tenantId', '==', tenantId).limit(5).get();
+    const docs = Array.isArray(snap?.docs) ? snap.docs : [];
+    return docs.some((doc: any) => {
+      const docId = typeof doc?.id === 'string' ? doc.id : '';
+      const docUid = typeof doc?.data === 'function' ? doc.data()?.uid : undefined;
+      if (docId && docId !== ownerUid) return true;
+      if (typeof docUid === 'string' && docUid && docUid !== ownerUid) return true;
+      return false;
+    });
+  } catch (err) {
+    console.warn('[RegisterTenant] Member check failed; skipping personal tenant archive:', err);
+    return true;
+  }
+}
+
+async function hasActiveTenantBillingRecords(
+  db: any,
+  tenantId: string,
+): Promise<boolean> {
+  try {
+    const subCol = db.collection('subscriptions');
+    if (subCol && typeof subCol.doc === 'function') {
+      const subSnap = await subCol.doc(tenantId).get();
+      if (subSnap?.exists) {
+        const subData = subSnap.data() || {};
+        const status = typeof subData.status === 'string' ? subData.status.trim().toLowerCase() : '';
+        if (!status || !TERMINAL_SUBSCRIPTION_STATUSES.has(status)) {
+          return true;
+        }
+      }
+    }
+
+    const txCol = db.collection('commercial_transactions');
+    if (txCol && typeof txCol.where === 'function') {
+      const txSnap = await txCol.where('tenantId', '==', tenantId).limit(5).get();
+      const docs = Array.isArray(txSnap?.docs) ? txSnap.docs : [];
+      const hasActiveTx = docs.some((doc: any) => {
+        const data = typeof doc?.data === 'function' ? doc.data() || {} : {};
+        const status = typeof data.status === 'string' ? data.status.trim().toLowerCase() : '';
+        return !status || !TERMINAL_TRANSACTION_STATUSES.has(status);
+      });
+      if (hasActiveTx) {
+        return true;
+      }
+    }
+
+    return false;
+  } catch (err) {
+    console.warn('[RegisterTenant] Billing check failed; skipping personal tenant archive:', err);
+    return true;
+  }
+}
+
+/**
+ * POST /api/register-tenant — create a new organization tenant for the
+ * authenticated caller, safely archive any empty auto-provisioned personal
+ * tenant (personal_{uid} or tenant_personal_{uid}) owned solely by the caller
+ * with no active billing records, and bind claims/user docs without ever
+ * overwriting an organization tenant or downgrading a super_admin claim.
+ */
+export function createRegisterTenantHandler(
+  deps: WorkspaceProvisioningDependencies,
+): RequestHandler {
+  return async (req, res) => {
+    const db = deps.getDb();
+    const adminAuth = deps.getAdminAuth();
+    const adminAppReady = deps.getAdminApp ? Boolean(deps.getAdminApp()) : true;
+    if (!adminAppReady || !adminAuth || !db) {
+      return res.status(500).json({ error: 'Firebase Admin not initialized' });
+    }
+
+    const tenantName = nonEmptyString(req.body?.tenantName);
+    if (!tenantName) {
+      return res.status(400).json({ error: 'Missing tenantName' });
+    }
+
+    try {
+      // Bearer verify + identity resolution handled by requireAuth (Phase 2).
+      const { decodedToken } = (req as AuthedRequest).auth;
+      const uid = decodedToken.uid;
+      const email = decodedToken.email || '';
+
+      const userRef = db.collection('users').doc(uid);
+      const profileRef = db.collection('user_profiles').doc(uid);
+
+      const [userSnap, profileSnap] = await Promise.all([
+        userRef.get().catch(() => null),
+        profileRef.get().catch(() => null),
+      ]);
+
+      const userData = userSnap?.exists ? (userSnap.data() || {}) : {};
+      const profileData = profileSnap?.exists ? (profileSnap.data() || {}) : {};
+
+      let existingClaims: Record<string, unknown> = {};
+      if (typeof adminAuth.getUser === 'function') {
+        try {
+          const authUser = await adminAuth.getUser(uid);
+          if (authUser?.customClaims && typeof authUser.customClaims === 'object') {
+            existingClaims = { ...authUser.customClaims };
+          }
+        } catch {
+          if (decodedToken.role) existingClaims.role = decodedToken.role;
+          if (decodedToken.tenantId) existingClaims.tenantId = decodedToken.tenantId;
+          if (decodedToken.superadmin) existingClaims.superadmin = decodedToken.superadmin;
+        }
+      } else {
+        if (decodedToken.role) existingClaims.role = decodedToken.role;
+        if (decodedToken.tenantId) existingClaims.tenantId = decodedToken.tenantId;
+        if (decodedToken.superadmin) existingClaims.superadmin = decodedToken.superadmin;
+      }
+
+      const isSuperAdmin =
+        existingClaims.superadmin === true ||
+        decodedToken.superadmin === true ||
+        existingClaims.role === 'super_admin' ||
+        decodedToken.role === 'super_admin' ||
+        userData.isSuperAdmin === true ||
+        userData.role === 'super_admin' ||
+        profileData.role === 'super_admin';
+
+      const candidatePreviousTenantIds = Array.from(
+        new Set(
+          [
+            nonEmptyString(decodedToken.tenantId),
+            nonEmptyString(existingClaims.tenantId),
+            nonEmptyString(userData.tenantId),
+            nonEmptyString(profileData.tenantId),
+          ].filter((value): value is string => Boolean(value)),
+        ),
+      );
+
+      const nowIso = new Date().toISOString();
+      const tenantId = 'tenant_' + Math.random().toString(36).slice(2, 11);
+
+      // Create the new organization tenant
+      await db.collection('tenants').doc(tenantId).set({
+        id: tenantId,
+        tenantId,
+        name: tenantName,
+        ownerId: uid,
+        workspaceType: 'organization',
+        maxUsers: 50,
+        currentUsers: 1,
+        status: 'active',
+        createdAt: nowIso,
+      });
+
+      // Safely archive any empty auto-provisioned personal tenant belonging solely
+      // to this caller before binding the user to the new organization tenant.
+      // Never delete or overwrite an existing organization tenant.
+      const archivedPersonalTenantIds: string[] = [];
+      for (const previousTenantId of candidatePreviousTenantIds) {
+        if (!isPersonalTenantIdForUser(previousTenantId, uid)) {
+          continue;
+        }
+        const prevTenantRef = db.collection('tenants').doc(previousTenantId);
+        const prevTenantSnap = await prevTenantRef.get().catch(() => null);
+        if (!prevTenantSnap?.exists) {
+          continue;
+        }
+        const prevTenantData = prevTenantSnap.data() || {};
+        if (
+          prevTenantData.status === 'archived' ||
+          !isEligiblePersonalWorkspaceUpgrade(uid, previousTenantId, prevTenantData)
+        ) {
+          continue;
+        }
+
+        const [otherMembers, activeBilling] = await Promise.all([
+          hasOtherTenantMembers(db, previousTenantId, uid),
+          hasActiveTenantBillingRecords(db, previousTenantId),
+        ]);
+        if (otherMembers || activeBilling) {
+          continue;
+        }
+
+        await prevTenantRef.set(
+          {
+            status: 'archived',
+            currentUsers: 0,
+            archivedAt: nowIso,
+            archivedReason: 'organization_registered',
+            supersededByTenantId: tenantId,
+            updatedAt: nowIso,
+          },
+          { merge: true },
+        );
+        archivedPersonalTenantIds.push(previousTenantId);
+      }
+
+      // Preserve super_admin role/claim if present; otherwise assign tenant_admin.
+      const resolvedRole = isSuperAdmin ? 'super_admin' : 'tenant_admin';
+      const claims: Record<string, unknown> = {
+        ...existingClaims,
+        role: resolvedRole,
+        tenantId,
+      };
+      if (isSuperAdmin) {
+        claims.superadmin = true;
+      }
+
+      await adminAuth.setCustomUserClaims(uid, claims);
+
+      // Save to Firestore (users + user_profiles)
+      const firestoreUser = {
+        uid,
+        email,
+        role: resolvedRole,
+        tenantId,
+        workspaceType: 'organization',
+        isSuperAdmin,
+      };
+
+      await Promise.all([
+        userRef.set(firestoreUser, { merge: true }),
+        profileRef.set(
+          {
+            uid,
+            role: resolvedRole,
+            tenantId,
+            tenantName,
+            workspaceType: 'organization',
+            updatedAt: nowIso,
+          },
+          { merge: true },
+        ),
+      ]);
+
+      // Mint a fresh custom token so the client immediately receives the updated claims.
+      const customToken = await adminAuth.createCustomToken(uid, claims);
+
+      res.json({
+        message: 'Tenant registered successfully',
+        tenantId,
+        customToken,
+        ...(archivedPersonalTenantIds.length > 0
+          ? { archivedPersonalTenantId: archivedPersonalTenantIds[0] }
+          : {}),
+      });
+    } catch (err: unknown) {
+      console.error('REGISTER_TENANT_ERROR', (err as Error)?.stack || err);
+      sendSafeError(res, err);
     }
   };
 }
