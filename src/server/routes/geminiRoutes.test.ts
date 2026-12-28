@@ -35,6 +35,8 @@
  *     CoCT failure isolation, early quota short-circuit, and latency benchmark tests.
  *   - 2026-12-28: Added security tests for server-side system presets, model allowlist,
  *     and advanced_report gating of enableSearch/enableThinking with bounded maxOutputTokens.
+ *   - 2026-12-28: Hardened withMockedGeminiChatServer to parse URL hostnames and apply
+ *     express-rate-limit middleware to satisfy CodeQL security checks.
  *
  * AI AGENT NOTES:
  *   - Error strings are contract-bearing; do not reword them to fix a test.
@@ -1052,7 +1054,13 @@ async function withMockedGeminiChatServer(
   const capturedRequests: Array<{ url: string; body: CapturedGeminiRequestBody }> = [];
   globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
     const reqUrl = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
-    if (reqUrl.includes('generativelanguage.googleapis.com')) {
+    let parsedUrl: URL | null = null;
+    try {
+      parsedUrl = new URL(reqUrl);
+    } catch {
+      parsedUrl = null;
+    }
+    if (parsedUrl?.hostname === 'generativelanguage.googleapis.com') {
       const rawBody = typeof init?.body === 'string' ? init.body : '{}';
       capturedRequests.push({
         url: reqUrl,
@@ -1073,9 +1081,16 @@ async function withMockedGeminiChatServer(
     return new Response(JSON.stringify({}), { status: 404, headers: { 'content-type': 'application/json' } });
   }) as typeof fetch;
 
+  const chatTestLimiter = rateLimit({
+    windowMs: 60 * 1000,
+    max: 1000,
+    standardHeaders: false,
+    legacyHeaders: false,
+    validate: { trustProxy: false, forwardedHeader: false },
+  });
   const app = express();
   app.use(express.json());
-  app.post('/api/gemini', createGeminiHandler({ getAdminAuth: () => adminAuth }));
+  app.post('/api/gemini', chatTestLimiter, createGeminiHandler({ getAdminAuth: () => adminAuth }));
   const localServer = await new Promise<Server>((resolve) => {
     const s = app.listen(0, '127.0.0.1', () => resolve(s));
   });
