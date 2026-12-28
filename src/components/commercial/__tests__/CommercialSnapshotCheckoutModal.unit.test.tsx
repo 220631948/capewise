@@ -393,4 +393,57 @@ describe('CommercialSnapshotCheckoutModal', () => {
       assert.match(tier2Expected, /independent verification/i);
     });
   });
+
+  it('suppresses Try again and links to /pilot with erf context when checkout returns PSP_NOT_CONFIGURED', async () => {
+    const mockFetch = (async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes('/api/commercial/lookup/erf')) {
+        return new Response(
+          JSON.stringify({ found: true, erfNumber: '1029', suburb: 'Sea Point', sg26Code: 'C01600000000102900000' }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      if (url.includes('/api/commercial/checkout/snapshot')) {
+        return new Response(
+          JSON.stringify({ error: 'Payment gateway not configured', code: 'PSP_NOT_CONFIGURED' }),
+          { status: 503, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      return new Response('{}', { status: 404 });
+    }) as typeof fetch;
+
+    await withCheckoutModal({}, mockFetch, async ({ dom, rootNode }) => {
+      const erfInput = rootNode.querySelector('#checkout-erf-number') as HTMLInputElement;
+      const emailInput = rootNode.querySelector('#checkout-buyer-email') as HTMLInputElement;
+      const ackCheckbox = rootNode.querySelector('#checkout-acknowledge') as HTMLInputElement;
+
+      await act(async () => {
+        setInputValue(dom, erfInput, '1029');
+        setInputValue(dom, emailInput, 'buyer@example.com');
+        ackCheckbox.click();
+      });
+
+      const submitBtn = findButtonByText(rootNode, 'Create Checkout Session')!;
+      await act(async () => {
+        submitBtn.click();
+      });
+
+      const alertEl = rootNode.querySelector('[role="alert"]');
+      assert.ok(alertEl, 'PSP_NOT_CONFIGURED alert must render');
+      assert.strictEqual(
+        findButtonByText(rootNode, 'Try again'),
+        undefined,
+        'PSP_NOT_CONFIGURED must suppress Try again button'
+      );
+
+      const pilotLink = rootNode.querySelector(
+        '[data-testid="checkout-pilot-fallback-link"]'
+      ) as HTMLAnchorElement | null;
+      assert.ok(pilotLink, 'PSP_NOT_CONFIGURED must render a /pilot fallback link');
+      assert.strictEqual(
+        pilotLink.getAttribute('href'),
+        '/pilot?intent=single_dossier&source=checkout_modal&erf=1029'
+      );
+    });
+  });
 });

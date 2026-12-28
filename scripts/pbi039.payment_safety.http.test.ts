@@ -93,6 +93,21 @@ for (const configuration of ['unconfigured', 'mock', 'merchant'] as const) {
         );
       }
 
+      const capabilitiesRes = await fetch(`${base}/api/commercial/capabilities`);
+      assert.equal(capabilitiesRes.status, 200, 'GET /api/commercial/capabilities must return HTTP 200');
+      const capabilitiesBody = await capabilitiesRes.json() as Record<string, unknown>;
+      assert.deepEqual(
+        Object.keys(capabilitiesBody).sort(),
+        ['checkoutEnabled', 'fallbackRoute'],
+        'capabilities payload must expose only checkoutEnabled and fallbackRoute'
+      );
+      assert.equal(capabilitiesBody.fallbackRoute, '/pilot');
+      assert.equal(
+        capabilitiesBody.checkoutEnabled,
+        configuration === 'merchant',
+        `checkoutEnabled must be ${configuration === 'merchant'} for configuration=${configuration}`
+      );
+
       // The webhook specifically must never process without a verifiable provider
       // signature: MockPaymentProvider.verifyWebhook accepts any payload, which
       // previously let an unauthenticated POST /api/billing/webhook mint a valid

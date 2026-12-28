@@ -7237,6 +7237,14 @@ async function startServer() {
   // 4a. Pre-payment erf lookup — live City of Cape Town ArcGIS cadastre query.
   // Fails closed with 409 when multiple suburbs share the same erf number, and
   // never falls back to synthetic demo parcels during commercial checkout.
+  // 4a-0. Public pre-flight commercial capability check (read-only, zero secrets).
+  app.get('/api/commercial/capabilities', planningLimiter, (_req, res) => {
+    res.json({
+      checkoutEnabled: Boolean(getPaymentGateway()),
+      fallbackRoute: '/pilot',
+    });
+  });
+
   app.get('/api/commercial/lookup/erf', planningLimiter, async (req, res) => {
     try {
       const erfNumber = String(req.query.erfNumber || '').trim().toUpperCase();
