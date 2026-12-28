@@ -17,14 +17,13 @@
  *   HTTP integration test suite for PBI-039 commercial checkout & entitlement parity.
  *
  * DEPENDENCIES:
- *   - node:test, node:assert/strict, node:child_process, node:http, node:net, node:fs, node:path
+ *   - node:test, node:assert/strict, node:child_process, node:http, node:net, node:path
  *   - @grpc/grpc-js, @grpc/proto-loader
  * ============================================================
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import fs from 'node:fs';
 import http from 'node:http';
 import { createServer } from 'node:net';
 import path from 'node:path';
@@ -32,10 +31,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import * as grpc from '@grpc/grpc-js';
 import * as protoLoader from '@grpc/proto-loader';
 
-const firebaseConfig = JSON.parse(fs.readFileSync('firebase-applet-config.json', 'utf8')) as {
-  projectId: string;
-};
-const PROJECT_ID = firebaseConfig.projectId;
+const PROJECT_ID = 'capewise-fd-dev';
 const SIGNING_SECRET = 'test_signing_secret_for_upgrade_pricing_http_regression_only';
 const PARCEL_SG26 = 'C0160000000005544300000000';
 const FRESH_PARCEL_SG26 = 'C0160000000009999900000000';

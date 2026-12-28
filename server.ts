@@ -7282,6 +7282,23 @@ async function startServer() {
   // 4b. Commercial checkout session — creates payment session for Profile A or B.
   app.post('/api/commercial/checkout/snapshot', planningLimiter, async (req, res) => {
     try {
+      // Optional authenticated attribution: attempt token verification whenever
+      // Firebase Auth is initialized (unconditional on request body/header checks)
+      // while keeping the route guest-reachable on missing/invalid tokens.
+      let uid: string | undefined;
+      const adminAuth = getAdminAuth();
+      if (adminAuth) {
+        const authHeader = typeof req.headers.authorization === 'string' ? req.headers.authorization : '';
+        const bearerToken = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+        try {
+          const decoded = await adminAuth.verifyIdToken(bearerToken);
+          uid = decoded?.uid || undefined;
+        } catch {
+          // Guest-reachable endpoint: ignore missing/expired/invalid bearer tokens.
+          uid = undefined;
+        }
+      }
+
       const { profile, erfNumber, suburb, buyerEmail, returnUrl, cancelUrl, sg26 } = req.body || {};
       if (!profile || !erfNumber || !suburb || !buyerEmail || !returnUrl || !cancelUrl) {
         return res.status(400).json({
@@ -7309,21 +7326,6 @@ async function startServer() {
       const gateway = getPaymentGateway();
       if (!gateway) {
         return res.status(503).json({ error: 'Payment gateway not configured', code: 'PSP_NOT_CONFIGURED' });
-      }
-
-      // Optional authenticated attribution: attach verified UID when a valid
-      // Firebase Bearer token is sent, while keeping the route guest-reachable.
-      let uid: string | undefined;
-      const authHeader = req.headers.authorization;
-      const adminAuth = getAdminAuth();
-      if (authHeader && authHeader.startsWith('Bearer ') && adminAuth) {
-        try {
-          const decoded = await adminAuth.verifyIdToken(authHeader.slice(7).trim());
-          uid = decoded?.uid || undefined;
-        } catch {
-          // Guest-reachable endpoint: ignore expired/invalid bearer tokens.
-          uid = undefined;
-        }
       }
 
       const normalizedProfile = profile as 'TIER_1_FACTUAL' | 'TIER_2_FEASIBILITY';
