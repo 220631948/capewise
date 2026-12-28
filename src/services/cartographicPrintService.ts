@@ -33,6 +33,7 @@
  *
  * DEPENDENCIES:
  *   - pdf-lib (dynamically imported inside async builders; type-only at top)
+ *   - @/services/pdf/pdfDocumentEngine (sanitizePdfText)
  *   - @/services/branding/pdfBrandingAdapter
  *   - @/services/coordinateTransformService
  *   - @/services/dossierStatutoryConstants
@@ -61,6 +62,8 @@
  */
 
 import type { PDFDocument, PDFFont, PDFPage, RGB } from 'pdf-lib';
+import { sanitizePdfText } from '@/services/pdf/pdfDocumentEngine';
+export { sanitizePdfText };
 import {
   buildBrandedFilename,
   embedBrandingLogoInPdf,
@@ -240,25 +243,6 @@ const NICE_SCALE_DISTANCES_M = [
 ] as const;
 
 const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a] as const;
-
-/**
- * Sanitizes text for pdf-lib StandardFonts (WinAnsi encoding) so Unicode
- * punctuation or math symbols never throw during `page.drawText`.
- */
-export function sanitizePdfText(value: string): string {
-  return value
-    .replace(/[\u2013\u2014]/g, '-')
-    .replace(/\u2026/g, '...')
-    .replace(/\u2022/g, '*')
-    .replace(/\u2264/g, '<=')
-    .replace(/\u2265/g, '>=')
-    .replace(/[\u2018\u2019]/g, "'")
-    .replace(/[\u201c\u201d]/g, '"')
-    .replace(/\u00a0/g, ' ')
-    .replace(/[^\x20-\x7e\u00a1-\u00ff]/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
-}
 
 export function getSheetDimensions(
   paperSize: PrintPaperSize,
