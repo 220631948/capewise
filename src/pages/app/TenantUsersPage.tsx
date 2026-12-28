@@ -394,7 +394,7 @@ export const TenantUsersPage: React.FC = () => {
                           </div>
                         </td>
                         <td className="px-6 py-4">
-                          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-state-success-bg text-state-success text-[9px] font-bold">
+                          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-state-success-bg text-state-success text-caption font-bold">
                             <CheckCircle2 className="w-2.5 h-2.5 text-state-success" /> Active
                           </span>
                         </td>

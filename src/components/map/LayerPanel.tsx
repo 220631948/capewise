@@ -34,6 +34,7 @@
  *     Layer ordering/visibility updates applied to the map.
  *
  * CHANGE NOTES:
+ *   - 2026-12-27: Split renderLayerGroup accordion header into two rows (row 1: icon + truncated title + chevron; row 2: active-count pill + sibling batch-toggle IconButton), tightened tracking-wider to tracking-wide, and replaced line-clamp-3 with min-w-0 flex-1 truncate + title={groupName} so category headings never clip mid-word at 1280x800.
  *   - 2026-11-07: Applied Refined Spatial Studio aesthetic (glassmorphic sticky search header, tabular-nums formatting, removed dark:bg-surface-100 inversion, cleaned prohibited text-white and border-black tokens).
  *   - 2026-10-28: Standardized group helper text to text-surface-700 to ensure automatic dark mode contrast flip (>=4.5:1).
  *   - Reordering updates z-order; capabilities gate per-layer tooling.
@@ -611,33 +612,43 @@ export const LayerPanel = React.memo<LayerPanelProps>(({
           real <button> and the batch control is its sibling, which also removes the
           e.target!==e.currentTarget keyboard guard this structure used to need.
         */}
-        <div className="text-xs font-bold uppercase tracking-wider text-surface-500 mb-1 flex items-center gap-2">
-          <button
-            type="button"
-            onClick={handleToggleGroup}
-            aria-expanded={groupIsOpen}
-            title={helperText}
-            className="min-h-6 flex items-center gap-2 flex-1 min-w-0 cursor-pointer select-none hover:text-fg-secondary transition-colors text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring rounded py-0.5"
-          >
-            {icon}
-            <span className="flex-1 min-w-0 line-clamp-3 leading-tight">{groupName}</span>
+        <div className="mb-1 space-y-1">
+          <div className="flex items-center">
+            <button
+              type="button"
+              onClick={handleToggleGroup}
+              aria-expanded={groupIsOpen}
+              title={helperText}
+              className="min-h-6 w-full flex items-center gap-1.5 min-w-0 text-xs font-bold uppercase tracking-wide text-surface-500 cursor-pointer select-none hover:text-fg-secondary transition-colors text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring rounded py-0.5 [&>svg]:shrink-0"
+            >
+              {icon}
+              <span
+                data-layer-group-heading="true"
+                title={groupName}
+                className="min-w-0 flex-1 truncate leading-tight"
+              >
+                {groupName}
+              </span>
+              <ChevronRight className={cn("h-3.5 w-3.5 transition-transform shrink-0 text-surface-400 ml-auto", groupIsOpen && "rotate-90")} />
+            </button>
+          </div>
+          <div className="flex items-center justify-between gap-2 pl-5 pr-0.5">
             <span className={cn(
               "text-[10px] font-semibold px-1.5 py-0.5 rounded-full font-mono tabular-nums shrink-0",
               activeInGroupCount > 0 ? "bg-primary-500/10 text-primary-600 dark:text-primary-400 font-bold" : "text-fg-secondary bg-muted"
             )}>
               {activeInGroupCount}/{layersToRender.length}
             </span>
-            <ChevronRight className={cn("h-4 w-4 transition-transform shrink-0 text-surface-400 ml-auto", groupIsOpen && "rotate-90")} />
-          </button>
-          <IconButton
-            type="button"
-            size="compact"
-            icon={isAllActive ? EyeOff : Eye}
-            label={`${isAllActive ? "Disable All" : "Enable All"} layers in ${groupName}`}
-            title={isAllActive ? `Disable All layers in ${groupName}` : `Enable All layers in ${groupName}`}
-            onClick={handleBatchToggleGroup}
-            className="rounded border border-surface-200 hover:border-primary-300 text-surface-600 hover:text-primary-600 bg-surface-50 shadow-2xs"
-          />
+            <IconButton
+              type="button"
+              size="compact"
+              icon={isAllActive ? EyeOff : Eye}
+              label={`${isAllActive ? "Disable All" : "Enable All"} layers in ${groupName}`}
+              title={isAllActive ? `Disable All layers in ${groupName}` : `Enable All layers in ${groupName}`}
+              onClick={handleBatchToggleGroup}
+              className="rounded border border-surface-200 hover:border-primary-300 text-surface-600 hover:text-primary-600 bg-surface-50 shadow-2xs"
+            />
+          </div>
         </div>
         {!searchTerm && (
           <p className="text-[10px] text-surface-700 mb-2 leading-tight px-1 ml-5 font-medium">
@@ -802,7 +813,7 @@ export const LayerPanel = React.memo<LayerPanelProps>(({
   return (
     <div
       className={cn(
-        "w-full bg-surface-50 flex flex-col h-full z-10 transition-all",
+        "w-full bg-surface-50 flex flex-col h-full z-status transition-all",
         className,
       )}
     >
@@ -844,7 +855,7 @@ export const LayerPanel = React.memo<LayerPanelProps>(({
       )}
 
 
-      <div className="sticky top-0 z-20 px-4 py-2 border-b border-border-default/70 flex items-center gap-2 bg-elevated/90 backdrop-blur-md">
+      <div className="sticky top-0 z-controls px-2.5 py-2 border-b border-border-default/70 flex items-center gap-2 bg-elevated/90 backdrop-blur-md">
         <div className="relative flex-1 group">
           <label htmlFor="layer-panel-search" className="sr-only">Search layers</label>
           <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-surface-400 group-focus-within:text-primary-500 transition-colors" />
@@ -870,10 +881,10 @@ export const LayerPanel = React.memo<LayerPanelProps>(({
         </div>
       </div>
 
-      <div id="layer-panel-body" className="flex-1 overflow-y-auto overscroll-contain p-4 space-y-6">
+      <div id="layer-panel-body" className="flex-1 overflow-y-auto overscroll-contain px-2.5 py-4 space-y-6">
         {/* Active Layers Section (Drag to Reorder) */}
         {!searchTerm && activeLayers.length > 0 && (
-          <section className="bg-surface-50 -mx-4 px-4 py-3 border-y border-surface-200">
+          <section className="bg-surface-50 -mx-2.5 px-2.5 py-3 border-y border-surface-200">
              <button
                type="button"
                onClick={() => toggleSection('activeLayers')}
@@ -1036,7 +1047,7 @@ export const LayerPanel = React.memo<LayerPanelProps>(({
                    >
                      <div className="aspect-video flex items-center justify-center relative bg-state-success-bg">
                        <div className="absolute inset-0 bg-[url('https://www.transparenttextures.com/patterns/clean-textile.png')] opacity-30"></div>
-                       <LayoutTemplate className="h-4 w-4 text-state-success relative z-10" />
+                       <LayoutTemplate className="h-4 w-4 text-state-success relative z-status" />
                      </div>
                      <div className="absolute inset-x-0 bottom-0 bg-surface-50/90 text-surface-900 text-[10px] font-medium py-1 px-1 border-t border-surface-200">
                        Terrain
@@ -1051,7 +1062,7 @@ export const LayerPanel = React.memo<LayerPanelProps>(({
                    >
                      <div className="aspect-video bg-surface-800 flex items-center justify-center relative">
                        <div className="absolute inset-0 bg-[url('https://www.transparenttextures.com/patterns/stardust.png')] opacity-30"></div>
-                       <Eye className="h-4 w-4 text-surface-300 relative z-10" />
+                       <Eye className="h-4 w-4 text-surface-300 relative z-status" />
                      </div>
                      <div className="absolute inset-x-0 bottom-0 bg-surface-900/90 text-surface-100 text-[10px] font-medium py-1 px-1 border-t border-surface-700">                       Hybrid
                      </div>
@@ -1065,7 +1076,7 @@ export const LayerPanel = React.memo<LayerPanelProps>(({
                    >
                      <div className="aspect-video bg-surface-900 flex items-center justify-center relative">
                        <div className="absolute inset-0 bg-[url('https://www.transparenttextures.com/patterns/stardust.png')] opacity-40"></div>
-                       <EyeOff className="h-4 w-4 text-surface-400 relative z-10" />
+                       <EyeOff className="h-4 w-4 text-surface-400 relative z-status" />
                      </div>
                      <div className="absolute inset-x-0 bottom-0 bg-surface-900/90 text-surface-100 text-[10px] font-medium py-1 px-1 border-t border-surface-700">
                        Satellite
@@ -1197,7 +1208,7 @@ export const LayerPanel = React.memo<LayerPanelProps>(({
 
         {/* Private Data Import Section (Tenant Only) */}
         {profile?.tenantId && (
-          <section className="bg-primary-500/10 -mx-4 px-4 py-4 border-y border-primary-500/20">
+          <section className="bg-primary-500/10 -mx-2.5 px-2.5 py-4 border-y border-primary-500/20">
             <div className="flex items-center justify-between mb-3">
               <h3 className="text-[10px] font-bold uppercase tracking-widest text-primary-700 dark:text-primary-300 flex items-center gap-2 font-mono">
                 <FileStack className="h-3.5 w-3.5" />

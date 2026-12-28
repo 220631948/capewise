@@ -420,7 +420,7 @@ export const SpatialDiagnosticsOverlay: React.FC<SpatialDiagnosticsOverlayProps>
   return (
     <div
       id="spatial-diagnostics-hud-panel"
-      className="absolute top-16 right-4 z-[var(--z-drawer,50)] w-80 max-h-[480px] flex flex-col rounded-2xl bg-elevated/90 backdrop-blur-md border border-border-default/70 shadow-2xl p-4 overflow-hidden text-xs font-sans text-fg-secondary select-none animate-fade-in pointer-events-auto"
+      className="absolute top-16 right-4 z-[var(--z-drawer,50)] w-80 max-h-[480px] flex flex-col rounded-2xl bg-elevated/90 backdrop-blur-md border border-border-default/70 shadow-2xl p-4 overflow-hidden text-xs font-sans text-fg-secondary select-none motion-enter-fade pointer-events-auto"
     >
       {/* Header */}
       <div className="flex items-center justify-between pb-2 shrink-0 border-b border-border-default/70">
@@ -525,7 +525,7 @@ export const SpatialDiagnosticsOverlay: React.FC<SpatialDiagnosticsOverlayProps>
                         <span className={log.latency < 200 ? 'text-state-success' : 'text-state-warning'}>
                           {Math.round(log.latency)}ms
                         </span>
-                        <span className={`px-1 rounded-xs text-[8px] font-bold ${
+                        <span className={`px-1 rounded-xs text-caption font-bold ${
                           isError ? 'bg-state-error/10 text-state-error border border-state-error/20' : 'bg-state-success/10 text-state-success border border-state-success/20'
                         }`}>
                           {log.status === 0 ? 'FAIL' : log.status}
@@ -569,7 +569,7 @@ export const SpatialDiagnosticsOverlay: React.FC<SpatialDiagnosticsOverlayProps>
                       <Terminal className="w-3.5 h-3.5 shrink-0 mt-0.5 text-surface-500" />
                     )}
                     <div>
-                      <span className="font-bold underline uppercase mr-1 text-[9px]">{evt.code}:</span>
+                      <span className="font-bold underline uppercase mr-1 text-caption">{evt.code}:</span>
                       {evt.message}
                     </div>
                   </div>
@@ -651,7 +651,7 @@ export const SpatialDiagnosticsOverlay: React.FC<SpatialDiagnosticsOverlayProps>
                   </div>
                   <div className="flex justify-between items-center">
                     <span className="text-surface-500">RESULT:</span>
-                    <span className={`px-1.5 py-0.5 rounded text-[9px] font-bold ${
+                    <span className={`px-1.5 py-0.5 rounded text-caption font-bold ${
                       lastFsOp.status === 'success' 
                         ? 'bg-state-success/10 text-state-success border border-state-success/20' 
                         : 'bg-state-error/10 text-state-error border border-state-error/20'
