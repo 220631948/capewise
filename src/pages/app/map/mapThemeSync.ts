@@ -4,19 +4,20 @@
  * PURPOSE:
  *   Pure helpers that synchronize default basemap selection, MapLibre
  *   vector theme configuration, canvas background color, overview minimap
- *   tiles, and 3D map canvas styling with the active app theme and dark
- *   basemap state.
+ *   tiles, and 3D building extrusion paint styling with the active app theme
+ *   and dark basemap state.
  *
  * RESPONSIBILITIES:
- *   - Derive the default 2D basemap from resolved app theme while respecting
+ *   - Derive the default basemap from resolved app theme while respecting
  *     explicit URL, saved preference, and manual user overrides
  *   - Detect whether localStorage holds an explicit persisted basemap
  *   - Compute dark-surface vector themeConfig and MapLibre canvas background
  *   - Select light vs dark Esri overview minimap tile URLs
- *   - Build the Map3DPage MapLibre style with a theme-aware background layer
+ *   - Resolve contrasting 3D building extrusion paint for dark, high-contrast,
+ *     and light/imagery surfaces
  *
  * ARCHITECTURE ROLE:
- *   Shared pure logic consumed by MapPage, Map3DPage, and OverviewMiniMap,
+ *   Shared pure logic consumed by MapPage and OverviewMiniMap,
  *   and covered directly by unit tests.
  *
  * KEY ELEMENTS:
@@ -25,7 +26,7 @@
  *   - resolveMapThemeConfig
  *   - resolveMapCanvasBackgroundColor
  *   - resolveOverviewMiniMapTileUrl
- *   - buildMap3DStyle
+ *   - resolve3DBuildingExtrusionPaint
  *
  * DEPENDENCIES:
  *   - @/contexts/ThemeContext (ResolvedTheme)
@@ -33,12 +34,14 @@
  *   - @/types/spatial (UnifiedBaseStyle)
  *
  * DATA FLOW:
- *   Input: resolvedTheme, mapTheme, baseMap, override metadata, 3D mapMode
- *   Output: derived UnifiedBaseStyle, themeConfig, canvas hex, tile URL, MapLibre style
+ *   Input: resolvedTheme, mapTheme, baseMap, override metadata, isDarkSurface
+ *   Output: derived UnifiedBaseStyle, themeConfig, canvas hex, tile URL, 3D extrusion paint
  *
  * CHANGE NOTES:
  *   - 2026-12-27: Initial creation to sync 2D/3D map surfaces, vector overlays,
  *     and OverviewMiniMap with app dark mode and dark basemap state.
+ *   - 2026-12-28: Replaced unused buildMap3DStyle helper with
+ *     resolve3DBuildingExtrusionPaint for unified 3D mode in MapPage.
  * ============================================================
  */
 
@@ -179,59 +182,41 @@ export function resolveOverviewMiniMapTileUrl(isDarkSurface: boolean): string {
   return isDarkSurface ? OVERVIEW_DARK_TILE_URL : OVERVIEW_LIGHT_TILE_URL;
 }
 
+export interface BuildingExtrusionPaint {
+  'fill-extrusion-color': string;
+  'fill-extrusion-opacity': number;
+  'fill-extrusion-vertical-gradient': boolean;
+}
+
 /**
- * Builds the MapLibre style specification for Map3DPage with a theme-aware
- * background layer behind the satellite/hybrid raster tiles.
+ * Resolves MapLibre `fill-extrusion` paint properties for the unified 3D
+ * buildings layer (`capewise-3d-buildings-fill`) so extruded buildings remain
+ * legible against dark `#0f172a`/`#1e293b` basemaps, high-contrast review
+ * surfaces, and light or satellite/hybrid imagery.
  */
-export function buildMap3DStyle(
-  mapMode: 'HYBRID' | 'SATELLITE',
-  isDarkTheme: boolean,
-) {
+export function resolve3DBuildingExtrusionPaint(
+  mapTheme: string,
+  isDarkSurface: boolean,
+): BuildingExtrusionPaint {
+  if (mapTheme === 'high-contrast-review') {
+    return {
+      'fill-extrusion-color': '#cbd5e1', // slate-300 high-contrast review
+      'fill-extrusion-opacity': 0.85,
+      'fill-extrusion-vertical-gradient': true,
+    };
+  }
+
+  if (isDarkSurface || mapTheme === 'dark-intelligence') {
+    return {
+      'fill-extrusion-color': '#94a3b8', // slate-400 contrasting light slate on dark basemaps
+      'fill-extrusion-opacity': 0.82,
+      'fill-extrusion-vertical-gradient': true,
+    };
+  }
+
   return {
-    version: 8 as const,
-    sources: {
-      'esri-satellite': {
-        type: 'raster' as const,
-        tiles: [
-          'https://services.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
-        ],
-        tileSize: 256,
-        attribution: '© Esri, Maxar, Earthstar Geographics',
-      },
-      'carto-labels': {
-        type: 'raster' as const,
-        tiles: [
-          'https://services.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}',
-        ],
-        tileSize: 256,
-      },
-    },
-    layers: [
-      {
-        id: 'background',
-        type: 'background' as const,
-        paint: {
-          'background-color': resolveMapCanvasBackgroundColor(isDarkTheme),
-        },
-      },
-      {
-        id: 'esri-satellite-layer',
-        type: 'raster' as const,
-        source: 'esri-satellite',
-        minzoom: 0,
-        maxzoom: 22,
-      },
-      ...(mapMode === 'HYBRID'
-        ? [
-            {
-              id: 'carto-labels-layer',
-              type: 'raster' as const,
-              source: 'carto-labels',
-              minzoom: 0,
-              maxzoom: 22,
-            },
-          ]
-        : []),
-    ],
+    'fill-extrusion-color': '#1e293b', // slate-800 on light / imagery surfaces
+    'fill-extrusion-opacity': 0.65,
+    'fill-extrusion-vertical-gradient': true,
   };
 }

@@ -263,7 +263,7 @@ export function useMapSessionBinding() {
       fromUrl.center ??
       (matchedViewpoint ? { lat: matchedViewpoint.lat, lng: matchedViewpoint.lng } : undefined);
     const seedZoom = fromUrl.zoom ?? matchedViewpoint?.zoom;
-    const seedBaseMap = fromUrl.baseMap ?? (is3DFromUrl ? 'hybrid' : undefined);
+    const seedBaseMap = fromUrl.baseMap;
     const merged: MapSessionState & { pitch?: number; bearing?: number } = {
       ...saved,
       ...(seedCenter ? { center: seedCenter } : {}),

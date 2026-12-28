@@ -5,14 +5,14 @@
  *   Unit tests verifying theme-to-basemap derivation, explicit user/URL/saved
  *   override precedence, dark vector themeConfig resolution, MapLibre canvas
  *   background colors, OverviewMiniMap tile selection and semantic pill tokens,
- *   and Map3DPage dark canvas background style.
+ *   and 3D building extrusion paint resolution.
  *
  * RESPONSIBILITIES:
  *   - Verify deriveDefaultBaseMap precedence rules
  *   - Verify hasPersistedLocalBaseMap distinguishes saved sessions from cold starts
  *   - Verify resolveMapThemeConfig & resolveMapCanvasBackgroundColor for dark basemaps
  *   - Verify resolveOverviewMiniMapTileUrl and OverviewMiniMap.tsx semantic tokens
- *   - Verify buildMap3DStyle dark vs light background layer
+ *   - Verify resolve3DBuildingExtrusionPaint across dark, high-contrast, and light surfaces
  *
  * ARCHITECTURE ROLE:
  *   Auto-discovered unit test suite executed by `npm run test:discover` and `npm run gates`.
@@ -30,11 +30,11 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import {
-  buildMap3DStyle,
   deriveDefaultBaseMap,
   hasPersistedLocalBaseMap,
   OVERVIEW_DARK_TILE_URL,
   OVERVIEW_LIGHT_TILE_URL,
+  resolve3DBuildingExtrusionPaint,
   resolveMapCanvasBackgroundColor,
   resolveMapThemeConfig,
   resolveOverviewMiniMapTileUrl,
@@ -157,23 +157,34 @@ describe('mapThemeSync — OverviewMiniMap tile selection and semantic pill toke
   });
 });
 
-describe('mapThemeSync — Map3DPage canvas background', () => {
-  it('includes a #0f172a background layer in dark mode and #f8fafc in light mode', () => {
-    const darkHybrid = buildMap3DStyle('HYBRID', true);
-    assert.strictEqual(darkHybrid.layers[0].id, 'background');
-    assert.strictEqual(darkHybrid.layers[0].type, 'background');
-    assert.strictEqual(
-      (darkHybrid.layers[0] as { paint: { 'background-color': string } }).paint['background-color'],
-      '#0f172a',
-    );
-    assert.strictEqual(darkHybrid.layers.length, 3);
+describe('mapThemeSync — 3D building extrusion paint', () => {
+  it('returns contrasting light slate extrusion paint on dark surfaces', () => {
+    const darkBasemapPaint = resolve3DBuildingExtrusionPaint('analyst-neutral', true);
+    assert.strictEqual(darkBasemapPaint['fill-extrusion-color'], '#94a3b8');
+    assert.notStrictEqual(darkBasemapPaint['fill-extrusion-color'], '#1e293b');
+    assert.strictEqual(darkBasemapPaint['fill-extrusion-opacity'], 0.82);
+    assert.strictEqual(darkBasemapPaint['fill-extrusion-vertical-gradient'], true);
 
-    const lightSatellite = buildMap3DStyle('SATELLITE', false);
-    assert.strictEqual(lightSatellite.layers[0].id, 'background');
-    assert.strictEqual(
-      (lightSatellite.layers[0] as { paint: { 'background-color': string } }).paint['background-color'],
-      '#f8fafc',
-    );
-    assert.strictEqual(lightSatellite.layers.length, 2);
+    const darkThemePaint = resolve3DBuildingExtrusionPaint('dark-intelligence', false);
+    assert.strictEqual(darkThemePaint['fill-extrusion-color'], '#94a3b8');
+    assert.strictEqual(darkThemePaint['fill-extrusion-opacity'], 0.82);
+    assert.strictEqual(darkThemePaint['fill-extrusion-vertical-gradient'], true);
+  });
+
+  it('returns high-contrast extrusion paint for high-contrast-review regardless of isDarkSurface', () => {
+    const highContrastDark = resolve3DBuildingExtrusionPaint('high-contrast-review', true);
+    assert.strictEqual(highContrastDark['fill-extrusion-color'], '#cbd5e1');
+    assert.strictEqual(highContrastDark['fill-extrusion-opacity'], 0.85);
+    assert.strictEqual(highContrastDark['fill-extrusion-vertical-gradient'], true);
+
+    const highContrastLight = resolve3DBuildingExtrusionPaint('high-contrast-review', false);
+    assert.deepStrictEqual(highContrastLight, highContrastDark);
+  });
+
+  it('returns slate-800 extrusion paint for light and imagery surfaces', () => {
+    const lightPaint = resolve3DBuildingExtrusionPaint('analyst-neutral', false);
+    assert.strictEqual(lightPaint['fill-extrusion-color'], '#1e293b');
+    assert.strictEqual(lightPaint['fill-extrusion-opacity'], 0.65);
+    assert.strictEqual(lightPaint['fill-extrusion-vertical-gradient'], true);
   });
 });

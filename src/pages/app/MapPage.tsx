@@ -614,6 +614,7 @@ import { MapStatusZone } from './map/MapStatusZone';
 import {
   deriveDefaultBaseMap,
   hasPersistedLocalBaseMap,
+  resolve3DBuildingExtrusionPaint,
   resolveMapCanvasBackgroundColor,
   resolveMapThemeConfig,
 } from './map/mapThemeSync';
@@ -1601,9 +1602,6 @@ export const MapPage = () => {
     if (viewParam === '3d' && lastUrl3DViewRef.current !== '3d') {
       lastUrl3DViewRef.current = '3d';
       setIs3DMap(true);
-      if (!searchParams.get('base')) {
-        setBaseMap('hybrid');
-      }
       if (mapRef.current && !viewpointParam) {
         mapRef.current.flyTo({
           pitch: 55,
@@ -1732,7 +1730,7 @@ export const MapPage = () => {
       cancelled = true;
       abortController.abort();
     };
-  }, [searchParams, isMotionReduced, setActiveLayersRaw, setBaseMap, setDrawerOpen, setIs3DMap, setRightDrawerTab, setSearchParams, setSelectedErf, setViewState, toast]);
+  }, [searchParams, isMotionReduced, setActiveLayersRaw, setDrawerOpen, setIs3DMap, setRightDrawerTab, setSearchParams, setSelectedErf, setViewState, toast]);
 
   // Synchronize watchlist URL filter params (?allotmentArea, ?zoning) on load and fly to matching suburb bounds
   const lastWatchlistBoundsKeyRef = useRef<string>('');
@@ -2761,6 +2759,11 @@ export const MapPage = () => {
 
   const themeConfig = useMemo(
     () => resolveMapThemeConfig(mapTheme, isDarkSurface),
+    [mapTheme, isDarkSurface]
+  );
+
+  const buildingExtrusionPaint = useMemo(
+    () => resolve3DBuildingExtrusionPaint(mapTheme, isDarkSurface),
     [mapTheme, isDarkSurface]
   );
 
@@ -5824,10 +5827,9 @@ export const MapPage = () => {
               source-layer="building"
               minzoom={13}
               paint={{
-                'fill-extrusion-color': '#1e293b',
+                ...buildingExtrusionPaint,
                 'fill-extrusion-height': ['get', 'render_height'],
                 'fill-extrusion-base': ['get', 'render_min_height'],
-                'fill-extrusion-opacity': 0.65,
               }}
             />
           </Source>

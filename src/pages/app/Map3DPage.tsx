@@ -3,15 +3,15 @@
  * FILE: src/pages/app/Map3DPage.tsx
  * PURPOSE:
  *   Lightweight launcher and redirect wrapper for /app/map3d that routes
- *   users into the unified 3D mode on /app/map (?view=3d&base=hybrid) while
+ *   users into the unified 3D mode on /app/map (?view=3d) while
  *   preserving SuperAdmin restriction semantics and public guest access.
  *
  * RESPONSIBILITIES:
  *   - Enforce SuperAdmin barrier screen (#superadmin-map3d-restriction) when
  *     isSuperAdmin && browseMode !== 'general'
- *   - Redirect permitted visitors to /app/map?view=3d&base=hybrid while
- *     forwarding incoming query parameters (erf, viewpoint, tab, base, etc.)
- *     and router location.state
+ *   - Redirect permitted visitors to /app/map?view=3d while forwarding
+ *     incoming query parameters (erf, viewpoint, tab, base, etc.) and
+ *     router location.state without overriding theme-derived basemap defaults
  *   - Re-export CAPE_TOWN_VIEWPOINTS, Viewpoint, and zoomToRangeMeters from
  *     @/pages/app/map/capeTownViewpoints for backward compatibility
  *
@@ -59,15 +59,13 @@ export {
 
 /**
  * Builds the canonical `/app/map` redirect URL for `/app/map3d`, forcing
- * `view=3d`, defaulting `base=hybrid` when unspecified, and preserving any
- * incoming query parameters (`erf`, `viewpoint`, `tab`, `lat`, `lng`, `z`).
+ * `view=3d` and preserving any incoming query parameters (`base`, `erf`,
+ * `viewpoint`, `tab`, `lat`, `lng`, `z`) so `MapPage` derives the default
+ * basemap from the active app theme when `base` is omitted.
  */
 export function buildUnifiedMap3DRedirectTarget(search: string): string {
   const params = new URLSearchParams(search);
   params.set('view', '3d');
-  if (!params.get('base')) {
-    params.set('base', 'hybrid');
-  }
   return `/app/map?${params.toString()}`;
 }
 
