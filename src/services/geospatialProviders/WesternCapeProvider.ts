@@ -66,9 +66,9 @@ export class WesternCapeProvider implements GeospatialDataProvider {
   readonly name = 'Western Cape Spatial Data Warehouse';
   readonly sourceType = 'western_cape_gov' as const;
   readonly description =
-    'Provincial spatial data warehouse providing regional agricultural holdings, CapeNature biodiversity conservation corridors, and provincial transport corridors.';
+    'Provincial spatial data warehouse providing regional agricultural holdings, CapeNature WCBSP biodiversity areas, NFEPA wetlands, aquifer vulnerability zones, and coastal management lines.';
   readonly defaultAttribution =
-    'Western Cape Government — Department of Agriculture & Environmental Affairs';
+    'Western Cape Government — Department of Environmental Affairs & Development Planning';
 
   private provincialLayers: DiscoveredGeospatialLayer[] = [];
 

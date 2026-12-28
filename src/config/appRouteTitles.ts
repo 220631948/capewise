@@ -112,6 +112,7 @@ export const APP_ROUTE_TITLES: readonly AppRouteTitleEntry[] = [
 
   // Specialist modules
   { pattern: '/app/heritage', title: 'Heritage' },
+  { pattern: '/app/environmental', title: 'Environmental NEMA Screener' },
   { pattern: '/app/appeals', title: 'Valuation Appeals' },
   { pattern: '/app/solar', title: 'Solar Analysis' },
   { pattern: '/app/rezoning-wizard', title: 'Rezoning Wizard' },

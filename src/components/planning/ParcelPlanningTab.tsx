@@ -86,6 +86,7 @@ import { StatutoryBlockerSection } from './permitwise/StatutoryBlockerSection';
 import type { StatutoryBlockerClientDeps } from '@/services/permitwise/statutoryBlockerClient';
 import { PermitRightsMatrixView } from './permitwise/PermitRightsMatrixView';
 import { EnvironmentalHazardCard } from './EnvironmentalHazardCard';
+import { NemaScreeningSummaryCard } from './NemaScreeningSummaryCard';
 import { EnvironmentalHazardService } from '@/services/spatial/EnvironmentalHazardService';
 import {
   Clock,
@@ -551,6 +552,12 @@ export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({
               parcelSg26={typeof feature.id === 'string' ? feature.id : undefined}
             />
           )}
+
+          {/* 4c. Deterministic 5-Theme NEMA Pre-Screener Summary & Deep Link */}
+          <NemaScreeningSummaryCard
+            feature={feature}
+            constructionYear={constructionYear}
+          />
 
           {/* 5. 1-Click Navigation to Full District Planning Studio */}
           <div className="pt-2">

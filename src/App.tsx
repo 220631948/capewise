@@ -211,6 +211,7 @@ const SuperAdminRolesPage = lazy(() => import('@/pages/app/SuperAdminRolesPage')
 const ImpersonationLogsPage = lazy(() => import('@/pages/app/ImpersonationLogsPage').then(m => ({ default: m.ImpersonationLogsPage })));
 const TenantDashboard = lazy(() => import('@/pages/app/TenantDashboard').then(m => ({ default: m.TenantDashboard })));
 const HeritagePage = lazy(() => import('@/pages/app/HeritagePage').then(m => ({ default: m.HeritagePage })));
+const EnvironmentalPage = lazy(() => import('@/pages/app/EnvironmentalPage').then(m => ({ default: m.EnvironmentalPage })));
 const ValuationAppealsPage = lazy(() => import('@/pages/app/ValuationAppealsPage').then(m => ({ default: m.ValuationAppealsPage })));
 const SolarPage = lazy(() => import('@/pages/app/SolarPage').then(m => ({ default: m.SolarPage })));
 const RezoningWizard = lazy(() => import('@/pages/planning/RezoningWizard').then(m => ({ default: m.RezoningWizard })));
@@ -255,6 +256,7 @@ const APP_ROUTE_COMPONENTS: Readonly<Record<string, React.ComponentType>> = {
   'data-status': DataStatusDashboard,
   library: LibraryPage,
   heritage: HeritagePage,
+  environmental: EnvironmentalPage,
   appeals: ValuationAppealsPage,
   solar: SolarPage,
   'planning/wizard': RezoningWizard,

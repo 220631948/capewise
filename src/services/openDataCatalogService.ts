@@ -321,6 +321,78 @@ export const CURATED_OPEN_DATASETS: OpenDatasetItem[] = [
     sourcePortal: 'Western Cape Government'
   },
   {
+    id: 'wcg-wcbsp-cba-esa',
+    title: 'Western Cape Biodiversity Spatial Plan (WCBSP CBA & ESA)',
+    category: 'environmental',
+    description: 'Open Western Cape Government & CapeNature Critical Biodiversity Areas (CBA1/CBA2) and Ecological Support Areas (ESA1/ESA2) for NEMA pre-screening.',
+    serviceUrl: 'https://gis.westerncape.gov.za/server/rest/services/CapeFarmMapper/Biodiversity/MapServer',
+    layerId: 0,
+    geometryType: 'polygon',
+    attribution: 'Western Cape Government & CapeNature — WCBSP',
+    updateCycle: 'Annual',
+    license: 'Western Cape Open Data Policy',
+    color: '#15803d', // green-700
+    recordCountEstimate: '94,000 biodiversity zones',
+    featured: true,
+    tags: ['western-cape', 'biodiversity', 'wcbsp', 'cba', 'esa', 'nema', 'capenature'],
+    keyFields: ['CBA_CAT', 'VEG_TYPE', 'SENSITIVITY', 'DISTRICT'],
+    sourcePortal: 'Western Cape Government'
+  },
+  {
+    id: 'wcg-nfeps-wetlands',
+    title: 'Western Cape NFEPA Wetlands & Watercourses',
+    category: 'environmental',
+    description: 'Open provincial freshwater ecosystems, NFEPA wetlands (500m NWA Section 21 WULA buffer), and perennial/non-perennial watercourses (32m NEMA buffer).',
+    serviceUrl: 'https://gis.westerncape.gov.za/server/rest/services/CapeFarmMapper/Hydrology/MapServer',
+    layerId: 1,
+    geometryType: 'polygon',
+    attribution: 'Western Cape Government — Department of Environmental Affairs & Development Planning',
+    updateCycle: 'Annual',
+    license: 'Western Cape Open Data Policy',
+    color: '#0284c7', // sky-600
+    recordCountEstimate: '48,500 freshwater features',
+    featured: true,
+    tags: ['western-cape', 'wetlands', 'watercourses', 'nfepa', 'wula', 'freshwater', 'nema'],
+    keyFields: ['WETLAND_TYPE', 'CATCHMENT', 'BUFFER_M', 'FEPA_STATUS'],
+    sourcePortal: 'Western Cape Government'
+  },
+  {
+    id: 'wcg-aquifer-vulnerability',
+    title: 'Western Cape Provincial Aquifer Vulnerability Zones',
+    category: 'environmental',
+    description: 'Provincial groundwater aquifer vulnerability polygons covering the Cape Flats, Table Mountain Group, and Atlantis aquifer systems.',
+    serviceUrl: 'https://gis.westerncape.gov.za/server/rest/services/CapeFarmMapper/Hydrology/MapServer',
+    layerId: 4,
+    geometryType: 'polygon',
+    attribution: 'Western Cape Government & Department of Water and Sanitation',
+    updateCycle: 'Annual',
+    license: 'Western Cape Open Data Policy',
+    color: '#0369a1', // sky-700
+    recordCountEstimate: '3,200 aquifer zones',
+    featured: false,
+    tags: ['western-cape', 'aquifer', 'groundwater', 'cape-flats', 'tmg', 'nema'],
+    keyFields: ['AQUIFER_SYS', 'VULN_CLASS', 'YIELD_CLASS'],
+    sourcePortal: 'Western Cape Government'
+  },
+  {
+    id: 'wcg-coastal-management-lines',
+    title: 'Western Cape Coastal Management & Setback Lines',
+    category: 'environmental',
+    description: 'Provincial NEM:ICMA coastal management lines, 100m High-Water Mark buffers, and coastal protection zone boundaries.',
+    serviceUrl: 'https://gis.westerncape.gov.za/server/rest/services/DEA_DP/CoastalManagementLines/MapServer',
+    layerId: 0,
+    geometryType: 'polygon',
+    attribution: 'Western Cape Government — DEA&DP Coastal Management',
+    updateCycle: 'Annual',
+    license: 'Western Cape Open Data Policy',
+    color: '#0891b2', // cyan-600
+    recordCountEstimate: '1,850 coastal reaches',
+    featured: false,
+    tags: ['western-cape', 'coastal', 'icma', 'hwm', 'setback', 'nema'],
+    keyFields: ['REACH_NAME', 'LINE_TYPE', 'GAZETTE_REF'],
+    sourcePortal: 'Western Cape Government'
+  },
+  {
     id: 'cct-property-disposals',
     title: 'Municipal Property Disposals (2025-2026)',
     category: 'valuation',

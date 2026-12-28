@@ -661,7 +661,7 @@ export async function buildDossierPdfDocument(
 }
 
 export interface StatutorySummaryPdfOptions {
-  dossierType: 'rezoning' | 'heritage' | 'valuation_appeal';
+  dossierType: 'rezoning' | 'heritage' | 'valuation_appeal' | 'eap_nema_screening';
   title: string;
   erfNumber: string;
   parcelId: string;

@@ -118,7 +118,9 @@ export function buildStatutoryDossierReopenUrl(dossier: StatutoryDossierRecord):
       ? '/app/planning/wizard'
       : dossier.dossierType === 'heritage'
         ? '/app/heritage'
-        : '/app/appeals';
+        : dossier.dossierType === 'eap_nema_screening'
+          ? '/app/environmental'
+          : '/app/appeals';
 
   return `${targetRoute}?erf=${encodeURIComponent(dossier.erfNumber)}&projectId=${encodeURIComponent(dossier.projectId)}&dossierId=${encodeURIComponent(dossier.id)}`;
 }

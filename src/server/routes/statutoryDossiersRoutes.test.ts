@@ -384,6 +384,80 @@ describe('statutoryDossiersRoutes auth isolation & persistence', () => {
     assert.strictEqual(badProvRes.getStatus(), 400);
   });
 
+  it('saves and reloads versioned eap_nema_screening dossiers without data loss', async () => {
+    const db = new MockFirestoreDb();
+    db.seed('saved_projects', 'proj-eap', { ownerUid: 'user-eap', tenantId: 'tenant-eap' });
+    const deps = {
+      getDb: () => db,
+      getAdminApp: () => ({ name: '[DEFAULT]' }) as any,
+      now: () => new Date('2026-12-28T08:00:00.000Z'),
+      generateId: () => 'sd-nema-1',
+    };
+
+    const saveHandler = createSaveStatutoryDossierHandler(deps);
+    const getHandler = createGetStatutoryDossierHandler(deps);
+
+    const payload = {
+      parcel: {
+        parcelId: 'C0160000000014230000000000',
+        erfNumber: '1423',
+        suburb: 'Zeekoevlei',
+        extentM2: 6500,
+        coordinates: [18.502, -34.07],
+      },
+      checklistOverrides: { indigenousVegetationClearanceHa: 2.5 },
+      processRoute: 'BASIC_ASSESSMENT',
+      themes: {
+        biodiversity: { verdict: 'INTERSECTS', sensitivityRating: 'Very High' },
+        freshwater: { verdict: 'INTERSECTS', sensitivityRating: 'Very High' },
+      },
+    };
+
+    const saveRes = makeMockRes();
+    await saveHandler(
+      makeAuthedReq({
+        uid: 'user-eap',
+        tenantId: 'tenant-eap',
+        params: { projectId: 'proj-eap' },
+        body: {
+          dossierId: null,
+          dossierType: 'eap_nema_screening',
+          erfNumber: '1423',
+          parcelId: 'C0160000000014230000000000',
+          suburb: 'Zeekoevlei',
+          provenance: {
+            parcelSource: 'live-cadastre',
+            heritageSource: 'cct-hpoz-static-seed',
+            datasetId: 'wcg-wcbsp-cba-esa',
+            retrievedAt: '2026-12-28T08:00:00.000Z',
+          },
+          payload,
+        },
+      }),
+      saveRes.res,
+      () => {}
+    );
+
+    assert.strictEqual(saveRes.getStatus(), 201);
+    assert.strictEqual(saveRes.getBody().dossier.dossierType, 'eap_nema_screening');
+    assert.strictEqual(saveRes.getBody().dossier.version, 1);
+
+    const getRes = makeMockRes();
+    await getHandler(
+      makeAuthedReq({
+        uid: 'user-eap',
+        tenantId: 'tenant-eap',
+        params: { projectId: 'proj-eap', dossierId: 'sd-nema-1' },
+      }),
+      getRes.res,
+      () => {}
+    );
+
+    assert.strictEqual(getRes.getStatus(), 200);
+    assert.deepStrictEqual(getRes.getBody().dossier.payload, payload);
+    assert.strictEqual(getRes.getBody().dossier.provenance.datasetId, 'wcg-wcbsp-cba-esa');
+  });
+
   it('client surfaces honest error when backend persistence fails or user is unauthenticated', async () => {
     await assert.rejects(
       () =>

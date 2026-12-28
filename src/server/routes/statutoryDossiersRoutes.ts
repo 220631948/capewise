@@ -50,6 +50,7 @@ const VALID_DOSSIER_TYPES = new Set<StatutoryDossierType>([
   'rezoning',
   'heritage',
   'valuation_appeal',
+  'eap_nema_screening',
 ]);
 
 const VALID_PARCEL_SOURCES = new Set<StatutoryParcelSource>([
@@ -294,7 +295,7 @@ export function createSaveStatutoryDossierHandler(
     const dossierType = body.dossierType;
     if (typeof dossierType !== 'string' || !VALID_DOSSIER_TYPES.has(dossierType as StatutoryDossierType)) {
       return res.status(400).json({
-        error: 'Invalid dossierType. Expected rezoning, heritage, or valuation_appeal.',
+        error: 'Invalid dossierType. Expected rezoning, heritage, valuation_appeal, or eap_nema_screening.',
         code: 'INVALID_PAYLOAD',
       });
     }
@@ -350,7 +351,9 @@ export function createSaveStatutoryDossierHandler(
         ? `Rezoning Dossier — Erf ${erfNumber}`
         : dossierType === 'heritage'
           ? `Heritage Screening — Erf ${erfNumber}`
-          : `Valuation Appeal — Erf ${erfNumber}`;
+          : dossierType === 'eap_nema_screening'
+            ? `NEMA Environmental Screening — Erf ${erfNumber}`
+            : `Valuation Appeal — Erf ${erfNumber}`;
     const title =
       typeof body.title === 'string' && body.title.trim().length > 0
         ? body.title.trim().slice(0, 200)

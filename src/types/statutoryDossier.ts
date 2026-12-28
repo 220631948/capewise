@@ -18,7 +18,11 @@
  * ============================================================
  */
 
-export type StatutoryDossierType = 'rezoning' | 'heritage' | 'valuation_appeal';
+export type StatutoryDossierType =
+  | 'rezoning'
+  | 'heritage'
+  | 'valuation_appeal'
+  | 'eap_nema_screening';
 
 export type StatutoryParcelSource = 'live-cadastre' | 'DEMO_FIXTURE_CADASTRE';
 

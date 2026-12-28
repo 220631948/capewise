@@ -120,6 +120,10 @@ describe('projectVerification helpers', () => {
       buildStatutoryDossierReopenUrl(makeDossier({ id: 'd-3', dossierType: 'valuation_appeal' })),
       '/app/appeals?erf=14289&projectId=proj-1&dossierId=d-3'
     );
+    assert.equal(
+      buildStatutoryDossierReopenUrl(makeDossier({ id: 'd-4', dossierType: 'eap_nema_screening' })),
+      '/app/environmental?erf=14289&projectId=proj-1&dossierId=d-4'
+    );
   });
 
   it('deduplicates adoptable dossier parcels while preserving provenance', () => {
