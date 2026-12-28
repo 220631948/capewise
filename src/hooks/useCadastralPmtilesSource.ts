@@ -49,10 +49,8 @@ import { useEffect, useMemo, useState } from 'react';
 import { resolveApiUrl } from '../utils/apiConfig';
 import {
   buildCadastralSourceSpec,
-  parseCadastrePmtilesDescriptor,
   type CadastralSourceSpec,
 } from '../services/tiles/pmtilesDescriptor';
-import type { CadastrePmtilesDescriptor } from '../types/pmtiles';
 
 /** Module-scope descriptor cache: fetched once per session/module scope. */
 let descriptorCache: unknown | null = null;
@@ -110,15 +108,4 @@ export function useCadastralPmtilesSource(): UseCadastralPmtilesSourceResult {
   }, [descriptor]);
 
   return { spec, descriptor, loaded };
-}
-
-/** Pure accessor: validate any descriptor payload without React. */
-export function validateCadastralDescriptor(input: unknown): {
-  ok: boolean;
-  value: CadastrePmtilesDescriptor | null;
-  code: string | null;
-} {
-  const parsed = parseCadastrePmtilesDescriptor(input);
-  if ('code' in parsed) return { ok: false, value: null, code: parsed.code };
-  return { ok: true, value: parsed.value, code: null };
 }

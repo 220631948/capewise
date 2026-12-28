@@ -171,6 +171,74 @@ interface OmniSearchPaletteProps {
   mapCenter?: { lat: number; lng: number };
 }
 
+export function isDemoFixtureHit(hit: any): boolean {
+  if (!hit || typeof hit !== 'object') return false;
+  return Boolean(
+    hit.recordProvenance === 'synthetic_seed' ||
+    hit.properties?.recordProvenance === 'synthetic_seed' ||
+    hit.status === 'demo' ||
+    hit.provenance === 'DEMO_FIXTURE_CADASTRE' ||
+    hit.isDemoFixture === true
+  );
+}
+
+export function isCachedOfflineHit(hit: any): boolean {
+  if (!hit || typeof hit !== 'object') return false;
+  if (isDemoFixtureHit(hit)) return false;
+  return Boolean(
+    hit._isInstantCadastre ||
+    hit.isOffline ||
+    hit.status === 'cached_offline' ||
+    hit.provenance === 'offline_cadastre' ||
+    hit.recordProvenance === 'live_synced_cache' ||
+    hit.properties?.isOfflineCadastre ||
+    hit.properties?.recordProvenance === 'live_synced_cache'
+  );
+}
+
+export function resolveSearchHitConfidence(hit: any): {
+  tier: DataConfidenceTier;
+  source: string;
+} {
+  if (isDemoFixtureHit(hit)) {
+    return {
+      tier: DataConfidenceTier.UNAVAILABLE,
+      source: 'Demo Fixture',
+    };
+  }
+
+  if (isCachedOfflineHit(hit)) {
+    return {
+      tier: DataConfidenceTier.ESTIMATED,
+      source: 'Cached CoCT Cadastre',
+    };
+  }
+
+  if (hit?._isGooglePlace) {
+    return {
+      tier: DataConfidenceTier.ESTIMATED,
+      source: 'Google Places',
+    };
+  }
+
+  if (hit?.id?.startsWith?.('area-code-')) {
+    return {
+      tier: DataConfidenceTier.ESTIMATED,
+      source: 'CoCT Area Index',
+    };
+  }
+
+  const isLiveVerified = Boolean(
+    hit?.status === 'live' ||
+    hit?.provenance?.verificationStatus === 'verified-source-record' ||
+    hit?.sg26Code
+  );
+  return {
+    tier: isLiveVerified ? DataConfidenceTier.VERIFIED : DataConfidenceTier.ESTIMATED,
+    source: 'CoCT Cadastre',
+  };
+}
+
 export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
   onSelectResult,
   className,
@@ -442,7 +510,10 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
           lng: guarded.lng,
           lat: guarded.lat,
           properties: h,
-          _isInstantCadastre: true,
+          recordProvenance: h.recordProvenance,
+          syncedAt: h.syncedAt,
+          status: h.recordProvenance === 'synthetic_seed' ? 'demo' : 'cached_offline',
+          _isInstantCadastre: h.recordProvenance !== 'synthetic_seed',
           isOffline: true,
         };
       }).filter(Boolean);
@@ -855,20 +926,12 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
     return `${Math.round(num).toLocaleString()} m²`;
   };
 
-  // Helper for determining data confidence tier
-  const extractConfidenceTier = (hit: any): DataConfidenceTier => {
-    const isEstimated = Boolean(hit._isGooglePlace || hit.id?.startsWith?.('area-code-'));
-    const isVerified =
-      !isEstimated &&
-      Boolean(
-        hit._isInstantCadastre ||
-        hit.isOffline ||
-        hit.provenance === 'offline_cadastre' ||
-        hit.properties?.isOfflineCadastre ||
-        hit.sg26Code
-      );
-    return isVerified ? DataConfidenceTier.VERIFIED : DataConfidenceTier.ESTIMATED;
-  };
+  // Helper for determining data confidence tier and truthful provenance source
+  const extractConfidenceTier = (hit: any): DataConfidenceTier =>
+    resolveSearchHitConfidence(hit).tier;
+
+  const extractConfidenceSource = (hit: any): string =>
+    resolveSearchHitConfidence(hit).source;
 
   const totalSearching = isSearching || isGoogleSearching;
 
@@ -1550,9 +1613,14 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
                                   SG: {sg26}
                                 </MetricValue>
                               )}
-                              {(hit._isInstantCadastre || hit.isOffline || hit.provenance === 'offline_cadastre' || hit.properties?.isOfflineCadastre) && (
+                              {isDemoFixtureHit(hit) && (
+                                <MetricValue variant="meta" weight="semibold" tone="secondary" className="px-1.5 py-0.5 rounded bg-muted border border-border-default flex items-center gap-0.5 shrink-0">
+                                  Demo
+                                </MetricValue>
+                              )}
+                              {!isDemoFixtureHit(hit) && isCachedOfflineHit(hit) && (
                                 <MetricValue variant="meta" weight="semibold" tone="warning" className="px-1.5 py-0.5 rounded bg-state-warning/10 border border-state-warning/20 flex items-center gap-0.5 shrink-0">
-                                  ⚡ Instant
+                                  Cached
                                 </MetricValue>
                               )}
                               {hit._isGooglePlace && (
@@ -1573,7 +1641,7 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
                               <ConfidenceBadge
                                 tier={confidenceTier}
                                 size="sm"
-                                source={hit._isGooglePlace ? 'Google Places' : 'CoCT Cadastre'}
+                                source={extractConfidenceSource(hit)}
                                 className="shrink-0"
                               />
                               {suburbName && (
