@@ -52,6 +52,9 @@
  *     fixtures to unified GET /api/planning/workspace hook with live Erf search,
  *     dynamic /api/suburbs directory, provenance badges, Firestore civic/change
  *     persistence, and working Retry recovery.
+ *   - 2026-12-28: Partitioned gated and empty-only studios into Clearance-Gated Modules
+ *     menu, synced active studio with ?tab= URL param, and auto-opened Automated Reports
+ *     when compiling an advisory planning brief from Observatory.
  *
  * AI AGENT NOTES:
  *   - All spatial references adhere to EPSG:4326 [lng, lat] with Null Island rejected.
@@ -76,7 +79,9 @@ import type {
   CivicFeedbackCategory,
   HousingSuitabilityScore,
   HousingSuitabilityWeights,
+  PlanningWorkspaceResponse,
   StudioProvenance,
+  StudioTab,
 } from '@/types/planning';
 import {
   LayoutDashboard,
@@ -100,6 +105,7 @@ import {
   X,
   ShieldAlert,
   Plus,
+  ChevronDown,
 } from 'lucide-react';
 import {
   buildCameraHandoff,
@@ -113,18 +119,102 @@ import { fetchActiveTenantBranding } from '@/services/branding/clientBranding';
 import { UdzTaxSimulatorStudio } from '@/components/tax/UdzTaxSimulatorStudio';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
 
-type StudioTab =
-  | 'observatory'
-  | 'housing'
-  | 'infrastructure'
-  | 'accessibility'
-  | 'change'
-  | 'hotspots'
-  | 'climate'
-  | 'community'
-  | 'screening'
-  | 'reports'
-  | 'tax_udz';
+export interface PlanningStudioDefinition {
+  id: StudioTab;
+  label: string;
+  icon: React.ComponentType<{ className?: string; 'aria-hidden'?: boolean }>;
+}
+
+export const PLANNING_STUDIO_DEFINITIONS: readonly PlanningStudioDefinition[] = [
+  { id: 'observatory', label: 'Observatory', icon: LayoutDashboard },
+  { id: 'housing', label: 'Housing MCDA', icon: Home },
+  { id: 'infrastructure', label: 'Infra Digital Twin', icon: Cpu },
+  { id: 'accessibility', label: '15-Min City', icon: Clock },
+  { id: 'change', label: 'Urban Change', icon: Layers },
+  { id: 'hotspots', label: 'Service Hotspots', icon: AlertOctagon },
+  { id: 'climate', label: 'Climate Resilience', icon: Waves },
+  { id: 'community', label: 'Civic Voice', icon: Users },
+  { id: 'screening', label: 'Pre-Screening', icon: Building2 },
+  { id: 'reports', label: 'Automated Reports', icon: FileSpreadsheet },
+  { id: 'tax_udz', label: 'SARS UDZ Tax Studio', icon: Percent },
+] as const;
+
+const DEFAULT_GATED_STUDIO_IDS: ReadonlySet<StudioTab> = new Set([
+  'accessibility',
+  'hotspots',
+  'climate',
+]);
+
+export function getStudioProvenance(
+  workspace: PlanningWorkspaceResponse | null,
+  tabId: StudioTab,
+): StudioProvenance | undefined {
+  if (!workspace) return undefined;
+  switch (tabId) {
+    case 'observatory':
+      return workspace.studios.observatory.provenance;
+    case 'housing':
+      return workspace.studios.housing.provenance;
+    case 'infrastructure':
+      return workspace.studios.infrastructure.provenance;
+    case 'accessibility':
+      return workspace.studios.accessibility.provenance;
+    case 'change':
+      return workspace.studios.change.provenance;
+    case 'hotspots':
+      return workspace.studios.hotspots.provenance;
+    case 'climate':
+      return workspace.studios.climate.provenance;
+    case 'community':
+      return workspace.studios.community.provenance;
+    case 'screening':
+      return workspace.studios.screening.provenance;
+    case 'reports':
+      return workspace.studios.reports.provenance;
+    case 'tax_udz':
+      return workspace.studios.taxUdz.provenance;
+  }
+}
+
+export interface GatedPlanningStudio extends PlanningStudioDefinition {
+  provenance?: StudioProvenance;
+}
+
+export interface PartitionedPlanningStudios {
+  primaryStudios: PlanningStudioDefinition[];
+  gatedStudios: GatedPlanningStudio[];
+}
+
+export function partitionPlanningStudios(
+  workspace: PlanningWorkspaceResponse | null,
+): PartitionedPlanningStudios {
+  const primaryStudios: PlanningStudioDefinition[] = [];
+  const gatedStudios: GatedPlanningStudio[] = [];
+
+  for (const studio of PLANNING_STUDIO_DEFINITIONS) {
+    if (!workspace) {
+      if (DEFAULT_GATED_STUDIO_IDS.has(studio.id)) {
+        gatedStudios.push({ ...studio });
+      } else {
+        primaryStudios.push(studio);
+      }
+      continue;
+    }
+
+    const provenance = getStudioProvenance(workspace, studio.id);
+    const isGatedAvailability = provenance?.availability === 'gated';
+    const isEmptyOnlyHotspots =
+      studio.id === 'hotspots' && workspace.studios.hotspots.clusters.length === 0;
+
+    if (isGatedAvailability || isEmptyOnlyHotspots) {
+      gatedStudios.push(provenance ? { ...studio, provenance } : { ...studio });
+    } else {
+      primaryStudios.push(studio);
+    }
+  }
+
+  return { primaryStudios, gatedStudios };
+}
 
 const CAPE_TOWN_FALLBACK_CENTER: [number, number] = [18.4241, -33.9249];
 
@@ -183,7 +273,6 @@ export const PlanningPage: React.FC = () => {
 
   const incomingErf = (location.state as { selectedErf?: ParcelRecord } | null)?.selectedErf;
 
-  const [activeTab, setActiveTab] = useState<StudioTab>('observatory');
   const [infraUnitsInput, setInfraUnitsInput] = useState<number>(120);
   const [appliedInfraUnits, setAppliedInfraUnits] = useState<number>(120);
   const [housingWeights, setHousingWeights] = useState<HousingSuitabilityWeights>(DEFAULT_HOUSING_WEIGHTS);
@@ -195,8 +284,10 @@ export const PlanningPage: React.FC = () => {
     error: studiosError,
     suburb: selectedGeography,
     erfId: selectedErfId,
+    activeTab,
     setSuburb: setSelectedGeography,
     setErfId: setSelectedErfId,
+    setActiveTab,
     retry,
     submitCommunityPin,
     upvoteCommunityPin,
@@ -207,6 +298,55 @@ export const PlanningPage: React.FC = () => {
     initialErfId: incomingErf?.id || null,
     infraUnits: appliedInfraUnits,
   });
+
+  const { primaryStudios, gatedStudios } = useMemo(
+    () => partitionPlanningStudios(workspace),
+    [workspace],
+  );
+  const primaryStudioIds = useMemo(
+    () => new Set(primaryStudios.map((studio) => studio.id)),
+    [primaryStudios],
+  );
+  const activeGatedStudio = useMemo(
+    () => gatedStudios.find((studio) => studio.id === activeTab) ?? null,
+    [gatedStudios, activeTab],
+  );
+  const [isGatedMenuOpen, setIsGatedMenuOpen] = useState<boolean>(false);
+  const gatedMenuContainerRef = useRef<HTMLDivElement | null>(null);
+  const gatedMenuTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const gatedMenuItemRefs = useRef<Array<HTMLButtonElement | null>>([]);
+  const primaryTabRefs = useRef<Partial<Record<StudioTab, HTMLButtonElement | null>>>({});
+
+  useEffect(() => {
+    if (gatedStudios.length === 0 && isGatedMenuOpen) {
+      setIsGatedMenuOpen(false);
+    }
+  }, [gatedStudios.length, isGatedMenuOpen]);
+
+  useEffect(() => {
+    if (!isGatedMenuOpen) return;
+    const handlePointerDown = (event: MouseEvent) => {
+      if (
+        gatedMenuContainerRef.current &&
+        !gatedMenuContainerRef.current.contains(event.target as Node)
+      ) {
+        setIsGatedMenuOpen(false);
+      }
+    };
+    const handleEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        setIsGatedMenuOpen(false);
+        gatedMenuTriggerRef.current?.focus();
+      }
+    };
+    document.addEventListener('mousedown', handlePointerDown);
+    document.addEventListener('keydown', handleEscape);
+    return () => {
+      document.removeEventListener('mousedown', handlePointerDown);
+      document.removeEventListener('keydown', handleEscape);
+    };
+  }, [isGatedMenuOpen]);
 
   // Dynamic suburb directory from live GET /api/suburbs
   const {
@@ -420,6 +560,7 @@ export const PlanningPage: React.FC = () => {
   };
 
   const handleGenerateReport = async () => {
+    setActiveTab('reports');
     reportAbortRef.current?.abort();
     const controller = new AbortController();
     reportAbortRef.current = controller;
@@ -599,51 +740,182 @@ export const PlanningPage: React.FC = () => {
         </div>
       </header>
 
-      {/* Navigation Sub-Tabs Bar (11 Studios) */}
-      <div role="tablist" aria-label="Planning studios" className="px-6 bg-elevated border-b border-border-default flex items-center gap-1 overflow-x-auto scrollbar-hide shrink-0">
-        {[
-          { id: 'observatory', label: '1. Observatory', icon: LayoutDashboard },
-          { id: 'housing', label: '2. Housing MCDA', icon: Home },
-          { id: 'infrastructure', label: '3. Infra Digital Twin', icon: Cpu },
-          { id: 'accessibility', label: '4. 15-Min City', icon: Clock },
-          { id: 'change', label: '5. Urban Change', icon: Layers },
-          { id: 'hotspots', label: '6. Service Hotspots', icon: AlertOctagon },
-          { id: 'climate', label: '7. Climate Resilience', icon: Waves },
-          { id: 'community', label: '8. Civic Voice', icon: Users },
-          { id: 'screening', label: '9. Pre-Screening', icon: Building2 },
-          { id: 'reports', label: '10. Automated Reports', icon: FileSpreadsheet },
-          { id: 'tax_udz', label: '11. SARS UDZ Tax Studio', icon: Percent },
-        ].map((tab) => {
-          const Icon = tab.icon;
-          const isActive = activeTab === tab.id;
-          return (
+      {/* Navigation Sub-Tabs Bar (Active Studios + Secondary Clearance-Gated Modules Menu) */}
+      <div className="px-6 bg-elevated border-b border-border-default flex items-center justify-between gap-3 shrink-0">
+        <div
+          role="tablist"
+          aria-label="Planning studios"
+          className="flex items-center gap-1 overflow-x-auto scrollbar-hide min-w-0 flex-1"
+        >
+          {primaryStudios.map((tab, idx) => {
+            const Icon = tab.icon;
+            const isActive = activeTab === tab.id;
+            const isFocusable = isActive || (!primaryStudioIds.has(activeTab) && idx === 0);
+            return (
+              <button
+                key={tab.id}
+                ref={(el) => {
+                  primaryTabRefs.current[tab.id] = el;
+                }}
+                id={`studio-tab-${tab.id}`}
+                type="button"
+                role="tab"
+                tabIndex={isFocusable ? 0 : -1}
+                aria-selected={isActive}
+                aria-controls={`studio-panel-${tab.id}`}
+                onClick={() => {
+                  setIsGatedMenuOpen(false);
+                  setActiveTab(tab.id);
+                }}
+                onKeyDown={(e) => {
+                  if (
+                    e.key !== 'ArrowRight' &&
+                    e.key !== 'ArrowLeft' &&
+                    e.key !== 'Home' &&
+                    e.key !== 'End'
+                  ) {
+                    return;
+                  }
+                  if (primaryStudios.length === 0) return;
+                  e.preventDefault();
+                  const currentIdx = primaryStudios.findIndex((s) => s.id === tab.id);
+                  const baseIdx = currentIdx === -1 ? 0 : currentIdx;
+                  let nextIdx = baseIdx;
+                  if (e.key === 'ArrowRight') {
+                    nextIdx = (baseIdx + 1) % primaryStudios.length;
+                  } else if (e.key === 'ArrowLeft') {
+                    nextIdx = (baseIdx - 1 + primaryStudios.length) % primaryStudios.length;
+                  } else if (e.key === 'Home') {
+                    nextIdx = 0;
+                  } else if (e.key === 'End') {
+                    nextIdx = primaryStudios.length - 1;
+                  }
+                  const nextStudio = primaryStudios[nextIdx];
+                  if (nextStudio) {
+                    setActiveTab(nextStudio.id);
+                    primaryTabRefs.current[nextStudio.id]?.focus();
+                  }
+                }}
+                className={cn(
+                  'px-3 py-2.5 min-h-[44px] text-xs font-semibold flex items-center gap-1.5 border-b-2 transition-all whitespace-nowrap cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
+                  isActive
+                    ? 'border-primary-500 text-primary-600 dark:text-primary-400 bg-primary-500/5 font-bold'
+                    : 'border-transparent text-surface-500 hover:text-fg-primary hover:bg-muted/50',
+                )}
+              >
+                <Icon className="w-3.5 h-3.5" aria-hidden />
+                <span>{tab.label}</span>
+              </button>
+            );
+          })}
+        </div>
+
+        {gatedStudios.length > 0 && (
+          <div ref={gatedMenuContainerRef} className="relative shrink-0 py-1">
             <button
-              key={tab.id}
-              id={`studio-tab-${tab.id}`}
-              role="tab"
-              aria-selected={isActive}
-              aria-controls={`studio-panel-${tab.id}`}
-              onClick={() => setActiveTab(tab.id as StudioTab)}
+              ref={gatedMenuTriggerRef}
+              id="planning-gated-modules-trigger"
+              type="button"
+              aria-haspopup="menu"
+              aria-expanded={isGatedMenuOpen}
+              aria-controls="planning-gated-modules-menu"
+              onClick={() => setIsGatedMenuOpen((prev) => !prev)}
               onKeyDown={(e) => {
-                if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
-                e.preventDefault();
-                const order: StudioTab[] = ['observatory', 'housing', 'infrastructure', 'accessibility', 'change', 'hotspots', 'climate', 'community', 'screening', 'reports', 'tax_udz'];
-                const idx = order.indexOf(activeTab);
-                const next = e.key === 'ArrowRight' ? order[(idx + 1) % order.length] : order[(idx - 1 + order.length) % order.length];
-                setActiveTab(next);
+                if (e.key === 'ArrowDown' && !isGatedMenuOpen) {
+                  e.preventDefault();
+                  setIsGatedMenuOpen(true);
+                  window.setTimeout(() => {
+                    gatedMenuItemRefs.current[0]?.focus();
+                  }, 0);
+                }
               }}
               className={cn(
-                'px-3 py-2.5 min-h-[44px] text-xs font-semibold flex items-center gap-1.5 border-b-2 transition-all whitespace-nowrap cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
-                isActive
-                  ? 'border-primary-500 text-primary-600 dark:text-primary-400 bg-primary-500/5 font-bold'
-                  : 'border-transparent text-surface-500 hover:text-fg-primary hover:bg-muted/50',
+                'px-3 py-1.5 min-h-[44px] rounded-lg border text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
+                activeGatedStudio
+                  ? 'border-state-warning/40 bg-state-warning/10 text-fg-primary'
+                  : 'border-border-default bg-elevated text-fg-secondary hover:text-fg-primary hover:bg-muted/50',
               )}
             >
-              <Icon className="w-3.5 h-3.5" aria-hidden />
-              <span>{tab.label}</span>
+              <ShieldAlert className="w-3.5 h-3.5 text-state-warning shrink-0" aria-hidden />
+              <span>Clearance-Gated Modules</span>
+              <span className="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded-full bg-muted text-fg-secondary">
+                {gatedStudios.length}
+              </span>
+              <ChevronDown
+                className={cn('w-3.5 h-3.5 transition-transform', isGatedMenuOpen && 'rotate-180')}
+                aria-hidden
+              />
             </button>
-          );
-        })}
+
+            {isGatedMenuOpen && (
+              <div
+                id="planning-gated-modules-menu"
+                role="menu"
+                aria-labelledby="planning-gated-modules-trigger"
+                className="absolute right-0 top-full mt-1 z-tool-strip w-80 max-w-[calc(100vw-2rem)] rounded-xl border border-border-default bg-elevated shadow-elevation-2 p-1.5 space-y-1"
+              >
+                <p className="px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-surface-400">
+                  Requires Municipal Clearance or Live Feed
+                </p>
+                {gatedStudios.map((studio, idx) => {
+                  const Icon = studio.icon;
+                  const isActive = activeTab === studio.id;
+                  const availabilityLabel = studio.provenance?.availability ?? 'gated';
+                  return (
+                    <button
+                      key={studio.id}
+                      ref={(el) => {
+                        gatedMenuItemRefs.current[idx] = el;
+                      }}
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setActiveTab(studio.id);
+                        setIsGatedMenuOpen(false);
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === 'ArrowDown') {
+                          e.preventDefault();
+                          gatedMenuItemRefs.current[(idx + 1) % gatedStudios.length]?.focus();
+                        } else if (e.key === 'ArrowUp') {
+                          e.preventDefault();
+                          gatedMenuItemRefs.current[
+                            (idx - 1 + gatedStudios.length) % gatedStudios.length
+                          ]?.focus();
+                        } else if (e.key === 'Home') {
+                          e.preventDefault();
+                          gatedMenuItemRefs.current[0]?.focus();
+                        } else if (e.key === 'End') {
+                          e.preventDefault();
+                          gatedMenuItemRefs.current[gatedStudios.length - 1]?.focus();
+                        }
+                      }}
+                      className={cn(
+                        'w-full text-left px-3 py-2 min-h-[44px] rounded-lg transition-colors flex flex-col gap-1 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
+                        isActive ? 'bg-primary-500/10 text-fg-primary' : 'hover:bg-muted/70 text-fg-primary',
+                      )}
+                    >
+                      <div className="flex items-center justify-between gap-2 w-full">
+                        <span className="text-xs font-semibold flex items-center gap-1.5">
+                          <Icon className="w-3.5 h-3.5 text-surface-500 shrink-0" aria-hidden />
+                          <span>{studio.label}</span>
+                        </span>
+                        <span className="text-[10px] font-bold uppercase font-mono px-1.5 py-0.5 rounded border border-state-warning/20 bg-state-warning/10 text-state-warning">
+                          {availabilityLabel}
+                        </span>
+                      </div>
+                      {studio.provenance?.note && (
+                        <span className="text-[11px] text-fg-secondary leading-snug">
+                          {studio.provenance.note}
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        )}
       </div>
 
       {/* Workspace Body */}
@@ -1003,10 +1275,19 @@ export const PlanningPage: React.FC = () => {
 
         {/* STUDIO 4: 15-MINUTE-CITY ACCESSIBILITY */}
         {activeTab === 'accessibility' && (
-          <div id="studio-panel-accessibility" role="tabpanel" aria-labelledby="studio-tab-accessibility" className="space-y-6">
+          <div
+            id="studio-panel-accessibility"
+            role="tabpanel"
+            aria-labelledby={
+              primaryStudioIds.has('accessibility')
+                ? 'studio-tab-accessibility'
+                : 'studio-heading-accessibility'
+            }
+            className="space-y-6"
+          >
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
-                <h2 className="text-base font-bold text-fg-primary">
+                <h2 id="studio-heading-accessibility" className="text-base font-bold text-fg-primary">
                   15-Minute-City Accessibility Studio
                 </h2>
                 <p className="text-xs text-surface-500">
@@ -1144,10 +1425,19 @@ export const PlanningPage: React.FC = () => {
 
         {/* STUDIO 6: SERVICE REQUEST HOTSPOTS */}
         {activeTab === 'hotspots' && (
-          <div id="studio-panel-hotspots" role="tabpanel" aria-labelledby="studio-tab-hotspots" className="space-y-6">
+          <div
+            id="studio-panel-hotspots"
+            role="tabpanel"
+            aria-labelledby={
+              primaryStudioIds.has('hotspots')
+                ? 'studio-tab-hotspots'
+                : 'studio-heading-hotspots'
+            }
+            className="space-y-6"
+          >
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
-                <h2 className="text-base font-bold text-fg-primary">
+                <h2 id="studio-heading-hotspots" className="text-base font-bold text-fg-primary">
                   Municipal Maintenance & C3 Service Hotspots
                 </h2>
                 <p className="text-xs text-surface-500">
@@ -1214,10 +1504,19 @@ export const PlanningPage: React.FC = () => {
 
         {/* STUDIO 7: CLIMATE RESILIENCE */}
         {activeTab === 'climate' && (
-          <div id="studio-panel-climate" role="tabpanel" aria-labelledby="studio-tab-climate" className="space-y-6">
+          <div
+            id="studio-panel-climate"
+            role="tabpanel"
+            aria-labelledby={
+              primaryStudioIds.has('climate')
+                ? 'studio-tab-climate'
+                : 'studio-heading-climate'
+            }
+            className="space-y-6"
+          >
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
-                <h2 className="text-base font-bold text-fg-primary">
+                <h2 id="studio-heading-climate" className="text-base font-bold text-fg-primary">
                   Multi-Hazard Climate & Environmental Resilience
                 </h2>
                 <p className="text-xs text-surface-500">

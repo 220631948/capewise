@@ -553,6 +553,19 @@ export interface PlanningAgentActivity {
 
 export type StudioAvailability = 'live' | 'derived' | 'empty' | 'gated' | 'unavailable';
 
+export type StudioTab =
+  | 'observatory'
+  | 'housing'
+  | 'infrastructure'
+  | 'accessibility'
+  | 'change'
+  | 'hotspots'
+  | 'climate'
+  | 'community'
+  | 'screening'
+  | 'reports'
+  | 'tax_udz';
+
 export interface StudioProvenance {
   source: string;
   custodian: string;

@@ -3,12 +3,14 @@
  * FILE: src/hooks/__tests__/usePlanningWorkspace.unit.test.tsx
  * PURPOSE:
  *   Unit tests verifying AbortController cancellation, URL query parameter
- *   synchronization (?suburb= and ?erf=), and working Retry recovery in
+ *   synchronization (?suburb=, ?erf=, and ?tab=), and working Retry recovery in
  *   src/hooks/usePlanningWorkspace.ts.
  *
  * RESPONSIBILITIES:
  *   - Verify initial workspace fetch reads ?suburb= and ?erf= from URL
  *   - Verify changing suburb/erf updates URL query params and aborts stale requests
+ *   - Verify ?tab= hydrates activeTab, validates against StudioTab, falls back to observatory,
+ *     and updates URL without re-fetching the workspace
  *   - Verify retry() re-issues the request preserving suburb & erfId and clears errors
  *
  * ARCHITECTURE ROLE:
@@ -344,6 +346,64 @@ test('usePlanningWorkspace retry() re-issues request preserving suburb and erfId
     assert.equal(harness.state.workspace?.activeParcel?.erfNumber, '8842');
 
     await harness.unmount();
+  } finally {
+    dom.cleanup();
+  }
+});
+
+test('usePlanningWorkspace syncs ?tab= with URL, falls back to observatory on invalid values, and does not re-fetch on tab switch', async () => {
+  const dom = setupDom();
+  try {
+    let fetchCount = 0;
+    const fetchImpl: typeof fetch = async () => {
+      fetchCount += 1;
+      return new Response(JSON.stringify(makeWorkspaceFixture('Retreat')), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    };
+
+    // Valid ?tab=screening hydrates directly
+    const screeningHarness = await mountWorkspaceHook(
+      dom.container,
+      '/app/planning?suburb=Retreat&tab=screening',
+      fetchImpl,
+    );
+
+    assert.equal(screeningHarness.state.suburb, 'Retreat');
+    assert.equal(screeningHarness.state.activeTab, 'screening');
+    assert.equal(fetchCount, 1);
+
+    // Switching tab updates ?tab= while preserving ?suburb= and does NOT trigger another fetch
+    await act(async () => {
+      screeningHarness.state.setActiveTab('reports');
+    });
+
+    assert.equal(screeningHarness.state.activeTab, 'reports');
+    assert(screeningHarness.search.includes('suburb=Retreat'));
+    assert(screeningHarness.search.includes('tab=reports'));
+    assert.equal(fetchCount, 1, 'Tab change must not re-fetch /api/planning/workspace');
+
+    // Changing suburb preserves ?tab=reports
+    await act(async () => {
+      screeningHarness.state.setSuburb('Sea Point');
+    });
+
+    assert.equal(screeningHarness.state.activeTab, 'reports');
+    assert(screeningHarness.search.includes('suburb=Sea+Point'));
+    assert(screeningHarness.search.includes('tab=reports'));
+    assert.equal(fetchCount, 2);
+
+    await screeningHarness.unmount();
+
+    // Unknown ?tab= value falls back to observatory
+    const invalidTabHarness = await mountWorkspaceHook(
+      dom.container,
+      '/app/planning?suburb=Retreat&tab=nonexistent_studio',
+      fetchImpl,
+    );
+    assert.equal(invalidTabHarness.state.activeTab, 'observatory');
+    await invalidTabHarness.unmount();
   } finally {
     dom.cleanup();
   }

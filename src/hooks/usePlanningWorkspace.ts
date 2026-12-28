@@ -5,12 +5,12 @@
  *   Unified data-fetching and mutation hook for /app/planning.
  *   Replaces the multi-step client-side studio waterfall with a single
  *   abortable GET /api/planning/workspace request synchronized with
- *   URL query parameters (?suburb= and ?erf=) and backed by authenticated
+ *   URL query parameters (?suburb=, ?erf=, and ?tab=) and backed by authenticated
  *   server-side mutations for civic pins, upvotes, change verifications,
  *   and advisory planning reports.
  *
  * RESPONSIBILITIES:
- *   - Synchronize selected suburb and optional erfId with URL search params
+ *   - Synchronize selected suburb, optional erfId, and active studio tab with URL search params
  *   - Fetch GET /api/planning/workspace with Bearer auth and AbortController
  *   - Provide a real retry() trigger that preserves current suburb and erfId
  *   - Execute authenticated mutations against POST /api/planning/community,
@@ -33,11 +33,12 @@
  *   - @/types/planning (PlanningWorkspaceResponse, AutomatedPlanningReport, ...)
  *
  * DATA FLOW:
- *   Input: URL query params (?suburb=, ?erf=), optional initialErfId/initialSuburb, infraUnits
- *   Output: workspace payload, loading/error states, retry(), suburb/erf setters, mutation handlers
+ *   Input: URL query params (?suburb=, ?erf=, ?tab=), optional initialErfId/initialSuburb, infraUnits
+ *   Output: workspace payload, loading/error states, retry(), suburb/erf/tab setters, mutation handlers
  *
  * CHANGE NOTES:
  *   - 2026-12-27: Initial creation replacing PlanningPage multi-step useEffect waterfall.
+ *   - 2026-12-28: Synchronized active studio tab with validated ?tab= URL query parameter.
  *
  * AI AGENT NOTES:
  *   - Always cancel stale requests via AbortController when suburb, erfId, or
@@ -54,11 +55,35 @@ import type {
   CivicFeedbackCategory,
   ParticipatorySubmission,
   PlanningWorkspaceResponse,
+  StudioTab,
   UrbanChangeObservation,
   VerificationStatus,
 } from '@/types/planning';
 
 const DEFAULT_SUBURB = 'Cape Town';
+
+export const DEFAULT_STUDIO_TAB: StudioTab = 'observatory';
+
+export const STUDIO_TABS: readonly StudioTab[] = [
+  'observatory',
+  'housing',
+  'infrastructure',
+  'accessibility',
+  'change',
+  'hotspots',
+  'climate',
+  'community',
+  'screening',
+  'reports',
+  'tax_udz',
+] as const;
+
+const STUDIO_TAB_SET: ReadonlySet<string> = new Set(STUDIO_TABS);
+
+export function parseStudioTab(raw: string | null | undefined): StudioTab {
+  const cleaned = raw?.trim().toLowerCase() ?? '';
+  return STUDIO_TAB_SET.has(cleaned) ? (cleaned as StudioTab) : DEFAULT_STUDIO_TAB;
+}
 
 export interface CommunityPinDraft {
   category: CivicFeedbackCategory;
@@ -83,8 +108,10 @@ export interface UsePlanningWorkspaceResult {
   error: string | null;
   suburb: string;
   erfId: string | null;
+  activeTab: StudioTab;
   setSuburb: (nextSuburb: string) => void;
   setErfId: (nextErfId: string | null, nextSuburb?: string) => void;
+  setActiveTab: (nextTab: StudioTab) => void;
   retry: () => void;
   submitCommunityPin: (draft: CommunityPinDraft) => Promise<ParticipatorySubmission>;
   upvoteCommunityPin: (id: string) => Promise<number>;
@@ -132,6 +159,7 @@ export function usePlanningWorkspace(
   const [searchParams, setSearchParams] = useSearchParams();
   const urlSuburb = searchParams.get('suburb')?.trim() || '';
   const urlErfId = searchParams.get('erf')?.trim() || null;
+  const activeTab = parseStudioTab(searchParams.get('tab'));
 
   const suburb = urlSuburb || initialSuburb?.trim() || DEFAULT_SUBURB;
   const erfId = urlErfId || initialErfId?.trim() || null;
@@ -175,7 +203,8 @@ export function usePlanningWorkspace(
         const headers = await buildAuthHeaders(false);
         if (controller.signal.aborted) return;
 
-        const response = await fetchImplRef.current(
+        const invokeFetch = fetchImplRef.current;
+        const response = await invokeFetch(
           `/api/planning/workspace?${params.toString()}`,
           {
             method: 'GET',
@@ -261,6 +290,21 @@ export function usePlanningWorkspace(
     [setSearchParams],
   );
 
+  const setActiveTab = useCallback(
+    (nextTab: StudioTab) => {
+      const validated = parseStudioTab(nextTab);
+      setSearchParams(
+        (prev) => {
+          const next = new URLSearchParams(prev);
+          next.set('tab', validated);
+          return next;
+        },
+        { replace: true },
+      );
+    },
+    [setSearchParams],
+  );
+
   const retry = useCallback(() => {
     setReloadNonce((n) => n + 1);
   }, []);
@@ -268,7 +312,8 @@ export function usePlanningWorkspace(
   const submitCommunityPin = useCallback(
     async (draft: CommunityPinDraft): Promise<ParticipatorySubmission> => {
       const headers = await buildAuthHeaders(true);
-      const response = await fetchImplRef.current('/api/planning/community', {
+      const invokeFetch = fetchImplRef.current;
+      const response = await invokeFetch('/api/planning/community', {
         method: 'POST',
         headers,
         body: JSON.stringify({
@@ -310,7 +355,8 @@ export function usePlanningWorkspace(
   const upvoteCommunityPin = useCallback(
     async (id: string): Promise<number> => {
       const headers = await buildAuthHeaders(false);
-      const response = await fetchImplRef.current(
+      const invokeFetch = fetchImplRef.current;
+      const response = await invokeFetch(
         `/api/planning/community/${encodeURIComponent(id)}/upvote`,
         {
           method: 'POST',
@@ -349,7 +395,8 @@ export function usePlanningWorkspace(
       notes?: string,
     ): Promise<UrbanChangeObservation> => {
       const headers = await buildAuthHeaders(true);
-      const response = await fetchImplRef.current(
+      const invokeFetch = fetchImplRef.current;
+      const response = await invokeFetch(
         `/api/planning/change-observations/${encodeURIComponent(id)}`,
         {
           method: 'PATCH',
@@ -393,7 +440,8 @@ export function usePlanningWorkspace(
       signal?: AbortSignal,
     ): Promise<AutomatedPlanningReport> => {
       const headers = await buildAuthHeaders(true);
-      const response = await fetchImplRef.current('/api/planning/workspace/report', {
+      const invokeFetch = fetchImplRef.current;
+      const response = await invokeFetch('/api/planning/workspace/report', {
         method: 'POST',
         headers,
         signal,
@@ -419,8 +467,10 @@ export function usePlanningWorkspace(
     error,
     suburb,
     erfId,
+    activeTab,
     setSuburb,
     setErfId,
+    setActiveTab,
     retry,
     submitCommunityPin,
     upvoteCommunityPin,
