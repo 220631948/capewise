@@ -32,6 +32,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import React, { act } from 'react';
 import { registerFirebaseTeardown, TestProviders, withJsdom } from '@/test';
+import { WorkspaceContext } from '@/contexts/WorkspaceContext';
 
 registerFirebaseTeardown();
 
@@ -39,6 +40,8 @@ interface DomHarness {
   container: HTMLElement;
   mount: (element: React.ReactElement) => Promise<void>;
   unmount: () => Promise<void>;
+  spy: MapSpyState;
+  setReducedMotion: (matches: boolean) => void;
 }
 
 async function withDom(fn: (h: DomHarness) => Promise<void>): Promise<void> {
@@ -109,8 +112,13 @@ const SPY_KEY = '__MAP3D_CAMERA_TEST_SPY__';
 
 const workspaceValue = {
   activeProject: null,
-  setActiveProject: async () => {},
-};
+  setActiveProjectId: async () => {},
+  isLoading: false,
+  exportProjectGeoJSON: () => {},
+  activeTenantId: null,
+  setActiveTenantId: () => {},
+  updateProject: async () => {},
+} as any;
 
 const profileValue = {
   profile: null,
