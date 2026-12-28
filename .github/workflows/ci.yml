@@ -547,6 +547,8 @@ jobs:
           DEV_TEST_ONBOARDING_PASSWORD: E2eSeedPassword1!
           DEV_TEST_ONBOARDING_UID: dev-onboarding-uid
         run: |
+          # The single-quoted command string is intentionally evaluated by firebase emulators:exec's inner shell.
+          # shellcheck disable=SC2016
           /tmp/firebase-cli/node_modules/.bin/firebase emulators:exec \
             --project capewise-fd-dev \
             --only auth,firestore \
