@@ -269,7 +269,7 @@ export const AnnotationEditor: React.FC<AnnotationEditorProps> = ({
               value={projectId}
               onChange={(e) => setProjectId(e.target.value)}
               aria-label="Link Project"
-              className="w-full h-8 px-2 bg-surface-50 border border-surface-200 rounded-md text-xs focus:outline-none focus:ring-1 focus:ring-surface-400"
+              className="w-full h-8 px-2 bg-surface-50 border border-border-control rounded-md text-xs focus:outline-none focus:ring-1 focus:ring-surface-400"
             >
               <option value="">None</option>
               {projects.map(p => (
@@ -364,7 +364,7 @@ export const AnnotationEditor: React.FC<AnnotationEditorProps> = ({
           <Button 
             onClick={handleSave} 
             disabled={isSaving || !title.trim()}
-            className="w-full h-9 text-xs font-semibold"
+            className="w-full h-9 bg-state-error-solid hover:bg-state-error-solid/90 text-state-error-on-solid text-xs font-semibold"
           >
             {isSaving ? 'Saving...' : (initialTitle ? 'Update Annotation' : 'Save Annotation')}
           </Button>
