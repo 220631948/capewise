@@ -295,7 +295,7 @@ export const TenantSwitcher: React.FC<TenantSwitcherProps> = ({
             <span className="font-bold truncate text-surface-900 text-xs leading-tight">
               {activeTenant.name}
             </span>
-            <span className="text-[9px] text-surface-600 font-mono truncate leading-none mt-1 uppercase tracking-wider">
+            <span className="text-caption text-surface-600 font-mono truncate leading-none mt-1 uppercase tracking-wider">
               {shortId ? `ID: ${shortId}` : 'Verified Workspace'}
             </span>
           </div>
@@ -552,7 +552,7 @@ export const TenantSwitcher: React.FC<TenantSwitcherProps> = ({
             <span className="font-bold truncate text-surface-900 group-hover:text-surface-900 transition-colors text-xs leading-tight">
               {activeTenant.name}
             </span>
-            <span className="text-[9px] text-surface-600 font-mono truncate leading-none mt-1 uppercase tracking-wider">
+            <span className="text-caption text-surface-600 font-mono truncate leading-none mt-1 uppercase tracking-wider">
               Global Root Control
             </span>
           </div>
@@ -589,7 +589,7 @@ export const TenantSwitcher: React.FC<TenantSwitcherProps> = ({
               aria-label="Available platform workspaces"
               className="absolute left-0 right-0 bottom-full mb-2 bg-surface-50 dark:bg-surface-100 border border-surface-200 dark:border-surface-300 rounded-xl shadow-[0_4px_30px_rgba(0,0,0,0.85)] z-50 overflow-hidden p-1 max-h-72 overflow-y-auto"
             >
-              <div className="p-2 border-b border-surface-200 dark:border-surface-300 flex items-center gap-1.5 text-[9px] text-state-error font-bold tracking-wider uppercase font-mono">
+              <div className="p-2 border-b border-surface-200 dark:border-surface-300 flex items-center gap-1.5 text-caption text-state-error font-bold tracking-wider uppercase font-mono">
                 <Shield className="w-3.5 h-3.5" aria-hidden="true" />
                 Platform Workspaces
               </div>
@@ -625,7 +625,7 @@ export const TenantSwitcher: React.FC<TenantSwitcherProps> = ({
                           <span className="truncate pr-4 text-xs font-semibold text-surface-900 group-hover:text-surface-900">
                             {ten.name}
                           </span>
-                          <span className="text-[9px] text-surface-500 font-normal truncate mt-1">
+                          <span className="text-caption text-surface-500 font-normal truncate mt-1">
                             {ten.desc || ten.id}
                           </span>
                         </div>
