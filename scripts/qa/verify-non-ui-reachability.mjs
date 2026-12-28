@@ -53,6 +53,8 @@
  *     `src/entry-server.tsx` to ENTRY_POINTS after removing 55 dead UI files.
  *   - 2026-12-25: Deleted 10 orphaned UI/map modules and tightened UI_ALLOWLIST
  *     from 12 entries down to 2 static-contract-read-only UI files.
+ *   - 2026-12-28: Removed src/hooks/useSiteReport.ts from ALLOWLIST after
+ *     deleting the unused hook module.
  *
  * AI AGENT NOTES:
  *   - Never widen ALLOWLIST or UI_ALLOWLIST to silence a newly orphaned module;
@@ -86,10 +88,6 @@ const RESOLVE_EXTS = ['.ts', '.tsx', '.mts', '.cts', '.js', '.jsx', '.mjs', '.cj
 export const ALLOWLIST = new Map([
   ['src/db/drizzle.config.ts', 'Drizzle CLI configuration and scripts/pbi043.energySchema.test.ts'],
   ['src/server/functions/seedDatabase.ts', 'CLI-invoked via scripts/seed.ts and scripts/db/run_seed.ts'],
-  [
-    'src/hooks/useSiteReport.ts',
-    'Hardened fail-closed standalone parcel hook retained for external/standalone callers outside ParcelDetailContext and covered by unit tests',
-  ],
 ]);
 
 /**

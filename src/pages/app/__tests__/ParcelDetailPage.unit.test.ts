@@ -376,10 +376,6 @@ async function runTests() {
       path.join(process.cwd(), 'src/components/valuation/ComparableSalesPanel.tsx'),
       'utf8'
     );
-    const useSiteReportSrc = fs.readFileSync(
-      path.join(process.cwd(), 'src/hooks/useSiteReport.ts'),
-      'utf8'
-    );
 
     // ParcelDetailPage owns ParcelDetailProvider and consumes useParcelDetail
     assert.ok(
@@ -430,22 +426,6 @@ async function runTests() {
     assert.ok(
       !stripBlockComments(comparablePanelSrc).includes('useSiteReport'),
       'ComparableSalesPanel must not import or call useSiteReport'
-    );
-
-    // useSiteReport must be hardened without DEFAULT_ACTIVE_PARCEL or ERF 1554 fallback
-    const useSiteReportCode = stripBlockComments(useSiteReportSrc);
-    assert.ok(
-      !useSiteReportCode.includes('DEFAULT_ACTIVE_PARCEL'),
-      'useSiteReport.ts must delete DEFAULT_ACTIVE_PARCEL'
-    );
-    assert.ok(
-      !useSiteReportCode.includes("capewise_active_parcel'") &&
-        !useSiteReportCode.includes('"capewise_active_parcel"'),
-      'useSiteReport.ts must not silently substitute localStorage capewise_active_parcel'
-    );
-    assert.ok(
-      useSiteReportCode.includes('allowFallback: false') && useSiteReportCode.includes('signal:'),
-      'useSiteReport.ts must pass { allowFallback: false, signal }'
     );
 
     console.log('PASS: ParcelDetailContext ownership, single ML panel mount, and consolidated PDF export');
