@@ -67,15 +67,15 @@ export const ForecastPanel: React.FC<Props> = ({ forecast, className }) => {
 
       <div className="grid grid-cols-3 gap-2 mb-4">
         <div className="bg-surface-50 border border-surface-100 rounded px-2.5 py-2 flex flex-col justify-center items-center">
-            <span className="text-[9px] font-bold text-surface-400 uppercase">1 Year</span>
+            <span className="text-caption font-bold text-surface-400 uppercase">1 Year</span>
             <span className={cn("text-xs font-bold mt-0.5", trendColor)}>{formatCurrency(forecast.forecastValue1Year)}</span>
         </div>
         <div className="bg-surface-50 border border-surface-100 rounded px-2.5 py-2 flex flex-col justify-center items-center">
-            <span className="text-[9px] font-bold text-surface-400 uppercase">3 Years</span>
+            <span className="text-caption font-bold text-surface-400 uppercase">3 Years</span>
             <span className={cn("text-xs font-bold mt-0.5", trendColor)}>{formatCurrency(forecast.forecastValue3Year)}</span>
         </div>
         <div className="bg-surface-50 border border-surface-100 rounded px-2.5 py-2 flex flex-col justify-center items-center">
-            <span className="text-[9px] font-bold text-surface-400 uppercase">5 Years</span>
+            <span className="text-caption font-bold text-surface-400 uppercase">5 Years</span>
             <span className={cn("text-xs font-bold mt-0.5", trendColor)}>{formatCurrency(forecast.forecastValue5Year)}</span>
         </div>
       </div>
@@ -86,14 +86,14 @@ export const ForecastPanel: React.FC<Props> = ({ forecast, className }) => {
 
       <div className="mt-3 p-2 bg-surface-50 border border-surface-200 rounded flex gap-2">
         <Info className="w-3.5 h-3.5 text-surface-400 mt-0.5 shrink-0" />
-        <div className="text-[9px] text-surface-500 leading-relaxed">
+        <div className="text-caption text-surface-500 leading-relaxed">
           <p className="mb-1"><span className="font-semibold text-surface-700">Methodology:</span> {forecast.method}</p>
           <p>This is a purely algorithmic estimation for educational purposes and does not constitute financial advice. Predictions become highly uncertain over longer horizons.</p>
         </div>
       </div>
       
       <div className="mt-3 pt-2 pl-1 border-t border-surface-200 flex justify-end items-center">
-         <span className="text-[9px] text-surface-400">{new Date(forecast.evaluatedAt).toLocaleString()}</span>
+         <span className="text-caption text-surface-400">{new Date(forecast.evaluatedAt).toLocaleString()}</span>
       </div>
     </div>
   );
