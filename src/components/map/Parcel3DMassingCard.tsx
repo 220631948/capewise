@@ -89,6 +89,8 @@ export interface Parcel3DMassingCardProps {
   feature: ErfRecord;
   is3dEnvelopeActive?: boolean;
   onToggle3dEnvelope?: (active: boolean) => void;
+  heightMode?: 'wallPlate' | 'roof';
+  onHeightModeChange?: (mode: 'wallPlate' | 'roof') => void;
   applySetbacks?: boolean;
   onToggleSetbacks?: (active: boolean) => void;
   className?: string;
@@ -98,13 +100,21 @@ export const Parcel3DMassingCard: React.FC<Parcel3DMassingCardProps> = ({
   feature,
   is3dEnvelopeActive = true,
   onToggle3dEnvelope,
+  heightMode: propHeightMode,
+  onHeightModeChange,
   applySetbacks: propApplySetbacks,
   onToggleSetbacks,
   className = ''
 }) => {
-  const [heightMode, setHeightMode] = useState<'wallPlate' | 'roof'>('wallPlate');
+  const [internalHeightMode, setInternalHeightMode] = useState<'wallPlate' | 'roof'>('wallPlate');
   const [internalApplySetbacks, setInternalApplySetbacks] = useState<boolean>(false);
+  const heightMode = propHeightMode ?? internalHeightMode;
   const effectiveApplySetbacks = propApplySetbacks ?? internalApplySetbacks;
+
+  const handleHeightModeChange = (mode: 'wallPlate' | 'roof') => {
+    setInternalHeightMode(mode);
+    onHeightModeChange?.(mode);
+  };
 
   // Extract parcel area safely
   const parcelAreaSqm = useMemo(() => {
@@ -223,7 +233,7 @@ export const Parcel3DMassingCard: React.FC<Parcel3DMassingCardProps> = ({
         <div className="flex items-center gap-1 bg-surface-200 p-0.5 rounded-md">
           <button
             type="button"
-            onClick={() => setHeightMode('wallPlate')}
+            onClick={() => handleHeightModeChange('wallPlate')}
             className={cn(
               'min-h-6 px-2.5 py-1 rounded text-[11px] font-semibold transition-colors',
               heightMode === 'wallPlate'
@@ -235,7 +245,7 @@ export const Parcel3DMassingCard: React.FC<Parcel3DMassingCardProps> = ({
           </button>
           <button
             type="button"
-            onClick={() => setHeightMode('roof')}
+            onClick={() => handleHeightModeChange('roof')}
             className={cn(
               'min-h-6 px-2.5 py-1 rounded text-[11px] font-semibold transition-colors',
               heightMode === 'roof'

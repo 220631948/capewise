@@ -62,8 +62,16 @@ export const PlanningTab: React.FC<DrawerTabComponentProps> = ({
   onAddCurrentFeatureToAssembly,
   onToggle3dEnvelope,
   is3dEnvelopeActive,
+  envelopeSource = 'single',
+  envelopeHeightMode,
+  onEnvelopeHeightModeChange,
+  apply3dSetbacks,
+  onToggle3dSetbacks,
   className,
 }) => {
+  const isSingleEnvelopeActive = is3dEnvelopeActive && envelopeSource !== 'assembly';
+  const isAssemblyEnvelopeActive = is3dEnvelopeActive && envelopeSource === 'assembly';
+
   return (
     <div className={cn("space-y-4 animate-in fade-in", className)}>
       {/* 3D Volumetric Massing Envelope */}
@@ -77,10 +85,14 @@ export const PlanningTab: React.FC<DrawerTabComponentProps> = ({
               Number(rawArea) > 0 ? Number(rawArea) : 500,
               feature.zoning || 'SR1'
             );
-            onToggle3dEnvelope(active, scenario);
+            onToggle3dEnvelope(active, scenario, 'single');
           }
         }}
-        is3dEnvelopeActive={is3dEnvelopeActive}
+        is3dEnvelopeActive={isSingleEnvelopeActive}
+        heightMode={envelopeHeightMode}
+        onHeightModeChange={onEnvelopeHeightModeChange}
+        applySetbacks={apply3dSetbacks}
+        onToggleSetbacks={onToggle3dSetbacks}
       />
 
       {/* Statutory Planning Controls & Scheme Envelopes */}
@@ -93,8 +105,10 @@ export const PlanningTab: React.FC<DrawerTabComponentProps> = ({
             parcels={assembledParcels}
             onRemoveParcel={onRemoveAssembledParcel || (() => {})}
             onClearAssembly={onClearAssembly || (() => {})}
-            onToggle3dEnvelope={onToggle3dEnvelope}
-            is3dEnvelopeActive={is3dEnvelopeActive}
+            onToggle3dEnvelope={(active, scenario) =>
+              onToggle3dEnvelope?.(active, scenario, 'assembly')
+            }
+            is3dEnvelopeActive={isAssemblyEnvelopeActive}
           />
         </Suspense>
       )}

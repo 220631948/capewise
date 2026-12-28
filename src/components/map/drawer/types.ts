@@ -274,8 +274,17 @@ export interface DrawerTabContext {
   onAddCurrentFeatureToAssembly?: () => void;
 
   /** 3D envelope */
-  onToggle3dEnvelope?: (active: boolean, scenario: BulkScenario) => void;
+  onToggle3dEnvelope?: (
+    active: boolean,
+    scenario: BulkScenario,
+    source?: 'single' | 'assembly'
+  ) => void;
   is3dEnvelopeActive: boolean;
+  envelopeSource?: 'single' | 'assembly';
+  envelopeHeightMode?: 'wallPlate' | 'roof';
+  onEnvelopeHeightModeChange?: (mode: 'wallPlate' | 'roof') => void;
+  apply3dSetbacks?: boolean;
+  onToggle3dSetbacks?: (apply: boolean) => void;
 
   /** Comparables filter state */
   compRadiusKm: number;

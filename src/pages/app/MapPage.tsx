@@ -403,7 +403,12 @@ import { useEnvironmentalContext } from "@/contexts/EnvironmentalContext";
 import { MAX_COMPARE_ITEMS, useCompareState } from "@/contexts/CompareContext";
 import { useDestructiveAction } from "@/contexts/DestructiveActionContext";
 import type { AssembledParcel, BulkScenario } from "@/types/siteAssembly";
-import { mergeParcelGeometries } from "@/services/siteAssemblyService";
+import {
+  use3dEnvelopeController,
+  resolveDrawerCameraAction,
+  resolveZoningEnvelopeFeatureCollection,
+  type EnvelopeSource,
+} from "@/hooks/use3dEnvelopeController";
 
 import { useOSINTVerification } from "@/hooks/useOSINTVerification";
 import { useImportedGeoJsonLayers } from "@/hooks/useImportedGeoJsonLayers";
@@ -419,7 +424,6 @@ import type { RecentActivity } from "@/components/map/RecentActivityUtils";
 import type { RightDetailDrawerTab } from "@/components/map/RightDetailDrawer";
 import type { RightRailTab } from "@/components/map/rail/MapRightRail";
 import {
-  createZoningEnvelopeFeature,
   get3DMassingCameraConfig,
   get2DOverviewCameraConfig,
 } from "@/services/ZoningEnvelopeMassingService";
@@ -1405,13 +1409,22 @@ export const MapPage = () => {
     selectedErf, setSelectedErf,
     popupInfo, setPopupInfo,
     assembledParcels, setAssembledParcels,
-    is3dEnvelopeActive, setIs3dEnvelopeActive,
-    is3dSetbacksActive, setIs3dSetbacksActive,
-    envelopeScenario, setEnvelopeScenario,
     rightDrawerTab, setRightDrawerTab,
     drawerMounted, setDrawerMounted,
     isFetchingFeature, setIsFetchingFeature,
   } = useParcelSelection();
+  const {
+    envelopeVisible: is3dEnvelopeActive,
+    envelopeSource,
+    heightMode: envelopeHeightMode,
+    setHeightMode: setEnvelopeHeightMode,
+    applySetbacks: is3dSetbacksActive,
+    setApplySetbacks: setIs3dSetbacksActive,
+    envelopeScenario,
+    customOverrides: envelopeCustomOverrides,
+    toggleEnvelope,
+    syncEnvelopeContext,
+  } = use3dEnvelopeController();
   const isFetchingFeatureRef = useRef(false);
   const isMapPageMountedRef = useRef(true);
   useEffect(() => {
@@ -1562,9 +1575,8 @@ export const MapPage = () => {
 
   const handleClearAssembly = useCallback(() => {
     setAssembledParcels([]);
-    setIs3dEnvelopeActive(false);
-    setEnvelopeScenario(null);
-  }, [setAssembledParcels, setEnvelopeScenario, setIs3dEnvelopeActive]);
+    toggleEnvelope(false, { source: 'single', scenario: null, overrides: null });
+  }, [setAssembledParcels, toggleEnvelope]);
 
   const selectedErfSyncRef = useRef(selectedErf);
   selectedErfSyncRef.current = selectedErf;
@@ -1679,7 +1691,7 @@ export const MapPage = () => {
               setSelectedErf(record as ParcelRecord);
               setDrawerOpen(true);
               if (viewParam === '3d' && !tabParam) {
-                setRightDrawerTab('massing3d');
+                setRightDrawerTab('planning');
               }
               if (mapRef.current && record.center) {
                 mapRef.current.flyTo({
@@ -1880,61 +1892,52 @@ export const MapPage = () => {
     }
   }, [isPanelExpanded, setDrawerOpen]);
 
-  const handleToggle3dEnvelope = useCallback((active: boolean, scenario: BulkScenario) => {
-    setIs3dEnvelopeActive(active);
-    setEnvelopeScenario(scenario);
-  }, [setEnvelopeScenario, setIs3dEnvelopeActive]);
+  const handleToggle3dEnvelope = useCallback(
+    (active: boolean, scenario: BulkScenario, source?: EnvelopeSource) => {
+      toggleEnvelope(active, {
+        source: source ?? (assembledParcels.length > 0 ? 'assembly' : 'single'),
+        scenario,
+      });
+    },
+    [assembledParcels.length, toggleEnvelope],
+  );
+
+  useEffect(() => {
+    syncEnvelopeContext({
+      drawerOpen,
+      rightDrawerTab,
+      is3DMap,
+      selectedParcelKey: selectedErf?.id ? String(selectedErf.id) : null,
+      hasAssembledParcels: assembledParcels.length > 0,
+    });
+  }, [drawerOpen, rightDrawerTab, is3DMap, selectedErf?.id, assembledParcels.length, syncEnvelopeContext]);
 
   const parcel3dMassingEnvelopeGeoJson = useMemo(() => {
-    const isMassingTabActive = drawerOpen && rightDrawerTab === 'massing3d';
-    if (!isMassingTabActive && !is3dEnvelopeActive && !is3DMap) return null;
-
-    // 1. Primary path: Single selected parcel
-    if (selectedErf?.geometry) {
-      try {
-        const featAny = selectedErf as Record<string, any>;
-        const rawArea = selectedErf.areaSqm || featAny?.['SHAPE.STArea()'] || featAny?.extentSqm || 500;
-        const envelopeFeat = createZoningEnvelopeFeature({
-          id: selectedErf.id,
-          erfNumber: selectedErf.erfNumber,
-          areaSqm: Number(rawArea) > 0 ? Number(rawArea) : 500,
-          zoning: selectedErf.zoning || 'SR1',
-          geometry: selectedErf.geometry,
-          applySetbacks: is3dSetbacksActive
-        });
-        return {
-          type: "FeatureCollection" as const,
-          features: [envelopeFeat]
-        };
-      } catch (err) {
-        console.warn('[MapPage] Error generating 3D massing envelope for selected parcel:', err);
-      }
+    try {
+      return resolveZoningEnvelopeFeatureCollection({
+        envelopeVisible: is3dEnvelopeActive,
+        envelopeSource,
+        heightMode: envelopeHeightMode,
+        applySetbacks: is3dSetbacksActive,
+        selectedErf,
+        assembledParcels,
+        envelopeScenario,
+        customOverrides: envelopeCustomOverrides,
+      });
+    } catch (err) {
+      console.warn('[MapPage] Error generating 3D massing envelope:', err);
+      return null;
     }
-
-    // 2. Multi-parcel assembly path
-    if (assembledParcels.length > 0) {
-      const { mergedGeometry, combinedAreaSqm } = mergeParcelGeometries(assembledParcels);
-      if (mergedGeometry) {
-        try {
-          const envelopeFeat = createZoningEnvelopeFeature({
-            id: 'assembled-site',
-            areaSqm: combinedAreaSqm,
-            zoning: envelopeScenario?.zoningCode || assembledParcels[0]?.currentZoning || 'SR1',
-            geometry: mergedGeometry.geometry,
-            applySetbacks: is3dSetbacksActive
-          });
-          return {
-            type: "FeatureCollection" as const,
-            features: [envelopeFeat]
-          };
-        } catch (err) {
-          console.warn('[MapPage] Error generating 3D massing envelope for assembled parcels:', err);
-        }
-      }
-    }
-
-    return null;
-  }, [drawerOpen, rightDrawerTab, is3dEnvelopeActive, is3dSetbacksActive, is3DMap, selectedErf, assembledParcels, envelopeScenario]);
+  }, [
+    is3dEnvelopeActive,
+    envelopeSource,
+    envelopeHeightMode,
+    is3dSetbacksActive,
+    selectedErf,
+    assembledParcels,
+    envelopeScenario,
+    envelopeCustomOverrides,
+  ]);
 
   const {
     liveMeasurement, setLiveMeasurement,
@@ -2147,7 +2150,7 @@ export const MapPage = () => {
   const prevSelectedErfIdFor3DRef = useRef<string | undefined>(undefined);
   useEffect(() => {
     if (is3DMap && drawerOpen && selectedErfId && selectedErfId !== prevSelectedErfIdFor3DRef.current) {
-      setRightDrawerTab('massing3d');
+      setRightDrawerTab('planning');
     }
     prevSelectedErfIdFor3DRef.current = selectedErfId;
   }, [is3DMap, drawerOpen, selectedErfId, setRightDrawerTab]);
@@ -2155,8 +2158,14 @@ export const MapPage = () => {
   useEffect(() => {
     if (!mapRef.current || !isMapReady) return;
     const currentSelectedErf = selectedErfSyncRef.current;
+    const cameraAction = resolveDrawerCameraAction({
+      drawerOpen,
+      rightDrawerTab,
+      is3DMap,
+      hasSelectedErf: Boolean(currentSelectedErf),
+    });
 
-    if (drawerOpen && rightDrawerTab === 'massing3d' && currentSelectedErf) {
+    if (cameraAction === 'tilt-3d' && currentSelectedErf) {
       let centerLng: number | undefined;
       let centerLat: number | undefined;
 
@@ -2191,7 +2200,7 @@ export const MapPage = () => {
           // Safeguard
         }
       }
-    } else if (!is3DMap && (!drawerOpen || rightDrawerTab === 'overview' || rightDrawerTab === 'env')) {
+    } else if (cameraAction === 'reset-2d') {
       try {
         const currentPitch = mapRef.current.getPitch();
         if (currentPitch > 5) {
@@ -7664,6 +7673,11 @@ export const MapPage = () => {
                 onLaunchSiteAssembly={handleLaunchMultiParcelAssembly}
                 onToggle3dEnvelope={handleToggle3dEnvelope}
                 is3dEnvelopeActive={is3dEnvelopeActive}
+                envelopeSource={envelopeSource}
+                envelopeHeightMode={envelopeHeightMode}
+                onEnvelopeHeightModeChange={setEnvelopeHeightMode}
+                apply3dSetbacks={is3dSetbacksActive}
+                onToggle3dSetbacks={setIs3dSetbacksActive}
                 activeTab={rightDrawerTab}
                 onTabChange={setRightDrawerTab}
                 isActive={activeMajorOverlay === 'right-drawer'}

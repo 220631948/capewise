@@ -99,6 +99,7 @@ export const DealsTab: React.FC<DrawerTabComponentProps> = ({
   onAddCurrentFeatureToAssembly,
   onToggle3dEnvelope,
   is3dEnvelopeActive,
+  envelopeSource = 'single',
   isAddDealOpen,
   setIsAddDealOpen,
   handleCompareClick,
@@ -366,8 +367,10 @@ export const DealsTab: React.FC<DrawerTabComponentProps> = ({
                 parcels={assembledParcels}
                 onRemoveParcel={onRemoveAssembledParcel || (() => {})}
                 onClearAssembly={onClearAssembly || (() => {})}
-                onToggle3dEnvelope={onToggle3dEnvelope}
-                is3dEnvelopeActive={is3dEnvelopeActive}
+                onToggle3dEnvelope={(active, scenario) =>
+                  onToggle3dEnvelope?.(active, scenario, 'assembly')
+                }
+                is3dEnvelopeActive={is3dEnvelopeActive && envelopeSource === 'assembly'}
               />
             </Suspense>
           ) : (

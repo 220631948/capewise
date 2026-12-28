@@ -93,7 +93,11 @@ interface SiteAssemblyStudioProps {
   parcels: AssembledParcel[];
   onRemoveParcel: (id: string) => void;
   onClearAssembly: () => void;
-  onToggle3dEnvelope?: (active: boolean, scenario: BulkScenario) => void;
+  onToggle3dEnvelope?: (
+    active: boolean,
+    scenario: BulkScenario,
+    source?: 'single' | 'assembly'
+  ) => void;
   is3dEnvelopeActive?: boolean;
 }
 
@@ -147,10 +151,10 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
     return computeScenarioComparison(asIsScenario, proposedScenario);
   }, [asIsScenario, proposedScenario]);
 
-  // Notify parent of 3D envelope updates
+  // Notify parent of 3D envelope updates while assembly extrusion is active
   useEffect(() => {
     if (onToggle3dEnvelope && is3dEnvelopeActive) {
-      onToggle3dEnvelope(true, proposedScenario);
+      onToggle3dEnvelope(true, proposedScenario, 'assembly');
     }
   }, [proposedScenario, is3dEnvelopeActive, onToggle3dEnvelope]);
 
@@ -481,7 +485,7 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
               <button
                 onClick={() => {
                   if (onToggle3dEnvelope) {
-                    onToggle3dEnvelope(!is3dEnvelopeActive, proposedScenario);
+                    onToggle3dEnvelope(!is3dEnvelopeActive, proposedScenario, 'assembly');
                   }
                 }}
                 className={`flex-1 flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg text-xs font-semibold border transition-colors ${

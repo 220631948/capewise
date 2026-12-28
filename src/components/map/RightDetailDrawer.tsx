@@ -184,8 +184,17 @@ export interface RightDetailDrawerProps {
   onClearAssembly?: () => void;
   onAddCurrentFeatureToAssembly?: () => void;
   onLaunchSiteAssembly?: () => void;
-  onToggle3dEnvelope?: (active: boolean, scenario: BulkScenario) => void;
+  onToggle3dEnvelope?: (
+    active: boolean,
+    scenario: BulkScenario,
+    source?: 'single' | 'assembly'
+  ) => void;
   is3dEnvelopeActive?: boolean;
+  envelopeSource?: 'single' | 'assembly';
+  envelopeHeightMode?: 'wallPlate' | 'roof';
+  onEnvelopeHeightModeChange?: (mode: 'wallPlate' | 'roof') => void;
+  apply3dSetbacks?: boolean;
+  onToggle3dSetbacks?: (apply: boolean) => void;
   activeTab?: RightDetailDrawerTab;
   onTabChange?: (tab: RightDetailDrawerTab) => void;
   onOpenRatesCalculator?: (prefill?: {
@@ -222,6 +231,11 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
   onAddCurrentFeatureToAssembly,
   onToggle3dEnvelope,
   is3dEnvelopeActive = false,
+  envelopeSource = 'single',
+  envelopeHeightMode,
+  onEnvelopeHeightModeChange,
+  apply3dSetbacks,
+  onToggle3dSetbacks,
   activeTab: externalActiveTab,
   onTabChange,
   onOpenRatesCalculator,
@@ -726,6 +740,11 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
     onAddCurrentFeatureToAssembly,
     onToggle3dEnvelope,
     is3dEnvelopeActive,
+    envelopeSource,
+    envelopeHeightMode,
+    onEnvelopeHeightModeChange,
+    apply3dSetbacks,
+    onToggle3dSetbacks,
     compRadiusKm,
     setCompRadiusKm,
     compZoningMatchOnly,
