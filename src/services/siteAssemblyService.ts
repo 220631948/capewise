@@ -52,7 +52,7 @@ import union from '@turf/union';
 import area from '@turf/area';
 import length from '@turf/length';
 import type { Feature, Polygon, MultiPolygon } from 'geojson';
-import { getZoningDetails, type ZoningRestrictionDetails } from '@/utils/zoningLookup';
+import { getZoningDetails } from '@/utils/zoningLookup';
 import { SpatialComputationService } from '@/services/SpatialComputationService';
 import type { 
   AssembledParcel, 
@@ -199,7 +199,41 @@ export function calculateScenarioBulk(
   zoningCode: string,
   overrides?: Partial<BulkScenario>
 ): BulkScenario {
-  const zoning: ZoningRestrictionDetails = getZoningDetails(zoningCode);
+  const zoning = getZoningDetails(zoningCode);
+
+  if (zoning.status !== 'RESOLVED') {
+    const safeFar = overrides?.far ?? 0;
+    const safeHeight = overrides?.maxHeightMeters ?? 0;
+    const safeCoverage = overrides?.maxCoveragePercent ?? 0;
+    const permissibleGlaSqm = combinedAreaSqm > 0 ? Math.round(combinedAreaSqm * safeFar) : 0;
+    const groundFloorFootprintSqm =
+      combinedAreaSqm > 0 ? Math.round(combinedAreaSqm * (safeCoverage / 100)) : 0;
+
+    return {
+      id: overrides?.id || `scenario-${(zoningCode || 'unknown').toLowerCase()}`,
+      name: overrides?.name || `Unverified Zoning (${zoningCode || 'Unspecified'})`,
+      zoningCode: 'UNKNOWN_ZONING',
+      zoningName: `Unverified Zoning (${zoningCode || 'Unspecified'})`,
+      far: safeFar,
+      maxHeightMeters: safeHeight,
+      maxCoveragePercent: safeCoverage,
+      permissibleGlaSqm,
+      groundFloorFootprintSqm,
+      estimatedStoreys: 0,
+      estimatedResidentialUnits: 0,
+      requiredParkingBays: 0,
+      estimatedGdvZar: 0,
+      monthlyRatesZar: 0,
+      primaryUses: [],
+      setbacks: {
+        street: 'Unverified',
+        side: 'Unverified',
+        rear: 'Unverified',
+      },
+      ...overrides,
+    };
+  }
+
   const parsedFar = parseFloat(zoning.far) || 1.0;
   const far = overrides?.far !== undefined ? overrides.far : parsedFar;
 

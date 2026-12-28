@@ -40,7 +40,7 @@ import {
 import { Button } from '@/components/ui/Button';
 import { useToast } from '@/components/ui/useToast';
 import {
-  calculateStatutoryBulk,
+  resolveStatutoryBulk,
   type StatutoryBulkEnvelope,
 } from '@/services/ZoningEnvelopeMassingService';
 import { geminiService } from '@/services/geminiService';
@@ -280,15 +280,20 @@ export const RezoningWizard: React.FC = () => {
     };
   }, [urlProjectId, urlDossierId]);
 
-  const currentBulk = calculateStatutoryBulk({
-    parcelAreaM2: Math.max(state.extentM2, 10),
+  const currentBulkRes = resolveStatutoryBulk({
+    parcelAreaM2: state.extentM2 > 0 ? state.extentM2 : null,
     zoningCode: state.currentZoning,
   });
+  const currentBulk = currentBulkRes.status === 'RESOLVED' ? currentBulkRes.data : null;
 
   // Departures calculation
-  const heightDeparture = state.proposedHeightMeters > currentBulk.maxPermissibleHeightMeters;
-  const coverageDeparture = state.proposedCoveragePercent > currentBulk.maxCoveragePercent;
-  const setbackDeparture = state.commonBoundarySetbackMeters < (currentBulk.setbacks?.commonBoundaryMeters ?? 3.0);
+  const heightDeparture =
+    currentBulk !== null && state.proposedHeightMeters > currentBulk.maxPermissibleHeightMeters;
+  const coverageDeparture =
+    currentBulk !== null && state.proposedCoveragePercent > currentBulk.maxCoveragePercent;
+  const setbackDeparture =
+    currentBulk !== null &&
+    state.commonBoundarySetbackMeters < (currentBulk.setbacks?.commonBoundaryMeters ?? 3.0);
 
   const handleErfLookup = async () => {
     if (!state.erfNumber.trim()) return;
@@ -390,15 +395,21 @@ export const RezoningWizard: React.FC = () => {
               { label: 'Target / Proposed Zoning', value: state.proposedZoning },
               {
                 label: 'Proposed Height',
-                value: `${state.proposedHeightMeters} m (As-of-right: ${currentBulk.maxPermissibleHeightMeters} m${heightDeparture ? ' — DEPARTURE REQUIRED' : ''})`,
+                value: currentBulk
+                  ? `${state.proposedHeightMeters} m (As-of-right: ${currentBulk.maxPermissibleHeightMeters} m${heightDeparture ? ' — DEPARTURE REQUIRED' : ''})`
+                  : `${state.proposedHeightMeters} m (As-of-right: Unverified)`,
               },
               {
                 label: 'Proposed Coverage',
-                value: `${state.proposedCoveragePercent}% (As-of-right: ${currentBulk.maxCoveragePercent}%${coverageDeparture ? ' — DEPARTURE REQUIRED' : ''})`,
+                value: currentBulk
+                  ? `${state.proposedCoveragePercent}% (As-of-right: ${currentBulk.maxCoveragePercent}%${coverageDeparture ? ' — DEPARTURE REQUIRED' : ''})`
+                  : `${state.proposedCoveragePercent}% (As-of-right: Unverified)`,
               },
               {
                 label: 'Common Boundary Setback',
-                value: `${state.commonBoundarySetbackMeters} m (Statutory: ${currentBulk.setbacks?.commonBoundaryMeters ?? 3.0} m${setbackDeparture ? ' — DEPARTURE REQUIRED' : ''})`,
+                value: currentBulk
+                  ? `${state.commonBoundarySetbackMeters} m (Statutory: ${currentBulk.setbacks?.commonBoundaryMeters ?? 3.0} m${setbackDeparture ? ' — DEPARTURE REQUIRED' : ''})`
+                  : `${state.commonBoundarySetbackMeters} m (Statutory: Unverified)`,
               },
             ],
           },
@@ -449,8 +460,8 @@ PROPERTY: ERF ${state.erfNumber}, ${state.suburb.toUpperCase()}
 Application is made on behalf of the registered owner of Erf ${state.erfNumber}, ${state.suburb} for:
 - Rezoning from ${state.currentZoning} to ${state.proposedZoning} in terms of Section 42(a) of the MPBL.
 - Regulation departures in terms of Section 42(b) for:
-  * Relaxation of the common boundary setback from ${currentBulk.setbacks?.commonBoundaryMeters ?? 3.0}m to ${state.commonBoundarySetbackMeters}m.
-  * Relaxation of maximum height from ${currentBulk.maxPermissibleHeightMeters}m to ${state.proposedHeightMeters}m.
+  * Relaxation of the common boundary setback from ${currentBulk ? `${currentBulk.setbacks?.commonBoundaryMeters ?? 3.0}m` : 'unverified baseline'} to ${state.commonBoundarySetbackMeters}m.
+  * Relaxation of maximum height from ${currentBulk ? `${currentBulk.maxPermissibleHeightMeters}m` : 'unverified baseline'} to ${state.proposedHeightMeters}m.
   * Relaxation of coverage to ${state.proposedCoveragePercent}%.
 
 2. SPATIAL PLANNING AND LAND USE MANAGEMENT ACT (SPLUMA ACT 16 OF 2013) ALIGNMENT
@@ -471,7 +482,7 @@ The proposed land use aligns with the City of Cape Town Municipal Spatial Develo
 Erf: ${state.erfNumber}, Suburb: ${state.suburb}, Extent: ${state.extentM2}m²
 Current Zoning: ${state.currentZoning}
 Proposed Zoning: ${state.proposedZoning}
-Proposed Height: ${state.proposedHeightMeters}m (Current as-of-right: ${currentBulk.maxPermissibleHeightMeters}m)
+Proposed Height: ${state.proposedHeightMeters}m (Current as-of-right: ${currentBulk ? `${currentBulk.maxPermissibleHeightMeters}m` : 'Unverified'})
 Proposed Coverage: ${state.proposedCoveragePercent}%
 Proposed Common Boundary Setback: ${state.commonBoundarySetbackMeters}m
 SPLUMA Section 7 alignment:
@@ -724,9 +735,15 @@ Ground every point in actual DMS 2015 and MPBL Section 99 criteria. Include expl
 
           <div className="p-4 rounded-xl bg-muted/60 border border-border-default text-xs space-y-1">
             <span className="font-bold text-fg-primary">Current Statutory Rights:</span>
-            <p>
-              Max Height: {currentBulk.maxPermissibleHeightMeters}m | Max Coverage: {currentBulk.maxCoveragePercent}% | Floor Factor: {currentBulk.floorFactor}
-            </p>
+            {currentBulk ? (
+              <p>
+                Max Height: {currentBulk.maxPermissibleHeightMeters}m | Max Coverage: {currentBulk.maxCoveragePercent}% | Floor Factor: {currentBulk.floorFactor}
+              </p>
+            ) : (
+              <p className="text-state-warning">
+                Statutory bulk unverified — enter a valid parcel extent (&gt; 0 m²) and supported zoning code.
+              </p>
+            )}
           </div>
         </div>
       )}
@@ -815,10 +832,14 @@ Ground every point in actual DMS 2015 and MPBL Section 99 criteria. Include expl
               <div>
                 <span className="text-xs font-bold text-fg-primary block">Height Departure</span>
                 <span className="text-xs text-surface-500">
-                  Current allowable: {currentBulk.maxPermissibleHeightMeters}m | Proposed: {state.proposedHeightMeters}m
+                  Current allowable: {currentBulk ? `${currentBulk.maxPermissibleHeightMeters}m` : 'Unverified'} | Proposed: {state.proposedHeightMeters}m
                 </span>
               </div>
-              {heightDeparture ? (
+              {!currentBulk ? (
+                <span className="inline-flex items-center gap-1 text-xs font-bold text-state-warning">
+                  <AlertTriangle className="w-4 h-4" aria-hidden="true" /> Baseline Unverified
+                </span>
+              ) : heightDeparture ? (
                 <span className="inline-flex items-center gap-1 text-xs font-bold text-state-warning">
                   <AlertTriangle className="w-4 h-4" aria-hidden="true" /> Departure Required (+{(state.proposedHeightMeters - currentBulk.maxPermissibleHeightMeters).toFixed(1)}m)
                 </span>
@@ -833,10 +854,14 @@ Ground every point in actual DMS 2015 and MPBL Section 99 criteria. Include expl
               <div>
                 <span className="text-xs font-bold text-fg-primary block">Coverage Departure</span>
                 <span className="text-xs text-surface-500">
-                  Current allowable: {currentBulk.maxCoveragePercent}% | Proposed: {state.proposedCoveragePercent}%
+                  Current allowable: {currentBulk ? `${currentBulk.maxCoveragePercent}%` : 'Unverified'} | Proposed: {state.proposedCoveragePercent}%
                 </span>
               </div>
-              {coverageDeparture ? (
+              {!currentBulk ? (
+                <span className="inline-flex items-center gap-1 text-xs font-bold text-state-warning">
+                  <AlertTriangle className="w-4 h-4" aria-hidden="true" /> Baseline Unverified
+                </span>
+              ) : coverageDeparture ? (
                 <span className="inline-flex items-center gap-1 text-xs font-bold text-state-warning">
                   <AlertTriangle className="w-4 h-4" aria-hidden="true" /> Departure Required (+{(state.proposedCoveragePercent - currentBulk.maxCoveragePercent)}%)
                 </span>
@@ -851,10 +876,14 @@ Ground every point in actual DMS 2015 and MPBL Section 99 criteria. Include expl
               <div>
                 <span className="text-xs font-bold text-fg-primary block">Common Boundary Setback</span>
                 <span className="text-xs text-surface-500">
-                  Current statutory requirement: {currentBulk.setbacks?.commonBoundaryMeters ?? 3.0}m | Proposed: {state.commonBoundarySetbackMeters}m
+                  Current statutory requirement: {currentBulk ? `${currentBulk.setbacks?.commonBoundaryMeters ?? 3.0}m` : 'Unverified'} | Proposed: {state.commonBoundarySetbackMeters}m
                 </span>
               </div>
-              {setbackDeparture ? (
+              {!currentBulk ? (
+                <span className="inline-flex items-center gap-1 text-xs font-bold text-state-warning">
+                  <AlertTriangle className="w-4 h-4" aria-hidden="true" /> Baseline Unverified
+                </span>
+              ) : setbackDeparture ? (
                 <span className="inline-flex items-center gap-1 text-xs font-bold text-state-warning">
                   <AlertTriangle className="w-4 h-4" aria-hidden="true" /> Departure Required (Relaxation to {state.commonBoundarySetbackMeters}m)
                 </span>

@@ -608,7 +608,7 @@ assert(DevelopmentRightsService.normalizeZoningCode('General Business 5') === 'G
 assert(DevelopmentRightsService.normalizeZoningCode('Mixed Use 2') === 'MU2', 'Normalizes Mixed Use 2 to MU2');
 assert(DevelopmentRightsService.normalizeZoningCode('Mixed-Use 3') === 'MU3', 'Normalizes Mixed-Use 3 to MU3');
 assert(DevelopmentRightsService.normalizeZoningCode('  sr1  ') === 'SR1', 'Normalizes lowercase with whitespace to SR1');
-assert(DevelopmentRightsService.normalizeZoningCode('') === 'SR1', 'Normalizes empty string to SR1 default');
+assert(DevelopmentRightsService.normalizeZoningCode('') === 'UNKNOWN_ZONING', 'Normalizes empty string to UNKNOWN_ZONING (fail-closed)');
 
 const descriptiveResult = DevelopmentRightsService.evaluateDevelopmentRights({
   zoningCode: 'General Business 5',

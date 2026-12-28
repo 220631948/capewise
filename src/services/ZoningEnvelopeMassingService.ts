@@ -57,6 +57,15 @@ import type { Feature, Polygon, MultiPolygon } from 'geojson';
 import buffer from '@turf/buffer';
 import area from '@turf/area';
 import { DevelopmentRightsService } from './planning/DevelopmentRightsService';
+import {
+  CANONICAL_DMS_BASE_CODES,
+  isValidParcelArea,
+  resolveZoning,
+  type MissingParcelAreaResult,
+  type ResolvedZoningMeta,
+  type UnknownZoningResult,
+  type ZoningResolutionResult,
+} from './permitwise/zoningResolver';
 
 // ============================================================================
 // STRUCTURED SPATIAL EXCEPTIONS
@@ -167,6 +176,15 @@ export interface ZoningEnvelopeFeatureProperties extends StatutoryBulkEnvelope {
 }
 
 export type ZoningEnvelopeFeature = Feature<Polygon | MultiPolygon, ZoningEnvelopeFeatureProperties>;
+
+export type ResolvedDmsBaseZoneParams = DmsBaseZoneParams & ResolvedZoningMeta;
+export type DmsZoningParamsResolution = ResolvedDmsBaseZoneParams | UnknownZoningResult;
+
+export type ResolvedZoningEnvelopeFeature = ZoningEnvelopeFeature & ResolvedZoningMeta;
+export type ZoningEnvelopeResolution =
+  | ResolvedZoningEnvelopeFeature
+  | UnknownZoningResult
+  | MissingParcelAreaResult;
 
 export interface BuildableFootprintResult {
   buildablePolygon: GeoJSON.Polygon | null;
@@ -681,78 +699,136 @@ export const DMS_ZONING_DATABASE: Record<string, DmsBaseZoneParams> = {
 // RESOLVER & ENGINE FUNCTIONS
 // ============================================================================
 
-// Performance Optimization: Pre-compile RegExp instances for base zone lookup
-const BASE_ZONE_REGEX_MAP = new Map<string, RegExp>(
-  Object.keys(DMS_ZONING_DATABASE).map(k => [k, new RegExp(`(^|[^A-Z0-9])${k}([^A-Z0-9]|$)`, 'i')])
-);
-
 // Performance Optimization: Bounded cache for resolved zoning strings to achieve O(1) lookups
-const DYNAMIC_ZONING_LOOKUP_CACHE = new Map<string, DmsBaseZoneParams>();
+const DYNAMIC_ZONING_LOOKUP_CACHE = new Map<string, DmsZoningParamsResolution>();
 const MAX_LOOKUP_CACHE_SIZE = 500;
 
 /**
  * Resolves statutory DMS parameters from any raw zoning code or descriptive string.
- * Optimized with pre-compiled RegExps and a lookup cache (>20x throughput improvement).
+ * Delegates to the shared fail-closed zoning resolver (including 2025 MPBL R1/R2 aliases)
+ * and returns UNKNOWN_ZONING on empty, undefined, or unmapped inputs without SR1 fallback.
  */
-export function getDmsZoningParams(zoningRaw?: string): DmsBaseZoneParams {
-  if (!zoningRaw) {
-    return DMS_ZONING_DATABASE.SR1;
-  }
+export function getDmsZoningParams(zoningRaw?: string): DmsZoningParamsResolution {
+  const cacheKey = typeof zoningRaw === 'string' ? zoningRaw.toUpperCase().trim() : '';
 
-  const raw = zoningRaw.toUpperCase().trim();
-
-  // 0. High-performance cache lookup
-  const cached = DYNAMIC_ZONING_LOOKUP_CACHE.get(raw);
+  const cached = DYNAMIC_ZONING_LOOKUP_CACHE.get(cacheKey);
   if (cached) {
     return cached;
   }
 
-  // 1. Direct code lookup (exact key)
-  if (DMS_ZONING_DATABASE[raw]) {
-    if (DYNAMIC_ZONING_LOOKUP_CACHE.size >= MAX_LOOKUP_CACHE_SIZE) {
-      const firstKey = DYNAMIC_ZONING_LOOKUP_CACHE.keys().next().value;
-      if (firstKey !== undefined) DYNAMIC_ZONING_LOOKUP_CACHE.delete(firstKey);
-    }
-    DYNAMIC_ZONING_LOOKUP_CACHE.set(raw, DMS_ZONING_DATABASE[raw]);
-    return DMS_ZONING_DATABASE[raw];
-  }
+  const resolved = resolveZoning(
+    zoningRaw,
+    (canonicalCode) =>
+      Object.prototype.hasOwnProperty.call(DMS_ZONING_DATABASE, canonicalCode)
+        ? DMS_ZONING_DATABASE[canonicalCode]
+        : null,
+    { supportedCodes: CANONICAL_DMS_BASE_CODES },
+  );
 
-  let resolvedParams: DmsBaseZoneParams | undefined;
+  const result: DmsZoningParamsResolution =
+    resolved.status === 'RESOLVED'
+      ? {
+          status: 'RESOLVED',
+          canonicalCode: resolved.canonicalCode,
+          inputCode: resolved.inputCode,
+          aliasApplied: resolved.aliasApplied,
+          ...resolved.data,
+        }
+      : {
+          status: 'UNKNOWN_ZONING',
+          canonicalCode: null,
+          inputCode: resolved.inputCode,
+          reason: resolved.reason,
+        };
 
-  // 2. Exact token matches or prefix matches using pre-compiled regexes
-  for (const [k, regex] of BASE_ZONE_REGEX_MAP.entries()) {
-    if (regex.test(raw)) {
-      resolvedParams = DMS_ZONING_DATABASE[k];
-      break;
-    }
-  }
-
-  if (!resolvedParams) {
-    // 3. Fallback category keyword checks
-    if (raw.includes('BUSINESS 7') || raw.includes('GB7')) resolvedParams = DMS_ZONING_DATABASE.GB7;
-    else if (raw.includes('BUSINESS 1') || raw.includes('GB1') || raw.includes('COMMERCIAL') || raw.includes('RETAIL')) resolvedParams = DMS_ZONING_DATABASE.GB1;
-    else if (raw.includes('MIXED USE 2') || raw.includes('MU2')) resolvedParams = DMS_ZONING_DATABASE.MU2;
-    else if (raw.includes('MIXED USE') || raw.includes('MU1')) resolvedParams = DMS_ZONING_DATABASE.MU1;
-    else if (raw.includes('GENERAL RESIDENTIAL 2') || raw.includes('GR2') || raw.includes('FLATS') || raw.includes('APARTMENTS')) resolvedParams = DMS_ZONING_DATABASE.GR2;
-    else if (raw.includes('INDUSTRIAL') || raw.includes('FACTORY') || raw.includes('GI1')) resolvedParams = DMS_ZONING_DATABASE.GI1;
-    else if (raw.includes('INCREMENTAL') || raw.includes('SR2')) resolvedParams = DMS_ZONING_DATABASE.SR2;
-    else resolvedParams = DMS_ZONING_DATABASE.SR1;
-  }
-
-  // Store in cache (maintain maximum size limit)
   if (DYNAMIC_ZONING_LOOKUP_CACHE.size >= MAX_LOOKUP_CACHE_SIZE) {
     const firstKey = DYNAMIC_ZONING_LOOKUP_CACHE.keys().next().value;
     if (firstKey !== undefined) {
       DYNAMIC_ZONING_LOOKUP_CACHE.delete(firstKey);
     }
   }
-  DYNAMIC_ZONING_LOOKUP_CACHE.set(raw, resolvedParams);
+  DYNAMIC_ZONING_LOOKUP_CACHE.set(cacheKey, result);
 
-  return resolvedParams;
+  return result;
+}
+
+/**
+ * Fail-closed discriminated-union bulk resolver for UI and service callers.
+ * Returns MISSING_PARCEL_AREA when area is missing/<=0, UNKNOWN_ZONING when
+ * zoningCode cannot be resolved, or RESOLVED with the StatutoryBulkEnvelope.
+ */
+export function resolveStatutoryBulk(options: {
+  parcelAreaM2?: number | null;
+  zoningCode?: string | null;
+  heightOption?: 'wallPlate' | 'roof';
+}): ZoningResolutionResult<StatutoryBulkEnvelope> {
+  const { parcelAreaM2, zoningCode, heightOption = 'wallPlate' } = options;
+  const params = getDmsZoningParams(zoningCode ?? undefined);
+
+  if (!isValidParcelArea(parcelAreaM2)) {
+    return {
+      status: 'MISSING_PARCEL_AREA',
+      canonicalCode: params.status === 'RESOLVED' ? params.canonicalCode : null,
+      inputCode: params.inputCode,
+      reason: 'Verified parcel area (areaSqm > 0) is required to compute statutory bulk.',
+    };
+  }
+
+  if (params.status !== 'RESOLVED') {
+    return params;
+  }
+
+  const uncappedGfa = Number((parcelAreaM2 * params.floorFactor).toFixed(2));
+  const isFloorSpaceCapped =
+    params.maxFloorSpaceCapM2 !== null && uncappedGfa > params.maxFloorSpaceCapM2;
+  const gfaM2 =
+    isFloorSpaceCapped && params.maxFloorSpaceCapM2 !== null
+      ? params.maxFloorSpaceCapM2
+      : uncappedGfa;
+
+  const maxCoverageFootprintM2 = Number(
+    (parcelAreaM2 * (params.maxCoveragePercent / 100)).toFixed(2),
+  );
+  const activeHeight =
+    heightOption === 'roof'
+      ? params.maxPermissibleHeightRoofMeters
+      : params.maxPermissibleHeightMeters;
+
+  const estimatedStoreys = Math.max(
+    1,
+    Math.round(activeHeight / (params.typicalStoreyHeightMeters || 3.3)),
+  );
+
+  return {
+    status: 'RESOLVED',
+    canonicalCode: params.canonicalCode,
+    inputCode: params.inputCode,
+    aliasApplied: params.aliasApplied,
+    data: {
+      zoningCode: params.code,
+      zoningName: params.name,
+      baseZone: params.baseZone,
+      schemeName: params.schemeName,
+      parcelAreaM2: Math.round(parcelAreaM2),
+      maxPermissibleHeightMeters: params.maxPermissibleHeightMeters,
+      maxPermissibleHeightRoofMeters: params.maxPermissibleHeightRoofMeters,
+      floorFactor: params.floorFactor,
+      uncappedGfaM2: uncappedGfa,
+      gfaM2: Math.round(gfaM2),
+      isFloorSpaceCapped,
+      maxFloorSpaceCapM2: params.maxFloorSpaceCapM2,
+      maxCoveragePercent: params.maxCoveragePercent,
+      maxCoverageFootprintM2: Math.round(maxCoverageFootprintM2),
+      estimatedStoreys,
+      setbacks: params.setbacks,
+      statutoryDisclaimer: DMS_STATUTORY_DISCLAIMER,
+    },
+  };
 }
 
 /**
  * Calculates statutory bulk metrics for a parcel of given land area and zoning code.
+ * Throws SpatialBoundaryFailure if parcelAreaM2 <= 0 or zoningCode is unmapped.
  */
 export function calculateStatutoryBulk(options: {
   parcelAreaM2: number;
@@ -761,48 +837,18 @@ export function calculateStatutoryBulk(options: {
 }): StatutoryBulkEnvelope {
   const { parcelAreaM2, zoningCode, heightOption = 'wallPlate' } = options;
 
-  if (typeof parcelAreaM2 !== 'number' || isNaN(parcelAreaM2) || !isFinite(parcelAreaM2) || parcelAreaM2 <= 0) {
+  if (!isValidParcelArea(parcelAreaM2)) {
     throw new SpatialBoundaryFailure(`SpatialBoundaryFailure: Invalid parcel area: ${parcelAreaM2}`);
   }
 
-  const params = getDmsZoningParams(zoningCode);
-  const uncappedGfa = Number((parcelAreaM2 * params.floorFactor).toFixed(2));
+  const resolved = resolveStatutoryBulk({ parcelAreaM2, zoningCode, heightOption });
+  if (resolved.status !== 'RESOLVED') {
+    throw new SpatialBoundaryFailure(
+      `SpatialBoundaryFailure: ${resolved.status} — ${resolved.reason}`,
+    );
+  }
 
-  // Enforce statutory caps (e.g. SR1 1500m² cap)
-  const isFloorSpaceCapped = params.maxFloorSpaceCapM2 !== null && uncappedGfa > params.maxFloorSpaceCapM2;
-  const gfaM2 = isFloorSpaceCapped && params.maxFloorSpaceCapM2 !== null
-    ? params.maxFloorSpaceCapM2
-    : uncappedGfa;
-
-  const maxCoverageFootprintM2 = Number((parcelAreaM2 * (params.maxCoveragePercent / 100)).toFixed(2));
-  const activeHeight = heightOption === 'roof'
-    ? params.maxPermissibleHeightRoofMeters
-    : params.maxPermissibleHeightMeters;
-
-  const estimatedStoreys = Math.max(
-    1,
-    Math.round(activeHeight / (params.typicalStoreyHeightMeters || 3.3))
-  );
-
-  return {
-    zoningCode: params.code,
-    zoningName: params.name,
-    baseZone: params.baseZone,
-    schemeName: params.schemeName,
-    parcelAreaM2: Math.round(parcelAreaM2),
-    maxPermissibleHeightMeters: params.maxPermissibleHeightMeters,
-    maxPermissibleHeightRoofMeters: params.maxPermissibleHeightRoofMeters,
-    floorFactor: params.floorFactor,
-    uncappedGfaM2: uncappedGfa,
-    gfaM2: Math.round(gfaM2),
-    isFloorSpaceCapped,
-    maxFloorSpaceCapM2: params.maxFloorSpaceCapM2,
-    maxCoveragePercent: params.maxCoveragePercent,
-    maxCoverageFootprintM2: Math.round(maxCoverageFootprintM2),
-    estimatedStoreys,
-    setbacks: params.setbacks,
-    statutoryDisclaimer: DMS_STATUTORY_DISCLAIMER,
-  };
+  return resolved.data;
 }
 
 // ============================================================================
@@ -925,17 +971,24 @@ export interface ParcelEnvelopeInput {
 
 /**
  * Assembles a verified 3D Massing & Building Envelope GeoJSON Feature ready for MapLibre GL.
+ * Fails closed with MISSING_PARCEL_AREA when areaSqm is missing/<=0 or UNKNOWN_ZONING when
+ * zoning is missing/unmapped — never substituting 500 m² or SR1.
  */
-export function createZoningEnvelopeFeature(parcel: ParcelEnvelopeInput): ZoningEnvelopeFeature {
-  const cleanGeometry = assertValidGeometry(parcel.geometry);
-  const areaSqm = parcel.areaSqm && parcel.areaSqm > 0 ? parcel.areaSqm : 500;
-  const zoningCode = parcel.zoning || 'SR1';
-
-  const bulk = calculateStatutoryBulk({
-    parcelAreaM2: areaSqm,
-    zoningCode,
+export function createZoningEnvelopeFeature(parcel: ParcelEnvelopeInput): ZoningEnvelopeResolution {
+  const bulkResolution = resolveStatutoryBulk({
+    parcelAreaM2: parcel.areaSqm,
+    zoningCode: parcel.zoning,
     heightOption: parcel.heightOption,
   });
+
+  if (bulkResolution.status !== 'RESOLVED') {
+    return bulkResolution;
+  }
+
+  const cleanGeometry = assertValidGeometry(parcel.geometry);
+  const areaSqm = parcel.areaSqm as number;
+  const zoningCode = bulkResolution.canonicalCode;
+  const bulk = bulkResolution.data;
 
   const id = String(parcel.id || parcel.erfNumber || 'envelope-parcel');
 
@@ -967,6 +1020,10 @@ export function createZoningEnvelopeFeature(parcel: ParcelEnvelopeInput): Zoning
   }
 
   return {
+    status: 'RESOLVED',
+    canonicalCode: bulkResolution.canonicalCode,
+    inputCode: bulkResolution.inputCode,
+    aliasApplied: bulkResolution.aliasApplied,
     type: 'Feature',
     geometry: finalGeometry,
     properties: {
@@ -1028,6 +1085,7 @@ export function get2DOverviewCameraConfig(): MassingCameraCoordination {
 
 export class ZoningEnvelopeMassingService {
   static calculateStatutoryBulk = calculateStatutoryBulk;
+  static resolveStatutoryBulk = resolveStatutoryBulk;
   static getDmsZoningParams = getDmsZoningParams;
   static createZoningEnvelopeFeature = createZoningEnvelopeFeature;
   static get3DMassingCameraConfig = get3DMassingCameraConfig;
@@ -1045,20 +1103,39 @@ export class ZoningEnvelopeMassingService {
     const safeErfAreaSqm =
       typeof erfAreaSqm === 'number' && !isNaN(erfAreaSqm) && erfAreaSqm > 0 ? erfAreaSqm : 0;
 
-    let streetSetbackM: number;
-    let commonSetbackM: number;
-    let coveragePermittedSqm: number;
+    let streetSetbackM = 0;
+    let commonSetbackM = 0;
+    let coveragePermittedSqm = 0;
+    let zoningResolved = false;
 
     try {
       const rights = DevelopmentRightsService.evaluateDevelopmentRights({
         zoningCode,
         erfAreaSqm: safeErfAreaSqm,
       });
-      streetSetbackM = rights.setbacks.streetSetbackM;
-      commonSetbackM = rights.setbacks.commonSetbackM;
-      coveragePermittedSqm = rights.maxCoverageSqm;
+      if (rights.status === 'RESOLVED' && rights.setbacks) {
+        streetSetbackM = rights.setbacks.streetSetbackM;
+        commonSetbackM = rights.setbacks.commonSetbackM;
+        coveragePermittedSqm = rights.maxCoverageSqm;
+        zoningResolved = true;
+      }
     } catch {
+      // Fall through to getDmsZoningParams lookup
+    }
+
+    if (!zoningResolved) {
       const dmsParams = getDmsZoningParams(zoningCode);
+      if (dmsParams.status !== 'RESOLVED') {
+        return {
+          buildablePolygon: null,
+          buildableAreaSqm: 0,
+          setbackMeters: { street: 0, common: 0 },
+          coveragePermittedSqm: 0,
+          isConstrained: true,
+          sterilizedAreaSqm: safeErfAreaSqm,
+          sterilizedPct: safeErfAreaSqm > 0 ? 100 : 0,
+        };
+      }
       streetSetbackM = dmsParams.setbacks.streetMeters;
       commonSetbackM = dmsParams.setbacks.commonBoundaryMeters;
       coveragePermittedSqm =
@@ -1104,9 +1181,11 @@ export class ZoningEnvelopeMassingService {
             zoningCode,
             erfAreaSqm: effectiveErfArea,
           });
-          streetSetbackM = rights.setbacks.streetSetbackM;
-          commonSetbackM = rights.setbacks.commonSetbackM;
-          coveragePermittedSqm = rights.maxCoverageSqm;
+          if (rights.status === 'RESOLVED' && rights.setbacks) {
+            streetSetbackM = rights.setbacks.streetSetbackM;
+            commonSetbackM = rights.setbacks.commonSetbackM;
+            coveragePermittedSqm = rights.maxCoverageSqm;
+          }
         }
       } catch {
         // Retain previously resolved setback numbers

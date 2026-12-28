@@ -156,9 +156,9 @@ async function runTests() {
   const gi2 = getDmsZoningParams('GI2');
   assert(gi2.floorFactor === 2.0 && gi2.maxPermissibleHeightMeters === 25.0, 'GI2 floor factor 2.0 and 25.0m height');
 
-  // Fallback resilience
+  // Fail-closed resilience on unknown zoning
   const unknownZone = getDmsZoningParams('XYZ_UNKNOWN_CODE');
-  assert(unknownZone.code === 'SR1', 'Unknown zoning string safely defaults to SR1');
+  assert(unknownZone.status === 'UNKNOWN_ZONING', 'Unknown zoning string fails closed to UNKNOWN_ZONING');
 
   // -------------------------------------------------------------------------
   // 2. Statutory GFA Calculation & Absolute Capping Invariants

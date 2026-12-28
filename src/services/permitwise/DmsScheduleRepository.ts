@@ -30,6 +30,7 @@ import {
   DMS_SCHEDULE_VERSION,
   type DmsZoneRules,
 } from './dms2015RulesMatrix';
+import { CANONICAL_DMS_2015_CODES, resolveZoning } from './zoningResolver';
 
 export interface DmsScheduleRepository {
   readonly version: string;
@@ -42,25 +43,15 @@ export class InMemoryDmsScheduleRepository implements DmsScheduleRepository {
   readonly zoneCodes: readonly string[] = Object.freeze(Object.keys(DMS_2015_RULES_MATRIX));
 
   getZone(code: string): DmsZoneRules | null {
-    if (!code || typeof code !== 'string') {
-      return null;
-    }
+    const resolved = resolveZoning(
+      code,
+      (canonicalCode) =>
+        Object.prototype.hasOwnProperty.call(DMS_2015_RULES_MATRIX, canonicalCode)
+          ? DMS_2015_RULES_MATRIX[canonicalCode]
+          : null,
+      { supportedCodes: CANONICAL_DMS_2015_CODES },
+    );
 
-    const clean = code.trim().toUpperCase();
-
-    // Live CoCT GIS spatial alias normalization (Gate G-0.2)
-    let normalized = clean;
-    if (clean === 'R1') {
-      normalized = 'SR1';
-    } else if (clean === 'R2') {
-      normalized = 'SR2';
-    }
-
-    // Fail-closed: only return rules if normalized code is in the 12 covered zones
-    if (Object.prototype.hasOwnProperty.call(DMS_2015_RULES_MATRIX, normalized)) {
-      return DMS_2015_RULES_MATRIX[normalized];
-    }
-
-    return null;
+    return resolved.status === 'RESOLVED' ? resolved.data : null;
   }
 }

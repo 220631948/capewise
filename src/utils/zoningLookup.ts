@@ -38,6 +38,13 @@
  *     "SR2-Commercial" still resolve to a base entry.
  * ============================================================
  */
+import {
+  CANONICAL_DMS_BASE_CODES,
+  resolveZoning,
+  type ResolvedZoningMeta,
+  type UnknownZoningResult,
+} from '@/services/permitwise/zoningResolver';
+
 export interface ZoningRestrictionDetails {
   code: string;
   name: string;
@@ -329,63 +336,63 @@ export const COCT_DMS_ZONING_OPTIONS: readonly ZoningCodeOption[] = ZONING_KEYS.
   };
 });
 
+export type ResolvedZoningRestrictionDetails = ZoningRestrictionDetails & ResolvedZoningMeta;
+export type ZoningDetailsResolution = ResolvedZoningRestrictionDetails | UnknownZoningResult;
+
+// Restrict lookup strictly to canonical CoCT DMS base codes present in ZONING_DATABASE
+// so unmapped codes (AG, OS1, CO1, TR2, LB1, GB7, MU2, etc.) fail closed to UNKNOWN_ZONING.
+const SUPPORTED_ZONING_LOOKUP_CODES: ReadonlySet<string> = new Set(
+  ZONING_KEYS.filter((key) => CANONICAL_DMS_BASE_CODES.has(key)),
+);
+
 // Bounded Map cache for O(1) zoning detail lookup during repeated spatial/property evaluations
 const CACHE_LIMIT = 500;
-const zoningLookupCache = new Map<string, ZoningRestrictionDetails>();
+const zoningLookupCache = new Map<string, ZoningDetailsResolution>();
 
 /**
  * Resolves comprehensive City of Cape Town statutory zoning details from any zoning string or code.
- * Optimized with module-level key list and bounded Map cache for O(1) resolution performance.
+ * Delegates to the shared fail-closed zoning resolver (including 2025 MPBL R1/R2 aliases)
+ * and returns UNKNOWN_ZONING for empty, undefined, or unmapped codes without SR1 fallbacks.
  */
-export function getZoningDetails(zoningRaw?: string): ZoningRestrictionDetails {
-  if (!zoningRaw) {
-    return ZONING_DATABASE.SR1;
-  }
-
-  const cached = zoningLookupCache.get(zoningRaw);
+export function getZoningDetails(zoningRaw?: string): ZoningDetailsResolution {
+  const cacheKey = typeof zoningRaw === 'string' ? zoningRaw : '';
+  const cached = zoningLookupCache.get(cacheKey);
   if (cached) {
     return cached;
   }
 
-  const str = zoningRaw.toUpperCase().trim();
-  let result: ZoningRestrictionDetails | undefined;
+  const resolved = resolveZoning(
+    zoningRaw,
+    (canonicalCode) =>
+      Object.prototype.hasOwnProperty.call(ZONING_DATABASE, canonicalCode)
+        ? ZONING_DATABASE[canonicalCode]
+        : null,
+    { supportedCodes: SUPPORTED_ZONING_LOOKUP_CODES },
+  );
 
-  // Direct code match check
-  for (const key of ZONING_KEYS) {
-    if (str.includes(key) || str.startsWith(key)) {
-      result = ZONING_DATABASE[key];
-      break;
-    }
-  }
-
-  if (!result) {
-    // Name keyword fallback checks
-    if (str.includes('BUSINESS') || str.includes('RETAIL') || str.includes('COMMERCIAL')) {
-      result = ZONING_DATABASE.GB1;
-    } else if (str.includes('MIXED')) {
-      result = ZONING_DATABASE.MU1;
-    } else if (str.includes('FLAT') || str.includes('APARTMENT') || str.includes('GENERAL RES')) {
-      result = ZONING_DATABASE.GR2;
-    } else if (str.includes('INDUSTRIAL') || str.includes('FACTORY')) {
-      result = ZONING_DATABASE.GI1;
-    } else if (str.includes('SCHOOL') || str.includes('COMMUNITY') || str.includes('CIVIC')) {
-      result = ZONING_DATABASE.CO1;
-    } else if (str.includes('PARK') || str.includes('OPEN SPACE') || str.includes('CONSERVATION')) {
-      result = ZONING_DATABASE.OS1;
-    } else {
-      // Default fallback
-      result = {
-        ...ZONING_DATABASE.SR1,
-        name: zoningRaw.length > 3 ? zoningRaw : `Zoning Code (${zoningRaw})`,
-        code: str.slice(0, 6) || 'SR1'
-      };
-    }
-  }
+  const result: ZoningDetailsResolution =
+    resolved.status === 'RESOLVED'
+      ? {
+          status: 'RESOLVED',
+          canonicalCode: resolved.canonicalCode,
+          inputCode: resolved.inputCode,
+          aliasApplied: resolved.aliasApplied,
+          ...resolved.data,
+        }
+      : {
+          status: 'UNKNOWN_ZONING',
+          canonicalCode: null,
+          inputCode: resolved.inputCode,
+          reason: resolved.reason,
+        };
 
   if (zoningLookupCache.size >= CACHE_LIMIT) {
-    zoningLookupCache.clear();
+    const oldestKey = zoningLookupCache.keys().next().value;
+    if (oldestKey !== undefined) {
+      zoningLookupCache.delete(oldestKey);
+    }
   }
-  zoningLookupCache.set(zoningRaw, result);
+  zoningLookupCache.set(cacheKey, result);
 
   return result;
 }

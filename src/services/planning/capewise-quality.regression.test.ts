@@ -774,6 +774,8 @@ async function main(): Promise<void> {
   await check('zoning/dms2015-statutory-development-envelope', () => {
     // SR1 (540m2 - Retreat Road fixture)
     const sr1Params = getDmsZoningParams('SR1');
+    assert.equal(sr1Params.status, 'RESOLVED');
+    if (sr1Params.status !== 'RESOLVED') throw new Error('Expected SR1 to resolve');
     const sr1Bulk = calculateStatutoryBulk({ parcelAreaM2: 540, zoningCode: 'SR1' });
     assert.equal(sr1Bulk.floorFactor, 1.0);
     assert.equal(sr1Bulk.maxPermissibleHeightMeters, 10.0);
@@ -793,6 +795,8 @@ async function main(): Promise<void> {
 
     // GB1 / General Business (1200m2)
     const gb1Params = getDmsZoningParams('GB1');
+    assert.equal(gb1Params.status, 'RESOLVED');
+    if (gb1Params.status !== 'RESOLVED') throw new Error('Expected GB1 to resolve');
     const gb1Bulk = calculateStatutoryBulk({ parcelAreaM2: 1200, zoningCode: 'GB1' });
     assert.equal(gb1Bulk.floorFactor, 1.5);
     assert.equal(gb1Bulk.maxPermissibleHeightMeters, 15.0);
@@ -803,6 +807,8 @@ async function main(): Promise<void> {
 
     // GI1 / General Industrial (3000m2)
     const gi1Params = getDmsZoningParams('GI1');
+    assert.equal(gi1Params.status, 'RESOLVED');
+    if (gi1Params.status !== 'RESOLVED') throw new Error('Expected GI1 to resolve');
     const gi1Bulk = calculateStatutoryBulk({ parcelAreaM2: 3000, zoningCode: 'GI1' });
     assert.equal(gi1Bulk.floorFactor, 1.5);
     assert.equal(gi1Bulk.maxPermissibleHeightMeters, 18.0);

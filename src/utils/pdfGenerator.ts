@@ -295,7 +295,25 @@ export async function buildPropertyPDFReportBytes(
   cursorY -= 90;
 
   // 4. Statutory Zoning Section
-  const zoningDetails = getZoningDetails(data.zoningCode);
+  const zoningResolution = getZoningDetails(data.zoningCode);
+  const zoningDetails =
+    zoningResolution.status === 'RESOLVED'
+      ? zoningResolution
+      : {
+          code: 'UNKNOWN_ZONING',
+          name: `Unverified Zoning (${data.zoningCode || 'Unspecified'}) — Not mapped in CoCT DMS 2015`,
+          category: 'Other' as const,
+          maxHeight: 'Unverified — confirm via Section 13 zoning extract',
+          far: 'Unverified',
+          maxCoverage: 'Unverified',
+          setbacks: { street: 'Unverified', side: 'Unverified', rear: 'Unverified' },
+          primaryUses: [],
+          consentUses: [],
+          restrictionsSummary: [
+            'Zoning parameters could not be confirmed against the CoCT DMS 2015 schedule. No SR1 residential rights were inferred.',
+          ],
+          developmentOpportunityScore: 0,
+        };
 
   page.drawText('STATUTORY ZONING & SCHEME RESTRICTIONS (CoCT DMS)', {
     x: margin,

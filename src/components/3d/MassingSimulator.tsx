@@ -27,7 +27,7 @@
 
 import React, { useState, useMemo } from 'react';
 import { Sun, Building, RotateCcw, AlertTriangle } from 'lucide-react';
-import { calculateStatutoryBulk, getDmsZoningParams } from '@/services/ZoningEnvelopeMassingService';
+import { resolveStatutoryBulk, getDmsZoningParams } from '@/services/ZoningEnvelopeMassingService';
 import { cn } from '@/lib/utils';
 
 export interface MassingSimulatorProps {
@@ -38,36 +38,52 @@ export interface MassingSimulatorProps {
 }
 
 export const MassingSimulator: React.FC<MassingSimulatorProps> = ({
-  parcelAreaM2 = 540,
-  zoningCode = 'SR1',
+  parcelAreaM2,
+  zoningCode,
   erfNumber = '1029',
   className,
 }) => {
-  // Baseline DMS 2015 params
-  const baseParams = useMemo(() => getDmsZoningParams(zoningCode), [zoningCode]);
-  const baseBulk = useMemo(
-    () => calculateStatutoryBulk({ parcelAreaM2, zoningCode }),
+  // Baseline DMS 2015 params (fail-closed)
+  const baseParamsRes = useMemo(() => getDmsZoningParams(zoningCode), [zoningCode]);
+  const baseBulkRes = useMemo(
+    () => resolveStatutoryBulk({ parcelAreaM2, zoningCode }),
     [parcelAreaM2, zoningCode]
   );
 
+  const initialHeight =
+    baseBulkRes.status === 'RESOLVED' ? baseBulkRes.data.maxPermissibleHeightMeters : 0;
+  const initialCoverage =
+    baseBulkRes.status === 'RESOLVED' ? baseBulkRes.data.maxCoveragePercent : 0;
+  const initialStreetSetback =
+    baseParamsRes.status === 'RESOLVED' ? baseParamsRes.setbacks.streetMeters : 0;
+  const initialCommonSetback =
+    baseParamsRes.status === 'RESOLVED' ? baseParamsRes.setbacks.commonBoundaryMeters : 0;
+
   // User simulation overrides
-  const [simHeight, setSimHeight] = useState<number>(baseBulk.maxPermissibleHeightMeters);
-  const [simCoverage, setSimCoverage] = useState<number>(baseBulk.maxCoveragePercent);
-  const [streetSetback, setStreetSetback] = useState<number>(baseParams.setbacks.streetMeters);
-  const [commonSetback, setCommonSetback] = useState<number>(baseParams.setbacks.commonBoundaryMeters);
+  const [simHeight, setSimHeight] = useState<number>(initialHeight);
+  const [simCoverage, setSimCoverage] = useState<number>(initialCoverage);
+  const [streetSetback, setStreetSetback] = useState<number>(initialStreetSetback);
+  const [commonSetback, setCommonSetback] = useState<number>(initialCommonSetback);
   const [solarHour, setSolarHour] = useState<number>(12); // Solar hour (12 = solar noon)
   const [solarMonth, setSolarMonth] = useState<number>(6); // 6 = June (Winter solstice, longest shadow)
 
+  const verifiedAreaM2 =
+    typeof parcelAreaM2 === 'number' && Number.isFinite(parcelAreaM2) && parcelAreaM2 > 0
+      ? parcelAreaM2
+      : 0;
+
   // Recalculate simulated bulk
   const simGfa = useMemo(() => {
-    const footprint = (parcelAreaM2 * simCoverage) / 100;
+    if (verifiedAreaM2 <= 0) return 0;
+    const footprint = (verifiedAreaM2 * simCoverage) / 100;
     const stories = Math.max(1, Math.floor(simHeight / 3.0));
     return Math.round(footprint * stories);
-  }, [parcelAreaM2, simCoverage, simHeight]);
+  }, [verifiedAreaM2, simCoverage, simHeight]);
 
   const simFar = useMemo(() => {
-    return Math.round((simGfa / parcelAreaM2) * 100) / 100;
-  }, [simGfa, parcelAreaM2]);
+    if (verifiedAreaM2 <= 0) return 0;
+    return Math.round((simGfa / verifiedAreaM2) * 100) / 100;
+  }, [simGfa, verifiedAreaM2]);
 
   // Southern Hemisphere Solar Calculation for Cape Town (Latitude ≈ -33.92°)
   const { solarAltitudeDeg, shadowLengthMultiplier, shadowDirection } = useMemo(() => {
@@ -104,6 +120,39 @@ export const MassingSimulator: React.FC<MassingSimulatorProps> = ({
       shadowDirection: direction,
     };
   }, [solarHour, solarMonth]);
+
+  if (baseBulkRes.status !== 'RESOLVED' || baseParamsRes.status !== 'RESOLVED') {
+    const statusCode =
+      baseBulkRes.status !== 'RESOLVED' ? baseBulkRes.status : baseParamsRes.status;
+    return (
+      <div
+        className={cn(
+          'w-full flex flex-col gap-3 p-4 bg-elevated border border-state-warning-border rounded-xl text-fg-primary',
+          className
+        )}
+      >
+        <div className="flex items-start gap-2.5">
+          <AlertTriangle className="w-4 h-4 text-state-warning shrink-0 mt-0.5" />
+          <div className="space-y-1">
+            <div className="flex items-center gap-2">
+              <h3 className="font-semibold text-sm">3D Massing Simulator Unavailable</h3>
+              <span className="px-2 py-0.5 rounded font-mono text-[10px] font-bold bg-state-warning-bg text-state-warning">
+                {statusCode}
+              </span>
+            </div>
+            <p className="text-xs text-surface-600">
+              {statusCode === 'MISSING_PARCEL_AREA'
+                ? 'Verified erf area (> 0 m²) is required before simulating statutory massing.'
+                : `Zoning code "${zoningCode || 'Unspecified'}" is not mapped in CoCT DMS 2015. No SR1 baseline was inferred.`}
+            </p>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  const baseParams = baseParamsRes;
+  const baseBulk = baseBulkRes.data;
 
   const handleReset = () => {
     setSimHeight(baseBulk.maxPermissibleHeightMeters);

@@ -87,7 +87,7 @@ import { useAnnotations, type Annotation } from '@/hooks/useAnnotations';
 import { useProjects } from '@/hooks/useProjects';
 import { useCompareState } from '@/contexts/CompareContext';
 import { auth } from '@/lib/firebase';
-import { calculateStatutoryBulk, getDmsZoningParams } from '@/services/ZoningEnvelopeMassingService';
+import { resolveStatutoryBulk, getDmsZoningParams } from '@/services/ZoningEnvelopeMassingService';
 import { coctFY2025 } from '@/services/SpatialComputationService';
 import { isCapeFlatsLowLyingCatchment, evaluateFloodAndWaterTableRisk } from '@/services/riskService';
 import turfArea from '@turf/area';
@@ -492,13 +492,20 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
     return evaluateFloodAndWaterTableRisk(sub, elevation, feature.floodHazardArea, c);
   }, [feature, elevation]);
 
-  // DMS 2015 Zoning Development Envelope
+  // DMS 2015 Zoning Development Envelope (fail-closed: never fabricate 500 m² or SR1)
   const zoningEnvelope = useMemo(() => {
-    const rawArea = feature?.areaSqm || (feature?.properties as any)?.['SHAPE.STArea()'] || 500;
-    const numArea = Number(rawArea) > 0 ? Number(rawArea) : 500;
-    const zCode = feature?.zoning || 'SR1';
+    const rawArea = feature?.areaSqm ?? (feature?.properties as any)?.['SHAPE.STArea()'];
+    const numArea = Number(rawArea);
+    const verifiedArea = Number.isFinite(numArea) && numArea > 0 ? numArea : null;
+    const zCode = typeof feature?.zoning === 'string' ? feature.zoning.trim() : '';
     const params = getDmsZoningParams(zCode);
-    const bulk = calculateStatutoryBulk({ parcelAreaM2: numArea, zoningCode: zCode });
+    const bulkRes = resolveStatutoryBulk({ parcelAreaM2: verifiedArea, zoningCode: zCode });
+
+    if (params.status !== 'RESOLVED' || bulkRes.status !== 'RESOLVED') {
+      return null;
+    }
+
+    const bulk = bulkRes.data;
 
     return {
       zoningCode: params.code,
@@ -1105,15 +1112,17 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
                 : feature.areaSqm
                 ? DataConfidenceTier.COMPUTED
                 : DataConfidenceTier.UNAVAILABLE,
-              zoningEnvelope: {
-                zoningCode: zoningEnvelope.zoningCode,
-                description: String(feature.zoningCategory || zoningEnvelope.zoningCode),
-                floorFactor: zoningEnvelope.floorFactor,
-                maxHeightMeters: zoningEnvelope.maxHeightM,
-                maxCoveragePercent: zoningEnvelope.coveragePct,
-                primaryPermittedUses: [zoningEnvelope.primaryUses],
-                riskTier: feature.zoningFeature ? DataConfidenceTier.VERIFIED : DataConfidenceTier.COMPUTED,
-              },
+              zoningEnvelope: zoningEnvelope
+                ? {
+                    zoningCode: zoningEnvelope.zoningCode,
+                    description: String(feature.zoningCategory || zoningEnvelope.zoningCode),
+                    floorFactor: zoningEnvelope.floorFactor,
+                    maxHeightMeters: zoningEnvelope.maxHeightM,
+                    maxCoveragePercent: zoningEnvelope.coveragePct,
+                    primaryPermittedUses: [zoningEnvelope.primaryUses],
+                    riskTier: feature.zoningFeature ? DataConfidenceTier.VERIFIED : DataConfidenceTier.COMPUTED,
+                  }
+                : undefined,
               notes: `Zoning: ${feature.zoning || 'N/A'} • Extent: ${
                 feature.areaSqm || (feature.properties as any)?.['SHAPE.STArea()'] || 0
               }m²`,

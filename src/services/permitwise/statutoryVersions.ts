@@ -9,7 +9,8 @@
  */
 
 import crypto from 'node:crypto';
-import { getDmsZoningRules } from './dms2015RulesMatrix';
+import { DMS_2015_RULES_MATRIX } from './dms2015RulesMatrix';
+import { CANONICAL_DMS_2015_CODES, resolveZoning } from './zoningResolver';
 
 export interface StatutorySchemeVersion {
   versionId: string;
@@ -72,39 +73,83 @@ export function listSchemeVersions(): StatutorySchemeVersion[] {
   return [...STATUTORY_SCHEME_VERSIONS];
 }
 
-/**
- * Extracts normative statutory constraints for a given zoning code and computes
- * an immutable, deterministic SHA-256 hash.
- *
- * Excludes cosmetic text, comments, and non-normative descriptions to prevent
- * false invalidation of historical dossiers.
- */
-export function computeNormativeRuleHash(zoningCode: string, versionId?: string): string {
-  const normZone = zoningCode?.trim().toUpperCase() || 'SR1';
-  const targetVersion = versionId ? getStatutorySchemeVersion(versionId) : getCurrentSchemeVersion();
-  const rules = getDmsZoningRules(normZone);
+export interface NormativeRulePayload {
+  code: string;
+  category: string;
+  maxFloorFactor: number | null;
+  maxCoveragePct: number | null;
+  maxHeightM: number | null;
+  streetSetbackM: number | null;
+  commonSetbackM: number | null;
+  parkingRules: {
+    standardRatio?: number;
+    pt1Ratio?: number;
+    pt2Ratio?: number;
+  } | null;
+  primaryUses: string[];
+  additionalUses: string[];
+  consentUses: string[];
+  schemeVersionId: string;
+}
 
-  // Canonical normative representation
-  const canonicalNormativeState = {
+/**
+ * Builds the canonical normative state payload for a resolved DMS 2015 zoning code,
+ * or returns null when the zoning code is missing or unmapped.
+ * Never injects default SR1 setback or parking values into non-SR1 payloads.
+ */
+export function buildNormativeRulePayload(
+  zoningCode?: string,
+  versionId?: string,
+): NormativeRulePayload | null {
+  const resolved = resolveZoning(
+    zoningCode,
+    (canonicalCode) =>
+      Object.prototype.hasOwnProperty.call(DMS_2015_RULES_MATRIX, canonicalCode)
+        ? DMS_2015_RULES_MATRIX[canonicalCode]
+        : null,
+    { supportedCodes: CANONICAL_DMS_2015_CODES },
+  );
+
+  if (resolved.status !== 'RESOLVED') {
+    return null;
+  }
+
+  const rules = resolved.data;
+  const targetVersion = versionId ? getStatutorySchemeVersion(versionId) : getCurrentSchemeVersion();
+
+  return {
     code: rules.code,
     category: rules.category,
-    maxFloorFactor: rules.maxFloorFactor ?? 1.0,
-    maxCoveragePct: rules.maxCoveragePct ?? 50,
-    maxHeightM: rules.maxHeightM ?? 10.0,
-    streetSetbackM: rules.streetSetbackM ?? 3.5,
-    commonSetbackM: rules.commonSetbackM ?? 3.0,
-    parkingRules: {
-      standardRatio: rules.parkingRules?.standardRatio ?? 1.0,
-      pt1Ratio: rules.parkingRules?.pt1Ratio ?? 0.5,
-      pt2Ratio: rules.parkingRules?.pt2Ratio ?? 0.0,
-    },
+    maxFloorFactor: rules.maxFloorFactor ?? null,
+    maxCoveragePct: rules.maxCoveragePct ?? null,
+    maxHeightM: rules.maxHeightM ?? null,
+    streetSetbackM: rules.streetSetbackM ?? null,
+    commonSetbackM: rules.commonSetbackM ?? null,
+    parkingRules: rules.parkingRules ? { ...rules.parkingRules } : null,
     primaryUses: (rules.primaryUses || []).map((u) => u.useName).sort(),
     additionalUses: (rules.additionalUses || []).map((u) => u.useName).sort(),
     consentUses: (rules.consentUses || []).map((u) => u.useName).sort(),
     // Include versionId in hash so different promulgated versions compute different digests
     schemeVersionId: targetVersion?.versionId ?? 'DMS-2015-v2.4',
   };
+}
 
-  const canonicalJson = JSON.stringify(canonicalNormativeState, Object.keys(canonicalNormativeState).sort());
+/**
+ * Extracts normative statutory constraints for a given zoning code and computes
+ * an immutable, deterministic SHA-256 hash.
+ *
+ * Fails closed to 'UNKNOWN_ZONING' when zoningCode is missing or unmapped,
+ * and omits SR1 setback/parking defaults from non-SR1 payloads.
+ */
+export function computeNormativeRuleHash(zoningCode?: string, versionId?: string): string {
+  const canonicalNormativeState = buildNormativeRulePayload(zoningCode, versionId);
+  if (!canonicalNormativeState) {
+    return 'UNKNOWN_ZONING';
+  }
+
+  const canonicalJson = JSON.stringify(
+    canonicalNormativeState,
+    Object.keys(canonicalNormativeState).sort(),
+  );
   return crypto.createHash('sha256').update(canonicalJson).digest('hex');
 }

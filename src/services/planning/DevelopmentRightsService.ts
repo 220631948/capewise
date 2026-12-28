@@ -46,6 +46,8 @@
  * ============================================================
  */
 
+import { resolveCanonicalZoningCode } from '../permitwise/zoningResolver';
+
 export interface SecondaryDwellingFeasibility {
   permitted: boolean; // Primary right for SR1/SR2 under MPBL §35
   status: 'primary_right' | 'conditional_consent' | 'prohibited';
@@ -67,6 +69,11 @@ export interface CommercialBulkRights {
 }
 
 export interface DevelopmentRightsResult {
+  status: 'RESOLVED' | 'UNKNOWN_ZONING';
+  canonicalCode: string | null;
+  inputCode: string;
+  aliasApplied: boolean;
+  reason?: string;
   zoningCode: string;
   zoningCategory: 'Residential' | 'Commercial' | 'Industrial' | 'Mixed-Use' | 'Open Space' | 'Other';
   erfAreaSqm: number;
@@ -79,17 +86,17 @@ export interface DevelopmentRightsResult {
     streetSetbackM: number;
     commonSetbackM: number;
     rearSetbackM: number;
-  };
+  } | null;
   parkingStandard: {
     zone: 'Standard' | 'PT1' | 'PT2';
     mainDwellingBays: number;
     secondaryDwellingBays: number;
     totalBaysRequired: number;
-  };
+  } | null;
 }
 
 export interface EvaluateDevelopmentRightsOptions {
-  zoningCode: string;
+  zoningCode?: string;
   erfAreaSqm: number;
   existingGfaSqm?: number;
   parkingZone?: 'Standard' | 'PT1' | 'PT2';
@@ -225,6 +232,13 @@ const GENERAL_RESIDENTIAL_CONFIG: Record<string, GeneralResidentialConfig> = {
   },
 };
 
+const DEVELOPMENT_RIGHTS_SUPPORTED_CODES: ReadonlySet<string> = new Set([
+  'SR1',
+  'SR2',
+  ...Object.keys(COMMERCIAL_ZONES_CONFIG),
+  ...Object.keys(GENERAL_RESIDENTIAL_CONFIG),
+]);
+
 // PERF OPTIMIZATION (⚡ Bolt): Bounded Map cache for O(1) zoning code normalization
 // across repeated spatial, 3D envelope, and development rights evaluations (>60x speedup).
 const NORMALIZE_ZONING_CACHE_LIMIT = 500;
@@ -236,133 +250,109 @@ export class DevelopmentRightsService {
    * development rights, coverage ceilings, setbacks, secondary dwelling feasibility,
    * commercial bulk factors, and parking standards.
    *
-   * Never throws on invalid, zero, or negative areas — degrades safely with zero values.
+   * Fails closed with status: 'UNKNOWN_ZONING' on empty, undefined, or unmapped zones
+   * rather than fabricating SR1 rules or 50% coverage / 1.0 floor factor defaults.
    */
   public static evaluateDevelopmentRights(
     options: EvaluateDevelopmentRightsOptions
   ): DevelopmentRightsResult {
     const rawZoning = options.zoningCode ?? '';
-    const normalizedCode = this.normalizeZoningCode(rawZoning);
-    const category = this.determineZoningCategory(normalizedCode);
+    const resolution = resolveCanonicalZoningCode(rawZoning, DEVELOPMENT_RIGHTS_SUPPORTED_CODES);
     const parkingZone: 'Standard' | 'PT1' | 'PT2' = options.parkingZone ?? 'Standard';
 
     // Guard against negative or NaN area inputs; clamp to 0
     const rawArea = Number(options.erfAreaSqm);
     const safeErfArea = Number.isFinite(rawArea) && rawArea > 0 ? rawArea : 0;
 
+    if (resolution.status !== 'RESOLVED') {
+      return this.evaluateFallbackRights(
+        resolution.inputCode,
+        safeErfArea,
+        resolution.reason
+      );
+    }
+
+    const normalizedCode = resolution.canonicalCode;
+    const category = this.determineZoningCategory(normalizedCode);
+
     // 1. Single Residential (SR1 / SR2) — MPBL §35 Secondary Dwelling Feasibility
     if (normalizedCode === 'SR1' || normalizedCode === 'SR2') {
-      return this.evaluateSingleResidentialRights(
-        normalizedCode,
-        category,
-        safeErfArea,
-        options.existingGfaSqm,
-        parkingZone
-      );
+      return {
+        ...this.evaluateSingleResidentialRights(
+          normalizedCode,
+          category,
+          safeErfArea,
+          options.existingGfaSqm,
+          parkingZone
+        ),
+        status: 'RESOLVED',
+        canonicalCode: resolution.canonicalCode,
+        inputCode: resolution.inputCode,
+        aliasApplied: resolution.aliasApplied,
+      };
     }
 
     // 2. Commercial / Mixed-Use (GB1-GB7, MU1-MU3) — Commercial Bulk Rights
     if (normalizedCode in COMMERCIAL_ZONES_CONFIG) {
-      return this.evaluateCommercialRights(
-        normalizedCode,
-        category,
-        safeErfArea,
-        parkingZone
-      );
+      return {
+        ...this.evaluateCommercialRights(
+          normalizedCode,
+          category,
+          safeErfArea,
+          parkingZone
+        ),
+        status: 'RESOLVED',
+        canonicalCode: resolution.canonicalCode,
+        inputCode: resolution.inputCode,
+        aliasApplied: resolution.aliasApplied,
+      };
     }
 
     // 3. General Residential (GR1-GR6)
     if (normalizedCode in GENERAL_RESIDENTIAL_CONFIG) {
-      return this.evaluateGeneralResidentialRights(
-        normalizedCode,
-        category,
-        safeErfArea,
-        parkingZone
-      );
+      return {
+        ...this.evaluateGeneralResidentialRights(
+          normalizedCode,
+          category,
+          safeErfArea,
+          parkingZone
+        ),
+        status: 'RESOLVED',
+        canonicalCode: resolution.canonicalCode,
+        inputCode: resolution.inputCode,
+        aliasApplied: resolution.aliasApplied,
+      };
     }
 
-    // 4. Other / Industrial / Open Space Default Fallback
+    // 4. Fail-closed fallback for any unlisted zone
     return this.evaluateFallbackRights(
-      normalizedCode,
-      category,
+      resolution.inputCode,
       safeErfArea,
-      parkingZone
+      `Zoning code "${resolution.inputCode}" is not supported by DevelopmentRightsService.`
     );
   }
 
   /**
-   * Normalizes arbitrary zoning strings into authoritative DMS 2015 zoning codes.
-   * Optimized with module-level bounded Map cache for O(1) resolution performance.
+   * Normalizes arbitrary zoning strings into authoritative DMS 2015 zoning codes
+   * using the shared fail-closed zoning resolver (including 2025 MPBL R1/R2 aliases).
+   * Returns 'UNKNOWN_ZONING' for empty, undefined, or unmapped inputs.
    */
-  public static normalizeZoningCode(zoningRaw: string): string {
-    if (!zoningRaw) return 'SR1';
+  public static normalizeZoningCode(zoningRaw?: string): string {
+    if (typeof zoningRaw !== 'string' || !zoningRaw.trim()) {
+      return 'UNKNOWN_ZONING';
+    }
 
     const cached = normalizeZoningCache.get(zoningRaw);
     if (cached) return cached;
 
-    const clean = zoningRaw.trim().toUpperCase();
-
-    let result = clean;
-
-    // Regex code match
-    const codeMatch = clean.match(/\b(SR[12]|GR[1-6]|GB[1-7]|MU[1-3]|GI[12]|OS[1-3]|LB[12]|CO[12])\b/);
-    if (codeMatch) {
-      result = codeMatch[1];
-    } else if (clean.includes('SINGLE RESIDENTIAL 2') || clean.includes('SR 2') || clean.includes('SR-2') || clean.includes('INCREMENTAL')) {
-      result = 'SR2';
-    } else if (clean.includes('SINGLE RESIDENTIAL') || clean.includes('SR 1') || clean.includes('SR-1')) {
-      result = 'SR1';
-    } else {
-      let foundLoopMatch = false;
-      for (let i = 1; i <= 7; i++) {
-        if (clean.includes(`GENERAL BUSINESS ${i}`) || clean.includes(`GB ${i}`) || clean.includes(`GB-${i}`)) {
-          result = `GB${i}`;
-          foundLoopMatch = true;
-          break;
-        }
-      }
-      if (!foundLoopMatch) {
-        for (let i = 1; i <= 3; i++) {
-          if (
-            clean.includes(`MIXED USE ${i}`) ||
-            clean.includes(`MU ${i}`) ||
-            clean.includes(`MU-${i}`) ||
-            clean.includes(`MIXED-USE ${i}`)
-          ) {
-            result = `MU${i}`;
-            foundLoopMatch = true;
-            break;
-          }
-        }
-      }
-      if (!foundLoopMatch) {
-        for (let i = 1; i <= 6; i++) {
-          if (clean.includes(`GENERAL RESIDENTIAL ${i}`) || clean.includes(`GR ${i}`) || clean.includes(`GR-${i}`)) {
-            result = `GR${i}`;
-            foundLoopMatch = true;
-            break;
-          }
-        }
-      }
-
-      if (!foundLoopMatch) {
-        // Keyword heuristics
-        if (clean.includes('BUSINESS') || clean.includes('COMMERCIAL') || clean.includes('RETAIL')) {
-          result = 'GB1';
-        } else if (clean.includes('MIXED')) {
-          result = 'MU1';
-        } else if (clean.includes('INDUSTRIAL') || clean.includes('FACTORY')) {
-          result = 'GI1';
-        } else if (clean.includes('OPEN SPACE') || clean.includes('PARK') || clean.includes('CONSERVATION')) {
-          result = 'OS1';
-        } else if (clean.includes('RESIDENTIAL')) {
-          result = 'SR1';
-        }
-      }
-    }
+    const resolution = resolveCanonicalZoningCode(zoningRaw, DEVELOPMENT_RIGHTS_SUPPORTED_CODES);
+    const result = resolution.status === 'RESOLVED' ? resolution.canonicalCode : 'UNKNOWN_ZONING';
 
     if (normalizeZoningCache.size >= NORMALIZE_ZONING_CACHE_LIMIT) {
-      normalizeZoningCache.clear();
+      const oldestKey = normalizeZoningCache.keys().next().value;
+      if (oldestKey !== undefined) {
+        normalizeZoningCache.delete(oldestKey);
+      }
     }
     normalizeZoningCache.set(zoningRaw, result);
 
@@ -469,6 +459,10 @@ export class DevelopmentRightsService {
     };
 
     return {
+      status: 'RESOLVED',
+      canonicalCode: zoningCode,
+      inputCode: zoningCode,
+      aliasApplied: false,
       zoningCode,
       zoningCategory,
       erfAreaSqm,
@@ -514,6 +508,10 @@ export class DevelopmentRightsService {
     };
 
     return {
+      status: 'RESOLVED',
+      canonicalCode: zoningCode,
+      inputCode: zoningCode,
+      aliasApplied: false,
       zoningCode,
       zoningCategory,
       erfAreaSqm,
@@ -551,6 +549,10 @@ export class DevelopmentRightsService {
     const dwellingBays = parkingZone === 'PT2' ? 0 : 1;
 
     return {
+      status: 'RESOLVED',
+      canonicalCode: zoningCode,
+      inputCode: zoningCode,
+      aliasApplied: false,
       zoningCode,
       zoningCategory,
       erfAreaSqm,
@@ -574,39 +576,30 @@ export class DevelopmentRightsService {
   }
 
   /**
-   * Fallback evaluation for other or unlisted zones.
+   * Fail-closed evaluation for missing, empty, or unlisted zones.
+   * Never fabricates 50% coverage, 1.0 floor factor, or residential setbacks.
    */
   private static evaluateFallbackRights(
-    zoningCode: string,
-    zoningCategory: DevelopmentRightsResult['zoningCategory'],
+    inputCode: string,
     erfAreaSqm: number,
-    parkingZone: 'Standard' | 'PT1' | 'PT2'
+    reason: string
   ): DevelopmentRightsResult {
-    const coveragePct = zoningCategory === 'Open Space' ? 5 : 50;
-    const floorFactor = zoningCategory === 'Open Space' ? 0.05 : 1.0;
-    const maxCoverageSqm = erfAreaSqm > 0 ? Math.round((erfAreaSqm * coveragePct) / 100) : 0;
-    const maxGfaSqm = erfAreaSqm > 0 ? Math.round(erfAreaSqm * floorFactor) : 0;
-
     return {
-      zoningCode,
-      zoningCategory,
+      status: 'UNKNOWN_ZONING',
+      canonicalCode: null,
+      inputCode,
+      aliasApplied: false,
+      reason,
+      zoningCode: 'UNKNOWN_ZONING',
+      zoningCategory: 'Other',
       erfAreaSqm,
-      maxCoverageSqm,
-      coveragePct,
-      maxGfaSqm,
+      maxCoverageSqm: 0,
+      coveragePct: 0,
+      maxGfaSqm: 0,
       secondaryDwelling: null,
       commercialBulk: null,
-      setbacks: {
-        streetSetbackM: 3.5,
-        commonSetbackM: 1.5,
-        rearSetbackM: 1.5,
-      },
-      parkingStandard: {
-        zone: parkingZone,
-        mainDwellingBays: 0,
-        secondaryDwellingBays: 0,
-        totalBaysRequired: 0,
-      },
+      setbacks: null,
+      parkingStandard: null,
     };
   }
 }

@@ -26,7 +26,7 @@
 import React, { useMemo } from 'react';
 import { ErfRecord } from '@/types/spatial';
 import { MassingSimulator } from '@/components/3d/MassingSimulator';
-import { calculateStatutoryBulk, getDmsZoningParams } from '@/services/ZoningEnvelopeMassingService';
+import { resolveStatutoryBulk, getDmsZoningParams } from '@/services/ZoningEnvelopeMassingService';
 import { Building2, Box, ShieldAlert, ArrowUpRight, CheckCircle2 } from 'lucide-react';
 
 export interface Planning3DMassingViewProps {
@@ -45,13 +45,49 @@ export const Planning3DMassingView: React.FC<Planning3DMassingViewProps> = ({
   onNavigateToDossier,
 }) => {
   const parcelAreaM2 = useMemo(() => {
-    const raw = Number(feature.areaSqm) || Number((feature.properties as any)?.['SHAPE.STArea()']) || 540;
-    return raw > 0 ? raw : 540;
+    const raw = Number(feature.areaSqm ?? (feature.properties as any)?.['SHAPE.STArea()']);
+    return Number.isFinite(raw) && raw > 0 ? raw : null;
   }, [feature]);
 
-  const zoningCode = feature.zoning || 'SR1';
-  const baseParams = useMemo(() => getDmsZoningParams(zoningCode), [zoningCode]);
-  const statutoryBulk = useMemo(() => calculateStatutoryBulk({ parcelAreaM2, zoningCode }), [parcelAreaM2, zoningCode]);
+  const rawZoningCode = typeof feature.zoning === 'string' ? feature.zoning.trim() : '';
+  const baseParamsRes = useMemo(() => getDmsZoningParams(rawZoningCode), [rawZoningCode]);
+  const statutoryBulkRes = useMemo(
+    () => resolveStatutoryBulk({ parcelAreaM2, zoningCode: rawZoningCode }),
+    [parcelAreaM2, rawZoningCode]
+  );
+
+  if (statutoryBulkRes.status !== 'RESOLVED' || baseParamsRes.status !== 'RESOLVED' || parcelAreaM2 === null) {
+    const statusCode =
+      statutoryBulkRes.status !== 'RESOLVED' ? statutoryBulkRes.status : baseParamsRes.status;
+    return (
+      <div className="space-y-4">
+        <div className="bg-state-warning-bg border border-state-warning-border rounded-xl p-4 text-state-warning">
+          <div className="flex items-start gap-2.5">
+            <ShieldAlert className="w-4 h-4 shrink-0 mt-0.5" />
+            <div className="space-y-1">
+              <div className="flex items-center gap-2">
+                <h4 className="text-xs font-bold uppercase tracking-wider text-fg-primary">
+                  DMS 2015 3D Building Envelope Unavailable
+                </h4>
+                <span className="text-[10px] font-mono font-semibold px-2 py-0.5 rounded-full bg-surface-900 text-surface-50">
+                  {statusCode}
+                </span>
+              </div>
+              <p className="text-xs text-surface-700">
+                {statusCode === 'MISSING_PARCEL_AREA'
+                  ? 'Verified parcel area (m²) is required before computing statutory volumetric limits.'
+                  : `Zoning code "${rawZoningCode || 'Unspecified'}" is unmapped in CoCT DMS 2015. No SR1 parameters were fabricated.`}
+              </p>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  const zoningCode = baseParamsRes.canonicalCode;
+  const baseParams = baseParamsRes;
+  const statutoryBulk = statutoryBulkRes.data;
 
   const hasHeightDeparture = proposedHeightM !== undefined && proposedHeightM > statutoryBulk.maxPermissibleHeightMeters;
   const heightDelta = hasHeightDeparture ? (proposedHeightM! - statutoryBulk.maxPermissibleHeightMeters).toFixed(1) : '0';

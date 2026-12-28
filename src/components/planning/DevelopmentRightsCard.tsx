@@ -567,8 +567,25 @@ export const DevelopmentRightsCard: React.FC<DevelopmentRightsCardProps> = ({
         </div>
       )}
 
-      {/* Fallback for General / Other Zones */}
-      {!isResidential && !isCommercialOrMixed && (
+      {/* Unmapped / Unknown Zoning Fail-Closed State */}
+      {devRights.status !== 'RESOLVED' && (
+        <div className="p-3 rounded-lg border border-state-warning-border bg-state-warning-bg text-state-warning space-y-1">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-bold text-fg-primary">
+              Statutory Development Rights Unverified
+            </span>
+            <span className="px-1.5 py-0.5 rounded font-mono text-[10px] font-bold bg-surface-900 text-surface-50">
+              UNKNOWN_ZONING
+            </span>
+          </div>
+          <p className="text-xs text-fg-secondary leading-relaxed">
+            {devRights.reason || 'Zoning code is missing or unmapped in CoCT DMS 2015. No residential coverage, floor factor, or setback rights were inferred.'}
+          </p>
+        </div>
+      )}
+
+      {/* Fallback for General / Other Resolved Zones */}
+      {devRights.status === 'RESOLVED' && !isResidential && !isCommercialOrMixed && (
         <div className="grid grid-cols-2 gap-2">
           <div className="p-2.5 rounded-lg border border-border-default bg-muted/50">
             <span className="text-[10px] font-bold uppercase tracking-wider text-surface-500">
@@ -595,31 +612,33 @@ export const DevelopmentRightsCard: React.FC<DevelopmentRightsCardProps> = ({
       )}
 
       {/* Zone C: Setbacks Breakdown */}
-      <div className="pt-2 border-t border-border-default">
-        <span className="text-[10px] font-bold uppercase tracking-wider text-surface-500 block mb-2">
-          Statutory Boundary Setbacks
-        </span>
-        <div className="grid grid-cols-3 gap-2 text-center">
-          <div className="p-2 rounded-lg bg-muted/40 border border-border-default">
-            <span className="text-[10px] text-surface-500 block">Street Setback</span>
-            <span className="text-xs font-bold font-mono text-fg-primary">
-              {devRights.setbacks.streetSetbackM.toFixed(1)}m
-            </span>
-          </div>
-          <div className="p-2 rounded-lg bg-muted/40 border border-border-default">
-            <span className="text-[10px] text-surface-500 block">Common Boundary</span>
-            <span className="text-xs font-bold font-mono text-fg-primary">
-              {devRights.setbacks.commonSetbackM.toFixed(1)}m
-            </span>
-          </div>
-          <div className="p-2 rounded-lg bg-muted/40 border border-border-default">
-            <span className="text-[10px] text-surface-500 block">Rear Boundary</span>
-            <span className="text-xs font-bold font-mono text-fg-primary">
-              {devRights.setbacks.rearSetbackM.toFixed(1)}m
-            </span>
+      {devRights.status === 'RESOLVED' && devRights.setbacks && (
+        <div className="pt-2 border-t border-border-default">
+          <span className="text-[10px] font-bold uppercase tracking-wider text-surface-500 block mb-2">
+            Statutory Boundary Setbacks
+          </span>
+          <div className="grid grid-cols-3 gap-2 text-center">
+            <div className="p-2 rounded-lg bg-muted/40 border border-border-default">
+              <span className="text-[10px] text-surface-500 block">Street Setback</span>
+              <span className="text-xs font-bold font-mono text-fg-primary">
+                {devRights.setbacks.streetSetbackM.toFixed(1)}m
+              </span>
+            </div>
+            <div className="p-2 rounded-lg bg-muted/40 border border-border-default">
+              <span className="text-[10px] text-surface-500 block">Common Boundary</span>
+              <span className="text-xs font-bold font-mono text-fg-primary">
+                {devRights.setbacks.commonSetbackM.toFixed(1)}m
+              </span>
+            </div>
+            <div className="p-2 rounded-lg bg-muted/40 border border-border-default">
+              <span className="text-[10px] text-surface-500 block">Rear Boundary</span>
+              <span className="text-xs font-bold font-mono text-fg-primary">
+                {devRights.setbacks.rearSetbackM.toFixed(1)}m
+              </span>
+            </div>
           </div>
         </div>
-      </div>
+      )}
 
       {/* Statutory Advisory Disclaimer */}
       <p className="text-[10px] text-surface-500 italic pt-1">

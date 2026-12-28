@@ -106,8 +106,8 @@ export function buildZoningEnvelopeFromCode(rawCode?: string | null): ZoningEnve
   const code = normalizeStructuredZoningCode(rawCode);
   if (!code) return undefined;
 
-  if (KNOWN_DMS_CODES.has(code)) {
-    const details = getZoningDetails(code);
+  const details = getZoningDetails(code);
+  if (details.status === 'RESOLVED') {
     return {
       zoningCode: details.code,
       description: details.name,

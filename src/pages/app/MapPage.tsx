@@ -1785,19 +1785,22 @@ export const MapPage = () => {
     if (selectedErf?.geometry) {
       try {
         const featAny = selectedErf as Record<string, any>;
-        const rawArea = selectedErf.areaSqm || featAny?.['SHAPE.STArea()'] || featAny?.extentSqm || 500;
-        const envelopeFeat = createZoningEnvelopeFeature({
+        const rawArea = selectedErf.areaSqm ?? featAny?.['SHAPE.STArea()'] ?? featAny?.extentSqm;
+        const parsedArea = Number(rawArea);
+        const envelopeRes = createZoningEnvelopeFeature({
           id: selectedErf.id,
           erfNumber: selectedErf.erfNumber,
-          areaSqm: Number(rawArea) > 0 ? Number(rawArea) : 500,
-          zoning: selectedErf.zoning || 'SR1',
+          areaSqm: Number.isFinite(parsedArea) && parsedArea > 0 ? parsedArea : undefined,
+          zoning: selectedErf.zoning,
           geometry: selectedErf.geometry,
           applySetbacks: is3dSetbacksActive
         });
-        return {
-          type: "FeatureCollection" as const,
-          features: [envelopeFeat]
-        };
+        if (envelopeRes.status === 'RESOLVED') {
+          return {
+            type: "FeatureCollection" as const,
+            features: [envelopeRes]
+          };
+        }
       } catch (err) {
         console.warn('[MapPage] Error generating 3D massing envelope for selected parcel:', err);
       }
@@ -1808,17 +1811,19 @@ export const MapPage = () => {
       const { mergedGeometry, combinedAreaSqm } = mergeParcelGeometries(assembledParcels);
       if (mergedGeometry) {
         try {
-          const envelopeFeat = createZoningEnvelopeFeature({
+          const envelopeRes = createZoningEnvelopeFeature({
             id: 'assembled-site',
             areaSqm: combinedAreaSqm,
-            zoning: envelopeScenario?.zoningCode || assembledParcels[0]?.currentZoning || 'SR1',
+            zoning: envelopeScenario?.zoningCode || assembledParcels[0]?.currentZoning,
             geometry: mergedGeometry.geometry,
             applySetbacks: is3dSetbacksActive
           });
-          return {
-            type: "FeatureCollection" as const,
-            features: [envelopeFeat]
-          };
+          if (envelopeRes.status === 'RESOLVED') {
+            return {
+              type: "FeatureCollection" as const,
+              features: [envelopeRes]
+            };
+          }
         } catch (err) {
           console.warn('[MapPage] Error generating 3D massing envelope for assembled parcels:', err);
         }

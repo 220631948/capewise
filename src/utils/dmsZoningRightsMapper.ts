@@ -34,6 +34,10 @@ import {
   getDmsZoningParams,
   type DmsBaseZoneParams,
 } from '@/services/ZoningEnvelopeMassingService';
+import {
+  CANONICAL_DMS_2015_CODES,
+  resolveCanonicalZoningCode,
+} from '@/services/permitwise/zoningResolver';
 
 export interface DossierZoningRights {
   code: string;
@@ -45,38 +49,80 @@ export interface DossierZoningRights {
 }
 
 export interface MappedDmsZoningRights {
+  status: 'RESOLVED' | 'UNKNOWN_ZONING';
+  canonicalCode: string | null;
+  inputCode: string;
   zoningResolved: boolean;
   zoning: DossierZoningRights;
-  baseParams: DmsBaseZoneParams;
+  baseParams: DmsBaseZoneParams | null;
 }
 
 /**
- * Resolves DMS 2015 zoning rules and base parameters for a caller-normalized
- * zoning code and maps them into the dossier zoning rights shape.
+ * Resolves DMS 2015 zoning rules and base parameters via the shared fail-closed
+ * resolver (including 2025 MPBL R1/R2 aliases) and maps them into the dossier
+ * zoning rights shape. Sets `baseParams` to `null` whenever unresolved.
  */
-export function mapDmsZoningRights(zoningCode: string): MappedDmsZoningRights {
-  const normalizedCode = zoningCode.toUpperCase().trim();
-  const rules = getDmsZoningRules(normalizedCode);
-  const baseParams = getDmsZoningParams(normalizedCode);
+export function mapDmsZoningRights(zoningCode?: string): MappedDmsZoningRights {
+  const codeResolution = resolveCanonicalZoningCode(zoningCode, CANONICAL_DMS_2015_CODES);
 
-  // An unresolved zone (absent code, or a code the DMS matrix does not carry)
-  // must fail closed: `category === 'OTHER'` is the matrix's unrecognised marker.
-  const zoningResolved = normalizedCode.length > 0 && rules.category !== 'OTHER';
+  if (codeResolution.status !== 'RESOLVED') {
+    return {
+      status: 'UNKNOWN_ZONING',
+      canonicalCode: null,
+      inputCode: codeResolution.inputCode,
+      zoningResolved: false,
+      baseParams: null,
+      zoning: {
+        code: 'UNAVAILABLE',
+        schemeName: 'Not confirmed against the CoCT DMS 2015 scheme map',
+        category: 'UNAVAILABLE',
+        primaryRights: [],
+        consentUses: [],
+        prohibitedUses: ['Not determined — zoning unavailable'],
+      },
+    };
+  }
+
+  const canonicalCode = codeResolution.canonicalCode;
+  const rules = getDmsZoningRules(canonicalCode);
+  const paramsResolution = getDmsZoningParams(canonicalCode);
+
+  const zoningResolved =
+    rules.status === 'RESOLVED' &&
+    rules.category !== 'OTHER' &&
+    paramsResolution.status === 'RESOLVED';
+
+  if (!zoningResolved) {
+    return {
+      status: 'UNKNOWN_ZONING',
+      canonicalCode: null,
+      inputCode: codeResolution.inputCode,
+      zoningResolved: false,
+      baseParams: null,
+      zoning: {
+        code: 'UNAVAILABLE',
+        schemeName: 'Not confirmed against the CoCT DMS 2015 scheme map',
+        category: 'UNAVAILABLE',
+        primaryRights: [],
+        consentUses: [],
+        prohibitedUses: ['Not determined — zoning unavailable'],
+      },
+    };
+  }
 
   return {
-    zoningResolved,
-    baseParams,
+    status: 'RESOLVED',
+    canonicalCode,
+    inputCode: codeResolution.inputCode,
+    zoningResolved: true,
+    baseParams: paramsResolution,
     zoning: {
-      code: zoningResolved ? normalizedCode : 'UNAVAILABLE',
-      schemeName: zoningResolved
-        ? rules.name
-        : 'Not confirmed against the CoCT DMS 2015 scheme map',
-      category: zoningResolved ? rules.category || baseParams.category : 'UNAVAILABLE',
-      primaryRights: zoningResolved ? rules.primaryUses.map((u) => u.useName) : [],
-      consentUses: zoningResolved ? rules.consentUses.map((u) => u.useName) : [],
-      prohibitedUses: zoningResolved
-        ? rules.prohibitedUses || ['Prohibited uses per DMS 2015 schedule']
-        : ['Not determined — zoning unavailable'],
+      code: canonicalCode,
+      schemeName: rules.name,
+      category: rules.category || paramsResolution.category,
+      primaryRights: rules.primaryUses.map((u) => u.useName),
+      consentUses: rules.consentUses.map((u) => u.useName),
+      prohibitedUses: rules.prohibitedUses || ['Prohibited uses per DMS 2015 schedule'],
     },
   };
 }

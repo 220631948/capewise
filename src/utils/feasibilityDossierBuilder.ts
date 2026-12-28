@@ -133,13 +133,13 @@ export async function buildBaseFeasibilityDossierPayload(
   });
 
   // 2. Statutory Zoning Rights Table
-  const { zoningResolved, zoning } = mapDmsZoningRights(zoningCode);
+  const { zoningResolved, canonicalCode, zoning } = mapDmsZoningRights(zoningCode);
 
   // 3. Canonical Payload Serialization & SHA-256 Sealing (POPIA Separable Identity)
   const canonicalPayload = {
     erf,
     extentM2,
-    zoningCode: zoningResolved ? zoningCode : 'ZONING_UNAVAILABLE',
+    zoningCode: zoningResolved && canonicalCode ? canonicalCode : 'ZONING_UNAVAILABLE',
     sg26Code,
     valuationZar: hasValuation ? rawValuation : 0,
     profile,

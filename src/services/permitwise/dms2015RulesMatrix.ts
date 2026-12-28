@@ -39,6 +39,8 @@
  * ============================================================
  */
 
+import { CANONICAL_DMS_2015_CODES, resolveZoning } from './zoningResolver';
+
 export type DmsZoneCategory =
   | 'RESIDENTIAL'
   | 'COMMERCIAL'
@@ -75,6 +77,10 @@ export interface DmsUseEntry {
 }
 
 export interface DmsZoneRules {
+  status?: 'RESOLVED' | 'UNKNOWN_ZONING';
+  canonicalCode?: string | null;
+  inputCode?: string;
+  aliasApplied?: boolean;
   code: string;
   name: string;
   category: DmsZoneCategory;
@@ -708,38 +714,43 @@ export const DMS_2015_RULES_MATRIX: Record<string, DmsZoneRules> = {
 };
 
 /**
- * Resolves statutory DMS 2015 zoning rules with normalized zoning code lookup.
+ * Resolves statutory DMS 2015 zoning rules with normalized zoning code lookup
+ * and 2025 MPBL alias resolution (R1 -> SR1, R2 -> SR2). Fails closed to
+ * UNKNOWN_ZONING on empty, undefined, or unmapped inputs.
  */
-export function getDmsZoningRules(code: string): DmsZoneRules {
-  if (!code || typeof code !== 'string') {
-    return createFallbackRules('UNKNOWN');
-  }
-
-  // Normalize code: uppercase, trim, strip prefixes or descriptions
-  const cleanCode = code.trim().toUpperCase();
-  const matchKey = Object.keys(DMS_2015_RULES_MATRIX).find(
-    (key) => cleanCode === key || cleanCode.startsWith(key)
+export function getDmsZoningRules(code?: string): DmsZoneRules {
+  const resolved = resolveZoning(
+    code,
+    (canonicalCode) =>
+      Object.prototype.hasOwnProperty.call(DMS_2015_RULES_MATRIX, canonicalCode)
+        ? DMS_2015_RULES_MATRIX[canonicalCode]
+        : null,
+    { supportedCodes: CANONICAL_DMS_2015_CODES },
   );
 
-  if (matchKey && DMS_2015_RULES_MATRIX[matchKey]) {
-    return DMS_2015_RULES_MATRIX[matchKey];
+  if (resolved.status === 'RESOLVED') {
+    return {
+      ...resolved.data,
+      status: 'RESOLVED',
+      canonicalCode: resolved.canonicalCode,
+      inputCode: resolved.inputCode,
+      aliasApplied: resolved.aliasApplied,
+    };
   }
 
-  return createFallbackRules(cleanCode);
+  return createFallbackRules(resolved.inputCode);
 }
 
-function createFallbackRules(code: string): DmsZoneRules {
+function createFallbackRules(inputCode: string): DmsZoneRules {
   return {
-    code: code || 'UNKNOWN',
-    name: `Zoning Zone (${code || 'Unspecified'})`,
+    status: 'UNKNOWN_ZONING',
+    canonicalCode: null,
+    inputCode,
+    aliasApplied: false,
+    code: 'UNKNOWN_ZONING',
+    name: `Unverified Zoning (${inputCode || 'Unspecified'})`,
     category: 'OTHER',
-    primaryUses: [
-      {
-        useName: 'Existing Lawful Use',
-        sectionReference: 'CoCT MPBL Item 14',
-        description: 'Existing lawful use rights established prior to DMS 2015.',
-      },
-    ],
+    primaryUses: [],
     additionalUses: [],
     consentUses: [],
     statutoryNotice:

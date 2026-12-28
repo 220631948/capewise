@@ -77,7 +77,7 @@ import {
 } from 'lucide-react';
 import type { ErfRecord } from '@/types/spatial';
 import {
-  calculateStatutoryBulk,
+  resolveStatutoryBulk,
   getDmsZoningParams,
   calculateBuildableFootprint,
   type BuildableFootprintResult,
@@ -106,45 +106,45 @@ export const Parcel3DMassingCard: React.FC<Parcel3DMassingCardProps> = ({
   const [internalApplySetbacks, setInternalApplySetbacks] = useState<boolean>(false);
   const effectiveApplySetbacks = propApplySetbacks ?? internalApplySetbacks;
 
-  // Extract parcel area safely
+  // Extract verified parcel area without fabricating a 500 m² fallback
   const parcelAreaSqm = useMemo(() => {
     const featAny = feature as unknown as Record<string, unknown>;
     const rawArea =
-      feature.areaSqm ||
-      (feature.properties as Record<string, unknown>)?.[`SHAPE.STArea()`] ||
-      featAny?.extentSqm ||
-      500;
+      feature.areaSqm ??
+      (feature.properties as Record<string, unknown>)?.[`SHAPE.STArea()`] ??
+      featAny?.extentSqm;
     const num = Number(rawArea);
-    return !isNaN(num) && num > 0 ? Math.round(num) : 500;
+    return Number.isFinite(num) && num > 0 ? Math.round(num) : null;
   }, [feature]);
 
-  const zoningCode = useMemo(() => {
-    return feature.zoning || 'SR1';
+  const rawZoningCode = useMemo(() => {
+    return typeof feature.zoning === 'string' ? feature.zoning.trim() : '';
   }, [feature.zoning]);
 
-  const bulkEnvelope = useMemo(() => {
-    return calculateStatutoryBulk({
+  const baseZoneParamsResolution = useMemo(() => {
+    return getDmsZoningParams(rawZoningCode);
+  }, [rawZoningCode]);
+
+  const bulkResolution = useMemo(() => {
+    return resolveStatutoryBulk({
       parcelAreaM2: parcelAreaSqm,
-      zoningCode,
+      zoningCode: rawZoningCode,
       heightOption: heightMode
     });
-  }, [parcelAreaSqm, zoningCode, heightMode]);
+  }, [parcelAreaSqm, rawZoningCode, heightMode]);
 
-  const baseZoneParams = useMemo(() => {
-    return getDmsZoningParams(zoningCode);
-  }, [zoningCode]);
-
-  // Calculate statutory setback envelope & buildable footprint polygon
+  // Calculate statutory setback envelope & buildable footprint polygon only when resolved
   const buildableFootprint = useMemo<BuildableFootprintResult | null>(() => {
+    if (bulkResolution.status !== 'RESOLVED' || parcelAreaSqm === null) return null;
     const featAny = feature as unknown as Record<string, unknown>;
     const geom = featAny?.geometry as GeoJSON.Polygon | GeoJSON.MultiPolygon | undefined;
     if (!geom) return null;
     try {
-      return calculateBuildableFootprint(geom, zoningCode, parcelAreaSqm);
+      return calculateBuildableFootprint(geom, bulkResolution.canonicalCode, parcelAreaSqm);
     } catch {
       return null;
     }
-  }, [feature, zoningCode, parcelAreaSqm]);
+  }, [feature, bulkResolution, parcelAreaSqm]);
 
   const handleToggleSetbacks = (apply: boolean) => {
     setInternalApplySetbacks(apply);
@@ -155,6 +155,42 @@ export const Parcel3DMassingCard: React.FC<Parcel3DMassingCardProps> = ({
       })
     );
   };
+
+  if (bulkResolution.status !== 'RESOLVED' || baseZoneParamsResolution.status !== 'RESOLVED') {
+    const statusCode =
+      bulkResolution.status !== 'RESOLVED'
+        ? bulkResolution.status
+        : baseZoneParamsResolution.status;
+    const statusMessage =
+      statusCode === 'MISSING_PARCEL_AREA'
+        ? 'Statutory bulk and 3D massing require a verified erf area (m²). No 500 m² default was substituted.'
+        : `Zoning code "${rawZoningCode || 'Unspecified'}" is not mapped in the CoCT DMS 2015 schedule. No SR1 residential height, coverage, or dwelling rights were inferred.`;
+
+    return (
+      <div className={cn('space-y-3 text-surface-800', className)} data-testid="massing-unverified-state">
+        <div className="p-4 rounded-xl border border-state-warning-border bg-state-warning-bg text-state-warning">
+          <div className="flex items-start gap-2.5">
+            <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" />
+            <div className="space-y-1">
+              <div className="flex items-center gap-2 flex-wrap">
+                <h3 className="font-bold text-sm text-surface-900">
+                  3D Statutory Massing Unavailable
+                </h3>
+                <span className="px-2 py-0.5 rounded font-mono text-[10px] font-bold bg-surface-900 text-surface-50">
+                  {statusCode}
+                </span>
+              </div>
+              <p className="text-xs text-surface-700 leading-relaxed">{statusMessage}</p>
+            </div>
+          </div>
+        </div>
+        <p className="text-[11px] text-surface-500 leading-relaxed">{DMS_STATUTORY_DISCLAIMER}</p>
+      </div>
+    );
+  }
+
+  const bulkEnvelope = bulkResolution.data;
+  const baseZoneParams = baseZoneParamsResolution;
 
   return (
     <div className={cn('space-y-4 text-surface-800', className)}>

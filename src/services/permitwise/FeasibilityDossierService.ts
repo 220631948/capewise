@@ -55,7 +55,7 @@
  */
 
 import { ErfRecord } from '@/types/spatial';
-import { calculateStatutoryBulk, getDmsZoningParams } from '@/services/ZoningEnvelopeMassingService';
+import { resolveStatutoryBulk, getDmsZoningParams } from '@/services/ZoningEnvelopeMassingService';
 import { computeArtifactDigestAsync } from '@/services/reports/browserSealDigest';
 import { buildBaseFeasibilityDossierPayload } from '@/utils/feasibilityDossierBuilder';
 
@@ -232,7 +232,11 @@ export class FeasibilityDossierService {
       payload.statutoryEnvelope = zoningResolved
         ? (() => {
             const baseParams = getDmsZoningParams(zoningCode);
-            const bulk = calculateStatutoryBulk({ parcelAreaM2: extentM2, zoningCode });
+            const bulkRes = resolveStatutoryBulk({ parcelAreaM2: extentM2, zoningCode });
+            if (baseParams.status !== 'RESOLVED' || bulkRes.status !== 'RESOLVED') {
+              return undefined;
+            }
+            const bulk = bulkRes.data;
             return {
               permissibleHeightM: bulk.maxPermissibleHeightMeters,
               permissibleGfaM2: bulk.gfaM2,

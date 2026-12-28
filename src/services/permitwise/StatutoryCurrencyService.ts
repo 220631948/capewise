@@ -21,10 +21,13 @@ import {
 import { ReportSealStore } from '../reports/ReportSealStore';
 import { db } from '../../lib/firebase';
 import { isValidSg26 } from './PermitwiseJobService';
+import { CANONICAL_DMS_2015_CODES, resolveCanonicalZoningCode } from './zoningResolver';
 
 export interface RegulatoryCurrencyReport {
+  status: 'RESOLVED' | 'UNKNOWN_ZONING';
   sg26: string;
   zoningCode: string;
+  inputZoningCode?: string;
   isCurrent: boolean;
   evaluatedAt: string;
   currentSchemeVersion: string;
@@ -58,7 +61,7 @@ export class StatutoryCurrencyService {
   ): Promise<RegulatoryCurrencyReport> {
     const evaluatedAt = new Date().toISOString();
     const store = sealStore || new ReportSealStore({ db: db as any });
-    let zoningCode = query.zoningCode?.trim().toUpperCase() || 'SR1';
+    let rawZoningCode = query.zoningCode?.trim() || '';
     let assessedVersionId = query.assessedSchemeVersion;
     let sealedAt = query.sealedAt;
     let supersededBySealId: string | undefined;
@@ -68,8 +71,8 @@ export class StatutoryCurrencyService {
       try {
         const record = await store.getSealByIdOrShortCode(query.sealId);
         if (record) {
-          if (!query.zoningCode && record.zoningCode) {
-            zoningCode = record.zoningCode.trim().toUpperCase();
+          if (!rawZoningCode && record.zoningCode) {
+            rawZoningCode = record.zoningCode.trim();
           }
           if (!sealedAt && record.generatedAt) {
             sealedAt = record.generatedAt;
@@ -108,6 +111,29 @@ export class StatutoryCurrencyService {
       assessedVersionId = currentVersion.versionId;
     }
 
+    const zoningResolution = resolveCanonicalZoningCode(rawZoningCode, CANONICAL_DMS_2015_CODES);
+    if (zoningResolution.status !== 'RESOLVED') {
+      return {
+        status: 'UNKNOWN_ZONING',
+        sg26: query.sg26,
+        zoningCode: 'UNKNOWN_ZONING',
+        inputZoningCode: zoningResolution.inputCode,
+        isCurrent: false,
+        evaluatedAt,
+        currentSchemeVersion: currentVersion.versionId,
+        assessedSchemeVersion: assessedVersionId,
+        amendmentDetected: false,
+        summaryOfChanges:
+          'Statutory currency cannot be evaluated because the parcel zoning code is missing or unmapped in CoCT DMS 2015.',
+        affectedFields: [],
+        discountedReassessmentAvailable: false,
+        discountedPriceZar: 99,
+        sealId: query.sealId,
+        supersededBySealId,
+      };
+    }
+
+    const zoningCode = zoningResolution.canonicalCode;
     const currentHash = computeNormativeRuleHash(zoningCode, currentVersion.versionId);
     const assessedHash = computeNormativeRuleHash(zoningCode, assessedVersionId);
 
@@ -135,8 +161,10 @@ export class StatutoryCurrencyService {
     }
 
     return {
+      status: 'RESOLVED',
       sg26: query.sg26,
       zoningCode,
+      inputZoningCode: zoningResolution.inputCode,
       isCurrent,
       evaluatedAt,
       currentSchemeVersion: currentVersion.versionId,

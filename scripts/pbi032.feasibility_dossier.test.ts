@@ -276,13 +276,19 @@ describe('fail-closed zoning (no fabricated statutory entitlement may be sealed)
   });
 
   test('a zone absent from the DMS schedule is also UNAVAILABLE', async () => {
-    for (const zone of ['R1', 'MU3']) {
+    for (const zone of ['AG', 'MU3']) {
       await test(zone, async () => {
         const payload = await FeasibilityDossierService.generateDossier({ ...mockErfClaremont, zoning: zone });
         assert.equal(payload.zoning.code, 'UNAVAILABLE');
         assert.equal(payload.statutoryEnvelope, undefined);
       });
     }
+  });
+
+  test('2025 MPBL alias R1 resolves to canonical SR1 with statutory envelope', async () => {
+    const payload = await FeasibilityDossierService.generateDossier({ ...mockErfClaremont, zoning: 'R1' });
+    assert.equal(payload.zoning.code, 'SR1');
+    assert.ok(payload.statutoryEnvelope, 'R1 alias must resolve to canonical SR1 statutory envelope');
   });
 
   test('a recognised zone still resolves and still produces its envelope', async () => {
