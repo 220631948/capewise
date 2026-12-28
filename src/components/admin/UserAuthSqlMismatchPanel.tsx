@@ -405,7 +405,7 @@ export const UserAuthSqlMismatchPanel: React.FC<UserAuthSqlMismatchPanelProps> =
                     <tr key={item.id} className="hover:bg-muted/30 transition-colors">
                       <td className="py-3 px-3">
                         <div className="flex flex-col gap-1">
-                          <span className={`px-2 py-0.5 rounded font-mono text-[9px] font-bold uppercase inline-block w-max border ${
+                          <span className={`px-2 py-0.5 rounded font-mono text-caption font-bold uppercase inline-block w-max border ${
                             item.severity === 'CRITICAL' 
                               ? 'bg-state-error/10 text-state-error border-state-error/25'
                               : item.severity === 'HIGH'

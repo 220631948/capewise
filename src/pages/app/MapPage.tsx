@@ -525,6 +525,7 @@ import {
   resolveSavedMapParcel,
 } from "@/components/map/workspace/savedMapRestore";
 import { useMapFilters } from "@/hooks/useMapFilters";
+import { useViewportCadastreHydration } from "@/hooks/useViewportCadastreHydration";
 import {
   MapFilterEngineBridge,
   computeFilterFitBounds,
@@ -1295,6 +1296,11 @@ export const MapPage = () => {
     }, 400); // 400ms debouncing to restrict recalculation overhead on navigation triggers
     return () => clearTimeout(handler);
   }, [throttledCoords.latitude, throttledCoords.longitude, viewState.zoom, setViewportBBox]);
+
+  useViewportCadastreHydration({
+    bbox: viewportBBox,
+    zoom: viewState.zoom,
+  });
 
   // 3. Database Subscriptions & Fetching Hooks
   const {
@@ -7538,14 +7544,14 @@ export const MapPage = () => {
           </AnimatePresence>
         </div>
 
-        <div className="absolute top-28 left-1/2 -translate-x-1/2 z-[var(--z-status,10)] pointer-events-none flex flex-col items-center gap-2">
+        <div className="absolute top-28 left-1/2 -translate-x-1/2 pointer-events-none flex flex-col items-center gap-2">
           <AnimatePresence>
             {isFetchingFeature && (
               <motion.div
                 initial={{ y: -20, opacity: 0 }}
                 animate={{ y: 0, opacity: 1 }}
                 exit={{ y: -20, opacity: 0 }}
-                className="bg-surface-50/95 backdrop-blur-md border border-surface-200 shadow-lg rounded-full px-5 py-2 text-xs font-bold text-surface-900 shadow-state-error/10 flex items-center gap-3 pointer-events-auto"
+                className="relative z-status bg-surface-50/95 backdrop-blur-md border border-surface-200 shadow-lg rounded-full px-5 py-2 text-xs font-bold text-surface-900 shadow-state-error/10 flex items-center gap-3 pointer-events-auto"
               >
                 <div className="flex gap-1">
                   <span className="w-1.5 h-1.5 rounded-full bg-state-warning animate-pulse"></span>
