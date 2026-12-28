@@ -42,8 +42,9 @@ import { RatesCalculatorPanel } from '@/components/rates/RatesCalculatorPanel';
 import type { CoctRatesCategory } from '@/services/SpatialComputationService';
 
 function parseCategory(raw: string | null): CoctRatesCategory | undefined {
-  if (raw === 'residential' || raw === 'commercial') {
-    return raw;
+  const normalized = raw?.trim().toLowerCase();
+  if (normalized === 'residential' || normalized === 'commercial' || normalized === 'industrial') {
+    return normalized;
   }
   return undefined;
 }

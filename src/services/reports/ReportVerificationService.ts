@@ -50,7 +50,7 @@ export interface DecoupledClaims {
 }
 
 export interface SanitizedPublicVerification {
-  status: 'verified' | 'tampered' | 'unregistered';
+  status: 'verified' | 'tampered' | 'unregistered' | 'expired';
   sealId: string;
   shortCode?: string;
   erfNumber?: string;
@@ -60,6 +60,7 @@ export interface SanitizedPublicVerification {
   zoningCode?: string;
   coordinates?: [number, number];
   generatedAt?: string;
+  expiresAt?: string | null;
   verifiedAt: string;
   attestationText: string;
   profileType: 'TIER_1_FACTUAL' | 'TIER_2_FEASIBILITY';
@@ -120,6 +121,19 @@ export function normalizeSealIdentifier(query: string): { type: 'SHORT_CODE' | '
   const upper = clean.toUpperCase();
   const value = upper.startsWith('CW-') ? upper : `CW-${upper}`;
   return { type: 'SHORT_CODE', value };
+}
+
+/**
+ * Evaluates whether a seal's expiresAt UTC timestamp has elapsed.
+ */
+export function isSealExpired(
+  expiresAt: string | null | undefined,
+  nowMs: number = Date.now()
+): boolean {
+  if (!expiresAt || typeof expiresAt !== 'string') return false;
+  const expiryMs = Date.parse(expiresAt);
+  if (!Number.isFinite(expiryMs)) return false;
+  return expiryMs <= nowMs;
 }
 
 /**
@@ -195,7 +209,7 @@ export function sanitizePublicVerification(
     integrityClaim: verification.integrityClaim || (record.pdfBinarySha256
       ? `SHA-256 of artefact digest (${record.pdfBinarySha256.slice(0, 16)}…) registered in CapeWise trust ledger`
       : 'Metadata only: artifact bytes not registered'),
-    issuerAuthenticityClaim: verification.issuerAuthenticityClaim || 'Seal issued by CapeWise ReportSealEngine (PBI-042)',
+    issuerAuthenticityClaim: verification.issuerAuthenticityClaim || 'Seal issued by CapeWise ReportSealEngine',
     sourceTruthClaim: verification.sourceTruthClaim || 'Data sourced from City of Cape Town DMS 2015 and GV2025 General Valuation Roll',
     professionalApprovalClaim: verification.professionalApprovalClaim || 'Advisory pre-feasibility insight only. Not a substitute for statutory approval or SACPLAN-registered professional town planner certificate (Planning Profession Act 36 of 2002).',
   };
@@ -211,6 +225,7 @@ export function sanitizePublicVerification(
     zoningCode: record.zoningCode,
     coordinates: record.coordinates,
     generatedAt: record.generatedAt,
+    expiresAt: record.expiresAt ?? null,
     verifiedAt: verification.verifiedAt || new Date().toISOString(),
     attestationText: verification.attestationText || 'Cryptographically verified against the CapeWise immutable trust ledger',
     profileType,
@@ -269,30 +284,41 @@ export async function handleReportVerification(
 
     // Check if client provided artifactSha256 query parameter
     const queryArtifactSha = req.query.artifactSha256 ? String(req.query.artifactSha256).trim() : undefined;
+    const expired = isSealExpired(record.expiresAt);
     let verification: PublicVerificationResult;
 
     if (queryArtifactSha && queryArtifactSha.length === 64) {
       // Evaluate artifact SHA query directly
       const cleanSha = queryArtifactSha.toLowerCase();
       const matches = Boolean(record.pdfBinarySha256 && record.pdfBinarySha256.toLowerCase() === cleanSha);
+      const status: PublicVerificationResult['status'] = expired
+        ? 'expired'
+        : matches
+          ? 'verified'
+          : 'tampered';
       verification = {
-        status: matches ? 'verified' : 'tampered',
+        status,
         sealId: record.id,
         shortCode: record.shortCode,
+        expiresAt: record.expiresAt,
         verifiedAt: new Date().toISOString(),
-        attestationText: matches
-          ? 'Artefact digest matches sealed record — document intact'
-          : 'Artefact digest does NOT match sealed record — document may have been altered',
+        attestationText: expired
+          ? 'Cryptographic seal has expired — request an updated report from the issuer'
+          : matches
+            ? 'Artefact digest matches sealed record — document intact'
+            : 'Artefact digest does NOT match sealed record — document may have been altered',
         integrityClaim: matches
           ? `SHA-256 of PDF bytes (${cleanSha.slice(0, 16)}…) matches sealed record digest`
           : `SHA-256 of queried bytes (${cleanSha.slice(0, 16)}…) does NOT match sealed record digest`,
-        issuerAuthenticityClaim: 'Seal issued by CapeWise ReportSealEngine (PBI-042)',
+        issuerAuthenticityClaim: 'Seal issued by CapeWise ReportSealEngine',
         sourceTruthClaim: matches
           ? 'Data sourced from CoCT DMS 2015 and GV2025 roll'
           : 'Cannot confirm source truth — artefact bytes have been modified post-seal',
-        professionalApprovalClaim: matches
-          ? 'Not a substitute for SACPLAN-registered professional advice'
-          : 'Not applicable — artefact integrity failed, professional approval void',
+        professionalApprovalClaim: expired
+          ? 'Seal validity period has elapsed — request a fresh dossier before relying on advisory outputs'
+          : matches
+            ? 'Not a substitute for SACPLAN-registered professional advice'
+            : 'Not applicable — artefact integrity failed, professional approval void',
       };
 
       const sanitized = sanitizePublicVerification(record, verification, {
@@ -305,27 +331,32 @@ export async function handleReportVerification(
 
     // Default metadata lookup without artifact bytes
     verification = {
-      status: 'verified',
+      status: expired ? 'expired' : 'verified',
       sealId: record.id,
       shortCode: record.shortCode,
+      expiresAt: record.expiresAt,
       verifiedAt: new Date().toISOString(),
-      attestationText: 'Cryptographically registered and verified in CapeWise Trust Ledger',
+      attestationText: expired
+        ? 'Cryptographic seal has expired — request an updated report from the issuer'
+        : 'Cryptographically registered and verified in CapeWise Trust Ledger',
       integrityClaim: record.pdfBinarySha256
         ? `Sealed artefact digest on record: ${record.pdfBinarySha256.slice(0, 16)}… Submit document bytes for full verification.`
-        : 'Metadata registered on CapeWise ledger (pre-PBI-042 format)',
+        : 'Metadata registered on CapeWise trust ledger (metadata-only format)',
       issuerAuthenticityClaim: 'Seal issued by CapeWise ReportSealEngine',
       sourceTruthClaim: 'Data sourced from City of Cape Town DMS 2015 and GV2025 roll',
-      professionalApprovalClaim: 'Not a substitute for SACPLAN-registered professional advice',
+      professionalApprovalClaim: expired
+        ? 'Seal validity period has elapsed — request a fresh dossier before relying on advisory outputs'
+        : 'Not a substitute for SACPLAN-registered professional advice',
     };
 
     const sanitized = sanitizePublicVerification(record, verification);
     res.json(sanitized);
-  } catch (err: any) {
+  } catch (err: unknown) {
+    console.error('[ReportVerificationService] Report verification failed:', err);
     res.status(500).json({
       status: 'error',
       error: 'An internal error occurred during report seal verification',
       code: 'VERIFICATION_ERROR',
-      detail: err?.message || String(err),
     });
   }
 }
@@ -411,26 +442,37 @@ export async function handleArtifactVerification(
       return;
     }
 
+    const expired = isSealExpired(record.expiresAt);
     const matches = Boolean(record.pdfBinarySha256 && record.pdfBinarySha256.toLowerCase() === artifactDigest);
+    const status: PublicVerificationResult['status'] = expired
+      ? 'expired'
+      : matches
+        ? 'verified'
+        : 'tampered';
 
     const verification: PublicVerificationResult = {
-      status: matches ? 'verified' : 'tampered',
+      status,
       sealId: record.id,
       shortCode: record.shortCode,
+      expiresAt: record.expiresAt,
       verifiedAt: new Date().toISOString(),
-      attestationText: matches
-        ? 'Artefact digest matches sealed record — document intact'
-        : 'Artefact digest does NOT match sealed record — document may have been altered',
+      attestationText: expired
+        ? 'Cryptographic seal has expired — request an updated report from the issuer'
+        : matches
+          ? 'Artefact digest matches sealed record — document intact'
+          : 'Artefact digest does NOT match sealed record — document may have been altered',
       integrityClaim: matches
         ? `SHA-256 of PDF bytes (${artifactDigest.slice(0, 16)}…) matches sealed record digest`
         : `SHA-256 of submitted bytes (${artifactDigest.slice(0, 16)}…) does NOT match sealed record digest`,
-      issuerAuthenticityClaim: 'Seal issued by CapeWise ReportSealEngine (PBI-042)',
+      issuerAuthenticityClaim: 'Seal issued by CapeWise ReportSealEngine',
       sourceTruthClaim: matches
         ? 'Data sourced from CoCT DMS 2015 and GV2025 roll'
         : 'Cannot confirm source truth — artefact bytes have been modified post-seal',
-      professionalApprovalClaim: matches
-        ? 'Not a substitute for SACPLAN-registered professional advice'
-        : 'Not applicable — artefact integrity failed, professional approval void',
+      professionalApprovalClaim: expired
+        ? 'Seal validity period has elapsed — request a fresh dossier before relying on advisory outputs'
+        : matches
+          ? 'Not a substitute for SACPLAN-registered professional advice'
+          : 'Not applicable — artefact integrity failed, professional approval void',
     };
 
     const sanitized = sanitizePublicVerification(record, verification, {
@@ -439,12 +481,12 @@ export async function handleArtifactVerification(
     });
 
     res.json(sanitized);
-  } catch (err: any) {
+  } catch (err: unknown) {
+    console.error('[ReportVerificationService] Artifact verification failed:', err);
     res.status(500).json({
       status: 'error',
       error: 'An internal error occurred during artifact verification',
       code: 'VERIFICATION_ERROR',
-      detail: err?.message || String(err),
     });
   }
 }

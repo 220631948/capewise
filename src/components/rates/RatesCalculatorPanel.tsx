@@ -218,7 +218,12 @@ const CATEGORY_OPTIONS: Array<{
   },
   {
     id: 'commercial',
-    label: 'Commercial / Business & Industrial',
+    label: 'Commercial / Business',
+    factorLabel: `Rate-in-Rand ${COCT_POST_SAPOA_2026_27_FACTORS.commercial}`,
+  },
+  {
+    id: 'industrial',
+    label: 'Industrial',
     factorLabel: `Rate-in-Rand ${COCT_POST_SAPOA_2026_27_FACTORS.commercial}`,
   },
 ];
@@ -226,8 +231,11 @@ const CATEGORY_OPTIONS: Array<{
 function inferCategoryFromZoning(zoning?: string): CoctRatesCategory {
   if (!zoning) return 'residential';
   const upper = zoning.toUpperCase();
+  if (/(?:^|[\s\-_/])(GI|IND)(?:[\d\s\-_/]|$)|\bINDUSTRIAL\b/.test(upper)) {
+    return 'industrial';
+  }
   if (
-    /(?:^|[\s\-_/])(GB|MU|GI|LB|CI|BUS|COM|IND)(?:[\d\s\-_/]|$)|\bINDUSTRIAL\b|\bCOMMERCIAL\b|\bBUSINESS\b/.test(
+    /(?:^|[\s\-_/])(GB|MU|LB|CI|BUS|COM)(?:[\d\s\-_/]|$)|\bCOMMERCIAL\b|\bBUSINESS\b/.test(
       upper
     ) &&
     !/\bSINGLE RESIDENTIAL\b/.test(upper)
@@ -670,7 +678,7 @@ export const RatesCalculatorPanel: React.FC<RatesCalculatorPanelProps> = ({
           <span className={`block text-xs font-semibold uppercase tracking-wider ${subtleTextClass}`}>
             Rating Category (FY2026/27 Post-SAPOA Uniform Factors)
           </span>
-          <div className="grid gap-2 sm:grid-cols-2" role="radiogroup" aria-label="Property Rating Category">
+          <div className="grid gap-2 sm:grid-cols-3" role="radiogroup" aria-label="Property Rating Category">
             {CATEGORY_OPTIONS.map((opt) => {
               const selected = category === opt.id;
               return (

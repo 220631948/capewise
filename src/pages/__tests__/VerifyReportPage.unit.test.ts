@@ -15,6 +15,9 @@ import React, { act } from 'react';
 import { MemoryRouter, Route, Routes } from 'react-router';
 import { JSDOM } from 'jsdom';
 import { VerifyReportPage, formatVerificationTimestamp } from '../VerifyReportPage';
+import { sanitizePublicVerification } from '../../services/reports/ReportVerificationService';
+import { verifyArtifactIntegrity } from '../../services/reports/ReportSealStore';
+import type { ReportSealRecord } from '../../services/reports/types';
 
 function installDomGlobals(url = 'http://localhost/verify') {
   const dom = new JSDOM('<!doctype html><html><body><div id="app"></div></body></html>', { url });
@@ -211,6 +214,264 @@ test('5. Verification card with missing/invalid verifiedAt and scheme warning re
     assert.ok(!text.includes('ADR-0022'), 'Must not expose ADR-0022');
     assert.ok(!text.includes('PBI-042'), 'Must not expose PBI-042');
     assert.ok(!/\b(?:PBI|ADR|SPEC)-\d+/i.test(text), 'Must not expose any PBI-/ADR-/SPEC- token');
+  } finally {
+    await act(async () => {
+      root.unmount();
+    });
+    globalThis.fetch = prevFetch;
+    env.restore();
+  }
+});
+
+test('6. Expired seal renders Seal Expired state and never displays verified heading', async () => {
+  const env = installDomGlobals('http://localhost/verify/CW-EE99DD88');
+  const prevFetch = globalThis.fetch;
+
+  const expiredRecord: ReportSealRecord = {
+    id: 'b'.repeat(64),
+    shortCode: 'CW-EE99DD88',
+    parcelId: 'C01600070000102900000',
+    erfNumber: '1029',
+    allotmentArea: 'Camps Bay',
+    valuationZar: 9_500_000,
+    monthlyRatesZar: 5_127,
+    zoningCode: 'SR1',
+    coordinates: [18.4241, -33.9249],
+    tenantId: 'tenant-secret-expired',
+    generatedByUserId: 'uid-secret-expired',
+    generatedAt: '2025-01-10T08:00:00.000Z',
+    expiresAt: '2025-02-10T08:00:00.000Z',
+    reportType: 'feasibility_dossier',
+    canonicalJson: JSON.stringify({ erfNumber: '1029' }),
+    pdfBinarySha256: 'c'.repeat(64),
+  };
+
+  const sanitizedExpired = sanitizePublicVerification(expiredRecord, {
+    status: 'expired',
+    sealId: expiredRecord.id,
+    shortCode: expiredRecord.shortCode,
+    expiresAt: expiredRecord.expiresAt,
+    verifiedAt: '2026-06-15T10:00:00.000Z',
+    attestationText: 'Cryptographic seal has expired — request an updated report from the issuer',
+  });
+
+  globalThis.fetch = (async () =>
+    new Response(JSON.stringify(sanitizedExpired), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json' },
+    })) as typeof fetch;
+
+  const { createRoot } = await import('react-dom/client');
+  const container = env.dom.window.document.getElementById('app')!;
+  const root = createRoot(container);
+
+  try {
+    await act(async () => {
+      root.render(
+        React.createElement(
+          MemoryRouter,
+          { initialEntries: ['/verify/CW-EE99DD88'] },
+          React.createElement(
+            Routes,
+            null,
+            React.createElement(Route, { path: '/verify/:sealId', element: React.createElement(VerifyReportPage) })
+          )
+        )
+      );
+    });
+
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    const text = container.textContent || '';
+    assert.ok(text.includes('Seal Expired'), 'Expected Seal Expired heading');
+    assert.ok(text.includes('expired'), 'Expected expired badge');
+    assert.ok(!text.includes('Cryptographically Verified'), 'Expired seal must never show verified heading');
+    assert.ok(!text.includes('Registered — Artifact Bytes Not Checked'), 'Expired seal must never show registered heading');
+    assert.ok(!text.includes('Invalid Date'), 'Must never render Invalid Date');
+    assert.ok(!text.includes('tenant-secret-expired'), 'Must never leak tenantId');
+    assert.ok(!/\b(?:PBI|ADR|SPEC)-\d+/i.test(text), `Must not leak governance tokens: ${text}`);
+  } finally {
+    await act(async () => {
+      root.unmount();
+    });
+    globalThis.fetch = prevFetch;
+    env.restore();
+  }
+});
+
+test('7. Non-JSON HTML 502 and 503 gateway responses render safe error banner without SyntaxError', async () => {
+  for (const status of [502, 503] as const) {
+    const env = installDomGlobals('http://localhost/verify/CW-A1B2C3D4');
+    const prevFetch = globalThis.fetch;
+
+    globalThis.fetch = (async () =>
+      new Response(`<html><body><h1>${status} Gateway Error</h1></body></html>`, {
+        status,
+        headers: { 'Content-Type': 'text/html; charset=utf-8' },
+      })) as typeof fetch;
+
+    const { createRoot } = await import('react-dom/client');
+    const container = env.dom.window.document.getElementById('app')!;
+    const root = createRoot(container);
+
+    try {
+      await act(async () => {
+        root.render(
+          React.createElement(
+            MemoryRouter,
+            { initialEntries: ['/verify/CW-A1B2C3D4'] },
+            React.createElement(
+              Routes,
+              null,
+              React.createElement(Route, { path: '/verify/:sealId', element: React.createElement(VerifyReportPage) })
+            )
+          )
+        );
+      });
+
+      await act(async () => {
+        await Promise.resolve();
+      });
+
+      const text = container.textContent || '';
+      assert.ok(
+        text.includes('temporarily unavailable'),
+        `Expected safe unavailable message for HTTP ${status}, got: ${text}`
+      );
+      assert.ok(!text.includes('SyntaxError'), `Must not surface SyntaxError on HTTP ${status}`);
+      assert.ok(!text.includes('Unexpected token'), `Must not surface JSON parser error on HTTP ${status}`);
+    } finally {
+      await act(async () => {
+        root.unmount();
+      });
+      globalThis.fetch = prevFetch;
+      env.restore();
+    }
+  }
+});
+
+test('8. Hanging verification request times out cleanly with user-facing message', async () => {
+  const env = installDomGlobals('http://localhost/verify/CW-A1B2C3D4');
+  const prevFetch = globalThis.fetch;
+
+  globalThis.fetch = ((_input: RequestInfo | URL, init?: RequestInit) =>
+    new Promise<Response>((_resolve, reject) => {
+      init?.signal?.addEventListener('abort', () => {
+        const abortErr = new Error('The operation was aborted');
+        abortErr.name = 'AbortError';
+        reject(abortErr);
+      });
+    })) as typeof fetch;
+
+  const { createRoot } = await import('react-dom/client');
+  const container = env.dom.window.document.getElementById('app')!;
+  const root = createRoot(container);
+
+  try {
+    await act(async () => {
+      root.render(
+        React.createElement(
+          MemoryRouter,
+          { initialEntries: ['/verify/CW-A1B2C3D4'] },
+          React.createElement(
+            Routes,
+            null,
+            React.createElement(Route, {
+              path: '/verify/:sealId',
+              element: React.createElement(VerifyReportPage, { fetchTimeoutMs: 25 }),
+            })
+          )
+        )
+      );
+    });
+
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 60));
+    });
+
+    const text = container.textContent || '';
+    assert.ok(text.includes('timed out'), `Expected timeout message in UI, got: ${text}`);
+    assert.ok(!text.includes('SyntaxError'), 'Timeout must not surface SyntaxError');
+  } finally {
+    await act(async () => {
+      root.unmount();
+    });
+    globalThis.fetch = prevFetch;
+    env.restore();
+  }
+});
+
+test('9. Real sanitizePublicVerification + verifyArtifactIntegrity output renders cleanly with zero PBI-042 leaks', async () => {
+  const env = installDomGlobals('http://localhost/verify/CW-A1B2C3D4');
+  const prevFetch = globalThis.fetch;
+
+  const pdfBytes = new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d, 0x31, 0x2e, 0x34]);
+  const crypto = await import('node:crypto');
+  const pdfSha = crypto.createHash('sha256').update(pdfBytes).digest('hex').toLowerCase();
+
+  const realRecord: ReportSealRecord = {
+    id: 'd'.repeat(64),
+    shortCode: 'CW-A1B2C3D4',
+    parcelId: 'C01600070000102900000',
+    erfNumber: '1029',
+    allotmentArea: 'Camps Bay',
+    valuationZar: 9_500_000,
+    monthlyRatesZar: 5_127,
+    zoningCode: 'SR1',
+    coordinates: [18.4241, -33.9249],
+    tenantId: 'tenant-secret-real-output',
+    generatedByUserId: 'uid-secret-real-output',
+    generatedAt: '2026-06-15T10:00:00.000Z',
+    expiresAt: '2099-12-31T23:59:59.000Z',
+    reportType: 'feasibility_dossier',
+    canonicalJson: JSON.stringify({ erfNumber: '1029', ownerName: 'Real Owner PII' }),
+    pdfBinarySha256: pdfSha,
+  };
+
+  const artifactVerification = verifyArtifactIntegrity(realRecord, pdfBytes);
+  const realSanitized = sanitizePublicVerification(realRecord, artifactVerification, {
+    artifactSha256: pdfSha,
+    artifactMatches: true,
+  });
+
+  globalThis.fetch = (async () =>
+    new Response(JSON.stringify(realSanitized), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json' },
+    })) as typeof fetch;
+
+  const { createRoot } = await import('react-dom/client');
+  const container = env.dom.window.document.getElementById('app')!;
+  const root = createRoot(container);
+
+  try {
+    await act(async () => {
+      root.render(
+        React.createElement(
+          MemoryRouter,
+          { initialEntries: ['/verify/CW-A1B2C3D4'] },
+          React.createElement(
+            Routes,
+            null,
+            React.createElement(Route, { path: '/verify/:sealId', element: React.createElement(VerifyReportPage) })
+          )
+        )
+      );
+    });
+
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    const text = container.textContent || '';
+    assert.ok(text.includes('Cryptographically Verified'), 'Expected Cryptographically Verified heading');
+    assert.ok(text.includes('Seal issued by CapeWise ReportSealEngine'), 'Expected clean issuer claim');
+    assert.ok(!text.includes('PBI-042'), 'Real backend sanitized output must never contain PBI-042');
+    assert.ok(!/\b(?:PBI|ADR|SPEC)-\d+/i.test(text), 'Must never contain any governance token');
+    assert.ok(!text.includes('tenant-secret-real-output'), 'Must never leak tenantId');
+    assert.ok(!text.includes('Real Owner PII'), 'Must never leak owner PII');
   } finally {
     await act(async () => {
       root.unmount();

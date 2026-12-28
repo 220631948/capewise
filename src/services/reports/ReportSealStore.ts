@@ -177,7 +177,7 @@ export function verifyArtifactIntegrity(
       verifiedAt: now,
       attestationText: 'Seal record has no artefact digest — artefact-bound verification unavailable',
       integrityClaim: 'No pdfBinarySha256 on record — artefact integrity cannot be verified',
-      issuerAuthenticityClaim: 'Seal exists but was issued before artefact binding (pre-PBI-042)',
+      issuerAuthenticityClaim: 'Seal exists but was issued before artefact byte binding',
       sourceTruthClaim: 'Cannot confirm — no artefact digest on record',
       professionalApprovalClaim: 'Not applicable — artefact-bound seal not present',
     };
@@ -197,7 +197,7 @@ export function verifyArtifactIntegrity(
       verifiedAt: now,
       attestationText: 'Artefact digest matches sealed record — document intact',
       integrityClaim: `SHA-256 of PDF bytes (${computedDigest.slice(0, 16)}…) matches sealed record digest`,
-      issuerAuthenticityClaim: 'Seal issued by CapeWise ReportSealEngine (PBI-042)',
+      issuerAuthenticityClaim: 'Seal issued by CapeWise ReportSealEngine',
       sourceTruthClaim: 'Data sourced from CoCT DMS 2015 and GV2025 roll',
       professionalApprovalClaim: 'Not a substitute for SACPLAN-registered professional advice',
     };
@@ -210,7 +210,7 @@ export function verifyArtifactIntegrity(
     verifiedAt: now,
     attestationText: 'PDF bytes differ from sealed digest — document may have been altered',
     integrityClaim: `SHA-256 of supplied PDF bytes (${computedDigest.slice(0, 16)}…) does NOT match sealed record digest (${storedDigest.slice(0, 16)}…)`,
-    issuerAuthenticityClaim: 'Seal issued by CapeWise ReportSealEngine (PBI-042) but artefact integrity failed',
+    issuerAuthenticityClaim: 'Seal issued by CapeWise ReportSealEngine, but artefact integrity failed',
     sourceTruthClaim: 'Cannot confirm source truth — artefact bytes have been modified post-seal',
     professionalApprovalClaim: 'Not applicable — artefact integrity failed, professional approval void',
   };
