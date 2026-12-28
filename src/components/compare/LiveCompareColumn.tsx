@@ -77,20 +77,20 @@ export interface LiveCompareColumnProps {
 }
 
 const ComparisonCard = ({ children }: { children: React.ReactNode }) => (
-  <div className="bg-surface-50 border border-surface-200 rounded-lg p-4 shadow-sm h-[220px] overflow-y-auto flex flex-col gap-3">
+  <div className="bg-elevated border border-border-default rounded-lg p-4 shadow-sm h-[220px] overflow-y-auto flex flex-col gap-3">
     {children}
   </div>
 );
 
 const DataRow = ({ label, value }: { label: string; value: React.ReactNode }) => (
   <div className="flex flex-col gap-0.5">
-    <span className="text-[11px] font-medium text-surface-500 uppercase tracking-tight">{label}</span>
-    <span className="text-sm text-surface-900 leading-snug">{value}</span>
+    <span className="text-[11px] font-medium text-fg-secondary uppercase tracking-tight">{label}</span>
+    <span className="text-sm text-fg-primary leading-snug">{value}</span>
   </div>
 );
 
 const MissingValue = () => (
-  <span className="italic text-surface-400">Not available from source</span>
+  <span className="italic text-fg-secondary">Not available from source</span>
 );
 
 function formatControlsSummary(entry: ComparisonDossierEntry): string | null {
@@ -140,7 +140,7 @@ export const LiveCompareColumn: React.FC<LiveCompareColumnProps> = ({
     <div className="w-[300px] sm:w-[350px] shrink-0 flex flex-col gap-6">
       {/* Column Header */}
       <div
-        className={`bg-surface-50 border text-center border-surface-200 rounded-lg p-4 shadow-sm relative group h-[72px] flex flex-col items-center justify-center ${
+        className={`bg-elevated border text-center border-border-default rounded-lg p-4 shadow-sm relative group h-[72px] flex flex-col items-center justify-center ${
           isHydratedLive ? 'border-state-success-border bg-state-success/10' : ''
         }`}
       >
@@ -150,13 +150,13 @@ export const LiveCompareColumn: React.FC<LiveCompareColumnProps> = ({
           icon={X}
           label="Remove from comparison"
           onClick={() => onRemove(item.id)}
-          className="absolute -top-2 -right-2 bg-surface-50 border border-surface-200 rounded-full text-surface-400 hover:text-state-error shadow-sm reveal-on-hover-or-focus"
+          className="absolute -top-2 -right-2 bg-elevated border border-border-default rounded-full text-fg-secondary hover:text-state-error shadow-sm reveal-on-hover-or-focus"
         />
         <div className="flex items-center justify-center gap-2 mb-1">
           {getIcon(item.type)}
           <span
             className={`text-xs font-semibold uppercase tracking-wider ${
-              isHydratedLive ? 'text-state-success' : 'text-surface-500'
+              isHydratedLive ? 'text-state-success' : 'text-fg-secondary'
             }`}
           >
             {isHydratedLive
@@ -171,7 +171,7 @@ export const LiveCompareColumn: React.FC<LiveCompareColumnProps> = ({
             </span>
           )}
         </div>
-        <h3 className="font-semibold text-surface-900 truncate w-full text-center" title={entry.title}>
+        <h3 className="font-semibold text-fg-primary truncate w-full text-center" title={entry.title}>
           {entry.title}
         </h3>
       </div>
@@ -245,14 +245,14 @@ export const LiveCompareColumn: React.FC<LiveCompareColumnProps> = ({
                 entry.dmsRules && entry.dmsRules.consentUses.length > 0 ? (
                   entry.dmsRules.consentUses.slice(0, 6).join(', ')
                 ) : (
-                  <span className="italic text-surface-400">None listed</span>
+                  <span className="italic text-fg-secondary">None listed</span>
                 )
               }
             />
             {controlsSummary && (
               <DataRow label="Development Controls" value={controlsSummary} />
             )}
-            <p className="text-[11px] leading-snug text-surface-500 border-t border-surface-200 pt-2">
+            <p className="text-[11px] leading-snug text-fg-secondary border-t border-border-default pt-2">
               {entry.dmsRules?.statutoryNotice || COCT_DMS_2015_STATUTORY_DISCLAIMER}
             </p>
           </>
@@ -263,7 +263,7 @@ export const LiveCompareColumn: React.FC<LiveCompareColumnProps> = ({
               value="Zoning and planning rules are not yet connected to a verified source."
             />
             <DataRow label="DMS 2015 Primary Uses" value={<MissingValue />} />
-            <p className="text-[11px] leading-snug text-surface-500 border-t border-surface-200 pt-2">
+            <p className="text-[11px] leading-snug text-fg-secondary border-t border-border-default pt-2">
               {COCT_DMS_2015_STATUTORY_DISCLAIMER}
             </p>
           </>
@@ -414,13 +414,13 @@ export const LiveCompareColumn: React.FC<LiveCompareColumnProps> = ({
                 qualityBadge: isHydratedLive ? 'Verified' : 'unknown',
               }}
             />
-            <div className="text-[11px] text-surface-500 space-y-0.5 pt-1 border-t border-surface-200">
+            <div className="text-[11px] text-fg-secondary space-y-0.5 pt-1 border-t border-border-default">
               <p>
-                <span className="font-semibold text-surface-700">Verification:</span>{' '}
+                <span className="font-semibold text-fg-primary">Verification:</span>{' '}
                 {entry.provenance.verificationStatus}
               </p>
               <p className="font-mono">
-                <span className="font-sans font-semibold text-surface-700">Retrieved:</span>{' '}
+                <span className="font-sans font-semibold text-fg-primary">Retrieved:</span>{' '}
                 {entry.provenance.retrievedAt.slice(0, 19).replace('T', ' ')} UTC
               </p>
             </div>

@@ -72,7 +72,7 @@ export const Planning3DMassingView: React.FC<Planning3DMassingViewProps> = ({
               <h4 className="text-xs font-bold uppercase tracking-wider text-fg-primary">
                 DMS 2015 3D Building Envelope
               </h4>
-              <p className="text-[11px] text-surface-500">
+              <p className="text-[11px] text-fg-secondary">
                 Statutory volumetric limits for {zoningCode} • Erf {feature.erfNumber || feature.id}
               </p>
             </div>
@@ -84,7 +84,7 @@ export const Planning3DMassingView: React.FC<Planning3DMassingViewProps> = ({
       </div>
 
       {/* 3D Massing Canvas Simulator */}
-      <div className="rounded-xl overflow-hidden border border-border-default bg-surface-900 p-2">
+      <div className="rounded-xl overflow-hidden border border-border-default bg-elevated p-2">
         <MassingSimulator
           parcelAreaM2={parcelAreaM2}
           zoningCode={zoningCode}
@@ -95,11 +95,11 @@ export const Planning3DMassingView: React.FC<Planning3DMassingViewProps> = ({
       {/* Statutory Parameters vs Proposal Matrix */}
       <div className="grid grid-cols-2 gap-2 text-xs">
         <div className="p-3 rounded-lg border border-border-default bg-elevated/50">
-          <span className="text-[10px] uppercase font-bold text-surface-400 block mb-0.5">Permissible Height</span>
+          <span className="text-[10px] uppercase font-bold text-fg-secondary block mb-0.5">Permissible Height</span>
           <span className="text-sm font-extrabold font-mono text-fg-primary">
             {statutoryBulk.maxPermissibleHeightMeters.toFixed(1)}m
           </span>
-          <span className="text-[10px] text-surface-500 block">
+          <span className="text-[10px] text-fg-secondary block">
             ~{statutoryBulk.estimatedStoreys} Storeys max
           </span>
           {hasHeightDeparture ? (
@@ -114,11 +114,11 @@ export const Planning3DMassingView: React.FC<Planning3DMassingViewProps> = ({
         </div>
 
         <div className="p-3 rounded-lg border border-border-default bg-elevated/50">
-          <span className="text-[10px] uppercase font-bold text-surface-400 block mb-0.5">Permissible Floor Area</span>
+          <span className="text-[10px] uppercase font-bold text-fg-secondary block mb-0.5">Permissible Floor Area</span>
           <span className="text-sm font-extrabold font-mono text-fg-primary">
             {statutoryBulk.gfaM2.toLocaleString()} m²
           </span>
-          <span className="text-[10px] text-surface-500 block">
+          <span className="text-[10px] text-fg-secondary block">
             FAR {statutoryBulk.floorFactor} {statutoryBulk.isFloorSpaceCapped ? '(Capped)' : ''}
           </span>
           {hasGfaDeparture ? (
@@ -133,21 +133,21 @@ export const Planning3DMassingView: React.FC<Planning3DMassingViewProps> = ({
         </div>
 
         <div className="p-3 rounded-lg border border-border-default bg-elevated/50">
-          <span className="text-[10px] uppercase font-bold text-surface-400 block mb-0.5">Max Ground Coverage</span>
+          <span className="text-[10px] uppercase font-bold text-fg-secondary block mb-0.5">Max Ground Coverage</span>
           <span className="text-sm font-extrabold font-mono text-fg-primary">
             {statutoryBulk.maxCoveragePercent}%
           </span>
-          <span className="text-[10px] text-surface-500 block">
+          <span className="text-[10px] text-fg-secondary block">
             {statutoryBulk.maxCoverageFootprintM2.toLocaleString()} m² footprint
           </span>
         </div>
 
         <div className="p-3 rounded-lg border border-border-default bg-elevated/50">
-          <span className="text-[10px] uppercase font-bold text-surface-400 block mb-0.5">Building Setbacks</span>
+          <span className="text-[10px] uppercase font-bold text-fg-secondary block mb-0.5">Building Setbacks</span>
           <span className="text-sm font-extrabold font-mono text-fg-primary">
             {baseParams.setbacks.streetMeters}m / {baseParams.setbacks.commonBoundaryMeters}m
           </span>
-          <span className="text-[10px] text-surface-500 block">
+          <span className="text-[10px] text-fg-secondary block">
             Street / Common lines
           </span>
         </div>
@@ -179,7 +179,7 @@ export const Planning3DMassingView: React.FC<Planning3DMassingViewProps> = ({
       </div>
 
       {/* Statutory Disclaimer */}
-      <p className="text-[10px] text-surface-400 leading-tight">
+      <p className="text-[10px] text-fg-secondary leading-tight">
         * Statutory envelope derived from City of Cape Town Development Management Scheme (DMS 2015). Indicative spatial modeling; does not replace formal municipal land use approval under Act 36 of 2002.
       </p>
     </div>

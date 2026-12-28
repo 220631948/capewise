@@ -139,7 +139,7 @@ export const SpatialStoryMap: React.FC<SpatialStoryMapProps> = ({
 
   return (
     <div
-      className="relative w-full h-full overflow-hidden bg-surface-950 flex items-center justify-center select-none"
+      className="relative w-full h-full overflow-hidden bg-canvas flex items-center justify-center select-none"
       aria-hidden="true"
     >
       {/* Background Topographic Mesh (SVG). Scaling is set by preserveAspectRatio
@@ -253,7 +253,7 @@ export const SpatialStoryMap: React.FC<SpatialStoryMapProps> = ({
           projection with no geographic authority (see the header), so the numbers are
           printed as the active chapter's authored camera target — not a CRS-qualified
           fix, and not "live" (no pulse: the value only changes when the chapter does). */}
-      <div className="absolute bottom-3 left-4 right-4 flex items-center justify-between text-meta font-mono text-surface-400 z-10">
+      <div className="absolute bottom-3 left-4 right-4 flex items-center justify-between text-meta font-mono text-fg-secondary z-10">
         <span className="flex items-center gap-1.5">
           <span className="w-2 h-2 rounded-full bg-primary-500" />
           <span>Story camera · {centerLng.toFixed(4)}° E, {(-centerLat).toFixed(4)}° S</span>

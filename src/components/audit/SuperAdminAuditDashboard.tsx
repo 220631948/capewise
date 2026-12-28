@@ -129,15 +129,15 @@ export const SuperAdminAuditDashboard = () => {
     <div className="space-y-6">
       {/* Analytics Chart Row */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        <Card className="bg-surface-50 border-surface-200 lg:col-span-2 shadow-sm">
-           <CardHeader className="border-b border-surface-200 bg-surface-50 px-6 py-4">
+        <Card className="bg-elevated border-border-default lg:col-span-2 shadow-sm">
+           <CardHeader className="border-b border-border-default bg-canvas px-6 py-4">
               <div className="flex items-center gap-3">
                  <div className="w-10 h-10 rounded-xl bg-primary-500/10 border border-primary-500/20 flex items-center justify-center">
                     <Activity className="w-5 h-5 text-primary-500" />
                  </div>
                  <div>
-                   <CardTitle className="text-surface-900 text-base">Global Event Analytics</CardTitle>
-                   <p className="text-xs text-surface-600 font-mono">Cross-tenant frequency distribution</p>
+                   <CardTitle className="text-fg-primary text-base">Global Event Analytics</CardTitle>
+                   <p className="text-xs text-fg-secondary font-mono">Cross-tenant frequency distribution</p>
                  </div>
               </div>
            </CardHeader>
@@ -171,7 +171,7 @@ export const SuperAdminAuditDashboard = () => {
                  </ResponsiveContainer>
                </AccessibleChartContainer>
              ) : (
-                <div className="w-full h-full flex items-center justify-center text-surface-600 text-xs">
+                <div className="w-full h-full flex items-center justify-center text-fg-secondary text-xs">
                   No chart data to display
                 </div>
              )}
@@ -179,31 +179,31 @@ export const SuperAdminAuditDashboard = () => {
         </Card>
 
         {/* Global Stats Summary */}
-        <Card className="bg-surface-50 border-surface-200 shadow-sm flex flex-col">
-           <CardHeader className="border-b border-surface-200 bg-surface-50 px-6 py-4">
+        <Card className="bg-elevated border-border-default shadow-sm flex flex-col">
+           <CardHeader className="border-b border-border-default bg-canvas px-6 py-4">
               <div className="flex items-center gap-3">
                  <div className="w-10 h-10 rounded-xl bg-state-error/10 border border-state-error/20 flex items-center justify-center">
                     <ServerCrash className="w-5 h-5 text-state-error" />
                  </div>
                  <div>
-                   <CardTitle className="text-surface-900 text-base">Key Metrics</CardTitle>
-                   <p className="text-xs text-surface-600 font-mono">Platform integrity health</p>
+                   <CardTitle className="text-fg-primary text-base">Key Metrics</CardTitle>
+                   <p className="text-xs text-fg-secondary font-mono">Platform integrity health</p>
                  </div>
               </div>
            </CardHeader>
            <CardContent className="p-6 flex-1 flex flex-col justify-center gap-6">
               <div className="flex items-center justify-between">
-                 <span className="text-xs text-surface-600 font-medium font-sans">Total Tracked Events</span>
-                 <span className="text-xl font-bold text-surface-900 font-mono">{logs.length}</span>
+                 <span className="text-xs text-fg-secondary font-medium font-sans">Total Tracked Events</span>
+                 <span className="text-xl font-bold text-fg-primary font-mono">{logs.length}</span>
               </div>
               <div className="flex items-center justify-between">
-                 <span className="text-xs text-surface-600 font-medium font-sans">Active Impersonations</span>
+                 <span className="text-xs text-fg-secondary font-medium font-sans">Active Impersonations</span>
                  <span className="text-xl font-bold text-state-warning font-mono">
                     {logs.filter(l => l.action === 'impersonation_start').length - logs.filter(l => l.action === 'impersonation_end').length}
                  </span>
               </div>
               <div className="flex items-center justify-between">
-                 <span className="text-xs text-surface-600 font-medium font-sans">User Deletions</span>
+                 <span className="text-xs text-fg-secondary font-medium font-sans">User Deletions</span>
                  <span className="text-xl font-bold text-state-error font-mono">
                     {logs.filter(l => l.action === 'user_soft_deleted').length}
                  </span>
@@ -213,51 +213,51 @@ export const SuperAdminAuditDashboard = () => {
       </div>
 
       {/* Unified Multi-Tenant Log View */}
-      <Card className="bg-surface-50 border-surface-200 text-surface-700">
-        <CardHeader className="border-b border-surface-200 bg-surface-50 px-6 py-4 flex flex-row items-center justify-between">
+      <Card className="bg-canvas border-border-default text-fg-primary">
+        <CardHeader className="border-b border-border-default bg-canvas px-6 py-4 flex flex-row items-center justify-between">
           <div className="flex items-center gap-3">
-             <div className="w-10 h-10 rounded-xl bg-surface-100 border border-surface-200 flex items-center justify-center">
-                <Terminal className="w-5 h-5 text-surface-600" />
+             <div className="w-10 h-10 rounded-xl bg-muted border border-border-default flex items-center justify-center">
+                <Terminal className="w-5 h-5 text-fg-secondary" />
              </div>
              <div>
-               <CardTitle className="text-surface-900 text-base">Terminal Log Feed</CardTitle>
-               <p className="text-xs text-surface-600 font-mono">Raw global event stream</p>
+               <CardTitle className="text-fg-primary text-base">Terminal Log Feed</CardTitle>
+               <p className="text-xs text-fg-secondary font-mono">Raw global event stream</p>
              </div>
           </div>
         </CardHeader>
         <CardContent className="p-0 max-h-96 overflow-y-auto">
           {loading ? (
             <div className="flex items-center justify-center py-10">
-              <Loader2 className="w-6 h-6 animate-spin text-surface-500" />
+              <Loader2 className="w-6 h-6 animate-spin text-fg-secondary" />
             </div>
           ) : logs.length === 0 ? (
-            <div className="text-center py-10 bg-surface-100/40 border-b border-surface-200">
-              <Globe className="w-6 h-6 text-surface-500 mx-auto mb-2" />
-              <p className="text-sm font-medium text-surface-600">Platform is quiet.</p>
+            <div className="text-center py-10 bg-muted/40 border-b border-border-default">
+              <Globe className="w-6 h-6 text-fg-secondary mx-auto mb-2" />
+              <p className="text-sm font-medium text-fg-secondary">Platform is quiet.</p>
             </div>
           ) : (
-            <div className="divide-y divide-surface-200 flex flex-col">
+            <div className="divide-y divide-border-default flex flex-col">
               {logs.map((log) => (
-                <div key={log.id} className="p-4 hover:bg-surface-100/60 transition-colors flex flex-col sm:flex-row gap-4 sm:items-center justify-between">
+                <div key={log.id} className="p-4 hover:bg-muted/60 transition-colors flex flex-col sm:flex-row gap-4 sm:items-center justify-between">
                   {/* Left block */}
                   <div className="flex flex-col gap-1.5 flex-1 min-w-0">
                      <div className="flex items-center gap-2">
                        <span className={`text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-sm border ${log.action?.includes('delete') ? 'bg-state-error/10 border-state-error/20 text-state-error' : 'bg-primary-500/10 border-primary-500/20 text-primary-500'}`}>
                           {log.action}
                        </span>
-                       <span className="text-[10px] text-surface-600 flex items-center gap-1 font-mono">
+                       <span className="text-[10px] text-fg-secondary flex items-center gap-1 font-mono">
                           <Calendar className="w-3 h-3" />
                           {(toFirestoreDate(log.timestamp) ?? new Date()).toLocaleString()}
                        </span>
                      </div>
-                     <span className="text-xs text-surface-700 truncate">
-                        Actor <strong className="text-surface-900">{log.actorEmail}</strong> [{log.actorRole}] performed operation on <strong>{log.targetTenant || 'PLATFORM'}</strong>
+                     <span className="text-xs text-fg-primary truncate">
+                        Actor <strong className="text-fg-primary">{log.actorEmail}</strong> [{log.actorRole}] performed operation on <strong>{log.targetTenant || 'PLATFORM'}</strong>
                      </span>
                   </div>
                   
                   {/* Right block / details */}
                   <div className="flex flex-col gap-1 shrink-0 w-full sm:w-1/3">
-                    <span className="text-[10px] uppercase font-mono text-surface-500">Target ID: {log.targetId || 'N/A'}</span>
+                    <span className="text-[10px] uppercase font-mono text-fg-secondary">Target ID: {log.targetId || 'N/A'}</span>
                     {log.justification && (
                       <span className="text-[10px] font-mono text-state-warning bg-state-warning-bg border border-state-warning-border px-2 py-1 rounded truncate">
                         Note: {log.justification}

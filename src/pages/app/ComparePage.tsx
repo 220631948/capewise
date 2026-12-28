@@ -538,17 +538,17 @@ export const ComparePage = () => {
   };
 
   return (
-    <div className="flex flex-col h-full bg-surface-50 overflow-hidden">
-      <header className="bg-surface-50 border-b border-surface-200 shrink-0">
+    <div className="flex flex-col h-full bg-canvas overflow-hidden">
+      <header className="bg-canvas border-b border-border-default shrink-0">
         <div className="max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-8 py-4">
           <div className="flex items-center justify-between gap-4">
             <div className="flex items-center gap-4">
-              <Button variant="ghost" size="sm" onClick={() => navigate(-1)} className="text-surface-700">
+              <Button variant="ghost" size="sm" onClick={() => navigate(-1)} className="text-fg-primary">
                 <ArrowLeft className="w-4 h-4 mr-2" /> Back
               </Button>
               <div>
-                <h1 className="text-xl font-bold text-surface-900 tracking-tight">Compare Targets</h1>
-                <p className="text-xs text-surface-600">
+                <h1 className="text-xl font-bold text-fg-primary tracking-tight">Compare Targets</h1>
+                <p className="text-xs text-fg-secondary">
                   Comparing {compareItems.length} of {MAX_COMPARE_ITEMS} items
                 </p>
               </div>
@@ -629,7 +629,7 @@ export const ComparePage = () => {
                         <SectionHeading className="text-sm font-bold text-fg-primary">
                           Scenario weighting
                         </SectionHeading>
-                      <p className="text-xs text-surface-500">
+                      <p className="text-xs text-fg-secondary">
                         Deterministic ranking from observed dossier fields only. Missing fields show as insufficient data.
                       </p>
                     </div>
@@ -695,7 +695,7 @@ export const ComparePage = () => {
                       </ol>
                     </div>
                   ) : (
-                    <p role="status" className="mt-3 text-xs text-surface-500">
+                    <p role="status" className="mt-3 text-xs text-fg-secondary">
                       Insufficient data to rank: add at least 2 parcels with extent or valuation.
                     </p>
                   )}
@@ -739,7 +739,7 @@ export const ComparePage = () => {
               ) : (
                 <p
                   role="status"
-                  className="rounded-lg border border-dashed border-surface-300 p-3 text-xs text-surface-500"
+                  className="rounded-lg border border-dashed border-border-default p-3 text-xs text-fg-secondary"
                 >
                   Add at least 2 items to enable weighted scenario ranking.
                 </p>
@@ -774,9 +774,9 @@ export const ComparePage = () => {
                 {compareItems.length < MAX_COMPARE_ITEMS && (
                   <Link
                     to="/app/map"
-                    className="w-[300px] shrink-0 border-2 border-dashed border-surface-200 rounded-lg flex flex-col items-center justify-center p-6 text-center text-surface-500 hover:text-surface-700 hover:border-surface-300 hover:bg-surface-100 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                    className="w-[300px] shrink-0 border-2 border-dashed border-border-default rounded-lg flex flex-col items-center justify-center p-6 text-center text-fg-secondary hover:text-fg-primary hover:border-border-control hover:bg-muted transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                   >
-                    <Plus className="w-8 h-8 mb-2 text-surface-400" aria-hidden="true" />
+                    <Plus className="w-8 h-8 mb-2 text-fg-secondary" aria-hidden="true" />
                     <span className="font-medium text-sm">Add Item</span>
                   </Link>
                 )}
@@ -798,8 +798,8 @@ export const ComparePage = () => {
 };
 
 const SectionLabel = ({ icon, label }: { icon: React.ReactElement; label: string }) => (
-  <div className="flex items-center gap-2 text-surface-900 font-semibold h-[220px] opacity-80 pt-4 px-2 select-none border-b border-transparent">
-    {React.cloneElement(icon, { className: 'w-5 h-5 text-surface-400' } as React.SVGProps<SVGSVGElement>)}
+  <div className="flex items-center gap-2 text-fg-primary font-semibold h-[220px] opacity-80 pt-4 px-2 select-none border-b border-transparent">
+    {React.cloneElement(icon, { className: 'w-5 h-5 text-fg-secondary' } as React.SVGProps<SVGSVGElement>)}
     {label}
   </div>
 );

@@ -333,12 +333,12 @@ export const TriPanelDashboard: React.FC<TriPanelDashboardProps> = ({
   return (
     <div className="space-y-8 max-w-6xl mx-auto px-6 py-8">
       {/* Top Welcome & Quick Actions */}
-      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 border-b border-surface-200 pb-6">
+      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 border-b border-border-default pb-6">
         <div>
-          <h1 className="text-2xl font-bold text-surface-900 tracking-tight flex items-center gap-2.5">
+          <h1 className="text-2xl font-bold text-fg-primary tracking-tight flex items-center gap-2.5">
             <FolderKanban className="w-6 h-6 text-primary-500" aria-hidden="true" /> Spatial Intelligence Command Center
           </h1>
-          <p className="text-xs text-surface-600 mt-1">
+          <p className="text-xs text-fg-secondary mt-1">
             Evidence-led spatial decision platform for the City of Cape Town statutory data pack.
           </p>
         </div>
@@ -363,7 +363,7 @@ export const TriPanelDashboard: React.FC<TriPanelDashboardProps> = ({
       {/* PANEL 1: Live Workspace KPIs */}
       <section className="space-y-3">
         <div className="flex items-center justify-between gap-2">
-          <h2 className="text-xs font-bold uppercase tracking-wider text-surface-600 flex items-center gap-2">
+          <h2 className="text-xs font-bold uppercase tracking-wider text-fg-secondary flex items-center gap-2">
             <TrendingUp className="w-4 h-4 text-primary-500" aria-hidden="true" /> Workspace Health & Activity
           </h2>
           {partialFailureNotices.length > 0 ? (
@@ -380,14 +380,14 @@ export const TriPanelDashboard: React.FC<TriPanelDashboardProps> = ({
 
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
           {healthKpis.map((kpi) => (
-            <Card key={kpi.id} className="p-4 bg-surface-50 border border-surface-200 flex items-center gap-3.5 shadow-xs">
-              <div className="p-2.5 bg-surface-100 rounded-xl">
+            <Card key={kpi.id} className="p-4 bg-elevated border border-border-default flex items-center gap-3.5 shadow-xs">
+              <div className="p-2.5 bg-muted rounded-xl">
                 {KPI_ICONS[kpi.id]}
               </div>
               <div className="min-w-0">
-                <span className="text-[11px] font-medium text-surface-600 block">{kpi.title}</span>
-                <span className="text-lg font-bold text-surface-900 tabular-nums">{kpi.value}</span>
-                <span className="text-[10px] text-surface-600 block truncate">{kpi.subtitle}</span>
+                <span className="text-[11px] font-medium text-fg-secondary block">{kpi.title}</span>
+                <span className="text-lg font-bold text-fg-primary tabular-nums">{kpi.value}</span>
+                <span className="text-[10px] text-fg-secondary block truncate">{kpi.subtitle}</span>
               </div>
             </Card>
           ))}
@@ -397,17 +397,17 @@ export const TriPanelDashboard: React.FC<TriPanelDashboardProps> = ({
       {/* PANEL 2: Needs Attention Work Queue */}
       <section className="space-y-3">
         <div className="flex items-center justify-between">
-          <h2 className="text-xs font-bold uppercase tracking-wider text-surface-600 flex items-center gap-2">
+          <h2 className="text-xs font-bold uppercase tracking-wider text-fg-secondary flex items-center gap-2">
             <AlertTriangle className="w-4 h-4 text-state-warning" aria-hidden="true" /> Needs Attention ({attentionItems.length})
           </h2>
         </div>
 
         {attentionItems.length === 0 ? (
-          <Card className="p-5 bg-surface-50 border border-surface-200 flex items-center gap-3 shadow-xs">
+          <Card className="p-5 bg-elevated border border-border-default flex items-center gap-3 shadow-xs">
             <CheckCircle2 className="w-5 h-5 text-state-success shrink-0" aria-hidden="true" />
             <div>
-              <p className="text-xs font-semibold text-surface-900">All caught up</p>
-              <p className="text-xs text-surface-600">
+              <p className="text-xs font-semibold text-fg-primary">All caught up</p>
+              <p className="text-xs text-fg-secondary">
                 No unread watchlist alerts, high-priority open tasks, or unsourced projects right now.
               </p>
             </div>
@@ -417,7 +417,7 @@ export const TriPanelDashboard: React.FC<TriPanelDashboardProps> = ({
             {attentionItems.slice(0, ATTENTION_QUEUE_LIMIT).map((item) => (
               <Card
                 key={item.id}
-                className="p-4 bg-surface-50 border border-surface-200 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 hover:border-primary-500/40 transition-all shadow-xs"
+                className="p-4 bg-elevated border border-border-default flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 hover:border-primary-500/40 transition-all shadow-xs"
               >
                 <div className="space-y-1">
                   <div className="flex items-center gap-2 flex-wrap">
@@ -430,14 +430,14 @@ export const TriPanelDashboard: React.FC<TriPanelDashboardProps> = ({
                     >
                       {item.badgeLabel}
                     </span>
-                    <span className="text-xs font-semibold text-surface-900">{item.title}</span>
+                    <span className="text-xs font-semibold text-fg-primary">{item.title}</span>
                   </div>
-                  <p className="text-xs text-surface-600">{item.description}</p>
+                  <p className="text-xs text-fg-secondary">{item.description}</p>
                 </div>
 
                 <Button
                   onClick={() => navigate(item.actionPath)}
-                  className="bg-surface-200 hover:bg-primary-500 hover:text-white text-surface-900 text-xs flex items-center gap-1.5 shrink-0 transition-colors font-semibold"
+                  className="bg-muted hover:bg-primary-500 hover:text-white text-fg-primary text-xs flex items-center gap-1.5 shrink-0 transition-colors font-semibold"
                 >
                   {item.actionLabel} <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
                 </Button>
@@ -450,7 +450,7 @@ export const TriPanelDashboard: React.FC<TriPanelDashboardProps> = ({
       {/* PANEL 3: Active & Recent Projects Grid */}
       <section className="space-y-3">
         <div className="flex items-center justify-between">
-          <h2 className="text-xs font-bold uppercase tracking-wider text-surface-600 flex items-center gap-2">
+          <h2 className="text-xs font-bold uppercase tracking-wider text-fg-secondary flex items-center gap-2">
             <Layers className="w-4 h-4 text-primary-500" aria-hidden="true" /> Active Spatial Workspaces ({projects.length})
           </h2>
           <Button
@@ -464,18 +464,18 @@ export const TriPanelDashboard: React.FC<TriPanelDashboardProps> = ({
         </div>
 
         {projects.length === 0 ? (
-          <Card className="p-6 bg-surface-50 border border-surface-200 rounded-xl space-y-6 shadow-xs">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-surface-200 pb-4">
+          <Card className="p-6 bg-elevated border border-border-default rounded-xl space-y-6 shadow-xs">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-border-default pb-4">
               <div>
-                <h3 className="text-base font-semibold text-surface-900">Get started with CapeWise</h3>
-                <p className="text-xs text-surface-600 mt-1">
+                <h3 className="text-base font-semibold text-fg-primary">Get started with CapeWise</h3>
+                <p className="text-xs text-fg-secondary mt-1">
                   Launch a ready-to-use Cape Town starter template in one click or create a custom project.
                 </p>
               </div>
               <div className="flex items-center gap-2 shrink-0">
                 <Link
                   to="/app/map"
-                  className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[44px] rounded-lg border border-surface-300 bg-surface-50 hover:bg-surface-100 text-xs font-semibold text-surface-800 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                  className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[44px] rounded-lg border border-border-default bg-elevated hover:bg-muted text-xs font-semibold text-fg-primary transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                 >
                   <MapIcon className="w-3.5 h-3.5 text-primary-500" aria-hidden="true" />
                   Explore Map
@@ -492,10 +492,10 @@ export const TriPanelDashboard: React.FC<TriPanelDashboardProps> = ({
             {/* Compact First-Run Onboarding Checklist */}
             <div className="space-y-2.5" aria-label="First-run onboarding checklist">
               <div className="flex items-center justify-between">
-                <p className="text-xs font-semibold uppercase tracking-wider text-surface-600">
+                <p className="text-xs font-semibold uppercase tracking-wider text-fg-secondary">
                   Workspace setup checklist
                 </p>
-                <span className="text-[11px] font-mono text-surface-600 tabular-nums">
+                <span className="text-[11px] font-mono text-fg-secondary tabular-nums">
                   {completedStepsCount}/3 complete
                 </span>
               </div>
@@ -503,7 +503,7 @@ export const TriPanelDashboard: React.FC<TriPanelDashboardProps> = ({
                 {onboardingSteps.map((step) => (
                   <li
                     key={step.id}
-                    className="flex items-center justify-between gap-3 rounded-lg border border-surface-200 bg-surface-100 px-3.5 py-2.5"
+                    className="flex items-center justify-between gap-3 rounded-lg border border-border-default bg-muted px-3.5 py-2.5"
                   >
                     <div className="flex items-center gap-2.5 min-w-0">
                       {step.done ? (
@@ -513,13 +513,13 @@ export const TriPanelDashboard: React.FC<TriPanelDashboardProps> = ({
                         />
                       ) : (
                         <Circle
-                          className="w-4 h-4 text-surface-400 shrink-0"
+                          className="w-4 h-4 text-fg-secondary shrink-0"
                           aria-label="Pending"
                         />
                       )}
                       <span
                         className={`text-xs font-medium ${
-                          step.done ? 'text-surface-600 line-through' : 'text-surface-900'
+                          step.done ? 'text-fg-secondary line-through' : 'text-fg-primary'
                         }`}
                       >
                         {step.label}
@@ -548,7 +548,7 @@ export const TriPanelDashboard: React.FC<TriPanelDashboardProps> = ({
 
             {/* One-Click Cape Town Starter Templates */}
             <div className="space-y-3">
-              <p className="text-xs font-semibold uppercase tracking-wider text-surface-600">
+              <p className="text-xs font-semibold uppercase tracking-wider text-fg-secondary">
                 Cape Town starter templates
               </p>
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-left">
@@ -558,13 +558,13 @@ export const TriPanelDashboard: React.FC<TriPanelDashboardProps> = ({
                     type="button"
                     disabled={isCreatingProject}
                     onClick={() => void onCreateFromTemplate?.(template.title)}
-                    className="flex flex-col items-start gap-1 rounded-xl border border-surface-200 bg-surface-50 hover:bg-surface-100 hover:border-primary-500/40 p-3.5 text-left transition-colors cursor-pointer disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring min-h-[44px]"
+                    className="flex flex-col items-start gap-1 rounded-xl border border-border-default bg-elevated hover:bg-muted hover:border-primary-500/40 p-3.5 text-left transition-colors cursor-pointer disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring min-h-[44px]"
                   >
-                    <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-surface-900">
+                    <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-fg-primary">
                       <Plus className="h-3.5 w-3.5 shrink-0 text-primary-600 dark:text-primary-500" aria-hidden="true" />
                       {template.title}
                     </span>
-                    <span className="text-xs text-surface-600 leading-snug">
+                    <span className="text-xs text-fg-secondary leading-snug">
                       {template.subtitle}
                     </span>
                   </button>
@@ -580,11 +580,11 @@ export const TriPanelDashboard: React.FC<TriPanelDashboardProps> = ({
                 <Card
                   key={proj.id}
                   onClick={() => navigate(`/app/projects/${proj.id}`)}
-                  className="p-5 bg-surface-50 border border-surface-200 hover:border-primary-500/50 hover:shadow-md transition-all cursor-pointer flex flex-col justify-between"
+                  className="p-5 bg-canvas border border-border-default hover:border-primary-500/50 hover:shadow-md transition-all cursor-pointer flex flex-col justify-between"
                 >
                   <div>
                     <div className="flex items-center justify-between gap-2 mb-2">
-                      <span className="text-[10px] uppercase font-bold tracking-wider text-surface-600 bg-surface-100 px-2 py-0.5 rounded border border-surface-200">
+                      <span className="text-[10px] uppercase font-bold tracking-wider text-fg-secondary bg-muted px-2 py-0.5 rounded border border-border-default">
                         {proj.privacy}
                       </span>
                       {hasSources ? (
@@ -598,13 +598,13 @@ export const TriPanelDashboard: React.FC<TriPanelDashboardProps> = ({
                       )}
                     </div>
 
-                    <h3 className="text-sm font-bold text-surface-900 line-clamp-1 mb-1">{proj.title}</h3>
-                    <p className="text-xs text-surface-600 line-clamp-2 mb-4">
+                    <h3 className="text-sm font-bold text-fg-primary line-clamp-1 mb-1">{proj.title}</h3>
+                    <p className="text-xs text-fg-secondary line-clamp-2 mb-4">
                       {proj.description || 'Spatial Due Diligence & Statutory Valuation Project'}
                     </p>
                   </div>
 
-                  <div className="pt-3 border-t border-surface-200 flex items-center justify-between text-[11px] text-surface-600">
+                  <div className="pt-3 border-t border-border-default flex items-center justify-between text-[11px] text-fg-secondary">
                     <span className="flex items-center gap-1">
                       <Sparkles className="w-3.5 h-3.5 text-primary-500" aria-hidden="true" /> Evidence & Findings
                     </span>

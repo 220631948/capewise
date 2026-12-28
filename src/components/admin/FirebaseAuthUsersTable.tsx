@@ -95,7 +95,7 @@ export const FirebaseAuthUsersTable: React.FC = () => {
       <div className="flex items-center justify-between pb-4 border-b border-border-default mb-4">
         <div className="flex items-center gap-2">
           <Shield className="w-5 h-5 text-primary-500" />
-          <h3 className="font-semibold text-surface-900 dark:text-white">Active Firebase Auth Contexts</h3>
+          <h3 className="font-semibold text-fg-primary dark:text-white">Active Firebase Auth Contexts</h3>
         </div>
         <button 
           onClick={fetchAuthUsers}
@@ -111,7 +111,7 @@ export const FirebaseAuthUsersTable: React.FC = () => {
           {error}
         </div>
       ) : loading ? (
-        <div className="py-8 text-center text-surface-400 text-xs">
+        <div className="py-8 text-center text-fg-secondary text-xs">
           Querying Firebase Authentication Engine...
         </div>
       ) : (
@@ -119,7 +119,7 @@ export const FirebaseAuthUsersTable: React.FC = () => {
           caption="Authentication user accounts"
           className="w-full text-left text-xs text-fg-secondary"
         >
-          <thead className="bg-elevated/40 text-[10px] font-mono text-surface-500 uppercase tracking-wider border-b border-border-default">
+          <thead className="bg-elevated/40 text-[10px] font-mono text-fg-secondary uppercase tracking-wider border-b border-border-default">
             <tr>
               <TableHead className="h-auto py-3 px-4 font-bold text-inherit">UID / Email</TableHead>
               <TableHead className="h-auto py-3 px-4 font-bold text-inherit">Status & Login</TableHead>
@@ -133,8 +133,8 @@ export const FirebaseAuthUsersTable: React.FC = () => {
                 <tr key={user.uid} className="hover:bg-muted/10 transition-colors">
                   <td className="py-3 px-4">
                     <div className="flex flex-col min-w-0">
-                      <span className="font-mono font-bold text-surface-900 dark:text-white text-[11px]">{user.uid}</span>
-                      <span className="text-[10px] text-surface-500 mt-0.5">{user.email}</span>
+                      <span className="font-mono font-bold text-fg-primary dark:text-white text-[11px]">{user.uid}</span>
+                      <span className="text-[10px] text-fg-secondary mt-0.5">{user.email}</span>
                     </div>
                   </td>
                   <td className="py-3 px-4">
@@ -142,7 +142,7 @@ export const FirebaseAuthUsersTable: React.FC = () => {
                       <span className={`inline-flex items-center gap-1 w-max px-2 py-0.5 rounded-sm font-bold tracking-wide uppercase border ${user.disabled ? 'bg-state-error-bg text-state-error border-state-error-border' : 'bg-state-success-bg text-state-success border-state-success-border'}`}>
                         {user.disabled ? 'Disabled' : 'Active'}
                       </span>
-                      <span className="text-surface-400 flex items-center gap-1 mt-0.5">
+                      <span className="text-fg-secondary flex items-center gap-1 mt-0.5">
                         <Clock className="w-3 h-3" />
                         {user.lastSignInTime ? new Date(user.lastSignInTime).toLocaleDateString() : 'Never'}
                       </span>
@@ -159,17 +159,17 @@ export const FirebaseAuthUsersTable: React.FC = () => {
                         {user.customClaims.tenantId}
                       </span>
                     ) : (
-                      <span className="text-surface-400 text-[10px] italic">Global / None</span>
+                      <span className="text-fg-secondary text-[10px] italic">Global / None</span>
                     )}
                   </td>
-                  <td className="py-3 px-4 text-right text-[10px] text-surface-500 font-mono">
+                  <td className="py-3 px-4 text-right text-[10px] text-fg-secondary font-mono">
                     {user.creationTime ? new Date(user.creationTime).toLocaleDateString() : 'Unknown'}
                   </td>
                 </tr>
               ))}
               {authUsers.length === 0 && (
                 <tr>
-                  <td colSpan={5} className="py-8 text-center text-surface-400 text-xs">
+                  <td colSpan={5} className="py-8 text-center text-fg-secondary text-xs">
                     No active auth profiles found.
                   </td>
                 </tr>

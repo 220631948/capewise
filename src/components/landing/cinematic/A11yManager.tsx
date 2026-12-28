@@ -68,7 +68,7 @@ export const A11yManager: React.FC<A11yManagerProps> = ({
       {/* ── Accessible Skip Links (WCAG 2.4.1 Bypass Blocks) ────────── */}
       <a
         href="#commercial-sections"
-        className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-[100] inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-primary-500 bg-surface-950 px-4 py-2 text-xs font-bold uppercase tracking-wider text-white shadow-2xl focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-[100] inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-primary-500 bg-canvas px-4 py-2 text-xs font-bold uppercase tracking-wider text-white shadow-2xl focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
       >
         <FastForward className="h-3.5 w-3.5 text-primary-400" aria-hidden="true" />
         Skip to Features & Pricing
@@ -86,7 +86,7 @@ export const A11yManager: React.FC<A11yManagerProps> = ({
             onClick={toggleMotion}
             aria-pressed={isMotionReduced}
             aria-label={isMotionReduced ? 'Enable 3D camera travel' : 'Reduce camera motion'}
-            className="pointer-events-auto inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl border border-surface-50/15 bg-surface-950/80 p-2.5 text-surface-200 shadow-xl backdrop-blur-md transition-colors hover:border-primary-500/50 hover:bg-surface-900 hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] cursor-pointer"
+            className="pointer-events-auto inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl border border-border-default/15 bg-canvas/80 p-2.5 text-fg-secondary shadow-xl backdrop-blur-md transition-colors hover:border-primary-500/50 hover:bg-elevated hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] cursor-pointer"
             title={isMotionReduced ? 'Enable 3D motion' : 'Reduce motion'}
           >
             {isMotionReduced ? (

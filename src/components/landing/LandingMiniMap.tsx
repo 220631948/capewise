@@ -141,7 +141,7 @@ export const LandingMiniMap: React.FC<LandingMiniMapProps> = ({
       role="img"
       aria-label={`Illustrative parcel schematic for ${erfNumber} (${zoningCode})`}
       style={{ height }}
-      className="relative w-full overflow-hidden rounded-xl border border-surface-200 dark:border-surface-800 bg-surface-950 select-none flex items-center justify-center"
+      className="relative w-full overflow-hidden rounded-xl border border-border-default bg-canvas select-none flex items-center justify-center"
     >
       {/* SVG Canvas Backdrop */}
       {/* Scaling is governed by the SVG's own preserveAspectRatio (default xMidYMid
@@ -215,7 +215,7 @@ export const LandingMiniMap: React.FC<LandingMiniMapProps> = ({
 
       {/* Top Floating Badge */}
       <div className="absolute top-2.5 left-3 flex items-center gap-1.5 z-10">
-        <span className="px-2 py-0.5 rounded-md bg-surface-900/90 text-white font-mono text-meta font-bold border border-surface-700 shadow-sm">
+        <span className="px-2 py-0.5 rounded-md bg-elevated/90 text-white font-mono text-meta font-bold border border-border-default shadow-sm">
           {erfNumber}
         </span>
         <span className="px-2 py-0.5 rounded-md bg-primary-500/20 text-primary-300 font-mono text-meta font-semibold border border-primary-500/30">
@@ -224,7 +224,7 @@ export const LandingMiniMap: React.FC<LandingMiniMapProps> = ({
       </div>
 
       {/* Bottom Latency & Telemetry HUD */}
-      <div className="absolute bottom-2 left-3 right-3 flex items-center justify-between text-meta font-mono text-surface-400 z-10">
+      <div className="absolute bottom-2 left-3 right-3 flex items-center justify-between text-meta font-mono text-fg-secondary z-10">
         <span className="flex items-center gap-1">
           <span className="w-1.5 h-1.5 rounded-full bg-accent-emerald-500" />
           <span>{center[0].toFixed(4)}°, {center[1].toFixed(4)}°</span>

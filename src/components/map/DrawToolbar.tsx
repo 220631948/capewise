@@ -152,7 +152,7 @@ export const DrawToolbar: React.FC<DrawToolbarProps> = ({
   if (isMinimized) {
     return (
       <div className={cn(
-        "bg-surface-50/95 backdrop-blur-md border border-surface-200 rounded-2xl shadow-xl p-1",
+        "bg-elevated/95 backdrop-blur-md border border-border-default rounded-2xl shadow-xl p-1",
         className
       )}>
         <IconButton
@@ -175,7 +175,7 @@ export const DrawToolbar: React.FC<DrawToolbarProps> = ({
   return (
     <>
     <div className={cn(
-      "flex flex-col gap-1.5 p-1.5 bg-surface-50/95 backdrop-blur-md border border-surface-200 rounded-2xl shadow-xl",
+      "flex flex-col gap-1.5 p-1.5 bg-elevated/95 backdrop-blur-md border border-border-default rounded-2xl shadow-xl",
       className
     )}>
       <div className="flex flex-col gap-1">
@@ -198,13 +198,13 @@ export const DrawToolbar: React.FC<DrawToolbarProps> = ({
             onClick={onToggleBuffer}
             className={cn(
               showBuffer 
-                ? "bg-primary-600 text-surface-50 shadow-sm"                 : "text-primary-600 hover:bg-primary-500/10 border border-transparent hover:border-primary-500/30"
+                ? "bg-primary-600 text-white shadow-sm"                 : "text-primary-600 hover:bg-primary-500/10 border border-transparent hover:border-primary-500/30"
             )}
           />
         )}
       </div>
 
-      <div className="h-px bg-surface-100 mx-2 my-1" />
+      <div className="h-px bg-muted mx-2 my-1" />
       
       <div className="flex flex-col gap-1">
         <ToolbarButton 
@@ -245,7 +245,7 @@ export const DrawToolbar: React.FC<DrawToolbarProps> = ({
             onClick={onToggleGeoprocessing}
             className={cn(
               showGeoprocessing 
-                ? "bg-primary-600 text-surface-50 shadow-sm" 
+                ? "bg-primary-600 text-white shadow-sm" 
                 : "text-primary-600 hover:bg-primary-50 border border-transparent hover:border-primary-200"
             )}
           />
@@ -254,7 +254,7 @@ export const DrawToolbar: React.FC<DrawToolbarProps> = ({
 
       {isSelected && (
         <>
-          <div className="h-px bg-surface-100 mx-2 my-1" />
+          <div className="h-px bg-muted mx-2 my-1" />
           <div className="flex flex-col gap-1">
             <ToolbarButton 
               icon={Settings2} 
@@ -277,7 +277,7 @@ export const DrawToolbar: React.FC<DrawToolbarProps> = ({
       )}
 
       <>
-        <div className="h-px bg-surface-100 mx-2 my-1 hidden sm:block" />
+        <div className="h-px bg-muted mx-2 my-1 hidden sm:block" />
         <div className="hidden sm:flex flex-col gap-1">
           <ToolbarButton 
             icon={Plus} 
@@ -298,9 +298,9 @@ export const DrawToolbar: React.FC<DrawToolbarProps> = ({
         
         {onLayerOpacityChange && (
           <>
-            <div className="h-px bg-surface-100 mx-2 my-2 hidden sm:block" />
+            <div className="h-px bg-muted mx-2 my-2 hidden sm:block" />
             <div className="hidden sm:flex flex-col items-center py-2 relative">
-              <Layers className="w-4 h-4 text-surface-400 mb-2" aria-hidden="true" />
+              <Layers className="w-4 h-4 text-fg-secondary mb-2" aria-hidden="true" />
               <div className="h-24 w-4 flex flex-col items-center justify-center">
                 <label htmlFor="draw-toolbar-layer-opacity" className="sr-only">Layer Opacity</label>
                 <Tooltip>
@@ -337,7 +337,7 @@ export const DrawToolbar: React.FC<DrawToolbarProps> = ({
                   </TooltipContent>
                 </Tooltip>
               </div>
-              <span className="text-caption font-bold text-surface-400 mt-2">{Math.round((layerOpacity ?? 1) * 100)}%</span>
+              <span className="text-caption font-bold text-fg-secondary mt-2">{Math.round((layerOpacity ?? 1) * 100)}%</span>
             </div>
           </>
         )}
@@ -345,7 +345,7 @@ export const DrawToolbar: React.FC<DrawToolbarProps> = ({
 
       {(onBookmarkClick || onSaveMapClick || onShareLinkClick) && (
         <>
-          <div className="h-px bg-surface-100 mx-2 my-1" />
+          <div className="h-px bg-muted mx-2 my-1" />
           <div className="flex flex-col gap-1">
             {onBookmarkClick && (
               <ToolbarButton 
@@ -375,9 +375,9 @@ export const DrawToolbar: React.FC<DrawToolbarProps> = ({
     </div>
 
     {activeMode !== 'select' && activeMode !== 'edit' && (
-      <div className="absolute right-full top-12 mr-4 p-3 bg-surface-50/95 backdrop-blur-md border border-surface-200 rounded-xl w-48 shadow-xl">
-        <p className="text-[10px] font-bold uppercase tracking-wider text-surface-500 mb-1">How to use</p>
-        <p className="text-xs text-surface-700 leading-relaxed">
+      <div className="absolute right-full top-12 mr-4 p-3 bg-elevated/95 backdrop-blur-md border border-border-default rounded-xl w-48 shadow-xl">
+        <p className="text-[10px] font-bold uppercase tracking-wider text-fg-secondary mb-1">How to use</p>
+        <p className="text-xs text-fg-primary leading-relaxed">
           {activeMode === 'point' && "Click on the map to place a point. You can add multiple points."}
           {activeMode === 'line' && "Click to add points to your line. Double-click or press Enter to finish."}
           {activeMode === 'polygon' && "Click to draw a shape. Click the first point again, double-click, or press Enter to finish."}
@@ -418,14 +418,14 @@ const ToolbarButton: React.FC<ToolbarButtonProps> = ({
           className={cn(
             "min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl transition-[color,background-color,border-color,opacity,transform] relative font-sans active:scale-95 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
             active 
-              ? "bg-primary-600 text-surface-100 shadow-sm ring-1 ring-primary-700 z-[var(--z-tool-strip,30)]" 
-              : "text-surface-600 hover:bg-surface-100 hover:text-primary-600 duration-200 disabled:opacity-30 disabled:cursor-not-allowed disabled:hover:bg-transparent border border-transparent hover:border-surface-200/50",
+              ? "bg-primary-600 text-white shadow-sm ring-1 ring-primary-700 z-[var(--z-tool-strip,30)]" 
+              : "text-fg-secondary hover:bg-muted hover:text-primary-600 duration-200 disabled:opacity-30 disabled:cursor-not-allowed disabled:hover:bg-transparent border border-transparent hover:border-border-control/50",
             className
           )}
         >
           <Icon className={cn("h-5 w-5", active ? "stroke-[2.5]" : "stroke-[2]")} aria-hidden="true" />
           {active && (
-            <span className="absolute -top-1 -right-1 w-3 h-3 bg-primary-400 border-2 border-surface-50 border-border-default rounded-full shadow-sm" />
+            <span className="absolute -top-1 -right-1 w-3 h-3 bg-primary-400 border-2 border-border-default rounded-full shadow-sm" />
           )}
         </button>
       </TooltipTrigger>

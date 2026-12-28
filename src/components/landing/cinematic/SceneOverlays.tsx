@@ -92,7 +92,7 @@ const LiveFiguresButton: React.FC<{ pointId: string }> = ({ pointId }) => {
   }
   if (state.kind === 'loading') {
     return (
-      <div className="mt-3 flex items-center gap-2 rounded-xl border border-surface-50/10 bg-surface-900/60 px-4 py-3 text-sm text-surface-200">
+      <div className="mt-3 flex items-center gap-2 rounded-xl border border-border-default/10 bg-elevated/60 px-4 py-3 text-sm text-fg-secondary">
         <span className="h-4 w-4 animate-spin rounded-full border-2 border-primary-500/30 border-t-primary-500" />
         Querying CoCT Open Data catalog via /api/proxy…
       </div>
@@ -100,7 +100,7 @@ const LiveFiguresButton: React.FC<{ pointId: string }> = ({ pointId }) => {
   }
   if (state.kind === 'error') {
     return (
-      <div className="mt-3 flex items-start gap-2 rounded-xl border border-state-warning/40 bg-state-warning/10 px-4 py-3 text-sm text-surface-200">
+      <div className="mt-3 flex items-start gap-2 rounded-xl border border-state-warning/40 bg-state-warning/10 px-4 py-3 text-sm text-fg-secondary">
         <AlertTriangle
           className="mt-0.5 h-4 w-4 shrink-0 text-state-warning"
           aria-hidden="true"
@@ -113,7 +113,7 @@ const LiveFiguresButton: React.FC<{ pointId: string }> = ({ pointId }) => {
     );
   }
   return (
-    <div className="mt-3 rounded-xl border border-state-success/40 bg-state-success/10 px-4 py-3 text-sm text-surface-200">
+    <div className="mt-3 rounded-xl border border-state-success/40 bg-state-success/10 px-4 py-3 text-sm text-fg-secondary">
       <span className="font-semibold text-state-success">Live check OK.</span>{' '}
       CoCT ArcGIS catalog reachable: {state.layerCount} FeatureServers discoverable (
       {state.ms} ms via /api/proxy).
@@ -217,7 +217,7 @@ export const SceneOverlays: React.FC<SceneOverlaysProps> = ({
                     className={`inline-flex min-h-[44px] items-center gap-1 sm:gap-1.5 rounded-full border px-2.5 py-1 sm:px-3.5 sm:py-1.5 text-[10px] sm:text-[11px] font-semibold uppercase tracking-wide sm:tracking-wider backdrop-blur-md transition-all focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] ${
                       isSelected
                         ? 'border-primary-500/60 bg-primary-500/20 text-primary-100'
-                        : 'border-surface-50/15 bg-surface-950/60 text-surface-200 hover:border-primary-500/50 hover:bg-primary-500/20 hover:text-white'
+                        : 'border-border-default/15 bg-canvas/60 text-fg-secondary hover:border-primary-500/50 hover:bg-primary-500/20 hover:text-white'
                     }`}
                   >
                     <MapPin className="h-3 w-3 text-primary-400" aria-hidden="true" />
@@ -238,7 +238,7 @@ export const SceneOverlays: React.FC<SceneOverlaysProps> = ({
                 animate={{ opacity: 1, y: 0, scale: 1 }}
                 exit={{ opacity: 0, scale: 0.97 }}
                 transition={{ duration: 0.25 }}
-                className="relative z-[3] mt-4 max-w-xl rounded-2xl border border-primary-500/30 bg-surface-950/90 p-5 shadow-2xl backdrop-blur-xl"
+                className="relative z-[3] mt-4 max-w-xl rounded-2xl border border-primary-500/30 bg-canvas/90 p-5 shadow-2xl backdrop-blur-xl"
               >
                 <div className="flex items-start justify-between gap-4">
                   <div>
@@ -252,20 +252,20 @@ export const SceneOverlays: React.FC<SceneOverlaysProps> = ({
                     type="button"
                     onClick={() => setActivePointId(null)}
                     aria-label={`Close ${activePoint.label} inspect card`}
-                    className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl border border-surface-50/10 bg-surface-800/60 p-2 text-surface-200 transition-colors hover:bg-surface-700/70 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                    className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl border border-border-default/10 bg-muted/60 p-2 text-fg-secondary transition-colors hover:bg-muted/70 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
                   >
                     <X className="h-4 w-4" aria-hidden="true" />
                   </button>
                 </div>
-                <p className="mt-2 text-sm leading-relaxed text-surface-200">
+                <p className="mt-2 text-sm leading-relaxed text-fg-secondary">
                   {activePoint.body}
                 </p>
-                <div className="mt-3 rounded-xl border border-surface-50/10 bg-surface-900/70 px-4 py-3">
+                <div className="mt-3 rounded-xl border border-border-default/10 bg-elevated/70 px-4 py-3">
                   <div className="text-xs font-semibold uppercase tracking-wider text-primary-300">
                     {activePoint.stat}
                   </div>
-                  <div className="text-sm text-surface-200">{activePoint.statLabel}</div>
-                  <div className="mt-1 text-[11px] italic text-surface-400">
+                  <div className="text-sm text-fg-secondary">{activePoint.statLabel}</div>
+                  <div className="mt-1 text-[11px] italic text-fg-secondary">
                     Illustrative overlay on public data. Figures are advisory estimates from this
                     product&apos;s FY2025 band table — verify against the CoCT Valuation Roll.
                   </div>
@@ -284,14 +284,14 @@ export const SceneOverlays: React.FC<SceneOverlaysProps> = ({
             animate={{ opacity: 1, y: 0 }}
             exit={reduceMotion ? { opacity: 0 } : { opacity: 0, y: -20 }}
             transition={{ duration: 0.5 }}
-            className="max-w-xl rounded-3xl border border-primary-500/30 bg-surface-950/85 p-6 shadow-2xl backdrop-blur-xl sm:p-8"
+            className="max-w-xl rounded-3xl border border-primary-500/30 bg-canvas/85 p-6 shadow-2xl backdrop-blur-xl sm:p-8"
           >
             <div className="mb-3 flex items-center gap-2">
               <span className="inline-flex items-center gap-1.5 rounded-full border border-accent-cyan-500/40 bg-accent-cyan-500/10 px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-accent-cyan-300">
                 <Mountain className="h-3 w-3" aria-hidden="true" />
                 AWS Terrarium Elevation (1,085m)
               </span>
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-surface-50/15 bg-surface-900/60 px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-surface-300">
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-border-default/15 bg-elevated/60 px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-fg-secondary">
                 <Building2 className="h-3 w-3" aria-hidden="true" />
                 OpenFreeMap 3D Massing
               </span>
@@ -301,7 +301,7 @@ export const SceneOverlays: React.FC<SceneOverlaysProps> = ({
               Physical Topography & Urban Massing
             </h2>
 
-            <p className="mt-3 text-sm leading-relaxed text-surface-200">
+            <p className="mt-3 text-sm leading-relaxed text-fg-secondary">
               Cape Town&apos;s urban form is carved by the Table Mountain ridge and surrounding
               Atlantic coastlines. CapeWise overlays genuine elevation meshes with extruded 3D
               building masses to model slope gradients, shadow profiles, and natural stormwater
@@ -309,20 +309,20 @@ export const SceneOverlays: React.FC<SceneOverlaysProps> = ({
             </p>
 
             <div className="mt-5 grid grid-cols-2 gap-3">
-              <div className="rounded-xl border border-surface-50/10 bg-surface-900/70 p-3.5">
+              <div className="rounded-xl border border-border-default/10 bg-elevated/70 p-3.5">
                 <div className="text-[10px] font-bold uppercase tracking-wider text-primary-300">
                   Elevation Mesh
                 </div>
                 <div className="mt-1 text-base font-bold text-white">Table Mountain</div>
-                <div className="text-xs text-surface-400">1,085m statutory peak</div>
+                <div className="text-xs text-fg-secondary">1,085m statutory peak</div>
               </div>
 
-              <div className="rounded-xl border border-surface-50/10 bg-surface-900/70 p-3.5">
+              <div className="rounded-xl border border-border-default/10 bg-elevated/70 p-3.5">
                 <div className="text-[10px] font-bold uppercase tracking-wider text-primary-300">
                   Vector Heights
                 </div>
                 <div className="mt-1 text-base font-bold text-white">CBD Skyline</div>
-                <div className="text-xs text-surface-400">Real building footprints</div>
+                <div className="text-xs text-fg-secondary">Real building footprints</div>
               </div>
             </div>
           </motion.div>
@@ -336,7 +336,7 @@ export const SceneOverlays: React.FC<SceneOverlaysProps> = ({
             animate={{ opacity: 1, y: 0 }}
             exit={reduceMotion ? { opacity: 0 } : { opacity: 0, y: -20 }}
             transition={{ duration: 0.5 }}
-            className="max-w-xl rounded-3xl border border-accent-emerald-500/30 bg-surface-950/85 p-6 shadow-2xl backdrop-blur-xl sm:p-8"
+            className="max-w-xl rounded-3xl border border-accent-emerald-500/30 bg-canvas/85 p-6 shadow-2xl backdrop-blur-xl sm:p-8"
           >
             <div className="mb-3 flex items-center gap-2">
               <span className="inline-flex items-center gap-1.5 rounded-full border border-accent-emerald-500/40 bg-accent-emerald-500/10 px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-accent-emerald-300">
@@ -349,7 +349,7 @@ export const SceneOverlays: React.FC<SceneOverlaysProps> = ({
               Statutory Zoning & Infrastructure Fabrics
             </h2>
 
-            <p className="mt-3 text-sm leading-relaxed text-surface-200">
+            <p className="mt-3 text-sm leading-relaxed text-fg-secondary">
               Every parcel in the City of Cape Town belongs to a codified planning zone. CapeWise
               renders primary rights and development envelopes across mixed-use, commercial, and
               residential corridors.
@@ -390,14 +390,14 @@ export const SceneOverlays: React.FC<SceneOverlaysProps> = ({
             animate={{ opacity: 1, y: 0 }}
             exit={reduceMotion ? { opacity: 0 } : { opacity: 0, y: -20 }}
             transition={{ duration: 0.5 }}
-            className="max-w-xl rounded-3xl border border-primary-500/40 bg-surface-950/90 p-6 shadow-2xl backdrop-blur-xl sm:p-8"
+            className="max-w-xl rounded-3xl border border-primary-500/40 bg-canvas/90 p-6 shadow-2xl backdrop-blur-xl sm:p-8"
           >
             <div className="mb-3 flex items-center gap-2">
               <span className="inline-flex items-center gap-1.5 rounded-full border border-primary-500/40 bg-primary-500/10 px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-primary-200">
                 <Calculator className="h-3 w-3" aria-hidden="true" />
                 Live Geodesic Analysis (Turf.js)
               </span>
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-surface-50/15 bg-surface-900/60 px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-surface-300">
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-border-default/15 bg-elevated/60 px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-fg-secondary">
                 Erf 1029 Gardens
               </span>
             </div>
@@ -406,32 +406,32 @@ export const SceneOverlays: React.FC<SceneOverlaysProps> = ({
               Target Property Due Diligence
             </h2>
 
-            <p className="mt-2 text-sm leading-relaxed text-surface-200">
+            <p className="mt-2 text-sm leading-relaxed text-fg-secondary">
               The camera settles over Erf 1029 (Gardens), establishing a real 500m geodesic buffer
               to screen transport nodes, civic amenities, and municipal property rates under the
               statutory CoCT FY2025 tariff formula.
             </p>
 
-            <div className="mt-4 rounded-2xl border border-surface-50/10 bg-surface-900/80 p-4">
-              <div className="flex items-center justify-between border-b border-surface-50/10 pb-2.5">
-                <span className="text-xs text-surface-300">Advisory Valuation</span>
+            <div className="mt-4 rounded-2xl border border-border-default/10 bg-elevated/80 p-4">
+              <div className="flex items-center justify-between border-b border-border-default/10 pb-2.5">
+                <span className="text-xs text-fg-secondary">Advisory Valuation</span>
                 <span className="font-mono text-sm font-bold text-white">R 4,850,000</span>
               </div>
-              <div className="flex items-center justify-between border-b border-surface-50/10 py-2.5">
-                <span className="text-xs text-surface-300">Zoning Scheme</span>
+              <div className="flex items-center justify-between border-b border-border-default/10 py-2.5">
+                <span className="text-xs text-fg-secondary">Zoning Scheme</span>
                 <span className="font-mono text-xs font-semibold text-accent-cyan-300">
                   GR1 (General Residential)
                 </span>
               </div>
               <div className="flex items-center justify-between pt-2.5">
-                <span className="text-xs text-surface-300">Modeled Monthly Rates</span>
+                <span className="text-xs text-fg-secondary">Modeled Monthly Rates</span>
                 <span className="font-mono text-sm font-bold text-state-success">
                   R {gardensRate.monthlyPropertyRatesZar.toFixed(2)}/mo
                 </span>
               </div>
             </div>
 
-            <p className="mt-3 text-[11px] italic text-surface-400">
+            <p className="mt-3 text-[11px] italic text-fg-secondary">
               Figures model CoCT FY2025 residential band tariffs. Verify against the formal City
               Valuation Roll.
             </p>

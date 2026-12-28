@@ -255,11 +255,11 @@ export const DealsTab: React.FC<DrawerTabComponentProps> = ({
           {/* Annotations List */}
           {featureAnnotations.length === 0 ? (
             <div className="p-8 text-center border-2 border-dashed border-border-default rounded-xl flex flex-col items-center justify-center">
-              <MessageSquare className="h-6 w-6 text-surface-400 mb-2" />
+              <MessageSquare className="h-6 w-6 text-fg-secondary mb-2" />
               <p className="text-xs text-fg-secondary">
                 No pinned annotations attached to ERF {feature.erfNumber || feature.id}.
               </p>
-              <p className="text-[11px] text-surface-500 mt-0.5">
+              <p className="text-[11px] text-fg-secondary mt-0.5">
                 Click "CREATE ENTRY" above to record deal notes, tenant discussions, or statutory findings.
               </p>
             </div>
@@ -312,7 +312,7 @@ export const DealsTab: React.FC<DrawerTabComponentProps> = ({
               type="button"
               size="sm"
               onClick={() => setIsAddDealOpen(true)}
-              className="w-full min-h-[44px] text-xs bg-primary-600 hover:bg-primary-700 text-surface-50 font-semibold flex items-center justify-center gap-2 cursor-pointer shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+              className="w-full min-h-[44px] text-xs bg-primary-600 hover:bg-primary-700 text-white font-semibold flex items-center justify-center gap-2 cursor-pointer shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
             >
               <Plus className="h-4 w-4" />
               <span>+ Add Acquisition Deal</span>
@@ -336,7 +336,7 @@ export const DealsTab: React.FC<DrawerTabComponentProps> = ({
                   Site Assembly & Cadastral Union
                 </h4>
               </div>
-              <span className="tabular-nums font-mono text-[10px] text-surface-500 font-semibold">
+              <span className="tabular-nums font-mono text-[10px] text-fg-secondary font-semibold">
                 {assembledParcels.length} Parcels Assembled
               </span>
             </div>
@@ -361,7 +361,7 @@ export const DealsTab: React.FC<DrawerTabComponentProps> = ({
           </div>
 
           {assembledParcels.length > 0 ? (
-            <Suspense fallback={<div className="p-8 text-center text-xs text-surface-400">Loading Site Assembly Studio…</div>}>
+            <Suspense fallback={<div className="p-8 text-center text-xs text-fg-secondary">Loading Site Assembly Studio…</div>}>
               <SiteAssemblyStudio
                 parcels={assembledParcels}
                 onRemoveParcel={onRemoveAssembledParcel || (() => {})}
@@ -372,11 +372,11 @@ export const DealsTab: React.FC<DrawerTabComponentProps> = ({
             </Suspense>
           ) : (
             <div className="p-8 text-center border-2 border-dashed border-border-default rounded-xl space-y-2">
-              <Layers className="h-6 w-6 text-surface-400 mx-auto" />
+              <Layers className="h-6 w-6 text-fg-secondary mx-auto" />
               <p className="text-xs font-medium text-fg-secondary">
                 No parcels assembled yet
               </p>
-              <p className="text-[11px] text-surface-500 max-w-xs mx-auto">
+              <p className="text-[11px] text-fg-secondary max-w-xs mx-auto">
                 Click "Add Current ERF to Assembly" or select adjacent parcels on the map canvas to simulate perimeter dissolution.
               </p>
             </div>
@@ -451,7 +451,7 @@ export const DealsTab: React.FC<DrawerTabComponentProps> = ({
                 <Scale className="w-4 h-4 text-primary-500" />
                 Compare Session
               </span>
-              <span className="text-[10px] text-surface-500 bg-muted/60 px-2 py-0.5 rounded-full font-semibold tabular-nums font-mono">
+              <span className="text-[10px] text-fg-secondary bg-muted/60 px-2 py-0.5 rounded-full font-semibold tabular-nums font-mono">
                 {compareItems.length} Saved in List
               </span>
             </div>
@@ -467,7 +467,7 @@ export const DealsTab: React.FC<DrawerTabComponentProps> = ({
           {/* Secondary compare target selector when multiple parcels are compared */}
           {otherCompareParcels.length > 1 && (
             <div className="flex items-center justify-between p-3 rounded-xl bg-muted/70 border border-border-default/60 text-xs">
-              <span className="text-[10px] uppercase font-bold text-surface-500 tracking-wider">
+              <span className="text-[10px] uppercase font-bold text-fg-secondary tracking-wider">
                 Compare Target:
               </span>
               <select
@@ -488,14 +488,14 @@ export const DealsTab: React.FC<DrawerTabComponentProps> = ({
           {!hasRealCompTarget ? (
             /* Empty state: no sourced second parcel, so no audit table or variance chart. */
             <div className="p-4 rounded-xl border border-dashed border-border-default bg-elevated/60 text-center space-y-2">
-              <Scale className="w-5 h-5 mx-auto text-surface-400" aria-hidden="true" />
+              <Scale className="w-5 h-5 mx-auto text-fg-secondary" aria-hidden="true" />
               <h4 className="text-xs font-bold text-fg-primary tracking-wider uppercase font-mono">
                 Side-By-Side Property Audit
               </h4>
               <p className="text-xs text-fg-secondary">
                 Add a second parcel to Compare to see sourced valuation, extent and zoning variance.
               </p>
-              <p className="text-[10px] text-surface-500">
+              <p className="text-[10px] text-fg-secondary">
                 A comparison row is only shown when a real parcel is selected — no estimated figures are substituted.
               </p>
             </div>
@@ -508,7 +508,7 @@ export const DealsTab: React.FC<DrawerTabComponentProps> = ({
             <div className="border border-border-default/80 rounded-xl overflow-hidden shadow-xs bg-elevated/80 backdrop-blur-xs">
               <Table disableWrapper aria-labelledby="side-by-side-property-audit-heading" className="w-full text-left border-collapse text-xs">
                 <thead>
-                  <tr className="bg-muted/60 border-b border-border-default/80 text-surface-500 font-semibold uppercase tracking-wider text-[10px] font-mono">
+                  <tr className="bg-muted/60 border-b border-border-default/80 text-fg-secondary font-semibold uppercase tracking-wider text-[10px] font-mono">
                     <TableHead className="h-auto p-2.5 font-semibold text-inherit">Attribute</TableHead>
                     <TableHead className="h-auto p-2.5 font-semibold text-primary-600 dark:text-primary-400 bg-primary-500/10">
                       {currentKey}
@@ -519,7 +519,7 @@ export const DealsTab: React.FC<DrawerTabComponentProps> = ({
                 </thead>
                 <tbody className="divide-y divide-border-default font-medium text-fg-secondary">
                   <tr>
-                    <td className="p-2.5 text-[10px] uppercase font-bold text-surface-500 tracking-wider">Valuation</td>
+                    <td className="p-2.5 text-[10px] uppercase font-bold text-fg-secondary tracking-wider">Valuation</td>
                     <td className="p-2.5 bg-primary-500/5 text-fg-primary font-bold tabular-nums font-mono">
                       R {(currentVal / 1000000).toFixed(2)}M
                     </td>
@@ -537,7 +537,7 @@ export const DealsTab: React.FC<DrawerTabComponentProps> = ({
                     </td>
                   </tr>
                   <tr>
-                    <td className="p-2.5 text-[10px] uppercase font-bold text-surface-500 tracking-wider">Land Area</td>
+                    <td className="p-2.5 text-[10px] uppercase font-bold text-fg-secondary tracking-wider">Land Area</td>
                     <td className="p-2.5 bg-primary-500/5 tabular-nums font-mono">
                       {Math.round(currentArea).toLocaleString()} m²
                     </td>
@@ -553,7 +553,7 @@ export const DealsTab: React.FC<DrawerTabComponentProps> = ({
                     </td>
                   </tr>
                   <tr>
-                    <td className="p-2.5 text-[10px] uppercase font-bold text-surface-500 tracking-wider">Zoning Code</td>
+                    <td className="p-2.5 text-[10px] uppercase font-bold text-fg-secondary tracking-wider">Zoning Code</td>
                     <td className="p-2.5 bg-primary-500/5">
                       <span className="bg-primary-500/10 text-primary-700 dark:text-primary-300 px-1.5 py-0.5 rounded font-mono text-[11px] font-bold border border-primary-500/20">
                         {feature.zoning || 'SR1'}
@@ -564,12 +564,12 @@ export const DealsTab: React.FC<DrawerTabComponentProps> = ({
                         {compItem.zoning || 'SR1'}
                       </span>
                     </td>
-                    <td className="p-2.5 text-right text-[10px] text-surface-400 font-mono">
+                    <td className="p-2.5 text-right text-[10px] text-fg-secondary font-mono">
                       Class Var
                     </td>
                   </tr>
                   <tr>
-                    <td className="p-2.5 text-[10px] uppercase font-bold text-surface-500 tracking-wider">Valuation/m²</td>
+                    <td className="p-2.5 text-[10px] uppercase font-bold text-fg-secondary tracking-wider">Valuation/m²</td>
                     <td className="p-2.5 bg-primary-500/5 font-bold text-primary-700 dark:text-primary-300 tabular-nums font-mono">
                       R {currentPsm.toLocaleString()}
                     </td>
@@ -627,7 +627,7 @@ export const DealsTab: React.FC<DrawerTabComponentProps> = ({
             </div>
           )}
 
-          <p className="text-[10px] text-surface-500 italic text-center">
+          <p className="text-[10px] text-fg-secondary italic text-center">
             {hasRealCompTarget
               ? `Comparing active selection against custom compared Erf ${compItem.erfNumber}.`
               : `No secondary parcel added to comparison list.`}

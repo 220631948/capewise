@@ -161,7 +161,7 @@ export const StreetViewCard: React.FC<StreetViewCardProps> = ({
     <>
     <div
       className={cn(
-        "relative block w-full p-0 text-left group overflow-hidden rounded-xl bg-surface-100 border border-surface-200 aspect-video",
+        "relative block w-full p-0 text-left group overflow-hidden rounded-xl bg-muted border border-border-default aspect-video",
         className
       )}
     >
@@ -171,21 +171,21 @@ export const StreetViewCard: React.FC<StreetViewCardProps> = ({
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            className="absolute inset-0 z-status flex flex-col items-center justify-center bg-surface-50/80 backdrop-blur-sm"
+            className="absolute inset-0 z-status flex flex-col items-center justify-center bg-canvas/80 backdrop-blur-sm"
           >
             <Loader2 className="w-6 h-6 animate-spin text-primary-500 mb-2" />
-            <span className="text-[10px] font-bold text-surface-400 uppercase tracking-widest">Scanning Frontage</span>
+            <span className="text-[10px] font-bold text-fg-secondary uppercase tracking-widest">Scanning Frontage</span>
           </motion.div>
         )}
       </AnimatePresence>
 
       {!available && !loading ? (
         <div className="absolute inset-0 flex flex-col items-center justify-center p-6 text-center">
-          <div className="w-12 h-12 rounded-full bg-surface-200 flex items-center justify-center mb-3">
-             <Camera className="w-6 h-6 text-surface-400" />
+          <div className="w-12 h-12 rounded-full bg-muted flex items-center justify-center mb-3">
+             <Camera className="w-6 h-6 text-fg-secondary" />
           </div>
-          <h4 className="text-sm font-bold text-surface-900 mb-1">Street View Unavailable</h4>
-          <p className="text-xs text-surface-500">No panoramic data collected for this exact coordinate.</p>
+          <h4 className="text-sm font-bold text-fg-primary mb-1">Street View Unavailable</h4>
+          <p className="text-xs text-fg-secondary">No panoramic data collected for this exact coordinate.</p>
         </div>
       ) : available && src ? (
         <>
@@ -199,19 +199,19 @@ export const StreetViewCard: React.FC<StreetViewCardProps> = ({
           <button
             type="button"
             aria-label="Expand Street View preview"
-            className="absolute inset-0 bg-linear-to-t from-surface-900/85 via-surface-900/30 to-transparent reveal-on-hover-or-focus flex items-end p-4 text-left cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus-ring"
+            className="absolute inset-0 bg-linear-to-t from-elevated/85 via-elevated/30 to-transparent reveal-on-hover-or-focus flex items-end p-4 text-left cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus-ring"
             onClick={() => setExpanded(true)}
           >
              <span className="flex items-center justify-between w-full">
                 <span className="flex items-center gap-2">
-                   <span className="p-1.5 bg-surface-900/80 backdrop-blur-md rounded-lg border border-surface-700/60 shadow-sm">
+                   <span className="p-1.5 bg-elevated/80 backdrop-blur-md rounded-lg border border-border-default/60 shadow-sm">
                       <MapPin className="w-3.5 h-3.5 text-primary-400" aria-hidden="true" />
                    </span>
-                   <span className="text-[10px] font-bold text-surface-100 uppercase tracking-wider">Property POV (Click to Expand)</span>
+                   <span className="text-[10px] font-bold text-fg-primary uppercase tracking-wider">Property POV (Click to Expand)</span>
                 </span>
                 <span
                   aria-hidden="true"
-                  className="min-h-[44px] min-w-[44px] rounded-xl flex items-center justify-center bg-surface-900/60 group-hover:bg-surface-900/80 text-surface-100 border border-surface-700/60 backdrop-blur-md transition-colors"
+                  className="min-h-[44px] min-w-[44px] rounded-xl flex items-center justify-center bg-elevated/60 group-hover:bg-muted/80 text-fg-primary border border-border-default/60 backdrop-blur-md transition-colors"
                 >
                    <Maximize2 className="h-4 w-4" />
                 </span>
@@ -239,7 +239,7 @@ export const StreetViewCard: React.FC<StreetViewCardProps> = ({
               <DialogTitle className="text-xs font-bold uppercase tracking-wider text-fg-primary">
                 Ground-Level Visual Reference
               </DialogTitle>
-              <DialogDescription className="text-[11px] text-surface-500 tabular-nums font-mono mt-0.5">
+              <DialogDescription className="text-[11px] text-fg-secondary tabular-nums font-mono mt-0.5">
                 Lat: {lat.toFixed(6)}, Lng: {lng.toFixed(6)}
               </DialogDescription>
             </div>
@@ -259,7 +259,7 @@ export const StreetViewCard: React.FC<StreetViewCardProps> = ({
                 </div>
                 <div>
                   <h3 className="text-xs font-bold uppercase tracking-wider text-fg-primary">Ground-Level Visual Reference</h3>
-                  <p className="text-[11px] text-surface-500 tabular-nums font-mono mt-0.5">Lat: {lat.toFixed(6)}, Lng: {lng.toFixed(6)}</p>
+                  <p className="text-[11px] text-fg-secondary tabular-nums font-mono mt-0.5">Lat: {lat.toFixed(6)}, Lng: {lng.toFixed(6)}</p>
                 </div>
               </div>
           </div>
@@ -273,7 +273,7 @@ export const StreetViewCard: React.FC<StreetViewCardProps> = ({
           </button>
 
         {/* Img Body */}
-        <div className="aspect-video relative bg-surface-900 flex items-center justify-center overflow-hidden rounded-xl border border-border-default/50">
+        <div className="aspect-video relative bg-elevated flex items-center justify-center overflow-hidden rounded-xl border border-border-default/50">
           {src && (
             <img 
               src={`${src}&size=1024x768`}
@@ -284,7 +284,7 @@ export const StreetViewCard: React.FC<StreetViewCardProps> = ({
         </div>
 
         {/* Footer detail */}
-        <div className="p-3 bg-muted/70 text-center text-[10px] text-surface-500 border-t border-border-default/70 uppercase tracking-wider font-semibold font-mono">
+        <div className="p-3 bg-muted/70 text-center text-[10px] text-fg-secondary border-t border-border-default/70 uppercase tracking-wider font-semibold font-mono">
           Authorized static panoramas proxied securely via CoCT municipal registries
         </div>
       </DialogContent>

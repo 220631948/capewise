@@ -41,7 +41,7 @@ import * as React from "react";
 const Card = ({ className = "", ref, ...props }: React.ComponentProps<"div">) => (
   <div
     ref={ref}
-    className={`rounded-xl border border-surface-200 bg-surface-50 text-surface-900 shadow-sm transition-colors focus-within:ring-2 focus-within:ring-focus-ring focus-within:ring-offset-0 ${className}`}
+    className={`rounded-xl border border-border-default bg-elevated text-fg-primary shadow-sm transition-colors focus-within:ring-2 focus-within:ring-focus-ring focus-within:ring-offset-0 ${className}`}
     {...props}
   />
 );
@@ -59,7 +59,7 @@ CardHeader.displayName = "CardHeader";
 const CardTitle = ({ className = "", ref, ...props }: React.ComponentProps<"h2">) => (
   <h2
     ref={ref}
-    className={`font-semibold leading-none tracking-tight text-surface-900 ${className}`}
+    className={`font-semibold leading-none tracking-tight text-fg-primary ${className}`}
     {...props}
   />
 );
@@ -68,7 +68,7 @@ CardTitle.displayName = "CardTitle";
 const CardDescription = ({ className = "", ref, ...props }: React.ComponentProps<"p">) => (
   <p
     ref={ref}
-    className={`text-sm text-surface-600 ${className}`}
+    className={`text-sm text-fg-secondary ${className}`}
     {...props}
   />
 );

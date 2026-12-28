@@ -209,7 +209,7 @@ export const SuperAdminUsersPage: React.FC = () => {
           <h1 className="text-2xl font-bold tracking-tight text-fg-primary font-display">
             CapeWise User Identity & Access (Global View)
           </h1>
-          <p className="text-surface-500 text-xs mt-1">
+          <p className="text-fg-secondary text-xs mt-1">
             Global directories, role delegations, and administrative session impersonation portals.
           </p>
         </div>
@@ -229,7 +229,7 @@ export const SuperAdminUsersPage: React.FC = () => {
           <button
             onClick={fetchUsersAndDiagnostics}
             disabled={loading}
-            className="p-2 bg-elevated border border-border-default text-fg-secondary hover:text-surface-900 dark:hover:text-white rounded-lg cursor-pointer flex items-center gap-1.5 text-xs font-semibold shadow-xs focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
+            className="p-2 bg-elevated border border-border-default text-fg-secondary hover:text-fg-primary dark:hover:text-white rounded-lg cursor-pointer flex items-center gap-1.5 text-xs font-semibold shadow-xs focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
             title="Sync Profiles: reload users and diagnostics"
             aria-label="Sync Profiles: reload users and diagnostics"
           >
@@ -252,7 +252,7 @@ export const SuperAdminUsersPage: React.FC = () => {
       {/* Control Panel */}
       <div className="flex max-w-md items-center gap-2 px-3 py-2 rounded-lg bg-elevated border border-border-default focus-within:border-state-success shadow-xs transition-all">
         <label htmlFor="admin-users-search-input" className="sr-only">Filter platform users by name, email, tenant, or role</label>
-        <Search className="w-4 h-4 text-surface-400 dark:text-surface-500 shrink-0" />
+        <Search className="w-4 h-4 text-fg-secondary shrink-0" />
         <input
           id="admin-users-search-input"
           name="adminUsersSearch"
@@ -261,7 +261,7 @@ export const SuperAdminUsersPage: React.FC = () => {
           value={search}
           onChange={e => setSearch(e.target.value)}
           aria-label="Filter platform users by name, email, tenant, or role"
-          className="bg-transparent border-0 text-fg-primary outline-none placeholder-surface-400 dark:placeholder-surface-600 text-xs flex-1"
+          className="bg-transparent border-0 text-fg-primary outline-none placeholder-fg-placeholder text-xs flex-1"
         />
       </div>
 
@@ -276,7 +276,7 @@ export const SuperAdminUsersPage: React.FC = () => {
         >
           <table className="w-full text-left text-xs tabular-nums text-fg-secondary">
             <caption className="sr-only">Platform users with organization, role integrity status and administrative actions.</caption>
-            <thead className="bg-elevated/40 text-[10px] font-mono text-surface-500 uppercase tracking-wider border-b border-border-default">
+            <thead className="bg-elevated/40 text-[10px] font-mono text-fg-secondary uppercase tracking-wider border-b border-border-default">
               <tr>
                 <th scope="col" className="py-3 px-4">User Details</th>
                 <th scope="col" className="py-3 px-4">Organization / Tenant</th>
@@ -319,7 +319,7 @@ export const SuperAdminUsersPage: React.FC = () => {
                 ))
               ) : filteredUsers.length === 0 ? (
                 <tr>
-                  <td colSpan={4} className="py-8 text-center text-surface-400">
+                  <td colSpan={4} className="py-8 text-center text-fg-secondary">
                     No users match search filters
                   </td>
                 </tr>
@@ -374,7 +374,7 @@ export const SuperAdminUsersPage: React.FC = () => {
                                 </span>
                               )}
                             </span>
-                            <span className="text-[10px] text-surface-400 dark:text-surface-500 lowercase font-mono mt-0.5 truncate flex items-center gap-1">
+                            <span className="text-[10px] text-fg-secondary lowercase font-mono mt-0.5 truncate flex items-center gap-1">
                               <Mail className="w-3 h-3 shrink-0" />
                               {user.email}
                             </span>
@@ -383,7 +383,7 @@ export const SuperAdminUsersPage: React.FC = () => {
                       </td>
                       <td className="py-4 px-4 text-fg-secondary">
                         <div className="flex items-center gap-1.5">
-                          <Building className="w-3.5 h-3.5 text-surface-400 dark:text-surface-600 shrink-0" />
+                          <Building className="w-3.5 h-3.5 text-fg-secondary shrink-0" />
                           <span className="font-medium text-xs truncate max-w-[200px]" title={user.tenantName || user.tenantId}>
                             {user.tenantName || user.tenantId || 'Standalone Workspace'}
                           </span>
@@ -451,7 +451,7 @@ export const SuperAdminUsersPage: React.FC = () => {
 
                           {/* Impersonate Button */}
                           {isSelf ? (
-                            <span className="text-[10px] text-surface-400 dark:text-surface-600 font-mono">Self</span>
+                            <span className="text-[10px] text-fg-secondary font-mono">Self</span>
                           ) : isImpEligible ? (
                             <button
                               onClick={() => startImpersonating(user.id, user.email)}
@@ -464,7 +464,7 @@ export const SuperAdminUsersPage: React.FC = () => {
                               <span>{impingUid === user.id ? 'Loading...' : 'Impersonate'}</span>
                             </button>
                           ) : (
-                            <span className="text-[10px] text-surface-400 dark:text-surface-600" title="SuperAdmins can impersonate Tenant Admins cleanly">
+                            <span className="text-[10px] text-fg-secondary" title="SuperAdmins can impersonate Tenant Admins cleanly">
                               Restricted
                             </span>
                           )}

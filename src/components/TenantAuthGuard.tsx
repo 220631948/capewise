@@ -131,7 +131,7 @@ export const TenantAuthGuard: React.FC<TenantAuthGuardProps> = ({ children }) =>
     }
     return (
       <div
-        className="flex min-h-[60vh] flex-1 items-center justify-center bg-surface-50 p-6 text-surface-900"
+        className="flex min-h-[60vh] flex-1 items-center justify-center bg-canvas p-6 text-fg-primary"
         data-testid="tenant-onboarding-gate"
       >
         <React.Suspense
@@ -140,7 +140,7 @@ export const TenantAuthGuard: React.FC<TenantAuthGuardProps> = ({ children }) =>
               role="status"
               aria-live="polite"
               aria-busy="true"
-              className="flex flex-col items-center gap-3 text-surface-600"
+              className="flex flex-col items-center gap-3 text-fg-secondary"
             >
               <div
                 aria-hidden="true"

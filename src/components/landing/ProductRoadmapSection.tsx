@@ -199,7 +199,7 @@ export const ProductRoadmapSection: React.FC = () => {
     <section
       id="product-roadmap"
       aria-labelledby="roadmap-heading"
-      className="relative z-10 px-4 py-20 sm:px-6 lg:px-8 bg-surface-950 text-white"
+      className="relative z-10 px-4 py-20 sm:px-6 lg:px-8 bg-canvas text-white"
     >
       <div className="mx-auto max-w-7xl">
         <SpatialSectionHeader
@@ -216,7 +216,7 @@ export const ProductRoadmapSection: React.FC = () => {
             return (
               <div key={track.id} className="flex flex-col space-y-4">
                 {/* Track Column Header Card */}
-                <div className="rounded-2xl border border-surface-50/15 bg-surface-900/80 p-5 backdrop-blur-md">
+                <div className="rounded-2xl border border-border-default/15 bg-elevated/80 p-5 backdrop-blur-md">
                   <div className="flex items-center justify-between mb-3">
                     <div className="flex items-center gap-2">
                       <TrackIcon className={`h-4 w-4 text-accent-${track.accent}-400`} aria-hidden="true" />
@@ -226,7 +226,7 @@ export const ProductRoadmapSection: React.FC = () => {
                     </div>
                     <GeoBadge label={track.badge} variant={track.badgeVariant} />
                   </div>
-                  <p className="text-xs text-surface-300 font-light leading-relaxed">
+                  <p className="text-xs text-fg-secondary font-light leading-relaxed">
                     {track.description}
                   </p>
                 </div>
@@ -244,25 +244,25 @@ export const ProductRoadmapSection: React.FC = () => {
                       >
                         <div>
                           <div className="flex items-center justify-between mb-2">
-                            <span className="font-mono text-[10px] font-bold uppercase tracking-wider text-primary-300 bg-surface-950/70 px-2 py-0.5 rounded border border-surface-50/10">
+                            <span className="font-mono text-[10px] font-bold uppercase tracking-wider text-primary-300 bg-canvas/70 px-2 py-0.5 rounded border border-border-default/10">
                               {item.tag}
                             </span>
-                            <ItemIcon className="h-4 w-4 text-surface-400" aria-hidden="true" />
+                            <ItemIcon className="h-4 w-4 text-fg-secondary" aria-hidden="true" />
                           </div>
 
                           <h4 className="font-display text-sm font-bold text-white mb-2 tracking-tight">
                             {item.title}
                           </h4>
 
-                          <p className="text-xs text-surface-200 font-light leading-relaxed mb-4">
+                          <p className="text-xs text-fg-secondary font-light leading-relaxed mb-4">
                             {item.description}
                           </p>
                         </div>
 
                         {/* Deliverables */}
-                        <div className="border-t border-surface-50/10 pt-3 space-y-1">
+                        <div className="border-t border-border-default/10 pt-3 space-y-1">
                           {item.deliverables.map((del, dIdx) => (
-                            <div key={dIdx} className="flex items-center gap-2 text-[11px] text-surface-300">
+                            <div key={dIdx} className="flex items-center gap-2 text-[11px] text-fg-secondary">
                               <span className="h-1 w-1 rounded-full bg-primary-400 shrink-0" />
                               <span>{del}</span>
                             </div>
@@ -278,8 +278,8 @@ export const ProductRoadmapSection: React.FC = () => {
         </div>
 
         {/* CTA Footer Card */}
-        <div className="mt-12 text-center rounded-2xl border border-surface-50/10 bg-surface-900/40 p-6 backdrop-blur-sm">
-          <p className="text-xs sm:text-sm text-surface-300 mb-3">
+        <div className="mt-12 text-center rounded-2xl border border-border-default/10 bg-elevated/40 p-6 backdrop-blur-sm">
+          <p className="text-xs sm:text-sm text-fg-secondary mb-3">
             Want to explore data sources and layer specifications powering our roadmap?
           </p>
           <div className="flex flex-wrap justify-center items-center gap-3">
@@ -292,7 +292,7 @@ export const ProductRoadmapSection: React.FC = () => {
             </Link>
             <Link
               to="/app/map"
-              className="inline-flex min-h-[44px] items-center justify-center rounded-xl border border-surface-50/20 bg-surface-800/80 px-5 py-2.5 text-xs sm:text-sm font-semibold text-surface-200 transition-colors hover:bg-surface-700 hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+              className="inline-flex min-h-[44px] items-center justify-center rounded-xl border border-border-default/20 bg-muted/80 px-5 py-2.5 text-xs sm:text-sm font-semibold text-fg-secondary transition-colors hover:bg-muted hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
             >
               <span>Launch Live Map</span>
             </Link>

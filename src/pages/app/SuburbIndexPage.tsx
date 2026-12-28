@@ -127,17 +127,17 @@ export const SuburbIndexPage: React.FC = () => {
   };
 
   return (
-    <div className="flex flex-col h-full w-full max-w-full overflow-x-hidden bg-surface-50">
-      <header className="bg-surface-50 border-b border-surface-200 shrink-0">
+    <div className="flex flex-col h-full w-full max-w-full overflow-x-hidden bg-canvas">
+      <header className="bg-canvas border-b border-border-default shrink-0">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4">
           <div className="flex flex-wrap items-center justify-between gap-4">
             <div>
-              <div className="flex items-center text-sm text-surface-500 mb-1">
+              <div className="flex items-center text-sm text-fg-secondary mb-1">
                 <span>App</span>
                 <span className="w-4 h-4 mx-1">/</span>
                 <span>Suburb Valuation Table</span>
               </div>
-              <h1 className="text-2xl font-bold text-surface-900 tracking-tight flex items-center gap-2">
+              <h1 className="text-2xl font-bold text-fg-primary tracking-tight flex items-center gap-2">
                 Suburb Valuation Comparison
               </h1>
             </div>
@@ -174,7 +174,7 @@ export const SuburbIndexPage: React.FC = () => {
               without these controls only the first 20 suburbs were reachable. */}
           {!isLoading && !error && (
             <nav aria-label="Suburb pagination" className="flex flex-wrap items-center justify-between gap-3">
-              <span className="text-xs text-surface-500">
+              <span className="text-xs text-fg-secondary">
                 Page {currentPage} of {totalPages}
                 {total != null ? ` · ${total.toLocaleString()} suburbs on record` : ''}
               </span>
@@ -204,7 +204,7 @@ export const SuburbIndexPage: React.FC = () => {
           )}
           <footer
             aria-label="Data provenance attribution"
-            className="border-t border-surface-200 dark:border-surface-800 pt-3 text-xs text-surface-600 dark:text-surface-400 flex flex-wrap items-center justify-between gap-2"
+            className="border-t border-border-default pt-3 text-xs text-fg-secondary flex flex-wrap items-center justify-between gap-2"
           >
             <span>
               Source: City of Cape Town Open Data Portal (GV2025 roll), provided &ldquo;as-is&rdquo;.

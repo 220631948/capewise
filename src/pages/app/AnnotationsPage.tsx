@@ -128,13 +128,13 @@ export const AnnotationsPage = () => {
     <div className="p-6 md:p-8 max-w-7xl mx-auto w-full flex flex-col min-h-full relative">
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-8">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight text-surface-900 mb-1 flex items-center gap-2">
-            <MessageSquare className="h-6 w-6 text-surface-400" />
+          <h1 className="text-2xl font-bold tracking-tight text-fg-primary mb-1 flex items-center gap-2">
+            <MessageSquare className="h-6 w-6 text-fg-secondary" />
             My Annotations
           </h1>
-          <p className="text-surface-500">Private planning notes and observations linked to your workspace.</p>
+          <p className="text-fg-secondary">Private planning notes and observations linked to your workspace.</p>
         </div>
-        <Button onClick={() => navigate('/app/map')} className="bg-surface-900 border-surface-900 text-white hover:bg-surface-800 h-10 px-6 font-semibold">
+        <Button onClick={() => navigate('/app/map')} className="bg-primary-fill text-fg-on-primary hover:bg-primary-fill-hover h-10 px-6 font-semibold">
            <MapIcon className="h-4 w-4 mr-2" /> Open Map Workspace
         </Button>
       </div>
@@ -142,7 +142,7 @@ export const AnnotationsPage = () => {
       <div className="flex flex-col sm:flex-row items-center gap-4 mb-8">
         <div className="relative flex-1 w-full">
           <label htmlFor="annotations-search-input" className="sr-only">Search notes by subject, content, or project</label>
-          <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-surface-400" />
+          <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-fg-secondary" />
           <input 
              id="annotations-search-input"
              name="annotationsSearch"
@@ -151,10 +151,10 @@ export const AnnotationsPage = () => {
              onChange={(e) => setSearchQuery(e.target.value)}
              placeholder="Search notes by subject, content, or project..."
              aria-label="Search notes by subject, content, or project"
-             className="w-full pl-10 pr-4 py-3 bg-surface-50 border border-border-control rounded-xl text-sm focus:outline-none focus:ring-1 focus:ring-surface-400 shadow-sm transition-all"
+             className="w-full pl-10 pr-4 py-3 bg-elevated border border-border-control rounded-xl text-sm focus:outline-none focus:ring-1 focus:ring-border-default shadow-sm transition-all"
           />
         </div>
-        <div className="flex items-center gap-1.5 p-1 bg-surface-100 rounded-xl border border-surface-200 overflow-x-auto max-w-full scrollbar-none">
+        <div className="flex items-center gap-1.5 p-1 bg-muted rounded-xl border border-border-default overflow-x-auto max-w-full scrollbar-none">
           {['all', 'drawing', 'map', 'saved-map'].map((type) => (
             <button
               key={type}
@@ -162,8 +162,8 @@ export const AnnotationsPage = () => {
               className={cn(
                 "px-3 py-1.5 rounded-lg text-xs font-bold uppercase tracking-widest transition-all whitespace-nowrap",
                 filterType === type 
-                  ? "bg-surface-50 text-surface-900 shadow-sm ring-1 ring-surface-200" 
-                  : "text-surface-500 hover:text-surface-700"
+                  ? "bg-elevated text-fg-primary shadow-sm ring-1 ring-border-default" 
+                  : "text-fg-secondary hover:text-fg-primary"
               )}
             >
               {type.replace('-', ' ')}
@@ -193,12 +193,12 @@ export const AnnotationsPage = () => {
       >
         {filteredAnnotations.length === 0 ? (
           <div className="flex flex-col items-center justify-center py-20 text-center">
-             <div className="h-16 w-16 bg-surface-50 rounded-full flex items-center justify-center mb-4 border border-surface-100">
-                <Search className="h-8 w-8 text-surface-300" />
+             <div className="h-16 w-16 bg-canvas rounded-full flex items-center justify-center mb-4 border border-border-default">
+                <Search className="h-8 w-8 text-fg-secondary" />
              </div>
-             <h2 className="text-lg font-semibold text-surface-900">No matching notes</h2>
-             <p className="text-surface-500 max-w-xs mt-1">Try refining your search terms or clearing filters.</p>
-             <Button variant="link" onClick={() => { setSearchQuery(''); setFilterType('all'); }} className="mt-2 text-surface-900 font-bold uppercase tracking-widest text-[10px]">
+             <h2 className="text-lg font-semibold text-fg-primary">No matching notes</h2>
+             <p className="text-fg-secondary max-w-xs mt-1">Try refining your search terms or clearing filters.</p>
+             <Button variant="link" onClick={() => { setSearchQuery(''); setFilterType('all'); }} className="mt-2 text-fg-primary font-bold uppercase tracking-widest text-[10px]">
                 Clear all filters
              </Button>
           </div>

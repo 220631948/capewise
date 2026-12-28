@@ -112,9 +112,9 @@ export const AmenityCategoryCard: React.FC<AmenityCategoryCardProps> = ({
             {summary.count}
           </span>
           {isExpanded ? (
-            <ChevronUp className="w-4 h-4 text-surface-400" />
+            <ChevronUp className="w-4 h-4 text-fg-secondary" />
           ) : (
-            <ChevronDown className="w-4 h-4 text-surface-400" />
+            <ChevronDown className="w-4 h-4 text-fg-secondary" />
           )}
         </div>
       </button>
@@ -168,7 +168,7 @@ export const AmenityCategoryCard: React.FC<AmenityCategoryCardProps> = ({
                     <span>Official Website</span>
                     <ExternalLink className="w-2.5 h-2.5" aria-hidden="true" />
                   </a>
-                  <span className="text-surface-400 capitalize">{place.source}</span>
+                  <span className="text-fg-secondary capitalize">{place.source}</span>
                 </div>
               )}
             </div>

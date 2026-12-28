@@ -284,11 +284,11 @@ export const AppLayout = () => {
   if (!isAuthReady) {
     return (
       /* eslint-disable-next-line custom-rules/no-raw-fixed-overlay -- Full-viewport auth boot splash screen, not a modal dialog */
-      <div className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-surface-50 text-surface-900 font-sans">
+      <div className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-canvas text-fg-primary font-sans">
         <div className="flex flex-col items-center gap-4 max-w-sm text-center px-6">
           <div className="h-10 w-10 animate-spin rounded-full border-3 border-primary-500 border-t-transparent" />
           <h2 className="font-display font-semibold text-sm tracking-widest text-primary-600 dark:text-primary-500 uppercase">CAPEWISE</h2>
-          <p className="text-xs text-surface-500 font-mono tracking-wide leading-relaxed">
+          <p className="text-xs text-fg-secondary font-mono tracking-wide leading-relaxed">
             Synchronizing secure tenant credentials & spatial gates...
           </p>
         </div>
@@ -308,7 +308,7 @@ export const AppLayout = () => {
   return (
     <AppTitleContext.Provider value={titleContextValue}>
     <AppScrollContainerContext.Provider value={mainScrollContainerRef}>
-    <div className="flex h-screen w-screen overflow-hidden bg-surface-50 text-surface-900 font-sans selection:bg-primary-500/20 selection:text-primary-700 dark:selection:text-primary-300 transition-colors duration-200">
+    <div className="flex h-screen w-screen overflow-hidden bg-canvas text-fg-primary font-sans selection:bg-primary-500/20 selection:text-primary-700 dark:selection:text-primary-300 transition-colors duration-200">
 
       {/* Route-change polite live region (WCAG 2.2 SC 2.4.2 / SPA announcement) */}
       <div
@@ -349,7 +349,7 @@ export const AppLayout = () => {
               exit={{ opacity: 0 }}
               onClick={() => setMobileMenuOpen(false)}
               className={cn(
-                "inset-0 bg-surface-900/70 z-40 backdrop-blur-sm",
+                "inset-0 bg-elevated/70 z-40 backdrop-blur-sm",
                 !isMapRoute && "md:hidden"
               )}
             />
@@ -363,16 +363,16 @@ export const AppLayout = () => {
               role="dialog"
               aria-label="Workspace Navigation Drawer"
               className={cn(
-                "fixed inset-y-0 left-0 w-72 max-w-[85vw] z-50 bg-surface-50 dark:bg-surface-100 flex flex-col h-full border-r border-surface-200 dark:border-surface-300 shadow-2xl",
+                "fixed inset-y-0 left-0 w-72 max-w-[85vw] z-50 bg-elevated flex flex-col h-full border-r border-border-default shadow-2xl",
                 !isMapRoute && "md:hidden"
               )}
             >
-              <div className="flex items-center justify-between h-16 px-4 border-b border-surface-200 dark:border-surface-300 shrink-0">
+              <div className="flex items-center justify-between h-16 px-4 border-b border-border-default shrink-0">
                 <span className="font-display font-black text-xs tracking-widest text-primary-600 dark:text-primary-500">CAPEWISE PORTAL</span>
                 <button 
                   type="button"
                   onClick={() => setMobileMenuOpen(false)}
-                  className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center p-2 text-surface-600 hover:text-surface-900 rounded-lg border border-surface-200 dark:border-surface-300 bg-surface-100 dark:bg-surface-200 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                  className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center p-2 text-fg-secondary hover:text-fg-primary rounded-lg border border-border-default bg-muted cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                   aria-label="Close workspace navigation"
                 >
                   <X className="w-4 h-4" />
@@ -435,7 +435,7 @@ export const AppLayout = () => {
 
         {/* Top Global Command Navigation Header (Jakob's Law) */}
         <header className={cn(
-          "shrink-0 border-b border-surface-200 bg-surface-50/90 backdrop-blur-md text-surface-900 items-center justify-between gap-1.5 sm:gap-2 px-2 sm:px-6 z-20 transition-all flex-nowrap overflow-hidden",
+          "shrink-0 border-b border-border-default bg-canvas/90 backdrop-blur-md text-fg-primary items-center justify-between gap-1.5 sm:gap-2 px-2 sm:px-6 z-20 transition-all flex-nowrap overflow-hidden",
           showFullscreenElements
             ? "hidden"
             : "flex h-14 sm:h-16"
@@ -453,7 +453,7 @@ export const AppLayout = () => {
               <div className="w-8 h-8 bg-primary-600 rounded-lg flex items-center justify-center text-white shrink-0 shadow-sm">
                 <MapPin className="h-4.5 w-4.5" aria-hidden="true" />
               </div>
-              <span className="hidden sm:inline font-display font-bold text-surface-900 tracking-tight text-sm shrink-0">CapeWise GIS</span>
+              <span className="hidden sm:inline font-display font-bold text-fg-primary tracking-tight text-sm shrink-0">CapeWise GIS</span>
             </Link>
           )}
 
@@ -463,7 +463,7 @@ export const AppLayout = () => {
               type="button"
               onClick={() => setMobileMenuOpen(true)}
               className={cn(
-                "inline-flex min-h-[44px] min-w-[44px] items-center justify-center p-2 text-surface-700 hover:text-surface-900 hover:bg-surface-100 rounded-lg border border-surface-200 outline-none transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring shrink-0",
+                "inline-flex min-h-[44px] min-w-[44px] items-center justify-center p-2 text-fg-primary hover:text-fg-primary hover:bg-muted rounded-lg border border-border-default outline-none transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring shrink-0",
                 !isMapRoute && "md:hidden"
               )}
               aria-label="Open workspace navigation"
@@ -549,7 +549,7 @@ export const AppLayout = () => {
                 <Link
                   to="/sign-in"
                   state={{ from: location }}
-                  className="inline-flex min-h-[44px] items-center justify-center rounded-lg border border-surface-200 bg-surface-50 hover:bg-surface-100 px-3 text-xs sm:text-sm font-semibold text-surface-700 hover:text-surface-900 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring whitespace-nowrap"
+                  className="inline-flex min-h-[44px] items-center justify-center rounded-lg border border-border-default bg-elevated hover:bg-muted px-3 text-xs sm:text-sm font-semibold text-fg-primary hover:text-fg-primary transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring whitespace-nowrap"
                 >
                   Sign in
                 </Link>
@@ -573,10 +573,10 @@ export const AppLayout = () => {
                       <img
                         src={user.photoURL}
                         alt={user.displayName || 'User profile'}
-                        className="h-8 w-8 rounded-full border border-surface-200 dark:border-surface-300 object-cover shadow-sm hover:border-surface-300 transition-colors"
+                        className="h-8 w-8 rounded-full border border-border-default object-cover shadow-sm hover:border-border-control transition-colors"
                       />
                     ) : (
-                      <span className="h-8 w-8 rounded-full bg-surface-100 dark:bg-surface-200 border border-surface-200 dark:border-surface-300 text-primary-700 dark:text-primary-300 font-mono flex items-center justify-center text-xs font-bold shadow-sm hover:border-surface-300 transition-colors uppercase">
+                      <span className="h-8 w-8 rounded-full bg-muted border border-border-default text-primary-700 dark:text-primary-300 font-mono flex items-center justify-center text-xs font-bold shadow-sm hover:border-border-control transition-colors uppercase">
                         {user?.displayName?.charAt(0) || user?.email?.charAt(0) || 'U'}
                       </span>
                     )}
@@ -596,7 +596,7 @@ export const AppLayout = () => {
                   </div>
                   <DropdownMenuSeparator />
                   <DropdownMenuItem onClick={() => navigate('/app/profile')} className="cursor-pointer gap-2 min-h-[44px] px-3 py-2 text-fg-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring">
-                    <span className="h-4 w-4 shrink-0 text-surface-400">👤</span>
+                    <span className="h-4 w-4 shrink-0 text-fg-secondary">👤</span>
                     <span>Profile &amp; Settings</span>
                   </DropdownMenuItem>
                   <DropdownMenuItem onClick={() => navigate('/support')} className="cursor-pointer gap-2 min-h-[44px] px-3 py-2 text-fg-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring">
@@ -615,7 +615,7 @@ export const AppLayout = () => {
         </header>
 
         {/* Dynamic Outlet Route Layout rendering */}
-        <main id="main-content" role="main" tabIndex={-1} className="flex-1 relative overflow-hidden flex bg-surface-100 text-surface-900 transition-colors duration-200">
+        <main id="main-content" role="main" tabIndex={-1} className="flex-1 relative overflow-hidden flex bg-muted text-fg-primary transition-colors duration-200">
           <div
             ref={mainScrollContainerRef}
             data-scroll-padding-container="true"
@@ -627,10 +627,10 @@ export const AppLayout = () => {
               fallbackRouteLabel="Return to Map"
             >
               <Suspense fallback={
-                <div className="absolute inset-0 flex items-center justify-center bg-surface-50">
+                <div className="absolute inset-0 flex items-center justify-center bg-canvas">
                   <div className="flex flex-col items-center gap-3">
                     <div className="h-8 w-8 animate-spin rounded-full border-2 border-primary-500 border-t-transparent" />
-                    <span className="text-xs font-mono text-surface-500">Retrieving spatial workspace...</span>
+                    <span className="text-xs font-mono text-fg-secondary">Retrieving spatial workspace...</span>
                   </div>
                 </div>
               }>

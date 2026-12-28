@@ -77,10 +77,10 @@ export const ProvenanceCard: React.FC<ProvenanceCardProps> = ({ source, classNam
   };
 
   return (
-    <Card className={`relative overflow-hidden border border-surface-800/80 bg-surface-900/40 hover:bg-surface-900/75 hover:border-primary-400/40 transition-all duration-300 backdrop-blur-md shadow-elevation-3 focus-within:ring-2 focus-within:ring-focus-ring ${className}`}>
-      <div className="p-5 bg-surface-900/80 border-b border-surface-800/60 flex items-start justify-between">
+    <Card className={`relative overflow-hidden border border-border-default/80 bg-elevated/40 hover:bg-muted/75 hover:border-primary-400/40 transition-all duration-300 backdrop-blur-md shadow-elevation-3 focus-within:ring-2 focus-within:ring-focus-ring ${className}`}>
+      <div className="p-5 bg-elevated/80 border-b border-border-default/60 flex items-start justify-between">
         <div className="min-w-0 flex-1">
-          <h3 className="font-semibold text-surface-50 text-base flex flex-wrap items-center gap-2">
+          <h3 className="font-semibold text-fg-primary text-base flex flex-wrap items-center gap-2">
              {detailTo ? (
                <Link
                  to={detailTo}
@@ -112,30 +112,30 @@ export const ProvenanceCard: React.FC<ProvenanceCardProps> = ({ source, classNam
           <div className="flex items-start gap-3">
              <ShieldCheck className="h-4 w-4 text-state-success mt-0.5 shrink-0" />
              <div className="min-w-0 flex-1">
-                 <p className="text-[10px] font-bold text-surface-300 uppercase tracking-wider mb-0.5 font-mono">Quality / License</p>
-                 <p className="text-sm text-surface-100 font-light break-words">{source.qualityBadge} &middot; {source.licenseNote}</p>
+                 <p className="text-[10px] font-bold text-fg-secondary uppercase tracking-wider mb-0.5 font-mono">Quality / License</p>
+                 <p className="text-sm text-fg-primary font-light break-words">{source.qualityBadge} &middot; {source.licenseNote}</p>
              </div>
           </div>
           
           <div className="flex items-start gap-3">
              <Database className="h-4 w-4 text-state-info mt-0.5 shrink-0" />
              <div className="min-w-0 flex-1">
-                 <p className="text-[10px] font-bold text-surface-300 uppercase tracking-wider mb-0.5 font-mono">Coverage / Category</p>
-                 <p className="text-sm text-surface-100 font-light break-words">{source.coverage} &middot; {source.category}</p>
+                 <p className="text-[10px] font-bold text-fg-secondary uppercase tracking-wider mb-0.5 font-mono">Coverage / Category</p>
+                 <p className="text-sm text-fg-primary font-light break-words">{source.coverage} &middot; {source.category}</p>
              </div>
           </div>
           
           <div className="flex items-start gap-3">
              <Calendar className="h-4 w-4 text-state-info mt-0.5 shrink-0" />
              <div className="min-w-0 flex-1">
-                 <p className="text-[10px] font-bold text-surface-300 uppercase tracking-wider mb-0.5 font-mono">Verification Status</p>
-                 <p className="text-sm text-surface-100 font-light break-words">{getIntegrationLabel()}</p>
+                 <p className="text-[10px] font-bold text-fg-secondary uppercase tracking-wider mb-0.5 font-mono">Verification Status</p>
+                 <p className="text-sm text-fg-primary font-light break-words">{getIntegrationLabel()}</p>
              </div>
           </div>
         </div>
         
-        <div className="pt-4 border-t border-surface-800/80">
-            <p className="text-xs text-surface-200 leading-relaxed italic font-light">{source.purposeDesc}</p>
+        <div className="pt-4 border-t border-border-default/80">
+            <p className="text-xs text-fg-primary leading-relaxed italic font-light">{source.purposeDesc}</p>
         </div>
       </div>
     </Card>

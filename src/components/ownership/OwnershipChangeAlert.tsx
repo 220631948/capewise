@@ -58,22 +58,22 @@ export const OwnershipChangeAlert: React.FC<Props> = ({ event, className }) => {
             Ownership changes are detected using title deed transfer records.
           </p>
           
-          <div className="bg-surface-50 rounded p-2 border border-primary-100 text-xs text-surface-700 space-y-1">
+          <div className="bg-canvas rounded p-2 border border-primary-100 text-xs text-fg-primary space-y-1">
              {event.transferDate && (
                 <div className="flex justify-between">
-                   <span className="text-surface-500">Transfer date:</span>
+                   <span className="text-fg-secondary">Transfer date:</span>
                    <span className="font-medium">{new Date(event.transferDate).toLocaleDateString()}</span>
                 </div>
              )}
              {event.eventType && (
                 <div className="flex justify-between">
-                   <span className="text-surface-500">Event type:</span>
+                   <span className="text-fg-secondary">Event type:</span>
                    <span className="font-medium">{event.eventType}</span>
                 </div>
              )}
              {event.previousOwnerType && (
-                <div className="flex justify-between border-t border-surface-100 pt-1 mt-1">
-                   <span className="text-surface-500">Previous owner:</span>
+                <div className="flex justify-between border-t border-border-default pt-1 mt-1">
+                   <span className="text-fg-secondary">Previous owner:</span>
                    <span className="font-medium truncate max-w-[150px]" title={event.previousOwnerType}>
                       {event.previousOwnerType} {event.previousOwnerCategory ? `(${event.previousOwnerCategory})` : ''}
                    </span>
@@ -81,7 +81,7 @@ export const OwnershipChangeAlert: React.FC<Props> = ({ event, className }) => {
              )}
              {event.newOwnerType && (
                 <div className="flex justify-between">
-                   <span className="text-surface-500">New owner:</span>
+                   <span className="text-fg-secondary">New owner:</span>
                    <span className="font-medium truncate max-w-[150px]" title={event.newOwnerType}>
                       {event.newOwnerType} {event.newOwnerCategory ? `(${event.newOwnerCategory})` : ''}
                    </span>

@@ -120,12 +120,12 @@ export const CreateUserModal: React.FC<CreateUserModalProps> = ({ onClose, onSuc
       <DialogContent
         size="md"
         hideCloseButton
-        className="bg-surface-50 rounded-2xl shadow-xl border-surface-200 overflow-hidden font-sans p-0 gap-0"
+        className="bg-elevated rounded-2xl shadow-xl border-border-default overflow-hidden font-sans p-0 gap-0"
       >
-        <div className="flex justify-between items-center px-5 py-4 border-b border-surface-200">
+        <div className="flex justify-between items-center px-5 py-4 border-b border-border-default">
           <div className="flex items-center gap-2">
             <UserPlus className="w-5 h-5 text-state-success" />
-            <DialogTitle className="text-lg font-bold text-surface-900">Create New Workspace User</DialogTitle>
+            <DialogTitle className="text-lg font-bold text-fg-primary">Create New Workspace User</DialogTitle>
             <DialogDescription className="sr-only">
               Create a new user account and assign a workspace role.
             </DialogDescription>
@@ -137,7 +137,7 @@ export const CreateUserModal: React.FC<CreateUserModalProps> = ({ onClose, onSuc
             label="Close dialog"
             onClick={onClose}
             iconClassName="w-5 h-5"
-            className="text-surface-400 hover:text-surface-600"
+            className="text-fg-secondary hover:text-fg-secondary"
           />
         </div>
 
@@ -149,7 +149,7 @@ export const CreateUserModal: React.FC<CreateUserModalProps> = ({ onClose, onSuc
           )}
 
           <div>
-            <label htmlFor="create-user-display-name" className="block text-xs font-semibold text-surface-700 mb-1">Full Name</label>
+            <label htmlFor="create-user-display-name" className="block text-xs font-semibold text-fg-primary mb-1">Full Name</label>
             <input 
               id="create-user-display-name"
               name="createUserDisplayName"
@@ -158,12 +158,12 @@ export const CreateUserModal: React.FC<CreateUserModalProps> = ({ onClose, onSuc
               onChange={e => setDisplayName(e.target.value)}
               placeholder="e.g. Jane Doe"
               aria-label="Full Name"
-              className="w-full px-3 py-2 bg-surface-100 border border-border-control rounded-lg text-sm text-surface-900 outline-none focus:border-state-success"
+              className="w-full px-3 py-2 bg-muted border border-border-control rounded-lg text-sm text-fg-primary outline-none focus:border-state-success"
             />
           </div>
 
           <div>
-            <label htmlFor="create-user-email" className="block text-xs font-semibold text-surface-700 mb-1">Email Address</label>
+            <label htmlFor="create-user-email" className="block text-xs font-semibold text-fg-primary mb-1">Email Address</label>
             <input 
               id="create-user-email"
               name="createUserEmail"
@@ -172,12 +172,12 @@ export const CreateUserModal: React.FC<CreateUserModalProps> = ({ onClose, onSuc
               onChange={e => setEmail(e.target.value)}
               placeholder="e.g. user@domain.gov.za"
               aria-label="Email Address"
-              className="w-full px-3 py-2 bg-surface-100 border border-border-control rounded-lg text-sm text-surface-900 outline-none focus:border-state-success"
+              className="w-full px-3 py-2 bg-muted border border-border-control rounded-lg text-sm text-fg-primary outline-none focus:border-state-success"
             />
           </div>
 
           <div>
-            <label htmlFor="create-user-password" className="block text-xs font-semibold text-surface-700 mb-1">Temporary Password</label>
+            <label htmlFor="create-user-password" className="block text-xs font-semibold text-fg-primary mb-1">Temporary Password</label>
             <div className="relative">
               <input 
                 id="create-user-password"
@@ -187,15 +187,15 @@ export const CreateUserModal: React.FC<CreateUserModalProps> = ({ onClose, onSuc
                 onChange={e => setPassword(e.target.value)}
                 placeholder="Required for local login"
                 aria-label="Temporary Password"
-                className="w-full px-3 py-2 pl-9 bg-surface-100 border border-border-control rounded-lg text-sm text-surface-900 outline-none focus:border-state-success"
+                className="w-full px-3 py-2 pl-9 bg-muted border border-border-control rounded-lg text-sm text-fg-primary outline-none focus:border-state-success"
               />
-              <Key className="w-4 h-4 text-surface-400 absolute left-3 top-2.5" />
+              <Key className="w-4 h-4 text-fg-secondary absolute left-3 top-2.5" />
             </div>
           </div>
 
           {isSuperAdmin && !fixedTenantId && (
             <div>
-              <label htmlFor="create-user-tenant-id" className="block text-xs font-semibold text-surface-700 mb-1">Assign to Tenant (ID)</label>
+              <label htmlFor="create-user-tenant-id" className="block text-xs font-semibold text-fg-primary mb-1">Assign to Tenant (ID)</label>
               <input 
                 id="create-user-tenant-id"
                 name="createUserTenantId"
@@ -204,20 +204,20 @@ export const CreateUserModal: React.FC<CreateUserModalProps> = ({ onClose, onSuc
                 onChange={e => setTenantId(e.target.value)}
                 placeholder="tenant_coct_statutory"
                 aria-label="Assign to Tenant (ID)"
-                className="w-full px-3 py-2 bg-surface-100 border border-border-control rounded-lg text-sm text-surface-900 outline-none focus:border-state-success font-mono text-xs"
+                className="w-full px-3 py-2 bg-muted border border-border-control rounded-lg text-sm text-fg-primary outline-none focus:border-state-success font-mono text-xs"
               />
             </div>
           )}
 
           <div>
-            <label htmlFor="create-user-role" className="block text-xs font-semibold text-surface-700 mb-1">Role</label>
+            <label htmlFor="create-user-role" className="block text-xs font-semibold text-fg-primary mb-1">Role</label>
             <select 
               id="create-user-role"
               name="createUserRole"
               value={role}
               onChange={e => setRole(e.target.value)}
               aria-label="Role"
-              className="w-full px-3 py-2 bg-surface-100 border border-border-control rounded-lg text-sm text-surface-900 outline-none focus:border-state-success"
+              className="w-full px-3 py-2 bg-muted border border-border-control rounded-lg text-sm text-fg-primary outline-none focus:border-state-success"
             >
               <option value="standard_user">Standard User (Analyst)</option>
               <option value="tenant_admin">Tenant Admin (Lead)</option>
@@ -225,7 +225,7 @@ export const CreateUserModal: React.FC<CreateUserModalProps> = ({ onClose, onSuc
             </select>
           </div>
 
-          <div className="flex justify-end gap-2 pt-4 border-t border-surface-200 mt-2">
+          <div className="flex justify-end gap-2 pt-4 border-t border-border-default mt-2">
             <Button type="button" variant="outline" onClick={onClose}>Cancel</Button>
             <Button type="submit" disabled={loading} className="gap-2">
               {loading && <Loader2 className="w-3.5 h-3.5 animate-spin" />}

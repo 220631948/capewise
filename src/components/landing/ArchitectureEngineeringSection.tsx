@@ -151,7 +151,7 @@ export const ArchitectureEngineeringSection: React.FC = () => {
     <section
       id="architecture-engineering"
       aria-labelledby="architecture-heading"
-      className="relative z-10 px-4 py-20 sm:px-6 lg:px-8 bg-surface-950 text-white"
+      className="relative z-10 px-4 py-20 sm:px-6 lg:px-8 bg-canvas text-white"
     >
       <div className="mx-auto max-w-7xl">
         <SpatialSectionHeader
@@ -176,11 +176,11 @@ export const ArchitectureEngineeringSection: React.FC = () => {
                   {/* Top Bar */}
                   <div className="mb-4 flex items-center justify-between">
                     <div className="flex items-center gap-3">
-                      <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-surface-950/80 border border-surface-50/15 shadow-inner">
+                      <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-canvas/80 border border-border-default/15 shadow-inner">
                         <Icon className="h-5 w-5 text-primary-400" aria-hidden="true" />
                       </div>
                       <div>
-                        <span className="text-[10px] font-bold uppercase tracking-widest text-surface-400">
+                        <span className="text-[10px] font-bold uppercase tracking-widest text-fg-secondary">
                           Architecture Pillar 0{idx + 1}
                         </span>
                         <h3 className="font-display text-lg font-bold text-white tracking-tight">
@@ -188,7 +188,7 @@ export const ArchitectureEngineeringSection: React.FC = () => {
                         </h3>
                       </div>
                     </div>
-                    <span className="font-mono text-[10px] font-bold uppercase tracking-wider rounded-full px-2.5 py-1 border border-surface-50/15 bg-surface-950 text-surface-300">
+                    <span className="font-mono text-[10px] font-bold uppercase tracking-wider rounded-full px-2.5 py-1 border border-border-default/15 bg-canvas text-fg-secondary">
                       {pillar.badge}
                     </span>
                   </div>
@@ -200,18 +200,18 @@ export const ArchitectureEngineeringSection: React.FC = () => {
                   </div>
 
                   {/* Description */}
-                  <p className="mb-6 text-xs sm:text-sm leading-relaxed text-surface-200 font-light">
+                  <p className="mb-6 text-xs sm:text-sm leading-relaxed text-fg-secondary font-light">
                     {pillar.description}
                   </p>
 
                   {/* Architectural Invariants */}
                   <div className="mb-6 space-y-2.5">
-                    <h4 className="text-[11px] font-bold uppercase tracking-wider text-surface-400">
+                    <h4 className="text-[11px] font-bold uppercase tracking-wider text-fg-secondary">
                       System Invariants & Enforcement
                     </h4>
                     <ul className="space-y-2">
                       {pillar.invariants.map((inv, i) => (
-                        <li key={i} className="flex items-start gap-2 text-xs text-surface-200">
+                        <li key={i} className="flex items-start gap-2 text-xs text-fg-secondary">
                           <CheckCircle2
                             className="h-3.5 w-3.5 shrink-0 text-accent-emerald-400 mt-0.5"
                             aria-hidden="true"
@@ -224,11 +224,11 @@ export const ArchitectureEngineeringSection: React.FC = () => {
                 </div>
 
                 {/* Tech Stack Chips */}
-                <div className="border-t border-surface-50/10 pt-4 flex flex-wrap gap-1.5">
+                <div className="border-t border-border-default/10 pt-4 flex flex-wrap gap-1.5">
                   {pillar.techStack.map((tech, i) => (
                     <span
                       key={i}
-                      className="inline-flex items-center rounded-md border border-surface-50/10 bg-surface-950/70 px-2 py-0.5 text-[10px] font-mono text-surface-300"
+                      className="inline-flex items-center rounded-md border border-border-default/10 bg-canvas/70 px-2 py-0.5 text-[10px] font-mono text-fg-secondary"
                     >
                       {tech}
                     </span>
@@ -240,17 +240,17 @@ export const ArchitectureEngineeringSection: React.FC = () => {
         </div>
 
         {/* Data Pipeline & Ingestion Banner */}
-        <div className="rounded-2xl border border-surface-50/15 bg-surface-900/60 p-6 sm:p-8 backdrop-blur-md">
+        <div className="rounded-2xl border border-border-default/15 bg-elevated/60 p-6 sm:p-8 backdrop-blur-md">
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
             <div className="lg:col-span-7">
               <div className="mb-3 flex items-center gap-2">
                 <GeoBadge label="Open Spatial Pipeline" variant="authority" />
-                <span className="text-[11px] font-mono text-surface-400">Real-Time Synchronization</span>
+                <span className="text-[11px] font-mono text-fg-secondary">Real-Time Synchronization</span>
               </div>
               <h3 className="mb-3 font-display text-2xl font-bold text-white tracking-tight">
                 Authentic City of Cape Town & Provincial Open Data
               </h3>
-              <p className="text-sm leading-relaxed text-surface-200 font-light mb-6">
+              <p className="text-sm leading-relaxed text-fg-secondary font-light mb-6">
                 CapeWise ingests and indexes spatial layers directly from official public sources — including the City of Cape Town Open Data Portal, Western Cape Department of Agriculture spatial services, and OpenStreetMap. Every parcel lookup, zoning inquiry, and floodline buffer is bound to authoritative spatial records with complete provenance records.
               </p>
               <div className="flex flex-wrap items-center gap-3">
@@ -263,7 +263,7 @@ export const ArchitectureEngineeringSection: React.FC = () => {
                 </Link>
                 <Link
                   to="/app/map"
-                  className="inline-flex min-h-[44px] items-center justify-center rounded-xl border border-surface-50/20 bg-surface-800/60 px-4 py-2.5 text-xs sm:text-sm font-semibold text-surface-200 transition-colors hover:border-surface-50/40 hover:bg-surface-800 hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                  className="inline-flex min-h-[44px] items-center justify-center rounded-xl border border-border-default/20 bg-muted/60 px-4 py-2.5 text-xs sm:text-sm font-semibold text-fg-secondary transition-colors hover:border-border-control/40 hover:bg-muted hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
                 >
                   <span>Launch Live Map</span>
                 </Link>
@@ -271,47 +271,47 @@ export const ArchitectureEngineeringSection: React.FC = () => {
             </div>
 
             <div className="lg:col-span-5 grid grid-cols-2 gap-3">
-              <div className="rounded-xl border border-surface-50/10 bg-surface-950/80 p-4">
+              <div className="rounded-xl border border-border-default/10 bg-canvas/80 p-4">
                 <div className="text-[10px] font-bold uppercase tracking-wider text-primary-400">
                   Cadastral Footprint
                 </div>
                 <div className="font-display text-2xl font-extrabold text-white mt-1">
                   850,000+
                 </div>
-                <div className="text-[11px] text-surface-400 mt-1 font-light">
+                <div className="text-[11px] text-fg-secondary mt-1 font-light">
                   Erf parcels across CoCT metro
                 </div>
               </div>
-              <div className="rounded-xl border border-surface-50/10 bg-surface-950/80 p-4">
+              <div className="rounded-xl border border-border-default/10 bg-canvas/80 p-4">
                 <div className="text-[10px] font-bold uppercase tracking-wider text-accent-cyan-400">
                   Statutory Zones
                 </div>
                 <div className="font-display text-2xl font-extrabold text-white mt-1">
                   23 Base Zones
                 </div>
-                <div className="text-[11px] text-surface-400 mt-1 font-light">
+                <div className="text-[11px] text-fg-secondary mt-1 font-light">
                   DMS 2015 Scheme rules modeled
                 </div>
               </div>
-              <div className="rounded-xl border border-surface-50/10 bg-surface-950/80 p-4">
+              <div className="rounded-xl border border-border-default/10 bg-canvas/80 p-4">
                 <div className="text-[10px] font-bold uppercase tracking-wider text-accent-emerald-400">
                   Data Accuracy
                 </div>
                 <div className="font-display text-2xl font-extrabold text-white mt-1">
                   Sub-Meter
                 </div>
-                <div className="text-[11px] text-surface-400 mt-1 font-light">
+                <div className="text-[11px] text-fg-secondary mt-1 font-light">
                   Geodesic Turf.js spatial buffers
                 </div>
               </div>
-              <div className="rounded-xl border border-surface-50/10 bg-surface-950/80 p-4">
+              <div className="rounded-xl border border-border-default/10 bg-canvas/80 p-4">
                 <div className="text-[10px] font-bold uppercase tracking-wider text-accent-amber-400">
                   Multi-Tenancy
                 </div>
                 <div className="font-display text-2xl font-extrabold text-white mt-1">
                   Zero-Leak
                 </div>
-                <div className="text-[11px] text-surface-400 mt-1 font-light">
+                <div className="text-[11px] text-fg-secondary mt-1 font-light">
                   Tenant-isolated Firestore & Auth
                 </div>
               </div>

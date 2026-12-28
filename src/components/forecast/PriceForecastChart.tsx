@@ -92,7 +92,7 @@ export const PriceForecastChart: React.FC<Props> = ({ forecast, className = '' }
     return Array.from(new Map(chartData.map(item => [item.year, item])).values());
   }, [serializedData, currentYear]);
 
-  if (!isMounted) return <div className={`h-32 w-full animate-pulse bg-surface-100 rounded-md ${className}`}></div>;
+  if (!isMounted) return <div className={`h-32 w-full animate-pulse bg-muted rounded-md ${className}`}></div>;
 
   const firstYear = uniqueData[0]?.year;
   const lastYear = uniqueData[uniqueData.length - 1]?.year;

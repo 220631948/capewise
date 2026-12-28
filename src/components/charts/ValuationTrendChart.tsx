@@ -96,7 +96,7 @@ export const ValuationTrendChart: React.FC<ValuationTrendChartProps> = ({ data, 
     return { avg, median };
   }, [chartData]);
 
-  if (!isMounted) return <div className="h-32 w-full animate-pulse bg-surface-100 rounded-md"></div>;
+  if (!isMounted) return <div className="h-32 w-full animate-pulse bg-muted rounded-md"></div>;
 
   return (
     <div className={cn("w-full flex flex-col", className)}>
@@ -148,7 +148,7 @@ export const ValuationTrendChart: React.FC<ValuationTrendChartProps> = ({ data, 
           </AreaChart>
         </ResponsiveContainer>
       </AccessibleChartContainer>
-      <div className="flex items-center gap-4 text-[10px] text-surface-500 mt-2 px-1">
+      <div className="flex items-center gap-4 text-[10px] text-fg-secondary mt-2 px-1">
         <span>Avg: {formatZarCompact(stats.avg, TREND_COMPACT_OPTIONS)}</span>
         <span>Median: {formatZarCompact(stats.median, TREND_COMPACT_OPTIONS)}</span>
       </div>

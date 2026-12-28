@@ -47,7 +47,7 @@ const Input = ({ className, type, ref, ...props }: InputProps) => {
     <input
       type={type}
       className={cn(
-        "flex min-h-[44px] w-full rounded-lg border border-border-control bg-surface-50 px-3 py-2 text-sm text-surface-900 placeholder:text-fg-placeholder placeholder:opacity-100 disabled:cursor-not-allowed disabled:opacity-50 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-0 focus-visible:border-primary-500",
+        "flex min-h-[44px] w-full rounded-lg border border-border-control bg-elevated px-3 py-2 text-sm text-fg-primary placeholder:text-fg-placeholder placeholder:opacity-100 disabled:cursor-not-allowed disabled:opacity-50 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-0 focus-visible:border-primary-500",
         className
       )}
       ref={ref}

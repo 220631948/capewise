@@ -68,7 +68,7 @@ export const NdviVegetationCard: React.FC<NdviVegetationCardProps> = ({
     if (val >= 0.6) return { label: 'Dense Canopy / Lush Garden', color: 'text-state-success', bg: 'bg-state-success/10 border-state-success/20' };
     if (val >= 0.3) return { label: 'Moderate Greenery / Lawn', color: 'text-layer-landuse', bg: 'bg-layer-landuse/10 border-layer-landuse/20' };
     if (val >= 0.1) return { label: 'Sparse Fynbos / Shrubland', color: 'text-state-warning', bg: 'bg-state-warning/10 border-state-warning/20' };
-    return { label: 'Built Surface / Bare Ground', color: 'text-fg-secondary', bg: 'bg-surface-500/10 border-surface-500/20' };
+    return { label: 'Built Surface / Bare Ground', color: 'text-fg-secondary', bg: 'bg-muted/10 border-border-default/20' };
   };
 
   const vegInfo = getVegetationClass(score);
@@ -128,7 +128,7 @@ export const NdviVegetationCard: React.FC<NdviVegetationCardProps> = ({
       <div className="grid grid-cols-2 gap-2 text-xs">
         <div className="p-2.5 rounded-lg bg-muted/60 border border-border-default/50 flex items-center justify-between">
           <span className="flex items-center gap-1.5 text-fg-secondary">
-            <Sun className="h-3.5 w-3.5 text-surface-500" />
+            <Sun className="h-3.5 w-3.5 text-fg-secondary" />
             Acquisition Date
           </span>
           <span className="font-mono font-bold text-fg-primary">{sceneDate}</span>
@@ -136,7 +136,7 @@ export const NdviVegetationCard: React.FC<NdviVegetationCardProps> = ({
 
         <div className="p-2.5 rounded-lg bg-muted/60 border border-border-default/50 flex items-center justify-between">
           <span className="flex items-center gap-1.5 text-fg-secondary">
-            <Cloud className="h-3.5 w-3.5 text-surface-500" />
+            <Cloud className="h-3.5 w-3.5 text-fg-secondary" />
             Cloud Cover
           </span>
           <span className="font-mono font-bold text-fg-primary">{cloudCoverPct}%</span>
@@ -168,7 +168,7 @@ export const NdviVegetationCard: React.FC<NdviVegetationCardProps> = ({
       {/* Fallback & Licensing Notice */}
       <div className="p-2.5 rounded-lg bg-muted/40 border border-border-default/40 text-[11px] text-fg-secondary space-y-1">
         <div className="flex items-center gap-1.5 font-medium text-fg-secondary">
-          <AlertCircle className="h-3.5 w-3.5 text-surface-500 shrink-0" />
+          <AlertCircle className="h-3.5 w-3.5 text-fg-secondary shrink-0" />
           <span>TiTiler Dynamic Raster Proxy (PBI-054)</span>
         </div>
         <p className="leading-relaxed text-[10px] text-fg-secondary">

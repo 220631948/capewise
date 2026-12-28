@@ -173,14 +173,14 @@ export const SiteMeasurementHUD: React.FC<SiteMeasurementHUDProps> = ({
                 LIVE GIS
               </span>
             </h4>
-            <p className="text-[10px] text-surface-500">Draw on canvas to measure real-time site dimensions</p>
+            <p className="text-[10px] text-fg-secondary">Draw on canvas to measure real-time site dimensions</p>
           </div>
         </div>
         <button
           type="button"
           onClick={onClose}
           aria-label="Close Site Dimension Calculator"
-          className="min-h-[44px] min-w-[44px] flex items-center justify-center text-surface-400 hover:text-fg-primary rounded-xl hover:bg-muted transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+          className="min-h-[44px] min-w-[44px] flex items-center justify-center text-fg-secondary hover:text-fg-primary rounded-xl hover:bg-muted transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
           title="Close Measurement Tool"
         >
           <X className="w-4 h-4" />
@@ -196,7 +196,7 @@ export const SiteMeasurementHUD: React.FC<SiteMeasurementHUDProps> = ({
           className={cn(
             "min-h-[44px] px-2.5 flex items-center justify-center gap-1.5 rounded-lg text-xs font-semibold transition-[color,background-color,border-color,opacity,transform] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
             activeMode === 'line'
-              ? "bg-primary-600 text-surface-50 shadow-md font-bold"
+              ? "bg-primary-600 text-white shadow-md font-bold"
               : "text-fg-secondary hover:text-fg-primary hover:bg-muted/60"
           )}
           title="Draw Line Distance"
@@ -211,7 +211,7 @@ export const SiteMeasurementHUD: React.FC<SiteMeasurementHUDProps> = ({
           className={cn(
             "min-h-[44px] px-2.5 flex items-center justify-center gap-1.5 rounded-lg text-xs font-semibold transition-[color,background-color,border-color,opacity,transform] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
             activeMode === 'polygon'
-              ? "bg-primary-600 text-surface-50 shadow-md font-bold"
+              ? "bg-primary-600 text-white shadow-md font-bold"
               : "text-fg-secondary hover:text-fg-primary hover:bg-muted/60"
           )}
           title="Draw Freeform Site Polygon"
@@ -226,7 +226,7 @@ export const SiteMeasurementHUD: React.FC<SiteMeasurementHUDProps> = ({
           className={cn(
             "min-h-[44px] px-2.5 flex items-center justify-center gap-1.5 rounded-lg text-xs font-semibold transition-[color,background-color,border-color,opacity,transform] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
             activeMode === 'square'
-              ? "bg-primary-600 text-surface-50 shadow-md font-bold"
+              ? "bg-primary-600 text-white shadow-md font-bold"
               : "text-fg-secondary hover:text-fg-primary hover:bg-muted/60"
           )}
           title="Draw Rectangular Site Boundary"
@@ -238,7 +238,7 @@ export const SiteMeasurementHUD: React.FC<SiteMeasurementHUDProps> = ({
 
       {/* Units Switcher */}
       <div className="flex items-center justify-between mb-2 px-1">
-        <span className="text-[10px] font-bold uppercase tracking-wider text-surface-500">Units</span>
+        <span className="text-[10px] font-bold uppercase tracking-wider text-fg-secondary">Units</span>
         <div className="flex gap-1 bg-muted/80 rounded-xl p-1 border border-border-default/80" role="toolbar" aria-label="Measurement units system">
           <button
             type="button"
@@ -328,7 +328,7 @@ export const SiteMeasurementHUD: React.FC<SiteMeasurementHUDProps> = ({
           aria-label={copied ? "Copied! Site measurement metrics copied to clipboard" : "Copy Metrics — site measurement summary to clipboard"}
           className="flex-1 min-h-[44px] px-3 flex items-center justify-center gap-1.5 bg-muted hover:bg-muted disabled:opacity-40 text-xs text-fg-secondary font-semibold rounded-xl border border-border-default transition-colors cursor-pointer disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
         >
-          {copied ? <Check className="w-3.5 h-3.5 text-state-success" /> : <Copy className="w-3.5 h-3.5 text-surface-400" />}
+          {copied ? <Check className="w-3.5 h-3.5 text-state-success" /> : <Copy className="w-3.5 h-3.5 text-fg-secondary" />}
           {copied ? 'Copied!' : 'Copy Metrics'}
         </button>
         <button

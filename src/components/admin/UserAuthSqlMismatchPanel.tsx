@@ -216,13 +216,13 @@ export const UserAuthSqlMismatchPanel: React.FC<UserAuthSqlMismatchPanelProps> =
   );
 
   return (
-    <div id="auth-sql-mismatch-panel" className="p-5 rounded-xl bg-surface-50 border border-surface-200 shadow-md space-y-5">
+    <div id="auth-sql-mismatch-panel" className="p-5 rounded-xl bg-elevated border border-border-default shadow-md space-y-5">
       {/* Panel Header */}
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 pb-4 border-b border-border-default">
         <div className="space-y-1">
           <div className="flex items-center gap-2">
             <ShieldAlert className="w-5 h-5 text-state-error" />
-            <h3 className="font-bold text-base text-surface-900 dark:text-white font-display">
+            <h3 className="font-bold text-base text-fg-primary dark:text-white font-display">
               Firebase Auth vs. SQL User Identity Diagnostic Panel
             </h3>
           </div>
@@ -235,7 +235,7 @@ export const UserAuthSqlMismatchPanel: React.FC<UserAuthSqlMismatchPanelProps> =
           <button
             onClick={handleRefresh}
             disabled={loading || fixing}
-            className="flex items-center gap-1.5 px-3 py-1.5 bg-elevated border border-border-default text-fg-secondary hover:text-surface-900 dark:hover:text-white text-xs font-semibold rounded-lg cursor-pointer transition-all disabled:opacity-50 shadow-xs"
+            className="flex items-center gap-1.5 px-3 py-1.5 bg-elevated border border-border-default text-fg-secondary hover:text-fg-primary dark:hover:text-white text-xs font-semibold rounded-lg cursor-pointer transition-all disabled:opacity-50 shadow-xs"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
             <span>{loading ? 'Auditing...' : 'Run Auth/SQL Audit'}</span>
@@ -297,23 +297,23 @@ export const UserAuthSqlMismatchPanel: React.FC<UserAuthSqlMismatchPanelProps> =
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
           <div className="p-3.5 rounded-lg bg-elevated/50 border border-border-default flex items-center justify-between">
             <div>
-              <span className="text-[10px] font-mono text-surface-500 uppercase font-semibold block">Firebase Auth Users</span>
-              <span className="text-xl font-bold text-surface-900 dark:text-white font-mono">{report.summary.totalAuthUsers}</span>
+              <span className="text-[10px] font-mono text-fg-secondary uppercase font-semibold block">Firebase Auth Users</span>
+              <span className="text-xl font-bold text-fg-primary dark:text-white font-mono">{report.summary.totalAuthUsers}</span>
             </div>
             <Users className="w-5 h-5 text-primary-500" />
           </div>
 
           <div className="p-3.5 rounded-lg bg-elevated/50 border border-border-default flex items-center justify-between">
             <div>
-              <span className="text-[10px] font-mono text-surface-500 uppercase font-semibold block">SQL Users Table Rows</span>
-              <span className="text-xl font-bold text-surface-900 dark:text-white font-mono">{report.summary.totalSqlUsers}</span>
+              <span className="text-[10px] font-mono text-fg-secondary uppercase font-semibold block">SQL Users Table Rows</span>
+              <span className="text-xl font-bold text-fg-primary dark:text-white font-mono">{report.summary.totalSqlUsers}</span>
             </div>
             <Database className="w-5 h-5 text-state-info" />
           </div>
 
           <div className="p-3.5 rounded-lg bg-elevated/50 border border-border-default flex items-center justify-between">
             <div>
-              <span className="text-[10px] font-mono text-surface-500 uppercase font-semibold block font-medium">Discrepancies Count</span>
+              <span className="text-[10px] font-mono text-fg-secondary uppercase font-semibold block font-medium">Discrepancies Count</span>
               <span className={`text-xl font-bold font-mono ${report.summary.totalMismatches > 0 ? 'text-state-warning' : 'text-state-success'}`}>
                 {report.summary.totalMismatches}
               </span>
@@ -375,7 +375,7 @@ export const UserAuthSqlMismatchPanel: React.FC<UserAuthSqlMismatchPanelProps> =
               placeholder="Filter mismatches by UID, email, or issue..."
               value={filter}
               onChange={e => setFilter(e.target.value)}
-              className="px-2.5 py-1 text-xs bg-elevated border border-border-control rounded outline-none focus:border-primary-500 text-surface-900 dark:text-white w-64"
+              className="px-2.5 py-1 text-xs bg-elevated border border-border-control rounded outline-none focus:border-primary-500 text-fg-primary dark:text-white w-64"
             />
           </div>
 
@@ -383,7 +383,7 @@ export const UserAuthSqlMismatchPanel: React.FC<UserAuthSqlMismatchPanelProps> =
             <div className="p-8 text-center bg-elevated/30 rounded-xl border border-border-default text-xs text-fg-secondary space-y-1">
               <CheckCircle2 className="w-6 h-6 text-state-success mx-auto mb-1" />
               <p className="font-semibold text-fg-primary">No User Identity Mismatches Found</p>
-              <p className="text-[11px] text-surface-400">Firebase Auth, SQL users table, and Firestore user profiles are in 100% synchronization.</p>
+              <p className="text-[11px] text-fg-secondary">Firebase Auth, SQL users table, and Firestore user profiles are in 100% synchronization.</p>
             </div>
           ) : (
             <Table
@@ -391,7 +391,7 @@ export const UserAuthSqlMismatchPanel: React.FC<UserAuthSqlMismatchPanelProps> =
               wrapperClassName="border border-border-default rounded-xl"
               className="w-full text-left text-xs text-fg-secondary"
             >
-              <thead className="bg-elevated/60 font-mono text-[10px] text-surface-500 uppercase tracking-wider border-b border-border-default">
+              <thead className="bg-elevated/60 font-mono text-[10px] text-fg-secondary uppercase tracking-wider border-b border-border-default">
                 <tr>
                   <TableHead className="h-auto py-2.5 px-3 font-bold text-inherit">Severity / Type</TableHead>
                   <TableHead className="h-auto py-2.5 px-3 font-bold text-inherit">Target UID / Identifier</TableHead>
@@ -414,13 +414,13 @@ export const UserAuthSqlMismatchPanel: React.FC<UserAuthSqlMismatchPanelProps> =
                           }`}>
                             {item.severity}
                           </span>
-                          <span className="text-[10px] font-mono text-surface-500">
+                          <span className="text-[10px] font-mono text-fg-secondary">
                             {item.type}
                           </span>
                         </div>
                       </td>
 
-                      <td className="py-3 px-3 font-mono font-bold text-[11px] text-surface-900 dark:text-white">
+                      <td className="py-3 px-3 font-mono font-bold text-[11px] text-fg-primary dark:text-white">
                         <span className={`px-1.5 py-0.5 rounded ${item.targetUidOrId === 'usr-3' ? 'bg-state-error/15 text-state-error' : ''}`}>
                           {item.targetUidOrId}
                         </span>

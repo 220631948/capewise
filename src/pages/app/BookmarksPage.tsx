@@ -170,7 +170,7 @@ const EditBookmarkDialog = ({ bookmark, projectsHook, onClose, onSave }: EditBoo
                      name="projectId"
                      value={projectId}
                      onChange={(e) => setProjectId(e.target.value)}
-                     className="flex min-h-[44px] w-full rounded-lg border border-border-control bg-surface-50 px-3 py-2 text-sm text-surface-900 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-0"
+                     className="flex min-h-[44px] w-full rounded-lg border border-border-control bg-elevated px-3 py-2 text-sm text-fg-primary transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-0"
                   >
                      <option value="">Unassigned (No project)</option>
                      {hasUnlistedProject && (
@@ -275,31 +275,31 @@ const LiveBookmarkItem = ({
          : null;
 
    return (
-      <div className="group bg-surface-50 rounded-xl border border-surface-200 shadow-sm p-5 hover:shadow-md transition-shadow relative flex flex-col h-full gap-3">
+      <div className="group bg-elevated rounded-xl border border-border-default shadow-sm p-5 hover:shadow-md transition-shadow relative flex flex-col h-full gap-3">
          <div className="flex justify-between items-start">
             <div className="flex items-center gap-2">
-               <BookmarkIcon className={`h-4 w-4 shrink-0 ${liveData ? 'text-state-success' : 'text-surface-400'}`} />
-               <h2 id={itemIds.headingId} className={`font-semibold transition-colors line-clamp-1 text-base ${liveData ? 'text-state-success' : 'text-surface-900'}`} title={bookmark.label}>{bookmark.label}</h2>
-               {isUpgrading && <RefreshCw className="h-3 w-3 text-surface-400 animate-spin" />}
+               <BookmarkIcon className={`h-4 w-4 shrink-0 ${liveData ? 'text-state-success' : 'text-fg-secondary'}`} />
+               <h2 id={itemIds.headingId} className={`font-semibold transition-colors line-clamp-1 text-base ${liveData ? 'text-state-success' : 'text-fg-primary'}`} title={bookmark.label}>{bookmark.label}</h2>
+               {isUpgrading && <RefreshCw className="h-3 w-3 text-fg-secondary animate-spin" />}
             </div>
-            <span className={`text-[10px] uppercase font-bold px-1.5 py-0.5 rounded shrink-0 ${liveData ? 'bg-state-success-bg text-state-success' : 'text-surface-400 bg-surface-100'}`}>
+            <span className={`text-[10px] uppercase font-bold px-1.5 py-0.5 rounded shrink-0 ${liveData ? 'bg-state-success-bg text-state-success' : 'text-fg-secondary bg-muted'}`}>
                {liveData ? 'LIVE PARCEL' : bookmark.type}
             </span>
          </div>
          
-         <p className="text-sm text-surface-500 line-clamp-2 min-h-[40px]">
+         <p className="text-sm text-fg-secondary line-clamp-2 min-h-[40px]">
             {bookmark.notes || 'No notes.'}
          </p>
          
-         <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-medium border-t border-surface-100 pt-3 mt-auto">
+         <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-medium border-t border-border-default pt-3 mt-auto">
             {bookmark.projectId ? (
-               <Link to={`/app/projects/${bookmark.projectId}`} aria-labelledby={viewProjectAction.labelledBy} className="flex items-center gap-1.5 text-surface-500 hover:text-surface-900 transition-colors">
+               <Link to={`/app/projects/${bookmark.projectId}`} aria-labelledby={viewProjectAction.labelledBy} className="flex items-center gap-1.5 text-fg-secondary hover:text-fg-primary transition-colors">
                   <FolderKanban className="h-3.5 w-3.5" aria-hidden="true" />
                   <span id={viewProjectAction.labelId}>View Project</span>
                   <ActionItemContext itemName={bookmark.label} />
                </Link>
             ) : (
-               <span className="text-surface-400 italic">Unassigned</span>
+               <span className="text-fg-secondary italic">Unassigned</span>
             )}
             
             <div className="flex flex-wrap items-center gap-1.5">
@@ -327,7 +327,7 @@ const LiveBookmarkItem = ({
                   type="button"
                   variant="ghost"
                   size="icon"
-                  className="h-7 w-7 text-surface-500 hover:text-surface-900 hover:bg-surface-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                  className="h-7 w-7 text-fg-secondary hover:text-fg-primary hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                   onClick={() => onEdit(bookmark)}
                   aria-label={`Edit bookmark ${displayLabel}`}
                   title="Edit bookmark"
@@ -339,7 +339,7 @@ const LiveBookmarkItem = ({
                   variant="ghost"
                   size="icon"
                   disabled={!shareUrl}
-                  className="h-7 w-7 text-surface-500 hover:text-surface-900 hover:bg-surface-100 disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                  className="h-7 w-7 text-fg-secondary hover:text-fg-primary hover:bg-muted disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                   onClick={() => {
                      if (shareUrl) {
                         onCopyLink(bookmark, shareUrl);
@@ -354,7 +354,7 @@ const LiveBookmarkItem = ({
                   type="button"
                   variant="ghost"
                   size="icon"
-                  className="h-7 w-7 text-surface-500 hover:text-state-error hover:bg-state-error/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                  className="h-7 w-7 text-fg-secondary hover:text-state-error hover:bg-state-error/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                   onClick={() => onDelete(bookmark)}
                   aria-label={`Delete bookmark ${displayLabel}`}
                   title="Delete bookmark"
@@ -478,10 +478,10 @@ export const BookmarksPage = ({
    const LoadingFallback = () => <Skeleton className="h-96 w-full" />;
    const EmptyFallback = () => (
       <div className="text-center py-12 flex flex-col items-center">
-         <h2 className="text-lg font-semibold text-surface-900 mb-2">
+         <h2 className="text-lg font-semibold text-fg-primary mb-2">
             {searchQuery ? 'No bookmarks match your filter' : 'No bookmarks yet'}
          </h2>
-         <p className="text-surface-600 text-balance max-w-sm mb-4">
+         <p className="text-fg-secondary text-balance max-w-sm mb-4">
             {searchQuery ? '' : 'Bookmark a map view or verified feature to find it faster later.'}
          </p>
          <Link to="/app/map" className="text-state-error font-medium text-sm hover:underline">
@@ -494,14 +494,14 @@ export const BookmarksPage = ({
       <div className="p-6 md:p-10 max-w-7xl mx-auto flex flex-col gap-8 h-full overflow-y-auto">
          <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
             <div>
-               <h1 className="text-2xl font-semibold text-surface-900 tracking-tight">Bookmarks</h1>
-               <p className="text-surface-600 text-sm mt-1">Quick links to saved map views and properties.</p>
+               <h1 className="text-2xl font-semibold text-fg-primary tracking-tight">Bookmarks</h1>
+               <p className="text-fg-secondary text-sm mt-1">Quick links to saved map views and properties.</p>
             </div>
          </div>
 
-         <div className="flex bg-surface-50 p-4 rounded-xl border border-surface-200 shadow-sm relative">
+         <div className="flex bg-elevated p-4 rounded-xl border border-border-default shadow-sm relative">
             <label htmlFor="bookmarks-filter-input" className="sr-only">Filter bookmarks</label>
-            <Search className="absolute left-7 top-1/2 -translate-y-1/2 h-4 w-4 text-surface-400" />
+            <Search className="absolute left-7 top-1/2 -translate-y-1/2 h-4 w-4 text-fg-secondary" />
             <input 
                id="bookmarks-filter-input"
                name="bookmarksFilter"
@@ -510,7 +510,7 @@ export const BookmarksPage = ({
                onChange={(e) => setSearchQuery(e.target.value)}
                placeholder="Filter bookmarks..."
                aria-label="Filter bookmarks"
-               className="w-full pl-9 pr-4 py-2 bg-surface-50 border border-border-control rounded-md text-sm focus:outline-none focus:ring-1 focus:ring-surface-400"
+               className="w-full pl-9 pr-4 py-2 bg-canvas border border-border-control rounded-md text-sm focus:outline-none focus:ring-1 focus:ring-border-default"
             />
          </div>
 

@@ -83,8 +83,8 @@ export const MunicipalitySelector: React.FC = () => {
     <div className="relative w-full text-sm" ref={containerRef}>
       <div
         className={cn(
-          "flex items-center justify-between w-full bg-surface-50 border rounded-md hover:bg-surface-50 transition-colors shadow-sm",
-          isOpen ? "border-state-error ring-2 ring-state-error" : "border-surface-200"
+          "flex items-center justify-between w-full bg-elevated border rounded-md hover:bg-muted transition-colors shadow-sm",
+          isOpen ? "border-state-error ring-2 ring-state-error" : "border-border-default"
         )}
       >
         <button
@@ -94,8 +94,8 @@ export const MunicipalitySelector: React.FC = () => {
           aria-haspopup="listbox"
           aria-expanded={isOpen}
         >
-          <span className="flex items-center gap-2 truncate text-surface-700">
-            <MapPin className="w-4 h-4 text-surface-400 shrink-0" aria-hidden="true" />
+          <span className="flex items-center gap-2 truncate text-fg-primary">
+            <MapPin className="w-4 h-4 text-fg-secondary shrink-0" aria-hidden="true" />
             <span className="truncate font-medium">
               {selectedMunicipality || "All Municipalities..."}
             </span>
@@ -103,7 +103,7 @@ export const MunicipalitySelector: React.FC = () => {
           <ChevronDown
             aria-hidden="true"
             className={cn(
-              "w-4 h-4 text-surface-400 transition-transform shrink-0",
+              "w-4 h-4 text-fg-secondary transition-transform shrink-0",
               isOpen && "rotate-180"
             )}
           />
@@ -118,15 +118,15 @@ export const MunicipalitySelector: React.FC = () => {
             onClick={() => {
               clearMunicipality();
             }}
-            className="ml-1 mr-2 rounded-full text-surface-400 hover:text-surface-700 hover:bg-surface-200"
+            className="ml-1 mr-2 rounded-full text-fg-secondary hover:text-fg-primary hover:bg-muted"
           />
         )}
       </div>
 
       {isOpen && (
-        <div className="absolute z-[var(--z-dock,40)] w-full mt-1 bg-surface-50 border border-surface-200 shadow-xl rounded-md overflow-hidden motion-enter-pop">
-          <div className="flex items-center px-2 border-b border-surface-100 bg-surface-50 focus-within:ring-2 focus-within:ring-focus-ring focus-within:ring-inset">
-            <Search className="w-4 h-4 text-surface-400 mr-2 shrink-0" />
+        <div className="absolute z-[var(--z-dock,40)] w-full mt-1 bg-elevated border border-border-default shadow-xl rounded-md overflow-hidden motion-enter-pop">
+          <div className="flex items-center px-2 border-b border-border-default bg-canvas focus-within:ring-2 focus-within:ring-focus-ring focus-within:ring-inset">
+            <Search className="w-4 h-4 text-fg-secondary mr-2 shrink-0" />
             <label htmlFor="municipality-search-input" className="sr-only">Search municipality</label>
             <input
               id="municipality-search-input"
@@ -134,7 +134,7 @@ export const MunicipalitySelector: React.FC = () => {
               type="text"
               aria-label="Search municipality"
               placeholder="Search municipality"
-              className="w-full py-2 bg-transparent outline-none text-surface-700 text-sm placeholder:text-fg-placeholder placeholder:opacity-100"
+              className="w-full py-2 bg-transparent outline-none text-fg-primary text-sm placeholder:text-fg-placeholder placeholder:opacity-100"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               autoFocus
@@ -148,7 +148,7 @@ export const MunicipalitySelector: React.FC = () => {
             role="listbox"
           >
             {isLoading ? (
-              <li className="px-3 py-8 flex flex-col items-center justify-center text-surface-500 gap-2">
+              <li className="px-3 py-8 flex flex-col items-center justify-center text-fg-secondary gap-2">
                 <Loader2 className="w-5 h-5 animate-spin text-state-error" />
                 <span className="text-xs">Fetching municipalities...</span>
               </li>
@@ -160,7 +160,7 @@ export const MunicipalitySelector: React.FC = () => {
                     role="option"
                     aria-selected={selectedMunicipality === muni}
                     className={cn(
-                      "flex w-full items-center justify-between px-3 py-2 cursor-pointer hover:bg-surface-100 transition-colors text-left text-surface-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus-ring",
+                      "flex w-full items-center justify-between px-3 py-2 cursor-pointer hover:bg-muted transition-colors text-left text-fg-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus-ring",
                       selectedMunicipality === muni && "bg-state-error-bg text-state-error font-medium"
                     )}
                     onClick={() => {
@@ -181,7 +181,7 @@ export const MunicipalitySelector: React.FC = () => {
                 </li>
               ))
             ) : (
-              <li className="px-3 py-4 text-center text-surface-500 italic text-xs">
+              <li className="px-3 py-4 text-center text-fg-secondary italic text-xs">
                 No municipalities found.
               </li>
             )}

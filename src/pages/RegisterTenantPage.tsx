@@ -128,52 +128,52 @@ export const RegisterTenantPage: React.FC = () => {
 
   if (!user) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-surface-950 p-4 relative overflow-hidden text-surface-50">
+      <div className="min-h-screen flex items-center justify-center bg-canvas p-4 relative overflow-hidden text-fg-primary">
         <WebGLBackground className="opacity-20 pointer-events-none" />
         <motion.div 
           initial={{ opacity: 0, scale: 0.95 }}
           animate={{ opacity: 1, scale: 1 }}
-          className="text-center bg-surface-900/80 backdrop-blur-xl p-10 rounded-3xl border border-surface-800 shadow-2xl max-w-sm w-full relative z-10"
+          className="text-center bg-elevated/80 backdrop-blur-xl p-10 rounded-3xl border border-border-default shadow-2xl max-w-sm w-full relative z-10"
         >
           <div className="w-16 h-16 bg-primary-500/10 rounded-2xl flex items-center justify-center mx-auto mb-6 border border-primary-500/30">
             <Building2 className="w-8 h-8 text-primary-400" />
           </div>
           <h1 className="text-xl font-bold text-white mb-3 tracking-tight font-display">Create a Team Workspace</h1>
-          <p className="text-surface-300 mb-8 text-sm leading-relaxed font-light">
+          <p className="text-fg-secondary mb-8 text-sm leading-relaxed font-light">
             Create an account or sign in to set up a shared workspace for your team.
           </p>
           <div className="flex flex-col gap-3">
             <Button asChild className="w-full font-bold min-h-[48px] rounded-xl border-0 shadow-lg shadow-primary-600/25 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]">
               <Link to="/sign-up" state={{ from: location }}>Create Account</Link>
             </Button>
-            <Button variant="ghost" asChild className="w-full min-h-[48px] rounded-xl text-surface-300 hover:text-white hover:bg-surface-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]">
+            <Button variant="ghost" asChild className="w-full min-h-[48px] rounded-xl text-fg-secondary hover:text-white hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]">
               <Link to="/sign-in" state={{ from: location }}>Sign In Instead</Link>
             </Button>
           </div>
-          <p className="mt-6 text-[10px] text-surface-200 uppercase tracking-widest font-semibold font-mono">Secure Professional Access</p>
+          <p className="mt-6 text-[10px] text-fg-secondary uppercase tracking-widest font-semibold font-mono">Secure Professional Access</p>
         </motion.div>
       </div>
     );
   }
 
   return (
-    <div className="min-h-screen flex flex-col items-center justify-center bg-surface-950 p-4 relative overflow-hidden text-surface-50 selection:bg-primary-500/30">
+    <div className="min-h-screen flex flex-col items-center justify-center bg-canvas p-4 relative overflow-hidden text-fg-primary selection:bg-primary-500/30">
       <WebGLBackground className="opacity-40 mix-blend-screen" />
       
       <motion.div 
         initial={{ opacity: 0, y: 20, scale: 0.98 }}
         animate={{ opacity: 1, y: 0, scale: 1 }}
         transition={{ delay: 0.1 }}
-        className="w-full max-w-md bg-surface-900/60 backdrop-blur-2xl rounded-[2rem] shadow-[0_40px_100px_-20px_rgba(0,0,0,0.8)] relative z-10 overflow-hidden border border-surface-800"
+        className="w-full max-w-md bg-elevated/60 backdrop-blur-2xl rounded-[2rem] shadow-[0_40px_100px_-20px_rgba(0,0,0,0.8)] relative z-10 overflow-hidden border border-border-default"
       >
         <div className="p-8 space-y-8">
-          <div className="flex items-center justify-center w-14 h-14 bg-surface-800 rounded-xl flex-col border border-surface-700 mb-5 mx-auto backdrop-blur-xl shadow-lg ring-1 ring-primary-500/20">
+          <div className="flex items-center justify-center w-14 h-14 bg-muted rounded-xl flex-col border border-border-default mb-5 mx-auto backdrop-blur-xl shadow-lg ring-1 ring-primary-500/20">
             <Building2 className="w-6 h-6 text-primary-400" />
           </div>
           
           <div className="text-center">
              <h1 className="text-3xl font-bold text-white mb-2 tracking-tight font-display">Create Workspace</h1>
-             <p className="text-surface-300 text-sm font-light">
+             <p className="text-fg-secondary text-sm font-light">
                Set up a shared workspace for your property or valuation team.
              </p>
           </div>
@@ -194,13 +194,13 @@ export const RegisterTenantPage: React.FC = () => {
                 onChange={(e) => setTenantName(e.target.value)}
                 placeholder="e.g. Cape Real Estate Hub"
                 aria-label="Workspace Name"
-                className="w-full bg-surface-950/80 border border-border-control text-white placeholder:text-fg-placeholder placeholder:opacity-100 min-h-[50px] rounded-xl px-4 focus:border-primary-500 focus:ring-1 focus:ring-primary-500 transition-all font-mono text-sm"
+                className="w-full bg-canvas/80 border border-border-control text-white placeholder:text-fg-placeholder placeholder:opacity-100 min-h-[50px] rounded-xl px-4 focus:border-primary-500 focus:ring-1 focus:ring-primary-500 transition-all font-mono text-sm"
               />
             </div>
 
             <div className="bg-primary-950/20 border border-primary-500/20 rounded-xl p-4 flex gap-4">
               <ShieldCheck className="w-5 h-5 text-primary-400 shrink-0 mt-0.5" />
-              <div className="text-[10px] text-surface-200 leading-relaxed font-mono">
+              <div className="text-[10px] text-fg-secondary leading-relaxed font-mono">
                 <p className="font-bold mb-1 uppercase tracking-wider text-primary-400">Workspace Privacy</p>
                 <p>Your team&apos;s projects, layers, and saved maps are isolated to this workspace with role-based access.</p>
               </div>
@@ -230,8 +230,8 @@ export const RegisterTenantPage: React.FC = () => {
           </form>
         </div>
         
-        <div className="p-5 bg-surface-950/60 border-t border-surface-800 text-center">
-          <p className="text-[11px] text-surface-200 font-bold uppercase tracking-[0.2em] font-mono">
+        <div className="p-5 bg-canvas/60 border-t border-border-default text-center">
+          <p className="text-[11px] text-fg-secondary font-bold uppercase tracking-[0.2em] font-mono">
             Encrypted Connection Active • City of Cape Town
           </p>
         </div>

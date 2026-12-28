@@ -152,7 +152,7 @@ export const AiProviderBadge: React.FC<AiProviderBadgeProps> = ({
               'absolute left-0 top-full z-50 mt-1 min-w-[200px] rounded-xl border',
               'border-border-default',
               'bg-elevated',
-              'shadow-lg shadow-surface-900/10 dark:shadow-surface-900/40',
+              'shadow-lg shadow-border-default/10',
               'py-1',
             )}
           >

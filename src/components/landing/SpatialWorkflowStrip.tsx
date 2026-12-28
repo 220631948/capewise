@@ -145,7 +145,7 @@ export const SpatialWorkflowStrip: React.FC = () => {
   return (
     <section
       aria-labelledby="spatial-workflow-heading"
-      className="relative z-10 border-t border-surface-900 bg-surface-950/60 py-24 px-4 sm:py-32 sm:px-6"
+      className="relative z-10 border-t border-border-default bg-canvas/60 py-24 px-4 sm:py-32 sm:px-6"
     >
       <div className="max-w-7xl mx-auto">
         <SpatialSectionHeader
@@ -178,7 +178,7 @@ export const SpatialWorkflowStrip: React.FC = () => {
                   whileInView={{ opacity: 1, y: 0 }}
                   viewport={{ once: true }}
                   transition={reduceMotion ? { duration: 0 } : { delay: i * 0.08, duration: 0.35 }}
-                  className={`flex flex-1 items-start gap-4 rounded-2xl border bg-surface-900/60 p-5 backdrop-blur-md transition-colors duration-300 lg:flex-col lg:items-stretch lg:p-6 ${ACCENT_BORDER[step.accent]}`}
+                  className={`flex flex-1 items-start gap-4 rounded-2xl border bg-elevated/60 p-5 backdrop-blur-md transition-colors duration-300 lg:flex-col lg:items-stretch lg:p-6 ${ACCENT_BORDER[step.accent]}`}
                 >
                   {/* Step icon (both widths); number badge (desktop only) */}
                   <div className="flex shrink-0 items-start justify-between lg:mb-4 lg:w-full">
@@ -193,7 +193,7 @@ export const SpatialWorkflowStrip: React.FC = () => {
                     <h3 className="mb-1.5 font-display text-sm font-bold text-white lg:mb-2">
                       {step.title}
                     </h3>
-                    <p className="text-xs leading-relaxed text-surface-400">
+                    <p className="text-xs leading-relaxed text-fg-secondary">
                       {step.desc}
                     </p>
                   </div>
@@ -212,7 +212,7 @@ export const SpatialWorkflowStrip: React.FC = () => {
         </div>
 
         {/* Bottom provenance strip */}
-        <div className="mt-12 flex flex-wrap items-center justify-center gap-6 rounded-2xl border border-surface-800/60 bg-surface-900/40 px-6 py-4 backdrop-blur-sm">
+        <div className="mt-12 flex flex-wrap items-center justify-center gap-6 rounded-2xl border border-border-default/60 bg-elevated/40 px-6 py-4 backdrop-blur-sm">
           {[
             { label: "Data Jurisdiction", value: "City of Cape Town" },
             { label: "Spatial Standard", value: "EPSG:4326" },
@@ -220,10 +220,10 @@ export const SpatialWorkflowStrip: React.FC = () => {
             { label: "Export integrity", value: "SHA-256 data fingerprint" },
           ].map(({ label, value }) => (
             <div key={label} className="text-center">
-              <div className="text-[10px] font-bold uppercase tracking-wider text-surface-400">
+              <div className="text-[10px] font-bold uppercase tracking-wider text-fg-secondary">
                 {label}
               </div>
-              <div className="font-mono text-xs font-semibold text-surface-200">
+              <div className="font-mono text-xs font-semibold text-fg-secondary">
                 {value}
               </div>
             </div>

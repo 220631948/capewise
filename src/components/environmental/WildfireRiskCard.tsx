@@ -94,7 +94,7 @@ export const WildfireRiskCard: React.FC<WildfireRiskCardProps> = ({
         return {
           label: 'DATA CURRENTLY UNAVAILABLE',
           icon: Info,
-          bgClass: 'bg-surface-500/15 text-fg-secondary border-surface-500/30',
+          bgClass: 'bg-muted/15 text-fg-secondary border-border-default/30',
         };
     }
   };
@@ -171,7 +171,7 @@ export const WildfireRiskCard: React.FC<WildfireRiskCardProps> = ({
       {/* Statutory & Provenance Notice */}
       <div className="p-2.5 rounded-lg bg-muted/40 border border-border-default/40 text-[11px] text-fg-secondary space-y-1">
         <div className="flex items-center gap-1.5 font-medium text-fg-secondary">
-          <Clock className="h-3.5 w-3.5 text-surface-500 shrink-0" />
+          <Clock className="h-3.5 w-3.5 text-fg-secondary shrink-0" />
           <span>Fynbos Fire Regime Notice (National Veld & Forest Fire Act 101 of 1998)</span>
         </div>
         <p className="leading-relaxed text-[10px] text-fg-secondary">

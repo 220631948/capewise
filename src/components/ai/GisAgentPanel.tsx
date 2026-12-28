@@ -346,11 +346,11 @@ export const GisAgentPanel: React.FC<GisAgentPanelProps> = ({
   }, [hasPendingReports, pollIntervalMs, effectivePollTimeoutMs, maxPollErrors]);
 
   return (
-    <div className={cn("flex flex-col h-full bg-surface-50 border-l border-surface-200 z-30 shadow-2xl", className)}>
-      <div className="p-4 border-b border-surface-100 flex items-center justify-between bg-surface-50">
+    <div className={cn("flex flex-col h-full bg-elevated border-l border-border-default z-30 shadow-2xl", className)}>
+      <div className="p-4 border-b border-border-default flex items-center justify-between bg-canvas">
         <div className="flex items-center gap-2">
           <Bot className="w-5 h-5 text-primary-600" />
-          <h2 className="text-sm font-bold text-surface-900">GIS Agent Studio</h2>
+          <h2 className="text-sm font-bold text-fg-primary">GIS Agent Studio</h2>
         </div>
         <IconButton
           type="button"
@@ -359,13 +359,13 @@ export const GisAgentPanel: React.FC<GisAgentPanelProps> = ({
           icon={X}
           label="Close GIS Agent Studio"
           onClick={onClose}
-          className="text-surface-400"
+          className="text-fg-secondary"
         />
       </div>
 
-      <div className="p-4 space-y-4 border-b border-surface-100">
+      <div className="p-4 space-y-4 border-b border-border-default">
         <div className="space-y-2">
-          <label className="text-[10px] font-bold uppercase tracking-widest text-surface-400">Strategic Query</label>
+          <label className="text-[10px] font-bold uppercase tracking-widest text-fg-secondary">Strategic Query</label>
           <textarea 
             value={query}
             onChange={(e) => setQuery(e.target.value)}
@@ -382,7 +382,7 @@ export const GisAgentPanel: React.FC<GisAgentPanelProps> = ({
                 onClick={() => setPhase(p)}
                 className={cn(
                   "min-h-[44px] min-w-[44px] rounded flex items-center justify-center text-xs font-bold border transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
-                  phase === p ? "bg-primary-600 border-primary-700 text-white" : "bg-surface-50 border-surface-200 text-surface-500 hover:border-surface-300"
+                  phase === p ? "bg-primary-600 border-primary-700 text-white" : "bg-canvas border-border-default text-fg-secondary hover:border-border-control"
                 )}
               >
                 P{p}
@@ -402,19 +402,19 @@ export const GisAgentPanel: React.FC<GisAgentPanelProps> = ({
         )}
       </div>
 
-      <div className="flex-1 overflow-y-auto p-4 space-y-4 bg-surface-50/50">
-        <h3 className="text-[10px] font-bold uppercase tracking-widest text-surface-400 mb-2">Process History</h3>
+      <div className="flex-1 overflow-y-auto p-4 space-y-4 bg-canvas/50">
+        <h3 className="text-[10px] font-bold uppercase tracking-widest text-fg-secondary mb-2">Process History</h3>
         
         {reports.length === 0 ? (
           <div className="flex flex-col items-center justify-center py-12 text-center">
-            <FileText className="w-10 h-10 text-surface-200 mb-2" />
-            <p className="text-xs text-surface-400 text-center max-w-[240px]">
+            <FileText className="w-10 h-10 text-fg-primary mb-2" />
+            <p className="text-xs text-fg-secondary text-center max-w-[240px]">
               Type a prompt above (e.g. <i>"Analyze Groote Schuur Hospital with a 1000m radius buffer"</i>) to trigger the AI spatial loop.
             </p>
           </div>
         ) : (
           reports.map(report => (
-            <Card key={report.id} className="p-3 border-surface-200 shadow-sm hover:shadow-md transition-shadow">
+            <Card key={report.id} className="p-3 border-border-default shadow-sm hover:shadow-md transition-shadow">
               <div className="flex items-start justify-between mb-2">
                 <Badge variant={
                   report.status === 'complete' ? 'success' : 
@@ -422,10 +422,10 @@ export const GisAgentPanel: React.FC<GisAgentPanelProps> = ({
                 } className="text-[11px] h-4">
                   {report.status.toUpperCase()}
                 </Badge>
-                <span className="text-[11px] font-mono text-surface-400 font-medium">Phase {report.phase} • {report.id.slice(0, 8)}</span>
+                <span className="text-[11px] font-mono text-fg-secondary font-medium">Phase {report.phase} • {report.id.slice(0, 8)}</span>
               </div>
               
-              <p className="text-xs font-semibold text-surface-900 mb-2 line-clamp-2">{report.query}</p>
+              <p className="text-xs font-semibold text-fg-primary mb-2 line-clamp-2">{report.query}</p>
               
               {report.status === 'complete' && report.result && (
                 <div className="mt-3 p-3 bg-state-success-bg rounded border border-state-success-border space-y-3">
@@ -478,7 +478,7 @@ export const GisAgentPanel: React.FC<GisAgentPanelProps> = ({
               {report.status === 'processing' && (
                 <div className="mt-3 flex items-center gap-2 py-2">
                   <Loader2 className="w-3 h-3 animate-spin text-primary-600" />
-                  <p className="text-[10px] text-surface-500 italic font-medium">GIS Intelligent Agent is calculating spatial suitability and coordinate matrix...</p>
+                  <p className="text-[10px] text-fg-secondary italic font-medium">GIS Intelligent Agent is calculating spatial suitability and coordinate matrix...</p>
                 </div>
               )}
             </Card>

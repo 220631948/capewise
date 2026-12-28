@@ -143,7 +143,7 @@ export const ParametricBufferPanel: React.FC<ParametricBufferPanelProps> = ({
           </span>
           <div>
             <h3 className="text-sm font-bold leading-none text-fg-primary">Parametric Buffer</h3>
-            <p className="mt-1 text-[10px] font-bold uppercase tracking-wider text-surface-500">Turf.js • steps 64 • EPSG:4326</p>
+            <p className="mt-1 text-[10px] font-bold uppercase tracking-wider text-fg-secondary">Turf.js • steps 64 • EPSG:4326</p>
           </div>
         </div>
         {onClose && (
@@ -151,7 +151,7 @@ export const ParametricBufferPanel: React.FC<ParametricBufferPanelProps> = ({
             type="button"
             onClick={onClose}
             aria-label="Close buffer panel"
-            className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl text-surface-400 hover:bg-muted hover:text-fg-secondary transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer"
+            className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl text-fg-secondary hover:bg-muted hover:text-fg-secondary transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer"
           >
             <X className="h-4 w-4" aria-hidden />
           </button>
@@ -160,11 +160,11 @@ export const ParametricBufferPanel: React.FC<ParametricBufferPanelProps> = ({
 
       <div className="space-y-4 p-4">
         <div className="space-y-2">
-          <label className="text-[10px] font-bold uppercase tracking-wider text-surface-500">Center</label>
+          <label className="text-[10px] font-bold uppercase tracking-wider text-fg-secondary">Center</label>
           <div
             className={cn(
               'flex items-center justify-between rounded-xl border px-3 py-2.5 text-xs',
-              center ? 'border-primary-500/30 bg-primary-500/5 text-fg-secondary' : 'border-border-default bg-muted text-surface-500'
+              center ? 'border-primary-500/30 bg-primary-500/5 text-fg-secondary' : 'border-border-default bg-muted text-fg-secondary'
             )}
           >
             <span className="flex items-center gap-1.5 tabular-nums font-mono text-xs font-semibold">
@@ -181,7 +181,7 @@ export const ParametricBufferPanel: React.FC<ParametricBufferPanelProps> = ({
                 'flex-1 min-h-[44px] px-3 rounded-xl border text-xs font-semibold transition-colors cursor-pointer disabled:cursor-not-allowed',
                 selectedCenter
                   ? 'border-primary-500/30 bg-primary-500/10 text-primary-700 hover:bg-primary-500/15 dark:text-primary-300'
-                  : 'border-border-default bg-muted text-surface-400',
+                  : 'border-border-default bg-muted text-fg-secondary',
                 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring'
               )}
             >
@@ -198,21 +198,21 @@ export const ParametricBufferPanel: React.FC<ParametricBufferPanelProps> = ({
                 'flex-1 min-h-[44px] px-3 rounded-xl border text-xs font-semibold transition-colors cursor-pointer',
                 isPicking
                   ? 'border-state-warning/40 bg-state-warning/15 text-state-warning'
-                  : 'border-border-default bg-elevated text-fg-secondary hover:bg-surface-100',
+                  : 'border-border-default bg-elevated text-fg-secondary hover:bg-muted',
                 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring'
               )}
             >
               {isPicking ? 'Click map…' : 'Pick on map'}
             </button>
           </div>
-          <p className="text-[10px] font-bold uppercase tracking-wider text-surface-500">
+          <p className="text-[10px] font-bold uppercase tracking-wider text-fg-secondary">
             Storage EPSG:4326 [lng, lat]; viewport is EPSG:3857 via MapLibre.
           </p>
         </div>
 
         <div className="space-y-2">
           <div className="flex items-center justify-between">
-            <label htmlFor="buffer-distance" className="text-[10px] font-bold uppercase tracking-wider text-surface-500">
+            <label htmlFor="buffer-distance" className="text-[10px] font-bold uppercase tracking-wider text-fg-secondary">
               Distance
             </label>
             <span className="rounded-full border border-border-default bg-muted px-2.5 py-0.5 tabular-nums font-mono text-xs font-semibold text-fg-secondary">
@@ -267,7 +267,7 @@ export const ParametricBufferPanel: React.FC<ParametricBufferPanelProps> = ({
               className="h-2 w-full cursor-pointer appearance-none rounded-full bg-muted accent-primary-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
             />
           </div>
-          <div className="flex justify-between tabular-nums font-mono text-xs font-semibold text-surface-500">
+          <div className="flex justify-between tabular-nums font-mono text-xs font-semibold text-fg-secondary">
             <span>0</span>
             <span>{sliderMax.toLocaleString()} {unit}</span>
           </div>
@@ -299,8 +299,8 @@ export const ParametricBufferPanel: React.FC<ParametricBufferPanelProps> = ({
             className={cn(
               'inline-flex flex-1 min-h-[44px] items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-xs font-bold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
               canGenerate
-                ? 'bg-primary-600 text-surface-50 hover:bg-primary-500 shadow-md cursor-pointer'
-                : 'bg-muted text-surface-400 dark:text-surface-500 cursor-not-allowed'
+                ? 'bg-primary-600 text-white hover:bg-primary-500 shadow-md cursor-pointer'
+                : 'bg-muted text-fg-secondary cursor-not-allowed'
             )}
           >
             <CircleDashed className="h-4 w-4" aria-hidden />
@@ -313,8 +313,8 @@ export const ParametricBufferPanel: React.FC<ParametricBufferPanelProps> = ({
             className={cn(
               'inline-flex items-center justify-center rounded-xl border px-4 py-2.5 text-xs font-semibold transition-colors',
               canClear
-                ? 'border-border-default bg-elevated text-fg-secondary hover:bg-surface-100 cursor-pointer'
-                : 'border-transparent bg-muted text-surface-400 cursor-not-allowed',
+                ? 'border-border-default bg-elevated text-fg-secondary hover:bg-muted cursor-pointer'
+                : 'border-transparent bg-muted text-fg-secondary cursor-not-allowed',
               'min-h-[44px] min-w-[88px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring'
             )}
           >

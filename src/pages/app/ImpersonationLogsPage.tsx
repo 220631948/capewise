@@ -97,14 +97,14 @@ export const ImpersonationLogsPage: React.FC = () => {
           <h1 className="text-2xl font-bold tracking-tight text-fg-primary font-display">
             Platform Session Impersonation Logs
           </h1>
-          <p className="text-surface-500 text-xs mt-1">
+          <p className="text-fg-secondary text-xs mt-1">
             Real-time audit trailing of administrative logins and cross-user browsing tasks.
           </p>
         </div>
 
         <button
           onClick={fetchLogs}
-          className="p-2 bg-elevated border border-border-default text-fg-secondary hover:text-surface-900 dark:hover:text-white rounded-lg cursor-pointer flex items-center gap-1.5 text-xs font-semibold shadow-xs"
+          className="p-2 bg-elevated border border-border-default text-fg-secondary hover:text-fg-primary dark:hover:text-white rounded-lg cursor-pointer flex items-center gap-1.5 text-xs font-semibold shadow-xs"
         >
           <RefreshCw className="w-3.5 h-3.5" />
           <span>Refresh Audit Vault</span>
@@ -113,7 +113,7 @@ export const ImpersonationLogsPage: React.FC = () => {
 
       <div className="flex max-w-md items-center gap-2 px-3 py-2 rounded-lg bg-elevated border border-border-default focus-within:border-state-success shadow-xs transition-all">
         <label htmlFor="impersonation-logs-search-input" className="sr-only">Filter audit logs by ID, admin/target UID, or emails</label>
-        <Search className="w-4 h-4 text-surface-400 dark:text-surface-500 shrink-0" />
+        <Search className="w-4 h-4 text-fg-secondary shrink-0" />
         <input
           id="impersonation-logs-search-input"
           name="impersonationLogsSearch"
@@ -122,7 +122,7 @@ export const ImpersonationLogsPage: React.FC = () => {
           value={search}
           onChange={e => setSearch(e.target.value)}
           aria-label="Filter audit logs by ID, admin/target UID, or emails"
-          className="bg-transparent border-0 text-fg-primary outline-none placeholder-surface-400 dark:placeholder-surface-600 text-xs flex-1"
+          className="bg-transparent border-0 text-fg-primary outline-none placeholder-fg-placeholder text-xs flex-1"
         />
       </div>
 
@@ -131,7 +131,7 @@ export const ImpersonationLogsPage: React.FC = () => {
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs tabular-nums text-fg-secondary">
             <caption className="sr-only">Impersonation audit log with reference, admin, target user, action mode and time.</caption>
-            <thead className="bg-elevated/40 text-[10px] font-mono text-surface-500 uppercase tracking-wider border-b border-border-default">
+            <thead className="bg-elevated/40 text-[10px] font-mono text-fg-secondary uppercase tracking-wider border-b border-border-default">
               <tr>
                 <th scope="col" className="py-3 px-4">Log Reference ID</th>
                 <th scope="col" className="py-3 px-4">Authorized Admin</th>
@@ -143,20 +143,20 @@ export const ImpersonationLogsPage: React.FC = () => {
             <tbody className="divide-y divide-border-default">
               {loading ? (
                 <tr>
-                  <td colSpan={5} className="py-8 text-center text-surface-400">
+                  <td colSpan={5} className="py-8 text-center text-fg-secondary">
                     Querying audit trails...
                   </td>
                 </tr>
               ) : filteredLogs.length === 0 ? (
                 <tr>
-                  <td colSpan={5} className="py-8 text-center text-surface-400">
+                  <td colSpan={5} className="py-8 text-center text-fg-secondary">
                     No session actions reported.
                   </td>
                 </tr>
               ) : (
                 filteredLogs.map(log => (
                   <tr key={log.id} className="hover:bg-muted/10 transition-colors">
-                    <td className="py-4 px-4 font-mono text-[11px] text-surface-400 dark:text-surface-500">
+                    <td className="py-4 px-4 font-mono text-[11px] text-fg-secondary">
                       {log.id}
                     </td>
                     <td className="py-4 px-4">
@@ -164,7 +164,7 @@ export const ImpersonationLogsPage: React.FC = () => {
                         <span className="font-semibold text-fg-primary">
                           {log.extra?.adminEmail || 'GCP Admin Claim'}
                         </span>
-                        <span className="text-[10px] text-surface-400 dark:text-surface-500 font-mono mt-0.5 truncate max-w-[150px]">
+                        <span className="text-[10px] text-fg-secondary font-mono mt-0.5 truncate max-w-[150px]">
                           UID: {log.adminUid}
                         </span>
                       </div>
@@ -174,7 +174,7 @@ export const ImpersonationLogsPage: React.FC = () => {
                         <span className="font-semibold text-fg-primary">
                           {log.extra?.targetEmail || 'Client Analyst'}
                         </span>
-                        <span className="text-[10px] text-surface-400 dark:text-surface-500 font-mono mt-0.5 truncate max-w-[150px]">
+                        <span className="text-[10px] text-fg-secondary font-mono mt-0.5 truncate max-w-[150px]">
                           UID: {log.targetUid}
                         </span>
                       </div>
@@ -188,7 +188,7 @@ export const ImpersonationLogsPage: React.FC = () => {
                         {log.extra?.mode?.toUpperCase() || 'IMPERSONATE'}
                       </span>
                     </td>
-                    <td className="py-4 px-4 text-right text-[11px] font-mono text-surface-400 dark:text-surface-500">
+                    <td className="py-4 px-4 text-right text-[11px] font-mono text-fg-secondary">
                       {log.timestamp ? new Date(log.timestamp).toLocaleString() : 'N/A'}
                     </td>
                   </tr>

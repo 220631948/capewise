@@ -1,11 +1,13 @@
 <!--
 FILE: docs/engineering/domains/design-tokens.md
-PURPOSE: Canonical Tailwind v4 token contract - surface range, valid shades, semantic status
-  colors, map layer ordering, and archived theme files (AGENTS.md §7 detail layer).
+PURPOSE: Canonical Tailwind v4 token contract - semantic role surfaces, overlay scrim tokens,
+  valid shades, semantic status colors, map layer ordering, and archived theme files
+  (AGENTS.md → "Design System & Token Contract" detail layer).
 CANONICAL-FOR: src/index.css, src/**/*.tsx, src/components/ui/**, src/components/map/**,
   src/pages/app/**
-LAST-VERIFIED: 2026-12-27
+LAST-VERIFIED: 2026-12-28
 CHANGE NOTES:
+  - 2026-12-28: retired legacy surface-* utilities outside .public-editorial in favor of semantic role tokens (bg-canvas/elevated/muted/inverse/scrim, text-fg-*, border-border-*).
   - 2026-12-27: documented unlocked variable font weight axes (Inter 100 900, JetBrains Mono 400 800) and 10px text-caption compact typography floor.
   - 2026-10-02: promoted from .claude/rules/design-tokens.md during instruction-system refactor; fact corrections applied
 -->
@@ -31,13 +33,18 @@ CHANGE NOTES:
 `primary-500` = `#0e98d9` (ocean blue). `indigo-*` is aliased to the same scale. Use
 `primary-*` tokens, never raw hex and never `indigo-*`.
 
-## Surfaces
+## Surfaces and Semantic Role Tokens
 
-Use `surface-50` through `surface-900` for surfaces and borders. They flip automatically in
-dark mode. Never use `white`, `black`, `slate-*`, or `zinc-*`.
+Use semantic role tokens for all authenticated app surfaces, text, and borders:
 
-`surface-950` is defined in `src/index.css` but is **not sanctioned for surface use** - it is
-outside the documented 50–900 range. Do not reach for it.
+- **Backgrounds**: `bg-canvas` (page/app backdrop), `bg-elevated` (cards, modals, drawers, popovers), `bg-muted` (inset panels, secondary surfaces, subtle hover fills), `bg-inverse` (inverted high-contrast callouts/tooltips).
+- **Foregrounds**: `text-fg-primary`, `text-fg-secondary`, `text-fg-muted`, `text-fg-placeholder`, `text-fg-inverse`, `text-fg-on-primary`.
+- **Borders**: `border-border-default` (structural/card dividers), `border-border-subtle` (hairline dividers), `border-border-control` (WCAG 2.2 AA ≥3:1 interactive form control borders).
+- **Non-inverting overlay scrims**: `bg-scrim`, `bg-scrim-subtle`, `text-fg-on-scrim`, `text-fg-on-scrim-muted`, `border-border-on-scrim` — always dark in both light and dark modes for satellite/imagery overlays (e.g. `FeaturePopup` street-view hero, `WebGLBackground`).
+
+These semantic tokens adapt automatically between `:root` (light mode) and `.dark` (dark mode) without `dark:` overrides. Never use `white`, `black`, `slate-*`, `gray-*`, `zinc-*`, `neutral-*`, or `stone-*`.
+
+Legacy numeric `surface-50` through `surface-950` utilities are **retired outside `.public-editorial`** and fail closed in `npm run ui:tokens`. In `src/index.css`, `@theme` `--color-surface-*` resolves exclusively to `--editorial-surface-*` variables defined inside `.public-editorial`. Do not pair `text-white` with `bg-canvas`, `bg-elevated`, or `bg-muted`, and never write `dark:(bg|from|via|to)-surface-(700|800|900)`.
 
 ## Semantic status
 

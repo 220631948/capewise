@@ -137,7 +137,7 @@ export const DataStatusBanner: React.FC<DataStatusBannerProps> = ({
       >
         {msg.type === 'error' ? <AlertCircle className="h-4 w-4 shrink-0 mt-0.5 text-state-error" /> : <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5 text-state-warning" />}
         <div>
-          <strong className="block mb-0.5 font-semibold text-surface-900 dark:text-white">{source.label}</strong>
+          <strong className="block mb-0.5 font-semibold text-fg-primary dark:text-white">{source.label}</strong>
           <span className="text-fg-secondary">{msg.text}</span>
         </div>
       </div>

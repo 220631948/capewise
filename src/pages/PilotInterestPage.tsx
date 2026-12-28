@@ -157,31 +157,31 @@ export const PilotInterestPage: React.FC = () => {
   };
 
   return (
-    <div className="public-editorial min-h-screen bg-surface-950 text-surface-100 py-12 px-4 sm:px-6 lg:px-8">
+    <div className="public-editorial min-h-screen bg-canvas text-fg-primary py-12 px-4 sm:px-6 lg:px-8">
       <nav
         aria-label="Breadcrumb"
-        className="mb-8 max-w-2xl mx-auto flex items-center gap-2 text-xs font-mono text-surface-200 uppercase tracking-wider"
+        className="mb-8 max-w-2xl mx-auto flex items-center gap-2 text-xs font-mono text-fg-secondary uppercase tracking-wider"
       >
         <Link
           to="/"
-          className="inline-flex min-h-[44px] items-center gap-1 hover:text-surface-100 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+          className="inline-flex min-h-[44px] items-center gap-1 hover:text-fg-primary transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
         >
           <ArrowRight className="w-3 h-3 rotate-180" /> Home
         </Link>
         <span aria-hidden="true">&rsaquo;</span>
-        <span className="text-surface-200">Request</span>
+        <span className="text-fg-secondary">Request</span>
       </nav>
 
       <div className="max-w-2xl mx-auto space-y-8">
         <header className="space-y-3">
-          <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-surface-900 border border-surface-700 text-primary-400 text-xs font-semibold tracking-wide uppercase">
+          <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-elevated border border-border-default text-primary-400 text-xs font-semibold tracking-wide uppercase">
             <Mail className="w-4 h-4" />
             Request & Pilot Interest
           </div>
-          <h1 className="text-3xl sm:text-4xl font-extrabold tracking-tight text-surface-50">
+          <h1 className="text-3xl sm:text-4xl font-extrabold tracking-tight text-fg-primary">
             Request a dossier
           </h1>
-          <p className="text-sm sm:text-base text-surface-300 leading-relaxed">
+          <p className="text-sm sm:text-base text-fg-secondary leading-relaxed">
             Online checkout is not live yet. Leave an email address and we will confirm your request
             by email before any payment is arranged. Rate figures in every report are advisory and
             must be confirmed against the current municipal valuation roll.
@@ -191,26 +191,26 @@ export const PilotInterestPage: React.FC = () => {
         {status === 'success' ? (
           <div
             role="status"
-            className="rounded-lg border border-surface-700 bg-surface-900 p-6 space-y-3"
+            className="rounded-lg border border-border-default bg-elevated p-6 space-y-3"
           >
             <div className="flex items-center gap-2 text-state-success">
               <CheckCircle2 className="w-5 h-5" />
               <h2 className="text-lg font-semibold">Request recorded</h2>
             </div>
-            <p className="text-sm text-surface-300 leading-relaxed">
+            <p className="text-sm text-fg-secondary leading-relaxed">
               Your request has been recorded. A reply will be sent to the email address you
               provided. No payment has been taken and no dossier has been issued yet.
             </p>
             <div className="flex flex-wrap gap-4 pt-2">
               <Link
                 to="/app/map"
-                className="inline-flex min-h-[44px] items-center gap-2 rounded-md bg-primary-500 px-4 text-sm font-semibold text-surface-950 hover:bg-primary-400 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                className="inline-flex min-h-[44px] items-center gap-2 rounded-md bg-primary-500 px-4 text-sm font-semibold text-fg-on-primary hover:bg-primary-400 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
               >
                 Open the live map <ArrowRight className="w-4 h-4" />
               </Link>
               <Link
                 to="/support"
-                className="inline-flex min-h-[44px] items-center gap-2 rounded-md border border-surface-700 px-4 text-sm font-semibold text-surface-200 hover:text-surface-100 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                className="inline-flex min-h-[44px] items-center gap-2 rounded-md border border-border-default px-4 text-sm font-semibold text-fg-secondary hover:text-fg-primary transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
               >
                 Contact support
               </Link>
@@ -219,7 +219,7 @@ export const PilotInterestPage: React.FC = () => {
         ) : (
           <form onSubmit={handleSubmit} noValidate className="space-y-6">
             <div className="space-y-2">
-              <label htmlFor="pilot-email" className="block text-sm font-semibold text-surface-100">
+              <label htmlFor="pilot-email" className="block text-sm font-semibold text-fg-primary">
                 Email address
               </label>
               <input
@@ -231,7 +231,7 @@ export const PilotInterestPage: React.FC = () => {
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="you@example.com"
-                className="w-full min-h-[44px] rounded-md border border-border-control bg-surface-900 px-3 text-sm text-surface-50 placeholder:text-fg-placeholder placeholder:opacity-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                className="w-full min-h-[44px] rounded-md border border-border-control bg-elevated px-3 text-sm text-fg-primary placeholder:text-fg-placeholder placeholder:opacity-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
               />
               {email.length > 0 && !emailValid && (
                 <p className="text-xs text-state-error">
@@ -241,13 +241,13 @@ export const PilotInterestPage: React.FC = () => {
             </div>
 
             <fieldset className="space-y-3">
-              <legend className="text-sm font-semibold text-surface-100">
+              <legend className="text-sm font-semibold text-fg-primary">
                 What are you looking for?
               </legend>
               {INTENTS.map((option) => (
                 <label
                   key={option.id}
-                  className="flex cursor-pointer gap-3 rounded-md border border-surface-700 bg-surface-900 p-3 has-[:checked]:border-primary-500"
+                  className="flex cursor-pointer gap-3 rounded-md border border-border-default bg-elevated p-3 has-[:checked]:border-primary-500"
                 >
                   <input
                     type="radio"
@@ -258,8 +258,8 @@ export const PilotInterestPage: React.FC = () => {
                     className="mt-1 h-4 w-4 accent-primary-500"
                   />
                   <span className="space-y-0.5">
-                    <span className="block text-sm font-medium text-surface-50">{option.label}</span>
-                    <span className="block text-xs text-surface-300">{option.hint}</span>
+                    <span className="block text-sm font-medium text-fg-primary">{option.label}</span>
+                    <span className="block text-xs text-fg-secondary">{option.hint}</span>
                   </span>
                 </label>
               ))}
@@ -267,8 +267,8 @@ export const PilotInterestPage: React.FC = () => {
 
             <div className="grid gap-4 sm:grid-cols-2">
               <div className="space-y-2">
-                <label htmlFor="pilot-erf" className="block text-sm font-semibold text-surface-100">
-                  Erf number <span className="font-normal text-surface-300">(optional)</span>
+                <label htmlFor="pilot-erf" className="block text-sm font-semibold text-fg-primary">
+                  Erf number <span className="font-normal text-fg-secondary">(optional)</span>
                 </label>
                 <input
                   id="pilot-erf"
@@ -277,15 +277,15 @@ export const PilotInterestPage: React.FC = () => {
                   value={erfNumber}
                   onChange={(e) => setErfNumber(e.target.value)}
                   placeholder="1042"
-                  className="w-full min-h-[44px] rounded-md border border-border-control bg-surface-900 px-3 text-sm text-surface-50 placeholder:text-fg-placeholder placeholder:opacity-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                  className="w-full min-h-[44px] rounded-md border border-border-control bg-elevated px-3 text-sm text-fg-primary placeholder:text-fg-placeholder placeholder:opacity-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
                 />
               </div>
               <div className="space-y-2">
                 <label
                   htmlFor="pilot-suburb"
-                  className="block text-sm font-semibold text-surface-100"
+                  className="block text-sm font-semibold text-fg-primary"
                 >
-                  Suburb <span className="font-normal text-surface-300">(optional)</span>
+                  Suburb <span className="font-normal text-fg-secondary">(optional)</span>
                 </label>
                 <input
                   id="pilot-suburb"
@@ -294,14 +294,14 @@ export const PilotInterestPage: React.FC = () => {
                   value={suburb}
                   onChange={(e) => setSuburb(e.target.value)}
                   placeholder="Gardens"
-                  className="w-full min-h-[44px] rounded-md border border-border-control bg-surface-900 px-3 text-sm text-surface-50 placeholder:text-fg-placeholder placeholder:opacity-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                  className="w-full min-h-[44px] rounded-md border border-border-control bg-elevated px-3 text-sm text-fg-primary placeholder:text-fg-placeholder placeholder:opacity-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
                 />
               </div>
             </div>
 
             <div className="space-y-2">
-              <label htmlFor="pilot-note" className="block text-sm font-semibold text-surface-100">
-                Anything else <span className="font-normal text-surface-300">(optional)</span>
+              <label htmlFor="pilot-note" className="block text-sm font-semibold text-fg-primary">
+                Anything else <span className="font-normal text-fg-secondary">(optional)</span>
               </label>
               <textarea
                 id="pilot-note"
@@ -310,29 +310,29 @@ export const PilotInterestPage: React.FC = () => {
                 value={note}
                 onChange={(e) => setNote(e.target.value)}
                 placeholder="Zoning questions, intended use, or timing."
-                className="w-full rounded-md border border-border-control bg-surface-900 px-3 py-2 text-sm text-surface-50 placeholder:text-fg-placeholder placeholder:opacity-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                className="w-full rounded-md border border-border-control bg-elevated px-3 py-2 text-sm text-fg-primary placeholder:text-fg-placeholder placeholder:opacity-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
               />
             </div>
 
             {status === 'error' && (
               <div
                 role="alert"
-                className="flex items-start gap-2 rounded-md border border-state-error/40 bg-surface-900 p-3"
+                className="flex items-start gap-2 rounded-md border border-state-error/40 bg-elevated p-3"
               >
                 <AlertTriangle className="mt-0.5 w-4 h-4 shrink-0 text-state-error" />
-                <p className="text-sm text-surface-200">{errorMessage}</p>
+                <p className="text-sm text-fg-secondary">{errorMessage}</p>
               </div>
             )}
 
             <button
               type="submit"
               disabled={!emailValid || status === 'submitting'}
-              className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-md bg-primary-500 px-5 text-sm font-semibold text-surface-950 transition-colors hover:bg-primary-400 disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+              className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-md bg-primary-500 px-5 text-sm font-semibold text-fg-on-primary transition-colors hover:bg-primary-400 disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
             >
               {status === 'submitting' ? 'Sending…' : 'Send request'}
             </button>
 
-            <p className="flex items-start gap-2 text-xs text-surface-300 leading-relaxed">
+            <p className="flex items-start gap-2 text-xs text-fg-secondary leading-relaxed">
               <MapPin className="mt-0.5 w-3.5 h-3.5 shrink-0" />
               We store only what you type here plus the page it came from — no account, no payment
               details, no location tracking.

@@ -66,7 +66,7 @@ const GEO_BADGE_STYLES: Record<GeoBadgeVariant, string> = {
   authority: "border-primary-500/35 bg-primary-500/10 text-primary-200",
   live: "border-accent-cyan-500/30 bg-accent-cyan-500/10 text-accent-cyan-200",
   tier: "border-accent-emerald-500/30 bg-accent-emerald-500/10 text-accent-emerald-200",
-  crs: "border-surface-50/15 bg-surface-800/60 text-surface-300 font-mono",
+  crs: "border-border-default/15 bg-muted/60 text-fg-secondary font-mono",
   open: "border-fynbos-green/30 bg-fynbos-green/10 text-accent-emerald-300",
 };
 
@@ -118,23 +118,23 @@ export interface LayerChipProps {
 const LAYER_COLOR_CLASSES: Record<string, { active: string; inactive: string }> = {
   primary: {
     active: "border-primary-500/60 bg-primary-500/15 text-primary-300",
-    inactive: "border-surface-700/60 bg-surface-800/50 text-surface-400",
+    inactive: "border-border-default/60 bg-muted/50 text-fg-secondary",
   },
   cyan: {
     active: "border-accent-cyan-500/60 bg-accent-cyan-500/15 text-accent-cyan-300",
-    inactive: "border-surface-700/60 bg-surface-800/50 text-surface-400",
+    inactive: "border-border-default/60 bg-muted/50 text-fg-secondary",
   },
   emerald: {
     active: "border-accent-emerald-500/60 bg-accent-emerald-500/15 text-accent-emerald-300",
-    inactive: "border-surface-700/60 bg-surface-800/50 text-surface-400",
+    inactive: "border-border-default/60 bg-muted/50 text-fg-secondary",
   },
   amber: {
     active: "border-accent-amber-500/60 bg-accent-amber-500/15 text-accent-amber-300",
-    inactive: "border-surface-700/60 bg-surface-800/50 text-surface-400",
+    inactive: "border-border-default/60 bg-muted/50 text-fg-secondary",
   },
   rose: {
     active: "border-accent-rose-500/60 bg-accent-rose-500/15 text-accent-rose-300",
-    inactive: "border-surface-700/60 bg-surface-800/50 text-surface-400",
+    inactive: "border-border-default/60 bg-muted/50 text-fg-secondary",
   },
 };
 
@@ -199,11 +199,11 @@ export const SpatialMetric: React.FC<SpatialMetricProps> = ({
       >
         {value}
       </div>
-      <div className="mt-1 text-xs font-bold uppercase tracking-wider text-surface-300">
+      <div className="mt-1 text-xs font-bold uppercase tracking-wider text-fg-secondary">
         {label}
       </div>
       {subLabel && (
-        <div className="mt-0.5 text-[11px] text-surface-500">{subLabel}</div>
+        <div className="mt-0.5 text-[11px] text-fg-secondary">{subLabel}</div>
       )}
     </motion.div>
   );
@@ -260,14 +260,14 @@ export const SectionDivider: React.FC<SectionDividerProps> = ({
     className="relative flex items-center gap-4 py-2"
     aria-hidden="true"
   >
-    <div className="h-px flex-1 bg-linear-to-r from-transparent via-surface-700/60 to-surface-700/60" />
-    <div className="flex shrink-0 items-center gap-2 rounded-full border border-surface-700/50 bg-surface-900/70 px-3 py-1 backdrop-blur-sm">
+    <div className="h-px flex-1 bg-linear-to-r from-transparent via-muted/60 to-muted/60" />
+    <div className="flex shrink-0 items-center gap-2 rounded-full border border-border-default/50 bg-elevated/70 px-3 py-1 backdrop-blur-sm">
       <MapPin className="h-3 w-3 text-primary-500" />
-      <span className="font-mono text-[10px] font-bold uppercase tracking-widest text-surface-200">
+      <span className="font-mono text-[10px] font-bold uppercase tracking-widest text-fg-secondary">
         {label ?? coord}
       </span>
     </div>
-    <div className="h-px flex-1 bg-linear-to-l from-transparent via-surface-700/60 to-surface-700/60" />
+    <div className="h-px flex-1 bg-linear-to-l from-transparent via-muted/60 to-muted/60" />
   </div>
 );
 
@@ -310,7 +310,7 @@ export const SpatialSectionHeader: React.FC<SpatialSectionHeaderProps> = ({
         {title}
       </h2>
       {subtitle && (
-        <p className="text-base font-light leading-relaxed text-balance text-surface-300 sm:text-lg">
+        <p className="text-base font-light leading-relaxed text-balance text-fg-secondary sm:text-lg">
           {subtitle}
         </p>
       )}
@@ -335,7 +335,7 @@ export const SpatialStepBadge: React.FC<SpatialStepBadgeProps> = ({
     className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full border font-mono text-xs font-bold ${
       active
         ? "border-primary-500/60 bg-primary-500/20 text-primary-300"
-        : "border-surface-700/60 bg-surface-800/50 text-surface-500"
+        : "border-border-default/60 bg-muted/50 text-fg-secondary"
     }`}
   >
     {String(step).padStart(2, "0")}
@@ -368,17 +368,17 @@ export const InsightCard: React.FC<InsightCardProps> = ({
 }) => {
   const styles = INSIGHT_ACCENT[accent] ?? INSIGHT_ACCENT.primary;
   return (
-    <div className="flex items-center gap-3 rounded-xl border border-surface-700/60 bg-surface-900/60 px-4 py-3 backdrop-blur-sm">
-      <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-surface-800/80 text-surface-300">
+    <div className="flex items-center gap-3 rounded-xl border border-border-default/60 bg-elevated/60 px-4 py-3 backdrop-blur-sm">
+      <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-muted/80 text-fg-secondary">
         <Icon className="h-4 w-4" aria-hidden="true" />
       </div>
       <div className="min-w-0">
-        <div className="truncate text-[11px] font-semibold uppercase tracking-wider text-surface-400">
+        <div className="truncate text-[11px] font-semibold uppercase tracking-wider text-fg-secondary">
           {title}
         </div>
         <div className={`font-mono text-sm font-bold ${styles.value}`}>
           {value}
-          {unit && <span className="ml-1 text-[10px] font-normal text-surface-500">{unit}</span>}
+          {unit && <span className="ml-1 text-[10px] font-normal text-fg-secondary">{unit}</span>}
         </div>
       </div>
       <span

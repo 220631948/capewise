@@ -76,7 +76,7 @@ export const AddressValidationPanel: React.FC<AddressValidationPanelProps> = ({ 
         validate();
     }, [address]);
 
-    if (loading) return <div className="h-24 animate-pulse bg-surface-50 rounded-xl border border-surface-200" />;
+    if (loading) return <div className="h-24 animate-pulse bg-elevated rounded-xl border border-border-default" />;
     if (!result || !result.address) return null;
 
     const verdict = result.verdict ?? { addressComplete: false, validationGranularity: 'ESTIMATED', hasUnconfirmedComponents: true };
@@ -98,18 +98,18 @@ export const AddressValidationPanel: React.FC<AddressValidationPanelProps> = ({ 
                 <div className="flex items-start gap-2">
                     <SearchCheck className="w-4 h-4 text-state-success mt-0.5 shrink-0" />
                     <div>
-                        <p className="text-[11px] font-bold text-surface-900 leading-none">Standardized Postal Address</p>
-                        <p className="text-[10px] text-surface-500 mt-1">{addressData.formattedAddress}</p>
+                        <p className="text-[11px] font-bold text-fg-primary leading-none">Standardized Postal Address</p>
+                        <p className="text-[10px] text-fg-secondary mt-1">{addressData.formattedAddress}</p>
                     </div>
                 </div>
 
                 <div className="grid grid-cols-2 gap-2 pt-1">
-                    <div className="bg-surface-50/50 p-2 rounded border border-state-success/50">
-                        <span className="text-caption uppercase font-bold text-surface-400 block mb-0.5">Match Level</span>
-                        <span className="text-[10px] font-bold text-surface-700">{verdict.validationGranularity}</span>
+                    <div className="bg-canvas/50 p-2 rounded border border-state-success/50">
+                        <span className="text-caption uppercase font-bold text-fg-secondary block mb-0.5">Match Level</span>
+                        <span className="text-[10px] font-bold text-fg-primary">{verdict.validationGranularity}</span>
                     </div>
-                    <div className="bg-surface-50/50 p-2 rounded border border-state-success/50">
-                        <span className="text-caption uppercase font-bold text-surface-400 block mb-0.5">Verification</span>
+                    <div className="bg-canvas/50 p-2 rounded border border-state-success/50">
+                        <span className="text-caption uppercase font-bold text-fg-secondary block mb-0.5">Verification</span>
                         <span className="text-[10px] font-bold text-state-success flex items-center gap-1">
                             {verdict.hasUnconfirmedComponents ? (
                                 <><AlertTriangle className="w-2.5 h-2.5 text-state-warning" /> Unconfirmed</>

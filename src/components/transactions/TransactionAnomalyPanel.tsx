@@ -64,9 +64,9 @@ export const TransactionAnomalyPanel: React.FC<Props> = ({ anomaly, className })
   };
 
   return (
-    <div className={cn("bg-surface-50 p-4 rounded-lg border border-surface-200 mt-4", className)}>
+    <div className={cn("bg-elevated p-4 rounded-lg border border-border-default mt-4", className)}>
       <div className="flex items-start justify-between mb-3">
-        <span className="text-[10px] uppercase font-bold text-surface-400 tracking-wider flex items-center gap-1.5">
+        <span className="text-[10px] uppercase font-bold text-fg-secondary tracking-wider flex items-center gap-1.5">
           <ActivitySquare className="h-3 w-3" /> Transaction Screening
         </span>
         <ConfidenceScoreBadge 
@@ -79,9 +79,9 @@ export const TransactionAnomalyPanel: React.FC<Props> = ({ anomaly, className })
         {getSeverityIcon(anomaly.severity)}
         <div>
           <div className="flex items-center gap-2">
-            <span className="text-lg font-bold text-surface-900 leading-none">Unusual Pattern Detected</span>
+            <span className="text-lg font-bold text-fg-primary leading-none">Unusual Pattern Detected</span>
           </div>
-          <p className="text-[10px] text-surface-500 mt-0.5">Automated algorithmic flag based on record history.</p>
+          <p className="text-[10px] text-fg-secondary mt-0.5">Automated algorithmic flag based on record history.</p>
         </div>
         <div className={cn("ml-auto px-2 py-1 rounded border text-[10px] font-bold uppercase", getSeverityStyles(anomaly.severity))}>
           {anomaly.severity} Priority
@@ -90,29 +90,29 @@ export const TransactionAnomalyPanel: React.FC<Props> = ({ anomaly, className })
 
       <div className="space-y-2 mb-3">
         {anomaly.reasons.map((r) => (
-          <div key={r.code} className="bg-surface-50 border border-surface-200 rounded p-2.5 flex items-start gap-2 shadow-sm">
+          <div key={r.code} className="bg-elevated border border-border-default rounded p-2.5 flex items-start gap-2 shadow-sm">
             <div className="mt-0.5">
               <div className="h-2 w-2 rounded-full bg-state-warning" />
             </div>
             <div>
-              <p className="text-xs font-semibold text-surface-800">{r.code.replace(/_/g, ' ')}</p>
-              <p className="text-[10px] text-surface-500 mt-0.5 leading-relaxed">{r.description}</p>
+              <p className="text-xs font-semibold text-fg-primary">{r.code.replace(/_/g, ' ')}</p>
+              <p className="text-[10px] text-fg-secondary mt-0.5 leading-relaxed">{r.description}</p>
             </div>
           </div>
         ))}
       </div>
 
-      <div className="mt-3 p-2.5 bg-surface-50 border border-surface-200 rounded flex gap-2">
-        <HelpCircle className="w-3.5 h-3.5 text-surface-400 mt-0.5 shrink-0" />
-        <p className="text-[10px] text-surface-500 leading-relaxed">
-          <strong className="block text-surface-600 mb-0.5">Automated Screening Notification</strong>
+      <div className="mt-3 p-2.5 bg-canvas border border-border-default rounded flex gap-2">
+        <HelpCircle className="w-3.5 h-3.5 text-fg-secondary mt-0.5 shrink-0" />
+        <p className="text-[10px] text-fg-secondary leading-relaxed">
+          <strong className="block text-fg-secondary mb-0.5">Automated Screening Notification</strong>
           These flags indicate statistical or temporal anomalies in the cadastral/transaction dataset. They do not constitute proof of irregularity or fraud, and are intended solely to assist in prioritizing manual file reviews.
         </p>
       </div>
 
-      <div className="mt-3 pt-2 pl-1 border-t border-surface-200 flex justify-between items-center">
-         <span className="text-caption text-surface-400">Score: {anomaly.score}/100</span>
-         <span className="text-caption text-surface-400">{new Date(anomaly.evaluatedAt).toLocaleString()}</span>
+      <div className="mt-3 pt-2 pl-1 border-t border-border-default flex justify-between items-center">
+         <span className="text-caption text-fg-secondary">Score: {anomaly.score}/100</span>
+         <span className="text-caption text-fg-secondary">{new Date(anomaly.evaluatedAt).toLocaleString()}</span>
       </div>
     </div>
   );

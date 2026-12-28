@@ -826,14 +826,14 @@ export const RatesCalculatorPanel: React.FC<RatesCalculatorPanelProps> = ({
   };
 
   const cardShellClass = isEditorial
-    ? 'rounded-xl border border-surface-800 bg-surface-900 text-surface-100 p-5 sm:p-6'
-    : 'rounded-xl border border-surface-200 bg-surface-100/70 text-surface-900 p-4 sm:p-5';
+    ? 'rounded-xl border border-border-default bg-elevated text-fg-primary p-5 sm:p-6'
+    : 'rounded-xl border border-border-default bg-muted/70 text-fg-secondary p-4 sm:p-5';
 
-  const subtleTextClass = isEditorial ? 'text-surface-300' : 'text-surface-600';
-  const headingTextClass = isEditorial ? 'text-surface-50' : 'text-surface-900';
+  const subtleTextClass = isEditorial ? 'text-fg-secondary' : 'text-fg-secondary';
+  const headingTextClass = isEditorial ? 'text-fg-primary' : 'text-fg-secondary';
   const inputSurfaceClass = isEditorial
-    ? 'bg-surface-800 border-surface-700 text-surface-50 placeholder:text-surface-400'
-    : 'bg-surface-50 border-surface-300 text-surface-900 placeholder:text-surface-500';
+    ? 'bg-muted border-border-default text-fg-primary placeholder:text-fg-placeholder'
+    : 'bg-elevated border-border-default text-fg-secondary placeholder:text-fg-placeholder';
 
   return (
     <section aria-label="City of Cape Town FY2026/27 Rates Calculator" className="space-y-5">
@@ -921,7 +921,7 @@ export const RatesCalculatorPanel: React.FC<RatesCalculatorPanelProps> = ({
 
         {/* Live Erf Lookup (Editorial Mode) */}
         {isEditorial && (
-          <div className="mt-5 rounded-lg border border-surface-700/70 bg-surface-800/50 p-4 space-y-3">
+          <div className="mt-5 rounded-lg border border-border-default/70 bg-muted/50 p-4 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
                 <p className="text-xs font-semibold uppercase tracking-wider text-primary-400">
@@ -978,7 +978,7 @@ export const RatesCalculatorPanel: React.FC<RatesCalculatorPanelProps> = ({
               <button
                 type="submit"
                 disabled={isLookingUpErf}
-                className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-lg bg-primary-700 px-4 py-2 text-xs font-semibold text-surface-50 hover:bg-primary-800 disabled:opacity-60 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-lg bg-primary-700 px-4 py-2 text-xs font-semibold text-fg-primary hover:bg-primary-800 disabled:opacity-60 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
               >
                 {isLookingUpErf ? (
                   <RefreshCw className="h-4 w-4 animate-spin" aria-hidden="true" />
@@ -1004,7 +1004,7 @@ export const RatesCalculatorPanel: React.FC<RatesCalculatorPanelProps> = ({
                       key={suburbOption}
                       type="button"
                       onClick={() => handleSelectAmbiguousSuburb(suburbOption)}
-                      className="inline-flex min-h-[44px] items-center rounded-lg border border-state-warning/50 bg-surface-900 px-3 py-1.5 text-xs font-semibold text-surface-100 hover:bg-surface-800 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                      className="inline-flex min-h-[44px] items-center rounded-lg border border-state-warning/50 bg-elevated px-3 py-1.5 text-xs font-semibold text-fg-primary hover:bg-muted transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
                     >
                       {suburbOption}
                     </button>
@@ -1024,10 +1024,10 @@ export const RatesCalculatorPanel: React.FC<RatesCalculatorPanelProps> = ({
             )}
 
             {resolvedParcel && (
-              <div className="rounded-lg border border-primary-500/30 bg-surface-900/70 p-3.5 space-y-2.5 text-xs">
+              <div className="rounded-lg border border-primary-500/30 bg-elevated/70 p-3.5 space-y-2.5 text-xs">
                 <div className="flex flex-wrap items-start justify-between gap-2">
                   <div className="space-y-1">
-                    <p className="font-semibold text-surface-50 flex items-center gap-1.5">
+                    <p className="font-semibold text-fg-primary flex items-center gap-1.5">
                       <MapPin className="h-3.5 w-3.5 text-primary-400 shrink-0" aria-hidden="true" />
                       <span>
                         Erf {resolvedParcel.erfNumber}
@@ -1040,13 +1040,13 @@ export const RatesCalculatorPanel: React.FC<RatesCalculatorPanelProps> = ({
                   </div>
                   <div className="flex flex-wrap items-center gap-2 font-mono text-[11px]">
                     {resolvedParcel.zoning && (
-                      <span className="inline-flex items-center gap-1 rounded-md border border-surface-700 bg-surface-800 px-2 py-0.5 text-surface-200">
+                      <span className="inline-flex items-center gap-1 rounded-md border border-border-default bg-muted px-2 py-0.5 text-fg-secondary">
                         <Building2 className="h-3 w-3 text-primary-400" aria-hidden="true" />
                         {resolvedParcel.zoning}
                       </span>
                     )}
                     {resolvedParcel.extentM2 != null && (
-                      <span className="inline-flex items-center rounded-md border border-surface-700 bg-surface-800 px-2 py-0.5 text-surface-200">
+                      <span className="inline-flex items-center rounded-md border border-border-default bg-muted px-2 py-0.5 text-fg-secondary">
                         {Math.round(resolvedParcel.extentM2).toLocaleString('en-ZA')} m²
                       </span>
                     )}
@@ -1054,10 +1054,10 @@ export const RatesCalculatorPanel: React.FC<RatesCalculatorPanelProps> = ({
                 </div>
 
                 {suburbMedian && (
-                  <div className="flex flex-wrap items-center justify-between gap-2 border-t border-surface-700/60 pt-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border-default/60 pt-2.5">
                     <span className={subtleTextClass}>
                       GV2025 suburb benchmark for {suburbMedian.suburb}:{' '}
-                      <strong className="font-mono text-surface-100">
+                      <strong className="font-mono text-fg-primary">
                         {formatZar(suburbMedian.medianValueZar, WHOLE_ZAR_OPTIONS)}
                       </strong>
                     </span>
@@ -1077,7 +1077,7 @@ export const RatesCalculatorPanel: React.FC<RatesCalculatorPanelProps> = ({
                   </p>
                 )}
 
-                <p className="flex items-start gap-1.5 text-[11px] text-surface-300 border-t border-surface-700/60 pt-2">
+                <p className="flex items-start gap-1.5 text-[11px] text-fg-secondary border-t border-border-default/60 pt-2">
                   <Info className="h-3.5 w-3.5 shrink-0 text-primary-400 mt-0.5" aria-hidden="true" />
                   <span>
                     Advisory: Live City of Cape Town cadastre lookup returns parcel boundaries,
@@ -1177,7 +1177,7 @@ export const RatesCalculatorPanel: React.FC<RatesCalculatorPanelProps> = ({
                 type="checkbox"
                 checked={includeFixedUtilities}
                 onChange={(e) => setIncludeFixedUtilities(e.target.checked)}
-                className="h-4 w-4 rounded border-surface-400 text-primary-500 focus-visible:outline-2 focus-visible:outline-[var(--focus-ring)]"
+                className="h-4 w-4 rounded border-border-control text-primary-500 focus-visible:outline-2 focus-visible:outline-[var(--focus-ring)]"
               />
               <span className={subtleTextClass}>
                 Include water, sanitation &amp; refuse availability schedule status
@@ -1205,8 +1205,8 @@ export const RatesCalculatorPanel: React.FC<RatesCalculatorPanelProps> = ({
                     selected
                       ? 'border-primary-500 bg-primary-500/15 text-primary-500'
                       : isEditorial
-                      ? 'border-surface-700 bg-surface-800/70 text-surface-200 hover:border-surface-600'
-                      : 'border-surface-300 bg-surface-50 text-surface-800 hover:border-surface-400'
+                      ? 'border-border-default bg-muted/70 text-fg-secondary hover:border-border-control'
+                      : 'border-border-default bg-elevated text-fg-secondary hover:border-border-control'
                   }`}
                 >
                   <span className="text-xs font-semibold">{opt.label}</span>
@@ -1221,7 +1221,7 @@ export const RatesCalculatorPanel: React.FC<RatesCalculatorPanelProps> = ({
       {/* Results Panel */}
       {calculation ? (
         <div className={cardShellClass}>
-          <div className="flex flex-wrap items-center justify-between gap-2 pb-4 border-b border-surface-700/20">
+          <div className="flex flex-wrap items-center justify-between gap-2 pb-4 border-b border-border-default/20">
             <div>
               <p className={`text-xs uppercase tracking-wider font-semibold ${subtleTextClass}`}>
                 Estimated Monthly Property Rates (0% VAT)
@@ -1241,25 +1241,25 @@ export const RatesCalculatorPanel: React.FC<RatesCalculatorPanelProps> = ({
           </div>
 
           <dl className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4 text-xs">
-            <div className="rounded-lg border border-surface-700/20 p-3">
+            <div className="rounded-lg border border-border-default/20 p-3">
               <dt className={subtleTextClass}>Tax Year</dt>
               <dd className={`mt-0.5 font-mono font-semibold ${headingTextClass}`}>
                 {calculation.taxYear}
               </dd>
             </div>
-            <div className="rounded-lg border border-surface-700/20 p-3">
+            <div className="rounded-lg border border-border-default/20 p-3">
               <dt className={subtleTextClass}>Rate-in-Rand Factor</dt>
               <dd className={`mt-0.5 font-mono font-semibold ${headingTextClass}`}>
                 {calculation.rateFactor}
               </dd>
             </div>
-            <div className="rounded-lg border border-surface-700/20 p-3">
+            <div className="rounded-lg border border-border-default/20 p-3">
               <dt className={subtleTextClass}>Statutory Exemption Applied</dt>
               <dd className={`mt-0.5 font-mono font-semibold ${headingTextClass}`}>
                 {formatZar(calculation.exemptValueZar, WHOLE_ZAR_OPTIONS)}
               </dd>
             </div>
-            <div className="rounded-lg border border-surface-700/20 p-3">
+            <div className="rounded-lg border border-border-default/20 p-3">
               <dt className={subtleTextClass}>Rateable Valuation Base</dt>
               <dd className={`mt-0.5 font-mono font-semibold ${headingTextClass}`}>
                 {formatZar(calculation.rateableValueZar, WHOLE_ZAR_OPTIONS)}
@@ -1306,12 +1306,12 @@ export const RatesCalculatorPanel: React.FC<RatesCalculatorPanelProps> = ({
           )}
 
           {/* Save / Export / Workspace CTA & Unauthorized State */}
-          <div className="mt-4 flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-surface-700/20">
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-border-default/20">
             <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
                 onClick={handleSaveSnapshot}
-                className="inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-primary-700 px-4 py-2 text-xs font-semibold text-surface-50 hover:bg-primary-800 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                className="inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-primary-700 px-4 py-2 text-xs font-semibold text-fg-primary hover:bg-primary-800 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
               >
                 <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
                 <span>Save Estimate Snapshot</span>
@@ -1322,8 +1322,8 @@ export const RatesCalculatorPanel: React.FC<RatesCalculatorPanelProps> = ({
                 onClick={() => void handleCopyShareableLink()}
                 className={`inline-flex min-h-[44px] items-center gap-2 rounded-lg border px-3.5 py-2 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] ${
                   isEditorial
-                    ? 'border-surface-700 bg-surface-800 text-surface-100 hover:bg-surface-700'
-                    : 'border-surface-300 bg-surface-50 text-surface-800 hover:bg-surface-200/70'
+                    ? 'border-border-default bg-muted text-fg-primary hover:bg-muted'
+                    : 'border-border-default bg-elevated text-fg-secondary hover:bg-muted/70'
                 }`}
               >
                 <Link2 className="h-4 w-4" aria-hidden="true" />
@@ -1336,8 +1336,8 @@ export const RatesCalculatorPanel: React.FC<RatesCalculatorPanelProps> = ({
                 disabled={isExportingPdf}
                 className={`inline-flex min-h-[44px] items-center gap-2 rounded-lg border px-3.5 py-2 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] disabled:opacity-50 ${
                   isEditorial
-                    ? 'border-surface-700 bg-surface-800 text-surface-100 hover:bg-surface-700'
-                    : 'border-surface-300 bg-surface-50 text-surface-800 hover:bg-surface-200/70'
+                    ? 'border-border-default bg-muted text-fg-primary hover:bg-muted'
+                    : 'border-border-default bg-elevated text-fg-secondary hover:bg-muted/70'
                 }`}
               >
                 <Download className="h-4 w-4" aria-hidden="true" />
@@ -1365,7 +1365,7 @@ export const RatesCalculatorPanel: React.FC<RatesCalculatorPanelProps> = ({
               {isEditorial && (
                 <Link
                   to="/app/map"
-                  className="inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-surface-700 px-4 py-2 text-xs font-medium text-surface-200 hover:bg-surface-800 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                  className="inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-border-default px-4 py-2 text-xs font-medium text-fg-secondary hover:bg-muted transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
                 >
                   Open Live Parcel Map
                 </Link>
@@ -1375,7 +1375,7 @@ export const RatesCalculatorPanel: React.FC<RatesCalculatorPanelProps> = ({
                 <button
                   type="button"
                   onClick={onClose}
-                  className="inline-flex min-h-[44px] items-center rounded-lg border border-surface-300 px-4 py-2 text-xs font-medium hover:bg-surface-200/60 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                  className="inline-flex min-h-[44px] items-center rounded-lg border border-border-default px-4 py-2 text-xs font-medium hover:bg-muted/60 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
                 >
                   Close Calculator
                 </button>
@@ -1413,8 +1413,8 @@ export const RatesCalculatorPanel: React.FC<RatesCalculatorPanelProps> = ({
               aria-label="Saved rates snapshots comparison"
               className={`mt-4 rounded-lg border p-3.5 space-y-2.5 ${
                 isEditorial
-                  ? 'border-surface-700 bg-surface-800/60'
-                  : 'border-surface-200 bg-surface-50'
+                  ? 'border-border-default bg-muted/60'
+                  : 'border-border-default bg-elevated'
               }`}
             >
               <div className="flex items-center justify-between gap-2">
@@ -1431,8 +1431,8 @@ export const RatesCalculatorPanel: React.FC<RatesCalculatorPanelProps> = ({
                     key={snap.id}
                     className={`rounded-lg border p-2.5 text-xs flex flex-col justify-between gap-2 ${
                       isEditorial
-                        ? 'border-surface-700 bg-surface-900/70'
-                        : 'border-surface-200 bg-surface-100/70'
+                        ? 'border-border-default bg-elevated/70'
+                        : 'border-border-default bg-muted/70'
                     }`}
                   >
                     <div className="flex items-start justify-between gap-2">
@@ -1454,14 +1454,14 @@ export const RatesCalculatorPanel: React.FC<RatesCalculatorPanelProps> = ({
                         aria-label={`Remove saved snapshot ${formatZar(snap.marketValueZar, WHOLE_ZAR_OPTIONS)} ${snap.category}`}
                         className={`inline-flex h-7 w-7 items-center justify-center rounded-md transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] ${
                           isEditorial
-                            ? 'text-surface-400 hover:bg-surface-800 hover:text-state-error'
-                            : 'text-surface-500 hover:bg-surface-200 hover:text-state-error'
+                            ? 'text-fg-secondary hover:bg-muted hover:text-state-error'
+                            : 'text-fg-secondary hover:bg-muted hover:text-state-error'
                         }`}
                       >
                         <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                       </button>
                     </div>
-                    <div className="flex items-baseline justify-between border-t border-surface-700/15 pt-1.5 font-mono">
+                    <div className="flex items-baseline justify-between border-t border-border-default/15 pt-1.5 font-mono">
                       <span className="font-bold text-primary-500">
                         {formatZar(snap.monthlyRatesZar, WHOLE_ZAR_OPTIONS)}/mo
                       </span>

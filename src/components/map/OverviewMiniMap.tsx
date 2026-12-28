@@ -334,7 +334,7 @@ export const OverviewMiniMap: React.FC<OverviewMiniMapProps> = ({
           title="Drag or use arrow keys to resize overview mini-map"
           className="absolute top-0 left-0 h-7 w-7 min-h-[24px] min-w-[24px] bg-muted/95 hover:bg-primary-500/20 border-r border-b border-border-default/70 hover:border-primary-400 cursor-nwse-resize z-[var(--z-drawer,50)] flex items-center justify-center rounded-br-lg rounded-tl-xl"
         >
-          <div className="w-2 h-2 bg-surface-400 rounded-full" aria-hidden="true" />
+          <div className="w-2 h-2 bg-muted rounded-full" aria-hidden="true" />
         </AccessibleResizeHandle>
       )}
 
@@ -345,7 +345,7 @@ export const OverviewMiniMap: React.FC<OverviewMiniMapProps> = ({
       )}>
         <div className="flex items-center gap-1.5 min-w-0">
           <Compass className="h-3.5 w-3.5 text-primary-500 shrink-0" aria-hidden="true" />
-          <span className="text-[11px] font-medium tracking-normal text-surface-500 font-mono truncate">Overview Map</span>
+          <span className="text-[11px] font-medium tracking-normal text-fg-secondary font-mono truncate">Overview Map</span>
         </div>
         <div className="flex items-center gap-0.5 shrink-0">
           {isOpen && (
@@ -358,14 +358,14 @@ export const OverviewMiniMap: React.FC<OverviewMiniMapProps> = ({
                 value: preset.width,
                 onSelect: () => setSize({ width: preset.width, height: preset.height }),
               }))}
-              className="text-surface-500 hover:text-fg-primary"
+              className="text-fg-secondary hover:text-fg-primary"
             />
           )}
           <button 
             type="button"
             onClick={() => setIsOpen(!isOpen)}
             aria-label={isOpen ? "Minimize mini-map" : "Maximize mini-map"}
-            className="min-w-[44px] min-h-[44px] inline-flex items-center justify-center p-2 hover:bg-muted rounded-lg text-surface-500 hover:text-fg-primary transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer"
+            className="min-w-[44px] min-h-[44px] inline-flex items-center justify-center p-2 hover:bg-muted rounded-lg text-fg-secondary hover:text-fg-primary transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer"
           >
             {isOpen ? <Minimize2 className="h-3.5 w-3.5" aria-hidden="true" /> : <Maximize2 className="h-3.5 w-3.5" aria-hidden="true" />}
           </button>

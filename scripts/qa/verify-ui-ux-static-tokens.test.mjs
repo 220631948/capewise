@@ -9,7 +9,9 @@
  *
  * RESPONSIBILITIES:
  *   - Verify every raw chromatic and neutral Tailwind palette triggers failure
- *   - Verify semantic design tokens (primary-*, surface-*, state-*, layer-*) pass
+ *   - Verify semantic design tokens (bg-canvas/elevated/muted/scrim, text-fg-*, border-border-*, primary-*, state-*, layer-*) pass
+ *   - Verify legacy surface-* utilities are blocked outside .public-editorial
+ *   - Verify dark gradient inversions and white-on-light contrast pairings are blocked
  *   - Verify token-exempt-file header remains respected
  *
  * ARCHITECTURE ROLE:
@@ -91,7 +93,7 @@ describe('verify-ui-ux-static-tokens.mjs strict token lockout gate', () => {
 
       fs.writeFileSync(
         path.join(srcDir, 'SemanticCard.tsx'),
-        `export const SemanticCard = () => <div className="bg-surface-50 text-surface-900 border-primary-500/25 text-state-success bg-state-warning/10">Ok</div>;\n`
+        `export const SemanticCard = () => <div className="bg-elevated text-fg-primary border-primary-500/25 text-state-success bg-state-warning/10">Ok</div>;\n`
       );
 
       const res = runGate(srcDir);
@@ -330,7 +332,7 @@ describe('verify-ui-ux-static-tokens.mjs strict token lockout gate', () => {
           '  </div>',
           ');',
           'export const LowOpacityBadgeOnPrimary = () => (',
-          '  <div className="bg-primary-600"><span className="bg-surface-50/20 text-surface-50">Count</span></div>',
+          '  <div className="bg-primary-600"><span className="bg-canvas/20 text-fg-on-primary">Count</span></div>',
           ');',
         ].join('\n')
       );
@@ -575,6 +577,72 @@ describe('verify-ui-ux-static-tokens.mjs strict token lockout gate', () => {
       assert.strictEqual(unlockedPass.status, 0, `Expected unlocked src/index.css to pass, got:\n${unlockedPass.stdout}\n${unlockedPass.stderr}`);
       assert.match(unlockedPass.stdout, /✔ PASS @font-face "Inter": declared 100 900 \(expected 100 900\)/);
       assert.match(unlockedPass.stdout, /✔ PASS @font-face "JetBrains Mono": declared 400 800 \(expected 400 800\)/);
+    });
+  });
+
+  test('fails closed on legacy surface-* outside .public-editorial, dark gradient inversions, and white-on-light contrast defects while verifying scrim tokens', () => {
+    withTempWorkspace((tmpDir) => {
+      const srcDir = path.join(tmpDir, 'src');
+      const appDir = path.join(srcDir, 'pages', 'app');
+      const landingDir = path.join(srcDir, 'components', 'landing');
+      fs.mkdirSync(appDir, { recursive: true });
+      fs.mkdirSync(landingDir, { recursive: true });
+
+      fs.writeFileSync(
+        path.join(appDir, 'LegacyAndContrastViolations.tsx'),
+        [
+          'export const LegacySurfaceCard = () => (',
+          '  <div className="bg-surface-100 text-surface-700 border-surface-200">Legacy</div>',
+          ');',
+          'export const DarkGradientInversion = () => (',
+          '  <div className="bg-linear-to-br from-primary-500/10 dark:via-surface-900 dark:to-surface-800">Inverted</div>',
+          ');',
+          'export const WhiteOnLightDirect = () => (',
+          '  <div className="bg-elevated text-white">Invisible</div>',
+          ');',
+          'export const WhiteOnLightInherited = () => (',
+          '  <div className="bg-muted"><span className="text-white">Inherited invisible</span></div>',
+          ');',
+        ].join('\n')
+      );
+
+      // Editorial surface-* remains permitted inside .public-editorial paths
+      fs.writeFileSync(
+        path.join(landingDir, 'EditorialSection.tsx'),
+        'export const EditorialSection = () => <section className="public-editorial bg-surface-950 text-surface-50">Editorial</section>;\n'
+      );
+
+      const failRes = runGate(srcDir);
+      assert.notStrictEqual(failRes.status, 0, 'Expected non-zero exit for legacy surface-*, dark gradient inversion, and white-on-light');
+      assert.match(failRes.stdout, /PASS Light Mode Scrim: Primary text \(fg-on-scrim on bg-scrim\)/);
+      assert.match(failRes.stdout, /PASS Dark Mode Scrim: Muted text \(fg-on-scrim-muted on bg-scrim-subtle\)/);
+      assert.match(failRes.stdout, /Legacy surface-\* utility outside \.public-editorial .*:\s*5/);
+      assert.match(failRes.stdout, /Dark-mode double-inverted surface background or gradient .*:\s*2/);
+      assert.match(failRes.stdout, /White text paired with light\/adaptive surface background .*:\s*2/);
+      assert.doesNotMatch(failRes.stdout, /EditorialSection\.tsx/);
+
+      fs.writeFileSync(
+        path.join(appDir, 'LegacyAndContrastViolations.tsx'),
+        [
+          'export const SemanticSurfaceCard = () => (',
+          '  <div className="bg-muted text-fg-secondary border-border-default">Semantic</div>',
+          ');',
+          'export const SemanticGradient = () => (',
+          '  <div className="bg-linear-to-br from-primary-500/10 via-canvas to-muted dark:from-primary-900/40">Valid</div>',
+          ');',
+          'export const ScrimOverlay = () => (',
+          '  <div className="bg-scrim/85 border border-border-on-scrim/80 text-fg-on-scrim">',
+          '    <span className="text-fg-on-scrim-muted">Map caption</span>',
+          '  </div>',
+          ');',
+        ].join('\n')
+      );
+
+      const passRes = runGate(srcDir);
+      assert.strictEqual(passRes.status, 0, `Expected semantic role and scrim tokens to pass, got:\n${passRes.stdout}\n${passRes.stderr}`);
+      assert.match(passRes.stdout, /Legacy surface-\* utility outside \.public-editorial .*:\s*0/);
+      assert.match(passRes.stdout, /Dark-mode double-inverted surface background or gradient .*:\s*0/);
+      assert.match(passRes.stdout, /White text paired with light\/adaptive surface background .*:\s*0/);
     });
   });
 });

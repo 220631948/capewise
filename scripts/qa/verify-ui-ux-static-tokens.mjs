@@ -198,6 +198,16 @@ const semanticRolePairs = [
     [`Dark Mode Semantic: Error text (state-error on ${surfaceKey})`, darkTokens['state-error'], darkTokens[surfaceKey], 4.5],
     [`Dark Mode Semantic: Info text (state-info on ${surfaceKey})`, darkTokens['state-info'], darkTokens[surfaceKey], 4.5],
   ]),
+  ['Light Mode Scrim: Primary text (fg-on-scrim on bg-scrim)', rootTokens['fg-on-scrim'], rootTokens['bg-scrim'], 4.5],
+  ['Light Mode Scrim: Muted text (fg-on-scrim-muted on bg-scrim)', rootTokens['fg-on-scrim-muted'], rootTokens['bg-scrim'], 4.5],
+  ['Light Mode Scrim: Primary text (fg-on-scrim on bg-scrim-subtle)', rootTokens['fg-on-scrim'], rootTokens['bg-scrim-subtle'], 4.5],
+  ['Light Mode Scrim: Muted text (fg-on-scrim-muted on bg-scrim-subtle)', rootTokens['fg-on-scrim-muted'], rootTokens['bg-scrim-subtle'], 4.5],
+  ['Dark Mode Scrim: Primary text (fg-on-scrim on bg-scrim)', darkTokens['fg-on-scrim'], darkTokens['bg-scrim'], 4.5],
+  ['Dark Mode Scrim: Muted text (fg-on-scrim-muted on bg-scrim)', darkTokens['fg-on-scrim-muted'], darkTokens['bg-scrim'], 4.5],
+  ['Dark Mode Scrim: Primary text (fg-on-scrim on bg-scrim-subtle)', darkTokens['fg-on-scrim'], darkTokens['bg-scrim-subtle'], 4.5],
+  ['Dark Mode Scrim: Muted text (fg-on-scrim-muted on bg-scrim-subtle)', darkTokens['fg-on-scrim-muted'], darkTokens['bg-scrim-subtle'], 4.5],
+  ['Public Editorial Scrim: Primary text (fg-on-scrim on bg-scrim)', editorialTokens['fg-on-scrim'], editorialTokens['bg-scrim'], 4.5],
+  ['Public Editorial Scrim: Muted text (fg-on-scrim-muted on bg-scrim)', editorialTokens['fg-on-scrim-muted'], editorialTokens['bg-scrim'], 4.5],
 ];
 
 const pairs = [
@@ -363,9 +373,13 @@ const RAW_CHROMATIC_PALETTES =
 const DEPRECATED_TAILWIND_V3_RE =
   /(?<![a-zA-Z0-9_-])(?:bg-gradient-to-[a-z0-9-]*|flex-shrink-[a-z0-9[\]._-]*|flex-grow(?:-[a-z0-9[\]._-]+)?(?![a-zA-Z0-9_:-]))/g;
 const DARK_DOUBLE_INVERTED_BG_RE =
-  /(?<![a-zA-Z0-9_:-])dark:(?:[a-z-]+:)*bg-surface-(?:700|800|900)(?:\/\d{1,3})?\b/g;
+  /(?<![a-zA-Z0-9_:-])dark:(?:[a-z-]+:)*(?:bg|from|via|to)-surface-(?:700|800|900)(?:\/\d{1,3})?\b/g;
 const DARK_DOUBLE_INVERTED_TEXT_RE =
   /(?<![a-zA-Z0-9_:-])dark:(?:[a-z-]+:)*text-surface-(?:50|100|200)(?:\/\d{1,3})?\b/g;
+const LEGACY_SURFACE_UTILITY_RE = new RegExp(
+  `(?<![a-zA-Z0-9_-])(?:[a-z0-9[\\]=_-]+:)*${UTILITY}-surface-(?:50|100|200|300|400|500|600|700|800|900|950)(?:\\/\\d{1,3}|\\/\\[[^\\]]+\\])?(?![a-zA-Z0-9_-])`,
+  'g'
+);
 const UNBACKED_ANIMATION_RE =
   /(?<![a-zA-Z0-9_-])(?:animate-in|animate-out|animate-fade-in|fade-in(?:-\d+)?|fade-out(?:-\d+)?|zoom-in(?:-\d+)?|zoom-out(?:-\d+)?|slide-in-from-[a-z0-9[\]%/-]+|slide-out-to-[a-z0-9[\]%/-]+|shake-in-\d+)\b/g;
 const RADIX_OVERLAY_PRIMITIVE_RE =
@@ -389,6 +403,8 @@ const findings = {
   darkDoubleInvertedBg: [],
   darkDoubleInvertedText: [],
   samePolaritySurfacePairing: [],
+  legacySurface: [],
+  whiteOnLightSurface: [],
   unbackedAnimation: [],
   rawOverlayShadow: [],
   undefinedZToken: [],
@@ -473,12 +489,16 @@ const OPAQUE_LIGHT_SURFACE_BG_RE =
   /(?<![a-zA-Z0-9_:-])bg-surface-(?:50|100|200)(?:\/(?:[5-9]\d|100))?(?![a-zA-Z0-9_/-])/;
 const OPAQUE_DARK_SURFACE_BG_RE =
   /(?<![a-zA-Z0-9_:-])bg-surface-(?:700|800|900)(?:\/(?:[5-9]\d|100))?(?![a-zA-Z0-9_/-])/;
+const ADAPTIVE_LIGHT_BG_RE =
+  /(?<![a-zA-Z0-9_:-])bg-(?:canvas|elevated|muted)(?:\/(?:[5-9]\d|100))?(?![a-zA-Z0-9_/-])/;
+const BASE_WHITE_TEXT_RE =
+  /(?<![a-zA-Z0-9_:-])text-white(?:\/\d{1,3})?(?![a-zA-Z0-9_-])/;
 const LIGHT_SURFACE_TEXT_RE =
   /(?<![a-zA-Z0-9_:-])text-surface-(?:50|100|200)(?:\/\d{1,3})?(?![a-zA-Z0-9_/-])/;
 const DARK_SURFACE_TEXT_RE =
   /(?<![a-zA-Z0-9_:-])text-surface-(?:700|800|900)(?:\/\d{1,3})?(?![a-zA-Z0-9_/-])/;
 const ANY_BG_CLASS_RE =
-  /(?<![a-zA-Z0-9_:-])bg-(?:canvas|elevated|muted|inverse|primary|surface|state|white|black|transparent|linear|radial|conic|\[)/;
+  /(?<![a-zA-Z0-9_:-])bg-(?:canvas|elevated|muted|inverse|scrim|primary|surface|state|zoning|layer|fynbos|accent|white|black|transparent|linear|radial|conic|\[)/;
 
 function extractClassVariants(node, sourceFile) {
   if (!node) return [''];
@@ -592,13 +612,15 @@ function getUnconditionalBgSurfacePolarity(initializer) {
   if (!staticText) return null;
   const lightBg = staticText.match(OPAQUE_LIGHT_SURFACE_BG_RE)?.[0];
   if (lightBg) return { polarity: 'light', token: lightBg };
+  const adaptiveBg = staticText.match(ADAPTIVE_LIGHT_BG_RE)?.[0];
+  if (adaptiveBg) return { polarity: 'adaptive', token: adaptiveBg };
   const darkBg = staticText.match(OPAQUE_DARK_SURFACE_BG_RE)?.[0];
   if (darkBg) return { polarity: 'dark', token: darkBg };
   if (ANY_BG_CLASS_RE.test(staticText)) return { polarity: 'other', token: null };
   return null;
 }
 
-function scanAst(rel, raw, filePath) {
+function scanAst(rel, raw, filePath, isAuthenticatedAppFile) {
   const sourceFile = ts.createSourceFile(
     rel,
     raw,
@@ -664,12 +686,19 @@ function scanAst(rel, raw, filePath) {
 
     const segments = collectClassSegments(classAttr.initializer);
     let flaggedOnElement = false;
+    let flaggedWhiteOnLight = false;
     for (const seg of segments) {
       const lightBg = seg.match(OPAQUE_LIGHT_SURFACE_BG_RE)?.[0];
+      const adaptiveBg = seg.match(ADAPTIVE_LIGHT_BG_RE)?.[0];
       const lightText = seg.match(LIGHT_SURFACE_TEXT_RE)?.[0];
+      const whiteText = seg.match(BASE_WHITE_TEXT_RE)?.[0];
       if (lightBg && lightText) {
         findings.samePolaritySurfacePairing.push(`${rel}:${line} (${lightBg} + ${lightText})`);
         flaggedOnElement = true;
+      }
+      if (isAuthenticatedAppFile && (lightBg || adaptiveBg) && whiteText) {
+        findings.whiteOnLightSurface.push(`${rel}:${line} (${lightBg ?? adaptiveBg} + ${whiteText})`);
+        flaggedWhiteOnLight = true;
       }
       const darkBg = seg.match(OPAQUE_DARK_SURFACE_BG_RE)?.[0];
       const darkText = seg.match(DARK_SURFACE_TEXT_RE)?.[0];
@@ -702,6 +731,24 @@ function scanAst(rel, raw, filePath) {
             );
             break;
           }
+        }
+      }
+    }
+    if (
+      isAuthenticatedAppFile &&
+      !flaggedWhiteOnLight &&
+      !hasAnyOwnBg &&
+      !isDecorativeSelfClosing &&
+      inheritedBg &&
+      (inheritedBg.polarity === 'light' || inheritedBg.polarity === 'adaptive')
+    ) {
+      for (const seg of segments) {
+        const whiteText = seg.match(BASE_WHITE_TEXT_RE)?.[0];
+        if (whiteText) {
+          findings.whiteOnLightSurface.push(
+            `${rel}:${line} (inherited ${inheritedBg.token} + ${whiteText})`
+          );
+          break;
         }
       }
     }
@@ -778,6 +825,9 @@ for (const filePath of files) {
       findings.whiteBlackOpacity.push(`${rel}: ${m[0]}`);
     }
     if (/\bsurface-950\b/.test(content)) findings.surface950.push(rel);
+    for (const m of content.matchAll(LEGACY_SURFACE_UTILITY_RE)) {
+      findings.legacySurface.push(`${rel}: ${m[0]}`);
+    }
   }
 
   for (const m of content.matchAll(/\bw-screen\b/g)) {
@@ -825,7 +875,7 @@ for (const filePath of files) {
     }
   }
 
-  scanAst(rel, raw, filePath);
+  scanAst(rel, raw, filePath, isAuthenticatedAppFile);
 }
 
 let failClassCount = 0;
@@ -854,9 +904,11 @@ gatesFailed += report('Icon-only button without accessible name', findings.iconA
 gatesFailed += report('Solid or high-opacity bg-state-* on text-bearing element (use bg-state-*-bg + text-state-* or bg-state-*-solid + text-state-*-on-solid)', findings.stateOpacityContrast, { show: 50 });
 gatesFailed += report('Raw form control with decorative border or low-contrast placeholder (use border-border-control / placeholder:text-fg-placeholder)', findings.rawControlContrast, { show: 50 });
 gatesFailed += report('Deprecated Tailwind v3 utility (use bg-linear-to-*, shrink-*, grow*)', findings.deprecatedTailwindV3, { show: 50 });
-gatesFailed += report('Dark-mode double-inverted surface background (use bg-canvas / bg-elevated / bg-muted instead of dark:bg-surface-700/800/900)', findings.darkDoubleInvertedBg, { show: 50 });
+gatesFailed += report('Dark-mode double-inverted surface background or gradient (use bg-canvas / bg-elevated / bg-muted / bg-scrim instead of dark:(bg|from|via|to)-surface-700/800/900)', findings.darkDoubleInvertedBg, { show: 50 });
 gatesFailed += report('Dark-mode double-inverted surface text (use text-fg-primary / text-fg-secondary instead of dark:text-surface-50/100/200)', findings.darkDoubleInvertedText, { show: 50 });
 gatesFailed += report('Same-polarity surface bg/text pairing (pair semantic bg-canvas/elevated/muted with text-fg-primary/secondary)', findings.samePolaritySurfacePairing, { show: 50 });
+gatesFailed += report('Legacy surface-* utility outside .public-editorial (use semantic role tokens: bg-canvas/elevated/muted/scrim, text-fg-primary/secondary/on-scrim, border-border-default/control)', findings.legacySurface, { fail: true, show: 50 });
+gatesFailed += report('White text paired with light/adaptive surface background (use text-fg-primary or bg-scrim + text-fg-on-scrim)', findings.whiteOnLightSurface, { fail: true, show: 50 });
 gatesFailed += report('Unbacked animation utility class (use internal overlay-*-motion or motion-enter-* utilities from src/index.css)', findings.unbackedAnimation, { show: 50 });
 gatesFailed += report('Raw shadow-* utility on Radix overlay primitive (use shadow-elevation-1, shadow-elevation-2, or shadow-elevation-3)', findings.rawOverlayShadow, { show: 50 });
 gatesFailed += report('Undefined --z-* custom property (declare token in src/index.css @theme)', findings.undefinedZToken, { show: 50 });

@@ -109,7 +109,7 @@ export const SuperAdminDashboard: React.FC = () => {
           <h1 className="text-2xl font-bold tracking-tight text-fg-primary font-display">
             CapeWise Urban Property Intelligence — SuperAdmin Dashboard
           </h1>
-          <p className="text-surface-500 text-xs mt-1">
+          <p className="text-fg-secondary text-xs mt-1">
             Global diagnostic metrics, system performance, and tenant activity.
           </p>
         </div>
@@ -129,7 +129,7 @@ export const SuperAdminDashboard: React.FC = () => {
             onClick={fetchLogs}
             title="Refresh Analytics: reload recent API diagnostics telemetry"
             aria-label="Refresh Analytics: reload recent API diagnostics telemetry"
-            className="flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-elevated border border-border-default text-xs font-semibold text-fg-secondary hover:text-surface-900 hover:bg-muted cursor-pointer transition-colors shadow-xs focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
+            className="flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-elevated border border-border-default text-xs font-semibold text-fg-secondary hover:text-fg-primary hover:bg-muted cursor-pointer transition-colors shadow-xs focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
           >
             <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
             <span>Refresh Analytics</span>
@@ -153,14 +153,14 @@ export const SuperAdminDashboard: React.FC = () => {
             className="p-5 rounded-xl bg-elevated border border-border-default shadow-sm flex items-center justify-between gap-4 transition-all duration-200"
           >
             <div className="space-y-1.5 min-w-0">
-              <h2 className="text-[11px] font-mono uppercase tracking-wider text-surface-500 flex items-center gap-1.5 font-medium">
+              <h2 className="text-[11px] font-mono uppercase tracking-wider text-fg-secondary flex items-center gap-1.5 font-medium">
                 {item.label}
                 <span className="rounded border border-state-warning-border bg-state-warning-bg px-1 py-px font-mono text-caption font-bold uppercase tracking-wider text-state-warning">DEMO</span>
               </h2>
               <p className="text-2xl font-bold text-fg-primary tracking-tight">
                 {item.value}
               </p>
-              <p className="text-[10px] text-surface-400 dark:text-surface-500 block truncate">
+              <p className="text-[10px] text-fg-secondary block truncate">
                 {item.desc}
               </p>
             </div>
@@ -189,7 +189,7 @@ export const SuperAdminDashboard: React.FC = () => {
                 <Radio className="w-4.5 h-4.5 text-state-success animate-pulse" />
                 <h2 className="font-semibold text-sm text-fg-primary">Centralized API Request Interceptor (Diagnostics Log)</h2>
               </div>
-              <span className="text-[10px] font-mono bg-elevated border border-border-default px-2 py-0.5 rounded text-surface-500 uppercase tracking-widest font-bold">
+              <span className="text-[10px] font-mono bg-elevated border border-border-default px-2 py-0.5 rounded text-fg-secondary uppercase tracking-widest font-bold">
                 firestore-active
               </span>
             </div>
@@ -197,7 +197,7 @@ export const SuperAdminDashboard: React.FC = () => {
             <div className="mt-4 overflow-x-auto">
               <table className="w-full text-left text-xs tabular-nums text-fg-secondary">
                 <caption className="sr-only">Centralized API request interceptor diagnostics log with status, method, latency and registration time.</caption>
-                <thead className="bg-elevated/40 text-[10px] font-mono text-surface-500 uppercase tracking-wider border-b border-border-default">
+                <thead className="bg-elevated/40 text-[10px] font-mono text-fg-secondary uppercase tracking-wider border-b border-border-default">
                   <tr>
                     <th scope="col" className="py-2.5 px-3">Status</th>
                     <th scope="col" className="py-2.5 px-3">Method / Endpoint</th>
@@ -208,7 +208,7 @@ export const SuperAdminDashboard: React.FC = () => {
                 <tbody className="divide-y divide-border-default">
                   {loading ? (
                     <tr>
-                      <td colSpan={4} className="py-4 text-center text-surface-400" role="status">
+                      <td colSpan={4} className="py-4 text-center text-fg-secondary" role="status">
                         Querying diagnostics data…
                       </td>
                     </tr>
@@ -220,7 +220,7 @@ export const SuperAdminDashboard: React.FC = () => {
                     </tr>
                   ) : logs.length === 0 ? (
                     <tr>
-                      <td colSpan={4} className="py-4 text-center text-surface-400">
+                      <td colSpan={4} className="py-4 text-center text-fg-secondary">
                         No errors or logs reported. App is running cleanly.
                       </td>
                     </tr>
@@ -239,7 +239,7 @@ export const SuperAdminDashboard: React.FC = () => {
                             </span>
                           </td>
                           <td className="py-3 px-3 max-w-[220px] truncate font-mono text-[11px] text-fg-primary" title={log.url}>
-                            {log.method} <span className="text-surface-400 dark:text-surface-500">{log.url}</span>
+                            {log.method} <span className="text-fg-secondary">{log.url}</span>
                             {log.error && (
                               <span className="block text-[10px] text-state-error italic font-sans mt-0.5 max-w-full truncate">
                                 Error: {log.error}
@@ -249,7 +249,7 @@ export const SuperAdminDashboard: React.FC = () => {
                           <td className="py-3 px-3 font-mono text-fg-secondary">
                             {Math.round(log.latency)}ms
                           </td>
-                          <td className="py-3 px-3 text-right text-[11px] text-surface-400 dark:text-surface-600 font-mono">
+                          <td className="py-3 px-3 text-right text-[11px] text-fg-secondary font-mono">
                             {new Date(log.timestamp).toLocaleTimeString()}
                           </td>
                         </tr>
@@ -272,22 +272,22 @@ export const SuperAdminDashboard: React.FC = () => {
 
             <div className="text-xs space-y-3.5">
               <div className="space-y-1">
-                <span className="text-[10px] font-mono text-surface-400 dark:text-surface-500 uppercase tracking-wider block">Security Rule Profile</span>
+                <span className="text-[10px] font-mono text-fg-secondary uppercase tracking-wider block">Security Rule Profile</span>
                 <p className="text-fg-primary font-medium">Standard Tenant Isolation (ABAC)</p>
-                <p className="text-[11px] text-surface-400 dark:text-surface-500">Cross-tenant queries are forcefully restricted at the Firestore layer.</p>
+                <p className="text-[11px] text-fg-secondary">Cross-tenant queries are forcefully restricted at the Firestore layer.</p>
               </div>
 
               <div className="space-y-1">
-                <span className="text-[10px] font-mono text-surface-400 dark:text-surface-500 uppercase tracking-wider block">Authorized SuperAdmins</span>
+                <span className="text-[10px] font-mono text-fg-secondary uppercase tracking-wider block">Authorized SuperAdmins</span>
                 <span className="font-mono text-[11px] text-fg-secondary block italic">Configured server-side (ADMIN_EMAILS env var); client authorization derives from verified claims only.</span>
               </div>
 
               <div className="p-3 bg-elevated/40 border border-border-default rounded-lg space-y-1.5">
-                <span className="flex items-center gap-1.5 text-xs text-surface-800 dark:text-white font-medium">
+                <span className="flex items-center gap-1.5 text-xs text-fg-primary dark:text-white font-medium">
                   <span className="w-1.5 h-1.5 bg-state-success rounded-full animate-ping" />
                   Service Connection status
                 </span>
-                <p className="text-[11px] text-surface-400 dark:text-surface-500">Google Workspace Scopes and Firebase Integration verified operational.</p>
+                <p className="text-[11px] text-fg-secondary">Google Workspace Scopes and Firebase Integration verified operational.</p>
               </div>
             </div>
           </div>

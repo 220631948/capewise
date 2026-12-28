@@ -140,7 +140,7 @@ export const AreaSpatialSummaryPanel: React.FC<AreaSpatialSummaryPanelProps> = (
     <div className="space-y-5">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div className="space-y-1 max-w-2xl">
-          <h2 className="text-lg font-semibold text-surface-900 flex items-center gap-2">
+          <h2 className="text-lg font-semibold text-fg-primary flex items-center gap-2">
             {isPlanning ? (
               <BookOpen className="w-5 h-5 text-primary-600" aria-hidden="true" />
             ) : (
@@ -148,7 +148,7 @@ export const AreaSpatialSummaryPanel: React.FC<AreaSpatialSummaryPanelProps> = (
             )}
             <span>{heading}</span>
           </h2>
-          <p className="text-sm text-surface-600">{subtitle}</p>
+          <p className="text-sm text-fg-secondary">{subtitle}</p>
         </div>
 
         <Button
@@ -201,48 +201,48 @@ export const AreaSpatialSummaryPanel: React.FC<AreaSpatialSummaryPanelProps> = (
 
       {state.result ? (
         <div className="space-y-4">
-          <div className="rounded-lg border border-surface-200 bg-surface-100/60 p-4 space-y-2">
+          <div className="rounded-lg border border-border-default bg-muted/60 p-4 space-y-2">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h3 className="text-sm font-semibold text-surface-900 flex items-center gap-1.5">
+              <h3 className="text-sm font-semibold text-fg-primary flex items-center gap-1.5">
                 <Sparkles className="w-4 h-4 text-primary-600" aria-hidden="true" />
                 Geospatial Synthesis
               </h3>
-              <span className="text-[11px] font-mono text-surface-500">
+              <span className="text-[11px] font-mono text-fg-secondary">
                 Generated {state.result.generatedAt.slice(0, 19).replace('T', ' ')} UTC
               </span>
             </div>
-            <p className="text-sm text-surface-800 whitespace-pre-line leading-relaxed">
+            <p className="text-sm text-fg-primary whitespace-pre-line leading-relaxed">
               {state.result.summary}
             </p>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div className="rounded-lg border border-surface-200 bg-surface-50 p-4 space-y-1">
-              <span className="text-xs font-semibold uppercase tracking-wide text-surface-500 block">
+            <div className="rounded-lg border border-border-default bg-elevated p-4 space-y-1">
+              <span className="text-xs font-semibold uppercase tracking-wide text-fg-secondary block">
                 OpenStreetMap Features (BigQuery)
               </span>
-              <p className="text-sm text-surface-900">
+              <p className="text-sm text-fg-primary">
                 {state.result.data.bigquery || 'No OpenStreetMap feature summary returned.'}
               </p>
             </div>
 
-            <div className="rounded-lg border border-surface-200 bg-surface-50 p-4 space-y-1">
-              <span className="text-xs font-semibold uppercase tracking-wide text-surface-500 flex items-center gap-1">
-                <MapPin className="w-3.5 h-3.5 text-surface-400" aria-hidden="true" />
+            <div className="rounded-lg border border-border-default bg-elevated p-4 space-y-1">
+              <span className="text-xs font-semibold uppercase tracking-wide text-fg-secondary flex items-center gap-1">
+                <MapPin className="w-3.5 h-3.5 text-fg-secondary" aria-hidden="true" />
                 Analysis Bounding Box (EPSG:4326)
               </span>
-              <p className="text-xs font-mono text-surface-800">
+              <p className="text-xs font-mono text-fg-primary">
                 [{state.result.data.bbox.map((n) => Number(n).toFixed(4)).join(', ')}]
               </p>
               {state.result.data.terrainStats?.avgElevation && (
-                <p className="text-xs text-surface-500 pt-1">
+                <p className="text-xs text-fg-secondary pt-1">
                   Terrain: {state.result.data.terrainStats.avgElevation}
                 </p>
               )}
             </div>
           </div>
 
-          <p className="text-xs text-surface-500 border-t border-surface-200 pt-3">
+          <p className="text-xs text-fg-secondary border-t border-border-default pt-3">
             Provenance: On-demand BigQuery OpenStreetMap public dataset query and Gemini synthesis
             scoped to the verified suburb bounding box. Verify formal zoning overlays with the City
             of Cape Town Land Use Management office.
@@ -251,14 +251,14 @@ export const AreaSpatialSummaryPanel: React.FC<AreaSpatialSummaryPanelProps> = (
       ) : (
         bboxValidation.ok &&
         !state.isLoading && (
-          <div className="rounded-lg border border-dashed border-surface-300 bg-surface-100/40 p-5 text-sm text-surface-600 space-y-1.5">
-            <p className="font-medium text-surface-800">On-demand spatial summary ready</p>
+          <div className="rounded-lg border border-dashed border-border-default bg-muted/40 p-5 text-sm text-fg-secondary space-y-1.5">
+            <p className="font-medium text-fg-primary">On-demand spatial summary ready</p>
             <p>
               Click <strong>Generate Area Summary</strong> to query OpenStreetMap infrastructure
               counts and generate an AI geospatial summary for {areaName}. Summaries run only when
               requested so page loads never consume workspace AI quota automatically.
             </p>
-            <p className="text-xs font-mono text-surface-500 pt-1">
+            <p className="text-xs font-mono text-fg-secondary pt-1">
               Bounds (EPSG:4326): [{bboxValidation.bbox.map((n) => n.toFixed(4)).join(', ')}]
             </p>
           </div>

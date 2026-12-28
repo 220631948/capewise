@@ -47,31 +47,31 @@ export const PaiaPage: React.FC = () => {
   });
 
   return (
-    <div className="public-editorial min-h-screen bg-surface-950 text-surface-100 py-12 px-4 sm:px-6 lg:px-8">
+    <div className="public-editorial min-h-screen bg-canvas text-fg-primary py-12 px-4 sm:px-6 lg:px-8">
       <nav
         aria-label="Breadcrumb"
-        className="mb-8 max-w-3xl mx-auto flex items-center gap-2 text-xs font-mono text-surface-200 uppercase tracking-wider"
+        className="mb-8 max-w-3xl mx-auto flex items-center gap-2 text-xs font-mono text-fg-secondary uppercase tracking-wider"
       >
         <Link
           to="/"
-          className="inline-flex min-h-[44px] items-center gap-1 hover:text-surface-100 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+          className="inline-flex min-h-[44px] items-center gap-1 hover:text-fg-primary transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
         >
           <LinkIcon className="w-3 h-3" /> Home
         </Link>
         <span aria-hidden="true">&rsaquo;</span>
-        <span className="text-surface-200">PAIA Manual</span>
+        <span className="text-fg-secondary">PAIA Manual</span>
       </nav>
 
       <div className="max-w-3xl mx-auto space-y-8">
         <header className="space-y-3">
-          <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-surface-900 border border-surface-700 text-primary-400 text-xs font-semibold tracking-wide uppercase">
+          <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-elevated border border-border-default text-primary-400 text-xs font-semibold tracking-wide uppercase">
             <FileText className="w-4 h-4" />
             PAIA Section 51 &amp; POPIA Disclosure
           </div>
-          <h1 className="text-3xl sm:text-4xl font-extrabold tracking-tight text-surface-50">
+          <h1 className="text-3xl sm:text-4xl font-extrabold tracking-tight text-fg-primary">
             Promotion of Access to Information Act Manual
           </h1>
-          <p className="text-sm sm:text-base text-surface-300 leading-relaxed">
+          <p className="text-sm sm:text-base text-fg-secondary leading-relaxed">
             Prepared in accordance with Section 51 of the Promotion of Access to Information Act, 2000
             (Act No. 2 of 2000) and read together with the Protection of Personal Information Act, 2013
             (POPIA).
@@ -96,9 +96,9 @@ export const PaiaPage: React.FC = () => {
           </div>
         </div>
 
-        <section className="bg-surface-900 border border-surface-800 rounded-xl p-6 space-y-4">
-          <h2 className="text-xl font-bold text-surface-50">1. Information Officer &amp; Request Channel</h2>
-          <p className="text-sm text-surface-300 leading-relaxed">
+        <section className="bg-elevated border border-border-default rounded-xl p-6 space-y-4">
+          <h2 className="text-xl font-bold text-fg-primary">1. Information Officer &amp; Request Channel</h2>
+          <p className="text-sm text-fg-secondary leading-relaxed">
             CapeWise is currently operating in pre-launch evaluation mode. Requests for access to records
             under PAIA Section 51, or data subject access, correction, and deletion requests under
             POPIA Section 18 and Section 24, are handled through our verified support channel.
@@ -114,32 +114,32 @@ export const PaiaPage: React.FC = () => {
           </div>
         </section>
 
-        <section className="bg-surface-900 border border-surface-800 rounded-xl p-6 space-y-4">
-          <h2 className="text-xl font-bold text-surface-50">2. Categories of Records Held</h2>
-          <ul className="space-y-2.5 text-sm text-surface-300 list-disc pl-5">
+        <section className="bg-elevated border border-border-default rounded-xl p-6 space-y-4">
+          <h2 className="text-xl font-bold text-fg-primary">2. Categories of Records Held</h2>
+          <ul className="space-y-2.5 text-sm text-fg-secondary list-disc pl-5">
             <li>
-              <strong className="text-surface-100">Account &amp; Tenant Administration:</strong> Firebase
+              <strong className="text-fg-primary">Account &amp; Tenant Administration:</strong> Firebase
               Authentication identity records, assigned role claims, and user workspace preferences stored
               under tenant-scoped access controls.
             </li>
             <li>
-              <strong className="text-surface-100">User-Uploaded Spatial Files:</strong> Datasets uploaded
+              <strong className="text-fg-primary">User-Uploaded Spatial Files:</strong> Datasets uploaded
               by authenticated users into private storage partitions under Azure Blob Storage.
             </li>
             <li>
-              <strong className="text-surface-100">Public Municipal &amp; Open Geospatial Data:</strong>{' '}
+              <strong className="text-fg-primary">Public Municipal &amp; Open Geospatial Data:</strong>{' '}
               Publicly accessible City of Cape Town open data layers, valuation roll extracts, and
               published tariff schedules (sourced from official public portals, not held as private owner records).
             </li>
           </ul>
         </section>
 
-        <section className="bg-surface-900 border border-surface-800 rounded-xl p-6 space-y-4">
+        <section className="bg-elevated border border-border-default rounded-xl p-6 space-y-4">
           <div className="flex items-start gap-3">
             <ShieldCheck className="w-5 h-5 text-state-success shrink-0 mt-0.5" />
             <div className="space-y-2">
-              <h2 className="text-xl font-bold text-surface-50">3. Relationship to Privacy &amp; Terms</h2>
-              <p className="text-sm text-surface-300 leading-relaxed">
+              <h2 className="text-xl font-bold text-fg-primary">3. Relationship to Privacy &amp; Terms</h2>
+              <p className="text-sm text-fg-secondary leading-relaxed">
                 For full details on cross-border processors (POPIA Section 72), retention periods, and
                 cookie consent defaults, consult the{' '}
                 <Link

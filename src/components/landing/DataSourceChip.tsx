@@ -68,9 +68,9 @@ import React from "react";
 
 export const DataSourceChip: React.FC = () => {
   return (
-    <div className="flex items-center gap-1 text-xs font-mono bg-surface-900/50 px-2 py-0.5 rounded-full border border-surface-800/50 backdrop-blur">
+    <div className="flex items-center gap-1 text-xs font-mono bg-elevated/50 px-2 py-0.5 rounded-full border border-border-default/50 backdrop-blur">
       <span className="text-primary-400">CoCT Open Data</span>
-      <span className="text-surface-400">/</span>
+      <span className="text-fg-secondary">/</span>
       <span className="text-primary-400">ArcGIS FeatureServer</span>
     </div>
   );

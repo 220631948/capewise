@@ -612,7 +612,7 @@ export const SelectionWorkbench: React.FC<SelectionWorkbenchProps> = ({
               type="button"
               onClick={onOpenTable}
               aria-label="Open attribute table"
-              className="inline-flex min-h-[36px] min-w-[36px] items-center justify-center rounded-lg text-surface-500 hover:bg-muted hover:text-fg-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+              className="inline-flex min-h-[36px] min-w-[36px] items-center justify-center rounded-lg text-fg-secondary hover:bg-muted hover:text-fg-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
             >
               <Table2 className="h-4 w-4" />
             </button>
@@ -621,7 +621,7 @@ export const SelectionWorkbench: React.FC<SelectionWorkbenchProps> = ({
             type="button"
             onClick={refresh}
             aria-label="Reload features"
-            className="inline-flex min-h-[36px] min-w-[36px] items-center justify-center rounded-lg text-surface-500 hover:bg-muted hover:text-fg-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+            className="inline-flex min-h-[36px] min-w-[36px] items-center justify-center rounded-lg text-fg-secondary hover:bg-muted hover:text-fg-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
           >
             <RefreshCw className="h-4 w-4" />
           </button>
@@ -629,7 +629,7 @@ export const SelectionWorkbench: React.FC<SelectionWorkbenchProps> = ({
             type="button"
             onClick={onClose}
             aria-label="Close selection workbench"
-            className="inline-flex min-h-[36px] min-w-[36px] items-center justify-center rounded-lg text-surface-500 hover:bg-muted hover:text-fg-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+            className="inline-flex min-h-[36px] min-w-[36px] items-center justify-center rounded-lg text-fg-secondary hover:bg-muted hover:text-fg-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
           >
             <X className="h-4 w-4" />
           </button>
@@ -670,7 +670,7 @@ export const SelectionWorkbench: React.FC<SelectionWorkbenchProps> = ({
 
         <TabsContent value="attributes" className="mt-0 space-y-2">
           <div className="flex items-center justify-between gap-2">
-            <span className="text-[11px] font-semibold uppercase tracking-wide text-surface-500">Match</span>
+            <span className="text-[11px] font-semibold uppercase tracking-wide text-fg-secondary">Match</span>
             <select
               aria-label="Combine conditions"
               value={conjunction}
@@ -696,13 +696,13 @@ export const SelectionWorkbench: React.FC<SelectionWorkbenchProps> = ({
             return (
               <div key={condition.id} className="rounded-lg border border-border-default p-2">
                 <div className="flex items-center justify-between">
-                  <span className="text-[11px] font-semibold text-surface-500">Condition {index + 1}</span>
+                  <span className="text-[11px] font-semibold text-fg-secondary">Condition {index + 1}</span>
                   {conditions.length > 1 && (
                     <button
                       type="button"
                       onClick={() => removeCondition(condition.id)}
                       aria-label={`Remove condition ${index + 1}`}
-                      className="inline-flex min-h-[28px] min-w-[28px] items-center justify-center rounded text-surface-500 hover:bg-muted hover:text-state-error focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                      className="inline-flex min-h-[28px] min-w-[28px] items-center justify-center rounded text-fg-secondary hover:bg-muted hover:text-state-error focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                     >
                       <Trash2 className="h-3.5 w-3.5" />
                     </button>
@@ -790,7 +790,7 @@ export const SelectionWorkbench: React.FC<SelectionWorkbenchProps> = ({
 
         <TabsContent value="location" className="mt-0 space-y-2">
           <div>
-            <label htmlFor="location-relation" className="mb-1 block text-[11px] font-semibold uppercase tracking-wide text-surface-500">
+            <label htmlFor="location-relation" className="mb-1 block text-[11px] font-semibold uppercase tracking-wide text-fg-secondary">
               Feature relation
             </label>
             <select
@@ -811,7 +811,7 @@ export const SelectionWorkbench: React.FC<SelectionWorkbenchProps> = ({
 
           {relation === 'withinDistance' && (
             <div>
-              <label htmlFor="location-distance" className="mb-1 block text-[11px] font-semibold uppercase tracking-wide text-surface-500">
+              <label htmlFor="location-distance" className="mb-1 block text-[11px] font-semibold uppercase tracking-wide text-fg-secondary">
                 Distance (metres)
               </label>
               <input
@@ -830,7 +830,7 @@ export const SelectionWorkbench: React.FC<SelectionWorkbenchProps> = ({
           )}
 
           <div>
-            <label htmlFor="location-buffer" className="mb-1 block text-[11px] font-semibold uppercase tracking-wide text-surface-500">
+            <label htmlFor="location-buffer" className="mb-1 block text-[11px] font-semibold uppercase tracking-wide text-fg-secondary">
               Buffer source geometry (metres, optional)
             </label>
             <input
@@ -880,7 +880,7 @@ export const SelectionWorkbench: React.FC<SelectionWorkbenchProps> = ({
         <button
           type="button"
           onClick={apply}
-          className="inline-flex min-h-[36px] items-center gap-1 rounded-md bg-primary-500 px-2.5 text-xs font-semibold text-surface-50 hover:bg-primary-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+          className="inline-flex min-h-[36px] items-center gap-1 rounded-md bg-primary-500 px-2.5 text-xs font-semibold text-white hover:bg-primary-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
         >
           <Check className="h-3.5 w-3.5" /> Apply
         </button>

@@ -239,7 +239,7 @@ export const SignUpPage = () => {
   };
 
   return (
-    <div className="flex-1 relative flex items-center justify-center w-full min-h-screen overflow-hidden bg-surface-950 text-surface-50 selection:bg-state-error/30">
+    <div className="flex-1 relative flex items-center justify-center w-full min-h-screen overflow-hidden bg-canvas text-fg-primary selection:bg-state-error/30">
       <WebGLBackground className="opacity-40" />
       <motion.div 
          initial={{ opacity: 0, y: 20, scale: 0.98 }}
@@ -252,12 +252,12 @@ export const SignUpPage = () => {
             <UserPlus className="h-8 w-8 text-white opacity-80" />
           </div>
           <h1 className="text-4xl font-bold tracking-tight text-white mb-3 font-display">{AUTH_COPY.signUpTitle}</h1>
-          <p className="text-surface-200 font-light tracking-wide">{AUTH_COPY.signUpSubtitle}</p>
+          <p className="text-fg-secondary font-light tracking-wide">{AUTH_COPY.signUpSubtitle}</p>
         </div>
 
         <Card 
           className={cn(
-            "w-full max-w-sm shrink-0 border-white/10 bg-surface-900/40 text-white shadow-[0_40px_100px_-20px_rgba(0,0,0,0.8)] relative rounded-[2.5rem] overflow-hidden",
+            "w-full max-w-sm shrink-0 border-white/10 bg-elevated/40 text-white shadow-[0_40px_100px_-20px_rgba(0,0,0,0.8)] relative rounded-[2.5rem] overflow-hidden",
             !isLowGPU && "backdrop-blur-3xl"
           )}
         >
@@ -275,7 +275,7 @@ export const SignUpPage = () => {
                     aria-label={AUTH_COPY.emailLabel}
                     aria-invalid={errorField === 'email' ? true : undefined}
                     aria-describedby={errorField === 'email' ? 'signup-error' : undefined}
-                    className="bg-surface-800/50 border-white/5 text-white placeholder:text-surface-500 min-h-[56px] rounded-2xl px-5 focus:ring-primary-500 ring-offset-surface-950" 
+                    className="bg-muted/50 border-white/5 text-white placeholder:text-fg-placeholder min-h-[56px] rounded-2xl px-5 focus:ring-primary-500 ring-offset-canvas" 
                     value={email} 
                     onChange={(e) => setEmail(e.target.value)} 
                     required 
@@ -291,7 +291,7 @@ export const SignUpPage = () => {
                       autoComplete="new-password"
                       placeholder="••••••••" 
                       aria-label={AUTH_COPY.passwordLabel}
-                      className="bg-surface-800/50 border-white/5 text-white placeholder:text-surface-500 min-h-[56px] rounded-2xl px-5 pr-12 focus:ring-primary-500 ring-offset-surface-950" 
+                      className="bg-muted/50 border-white/5 text-white placeholder:text-fg-placeholder min-h-[56px] rounded-2xl px-5 pr-12 focus:ring-primary-500 ring-offset-canvas" 
                       value={password} 
                       onChange={(e) => setPassword(e.target.value)} 
                       required 
@@ -299,7 +299,7 @@ export const SignUpPage = () => {
                     <button
                       type="button"
                       onClick={() => setShowPassword(!showPassword)}
-                      className="absolute right-3 top-1/2 -translate-y-1/2 text-surface-400 hover:text-primary-400 transition-colors p-2 min-w-[28px] min-h-[28px] flex items-center justify-center cursor-pointer"
+                      className="absolute right-3 top-1/2 -translate-y-1/2 text-fg-secondary hover:text-primary-400 transition-colors p-2 min-w-[28px] min-h-[28px] flex items-center justify-center cursor-pointer"
                       aria-label={showPassword ? 'Hide password' : 'Show password'}
                       aria-pressed={showPassword}
                     >
@@ -319,7 +319,7 @@ export const SignUpPage = () => {
                       aria-label={AUTH_COPY.confirmPasswordLabel}
                       aria-invalid={errorField === 'confirmPassword' ? true : undefined}
                       aria-describedby={errorField === 'confirmPassword' ? 'signup-error' : undefined}
-                      className="bg-surface-800/50 border-white/5 text-white placeholder:text-surface-500 min-h-[56px] rounded-2xl px-5 pr-12 focus:ring-primary-500 ring-offset-surface-950" 
+                      className="bg-muted/50 border-white/5 text-white placeholder:text-fg-placeholder min-h-[56px] rounded-2xl px-5 pr-12 focus:ring-primary-500 ring-offset-canvas" 
                       value={confirmPassword} 
                       onChange={(e) => setConfirmPassword(e.target.value)} 
                       required 
@@ -327,7 +327,7 @@ export const SignUpPage = () => {
                     <button
                       type="button"
                       onClick={() => setShowConfirmPassword(!showConfirmPassword)}
-                      className="absolute right-3 top-1/2 -translate-y-1/2 text-surface-400 hover:text-primary-400 transition-colors p-2 min-w-[28px] min-h-[28px] flex items-center justify-center cursor-pointer"
+                      className="absolute right-3 top-1/2 -translate-y-1/2 text-fg-secondary hover:text-primary-400 transition-colors p-2 min-w-[28px] min-h-[28px] flex items-center justify-center cursor-pointer"
                       aria-label={showConfirmPassword ? 'Hide confirm password' : 'Show confirm password'}
                       aria-pressed={showConfirmPassword}
                     >
@@ -358,7 +358,7 @@ export const SignUpPage = () => {
                 <span className="w-full border-t border-white/5" />
               </div>
               <div className="relative flex justify-center text-[10px] uppercase tracking-[0.2em] font-semibold">
-                <span className="bg-surface-900/80 px-4 text-surface-200 backdrop-blur-sm rounded-full border border-white/5">{AUTH_COPY.orContinueWith}</span>
+                <span className="bg-elevated/80 px-4 text-fg-secondary backdrop-blur-sm rounded-full border border-white/5">{AUTH_COPY.orContinueWith}</span>
               </div>
             </div>
 
@@ -392,12 +392,12 @@ export const SignUpPage = () => {
               </div>
             </Button>
           </CardContent>
-          <CardFooter className="flex flex-col gap-6 bg-surface-50/[0.02] p-10 pt-8 border-t border-white/5">
+          <CardFooter className="flex flex-col gap-6 bg-elevated/[0.02] p-10 pt-8 border-t border-white/5">
             <div className="flex w-full items-center justify-between gap-4">
-              <Button variant="ghost" className="text-surface-300 hover:text-white min-h-[44px] text-[11px] font-bold uppercase tracking-widest px-0 hover:bg-transparent" asChild>
+              <Button variant="ghost" className="text-fg-secondary hover:text-white min-h-[44px] text-[11px] font-bold uppercase tracking-widest px-0 hover:bg-transparent" asChild>
                 <Link to="/sign-in" state={location.state}>Existing Account</Link>
               </Button>
-              <div className="flex items-center gap-2 text-[11px] text-surface-200 uppercase tracking-[0.2em] font-mono font-bold">
+              <div className="flex items-center gap-2 text-[11px] text-fg-secondary uppercase tracking-[0.2em] font-mono font-bold">
                 <ShieldCheck className="h-3 w-3 text-state-success/50" />
                 <span>{AUTH_COPY.verifiedAccountBadge}</span>
               </div>

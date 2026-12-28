@@ -157,7 +157,7 @@ export const DataAttributionModal: React.FC<DataAttributionModalProps> = ({ isOp
               <DialogTitle id="attribution-title" className="text-base font-semibold text-fg-primary">
                 Data Provenance & Statutory Attribution
               </DialogTitle>
-              <DialogDescription className="text-xs text-surface-500">
+              <DialogDescription className="text-xs text-fg-secondary">
                 Legal compliance, open-data licensing contracts, and municipal caveats
               </DialogDescription>
             </div>
@@ -169,7 +169,7 @@ export const DataAttributionModal: React.FC<DataAttributionModalProps> = ({ isOp
             label="Close attribution dialog"
             onClick={onClose}
             iconClassName="h-5 w-5"
-            className="rounded-lg text-surface-400 hover:bg-muted/60 hover:text-fg-secondary"
+            className="rounded-lg text-fg-secondary hover:bg-muted/60 hover:text-fg-secondary"
           />
         </div>
 
@@ -203,7 +203,7 @@ export const DataAttributionModal: React.FC<DataAttributionModalProps> = ({ isOp
                         {item.license}
                       </span>
                     </div>
-                    <p className="mt-0.5 text-xs text-surface-500">{item.dataset}</p>
+                    <p className="mt-0.5 text-xs text-fg-secondary">{item.dataset}</p>
                   </div>
                   <a
                     href={item.termsUrl}
@@ -231,14 +231,14 @@ export const DataAttributionModal: React.FC<DataAttributionModalProps> = ({ isOp
         </div>
 
         {/* Footer */}
-        <div className="flex items-center justify-between border-t border-border-default bg-muted/60 px-6 py-3 text-xs text-surface-500">
+        <div className="flex items-center justify-between border-t border-border-default bg-muted/60 px-6 py-3 text-xs text-fg-secondary">
           <span className="flex items-center gap-1.5">
             <FileText className="h-3.5 w-3.5" />
             <span>CapeWise GIS Invariant: Zero-Secret Client Architecture</span>
           </span>
           <button
             onClick={onClose}
-            className="rounded-lg bg-muted px-3.5 py-1.5 font-medium text-fg-primary hover:bg-surface-300 dark:hover:bg-surface-600"
+            className="rounded-lg bg-muted px-3.5 py-1.5 font-medium text-fg-primary hover:bg-muted"
           >
             Close
           </button>

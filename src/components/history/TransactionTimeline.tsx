@@ -94,11 +94,11 @@ export const TransactionTimeline: React.FC<TransactionTimelineProps> = ({ transa
     };
   }, [transactions]);
 
-  if (!isMounted) return <div className="h-32 w-full animate-pulse bg-surface-100 rounded-md"></div>;
+  if (!isMounted) return <div className="h-32 w-full animate-pulse bg-muted rounded-md"></div>;
 
   if (!transactions || transactions.length === 0) {
     return (
-      <div className={cn("text-xs text-surface-500 py-4 text-center border-t border-surface-200 border-dashed", className)}>
+      <div className={cn("text-xs text-fg-secondary py-4 text-center border-t border-border-default border-dashed", className)}>
         No transaction history available
       </div>
     );
@@ -106,7 +106,7 @@ export const TransactionTimeline: React.FC<TransactionTimelineProps> = ({ transa
 
   if (data.length === 0) {
     return (
-      <div className={cn("text-xs text-surface-500 py-4 text-center border-t border-surface-200 border-dashed", className)}>
+      <div className={cn("text-xs text-fg-secondary py-4 text-center border-t border-border-default border-dashed", className)}>
         No valid transaction history available
       </div>
     );
@@ -116,10 +116,10 @@ export const TransactionTimeline: React.FC<TransactionTimelineProps> = ({ transa
     if (active && payload && payload.length) {
       const point = payload[0].payload;
       return (
-        <div className="bg-surface-50 p-2 border border-surface-200 shadow-md rounded text-xs">
+        <div className="bg-elevated p-2 border border-border-default shadow-md rounded text-xs">
           <p className="font-bold">{point.date}</p>
           <p className="font-semibold text-state-success">R {point.price.toLocaleString()}</p>
-          <p className="text-surface-500 mt-1">{point.type}</p>
+          <p className="text-fg-secondary mt-1">{point.type}</p>
           {point.anomaly && (
              <p className="text-state-error font-bold mt-1">⚠ Anomaly Detected</p>
           )}
@@ -131,7 +131,7 @@ export const TransactionTimeline: React.FC<TransactionTimelineProps> = ({ transa
 
   return (
     <div className={cn("space-y-4", className)}>
-      <p className="text-[10px] text-surface-500 mb-2">Linear timeline of transactions and price history.</p>
+      <p className="text-[10px] text-fg-secondary mb-2">Linear timeline of transactions and price history.</p>
       
       <AccessibleChartContainer
         label="Property transaction price timeline chart"

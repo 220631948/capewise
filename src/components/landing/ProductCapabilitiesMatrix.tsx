@@ -401,7 +401,7 @@ export const ProductCapabilitiesMatrix: React.FC = () => {
     <section
       id="product-capabilities-matrix"
       aria-labelledby="capabilities-heading"
-      className="relative z-10 px-4 py-20 sm:px-6 lg:px-8 bg-surface-950 text-white"
+      className="relative z-10 px-4 py-20 sm:px-6 lg:px-8 bg-canvas text-white"
     >
       <div className="mx-auto max-w-7xl">
         <SpatialSectionHeader
@@ -429,10 +429,10 @@ export const ProductCapabilitiesMatrix: React.FC = () => {
                 className={`inline-flex min-h-[44px] items-center gap-2 rounded-xl px-4 py-2 text-xs font-semibold tracking-wide transition-all cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] ${
                   isSelected
                     ? "bg-primary-600 text-white shadow-md shadow-primary-600/30 font-bold"
-                    : "border border-surface-50/10 bg-surface-900/60 text-surface-300 hover:bg-surface-800 hover:text-white"
+                    : "border border-border-default/10 bg-elevated/60 text-fg-secondary hover:bg-muted hover:text-white"
                 }`}
               >
-                <Icon className={`h-3.5 w-3.5 ${isSelected ? "text-white" : "text-surface-400"}`} aria-hidden="true" />
+                <Icon className={`h-3.5 w-3.5 ${isSelected ? "text-white" : "text-fg-secondary"}`} aria-hidden="true" />
                 <span>{domain.name}</span>
               </button>
             );
@@ -491,21 +491,21 @@ export const ProductCapabilitiesMatrix: React.FC = () => {
                       </h3>
 
                       {/* Technical Basis Pill */}
-                      <div className="mb-3 text-[11px] font-mono text-surface-200 bg-surface-950/80 rounded-lg px-2.5 py-1.5 border border-surface-50/10 truncate">
-                        <span className="text-surface-400 font-sans mr-1">Basis:</span>
+                      <div className="mb-3 text-[11px] font-mono text-fg-secondary bg-canvas/80 rounded-lg px-2.5 py-1.5 border border-border-default/10 truncate">
+                        <span className="text-fg-secondary font-sans mr-1">Basis:</span>
                         {spec.technicalBasis}
                       </div>
 
                       {/* Description */}
-                      <p className="mb-4 text-xs leading-relaxed text-surface-200 font-light">
+                      <p className="mb-4 text-xs leading-relaxed text-fg-secondary font-light">
                         {spec.description}
                       </p>
                     </div>
 
                     {/* Highlights List */}
-                    <div className="border-t border-surface-50/10 pt-3 space-y-1.5">
+                    <div className="border-t border-border-default/10 pt-3 space-y-1.5">
                       {spec.highlights.map((h, i) => (
-                        <div key={i} className="flex items-center gap-2 text-[11px] text-surface-300">
+                        <div key={i} className="flex items-center gap-2 text-[11px] text-fg-secondary">
                           <span className="h-1 w-1 rounded-full bg-primary-400 shrink-0" />
                           <span>{h}</span>
                         </div>

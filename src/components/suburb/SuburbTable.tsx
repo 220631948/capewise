@@ -94,18 +94,18 @@ export const SuburbTable: React.FC<SuburbTableProps> = ({
   if (isLoading) {
     return (
       <div className="bg-elevated rounded-xl border border-border-default p-6 space-y-4">
-        <div className="flex items-center gap-2 text-sm text-surface-500">
+        <div className="flex items-center gap-2 text-sm text-fg-secondary">
           <span className="animate-spin h-5 w-5 border-2 border-primary-500 border-t-transparent rounded-full" aria-hidden="true" />
           Loading suburb data...
         </div>
         <Table caption="Loading suburb valuation comparison" className="w-full text-left text-sm">
           <thead>
             <tr className="border-b border-border-default">
-              <TableHead className="h-auto py-3 px-4 font-medium text-surface-500">Suburb</TableHead>
-              <TableHead className="h-auto py-3 px-4 font-medium text-surface-500">Median Value (ZAR)</TableHead>
-              <TableHead className="h-auto py-3 px-4 font-medium text-surface-500">ZAR/m²</TableHead>
-              <TableHead className="h-auto py-3 px-4 font-medium text-surface-500">Properties on Record</TableHead>
-              <TableHead className="h-auto py-3 px-4 font-medium text-surface-500">Actions</TableHead>
+              <TableHead className="h-auto py-3 px-4 font-medium text-fg-secondary">Suburb</TableHead>
+              <TableHead className="h-auto py-3 px-4 font-medium text-fg-secondary">Median Value (ZAR)</TableHead>
+              <TableHead className="h-auto py-3 px-4 font-medium text-fg-secondary">ZAR/m²</TableHead>
+              <TableHead className="h-auto py-3 px-4 font-medium text-fg-secondary">Properties on Record</TableHead>
+              <TableHead className="h-auto py-3 px-4 font-medium text-fg-secondary">Actions</TableHead>
             </tr>
           </thead>
           <tbody>
@@ -128,7 +128,7 @@ export const SuburbTable: React.FC<SuburbTableProps> = ({
     return (
       <div className="bg-state-error/10 border border-state-error/30 rounded-xl p-6 text-center">
         <p className="text-state-error font-medium">Failed to load suburb data</p>
-        <p className="text-sm text-surface-500 mt-1">{error}</p>
+        <p className="text-sm text-fg-secondary mt-1">{error}</p>
         <Button variant="outline" className="mt-4" onClick={() => window.location.reload()}>
           Retry
         </Button>
@@ -139,7 +139,7 @@ export const SuburbTable: React.FC<SuburbTableProps> = ({
   if (filtered.length === 0) {
     return (
       <div className="bg-elevated rounded-xl border border-border-default p-12 text-center">
-        <p className="text-surface-500">No suburbs match "{searchQuery}".</p>
+        <p className="text-fg-secondary">No suburbs match "{searchQuery}".</p>
         <Button variant="outline" className="mt-4" onClick={() => onSearchChange('')}>
           Clear search
         </Button>
@@ -151,7 +151,7 @@ export const SuburbTable: React.FC<SuburbTableProps> = ({
     <div className="bg-elevated rounded-xl border border-border-default overflow-hidden">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 p-4 border-b border-border-default">
         <div className="relative flex-1 max-w-md">
-          <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-surface-400" aria-hidden="true" />
+          <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-fg-secondary" aria-hidden="true" />
           <Input
             type="search"
             placeholder="Search suburbs..."
@@ -161,7 +161,7 @@ export const SuburbTable: React.FC<SuburbTableProps> = ({
             aria-label="Search suburbs by name"
           />
         </div>
-        <div className="text-sm text-surface-500">
+        <div className="text-sm text-fg-secondary">
           {filtered.length} of {suburbs.length} suburbs
         </div>
       </div>

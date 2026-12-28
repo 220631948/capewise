@@ -148,8 +148,8 @@ export const StatutoryBlockerAlertCard: React.FC<StatutoryBlockerAlertCardProps>
         };
       case 'INSUFFICIENT_EVIDENCE':
         return {
-          container: 'border-surface-400 bg-muted text-fg-primary',
-          badgeBg: 'bg-surface-600 text-white bg-muted',
+          container: 'border-border-default bg-muted text-fg-primary',
+          badgeBg: 'bg-muted text-white',
           badgeText: 'Insufficient Evidence (Fail-Closed)',
           icon: <HelpCircle className="w-4 h-4 text-fg-secondary shrink-0" />,
           summaryText: 'Core statutory layers (Heritage, Flood Hazard, Coastal Zone) were unverified or unmapped. No conclusive clearance can be certified without complete GIS coverage.',
@@ -158,7 +158,7 @@ export const StatutoryBlockerAlertCard: React.FC<StatutoryBlockerAlertCardProps>
       default:
         return {
           container: 'border-border-default bg-elevated/60 text-fg-primary',
-          badgeBg: 'bg-surface-500 text-white dark:bg-surface-600',
+          badgeBg: 'bg-muted text-white',
           badgeText: 'No Identified Statutory Blockers (Advisory)',
           icon: <Scale className="w-4 h-4 text-fg-secondary shrink-0" />,
           summaryText: 'No fatal statutory impediments detected across evaluated municipal GIS layers. Statutory departure approval remains discretionary with the Municipal Planning Tribunal (MPT).',

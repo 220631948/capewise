@@ -137,10 +137,10 @@ export const AddBookmarkDialog: React.FC<AddBookmarkDialogProps> = ({ isOpen, on
       <DialogContent
         size="md"
         hideCloseButton
-        className="bg-surface-50 rounded-xl shadow-xl p-0 gap-0 overflow-hidden border-surface-200"
+        className="bg-elevated rounded-xl shadow-xl p-0 gap-0 overflow-hidden border-border-default"
       >
-        <div className="flex items-center justify-between px-6 py-4 border-b border-surface-200 shrink-0">
-          <DialogTitle id="save-bookmark-dialog-title" className="text-lg font-semibold text-surface-900 flex items-center gap-2">
+        <div className="flex items-center justify-between px-6 py-4 border-b border-border-default shrink-0">
+          <DialogTitle id="save-bookmark-dialog-title" className="text-lg font-semibold text-fg-primary flex items-center gap-2">
              <Bookmark className="h-5 w-5 text-state-error" />
              Save Bookmark
           </DialogTitle>
@@ -152,7 +152,7 @@ export const AddBookmarkDialog: React.FC<AddBookmarkDialogProps> = ({ isOpen, on
             size="icon"
             onClick={onClose}
             aria-label="Close Save Bookmark Dialog"
-            className="rounded-full min-h-[44px] min-w-[44px] text-surface-400 hover:text-surface-900 -mr-2"
+            className="rounded-full min-h-[44px] min-w-[44px] text-fg-secondary hover:text-fg-primary -mr-2"
           >
             <X className="h-5 w-5" />
           </Button>
@@ -186,34 +186,34 @@ export const AddBookmarkDialog: React.FC<AddBookmarkDialogProps> = ({ isOpen, on
           )}
 
           <div className="space-y-1.5">
-            <label className="text-sm font-medium text-surface-900">Bookmark Label <span className="text-state-error">*</span></label>
+            <label className="text-sm font-medium text-fg-primary">Bookmark Label <span className="text-state-error">*</span></label>
             <input
               type="text"
               required
               value={label}
               onChange={(e) => setLabel(e.target.value)}
               placeholder="e.g. Interesting parcel, central business district"
-              className="w-full px-3 py-2 border border-border-control rounded-md text-sm focus:outline-none focus:ring-1 focus:ring-state-error bg-surface-50"
+              className="w-full px-3 py-2 border border-border-control rounded-md text-sm focus:outline-none focus:ring-1 focus:ring-state-error bg-canvas"
             />
           </div>
 
           <div className="space-y-1.5">
-            <label className="text-sm font-medium text-surface-900">Notes (Optional)</label>
+            <label className="text-sm font-medium text-fg-primary">Notes (Optional)</label>
             <textarea
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
               placeholder="Add your analysis or context"
               rows={3}
-              className="w-full px-3 py-2 border border-border-control rounded-md text-sm focus:outline-none focus:ring-1 focus:ring-state-error bg-surface-50 resize-none"
+              className="w-full px-3 py-2 border border-border-control rounded-md text-sm focus:outline-none focus:ring-1 focus:ring-state-error bg-canvas resize-none"
             />
           </div>
 
           <div className="space-y-1.5">
-            <label className="text-sm font-medium text-surface-900">Add to Project (Optional)</label>
+            <label className="text-sm font-medium text-fg-primary">Add to Project (Optional)</label>
             <select
               value={projectId}
               onChange={(e) => setProjectId(e.target.value)}
-              className="w-full px-3 py-2 border border-border-control rounded-md text-sm focus:outline-none focus:ring-1 focus:ring-state-error bg-surface-50"
+              className="w-full px-3 py-2 border border-border-control rounded-md text-sm focus:outline-none focus:ring-1 focus:ring-state-error bg-canvas"
             >
               <option value="">-- No Project --</option>
               {projects.map((p) => (
@@ -226,7 +226,7 @@ export const AddBookmarkDialog: React.FC<AddBookmarkDialogProps> = ({ isOpen, on
 
           <div className="pt-2 flex gap-3 justify-end">
             <Button type="button" variant="ghost" onClick={onClose} disabled={isSubmitting}>Cancel</Button>
-            <Button type="submit" disabled={!label.trim() || isSubmitting} className="bg-surface-900 text-white hover:bg-surface-800">
+            <Button type="submit" disabled={!label.trim() || isSubmitting} className="bg-primary-fill text-fg-on-primary hover:bg-primary-fill-hover">
                {isSubmitting ? 'Saving...' : 'Save Bookmark'}
             </Button>
           </div>

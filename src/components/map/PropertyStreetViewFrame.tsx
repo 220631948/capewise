@@ -78,11 +78,11 @@ export const PropertyStreetViewFrame: React.FC<PropertyStreetViewFrameProps> = (
   if (!isValidCoord) {
     return (
       <div className={cn("p-4 rounded-xl bg-elevated border border-border-default space-y-2", className)}>
-        <div className="flex items-center gap-2 text-surface-500">
-          <Camera className="w-4 h-4 text-surface-400" />
+        <div className="flex items-center gap-2 text-fg-secondary">
+          <Camera className="w-4 h-4 text-fg-secondary" />
           <h4 className="text-xs font-bold uppercase tracking-widest text-fg-secondary">Street-Level Frontage</h4>
         </div>
-        <p className="text-xs text-surface-500">No valid geospatial coordinate available for street view lookup.</p>
+        <p className="text-xs text-fg-secondary">No valid geospatial coordinate available for street view lookup.</p>
       </div>
     );
   }
@@ -97,7 +97,7 @@ export const PropertyStreetViewFrame: React.FC<PropertyStreetViewFrameProps> = (
             </div>
             <div>
               <h4 className="text-xs font-bold text-fg-primary uppercase tracking-widest leading-none">Street-Level Frontage</h4>
-              <p className="text-[10px] text-surface-500 mt-0.5">Google Street View coverage check</p>
+              <p className="text-[10px] text-fg-secondary mt-0.5">Google Street View coverage check</p>
             </div>
           </div>
           <div className="flex items-center gap-1.5 px-2.5 py-1 bg-muted/50 rounded-full text-[10px] font-mono tabular-nums text-fg-secondary">
@@ -107,7 +107,7 @@ export const PropertyStreetViewFrame: React.FC<PropertyStreetViewFrameProps> = (
 
         <button
           onClick={() => setIsActive(true)}
-          className="w-full min-h-[44px] py-2.5 px-4 bg-primary-600 hover:bg-primary-500 text-surface-50 rounded-xl text-xs font-bold uppercase tracking-wider flex items-center justify-center gap-2 transition-colors cursor-pointer shadow-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+          className="w-full min-h-[44px] py-2.5 px-4 bg-primary-600 hover:bg-primary-500 text-white rounded-xl text-xs font-bold uppercase tracking-wider flex items-center justify-center gap-2 transition-colors cursor-pointer shadow-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
           aria-label="Check Street View Coverage"
         >
           <Camera className="w-4 h-4" />
@@ -126,7 +126,7 @@ export const PropertyStreetViewFrame: React.FC<PropertyStreetViewFrameProps> = (
           </div>
           <div>
             <h3 className="text-xs font-bold text-fg-primary uppercase tracking-widest leading-none">Perspective</h3>
-            <p className="text-[10px] text-surface-500 mt-1 uppercase tracking-tighter">Verified Street View Intel</p>
+            <p className="text-[10px] text-fg-secondary mt-1 uppercase tracking-tighter">Verified Street View Intel</p>
           </div>
         </div>
         <div className="flex items-center gap-2">
@@ -136,7 +136,7 @@ export const PropertyStreetViewFrame: React.FC<PropertyStreetViewFrameProps> = (
           </div>
           <button
             onClick={() => setIsActive(false)}
-            className="min-h-[44px] min-w-[44px] flex items-center justify-center text-xs text-surface-500 hover:text-fg-primary rounded-xl transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer"
+            className="min-h-[44px] min-w-[44px] flex items-center justify-center text-xs text-fg-secondary hover:text-fg-primary rounded-xl transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer"
             title="Hide Frontage"
             aria-label="Hide Frontage"
           >
@@ -155,7 +155,7 @@ export const PropertyStreetViewFrame: React.FC<PropertyStreetViewFrameProps> = (
       {address && (
         <div className="flex items-center justify-between gap-4 py-2 px-3 bg-elevated rounded-lg border border-border-default">
           <div className="flex flex-col gap-0.5 min-w-0">
-            <span className="text-caption font-bold text-surface-400 uppercase">Target Address</span>
+            <span className="text-caption font-bold text-fg-secondary uppercase">Target Address</span>
             <span className="text-[10px] font-medium text-fg-secondary truncate">{address}</span>
           </div>
           <a 

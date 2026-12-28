@@ -93,31 +93,31 @@ export const RatesCalculatorPage: React.FC = () => {
   );
 
   return (
-    <div className="public-editorial min-h-screen bg-surface-950 text-surface-100 py-12 px-4 sm:px-6 lg:px-8">
+    <div className="public-editorial min-h-screen bg-canvas text-fg-primary py-12 px-4 sm:px-6 lg:px-8">
       <nav
         aria-label="Breadcrumb"
-        className="mb-8 max-w-4xl mx-auto flex items-center gap-2 text-xs font-mono text-surface-200 uppercase tracking-wider"
+        className="mb-8 max-w-4xl mx-auto flex items-center gap-2 text-xs font-mono text-fg-secondary uppercase tracking-wider"
       >
         <Link
           to="/"
-          className="inline-flex min-h-[44px] items-center gap-1 hover:text-surface-100 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+          className="inline-flex min-h-[44px] items-center gap-1 hover:text-fg-primary transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
         >
           <LinkIcon className="w-3 h-3" /> Home
         </Link>
         <span aria-hidden="true">&rsaquo;</span>
-        <span className="text-surface-200">Rates Calculator</span>
+        <span className="text-fg-secondary">Rates Calculator</span>
       </nav>
 
       <div className="max-w-4xl mx-auto space-y-8">
         <header className="space-y-3">
-          <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-surface-900 border border-surface-700 text-primary-400 text-xs font-semibold tracking-wide uppercase">
+          <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-elevated border border-border-default text-primary-400 text-xs font-semibold tracking-wide uppercase">
             <Calculator className="w-4 h-4" />
             Free Public Municipal Tool · 2026/27
           </div>
-          <h1 className="text-3xl sm:text-4xl font-extrabold tracking-tight text-surface-50">
+          <h1 className="text-3xl sm:text-4xl font-extrabold tracking-tight text-fg-primary">
             Cape Town Municipal Rates Calculator
           </h1>
-          <p className="text-sm sm:text-base text-surface-300 leading-relaxed max-w-2xl">
+          <p className="text-sm sm:text-base text-fg-secondary leading-relaxed max-w-2xl">
             Calculate estimated monthly and annual City of Cape Town property rates under the
             2026/27 post-SAPOA uniform rating factors, including the R 620,000 statutory
             residential exemption threshold.
@@ -135,7 +135,7 @@ export const RatesCalculatorPage: React.FC = () => {
           onStateChange={handleStateChange}
         />
 
-        <footer className="rounded-xl border border-surface-800 bg-surface-900 p-5 text-xs text-surface-300 flex flex-wrap items-center justify-between gap-3">
+        <footer className="rounded-xl border border-border-default bg-elevated p-5 text-xs text-fg-secondary flex flex-wrap items-center justify-between gap-3">
           <span>
             Estimates are advisory only and do not replace official City of Cape Town municipal
             valuation notices.

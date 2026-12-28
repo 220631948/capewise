@@ -866,10 +866,10 @@ export const SymbologyPanel: React.FC<SymbologyPanelProps> = ({
           <Section title="Classification Preview" description="Live preview of class breaks">
             <div className="space-y-2">
               <div className="grid grid-cols-5 gap-2 text-xs">
-                <div className="font-medium text-surface-500">Class</div>
-                <div className="font-medium text-surface-500">Range</div>
-                <div className="font-medium text-surface-500">Colour</div>
-                <div className="font-medium text-surface-500">Count</div>
+                <div className="font-medium text-fg-secondary">Class</div>
+                <div className="font-medium text-fg-secondary">Range</div>
+                <div className="font-medium text-fg-secondary">Colour</div>
+                <div className="font-medium text-fg-secondary">Count</div>
               </div>
               {classificationPreview.breaks.map((upper: number, i: number) => (
                 <div key={i} className="grid grid-cols-5 gap-2 text-xs">
@@ -879,7 +879,7 @@ export const SymbologyPanel: React.FC<SymbologyPanelProps> = ({
                     <div className="w-6 h-3 rounded" style={{ backgroundColor: getSchemeColours('CapeWiseBlues', classificationPreview.classCount)[i] }} />
                     <span className="font-mono text-[10px]">{getSchemeColours('CapeWiseBlues', classificationPreview.classCount)[i]}</span>
                   </div>
-                  <span className="text-surface-500">—</span>
+                  <span className="text-fg-secondary">—</span>
                 </div>
               ))}
             </div>

@@ -151,7 +151,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
       loadingFallback={loadingFallback}
       className="my-8 mx-auto max-w-4xl"
     >
-      <div className="h-full bg-surface-50 overflow-y-auto">
+      <div className="h-full bg-canvas overflow-y-auto">
         <TriPanelDashboard
           projects={projects}
           tasks={rawTasks ?? tasks}
@@ -181,7 +181,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
 
             <form onSubmit={handleCreate} className="space-y-4 text-xs">
               <div>
-                <label className="block text-surface-700 font-medium mb-1">
+                <label className="block text-fg-primary font-medium mb-1">
                   Project Title
                 </label>
                 <input 
@@ -194,7 +194,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                     if (createError) resetCreateError();
                   }}
                   placeholder="e.g. Erf 1029 Cafda Village Due Diligence"
-                  className="w-full px-3 py-2 bg-surface-100 border border-border-control rounded-lg text-surface-900 focus:outline-hidden focus:ring-2 focus:ring-focus-ring"
+                  className="w-full px-3 py-2 bg-muted border border-border-control rounded-lg text-fg-primary focus:outline-hidden focus:ring-2 focus:ring-focus-ring"
                 />
               </div>
 
@@ -211,7 +211,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                 <button
                   type="button"
                   onClick={() => handleModalOpenChange(false)}
-                  className="px-3 py-1.5 min-h-[44px] rounded-lg border border-surface-300 text-surface-700 hover:bg-surface-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                  className="px-3 py-1.5 min-h-[44px] rounded-lg border border-border-default text-fg-primary hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                 >
                   Cancel
                 </button>

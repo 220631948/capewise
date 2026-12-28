@@ -117,30 +117,30 @@ export const SolarPotentialPanel: React.FC<SolarPotentialPanelProps> = ({ center
 
   if (loading) {
      return (
-       <Card className="p-4 bg-surface-50 border border-surface-200 shadow-none animate-pulse">
-          <div className="h-4 w-32 bg-surface-200 rounded mb-4" />
-          <div className="h-10 w-full bg-surface-200 rounded" />
+       <Card className="p-4 bg-elevated border border-border-default shadow-none animate-pulse">
+          <div className="h-4 w-32 bg-muted rounded mb-4" />
+          <div className="h-10 w-full bg-muted rounded" />
        </Card>
      );
   }
 
   if (unavailable) {
      return (
-       <Card className="p-4 bg-surface-50 border border-surface-200 shadow-none">
-          <div className="flex items-center gap-2 text-surface-500 mb-2">
+       <Card className="p-4 bg-elevated border border-border-default shadow-none">
+          <div className="flex items-center gap-2 text-fg-secondary mb-2">
             <Sun className="h-4 w-4" />
             <h4 className="text-[11px] font-bold uppercase tracking-wider text-fg-primary">Solar Potential</h4>
-            <span className="text-caption uppercase font-bold text-surface-500 bg-surface-200/60 px-1.5 py-0.5 rounded border border-surface-200">{solarBadgeLabel('unavailable')}</span>
+            <span className="text-caption uppercase font-bold text-fg-secondary bg-muted/60 px-1.5 py-0.5 rounded border border-border-default">{solarBadgeLabel('unavailable')}</span>
           </div>
           <p className="text-xs text-fg-secondary">{unavailable}</p>
-          <p className="mt-1 text-[10px] text-surface-500">Source: Google Solar API via server proxy. No heuristic values shown.</p>
+          <p className="mt-1 text-[10px] text-fg-secondary">Source: Google Solar API via server proxy. No heuristic values shown.</p>
        </Card>
      );
   }
 
   if (error) {
      return (
-       <Card className="p-4 bg-surface-50 border border-state-error/30 shadow-none">
+       <Card className="p-4 bg-elevated border border-state-error/30 shadow-none">
           <p className="text-xs text-state-error">Solar lookup failed: {error}</p>
        </Card>
      );
@@ -150,17 +150,17 @@ export const SolarPotentialPanel: React.FC<SolarPotentialPanelProps> = ({ center
   const solar = data?.solarPotential;
   if (!solar) {
     return (
-      <Card className="p-4 bg-surface-50 border border-surface-200 shadow-none">
-        <div className="flex items-center gap-2 text-surface-500 mb-2">
+      <Card className="p-4 bg-elevated border border-border-default shadow-none">
+        <div className="flex items-center gap-2 text-fg-secondary mb-2">
           <Sun className="h-4 w-4" />
           <h4 className="text-[11px] font-bold uppercase tracking-wider text-fg-primary">Solar Potential</h4>
-          <span className="text-caption uppercase font-bold text-surface-500 bg-surface-200/60 px-1.5 py-0.5 rounded border border-surface-200">{solarBadgeLabel('no-coverage')}</span>
+          <span className="text-caption uppercase font-bold text-fg-secondary bg-muted/60 px-1.5 py-0.5 rounded border border-border-default">{solarBadgeLabel('no-coverage')}</span>
         </div>
         <p className="text-xs text-fg-secondary">
           No modelled solar potential is available for this location. CapeWise does not estimate panel counts or annual
           yield without solar-provider data.
         </p>
-        <p className="mt-1 text-[10px] text-surface-500">Source: Google Solar API via server proxy.</p>
+        <p className="mt-1 text-[10px] text-fg-secondary">Source: Google Solar API via server proxy.</p>
       </Card>
     );
   }
@@ -186,12 +186,12 @@ export const SolarPotentialPanel: React.FC<SolarPotentialPanelProps> = ({ center
          <div className="bg-elevated/60 p-2.5 rounded-lg border border-border-default flex flex-col items-center text-center">
             <Zap className="h-4 w-4 text-state-warning mb-1" />
             <span className="text-sm font-bold text-fg-primary font-mono">{kw.toFixed(1)} kW</span>
-            <span className="text-caption uppercase text-surface-500 font-medium">Est. Max Capacity</span>
+            <span className="text-caption uppercase text-fg-secondary font-medium">Est. Max Capacity</span>
          </div>
          <div className="bg-elevated/60 p-2.5 rounded-lg border border-border-default flex flex-col items-center text-center">
             <Battery className="h-4 w-4 text-state-success mb-1" />
             <span className="text-sm font-bold text-fg-primary font-mono">{mwhPerYear.toFixed(1)} MWh</span>
-            <span className="text-caption uppercase text-surface-500 font-medium">Annual Generation</span>
+            <span className="text-caption uppercase text-fg-secondary font-medium">Annual Generation</span>
          </div>
       </div>
       

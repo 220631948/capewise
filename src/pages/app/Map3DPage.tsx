@@ -90,42 +90,42 @@ export const Map3DPage: React.FC = () => {
       <HeadingSection level={1}>
         <div
           id="superadmin-map3d-restriction"
-          className="absolute inset-0 flex items-center justify-center bg-surface-50 dark:bg-surface-100 p-6 overflow-y-auto w-full h-full"
+          className="absolute inset-0 flex items-center justify-center bg-canvas p-6 overflow-y-auto w-full h-full"
         >
-          <div className="max-w-xl w-full bg-surface-50 dark:bg-surface-100 border border-surface-200 dark:border-surface-300 rounded-2xl p-8 shadow-2xl space-y-6 text-center">
+          <div className="max-w-xl w-full bg-elevated border border-border-default rounded-2xl p-8 shadow-2xl space-y-6 text-center">
             <div className="mx-auto w-16 h-16 bg-state-warning/10 border border-state-warning/20 rounded-full flex items-center justify-center">
               <ShieldAlert className="w-8 h-8 text-state-warning animate-pulse" />
             </div>
 
             <div className="space-y-2">
-              <SectionHeading className="text-xl font-bold tracking-tight text-surface-900 font-display">
+              <SectionHeading className="text-xl font-bold tracking-tight text-fg-primary font-display">
                 SuperAdmin 3D Map Barrier Mode
               </SectionHeading>
-              <p className="text-xs text-surface-500 uppercase tracking-widest font-mono font-bold">
+              <p className="text-xs text-fg-secondary uppercase tracking-widest font-mono font-bold">
                 System Invariant Enforced
               </p>
             </div>
 
-            <p className="text-sm text-surface-600 leading-relaxed">
+            <p className="text-sm text-fg-secondary leading-relaxed">
               The Interactive GIS Photorealistic 3D Map Canvas is restricted for global platform administrators to safeguard spatial buffer calculations, protect multi-tenant organizational isolation, and enforce EPSG geographic boundaries.
             </p>
 
-            <div className="text-xs text-surface-500 bg-surface-50 dark:bg-surface-100 p-3.5 rounded-lg border border-surface-200 dark:border-surface-300 text-left font-mono leading-relaxed space-y-2">
+            <div className="text-xs text-fg-secondary bg-elevated p-3.5 rounded-lg border border-border-default text-left font-mono leading-relaxed space-y-2">
               <div>
-                <span className="font-bold text-surface-900 block mb-1">Administrative Guidelines:</span>
+                <span className="font-bold text-fg-primary block mb-1">Administrative Guidelines:</span>
                 To access client-side map visualizers, 3D explorations, or Cape Town statutory tariff matrices, switch to general browse mode or trigger an impersonation session.
               </div>
               <div className="pt-2 flex flex-wrap items-center justify-center gap-2">
                 <button
                   type="button"
                   onClick={() => setBrowseMode('general')}
-                  className="inline-flex min-h-[44px] items-center justify-center px-4 py-2 bg-primary-600 hover:bg-primary-700 text-surface-50 dark:text-surface-900 text-xs font-bold rounded-xl transition-colors shadow-md cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
+                  className="inline-flex min-h-[44px] items-center justify-center px-4 py-2 bg-primary-600 hover:bg-primary-700 text-white text-fg-primary text-xs font-bold rounded-xl transition-colors shadow-md cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
                 >
                   Switch to General Browse Mode
                 </button>
                 <Link
                   to="/app/map"
-                  className="inline-flex min-h-[44px] items-center justify-center gap-1.5 px-4 py-2 bg-surface-100 hover:bg-surface-200 text-surface-900 border border-surface-200 dark:border-surface-300 text-xs font-semibold rounded-xl transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
+                  className="inline-flex min-h-[44px] items-center justify-center gap-1.5 px-4 py-2 bg-muted hover:bg-muted text-fg-primary border border-border-default text-xs font-semibold rounded-xl transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
                 >
                   <ArrowLeft className="h-4 w-4" aria-hidden="true" />
                   Return to 2D Map
@@ -133,7 +133,7 @@ export const Map3DPage: React.FC = () => {
                 <button
                   type="button"
                   onClick={openWorkspaceMenu}
-                  className="inline-flex min-h-[44px] items-center justify-center gap-1.5 px-4 py-2 bg-surface-100 hover:bg-surface-200 text-surface-900 border border-surface-200 dark:border-surface-300 text-xs font-semibold rounded-xl transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
+                  className="inline-flex min-h-[44px] items-center justify-center gap-1.5 px-4 py-2 bg-muted hover:bg-muted text-fg-primary border border-border-default text-xs font-semibold rounded-xl transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
                 >
                   <Menu className="h-4 w-4" aria-hidden="true" />
                   Workspace Menu

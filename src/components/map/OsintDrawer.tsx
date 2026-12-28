@@ -75,10 +75,10 @@ export const OsintDrawer: React.FC<OsintDrawerProps> = ({ className, isOpen, onC
   const osmUrl = `https://www.openstreetmap.org/?mlat=${lat}&mlon=${lng}#map=18/${lat}/${lng}`;
 
   return (
-    <div className={cn("w-full sm:w-80 bg-surface-50 border-l border-surface-200 shadow-xl flex flex-col h-full z-controls transition-transform relative", className)}>
-      <div className="h-14 flex items-center justify-between px-4 border-b border-surface-200 shrink-0 bg-surface-50">
-        <h2 className="font-semibold text-surface-900 text-sm flex items-center gap-2 capitalize">
-          <ShieldCheck className={cn("h-4 w-4", isVerified ? "text-state-success" : "text-surface-400")} />
+    <div className={cn("w-full sm:w-80 bg-elevated border-l border-border-default shadow-xl flex flex-col h-full z-controls transition-transform relative", className)}>
+      <div className="h-14 flex items-center justify-between px-4 border-b border-border-default shrink-0 bg-canvas">
+        <h2 className="font-semibold text-fg-primary text-sm flex items-center gap-2 capitalize">
+          <ShieldCheck className={cn("h-4 w-4", isVerified ? "text-state-success" : "text-fg-secondary")} />
           OSINT: {layerName}
         </h2>
         <IconButton
@@ -88,7 +88,7 @@ export const OsintDrawer: React.FC<OsintDrawerProps> = ({ className, isOpen, onC
           icon={X}
           label={`Close OSINT ${layerName} drawer`}
           onClick={onClose}
-          className="text-surface-500 hover:text-surface-900 -mr-2"
+          className="text-fg-secondary hover:text-fg-primary -mr-2"
         />
       </div>
 
@@ -100,7 +100,7 @@ export const OsintDrawer: React.FC<OsintDrawerProps> = ({ className, isOpen, onC
         <TabsList
           variant="underline"
           aria-label="OSINT views"
-          className="bg-surface-50 px-2 shrink-0 no-scrollbar"
+          className="bg-canvas px-2 shrink-0 no-scrollbar"
         >
           {(['info', 'verify'] as const).map((tabId) => (
             <TabsTrigger
@@ -114,17 +114,17 @@ export const OsintDrawer: React.FC<OsintDrawerProps> = ({ className, isOpen, onC
           ))}
         </TabsList>
 
-        <div className="flex-1 overflow-y-auto p-4 flex flex-col gap-4 bg-surface-50/50">
+        <div className="flex-1 overflow-y-auto p-4 flex flex-col gap-4 bg-canvas/50">
           <TabsContent value="info" className="mt-0 space-y-4">
-              <div className="bg-surface-50 p-3 rounded-md border border-surface-200 shadow-sm">
-                 <h3 className="text-xs font-semibold text-surface-900 uppercase tracking-wider mb-2">Raw Metadata</h3>
+              <div className="bg-elevated p-3 rounded-md border border-border-default shadow-sm">
+                 <h3 className="text-xs font-semibold text-fg-primary uppercase tracking-wider mb-2">Raw Metadata</h3>
                  <div className="space-y-1">
                  {Object.entries(props).map(([key, value]) => {
                     if (key.startsWith("SHAPE") || key === "OBJECTID" || value === null || value === "") return null;
                     return (
-                        <div key={key} className="flex justify-between items-start gap-2 border-b border-surface-100 last:border-0 pb-1 last:pb-0">
-                           <span className="text-[10px] text-surface-500 break-all">{key}</span>
-                           <span className="text-xs font-medium text-surface-900 text-right break-words">{String(value)}</span>
+                        <div key={key} className="flex justify-between items-start gap-2 border-b border-border-default last:border-0 pb-1 last:pb-0">
+                           <span className="text-[10px] text-fg-secondary break-all">{key}</span>
+                           <span className="text-xs font-medium text-fg-primary text-right break-words">{String(value)}</span>
                         </div>
                     );
                  })}
@@ -147,25 +147,25 @@ export const OsintDrawer: React.FC<OsintDrawerProps> = ({ className, isOpen, onC
                  </div>
               )}
 
-              <div className="bg-surface-50 p-3 rounded-md border border-surface-200 shadow-sm space-y-2">
-                 <h3 className="text-xs font-semibold text-surface-900 uppercase tracking-wider">Trusted Comparison</h3>
+              <div className="bg-elevated p-3 rounded-md border border-border-default shadow-sm space-y-2">
+                 <h3 className="text-xs font-semibold text-fg-primary uppercase tracking-wider">Trusted Comparison</h3>
                  
-                 <a href={googleMapsUrl} target="_blank" rel="noreferrer" className="flex items-center justify-between text-xs font-medium text-primary-600 hover:text-primary-800 border bg-surface-50 px-2 py-1.5 rounded">
+                 <a href={googleMapsUrl} target="_blank" rel="noreferrer" className="flex items-center justify-between text-xs font-medium text-primary-600 hover:text-primary-800 border bg-canvas px-2 py-1.5 rounded">
                     <span>Google Maps</span>
                     <ExternalLink className="h-3 w-3" />
                  </a>
-                 <a href={osmUrl} target="_blank" rel="noreferrer" className="flex items-center justify-between text-xs font-medium text-primary-600 hover:text-primary-800 border bg-surface-50 px-2 py-1.5 rounded">
+                 <a href={osmUrl} target="_blank" rel="noreferrer" className="flex items-center justify-between text-xs font-medium text-primary-600 hover:text-primary-800 border bg-canvas px-2 py-1.5 rounded">
                     <span>OpenStreetMap</span>
                     <ExternalLink className="h-3 w-3" />
                  </a>
-                 <div className="text-[10px] text-surface-500 mt-1">
+                 <div className="text-[10px] text-fg-secondary mt-1">
                     Compare location: {lat.toFixed(6)}, {lng.toFixed(6)}
                  </div>
               </div>
 
-              <div className="bg-surface-50 p-3 rounded-md border border-surface-200 shadow-sm flex flex-col gap-2">
-                 <h3 className="text-xs font-semibold text-surface-900 uppercase tracking-wider mb-1">Analyst Actions</h3>
-                 <p className="text-[10px] text-surface-600 mb-1">Select an action to augment or export this record.</p>
+              <div className="bg-elevated p-3 rounded-md border border-border-default shadow-sm flex flex-col gap-2">
+                 <h3 className="text-xs font-semibold text-fg-primary uppercase tracking-wider mb-1">Analyst Actions</h3>
+                 <p className="text-[10px] text-fg-secondary mb-1">Select an action to augment or export this record.</p>
                  <Button onClick={onInitiateLocationCorrection} className="w-full text-xs justify-start" variant="primary">
                     <Crosshair className="h-3 w-3 mr-2" /> Correct Location
                  </Button>

@@ -47,31 +47,31 @@ export const TermsPage: React.FC = () => {
   });
 
   return (
-    <div className="public-editorial min-h-screen bg-surface-950 text-surface-100 py-12 px-4 sm:px-6 lg:px-8">
+    <div className="public-editorial min-h-screen bg-canvas text-fg-primary py-12 px-4 sm:px-6 lg:px-8">
       <nav
         aria-label="Breadcrumb"
-        className="mb-8 max-w-3xl mx-auto flex items-center gap-2 text-xs font-mono text-surface-200 uppercase tracking-wider"
+        className="mb-8 max-w-3xl mx-auto flex items-center gap-2 text-xs font-mono text-fg-secondary uppercase tracking-wider"
       >
         <Link
           to="/"
-          className="inline-flex min-h-[44px] items-center gap-1 hover:text-surface-100 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+          className="inline-flex min-h-[44px] items-center gap-1 hover:text-fg-primary transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
         >
           <LinkIcon className="w-3 h-3" /> Home
         </Link>
         <span aria-hidden="true">&rsaquo;</span>
-        <span className="text-surface-200">Terms of Use</span>
+        <span className="text-fg-secondary">Terms of Use</span>
       </nav>
 
       <div className="max-w-3xl mx-auto space-y-8">
         <header className="space-y-3">
-          <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-surface-900 border border-surface-700 text-primary-400 text-xs font-semibold tracking-wide uppercase">
+          <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-elevated border border-border-default text-primary-400 text-xs font-semibold tracking-wide uppercase">
             <Scale className="w-4 h-4" />
             Terms of Use &amp; Statutory Boundaries
           </div>
-          <h1 className="text-3xl sm:text-4xl font-extrabold tracking-tight text-surface-50">
+          <h1 className="text-3xl sm:text-4xl font-extrabold tracking-tight text-fg-primary">
             Terms of Use
           </h1>
-          <p className="text-sm sm:text-base text-surface-300 leading-relaxed">
+          <p className="text-sm sm:text-base text-fg-secondary leading-relaxed">
             Governing access to CapeWise urban property intelligence tools, municipal rates estimators,
             and spatial analytics across Cape Town and the Western Cape.
           </p>
@@ -95,46 +95,46 @@ export const TermsPage: React.FC = () => {
           </div>
         </div>
 
-        <section className="bg-surface-900 border border-surface-800 rounded-xl p-6 space-y-3">
-          <h2 className="text-xl font-bold text-surface-50">1. Statutory, Valuation &amp; AI Advisory Disclaimer</h2>
-          <p className="text-sm text-surface-300 leading-relaxed">
+        <section className="bg-elevated border border-border-default rounded-xl p-6 space-y-3">
+          <h2 className="text-xl font-bold text-fg-primary">1. Statutory, Valuation &amp; AI Advisory Disclaimer</h2>
+          <p className="text-sm text-fg-secondary leading-relaxed">
             In line with Section 41 of the Consumer Protection Act, 2008 (CPA), all municipal property
             rates figures, development bulk envelopes, spatial analyses, and AI-assisted research summaries
             displayed on CapeWise are decision-support estimates only.
           </p>
-          <ul className="space-y-2 text-sm text-surface-300 list-disc pl-5">
+          <ul className="space-y-2 text-sm text-fg-secondary list-disc pl-5">
             <li>
-              <strong className="text-surface-100">Not Official Certificates:</strong> Outputs do not
+              <strong className="text-fg-primary">Not Official Certificates:</strong> Outputs do not
               replace official City of Cape Town valuation roll notices, Section 78 objection rulings,
               Surveyor-General diagrams, conveyancing title searches, or formal zoning certificates.
             </li>
             <li>
-              <strong className="text-surface-100">Advisory AI Output:</strong> Where generative AI
+              <strong className="text-fg-primary">Advisory AI Output:</strong> Where generative AI
               summaries appear, they are advisory-only and must be independently verified against
               primary municipal documents before financial or legal reliance.
             </li>
             <li>
-              <strong className="text-surface-100">Simulated / Fixture Notice:</strong> Any clearly marked
+              <strong className="text-fg-primary">Simulated / Fixture Notice:</strong> Any clearly marked
               demo or fixture dataset is excluded from real market evidence and cannot be used for
               formal valuation or transaction underwriting.
             </li>
           </ul>
         </section>
 
-        <section className="bg-surface-900 border border-surface-800 rounded-xl p-6 space-y-3">
-          <h2 className="text-xl font-bold text-surface-50">2. ECTA Section 43 Electronic Service Disclosures</h2>
-          <p className="text-sm text-surface-300 leading-relaxed">
+        <section className="bg-elevated border border-border-default rounded-xl p-6 space-y-3">
+          <h2 className="text-xl font-bold text-fg-primary">2. ECTA Section 43 Electronic Service Disclosures</h2>
+          <p className="text-sm text-fg-secondary leading-relaxed">
             In compliance with Section 43 of the Electronic Communications and Transactions Act, 2002
             (ECTA), service scope, open-data provenance, and user-support channels are documented openly
             prior to registration or paid commitment:
           </p>
-          <ul className="space-y-2 text-sm text-surface-300 list-disc pl-5">
+          <ul className="space-y-2 text-sm text-fg-secondary list-disc pl-5">
             <li>
-              <strong className="text-surface-100">Primary Place of Operation:</strong> Cape Town, Western
+              <strong className="text-fg-primary">Primary Place of Operation:</strong> Cape Town, Western
               Cape, Republic of South Africa.
             </li>
             <li>
-              <strong className="text-surface-100">Support &amp; Notice Channel:</strong> All enquiries,
+              <strong className="text-fg-primary">Support &amp; Notice Channel:</strong> All enquiries,
               dispute notices, and data requests may be lodged via the{' '}
               <Link to="/support" className="text-primary-400 hover:text-primary-300 underline underline-offset-4">
                 Support &amp; FAQ page
@@ -142,18 +142,18 @@ export const TermsPage: React.FC = () => {
               .
             </li>
             <li>
-              <strong className="text-surface-100">Acceptable Use:</strong> Users may not circumvent
+              <strong className="text-fg-primary">Acceptable Use:</strong> Users may not circumvent
               authentication, scrape private tenant records, overload public tile proxies, or strip
               required upstream open-data attributions.
             </li>
           </ul>
         </section>
 
-        <section className="bg-surface-900 border border-surface-800 rounded-xl p-6 flex items-start gap-3">
+        <section className="bg-elevated border border-border-default rounded-xl p-6 flex items-start gap-3">
           <Info className="w-5 h-5 text-primary-400 shrink-0 mt-0.5" />
           <div className="space-y-3">
-            <h2 className="text-xl font-bold text-surface-50">3. Related Governance Pages</h2>
-            <p className="text-sm text-surface-300 leading-relaxed">
+            <h2 className="text-xl font-bold text-fg-primary">3. Related Governance Pages</h2>
+            <p className="text-sm text-fg-secondary leading-relaxed">
               Review how personal information is handled in our{' '}
               <Link to="/privacy" className="text-primary-400 hover:text-primary-300 underline underline-offset-4">
                 Privacy Policy
@@ -166,7 +166,7 @@ export const TermsPage: React.FC = () => {
             </p>
             <Link
               to="/rates"
-              className="inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-surface-800 border border-surface-700 px-4 py-2 text-sm font-medium text-surface-100 hover:bg-surface-700 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+              className="inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-muted border border-border-default px-4 py-2 text-sm font-medium text-fg-primary hover:bg-muted transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
             >
               Open CoCT Municipal Rates Calculator
               <ArrowRight className="w-4 h-4" />

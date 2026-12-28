@@ -268,7 +268,7 @@ export const AIComparisonSummary: React.FC<AIComparisonSummaryProps> = ({ items,
 
       {insight && (
         <div
-          className={`prose prose-sm max-w-none text-surface-800 bg-surface-50 p-4 rounded border border-primary-100 shadow-sm mt-3 ${
+          className={`prose prose-sm max-w-none text-fg-primary bg-elevated p-4 rounded border border-primary-100 shadow-sm mt-3 ${
             loading ? 'opacity-60' : ''
           }`}
         >

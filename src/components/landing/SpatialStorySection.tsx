@@ -230,7 +230,7 @@ export const SpatialStorySection: React.FC = () => {
           >
             Read Cape Town <span className="text-primary-400">layer by layer.</span>
           </h2>
-          <p className="mt-3 text-base text-surface-300 leading-relaxed sm:text-lg text-balance font-light">
+          <p className="mt-3 text-base text-fg-secondary leading-relaxed sm:text-lg text-balance font-light">
             Step through verified planning districts and infrastructural corridors. Real
             coordinates, explicit provenance, and honest limitations.
           </p>
@@ -258,7 +258,7 @@ export const SpatialStorySection: React.FC = () => {
                 className={`group flex min-h-[44px] shrink-0 items-center gap-2 rounded-xl border px-3.5 py-2 text-xs font-semibold uppercase tracking-wider transition-all focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] sm:text-xs ${
                   isSelected
                     ? "border-primary-500/60 bg-primary-600 text-white shadow-lg shadow-primary-600/30"
-                    : "border-surface-800 bg-surface-900/90 text-surface-300 hover:border-surface-700 hover:bg-surface-800 hover:text-white"
+                    : "border-border-default bg-elevated/90 text-fg-secondary hover:border-border-control hover:bg-muted hover:text-white"
                 }`}
               >
                 <Icon className={`h-3.5 w-3.5 ${isSelected ? "text-white" : "text-primary-400"}`} aria-hidden="true" />
@@ -273,7 +273,7 @@ export const SpatialStorySection: React.FC = () => {
           id="spatial-chapter-showcase"
           role="tabpanel"
           aria-labelledby={`story-tab-${current.id}`}
-          className="relative overflow-hidden rounded-3xl border border-surface-700/60 bg-surface-900/90 p-6 shadow-2xl backdrop-blur-xl sm:p-10"
+          className="relative overflow-hidden rounded-3xl border border-border-default/60 bg-elevated/90 p-6 shadow-2xl backdrop-blur-xl sm:p-10"
         >
           <div className="grid grid-cols-1 gap-8 lg:grid-cols-12 lg:items-center">
             {/* Left: Narrative & Metadata */}
@@ -282,7 +282,7 @@ export const SpatialStorySection: React.FC = () => {
                 <span className="rounded-md border border-primary-500/30 bg-primary-500/10 px-2.5 py-1 font-mono text-[11px] font-bold uppercase text-primary-300">
                   {current.category}
                 </span>
-                <span className="flex items-center gap-1 font-mono text-xs text-surface-400">
+                <span className="flex items-center gap-1 font-mono text-xs text-fg-secondary">
                   <Compass className="h-3 w-3 text-primary-400" aria-hidden="true" />
                   {current.center[0].toFixed(4)}°&thinsp;E · {Math.abs(current.center[1]).toFixed(4)}°&thinsp;S
                 </span>
@@ -299,24 +299,24 @@ export const SpatialStorySection: React.FC = () => {
                   <h3 className="font-display text-2xl font-bold text-white sm:text-3xl mb-3">
                     {current.heading}
                   </h3>
-                  <p className="text-sm sm:text-base leading-relaxed text-surface-200 mb-6 font-light">
+                  <p className="text-sm sm:text-base leading-relaxed text-fg-secondary mb-6 font-light">
                     {current.description}
                   </p>
 
-                  <div className="space-y-3 rounded-2xl border border-surface-800 bg-surface-950/70 p-4 text-xs">
+                  <div className="space-y-3 rounded-2xl border border-border-default bg-canvas/70 p-4 text-xs">
                     <div>
-                      <div className="font-mono text-[10px] font-bold uppercase tracking-wider text-surface-400">
+                      <div className="font-mono text-[10px] font-bold uppercase tracking-wider text-fg-secondary">
                         Primary Spatial Data Source
                       </div>
-                      <div className="mt-0.5 text-surface-200 font-medium">
+                      <div className="mt-0.5 text-fg-secondary font-medium">
                         {current.sourceNote}
                       </div>
                     </div>
-                    <div className="border-t border-surface-800/80 pt-2.5">
+                    <div className="border-t border-border-default/80 pt-2.5">
                       <div className="font-mono text-[10px] font-bold uppercase tracking-wider text-accent-amber-400">
                         Scope & Known Limitation
                       </div>
-                      <div className="mt-0.5 text-surface-300 italic">
+                      <div className="mt-0.5 text-fg-secondary italic">
                         {current.limitationNote}
                       </div>
                     </div>
@@ -332,7 +332,7 @@ export const SpatialStorySection: React.FC = () => {
                     </Link>
                     <Link
                       to="/sources"
-                      className="inline-flex min-h-[44px] items-center text-xs sm:text-sm font-semibold text-surface-300 hover:text-white transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                      className="inline-flex min-h-[44px] items-center text-xs sm:text-sm font-semibold text-fg-secondary hover:text-white transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
                     >
                       View Dataset Lineage &rsaquo;
                     </Link>
@@ -343,7 +343,7 @@ export const SpatialStorySection: React.FC = () => {
 
             {/* Right: SVG Spatial Story Map Illustration */}
             <div className="relative flex flex-col items-center justify-center lg:col-span-5">
-              <div className="relative w-full overflow-hidden rounded-2xl border border-surface-800 bg-surface-950/80 p-2 shadow-inner aspect-[4/3] max-h-[360px]">
+              <div className="relative w-full overflow-hidden rounded-2xl border border-border-default bg-canvas/80 p-2 shadow-inner aspect-[4/3] max-h-[360px]">
                 <React.Suspense
                   fallback={
                     <div aria-hidden="true" className="h-full w-full p-4">
@@ -357,7 +357,7 @@ export const SpatialStorySection: React.FC = () => {
                   />
                 </React.Suspense>
               </div>
-              <div className="mt-2 text-center font-mono text-[10px] text-surface-400">
+              <div className="mt-2 text-center font-mono text-[10px] text-fg-secondary">
                 Waypoint {activeIdx + 1} of {STORY_CHAPTERS.length} · Interactive Spatial Waypoint Preview
               </div>
             </div>

@@ -204,7 +204,7 @@ export const ReducedMotionFallback: React.FC<ReducedMotionFallbackProps> = ({ po
     <div
       role="img"
       aria-label="Static intelligence map of Cape Town showing the Valuation Core, Growth Corridor, and Zoning Coverage inspect points with catchment buffer rings."
-      className="h-full min-h-[400px] w-full overflow-hidden bg-surface-950"
+      className="h-full min-h-[400px] w-full overflow-hidden bg-canvas"
     >
       <svg
         viewBox={`0 0 ${VIEW_BOX_W} ${VIEW_BOX_H}`}

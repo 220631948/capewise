@@ -152,7 +152,7 @@ export const AccessibilityScorecardCard: React.FC<AccessibilityScorecardCardProp
         <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 text-xs">
           <div className="p-2 rounded-lg bg-muted/60 border border-border-default/50 flex items-center justify-between">
             <span className="flex items-center gap-1.5 text-fg-secondary">
-              <GraduationCap className="h-3.5 w-3.5 text-surface-500" />
+              <GraduationCap className="h-3.5 w-3.5 text-fg-secondary" />
               Schools
             </span>
             <span className="font-mono font-bold text-fg-primary">{amenities.schools}</span>
@@ -160,7 +160,7 @@ export const AccessibilityScorecardCard: React.FC<AccessibilityScorecardCardProp
 
           <div className="p-2 rounded-lg bg-muted/60 border border-border-default/50 flex items-center justify-between">
             <span className="flex items-center gap-1.5 text-fg-secondary">
-              <Hospital className="h-3.5 w-3.5 text-surface-500" />
+              <Hospital className="h-3.5 w-3.5 text-fg-secondary" />
               Clinics
             </span>
             <span className="font-mono font-bold text-fg-primary">{amenities.healthcare}</span>
@@ -168,7 +168,7 @@ export const AccessibilityScorecardCard: React.FC<AccessibilityScorecardCardProp
 
           <div className="p-2 rounded-lg bg-muted/60 border border-border-default/50 flex items-center justify-between">
             <span className="flex items-center gap-1.5 text-fg-secondary">
-              <ShoppingBag className="h-3.5 w-3.5 text-surface-500" />
+              <ShoppingBag className="h-3.5 w-3.5 text-fg-secondary" />
               Retail
             </span>
             <span className="font-mono font-bold text-fg-primary">{amenities.groceryRetail}</span>
@@ -176,7 +176,7 @@ export const AccessibilityScorecardCard: React.FC<AccessibilityScorecardCardProp
 
           <div className="p-2 rounded-lg bg-muted/60 border border-border-default/50 flex items-center justify-between">
             <span className="flex items-center gap-1.5 text-fg-secondary">
-              <Trees className="h-3.5 w-3.5 text-surface-500" />
+              <Trees className="h-3.5 w-3.5 text-fg-secondary" />
               Parks
             </span>
             <span className="font-mono font-bold text-fg-primary">{amenities.publicParks}</span>
@@ -184,7 +184,7 @@ export const AccessibilityScorecardCard: React.FC<AccessibilityScorecardCardProp
 
           <div className="p-2 rounded-lg bg-muted/60 border border-border-default/50 flex items-center justify-between">
             <span className="flex items-center gap-1.5 text-fg-secondary">
-              <Bus className="h-3.5 w-3.5 text-surface-500" />
+              <Bus className="h-3.5 w-3.5 text-fg-secondary" />
               MyCiTi Stops
             </span>
             <span className="font-mono font-bold text-fg-primary">{amenities.mycitiBusStops}</span>
@@ -192,7 +192,7 @@ export const AccessibilityScorecardCard: React.FC<AccessibilityScorecardCardProp
 
           <div className="p-2 rounded-lg bg-muted/60 border border-border-default/50 flex items-center justify-between">
             <span className="flex items-center gap-1.5 text-fg-secondary">
-              <Train className="h-3.5 w-3.5 text-surface-500" />
+              <Train className="h-3.5 w-3.5 text-fg-secondary" />
               Rail Stations
             </span>
             <span className="font-mono font-bold text-fg-primary">{amenities.railStations}</span>
@@ -203,7 +203,7 @@ export const AccessibilityScorecardCard: React.FC<AccessibilityScorecardCardProp
       {/* Mandatory Statutory & Methodological Disclaimer */}
       <div className="p-2.5 rounded-lg bg-muted/40 border border-border-default/40 text-[11px] text-fg-secondary space-y-1">
         <div className="flex items-center gap-1.5 font-medium text-fg-secondary">
-          <AlertCircle className="h-3.5 w-3.5 text-surface-500 shrink-0" />
+          <AlertCircle className="h-3.5 w-3.5 text-fg-secondary shrink-0" />
           <span>Straight-Line Estimate Notice (SPEC-UPDATE-087)</span>
         </div>
         <p className="leading-relaxed text-[10px] text-fg-secondary">

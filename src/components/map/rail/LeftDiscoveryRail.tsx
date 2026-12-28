@@ -391,7 +391,7 @@ export const LeftDiscoveryRail: React.FC<LeftDiscoveryRailProps> = ({
                   setInternalExpanded(false);
                 }
               }}
-              className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-lg text-surface-500 hover:text-fg-primary hover:bg-muted cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-focus-ring transition-colors"
+              className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-lg text-fg-secondary hover:text-fg-primary hover:bg-muted cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-focus-ring transition-colors"
               aria-label="Close pane"
               title="Close pane"
             >

@@ -379,7 +379,7 @@ export const PrintMapSheetModal: React.FC<PrintMapSheetModalProps> = ({
                 htmlFor="print-sheet-subtitle"
                 className="block text-xs font-semibold text-fg-secondary"
               >
-                Subtitle or Notes <span className="font-normal text-surface-500">(optional)</span>
+                Subtitle or Notes <span className="font-normal text-fg-secondary">(optional)</span>
               </label>
               <input
                 id="print-sheet-subtitle"
@@ -485,7 +485,7 @@ export const PrintMapSheetModal: React.FC<PrintMapSheetModalProps> = ({
               )}
             </div>
             {activeLayers.length === 0 && showLegend && (
-              <p className="text-[11px] text-surface-500 pt-1">
+              <p className="text-[11px] text-fg-secondary pt-1">
                 No thematic overlays are currently active — the legend panel will display a basemap-only note.
               </p>
             )}

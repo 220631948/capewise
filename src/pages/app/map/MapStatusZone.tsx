@@ -193,7 +193,7 @@ export const MapStatusZone: React.FC<MapStatusZoneProps> = ({
             <span className="font-mono tabular-nums text-xs font-bold tracking-tight text-fg-primary">
               {Math.round(((viewState.bearing || 0) % 360 + 360) % 360)}°
             </span>
-            <span className="text-[11px] tracking-normal text-surface-500">
+            <span className="text-[11px] tracking-normal text-fg-secondary">
               {(() => {
                 const deg = ((viewState.bearing || 0) % 360 + 360) % 360;
                 if (deg >= 337.5 || deg < 22.5) return 'North';
@@ -236,7 +236,7 @@ export const MapStatusZone: React.FC<MapStatusZoneProps> = ({
                   activeLayers.filter((l) => l !== "google-traffic"),
                 )
               }
-              className="text-surface-500 hover:text-fg-primary ml-2 min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-2 rounded-lg hover:bg-muted transition-colors shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+              className="text-fg-secondary hover:text-fg-primary ml-2 min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-2 rounded-lg hover:bg-muted transition-colors shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
               title="Disable Traffic Overlay"
               aria-label="Disable Traffic Overlay"
             >

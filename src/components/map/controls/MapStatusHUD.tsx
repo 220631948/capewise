@@ -100,12 +100,12 @@ export const MapStatusHUD: React.FC<MapStatusHUDProps> = ({
             transition={{ duration: 0.15 }}
             className="rounded-xl border border-border-default/70 bg-elevated/85 p-3 shadow-xl backdrop-blur-md max-w-xs"
           >
-            <span className="text-[11px] font-bold tracking-normal text-surface-500 block mb-2 font-display">
+            <span className="text-[11px] font-bold tracking-normal text-fg-secondary block mb-2 font-display">
               Active layer symbology
             </span>
             <div className="space-y-1.5 text-xs">
               <div className="flex items-center gap-2">
-                <div className="w-3.5 h-3.5 rounded border border-surface-400 bg-muted/40" />
+                <div className="w-3.5 h-3.5 rounded border border-border-default bg-muted/40" />
                 <span className="text-fg-secondary">CoCT Land Cadastre</span>
               </div>
               <div className="flex items-center gap-2">
@@ -132,19 +132,19 @@ export const MapStatusHUD: React.FC<MapStatusHUDProps> = ({
           <span className="font-bold text-fg-primary" title="WGS84 Geographic Coordinate System">EPSG:4326</span>
         </div>
 
-        <span className="text-surface-300 dark:text-surface-700">|</span>
+        <span className="text-fg-secondary">|</span>
 
         <span title="Latitude, Longitude" className="tabular-nums font-mono">
           {latitude.toFixed(5)}°, {longitude.toFixed(5)}°
         </span>
 
-        <span className="text-surface-300 dark:text-surface-700">|</span>
+        <span className="text-fg-secondary">|</span>
 
         <span title="Camera Zoom Level" className="tabular-nums font-mono">
           Z {zoom.toFixed(1)}
         </span>
 
-        <span className="text-surface-300 dark:text-surface-700">|</span>
+        <span className="text-fg-secondary">|</span>
 
         {/* Legend Button */}
         <button
@@ -159,7 +159,7 @@ export const MapStatusHUD: React.FC<MapStatusHUDProps> = ({
 
         {onOpenAttribution && (
           <>
-            <span className="text-surface-300 dark:text-surface-700">|</span>
+            <span className="text-fg-secondary">|</span>
             <IconButton
               type="button"
               size="sm"
@@ -168,7 +168,7 @@ export const MapStatusHUD: React.FC<MapStatusHUDProps> = ({
               label="Data Attribution & Sources"
               title="Data Attribution & Sources"
               onClick={onOpenAttribution}
-              className="text-surface-500 hover:text-primary-600"
+              className="text-fg-secondary hover:text-primary-600"
             />
           </>
         )}

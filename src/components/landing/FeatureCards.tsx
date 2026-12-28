@@ -245,7 +245,7 @@ export const FeatureCards: React.FC = () => {
   return (
     <section
       aria-labelledby="features-heading"
-      className="relative z-10 py-24 sm:py-32 px-4 sm:px-6 border-t border-surface-900"
+      className="relative z-10 py-24 sm:py-32 px-4 sm:px-6 border-t border-border-default"
     >
       <div className="max-w-7xl mx-auto">
         <SpatialSectionHeader
@@ -285,7 +285,7 @@ export const FeatureCards: React.FC = () => {
                         aria-hidden="true"
                       />
                     </div>
-                    <span className="rounded bg-surface-800 border border-surface-700 px-2 py-0.5 font-mono text-[10px] font-bold uppercase text-surface-300">
+                    <span className="rounded bg-muted border border-border-default px-2 py-0.5 font-mono text-[10px] font-bold uppercase text-fg-secondary">
                       {feature.badge}
                     </span>
                   </div>
@@ -293,7 +293,7 @@ export const FeatureCards: React.FC = () => {
                   <h3 className="mb-2 font-display text-lg font-semibold text-white transition-colors group-hover:text-primary-300">
                     {feature.title}
                   </h3>
-                  <p className="mb-4 text-sm font-light leading-relaxed text-surface-400">
+                  <p className="mb-4 text-sm font-light leading-relaxed text-fg-secondary">
                     {feature.desc}
                   </p>
 
@@ -310,7 +310,7 @@ export const FeatureCards: React.FC = () => {
                 </div>
 
                 {/* CTA footer */}
-                <div className="border-t border-surface-800/80 pt-4">
+                <div className="border-t border-border-default/80 pt-4">
                   <Link
                     to={feature.href}
                     className="group/link inline-flex min-h-[44px] items-center gap-1.5 font-mono text-xs font-bold text-primary-400 transition-colors hover:text-primary-300 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"

@@ -438,21 +438,21 @@ export const JoinPage: React.FC = () => {
   const currentError = previewError || claimError;
 
   return (
-    <div className="flex-1 relative flex items-center justify-center w-full min-h-screen overflow-hidden bg-surface-950 text-surface-50 selection:bg-primary-500/30 px-4 py-12">
+    <div className="flex-1 relative flex items-center justify-center w-full min-h-screen overflow-hidden bg-canvas text-fg-primary selection:bg-primary-500/30 px-4 py-12">
       <div className="flex flex-col items-center justify-center w-full max-w-md relative z-10">
         <div className="mb-8 text-center flex flex-col items-center">
-          <div className="w-14 h-14 bg-surface-900/70 rounded-2xl flex items-center justify-center border border-surface-700/50 mb-5 ring-1 ring-primary-500/20">
+          <div className="w-14 h-14 bg-elevated/70 rounded-2xl flex items-center justify-center border border-border-default/50 mb-5 ring-1 ring-primary-500/20">
             <Users aria-hidden="true" className="h-6 w-6 text-primary-400" />
           </div>
-          <h1 className="text-3xl font-semibold tracking-tight text-surface-50 mb-2 font-display">
+          <h1 className="text-3xl font-semibold tracking-tight text-fg-primary mb-2 font-display">
             Workspace Invitation
           </h1>
-          <p className="text-surface-200 text-sm font-light tracking-wide">
+          <p className="text-fg-secondary text-sm font-light tracking-wide">
             Accept your team invitation to access CapeWise.
           </p>
         </div>
 
-        <Card className="w-full border-surface-700/50 bg-surface-900/70 text-surface-50 rounded-3xl overflow-hidden shadow-2xl">
+        <Card className="w-full border-border-default/50 bg-elevated/70 text-fg-primary rounded-3xl overflow-hidden shadow-2xl">
           <CardContent className="p-8 space-y-6">
             {previewLoading ? (
               <div
@@ -464,7 +464,7 @@ export const JoinPage: React.FC = () => {
                   aria-hidden="true"
                   className="animate-spin rounded-full h-8 w-8 border-2 border-primary-400 border-t-transparent"
                 />
-                <p className="text-sm text-surface-200">Checking your invitation...</p>
+                <p className="text-sm text-fg-secondary">Checking your invitation...</p>
               </div>
             ) : claimSuccess ? (
               <div
@@ -473,7 +473,7 @@ export const JoinPage: React.FC = () => {
                 className="rounded-2xl bg-state-success/15 border border-state-success/30 p-5 text-center space-y-3"
               >
                 <CheckCircle2 aria-hidden="true" className="h-8 w-8 text-state-success mx-auto" />
-                <p className="text-sm font-semibold text-surface-50">{claimSuccess}</p>
+                <p className="text-sm font-semibold text-fg-primary">{claimSuccess}</p>
               </div>
             ) : currentError ? (
               <div className="space-y-5">
@@ -494,11 +494,11 @@ export const JoinPage: React.FC = () => {
                       <AlertCircle aria-hidden="true" className="h-5 w-5 text-state-error shrink-0 mt-0.5" />
                     )}
                     <div className="space-y-1.5">
-                      <h2 className="text-base font-semibold text-surface-50">{currentError.title}</h2>
-                      <p className="text-sm text-surface-200 leading-relaxed">{currentError.description}</p>
+                      <h2 className="text-base font-semibold text-fg-primary">{currentError.title}</h2>
+                      <p className="text-sm text-fg-secondary leading-relaxed">{currentError.description}</p>
                     </div>
                   </div>
-                  <p className="text-xs text-surface-200 border-t border-state-error/20 pt-3 leading-relaxed">
+                  <p className="text-xs text-fg-secondary border-t border-state-error/20 pt-3 leading-relaxed">
                     {currentError.recoveryHint}
                   </p>
                 </div>
@@ -529,7 +529,7 @@ export const JoinPage: React.FC = () => {
                         variant="outline"
                         onClick={handleResendVerification}
                         disabled={isSendingVerification || isRedeeming}
-                        className="w-full min-h-[48px] rounded-xl border-surface-700/60 bg-surface-800/50 text-surface-100 hover:bg-surface-800"
+                        className="w-full min-h-[48px] rounded-xl border-border-default/60 bg-muted/50 text-fg-primary hover:bg-muted"
                       >
                         <Mail aria-hidden="true" className="h-4 w-4 mr-2" />
                         {isSendingVerification ? 'Sending verification email...' : 'Resend verification email'}
@@ -539,7 +539,7 @@ export const JoinPage: React.FC = () => {
                         variant="ghost"
                         onClick={handleSwitchAccount}
                         disabled={isSigningOut || isRedeeming}
-                        className="w-full min-h-[44px] text-xs text-surface-200 hover:text-surface-50"
+                        className="w-full min-h-[44px] text-xs text-fg-secondary hover:text-fg-primary"
                       >
                         <LogOut aria-hidden="true" className="h-3.5 w-3.5 mr-2" />
                         {isSigningOut ? 'Signing out...' : 'Sign out and switch account'}
@@ -570,7 +570,7 @@ export const JoinPage: React.FC = () => {
                           variant="outline"
                           onClick={handleSwitchAccount}
                           disabled={isSigningOut}
-                          className="w-full min-h-[48px] rounded-xl border-surface-700/60 bg-surface-800/50 text-surface-100 hover:bg-surface-800"
+                          className="w-full min-h-[48px] rounded-xl border-border-default/60 bg-muted/50 text-fg-primary hover:bg-muted"
                         >
                           <LogOut aria-hidden="true" className="h-4 w-4 mr-2" />
                           {isSigningOut ? 'Signing out...' : 'Sign out and use another account'}
@@ -607,7 +607,7 @@ export const JoinPage: React.FC = () => {
                       <Button
                         asChild
                         variant="ghost"
-                        className="w-full min-h-[44px] text-surface-200 hover:text-surface-50"
+                        className="w-full min-h-[44px] text-fg-secondary hover:text-fg-primary"
                       >
                         <Link to="/">Return to home</Link>
                       </Button>
@@ -618,7 +618,7 @@ export const JoinPage: React.FC = () => {
             ) : preview?.valid ? (
               <div className="space-y-6">
                 {/* Invitation Metadata Summary */}
-                <div className="rounded-2xl bg-surface-950/70 border border-surface-700/50 p-5 space-y-4">
+                <div className="rounded-2xl bg-canvas/70 border border-border-default/50 p-5 space-y-4">
                   <div className="flex items-start gap-3">
                     <div className="w-10 h-10 rounded-xl bg-primary-600/20 border border-primary-500/30 flex items-center justify-center shrink-0">
                       <Building2 aria-hidden="true" className="h-5 w-5 text-primary-400" />
@@ -627,24 +627,24 @@ export const JoinPage: React.FC = () => {
                       <p className="text-xs uppercase tracking-wider font-semibold text-primary-400">
                         You have been invited to join
                       </p>
-                      <h2 className="text-lg font-semibold text-surface-50 truncate mt-0.5">
+                      <h2 className="text-lg font-semibold text-fg-primary truncate mt-0.5">
                         {targetOrgName}
                       </h2>
                     </div>
                   </div>
 
-                  <div className="grid grid-cols-1 gap-2.5 pt-3 border-t border-surface-700/40 text-sm">
+                  <div className="grid grid-cols-1 gap-2.5 pt-3 border-t border-border-default/40 text-sm">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-surface-200">Assigned role</span>
-                      <span className="font-medium text-surface-50">{assignedRoleLabel}</span>
+                      <span className="text-fg-secondary">Assigned role</span>
+                      <span className="font-medium text-fg-primary">{assignedRoleLabel}</span>
                     </div>
                     {preview.emailHint ? (
                       <div className="flex items-center justify-between gap-2">
-                        <span className="text-surface-200 flex items-center gap-1.5">
+                        <span className="text-fg-secondary flex items-center gap-1.5">
                           <Mail aria-hidden="true" className="h-3.5 w-3.5 text-primary-400" />
                           Invited email
                         </span>
-                        <span className="font-mono text-xs text-surface-100">{preview.emailHint}</span>
+                        <span className="font-mono text-xs text-fg-primary">{preview.emailHint}</span>
                       </div>
                     ) : null}
                   </div>
@@ -655,7 +655,7 @@ export const JoinPage: React.FC = () => {
                   <div
                     role="status"
                     aria-live="polite"
-                    className="flex items-center justify-center gap-3 py-4 text-sm text-surface-200"
+                    className="flex items-center justify-center gap-3 py-4 text-sm text-fg-secondary"
                   >
                     <div
                       aria-hidden="true"
@@ -678,7 +678,7 @@ export const JoinPage: React.FC = () => {
                     <Button
                       asChild
                       variant="outline"
-                      className="w-full min-h-[50px] rounded-xl border-surface-700/60 bg-surface-800/50 text-surface-100 hover:bg-surface-800"
+                      className="w-full min-h-[50px] rounded-xl border-border-default/60 bg-muted/50 text-fg-primary hover:bg-muted"
                     >
                       <Link to="/sign-in" state={{ from: location }}>
                         Sign in with existing account
@@ -690,17 +690,17 @@ export const JoinPage: React.FC = () => {
                   /* Explicit Confirmation for Personal Workspace Upgrade */
                   <div className="space-y-4">
                     <div className="rounded-2xl bg-state-warning/15 border border-state-warning/30 p-4 space-y-2">
-                      <p className="text-sm font-semibold text-surface-50">
+                      <p className="text-sm font-semibold text-fg-primary">
                         Switch from your personal workspace
                       </p>
-                      <p className="text-xs text-surface-200 leading-relaxed">
-                        You are signed in as <span className="font-mono text-surface-50">{user.email}</span> using{' '}
-                        <span className="font-medium text-surface-50">
+                      <p className="text-xs text-fg-secondary leading-relaxed">
+                        You are signed in as <span className="font-mono text-fg-primary">{user.email}</span> using{' '}
+                        <span className="font-medium text-fg-primary">
                           {upgradePrompt?.currentWorkspaceName || 'your personal workspace'}
                         </span>
                         . Accepting this invitation will move your active workspace to{' '}
-                        <span className="font-medium text-surface-50">{targetOrgName}</span> as{' '}
-                        <span className="font-medium text-surface-50">{assignedRoleLabel}</span>.
+                        <span className="font-medium text-fg-primary">{targetOrgName}</span> as{' '}
+                        <span className="font-medium text-fg-primary">{assignedRoleLabel}</span>.
                       </p>
                     </div>
 
@@ -719,14 +719,14 @@ export const JoinPage: React.FC = () => {
                         variant="ghost"
                         onClick={handleSwitchAccount}
                         disabled={isSigningOut || isRedeeming}
-                        className="min-h-[44px] text-xs text-surface-200 hover:text-surface-50 px-2"
+                        className="min-h-[44px] text-xs text-fg-secondary hover:text-fg-primary px-2"
                       >
                         Switch account
                       </Button>
                       <Button
                         asChild
                         variant="ghost"
-                        className="min-h-[44px] text-xs text-surface-200 hover:text-surface-50 px-2"
+                        className="min-h-[44px] text-xs text-fg-secondary hover:text-fg-primary px-2"
                       >
                         <Link to="/app/map">Keep personal workspace</Link>
                       </Button>
@@ -735,8 +735,8 @@ export const JoinPage: React.FC = () => {
                 ) : (
                   /* Authenticated User Ready to Redeem */
                   <div className="space-y-4">
-                    <p className="text-xs text-surface-200 text-center">
-                      Signed in as <span className="font-mono text-surface-50">{user.email}</span>
+                    <p className="text-xs text-fg-secondary text-center">
+                      Signed in as <span className="font-mono text-fg-primary">{user.email}</span>
                     </p>
                     <Button
                       type="button"
@@ -751,7 +751,7 @@ export const JoinPage: React.FC = () => {
                       variant="ghost"
                       onClick={handleSwitchAccount}
                       disabled={isSigningOut || isRedeeming}
-                      className="w-full min-h-[44px] text-xs text-surface-200 hover:text-surface-50"
+                      className="w-full min-h-[44px] text-xs text-fg-secondary hover:text-fg-primary"
                     >
                       <LogOut aria-hidden="true" className="h-3.5 w-3.5 mr-2" />
                       {isSigningOut ? 'Signing out...' : 'Use a different account'}
@@ -762,9 +762,9 @@ export const JoinPage: React.FC = () => {
             ) : null}
           </CardContent>
 
-          <CardFooter className="flex items-center justify-center gap-2 bg-surface-950/40 px-8 py-4 border-t border-surface-700/40">
+          <CardFooter className="flex items-center justify-center gap-2 bg-canvas/40 px-8 py-4 border-t border-border-default/40">
             <ShieldCheck aria-hidden="true" className="h-3.5 w-3.5 text-primary-400" />
-            <span className="text-xs text-surface-200 tracking-wide">
+            <span className="text-xs text-fg-secondary tracking-wide">
               Single-use verified organization invitation
             </span>
           </CardFooter>

@@ -133,7 +133,7 @@ export const DrawerShell: FC<DrawerShellProps> = ({
         onClick={handleClose}
         className="md:hidden w-full min-h-[44px] flex items-center justify-center shrink-0 border-b border-border-default/80 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus-ring"
       >
-        <span className="block w-12 h-1.5 bg-surface-300 dark:bg-surface-600 rounded-full" />
+        <span className="block w-12 h-1.5 bg-muted rounded-full" />
       </button>
 
       {/* Header Action Bar */}
@@ -152,7 +152,7 @@ export const DrawerShell: FC<DrawerShellProps> = ({
             variant="ghost"
             size="icon"
             onClick={handleClose}
-            className="min-h-[44px] min-w-[44px] text-surface-400 hover:text-fg-primary shrink-0 rounded-lg cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+            className="min-h-[44px] min-w-[44px] text-fg-secondary hover:text-fg-primary shrink-0 rounded-lg cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
             aria-label="Close parcel details drawer"
           >
             <X className="h-4 w-4" />

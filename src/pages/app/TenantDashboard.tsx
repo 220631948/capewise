@@ -234,7 +234,7 @@ export const TenantDashboard: React.FC<TenantDashboardProps> = ({
             <Building2 className="w-6 h-6 text-state-success shrink-0" />
             Workspace Administration — {formatWorkspaceLabel({ tenantName: profile?.tenantName, tenantId: profile?.tenantId, fallback: 'City of Cape Town Portal' })}
           </h1>
-          <p className="text-surface-500 text-xs mt-1">
+          <p className="text-fg-secondary text-xs mt-1">
             Overview of organization staff, GIS assets, work pipelines, and local permissions controls.
           </p>
         </div>
@@ -251,7 +251,7 @@ export const TenantDashboard: React.FC<TenantDashboardProps> = ({
           ) : null}
           <button
             onClick={loadData}
-            className="flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-elevated border border-border-default text-xs font-semibold text-fg-secondary hover:text-surface-900 dark:hover:text-white cursor-pointer transition-colors shadow-xs"
+            className="flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-elevated border border-border-default text-xs font-semibold text-fg-secondary hover:text-fg-primary dark:hover:text-white cursor-pointer transition-colors shadow-xs"
           >
             <RefreshCw className="w-3.5 h-3.5" />
             <span>Sync Workspace</span>
@@ -272,13 +272,13 @@ export const TenantDashboard: React.FC<TenantDashboardProps> = ({
             className="p-5 rounded-xl bg-elevated border border-border-default flex items-center justify-between gap-4 shadow-sm"
           >
             <div className="space-y-1.5 min-w-0">
-              <span className="text-[10px] font-mono uppercase tracking-wider text-surface-500 flex items-center gap-1.5">
+              <span className="text-[10px] font-mono uppercase tracking-wider text-fg-secondary flex items-center gap-1.5">
                 {item.label}
               </span>
               <span className="text-2xl font-bold text-fg-primary tracking-tight tabular-nums">
                 {item.value}
               </span>
-              <span className="text-[10px] text-surface-400 dark:text-surface-500 block truncate">
+              <span className="text-[10px] text-fg-secondary block truncate">
                 {item.desc}
               </span>
             </div>
@@ -294,14 +294,14 @@ export const TenantDashboard: React.FC<TenantDashboardProps> = ({
         <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 pb-4 border-b border-border-default">
           <div>
             <h2 className="font-semibold text-fg-primary text-sm">Workspace Team Impersonation Portal</h2>
-            <p className="text-surface-500 text-[11px] mt-0.5">
+            <p className="text-fg-secondary text-[11px] mt-0.5">
               Impersonate workspace users to browse or audit drawing datasets and checklists.
             </p>
           </div>
 
           <div className="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-elevated w-full sm:max-w-xs border border-border-default focus-within:border-state-success transition-all shadow-xs">
             <label htmlFor="tenant-team-search-input" className="sr-only">Search team members</label>
-            <Search className="w-3.5 h-3.5 text-surface-400 dark:text-surface-500 shrink-0" />
+            <Search className="w-3.5 h-3.5 text-fg-secondary shrink-0" />
             <input
               id="tenant-team-search-input"
               name="tenantTeamSearch"
@@ -310,7 +310,7 @@ export const TenantDashboard: React.FC<TenantDashboardProps> = ({
               value={search}
               onChange={e => setSearch(e.target.value)}
               aria-label="Search team members"
-              className="bg-transparent border-0 text-fg-primary outline-none placeholder-surface-400 dark:placeholder-surface-600 text-xs w-full"
+              className="bg-transparent border-0 text-fg-primary outline-none placeholder-fg-placeholder text-xs w-full"
             />
           </div>
         </div>
@@ -318,7 +318,7 @@ export const TenantDashboard: React.FC<TenantDashboardProps> = ({
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs tabular-nums text-fg-secondary">
             <caption className="sr-only">Tenant team members with email, role and workspace session audit.</caption>
-            <thead className="bg-elevated/40 text-[10px] font-mono text-surface-500 uppercase tracking-wider border-b border-border-default">
+            <thead className="bg-elevated/40 text-[10px] font-mono text-fg-secondary uppercase tracking-wider border-b border-border-default">
               <tr>
                 <th scope="col" className="py-2.5 px-3">Team Member Details</th>
                 <th scope="col" className="py-2.5 px-3">Primary Email</th>
@@ -329,13 +329,13 @@ export const TenantDashboard: React.FC<TenantDashboardProps> = ({
             <tbody className="divide-y divide-border-default">
               {loading ? (
                 <tr>
-                  <td colSpan={4} className="py-6 text-center text-surface-400">
+                  <td colSpan={4} className="py-6 text-center text-fg-secondary">
                     Sourcing team list...
                   </td>
                 </tr>
               ) : filteredTeam.length === 0 ? (
                 <tr>
-                  <td colSpan={4} className="py-6 text-center text-surface-400">
+                  <td colSpan={4} className="py-6 text-center text-fg-secondary">
                     No matching members.
                   </td>
                 </tr>
@@ -361,7 +361,7 @@ export const TenantDashboard: React.FC<TenantDashboardProps> = ({
                       </td>
                       <td className="py-3 px-3 text-right">
                         {isSelf ? (
-                          <span className="text-[10px] text-surface-400 dark:text-surface-500">You (Owner)</span>
+                          <span className="text-[10px] text-fg-secondary">You (Owner)</span>
                         ) : (
                           <button
                             onClick={() => handleImpersonateUser(user.id, user.email)}

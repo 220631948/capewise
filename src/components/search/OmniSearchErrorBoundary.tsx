@@ -73,16 +73,16 @@ export class OmniSearchErrorBoundary extends Component<
           role="alert"
           aria-live="assertive"
           onClick={(e) => e.stopPropagation()}
-          className="w-full max-w-md rounded-2xl border border-state-error/30 bg-surface-50 p-6 text-surface-900 shadow-2xl space-y-4"
+          className="w-full max-w-md rounded-2xl border border-state-error/30 bg-elevated p-6 text-fg-primary shadow-2xl space-y-4"
         >
           <div className="space-y-1.5">
             <p className="text-xs font-mono font-bold uppercase tracking-wider text-state-error">
               Search Recovery
             </p>
-            <h2 className="text-base font-display font-bold text-surface-900">
+            <h2 className="text-base font-display font-bold text-fg-primary">
               Search palette unavailable
             </h2>
-            <p className="text-xs leading-relaxed text-surface-600">
+            <p className="text-xs leading-relaxed text-fg-secondary">
               An unexpected error interrupted the search palette. Retry to reload search or close to continue working.
             </p>
           </div>
@@ -90,7 +90,7 @@ export class OmniSearchErrorBoundary extends Component<
             <button
               type="button"
               onClick={this.handleRetry}
-              className="inline-flex min-h-[44px] items-center justify-center rounded-lg bg-primary-fill px-4 py-2 text-xs font-semibold text-fg-on-primary hover:bg-primary-fill-hover cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2 focus-visible:ring-offset-surface-50"
+              className="inline-flex min-h-[44px] items-center justify-center rounded-lg bg-primary-fill px-4 py-2 text-xs font-semibold text-fg-on-primary hover:bg-primary-fill-hover cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2 focus-visible:ring-offset-canvas"
             >
               Retry
             </button>
@@ -98,7 +98,7 @@ export class OmniSearchErrorBoundary extends Component<
               <button
                 type="button"
                 onClick={this.props.onClose}
-                className="inline-flex min-h-[44px] items-center justify-center rounded-lg border border-surface-200 bg-surface-100 px-4 py-2 text-xs font-semibold text-surface-900 hover:bg-surface-200 cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2 focus-visible:ring-offset-surface-50"
+                className="inline-flex min-h-[44px] items-center justify-center rounded-lg border border-border-default bg-muted px-4 py-2 text-xs font-semibold text-fg-primary hover:bg-muted cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2 focus-visible:ring-offset-canvas"
               >
                 Close
               </button>

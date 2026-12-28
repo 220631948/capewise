@@ -264,7 +264,7 @@ export const DevelopmentPrecedentCard: React.FC<DevelopmentPrecedentCardProps> =
             <ShieldCheck className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
             <span>{result.statutoryNotice}</span>
           </p>
-          <p className="mt-2 text-xs text-surface-500 dark:text-surface-500">
+          <p className="mt-2 text-xs text-fg-secondary">
             Source: {result.provenance.dataset} — {result.provenance.attribution}. Retrieved{' '}
             {result.provenance.retrievedAt}. {result.provenance.registerCoverage}.
           </p>

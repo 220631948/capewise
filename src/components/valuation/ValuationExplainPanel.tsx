@@ -203,7 +203,7 @@ export const ValuationExplainPanel: React.FC<ValuationExplainPanelProps> = ({ pa
     return (
       <div className={cn('rounded-xl border border-border-default bg-elevated p-4', className)}>
         <p className="text-sm font-medium text-fg-secondary">No parcel selected</p>
-        <p className="mt-1 text-xs text-surface-500">Select a parcel on the map or from the attribute table to see valuation explainability.</p>
+        <p className="mt-1 text-xs text-fg-secondary">Select a parcel on the map or from the attribute table to see valuation explainability.</p>
       </div>
     );
   }
@@ -221,7 +221,7 @@ export const ValuationExplainPanel: React.FC<ValuationExplainPanelProps> = ({ pa
             <Calculator className="h-4 w-4 text-primary-600 dark:text-primary-400" aria-hidden />
             Valuation Explainability
           </h3>
-          <p className="mt-1 max-w-[560px] text-xs leading-relaxed text-surface-500">
+          <p className="mt-1 max-w-[560px] text-xs leading-relaxed text-fg-secondary">
             Two engines, one dossier. AVM models market value from comparables; CoCT engine computes statutory municipal rates per{' '}
             <span className="font-semibold">the CoCT GV2025 statutory sliding-tier bands</span>. All inputs shown verbatim.
           </p>
@@ -282,7 +282,7 @@ export const ValuationExplainPanel: React.FC<ValuationExplainPanelProps> = ({ pa
           <tbody className="divide-y divide-border-default">
             {resolvedComparableSales.slice(0, 8).map((s, idx) => (
               <tr key={s.id} className="hover:bg-muted/50">
-                <td className="px-3 py-2 font-mono text-surface-500">{idx + 1}</td>
+                <td className="px-3 py-2 font-mono text-fg-secondary">{idx + 1}</td>
                 <td className="px-3 py-2 font-mono text-fg-secondary">{s.id}</td>
                 <td className="px-3 py-2 text-right font-mono font-semibold text-fg-primary">R {s.price.toLocaleString()}</td>
                 <td className="px-3 py-2 text-right font-mono text-fg-secondary">{s.areaSqm.toLocaleString()}</td>
@@ -308,8 +308,8 @@ export const ValuationExplainPanel: React.FC<ValuationExplainPanelProps> = ({ pa
         {/* Confidence breakdown */}
         <div className="mt-3 flex flex-wrap items-center gap-2">
           <span className="text-xs font-semibold text-fg-secondary">Confidence:</span>
-          {confidenceBadge ?? <span className="text-xs text-surface-500">— insufficient data</span>}
-          <span className="text-[11px] text-surface-500">Method: {avmResult.valuationMethod} · Generated {new Date(avmResult.valuationTimestamp).toLocaleString()}</span>
+          {confidenceBadge ?? <span className="text-xs text-fg-secondary">— insufficient data</span>}
+          <span className="text-[11px] text-fg-secondary">Method: {avmResult.valuationMethod} · Generated {new Date(avmResult.valuationTimestamp).toLocaleString()}</span>
         </div>
         <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
           <ScoreTile label="Data volume" value={`${Math.min((resolvedComparableSales.filter(s => s.price > 0 && s.areaSqm > 0).length / 5) * 40, 40).toFixed(0)}/40`} hint={`${resolvedComparableSales.length} valid / 5 needed for max`} />
@@ -317,7 +317,7 @@ export const ValuationExplainPanel: React.FC<ValuationExplainPanelProps> = ({ pa
           <ScoreTile label="Proximity" value="20/20" hint="constant proxy (distance not yet wired)" />
           <ScoreTile label="Similarity" value="7.5/15" hint="0.5× weight" />
         </div>
-        <p className="mt-2 text-[11px] leading-relaxed text-surface-500">Flat 50 when falling back to municipal roll; ~82.5 max under current constants. Wire real dates/distances to replace proxies.</p>
+        <p className="mt-2 text-[11px] leading-relaxed text-fg-secondary">Flat 50 when falling back to municipal roll; ~82.5 max under current constants. Wire real dates/distances to replace proxies.</p>
       </section>
 
       {/* Engine 2: CoCT statutory rates */}
@@ -337,11 +337,11 @@ export const ValuationExplainPanel: React.FC<ValuationExplainPanelProps> = ({ pa
           <code className="font-mono text-xs font-semibold leading-relaxed text-primary-800 dark:text-primary-200">
             monthlyPropertyRatesZar = (taxableValuation × rateFactor) / 12
           </code>
-          <button type="button" onClick={handleCopyFormula} aria-label="Copy CoCT formula" className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-primary-500/20 bg-elevated text-primary-700 hover:bg-surface-100 dark:text-primary-300">
+          <button type="button" onClick={handleCopyFormula} aria-label="Copy CoCT formula" className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-primary-500/20 bg-elevated text-primary-700 hover:bg-muted dark:text-primary-300">
             {copiedFormula ? <Check className="h-3.5 w-3.5 text-state-success" aria-hidden /> : <Copy className="h-3.5 w-3.5" aria-hidden />}
           </button>
         </div>
-        <p className="mt-1.5 text-[11px] font-mono leading-relaxed text-surface-500">
+        <p className="mt-1.5 text-[11px] font-mono leading-relaxed text-fg-secondary">
           where <span className="font-semibold text-fg-secondary">taxableValuation = max(0, valuationZar − exemptValueZar)</span>
           {' '}and <span className="font-semibold text-fg-secondary">exemptValueZar = R300,000</span> for residential (R0 for commercial), then{' '}
           <span className="font-semibold text-fg-secondary">band rebate {coctMatrix.band.rebatePercent}%</span> applied as{' '}
@@ -375,17 +375,17 @@ export const ValuationExplainPanel: React.FC<ValuationExplainPanelProps> = ({ pa
             <p className="text-xs leading-relaxed text-fg-secondary">
               <span className="font-semibold text-fg-secondary">{coctMatrix.band.name}</span> — {coctMatrix.band.description}
             </p>
-            <p className="mt-1 font-mono text-[11px] text-surface-500">
+            <p className="mt-1 font-mono text-[11px] text-fg-secondary">
               FY{coctMatrix.band.id.slice(0, 4)} · min R{coctMatrix.band.minValZar.toLocaleString()} · max {coctMatrix.band.maxValZar === Infinity ? '∞' : `R${coctMatrix.band.maxValZar.toLocaleString()}`} · residential {coctMatrix.band.residentialRateFactor} · commercial {coctMatrix.band.commercialRateFactor}
             </p>
-            <p className="mt-1 text-[11px] text-surface-500">Source: <span className="font-mono">SpatialComputationService.COCT_TEMPORAL_VALUATION_BANDS[{coctMatrix.band.id.slice(0, 4)}]</span> · FY cycle July 1.</p>
+            <p className="mt-1 text-[11px] text-fg-secondary">Source: <span className="font-mono">SpatialComputationService.COCT_TEMPORAL_VALUATION_BANDS[{coctMatrix.band.id.slice(0, 4)}]</span> · FY cycle July 1.</p>
           </div>
         </details>
       </section>
 
       {/* Footnote */}
       <p className="flex gap-1.5 rounded-lg border border-border-default bg-elevated/50 px-3 py-2 text-[11px] leading-relaxed text-fg-secondary">
-        <Info className="h-3.5 w-3.5 shrink-0 text-surface-400" aria-hidden />
+        <Info className="h-3.5 w-3.5 shrink-0 text-fg-secondary" aria-hidden />
         <span>AVM is indicative, not an official valuation. CoCT rates are statutory estimates per the band in force; confirm against the GV2025 roll and municipal notice.</span>
       </p>
     </div>
@@ -395,9 +395,9 @@ export const ValuationExplainPanel: React.FC<ValuationExplainPanelProps> = ({ pa
 function Fact({ label, value, hint, mono }: { label: string; value: string; hint?: string; mono?: boolean }) {
   return (
     <div className="rounded-lg border border-border-default bg-elevated/50 px-3 py-2.5">
-      <p className="text-[10px] font-bold uppercase tracking-widest text-surface-500">{label}</p>
+      <p className="text-[10px] font-bold uppercase tracking-widest text-fg-secondary">{label}</p>
       <p className={cn('mt-0.5 truncate text-sm font-bold text-fg-primary', mono && 'font-mono')}>{value}</p>
-      {hint && <p className="truncate font-mono text-[11px] text-surface-500">{hint}</p>}
+      {hint && <p className="truncate font-mono text-[11px] text-fg-secondary">{hint}</p>}
     </div>
   );
 }
@@ -405,9 +405,9 @@ function Fact({ label, value, hint, mono }: { label: string; value: string; hint
 function AvmInput({ label, value, hint, strong }: { label: string; value: string; hint?: string; strong?: boolean }) {
   return (
     <div className="rounded-lg border border-border-default bg-elevated/40 px-2.5 py-2">
-      <p className="text-[10px] font-bold uppercase tracking-widest text-surface-500">{label}</p>
+      <p className="text-[10px] font-bold uppercase tracking-widest text-fg-secondary">{label}</p>
       <p className={cn('mt-0.5 font-mono text-xs text-fg-primary', strong && 'text-sm font-bold')}>{value}</p>
-      {hint && <p className="truncate text-[11px] text-surface-500">{hint}</p>}
+      {hint && <p className="truncate text-[11px] text-fg-secondary">{hint}</p>}
     </div>
   );
 }
@@ -415,9 +415,9 @@ function AvmInput({ label, value, hint, strong }: { label: string; value: string
 function CoctInput({ label, value, hint, strong, mono }: { label: string; value: string; hint?: string; strong?: boolean; mono?: boolean }) {
   return (
     <div className="rounded-lg border border-border-default bg-elevated/40 px-2.5 py-2">
-      <p className="text-[10px] font-bold uppercase tracking-widest text-surface-500">{label}</p>
+      <p className="text-[10px] font-bold uppercase tracking-widest text-fg-secondary">{label}</p>
       <p className={cn('mt-0.5 text-xs text-fg-primary', mono ? 'font-mono font-semibold' : 'font-mono', strong && 'text-sm font-bold')}>{value}</p>
-      {hint && <p className="truncate text-[11px] text-surface-500">{hint}</p>}
+      {hint && <p className="truncate text-[11px] text-fg-secondary">{hint}</p>}
     </div>
   );
 }
@@ -425,9 +425,9 @@ function CoctInput({ label, value, hint, strong, mono }: { label: string; value:
 function ScoreTile({ label, value, hint }: { label: string; value: string; hint?: string }) {
   return (
     <div className="rounded-lg border border-border-default bg-elevated/40 px-2.5 py-2">
-      <p className="text-[10px] font-bold uppercase tracking-widest text-surface-500">{label}</p>
+      <p className="text-[10px] font-bold uppercase tracking-widest text-fg-secondary">{label}</p>
       <p className="mt-0.5 font-mono text-xs font-bold text-fg-primary">{value}</p>
-      {hint && <p className="text-[10px] leading-tight text-surface-500">{hint}</p>}
+      {hint && <p className="text-[10px] leading-tight text-fg-secondary">{hint}</p>}
     </div>
   );
 }
@@ -435,7 +435,7 @@ function ScoreTile({ label, value, hint }: { label: string; value: string; hint?
 function TariffTile({ label, value }: { label: string; value: string }) {
   return (
     <div className="rounded-lg border border-border-default bg-elevated/40 px-3 py-2 text-center">
-      <p className="text-[10px] font-bold uppercase tracking-widest text-surface-500">{label}</p>
+      <p className="text-[10px] font-bold uppercase tracking-widest text-fg-secondary">{label}</p>
       <p className="mt-1 font-mono text-xs font-bold text-fg-primary">{value}</p>
     </div>
   );

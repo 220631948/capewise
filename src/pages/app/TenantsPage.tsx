@@ -228,7 +228,7 @@ export const TenantsPage: React.FC = () => {
           <h1 className="text-2xl font-bold tracking-tight text-fg-primary font-display">
             CapeWise — Multi-Tenant GIS Directory
           </h1>
-          <p className="text-surface-500 text-xs mt-1">
+          <p className="text-fg-secondary text-xs mt-1">
             Registered organization workspaces, configuration scopes, and service accounts.
           </p>
         </div>
@@ -236,7 +236,7 @@ export const TenantsPage: React.FC = () => {
         <div className="flex items-center gap-2">
           <button
             onClick={fetchTenants}
-            className="p-2 bg-elevated border border-border-default text-surface-500 hover:text-surface-900 dark:hover:text-white rounded-lg cursor-pointer shadow-xs"
+            className="p-2 bg-elevated border border-border-default text-fg-secondary hover:text-fg-primary dark:hover:text-white rounded-lg cursor-pointer shadow-xs"
             title="Refresh list"
             aria-label="Refresh tenants list"
           >
@@ -256,7 +256,7 @@ export const TenantsPage: React.FC = () => {
       {/* Control bar */}
       <div className="flex max-w-md items-center gap-2 px-3 py-2 rounded-lg bg-elevated border border-border-default focus-within:border-state-success shadow-xs transition-all">
         <label htmlFor="tenants-search-input" className="sr-only">Filter tenants by name, ID or primary email</label>
-        <Search className="w-4 h-4 text-surface-400 dark:text-surface-500 shrink-0" />
+        <Search className="w-4 h-4 text-fg-secondary shrink-0" />
         <input
           id="tenants-search-input"
           name="tenantsSearch"
@@ -265,7 +265,7 @@ export const TenantsPage: React.FC = () => {
           value={search}
           onChange={e => setSearch(e.target.value)}
           aria-label="Filter tenants by name, ID or primary email"
-          className="bg-transparent border-0 text-fg-primary outline-none placeholder-surface-400 dark:placeholder-surface-600 text-xs flex-1"
+          className="bg-transparent border-0 text-fg-primary outline-none placeholder-fg-placeholder text-xs flex-1"
         />
       </div>
 
@@ -274,7 +274,7 @@ export const TenantsPage: React.FC = () => {
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs tabular-nums text-fg-secondary">
             <caption className="sr-only">Registered tenant organizations with workspace, admin contact, license tier and creation date.</caption>
-            <thead className="bg-elevated/40 text-[10px] font-mono text-surface-500 uppercase tracking-wider border-b border-border-default">
+            <thead className="bg-elevated/40 text-[10px] font-mono text-fg-secondary uppercase tracking-wider border-b border-border-default">
               <tr>
                 <th scope="col" className="py-3 px-4">Organization Name</th>
                 <th scope="col" className="py-3 px-4">Workspace ID</th>
@@ -287,13 +287,13 @@ export const TenantsPage: React.FC = () => {
             <tbody className="divide-y divide-border-default">
               {loading ? (
                 <tr>
-                  <td colSpan={6} className="py-8 text-center text-surface-400">
+                  <td colSpan={6} className="py-8 text-center text-fg-secondary">
                     Querying multi-tenant entries...
                   </td>
                 </tr>
               ) : filteredTenants.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="py-8 text-center text-surface-400">
+                  <td colSpan={6} className="py-8 text-center text-fg-secondary">
                     No organizations match the search criteria.
                   </td>
                 </tr>
@@ -310,12 +310,12 @@ export const TenantsPage: React.FC = () => {
                       </div>
                       <span id={itemIds.headingId}>{tenant.name}</span>
                     </td>
-                    <td className="py-4 px-4 font-mono text-surface-400 dark:text-surface-500 text-[11px]">
+                    <td className="py-4 px-4 font-mono text-fg-secondary text-[11px]">
                       {tenant.id}
                     </td>
                     <td className="py-4 px-4">
                       <div className="flex items-center gap-1.5">
-                        <Mail className="w-3.5 h-3.5 text-surface-400 dark:text-surface-600" />
+                        <Mail className="w-3.5 h-3.5 text-fg-secondary" />
                         <span className="text-fg-secondary font-medium">{tenant.adminEmail}</span>
                       </div>
                     </td>
@@ -328,7 +328,7 @@ export const TenantsPage: React.FC = () => {
                         {tenant.tier?.toUpperCase()}
                       </span>
                     </td>
-                    <td className="py-4 px-4 text-right transform-none text-[11px] font-mono text-surface-400 dark:text-surface-500">
+                    <td className="py-4 px-4 text-right transform-none text-[11px] font-mono text-fg-secondary">
                       {toFirestoreDate(tenant.createdAt, { allowString: true })?.toLocaleDateString() ?? 'N/A'}
                     </td>
                     <td className="py-4 px-4 text-right">
@@ -336,7 +336,7 @@ export const TenantsPage: React.FC = () => {
                         <button
                           onClick={() => handleEditClick(tenant)}
                           aria-labelledby={editAction.labelledBy}
-                          className="flex items-center gap-1 px-2.5 py-1.5 rounded bg-elevated border border-border-default text-[10px] font-semibold text-fg-secondary hover:text-surface-900 dark:hover:text-white hover:bg-muted cursor-pointer transition-colors shadow-xs"
+                          className="flex items-center gap-1 px-2.5 py-1.5 rounded bg-elevated border border-border-default text-[10px] font-semibold text-fg-secondary hover:text-fg-primary dark:hover:text-white hover:bg-muted cursor-pointer transition-colors shadow-xs"
                         >
                           <Edit2 className="w-3 h-3" aria-hidden="true" />
                           <span id={editAction.labelId}>Edit</span>
@@ -374,7 +374,7 @@ export const TenantsPage: React.FC = () => {
 
           <form onSubmit={handleCreateTenant} className="space-y-4 text-xs">
             <div className="space-y-1">
-              <label htmlFor="new-tenant-org-name" className="text-surface-400 dark:text-surface-500 uppercase tracking-widest text-[11px] font-mono font-bold block">
+              <label htmlFor="new-tenant-org-name" className="text-fg-secondary uppercase tracking-widest text-[11px] font-mono font-bold block">
                 Organization Name
               </label>
               <input
@@ -386,12 +386,12 @@ export const TenantsPage: React.FC = () => {
                 value={newOrgName}
                 onChange={e => setNewOrgName(e.target.value)}
                 aria-label="Organization Name"
-                className="w-full p-2.5 rounded-lg bg-elevated border border-border-control text-surface-900 dark:text-white outline-none focus:border-state-success placeholder:text-fg-placeholder placeholder:opacity-100"
+                className="w-full p-2.5 rounded-lg bg-elevated border border-border-control text-fg-primary dark:text-white outline-none focus:border-state-success placeholder:text-fg-placeholder placeholder:opacity-100"
               />
             </div>
 
             <div className="space-y-1">
-              <label htmlFor="new-tenant-admin-email" className="text-surface-400 dark:text-surface-500 uppercase tracking-widest text-[11px] font-mono font-bold block">
+              <label htmlFor="new-tenant-admin-email" className="text-fg-secondary uppercase tracking-widest text-[11px] font-mono font-bold block">
                 Admin Email (Optional)
               </label>
               <input
@@ -402,12 +402,12 @@ export const TenantsPage: React.FC = () => {
                 value={newOrgEmail}
                 onChange={e => setNewOrgEmail(e.target.value)}
                 aria-label="Admin Email (Optional)"
-                className="w-full p-2.5 rounded-lg bg-elevated border border-border-control text-surface-900 dark:text-white outline-none focus:border-state-success placeholder:text-fg-placeholder placeholder:opacity-100"
+                className="w-full p-2.5 rounded-lg bg-elevated border border-border-control text-fg-primary dark:text-white outline-none focus:border-state-success placeholder:text-fg-placeholder placeholder:opacity-100"
               />
             </div>
 
             <div className="space-y-1">
-              <label htmlFor="new-tenant-tier" className="text-surface-400 dark:text-surface-500 uppercase tracking-widest text-[11px] font-mono font-bold block">
+              <label htmlFor="new-tenant-tier" className="text-fg-secondary uppercase tracking-widest text-[11px] font-mono font-bold block">
                 Licence Subscription Tier
               </label>
               <select
@@ -416,7 +416,7 @@ export const TenantsPage: React.FC = () => {
                 value={newOrgTier}
                 onChange={e => setNewOrgTier(e.target.value)}
                 aria-label="Licence Subscription Tier"
-                className="w-full p-2.5 rounded-lg bg-elevated border border-border-control text-surface-900 dark:text-white outline-none focus:border-state-success"
+                className="w-full p-2.5 rounded-lg bg-elevated border border-border-control text-fg-primary dark:text-white outline-none focus:border-state-success"
               >
                 <option value="enterprise">Enterprise Plan</option>
                 <option value="professional">Professional Plan</option>
@@ -428,7 +428,7 @@ export const TenantsPage: React.FC = () => {
               <DialogClose asChild>
                 <button
                   type="button"
-                  className="px-4 py-2 bg-elevated border border-border-default rounded-lg text-fg-secondary hover:text-surface-900 dark:hover:text-white cursor-pointer"
+                  className="px-4 py-2 bg-elevated border border-border-default rounded-lg text-fg-secondary hover:text-fg-primary dark:hover:text-white cursor-pointer"
                 >
                   Cancel
                 </button>
@@ -457,7 +457,7 @@ export const TenantsPage: React.FC = () => {
 
           <form onSubmit={handleUpdateTenant} className="space-y-4 text-xs">
             <div className="space-y-1">
-              <label htmlFor="edit-tenant-org-name" className="text-surface-400 dark:text-surface-500 uppercase tracking-widest text-[11px] font-mono font-bold block">
+              <label htmlFor="edit-tenant-org-name" className="text-fg-secondary uppercase tracking-widest text-[11px] font-mono font-bold block">
                 Organization Name
               </label>
               <input
@@ -469,12 +469,12 @@ export const TenantsPage: React.FC = () => {
                 value={editName}
                 onChange={e => setEditName(e.target.value)}
                 aria-label="Organization Name"
-                className="w-full p-2.5 rounded-lg bg-elevated border border-border-control text-surface-900 dark:text-white outline-none focus:border-state-success placeholder:text-fg-placeholder placeholder:opacity-100"
+                className="w-full p-2.5 rounded-lg bg-elevated border border-border-control text-fg-primary dark:text-white outline-none focus:border-state-success placeholder:text-fg-placeholder placeholder:opacity-100"
               />
             </div>
 
             <div className="space-y-1">
-              <label htmlFor="edit-tenant-admin-email" className="text-surface-400 dark:text-surface-500 uppercase tracking-widest text-[11px] font-mono font-bold block">
+              <label htmlFor="edit-tenant-admin-email" className="text-fg-secondary uppercase tracking-widest text-[11px] font-mono font-bold block">
                 Admin Email
               </label>
               <input
@@ -486,12 +486,12 @@ export const TenantsPage: React.FC = () => {
                 value={editEmail}
                 onChange={e => setEditEmail(e.target.value)}
                 aria-label="Admin Email"
-                className="w-full p-2.5 rounded-lg bg-elevated border border-border-control text-surface-900 dark:text-white outline-none focus:border-state-success placeholder:text-fg-placeholder placeholder:opacity-100"
+                className="w-full p-2.5 rounded-lg bg-elevated border border-border-control text-fg-primary dark:text-white outline-none focus:border-state-success placeholder:text-fg-placeholder placeholder:opacity-100"
               />
             </div>
 
             <div className="space-y-1">
-              <label htmlFor="edit-tenant-tier" className="text-surface-400 dark:text-surface-500 uppercase tracking-widest text-[11px] font-mono font-bold block">
+              <label htmlFor="edit-tenant-tier" className="text-fg-secondary uppercase tracking-widest text-[11px] font-mono font-bold block">
                 Licence Subscription Tier
               </label>
               <select
@@ -500,7 +500,7 @@ export const TenantsPage: React.FC = () => {
                 value={editTier}
                 onChange={e => setEditTier(e.target.value)}
                 aria-label="Licence Subscription Tier"
-                className="w-full p-2.5 rounded-lg bg-elevated border border-border-control text-surface-900 dark:text-white outline-none focus:border-state-success"
+                className="w-full p-2.5 rounded-lg bg-elevated border border-border-control text-fg-primary dark:text-white outline-none focus:border-state-success"
               >
                 <option value="enterprise">Enterprise Plan</option>
                 <option value="professional">Professional Plan</option>
@@ -512,7 +512,7 @@ export const TenantsPage: React.FC = () => {
               <DialogClose asChild>
                 <button
                   type="button"
-                  className="px-4 py-2 bg-elevated border border-border-default rounded-lg text-fg-secondary hover:text-surface-900 dark:hover:text-white cursor-pointer"
+                  className="px-4 py-2 bg-elevated border border-border-default rounded-lg text-fg-secondary hover:text-fg-primary dark:hover:text-white cursor-pointer"
                 >
                   Cancel
                 </button>

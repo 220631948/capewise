@@ -83,7 +83,7 @@ export const CTASection: React.FC = () => {
 
   return (
     <section
-      className="relative z-10 overflow-hidden border-t border-surface-900 bg-surface-950/80 py-24 px-4 sm:py-32 sm:px-6"
+      className="relative z-10 overflow-hidden border-t border-border-default bg-canvas/80 py-24 px-4 sm:py-32 sm:px-6"
       aria-labelledby="cta-heading"
     >
       {/* Decorative spatial depth accents */}
@@ -96,7 +96,7 @@ export const CTASection: React.FC = () => {
         {[0, 25, 50, 75, 100].map((pct) => (
           <div
             key={pct}
-            className="absolute inset-x-0 h-px bg-linear-to-r from-transparent via-surface-700/20 to-transparent"
+            className="absolute inset-x-0 h-px bg-linear-to-r from-transparent via-muted/20 to-transparent"
             style={{ top: `${pct}%` }}
           />
         ))}
@@ -138,7 +138,7 @@ export const CTASection: React.FC = () => {
           whileInView={{ opacity: 1, y: 0 }}
           viewport={{ once: true }}
           transition={reduceMotion ? { duration: 0 } : { delay: 0.1 }}
-          className="mx-auto mb-8 max-w-2xl text-base font-light leading-relaxed text-balance text-surface-300 sm:text-lg"
+          className="mx-auto mb-8 max-w-2xl text-base font-light leading-relaxed text-balance text-fg-secondary sm:text-lg"
         >
           Open the map, look up an erf, and read its valuation and zoning
           context. No account is needed to explore Cape Town and the wider
@@ -184,7 +184,7 @@ export const CTASection: React.FC = () => {
             asChild
             size="lg"
             variant="outline"
-            className="w-full min-h-[52px] rounded-xl border border-surface-50/20 px-8 py-4 text-base font-semibold text-white backdrop-blur-xl transition-transform hover:scale-105 hover:border-surface-50/40 hover:bg-surface-50/5 sm:w-auto focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+            className="w-full min-h-[52px] rounded-xl border border-border-default/20 px-8 py-4 text-base font-semibold text-white backdrop-blur-xl transition-transform hover:scale-105 hover:border-border-control/40 hover:bg-elevated/5 sm:w-auto focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
           >
             <Link to="/sign-up">
               Create your workspace
@@ -201,7 +201,7 @@ export const CTASection: React.FC = () => {
           whileInView={{ opacity: 1 }}
           viewport={{ once: true }}
           transition={reduceMotion ? { duration: 0 } : { delay: 0.35 }}
-          className="mt-14 flex flex-wrap items-center justify-center gap-6 border-t border-surface-800/60 pt-8 font-mono text-[11px] text-surface-400"
+          className="mt-14 flex flex-wrap items-center justify-center gap-6 border-t border-border-default/60 pt-8 font-mono text-[11px] text-fg-secondary"
         >
           <span className="flex items-center gap-1.5">
             <MapPin className="h-3 w-3 text-primary-400" aria-hidden="true" />

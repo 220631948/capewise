@@ -334,31 +334,31 @@ export const SupportPage: React.FC = () => {
     'Support request';
 
   return (
-    <div className="public-editorial min-h-screen bg-surface-950 text-surface-100 py-12 px-4 sm:px-6 lg:px-8">
+    <div className="public-editorial min-h-screen bg-canvas text-fg-primary py-12 px-4 sm:px-6 lg:px-8">
       <nav
         aria-label="Breadcrumb"
-        className="mb-8 max-w-3xl mx-auto flex items-center gap-2 text-xs font-mono text-surface-200 uppercase tracking-wider"
+        className="mb-8 max-w-3xl mx-auto flex items-center gap-2 text-xs font-mono text-fg-secondary uppercase tracking-wider"
       >
         <Link
           to="/"
-          className="inline-flex min-h-[44px] items-center gap-1 hover:text-surface-100 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+          className="inline-flex min-h-[44px] items-center gap-1 hover:text-fg-primary transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
         >
           <BookOpen className="w-3 h-3" aria-hidden="true" /> Home
         </Link>
         <span aria-hidden="true">&rsaquo;</span>
-        <span className="text-surface-200">Support</span>
+        <span className="text-fg-secondary">Support</span>
       </nav>
 
       <div className="max-w-3xl mx-auto space-y-10">
         <header className="space-y-3">
-          <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-surface-900 border border-surface-700 text-primary-400 text-xs font-semibold tracking-wide uppercase">
+          <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-elevated border border-border-default text-primary-400 text-xs font-semibold tracking-wide uppercase">
             <HelpCircle className="w-4 h-4" aria-hidden="true" />
             Support &amp; FAQ
           </div>
-          <h1 className="text-3xl sm:text-4xl font-extrabold tracking-tight text-surface-50">
+          <h1 className="text-3xl sm:text-4xl font-extrabold tracking-tight text-fg-primary">
             Help &amp; Support
           </h1>
-          <p className="text-sm sm:text-base text-surface-300 leading-relaxed">
+          <p className="text-sm sm:text-base text-fg-secondary leading-relaxed">
             Submit a support enquiry, report a parcel data discrepancy, or log a POPIA, PAIA, or
             account deletion request. You can also browse common answers below or review{' '}
             <Link to="/privacy" className={linkClass}>
@@ -375,13 +375,13 @@ export const SupportPage: React.FC = () => {
         {/* Support Ticket Intake Form */}
         <section
           aria-labelledby="support-form-heading"
-          className="bg-surface-900 border border-surface-800 rounded-xl p-6 sm:p-8 space-y-6"
+          className="bg-elevated border border-border-default rounded-xl p-6 sm:p-8 space-y-6"
         >
           <div className="space-y-1">
-            <h2 id="support-form-heading" className="text-xl font-bold text-surface-50">
+            <h2 id="support-form-heading" className="text-xl font-bold text-fg-primary">
               Submit a support request
             </h2>
-            <p className="text-sm text-surface-300">
+            <p className="text-sm text-fg-secondary">
               Your request is saved with a reference ID so our team can track and reply by email.
             </p>
           </div>
@@ -390,18 +390,18 @@ export const SupportPage: React.FC = () => {
             <div
               id="support-form"
               role="status"
-              className="rounded-lg border border-surface-700 bg-surface-950/60 p-6 space-y-4"
+              className="rounded-lg border border-border-default bg-canvas/60 p-6 space-y-4"
             >
               <div className="flex items-center gap-2 text-state-success">
                 <CheckCircle2 className="w-5 h-5 shrink-0" aria-hidden="true" />
-                <h3 className="text-lg font-semibold text-surface-50">Support request recorded</h3>
+                <h3 className="text-lg font-semibold text-fg-primary">Support request recorded</h3>
               </div>
-              <p className="text-sm text-surface-300 leading-relaxed">
-                Your <span className="font-medium text-surface-100">{submittedCategoryLabel}</span>{' '}
+              <p className="text-sm text-fg-secondary leading-relaxed">
+                Your <span className="font-medium text-fg-primary">{submittedCategoryLabel}</span>{' '}
                 request has been logged. Keep the reference ID below for your records.
               </p>
-              <div className="rounded-md border border-surface-700 bg-surface-900 px-4 py-3">
-                <span className="block text-xs font-mono uppercase tracking-wider text-surface-300">
+              <div className="rounded-md border border-border-default bg-elevated px-4 py-3">
+                <span className="block text-xs font-mono uppercase tracking-wider text-fg-secondary">
                   Ticket reference ID
                 </span>
                 <span
@@ -419,13 +419,13 @@ export const SupportPage: React.FC = () => {
                     setReferenceId('');
                     setErrorMessage('');
                   }}
-                  className="inline-flex min-h-[44px] items-center justify-center rounded-md bg-primary-500 px-4 text-sm font-semibold text-surface-950 hover:bg-primary-400 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                  className="inline-flex min-h-[44px] items-center justify-center rounded-md bg-primary-500 px-4 text-sm font-semibold text-fg-on-primary hover:bg-primary-400 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
                 >
                   Submit another request
                 </button>
                 <Link
                   to="/app/map"
-                  className="inline-flex min-h-[44px] items-center justify-center rounded-md border border-surface-700 px-4 text-sm font-semibold text-surface-200 hover:text-surface-50 hover:border-surface-600 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                  className="inline-flex min-h-[44px] items-center justify-center rounded-md border border-border-default px-4 text-sm font-semibold text-fg-secondary hover:text-fg-primary hover:border-border-control transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
                 >
                   Open the map
                 </Link>
@@ -443,7 +443,7 @@ export const SupportPage: React.FC = () => {
                 <div className="space-y-2">
                   <label
                     htmlFor="support-email"
-                    className="block text-sm font-semibold text-surface-100"
+                    className="block text-sm font-semibold text-fg-primary"
                   >
                     Email address <span className="text-state-error" aria-hidden="true">*</span>
                   </label>
@@ -468,7 +468,7 @@ export const SupportPage: React.FC = () => {
                     placeholder="you@example.com"
                     aria-invalid={Boolean(fieldErrors.email)}
                     aria-describedby={fieldErrors.email ? 'support-email-error' : undefined}
-                    className="w-full min-h-[44px] rounded-md border border-border-control bg-surface-950/60 px-3 text-sm text-surface-50 placeholder:text-fg-placeholder placeholder:opacity-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                    className="w-full min-h-[44px] rounded-md border border-border-control bg-canvas/60 px-3 text-sm text-fg-primary placeholder:text-fg-placeholder placeholder:opacity-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
                   />
                   {fieldErrors.email && (
                     <p id="support-email-error" role="alert" className="text-xs text-state-error">
@@ -480,7 +480,7 @@ export const SupportPage: React.FC = () => {
                 <div className="space-y-2">
                   <label
                     htmlFor="support-category"
-                    className="block text-sm font-semibold text-surface-100"
+                    className="block text-sm font-semibold text-fg-primary"
                   >
                     Enquiry category <span className="text-state-error" aria-hidden="true">*</span>
                   </label>
@@ -490,19 +490,19 @@ export const SupportPage: React.FC = () => {
                     value={category}
                     onChange={(e) => setCategory(e.target.value as SupportTicketCategory)}
                     aria-describedby="support-category-hint"
-                    className="w-full min-h-[44px] rounded-md border border-border-control bg-surface-950/60 px-3 text-sm text-surface-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                    className="w-full min-h-[44px] rounded-md border border-border-control bg-canvas/60 px-3 text-sm text-fg-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
                   >
                     {SUPPORT_CATEGORY_OPTIONS.map((option) => (
                       <option
                         key={option.value}
                         value={option.value}
-                        className="bg-surface-900 text-surface-100"
+                        className="bg-elevated text-fg-primary"
                       >
                         {option.label}
                       </option>
                     ))}
                   </select>
-                  <p id="support-category-hint" className="text-xs text-surface-300">
+                  <p id="support-category-hint" className="text-xs text-fg-secondary">
                     {selectedCategoryOption.hint}
                   </p>
                 </div>
@@ -512,9 +512,9 @@ export const SupportPage: React.FC = () => {
                 <div className="space-y-2">
                   <label
                     htmlFor="support-erf"
-                    className="block text-sm font-semibold text-surface-100"
+                    className="block text-sm font-semibold text-fg-primary"
                   >
-                    Erf number <span className="font-normal text-surface-300">(optional)</span>
+                    Erf number <span className="font-normal text-fg-secondary">(optional)</span>
                   </label>
                   <input
                     id="support-erf"
@@ -524,16 +524,16 @@ export const SupportPage: React.FC = () => {
                     value={erfNumber}
                     onChange={(e) => setErfNumber(e.target.value)}
                     placeholder="e.g. 12345"
-                    className="w-full min-h-[44px] rounded-md border border-border-control bg-surface-950/60 px-3 text-sm text-surface-50 placeholder:text-fg-placeholder placeholder:opacity-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                    className="w-full min-h-[44px] rounded-md border border-border-control bg-canvas/60 px-3 text-sm text-fg-primary placeholder:text-fg-placeholder placeholder:opacity-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
                   />
                 </div>
 
                 <div className="space-y-2">
                   <label
                     htmlFor="support-suburb"
-                    className="block text-sm font-semibold text-surface-100"
+                    className="block text-sm font-semibold text-fg-primary"
                   >
-                    Suburb <span className="font-normal text-surface-300">(optional)</span>
+                    Suburb <span className="font-normal text-fg-secondary">(optional)</span>
                   </label>
                   <input
                     id="support-suburb"
@@ -543,7 +543,7 @@ export const SupportPage: React.FC = () => {
                     value={suburb}
                     onChange={(e) => setSuburb(e.target.value)}
                     placeholder="e.g. Sea Point"
-                    className="w-full min-h-[44px] rounded-md border border-border-control bg-surface-950/60 px-3 text-sm text-surface-50 placeholder:text-fg-placeholder placeholder:opacity-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                    className="w-full min-h-[44px] rounded-md border border-border-control bg-canvas/60 px-3 text-sm text-fg-primary placeholder:text-fg-placeholder placeholder:opacity-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
                   />
                 </div>
               </div>
@@ -551,7 +551,7 @@ export const SupportPage: React.FC = () => {
               <div className="space-y-2">
                 <label
                   htmlFor="support-message"
-                  className="block text-sm font-semibold text-surface-100"
+                  className="block text-sm font-semibold text-fg-primary"
                 >
                   Message <span className="text-state-error" aria-hidden="true">*</span>
                 </label>
@@ -576,7 +576,7 @@ export const SupportPage: React.FC = () => {
                   placeholder="Describe your question, the parcel discrepancy you observed, or your compliance request."
                   aria-invalid={Boolean(fieldErrors.message)}
                   aria-describedby={fieldErrors.message ? 'support-message-error' : undefined}
-                  className="w-full rounded-md border border-border-control bg-surface-950/60 p-3 text-sm text-surface-50 placeholder:text-fg-placeholder placeholder:opacity-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                  className="w-full rounded-md border border-border-control bg-canvas/60 p-3 text-sm text-fg-primary placeholder:text-fg-placeholder placeholder:opacity-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
                 />
                 {fieldErrors.message && (
                   <p id="support-message-error" role="alert" className="text-xs text-state-error">
@@ -588,7 +588,7 @@ export const SupportPage: React.FC = () => {
               {status === 'error' && errorMessage && (
                 <div
                   role="alert"
-                  className="flex items-start gap-2 rounded-md border border-state-error/60 bg-surface-950/60 p-3 text-sm text-state-error"
+                  className="flex items-start gap-2 rounded-md border border-state-error/60 bg-canvas/60 p-3 text-sm text-state-error"
                 >
                   <AlertTriangle className="w-4 h-4 mt-0.5 shrink-0" aria-hidden="true" />
                   <span>{errorMessage}</span>
@@ -599,12 +599,12 @@ export const SupportPage: React.FC = () => {
                 <button
                   type="submit"
                   disabled={status === 'submitting'}
-                  className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-md bg-primary-500 px-5 text-sm font-semibold text-surface-950 hover:bg-primary-400 disabled:opacity-60 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                  className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-md bg-primary-500 px-5 text-sm font-semibold text-fg-on-primary hover:bg-primary-400 disabled:opacity-60 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
                 >
                   <Send className="w-4 h-4" aria-hidden="true" />
                   {status === 'submitting' ? 'Submitting…' : 'Submit support request'}
                 </button>
-                <p className="text-xs text-surface-300">
+                <p className="text-xs text-fg-secondary">
                   Required fields are marked with <span className="text-state-error">*</span>.
                 </p>
               </div>
@@ -614,7 +614,7 @@ export const SupportPage: React.FC = () => {
 
         {/* Interactive FAQ Disclosures */}
         <section className="space-y-3" aria-labelledby="faq-heading">
-          <h2 id="faq-heading" className="text-xl font-bold text-surface-50">
+          <h2 id="faq-heading" className="text-xl font-bold text-fg-primary">
             Frequently asked questions
           </h2>
           <div className="space-y-3">
@@ -623,21 +623,21 @@ export const SupportPage: React.FC = () => {
               return (
                 <div
                   key={idx}
-                  className="bg-surface-900 border border-surface-800 rounded-xl overflow-hidden"
+                  className="bg-elevated border border-border-default rounded-xl overflow-hidden"
                 >
                   <button
                     type="button"
                     onClick={() => toggleFaq(idx)}
-                    className="flex w-full min-h-[44px] items-center justify-between gap-3 px-5 py-4 text-left hover:bg-surface-800/50 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                    className="flex w-full min-h-[44px] items-center justify-between gap-3 px-5 py-4 text-left hover:bg-muted/50 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
                     aria-expanded={isOpen}
                     aria-controls={`faq-${idx}`}
                   >
                     <span className="flex items-center gap-3">
                       <MapPin className="w-4 h-4 text-primary-400 shrink-0" aria-hidden="true" />
-                      <span className="font-semibold text-surface-200">{q}</span>
+                      <span className="font-semibold text-fg-secondary">{q}</span>
                     </span>
                     <ChevronDown
-                      className={`w-4 h-4 text-surface-300 shrink-0 transition-transform duration-200 ${
+                      className={`w-4 h-4 text-fg-secondary shrink-0 transition-transform duration-200 ${
                         isOpen ? 'rotate-180' : ''
                       }`}
                       aria-hidden="true"
@@ -646,7 +646,7 @@ export const SupportPage: React.FC = () => {
                   <div
                     id={`faq-${idx}`}
                     hidden={!isOpen}
-                    className="px-5 pb-4 text-surface-300 text-sm leading-relaxed"
+                    className="px-5 pb-4 text-fg-secondary text-sm leading-relaxed"
                   >
                     {a}
                   </div>
@@ -656,13 +656,13 @@ export const SupportPage: React.FC = () => {
           </div>
         </section>
 
-        <section className="bg-surface-900 border border-surface-800 rounded-xl p-6 flex items-start gap-3">
-          <div className="w-8 h-8 rounded bg-surface-950 flex items-center justify-center shrink-0 text-primary-400">
+        <section className="bg-elevated border border-border-default rounded-xl p-6 flex items-start gap-3">
+          <div className="w-8 h-8 rounded bg-canvas flex items-center justify-center shrink-0 text-primary-400">
             <BookOpen className="w-4 h-4" aria-hidden="true" />
           </div>
           <div>
-            <h3 className="font-semibold text-surface-200">Related resources</h3>
-            <p className="text-sm text-surface-300">
+            <h3 className="font-semibold text-fg-secondary">Related resources</h3>
+            <p className="text-sm text-fg-secondary">
               Browse the{' '}
               <Link to="/sources" className={linkClass}>
                 Data Catalog
@@ -680,7 +680,7 @@ export const SupportPage: React.FC = () => {
           </div>
         </section>
 
-        <p className="text-xs text-surface-300 font-mono text-center">
+        <p className="text-xs text-fg-secondary font-mono text-center">
           CapeWise Urban Property Intelligence &middot; Support
         </p>
       </div>

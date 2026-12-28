@@ -72,7 +72,7 @@ export const InteractionHUD: React.FC<InteractionHUDProps> = ({
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 20, scale: 0.95 }}
             transition={{ duration: 0.3 }}
-            className="pointer-events-auto flex items-center gap-3 rounded-full border border-primary-500/50 bg-surface-950/90 px-5 py-2.5 shadow-2xl backdrop-blur-xl"
+            className="pointer-events-auto flex items-center gap-3 rounded-full border border-primary-500/50 bg-canvas/90 px-5 py-2.5 shadow-2xl backdrop-blur-xl"
           >
             <div className="flex items-center gap-2">
               <span className="relative flex h-2.5 w-2.5">
@@ -84,7 +84,7 @@ export const InteractionHUD: React.FC<InteractionHUDProps> = ({
               </span>
             </div>
 
-            <div className="h-4 w-px bg-surface-700" />
+            <div className="h-4 w-px bg-muted" />
 
             <button
               type="button"
@@ -104,16 +104,16 @@ export const InteractionHUD: React.FC<InteractionHUDProps> = ({
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: 15 }}
             transition={{ duration: 0.4 }}
-            className="pointer-events-auto hidden sm:flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-surface-50/15 bg-surface-950/85 px-3.5 py-2 shadow-2xl backdrop-blur-lg sm:gap-6 sm:rounded-full sm:px-4 sm:py-2.5"
+            className="pointer-events-auto hidden sm:flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-border-default/15 bg-canvas/85 px-3.5 py-2 shadow-2xl backdrop-blur-lg sm:gap-6 sm:rounded-full sm:px-4 sm:py-2.5"
           >
             {/* Act & Scene indicator */}
             <div className="flex items-center gap-2.5">
               <Compass className="h-4 w-4 text-primary-400" aria-hidden="true" />
               <div>
-                <span className="text-[10px] font-bold uppercase tracking-wider text-surface-400">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-fg-secondary">
                   {activeActLabel || 'Cape Town Film'}
                 </span>
-                <div className="flex items-center gap-2 text-xs font-mono text-surface-200">
+                <div className="flex items-center gap-2 text-xs font-mono text-fg-secondary">
                   <span title="WGS84 Geographic Coordinate System">EPSG:4326</span>
                   <span>·</span>
                   <span>
@@ -126,7 +126,7 @@ export const InteractionHUD: React.FC<InteractionHUDProps> = ({
             </div>
 
             {/* Timeline Progress Bar */}
-            <div className="hidden h-1.5 w-28 overflow-hidden rounded-full bg-surface-800 md:block">
+            <div className="hidden h-1.5 w-28 overflow-hidden rounded-full bg-muted md:block">
               <div
                 className="h-full bg-linear-to-r from-primary-500 to-accent-cyan-400 transition-all duration-150"
                 style={{ width: `${Math.round(progress * 100)}%` }}

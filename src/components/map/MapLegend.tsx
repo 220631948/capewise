@@ -406,7 +406,7 @@ export const MapLegend: React.FC<MapLegendProps> = ({ activeLayers, className, f
             <Layers className="h-3.5 w-3.5 text-primary-500" />
             Map Legend
           </h2>
-          <ChevronUp className="h-3.5 w-3.5 text-surface-500" />
+          <ChevronUp className="h-3.5 w-3.5 text-fg-secondary" />
         </button>
       ) : (
         <div className="px-3 py-1.5 border-b border-border-default/70 flex items-center justify-between w-full min-h-[44px]">
@@ -419,7 +419,7 @@ export const MapLegend: React.FC<MapLegendProps> = ({ activeLayers, className, f
               onClick={() => setPersistedOpen(false)}
               aria-label="Minimize Map Legend"
               title="Minimize Map Legend"
-              className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-2 rounded-lg text-surface-500 hover:text-fg-primary transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer"
+              className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-2 rounded-lg text-fg-secondary hover:text-fg-primary transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer"
             >
               <ChevronDown className="h-3.5 w-3.5" />
             </button>
@@ -427,7 +427,7 @@ export const MapLegend: React.FC<MapLegendProps> = ({ activeLayers, className, f
               onClick={() => setPersistedOpen(false)}
               aria-label="Close Map Legend"
               title="Close Map Legend"
-              className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-2 rounded-lg text-surface-500 hover:text-state-error transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer"
+              className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-2 rounded-lg text-fg-secondary hover:text-state-error transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer"
             >
               <X className="h-3.5 w-3.5" />
             </button>
@@ -470,7 +470,7 @@ export const MapLegend: React.FC<MapLegendProps> = ({ activeLayers, className, f
             <SymbologyLegend activeLayers={activeLayers} layerLabels={layerLabels} />
             {displayItems.length === 0 ? (
               <div className="text-center py-6">
-                <p className="text-[11px] text-surface-400 leading-normal">
+                <p className="text-[11px] text-fg-secondary leading-normal">
                   No spatial layers currently active on map canvas.
                 </p>
                 <p className="text-[11px] text-primary-500 font-semibold mt-1">
@@ -489,16 +489,16 @@ export const MapLegend: React.FC<MapLegendProps> = ({ activeLayers, className, f
                   )}>
                     <h3 className="text-[11px] font-bold tracking-normal text-fg-secondary flex items-center justify-between gap-2">
                       <span className="flex items-center gap-1.5 min-w-0">
-                        <Icon className="h-3 w-3 text-surface-500 shrink-0" />
+                        <Icon className="h-3 w-3 text-fg-secondary shrink-0" />
                         <span className="truncate">{item.name}</span>
                       </span>
                       {item.demo && (
-                        <span className="font-mono text-[11px] text-surface-400 shrink-0">
+                        <span className="font-mono text-[11px] text-fg-secondary shrink-0">
                           (demo)
                         </span>
                       )}
                       {legendTab === 'reference' && isItemActive && (
-                        <span className="font-mono text-[11px] text-surface-400 shrink-0">
+                        <span className="font-mono text-[11px] text-fg-secondary shrink-0">
                           (active)
                         </span>
                       )}
@@ -518,7 +518,7 @@ export const MapLegend: React.FC<MapLegendProps> = ({ activeLayers, className, f
                           <div key={i} className="flex items-center gap-2 text-[11px] text-fg-secondary">
                             <div
                               className={cn(
-                                "w-3 h-3 shrink-0 border border-surface-900/10 dark:border-surface-100/15 rounded-sm",
+                                "w-3 h-3 shrink-0 border border-border-default/10 rounded-sm",
                                 !isHex && c.color
                               )}
                               style={

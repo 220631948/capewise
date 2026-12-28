@@ -500,17 +500,17 @@ export const ProjectDetailPage: React.FC<ProjectDetailPageProps> = ({
       <div ref={stickyHeaderRef} className="bg-elevated border-b border-border-default shrink-0 sticky top-0 z-status">
         <div className="max-w-6xl mx-auto px-6 py-4 border-b border-border-default flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
           <div className="flex min-w-0 items-start gap-3">
-            <Button variant="ghost" size="icon" aria-label="Back to projects" onClick={() => navigate('/app/projects')} className="mt-1 text-surface-400 hover:text-fg-primary shrink-0">
+            <Button variant="ghost" size="icon" aria-label="Back to projects" onClick={() => navigate('/app/projects')} className="mt-1 text-fg-secondary hover:text-fg-primary shrink-0">
               <ArrowLeft className="h-5 w-5" aria-hidden="true" />
             </Button>
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-3 mb-1">
                 <h1 className="min-w-0 break-words text-xl font-bold text-fg-primary tracking-tight">{project.title}</h1>
-                <span className="text-[11px] uppercase font-bold tracking-wider text-surface-500 bg-muted px-2 py-0.5 rounded border border-border-default">
+                <span className="text-[11px] uppercase font-bold tracking-wider text-fg-secondary bg-muted px-2 py-0.5 rounded border border-border-default">
                   {project.privacy}
                 </span>
               </div>
-              <p className="text-surface-500 text-xs">{project.description || 'Spatial Intelligence & Due Diligence Workspace'}</p>
+              <p className="text-fg-secondary text-xs">{project.description || 'Spatial Intelligence & Due Diligence Workspace'}</p>
             </div>
           </div>
 
@@ -591,7 +591,7 @@ export const ProjectDetailPage: React.FC<ProjectDetailPageProps> = ({
             <section ref={linkedParcelSectionRef}>
               <div className="flex items-center justify-between mb-4">
                 <h2 className="text-base font-semibold text-fg-primary flex items-center gap-2">
-                  <MapPin className="h-5 w-5 text-surface-400" aria-hidden="true" />
+                  <MapPin className="h-5 w-5 text-fg-secondary" aria-hidden="true" />
                   Linked Parcel
                 </h2>
               </div>
@@ -614,7 +614,7 @@ export const ProjectDetailPage: React.FC<ProjectDetailPageProps> = ({
                           {linkedParcel.source}
                         </span>
                       </div>
-                      <p className="text-xs text-surface-500 font-mono">
+                      <p className="text-xs text-fg-secondary font-mono">
                         Parcel ID: {linkedParcel.parcelId} · Linked {linkedParcel.linkedAt.slice(0, 10)}
                       </p>
                     </div>
@@ -713,7 +713,7 @@ export const ProjectDetailPage: React.FC<ProjectDetailPageProps> = ({
                             {parcelCandidate.provenance}
                           </span>
                         </div>
-                        <p className="text-[11px] text-surface-500">
+                        <p className="text-[11px] text-fg-secondary">
                           {parcelCandidate.address} · Parcel ID {parcelCandidate.parcelId}
                         </p>
                       </div>
@@ -787,7 +787,7 @@ export const ProjectDetailPage: React.FC<ProjectDetailPageProps> = ({
             <section>
               <div className="flex items-center justify-between mb-4">
                 <h2 className="text-base font-semibold text-fg-primary flex items-center gap-2">
-                  <FileCheck className="h-5 w-5 text-surface-400" aria-hidden="true" />
+                  <FileCheck className="h-5 w-5 text-fg-secondary" aria-hidden="true" />
                   Statutory Dossiers ({statutoryDossiers.length})
                 </h2>
                 <div className="flex items-center gap-2">
@@ -819,7 +819,7 @@ export const ProjectDetailPage: React.FC<ProjectDetailPageProps> = ({
                 loadingFallback={<Skeleton className="h-24 w-full" />}
                 emptyFallback={
                   <div className="bg-elevated border text-center border-border-default rounded-xl p-6">
-                    <p className="text-surface-500 text-xs italic">No rezoning dossiers, heritage screenings, or valuation appeals saved to this project yet.</p>
+                    <p className="text-fg-secondary text-xs italic">No rezoning dossiers, heritage screenings, or valuation appeals saved to this project yet.</p>
                   </div>
                 }
               >
@@ -840,7 +840,7 @@ export const ProjectDetailPage: React.FC<ProjectDetailPageProps> = ({
                               {dossier.provenance?.parcelSource || 'live-cadastre'}
                             </span>
                           </div>
-                          <p className="text-[11px] text-surface-500">
+                          <p className="text-[11px] text-fg-secondary">
                             Erf {dossier.erfNumber} · {dossier.suburb} · Updated {dossier.updatedAt?.slice(0, 10)}
                           </p>
                         </div>
@@ -863,7 +863,7 @@ export const ProjectDetailPage: React.FC<ProjectDetailPageProps> = ({
             <section>
               <div className="flex items-center justify-between mb-4">
                 <h2 className="text-base font-semibold text-fg-primary flex items-center gap-2">
-                  <Map className="h-5 w-5 text-surface-400" aria-hidden="true" />
+                  <Map className="h-5 w-5 text-fg-secondary" aria-hidden="true" />
                   Linked Maps
                 </h2>
                 <Button variant="outline" size="sm" className="min-h-[44px] text-xs" onClick={() => navigate('/app/map')}>
@@ -874,19 +874,19 @@ export const ProjectDetailPage: React.FC<ProjectDetailPageProps> = ({
 
               {project.linkedSavedMapIds.length === 0 ? (
                 <div className="bg-elevated border-2 border-dashed border-border-default rounded-xl p-6 text-center">
-                  <p className="text-surface-500 font-medium mb-1 text-xs">No saved maps linked yet.</p>
-                  <p className="text-surface-400 text-xs">Attach an existing saved map to start building spatial contexts.</p>
+                  <p className="text-fg-secondary font-medium mb-1 text-xs">No saved maps linked yet.</p>
+                  <p className="text-fg-secondary text-xs">Attach an existing saved map to start building spatial contexts.</p>
                 </div>
               ) : (
                 <div className="grid gap-3">
                   {project.linkedSavedMapIds.map(mapId => (
                     <Card key={mapId} className="p-3 flex items-center gap-3">
                       <div className="h-10 w-10 bg-muted rounded flex items-center justify-center shrink-0">
-                        <Map className="h-5 w-5 text-surface-400" aria-hidden="true" />
+                        <Map className="h-5 w-5 text-fg-secondary" aria-hidden="true" />
                       </div>
                       <div className="flex-1 min-w-0">
                         <h3 className="font-medium text-fg-primary text-xs truncate">Saved Map Reference</h3>
-                        <p className="text-[11px] text-surface-500 font-mono truncate">{mapId}</p>
+                        <p className="text-[11px] text-fg-secondary font-mono truncate">{mapId}</p>
                       </div>
                       <div className="flex items-center gap-1 shrink-0">
                         <Button
@@ -901,7 +901,7 @@ export const ProjectDetailPage: React.FC<ProjectDetailPageProps> = ({
                         <Button
                           variant="ghost"
                           size="sm"
-                          className="min-h-[44px] text-xs text-surface-500 hover:text-state-error"
+                          className="min-h-[44px] text-xs text-fg-secondary hover:text-state-error"
                           disabled={unlinkingMapId === mapId}
                           onClick={() => { void handleUnlinkMap(mapId); }}
                           itemContext={mapId}
@@ -919,7 +919,7 @@ export const ProjectDetailPage: React.FC<ProjectDetailPageProps> = ({
             <section>
               <div className="flex items-center justify-between mb-4">
                 <h2 className="text-base font-semibold text-fg-primary flex items-center gap-2">
-                  <BookmarkIcon className="h-5 w-5 text-surface-400" aria-hidden="true" />
+                  <BookmarkIcon className="h-5 w-5 text-fg-secondary" aria-hidden="true" />
                   Bookmarks
                 </h2>
                 <Button asChild variant="outline" size="sm" className="min-h-[44px] text-xs">
@@ -936,7 +936,7 @@ export const ProjectDetailPage: React.FC<ProjectDetailPageProps> = ({
                 loadingFallback={<Skeleton className="h-24 w-full" />}
                 emptyFallback={
                   <div className="bg-elevated border text-center border-border-default rounded-xl p-6">
-                    <p className="text-surface-500 text-xs mb-2">No bookmarks specifically saved to this project.</p>
+                    <p className="text-fg-secondary text-xs mb-2">No bookmarks specifically saved to this project.</p>
                     <DataStatusBanner variant="info" title="No project bookmarks" description="Save a bookmark to this project from the map. A saved bookmark does not verify property data." className="inline-flex text-left max-w-sm mt-2" />
                   </div>
                 }
@@ -949,9 +949,9 @@ export const ProjectDetailPage: React.FC<ProjectDetailPageProps> = ({
                     <Card key={bk.id} className="p-3 flex flex-col gap-1.5">
                       <div className="flex items-start justify-between">
                         <h3 id={itemIds.headingId} className="font-semibold text-fg-primary text-xs line-clamp-1">{bk.label}</h3>
-                        <span className="text-[11px] uppercase font-bold text-surface-400 bg-muted px-1.5 py-0.5 rounded">{bk.type}</span>
+                        <span className="text-[11px] uppercase font-bold text-fg-secondary bg-muted px-1.5 py-0.5 rounded">{bk.type}</span>
                       </div>
-                      {bk.notes && <p className="text-[11px] text-surface-500 line-clamp-2">{bk.notes}</p>}
+                      {bk.notes && <p className="text-[11px] text-fg-secondary line-clamp-2">{bk.notes}</p>}
 
                       <div className="mt-auto pt-1 flex items-center justify-between">
                         <div className="flex items-center gap-1 text-[11px] font-bold text-state-success bg-state-success-bg px-1.5 py-0.5 rounded">
@@ -960,7 +960,7 @@ export const ProjectDetailPage: React.FC<ProjectDetailPageProps> = ({
                         <Button
                           variant="ghost"
                           size="sm"
-                          className="min-h-[44px] text-xs px-2 text-surface-500 hover:text-surface-900"
+                          className="min-h-[44px] text-xs px-2 text-fg-secondary hover:text-fg-primary"
                           onClick={() => handleViewBookmark(bk)}
                           aria-labelledby={viewAction.labelledBy}
                           itemContext={bk.label}><span id={viewAction.labelId}>View</span></Button>
@@ -976,7 +976,7 @@ export const ProjectDetailPage: React.FC<ProjectDetailPageProps> = ({
             <section>
               <div className="flex items-center justify-between mb-4">
                 <h2 className="text-base font-semibold text-fg-primary flex items-center gap-2">
-                  <Pencil className="h-5 w-5 text-surface-400" aria-hidden="true" />
+                  <Pencil className="h-5 w-5 text-fg-secondary" aria-hidden="true" />
                   Drawings
                 </h2>
                 <Button variant="outline" size="sm" className="min-h-[44px] text-xs" onClick={() => navigate('/app/map')}>
@@ -993,7 +993,7 @@ export const ProjectDetailPage: React.FC<ProjectDetailPageProps> = ({
                 loadingFallback={<Skeleton className="h-24 w-full" />}
                 emptyFallback={
                   <div className="bg-elevated border text-center border-border-default rounded-xl p-6">
-                    <p className="text-surface-500 text-xs italic">No custom drawings attached to this project.</p>
+                    <p className="text-fg-secondary text-xs italic">No custom drawings attached to this project.</p>
                   </div>
                 }
               >
@@ -1002,14 +1002,14 @@ export const ProjectDetailPage: React.FC<ProjectDetailPageProps> = ({
                     const itemIds = drawingIds.forItem(d.id);
                     const viewAction = itemIds.action('view');
                     return (
-                    <Card key={d.id} className="p-3 flex items-center justify-between hover:border-surface-300 transition-all">
+                    <Card key={d.id} className="p-3 flex items-center justify-between hover:border-border-control transition-all">
                       <div className="flex items-center gap-3">
                         <div className="p-2 bg-elevated rounded border border-border-default">
-                          <Pencil className="h-4 w-4 text-surface-400" aria-hidden="true" />
+                          <Pencil className="h-4 w-4 text-fg-secondary" aria-hidden="true" />
                         </div>
                         <div>
                           <h3 id={itemIds.headingId} className="text-xs font-semibold text-fg-primary">{d.title}</h3>
-                          <p className="text-[11px] text-surface-500 uppercase font-bold tracking-tight">{d.geometryType}</p>
+                          <p className="text-[11px] text-fg-secondary uppercase font-bold tracking-tight">{d.geometryType}</p>
                         </div>
                       </div>
                       <Button variant="ghost" size="sm" className="min-h-[44px] text-xs font-bold uppercase" onClick={() => navigate('/app/map', { state: { focusDrawing: d } })} aria-labelledby={viewAction.labelledBy} itemContext={d.title}><span id={viewAction.labelId}>View</span></Button>
@@ -1024,7 +1024,7 @@ export const ProjectDetailPage: React.FC<ProjectDetailPageProps> = ({
             <section>
               <div className="flex items-center justify-between mb-4">
                 <h2 className="text-base font-semibold text-fg-primary flex items-center gap-2">
-                  <FileCheck className="h-5 w-5 text-surface-400" aria-hidden="true" />
+                  <FileCheck className="h-5 w-5 text-fg-secondary" aria-hidden="true" />
                   Annotations
                 </h2>
                 <Button variant="outline" size="sm" className="min-h-[44px] text-xs" onClick={() => navigate('/app/annotations')}>
@@ -1041,7 +1041,7 @@ export const ProjectDetailPage: React.FC<ProjectDetailPageProps> = ({
                 loadingFallback={<Skeleton className="h-24 w-full" />}
                 emptyFallback={
                   <div className="bg-elevated border text-center border-border-default rounded-xl p-6">
-                    <p className="text-surface-500 text-xs italic">No annotations attached to this project.</p>
+                    <p className="text-fg-secondary text-xs italic">No annotations attached to this project.</p>
                   </div>
                 }
               >
@@ -1053,7 +1053,7 @@ export const ProjectDetailPage: React.FC<ProjectDetailPageProps> = ({
                     <Card key={note.id} className="p-3 flex items-center justify-between gap-3">
                       <div className="min-w-0">
                         <h3 id={itemIds.headingId} className="text-xs font-semibold text-fg-primary truncate">{note.title}</h3>
-                        <p className="text-[11px] text-surface-500 line-clamp-2">{note.body}</p>
+                        <p className="text-[11px] text-fg-secondary line-clamp-2">{note.body}</p>
                       </div>
                       <Button variant="ghost" size="sm" className="min-h-[44px] text-xs font-bold uppercase shrink-0" onClick={() => navigate('/app/map', { state: { focusAnnotation: note } })} aria-labelledby={viewAction.labelledBy} itemContext={note.title}><span id={viewAction.labelId}>View</span></Button>
                     </Card>
@@ -1067,7 +1067,7 @@ export const ProjectDetailPage: React.FC<ProjectDetailPageProps> = ({
             <section>
               <div className="flex items-center justify-between mb-4">
                 <h2 className="text-base font-semibold text-fg-primary flex items-center gap-2">
-                  <Camera className="h-5 w-5 text-surface-400" aria-hidden="true" />
+                  <Camera className="h-5 w-5 text-fg-secondary" aria-hidden="true" />
                   Field Photos
                 </h2>
                 <div className="flex items-center gap-2">
@@ -1112,23 +1112,23 @@ export const ProjectDetailPage: React.FC<ProjectDetailPageProps> = ({
                 emptyFallback={
                   <div className="bg-elevated border text-center border-border-default rounded-xl p-6">
                     <div className="h-10 w-10 bg-muted rounded-full flex items-center justify-center mx-auto mb-2">
-                      <ImageIcon className="h-5 w-5 text-surface-400" aria-hidden="true" />
+                      <ImageIcon className="h-5 w-5 text-fg-secondary" aria-hidden="true" />
                     </div>
-                    <p className="text-surface-500 font-medium text-xs mb-1">No field photos uploaded yet.</p>
-                    <p className="text-surface-400 text-[11px]">Collect site photos to enrich field evidence records.</p>
+                    <p className="text-fg-secondary font-medium text-xs mb-1">No field photos uploaded yet.</p>
+                    <p className="text-fg-secondary text-[11px]">Collect site photos to enrich field evidence records.</p>
                   </div>
                 }
               >
                 <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
                   {rawEvidence.map(item => (
-                    <div key={item.id} className="group relative aspect-square rounded-xl overflow-hidden border border-border-default bg-surface-100 shadow-xs transition-all hover:shadow-md">
+                    <div key={item.id} className="group relative aspect-square rounded-xl overflow-hidden border border-border-default bg-muted shadow-xs transition-all hover:shadow-md">
                       <img
                         src={item.url}
                         alt={item.caption}
                         className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
                       />
-                      <div className="absolute inset-0 bg-linear-to-t from-surface-900/75 via-transparent to-transparent opacity-0 group-hover:opacity-100 transition-opacity flex flex-col justify-end p-2.5">
-                        <p className="text-surface-50 text-[11px] font-bold uppercase tracking-wider truncate">{item.caption}</p>
+                      <div className="absolute inset-0 bg-linear-to-t from-elevated/75 via-transparent to-transparent opacity-0 group-hover:opacity-100 transition-opacity flex flex-col justify-end p-2.5">
+                        <p className="text-fg-primary text-[11px] font-bold uppercase tracking-wider truncate">{item.caption}</p>
                       </div>
                     </div>
                   ))}
@@ -1140,32 +1140,32 @@ export const ProjectDetailPage: React.FC<ProjectDetailPageProps> = ({
           {/* Right Column: Metadata Sidebar */}
           <div className="w-full md:w-72 shrink-0 space-y-6">
             <Card className="p-4 space-y-4 shadow-xs border-border-default bg-elevated">
-              <h2 className="text-xs font-bold uppercase tracking-wider text-surface-400 mb-2">Workspace Metadata</h2>
+              <h2 className="text-xs font-bold uppercase tracking-wider text-fg-secondary mb-2">Workspace Metadata</h2>
               <div className="space-y-3 text-xs">
                 <div className="flex flex-col gap-0.5">
-                  <span className="text-[11px] font-medium text-surface-500 uppercase tracking-wide">Status</span>
+                  <span className="text-[11px] font-medium text-fg-secondary uppercase tracking-wide">Status</span>
                   <div className="flex items-center gap-1.5 font-semibold text-fg-primary">
                     <div className="w-2 h-2 rounded-full bg-state-info" /> {project.status === 'archived' ? 'Archived' : 'Active'}
                   </div>
                 </div>
                 <div className="flex flex-col gap-0.5">
-                  <span className="text-[11px] font-medium text-surface-500 uppercase tracking-wide">Linked Parcel</span>
+                  <span className="text-[11px] font-medium text-fg-secondary uppercase tracking-wide">Linked Parcel</span>
                   <span className="font-semibold text-fg-primary">
                     {linkedParcel ? `Erf ${linkedParcel.erfNumber} · ${linkedParcel.suburb}` : 'Not linked'}
                   </span>
                 </div>
                 <div className="flex flex-col gap-0.5">
-                  <span className="text-[11px] font-medium text-surface-500 uppercase tracking-wide">Spatial Datum</span>
+                  <span className="text-[11px] font-medium text-fg-secondary uppercase tracking-wide">Spatial Datum</span>
                   <span className="font-mono text-fg-primary">EPSG:4326 (WGS84)</span>
                 </div>
                 <div className="flex flex-col gap-0.5">
-                  <span className="text-[11px] font-medium text-surface-500 uppercase tracking-wide">Evidence Items</span>
+                  <span className="text-[11px] font-medium text-fg-secondary uppercase tracking-wide">Evidence Items</span>
                   <span className="font-semibold text-fg-secondary">
                     {isLoadingEvidence ? 'Loading uploads…' : evidenceError ? 'Unavailable' : `${rawEvidence.length} uploaded · not verified`}
                   </span>
                 </div>
                 <div className="flex flex-col gap-0.5">
-                  <span className="text-[11px] font-medium text-surface-500 uppercase tracking-wide">Statutory Findings</span>
+                  <span className="text-[11px] font-medium text-fg-secondary uppercase tracking-wide">Statutory Findings</span>
                   <span className="font-semibold text-fg-secondary">
                     {findingsSummary.totalCount > 0
                       ? `${findingsSummary.totalCount} persisted ${findingsSummary.totalCount === 1 ? 'dossier' : 'dossiers'}`
@@ -1221,13 +1221,13 @@ export const ProjectDetailPage: React.FC<ProjectDetailPageProps> = ({
               errorTitle="Evidence unavailable"
               errorDescription="Uploaded evidence could not be loaded. Check your connection and retry."
               loadingFallback={<Skeleton className="h-24 w-full" />}
-              emptyFallback={<p className="text-sm text-surface-500">No evidence has been uploaded to this project.</p>}
+              emptyFallback={<p className="text-sm text-fg-secondary">No evidence has been uploaded to this project.</p>}
             >
               <ul className="space-y-3">
                 {rawEvidence.map(item => (
                   <li key={item.id} className="rounded-lg border border-border-default p-3">
                     <p className="font-medium text-sm text-fg-primary">{item.caption || 'Untitled uploaded file'}</p>
-                    <p className="text-xs text-surface-500 mt-1">{item.type} · uploaded · not verified</p>
+                    <p className="text-xs text-fg-secondary mt-1">{item.type} · uploaded · not verified</p>
                   </li>
                 ))}
               </ul>
@@ -1290,7 +1290,7 @@ export const ProjectDetailPage: React.FC<ProjectDetailPageProps> = ({
                       {linkedParcel.source}
                     </span>
                   </div>
-                  <p className="text-xs text-surface-500">
+                  <p className="text-xs text-fg-secondary">
                     Parcel ID {linkedParcel.parcelId} · {findingsSummary.totalCount} persisted statutory {findingsSummary.totalCount === 1 ? 'dossier' : 'dossiers'} ({findingsSummary.matchingLinkedParcelCount} matching linked parcel)
                   </p>
                 </div>
@@ -1316,7 +1316,7 @@ export const ProjectDetailPage: React.FC<ProjectDetailPageProps> = ({
                   <Card className="p-6 space-y-4">
                     <div className="space-y-1">
                       <h3 className="text-sm font-semibold text-fg-primary">No persisted statutory findings yet</h3>
-                      <p className="text-xs text-surface-500">
+                      <p className="text-xs text-fg-secondary">
                         Run a rezoning assessment, heritage screening, or valuation appeal for Erf {linkedParcel.erfNumber} and save it to this project.
                       </p>
                     </div>
@@ -1370,7 +1370,7 @@ export const ProjectDetailPage: React.FC<ProjectDetailPageProps> = ({
                             {finding.matchesLinkedParcel ? 'Matches linked parcel' : `Erf ${finding.erfNumber}`}
                           </span>
                         </div>
-                        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-surface-500 font-mono">
+                        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-fg-secondary font-mono">
                           <span>parcelSource: {finding.parcelSource}</span>
                           <span>heritageSource: {finding.heritageSource ?? 'none'}</span>
                           <span>retrievedAt: {finding.retrievedAt}</span>
@@ -1399,7 +1399,7 @@ export const ProjectDetailPage: React.FC<ProjectDetailPageProps> = ({
               <h2 className="text-sm font-bold text-fg-primary flex items-center gap-2">
                 <FileCheck className="w-4 h-4 text-primary-500" aria-hidden="true" /> Due Diligence Publication Preflight
               </h2>
-              <p className="text-xs text-surface-500 mt-0.5">
+              <p className="text-xs text-fg-secondary mt-0.5">
                 {preflight.passedRequiredCount} of {preflight.totalRequiredCount} required checks passed.
               </p>
             </div>
@@ -1484,7 +1484,7 @@ export const ProjectDetailPage: React.FC<ProjectDetailPageProps> = ({
 
           {rawEvidence.length > 0 && (
             <Card className="p-5 space-y-2 border-border-default">
-              <h3 className="text-xs font-bold uppercase tracking-wider text-surface-500">
+              <h3 className="text-xs font-bold uppercase tracking-wider text-fg-secondary">
                 Separated Field Photos ({rawEvidence.length} · uploaded · not verified)
               </h3>
               <p className="text-xs text-fg-secondary">

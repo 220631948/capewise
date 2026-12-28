@@ -233,7 +233,7 @@ export const EnvironmentTab: React.FC<DrawerTabComponentProps> = ({
           {showBuffer && (
             <div className="pt-2 border-t border-border-default/80 space-y-2.5">
               <div className="flex items-center justify-between px-1">
-                <span className="text-[10px] font-bold text-surface-500 uppercase tracking-wider font-mono">
+                <span className="text-[10px] font-bold text-fg-secondary uppercase tracking-wider font-mono">
                   Catchment Intelligence
                 </span>
                 {isAnalyzingBuffer && (

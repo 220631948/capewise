@@ -352,15 +352,15 @@ export const MapPresetSelector: React.FC<MapPresetSelectorProps> = ({
         )}
       >
             <div className="flex items-center justify-between border-b border-border-default/70 pb-2">
-              <span className="text-[10px] font-bold uppercase tracking-wider text-surface-500 flex items-center gap-1.5 font-mono">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-fg-secondary flex items-center gap-1.5 font-mono">
                 <Bookmark className="w-4 h-4 text-primary-500" /> Layer Presets Config
               </span>
-              <span className="text-[10px] text-surface-500 font-mono tabular-nums">Cmd+1 to Cmd+5</span>
+              <span className="text-[10px] text-fg-secondary font-mono tabular-nums">Cmd+1 to Cmd+5</span>
             </div>
 
             {/* Standard System Presets */}
             <div className="flex flex-col gap-1 max-h-48 overflow-y-auto pr-1">
-              <span className="text-[10px] uppercase font-bold tracking-wider text-surface-500 font-mono mb-1">Standard Presets</span>
+              <span className="text-[10px] uppercase font-bold tracking-wider text-fg-secondary font-mono mb-1">Standard Presets</span>
               {SYSTEM_PRESETS.map((preset, idx) => {
                 const isActive = isPresetMatching(preset);
                 return (
@@ -385,7 +385,7 @@ export const MapPresetSelector: React.FC<MapPresetSelectorProps> = ({
                         </span>
                         <span>{preset.name}</span>
                       </span>
-                      <span className="text-[11px] text-surface-500 truncate mt-0.5">{preset.description}</span>
+                      <span className="text-[11px] text-fg-secondary truncate mt-0.5">{preset.description}</span>
                     </div>
                     {isActive && <Check className="w-3.5 h-3.5 text-primary-500 shrink-0" />}
                   </button>
@@ -401,7 +401,7 @@ export const MapPresetSelector: React.FC<MapPresetSelectorProps> = ({
                   <Loader2 className="w-4 h-4 animate-spin text-primary-500" />
                 </div>
               ) : customPresets.length === 0 ? (
-                <div className="p-3 text-center text-[10px] text-surface-500 flex items-center justify-center gap-1">
+                <div className="p-3 text-center text-[10px] text-fg-secondary flex items-center justify-center gap-1">
                   <Info className="w-3.5 h-3.5" /> No custom presets saved yet
                 </div>
               ) : (
@@ -424,7 +424,7 @@ export const MapPresetSelector: React.FC<MapPresetSelectorProps> = ({
                     >
                       <div className="flex flex-col min-w-0">
                         <span className="font-semibold truncate text-[11px]">{preset.name}</span>
-                        <span className="text-[11px] text-surface-500 truncate mt-0.5">{preset.description}</span>
+                        <span className="text-[11px] text-fg-secondary truncate mt-0.5">{preset.description}</span>
                       </div>
                       {isActive && <Check className="w-3.5 h-3.5 text-state-warning shrink-0" />}
                     </button>
@@ -440,16 +440,16 @@ export const MapPresetSelector: React.FC<MapPresetSelectorProps> = ({
                 placeholder="Preset name"
                 value={newPresetName}
                 onChange={(e) => setNewPresetName(e.target.value)}
-                className="flex-1 min-h-[44px] bg-muted/80 border border-border-default/70 text-fg-primary rounded-xl text-xs py-2 px-3 placeholder:text-surface-400 focus:ring-2 focus:ring-focus-ring focus:border-primary-500"
+                className="flex-1 min-h-[44px] bg-muted/80 border border-border-default/70 text-fg-primary rounded-xl text-xs py-2 px-3 placeholder:text-fg-placeholder focus:ring-2 focus:ring-focus-ring focus:border-primary-500"
               />
               <IconButton
                 type="submit"
                 size="sm"
                 variant="ghost"
                 icon={isSaving ? Loader2 : Plus}
-                iconClassName={isSaving ? 'animate-spin text-surface-50' : 'text-surface-50'}
+                iconClassName={isSaving ? 'animate-spin text-fg-primary' : 'text-fg-primary'}
                 label={isSaving ? 'Saving map preset' : 'Save map preset'}
-                className="bg-primary-600 hover:bg-primary-700 text-surface-50 hover:text-surface-50 rounded-xl"
+                className="bg-primary-600 hover:bg-primary-700 text-white hover:text-white rounded-xl"
                 disabled={isSaving || !newPresetName.trim()}
               />
             </form>

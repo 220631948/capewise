@@ -286,7 +286,7 @@ export const CustomerSolutionsSection: React.FC = () => {
 
   return (
     <section
-      className="relative z-10 border-t border-surface-900 bg-surface-950/80 py-24 px-4 sm:py-32 sm:px-6"
+      className="relative z-10 border-t border-border-default bg-canvas/80 py-24 px-4 sm:py-32 sm:px-6"
       aria-labelledby="solutions-heading"
     >
       <div className="max-w-7xl mx-auto">
@@ -326,7 +326,7 @@ export const CustomerSolutionsSection: React.FC = () => {
                 className={`flex min-h-[44px] items-center gap-2 rounded-2xl border px-4 py-2.5 text-xs font-bold transition-all focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] sm:px-5 sm:text-sm ${
                   isSelected
                     ? "scale-105 border-primary-500/60 bg-primary-600 text-white shadow-xl shadow-primary-600/25"
-                    : "border-surface-800 bg-surface-900 text-surface-200 hover:bg-surface-800 hover:text-white"
+                    : "border-border-default bg-elevated text-fg-secondary hover:bg-muted hover:text-white"
                 }`}
               >
                 <PIcon className="h-4 w-4 shrink-0" aria-hidden="true" />
@@ -353,7 +353,7 @@ export const CustomerSolutionsSection: React.FC = () => {
             <div className="lg:col-span-7 flex flex-col">
               {/* Badges */}
               <div className="mb-4 flex flex-wrap items-center gap-2">
-                <div className={`flex h-10 w-10 items-center justify-center rounded-xl ${current.iconBg} border border-surface-700/40`}>
+                <div className={`flex h-10 w-10 items-center justify-center rounded-xl ${current.iconBg} border border-border-default/40`}>
                   <Icon className={`h-5 w-5 ${current.iconColor}`} aria-hidden="true" />
                 </div>
                 <GeoBadge label={current.badge} variant="authority" />
@@ -363,14 +363,14 @@ export const CustomerSolutionsSection: React.FC = () => {
               <h3 className="mb-3 font-display text-xl font-bold text-white sm:text-2xl">
                 {current.headline}
               </h3>
-              <p className="mb-6 text-sm leading-relaxed text-surface-300 sm:text-base">
+              <p className="mb-6 text-sm leading-relaxed text-fg-secondary sm:text-base">
                 {current.description}
               </p>
 
               {/* Capabilities */}
               <div className="mb-8 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
                 {current.capabilities.map((cap, i) => (
-                  <div key={i} className="flex items-start gap-2 text-xs text-surface-200 sm:text-sm">
+                  <div key={i} className="flex items-start gap-2 text-xs text-fg-secondary sm:text-sm">
                     <CheckCircle
                       className="mt-0.5 h-4 w-4 shrink-0 text-state-success"
                       aria-hidden="true"
@@ -381,7 +381,7 @@ export const CustomerSolutionsSection: React.FC = () => {
               </div>
 
               {/* CTAs */}
-              <div className="flex flex-wrap items-center gap-3 border-t border-surface-800/60 pt-5">
+              <div className="flex flex-wrap items-center gap-3 border-t border-border-default/60 pt-5">
                 <Link
                   to={current.ctaLink}
                   className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-primary-600 px-6 py-2.5 text-xs font-bold text-white shadow-lg shadow-primary-600/20 transition-all hover:scale-105 hover:bg-primary-500 active:scale-95 sm:text-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
@@ -391,7 +391,7 @@ export const CustomerSolutionsSection: React.FC = () => {
                 </Link>
                 <Link
                   to="/sign-up"
-                  className="inline-flex min-h-[44px] items-center rounded-xl border border-surface-700 bg-surface-800 px-6 py-2.5 text-xs font-semibold text-surface-100 transition-all hover:bg-surface-700 hover:text-white sm:text-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                  className="inline-flex min-h-[44px] items-center rounded-xl border border-border-default bg-muted px-6 py-2.5 text-xs font-semibold text-fg-primary transition-all hover:bg-muted hover:text-white sm:text-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
                 >
                   Create Your Workspace
                 </Link>
@@ -401,7 +401,7 @@ export const CustomerSolutionsSection: React.FC = () => {
             {/* Right: metric + mini map */}
             <div className="lg:col-span-5 flex flex-col gap-4">
               {/* Mini map */}
-              <div className="overflow-hidden rounded-2xl border border-surface-700/60 bg-surface-950/80">
+              <div className="overflow-hidden rounded-2xl border border-border-default/60 bg-canvas/80">
                 <React.Suspense
                   fallback={
                     <div aria-hidden="true">
@@ -417,7 +417,7 @@ export const CustomerSolutionsSection: React.FC = () => {
                     height={180}
                   />
                 </React.Suspense>
-                <div className="flex items-center justify-between px-3 py-2 font-mono text-[10px] text-surface-400">
+                <div className="flex items-center justify-between px-3 py-2 font-mono text-[10px] text-fg-secondary">
                   <span>
                     Illustrative schematic · {current.erfNumber} · {current.zoningCode} · no live data
                   </span>
@@ -431,7 +431,7 @@ export const CustomerSolutionsSection: React.FC = () => {
               </div>
 
               {/* Metric + pipeline */}
-              <div className="rounded-2xl border border-surface-700/40 bg-surface-900/60 p-5 backdrop-blur-sm">
+              <div className="rounded-2xl border border-border-default/40 bg-elevated/60 p-5 backdrop-blur-sm">
                 <SpatialMetric
                   value={current.statMetric}
                   label={current.statLabel}
@@ -439,15 +439,15 @@ export const CustomerSolutionsSection: React.FC = () => {
                   className="mb-4"
                 />
 
-                <div className="mb-4 rounded-xl border border-surface-800/60 bg-surface-950/60 p-3">
-                  <div className="mb-2 font-mono text-[10px] font-bold uppercase tracking-wider text-surface-400">
+                <div className="mb-4 rounded-xl border border-border-default/60 bg-canvas/60 p-3">
+                  <div className="mb-2 font-mono text-[10px] font-bold uppercase tracking-wider text-fg-secondary">
                     Spatial Compute Pipeline
                   </div>
                   <div className="flex flex-wrap gap-1.5">
                     {current.spatialPipeline.map((step, idx) => (
                       <span
                         key={idx}
-                        className="rounded bg-surface-800 border border-surface-700/60 px-2 py-0.5 font-mono text-[10px] text-primary-300"
+                        className="rounded bg-muted border border-border-default/60 px-2 py-0.5 font-mono text-[10px] text-primary-300"
                       >
                         {idx + 1}. {step}
                       </span>
@@ -455,14 +455,14 @@ export const CustomerSolutionsSection: React.FC = () => {
                   </div>
                 </div>
 
-                <div className="space-y-1.5 border-t border-surface-800/60 pt-3 text-xs text-surface-300">
+                <div className="space-y-1.5 border-t border-border-default/60 pt-3 text-xs text-fg-secondary">
                   {[
                     { label: "Data Jurisdiction", value: "City of Cape Town" },
                     { label: "Spatial Standard", value: "EPSG:4326 / EPSG:3857" },
                   ].map(({ label, value }) => (
                     <div key={label} className="flex items-center justify-between">
                       <span>{label}:</span>
-                      <span className="font-mono font-semibold text-surface-100">{value}</span>
+                      <span className="font-mono font-semibold text-fg-primary">{value}</span>
                     </div>
                   ))}
                   <div className="flex items-center justify-between">

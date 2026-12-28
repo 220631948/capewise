@@ -98,8 +98,8 @@ export const ValuationTrendMiniChart: React.FC<ValuationTrendMiniChartProps> = (
               if (active && payload && payload.length) {
                 const p = payload[0].payload;
                 return (
-                  <div className="bg-surface-900 border border-surface-700 p-1 px-1.5 shadow-md rounded text-[11px] font-mono leading-none text-surface-50">
-                    <p className="font-bold text-surface-300 mb-0.5">{p.year}</p>
+                  <div className="bg-elevated border border-border-default p-1 px-1.5 shadow-md rounded text-[11px] font-mono leading-none text-fg-primary">
+                    <p className="font-bold text-fg-secondary mb-0.5">{p.year}</p>
                     <p className="text-state-success font-bold">{formatCurrency(p.value)}</p>
                   </div>
                 );

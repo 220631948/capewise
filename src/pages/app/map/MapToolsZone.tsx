@@ -448,7 +448,7 @@ export const MapToolsZone: React.FC<MapToolsZoneProps> = ({
               type="button"
               onClick={() => setSimilarParcelsState(null)}
               aria-label="Clear similar parcel highlights"
-              className="text-surface-500 hover:text-fg-primary min-h-[44px] min-w-[44px] flex items-center justify-center p-2 rounded-lg hover:bg-muted transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer"
+              className="text-fg-secondary hover:text-fg-primary min-h-[44px] min-w-[44px] flex items-center justify-center p-2 rounded-lg hover:bg-muted transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer"
             >
               <X className="w-4 h-4" />
             </button>

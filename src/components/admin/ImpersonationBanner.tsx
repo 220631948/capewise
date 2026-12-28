@@ -89,8 +89,8 @@ export const ImpersonationBanner = () => {
                 Impersonating Session
               </span>
               {isReadOnly && (
-                <span className="bg-surface-900/60 text-surface-200 border border-surface-500/40 px-1.5 py-0.5 rounded text-caption font-mono uppercase shrink-0 flex items-center gap-1">
-                  <Lock className="w-2.5 h-2.5 text-surface-300" />
+                <span className="bg-elevated/60 text-fg-primary border border-border-default/40 px-1.5 py-0.5 rounded text-caption font-mono uppercase shrink-0 flex items-center gap-1">
+                  <Lock className="w-2.5 h-2.5 text-fg-secondary" />
                   Read-Only
                 </span>
               )}
@@ -121,7 +121,7 @@ export const ImpersonationBanner = () => {
             size="sm"
             onClick={handleStop}
             disabled={isStopping}
-            className="bg-surface-50 text-state-error hover:bg-state-error/15 border-border-default shadow-md font-bold text-xs h-8 px-3 gap-1.5 transition-all transform active:scale-95 cursor-pointer"
+            className="bg-elevated text-state-error hover:bg-state-error/15 border-border-default shadow-md font-bold text-xs h-8 px-3 gap-1.5 transition-all transform active:scale-95 cursor-pointer"
             id="end-impersonation-btn"
           >
             {isStopping ? (

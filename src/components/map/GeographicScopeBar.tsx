@@ -68,15 +68,15 @@ export const GeographicScopeBar: React.FC<GeographicScopeBarProps> = ({
   if (isCitywide) {
     if (!showCitywideIndicator) return null;
     return (
-      <div className="flex items-center gap-2 bg-surface-50 dark:bg-surface-100 border border-border-default rounded-xl px-3 py-1.5 text-xs font-medium text-fg-secondary">
-        <MapPin className="h-3.5 w-3.5 text-surface-400 shrink-0" />
+      <div className="flex items-center gap-2 bg-elevated border border-border-default rounded-xl px-3 py-1.5 text-xs font-medium text-fg-secondary">
+        <MapPin className="h-3.5 w-3.5 text-fg-secondary shrink-0" />
         <span>Citywide scope — no geographic filter</span>
       </div>
     );
   }
 
   return (
-    <div className="flex items-center gap-1 bg-surface-50 dark:bg-surface-100 border border-border-default rounded-xl px-2 py-1">
+    <div className="flex items-center gap-1 bg-elevated border border-border-default rounded-xl px-2 py-1">
       <span className="text-[11px] font-semibold text-fg-secondary shrink-0">
         Scope: {scopeSize} suburb{scopeSize !== 1 ? 's' : ''}
       </span>
@@ -88,7 +88,7 @@ export const GeographicScopeBar: React.FC<GeographicScopeBarProps> = ({
           onClick={() => removeSuburb(suburb)}
           aria-label={`Remove ${suburb} from geographic scope`}
           title={`Remove ${suburb} from scope`}
-          className="flex items-center gap-1 bg-muted text-fg-secondary rounded-full px-2 py-0.5 text-xs font-medium hover:bg-surface-300 dark:hover:bg-surface-600 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 min-h-[24px] min-w-[24px]"
+          className="flex items-center gap-1 bg-muted text-fg-secondary rounded-full px-2 py-0.5 text-xs font-medium hover:bg-muted transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 min-h-[24px] min-w-[24px]"
         >
           <span className="truncate mr-1">{suburb}</span>
           <X className="h-3 w-3 shrink-0" />

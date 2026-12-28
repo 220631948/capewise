@@ -75,7 +75,7 @@ export const HeroCopy: React.FC = () => {
         className="pointer-events-none mb-5 font-display text-4xl font-extrabold leading-[1.04] tracking-tight text-white drop-shadow-md sm:text-5xl lg:text-6xl xl:text-[4.25rem] text-balance"
       >
         Cape Town,{" "}
-        <span className="text-transparent bg-clip-text bg-linear-to-br from-surface-50 via-primary-200 to-primary-400">
+        <span className="text-transparent bg-clip-text bg-linear-to-br from-muted via-primary-200 to-primary-400">
           mapped.
         </span>
       </motion.h1>
@@ -85,7 +85,7 @@ export const HeroCopy: React.FC = () => {
         initial={reduceMotion ? false : { opacity: 0, y: 24 }}
         animate={{ opacity: 1, y: 0 }}
         transition={reduceMotion ? { duration: 0 } : { delay: 0.2, duration: 0.5 }}
-        className="pointer-events-none mb-8 max-w-xl text-base font-light leading-relaxed text-surface-200 drop-shadow text-balance sm:text-lg"
+        className="pointer-events-none mb-8 max-w-xl text-base font-light leading-relaxed text-fg-secondary drop-shadow text-balance sm:text-lg"
       >
         Bring the parcel, zoning and building layers around a Cape Town property
         into one workspace, buffer what actually came back, and export it with the
@@ -107,7 +107,7 @@ export const HeroCopy: React.FC = () => {
         </Link>
         <Link
           to="/sources"
-          className="inline-flex min-h-[48px] w-full items-center justify-center rounded-xl border border-surface-50/25 px-7 py-3.5 text-base font-semibold text-surface-100 transition-transform hover:scale-105 hover:border-surface-50/50 hover:bg-surface-800/60 active:scale-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] sm:w-auto"
+          className="inline-flex min-h-[48px] w-full items-center justify-center rounded-xl border border-border-default/25 px-7 py-3.5 text-base font-semibold text-fg-primary transition-transform hover:scale-105 hover:border-border-control/50 hover:bg-muted/60 active:scale-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] sm:w-auto"
         >
           Data Catalog & Provenance{" "}
           <ArrowRight className="ml-1.5 inline h-4 w-4" aria-hidden="true" />

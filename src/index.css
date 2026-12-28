@@ -266,38 +266,44 @@
   --color-indigo-900: #0c4a6e;
   --color-indigo-950: #082f49;
 
-  /* Legacy surface ramp — kept intact for backward compatibility during incremental migration.
-     Prefer the semantic role tokens below for all new and migrated components to avoid
-     double-inversion bugs across light, dark, and .public-editorial themes. */
-  --color-surface-50: var(--surface-50);
-  --color-surface-100: var(--surface-100);
-  --color-surface-200: var(--surface-200);
-  --color-surface-300: var(--surface-300);
-  --color-surface-400: var(--surface-400);
-  --color-surface-500: var(--surface-500);
-  --color-surface-600: var(--surface-600);
-  --color-surface-700: var(--surface-700);
-  --color-surface-800: var(--surface-800);
-  --color-surface-900: var(--surface-900);
-  --color-surface-950: var(--surface-950);
+  /* Legacy surface ramp — scoped strictly to .public-editorial via --editorial-surface-*.
+     Authenticated app, map, layout, and shared UI code must use the semantic role tokens
+     below (enforced fail-closed by scripts/qa/verify-ui-ux-static-tokens.mjs). */
+  --color-surface-50: var(--editorial-surface-50);
+  --color-surface-100: var(--editorial-surface-100);
+  --color-surface-200: var(--editorial-surface-200);
+  --color-surface-300: var(--editorial-surface-300);
+  --color-surface-400: var(--editorial-surface-400);
+  --color-surface-500: var(--editorial-surface-500);
+  --color-surface-600: var(--editorial-surface-600);
+  --color-surface-700: var(--editorial-surface-700);
+  --color-surface-800: var(--editorial-surface-800);
+  --color-surface-900: var(--editorial-surface-900);
+  --color-surface-950: var(--editorial-surface-950);
 
   /* Semantic role tokens (preferred standard — defined in :root, .dark, and .public-editorial).
-     Generates bg-canvas, bg-elevated, bg-muted, bg-inverse, bg-primary-fill, bg-primary-fill-hover,
-     text-fg-primary, text-fg-secondary, text-fg-inverse, text-fg-on-primary, text-fg-placeholder,
-     border-border-default, border-border-control. */
+     Generates bg-canvas, bg-elevated, bg-muted, bg-inverse, bg-scrim, bg-scrim-subtle,
+     bg-primary-fill, bg-primary-fill-hover, text-fg-primary, text-fg-secondary, text-fg-inverse,
+     text-fg-on-primary, text-fg-on-scrim, text-fg-on-scrim-muted, text-fg-placeholder,
+     border-border-default, border-border-control, border-border-on-scrim. */
   --color-canvas: var(--bg-canvas);
   --color-elevated: var(--bg-elevated);
   --color-muted: var(--bg-muted);
   --color-inverse: var(--bg-inverse);
+  --color-scrim: var(--bg-scrim);
+  --color-scrim-subtle: var(--bg-scrim-subtle);
   --color-primary-fill: var(--bg-primary);
   --color-primary-fill-hover: var(--bg-primary-hover);
   --color-fg-primary: var(--fg-primary);
   --color-fg-secondary: var(--fg-secondary);
   --color-fg-inverse: var(--fg-inverse);
   --color-fg-on-primary: var(--fg-on-primary);
+  --color-fg-on-scrim: var(--fg-on-scrim);
+  --color-fg-on-scrim-muted: var(--fg-on-scrim-muted);
   --color-fg-placeholder: var(--fg-placeholder);
   --color-border-default: var(--border-default);
   --color-border-control: var(--border-control);
+  --color-border-on-scrim: var(--border-on-scrim);
 
   /* Semantic status tokens (define --state-* in :root / .dark) */
   --color-state-success: var(--state-success);
@@ -475,6 +481,14 @@
   --border-default: #CBD5E1;
   --border-control: #64748B;
 
+  /* Non-inverting overlay scrim tokens (identical dark backdrop in light & dark themes
+     for aerial photo scrims, Street View HUD badges, and floating map overlays) */
+  --bg-scrim: #0F172A;
+  --bg-scrim-subtle: #1E293B;
+  --fg-on-scrim: #F8FAFC;
+  --fg-on-scrim-muted: #CBD5E1;
+  --border-on-scrim: #334155;
+
   /*
    * WCAG AA text contrast (Wave 3, 2026-11-29). The @theme primary-500 (#0e98d9)
    * is the brand accent for fills and map chrome, but text-primary-500 reached
@@ -576,8 +590,8 @@
   --scroll-padding-bottom-bar: calc(env(safe-area-inset-bottom, 0px) + 6rem); /* 96px: clears fixed bottom action bar + buffer */
   --scroll-padding-frozen-cols: 13.5rem; /* 216px: clears frozen checkbox (44px) + # (44px) + Erf No. (110px) + buffer */
 
-  background-color: var(--color-surface-50);
-  color: var(--color-surface-900);
+  background-color: var(--bg-canvas);
+  color: var(--fg-primary);
 }
 
 @media (min-width: 640px) {
@@ -624,7 +638,7 @@
   height: 100% !important;
   min-height: 400px;
   position: relative;
-  background-color: var(--surface-100);
+  background-color: var(--bg-muted);
 }
 
 .maplibregl-canvas {
@@ -636,11 +650,11 @@
 }
 
 .maplibre-ctrl-group {
-  @apply !border-none !shadow-xl !rounded-xl !bg-surface-50/90 !backdrop-blur-md !overflow-hidden transition-all duration-300 ease-in-out origin-center;
+  @apply !border-none !shadow-xl !rounded-xl !bg-elevated/90 !backdrop-blur-md !overflow-hidden transition-all duration-300 ease-in-out origin-center;
 }
 
 .maplibre-ctrl-group button {
-  @apply !h-10 !w-10 !border-b !border-surface-100 last:!border-none;
+  @apply !h-10 !w-10 !border-b !border-border-default last:!border-none;
 }
 
 /* Auto-hide/shrink controls on map movement */
@@ -674,6 +688,13 @@
   --fg-placeholder: #A3B2C6;
   --border-default: #334155;
   --border-control: #94A3B8;
+
+  /* Non-inverting overlay scrim tokens (identical dark backdrop in light & dark themes) */
+  --bg-scrim: #0F172A;
+  --bg-scrim-subtle: #1E293B;
+  --fg-on-scrim: #F8FAFC;
+  --fg-on-scrim-muted: #CBD5E1;
+  --border-on-scrim: #334155;
 
   /*
    * Dark-mode re-pin of the zoning categorical ramp (OI-2, 2026-11-29). The
@@ -958,6 +979,17 @@ body {
 .dark .public-editorial,
 .dark.public-editorial,
 .public-editorial {
+  --editorial-surface-50: #F8FAFC;
+  --editorial-surface-100: #F1F5F9;
+  --editorial-surface-200: #E2E8F0;
+  --editorial-surface-300: #CBD5E1;
+  --editorial-surface-400: #94A3B8;
+  --editorial-surface-500: #64748B;
+  --editorial-surface-600: #475569;
+  --editorial-surface-700: #334155;
+  --editorial-surface-800: #1E293B;
+  --editorial-surface-900: #0F172A;
+  --editorial-surface-950: #020617;
   --color-surface-50: #F8FAFC;
   --color-surface-100: #F1F5F9;
   --color-surface-200: #E2E8F0;
@@ -1020,19 +1052,29 @@ body {
   --fg-placeholder: #A3B2C6;
   --border-default: #1E293B;
   --border-control: #94A3B8;
+  --bg-scrim: #0F172A;
+  --bg-scrim-subtle: #1E293B;
+  --fg-on-scrim: #F8FAFC;
+  --fg-on-scrim-muted: #CBD5E1;
+  --border-on-scrim: #334155;
   --color-canvas: #020617;
   --color-elevated: #0F172A;
   --color-muted: #1E293B;
   --color-inverse: #1E293B;
+  --color-scrim: #0F172A;
+  --color-scrim-subtle: #1E293B;
   --color-primary-fill: #56B7E4;
   --color-primary-fill-hover: #38BDF8;
   --color-fg-primary: #F8FAFC;
   --color-fg-secondary: #CBD5E1;
   --color-fg-inverse: #F8FAFC;
   --color-fg-on-primary: #0F172A;
+  --color-fg-on-scrim: #F8FAFC;
+  --color-fg-on-scrim-muted: #CBD5E1;
   --color-fg-placeholder: #A3B2C6;
   --color-border-default: #1E293B;
   --color-border-control: #94A3B8;
+  --color-border-on-scrim: #334155;
   /* Default top HUD inset for public routes (header + mobile nav fallback before ResizeObserver) */
   --hud-top-inset: calc(env(safe-area-inset-top, 0px) + 12.25rem);
 }

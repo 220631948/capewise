@@ -110,9 +110,9 @@ export const SourceDetailPage = () => {
    // shell, so <main> keeps its height across the swap and the footer never moves. See CHANGE NOTES.
    if (!source) {
       return (
-         <div className="bg-surface-950 min-h-screen pt-20 pb-12 flex items-center justify-center text-surface-100">
+         <div className="bg-canvas min-h-screen pt-20 pb-12 flex items-center justify-center text-fg-primary">
             {isLoading ? (
-               <div className="text-center text-surface-400 font-mono" role="status" aria-label="Loading source metadata">Loading source metadata…</div>
+               <div className="text-center text-fg-secondary font-mono" role="status" aria-label="Loading source metadata">Loading source metadata…</div>
             ) : (
                <div className="text-center space-y-4">
                   <h1 className="text-2xl font-semibold text-white">Source not found</h1>
@@ -124,10 +124,10 @@ export const SourceDetailPage = () => {
    }
 
    return (
-      <div className="bg-surface-950 min-h-full text-surface-100 pb-24">
-         <div className="bg-surface-900/60 border-b border-surface-800/80 py-12 px-8 backdrop-blur-xl">
+      <div className="bg-canvas min-h-full text-fg-primary pb-24">
+         <div className="bg-elevated/60 border-b border-border-default/80 py-12 px-8 backdrop-blur-xl">
             <div className="max-w-4xl mx-auto">
-               <Button variant="ghost" size="sm" onClick={() => navigate('/sources')} className="mb-6 -ml-3 text-surface-400 hover:text-white">
+               <Button variant="ghost" size="sm" onClick={() => navigate('/sources')} className="mb-6 -ml-3 text-fg-secondary hover:text-white">
                   <ArrowLeft className="h-4 w-4 mr-1.5" /> Back to Catalog
                </Button>
                
@@ -135,7 +135,7 @@ export const SourceDetailPage = () => {
                   <div className="space-y-4 flex-1">
                      <SourceBadge source={source} className="mb-2" />
                      <h1 className="text-3xl md:text-4xl font-bold text-white tracking-tight">{source.name}</h1>
-                     <p className="text-surface-300 text-lg font-light leading-relaxed">{source.purposeDesc}</p>
+                     <p className="text-fg-secondary text-lg font-light leading-relaxed">{source.purposeDesc}</p>
                      
                      <div className="pt-2 flex items-center gap-4">
                         <DataFreshnessPill isLive={source.verificationStatus === 'verified-integration'} status={source.verificationStatus} />
@@ -159,28 +159,28 @@ export const SourceDetailPage = () => {
               <DataStatusBanner variant="warning" />
             )}
             
-            <section className="bg-surface-900/40 p-8 rounded-2xl border border-surface-800/80 backdrop-blur-md">
+            <section className="bg-elevated/40 p-8 rounded-2xl border border-border-default/80 backdrop-blur-md">
                <h2 className="text-lg font-semibold text-white mb-6">Source Metadata Overview</h2>
                <div className="grid grid-cols-1 md:grid-cols-2 gap-y-8 gap-x-12">
                   <div className="space-y-1.5">
-                     <div className="text-xs font-bold uppercase tracking-widest text-surface-300 flex items-center gap-1.5 font-mono"><Database className="h-3.5 w-3.5 text-state-error" /> Category</div>
-                     <div className="font-medium text-surface-100 capitalize">{source.category}</div>
+                     <div className="text-xs font-bold uppercase tracking-widest text-fg-secondary flex items-center gap-1.5 font-mono"><Database className="h-3.5 w-3.5 text-state-error" /> Category</div>
+                     <div className="font-medium text-fg-primary capitalize">{source.category}</div>
                   </div>
                   <div className="space-y-1.5">
-                     <div className="text-xs font-bold uppercase tracking-widest text-surface-300 flex items-center gap-1.5 font-mono"><Map className="h-3.5 w-3.5 text-primary-400" /> Coverage</div>
-                     <div className="font-medium text-surface-100">{source.coverage}</div>
+                     <div className="text-xs font-bold uppercase tracking-widest text-fg-secondary flex items-center gap-1.5 font-mono"><Map className="h-3.5 w-3.5 text-primary-400" /> Coverage</div>
+                     <div className="font-medium text-fg-primary">{source.coverage}</div>
                   </div>
                   <div className="space-y-1.5">
-                     <div className="text-xs font-bold uppercase tracking-widest text-surface-300 flex items-center gap-1.5 font-mono"><ShieldCheck className="h-3.5 w-3.5 text-state-success" /> Quality Assurance</div>
-                     <div className="font-medium text-surface-100">{source.qualityBadge}</div>
+                     <div className="text-xs font-bold uppercase tracking-widest text-fg-secondary flex items-center gap-1.5 font-mono"><ShieldCheck className="h-3.5 w-3.5 text-state-success" /> Quality Assurance</div>
+                     <div className="font-medium text-fg-primary">{source.qualityBadge}</div>
                   </div>
                   <div className="space-y-1.5">
-                     <div className="text-xs font-bold uppercase tracking-widest text-surface-300 flex items-center gap-1.5 font-mono"><Calendar className="h-3.5 w-3.5 text-primary-400" /> Licensing</div>
-                     <div className="font-medium text-surface-100 leading-relaxed font-light">{source.licenseNote}</div>
+                     <div className="text-xs font-bold uppercase tracking-widest text-fg-secondary flex items-center gap-1.5 font-mono"><Calendar className="h-3.5 w-3.5 text-primary-400" /> Licensing</div>
+                     <div className="font-medium text-fg-primary leading-relaxed font-light">{source.licenseNote}</div>
                   </div>
                   <div className="space-y-1.5">
-                     <div className="text-xs font-bold uppercase tracking-widest text-surface-300 flex items-center gap-1.5 font-mono"><ShieldCheck className="h-3.5 w-3.5 text-state-error" /> Verification Status</div>
-                     <div className="font-medium text-surface-100">
+                     <div className="text-xs font-bold uppercase tracking-widest text-fg-secondary flex items-center gap-1.5 font-mono"><ShieldCheck className="h-3.5 w-3.5 text-state-error" /> Verification Status</div>
+                     <div className="font-medium text-fg-primary">
                         {source.verificationStatus === 'verified-integration' ? 'Live System Integration' : 
                          source.verificationStatus === 'pending-integration' ? 'Pending System Integration' : 'Metadata Only'}
                      </div>
@@ -194,7 +194,7 @@ export const SourceDetailPage = () => {
                      <div className="w-1.5 h-1.5 rounded-full bg-state-success" />
                      What this source powers
                   </h3>
-                  <ul className="text-sm text-surface-200 space-y-3 list-disc list-inside leading-relaxed font-light">
+                  <ul className="text-sm text-fg-secondary space-y-3 list-disc list-inside leading-relaxed font-light">
                      {source.category === 'zoning' && <li>Determine zoning restrictions (e.g. SR1, GR2)</li>}
                      {source.category === 'cadastre' && <li>Verify exact property bounding coordinates</li>}
                      {source.category === 'cadastre' && <li>Link Allotment Areas to ERF Numbers</li>}
@@ -210,7 +210,7 @@ export const SourceDetailPage = () => {
                      <div className="w-1.5 h-1.5 rounded-full bg-state-warning" />
                      What it does NOT provide
                   </h3>
-                  <ul className="text-sm text-surface-200 space-y-3 list-disc list-inside leading-relaxed font-light">
+                  <ul className="text-sm text-fg-secondary space-y-3 list-disc list-inside leading-relaxed font-light">
                      <li>Currently ingests 0 live records.</li>
                      <li>We do not estimate boundaries that are missing here.</li>
                      <li>We do not clean dirty official title deeds dynamically.</li>

@@ -107,7 +107,7 @@ class SectionErrorBoundary extends React.Component<
     if (this.state.failed) {
       return (
         <div className="mx-auto max-w-3xl px-4 py-14 text-center sm:px-6">
-          <p className="text-sm leading-relaxed text-surface-300">
+          <p className="text-sm leading-relaxed text-fg-secondary">
             The {this.props.label.toLowerCase()} section could not be loaded. Everything else on this
             page still works —{" "}
             <a
@@ -271,7 +271,7 @@ export const LandingPage: React.FC = () => {
   }, []);
 
   return (
-    <div className="relative min-h-screen overflow-x-hidden bg-surface-950 text-white selection:bg-primary-500/30">
+    <div className="relative min-h-screen overflow-x-hidden bg-canvas text-white selection:bg-primary-500/30">
       {/* ── 1. Single Persistent Background WebGL Map Canvas ───────────────── */}
       {isReducedMotion || !webglAvailable ? (
         /* eslint-disable-next-line custom-rules/no-raw-fixed-overlay -- Full-bleed z-0 reduced-motion background canvas, not a modal overlay */
@@ -297,13 +297,13 @@ export const LandingPage: React.FC = () => {
         aria-hidden="true"
       >
         {/* Left edge fade for typography legibility */}
-        <div className="absolute inset-y-0 left-0 w-full bg-linear-to-r from-surface-950/95 via-surface-950/70 to-transparent sm:w-2/3 lg:w-1/2" />
+        <div className="absolute inset-y-0 left-0 w-full bg-linear-to-r from-canvas/95 via-canvas/70 to-transparent sm:w-2/3 lg:w-1/2" />
         {/* Bottom vignette */}
-        <div className="absolute inset-x-0 bottom-0 h-44 bg-linear-to-t from-surface-950/90 to-transparent" />
+        <div className="absolute inset-x-0 bottom-0 h-44 bg-linear-to-t from-canvas/90 to-transparent" />
         {/* Top vignette — starts below header + mobile nav via --hud-top-inset */}
         <div
           style={{ top: 'var(--hud-top-inset)' }}
-          className="absolute inset-x-0 h-28 bg-linear-to-b from-surface-950/70 to-transparent"
+          className="absolute inset-x-0 h-28 bg-linear-to-b from-canvas/70 to-transparent"
         />
       </div>
 
@@ -343,7 +343,7 @@ export const LandingPage: React.FC = () => {
         id="commercial-sections"
         tabIndex={-1}
         ref={unpinnedContainerRef}
-        className="relative z-10 border-t border-surface-50/10 bg-surface-950 focus:outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+        className="relative z-10 border-t border-border-default/10 bg-canvas focus:outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
       >
         <SectionBoundary label="App workstations and screens">
           <div className="px-4 sm:px-6 py-2">

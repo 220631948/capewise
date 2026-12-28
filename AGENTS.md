@@ -71,8 +71,8 @@ Compact contract for agents working on this repo. Precedence: user instruction >
 
 ### Design System & Token Contract
 
-- Single source `src/index.css`. Use `primary-*` (blue `#0e98d9`), `surface-50–900`, `state-*`, `focus-ring`.
-- Never raw hex, `indigo-*`, `white`/`black`/`slate-*`/`zinc-*` for surfaces/borders. `surface-950` only inside `.public-editorial` (LPD-005); never in authenticated app surfaces.
+- Single source `src/index.css`. Use semantic role tokens (`bg-canvas`, `bg-elevated`, `bg-muted`, `bg-inverse`, `bg-scrim`, `text-fg-primary/secondary/muted/on-scrim`, `border-border-default/subtle/control`), `primary-*` (blue `#0e98d9`), `state-*`, `focus-ring`.
+- Never raw hex, `indigo-*`, `white`/`black`/`slate-*`/`zinc-*` for surfaces/borders. Legacy `surface-*` utilities are retired outside `.public-editorial` (enforced by `npm run ui:tokens`).
 
 ### File Documentation Headers
 

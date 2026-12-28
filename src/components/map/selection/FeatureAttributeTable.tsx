@@ -263,7 +263,7 @@ export const FeatureAttributeTable: React.FC<FeatureAttributeTableProps> = ({
         <div className="ml-auto flex flex-wrap items-center gap-1.5">
           <label htmlFor="attribute-table-search" className="sr-only">Search features</label>
           <div className="relative">
-            <Search className="pointer-events-none absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-surface-400" />
+            <Search className="pointer-events-none absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-fg-secondary" />
             <input
               id="attribute-table-search"
               type="search"
@@ -277,7 +277,7 @@ export const FeatureAttributeTable: React.FC<FeatureAttributeTableProps> = ({
             type="button"
             onClick={refresh}
             aria-label="Reload features"
-            className="inline-flex min-h-[34px] min-w-[34px] items-center justify-center rounded-md text-surface-500 hover:bg-muted hover:text-fg-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+            className="inline-flex min-h-[34px] min-w-[34px] items-center justify-center rounded-md text-fg-secondary hover:bg-muted hover:text-fg-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
           >
             <RefreshCw className="h-4 w-4" />
           </button>
@@ -300,7 +300,7 @@ export const FeatureAttributeTable: React.FC<FeatureAttributeTableProps> = ({
             type="button"
             onClick={onClose}
             aria-label="Close attribute table"
-            className="inline-flex min-h-[34px] min-w-[34px] items-center justify-center rounded-md text-surface-500 hover:bg-muted hover:text-fg-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+            className="inline-flex min-h-[34px] min-w-[34px] items-center justify-center rounded-md text-fg-secondary hover:bg-muted hover:text-fg-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
           >
             <X className="h-4 w-4" />
           </button>
@@ -308,11 +308,11 @@ export const FeatureAttributeTable: React.FC<FeatureAttributeTableProps> = ({
       </header>
 
       {features === null ? (
-        <p className="p-4 text-xs text-surface-500">Loading features…</p>
+        <p className="p-4 text-xs text-fg-secondary">Loading features…</p>
       ) : features.length === 0 ? (
-        <p className="p-4 text-xs text-surface-500">No selectable vector features are loaded. Enable a vector layer.</p>
+        <p className="p-4 text-xs text-fg-secondary">No selectable vector features are loaded. Enable a vector layer.</p>
       ) : sorted.length === 0 ? (
-        <p className="p-4 text-xs text-surface-500">
+        <p className="p-4 text-xs text-fg-secondary">
           No features match the current search{isCitywide ? '' : ' and geographic scope'}.
         </p>
       ) : (

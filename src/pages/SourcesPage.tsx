@@ -63,14 +63,14 @@ const EmptyState = () => (
   <motion.div 
     initial={{ opacity: 0, y: 10 }}
     animate={{ opacity: 1, y: 0 }}
-    className="col-span-full py-16 flex flex-col items-center justify-center text-center bg-surface-900/40 border border-surface-800 rounded-2xl relative overflow-hidden backdrop-blur-md"
+    className="col-span-full py-16 flex flex-col items-center justify-center text-center bg-elevated/40 border border-border-default rounded-2xl relative overflow-hidden backdrop-blur-md"
   >
     <div className="absolute inset-0 bg-[url('data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI4IiBoZWlnaHQ9IjgiPgo8cmVjdCB3aWR0aD0iOCIgaGVpZ2h0PSI4IiBmaWxsPSIjZmZmIiBmaWxsLW9wYWNpdHk9IjAuMDMiLz4KPC9zdmc+')] opacity-20 pointer-events-none" />
-    <div className="w-16 h-16 bg-surface-800 rounded-full flex items-center justify-center border border-surface-800 mb-6 relative z-10">
-      <Server className="w-8 h-8 text-surface-500 opacity-50" />
+    <div className="w-16 h-16 bg-muted rounded-full flex items-center justify-center border border-border-default mb-6 relative z-10">
+      <Server className="w-8 h-8 text-fg-secondary opacity-50" />
     </div>
     <h3 className="text-xl font-semibold text-white mb-2 relative z-10 font-display">No spatial datasets found</h3>
-    <p className="text-surface-400 max-w-sm relative z-10 text-sm">We couldn't locate any sources matching your query. Try adjusting your search criteria or explore other categories.</p>
+    <p className="text-fg-secondary max-w-sm relative z-10 text-sm">We couldn't locate any sources matching your query. Try adjusting your search criteria or explore other categories.</p>
   </motion.div>
 );
 
@@ -122,7 +122,7 @@ export const SourcesPage = () => {
   const renderSkeletons = () => (
     <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
       {Array.from({ length: 3 }).map((_, i) => (
-        <div key={i} className="bg-surface-900 border border-surface-800 rounded-xl p-5 h-[220px] flex flex-col justify-between overflow-hidden relative">
+        <div key={i} className="bg-elevated border border-border-default rounded-xl p-5 h-[220px] flex flex-col justify-between overflow-hidden relative">
           <div>
             <div className="flex justify-between items-start mb-4">
                <SkeletonBlock width="60%" height="24px" rounded="sm" />
@@ -140,7 +140,7 @@ export const SourcesPage = () => {
   );
 
   return (
-    <div className="bg-surface-950 min-h-full pb-32 relative text-surface-100 selection:bg-state-error/30">
+    <div className="bg-canvas min-h-full pb-32 relative text-fg-primary selection:bg-state-error/30">
       {/* Viewport-anchored by design: WebGLBackground's root is `fixed inset-0 … z-[-1]`.
           Passing `absolute inset-0` here made tailwind-merge re-anchor this full-page decorative
           layer to the scrolling shell below, so it moved 0→142px once the header laid out and
@@ -148,7 +148,7 @@ export const SourcesPage = () => {
       <WebGLBackground className="pointer-events-none opacity-25 mix-blend-overlay" />
       
       {/* Premium Spatial Control Center Header */}
-      <div className="relative bg-surface-900/60 border-b border-surface-800/80 py-24 px-8 overflow-hidden backdrop-blur-xl">
+      <div className="relative bg-elevated/60 border-b border-border-default/80 py-24 px-8 overflow-hidden backdrop-blur-xl">
         {/* Subtle decorative grid/glow backdrops */}
         <div className="absolute inset-0 bg-[radial-gradient(circle_at_top_right,rgba(244,63,94,0.08),transparent_50%)] pointer-events-none" />
         <div className="absolute inset-0 bg-[url('https://www.transparenttextures.com/patterns/cubes.png')] opacity-[0.02] pointer-events-none mix-blend-overlay" />
@@ -170,7 +170,7 @@ export const SourcesPage = () => {
               Spatial Data Catalog
             </h1>
             
-            <p className="text-surface-300 max-w-3xl text-lg leading-relaxed font-light">
+            <p className="text-fg-secondary max-w-3xl text-lg leading-relaxed font-light">
               We operate on a model of absolute data transparency. Every parcel boundary, 
               zoning declaration, and spatial metadata point in the CapeWise workspace traces 
               directly back to a verifiable municipal or national geographic source.
@@ -179,7 +179,7 @@ export const SourcesPage = () => {
 
           <div className="relative max-w-xl pt-2">
             <label htmlFor="sources-search-input" className="sr-only">Search datasets, providers, or layer schemes</label>
-            <div className="absolute inset-y-0 left-4 flex items-center pointer-events-none text-surface-400">
+            <div className="absolute inset-y-0 left-4 flex items-center pointer-events-none text-fg-secondary">
               <Search className="h-5 w-5 mt-2" />
             </div>
             <input
@@ -190,7 +190,7 @@ export const SourcesPage = () => {
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Search datasets, providers, or layer schemes..."
               aria-label="Search datasets, providers, or layer schemes"
-              className="w-full pl-12 pr-4 py-4 bg-surface-950/80 border border-border-control rounded-xl text-white placeholder:text-fg-placeholder placeholder:opacity-100 focus:outline-none focus:border-state-error focus:ring-1 focus:ring-state-error transition-all shadow-[0_4px_30px_rgba(0,0,0,0.4)] font-medium text-sm hover:border-surface-700"
+              className="w-full pl-12 pr-4 py-4 bg-canvas/80 border border-border-control rounded-xl text-white placeholder:text-fg-placeholder placeholder:opacity-100 focus:outline-none focus:border-state-error focus:ring-1 focus:ring-state-error transition-all shadow-[0_4px_30px_rgba(0,0,0,0.4)] font-medium text-sm hover:border-border-control"
             />
           </div>
         </motion.div>
@@ -200,7 +200,7 @@ export const SourcesPage = () => {
       <div className="max-w-7xl mx-auto px-4 sm:px-8 py-16 space-y-20">
 
         {/* City of Cape Town & Western Cape Open Data Hub Spotlight */}
-        <section aria-labelledby="opendata-spotlight-title" className="bg-linear-to-r from-primary-950/60 via-surface-900/80 to-surface-900/60 border border-primary-500/30 p-6 sm:p-8 rounded-2xl backdrop-blur-xl relative overflow-hidden shadow-2xl flex flex-col md:flex-row items-start md:items-center justify-between gap-6">
+        <section aria-labelledby="opendata-spotlight-title" className="bg-linear-to-r from-primary-950/60 via-elevated/80 to-elevated/60 border border-primary-500/30 p-6 sm:p-8 rounded-2xl backdrop-blur-xl relative overflow-hidden shadow-2xl flex flex-col md:flex-row items-start md:items-center justify-between gap-6">
           <div className="space-y-2 max-w-2xl relative z-10">
             <div className="inline-flex items-center gap-2 px-2.5 py-1 rounded-md bg-primary-500/10 border border-primary-500/20 text-primary-400 text-xs font-mono font-bold">
               <Globe className="w-3.5 h-3.5" />
@@ -209,7 +209,7 @@ export const SourcesPage = () => {
             <h2 id="opendata-spotlight-title" className="text-xl sm:text-2xl font-bold text-white font-display">
               City of Cape Town & Western Cape Open Data Hub
             </h2>
-            <p className="text-sm text-surface-300 leading-relaxed font-light">
+            <p className="text-sm text-fg-secondary leading-relaxed font-light">
               Explore 16+ verified statutory datasets directly connected to official ArcGIS REST FeatureServers.
               Inspect cadastral parcels, DMS zoning, urban tree canopies, GV2022/GV2025 municipal valuations, and MyCiTi transit networks.
             </p>
@@ -226,7 +226,7 @@ export const SourcesPage = () => {
             <button
               type="button"
               onClick={() => navigate('/app/map')}
-              className="min-h-[44px] px-4 py-2.5 bg-surface-800 hover:bg-surface-700 text-surface-200 font-semibold text-sm rounded-xl flex items-center gap-2 transition-all cursor-pointer border border-surface-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+              className="min-h-[44px] px-4 py-2.5 bg-muted hover:bg-muted text-fg-secondary font-semibold text-sm rounded-xl flex items-center gap-2 transition-all cursor-pointer border border-border-default focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
             >
               <Layers className="w-4 h-4 text-state-success" />
               <span>View Map</span>
@@ -240,18 +240,18 @@ export const SourcesPage = () => {
             <ConnectionDashboard />
           </div>
           <div>
-            <div className="bg-surface-900/40 border border-surface-800/80 p-8 rounded-2xl backdrop-blur-md h-full flex flex-col justify-between space-y-6">
+            <div className="bg-elevated/40 border border-border-default/80 p-8 rounded-2xl backdrop-blur-md h-full flex flex-col justify-between space-y-6">
               <div className="space-y-4">
                 <h2 className="text-xs font-semibold text-state-error uppercase tracking-widest font-mono flex items-center gap-2">
                   <HelpCircle className="h-4.5 w-4.5 text-state-error shrink-0" />
                   Data Custody Policy
                 </h2>
-                <p className="text-sm text-surface-200 leading-relaxed font-light">
+                <p className="text-sm text-fg-secondary leading-relaxed font-light">
                   CapeWise maintains real-time sync with statutory City of Cape Town GIS nodes. System integration statuses are monitored hourly. 
                   Third-party layers require secure OAuth or active subscription claims.
                 </p>
               </div>
-              <div className="pt-4 border-t border-surface-800/80 flex items-center justify-between text-xs text-surface-300 font-mono">
+              <div className="pt-4 border-t border-border-default/80 flex items-center justify-between text-xs text-fg-secondary font-mono">
                 <span>Update Cadence</span>
                 <span className="text-state-success font-bold tracking-wider uppercase">Hourly Poll</span>
               </div>
@@ -261,19 +261,19 @@ export const SourcesPage = () => {
 
         <DataStatusBanner
           variant="info"
-          className="w-full border-l-4 border-l-primary-500 bg-surface-900/60 border-surface-800 text-surface-200"
+          className="w-full border-l-4 border-l-primary-500 bg-elevated/60 border-border-default text-fg-secondary"
           title="Catalog Service Availability"
           description="City of Cape Town Land Parcels and Zoning boundaries are fully active. Commercial, spatial-financial buffers, and internal property registry vectors are currently locked under sandbox tenancy rules. Verify live tokens using the catalog dashboard cards below."
         />
 
         {/* Section 1: Public Sources */}
         <section className="space-y-6">
-          <div className="border-b border-surface-800/80 pb-3 flex items-center justify-between">
+          <div className="border-b border-border-default/80 pb-3 flex items-center justify-between">
             <h2 className="text-xl font-semibold text-white flex items-center gap-2 font-sans">
               <ShieldCheck className="h-5 w-5 text-state-success" />
               Authoritative Public Registries
             </h2>
-            <span className="text-xs font-mono text-surface-200 font-semibold tracking-wider uppercase">
+            <span className="text-xs font-mono text-fg-secondary font-semibold tracking-wider uppercase">
               {publicAuthoritative.length} {publicAuthoritative.length === 1 ? "source" : "sources"}
             </span>
           </div>
@@ -299,7 +299,7 @@ export const SourcesPage = () => {
                         source={source}
                         detailTo={`/sources/${source.id}`}
                         isLive={false}
-                        className="h-full border-surface-800/80 bg-surface-900/40 hover:border-state-error/30 hover:bg-surface-900/60"
+                        className="h-full border-border-default/80 bg-elevated/40 hover:border-state-error/30 hover:bg-elevated/60"
                       />
                     </motion.div>
                   ))
@@ -313,12 +313,12 @@ export const SourcesPage = () => {
 
         {/* Section 2: Contextual Data */}
         <section className="space-y-6">
-          <div className="border-b border-surface-800/80 pb-3 flex items-center justify-between">
+          <div className="border-b border-border-default/80 pb-3 flex items-center justify-between">
             <h2 className="text-xl font-semibold text-white flex items-center gap-2 font-sans">
               <Database className="h-5 w-5 text-primary-400" />
               Open Contextual Datasets
             </h2>
-            <span className="text-xs font-mono text-surface-200 font-semibold tracking-wider uppercase">
+            <span className="text-xs font-mono text-fg-secondary font-semibold tracking-wider uppercase">
               {openContextual.length} {openContextual.length === 1 ? "source" : "sources"}
             </span>
           </div>
@@ -344,7 +344,7 @@ export const SourcesPage = () => {
                         source={source}
                         detailTo={`/sources/${source.id}`}
                         isLive={false}
-                        className="h-full border-surface-800/80 bg-surface-900/40 hover:border-state-error/30 hover:bg-surface-900/60"
+                        className="h-full border-border-default/80 bg-elevated/40 hover:border-state-error/30 hover:bg-elevated/60"
                       />
                     </motion.div>
                   ))
@@ -358,12 +358,12 @@ export const SourcesPage = () => {
 
         {/* Section 3: Imagery */}
         <section className="space-y-6">
-          <div className="border-b border-surface-800/80 pb-3 flex items-center justify-between">
+          <div className="border-b border-border-default/80 pb-3 flex items-center justify-between">
             <h2 className="text-xl font-semibold text-white flex items-center gap-2 font-sans">
               <Server className="h-5 w-5 text-state-warning" />
               Analytical Remote Sensing & Imagery
             </h2>
-            <span className="text-xs font-mono text-surface-200 font-semibold tracking-wider uppercase">
+            <span className="text-xs font-mono text-fg-secondary font-semibold tracking-wider uppercase">
               {analyticalImagery.length} {analyticalImagery.length === 1 ? "source" : "sources"}
             </span>
           </div>
@@ -389,7 +389,7 @@ export const SourcesPage = () => {
                         source={source}
                         detailTo={`/sources/${source.id}`}
                         isLive={false}
-                        className="h-full border-surface-800/80 bg-surface-900/40 hover:border-state-error/30 hover:bg-surface-900/60"
+                        className="h-full border-border-default/80 bg-elevated/40 hover:border-state-error/30 hover:bg-elevated/60"
                       />
                     </motion.div>
                   ))
@@ -403,12 +403,12 @@ export const SourcesPage = () => {
 
         {/* Section 4: Commercial Registry */}
         <section className="space-y-6">
-          <div className="border-b border-surface-800/80 pb-3 flex items-center justify-between">
-            <h2 className="text-xl font-semibold text-surface-200 flex items-center gap-2 font-sans">
-              <ShieldCheck className="h-5 w-5 text-surface-300" />
+          <div className="border-b border-border-default/80 pb-3 flex items-center justify-between">
+            <h2 className="text-xl font-semibold text-fg-secondary flex items-center gap-2 font-sans">
+              <ShieldCheck className="h-5 w-5 text-fg-secondary" />
               Enterprise Registries & Market Layers
             </h2>
-            <span className="text-xs font-mono text-surface-200 font-semibold tracking-wider uppercase">
+            <span className="text-xs font-mono text-fg-secondary font-semibold tracking-wider uppercase">
               {pendingCommercial.length} {pendingCommercial.length === 1 ? "source" : "sources"}
             </span>
           </div>
@@ -434,7 +434,7 @@ export const SourcesPage = () => {
                         source={source}
                         detailTo={`/sources/${source.id}`}
                         isLive={false}
-                        className="h-full opacity-80 hover:opacity-100 grayscale hover:grayscale-0 transition-all duration-300 border-surface-800/80 bg-surface-900/40 hover:border-state-error/30"
+                        className="h-full opacity-80 hover:opacity-100 grayscale hover:grayscale-0 transition-all duration-300 border-border-default/80 bg-elevated/40 hover:border-state-error/30"
                       />
                     </motion.div>
                   ))

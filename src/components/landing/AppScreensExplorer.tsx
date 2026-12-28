@@ -366,7 +366,7 @@ export const AppScreensExplorer: React.FC = () => {
     <section
       id="app-screens-explorer"
       aria-labelledby="app-screens-heading"
-      className="relative z-10 px-4 py-20 sm:px-6 lg:px-8 bg-surface-950 text-white"
+      className="relative z-10 px-4 py-20 sm:px-6 lg:px-8 bg-canvas text-white"
     >
       <div className="mx-auto max-w-7xl">
         {/* Section Header */}
@@ -381,7 +381,7 @@ export const AppScreensExplorer: React.FC = () => {
         <div
           role="tablist"
           aria-label="CapeWise Workstations"
-          className="mb-10 flex flex-wrap items-center justify-start gap-2.5 rounded-2xl border border-surface-50/15 bg-surface-900/80 p-2 backdrop-blur-md overflow-x-auto"
+          className="mb-10 flex flex-wrap items-center justify-start gap-2.5 rounded-2xl border border-border-default/15 bg-elevated/80 p-2 backdrop-blur-md overflow-x-auto"
         >
           {APP_WORKSTATIONS.map((workstation) => {
             const Icon = workstation.icon;
@@ -397,13 +397,13 @@ export const AppScreensExplorer: React.FC = () => {
                 className={`inline-flex min-h-[44px] items-center gap-2.5 rounded-xl px-4 py-2.5 text-xs font-semibold tracking-wide transition-all cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] ${
                   isActive
                     ? "bg-primary-600 text-white shadow-lg shadow-primary-600/30 font-bold"
-                    : "text-surface-200 hover:bg-surface-800/80 hover:text-white"
+                    : "text-fg-secondary hover:bg-muted/80 hover:text-white"
                 }`}
               >
-                <Icon className={`h-4 w-4 ${isActive ? "text-white" : "text-surface-300"}`} aria-hidden="true" />
+                <Icon className={`h-4 w-4 ${isActive ? "text-white" : "text-fg-secondary"}`} aria-hidden="true" />
                 <span>{workstation.name}</span>
                 {workstation.isAuthGated && (
-                  <span className="hidden sm:inline-block rounded-full bg-surface-800 px-1.5 py-0.5 text-caption font-medium text-surface-200 border border-surface-700/60">
+                  <span className="hidden sm:inline-block rounded-full bg-muted px-1.5 py-0.5 text-caption font-medium text-fg-secondary border border-border-default/60">
                     Pro
                   </span>
                 )}
@@ -438,8 +438,8 @@ export const AppScreensExplorer: React.FC = () => {
                       {selectedWorkstation.badgeLabel}
                     </span>
                     {selectedWorkstation.isAuthGated && (
-                      <span className="inline-flex items-center gap-1 text-[11px] font-medium text-surface-400">
-                        <Lock className="h-3 w-3 text-surface-400" aria-hidden="true" /> (sign-in required)
+                      <span className="inline-flex items-center gap-1 text-[11px] font-medium text-fg-secondary">
+                        <Lock className="h-3 w-3 text-fg-secondary" aria-hidden="true" /> (sign-in required)
                       </span>
                     )}
                   </div>
@@ -448,7 +448,7 @@ export const AppScreensExplorer: React.FC = () => {
                   <h3 className="mb-3 font-display text-2xl font-bold tracking-tight text-white sm:text-3xl">
                     {selectedWorkstation.headline}
                   </h3>
-                  <p className="mb-6 text-sm leading-relaxed text-surface-200 sm:text-base font-light">
+                  <p className="mb-6 text-sm leading-relaxed text-fg-secondary sm:text-base font-light">
                     {selectedWorkstation.description}
                   </p>
 
@@ -459,7 +459,7 @@ export const AppScreensExplorer: React.FC = () => {
                     </h4>
                     <ul className="space-y-2.5">
                       {selectedWorkstation.keyFeatures.map((feat, idx) => (
-                        <li key={idx} className="flex items-start gap-2.5 text-xs sm:text-sm text-surface-100">
+                        <li key={idx} className="flex items-start gap-2.5 text-xs sm:text-sm text-fg-primary">
                           <CheckCircle2
                             className="h-4 w-4 shrink-0 text-accent-emerald-400 mt-0.5"
                             aria-hidden="true"
@@ -472,17 +472,17 @@ export const AppScreensExplorer: React.FC = () => {
                 </div>
 
                 {/* Telemetry Grid */}
-                <div className="border-t border-surface-50/15 pt-6">
-                  <h4 className="mb-3 text-xs font-bold uppercase tracking-widest text-surface-400">
+                <div className="border-t border-border-default/15 pt-6">
+                  <h4 className="mb-3 text-xs font-bold uppercase tracking-widest text-fg-secondary">
                     Technical Specifications
                   </h4>
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                     {selectedWorkstation.telemetry.map((t, idx) => (
                       <div
                         key={idx}
-                        className="rounded-xl border border-surface-50/10 bg-surface-950/70 p-2.5 backdrop-blur-sm"
+                        className="rounded-xl border border-border-default/10 bg-canvas/70 p-2.5 backdrop-blur-sm"
                       >
-                        <div className="text-[10px] font-medium text-surface-400 uppercase tracking-wider truncate">
+                        <div className="text-[10px] font-medium text-fg-secondary uppercase tracking-wider truncate">
                           {t.label}
                         </div>
                         <div className="text-xs font-bold text-white truncate mt-0.5">
@@ -503,7 +503,7 @@ export const AppScreensExplorer: React.FC = () => {
                     </Link>
                     <Link
                       to="/sources"
-                      className="inline-flex min-h-[44px] items-center justify-center rounded-xl border border-surface-50/20 bg-surface-800/60 px-4 py-2.5 text-xs sm:text-sm font-semibold text-surface-200 transition-colors hover:border-surface-50/40 hover:bg-surface-800 hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                      className="inline-flex min-h-[44px] items-center justify-center rounded-xl border border-border-default/20 bg-muted/60 px-4 py-2.5 text-xs sm:text-sm font-semibold text-fg-secondary transition-colors hover:border-border-control/40 hover:bg-muted hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
                     >
                       <Globe className="mr-1.5 h-3.5 w-3.5 text-primary-400" aria-hidden="true" />
                       <span>Data Provenance</span>
@@ -518,14 +518,14 @@ export const AppScreensExplorer: React.FC = () => {
               <SpatialCard accent="cyan" className="p-6 flex-1 flex flex-col justify-between">
                 <div>
                   {/* Mockup Topbar */}
-                  <div className="mb-4 flex items-center justify-between border-b border-surface-50/15 pb-3">
+                  <div className="mb-4 flex items-center justify-between border-b border-border-default/15 pb-3">
                     <div className="flex items-center gap-2">
                       <div className="h-2.5 w-2.5 rounded-full bg-accent-emerald-400 animate-pulse" />
                       <span className="text-[11px] font-mono font-bold uppercase tracking-wider text-accent-emerald-300">
                         {selectedWorkstation.mockupData.status}
                       </span>
                     </div>
-                    <span className="text-[11px] font-mono text-surface-400">
+                    <span className="text-[11px] font-mono text-fg-secondary">
                       EPSG:4326 • Cape Town
                     </span>
                   </div>
@@ -541,8 +541,8 @@ export const AppScreensExplorer: React.FC = () => {
                   </div>
 
                   {/* Simulated Visual Screen Canvas */}
-                  <div className="mb-5 rounded-xl border border-surface-50/20 bg-surface-950/90 p-4 shadow-inner">
-                    <div className="mb-3 flex items-center justify-between text-[11px] font-medium text-surface-400">
+                  <div className="mb-5 rounded-xl border border-border-default/20 bg-canvas/90 p-4 shadow-inner">
+                    <div className="mb-3 flex items-center justify-between text-[11px] font-medium text-fg-secondary">
                       <span>Simulated Layer Switchboard</span>
                       <Layers className="h-3.5 w-3.5 text-primary-400" aria-hidden="true" />
                     </div>
@@ -557,10 +557,10 @@ export const AppScreensExplorer: React.FC = () => {
                       ))}
                     </div>
 
-                    <div className="space-y-2 border-t border-surface-50/10 pt-3">
+                    <div className="space-y-2 border-t border-border-default/10 pt-3">
                       {selectedWorkstation.mockupData.sampleStats.map((stat, idx) => (
                         <div key={idx} className="flex items-center justify-between text-xs">
-                          <span className="text-surface-400">{stat.label}</span>
+                          <span className="text-fg-secondary">{stat.label}</span>
                           <span className="font-mono font-semibold text-white">
                             {stat.val}
                           </span>
@@ -571,14 +571,14 @@ export const AppScreensExplorer: React.FC = () => {
 
                   {/* Source Chips */}
                   <div className="space-y-2">
-                    <div className="text-[10px] font-bold uppercase tracking-wider text-surface-400">
+                    <div className="text-[10px] font-bold uppercase tracking-wider text-fg-secondary">
                       Verified Data Ingestion Feeds
                     </div>
                     <div className="flex flex-wrap gap-1.5">
                       {selectedWorkstation.sources.map((srcId) => (
                         <div
                           key={srcId}
-                          className="inline-flex items-center gap-1.5 rounded-lg border border-surface-50/10 bg-surface-950/60 px-2.5 py-1 text-[11px] font-mono text-surface-300"
+                          className="inline-flex items-center gap-1.5 rounded-lg border border-border-default/10 bg-canvas/60 px-2.5 py-1 text-[11px] font-mono text-fg-secondary"
                         >
                           <span className="h-1.5 w-1.5 rounded-full bg-primary-400" />
                           <span>{srcId}</span>
@@ -589,7 +589,7 @@ export const AppScreensExplorer: React.FC = () => {
                 </div>
 
                 {/* Footer Attribution Note */}
-                <div className="mt-6 border-t border-surface-50/15 pt-3 text-[11px] text-surface-400 flex items-center justify-between">
+                <div className="mt-6 border-t border-border-default/15 pt-3 text-[11px] text-fg-secondary flex items-center justify-between">
                   <span>Advisory spatial intelligence · CoCT Connected</span>
                   <Link
                     to={selectedWorkstation.route}

@@ -352,8 +352,8 @@ export const ProfilePage = ({ layerPreferencesOverride }: ProfilePageProps = {})
   return (
     <div className="p-6 md:p-8 max-w-3xl mx-auto w-full space-y-8">
       <div className="mb-4">
-        <h1 className="text-2xl font-bold tracking-tight text-surface-900">Profile & Settings</h1>
-        <p className="text-surface-600">Manage your personal information and map workspace defaults.</p>
+        <h1 className="text-2xl font-bold tracking-tight text-fg-primary">Profile & Settings</h1>
+        <p className="text-fg-secondary">Manage your personal information and map workspace defaults.</p>
       </div>
 
       {error && <InlineAlert variant="error" className="text-sm rounded-md">{error}</InlineAlert>}
@@ -362,10 +362,10 @@ export const ProfilePage = ({ layerPreferencesOverride }: ProfilePageProps = {})
       <Card>
         <CardHeader>
           <CardTitle>Account Details</CardTitle>
-          <CardDescription className="text-surface-600">Manage your CapeWise account details and workspace membership.</CardDescription>
+          <CardDescription className="text-fg-secondary">Manage your CapeWise account details and workspace membership.</CardDescription>
         </CardHeader>
         <CardContent>
-          <div className="p-6 bg-surface-50 border border-surface-200 rounded-xl flex flex-col md:flex-row gap-6 items-start md:items-center">
+          <div className="p-6 bg-elevated border border-border-default rounded-xl flex flex-col md:flex-row gap-6 items-start md:items-center">
             <label
               htmlFor="profile-avatar-file-input"
               className="relative group cursor-pointer shrink-0 rounded-full focus-within:ring-2 focus-within:ring-focus-ring focus-within:ring-offset-2"
@@ -373,7 +373,7 @@ export const ProfilePage = ({ layerPreferencesOverride }: ProfilePageProps = {})
               {user?.photoURL ? (
                 <img src={user.photoURL} alt={user.displayName || 'Avatar'} className="h-20 w-20 rounded-full object-cover border-4 border-elevated shadow-sm transition-opacity group-hover:opacity-80" />
               ) : (
-                <div className="h-20 w-20 rounded-full bg-surface-700 text-white flex items-center justify-center text-2xl font-bold shadow-sm transition-opacity group-hover:opacity-80">
+                <div className="h-20 w-20 rounded-full bg-muted text-fg-primary flex items-center justify-center text-2xl font-bold shadow-sm transition-opacity group-hover:opacity-80">
                   {user?.displayName?.charAt(0) || user?.email?.charAt(0) || 'U'}
                 </div>
               )}
@@ -397,17 +397,17 @@ export const ProfilePage = ({ layerPreferencesOverride }: ProfilePageProps = {})
               {!isEditing ? (
                 <div>
                   <div className="flex items-center gap-2 mb-1">
-                     <h2 className="font-semibold text-xl text-surface-900">{user?.displayName || 'Unknown User'}</h2>
-                     <Button variant="ghost" size="icon" aria-label="Edit display name" className="h-6 w-6 rounded-full text-surface-400 hover:text-surface-900" onClick={() => setIsEditing(true)}>
+                     <h2 className="font-semibold text-xl text-fg-primary">{user?.displayName || 'Unknown User'}</h2>
+                     <Button variant="ghost" size="icon" aria-label="Edit display name" className="h-6 w-6 rounded-full text-fg-secondary hover:text-fg-primary" onClick={() => setIsEditing(true)}>
                         <Edit2 className="h-3 w-3" />
                      </Button>
                   </div>
-                  <p className="text-surface-600">{user?.email}</p>
+                  <p className="text-fg-secondary">{user?.email}</p>
                 </div>
               ) : (
                 <form onSubmit={handleSaveIdentity} className="space-y-3 w-full max-w-sm">
                   <div className="space-y-1">
-                    <label htmlFor="profile-display-name-input" className="text-xs font-medium text-surface-700">Display Name</label>
+                    <label htmlFor="profile-display-name-input" className="text-xs font-medium text-fg-primary">Display Name</label>
                     <Input 
                       id="profile-display-name-input"
                       name="profileDisplayName"
@@ -434,7 +434,7 @@ export const ProfilePage = ({ layerPreferencesOverride }: ProfilePageProps = {})
                 </form>
               )}
               
-              <div className="flex items-center gap-2 pt-2 border-t border-surface-200 flex-wrap">
+              <div className="flex items-center gap-2 pt-2 border-t border-border-default flex-wrap">
                 <Badge variant={user?.emailVerified ? 'success' : 'secondary'}>
                    {user?.emailVerified ? 'Email Verified' : 'Unverified'}
                 </Badge>
@@ -450,21 +450,21 @@ export const ProfilePage = ({ layerPreferencesOverride }: ProfilePageProps = {})
                 )}
               </div>
               {(profile?.tenantId || user?.uid) && (
-                <details className="mt-2 rounded-lg border border-surface-200 bg-surface-100/70 px-3 py-2 text-xs text-surface-600">
-                  <summary className="cursor-pointer font-medium text-surface-700 select-none">
+                <details className="mt-2 rounded-lg border border-border-default bg-muted/70 px-3 py-2 text-xs text-fg-secondary">
+                  <summary className="cursor-pointer font-medium text-fg-primary select-none">
                     Account &amp; support IDs
                   </summary>
                   <dl className="mt-2 grid grid-cols-1 sm:grid-cols-2 gap-2 font-mono text-[11px]">
                     {profile?.tenantId && (
                       <div>
-                        <dt className="text-surface-500">Workspace ID</dt>
-                        <dd className="text-surface-800 break-all">{profile.tenantId}</dd>
+                        <dt className="text-fg-secondary">Workspace ID</dt>
+                        <dd className="text-fg-primary break-all">{profile.tenantId}</dd>
                       </div>
                     )}
                     {user?.uid && (
                       <div>
-                        <dt className="text-surface-500">Account ID</dt>
-                        <dd className="text-surface-800 break-all">{user.uid}</dd>
+                        <dt className="text-fg-secondary">Account ID</dt>
+                        <dd className="text-fg-primary break-all">{user.uid}</dd>
                       </div>
                     )}
                   </dl>
@@ -476,7 +476,7 @@ export const ProfilePage = ({ layerPreferencesOverride }: ProfilePageProps = {})
       </Card>
 
       <Card>
-        <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-4 border-b border-surface-100">
+        <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-4 border-b border-border-default">
           <div>
             <CardTitle>Map Preferences</CardTitle>
             <CardDescription className="mt-1">Configure your default workspace initialization.</CardDescription>
@@ -492,25 +492,25 @@ export const ProfilePage = ({ layerPreferencesOverride }: ProfilePageProps = {})
              <div className="space-y-8">
                <div className="grid grid-cols-2 md:grid-cols-3 gap-6">
                   <div>
-                    <h3 className="text-xs font-bold uppercase tracking-wider text-surface-600 mb-1 flex items-center gap-2">
+                    <h3 className="text-xs font-bold uppercase tracking-wider text-fg-secondary mb-1 flex items-center gap-2">
                        <Map className="h-3.5 w-3.5" /> Default Focus
                     </h3>
-                    <p className="text-surface-900 font-medium">
+                    <p className="text-fg-primary font-medium">
                        {profile?.defaultMapCenter?.lat.toFixed(4) || '-33.9249'}, {profile?.defaultMapCenter?.lng.toFixed(4) || '18.4241'}
                     </p>
                   </div>
                   <div>
-                    <h3 className="text-xs font-bold uppercase tracking-wider text-surface-600 mb-1">Zoom Level</h3>
-                    <p className="text-surface-900 font-medium">{profile?.defaultZoom ?? 12}</p>
+                    <h3 className="text-xs font-bold uppercase tracking-wider text-fg-secondary mb-1">Zoom Level</h3>
+                    <p className="text-fg-primary font-medium">{profile?.defaultZoom ?? 12}</p>
                   </div>
                </div>
 
                <div className="space-y-3">
                  <div className="flex items-center justify-between gap-2">
-                   <h3 className="text-xs font-bold uppercase tracking-wider text-surface-600 flex items-center gap-2">
+                   <h3 className="text-xs font-bold uppercase tracking-wider text-fg-secondary flex items-center gap-2">
                       <Layers className="h-3.5 w-3.5" aria-hidden="true" /> Preferred Layers On Startup
                    </h3>
-                   <span className="text-xs font-medium text-surface-600">
+                   <span className="text-xs font-medium text-fg-secondary">
                      {effectivePreferredLayers.length} / {CRITICAL_LAYER_COUNT} selected
                    </span>
                  </div>
@@ -522,13 +522,13 @@ export const ProfilePage = ({ layerPreferencesOverride }: ProfilePageProps = {})
                  {effectivePreferredLayers.length > 0 ? (
                     <div className="flex flex-wrap gap-2">
                        {effectivePreferredLayers.map(layer => (
-                          <span key={layer} className="px-2.5 py-1 bg-surface-100 text-surface-700 text-xs rounded-md font-medium border border-surface-200">
+                          <span key={layer} className="px-2.5 py-1 bg-muted text-fg-primary text-xs rounded-md font-medium border border-border-default">
                              {formatLayerDisplayName(layer, VERIFIED_SOURCES)}
                           </span>
                        ))}
                     </div>
                  ) : (
-                    <p className="text-sm text-surface-600 italic">No preferred layers selected. Map will load with default base layers only.</p>
+                    <p className="text-sm text-fg-secondary italic">No preferred layers selected. Map will load with default base layers only.</p>
                  )}
                </div>
              </div>
@@ -537,7 +537,7 @@ export const ProfilePage = ({ layerPreferencesOverride }: ProfilePageProps = {})
                 <div className="space-y-3">
                   <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                      <div className="space-y-1.5">
-                        <label htmlFor="profile-map-lat" className="text-xs font-medium text-surface-700">Latitude</label>
+                        <label htmlFor="profile-map-lat" className="text-xs font-medium text-fg-primary">Latitude</label>
                         <Input 
                           id="profile-map-lat"
                           name="profileMapLat"
@@ -551,7 +551,7 @@ export const ProfilePage = ({ layerPreferencesOverride }: ProfilePageProps = {})
                         />
                      </div>
                      <div className="space-y-1.5">
-                        <label htmlFor="profile-map-lng" className="text-xs font-medium text-surface-700">Longitude</label>
+                        <label htmlFor="profile-map-lng" className="text-xs font-medium text-fg-primary">Longitude</label>
                         <Input 
                           id="profile-map-lng"
                           name="profileMapLng"
@@ -565,7 +565,7 @@ export const ProfilePage = ({ layerPreferencesOverride }: ProfilePageProps = {})
                         />
                      </div>
                      <div className="space-y-1.5">
-                        <label htmlFor="profile-map-zoom" className="text-xs font-medium text-surface-700">Zoom Level ({MIN_DEFAULT_ZOOM}-{MAX_DEFAULT_ZOOM})</label>
+                        <label htmlFor="profile-map-zoom" className="text-xs font-medium text-fg-primary">Zoom Level ({MIN_DEFAULT_ZOOM}-{MAX_DEFAULT_ZOOM})</label>
                         <Input 
                           id="profile-map-zoom"
                           name="profileMapZoom"
@@ -581,26 +581,26 @@ export const ProfilePage = ({ layerPreferencesOverride }: ProfilePageProps = {})
                         />
                      </div>
                   </div>
-                  <p className="text-xs text-surface-600">
+                  <p className="text-xs text-fg-secondary">
                     Saving defaults resets your remembered last map viewport so the map opens here next time. Panning or zooming the map saves your current view between sessions.
                   </p>
                 </div>
 
                 <div className="space-y-3">
                    <div className="flex items-center justify-between gap-2">
-                     <span className="text-xs font-medium text-surface-700">Preferred Layers On Startup</span>
+                     <span className="text-xs font-medium text-fg-primary">Preferred Layers On Startup</span>
                      <span
                        aria-live="polite"
                        className={`text-xs font-semibold ${
                          preferredLayers.length > CRITICAL_LAYER_COUNT
                            ? 'text-state-warning'
-                           : 'text-surface-600'
+                           : 'text-fg-secondary'
                        }`}
                      >
                        {preferredLayers.length} / {CRITICAL_LAYER_COUNT} selected
                      </span>
                    </div>
-                   <p className="text-xs text-surface-600">
+                   <p className="text-xs text-fg-secondary">
                      Choose up to {CRITICAL_LAYER_COUNT} layers to load when the map opens. Limiting startup layers keeps initial map loading fast.
                    </p>
                    {preferredLayers.length > CRITICAL_LAYER_COUNT && (
@@ -608,7 +608,7 @@ export const ProfilePage = ({ layerPreferencesOverride }: ProfilePageProps = {})
                        You have {preferredLayers.length} layers selected, which exceeds the {CRITICAL_LAYER_COUNT}-layer startup limit. Uncheck at least {preferredLayers.length - CRITICAL_LAYER_COUNT} {preferredLayers.length - CRITICAL_LAYER_COUNT === 1 ? 'layer' : 'layers'} before saving.
                      </InlineAlert>
                    )}
-                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-4 bg-surface-50 rounded-xl border border-surface-200">
+                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-4 bg-elevated rounded-xl border border-border-default">
                       {VERIFIED_SOURCES.map(source => {
                          const isSelected = preferredLayers.includes(source.sourceId);
                          const isDisabled = isSaving || (!isSelected && preferredLayers.length >= CRITICAL_LAYER_COUNT);
@@ -627,7 +627,7 @@ export const ProfilePage = ({ layerPreferencesOverride }: ProfilePageProps = {})
                               />
                               <label
                                 htmlFor={`layer-pref-${source.sourceId}`}
-                                className={`min-h-6 inline-flex items-center text-sm font-medium text-surface-900 ${isDisabled && !isSelected ? 'cursor-not-allowed' : 'cursor-pointer'}`}
+                                className={`min-h-6 inline-flex items-center text-sm font-medium text-fg-primary ${isDisabled && !isSelected ? 'cursor-not-allowed' : 'cursor-pointer'}`}
                               >
                                 {source.name}
                               </label>
@@ -646,7 +646,7 @@ export const ProfilePage = ({ layerPreferencesOverride }: ProfilePageProps = {})
                             />
                             <label
                               htmlFor={`layer-pref-${layerId}`}
-                              className="min-h-6 inline-flex items-center text-sm font-medium text-surface-900 cursor-pointer"
+                              className="min-h-6 inline-flex items-center text-sm font-medium text-fg-primary cursor-pointer"
                             >
                               {layerId}
                             </label>
@@ -655,7 +655,7 @@ export const ProfilePage = ({ layerPreferencesOverride }: ProfilePageProps = {})
                    </div>
                 </div>
 
-                <div className="flex gap-2 justify-end pt-4 border-t border-surface-100">
+                <div className="flex gap-2 justify-end pt-4 border-t border-border-default">
                    <Button
                      type="button"
                      variant="outline"
@@ -674,7 +674,7 @@ export const ProfilePage = ({ layerPreferencesOverride }: ProfilePageProps = {})
                    <Button
                      type="submit"
                      disabled={isSaving || preferredLayers.length > CRITICAL_LAYER_COUNT}
-                     className="bg-surface-900 text-white hover:bg-surface-800"
+                     className="bg-primary-fill text-fg-on-primary hover:bg-primary-fill-hover"
                    >
                       {isSaving ? 'Saving...' : 'Save Preferences'}
                    </Button>
@@ -685,28 +685,28 @@ export const ProfilePage = ({ layerPreferencesOverride }: ProfilePageProps = {})
       </Card>
 
       <Card>
-        <CardHeader className="pb-4 border-b border-surface-100">
+        <CardHeader className="pb-4 border-b border-border-default">
           <CardTitle>Notifications</CardTitle>
-          <CardDescription className="mt-1 text-surface-600">
+          <CardDescription className="mt-1 text-fg-secondary">
             Property and area alerts are managed per watchlist.
           </CardDescription>
         </CardHeader>
         <CardContent className="pt-6">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-4 rounded-xl bg-surface-50 border border-surface-200">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-4 rounded-xl bg-elevated border border-border-default">
             <div className="flex items-start gap-3">
               <div className="p-2 rounded-full bg-primary-50 text-primary-700 shrink-0">
                 <Bell className="h-4 w-4" aria-hidden="true" />
               </div>
               <div className="space-y-1">
-                <p className="text-sm font-medium text-surface-900">Watchlist Alerts</p>
-                <p className="text-xs text-surface-600 leading-relaxed">
+                <p className="text-sm font-medium text-fg-primary">Watchlist Alerts</p>
+                <p className="text-xs text-fg-secondary leading-relaxed">
                   Control which property and area alerts you receive directly on each watchlist.
                 </p>
               </div>
             </div>
             <Link
               to="/app/watchlists"
-              className="inline-flex min-h-[44px] shrink-0 items-center justify-center gap-2 rounded-lg border border-surface-300 bg-surface-100 px-4 py-2 text-sm font-medium text-surface-900 hover:bg-surface-200 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+              className="inline-flex min-h-[44px] shrink-0 items-center justify-center gap-2 rounded-lg border border-border-default bg-muted px-4 py-2 text-sm font-medium text-fg-primary hover:bg-muted transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
             >
               Manage Watchlists
               <ArrowRight className="h-4 w-4 text-primary-600 dark:text-primary-400" aria-hidden="true" />
@@ -718,7 +718,7 @@ export const ProfilePage = ({ layerPreferencesOverride }: ProfilePageProps = {})
       <Card>
         <CardHeader>
            <CardTitle>Appearance</CardTitle>
-           <CardDescription className="text-surface-600">Customize the interface theme.</CardDescription>
+           <CardDescription className="text-fg-secondary">Customize the interface theme.</CardDescription>
         </CardHeader>
         <CardContent>
            <div className="flex flex-col sm:flex-row gap-4" role="radiogroup" aria-label="Select appearance theme">
@@ -731,7 +731,7 @@ export const ProfilePage = ({ layerPreferencesOverride }: ProfilePageProps = {})
                 className={`flex-1 flex flex-col items-center justify-center p-6 border rounded-xl transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring ${
                   theme === 'light' 
                     ? 'border-primary-500 bg-primary-50/70 text-primary-900 ring-2 ring-primary-500/20 font-bold' 
-                    : 'border-surface-200 bg-surface-50 text-surface-600 hover:text-surface-900 hover:bg-surface-100'
+                    : 'border-border-default bg-canvas text-fg-secondary hover:text-fg-primary hover:bg-muted'
                 }`}
               >
                 <Sun className="h-6 w-6 mb-2 text-state-warning" />
@@ -746,7 +746,7 @@ export const ProfilePage = ({ layerPreferencesOverride }: ProfilePageProps = {})
                 className={`flex-1 flex flex-col items-center justify-center p-6 border rounded-xl transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring ${
                   theme === 'dark' 
                     ? 'border-primary-500 bg-primary-500/15 text-primary-400 ring-2 ring-primary-500/30 font-bold' 
-                    : 'border-surface-200 bg-surface-50 text-surface-600 hover:text-surface-900 hover:bg-surface-100'
+                    : 'border-border-default bg-canvas text-fg-secondary hover:text-fg-primary hover:bg-muted'
                 }`}
               >
                 <Moon className="h-6 w-6 mb-2 text-primary-400" />
@@ -761,7 +761,7 @@ export const ProfilePage = ({ layerPreferencesOverride }: ProfilePageProps = {})
                 className={`flex-1 flex flex-col items-center justify-center p-6 border rounded-xl transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring ${
                   theme === 'system' 
                     ? 'border-state-success bg-state-success/15 text-state-success ring-2 ring-state-success/20 font-bold' 
-                    : 'border-surface-200 bg-surface-50 text-surface-600 hover:text-surface-900 hover:bg-surface-100'
+                    : 'border-border-default bg-canvas text-fg-secondary hover:text-fg-primary hover:bg-muted'
                 }`}
               >
                 <Monitor className="h-6 w-6 mb-2 text-state-success" />
@@ -771,18 +771,18 @@ export const ProfilePage = ({ layerPreferencesOverride }: ProfilePageProps = {})
         </CardContent>
       </Card>
 
-      <Card className="border-surface-200 bg-surface-50 shadow-sm">
+      <Card className="border-border-default bg-elevated shadow-sm">
         <CardHeader>
-          <CardTitle className="flex items-center gap-2 text-surface-900">
+          <CardTitle className="flex items-center gap-2 text-fg-primary">
             <HelpCircle className="h-5 w-5 text-primary-600 dark:text-primary-400" aria-hidden="true" />
             Support &amp; Data Requests
           </CardTitle>
-          <CardDescription className="text-surface-600">
+          <CardDescription className="text-fg-secondary">
             Contact CapeWise support, report parcel data issues, or submit a POPIA, PAIA, or account deletion request.
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
-          <p className="text-sm text-surface-700 leading-relaxed">
+          <p className="text-sm text-fg-primary leading-relaxed">
             Account deletion removes your account profile, stored map preferences, saved projects, bookmarks, and uploaded datasets. See{' '}
             <Link
               to="/privacy"
@@ -796,12 +796,12 @@ export const ProfilePage = ({ layerPreferencesOverride }: ProfilePageProps = {})
           {deletionTicketId && (
             <div
               role="status"
-              className="flex items-start gap-2.5 rounded-lg border border-state-success/40 bg-surface-100 p-4 text-sm text-surface-900"
+              className="flex items-start gap-2.5 rounded-lg border border-state-success/40 bg-muted p-4 text-sm text-fg-primary"
             >
               <CheckCircle2 className="h-5 w-5 text-state-success shrink-0 mt-0.5" aria-hidden="true" />
               <div className="space-y-1">
                 <p className="font-semibold">Account deletion request recorded</p>
-                <p className="text-surface-700">
+                <p className="text-fg-primary">
                   Reference ID:{' '}
                   <span className="font-mono font-semibold text-primary-600 dark:text-primary-400">
                     {deletionTicketId}
@@ -814,7 +814,7 @@ export const ProfilePage = ({ layerPreferencesOverride }: ProfilePageProps = {})
           {deletionError && (
             <div
               role="alert"
-              className="flex items-start gap-2.5 rounded-lg border border-state-error/50 bg-surface-100 p-4 text-sm text-state-error"
+              className="flex items-start gap-2.5 rounded-lg border border-state-error/50 bg-muted p-4 text-sm text-state-error"
             >
               <AlertTriangle className="h-5 w-5 shrink-0 mt-0.5" aria-hidden="true" />
               <span>{deletionError}</span>
@@ -824,7 +824,7 @@ export const ProfilePage = ({ layerPreferencesOverride }: ProfilePageProps = {})
           <div className="flex flex-wrap items-center gap-3 pt-1">
             <Link
               to="/support"
-              className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-lg border border-surface-300 bg-surface-100 px-4 py-2 text-sm font-medium text-surface-900 hover:bg-surface-200 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+              className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-lg border border-border-default bg-muted px-4 py-2 text-sm font-medium text-fg-primary hover:bg-muted transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
             >
               <HelpCircle className="h-4 w-4 text-primary-600 dark:text-primary-400" aria-hidden="true" />
               Help &amp; Support

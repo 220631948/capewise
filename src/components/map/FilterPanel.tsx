@@ -367,7 +367,7 @@ export const FilterPanel: React.FC<FilterPanelProps> = ({
               type="button"
               onClick={onClose}
               aria-label="Close filters"
-              className="min-h-[44px] min-w-[44px] flex items-center justify-center text-surface-400 hover:text-fg-secondary hover:bg-muted rounded-lg cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+              className="min-h-[44px] min-w-[44px] flex items-center justify-center text-fg-secondary hover:text-fg-secondary hover:bg-muted rounded-lg cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
             >
               <X className="w-4 h-4" aria-hidden="true" />
             </button>
@@ -394,7 +394,7 @@ export const FilterPanel: React.FC<FilterPanelProps> = ({
             />
             <Button
               size="sm"
-              className="shrink-0 bg-primary-600 hover:bg-primary-700 text-surface-50 min-h-[44px] px-3 rounded-xl cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+              className="shrink-0 bg-primary-600 hover:bg-primary-700 text-white min-h-[44px] px-3 rounded-xl cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
               onClick={handleAiQuery}
               disabled={aiLoading || !aiQuery.trim()}
             >
@@ -409,7 +409,7 @@ export const FilterPanel: React.FC<FilterPanelProps> = ({
           <div className="space-y-3">
             {filters.allotmentAreas.length > 0 && (
               <div className="space-y-1.5">
-                <h3 className="text-[10px] font-bold uppercase tracking-wider text-surface-500 font-mono">
+                <h3 className="text-[10px] font-bold uppercase tracking-wider text-fg-secondary font-mono">
                   Allotment Area
                 </h3>
                 <div className="flex flex-wrap gap-2">
@@ -430,7 +430,7 @@ export const FilterPanel: React.FC<FilterPanelProps> = ({
             )}
             {filters.zonings.length > 0 && (
               <div className="space-y-1.5">
-                <h3 className="text-[10px] font-bold uppercase tracking-wider text-surface-500 font-mono">
+                <h3 className="text-[10px] font-bold uppercase tracking-wider text-fg-secondary font-mono">
                   Zoning
                 </h3>
                 <div className="flex flex-wrap gap-2">
@@ -454,10 +454,10 @@ export const FilterPanel: React.FC<FilterPanelProps> = ({
 
         {/* Location (Municipalities) */}
         <div className="space-y-3">
-          <h3 className="text-[10px] font-bold uppercase tracking-wider text-surface-500 flex justify-between items-center font-mono">
+          <h3 className="text-[10px] font-bold uppercase tracking-wider text-fg-secondary flex justify-between items-center font-mono">
             <span>Municipality</span>
             {loadingMunicipalities && (
-              <Loader2 className="w-3 h-3 animate-spin text-surface-400" />
+              <Loader2 className="w-3 h-3 animate-spin text-fg-secondary" />
             )}
           </h3>
           <div className="flex flex-wrap gap-2 max-h-48 overflow-y-auto pr-1">
@@ -473,7 +473,7 @@ export const FilterPanel: React.FC<FilterPanelProps> = ({
                     'px-3 py-2 min-h-[44px] rounded-xl text-xs font-semibold transition-[color,background-color,border-color,opacity,transform] border cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
                     selected
                       ? 'bg-primary-500/10 text-primary-600 dark:text-primary-400 border-primary-500/40 ring-1 ring-primary-500/30'
-                      : 'bg-elevated/60 text-fg-secondary border-border-default/70 hover:border-surface-300 hover:bg-muted hover:text-fg-primary',
+                      : 'bg-elevated/60 text-fg-secondary border-border-default/70 hover:border-border-control hover:bg-muted hover:text-fg-primary',
                   )}
                 >
                   {c}
@@ -481,7 +481,7 @@ export const FilterPanel: React.FC<FilterPanelProps> = ({
               );
             })}
             {!loadingMunicipalities && availableMunicipalities.length === 0 && (
-              <span className="text-xs text-surface-400 italic">
+              <span className="text-xs text-fg-secondary italic">
                 No municipalities available.
               </span>
             )}
@@ -490,7 +490,7 @@ export const FilterPanel: React.FC<FilterPanelProps> = ({
 
         {/* Zoning Categories */}
         <div className="space-y-3">
-          <h3 className="text-[10px] font-bold uppercase tracking-wider text-surface-500 flex items-center gap-1.5 font-mono">
+          <h3 className="text-[10px] font-bold uppercase tracking-wider text-fg-secondary flex items-center gap-1.5 font-mono">
             <Building2 className="w-3.5 h-3.5" aria-hidden="true" />
             <span>Zoning Categories</span>
           </h3>
@@ -507,7 +507,7 @@ export const FilterPanel: React.FC<FilterPanelProps> = ({
                     'px-3 py-2 min-h-[44px] rounded-xl text-xs font-semibold transition-[color,background-color,border-color,opacity,transform] border cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
                     selected
                       ? 'bg-primary-500/10 text-primary-600 dark:text-primary-400 border-primary-500/40 ring-1 ring-primary-500/30'
-                      : 'bg-elevated/60 text-fg-secondary border-border-default/70 hover:border-surface-300 hover:bg-muted hover:text-fg-primary',
+                      : 'bg-elevated/60 text-fg-secondary border-border-default/70 hover:border-border-control hover:bg-muted hover:text-fg-primary',
                   )}
                 >
                   {zone}
@@ -519,7 +519,7 @@ export const FilterPanel: React.FC<FilterPanelProps> = ({
 
         {/* Parcel Type */}
         <div className="space-y-3">
-          <h3 className="text-[10px] font-bold uppercase tracking-wider text-surface-500 flex justify-between items-center font-mono">
+          <h3 className="text-[10px] font-bold uppercase tracking-wider text-fg-secondary flex justify-between items-center font-mono">
             <span>Parcel Type</span>
           </h3>
           <div className="space-y-2">
@@ -547,7 +547,7 @@ export const FilterPanel: React.FC<FilterPanelProps> = ({
         {/* Site Area (m²) */}
         <div className="space-y-3">
           <div className="flex items-center justify-between">
-            <h3 className="text-[10px] font-bold uppercase tracking-wider text-surface-500 flex items-center gap-1.5 font-mono">
+            <h3 className="text-[10px] font-bold uppercase tracking-wider text-fg-secondary flex items-center gap-1.5 font-mono">
               <Ruler className="w-3.5 h-3.5" aria-hidden="true" />
               <span>Site Area (m²)</span>
             </h3>
@@ -561,7 +561,7 @@ export const FilterPanel: React.FC<FilterPanelProps> = ({
             <div className="space-y-1">
               <label
                 htmlFor="filter-area-min"
-                className="text-[10px] font-mono uppercase tracking-wider text-surface-500 block"
+                className="text-[10px] font-mono uppercase tracking-wider text-fg-secondary block"
               >
                 Min m²
               </label>
@@ -581,7 +581,7 @@ export const FilterPanel: React.FC<FilterPanelProps> = ({
             <div className="space-y-1">
               <label
                 htmlFor="filter-area-max"
-                className="text-[10px] font-mono uppercase tracking-wider text-surface-500 block"
+                className="text-[10px] font-mono uppercase tracking-wider text-fg-secondary block"
               >
                 Max m²
               </label>
@@ -621,7 +621,7 @@ export const FilterPanel: React.FC<FilterPanelProps> = ({
         {/* Optional Valuation Bounds (ZAR) */}
         <div className="space-y-3">
           <div className="flex items-center justify-between">
-            <h3 className="text-[10px] font-bold uppercase tracking-wider text-surface-500 flex items-center gap-1.5 font-mono">
+            <h3 className="text-[10px] font-bold uppercase tracking-wider text-fg-secondary flex items-center gap-1.5 font-mono">
               <CircleDollarSign className="w-3.5 h-3.5" aria-hidden="true" />
               <span>Valuation (ZAR, Optional)</span>
             </h3>
@@ -635,7 +635,7 @@ export const FilterPanel: React.FC<FilterPanelProps> = ({
             <div className="space-y-1">
               <label
                 htmlFor="filter-valuation-min"
-                className="text-[10px] font-mono uppercase tracking-wider text-surface-500 block"
+                className="text-[10px] font-mono uppercase tracking-wider text-fg-secondary block"
               >
                 Min ZAR
               </label>
@@ -655,7 +655,7 @@ export const FilterPanel: React.FC<FilterPanelProps> = ({
             <div className="space-y-1">
               <label
                 htmlFor="filter-valuation-max"
-                className="text-[10px] font-mono uppercase tracking-wider text-surface-500 block"
+                className="text-[10px] font-mono uppercase tracking-wider text-fg-secondary block"
               >
                 Max ZAR
               </label>
@@ -697,7 +697,7 @@ export const FilterPanel: React.FC<FilterPanelProps> = ({
         <div className="p-4 border-t border-border-default/70 bg-elevated/90 backdrop-blur-md shrink-0 space-y-2">
           {onZoomToFit && (
             <Button
-              className="w-full min-h-[44px] flex items-center justify-center gap-2 bg-primary-600 hover:bg-primary-700 text-surface-50 shadow-sm rounded-xl text-xs font-semibold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+              className="w-full min-h-[44px] flex items-center justify-center gap-2 bg-primary-600 hover:bg-primary-700 text-white shadow-sm rounded-xl text-xs font-semibold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
               onClick={onZoomToFit}
             >
               <Maximize2 className="w-4 h-4" aria-hidden="true" />
@@ -721,7 +721,7 @@ export const FilterPanel: React.FC<FilterPanelProps> = ({
           </DialogHeader>
           <form onSubmit={handleSaveWatchlistConfirm} className="space-y-4 text-xs">
             <div className="space-y-1">
-              <label className="text-surface-500 uppercase tracking-widest text-caption font-mono font-bold block">
+              <label className="text-fg-secondary uppercase tracking-widest text-caption font-mono font-bold block">
                 Watchlist Name
               </label>
               <Input
@@ -747,7 +747,7 @@ export const FilterPanel: React.FC<FilterPanelProps> = ({
               <Button
                 type="submit"
                 size="sm"
-                className="bg-primary-600 hover:bg-primary-700 text-surface-50 min-h-[44px] px-3.5 rounded-xl cursor-pointer"
+                className="bg-primary-600 hover:bg-primary-700 text-white min-h-[44px] px-3.5 rounded-xl cursor-pointer"
                 disabled={savingWatchlist || !watchlistName.trim()}
               >
                 {savingWatchlist ? 'Saving...' : 'Save Watchlist'}
