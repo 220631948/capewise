@@ -477,7 +477,10 @@ import { PlanningAgentRuntime } from './src/services/planning/PlanningAgentRunti
 import { HousingSuitabilityService, DEFAULT_HOUSING_WEIGHTS } from './src/services/planning/HousingSuitabilityService.ts';
 import { CADASTRE_PARCELS_STORE, CADASTRE_PARCELS_STORE_PROVENANCE, type CadastreParcelRecord, getLiveErfRecordById } from './src/source_connectors/cctOpenDataClient.ts';
 import { createEngine } from './src/agent-core/index.ts';
-import { createAgentStreamHandlers } from './src/server/routes/agentStreamRoutes.ts';
+import {
+  createAgentRunHandler,
+  createAgentStreamHandlers,
+} from './src/server/routes/agentStreamRoutes.ts';
 import { ReportSealStore } from "./src/services/reports/ReportSealStore.ts";
 import type { ReportSealRecord } from './src/services/reports/types.ts';
 import { deriveShortCode, createReportSealRecord } from "./src/services/reports/ReportSealEngine.ts";
@@ -4915,64 +4918,11 @@ async function startServer() {
     })();
   });
 
-  app.post('/api/agent/run', geminiLimiter, requireAuth(), async (req, res) => {
-    const { decodedToken, identity } = (req as AuthedRequest).auth;
-
-    try {
-      const body = req.body ?? {};
-      const query = body.query;
-      if (!query || typeof query !== 'string' || query.trim().length === 0) {
-        return res.status(400).json({ error: 'Query is required as a non-empty string', code: 'INVALID_QUERY' });
-      }
-      if (query.length > 2000) {
-        return res.status(413).json({ error: 'Query too long (max 2000 chars)', code: 'PAYLOAD_TOO_LARGE' });
-      }
-      const safeQuery = String(query).replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, '').slice(0, 2000);
-
-      let safeCenter: [number, number] | undefined;
-      if (body.center && typeof body.center === 'object') {
-        const lng = Number(body.center.lng ?? body.center.longitude);
-        const lat = Number(body.center.lat ?? body.center.latitude);
-        if (Number.isFinite(lng) && Number.isFinite(lat)) {
-          safeCenter = [lng, lat];
-        }
-      }
-
-      const verifiedUserId = decodedToken.uid;
-      const verifiedTenantId = decodedToken.tenantId || decodedToken.uid;
-
-      const engine = createEngine({
-        fetch: globalThis.fetch.bind(globalThis),
-        now: () => new Date(),
-        newId: () => crypto.randomUUID(),
-      });
-
-      const run = await engine.run(
-        {
-          query: safeQuery,
-          center: safeCenter,
-          radiusMeters:
-            typeof body.radiusMeters === 'number' && body.radiusMeters > 0
-              ? body.radiusMeters
-              : undefined,
-            erfNo: typeof body.erfNo === 'string' ? body.erfNo.slice(0, 64) : undefined,
-            suburb: typeof body.suburb === 'string' ? body.suburb.slice(0, 64) : undefined,
-        },
-        {
-          userId: verifiedUserId,
-          tenantId: verifiedTenantId,
-          sessionId: String(typeof body.sessionId === 'string' ? body.sessionId : 'cli').slice(0, 64),
-          traceId: crypto.randomUUID(),
-          budgetRemainingCent: 200,
-        }
-      );
-
-      res.json({ run });
-    } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
-      res.status(500).json({ error: 'Agent run failed', code: 'AGENT_RUN_ERROR', message });
-    }
+  const agentRunHandler = createAgentRunHandler({
+    createEngine,
   });
+
+  app.post('/api/agent/run', geminiLimiter, requireAuth(), agentRunHandler);
 
   // --- AGENT STREAMING, FINGERPRINTED REPLAY & CANCELLATION (ADR-0016 / D16) ---
   const agentStreamHandlers = createAgentStreamHandlers({

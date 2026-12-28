@@ -71,7 +71,7 @@ export function createParcelLookupTool(
       },
     },
     tier: 'spatial',
-    costEstimateCent: 0,
+    costEstimateCent: 10,
     requiresAuth: true,
     egress: ['services6.arcgis.com', 'esapqa.capetown.gov.za'],
     handler: async (

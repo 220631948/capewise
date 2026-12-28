@@ -62,7 +62,7 @@ export const envSolarTool: CapeWiseTool<EnvSolarInput> = {
     required: ['center'],
   },
   tier: 'spatial',
-  costEstimateCent: 0,
+  costEstimateCent: 30,
   requiresAuth: false,
   egress: ['solar.googleapis.com'],
   handler: async (input, _ctx: AgentToolContext): Promise<ToolResult> => {

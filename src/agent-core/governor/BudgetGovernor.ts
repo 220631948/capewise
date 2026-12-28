@@ -19,15 +19,32 @@
  *
  * KEY ELEMENTS:
  *   - MAX_STEPS: Constant 8
- *   - BudgetGovernor: Class managing stateful run budget and step counter
+ *   - BudgetGovernor: Class managing stateful run budget, token usage, and step counter
  *   - sanitizeCent: Pure integer cent sanitizer
+ *   - estimateTokenCostCent: Integer ZAR cent estimator from Gemini usageMetadata
  *   - formatZarCents: Formatter utility ("R 12.50")
+ *
+ * CHANGE NOTES:
+ *   - 2026-12-28: Added token usage metering (estimateTokenCostCent, recordTokens,
+ *     getTokenUsage) and settle() for variable-cost reservations such as LLM planning.
  * ============================================================
  */
 
 export const MAX_STEPS = 8;
 export const DEFAULT_STEP_COST_CENTS = 50; // R0.50 default per tool invocation
 export const DEFAULT_BUDGET_CENTS = 5000; // R50.00 default run budget
+
+export interface TokenUsageMetadata {
+  promptTokenCount?: number;
+  candidatesTokenCount?: number;
+  totalTokenCount?: number;
+}
+
+export interface TokenUsageTotals {
+  promptTokens: number;
+  outputTokens: number;
+  totalTokens: number;
+}
 
 export interface ReservationResult {
   allowed: boolean;
@@ -57,6 +74,27 @@ export function sanitizeCent(raw: unknown): number {
 }
 
 /**
+ * Converts LLM token usage metadata into an integer ZAR cent cost.
+ * Weights output tokens 4x input tokens and guarantees at least 1 cent
+ * whenever any tokens were consumed, avoiding float drift via sanitizeCent.
+ */
+export function estimateTokenCostCent(usage?: TokenUsageMetadata | null): number {
+  if (!usage) return 0;
+  const promptTokens = sanitizeCent(usage.promptTokenCount);
+  const outputTokens = sanitizeCent(usage.candidatesTokenCount);
+  const reportedTotal = sanitizeCent(usage.totalTokenCount);
+  const totalTokens = Math.max(promptTokens + outputTokens, reportedTotal);
+  if (totalTokens === 0) return 0;
+
+  const weightedUnits =
+    promptTokens > 0 || outputTokens > 0
+      ? promptTokens + outputTokens * 4
+      : totalTokens;
+
+  return Math.max(1, sanitizeCent(Math.ceil(weightedUnits / 250)));
+}
+
+/**
  * Formats integer ZAR cents to statutory Rand representation.
  * e.g. 150 -> "R 1.50", 5000 -> "R 50.00"
  */
@@ -72,6 +110,9 @@ export class BudgetGovernor {
   private spentCents: number = 0;
   private pendingReservationCents: number = 0;
   private stepCount: number = 0;
+  private promptTokens: number = 0;
+  private outputTokens: number = 0;
+  private totalTokens: number = 0;
   private readonly maxSteps: number;
 
   constructor(
@@ -174,6 +215,56 @@ export class BudgetGovernor {
   }
 
   /**
+   * Settle a prior reservation against an actual metered cost (in integer ZAR cents).
+   * Releases the reservation back to the pool and debits the actual cost, optionally
+   * without consuming an execution step (e.g. for LLM planning).
+   */
+  public settle(
+    reservedCent: number,
+    actualCostCent: number,
+    options?: { countStep?: boolean }
+  ): number {
+    const reserved = sanitizeCent(reservedCent);
+    const actual = sanitizeCent(actualCostCent);
+    const released = Math.min(reserved, this.pendingReservationCents);
+    this.pendingReservationCents -= released;
+    this.remainingBudgetCents += released;
+
+    this.remainingBudgetCents = Math.max(0, this.remainingBudgetCents - actual);
+    this.spentCents += actual;
+    if (options?.countStep) {
+      this.stepCount += 1;
+    }
+    return actual;
+  }
+
+  /**
+   * Record token usage metadata from an LLM call.
+   */
+  public recordTokens(usage?: TokenUsageMetadata | null): void {
+    if (!usage) return;
+    const prompt = sanitizeCent(usage.promptTokenCount);
+    const output = sanitizeCent(usage.candidatesTokenCount);
+    const reportedTotal = sanitizeCent(usage.totalTokenCount);
+    const total = Math.max(prompt + output, reportedTotal);
+    this.promptTokens += prompt;
+    this.outputTokens += output;
+    this.totalTokens += total;
+  }
+
+  public getTokenUsage(): TokenUsageTotals {
+    return {
+      promptTokens: this.promptTokens,
+      outputTokens: this.outputTokens,
+      totalTokens: this.totalTokens,
+    };
+  }
+
+  public getPendingReservationCents(): number {
+    return this.pendingReservationCents;
+  }
+
+  /**
    * Directly record spent cost and increment step count.
    */
   public recordExecution(costCent: number): boolean {
@@ -215,5 +306,8 @@ export class BudgetGovernor {
     this.spentCents = 0;
     this.pendingReservationCents = 0;
     this.stepCount = 0;
+    this.promptTokens = 0;
+    this.outputTokens = 0;
+    this.totalTokens = 0;
   }
 }

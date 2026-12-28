@@ -153,7 +153,7 @@ export function createNeighborhoodProfileTool(
       required: ['center'],
     },
     tier: 'spatial',
-    costEstimateCent: 0,
+    costEstimateCent: 30,
     requiresAuth: true,
     egress: ['places.googleapis.com'],
     handler: async (

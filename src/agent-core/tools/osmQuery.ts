@@ -224,7 +224,7 @@ export function createOsmQueryTool(deps: AgentEngineDeps): CapeWiseTool<OsmQuery
       required: ['query'],
     },
     tier: 'spatial',
-    costEstimateCent: 0,
+    costEstimateCent: 15,
     requiresAuth: true,
     egress: ['overpass-api.de', 'overpass.kumi.systems'],
     handler,

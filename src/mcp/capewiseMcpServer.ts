@@ -50,6 +50,8 @@
  * CHANGE NOTES:
  *   - 2026-09-10: Initial implementation fulfilling outbound MCP server requirements (Decision D19)
  *   - 2026-12-24: Migrated all 6 spatial tools from deprecated tool() API to server.registerTool()
+ *   - 2026-12-28: Added per-session BudgetGovernor, per-call timeout, and concurrent fan-out cap
+ *     covering get_property_dossier, query_overpass_transit, and get_satellite_ndvi.
  *
  * AI AGENT NOTES:
  *   - Coordinates must strictly adhere to WGS84 EPSG:4326 [longitude, latitude]
@@ -66,7 +68,7 @@ import {
   CADASTRE_PARCELS_STORE,
   searchCCTParcels,
 } from '../source_connectors/cctOpenDataClient.ts';
-import { PropertySpatialContextService } from '../services/PropertySpatialContextService.ts';
+import { PropertySpatialContextService, type AssembleDossierParams, type PropertySpatialDossier } from '../services/PropertySpatialContextService.ts';
 import {
   calculateStatutoryBulk,
   DMS_STATUTORY_DISCLAIMER,
@@ -74,6 +76,41 @@ import {
 import { SpatialComputationService } from '../services/SpatialComputationService.ts';
 import { OsmTransportProvider } from '../services/geospatialProviders/OsmTransportProvider.ts';
 import { stacSentinelProvider } from '../services/geospatialProviders/StacSentinelProvider.ts';
+import { BudgetGovernor } from '../agent-core/governor/BudgetGovernor.ts';
+
+export const MCP_SESSION_BUDGET_CENTS = 200;
+export const MCP_SESSION_MAX_STEPS = 20;
+export const MCP_DEFAULT_CALL_TIMEOUT_MS = 15_000;
+export const MCP_MAX_CONCURRENT_FANOUT = 2;
+
+export const MCP_TOOL_COSTS_CENT = {
+  get_property_dossier: 50,
+  query_overpass_transit: 15,
+  get_satellite_ndvi: 25,
+} as const;
+
+export interface CapewiseMcpServerOptions {
+  sessionBudgetCents?: number;
+  maxSteps?: number;
+  callTimeoutMs?: number;
+  maxConcurrentFanout?: number;
+  assembleDossier?: (
+    params: AssembleDossierParams,
+    signal?: AbortSignal
+  ) => Promise<PropertySpatialDossier>;
+  queryTransit?: (
+    longitude: number,
+    latitude: number,
+    radiusMeters: number,
+    signal?: AbortSignal
+  ) => Promise<Awaited<ReturnType<OsmTransportProvider['getPropertyTransitSummary']>>>;
+  getSatelliteNdvi?: (
+    longitude: number,
+    latitude: number,
+    options: { maxCloudCoverPercent: number; maxLookbackDays: number },
+    signal?: AbortSignal
+  ) => Promise<Awaited<ReturnType<typeof stacSentinelProvider.getParcelObservation>>>;
+}
 
 /**
  * Principal/tenant/session context bound to an MCP transport session.
@@ -127,10 +164,128 @@ export function assertValidCoordinates(lon: unknown, lat: unknown): [number, num
  *   reference data only.
  */
 export function createCapewiseMcpServer(actorContext?: McpActorContext | null): McpServer {
+  return createCapewiseMcpServerWithOptions(actorContext);
+}
+
+export function createCapewiseMcpServerWithOptions(
+  actorContext?: McpActorContext | null,
+  options: CapewiseMcpServerOptions = {}
+): McpServer {
   const server = new McpServer({
     name: 'capewise-mcp',
     version: '1.0.0',
   });
+
+  const sessionBudgetCents =
+    typeof options.sessionBudgetCents === 'number' && Number.isFinite(options.sessionBudgetCents)
+      ? options.sessionBudgetCents
+      : MCP_SESSION_BUDGET_CENTS;
+  const maxSteps =
+    typeof options.maxSteps === 'number' && Number.isFinite(options.maxSteps) && options.maxSteps > 0
+      ? Math.floor(options.maxSteps)
+      : MCP_SESSION_MAX_STEPS;
+  const callTimeoutMs =
+    typeof options.callTimeoutMs === 'number' &&
+    Number.isFinite(options.callTimeoutMs) &&
+    options.callTimeoutMs > 0
+      ? Math.floor(options.callTimeoutMs)
+      : MCP_DEFAULT_CALL_TIMEOUT_MS;
+  const maxConcurrentFanout =
+    typeof options.maxConcurrentFanout === 'number' &&
+    Number.isFinite(options.maxConcurrentFanout) &&
+    options.maxConcurrentFanout > 0
+      ? Math.floor(options.maxConcurrentFanout)
+      : MCP_MAX_CONCURRENT_FANOUT;
+
+  const sessionGovernor = new BudgetGovernor(sessionBudgetCents, maxSteps);
+  let activeFanout = 0;
+
+  const assembleDossierImpl =
+    options.assembleDossier ??
+    ((params: AssembleDossierParams) =>
+      PropertySpatialContextService.getInstance().assemblePropertyDossier(params));
+  const queryTransitImpl =
+    options.queryTransit ??
+    ((longitude: number, latitude: number, radiusMeters: number) =>
+      new OsmTransportProvider().getPropertyTransitSummary(longitude, latitude, radiusMeters));
+  const getSatelliteNdviImpl =
+    options.getSatelliteNdvi ??
+    ((
+      longitude: number,
+      latitude: number,
+      ndviOptions: { maxCloudCoverPercent: number; maxLookbackDays: number }
+    ) => stacSentinelProvider.getParcelObservation(longitude, latitude, ndviOptions));
+
+  const executeGuardedExternalCall = async <T>(
+    toolName: keyof typeof MCP_TOOL_COSTS_CENT,
+    work: (signal: AbortSignal) => Promise<T>
+  ): Promise<T> => {
+    if (activeFanout >= maxConcurrentFanout) {
+      throw new McpError(
+        ErrorCode.InvalidRequest,
+        `MCP fan-out limit exceeded for ${toolName}: maximum ${maxConcurrentFanout} concurrent external calls allowed per session.`
+      );
+    }
+
+    const costCent = MCP_TOOL_COSTS_CENT[toolName];
+    const check = sessionGovernor.checkStep(sessionGovernor.getStepCount(), costCent);
+    if (!check.allowed) {
+      throw new McpError(
+        ErrorCode.InvalidRequest,
+        `MCP session budget exhausted for ${toolName}: ${check.reason}`
+      );
+    }
+
+    const reservation = sessionGovernor.reserve(costCent);
+    if (!reservation.allowed) {
+      throw new McpError(
+        ErrorCode.InvalidRequest,
+        `MCP session budget exhausted for ${toolName}: ${reservation.reason}`
+      );
+    }
+
+    activeFanout += 1;
+    const controller = new AbortController();
+    let timeoutTimer: ReturnType<typeof setTimeout> | undefined;
+    let timedOut = false;
+
+    const timeoutPromise = new Promise<never>((_resolve, reject) => {
+      timeoutTimer = setTimeout(() => {
+        timedOut = true;
+        const err = new Error(`MCP tool ${toolName} timed out after ${callTimeoutMs}ms`);
+        err.name = 'TimeoutError';
+        controller.abort(err);
+        reject(err);
+      }, callTimeoutMs);
+      if (typeof timeoutTimer.unref === 'function') {
+        timeoutTimer.unref();
+      }
+    });
+
+    try {
+      const value = await Promise.race([work(controller.signal), timeoutPromise]);
+      sessionGovernor.commit(reservation.reservedCent);
+      return value;
+    } catch (err: unknown) {
+      sessionGovernor.rollback(reservation.reservedCent);
+      if (err instanceof McpError) {
+        throw err;
+      }
+      const msg = err instanceof Error ? err.message : String(err);
+      if (timedOut || (err instanceof Error && err.name === 'TimeoutError')) {
+        throw new McpError(ErrorCode.InternalError, `MCP call timeout: ${msg}`);
+      }
+      if (msg.includes('SpatialThresholdFailure') || msg.includes('SpatialBoundaryFailure')) {
+        throw new McpError(ErrorCode.InvalidParams, msg);
+      }
+      throw err;
+    } finally {
+      if (timeoutTimer) {
+        clearTimeout(timeoutTimer);
+      }
+      activeFanout -= 1;
+    }
+  };
 
   const actorLabel = actorContext
     ? `actor=${actorContext.userId}|tenant=${actorContext.tenantId || 'none'}|role=${actorContext.role || 'none'}|session=${actorContext.sessionId || 'none'}`
@@ -326,14 +481,19 @@ export function createCapewiseMcpServer(actorContext?: McpActorContext | null): 
       const valuation = args.marketValuationZar || resolvedParcel?.valuationZar || 1450000;
 
       try {
-        const dossier = await PropertySpatialContextService.getInstance().assemblePropertyDossier({
-          erfNumber: erf,
-          coordinates: coords,
-          address: addr,
-          suburb,
-          zoningCode: zoning,
-          marketValuationZar: valuation,
-        });
+        const dossier = await executeGuardedExternalCall('get_property_dossier', (signal) =>
+          assembleDossierImpl(
+            {
+              erfNumber: erf,
+              coordinates: coords,
+              address: addr,
+              suburb,
+              zoningCode: zoning,
+              marketValuationZar: valuation,
+            },
+            signal
+          )
+        );
 
         return {
           content: [
@@ -344,6 +504,9 @@ export function createCapewiseMcpServer(actorContext?: McpActorContext | null): 
           ],
         };
       } catch (err: unknown) {
+        if (err instanceof McpError) {
+          throw err;
+        }
         const msg = err instanceof Error ? err.message : String(err);
         if (msg.includes('SpatialThresholdFailure') || msg.includes('SpatialBoundaryFailure')) {
           throw new McpError(ErrorCode.InvalidParams, msg);
@@ -538,8 +701,9 @@ export function createCapewiseMcpServer(actorContext?: McpActorContext | null): 
       assertValidCoordinates(longitude, latitude);
 
       try {
-        const provider = new OsmTransportProvider();
-        const res = await provider.getPropertyTransitSummary(longitude, latitude, radiusMeters);
+        const res = await executeGuardedExternalCall('query_overpass_transit', (signal) =>
+          queryTransitImpl(longitude, latitude, radiusMeters, signal)
+        );
 
         return {
           content: [
@@ -560,6 +724,9 @@ export function createCapewiseMcpServer(actorContext?: McpActorContext | null): 
           ],
         };
       } catch (err: unknown) {
+        if (err instanceof McpError) {
+          throw err;
+        }
         const msg = err instanceof Error ? err.message : String(err);
         if (msg.includes('SpatialThresholdFailure') || msg.includes('SpatialBoundaryFailure')) {
           throw new McpError(ErrorCode.InvalidParams, msg);
@@ -599,10 +766,17 @@ export function createCapewiseMcpServer(actorContext?: McpActorContext | null): 
       assertValidCoordinates(longitude, latitude);
 
       try {
-        const result = await stacSentinelProvider.getParcelObservation(longitude, latitude, {
-          maxCloudCoverPercent,
-          maxLookbackDays,
-        });
+        const result = await executeGuardedExternalCall('get_satellite_ndvi', (signal) =>
+          getSatelliteNdviImpl(
+            longitude,
+            latitude,
+            {
+              maxCloudCoverPercent,
+              maxLookbackDays,
+            },
+            signal
+          )
+        );
 
         return {
           content: [
@@ -623,6 +797,9 @@ export function createCapewiseMcpServer(actorContext?: McpActorContext | null): 
           ],
         };
       } catch (err: unknown) {
+        if (err instanceof McpError) {
+          throw err;
+        }
         const msg = err instanceof Error ? err.message : String(err);
         if (msg.includes('SpatialThresholdFailure') || msg.includes('SpatialBoundaryFailure')) {
           throw new McpError(ErrorCode.InvalidParams, msg);

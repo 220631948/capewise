@@ -77,7 +77,7 @@ export function createDevelopmentPrecedentTool(
       },
     },
     tier: 'planning',
-    costEstimateCent: 0,
+    costEstimateCent: 15,
     requiresAuth: true,
     egress: ['services6.arcgis.com'],
     handler: async (

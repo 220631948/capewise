@@ -49,6 +49,7 @@ import assert from 'node:assert/strict';
 import express from 'express';
 import type { Server } from 'node:http';
 import {
+  createAgentRunHandler,
   createAgentStreamHandlers,
   computeAgentRequestFingerprint,
   type AgentStreamRouteDeps,
@@ -115,6 +116,8 @@ async function withTestServer(
   });
 
   const handlers = createAgentStreamHandlers(deps);
+  const runHandler = createAgentRunHandler(deps);
+  app.post('/api/agent/run', runHandler);
   app.post('/api/agent/stream', handlers.streamHandler);
   app.post('/api/agent/stream/cancel', handlers.cancelHandler);
 
@@ -623,8 +626,10 @@ describe('agentStreamRoutes integration', () => {
         egress: [],
         handler: async (_input, ctx) => {
           executedTools.push('spatial_buffer');
-          assert.equal(ctx.signal, controller.signal);
+          assert.ok(ctx.signal instanceof AbortSignal);
+          assert.equal(ctx.signal.aborted, false);
           controller.abort();
+          assert.equal(ctx.signal.aborted, true);
           return { content: [{ type: 'json', data: { type: 'Feature' } }], evidence: [] };
         },
       },
@@ -689,6 +694,90 @@ describe('agentStreamRoutes integration', () => {
     assert.ok(
       !emittedEvents.some((e) => e.type === 'step_complete' || e.type === 'done' || e.type === 'error'),
       'No step_complete, done, or error events should be emitted after abort'
+    );
+  });
+
+  test('/api/agent/run aborts a stalled run when the active wall-clock deadline fires', async () => {
+    let signalAborted = false;
+    const stalledCreateEngine = (() => ({
+      run: async (_request: RunRequest, ctx: AgentToolContext) =>
+        new Promise((_resolve, reject) => {
+          ctx.signal?.addEventListener('abort', () => {
+            signalAborted = true;
+            const err = new Error('Run deadline exceeded');
+            err.name = 'TimeoutError';
+            reject(err);
+          });
+        }),
+    })) as unknown as NonNullable<AgentStreamRouteDeps['createEngine']>;
+
+    await withTestServer(
+      { createEngine: stalledCreateEngine, runTimeoutMs: 50 },
+      async ({ baseUrl }) => {
+        const res = await fetch(`${baseUrl}/api/agent/run`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({
+            query: 'What is the zoning at this point?',
+            center: { lng: 18.4241, lat: -33.9249 },
+          }),
+        });
+
+        assert.equal(res.status, 504);
+        const body = (await res.json()) as { code?: string; error?: string };
+        assert.equal(body.code, 'AGENT_RUN_TIMEOUT');
+        assert.equal(signalAborted, true, 'Active deadline timer must abort ctx.signal');
+      }
+    );
+  });
+
+  test('/api/agent/stream aborts a stalled run and emits AGENT_RUN_TIMEOUT when the active wall-clock deadline fires', async () => {
+    let signalAborted = false;
+    const stalledCreateEngine = (() => ({
+      run: async (
+        request: RunRequest,
+        ctx: AgentToolContext,
+        onEvent?: AgentStreamCallback
+      ) => {
+        await onEvent?.({
+          type: 'run_start',
+          runId: ctx.sessionId,
+          traceId: ctx.traceId,
+          plan: makeFakeResult(request.query, request.center).plan,
+          timestamp: new Date().toISOString(),
+        });
+        return new Promise((_resolve, reject) => {
+          ctx.signal?.addEventListener('abort', () => {
+            signalAborted = true;
+            const err = new Error('Stream deadline exceeded');
+            err.name = 'TimeoutError';
+            reject(err);
+          });
+        });
+      },
+    })) as unknown as NonNullable<AgentStreamRouteDeps['createEngine']>;
+
+    await withTestServer(
+      { createEngine: stalledCreateEngine, runTimeoutMs: 50 },
+      async ({ baseUrl }) => {
+        const res = await fetch(`${baseUrl}/api/agent/stream`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({
+            mode: 'run',
+            query: 'Stalled stream test',
+            center: { lng: 18.4241, lat: -33.9249 },
+          }),
+        });
+
+        assert.equal(res.status, 200);
+        const frames = parseSseFrames(await res.text());
+        assert.equal(signalAborted, true, 'Active stream deadline timer must abort ctx.signal');
+        const timeoutFrame = frames.find(
+          (f) => f.data.type === 'error' && f.data.code === 'AGENT_RUN_TIMEOUT'
+        );
+        assert.ok(timeoutFrame, 'Stream must emit error frame with AGENT_RUN_TIMEOUT');
+      }
     );
   });
 });

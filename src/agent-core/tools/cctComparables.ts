@@ -184,7 +184,7 @@ export function createCctComparablesTool(
       required: ['center'],
     },
     tier: 'spatial',
-    costEstimateCent: 0,
+    costEstimateCent: 15,
     requiresAuth: true,
     egress: ['services6.arcgis.com'],
     handler: async (input, ctx: AgentToolContext): Promise<ToolResult> => {

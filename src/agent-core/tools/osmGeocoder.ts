@@ -241,7 +241,7 @@ export function createOsmGeocoderTool(
       },
     },
     tier: 'spatial',
-    costEstimateCent: 0,
+    costEstimateCent: 10,
     requiresAuth: true,
     egress: ['nominatim.openstreetmap.org'],
     handler,

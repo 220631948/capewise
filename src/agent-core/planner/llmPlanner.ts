@@ -37,6 +37,8 @@
  *   - 2026-12-06: Synced SYSTEM_PROMPT with all 19 tools in REGISTERED_TOOL_NAMES
  *     and fixed schema parameter names (polygonJson, query, items, etc.).
  *   - 2026-12-25: Added optional AbortSignal parameter to cancel planning early.
+ *   - 2026-12-28: Enforced maxOutputTokens, pre-flight BudgetGovernor reservation,
+ *     usageMetadata token metering in integer ZAR cents, and rollback on failure.
  *
  * AI AGENT NOTES:
  *   - Always validate output with validateDagPlan before returning.
@@ -46,7 +48,39 @@
  */
 
 import { validateDagPlan } from './dagValidator';
+import {
+  estimateTokenCostCent,
+  sanitizeCent,
+  type BudgetGovernor,
+  type TokenUsageMetadata,
+} from '../governor/BudgetGovernor';
 import type { AgentPlan, RunRequest } from '../types';
+
+export const DEFAULT_PLANNER_MAX_OUTPUT_TOKENS = 1024;
+export const DEFAULT_PLANNER_RESERVE_CENT = 15;
+
+export interface LlmGenerateContentRequest {
+  model: string;
+  contents: string;
+  config: Record<string, unknown> & {
+    maxOutputTokens: number;
+    abortSignal?: AbortSignal;
+  };
+}
+
+export interface LlmGenerateContentResponse {
+  text?: string | null;
+  usageMetadata?: TokenUsageMetadata | null;
+}
+
+export interface PlanWithLlmOptions {
+  governor?: BudgetGovernor;
+  maxOutputTokens?: number;
+  estimatedCostCent?: number;
+  generateContent?: (
+    req: LlmGenerateContentRequest
+  ) => Promise<LlmGenerateContentResponse>;
+}
 
 export const LLM_PLANNER_SYSTEM_PROMPT = `
 You are the CapeWise Geospatial AI Planning Engine, an expert urban GIS planner for the City of Cape Town, South Africa.
@@ -103,7 +137,8 @@ PLANNING RULES:
 export async function planWithLlm(
   request: RunRequest,
   apiKey?: string,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  options?: PlanWithLlmOptions
 ): Promise<AgentPlan | null> {
   if (signal?.aborted) {
     const abortErr = new Error('Agent planning aborted');
@@ -115,93 +150,153 @@ export async function planWithLlm(
     apiKey ||
     (typeof process !== 'undefined' && process.env ? process.env.GEMINI_API_KEY : undefined);
 
-  if (!resolvedKey) {
+  if (!resolvedKey && !options?.generateContent) {
     return null;
   }
 
-  try {
-    const { GoogleGenAI, Type } = await import('@google/genai');
-    if (signal?.aborted) {
-      const abortErr = new Error('Agent planning aborted');
-      abortErr.name = 'AbortError';
-      throw abortErr;
-    }
-    const ai = new GoogleGenAI({
-      apiKey: resolvedKey,
-      httpOptions: {
-        headers: {
-          'User-Agent': 'capewise-agent-planner',
-        },
-      },
-    });
+  const governor = options?.governor;
+  const maxOutputTokens =
+    typeof options?.maxOutputTokens === 'number' &&
+    Number.isFinite(options.maxOutputTokens) &&
+    options.maxOutputTokens > 0
+      ? Math.floor(options.maxOutputTokens)
+      : DEFAULT_PLANNER_MAX_OUTPUT_TOKENS;
+  const estimatedCostCent = sanitizeCent(
+    options?.estimatedCostCent ?? DEFAULT_PLANNER_RESERVE_CENT
+  );
 
-    const prompt = `User Query: "${request.query}"\n` +
+  let reservedCent = 0;
+  if (governor) {
+    const reservation = governor.reserve(estimatedCostCent);
+    if (!reservation.allowed) {
+      return null;
+    }
+    reservedCent = reservation.reservedCent;
+  }
+
+  const rollbackReservation = () => {
+    if (governor && reservedCent > 0) {
+      governor.rollback(reservedCent);
+      reservedCent = 0;
+    }
+  };
+
+  try {
+    const prompt =
+      `User Query: "${request.query}"\n` +
       (request.center ? `Center hint: [${request.center[0]}, ${request.center[1]}]\n` : '') +
       (request.radiusMeters ? `Radius hint: ${request.radiusMeters}m\n` : '') +
       (request.erfNo ? `ERF No hint: ${request.erfNo}\n` : '') +
       (request.suburb ? `Suburb hint: ${request.suburb}\n` : '') +
       `Generate the optimal tool execution DAG plan.`;
 
-    const response = await ai.models.generateContent({
-      model: 'gemini-3-flash-preview',
-      contents: prompt,
-      config: {
-        abortSignal: signal,
-        systemInstruction: LLM_PLANNER_SYSTEM_PROMPT,
-        responseMimeType: 'application/json',
-        responseSchema: {
-          type: Type.OBJECT,
-          properties: {
-            intent: {
-              type: Type.STRING,
-              description: "High level intent category (e.g. 'parcels_in_buffer', 'zoning_at_point', 'valuation_lookup', 'osm_amenity_search', 'ndvi_vegetation_analysis', 'multi_criteria_spatial')",
-            },
-            query: {
-              type: Type.STRING,
-              description: 'The original user query',
-            },
-            steps: {
-              type: Type.ARRAY,
-              items: {
-                type: Type.OBJECT,
-                properties: {
-                  stepId: {
-                    type: Type.STRING,
-                    description: "Step index (e.g. '1', '2', '3')",
+    let response: LlmGenerateContentResponse;
+    if (options?.generateContent) {
+      response = await options.generateContent({
+        model: 'gemini-3-flash-preview',
+        contents: prompt,
+        config: {
+          abortSignal: signal,
+          maxOutputTokens,
+          systemInstruction: LLM_PLANNER_SYSTEM_PROMPT,
+          responseMimeType: 'application/json',
+        },
+      });
+    } else {
+      const { GoogleGenAI, Type } = await import('@google/genai');
+      if (signal?.aborted) {
+        const abortErr = new Error('Agent planning aborted');
+        abortErr.name = 'AbortError';
+        throw abortErr;
+      }
+      const ai = new GoogleGenAI({
+        apiKey: resolvedKey!,
+        httpOptions: {
+          headers: {
+            'User-Agent': 'capewise-agent-planner',
+          },
+        },
+      });
+
+      response = await ai.models.generateContent({
+        model: 'gemini-3-flash-preview',
+        contents: prompt,
+        config: {
+          abortSignal: signal,
+          maxOutputTokens,
+          systemInstruction: LLM_PLANNER_SYSTEM_PROMPT,
+          responseMimeType: 'application/json',
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              intent: {
+                type: Type.STRING,
+                description:
+                  "High level intent category (e.g. 'parcels_in_buffer', 'zoning_at_point', 'valuation_lookup', 'osm_amenity_search', 'ndvi_vegetation_analysis', 'multi_criteria_spatial')",
+              },
+              query: {
+                type: Type.STRING,
+                description: 'The original user query',
+              },
+              steps: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    stepId: {
+                      type: Type.STRING,
+                      description: "Step index (e.g. '1', '2', '3')",
+                    },
+                    toolName: {
+                      type: Type.STRING,
+                      description: 'Exact tool name from the registry',
+                    },
+                    rationale: {
+                      type: Type.STRING,
+                      description: 'Why this step is necessary',
+                    },
+                    input: {
+                      type: Type.OBJECT,
+                      description: 'Input parameters or step references for the tool',
+                    },
                   },
-                  toolName: {
-                    type: Type.STRING,
-                    description: 'Exact tool name from the registry',
-                  },
-                  rationale: {
-                    type: Type.STRING,
-                    description: 'Why this step is necessary',
-                  },
-                  input: {
-                    type: Type.OBJECT,
-                    description: 'Input parameters or step references for the tool',
-                  },
+                  required: ['stepId', 'toolName', 'rationale', 'input'],
                 },
-                required: ['stepId', 'toolName', 'rationale', 'input'],
               },
             },
+            required: ['intent', 'query', 'steps'],
           },
-          required: ['intent', 'query', 'steps'],
         },
-      },
-    });
+      });
+    }
 
     const rawText = response.text;
-    if (!rawText) return null;
+    if (!rawText) {
+      rollbackReservation();
+      return null;
+    }
 
     const parsed = JSON.parse(rawText);
     const validation = validateDagPlan(parsed);
     if (!validation.valid || !validation.plan) {
+      rollbackReservation();
       return null;
+    }
+
+    if (governor) {
+      const meteredCent = response.usageMetadata
+        ? estimateTokenCostCent(response.usageMetadata)
+        : reservedCent;
+      if (response.usageMetadata) {
+        governor.recordTokens(response.usageMetadata);
+      }
+      governor.settle(reservedCent, meteredCent, { countStep: false });
+      reservedCent = 0;
     }
 
     return validation.plan;
   } catch (err) {
+    rollbackReservation();
     if (signal?.aborted || (err instanceof Error && err.name === 'AbortError')) {
       throw err;
     }

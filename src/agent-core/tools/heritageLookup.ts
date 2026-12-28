@@ -73,7 +73,7 @@ export function createHeritageLookupTool(
       required: ['center'],
     },
     tier: 'planning',
-    costEstimateCent: 0,
+    costEstimateCent: 10,
     requiresAuth: true,
     egress: ['esapqa.capetown.gov.za'],
     handler: async (

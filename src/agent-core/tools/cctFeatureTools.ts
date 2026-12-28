@@ -140,7 +140,7 @@ export function createCctFeatureTools(
       },
     },
     tier: 'spatial',
-    costEstimateCent: 0,
+    costEstimateCent: 10,
     requiresAuth: true,
     egress: ['services6.arcgis.com'],
     handler: async (
@@ -187,7 +187,7 @@ export function createCctFeatureTools(
       required: ['lngLat'],
     },
     tier: 'spatial',
-    costEstimateCent: 0,
+    costEstimateCent: 10,
     requiresAuth: true,
     egress: ['services6.arcgis.com'],
     handler: async (
@@ -233,7 +233,7 @@ export function createCctFeatureTools(
       },
     },
     tier: 'planning',
-    costEstimateCent: 0,
+    costEstimateCent: 10,
     requiresAuth: true,
     egress: ['services6.arcgis.com'],
     handler: async (

@@ -77,7 +77,7 @@ async function runSlice5Tests() {
   // 1. Tool Metadata & Registration
   console.log('\n--- 1. Tool Metadata & Schema ---');
   assert(tool.name === 'neighborhood_profile', 'Tool name is neighborhood_profile');
-  assert(tool.costEstimateCent === 0, 'Tool cost estimate is 0 cents');
+  assert(tool.costEstimateCent > 0, 'Tool cost estimate is positive for billed Places API egress');
   assert(tool.tier === 'spatial', 'Tool tier is spatial');
   assert(tool.egress.includes('places.googleapis.com'), 'Declares places.googleapis.com egress');
 

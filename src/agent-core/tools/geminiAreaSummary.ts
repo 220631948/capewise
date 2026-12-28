@@ -76,7 +76,7 @@ export const geminiAreaSummaryTool: CapeWiseTool<GeminiAreaSummaryInput> = {
     required: ['center'],
   },
   tier: 'analytics',
-  costEstimateCent: 0,
+  costEstimateCent: 50,
   requiresAuth: true,
   egress: [],
   handler: async (input, _ctx: AgentToolContext): Promise<ToolResult> => {

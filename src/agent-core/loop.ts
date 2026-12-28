@@ -49,6 +49,9 @@
  *     step duration tracking, and Dual-Mode Hybrid Planner integration.
  *   - 2026-12-25: Propagated ctx.signal AbortSignal through planning and step
  *     execution to stop in-flight work and suppress events after cancellation.
+ *   - 2026-12-28: Instantiated BudgetGovernor before planHybrid, composed
+ *     per-step AbortSignal.timeout with ctx.signal via AbortSignal.any, added
+ *     governor.rollback() on step errors, and emitted step_complete on budget rejection.
  *
  * AI AGENT NOTES:
  *   - The $step input resolver must fail fast on missing references.
@@ -73,13 +76,22 @@ import type {
   RunRequest,
 } from './types';
 
+export const DEFAULT_STEP_TIMEOUT_MS = 15_000;
+
 export class AgentEngine {
   private readonly registry: CapeWiseTool[];
   private readonly deps: AgentEngineDeps;
+  private readonly stepTimeoutMs: number;
 
   constructor(registry: CapeWiseTool[], deps: AgentEngineDeps) {
     this.registry = registry;
     this.deps = deps;
+    this.stepTimeoutMs =
+      typeof deps.stepTimeoutMs === 'number' &&
+      Number.isFinite(deps.stepTimeoutMs) &&
+      deps.stepTimeoutMs > 0
+        ? Math.floor(deps.stepTimeoutMs)
+        : DEFAULT_STEP_TIMEOUT_MS;
   }
 
   private throwIfAborted(signal?: AbortSignal): void {
@@ -97,6 +109,18 @@ export class AgentEngine {
     );
   }
 
+  private composeStepSignal(runSignal?: AbortSignal): {
+    stepSignal: AbortSignal;
+    timeoutSignal: AbortSignal;
+  } {
+    const timeoutSignal = AbortSignal.timeout(this.stepTimeoutMs);
+    const stepSignal =
+      runSignal && typeof AbortSignal.any === 'function'
+        ? AbortSignal.any([runSignal, timeoutSignal])
+        : runSignal ?? timeoutSignal;
+    return { stepSignal, timeoutSignal };
+  }
+
   async run(
     request: RunRequest,
     ctx: AgentToolContext,
@@ -107,9 +131,11 @@ export class AgentEngine {
     const traceId = ctx.traceId || `${this.deps.newId()}`;
     const runId = ctx.sessionId ? `${ctx.sessionId}-${traceId.slice(0, 8)}` : traceId;
 
+    const governor = new BudgetGovernor(ctx.budgetRemainingCent, MAX_STEPS);
+
     let planned;
     try {
-      planned = await planHybrid(request, undefined, ctx.signal);
+      planned = await planHybrid(request, undefined, ctx.signal, { governor });
     } catch (planErr) {
       if (this.isAbortError(planErr, ctx.signal)) {
         throw planErr;
@@ -122,7 +148,12 @@ export class AgentEngine {
     const stepResults: AgentStepResult[] = [];
     const collectedEvidence: EvidenceItem[] = [];
     const badges: AgentBadge[] = [];
-    const governor = new BudgetGovernor(ctx.budgetRemainingCent, MAX_STEPS);
+
+    const addBadge = (badge: AgentBadge) => {
+      if (!badges.includes(badge)) {
+        badges.push(badge);
+      }
+    };
 
     await onEvent?.({
       type: 'run_start',
@@ -140,6 +171,9 @@ export class AgentEngine {
         let ok = false;
         let error: string | undefined;
         let result;
+        let reservedCent = 0;
+        let budgetRejected = false;
+        let stepTimeoutSignal: AbortSignal | undefined;
         const startTime = Date.now();
 
         await onEvent?.({
@@ -159,40 +193,63 @@ export class AgentEngine {
           // Pre-flight budget verification
           const stepCheck = governor.checkStep(stepResults.length, tool.costEstimateCent);
           if (!stepCheck.allowed) {
-            badges.push('budget-limited');
+            addBadge('budget-limited');
             error = stepCheck.reason || 'Step exceeded budget limits';
-            break;
-          }
+            budgetRejected = true;
+          } else {
+            const reservation = governor.reserve(tool.costEstimateCent);
+            if (!reservation.allowed) {
+              addBadge('budget-limited');
+              error = reservation.reason || 'Step exceeded budget limits';
+              budgetRejected = true;
+            } else {
+              reservedCent = reservation.reservedCent;
+              const { stepSignal, timeoutSignal } = this.composeStepSignal(ctx.signal);
+              stepTimeoutSignal = timeoutSignal;
 
-          const reservation = governor.reserve(tool.costEstimateCent);
-          const handlerInput = resolvedInput as Record<string, unknown>;
-          result = await tool.handler(
-            handlerInput,
-            { ...ctx, traceId }
-          );
-          this.throwIfAborted(ctx.signal);
-          ok = true;
-          governor.commit(reservation.reservedCent);
+              const handlerInput = resolvedInput as Record<string, unknown>;
+              result = await tool.handler(
+                handlerInput,
+                { ...ctx, traceId, signal: stepSignal }
+              );
+              this.throwIfAborted(ctx.signal);
+              ok = true;
+              governor.commit(reservedCent);
+              reservedCent = 0;
 
-          for (const item of result.evidence ?? []) {
-            this.throwIfAborted(ctx.signal);
-            if (!collectedEvidence.find((e) => e.id === item.id)) {
-              collectedEvidence.push(item);
-              await onEvent?.({
-                type: 'evidence_captured',
-                runId,
-                stepId: step.stepId,
-                evidence: item,
-                timestamp: this.deps.now().toISOString(),
-              });
+              for (const item of result.evidence ?? []) {
+                this.throwIfAborted(ctx.signal);
+                if (!collectedEvidence.find((e) => e.id === item.id)) {
+                  collectedEvidence.push(item);
+                  await onEvent?.({
+                    type: 'evidence_captured',
+                    runId,
+                    stepId: step.stepId,
+                    evidence: item,
+                    timestamp: this.deps.now().toISOString(),
+                  });
+                }
+              }
             }
           }
         } catch (err) {
-          if (this.isAbortError(err, ctx.signal)) {
+          if (reservedCent > 0) {
+            governor.rollback(reservedCent);
+            reservedCent = 0;
+          }
+          const isStepTimeoutOnly = Boolean(
+            stepTimeoutSignal?.aborted && !ctx.signal?.aborted
+          );
+          if (!isStepTimeoutOnly && this.isAbortError(err, ctx.signal)) {
             throw err;
           }
-          error = err instanceof Error ? err.message : String(err);
-          badges.push('partial');
+          error =
+            err instanceof Error
+              ? err.message
+              : isStepTimeoutOnly
+                ? `Step ${step.stepId} (${toolName}) timed out after ${this.stepTimeoutMs}ms`
+                : String(err);
+          addBadge('partial');
         }
 
         this.throwIfAborted(ctx.signal);
@@ -213,8 +270,8 @@ export class AgentEngine {
           timestamp: this.deps.now().toISOString(),
         });
 
-        if (governor.isExhausted()) {
-          badges.push('budget-limited');
+        if (budgetRejected || governor.isExhausted()) {
+          addBadge('budget-limited');
           break;
         }
       }
@@ -222,7 +279,7 @@ export class AgentEngine {
       this.throwIfAborted(ctx.signal);
 
       if (planned.steps.length > MAX_STEPS) {
-        badges.push('partial');
+        addBadge('partial');
       }
 
       const answer = this.answerFromSteps(stepResults, planned.steps, badges, collectedEvidence);

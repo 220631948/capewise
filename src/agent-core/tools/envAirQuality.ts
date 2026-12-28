@@ -56,7 +56,7 @@ export const envAirQualityTool: CapeWiseTool<EnvAirQualityInput> = {
     required: ['center'],
   },
   tier: 'spatial',
-  costEstimateCent: 0,
+  costEstimateCent: 10,
   requiresAuth: false,
   egress: ['air-quality-api.open-meteo.com', 'api.openaq.org'],
   handler: async (input, _ctx: AgentToolContext): Promise<ToolResult> => {

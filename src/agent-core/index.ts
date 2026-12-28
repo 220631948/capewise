@@ -56,15 +56,31 @@ export function createEngine(deps: AgentEngineDeps): AgentEngine {
   return new AgentEngine(createDefaultRegistry(deps), deps);
 }
 
-export { AgentEngine };
+export { AgentEngine, DEFAULT_STEP_TIMEOUT_MS } from './loop';
 export { createDefaultRegistry, findTool } from './tools/registry';
 export { createOsmQueryTool } from './tools/osmQuery';
 export { createOsmGeocoderTool } from './tools/osmGeocoder';
-export { stacSentinelNdviTool } from './tools/stacSentinelNdvi';
+export {
+  createStacSentinelNdviTool,
+  stacSentinelNdviTool,
+} from './tools/stacSentinelNdvi';
 export { plan, classifyIntent, extractRadiusMeters } from './planner/deterministicPlanner';
 export { planHybrid, planSync } from './planner/hybridPlanner';
 export { validateDagPlan, ALLOWED_TOOL_NAMES } from './planner/dagValidator';
-export { planWithLlm } from './planner/llmPlanner';
-export { BudgetGovernor, MAX_STEPS, formatZarCents, sanitizeCent } from './governor/BudgetGovernor';
+export {
+  planWithLlm,
+  DEFAULT_PLANNER_MAX_OUTPUT_TOKENS,
+  DEFAULT_PLANNER_RESERVE_CENT,
+  type PlanWithLlmOptions,
+} from './planner/llmPlanner';
+export {
+  BudgetGovernor,
+  MAX_STEPS,
+  formatZarCents,
+  sanitizeCent,
+  estimateTokenCostCent,
+  type TokenUsageMetadata,
+  type TokenUsageTotals,
+} from './governor/BudgetGovernor';
 export * from './types';
 export type { AgentEngineDeps };
