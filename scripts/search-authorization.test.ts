@@ -142,16 +142,16 @@ describe('enforceSearchAccess gate', () => {
     assert.equal(d.allowed, true);
   });
 
-  it('invokes onAuthRejected on 401 and 403 denials and tolerates audit callback errors', async () => {
+  it('invokes onAccessDenied on 401 and 403 denials and tolerates audit callback errors', async () => {
     const events: Array<{ status: number; reason: string }> = [];
-    const onAuthRejected = async (ev: { status: 401 | 403; reason: string }) => {
+    const onAccessDenied = async (ev: { status: 401 | 403; reason: string }) => {
       events.push({ status: ev.status, reason: ev.reason });
     };
 
     const anonDenied = await enforceSearchAccess(
       mockReq({ tenantId: 'tenant_a' }),
       'tenant_a',
-      { ...blowingDeps, onAuthRejected },
+      { ...blowingDeps, onAccessDenied },
     );
     assert.equal(anonDenied.allowed, false);
     assert.equal((anonDenied as { status: number }).status, 401);
@@ -159,7 +159,7 @@ describe('enforceSearchAccess gate', () => {
     const mismatchDenied = await enforceSearchAccess(
       { query: {}, headers: { authorization: 'Bearer t' } } as never,
       'tenant_b',
-      { ...depsFor(tenantA), onAuthRejected },
+      { ...depsFor(tenantA), onAccessDenied },
     );
     assert.equal(mismatchDenied.allowed, false);
     assert.equal((mismatchDenied as { status: number }).status, 403);
@@ -174,7 +174,7 @@ describe('enforceSearchAccess gate', () => {
       'tenant_b',
       {
         ...depsFor(tenantA),
-        onAuthRejected: async () => {
+        onAccessDenied: async () => {
           throw new Error('audit sink offline');
         },
       },

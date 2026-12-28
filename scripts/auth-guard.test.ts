@@ -255,14 +255,14 @@ test('guard delegates to the injected resolver with the verified token', async (
   assert.equal(seen[0], DECODED, 'resolver must receive the verified decoded token');
 });
 
-test('requireAuth and requireRole emit auth.rejected audit entries via onAuthRejected on 401 and 403 denials', async () => {
+test('requireAuth and requireRole emit auth.rejected audit entries via onAccessDenied on 401 and 403 denials', async () => {
   const store = new InMemoryAuditLogStore();
   const auditService = new AuditLogService(store, 'unit-test-salt');
   const recordedEvents: AuthRejectedAuditEvent[] = [];
 
   const auditedDeps: AuthGuardDeps = {
     ...goodDeps,
-    onAuthRejected: async (event) => {
+    onAccessDenied: async (event) => {
       recordedEvents.push(event);
       await auditService.logEvent(
         {
@@ -319,10 +319,10 @@ test('requireAuth and requireRole emit auth.rejected audit entries via onAuthRej
   assert.equal(tenantEntries[0].actor.ipHash?.length, 32);
 });
 
-test('failing onAuthRejected callback never turns a 401 or 403 denial into a 500 error', async () => {
+test('failing onAccessDenied callback never turns a 401 or 403 denial into a 500 error', async () => {
   const failingAuditDeps: AuthGuardDeps = {
     ...goodDeps,
-    onAuthRejected: async () => {
+    onAccessDenied: async () => {
       throw new Error('audit store unavailable');
     },
   };

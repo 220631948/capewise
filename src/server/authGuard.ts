@@ -95,16 +95,16 @@ export interface AuthRejectedAuditEvent {
 export interface AuthGuardDeps {
   verifyToken: (idToken: string) => Promise<DecodedIdToken>;
   resolveIdentity: (decoded: DecodedIdToken) => Promise<RequesterIdentity>;
-  onAuthRejected?: (event: AuthRejectedAuditEvent) => void | Promise<void>;
+  onAccessDenied?: (event: AuthRejectedAuditEvent) => void | Promise<void>;
 }
 
-async function emitAuthRejected(
+async function recordDenialEvent(
   deps: AuthGuardDeps,
   event: AuthRejectedAuditEvent
 ): Promise<void> {
-  if (!deps.onAuthRejected) return;
+  if (!deps.onAccessDenied) return;
   try {
-    await deps.onAuthRejected(event);
+    await deps.onAccessDenied(event);
   } catch {
     // Non-blocking: an audit store outage must never convert a 401/403 denial into a 500.
   }
@@ -125,7 +125,7 @@ export function createRequireAuth(
     try {
       const token = extractBearerToken(req);
       if (!token) {
-        await emitAuthRejected(deps, {
+        await recordDenialEvent(deps, {
           status: 401,
           reason: 'missing_bearer_token',
           req,
@@ -147,7 +147,7 @@ export function createRequireAuth(
           throw new Error('Invalid verified principal');
         }
       } catch {
-        await emitAuthRejected(deps, {
+        await recordDenialEvent(deps, {
           status: 401,
           reason: 'invalid_or_expired_token',
           req,
@@ -185,7 +185,7 @@ export function createRequireRole(
       if (res.headersSent) return;
       const { decodedToken, identity } = (req as AuthedRequest).auth;
       if (!identity.isSuperAdmin && (identity.role === null || !roles.includes(identity.role))) {
-        void emitAuthRejected(deps, {
+        void recordDenialEvent(deps, {
           status: 403,
           reason: 'insufficient_role',
           req,
@@ -229,7 +229,7 @@ export async function enforceSearchAccess(
   const token = extractBearerToken(req);
   if (!token) {
     if (tenantId) {
-      await emitAuthRejected(deps, {
+      await recordDenialEvent(deps, {
         status: 401,
         reason: 'authentication_required_for_tenant_search',
         req,
@@ -248,7 +248,7 @@ export async function enforceSearchAccess(
   try {
     decoded = await deps.verifyToken(token);
   } catch {
-    await emitAuthRejected(deps, {
+    await recordDenialEvent(deps, {
       status: 401,
       reason: 'invalid_or_expired_token',
       req,
@@ -263,7 +263,7 @@ export async function enforceSearchAccess(
   }
   const identity = await deps.resolveIdentity(decoded);
   if (tenantId && !identity.isSuperAdmin && identity.tenantId !== tenantId) {
-    await emitAuthRejected(deps, {
+    await recordDenialEvent(deps, {
       status: 403,
       reason: 'tenant_mismatch',
       req,

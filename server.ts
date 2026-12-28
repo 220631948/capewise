@@ -1012,7 +1012,7 @@ async function startServer() {
     return new AuditLogService(new FirestoreAuditLogStore(getDb()));
   };
 
-  const recordAuthRejectedAudit = async (event: AuthRejectedAuditEvent): Promise<void> => {
+  const recordDenialAudit = async (event: AuthRejectedAuditEvent): Promise<void> => {
     try {
       const correlationId =
         typeof event.req.headers?.['x-correlation-id'] === 'string'
@@ -1065,7 +1065,7 @@ async function startServer() {
       const deps: AuthGuardDeps = {
         verifyToken: (idToken) => adminAuth.verifyIdToken(idToken),
         resolveIdentity: (decoded) => resolveRequesterIdentity(decoded, { db }),
-        onAuthRejected: recordAuthRejectedAudit,
+        onAccessDenied: recordDenialAudit,
       };
       createRequireRole(roles, deps)(req, res, next);
     };
@@ -1077,7 +1077,7 @@ async function startServer() {
   const requireAuth = (options: { structuredErrors?: boolean; allowApiKey?: boolean } = {}): express.RequestHandler => {
     return (req, res, next) => {
       if (options.structuredErrors && !extractBearerToken(req) && !(options.allowApiKey && req.headers['x-api-key'])) {
-        void recordAuthRejectedAudit({
+        void recordDenialAudit({
           status: 401,
           reason: 'missing_bearer_token',
           req,
@@ -1102,7 +1102,7 @@ async function startServer() {
       const deps: AuthGuardDeps = {
         verifyToken: (idToken) => adminAuth.verifyIdToken(idToken),
         resolveIdentity: (decoded) => resolveRequesterIdentity(decoded, { db }),
-        onAuthRejected: recordAuthRejectedAudit,
+        onAccessDenied: recordDenialAudit,
       };
       if (options.allowApiKey) {
         createRequireAuthOrApiKey(deps, { getDb }, options)(req, res, next);
@@ -1357,10 +1357,11 @@ async function startServer() {
     });
 
     const devLoginHandler = async (req: express.Request, res: express.Response) => {
-      const maskedAttemptEmail =
+      const rawMaskedEmail =
         typeof req.body?.email === 'string'
-          ? redactAuditMetadata({ email: req.body.email }).email
+          ? String(redactAuditMetadata({ email: req.body.email }).email ?? '[redacted]')
           : '[none]';
+      const maskedAttemptEmail = rawMaskedEmail.replace(/[\r\n\u0000-\u001f\u007f]+/g, ' ');
       console.log("[DEV_LOGIN] Attempt received for:", maskedAttemptEmail);
       const { email, password } = req.body || {};
 
@@ -1542,7 +1543,7 @@ async function startServer() {
     const searchAccess = await enforceSearchAccess(req, requestedTenantId, {
       verifyToken: (idToken) => adminAuth!.verifyIdToken(idToken),
       resolveIdentity: (decoded) => resolveRequesterIdentity(decoded, { db: getDb() }),
-      onAuthRejected: recordAuthRejectedAudit,
+      onAccessDenied: recordDenialAudit,
     });
     if (searchAccess.allowed === false) {
       return res.status(searchAccess.status).json({ error: searchAccess.error });
@@ -2491,8 +2492,9 @@ async function startServer() {
 
       if (!authUser) {
         try {
-          const maskedStubEmail = redactAuditMetadata({ email: stub.email }).email;
-          console.log(`[verifyOrProvisionUser] Auto-creating missing Auth stub user for '${targetUid}' (${maskedStubEmail})...`);
+          const safeTargetUid = String(targetUid).replace(/[\r\n\u0000-\u001f\u007f]+/g, ' ');
+          const maskedStubEmail = String(redactAuditMetadata({ email: stub.email }).email ?? '[redacted]').replace(/[\r\n\u0000-\u001f\u007f]+/g, ' ');
+          console.log(`[verifyOrProvisionUser] Auto-creating missing Auth stub user for '${safeTargetUid}' (${maskedStubEmail})...`);
           // No password is minted: these stub accounts are only ever reached via
           // server-minted custom tokens (impersonation), never via password sign-in.
           // A static shared password would be a standing login credential.

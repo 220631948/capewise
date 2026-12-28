@@ -370,8 +370,8 @@ test('server.ts, seedDatabase.ts, and firebaseAdmin.ts - startup salt guard, sec
     );
   }
   assert.ok(
-    serverContent.includes('onAuthRejected: recordAuthRejectedAudit'),
-    'server.ts must wire onAuthRejected into auth guards',
+    serverContent.includes('onAccessDenied: recordDenialAudit'),
+    'server.ts must wire onAccessDenied into auth guards',
   );
 
   // No raw PII or secret logging in devLoginHandler, stub provisioning, invite validation, seedDatabase, or firebaseAdmin
