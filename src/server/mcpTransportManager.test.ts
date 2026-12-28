@@ -108,26 +108,29 @@ describe('buildMcpTransportOptions DNS rebinding configuration', () => {
     assert.ok(Array.isArray(options.allowedHosts));
     assert.ok(Array.isArray(options.allowedOrigins));
 
+    const allowedHosts = new Set(options.allowedHosts);
+    const allowedOrigins = new Set(options.allowedOrigins);
+
     // Production hosts present
     for (const host of PRODUCTION_API_HOSTS) {
-      assert.ok(options.allowedHosts.includes(host));
+      assert.ok(allowedHosts.has(host));
     }
-    assert.ok(options.allowedHosts.includes('capewise-prod-api.azurewebsites.net'));
-    assert.ok(options.allowedHosts.includes('api.capewise.co.za'));
-    assert.ok(options.allowedHosts.includes('mcp.capewise.co.za'));
+    assert.ok(allowedHosts.has('capewise-prod-api.azurewebsites.net'));
+    assert.ok(allowedHosts.has('api.capewise.co.za'));
+    assert.ok(allowedHosts.has('mcp.capewise.co.za'));
 
     // Wildcards and loopback hosts excluded in production
-    assert.equal(options.allowedHosts.includes('*'), false);
-    assert.equal(options.allowedHosts.includes('localhost:3000'), false);
-    assert.equal(options.allowedHosts.includes('127.0.0.1:3000'), false);
+    assert.equal(allowedHosts.has('*'), false);
+    assert.equal(allowedHosts.has('localhost:3000'), false);
+    assert.equal(allowedHosts.has('127.0.0.1:3000'), false);
 
     // Production origins + explicit CORS_ORIGINS present; dev origins & wildcards excluded
     for (const origin of PRODUCTION_CORS_ORIGINS) {
-      assert.ok(options.allowedOrigins.includes(origin));
+      assert.ok(allowedOrigins.has(origin));
     }
-    assert.ok(options.allowedOrigins.includes('https://preview.capewise.co.za'));
-    assert.equal(options.allowedOrigins.includes('*'), false);
-    assert.equal(options.allowedOrigins.includes('http://localhost:3000'), false);
+    assert.ok(allowedOrigins.has('https://preview.capewise.co.za'));
+    assert.equal(allowedOrigins.has('*'), false);
+    assert.equal(allowedOrigins.has('http://localhost:3000'), false);
   });
 
   test('non-production mode enables DNS rebinding protection and includes loopback dev hosts/origins', () => {
@@ -137,13 +140,19 @@ describe('buildMcpTransportOptions DNS rebinding configuration', () => {
     });
 
     assert.equal(options.enableDnsRebindingProtection, true);
-    assert.ok(options.allowedHosts?.includes('localhost:3456'));
-    assert.ok(options.allowedHosts?.includes('127.0.0.1:3456'));
-    assert.ok(options.allowedHosts?.includes('[::1]:3456'));
-    assert.ok(options.allowedHosts?.includes('localhost:3000'));
-    assert.ok(options.allowedOrigins?.includes('http://localhost:3456'));
-    assert.ok(options.allowedOrigins?.includes('http://127.0.0.1:3456'));
-    assert.ok(options.allowedOrigins?.includes(PRODUCTION_CORS_ORIGINS[0]));
+    assert.ok(Array.isArray(options.allowedHosts));
+    assert.ok(Array.isArray(options.allowedOrigins));
+
+    const allowedHosts = new Set(options.allowedHosts);
+    const allowedOrigins = new Set(options.allowedOrigins);
+
+    assert.ok(allowedHosts.has('localhost:3456'));
+    assert.ok(allowedHosts.has('127.0.0.1:3456'));
+    assert.ok(allowedHosts.has('[::1]:3456'));
+    assert.ok(allowedHosts.has('localhost:3000'));
+    assert.ok(allowedOrigins.has('http://localhost:3456'));
+    assert.ok(allowedOrigins.has('http://127.0.0.1:3456'));
+    assert.ok(allowedOrigins.has(PRODUCTION_CORS_ORIGINS[0]));
   });
 });
 
