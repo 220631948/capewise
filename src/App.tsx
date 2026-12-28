@@ -154,6 +154,15 @@ const SupportPage = lazy(() =>
 const RatesCalculatorPage = lazy(() =>
   import('@/pages/RatesCalculatorPage').then(m => ({ default: m.RatesCalculatorPage }))
 );
+const ZoningCalculatorPage = lazy(() =>
+  import('@/pages/ZoningCalculatorPage').then(m => ({ default: m.ZoningCalculatorPage }))
+);
+const SolarCalculatorPage = lazy(() =>
+  import('@/pages/SolarCalculatorPage').then(m => ({ default: m.SolarCalculatorPage }))
+);
+const UdzCalculatorPage = lazy(() =>
+  import('@/pages/UdzCalculatorPage').then(m => ({ default: m.UdzCalculatorPage }))
+);
 const PaiaPage = lazy(() =>
   import('@/pages/PaiaPage').then(m => ({ default: m.PaiaPage }))
 );
@@ -403,6 +412,9 @@ export default function App() {
                     <Route path="/verify" element={<VerifyReportPage />} />
                     <Route path="/verify/:sealId" element={<VerifyReportPage />} />
                     <Route path="/rates" element={<RatesCalculatorPage />} />
+                    <Route path="/zoning" element={<ZoningCalculatorPage />} />
+                    <Route path="/solar" element={<SolarCalculatorPage />} />
+                    <Route path="/udz" element={<UdzCalculatorPage />} />
                     <Route path="/privacy" element={<PrivacyPage />} />
                     <Route path="/paia" element={<PaiaPage />} />
                     <Route path="/terms" element={<TermsPage />} />
