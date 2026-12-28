@@ -51,17 +51,30 @@ import App from './App.tsx';
 import './index.css';
 import { installApiFetchInterceptor } from './utils/apiConfig';
 import { initAnalytics } from './services/analytics/ga4AnalyticsHelper';
-import { initSentry, reactErrorHandler } from './lib/sentry';
+import {
+  hasTelemetryConsent,
+  subscribeTelemetryConsent,
+} from './services/analytics/telemetryConsent';
+import { disableClientSentry, initSentry, reactErrorHandler } from './lib/sentry';
 import { installChunkErrorRecovery } from './lib/chunkErrorRecovery';
 import { RootErrorBoundary } from './components/layout/RootErrorBoundary';
 
-// Initialize Sentry error tracking and telemetry early
-initSentry();
+// Gate browser Sentry behind explicit diagnostics consent (POPIA denied-by-default)
+if (hasTelemetryConsent()) {
+  initSentry();
+}
+subscribeTelemetryConsent((state) => {
+  if (state === 'granted') {
+    initSentry();
+  } else {
+    disableClientSentry();
+  }
+});
 
 // Install cross-origin API fetch interceptor for production Azure backend
 installApiFetchInterceptor();
 
-// Initialize GA4 analytics early (no-op unless a measurement ID is configured; consent denied by default)
+// Prepare GA4 analytics (deferred: zero gtag/js injection or config until consent is granted)
 initAnalytics();
 
 // Recover from stale lazy-route chunks after a deploy (blank-screen guard)

@@ -47,7 +47,15 @@
  */
 import * as Sentry from '@sentry/react';
 import { CLIENT_POPIA_PROFILE } from '../utils/popiaScrubber';
-import { scrubSentryEvent, scrubSentryText } from '../utils/sentryScrubber';
+import {
+  scrubSentryBreadcrumb,
+  scrubSentryEvent,
+  scrubSentryText,
+  truncateCoordinates,
+} from '../utils/sentryScrubber';
+import { hasTelemetryConsent } from '../services/analytics/telemetryConsent';
+
+export { truncateCoordinates };
 
 export interface ClientSentryEnv {
   VITE_SENTRY_DSN?: string;
@@ -82,17 +90,6 @@ export function scrubText(input: string): string {
 }
 
 /**
- * Truncate coordinate array [lng, lat] to 2 decimal places to hide exact properties
- * while preserving regional spatial context.
- */
-export function truncateCoordinates(coords: [number, number]): [number, number] {
-  return [
-    Math.round(coords[0] * 100) / 100,
-    Math.round(coords[1] * 100) / 100,
-  ];
-}
-
-/**
  * Sentry beforeSend hook to scrub sensitive information before egress.
  */
 export function beforeSendScrubber(
@@ -100,6 +97,32 @@ export function beforeSendScrubber(
   _hint?: Sentry.EventHint
 ): Sentry.ErrorEvent | null {
   return scrubSentryEvent(event, scrubText);
+}
+
+export type ClientTransactionEvent = Parameters<
+  NonNullable<Sentry.BrowserOptions['beforeSendTransaction']>
+>[0];
+
+/**
+ * Sentry beforeSendTransaction hook to scrub transaction names, spans,
+ * request metadata, contexts, tags, and coordinates before egress.
+ */
+export function beforeSendTransactionScrubber(
+  event: ClientTransactionEvent,
+  _hint?: Sentry.EventHint
+): ClientTransactionEvent | null {
+  return scrubSentryEvent(event, scrubText);
+}
+
+/**
+ * Sentry beforeBreadcrumb hook to scrub breadcrumb messages, nested metadata,
+ * headers, and coordinates at capture time.
+ */
+export function beforeBreadcrumbScrubber(
+  breadcrumb: Sentry.Breadcrumb,
+  _hint?: Sentry.BreadcrumbHint
+): Sentry.Breadcrumb | null {
+  return scrubSentryBreadcrumb(breadcrumb, scrubText);
 }
 
 const LOCAL_IPV4_RE = /^\d+\.\d+\.\d+\.\d+$/;
@@ -192,13 +215,34 @@ export function getClientSentryConfig(
 }
 
 /**
+ * Disable an already-initialized browser Sentry client when telemetry consent
+ * is revoked. Safe no-op when Sentry was never initialized.
+ */
+export function disableClientSentry(): void {
+  try {
+    const client = Sentry.getClient();
+    if (client) {
+      client.getOptions().enabled = false;
+    }
+  } catch {
+    // Telemetry shutdown must never throw.
+  }
+}
+
+/**
  * Initialize client-side Sentry error tracking and tracing.
- * Strictly optional: no-op when VITE_SENTRY_DSN is unset or disabled on localhost.
+ * Strictly optional and consent-gated: no-op when telemetry consent is not
+ * granted, when VITE_SENTRY_DSN is unset, or when disabled on localhost.
  */
 export function initSentry(
   env?: ClientSentryEnv,
-  hostname?: string
+  hostname?: string,
+  consentGranted: boolean = hasTelemetryConsent()
 ): boolean {
+  if (!consentGranted) {
+    return false;
+  }
+
   const config = getClientSentryConfig(env, hostname);
 
   if (!config.dsn) {
@@ -213,6 +257,12 @@ export function initSentry(
     return false;
   }
 
+  const existingClient = Sentry.getClient();
+  if (existingClient) {
+    existingClient.getOptions().enabled = true;
+    return true;
+  }
+
   Sentry.init({
     dsn: config.dsn,
     environment: config.environment,
@@ -220,7 +270,12 @@ export function initSentry(
     // Lightweight performance tracing: 10% in production, 100% in non-prod
     tracesSampleRate: config.tracesSampleRate,
     ignoreErrors: [/websocket/i],
-    beforeSend: beforeSendScrubber,
+    beforeSend: (event, hint) =>
+      hasTelemetryConsent() ? beforeSendScrubber(event, hint) : null,
+    beforeSendTransaction: (event, hint) =>
+      hasTelemetryConsent() ? beforeSendTransactionScrubber(event, hint) : null,
+    beforeBreadcrumb: (breadcrumb, hint) =>
+      hasTelemetryConsent() ? beforeBreadcrumbScrubber(breadcrumb, hint) : null,
   });
 
   return true;

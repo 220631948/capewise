@@ -31,13 +31,16 @@
  *   Output: gtag event dispatch; boolean sent (false = dropped/no-op).
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Deferred external gtag.js script injection and gtag('config')
+ *     until explicit consent is granted; synchronized consent state with the
+ *     shared telemetryConsent store so banner, settings, GA4, and Sentry stay aligned.
  *   - No measurement ID = silent no-op mode; safe for dev and tests.
  *   - Node/SSR reads fall back to process.env when Vite's module-local env is absent.
  *   - Consent persists in localStorage; init() restores a prior grant.
  *   - Salt outage degrades to parcel_linked:false, never raw identifiers.
  *
  * AI AGENT NOTES:
- *   - Do NOT auto-wire init() into main.tsx until a consent UI exists;
+ *   - Keep external script loading strictly gated on explicit consent ('granted');
  *     the helper must stay denied-by-default (POPIA posture).
  *   - google_signals and ad personalization stay disabled permanently.
  * ============================================================
@@ -49,12 +52,15 @@ import type {
   GA4EventParams,
   GetIdToken,
 } from '../../types/analytics';
-import {
-  ANALYTICS_CONSENT_CACHE_KEY,
-  GA4_MEASUREMENT_ID_ENV,
-} from '../../types/analytics';
+import { GA4_MEASUREMENT_ID_ENV } from '../../types/analytics';
 import { scrubEventParams } from './ga4EventCatalog';
 import { hashParcelRefWithQuarter } from './parcelHashSalt';
+import {
+  getTelemetryConsent,
+  setTelemetryConsent,
+  subscribeTelemetryConsent,
+  syncTelemetryConsentFromStorage,
+} from './telemetryConsent';
 
 /** Minimal gtag surface used by CapeWise (keeps window typing exact). */
 type GtagFn = (command: 'config' | 'consent' | 'event' | 'set', ...args: unknown[]) => void;
@@ -67,8 +73,9 @@ declare global {
 }
 
 let initialized = false;
+let gtagBootstrapped = false;
 let measurementId: string | null = null;
-let consent: AnalyticsConsentState = 'unknown';
+let consentUnsubscribe: (() => void) | null = null;
 
 /** Read the measurement ID without ever throwing on missing env. */
 function readMeasurementId(): string | null {
@@ -104,39 +111,12 @@ function ensureGtagStub(id: string): void {
   }
 }
 
-/** Persist the consent choice across sessions (best-effort). */
-function persistConsent(state: AnalyticsConsentState): void {
-  try {
-    localStorage.setItem(ANALYTICS_CONSENT_CACHE_KEY, state);
-  } catch {
-    // Storage denial must never break product flows.
-  }
-}
-
-/** Restore a previously persisted consent choice, if any. */
-function restoreConsent(): AnalyticsConsentState {
-  try {
-    const stored = localStorage.getItem(ANALYTICS_CONSENT_CACHE_KEY);
-    if (stored === 'granted' || stored === 'denied') return stored;
-  } catch {
-    // Fall through to unknown on storage denial.
-  }
-  return 'unknown';
-}
-
 /**
- * Bootstrap GA4. Returns false (silent no-op mode) when no measurement
- * ID is configured. Storage consent defaults to denied; a persisted
- * prior grant is restored, otherwise nothing fires until opt-in.
+ * Bootstrap gtag.js and emit initial denied default + privacy-hardened config
+ * only after explicit consent has been granted.
  */
-export function initAnalytics(): boolean {
-  const id = readMeasurementId();
-  if (!id) {
-    initialized = false;
-    measurementId = null;
-    return false;
-  }
-  measurementId = id;
+function bootstrapGtag(id: string): void {
+  if (gtagBootstrapped) return;
   ensureGtagStub(id);
   window.gtag?.('consent', 'default', {
     ad_storage: 'denied',
@@ -148,34 +128,76 @@ export function initAnalytics(): boolean {
     allow_google_signals: false,
     allow_ad_personalization_signals: false,
   });
-  consent = restoreConsent();
+  gtagBootstrapped = true;
+}
+
+function applyConsentTransition(state: AnalyticsConsentState): void {
+  if (state === 'granted') {
+    const id = measurementId ?? readMeasurementId();
+    if (!id) return;
+    measurementId = id;
+    initialized = true;
+    bootstrapGtag(id);
+    window.gtag?.('consent', 'update', { analytics_storage: 'granted' });
+    return;
+  }
+
+  if (gtagBootstrapped && measurementId) {
+    window.gtag?.('consent', 'update', { analytics_storage: 'denied' });
+  }
+}
+
+function ensureConsentSubscription(): void {
+  if (consentUnsubscribe) return;
+  consentUnsubscribe = subscribeTelemetryConsent((state) => {
+    applyConsentTransition(state);
+  });
+}
+
+/**
+ * Prepare GA4 analytics. Returns false (silent no-op mode) when no measurement
+ * ID is configured. External gtag.js script injection and gtag('config') are
+ * deferred until explicit opt-in; a persisted prior grant is restored and
+ * activates immediately, otherwise zero external requests occur.
+ */
+export function initAnalytics(): boolean {
+  const id = readMeasurementId();
+  const consent = syncTelemetryConsentFromStorage();
+  if (!id) {
+    initialized = false;
+    gtagBootstrapped = false;
+    measurementId = null;
+    return false;
+  }
+  if (measurementId !== id) {
+    gtagBootstrapped = false;
+  }
+  measurementId = id;
+  initialized = true;
+  ensureConsentSubscription();
   if (consent === 'granted') {
+    bootstrapGtag(id);
     window.gtag?.('consent', 'update', { analytics_storage: 'granted' });
   }
-  initialized = true;
   return true;
 }
 
 /** Explicit opt-in/opt-out. Persists and applies to gtag immediately. */
 export function setAnalyticsConsent(granted: boolean): void {
-  consent = granted ? 'granted' : 'denied';
-  persistConsent(consent);
-  if (!initialized || !measurementId) return;
-  window.gtag?.('consent', 'update', {
-    analytics_storage: granted ? 'granted' : 'denied',
-  });
+  ensureConsentSubscription();
+  setTelemetryConsent(granted);
 }
 
 /** Current consent gate state (module flag, persisted choice backed). */
 export function getAnalyticsConsent(): AnalyticsConsentState {
-  if (consent === 'unknown') consent = restoreConsent();
-  return consent;
+  return getTelemetryConsent();
 }
 
 /** True only when bootstrapped, consented, and gtag is callable. */
 export function isAnalyticsEnabled(): boolean {
   return (
     initialized &&
+    gtagBootstrapped &&
     measurementId !== null &&
     getAnalyticsConsent() === 'granted' &&
     typeof window.gtag === 'function'

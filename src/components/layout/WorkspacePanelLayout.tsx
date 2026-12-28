@@ -156,13 +156,12 @@ const triggerMapResize = (() => {
 
 /**
  * Storage adapter implementing LayoutStorage.
- * Reads synchronously from document.cookie first (for zero-CLS pre-rendering readiness),
- * falling back to localStorage. Validates legacy v2 payloads and normalizes flat v4 layouts
- * so totals sum to 100% where possible and collapsed panels do not squeeze the map viewport.
- * Writes mirror to both storage targets with a 1-year max-age.
+ * Persists panel layout percentages solely in browser localStorage (no cookies).
+ * Validates legacy v2 payloads and normalizes flat v4 layouts so totals sum to
+ * 100% where possible and collapsed panels do not squeeze the map viewport.
  *
- * Reads are cached for a short TTL to avoid synchronous cookie/localStorage I/O
- * on every render cycle (the cookie read was a ~5% main-thread cost during map load).
+ * Reads are cached for a short TTL to avoid synchronous localStorage I/O
+ * on every render cycle.
  */
 const layoutReadCache = new Map<string, { value: string | null; time: number }>();
 const LAYOUT_CACHE_TTL_MS = 5000;
@@ -177,18 +176,7 @@ export const workspaceLayoutStorage: LayoutStorage = {
         return cached.value;
       }
 
-      let raw: string | null = null;
-      const safeKey = encodeURIComponent(name);
-      const escapedKey = safeKey.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-      const escapedName = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-      const match =
-        document.cookie.match(new RegExp('(?:^|;\\s*)' + escapedKey + '=([^;]+)')) ||
-        document.cookie.match(new RegExp('(?:^|;\\s*)' + escapedName + '=([^;]+)'));
-      if (match && match[1]) {
-        raw = decodeURIComponent(match[1]);
-      } else {
-        raw = window.localStorage.getItem(name);
-      }
+      const raw = window.localStorage.getItem(name);
       if (!raw) {
         layoutReadCache.set(name, { value: null, time: Date.now() });
         return null;
@@ -276,8 +264,6 @@ export const workspaceLayoutStorage: LayoutStorage = {
       if (parsed && typeof parsed === 'object') {
         layoutReadCache.delete(name);
         window.localStorage.setItem(name, value);
-        const safeKey = encodeURIComponent(name);
-        document.cookie = `${safeKey}=${encodeURIComponent(value)}; path=/; max-age=31536000; SameSite=Lax`;
       }
     } catch {
       // Storage quota or sandboxed iframe restriction fallback

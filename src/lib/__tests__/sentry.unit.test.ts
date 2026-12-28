@@ -13,7 +13,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type * as SentryTypes from '@sentry/react';
 import {
+  beforeBreadcrumbScrubber,
   beforeSendScrubber,
+  beforeSendTransactionScrubber,
+  type ClientTransactionEvent,
   getClientSentryConfig,
   initSentry,
   isLocalHostname,
@@ -182,5 +185,55 @@ describe('frontend Sentry configuration and release/environment resolution', () 
     );
     assert.ok(mainTsx.includes('<RootErrorBoundary>'), 'src/main.tsx must mount RootErrorBoundary');
     assert.ok(!rootBoundary.includes('text-white'), 'RootErrorBoundary must not use raw text-white utility');
+  });
+
+  test('initSentry stays disabled without diagnostics consent even with DSN on production host', () => {
+    const fakeDsn = 'https://public-key@o123.ingest.sentry.io/456';
+    assert.strictEqual(
+      initSentry({ VITE_SENTRY_DSN: fakeDsn }, 'app.capewise.co.za', false),
+      false
+    );
+  });
+
+  test('beforeSendTransactionScrubber and beforeBreadcrumbScrubber redact PII, headers, and exact coordinates', () => {
+    const fakeKey = 'AIza' + 'Sy' + 'C'.repeat(35);
+    const tx = beforeSendTransactionScrubber({
+      transaction: 'GET /api/parcels?email=jan@example.com',
+      request: {
+        headers: {
+          Authorization: 'Bearer secret.jwt.token',
+          Cookie: 'session=abc',
+        },
+      },
+      spans: [
+        {
+          description: `Lookup 8001015009087 key="${fakeKey}"`,
+          data: {
+            coordinates: [18.42419, -33.92487],
+          },
+        },
+      ],
+    } as unknown as ClientTransactionEvent);
+
+    assert.ok(tx);
+    assert.ok(!tx.transaction?.includes('jan@example.com'));
+    assert.strictEqual(tx.request?.headers?.Authorization, '[REDACTED_SECRET]');
+    assert.strictEqual(tx.request?.headers?.Cookie, '[REDACTED_SECRET]');
+    assert.ok(!tx.spans?.[0]?.description?.includes('8001015009087'));
+    assert.ok(!tx.spans?.[0]?.description?.includes(fakeKey));
+    assert.deepStrictEqual(tx.spans?.[0]?.data?.coordinates, [18.42, -33.92]);
+
+    const crumb = beforeBreadcrumbScrubber({
+      message: 'Clicked parcel for +27821234567',
+      data: {
+        center: [18.42419, -33.92487],
+        url: 'https://app.capewise.co.za?email=alice@example.com',
+      },
+    } as unknown as SentryTypes.Breadcrumb);
+
+    assert.ok(crumb);
+    assert.ok(!crumb.message?.includes('+27821234567'));
+    assert.deepStrictEqual(crumb.data?.center, [18.42, -33.92]);
+    assert.ok(!String(crumb.data?.url).includes('alice@example.com'));
   });
 });

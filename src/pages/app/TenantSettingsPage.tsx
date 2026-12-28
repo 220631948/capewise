@@ -115,6 +115,7 @@ import {
 } from '@/components/ui/Dialog';
 import { useToast } from '@/components/ui/useToast';
 import { getAnalyticsConsent, isAnalyticsEnabled, setAnalyticsConsent } from '@/services/analytics/ga4AnalyticsHelper';
+import { subscribeTelemetryConsent } from '@/services/analytics/telemetryConsent';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
 import { useAppScrollContainer } from '@/hooks/useAppScrollContainer';
 import { useScrollPaddingOffset } from '@/hooks/useScrollPaddingOffset';
@@ -222,8 +223,14 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
   const [sessionTimeout, setSessionTimeout] = useState(DEFAULT_TENANT_SETTINGS.sessionTimeout);
   const [auditLogEnabled, setAuditLogEnabled] = useState(DEFAULT_TENANT_SETTINGS.auditLogEnabled);
 
-  // Privacy & Analytics sub-states (GA4 consent denied by default)
+  // Privacy & Analytics sub-states (GA4 + browser diagnostics consent denied by default)
   const [analyticsConsent, setAnalyticsConsentState] = useState(getAnalyticsConsent());
+  useEffect(() => {
+    setAnalyticsConsentState(getAnalyticsConsent());
+    return subscribeTelemetryConsent((next) => {
+      setAnalyticsConsentState(next);
+    });
+  }, []);
   const analyticsStatus = !(import.meta as ImportMeta & { env?: Record<string, string | undefined> }).env?.VITE_GA4_MEASUREMENT_ID
     ? { label: 'Not configured', tone: 'info' }
     : isAnalyticsEnabled()
@@ -1393,7 +1400,7 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
                     Privacy & Analytics
                   </SectionHeading>
                   <p className="text-xs text-surface-500 mt-1">
-                    Control Google Analytics (GA4) data collection for this workspace. Consent is denied by default.
+                    Control optional Google Analytics (GA4) and browser error diagnostics (Sentry) for this browser. Consent is denied by default and stays synchronized with the public consent banner.
                   </p>
                 </div>
 

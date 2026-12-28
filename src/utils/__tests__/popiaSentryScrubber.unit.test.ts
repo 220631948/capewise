@@ -59,8 +59,10 @@ import {
 } from '../popiaScrubber.ts';
 import {
   POSTGRES_SECRET_PATTERN,
+  scrubSentryBreadcrumb,
   scrubSentryEvent,
   scrubSentryText,
+  truncateCoordinates,
 } from '../sentryScrubber.ts';
 import { cn, scrubPopiaData } from '../../lib/utils.ts';
 import { beforeSendScrubber, scrubText } from '../../lib/sentry.ts';
@@ -330,4 +332,133 @@ test('pure scrubber modules have zero third-party imports and callers do not dup
     assert.equal(source.includes('AIzaSy'), false);
     assert.equal(source.includes('postgres:\\/\\/'), false);
   }
+});
+
+test('scrubSentryEvent recursively scrubs request, extra, contexts, tags, spans, and truncates coordinates', () => {
+  const event = {
+    transaction: `GET /api/parcels?email=jan@example.com&id=8001015009087`,
+    request: {
+      url: `https://app.capewise.co.za/api/parcels?phone=+27821234567`,
+      query_string: `owner="Jane Doe"&token="${SYNTHETIC_SK_KEY}"`,
+      headers: {
+        Authorization: 'Basic dXNlcjpwYXNz',
+        Cookie: 'session=abc123; theme=dark',
+        'X-Api-Key': 'raw-api-key-value',
+        'X-Custom-Note': `Contact jan@example.com`,
+      },
+      cookies: {
+        session: 'secret-cookie-value',
+      },
+      data: {
+        owner: '8001015009087',
+        coordinates: [18.42419, -33.92487],
+        polygon: [[[18.42419, -33.92487], [18.43678, -33.93123]]],
+      },
+    },
+    extra: {
+      nested: {
+        contact: '0821234567',
+        secret: SYNTHETIC_BEARER,
+        centroid: [18.42419, -33.92487],
+        bbox: [18.41111, -33.94444, 18.43333, -33.91111],
+      },
+    },
+    contexts: {
+      parcel: {
+        ownerEmail: 'owner@example.co.za',
+        lat: -33.92487,
+        lng: 18.42419,
+        point: [18.42419, -33.92487],
+      },
+    },
+    tags: {
+      caller: 'alice@example.com',
+      sa_id: '8001015009087',
+    },
+    spans: [
+      {
+        op: 'http.client',
+        description: `POST /api/dossier?email=jan@example.com`,
+        data: {
+          headers: { authorization: 'Bearer tok.en.sig' },
+          coordinates: [18.42419, -33.92487],
+          note: `Call +27821234567`,
+        },
+        tags: {
+          api_key: SYNTHETIC_GOOGLE_KEY,
+        },
+      },
+    ],
+  };
+
+  const result = scrubSentryEvent(event, scrubText);
+
+  assert.equal(result.transaction, 'GET /api/parcels?email=[REDACTED EMAIL]&id=[REDACTED ID]');
+  assert.equal(result.request.url, 'https://app.capewise.co.za/api/parcels?phone=[REDACTED PHONE]');
+  assert.ok(!String(result.request.query_string).includes('Jane Doe'));
+  assert.ok(!String(result.request.query_string).includes(SYNTHETIC_SK_KEY));
+  assert.equal(result.request.headers.Authorization, '[REDACTED_SECRET]');
+  assert.equal(result.request.headers.Cookie, '[REDACTED_SECRET]');
+  assert.equal(result.request.headers['X-Api-Key'], '[REDACTED_SECRET]');
+  assert.equal(result.request.headers['X-Custom-Note'], 'Contact [REDACTED EMAIL]');
+  assert.equal(result.request.cookies.session, '[REDACTED_SECRET]');
+  assert.equal(result.request.data.owner, '[REDACTED ID]');
+  assert.deepEqual(result.request.data.coordinates, [18.42, -33.92]);
+  assert.deepEqual(result.request.data.polygon, [[[18.42, -33.92], [18.44, -33.93]]]);
+
+  assert.equal(result.extra.nested.contact, '[REDACTED PHONE]');
+  assert.equal(result.extra.nested.secret, '[REDACTED_SECRET]');
+  assert.deepEqual(result.extra.nested.centroid, [18.42, -33.92]);
+  assert.deepEqual(result.extra.nested.bbox, [18.41, -33.94, 18.43, -33.91]);
+
+  assert.equal(result.contexts.parcel.ownerEmail, '[REDACTED EMAIL]');
+  assert.equal(result.contexts.parcel.lat, -33.92);
+  assert.equal(result.contexts.parcel.lng, 18.42);
+  assert.deepEqual(result.contexts.parcel.point, [18.42, -33.92]);
+
+  assert.equal(result.tags.caller, '[REDACTED EMAIL]');
+  assert.equal(result.tags.sa_id, '[REDACTED ID]');
+
+  assert.equal(result.spans[0].description, 'POST /api/dossier?email=[REDACTED EMAIL]');
+  assert.equal(result.spans[0].data.headers.authorization, '[REDACTED_SECRET]');
+  assert.deepEqual(result.spans[0].data.coordinates, [18.42, -33.92]);
+  assert.equal(result.spans[0].data.note, 'Call [REDACTED PHONE]');
+  assert.equal(result.spans[0].tags.api_key, '[REDACTED_SECRET]');
+});
+
+test('scrubSentryBreadcrumb scrubs nested data, headers, and coordinates without throwing on circular or frozen refs', () => {
+  const circular: Record<string, unknown> = {
+    email: 'jan@example.com',
+    coords: [18.42419, -33.92487],
+  };
+  circular.self = circular;
+
+  const frozen = Object.freeze({ readonlyText: 'jan@example.com' });
+  const throwingGetter: Record<string, unknown> = {};
+  Object.defineProperty(throwingGetter, 'boom', {
+    enumerable: true,
+    get() {
+      throw new Error('getter explosion');
+    },
+  });
+
+  const breadcrumb = {
+    message: `Fetched 8001015009087 ${SYNTHETIC_BEARER}`,
+    data: {
+      circular,
+      frozen,
+      throwingGetter,
+      headers: { Cookie: 'sid=xyz' },
+    },
+  };
+
+  assert.doesNotThrow(() => {
+    scrubSentryBreadcrumb(breadcrumb, scrubText);
+  });
+
+  assert.equal(breadcrumb.message, 'Fetched [REDACTED ID] [REDACTED_SECRET]');
+  assert.equal(circular.email, '[REDACTED EMAIL]');
+  assert.deepEqual(circular.coords, [18.42, -33.92]);
+  assert.equal(breadcrumb.data.headers.Cookie, '[REDACTED_SECRET]');
+  assert.deepEqual(truncateCoordinates([18.42419, -33.92487]), [18.42, -33.92]);
 });

@@ -107,6 +107,9 @@ import { APP_ROUTE_TABLE, type AppRouteTableEntry } from '@/config/appRouteTable
 const Toaster = lazy(() =>
   import('@/components/ui/Toaster').then(m => ({ default: m.Toaster }))
 );
+const TelemetryConsentBanner = lazy(() =>
+  import('@/components/layout/TelemetryConsentBanner').then(m => ({ default: m.TelemetryConsentBanner }))
+);
 
 // Route-split (2026-09-05 perf workstream + route-scoped provider shells):
 // the authenticated provider shell (/app/*), the /sources* health shell, and
@@ -448,6 +451,9 @@ export default function App() {
 
                   {/* Catch-all now lives inside PublicLayout (QA-F-006). */}
                 </Routes>
+              </Suspense>
+              <Suspense fallback={null}>
+                <TelemetryConsentBanner />
               </Suspense>
             </BrowserRouter>
           </OverlayRegistryProvider>

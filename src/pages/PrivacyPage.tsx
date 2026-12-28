@@ -122,13 +122,13 @@ export const PrivacyPage: React.FC = () => {
                   <Clock className="w-4 h-4" />
                 </div>
                 <div>
-                  <h3 className="font-semibold text-surface-200">Map &amp; view preferences</h3>
+                  <h3 className="font-semibold text-surface-200">Map, layout &amp; browser preferences</h3>
                   <p className="text-sm text-surface-300">
-                    View state (latitude, longitude, zoom), base map, theme, layer opacities. Stored in Firestore under <code className="font-mono text-surface-200">userPreferences/{'uid'}</code>.
+                    View state (latitude, longitude, zoom), base map, theme, and layer opacities are stored in Firestore under <code className="font-mono text-surface-200">userPreferences/{'uid'}</code>. Workspace panel sizes and your optional telemetry consent choice are stored locally in browser <code className="font-mono text-surface-200">localStorage</code>; no persistent layout or tracking cookies are set.
                   </p>
                   <p className="text-xs text-surface-300 mt-1">
-                    <strong>Retained:</strong> Until you delete your account or clear preferences.{' '}
-                    <strong>Deleted:</strong> via account deletion or sign-out.
+                    <strong>Retained:</strong> Until you delete your account or clear browser storage.{' '}
+                    <strong>Deleted:</strong> via account deletion, sign-out, or clearing site data in your browser.
                   </p>
                 </div>
               </div>
@@ -216,7 +216,12 @@ export const PrivacyPage: React.FC = () => {
                 <tr>
                   <td className="py-3 text-surface-200 font-mono">Google Analytics (GA4)</td>
                   <td className="py-3 text-surface-300">Nothing unless you consent</td>
-                  <td className="py-3 text-surface-300">Consent is denied by default; no beacon fires until you grant it in settings.</td>
+                  <td className="py-3 text-surface-300">Consent is denied by default; the GA4 script does not load and no beacon fires until you opt in via the consent banner or workspace settings.</td>
+                </tr>
+                <tr>
+                  <td className="py-3 text-surface-200 font-mono">Sentry (Error &amp; Performance Diagnostics)</td>
+                  <td className="py-3 text-surface-300">Scrubbed error &amp; trace diagnostics (browser: opt-in only; server: operational stability)</td>
+                  <td className="py-3 text-surface-300">Browser diagnostics stay disabled until you opt in via the consent banner or workspace settings. Client and server payloads, request headers, breadcrumbs, and traces are scrubbed of personal identifiers, tokens, and exact coordinates (truncated to 2 decimal places) before transmission.</td>
                 </tr>
                 <tr>
                   <td className="py-3 text-surface-200 font-mono">Other third parties</td>
@@ -284,7 +289,13 @@ export const PrivacyPage: React.FC = () => {
                   <td className="py-2.5 pr-3 text-surface-200 font-mono">Google Analytics (GA4)</td>
                   <td className="py-2.5 pr-3 text-surface-300">Google Cloud (opt-in only)</td>
                   <td className="py-2.5 pr-3 text-surface-300">Aggregated telemetry only after explicit consent</td>
-                  <td className="py-2.5 text-surface-300">Denied by default under POPIA consent controls</td>
+                  <td className="py-2.5 text-surface-300">Script loading and beacons deferred until opt-in via the consent banner or settings</td>
+                </tr>
+                <tr>
+                  <td className="py-2.5 pr-3 text-surface-200 font-mono">Sentry</td>
+                  <td className="py-2.5 pr-3 text-surface-300">Managed cloud ingestion (US / EU)</td>
+                  <td className="py-2.5 pr-3 text-surface-300">Scrubbed crash &amp; performance diagnostics (browser opt-in only; server stability)</td>
+                  <td className="py-2.5 text-surface-300">Browser SDK gated on consent; automated scrubber strips SA IDs, emails, phones, secrets, headers, and truncates coordinates before egress</td>
                 </tr>
               </tbody>
             </Table>

@@ -26,7 +26,10 @@ import {
   resolveServerSentryEnvironment,
   resolveServerSentryRelease,
   scrubServerText,
+  serverBeforeBreadcrumbScrubber,
   serverBeforeSendScrubber,
+  serverBeforeSendTransactionScrubber,
+  type ServerTransactionEvent,
 } from '../sentry';
 
 async function withTestServer(
@@ -355,5 +358,57 @@ describe('backend POPIA scrubbing and static wiring contracts', () => {
       serverTs.includes('setupServerErrorHandler(app)'),
       'server.ts must mount setupServerErrorHandler(app)'
     );
+    assert.ok(
+      serverSentryCodeOnly.includes('beforeSendTransaction: serverBeforeSendTransactionScrubber'),
+      'src/server/sentry.ts must register beforeSendTransaction hook'
+    );
+    assert.ok(
+      serverSentryCodeOnly.includes('beforeBreadcrumb: serverBeforeBreadcrumbScrubber'),
+      'src/server/sentry.ts must register beforeBreadcrumb hook'
+    );
+  });
+
+  test('serverBeforeSendTransactionScrubber and serverBeforeBreadcrumbScrubber redact PII, secrets, headers, and coordinates', () => {
+    const pgUrl = ['postgres://', 'svc', ':', 'secret', '@db.internal:5432/capewise'].join('');
+    const tx = serverBeforeSendTransactionScrubber({
+      transaction: 'POST /api/dossiers?email=jan+1@example.com',
+      request: {
+        headers: {
+          authorization: 'Bearer server.jwt.token',
+          'x-api-key': 'secret-key',
+        },
+      },
+      extra: {
+        dbUrl: pgUrl,
+        coordinates: [18.42419, -33.92487],
+      },
+      spans: [
+        {
+          description: 'SELECT * FROM parcels WHERE id = 8001015009087',
+          data: { point: [18.42419, -33.92487] },
+        },
+      ],
+    } as unknown as ServerTransactionEvent);
+
+    assert.ok(tx);
+    assert.ok(!tx.transaction?.includes('jan+1@example.com'));
+    assert.strictEqual(tx.request?.headers?.authorization, '[REDACTED_SECRET]');
+    assert.strictEqual(tx.request?.headers?.['x-api-key'], '[REDACTED_SECRET]');
+    assert.ok(!String(tx.extra?.dbUrl).includes('svc:secret'));
+    assert.deepStrictEqual(tx.extra?.coordinates, [18.42, -33.92]);
+    assert.ok(!tx.spans?.[0]?.description?.includes('8001015009087'));
+    assert.deepStrictEqual(tx.spans?.[0]?.data?.point, [18.42, -33.92]);
+
+    const crumb = serverBeforeBreadcrumbScrubber({
+      message: `Connected ${pgUrl} for 0821234567`,
+      data: {
+        centroid: [18.42419, -33.92487],
+      },
+    } as unknown as SentryTypes.Breadcrumb);
+
+    assert.ok(crumb);
+    assert.ok(!crumb.message?.includes('svc:secret'));
+    assert.ok(!crumb.message?.includes('0821234567'));
+    assert.deepStrictEqual(crumb.data?.centroid, [18.42, -33.92]);
   });
 });
