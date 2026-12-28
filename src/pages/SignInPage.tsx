@@ -73,8 +73,9 @@ const WebGLBackground = lazy(() =>
 import { ShieldCheck, MapPin, Eye, EyeOff, AlertCircle, CheckCircle } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import {
+  buildAuthUrlWithReturnTo,
   isInviteJoinReturnDestination,
-  resolveInternalReturnDestination,
+  resolveAuthReturnDestination,
 } from '@/utils/returnPath';
 import { AUTH_COPY } from '@/utils/displayCopy';
 
@@ -138,7 +139,7 @@ export const SignInPage = () => {
 
   useEffect(() => {
     if (user && !isProvisioningWorkspace) {
-      navigate(resolveInternalReturnDestination(location.state?.from), { replace: true });
+      navigate(resolveAuthReturnDestination(location.state?.from, location.search), { replace: true });
     }
   }, [user, isProvisioningWorkspace, navigate, location]);
 
@@ -195,7 +196,13 @@ export const SignInPage = () => {
     }
   };
 
-  const isInviteClaimFlow = isInviteJoinReturnDestination(location.state?.from);
+  const isInviteClaimFlow = isInviteJoinReturnDestination(
+    resolveAuthReturnDestination(location.state?.from, location.search, ''),
+  );
+  const signUpHref = buildAuthUrlWithReturnTo(
+    '/sign-up',
+    location.state?.from ?? { pathname: location.pathname, search: location.search },
+  );
 
   const handleGoogleSignIn = () => {
     setError('');
@@ -414,7 +421,7 @@ export const SignInPage = () => {
           <CardFooter className="flex flex-col gap-5 bg-surface-50/[0.02] p-8 pt-6 border-t border-surface-700/40">
              <div className="text-center w-full">
               <p className="text-xs text-surface-200 font-light">
-                New to CapeWise? <InlineLink to="/sign-up" state={location.state} tone="editorial">Create an account</InlineLink>
+                New to CapeWise? <InlineLink to={signUpHref} state={location.state} tone="editorial">Create an account</InlineLink>
               </p>
             </div>
             <div className="flex w-full items-center justify-center gap-4">

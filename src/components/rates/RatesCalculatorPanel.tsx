@@ -34,6 +34,9 @@
  *   Output: 0ms post-SAPOA rates schedule, statutory rebates/VAT disclosures
  *
  * CHANGE NOTES:
+ *   - 2026-12-27: Added sessionStorage draft fallback hydration when URL params are absent,
+ *     enabled signed-in snapshot saves on /rates, and added sign-up ?returnTo= and dossier
+ *     checkout actions for unauthenticated visitors.
  *   - 2026-11-11: Created for Slice 1A post-SAPOA CoCT FY2026/27 rates launch.
  *
  * AI AGENT NOTES:
@@ -42,7 +45,7 @@
  * ============================================================
  */
 
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router';
 import {
   Calculator,
@@ -58,6 +61,8 @@ import {
   Trash2,
   Download,
   FileText,
+  UserPlus,
+  CreditCard,
 } from 'lucide-react';
 import {
   COCT_POST_SAPOA_2026_27_FACTORS,
@@ -73,10 +78,26 @@ import {
   type RatesSnapshotRecord,
 } from '@/services/proformaExportService';
 import { useToast } from '@/components/ui/useToast';
+import { useOptionalAuth } from '@/contexts/AuthContext';
 import { formatZar } from '@/utils/formatters';
+import { buildAuthUrlWithReturnTo } from '@/utils/returnPath';
+
+const CommercialSnapshotCheckoutModal = lazy(() =>
+  import('@/components/commercial/CommercialSnapshotCheckoutModal').then((m) => ({
+    default: m.CommercialSnapshotCheckoutModal,
+  }))
+);
 
 const WHOLE_ZAR_OPTIONS = { spaceAfterSymbol: true } as const;
 const MAX_SAVED_SNAPSHOTS = 5;
+export const RATES_DRAFT_STORAGE_KEY = 'capewise:rates-calculator:draft';
+
+export interface RatesCalculatorDraft {
+  marketValueZar: number;
+  category: CoctRatesCategory;
+  meterSizeMm: CoctWaterMeterSizeMm;
+  includeFixedUtilities: boolean;
+}
 
 function getRatesSnapshotStorageKey(erfNumber?: string): string {
   return `capewise:rates-snapshot:${erfNumber || 'custom'}`;
@@ -206,6 +227,46 @@ export interface RatesCalculatorPanelProps {
 
 const METER_SIZES_MM: CoctWaterMeterSizeMm[] = [15, 20, 25, 40, 50, 80, 100, 150];
 
+export function readRatesCalculatorDraft(): RatesCalculatorDraft | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = window.sessionStorage?.getItem(RATES_DRAFT_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed: unknown = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object') return null;
+    const obj = parsed as Record<string, unknown>;
+    const marketValueZar = Number(obj.marketValueZar);
+    if (!Number.isFinite(marketValueZar) || marketValueZar < 0) return null;
+    const category: CoctRatesCategory = isValidCategory(obj.category) ? obj.category : 'residential';
+    const meterCandidate = Number(obj.meterSizeMm);
+    const meterSizeMm = (
+      METER_SIZES_MM.includes(meterCandidate as CoctWaterMeterSizeMm) ? meterCandidate : 15
+    ) as CoctWaterMeterSizeMm;
+    const includeFixedUtilities =
+      typeof obj.includeFixedUtilities === 'boolean' ? obj.includeFixedUtilities : true;
+    return {
+      marketValueZar,
+      category,
+      meterSizeMm,
+      includeFixedUtilities,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function buildRatesSignUpUrl(params: {
+  marketValueZar: number | null;
+  category: CoctRatesCategory;
+}): string {
+  const query = new URLSearchParams();
+  if (params.marketValueZar !== null && Number.isFinite(params.marketValueZar) && params.marketValueZar >= 0) {
+    query.set('val', String(params.marketValueZar));
+  }
+  query.set('cat', params.category);
+  return buildAuthUrlWithReturnTo('/sign-up', `/rates?${query.toString()}`);
+}
+
 const CATEGORY_OPTIONS: Array<{
   id: CoctRatesCategory;
   label: string;
@@ -239,24 +300,45 @@ function inferCategoryFromZoning(zoning?: string): CoctRatesCategory {
 
 export const RatesCalculatorPanel: React.FC<RatesCalculatorPanelProps> = ({
   variant = 'workspace',
-  initialValuationZar = 2_500_000,
+  initialValuationZar,
   initialCategory,
-  initialMeterSizeMm = 15,
+  initialMeterSizeMm,
   erfNumber,
   zoning,
   uiFlagsOverride,
   onClose,
 }) => {
   const isEditorial = variant === 'editorial';
+  const authContext = useOptionalAuth();
+  const authUser = authContext?.user ?? null;
+  const isAuthenticated = Boolean(authUser);
 
-  const [rawInput, setRawInput] = useState<string>(
-    Number.isFinite(initialValuationZar) && initialValuationZar >= 0 ? String(initialValuationZar) : ''
+  const initialDraft = useMemo(
+    () => (!erfNumber ? readRatesCalculatorDraft() : null),
+    [erfNumber]
   );
+
+  const [rawInput, setRawInput] = useState<string>(() => {
+    if (initialValuationZar !== undefined) {
+      return Number.isFinite(initialValuationZar) && initialValuationZar >= 0
+        ? String(initialValuationZar)
+        : '';
+    }
+    if (initialDraft) {
+      return String(initialDraft.marketValueZar);
+    }
+    return '2500000';
+  });
   const [category, setCategory] = useState<CoctRatesCategory>(
-    initialCategory ?? inferCategoryFromZoning(zoning)
+    () => initialCategory ?? initialDraft?.category ?? inferCategoryFromZoning(zoning)
   );
-  const [meterSizeMm, setMeterSizeMm] = useState<CoctWaterMeterSizeMm>(initialMeterSizeMm);
-  const [includeFixedUtilities, setIncludeFixedUtilities] = useState<boolean>(true);
+  const [meterSizeMm, setMeterSizeMm] = useState<CoctWaterMeterSizeMm>(
+    () => initialMeterSizeMm ?? initialDraft?.meterSizeMm ?? 15
+  );
+  const [includeFixedUtilities, setIncludeFixedUtilities] = useState<boolean>(
+    () => (typeof initialDraft?.includeFixedUtilities === 'boolean' ? initialDraft.includeFixedUtilities : true)
+  );
+  const [checkoutOpen, setCheckoutOpen] = useState<boolean>(false);
   const [touched, setTouched] = useState<boolean>(false);
   const [isOffline, setIsOffline] = useState<boolean>(() =>
     typeof navigator !== 'undefined' ? !navigator.onLine : false
@@ -327,7 +409,7 @@ export const RatesCalculatorPanel: React.FC<RatesCalculatorPanelProps> = ({
     persistTimerRef.current = setTimeout(() => {
       try {
         window.sessionStorage?.setItem(
-          'capewise:rates-calculator:draft',
+          RATES_DRAFT_STORAGE_KEY,
           JSON.stringify({
             marketValueZar: calculation.marketValueZar,
             category,
@@ -367,8 +449,17 @@ export const RatesCalculatorPanel: React.FC<RatesCalculatorPanelProps> = ({
     setSaveNotice('idle');
   };
 
+  const signUpReturnUrl = useMemo(
+    () =>
+      buildRatesSignUpUrl({
+        marketValueZar: calculation?.marketValueZar ?? null,
+        category,
+      }),
+    [calculation?.marketValueZar, category]
+  );
+
   const handleSaveSnapshot = () => {
-    if (variant === 'editorial') {
+    if (variant === 'editorial' && !isAuthenticated) {
       setSaveNotice('unauthorized');
       return;
     }
@@ -828,6 +919,26 @@ export const RatesCalculatorPanel: React.FC<RatesCalculatorPanelProps> = ({
                 <span>{isExportingPdf ? 'Building PDF...' : 'Export PDF'}</span>
               </button>
 
+              {isEditorial && !isAuthenticated && (
+                <>
+                  <Link
+                    to={signUpReturnUrl}
+                    className="inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-primary-600 px-4 py-2 text-xs font-semibold text-surface-50 hover:bg-primary-700 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                  >
+                    <UserPlus className="h-4 w-4" aria-hidden="true" />
+                    <span>Sign up to save</span>
+                  </Link>
+                  <button
+                    type="button"
+                    onClick={() => setCheckoutOpen(true)}
+                    className="inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-primary-500/50 bg-primary-500/10 px-4 py-2 text-xs font-semibold text-primary-300 hover:bg-primary-500/20 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                  >
+                    <CreditCard className="h-4 w-4" aria-hidden="true" />
+                    <span>Order Feasibility Dossier</span>
+                  </button>
+                </>
+              )}
+
               {isEditorial && (
                 <Link
                   to="/app/map"
@@ -945,6 +1056,17 @@ export const RatesCalculatorPanel: React.FC<RatesCalculatorPanelProps> = ({
             municipal rates immediately.
           </p>
         </div>
+      )}
+      {checkoutOpen && (
+        <Suspense fallback={null}>
+          <CommercialSnapshotCheckoutModal
+            isOpen={checkoutOpen}
+            onClose={() => setCheckoutOpen(false)}
+            user={authUser}
+            erfNumber={erfNumber || ''}
+            suburb=""
+          />
+        </Suspense>
       )}
     </section>
   );

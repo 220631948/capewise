@@ -162,6 +162,7 @@ import { AppTitleContext, useAppRouteTitle } from '@/hooks/useAppRouteTitle';
 import { AppScrollContainerContext } from '@/hooks/useAppScrollContainer';
 import { useRouteTitleFallback } from '@/hooks/useRouteMeta';
 import { ApiErrorBanner } from '@/components/ui/ApiErrorBanner';
+import { GuestDealsImportBanner } from '@/components/deals/GuestDealsImportBanner';
 import { useApiErrorStore } from '@/lib/apiError';
 import { formatRoleLabel, formatWorkspaceLabel } from '@/utils/displayCopy';
 import { canManageBilling } from '@/lib/roles';
@@ -432,6 +433,9 @@ export const AppLayout = () => {
         )}
 
         {activeOperationalBanner === 'apiError' && <ApiErrorBanner />}
+
+        {/* Dismissible guest deals import banner for authenticated workspace sessions */}
+        {user && <GuestDealsImportBanner />}
 
         {/* Top Global Command Navigation Header (Jakob's Law) */}
         <header className={cn(

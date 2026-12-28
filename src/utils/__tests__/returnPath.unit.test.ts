@@ -37,8 +37,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  buildAuthUrlWithReturnTo,
+  formatInternalReturnPath,
   isInviteJoinReturnDestination,
   isSafeInternalPath,
+  parseReturnToParam,
+  resolveAuthReturnDestination,
   resolveInternalReturnDestination,
 } from '../returnPath.ts';
 
@@ -131,4 +135,65 @@ test('isInviteJoinReturnDestination detects safe /join?invite= targets and rejec
     false,
   );
   assert.equal(isInviteJoinReturnDestination(null), false);
+});
+
+test('formatInternalReturnPath and parseReturnToParam validate internal paths and reject open redirects', () => {
+  assert.equal(
+    formatInternalReturnPath({ pathname: '/rates', search: '?val=3500000&cat=commercial', hash: '' }),
+    '/rates?val=3500000&cat=commercial',
+  );
+  assert.equal(formatInternalReturnPath('//evil.example/rates'), null);
+  assert.equal(formatInternalReturnPath('https://evil.example/rates'), null);
+  assert.equal(formatInternalReturnPath('/\\evil.example'), null);
+
+  assert.equal(
+    parseReturnToParam(`?returnTo=${encodeURIComponent('/rates?val=2500000&cat=residential')}`),
+    '/rates?val=2500000&cat=residential',
+  );
+  assert.equal(parseReturnToParam(`?returnTo=${encodeURIComponent('//evil.example/phish')}`), null);
+  assert.equal(parseReturnToParam(`?returnTo=${encodeURIComponent('https://evil.example')}`), null);
+  assert.equal(parseReturnToParam(`?returnTo=${encodeURIComponent('/\\evil.example')}`), null);
+  assert.equal(parseReturnToParam(''), null);
+});
+
+test('buildAuthUrlWithReturnTo encodes return paths and avoids nesting auth routes', () => {
+  assert.equal(
+    buildAuthUrlWithReturnTo('/sign-in', { pathname: '/rates', search: '?val=4000000&cat=commercial' }),
+    `/sign-in?returnTo=${encodeURIComponent('/rates?val=4000000&cat=commercial')}`,
+  );
+  assert.equal(
+    buildAuthUrlWithReturnTo('/sign-up', {
+      pathname: '/sign-in',
+      search: `?returnTo=${encodeURIComponent('/rates?val=4000000&cat=commercial')}`,
+    }),
+    `/sign-up?returnTo=${encodeURIComponent('/rates?val=4000000&cat=commercial')}`,
+  );
+  assert.equal(buildAuthUrlWithReturnTo('/sign-up', { pathname: '/sign-in', search: '' }), '/sign-up');
+  assert.equal(buildAuthUrlWithReturnTo('/sign-in', '//evil.example'), '/sign-in');
+});
+
+test('resolveAuthReturnDestination prefers location.state.from, falls back to ?returnTo=, then /app/map', () => {
+  assert.deepEqual(
+    resolveAuthReturnDestination(
+      { pathname: '/app/deals', search: '?view=table', hash: '' },
+      `?returnTo=${encodeURIComponent('/rates?val=3000000')}`,
+    ),
+    { pathname: '/app/deals', search: '?view=table', hash: '' },
+  );
+  assert.equal(
+    resolveAuthReturnDestination(undefined, `?returnTo=${encodeURIComponent('/rates?val=3000000&cat=commercial')}`),
+    '/rates?val=3000000&cat=commercial',
+  );
+  assert.equal(
+    resolveAuthReturnDestination(
+      { pathname: '//evil.example' },
+      `?returnTo=${encodeURIComponent('/rates')}`,
+    ),
+    '/rates',
+  );
+  assert.equal(
+    resolveAuthReturnDestination(undefined, `?returnTo=${encodeURIComponent('https://evil.example')}`),
+    '/app/map',
+  );
+  assert.equal(resolveAuthReturnDestination(undefined, ''), '/app/map');
 });

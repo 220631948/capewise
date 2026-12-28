@@ -22,6 +22,7 @@
  *   - DealStage, DealRecord (canonical, re-exported from domain.ts)
  *   - useDeals()
  *   - fetchDeals / createDeal / updateDeal / updateDealStage / deleteDeal
+ *   - guestSessionDeals / importGuestDeals / discardGuestDeals
  *
  * DEPENDENCIES:
  *   - firebase/firestore
@@ -46,6 +47,9 @@
  *   - Added robust sessionStorage fallback for guest/unauthenticated users so
  *     deals created in the map or table persist across route transitions.
  *   - 2026-09-04: Silenced permission warning spam in dev mode when using local fallback.
+ *   - 2026-12-27: Added explicit guest deal handoff (guestSessionDeals, importGuestDeals,
+ *     discardGuestDeals) so authenticated users confirm importing capewise_session_deals
+ *     before writing to Firestore.
  *   - 2026-12-25: Added real user- and tenant-scoped localStorage staging queue,
  *     transient vs permanent Firestore error classification, structured mutation
  *     outcomes ('persisted' | 'staged_locally' | 'failed'), and idempotent retryPendingSync().
@@ -60,7 +64,7 @@ import { collection, query, where, doc, deleteDoc } from 'firebase/firestore';
 import { setDoc, updateDoc, getDocs } from '@/lib/safeFirestore';
 import { db } from '@/lib/firebase';
 import { useAuth } from '@/contexts/AuthContext';
-import { useWorkspace } from '@/contexts/WorkspaceContext';
+import { useOptionalWorkspace } from '@/contexts/WorkspaceContext';
 import type { DealRecord, DealStage } from '@/types/domain';
 import { normalizeDealStage } from '@/types/domain';
 import {
@@ -79,26 +83,166 @@ import {
   type RetryPendingSyncResult,
 } from '@/lib/dealSyncQueue';
 
-const SESSION_STORAGE_KEY = 'capewise_session_deals';
+export const GUEST_SESSION_DEALS_KEY = 'capewise_session_deals';
+export const GUEST_SESSION_DEALS_UPDATED_EVENT = 'capewise:guest-session-deals-updated';
 
-function getSessionDeals(): DealRecord[] {
+export interface ImportGuestDealsResult {
+  importedCount: number;
+  stagedCount: number;
+  failedCount: number;
+  errors: string[];
+}
+
+export function getGuestSessionDeals(): DealRecord[] {
+  if (typeof sessionStorage === 'undefined') return [];
   try {
-    const raw = sessionStorage.getItem(SESSION_STORAGE_KEY);
+    const raw = sessionStorage.getItem(GUEST_SESSION_DEALS_KEY);
     if (!raw) return [];
     const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed : [];
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter((item): item is DealRecord => Boolean(item) && typeof item === 'object')
+      .map((item) => ({
+        ...item,
+        stage: normalizeDealStage(String((item as { stage?: unknown }).stage ?? 'lead')),
+      }));
   } catch {
     return [];
   }
 }
 
-function saveSessionDeals(deals: DealRecord[]): boolean {
+function getSessionDeals(): DealRecord[] {
+  return getGuestSessionDeals();
+}
+
+function notifyGuestSessionDealsUpdated(): void {
+  if (typeof window === 'undefined') return;
   try {
-    sessionStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(deals));
+    window.dispatchEvent(new CustomEvent(GUEST_SESSION_DEALS_UPDATED_EVENT));
+  } catch {
+    // Non-fatal in non-DOM environments
+  }
+}
+
+function saveSessionDeals(deals: DealRecord[]): boolean {
+  if (typeof sessionStorage === 'undefined') return false;
+  try {
+    sessionStorage.setItem(GUEST_SESSION_DEALS_KEY, JSON.stringify(deals));
+    notifyGuestSessionDealsUpdated();
     return true;
   } catch {
     return false;
   }
+}
+
+function clearSessionDeals(): void {
+  if (typeof sessionStorage === 'undefined') return;
+  try {
+    sessionStorage.removeItem(GUEST_SESSION_DEALS_KEY);
+  } catch {
+    // Ignore restricted storage environments cleanly
+  }
+  notifyGuestSessionDealsUpdated();
+}
+
+function stripUndefinedFields<T extends Record<string, unknown>>(payload: T): T {
+  const cleaned: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(payload)) {
+    if (value !== undefined) {
+      cleaned[key] = value;
+    }
+  }
+  return cleaned as T;
+}
+
+export interface MigrateGuestDealsParams {
+  ownerUid: string;
+  tenantId: string;
+  persistDeal: (deal: DealRecord) => Promise<void>;
+  onPendingItemsChange?: (items: PendingDealOperation[]) => void;
+}
+
+export function discardGuestSessionDeals(): void {
+  clearSessionDeals();
+}
+
+export async function migrateGuestSessionDeals({
+  ownerUid,
+  tenantId,
+  persistDeal,
+  onPendingItemsChange,
+}: MigrateGuestDealsParams): Promise<{
+  result: ImportGuestDealsResult;
+  remainingGuestDeals: DealRecord[];
+}> {
+  const pendingGuestDeals = getGuestSessionDeals();
+  if (pendingGuestDeals.length === 0) {
+    return {
+      result: { importedCount: 0, stagedCount: 0, failedCount: 0, errors: [] },
+      remainingGuestDeals: [],
+    };
+  }
+
+  let importedCount = 0;
+  let stagedCount = 0;
+  let failedCount = 0;
+  const errors: string[] = [];
+  const remainingGuestDeals: DealRecord[] = [];
+  const now = new Date().toISOString();
+
+  for (const guestDeal of pendingGuestDeals) {
+    const dealId =
+      typeof guestDeal.id === 'string' && guestDeal.id.trim()
+        ? guestDeal.id
+        : crypto.randomUUID();
+    const migratedDeal = stripUndefinedFields({
+      ...guestDeal,
+      id: dealId,
+      stage: normalizeDealStage(String(guestDeal.stage || 'lead')),
+      ownerUid,
+      tenantId,
+      createdAt:
+        typeof guestDeal.createdAt === 'string' && guestDeal.createdAt.trim()
+          ? guestDeal.createdAt
+          : now,
+      updatedAt: now,
+    }) as DealRecord;
+
+    try {
+      await persistDeal(migratedDeal);
+      importedCount += 1;
+    } catch (err: unknown) {
+      const message = formatDealErrorMessage(err, 'Failed to import guest deal.');
+      const classification = classifyDealWriteError(err);
+      if (classification === 'transient') {
+        const staged = enqueuePendingDealCreate(ownerUid, tenantId, migratedDeal, message);
+        if (staged.ok) {
+          stagedCount += 1;
+          onPendingItemsChange?.(staged.items);
+          notifyPendingDealsUpdated(ownerUid, tenantId);
+        } else {
+          failedCount += 1;
+          errors.push(staged.error || message);
+          remainingGuestDeals.push(guestDeal);
+        }
+      } else {
+        failedCount += 1;
+        errors.push(message);
+        remainingGuestDeals.push(guestDeal);
+      }
+    }
+  }
+
+  if (remainingGuestDeals.length === 0) {
+    clearSessionDeals();
+  } else {
+    saveSessionDeals(remainingGuestDeals);
+  }
+
+  return {
+    result: { importedCount, stagedCount, failedCount, errors },
+    remainingGuestDeals,
+  };
 }
 
 function notifyPendingDealsUpdated(ownerUid: string, tenantId: string): void {
@@ -140,13 +284,17 @@ export class DealMutationError extends Error {
 
 export function useDeals() {
   const { user, claims } = useAuth();
-  const { activeProject } = useWorkspace();
+  const workspace = useOptionalWorkspace();
+  const activeProject = workspace?.activeProject ?? null;
   const [deals, setDeals] = useState<DealRecord[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [pendingSyncItems, setPendingSyncItems] = useState<PendingDealOperation[]>([]);
   const [isSyncingPending, setIsSyncingPending] = useState(false);
+  const [guestSessionDeals, setGuestSessionDeals] = useState<DealRecord[]>([]);
+  const [isImportingGuestDeals, setIsImportingGuestDeals] = useState(false);
   const isSyncingRef = useRef(false);
+  const isImportingGuestRef = useRef(false);
 
   const effectiveTenantId = useMemo(() => {
     const claimTenant = typeof claims?.tenantId === 'string' && claims.tenantId.trim() ? claims.tenantId : null;
@@ -192,6 +340,26 @@ export function useDeals() {
       window.removeEventListener(PENDING_DEALS_UPDATED_EVENT, handleUpdated);
     };
   }, [user?.uid, effectiveTenantId]);
+
+  // Surface saved guest session deals for authenticated users without auto-writing to Firestore
+  useEffect(() => {
+    if (!user?.uid) {
+      setGuestSessionDeals([]);
+      return;
+    }
+
+    const syncGuestDeals = () => {
+      setGuestSessionDeals(getGuestSessionDeals());
+    };
+
+    syncGuestDeals();
+
+    if (typeof window === 'undefined') return;
+    window.addEventListener(GUEST_SESSION_DEALS_UPDATED_EVENT, syncGuestDeals);
+    return () => {
+      window.removeEventListener(GUEST_SESSION_DEALS_UPDATED_EVENT, syncGuestDeals);
+    };
+  }, [user?.uid]);
 
   const fetchDeals = useCallback(async () => {
     setIsLoading(true);
@@ -539,6 +707,47 @@ export function useDeals() {
     setDeals(prev => prev.filter(d => d.id !== id));
   };
 
+  const discardGuestDeals = useCallback(() => {
+    discardGuestSessionDeals();
+    setGuestSessionDeals([]);
+  }, []);
+
+  const importGuestDeals = useCallback(async (): Promise<ImportGuestDealsResult> => {
+    if (!user?.uid) {
+      return { importedCount: 0, stagedCount: 0, failedCount: 0, errors: [] };
+    }
+    if (isImportingGuestRef.current) {
+      return { importedCount: 0, stagedCount: 0, failedCount: 0, errors: [] };
+    }
+
+    isImportingGuestRef.current = true;
+    setIsImportingGuestDeals(true);
+
+    try {
+      const { result, remainingGuestDeals } = await migrateGuestSessionDeals({
+        ownerUid: user.uid,
+        tenantId: effectiveTenantId,
+        persistDeal: async (migratedDeal) => {
+          await setDoc(doc(db, 'deals', migratedDeal.id), migratedDeal);
+        },
+        onPendingItemsChange: (items) => {
+          setPendingSyncItems(items);
+        },
+      });
+
+      setGuestSessionDeals(remainingGuestDeals);
+
+      if (result.importedCount > 0 || result.stagedCount > 0) {
+        await fetchDeals();
+      }
+
+      return result;
+    } finally {
+      isImportingGuestRef.current = false;
+      setIsImportingGuestDeals(false);
+    }
+  }, [user?.uid, effectiveTenantId, fetchDeals]);
+
   return {
     deals,
     isLoading,
@@ -546,10 +755,14 @@ export function useDeals() {
     pendingSyncItems,
     pendingDealIds,
     isSyncingPending,
+    guestSessionDeals,
+    isImportingGuestDeals,
     fetchDeals,
     createDeal,
     updateDealStage,
     retryPendingSync,
+    importGuestDeals,
+    discardGuestDeals,
     updateDeal,
     deleteDeal,
   };

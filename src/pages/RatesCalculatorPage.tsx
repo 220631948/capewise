@@ -48,6 +48,15 @@ function parseCategory(raw: string | null): CoctRatesCategory | undefined {
   return undefined;
 }
 
+function parseValuationParam(raw: string | null): number | undefined {
+  if (raw === null) return undefined;
+  const trimmed = raw.trim();
+  if (!trimmed) return undefined;
+  const parsed = Number(trimmed);
+  if (!Number.isFinite(parsed) || parsed < 0) return undefined;
+  return parsed;
+}
+
 export const RatesCalculatorPage: React.FC = () => {
   useRouteMeta({
     title: 'Cape Town FY2026/27 Municipal Rates Calculator — CapeWise GIS',
@@ -56,10 +65,12 @@ export const RatesCalculatorPage: React.FC = () => {
   });
 
   const [searchParams] = useSearchParams();
-  const rawVal = Number(searchParams.get('val'));
-  const initialValuationZar =
-    searchParams.has('val') && Number.isFinite(rawVal) && rawVal >= 0 ? rawVal : 2_500_000;
-  const initialCategory = parseCategory(searchParams.get('cat'));
+  const hasValParam = searchParams.has('val');
+  const parsedVal = parseValuationParam(searchParams.get('val'));
+  const initialValuationZar = hasValParam ? (parsedVal ?? 2_500_000) : undefined;
+  const hasCatParam = searchParams.has('cat');
+  const parsedCat = parseCategory(searchParams.get('cat'));
+  const initialCategory = hasCatParam ? (parsedCat ?? 'residential') : undefined;
 
   return (
     <div className="public-editorial min-h-screen bg-surface-950 text-surface-100 py-12 px-4 sm:px-6 lg:px-8">

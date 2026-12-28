@@ -69,6 +69,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import { useRouteFocusReset } from '@/hooks/useRouteFocusReset';
 import { useScrollPaddingOffset } from '@/hooks/useScrollPaddingOffset';
 import { RouteErrorBoundary } from '@/components/layout/RouteErrorBoundary';
+import { buildAuthUrlWithReturnTo } from '@/utils/returnPath';
 
 export const PublicLayout: React.FC = () => {
   const { user, logout } = useAuth();
@@ -103,6 +104,10 @@ export const PublicLayout: React.FC = () => {
           '--hud-top-inset': `calc(env(safe-area-inset-top, 0px) + ${headerChromeHeight}px)`,
         } as React.CSSProperties)
       : undefined;
+
+  const returnToSource = { pathname: location.pathname, search: location.search };
+  const signInTo = buildAuthUrlWithReturnTo('/sign-in', returnToSource);
+  const signUpTo = buildAuthUrlWithReturnTo('/sign-up', returnToSource);
 
   return (
     <div
@@ -161,10 +166,10 @@ export const PublicLayout: React.FC = () => {
             ) : (
               <>
                 <Button variant="ghost" asChild className="hidden sm:inline-flex min-h-[44px] text-surface-200 hover:text-white hover:bg-surface-800 font-semibold text-xs">
-                  <Link to="/sign-in">Sign In</Link>
+                  <Link to={signInTo} state={{ from: location }}>Sign In</Link>
                 </Button>
                 <Button asChild className="min-h-[44px] bg-primary-600 hover:bg-primary-700 dark:bg-primary-600 dark:hover:bg-primary-700 text-white font-bold rounded-full px-3 sm:px-6 shadow-lg shadow-primary-600/20 border-0 text-xs focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]">
-                  <Link to="/sign-up">Get Started</Link>
+                  <Link to={signUpTo} state={{ from: location }}>Get Started</Link>
                 </Button>
               </>
             )}
@@ -223,7 +228,8 @@ export const PublicLayout: React.FC = () => {
               </Link>
               {!user ? (
                 <Link
-                  to="/sign-in"
+                  to={signInTo}
+                  state={{ from: location }}
                   onClick={() => setMobileNavOpen(false)}
                   className="min-h-[44px] inline-flex items-center px-3 rounded-lg hover:bg-surface-900 hover:text-primary-400 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
                 >
