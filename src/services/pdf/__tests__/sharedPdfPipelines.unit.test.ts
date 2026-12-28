@@ -51,6 +51,8 @@ import zlib from 'node:zlib';
 import { PDFArray, PDFDocument, PDFName, PDFRawStream } from 'pdf-lib';
 import { buildPropertyReportPdfBytes } from '@/services/pdf/propertyReportPdfBuilder';
 import { buildDealMemoPdfBytes } from '@/services/pdf/dealMemoPdfBuilder';
+import { buildOsintReportPdfBytes } from '@/services/pdf/osintReportPdfBuilder';
+import { buildProjectPreflightPdfBytes } from '@/services/pdf/projectPreflightPdfBuilder';
 import {
   buildDossierPdfFromPayload,
   DEFAULT_ADVISORY_WATERMARK_TEXT,
@@ -330,7 +332,84 @@ describe('Shared pdf-lib Vector Report Pipelines', () => {
     }
   });
 
-  test('5. Bundle & Print Hygiene: zero eager pdf-lib imports, zero react-to-print, zero window.print in report workflows', () => {
+  test('5. OSINT report builder outputs deterministic A4 vector PDF with explicit fallbacks for missing verification metadata', async () => {
+    const verifiedPdf = await buildOsintReportPdfBytes({
+      layerId: 'layer-heritage_sites',
+      properties: {
+        SITE_NAME: 'Bo-Kaap Heritage Precinct',
+        isVerified: true,
+        verifiedBy: 'Analyst A. Naidoo',
+        verifiedReason: 'Cross-checked against SAHRIS registry.',
+        SHAPE_Area: 1234,
+      },
+      coordinates: [18.4145, -33.9204],
+      branding: ENTERPRISE_BRANDING,
+      generatedAt: '2026-12-28T10:00:00.000Z',
+    });
+
+    assert.equal(Buffer.from(verifiedPdf.slice(0, 5)).toString('utf8'), '%PDF-');
+    const verifiedText = (await extractPageTexts(verifiedPdf)).join('\n');
+    assert.match(verifiedText, /LOCATION VERIFIED/);
+    assert.match(verifiedText, /Analyst A\. Naidoo/);
+    assert.match(verifiedText, /Bo-Kaap Heritage Precinct/);
+    assert.doesNotMatch(verifiedText, /SHAPE_Area/);
+
+    const fallbackPdf = await buildOsintReportPdfBytes({
+      layerId: 'layer-unverified_poi',
+      properties: {},
+      coordinates: null,
+      generatedAt: '2026-12-28T10:00:00.000Z',
+    });
+    const fallbackText = (await extractPageTexts(fallbackPdf)).join('\n');
+    assert.match(fallbackText, /PENDING VERIFICATION/);
+    assert.match(fallbackText, /No non-empty metadata attributes were recorded/);
+    assert.match(fallbackText, /Unavailable/);
+  });
+
+  test('6. Project preflight summary builder outputs deterministic A4 vector PDF and handles empty findings gracefully', async () => {
+    const emptyFindingsPdf = await buildProjectPreflightPdfBytes({
+      project: {
+        id: 'proj-42',
+        title: 'Sea Point Mixed-Use Assembly',
+        description: 'Feasibility and preflight verification package.',
+        status: 'active',
+        updatedAt: '2026-12-28T09:00:00.000Z',
+      },
+      linkedParcel: null,
+      preflight: {
+        checks: [
+          {
+            id: 'linked-parcel',
+            label: 'Linked parcel',
+            status: 'fail',
+            required: true,
+            detail: 'Link a parcel to proceed.',
+          },
+        ],
+        isReadyForPrint: false,
+        passedRequiredCount: 0,
+        totalRequiredCount: 3,
+        unverifiedPhotoCount: 2,
+      },
+      findingsSummary: {
+        totalCount: 0,
+        matchingLinkedParcelCount: 0,
+        liveCadastreCount: 0,
+        findings: [],
+      },
+      branding: ENTERPRISE_BRANDING,
+      generatedAt: '2026-12-28T10:00:00.000Z',
+    });
+
+    assert.equal(Buffer.from(emptyFindingsPdf.slice(0, 5)).toString('utf8'), '%PDF-');
+    const text = (await extractPageTexts(emptyFindingsPdf)).join('\n');
+    assert.match(text, /Sea Point Mixed-Use Assembly/);
+    assert.match(text, /No parcel linked to this project\./);
+    assert.match(text, /No persisted statutory dossiers recorded for this project\./);
+    assert.match(text, /2 uploaded file\(s\) - segregated as unverified field evidence/);
+  });
+
+  test('7. Bundle & Print Hygiene: zero eager pdf-lib imports, zero react-to-print, zero window.print across src/', () => {
     const here = path.dirname(fileURLToPath(import.meta.url));
     const repoRoot = path.resolve(here, '../../../..');
     const stripComments = (src: string) =>
@@ -340,6 +419,8 @@ describe('Shared pdf-lib Vector Report Pipelines', () => {
       'src/services/pdf/pdfLayoutPrimitives.ts',
       'src/services/pdf/propertyReportPdfBuilder.ts',
       'src/services/pdf/dealMemoPdfBuilder.ts',
+      'src/services/pdf/osintReportPdfBuilder.ts',
+      'src/services/pdf/projectPreflightPdfBuilder.ts',
       'src/services/dossierPdfService.ts',
     ];
     for (const relPath of pdfModules) {
@@ -355,11 +436,41 @@ describe('Shared pdf-lib Vector Report Pipelines', () => {
       'src/components/report/ParcelPrintReportController.tsx',
       'src/components/deals/dossier/DealDossierDrawer.tsx',
       'src/components/planning/permitwise/FeasibilityDossierExportModal.tsx',
+      'src/components/map/OsintDrawer.tsx',
+      'src/pages/app/ProjectDetailPage.tsx',
+      'src/services/cadastreExportService.ts',
     ];
     for (const relPath of workflowFiles) {
       const src = stripComments(fs.readFileSync(path.join(repoRoot, relPath), 'utf8'));
       assert.doesNotMatch(src, /react-to-print/, `${relPath} must not import react-to-print`);
       assert.doesNotMatch(src, /window\.print\s*\(/, `${relPath} must not invoke window.print()`);
     }
+
+    // Recursively ban window.print( across all production source files in src/
+    const srcRoot = path.join(repoRoot, 'src');
+    const offenders: string[] = [];
+    const walk = (dir: string) => {
+      for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+        if (entry.name === '__tests__' || entry.name === 'node_modules') continue;
+        const fullPath = path.join(dir, entry.name);
+        if (entry.isDirectory()) {
+          walk(fullPath);
+        } else if (
+          /\.(ts|tsx|js|jsx)$/.test(entry.name) &&
+          !/\.test\.(ts|tsx|js|jsx)$/.test(entry.name)
+        ) {
+          const content = stripComments(fs.readFileSync(fullPath, 'utf8'));
+          if (/window\.print\s*\(/.test(content)) {
+            offenders.push(path.relative(repoRoot, fullPath));
+          }
+        }
+      }
+    };
+    walk(srcRoot);
+    assert.deepEqual(
+      offenders,
+      [],
+      `Production files under src/ must not invoke window.print(): ${offenders.join(', ')}`
+    );
   });
 });

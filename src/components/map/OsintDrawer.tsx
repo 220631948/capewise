@@ -33,19 +33,24 @@
  * CHANGE NOTES:
  *   - Content is advisory; not authoritative legal/valuation data.
  *   - 2026-09-05 a11y: added tablist/tab semantics with aria-selected to view tabs.
+ *   - 2026-12-28: Replaced window.print() with lazy pdf-lib vector PDF export via
+ *     osintReportPdfBuilder with loading and error toast states.
  *
  * AI AGENT NOTES:
  *   - Tag unverified OSINT claims clearly in the UI.
  * ============================================================
  */
 import React, { useState } from 'react';
-import { X, ExternalLink, ShieldCheck, Crosshair, FileText, Download } from 'lucide-react';
+import { X, ExternalLink, ShieldCheck, Crosshair, FileText, Download, Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/Tabs';
 import { IconButton } from '@/components/ui/IconButton';
 import { cn } from '@/lib/utils';
 import { useProfile } from '@/contexts/useProfile';
 import { useToast } from '@/components/ui/useToast';
+import { fetchActiveTenantBranding } from '@/services/branding/clientBranding';
+import { buildBrandedFilename } from '@/services/branding/pdfBrandingAdapter';
+import { downloadPdfBytes } from '@/utils/blobDownload';
 
 interface OsintDrawerProps {
   className?: string;
@@ -59,6 +64,7 @@ export const OsintDrawer: React.FC<OsintDrawerProps> = ({ className, isOpen, onC
   const { profile } = useProfile();
   const { toast } = useToast();
   const [activeTab, setActiveTab] = useState<'info' | 'verify'>('info');
+  const [isExportingPdf, setIsExportingPdf] = useState(false);
 
   if (!isOpen || !featureInfo) return null;
 
@@ -70,6 +76,48 @@ export const OsintDrawer: React.FC<OsintDrawerProps> = ({ className, isOpen, onC
   const lng = feature.geometry.coordinates[0];
 
   const layerName = layerId.replace('layer-', '').replace(/_/g, ' ');
+
+  const handleExportPdf = async () => {
+    if (isExportingPdf) return;
+    setIsExportingPdf(true);
+    try {
+      const brandingPromise = fetchActiveTenantBranding();
+      const { buildOsintReportPdfBytes } = await import(
+        '@/services/pdf/osintReportPdfBuilder'
+      );
+      const resolvedBranding = await brandingPromise;
+      const pdfBytes = await buildOsintReportPdfBytes({
+        layerId,
+        layerName,
+        properties: props,
+        coordinates:
+          typeof lng === 'number' && typeof lat === 'number' ? [lng, lat] : null,
+        branding: resolvedBranding,
+      });
+
+      const layerSegment = layerName.replace(/[^a-zA-Z0-9_-]+/g, '_') || 'Feature';
+      const filename = buildBrandedFilename(
+        resolvedBranding,
+        `OSINT_${layerSegment}_Report.pdf`,
+        {
+          defaultFilename: `CapeWise_OSINT_${layerSegment}_Report.pdf`,
+        }
+      );
+
+      downloadPdfBytes(pdfBytes, filename);
+    } catch (err: unknown) {
+      toast({
+        title: 'OSINT PDF Export Failed',
+        description:
+          err instanceof Error
+            ? err.message
+            : 'Unable to generate OSINT PDF report.',
+        variant: 'destructive',
+      });
+    } finally {
+      setIsExportingPdf(false);
+    }
+  };
 
   const googleMapsUrl = `https://www.google.com/maps/search/?api=1&query=${lat},${lng}`;
   const osmUrl = `https://www.openstreetmap.org/?mlat=${lat}&mlon=${lng}#map=18/${lat}/${lng}`;
@@ -175,8 +223,18 @@ export const OsintDrawer: React.FC<OsintDrawerProps> = ({ className, isOpen, onC
                   <Button className="w-full text-xs justify-start" variant="outline" onClick={() => toast({ title: "Note Functionality", description: "Add Investigation Note functionality initiated.", variant: "info" })}>
                      <FileText className="h-3 w-3 mr-2 text-primary-500" /> Add Investigation Note
                   </Button>
-                 <Button className="w-full text-xs justify-start" variant="outline" onClick={() => window.print()}>
-                    <Download className="h-3 w-3 mr-2 text-state-error" /> Export PDF Report
+                 <Button
+                    className="w-full text-xs justify-start"
+                    variant="outline"
+                    disabled={isExportingPdf}
+                    onClick={() => void handleExportPdf()}
+                 >
+                    {isExportingPdf ? (
+                      <Loader2 className="h-3 w-3 mr-2 animate-spin text-primary-500" aria-hidden="true" />
+                    ) : (
+                      <Download className="h-3 w-3 mr-2 text-state-error" aria-hidden="true" />
+                    )}
+                    {isExportingPdf ? 'Exporting PDF…' : 'Export PDF Report'}
                  </Button>
               </div>
           </TabsContent>

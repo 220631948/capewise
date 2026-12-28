@@ -724,7 +724,7 @@ export const CadastreDataTableModal: React.FC<CadastreDataTableModalProps> = ({
       toast({ title: 'PDF dossier exported', description: filename });
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
-      if (!String(msg).includes('print')) toast({ title: 'PDF failed', description: msg, variant: 'destructive' });
+      toast({ title: 'PDF failed', description: msg, variant: 'destructive' });
     } finally {
       setIsExportBusy(false);
     }

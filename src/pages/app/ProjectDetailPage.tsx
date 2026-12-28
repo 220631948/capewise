@@ -112,6 +112,9 @@ import {
   resolveBookmarkNavigation,
 } from '@/lib/projectVerification';
 import type { StatutoryDossierRecord } from '@/types/statutoryDossier';
+import { fetchActiveTenantBranding } from '@/services/branding/clientBranding';
+import { buildBrandedFilename } from '@/services/branding/pdfBrandingAdapter';
+import { downloadPdfBytes } from '@/utils/blobDownload';
 
 export interface ProjectDetailPageProps {
   useProjectsHook?: typeof useProjects;
@@ -162,6 +165,7 @@ export const ProjectDetailPage: React.FC<ProjectDetailPageProps> = ({
   useAppTitleOverride(project?.title?.trim() || null);
   const [isDeleteOpen, setIsDeleteOpen] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
+  const [isExportingSummary, setIsExportingSummary] = useState(false);
   const [statutoryDossiers, setStatutoryDossiers] = useState<StatutoryDossierRecord[]>([]);
   const [isLoadingDossiers, setIsLoadingDossiers] = useState(false);
   const [dossiersError, setDossiersError] = useState<string | null>(null);
@@ -441,6 +445,48 @@ export const ProjectDetailPage: React.FC<ProjectDetailPageProps> = ({
       });
     } finally {
       setIsSavingParcel(false);
+    }
+  };
+
+  const handleExportPreflightSummary = async () => {
+    if (!project || !preflight.isReadyForPrint || isExportingSummary) return;
+    setIsExportingSummary(true);
+    try {
+      const brandingPromise = fetchActiveTenantBranding();
+      const { buildProjectPreflightPdfBytes } = await import(
+        '@/services/pdf/projectPreflightPdfBuilder'
+      );
+      const resolvedBranding = await brandingPromise;
+      const pdfBytes = await buildProjectPreflightPdfBytes({
+        project,
+        linkedParcel: project.linkedParcel ?? null,
+        preflight,
+        findingsSummary,
+        branding: resolvedBranding,
+      });
+
+      const titleSegment =
+        (project.title || 'Project').replace(/[^a-zA-Z0-9_-]+/g, '_') || 'Project';
+      const filename = buildBrandedFilename(
+        resolvedBranding,
+        `Preflight_Summary_${titleSegment}.pdf`,
+        {
+          defaultFilename: `CapeWise_Preflight_Summary_${titleSegment}.pdf`,
+        }
+      );
+
+      downloadPdfBytes(pdfBytes, filename);
+    } catch (err: unknown) {
+      toast({
+        title: 'Summary Export Failed',
+        description:
+          err instanceof Error
+            ? err.message
+            : 'Unable to generate Due Diligence Preflight Summary PDF.',
+        variant: 'destructive',
+      });
+    } finally {
+      setIsExportingSummary(false);
     }
   };
 
@@ -1419,15 +1465,15 @@ export const ProjectDetailPage: React.FC<ProjectDetailPageProps> = ({
               <Button
                 size="sm"
                 className="min-h-[44px] text-xs flex items-center gap-1.5"
-                disabled={!preflight.isReadyForPrint}
-                onClick={() => {
-                  if (typeof window !== 'undefined' && typeof window.print === 'function') {
-                    window.print();
-                  }
-                }}
+                disabled={!preflight.isReadyForPrint || isExportingSummary}
+                onClick={() => void handleExportPreflightSummary()}
               >
-                <Printer className="w-4 h-4" aria-hidden="true" />
-                Print Summary
+                {isExportingSummary ? (
+                  <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
+                ) : (
+                  <Printer className="w-4 h-4" aria-hidden="true" />
+                )}
+                {isExportingSummary ? 'Exporting PDF…' : 'Print Summary'}
               </Button>
             </div>
           </div>

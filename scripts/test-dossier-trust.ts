@@ -350,7 +350,7 @@ function runTaxSectionTests(): void {
     'model: illustration carries advisory disclaimer',
   );
   const reportSource = readFileSync(
-    new URL('../src/components/report/PropertyPDFReport.tsx', import.meta.url),
+    new URL('../src/services/pdf/propertyReportPdfBuilder.ts', import.meta.url),
     'utf8',
   );
   assert(
@@ -359,7 +359,7 @@ function runTaxSectionTests(): void {
     'report: indicative-boundaries warning box present',
   );
   assert(
-    reportSource.includes('ILLUSTRATIVE — not tax advice'),
+    reportSource.includes('ILLUSTRATIVE - NOT TAX ADVICE'),
     'report: illustrative advisory label present',
   );
 

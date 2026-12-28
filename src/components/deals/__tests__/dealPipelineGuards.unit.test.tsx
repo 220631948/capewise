@@ -44,12 +44,14 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
+import { inflateSync } from 'node:zlib';
 import React, { act } from 'react';
 import { MemoryRouter } from 'react-router';
 import { JSDOM } from 'jsdom';
+import { PDFDocument, PDFRawStream } from 'pdf-lib';
 import { AddDealDialog } from '../AddDealDialog';
 import { DealDossierDrawer } from '../dossier/DealDossierDrawer';
-import { DealMemoPDFReport } from '../dossier/DealMemoPDFReport';
+import { buildDealMemoPdfBytes } from '@/services/pdf/dealMemoPdfBuilder';
 import {
   enrichDealWithStructuredZoning,
   resolveDossierZoningInfo,
@@ -304,7 +306,7 @@ test('AddDealDialog saves structured zoningCode and sets zoningEnvelope undefine
   }
 });
 
-test('DealDossierDrawer and DealMemoPDFReport show unverified zoning notice and never render General Residential 4, 15m, or 60% when zoningEnvelope is absent', async () => {
+test('DealDossierDrawer and buildDealMemoPdfBytes show unverified zoning notice and never render General Residential 4, 15m, or 60% when zoningEnvelope is absent', async () => {
   const { dom, container, cleanup } = setupDom();
   const { createRoot } = await import('react-dom/client');
   const root = createRoot(container);
@@ -333,12 +335,27 @@ test('DealDossierDrawer and DealMemoPDFReport show unverified zoning notice and 
   assert.deepEqual(resolved.primaryPermittedUses, []);
 
   try {
-    // 1. Check DealMemoPDFReport directly
-    await act(async () => {
-      root.render(React.createElement(DealMemoPDFReport, { deal: dealWithoutEnvelope }));
-    });
-
-    const memoText = container.textContent ?? '';
+    // 1. Check buildDealMemoPdfBytes vector PDF directly
+    const pdfBytes = await buildDealMemoPdfBytes({ deal: dealWithoutEnvelope });
+    const pdfDoc = await PDFDocument.load(pdfBytes);
+    const streamParts: string[] = [];
+    for (const [, obj] of pdfDoc.context.enumerateIndirectObjects()) {
+      if (obj instanceof PDFRawStream) {
+        let decoded = '';
+        try {
+          decoded = inflateSync(Buffer.from(obj.getContents())).toString('latin1');
+        } catch {
+          decoded = Buffer.from(obj.getContents()).toString('latin1');
+        }
+        streamParts.push(decoded);
+        streamParts.push(
+          decoded.replace(/<([0-9A-Fa-f]{4,})>/g, (_, hex: string) =>
+            Buffer.from(hex, 'hex').toString('latin1')
+          )
+        );
+      }
+    }
+    const memoText = streamParts.join('\n');
     assert.match(memoText, /Unverified Zoning Envelope/i);
     assert.match(memoText, /Unavailable/);
     assert.doesNotMatch(memoText, /General Residential 4/);

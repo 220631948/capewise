@@ -1002,19 +1002,8 @@ export async function generateCadastreGisPdf(
   const dateStr = opts.dateStr ?? isoDate();
   const filename = getExportFilename('pdf', opts.mode, dateStr);
 
-  try {
-    const bytes = await buildCadastreGisPdfBytes(records, { ...opts, dateStr });
-    const blob = new Blob([bytes as unknown as BlobPart], { type: 'application/pdf' });
-    downloadBlob(blob, filename);
-    return filename;
-  } catch (err) {
-    // Graceful fallback: attempt print
-    console.warn('[cadastreExportService] PDF generation failed, falling back to print', err);
-    try {
-      window.print();
-    } catch {
-      // noop
-    }
-    throw err;
-  }
+  const bytes = await buildCadastreGisPdfBytes(records, { ...opts, dateStr });
+  const blob = new Blob([bytes as unknown as BlobPart], { type: 'application/pdf' });
+  downloadBlob(blob, filename);
+  return filename;
 }
