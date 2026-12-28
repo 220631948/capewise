@@ -6,7 +6,8 @@
  *   changing URL, method, middleware, auth posture, response shape, or log text.
  *
  * RESPONSIBILITIES:
- *   - Return a liveness payload with status, timestamp, mode, and admin readiness
+ *   - Return a liveness payload with status, timestamp, mode, and admin readiness on GET /api/health
+ *   - Return a fail-closed readiness payload (200 ready / 503 not_ready) on GET /api/ready
  *   - Preserve the existing console log for health checks
  *
  * ARCHITECTURE ROLE:
@@ -15,19 +16,25 @@
  *   source-contract tests that assert `app.get('/api/health', ...)` remains present.
  *
  * KEY ELEMENTS:
- *   - createHealthHandler(getAdminApp): RequestHandler factory
- *   - registerHealthRoute(app, deps): explicit registration helper (optional)
+ *   - createHealthHandler(deps): liveness RequestHandler factory (always HTTP 200)
+ *   - createReadyHandler(deps): readiness RequestHandler factory (HTTP 200 or 503)
+ *   - registerHealthRoute(app, deps): registers both /api/health and /api/ready
  *
  * DEPENDENCIES:
  *   - express (Express, RequestHandler)
  *
  * DATA FLOW:
- *   Input: HTTP GET /api/health (no auth)
- *   Output: JSON { status, timestamp, mode, hasAdmin }
+ *   Input: HTTP GET /api/health or GET /api/ready (no auth)
+ *   Output:
+ *     - /api/health: JSON { status: 'ok', timestamp, mode, hasAdmin }
+ *     - /api/ready: 200 { status: 'ready', checks: { firebaseAdmin: true } }
+ *       or 503 { status: 'not_ready', reason }
  *
  * CHANGE NOTES:
  *   - Response contract is stable: { status:'ok', timestamp ISO, mode, hasAdmin }.
- *   - Route remains public; do not add requireAuth/adminRequireRole.
+ *   - Added fail-closed GET /api/ready probe returning 503 when Firebase Admin is
+ *     missing or server shutdown is in progress.
+ *   - Routes remain public; do not add requireAuth/adminRequireRole.
  *
  * AI AGENT NOTES:
  *   - Keep registration position in server.ts unchanged.
@@ -40,6 +47,7 @@ import type { App } from 'firebase-admin/app';
 
 export interface HealthRouteDependencies {
   getAdminApp: () => App | null;
+  isShuttingDown?: () => boolean;
 }
 
 export function createHealthHandler(deps: HealthRouteDependencies): RequestHandler {
@@ -54,6 +62,35 @@ export function createHealthHandler(deps: HealthRouteDependencies): RequestHandl
   };
 }
 
+export function createReadyHandler(deps: HealthRouteDependencies): RequestHandler {
+  return (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    if (deps.isShuttingDown?.()) {
+      res.status(503).json({
+        status: 'not_ready',
+        reason: 'shutting_down',
+      });
+      return;
+    }
+
+    if (!deps.getAdminApp()) {
+      res.status(503).json({
+        status: 'not_ready',
+        reason: 'firebase_admin_not_initialized',
+      });
+      return;
+    }
+
+    res.status(200).json({
+      status: 'ready',
+      checks: {
+        firebaseAdmin: true,
+      },
+    });
+  };
+}
+
 export function registerHealthRoute(app: Express, deps: HealthRouteDependencies): void {
   app.get('/api/health', createHealthHandler(deps));
+  app.get('/api/ready', createReadyHandler(deps));
 }

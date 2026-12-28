@@ -79,6 +79,16 @@ interface ConnectionHealthContextType {
   registerConsumer: () => () => void;
 }
 
+export const PROBE_TIMEOUT_MS = 3000;
+
+export interface ProbeServiceDeps {
+  fetchImpl?: typeof fetch;
+  loadFirebase?: typeof loadFirebaseModule;
+  loadFirestoreMod?: typeof loadFirestore;
+  now?: () => number;
+  timeoutMs?: number;
+}
+
 export function resolveProbeErrorMessage(error: unknown): string {
   const errName = error instanceof Error ? error.name : (error as { name?: unknown } | null)?.name;
   if (errName === 'AbortError' || errName === 'TimeoutError') {
@@ -91,9 +101,166 @@ export function resolveProbeErrorMessage(error: unknown): string {
     : 'Network probe failed';
 }
 
+export function resolveServiceStatus(services: ServiceHealth[], id: string): ServiceStatus {
+  return services.find((s) => s.id === id)?.status || 'offline';
+}
+
+export async function checkServiceHealth(
+  service: ServiceHealth,
+  deps: ProbeServiceDeps = {},
+): Promise<ServiceHealth> {
+  const fetchImpl = deps.fetchImpl ?? fetch;
+  const loadFirebase = deps.loadFirebase ?? loadFirebaseModule;
+  const loadFirestoreMod = deps.loadFirestoreMod ?? loadFirestore;
+  const now = deps.now ?? (() => performance.now());
+  const timeoutMs = deps.timeoutMs ?? PROBE_TIMEOUT_MS;
+
+  try {
+    if (service.id === 'firestore') {
+      const t0 = now();
+      let isOk = false;
+      let errMsg = '';
+      let timeoutId: ReturnType<typeof setTimeout> | undefined;
+
+      try {
+        // Dynamically load Firebase/Firestore only when a consumer triggers a probe
+        const [{ db }, { doc, getDocFromServer }] = await Promise.all([
+          loadFirebase(),
+          loadFirestoreMod(),
+        ]);
+        // Fast check with short timeout
+        const timeoutPromise = new Promise<never>((_, reject) => {
+          timeoutId = setTimeout(() => reject(new Error('timeout')), timeoutMs);
+        });
+        await Promise.race([
+          getDocFromServer(doc(db, 'system', 'health_check')),
+          timeoutPromise,
+        ]);
+        isOk = true;
+      } catch (e: any) {
+        errMsg = e?.message || String(e);
+        if (['permission-denied', 'not-found', 'unavailable', 'timeout'].includes(e?.code || e?.message)) {
+          isOk = true;
+        }
+      } finally {
+        if (timeoutId !== undefined) {
+          clearTimeout(timeoutId);
+        }
+      }
+
+      const t1 = now();
+      if (isOk) {
+        return {
+          ...service,
+          status: (t1 - t0 > 2500) ? 'degraded' : 'operational',
+          lastChecked: new Date(),
+          errorMessage: undefined, // eslint-disable-line custom-rules/no-undefined-firestore-payload
+        };
+      } else {
+        return {
+          ...service,
+          status: 'offline',
+          lastChecked: new Date(),
+          errorMessage: errMsg || 'Firestore Unreachable',
+        };
+      }
+    }
+
+    // Use GET with 3s timeout to prevent hanging connections
+    try {
+      const response = await fetchImpl(service.endpoint, {
+        method: 'GET',
+        cache: 'no-store',
+        signal: AbortSignal.timeout(timeoutMs),
+      });
+
+      if (response.ok) {
+        // CoCT proxies return HTTP 200 with {error:{code,message}} JSON when EGISViewer
+        // is down (499 Token Required / 500 Service not started). Detect body errors
+        // so Systems Normal never hides an upstream outage.
+        try {
+          const clone = response.clone();
+          const ctype = response.headers.get('content-type') || '';
+          if (ctype.includes('json') || service.id.startsWith('cct-')) {
+            const body: any = await clone.json().catch(() => null);
+            const errCode = body?.error?.code;
+            const errMsg = typeof body?.error === 'string' ? body.error : body?.error?.message;
+            if (errCode === 499 || errCode === 500 || (typeof errMsg === 'string' && (errMsg.includes('Token Required') || errMsg.includes('not started')))) {
+              return {
+                ...service,
+                status: 'degraded',
+                lastChecked: new Date(),
+                httpCode: response.status,
+                errorMessage: `CoCT EGISViewer ${errCode ?? 'unavailable'}: ${errMsg}`,
+              };
+            }
+          }
+        } catch {
+          // ignore body probe failures, fall through to operational
+        }
+        return {
+          ...service,
+          status: 'operational',
+          lastChecked: new Date(),
+          httpCode: response.status,
+          errorMessage: undefined, // eslint-disable-line custom-rules/no-undefined-firestore-payload
+        };
+      } else {
+        return {
+          ...service,
+          status: 'offline',
+          lastChecked: new Date(),
+          httpCode: response.status,
+          errorMessage: `HTTP ${response.status}`,
+        };
+      }
+    } catch (e: unknown) {
+      return {
+        ...service,
+        status: 'degraded',
+        lastChecked: new Date(),
+        errorMessage: resolveProbeErrorMessage(e),
+      };
+    }
+  } catch (error) {
+    return {
+      ...service,
+      status: 'offline',
+      lastChecked: new Date(),
+      errorMessage: error instanceof Error ? error.message : 'Network Error',
+    };
+  }
+}
+
+export interface CheckAllServicesRunnerOptions {
+  services?: ServiceHealth[];
+  isCheckingRef: { current: boolean };
+  checkServiceFn?: (service: ServiceHealth) => Promise<ServiceHealth>;
+  onUpdate: (updatedServices: ServiceHealth[]) => void;
+}
+
+export function createCheckAllServicesRunner(
+  options: CheckAllServicesRunnerOptions,
+): () => Promise<boolean> {
+  const targetServices = options.services ?? INITIAL_SERVICES;
+  const checkFn = options.checkServiceFn ?? ((svc: ServiceHealth) => checkServiceHealth(svc));
+
+  return async () => {
+    if (options.isCheckingRef.current) return false;
+    options.isCheckingRef.current = true;
+    try {
+      const updatedServices = await Promise.all(targetServices.map(checkFn));
+      options.onUpdate(updatedServices);
+      return true;
+    } finally {
+      options.isCheckingRef.current = false;
+    }
+  };
+}
+
 const ConnectionHealthContext = createContext<ConnectionHealthContextType | undefined>(undefined);
 
-const INITIAL_SERVICES: ServiceHealth[] = [
+export const INITIAL_SERVICES: ServiceHealth[] = [
   {
     id: 'firestore',
     name: 'Firebase Database',
@@ -143,128 +310,14 @@ export const ConnectionHealthProvider: React.FC<{ children: React.ReactNode }> =
     };
   }, []);
 
-  const checkService = async (service: ServiceHealth): Promise<ServiceHealth> => {
-    try {
-      if (service.id === 'firestore') {
-         const t0 = performance.now();
-          let isOk = false;
-          let errMsg = '';
-          
-          try {
-            // Dynamically load Firebase/Firestore only when a consumer triggers a probe
-            const [{ db }, { doc, getDocFromServer }] = await Promise.all([
-              loadFirebaseModule(),
-              loadFirestore(),
-            ]);
-            // Fast check with short timeout
-            const timeoutPromise = new Promise((_, reject) => 
-              setTimeout(() => reject(new Error('timeout')), 3000)
-            );
-            await Promise.race([
-              getDocFromServer(doc(db, 'system', 'health_check')),
-              timeoutPromise
-            ]);
-            isOk = true;
-          } catch (e: any) {
-            errMsg = e.message || String(e);
-            if (['permission-denied', 'not-found', 'unavailable', 'timeout'].includes(e.code || e.message)) {
-              isOk = true;
-            }
-          }
-
-          const t1 = performance.now();
-          if (isOk) {
-             return {
-               ...service,
-               status: (t1 - t0 > 2500) ? 'degraded' : 'operational',
-               lastChecked: new Date(),
-               errorMessage: undefined // eslint-disable-line custom-rules/no-undefined-firestore-payload
-             };
-          } else {
-             return {
-               ...service,
-               status: 'offline',
-               lastChecked: new Date(),
-               errorMessage: errMsg || 'Firestore Unreachable'
-             };
-          }
-       }
-
-      // Use GET with 3s timeout to prevent hanging connections
-      try {
-        const response = await fetch(service.endpoint, { 
-          method: 'GET', 
-          cache: 'no-store',
-          signal: AbortSignal.timeout(3000)
-        });
-        
-        if (response.ok) {
-          // CoCT proxies return HTTP 200 with {error:{code,message}} JSON when EGISViewer
-          // is down (499 Token Required / 500 Service not started). Detect body errors
-          // so Systems Normal never hides an upstream outage.
-          try {
-            const clone = response.clone();
-            const ctype = response.headers.get('content-type') || '';
-            if (ctype.includes('json') || service.id.startsWith('cct-')) {
-              const body: any = await clone.json().catch(() => null);
-              const errCode = body?.error?.code;
-              const errMsg = typeof body?.error === 'string' ? body.error : body?.error?.message;
-              if (errCode === 499 || errCode === 500 || (typeof errMsg === 'string' && (errMsg.includes('Token Required') || errMsg.includes('not started')))) {
-                return {
-                  ...service,
-                  status: 'degraded',
-                  lastChecked: new Date(),
-                  httpCode: response.status,
-                  errorMessage: `CoCT EGISViewer ${errCode ?? 'unavailable'}: ${errMsg}`,
-                };
-              }
-            }
-          } catch {
-            // ignore body probe failures, fall through to operational
-          }
-          return {
-            ...service,
-            status: 'operational',
-            lastChecked: new Date(),
-            httpCode: response.status,
-            errorMessage: undefined, // eslint-disable-line custom-rules/no-undefined-firestore-payload
-          };
-        } else {
-          return {
-            ...service,
-            status: 'offline',
-            lastChecked: new Date(),
-            httpCode: response.status,
-            errorMessage: `HTTP ${response.status}`,
-          };
-        }
-      } catch (e: unknown) {
-        return {
-          ...service,
-          status: 'degraded',
-          lastChecked: new Date(),
-          errorMessage: resolveProbeErrorMessage(e)
-        };
-      }
-    } catch (error) {
-      return {
-        ...service,
-        status: 'offline',
-        lastChecked: new Date(),
-        errorMessage: error instanceof Error ? error.message : 'Network Error',
-      };
-    }
-  };
-
   const checkAllServices = useCallback(async () => {
-    if (isCheckingRef.current) return;
-    isCheckingRef.current = true;
-    try {
-      const updatedServices = await Promise.all(INITIAL_SERVICES.map(checkService));
-      setServices(updatedServices);
-    } finally {
-      isCheckingRef.current = false;
-    }
+    const runAll = createCheckAllServicesRunner({
+      services: INITIAL_SERVICES,
+      isCheckingRef,
+      checkServiceFn: (service) => checkServiceHealth(service),
+      onUpdate: setServices,
+    });
+    await runAll();
   }, []);
 
   useEffect(() => {
@@ -330,7 +383,7 @@ export const ConnectionHealthProvider: React.FC<{ children: React.ReactNode }> =
   }, [checkAllServices, hasConsumers]);
 
   const getServiceStatus = useCallback((id: string) => {
-    return services.find(s => s.id === id)?.status || 'offline';
+    return resolveServiceStatus(services, id);
   }, [services]);
 
   const value = useMemo(() => ({

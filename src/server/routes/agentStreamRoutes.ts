@@ -205,6 +205,32 @@ export function createAgentStreamHandlers(deps: AgentStreamRouteDeps = {}) {
   const ttlMs = deps.ttlMs ?? AGENT_SESSION_TTL_MS;
 
   const sessions = new Map<string, AgentRunSession>();
+  const activeStreams = new Set<() => void>();
+
+  const drainActiveStreams = (): number => {
+    const initialActiveCount = activeStreams.size;
+    for (const session of sessions.values()) {
+      if (!session.completed && !session.abortController.signal.aborted) {
+        session.canceled = true;
+        session.completed = true;
+        session.error = 'Server shutting down';
+        session.abortController.abort(new Error('Server shutting down'));
+      }
+      for (const listener of Array.from(session.listeners)) {
+        listener.close();
+      }
+      session.listeners.clear();
+    }
+
+    const remainingStreams = Array.from(activeStreams);
+    activeStreams.clear();
+    for (const closeStream of remainingStreams) {
+      closeStream();
+    }
+    return initialActiveCount;
+  };
+
+  const getActiveStreamCount = (): number => activeStreams.size;
 
   const pruneSessions = () => {
     const currentNow = now();
@@ -303,14 +329,25 @@ export function createAgentStreamHandlers(deps: AgentStreamRouteDeps = {}) {
         keepAlive.unref();
       }
 
+      let responseEnded = false;
       const endResponse = () => {
+        if (responseEnded) return;
+        responseEnded = true;
+        activeStreams.delete(endResponse);
         clearInterval(keepAlive);
         try {
-          res.end();
+          if (!res.writableEnded) {
+            res.end();
+          }
         } catch {
           // Socket already closed
         }
       };
+      activeStreams.add(endResponse);
+      res.once('close', () => {
+        activeStreams.delete(endResponse);
+        clearInterval(keepAlive);
+      });
 
       pruneSessions();
 
@@ -628,5 +665,7 @@ export function createAgentStreamHandlers(deps: AgentStreamRouteDeps = {}) {
     cancelHandler,
     sessions,
     pruneSessions,
+    drainActiveStreams,
+    getActiveStreamCount,
   };
 }

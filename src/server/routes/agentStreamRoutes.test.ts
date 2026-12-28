@@ -691,4 +691,58 @@ describe('agentStreamRoutes integration', () => {
       'No step_complete, done, or error events should be emitted after abort'
     );
   });
+
+  test('tracks active SSE streams and drainActiveStreams closes open streams and aborts runs', async () => {
+    let runStartedResolve!: () => void;
+    const runStarted = new Promise<void>((resolve) => {
+      runStartedResolve = resolve;
+    });
+    let signalAborted = false;
+
+    const fakeCreateEngine = (() => ({
+      run: async (
+        _request: RunRequest,
+        ctx: { signal?: AbortSignal },
+        onStream?: AgentStreamCallback
+      ) => {
+        onStream?.({
+          type: 'run_start',
+          runId: 'run-drain',
+          traceId: 'trace-drain',
+          plan: makeFakeResult('drain test').plan,
+          timestamp: new Date().toISOString(),
+        });
+        runStartedResolve();
+        await new Promise<void>((_resolve, reject) => {
+          ctx.signal?.addEventListener('abort', () => {
+            signalAborted = true;
+            const err = new Error('Server shutting down');
+            err.name = 'AbortError';
+            reject(err);
+          });
+        });
+        return makeFakeResult('drain test');
+      },
+    })) as unknown as AgentStreamRouteDeps['createEngine'];
+
+    await withTestServer({ createEngine: fakeCreateEngine }, async ({ baseUrl, handlers }) => {
+      const streamPromise = fetch(`${baseUrl}/api/agent/stream`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ query: 'Check zoning during shutdown' }),
+      }).then((r) => r.text());
+
+      await runStarted;
+      assert.equal(handlers.getActiveStreamCount(), 1);
+
+      const drainedCount = handlers.drainActiveStreams();
+      assert.equal(drainedCount, 1);
+      assert.equal(handlers.getActiveStreamCount(), 0);
+      assert.equal(signalAborted, true);
+
+      const rawStream = await streamPromise;
+      const frames = parseSseFrames(rawStream);
+      assert.ok(frames.some((f) => f.event === 'run_start'));
+    });
+  });
 });

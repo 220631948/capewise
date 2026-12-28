@@ -48,6 +48,8 @@ interface ProbeResult {
 
 const AZURE_API_HOST = process.env.AZURE_API_HOST || 'https://capewise-fd-dev-api.azurewebsites.net';
 const FIREBASE_SPA_HOST = process.env.FIREBASE_SPA_HOST || 'https://capewise-fd-dev.web.app';
+const DEFAULT_MAX_RETRIES = Math.max(1, Number(process.env.SMOKE_MAX_RETRIES || '5') || 5);
+const DEFAULT_INITIAL_DELAY_MS = Math.max(10, Number(process.env.SMOKE_INITIAL_DELAY_MS || '2000') || 2000);
 
 let totalTests = 0;
 let passedTests = 0;
@@ -66,11 +68,15 @@ function assert(condition: boolean, testName: string, detail?: string) {
 async function probeWithRetry(
   url: string,
   options: RequestInit = {},
-  maxRetries = 5,
-  initialDelayMs = 2000
+  maxRetries = DEFAULT_MAX_RETRIES,
+  initialDelayMs = DEFAULT_INITIAL_DELAY_MS
 ): Promise<ProbeResult> {
   let attempt = 0;
   let delay = initialDelayMs;
+  let lastStatus = 0;
+  let lastDurationMs = 0;
+  let lastData: any;
+  let lastError: string | undefined;
 
   while (attempt < maxRetries) {
     attempt++;
@@ -83,6 +89,10 @@ async function probeWithRetry(
       const durationMs = Date.now() - startTime;
       const isJson = response.headers.get('content-type')?.includes('application/json');
       const data = isJson ? await response.json() : await response.text();
+      lastStatus = response.status;
+      lastDurationMs = durationMs;
+      lastData = data;
+      lastError = undefined;
 
       if (response.ok) {
         return { ok: true, status: response.status, durationMs, data };
@@ -96,17 +106,28 @@ async function probeWithRetry(
       console.warn(`    [RETRY ${attempt}/${maxRetries}] Server returned HTTP ${response.status}. Retrying in ${delay}ms...`);
     } catch (err: any) {
       const durationMs = Date.now() - startTime;
-      console.warn(`    [RETRY ${attempt}/${maxRetries}] Request failed (${err?.message || err}). Retrying in ${delay}ms...`);
+      lastStatus = 0;
+      lastDurationMs = durationMs;
+      lastError = err?.message || String(err);
+      console.warn(`    [RETRY ${attempt}/${maxRetries}] Request failed (${lastError}). Retrying in ${delay}ms...`);
       if (attempt === maxRetries) {
-        return { ok: false, status: 0, durationMs, error: err?.message || String(err) };
+        return { ok: false, status: 0, durationMs, error: lastError };
       }
     }
 
-    await new Promise((resolve) => setTimeout(resolve, delay));
-    delay = Math.min(delay * 1.5, 10000);
+    if (attempt < maxRetries) {
+      await new Promise((resolve) => setTimeout(resolve, delay));
+      delay = Math.min(delay * 1.5, 10000);
+    }
   }
 
-  return { ok: false, status: 0, durationMs: 0, error: 'Max retries exhausted' };
+  return {
+    ok: false,
+    status: lastStatus,
+    durationMs: lastDurationMs,
+    data: lastData,
+    error: lastError || 'Max retries exhausted',
+  };
 }
 
 async function runSmokeTests() {
@@ -116,14 +137,27 @@ async function runSmokeTests() {
   console.log(`Firebase SPA Host: ${FIREBASE_SPA_HOST}`);
   console.log('====================================================\n');
 
-  // --- 1. Azure App Service API Health Probe ---
-  console.log('--- 1. Azure App Service Health Probe ---');
+  // --- 1. Azure App Service API Liveness, Readiness & Auth Status Probes ---
+  console.log('--- 1. Azure App Service Health & Readiness Probes ---');
   const healthUrl = `${AZURE_API_HOST}/api/health`;
   const healthRes = await probeWithRetry(healthUrl);
   assert(healthRes.ok, `GET ${healthUrl} returned HTTP 200`, `got HTTP ${healthRes.status}`);
   assert(healthRes.data?.status === 'ok', `Health status is 'ok'`, `got ${JSON.stringify(healthRes.data)}`);
+  assert(healthRes.data?.hasAdmin === true, `Health reports hasAdmin === true`, `got ${JSON.stringify(healthRes.data)}`);
   assert(typeof healthRes.data?.timestamp === 'string', `Health timestamp is valid ISO string`);
-  console.log(`    API response time: ${healthRes.durationMs}ms`);
+  console.log(`    API health response time: ${healthRes.durationMs}ms`);
+
+  const readyUrl = `${AZURE_API_HOST}/api/ready`;
+  const readyRes = await probeWithRetry(readyUrl);
+  assert(readyRes.ok && readyRes.status === 200, `GET ${readyUrl} returned HTTP 200`, `got HTTP ${readyRes.status} (${JSON.stringify(readyRes.data)})`);
+  assert(readyRes.data?.status === 'ready', `Readiness status is 'ready'`, `got ${JSON.stringify(readyRes.data)}`);
+  assert(readyRes.data?.checks?.firebaseAdmin === true, `Readiness reports checks.firebaseAdmin === true`, `got ${JSON.stringify(readyRes.data)}`);
+  console.log(`    API readiness response time: ${readyRes.durationMs}ms`);
+
+  const authStatusUrl = `${AZURE_API_HOST}/api/auth/status`;
+  const authStatusRes = await probeWithRetry(authStatusUrl);
+  assert(authStatusRes.ok && authStatusRes.status === 200, `GET ${authStatusUrl} returned HTTP 200`, `got HTTP ${authStatusRes.status} (${JSON.stringify(authStatusRes.data)})`);
+  console.log(`    API auth status response time: ${authStatusRes.durationMs}ms`);
 
   // --- 2. Firebase Hosting SPA Probe ---
   console.log('\n--- 2. Firebase Hosting SPA Probe ---');

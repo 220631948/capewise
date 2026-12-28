@@ -348,23 +348,25 @@ import {
   registerServerProcessErrorHandlers,
   setupServerErrorHandler,
 } from './src/server/sentry';
+import { createGracefulShutdownHandler } from './src/server/gracefulShutdown.ts';
 
 // Initialize server-side Sentry error tracking and performance monitoring
 initServerSentry();
 
 let activeHttpServer: http.Server | null = null;
+let isServerShuttingDown = false;
+let drainAgentStreams: (() => number) | null = null;
 
 // Capture unhandled rejections / uncaught exceptions (while suppressing benign
 // local missing-ADC rejections) and flush Sentry cleanly on graceful shutdown.
 registerServerProcessErrorHandlers({
-  onShutdown: async (signal) => {
-    console.log(`[SERVER] Received ${signal}, shutting down gracefully...`);
-    if (activeHttpServer) {
-      await new Promise<void>((resolve) => {
-        activeHttpServer?.close(() => resolve());
-      });
-    }
-  },
+  onShutdown: createGracefulShutdownHandler({
+    getServer: () => activeHttpServer,
+    markShuttingDown: () => {
+      isServerShuttingDown = true;
+    },
+    drainStreams: () => drainAgentStreams?.(),
+  }),
 });
 
 import http from 'http';
@@ -1171,9 +1173,12 @@ async function startServer() {
     createCctCadastreProxyHandler()
   );
 
-  // Health Check — registered unconditionally before the dev/prod branch so
-  // /api/health answers in production (dist) as well as dev (Vite middleware).
-  registerHealthRoute(app, { getAdminApp });
+  // Health & Readiness Checks — registered unconditionally before the dev/prod branch so
+  // /api/health (liveness) and /api/ready (fail-closed readiness) answer in production and dev.
+  registerHealthRoute(app, {
+    getAdminApp,
+    isShuttingDown: () => isServerShuttingDown,
+  });
 
   // ---------------------------------------------------------------------------
   // Development auth bootstrap (OPT-IN, default OFF)
@@ -4969,6 +4974,7 @@ async function startServer() {
   const agentStreamHandlers = createAgentStreamHandlers({
     createEngine,
   });
+  drainAgentStreams = agentStreamHandlers.drainActiveStreams;
 
   app.post('/api/agent/stream', geminiLimiter, requireAuth(), agentStreamHandlers.streamHandler);
   app.post('/api/agent/stream/cancel', geminiLimiter, requireAuth(), agentStreamHandlers.cancelHandler);
