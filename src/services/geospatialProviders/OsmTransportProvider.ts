@@ -53,9 +53,22 @@ import type {
   GeospatialLayerMetadata,
   ProviderHealthStatus
 } from '@/types/geospatialProvider';
-import { dataGovernor } from '@/services/DataGovernor';
+import { dataGovernor, type GovernedResponse } from '@/services/DataGovernor';
 import { haversineMeters } from '@/utils/haversine';
 import { findDiscoveredLayerMetadata } from './providerLayerHelpers';
+import {
+  assertValidLngLat,
+  NULL_ISLAND_EPSILON_1E3,
+} from '@/utils/coordinateGuards';
+import {
+  envelopeFromGovernedResponse,
+  fetchWithOsintTimeout,
+  OsintUpstreamError,
+  probeUpstreamHealth,
+  type OsintReliabilityEnvelope,
+  type OsintStatus,
+} from '@/lib/osint/reliabilityEnvelope';
+import { classifyOsmElement } from '@/lib/osint/poiTaxonomy';
 
 export interface TransitAmenityRecord {
   id: string;
@@ -73,9 +86,14 @@ export interface PropertyTransitSummary {
   taxiRanksCount1000m: number;
   walkabilityAssessment: 'EXCELLENT' | 'GOOD' | 'MODERATE' | 'CAR_DEPENDENT';
   amenities: TransitAmenityRecord[];
+  status: OsintStatus;
   retrievedAt: string;
   attribution: string;
 }
+
+export type GovernedTransitSummaryResponse = GovernedResponse<PropertyTransitSummary> & {
+  reliability: OsintReliabilityEnvelope<PropertyTransitSummary>;
+};
 
 export class OsmTransportProvider implements GeospatialDataProvider {
   public readonly id = 'osm-transport-provider';
@@ -89,13 +107,28 @@ export class OsmTransportProvider implements GeospatialDataProvider {
     'https://overpass.kumi.systems/api/interpreter'
   ];
 
+  private readonly fetchImpl?: typeof fetch;
+
+  public constructor(options?: { fetchImpl?: typeof fetch }) {
+    this.fetchImpl = options?.fetchImpl;
+  }
+
   public async checkHealth(): Promise<ProviderHealthStatus> {
-    return {
-      status: 'ready',
-      message: 'Overpass transit query service operational with rotated mirrors',
-      lastChecked: new Date().toISOString(),
-      latencyMs: 15
-    };
+    const statusEndpoints = this.OVERPASS_MIRRORS.map((mirror) =>
+      mirror.replace(/\/api\/interpreter$/, '/api/status')
+    );
+
+    return probeUpstreamHealth(statusEndpoints, {
+      providerId: this.id,
+      providerName: 'Overpass transit query service',
+      timeoutMs: 5000,
+      fetchImpl: this.fetchImpl,
+      headers: {
+        Accept: 'text/plain, application/json;q=0.9',
+        'User-Agent': 'CapeWise-GIS/2.0',
+      },
+      okMessage: 'Overpass transit query service operational with rotated mirrors',
+    });
   }
 
   public async discoverLayers(): Promise<DiscoveredGeospatialLayer[]> {
@@ -141,23 +174,35 @@ export class OsmTransportProvider implements GeospatialDataProvider {
   /**
    * Evaluates transit connectivity and walking accessibility for a selected property.
    */
-  public async getPropertyTransitSummary(lon: number, lat: number, radiusMeters: number = 800) {
-    if (!Number.isFinite(lon) || !Number.isFinite(lat)) {
-      throw new Error(`SpatialBoundaryFailure: Invalid coordinates [${lon}, ${lat}]. Longitude and latitude must be finite numbers.`);
-    }
-    if (Math.abs(lon) < 0.001 && Math.abs(lat) < 0.001) {
-      throw new Error('SpatialThresholdFailure: Null-Island coordinates [0,0] strictly rejected.');
-    }
-    if (lon < -180 || lon > 180 || lat < -90 || lat > 90) {
-      throw new Error(`SpatialBoundaryFailure: Invalid coordinates [${lon}, ${lat}].`);
-    }
+  public async getPropertyTransitSummary(
+    lon: number,
+    lat: number,
+    radiusMeters: number = 800,
+    options?: { forceFresh?: boolean; fetchImpl?: typeof fetch; timeoutMs?: number }
+  ): Promise<GovernedTransitSummaryResponse> {
+    assertValidLngLat([lon, lat], {
+      tolerance: NULL_ISLAND_EPSILON_1E3,
+      messages: {
+        nonFinite: (x, y) =>
+          `SpatialBoundaryFailure: Invalid coordinates [${x}, ${y}]. Longitude and latitude must be finite numbers.`,
+        outOfBounds: (x, y) => `SpatialBoundaryFailure: Invalid coordinates [${x}, ${y}].`,
+        nullIsland: () =>
+          'SpatialThresholdFailure: Null-Island coordinates [0,0] strictly rejected.',
+      },
+    });
 
     const cacheKey = `transit_${dataGovernor.roundCoordinateGrid(lon, lat, 0.005)}_${radiusMeters}`;
 
-    return dataGovernor.executeGovernedQuery<PropertyTransitSummary>(
+    const governed = await dataGovernor.executeGovernedQuery<PropertyTransitSummary>(
       cacheKey,
       async () => {
-        const amenities = await this.queryNearbyTransitNodes(lon, lat, radiusMeters);
+        const amenities = await this.queryNearbyTransitNodes(
+          lon,
+          lat,
+          radiusMeters,
+          options?.fetchImpl ?? this.fetchImpl,
+          options?.timeoutMs
+        );
 
         // Sort amenities by distance
         amenities.sort((a, b) => a.distanceMeters - b.distanceMeters);
@@ -210,6 +255,7 @@ export class OsmTransportProvider implements GeospatialDataProvider {
           taxiRanksCount1000m: taxiRanksCount,
           walkabilityAssessment: walkability,
           amenities: amenities.slice(0, 10), // return top 10 closest
+          status: amenities.length > 0 ? 'ok' : 'empty',
           retrievedAt: new Date().toISOString(),
           attribution: this.defaultAttribution
         };
@@ -217,12 +263,33 @@ export class OsmTransportProvider implements GeospatialDataProvider {
       {
         ttlMs: 15 * 60 * 1000, // 15 minutes TTL
         staleWhileRevalidateMs: 2 * 60 * 60 * 1000,
-        sourceAttribution: this.defaultAttribution
+        sourceAttribution: this.defaultAttribution,
+        forceFresh: options?.forceFresh,
       }
     );
+
+    const reliability = envelopeFromGovernedResponse(governed, {
+      providerId: this.id,
+      source: this.name,
+      sourceUrl: this.OVERPASS_MIRRORS[0],
+      attribution: this.defaultAttribution,
+      license: 'ODbL 1.0',
+      isEmpty: (data) => data.amenities.length === 0,
+    });
+
+    return {
+      ...governed,
+      reliability,
+    };
   }
 
-  private async queryNearbyTransitNodes(lon: number, lat: number, radiusMeters: number): Promise<TransitAmenityRecord[]> {
+  private async queryNearbyTransitNodes(
+    lon: number,
+    lat: number,
+    radiusMeters: number,
+    fetchImpl?: typeof fetch,
+    timeoutMs: number = 6000
+  ): Promise<TransitAmenityRecord[]> {
     const qlQuery = `
       [out:json][timeout:20];
       (
@@ -232,66 +299,99 @@ export class OsmTransportProvider implements GeospatialDataProvider {
         node["amenity"="bus_station"](around:${radiusMeters},${lat},${lon});
         node["amenity"="taxi"](around:${radiusMeters},${lat},${lon});
         node["public_transport"="platform"](around:${radiusMeters},${lat},${lon});
-        node["amenity"="school"](around:${radiusMeters},${lat},${lon});
-        node["amenity"="college"](around:${radiusMeters},${lat},${lon});
-        node["amenity"="university"](around:${radiusMeters},${lat},${lon});
-        node["amenity"="clinic"](around:${radiusMeters},${lat},${lon});
-        node["amenity"="hospital"](around:${radiusMeters},${lat},${lon});
-        node["amenity"="doctors"](around:${radiusMeters},${lat},${lon});
-        node["amenity"="pharmacy"](around:${radiusMeters},${lat},${lon});
-        node["amenity"="supermarket"](around:${radiusMeters},${lat},${lon});
-        node["amenity"="convenience"](around:${radiusMeters},${lat},${lon});
-        node["amenity"="police"](around:${radiusMeters},${lat},${lon});
-        node["amenity"="fire_station"](around:${radiusMeters},${lat},${lon});
-        node["amenity"="place_of_worship"](around:${radiusMeters},${lat},${lon});
-        node["leisure"="park"](around:${radiusMeters},${lat},${lon});
-        node["shop"="supermarket"](around:${radiusMeters},${lat},${lon});
+        node["public_transport"="stop_position"](around:${radiusMeters},${lat},${lon});
+        node["public_transport"="station"](around:${radiusMeters},${lat},${lon});
       );
       out body 40;
     `.trim();
 
+    let lastError: OsintUpstreamError | null = null;
+
     for (const mirror of this.OVERPASS_MIRRORS) {
       try {
-        const res = await fetch(mirror, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/x-www-form-urlencoded',
-            'User-Agent': 'CapeWise-GIS/2.0'
+        const res = await fetchWithOsintTimeout(
+          mirror,
+          {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/x-www-form-urlencoded',
+              'User-Agent': 'CapeWise-GIS/2.0'
+            },
+            body: `data=${encodeURIComponent(qlQuery)}`,
           },
-          body: `data=${encodeURIComponent(qlQuery)}`,
-          signal: AbortSignal.timeout(6000)
-        });
+          {
+            timeoutMs,
+            fetchImpl,
+            providerId: this.id,
+            endpoint: mirror,
+            throwOnHttpError: true,
+          }
+        );
 
-        if (!res.ok) continue;
+        const data = (await res.json()) as {
+          elements?: Array<{
+            id: string | number;
+            lon?: number;
+            lat?: number;
+            tags?: Record<string, string | undefined>;
+          }>;
+        };
+        if (!Array.isArray(data.elements)) {
+          lastError = new OsintUpstreamError('Overpass mirror returned malformed elements payload', {
+            code: 'OSINT_MALFORMED_RESPONSE',
+            providerId: this.id,
+            endpoint: mirror,
+          });
+          continue;
+        }
 
-        const data = await res.json();
-        if (!Array.isArray(data.elements)) continue;
+        const transitRecords: TransitAmenityRecord[] = [];
+        for (const el of data.elements) {
+          if (typeof el.lon !== 'number' || typeof el.lat !== 'number') continue;
+          if (!Number.isFinite(el.lon) || !Number.isFinite(el.lat)) continue;
 
-        return data.elements.map((el: any) => {
-          const elLon = el.lon;
-          const elLat = el.lat;
-          const dist = Math.round(haversineMeters(lat, lon, elLat, elLon));
+          const classification = classifyOsmElement(el.tags);
+          if (!classification.transitKind) {
+            // Exclude non-transit POIs (schools, clinics, supermarkets, parks, etc.)
+            continue;
+          }
 
-          let kind: TransitAmenityRecord['type'] = 'bus_stop';
-          if (el.tags?.railway === 'station' || el.tags?.railway === 'halt') kind = 'train_station';
-          else if (el.tags?.amenity === 'taxi') kind = 'taxi_rank';
-          else if (el.tags?.public_transport === 'platform') kind = 'bus_stop';
+          const dist = Math.round(haversineMeters(lat, lon, el.lat, el.lon));
+          const name = el.tags?.name || classification.defaultName;
 
-          const name = el.tags?.name || (kind === 'bus_stop' ? 'Bus Stop' : 'Transit Node');
-
-          return {
+          transitRecords.push({
             id: `osm_${el.id}`,
             name,
-            type: kind,
-            coordinates: [elLon, elLat] as [number, number],
+            type: classification.transitKind,
+            coordinates: [el.lon, el.lat] as [number, number],
             distanceMeters: dist
-          };
-        });
-      } catch {
-        // Rotate to next mirror
+          });
+        }
+
+        return transitRecords;
+      } catch (err: unknown) {
+        if (err instanceof OsintUpstreamError) {
+          lastError = err;
+        } else {
+          lastError = new OsintUpstreamError(
+            `Overpass mirror ${mirror} failed: ${err instanceof Error ? err.message : String(err)}`,
+            {
+              code: 'OSINT_OVERPASS_ERROR',
+              providerId: this.id,
+              endpoint: mirror,
+              cause: err,
+            }
+          );
+        }
       }
     }
 
-    return [];
+    throw (
+      lastError ??
+      new OsintUpstreamError('All Overpass mirrors are unreachable', {
+        code: 'OSINT_OVERPASS_UNAVAILABLE',
+        providerId: this.id,
+      })
+    );
   }
 }

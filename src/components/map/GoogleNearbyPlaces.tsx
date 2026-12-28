@@ -38,10 +38,40 @@
  * ============================================================
  */
 import React, { useEffect, useState, useMemo } from 'react';
-import { Loader2, MapPin, Star, Bus, GraduationCap, Hospital, ShoppingBag, Utensils, Info } from 'lucide-react';
+import {
+  AlertTriangle,
+  Bus,
+  GraduationCap,
+  Hospital,
+  Info,
+  Loader2,
+  MapPin,
+  RefreshCw,
+  ShoppingBag,
+  Star,
+  Utensils,
+} from 'lucide-react';
 import { Card } from '@/components/ui/Card';
 import { cn } from '@/lib/utils';
 import { fetchWithAuthRetry } from '@/utils/apiConfig';
+import {
+  classifyGooglePlaceCategory,
+  type GooglePlaceCategoryKey,
+} from '@/lib/osint/poiTaxonomy';
+import {
+  parseOsintErrorResponse,
+  type OsintStatus,
+} from '@/lib/osint/reliabilityEnvelope';
+
+interface NearbyPlaceItem {
+  id: string;
+  displayName?: { text?: string };
+  formattedAddress?: string;
+  primaryType?: string;
+  types?: string[];
+  rating?: number;
+  userRatingCount?: number;
+}
 
 interface GoogleNearbyPlacesProps {
   location: { lat: number; lng: number };
@@ -49,42 +79,85 @@ interface GoogleNearbyPlacesProps {
 }
 
 export const GoogleNearbyPlaces: React.FC<GoogleNearbyPlacesProps> = ({ location, radius = 1000 }) => {
-  const [places, setPlaces] = useState<any[]>([]);
+  const [places, setPlaces] = useState<NearbyPlaceItem[]>([]);
   const [isLoading, setIsLoading] = useState(false);
-  const [selectedCategory, setSelectedCategory] = useState<string | null>(null);
+  const [feedStatus, setFeedStatus] = useState<OsintStatus>('ok');
+  const [outageMessage, setOutageMessage] = useState<string | null>(null);
+  const [reloadCount, setReloadCount] = useState(0);
+  const [selectedCategory, setSelectedCategory] = useState<GooglePlaceCategoryKey | null>(null);
 
   useEffect(() => {
     if (!location) return;
+    let active = true;
 
     const fetchPlaces = async () => {
       setIsLoading(true);
+      setOutageMessage(null);
       try {
         const response = await fetchWithAuthRetry('/api/maps/placesNearby', {
-           method: 'POST',
-           headers: { 'Content-Type': 'application/json' },
-           body: JSON.stringify({
-               locationRestriction: {
-                   circle: {
-                       center: { latitude: location.lat, longitude: location.lng },
-                       radius
-                   }
-               }
-           })
-         });
-        const data = await response.json();
-        setPlaces(data.places || []);
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            locationRestriction: {
+              circle: {
+                center: { latitude: location.lat, longitude: location.lng },
+                radius
+              }
+            }
+          })
+        });
+
+        let data: Record<string, unknown> = {};
+        try {
+          data = (await response.json()) as Record<string, unknown>;
+        } catch {
+          data = {};
+        }
+
+        if (!active) return;
+
+        const parsed = parseOsintErrorResponse(
+          response,
+          data,
+          'Nearby places service is currently unavailable. Please try again later.'
+        );
+
+        if (parsed.status === 'unavailable') {
+          setFeedStatus('unavailable');
+          setOutageMessage(
+            parsed.errorMessage || 'Nearby places service is currently unavailable.'
+          );
+          setPlaces([]);
+          return;
+        }
+
+        const nextPlaces = Array.isArray(data.places) ? (data.places as NearbyPlaceItem[]) : [];
+        setPlaces(nextPlaces);
+        setFeedStatus(nextPlaces.length > 0 ? parsed.status : 'empty');
       } catch (error) {
         console.error('Nearby Places Error:', error);
+        if (!active) return;
+        setFeedStatus('unavailable');
+        setOutageMessage('Unable to reach the nearby places service right now.');
+        setPlaces([]);
       } finally {
-        setIsLoading(false);
+        if (active) {
+          setIsLoading(false);
+        }
       }
     };
 
     fetchPlaces();
-  }, [location, radius]);
+    return () => {
+      active = false;
+    };
+  }, [location, radius, reloadCount]);
 
   const categories = useMemo(() => {
-    const groups: Record<string, { label: string; icon: any; color: string; count: number }> = {
+    const groups: Record<
+      GooglePlaceCategoryKey,
+      { label: string; icon: React.ComponentType<{ className?: string }>; color: string; count: number }
+    > = {
       transit: { label: 'Transit', icon: Bus, color: 'text-primary-500', count: 0 },
       school: { label: 'Education', icon: GraduationCap, color: 'text-primary-500', count: 0 },
       health: { label: 'Health', icon: Hospital, color: 'text-state-error', count: 0 },
@@ -93,37 +166,21 @@ export const GoogleNearbyPlaces: React.FC<GoogleNearbyPlacesProps> = ({ location
       other: { label: 'Other', icon: MapPin, color: 'text-surface-400', count: 0 }
     };
 
-    places.forEach(p => {
-      const type = p.primaryType || '';
-      if (type.includes('transit_station') || type.includes('bus_stop') || type.includes('subway_station')) {
-        groups.transit.count++;
-      } else if (type.includes('school') || type.includes('university')) {
-        groups.school.count++;
-      } else if (type.includes('hospital') || type.includes('doctor') || type.includes('pharmacy')) {
-        groups.health.count++;
-      } else if (type.includes('store') || type.includes('shopping_mall')) {
-        groups.retail.count++;
-      } else if (type.includes('restaurant') || type.includes('cafe')) {
-        groups.food.count++;
-      } else {
-        groups.other.count++;
-      }
+    places.forEach((p) => {
+      const key = classifyGooglePlaceCategory(p.primaryType, p.types);
+      groups[key].count++;
     });
 
-    return Object.entries(groups).filter(([_, v]) => v.count > 0);
+    return (Object.entries(groups) as Array<[GooglePlaceCategoryKey, (typeof groups)[GooglePlaceCategoryKey]]>).filter(
+      ([, v]) => v.count > 0
+    );
   }, [places]);
 
   const filteredPlaces = useMemo(() => {
     if (!selectedCategory) return places;
-    return places.filter(p => {
-       const type = p.primaryType || '';
-       if (selectedCategory === 'transit') return type.includes('transit') || type.includes('bus') || type.includes('subway');
-       if (selectedCategory === 'school') return type.includes('school') || type.includes('university');
-       if (selectedCategory === 'health') return type.includes('hospital') || type.includes('doctor') || type.includes('pharmacy');
-       if (selectedCategory === 'retail') return type.includes('store') || type.includes('shopping_mall');
-       if (selectedCategory === 'food') return type.includes('restaurant') || type.includes('cafe');
-       return !['transit', 'school', 'health', 'retail', 'food'].some(cat => type.includes(cat));
-    });
+    return places.filter(
+      (p) => classifyGooglePlaceCategory(p.primaryType, p.types) === selectedCategory
+    );
   }, [places, selectedCategory]);
 
   if (isLoading) {
@@ -132,6 +189,35 @@ export const GoogleNearbyPlaces: React.FC<GoogleNearbyPlacesProps> = ({ location
         <Loader2 className="w-6 h-6 animate-spin text-primary-500" />
         <p className="text-xs text-surface-400 animate-pulse font-medium">Scanning neighborhood amenities...</p>
       </div>
+    );
+  }
+
+  if (feedStatus === 'unavailable') {
+    return (
+      <Card
+        role="alert"
+        className="p-6 border border-state-warning/30 bg-state-warning-bg flex flex-col items-center justify-center text-center gap-3"
+      >
+        <div className="bg-elevated p-3 rounded-full border border-state-warning/30">
+          <AlertTriangle className="h-5 w-5 text-state-warning" />
+        </div>
+        <div>
+          <h4 className="text-sm font-semibold text-fg-primary">
+            Nearby Places Service Unavailable
+          </h4>
+          <p className="text-xs text-surface-600 dark:text-surface-300 mt-1 max-w-[280px]">
+            {outageMessage || 'Live nearby amenities could not be loaded right now.'}
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={() => setReloadCount((c) => c + 1)}
+          className="focus-ring inline-flex items-center gap-1.5 min-h-8 px-3 py-1.5 rounded-lg text-xs font-semibold bg-elevated text-fg-primary border border-border-default hover:border-primary-500 transition-colors"
+        >
+          <RefreshCw className="h-3.5 w-3.5" />
+          Retry
+        </button>
+      </Card>
     );
   }
 

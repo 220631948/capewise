@@ -64,6 +64,15 @@ import type { PropertyFireRiskSummary } from '@/services/geospatialProviders/Fir
 import type { PropertySeismicRiskSummary } from '@/services/geospatialProviders/UsgsSeismicProvider';
 import type { PropertyTransitSummary } from '@/services/geospatialProviders/OsmTransportProvider';
 import type { PropertyEarthObservationSummary } from '@/services/geospatialProviders/StacSentinelProvider';
+import {
+  assertValidLngLat,
+  NULL_ISLAND_EPSILON_1E3,
+} from '@/utils/coordinateGuards';
+import {
+  envelopeFromGovernedResponse,
+  type OsintReliabilityEnvelope,
+  type OsintStatus,
+} from '@/lib/osint/reliabilityEnvelope';
 
 export interface DossierProvenanceItem {
   layer: string;
@@ -71,8 +80,18 @@ export interface DossierProvenanceItem {
   license: string;
   attribution: string;
   lifecycleState: DataLifecycleState;
+  reliabilityStatus?: OsintStatus;
+  error?: string;
   retrievedAt: string;
   confidence: 'CONFIRMED' | 'CORROBORATED' | 'PROBABLE' | 'INFERRED';
+}
+
+export interface DossierProviderEnvelopes {
+  weather: OsintReliabilityEnvelope<OpenMeteoWeatherObservation>;
+  fireRisk: OsintReliabilityEnvelope<PropertyFireRiskSummary>;
+  seismicRisk: OsintReliabilityEnvelope<PropertySeismicRiskSummary>;
+  transportAccessibility: OsintReliabilityEnvelope<PropertyTransitSummary>;
+  earthObservation: OsintReliabilityEnvelope<PropertyEarthObservationSummary>;
 }
 
 export interface PropertySpatialDossier {
@@ -99,6 +118,7 @@ export interface PropertySpatialDossier {
     floodVulnerabilityIndex: 'LOW' | 'MODERATE' | 'ELEVATED' | 'HIGH';
   };
   transportAccessibility: PropertyTransitSummary | null;
+  providerReliability: DossierProviderEnvelopes;
   compositeIntelligence: {
     compositeScore: number; // 0-100 overall score
     primaryOpportunities: string[];
@@ -120,8 +140,8 @@ export class PropertySpatialContextService {
   private static instance: PropertySpatialContextService | null = null;
   private registry: GeospatialProviderRegistry;
 
-  private constructor() {
-    this.registry = GeospatialProviderRegistry.getInstance();
+  public constructor(registry?: GeospatialProviderRegistry) {
+    this.registry = registry ?? GeospatialProviderRegistry.getInstance();
   }
 
   public static getInstance(): PropertySpatialContextService {
@@ -138,15 +158,17 @@ export class PropertySpatialContextService {
     const [lon, lat] = params.coordinates;
 
     // Strict EPSG:4326, finite coordinate, and Null-Island guardrail
-    if (!Number.isFinite(lon) || !Number.isFinite(lat)) {
-      throw new Error(`SpatialBoundaryFailure: Coordinates [${lon}, ${lat}] must be finite numbers.`);
-    }
-    if (Math.abs(lon) < 0.001 && Math.abs(lat) < 0.001) {
-      throw new Error('SpatialThresholdFailure: Null-Island coordinates [0,0] strictly rejected.');
-    }
-    if (lon < -180 || lon > 180 || lat < -90 || lat > 90) {
-      throw new Error(`SpatialBoundaryFailure: Coordinates [${lon}, ${lat}] out of valid geographic bounds.`);
-    }
+    assertValidLngLat([lon, lat], {
+      tolerance: NULL_ISLAND_EPSILON_1E3,
+      messages: {
+        nonFinite: (x, y) =>
+          `SpatialBoundaryFailure: Coordinates [${x}, ${y}] must be finite numbers.`,
+        outOfBounds: (x, y) =>
+          `SpatialBoundaryFailure: Coordinates [${x}, ${y}] out of valid geographic bounds.`,
+        nullIsland: () =>
+          'SpatialThresholdFailure: Null-Island coordinates [0,0] strictly rejected.',
+      },
+    });
 
     const erf = params.erfNumber || 'UNKNOWN_ERF';
     const suburb = params.suburb || 'City of Cape Town';
@@ -172,20 +194,69 @@ export class PropertySpatialContextService {
       eoProvider ? eoProvider.getParcelObservation(lon, lat) : Promise.reject('EO provider unconfigured')
     ]);
 
-    const weatherData = weatherRes.status === 'fulfilled' ? weatherRes.value.data : null;
-    const weatherState = weatherRes.status === 'fulfilled' ? weatherRes.value.state : 'UNAVAILABLE';
+    const weatherGoverned = weatherRes.status === 'fulfilled' ? weatherRes.value : null;
+    const weatherEnvelope = envelopeFromGovernedResponse(weatherGoverned, {
+      providerId: 'open-meteo-weather-provider',
+      source: 'Open-Meteo Weather API',
+      attribution: 'Weather data by Open-Meteo.com (CC BY 4.0)',
+      license: 'CC BY 4.0',
+      fallbackError: weatherRes.status === 'rejected' ? String(weatherRes.reason) : undefined,
+    });
+    const weatherData = weatherEnvelope.status !== 'unavailable' ? weatherEnvelope.data : null;
+    const weatherState: DataLifecycleState = weatherEnvelope.provenance.lifecycleState ?? 'UNAVAILABLE';
 
-    const fireData = fireRes.status === 'fulfilled' ? fireRes.value.data : null;
-    const fireState = fireRes.status === 'fulfilled' ? fireRes.value.state : 'UNAVAILABLE';
+    const fireGoverned = fireRes.status === 'fulfilled' ? fireRes.value : null;
+    const fireEnvelope = envelopeFromGovernedResponse(fireGoverned, {
+      providerId: 'firms-fire-provider',
+      source: 'NASA EOSDIS FIRMS / CSIR AFIS',
+      attribution: 'NASA FIRMS (EOSDIS) / CSIR Western Cape Fire Watch',
+      license: 'US Gov Public Domain / CC0',
+      fallbackError: fireRes.status === 'rejected' ? String(fireRes.reason) : undefined,
+    });
+    const fireData = fireEnvelope.status !== 'unavailable' ? fireEnvelope.data : null;
+    const fireState: DataLifecycleState = fireEnvelope.provenance.lifecycleState ?? 'UNAVAILABLE';
 
-    const seismicData = seismicRes.status === 'fulfilled' ? seismicRes.value.data : null;
-    const seismicState = seismicRes.status === 'fulfilled' ? seismicRes.value.state : 'UNAVAILABLE';
+    const seismicGoverned = seismicRes.status === 'fulfilled' ? seismicRes.value : null;
+    const seismicEnvelope = envelopeFromGovernedResponse(seismicGoverned, {
+      providerId: 'usgs-seismic-provider',
+      source: 'USGS Earthquake Hazards / Council for Geoscience',
+      attribution: 'Data courtesy of U.S. Geological Survey / Council for Geoscience',
+      license: 'US Gov Public Domain',
+      fallbackError: seismicRes.status === 'rejected' ? String(seismicRes.reason) : undefined,
+    });
+    const seismicData = seismicEnvelope.status !== 'unavailable' ? seismicEnvelope.data : null;
+    const seismicState: DataLifecycleState = seismicEnvelope.provenance.lifecycleState ?? 'UNAVAILABLE';
 
-    const transportData = transportRes.status === 'fulfilled' ? transportRes.value.data : null;
-    const transportState = transportRes.status === 'fulfilled' ? transportRes.value.state : 'UNAVAILABLE';
+    const transportGoverned = transportRes.status === 'fulfilled' ? transportRes.value : null;
+    const transportEnvelope =
+      transportGoverned && 'reliability' in transportGoverned && transportGoverned.reliability
+        ? transportGoverned.reliability
+        : envelopeFromGovernedResponse(transportGoverned, {
+            providerId: 'osm-transport-provider',
+            source: 'OpenStreetMap contributors',
+            attribution: '© OpenStreetMap contributors (ODbL 1.0)',
+            license: 'ODbL 1.0',
+            fallbackError: transportRes.status === 'rejected' ? String(transportRes.reason) : undefined,
+            isEmpty: (data) => data.amenities.length === 0,
+          });
+    const transportData = transportEnvelope.status !== 'unavailable' ? transportEnvelope.data : null;
+    const transportState: DataLifecycleState = transportEnvelope.provenance.lifecycleState ?? 'UNAVAILABLE';
 
-    const eoData = eoRes.status === 'fulfilled' ? eoRes.value.data : null;
-    const eoState = eoRes.status === 'fulfilled' ? eoRes.value.state : 'UNAVAILABLE';
+    const eoGoverned = eoRes.status === 'fulfilled' ? eoRes.value : null;
+    const eoEnvelope =
+      eoGoverned && 'reliability' in eoGoverned && eoGoverned.reliability
+        ? eoGoverned.reliability
+        : envelopeFromGovernedResponse(eoGoverned, {
+            providerId: 'stac-sentinel-provider',
+            source: 'Copernicus Sentinel-2 (ESA) via Element84 STAC',
+            attribution: 'Contains modified Copernicus Sentinel data (ESA) processed via STAC',
+            license: 'Copernicus Open Access / CC BY 4.0',
+            fallbackError: eoRes.status === 'rejected' ? String(eoRes.reason) : undefined,
+            isEmpty: (data) => data.status === 'empty' || data.sceneId === null,
+            isUnmeasured: (data) => !data.ndviMeasured,
+          });
+    const eoData = eoEnvelope.status !== 'unavailable' ? eoEnvelope.data : null;
+    const eoState: DataLifecycleState = eoEnvelope.provenance.lifecycleState ?? 'UNAVAILABLE';
 
     // 3. Compute Flood Vulnerability Index from precipitation and Cape Flats low-lying wetland baseline
     let floodIndex: 'LOW' | 'MODERATE' | 'ELEVATED' | 'HIGH' = 'LOW';
@@ -209,14 +280,16 @@ export class PropertySpatialContextService {
       floodIndex = 'MODERATE';
     }
 
-    // 4. Derive opportunities and risk flags
+    // 4. Derive opportunities and risk flags only from verified, available provider observations
     const opportunities: string[] = [];
     const riskFlags: string[] = [];
 
-    if (transportData && transportData.transitScore >= 60) {
-      opportunities.push(`Strong multimodal connectivity (Transit Score: ${transportData.transitScore}/100, nearest stop: ${transportData.nearestTransitStop?.name || 'Local Stop'}).`);
-    } else if (transportData && transportData.transitScore < 40) {
-      riskFlags.push(`Transit Access Constraint: Below-average accessibility score (${transportData.transitScore}/100); car-dependent transit corridor.`);
+    if (transportData && transportEnvelope.status !== 'unavailable') {
+      if (transportData.transitScore >= 60) {
+        opportunities.push(`Strong multimodal connectivity (Transit Score: ${transportData.transitScore}/100, nearest stop: ${transportData.nearestTransitStop?.name || 'Local Stop'}).`);
+      } else if (transportData.transitScore < 40 && transportEnvelope.status !== 'empty') {
+        riskFlags.push(`Transit Access Constraint: Below-average accessibility score (${transportData.transitScore}/100); car-dependent transit corridor.`);
+      }
     }
     if (zoning.startsWith('GB') || zoning.startsWith('MU')) {
       opportunities.push('High-density mixed-use or commercial development allowances under City of Cape Town DMS.');
@@ -225,8 +298,8 @@ export class PropertySpatialContextService {
       opportunities.push(`Statutory residential municipal rebate of R${ratesResult.exemptValueZar.toLocaleString()} applies.`);
     }
 
-    // Earth Observation derived opportunities & risks
-    if (eoData) {
+    // Earth Observation derived opportunities & risks (only when NDVI was genuinely measured)
+    if (eoData && eoEnvelope.status !== 'unavailable' && eoData.ndviMeasured && eoData.ndvi !== null) {
       if (eoData.ndvi > 0.5) {
         opportunities.push(`High vegetative canopy vigor (NDVI: ${eoData.ndvi.toFixed(2)}) supports microclimate cooling and urban biodiversity.`);
       }
@@ -240,13 +313,13 @@ export class PropertySpatialContextService {
       }
     }
 
-    if (fireData && (fireData.wuiRiskTier === 'HIGH' || fireData.wuiRiskTier === 'EXTREME')) {
+    if (fireData && fireEnvelope.status !== 'unavailable' && (fireData.wuiRiskTier === 'HIGH' || fireData.wuiRiskTier === 'EXTREME')) {
       riskFlags.push(`Wildfire Hazard: Situated in elevated ${fireData.wuiRiskTier} urban-wildland interface risk zone.`);
     }
-    if (floodIndex === 'HIGH' || floodIndex === 'ELEVATED') {
-      riskFlags.push(`Precipitation Vulnerability: Active rainfall (${weatherData?.precipitationMm ?? 0}mm) indicates storm-water drainage vigilance.`);
+    if (weatherData && weatherEnvelope.status !== 'unavailable' && (floodIndex === 'HIGH' || floodIndex === 'ELEVATED')) {
+      riskFlags.push(`Precipitation Vulnerability: Active rainfall (${weatherData.precipitationMm}mm) indicates storm-water drainage vigilance.`);
     }
-    if (seismicData && seismicData.nearestFaultDistanceEstimateKm < 15) {
+    if (seismicData && seismicEnvelope.status !== 'unavailable' && seismicData.nearestFaultDistanceEstimateKm < 15) {
       riskFlags.push(`Geological Context: Within ~${seismicData.nearestFaultDistanceEstimateKm}km of ${seismicData.nearestFaultZone}.`);
     }
 
@@ -259,6 +332,7 @@ export class PropertySpatialContextService {
         license: 'OGL-CCT Open Government Licence',
         attribution: 'City of Cape Town Open Data Portal',
         lifecycleState: 'STATIC',
+        reliabilityStatus: 'ok',
         retrievedAt: nowIso,
         confidence: 'CONFIRMED'
       },
@@ -268,7 +342,9 @@ export class PropertySpatialContextService {
         license: 'CC BY 4.0',
         attribution: 'Weather data by Open-Meteo.com (CC BY 4.0)',
         lifecycleState: weatherState,
-        retrievedAt: nowIso,
+        reliabilityStatus: weatherEnvelope.status,
+        ...(weatherEnvelope.error ? { error: weatherEnvelope.error.message } : {}),
+        retrievedAt: weatherEnvelope.provenance.retrievedAt,
         confidence: weatherData ? 'CONFIRMED' : 'INFERRED'
       },
       {
@@ -277,8 +353,10 @@ export class PropertySpatialContextService {
         license: 'Copernicus Open Access / CC BY 4.0',
         attribution: 'Contains modified Copernicus Sentinel data (ESA) processed via STAC',
         lifecycleState: eoState,
-        retrievedAt: nowIso,
-        confidence: eoData ? 'CONFIRMED' : 'INFERRED'
+        reliabilityStatus: eoEnvelope.status,
+        ...(eoEnvelope.error ? { error: eoEnvelope.error.message } : {}),
+        retrievedAt: eoEnvelope.provenance.retrievedAt,
+        confidence: eoData && eoData.ndviMeasured ? 'CONFIRMED' : eoData ? 'CORROBORATED' : 'INFERRED'
       },
       {
         layer: 'Wildfire Hotspots & WUI Risk',
@@ -286,7 +364,9 @@ export class PropertySpatialContextService {
         license: 'US Gov Public Domain / CC0',
         attribution: 'NASA FIRMS (EOSDIS) / CSIR Western Cape Fire Watch',
         lifecycleState: fireState,
-        retrievedAt: nowIso,
+        reliabilityStatus: fireEnvelope.status,
+        ...(fireEnvelope.error ? { error: fireEnvelope.error.message } : {}),
+        retrievedAt: fireEnvelope.provenance.retrievedAt,
         confidence: fireData ? 'CONFIRMED' : 'PROBABLE'
       },
       {
@@ -295,7 +375,9 @@ export class PropertySpatialContextService {
         license: 'US Gov Public Domain',
         attribution: 'Data courtesy of U.S. Geological Survey / Council for Geoscience',
         lifecycleState: seismicState,
-        retrievedAt: nowIso,
+        reliabilityStatus: seismicEnvelope.status,
+        ...(seismicEnvelope.error ? { error: seismicEnvelope.error.message } : {}),
+        retrievedAt: seismicEnvelope.provenance.retrievedAt,
         confidence: seismicData ? 'CONFIRMED' : 'PROBABLE'
       },
       {
@@ -304,18 +386,24 @@ export class PropertySpatialContextService {
         license: 'ODbL 1.0',
         attribution: '© OpenStreetMap contributors (ODbL 1.0)',
         lifecycleState: transportState,
-        retrievedAt: nowIso,
+        reliabilityStatus: transportEnvelope.status,
+        ...(transportEnvelope.error ? { error: transportEnvelope.error.message } : {}),
+        retrievedAt: transportEnvelope.provenance.retrievedAt,
         confidence: transportData ? 'CORROBORATED' : 'INFERRED'
       }
     ];
 
-    // Compute holistic composite score (0-100)
+    // Compute holistic composite score (0-100) only from available, measured inputs
     let composite = 70; // baseline
-    if (transportData) composite += (transportData.transitScore - 50) * 0.2;
-    if (fireData?.wuiRiskTier === 'EXTREME') composite -= 15;
-    else if (fireData?.wuiRiskTier === 'HIGH') composite -= 8;
+    if (transportData && transportEnvelope.status !== 'unavailable' && transportEnvelope.status !== 'empty') {
+      composite += (transportData.transitScore - 50) * 0.2;
+    }
+    if (fireData && fireEnvelope.status !== 'unavailable') {
+      if (fireData.wuiRiskTier === 'EXTREME') composite -= 15;
+      else if (fireData.wuiRiskTier === 'HIGH') composite -= 8;
+    }
     if (floodIndex === 'HIGH') composite -= 10;
-    if (eoData) {
+    if (eoData && eoEnvelope.status !== 'unavailable' && eoData.ndviMeasured) {
       if (eoData.canopyHealthRating === 'EXCELLENT') composite += 4;
       else if (eoData.urbanHeatResilienceIndex === 'VULNERABLE') composite -= 4;
     }
@@ -345,6 +433,13 @@ export class PropertySpatialContextService {
         floodVulnerabilityIndex: floodIndex
       },
       transportAccessibility: transportData,
+      providerReliability: {
+        weather: weatherEnvelope,
+        fireRisk: fireEnvelope,
+        seismicRisk: seismicEnvelope,
+        transportAccessibility: transportEnvelope,
+        earthObservation: eoEnvelope,
+      },
       compositeIntelligence: {
         compositeScore: composite,
         primaryOpportunities: opportunities,

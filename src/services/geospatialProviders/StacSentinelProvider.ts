@@ -73,6 +73,20 @@ import {
   filterDiscoveredLayers,
   findDiscoveredLayerMetadata
 } from './providerLayerHelpers';
+import {
+  assertValidLngLat,
+  assertValidWgs84Bbox,
+  NULL_ISLAND_EPSILON_1E3,
+} from '@/utils/coordinateGuards';
+import {
+  envelopeFromGovernedResponse,
+  fetchWithOsintTimeout,
+  OsintUpstreamError,
+  probeUpstreamHealth,
+  type OsintMeasurementState,
+  type OsintReliabilityEnvelope,
+  type OsintStatus,
+} from '@/lib/osint/reliabilityEnvelope';
 
 export type CanopyHealthRating = 'EXCELLENT' | 'GOOD' | 'MODERATE' | 'SPARSE' | 'DEGRADED';
 export type UrbanHeatResilienceTier = 'HIGH' | 'MODERATE' | 'LOW' | 'VULNERABLE';
@@ -95,9 +109,9 @@ export interface StacSceneSummary {
 export interface PropertyEarthObservationSummary {
   parcelCoordinates: [number, number]; // [lon, lat]
   bbox: [number, number, number, number]; // [minLon, minLat, maxLon, maxLat]
-  sceneId: string;
-  acquisitionDate: string;
-  cloudCoverPercent: number;
+  sceneId: string | null;
+  acquisitionDate: string | null;
+  cloudCoverPercent: number | null;
   fallbackApplied: boolean;
   fallbackDaysAgo?: number;
   originalScene?: {
@@ -105,16 +119,20 @@ export interface PropertyEarthObservationSummary {
     acquisitionDate: string;
     cloudCoverPercent: number;
   };
-  ndvi: number;
-  reflectanceRed: number;
-  reflectanceNir: number;
-  canopyHealthRating: CanopyHealthRating;
-  canopyHealthDescription: string;
-  urbanHeatResilienceIndex: UrbanHeatResilienceTier;
-  urbanHeatResilienceDescription: string;
-  burnScarRiskTier: BurnScarRiskTier;
-  burnScarRiskDescription: string;
+  ndvi: number | null;
+  ndviMeasured: boolean;
+  ndviUnavailableReason?: string;
+  reflectanceRed: number | null;
+  reflectanceNir: number | null;
+  canopyHealthRating: CanopyHealthRating | null;
+  canopyHealthDescription: string | null;
+  urbanHeatResilienceIndex: UrbanHeatResilienceTier | null;
+  urbanHeatResilienceDescription: string | null;
+  burnScarRiskTier: BurnScarRiskTier | null;
+  burnScarRiskDescription: string | null;
   lifecycleStatus: DataLifecycleState;
+  status: OsintStatus;
+  measurementState: OsintMeasurementState;
   thumbnailUrl?: string;
   visualAssetUrl?: string;
   retrievedAt: string;
@@ -125,6 +143,9 @@ export interface StacParcelObservationOptions {
   bufferMeters?: number;
   maxCloudCoverPercent?: number; // default 15
   maxLookbackDays?: number; // default 90
+  collections?: string[];
+  timeoutMs?: number;
+  fetchImpl?: typeof fetch;
   forceFresh?: boolean;
   customSceneFetcher?: (
     bbox: [number, number, number, number],
@@ -136,6 +157,10 @@ export interface StacParcelObservationOptions {
     lat: number
   ) => Promise<{ nir: number; red: number }>;
 }
+
+export type GovernedEarthObservationResponse = GovernedResponse<PropertyEarthObservationSummary> & {
+  reliability: OsintReliabilityEnvelope<PropertyEarthObservationSummary>;
+};
 
 /**
  * Computes Normalized Difference Vegetation Index (NDVI) from Near-Infrared (NIR)
@@ -276,34 +301,25 @@ export class StacSentinelProvider implements GeospatialDataProvider {
 
   private readonly stacEndpoint = 'https://earth-search.aws.element84.com/v1/search';
   private readonly fallbackEndpoint = 'https://planetarycomputer.microsoft.com/api/stac/v1/search';
+  private readonly healthEndpoints = [
+    'https://earth-search.aws.element84.com/v1',
+    'https://planetarycomputer.microsoft.com/api/stac/v1',
+  ] as const;
+  private readonly fetchImpl?: typeof fetch;
+
+  public constructor(options?: { fetchImpl?: typeof fetch }) {
+    this.fetchImpl = options?.fetchImpl;
+  }
 
   public async checkHealth(): Promise<ProviderHealthStatus> {
-    try {
-      const res = await fetch('https://earth-search.aws.element84.com/v1', {
-        signal: AbortSignal.timeout(6000),
-        headers: { Accept: 'application/json' }
-      });
-
-      if (res.ok) {
-        return {
-          status: 'ready',
-          latencyMs: 150,
-          message: 'Element84 Earth Search STAC catalog operational (Sentinel-2 L2A)',
-          lastChecked: new Date().toISOString()
-        };
-      }
-      return {
-        status: 'degraded',
-        message: `STAC endpoint returned status ${res.status}`,
-        lastChecked: new Date().toISOString()
-      };
-    } catch (err: unknown) {
-      return {
-        status: 'offline',
-        message: err instanceof Error ? err.message : 'STAC endpoint unreachable',
-        lastChecked: new Date().toISOString()
-      };
-    }
+    return probeUpstreamHealth(this.healthEndpoints, {
+      providerId: this.id,
+      providerName: 'Element84 Earth Search STAC catalog',
+      timeoutMs: 6000,
+      fetchImpl: this.fetchImpl,
+      headers: { Accept: 'application/json' },
+      okMessage: 'Element84 Earth Search STAC catalog operational (Sentinel-2 L2A)',
+    });
   }
 
   public async discoverLayers(
@@ -416,12 +432,12 @@ export class StacSentinelProvider implements GeospatialDataProvider {
   public async findClearestScene(
     bbox: [number, number, number, number]
   ): Promise<StacSceneSummary | null> {
-    const [minLng, minLat, maxLng, maxLat] = bbox;
-
-    // Reject Null-Island
-    if (minLng === 0 && minLat === 0 && maxLng === 0 && maxLat === 0) {
-      throw new Error('SpatialThresholdFailure: Null-Island [0,0] coordinates strictly rejected.');
-    }
+    assertValidWgs84Bbox(bbox, {
+      tolerance: NULL_ISLAND_EPSILON_1E3,
+      messages: {
+        nullIsland: () => 'SpatialThresholdFailure: Null-Island [0,0] coordinates strictly rejected.',
+      },
+    });
 
     const scenes = await this.fetchStacScenes(bbox, 30);
     if (scenes.length === 0) return null;
@@ -440,26 +456,25 @@ export class StacSentinelProvider implements GeospatialDataProvider {
     lon: number,
     lat: number,
     options?: StacParcelObservationOptions
-  ): Promise<GovernedResponse<PropertyEarthObservationSummary>> {
+  ): Promise<GovernedEarthObservationResponse> {
     // 1. Strict EPSG:4326 finite coordinates and Null-Island guardrail
-    if (!Number.isFinite(lon) || !Number.isFinite(lat)) {
-      throw new Error(
-        `SpatialBoundaryFailure: Invalid coordinates [${lon}, ${lat}]. Longitude and latitude must be finite numbers.`
-      );
-    }
-    if (Math.abs(lon) < 0.001 && Math.abs(lat) < 0.001) {
-      throw new Error('SpatialThresholdFailure: Null-Island coordinates [0,0] strictly rejected.');
-    }
-    if (lon < -180 || lon > 180 || lat < -90 || lat > 90) {
-      throw new Error(
-        `SpatialBoundaryFailure: Invalid coordinates [${lon}, ${lat}]. Longitude must be in [-180, 180], Latitude in [-90, 90].`
-      );
-    }
+    assertValidLngLat([lon, lat], {
+      tolerance: NULL_ISLAND_EPSILON_1E3,
+      messages: {
+        nonFinite: (x, y) =>
+          `SpatialBoundaryFailure: Invalid coordinates [${x}, ${y}]. Longitude and latitude must be finite numbers.`,
+        outOfBounds: (x, y) =>
+          `SpatialBoundaryFailure: Invalid coordinates [${x}, ${y}]. Longitude must be in [-180, 180], Latitude in [-90, 90].`,
+        nullIsland: () =>
+          'SpatialThresholdFailure: Null-Island coordinates [0,0] strictly rejected.',
+      },
+    });
 
     // 2. Snap to 0.01° spatial grid bucket (~1.1 km) for DataGovernor coalescing
-    const gridKey = `stac_sentinel_eo_${dataGovernor.roundCoordinateGrid(lon, lat, 0.01)}`;
+    const samplerSuffix = options?.customReflectanceSampler ? '_sampled' : '';
+    const gridKey = `stac_sentinel_eo_${dataGovernor.roundCoordinateGrid(lon, lat, 0.01)}${samplerSuffix}`;
 
-    return dataGovernor.executeGovernedQuery<PropertyEarthObservationSummary>(
+    const governed = await dataGovernor.executeGovernedQuery<PropertyEarthObservationSummary>(
       gridKey,
       async () => {
         const bufferDegrees = 0.002; // ~220m parcel buffer
@@ -478,38 +493,39 @@ export class StacSentinelProvider implements GeospatialDataProvider {
         if (options?.customSceneFetcher) {
           scenes = await options.customSceneFetcher(bbox, maxLookbackDays);
         } else {
-          scenes = await this.fetchStacScenes(bbox, maxLookbackDays);
+          scenes = await this.fetchStacScenes(bbox, maxLookbackDays, {
+            collections: options?.collections,
+            timeoutMs: options?.timeoutMs,
+            fetchImpl: options?.fetchImpl,
+          });
         }
 
         const now = Date.now();
 
-        // Baseline fail-soft fallback if no scenes returned
+        // Honest empty result when upstream succeeded with zero scenes (never fabricate 0.3333 NDVI)
         if (!scenes || scenes.length === 0) {
-          const baselineRed = 0.16;
-          const baselineNir = 0.32;
-          const baselineNdvi = computeNdvi(baselineNir, baselineRed);
-          const canopy = classifyCanopyHealth(baselineNdvi);
-          const heat = classifyUrbanHeatResilience(baselineNdvi);
-          const burn = classifyBurnScarRisk(baselineNdvi, false);
-
           return {
             parcelCoordinates: [lon, lat],
             bbox,
-            sceneId: 'sentinel2-cct-regional-baseline',
-            acquisitionDate: new Date(now - 45 * 24 * 3600 * 1000).toISOString(),
-            cloudCoverPercent: 10,
-            fallbackApplied: true,
-            fallbackDaysAgo: 45,
-            ndvi: baselineNdvi,
-            reflectanceRed: baselineRed,
-            reflectanceNir: baselineNir,
-            canopyHealthRating: canopy.rating,
-            canopyHealthDescription: canopy.description,
-            urbanHeatResilienceIndex: heat.tier,
-            urbanHeatResilienceDescription: heat.description,
-            burnScarRiskTier: burn.tier,
-            burnScarRiskDescription: burn.description,
-            lifecycleStatus: 'STALE',
+            sceneId: null,
+            acquisitionDate: null,
+            cloudCoverPercent: null,
+            fallbackApplied: false,
+            ndvi: null,
+            ndviMeasured: false,
+            ndviUnavailableReason:
+              `No Sentinel-2 scenes were returned within the last ${maxLookbackDays} days for this parcel.`,
+            reflectanceRed: null,
+            reflectanceNir: null,
+            canopyHealthRating: null,
+            canopyHealthDescription: null,
+            urbanHeatResilienceIndex: null,
+            urbanHeatResilienceDescription: null,
+            burnScarRiskTier: null,
+            burnScarRiskDescription: null,
+            lifecycleStatus: 'LIVE',
+            status: 'empty',
+            measurementState: 'empty',
             retrievedAt: new Date(now).toISOString(),
             attribution: this.defaultAttribution
           };
@@ -566,33 +582,48 @@ export class StacSentinelProvider implements GeospatialDataProvider {
           lifecycleStatus = 'RECENT';
         }
 
-        // Extract reflectance values
-        let redReflectance: number;
-        let nirReflectance: number;
-
+        // Only compute NDVI when a real pixel reflectance sampler is supplied.
+        // Never estimate reflectance from scene-wide vegetation percentage.
         if (options?.customReflectanceSampler) {
           const sampled = await options.customReflectanceSampler(chosenScene, lon, lat);
-          redReflectance = sampled.red;
-          nirReflectance = sampled.nir;
-        } else {
-          // Derive realistic reflectance from scene properties / vegetation context
-          const vegPct = typeof chosenScene.properties?.['s2:vegetation_percentage'] === 'number'
-            ? (chosenScene.properties['s2:vegetation_percentage'] as number)
-            : 45;
+          const redReflectance = sampled.red;
+          const nirReflectance = sampled.nir;
+          const ndvi = computeNdvi(nirReflectance, redReflectance);
+          const currentMonth = new Date().getMonth() + 1;
+          const isDrySeason = currentMonth >= 11 || currentMonth <= 4;
 
-          // Scale reflectance: higher vegetation percentage translates to higher NIR and lower Red
-          const factor = Math.max(0.1, Math.min(1.0, vegPct / 100));
-          nirReflectance = Math.round((0.20 + factor * 0.45) * 1000) / 1000;
-          redReflectance = Math.round((0.22 - factor * 0.12) * 1000) / 1000;
+          const canopy = classifyCanopyHealth(ndvi);
+          const heat = classifyUrbanHeatResilience(ndvi);
+          const burn = classifyBurnScarRisk(ndvi, isDrySeason);
+
+          return {
+            parcelCoordinates: [lon, lat],
+            bbox,
+            sceneId: chosenScene.id,
+            acquisitionDate: chosenScene.datetime,
+            cloudCoverPercent: chosenScene.cloudCoverPercent,
+            fallbackApplied,
+            fallbackDaysAgo: fallbackApplied ? daysAgo : undefined,
+            originalScene: originalSceneInfo,
+            ndvi,
+            ndviMeasured: true,
+            reflectanceRed: redReflectance,
+            reflectanceNir: nirReflectance,
+            canopyHealthRating: canopy.rating,
+            canopyHealthDescription: canopy.description,
+            urbanHeatResilienceIndex: heat.tier,
+            urbanHeatResilienceDescription: heat.description,
+            burnScarRiskTier: burn.tier,
+            burnScarRiskDescription: burn.description,
+            lifecycleStatus,
+            status: 'ok',
+            measurementState: 'measured',
+            thumbnailUrl: chosenScene.thumbnailUrl,
+            visualAssetUrl: chosenScene.assets.visualUrl,
+            retrievedAt: new Date(now).toISOString(),
+            attribution: this.defaultAttribution
+          };
         }
-
-        const ndvi = computeNdvi(nirReflectance, redReflectance);
-        const currentMonth = new Date().getMonth() + 1;
-        const isDrySeason = currentMonth >= 11 || currentMonth <= 4;
-
-        const canopy = classifyCanopyHealth(ndvi);
-        const heat = classifyUrbanHeatResilience(ndvi);
-        const burn = classifyBurnScarRisk(ndvi, isDrySeason);
 
         return {
           parcelCoordinates: [lon, lat],
@@ -603,16 +634,21 @@ export class StacSentinelProvider implements GeospatialDataProvider {
           fallbackApplied,
           fallbackDaysAgo: fallbackApplied ? daysAgo : undefined,
           originalScene: originalSceneInfo,
-          ndvi,
-          reflectanceRed: redReflectance,
-          reflectanceNir: nirReflectance,
-          canopyHealthRating: canopy.rating,
-          canopyHealthDescription: canopy.description,
-          urbanHeatResilienceIndex: heat.tier,
-          urbanHeatResilienceDescription: heat.description,
-          burnScarRiskTier: burn.tier,
-          burnScarRiskDescription: burn.description,
+          ndvi: null,
+          ndviMeasured: false,
+          ndviUnavailableReason:
+            'Parcel NDVI requires B04/B08 pixel reflectance sampling; only verified scene metadata was retrieved.',
+          reflectanceRed: null,
+          reflectanceNir: null,
+          canopyHealthRating: null,
+          canopyHealthDescription: null,
+          urbanHeatResilienceIndex: null,
+          urbanHeatResilienceDescription: null,
+          burnScarRiskTier: null,
+          burnScarRiskDescription: null,
           lifecycleStatus,
+          status: 'ok',
+          measurementState: 'unmeasured',
           thumbnailUrl: chosenScene.thumbnailUrl,
           visualAssetUrl: chosenScene.assets.visualUrl,
           retrievedAt: new Date(now).toISOString(),
@@ -626,15 +662,37 @@ export class StacSentinelProvider implements GeospatialDataProvider {
         forceFresh: options?.forceFresh
       }
     );
+
+    const reliability = envelopeFromGovernedResponse(governed, {
+      providerId: this.id,
+      source: this.name,
+      sourceUrl: this.stacEndpoint,
+      attribution: this.defaultAttribution,
+      license: 'Copernicus Open Access / CC BY 4.0',
+      isEmpty: (data) => data.status === 'empty' || data.sceneId === null,
+      isUnmeasured: (data) => !data.ndviMeasured,
+    });
+
+    return {
+      ...governed,
+      reliability,
+    };
   }
 
   /**
    * Queries public STAC API endpoints (Element84 Earth Search / Planetary Computer)
    * for recent Sentinel-2 L2A scenes intersecting a bounding box over maxDays.
+   * Throws OsintUpstreamError when all endpoints fail so callers never mistake
+   * an outage for zero scenes.
    */
   public async fetchStacScenes(
     bbox: [number, number, number, number],
-    maxDays: number = 90
+    maxDays: number = 90,
+    options?: {
+      collections?: string[];
+      timeoutMs?: number;
+      fetchImpl?: typeof fetch;
+    }
   ): Promise<StacSceneSummary[]> {
     const [minLng, minLat, maxLng, maxLat] = bbox;
 
@@ -643,53 +701,86 @@ export class StacSentinelProvider implements GeospatialDataProvider {
     const datetimeRange = `${past.toISOString()}/${now.toISOString()}`;
 
     const body = {
-      collections: ['sentinel-2-l2a'],
+      collections: options?.collections?.length ? options.collections : ['sentinel-2-l2a'],
       bbox: [minLng, minLat, maxLng, maxLat],
       datetime: datetimeRange,
       sortby: [{ field: 'properties.datetime', direction: 'desc' }],
       limit: 20
     };
 
-    try {
-      let res = await fetch(this.stacEndpoint, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body)
-      });
+    const endpoints = [this.stacEndpoint, this.fallbackEndpoint];
+    const fetchImpl = options?.fetchImpl ?? this.fetchImpl;
+    const timeoutMs = options?.timeoutMs ?? 8000;
+    let lastError: OsintUpstreamError | null = null;
 
-      if (!res.ok) {
-        // Fallback to Microsoft Planetary Computer
-        res = await fetch(this.fallbackEndpoint, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(body)
+    for (const endpoint of endpoints) {
+      try {
+        const res = await fetchWithOsintTimeout(
+          endpoint,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(body)
+          },
+          {
+            timeoutMs,
+            fetchImpl,
+            providerId: this.id,
+            endpoint,
+            throwOnHttpError: true,
+          }
+        );
+
+        const json = (await res.json()) as { features?: Array<Record<string, unknown>> };
+        const features = Array.isArray(json.features) ? json.features : [];
+
+        return features.map((scene) => {
+          const props = (scene.properties ?? {}) as Record<string, unknown>;
+          const assets = (scene.assets ?? {}) as Record<string, { href?: string } | undefined>;
+          return {
+            id: String(scene.id ?? ''),
+            datetime:
+              typeof props.datetime === 'string'
+                ? props.datetime
+                : typeof props.start_datetime === 'string'
+                  ? props.start_datetime
+                  : new Date().toISOString(),
+            cloudCoverPercent:
+              typeof props['eo:cloud_cover'] === 'number' ? props['eo:cloud_cover'] : 0,
+            thumbnailUrl: assets.thumbnail?.href,
+            assets: {
+              redUrl: assets.red?.href || assets.B04?.href,
+              nirUrl: assets.nir?.href || assets.B08?.href,
+              visualUrl: assets.visual?.href,
+              sclUrl: assets.scl?.href
+            },
+            properties: props
+          };
         });
+      } catch (err: unknown) {
+        if (err instanceof OsintUpstreamError) {
+          lastError = err;
+        } else {
+          lastError = new OsintUpstreamError(
+            `STAC scene query failed at ${endpoint}: ${err instanceof Error ? err.message : String(err)}`,
+            {
+              code: 'OSINT_STAC_ERROR',
+              providerId: this.id,
+              endpoint,
+              cause: err,
+            }
+          );
+        }
       }
-
-      if (!res.ok) {
-        throw new Error(`STAC search failed with status ${res.status}`);
-      }
-
-      const json = await res.json();
-      const features = (json.features as Record<string, any>[]) || [];
-
-      return features.map((scene: any) => ({
-        id: scene.id,
-        datetime: scene.properties?.datetime || scene.properties?.start_datetime || new Date().toISOString(),
-        cloudCoverPercent: scene.properties?.['eo:cloud_cover'] ?? 0,
-        thumbnailUrl: scene.assets?.thumbnail?.href,
-        assets: {
-          redUrl: scene.assets?.red?.href || scene.assets?.B04?.href,
-          nirUrl: scene.assets?.nir?.href || scene.assets?.B08?.href,
-          visualUrl: scene.assets?.visual?.href,
-          sclUrl: scene.assets?.scl?.href
-        },
-        properties: scene.properties
-      }));
-    } catch (err) {
-      console.warn('[StacSentinelProvider] Failed fetching STAC scenes:', err);
-      return [];
     }
+
+    throw (
+      lastError ??
+      new OsintUpstreamError('All STAC endpoints failed to respond', {
+        code: 'OSINT_STAC_UNAVAILABLE',
+        providerId: this.id,
+      })
+    );
   }
 
   public async getLayerMetadata(layerId: string): Promise<GeospatialLayerMetadata | null> {

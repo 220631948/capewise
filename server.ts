@@ -304,6 +304,13 @@ import { safeErrorMessage, sendSafeError, isBodyParserError } from './src/server
 import { contentSecurityPolicyForMode } from './src/server/contentSecurityPolicy';
 import { validateSupportTicketPayload } from './src/lib/supportTickets.ts';
 import {
+  createEmptyEnvelope,
+  createOkEnvelope,
+  createUnavailableEnvelope,
+  fetchWithOsintTimeout,
+  OsintUpstreamError,
+} from './src/lib/osint/reliabilityEnvelope.ts';
+import {
   createMockPaymentCompleteHandler,
   isMockPaymentCompleteEnabled,
 } from './src/server/routes/billingMockCompleteRoute.ts';
@@ -4257,6 +4264,14 @@ async function startServer() {
         return res.status(400).json({ error: "Invalid coordinates inside location restriction circle." });
       }
 
+      const placesProvenance = {
+        providerId: 'google-places-nearby',
+        source: 'Google Places (New)',
+        sourceUrl: 'https://places.googleapis.com/v1/places:searchNearby',
+        attribution: 'Google Places Platform',
+        retrievedAt: new Date().toISOString(),
+      };
+
       if (!apiKey || apiKey.includes('YOUR_') || apiKey.trim() === '') {
         const isFixture = req.headers['x-places-fixture'] === 'true' || process.env.PLACES_FIXTURE_MODE === 'true';
         if (isFixture) {
@@ -4269,12 +4284,25 @@ async function startServer() {
             userRatingCount: p.userRatingCount || 10,
             location: p.location,
           }));
-          return res.json({ places: recs });
+          return res.json({
+            places: recs,
+            status: recs.length > 0 ? 'ok' : 'empty',
+            reliability: recs.length > 0
+              ? createOkEnvelope(recs, { ...placesProvenance, source: 'Recorded Cape Town Places Fixture', lifecycleState: 'STATIC' })
+              : createEmptyEnvelope(recs, { ...placesProvenance, source: 'Recorded Cape Town Places Fixture', lifecycleState: 'STATIC' }),
+          });
         }
+        const reliability = createUnavailableEnvelope(placesProvenance, {
+          code: 'PROVIDER_UNCONFIGURED',
+          message: 'Google Maps Platform key not configured on server.',
+          statusCode: 503,
+          retryable: false,
+        });
         return res.status(503).json({
-          error: "Google Maps Platform key not configured on server.",
-          status: "unavailable",
+          error: 'Google Maps Platform key not configured on server.',
+          status: 'unavailable',
           places: [],
+          reliability,
         });
       }
       
@@ -4298,35 +4326,74 @@ async function startServer() {
       try {
         const body: unknown = { locationRestriction };
         
-        const response = await fetch(`https://places.googleapis.com/v1/places:searchNearby`, {
-           method: 'POST',
-           headers: {
-              'Content-Type': 'application/json',
-              'X-Goog-Api-Key': apiKey,
-              'X-Goog-FieldMask': 'places.displayName,places.formattedAddress,places.location,places.businessStatus,places.primaryType,places.id,places.name,places.rating,places.userRatingCount,places.priceLevel,places.accessibilityOptions'
-           },
-           body: JSON.stringify(body)
-        });
+        const response = await fetchWithOsintTimeout(
+          `https://places.googleapis.com/v1/places:searchNearby`,
+          {
+             method: 'POST',
+             headers: {
+                'Content-Type': 'application/json',
+                'X-Goog-Api-Key': apiKey,
+                'X-Goog-FieldMask': 'places.displayName,places.formattedAddress,places.location,places.businessStatus,places.primaryType,places.id,places.name,places.rating,places.userRatingCount,places.priceLevel,places.accessibilityOptions'
+             },
+             body: JSON.stringify(body)
+          },
+          {
+            timeoutMs: 8000,
+            providerId: 'google-places-nearby',
+          }
+        );
         
         if (!response.ok) {
+          const reliability = createUnavailableEnvelope(placesProvenance, {
+            code: 'UPSTREAM_HTTP_ERROR',
+            message: `Places API returned HTTP ${response.status}`,
+            statusCode: response.status,
+            retryable: response.status >= 500 || response.status === 429,
+          });
           return res.status(response.status).json({
             error: `Places API returned HTTP ${response.status}`,
+            status: 'unavailable',
             places: [],
+            reliability,
           });
         }
 
-        const data = await response.json();
+        const data = (await response.json()) as Record<string, unknown>;
+        const placesList = Array.isArray(data.places) ? data.places : [];
+        const enrichedPayload = {
+          ...data,
+          places: placesList,
+          status: placesList.length > 0 ? 'ok' : 'empty',
+          reliability:
+            placesList.length > 0
+              ? createOkEnvelope(placesList, { ...placesProvenance, lifecycleState: 'LIVE' })
+              : createEmptyEnvelope(placesList, { ...placesProvenance, lifecycleState: 'LIVE' }),
+        };
 
         if (response.ok && db) {
            await db.collection('_api_cache').doc(cacheKey).set({
-              payload: data,
+              payload: enrichedPayload,
               timestamp: Date.now()
            }).catch(e => console.warn("[CACHE] Places Nearby write failed", e));
         }
 
-        res.status(response.status).json(data);
+        res.status(response.status).json(enrichedPayload);
       } catch (err) {
          console.error("Places Nearby Error", err);
+         if (err instanceof OsintUpstreamError) {
+           const reliability = createUnavailableEnvelope(placesProvenance, {
+             code: err.code,
+             message: err.message,
+             statusCode: err.statusCode ?? 503,
+             retryable: err.retryable,
+           });
+           return res.status(503).json({
+             error: err.message,
+             status: 'unavailable',
+             places: [],
+             reliability,
+           });
+         }
          sendSafeError(res, err);
       }
   });

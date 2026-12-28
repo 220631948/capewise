@@ -52,13 +52,20 @@ import type {
   GeospatialLayerMetadata,
   ProviderHealthStatus
 } from '@/types/geospatialProvider';
-import type { FeatureCollection, Feature, Geometry } from 'geojson';
+import type { FeatureCollection, Feature } from 'geojson';
 import { filterDiscoveredLayers } from './providerLayerHelpers';
+import {
+  NULL_ISLAND_EPSILON_1E4,
+  validateGeoJsonCollection,
+  type GeoJsonFeatureLike,
+} from '@/utils/coordinateGuards';
+import { fetchWithOsintTimeout } from '@/lib/osint/reliabilityEnvelope';
 
 export interface GeoJsonValidationResult {
   valid: boolean;
   error?: string;
   featureCount?: number;
+  rejectedNullIslandCount?: number;
   bbox?: [number, number, number, number];
   normalizedCollection?: FeatureCollection;
 }
@@ -83,110 +90,22 @@ export class OpenGeoJsonProvider implements GeospatialDataProvider {
   }
 
   /**
-   * Validates raw GeoJSON against EPSG:4326 invariants, rejecting Null-Island [0,0].
+   * Validates raw GeoJSON against EPSG:4326 invariants, rejecting Null-Island [0,0]
+   * features via the centralized coordinateGuards geometry validator.
    */
   validateAndNormalizeGeoJson(rawInput: unknown): GeoJsonValidationResult {
-    if (!rawInput || typeof rawInput !== 'object') {
-      return { valid: false, error: 'Input must be a valid JSON object' };
-    }
-
-    const obj = rawInput as Record<string, unknown>;
-    let collection: FeatureCollection;
-
-    if (obj.type === 'FeatureCollection' && Array.isArray(obj.features)) {
-      collection = obj as unknown as FeatureCollection;
-    } else if (obj.type === 'Feature' && obj.geometry) {
-      collection = {
-        type: 'FeatureCollection',
-        features: [obj as unknown as Feature]
-      };
-    } else {
-      return {
-        valid: false,
-        error: "JSON is not a GeoJSON FeatureCollection or Feature (type must be 'FeatureCollection')"
-      };
-    }
-
-    if (collection.features.length === 0) {
-      return {
-        valid: true,
-        featureCount: 0,
-        normalizedCollection: collection
-      };
-    }
-
-    let minLng = Infinity;
-    let minLat = Infinity;
-    let maxLng = -Infinity;
-    let maxLat = -Infinity;
-    let nullIslandCount = 0;
-    const sanitizedFeatures: Feature[] = [];
-
-    const inspectCoordinates = (coords: unknown): void => {
-      if (
-        Array.isArray(coords) &&
-        coords.length >= 2 &&
-        typeof coords[0] === 'number' &&
-        typeof coords[1] === 'number'
-      ) {
-        const lng = coords[0];
-        const lat = coords[1];
-
-        // Null-Island check: within 0.0001 of 0,0
-        if (Math.abs(lng) < 0.0001 && Math.abs(lat) < 0.0001) {
-          nullIslandCount++;
-          return;
-        }
-
-        // Coordinate range boundary check
-        if (lng < -180 || lng > 180 || lat < -90 || lat > 90) {
-          throw new Error(`Coordinates out of EPSG:4326 bounds: [${lng}, ${lat}]`);
-        }
-
-        if (lng < minLng) minLng = lng;
-        if (lat < minLat) minLat = lat;
-        if (lng > maxLng) maxLng = lng;
-        if (lat > maxLat) maxLat = lat;
-      } else if (Array.isArray(coords)) {
-        for (const item of coords) {
-          inspectCoordinates(item);
-        }
-      }
-    };
-
-    for (const feature of collection.features) {
-      if (!feature.geometry) continue;
-      try {
-        inspectCoordinates((feature.geometry as Geometry & { coordinates?: unknown }).coordinates);
-        sanitizedFeatures.push(feature);
-      } catch (err: unknown) {
-        return {
-          valid: false,
-          error: err instanceof Error ? err.message : 'Invalid coordinate structure in GeoJSON'
-        };
-      }
-    }
-
-    if (nullIslandCount > 0 && sanitizedFeatures.length === 0) {
-      return {
-        valid: false,
-        error: 'Geospatial rejection: All features center on Null-Island [0,0]'
-      };
-    }
-
-    const bbox: [number, number, number, number] =
-      isFinite(minLng) && isFinite(minLat)
-        ? [minLng, minLat, maxLng, maxLat]
-        : [18.3, -34.4, 19.0, -33.5];
+    const result = validateGeoJsonCollection<Feature & GeoJsonFeatureLike>(
+      rawInput,
+      NULL_ISLAND_EPSILON_1E4
+    );
 
     return {
-      valid: true,
-      featureCount: sanitizedFeatures.length,
-      bbox,
-      normalizedCollection: {
-        type: 'FeatureCollection',
-        features: sanitizedFeatures
-      }
+      valid: result.valid,
+      error: result.error,
+      featureCount: result.featureCount,
+      rejectedNullIslandCount: result.rejectedNullIslandCount,
+      bbox: result.bbox,
+      normalizedCollection: result.normalizedCollection as FeatureCollection | undefined,
     };
   }
 
@@ -196,10 +115,20 @@ export class OpenGeoJsonProvider implements GeospatialDataProvider {
   async ingestFromUrl(
     url: string,
     customTitle?: string,
-    attribution?: string
+    attribution?: string,
+    options?: { fetchImpl?: typeof fetch; timeoutMs?: number }
   ): Promise<{ layer: DiscoveredGeospatialLayer; collection: FeatureCollection }> {
     const proxyUrl = `/api/proxy?url=${encodeURIComponent(url)}`;
-    const res = await fetch(proxyUrl);
+    const res = await fetchWithOsintTimeout(
+      proxyUrl,
+      {},
+      {
+        timeoutMs: options?.timeoutMs ?? 10000,
+        fetchImpl: options?.fetchImpl,
+        providerId: this.id,
+        endpoint: url,
+      }
+    );
     if (!res.ok) {
       throw new Error(`Failed to fetch GeoJSON from ${url}: HTTP ${res.status}`);
     }
