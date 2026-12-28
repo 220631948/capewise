@@ -49,7 +49,7 @@ test('P0-R1: /api/tiles/properties/:z/:x/:y.pbf is guarded by requireAuth()', ()
   assertContains(
     'P0-R1 tile properties auth',
     serverContent,
-    "app.get('/api/tiles/properties/:z/:x/:y.pbf', requireAuth(),"
+    "app.get('/api/tiles/properties/:z/:x/:y.pbf', tileReadLimiter, requireAuth(),"
   );
 });
 
@@ -109,7 +109,7 @@ test('P0-R2: /api/tiles/:layerId/:z/:x/:y.pbf is guarded by requireAuth()', () =
   assertContains(
     'P0-R2 tile layerId auth',
     serverContent,
-    "app.get('/api/tiles/:layerId/:z/:x/:y.pbf', requireAuth(),"
+    "app.get('/api/tiles/:layerId/:z/:x/:y.pbf', tileReadLimiter, requireAuth(),"
   );
 });
 

@@ -702,119 +702,28 @@ import {
   createSaveTenantBrandingHandler,
 } from './src/server/routes/tenantBrandingRoutes.ts';
 import { sanitizeAgentText } from './src/server/text/sanitizeAgentText.ts';
-
-const impersonateLimiter = rateLimit({
-  windowMs: 15 * 60 * 1000, // 15 minutes
-  max: 200, // limit each IP to 200 requests per windowMs
-  message: { error: "Too many impersonation requests, please try again later." },
-  validate: {
-    trustProxy: false,
-    forwardedHeader: false
-  }
-});
-
-const geminiLimiter = rateLimit({
-  windowMs: 15 * 60 * 1000, // 15 minutes
-  max: 60, // limit each IP to 60 requests per windowMs to protect quota (TD-1)
-  message: { error: "Too many Gemini AI requests, please try again later.", isQuotaExceeded: true },
-  validate: {
-    trustProxy: false,
-    forwardedHeader: false
-  }
-});
-
-const proxyLimiter = rateLimit({
-  windowMs: 1 * 60 * 1000, // 1 minute
-  // One all-layer viewport settle issues ~130 distinct POSTs (count + objectId
-  // chunks per active layer), so 60/min guaranteed 429s for normal use. The
-  // SSRF allowlist/DNS guard remains the security control; this limiter only
-  // shapes load, and 300/min still bounds it.
-  max: 300, // 300 requests per minute
-  message: { code: "RATE_LIMITED", message: "Too many proxy requests, try again later." },
-  validate: {
-    trustProxy: false,
-    forwardedHeader: false
-  }
-});
-
-// Rate limiters for previously unprotected endpoints (M7)
-const cctCadastreLimiter = rateLimit({
-  windowMs: 1 * 60 * 1000,
-  max: 30,
-  message: { success: false, error: "Too many cadastre requests, try again later.", code: "RATE_LIMITED" },
-  validate: { trustProxy: false, forwardedHeader: false }
-});
-
-const searchLimiter = rateLimit({
-  windowMs: 1 * 60 * 1000,
-  max: 60,
-  message: { success: false, error: "Too many search requests, try again later.", code: "RATE_LIMITED" },
-  validate: { trustProxy: false, forwardedHeader: false }
-});
-
-const adminBootstrapLimiter = rateLimit({
-  windowMs: 15 * 60 * 1000,
-  max: 5,
-  message: { success: false, error: "Too many bootstrap attempts, try again later.", code: "RATE_LIMITED" },
-  validate: { trustProxy: false, forwardedHeader: false }
-});
-
-const adminWriteLimiter = rateLimit({
-  windowMs: 15 * 60 * 1000,
-  max: 10,
-  message: { success: false, error: "Too many admin write requests, try again later.", code: "RATE_LIMITED" },
-  validate: { trustProxy: false, forwardedHeader: false }
-});
-
-const tenantBrandingReadLimiter = rateLimit({
-  windowMs: 15 * 60 * 1000,
-  max: 120,
-  message: { success: false, error: "Too many branding requests, try again later.", code: "RATE_LIMITED" },
-  validate: { trustProxy: false, forwardedHeader: false }
-});
-
-const registerTenantLimiter = rateLimit({
-  windowMs: 60 * 60 * 1000,
-  max: 3,
-  message: { success: false, error: "Too many tenant registrations, try again later.", code: "RATE_LIMITED" },
-  validate: { trustProxy: false, forwardedHeader: false }
-});
-
-const autoProvisionLimiter = rateLimit({
-  windowMs: 15 * 60 * 1000,
-  max: 20,
-  message: { success: false, error: "Too many workspace provisioning attempts, try again later.", code: "RATE_LIMITED" },
-  validate: { trustProxy: false, forwardedHeader: false }
-});
-
-const invitePreviewLimiter = rateLimit({
-  windowMs: 15 * 60 * 1000,
-  max: 30,
-  message: { valid: false, status: "invalid", error: "Too many invitation lookup attempts, try again later.", code: "RATE_LIMITED" },
-  validate: { trustProxy: false, forwardedHeader: false }
-});
-
-const billingLimiter = rateLimit({
-  windowMs: 15 * 60 * 1000,
-  max: 60,
-  standardHeaders: true,
-  legacyHeaders: false,
-  message: { success: false, error: "Too many billing requests, try again later.", code: "RATE_LIMITED" },
-  validate: { trustProxy: false, forwardedHeader: false }
-});
-
-// Public metadata only (D-051.5-A): the archive URL is public CoCT data. The
-// limiter protects the descriptor read without coupling it to authenticated app
-// traffic; the client falls back to /api/tiles on any non-200 response.
-const pmtilesDescriptorLimiter = rateLimit({
-  windowMs: 1 * 60 * 1000,
-  max: 120,
-  message: { code: "RATE_LIMITED", message: "Too many cadastral tile descriptor requests, try again later." },
-  validate: {
-    trustProxy: false,
-    forwardedHeader: false
-  }
-});
+import {
+  apiBaselineLimiter,
+  geminiLimiter,
+  computeWriteLimiter,
+  adminWriteLimiter,
+  adminReadLimiter,
+  webhookLimiter,
+  authActionLimiter,
+  dbCrudLimiter,
+  tileReadLimiter,
+  impersonateLimiter,
+  proxyLimiter,
+  cctCadastreLimiter,
+  searchLimiter,
+  adminBootstrapLimiter,
+  tenantBrandingReadLimiter,
+  registerTenantLimiter,
+  autoProvisionLimiter,
+  invitePreviewLimiter,
+  billingLimiter,
+  pmtilesDescriptorLimiter,
+} from './src/server/middleware/rateLimiters.ts';
 
 let firebaseConfig: FirebaseAdminConfig | null = null;
 const googleMapsSessionCache: { [key: string]: { session: string; expires: number } } = {};
@@ -1131,6 +1040,7 @@ async function startServer() {
     port: PORT,
     corsOriginsEnv: process.env.CORS_ORIGINS,
   })));
+  app.use('/api', apiBaselineLimiter);
   app.use(express.json());
   app.use(express.urlencoded({ extended: true, limit: '10mb' }));
   // In-memory byte-bounded LRU cache and single-flight coordinator for proxied GeoJSON & vector tiles (Decision D-03)
@@ -1363,7 +1273,7 @@ async function startServer() {
   }
 
   // Proxy Routes
-  app.post('/api/process-geojson', requireAuth(), async (req, res) => {
+  app.post('/api/process-geojson', computeWriteLimiter, requireAuth(), async (req, res) => {
     const db = getDb();
     if (!getAdminApp() || !db) return res.status(500).json({error: 'Firebase Admin not initialized'});
 
@@ -1410,7 +1320,7 @@ async function startServer() {
     }
   });
 
-  app.post('/api/recompute-tiles', requireAuth(), async (req, res) => {
+  app.post('/api/recompute-tiles', computeWriteLimiter, requireAuth(), async (req, res) => {
     const db = getDb();
     if (!getAdminApp() || !db) return res.status(500).json({error: 'Firebase Admin not initialized'});
 
@@ -1739,7 +1649,7 @@ async function startServer() {
 
   app.post('/api/gemini', geminiLimiter, createGeminiHandler(geminiRouteDeps));
 
-  app.post('/api/spatial-analyze', requireAuth(), createSpatialAnalyzeHandler(geminiRouteDeps));
+  app.post('/api/spatial-analyze', geminiLimiter, requireAuth(), createSpatialAnalyzeHandler(geminiRouteDeps));
 
   // Google Maps Platform Proxies limits
   const mapsLimiter = rateLimit({
@@ -1948,7 +1858,7 @@ async function startServer() {
     }
   });
 
-  app.post('/api/admin/audit-log', requireAuth(), adminWriteLimiter, async (req, res) => {
+  app.post('/api/admin/audit-log', adminWriteLimiter, requireAuth(), async (req, res) => {
     const { identity } = (req as AuthedRequest).auth;
     const body = (req.body ?? {}) as Record<string, unknown>;
 
@@ -2027,7 +1937,7 @@ async function startServer() {
       return sendSafeError(res, err, { message: 'Failed to record audit log' });
     }
   });
-  app.get('/api/admin/audit-logs', adminRequireRole(['tenant_admin', 'super_admin']), async (req, res) => {
+  app.get('/api/admin/audit-logs', adminReadLimiter, adminRequireRole(['tenant_admin', 'super_admin']), async (req, res) => {
     const { identity } = (req as AuthedRequest).auth;
     const requestedTenantId = typeof req.query.tenantId === 'string' ? req.query.tenantId.trim() : undefined;
     const scope = req.query.scope === 'platform' ? 'platform' : 'tenant';
@@ -2082,7 +1992,7 @@ async function startServer() {
     }
   });
 
-  app.post('/api/admin/invites', adminRequireRole(['tenant_admin', 'super_admin']), adminWriteLimiter, async (req, res) => {
+  app.post('/api/admin/invites', adminWriteLimiter, adminRequireRole(['tenant_admin', 'super_admin']), async (req, res) => {
     const { decodedToken, identity } = (req as AuthedRequest).auth;
     const requester = {
       uid: decodedToken.uid,
@@ -2144,7 +2054,7 @@ async function startServer() {
     }
   });
 
-  app.get('/api/admin/invites', adminRequireRole(['tenant_admin', 'super_admin']), adminWriteLimiter, async (req, res) => {
+  app.get('/api/admin/invites', adminWriteLimiter, adminRequireRole(['tenant_admin', 'super_admin']), async (req, res) => {
     const { identity } = (req as AuthedRequest).auth;
     const requester = {
       role: identity.role || 'standard_user',
@@ -2164,7 +2074,7 @@ async function startServer() {
     }
   });
 
-  app.delete('/api/admin/invites/:code', adminRequireRole(['tenant_admin', 'super_admin']), adminWriteLimiter, async (req, res) => {
+  app.delete('/api/admin/invites/:code', adminWriteLimiter, adminRequireRole(['tenant_admin', 'super_admin']), async (req, res) => {
     const { decodedToken, identity } = (req as AuthedRequest).auth;
     const requester = {
       uid: decodedToken.uid,
@@ -2375,9 +2285,9 @@ async function startServer() {
     getAdminAuth,
     parseJsonArrayEnv,
   };
-  app.get('/api/admin/auth-diagnostics', adminRequireRole(['super_admin']), createAuthDiagnosticsHandler(authDiagnosticsDeps));
+  app.get('/api/admin/auth-diagnostics', adminReadLimiter, adminRequireRole(['super_admin']), createAuthDiagnosticsHandler(authDiagnosticsDeps));
 
-  app.get('/api/auth/status', createAuthStatusHandler(authDiagnosticsDeps));
+  app.get('/api/auth/status', authActionLimiter, createAuthStatusHandler(authDiagnosticsDeps));
 
   // Core helper function: verifyOrProvisionUser
   // Checks for existence of user IDs (like 'usr-3') in both SQL user table, Firebase Auth, and Firestore before proceeding with impersonation, auto-creating a stub if missing.
@@ -2689,7 +2599,7 @@ async function startServer() {
   }
 
 
-  app.post('/api/admin/create-user', adminRequireRole(['tenant_admin', 'owner']), adminWriteLimiter, async (req, res) => {
+  app.post('/api/admin/create-user', adminWriteLimiter, adminRequireRole(['tenant_admin', 'owner']), async (req, res) => {
     const db = getDb();
     if (!getAdminApp() || !db) return res.status(500).json({error: 'Firebase Admin not initialized'});
 
@@ -2751,7 +2661,7 @@ async function startServer() {
     }
   });
 
-  app.post('/api/admin/invite', adminRequireRole(['tenant_admin', 'owner']), async (req, res) => {
+  app.post('/api/admin/invite', adminWriteLimiter, adminRequireRole(['tenant_admin', 'owner']), async (req, res) => {
     const db = getDb();
     if (!getAdminApp() || !db) return res.status(500).json({error: 'Firebase Admin not initialized'});
 
@@ -2821,10 +2731,10 @@ async function startServer() {
     generatePasswordResetLink: (email) => getAdminAuth()!.generatePasswordResetLink(email),
   });
 
-  app.post('/api/admin/force-password-reset', adminRequireRole(['tenant_admin', 'owner']), adminWriteLimiter, forcePasswordResetHandler);
+  app.post('/api/admin/force-password-reset', adminWriteLimiter, adminRequireRole(['tenant_admin', 'owner']), forcePasswordResetHandler);
 
   const enrichPropertyContextHandler = createEnrichPropertyContextHandler({ getDb });
-  app.post('/api/property/context/enrich', requireAuth(), (req, res, next) =>
+  app.post('/api/property/context/enrich', computeWriteLimiter, requireAuth(), (req, res, next) =>
     enrichPropertyContextHandler(req, res, next)
   );
 
@@ -3049,7 +2959,7 @@ async function startServer() {
   });
 
   // 2. Incoming PSP Webhook (PayFast ITN: recurring subscriptions & single-parcel dossiers)
-  app.post("/api/billing/webhook", async (req, res) => {
+  app.post("/api/billing/webhook", webhookLimiter, async (req, res) => {
     const db = getDb();
     if (!db) {
       return res.status(500).json({ error: "Database not initialized" });
@@ -3174,7 +3084,7 @@ async function startServer() {
   });
 
   // 3. Query parcel entitlement status (24-hour per-parcel token or active workspace subscription)
-  app.get("/api/billing/entitlements/status", requireAuth({ structuredErrors: true }), async (req: express.Request, res: express.Response) => {
+  app.get("/api/billing/entitlements/status", billingLimiter, requireAuth({ structuredErrors: true }), async (req: express.Request, res: express.Response) => {
     const db = getDb();
     if (!db) {
       return res.status(500).json({ error: "Database not initialized" });
@@ -3252,6 +3162,7 @@ async function startServer() {
   if (isMockPaymentCompleteEnabled()) {
     app.post(
       "/api/billing/mock-complete",
+      billingLimiter,
       requireAuth({ structuredErrors: true }),
       createMockPaymentCompleteHandler({
         getDb,
@@ -3843,7 +3754,7 @@ async function startServer() {
   // GEOSPATIAL INTELLIGENCE & CONTEXT DOSSIER ENDPOINTS (GEV Integration)
   // -------------------------------------------------------------------------
 
-  app.post('/api/context/property-dossier', requireAuth(), async (req, res) => {
+  app.post('/api/context/property-dossier', geminiLimiter, requireAuth(), async (req, res) => {
     try {
       const { erfNumber, coordinates, address, suburb, zoningCode, marketValuationZar } = req.body;
 
@@ -4572,7 +4483,7 @@ async function startServer() {
       }
   });
 
-  app.get('/api/property/enrichment/:propertyId', requireAuth({ allowApiKey: true }), async (req, res) => {
+  app.get('/api/property/enrichment/:propertyId', dbCrudLimiter, requireAuth({ allowApiKey: true }), async (req, res) => {
     const db = getDb();
     if (!db) return res.status(500).json({ error: "Firestore down" });
 
@@ -4627,7 +4538,7 @@ async function startServer() {
     propertyTileService,
   });
 
-  app.get('/api/tiles/properties/:z/:x/:y.pbf', requireAuth(), async (req, res, next) => {
+  app.get('/api/tiles/properties/:z/:x/:y.pbf', tileReadLimiter, requireAuth(), async (req, res, next) => {
     const { identity } = (req as AuthedRequest).auth;
     const callerTenant = identity.tenantId || null;
     const isSuper = identity.isSuperAdmin;
@@ -4700,7 +4611,7 @@ async function startServer() {
   // Kill switch defaults off; any non-200 keeps the client on /api/tiles.
   app.get('/api/tiles/pmtiles/cadastre', pmtilesDescriptorLimiter, createCadastrePmtilesDescriptorHandler());
 
-  app.get('/api/tiles/:layerId/:z/:x/:y.pbf', requireAuth(), async (req, res) => {
+  app.get('/api/tiles/:layerId/:z/:x/:y.pbf', tileReadLimiter, requireAuth(), async (req, res) => {
     // requireAuth() in the chain widens Express's route-param inference to string | string[];
     // this route has no wildcard segment, so every param is always a plain string.
     const { layerId, z, x, y } = req.params as Record<string, string>;
@@ -5442,7 +5353,7 @@ async function startServer() {
     getAdminApp,
     syncUser,
   };
-  app.post('/api/db/sync-user', requireAuth(), createSyncUserHandler(syncUserDeps));
+  app.post('/api/db/sync-user', dbCrudLimiter, requireAuth(), createSyncUserHandler(syncUserDeps));
 
   // Server-side Google Maps Platform quota increment (tenants/{tenantId}/system_internal/quotaUsage is client-write denied)
   const quotaUsageDeps: QuotaUsageRouteDependencies = {
@@ -5450,16 +5361,16 @@ async function startServer() {
     getAdminApp,
     increment: (n: number) => FieldValue.increment(n),
   };
-  app.post('/api/quota/maps/increment', requireAuth(), createIncrementMapsQuotaHandler(quotaUsageDeps));
+  app.post('/api/quota/maps/increment', dbCrudLimiter, requireAuth(), createIncrementMapsQuotaHandler(quotaUsageDeps));
 
   // Tenant-scoped API key lifecycle management (tenants/{tenantId}/api_keys is client-denied in firestore.rules)
   const apiKeysDeps: ApiKeysRouteDependencies = {
     getDb,
     getAdminApp: () => adminApp,
   };
-  app.get('/api/keys', requireAuth(), createListApiKeysHandler(apiKeysDeps));
-  app.post('/api/keys', requireAuth(), adminWriteLimiter, createCreateApiKeyHandler(apiKeysDeps));
-  app.delete('/api/keys/:id', requireAuth(), adminWriteLimiter, createRevokeApiKeyHandler(apiKeysDeps));
+  app.get('/api/keys', dbCrudLimiter, requireAuth(), createListApiKeysHandler(apiKeysDeps));
+  app.post('/api/keys', adminWriteLimiter, requireAuth(), createCreateApiKeyHandler(apiKeysDeps));
+  app.delete('/api/keys/:id', adminWriteLimiter, requireAuth(), createRevokeApiKeyHandler(apiKeysDeps));
 
   // B. Load Keep-Like property notes (Google Keep workaround fallback)
   // Handlers live in src/server/routes/propertyNotesRoutes.ts. requireAuth() stays at the
@@ -5473,13 +5384,13 @@ async function startServer() {
     deletePropertyNote,
   };
 
-  app.get('/api/db/property-notes/:propertyId', requireAuth(), createListPropertyNotesHandler(propertyNotesDeps));
+  app.get('/api/db/property-notes/:propertyId', dbCrudLimiter, requireAuth(), createListPropertyNotesHandler(propertyNotesDeps));
 
   // C. Save or update Keep-Like property note
-  app.post('/api/db/property-notes/:propertyId', requireAuth(), createSavePropertyNoteHandler(propertyNotesDeps));
+  app.post('/api/db/property-notes/:propertyId', dbCrudLimiter, requireAuth(), createSavePropertyNoteHandler(propertyNotesDeps));
 
   // D. Delete or archive Keep-Like property note
-  app.delete('/api/db/property-notes/:noteId', requireAuth(), createDeletePropertyNoteHandler(propertyNotesDeps));
+  app.delete('/api/db/property-notes/:noteId', dbCrudLimiter, requireAuth(), createDeletePropertyNoteHandler(propertyNotesDeps));
 
   // E. Get field observations for a property
   const fieldObservationsDeps: FieldObservationsRouteDependencies = {
@@ -5489,10 +5400,10 @@ async function startServer() {
     saveFieldObservation,
   };
 
-  app.get('/api/db/field-observations/:propertyId', requireAuth(), createListFieldObservationsHandler(fieldObservationsDeps));
+  app.get('/api/db/field-observations/:propertyId', dbCrudLimiter, requireAuth(), createListFieldObservationsHandler(fieldObservationsDeps));
 
   // F. Create a new field observation (geospatial verified intelligence)
-  app.post('/api/db/field-observations/:propertyId', requireAuth(), createSaveFieldObservationHandler(fieldObservationsDeps));
+  app.post('/api/db/field-observations/:propertyId', dbCrudLimiter, requireAuth(), createSaveFieldObservationHandler(fieldObservationsDeps));
 
   // G. Get CRM leads assigned to a property
   // H. Create CRM Lead for property intake
@@ -5502,8 +5413,8 @@ async function startServer() {
     getPropertyLeads,
     savePropertyLead,
   };
-  app.get('/api/db/property-leads/:propertyId', requireAuth(), createListPropertyLeadsHandler(propertyLeadsDeps));
-  app.post('/api/db/property-leads/:propertyId', requireAuth(), createSavePropertyLeadHandler(propertyLeadsDeps));
+  app.get('/api/db/property-leads/:propertyId', dbCrudLimiter, requireAuth(), createListPropertyLeadsHandler(propertyLeadsDeps));
+  app.post('/api/db/property-leads/:propertyId', dbCrudLimiter, requireAuth(), createSavePropertyLeadHandler(propertyLeadsDeps));
 
   // Mount QField Offline Survey & Ground-Truthing Routes
   app.use(createSurveyRouter(requireAuth(), adminRequireRole));
@@ -5517,7 +5428,7 @@ async function startServer() {
   app.use(createNdviRouter());
   registerSuburbRoutes(app);
 
-  app.post('/api/register-tenant', requireAuth(), registerTenantLimiter, async (req, res) => {
+  app.post('/api/register-tenant', registerTenantLimiter, requireAuth(), async (req, res) => {
     const db = getDb();
     if (!getAdminApp() || !db) return res.status(500).json({error: 'Firebase Admin not initialized'});
     const { tenantName } = req.body;
@@ -5589,8 +5500,8 @@ async function startServer() {
 
   app.post(
     '/api/provision-personal-workspace',
-    requireAuth(),
     registerTenantLimiter,
+    requireAuth(),
     createProvisionPersonalWorkspaceHandler({
       getDb,
       getAdminAuth,
@@ -5599,8 +5510,8 @@ async function startServer() {
 
   app.post(
     '/api/workspace/auto-provision',
-    requireAuth(),
     autoProvisionLimiter,
+    requireAuth(),
     createAutoProvisionWorkspaceHandler({
       getDb,
       getAdminAuth,
@@ -5608,7 +5519,7 @@ async function startServer() {
   );
 
   // Handler lives in src/server/routes/workspacesRoutes.ts; requireAuth() stays inline here.
-  app.get('/api/workspaces', requireAuth(), createWorkspacesHandler({ getDb }));
+  app.get('/api/workspaces', dbCrudLimiter, requireAuth(), createWorkspacesHandler({ getDb }));
 
   // =========================================================================
   // CAPEWISE URBAN PLANNING INTELLIGENCE API ROUTES (Features 1-10)
@@ -7395,7 +7306,7 @@ async function startServer() {
   // 4c. Payment webhook — verifies signature, builds sealed PDF, saves seal,
   // uploads exact PDF bytes to Azure Blob Storage, and issues 24hr entitlement token.
   // Idempotent: duplicate webhook delivery short-circuits with alreadyProcessed=true.
-  app.post('/api/commercial/webhook/payment', async (req, res) => {
+  app.post('/api/commercial/webhook/payment', webhookLimiter, async (req, res) => {
     try {
       const rawBody = req.body || {};
       const headers = req.headers as Record<string, any>;
@@ -7935,7 +7846,7 @@ async function startServer() {
     createValuationAppealPacketHandler(valuationAppealPacketDeps)
   );
 
-  app.post('/api/onboard', requireAuth(), async (req, res) => {
+  app.post('/api/onboard', authActionLimiter, requireAuth(), async (req, res) => {
     const db = getDb();
     if (!getAdminApp() || !db) return res.status(500).json({error: 'Firebase Admin not initialized'});
 
@@ -8127,7 +8038,7 @@ async function startServer() {
     }
   });
 
-  app.post('/api/invite/validate', requireAuth(), async (req, res) => {
+  app.post('/api/invite/validate', authActionLimiter, requireAuth(), async (req, res) => {
     const db = getDb();
     if (!getAdminApp() || !db) return res.status(500).json({error: 'Firebase Admin not initialized'});
 
@@ -8345,7 +8256,7 @@ async function startServer() {
     }
   });
 
-  app.post('/api/add-member', requireAuth(), async (req, res) => {
+  app.post('/api/add-member', adminWriteLimiter, requireAuth(), async (req, res) => {
     const db = getDb();
     if (!getAdminApp() || !db) return res.status(500).json({error: 'Firebase Admin not initialized'});
     // Bearer verify + identity resolution handled by requireAuth (Phase 2); syncs users and user_profiles.
@@ -8464,7 +8375,7 @@ async function startServer() {
     }
   });
 
-  app.post('/api/validateAccess', requireAuth(), async (req, res) => {
+  app.post('/api/validateAccess', authActionLimiter, requireAuth(), async (req, res) => {
     // The caller's own claims are NEVER read from the request body. Identity is
     // resolved from the verified ID token (claims first, /users/{uid} profile as
     // a gap-filler) by the shared guard. Only the *target* of the check comes
@@ -8490,7 +8401,7 @@ async function startServer() {
     }
   });
 
-  app.post('/api/user/permissions', requireAuth(), async (req, res) => {
+  app.post('/api/user/permissions', adminWriteLimiter, requireAuth(), async (req, res) => {
     const db = getDb();
     if (!getAdminApp() || !db) return res.status(500).json({ error: 'Firebase Admin not initialized' });
 
