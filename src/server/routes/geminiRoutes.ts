@@ -51,6 +51,9 @@
  *     HTTP calls concurrently with AbortSignal.timeout via Promise.allSettled,
  *     and unifies areaSummaries cache reads/updates/writes on `${tenantId}_${evidenceHash}`
  *     with hex `inputHash` matching and Firestore Timestamp `expiresAt`.
+ *   - 2026-12-28: Replaced raw payload.systemInstruction forwarding with server-side
+ *     presets, added explicit model allowlist, and gated enableSearch/enableThinking
+ *     behind the advanced_report preset with bounded maxOutputTokens.
  *
  * AI AGENT NOTES:
  *   - Do not add auth to parseQuery here; it is intentionally public behind
@@ -62,6 +65,7 @@
 
 import type { RequestHandler } from 'express';
 import crypto from 'crypto';
+import type { GenerateContentConfig } from '@google/genai';
 import type { Auth } from 'firebase-admin/auth';
 import { App } from 'firebase-admin/app';
 import { FieldValue, Timestamp, getFirestore, type Firestore } from 'firebase-admin/firestore';
@@ -81,6 +85,61 @@ export interface GeminiRouteDependencies {
   getAdminApp?: () => App | null;
   adminApp?: App | null;
   getDb?: () => Firestore | null;
+}
+
+export type GeminiSystemPreset =
+  | 'property_analyst'
+  | 'market_chat'
+  | 'zoning_dms'
+  | 'comparison_summary'
+  | 'advanced_report';
+
+export type AllowedGeminiModel = 'gemini-2.5-flash' | 'gemini-2.5-flash-lite';
+
+const DEFAULT_GEMINI_PRESET: GeminiSystemPreset = 'property_analyst';
+const DEFAULT_GEMINI_MODEL: AllowedGeminiModel = 'gemini-2.5-flash';
+const MAX_GEMINI_OUTPUT_TOKENS = 4096;
+const MAX_GEMINI_THINKING_OUTPUT_TOKENS = 8192;
+
+const ALLOWED_GEMINI_MODELS: ReadonlySet<string> = new Set<AllowedGeminiModel>([
+  'gemini-2.5-flash',
+  'gemini-2.5-flash-lite',
+]);
+
+export const GEMINI_SYSTEM_PRESETS: Readonly<Record<GeminiSystemPreset, string>> = Object.freeze({
+  property_analyst:
+    "You are a factual property analyst. Base all answers strictly on the provided JSON context. If the data is missing, state 'Insufficient data'. Do not guess property values. AI estimates must be clearly labeled: 'AI-generated insight based on available data.'",
+  market_chat:
+    "You are a factual property analyst. Base all answers strictly on the provided JSON context. If the data is missing, state 'Insufficient data'. Do not guess property values. AI estimates must be clearly labeled: 'AI-generated insight based on available data.' Provide a short, highly analytical response regarding current market trends based ONLY on the viewport stats provided.",
+  zoning_dms:
+    'You are an elite urban planner, land use attorney, and zoning policy analyst specializing in the City of Cape Town Development Management Scheme (DMS). Provide an authoritative, precise, and practical zoning synthesis. Do not invent facts, and reference standard DMS rules for the requested zoning code.',
+  comparison_summary:
+    "You are an expert Cape Town real estate spatial analyst. Base all answers strictly on the observed dossier data provided. Do not guess property values. AI estimates must be clearly labeled: 'AI-generated insight based on available data.'",
+  advanced_report:
+    'You are a senior real estate investment strategist and urban planner. Provide highly detailed, well-structured, and data-backed reports suitable for executive review. Use clear headings, bullet points, and actionable conclusions.',
+});
+
+function isGeminiSystemPreset(value: unknown): value is GeminiSystemPreset {
+  return typeof value === 'string' && Object.hasOwn(GEMINI_SYSTEM_PRESETS, value);
+}
+
+function isAllowedGeminiModel(value: unknown): value is AllowedGeminiModel {
+  return typeof value === 'string' && ALLOWED_GEMINI_MODELS.has(value);
+}
+
+function resolveGeminiSystemInstruction(preset: GeminiSystemPreset): string {
+  switch (preset) {
+    case 'property_analyst':
+      return GEMINI_SYSTEM_PRESETS.property_analyst;
+    case 'market_chat':
+      return GEMINI_SYSTEM_PRESETS.market_chat;
+    case 'zoning_dms':
+      return GEMINI_SYSTEM_PRESETS.zoning_dms;
+    case 'comparison_summary':
+      return GEMINI_SYSTEM_PRESETS.comparison_summary;
+    case 'advanced_report':
+      return GEMINI_SYSTEM_PRESETS.advanced_report;
+  }
 }
 
 const AREA_SUMMARY_CLASS_TTL_MS: Record<string, number> = {
@@ -132,10 +191,24 @@ export function createGeminiHandler(deps: GeminiRouteDependencies): RequestHandl
     // The prompt itself was previously uncapped for chat/insights, unlike
     // message above. Real chat clients send `prompt`, not `message`, so this
     // branch must not be consumed by the chat check above.
+    let resolvedPreset: GeminiSystemPreset = DEFAULT_GEMINI_PRESET;
+    let resolvedModel: AllowedGeminiModel = DEFAULT_GEMINI_MODEL;
     if (action === 'chat' || action === 'insights') {
       if (payload?.prompt !== undefined &&
           (typeof payload.prompt !== 'string' || payload.prompt.length > 8000)) {
         return res.status(400).json({ error: 'Prompt must be a string <= 8000 chars.' });
+      }
+      if (payload?.preset !== undefined) {
+        if (!isGeminiSystemPreset(payload.preset)) {
+          return res.status(400).json({ error: 'Invalid preset.' });
+        }
+        resolvedPreset = payload.preset;
+      }
+      if (payload?.model !== undefined) {
+        if (!isAllowedGeminiModel(payload.model)) {
+          return res.status(400).json({ error: 'Invalid model.' });
+        }
+        resolvedModel = payload.model;
       }
     }
 
@@ -177,7 +250,7 @@ export function createGeminiHandler(deps: GeminiRouteDependencies): RequestHandl
     }
 
     try {
-      const { GoogleGenAI } = await import("@google/genai");
+      const { GoogleGenAI, ThinkingLevel } = await import("@google/genai");
       const ai = new GoogleGenAI({
         apiKey,
         httpOptions: {
@@ -208,27 +281,28 @@ export function createGeminiHandler(deps: GeminiRouteDependencies): RequestHandl
         });
         return res.json({ text: result.text });
       } else if (action === 'chat' || action === 'insights') {
-        const config: any = {
-          systemInstruction: payload.systemInstruction,
+        const config: GenerateContentConfig = {
+          systemInstruction: resolveGeminiSystemInstruction(resolvedPreset),
+          maxOutputTokens: MAX_GEMINI_OUTPUT_TOKENS,
         };
-        
-        let targetModel = payload.model || "gemini-2.5-flash";
-        
-        if (payload.enableSearch) {
+
+        let targetModel: string = resolvedModel;
+        const allowReportCapabilities = resolvedPreset === 'advanced_report';
+
+        if (allowReportCapabilities && payload?.enableSearch === true) {
           targetModel = "gemini-3.5-flash";
           config.tools = [{ googleSearch: {} }];
         }
-        
-        if (payload.enableThinking) {
+
+        if (allowReportCapabilities && payload?.enableThinking === true) {
           targetModel = "gemini-3.1-pro-preview";
-          config.thinkingConfig = { thinkingBudgetTokens: 1024, thinkingLevel: "HIGH" };
-          // Disable maxOutputTokens when using thinking
-          delete config.maxOutputTokens;
+          config.thinkingConfig = { thinkingBudget: 1024, thinkingLevel: ThinkingLevel.HIGH };
+          config.maxOutputTokens = MAX_GEMINI_THINKING_OUTPUT_TOKENS;
         }
 
         const result = await ai.models.generateContent({
           model: targetModel,
-          contents: payload.prompt,
+          contents: payload?.prompt ?? payload?.message,
           config,
         });
 

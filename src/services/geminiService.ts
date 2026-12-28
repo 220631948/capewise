@@ -64,6 +64,8 @@
  *     (chat/parcel) or null (text/report); parseQuery stays public.
  *   - 2026-12-25: Added optional AbortSignal parameter to streamMarketChat
  *     and streamLocalMarketChat for safe client-side cancellation.
+ *   - 2026-12-28: Migrated /api/gemini proxy callers to pass server preset keys
+ *     instead of raw systemInstruction strings.
  *
  * AI AGENT NOTES:
  *   - Never send raw owner fields to the proxy: always run scrubParcelData
@@ -80,7 +82,9 @@
 import type { ParcelRecord } from '@/types/domain';
 import { auth } from '@/lib/firebase';
 import { firebaseAi } from '@/lib/firebaseAi';
-import type { AiProvider } from '@/lib/firebaseAi';
+import type { AiProvider, GeminiSystemPreset } from '@/lib/firebaseAi';
+
+export type { GeminiSystemPreset };
 
 const SYSTEM_INSTRUCTION = "You are a factual property analyst. Base all answers strictly on the provided JSON context. If the data is missing, state 'Insufficient data'. Do not guess property values. AI estimates must be clearly labeled: 'AI-generated insight based on available data.'";
 
@@ -336,7 +340,7 @@ export const geminiService = {
           action: 'chat',
           payload: {
             prompt: `User Context & Viewport Stats: ${JSON.stringify(viewportStats)}\n\nUser Question: ${query}`,
-            systemInstruction: SYSTEM_INSTRUCTION + " Provide a short, highly analytical response regarding current market trends based ONLY on the viewport stats provided."
+            preset: 'market_chat',
           }
         }),
       });
@@ -371,7 +375,7 @@ export const geminiService = {
    */
   async generateText(
     prompt: string,
-    systemInstruction: string = SYSTEM_INSTRUCTION,
+    preset: GeminiSystemPreset = 'property_analyst',
     signal?: AbortSignal
   ): Promise<string | null> {
     if (signal?.aborted) return null;
@@ -385,7 +389,7 @@ export const geminiService = {
         signal,
         body: JSON.stringify({
           action: 'insights',
-          payload: { prompt, systemInstruction }
+          payload: { prompt, preset }
         })
       });
 
@@ -418,7 +422,7 @@ export const geminiService = {
           action: 'insights',
           payload: { 
              prompt, 
-             systemInstruction: "You are a senior real estate investment strategist and urban planner. Provide highly detailed, well-structured, and data-backed reports suitable for executive review. Use clear headings, bullet points, and actionable conclusions.",
+             preset: 'advanced_report',
              enableThinking,
              enableSearch 
           }
@@ -526,6 +530,7 @@ Elevation: ${context.elevation ? `${context.elevation} meters` : 'Unknown'}
         yield* firebaseAi.streamContent(prompt, {
           provider: 'firebase-ai',
           systemInstruction: SYSTEM_INSTRUCTION,
+          preset: 'property_analyst',
         });
         return;
       } catch (sdkErr: any) {
@@ -542,7 +547,7 @@ Elevation: ${context.elevation ? `${context.elevation} meters` : 'Unknown'}
         headers: authHeaders(idToken),
         body: JSON.stringify({
           action: 'insights',
-          payload: { prompt, systemInstruction: SYSTEM_INSTRUCTION },
+          payload: { prompt, preset: 'property_analyst' },
         }),
       });
 

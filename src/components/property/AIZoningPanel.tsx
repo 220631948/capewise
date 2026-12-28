@@ -38,6 +38,7 @@
  *   - Analysis content is advisory, based on standard DMS rules
  *   - 2026-09-14 (TD-1): forwards Firebase ID token on insights proxy
  *     path; HTTP 401 surfaces the existing error UI (no fallback write)
+ *   - 2026-12-28: sends server preset 'zoning_dms' instead of raw systemInstruction
  * ============================================================
  */
 import React, { useState, useEffect } from 'react';
@@ -93,7 +94,7 @@ Please compile a detailed and highly practical urban planning overview based on 
 4. **Development Potential & Risks**: Sub-divisibility, potential coverage limit warnings, and overlay scheme hazards (e.g., Heritage Protection, Scenic Drives).
 
 Use professional South African planning terminology (such as 'erection', 'departures', 'lucrative consent options', 'floor space', 'setbacks'). Format using clean, spacious Markdown headings and bullet points.`,
-            systemInstruction: "You are an elite urban planner, land use attorney, and zoning policy analyst specializing in the City of Cape Town Development Management Scheme (DMS). Provide an authoritative, precise, and practical zoning synthesis. Do not invent facts, and reference standard DMS rules for the requested zoning code.",
+            preset: 'zoning_dms',
           }
         })
       });

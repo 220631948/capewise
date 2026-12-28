@@ -38,6 +38,8 @@
  *   - Dual-AI path preserves backward compatibility with /api/gemini proxy
  *   - 2026-09-04: Updated boot connectivity validation to log offline state
  *     as info instead of error to satisfy zero-console-issue mandate.
+ *   - 2026-12-28: Proxy fallback paths send server preset keys and allowlisted
+ *     model names instead of raw systemInstruction strings.
  *
  * AI AGENT NOTES:
  *   - Requires VITE_FIREBASE_AI_* env vars for cloud defaults
@@ -60,10 +62,31 @@ import {
 
 export type AiProvider = 'firebase-ai' | 'proxy';
 
+export type GeminiSystemPreset =
+  | 'property_analyst'
+  | 'market_chat'
+  | 'zoning_dms'
+  | 'comparison_summary'
+  | 'advanced_report';
+
+export type AllowedGeminiModel = 'gemini-2.5-flash' | 'gemini-2.5-flash-lite';
+
+const ALLOWED_PROXY_MODELS: ReadonlySet<string> = new Set<AllowedGeminiModel>([
+  'gemini-2.5-flash',
+  'gemini-2.5-flash-lite',
+]);
+
+function resolveAllowedProxyModel(model?: string): AllowedGeminiModel {
+  if (model && ALLOWED_PROXY_MODELS.has(model)) {
+    return model as AllowedGeminiModel;
+  }
+  return 'gemini-2.5-flash';
+}
+
 export interface FirebaseAiOptions {
   provider: 'Gemini Developer API';
   mode: 'prefer_on_device' | 'cloud_only';
-  defaultModel: 'gemini-2.5-flash' | 'gemini-2.5-flash-lite';
+  defaultModel: AllowedGeminiModel;
   onDeviceFallbackEnabled: boolean;
 }
 
@@ -71,8 +94,10 @@ export interface GenerateOptions {
   /** Which AI pathway to use. Defaults to 'firebase-ai'. */
   provider?: AiProvider;
   systemInstruction?: string;
-  /** Model override (firebase-ai path only). */
-  model?: string;
+  /** Server-side preset key used on /api/gemini proxy paths. */
+  preset?: GeminiSystemPreset;
+  /** Model override (allowlisted on proxy paths). */
+  model?: AllowedGeminiModel;
   /** Streaming (firebase-ai path only). Generator yields text chunks. */
   stream?: boolean;
 }
@@ -198,16 +223,17 @@ async function* streamViaFirebaseAiSdk(
  */
 async function generateCloudText(
   prompt: string,
-  systemInstruction?: string,
+  preset: GeminiSystemPreset = 'property_analyst',
   model: string = 'gemini-2.5-flash',
 ): Promise<string> {
-  console.log(`[FirebaseAI/Proxy] Deploying query to cloud-tier '${model}' via /api/gemini proxy...`);
+  const allowedModel = resolveAllowedProxyModel(model);
+  console.log(`[FirebaseAI/Proxy] Deploying query to cloud-tier '${allowedModel}' via /api/gemini proxy...`);
   const response = await fetch('/api/gemini', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
       action: 'chat',
-      payload: { prompt, systemInstruction, model },
+      payload: { prompt, preset, model: allowedModel },
     }),
   });
 
@@ -229,16 +255,17 @@ async function generateCloudText(
  */
 async function* streamViaProxy(
   prompt: string,
-  systemInstruction?: string,
+  preset: GeminiSystemPreset = 'property_analyst',
   model: string = 'gemini-2.5-flash',
 ): AsyncGenerator<string> {
-  console.log(`[FirebaseAI/Proxy] Streaming from /api/gemini (${model})...`);
+  const allowedModel = resolveAllowedProxyModel(model);
+  console.log(`[FirebaseAI/Proxy] Streaming from /api/gemini (${allowedModel})...`);
   const response = await fetch('/api/gemini', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
       action: 'chat',
-      payload: { prompt, systemInstruction, model, stream: true },
+      payload: { prompt, preset, model: allowedModel, stream: true },
     }),
   });
 
@@ -383,12 +410,12 @@ export class FirebaseAiLogic {
       } catch (sdkErr: any) {
         console.warn(`[FirebaseAI] firebase/ai SDK failed (${sdkErr?.message}). Falling back to proxy...`);
         // Fallback to proxy on SDK failure
-        return await generateCloudText(prompt, opts.systemInstruction, this.options.defaultModel);
+        return await generateCloudText(prompt, opts.preset ?? 'property_analyst', this.options.defaultModel);
       }
     }
 
     // proxy path
-    return await generateCloudText(prompt, opts.systemInstruction, opts.model ?? this.options.defaultModel);
+    return await generateCloudText(prompt, opts.preset ?? 'property_analyst', opts.model ?? this.options.defaultModel);
   }
 
   /**
@@ -411,7 +438,7 @@ export class FirebaseAiLogic {
       }
     }
 
-    yield* streamViaProxy(prompt, options?.systemInstruction, options?.model ?? this.options.defaultModel);
+    yield* streamViaProxy(prompt, options?.preset ?? 'property_analyst', options?.model ?? this.options.defaultModel);
   }
 
   /** Returns active metadata for auditing / diagnostics. */

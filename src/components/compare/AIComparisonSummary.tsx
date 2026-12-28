@@ -37,6 +37,7 @@
  *     removed non-token `prose-indigo` class.
  *   - 2026-12-26: Added deterministic dossier fingerprint staleness detection,
  *     persistent Regenerate action, and AbortController + request sequence guard.
+ *   - 2026-12-28: Migrated generateText call to pass 'comparison_summary' preset.
  *
  * AI AGENT NOTES:
  *   - Always pass parcel data through `geminiService.scrubParcelData` before
@@ -192,7 +193,7 @@ export const AIComparisonSummary: React.FC<AIComparisonSummaryProps> = ({ items,
 
       const text = await geminiService.generateText(
         prompt,
-        'You are an expert Cape Town real estate spatial analyst.',
+        'comparison_summary',
         controller.signal
       );
       if (
