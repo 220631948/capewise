@@ -242,4 +242,45 @@ describe('Tenant Branding API Routes (/api/tenants/branding)', () => {
     assert.equal(badHexRes.status, 400);
     assert.equal(((await badHexRes.json()) as any).code, 'INVALID_PRIMARY_COLOR');
   });
+
+  it('denies Enterprise eligibility when subscription is missing, non-enterprise, or canceled even if tenants.tier is enterprise', async () => {
+    const scenarios = [
+      { name: 'missing subscription', subscriptions: {} },
+      {
+        name: 'non-enterprise active subscription',
+        subscriptions: { 'tenant-spoof': { tenantId: 'tenant-spoof', planId: 'team', status: 'active' } },
+      },
+      {
+        name: 'canceled enterprise subscription',
+        subscriptions: { 'tenant-spoof': { tenantId: 'tenant-spoof', planId: 'enterprise', status: 'canceled' } },
+      },
+    ];
+
+    for (const scenario of scenarios) {
+      const db = createInMemoryFirestore({
+        tenants: { 'tenant-spoof': { name: 'Spoofed Agency', tier: 'enterprise' } },
+        subscriptions: scenario.subscriptions,
+      });
+      const baseUrl = await startBrandingApp({
+        db,
+        identity: { uid: 'admin-1', tenantId: 'tenant-spoof', role: 'tenant_admin', isSuperAdmin: false },
+      });
+
+      const getRes = await fetch(`${baseUrl}/api/tenants/branding`);
+      assert.equal(getRes.status, 200, scenario.name);
+      const getJson: any = await getRes.json();
+      assert.equal(getJson.enterpriseEligible, false, `GET enterpriseEligible must be false for ${scenario.name}`);
+
+      const putRes = await fetch(`${baseUrl}/api/tenants/branding`, {
+        method: 'PUT',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          agencyName: 'Spoofed Agency',
+          whiteLabeling: true,
+        }),
+      });
+      assert.equal(putRes.status, 403, `PUT whiteLabeling=true must be 403 for ${scenario.name}`);
+      assert.equal(((await putRes.json()) as any).code, 'ENTERPRISE_REQUIRED');
+    }
+  });
 });

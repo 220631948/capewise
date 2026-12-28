@@ -46,7 +46,8 @@ const mockProfileValue: ProfileContextValue = {
 
 interface TestHarnessOptions {
   loadTenant?: (tenantId: string) => Promise<Tenant | null>;
-  saveTenant?: (tenantId: string, data: Partial<Tenant>) => Promise<void>;
+  saveTenant?: (tenantId: string, data: Partial<Tenant>) => Promise<Tenant | void>;
+  upgradeWorkspace?: (tenantId: string, name: string) => Promise<Partial<Tenant> | void>;
   updateProfile?: ProfileContextValue['updateProfile'];
   getIdToken?: () => Promise<string | null>;
   uploadLogo?: (tenantId: string, file: File) => Promise<string>;
@@ -161,6 +162,7 @@ async function withTenantSettingsDom(
                   React.createElement(TenantSettingsPage, {
                     loadTenant: options.loadTenant ?? (async () => tenant),
                     saveTenant: options.saveTenant,
+                    upgradeWorkspace: options.upgradeWorkspace,
                     getIdToken: options.getIdToken,
                     uploadLogo: options.uploadLogo,
                   }),
@@ -487,6 +489,7 @@ describe('TenantSettingsPage', () => {
 
     let profileCalls = 0;
     const receivedPayloads: Array<Record<string, unknown>> = [];
+    const upgradeCalls: Array<{ tenantId: string; name: string }> = [];
     const updateProfileMock: ProfileContextValue['updateProfile'] = async (patch) => {
       profileCalls += 1;
       receivedPayloads.push(patch as Record<string, unknown>);
@@ -508,6 +511,8 @@ describe('TenantSettingsPage', () => {
           await Promise.resolve();
         });
 
+        assert.deepEqual(upgradeCalls, [{ tenantId: 'tenant-1', name: 'Solo Analyst' }]);
+
         const warning = container.querySelector('[data-testid="profile-sync-warning"]');
         assert.ok(warning, 'profile sync warning banner must render on upgrade profile sync failure');
 
@@ -528,6 +533,10 @@ describe('TenantSettingsPage', () => {
       },
       {
         saveTenant: async () => {},
+        upgradeWorkspace: async (tenantId, name) => {
+          upgradeCalls.push({ tenantId, name });
+          return { workspaceType: 'organization', maxUsers: 2 };
+        },
         updateProfile: updateProfileMock,
         profileOverrides: { workspaceType: 'personal' },
       }

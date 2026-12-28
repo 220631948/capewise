@@ -475,3 +475,35 @@ test('Firestore Rules: /tasks, /watchlists, /match_logs, /project_evidence, and 
   }
 });
 
+test('Firestore Rules: /tenants/{tenantId} denies tenant_admin direct updates and restricts update strictly to isSuperAdmin()', () => {
+  const tenantMatch = rulesContent.match(/match\s+\/tenants\/\{tenantId\}\s*\{([\s\S]*?)match\s+\/roles\/\{roleId\}/);
+  assert.ok(tenantMatch, 'match /tenants/{tenantId} rule block must exist in firestore.rules');
+  const headerBody = tenantMatch[1];
+
+  assert.match(
+    headerBody,
+    /allow read:\s*if\s+isTenantMember\(tenantId\);/,
+    '/tenants/{tenantId} must preserve allow read: if isTenantMember(tenantId);'
+  );
+  assert.match(
+    headerBody,
+    /allow create:\s*if\s+isSuperAdmin\(\);/,
+    '/tenants/{tenantId} must restrict create to isSuperAdmin()'
+  );
+  assert.match(
+    headerBody,
+    /allow update:\s*if\s+isSuperAdmin\(\);/,
+    '/tenants/{tenantId} must restrict update strictly to isSuperAdmin()'
+  );
+  assert.ok(
+    !headerBody.includes('isTenantAdmin(tenantId)'),
+    '/tenants/{tenantId} top-level rules must NOT grant isTenantAdmin(tenantId) direct client update access'
+  );
+  assert.match(
+    headerBody,
+    /allow delete:\s*if\s+isSuperAdmin\(\);/,
+    '/tenants/{tenantId} must restrict delete to isSuperAdmin()'
+  );
+});
+
+

@@ -31,6 +31,9 @@
  *     resolved PermissionFlags and boolean permission checks
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Routed updateTenant, upgradeTenantWorkspace, and removeMemberFromTenant
+ *     through authenticated server APIs (/api/tenants/settings, /api/tenants/upgrade-workspace,
+ *     /api/tenants/members/:userId) instead of direct Firestore writes to /tenants/{tenantId}.
  *   - Replaced the previous leading comment block with this header
  *   - 2026-11-29 ADM-011: Tenant gained OPTIONAL `tier` and `contactEmail`.
  *     Both are absent-by-default and must never be synthesised by a caller.
@@ -43,8 +46,8 @@ import {
   db, 
   auth 
 } from './firebase';
-import { doc, getDoc, collection, query, where, getDocs, serverTimestamp, increment, deleteDoc } from 'firebase/firestore';
-import { setDoc, updateDoc } from '@/lib/safeFirestore';;
+import { doc, getDoc, collection, query, where, getDocs, serverTimestamp, deleteDoc } from 'firebase/firestore';
+import { setDoc, updateDoc } from '@/lib/safeFirestore';
 
 export interface TenantSettingsValues {
   name: string;
@@ -232,9 +235,65 @@ export const getTenantUsers = async (tenantId?: string | null): Promise<any[]> =
     .filter(u => Boolean(u.email || u.fullName || u.displayName));
 };
 
-export const updateTenant = async (tenantId: string, data: Partial<Tenant>) => {
-  const docRef = doc(db, 'tenants', tenantId);
-  await updateDoc(docRef, { ...data, updatedAt: serverTimestamp() });
+async function resolveCallerIdToken(explicitToken?: string | null): Promise<string> {
+  if (typeof explicitToken === 'string' && explicitToken.trim()) {
+    return explicitToken.trim();
+  }
+  const currentUser = auth.currentUser;
+  if (!currentUser || typeof currentUser.getIdToken !== 'function') {
+    throw new Error('You must be signed in to manage workspace settings.');
+  }
+  return currentUser.getIdToken();
+}
+
+export const updateTenant = async (
+  tenantId: string,
+  data: Partial<Tenant>,
+  options?: { idToken?: string | null }
+): Promise<Tenant | void> => {
+  const idToken = await resolveCallerIdToken(options?.idToken);
+  const response = await fetch('/api/tenants/settings', {
+    method: 'PATCH',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${idToken}`,
+    },
+    body: JSON.stringify({
+      ...data,
+      tenantId,
+    }),
+  });
+
+  const payload = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    throw new Error(payload?.error || 'Failed to update workspace settings.');
+  }
+  return payload?.tenant as Tenant | undefined;
+};
+
+export const upgradeTenantWorkspace = async (
+  tenantId: string,
+  name: string,
+  options?: { idToken?: string | null }
+): Promise<Tenant> => {
+  const idToken = await resolveCallerIdToken(options?.idToken);
+  const response = await fetch('/api/tenants/upgrade-workspace', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${idToken}`,
+    },
+    body: JSON.stringify({
+      tenantId,
+      name: name.trim(),
+    }),
+  });
+
+  const payload = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    throw new Error(payload?.error || 'Failed to upgrade workspace.');
+  }
+  return payload.tenant as Tenant;
 };
 
 export class SeatLimitReachedError extends Error {
@@ -327,17 +386,30 @@ export const updateMemberRole = async (userId: string, newRole: string, crudPerm
   await updateDoc(userRef, data);
 };
 
-export const removeMemberFromTenant = async (tenantId: string, userId: string) => {
-  const userRef = doc(db, 'users', userId);
-  await updateDoc(userRef, {
-    tenantId: null,
-    role: null,
-    updatedAt: serverTimestamp()
-  });
+export const removeMemberFromTenant = async (
+  tenantId: string,
+  userId: string,
+  options?: { idToken?: string | null }
+): Promise<{ success: boolean; removedUserId: string; currentUsers: number }> => {
+  const idToken = await resolveCallerIdToken(options?.idToken);
+  const response = await fetch(
+    `/api/tenants/members/${encodeURIComponent(userId)}?tenantId=${encodeURIComponent(tenantId)}`,
+    {
+      method: 'DELETE',
+      headers: {
+        Authorization: `Bearer ${idToken}`,
+      },
+    }
+  );
 
-  // Decrement tenant user count
-  const tenantRef = doc(db, 'tenants', tenantId);
-  await updateDoc(tenantRef, {
-    currentUsers: increment(-1)
-  });
+  const payload = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    throw new Error(payload?.error || 'Failed to remove team member.');
+  }
+
+  return {
+    success: true,
+    removedUserId: typeof payload?.removedUserId === 'string' ? payload.removedUserId : userId,
+    currentUsers: Number(payload?.currentUsers ?? 0),
+  };
 };

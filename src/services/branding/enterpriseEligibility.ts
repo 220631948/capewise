@@ -7,7 +7,7 @@
  *   server-side PDF branding from TenantBrandingStore.
  *
  * RESPONSIBILITIES:
- *   - Check /subscriptions/{tenantId} and /tenants/{tenantId} for Enterprise tier
+ *   - Check /subscriptions/{tenantId} for an active Enterprise subscription
  *   - Combine TenantBrandingStore.getBranding with Enterprise eligibility
  *   - Fail closed to canonical CapeWise branding on missing db or non-Enterprise tier
  *
@@ -26,6 +26,7 @@
  *   - ../billing/SubscriptionStore.js
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Removed /tenants/{tenantId}.tier fallback; trust only active /subscriptions/{tenantId}.
  *   - 2026-12-26: Created for unified Enterprise branding enforcement.
  * ============================================================
  */
@@ -46,30 +47,14 @@ export async function isTenantEnterpriseEligible(
   try {
     const subStore = new SubscriptionStore({ db });
     const subscription = await subStore.getSubscription(tenantId);
-    if (
+    return Boolean(
       subscription &&
       subscription.planId === 'enterprise' &&
       subscription.status === 'active'
-    ) {
-      return true;
-    }
-  } catch {
-    // Fall through to tenant document check if subscriptions collection is unavailable in a stub.
-  }
-
-  try {
-    const tenantSnap = await db.collection('tenants').doc(tenantId).get();
-    if (tenantSnap?.exists) {
-      const data = tenantSnap.data?.() as Record<string, unknown> | undefined;
-      if (data?.tier === 'enterprise') {
-        return true;
-      }
-    }
+    );
   } catch {
     return false;
   }
-
-  return false;
 }
 
 export async function resolveServerTenantBranding(

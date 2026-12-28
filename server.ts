@@ -701,6 +701,13 @@ import {
   createGetTenantBrandingHandler,
   createSaveTenantBrandingHandler,
 } from './src/server/routes/tenantBrandingRoutes.ts';
+import {
+  createUpdateTenantSettingsHandler,
+  createUpgradeWorkspaceHandler,
+  createRemoveTenantMemberHandler,
+  resolveAuthoritativeMaxUsers,
+  resolveAuthoritativeCurrentUsers,
+} from './src/server/routes/tenantMutationRoutes.ts';
 import { sanitizeAgentText } from './src/server/text/sanitizeAgentText.ts';
 
 const impersonateLimiter = rateLimit({
@@ -2222,6 +2229,27 @@ async function startServer() {
     createSaveTenantBrandingHandler(tenantBrandingDeps)
   );
 
+  // Server-backed Tenant Mutation APIs (replaces direct client SDK writes to /tenants/{tenantId})
+  const tenantMutationDeps = { getDb, getAuditLogService, sanitizeAgentText };
+  app.patch(
+    '/api/tenants/settings',
+    adminWriteLimiter,
+    adminRequireRole(['tenant_admin', 'owner', 'super_admin']),
+    createUpdateTenantSettingsHandler(tenantMutationDeps)
+  );
+  app.post(
+    '/api/tenants/upgrade-workspace',
+    adminWriteLimiter,
+    adminRequireRole(['tenant_admin', 'owner', 'super_admin']),
+    createUpgradeWorkspaceHandler(tenantMutationDeps)
+  );
+  app.delete(
+    '/api/tenants/members/:userId',
+    adminWriteLimiter,
+    adminRequireRole(['tenant_admin', 'owner', 'super_admin']),
+    createRemoveTenantMemberHandler(tenantMutationDeps)
+  );
+
   const requireDbInitialized: express.RequestHandler = (_req, res, next) => {
     if (!getDb()) {
       res.status(500).json({ error: 'Database not initialized' });
@@ -2280,9 +2308,8 @@ async function startServer() {
       const tenantData = tenantSnap.data() || {};
       const subStore = new SubscriptionStore({ db });
       const subscription = await subStore.getSubscription(resolvedTenantId);
-      const planMaxUsers = subscription?.maxUsers ?? (subscription?.planId ? PLAN_CATALOG[subscription.planId]?.maxUsers : undefined);
-      const maxUsers = Number(tenantData.maxUsers ?? planMaxUsers ?? PLAN_CATALOG.free.maxUsers);
-      const currentUsers = Number(tenantData.currentUsers ?? 1);
+      const maxUsers = resolveAuthoritativeMaxUsers(subscription);
+      const currentUsers = await resolveAuthoritativeCurrentUsers(db, resolvedTenantId, tenantData);
 
       if (currentUsers >= maxUsers) {
         return res.status(409).json({
@@ -3282,11 +3309,12 @@ async function startServer() {
       const tenantData = tenantSnap.exists ? (tenantSnap.data() || {}) : {};
       const planId = storedSub?.planId && isPlanTier(storedSub.planId) ? storedSub.planId : 'free';
       const plan = PLAN_CATALOG[planId];
+      const authoritativeMaxUsers = resolveAuthoritativeMaxUsers(storedSub);
 
       const subscription = storedSub
         ? sanitizeSubscriptionForClient({
             ...storedSub,
-            maxUsers: storedSub.maxUsers ?? plan.maxUsers,
+            maxUsers: authoritativeMaxUsers,
             monthlyPriceZar: storedSub.monthlyPriceZar ?? plan.monthlyPriceZar,
             cancelAtPeriodEnd: Boolean(storedSub.cancelAtPeriodEnd),
           })
@@ -3298,7 +3326,7 @@ async function startServer() {
             currentPeriodEnd: null,
             exportQuota: PLAN_CATALOG.free.exportQuota,
             exportsUsed: 0,
-            maxUsers: Number(tenantData.maxUsers ?? PLAN_CATALOG.free.maxUsers),
+            maxUsers: PLAN_CATALOG.free.maxUsers,
             monthlyPriceZar: 0,
             cancelAtPeriodEnd: false,
             canceledAt: null,
@@ -3307,8 +3335,8 @@ async function startServer() {
           };
 
       const seatUsage = {
-        currentUsers: Number(tenantData.currentUsers ?? 1),
-        maxUsers: Number(tenantData.maxUsers ?? (subscription as { maxUsers?: number })?.maxUsers ?? plan?.maxUsers),
+        currentUsers: await resolveAuthoritativeCurrentUsers(db, tenantId, tenantData),
+        maxUsers: authoritativeMaxUsers,
       };
 
       res.json({
@@ -3616,7 +3644,7 @@ async function startServer() {
 
         // Enforce active workspace seat limit before downgrading
         const tenantData = tenantSnap.exists ? (tenantSnap.data() || {}) : {};
-        const currentUsers = Number(tenantData.currentUsers ?? 1);
+        const currentUsers = await resolveAuthoritativeCurrentUsers(db, tenantId, tenantData);
         if (currentUsers > targetPlan.maxUsers) {
           const seatsToFree = currentUsers - targetPlan.maxUsers;
           return res.status(409).json({

@@ -32,6 +32,7 @@ import { SubscriptionWebhookProcessor } from '../src/services/billing/Subscripti
 import { SubscriptionStore } from '../src/services/billing/SubscriptionStore.ts';
 import { TransactionLedger } from '../src/services/billing/TransactionLedger.ts';
 import { InviteEmailService } from '../src/services/tenancy/InviteEmailService.ts';
+import { isTenantEnterpriseEligible } from '../src/services/branding/enterpriseEligibility.ts';
 import { canManageBilling } from '../src/lib/roles.ts';
 
 function createFakeFirestore() {
@@ -300,6 +301,47 @@ describe('Billing & Plans — Atomic Webhook Processor, Idempotency & Cancellati
     assert.equal(canceled.cancelAtPeriodEnd, true);
     assert.ok(canceled.canceledAt);
     assert.equal(canceled.currentPeriodEnd, '2027-01-01T00:00:00.000Z');
+  });
+
+  test('CANCELLED PayFast ITN atomically clears tenants/{tenantId}.tier, resets maxUsers to free tier, and revokes Enterprise eligibility', async () => {
+    const fakeDb = createFakeFirestore();
+    await fakeDb.collection('tenants').doc('tenant-ent-cancel').set({
+      id: 'tenant-ent-cancel',
+      name: 'Enterprise Realty',
+      currentUsers: 4,
+      maxUsers: 50,
+      tier: 'enterprise',
+      status: 'active',
+    });
+
+    const processor = new SubscriptionWebhookProcessor({ db: fakeDb as any });
+    const completeRes = await processor.process({
+      tenantId: 'tenant-ent-cancel',
+      planId: 'enterprise',
+      gatewayPaymentId: 'pf_ent_activate_1',
+      gatewayId: 'payfast',
+      status: 'COMPLETE',
+      subscriptionToken: 'pf_ent_tok_1',
+      now: new Date('2026-12-01T08:00:00.000Z'),
+    });
+    assert.equal(completeRes.success, true);
+    assert.equal(await isTenantEnterpriseEligible(fakeDb as any, 'tenant-ent-cancel'), true);
+
+    const cancelRes = await processor.process({
+      tenantId: 'tenant-ent-cancel',
+      planId: 'enterprise',
+      gatewayPaymentId: 'pf_ent_cancel_1',
+      gatewayId: 'payfast',
+      status: 'CANCELLED',
+      now: new Date('2026-12-15T12:00:00.000Z'),
+    });
+    assert.equal(cancelRes.success, true);
+    assert.equal(cancelRes.subscription?.status, 'canceled');
+
+    const tenantSnap = await fakeDb.collection('tenants').doc('tenant-ent-cancel').get();
+    assert.equal(tenantSnap.data()?.tier, 'standard');
+    assert.equal(tenantSnap.data()?.maxUsers, PLAN_CATALOG.free.maxUsers);
+    assert.equal(await isTenantEnterpriseEligible(fakeDb as any, 'tenant-ent-cancel'), false);
   });
 });
 

@@ -730,6 +730,16 @@ async function runInner() {
   await assert('ALLOW', 'property_attachments/att-del delete by owner (no request.resource)', 'firestore.rules:property_attachments',
     DEL('property_attachments/att-del', P.SU_A));
 
+  // ═══ SCOPE 11 — /tenants/{tenantId} client write lock (super_admin only) ═══
+  await assert('ALLOW', 'tenants/tenant-A read by tenant member', 'firestore.rules:tenants',
+    READ('tenants/tenant-A', P.SU_A));
+  await assert('DENY', 'tenants/tenant-A update by tenant_admin denied (must use server API)', 'firestore.rules:tenants',
+    WRITE('tenants/tenant-A', P.TA_A, { name: 'Tampered', maxUsers: 999, tier: 'enterprise' }, 'update'));
+  await assert('DENY', 'tenants/tenant-A update by standard_user denied', 'firestore.rules:tenants',
+    WRITE('tenants/tenant-A', P.SU_A, { name: 'Tampered', maxUsers: 999 }, 'update'));
+  await assert('ALLOW', 'tenants/tenant-A update by super_admin allowed', 'firestore.rules:tenants',
+    WRITE('tenants/tenant-A', P.SUPER, { name: 'Tenant A Admin Updated' }, 'update'));
+
   // ═══ canary: unauthenticated read must be denied (proves tokens gate request.auth) ═══
   await assert('DENY', 'system/probe get by anonymous', 'firestore.rules:197', READ('system/probe', P.ANON));
 

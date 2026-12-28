@@ -68,6 +68,7 @@ import { ref, uploadBytes, getDownloadURL } from 'firebase/storage';
 import {
   getTenant,
   updateTenant,
+  upgradeTenantWorkspace,
   DEFAULT_TENANT_SETTINGS,
   resolveTenantSettings,
   type Tenant,
@@ -123,6 +124,11 @@ import { formatWorkspaceLabel } from '@/utils/displayCopy';
 interface TenantSettingsPageProps {
   loadTenant?: typeof getTenant;
   saveTenant?: typeof updateTenant;
+  upgradeWorkspace?: (
+    tenantId: string,
+    name: string,
+    options?: { idToken?: string | null }
+  ) => Promise<Partial<Tenant> | void>;
   getIdToken?: () => Promise<string | null>;
   uploadLogo?: (tenantId: string, file: File) => Promise<string>;
 }
@@ -157,6 +163,7 @@ async function defaultUploadTenantLogo(tenantId: string, file: File): Promise<st
 export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
   loadTenant = getTenant,
   saveTenant = updateTenant,
+  upgradeWorkspace = upgradeTenantWorkspace,
   getIdToken,
   uploadLogo = defaultUploadTenantLogo,
 }) => {
@@ -506,14 +513,17 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
         ...(trimmedDisclaimer || tenant?.customDisclaimer ? { customDisclaimer: trimmedDisclaimer } : {}),
       };
 
-      await saveTenant(profile.tenantId, settingsPatch);
-
       let idToken: string | null = null;
       try {
         idToken = await resolveIdToken();
       } catch {
         idToken = null;
       }
+
+      const savedTenant =
+        saveTenant === updateTenant
+          ? await saveTenant(profile.tenantId, settingsPatch, { idToken })
+          : await saveTenant(profile.tenantId, settingsPatch);
 
       if (idToken) {
         const brandingRes = await fetch('/api/tenants/branding', {
@@ -543,7 +553,9 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
       setLogoRemoved(false);
       setLogoError(null);
       invalidateTenantBrandingCache();
-      setTenant((prev) => (prev ? { ...prev, ...settingsPatch } : prev));
+      setTenant((prev) =>
+        prev ? { ...prev, ...settingsPatch, ...(savedTenant || {}) } : prev
+      );
       setSuccessMsg('Workspace configurations saved successfully.');
       try {
         await updateProfile({ tenantName: trimmedName });
@@ -580,24 +592,37 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
     setErrorMsg(null);
     setProfileSyncWarning(null);
     try {
-      const nextMaxUsers = Math.max(tenant?.maxUsers || 1, 50);
-      const upgradePatch: Partial<Tenant> = {
-        name: trimmedName,
-        workspaceType: 'organization',
-        maxUsers: nextMaxUsers,
-      };
-      await saveTenant(profile.tenantId, upgradePatch);
+      let idToken: string | null = null;
+      try {
+        idToken = await resolveIdToken();
+      } catch {
+        idToken = null;
+      }
+
+      const upgradedTenant =
+        upgradeWorkspace === upgradeTenantWorkspace
+          ? await upgradeWorkspace(profile.tenantId, trimmedName, { idToken })
+          : await upgradeWorkspace(profile.tenantId, trimmedName);
+
+      const resolvedMaxUsers =
+        upgradedTenant && typeof upgradedTenant.maxUsers === 'number'
+          ? upgradedTenant.maxUsers
+          : (tenant?.maxUsers ?? 2);
+
       setTenant((prev) => ({
         ...(prev || {
           id: profile.tenantId!,
           name: trimmedName,
           ownerId: profile.uid,
           createdAt: null,
-          maxUsers: nextMaxUsers,
+          maxUsers: resolvedMaxUsers,
           currentUsers: 1,
           status: 'active',
         }),
-        ...upgradePatch,
+        ...(upgradedTenant || {}),
+        name: trimmedName,
+        workspaceType: 'organization',
+        maxUsers: resolvedMaxUsers,
       }));
       setSuccessMsg(`Workspace upgraded to organization "${trimmedName}". You can now invite team members.`);
       try {
