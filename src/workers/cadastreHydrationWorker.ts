@@ -34,6 +34,9 @@
  *     Pre-indexed OfflineParcelMetadata entries and progress metrics posted back to main thread
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Hardened SYNC_SHARD URL handling to reject non-canonical/cross-origin
+ *     URLs fail-closed and always construct same-origin /api/cadastre/shards/<encodedKey>
+ *     paths from an allowlisted shardKey (CodeQL js/client-side-request-forgery).
  *   - 2026-12-28: Added asynchronous SYNC_SHARD and ABORT_SYNC handlers with
  *     AbortController cancellation, manifest version/checksum verification,
  *     EPSG:4326 bounding-box validation, and HYDRATION_PROGRESS reporting.
@@ -54,6 +57,7 @@ import {
   COCT_CADASTRE_ATTRIBUTION,
   COCT_CADASTRE_CACHE_POLICY,
   COCT_CADASTRE_SOURCE_LICENSE,
+  isValidSuburbShardKey,
   parseSuburbShardPayload,
 } from '../types/cadastreShards';
 
@@ -186,6 +190,29 @@ export function abortActiveShardSync(shardKey: string, requestId?: string): bool
   return false;
 }
 
+const CANONICAL_SHARD_PATH_PREFIX = '/api/cadastre/shards/';
+
+/**
+ * Validates the shardKey and optional requested URL against the canonical
+ * same-origin suburb shard endpoint. Rejects cross-origin hosts, protocols,
+ * query strings, fragments, path traversal, and mismatched shard keys so
+ * worker message payloads cannot forge arbitrary requests.
+ */
+export function resolveSafeShardKey(shardKey: string, requestedUrl?: string): string | null {
+  if (!isValidSuburbShardKey(shardKey)) {
+    return null;
+  }
+  if (requestedUrl !== undefined) {
+    const trimmed = requestedUrl.trim();
+    const canonicalEncoded = `${CANONICAL_SHARD_PATH_PREFIX}${encodeURIComponent(shardKey)}`;
+    const canonicalRaw = `${CANONICAL_SHARD_PATH_PREFIX}${shardKey}`;
+    if (trimmed !== canonicalEncoded && trimmed !== canonicalRaw) {
+      return null;
+    }
+  }
+  return shardKey;
+}
+
 export async function handleSyncShardMessage(
   payload: WorkerSyncShardMessage['payload'],
   post: (msg: unknown) => void,
@@ -200,6 +227,19 @@ export async function handleSyncShardMessage(
     expectedChecksum,
   } = payload;
 
+  const safeShardKey = resolveSafeShardKey(shardKey, url);
+  if (!safeShardKey) {
+    post({
+      type: 'ERROR',
+      requestId,
+      shardKey,
+      suburb,
+      code: 'INVALID_SHARD_URL',
+      error: 'Shard sync URL must match the canonical same-origin /api/cadastre/shards/<shardKey> endpoint',
+    });
+    return;
+  }
+
   const fetchImpl = deps?.fetchImpl ?? (typeof fetch === 'function' ? fetch : undefined);
   if (!fetchImpl) {
     post({
@@ -212,7 +252,7 @@ export async function handleSyncShardMessage(
     return;
   }
 
-  const trackingKey = getSyncTrackingKey(shardKey, requestId);
+  const trackingKey = getSyncTrackingKey(safeShardKey, requestId);
   const previous = activeSyncControllers.get(trackingKey);
   if (previous) {
     previous.abort();
@@ -225,7 +265,7 @@ export async function handleSyncShardMessage(
     post({
       type: 'HYDRATION_PROGRESS',
       requestId,
-      shardKey,
+      shardKey: safeShardKey,
       suburb,
       phase: 'fetching',
       current: 0,
@@ -234,7 +274,8 @@ export async function handleSyncShardMessage(
       rejectedCount: 0,
     });
 
-    const response = await fetchImpl(url, {
+    const safeUrl = `${CANONICAL_SHARD_PATH_PREFIX}${encodeURIComponent(safeShardKey)}`;
+    const response = await fetchImpl(safeUrl, {
       method: 'GET',
       headers: { Accept: 'application/json' },
       signal: controller.signal,

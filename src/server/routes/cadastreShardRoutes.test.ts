@@ -16,6 +16,8 @@
 
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import type { Request, Response } from 'express';
 import {
   COCT_COMMERCIAL_CLEARANCE_APPROVED,
@@ -211,5 +213,21 @@ describe('cadastreShardRoutes compliance gating & serving contract', () => {
     assert.strictEqual(payloadRes.headers['etag'], `"${SAMPLE_CHECKSUM}"`);
     assert.strictEqual(payloadRes.headers['cache-control'], 'public, max-age=900');
     assert.strictEqual(payloadRes.body.shardKey, 'suburb:green-point');
+  });
+
+  it('mounts rate limiting before adminRequireRole on POST /api/cadastre/shards/ingest in server.ts', () => {
+    const serverSource = fs.readFileSync(path.resolve(process.cwd(), 'server.ts'), 'utf8');
+    const ingestLine = serverSource
+      .split('\n')
+      .find((line) => line.includes("app.post('/api/cadastre/shards/ingest'"));
+    assert.ok(ingestLine, 'Expected POST /api/cadastre/shards/ingest registration in server.ts');
+    const limiterIdx = ingestLine.indexOf('adminWriteLimiter');
+    const roleIdx = ingestLine.indexOf("adminRequireRole(['super_admin'])");
+    assert.ok(limiterIdx !== -1, 'Expected adminWriteLimiter on POST /api/cadastre/shards/ingest');
+    assert.ok(roleIdx !== -1, "Expected adminRequireRole(['super_admin']) on POST /api/cadastre/shards/ingest");
+    assert.ok(
+      limiterIdx < roleIdx,
+      'Rate limiter must precede adminRequireRole so authorization checks are rate-limited'
+    );
   });
 });

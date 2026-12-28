@@ -4709,7 +4709,7 @@ async function startServer() {
   // Fail closed (HTTP 403) until COCT_COMMERCIAL_CLEARANCE_APPROVED and HEL-48 Mode A sign-off are granted.
   app.get('/api/cadastre/shards/manifest', pmtilesDescriptorLimiter, createCadastreShardManifestHandler());
   app.get('/api/cadastre/shards/:shardKey', pmtilesDescriptorLimiter, createCadastreShardPayloadHandler());
-  app.post('/api/cadastre/shards/ingest', adminRequireRole(['super_admin']), pmtilesDescriptorLimiter, createCadastreShardBulkIngestHandler());
+  app.post('/api/cadastre/shards/ingest', adminWriteLimiter, adminRequireRole(['super_admin']), createCadastreShardBulkIngestHandler());
 
   app.get('/api/tiles/:layerId/:z/:x/:y.pbf', requireAuth(), async (req, res) => {
     // requireAuth() in the chain widens Express's route-param inference to string | string[];

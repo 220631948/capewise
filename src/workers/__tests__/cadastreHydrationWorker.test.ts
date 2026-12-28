@@ -222,4 +222,43 @@ describe('cadastreHydrationWorker SYNC_SHARD & ABORT_SYNC', () => {
     assert.ok(messages.some((m) => m.type === 'SYNC_ABORTED'), 'Expected SYNC_ABORTED event');
     assert.ok(!messages.some((m) => m.type === 'HYDRATION_COMPLETE'), 'Must not complete aborted sync');
   });
+
+  it('rejects cross-origin, traversal, query-string, and non-canonical shard URLs without calling fetch', async () => {
+    const forbiddenUrls = [
+      'https://evil.example.com/api/cadastre/shards/suburb:green-point',
+      '//evil.example.com/api/cadastre/shards/suburb:green-point',
+      '/api/cadastre/shards/../../admin/secrets',
+      '/api/cadastre/shards/suburb:green-point?exfil=1',
+      '/api/cadastre/shards/suburb:camps-bay',
+      '/api/admin/audit-logs',
+    ];
+
+    for (const badUrl of forbiddenUrls) {
+      const messages: Record<string, unknown>[] = [];
+      let fetchCalled = false;
+      const mockFetch: typeof fetch = async () => {
+        fetchCalled = true;
+        throw new Error(`fetch must not be called for ${badUrl}`);
+      };
+
+      await handleWorkerMessage(
+        {
+          type: 'SYNC_SHARD',
+          payload: {
+            requestId: `req-bad-${badUrl}`,
+            shardKey: 'suburb:green-point',
+            suburb: 'Green Point',
+            url: badUrl,
+          },
+        },
+        (out) => messages.push(out as Record<string, unknown>),
+        { fetchImpl: mockFetch }
+      );
+
+      assert.equal(fetchCalled, false, `fetchImpl should not be invoked for ${badUrl}`);
+      const err = messages.find((m) => m.type === 'ERROR');
+      assert.ok(err, `Expected ERROR for ${badUrl}`);
+      assert.equal(err.code, 'INVALID_SHARD_URL');
+    }
+  });
 });
