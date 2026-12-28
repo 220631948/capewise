@@ -71,6 +71,9 @@
 #     on the test run, excluded from `jobs.gate.needs`) running `npm run test:quarantine` to report
 #     per-suite quarantine status and promotion candidates in `$GITHUB_STEP_SUMMARY` without
 #     emitting a failed check run for expected quarantined suite failures.
+#   - 2026-12-27: added fail-closed runtime and SDK dependency drift check (npm run qa:dep-drift)
+#     to security-compliance to keep @types/node aligned with Node 24 LTS (.nvmrc/firebase.json)
+#     and @google/genai aligned across root and functions manifests.
 #
 # AI AGENT NOTES:
 #   - Keep Node in sync with repo CI convention (Node 24 LTS via .nvmrc)
@@ -231,6 +234,12 @@ jobs:
       # documented bounded allowlists.
       - name: Verify module reachability
         run: npm run qa:reachability
+
+      # Runtime and SDK dependency drift gate: ensures @types/node matches the canonical
+      # Node major in .nvmrc and firebase.json, and that shared @google/genai majors match
+      # across root package.json and functions/package.json.
+      - name: Verify runtime and SDK dependency drift
+        run: npm run qa:dep-drift
 
       # CI gate parity & obsolete-command hygiene: ensures every blocking CI gate is
       # mirrored in package.json `gates` and AGENTS.md, and blocks retired commands

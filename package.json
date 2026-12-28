@@ -23,6 +23,7 @@
     "qa:lazy-chunks": "node scripts/qa/verify-lazy-chunk-boundaries.mjs",
     "qa:reachability": "node scripts/qa/verify-non-ui-reachability.mjs",
     "qa:test-scripts": "node scripts/qa/verify-test-scripts.mjs",
+    "qa:dep-drift": "node scripts/qa/verify-runtime-dep-drift.mjs",
     "qa:ci-parity": "node scripts/qa/verify-ci-gate-parity.mjs",
     "test:rules": "node scripts/qa/rules-emulator-harness.cjs",
     "test:authz": "tsx --test scripts/auth-guard.test.ts scripts/route-auth-parity.test.ts scripts/route-reachability.test.ts scripts/search-authorization.test.ts scripts/security-guardrails.test.ts scripts/auth-context-hooks.static.test.ts scripts/auth-signup-claims-skip.static.test.ts scripts/mcp-auth-guard.test.ts scripts/firestore_rules.static.test.ts scripts/require-role.test.ts scripts/entitlement-middleware.test.ts src/components/__tests__/TenantAuthGuard.security.test.ts src/components/__tests__/WorkspaceOnboardingModal.unit.test.ts src/contexts/__tests__/authClaimSync.unit.test.ts src/contexts/__tests__/AuthRefreshController.test.ts scripts/app-layout-hooks.static.test.ts scripts/app-route-titles.static.test.ts scripts/commercial-checkout-buyer-email.static.test.ts src/server/routes/workspaceProvisioningRoutes.test.ts scripts/workspace-onboarding-flow.static.test.ts scripts/mcp-sse-session-ownership.test.ts src/server/routes/workspacesRoutes.test.ts src/server/routes/quotaUsageRoutes.test.ts",
@@ -31,7 +32,7 @@
     "test:all": "npm run test:discover",
     "test:discover": "node scripts/qa/run-discovered-tests.mjs",
     "test:quarantine": "node scripts/qa/run-discovered-tests.mjs --quarantined",
-    "gates": "npm run lint && npm run ui:tokens && npm run test:all && npm run qa:conflict-markers && npm run qa:test-scripts && node scripts/qa/verify-lazy-chunk-boundaries.mjs --if-built && npm run qa:reachability && npm run security:env-names && npm run security:gate && npm run compliance:check && npm run docs:links && npm run citations:gate && npm run docs:specs && npm run docs:mermaid && npm run governance:gate -- --dir . && npm run jargon:gate -- --dir . && npm run qa:ci-parity && npm --prefix functions run build",
+    "gates": "npm run lint && npm run ui:tokens && npm run test:all && npm run qa:conflict-markers && npm run qa:test-scripts && node scripts/qa/verify-lazy-chunk-boundaries.mjs --if-built && npm run qa:reachability && npm run qa:dep-drift && npm run security:env-names && npm run security:gate && npm run compliance:check && npm run docs:links && npm run citations:gate && npm run docs:specs && npm run docs:mermaid && npm run governance:gate -- --dir . && npm run jargon:gate -- --dir . && npm run qa:ci-parity && npm --prefix functions run build",
     "ui:tokens": "node scripts/qa/verify-ui-ux-static-tokens.mjs",
     "ui:live": "node scripts/qa/verify-live-ui.mjs",
     "ui:visual": "node scripts/qa/audit-ui-ux-visual-status.mjs",
@@ -167,6 +168,7 @@
     "drizzle-kit": {
       "esbuild": "^0.28.2"
     },
+    "esbuild": "$esbuild",
     "eslint-plugin-jsx-a11y": {
       "eslint": "$eslint"
     },
@@ -175,6 +177,9 @@
     },
     "fast-xml-builder": "^1.3.1",
     "form-data": "^4.0.6",
+    "google-gax": {
+      "rimraf": "^6.1.6"
+    },
     "minimatch@<4.0.0": {
       "brace-expansion": "^1.1.12"
     },
@@ -202,7 +207,7 @@
     "@types/geojson-vt": "^3.2.5",
     "@types/mapbox__mapbox-gl-draw": "^1.4.9",
     "@types/multer": "^2.3.0",
-    "@types/node": "^26.6.12",
+    "@types/node": "^24.0.0",
     "@types/pg": "^8.23.1",
     "@types/proj4": "^2.19.0",
     "@types/shapefile": "^0.6.4",
