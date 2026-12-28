@@ -54,6 +54,8 @@
  *     module-level wrapped wrapper and XHR are patched.
  * ============================================================
  */
+import { isGoogleApisUrl } from './urlValidation';
+
 export interface MapsDiagnosticEvent {
   id: string;
   timestamp: string;
@@ -427,9 +429,10 @@ export function initializeMapsDiagnosticMonitor() {
   const originalOpen = XMLHttpRequest.prototype.open;
   XMLHttpRequest.prototype.open = function (method: string, url: string | URL, ...rest: any[]) {
     const urlStr = typeof url === 'string' ? url : url.href;
-    
+    const isGoogleApiRequest = isGoogleApisUrl(urlStr, window.location.origin);
+
     this.addEventListener('load', function () {
-      if (urlStr.includes('googleapis.com') && (this.status === 400 || this.status === 403)) {
+      if (isGoogleApiRequest && (this.status === 400 || this.status === 403)) {
         MapsDiagnostics.addEvent({
           type: 'error',
           category: 'session',
@@ -441,7 +444,7 @@ export function initializeMapsDiagnosticMonitor() {
     });
 
     this.addEventListener('error', function () {
-      if (urlStr.includes('googleapis.com')) {
+      if (isGoogleApiRequest) {
         MapsDiagnostics.addEvent({
           type: 'error',
           category: 'session',

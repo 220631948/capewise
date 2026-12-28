@@ -62,6 +62,7 @@ import { X, MessageSquare, Building2, ShieldAlert, Upload, Image as ImageIcon, L
 import { useProjects } from '@/hooks/useProjects';
 import { useWorkspace } from '@/contexts/WorkspaceContext';
 import { useStorage } from '@/hooks/useStorage';
+import { sanitizeAnnotationImageUrl } from '@/utils/urlValidation';
 
 interface AnnotationEditorProps {
   targetType: 'drawing' | 'map' | 'saved-map' | 'placeholder-feature' | 'parcel';
@@ -132,11 +133,16 @@ export const AnnotationEditor: React.FC<AnnotationEditorProps> = ({
     }
   }, [activeProject, projectId]);
 
+  const trimmedImageUrl = imageUrl.trim();
+  const sanitizedImageUrl = sanitizeAnnotationImageUrl(trimmedImageUrl);
+  const hasInvalidImageUrl = trimmedImageUrl.length > 0 && sanitizedImageUrl === null;
+
   const handleSave = () => {
+    if (hasInvalidImageUrl) return;
     onSave({ 
       title, 
       body, 
-      imageUrl: imageUrl || null, 
+      imageUrl: sanitizedImageUrl, 
       projectId: projectId || null, 
       sourceRefs,
       style 
@@ -215,6 +221,8 @@ export const AnnotationEditor: React.FC<AnnotationEditorProps> = ({
                 className="h-8 text-xs flex-1"
                 placeholder="Image URL or upload..."
                 aria-label="Image URL"
+                aria-invalid={hasInvalidImageUrl || undefined}
+                aria-describedby={hasInvalidImageUrl ? 'annotation-image-url-error' : undefined}
               />
               <label htmlFor="annotation-image-file-input" className="sr-only">Upload Image File</label>
               <input 
@@ -244,9 +252,18 @@ export const AnnotationEditor: React.FC<AnnotationEditorProps> = ({
                 {isUploading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Upload className="w-3.5 h-3.5" />}
               </Button>
             </div>
-            {imageUrl && (
+            {hasInvalidImageUrl && (
+              <p
+                id="annotation-image-url-error"
+                role="alert"
+                className="text-[11px] text-state-error font-medium"
+              >
+                Enter a valid HTTPS image URL from CapeWise storage, or upload a photo.
+              </p>
+            )}
+            {sanitizedImageUrl && (
                <div className="w-full h-24 rounded-md border border-surface-200 overflow-hidden mt-2 relative group bg-surface-50">
-                 <img src={imageUrl} alt="preview" className="w-full h-full object-cover" onError={() => setImageUrl('')}/>
+                 <img src={sanitizedImageUrl} alt="preview" className="w-full h-full object-cover" onError={() => setImageUrl('')}/>
                  <IconButton
                    type="button"
                    size="compact"
@@ -363,7 +380,7 @@ export const AnnotationEditor: React.FC<AnnotationEditorProps> = ({
           )}
           <Button 
             onClick={handleSave} 
-            disabled={isSaving || !title.trim()}
+            disabled={isSaving || !title.trim() || hasInvalidImageUrl}
             className="w-full h-9 bg-state-error-solid hover:bg-state-error-solid/90 text-state-error-on-solid text-xs font-semibold"
           >
             {isSaving ? 'Saving...' : (initialTitle ? 'Update Annotation' : 'Save Annotation')}

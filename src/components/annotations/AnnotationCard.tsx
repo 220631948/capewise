@@ -65,6 +65,7 @@ import {
 } from 'lucide-react';
 import { format } from 'date-fns';
 import { useItemActionIds } from '@/hooks/useActionLabelIds';
+import { sanitizeAnnotationImageUrl } from '@/utils/urlValidation';
 
 interface AnnotationCardProps {
   annotation: Annotation;
@@ -96,6 +97,7 @@ export const AnnotationCard: React.FC<AnnotationCardProps> = ({
 
   const TargetIcon = getTargetIcon();
   const updatedAtMs = toFirestoreTimestampMillis(annotation.updatedAt);
+  const safeImageUrl = sanitizeAnnotationImageUrl(annotation.imageUrl);
   const itemIds = useItemActionIds('annotation');
   const editAction = itemIds.action('edit');
   const viewAction = itemIds.action('view-on-map');
@@ -120,9 +122,9 @@ export const AnnotationCard: React.FC<AnnotationCardProps> = ({
           </div>
         </div>
 
-        {annotation.imageUrl && (
+        {safeImageUrl && (
           <div className="mb-3 rounded overflow-hidden border border-surface-200">
-            <img src={annotation.imageUrl} alt={annotation.title} className="w-full h-32 object-cover" />
+            <img src={safeImageUrl} alt={annotation.title} className="w-full h-32 object-cover" />
           </div>
         )}
 

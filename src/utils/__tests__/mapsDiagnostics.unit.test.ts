@@ -14,6 +14,7 @@ import React, { act } from 'react';
 import { JSDOM } from 'jsdom';
 import {
   MapsDiagnostics,
+  initializeMapsDiagnosticMonitor,
   subscribeMapsDiagnostics,
   cancelPendingDiagnosticDispatch,
   resetMapsDiagnosticMonitorForTests,
@@ -143,6 +144,80 @@ test('3. useDebouncedValue schedules timers only in useEffect and cleans up on u
     assert.strictEqual(reactErrors.length, 0, `Unexpected React mount/unmount errors: ${reactErrors.join(' | ')}`);
   } finally {
     console.error = prevConsoleError;
+    env.restore();
+  }
+});
+
+test('4. XHR diagnostic hook logs only parsed googleapis.com hosts and ignores spoofed or relative URLs', async () => {
+  const env = setupDom();
+  const prevXhr = (globalThis as Record<string, unknown>).XMLHttpRequest;
+  const prevConsoleError = console.error;
+
+  class MockXHR {
+    status = 200;
+    private listeners: Record<string, Array<() => void>> = {};
+
+    open(_method: string, _url: string | URL) {
+      // base implementation
+    }
+
+    addEventListener(event: string, listener: () => void) {
+      if (!this.listeners[event]) this.listeners[event] = [];
+      this.listeners[event].push(listener);
+    }
+
+    dispatch(event: string) {
+      for (const fn of this.listeners[event] ?? []) {
+        fn.call(this);
+      }
+    }
+  }
+
+  (globalThis as Record<string, unknown>).XMLHttpRequest = MockXHR;
+
+  try {
+    MapsDiagnostics.clearEvents();
+    initializeMapsDiagnosticMonitor();
+
+    // Wait for initializeMapsDiagnosticMonitor's setTimeout(cb, 200) to patch XMLHttpRequest.prototype.open
+    await new Promise((r) => setTimeout(r, 260));
+    MapsDiagnostics.clearEvents();
+
+    // Spoofed / lookalike / relative URLs must not trigger Google Maps diagnostic events
+    const spoofedUrls = [
+      'https://evil.example/maps.googleapis.com/maps/api/js',
+      'https://evil.example/?next=https://maps.googleapis.com/maps/api/js',
+      'https://evilgoogleapis.com/maps/api/js',
+      '/api/proxy?target=maps.googleapis.com',
+    ];
+
+    for (const url of spoofedUrls) {
+      const xhr = new MockXHR();
+      xhr.status = 403;
+      xhr.open('GET', url);
+      xhr.dispatch('load');
+      xhr.dispatch('error');
+    }
+
+    assert.strictEqual(
+      MapsDiagnostics.getEvents().length,
+      0,
+      'Spoofed or relative XHR URLs must not record googleapis diagnostic events',
+    );
+
+    // Genuine googleapis.com URLs should record HTTP_403 and XHR_NETWORK_ERROR
+    const validXhr = new MockXHR();
+    validXhr.status = 403;
+    validXhr.open('GET', 'https://maps.googleapis.com/maps/api/js?key=test');
+    validXhr.dispatch('load');
+    validXhr.dispatch('error');
+
+    const codes = MapsDiagnostics.getEvents().map((e) => e.code);
+    assert.ok(codes.includes('HTTP_403'), `Expected HTTP_403 event, got: ${JSON.stringify(codes)}`);
+    assert.ok(codes.includes('XHR_NETWORK_ERROR'), `Expected XHR_NETWORK_ERROR event, got: ${JSON.stringify(codes)}`);
+  } finally {
+    console.error = prevConsoleError;
+    (globalThis as Record<string, unknown>).XMLHttpRequest = prevXhr;
     env.restore();
   }
 });

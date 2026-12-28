@@ -52,6 +52,7 @@
 
 import { buildUserBlobPath } from '@/types/storage';
 import type { IdTokenSupplier, StorageProvider, StorageSasResponse, StorageUploadResult } from '@/types/storage';
+import { isAzureBlobStorageUrl } from '@/utils/urlValidation';
 
 function clientEnv(): Record<string, string | undefined> {
   return (import.meta as unknown as { env?: Record<string, string | undefined> }).env ?? {};
@@ -108,11 +109,29 @@ async function requestSas(
  */
 export function toBlobPath(pathOrUrl: string, container = azureContainer()): string {
   if (!/^https?:\/\//i.test(pathOrUrl)) return pathOrUrl.split('?')[0];
-  const marker = `${container}/`;
-  const i = pathOrUrl.indexOf(marker);
-  if (i >= 0) return decodeURIComponent(pathOrUrl.slice(i + marker.length).split('?')[0]);
-  const u = pathOrUrl.indexOf('/users/');
-  if (u >= 0) return decodeURIComponent(pathOrUrl.slice(u + 1).split('?')[0]);
+  let pathname: string;
+  try {
+    pathname = new URL(pathOrUrl).pathname;
+  } catch {
+    throw new Error('Cannot derive Azure blob path from URL.');
+  }
+  const marker = `/${container}/`;
+  const i = pathname.indexOf(marker);
+  if (i >= 0) {
+    try {
+      return decodeURIComponent(pathname.slice(i + marker.length));
+    } catch {
+      throw new Error('Cannot derive Azure blob path from URL.');
+    }
+  }
+  const u = pathname.indexOf('/users/');
+  if (u >= 0) {
+    try {
+      return decodeURIComponent(pathname.slice(u + 1));
+    } catch {
+      throw new Error('Cannot derive Azure blob path from URL.');
+    }
+  }
   throw new Error('Cannot derive Azure blob path from URL.');
 }
 
@@ -135,7 +154,7 @@ export const azureStorageProvider: StorageProvider = {
   },
 
   async getDownloadUrl(pathOrUrl: string, opts?: IdTokenSupplier): Promise<string | null> {
-    if (/^https?:\/\//i.test(pathOrUrl) && !pathOrUrl.includes('blob.core.windows.net')) {
+    if (/^https?:\/\//i.test(pathOrUrl) && !isAzureBlobStorageUrl(pathOrUrl)) {
       return pathOrUrl;
     }
     const getIdToken = supplierOf(opts);
