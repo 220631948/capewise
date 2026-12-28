@@ -348,8 +348,26 @@ jobs:
           echo "✓ No security-sensitive paths detected"
           echo "high_risk=false" >> "$GITHUB_OUTPUT"
 
+      - name: Check local automation token action availability
+        if: >-
+          (github.event_name == 'workflow_dispatch' ||
+          github.event.pull_request.head.repo.full_name == github.repository) &&
+          steps.pr_meta.outputs.skip != 'true' &&
+          steps.eligibility.outputs.eligible == 'true' &&
+          steps.security_gate.outputs.high_risk == 'false'
+        id: token_action
+        shell: bash
+        run: |
+          if [[ -f .github/actions/resolve-automation-token/action.yml ]]; then
+            echo "available=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::.github/actions/resolve-automation-token/action.yml not found on default branch; falling back to GITHUB_TOKEN until merged."
+            echo "available=false" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Resolve automation token
         if: >-
+          steps.token_action.outputs.available == 'true' &&
           (github.event_name == 'workflow_dispatch' ||
           github.event.pull_request.head.repo.full_name == github.repository) &&
           steps.pr_meta.outputs.skip != 'true' &&

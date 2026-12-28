@@ -645,10 +645,25 @@ jobs:
           persist-credentials: false
           sparse-checkout: .github/actions/resolve-automation-token
 
-      - name: Resolve automation token for health check
+      - name: Check local automation token action availability
         if: >-
           github.event_name != 'pull_request' ||
           github.event.pull_request.head.repo.full_name == github.repository
+        id: token_action
+        shell: bash
+        run: |
+          if [[ -f .github/actions/resolve-automation-token/action.yml ]]; then
+            echo "available=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::.github/actions/resolve-automation-token/action.yml not found on default branch; skipping credential health check until merged."
+            echo "available=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Resolve automation token for health check
+        if: >-
+          steps.token_action.outputs.available == 'true' &&
+          (github.event_name != 'pull_request' ||
+          github.event.pull_request.head.repo.full_name == github.repository)
         id: automation_token
         uses: ./.github/actions/resolve-automation-token
         with:
@@ -663,6 +678,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REPO: ${{ github.repository }}
           OPEN_PRS: ${{ steps.fetch_prs.outputs.open_prs }}
+          TOKEN_ACTION_AVAILABLE: ${{ steps.token_action.outputs.available }}
           TOKEN_SOURCE: ${{ steps.automation_token.outputs.source }}
           APP_CONFIGURED: ${{ steps.automation_token.outputs.app_configured }}
           APP_MINT_FAILED: ${{ steps.automation_token.outputs.app_mint_failed }}
@@ -714,6 +730,8 @@ jobs:
           # without logging secret values, token prefixes, or private key material.
           if [[ "$IS_FORK_PR" == "true" ]]; then
             echo "- ℹ️ Automation credentials: check and setup-health issue sync skipped on fork pull_request event" >> "$GITHUB_STEP_SUMMARY"
+          elif [[ "$TOKEN_ACTION_AVAILABLE" != "true" ]]; then
+            echo "- ℹ️ Automation credentials: shared token action not yet present on default branch; skipping setup-health issue sync until merged" >> "$GITHUB_STEP_SUMMARY"
           else
             ISSUE_MARKER="<!-- automation-auth-setup-health -->"
             ISSUE_TITLE="[Automation Health] Configure GitHub App credentials for PR automation"
