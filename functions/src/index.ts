@@ -55,7 +55,7 @@
  *
  * KEY ELEMENTS:
  *   - onPropertyCreated, onPropertyUpdated  (from ./watchlistAlerts)
- *   - gisAgent                              (from ./gisAgent)
+ *   - gisAgent, processGisReport            (from ./gisAgent)
  *   - validateInviteCode                    (from ./invite)
  *
  * DEPENDENCIES:
@@ -69,6 +69,7 @@
  *     (Firestore events, HTTPS, and onCall endpoints).
  *
  * CHANGE NOTES:
+ *   - 2026-12-27: Exported `processGisReport` Firestore trigger worker from `./gisAgent`.
  *   - Adding a new Cloud Function file requires a new export line here
  *     for it to be deployed.
  *
@@ -78,5 +79,5 @@
  * ============================================================
  */
 export { onPropertyCreated, onPropertyUpdated } from './watchlistAlerts';
-export { gisAgent } from './gisAgent';
+export { gisAgent, processGisReport } from './gisAgent';
 export { validateInviteCode } from './invite';

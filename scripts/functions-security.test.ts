@@ -14,6 +14,11 @@
  *     cross-tenant alert leakage, and custom-claim overwrite
  *
  * CHANGE NOTES:
+ *   - 2026-12-27: Added unit tests for GIS Firestore worker lifecycle,
+ *     idempotent duplicate-trigger handling, bounded Gemini timeout, nested
+ *     catch-block Firestore error handling, fail-closed invite `expiresAt`
+ *     validation, sanitized internal errors, watchlist trigger telemetry, and
+ *     zero-`console.error` / `@sentry/node` static guards.
  *   - 2026-12-24: Updated watched-field mutation fixture for municipality,
  *     propertyType, and parcelType added to WATCHED_PROPERTY_FIELDS.
  *   - 2026-12-21: Added watchlistAlerts tests for watched-field update gating,
@@ -28,19 +33,36 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {
   handleGisAgentRequest,
+  handleGisReportCreated,
   type GisAgentDeps,
   type GisAgentResponse,
+  type GisReportWorkerDeps,
 } from '../functions/src/gisAgent.js';
 import {
   checkWatchlists,
   createFirestoreAdapter,
+  handleOnPropertyCreated,
+  handleOnPropertyUpdated,
   handlePropertyUpdated,
   hasWatchedPropertyFieldsChanged,
   WATCHED_PROPERTY_FIELDS,
   type WatchlistDbAdapter,
   type WatchlistUserDoc,
 } from '../functions/src/watchlistAlerts.js';
-import { assertInviteEmailLock, mergeInviteCustomClaims } from '../functions/src/invite.js';
+import {
+  assertInviteEmailLock,
+  assertInviteNotExpired,
+  GENERIC_INVITE_INTERNAL_ERROR,
+  handleValidateInviteCode,
+  mergeInviteCustomClaims,
+} from '../functions/src/invite.js';
+import {
+  captureFunctionException,
+  flushTelemetry,
+  sanitizeTelemetryFields,
+  setTelemetryOverridesForTests,
+  type TelemetrySentryClient,
+} from '../functions/src/telemetry.js';
 
 function createMockResponse() {
   const state: {
@@ -908,4 +930,463 @@ test('functions/src/ uses modular Firebase SDK subpath imports without root name
       `functions/src/${file} must not import the root 'firebase-functions' namespace`
     );
   }
+});
+
+function createMockTelemetryHarness(env: Record<string, string | undefined> = {}) {
+  const logs: Array<{ level: 'info' | 'warn' | 'error'; message: string; fields: Record<string, unknown> }> = [];
+  const initCalls: Array<{ dsn: string; environment: string; release?: string; tracesSampleRate: number }> = [];
+  const captured: Array<{ error: unknown; tags: Record<string, string>; contexts: Record<string, Record<string, unknown>> }> = [];
+  let flushCalls = 0;
+
+  let activeTags: Record<string, string> = {};
+  let activeContexts: Record<string, Record<string, unknown>> = {};
+
+  const sentry: TelemetrySentryClient = {
+    init(options) {
+      initCalls.push(options);
+    },
+    withScope(callback) {
+      activeTags = {};
+      activeContexts = {};
+      callback({
+        setTag(key, value) {
+          activeTags[key] = value;
+        },
+        setContext(name, ctx) {
+          activeContexts[name] = ctx;
+        },
+      });
+    },
+    captureException(error) {
+      captured.push({
+        error,
+        tags: { ...activeTags },
+        contexts: { ...activeContexts },
+      });
+      return 'evt-1';
+    },
+    async flush() {
+      flushCalls += 1;
+      return true;
+    },
+  };
+
+  setTelemetryOverridesForTests({
+    logger: {
+      info: (message, fields) => logs.push({ level: 'info', message, fields }),
+      warn: (message, fields) => logs.push({ level: 'warn', message, fields }),
+      error: (message, fields) => logs.push({ level: 'error', message, fields }),
+    },
+    sentry,
+    env,
+  });
+
+  return {
+    logs,
+    initCalls,
+    captured,
+    getFlushCalls: () => flushCalls,
+    restore: () => setTelemetryOverridesForTests(null),
+  };
+}
+
+test('gisAgent HTTP intake persists pending doc and returns reportId without running post-response Gemini work', async () => {
+  const harness = createMockTelemetryHarness();
+  try {
+    let generateContentCalled = false;
+    const { res, state } = createMockResponse();
+    const { deps, records } = createMockGisDeps({
+      generateContent: async () => {
+        generateContentCalled = true;
+        return 'should not run during HTTP intake';
+      },
+    });
+
+    await handleGisAgentRequest(
+      {
+        method: 'POST',
+        headers: { authorization: 'Bearer valid-jwt' },
+        body: { query: 'Inspect zoning for Erf 42', phase: 'feasibility' },
+      },
+      res,
+      deps
+    );
+
+    await new Promise((r) => setTimeout(r, 20));
+
+    assert.equal(state.statusCode, 200);
+    assert.deepEqual(state.jsonBody, { reportId: 'report-123' });
+    assert.equal(generateContentCalled, false, 'HTTP intake must not invoke generateContent');
+    assert.equal(records.length, 1, 'HTTP intake must only perform the initial pending set()');
+    assert.equal(records[0].op, 'set');
+    assert.equal(records[0].data.status, 'pending');
+  } finally {
+    harness.restore();
+  }
+});
+
+test('processGisReport worker transitions pending -> processing -> complete and skips duplicate triggers idempotently', async () => {
+  const harness = createMockTelemetryHarness({
+    SENTRY_DSN: 'https://public@sentry.example.test/1',
+    NODE_ENV: 'test',
+  });
+  try {
+    let docStatus: string = 'pending';
+    const updates: Array<Record<string, unknown>> = [];
+    let geminiCalls = 0;
+
+    const workerDeps: GisReportWorkerDeps = {
+      claimPendingReport: async () => {
+        if (docStatus !== 'pending') {
+          return { claimed: false, reason: 'not_pending', status: docStatus };
+        }
+        docStatus = 'processing';
+        return {
+          claimed: true,
+          data: {
+            status: 'pending',
+            query: 'Evaluate solar zoning envelope for Erf 77',
+            userId: 'uid-analyst-1',
+            tenantId: 'tenant-cape',
+            phase: 'feasibility',
+          },
+        };
+      },
+      updateReport: async (_reportId, data) => {
+        updates.push(data);
+        if (typeof data.status === 'string') {
+          docStatus = data.status;
+        }
+      },
+      serverTimestamp: () => 'SERVER_TS',
+      generateContent: async (prompt, options) => {
+        geminiCalls += 1;
+        assert.ok(prompt.includes('Evaluate solar zoning envelope for Erf 77'));
+        assert.ok(options?.signal instanceof AbortSignal);
+        return 'Spatial recommendation: GR4 compliant.';
+      },
+    };
+
+    const first = await handleGisReportCreated('report-abc', workerDeps);
+    assert.equal(first.status, 'complete');
+    assert.equal(docStatus, 'complete');
+    assert.equal(geminiCalls, 1);
+    assert.equal(updates.length, 1);
+    assert.deepEqual(updates[0], {
+      status: 'complete',
+      result: 'Spatial recommendation: GR4 compliant.',
+      completedAt: 'SERVER_TS',
+    });
+
+    // Duplicate event delivery must skip idempotently without re-running Gemini
+    const duplicate = await handleGisReportCreated('report-abc', workerDeps);
+    assert.equal(duplicate.status, 'skipped');
+    assert.equal(duplicate.reason, 'not_pending');
+    assert.equal(geminiCalls, 1);
+    assert.equal(updates.length, 1);
+  } finally {
+    harness.restore();
+  }
+});
+
+test('processGisReport enforces bounded Gemini timeout and captures timeout telemetry', async () => {
+  const harness = createMockTelemetryHarness({
+    SENTRY_DSN: 'https://public@sentry.example.test/1',
+    NODE_ENV: 'test',
+  });
+  try {
+    const updates: Array<Record<string, unknown>> = [];
+    let observedAborted = false;
+
+    const workerDeps: GisReportWorkerDeps = {
+      claimPendingReport: async () => ({
+        claimed: true,
+        data: {
+          status: 'pending',
+          query: 'Slow spatial query',
+          userId: 'uid-1',
+          tenantId: 'tenant-1',
+          phase: 'analysis',
+        },
+      }),
+      updateReport: async (_reportId, data) => {
+        updates.push(data);
+      },
+      serverTimestamp: () => 'SERVER_TS',
+      geminiTimeoutMs: 25,
+      generateContent: async (_prompt, options) => {
+        options?.signal?.addEventListener('abort', () => {
+          observedAborted = true;
+        });
+        return new Promise<string>(() => {
+          // Intentionally never resolves to trigger timeout
+        });
+      },
+    };
+
+    const result = await handleGisReportCreated('report-timeout', workerDeps);
+    assert.equal(result.status, 'error');
+    assert.equal(observedAborted, true, 'AbortSignal must be aborted when Gemini call times out');
+    assert.equal(updates.length, 1);
+    assert.equal(updates[0].status, 'error');
+    assert.match(String(updates[0].error), /timed out/i);
+    assert.equal(harness.captured.length, 1);
+    assert.equal(harness.captured[0].tags.function_name, 'processGisReport');
+    assert.equal(harness.captured[0].tags.document_id, 'report-timeout');
+    assert.equal(harness.getFlushCalls(), 1);
+  } finally {
+    harness.restore();
+  }
+});
+
+test('processGisReport guards catch-block Firestore error updates and logs secondary write failures', async () => {
+  const harness = createMockTelemetryHarness({
+    SENTRY_DSN: 'https://public@sentry.example.test/1',
+    NODE_ENV: 'test',
+  });
+  try {
+    const workerDeps: GisReportWorkerDeps = {
+      claimPendingReport: async () => ({
+        claimed: true,
+        data: {
+          status: 'pending',
+          query: 'Trigger error and secondary write failure',
+          userId: 'uid-2',
+          tenantId: 'tenant-2',
+          phase: 'analysis',
+        },
+      }),
+      updateReport: async () => {
+        throw new Error('Firestore permission denied on error update');
+      },
+      serverTimestamp: () => 'SERVER_TS',
+      generateContent: async () => {
+        throw new Error('Gemini upstream 503');
+      },
+    };
+
+    const result = await handleGisReportCreated('report-double-fail', workerDeps);
+    assert.equal(result.status, 'error');
+    assert.equal(harness.captured.length, 2, 'must capture both primary and secondary Firestore write failures');
+    assert.equal(harness.captured[0].tags.operation, 'process_report');
+    assert.equal(harness.captured[1].tags.operation, 'persist_error_status');
+    assert.equal(harness.logs.filter((l) => l.level === 'error').length, 2);
+    assert.equal(harness.getFlushCalls(), 1);
+  } finally {
+    harness.restore();
+  }
+});
+
+test('invite.ts assertInviteNotExpired fails closed on malformed or NaN expiresAt values', () => {
+  const now = new Date('2026-12-27T12:00:00.000Z');
+
+  // Absent expiration is allowed
+  assert.doesNotThrow(() => assertInviteNotExpired(undefined, now));
+  assert.doesNotThrow(() => assertInviteNotExpired(null, now));
+
+  // Valid future dates are allowed (ISO string, Date, Timestamp-like)
+  assert.doesNotThrow(() => assertInviteNotExpired('2027-01-01T00:00:00.000Z', now));
+  assert.doesNotThrow(() => assertInviteNotExpired(new Date('2027-01-01T00:00:00.000Z'), now));
+  assert.doesNotThrow(() =>
+    assertInviteNotExpired({ toDate: () => new Date('2027-01-01T00:00:00.000Z') }, now)
+  );
+
+  // Malformed / NaN / corrupt values must throw failed-precondition
+  const malformedValues: unknown[] = [
+    'not-a-valid-date',
+    '',
+    NaN,
+    false,
+    {},
+    new Date('invalid'),
+    { toDate: () => new Date('invalid') },
+    { toDate: () => { throw new Error('corrupt timestamp'); } },
+  ];
+
+  for (const badValue of malformedValues) {
+    assert.throws(
+      () => assertInviteNotExpired(badValue, now),
+      (err: unknown) => {
+        assert.equal((err as { code?: string }).code, 'failed-precondition');
+        return true;
+      },
+      `expected malformed expiresAt ${String(badValue)} to fail closed`
+    );
+  }
+
+  // Expired dates must throw failed-precondition
+  assert.throws(
+    () => assertInviteNotExpired('2026-01-01T00:00:00.000Z', now),
+    (err: unknown) => {
+      assert.equal((err as { code?: string }).code, 'failed-precondition');
+      return true;
+    }
+  );
+});
+
+test('invite.ts handleValidateInviteCode sanitizes unexpected internal errors and captures telemetry', async () => {
+  const harness = createMockTelemetryHarness({
+    SENTRY_DSN: 'https://public@sentry.example.test/1',
+    NODE_ENV: 'test',
+  });
+  try {
+    const rawInternalMessage = 'INTERNAL_DB_SECRET_LEAK: postgres://admin:pass@10.0.0.5/capewise';
+    const mockDb = {
+      collection: () => ({ doc: () => ({}) }),
+      runTransaction: async () => {
+        throw new Error(rawInternalMessage);
+      },
+    };
+
+    await assert.rejects(
+      () =>
+        handleValidateInviteCode(
+          {
+            auth: { uid: 'uid-1', token: { email: 'analyst@example.test', email_verified: true } },
+            data: { inviteCode: 'CAPE-1234' },
+          },
+          {
+            getDb: () => mockDb as never,
+            getAuth: () => ({
+              getUser: async () => ({}),
+              setCustomUserClaims: async () => {},
+            }),
+            serverTimestamp: () => 'SERVER_TS',
+          }
+        ),
+      (err: unknown) => {
+        const httpsErr = err as { code?: string; message?: string };
+        assert.equal(httpsErr.code, 'internal');
+        assert.equal(httpsErr.message, GENERIC_INVITE_INTERNAL_ERROR);
+        assert.equal(httpsErr.message?.includes('INTERNAL_DB_SECRET_LEAK'), false);
+        return true;
+      }
+    );
+
+    assert.equal(harness.captured.length, 1);
+    assert.equal(harness.captured[0].tags.function_name, 'validateInviteCode');
+    assert.equal((harness.captured[0].error as Error).message, rawInternalMessage);
+    assert.equal(harness.getFlushCalls(), 1);
+  } finally {
+    harness.restore();
+  }
+});
+
+test('telemetry degrades gracefully without SENTRY_DSN and scrubs sensitive fields when capturing', async () => {
+  // 1. Without SENTRY_DSN: logs still emitted, Sentry never initialized/called
+  const noDsnHarness = createMockTelemetryHarness({});
+  try {
+    captureFunctionException(
+      new Error('local emulator error'),
+      { functionName: 'gisAgent', documentId: 'doc-1' },
+      { query: 'secret user prompt', authorization: 'Bearer jwt-123', phase: 'analysis' }
+    );
+    const flushed = await flushTelemetry();
+    assert.equal(flushed, false);
+    assert.equal(noDsnHarness.initCalls.length, 0);
+    assert.equal(noDsnHarness.captured.length, 0);
+    assert.equal(noDsnHarness.logs.length, 1);
+    assert.equal(noDsnHarness.logs[0].fields.phase, 'analysis');
+    assert.equal('query' in noDsnHarness.logs[0].fields, false);
+    assert.equal('authorization' in noDsnHarness.logs[0].fields, false);
+  } finally {
+    noDsnHarness.restore();
+  }
+
+  // 2. Sanitizer strips prompts, tokens, emails, invite codes, and Bearer values
+  const cleaned = sanitizeTelemetryFields({
+    query: 'raw prompt',
+    prompt: 'raw llm prompt',
+    authorization: 'Bearer secret-token',
+    email: 'user@example.test',
+    inviteCode: 'INV-999',
+    note: 'Bearer leaked-header',
+    phase: 'feasibility',
+    matchCount: 3,
+  });
+  assert.deepEqual(cleaned, {
+    note: '[REDACTED]',
+    phase: 'feasibility',
+    matchCount: 3,
+  });
+});
+
+test('watchlistAlerts trigger wrappers emit structured logs and capture exceptions to Sentry', async () => {
+  const harness = createMockTelemetryHarness({
+    SENTRY_DSN: 'https://public@sentry.example.test/1',
+    NODE_ENV: 'test',
+  });
+  try {
+    const failingAdapter: WatchlistDbAdapter = {
+      getWatchlists: async () => {
+        throw new Error('Firestore watchlists unavailable');
+      },
+      getUserDoc: async () => ({ exists: false, data: () => undefined }),
+      hasExistingMatchLog: async () => false,
+      commitMatchLogs: async () => {},
+    };
+
+    await assert.rejects(
+      () =>
+        handleOnPropertyCreated(
+          { erfNumber: '404', allotmentArea: 'Sea Point', tenantId: 'tenant-a' },
+          'erf-404',
+          failingAdapter
+        ),
+      /Firestore watchlists unavailable/
+    );
+
+    assert.equal(harness.captured.length, 1);
+    assert.equal(harness.captured[0].tags.function_name, 'onPropertyCreated');
+    assert.equal(harness.captured[0].tags.document_id, 'erf-404');
+    assert.equal(harness.getFlushCalls(), 1);
+
+    await assert.rejects(
+      () =>
+        handleOnPropertyUpdated(
+          { erfNumber: '404', allotmentArea: 'Sea Point', askingPrice: 1_000_000 },
+          { erfNumber: '404', allotmentArea: 'Sea Point', askingPrice: 2_000_000 },
+          'erf-404',
+          failingAdapter
+        ),
+      /Firestore watchlists unavailable/
+    );
+
+    assert.equal(harness.captured.length, 2);
+    assert.equal(harness.captured[1].tags.function_name, 'onPropertyUpdated');
+    assert.equal(harness.captured[1].tags.document_id, 'erf-404');
+    assert.equal(harness.getFlushCalls(), 2);
+  } finally {
+    harness.restore();
+  }
+});
+
+test('functions/src/ has zero raw console.error calls, declares @sentry/node, and exports processGisReport', () => {
+  const functionsSrcDir = path.resolve('functions/src');
+  const tsFiles = fs
+    .readdirSync(functionsSrcDir)
+    .filter((entry) => entry.endsWith('.ts'))
+    .sort();
+
+  for (const file of tsFiles) {
+    const content = fs.readFileSync(path.join(functionsSrcDir, file), 'utf8');
+    assert.equal(
+      /\bconsole\.error\s*\(/.test(content),
+      false,
+      `functions/src/${file} must not contain raw console.error() calls`
+    );
+    assert.equal(
+      /['"]\.\.\/.*src\/backend/.test(content),
+      false,
+      `functions/src/${file} must not import from root src/backend/`
+    );
+  }
+
+  const fnPkg = JSON.parse(fs.readFileSync(path.resolve('functions/package.json'), 'utf8')) as {
+    dependencies?: Record<string, string>;
+  };
+  assert.ok(fnPkg.dependencies?.['@sentry/node'], 'functions/package.json must include @sentry/node');
+
+  const indexSrc = fs.readFileSync(path.join(functionsSrcDir, 'index.ts'), 'utf8');
+  assert.ok(indexSrc.includes('processGisReport'), 'functions/src/index.ts must export processGisReport');
 });

@@ -28,6 +28,9 @@
  *
  * KEY ELEMENTS:
  *   - validateInviteCode — exported onCall v2 function
+ *   - handleValidateInviteCode — testable callable handler
+ *   - assertInviteNotExpired — fail-closed expiration parser/validator
+ *   - assertInviteEmailLock — verified email-lock validator
  *   - mergeInviteCustomClaims — testable helper merging existing claims
  *   - `tenant_invites` collection (read + claim counters)
  *   - `user_profiles` collection (role/tenantId sync)
@@ -37,6 +40,7 @@
  *   - firebase-functions/v2/https (`onCall`, `HttpsError`)
  *   - firebase-admin/firestore (`FieldValue`)
  *   - ./admin (`getAdminAuth`, `getAdminDb`)
+ *   - ./telemetry (`captureFunctionException`, `flushTelemetry`, `logInfo`)
  *
  * DATA FLOW:
  *   Input:
@@ -47,6 +51,11 @@
  *     `users`, `user_profiles`, and `layer_preferences` are mutated.
  *
  * CHANGE NOTES:
+ *   - 2026-12-27 (Fail-closed expiry & telemetry): Rejected malformed/NaN
+ *     `expiresAt` values with `HttpsError('failed-precondition', ...)`,
+ *     replaced raw `error.message` in `HttpsError('internal', ...)` with a
+ *     fixed generic error message, and instrumented structured logging +
+ *     Sentry capture/flush.
  *   - 2026-12-25 (Email verification & redaction): Require
  *     `request.auth.token.email_verified === true` on email-locked invites and
  *     redact raw target email addresses from `permission-denied` errors.
@@ -62,16 +71,85 @@
  *   - Preserve the atomic update (increment + arrayUnion) when adding
  *     claim bookkeeping; naive read-then-write races on maxClaims.
  *   - expiresAt may be a Firestore Timestamp or a raw date — both paths
- *     are handled; keep that tolerance.
+ *     are handled; invalid/NaN dates fail closed.
  * ============================================================
  */
 import { onCall, HttpsError } from 'firebase-functions/v2/https';
-import { FieldValue } from 'firebase-admin/firestore';
+import { FieldValue, type Firestore } from 'firebase-admin/firestore';
 import { getAdminAuth, getAdminDb } from './admin';
+import { captureFunctionException, flushTelemetry, logInfo } from './telemetry';
+
+export const GENERIC_INVITE_INTERNAL_ERROR =
+  'An internal error occurred while validating the invitation code.';
 
 export interface InviteClaimsDeps {
   getUser: (uid: string) => Promise<{ customClaims?: Record<string, unknown> }>;
   setCustomUserClaims: (uid: string, claims: Record<string, unknown>) => Promise<void>;
+}
+
+export interface ValidateInviteRequest {
+  auth?: {
+    uid: string;
+    token: {
+      email?: string;
+      email_verified?: boolean;
+      name?: string;
+    };
+  } | null;
+  data?: {
+    inviteCode?: unknown;
+  } | null;
+}
+
+export interface ValidateInviteDeps {
+  getDb: () => Firestore;
+  getAuth: () => InviteClaimsDeps;
+  serverTimestamp: () => unknown;
+}
+
+/**
+ * Validates an invitation's optional `expiresAt` field, failing closed on any
+ * malformed or unparseable timestamp (where `getTime()` is `NaN`).
+ */
+export function assertInviteNotExpired(expiresAt: unknown, now: Date = new Date()): void {
+  if (expiresAt === undefined || expiresAt === null) {
+    return;
+  }
+
+  let expiryDate: unknown;
+  if (expiresAt instanceof Date) {
+    expiryDate = expiresAt;
+  } else if (
+    typeof expiresAt === 'object' &&
+    typeof (expiresAt as { toDate?: unknown }).toDate === 'function'
+  ) {
+    try {
+      expiryDate = (expiresAt as { toDate: () => unknown }).toDate();
+    } catch {
+      throw new HttpsError(
+        'failed-precondition',
+        'This invitation code has an invalid expiration date.'
+      );
+    }
+  } else if (typeof expiresAt === 'string' || typeof expiresAt === 'number') {
+    expiryDate = new Date(expiresAt);
+  } else {
+    throw new HttpsError(
+      'failed-precondition',
+      'This invitation code has an invalid expiration date.'
+    );
+  }
+
+  if (!(expiryDate instanceof Date) || Number.isNaN(expiryDate.getTime())) {
+    throw new HttpsError(
+      'failed-precondition',
+      'This invitation code has an invalid expiration date.'
+    );
+  }
+
+  if (now.getTime() > expiryDate.getTime()) {
+    throw new HttpsError('failed-precondition', 'This invitation code has expired.');
+  }
 }
 
 /**
@@ -124,9 +202,24 @@ export async function mergeInviteCustomClaims(
   return mergedClaims;
 }
 
-export const validateInviteCode = onCall(async (request) => {
-  const db = getAdminDb();
+function getDefaultInviteDeps(): ValidateInviteDeps {
+  return {
+    getDb: () => getAdminDb(),
+    getAuth: () => {
+      const auth = getAdminAuth();
+      return {
+        getUser: (uid) => auth.getUser(uid),
+        setCustomUserClaims: (uid, claims) => auth.setCustomUserClaims(uid, claims),
+      };
+    },
+    serverTimestamp: () => FieldValue.serverTimestamp(),
+  };
+}
 
+export async function handleValidateInviteCode(
+  request: ValidateInviteRequest,
+  deps: ValidateInviteDeps = getDefaultInviteDeps()
+): Promise<{ success: true; tenantId: string; role: string; message: string }> {
   // Check auth
   if (!request.auth) {
     throw new HttpsError('unauthenticated', 'User must be logged in to claim an invitation code.');
@@ -143,6 +236,7 @@ export const validateInviteCode = onCall(async (request) => {
   const callerEmailVerified = request.auth.token.email_verified === true;
 
   try {
+    const db = deps.getDb();
     const inviteDocRef = db.collection('tenant_invites').doc(cleanCode);
     const userDocRef = db.collection('users').doc(callerUid);
     const profileDocRef = db.collection('user_profiles').doc(callerUid);
@@ -190,13 +284,8 @@ export const validateInviteCode = onCall(async (request) => {
         throw new HttpsError('failed-precondition', 'This invitation code is no longer active.');
       }
 
-      // Check expiration
-      if (expiresAt) {
-        const expiryDate = expiresAt.toDate ? expiresAt.toDate() : new Date(expiresAt);
-        if (new Date() > expiryDate) {
-          throw new HttpsError('failed-precondition', 'This invitation code has expired.');
-        }
-      }
+      // Check expiration (fail closed on invalid/NaN dates)
+      assertInviteNotExpired(expiresAt);
 
       // Check email lock
       const lockEmail = targetEmail || email;
@@ -244,7 +333,7 @@ export const validateInviteCode = onCall(async (request) => {
         active: nextActive,
       });
 
-      const serverNow = FieldValue.serverTimestamp();
+      const serverNow = deps.serverTimestamp();
       const displayName = request.auth?.token.name || callerEmail?.split('@')[0] || 'Cape Analyst';
 
       tx.set(tenantDocRef, {
@@ -293,29 +382,46 @@ export const validateInviteCode = onCall(async (request) => {
     const { tenantId, role } = result;
 
     // Merge tenantId & role into existing custom claims so privileged/plan claims are preserved
-    const auth = getAdminAuth();
     await mergeInviteCustomClaims(
-      {
-        getUser: (uid) => auth.getUser(uid),
-        setCustomUserClaims: (uid, claims) => auth.setCustomUserClaims(uid, claims),
-      },
+      deps.getAuth(),
       callerUid,
       tenantId,
       role
+    );
+
+    logInfo(
+      {
+        functionName: 'validateInviteCode',
+        operation: 'redeem_invite',
+        tenantId,
+      },
+      'Validated invitation code and updated user claims',
+      {
+        role: role || 'standard_user',
+        alreadyClaimed: result.alreadyClaimed,
+      }
     );
 
     return {
       success: true,
       tenantId,
       role: role || 'standard_user',
-      message: `Successfully validated invite. Assigned to Tenant ${tenantId} as role ${role || 'standard_user'}.`
+      message: `Successfully validated invite. Assigned to Tenant ${tenantId} as role ${role || 'standard_user'}.`,
     };
-
-  } catch (error: any) {
+  } catch (error: unknown) {
     if (error instanceof HttpsError) {
       throw error;
     }
-    console.error('Error validating invite code:', error);
-    throw new HttpsError('internal', error.message || 'An internal error occurred during verification.');
+    captureFunctionException(error, {
+      functionName: 'validateInviteCode',
+      operation: 'validate_invite_code',
+    });
+    throw new HttpsError('internal', GENERIC_INVITE_INTERNAL_ERROR);
+  } finally {
+    await flushTelemetry();
   }
+}
+
+export const validateInviteCode = onCall(async (request) => {
+  return handleValidateInviteCode(request);
 });

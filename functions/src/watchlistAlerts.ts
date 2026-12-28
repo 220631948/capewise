@@ -39,6 +39,7 @@
  *   - firebase-functions/v2/firestore (onDocumentCreated/Updated)
  *   - firebase-admin/firestore (`Firestore` type)
  *   - ./admin (`getAdminDb`)
+ *   - ./telemetry (`logInfo`, `runWithTelemetry`)
  *
  * DATA FLOW:
  *   Input:
@@ -48,6 +49,9 @@
  *     erfNumber, allotmentArea, matchedAt, read:false) committed in batches of up to 500.
  *
  * CHANGE NOTES:
+ *   - 2026-12-27: Instrumented `onPropertyCreated` and `onPropertyUpdated`
+ *     with structured Firebase logging and Sentry exception capture/flush via
+ *     `./telemetry`.
  *   - 2026-12-24: Exported `matchesPropertyFilters` and extended filter evaluation
  *     to support `allotmentAreas`, `zonings`, `municipalities`, and `propertyTypes`
  *     arrays alongside legacy `allotmentArea`, `zoning`, and price checks.
@@ -81,6 +85,7 @@
 import { onDocumentCreated, onDocumentUpdated } from 'firebase-functions/v2/firestore';
 import type { Firestore } from 'firebase-admin/firestore';
 import { getAdminDb } from './admin';
+import { logInfo, runWithTelemetry } from './telemetry';
 
 export const WATCHED_PROPERTY_FIELDS = [
   'allotmentArea',
@@ -563,14 +568,93 @@ export async function handlePropertyUpdated(
   return checkWatchlists(after, propertyId, dbAdapter);
 }
 
+export async function handleOnPropertyCreated(
+  data: Record<string, unknown> | undefined,
+  propertyId: string,
+  dbAdapter?: WatchlistDbAdapter
+): Promise<Array<Record<string, unknown>>> {
+  const tenantId =
+    typeof data?.tenantId === 'string' && data.tenantId.trim().length > 0
+      ? data.tenantId.trim()
+      : null;
+
+  return runWithTelemetry(
+    {
+      functionName: 'onPropertyCreated',
+      documentId: propertyId,
+      operation: 'evaluate_watchlists',
+      tenantId,
+    },
+    async () => {
+      if (!data) {
+        logInfo(
+          {
+            functionName: 'onPropertyCreated',
+            documentId: propertyId,
+            operation: 'evaluate_watchlists',
+          },
+          'Skipping watchlist check for empty created property snapshot'
+        );
+        return [];
+      }
+      const matches = await checkWatchlists(data, propertyId, dbAdapter);
+      logInfo(
+        {
+          functionName: 'onPropertyCreated',
+          documentId: propertyId,
+          operation: 'evaluate_watchlists',
+          tenantId,
+        },
+        'Evaluated watchlists for created property',
+        { matchCount: matches.length }
+      );
+      return matches;
+    }
+  );
+}
+
+export async function handleOnPropertyUpdated(
+  before: Record<string, unknown> | undefined,
+  after: Record<string, unknown> | undefined,
+  propertyId: string,
+  dbAdapter?: WatchlistDbAdapter
+): Promise<Array<Record<string, unknown>>> {
+  const tenantId =
+    typeof after?.tenantId === 'string' && after.tenantId.trim().length > 0
+      ? after.tenantId.trim()
+      : null;
+
+  return runWithTelemetry(
+    {
+      functionName: 'onPropertyUpdated',
+      documentId: propertyId,
+      operation: 'evaluate_watchlists',
+      tenantId,
+    },
+    async () => {
+      const matches = await handlePropertyUpdated(before, after, propertyId, dbAdapter);
+      logInfo(
+        {
+          functionName: 'onPropertyUpdated',
+          documentId: propertyId,
+          operation: 'evaluate_watchlists',
+          tenantId,
+        },
+        'Evaluated watchlists for updated property',
+        { matchCount: matches.length }
+      );
+      return matches;
+    }
+  );
+}
+
 export const onPropertyCreated = onDocumentCreated('erfs/{erfId}', async (event) => {
   const data = event.data?.data();
-  if (!data) return;
-  await checkWatchlists(data, event.params.erfId);
+  await handleOnPropertyCreated(data, event.params.erfId);
 });
 
 export const onPropertyUpdated = onDocumentUpdated('erfs/{erfId}', async (event) => {
   const before = event.data?.before.data();
   const after = event.data?.after.data();
-  await handlePropertyUpdated(before, after, event.params.erfId);
+  await handleOnPropertyUpdated(before, after, event.params.erfId);
 });
