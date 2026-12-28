@@ -132,7 +132,7 @@ export const PropertyStreetViewFrame: React.FC<PropertyStreetViewFrameProps> = (
         <div className="flex items-center gap-2">
           <div className="flex items-center gap-1.5 px-2.5 py-1 bg-state-success/10 dark:bg-state-success/15 rounded-full border border-state-success/30">
             <ShieldCheck className="w-3.5 h-3.5 text-state-success" />
-            <span className="text-[9px] font-bold text-state-success uppercase">Static Proxy Secure</span>
+            <span className="text-caption font-bold text-state-success uppercase">Static Proxy Secure</span>
           </div>
           <button
             onClick={() => setIsActive(false)}
@@ -155,7 +155,7 @@ export const PropertyStreetViewFrame: React.FC<PropertyStreetViewFrameProps> = (
       {address && (
         <div className="flex items-center justify-between gap-4 py-2 px-3 bg-elevated rounded-lg border border-border-default">
           <div className="flex flex-col gap-0.5 min-w-0">
-            <span className="text-[9px] font-bold text-fg-secondary uppercase">Target Address</span>
+            <span className="text-caption font-bold text-fg-secondary uppercase">Target Address</span>
             <span className="text-[10px] font-medium text-fg-secondary truncate">{address}</span>
           </div>
           <a 

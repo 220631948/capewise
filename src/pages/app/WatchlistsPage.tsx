@@ -407,7 +407,7 @@ export const WatchlistsPage = ({
   );
 
   return (
-    <div className="flex-1 overflow-auto bg-elevated z-0 p-8 h-full">
+    <div className="flex-1 overflow-auto bg-elevated z-canvas p-8 h-full">
       <div className="max-w-4xl mx-auto space-y-8">
         
         <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">

@@ -170,6 +170,74 @@ interface OmniSearchPaletteProps {
   mapCenter?: { lat: number; lng: number };
 }
 
+export function isDemoFixtureHit(hit: any): boolean {
+  if (!hit || typeof hit !== 'object') return false;
+  return Boolean(
+    hit.recordProvenance === 'synthetic_seed' ||
+    hit.properties?.recordProvenance === 'synthetic_seed' ||
+    hit.status === 'demo' ||
+    hit.provenance === 'DEMO_FIXTURE_CADASTRE' ||
+    hit.isDemoFixture === true
+  );
+}
+
+export function isCachedOfflineHit(hit: any): boolean {
+  if (!hit || typeof hit !== 'object') return false;
+  if (isDemoFixtureHit(hit)) return false;
+  return Boolean(
+    hit._isInstantCadastre ||
+    hit.isOffline ||
+    hit.status === 'cached_offline' ||
+    hit.provenance === 'offline_cadastre' ||
+    hit.recordProvenance === 'live_synced_cache' ||
+    hit.properties?.isOfflineCadastre ||
+    hit.properties?.recordProvenance === 'live_synced_cache'
+  );
+}
+
+export function resolveSearchHitConfidence(hit: any): {
+  tier: DataConfidenceTier;
+  source: string;
+} {
+  if (isDemoFixtureHit(hit)) {
+    return {
+      tier: DataConfidenceTier.UNAVAILABLE,
+      source: 'Demo Fixture',
+    };
+  }
+
+  if (isCachedOfflineHit(hit)) {
+    return {
+      tier: DataConfidenceTier.ESTIMATED,
+      source: 'Cached CoCT Cadastre',
+    };
+  }
+
+  if (hit?._isGooglePlace) {
+    return {
+      tier: DataConfidenceTier.ESTIMATED,
+      source: 'Google Places',
+    };
+  }
+
+  if (hit?.id?.startsWith?.('area-code-')) {
+    return {
+      tier: DataConfidenceTier.ESTIMATED,
+      source: 'CoCT Area Index',
+    };
+  }
+
+  const isLiveVerified = Boolean(
+    hit?.status === 'live' ||
+    hit?.provenance?.verificationStatus === 'verified-source-record' ||
+    hit?.sg26Code
+  );
+  return {
+    tier: isLiveVerified ? DataConfidenceTier.VERIFIED : DataConfidenceTier.ESTIMATED,
+    source: 'CoCT Cadastre',
+  };
+}
+
 export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
   onSelectResult,
   className,
@@ -441,7 +509,10 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
           lng: guarded.lng,
           lat: guarded.lat,
           properties: h,
-          _isInstantCadastre: true,
+          recordProvenance: h.recordProvenance,
+          syncedAt: h.syncedAt,
+          status: h.recordProvenance === 'synthetic_seed' ? 'demo' : 'cached_offline',
+          _isInstantCadastre: h.recordProvenance !== 'synthetic_seed',
           isOffline: true,
         };
       }).filter(Boolean);
@@ -854,20 +925,12 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
     return `${Math.round(num).toLocaleString()} m²`;
   };
 
-  // Helper for determining data confidence tier
-  const extractConfidenceTier = (hit: any): DataConfidenceTier => {
-    const isEstimated = Boolean(hit._isGooglePlace || hit.id?.startsWith?.('area-code-'));
-    const isVerified =
-      !isEstimated &&
-      Boolean(
-        hit._isInstantCadastre ||
-        hit.isOffline ||
-        hit.provenance === 'offline_cadastre' ||
-        hit.properties?.isOfflineCadastre ||
-        hit.sg26Code
-      );
-    return isVerified ? DataConfidenceTier.VERIFIED : DataConfidenceTier.ESTIMATED;
-  };
+  // Helper for determining data confidence tier and truthful provenance source
+  const extractConfidenceTier = (hit: any): DataConfidenceTier =>
+    resolveSearchHitConfidence(hit).tier;
+
+  const extractConfidenceSource = (hit: any): string =>
+    resolveSearchHitConfidence(hit).source;
 
   const totalSearching = isSearching || isGoogleSearching;
 
@@ -1383,7 +1446,7 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
                               <span className="text-xs font-semibold text-fg-primary truncate" title={layer.name}>
                                 {layer.name}
                               </span>
-                              <span className="text-[9px] font-mono text-fg-secondary truncate">
+                              <span className="text-caption font-mono text-fg-secondary truncate">
                                 {layer.id}
                               </span>
                             </div>
@@ -1532,26 +1595,31 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
                               {sg26 && (
                                 <span
                                   aria-label={`Surveyor-General Key: ${sg26}`}
-                                  className="text-[9px] font-mono px-1.5 py-0.5 rounded bg-muted/80 text-fg-primary border border-surface-300 shrink-0 truncate max-w-[180px]"
+                                  className="text-caption font-mono px-1.5 py-0.5 rounded bg-muted/80 text-fg-primary border border-border-default shrink-0 truncate max-w-[180px]"
                                   title={`Surveyor-General Key: ${sg26}`}
                                 >
                                   SG: {sg26}
                                 </span>
                               )}
-                              {(hit._isInstantCadastre || hit.isOffline || hit.provenance === 'offline_cadastre' || hit.properties?.isOfflineCadastre) && (
-                                <span className="text-[9px] font-mono px-1.5 py-0.5 rounded bg-state-warning/10 text-state-warning border border-state-warning/20 font-semibold flex items-center gap-0.5 shrink-0">
-                                  ⚡ Instant
+                              {isDemoFixtureHit(hit) && (
+                                <span className="text-caption font-mono px-1.5 py-0.5 rounded bg-muted text-fg-secondary border border-border-default font-semibold flex items-center gap-0.5 shrink-0">
+                                  Demo
+                                </span>
+                              )}
+                              {!isDemoFixtureHit(hit) && isCachedOfflineHit(hit) && (
+                                <span className="text-caption font-mono px-1.5 py-0.5 rounded bg-state-warning/10 text-state-warning border border-state-warning/20 font-semibold flex items-center gap-0.5 shrink-0">
+                                  Cached
                                 </span>
                               )}
                               {hit._isGooglePlace && (
-                                <span className="text-[9px] font-mono px-1.5 py-0.5 rounded bg-state-info/10 text-state-info border border-state-info/20 shrink-0">
+                                <span className="text-caption font-mono px-1.5 py-0.5 rounded bg-state-info/10 text-state-info border border-state-info/20 shrink-0">
                                   Google
                                 </span>
                               )}
                               {zoningBadge && (
                                 <span
                                   aria-label={`Zoning: ${zoningBadge.code}`}
-                                  className={cn("text-[9px] font-mono font-bold px-1.5 py-0.5 rounded border shrink-0", zoningBadge.style)}
+                                  className={cn("text-caption font-mono font-bold px-1.5 py-0.5 rounded border shrink-0", zoningBadge.style)}
                                 >
                                   {zoningBadge.code}
                                 </span>
@@ -1559,16 +1627,16 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
                               <ConfidenceBadge
                                 tier={confidenceTier}
                                 size="sm"
-                                source={hit._isGooglePlace ? 'Google Places' : 'CoCT Cadastre'}
+                                source={extractConfidenceSource(hit)}
                                 className="shrink-0"
                               />
                               {suburbName && (
-                                <span className="text-[9px] font-medium px-1.5 py-0.5 rounded bg-muted/80 text-fg-secondary border border-border-default/40 shrink-0 truncate max-w-[120px]">
+                                <span className="text-caption font-medium px-1.5 py-0.5 rounded bg-muted/80 text-fg-secondary border border-border-default/40 shrink-0 truncate max-w-[120px]">
                                   {suburbName}
                                 </span>
                               )}
                               {isLowLying && (
-                                <span className="text-[9px] font-semibold px-1.5 py-0.5 rounded bg-primary-500/10 text-primary-700 dark:text-state-info border border-primary-500/20 shrink-0" title="Low-lying stormwater retention basin">
+                                <span className="text-caption font-semibold px-1.5 py-0.5 rounded bg-primary-500/10 text-primary-700 dark:text-state-info border border-primary-500/20 shrink-0" title="Low-lying stormwater retention basin">
                                   🌊 Low-Lying
                                 </span>
                               )}
@@ -1708,13 +1776,13 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
             <div className="px-4 py-2.5 bg-muted/60 border-t border-surface-200 text-[10px] text-fg-secondary flex items-center justify-between">
               <div className="flex items-center gap-3">
                 <span className="flex items-center gap-1">
-                  <kbd className="px-1 py-0.5 bg-muted rounded text-[9px] font-mono">↑↓</kbd> Navigate
+                  <kbd className="px-1 py-0.5 bg-muted rounded text-caption font-mono">↑↓</kbd> Navigate
                 </span>
                 <span className="flex items-center gap-1">
-                  <kbd className="px-1 py-0.5 bg-muted rounded text-[9px] font-mono">↵</kbd> Select
+                  <kbd className="px-1 py-0.5 bg-muted rounded text-caption font-mono">↵</kbd> Select
                 </span>
                 <span className="flex items-center gap-1">
-                  <kbd className="px-1 py-0.5 bg-muted rounded text-[9px] font-mono">Esc</kbd> Close
+                  <kbd className="px-1 py-0.5 bg-muted rounded text-caption font-mono">Esc</kbd> Close
                 </span>
               </div>
               <span className="font-mono font-medium text-state-success">

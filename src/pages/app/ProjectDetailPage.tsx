@@ -497,7 +497,7 @@ export const ProjectDetailPage: React.FC<ProjectDetailPageProps> = ({
       />
 
       {/* Detail Header & Navigation */}
-      <div ref={stickyHeaderRef} className="bg-elevated border-b border-border-default shrink-0 sticky top-0 z-10">
+      <div ref={stickyHeaderRef} className="bg-elevated border-b border-border-default shrink-0 sticky top-0 z-status">
         <div className="max-w-6xl mx-auto px-6 py-4 border-b border-border-default flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
           <div className="flex min-w-0 items-start gap-3">
             <Button variant="ghost" size="icon" aria-label="Back to projects" onClick={() => navigate('/app/projects')} className="mt-1 text-fg-secondary hover:text-fg-primary shrink-0">

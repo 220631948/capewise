@@ -391,7 +391,7 @@ export const FeatureVerificationPage: React.FC = () => {
       <div className="bg-linear-to-r from-primary-900 via-primary-950 to-surface-900 text-white rounded-2xl p-6 sm:p-10 border border-primary-500/20 shadow-2xl relative overflow-hidden">
         <div className="absolute inset-x-0 bottom-0 top-0 bg-[url('https://www.transparenttextures.com/patterns/stardust.png')] opacity-10 pointer-events-none" />
         
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-6 relative z-10">
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-6 relative z-status">
           <div className="space-y-2">
             <span className="flex items-center gap-1.5 text-xs text-primary-300 font-bold uppercase tracking-wider bg-primary-500/15 py-1 px-3 rounded-full border border-primary-400/20 fits-content">
               <Sparkles className="w-3.5 h-3.5 text-primary-300 animate-pulse" /> Diagnostic Matrix v1.4
@@ -498,12 +498,12 @@ export const FeatureVerificationPage: React.FC = () => {
 
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4 bg-elevated p-4 rounded-xl border border-surface-200 text-xs font-mono text-fg-primary">
                   <div>
-                    <p className="text-fg-secondary uppercase tracking-widest text-[9px] font-bold mb-1">WORKSPACE PROFILE</p>
+                    <p className="text-fg-secondary uppercase tracking-widest text-caption font-bold mb-1">WORKSPACE PROFILE</p>
                     <p><span className="text-fg-secondary">Name:</span> <strong className="text-fg-primary capitalize">{profile?.tenantId ? profile.tenantId.replace('tenant-', 'Precinct ') : 'Cape Town Intelligence Unified'}</strong></p>
                     <p><span className="text-fg-secondary">Tenant Hash:</span> <strong className="text-primary-700">{profile?.tenantId || 'tenant-cct-enterprise'}</strong></p>
                   </div>
                   <div>
-                    <p className="text-fg-secondary uppercase tracking-widest text-[9px] font-bold mb-1">BOUNDARY POLICIES</p>
+                    <p className="text-fg-secondary uppercase tracking-widest text-caption font-bold mb-1">BOUNDARY POLICIES</p>
                     <p><span className="text-fg-secondary">Isolation Standard:</span> <strong>RFC 7946 Tenant Isolation</strong></p>
                     <p><span className="text-fg-secondary">Local Residency:</span> <strong className="text-fg-primary">Cape Town Cloud District</strong></p>
                   </div>
@@ -591,7 +591,7 @@ export const FeatureVerificationPage: React.FC = () => {
                           <span className="text-xs font-bold text-fg-primary truncate">
                             {p.name}
                           </span>
-                          <span className="text-[9px] text-fg-secondary leading-tight block mt-1 line-clamp-1">
+                          <span className="text-caption text-fg-secondary leading-tight block mt-1 line-clamp-1">
                             {p.desc}
                           </span>
                         </button>
@@ -767,22 +767,22 @@ export const FeatureVerificationPage: React.FC = () => {
 
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-[11px]">
                       <div>
-                        <p className="text-[9px] text-primary-300 font-bold uppercase tracking-widest">RESOLVED LOCATION</p>
+                        <p className="text-caption text-primary-300 font-bold uppercase tracking-widest">RESOLVED LOCATION</p>
                         <p className="font-extrabold text-white">{osintResponse.locationName}</p>
                       </div>
                       <div>
-                        <p className="text-[9px] text-primary-300 font-bold uppercase tracking-widest">RESOLVED LAT/LNG</p>
+                        <p className="text-caption text-primary-300 font-bold uppercase tracking-widest">RESOLVED LAT/LNG</p>
                         <p className="font-extrabold text-white">Lat: {osintResponse.coordinates?.lat} • Lng: {osintResponse.coordinates?.lng}</p>
                       </div>
                     </div>
 
                     <div className="pt-2 border-t border-primary-500/10 space-y-2">
                       <div>
-                        <p className="text-[9px] text-primary-300 font-extrabold uppercase tracking-widest">SPATIAL CRITICAL INTERFERENCE ASSESSMENT</p>
+                        <p className="text-caption text-primary-300 font-extrabold uppercase tracking-widest">SPATIAL CRITICAL INTERFERENCE ASSESSMENT</p>
                         <p className="text-fg-inverse leading-relaxed text-[11px] mt-0.5">{osintResponse.findings}</p>
                       </div>
                       <div>
-                        <p className="text-[9px] text-primary-300 font-extrabold uppercase tracking-widest">INTELLIGENCE RECOMMENDATION</p>
+                        <p className="text-caption text-primary-300 font-extrabold uppercase tracking-widest">INTELLIGENCE RECOMMENDATION</p>
                         <p className="text-primary-200 leading-relaxed text-[11px] mt-0.5">{osintResponse.recommendation}</p>
                       </div>
                     </div>

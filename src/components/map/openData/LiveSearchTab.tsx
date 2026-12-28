@@ -97,7 +97,7 @@ export const LiveSearchTab: React.FC<LiveSearchTabProps> = ({
         </div>
 
         <div
-          className="relative z-10 pt-3 border-t border-surface-800/60 flex items-center justify-end gap-2"
+          className="relative z-status pt-3 border-t border-surface-800/60 flex items-center justify-end gap-2"
         >
           <button
             type="button"

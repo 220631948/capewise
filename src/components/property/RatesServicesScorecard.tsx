@@ -334,7 +334,7 @@ export const RatesServicesScorecard: React.FC<RatesServicesScorecardProps> = ({
                 </span>
               )}
             </div>
-            <p className="text-[9px] text-fg-secondary">Tariffs shift dynamically on July 1st annually</p>
+            <p className="text-caption text-fg-secondary">Tariffs shift dynamically on July 1st annually</p>
           </div>
         </div>
         
@@ -344,7 +344,7 @@ export const RatesServicesScorecard: React.FC<RatesServicesScorecardProps> = ({
               key={yr}
               onClick={() => setSelectedYear(yr)}
               className={cn(
-                "min-h-6 flex-1 sm:flex-initial px-2.5 py-0.5 text-[9px] font-bold uppercase tracking-wider rounded transition-all cursor-pointer",
+                "min-h-6 flex-1 sm:flex-initial px-2.5 py-0.5 text-caption font-bold uppercase tracking-wider rounded transition-all cursor-pointer",
                 selectedYear === yr
                   ? "bg-primary-500 text-fg-primary font-bold shadow-sm"
                   : "text-fg-secondary hover:text-surface-200 hover:bg-surface-800/40"
@@ -380,7 +380,7 @@ export const RatesServicesScorecard: React.FC<RatesServicesScorecardProps> = ({
                     <span className="text-xs font-normal text-fg-secondary font-sans"> /mo</span>
                   )}
                 </span>
-                <span className="text-[8px] font-mono text-fg-secondary block truncate" title={item.formula}>
+                <span className="text-caption font-mono text-fg-secondary block truncate" title={item.formula}>
                   {item.formula}
                 </span>
               </div>
@@ -397,7 +397,7 @@ export const RatesServicesScorecard: React.FC<RatesServicesScorecardProps> = ({
               <Receipt className="w-4 h-4 text-primary-400" />
               {selectedYear === '2026' ? 'FY2026/27 Post-SAPOA Uniform Tariff' : ratesMatrix.band.name}
             </span>
-            <span className="text-[9px] font-black px-2 py-0.5 rounded-full border border-primary-700 bg-primary-950/50 text-primary-300 uppercase tracking-wider font-mono">
+            <span className="text-caption font-black px-2 py-0.5 rounded-full border border-primary-700 bg-primary-950/50 text-primary-300 uppercase tracking-wider font-mono">
               {selectedYear === '2026' ? 'Uniform Rate' : `Tier: ${ratesMatrix.band.tier}`}
             </span>
           </div>
@@ -412,7 +412,7 @@ export const RatesServicesScorecard: React.FC<RatesServicesScorecardProps> = ({
         {/* Aggregated Bill Card */}
         <div className="bg-inverse/30 border border-surface-800 p-3.5 rounded-xl flex items-center justify-between lg:justify-end gap-4 w-full lg:w-auto shrink-0 flex-wrap">
           <div className="text-left lg:text-right font-mono">
-            <span className="text-[8px] text-fg-secondary uppercase tracking-widest font-bold">
+            <span className="text-caption text-fg-secondary uppercase tracking-widest font-bold">
               {utilitiesVerified ? 'Aggregate Monthly Bill' : 'Rates Only (Utilities Pending PDF)'}
             </span>
             <span className="block text-lg font-black text-primary-400 mt-0.5">
@@ -453,7 +453,7 @@ export const RatesServicesScorecard: React.FC<RatesServicesScorecardProps> = ({
       </div>
 
       {/* South Africa POPIA Privacy Shield */}
-      <div className="p-3 bg-inverse/30 border border-surface-900 rounded-xl flex items-start gap-2.5 text-[9px] text-fg-inverse/80 leading-normal">
+      <div className="p-3 bg-inverse/30 border border-surface-900 rounded-xl flex items-start gap-2.5 text-caption text-fg-secondary leading-normal">
         <ShieldAlert className="w-4 h-4 text-fg-secondary shrink-0 mt-0.5" />
         <p className="text-justify leading-relaxed">
           <strong>POPIA Safeguard & Disclaimer:</strong> Personal ownership structures are fully scrubbed in alignment with Section 18 of the South African Protection of Personal Information Act. Rates estimates are strictly advisory, computed on typical municipal tariff schedules for standard utility footprints in CCT. Consumption variables may affect billing.

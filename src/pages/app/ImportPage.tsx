@@ -1119,7 +1119,7 @@ const stallTrackerRef = useRef<StallTracker | null>(null);
   const errorOrAmbiguousCount = (jobResult?.ambiguousCount ?? 0) + (jobResult?.failedCount ?? 0);
 
   return (
-    <div className="flex-1 overflow-auto bg-elevated z-0 p-6 md:p-8 h-full">
+    <div className="flex-1 overflow-auto bg-elevated z-canvas p-6 md:p-8 h-full">
       <div className="max-w-5xl mx-auto space-y-6">
         {/* Header */}
         <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4">

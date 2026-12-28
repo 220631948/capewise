@@ -127,7 +127,7 @@ export const AuditTrail = () => {
                   <span className="truncate">Target ID: {log.targetId} {log.justification ? ` | Justification: ${log.justification}` : ''}</span>
                 </div>
                 {log.metadata && Object.keys(log.metadata).length > 0 && (
-                  <div className="mt-2 text-[9px] bg-inverse/50 p-2 rounded border border-surface-800 font-mono text-fg-inverse/80 max-w-full overflow-hidden truncate">
+                  <div className="mt-2 text-caption bg-inverse/50 p-2 rounded border border-surface-800 font-mono text-fg-secondary max-w-full overflow-hidden truncate">
                     {JSON.stringify(log.metadata)}
                   </div>
                 )}

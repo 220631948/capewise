@@ -318,7 +318,7 @@ export const FeatureAttributeTable: React.FC<FeatureAttributeTableProps> = ({
       ) : (
         <div ref={scrollRef} className="flex-1 overflow-auto">
           <div style={{ width: totalWidth, minWidth: '100%' }} role="grid" aria-rowcount={sorted.length} aria-colcount={columns.length}>
-            <div role="row" className="sticky top-0 z-10 flex">
+            <div role="row" className="sticky top-0 z-status flex">
               {columns.map((column) => (
                 <HeaderCell
                   key={column.name}

@@ -293,7 +293,7 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
                 Deal underwriting dossier, statutory rates breakdown, and IC memo export.
               </SheetDescription>
               <span className={cn(
-                'text-[9px] font-mono font-bold px-2 py-0.5 rounded uppercase border',
+                'text-caption font-mono font-bold px-2 py-0.5 rounded uppercase border',
                 deal.priority === 'High'
                   ? 'bg-state-error/20 text-state-error border-state-error/30'
                   : deal.priority === 'Medium'
@@ -686,7 +686,7 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
                             <span className={cn('text-xs font-semibold', isVerified ? 'line-through text-fg-secondary' : 'text-fg-inverse')}>
                               {item.title}
                             </span>
-                            <span className="text-[9px] font-mono px-1.5 py-0.2 rounded uppercase bg-inverse text-fg-secondary border border-surface-700">
+                            <span className="text-caption font-mono px-1.5 py-0.2 rounded uppercase bg-inverse text-fg-secondary border border-surface-700">
                               {item.category}
                             </span>
                           </div>

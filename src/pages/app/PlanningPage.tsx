@@ -523,7 +523,7 @@ export const PlanningPage: React.FC = () => {
                 id="planning-erf-listbox"
                 role="listbox"
                 aria-label="Erf search suggestions"
-                className="absolute z-30 mt-1 w-full max-h-64 overflow-y-auto rounded-xl border border-border-default bg-elevated shadow-lg divide-y divide-border-default text-xs"
+                className="absolute z-tool-strip mt-1 w-full max-h-64 overflow-y-auto rounded-xl border border-border-default bg-elevated shadow-lg divide-y divide-border-default text-xs"
               >
                 {isSearchingErf && erfSearchResults.length === 0 && (
                   <li className="px-3 py-2.5 text-fg-secondary">Searching Cape Town parcels…</li>

@@ -525,7 +525,7 @@ export const SpatialDiagnosticsOverlay: React.FC<SpatialDiagnosticsOverlayProps>
                         <span className={log.latency < 200 ? 'text-state-success' : 'text-state-warning'}>
                           {Math.round(log.latency)}ms
                         </span>
-                        <span className={`px-1 rounded-xs text-[8px] font-bold ${
+                        <span className={`px-1 rounded-xs text-caption font-bold ${
                           isError ? 'bg-state-error/10 text-state-error border border-state-error/20' : 'bg-state-success/10 text-state-success border border-state-success/20'
                         }`}>
                           {log.status === 0 ? 'FAIL' : log.status}
@@ -569,7 +569,7 @@ export const SpatialDiagnosticsOverlay: React.FC<SpatialDiagnosticsOverlayProps>
                       <Terminal className="w-3.5 h-3.5 shrink-0 mt-0.5 text-fg-secondary" />
                     )}
                     <div>
-                      <span className="font-bold underline uppercase mr-1 text-[9px]">{evt.code}:</span>
+                      <span className="font-bold underline uppercase mr-1 text-caption">{evt.code}:</span>
                       {evt.message}
                     </div>
                   </div>
@@ -651,7 +651,7 @@ export const SpatialDiagnosticsOverlay: React.FC<SpatialDiagnosticsOverlayProps>
                   </div>
                   <div className="flex justify-between items-center">
                     <span className="text-fg-secondary">RESULT:</span>
-                    <span className={`px-1.5 py-0.5 rounded text-[9px] font-bold ${
+                    <span className={`px-1.5 py-0.5 rounded text-caption font-bold ${
                       lastFsOp.status === 'success' 
                         ? 'bg-state-success/10 text-state-success border border-state-success/20' 
                         : 'bg-state-error/10 text-state-error border border-state-error/20'

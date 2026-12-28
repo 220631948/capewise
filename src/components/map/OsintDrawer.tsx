@@ -75,7 +75,7 @@ export const OsintDrawer: React.FC<OsintDrawerProps> = ({ className, isOpen, onC
   const osmUrl = `https://www.openstreetmap.org/?mlat=${lat}&mlon=${lng}#map=18/${lat}/${lng}`;
 
   return (
-    <div className={cn("w-full sm:w-80 bg-elevated border-l border-border-default shadow-xl flex flex-col h-full z-20 transition-transform relative", className)}>
+    <div className={cn("w-full sm:w-80 bg-elevated border-l border-border-default shadow-xl flex flex-col h-full z-controls transition-transform relative", className)}>
       <div className="h-14 flex items-center justify-between px-4 border-b border-border-default shrink-0 bg-elevated">
         <h2 className="font-semibold text-fg-primary text-sm flex items-center gap-2 capitalize">
           <ShieldCheck className={cn("h-4 w-4", isVerified ? "text-state-success" : "text-fg-secondary")} />

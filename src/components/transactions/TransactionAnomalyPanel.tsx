@@ -111,8 +111,8 @@ export const TransactionAnomalyPanel: React.FC<Props> = ({ anomaly, className })
       </div>
 
       <div className="mt-3 pt-2 pl-1 border-t border-border-default flex justify-between items-center">
-         <span className="text-[9px] text-fg-secondary">Score: {anomaly.score}/100</span>
-         <span className="text-[9px] text-fg-secondary">{new Date(anomaly.evaluatedAt).toLocaleString()}</span>
+         <span className="text-caption text-fg-secondary">Score: {anomaly.score}/100</span>
+         <span className="text-caption text-fg-secondary">{new Date(anomaly.evaluatedAt).toLocaleString()}</span>
       </div>
     </div>
   );

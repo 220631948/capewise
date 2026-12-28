@@ -34,6 +34,10 @@
  *     View state applied to map; Firestore write + audit record.
  *
  * CHANGE NOTES:
+ *   - 2026-12-27: Portaled backdrop and preset menu into the MapWorkspaceContext HUD
+ *     overlay portal (falling back to document.body outside the map workspace), preserving
+ *     anchor positioning, viewport collision flipping, Escape/outside-click dismissal, and
+ *     focus restoration to #preset-selector-trigger.
  *    - 2026-11-29 (unslop pass 7): preset-name placeholder shortened to sentence case and
  *     preset descriptions raised from 9px to 11px (L18). Ellipsis dropped (C7).
  *   - 2026-11-07: Applied Refined Spatial Studio aesthetic (adaptive glassmorphism dropdown rounded-xl, 44px min touch targets, eliminated dark:bg-surface-100 inversion, cleaned prohibited text-white tokens, tabular-nums index badges).
@@ -48,11 +52,13 @@
  *   - Guard Firestore writes on auth state.
  * ============================================================
  */
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useLayoutEffect, useCallback, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import { db, auth } from '@/lib/firebase';
 import { collection, getDocs, doc } from 'firebase/firestore';
 import { setDoc } from '@/lib/safeFirestore';
 import { useProfile } from '@/contexts/useProfile';
+import { useOptionalMapWorkspace } from '@/pages/app/map/MapWorkspaceContext';
 import { auditService } from '@/services/AuditService';
 import { Sliders, Check, Bookmark, Plus, Loader2, Info } from 'lucide-react';
 import { cn } from '@/lib/utils';
@@ -124,25 +130,107 @@ export const MapPresetSelector: React.FC<MapPresetSelectorProps> = ({
   currentViewport,
 }) => {
   const { profile } = useProfile();
+  const workspace = useOptionalMapWorkspace();
   const [isOpen, setIsOpen] = useState(false);
   const [customPresets, setCustomPresets] = useState<MapPreset[]>([]);
   const [newPresetName, setNewPresetName] = useState('');
   const [isSaving, setIsSaving] = useState(false);
   const [loading, setLoading] = useState(false);
+  const triggerRef = useRef<HTMLButtonElement | null>(null);
+  const menuRef = useRef<HTMLDivElement | null>(null);
+  const [popoverPos, setPopoverPos] = useState<{
+    top: number;
+    left: number;
+    placement: 'top' | 'bottom';
+  }>({ top: 12, left: 12, placement: 'top' });
+
+  const portalHost =
+    workspace?.hudOverlayPortalElement ??
+    workspace?.hudOverlayPortalRef?.current ??
+    (typeof document !== 'undefined' ? document.body : null);
+  const isBodyPortal = typeof document !== 'undefined' && portalHost === document.body;
+
+  const closeMenu = useCallback((restoreFocus = true) => {
+    setIsOpen(false);
+    if (restoreFocus) {
+      queueMicrotask(() => {
+        triggerRef.current?.focus();
+      });
+    }
+  }, []);
+
+  const updatePopoverPosition = useCallback(() => {
+    const triggerEl = triggerRef.current;
+    if (!triggerEl || !portalHost) return;
+
+    const triggerRect = triggerEl.getBoundingClientRect();
+    const menuRect = menuRef.current?.getBoundingClientRect();
+    const menuWidth = menuRect && menuRect.width > 0 ? menuRect.width : 320;
+    const menuHeight = menuRect && menuRect.height > 0 ? menuRect.height : 380;
+    const gap = 12;
+    const edgePadding = 12;
+
+    const hostRect = isBodyPortal
+      ? {
+          top: 0,
+          left: 0,
+          width: typeof window !== 'undefined' ? window.innerWidth : 1280,
+          height: typeof window !== 'undefined' ? window.innerHeight : 800,
+        }
+      : portalHost.getBoundingClientRect();
+
+    const hostWidth = hostRect.width > 0 ? hostRect.width : (typeof window !== 'undefined' ? window.innerWidth : 1280);
+    const hostHeight = hostRect.height > 0 ? hostRect.height : (typeof window !== 'undefined' ? window.innerHeight : 800);
+
+    const spaceAbove = triggerRect.top - hostRect.top;
+    const spaceBelow = hostRect.top + hostHeight - triggerRect.bottom;
+    const shouldFlipBelow = spaceAbove < menuHeight + gap + edgePadding && spaceBelow > spaceAbove;
+    const placement: 'top' | 'bottom' = shouldFlipBelow ? 'bottom' : 'top';
+
+    const rawTop = shouldFlipBelow
+      ? triggerRect.bottom - hostRect.top + gap
+      : triggerRect.top - hostRect.top - menuHeight - gap;
+    const maxTop = Math.max(edgePadding, hostHeight - menuHeight - edgePadding);
+    const top = Math.min(Math.max(edgePadding, rawTop), maxTop);
+
+    const rawLeft = triggerRect.right - hostRect.left - menuWidth;
+    const maxLeft = Math.max(edgePadding, hostWidth - menuWidth - edgePadding);
+    const left = Math.min(Math.max(edgePadding, rawLeft), maxLeft);
+
+    setPopoverPos((prev) =>
+      prev.top === top && prev.left === left && prev.placement === placement
+        ? prev
+        : { top, left, placement }
+    );
+  }, [isBodyPortal, portalHost]);
 
   const tenantId = profile?.tenantId || null;
   const userId = auth.currentUser?.uid || 'anonymous';
+
+  useLayoutEffect(() => {
+    if (!isOpen) return;
+    updatePopoverPosition();
+    const handleReposition = () => updatePopoverPosition();
+    window.addEventListener('resize', handleReposition);
+    window.addEventListener('scroll', handleReposition, true);
+    return () => {
+      window.removeEventListener('resize', handleReposition);
+      window.removeEventListener('scroll', handleReposition, true);
+    };
+  }, [isOpen, customPresets.length, loading, updatePopoverPosition]);
 
   useEffect(() => {
     if (!isOpen) return;
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        setIsOpen(false);
+        e.preventDefault();
+        e.stopPropagation();
+        closeMenu(true);
       }
     };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen]);
+    window.addEventListener('keydown', handleKeyDown, true);
+    return () => window.removeEventListener('keydown', handleKeyDown, true);
+  }, [isOpen, closeMenu]);
 
   // Load custom user map presets from Firestore
   const loadCustomPresets = useCallback(async () => {
@@ -235,30 +323,34 @@ export const MapPresetSelector: React.FC<MapPresetSelectorProps> = ({
     return preset.layers.every(l => activeLayers.includes(l));
   };
 
-  return (
-    <div className="relative">
-      <Button
-        variant="outline"
-        size="sm"
-        onClick={() => setIsOpen(!isOpen)}
-        className="flex items-center gap-2 min-h-[44px] px-3.5 bg-elevated/85 backdrop-blur-md border border-border-default/70 rounded-xl text-fg-primary hover:bg-muted shadow-md cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
-        id="preset-selector-trigger"
-        aria-haspopup="listbox"
-        aria-expanded={isOpen}
-        aria-label="Open map presets"
+  const popoverOverlay = isOpen ? (
+    <>
+      <div
+        aria-hidden="true"
+        data-overlay-id="map-preset-selector-backdrop"
+        data-hud-portal-owner="map-controls"
+        className={cn(
+          isBodyPortal ? 'fixed inset-0' : 'absolute inset-0',
+          'pointer-events-auto z-dock'
+        )}
+        onClick={() => closeMenu(true)}
+      />
+      <div
+        ref={menuRef}
+        role="dialog"
+        aria-label="Map presets"
+        data-overlay-id="map-preset-selector"
+        data-hud-portal-owner="map-controls"
+        data-placement={popoverPos.placement}
+        style={{
+          top: `${popoverPos.top}px`,
+          left: `${popoverPos.left}px`,
+        }}
+        className={cn(
+          isBodyPortal ? 'fixed' : 'absolute',
+          'pointer-events-auto w-80 max-w-[calc(100%-1.5rem)] bg-elevated/95 backdrop-blur-md border border-border-default/70 rounded-xl shadow-2xl p-4 z-drawer text-fg-primary flex flex-col gap-3 font-sans'
+        )}
       >
-        <Sliders className="w-3.5 h-3.5 text-primary-500" />
-        <span className="font-semibold text-xs leading-none">Map Presets</span>
-      </Button>
-
-      {isOpen && (
-        <>
-          <div
-            aria-hidden="true"
-            className="fixed inset-0 z-[var(--z-dock,40)]"
-            onClick={() => setIsOpen(false)}
-          />
-          <div className="absolute right-0 bottom-full mb-3 w-80 bg-elevated/95 backdrop-blur-md border border-border-default/70 rounded-xl shadow-2xl p-4 z-[var(--z-drawer,50)] text-fg-primary flex flex-col gap-3 font-sans">
             <div className="flex items-center justify-between border-b border-border-default/70 pb-2">
               <span className="text-[10px] font-bold uppercase tracking-wider text-fg-secondary flex items-center gap-1.5 font-mono">
                 <Bookmark className="w-4 h-4 text-primary-500" /> Layer Presets Config
@@ -277,7 +369,7 @@ export const MapPresetSelector: React.FC<MapPresetSelectorProps> = ({
                     type="button"
                     onClick={() => {
                       onSelectPreset(preset.layers, preset.viewport);
-                      setIsOpen(false);
+                      closeMenu(true);
                     }}
                     className={cn(
                       "w-full text-left p-2.5 min-h-[44px] rounded-xl text-xs flex items-center justify-between transition-colors border border-transparent cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
@@ -321,7 +413,7 @@ export const MapPresetSelector: React.FC<MapPresetSelectorProps> = ({
                       type="button"
                       onClick={() => {
                         onSelectPreset(preset.layers, preset.viewport);
-                        setIsOpen(false);
+                        closeMenu(true);
                       }}
                       className={cn(
                         "w-full text-left p-2.5 min-h-[44px] rounded-xl text-xs flex items-center justify-between transition-colors border border-transparent cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
@@ -361,9 +453,28 @@ export const MapPresetSelector: React.FC<MapPresetSelectorProps> = ({
                 disabled={isSaving || !newPresetName.trim()}
               />
             </form>
-          </div>
-        </>
-      )}
+      </div>
+    </>
+  ) : null;
+
+  return (
+    <div className="relative">
+      <Button
+        ref={triggerRef}
+        variant="outline"
+        size="sm"
+        onClick={() => (isOpen ? closeMenu(true) : setIsOpen(true))}
+        className="flex items-center gap-2 min-h-[44px] px-3.5 bg-elevated/85 backdrop-blur-md border border-border-default/70 rounded-xl text-fg-primary hover:bg-muted shadow-md cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+        id="preset-selector-trigger"
+        aria-haspopup="dialog"
+        aria-expanded={isOpen}
+        aria-label="Open map presets"
+      >
+        <Sliders className="w-3.5 h-3.5 text-primary-500" />
+        <span className="font-semibold text-xs leading-none">Map Presets</span>
+      </Button>
+
+      {popoverOverlay && (portalHost ? createPortal(popoverOverlay, portalHost) : popoverOverlay)}
     </div>
   );
 };

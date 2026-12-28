@@ -337,7 +337,7 @@ export const DrawToolbar: React.FC<DrawToolbarProps> = ({
                   </TooltipContent>
                 </Tooltip>
               </div>
-              <span className="text-[9px] font-bold text-fg-secondary mt-2">{Math.round((layerOpacity ?? 1) * 100)}%</span>
+              <span className="text-caption font-bold text-fg-secondary mt-2">{Math.round((layerOpacity ?? 1) * 100)}%</span>
             </div>
           </>
         )}
