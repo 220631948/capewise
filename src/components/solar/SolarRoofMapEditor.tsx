@@ -590,7 +590,7 @@ export const SolarRoofMapEditor: React.FC<SolarRoofMapEditorProps> = ({
                   if (searchHits.length > 0) setShowSearchDropdown(true);
                 }}
                 placeholder="Search Cape Town erf or street address…"
-                className="w-full pl-9 pr-8 py-1.5 bg-surface-100 border border-surface-200 rounded-lg text-xs text-surface-900 placeholder:text-surface-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                className="w-full pl-9 pr-8 py-1.5 bg-surface-100 border border-border-control rounded-lg text-xs text-surface-900 placeholder:text-fg-placeholder focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
               />
               {searchLoading && (
                 <Loader2

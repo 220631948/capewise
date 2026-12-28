@@ -877,7 +877,7 @@ export const SitesTab: React.FC<SitesTabProps> = ({
             type="button"
             onClick={() => setStudioError(null)}
             aria-label="Dismiss error message"
-            className="text-state-error hover:opacity-80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring rounded"
+            className="target-min-24 inline-flex items-center justify-center text-state-error hover:opacity-80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring rounded"
           >
             <X className="h-4 w-4" aria-hidden="true" />
           </button>
@@ -898,7 +898,7 @@ export const SitesTab: React.FC<SitesTabProps> = ({
             type="button"
             onClick={() => setStudioNotice(null)}
             aria-label="Dismiss status notice"
-            className="text-state-success hover:opacity-80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring rounded"
+            className="target-min-24 inline-flex items-center justify-center text-state-success hover:opacity-80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring rounded"
           >
             <X className="h-4 w-4" aria-hidden="true" />
           </button>
@@ -980,7 +980,7 @@ export const SitesTab: React.FC<SitesTabProps> = ({
                       value={draftSiteName}
                       onChange={(e) => setDraftSiteName(e.target.value)}
                       placeholder="e.g. Kloof Street Commercial Roof"
-                      className="w-full px-3 py-2 bg-surface-50 border border-surface-200 rounded-lg text-sm text-surface-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                      className="w-full px-3 py-2 bg-surface-50 border border-border-control rounded-lg text-sm text-surface-900 placeholder:text-fg-placeholder focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                     />
                   </div>
                   <div className="space-y-1">
@@ -993,7 +993,7 @@ export const SitesTab: React.FC<SitesTabProps> = ({
                       value={draftAddress}
                       onChange={(e) => setDraftAddress(e.target.value)}
                       placeholder="e.g. 142 Bree Street, Cape Town"
-                      className="w-full px-3 py-2 bg-surface-50 border border-surface-200 rounded-lg text-sm text-surface-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                      className="w-full px-3 py-2 bg-surface-50 border border-border-control rounded-lg text-sm text-surface-900 placeholder:text-fg-placeholder focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                     />
                   </div>
                   <div className="space-y-1">
@@ -1006,7 +1006,7 @@ export const SitesTab: React.FC<SitesTabProps> = ({
                       value={draftErfNumber}
                       onChange={(e) => setDraftErfNumber(e.target.value)}
                       placeholder="e.g. ERF 8921"
-                      className="w-full px-3 py-2 bg-surface-50 border border-surface-200 rounded-lg text-sm text-surface-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                      className="w-full px-3 py-2 bg-surface-50 border border-border-control rounded-lg text-sm text-surface-900 placeholder:text-fg-placeholder focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                     />
                   </div>
                 </div>
@@ -1022,7 +1022,7 @@ export const SitesTab: React.FC<SitesTabProps> = ({
                     type="text"
                     value={draftPlaneName}
                     onChange={(e) => setDraftPlaneName(e.target.value)}
-                    className="w-full px-3 py-2 bg-surface-50 border border-surface-200 rounded-lg text-sm text-surface-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                    className="w-full px-3 py-2 bg-surface-50 border border-border-control rounded-lg text-sm text-surface-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                   />
                 </div>
                 <div className="space-y-1">
@@ -1036,7 +1036,7 @@ export const SitesTab: React.FC<SitesTabProps> = ({
                     max={90}
                     value={draftPitch}
                     onChange={(e) => setDraftPitch(e.target.value)}
-                    className="w-full px-3 py-2 bg-surface-50 border border-surface-200 rounded-lg text-sm text-surface-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                    className="w-full px-3 py-2 bg-surface-50 border border-border-control rounded-lg text-sm text-surface-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                   />
                 </div>
                 <div className="space-y-1">
@@ -1050,7 +1050,7 @@ export const SitesTab: React.FC<SitesTabProps> = ({
                     max={360}
                     value={draftAzimuth}
                     onChange={(e) => setDraftAzimuth(e.target.value)}
-                    className="w-full px-3 py-2 bg-surface-50 border border-surface-200 rounded-lg text-sm text-surface-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                    className="w-full px-3 py-2 bg-surface-50 border border-border-control rounded-lg text-sm text-surface-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                   />
                 </div>
               </div>
@@ -1172,7 +1172,7 @@ export const SitesTab: React.FC<SitesTabProps> = ({
                           required
                           value={metaName}
                           onChange={(e) => setMetaName(e.target.value)}
-                          className="w-full px-3 py-1.5 bg-surface-50 border border-surface-200 rounded-lg text-sm text-surface-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                          className="w-full px-3 py-1.5 bg-surface-50 border border-border-control rounded-lg text-sm text-surface-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                         />
                       </div>
                       <div className="space-y-1">
@@ -1184,7 +1184,7 @@ export const SitesTab: React.FC<SitesTabProps> = ({
                           type="text"
                           value={metaAddress}
                           onChange={(e) => setMetaAddress(e.target.value)}
-                          className="w-full px-3 py-1.5 bg-surface-50 border border-surface-200 rounded-lg text-sm text-surface-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                          className="w-full px-3 py-1.5 bg-surface-50 border border-border-control rounded-lg text-sm text-surface-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                         />
                       </div>
                       <div className="space-y-1">
@@ -1196,7 +1196,7 @@ export const SitesTab: React.FC<SitesTabProps> = ({
                           type="text"
                           value={metaErf}
                           onChange={(e) => setMetaErf(e.target.value)}
-                          className="w-full px-3 py-1.5 bg-surface-50 border border-surface-200 rounded-lg text-sm text-surface-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                          className="w-full px-3 py-1.5 bg-surface-50 border border-border-control rounded-lg text-sm text-surface-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                         />
                       </div>
                     </div>
@@ -1526,7 +1526,7 @@ export const SitesTab: React.FC<SitesTabProps> = ({
                   rows={5}
                   value={draftVerticesText}
                   onChange={(e) => setDraftVerticesText(e.target.value)}
-                  className="w-full px-3 py-2 bg-surface-50 border border-surface-200 rounded-lg text-xs font-mono text-surface-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                  className="w-full px-3 py-2 bg-surface-50 border border-border-control rounded-lg text-xs font-mono text-surface-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                 />
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="text-[11px] text-surface-500">

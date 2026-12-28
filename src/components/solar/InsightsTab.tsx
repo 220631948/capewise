@@ -522,7 +522,7 @@ export const InsightsTab: React.FC<InsightsTabProps> = ({
                   value={linkedSiteId}
                   onChange={(e) => handleSelectSavedSite(e.target.value)}
                   disabled={sitesLoading && availableSites.length === 0}
-                  className="w-full p-2 bg-surface-100 border border-surface-200 rounded-lg text-sm text-surface-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                  className="w-full p-2 bg-surface-100 border border-border-control rounded-lg text-sm text-surface-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                 >
                   <option value="">Manual / Custom Configuration</option>
                   {availableSites.map((site) => (
@@ -545,7 +545,7 @@ export const InsightsTab: React.FC<InsightsTabProps> = ({
                     id="insights-roof-plane"
                     value={activeRoof?.id ?? ''}
                     onChange={(e) => handleSelectRoofPlane(e.target.value)}
-                    className="w-full p-2 bg-surface-100 border border-surface-200 rounded-lg text-sm text-surface-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                    className="w-full p-2 bg-surface-100 border border-border-control rounded-lg text-sm text-surface-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                   >
                     {activeSite.roofCaptures.map((roof) => (
                       <option key={roof.id} value={roof.id}>
