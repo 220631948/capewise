@@ -213,8 +213,6 @@ export const LiveMvpGisCard: React.FC = () => {
   const taxableValuation = ratesResult.rateableValueZar;
   const monthlyRates = ratesResult.monthlyRatesZar;
   const annualRates = ratesResult.annualRatesZar;
-  const monthlyWaterBase = ratesResult.utilities.waterFixedInclVatZar ?? 0;
-  const monthlyRefuse = ratesResult.utilities.refuseInclVatZar ?? 0;
   const totalMonthlyOverhead = ratesResult.totalMonthlyInclVatZar;
   const rateFactor = ratesResult.rateFactor;
 
