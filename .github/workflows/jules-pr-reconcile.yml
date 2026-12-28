@@ -32,7 +32,8 @@
 #
 # ALERT POLICY:
 #   Only posts comments / creates notifications when:
-#   - A PR has conflicting changes blocking auto-merge
+#   - A PR targeting master/main has conflicting changes blocking merge
+#     readiness or auto-merge
 #   - A PR has been failing CI for 5+ consecutive runs
 #     without Jules CI Fixer resolving it
 #   - Required GitHub settings are missing
@@ -65,6 +66,12 @@
 #     targeting `master`, and extended the settings health check to
 #     report `AUTOMATION_APP_ID` and `AUTOMATION_APP_PRIVATE_KEY`
 #     configuration status.
+#   - 2026-12-27: granted `issues: write` to `reconcile`, added idempotent
+#     provisioning for all 9 conflict triage labels via `gh label create --force`,
+#     surfaced `gh pr edit` errors via `::warning::` annotations and step summary
+#     counts instead of swallowing failures with `|| true`, and moved idempotent
+#     `<!-- jules-conflict-triage -->` comments to a dedicated step covering all
+#     open `CONFLICTING` PRs targeting `master`/`main` (including `manual-review`).
 #
 # AI AGENT NOTES:
 #   - Keep this workflow cheap: it reads metadata and bare Git objects,
@@ -328,6 +335,7 @@ jobs:
     permissions:
       contents: read
       checks: read
+      issues: write
       pull-requests: write
       actions: write
 
@@ -361,6 +369,49 @@ jobs:
             echo "pr_count=$PR_COUNT"
           } >> "$GITHUB_OUTPUT"
 
+      - name: Ensure conflict triage labels exist
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+
+          LABEL_PROVISION_ERRORS=0
+
+          ensure_label() {
+            local name="$1"
+            local color="$2"
+            local desc="$3"
+            local err_out err_single
+            if ! err_out=$(gh label create "$name" \
+              --repo "$GITHUB_REPOSITORY" \
+              --color "$color" \
+              --description "$desc" \
+              --force 2>&1 >/dev/null); then
+              err_single=$(printf '%s' "$err_out" | tr '\n' ' ' | sed 's/  */ /g; s/^ //; s/ $//')
+              echo "::warning::Failed to provision label '${name}': ${err_single:-unknown error}"
+              LABEL_PROVISION_ERRORS=$((LABEL_PROVISION_ERRORS + 1))
+            fi
+          }
+
+          ensure_label "conflict-wave:1" "0e8a16" "Conflict wave 1: small or disjoint conflicts (resolve first)"
+          ensure_label "conflict-wave:2" "fbca04" "Conflict wave 2: targeted manifest or backend conflicts"
+          ensure_label "conflict-wave:3" "d93f0b" "Conflict wave 3: multi-file UI, a11y, or CI conflicts"
+          ensure_label "conflict-wave:4" "b60205" "Conflict wave 4: repo-wide sweep (>100 files, rebase last)"
+          ensure_label "conflict:package-json" "5319e7" "Merge conflict touches package.json"
+          ensure_label "conflict:package-lock" "7057ff" "Merge conflict touches package-lock.json"
+          ensure_label "conflict:server-ts" "0052cc" "Merge conflict touches server.ts"
+          ensure_label "conflict:ci-yml" "1d76db" "Merge conflict touches .github/workflows/ci.yml"
+          ensure_label "conflict:pages-app" "006b75" "Merge conflict touches src/pages/app/"
+
+          if [[ "$LABEL_PROVISION_ERRORS" -gt 0 ]]; then
+            {
+              echo "### Conflict triage label provisioning"
+              echo "- ⚠️ Label provisioning errors: $LABEL_PROVISION_ERRORS"
+              echo ""
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+
       - name: Sync conflict triage labels
         shell: bash
         env:
@@ -370,11 +421,16 @@ jobs:
         run: |
           set -euo pipefail
 
-          if ! printf '%s\n' "${TRIAGE_JSON:-{}}" | jq -e 'type == "object"' >/dev/null 2>&1; then
+          if [[ -z "${TRIAGE_JSON:-}" ]] || ! printf '%s\n' "$TRIAGE_JSON" | jq -e 'type == "object"' >/dev/null 2>&1; then
             TRIAGE_JSON='{}'
           fi
 
+          LABEL_ADDED_COUNT=0
+          LABEL_REMOVED_COUNT=0
+          LABEL_ERROR_COUNT=0
+
           while IFS= read -r pr; do
+            [[ -z "$pr" ]] && continue
             PR_NUM=$(printf '%s\n' "$pr" | jq -r '.number')
             BASE_REF=$(printf '%s\n' "$pr" | jq -r '.baseRefName')
             MERGEABLE=$(printf '%s\n' "$pr" | jq -r '.mergeable')
@@ -395,26 +451,139 @@ jobs:
               ')
             fi
 
-            # Add missing desired labels (best-effort if label is not yet defined in repo).
+            # Add missing desired labels and surface API errors.
             if [[ -n "$DESIRED_LABELS" ]]; then
               while IFS= read -r lbl; do
                 [[ -z "$lbl" ]] && continue
                 if ! printf '%s\n' "$EXISTING_CONFLICT_LABELS" | grep -Fxq "$lbl"; then
-                  gh pr edit "$PR_NUM" --repo "$GITHUB_REPOSITORY" --add-label "$lbl" >/dev/null 2>&1 || true
+                  if ERR_OUT=$(gh pr edit "$PR_NUM" --repo "$GITHUB_REPOSITORY" --add-label "$lbl" 2>&1 >/dev/null); then
+                    LABEL_ADDED_COUNT=$((LABEL_ADDED_COUNT + 1))
+                  else
+                    ERR_SINGLE=$(printf '%s' "$ERR_OUT" | tr '\n' ' ' | sed 's/  */ /g; s/^ //; s/ $//')
+                    echo "::warning::PR #${PR_NUM}: failed to add label '${lbl}': ${ERR_SINGLE:-unknown error}"
+                    LABEL_ERROR_COUNT=$((LABEL_ERROR_COUNT + 1))
+                  fi
                 fi
               done <<< "$DESIRED_LABELS"
             fi
 
-            # Remove stale conflict/wave labels when no longer applicable.
+            # Remove stale conflict/wave labels when no longer applicable and surface API errors.
             if [[ -n "$EXISTING_CONFLICT_LABELS" ]]; then
               while IFS= read -r lbl; do
                 [[ -z "$lbl" ]] && continue
                 if [[ -z "$DESIRED_LABELS" ]] || ! printf '%s\n' "$DESIRED_LABELS" | grep -Fxq "$lbl"; then
-                  gh pr edit "$PR_NUM" --repo "$GITHUB_REPOSITORY" --remove-label "$lbl" >/dev/null 2>&1 || true
+                  if ERR_OUT=$(gh pr edit "$PR_NUM" --repo "$GITHUB_REPOSITORY" --remove-label "$lbl" 2>&1 >/dev/null); then
+                    LABEL_REMOVED_COUNT=$((LABEL_REMOVED_COUNT + 1))
+                  else
+                    ERR_SINGLE=$(printf '%s' "$ERR_OUT" | tr '\n' ' ' | sed 's/  */ /g; s/^ //; s/ $//')
+                    echo "::warning::PR #${PR_NUM}: failed to remove label '${lbl}': ${ERR_SINGLE:-unknown error}"
+                    LABEL_ERROR_COUNT=$((LABEL_ERROR_COUNT + 1))
+                  fi
                 fi
               done <<< "$EXISTING_CONFLICT_LABELS"
             fi
           done < <(printf '%s\n' "$OPEN_PRS" | jq -c '.[]' 2>/dev/null)
+
+          {
+            echo "### Conflict triage label sync"
+            echo "- Labels added: $LABEL_ADDED_COUNT"
+            echo "- Labels removed: $LABEL_REMOVED_COUNT"
+            echo "- Label edit errors: $LABEL_ERROR_COUNT"
+            echo ""
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Post conflict triage comments
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          OPEN_PRS: ${{ steps.fetch_prs.outputs.open_prs }}
+          TRIAGE_JSON: ${{ needs.conflict-triage.outputs.triage_json }}
+        run: |
+          set -euo pipefail
+
+          if [[ -z "${TRIAGE_JSON:-}" ]] || ! printf '%s\n' "$TRIAGE_JSON" | jq -e 'type == "object"' >/dev/null 2>&1; then
+            TRIAGE_JSON='{}'
+          fi
+
+          COMMENT_POSTED_COUNT=0
+          COMMENT_UPDATED_COUNT=0
+          COMMENT_UNCHANGED_COUNT=0
+          COMMENT_ERROR_COUNT=0
+
+          while IFS= read -r pr; do
+            [[ -z "$pr" ]] && continue
+            PR_NUM=$(printf '%s\n' "$pr" | jq -r '.number')
+            BASE_REF=$(printf '%s\n' "$pr" | jq -r '.baseRefName')
+            HAS_AUTO_MERGE=$(printf '%s\n' "$pr" | jq -r 'any(.labels[]?; .name == "auto-merge")')
+            HAS_MANUAL_OR_BLOCK=$(printf '%s\n' "$pr" | jq -r 'any(.labels[]?; .name == "manual-review" or .name == "do-not-merge")')
+
+            TRIAGE_ENTRY=$(printf '%s\n' "$TRIAGE_JSON" | jq -c --arg key "$PR_NUM" '.[$key] // null' 2>/dev/null || echo "null")
+            WAVE_LABEL=$(printf '%s\n' "$TRIAGE_ENTRY" | jq -r 'if . == null then "unclassified" else .wave end')
+            HOT_TAGS_MD=$(printf '%s\n' "$TRIAGE_ENTRY" | jq -r '
+              if . == null or (.hot_tags | length) == 0 then "none"
+              else (.hot_tags | map("`" + . + "`") | join(", "))
+              end
+            ')
+            CONFLICT_FILES_MD=$(printf '%s\n' "$TRIAGE_ENTRY" | jq -r '
+              if . == null or (.conflicting_files | length) == 0 then
+                "- _No conflicting file paths detected via `git merge-tree` (GitHub mergeability cache may be updating)._"
+              else
+                (.conflicting_files[:25] | map("- `" + . + "`") | join("\n")) +
+                (if .total_conflicts > 25 then "\n- _...and " + ((.total_conflicts - 25) | tostring) + " more file(s)_" else "" end)
+              end
+            ')
+            HAS_LOCKFILE=$(printf '%s\n' "$TRIAGE_ENTRY" | jq -r 'if . != null and ((.hot_tags // []) | index("conflict:package-lock")) != null then "true" else "false" end')
+
+            if [[ "$HAS_AUTO_MERGE" == "true" && "$HAS_MANUAL_OR_BLOCK" == "false" ]]; then
+              CONFLICT_HEADER="⚠️ **Auto-merge blocked — merge conflict detected**"$'\n\n'"This PR has conflicts with the base branch (\`origin/${BASE_REF}\`) and cannot be auto-merged."
+            else
+              CONFLICT_HEADER="⚠️ **Merge readiness blocked — merge conflict detected**"$'\n\n'"This PR has conflicts with the base branch (\`origin/${BASE_REF}\`) and cannot be merged until conflicts are resolved."
+            fi
+
+            CONFLICT_BODY="<!-- jules-conflict-triage -->"$'\n'"${CONFLICT_HEADER}"$'\n\n'"- **Recommended wave:** \`${WAVE_LABEL}\`"$'\n'"- **Hot-file tags:** ${HOT_TAGS_MD}"$'\n\n'"**Conflicting files:**"$'\n'"${CONFLICT_FILES_MD}"
+            if [[ "$HAS_LOCKFILE" == "true" ]]; then
+              CONFLICT_BODY+=$'\n\n'"**Lockfile regeneration:**"$'\n'"\`\`\`bash"$'\n'"git checkout --theirs package-lock.json && npm install --package-lock-only && npm ci"$'\n'"\`\`\`"
+            fi
+            CONFLICT_BODY+=$'\n\n'"Please rebase onto \`origin/${BASE_REF}\` in wave order to resolve conflicts."
+
+            EXISTING_COMMENT=$(gh api \
+              "repos/${GITHUB_REPOSITORY}/issues/${PR_NUM}/comments?per_page=100" \
+              --jq '[.[] | select((.body | contains("<!-- jules-conflict-triage -->")) or (.body | contains("Auto-merge blocked — merge conflict")))] | .[0] // empty' \
+              2>/dev/null || echo "")
+
+            if [[ -z "$EXISTING_COMMENT" ]]; then
+              if ERR_OUT=$(gh pr comment "$PR_NUM" --repo "$GITHUB_REPOSITORY" --body "$CONFLICT_BODY" 2>&1 >/dev/null); then
+                COMMENT_POSTED_COUNT=$((COMMENT_POSTED_COUNT + 1))
+              else
+                ERR_SINGLE=$(printf '%s' "$ERR_OUT" | tr '\n' ' ' | sed 's/  */ /g; s/^ //; s/ $//')
+                echo "::warning::PR #${PR_NUM}: failed to post conflict triage comment: ${ERR_SINGLE:-unknown error}"
+                COMMENT_ERROR_COUNT=$((COMMENT_ERROR_COUNT + 1))
+              fi
+            else
+              EXISTING_ID=$(printf '%s\n' "$EXISTING_COMMENT" | jq -r '.id // empty')
+              EXISTING_BODY=$(printf '%s\n' "$EXISTING_COMMENT" | jq -r '.body // ""')
+              if [[ -n "$EXISTING_ID" && "$EXISTING_BODY" != "$CONFLICT_BODY" ]]; then
+                if ERR_OUT=$(gh api -X PATCH "repos/${GITHUB_REPOSITORY}/issues/comments/${EXISTING_ID}" -f body="$CONFLICT_BODY" 2>&1 >/dev/null); then
+                  COMMENT_UPDATED_COUNT=$((COMMENT_UPDATED_COUNT + 1))
+                else
+                  ERR_SINGLE=$(printf '%s' "$ERR_OUT" | tr '\n' ' ' | sed 's/  */ /g; s/^ //; s/ $//')
+                  echo "::warning::PR #${PR_NUM}: failed to update conflict triage comment ${EXISTING_ID}: ${ERR_SINGLE:-unknown error}"
+                  COMMENT_ERROR_COUNT=$((COMMENT_ERROR_COUNT + 1))
+                fi
+              else
+                COMMENT_UNCHANGED_COUNT=$((COMMENT_UNCHANGED_COUNT + 1))
+              fi
+            fi
+          done < <(printf '%s\n' "$OPEN_PRS" | jq -c '.[] | select(.mergeable == "CONFLICTING" and (.baseRefName == "master" or .baseRefName == "main"))' 2>/dev/null)
+
+          {
+            echo "### Conflict triage comments"
+            echo "- Comments posted: $COMMENT_POSTED_COUNT"
+            echo "- Comments updated: $COMMENT_UPDATED_COUNT"
+            echo "- Comments unchanged: $COMMENT_UNCHANGED_COUNT"
+            echo "- Comment errors: $COMMENT_ERROR_COUNT"
+            echo ""
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Process auto-merge labeled PRs
         shell: bash
@@ -422,7 +591,6 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REPO: ${{ github.repository }}
           OPEN_PRS: ${{ steps.fetch_prs.outputs.open_prs }}
-          TRIAGE_JSON: ${{ needs.conflict-triage.outputs.triage_json }}
         run: |
           {
             echo "### Auto-merge eligible PRs"
@@ -479,50 +647,6 @@ jobs:
             if [[ "$MERGEABLE" == "CONFLICTING" ]]; then
               echo "| #$PR_NUM | $PR_TITLE | $IS_DRAFT | ⚠️ CONFLICTING | $CI_CONCLUSION | 🔴 Needs conflict resolution |" >> "$GITHUB_STEP_SUMMARY"
               CONFLICT_COUNT=$((CONFLICT_COUNT + 1))
-
-              TRIAGE_ENTRY=$(printf '%s\n' "${TRIAGE_JSON:-{}}" | jq -c --arg key "$PR_NUM" '.[$key] // null' 2>/dev/null || echo "null")
-              WAVE_LABEL=$(printf '%s\n' "$TRIAGE_ENTRY" | jq -r 'if . == null then "unclassified" else .wave end')
-              HOT_TAGS_MD=$(printf '%s\n' "$TRIAGE_ENTRY" | jq -r '
-                if . == null or (.hot_tags | length) == 0 then "none"
-                else (.hot_tags | map("`" + . + "`") | join(", "))
-                end
-              ')
-              CONFLICT_FILES_MD=$(printf '%s\n' "$TRIAGE_ENTRY" | jq -r '
-                if . == null or (.conflicting_files | length) == 0 then
-                  "- _No conflicting file paths detected via `git merge-tree` (GitHub mergeability cache may be updating)._"
-                else
-                  (.conflicting_files[:25] | map("- `" + . + "`") | join("\n")) +
-                  (if .total_conflicts > 25 then "\n- _...and " + ((.total_conflicts - 25) | tostring) + " more file(s)_" else "" end)
-                end
-              ')
-              HAS_LOCKFILE=$(printf '%s\n' "$TRIAGE_ENTRY" | jq -r 'if . != null and ((.hot_tags // []) | index("conflict:package-lock")) != null then "true" else "false" end')
-
-              CONFLICT_BODY="<!-- jules-conflict-triage -->"$'\n'"⚠️ **Auto-merge blocked — merge conflict detected**"$'\n\n'"This PR has conflicts with the base branch (\`origin/master\`) and cannot be auto-merged."$'\n\n'"- **Recommended wave:** \`${WAVE_LABEL}\`"$'\n'"- **Hot-file tags:** ${HOT_TAGS_MD}"$'\n\n'"**Conflicting files:**"$'\n'"${CONFLICT_FILES_MD}"
-              if [[ "$HAS_LOCKFILE" == "true" ]]; then
-                CONFLICT_BODY+=$'\n\n'"**Lockfile regeneration:**"$'\n'"\`\`\`bash"$'\n'"git checkout --theirs package-lock.json && npm install --package-lock-only && npm ci"$'\n'"\`\`\`"
-              fi
-              CONFLICT_BODY+=$'\n\n'"Please rebase onto \`origin/master\` in wave order to resolve conflicts."
-
-              EXISTING_COMMENT=$(gh api \
-                "repos/${GITHUB_REPOSITORY}/issues/${PR_NUM}/comments?per_page=100" \
-                --jq '[.[] | select((.body | contains("<!-- jules-conflict-triage -->")) or (.body | contains("Auto-merge blocked — merge conflict")))] | .[0] // empty' \
-                2>/dev/null || echo "")
-
-              if [[ -z "$EXISTING_COMMENT" ]]; then
-                gh pr comment "$PR_NUM" \
-                  --repo "$GITHUB_REPOSITORY" \
-                  --body "$CONFLICT_BODY" \
-                  2>&1 || true
-              else
-                EXISTING_ID=$(printf '%s\n' "$EXISTING_COMMENT" | jq -r '.id // empty')
-                EXISTING_BODY=$(printf '%s\n' "$EXISTING_COMMENT" | jq -r '.body // ""')
-                if [[ -n "$EXISTING_ID" && "$EXISTING_BODY" != "$CONFLICT_BODY" ]]; then
-                  gh api -X PATCH \
-                    "repos/${GITHUB_REPOSITORY}/issues/comments/${EXISTING_ID}" \
-                    -f body="$CONFLICT_BODY" \
-                    >/dev/null 2>&1 || true
-                fi
-              fi
               continue
             fi
 
