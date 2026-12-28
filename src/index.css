@@ -19,7 +19,7 @@
  *   - @import tailwindcss + self-hosted @font-face (Inter, Space Grotesk, JetBrains Mono;
  *     latin woff2 under /assets/fonts/ — no third-party font origin, LPD-011 2026-10-13)
  *   - @theme block; @custom-variant dark; :root / .dark variables
- *   - Typography scale (--text-display-xl/lg/md, --text-h1/h2/h3, --text-body/small/meta)
+ *   - Typography scale (--text-display-xl/lg/md, --text-h1/h2/h3, --text-body/small/meta/caption)
  *   - Elevation scale (--shadow-elevation-1/2/3 via var indirection, strengthened in .dark)
  *
  * DEPENDENCIES:
@@ -79,6 +79,9 @@
  *     (--link-prose, --link-prose-hover) across :root, .dark, and .public-editorial plus
  *     the shared @utility inline-prose-link class (>=3.0:1 link-to-prose, >=4.5:1 text-to-bg,
  *     hover/focus-visible underline, and focus-visible ring).
+ *   - 2026-12-27: Unlocked native OpenType fvar weight axes on self-hosted variable fonts
+ *     (Inter 100 900, JetBrains Mono 400 800) to eliminate browser faux-bolding, and added
+ *     --text-caption (0.625rem / 10px) as the compact GIS badge/caption floor below text-meta.
  *
  * AI AGENT NOTES:
  *   - Prefer semantic tokens (bg-canvas/elevated/muted/inverse/primary-fill, text-fg-primary/
@@ -102,7 +105,7 @@
 @font-face {
   font-family: "Inter";
   font-style: normal;
-  font-weight: 300 700;
+  font-weight: 100 900;
   font-display: swap;
   src: url("/assets/fonts/inter-latin-wght.woff2") format("woff2");
   unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
@@ -118,7 +121,7 @@
 @font-face {
   font-family: "JetBrains Mono";
   font-style: normal;
-  font-weight: 400 500;
+  font-weight: 400 800;
   font-display: swap;
   src: url("/assets/fonts/jetbrains-mono-latin-wght.woff2") format("woff2");
   unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
@@ -322,10 +325,11 @@
 
   /* Typography scale — semantic sizes (Tailwind v4 --text-* tokens).
      Generates utilities: text-display-xl/lg/md, text-h1/h2/h3,
-     text-body, text-small, text-meta.
+     text-body, text-small, text-meta, text-caption.
      2026-09-15 UI Evolution: aligned to spec — 64/52/40/32/24/20/16/14/12 px.
-     Prior: 72/56/40/32/24/18/15/13/11 px (tighter data-dense; kept as fallback
-     in component overrides where GIS density demands it). */
+     2026-12-27: added --text-caption (10px / 0.625rem) as the minimum compact
+     GIS badge, kbd, and metadata floor below text-meta (12px); sub-10px text is
+     disallowed in non-exempt UI files by verify-ui-ux-static-tokens.mjs. */
   --text-display-xl: 4rem;
   --text-display-xl--line-height: 1.05;
   --text-display-xl--letter-spacing: -0.02em;
@@ -348,6 +352,8 @@
   --text-small--line-height: 1.5;
   --text-meta: 0.75rem;
   --text-meta--line-height: 1.45;
+  --text-caption: 0.625rem;
+  --text-caption--line-height: 1.4;
 
   /* Spacing scale — consistent rhythm (Tailwind v4 --spacing-* tokens).
      Generates utilities: gap-workspace-xs/sm/md/lg/xl/2xl/3xl/4xl.
@@ -383,16 +389,18 @@
   --shadow-elevation-3: var(--elevation-3);
 
   /* Canvas Z-Index tokens — structured spatial hierarchy
-     Generates utilities: z-canvas, z-status, z-controls, z-tool-strip, z-dock, z-drawer, z-modal, z-toast
+     Generates utilities: z-canvas, z-status, z-controls, z-banner, z-tool-strip, z-dock, z-drawer, z-tooltip, z-modal, z-toast
      plus legacy aliases (z-overlays, z-rail, z-dialog) for complete backward compatibility. */
   --z-canvas: 0;
   --z-status: 10;
   --z-overlays: 10;
   --z-controls: 20;
+  --z-banner: 20;
   --z-tool-strip: 30;
   --z-rail: 30;
   --z-dock: 40;
   --z-drawer: 50;
+  --z-tooltip: 60;
   --z-dialog: 100;
   --z-modal: 100;
   --z-toast: 200;
@@ -413,6 +421,9 @@
 @utility z-controls {
   z-index: var(--z-controls);
 }
+@utility z-banner {
+  z-index: var(--z-banner);
+}
 @utility z-tool-strip {
   z-index: var(--z-tool-strip);
 }
@@ -424,6 +435,9 @@
 }
 @utility z-drawer {
   z-index: var(--z-drawer);
+}
+@utility z-tooltip {
+  z-index: var(--z-tooltip);
 }
 @utility z-dialog {
   z-index: var(--z-dialog);
