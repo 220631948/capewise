@@ -39,6 +39,9 @@
  *   Output: deterministic vector drawing commands on A4 PDFPage instances
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Added semantic onPaperAccent token to PdfPalette and migrated
+ *     drawSectionHeading and drawStandardizedFooters from primaryDark to onPaperAccent
+ *     while keeping banner fill selection on primaryDark.
  *   - 2026-12-27: Extracted reusable A4 layout primitives from dossierPdfService.ts
  *     and added wrapped tables, status pills, pagination cursor, and diagonal
  *     advisory watermark support for shared pdf-lib report pipelines.
@@ -55,6 +58,7 @@ import type { PDFDocument, PDFPage, PDFFont, RGB, Rotation } from 'pdf-lib';
 import {
   embedBrandingLogoInPdf,
   resolveContrastTextPalette,
+  resolveOnPaperAccentRgb,
 } from '@/services/branding/pdfBrandingAdapter';
 import type { ResolvedPdfBranding } from '@/services/branding/types';
 import { sanitizePdfText, wrapTextLines } from '@/services/pdf/pdfTextLayout';
@@ -74,6 +78,7 @@ export interface PdfPalette {
   white: RGB;
   primaryColor: RGB;
   primaryDark: RGB;
+  onPaperAccent: RGB;
   headerText: RGB;
   headerSubtext: RGB;
   darkHeaderText: RGB;
@@ -122,11 +127,17 @@ export function createPdfPalette(rgb: RgbFactory, branding: ResolvedPdfBranding)
   const primaryDark = branding.isWhiteLabeled
     ? rgb(branding.primaryDarkRgb.r, branding.primaryDarkRgb.g, branding.primaryDarkRgb.b)
     : rgb(canonicalPrimaryDark.r, canonicalPrimaryDark.g, canonicalPrimaryDark.b);
+  const resolvedOnPaperAccent =
+    branding.onPaperAccentRgb ?? resolveOnPaperAccentRgb(branding.primaryRgb);
+  const onPaperAccent = branding.isWhiteLabeled
+    ? rgb(resolvedOnPaperAccent.r, resolvedOnPaperAccent.g, resolvedOnPaperAccent.b)
+    : rgb(canonicalPrimaryDark.r, canonicalPrimaryDark.g, canonicalPrimaryDark.b);
 
   return {
     white: rgb(1, 1, 1),
     primaryColor,
     primaryDark,
+    onPaperAccent,
     headerText: rgb(
       primaryContrast.textRgb.r,
       primaryContrast.textRgb.g,
@@ -391,7 +402,7 @@ export function drawSectionHeading(
     y: cursor.y,
     size: 10,
     font: cursor.fontBold,
-    color: cursor.palette.primaryDark,
+    color: cursor.palette.onPaperAccent,
   });
   cursor.y -= 6;
   cursor.page.drawLine({
@@ -668,7 +679,7 @@ export function drawWrappedTable(
 export interface StandardizedFooterOptions {
   fontRegular: PDFFont;
   fontBold: PDFFont;
-  palette: Pick<PdfPalette, 'dividerColor' | 'textMuted' | 'primaryDark'>;
+  palette: Pick<PdfPalette, 'dividerColor' | 'textMuted' | 'onPaperAccent'>;
   statutoryNotice: string;
   secondaryLine: string;
   customDisclaimer?: string;
@@ -731,7 +742,7 @@ export function drawStandardizedFooters(
       y: footerY + 2,
       size: 6.4,
       font: options.fontBold,
-      color: options.palette.primaryDark,
+      color: options.palette.onPaperAccent,
     });
 
     page.drawText(`Page ${i + 1} of ${totalPages}`, {

@@ -168,6 +168,9 @@ export function createValuationAppealPacketHandler(
         const primaryDark = resolvedBranding.isWhiteLabeled
           ? rgb(resolvedBranding.primaryDarkRgb.r, resolvedBranding.primaryDarkRgb.g, resolvedBranding.primaryDarkRgb.b)
           : rgb(0.03, 0.40, 0.60);
+        const onPaperAccent = resolvedBranding.isWhiteLabeled
+          ? rgb(resolvedBranding.onPaperAccentRgb.r, resolvedBranding.onPaperAccentRgb.g, resolvedBranding.onPaperAccentRgb.b)
+          : rgb(0.03, 0.40, 0.60);
         const surface900 = rgb(0.06, 0.09, 0.16);
         const surface700 = rgb(0.20, 0.25, 0.35);
         const surface500 = rgb(0.39, 0.45, 0.55);
@@ -214,7 +217,7 @@ export function createValuationAppealPacketHandler(
 
         // Tracking Stamp Card
         page1.drawRectangle({ x: margin, y: p1Cursor - 36, width: pageWidth - margin * 2, height: 36, color: cardBg, borderColor: border, borderWidth: 1 });
-        drawTextOnPage(page1, `OFFICIAL OBJECTION NUMBER: ${objectionNumber}`, margin + 12, p1Cursor - 14, 8, primaryDark, fontBold);
+        drawTextOnPage(page1, `OFFICIAL OBJECTION NUMBER: ${objectionNumber}`, margin + 12, p1Cursor - 14, 8, onPaperAccent, fontBold);
         drawTextOnPage(page1, `DATE LODGED: ${timestamp}  ·  SG 21-DIGIT CODE: ${sg21Code}  ·  STATUS: PENDING ADJUDICATION`, margin + 12, p1Cursor - 27, 6.5, surface700, fontMono);
         p1Cursor -= 48;
 
@@ -300,9 +303,9 @@ export function createValuationAppealPacketHandler(
 
         drawTextOnPage(page1, `CERTIFIED MONTHLY RATES: R ${currentRatesMonthly.toLocaleString()} / mo`, margin + 12, p1Cursor - 52, 7.5, surface500);
         drawTextOnPage(page1, `PROPOSED MONTHLY RATES: R ${proposedRatesMonthly.toLocaleString()} / mo`, margin + 180, p1Cursor - 52, 7.5, successColor, fontBold);
-        drawTextOnPage(page1, `MONTHLY SAVINGS: R ${monthlySavings.toLocaleString()} / mo`, margin + 350, p1Cursor - 52, 7.5, primaryDark, fontBold);
+        drawTextOnPage(page1, `MONTHLY SAVINGS: R ${monthlySavings.toLocaleString()} / mo`, margin + 350, p1Cursor - 52, 7.5, onPaperAccent, fontBold);
 
-        drawTextOnPage(page1, `PROJECTED 5-YEAR VALUATION CYCLE SAVINGS: R ${fiveYearSavings.toLocaleString()} ZAR (CUMULATIVE TAX RELIEF)`, margin + 12, p1Cursor - 68, 8, primaryDark, fontBold);
+        drawTextOnPage(page1, `PROJECTED 5-YEAR VALUATION CYCLE SAVINGS: R ${fiveYearSavings.toLocaleString()} ZAR (CUMULATIVE TAX RELIEF)`, margin + 12, p1Cursor - 68, 8, onPaperAccent, fontBold);
 
         // Page 1 Footer
         const footerBrandPrefix = resolvedBranding.isWhiteLabeled
@@ -337,7 +340,7 @@ export function createValuationAppealPacketHandler(
         groundsList.forEach((g) => {
           const isChecked = selectedGrounds.includes(g.code);
           page2.drawRectangle({ x: margin, y: p2Cursor - 18, width: pageWidth - margin * 2, height: 18, color: isChecked ? rgb(0.95, 0.98, 1) : cardBg, borderColor: isChecked ? primary : border, borderWidth: isChecked ? 1 : 0.5 });
-          drawTextOnPage(page2, isChecked ? '[X]' : '[ ]', margin + 8, p2Cursor - 12, 7.5, isChecked ? primaryDark : surface500, fontBold);
+          drawTextOnPage(page2, isChecked ? '[X]' : '[ ]', margin + 8, p2Cursor - 12, 7.5, isChecked ? onPaperAccent : surface500, fontBold);
           drawTextOnPage(page2, `${g.ref} - ${g.title}`, margin + 28, p2Cursor - 12, 7, surface900, isChecked ? fontBold : font);
           p2Cursor -= 21;
         });

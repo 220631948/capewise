@@ -48,15 +48,29 @@ import path from 'node:path';
 import { describe, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import zlib from 'node:zlib';
-import { PDFArray, PDFDocument, PDFName, PDFRawStream } from 'pdf-lib';
+import { PDFArray, PDFDocument, PDFName, PDFRawStream, StandardFonts, rgb } from 'pdf-lib';
 import { buildPropertyReportPdfBytes } from '@/services/pdf/propertyReportPdfBuilder';
 import { buildDealMemoPdfBytes } from '@/services/pdf/dealMemoPdfBuilder';
 import {
+  buildDossierPdfDocument,
   buildDossierPdfFromPayload,
+  buildStatutorySummaryPdf,
   DEFAULT_ADVISORY_WATERMARK_TEXT,
 } from '@/services/dossierPdfService';
+import {
+  A4_PAGE_WIDTH,
+  DEFAULT_MARGIN_X,
+  DEFAULT_RESERVED_FOOTER_HEIGHT,
+  type PdfDrawRecord,
+} from '@/services/pdf/pdfDocumentEngine';
+import {
+  createPdfCursor,
+  createPdfPalette,
+  drawSectionHeading,
+  drawStandardizedFooters,
+} from '@/services/pdf/pdfLayoutPrimitives';
 import { FeasibilityDossierService } from '@/services/permitwise/FeasibilityDossierService';
-import { resolvePdfBranding } from '@/services/branding/pdfBrandingAdapter';
+import { computeContrastRatio, resolvePdfBranding } from '@/services/branding/pdfBrandingAdapter';
 import { DataConfidenceTier } from '@/types/confidence';
 import type { DealRecord } from '@/types/domain';
 import type { ErfRecord } from '@/types/spatial';
@@ -361,5 +375,238 @@ describe('Shared pdf-lib Vector Report Pipelines', () => {
       assert.doesNotMatch(src, /react-to-print/, `${relPath} must not import react-to-print`);
       assert.doesNotMatch(src, /window\.print\s*\(/, `${relPath} must not invoke window.print()`);
     }
+  });
+
+  test('6. Tier 2 R450 dossier for valued R450,000 SR1 parcel renders R 0 / month, omits ADR-0025, and renders bounded options.notes', async () => {
+    const lowValueSr1Erf: ErfRecord = {
+      id: 'ERF-4501-MITCHELLS-PLAIN',
+      erfNumber: '4501',
+      propertyId: 'C01600070000450100000',
+      allotmentArea: 'Mitchells Plain',
+      suburb: 'Mitchells Plain',
+      areaSqm: 310,
+      zoning: 'SR1',
+      lastValuation: 450_000,
+      center: { lng: 18.618, lat: -34.048 },
+    };
+
+    const payload = await FeasibilityDossierService.generateDossier(lowValueSr1Erf, {
+      profile: 'TIER_2_FEASIBILITY',
+      opportunityScore: 76,
+      departuresCount: 0,
+      fixedTimestamp: '2026-12-28T10:00:00.000Z',
+    });
+
+    const longAdvisoryNotes = [
+      'Client Advisory Note: Parcel valuation (R450,000) falls below the R620,000 residential rates-free threshold.',
+      'Confirm Title Deed restrictive conditions and building line encroachments prior to transfer.',
+      ...Array.from(
+        { length: 12 },
+        (_, i) =>
+          `Additional due-diligence note paragraph ${i + 1}: Verify municipal sewer servitude clearance and stormwater connection availability before lodging plan submissions.`
+      ),
+    ].join('\n');
+
+    let auditRecords: readonly PdfDrawRecord[] = [];
+    const pdfBytes = await buildDossierPdfFromPayload(payload, {
+      branding: ENTERPRISE_BRANDING,
+      notes: longAdvisoryNotes,
+      onLayoutAudit: (records) => {
+        auditRecords = records;
+      },
+    });
+
+    const allText = (await extractPageTexts(pdfBytes)).join('\n');
+    assert.match(allText, /R 0 \/ month/, 'Valued zero-rated residential parcel must render R 0 / month');
+    assert.doesNotMatch(
+      allText,
+      /MODEL A: PROMULGATED SLIDING TARIFF[\s\S]{0,60}N\/A/,
+      'Model A must not turn valid R 0 / month into N/A'
+    );
+    assert.doesNotMatch(allText, /ADR-0025/, 'Paid Tier 2 dossier must not print internal ADR-0025 jargon');
+    assert.match(allText, /DEVELOPMENT OPPORTUNITY SCORING \(MULTI-CRITERIA WEIGHTING\)/);
+    assert.match(allText, /ADVISORY NOTES/);
+    assert.match(allText, /falls below the R620,000 residential rates-free threshold/);
+
+    // Verify all body draws (including long notes) stay within margins and above footer band
+    assert.ok(auditRecords.length > 0, 'Expected layout audit records');
+    for (const rec of auditRecords) {
+      assert.ok(rec.x >= DEFAULT_MARGIN_X - 0.01, `Draw "${rec.text}" clipped left margin`);
+      assert.ok(
+        rec.x + rec.width <= A4_PAGE_WIDTH - DEFAULT_MARGIN_X + 0.01,
+        `Draw "${rec.text}" exceeded right margin`
+      );
+      if (rec.zone === 'body') {
+        assert.ok(
+          rec.y >= DEFAULT_RESERVED_FOOTER_HEIGHT - 0.01,
+          `Body text "${rec.text}" overlapped reserved footer band (y=${rec.y})`
+        );
+      }
+    }
+
+    // Verify buildDossierPdfDocument forwards options.notes
+    const forwardedBytes = await buildDossierPdfDocument({
+      erfNumber: '4501',
+      suburb: 'Mitchells Plain',
+      coordinates: [18.618, -34.048],
+      zoningCode: 'SR1',
+      extentM2: 310,
+      municipalValuationZar: 450_000,
+      notes: 'Forwarded legacy advisor note for Erf 4501.',
+    });
+    const forwardedText = (await extractPageTexts(forwardedBytes)).join('\n');
+    assert.match(forwardedText, /ADVISORY NOTES/);
+    assert.match(forwardedText, /Forwarded legacy advisor note for Erf 4501\./);
+  });
+
+  test('7. Pale white-label branding uses contrast-safe onPaperAccent for headings, footers, provenance, and map labels', async () => {
+    const paleBrand = resolvePdfBranding(
+      {
+        agencyName: 'Sunshine Coast Realty',
+        primaryColorHex: '#fef08a',
+        whiteLabeling: true,
+      },
+      { enterpriseEligible: true }
+    );
+    const expectedOnPaper = paleBrand.onPaperAccentRgb;
+    const rawPrimaryDark = paleBrand.primaryDarkRgb;
+    assert.ok(
+      computeContrastRatio(rawPrimaryDark, { r: 1, g: 1, b: 1 }) < 4.5,
+      'Sanity check: #fef08a primaryDarkRgb is below 4.5:1 on white'
+    );
+    assert.ok(
+      computeContrastRatio(expectedOnPaper, { r: 1, g: 1, b: 1 }) >= 4.5 &&
+        computeContrastRatio(expectedOnPaper, { r: 0.97, g: 0.98, b: 0.99 }) >= 4.5
+    );
+
+    const extractRawStreams = async (pdfBytes: Uint8Array): Promise<string[]> => {
+      const doc = await PDFDocument.load(pdfBytes);
+      const streams: string[] = [];
+      for (const page of doc.getPages()) {
+        const ref = page.node.get(PDFName.of('Contents'));
+        const obj = ref ? doc.context.lookup(ref) : undefined;
+        const parts: string[] = [];
+        const add = (item: unknown) => {
+          if (item instanceof PDFRawStream) {
+            try {
+              parts.push(zlib.inflateSync(item.contents).toString('latin1'));
+            } catch {
+              parts.push(Buffer.from(item.contents).toString('latin1'));
+            }
+          }
+        };
+        if (obj instanceof PDFRawStream) add(obj);
+        else if (obj instanceof PDFArray) {
+          for (let i = 0; i < obj.size(); i++) add(doc.context.lookup(obj.get(i)));
+        }
+        streams.push(parts.join('\n'));
+      }
+      return streams;
+    };
+
+    const hasRgbFillOperator = (
+      stream: string,
+      target: { r: number; g: number; b: number }
+    ): boolean => {
+      const re = /([0-9.]+)\s+([0-9.]+)\s+([0-9.]+)\s+rg/g;
+      for (const m of stream.matchAll(re)) {
+        const r = Number(m[1]);
+        const g = Number(m[2]);
+        const b = Number(m[3]);
+        if (
+          Math.abs(r - target.r) < 0.01 &&
+          Math.abs(g - target.g) < 0.01 &&
+          Math.abs(b - target.b) < 0.01
+        ) {
+          return true;
+        }
+      }
+      return false;
+    };
+
+    // A) pdfLayoutPrimitives: drawSectionHeading and drawStandardizedFooters consume onPaperAccent
+    const primDoc = await PDFDocument.create();
+    const primReg = await primDoc.embedFont(StandardFonts.Helvetica);
+    const primBold = await primDoc.embedFont(StandardFonts.HelveticaBold);
+    const primPalette = createPdfPalette(rgb, paleBrand);
+    const cursor = createPdfCursor({
+      pdfDoc: primDoc,
+      fontRegular: primReg,
+      fontBold: primBold,
+      palette: primPalette,
+      rgb,
+    });
+    drawSectionHeading(cursor, 'ON-PAPER HEADING');
+    drawStandardizedFooters(primDoc, {
+      fontRegular: primReg,
+      fontBold: primBold,
+      palette: primPalette,
+      statutoryNotice: 'Statutory notice line',
+      secondaryLine: 'VERIFICATION FOOTER LINE',
+    });
+    const primStreams = await extractRawStreams(await primDoc.save());
+    assert.ok(
+      hasRgbFillOperator(primStreams[0], expectedOnPaper),
+      'pdfLayoutPrimitives heading & footer must paint with onPaperAccentRgb'
+    );
+    assert.equal(
+      hasRgbFillOperator(primStreams[0], rawPrimaryDark),
+      false,
+      'pdfLayoutPrimitives heading & footer must not paint with low-contrast primaryDarkRgb'
+    );
+
+    // B) dossierPdfService: Page 1 headings/map/footer use onPaperAccent; Page 2 banner keeps primaryDark
+    const payload = await FeasibilityDossierService.generateDossier(MOCK_ERF, {
+      profile: 'TIER_2_FEASIBILITY',
+      fixedTimestamp: '2026-12-28T10:00:00.000Z',
+    });
+    const dossierBytes = await buildDossierPdfFromPayload(payload, { branding: paleBrand });
+    const dossierStreams = await extractRawStreams(dossierBytes);
+    assert.ok(
+      hasRgbFillOperator(dossierStreams[0], expectedOnPaper),
+      'Dossier Page 1 headings, map labels, and verification footer must use onPaperAccentRgb'
+    );
+    assert.equal(
+      hasRgbFillOperator(dossierStreams[0], rawPrimaryDark),
+      false,
+      'Dossier Page 1 must not paint on-paper text with low-contrast primaryDarkRgb'
+    );
+    assert.ok(
+      hasRgbFillOperator(dossierStreams[1], rawPrimaryDark),
+      'Dossier Page 2 header banner must preserve primaryDarkRgb fill'
+    );
+
+    // C) buildStatutorySummaryPdf: provenance, headings, and footer use onPaperAccent
+    const statutoryBytes = await buildStatutorySummaryPdf({
+      dossierType: 'rezoning',
+      title: 'Rezoning Screening Brief',
+      erfNumber: '1029',
+      parcelId: 'ERF-1029',
+      suburb: 'Claremont',
+      projectId: 'proj-1',
+      dossierId: 'dos-1',
+      version: 1,
+      coordinates: [18.465, -33.985],
+      provenance: {
+        parcelSource: 'live-cadastre',
+        heritageSource: 'cct-odp-split3-live',
+        datasetId: 'ds-1',
+        retrievedAt: '2026-12-28T10:00:00.000Z',
+      },
+      sections: [{ heading: 'Zoning Summary', rows: [{ label: 'Base', value: 'SR1' }] }],
+      narrative: 'Advisory planning motivation text.',
+      disclaimer: 'Advisory disclaimer.',
+      branding: paleBrand,
+    });
+    const statutoryStreams = await extractRawStreams(statutoryBytes);
+    assert.ok(
+      hasRgbFillOperator(statutoryStreams[0], expectedOnPaper),
+      'Statutory summary headings, provenance, and footer must use onPaperAccentRgb'
+    );
+    assert.equal(
+      hasRgbFillOperator(statutoryStreams[0], rawPrimaryDark),
+      false,
+      'Statutory summary must not paint on-paper text with low-contrast primaryDarkRgb'
+    );
   });
 });

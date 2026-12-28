@@ -677,9 +677,9 @@ function createSheetPalette(
   return {
     accent: rgb(branding.primaryRgb.r, branding.primaryRgb.g, branding.primaryRgb.b),
     accentDark: rgb(
-      branding.primaryDarkRgb.r,
-      branding.primaryDarkRgb.g,
-      branding.primaryDarkRgb.b
+      branding.onPaperAccentRgb.r,
+      branding.onPaperAccentRgb.g,
+      branding.onPaperAccentRgb.b
     ),
     paper: rgb(1, 1, 1),
     panelBg: rgb(0.965, 0.973, 0.984),

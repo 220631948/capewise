@@ -37,6 +37,10 @@
  *   - @/utils/feasibilityDossierBuilder (buildBaseFeasibilityDossierPayload)
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Added semantic onPaperAccent token to DossierPalette and migrated
+ *     on-paper headings, map labels, provenance values, and verification footers off
+ *     primaryDark; fixed zero-rate residential formatting (R 0 / month), removed
+ *     internal ADR-0025 wording, and rendered/forwarded options.notes.
  *   - 2026-12-27: Migrated buildDossierPdfFromPayload and buildStatutorySummaryPdf
  *     to the declarative block-flow PdfDocumentEngine with auto-pagination,
  *     consolidated WinAnsi sanitization, WCAG 2.1 banner contrast tokens,
@@ -117,6 +121,7 @@ type RgbFactory = (red: number, green: number, blue: number) => RGB;
 interface DossierPalette {
   primaryColor: RGB;
   primaryDark: RGB;
+  onPaperAccent: RGB;
   primaryOnColor: RGB;
   primaryOnColorMuted: RGB;
   primaryDarkOnColor: RGB;
@@ -140,6 +145,11 @@ function createDossierPalette(rgb: RgbFactory, branding: ResolvedPdfBranding): D
   return {
     primaryColor: rgb(branding.primaryRgb.r, branding.primaryRgb.g, branding.primaryRgb.b),
     primaryDark: rgb(branding.primaryDarkRgb.r, branding.primaryDarkRgb.g, branding.primaryDarkRgb.b),
+    onPaperAccent: rgb(
+      branding.onPaperAccentRgb.r,
+      branding.onPaperAccentRgb.g,
+      branding.onPaperAccentRgb.b
+    ),
     primaryOnColor: rgb(
       branding.primaryOnColorRgb.r,
       branding.primaryOnColorRgb.g,
@@ -316,18 +326,18 @@ export async function buildDossierPdfFromPayload(
     backgroundColor: palette.mapBg,
     borderColor: palette.dividerColor,
     parcelFillColor: palette.parcelFill,
-    parcelBorderColor: palette.primaryColor,
+    parcelBorderColor: palette.onPaperAccent,
     titleColor: palette.textMuted,
-    primaryLabelColor: palette.primaryDark,
+    primaryLabelColor: palette.onPaperAccent,
     secondaryLabelColor: palette.textMuted,
-    compassColor: palette.primaryColor,
+    compassColor: palette.onPaperAccent,
     bottomGap: 12,
   });
 
   // 3. DMS 2015 Base Zoning Rights (Two-Column Auto-Wrapping List)
   engine.drawSectionHeading({
     text: `ZONING RIGHTS: ${payload.zoning.code} - ${payload.zoning.schemeName.toUpperCase()}`,
-    color: palette.primaryDark,
+    color: palette.onPaperAccent,
     dividerColor: palette.dividerColor,
     size: 9.5,
     keepWithNextHeight: 40,
@@ -351,7 +361,7 @@ export async function buildDossierPdfFromPayload(
   // 4. Municipal Rates & Dual-Model Panel
   engine.drawSectionHeading({
     text: 'MUNICIPAL VALUATION & STATUTORY RATES UNDERWRITING',
-    color: palette.primaryDark,
+    color: palette.onPaperAccent,
     dividerColor: palette.dividerColor,
     size: 9.5,
     keepWithNextHeight: 75,
@@ -379,14 +389,20 @@ export async function buildDossierPdfFromPayload(
   engine.drawDualRateCards({
     left: {
       heading: 'MODEL A: PROMULGATED SLIDING TARIFF',
-      figure: promMonthly ? `R ${Math.round(promMonthly).toLocaleString()} / month` : 'N/A',
+      figure:
+        typeof promMonthly === 'number' && Number.isFinite(promMonthly)
+          ? `R ${Math.round(promMonthly).toLocaleString()} / month`
+          : 'N/A',
       subtext: payload.municipalRates.promulgatedModel.rateFactor
         ? `Factor: ${payload.municipalRates.promulgatedModel.rateFactor} (coctFY2025)`
         : 'Unvalued parcel',
     },
     right: {
       heading: 'MODEL B: CITY AMENDED 2026/27 RATES',
-      figure: interimMonthly ? `R ${Math.round(interimMonthly).toLocaleString()} / month` : 'N/A',
+      figure:
+        typeof interimMonthly === 'number' && Number.isFinite(interimMonthly)
+          ? `R ${Math.round(interimMonthly).toLocaleString()} / month`
+          : 'N/A',
       subtext: payload.municipalRates.interimUniformModel.rateFactor
         ? `Factor: ${payload.municipalRates.interimUniformModel.rateFactor} (${(payload.municipalRates.interimUniformModel.rateFactor * 100).toFixed(2)}% Base; R620,000 rates-free residential)`
         : 'Unvalued parcel',
@@ -494,7 +510,7 @@ export async function buildDossierPdfFromPayload(
     const score = payload.opportunityScoring;
     if (score) {
       engine.drawSectionHeading({
-        text: 'DEVELOPMENT OPPORTUNITY SCORING (ADR-0025 MCDA WEIGHTING)',
+        text: 'DEVELOPMENT OPPORTUNITY SCORING (MULTI-CRITERIA WEIGHTING)',
         color: palette.textDark,
         dividerColor: palette.dividerColor,
         size: 9.5,
@@ -547,6 +563,28 @@ export async function buildDossierPdfFromPayload(
     });
   }
 
+  // Optional caller-supplied Advisory Notes bounded by PdfDocumentEngine margins & pagination
+  const trimmedNotes = typeof options?.notes === 'string' ? options.notes.trim() : '';
+  if (trimmedNotes.length > 0) {
+    engine.drawSectionHeading({
+      text: 'ADVISORY NOTES',
+      color: palette.onPaperAccent,
+      dividerColor: palette.dividerColor,
+      size: 9.5,
+      keepWithNextHeight: 28,
+      bottomGap: 8,
+    });
+
+    engine.drawParagraphs({
+      text: trimmedNotes,
+      color: palette.textDark,
+      size: 8,
+      lineHeight: 11,
+      indentX: 6,
+      bottomGap: 10,
+    });
+  }
+
   // Multi-line custom white-label disclaimer flowing cleanly above the final footer
   if (resolvedBranding.customDisclaimer) {
     engine.drawCustomDisclaimer(resolvedBranding.customDisclaimer, {
@@ -563,7 +601,7 @@ export async function buildDossierPdfFromPayload(
       'STATUTORY NOTICE: Automated spatial intelligence under CoCT Policy 27781. Not a formal s42 zoning certificate or SACPLAN advice.',
     noticeColor: palette.textMuted,
     verificationText: `VERIFICATION: https://capewise.io/verify/${payload.legalAndProvenance.shortCode}   |   SEAL: ${payload.legalAndProvenance.cryptographicSealSha256.slice(0, 16)}...`,
-    verificationColor: palette.primaryDark,
+    verificationColor: palette.onPaperAccent,
     pageNumberColor: palette.textMuted,
     noticeSize: 6.5,
     verificationSize: 6.5,
@@ -657,7 +695,17 @@ export async function buildDossierPdfDocument(
     payload = await buildLocalTier1FallbackPayload(options);
   }
 
-  return await buildDossierPdfFromPayload(payload, branding !== undefined ? { branding } : undefined);
+  const pdfOptions: DossierPdfOptions = {};
+  if (branding !== undefined) {
+    pdfOptions.branding = branding;
+  }
+  if (options.notes !== undefined) {
+    pdfOptions.notes = options.notes;
+  }
+  return await buildDossierPdfFromPayload(
+    payload,
+    Object.keys(pdfOptions).length > 0 ? pdfOptions : undefined
+  );
 }
 
 export interface StatutorySummaryPdfOptions {
@@ -804,7 +852,7 @@ export async function buildStatutorySummaryPdf(
         label: 'PROVENANCE',
         value: `${provenanceTokens}   |   PROJECT: ${options.projectId || 'Unlinked'}   |   DOSSIER: ${options.dossierId || 'Unsaved'}`,
         valueBold: true,
-        valueColor: palette.primaryDark,
+        valueColor: palette.onPaperAccent,
         size: 7,
       },
     ],
@@ -814,7 +862,7 @@ export async function buildStatutorySummaryPdf(
   for (const section of options.sections) {
     engine.drawSectionHeading({
       text: section.heading.toUpperCase(),
-      color: palette.primaryDark,
+      color: palette.onPaperAccent,
       dividerColor: palette.dividerColor,
       size: 9.5,
       keepWithNextHeight: 28,
@@ -836,7 +884,7 @@ export async function buildStatutorySummaryPdf(
   if (options.narrative && options.narrative.trim()) {
     engine.drawSectionHeading({
       text: 'STATUTORY NARRATIVE / MOTIVATION DRAFT (ADVISORY)',
-      color: palette.primaryDark,
+      color: palette.onPaperAccent,
       dividerColor: palette.dividerColor,
       size: 9.5,
       keepWithNextHeight: 26,
@@ -881,7 +929,7 @@ export async function buildStatutorySummaryPdf(
       'STATUTORY NOTICE: Non-authoritative advisory brief. Formal approvals require CoCT / HWC / SACPLAN / registered valuer verification.',
     noticeColor: palette.textMuted,
     verificationText: `VERIFICATION: https://capewise.io/verify/${shortCode}  |  PROVENANCE: ${options.provenance.parcelSource}  |  DIGEST: ${digestHex}`,
-    verificationColor: palette.primaryDark,
+    verificationColor: palette.onPaperAccent,
     pageNumberColor: palette.textMuted,
     noticeSize: 6.3,
     verificationSize: 6.3,

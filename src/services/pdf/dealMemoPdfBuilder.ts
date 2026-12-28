@@ -568,7 +568,7 @@ export async function buildDealMemoPdfBytes(
       y: zBottom + 10,
       size: 9,
       font: fontBold,
-      color: idx === 1 && zoningInfo.floorFactor != null ? palette.primaryDark : palette.textDark,
+      color: idx === 1 && zoningInfo.floorFactor != null ? palette.onPaperAccent : palette.textDark,
     });
   });
   cursor.y = zBottom - 8;

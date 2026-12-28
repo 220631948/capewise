@@ -19,9 +19,11 @@ import {
   buildBrandedFilename,
   computeContrastRatio,
   computeRelativeLuminance,
+  darkenRgb,
   hexToRgbRatio,
   resolveAccentColorHex,
   resolveContrastTextPalette,
+  resolveOnPaperAccentRgb,
   resolvePdfBranding,
   tryFetchLogoPngBytes,
 } from '../pdfBrandingAdapter.ts';
@@ -540,5 +542,77 @@ describe('Shared PDF Branding Adapter', () => {
       const direct = resolveContrastTextPalette(hexToRgbRatio(hex));
       assert.deepEqual(direct.textRgb, resolved.headerTextRgb);
     }
+  });
+
+  it('computes onPaperAccentRgb with >= 4.5:1 contrast on white and mapBg while preserving primaryDarkRgb 0.7 darken ratio', () => {
+    const whiteBg = { r: 1, g: 1, b: 1 };
+    const mapBg = { r: 0.97, g: 0.98, b: 0.99 };
+    const testColors = [
+      '#fef08a',
+      '#f1f5f9',
+      '#e0f2fe',
+      '#ffffff',
+      '#000000',
+      '#0f172a',
+      '#1e3a8a',
+      '#0284c7',
+      '#0d9488',
+      '#059669',
+      '#334155',
+      '#7f1d1d',
+      '#dc2626',
+      '#f97316',
+      '#facc15',
+      '#fde047',
+      '#22c55e',
+      '#38bdf8',
+      '#a855f7',
+      '#ec4899',
+      '#767676',
+      '#808080',
+      '#94a3b8',
+      '#e2e8f0',
+    ];
+
+    for (const hex of testColors) {
+      const resolved = resolvePdfBranding({
+        agencyName: 'Contrast Test Agency',
+        primaryColorHex: hex,
+        whiteLabeling: true,
+      });
+
+      const expectedPrimaryDark = darkenRgb(resolved.primaryRgb, 0.7);
+      assert.ok(
+        Math.abs(resolved.primaryDarkRgb.r - expectedPrimaryDark.r) < 1e-9 &&
+          Math.abs(resolved.primaryDarkRgb.g - expectedPrimaryDark.g) < 1e-9 &&
+          Math.abs(resolved.primaryDarkRgb.b - expectedPrimaryDark.b) < 1e-9,
+        `primaryDarkRgb for ${hex} must keep 0.7 darken ratio`
+      );
+
+      const whiteRatio = computeContrastRatio(resolved.onPaperAccentRgb, whiteBg);
+      const mapRatio = computeContrastRatio(resolved.onPaperAccentRgb, mapBg);
+      assert.ok(
+        whiteRatio >= 4.5,
+        `Expected onPaperAccentRgb >= 4.5:1 on #ffffff for ${hex}, got ${whiteRatio.toFixed(2)}:1`
+      );
+      assert.ok(
+        mapRatio >= 4.5,
+        `Expected onPaperAccentRgb >= 4.5:1 on mapBg for ${hex}, got ${mapRatio.toFixed(2)}:1`
+      );
+      assert.deepEqual(resolved.onPaperAccentRgb, resolveOnPaperAccentRgb(resolved.primaryRgb));
+    }
+
+    // Backfills onPaperAccentRgb when a partial pre-resolved branding object omits it
+    const full = resolvePdfBranding({
+      agencyName: 'Partial Legacy Caller',
+      primaryColorHex: '#fef08a',
+      whiteLabeling: true,
+    });
+    const partial = { ...full } as Record<string, unknown>;
+    delete partial.onPaperAccentRgb;
+    const backfilled = resolvePdfBranding(partial as unknown as typeof full);
+    assert.ok(backfilled.onPaperAccentRgb, 'Expected resolvePdfBranding to backfill onPaperAccentRgb');
+    assert.ok(computeContrastRatio(backfilled.onPaperAccentRgb, whiteBg) >= 4.5);
+    assert.ok(computeContrastRatio(backfilled.onPaperAccentRgb, mapBg) >= 4.5);
   });
 });

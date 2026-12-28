@@ -179,6 +179,13 @@ async function buildSolarDossierPdfDocument(
   const primaryDark = resolvedBranding.isWhiteLabeled
     ? rgb(resolvedBranding.primaryDarkRgb.r, resolvedBranding.primaryDarkRgb.g, resolvedBranding.primaryDarkRgb.b)
     : DEFAULT_PRIMARY_DARK;
+  const onPaperAccent = resolvedBranding.isWhiteLabeled
+    ? rgb(
+        resolvedBranding.onPaperAccentRgb.r,
+        resolvedBranding.onPaperAccentRgb.g,
+        resolvedBranding.onPaperAccentRgb.b
+      )
+    : DEFAULT_PRIMARY_DARK;
 
   const manifest = dossier.manifest;
   const comparison = dossier.twoBranchComparison;
@@ -301,7 +308,7 @@ async function buildSolarDossierPdfDocument(
       const startX = MARGIN;
       const colWidth = CONTENT_WIDTH / headerRow.length;
       headerRow.forEach((h, i) => {
-        page.drawText(h, { x: startX + i * colWidth, y, size: 8, font: boldFont, color: primaryDark });
+        page.drawText(h, { x: startX + i * colWidth, y, size: 8, font: boldFont, color: onPaperAccent });
       });
       y -= 14;
       for (const cell of scenarios.slice(0, 9)) {
@@ -372,14 +379,14 @@ async function buildSolarDossierPdfDocument(
     // Cryptographic seal stamp
     page.drawRectangle({ x: MARGIN, y: 60, width: CONTENT_WIDTH, height: 60, color: surfaceLight });
     page.drawRectangle({ x: MARGIN, y: 60, width: 4, height: 60, color: primaryColor });
-    page.drawText('CRYPTOGRAPHIC SEAL (SHA-256)', { x: MARGIN + 12, y: 106, size: 9, font: boldFont, color: primaryDark });
+    page.drawText('CRYPTOGRAPHIC SEAL (SHA-256)', { x: MARGIN + 12, y: 106, size: 9, font: boldFont, color: onPaperAccent });
     page.drawText(`Manifest Digest: ${manifest.sha256Digest?.slice(0, 16)}…`, { x: MARGIN + 12, y: 90, size: 8, font, color: textDark });
     page.drawText(`Sealed: ${dossier.isSealed ? 'YES' : 'NO (plain tier)'}`, { x: MARGIN + 12, y: 76, size: 8, font, color: dossier.isSealed ? successGreen : alertAmber });
     page.drawText(`Dossier ID: ${dossier.dossierId}`, { x: MARGIN + 12, y: 64, size: 8, font, color: textDark });
     page.drawText('Financial projections are MODELLED — advisory only, not a statutory guarantee.', { x: MARGIN + 12, y: 50, size: 7, font, color: modelLabel });
 
     if (dossier.sealRecord) {
-      page.drawText(`Seal Short Code: ${dossier.sealRecord.shortCode}`, { x: PAGE_WIDTH - MARGIN - 120, y: 106, size: 9, font: boldFont, color: primaryDark });
+      page.drawText(`Seal Short Code: ${dossier.sealRecord.shortCode}`, { x: PAGE_WIDTH - MARGIN - 120, y: 106, size: 9, font: boldFont, color: onPaperAccent });
       page.drawText(`Seal ID: ${dossier.sealRecord.id.slice(0, 16)}…`, { x: PAGE_WIDTH - MARGIN - 120, y: 90, size: 8, font, color: textDark });
     }
   }
