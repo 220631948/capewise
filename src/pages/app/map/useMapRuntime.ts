@@ -61,7 +61,7 @@ export type MapViewportBundle = {
   Marker: React.ComponentType<any>;
 };
 
-export function useMapRuntime() {
+export function useMapRuntime(initialIs3DMap = false) {
   const [showCrosshair, setShowCrosshair] = useState(false);
   const [isMapMoving, setIsMapMoving] = useState(false);
   const [mapsAuthError, setMapsAuthError] = useState(() => Boolean((window as any).googleMapsAuthFailed));
@@ -72,7 +72,7 @@ export function useMapRuntime() {
   const [mapViewportRetryCount, setMapViewportRetryCount] = useState(0);
   const [isMapLoading, setIsMapLoading] = useState(false);
   const [isMapReady, setIsMapReady] = useState(false);
-  const [is3DMap, setIs3DMap] = useState(false);
+  const [is3DMap, setIs3DMap] = useState(initialIs3DMap);
   const [activeHeatmapMode, setActiveHeatmapMode] = useState<HeatmapMode>('none');
 
   return {
