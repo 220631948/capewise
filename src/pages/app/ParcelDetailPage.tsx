@@ -79,7 +79,7 @@
  */
 import React, { useState, useEffect, useMemo, Suspense, lazy } from 'react';
 import { useParams, Link, useNavigate } from 'react-router';
-import { Map as MapIcon, ChevronRight, ChevronDown, Layers, Home, Info, Bookmark, FolderPlus, FolderKanban, MapPin, Maximize, ShieldCheck, AlertTriangle, Download, Printer, Scale, Loader2 } from 'lucide-react';
+import { Map as MapIcon, ChevronRight, ChevronDown, Layers, Home, Info, Bookmark, FolderPlus, FolderKanban, MapPin, Maximize, ShieldCheck, AlertTriangle, Download, Printer, Scale, Loader2, Globe } from 'lucide-react';
 import { Button, ErrorState, Skeleton, Badge, ProvenanceCard } from '@/components/ui';
 import {
   DropdownMenu,
@@ -573,6 +573,29 @@ const ParcelDetailPageContent = () => {
                   </DropdownMenu>
                 </div>
               )}
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={isParcelActionDisabled}
+                onClick={() => {
+                  if (!parcelData) return;
+                  const erfQuery = parcelData.erfNumber || parcelId;
+                  const qs = new URLSearchParams({ view: '3d', tab: 'massing3d' });
+                  if (erfQuery) {
+                    qs.set('erf', String(erfQuery));
+                  }
+                  navigate(`/app/map?${qs.toString()}`, {
+                    state: buildParcelFocusHandoff({
+                      parcel: parcelData,
+                      viewMode: '3d',
+                      drawerTab: 'massing3d',
+                    }),
+                  });
+                }}
+              >
+                <Globe className="w-4 h-4 mr-2" aria-hidden="true" />
+                View in 3D
+              </Button>
               <Button 
                 variant={isComparing(parcelId!) ? "secondary" : "outline"} 
                 size="sm" 
