@@ -370,7 +370,7 @@ export const PrintMapSheetModal: React.FC<PrintMapSheetModalProps> = ({
                 onChange={(e) => setTitle(e.target.value)}
                 maxLength={120}
                 placeholder={DEFAULT_MAP_TITLE}
-                className="w-full min-h-[44px] rounded-xl border border-border-default bg-muted px-3 py-2 text-xs text-fg-primary placeholder:text-surface-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                className="w-full min-h-[44px] rounded-xl border border-border-control bg-muted px-3 py-2 text-xs text-fg-primary placeholder:text-fg-placeholder placeholder:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
               />
             </div>
 
@@ -388,7 +388,7 @@ export const PrintMapSheetModal: React.FC<PrintMapSheetModalProps> = ({
                 onChange={(e) => setSubtitle(e.target.value)}
                 maxLength={180}
                 placeholder="e.g. Client brief — zoning and heritage overlay annexure"
-                className="w-full min-h-[44px] rounded-xl border border-border-default bg-muted px-3 py-2 text-xs text-fg-primary placeholder:text-surface-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                className="w-full min-h-[44px] rounded-xl border border-border-control bg-muted px-3 py-2 text-xs text-fg-primary placeholder:text-fg-placeholder placeholder:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
               />
             </div>
           </div>
@@ -408,7 +408,7 @@ export const PrintMapSheetModal: React.FC<PrintMapSheetModalProps> = ({
                   type="checkbox"
                   checked={showLegend}
                   onChange={(e) => setShowLegend(e.target.checked)}
-                  className="h-4 w-4 rounded border-surface-300 text-primary-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                  className="h-4 w-4 rounded border-border-control text-primary-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                 />
                 <Layers className="h-3.5 w-3.5 text-primary-500 shrink-0" aria-hidden="true" />
                 <span className="font-medium">Active-layer legend</span>
@@ -423,7 +423,7 @@ export const PrintMapSheetModal: React.FC<PrintMapSheetModalProps> = ({
                   type="checkbox"
                   checked={showScaleBar}
                   onChange={(e) => setShowScaleBar(e.target.checked)}
-                  className="h-4 w-4 rounded border-surface-300 text-primary-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                  className="h-4 w-4 rounded border-border-control text-primary-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                 />
                 <Ruler className="h-3.5 w-3.5 text-primary-500 shrink-0" aria-hidden="true" />
                 <span className="font-medium">Geodesic scale bar</span>
@@ -438,7 +438,7 @@ export const PrintMapSheetModal: React.FC<PrintMapSheetModalProps> = ({
                   type="checkbox"
                   checked={showNorthArrow}
                   onChange={(e) => setShowNorthArrow(e.target.checked)}
-                  className="h-4 w-4 rounded border-surface-300 text-primary-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                  className="h-4 w-4 rounded border-border-control text-primary-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                 />
                 <Compass className="h-3.5 w-3.5 text-primary-500 shrink-0" aria-hidden="true" />
                 <span className="font-medium">North arrow ({Math.round(metrics.bearing)}°)</span>
@@ -453,7 +453,7 @@ export const PrintMapSheetModal: React.FC<PrintMapSheetModalProps> = ({
                   type="checkbox"
                   checked={showCoordinateStamp}
                   onChange={(e) => setShowCoordinateStamp(e.target.checked)}
-                  className="h-4 w-4 rounded border-surface-300 text-primary-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                  className="h-4 w-4 rounded border-border-control text-primary-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                 />
                 <MapPin className="h-3.5 w-3.5 text-primary-500 shrink-0" aria-hidden="true" />
                 <span className="font-medium">EPSG:4326 &amp; Lo19 stamp</span>

@@ -245,7 +245,7 @@ export const TenantsPage: React.FC = () => {
           
           <button
             onClick={() => setShowModal(true)}
-            className="flex items-center gap-1.5 px-4 py-2 bg-primary-fill hover:bg-primary-fill-hover text-fg-on-primary text-xs font-semibold rounded-lg cursor-pointer transition-colors"
+            className="flex items-center gap-1.5 px-4 py-2 bg-state-success-solid hover:bg-state-success-solid/90 text-state-success-on-solid text-xs font-semibold rounded-lg cursor-pointer transition-colors"
           >
             <Plus className="w-4 h-4" />
             <span>Add Organization</span>
@@ -386,7 +386,7 @@ export const TenantsPage: React.FC = () => {
                 value={newOrgName}
                 onChange={e => setNewOrgName(e.target.value)}
                 aria-label="Organization Name"
-                className="w-full p-2.5 rounded-lg bg-elevated border border-border-default text-surface-900 dark:text-white outline-none focus:border-state-success placeholder-surface-400 dark:placeholder-surface-600"
+                className="w-full p-2.5 rounded-lg bg-elevated border border-border-control text-surface-900 dark:text-white outline-none focus:border-state-success placeholder:text-fg-placeholder placeholder:opacity-100"
               />
             </div>
 
@@ -402,7 +402,7 @@ export const TenantsPage: React.FC = () => {
                 value={newOrgEmail}
                 onChange={e => setNewOrgEmail(e.target.value)}
                 aria-label="Admin Email (Optional)"
-                className="w-full p-2.5 rounded-lg bg-elevated border border-border-default text-surface-900 dark:text-white outline-none focus:border-state-success placeholder-surface-400 dark:placeholder-surface-600"
+                className="w-full p-2.5 rounded-lg bg-elevated border border-border-control text-surface-900 dark:text-white outline-none focus:border-state-success placeholder:text-fg-placeholder placeholder:opacity-100"
               />
             </div>
 
@@ -416,7 +416,7 @@ export const TenantsPage: React.FC = () => {
                 value={newOrgTier}
                 onChange={e => setNewOrgTier(e.target.value)}
                 aria-label="Licence Subscription Tier"
-                className="w-full p-2.5 rounded-lg bg-elevated border border-border-default text-surface-900 dark:text-white outline-none focus:border-state-success"
+                className="w-full p-2.5 rounded-lg bg-elevated border border-border-control text-surface-900 dark:text-white outline-none focus:border-state-success"
               >
                 <option value="enterprise">Enterprise Plan</option>
                 <option value="professional">Professional Plan</option>
@@ -436,7 +436,7 @@ export const TenantsPage: React.FC = () => {
               <button
                 type="submit"
                 disabled={saving}
-                className="px-4 py-2 bg-primary-fill hover:bg-primary-fill-hover text-fg-on-primary rounded-lg font-bold cursor-pointer disabled:opacity-40"
+                className="px-4 py-2 bg-state-success-solid hover:bg-state-success-solid/90 text-state-success-on-solid rounded-lg font-bold cursor-pointer disabled:opacity-40"
               >
                 {saving ? 'Creating...' : 'Register Organization'}
               </button>
@@ -469,7 +469,7 @@ export const TenantsPage: React.FC = () => {
                 value={editName}
                 onChange={e => setEditName(e.target.value)}
                 aria-label="Organization Name"
-                className="w-full p-2.5 rounded-lg bg-elevated border border-border-default text-surface-900 dark:text-white outline-none focus:border-state-success placeholder-surface-400 dark:placeholder-surface-600"
+                className="w-full p-2.5 rounded-lg bg-elevated border border-border-control text-surface-900 dark:text-white outline-none focus:border-state-success placeholder:text-fg-placeholder placeholder:opacity-100"
               />
             </div>
 
@@ -486,7 +486,7 @@ export const TenantsPage: React.FC = () => {
                 value={editEmail}
                 onChange={e => setEditEmail(e.target.value)}
                 aria-label="Admin Email"
-                className="w-full p-2.5 rounded-lg bg-elevated border border-border-default text-surface-900 dark:text-white outline-none focus:border-state-success placeholder-surface-400 dark:placeholder-surface-600"
+                className="w-full p-2.5 rounded-lg bg-elevated border border-border-control text-surface-900 dark:text-white outline-none focus:border-state-success placeholder:text-fg-placeholder placeholder:opacity-100"
               />
             </div>
 
@@ -500,7 +500,7 @@ export const TenantsPage: React.FC = () => {
                 value={editTier}
                 onChange={e => setEditTier(e.target.value)}
                 aria-label="Licence Subscription Tier"
-                className="w-full p-2.5 rounded-lg bg-elevated border border-border-default text-surface-900 dark:text-white outline-none focus:border-state-success"
+                className="w-full p-2.5 rounded-lg bg-elevated border border-border-control text-surface-900 dark:text-white outline-none focus:border-state-success"
               >
                 <option value="enterprise">Enterprise Plan</option>
                 <option value="professional">Professional Plan</option>
@@ -520,7 +520,7 @@ export const TenantsPage: React.FC = () => {
               <button
                 type="submit"
                 disabled={updating}
-                className="px-4 py-2 bg-primary-fill hover:bg-primary-fill-hover text-fg-on-primary rounded-lg font-bold cursor-pointer disabled:opacity-40"
+                className="px-4 py-2 bg-state-success-solid hover:bg-state-success-solid/90 text-state-success-on-solid rounded-lg font-bold cursor-pointer disabled:opacity-40"
               >
                 {updating ? 'Saving...' : 'Save Workspace'}
               </button>

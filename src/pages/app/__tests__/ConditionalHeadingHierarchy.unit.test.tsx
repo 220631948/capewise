@@ -397,9 +397,9 @@ describe('Conditional and fallback DOM heading hierarchy (all 7 branches)', () =
     });
   });
 
-  it('2. Map3DPage !webglAvailable fallback renders sequential h1 -> h2 -> h3', async () => {
-    await withFullDom('http://localhost/app/map-3d', async ({ container, mount }) => {
-      const { MemoryRouter } = await import('react-router');
+  it('2. Map3DPage non-SuperAdmin redirects cleanly to unified /app/map?view=3d&base=hybrid', async () => {
+    await withFullDom('http://localhost/app/map3d', async ({ container, mount }) => {
+      const { MemoryRouter, Routes, Route, useLocation } = await import('react-router');
       const { AuthContext } = await import('@/contexts/AuthContext');
       const { ProfileContext } = await import('@/contexts/useProfile');
       const { WorkspaceContext } = await import('@/contexts/WorkspaceContext');
@@ -407,10 +407,15 @@ describe('Conditional and fallback DOM heading hierarchy (all 7 branches)', () =
       const { MotionPreferenceProvider } = await import('@/contexts/MotionPreferenceContext');
       const { Map3DPage } = await import('../Map3DPage');
 
+      const RedirectProbe: React.FC = () => {
+        const loc = useLocation();
+        return React.createElement('h1', null, `${loc.pathname}${loc.search}`);
+      };
+
       await mount(
         React.createElement(
           MemoryRouter,
-          { initialEntries: ['/app/map-3d'] },
+          { initialEntries: ['/app/map3d'] },
           React.createElement(
             AuthContext,
             { value: makeGuestAuthValue() },
@@ -426,7 +431,12 @@ describe('Conditional and fallback DOM heading hierarchy (all 7 branches)', () =
                   React.createElement(
                     WorkspaceContext,
                     { value: makeWorkspaceValue() },
-                    React.createElement(Map3DPage)
+                    React.createElement(
+                      Routes,
+                      null,
+                      React.createElement(Route, { path: '/app/map3d', element: React.createElement(Map3DPage) }),
+                      React.createElement(Route, { path: '/app/map', element: React.createElement(RedirectProbe) })
+                    )
                   )
                 )
               )
@@ -435,15 +445,9 @@ describe('Conditional and fallback DOM heading hierarchy (all 7 branches)', () =
         )
       );
 
-      const headings = assertValidDomHeadingHierarchy(container, 'Map3DPage (!webglAvailable)');
-      assert.ok(
-        headings.some((h) => h.tagName === 'h2' && h.text.includes('WebGL2 Not Supported')),
-        'WebGL2 fallback title must render as h2'
-      );
-      assert.ok(
-        headings.some((h) => h.tagName === 'h3' && h.text.includes('Recommended Steps')),
-        'Recommended Steps must render as h3'
-      );
+      const headings = assertValidDomHeadingHierarchy(container, 'Map3DPage (redirect to /app/map?view=3d)');
+      assert.strictEqual(headings[0]?.tagName, 'h1');
+      assert.strictEqual(headings[0]?.text, '/app/map?view=3d&base=hybrid');
     });
   });
 
