@@ -69,6 +69,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import { useRouteFocusReset } from '@/hooks/useRouteFocusReset';
 import { useScrollPaddingOffset } from '@/hooks/useScrollPaddingOffset';
 import { RouteErrorBoundary } from '@/components/layout/RouteErrorBoundary';
+import { AnalyticsPreferencesTrigger } from '@/components/analytics/AnalyticsConsentControl';
 
 export const PublicLayout: React.FC = () => {
   const { user, logout } = useAuth();
@@ -282,6 +283,7 @@ export const PublicLayout: React.FC = () => {
             <Link to="/sources" className="inline-flex min-h-[36px] py-1.5 px-2.5 items-center rounded hover:text-white transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]">Data Catalog</Link>
             <Link to="/verify" className="inline-flex min-h-[36px] py-1.5 px-2.5 items-center rounded hover:text-white transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]">Verify Report</Link>
             <Link to="/privacy" className="inline-flex min-h-[36px] py-1.5 px-2.5 items-center rounded hover:text-white transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]">Privacy</Link>
+            <AnalyticsPreferencesTrigger variant="footer-link" />
             <Link to="/paia" className="inline-flex min-h-[36px] py-1.5 px-2.5 items-center rounded hover:text-surface-50 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]">PAIA Manual</Link>
             <Link to="/terms" className="inline-flex min-h-[36px] py-1.5 px-2.5 items-center rounded hover:text-surface-50 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]">Terms</Link>
             <Link to="/support" className="inline-flex min-h-[36px] py-1.5 px-2.5 items-center rounded hover:text-white transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]">Support</Link>

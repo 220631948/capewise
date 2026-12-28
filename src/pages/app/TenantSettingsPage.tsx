@@ -114,7 +114,11 @@ import {
   DialogTitle,
 } from '@/components/ui/Dialog';
 import { useToast } from '@/components/ui/useToast';
-import { getAnalyticsConsent, isAnalyticsEnabled, setAnalyticsConsent } from '@/services/analytics/ga4AnalyticsHelper';
+import { setAnalyticsConsent } from '@/services/analytics/ga4AnalyticsHelper';
+import {
+  resolveAnalyticsStatusSummary,
+  useAnalyticsConsentState,
+} from '@/components/analytics/AnalyticsConsentControl';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
 import { useAppScrollContainer } from '@/hooks/useAppScrollContainer';
 import { useScrollPaddingOffset } from '@/hooks/useScrollPaddingOffset';
@@ -222,13 +226,9 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
   const [sessionTimeout, setSessionTimeout] = useState(DEFAULT_TENANT_SETTINGS.sessionTimeout);
   const [auditLogEnabled, setAuditLogEnabled] = useState(DEFAULT_TENANT_SETTINGS.auditLogEnabled);
 
-  // Privacy & Analytics sub-states (GA4 consent denied by default)
-  const [analyticsConsent, setAnalyticsConsentState] = useState(getAnalyticsConsent());
-  const analyticsStatus = !(import.meta as ImportMeta & { env?: Record<string, string | undefined> }).env?.VITE_GA4_MEASUREMENT_ID
-    ? { label: 'Not configured', tone: 'info' }
-    : isAnalyticsEnabled()
-      ? { label: 'Enabled', tone: 'success' }
-      : { label: 'Disabled', tone: 'warning' };
+  // Privacy & Analytics sub-states (GA4 consent denied by default, live-synced across controls)
+  const analyticsConsent = useAnalyticsConsentState();
+  const analyticsStatus = resolveAnalyticsStatusSummary(analyticsConsent);
 
   // API keys Sub-states
   const [apiKeys, setApiKeys] = useState<ApiKey[]>([]);
@@ -1414,18 +1414,13 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
                       </span>
                     </div>
                     <p className="text-xs text-surface-500">
-                      {analyticsStatus.tone === 'success'
-                        ? 'Usage analytics are currently being collected for this tenant.'
-                        : analyticsStatus.tone === 'warning'
-                          ? 'Consent is denied. Analytics stay off until this toggle is enabled.'
-                          : 'No GA4 measurement ID is configured in this environment.'}
+                      {analyticsStatus.description}
                     </p>
                   </div>
                   <Switch
                     id="ga4-consent"
                     checked={analyticsConsent === 'granted'}
                     onCheckedChange={(checked) => {
-                      setAnalyticsConsentState(checked ? 'granted' : 'denied');
                       setAnalyticsConsent(checked);
                     }}
                     aria-label="Toggle Google Analytics consent"

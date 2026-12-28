@@ -109,6 +109,7 @@ import {
   CLAIMS_REFRESH_INTERVAL_MS,
 } from '@/contexts/authRefreshController';
 import { areAuthClaimsEqual } from '@/contexts/authClaimSync';
+import { emit, setAnalyticsUser } from '@/services/analytics/ga4AnalyticsHelper';
 
 function writeCachedClaimsToStorage(tokenClaims: Record<string, any>): void {
   try {
@@ -763,6 +764,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
       if (resultUser && shouldAutoProvision) {
         await provisionPersonalWorkspace(resultUser);
       }
+      emit('sign_in', { method: 'google' });
       return auth.currentUser || resultUser;
     } finally {
       endWorkspaceProvisioning();
@@ -810,10 +812,13 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
       } catch (err) {
         console.error('[AuthContext] User document sync failed on sign-in:', err);
       }
+      emit('sign_in', { method: 'email' });
     }
   }, [initializeAuthListener]);
 
   const logout = useCallback(async () => {
+    emit('sign_out');
+    setAnalyticsUser(null);
     // Harmless no-op on current builds; retained to destroy any legacy key that
     // predates the purge-on-mount in the provider above.
     try {
@@ -867,6 +872,14 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
     if (!user) return null;
     return ((user as any).role as string) || 'standard_user';
   }, [user, claims]);
+
+  useEffect(() => {
+    if (user?.uid) {
+      setAnalyticsUser(user.uid, role ?? undefined);
+    } else {
+      setAnalyticsUser(null);
+    }
+  }, [user?.uid, role]);
 
   const isSuperAdmin = useCallback(() => {
     if (claims?.superadmin === true) return true;

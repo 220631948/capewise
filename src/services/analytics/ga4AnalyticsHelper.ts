@@ -69,6 +69,30 @@ declare global {
 let initialized = false;
 let measurementId: string | null = null;
 let consent: AnalyticsConsentState = 'unknown';
+const consentListeners = new Set<() => void>();
+
+function notifyConsentListeners(): void {
+  for (const listener of consentListeners) {
+    try {
+      listener();
+    } catch {
+      // Listener errors must never disrupt analytics or UI flows.
+    }
+  }
+}
+
+/** Subscribe to consent state updates across banner, footer, and settings UI. */
+export function subscribeAnalyticsConsent(listener: () => void): () => void {
+  consentListeners.add(listener);
+  return () => {
+    consentListeners.delete(listener);
+  };
+}
+
+/** True when a GA4 measurement ID is configured in this environment. */
+export function isAnalyticsConfigured(): boolean {
+  return measurementId !== null || readMeasurementId() !== null;
+}
 
 /** Read the measurement ID without ever throwing on missing env. */
 function readMeasurementId(): string | null {
@@ -134,6 +158,8 @@ export function initAnalytics(): boolean {
   if (!id) {
     initialized = false;
     measurementId = null;
+    consent = restoreConsent();
+    notifyConsentListeners();
     return false;
   }
   measurementId = id;
@@ -153,6 +179,7 @@ export function initAnalytics(): boolean {
     window.gtag?.('consent', 'update', { analytics_storage: 'granted' });
   }
   initialized = true;
+  notifyConsentListeners();
   return true;
 }
 
@@ -160,10 +187,12 @@ export function initAnalytics(): boolean {
 export function setAnalyticsConsent(granted: boolean): void {
   consent = granted ? 'granted' : 'denied';
   persistConsent(consent);
-  if (!initialized || !measurementId) return;
-  window.gtag?.('consent', 'update', {
-    analytics_storage: granted ? 'granted' : 'denied',
-  });
+  if (initialized && measurementId) {
+    window.gtag?.('consent', 'update', {
+      analytics_storage: granted ? 'granted' : 'denied',
+    });
+  }
+  notifyConsentListeners();
 }
 
 /** Current consent gate state (module flag, persisted choice backed). */
@@ -211,7 +240,12 @@ export async function emitParcelEvent(
   getIdToken?: GetIdToken,
 ): Promise<boolean> {
   try {
-    const linked = await hashParcelRefWithQuarter(parcelRef, getIdToken);
+    if (!isAnalyticsEnabled() || !measurementId) return false;
+    const trimmedRef = parcelRef.trim();
+    if (!trimmedRef) {
+      return emit(event, { ...params, parcel_linked: false });
+    }
+    const linked = await hashParcelRefWithQuarter(trimmedRef, getIdToken);
     if (linked) {
       return emit(event, {
         ...params,

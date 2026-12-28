@@ -100,6 +100,7 @@ import { MotionPreferenceProvider, useMotionPreference } from '@/contexts/Motion
 import { ThemeProvider } from '@/contexts/ThemeContext';
 import { OverlayRegistryProvider } from '@/contexts/OverlayRegistryContext';
 import { APP_ROUTE_TABLE, type AppRouteTableEntry } from '@/config/appRouteTable';
+import { AnalyticsConsentBanner } from '@/components/analytics/AnalyticsConsentControl';
 
 // Pre-mount Toaster unconditionally at app root so Radix ToastProvider and
 // ToastViewport are in the DOM before any toast is dispatched (WCAG 2.2 SC 4.1.3),
@@ -383,6 +384,8 @@ export default function App() {
               {/* CAPE-001 + ADM-009: suppress the static SEO hero band on every
                   non-home route, including client-side navigation. */}
               <SeoHeroRouteGate />
+              {/* Non-blocking POPIA analytics consent banner (denied by default) */}
+              <AnalyticsConsentBanner />
               <Suspense fallback={<LoadingFallback />}>
                 <Routes>
                   {/* Public Routes */}

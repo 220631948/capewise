@@ -62,6 +62,7 @@ import type {
 import { useDossierEntitlement } from '@/hooks/useDossierEntitlement';
 import { auth } from '@/lib/firebase';
 import { downloadBlob } from '@/utils/blobDownload';
+import { emitParcelEvent } from '@/services/analytics/ga4AnalyticsHelper';
 import { fetchActiveTenantBranding } from '@/services/branding/clientBranding';
 import { buildBrandedFilename } from '@/services/branding/pdfBrandingAdapter';
 import { resolveApiUrl } from '@/utils/apiConfig';
@@ -168,6 +169,20 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
   useEffect(() => {
     setSelectedProfile(initialProfile);
   }, [initialProfile, isOpen]);
+
+  const paywallLoggedRef = React.useRef(false);
+  useEffect(() => {
+    if (!isOpen) {
+      paywallLoggedRef.current = false;
+      return;
+    }
+    if (isEntitlementLoading || effectiveIsEntitled || paywallLoggedRef.current) return;
+    paywallLoggedRef.current = true;
+    void emitParcelEvent('paywall_view', sg26Code || erfLabel, {
+      surface: 'dossier_export_modal',
+      tier: selectedProfile,
+    });
+  }, [isOpen, isEntitlementLoading, effectiveIsEntitled, sg26Code, erfLabel, selectedProfile]);
 
   // Compile / refresh dossier server-side when parcel, profile, or retry changes
   useEffect(() => {
@@ -369,6 +384,10 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
         }
       );
       downloadBlob(blob, filename);
+      void emitParcelEvent('dossier_download', sg26Code || erf, {
+        profile: dossier.dossierProfile,
+        source: 'dossier_export_modal',
+      });
     } catch (err) {
       console.error('Failed to generate vector PDF:', err);
       setPdfError(err instanceof Error ? err.message : 'Vector PDF generation failed.');

@@ -683,6 +683,7 @@ import {
   createAreaSummaryHandler,
   type AreaSummaryBigQueryClientLike,
 } from './src/server/routes/areaSummaryRoutes.ts';
+import { createParcelSaltHandler } from './src/server/routes/parcelSaltRoutes.ts';
 import {
   createEnrichPropertyContextHandler,
   evaluateEnrichmentTenantAccess,
@@ -5261,6 +5262,18 @@ async function startServer() {
       bqClient = client as unknown as BigQuery;
     },
   }));
+
+  // Quarterly parcel-hash salt for GA4 funnel events (supports guest checkout and signed-in users)
+  const parcelSaltLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000,
+    max: 120,
+    message: { error: 'Too many analytics salt requests, please try again later.' },
+    validate: {
+      trustProxy: false,
+      forwardedHeader: false,
+    },
+  });
+  app.get('/api/analytics/parcel-salt', parcelSaltLimiter, createParcelSaltHandler());
 
   // ==========================================
   // AZURE BLOB STORAGE ENDPOINTS (additive, 2026-09-05)

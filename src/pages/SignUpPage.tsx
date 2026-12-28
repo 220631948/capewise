@@ -69,6 +69,7 @@ import {
   resolveInternalReturnDestination,
 } from '@/utils/returnPath';
 import { AUTH_COPY } from '@/utils/displayCopy';
+import { emit } from '@/services/analytics/ga4AnalyticsHelper';
 
 import { useRouteMeta } from '@/hooks/useRouteMeta';
 export const SignUpPage = () => {
@@ -188,7 +189,17 @@ export const SignUpPage = () => {
       isProvisioningRef.current = false;
       setIsProvisioning(false);
       setIsLoading(false);
-      navigate(resolveTargetDestination(), { replace: true });
+      const destination = resolveTargetDestination();
+      const destinationPath =
+        typeof destination === 'string'
+          ? destination.split('?')[0] || '/app/map'
+          : destination.pathname || '/app/map';
+      emit('signup_handoff', {
+        source: isInviteClaimFlow ? 'invite_claim' : 'signup_page',
+        method: 'email',
+        destination: destinationPath,
+      });
+      navigate(destination, { replace: true });
     } catch (err: unknown) {
       console.error(err);
       isProvisioningRef.current = false;
@@ -225,7 +236,17 @@ export const SignUpPage = () => {
       isProvisioningRef.current = false;
       setIsProvisioning(false);
       setIsGoogleLoading(false);
-      navigate(resolveTargetDestination(), { replace: true });
+      const destination = resolveTargetDestination();
+      const destinationPath =
+        typeof destination === 'string'
+          ? destination.split('?')[0] || '/app/map'
+          : destination.pathname || '/app/map';
+      emit('signup_handoff', {
+        source: isInviteClaimFlow ? 'invite_claim' : 'signup_page',
+        method: 'google',
+        destination: destinationPath,
+      });
+      navigate(destination, { replace: true });
     } catch (err: unknown) {
       console.error(err);
       isProvisioningRef.current = false;

@@ -96,6 +96,7 @@ import {
 import { ref, uploadBytes, getDownloadURL } from 'firebase/storage';
 import { useTheme } from '@/contexts/ThemeContext';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
+import { AnalyticsPreferencesTrigger } from '@/components/analytics/AnalyticsConsentControl';
 import { formatRoleLabel, formatWorkspaceLabel } from '@/utils/displayCopy';
 
 export interface ProfilePageProps {
@@ -829,6 +830,8 @@ export const ProfilePage = ({ layerPreferencesOverride }: ProfilePageProps = {})
               <HelpCircle className="h-4 w-4 text-primary-600 dark:text-primary-400" aria-hidden="true" />
               Help &amp; Support
             </Link>
+
+            <AnalyticsPreferencesTrigger variant="button" />
 
             <Button
               type="button"

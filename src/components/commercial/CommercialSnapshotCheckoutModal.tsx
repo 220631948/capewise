@@ -74,6 +74,7 @@ import { Button } from '@/components/ui/Button';
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/components/ui/Dialog';
 import { resolveApiUrl } from '@/utils/apiConfig';
 import { downloadBlob } from '@/utils/blobDownload';
+import { emit, emitParcelEvent } from '@/services/analytics/ga4AnalyticsHelper';
 import {
   DOSSIER_TIERS,
   DossierTierComparisonTable,
@@ -180,6 +181,29 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
     setParcelUnlockedOnError(false);
   }, [initialErfNumber, initialProfile, suburb, isOpen]);
 
+  const paywallEmittedForOpenRef = React.useRef(false);
+  useEffect(() => {
+    if (!isOpen) {
+      paywallEmittedForOpenRef.current = false;
+      return;
+    }
+    if (paywallEmittedForOpenRef.current) return;
+    paywallEmittedForOpenRef.current = true;
+    const trimmedRef = initialErfNumber.trim();
+    if (trimmedRef) {
+      void emitParcelEvent('paywall_view', trimmedRef, {
+        surface: 'checkout_modal',
+        tier: initialProfile,
+      });
+    } else {
+      emit('paywall_view', {
+        parcel_linked: false,
+        surface: 'checkout_modal',
+        tier: initialProfile,
+      });
+    }
+  }, [isOpen, initialErfNumber, initialProfile]);
+
   // Prefill the buyer email from the signed-in account when the modal opens.
   // Guests see an empty field and must supply one; it is required server-side.
   const buyerEmailRef = React.useRef(buyerEmail);
@@ -218,6 +242,11 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
       const resolvedErf = lookupResult?.erfNumber || erfNumber.trim();
       setState('session');
       setIsLoading(true);
+      void emitParcelEvent('checkout_start', String(lookupResult?.sg26Code || resolvedErf), {
+        profile: selectedProfile,
+        price_zar: DOSSIER_TIERS[selectedProfile].priceZar,
+        surface: 'checkout_modal',
+      });
 
       try {
         const cancelQuery = new URLSearchParams({
@@ -357,13 +386,29 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
     });
     setIsLoading(false);
 
+    const parcelRef = erfNumber.trim();
+    if (parcelRef) {
+      void emitParcelEvent('payment_complete', parcelRef, {
+        profile: selectedProfile,
+        price_zar: DOSSIER_TIERS[selectedProfile].priceZar,
+        source: 'checkout_modal',
+      });
+    } else {
+      emit('payment_complete', {
+        parcel_linked: false,
+        profile: selectedProfile,
+        price_zar: DOSSIER_TIERS[selectedProfile].priceZar,
+        source: 'checkout_modal',
+      });
+    }
+
     onComplete?.({
       sealId,
       shortCode,
       entitlementToken: token,
       downloadUrl: `/api/commercial/artifacts/${sealId}/download?token=${encodeURIComponent(token)}`,
     });
-  }, [onComplete]);
+  }, [erfNumber, selectedProfile, onComplete]);
 
   // Step 4: Download the sealed dossier
   const handleDownload = useCallback(async () => {
@@ -396,6 +441,20 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
       const blob = await response.blob();
       downloadBlob(blob, `capewise-dossier-${entitlement.shortCode}.pdf`);
 
+      const parcelRef = erfNumber.trim();
+      if (parcelRef) {
+        void emitParcelEvent('dossier_download', parcelRef, {
+          profile: selectedProfile,
+          source: 'checkout_modal',
+        });
+      } else {
+        emit('dossier_download', {
+          parcel_linked: false,
+          profile: selectedProfile,
+          source: 'checkout_modal',
+        });
+      }
+
       setState('success');
       setIsLoading(false);
     } catch (err: any) {
@@ -407,7 +466,7 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
       });
       setIsLoading(false);
     }
-  }, [entitlement]);
+  }, [entitlement, erfNumber, selectedProfile]);
 
   // Handle URL query params for payment completion (return from payment provider)
   useEffect(() => {

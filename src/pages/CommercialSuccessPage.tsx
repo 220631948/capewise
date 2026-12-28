@@ -60,6 +60,7 @@ import {
 import { useRouteMeta } from '@/hooks/useRouteMeta';
 import { resolveApiUrl } from '@/utils/apiConfig';
 import { downloadBlob } from '@/utils/blobDownload';
+import { emit, emitParcelEvent } from '@/services/analytics/ga4AnalyticsHelper';
 
 interface OrderEntitlement {
   sealId: string;
@@ -96,6 +97,7 @@ export const CommercialSuccessPage: React.FC = () => {
   const [isExpired, setIsExpired] = useState(false);
   const pollAttemptsRef = useRef(0);
   const isMountedRef = useRef(true);
+  const emittedPaymentSealRef = useRef<string | null>(null);
 
   useEffect(() => {
     isMountedRef.current = true;
@@ -190,6 +192,23 @@ export const CommercialSuccessPage: React.FC = () => {
   }, [directToken, directSealId, directShortCode, orderRef, checkOrderStatus]);
 
   useEffect(() => {
+    if (!entitlement || status !== 'ready') return;
+    if (emittedPaymentSealRef.current === entitlement.sealId) return;
+    emittedPaymentSealRef.current = entitlement.sealId;
+    const parcelRef = (entitlement.erfNumber || '').trim();
+    if (parcelRef) {
+      void emitParcelEvent('payment_complete', parcelRef, {
+        source: 'commercial_success',
+      });
+    } else {
+      emit('payment_complete', {
+        parcel_linked: false,
+        source: 'commercial_success',
+      });
+    }
+  }, [entitlement, status]);
+
+  useEffect(() => {
     if (status !== 'pending' || !orderRef) return;
     const timer = window.setInterval(() => {
       void checkOrderStatus(orderRef);
@@ -227,6 +246,17 @@ export const CommercialSuccessPage: React.FC = () => {
 
       const blob = await response.blob();
       downloadBlob(blob, `capewise-dossier-${entitlement.shortCode}.pdf`);
+      const parcelRef = (entitlement.erfNumber || '').trim();
+      if (parcelRef) {
+        void emitParcelEvent('dossier_download', parcelRef, {
+          source: 'commercial_success',
+        });
+      } else {
+        emit('dossier_download', {
+          parcel_linked: false,
+          source: 'commercial_success',
+        });
+      }
       setStatus('downloaded');
     } catch (err: any) {
       setStatus('error');

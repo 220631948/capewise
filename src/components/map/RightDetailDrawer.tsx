@@ -116,6 +116,7 @@ import {
 } from '@/components/ui/DropdownMenu';
 import { TabsContent } from '@/components/ui/Tabs';
 import { useDestructiveAction } from '@/contexts/DestructiveActionContext';
+import { emitParcelEvent } from '@/services/analytics/ga4AnalyticsHelper';
 import {
   SAMPLE_SEA_POINT_PDF_HREF,
   type DossierProfile,
@@ -272,6 +273,29 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
       onTabChange?.(resolvedActiveTab);
     }
   }, [resolvedActiveTab, candidateActiveTab, onTabChange]);
+
+  const lastLoggedParcelRef = React.useRef<string | null>(null);
+  const analyticsParcelRef = !isDrawing && feature
+    ? String(
+        feature.propertyId ||
+          (feature as unknown as { sg26Code?: string }).sg26Code ||
+          feature.id ||
+          feature.erfNumber ||
+          '',
+      ).trim()
+    : '';
+
+  React.useEffect(() => {
+    if (!isOpen || !analyticsParcelRef) {
+      if (!isOpen) lastLoggedParcelRef.current = null;
+      return;
+    }
+    if (lastLoggedParcelRef.current === analyticsParcelRef) return;
+    lastLoggedParcelRef.current = analyticsParcelRef;
+    void emitParcelEvent('parcel_lookup', analyticsParcelRef, {
+      source: 'map_drawer',
+    });
+  }, [isOpen, analyticsParcelRef]);
 
   const setActiveTab = useCallback(
     (tab: RightDetailDrawerTab) => {

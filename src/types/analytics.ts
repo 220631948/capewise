@@ -62,7 +62,14 @@ export type GA4EventName =
   | 'drawing_save'
   | 'search_query'
   | 'ai_agent_run'
-  | 'export_download';
+  | 'export_download'
+  | 'landing_entry'
+  | 'parcel_lookup'
+  | 'paywall_view'
+  | 'checkout_start'
+  | 'payment_complete'
+  | 'dossier_download'
+  | 'signup_handoff';
 
 /** Flat GA4-safe params. Values stay primitives; no nested objects. */
 export interface GA4EventParams {

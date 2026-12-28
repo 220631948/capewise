@@ -26,6 +26,7 @@ import React, { lazy, Suspense, useCallback, useEffect, useRef, useState } from 
 import { useRouteMeta } from '@/hooks/useRouteMeta';
 import { useScrollPaddingOffset } from '@/hooks/useScrollPaddingOffset';
 import { useMotionPreference } from '@/contexts/MotionPreferenceContext';
+import { emit } from '@/services/analytics/ga4AnalyticsHelper';
 import { SkeletonBlock } from "@/components/ui/SkeletonBlock";
 import { ViewportHudShell } from "@/components/ui/ViewportHudShell";
 import { SectionDivider } from "@/components/landing/spatial/SpatialPrimitives";
@@ -149,6 +150,22 @@ export const LandingPage: React.FC = () => {
   });
 
   const { isMotionReduced: isReducedMotion } = useMotionPreference();
+
+  useEffect(() => {
+    let referrerType = 'direct';
+    try {
+      if (typeof document !== 'undefined' && document.referrer) {
+        const refOrigin = new URL(document.referrer).origin;
+        referrerType = refOrigin === window.location.origin ? 'internal' : 'external';
+      }
+    } catch {
+      referrerType = 'external';
+    }
+    emit('landing_entry', {
+      entry_point: 'landing',
+      referrer_type: referrerType,
+    });
+  }, []);
 
   // Cinematic State
   const [timelineProgress, setTimelineProgress] = useState<number>(0);

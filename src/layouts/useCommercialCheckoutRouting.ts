@@ -26,6 +26,7 @@
 
 import { useEffect } from 'react';
 import type { NavigateFunction } from 'react-router';
+import { emit } from '@/services/analytics/ga4AnalyticsHelper';
 
 export const COMMERCIAL_CHECKOUT_EVENT = 'capewise:open-commercial-checkout';
 
@@ -76,6 +77,11 @@ export function useCommercialCheckoutRouting(
     if (typeof window === 'undefined') return;
     const handleOpenCommercialCheckout = (event: Event) => {
       if (!isAuthenticated) {
+        emit('signup_handoff', {
+          source: 'commercial_checkout',
+          method: 'guest_redirect',
+          destination: '/sign-up',
+        });
         navigate('/sign-up');
         return;
       }

@@ -48,6 +48,7 @@ import React, { useState, useMemo, useEffect } from 'react';
 import { useNavigate } from 'react-router';
 import { ErfRecord } from '@/types/spatial';
 import { useAuth } from '@/contexts/AuthContext';
+import { emitParcelEvent } from '@/services/analytics/ga4AnalyticsHelper';
 import {
   getDmsZoningRules,
   matchLandUseIntent,
@@ -240,6 +241,22 @@ export const PermitRightsMatrixView: React.FC<PermitRightsMatrixViewProps> = ({ 
   }, [searchQuery, isAuthenticated, sg26, zoneRules.code, user, retryTrigger]);
 
   // Intent match for the current search query (offline / guest fallback)
+  const guestPaywallLoggedRef = React.useRef<string | null>(null);
+  useEffect(() => {
+    if (isAuthenticated) {
+      guestPaywallLoggedRef.current = null;
+      return;
+    }
+    const parcelRef = String(sg26 || '').trim();
+    const dedupeKey = parcelRef || 'guest-matrix';
+    if (guestPaywallLoggedRef.current === dedupeKey) return;
+    guestPaywallLoggedRef.current = dedupeKey;
+    void emitParcelEvent('paywall_view', parcelRef, {
+      surface: 'permit_rights_matrix',
+      tier: 'guest_gate',
+    });
+  }, [isAuthenticated, sg26]);
+
   const intentMatch = useMemo(() => {
     if (!searchQuery.trim()) return null;
     return matchLandUseIntent(searchQuery, zoneRules.code);

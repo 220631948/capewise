@@ -478,3 +478,91 @@ test('setAnalyticsUser() no-ops when analytics is disabled', () => {
   setAnalyticsUser('user-123', 'tenant_admin');
   assert.equal(mockGtagCalls.length, 0);
 });
+
+// ---------------------------------------------------------------------------
+// 7. Conversion Funnel Events, PII Scrubbing, & Consent Subscriptions
+// ---------------------------------------------------------------------------
+
+import { scrubEventParams } from './ga4EventCatalog';
+import {
+  isAnalyticsConfigured,
+  subscribeAnalyticsConsent,
+} from './ga4AnalyticsHelper';
+
+test('all 7 conversion funnel events pass scrubEventParams() with valid non-PII params', () => {
+  const validPayloads = [
+    ['landing_entry', { entry_point: 'landing', referrer_type: 'direct' }],
+    ['parcel_lookup', { parcel_hash: 'abc123', salt_quarter: '2026-Q4', source: 'map_drawer' }],
+    ['paywall_view', { parcel_linked: false, surface: 'checkout_modal', tier: 'TIER_1_FACTUAL' }],
+    ['checkout_start', { parcel_hash: 'abc123', salt_quarter: '2026-Q4', profile: 'TIER_1_FACTUAL', price_zar: 199, surface: 'checkout_modal' }],
+    ['payment_complete', { parcel_hash: 'abc123', salt_quarter: '2026-Q4', profile: 'TIER_2_FEASIBILITY', price_zar: 450, source: 'commercial_success' }],
+    ['dossier_download', { parcel_hash: 'abc123', salt_quarter: '2026-Q4', profile: 'TIER_1_FACTUAL', source: 'commercial_success' }],
+    ['signup_handoff', { source: 'commercial_checkout', method: 'guest_redirect', destination: '/sign-up' }],
+  ] as const;
+
+  for (const [eventName, params] of validPayloads) {
+    const verdict = scrubEventParams(eventName, params);
+    assert.equal(verdict.ok, true, `expected ${eventName} to pass scrubEventParams: ${verdict.reason ?? ''}`);
+  }
+});
+
+test('scrubEventParams() rejects PII keys across all 7 funnel events (including camelCase and tokens)', () => {
+  const piiPayloads = [
+    ['landing_entry', { entry_point: 'landing', email: 'buyer@example.com' }],
+    ['parcel_lookup', { parcel_hash: 'abc', salt_quarter: '2026-Q4', erfNumber: '1234' }],
+    ['paywall_view', { parcel_linked: false, address: '1 Main Rd' }],
+    ['checkout_start', { parcel_hash: 'abc', salt_quarter: '2026-Q4', buyerEmail: 'buyer@example.com' }],
+    ['payment_complete', { parcel_hash: 'abc', salt_quarter: '2026-Q4', paymentToken: 'pt_example' }],
+    ['dossier_download', { parcel_hash: 'abc', salt_quarter: '2026-Q4', entitlementToken: 'et_example' }],
+    ['signup_handoff', { source: 'signup_page', latitude: -33.9249 }],
+  ] as const;
+
+  for (const [eventName, params] of piiPayloads) {
+    const verdict = scrubEventParams(eventName, params);
+    assert.equal(verdict.ok, false, `expected ${eventName} with PII to be rejected`);
+    assert.match(verdict.reason || '', /blocked PII key/i);
+  }
+});
+
+test('emitParcelEvent() returns false without fetching salt when consent is unknown or denied', async () => {
+  const testId = 'G-TEST12345';
+  process.env.VITE_GA4_MEASUREMENT_ID = testId;
+  initAnalytics();
+
+  let fetchCalls = 0;
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = (async () => {
+    fetchCalls += 1;
+    throw new Error('fetch should not be called without consent');
+  }) as unknown as typeof fetch;
+
+  try {
+    const unknownSent = await emitParcelEvent('parcel_lookup', '1234', { source: 'map_drawer' });
+    assert.equal(unknownSent, false);
+    setAnalyticsConsent(false);
+    const deniedSent = await emitParcelEvent('parcel_lookup', '1234', { source: 'map_drawer' });
+    assert.equal(deniedSent, false);
+    assert.equal(fetchCalls, 0);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('subscribeAnalyticsConsent() notifies listeners on consent change and isAnalyticsConfigured() reflects env', () => {
+  assert.equal(isAnalyticsConfigured(), false);
+  process.env.VITE_GA4_MEASUREMENT_ID = 'G-TEST12345';
+  assert.equal(isAnalyticsConfigured(), true);
+  initAnalytics();
+
+  let notifications = 0;
+  const unsubscribe = subscribeAnalyticsConsent(() => {
+    notifications += 1;
+  });
+
+  setAnalyticsConsent(true);
+  setAnalyticsConsent(false);
+  unsubscribe();
+  setAnalyticsConsent(true);
+
+  assert.equal(notifications, 2);
+});

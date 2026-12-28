@@ -65,12 +65,23 @@ export const PII_PARAM_BLOCKLIST: readonly string[] = [
   'queryText',
   'searchText',
   'email',
+  'buyerEmail',
+  'buyer_email',
   'uid',
   'userId',
   'tenantId',
   'phone',
   'ownerName',
+  'token',
+  'paymentToken',
+  'payment_token',
+  'entitlementToken',
+  'entitlement_token',
 ];
+
+const PII_PARAM_BLOCKLIST_LOWER: ReadonlySet<string> = new Set(
+  PII_PARAM_BLOCKLIST.map((key) => key.toLowerCase()),
+);
 
 /** Events that must carry parcel_hash + salt_quarter (never raw refs). */
 export const PARCEL_LINKED_EVENTS: ReadonlySet<GA4EventName> = new Set([
@@ -80,6 +91,11 @@ export const PARCEL_LINKED_EVENTS: ReadonlySet<GA4EventName> = new Set([
   'valuation_view',
   'comparables_view',
   'report_generate',
+  'parcel_lookup',
+  'paywall_view',
+  'checkout_start',
+  'payment_complete',
+  'dossier_download',
 ]);
 
 /** Catalog entry: human description plus the GA4-safe param allow-list. */
@@ -149,6 +165,34 @@ export const GA4_EVENT_DEFINITIONS: Record<GA4EventName, GA4EventDefinition> = {
     description: 'Analytic export downloaded.',
     params: ['export_format'],
   },
+  landing_entry: {
+    description: 'Public landing page viewed.',
+    params: ['entry_point', 'referrer_type'],
+  },
+  parcel_lookup: {
+    description: 'Parcel inspected or looked up in the self-serve funnel.',
+    params: ['parcel_hash', 'salt_quarter', 'parcel_linked', 'source'],
+  },
+  paywall_view: {
+    description: 'Dossier pricing or feature paywall viewed.',
+    params: ['parcel_hash', 'salt_quarter', 'parcel_linked', 'surface', 'tier'],
+  },
+  checkout_start: {
+    description: 'Commercial dossier checkout session started.',
+    params: ['parcel_hash', 'salt_quarter', 'parcel_linked', 'profile', 'price_zar', 'surface'],
+  },
+  payment_complete: {
+    description: 'Commercial dossier payment confirmed.',
+    params: ['parcel_hash', 'salt_quarter', 'parcel_linked', 'profile', 'price_zar', 'source'],
+  },
+  dossier_download: {
+    description: 'Sealed PDF dossier downloaded.',
+    params: ['parcel_hash', 'salt_quarter', 'parcel_linked', 'profile', 'source'],
+  },
+  signup_handoff: {
+    description: 'Visitor handed off to or completed self-serve account signup.',
+    params: ['source', 'method', 'destination'],
+  },
 };
 
 /** Fail-closed scrub verdict for an outbound event payload. */
@@ -173,7 +217,7 @@ export function scrubEventParams(
   const cleaned: GA4EventParams = {};
   for (const [key, value] of Object.entries(params)) {
     if (value === undefined) continue;
-    if (PII_PARAM_BLOCKLIST.includes(key.toLowerCase())) {
+    if (PII_PARAM_BLOCKLIST_LOWER.has(key.toLowerCase())) {
       return { ok: false, params: {}, reason: `blocked PII key: ${key}` };
     }
     if (!definition.params.includes(key)) {
