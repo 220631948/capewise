@@ -66,6 +66,7 @@
  */
 
 import { safeErrorMessage, sendSafeError } from '../http/sendSafeError.ts';
+import { fetchWithTimeout, isUpstreamTimeoutError } from '../http/fetchWithTimeout.ts';
 import type { Express, Request, RequestHandler, Response } from 'express';
 import type { Auth } from 'firebase-admin/auth';
 import { FieldValue, type Firestore } from 'firebase-admin/firestore';
@@ -361,7 +362,8 @@ export function registerPlacesRoutes(app: Express, deps: PlacesRouteDependencies
         body.includedTypes = (categories as string).split(',');
       }
 
-      const response = await fetch(`https://places.googleapis.com/v1/places:searchNearby`, {
+      const response = await fetchWithTimeout(`https://places.googleapis.com/v1/places:searchNearby`, {
+        provider: 'google_places',
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -899,7 +901,8 @@ export function registerPlacesRoutes(app: Express, deps: PlacesRouteDependencies
       }
 
       const encodedId = rawPlaceId.startsWith('places/') ? rawPlaceId.substring(7) : rawPlaceId;
-      const gRes = await fetch(`https://places.googleapis.com/v1/places/${encodeURIComponent(encodedId)}`, {
+      const gRes = await fetchWithTimeout(`https://places.googleapis.com/v1/places/${encodeURIComponent(encodedId)}`, {
+        provider: 'google_places',
         headers: {
           'Content-Type': 'application/json',
           'X-Goog-Api-Key': apiKey,
@@ -936,13 +939,18 @@ export function registerPlacesRoutes(app: Express, deps: PlacesRouteDependencies
       return res.json(gData);
     } catch (err: any) {
       console.error('[PLACES-DETAILS] Error:', err);
+      const isTimeout = isUpstreamTimeoutError(err);
+      const statusCode = isTimeout ? 504 : 500;
       const errPayload: NeighborhoodErrorResponse = {
-        error: safeErrorMessage(err, { status: 500, message: "Failed to fetch place details." }),
+        error: safeErrorMessage(err, {
+          status: statusCode,
+          message: isTimeout ? 'Google Places request timed out.' : 'Failed to fetch place details.',
+        }),
         code: 'provider_error',
-        statusCode: 500,
+        statusCode,
         traceId,
       };
-      return res.status(500).json(errPayload);
+      return res.status(statusCode).json(errPayload);
     }
   });
 }

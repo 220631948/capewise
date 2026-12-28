@@ -19,6 +19,7 @@
  */
 import type { Response } from 'express';
 import { captureServerException } from '../sentry';
+import { isUpstreamTimeoutError } from './fetchWithTimeout';
 
 export interface SafeErrorOptions {
   /** HTTP status. Defaults to 500. */
@@ -60,8 +61,17 @@ export function safeErrorMessage(err: unknown, opts: SafeErrorOptions = {}): str
 }
 
 export function sendSafeError(res: Response, err: unknown, opts: SafeErrorOptions = {}): void {
-  const status = opts.status ?? 500;
-  const code = opts.code ?? (status >= 500 ? 'INTERNAL_ERROR' : undefined);
+  const isTimeout = isUpstreamTimeoutError(err);
+  const status = opts.status ?? (isTimeout ? 504 : 500);
+  const code = opts.code ?? (isTimeout ? 'UPSTREAM_TIMEOUT' : status >= 500 ? 'INTERNAL_ERROR' : undefined);
+  const effectiveOpts: SafeErrorOptions = isTimeout
+    ? {
+        ...opts,
+        status,
+        code,
+        message: opts.message ?? 'Upstream service timed out. Please try again.',
+      }
+    : { ...opts, status, code };
   console.error('[SAFE_ERROR]', { status, code, detail: detailOf(err) });
   try {
     captureServerException(err);
@@ -69,7 +79,7 @@ export function sendSafeError(res: Response, err: unknown, opts: SafeErrorOption
     // Telemetry must never break the response path.
   }
   res.status(status).json({
-    error: safeErrorMessage(err, opts),
+    error: safeErrorMessage(err, effectiveOpts),
     ...(code !== undefined ? { code } : {}),
   });
 }

@@ -301,6 +301,7 @@ if (typeof __filename !== 'undefined' && String(__filename).endsWith('.cjs')) {
  */
 
 import { safeErrorMessage, sendSafeError, isBodyParserError } from './src/server/http/sendSafeError.ts';
+import { fetchWithTimeout } from './src/server/http/fetchWithTimeout.ts';
 import { contentSecurityPolicyForMode } from './src/server/contentSecurityPolicy';
 import { validateSupportTicketPayload } from './src/lib/supportTickets.ts';
 import {
@@ -353,12 +354,17 @@ import {
 initServerSentry();
 
 let activeHttpServer: http.Server | null = null;
+let activeStalledJobSweeper: StalledJobSweeperHandle | null = null;
 
 // Capture unhandled rejections / uncaught exceptions (while suppressing benign
 // local missing-ADC rejections) and flush Sentry cleanly on graceful shutdown.
 registerServerProcessErrorHandlers({
   onShutdown: async (signal) => {
     console.log(`[SERVER] Received ${signal}, shutting down gracefully...`);
+    if (activeStalledJobSweeper) {
+      activeStalledJobSweeper.stop();
+      activeStalledJobSweeper = null;
+    }
     if (activeHttpServer) {
       await new Promise<void>((resolve) => {
         activeHttpServer?.close(() => resolve());
@@ -510,7 +516,13 @@ import {
 } from './src/services/reports/ReportVerificationService.ts';
 import { createAutoProvisionWorkspaceHandler } from './src/server/routes/workspaceProvisioningRoutes.ts';
 import { handleOpportunityEvaluationRequest } from './src/services/permitwise/OpportunityScoringService.ts';
-import { PermitwiseJobService } from './src/services/permitwise/PermitwiseJobService.ts';
+import {
+  PermitwiseJobService,
+  FirestorePermitwiseJobStore,
+  defaultPermitwiseJobStore,
+  type PermitwiseJobServiceDeps,
+  type StalledJobSweeperHandle,
+} from './src/services/permitwise/PermitwiseJobService.ts';
 import { mapDossierToSealPayload, isSealMappingFailure } from './src/services/permitwise/dossierSealMapping.ts';
 import {
   PaymentGatewayService,
@@ -1802,7 +1814,7 @@ async function startServer() {
       url.searchParams.append("fov", fov as string);
       url.searchParams.append("return_error_code", "true");
 
-      const response = await fetch(url.toString());
+      const response = await fetchWithTimeout(url.toString(), { provider: 'google_maps' });
       if (!response.ok) {
         res.setHeader('Content-Type', 'image/png');
         return res.send(Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAA=', 'base64'));
@@ -1851,7 +1863,7 @@ async function startServer() {
       url.searchParams.append("key", apiKey);
       url.searchParams.append("location", `${lat},${lng}`);
       
-      const response = await fetch(url.toString());
+      const response = await fetchWithTimeout(url.toString(), { provider: 'google_maps' });
       if (!response.ok) {
          return res.status(response.status).json({ error: "Upstream status " + response.status });
       }
@@ -3987,7 +3999,8 @@ async function startServer() {
       };
 
 
-      const response = await fetch(`https://tile.googleapis.com/v1/createSession?key=${apiKey}`, {
+      const response = await fetchWithTimeout(`https://tile.googleapis.com/v1/createSession?key=${apiKey}`, {
+        provider: 'google_tiles',
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(body)
@@ -4041,7 +4054,7 @@ async function startServer() {
 
     try {
       const url = buildMapsTileUrl({ session, z, x, y, apiKey });
-      const response = await fetch(url);
+      const response = await fetchWithTimeout(url, { provider: 'google_tiles' });
       
       if (!response.ok) {
         res.setHeader('Content-Type', 'image/png');
@@ -4084,7 +4097,7 @@ async function startServer() {
       url.searchParams.append("location", locStr);
       url.searchParams.append("source", "outdoor");
 
-      const response = await fetch(url.toString());
+      const response = await fetchWithTimeout(url.toString(), { provider: 'google_maps' });
       const data = await response.json();
       res.json(data);
     } catch (err) {
@@ -4142,7 +4155,7 @@ async function startServer() {
      }
 
        const url = buildSolarInsightsUrl({ lat: numLat, lng: numLng, key: apiKey, quality: 'HIGH' });
-       const response = await fetch(url);
+       const response = await fetchWithTimeout(url, { provider: 'google_solar' });
        if (!response.ok) {
          return res.status(503).json({
            status: 'unavailable',
@@ -4208,7 +4221,7 @@ async function startServer() {
       
       try {
         const url = buildElevationUrl({ lat, lng, apiKey });
-        const response = await fetch(url);
+        const response = await fetchWithTimeout(url, { provider: 'google_maps' });
         
         const responseText = await response.text();
         
@@ -4289,7 +4302,8 @@ async function startServer() {
       try {
         const body: unknown = { locationRestriction };
         
-        const response = await fetch(`https://places.googleapis.com/v1/places:searchNearby`, {
+        const response = await fetchWithTimeout(`https://places.googleapis.com/v1/places:searchNearby`, {
+           provider: 'google_places',
            method: 'POST',
            headers: {
               'Content-Type': 'application/json',
@@ -4340,7 +4354,8 @@ async function startServer() {
             };
         }
 
-        const response = await fetch(`https://places.googleapis.com/v1/places:autocomplete`, {
+        const response = await fetchWithTimeout(`https://places.googleapis.com/v1/places:autocomplete`, {
+           provider: 'google_places',
            method: 'POST',
            headers: {
               'Content-Type': 'application/json',
@@ -4381,7 +4396,8 @@ async function startServer() {
       }
       
       try {
-        const response = await fetch(`https://addressvalidation.googleapis.com/v1:validateAddress?key=${apiKey}`, {
+        const response = await fetchWithTimeout(`https://addressvalidation.googleapis.com/v1:validateAddress?key=${apiKey}`, {
+            provider: 'google_address_validation',
             method: 'POST',
             body: JSON.stringify({
                 address: {
@@ -4421,7 +4437,8 @@ async function startServer() {
       try {
         const body = { textQuery, locationBias };
         
-        const response = await fetch(`https://places.googleapis.com/v1/places:searchText`, {
+        const response = await fetchWithTimeout(`https://places.googleapis.com/v1/places:searchText`, {
+           provider: 'google_places',
            method: 'POST',
            headers: {
               'Content-Type': 'application/json',
@@ -4471,7 +4488,8 @@ async function startServer() {
       }
 
       try {
-        const response = await fetch(placeUrl, {
+        const response = await fetchWithTimeout(placeUrl, {
+           provider: 'google_places',
            method: 'GET',
            headers: {
               'X-Goog-Api-Key': apiKey,
@@ -4517,7 +4535,7 @@ async function startServer() {
 
       try {
         const url = buildPlacePhotoUrl({ photoName, maxwidth, apiKey });
-        const response = await fetch(url);
+        const response = await fetchWithTimeout(url, { provider: 'google_places' });
         
         if (!response.ok) {
            return res.status(response.status).send(await response.text());
@@ -4541,7 +4559,8 @@ async function startServer() {
       if (!apiKey) return res.status(500).json({ error: "Google Maps API key not configured" });
 
       try {
-        const response = await fetch(`https://routes.googleapis.com/distanceMatrix/v1:computeRouteMatrix`, {
+        const response = await fetchWithTimeout(`https://routes.googleapis.com/distanceMatrix/v1:computeRouteMatrix`, {
+          provider: 'google_routes',
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
@@ -4659,7 +4678,7 @@ async function startServer() {
   (async () => {
     try {
       const wcgUrl = "https://gis.westerncape.gov.za/server2/rest/services/SpatialDataWarehouse/SG_PlanningCadastre/MapServer/2/query?where=1%3D1&outFields=OBJECTID,PRCL_KEY,TAG_VALUE,MUNICNAME,DISTRICT_N,GEOM_AREA,CSG_link,RD_name&f=geojson&resultRecordCount=300";
-      const response = await fetch(wcgUrl);
+      const response = await fetchWithTimeout(wcgUrl, { provider: 'wcg_arcgis' });
       if (response.ok) {
         const data = await response.json();
         if (data && data.features && data.features.length > 0) {
@@ -6040,11 +6059,47 @@ async function startServer() {
   // and stalled-job recovery.
   // ---------------------------------------------------------------------------
 
+  let cachedFirestoreJobStore: FirestorePermitwiseJobStore | null = null;
+  let cachedFirestoreJobDb: unknown = null;
+  const getPermitwiseJobDeps = (): PermitwiseJobServiceDeps => {
+    const db = getDb();
+    if (db) {
+      if (!cachedFirestoreJobStore || cachedFirestoreJobDb !== db) {
+        cachedFirestoreJobDb = db;
+        cachedFirestoreJobStore = new FirestorePermitwiseJobStore(db as any);
+      }
+      return {
+        store: cachedFirestoreJobStore,
+        parcelsStore: CADASTRE_PARCELS_STORE as any,
+      };
+    }
+    return {
+      store: defaultPermitwiseJobStore,
+      parcelsStore: CADASTRE_PARCELS_STORE as any,
+    };
+  };
+
+  // Schedule periodic recovery of stalled RUNNING jobs (cleaned up on SIGTERM/SIGINT).
+  if (activeStalledJobSweeper) {
+    activeStalledJobSweeper.stop();
+  }
+  activeStalledJobSweeper = PermitwiseJobService.startStalledJobSweeper({
+    intervalMs: 30_000,
+    staleThresholdMs: 60_000,
+    getDeps: getPermitwiseJobDeps,
+    onRecovered: (count) => {
+      console.warn(`[PermitwiseJobService] Recovered ${count} stalled job(s) as FAILED (retryable)`);
+    },
+  });
+
   // POST /api/spatial/jobs/buffer — enqueue async buffer job
   app.post('/api/spatial/jobs/buffer', planningLimiter, requireAuth({ structuredErrors: true }), async (req, res) => {
     try {
       const { identity } = (req as any).auth;
-      const tenantId = identity.tenantId || null;
+      const tenantId = typeof identity?.tenantId === 'string' ? identity.tenantId.trim() : '';
+      if (!tenantId) {
+        return res.status(403).json({ error: 'Tenant context required', code: 'TENANT_REQUIRED' });
+      }
       const userId = (req as any).auth.decodedToken.uid;
       const { center, radiusMeters, steps, force } = req.body || {};
       if (!center || !Array.isArray(center) || center.length !== 2) {
@@ -6061,9 +6116,12 @@ async function startServer() {
         radiusMeters,
         steps: steps ?? 64,
       };
+      const jobKey =
+        'spatial-buffer-' +
+        crypto.createHash('sha256').update(JSON.stringify(proposal)).digest('hex').slice(0, 26);
       const result = await PermitwiseJobService.enqueueJob(
-        { tenantId, userId, sg26: 'spatial-buffer-' + crypto.createHash('sha256').update(JSON.stringify(proposal)).digest('hex').slice(0, 26), proposal, force: Boolean(force) },
-        {}
+        { tenantId, userId, jobType: 'spatial_buffer', jobKey, proposal, force: Boolean(force) },
+        getPermitwiseJobDeps()
       );
       res.status(202).json({
         ...result,
@@ -6081,21 +6139,33 @@ async function startServer() {
   app.post('/api/spatial/jobs/intersect', planningLimiter, requireAuth({ structuredErrors: true }), async (req, res) => {
     try {
       const { identity } = (req as any).auth;
-      const tenantId = identity.tenantId || null;
+      const tenantId = typeof identity?.tenantId === 'string' ? identity.tenantId.trim() : '';
+      if (!tenantId) {
+        return res.status(403).json({ error: 'Tenant context required', code: 'TENANT_REQUIRED' });
+      }
       const userId = (req as any).auth.decodedToken.uid;
       const { feature1, feature2, force } = req.body || {};
       if (!feature1 || !feature1.geometry || !feature2 || !feature2.geometry) {
         return res.status(400).json({ error: 'Both feature1 and feature2 with geometry are required', code: 'INVALID_FEATURES' });
       }
+      const validateGeom = (geom: Record<string, unknown>, label: string) => {
+        if (geom.type === 'Point') assertSpatialCoord(geom.coordinates, `${label} coordinates`);
+        if (geom.type === 'MultiPoint') (geom.coordinates as unknown[]).forEach((c: unknown) => assertSpatialCoord(c, `${label} coordinates`));
+      };
+      validateGeom(feature1.geometry, 'feature1');
+      validateGeom(feature2.geometry, 'feature2');
 
       const proposal: Record<string, unknown> = {
         operation: 'intersect',
         feature1,
         feature2,
       };
+      const jobKey =
+        'spatial-intersect-' +
+        crypto.createHash('sha256').update(JSON.stringify(proposal)).digest('hex').slice(0, 26);
       const result = await PermitwiseJobService.enqueueJob(
-        { tenantId, userId, sg26: 'spatial-intersect-' + crypto.createHash('sha256').update(JSON.stringify(proposal)).digest('hex').slice(0, 26), proposal, force: Boolean(force) },
-        {}
+        { tenantId, userId, jobType: 'spatial_intersect', jobKey, proposal, force: Boolean(force) },
+        getPermitwiseJobDeps()
       );
       res.status(202).json({
         ...result,
@@ -6684,11 +6754,11 @@ async function startServer() {
   // Asynchronous execution queue for multi-second GIS spatial analyses
   // ---------------------------------------------------------------------------
   app.post('/api/permitwise/feasibility/assess', planningLimiter, requireAuth({ structuredErrors: true }), async (req, res) => {
-    await PermitwiseJobService.handleEnqueueAssessmentJob(req, res);
+    await PermitwiseJobService.handleEnqueueAssessmentJob(req, res, getPermitwiseJobDeps());
   });
 
   app.get('/api/permitwise/jobs/:jobId', planningLimiter, requireAuth({ structuredErrors: true }), async (req, res) => {
-    await PermitwiseJobService.handleGetJobStatus(req, res);
+    await PermitwiseJobService.handleGetJobStatus(req, res, getPermitwiseJobDeps());
   });
 
   // Server-side feasibility dossier compilation (guest-accessible, rate-limited,

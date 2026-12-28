@@ -56,6 +56,7 @@
  */
 
 import { safeErrorMessage, sendSafeError } from '../http/sendSafeError.ts';
+import { fetchWithTimeout, isUpstreamTimeoutError } from '../http/fetchWithTimeout.ts';
 import type { RequestHandler } from 'express';
 
 export interface StacObservationProvider {
@@ -83,7 +84,7 @@ export function createWeatherHandler(): RequestHandler {
 
       const url = `https://api.open-meteo.com/v1/forecast?latitude=${lat.toFixed(4)}&longitude=${lon.toFixed(4)}&current=temperature_2m,relative_humidity_2m,apparent_temperature,is_day,precipitation,weather_code,wind_speed_10m,wind_direction_10m,wind_gusts_10m&timezone=Africa%2FJohannesburg`;
 
-      const response = await fetch(url);
+      const response = await fetchWithTimeout(url, { provider: 'open_meteo' });
       if (!response.ok) {
         return res.status(response.status).json({ error: `Open-Meteo returned HTTP ${response.status}` });
       }
@@ -117,7 +118,7 @@ export function createAirQualityHandler(): RequestHandler {
       let openMeteoError: string | null = null;
       try {
         const url = `https://air-quality-api.open-meteo.com/v1/air-quality?latitude=${lat.toFixed(4)}&longitude=${lon.toFixed(4)}&current=us_aqi,pm2_5,pm10,nitrogen_dioxide,ozone,sulphur_dioxide,carbon_monoxide&timezone=Africa%2FJohannesburg`;
-        const response = await fetch(url);
+        const response = await fetchWithTimeout(url, { provider: 'open_meteo' });
         if (response.ok) {
           openMeteoData = await response.json();
         } else {
@@ -134,14 +135,20 @@ export function createAirQualityHandler(): RequestHandler {
         try {
           // OpenAQ v3 API: latest measurements near a coordinate
           const aqUrl = `https://api.openaq.org/v3/locations?coordinates=${lat},${lon}&radius=10000&limit=1&sort=distance&order=asc`;
-          const aqRes = await fetch(aqUrl, { headers: { 'X-API-Key': openAqKey } });
+          const aqRes = await fetchWithTimeout(aqUrl, {
+            provider: 'open_aq',
+            headers: { 'X-API-Key': openAqKey },
+          });
           if (aqRes.ok) {
             const aqData = await aqRes.json();
             const loc = aqData?.results?.[0];
             if (loc) {
               // Fetch latest measurements for this location
               const measUrl = `https://api.openaq.org/v3/locations/${loc.id}/latest?parameters=pm25,pm10,no2,o3,so2,co,bc`;
-              const measRes = await fetch(measUrl, { headers: { 'X-API-Key': openAqKey } });
+              const measRes = await fetchWithTimeout(measUrl, {
+                provider: 'open_aq',
+                headers: { 'X-API-Key': openAqKey },
+              });
               if (measRes.ok) {
                 const measData = await measRes.json();
                 const params: Record<string, number> = {};
@@ -252,7 +259,7 @@ export function createFiresHandler(): RequestHandler {
 
       // Western Cape bounding box [17.5, -35.0, 24.5, -30.5]
       const url = `https://firms.modaps.eosdis.nasa.gov/api/area/csv/${firmsKey}/VIIRS_NOAA20_NRT/17.5,-35.0,24.5,-30.5/1`;
-      const response = await fetch(url);
+      const response = await fetchWithTimeout(url, { provider: 'nasa_firms' });
       if (!response.ok) {
         return res.json({ type: "FeatureCollection", features: [] });
       }
@@ -297,7 +304,15 @@ export function createFiresHandler(): RequestHandler {
       res.setHeader('cache-control', 'public, max-age=1800'); // 30 min
       return res.json({ type: "FeatureCollection", features });
     } catch (err: any) {
-      res.status(500).json({ error: safeErrorMessage(err), features: [] });
+      const status = isUpstreamTimeoutError(err) ? 504 : 500;
+      res.status(status).json({
+        error: safeErrorMessage(err, {
+          status,
+          message: status === 504 ? 'Upstream fire data request timed out.' : undefined,
+        }),
+        ...(status === 504 ? { code: 'UPSTREAM_TIMEOUT' } : {}),
+        features: [],
+      });
     }
   };
 }
@@ -307,7 +322,7 @@ export function createSeismicHandler(): RequestHandler {
   return async (_req, res) => {
     try {
       const url = 'https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/all_month.geojson';
-      const response = await fetch(url);
+      const response = await fetchWithTimeout(url, { provider: 'usgs_seismic' });
       if (!response.ok) {
         return res.status(response.status).json({ error: "USGS feed unreachable", features: [] });
       }
@@ -334,7 +349,15 @@ export function createSeismicHandler(): RequestHandler {
         }
       });
     } catch (err: any) {
-      res.status(500).json({ error: safeErrorMessage(err), features: [] });
+      const status = isUpstreamTimeoutError(err) ? 504 : 500;
+      res.status(status).json({
+        error: safeErrorMessage(err, {
+          status,
+          message: status === 504 ? 'Upstream seismic feed request timed out.' : undefined,
+        }),
+        ...(status === 504 ? { code: 'UPSTREAM_TIMEOUT' } : {}),
+        features: [],
+      });
     }
   };
 }

@@ -61,6 +61,7 @@
  */
 
 import { safeErrorMessage, sendSafeError } from '../http/sendSafeError.ts';
+import { fetchWithTimeout } from '../http/fetchWithTimeout.ts';
 import {
   GoogleApiValidationError,
   resolveEarthEngineMapId,
@@ -165,7 +166,7 @@ export function createEarthEngineTileHandler(): RequestHandler {
 
     try {
       const eeUrl = buildEarthEngineTileUrl({ mapId, z, x, y, apiKey });
-      const imgRes = await fetch(eeUrl);
+      const imgRes = await fetchWithTimeout(eeUrl, { provider: 'earth_engine' });
       if (!imgRes.ok) throw new Error(`EE API returned HTTP ${imgRes.status}`);
 
       const arrayBuffer = await imgRes.arrayBuffer();
