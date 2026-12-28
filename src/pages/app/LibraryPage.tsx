@@ -34,6 +34,10 @@
  *     Tabbed preview UI; navigation to deep routes and map workspace
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Replaced static preview div cards across all five tabs with
+ *     interactive Link cards wired to each collection's map/parcel navigation
+ *     contract, added a six-item preview overflow notice linking to the full
+ *     collection route, and added optional hook overrides for isolated unit tests.
  *   - 2026-12-27: Replaced five non-underlined empty-state Manage links with
  *     shared InlineLink primitive (resting underline + focus-visible ring).
  *   - New file for TRACK R4; five thin routes untouched and kept as deep-links
@@ -69,10 +73,41 @@ import { useAnnotations } from '@/hooks/useAnnotations';
 import { useBookmarks } from '@/hooks/useBookmarks';
 import { useSavedMaps } from '@/hooks/useSavedMaps';
 import { useWatchlists } from '@/hooks/useWatchlists';
+import { resolveBookmarkNavigation } from '@/lib/projectVerification';
+import { buildWatchlistMapUrl } from '@/pages/app/WatchlistsPage';
 import { cn } from '@/lib/utils';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
 
 type LibraryTabId = 'drawings' | 'notes' | 'bookmarks' | 'saved-maps' | 'watchlists';
+
+const PREVIEW_LIMIT = 6;
+
+const PREVIEW_CARD_CLASS =
+  'block min-h-[44px] rounded-xl border border-surface-200 bg-surface-50 p-4 shadow-sm transition-colors hover:border-surface-300 hover:bg-surface-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring';
+
+export interface LibraryPageProps {
+  drawingsHook?: typeof useDrawings;
+  annotationsHook?: typeof useAnnotations;
+  bookmarksHook?: typeof useBookmarks;
+  savedMapsHook?: typeof useSavedMaps;
+  watchlistsHook?: typeof useWatchlists;
+}
+
+const PreviewOverflowNotice: React.FC<{
+  totalCount: number;
+  collectionLabel: string;
+  route: string;
+}> = ({ totalCount, collectionLabel, route }) => {
+  if (totalCount <= PREVIEW_LIMIT) return null;
+  return (
+    <p className="mt-3 text-xs text-surface-600">
+      Showing {PREVIEW_LIMIT} of {totalCount} matching {collectionLabel.toLowerCase()}.{' '}
+      <InlineLink to={route} className="font-semibold">
+        View all in {collectionLabel}
+      </InlineLink>
+    </p>
+  );
+};
 
 const LIB_TABS: Array<{ id: LibraryTabId; label: string; route: string; hint: string }> = [
   { id: 'drawings', label: 'Drawings', route: '/app/drawings', hint: 'Custom shapes and boundaries' },
@@ -90,7 +125,13 @@ const TAB_ICONS: Record<LibraryTabId, React.ReactNode> = {
   watchlists: <Bell className="h-4 w-4" aria-hidden />,
 };
 
-export const LibraryPage: React.FC = () => {
+export const LibraryPage: React.FC<LibraryPageProps> = ({
+  drawingsHook,
+  annotationsHook,
+  bookmarksHook,
+  savedMapsHook,
+  watchlistsHook,
+} = {}) => {
   useRouteMeta({ title: 'Library — CapeWise GIS' });
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -100,11 +141,17 @@ export const LibraryPage: React.FC = () => {
   );
   const [searchQuery, setSearchQuery] = useState('');
 
-  const { drawings, isLoading: drawingsLoading, error: drawingsError, fetchDrawings } = useDrawings();
-  const { annotations, isLoading: notesLoading, error: notesError, fetchAnnotations } = useAnnotations();
-  const { bookmarks, isLoading: bookmarksLoading, error: bookmarksError, fetchBookmarks } = useBookmarks();
-  const { savedMaps, isLoading: mapsLoading, error: mapsError, fetchSavedMaps } = useSavedMaps();
-  const { watchlists, matchLogs, isLoading: watchLoading, error: watchError, retry: retryWatchlists } = useWatchlists();
+  const resolvedUseDrawings = drawingsHook ?? useDrawings;
+  const resolvedUseAnnotations = annotationsHook ?? useAnnotations;
+  const resolvedUseBookmarks = bookmarksHook ?? useBookmarks;
+  const resolvedUseSavedMaps = savedMapsHook ?? useSavedMaps;
+  const resolvedUseWatchlists = watchlistsHook ?? useWatchlists;
+
+  const { drawings, isLoading: drawingsLoading, error: drawingsError, fetchDrawings } = resolvedUseDrawings();
+  const { annotations, isLoading: notesLoading, error: notesError, fetchAnnotations } = resolvedUseAnnotations();
+  const { bookmarks, isLoading: bookmarksLoading, error: bookmarksError, fetchBookmarks } = resolvedUseBookmarks();
+  const { savedMaps, isLoading: mapsLoading, error: mapsError, fetchSavedMaps } = resolvedUseSavedMaps();
+  const { watchlists, matchLogs, isLoading: watchLoading, error: watchError, retry: retryWatchlists } = resolvedUseWatchlists();
 
   const counts: Record<LibraryTabId, number> = useMemo(
     () => ({
@@ -276,13 +323,23 @@ export const LibraryPage: React.FC = () => {
               }
             >
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-                {filteredDrawings.slice(0, 6).map((d) => (
-                  <div key={d.id} className="rounded-xl border border-surface-200 bg-surface-50 p-4 shadow-sm">
+                {filteredDrawings.slice(0, PREVIEW_LIMIT).map((d) => (
+                  <Link
+                    key={d.id}
+                    to="/app/map"
+                    state={{ focusDrawing: d }}
+                    className={PREVIEW_CARD_CLASS}
+                  >
                     <p className="truncate text-sm font-semibold text-surface-900">{d.title}</p>
                     <p className="mt-1 font-mono text-[11px] uppercase tracking-wider text-surface-500">{d.geometryType}</p>
-                  </div>
+                  </Link>
                 ))}
               </div>
+              <PreviewOverflowNotice
+                totalCount={filteredDrawings.length}
+                collectionLabel={activeConfig.label}
+                route={activeConfig.route}
+              />
             </CollectionStateView>
           )}
 
@@ -305,13 +362,23 @@ export const LibraryPage: React.FC = () => {
               }
             >
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-                {filteredNotes.slice(0, 6).map((a) => (
-                  <div key={a.id} className="rounded-xl border border-surface-200 bg-surface-50 p-4 shadow-sm">
+                {filteredNotes.slice(0, PREVIEW_LIMIT).map((a) => (
+                  <Link
+                    key={a.id}
+                    to="/app/map"
+                    state={{ focusAnnotation: a }}
+                    className={PREVIEW_CARD_CLASS}
+                  >
                     <p className="truncate text-sm font-semibold text-surface-900">{a.title}</p>
                     <p className="mt-1 line-clamp-2 text-xs text-surface-500">{a.body}</p>
-                  </div>
+                  </Link>
                 ))}
               </div>
+              <PreviewOverflowNotice
+                totalCount={filteredNotes.length}
+                collectionLabel={activeConfig.label}
+                route={activeConfig.route}
+              />
             </CollectionStateView>
           )}
 
@@ -334,13 +401,26 @@ export const LibraryPage: React.FC = () => {
               }
             >
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-                {filteredBookmarks.slice(0, 6).map((b) => (
-                  <div key={b.id} className="rounded-xl border border-surface-200 bg-surface-50 p-4 shadow-sm">
-                    <p className="truncate text-sm font-semibold text-surface-900">{b.label}</p>
-                    <p className="mt-1 line-clamp-2 text-xs text-surface-500">{b.notes || 'No notes.'}</p>
-                  </div>
-                ))}
+                {filteredBookmarks.slice(0, PREVIEW_LIMIT).map((b) => {
+                  const target = resolveBookmarkNavigation(b);
+                  return (
+                    <Link
+                      key={b.id}
+                      to={target.to}
+                      state={target.state}
+                      className={PREVIEW_CARD_CLASS}
+                    >
+                      <p className="truncate text-sm font-semibold text-surface-900">{b.label}</p>
+                      <p className="mt-1 line-clamp-2 text-xs text-surface-500">{b.notes || 'No notes.'}</p>
+                    </Link>
+                  );
+                })}
               </div>
+              <PreviewOverflowNotice
+                totalCount={filteredBookmarks.length}
+                collectionLabel={activeConfig.label}
+                route={activeConfig.route}
+              />
             </CollectionStateView>
           )}
 
@@ -363,13 +443,23 @@ export const LibraryPage: React.FC = () => {
               }
             >
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-                {filteredMaps.slice(0, 6).map((m) => (
-                  <div key={m.id} className="rounded-xl border border-surface-200 bg-surface-50 p-4 shadow-sm">
+                {filteredMaps.slice(0, PREVIEW_LIMIT).map((m) => (
+                  <Link
+                    key={m.id}
+                    to="/app/map"
+                    state={{ savedMapId: m.id }}
+                    className={PREVIEW_CARD_CLASS}
+                  >
                     <p className="truncate text-sm font-semibold text-surface-900">{m.title}</p>
                     <p className="mt-1 line-clamp-2 text-xs text-surface-500">{m.description || 'No description.'}</p>
-                  </div>
+                  </Link>
                 ))}
               </div>
+              <PreviewOverflowNotice
+                totalCount={filteredMaps.length}
+                collectionLabel={activeConfig.label}
+                route={activeConfig.route}
+              />
             </CollectionStateView>
           )}
 
@@ -398,15 +488,24 @@ export const LibraryPage: React.FC = () => {
                   </p>
                 )}
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-                  {filteredWatchlists.slice(0, 6).map((w) => (
-                    <div key={w.id} className="rounded-xl border border-surface-200 bg-surface-50 p-4 shadow-sm">
+                  {filteredWatchlists.slice(0, PREVIEW_LIMIT).map((w) => (
+                    <Link
+                      key={w.id}
+                      to={buildWatchlistMapUrl(w.filters)}
+                      className={PREVIEW_CARD_CLASS}
+                    >
                       <p className="truncate text-sm font-semibold text-surface-900">{w.name}</p>
                       <p className="mt-1 text-xs text-surface-500">
                         {[w.filters.allotmentArea, w.filters.zoning].filter(Boolean).join(' · ') || 'No filters'}
                       </p>
-                    </div>
+                    </Link>
                   ))}
                 </div>
+                <PreviewOverflowNotice
+                  totalCount={filteredWatchlists.length}
+                  collectionLabel={activeConfig.label}
+                  route={activeConfig.route}
+                />
               </div>
             </CollectionStateView>
           )}

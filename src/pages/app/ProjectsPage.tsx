@@ -32,6 +32,9 @@
  *     Project cards UI; project creation write; navigation
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Wired live per-project bookmark counts via useBookmarks()
+ *     (with optional bookmarksHook override and fallback to project.bookmarkIds.length
+ *     on query error), replacing the hardcoded '#' placeholder.
  *   - 2026-12-24: Added ?create=1 search parameter handling to auto-focus the
  *     new project name input when redirected from /app/projects/new.
  *   - 2026-12-21: Added one-click Cape Town starter project templates to the
@@ -43,10 +46,11 @@
  *   - SavedProject shape comes from useProjects
  * ============================================================
  */
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { Plus, FolderKanban, Search, Bookmark, MapPin, ShieldCheck } from 'lucide-react';
 import { Button, CollectionStateView, ErrorState } from '@/components/ui';
 import { useProjects } from '@/hooks/useProjects';
+import { useBookmarks } from '@/hooks/useBookmarks';
 import { useAsyncAction } from '@/hooks/useAsyncAction';
 import { Link, useNavigate, useSearchParams } from 'react-router';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
@@ -58,17 +62,31 @@ export interface ProjectsPageProps {
    createProjectOverride?: (title: string) => Promise<string>;
    projectsHook?: typeof useProjects;
    useProjectsHook?: typeof useProjects;
+   bookmarksHook?: typeof useBookmarks;
 }
 
 export const ProjectsPage = ({
    createProjectOverride,
    projectsHook,
    useProjectsHook,
+   bookmarksHook,
 }: ProjectsPageProps = {}) => {
    useRouteMeta({ title: 'Projects — CapeWise GIS' });
    const resolvedUseProjects = projectsHook ?? useProjectsHook ?? useProjects;
+   const resolvedUseBookmarks = bookmarksHook ?? useBookmarks;
    const { projects, isLoading, error, fetchProjects, createProject: hookCreateProject } = resolvedUseProjects();
+   const { bookmarks, error: bookmarksError } = resolvedUseBookmarks();
    const createProject = createProjectOverride ?? hookCreateProject;
+
+   const bookmarkCountsByProjectId = useMemo(() => {
+      const counts = new Map<string, number>();
+      for (const bookmark of bookmarks) {
+         if (bookmark.projectId) {
+            counts.set(bookmark.projectId, (counts.get(bookmark.projectId) ?? 0) + 1);
+         }
+      }
+      return counts;
+   }, [bookmarks]);
    const [searchQuery, setSearchQuery] = useState('');
    const [newTitle, setNewTitle] = useState('');
    const newTitleInputRef = useRef<HTMLInputElement | null>(null);
@@ -257,8 +275,9 @@ export const ProjectsPage = ({
                            </span>
                            <span className="flex items-center gap-1.5" title="Bookmarks">
                               <Bookmark className="h-3.5 w-3.5" />
-                              {/* Wait, bookmark logic needs to count them, we'll keep it 0 here until fetched or store counter */}
-                              <span className="opacity-50">#</span>
+                              {bookmarksError
+                                 ? (project.bookmarkIds?.length ?? 0)
+                                 : (bookmarkCountsByProjectId.get(project.id) ?? 0)}
                            </span>
                         </div>
                         <div className="text-[10px] uppercase font-bold tracking-wider text-surface-600 bg-surface-100 px-2 py-0.5 rounded">
