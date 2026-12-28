@@ -73,7 +73,9 @@ import {
   Maximize2,
   Compass,
   CheckCircle2,
-  AlertTriangle
+  AlertTriangle,
+  Download,
+  Box
 } from 'lucide-react';
 import type { ErfRecord } from '@/types/spatial';
 import {
@@ -83,6 +85,7 @@ import {
   type BuildableFootprintResult,
   DMS_STATUTORY_DISCLAIMER
 } from '@/services/ZoningEnvelopeMassingService';
+import { downloadBlob } from '@/utils/blobDownload';
 import { cn } from '@/lib/utils';
 
 export interface Parcel3DMassingCardProps {
@@ -104,6 +107,9 @@ export const Parcel3DMassingCard: React.FC<Parcel3DMassingCardProps> = ({
 }) => {
   const [heightMode, setHeightMode] = useState<'wallPlate' | 'roof'>('wallPlate');
   const [internalApplySetbacks, setInternalApplySetbacks] = useState<boolean>(false);
+  const [exportCrs, setExportCrs] = useState<'local' | 'lo19'>('local');
+  const [exportStatus, setExportStatus] = useState<string | null>(null);
+  const [exportError, setExportError] = useState<string | null>(null);
   const effectiveApplySetbacks = propApplySetbacks ?? internalApplySetbacks;
 
   // Extract parcel area safely
@@ -134,17 +140,160 @@ export const Parcel3DMassingCard: React.FC<Parcel3DMassingCardProps> = ({
     return getDmsZoningParams(zoningCode);
   }, [zoningCode]);
 
-  // Calculate statutory setback envelope & buildable footprint polygon
-  const buildableFootprint = useMemo<BuildableFootprintResult | null>(() => {
+  const parcelGeometry = useMemo<GeoJSON.Polygon | GeoJSON.MultiPolygon | null>(() => {
     const featAny = feature as unknown as Record<string, unknown>;
     const geom = featAny?.geometry as GeoJSON.Polygon | GeoJSON.MultiPolygon | undefined;
-    if (!geom) return null;
+    if (!geom || (geom.type !== 'Polygon' && geom.type !== 'MultiPolygon')) return null;
+    return geom;
+  }, [feature]);
+
+  // Calculate statutory setback envelope & buildable footprint polygon
+  const buildableFootprint = useMemo<BuildableFootprintResult | null>(() => {
+    if (!parcelGeometry) return null;
     try {
-      return calculateBuildableFootprint(geom, zoningCode, parcelAreaSqm);
+      return calculateBuildableFootprint(parcelGeometry, zoningCode, parcelAreaSqm);
     } catch {
       return null;
     }
-  }, [feature, zoningCode, parcelAreaSqm]);
+  }, [parcelGeometry, zoningCode, parcelAreaSqm]);
+
+  const activeHeightMeters =
+    heightMode === 'roof'
+      ? bulkEnvelope.maxPermissibleHeightRoofMeters
+      : bulkEnvelope.maxPermissibleHeightMeters;
+
+  const handleExport3d = async (format: 'dxf3d' | 'gltf' | 'obj') => {
+    if (!parcelGeometry) {
+      setExportError('Parcel polygon geometry is required for 3D export.');
+      return;
+    }
+    setExportError(null);
+    setExportStatus(null);
+
+    try {
+      const { convertGeoJsonToDxf, convertGeoJsonToGltf, convertGeoJsonToObj } = await import('@/utils/geoExport');
+      const erfSlug = String(feature.erfNumber || feature.id || 'parcel')
+        .trim()
+        .replace(/[^A-Za-z0-9_-]+/g, '-');
+      const massingGeometry =
+        effectiveApplySetbacks && buildableFootprint?.buildablePolygon
+          ? buildableFootprint.buildablePolygon
+          : parcelGeometry;
+
+      if (format === 'dxf3d') {
+        const dxfFeatures: GeoJSON.Feature[] = [
+          {
+            type: 'Feature',
+            id: `${erfSlug}-boundary`,
+            geometry: parcelGeometry,
+            properties: {
+              dxfLayer: 'ERF_BOUNDARY',
+              erfNumber: feature.erfNumber ?? erfSlug,
+              areaSqm: parcelAreaSqm,
+              zoningCode,
+              baseHeight: 0,
+              height: 0,
+            },
+          },
+        ];
+
+        if (buildableFootprint?.buildablePolygon) {
+          dxfFeatures.push({
+            type: 'Feature',
+            id: `${erfSlug}-setback`,
+            geometry: buildableFootprint.buildablePolygon,
+            properties: {
+              dxfLayer: 'SETBACK_LINE',
+              erfNumber: feature.erfNumber ?? erfSlug,
+              zoningCode,
+              baseHeight: 0,
+              height: 0,
+            },
+          });
+          dxfFeatures.push({
+            type: 'Feature',
+            id: `${erfSlug}-buildable`,
+            geometry: buildableFootprint.buildablePolygon,
+            properties: {
+              dxfLayer: 'BUILDABLE_FOOTPRINT',
+              erfNumber: feature.erfNumber ?? erfSlug,
+              zoningCode,
+              baseHeight: 0,
+              height: 0,
+            },
+          });
+        }
+
+        dxfFeatures.push({
+          type: 'Feature',
+          id: `${erfSlug}-massing`,
+          geometry: massingGeometry,
+          properties: {
+            dxfLayer: 'MASSING_ENVELOPE_3D',
+            erfNumber: feature.erfNumber ?? erfSlug,
+            areaSqm: parcelAreaSqm,
+            zoningCode,
+            baseHeight: 0,
+            height: activeHeightMeters,
+          },
+        });
+
+        const dxfText = convertGeoJsonToDxf(
+          { type: 'FeatureCollection', features: dxfFeatures },
+          {
+            crs: exportCrs,
+            mode: '3d',
+            defaultLayer: 'MASSING_ENVELOPE_3D',
+            includeLabels: true,
+            title: `CapeWise 3D Massing — ERF ${feature.erfNumber ?? erfSlug} (${zoningCode})`,
+          },
+        );
+        const filename = `capewise-erf-${erfSlug}-3d.dxf`;
+        downloadBlob(new Blob([dxfText], { type: 'application/dxf;charset=utf-8;' }), filename);
+        setExportStatus(`Downloaded ${filename}`);
+        return;
+      }
+
+      const meshFc: GeoJSON.FeatureCollection = {
+        type: 'FeatureCollection',
+        features: [
+          {
+            type: 'Feature',
+            id: `${erfSlug}-massing`,
+            geometry: massingGeometry,
+            properties: {
+              dxfLayer: 'MASSING_ENVELOPE_3D',
+              erfNumber: feature.erfNumber ?? erfSlug,
+              areaSqm: parcelAreaSqm,
+              zoningCode,
+              baseHeight: 0,
+              height: activeHeightMeters,
+            },
+          },
+        ],
+      };
+
+      if (format === 'gltf') {
+        const gltfText = convertGeoJsonToGltf(meshFc, {
+          crs: exportCrs,
+          title: `CapeWise 3D Massing — ERF ${feature.erfNumber ?? erfSlug} (${zoningCode})`,
+        });
+        const filename = `capewise-erf-${erfSlug}-3d.gltf`;
+        downloadBlob(new Blob([gltfText], { type: 'model/gltf+json;charset=utf-8;' }), filename);
+        setExportStatus(`Downloaded ${filename}`);
+      } else {
+        const objText = convertGeoJsonToObj(meshFc, {
+          crs: exportCrs,
+          title: `CapeWise 3D Massing — ERF ${feature.erfNumber ?? erfSlug} (${zoningCode})`,
+        });
+        const filename = `capewise-erf-${erfSlug}-3d.obj`;
+        downloadBlob(new Blob([objText], { type: 'text/plain;charset=utf-8;' }), filename);
+        setExportStatus(`Downloaded ${filename}`);
+      }
+    } catch (err) {
+      setExportError(err instanceof Error ? err.message : 'Unable to generate 3D export.');
+    }
+  };
 
   const handleToggleSetbacks = (apply: boolean) => {
     setInternalApplySetbacks(apply);
@@ -214,6 +363,82 @@ export const Parcel3DMassingCard: React.FC<Parcel3DMassingCardProps> = ({
               </button>
             )}
           </div>
+        </div>
+
+        {/* 3D CAD & Mesh Export Action Bar */}
+        <div className="mt-3 pt-3 border-t border-primary-200/60 dark:border-primary-800/40 space-y-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="text-[11px] font-bold uppercase tracking-wider text-surface-700 flex items-center gap-1.5">
+              <Box className="h-3.5 w-3.5 text-primary-600 dark:text-primary-400" aria-hidden="true" />
+              <span>3D CAD &amp; Mesh Export</span>
+            </span>
+            <div className="flex items-center gap-1" role="radiogroup" aria-label="3D export coordinate mode">
+              {([
+                { id: 'local', label: 'Local [0,0]' },
+                { id: 'lo19', label: 'Lo19 (m)' },
+              ] as const).map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  role="radio"
+                  aria-checked={exportCrs === opt.id}
+                  onClick={() => setExportCrs(opt.id)}
+                  className={cn(
+                    'min-h-[44px] px-2.5 py-1 rounded-lg border text-[11px] font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer',
+                    exportCrs === opt.id
+                      ? 'bg-primary-600 text-surface-50 border-primary-600'
+                      : 'bg-surface-50 text-surface-700 border-surface-300 hover:bg-surface-200'
+                  )}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="grid grid-cols-3 gap-2">
+            <button
+              type="button"
+              disabled={!parcelGeometry}
+              onClick={() => { void handleExport3d('dxf3d'); }}
+              aria-label="Export 3D DXF"
+              className="min-h-[44px] flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-lg text-xs font-semibold bg-surface-50 text-surface-800 border border-surface-300 hover:bg-surface-200 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+            >
+              <Download className="h-3.5 w-3.5 text-primary-600 dark:text-primary-400 shrink-0" aria-hidden="true" />
+              <span>3D DXF</span>
+            </button>
+            <button
+              type="button"
+              disabled={!parcelGeometry}
+              onClick={() => { void handleExport3d('gltf'); }}
+              aria-label="Export glTF 2.0"
+              className="min-h-[44px] flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-lg text-xs font-semibold bg-surface-50 text-surface-800 border border-surface-300 hover:bg-surface-200 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+            >
+              <Download className="h-3.5 w-3.5 text-primary-600 dark:text-primary-400 shrink-0" aria-hidden="true" />
+              <span>glTF</span>
+            </button>
+            <button
+              type="button"
+              disabled={!parcelGeometry}
+              onClick={() => { void handleExport3d('obj'); }}
+              aria-label="Export Wavefront OBJ"
+              className="min-h-[44px] flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-lg text-xs font-semibold bg-surface-50 text-surface-800 border border-surface-300 hover:bg-surface-200 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+            >
+              <Download className="h-3.5 w-3.5 text-primary-600 dark:text-primary-400 shrink-0" aria-hidden="true" />
+              <span>OBJ</span>
+            </button>
+          </div>
+
+          {exportStatus && (
+            <p className="text-[11px] font-medium text-state-success" role="status">
+              {exportStatus}
+            </p>
+          )}
+          {exportError && (
+            <p className="text-[11px] font-medium text-state-error" role="alert">
+              {exportError}
+            </p>
+          )}
         </div>
       </div>
 

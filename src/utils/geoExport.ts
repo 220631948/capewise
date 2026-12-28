@@ -47,8 +47,20 @@
  */
 import { wgs84ToLo19 } from '@/services/coordinateTransformService';
 import { isNullIsland, isValidLngLat } from '@/types/domain';
+import { DMS_STATUTORY_DISCLAIMER } from '@/services/ZoningEnvelopeMassingService';
+import { triangulatePolygon2D } from './geoExport3d';
+
+export {
+  convertGeoJsonToGltf,
+  convertGeoJsonToObj,
+  triangulatePolygon2D,
+  type MeshCoordinateMode,
+  type MeshExportOptions,
+  type GltfDocument,
+} from './geoExport3d';
 
 export type DxfCoordinateMode = 'lo19' | 'local' | 'wgs84';
+export type DxfDimensionMode = '2d' | '3d';
 
 export type DxfLayerName =
   | 'ERF_BOUNDARY'
@@ -60,11 +72,17 @@ export type DxfLayerName =
   | 'ENVIRONMENT'
   | 'RISK_HAZARD'
   | 'LAND_USE'
-  | 'TRANSPORT';
+  | 'TRANSPORT'
+  | 'SETBACK_LINE'
+  | 'BUILDABLE_FOOTPRINT'
+  | 'MASSING_ENVELOPE_3D'
+  | 'CONTOURS';
 
 export interface DxfExportOptions {
   /** Coordinate projection mode: Hartebeesthoek94 Lo19 metres (default), local metric [0,0], or WGS84 degrees. */
   crs?: DxfCoordinateMode;
+  /** Output dimensionality: flat 2D LWPOLYLINE (default '2d') or 3D POLYLINE + 3DFACE extrusion ('3d'). */
+  mode?: DxfDimensionMode;
   /** Default layer when feature properties do not indicate a specific layer. */
   defaultLayer?: DxfLayerName;
   /** Emit TEXT labels for erfNumber, SG26 code, area, and annotations on LABELS layer (default true). */
@@ -74,16 +92,20 @@ export interface DxfExportOptions {
 }
 
 export const DXF_LAYERS: ReadonlyArray<{ name: DxfLayerName; color: number }> = [
-  { name: 'ERF_BOUNDARY', color: 1 },    // Red
-  { name: 'DRAWINGS', color: 5 },        // Blue
-  { name: 'ANNOTATIONS', color: 6 },     // Magenta
-  { name: 'LABELS', color: 7 },          // White / Black
-  { name: 'ZONING_OVERLAY', color: 3 },  // Green
-  { name: 'INFRASTRUCTURE', color: 4 },  // Cyan
-  { name: 'ENVIRONMENT', color: 82 },    // Forest Green
-  { name: 'RISK_HAZARD', color: 30 },    // Orange
-  { name: 'LAND_USE', color: 2 },        // Yellow
-  { name: 'TRANSPORT', color: 140 },     // Steel Blue
+  { name: 'ERF_BOUNDARY', color: 1 },        // Red
+  { name: 'DRAWINGS', color: 5 },            // Blue
+  { name: 'ANNOTATIONS', color: 6 },         // Magenta
+  { name: 'LABELS', color: 7 },              // White / Black
+  { name: 'ZONING_OVERLAY', color: 3 },      // Green
+  { name: 'INFRASTRUCTURE', color: 4 },      // Cyan
+  { name: 'ENVIRONMENT', color: 82 },        // Forest Green
+  { name: 'RISK_HAZARD', color: 30 },        // Orange
+  { name: 'LAND_USE', color: 2 },            // Yellow
+  { name: 'TRANSPORT', color: 140 },         // Steel Blue
+  { name: 'SETBACK_LINE', color: 40 },       // Amber
+  { name: 'BUILDABLE_FOOTPRINT', color: 92 }, // Emerald Green
+  { name: 'MASSING_ENVELOPE_3D', color: 150 }, // Ocean Blue
+  { name: 'CONTOURS', color: 252 },          // Mid Grey
 ];
 
 /**
@@ -294,15 +316,18 @@ export function convertGeoJsonToKml(geojson: any): string {
 interface CadPoint2D {
   x: number;
   y: number;
+  z?: number;
 }
 
+type RawCoord = [number, number] | [number, number, number];
+
 type RawGeometry =
-  | { type: 'Point'; coordinates: [number, number] }
-  | { type: 'MultiPoint'; coordinates: [number, number][] }
-  | { type: 'LineString'; coordinates: [number, number][] }
-  | { type: 'MultiLineString'; coordinates: [number, number][][] }
-  | { type: 'Polygon'; coordinates: [number, number][][] }
-  | { type: 'MultiPolygon'; coordinates: [number, number][][][] };
+  | { type: 'Point'; coordinates: RawCoord }
+  | { type: 'MultiPoint'; coordinates: RawCoord[] }
+  | { type: 'LineString'; coordinates: RawCoord[] }
+  | { type: 'MultiLineString'; coordinates: RawCoord[][] }
+  | { type: 'Polygon'; coordinates: RawCoord[][] }
+  | { type: 'MultiPolygon'; coordinates: RawCoord[][][] };
 
 interface ProjectedEntity {
   layer: DxfLayerName;
@@ -339,10 +364,26 @@ export function resolveDxfLayer(
   if (category === 'risk') return 'RISK_HAZARD';
   if (category === 'landuse' || category === 'land_use' || category === 'land use') return 'LAND_USE';
   if (category === 'transport') return 'TRANSPORT';
+  if (category === 'setback' || category === 'setback_line') return 'SETBACK_LINE';
+  if (category === 'buildable' || category === 'buildable_footprint') return 'BUILDABLE_FOOTPRINT';
+  if (category === 'massing' || category === 'massing_envelope_3d') return 'MASSING_ENVELOPE_3D';
+  if (category === 'contour' || category === 'contours') return 'CONTOURS';
   if (category === 'annotation') return 'ANNOTATIONS';
   if (category === 'drawing') return 'DRAWINGS';
 
   const layerStr = String(properties.layer ?? properties.layerName ?? '').toLowerCase();
+  if (layerStr.includes('setback')) {
+    return 'SETBACK_LINE';
+  }
+  if (layerStr.includes('buildable') || layerStr.includes('footprint')) {
+    return 'BUILDABLE_FOOTPRINT';
+  }
+  if (layerStr.includes('massing') || layerStr.includes('envelope')) {
+    return 'MASSING_ENVELOPE_3D';
+  }
+  if (layerStr.includes('contour')) {
+    return 'CONTOURS';
+  }
   if (layerStr.includes('infrastructure') || layerStr.includes('substation') || layerStr.includes('utility')) {
     return 'INFRASTRUCTURE';
   }
@@ -400,13 +441,26 @@ function validateAndProjectCoord(coord: unknown, crs: DxfCoordinateMode): CadPoi
   if (!isValidLngLat([lng, lat])) {
     throw new Error(`Coordinates [${lng}, ${lat}] exceed valid WGS84 bounds for DXF export.`);
   }
+  const rawZ = coord.length >= 3 && coord[2] !== undefined && coord[2] !== null ? Number(coord[2]) : undefined;
+  const z = rawZ !== undefined && Number.isFinite(rawZ) ? rawZ : undefined;
   if (crs === 'wgs84') {
-    return { x: lng, y: lat };
+    return z !== undefined ? { x: lng, y: lat, z } : { x: lng, y: lat };
   }
   // Map South African Lo19 Westing (Y) and Southing (X) to right-handed CAD
   // Easting (-Y) and Northing (-X) so parcels are never mirrored in AutoCAD.
   const lo = wgs84ToLo19(lng, lat);
-  return { x: -lo.y, y: -lo.x };
+  return z !== undefined ? { x: -lo.y, y: -lo.x, z } : { x: -lo.y, y: -lo.x };
+}
+
+function resolveFeatureNumber(props: Record<string, unknown>, keys: readonly string[], fallback: number): number {
+  for (const key of keys) {
+    const val = props[key];
+    if (val !== undefined && val !== null && val !== '') {
+      const n = Number(val);
+      if (Number.isFinite(n)) return n;
+    }
+  }
+  return fallback;
 }
 
 function stripClosingDuplicate(ring: CadPoint2D[]): CadPoint2D[] {
@@ -480,6 +534,8 @@ function buildFeatureLabelLines(properties: Record<string, unknown>, layer: DxfL
  */
 export function convertGeoJsonToDxf(geojson: unknown, options: DxfExportOptions = {}): string {
   const crs: DxfCoordinateMode = options.crs ?? 'lo19';
+  const mode: DxfDimensionMode = options.mode ?? '2d';
+  const is3d = mode === '3d';
   const defaultLayer: DxfLayerName = options.defaultLayer ?? 'ERF_BOUNDARY';
   const includeLabels = options.includeLabels ?? true;
 
@@ -598,7 +654,65 @@ export function convertGeoJsonToDxf(geojson: unknown, options: DxfExportOptions 
   const shiftPt = (p: CadPoint2D): CadPoint2D => ({
     x: p.x - originX,
     y: p.y - originY,
+    ...(p.z !== undefined ? { z: p.z } : {}),
   });
+
+  // Compute true Z extents in 3D mode (2D mode stays at z = 0 for backward compatibility)
+  let minZ = is3d ? Infinity : 0;
+  let maxZ = is3d ? -Infinity : 0;
+
+  const trackZ = (z: number): void => {
+    if (!is3d || !Number.isFinite(z)) return;
+    if (z < minZ) minZ = z;
+    if (z > maxZ) maxZ = z;
+  };
+
+  const resolveEntityElevation = (props: Record<string, unknown>, fallbackVertexZ?: number): { baseZ: number; topZ: number } => {
+    if (!is3d) return { baseZ: 0, topZ: 0 };
+    const defaultBase = fallbackVertexZ !== undefined && Number.isFinite(fallbackVertexZ) ? fallbackVertexZ : 0;
+    const baseZ = resolveFeatureNumber(props, ['baseHeight', 'baseElevation', 'minHeight', 'elevation'], defaultBase);
+    const heightVal = resolveFeatureNumber(
+      props,
+      ['height', 'maxHeightMeters', 'extrusionHeight', 'maxPermissibleHeightMeters'],
+      baseZ,
+    );
+    const topZ = Math.max(baseZ, heightVal);
+    return { baseZ, topZ };
+  };
+
+  if (is3d) {
+    for (const entity of projected) {
+      const g = entity.geometry;
+      const sampleZ =
+        g.type === 'Point'
+          ? g.point.z
+          : g.type === 'MultiPoint'
+            ? g.points[0]?.z
+            : g.type === 'LineString'
+              ? g.points[0]?.z
+              : g.type === 'MultiLineString'
+                ? g.lines[0]?.[0]?.z
+                : g.type === 'Polygon'
+                  ? g.rings[0]?.[0]?.z
+                  : g.polygons[0]?.[0]?.[0]?.z;
+      const { baseZ, topZ } = resolveEntityElevation(entity.properties, sampleZ);
+      trackZ(baseZ);
+      trackZ(topZ);
+      if (g.type === 'LineString') {
+        g.points.forEach((p) => { if (p.z !== undefined) trackZ(p.z); });
+      } else if (g.type === 'MultiLineString') {
+        g.lines.forEach((l) => l.forEach((p) => { if (p.z !== undefined) trackZ(p.z); }));
+      } else if (g.type === 'MultiPoint') {
+        g.points.forEach((p) => { if (p.z !== undefined) trackZ(p.z); });
+      } else if (g.type === 'Polygon') {
+        g.rings.forEach((r) => r.forEach((p) => { if (p.z !== undefined) trackZ(p.z); }));
+      } else if (g.type === 'MultiPolygon') {
+        g.polygons.forEach((poly) => poly.forEach((r) => r.forEach((p) => { if (p.z !== undefined) trackZ(p.z); })));
+      }
+    }
+    if (!Number.isFinite(minZ)) minZ = 0;
+    if (!Number.isFinite(maxZ)) maxZ = 0;
+  }
 
   const extMinX = minX - originX;
   const extMinY = minY - originY;
@@ -619,7 +733,7 @@ export function convertGeoJsonToDxf(geojson: unknown, options: DxfExportOptions 
   let handleCounter = 0x100;
   const nextHandle = (): string => (handleCounter++).toString(16).toUpperCase();
 
-  // ── 999 Comment Header with CRS Metadata
+  // ── 999 Comment Header with CRS Metadata & Statutory Disclaimer
   push(999, sanitizeDxfText(options.title ?? 'CapeWise Urban Property Intelligence — CAD DXF Export'));
   if (crs === 'lo19') {
     push(999, 'CRS: EPSG:2048 Hartebeesthoek94 Lo19 (Metres) — CAD Easting=-Y(Westing), Northing=-X(Southing)');
@@ -631,7 +745,9 @@ export function convertGeoJsonToDxf(geojson: unknown, options: DxfExportOptions 
   } else {
     push(999, 'CRS: EPSG:4326 WGS84 (Decimal Degrees) — X=Longitude, Y=Latitude');
   }
+  push(999, `Mode: ${is3d ? '3D (POLYLINE + 3DFACE)' : '2D (LWPOLYLINE)'}`);
   push(999, `ExportedAt: ${new Date().toISOString()}`);
+  push(999, sanitizeDxfText(DMS_STATUTORY_DISCLAIMER));
 
   // ── HEADER SECTION
   push(0, 'SECTION');
@@ -645,11 +761,11 @@ export function convertGeoJsonToDxf(geojson: unknown, options: DxfExportOptions 
   push(9, '$EXTMIN');
   push(10, fmt(extMinX));
   push(20, fmt(extMinY));
-  push(30, fmt(0));
+  push(30, fmt(minZ));
   push(9, '$EXTMAX');
   push(10, fmt(extMaxX));
   push(20, fmt(extMaxY));
-  push(30, fmt(0));
+  push(30, fmt(maxZ));
   push(0, 'ENDSEC');
 
   // ── TABLES SECTION
@@ -719,8 +835,9 @@ export function convertGeoJsonToDxf(geojson: unknown, options: DxfExportOptions 
   push(0, 'SECTION');
   push(2, 'ENTITIES');
 
-  const emitPoint = (layer: DxfLayerName, pt: CadPoint2D): void => {
+  const emitPoint = (layer: DxfLayerName, pt: CadPoint2D, zOverride = 0): void => {
     const p = shiftPt(pt);
+    const zVal = is3d ? (p.z ?? zOverride) : 0;
     push(0, 'POINT');
     push(5, nextHandle());
     push(100, 'AcDbEntity');
@@ -728,7 +845,7 @@ export function convertGeoJsonToDxf(geojson: unknown, options: DxfExportOptions 
     push(100, 'AcDbPoint');
     push(10, fmt(p.x));
     push(20, fmt(p.y));
-    push(30, fmt(0));
+    push(30, fmt(zVal));
   };
 
   const emitLwPolyline = (layer: DxfLayerName, pts: CadPoint2D[], closed: boolean): void => {
@@ -746,9 +863,124 @@ export function convertGeoJsonToDxf(geojson: unknown, options: DxfExportOptions 
     }
   };
 
-  const emitTextLines = (anchor: CadPoint2D, lines: string[], spanHint: number): void => {
+  const emit3dPolyline = (
+    layer: DxfLayerName,
+    pts: CadPoint2D[],
+    closed: boolean,
+    zOverride: number,
+  ): void => {
+    push(0, 'POLYLINE');
+    push(5, nextHandle());
+    push(100, 'AcDbEntity');
+    push(8, layer);
+    push(100, 'AcDb3dPolyline');
+    push(66, 1);
+    push(10, fmt(0));
+    push(20, fmt(0));
+    push(30, fmt(0));
+    push(70, closed ? 9 : 8); // 8 = 3D polyline, 1 = closed
+
+    for (const rawPt of pts) {
+      const p = shiftPt(rawPt);
+      const zVal = rawPt.z !== undefined ? rawPt.z : zOverride;
+      push(0, 'VERTEX');
+      push(5, nextHandle());
+      push(100, 'AcDbEntity');
+      push(8, layer);
+      push(100, 'AcDbVertex');
+      push(100, 'AcDb3dPolylineVertex');
+      push(10, fmt(p.x));
+      push(20, fmt(p.y));
+      push(30, fmt(zVal));
+      push(70, 32); // 3D polyline vertex flag
+    }
+
+    push(0, 'SEQEND');
+    push(5, nextHandle());
+    push(100, 'AcDbEntity');
+    push(8, layer);
+  };
+
+  const emit3dFace = (
+    layer: DxfLayerName,
+    c1: [number, number, number],
+    c2: [number, number, number],
+    c3: [number, number, number],
+    c4: [number, number, number],
+  ): void => {
+    push(0, '3DFACE');
+    push(5, nextHandle());
+    push(100, 'AcDbEntity');
+    push(8, layer);
+    push(100, 'AcDbFace');
+    push(10, fmt(c1[0]));
+    push(20, fmt(c1[1]));
+    push(30, fmt(c1[2]));
+    push(11, fmt(c2[0]));
+    push(21, fmt(c2[1]));
+    push(31, fmt(c2[2]));
+    push(12, fmt(c3[0]));
+    push(22, fmt(c3[1]));
+    push(32, fmt(c3[2]));
+    push(13, fmt(c4[0]));
+    push(23, fmt(c4[1]));
+    push(33, fmt(c4[2]));
+    push(70, 0);
+  };
+
+  const emitExtrudedPolygon3d = (
+    layer: DxfLayerName,
+    rings: CadPoint2D[][],
+    baseZ: number,
+    topZ: number,
+  ): void => {
+    // Emit base rings on the feature's resolved layer
+    for (const ring of rings) {
+      emit3dPolyline(layer, ring, true, baseZ);
+    }
+
+    if (topZ <= baseZ + 1e-6) {
+      return;
+    }
+
+    // Emit elevated roof rings on MASSING_ENVELOPE_3D
+    const shiftedRings = rings.map((r) => r.map((pt) => shiftPt(pt)));
+    for (const ring of rings) {
+      emit3dPolyline('MASSING_ENVELOPE_3D', ring, true, topZ);
+    }
+
+    // Emit vertical wall quads as 3DFACE entities on MASSING_ENVELOPE_3D
+    for (const ring of shiftedRings) {
+      for (let i = 0; i < ring.length; i++) {
+        const p0 = ring[i];
+        const p1 = ring[(i + 1) % ring.length];
+        emit3dFace(
+          'MASSING_ENVELOPE_3D',
+          [p0.x, p0.y, baseZ],
+          [p1.x, p1.y, baseZ],
+          [p1.x, p1.y, topZ],
+          [p0.x, p0.y, topZ],
+        );
+      }
+    }
+
+    // Triangulate footprint and emit roof cap 3DFACE triangles on MASSING_ENVELOPE_3D
+    const roofTriangles = triangulatePolygon2D(shiftedRings);
+    for (const tri of roofTriangles) {
+      emit3dFace(
+        'MASSING_ENVELOPE_3D',
+        [tri.a.x, tri.a.y, topZ],
+        [tri.b.x, tri.b.y, topZ],
+        [tri.c.x, tri.c.y, topZ],
+        [tri.c.x, tri.c.y, topZ],
+      );
+    }
+  };
+
+  const emitTextLines = (anchor: CadPoint2D, lines: string[], spanHint: number, zOverride = 0): void => {
     if (!includeLabels || lines.length === 0) return;
     const p = shiftPt(anchor);
+    const zVal = is3d ? zOverride : 0;
     const textHeight =
       crs === 'wgs84'
         ? 0.000015
@@ -767,7 +999,7 @@ export function convertGeoJsonToDxf(geojson: unknown, options: DxfExportOptions 
       push(100, 'AcDbText');
       push(10, fmt(p.x));
       push(20, fmt(yPos));
-      push(30, fmt(0));
+      push(30, fmt(zVal));
       push(40, fmt(textHeight));
       push(1, line);
       push(7, 'STANDARD');
@@ -778,44 +1010,64 @@ export function convertGeoJsonToDxf(geojson: unknown, options: DxfExportOptions 
   for (const entity of projected) {
     const labelLines = buildFeatureLabelLines(entity.properties, entity.layer);
     const g = entity.geometry;
+    const { baseZ, topZ } = resolveEntityElevation(entity.properties);
+    const labelZ = topZ > baseZ ? topZ : baseZ;
 
     if (g.type === 'Point') {
-      emitPoint(entity.layer, g.point);
-      emitTextLines(g.point, labelLines, 0);
+      emitPoint(entity.layer, g.point, baseZ);
+      emitTextLines(g.point, labelLines, 0, g.point.z ?? labelZ);
     } else if (g.type === 'MultiPoint') {
       for (const pt of g.points) {
-        emitPoint(entity.layer, pt);
+        emitPoint(entity.layer, pt, baseZ);
       }
       if (g.points.length > 0) {
-        emitTextLines(g.points[0], labelLines, 0);
+        emitTextLines(g.points[0], labelLines, 0, g.points[0].z ?? labelZ);
       }
     } else if (g.type === 'LineString') {
-      emitLwPolyline(entity.layer, g.points, false);
+      if (is3d) {
+        emit3dPolyline(entity.layer, g.points, false, baseZ);
+      } else {
+        emitLwPolyline(entity.layer, g.points, false);
+      }
       const mid = g.points[Math.floor(g.points.length / 2)];
-      emitTextLines(mid, labelLines, 0);
+      emitTextLines(mid, labelLines, 0, mid.z ?? labelZ);
     } else if (g.type === 'MultiLineString') {
       for (const line of g.lines) {
-        emitLwPolyline(entity.layer, line, false);
+        if (is3d) {
+          emit3dPolyline(entity.layer, line, false, baseZ);
+        } else {
+          emitLwPolyline(entity.layer, line, false);
+        }
       }
       const firstLine = g.lines[0];
       if (firstLine && firstLine.length > 0) {
         const mid = firstLine[Math.floor(firstLine.length / 2)];
-        emitTextLines(mid, labelLines, 0);
+        emitTextLines(mid, labelLines, 0, mid.z ?? labelZ);
       }
     } else if (g.type === 'Polygon') {
-      for (const ring of g.rings) {
-        emitLwPolyline(entity.layer, ring, true);
-      }
-      const outer = g.rings[0];
-      emitTextLines(computeRingCentroid(outer), labelLines, computeRingSpan(outer));
-    } else if (g.type === 'MultiPolygon') {
-      for (const poly of g.polygons) {
-        for (const ring of poly) {
+      if (is3d) {
+        emitExtrudedPolygon3d(entity.layer, g.rings, baseZ, topZ);
+      } else {
+        for (const ring of g.rings) {
           emitLwPolyline(entity.layer, ring, true);
         }
       }
+      const outer = g.rings[0];
+      emitTextLines(computeRingCentroid(outer), labelLines, computeRingSpan(outer), labelZ);
+    } else if (g.type === 'MultiPolygon') {
+      if (is3d) {
+        for (const poly of g.polygons) {
+          emitExtrudedPolygon3d(entity.layer, poly, baseZ, topZ);
+        }
+      } else {
+        for (const poly of g.polygons) {
+          for (const ring of poly) {
+            emitLwPolyline(entity.layer, ring, true);
+          }
+        }
+      }
       const firstOuter = g.polygons[0][0];
-      emitTextLines(computeRingCentroid(firstOuter), labelLines, computeRingSpan(firstOuter));
+      emitTextLines(computeRingCentroid(firstOuter), labelLines, computeRingSpan(firstOuter), labelZ);
     }
   }
 

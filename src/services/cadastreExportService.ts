@@ -66,8 +66,16 @@ import {
   COCT_FY2025_STANDARD_FACTORS,
   SpatialComputationService,
 } from '@/services/SpatialComputationService';
-import { convertGeoJsonToDxf } from '@/utils/geoExport';
-import type { DxfCoordinateMode } from '@/utils/geoExport';
+import {
+  convertGeoJsonToDxf,
+  convertGeoJsonToGltf,
+  convertGeoJsonToObj,
+} from '@/utils/geoExport';
+import type { DxfCoordinateMode, MeshCoordinateMode } from '@/utils/geoExport';
+import {
+  getDmsZoningParams,
+  calculateBuildableFootprint,
+} from '@/services/ZoningEnvelopeMassingService';
 import { downloadBlob } from '@/utils/blobDownload';
 import { wgs84ToLo19, formatLoDisplay } from '@/services/coordinateTransformService';
 import {
@@ -83,7 +91,7 @@ export type { DxfCoordinateMode } from '@/utils/geoExport';
 // ---------------------------------------------------------------------------
 
 export type ExportMode = 'full' | 'filtered' | 'selected';
-export type ExportFormat = 'csv' | 'geojson' | 'dxf' | 'pdf' | 'json';
+export type ExportFormat = 'csv' | 'geojson' | 'dxf' | 'dxf3d' | 'gltf' | 'obj' | 'pdf' | 'json';
 
 export interface CadastreExportRecord {
   id: string;
@@ -223,8 +231,11 @@ export function getExportFilename(
   mode: ExportMode,
   dateStr = isoDate(),
 ): string {
-  const ext = format === 'geojson' ? 'geojson' : format;
   const suffix = mode === 'full' ? '' : `_${mode}`;
+  if (format === 'dxf3d') {
+    return `capewise_export_${dateStr}${suffix}_3d.dxf`;
+  }
+  const ext = format === 'geojson' ? 'geojson' : format;
   return `capewise_export_${dateStr}${suffix}.${ext}`;
 }
 
@@ -233,8 +244,11 @@ export function getDealExportFilename(
   mode: ExportMode | 'filtered',
   dateStr = isoDate(),
 ): string {
-  const ext = format === 'geojson' ? 'geojson' : format;
   const suffix = mode === 'full' ? '' : `_${mode}`;
+  if (format === 'dxf3d') {
+    return `capewise_deals_${dateStr}${suffix}_3d.dxf`;
+  }
+  const ext = format === 'geojson' ? 'geojson' : format;
   return `capewise_deals_${dateStr}${suffix}.${ext}`;
 }
 
@@ -555,6 +569,204 @@ export function exportCadastreDxf(
   const dxfText = buildCadastreDxfContent(records, { crs: opts.crs, mode: opts.mode });
   const blob = new Blob([dxfText], { type: 'application/dxf;charset=utf-8;' });
   const filename = getExportFilename('dxf', opts.mode, opts.dateStr ?? isoDate());
+  downloadBlob(blob, filename);
+  return filename;
+}
+
+// ---------------------------------------------------------------------------
+// 3D CAD & Mesh — 3D DXF, glTF 2.0, and Wavefront OBJ cadastre exports
+// ---------------------------------------------------------------------------
+
+export interface Cadastre3dMeshOptions {
+  mode: ExportMode;
+  crs?: MeshCoordinateMode | DxfCoordinateMode;
+  dateStr?: string;
+  tenantId?: string | null;
+}
+
+function resolveMeshCrs(crs: MeshCoordinateMode | DxfCoordinateMode | undefined): MeshCoordinateMode {
+  return crs === 'lo19' ? 'lo19' : 'local';
+}
+
+function buildCadastre3dFeatures(
+  records: CadastreExportRecord[],
+  includeCadReferenceLayers: boolean,
+): GeoJSON.FeatureCollection {
+  if (records.length === 0) throw new Error('No records to export.');
+  const features: GeoJSON.Feature[] = [];
+
+  for (const p of records) {
+    const zoningCode = p.zoningCode || 'SR1';
+    const dmsParams = getDmsZoningParams(zoningCode);
+    const heightMeters = dmsParams.maxPermissibleHeightMeters;
+
+    if (Array.isArray(p.coordinates) && p.coordinates.length > 0) {
+      const polygonGeom: GeoJSON.Polygon = {
+        type: 'Polygon',
+        coordinates: p.coordinates as unknown as number[][][],
+      };
+
+      let buildablePolygon: GeoJSON.Polygon | null = null;
+      try {
+        const result = calculateBuildableFootprint(polygonGeom, zoningCode, p.extentM2 || 500);
+        buildablePolygon = result.buildablePolygon;
+      } catch {
+        buildablePolygon = null;
+      }
+
+      if (includeCadReferenceLayers) {
+        features.push({
+          type: 'Feature',
+          id: `${p.id}-boundary`,
+          geometry: polygonGeom,
+          properties: {
+            dxfLayer: 'ERF_BOUNDARY',
+            erfNumber: p.erfNumber,
+            sg26Code: (p.sg26Code as string | undefined) ?? (p.SG26_CODE as string | undefined) ?? undefined,
+            areaSqm: p.extentM2,
+            suburb: p.suburb,
+            zoningCode,
+            baseHeight: 0,
+            height: 0,
+          },
+        });
+
+        if (buildablePolygon) {
+          features.push({
+            type: 'Feature',
+            id: `${p.id}-setback`,
+            geometry: buildablePolygon,
+            properties: {
+              dxfLayer: 'SETBACK_LINE',
+              erfNumber: p.erfNumber,
+              zoningCode,
+              baseHeight: 0,
+              height: 0,
+            },
+          });
+          features.push({
+            type: 'Feature',
+            id: `${p.id}-buildable`,
+            geometry: buildablePolygon,
+            properties: {
+              dxfLayer: 'BUILDABLE_FOOTPRINT',
+              erfNumber: p.erfNumber,
+              zoningCode,
+              baseHeight: 0,
+              height: 0,
+            },
+          });
+        }
+      }
+
+      features.push({
+        type: 'Feature',
+        id: `${p.id}-massing`,
+        geometry: buildablePolygon ?? polygonGeom,
+        properties: {
+          dxfLayer: 'MASSING_ENVELOPE_3D',
+          erfNumber: p.erfNumber,
+          areaSqm: p.extentM2,
+          suburb: p.suburb,
+          zoningCode,
+          baseHeight: 0,
+          height: heightMeters,
+        },
+      });
+    } else if (
+      p.center &&
+      typeof (p.center as { lng?: unknown }).lng === 'number' &&
+      typeof (p.center as { lat?: unknown }).lat === 'number'
+    ) {
+      const c = p.center as { lng: number; lat: number };
+      features.push({
+        type: 'Feature',
+        id: p.id,
+        geometry: {
+          type: 'Point',
+          coordinates: [c.lng, c.lat],
+        },
+        properties: {
+          dxfLayer: 'ERF_BOUNDARY',
+          erfNumber: p.erfNumber,
+          areaSqm: p.extentM2,
+          suburb: p.suburb,
+          zoningCode,
+          baseHeight: 0,
+          height: heightMeters,
+        },
+      });
+    }
+  }
+
+  return { type: 'FeatureCollection', features };
+}
+
+export function buildCadastre3dDxfContent(
+  records: CadastreExportRecord[],
+  opts: { crs?: DxfCoordinateMode; mode?: ExportMode } = {},
+): string {
+  const fc = buildCadastre3dFeatures(records, true);
+  return convertGeoJsonToDxf(fc, {
+    crs: opts.crs ?? 'lo19',
+    mode: '3d',
+    defaultLayer: 'MASSING_ENVELOPE_3D',
+    includeLabels: true,
+    title: `CapeWise Cadastre 3D DXF Export (${(opts.mode ?? 'full').toUpperCase()})`,
+  });
+}
+
+export function exportCadastre3dDxf(
+  records: CadastreExportRecord[],
+  opts: CadastreDxfOptions,
+): string {
+  const dxfText = buildCadastre3dDxfContent(records, { crs: opts.crs, mode: opts.mode });
+  const blob = new Blob([dxfText], { type: 'application/dxf;charset=utf-8;' });
+  const filename = getExportFilename('dxf3d', opts.mode, opts.dateStr ?? isoDate());
+  downloadBlob(blob, filename);
+  return filename;
+}
+
+export function buildCadastreGltfContent(
+  records: CadastreExportRecord[],
+  opts: { crs?: MeshCoordinateMode | DxfCoordinateMode; mode?: ExportMode } = {},
+): string {
+  const fc = buildCadastre3dFeatures(records, false);
+  return convertGeoJsonToGltf(fc, {
+    crs: resolveMeshCrs(opts.crs),
+    title: `CapeWise Cadastre 3D Massing (${(opts.mode ?? 'full').toUpperCase()})`,
+  });
+}
+
+export function exportCadastreGltf(
+  records: CadastreExportRecord[],
+  opts: Cadastre3dMeshOptions,
+): string {
+  const gltfText = buildCadastreGltfContent(records, { crs: opts.crs, mode: opts.mode });
+  const blob = new Blob([gltfText], { type: 'model/gltf+json;charset=utf-8;' });
+  const filename = getExportFilename('gltf', opts.mode, opts.dateStr ?? isoDate());
+  downloadBlob(blob, filename);
+  return filename;
+}
+
+export function buildCadastreObjContent(
+  records: CadastreExportRecord[],
+  opts: { crs?: MeshCoordinateMode | DxfCoordinateMode; mode?: ExportMode } = {},
+): string {
+  const fc = buildCadastre3dFeatures(records, false);
+  return convertGeoJsonToObj(fc, {
+    crs: resolveMeshCrs(opts.crs),
+    title: `CapeWise Cadastre 3D Massing (${(opts.mode ?? 'full').toUpperCase()})`,
+  });
+}
+
+export function exportCadastreObj(
+  records: CadastreExportRecord[],
+  opts: Cadastre3dMeshOptions,
+): string {
+  const objText = buildCadastreObjContent(records, { crs: opts.crs, mode: opts.mode });
+  const blob = new Blob([objText], { type: 'text/plain;charset=utf-8;' });
+  const filename = getExportFilename('obj', opts.mode, opts.dateStr ?? isoDate());
   downloadBlob(blob, filename);
   return filename;
 }

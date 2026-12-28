@@ -64,6 +64,7 @@ import {
   Info,
   Check,
   Compass,
+  Box,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import {
@@ -104,11 +105,20 @@ export interface ExportChoiceDialogProps {
   tenantId?: string | null;
   defaultMode?: ExportMode;
   isBusy?: boolean;
-  /** Optional allowlist of export formats to offer. Defaults to all formats (`csv`, `geojson`, `dxf`, `pdf`, `json`). */
+  /** Optional allowlist of export formats to offer. Defaults to all formats (`csv`, `geojson`, `dxf`, `dxf3d`, `gltf`, `obj`, `pdf`, `json`). */
   supportedFormats?: readonly ExportFormat[];
 }
 
-const DEFAULT_SUPPORTED_FORMATS: readonly ExportFormat[] = ['csv', 'geojson', 'dxf', 'pdf', 'json'];
+const DEFAULT_SUPPORTED_FORMATS: readonly ExportFormat[] = [
+  'csv',
+  'geojson',
+  'dxf',
+  'dxf3d',
+  'gltf',
+  'obj',
+  'pdf',
+  'json',
+];
 
 type ScopeOption = {
   mode: ExportMode;
@@ -203,14 +213,17 @@ export const ExportChoiceDialog: React.FC<ExportChoiceDialogProps> = ({
     [supportedFormats],
   );
   const enabledFormats = React.useMemo(() => new Set<ExportFormat>(activeFormats), [activeFormats]);
+  const hasCadOr3dFormat =
+    enabledFormats.has('dxf') ||
+    enabledFormats.has('dxf3d') ||
+    enabledFormats.has('gltf') ||
+    enabledFormats.has('obj');
   const formatGridColsClass =
     activeFormats.length <= 2
       ? 'sm:grid-cols-2'
       : activeFormats.length === 3
         ? 'sm:grid-cols-3'
-        : activeFormats.length === 4
-          ? 'sm:grid-cols-4'
-          : 'sm:grid-cols-5';
+        : 'sm:grid-cols-4';
   const fallbackMode: ExportMode = React.useMemo(() => {
     if (selectedCount > 0) return 'selected';
     if (filteredCount !== fullCount) return 'filtered';
@@ -388,7 +401,12 @@ export const ExportChoiceDialog: React.FC<ExportChoiceDialogProps> = ({
               )}
               {enabledFormats.has('dxf') && (
                 <li>
-                  <span className="font-semibold text-surface-700">DXF</span>: CAD drawing file with parcel boundaries and labels ready for AutoCAD and CAD tools.
+                  <span className="font-semibold text-surface-700">DXF</span>: 2D CAD drawing file with parcel boundaries and labels ready for AutoCAD and CAD tools.
+                </li>
+              )}
+              {(enabledFormats.has('dxf3d') || enabledFormats.has('gltf') || enabledFormats.has('obj')) && (
+                <li>
+                  <span className="font-semibold text-surface-700">3D CAD / Mesh</span>: Extruded statutory massing envelopes in 3D DXF (`3DFACE` + layers), glTF 2.0 (`.gltf`), or Wavefront OBJ (`.obj`) for Rhino, Revit, and Blender.
                 </li>
               )}
               {enabledFormats.has('pdf') && (
@@ -448,9 +466,9 @@ export const ExportChoiceDialog: React.FC<ExportChoiceDialogProps> = ({
             <h3 className="text-xs font-bold uppercase tracking-widest text-surface-700">
               2 — Pick format to export <span className="font-normal normal-case tracking-normal text-surface-600">(active scope: {activeCount.toLocaleString('en-ZA')} rows → {mode})</span>
             </h3>
-            {enabledFormats.has('dxf') && (
-              <div className="flex items-center gap-1" role="radiogroup" aria-label="DXF coordinate reference system">
-                <span className="text-[11px] font-semibold text-surface-600 mr-1">DXF CRS:</span>
+            {hasCadOr3dFormat && (
+              <div className="flex items-center gap-1" role="radiogroup" aria-label="CAD and 3D coordinate reference system">
+                <span className="text-[11px] font-semibold text-surface-600 mr-1">CAD / 3D CRS:</span>
                 {([
                   { id: 'lo19', label: 'Lo19 (m)' },
                   { id: 'local', label: 'Local [0,0]' },
@@ -523,6 +541,54 @@ export const ExportChoiceDialog: React.FC<ExportChoiceDialogProps> = ({
                 <span className="flex flex-col items-center leading-none sm:items-start">
                   <span className="text-xs font-bold">DXF</span>
                   <span className="hidden font-mono text-[9px] font-normal opacity-70 sm:inline">.dxf</span>
+                </span>
+              </Button>
+            )}
+            {enabledFormats.has('dxf3d') && (
+              <Button
+                type="button"
+                variant="secondary"
+                onClick={() => handleFormatClick('dxf3d')}
+                disabled={!hasRows || isBusy}
+                accessibleDescription={`Export ${activeCount} records as 3D AutoCAD DXF to ${exampleFilename('dxf3d')}`}
+                className="min-h-[44px] flex-col gap-0.5 py-2.5 sm:flex-row sm:gap-1.5 border-surface-700"
+              >
+                <Box className="h-4 w-4 shrink-0" aria-hidden />
+                <span className="flex flex-col items-center leading-none sm:items-start">
+                  <span className="text-xs font-bold">3D DXF</span>
+                  <span className="hidden font-mono text-[9px] font-normal opacity-70 sm:inline">_3d.dxf</span>
+                </span>
+              </Button>
+            )}
+            {enabledFormats.has('gltf') && (
+              <Button
+                type="button"
+                variant="secondary"
+                onClick={() => handleFormatClick('gltf')}
+                disabled={!hasRows || isBusy}
+                accessibleDescription={`Export ${activeCount} records as 3D glTF 2.0 to ${exampleFilename('gltf')}`}
+                className="min-h-[44px] flex-col gap-0.5 py-2.5 sm:flex-row sm:gap-1.5 border-surface-700"
+              >
+                <Box className="h-4 w-4 shrink-0" aria-hidden />
+                <span className="flex flex-col items-center leading-none sm:items-start">
+                  <span className="text-xs font-bold">glTF</span>
+                  <span className="hidden font-mono text-[9px] font-normal opacity-70 sm:inline">.gltf</span>
+                </span>
+              </Button>
+            )}
+            {enabledFormats.has('obj') && (
+              <Button
+                type="button"
+                variant="secondary"
+                onClick={() => handleFormatClick('obj')}
+                disabled={!hasRows || isBusy}
+                accessibleDescription={`Export ${activeCount} records as 3D Wavefront OBJ to ${exampleFilename('obj')}`}
+                className="min-h-[44px] flex-col gap-0.5 py-2.5 sm:flex-row sm:gap-1.5 border-surface-700"
+              >
+                <Box className="h-4 w-4 shrink-0" aria-hidden />
+                <span className="flex flex-col items-center leading-none sm:items-start">
+                  <span className="text-xs font-bold">OBJ</span>
+                  <span className="hidden font-mono text-[9px] font-normal opacity-70 sm:inline">.obj</span>
                 </span>
               </Button>
             )}

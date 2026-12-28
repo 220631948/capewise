@@ -115,6 +115,7 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
   const [aiReport, setAiReport] = useState<StatutoryFeasibilityReport | null>(null);
   const [isAiLoading, setIsAiLoading] = useState<boolean>(false);
   const [isExportingPdf, setIsExportingPdf] = useState<boolean>(false);
+  const [export3dCrs, setExport3dCrs] = useState<'local' | 'lo19'>('local');
   const { toast } = useToast();
 
   // Compute merged spatial properties
@@ -195,6 +196,170 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
 
     const blob = new Blob([JSON.stringify(exportData, null, 2)], { type: 'application/json' });
     downloadBlob(blob, `capewise-assembly-${Date.now()}.geojson`);
+  };
+
+  // Export 3D CAD / Mesh package (3D DXF, glTF 2.0, or Wavefront OBJ)
+  const handleExport3d = async (format: 'dxf3d' | 'gltf' | 'obj') => {
+    if (!mergedGeometry?.geometry) {
+      toast({
+        title: '3D Export Unavailable',
+        description: 'Merged assembly geometry is required before exporting 3D files.',
+        variant: 'destructive',
+      });
+      return;
+    }
+
+    try {
+      const [{ convertGeoJsonToDxf, convertGeoJsonToGltf, convertGeoJsonToObj }, { calculateBuildableFootprint }] =
+        await Promise.all([
+          import('@/utils/geoExport'),
+          import('@/services/ZoningEnvelopeMassingService'),
+        ]);
+
+      let buildablePolygon: GeoJSON.Polygon | null = null;
+      try {
+        const footprint = calculateBuildableFootprint(
+          mergedGeometry.geometry,
+          proposedScenario.zoningCode,
+          combinedAreaSqm,
+        );
+        buildablePolygon = footprint.buildablePolygon;
+      } catch {
+        buildablePolygon = null;
+      }
+
+      const timestamp = Date.now();
+      const assemblyTitle = `CapeWise Site Assembly (${parcels.length} Erven — ${proposedScenario.zoningCode})`;
+
+      if (format === 'dxf3d') {
+        const dxfFeatures: GeoJSON.Feature[] = [
+          ...parcels.map((p) => ({
+            type: 'Feature' as const,
+            id: `erf-${p.erfNumber}`,
+            geometry: p.geometry.geometry,
+            properties: {
+              dxfLayer: 'ERF_BOUNDARY',
+              erfNumber: p.erfNumber,
+              areaSqm: p.areaSqm,
+              zoningCode: p.currentZoning,
+              baseHeight: 0,
+              height: 0,
+            },
+          })),
+        ];
+
+        if (buildablePolygon) {
+          dxfFeatures.push({
+            type: 'Feature',
+            id: 'assembly-setback',
+            geometry: buildablePolygon,
+            properties: {
+              dxfLayer: 'SETBACK_LINE',
+              title: 'Assembly Setback Line',
+              zoningCode: proposedScenario.zoningCode,
+              baseHeight: 0,
+              height: 0,
+            },
+          });
+          dxfFeatures.push({
+            type: 'Feature',
+            id: 'assembly-buildable',
+            geometry: buildablePolygon,
+            properties: {
+              dxfLayer: 'BUILDABLE_FOOTPRINT',
+              title: 'Assembly Buildable Footprint',
+              zoningCode: proposedScenario.zoningCode,
+              baseHeight: 0,
+              height: 0,
+            },
+          });
+        }
+
+        dxfFeatures.push({
+          type: 'Feature',
+          id: 'assembly-massing',
+          geometry: buildablePolygon ?? mergedGeometry.geometry,
+          properties: {
+            dxfLayer: 'MASSING_ENVELOPE_3D',
+            title: `Assembly_${parcels.length}_Erven`,
+            areaSqm: combinedAreaSqm,
+            zoningCode: proposedScenario.zoningCode,
+            baseHeight: 0,
+            height: proposedScenario.maxHeightMeters,
+          },
+        });
+
+        const dxfText = convertGeoJsonToDxf(
+          { type: 'FeatureCollection', features: dxfFeatures },
+          {
+            crs: export3dCrs,
+            mode: '3d',
+            defaultLayer: 'MASSING_ENVELOPE_3D',
+            includeLabels: true,
+            title: assemblyTitle,
+          },
+        );
+        const filename = `capewise-assembly-${timestamp}-3d.dxf`;
+        downloadBlob(new Blob([dxfText], { type: 'application/dxf;charset=utf-8;' }), filename);
+        toast({
+          title: '3D DXF Exported',
+          description: `Downloaded ${filename} (${parcels.length} erven, ${proposedScenario.maxHeightMeters}m envelope).`,
+          variant: 'default',
+        });
+        return;
+      }
+
+      const meshFc: GeoJSON.FeatureCollection = {
+        type: 'FeatureCollection',
+        features: [
+          {
+            type: 'Feature',
+            id: 'assembly-massing',
+            geometry: buildablePolygon ?? mergedGeometry.geometry,
+            properties: {
+              dxfLayer: 'MASSING_ENVELOPE_3D',
+              assemblyName: `Site_Assembly_${parcels.length}_Erven`,
+              areaSqm: combinedAreaSqm,
+              zoningCode: proposedScenario.zoningCode,
+              baseHeight: 0,
+              height: proposedScenario.maxHeightMeters,
+            },
+          },
+        ],
+      };
+
+      if (format === 'gltf') {
+        const gltfText = convertGeoJsonToGltf(meshFc, {
+          crs: export3dCrs,
+          title: assemblyTitle,
+        });
+        const filename = `capewise-assembly-${timestamp}-3d.gltf`;
+        downloadBlob(new Blob([gltfText], { type: 'model/gltf+json;charset=utf-8;' }), filename);
+        toast({
+          title: 'glTF 2.0 Exported',
+          description: `Downloaded ${filename} (${export3dCrs === 'local' ? 'Local [0,0]' : 'Lo19'} metres).`,
+          variant: 'default',
+        });
+      } else {
+        const objText = convertGeoJsonToObj(meshFc, {
+          crs: export3dCrs,
+          title: assemblyTitle,
+        });
+        const filename = `capewise-assembly-${timestamp}-3d.obj`;
+        downloadBlob(new Blob([objText], { type: 'text/plain;charset=utf-8;' }), filename);
+        toast({
+          title: 'Wavefront OBJ Exported',
+          description: `Downloaded ${filename} (${export3dCrs === 'local' ? 'Local [0,0]' : 'Lo19'} metres).`,
+          variant: 'default',
+        });
+      }
+    } catch (err) {
+      toast({
+        title: '3D Export Failed',
+        description: err instanceof Error ? err.message : 'Unable to generate 3D assembly export.',
+        variant: 'destructive',
+      });
+    }
   };
 
   // Export CSV feasibility table
@@ -671,40 +836,100 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
       </Tabs>
 
       {/* Studio Footer Action Bar */}
-      <div className="p-3 border-t border-surface-200 bg-surface-100/90 flex items-center gap-2">
-        <button
-          type="button"
-          onClick={handleExportGeoJson}
-          disabled={isExportingPdf}
-          className="flex-1 flex items-center justify-center gap-1.5 py-2 px-2.5 rounded-lg text-xs font-semibold bg-surface-200 hover:bg-surface-300 dark:hover:bg-surface-600 text-surface-800 transition-colors disabled:opacity-50"
-        >
-          <Download className="w-3.5 h-3.5" aria-hidden="true" />
-          <span>Export GeoJSON</span>
-        </button>
+      <div className="p-3 border-t border-surface-200 bg-surface-100/90 space-y-2">
+        {/* 3D CAD & Mesh Export Row */}
+        <div className="flex flex-wrap items-center justify-between gap-1.5">
+          <div className="flex items-center gap-1" role="radiogroup" aria-label="Assembly 3D export coordinate mode">
+            {([
+              { id: 'local', label: 'Local [0,0]' },
+              { id: 'lo19', label: 'Lo19 (m)' },
+            ] as const).map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                role="radio"
+                aria-checked={export3dCrs === opt.id}
+                onClick={() => setExport3dCrs(opt.id)}
+                className={`min-h-[44px] px-2 py-1 rounded-lg border text-[11px] font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer ${
+                  export3dCrs === opt.id
+                    ? 'bg-primary-600 text-surface-50 border-primary-600'
+                    : 'bg-surface-50 text-surface-700 border-surface-300 hover:bg-surface-200'
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+          <div className="flex items-center gap-1.5 flex-1 justify-end">
+            <button
+              type="button"
+              onClick={() => { void handleExport3d('dxf3d'); }}
+              disabled={isExportingPdf || !mergedGeometry}
+              aria-label="Export Assembly 3D DXF"
+              className="min-h-[44px] flex items-center justify-center gap-1 py-2 px-2.5 rounded-lg text-xs font-semibold bg-surface-50 border border-surface-300 hover:bg-surface-200 text-surface-800 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring disabled:opacity-50 cursor-pointer"
+            >
+              <Box className="w-3.5 h-3.5 text-primary-600 dark:text-primary-400" aria-hidden="true" />
+              <span>3D DXF</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => { void handleExport3d('gltf'); }}
+              disabled={isExportingPdf || !mergedGeometry}
+              aria-label="Export Assembly glTF 2.0"
+              className="min-h-[44px] flex items-center justify-center gap-1 py-2 px-2.5 rounded-lg text-xs font-semibold bg-surface-50 border border-surface-300 hover:bg-surface-200 text-surface-800 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring disabled:opacity-50 cursor-pointer"
+            >
+              <Download className="w-3.5 h-3.5 text-primary-600 dark:text-primary-400" aria-hidden="true" />
+              <span>glTF</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => { void handleExport3d('obj'); }}
+              disabled={isExportingPdf || !mergedGeometry}
+              aria-label="Export Assembly Wavefront OBJ"
+              className="min-h-[44px] flex items-center justify-center gap-1 py-2 px-2.5 rounded-lg text-xs font-semibold bg-surface-50 border border-surface-300 hover:bg-surface-200 text-surface-800 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring disabled:opacity-50 cursor-pointer"
+            >
+              <Download className="w-3.5 h-3.5 text-primary-600 dark:text-primary-400" aria-hidden="true" />
+              <span>OBJ</span>
+            </button>
+          </div>
+        </div>
 
-        <button
-          type="button"
-          onClick={handleExportCsv}
-          disabled={isExportingPdf}
-          className="flex-1 flex items-center justify-center gap-1.5 py-2 px-2.5 rounded-lg text-xs font-semibold bg-surface-200 hover:bg-surface-300 dark:hover:bg-surface-600 text-surface-800 transition-colors disabled:opacity-50"
-        >
-          <Download className="w-3.5 h-3.5" aria-hidden="true" />
-          <span>Export CSV</span>
-        </button>
+        {/* Standard Dossier Export Row */}
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={handleExportGeoJson}
+            disabled={isExportingPdf}
+            className="min-h-[44px] flex-1 flex items-center justify-center gap-1.5 py-2 px-2.5 rounded-lg text-xs font-semibold bg-surface-200 hover:bg-surface-300 dark:hover:bg-surface-600 text-surface-800 transition-colors disabled:opacity-50"
+          >
+            <Download className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>Export GeoJSON</span>
+          </button>
 
-        <button
-          type="button"
-          onClick={handleExportPdf}
-          disabled={isExportingPdf}
-          className="flex-1 flex items-center justify-center gap-1.5 py-2 px-2.5 rounded-lg text-xs font-semibold bg-primary-500 hover:bg-primary-600 text-surface-50 transition-colors shadow-sm disabled:opacity-50"
-        >
-          {isExportingPdf ? (
-            <RefreshCw className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
-          ) : (
-            <FileText className="w-3.5 h-3.5" aria-hidden="true" />
-          )}
-          <span>{isExportingPdf ? 'Building PDF...' : 'PDF Dossier'}</span>
-        </button>
+          <button
+            type="button"
+            onClick={handleExportCsv}
+            disabled={isExportingPdf}
+            className="min-h-[44px] flex-1 flex items-center justify-center gap-1.5 py-2 px-2.5 rounded-lg text-xs font-semibold bg-surface-200 hover:bg-surface-300 dark:hover:bg-surface-600 text-surface-800 transition-colors disabled:opacity-50"
+          >
+            <Download className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>Export CSV</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={handleExportPdf}
+            disabled={isExportingPdf}
+            className="min-h-[44px] flex-1 flex items-center justify-center gap-1.5 py-2 px-2.5 rounded-lg text-xs font-semibold bg-primary-500 hover:bg-primary-600 text-surface-50 transition-colors shadow-sm disabled:opacity-50"
+          >
+            {isExportingPdf ? (
+              <RefreshCw className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+            ) : (
+              <FileText className="w-3.5 h-3.5" aria-hidden="true" />
+            )}
+            <span>{isExportingPdf ? 'Building PDF...' : 'PDF Dossier'}</span>
+          </button>
+        </div>
       </div>
     </div>
   );

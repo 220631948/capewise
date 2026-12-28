@@ -131,6 +131,9 @@ import {
   exportCadastreCsv,
   exportCadastreGeoJson,
   exportCadastreDxf,
+  exportCadastre3dDxf,
+  exportCadastreGltf,
+  exportCadastreObj,
   exportCadastreJson,
   generateCadastreGisPdf,
   CADASTRE_CSV_HEADERS,
@@ -749,6 +752,27 @@ export const CadastreDataTableModal: React.FC<CadastreDataTableModalProps> = ({
         const crs = options?.dxfCrs ?? 'lo19';
         filename = exportCadastreDxf(byMode as unknown as never, { mode, crs, tenantId });
         toast({ title: 'DXF exported', description: `${filename} — ${byMode.length} parcels · ${mode} · ${crs.toUpperCase()}.` });
+        setIsExportDialogOpen(false);
+        return;
+      }
+      else if (format === 'dxf3d') {
+        const crs = options?.dxfCrs ?? 'lo19';
+        filename = exportCadastre3dDxf(byMode as unknown as never, { mode, crs, tenantId });
+        toast({ title: '3D DXF exported', description: `${filename} — ${byMode.length} parcels · ${mode} · ${crs.toUpperCase()}.` });
+        setIsExportDialogOpen(false);
+        return;
+      }
+      else if (format === 'gltf') {
+        const crs = options?.dxfCrs === 'lo19' ? 'lo19' : 'local';
+        filename = exportCadastreGltf(byMode as unknown as never, { mode, crs, tenantId });
+        toast({ title: 'glTF 2.0 exported', description: `${filename} — ${byMode.length} parcels · ${mode} · ${crs.toUpperCase()}.` });
+        setIsExportDialogOpen(false);
+        return;
+      }
+      else if (format === 'obj') {
+        const crs = options?.dxfCrs === 'lo19' ? 'lo19' : 'local';
+        filename = exportCadastreObj(byMode as unknown as never, { mode, crs, tenantId });
+        toast({ title: 'Wavefront OBJ exported', description: `${filename} — ${byMode.length} parcels · ${mode} · ${crs.toUpperCase()}.` });
         setIsExportDialogOpen(false);
         return;
       }
