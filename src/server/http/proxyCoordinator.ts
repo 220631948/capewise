@@ -610,6 +610,49 @@ function abortableDelay(ms: number, signal: AbortSignal): Promise<void> {
   });
 }
 
+function sanitizeForLog(value: string): string {
+  return value.replace(/[\r\n]/g, '');
+}
+
+function buildSafeProxyFetchUrl(
+  parsedUrl: URL,
+  allowedDomains: ReadonlySet<string>
+): string | null {
+  let trustedHost: string | undefined;
+  for (const domain of allowedDomains) {
+    if (domain === parsedUrl.hostname) {
+      trustedHost = domain;
+      break;
+    }
+  }
+  if (!trustedHost) return null;
+
+  const rawSegments = parsedUrl.pathname.split('/');
+  const encodedSegments: string[] = [];
+  for (const seg of rawSegments) {
+    if (seg === '' || seg === '.') {
+      encodedSegments.push(seg);
+      continue;
+    }
+    if (seg === '..') {
+      return null;
+    }
+    try {
+      encodedSegments.push(encodeURIComponent(decodeURIComponent(seg)));
+    } catch {
+      encodedSegments.push(encodeURIComponent(seg));
+    }
+  }
+
+  const safePath = encodedSegments.join('/') || '/';
+  const portNum = parsedUrl.port ? Number.parseInt(parsedUrl.port, 10) : NaN;
+  const safePort = Number.isInteger(portNum) && portNum > 0 && portNum <= 65535 ? `:${portNum}` : '';
+  const query = parsedUrl.search.startsWith('?') ? parsedUrl.search.slice(1) : '';
+  return query
+    ? `https://${trustedHost}${safePort}${safePath}?${query}`
+    : `https://${trustedHost}${safePort}${safePath}`;
+}
+
 function extractProxyUrl(req: Request): string | undefined {
   const queryUrl = req.query?.url;
   if (typeof queryUrl === 'string' && queryUrl.length > 0) return queryUrl;
@@ -788,7 +831,6 @@ export function createProxyHandlers(options: CreateProxyHandlersOptions): ProxyH
   };
 
   const executeSingleCandidateFetch = async (
-    candidateUrl: string,
     candidateParsedUrl: URL,
     cacheKey: string,
     method: string,
@@ -796,13 +838,18 @@ export function createProxyHandlers(options: CreateProxyHandlersOptions): ProxyH
     upstreamSignal: AbortSignal,
     candidateMaxAttempts: number
   ): Promise<ProxyFetchOutcome> => {
+    const safeFetchUrl = buildSafeProxyFetchUrl(candidateParsedUrl, allowedDomains);
+    if (!safeFetchUrl) {
+      return { kind: 'unavailable', detail: 'Disallowed upstream target' };
+    }
+    const safeLogUrl = sanitizeForLog(safeFetchUrl);
     try {
       const { address, family } = await lookup(candidateParsedUrl.hostname);
       if (upstreamSignal.aborted) return { kind: 'aborted' };
 
       if (isPrivateIpAddress(address, family)) {
         console.warn(
-          `[PROXY] Blocked private IP destination: ${candidateParsedUrl.hostname} -> ${address}`
+          `[PROXY] Blocked private IP destination: ${sanitizeForLog(candidateParsedUrl.hostname)} -> ${address}`
         );
         return { kind: 'private_ip', hostname: candidateParsedUrl.hostname, ip: address };
       }
@@ -864,12 +911,12 @@ export function createProxyHandlers(options: CreateProxyHandlersOptions): ProxyH
         const timeout = setTimeout(abortAttempt, attemptTimeoutMs);
         upstreamSignal.addEventListener('abort', abortAttempt, { once: true });
         try {
-          response = await fetchImpl(candidateUrl, { ...fetchOptions, signal: attemptAbort.signal });
+          response = await fetchImpl(safeFetchUrl, { ...fetchOptions, signal: attemptAbort.signal });
           upstreamSignal.removeEventListener('abort', abortAttempt);
 
           if ((response.status === 503 || response.status === 502) && attempt < candidateMaxAttempts) {
             console.warn(
-              `[PROXY] Upstream status ${response.status} for ${candidateUrl}. Retrying attempt ${attempt}/${candidateMaxAttempts} in ${delayMs}ms...`
+              `[PROXY] Upstream status ${response.status} for ${safeLogUrl}. Retrying attempt ${attempt}/${candidateMaxAttempts} in ${delayMs}ms...`
             );
             clearTimeout(timeout);
             await abortableDelay(delayMs, upstreamSignal);
@@ -885,7 +932,7 @@ export function createProxyHandlers(options: CreateProxyHandlersOptions): ProxyH
           if (upstreamSignal.aborted) return { kind: 'aborted' };
           if (attempt === candidateMaxAttempts) throw fetchErr;
           console.warn(
-            `[PROXY] Fetch connection error for ${candidateUrl}. Retrying attempt ${attempt}/${candidateMaxAttempts} in ${delayMs}ms...`
+            `[PROXY] Fetch connection error for ${safeLogUrl}. Retrying attempt ${attempt}/${candidateMaxAttempts} in ${delayMs}ms...`
           );
           await abortableDelay(delayMs, upstreamSignal);
           if (upstreamSignal.aborted) return { kind: 'aborted' };
@@ -900,7 +947,7 @@ export function createProxyHandlers(options: CreateProxyHandlersOptions): ProxyH
 
       if (response.status >= 300 && response.status < 400) {
         if (responseTimeout) clearTimeout(responseTimeout);
-        console.warn(`[PROXY] Upstream redirect (${response.status}) for ${candidateUrl} - not following`);
+        console.warn(`[PROXY] Upstream redirect (${response.status}) for ${safeLogUrl} - not following`);
         return { kind: 'redirect', status: response.status };
       }
 
@@ -911,7 +958,7 @@ export function createProxyHandlers(options: CreateProxyHandlersOptions): ProxyH
       if (!response.ok) {
         if (responseTimeout) clearTimeout(responseTimeout);
         void response.body?.cancel?.().catch(() => {});
-        console.warn(`[PROXY] Upstream status ${response.status} for ${candidateUrl}`);
+        console.warn(`[PROXY] Upstream status ${response.status} for ${safeLogUrl}`);
         return {
           kind: 'upstream_status',
           status: response.status,
@@ -955,7 +1002,7 @@ export function createProxyHandlers(options: CreateProxyHandlersOptions): ProxyH
               const errMsg = arcgisError.message
                 ? `Upstream ArcGIS error (${arcgisError.code ?? 'unknown'}): ${arcgisError.message}`
                 : `Upstream ArcGIS error (${arcgisError.code ?? 'unknown'}) from ${candidateParsedUrl.hostname}`;
-              console.warn(`[PROXY] ${errMsg} for ${candidateUrl}`);
+              console.warn(`[PROXY] ${sanitizeForLog(errMsg)} for ${safeLogUrl}`);
               return {
                 kind: 'arcgis_error',
                 ...(arcgisError.code !== undefined ? { code: arcgisError.code } : {}),
@@ -984,7 +1031,7 @@ export function createProxyHandlers(options: CreateProxyHandlersOptions): ProxyH
             jsonValid: true,
           };
         } catch {
-          console.warn(`[PROXY] Failed to parse JSON from ${candidateUrl}. Returning fallback.`);
+          console.warn(`[PROXY] Failed to parse JSON from ${safeLogUrl}. Returning fallback.`);
           return {
             kind: 'ok',
             contentType: responseContentType,
@@ -1009,7 +1056,7 @@ export function createProxyHandlers(options: CreateProxyHandlersOptions): ProxyH
     } catch (err: unknown) {
       if (upstreamSignal.aborted) return { kind: 'aborted' };
       const message = err instanceof Error ? err.message : String(err);
-      console.warn('[PROXY_WARN] Upstream fetch unavailable:', message, candidateUrl);
+      console.warn('[PROXY_WARN] Upstream fetch unavailable:', sanitizeForLog(message), safeLogUrl);
       return { kind: 'unavailable', detail: message };
     }
   };
@@ -1041,7 +1088,6 @@ export function createProxyHandlers(options: CreateProxyHandlersOptions): ProxyH
       const candidateAttempts = hasFallback ? 1 : maxAttempts;
 
       const outcome = await executeSingleCandidateFetch(
-        candidate.url,
         candidate.parsedUrl,
         cacheKey,
         method,

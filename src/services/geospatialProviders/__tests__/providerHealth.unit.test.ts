@@ -22,6 +22,17 @@ import { WesternCapeProvider } from '../WesternCapeProvider';
 
 const originalFetch = globalThis.fetch;
 
+function extractProxiedHostname(requestUrl: string): string | null {
+  try {
+    const outer = new URL(requestUrl, 'http://localhost');
+    const target = outer.searchParams.get('url');
+    if (!target) return null;
+    return new URL(target).hostname;
+  } catch {
+    return null;
+  }
+}
+
 describe('GeospatialProvider checkHealth() defense in depth', () => {
   beforeEach(() => {
     globalThis.fetch = originalFetch;
@@ -47,11 +58,11 @@ describe('GeospatialProvider checkHealth() defense in depth', () => {
     assert.equal(health.status, 'ready');
     assert.equal(requestedUrls.length, 2);
     assert.ok(
-      requestedUrls.some((u) => decodeURIComponent(u).includes('services6.arcgis.com')),
+      requestedUrls.some((u) => extractProxiedHostname(u) === 'services6.arcgis.com'),
       'must probe services6.arcgis.com'
     );
     assert.ok(
-      requestedUrls.some((u) => decodeURIComponent(u).includes('citymaps.capetown.gov.za')),
+      requestedUrls.some((u) => extractProxiedHostname(u) === 'citymaps.capetown.gov.za'),
       'must probe citymaps.capetown.gov.za'
     );
   });
@@ -59,8 +70,7 @@ describe('GeospatialProvider checkHealth() defense in depth', () => {
   test('CityOfCapeTownProvider reports degraded when either host returns HTTP-200 ArcGIS { error } or HTTP 502', async () => {
     // Case 1: HTTP-200 ArcGIS error on citymaps
     globalThis.fetch = (async (input: string | URL | Request) => {
-      const decoded = decodeURIComponent(String(input));
-      if (decoded.includes('citymaps.capetown.gov.za')) {
+      if (extractProxiedHostname(String(input)) === 'citymaps.capetown.gov.za') {
         return new Response(JSON.stringify({ error: { code: 500, message: 'Service not started' } }), {
           status: 200,
           headers: { 'content-type': 'application/json' },
@@ -75,7 +85,10 @@ describe('GeospatialProvider checkHealth() defense in depth', () => {
     const provider = new CityOfCapeTownProvider();
     const degradedFromErrorBody = await provider.checkHealth();
     assert.equal(degradedFromErrorBody.status, 'degraded');
-    assert.match(degradedFromErrorBody.message, /citymaps\.capetown\.gov\.za/i);
+    assert.equal(
+      degradedFromErrorBody.message,
+      'citymaps.capetown.gov.za returned ArcGIS error 500: Service not started'
+    );
 
     // Case 2: HTTP 502 from /api/proxy
     globalThis.fetch = (async () =>
