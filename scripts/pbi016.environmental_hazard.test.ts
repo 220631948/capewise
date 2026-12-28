@@ -560,24 +560,38 @@ describe('PBI-016: Environmental Flood & Coastal Setback Screener', () => {
     assert.equal(nullIsland.coverageScope, 'UNRESOLVED');
   });
 
-  // Test 27: CoCT wetlands adapter uses esapqa ODP_SPLIT_3/15 and rejects services6 US NWI
-  test('27. CoCT wetlands adapter: targets esapqa ODP_SPLIT_3/15, rejects services6 US NWI, and guards [0,0]', async () => {
+  // Test 27: CoCT wetlands adapter uses esapqa ODP_SPLIT_3/15 and rejects non-authoritative endpoints
+  test('27. CoCT wetlands adapter: targets esapqa ODP_SPLIT_3/15, rejects services6 US NWI and spoofed hosts, and guards [0,0]', async () => {
     clearWetlandsCache();
-    assert.ok(ODP_SPLIT_3_WETLANDS_URL.includes('esapqa.capetown.gov.za'));
-    assert.ok(ODP_SPLIT_3_WETLANDS_URL.includes('ODP_SPLIT_3/FeatureServer/15/query'));
-    assert.equal(ODP_SPLIT_3_WETLANDS_URL.includes('services6.arcgis.com'), false);
+    const parsedEndpoint = new URL(ODP_SPLIT_3_WETLANDS_URL);
+    assert.equal(parsedEndpoint.protocol, 'https:');
+    assert.equal(parsedEndpoint.hostname, 'esapqa.capetown.gov.za');
+    assert.equal(
+      parsedEndpoint.pathname,
+      '/agsext/rest/services/Theme_Based/ODP_SPLIT_3/FeatureServer/15/query'
+    );
+    assert.notEqual(parsedEndpoint.hostname, 'services6.arcgis.com');
 
     let fetched = false;
-    const rejectedNwi = await evaluateWetlandsLive([18.65, -33.85], null, {
-      endpoint: 'https://services6.arcgis.com/nyYfO9SxHU2ChQd9/arcgis/rest/services/Wetlands/FeatureServer/0/query',
-      fetchImpl: (async () => {
-        fetched = true;
-        throw new Error('must not call services6');
-      }) as typeof fetch,
-    });
-    assert.equal(fetched, false);
-    assert.equal(rejectedNwi.degraded, true);
-    assert.equal(rejectedNwi.verdict, 'UNAVAILABLE');
+    const nonAuthoritativeEndpoints = [
+      'https://services6.arcgis.com/nyYfO9SxHU2ChQd9/arcgis/rest/services/Wetlands/FeatureServer/0/query',
+      'https://esapqa.capetown.gov.za.evil.example/agsext/rest/services/Theme_Based/ODP_SPLIT_3/FeatureServer/15/query',
+      'https://evil.example/proxy?target=esapqa.capetown.gov.za',
+      'http://esapqa.capetown.gov.za/agsext/rest/services/Theme_Based/ODP_SPLIT_3/FeatureServer/15/query',
+      'not-a-valid-url',
+    ];
+    for (const badEndpoint of nonAuthoritativeEndpoints) {
+      const rejected = await evaluateWetlandsLive([18.65, -33.85], null, {
+        endpoint: badEndpoint,
+        fetchImpl: (async () => {
+          fetched = true;
+          throw new Error(`must not call non-authoritative endpoint: ${badEndpoint}`);
+        }) as typeof fetch,
+      });
+      assert.equal(fetched, false);
+      assert.equal(rejected.degraded, true);
+      assert.equal(rejected.verdict, 'UNAVAILABLE');
+    }
 
     const nullIslandWetland = await evaluateWetlandsLive([0, 0], null, {
       fetchImpl: (async () => {

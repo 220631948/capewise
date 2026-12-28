@@ -36,6 +36,9 @@
  * CHANGE NOTES:
  *   - 2026-12-28: Created to provide metro-wide City of Cape Town wetlands
  *     intersection and 100m proximity screening across all Cape Town erven.
+ *   - 2026-12-28: Replaced substring endpoint check with strict URL parser
+ *     allowlist (HTTPS + esapqa.capetown.gov.za + ODP_SPLIT_3/15 path) to
+ *     eliminate incomplete URL substring sanitization (CodeQL).
  * ============================================================
  */
 
@@ -53,12 +56,28 @@ import {
   extractValidLngLat,
 } from '@/utils/coordinateGuards';
 
+const AUTHORITATIVE_WETLANDS_HOST = 'esapqa.capetown.gov.za';
+const AUTHORITATIVE_WETLANDS_PATH =
+  '/agsext/rest/services/Theme_Based/ODP_SPLIT_3/FeatureServer/15/query';
+
 /**
  * Authoritative City of Cape Town Open Data Portal Wetlands layer (8,329 polygons).
  * Explicitly uses esapqa ODP_SPLIT_3/FeatureServer/15 and NEVER services6.arcgis.com US NWI.
  */
-export const ODP_SPLIT_3_WETLANDS_URL =
-  'https://esapqa.capetown.gov.za/agsext/rest/services/Theme_Based/ODP_SPLIT_3/FeatureServer/15/query';
+export const ODP_SPLIT_3_WETLANDS_URL = `https://${AUTHORITATIVE_WETLANDS_HOST}${AUTHORITATIVE_WETLANDS_PATH}`;
+
+function isAuthoritativeCoctWetlandsEndpoint(endpoint: string): boolean {
+  try {
+    const parsed = new URL(endpoint);
+    return (
+      parsed.protocol === 'https:' &&
+      parsed.hostname.toLowerCase() === AUTHORITATIVE_WETLANDS_HOST &&
+      parsed.pathname === AUTHORITATIVE_WETLANDS_PATH
+    );
+  } catch {
+    return false;
+  }
+}
 
 export const COCT_WETLANDS_SOURCE_LABEL =
   'City of Cape Town Open Data Portal — Wetlands (ODP_SPLIT_3/15)';
@@ -233,8 +252,8 @@ export async function evaluateWetlandsLive(
   const evaluatedAt = nowDate.toISOString();
   const endpoint = deps.endpoint ?? ODP_SPLIT_3_WETLANDS_URL;
 
-  // Guard against false-positive US NWI services6 endpoint
-  if (endpoint.includes('services6.arcgis.com')) {
+  // Enforce authoritative HTTPS CoCT ODP_SPLIT_3/15 endpoint via URL parser
+  if (!isAuthoritativeCoctWetlandsEndpoint(endpoint)) {
     return buildDegradedResult(
       ODP_SPLIT_3_WETLANDS_URL,
       evaluatedAt,
