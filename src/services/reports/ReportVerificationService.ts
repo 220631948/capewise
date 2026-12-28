@@ -24,7 +24,7 @@
 
 import crypto from 'node:crypto';
 import type { Request, Response } from 'express';
-import { verifyArtifactDigest, verifyArtifactIntegrity } from './ReportSealStore.ts';
+import { evaluateArtifactDigest } from './ReportSealStore.ts';
 import type { ReportSealRecord, PublicVerificationResult } from './types.ts';
 
 // ---------------------------------------------------------------------------
@@ -272,10 +272,10 @@ export async function handleReportVerification(
     let verification: PublicVerificationResult;
 
     if (queryArtifactSha && queryArtifactSha.length === 64) {
-      // Delegate artifact digest verification to ReportSealStore so records
+      // Delegate artifact digest evaluation to ReportSealStore so records
       // missing pdfBinarySha256 return 'unregistered' rather than 'tampered'.
       const cleanSha = queryArtifactSha.toLowerCase();
-      verification = verifyArtifactDigest(record, cleanSha);
+      verification = evaluateArtifactDigest(record, cleanSha);
 
       const sanitized = sanitizePublicVerification(record, verification, {
         artifactSha256: cleanSha,
@@ -355,7 +355,6 @@ export async function handleArtifactVerification(
     }
 
     let artifactDigest: string | null = null;
-    let artifactBytes: Buffer | null = null;
 
     // Check for artifactSha256 in request body
     if (req.body?.artifactSha256 && typeof req.body.artifactSha256 === 'string') {
@@ -368,8 +367,8 @@ export async function handleArtifactVerification(
     // Check for base64 encoded PDF in request body
     if (!artifactDigest && req.body?.pdfBase64 && typeof req.body.pdfBase64 === 'string') {
       try {
-        artifactBytes = Buffer.from(req.body.pdfBase64, 'base64');
-        artifactDigest = crypto.createHash('sha256').update(artifactBytes).digest('hex').toLowerCase();
+        const buffer = Buffer.from(req.body.pdfBase64, 'base64');
+        artifactDigest = crypto.createHash('sha256').update(buffer).digest('hex').toLowerCase();
       } catch {
         res.status(400).json({
           status: 'error',
@@ -382,7 +381,6 @@ export async function handleArtifactVerification(
 
     // Check for binary buffer body
     if (!artifactDigest && Buffer.isBuffer(req.body) && req.body.length > 0) {
-      artifactBytes = req.body;
       artifactDigest = crypto.createHash('sha256').update(req.body).digest('hex').toLowerCase();
     }
 
@@ -395,11 +393,9 @@ export async function handleArtifactVerification(
       return;
     }
 
-    // Delegate to ReportSealStore.verifyArtifactIntegrity / verifyArtifactDigest
-    // so records missing pdfBinarySha256 return 'unregistered' rather than 'tampered'.
-    const verification = artifactBytes
-      ? verifyArtifactIntegrity(record, artifactBytes)
-      : verifyArtifactDigest(record, artifactDigest);
+    // Delegate to ReportSealStore.evaluateArtifactDigest so records missing
+    // pdfBinarySha256 return 'unregistered' rather than 'tampered'.
+    const verification = evaluateArtifactDigest(record, artifactDigest);
 
     const sanitized = sanitizePublicVerification(record, verification, {
       artifactSha256: artifactDigest,

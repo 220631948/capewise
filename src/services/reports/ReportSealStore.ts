@@ -146,7 +146,7 @@ export class ReportSealStore {
  * - 'tampered'     when stored pdfBinarySha256 differs from computedDigest
  * - 'unregistered' when no record exists or record lacks pdfBinarySha256
  */
-export function verifyArtifactDigest(
+export function evaluateArtifactDigest(
   record: ReportSealRecord | null,
   computedDigest: string
 ): PublicVerificationResult {
@@ -230,10 +230,10 @@ export function verifyArtifactIntegrity(
   pdfBytes: Uint8Array | Buffer
 ): PublicVerificationResult {
   if (!record) {
-    return verifyArtifactDigest(null, '');
+    return evaluateArtifactDigest(null, '');
   }
   const computedDigest = computeArtifactDigest(pdfBytes);
-  return verifyArtifactDigest(record, computedDigest);
+  return evaluateArtifactDigest(record, computedDigest);
 }
 
 /**

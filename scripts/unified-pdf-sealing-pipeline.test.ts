@@ -29,7 +29,7 @@
  *   ReportVerificationService with in-memory Firestore/Blob doubles.
  *
  * DEPENDENCIES:
- *   - node:test, node:assert/strict, node:fs, node:http, node:zlib, express, pdf-lib
+ *   - node:test, node:assert/strict, node:fs, node:http, node:zlib, express, express-rate-limit, pdf-lib
  *   - ../src/server/routes/planningDossierRoutes.ts
  *   - ../src/server/routes/dossierVerificationLedger.ts
  *   - ../src/server/commercial/commercialArtifactService.ts
@@ -57,7 +57,14 @@ import { readFileSync } from 'node:fs';
 import type { Server } from 'node:http';
 import zlib from 'node:zlib';
 import express from 'express';
+import { rateLimit } from 'express-rate-limit';
 import { PDFDocument, PDFRawStream } from 'pdf-lib';
+
+const testRateLimiter = rateLimit({
+  windowMs: 60_000,
+  max: 1000,
+  validate: { trustProxy: false, forwardedHeader: false },
+});
 
 import { createPlanningDossierHandler } from '../src/server/routes/planningDossierRoutes.ts';
 import {
@@ -317,6 +324,7 @@ describe('Unified PDF Sealing & Artifact Verification Pipeline', () => {
     };
 
     const app = express();
+    app.use(testRateLimiter);
     app.use(express.json({ limit: '10mb' }));
     app.post(
       '/api/planning/dossier/generate',
@@ -509,6 +517,7 @@ describe('Unified PDF Sealing & Artifact Verification Pipeline', () => {
     const ledger = new DossierVerificationLedger();
 
     const app = express();
+    app.use(testRateLimiter);
     app.use(express.json());
     app.post(
       '/api/planning/dossier/generate',
@@ -564,6 +573,7 @@ describe('Unified PDF Sealing & Artifact Verification Pipeline', () => {
     });
 
     const app = express();
+    app.use(testRateLimiter);
     app.use(express.json());
     app.post(
       '/api/planning/dossier/generate',
@@ -625,6 +635,7 @@ describe('Unified PDF Sealing & Artifact Verification Pipeline', () => {
     };
 
     const app = express();
+    app.use(testRateLimiter);
     app.use(express.json());
     app.post('/api/reports/verify/:sealId/artifact', async (req, res) => {
       await handleArtifactVerification(req, res, deps);
@@ -687,6 +698,7 @@ describe('Unified PDF Sealing & Artifact Verification Pipeline', () => {
     assert.equal(isValidPlanningVerifyIdentifier(digest), true);
 
     const app = express();
+    app.use(testRateLimiter);
     app.get('/api/planning/dossier/verify/:sha256', async (req, res) => {
       const param = String(req.params.sha256 || '').toLowerCase().trim();
       if (!isValidPlanningVerifyIdentifier(param)) {
