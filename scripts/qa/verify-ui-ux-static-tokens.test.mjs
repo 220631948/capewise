@@ -343,6 +343,71 @@ describe('verify-ui-ux-static-tokens.mjs strict token lockout gate', () => {
     });
   });
 
+  test('fails on undefined --z-* custom properties and raw numeric z-* utilities in map/app surfaces, and passes on semantic z-* tokens', () => {
+    withTempWorkspace((tmpDir) => {
+      const srcDir = path.join(tmpDir, 'src');
+      const mapDir = path.join(srcDir, 'components', 'map');
+      const appDir = path.join(srcDir, 'pages', 'app');
+      fs.mkdirSync(mapDir, { recursive: true });
+      fs.mkdirSync(appDir, { recursive: true });
+
+      fs.writeFileSync(
+        path.join(mapDir, 'BadMapHud.tsx'),
+        [
+          'export const BadMapHud = () => (',
+          '  <div className="relative z-20">',
+          '    <div className="absolute inset-0 z-[1] z-[var(--z-missing-layer,25)]">Overlay</div>',
+          '  </div>',
+          ');',
+        ].join('\n')
+      );
+      fs.writeFileSync(
+        path.join(appDir, 'BadAppPage.tsx'),
+        [
+          'export const BadAppPage = () => (',
+          '  <div className="z-0">',
+          '    <a href="#main" className="focus:z-[100]">Skip</a>',
+          '    <div className="z-40">Bar</div>',
+          '  </div>',
+          ');',
+        ].join('\n')
+      );
+
+      const failRes = runGate(srcDir);
+      assert.notStrictEqual(failRes.status, 0, 'Expected non-zero exit for undefined --z-* and raw numeric z-* classes');
+      assert.match(failRes.stdout, /Undefined --z-\* custom property .*:\s*1/);
+      assert.match(failRes.stdout, /--z-missing-layer/);
+      assert.match(failRes.stdout, /Raw numeric z-\* utility in map\/app surfaces .*:\s*5/);
+
+      fs.writeFileSync(
+        path.join(mapDir, 'BadMapHud.tsx'),
+        [
+          'export const GoodMapHud = () => (',
+          '  <div className="relative z-controls">',
+          '    <div className="absolute inset-0 z-status z-[var(--z-banner,20)]">Overlay</div>',
+          '  </div>',
+          ');',
+        ].join('\n')
+      );
+      fs.writeFileSync(
+        path.join(appDir, 'BadAppPage.tsx'),
+        [
+          'export const GoodAppPage = () => (',
+          '  <div className="z-canvas">',
+          '    <a href="#main" className="focus:z-modal">Skip</a>',
+          '    <div className="z-dock">Bar</div>',
+          '  </div>',
+          ');',
+        ].join('\n')
+      );
+
+      const passRes = runGate(srcDir);
+      assert.strictEqual(passRes.status, 0, `Expected semantic z-* tokens to pass, got:\n${passRes.stdout}\n${passRes.stderr}`);
+      assert.match(passRes.stdout, /Undefined --z-\* custom property .*:\s*0/);
+      assert.match(passRes.stdout, /Raw numeric z-\* utility in map\/app surfaces .*:\s*0/);
+    });
+  });
+
   test('fails on sub-10px arbitrary text utilities, tracks >=10px in ledger (failing under --strict), and respects token-exempt-file', () => {
     withTempWorkspace((tmpDir) => {
       const srcDir = path.join(tmpDir, 'src');
