@@ -34,6 +34,7 @@
  */
 
 import { PLAN_CATALOG, calculateVatBreakdownZar, isPaidPlanTier } from './planCatalog.js';
+import { buildInvoiceNumber, buildTransactionDocId } from './TransactionLedger.js';
 import type { PaymentTransactionRecord, PlanTier, SubscriptionRecord } from './types.js';
 
 export interface SubscriptionWebhookInput {
@@ -66,17 +67,6 @@ export interface SubscriptionWebhookProcessorDeps {
     runTransaction: <T>(updateFunction: (transaction: any) => Promise<T>) => Promise<T>;
   };
   cancelPriorSubscription?: (token: string) => Promise<{ success: boolean; message?: string }>;
-}
-
-function buildTransactionDocId(gatewayPaymentId: string): string {
-  const sanitized = gatewayPaymentId.replace(/[^a-zA-Z0-9_-]/g, '_');
-  return `tx_${sanitized}`;
-}
-
-function buildInvoiceNumber(gatewayPaymentId: string, now: Date): string {
-  const yyyymm = `${now.getUTCFullYear()}${String(now.getUTCMonth() + 1).padStart(2, '0')}`;
-  const suffix = gatewayPaymentId.replace(/[^a-zA-Z0-9]/g, '').slice(-6).toUpperCase() || '000001';
-  return `CW-${yyyymm}-${suffix}`;
 }
 
 function addOneMonthIso(start: Date): string {

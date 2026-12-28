@@ -70,6 +70,11 @@
 import crypto from 'node:crypto';
 import { PLAN_CATALOG, isPaidPlanTier, type PaidPlanTier } from '../billing/planCatalog.js';
 import {
+  buildTransactionDocId,
+  normalizeCanonicalTransactionRecord,
+} from '../billing/TransactionLedger.js';
+import type { PaymentTransactionRecord } from '../billing/types.js';
+import {
   INVALID_REDIRECT_URL_CODE,
   getCheckoutUrlConfigFromEnv,
   validateCheckoutNotifyUrl,
@@ -103,6 +108,22 @@ export interface CheckoutSessionResult {
   isMock?: boolean;
 }
 
+export type FulfillmentJobStatus =
+  | 'PENDING'
+  | 'PROCESSING'
+  | 'RETRYING'
+  | 'COMPLETED'
+  | 'DEAD_LETTER';
+
+export function buildFulfillmentJobId(pspReference: string): string {
+  const trimmed = String(pspReference || '').trim();
+  if (!trimmed) {
+    throw new Error('MISSING_PAYMENT_REFERENCE');
+  }
+  const sanitized = trimmed.replace(/[^a-zA-Z0-9_-]/g, '_');
+  return `job_${sanitized}`;
+}
+
 export interface WebhookPayload {
   pspReference: string;
   sessionId: string;
@@ -113,8 +134,12 @@ export interface WebhookPayload {
   suburb: string;
   profile: DossierProfile;
   uid?: string;
+  tenantId?: string;
+  gatewayId?: string;
   sg26?: string;
   sealId?: string;
+  asyncFulfillment?: boolean;
+  recordLedger?: boolean;
   metadata?: Record<string, any>;
 }
 
@@ -125,6 +150,11 @@ export interface WebhookProcessResult {
   entitlementToken?: string;
   orderId?: string;
   sealId?: string;
+  shortCode?: string;
+  fulfillmentJobId?: string;
+  fulfillmentStatus?: FulfillmentJobStatus;
+  invoiceNumber?: string;
+  transaction?: PaymentTransactionRecord;
 }
 
 export interface FulfillConciergeParams {
@@ -1076,6 +1106,9 @@ export class PaymentGatewayService {
 
   /**
    * Atomically process incoming PSP webhook with Firestore idempotency guarantee.
+   * Commits the commercial order, canonical VAT-ready ledger receipt (/transactions),
+   * and (when asyncFulfillment is true) one idempotent fulfillment job (/fulfillment_jobs)
+   * inside a single Firestore transaction.
    */
   async processWebhookPayment(payload: WebhookPayload): Promise<WebhookProcessResult> {
     if (payload.status !== 'COMPLETE') {
@@ -1085,25 +1118,176 @@ export class PaymentGatewayService {
         message: 'PAYMENT_NOT_COMPLETE',
       };
     }
-    const txRef = this.db.collection('commercial_transactions').doc(payload.pspReference);
+
+    const pspReference = String(payload.pspReference || '').trim();
+    if (!pspReference) {
+      return {
+        success: false,
+        alreadyProcessed: false,
+        message: 'MISSING_PAYMENT_REFERENCE',
+      };
+    }
+
+    const shouldWriteLedger = Boolean(payload.asyncFulfillment || payload.recordLedger);
+    const txDocId = buildTransactionDocId(pspReference);
+    const jobId = buildFulfillmentJobId(pspReference);
+    const orderRef = this.db.collection('commercial_transactions').doc(pspReference);
+    const ledgerRef = shouldWriteLedger ? this.db.collection('transactions').doc(txDocId) : null;
+    const jobRef = payload.asyncFulfillment
+      ? this.db.collection('fulfillment_jobs').doc(jobId)
+      : null;
 
     return this.db.runTransaction(async (transaction: any) => {
-      const existingDoc = await transaction.get(txRef);
-      if (existingDoc.exists) {
-        const data = existingDoc.data();
-        if (data.status === 'PAID' || data.status === 'PROCESSING') {
-          return {
-            success: true,
-            alreadyProcessed: true,
-            message: 'Transaction already processed',
-            entitlementToken: data.entitlementToken,
-            orderId: data.orderId || data.pspReference,
-            sealId: data.sealId,
-          };
-        }
+      // Firestore requires all reads before any writes inside a transaction.
+      const existingOrderDoc = await transaction.get(orderRef);
+      const existingLedgerDoc = ledgerRef ? await transaction.get(ledgerRef) : null;
+      const existingJobDoc = jobRef ? await transaction.get(jobRef) : null;
+
+      const existingOrder = existingOrderDoc.exists ? existingOrderDoc.data() : null;
+      const existingLedger = existingLedgerDoc?.exists
+        ? (existingLedgerDoc.data() as PaymentTransactionRecord)
+        : null;
+
+      if (existingOrder && (existingOrder.status === 'PAID' || existingOrder.status === 'PROCESSING')) {
+        return {
+          success: true,
+          alreadyProcessed: true,
+          message: 'Transaction already processed',
+          entitlementToken: existingOrder.entitlementToken || undefined,
+          orderId: existingOrder.orderId || existingOrder.pspReference || pspReference,
+          sealId: existingOrder.sealId || undefined,
+          shortCode: existingOrder.shortCode || undefined,
+          fulfillmentJobId: existingOrder.fulfillmentJobId || (existingJobDoc?.exists ? jobId : undefined),
+          fulfillmentStatus:
+            existingOrder.fulfillmentStatus ||
+            (existingOrder.status === 'PAID' ? 'COMPLETED' : 'PENDING'),
+          invoiceNumber: existingOrder.invoiceNumber || existingLedger?.invoiceNumber || undefined,
+          transaction: existingLedger || undefined,
+        };
       }
 
-      const dummySealId = payload.sealId || crypto.createHash('sha256').update(payload.pspReference).digest('hex');
+      if (existingLedger) {
+        return {
+          success: true,
+          alreadyProcessed: true,
+          message: 'Transaction already processed',
+          orderId: pspReference,
+          fulfillmentJobId: existingJobDoc?.exists ? jobId : undefined,
+          fulfillmentStatus: existingJobDoc?.exists ? existingJobDoc.data()?.status : undefined,
+          invoiceNumber: existingLedger.invoiceNumber,
+          transaction: existingLedger,
+        };
+      }
+
+      const now = new Date();
+      const nowIso = now.toISOString();
+      const expiresAtIso = new Date(now.getTime() + 24 * 3600 * 1000).toISOString();
+      const resolvedTenantId =
+        typeof payload.tenantId === 'string' && payload.tenantId.trim()
+          ? payload.tenantId.trim()
+          : payload.uid
+            ? `tenant_${payload.uid}`
+            : 'public';
+      const resolvedGatewayId =
+        typeof payload.gatewayId === 'string' && payload.gatewayId.trim()
+          ? payload.gatewayId.trim()
+          : this.provider?.name || 'payfast';
+
+      let txRecord: PaymentTransactionRecord | undefined;
+      if (ledgerRef) {
+        txRecord = normalizeCanonicalTransactionRecord(
+          {
+            id: txDocId,
+            gatewayPaymentId: pspReference,
+            tenantId: resolvedTenantId,
+            amountZar: payload.amountZar,
+            status: 'succeeded',
+            gatewayId: resolvedGatewayId,
+            currency: 'ZAR',
+            description: `CapeWise ${
+              payload.profile === 'TIER_2_FEASIBILITY' ? 'Feasibility Dossier' : 'Factual Snapshot'
+            } (Erf ${payload.erfNumber}, ${payload.suburb})`,
+            createdAt: nowIso,
+          },
+          now
+        );
+
+        // Commit the immutable VAT-ready receipt atomically with the order
+        await transaction.set(ledgerRef, txRecord);
+      }
+
+      if (payload.asyncFulfillment && jobRef && txRecord) {
+        const orderData = {
+          pspReference,
+          sessionId: payload.sessionId,
+          amountZar: payload.amountZar,
+          buyerEmail: payload.buyerEmail,
+          uid: payload.uid || null,
+          tenantId: resolvedTenantId,
+          sg26: payload.sg26 || null,
+          erfNumber: payload.erfNumber,
+          suburb: payload.suburb,
+          profile: payload.profile,
+          status: 'PROCESSING',
+          paymentStatus: 'PAID',
+          fulfillmentStatus: 'PENDING' as FulfillmentJobStatus,
+          fulfillmentJobId: jobId,
+          transactionId: txRecord.id,
+          invoiceNumber: txRecord.invoiceNumber || null,
+          entitlementToken: null,
+          sealId: null,
+          shortCode: null,
+          paidAt: nowIso,
+          expiresAt: expiresAtIso,
+        };
+
+        await transaction.set(orderRef, orderData);
+
+        if (!existingJobDoc?.exists) {
+          const jobData = {
+            id: jobId,
+            pspReference,
+            sessionId: payload.sessionId,
+            transactionId: txRecord.id,
+            invoiceNumber: txRecord.invoiceNumber || null,
+            status: 'PENDING' as FulfillmentJobStatus,
+            attempts: 0,
+            maxAttempts: 5,
+            nextAttemptAt: nowIso,
+            leaseExpiresAt: null,
+            workerId: null,
+            buyerEmail: payload.buyerEmail,
+            uid: payload.uid || null,
+            tenantId: resolvedTenantId,
+            erfNumber: payload.erfNumber,
+            suburb: payload.suburb,
+            profile: payload.profile,
+            sg26: payload.sg26 || null,
+            amountZar: payload.amountZar,
+            sealId: null,
+            shortCode: null,
+            blobPath: null,
+            lastError: null,
+            createdAt: nowIso,
+            updatedAt: nowIso,
+            completedAt: null,
+            deadLetteredAt: null,
+          };
+          await transaction.set(jobRef, jobData);
+        }
+
+        return {
+          success: true,
+          alreadyProcessed: false,
+          orderId: pspReference,
+          fulfillmentJobId: jobId,
+          fulfillmentStatus: 'PENDING' as FulfillmentJobStatus,
+          invoiceNumber: txRecord.invoiceNumber,
+          transaction: txRecord,
+        };
+      }
+
+      const dummySealId = payload.sealId || crypto.createHash('sha256').update(pspReference).digest('hex');
       const entitlementToken = this.issueEntitlementToken({
         sealId: dummySealId,
         buyerEmail: payload.buyerEmail,
@@ -1114,30 +1298,36 @@ export class PaymentGatewayService {
       });
 
       const orderData = {
-        pspReference: payload.pspReference,
+        pspReference,
         sessionId: payload.sessionId,
         amountZar: payload.amountZar,
         buyerEmail: payload.buyerEmail,
         uid: payload.uid || null,
+        tenantId: resolvedTenantId,
         sg26: payload.sg26 || null,
         erfNumber: payload.erfNumber,
         suburb: payload.suburb,
         profile: payload.profile,
         status: 'PAID',
+        paymentStatus: 'PAID',
+        fulfillmentStatus: 'COMPLETED' as FulfillmentJobStatus,
+        ...(txRecord ? { transactionId: txRecord.id, invoiceNumber: txRecord.invoiceNumber || null } : {}),
         entitlementToken,
         sealId: dummySealId,
-        paidAt: new Date().toISOString(),
-        expiresAt: new Date(Date.now() + 24 * 3600 * 1000).toISOString(),
+        paidAt: nowIso,
+        expiresAt: expiresAtIso,
       };
 
-      await transaction.set(txRef, orderData);
+      await transaction.set(orderRef, orderData);
 
       return {
         success: true,
         alreadyProcessed: false,
         entitlementToken,
-        orderId: payload.pspReference,
+        orderId: pspReference,
         sealId: dummySealId,
+        fulfillmentStatus: 'COMPLETED' as FulfillmentJobStatus,
+        ...(txRecord ? { invoiceNumber: txRecord.invoiceNumber, transaction: txRecord } : {}),
       };
     });
   }
