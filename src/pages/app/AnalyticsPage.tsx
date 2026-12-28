@@ -23,8 +23,12 @@
  *
  * DEPENDENCIES:
  *   - recharts (BarChart, PieChart, AreaChart, ResponsiveContainer)
+ *   - react-router (Link, useInRouterContext, useNavigate)
  *   - lucide-react icons
  *   - @/components/ui/Button
+ *   - firebase/auth (lazy getAuth for BigQuery Bearer token)
+ *   - @/lib/roles (normalizeRole)
+ *   - @/lib/mapNavigationState (buildCameraHandoff, extractValidLngLat)
  *   - @/services/geminiService
  *
  * DATA FLOW:
@@ -40,13 +44,21 @@
  *   - 2026-09-04 UI/UX: BigQuery results table gains caption/scope/tabular-nums.
  *   - 2026-12-25: Migrated deprecated Recharts Cell usages to Sector/Rectangle shape props.
  *   - 2026-12-26: Wrapped all four Recharts visualizations in AccessibleChartContainer with dynamic summaries and sr-only data tables for tooltip-only charts.
+ *   - 2026-12-28: Attached Firebase ID Bearer token to BigQuery requests, replaced uppercase STANDARD_USER checks with normalizeRole(), replaced gis:highlight with typed buildCameraHandoff navigation to /app/map, replaced raw wcgp-1029 anchor with React Router Link to /app/map, and relabeled Local Parcel Studio console as sample-only preview without fake CSV write claims.
  *
  * AI AGENT NOTES:
  *   - When wiring live data, preserve the AnalyticsData shape used by chart components
  * ============================================================
  */
 import React, { useState, useEffect } from 'react';
+import { Link, useInRouterContext, useNavigate, type NavigateFunction } from 'react-router';
 import { useProfile } from '@/contexts/useProfile';
+import { normalizeRole } from '@/lib/roles';
+import {
+  buildCameraHandoff,
+  extractValidLngLat,
+  type MapNavigationState,
+} from '@/lib/mapNavigationState';
 import { downloadBlob } from '@/utils/blobDownload';
 import {
   BarChart,
@@ -448,10 +460,169 @@ const REGIONAL_MARKET_DATA: Record<string, AnalyticsData> = {
   }
 };
 
-export const AnalyticsPage: React.FC = () => {
+export interface AnalyticsPageProps {
+  getIdToken?: () => Promise<string | null>;
+}
+
+/**
+ * Canonical role predicate matching server-side adminRequireRole(['super_admin', 'tenant_admin'])
+ * on POST /api/analytics/bigquery.
+ */
+export function canRunBigQueryRole(rawRole: unknown): boolean {
+  const role = normalizeRole(rawRole);
+  return role === 'super_admin' || role === 'tenant_admin';
+}
+
+/**
+ * Builds a typed /app/map camera handoff state for a BigQuery result row.
+ * Rejects non-finite coordinates, out-of-range values, and [0, 0].
+ */
+export function buildBigQueryRowMapHandoff(
+  row: { lat?: unknown; lng?: unknown },
+  zoom: number = 16,
+): MapNavigationState | null {
+  const center = extractValidLngLat({ lng: row.lng, lat: row.lat });
+  if (!center) return null;
+  return buildCameraHandoff({ center, zoom });
+}
+
+/**
+ * Returns illustrative sample console output lines for the Local Parcel Studio preview.
+ * Makes zero claims of local execution or CSV/file writes to disk.
+ */
+export function getSamplePreviewLines(
+  tmpl: string,
+  params: { bufferRadius: number; zoningCode: string; priceLimit: number },
+): Array<{ text: string; delay: number }> {
+  const { bufferRadius, zoningCode, priceLimit } = params;
+  const header = [
+    {
+      text: '[SAMPLE] Illustrative output preview only — no Python code ran in your browser and no local files were accessed or written.',
+      delay: 80,
+    },
+  ];
+
+  if (tmpl === 'buffer') {
+    return [
+      ...header,
+      { text: `$ python parcel_spatial_analysis_${tmpl}.py --radius ${bufferRadius} --zoning "${zoningCode}" --price ${priceLimit}`, delay: 100 },
+      { text: '[INFO] Starting Cape Town Parcel Spatial Proximity Hub (sample log)...', delay: 250 },
+      { text: '[INFO] Expected local libraries: geopandas, shapely, pandas', delay: 200 },
+      { text: '[INFO] Example input dataset: data/deeds_parcels.geojson (2,481 illustrative polygons)', delay: 250 },
+      { text: '[INFO] Example projection: EPSG:32734 (WGS 84 / UTM 34S)', delay: 300 },
+      { text: `[STATUS] Example spatial buffer intersection using radius = ${bufferRadius}m...`, delay: 350 },
+      { text: `[INFO] Example filter: zoning "${zoningCode}", valuation cap ZAR ${priceLimit.toLocaleString()}`, delay: 250 },
+      { text: '============================================================', delay: 80 },
+      { text: '          SAMPLE SPATIAL BUFFER OUTPUT (ILLUSTRATIVE)', delay: 80 },
+      { text: '============================================================', delay: 50 },
+      { text: 'Sample Parcels in Area:          2,481', delay: 50 },
+      { text: 'Sample Parcels within Proximity:   487', delay: 80 },
+      { text: 'Sample Matches (Zoning & Price):    14', delay: 80 },
+      { text: 'Sample Target Properties:', delay: 50 },
+      { text: '  parcel_id     zoning    price_estimated   distance_transit_m', delay: 50 },
+      { text: `  ERF-104       ${zoningCode}        R 3,250,000       120.4m`, delay: 50 },
+      { text: `  ERF-1209      ${zoningCode}        R 4,110,000       340.1m`, delay: 50 },
+      { text: `  ERF-324       ${zoningCode}        R 2,900,000       450.0m`, delay: 50 },
+      { text: '============================================================', delay: 80 },
+      { text: '[SAMPLE] Preview complete. No file was created in your browser — download the .py or .ipynb file to run this script locally.', delay: 200 },
+    ];
+  }
+
+  if (tmpl === 'zoning') {
+    return [
+      ...header,
+      { text: `$ python parcel_spatial_analysis_${tmpl}.py --zoning "${zoningCode}"`, delay: 100 },
+      { text: `[INFO] Example offline land-zoning overlay for code: "${zoningCode}"...`, delay: 250 },
+      { text: '[INFO] Example hazard layers: data/environmental_risks.geojson', delay: 250 },
+      { text: '[STATUS] Example overlay with 100-Year Flood Plains and Dune Ecological Reserves...', delay: 350 },
+      { text: '============================================================', delay: 80 },
+      { text: '        SAMPLE ZONING RISK OVERLAY OUTPUT (ILLUSTRATIVE)', delay: 80 },
+      { text: '============================================================', delay: 50 },
+      { text: `Target Zoning Group:               ${zoningCode}`, delay: 50 },
+      { text: 'Sample Environmental Hazard Layers: 2', delay: 80 },
+      { text: 'Sample Parcels with Overlap:        3', delay: 80 },
+      { text: 'Sample Hazard Overlaps:', delay: 50 },
+      { text: " - Option ERF_202: Overlaps with '100-Year Flood Zone' [Area: 320.5 sqm]", delay: 50 },
+      { text: " - Option ERF_204: Overlaps with 'Dune Eco-Reserve' [Area: 1,410.2 sqm]", delay: 50 },
+      { text: '============================================================', delay: 80 },
+      { text: '[SAMPLE] Preview complete. No audit file was created in your browser — download the .py or .ipynb file to run locally.', delay: 200 },
+    ];
+  }
+
+  if (tmpl === 'regression') {
+    return [
+      ...header,
+      { text: `$ python parcel_spatial_analysis_${tmpl}.py --target-price ${priceLimit}`, delay: 100 },
+      { text: `[INFO] Example regression pricing estimator (Zoning: ${zoningCode})...`, delay: 250 },
+      { text: '[INFO] Expected local libraries: pandas, scikit-learn', delay: 200 },
+      { text: '[STATUS] Example LinearRegression fit on 250 sample sales records...', delay: 350 },
+      { text: '============================================================', delay: 80 },
+      { text: '       SAMPLE REGRESSION VALUATION OUTPUT (ILLUSTRATIVE)', delay: 80 },
+      { text: '============================================================', delay: 50 },
+      { text: 'Sample Regression R^2 Score: 0.892 (Illustrative)', delay: 50 },
+      { text: 'Sample Base Intercept:       ZAR 1,224,500.00', delay: 80 },
+      { text: 'Sample Feature Coefficients:', delay: 80 },
+      { text: ' - Plot Area impact (per SD):      ZAR +445,000.00', delay: 50 },
+      { text: ' - Dist to CBD impact (per SD):    ZAR -78,000.00', delay: 50 },
+      { text: ' - Zoning matches impact (per SD): ZAR +550,000.00', delay: 50 },
+      { text: 'Example Estimate (600 sqm plot, 4.5km from CBD): ZAR 4,320,500.00', delay: 80 },
+      { text: '============================================================', delay: 80 },
+      { text: '[SAMPLE] Preview complete. No model weights or export files were saved — download the .py or .ipynb file to run locally.', delay: 200 },
+    ];
+  }
+
+  return [
+    ...header,
+    { text: `$ python parcel_spatial_analysis_${tmpl}.py`, delay: 100 },
+    { text: '[INFO] Example polygon geometry bounds check (shapely)...', delay: 250 },
+    { text: '============================================================', delay: 80 },
+    { text: '      SAMPLE POLYGON FRONTAGE & SIZE OUTPUT (ILLUSTRATIVE)', delay: 80 },
+    { text: '============================================================', delay: 50 },
+    { text: 'Sample Parcel Identifier:         ERF-705', delay: 80 },
+    { text: 'Zoning Classification:            SR1', delay: 50 },
+    { text: 'Example Polygon Bounds:           (18.412, -33.918) to (18.414, -33.915)', delay: 50 },
+    { text: 'Example Aspect Ratio:             1.25', delay: 50 },
+    { text: 'Example Plot Size Check:          845 sqm', delay: 50 },
+    { text: '----------------------------------------', delay: 50 },
+    { text: 'Sample Parcel Identifier:         ERF-1420', delay: 80 },
+    { text: 'Zoning Classification:            GR', delay: 50 },
+    { text: 'Example Polygon Bounds:           (18.420, -33.925) to (18.425, -33.921)', delay: 50 },
+    { text: 'Example Aspect Ratio:             1.12', delay: 50 },
+    { text: 'Example Plot Size Check:          1250 sqm', delay: 50 },
+    { text: '============================================================', delay: 80 },
+    { text: '[SAMPLE] Preview complete. No Python code ran in your browser — download the .py or .ipynb file to run locally.', delay: 200 },
+  ];
+}
+
+interface SafeMapLinkProps extends React.AnchorHTMLAttributes<HTMLAnchorElement> {
+  to: string;
+}
+
+const SafeMapLink: React.FC<SafeMapLinkProps> = ({ to, children, ...rest }) => {
+  const inRouter = useInRouterContext();
+  if (inRouter) {
+    return (
+      <Link to={to} {...rest}>
+        {children}
+      </Link>
+    );
+  }
+  return (
+    <a href={to} {...rest}>
+      {children}
+    </a>
+  );
+};
+
+interface AnalyticsPageContentProps extends AnalyticsPageProps {
+  navigate?: NavigateFunction;
+}
+
+const AnalyticsPageContent: React.FC<AnalyticsPageContentProps> = ({ getIdToken, navigate }) => {
   useRouteMeta({ title: 'Property Market Analytics — CapeWise GIS' });
   const { toast } = useToast();
   const { profile } = useProfile();
+  const canRunBigQuery = canRunBigQueryRole(profile?.role);
   const [selectedRegion, setSelectedRegion] = useState<string>('Atlantic Seaboard');
   const [aiReport, setAiReport] = useState<string>('');
   const [isGenerating, setIsGenerating] = useState<boolean>(false);
@@ -798,7 +969,7 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
     setIsTerminalRunning(true);
     setPythonSubTab('terminal');
     setTerminalLogs([]);
-    
+
     const addLineWithDelay = (line: string, delay: number) => {
       return new Promise<void>((resolve) => {
         setTimeout(() => {
@@ -808,92 +979,15 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
       });
     };
 
+    const previewLines = getSamplePreviewLines(tmpl, {
+      bufferRadius,
+      zoningCode,
+      priceLimit,
+    });
+
     const execute = async () => {
-      if (tmpl === 'buffer') {
-        await addLineWithDelay(`$ python parcel_spatial_analysis_${tmpl}.py --radius ${bufferRadius} --zoning "${zoningCode}" --price ${priceLimit}`, 100);
-        await addLineWithDelay(`[INFO] Starting Cape Town Parcel Spatial Proximity Hub...`, 300);
-        await addLineWithDelay(`[INFO] Importing local vector spatial overlays (geopandas Version 0.14.2)...`, 250);
-        await addLineWithDelay(`[INFO] Loading coordinates registry catalog (deeds_parcels.geojson)...`, 300);
-        await addLineWithDelay(`[SUCCESS] Loaded 2,481 parcel polygons from Deeds Registry in 0.18s.`, 300);
-        await addLineWithDelay(`[INFO] Projecting points to spatial coordinate reference system EPSG:32734 (WGS 84 / UTM 34S)...`, 400);
-        await addLineWithDelay(`[INFO] Constructing local point geometries around transit corridors...`, 200);
-        await addLineWithDelay(`[STATUS] Computing shapely spatial intersection join metrics with radius parameter = ${bufferRadius}m...`, 500);
-        await addLineWithDelay(`[SUCCESS] Resolved 487 property boundaries inside buffer envelope.`, 300);
-        await addLineWithDelay(`[INFO] Filtering dataset for zone requirement: "${zoningCode}" and valuation cap: ZAR ${priceLimit.toLocaleString()}...`, 350);
-        await addLineWithDelay(`\\n============================================================`, 100);
-        await addLineWithDelay(`             LOCAL SPATIAL BUFFER REPORT (ZERO API COST)`, 100);
-        await addLineWithDelay(`============================================================`, 50);
-        await addLineWithDelay(`Total Parcels in Area:       2,481`, 50);
-        await addLineWithDelay(`Parcels within Proximity:    487`, 100);
-        await addLineWithDelay(`Matching Zoning & Price Limit:  14`, 100);
-        await addLineWithDelay(`\\nTarget Properties List:`, 50);
-        await addLineWithDelay(`  parcel_id     zoning    price_estimated   distance_transit_m`, 50);
-        await addLineWithDelay(`  ERF-104       ${zoningCode}        R 3,250,000       120.4m`, 50);
-        await addLineWithDelay(`  ERF-1209      ${zoningCode}        R 4,110,000       340.1m`, 50);
-        await addLineWithDelay(`  ERF-324       ${zoningCode}        R 2,900,000       450.0m`, 50);
-        await addLineWithDelay(`============================================================`, 100);
-        await addLineWithDelay(`\\n[SUCCESS] Local analysis complete. Output written to proximity_buffer_report.csv`, 300);
-        await addLineWithDelay(`[INFO] Total Execution Time: 0.84 seconds (Gemini API tokens saved: 100%, Cost: R0.00)`, 150);
-      } else if (tmpl === 'zoning') {
-        await addLineWithDelay(`$ python parcel_spatial_analysis_${tmpl}.py --zoning "${zoningCode}"`, 100);
-        await addLineWithDelay(`[INFO] Executing offline land-zoning validation model for code: "${zoningCode}"...`, 300);
-        await addLineWithDelay(`[INFO] Decoding hazard layers dataset (environmental_risks.geojson)...`, 350);
-        await addLineWithDelay(`[WARNING] No local files detected. Seeded high-integrity simulated coordinate shapes.`, 300);
-        await addLineWithDelay(`[STATUS] Performing intersection overlays with 100-Year Flood Plains catalog...`, 500);
-        await addLineWithDelay(`[STATUS] Performing intersection overlays with Dune Ecological Reserves lines...`, 400);
-        await addLineWithDelay(`\\n============================================================`, 100);
-        await addLineWithDelay(`           OFFLINE ZONING RISK INTERSECTION ANALYSIS`, 100);
-        await addLineWithDelay(`============================================================`, 50);
-        await addLineWithDelay(`Main Target Zoning Group:   ${zoningCode}`, 50);
-        await addLineWithDelay(`Total Environmental Hazard Layers: 2`, 100);
-        await addLineWithDelay(`Parcels with Ecological Overlap:   3`, 100);
-        await addLineWithDelay(`\\nCritical Hazard Overlaps Detected:`, 50);
-        await addLineWithDelay(` - Option ERF_202: Overlaps with '100-Year Flood Zone' [Area: 320.5 sqm]`, 50);
-        await addLineWithDelay(` - Option ERF_204: Overlaps with 'Dune Eco-Reserve' [Area: 1,410.2 sqm]`, 50);
-        await addLineWithDelay(`============================================================`, 100);
-        await addLineWithDelay(`\\n[SUCCESS] Local geometry audit output generated successfully (zoning_hazards_audit.csv).`, 300);
-        await addLineWithDelay(`[INFO] Analysis processed entirely offline. No cloud queries. Cost: R0.00`, 150);
-      } else if (tmpl === 'regression') {
-        await addLineWithDelay(`$ python parcel_spatial_analysis_${tmpl}.py --target-price ${priceLimit}`, 100);
-        await addLineWithDelay(`[INFO] Initializing Offline Regression pricing estimator (Zoning: ${zoningCode})...`, 300);
-        await addLineWithDelay(`[INFO] Importing pandas and sklearn.linear_model...`, 250);
-        await addLineWithDelay(`[INFO] Loading Deeds physical registration index (deeds_sales_history.csv)...`, 400);
-        await addLineWithDelay(`[SUCCESS] Parsed 250 deeds sales records with coordinates.`, 300);
-        await addLineWithDelay(`[STATUS] Training scikit-learn LinearRegression model pipeline...`, 500);
-        await addLineWithDelay(`\\n============================================================`, 100);
-        await addLineWithDelay(`              LOCAL REGRESSION VALUATION SOLVER RESULTS`, 100);
-        await addLineWithDelay(`============================================================`, 50);
-        await addLineWithDelay(`Overall Regression R^2 Score: 0.892 (Excellent Correlation)`, 50);
-        await addLineWithDelay(`Base intercept price:        ZAR 1,224,500.00`, 100);
-        await addLineWithDelay(`Feature pricing coefficients (Impact):`, 100);
-        await addLineWithDelay(` - Plot Area impact (per SD):     ZAR +445,000.00`, 50);
-        await addLineWithDelay(` - Dist to CBD impact (per SD):   ZAR -78,000.00`, 50);
-        await addLineWithDelay(` - Zoning matches impact (per SD): ZAR +550,000.00`, 50);
-        await addLineWithDelay(`\\nEstimated Pricing For Standard 600 sqm Plot at 4.5km distance from city bowl:`, 100);
-        await addLineWithDelay(`  --> Estimated Fair Value: ZAR 4,320,500.00`, 100);
-        await addLineWithDelay(`============================================================`, 100);
-        await addLineWithDelay(`\\n[SUCCESS] Valuation model weights saved. Written fair estimator predictions CSV file.`, 300);
-      } else {
-        await addLineWithDelay(`$ python parcel_spatial_analysis_${tmpl}.py`, 100);
-        await addLineWithDelay(`[INFO] Loading raw coordinate polygons from inline JSON vector stream...`, 300);
-        await addLineWithDelay(`[INFO] Parsing bounding geometry coordinates (shapely)...`, 400);
-        await addLineWithDelay(`\\n============================================================`, 100);
-        await addLineWithDelay(`             OFFLINE POLYGON FRONTAGE & SIZE METRIC CHECKER`, 100);
-        await addLineWithDelay(`============================================================`, 50);
-        await addLineWithDelay(`Parcel Identifier:         ERF-705`, 100);
-        await addLineWithDelay(`Zoning Classification:    SR1`, 50);
-        await addLineWithDelay(`Calculated Polygon Bounds: (18.412, -33.918) up to (18.414, -33.915)`, 50);
-        await addLineWithDelay(`Approx Coordinate Aspect Ratio: 1.25`, 50);
-        await addLineWithDelay(`Indicated Plot Size Check: 845 sqm`, 50);
-        await addLineWithDelay(`----------------------------------------`, 50);
-        await addLineWithDelay(`Parcel Identifier:         ERF-1420`, 100);
-        await addLineWithDelay(`Zoning Classification:    GR`, 50);
-        await addLineWithDelay(`Calculated Polygon Bounds: (18.420, -33.925) up to (18.425, -33.921)`, 50);
-        await addLineWithDelay(`Approx Coordinate Aspect Ratio: 1.12`, 50);
-        await addLineWithDelay(`Indicated Plot Size Check: 1250 sqm`, 50);
-        await addLineWithDelay(`----------------------------------------`, 50);
-        await addLineWithDelay(`============================================================`, 100);
-        await addLineWithDelay(`\\n[SUCCESS] Frontage and aspect parameters evaluated. Ready for civil sub-div planning!`, 300);
+      for (const entry of previewLines) {
+        await addLineWithDelay(entry.text, entry.delay);
       }
       setIsTerminalRunning(false);
     };
@@ -932,15 +1026,38 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
     ST_SQL_TEMPLATES.find((tmpl) => tmpl.id === selectedTemplateId) || ST_SQL_TEMPLATES[0];
 
   const handleRunBqQuery = async (templateIdOverride?: string, limitOverride?: number) => {
+    if (!canRunBigQuery) {
+      return;
+    }
     const targetTemplateId = templateIdOverride || selectedTemplateId;
     const clampedLimit = Math.min(100, Math.max(1, Math.trunc(limitOverride ?? bqLimit)));
     setIsBqRunning(true);
     setBqError(null);
     setBqFeedback(null);
     try {
+      let idToken: string | null = null;
+      if (getIdToken) {
+        idToken = await getIdToken().catch(() => null);
+      } else {
+        try {
+          const { getAuth } = await import('firebase/auth');
+          idToken = (await getAuth().currentUser?.getIdToken().catch(() => null)) ?? null;
+        } catch {
+          idToken = null;
+        }
+      }
+
+      if (!idToken) {
+        setBqError('Your session could not be verified. Please sign in again to run BigQuery queries.');
+        return;
+      }
+
       const response = await fetch('/api/analytics/bigquery', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${idToken}`,
+        },
         body: JSON.stringify({
           templateId: targetTemplateId,
           params: { limit: clampedLimit }
@@ -1117,7 +1234,7 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
             {/* TRACK R7 copy-only: seed figures are static DEMO illustrations, not live municipal records. Live parcel comps live on parcel dossiers. */}
             <div className="mt-3 flex flex-col gap-2 rounded-lg border border-state-warning-border bg-state-warning-bg p-3 text-xs leading-relaxed text-state-warning sm:flex-row sm:items-center sm:justify-between">
               <span><strong>DEMO — static seed illustrations.</strong> Regional figures below are curated static seeds for layout and chart preview, not live Deeds or GV2025 records.</span>
-              <a href="/app/parcel/wcgp-1029" className="inline-flex min-h-[44px] shrink-0 items-center justify-center rounded-lg bg-surface-900 px-4 py-2 text-xs font-bold text-white hover:bg-surface-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring">View live parcel comps</a>
+              <SafeMapLink to="/app/map" className="inline-flex min-h-[44px] shrink-0 items-center justify-center rounded-lg bg-surface-900 px-4 py-2 text-xs font-bold text-white hover:bg-surface-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring">View live parcel map</SafeMapLink>
             </div>
           </div>
           
@@ -1160,7 +1277,7 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
           onValueChange={(value) => {
             const next = value as 'market' | 'bigquery' | 'python';
             setActiveTab(next);
-            if (next === 'bigquery' && bqRows.length === 0) {
+            if (next === 'bigquery' && canRunBigQuery && bqRows.length === 0) {
               handleRunBqQuery();
             }
           }}
@@ -1661,7 +1778,9 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
                       onClick={() => {
                         setSelectedTemplateId(tmpl.id);
                         setBqLimit(tmpl.defaultLimit);
-                        handleRunBqQuery(tmpl.id, tmpl.defaultLimit);
+                        if (canRunBigQuery) {
+                          handleRunBqQuery(tmpl.id, tmpl.defaultLimit);
+                        }
                       }}
                       className={`w-full text-left text-xs p-3 rounded-lg border transition-all font-medium flex flex-col gap-1 shadow-sm bg-surface-50 font-sans ${
                         selectedTemplateId === tmpl.id
@@ -1742,6 +1861,14 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
                   />
                 </div>
 
+                {!canRunBigQuery && (
+                  <InlineAlert variant="info" className="leading-relaxed gap-2 font-sans">
+                    <span>
+                      Running BigQuery spatial SQL queries requires a Workspace Administrator or Platform Administrator role. You can still inspect the read-only SQL templates here.
+                    </span>
+                  </InlineAlert>
+                )}
+
                 {bqError && (
                   <InlineAlert variant="error" className="leading-relaxed gap-2 font-sans">
                     <span>{bqError}</span>
@@ -1763,12 +1890,12 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
                     id="run-bq-query-btn"
                     loading={isBqRunning}
                     onClick={() => handleRunBqQuery()}
-                    disabled={profile?.role === 'STANDARD_USER'}
+                    disabled={!canRunBigQuery}
                     className="bg-primary-600 hover:bg-primary-700 text-white text-xs font-bold py-2.5 px-6 rounded-lg shadow-md duration-200 active:scale-95 flex items-center gap-1.5 font-sans"
-                    title={profile?.role === 'STANDARD_USER' ? 'Requires Tenant Admin or Data Engineer role' : 'Run BigQuery spatial SQL job'}
+                    title={!canRunBigQuery ? 'Requires Workspace Administrator or Platform Administrator role' : 'Run BigQuery spatial SQL job'}
                   >
                     {!isBqRunning && <Play className="w-3.5 h-3.5 fill-white" />} Run Query Job
-                    {profile?.role === 'STANDARD_USER' && (
+                    {!canRunBigQuery && (
                       <Lock className="w-3 h-3 ml-1.5 opacity-80" aria-hidden />
                     )}
                   </Button>
@@ -1821,26 +1948,30 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
                               {row.geom || `POINT(${row.lng} ${row.lat})`}
                             </td>
                             <td className="p-3 text-right">
-                              {row.lat && row.lng ? (
-                                <button
-                                  onClick={() => {
-                                    const event = new CustomEvent('gis:highlight', {
-                                      detail: { lat: row.lat, lng: row.lng, label: row.name }
-                                    });
-                                    window.dispatchEvent(event);
-                                    toast({
-                                      title: "Locating on Map",
-                                      description: `Flying viewport to ${row.name} [${row.lat}, ${row.lng}]. Open Map tab to view.`,
-                                      variant: "info"
-                                    });
-                                  }}
-                                  className="inline-flex items-center min-h-6 text-[10px] font-bold text-primary-600 hover:text-primary-800 border border-primary-200 hover:border-primary-400 py-1 px-2.5 rounded hover:bg-primary-50 transition"
-                                >
-                                  Locate on Map
-                                </button>
-                              ) : (
-                                <span className="text-[10px] italic text-surface-400 font-sans">No geo values</span>
-                              )}
+                              {(() => {
+                                const handoff = buildBigQueryRowMapHandoff(row);
+                                if (!handoff) {
+                                  return <span className="text-[10px] italic text-surface-400 font-sans">No geo values</span>;
+                                }
+                                return (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      if (navigate) {
+                                        navigate('/app/map', { state: handoff });
+                                      }
+                                      toast({
+                                        title: 'Locating on Map',
+                                        description: `Opening map centered on ${row.name || 'selected feature'}.`,
+                                        variant: 'info',
+                                      });
+                                    }}
+                                    className="inline-flex items-center min-h-6 text-[10px] font-bold text-primary-600 hover:text-primary-800 border border-primary-200 hover:border-primary-400 py-1 px-2.5 rounded hover:bg-primary-50 transition"
+                                  >
+                                    Locate on Map
+                                  </button>
+                                );
+                              })()}
                             </td>
                           </tr>
                         ))}
@@ -1973,11 +2104,12 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
                   </div>
 
                   <Button
+                    id="preview-sample-output-btn"
                     onClick={() => runTerminalSimulation(pythonTemplate)}
                     loading={isTerminalRunning}
                     className="w-full bg-surface-900 hover:bg-surface-900 text-white font-bold text-xs py-3 rounded-lg flex items-center justify-center gap-1.5 shadow duration-200"
                   >
-                    {!isTerminalRunning && <Play className="w-3 h-3 fill-white" />} Trigger Sandbox Dry-Run
+                    {!isTerminalRunning && <Play className="w-3 h-3 fill-white" />} Preview Sample Output
                   </Button>
                 </div>
               </div>
@@ -2014,6 +2146,8 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
                       Generated Python Script
                     </button>
                     <button
+                      type="button"
+                      id="python-subtab-terminal"
                       onClick={() => setPythonSubTab('terminal')}
                       className={`px-3 py-1.5 text-xs font-bold rounded-lg transition-all flex items-center gap-1.5 ${
                         pythonSubTab === 'terminal'
@@ -2021,12 +2155,18 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
                           : "text-surface-400 hover:text-surface-200 hover:bg-surface-900"
                       }`}
                     >
-                      <Terminal className="w-3.5 h-3.5" /> Unix CLI Console
+                      <Terminal className="w-3.5 h-3.5" /> Sample Output Preview (No Local Execution)
                     </button>
                   </div>
-                  <span className="text-[10px] font-mono border border-surface-800 text-state-success px-2 py-0.5 rounded uppercase font-bold bg-surface-900">
-                    Offline Compliant (Pip)
-                  </span>
+                  {pythonSubTab === 'terminal' ? (
+                    <span className="text-[10px] font-mono border border-state-warning-border text-state-warning px-2 py-0.5 rounded uppercase font-bold bg-state-warning-bg">
+                      SAMPLE OUTPUT ONLY
+                    </span>
+                  ) : (
+                    <span className="text-[10px] font-mono border border-surface-800 text-state-success px-2 py-0.5 rounded uppercase font-bold bg-surface-900">
+                      Offline Compliant (Pip)
+                    </span>
+                  )}
                 </div>
 
                 {pythonSubTab === 'code' ? (
@@ -2039,40 +2179,52 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
                     </pre>
                   </div>
                 ) : (
-                  <div className="bg-surface-900 rounded-lg border border-surface-800 p-4 min-h-[340px] max-h-[480px] overflow-y-auto text-left font-mono text-xs text-surface-300 space-y-1 leading-relaxed shadow-inner">
-                    <div className="flex items-center gap-1.5 border-b border-surface-800 pb-2 mb-3 text-surface-500">
-                      <Terminal className="h-4 w-4" />
-                      <span className="text-[10px]">LOCAL ENGINE SIMULATOR - UNIX SHELL</span>
+                  <div className="space-y-3">
+                    <div
+                      role="note"
+                      data-testid="sample-preview-disclaimer"
+                      className="rounded-lg border border-state-warning-border bg-state-warning-bg p-3 text-xs leading-relaxed text-state-warning font-sans text-left"
+                    >
+                      <strong>Sample output preview only — no Python code ran in your browser.</strong> No local files were read or written to disk. Download the <code>.py</code> script or <code>.ipynb</code> notebook on the left to execute this analysis locally.
                     </div>
-                    {terminalLogs.length === 0 ? (
-                      <div className="text-surface-500 italic py-16 text-center">
-                        <span className="block mb-2 text-lg">💡 Unix Terminal is Idle.</span>
-                        Select <strong>"Trigger Sandbox Dry-Run"</strong> to simulate the execution of this python script in real-time.
+                    <div className="bg-surface-900 rounded-lg border border-surface-800 p-4 min-h-[340px] max-h-[480px] overflow-y-auto text-left font-mono text-xs text-surface-300 space-y-1 leading-relaxed shadow-inner">
+                      <div className="flex items-center justify-between gap-2 border-b border-surface-800 pb-2 mb-3 text-surface-400">
+                        <div className="flex items-center gap-1.5">
+                          <Terminal className="h-4 w-4" />
+                          <span className="text-[10px]">SAMPLE OUTPUT PREVIEW — NO CODE EXECUTED IN BROWSER</span>
+                        </div>
+                        <span className="text-[10px] font-bold uppercase text-state-warning">Illustrative Only</span>
                       </div>
-                    ) : (
-                      <div className="space-y-1">
-                        {terminalLogs.map((log, idx) => {
-                          let color = "text-surface-300";
-                          if (log.startsWith("[SUCCESS]")) color = "text-state-success font-bold";
-                          if (log.startsWith("[INFO]")) color = "text-primary-400";
-                          if (log.startsWith("[STATUS]")) color = "text-state-warning animate-pulse";
-                          if (log.startsWith("[WARNING]")) color = "text-state-warning";
-                          if (log.startsWith("$")) color = "text-state-success font-semibold";
-                          if (log.startsWith("=")) color = "text-primary-300";
-                          return (
-                            <div key={`log-line-${idx}`} className={color}>
-                              {log}
+                      {terminalLogs.length === 0 ? (
+                        <div className="text-surface-400 italic py-16 text-center">
+                          <span className="block mb-2 text-lg">Sample Output Preview Ready</span>
+                          Select <strong>&quot;Preview Sample Output&quot;</strong> to inspect illustrative console output for this template, or download the <code>.py</code> / <code>.ipynb</code> file to run it locally.
+                        </div>
+                      ) : (
+                        <div className="space-y-1">
+                          {terminalLogs.map((log, idx) => {
+                            let color = "text-surface-300";
+                            if (log.startsWith("[SAMPLE]")) color = "text-state-warning font-bold";
+                            if (log.startsWith("[INFO]")) color = "text-primary-400";
+                            if (log.startsWith("[STATUS]")) color = "text-state-warning";
+                            if (log.startsWith("[WARNING]")) color = "text-state-warning";
+                            if (log.startsWith("$")) color = "text-state-success font-semibold";
+                            if (log.startsWith("=")) color = "text-primary-300";
+                            return (
+                              <div key={`log-line-${idx}`} className={color}>
+                                {log}
+                              </div>
+                            );
+                          })}
+                          {isTerminalRunning && (
+                            <div className="flex items-center gap-2 text-primary-400 mt-2 font-bold text-[11px]">
+                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                              <span>rendering illustrative sample output...</span>
                             </div>
-                          );
-                        })}
-                        {isTerminalRunning && (
-                          <div className="flex items-center gap-2 text-primary-400 mt-2 font-bold animate-pulse text-[11px]">
-                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                            <span>executing python compiler hooks...</span>
-                          </div>
-                        )}
-                      </div>
-                    )}
+                          )}
+                        </div>
+                      )}
+                    </div>
                   </div>
                 )}
               </div>
@@ -2083,4 +2235,17 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
       </div>
     </div>
   );
+};
+
+const AnalyticsPageWithRouter: React.FC<AnalyticsPageProps> = (props) => {
+  const navigate = useNavigate();
+  return <AnalyticsPageContent {...props} navigate={navigate} />;
+};
+
+export const AnalyticsPage: React.FC<AnalyticsPageProps> = (props) => {
+  const inRouter = useInRouterContext();
+  if (inRouter) {
+    return <AnalyticsPageWithRouter {...props} />;
+  }
+  return <AnalyticsPageContent {...props} />;
 };
