@@ -51,7 +51,7 @@ export interface HealthRouteDependencies {
 }
 
 export function createHealthHandler(deps: HealthRouteDependencies): RequestHandler {
-  return (_req, res) => {
+  return (_req, res, _next) => {
     console.log(`[HEALTH] Check requested. Status: ok`);
     res.json({
       status: 'ok',
@@ -63,7 +63,7 @@ export function createHealthHandler(deps: HealthRouteDependencies): RequestHandl
 }
 
 export function createReadyHandler(deps: HealthRouteDependencies): RequestHandler {
-  return (_req, res) => {
+  return (_req, res, _next) => {
     res.setHeader('Cache-Control', 'no-store');
     if (deps.isShuttingDown?.()) {
       res.status(503).json({
