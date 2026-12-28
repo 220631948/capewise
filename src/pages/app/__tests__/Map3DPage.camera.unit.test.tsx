@@ -168,7 +168,11 @@ async function withDom(fn: (h: DomHarness) => Promise<void>): Promise<void> {
     actEnv: g.IS_REACT_ACT_ENVIRONMENT,
     getComputedStyle: g.getComputedStyle,
     HTMLElement: g.HTMLElement,
+    Element: g.Element,
+    SVGElement: g.SVGElement,
     Node: g.Node,
+    requestAnimationFrame: g.requestAnimationFrame,
+    cancelAnimationFrame: g.cancelAnimationFrame,
     spy: g[SPY_KEY],
   };
 
@@ -178,7 +182,11 @@ async function withDom(fn: (h: DomHarness) => Promise<void>): Promise<void> {
   g.IS_REACT_ACT_ENVIRONMENT = true;
   g.getComputedStyle = dom.window.getComputedStyle.bind(dom.window);
   g.HTMLElement = dom.window.HTMLElement;
+  g.Element = dom.window.Element;
+  g.SVGElement = dom.window.SVGElement;
   g.Node = dom.window.Node;
+  g.requestAnimationFrame = (cb: FrameRequestCallback) => setTimeout(() => cb(Date.now()), 0);
+  g.cancelAnimationFrame = (id: number) => clearTimeout(id);
   g[SPY_KEY] = spy;
 
   const { createRoot } = await import('react-dom/client');
@@ -213,7 +221,11 @@ async function withDom(fn: (h: DomHarness) => Promise<void>): Promise<void> {
     g.IS_REACT_ACT_ENVIRONMENT = prev.actEnv;
     g.getComputedStyle = prev.getComputedStyle;
     g.HTMLElement = prev.HTMLElement;
+    g.Element = prev.Element;
+    g.SVGElement = prev.SVGElement;
     g.Node = prev.Node;
+    g.requestAnimationFrame = prev.requestAnimationFrame;
+    g.cancelAnimationFrame = prev.cancelAnimationFrame;
     g[SPY_KEY] = prev.spy;
     dom.window.close();
   }
@@ -426,6 +438,108 @@ describe('Map3DPage imperative MapRef camera transitions & attribution', () => {
       assert.strictEqual(spy.flyToCalls[0].duration, 0);
       assert.strictEqual(spy.easeToCalls[0].duration, 0);
       assert.strictEqual(spy.easeToCalls[1].duration, 0);
+    });
+  });
+
+  it('buildUnifiedMap3DRedirectTarget forces view=3d, defaults base=hybrid, and preserves query params', async () => {
+    const { buildUnifiedMap3DRedirectTarget } = await import('../Map3DPage');
+
+    assert.strictEqual(
+      buildUnifiedMap3DRedirectTarget(''),
+      '/app/map?view=3d&base=hybrid'
+    );
+    assert.strictEqual(
+      buildUnifiedMap3DRedirectTarget('?viewpoint=table-mountain&erf=12345'),
+      '/app/map?viewpoint=table-mountain&erf=12345&view=3d&base=hybrid'
+    );
+    assert.strictEqual(
+      buildUnifiedMap3DRedirectTarget('?base=satellite'),
+      '/app/map?base=satellite&view=3d'
+    );
+  });
+
+  it('UnifiedMapControlStack shows 3D Viewpoints picker only in 3D mode and flies to all 5 Cape Town landmarks', async () => {
+    await withDom(async ({ container, mount }) => {
+      const [{ UnifiedMapControlStack }, { CAPE_TOWN_VIEWPOINTS, findCapeTownViewpoint }] =
+        await Promise.all([
+          import('@/components/map/controls/UnifiedMapControlStack'),
+          import('../map/capeTownViewpoints'),
+        ]);
+
+      assert.strictEqual(CAPE_TOWN_VIEWPOINTS.length, 5);
+      for (const vp of CAPE_TOWN_VIEWPOINTS) {
+        assert.strictEqual(findCapeTownViewpoint(vp.id)?.name, vp.name);
+        assert.strictEqual(findCapeTownViewpoint(vp.name)?.id, vp.id);
+      }
+
+      const flyToCalls: Array<Record<string, unknown>> = [];
+      const mockMapRef = {
+        current: {
+          flyTo: (opts: Record<string, unknown>) => flyToCalls.push(opts),
+        },
+      } as never;
+
+      await mount(
+        React.createElement(UnifiedMapControlStack, {
+          mapRef: mockMapRef,
+          onZoomIn: () => {},
+          onZoomOut: () => {},
+          is3D: false,
+          onToggle3D: () => {},
+          onResetNorth: () => {},
+          currentBaseMap: 'hybrid',
+          onSelectBaseMap: () => {},
+          activeLayers: ['erf_boundaries'],
+          setActiveLayers: () => {},
+          currentViewport: { latitude: -33.9249, longitude: 18.4241, zoom: 14 },
+        })
+      );
+      assert.strictEqual(
+        container.querySelector('button[aria-label="3D Viewpoints"]'),
+        null,
+        '3D Viewpoints button must be hidden in 2D mode'
+      );
+
+      await mount(
+        React.createElement(UnifiedMapControlStack, {
+          mapRef: mockMapRef,
+          onZoomIn: () => {},
+          onZoomOut: () => {},
+          is3D: true,
+          onToggle3D: () => {},
+          onResetNorth: () => {},
+          currentBaseMap: 'hybrid',
+          onSelectBaseMap: () => {},
+          activeLayers: ['erf_boundaries'],
+          setActiveLayers: () => {},
+          currentViewport: { latitude: -33.9249, longitude: 18.4241, zoom: 14 },
+        })
+      );
+
+      for (const vp of CAPE_TOWN_VIEWPOINTS) {
+        const trigger = container.querySelector('button[aria-label="3D Viewpoints"]') as HTMLButtonElement | null;
+        assert.ok(trigger, '3D Viewpoints button should render in 3D mode');
+
+        await act(async () => {
+          trigger.click();
+        });
+
+        const vpBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+          b.textContent?.includes(vp.name)
+        );
+        assert.ok(vpBtn, `Viewpoint button for ${vp.name} should render in popover`);
+
+        await act(async () => {
+          vpBtn.click();
+        });
+
+        const call = flyToCalls[flyToCalls.length - 1];
+        assert.ok(call, `flyTo should be called for ${vp.name}`);
+        assert.deepStrictEqual(call.center, [vp.lng, vp.lat]);
+        assert.strictEqual(call.zoom, vp.zoom);
+        assert.strictEqual(call.pitch, vp.tilt);
+        assert.strictEqual(call.bearing, vp.heading);
+      }
     });
   });
 });

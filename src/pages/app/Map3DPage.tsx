@@ -117,16 +117,32 @@ import {
 } from '@/services/ZoningEnvelopeMassingService';
 import { MassingSimulator } from '@/components/3d/MassingSimulator';
 import type { ParcelRecord } from '@/types/domain';
+import {
+  CAPE_TOWN_VIEWPOINTS,
+  findCapeTownViewpoint,
+  zoomToRangeMeters,
+  type Viewpoint,
+} from './map/capeTownViewpoints';
 
-export interface Viewpoint {
-  name: string;
-  description: string;
-  lat: number;
-  lng: number;
-  heading: number;
-  tilt: number;
-  range: number;
-  zoom: number;
+export {
+  CAPE_TOWN_VIEWPOINTS,
+  findCapeTownViewpoint,
+  zoomToRangeMeters,
+  type Viewpoint,
+};
+
+/**
+ * Builds the canonical `/app/map` 3D deep-link URL, forcing `view=3d`,
+ * defaulting `base=hybrid` when unspecified, and preserving incoming query
+ * parameters (`erf`, `viewpoint`, `tab`, `lat`, `lng`, `z`).
+ */
+export function buildUnifiedMap3DRedirectTarget(search: string): string {
+  const params = new URLSearchParams(search);
+  params.set('view', '3d');
+  if (!params.get('base')) {
+    params.set('base', 'hybrid');
+  }
+  return `/app/map?${params.toString()}`;
 }
 
 export interface Map3DStyleOptions {
@@ -168,66 +184,9 @@ const FLY_TO_DURATION_MS = 1200;
 const EASE_TO_DURATION_MS = 300;
 const DEFAULT_EXTENT_M2 = 500;
 
-export function zoomToRangeMeters(zoom: number): number {
-  return Math.round(BASE_RANGE_METERS * Math.pow(2, BASE_ZOOM - zoom));
-}
-
 function getTransitionDuration(defaultMs: number, isMotionReduced: boolean): number {
   return isMotionReduced ? 0 : defaultMs;
 }
-
-export const CAPE_TOWN_VIEWPOINTS: Viewpoint[] = [
-  {
-    name: "Table Mountain",
-    description: "Iconic flat-topped mountain overlooking the city Bowl",
-    lat: -33.9573,
-    lng: 18.4241,
-    heading: 320,
-    tilt: 65,
-    range: 3000,
-    zoom: 13.5
-  },
-  {
-    name: "Cape Town CBD",
-    description: "Financial hub and high-rise property core",
-    lat: -33.9188,
-    lng: 18.4233,
-    heading: 130,
-    tilt: 55,
-    range: 1200,
-    zoom: 15.0
-  },
-  {
-    name: "V&A Waterfront",
-    description: "Historic harbor mixed-use development",
-    lat: -33.9015,
-    lng: 18.4190,
-    heading: 220,
-    tilt: 50,
-    range: 1200,
-    zoom: 15.0
-  },
-  {
-    name: "Cape Town Stadium",
-    description: "World Cup stadium in Green Point precinct",
-    lat: -33.9036,
-    lng: 18.4111,
-    heading: 180,
-    tilt: 60,
-    range: 1200,
-    zoom: 15.0
-  },
-  {
-    name: "Lions Head Summit",
-    description: "Scenic peak surrounding the City Bowl",
-    lat: -33.9177,
-    lng: 18.4027,
-    heading: 90,
-    tilt: 55,
-    range: 2000,
-    zoom: 14.1
-  }
-];
 
 /**
  * Builds the MapLibre GL style specification for the 3D Explorer, mounting
