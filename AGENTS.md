@@ -148,6 +148,13 @@ actionlint
 zizmor --no-online-audits .github/workflows/ .github/actions/
 ```
 
+Playwright E2E suites (mirrors `jobs.e2e-public-journeys` and `jobs.e2e-emulator-journeys` in `.github/workflows/ci.yml`):
+
+```bash
+PLAYWRIGHT_BASE_URL=http://127.0.0.1:3001 npx playwright test --project=public-stubbed-e2e
+PLAYWRIGHT_BASE_URL=http://127.0.0.1:3001 npx playwright test --project=emulator-fullstack-e2e
+```
+
 Accessibility audit (mirrors `jobs.a11y-audit` in `.github/workflows/ci.yml`; browser-dependent Playwright + `@axe-core/playwright` suite, run separately against a built local server rather than inside `npm run gates`):
 
 ```bash

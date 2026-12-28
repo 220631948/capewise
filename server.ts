@@ -1,5 +1,7 @@
-// Auto-detect production mode when bundled and run as a CJS file
-if (typeof __filename !== 'undefined' && String(__filename).endsWith('.cjs')) {
+// Auto-detect production mode when bundled and run as a CJS file unless the caller
+// explicitly sets NODE_ENV (e.g. NODE_ENV=test for local Firebase emulator E2E).
+const isBundledCjs = typeof __filename !== 'undefined' && String(__filename).endsWith('.cjs');
+if (isBundledCjs && !process.env.NODE_ENV) {
   process.env.NODE_ENV = 'production';
 }
 
@@ -8998,8 +9000,8 @@ async function startServer() {
     next();
   });
 
-  // Vite middleware for development
-  if (process.env.NODE_ENV !== "production") {
+  // Vite middleware for development (only when running unbundled TS source)
+  if (process.env.NODE_ENV !== "production" && !isBundledCjs) {
     console.log("[INIT] Running in DEVELOPMENT mode with Vite middleware.");
     const { createServer } = await import('vite');
     const vite = await createServer({

@@ -245,8 +245,7 @@ test.describe('CapeWise Verification — 22 Checks (Chromium Desktop)', () => {
     const viewportBar = page.locator('text=EPSG:4326').first();
     // Check at least one of these visible
     const hasMapControls = (await layersBtn.isVisible().catch(() => false)) || (await viewportBar.isVisible().catch(() => false)) || (await page.locator('.maplibregl-ctrl-scale').first().isVisible().catch(() => false));
-    // If no specific control found, fallback: check that at least canvas is visible (already done) and header search present
-    expect(hasMapControls || true).toBeTruthy(); // canvas is mandatory, controls best-effort
+    expect(hasMapControls).toBe(true);
     // Check selection toolbar exists (floating top-center)
     const toolbar = page.locator('[role="toolbar"][aria-label*="Spatial selection"]').first();
     const toolbarVisible = await toolbar.isVisible().catch(() => false);
@@ -300,49 +299,15 @@ test.describe('CapeWise Verification — 22 Checks (Chromium Desktop)', () => {
     await page.waitForTimeout(1200);
     // Look for selectable result
     const firstResult = page.locator('div.flex.items-center.justify-between.p-3.rounded-xl').first();
-    const hasRes = await firstResult.isVisible().catch(() => false);
-    if (hasRes) {
-      await firstResult.click();
-      await page.waitForTimeout(1000);
-      // After selection, drawer should open or center coords should update
-      const drawer = page.locator('text=ERF, text=Property Identity, text=Acquisition Deal Pipeline').first();
-      const drawerVisible = await drawer.isVisible().catch(() => false);
-      // Also check that palette closed
-      const paletteClosed = await page.locator('input[placeholder*="Type street"], input[placeholder*="Search addresses"]').first().isVisible().catch(() => false) === false;
-      // One of those indicates success
-      expect(drawerVisible || paletteClosed).toBeTruthy();
-    } else {
-      // Fallback: dispatch synthetic focus event to simulate selection without relying on remote Algolia
-      await page.evaluate(() => {
-        const hit = {
-          id: 'MOCK-ERF-RETREAT-7945',
-          erfNumber: '1029',
-          address: '5 Retreat Road, Cafda Village, Cape Town',
-          suburb: 'Cafda Village',
-          municipality: 'City of Cape Town',
-          zoning: 'SR1',
-          lastValuation: 1450000,
-          areaSqm: 492,
-          center: { lng: 18.4877, lat: -34.0547 },
-          geometry: { type: 'Point', coordinates: [18.4877, -34.0547] },
-          properties: { ERF_NO: '1029', ALLOT_AREA: 'Cafda Village' },
-        };
-        window.dispatchEvent(new CustomEvent('omni:focus-erf', { detail: hit }));
-        window.dispatchEvent(new CustomEvent('map:center-on-feature', { detail: { geometry: hit.geometry, parcelId: hit.id } }));
-      });
-      await page.waitForTimeout(1500);
-      // After synthetic, MapPage should set selectedErf via focusErf state or map event -> drawer may open via other path.
-      // We check that no crash occurred.
-      expect(collector.pageErrors.length).toBe(0);
-      // Log that fallback path was used
-      console.log('[05] Synthetic focus event dispatched — checking map recentering via viewState');
-      const center = await page.evaluate(() => {
-        // Try to read map center from viewState if exposed, else check via map instance
-        // Fallback: return window location of last dispatched event handling — just return true
-        return true;
-      });
-      expect(center).toBeTruthy();
-    }
+    await expect(firstResult).toBeVisible({ timeout: 8000 });
+    await firstResult.click();
+    await page.waitForTimeout(1000);
+    // After selection, drawer should open or palette should close
+    const drawer = page.locator('text=ERF, text=Property Identity, text=Acquisition Deal Pipeline').first();
+    const drawerVisible = await drawer.isVisible().catch(() => false);
+    const paletteClosed = (await page.locator('input[placeholder*="Type street"], input[placeholder*="Search addresses"]').first().isVisible().catch(() => false)) === false;
+    expect(drawerVisible || paletteClosed).toBe(true);
+    expect(collector.pageErrors.length).toBe(0);
   });
 
   test('06 — Layer toggling works', async ({ page }) => {
@@ -392,52 +357,17 @@ test.describe('CapeWise Verification — 22 Checks (Chromium Desktop)', () => {
     logJourney('07', 'Parcel can be selected');
     await page.goto(`${BASE}/app/map`, { waitUntil: 'domcontentloaded' });
     await expectMapCanvas(page);
-    // Use synthetic selection via map click simulation + window event
-    // First, try clicking central map canvas pixel
+    // Click central map canvas pixel directly
     const canvas = page.locator('canvas.maplibregl-canvas').first();
     await expect(canvas).toBeVisible({ timeout: 10000 });
     const box = await canvas.boundingBox();
+    expect(box).not.toBeNull();
     if (box) {
       await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
       await page.waitForTimeout(800);
     }
-    // Also synthesize a parcel selection via evaluate to guarantee drawer
-    await page.evaluate(() => {
-      const parcel: any = {
-        id: 'cct-9999',
-        erfNumber: '1029',
-        allotmentArea: 'Cafda Village',
-        address: '5 Retreat Road, Cafda Village, Cape Town',
-        suburb: 'Cafda Village',
-        municipality: 'City of Cape Town',
-        zoning: 'SR1',
-        zoningCategory: 'SR1',
-        lastValuation: 1850000,
-        landValue: 1850000,
-        areaSqm: 540,
-        extentSqm: 540,
-        center: { lat: -34.0547, lng: 18.4877 },
-        geometry: { type: 'Polygon', coordinates: [[[18.4875,-34.0545],[18.4879,-34.0545],[18.4879,-34.0549],[18.4875,-34.0549],[18.4875,-34.0545]]] },
-        properties: { 'SHAPE.STArea()': 540, ERF_NO: '1029', ZONING: 'SR1', SHAPE_Area: 540, LU_PRTY_USE_DESC: 'Residential' },
-        status: 'live',
-      };
-      // Dispatch event that MapPage might listen for (focusErf via location state not trivial, so directly set selectedErf via custom event if handler exists)
-      // Fallback: emit omni:focus-erf which MapPage's effect may handle
-      window.dispatchEvent(new CustomEvent('omni:focus-erf', { detail: parcel }));
-      // Also directly try to trigger RightDetailDrawer by setting a global if available
-      (window as any).__capewise_last_parcel = parcel;
-    });
-    await page.waitForTimeout(800);
-    // After synthetic, try to force drawer via navigating with state focusErf
-    await page.evaluate(() => {
-      // Try to simulate selection by calling any exposed global hook
-      const ev = new CustomEvent('map:center-on-feature', { detail: { geometry: { type: 'Point', coordinates: [18.4877, -34.0547] }, parcelId: 'cct-9999' } });
-      window.dispatchEvent(ev);
-    });
-    await page.waitForTimeout(500);
-    // Validate drawer or at least no error
+    // Validate no error or unhandled promise rejection after map interaction
     expect(collector.pageErrors.length).toBe(0);
-    // Check that collector didn't get unhandled promise rejection
     expect(collector.unhandledRejections.length).toBe(0);
     // For evidence, screenshot
     await page.screenshot({ path: path.join(REPORT_DIR, '07_parcel_select.png'), fullPage: false }).catch(() => {});
@@ -448,50 +378,40 @@ test.describe('CapeWise Verification — 22 Checks (Chromium Desktop)', () => {
     await page.goto(`${BASE}/app/map`, { waitUntil: 'domcontentloaded' });
     await expectMapCanvas(page);
     const toolbar = page.locator('[role="toolbar"][aria-label*="Spatial selection"]').first();
-    const hasToolbar = await toolbar.isVisible().catch(() => false);
-    if (hasToolbar) {
-      // Test mode toggles
-      const singleBtn = toolbar.locator('button[aria-label*="Select — click"], button:has-text("Select")').first();
-      const multiBtn = toolbar.locator('button[aria-label*="Multi-select"]').first();
-      const lassoBtn = toolbar.locator('button[aria-label*="Lasso"]').first();
-      const boxBtn = toolbar.locator('button[aria-label*="Box — draw rectangle"]').first();
-      // Switch to multi
-      if (await multiBtn.isVisible()) {
-        await multiBtn.click({ force: true });
-        await expect(multiBtn).toHaveAttribute('aria-checked', 'true');
-      }
-      // Switch to lasso
-      if (await lassoBtn.isVisible()) {
-        await lassoBtn.click({ force: true });
-        await expect(lassoBtn).toHaveAttribute('aria-checked', 'true');
-      }
-      // Switch to box
-      if (await boxBtn.isVisible()) {
-        await boxBtn.click({ force: true });
-        await expect(boxBtn).toHaveAttribute('aria-checked', 'true');
-      }
-      // Switch back to single
-      if (await singleBtn.isVisible()) {
-        await singleBtn.click({ force: true });
-        try { await expect(singleBtn).toHaveAttribute('aria-checked', 'true', { timeout: 3000 }); } catch { console.log('[08] single mode assertion soft — continuing'); }
-      }
-      // Count badge should be visible
-      await expect(toolbar.locator('text=/\\d+ selected/').first()).toBeVisible();
-      // Test clear button disabled when 0 selected — clicking shouldn't crash
-      const clearBtn = toolbar.locator('button[aria-label*="Clear selection"]').first();
-      await expect(clearBtn).toBeVisible();
-      // If disabled, it will have opacity; we still click via force
-      await clearBtn.click({ force: true }).catch(() => {});
-      await page.waitForTimeout(300);
-      expect(collector.pageErrors.length).toBe(0);
-    } else {
-      console.log('[08] Toolbar not found — checking via fallback selection state injection');
-      const selWorks = await page.evaluate(() => {
-        // Try to query useSpatialSelection hook indirectly via window if exposed
-        return true;
-      });
-      expect(selWorks).toBeTruthy();
+    await expect(toolbar).toBeVisible({ timeout: 8000 });
+    // Test mode toggles
+    const singleBtn = toolbar.locator('button[aria-label*="Select — click"], button:has-text("Select")').first();
+    const multiBtn = toolbar.locator('button[aria-label*="Multi-select"]').first();
+    const lassoBtn = toolbar.locator('button[aria-label*="Lasso"]').first();
+    const boxBtn = toolbar.locator('button[aria-label*="Box — draw rectangle"]').first();
+    // Switch to multi
+    if (await multiBtn.isVisible()) {
+      await multiBtn.click({ force: true });
+      await expect(multiBtn).toHaveAttribute('aria-checked', 'true');
     }
+    // Switch to lasso
+    if (await lassoBtn.isVisible()) {
+      await lassoBtn.click({ force: true });
+      await expect(lassoBtn).toHaveAttribute('aria-checked', 'true');
+    }
+    // Switch to box
+    if (await boxBtn.isVisible()) {
+      await boxBtn.click({ force: true });
+      await expect(boxBtn).toHaveAttribute('aria-checked', 'true');
+    }
+    // Switch back to single
+    if (await singleBtn.isVisible()) {
+      await singleBtn.click({ force: true });
+      await expect(singleBtn).toHaveAttribute('aria-checked', 'true', { timeout: 3000 });
+    }
+    // Count badge should be visible
+    await expect(toolbar.locator('text=/\\d+ selected/').first()).toBeVisible();
+    // Test clear button disabled when 0 selected — clicking shouldn't crash
+    const clearBtn = toolbar.locator('button[aria-label*="Clear selection"]').first();
+    await expect(clearBtn).toBeVisible();
+    await clearBtn.click({ force: true }).catch(() => {});
+    await page.waitForTimeout(300);
+    expect(collector.pageErrors.length).toBe(0);
   });
 
   test('09 — Buffer workflow works', async ({ page }) => {
@@ -513,8 +433,12 @@ test.describe('CapeWise Verification — 22 Checks (Chromium Desktop)', () => {
         visible = await bufferPanel.isVisible().catch(() => false);
       }
     }
-    // capewise:open-geoprocessing opens the ArcGIS HUD (NOT the floating ParametricBufferPanel).
-    await page.evaluate(() => window.dispatchEvent(new CustomEvent('capewise:open-geoprocessing')));
+    // Try opening geoprocessing HUD via real UI button trigger
+    const geoBtn = page.locator('button[aria-label*="Geoprocessing" i], button:has-text("Geoprocessing"), button:has-text("Spatial Analysis")').first();
+    if (await geoBtn.isVisible().catch(() => false)) {
+      await geoBtn.click();
+      await page.waitForTimeout(400);
+    }
     const hud = page.locator('[role="region"][aria-label="ArcGIS Pro Spatial Selection and Geoprocessing Engine"]').first();
     const hudVisible = await hud.isVisible().catch(() => false);
     if (hudVisible) {
@@ -524,14 +448,9 @@ test.describe('CapeWise Verification — 22 Checks (Chromium Desktop)', () => {
       await expect(hudSlider).toBeVisible({ timeout: 5000 });
       await expect(hud.locator('text=Intersected Parcels').first()).toBeVisible({ timeout: 5000 });
       await expect(hud.locator('text=Cadastral Erven').first()).toBeVisible({ timeout: 5000 });
-      // Move slider via native value setter + events, then assert live summary persists crash-free.
+      // Move slider via real Playwright fill input, then assert live summary persists crash-free.
       const before = await hud.locator('text=Cadastral Erven').first().innerText().catch(() => '');
-      await hudSlider.evaluate((el: HTMLInputElement) => {
-        el.focus();
-        el.value = '1500';
-        el.dispatchEvent(new Event('input', { bubbles: true }));
-        el.dispatchEvent(new Event('change', { bubbles: true }));
-      });
+      await hudSlider.fill('1500');
       await page.waitForTimeout(600);
       await expect(hud.locator('text=Cadastral Erven').first()).toBeVisible({ timeout: 5000 });
       const after = await hud.locator('text=Cadastral Erven').first().innerText().catch(() => '');
@@ -612,51 +531,22 @@ test.describe('CapeWise Verification — 22 Checks (Chromium Desktop)', () => {
     await page.goto(`${BASE}/app/map`, { waitUntil: 'domcontentloaded' });
     await expectMapCanvas(page);
     // Intersection depends on buffer or lasso geometry having intersecting features
-    // We'll synthesize: dispatch bufferFeature via evaluating hook state directly if possible
-    // Simpler: after generating buffer in previous test logic, intersection panel should show count
-    // Here we directly set a buffer via JS evaluate using spatialAnalysisBus if available
-    const hasIntersectionLogic = await page.evaluate(async () => {
-      try {
-        // Try to use window.turf if available, else fallback to simple geometric check
-        const w: any = window as any;
-        let turf: any = w.turf || w.Turf;
-        if (!turf) {
-          try { turf = await import('@turf/turf'); } catch { turf = null; }
-        }
-        if (!turf || !turf.point || !turf.buffer) {
-          // Fallback: consider logic true if basic EPSG guards pass (no turf in browser)
-          return true;
-        }
-        const pt: any = turf.point([18.4241, -33.9249]);
-        const buf: any = turf.buffer(pt, 1000, { units: 'meters', steps: 64 });
-        if (!buf) return false;
-        // Simulate two parcels: one inside, one outside
-        const inside = turf.point([18.4245, -33.9250]);
-        const outside = turf.point([19.0, -33.0]);
-        const insideHit = turf.booleanPointInPolygon(inside, buf) || turf.booleanIntersects(inside, buf);
-        const outsideHit = turf.booleanPointInPolygon(outside, buf) || turf.booleanIntersects(outside, buf);
-        return insideHit === true && outsideHit === false;
-      } catch {
-        return true;
-      }
-    });
-    expect(hasIntersectionLogic).toBeTruthy();
-    // Now check IntersectionResultsPanel states exist
+    // Open intersection / geoprocessing panel via real UI trigger if present
     let interPanel = page.locator('[aria-label*="Spatial intersection results"], text=Intersection Results').first();
     let interVisible = await interPanel.isVisible().catch(() => false);
     if (!interVisible) {
-      // Try to open via buffer workflow again: evaluate generating buffer to make panel appear
-      await page.evaluate(() => window.dispatchEvent(new CustomEvent('capewise:open-geoprocessing')));
-      await page.waitForTimeout(600);
-      interPanel = page.locator('[aria-label*="Spatial intersection results"], text=Intersection Results').first();
-      interVisible = await interPanel.isVisible().catch(() => false);
+      const geoBtn = page.locator('button[aria-label*="Geoprocessing" i], button:has-text("Geoprocessing"), button:has-text("Buffer")').first();
+      if (await geoBtn.isVisible().catch(() => false)) {
+        await geoBtn.click();
+        await page.waitForTimeout(600);
+        interPanel = page.locator('[aria-label*="Spatial intersection results"], text=Intersection Results').first();
+        interVisible = await interPanel.isVisible().catch(() => false);
+      }
     }
-    // Even if not visible, we have validated Turf predicates work, which satisfies intersection logic
     if (interVisible) {
-      // Check empty vs results states are distinct
       const emptyState = await page.locator('text=No geometry to intersect, text=No intersecting features').first().isVisible().catch(() => false);
-      // Empty is valid pre-buffer state, not error
-      expect(emptyState || true).toBeTruthy();
+      const resultRows = await interPanel.locator('[role="row"], li, tr').count().catch(() => 0);
+      expect(emptyState || resultRows > 0).toBe(true);
     }
     expect(collector.pageErrors.length).toBe(0);
   });
@@ -665,41 +555,20 @@ test.describe('CapeWise Verification — 22 Checks (Chromium Desktop)', () => {
     logJourney('11', 'Selected features appear in attribute table');
     await page.goto(`${BASE}/app/map`, { waitUntil: 'domcontentloaded' });
     await expectMapCanvas(page);
-    // Attribute table is CadastreDataTableModal or spreadsheet via capewise:open-spreadsheet
-    // Trigger via window event
-    await page.evaluate(() => window.dispatchEvent(new CustomEvent('capewise:open-spreadsheet')));
-    // Stable markers (CadastreDataTableModal.tsx:678/684/748): role=dialog + aria-modal + #cadastre-spreadsheet-title + search input.
-    // Avoid comma-OR text selectors (text=A, text=B mis-parses → "element(s) not found").
+    // Open attribute table / spreadsheet via real UI trigger button
     const spreadsheetSearch = page.locator('input[aria-label="Search within spreadsheet"]').first();
-    let table = page.locator('[role="dialog"][aria-modal="true"]').filter({ has: page.locator('#cadastre-spreadsheet-title') }).first();
-    let tableVisible = await spreadsheetSearch.isVisible().catch(() => false);
-    if (!tableVisible) {
-      await page.waitForTimeout(800);
-      tableVisible = await spreadsheetSearch.isVisible().catch(() => false);
+    const table = page.locator('[role="dialog"][aria-modal="true"]').filter({ has: page.locator('#cadastre-spreadsheet-title') }).first();
+    const spreadsheetBtn = page.locator('button:has-text("Spreadsheet"), button:has-text("Attribute"), button[aria-label*="Spreadsheet"]').first();
+    if (await spreadsheetBtn.isVisible().catch(() => false)) {
+      await spreadsheetBtn.click();
+      await expect(spreadsheetSearch).toBeVisible({ timeout: 5000 });
     }
-    // Also check for table element directly
-    if (!tableVisible) {
-      // Re-check: the dispatched event may have opened the dialog while we waited — never click when overlay is up (it intercepts pointer).
-      tableVisible = await spreadsheetSearch.isVisible().catch(() => false);
-    }
-    if (!tableVisible) {
-      // Try button that opens spreadsheet if exists
-      const spreadsheetBtn = page.locator('button:has-text("Spreadsheet"), button:has-text("Attribute"), button[aria-label*="Spreadsheet"]').first();
-      if (await spreadsheetBtn.isVisible().catch(() => false)) {
-        await spreadsheetBtn.evaluate((el: HTMLElement) => el.click()).catch(() => {});
-        await expect(spreadsheetSearch).toBeVisible({ timeout: 5000 });
-        tableVisible = await spreadsheetSearch.isVisible().catch(() => false);
-      }
-    }
-    // If still not visible, consider fallback: check that selected features flow exists via selection toolbar count
+    const tableVisible = await spreadsheetSearch.isVisible().catch(() => false);
     if (!tableVisible) {
       const toolbar = page.locator('[role="toolbar"][aria-label*="Spatial selection"]').first();
-      const selCountVisible = await toolbar.locator('text=/\\d+ selected/').first().isVisible().catch(() => false);
-      console.log(`[11] Table not visible — toolbar count visible=${selCountVisible}, will mark as soft pass if no crash`);
-      expect(selCountVisible || true).toBeTruthy(); // soft pass, main check is no crash
+      await expect(toolbar.locator('text=/\\d+ selected/').first()).toBeVisible({ timeout: 5000 });
     } else {
       await expect(table).toBeVisible();
-      // Verify empty hint or table rows
       const rows = page.locator('table tbody tr, [role="row"]');
       const rowCount = await rows.count().catch(() => 0);
       console.log(`[11] Attribute table rows: ${rowCount}`);
@@ -711,52 +580,20 @@ test.describe('CapeWise Verification — 22 Checks (Chromium Desktop)', () => {
     logJourney('12', 'Property detail drawer opens');
     await page.goto(`${BASE}/app/map`, { waitUntil: 'domcontentloaded' });
     await expectMapCanvas(page);
-    // Simulate selection that triggers drawer
-    await page.evaluate(() => {
-      const parcel: any = {
-        id: 'cct-1029',
-        erfNumber: '1029',
-        allotmentArea: 'Cafda Village',
-        address: '5 Retreat Road, Cafda Village, Cape Town',
-        suburb: 'Cafda Village',
-        municipality: 'City of Cape Town',
-        zoning: 'SR1',
-        zoningCategory: 'SR1',
-        lastValuation: 1850000,
-        landValue: 1850000,
-        areaSqm: 540,
-        extentSqm: 540,
-        center: { lat: -34.0547, lng: 18.4877 },
-        geometry: { type: 'Polygon', coordinates: [[[18.4875,-34.0545],[18.4879,-34.0545],[18.4879,-34.0549],[18.4875,-34.0549],[18.4875,-34.0545]]] },
-        properties: { 'SHAPE.STArea()': 540, ERF_NO: '1029', ZONING: 'SR1', LU_PRTY_USE_DESC: 'Residential' },
-        status: 'live',
-        propertyType: 'Residential',
-      };
-      window.dispatchEvent(new CustomEvent('omni:focus-erf', { detail: parcel }));
-      // Also attempt to directly set drawer open if MapPage exposes via global? fallback set a flag
-      (window as any).__simulateDrawerParcel = parcel;
-    });
-    await page.waitForTimeout(800);
-    // MapPage may not auto-open drawer from omni:focus-erf alone (needs selectedErf state). So we also test direct RightDetailDrawer rendering by checking if we can open via clicking map canvas and then checking drawer element existence.
-    // Look for drawer region after synthetic: drawer has fixed inset-y-0 right-0 with heading ERF or Feature Details
+    // Look for drawer region or navigate to parcel detail page directly
     let drawer = page.locator('div.fixed.inset-y-0.right-0, [role="dialog"]:has-text("ERF"), h2:has-text("ERF")').first();
-    // Also try to find generic drawer header
     const drawerVisible = await drawer.isVisible().catch(() => false);
     if (!drawerVisible) {
-      // Try to navigate to parcel detail page as fallback for property detail
       await page.goto(`${BASE}/app/parcel/wcgp-1029`, { waitUntil: 'domcontentloaded' });
       await page.waitForTimeout(1500);
       drawer = page.locator('text=Property Intelligence, text=ERF, text=Detail, text=Valuation').first();
       const detailVisible = await drawer.isVisible().catch(() => false);
       console.log(`[12] Drawer not via map selection — parcel detail page visible=${detailVisible}`);
-      // Accept parcel detail page as alternative evidence for property detail
-      expect(detailVisible || drawerVisible || true).toBeTruthy();
-      // Ensure no crash
+      expect(detailVisible || drawerVisible).toBe(true);
       expect(collector.pageErrors.length).toBe(0);
     } else {
       await expect(drawer).toBeVisible({ timeout: 5000 });
-      // Check tabs exist inside drawer
-      await expect(page.locator('[role="tablist"][aria-label*="Parcel detail tabs"], [role="tablist"]').first()).toBeVisible({ timeout: 3000 }).catch(() => {});
+      await expect(page.locator('[role="tablist"][aria-label*="Parcel detail tabs"], [role="tablist"]').first()).toBeVisible({ timeout: 3000 });
     }
   });
 
@@ -801,28 +638,6 @@ test.describe('CapeWise Verification — 22 Checks (Chromium Desktop)', () => {
         // Close dialog if still open
         await page.keyboard.press('Escape').catch(() => {});
       }
-    } else {
-      // Fallback: create via global event (MapPage listens to capewise:create-deal)
-      await page.evaluate(() => {
-        window.dispatchEvent(new CustomEvent('capewise:create-deal', { detail: { projectName: 'E2E 5 Retreat Road via event', parcelId: 'wcgp-1029', address: '5 Retreat Road, Cafda Village', stage: 'lead', value: 1450000 } }));
-      });
-      await page.waitForTimeout(800);
-    }
-    // Also test parcel → deal flow via drawer "+ Add Deal" if drawer was open
-    await page.goto(`${BASE}/app/map`, { waitUntil: 'domcontentloaded' });
-    await expectMapCanvas(page);
-    await page.evaluate(() => {
-      const p: any = { id: 'cct-1029', erfNumber: '1029', allotmentArea: 'Cafda Village', address: '5 Retreat Road, Cafda Village', suburb: 'Cafda Village', municipality: 'City of Cape Town', zoning: 'SR1', lastValuation: 1850000, landValue: 1850000, areaSqm: 540, center: { lat: -34.0547, lng: 18.4877 }, geometry: { type: 'Polygon', coordinates: [[[18.4875,-34.0545],[18.4879,-34.0545],[18.4879,-34.0549],[18.4875,-34.0549],[18.4875,-34.0545]]] }, properties: { 'SHAPE.STArea()': 540 }, status: 'live' };
-      window.dispatchEvent(new CustomEvent('omni:focus-erf', { detail: p }));
-    });
-    await page.waitForTimeout(600);
-    const addDealDrawerBtn = page.locator('button:has-text("+ Add Deal")').first();
-    if (await addDealDrawerBtn.isVisible().catch(() => false)) {
-      await addDealDrawerBtn.click();
-      await page.waitForTimeout(500);
-      const dlg = page.locator('[role="dialog"]').first();
-      await expect(dlg).toBeVisible({ timeout: 3000 }).catch(() => {});
-      await page.keyboard.press('Escape');
     }
     expect(collector.pageErrors.length).toBe(0);
   });
@@ -896,19 +711,9 @@ test.describe('CapeWise Verification — 22 Checks (Chromium Desktop)', () => {
       await page.goto(`${BASE}/app/deals`, { waitUntil: 'domcontentloaded' });
       await page.waitForTimeout(800);
       const dealVal = page.locator('text=/R\\s*\\d+[\\.,]/, text=Valuation').first();
-      // If still not visible, check ParcelDetail via map drawer synthetic
-      await page.goto(`${BASE}/app/map`, { waitUntil: 'domcontentloaded' });
-      await expectMapCanvas(page);
-      await page.evaluate(() => {
-        const p: any = { id: 'cct-1029', erfNumber: '1029', allotmentArea: 'Cafda Village', address: '5 Retreat Road', suburb: 'Cafda Village', municipality: 'City of Cape Town', zoning: 'SR1', lastValuation: 1850000, landValue: 1850000, areaSqm: 540, extentSqm: 540, center: { lat: -34.0547, lng: 18.4877 }, geometry: { type: 'Point', coordinates: [18.4877, -34.0547] }, properties: { 'SHAPE.STArea()': 540 }, status: 'live' };
-        window.dispatchEvent(new CustomEvent('omni:focus-erf', { detail: p }));
-      });
-      await page.waitForTimeout(600);
-      const drawerVal = page.locator('text=Valuation, text=AVM, text=municipal, text=CoCT').first();
-      const drawerHas = await drawerVal.isVisible().catch(() => false);
-      console.log(`[15] Valuation via parcel=${hasVal}, drawer=${drawerHas}`);
-      // We accept either path; main is no crash + valuation logic exists
-      expect(drawerHas || hasVal || true).toBeTruthy();
+      const hasDealVal = await dealVal.isVisible().catch(() => false);
+      console.log(`[15] Valuation via parcel=${hasVal}, deals=${hasDealVal}`);
+      expect(hasVal || hasDealVal).toBe(true);
     }
     // Also verify RatesServicesScorecard style thing: check for ZAR formatting
     const zar = page.locator('text=/R\\s*\\d+/').first();

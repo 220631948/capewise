@@ -412,9 +412,178 @@ jobs:
       - name: Build functions
         run: npm --prefix functions run build
 
+  e2e-public-journeys:
+    name: E2E Public Journeys (Stubbed Playwright)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js and install
+        uses: ./.github/actions/setup-node-npm
+
+      - name: Ensure Chromium browser is available
+        run: |
+          if [ ! -x /usr/bin/google-chrome ] && [ ! -x /usr/bin/chromium ]; then
+            npx playwright install chromium
+          fi
+
+      - name: Build production bundle
+        run: npm run build
+
+      - name: Start local server on :3001
+        env:
+          PORT: 3001
+          CORS_ORIGINS: http://127.0.0.1:3001
+          FIRESTORE_EMULATOR_HOST: 127.0.0.1:18080
+        run: |
+          nohup node dist/server.cjs > e2e-public-server.log 2>&1 &
+          SERVER_PID=$!
+          echo "SERVER_PID=$SERVER_PID" >> "$GITHUB_ENV"
+          for _ in {1..30}; do
+            if curl -sf http://127.0.0.1:3001/api/health >/dev/null; then
+              echo "Server ready"
+              break
+            fi
+            sleep 1
+          done
+          if ! curl -sf http://127.0.0.1:3001/api/health >/dev/null; then
+            echo "Server failed to start"
+            cat e2e-public-server.log
+            kill "$SERVER_PID" 2>/dev/null || true
+            exit 1
+          fi
+
+      - name: Run public-stubbed-e2e Playwright suite
+        env:
+          PLAYWRIGHT_BASE_URL: http://127.0.0.1:3001
+        run: npx playwright test --project=public-stubbed-e2e --reporter=list
+
+      - name: Upload Playwright failure report
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: e2e-public-journeys-report
+          path: |
+            playwright-report/
+            test-results/
+            e2e-public-server.log
+          retention-days: 7
+
+      - name: Stop local server
+        if: always()
+        run: |
+          if [ -n "${SERVER_PID:-}" ]; then
+            kill "$SERVER_PID" 2>/dev/null || true
+          fi
+
+  e2e-emulator-journeys:
+    name: E2E Emulator Journeys (Full-Stack Firebase Emulators)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js and install
+        uses: ./.github/actions/setup-node-npm
+
+      - name: Setup Java 21 for Firebase Emulators
+        uses: actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00 # v4.7.1
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Ensure Chromium browser is available
+        run: |
+          if [ ! -x /usr/bin/google-chrome ] && [ ! -x /usr/bin/chromium ]; then
+            npx playwright install chromium
+          fi
+
+      - name: Cache Firebase CLI and emulator binaries
+        uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: |
+            /tmp/firebase-cli
+            ~/.cache/firebase/emulators
+          key: ${{ runner.os }}-firebase-emulators-v15-${{ hashFiles('firebase.json') }}
+          restore-keys: |
+            ${{ runner.os }}-firebase-emulators-v15-
+
+      - name: Install firebase-tools@15 (Java 21 compatible)
+        run: |
+          if [ ! -x /tmp/firebase-cli/node_modules/.bin/firebase ]; then
+            mkdir -p /tmp/firebase-cli
+            npm --prefix /tmp/firebase-cli install --no-save firebase-tools@15
+          fi
+
+      - name: Build emulator-enabled client and server bundle
+        env:
+          VITE_USE_FIREBASE_EMULATOR: 'true'
+        run: npm run build
+
+      - name: Run emulator-fullstack-e2e Playwright suite under Firebase Emulators
+        env:
+          PORT: 3001
+          NODE_ENV: test
+          MOCK_PAYFAST: 'true'
+          PAYMENT_HMAC_SECRET: local-emulator-hmac-key-01
+          CORS_ORIGINS: http://127.0.0.1:3001
+          PLAYWRIGHT_BASE_URL: http://127.0.0.1:3001
+          DEV_TEST_USER_EMAIL: admin@e2e.capewise.local
+          DEV_TEST_USER_PASSWORD: E2eSeedPassword1!
+          DEV_TEST_USER_UID: dev-standard-user-uid
+          DEV_TEST_PERSONAL_EMAIL: personal@e2e.capewise.local
+          DEV_TEST_PERSONAL_PASSWORD: E2eSeedPassword1!
+          DEV_TEST_PERSONAL_UID: dev-personal-upgrade-uid
+          DEV_TEST_ONBOARDING_EMAIL: onboarding@e2e.capewise.local
+          DEV_TEST_ONBOARDING_PASSWORD: E2eSeedPassword1!
+          DEV_TEST_ONBOARDING_UID: dev-onboarding-uid
+        run: |
+          /tmp/firebase-cli/node_modules/.bin/firebase emulators:exec \
+            --project capewise-fd-dev \
+            --only auth,firestore \
+            '
+              set -eu
+              node scripts/emulator-seed.mjs --reset
+              node dist/server.cjs > e2e-emulator-server.log 2>&1 &
+              SERVER_PID=$!
+              trap "kill $SERVER_PID 2>/dev/null || true" EXIT
+              for i in $(seq 1 60); do
+                if curl -fsS http://127.0.0.1:3001/api/health >/dev/null 2>&1; then
+                  break
+                fi
+                sleep 0.5
+              done
+              if ! curl -fsS http://127.0.0.1:3001/api/health >/dev/null 2>&1; then
+                echo "Emulator server failed to start"
+                cat e2e-emulator-server.log
+                exit 1
+              fi
+              npx playwright test --project=emulator-fullstack-e2e --reporter=list
+            '
+
+      - name: Upload Playwright failure report
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: e2e-emulator-journeys-report
+          path: |
+            playwright-report/
+            test-results/
+            e2e-emulator-server.log
+          retention-days: 7
+
   gate:
     name: CI & Security Checks
-    needs: [lint-typecheck-build, tests, security-compliance, a11y-audit, functions-build]
+    needs: [lint-typecheck-build, tests, security-compliance, a11y-audit, functions-build, e2e-public-journeys]
     runs-on: ubuntu-latest
     timeout-minutes: 5
 
@@ -426,3 +595,4 @@ jobs:
           echo "security-compliance: ${{ needs.security-compliance.result }}"
           echo "a11y-audit: ${{ needs.a11y-audit.result }}"
           echo "functions-build: ${{ needs.functions-build.result }}"
+          echo "e2e-public-journeys: ${{ needs.e2e-public-journeys.result }}"

@@ -53,11 +53,27 @@ const PROJECT_ID = "capewise-fd-dev";
 const EMULATOR_AUTH = "http://127.0.0.1:9099";
 const EMULATORFirestore = "http://127.0.0.1:18080";
 
+const PERSONAL_UPGRADE_UID = process.env.DEV_TEST_PERSONAL_UID || "dev-personal-upgrade-uid";
+const PERSONAL_UPGRADE_EMAIL = process.env.DEV_TEST_PERSONAL_EMAIL || "personal-upgrade-e2e@example.local";
+const PERSONAL_UPGRADE_PASSWORD = process.env.DEV_TEST_PERSONAL_PASSWORD || process.env.SEED_USER_PASSWORD || "CHANGE_ME";
+const PERSONAL_UPGRADE_TENANT_ID = `personal_${PERSONAL_UPGRADE_UID}`;
+
+const ONBOARDING_UID = process.env.DEV_TEST_ONBOARDING_UID || "dev-onboarding-uid";
+const ONBOARDING_EMAIL = process.env.DEV_TEST_ONBOARDING_EMAIL || "onboarding-e2e@example.local";
+const ONBOARDING_PASSWORD = process.env.DEV_TEST_ONBOARDING_PASSWORD || process.env.SEED_USER_PASSWORD || "CHANGE_ME";
+
 // Test tenants
 const TENANTS = [
-  { id: "tenant_companya", name: "Company A Properties", maxUsers: 50 },
-  { id: "tenant-alpha", name: "Alpha Properties", maxUsers: 25 },
-  { id: "tenant-beta", name: "Beta Developments", maxUsers: 10 },
+  { id: "tenant_companya", name: "Company A Properties", maxUsers: 50, workspaceType: "organization" },
+  { id: "tenant-alpha", name: "Alpha Properties", maxUsers: 25, workspaceType: "organization" },
+  { id: "tenant-beta", name: "Beta Developments", maxUsers: 10, workspaceType: "organization" },
+  {
+    id: PERSONAL_UPGRADE_TENANT_ID,
+    name: "Personal Workspace",
+    maxUsers: 1,
+    workspaceType: "personal",
+    ownerId: PERSONAL_UPGRADE_UID,
+  },
 ];
 
 // Test users — credentials sourced from DEV_TEST_* env vars (see .env.example).
@@ -121,46 +137,170 @@ const USERS = [
     tenantId: "tenant-beta",
     superadmin: false,
   },
+  {
+    uid: PERSONAL_UPGRADE_UID,
+    email: PERSONAL_UPGRADE_EMAIL,
+    password: PERSONAL_UPGRADE_PASSWORD,
+    displayName: "Personal Upgrade Analyst",
+    role: "tenant_admin",
+    tenantId: PERSONAL_UPGRADE_TENANT_ID,
+    superadmin: false,
+  },
+  {
+    uid: ONBOARDING_UID,
+    email: ONBOARDING_EMAIL,
+    password: ONBOARDING_PASSWORD,
+    displayName: "First Run Analyst",
+    role: "standard_user",
+    tenantId: null,
+    superadmin: false,
+  },
+];
+
+// Deterministic tenant invitations for /join preview & redemption E2E suites
+const TENANT_INVITES = [
+  {
+    code: "E2E-INVITE-VALID",
+    tenantId: "tenant-alpha",
+    tenantName: "Alpha Properties",
+    role: "standard_user",
+    email: null,
+    targetEmail: null,
+    active: true,
+    usedCount: 0,
+    maxUses: 5,
+    claimedBy: [],
+    createdByUid: "user-tenantadmin-001",
+    createdAt: "2026-12-01T00:00:00.000Z",
+    expiresAt: "2030-01-01T00:00:00.000Z",
+    lastUsedAt: null,
+    revokedAt: null,
+    revokedByUid: null,
+  },
+  {
+    code: "E2E-INVITE-UPGRADE",
+    tenantId: "tenant-alpha",
+    tenantName: "Alpha Properties",
+    role: "standard_user",
+    email: PERSONAL_UPGRADE_EMAIL,
+    targetEmail: PERSONAL_UPGRADE_EMAIL,
+    active: true,
+    usedCount: 0,
+    maxUses: 1,
+    claimedBy: [],
+    createdByUid: "user-tenantadmin-001",
+    createdAt: "2026-12-01T00:00:00.000Z",
+    expiresAt: "2030-01-01T00:00:00.000Z",
+    lastUsedAt: null,
+    revokedAt: null,
+    revokedByUid: null,
+  },
+  {
+    code: "E2E-INVITE-EXPIRED",
+    tenantId: "tenant-alpha",
+    tenantName: "Alpha Properties",
+    role: "standard_user",
+    email: null,
+    targetEmail: null,
+    active: true,
+    usedCount: 0,
+    maxUses: 1,
+    claimedBy: [],
+    createdByUid: "user-tenantadmin-001",
+    createdAt: "2024-01-01T00:00:00.000Z",
+    expiresAt: "2025-01-01T00:00:00.000Z",
+    lastUsedAt: null,
+    revokedAt: null,
+    revokedByUid: null,
+  },
+  {
+    code: "E2E-INVITE-REVOKED",
+    tenantId: "tenant-alpha",
+    tenantName: "Alpha Properties",
+    role: "standard_user",
+    email: null,
+    targetEmail: null,
+    active: false,
+    usedCount: 0,
+    maxUses: 1,
+    claimedBy: [],
+    createdByUid: "user-tenantadmin-001",
+    createdAt: "2026-12-01T00:00:00.000Z",
+    expiresAt: "2030-01-01T00:00:00.000Z",
+    lastUsedAt: null,
+    revokedAt: "2026-12-10T00:00:00.000Z",
+    revokedByUid: "user-tenantadmin-001",
+  },
+  {
+    code: "E2E-INVITE-EXHAUSTED",
+    tenantId: "tenant-alpha",
+    tenantName: "Alpha Properties",
+    role: "standard_user",
+    email: null,
+    targetEmail: null,
+    active: true,
+    usedCount: 1,
+    maxUses: 1,
+    claimedBy: ["user-standard-001"],
+    createdByUid: "user-tenantadmin-001",
+    createdAt: "2026-12-01T00:00:00.000Z",
+    expiresAt: "2030-01-01T00:00:00.000Z",
+    lastUsedAt: "2026-12-02T00:00:00.000Z",
+    revokedAt: null,
+    revokedByUid: null,
+  },
 ];
 
 // Cape Town sample parcels (ERFs)
 const SAMPLE_ERFS = [
   {
     id: "erf-1554",
+    sg26Code: "C01600070000155400000",
     erfNumber: "1554",
-    allotmentArea: "512",
+    suburb: "GREEN POINT",
+    municipality: "City of Cape Town",
+    allotmentArea: "Green Point",
     zoning: "MU2",
     zoningCategory: "Commercial",
     address: "98 Somerset Road, Green Point, Cape Town",
     ownerName: "Test Property Holdings",
     lastValuation: 4850000,
     extentSqm: 512,
+    extentM2: 512,
     center: { lat: -33.9115, lng: 18.4165 },
     status: "active",
   },
   {
     id: "erf-7821",
+    sg26Code: "C01600070000782100000",
     erfNumber: "7821",
-    allotmentArea: "845",
+    suburb: "CLAREMONT",
+    municipality: "City of Cape Town",
+    allotmentArea: "Claremont",
     zoning: "GR1",
     zoningCategory: "Residential",
     address: "14 Klipfontein Road, Claremont, Cape Town",
     ownerName: "Claremont Estates Pty Ltd",
     lastValuation: 3200000,
     extentSqm: 845,
+    extentM2: 845,
     center: { lat: -33.9812, lng: 18.4712 },
     status: "active",
   },
   {
     id: "erf-3390",
+    sg26Code: "C01600070000339000000",
     erfNumber: "3390",
-    allotmentArea: "620",
+    suburb: "RONDEBOSCH",
+    municipality: "City of Cape Town",
+    allotmentArea: "Rondebosch",
     zoning: "SR2",
     zoningCategory: "Suburban Residential",
     address: "7 Main Road, Rondebosch, Cape Town",
     ownerName: "Rondebosch Living Trust",
     lastValuation: 2750000,
     extentSqm: 620,
+    extentM2: 620,
     center: { lat: -33.9633, lng: 18.4744 },
     status: "active",
   },
@@ -365,17 +505,31 @@ async function main() {
   // --- Create Tenants ---
   console.log("🏢 Creating tenants...");
   for (const t of TENANTS) {
+    const ownerId =
+      t.ownerId ||
+      USERS.find((u) => u.tenantId === t.id && u.role === "tenant_admin")?.uid ||
+      USERS[0].uid;
     await db.collection("tenants").doc(t.id).set({
       id: t.id,
       name: t.name,
-      ownerId: USERS.find((u) => u.tenantId === t.id && u.role === "tenant_admin")?.uid || USERS[0].uid,
+      workspaceType: t.workspaceType || "organization",
+      ownerId,
+      ownerUid: ownerId,
       maxUsers: t.maxUsers,
       currentUsers: USERS.filter((u) => u.tenantId === t.id).length,
       status: "active",
       createdAt: now(),
       updatedAt: now(),
     });
-    console.log(`   ✓ ${t.name} (${t.id})`);
+    console.log(`   ✓ ${t.name} (${t.id}) [${t.workspaceType || "organization"}]`);
+  }
+  console.log();
+
+  // --- Create Tenant Invitations ---
+  console.log("✉️  Creating tenant invitations...");
+  for (const inv of TENANT_INVITES) {
+    await db.collection("tenant_invites").doc(inv.code).set(inv);
+    console.log(`   ✓ ${inv.code} → ${inv.tenantName} (${inv.role})`);
   }
   console.log();
 

@@ -37,6 +37,8 @@
  *     other synthetic email now fails sign-in by design.
  * ============================================================
  */
+import { execFileSync } from 'node:child_process';
+import { resolve } from 'node:path';
 import { type Page } from '@playwright/test';
 
 const roleEnvKey = {
@@ -45,7 +47,16 @@ const roleEnvKey = {
   standard_user: 'USER',
 } as const;
 
-type TestAccount = { email: string; password: string; uid: string };
+export type TestAccount = { email: string; password: string; uid: string };
+
+export interface SignInOptions {
+  /** When false, does NOT set capewise_onboarding_completed or capewise_onboarded_* in localStorage. */
+  bypassOnboarding?: boolean;
+  /** Additional localStorage keys to seed before navigation. */
+  extraKeys?: Record<string, string>;
+  /** Expected URL pattern after sign-in (defaults to /\/app/). */
+  waitForUrl?: RegExp;
+}
 
 function testAccount(role: 'super_admin' | 'tenant_admin' | 'standard_user'): TestAccount {
   const key = roleEnvKey[role];
@@ -60,11 +71,44 @@ function testAccount(role: 'super_admin' | 'tenant_admin' | 'standard_user'): Te
   return { email, password, uid };
 }
 
-export const SEEDED_ACCOUNTS = {
-  super_admin: testAccount('super_admin'),
-  tenant_admin: testAccount('tenant_admin'),
-  standard_user: testAccount('standard_user'),
-} as const;
+export const SEEDED_ACCOUNTS: Readonly<Record<'super_admin' | 'tenant_admin' | 'standard_user', TestAccount>> = {
+  get super_admin(): TestAccount {
+    return testAccount('super_admin');
+  },
+  get tenant_admin(): TestAccount {
+    return testAccount('tenant_admin');
+  },
+  get standard_user(): TestAccount {
+    return testAccount('standard_user');
+  },
+};
+
+export function getEmulatorTestAccount(
+  envPrefix: 'PERSONAL' | 'ONBOARDING',
+  defaults: TestAccount,
+): TestAccount {
+  return {
+    email: process.env[`DEV_TEST_${envPrefix}_EMAIL`] || defaults.email,
+    password:
+      process.env[`DEV_TEST_${envPrefix}_PASSWORD`] ||
+      process.env.SEED_USER_PASSWORD ||
+      defaults.password,
+    uid: process.env[`DEV_TEST_${envPrefix}_UID`] || defaults.uid,
+  };
+}
+
+/**
+ * Reset and re-seed the local Firebase Auth (:9099) and Firestore (:18080) emulators
+ * so each fullstack spec starts from a deterministic, isolated state.
+ */
+export function resetEmulatorSeed(): void {
+  const scriptPath = resolve(process.cwd(), 'scripts/emulator-seed.mjs');
+  execFileSync(process.execPath, [scriptPath, '--reset'], {
+    cwd: process.cwd(),
+    env: process.env,
+    stdio: 'pipe',
+  });
+}
 
 export type SeededRole = keyof typeof SEEDED_ACCOUNTS;
 
@@ -74,13 +118,15 @@ export const BASE =
   process.env.APP_MAP_BASE_URL ||
   'http://localhost:3000';
 
-function roleStorage(role: SeededRole): Record<string, string> {
+function roleStorage(role: SeededRole, bypassOnboarding = true): Record<string, string> {
   const base: Record<string, string> = {
     capewise_force_bypass_errors: 'true',
-    capewise_onboarding_completed: 'true',
-    capewise_tour_completed: 'true',
     'vite-ui-theme': 'light',
   };
+  if (bypassOnboarding) {
+    base.capewise_onboarding_completed = 'true';
+    base.capewise_tour_completed = 'true';
+  }
   if (role === 'super_admin') return { ...base, capewise_browse_mode: 'general' };
   if (role === 'tenant_admin') return { ...base, capewise_browse_mode: 'admin' };
   return base;
@@ -123,6 +169,40 @@ export async function ensureOnSignIn(page: Page): Promise<void> {
 }
 
 /**
+ * Authenticate arbitrary emulator credentials through the real /sign-in form.
+ * When `options.bypassOnboarding` is false, no onboarding completion flags are written
+ * to localStorage so first-run onboarding flows can be exercised end-to-end.
+ */
+export async function signInWithCredentials(
+  page: Page,
+  account: Pick<TestAccount, 'email' | 'password'> & { uid?: string },
+  options: SignInOptions = {},
+): Promise<void> {
+  const { bypassOnboarding = false, extraKeys = {}, waitForUrl = /\/app/ } = options;
+  const keys: Record<string, string> = {
+    'vite-ui-theme': 'light',
+    ...extraKeys,
+  };
+  if (bypassOnboarding) {
+    keys.capewise_onboarding_completed = 'true';
+    keys.capewise_tour_completed = 'true';
+    if (account.uid) {
+      keys[`capewise_onboarded_${account.uid}`] = 'true';
+    }
+  }
+  await seedKeys(page, keys);
+
+  await ensureOnSignIn(page);
+  await page.fill('#email', account.email);
+  await page.fill('#password', account.password);
+  const btn = page.getByRole('button', { name: /Sign in|Initialize Session|Decrypting/i }).first();
+  await btn.waitFor({ state: 'visible', timeout: 10000 });
+  await btn.click();
+  await page.waitForURL(waitForUrl, { timeout: 30000 });
+  await page.waitForTimeout(500);
+}
+
+/**
  * Authenticate a seeded role through the real sign-in form. Idempotent:
  * an existing session is signed out first, so a spec may inject a
  * different role mid-test.
@@ -131,24 +211,17 @@ export async function signInViaUi(
   page: Page,
   role: SeededRole,
   extraKeys: Record<string, string> = {},
+  options: { bypassOnboarding?: boolean } = {},
 ): Promise<void> {
   const account = SEEDED_ACCOUNTS[role];
-  await seedKeys(page, {
-    ...roleStorage(role),
-    ...extraKeys,
-    capewise_onboarding_completed: 'true',
-    [`capewise_onboarded_${account.uid}`]: 'true',
-    capewise_tour_completed: 'true',
+  const bypassOnboarding = options.bypassOnboarding ?? true;
+  await signInWithCredentials(page, account, {
+    bypassOnboarding,
+    extraKeys: {
+      ...roleStorage(role, bypassOnboarding),
+      ...extraKeys,
+    },
   });
-
-  await ensureOnSignIn(page);
-  await page.fill('#email', account.email);
-  await page.fill('#password', account.password);
-  const btn = page.getByRole('button', { name: /Sign in|Initialize Session|Decrypting/i }).first();
-  await btn.waitFor({ state: 'visible', timeout: 10000 });
-  await btn.click();
-  await page.waitForURL(/\/app/, { timeout: 30000 });
-  await page.waitForTimeout(500);
 }
 
 export const injectSuperAdmin = (page: Page): Promise<void> =>

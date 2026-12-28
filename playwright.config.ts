@@ -40,12 +40,35 @@
  *     here; only DOM/behaviour/a11y are. Verify real GPU pacing on a device.
  * ============================================================
  */
+import { existsSync } from 'node:fs';
 import { defineConfig, devices } from '@playwright/test';
 import dotenv from 'dotenv';
 
 dotenv.config();
 
 const OVERRIDE_BASE = process.env.PLAYWRIGHT_BASE_URL;
+
+function resolveChromiumExecutable(): string | undefined {
+  const candidates = [
+    process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH,
+    '/opt/google/chrome/chrome',
+    '/usr/bin/google-chrome',
+    '/usr/bin/chromium',
+    '/usr/bin/chromium-browser',
+  ];
+  for (const candidate of candidates) {
+    if (candidate && existsSync(candidate)) {
+      return candidate;
+    }
+  }
+  return undefined;
+}
+
+const CHROMIUM_EXECUTABLE = resolveChromiumExecutable();
+const CHROMIUM_LAUNCH_OPTIONS = {
+  ...(CHROMIUM_EXECUTABLE ? { executablePath: CHROMIUM_EXECUTABLE } : {}),
+  args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage', '--disable-gpu'],
+};
 
 export default defineConfig({
   testDir: 'e2e-verification',
@@ -73,33 +96,49 @@ export default defineConfig({
       },
   projects: [
     {
-      name: 'chromium-desktop',
+      name: 'public-stubbed-e2e',
+      testMatch: '**/public-stubbed/**/*.spec.ts',
       use: {
         ...devices['Desktop Chrome'],
         viewport: { width: 1280, height: 720 },
-        launchOptions: {
-          executablePath: '/opt/google/chrome/chrome',
-          args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage', '--disable-gpu'],
-        },
+        launchOptions: CHROMIUM_LAUNCH_OPTIONS,
+      },
+    },
+    {
+      name: 'emulator-fullstack-e2e',
+      testMatch: '**/emulator-fullstack/**/*.spec.ts',
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 1280, height: 720 },
+        launchOptions: CHROMIUM_LAUNCH_OPTIONS,
+      },
+    },
+    {
+      name: 'chromium-desktop',
+      testIgnore: ['**/public-stubbed/**', '**/emulator-fullstack/**'],
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 1280, height: 720 },
+        launchOptions: CHROMIUM_LAUNCH_OPTIONS,
       },
     },
     {
       name: 'chromium-mobile',
+      testIgnore: ['**/public-stubbed/**', '**/emulator-fullstack/**'],
       use: {
         ...devices['Pixel 5'],
         viewport: { width: 390, height: 844 },
-        launchOptions: {
-          executablePath: '/opt/google/chrome/chrome',
-          args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage', '--disable-gpu'],
-        },
+        launchOptions: CHROMIUM_LAUNCH_OPTIONS,
       },
     },
     {
       name: 'webkit-smoke',
+      testIgnore: ['**/public-stubbed/**', '**/emulator-fullstack/**'],
       use: { ...devices['Desktop Safari'] },
     },
     {
       name: 'firefox-smoke',
+      testIgnore: ['**/public-stubbed/**', '**/emulator-fullstack/**'],
       use: { ...devices['Desktop Firefox'] },
     },
   ],
