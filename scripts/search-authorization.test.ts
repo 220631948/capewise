@@ -141,6 +141,47 @@ describe('enforceSearchAccess gate', () => {
     );
     assert.equal(d.allowed, true);
   });
+
+  it('invokes onAuthRejected on 401 and 403 denials and tolerates audit callback errors', async () => {
+    const events: Array<{ status: number; reason: string }> = [];
+    const onAuthRejected = async (ev: { status: 401 | 403; reason: string }) => {
+      events.push({ status: ev.status, reason: ev.reason });
+    };
+
+    const anonDenied = await enforceSearchAccess(
+      mockReq({ tenantId: 'tenant_a' }),
+      'tenant_a',
+      { ...blowingDeps, onAuthRejected },
+    );
+    assert.equal(anonDenied.allowed, false);
+    assert.equal((anonDenied as { status: number }).status, 401);
+
+    const mismatchDenied = await enforceSearchAccess(
+      { query: {}, headers: { authorization: 'Bearer t' } } as never,
+      'tenant_b',
+      { ...depsFor(tenantA), onAuthRejected },
+    );
+    assert.equal(mismatchDenied.allowed, false);
+    assert.equal((mismatchDenied as { status: number }).status, 403);
+
+    assert.deepEqual(events, [
+      { status: 401, reason: 'authentication_required_for_tenant_search' },
+      { status: 403, reason: 'tenant_mismatch' },
+    ]);
+
+    const failingCallbackDenied = await enforceSearchAccess(
+      { query: {}, headers: { authorization: 'Bearer t' } } as never,
+      'tenant_b',
+      {
+        ...depsFor(tenantA),
+        onAuthRejected: async () => {
+          throw new Error('audit sink offline');
+        },
+      },
+    );
+    assert.equal(failingCallbackDenied.allowed, false);
+    assert.equal((failingCallbackDenied as { status: number }).status, 403);
+  });
 });
 
 describe('searchApi identity checks', () => {

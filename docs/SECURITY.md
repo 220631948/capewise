@@ -1,8 +1,10 @@
 <!--
 FILE: docs/SECURITY.md
 PURPOSE: Supplied CapeWise v0.2 documentation; requirements/proposals remain distinct from current evidence.
-LAST-VERIFIED: 2026-10-09 (repository source inspection; runtime limits recorded below)
-CHANGE NOTES: 2026-10-09: reconciled supplied v0.2 with the preserved working tree; no feature implementation or Git history changes.
+LAST-VERIFIED: 2026-12-28 (incident escalation, audit log retention, and statutory breach reporting reconciled with SECURITY.md)
+CHANGE NOTES:
+  - 2026-12-28: replaced unresolved incident escalation and audit log retention placeholders with defined owners, schedules, and statutory runbook cross-references to SECURITY.md.
+  - 2026-10-09: reconciled supplied v0.2 with the preserved working tree; no feature implementation or Git history changes.
 -->
 
 # Security, Privacy and Trust Model
@@ -54,6 +56,12 @@ CHANGE NOTES: 2026-10-09: reconciled supplied v0.2 with the preserved working tr
 - [ ] Validate consent/privacy, data retention, licences and source reuse for commercial reports.
 - [ ] Verify report integrity and access controls end-to-end before selling as evidence-sealed.
 
-## Unknowns requiring decision
+## Incident escalation, retention, and statutory breach reporting
 
-Threat model owner, incident escalation, retention schedules, production key management, backup encryption, audit log retention, RPO/RTO, SSO support, and SOC/SLA claims are `RESEARCH_REQUIRED`.
+- **Incident escalation & ownership:** Governed by the versioned runbook in [`SECURITY.md`](../SECURITY.md#incident-response--statutory-breach-reporting-runbook). Escalation roles are assigned to the **Security Incident Commander** (Platform Security / Engineering Lead), **Information Officer (POPIA)** (Designated Compliance Lead / Executive Officer), **Legal & Regulatory Counsel**, and **Tenant Notification Coordinator**.
+- **POPIA Section 22 & Cybercrimes Act Section 54:** Suspected unauthorized access to personal information triggers triage within 4 hours, containment within 24 hours, and notification to the Information Regulator (Form SCN1) and affected data subjects as soon as reasonably possible. Suspected Cybercrimes Act offences must be reported to the South African Police Service (SAPS) within the statutory **72-hour** deadline with preserved audit evidence.
+- **Audit log retention:** Immutable append-only audit logs (`auth.rejected`, `role.change`, `dossier.seal`, `dossier.export`, onboarding, invite, and billing events) are stored in `/tenants/{tenantId}/auditLogs` and `/platform/auditLogs/entries` with salted SHA-256 IP hashes (`AUDIT_IP_SALT`, enforced at server startup) and PII/secret redaction. Retention is **90 days hot queryable** plus **5 years minimum cold archival** (extended indefinitely under incident/litigation hold).
+
+## Remaining infrastructure decisions
+
+Production KMS key rotation cadence, backup encryption key escrow, RPO/RTO targets, enterprise SSO provider roadmap, and formal SOC 2 / SLA commitments remain tracked for pre-GA infrastructure sign-off.

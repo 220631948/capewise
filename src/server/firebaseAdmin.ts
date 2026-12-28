@@ -163,7 +163,11 @@ export function initializeServerAdminApp(config?: FirebaseAdminConfig | null): A
         } catch (parseErr: unknown) {
           const message = parseErr instanceof Error ? parseErr.message : String(parseErr);
           console.error('[INIT] Critical error parsing FIREBASE_SERVICE_ACCOUNT_KEY:', message);
-          console.log('[INIT] Key hint (first 15 chars):', saKey.trim().substring(0, 15));
+          console.log(
+            '[INIT] FIREBASE_SERVICE_ACCOUNT_KEY parse failed (value redacted; length:',
+            saKey.trim().length,
+            ')',
+          );
 
           const projectId =
             config?.projectId || process.env.GOOGLE_CLOUD_PROJECT || process.env.GCLOUD_PROJECT || undefined;

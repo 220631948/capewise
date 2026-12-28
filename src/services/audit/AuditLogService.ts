@@ -119,7 +119,7 @@ export class AuditAuthorizationError extends Error {
   }
 }
 
-const DEFAULT_SALT = 'capewise-audit-salt-v1';
+export const DEFAULT_AUDIT_IP_SALT = 'capewise-audit-salt-v1';
 
 /**
  * Resolve the audit IP salt. Requires AUDIT_IP_SALT to be configured;
@@ -128,12 +128,21 @@ const DEFAULT_SALT = 'capewise-audit-salt-v1';
  */
 function getAuditSalt(): string {
   const salt = process.env.AUDIT_IP_SALT;
-  if (!salt || salt === DEFAULT_SALT) {
+  if (!salt || salt === DEFAULT_AUDIT_IP_SALT) {
     throw new Error(
       '[AUDIT] AUDIT_IP_SALT environment variable is required; refusing to run with a default/weak salt'
     );
   }
   return salt;
+}
+
+/**
+ * Eagerly validate that AUDIT_IP_SALT is configured and not equal to the
+ * legacy default salt. Called at server startup to fail fast instead of
+ * waiting for the first lazy AuditLogService instantiation.
+ */
+export function assertAuditIpSaltConfigured(): string {
+  return getAuditSalt();
 }
 
 export function hashIpAddress(rawIp?: string | null, salt: string = getAuditSalt()): string {

@@ -312,6 +312,7 @@ jobs:
           PORT: 3001
           CORS_ORIGINS: http://127.0.0.1:3001
           FIRESTORE_EMULATOR_HOST: 127.0.0.1:8080
+          AUDIT_IP_SALT: ci-a11y-audit-ephemeral-salt
         run: |
           nohup node dist/server.cjs > a11y-server.log 2>&1 &
           SERVER_PID=$!

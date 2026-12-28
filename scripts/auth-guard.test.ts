@@ -49,8 +49,13 @@ import {
   createRequireAuth,
   createRequireRole,
   type AuthGuardDeps,
+  type AuthRejectedAuditEvent,
   type AuthedRequest,
 } from '../src/server/authGuard.ts';
+import {
+  AuditLogService,
+  InMemoryAuditLogStore,
+} from '../src/services/audit/AuditLogService.ts';
 
 const DECODED = { uid: 'u1', email: 'analyst@example.com' } as unknown as DecodedIdToken;
 
@@ -248,4 +253,87 @@ test('guard delegates to the injected resolver with the verified token', async (
   await runGuard(handler, { authorization: 'Bearer good-token' });
   assert.equal(seen.length, 1);
   assert.equal(seen[0], DECODED, 'resolver must receive the verified decoded token');
+});
+
+test('requireAuth and requireRole emit auth.rejected audit entries via onAuthRejected on 401 and 403 denials', async () => {
+  const store = new InMemoryAuditLogStore();
+  const auditService = new AuditLogService(store, 'unit-test-salt');
+  const recordedEvents: AuthRejectedAuditEvent[] = [];
+
+  const auditedDeps: AuthGuardDeps = {
+    ...goodDeps,
+    onAuthRejected: async (event) => {
+      recordedEvents.push(event);
+      await auditService.logEvent(
+        {
+          tenantId: event.tenantId || 'platform',
+          action: 'auth.rejected',
+          outcome: 'denied',
+          actor: {
+            uid: event.actorUid || 'anonymous',
+            email: event.actorEmail || undefined,
+            role: event.actorRole || undefined,
+            rawIp: '196.25.1.10',
+          },
+          resourceType: 'http_route',
+          resourceId: '/api/protected',
+          metadata: { status: event.status, reason: event.reason },
+        },
+        { strict: false },
+      );
+    },
+  };
+
+  // 1. Missing bearer token -> 401
+  const missingOut = await runGuard(createRequireAuth(auditedDeps), {});
+  assert.equal(missingOut.status, 401);
+
+  // 2. Invalid bearer token -> 401
+  const invalidOut = await runGuard(createRequireAuth(auditedDeps), {
+    authorization: 'Bearer forged-credential',
+  });
+  assert.equal(invalidOut.status, 401);
+
+  // 3. Insufficient role -> 403
+  const forbiddenOut = await runGuard(createRequireRole(['tenant_admin'], auditedDeps), {
+    authorization: 'Bearer good-token',
+  });
+  assert.equal(forbiddenOut.status, 403);
+
+  assert.equal(recordedEvents.length, 3);
+  assert.deepEqual(
+    recordedEvents.map((e) => [e.status, e.reason]),
+    [
+      [401, 'missing_bearer_token'],
+      [401, 'invalid_or_expired_token'],
+      [403, 'insufficient_role'],
+    ],
+  );
+
+  const platformEntries = await store.queryEntries({ scope: 'platform', action: 'auth.rejected' });
+  const tenantEntries = await store.queryEntries({ tenantId: 'tenant-a', action: 'auth.rejected' });
+  assert.equal(platformEntries.length, 2);
+  assert.equal(tenantEntries.length, 1);
+  assert.equal(tenantEntries[0].outcome, 'denied');
+  assert.equal(tenantEntries[0].actor.email, 'a***@example.com');
+  assert.equal(tenantEntries[0].actor.ipHash?.length, 32);
+});
+
+test('failing onAuthRejected callback never turns a 401 or 403 denial into a 500 error', async () => {
+  const failingAuditDeps: AuthGuardDeps = {
+    ...goodDeps,
+    onAuthRejected: async () => {
+      throw new Error('audit store unavailable');
+    },
+  };
+
+  const out401 = await runGuard(createRequireAuth(failingAuditDeps), {});
+  assert.equal(out401.status, 401);
+  assert.equal(out401.nextErr, undefined);
+
+  const out403 = await runGuard(createRequireRole(['tenant_admin'], failingAuditDeps), {
+    authorization: 'Bearer good-token',
+  });
+  assert.equal(out403.status, 403);
+  assert.equal(out403.nextErr, undefined);
 });

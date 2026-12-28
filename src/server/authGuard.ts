@@ -81,9 +81,33 @@ export interface AuthedRequest extends Request {
   };
 }
 
+export interface AuthRejectedAuditEvent {
+  status: 401 | 403;
+  reason: string;
+  req: Request;
+  actorUid?: string | null;
+  actorEmail?: string | null;
+  actorRole?: string | null;
+  tenantId?: string | null;
+  metadata?: Record<string, unknown>;
+}
+
 export interface AuthGuardDeps {
   verifyToken: (idToken: string) => Promise<DecodedIdToken>;
   resolveIdentity: (decoded: DecodedIdToken) => Promise<RequesterIdentity>;
+  onAuthRejected?: (event: AuthRejectedAuditEvent) => void | Promise<void>;
+}
+
+async function emitAuthRejected(
+  deps: AuthGuardDeps,
+  event: AuthRejectedAuditEvent
+): Promise<void> {
+  if (!deps.onAuthRejected) return;
+  try {
+    await deps.onAuthRejected(event);
+  } catch {
+    // Non-blocking: an audit store outage must never convert a 401/403 denial into a 500.
+  }
 }
 
 export function extractBearerToken(req: Request): string | null {
@@ -101,6 +125,15 @@ export function createRequireAuth(
     try {
       const token = extractBearerToken(req);
       if (!token) {
+        await emitAuthRejected(deps, {
+          status: 401,
+          reason: 'missing_bearer_token',
+          req,
+          metadata: {
+            path: req.originalUrl || req.url,
+            method: req.method,
+          },
+        });
         res.status(401).json({
           error: 'missing bearer token',
           ...(options.structuredErrors ? { code: 'UNAUTHENTICATED' } : {}),
@@ -114,6 +147,15 @@ export function createRequireAuth(
           throw new Error('Invalid verified principal');
         }
       } catch {
+        await emitAuthRejected(deps, {
+          status: 401,
+          reason: 'invalid_or_expired_token',
+          req,
+          metadata: {
+            path: req.originalUrl || req.url,
+            method: req.method,
+          },
+        });
         res.status(401).json({
           error: 'invalid or expired token',
           ...(options.structuredErrors ? { code: 'UNAUTHENTICATED' } : {}),
@@ -141,9 +183,24 @@ export function createRequireRole(
         return;
       }
       if (res.headersSent) return;
-      const { identity } = (req as AuthedRequest).auth;
+      const { decodedToken, identity } = (req as AuthedRequest).auth;
       if (!identity.isSuperAdmin && (identity.role === null || !roles.includes(identity.role))) {
-        res.status(403).json({ error: 'insufficient role' });
+        void emitAuthRejected(deps, {
+          status: 403,
+          reason: 'insufficient_role',
+          req,
+          actorUid: identity.uid ?? decodedToken?.uid ?? null,
+          actorEmail: identity.email ?? decodedToken?.email ?? null,
+          actorRole: identity.role,
+          tenantId: identity.tenantId ?? null,
+          metadata: {
+            path: req.originalUrl || req.url,
+            method: req.method,
+            requiredRoles: [...roles],
+          },
+        }).finally(() => {
+          res.status(403).json({ error: 'insufficient role' });
+        });
         return;
       }
       next();
@@ -172,6 +229,17 @@ export async function enforceSearchAccess(
   const token = extractBearerToken(req);
   if (!token) {
     if (tenantId) {
+      await emitAuthRejected(deps, {
+        status: 401,
+        reason: 'authentication_required_for_tenant_search',
+        req,
+        tenantId,
+        metadata: {
+          path: req.originalUrl || req.url,
+          method: req.method,
+          requestedTenantId: tenantId,
+        },
+      });
       return { allowed: false, status: 401, error: 'authentication required for tenant-scoped search' };
     }
     return { allowed: true, identity: null };
@@ -180,10 +248,35 @@ export async function enforceSearchAccess(
   try {
     decoded = await deps.verifyToken(token);
   } catch {
+    await emitAuthRejected(deps, {
+      status: 401,
+      reason: 'invalid_or_expired_token',
+      req,
+      tenantId: tenantId ?? null,
+      metadata: {
+        path: req.originalUrl || req.url,
+        method: req.method,
+        ...(tenantId ? { requestedTenantId: tenantId } : {}),
+      },
+    });
     return { allowed: false, status: 401, error: 'invalid or expired token' };
   }
   const identity = await deps.resolveIdentity(decoded);
   if (tenantId && !identity.isSuperAdmin && identity.tenantId !== tenantId) {
+    await emitAuthRejected(deps, {
+      status: 403,
+      reason: 'tenant_mismatch',
+      req,
+      actorUid: identity.uid ?? decoded?.uid ?? null,
+      actorEmail: identity.email ?? decoded?.email ?? null,
+      actorRole: identity.role,
+      tenantId: identity.tenantId ?? tenantId ?? null,
+      metadata: {
+        path: req.originalUrl || req.url,
+        method: req.method,
+        requestedTenantId: tenantId,
+      },
+    });
     return { allowed: false, status: 403, error: 'requester identity does not match requested tenant' };
   }
   return { allowed: true, identity, decodedToken: decoded };

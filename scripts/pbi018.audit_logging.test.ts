@@ -15,6 +15,8 @@ import {
   InMemoryAuditLogStore,
   hashIpAddress,
   redactAuditMetadata,
+  assertAuditIpSaltConfigured,
+  DEFAULT_AUDIT_IP_SALT,
   type AuditLogEntry,
   type AuditLogInput,
   AuditAuthorizationError,
@@ -313,4 +315,108 @@ test('RBACDiagnosticView.tsx - calls /api/admin/audit-logs and contains zero moc
     viewContent.includes('data-testid="audit-log-error"'),
     'RBACDiagnosticView must render explicit error state with data-testid="audit-log-error"'
   );
+});
+
+test('AuditLogService - assertAuditIpSaltConfigured fails fast when unset or equal to default salt', () => {
+  const prev = process.env.AUDIT_IP_SALT;
+  try {
+    delete process.env.AUDIT_IP_SALT;
+    assert.throws(
+      () => assertAuditIpSaltConfigured(),
+      /AUDIT_IP_SALT environment variable is required/,
+    );
+
+    process.env.AUDIT_IP_SALT = DEFAULT_AUDIT_IP_SALT;
+    assert.throws(
+      () => assertAuditIpSaltConfigured(),
+      /AUDIT_IP_SALT environment variable is required/,
+    );
+
+    process.env.AUDIT_IP_SALT = 'production-audit-salt-override';
+    assert.equal(assertAuditIpSaltConfigured(), 'production-audit-salt-override');
+  } finally {
+    if (prev !== undefined) {
+      process.env.AUDIT_IP_SALT = prev;
+    } else {
+      delete process.env.AUDIT_IP_SALT;
+    }
+  }
+});
+
+test('server.ts, seedDatabase.ts, and firebaseAdmin.ts - startup salt guard, security audit actions, and PII/secret log redaction', () => {
+  const serverContent = fs.readFileSync(path.resolve(process.cwd(), 'server.ts'), 'utf8');
+  const seedContent = fs.readFileSync(
+    path.resolve(process.cwd(), 'src/server/functions/seedDatabase.ts'),
+    'utf8',
+  );
+  const firebaseAdminContent = fs.readFileSync(
+    path.resolve(process.cwd(), 'src/server/firebaseAdmin.ts'),
+    'utf8',
+  );
+
+  // Startup AUDIT_IP_SALT validation inside startServer()
+  const startServerMatch = serverContent.match(/async function startServer\(\)\s*\{[\s\S]{0,300}/);
+  assert.ok(startServerMatch, 'startServer() must exist in server.ts');
+  assert.ok(
+    startServerMatch[0].includes('assertAuditIpSaltConfigured()'),
+    'startServer() must eagerly call assertAuditIpSaltConfigured() to fail fast on missing/default salt',
+  );
+
+  // Required security audit events emitted in server.ts
+  for (const action of ['auth.rejected', 'role.change', 'dossier.seal', 'dossier.export']) {
+    assert.ok(
+      serverContent.includes(`action: '${action}'`),
+      `server.ts must emit audit action '${action}'`,
+    );
+  }
+  assert.ok(
+    serverContent.includes('onAuthRejected: recordAuthRejectedAudit'),
+    'server.ts must wire onAuthRejected into auth guards',
+  );
+
+  // No raw PII or secret logging in devLoginHandler, stub provisioning, invite validation, seedDatabase, or firebaseAdmin
+  assert.ok(
+    !serverContent.includes('console.log("[DEV_LOGIN] Attempt received for:", req.body?.email)'),
+    'devLoginHandler must not log raw req.body.email',
+  );
+  assert.ok(
+    !serverContent.includes('console.log(`[DEV_LOGIN] Successfully generated custom token for ${match.email}`'),
+    'devLoginHandler must not log raw match.email',
+  );
+  assert.ok(
+    !serverContent.includes('Auto-creating missing Auth stub user for \'${targetUid}\' (${stub.email})'),
+    'verifyOrProvisionUser must not log raw stub.email',
+  );
+  assert.ok(
+    !serverContent.includes('Verifying token: ${cleanCode} for UID: ${uid}'),
+    'invite validation must not log raw invite token or raw uid',
+  );
+  assert.ok(
+    !seedContent.includes('Email: ${r.email} | Pass: ${r.password}'),
+    'seedDatabase.ts must not log raw seeded email or plaintext password',
+  );
+  assert.ok(
+    seedContent.includes('redactAuditMetadata'),
+    'seedDatabase.ts must redact seeded credential logs with redactAuditMetadata',
+  );
+  assert.ok(
+    !firebaseAdminContent.includes('saKey.trim().substring(0, 15)'),
+    'firebaseAdmin.ts must not log any prefix of FIREBASE_SERVICE_ACCOUNT_KEY',
+  );
+});
+
+test('SECURITY.md and docs/SECURITY.md - statutory POPIA s22 and Cybercrimes Act s54 runbook and retention policy', () => {
+  const rootSecurity = fs.readFileSync(path.resolve(process.cwd(), 'SECURITY.md'), 'utf8');
+  const docsSecurity = fs.readFileSync(path.resolve(process.cwd(), 'docs/SECURITY.md'), 'utf8');
+
+  assert.ok(
+    !docsSecurity.includes('RESEARCH_REQUIRED'),
+    'docs/SECURITY.md must not retain RESEARCH_REQUIRED placeholders',
+  );
+  assert.match(rootSecurity, /POPIA Section 22/i);
+  assert.match(rootSecurity, /Information Regulator/i);
+  assert.match(rootSecurity, /Cybercrimes Act Section 54/i);
+  assert.match(rootSecurity, /72 hours|72-hour/i);
+  assert.match(rootSecurity, /SAPS/i);
+  assert.match(rootSecurity, /Retention Schedule/i);
 });

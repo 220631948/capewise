@@ -382,5 +382,17 @@ describe('Valuation Objection Evidence Pack (PBI-010)', () => {
 
     assert.equal(testDomainEmail.isValid, false);
     assert.ok(testDomainEmail.errors.emailAddress);
+
+    const legacyPluralPlaceholderEmail = validateObjectorDetails({
+      fullName: 'Amina Patel',
+      idOrRegistrationNumber: '8907120145082',
+      role: 'OWNER',
+      contactPhone: '+27 83 555 0123',
+      emailAddress: 'rates-appeals@capewise.co.za',
+      postalAddress: '18 Wale Street, Bo-Kaap, Cape Town',
+    });
+
+    assert.equal(legacyPluralPlaceholderEmail.isValid, false);
+    assert.ok(legacyPluralPlaceholderEmail.errors.emailAddress);
   });
 });

@@ -219,6 +219,7 @@ async function startServer(timeoutMs = 90000): Promise<void> {
       ...process.env,
       PORT: String(port),
       NODE_ENV: 'production',
+      AUDIT_IP_SALT: process.env.AUDIT_IP_SALT || 'test-audit-ip-salt-local',
       FIRESTORE_EMULATOR_HOST: process.env.FIRESTORE_EMULATOR_HOST || '127.0.0.1:1',
       GCE_METADATA_HOST: process.env.GCE_METADATA_HOST || '127.0.0.1:1',
     },

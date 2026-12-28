@@ -333,3 +333,75 @@ test('dossier generate applies Enterprise white-label branding and falls back cl
     await new Promise<void>((resolve) => srv.close(() => resolve()));
   }
 });
+
+test('POST /api/planning/dossier/generate writes dossier.seal and dossier.export audit entries when getAuditLogService is provided', async () => {
+  const { AuditLogService, InMemoryAuditLogStore } = await import('../../services/audit/AuditLogService.ts');
+  const auditStore = new InMemoryAuditLogStore();
+  const auditService = new AuditLogService(auditStore, 'planning-dossier-audit-salt');
+
+  const auditedApp = express();
+  auditedApp.use(express.json());
+  auditedApp.use((req, _res, next) => {
+    (req as unknown as { auth?: unknown }).auth = {
+      identity: {
+        uid: 'planner-42',
+        email: 'planner@capetown.gov.za',
+        role: 'tenant_admin',
+        tenantId: 'tenant-plan',
+        isSuperAdmin: false,
+      },
+    };
+    next();
+  });
+  auditedApp.post(
+    '/api/planning/dossier/generate',
+    createPlanningDossierHandler({
+      getDb: () => null,
+      sanitizeAgentText,
+      clampInt: (v, def, min, max) => {
+        const n = v === undefined ? def : Number(v);
+        if (!Number.isFinite(n)) return def;
+        return Math.min(max, Math.max(min, Math.floor(n)));
+      },
+      planningError: (res, err) => {
+        res.status(err?.status || 500).json({
+          success: false,
+          error: err?.message || 'Planning request failed',
+          code: err?.code || 'PLANNING_ERROR',
+        });
+      },
+      resolvePlanningTenant: async () => ({ tenantId: 'tenant-plan' }),
+      verificationLedger: new Map<string, never>(),
+      getAuditLogService: () => auditService,
+    }),
+  );
+
+  const srv = await new Promise<Server>((resolve) => {
+    const s = auditedApp.listen(0, '127.0.0.1', () => resolve(s));
+  });
+  const addr = srv.address();
+  if (!addr || typeof addr === 'string') throw new Error('no ephemeral port');
+
+  try {
+    const res = await realFetch(`http://127.0.0.1:${addr.port}/api/planning/dossier/generate`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'x-correlation-id': 'corr-plan-001',
+      },
+      body: JSON.stringify({ erfNumber: '2048', suburb: 'Camps Bay', zoningCode: 'SR1', valuationZar: 8500000 }),
+    });
+    assert.equal(res.status, 200);
+    const json = (await res.json()) as { sha256Digest: string };
+
+    const entries = await auditStore.queryEntries({ tenantId: 'tenant-plan' });
+    const actions = entries.map((e) => e.action).sort();
+    assert.deepEqual(actions, ['dossier.export', 'dossier.seal']);
+    const sealEntry = entries.find((e) => e.action === 'dossier.seal');
+    assert.equal(sealEntry?.resourceId, json.sha256Digest.toLowerCase());
+    assert.equal(sealEntry?.correlationId, 'corr-plan-001');
+    assert.equal(sealEntry?.actor.email, 'p***@capetown.gov.za');
+  } finally {
+    await new Promise<void>((resolve) => srv.close(() => resolve()));
+  }
+});

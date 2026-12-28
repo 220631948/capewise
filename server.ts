@@ -551,6 +551,7 @@ import {
   resolveEffectiveTargetClaims,
   type AuthedRequest,
   type AuthGuardDeps,
+  type AuthRejectedAuditEvent,
 } from './src/server/authGuard.ts';
 import {
   buildPlacesNearbyCacheKey,
@@ -567,6 +568,8 @@ import {
   AuditLogService,
   FirestoreAuditLogStore,
   AuditAuthorizationError,
+  assertAuditIpSaltConfigured,
+  redactAuditMetadata,
 } from './src/services/audit/AuditLogService.ts';
 import {
   TenantInviteService,
@@ -832,6 +835,9 @@ if (typeof setInterval !== 'undefined') {
 }
 
 async function startServer() {
+  // Fail fast if AUDIT_IP_SALT is absent or still set to the legacy default salt.
+  assertAuditIpSaltConfigured();
+
   const app = express();
   const isProduction = process.env.NODE_ENV === 'production';
   let cspNonce: string | undefined;
@@ -1002,6 +1008,49 @@ async function startServer() {
   };
 
   // Phase 2: routes gate through the shared guard so authorization stays on
+  const getAuditLogService = (): AuditLogService => {
+    return new AuditLogService(new FirestoreAuditLogStore(getDb()));
+  };
+
+  const recordAuthRejectedAudit = async (event: AuthRejectedAuditEvent): Promise<void> => {
+    try {
+      const correlationId =
+        typeof event.req.headers?.['x-correlation-id'] === 'string'
+          ? event.req.headers['x-correlation-id']
+          : typeof event.req.headers?.['x-request-id'] === 'string'
+            ? event.req.headers['x-request-id']
+            : undefined;
+      await getAuditLogService().logEvent(
+        {
+          tenantId: event.tenantId || 'platform',
+          action: 'auth.rejected',
+          outcome: 'denied',
+          actor: {
+            uid: event.actorUid || 'anonymous',
+            email: event.actorEmail || undefined,
+            role: event.actorRole || undefined,
+            rawIp: event.req.ip,
+            userAgent:
+              typeof event.req.headers?.['user-agent'] === 'string'
+                ? event.req.headers['user-agent']
+                : undefined,
+          },
+          resourceType: 'http_route',
+          resourceId: event.req.path || event.req.url,
+          correlationId,
+          metadata: {
+            status: event.status,
+            reason: event.reason,
+            ...(event.metadata || {}),
+          },
+        },
+        { strict: false },
+      );
+    } catch {
+      // Non-strict: never convert a 401/403 denial into a 500 error.
+    }
+  };
+
   // one auditable path (guard wraps resolveRequesterIdentity - no parallel
   // logic). Built per request because adminApp/getDb() are read at call time
   // and may still be null before init completes.
@@ -1016,6 +1065,7 @@ async function startServer() {
       const deps: AuthGuardDeps = {
         verifyToken: (idToken) => adminAuth.verifyIdToken(idToken),
         resolveIdentity: (decoded) => resolveRequesterIdentity(decoded, { db }),
+        onAuthRejected: recordAuthRejectedAudit,
       };
       createRequireRole(roles, deps)(req, res, next);
     };
@@ -1027,7 +1077,17 @@ async function startServer() {
   const requireAuth = (options: { structuredErrors?: boolean; allowApiKey?: boolean } = {}): express.RequestHandler => {
     return (req, res, next) => {
       if (options.structuredErrors && !extractBearerToken(req) && !(options.allowApiKey && req.headers['x-api-key'])) {
-        res.status(401).json({ error: 'missing bearer token', code: 'UNAUTHENTICATED' });
+        void recordAuthRejectedAudit({
+          status: 401,
+          reason: 'missing_bearer_token',
+          req,
+          metadata: {
+            path: req.originalUrl || req.url,
+            method: req.method,
+          },
+        }).finally(() => {
+          res.status(401).json({ error: 'missing bearer token', code: 'UNAUTHENTICATED' });
+        });
         return;
       }
       const db = getDb();
@@ -1042,6 +1102,7 @@ async function startServer() {
       const deps: AuthGuardDeps = {
         verifyToken: (idToken) => adminAuth.verifyIdToken(idToken),
         resolveIdentity: (decoded) => resolveRequesterIdentity(decoded, { db }),
+        onAuthRejected: recordAuthRejectedAudit,
       };
       if (options.allowApiKey) {
         createRequireAuthOrApiKey(deps, { getDb }, options)(req, res, next);
@@ -1053,10 +1114,6 @@ async function startServer() {
 
   const requireMapsMediaAuth = (scope: MapsMediaScope): express.RequestHandler =>
     createRequireAuthOrMediaSignature(scope, requireAuth());
-
-  const getAuditLogService = (): AuditLogService => {
-    return new AuditLogService(new FirestoreAuditLogStore(getDb()));
-  };
 
   const getTenantInviteService = (): TenantInviteService => {
     return new TenantInviteService(new FirestoreTenantInviteStore(getDb()));
@@ -1300,7 +1357,11 @@ async function startServer() {
     });
 
     const devLoginHandler = async (req: express.Request, res: express.Response) => {
-      console.log("[DEV_LOGIN] Attempt received for:", req.body?.email);
+      const maskedAttemptEmail =
+        typeof req.body?.email === 'string'
+          ? redactAuditMetadata({ email: req.body.email }).email
+          : '[none]';
+      console.log("[DEV_LOGIN] Attempt received for:", maskedAttemptEmail);
       const { email, password } = req.body || {};
 
       const adminAuth = getAdminAuth();
@@ -1336,7 +1397,7 @@ async function startServer() {
         let customToken: string | null = null;
         try {
           customToken = await getAdminAuth()!.createCustomToken(match.uid, claims);
-          console.log(`[DEV_LOGIN] Successfully generated custom token for ${match.email}`);
+          console.log(`[DEV_LOGIN] Successfully generated custom token for uid=${match.uid}`);
         } catch (tokenErr) {
           console.warn(`[DEV_LOGIN] Custom token signing unavailable (${tokenErr.message}). Using direct devUser authentication.`);
         }
@@ -1481,6 +1542,7 @@ async function startServer() {
     const searchAccess = await enforceSearchAccess(req, requestedTenantId, {
       verifyToken: (idToken) => adminAuth!.verifyIdToken(idToken),
       resolveIdentity: (decoded) => resolveRequesterIdentity(decoded, { db: getDb() }),
+      onAuthRejected: recordAuthRejectedAudit,
     });
     if (searchAccess.allowed === false) {
       return res.status(searchAccess.status).json({ error: searchAccess.error });
@@ -2429,7 +2491,8 @@ async function startServer() {
 
       if (!authUser) {
         try {
-          console.log(`[verifyOrProvisionUser] Auto-creating missing Auth stub user for '${targetUid}' (${stub.email})...`);
+          const maskedStubEmail = redactAuditMetadata({ email: stub.email }).email;
+          console.log(`[verifyOrProvisionUser] Auto-creating missing Auth stub user for '${targetUid}' (${maskedStubEmail})...`);
           // No password is minted: these stub accounts are only ever reached via
           // server-minted custom tokens (impersonation), never via password sign-in.
           // A static shared password would be a standing login credential.
@@ -2744,6 +2807,32 @@ async function startServer() {
         createdAt: FieldValue.serverTimestamp()
       });
 
+      try {
+        await getAuditLogService().logEvent(
+          {
+            tenantId: tenantId || 'platform',
+            action: 'role.change',
+            outcome: 'success',
+            actor: {
+              uid: identity.uid || 'anonymous',
+              email: identity.email || undefined,
+              role: identity.role || undefined,
+              rawIp: req.ip,
+            },
+            resourceType: 'user',
+            resourceId: user.uid,
+            metadata: {
+              operation: 'create_user',
+              assignedRole: role,
+              targetEmail: email,
+            },
+          },
+          { strict: false },
+        );
+      } catch (auditErr) {
+        console.warn('[API CreateUser] Failed to record role.change audit log:', auditErr);
+      }
+
       res.json({ success: true, uid: user.uid, message: "User created and initialized successfully" });
     } catch (err) {
       console.error('Create User Error', err);
@@ -2806,6 +2895,32 @@ async function startServer() {
 
       // 5. Generate setup link
       const inviteLink = await getAdminAuth()!.generatePasswordResetLink(email);
+
+      try {
+        await getAuditLogService().logEvent(
+          {
+            tenantId: tenantId || 'platform',
+            action: 'role.change',
+            outcome: 'success',
+            actor: {
+              uid: decodedToken.uid,
+              email: decodedToken.email,
+              role: identity.role || undefined,
+              rawIp: req.ip,
+            },
+            resourceType: 'user',
+            resourceId: user.uid,
+            metadata: {
+              operation: 'admin_invite',
+              assignedRole: role,
+              targetEmail: email,
+            },
+          },
+          { strict: false },
+        );
+      } catch (auditErr) {
+        console.warn('[API AdminInvite] Failed to record role.change audit log:', auditErr);
+      }
 
       res.json({ success: true, inviteLink, message: "User invited successfully" });
     } catch (err) {
@@ -6502,6 +6617,7 @@ async function startServer() {
     planningError,
     resolvePlanningTenant,
     verificationLedger: DOSSIER_VERIFICATION_LEDGER,
+    getAuditLogService,
   };
 
   app.post(
@@ -6815,6 +6931,32 @@ async function startServer() {
       });
       const sealStore = new ReportSealStore({ db });
       await sealStore.saveSeal(sealRecord);
+      try {
+        const authIdentity = (req as any).auth?.identity;
+        await getAuditLogService().logEvent(
+          {
+            tenantId: sealRecord.tenantId || 'platform',
+            action: 'dossier.seal',
+            outcome: 'success',
+            actor: {
+              uid: authIdentity?.uid || 'anonymous',
+              email: authIdentity?.email || undefined,
+              role: authIdentity?.role || undefined,
+              rawIp: req.ip,
+            },
+            resourceType: 'due_diligence_dossier',
+            resourceId: sealRecord.id,
+            metadata: {
+              shortCode: sealRecord.shortCode,
+              parcelId: sg26,
+              dossierProfile: String(payload.dossierProfile || ''),
+            },
+          },
+          { strict: false },
+        );
+      } catch (auditErr) {
+        console.warn('[PermitWiseDossier] Failed to record dossier.seal audit log:', auditErr);
+      }
       res.json({
         status: 'sealed',
         sealId: sealRecord.id,
@@ -7493,6 +7635,32 @@ async function startServer() {
         { sealStore, blobStore }
       );
 
+      try {
+        await getAuditLogService().logEvent(
+          {
+            tenantId: fulfilled.sealRecord.tenantId || 'platform',
+            action: 'dossier.seal',
+            outcome: 'success',
+            actor: {
+              uid: rawBody.uid ? String(rawBody.uid) : 'payment_webhook',
+              email: typeof buyerEmail === 'string' ? buyerEmail : undefined,
+              rawIp: req.ip,
+            },
+            resourceType: 'commercial_dossier',
+            resourceId: fulfilled.sealRecord.id,
+            metadata: {
+              shortCode: fulfilled.sealRecord.shortCode,
+              erfNumber: fulfilled.sealRecord.erfNumber,
+              suburb: fulfilled.sealRecord.allotmentArea,
+              profile,
+            },
+          },
+          { strict: false },
+        );
+      } catch (auditErr) {
+        console.warn('[WEBHOOK_AUDIT] Failed to record dossier.seal audit log:', auditErr);
+      }
+
       const payload = {
         pspReference,
         sessionId,
@@ -7619,6 +7787,33 @@ async function startServer() {
         sealId: fulfilled.sealRecord.id,
       });
 
+      try {
+        await getAuditLogService().logEvent(
+          {
+            tenantId: tenantId || 'platform',
+            action: 'dossier.seal',
+            outcome: 'success',
+            actor: {
+              uid: userId || 'super_admin',
+              role: userRole,
+              rawIp: req.ip,
+            },
+            resourceType: 'commercial_dossier',
+            resourceId: fulfilled.sealRecord.id,
+            metadata: {
+              shortCode: fulfilled.sealRecord.shortCode,
+              orderId: result.orderId,
+              erfNumber: fulfilled.sealRecord.erfNumber,
+              suburb: fulfilled.sealRecord.allotmentArea,
+              profile,
+            },
+          },
+          { strict: false },
+        );
+      } catch (auditErr) {
+        console.warn('[ConciergeFulfill] Failed to record dossier.seal audit log:', auditErr);
+      }
+
       res.json({
         success: result.success,
         orderId: result.orderId,
@@ -7721,6 +7916,31 @@ async function startServer() {
       }
 
       const verifiedPdfBytes = 'pdfBytes' in fetched ? fetched.pdfBytes : Buffer.alloc(0);
+      try {
+        await getAuditLogService().logEvent(
+          {
+            tenantId: seal.tenantId || 'platform',
+            action: 'dossier.export',
+            outcome: 'success',
+            actor: {
+              uid: 'entitlement_token_holder',
+              email: verification.buyerEmail,
+              rawIp: req.ip,
+              userAgent: typeof req.headers['user-agent'] === 'string' ? req.headers['user-agent'] : undefined,
+            },
+            resourceType: 'commercial_dossier',
+            resourceId: seal.id,
+            metadata: {
+              shortCode: seal.shortCode,
+              erfNumber: seal.erfNumber,
+              byteLength: verifiedPdfBytes.length,
+            },
+          },
+          { strict: false },
+        );
+      } catch (auditErr) {
+        console.warn('[ArtifactDownload] Failed to record dossier.export audit log:', auditErr);
+      }
       res.setHeader('Content-Type', 'application/pdf');
       res.setHeader('Content-Disposition', `attachment; filename="capewise-dossier-${seal.shortCode}.pdf"`);
       res.setHeader('Content-Length', String(verifiedPdfBytes.length));
@@ -7925,6 +8145,7 @@ async function startServer() {
     sanitizeAgentText,
     clampInt,
     planningError,
+    getAuditLogService,
   };
 
   app.post(
@@ -8143,7 +8364,7 @@ async function startServer() {
       const uid = decodedToken.uid;
       const cleanCode = inviteCode.trim().toUpperCase();
 
-      console.log(`[API Invite] Verifying token: ${cleanCode} for UID: ${uid}`);
+      console.log('[API Invite] Verifying invite redemption request', redactAuditMetadata({ token: cleanCode }));
 
       // Invariant: Guard against silent rebinding: check caller's existing tenant in both users/{uid} and user_profiles/{uid}
       const [existingCallerSnap, existingProfileSnap] = await Promise.all([
@@ -8429,7 +8650,8 @@ async function startServer() {
       await db.collection('user_profiles').doc(targetUser.uid).set(firestoreUser, { merge: true });
 
       try {
-        await getAuditLogService().logEvent({
+        const auditService = getAuditLogService();
+        await auditService.logEvent({
           tenantId: targetTenantId,
           action: 'tenant.member.added',
           outcome: 'success',
@@ -8447,6 +8669,28 @@ async function startServer() {
             createdNewAccount: created,
           },
         });
+        await auditService.logEvent(
+          {
+            tenantId: targetTenantId,
+            action: 'role.change',
+            outcome: 'success',
+            actor: {
+              uid: decodedToken.uid,
+              email: decodedToken.email,
+              role: identity.role || undefined,
+              rawIp: req.ip,
+            },
+            resourceType: 'user',
+            resourceId: targetUser.uid,
+            metadata: {
+              operation: 'add_member',
+              assignedRole: role,
+              targetEmail: email,
+              createdNewAccount: created,
+            },
+          },
+          { strict: false },
+        );
       } catch (auditErr) {
         console.warn('[API AddMember] Failed to record audit log:', auditErr);
       }
@@ -8541,6 +8785,34 @@ async function startServer() {
         crudPermissions: currentPerms,
         updatedAt: new Date()
       });
+
+      try {
+        const { decodedToken, identity: callerIdentity } = (req as AuthedRequest).auth;
+        await getAuditLogService().logEvent(
+          {
+            tenantId: targetUserData?.tenantId || reqTenantId || 'platform',
+            action: 'role.change',
+            outcome: 'success',
+            actor: {
+              uid: decodedToken.uid,
+              email: decodedToken.email,
+              role: callerIdentity.role || undefined,
+              rawIp: req.ip,
+            },
+            resourceType: 'user_permissions',
+            resourceId: String(userId),
+            metadata: {
+              operation: 'update_permissions',
+              datasetId,
+              permissionType,
+              value,
+            },
+          },
+          { strict: false },
+        );
+      } catch (auditErr) {
+        console.warn('[API UserPermissions] Failed to record role.change audit log:', auditErr);
+      }
 
       res.json({ success: true, crudPermissions: currentPerms });
     } catch (err) {
@@ -8896,6 +9168,33 @@ async function startServer() {
         sqlHostConfigured: Boolean(process.env.SQL_HOST),
       });
       actionsTaken.push(...syncResult.actionsTaken);
+
+      try {
+        const { decodedToken, identity: callerIdentity } = (req as AuthedRequest).auth;
+        await getAuditLogService().logEvent(
+          {
+            tenantId: 'platform',
+            action: 'role.change',
+            outcome: 'success',
+            actor: {
+              uid: decodedToken.uid,
+              email: decodedToken.email,
+              role: callerIdentity.role || undefined,
+              rawIp: req.ip,
+            },
+            resourceType: 'user',
+            resourceId: targetUid ? String(targetUid) : 'bulk_sync',
+            metadata: {
+              operation: 'sync_user_roles',
+              desiredRole: desiredRole ?? null,
+              syncedCount: syncResult.syncedCount,
+            },
+          },
+          { strict: false },
+        );
+      } catch (auditErr) {
+        console.warn('[API SyncUserRoles] Failed to record role.change audit log:', auditErr);
+      }
 
       res.json({
         success: true,

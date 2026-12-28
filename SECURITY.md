@@ -108,3 +108,55 @@ Contributors must uphold the following invariants for every change.
 
 - Dependencies are continuously audited via **Dependabot** (automated PRs for vulnerable or outdated packages) and **CodeQL** static analysis in CI.
 - CI security workflows (`ci.yml`, `codeql.yml`) must pass before a merge to the trunk.
+
+## Incident Response & Statutory Breach Reporting Runbook
+
+CapeWise operates in South Africa and processes tenant account, valuation objection, and property-intelligence data subject to the **Protection of Personal Information Act, 2013 (POPIA)** and the **Cybercrimes Act, 2020 (Act 19 of 2020)**.
+
+### Escalation Roles & Ownership
+
+| Role | Primary Owner | Responsibilities |
+| --- | --- | --- |
+| **Security Incident Commander (IC)** | Platform Security / Engineering Lead | Triage severity, coordinate technical containment, preserve forensic evidence, and run post-incident review |
+| **Information Officer (POPIA)** | Designated Compliance Lead / Executive Officer | Assess POPIA Section 22 notification triggers, file Information Regulator notices, and approve affected data-subject communications |
+| **Legal & Regulatory Counsel** | Legal / Compliance Lead | Validate statutory thresholds under POPIA Section 22 and Cybercrimes Act Section 54, and oversee SAPS reporting |
+| **Tenant Notification Coordinator** | Customer Operations / Platform Lead | Deliver verified breach notices and remediation guidance to impacted `tenant_admin` contacts |
+
+### Audit Log Retention & Forensic Integrity Policy
+
+- **Storage & Scope**: Security and compliance events (`auth.rejected`, `role.change`, `dossier.seal`, `dossier.export`, `auth.onboard`, `tenant.invite.redeemed`, `tenant.member.added`, and billing/impersonation events) are recorded as immutable append-only records through `AuditLogService` into tenant-scoped (`/tenants/{tenantId}/auditLogs`) and platform-scoped (`/platform/auditLogs/entries`) collections.
+- **Privacy & Redaction**: Raw client IP addresses are never stored; client IPs are hashed with SHA-256 plus the mandatory server-side `AUDIT_IP_SALT` secret (validated at server startup). Passwords, bearer tokens, invite codes, and API keys are stripped, and email addresses are masked prior to persistence and stdout logging.
+- **Retention Schedule**:
+  - **Hot queryable tier (90 days)**: Immediately queryable via `GET /api/admin/audit-logs` for active incident triage and tenant compliance audits.
+  - **Cold archival tier (5 years minimum)**: Retained in immutable archival storage for 5 years from creation to satisfy POPIA accountability, statutory valuation objection evidence verification, and Cybercrimes Act evidentiary preservation.
+  - **Litigation / Incident Hold**: Any audit records associated with an active security incident, POPIA Section 22 notice, or SAPS Section 54 report are placed on indefinite legal hold until formally released by Legal & Regulatory Counsel.
+
+### POPIA Section 22 Breach Notification Procedure
+
+1. **Trigger**: Reasonable grounds exist to believe that personal information of a data subject has been accessed or acquired by any unauthorized person.
+2. **Timeline**:
+   - **0–4 hours (Triage)**: Security Incident Commander confirms scope, correlates `auth.rejected`, `role.change`, `dossier.seal`, and `dossier.export` audit records by `correlationId` and `ipHash`, and notifies the Information Officer.
+   - **4–24 hours (Containment & Assessment)**: Revoke compromised credentials/sessions, rotate affected secrets (`AUDIT_IP_SALT`, Firebase service account keys, API keys), and determine affected tenants and data categories.
+   - **As soon as reasonably possible (Notification)**: The Information Officer notifies both the **Information Regulator (South Africa)** (via the Information Regulator eServices portal / Security Compromise Notification Form SCN1) and affected data subjects / `tenant_admin` contacts, unless delayed at the written request of SAPS or the Information Regulator to avoid impeding a criminal investigation.
+3. **Mandatory POPIA Section 22(5) Notice Contents**:
+   - Description of the possible consequences of the security compromise.
+   - Description of the measures CapeWise has taken or intends to take to address the compromise.
+   - Recommendations on measures affected data subjects can take to mitigate potential adverse effects.
+   - Identity of the unauthorized person who accessed or acquired the personal information, if known.
+   - Contact details of the Information Officer (and GitHub Security Advisories / support escalation channel for follow-up).
+
+### Cybercrimes Act Section 54 Reporting Procedure (72-Hour SAPS Deadline)
+
+1. **Trigger**: CapeWise becomes aware that its computer system, API host, or cloud storage is involved in the commission of a Cybercrimes Act offence (including unlawful access, unlawful interception, data interference, ransomware/extortion, or cyber fraud).
+2. **Mandatory 72-Hour Statutory Deadline**:
+   - Within **72 hours of becoming aware** of the offence, Legal & Regulatory Counsel and the Information Officer must file a formal report with the **South African Police Service (SAPS)** Cybercrime Unit.
+3. **Mandatory Evidence Preservation**:
+   - Immediately snapshot and preserve all relevant immutable audit logs (`auth.rejected`, `role.change`, `dossier.seal`, `dossier.export`), request correlation IDs, salted IP hashes, cryptographic report seals, and server telemetry without alteration.
+   - Record chain-of-custody metadata (collector identity, UTC timestamp, SHA-256 digest of exported evidence bundles) for SAPS handover.
+
+### Post-Incident Review Checklist
+
+- [ ] Confirm root cause is remediated and covered by automated regression tests (`npm run test:all`, `npm run security:gate`).
+- [ ] Verify all compromised tokens, sessions, API keys, and service credentials have been rotated.
+- [ ] Confirm POPIA Section 22 notifications (Information Regulator + affected data subjects) and Cybercrimes Act Section 54 SAPS report (within 72 hours, if triggered) are logged with reference numbers.
+- [ ] Publish an internal post-mortem within 5 business days and update `docs/SECURITY.md` with any newly identified controls.

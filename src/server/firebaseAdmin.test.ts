@@ -143,3 +143,46 @@ test('firebaseAdmin accessors return null before initialization and typed instan
     }
   }
 });
+
+test('initializeServerAdminApp never logs any prefix of FIREBASE_SERVICE_ACCOUNT_KEY on JSON parse failure', async () => {
+  const prevSaKey = process.env.FIREBASE_SERVICE_ACCOUNT_KEY;
+  const sentinelPrefix = 'INVALID_SA_JSON_PREFIX_99887766';
+  process.env.FIREBASE_SERVICE_ACCOUNT_KEY = `${sentinelPrefix}_TRAILING_BODY`;
+
+  const capturedLogs: string[] = [];
+  const origLog = console.log;
+  const origError = console.error;
+  console.log = (...args: unknown[]) => {
+    capturedLogs.push(args.map((a) => String(a)).join(' '));
+  };
+  console.error = (...args: unknown[]) => {
+    capturedLogs.push(args.map((a) => String(a)).join(' '));
+  };
+
+  try {
+    for (const existing of getApps()) {
+      await deleteApp(existing);
+    }
+    const app = initializeServerAdminApp({ projectId: 'capewise-parse-fail-test' });
+    assert.ok(app, 'should fall back to ADC after invalid SA key JSON');
+
+    const combined = capturedLogs.join('\n');
+    assert.equal(
+      combined.includes(sentinelPrefix.slice(0, 15)),
+      false,
+      `Console output must not contain any prefix of FIREBASE_SERVICE_ACCOUNT_KEY. Got:\n${combined}`,
+    );
+    assert.match(combined, /value redacted/i);
+  } finally {
+    console.log = origLog;
+    console.error = origError;
+    if (prevSaKey !== undefined) {
+      process.env.FIREBASE_SERVICE_ACCOUNT_KEY = prevSaKey;
+    } else {
+      delete process.env.FIREBASE_SERVICE_ACCOUNT_KEY;
+    }
+    for (const existing of getApps()) {
+      await deleteApp(existing);
+    }
+  }
+});

@@ -82,6 +82,7 @@ const PLACEHOLDER_PHONE_DIGITS = new Set([
 const PLACEHOLDER_EMAILS = new Set([
   'owner@capewise.test',
   'rates-appeal@capewise.co.za',
+  'rates-appeals@capewise.co.za',
 ]);
 
 const PLACEHOLDER_ADDRESSES = new Set([

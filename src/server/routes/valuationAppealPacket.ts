@@ -67,18 +67,22 @@ import {
   buildBrandedFilename,
   embedBrandingLogoInPdf,
 } from '../../services/branding/pdfBrandingAdapter.ts';
+import { validateObjectorDetails } from '../../lib/objectorValidation.ts';
+import type { ObjectorDetails } from '../../types/valuationAppeal.ts';
+import type { AuditLogService } from '../../services/audit/AuditLogService.ts';
 
 export interface ValuationAppealPacketDependencies {
   getDb: () => any;
   sanitizeAgentText: (value: string, max?: number) => string;
   clampInt: (value: unknown, fallback: number, min: number, max: number) => number;
   planningError: (res: any, err: any) => void;
+  getAuditLogService?: () => AuditLogService;
 }
 
 export function createValuationAppealPacketHandler(
   deps: ValuationAppealPacketDependencies
 ): RequestHandler {
-  const { getDb, sanitizeAgentText, clampInt, planningError } = deps;
+  const { getDb, sanitizeAgentText, clampInt, planningError, getAuditLogService } = deps;
   return async (req, res) => {
       try {
         const rawTenantId = (req as any).auth?.identity?.tenantId;
@@ -100,17 +104,6 @@ export function createValuationAppealPacketHandler(
         const allotmentArea = sanitizeAgentText(raw.allotmentArea || suburb, 80);
         const sg21Code = sanitizeAgentText(raw.sg21Code || `C01600000000${erfNumber.padStart(8, '0')}`, 40);
 
-        const objector = raw.objector || {};
-        const fullName = sanitizeAgentText(objector.fullName || 'Registered Property Owner', 80);
-        const idOrReg = sanitizeAgentText(objector.idOrRegistrationNumber || '8501015024088', 40);
-        const role = sanitizeAgentText(objector.role || 'OWNER', 30);
-        const contactPhone = sanitizeAgentText(objector.contactPhone || '+27 (0)21 400 1111', 30);
-        const emailAddress = sanitizeAgentText(objector.emailAddress || 'rates-appeals@capewise.co.za', 80);
-        const postalAddress = sanitizeAgentText(objector.postalAddress || streetAddress, 120);
-
-        const rollValuationZar = clampInt(raw.rollValuationZar, 4850000, 10000, 1000000000);
-        const proposedValuationZar = clampInt(raw.proposedValuationZar, 3950000, 10000, 1000000000);
-
         let coordLng = 18.4241;
         let coordLat = -33.9249;
         if (Array.isArray(raw.coordinates) && raw.coordinates.length === 2) {
@@ -125,6 +118,48 @@ export function createValuationAppealPacketHandler(
             code: 'NULL_ISLAND'
           });
         }
+
+        const rawObjector =
+          raw.objector && typeof raw.objector === 'object' && !Array.isArray(raw.objector)
+            ? (raw.objector as Record<string, unknown>)
+            : {};
+        const objectorRole =
+          typeof rawObjector.role === 'string' && rawObjector.role.trim()
+            ? (rawObjector.role.trim().toUpperCase() as ObjectorDetails['role'])
+            : 'OWNER';
+        const objectorValidation = validateObjectorDetails({
+          fullName: typeof rawObjector.fullName === 'string' ? rawObjector.fullName : '',
+          idOrRegistrationNumber:
+            typeof rawObjector.idOrRegistrationNumber === 'string'
+              ? rawObjector.idOrRegistrationNumber
+              : '',
+          role: objectorRole,
+          contactPhone: typeof rawObjector.contactPhone === 'string' ? rawObjector.contactPhone : '',
+          emailAddress: typeof rawObjector.emailAddress === 'string' ? rawObjector.emailAddress : '',
+          postalAddress: typeof rawObjector.postalAddress === 'string' ? rawObjector.postalAddress : '',
+          ...(typeof rawObjector.representativeCapacity === 'string'
+            ? { representativeCapacity: rawObjector.representativeCapacity }
+            : {}),
+        });
+
+        if (!objectorValidation.isValid) {
+          return res.status(400).json({
+            success: false,
+            error: 'Valid objector particulars are required to lodge an MPRA Section 49 objection.',
+            code: 'INVALID_OBJECTOR_DETAILS',
+            fieldErrors: objectorValidation.errors,
+          });
+        }
+
+        const fullName = sanitizeAgentText(objectorValidation.sanitized.fullName, 80);
+        const idOrReg = sanitizeAgentText(objectorValidation.sanitized.idOrRegistrationNumber, 40);
+        const role = sanitizeAgentText(objectorValidation.sanitized.role || 'OWNER', 30);
+        const contactPhone = sanitizeAgentText(objectorValidation.sanitized.contactPhone, 30);
+        const emailAddress = sanitizeAgentText(objectorValidation.sanitized.emailAddress, 80);
+        const postalAddress = sanitizeAgentText(objectorValidation.sanitized.postalAddress, 120);
+
+        const rollValuationZar = clampInt(raw.rollValuationZar, 4850000, 10000, 1000000000);
+        const proposedValuationZar = clampInt(raw.proposedValuationZar, 3950000, 10000, 1000000000);
 
         const currentMatrix = coctFY2025(rollValuationZar, isCommercial ? 'Commercial' : 'Single Residential 1');
         const proposedMatrix = coctFY2025(proposedValuationZar, isCommercial ? 'Commercial' : 'Single Residential 1');
@@ -488,6 +523,71 @@ export function createValuationAppealPacketHandler(
             await subStore.recordExportUsage(tenantId);
           } catch (storageErr) {
             console.warn('[ValuationObjection] Storage warning:', storageErr);
+          }
+        }
+
+        if (getAuditLogService) {
+          const authIdentity = (req as unknown as {
+            auth?: { identity?: { uid?: string; email?: string; role?: string } };
+          }).auth?.identity;
+          const actor = {
+            uid: authIdentity?.uid || 'anonymous',
+            email: authIdentity?.email || undefined,
+            role: authIdentity?.role || undefined,
+            rawIp: req.ip,
+            userAgent: typeof req.headers['user-agent'] === 'string' ? req.headers['user-agent'] : undefined,
+          };
+          const correlationId =
+            typeof req.headers['x-correlation-id'] === 'string'
+              ? req.headers['x-correlation-id']
+              : typeof req.headers['x-request-id'] === 'string'
+                ? req.headers['x-request-id']
+                : undefined;
+          try {
+            const auditService = getAuditLogService();
+            await auditService.logEvent(
+              {
+                tenantId,
+                action: 'dossier.seal',
+                outcome: 'success',
+                actor,
+                resourceType: 'valuation_objection_pack',
+                resourceId: sealDigest,
+                correlationId,
+                metadata: {
+                  packetId,
+                  objectionNumber,
+                  shortCode,
+                  erfNumber,
+                  suburb,
+                  formType,
+                },
+              },
+              { strict: false },
+            );
+            await auditService.logEvent(
+              {
+                tenantId,
+                action: 'dossier.export',
+                outcome: 'success',
+                actor,
+                resourceType: 'valuation_objection_pack',
+                resourceId: packetId,
+                correlationId,
+                metadata: {
+                  objectionNumber,
+                  sealHash: sealDigest,
+                  shortCode,
+                  filename,
+                  erfNumber,
+                  suburb,
+                  formType,
+                },
+              },
+              { strict: false },
+            );
+          } catch (auditErr) {
+            console.warn('[ValuationObjection] Failed to record audit log:', auditErr);
           }
         }
 

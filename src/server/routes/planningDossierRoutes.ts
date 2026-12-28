@@ -80,6 +80,7 @@ import {
 } from '../../utils/coordinateGuards.ts';
 import type { ErfRecord } from '../../types/spatial.ts';
 import type { VerificationLedgerWritable } from './dossierVerificationLedger.ts';
+import type { AuditLogService } from '../../services/audit/AuditLogService.ts';
 
 export interface PlanningDossierDependencies {
   getDb: () => any;
@@ -88,10 +89,19 @@ export interface PlanningDossierDependencies {
   planningError: (res: any, err: any) => void;
   resolvePlanningTenant: (req: any) => Promise<{ tenantId: string }>;
   verificationLedger: VerificationLedgerWritable;
+  getAuditLogService?: () => AuditLogService;
 }
 
 export function createPlanningDossierHandler(deps: PlanningDossierDependencies): RequestHandler {
-  const { getDb, sanitizeAgentText, clampInt, planningError, resolvePlanningTenant, verificationLedger } = deps;
+  const {
+    getDb,
+    sanitizeAgentText,
+    clampInt,
+    planningError,
+    resolvePlanningTenant,
+    verificationLedger,
+    getAuditLogService,
+  } = deps;
   return async (req, res) => {
     try {
       const { tenantId } = await resolvePlanningTenant(req);
@@ -344,6 +354,67 @@ export function createPlanningDossierHandler(deps: PlanningDossierDependencies):
         tenantId
       };
       verificationLedger.set(sha256Digest.toLowerCase(), record);
+
+      if (getAuditLogService) {
+        const authIdentity = (req as unknown as {
+          auth?: { identity?: { uid?: string; email?: string; role?: string } };
+        }).auth?.identity;
+        const actor = {
+          uid: authIdentity?.uid || 'anonymous',
+          email: authIdentity?.email || undefined,
+          role: authIdentity?.role || undefined,
+          rawIp: req.ip,
+          userAgent: typeof req.headers['user-agent'] === 'string' ? req.headers['user-agent'] : undefined,
+        };
+        const correlationId =
+          typeof req.headers['x-correlation-id'] === 'string'
+            ? req.headers['x-correlation-id']
+            : typeof req.headers['x-request-id'] === 'string'
+              ? req.headers['x-request-id']
+              : undefined;
+        try {
+          const auditService = getAuditLogService();
+          await auditService.logEvent(
+            {
+              tenantId,
+              action: 'dossier.seal',
+              outcome: 'success',
+              actor,
+              resourceType: 'due_diligence_dossier',
+              resourceId: sha256Digest.toLowerCase(),
+              correlationId,
+              metadata: {
+                dossierId,
+                erfNumber,
+                suburb,
+                zoningCode,
+              },
+            },
+            { strict: false },
+          );
+          await auditService.logEvent(
+            {
+              tenantId,
+              action: 'dossier.export',
+              outcome: 'success',
+              actor,
+              resourceType: 'due_diligence_dossier',
+              resourceId: dossierId,
+              correlationId,
+              metadata: {
+                sha256Digest: sha256Digest.toLowerCase(),
+                filename,
+                erfNumber,
+                suburb,
+                zoningCode,
+              },
+            },
+            { strict: false },
+          );
+        } catch (auditErr) {
+          console.warn('[PlanningDossier] Failed to record audit log:', auditErr);
+        }
+      }
 
       res.json({
         success: true,

@@ -149,6 +149,7 @@ async function startServer(extraEnv: Record<string, string | undefined>) {
     PATH: process.env.PATH,
     HOME: process.env.HOME,
     NODE_ENV: 'production',
+    AUDIT_IP_SALT: 'test-audit-ip-salt-local',
     GOOGLE_CLOUD_PROJECT: PROJECT_ID,
     GCLOUD_PROJECT: PROJECT_ID,
     FIREBASE_AUTH_EMULATOR_HOST: authStub.host,

@@ -33,6 +33,7 @@ for (const configuration of ['unconfigured', 'mock', 'merchant'] as const) {
       PATH: process.env.PATH,
       HOME: process.env.HOME,
       NODE_ENV: 'production',
+      AUDIT_IP_SALT: 'test-audit-ip-salt-local',
       FIRESTORE_EMULATOR_HOST: '127.0.0.1:1',
       GCE_METADATA_HOST: '127.0.0.1:1',
       PORT: String(port),

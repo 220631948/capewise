@@ -147,6 +147,7 @@ jobs:
           # "Server failed to start".
           PORT: 3001
           CORS_ORIGINS: http://127.0.0.1:3001
+          AUDIT_IP_SALT: ci-lighthouse-ephemeral-salt
         run: |
           # Start server in background
           nohup node dist/server.cjs > server.log 2>&1 &

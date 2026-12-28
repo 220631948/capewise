@@ -46,14 +46,25 @@ import { createValuationAppealPacketHandler } from './valuationAppealPacket.ts';
 import { sanitizeAgentText } from '../text/sanitizeAgentText.ts';
 import { coctFY2025 } from '../../services/SpatialComputationService.ts';
 import { computeCanonicalPayloadDigest } from '../../services/reports/ReportSealEngine.ts';
+import { AuditLogService, InMemoryAuditLogStore } from '../../services/audit/AuditLogService.ts';
+
+const VALID_OBJECTOR = {
+  fullName: 'Thabo Mokoena',
+  idOrRegistrationNumber: '8804155123084',
+  role: 'OWNER',
+  contactPhone: '+27 82 555 0198',
+  emailAddress: 'thabo.mokoena@propertyowners.co.za',
+  postalAddress: '14 Kloof Street, Gardens, Cape Town, 8001',
+};
 
 const realFetch = globalThis.fetch;
 let server: Server | undefined;
 let baseUrl = '';
 
 function mount(options?: {
-  auth?: { identity?: { uid?: string; tenantId?: string | null; role?: string; isSuperAdmin?: boolean } } | null;
+  auth?: { identity?: { uid?: string; tenantId?: string | null; role?: string; isSuperAdmin?: boolean; email?: string } } | null;
   db?: any;
+  getAuditLogService?: () => AuditLogService;
 }) {
   const app = express();
   app.use(express.json());
@@ -91,6 +102,7 @@ function mount(options?: {
           code: err?.code || 'PLANNING_ERROR',
         });
       },
+      ...(options?.getAuditLogService ? { getAuditLogService: options.getAuditLogService } : {}),
     })
   );
   return app;
@@ -123,7 +135,7 @@ after(() => server?.close());
 
 test('generate-packet returns a valid PDF and unchanged success shape', async () => {
   await start();
-  const res = await post({ erfNumber: '1042', suburb: 'Retreat' });
+  const res = await post({ erfNumber: '1042', suburb: 'Retreat', objector: VALID_OBJECTOR });
   assert.equal(res.status, 200);
   const json: any = await res.json();
   assert.equal(json.success, true);
@@ -142,7 +154,12 @@ test('generate-packet delegates statutory rates to coctFY2025', async () => {
   const current = coctFY2025(4850000, 'Single Residential 1');
   const proposed = coctFY2025(3950000, 'Single Residential 1');
   const expectedSavings = Math.max(0, current.monthlyPropertyRatesZar - proposed.monthlyPropertyRatesZar);
-  const res = await post({ erfNumber: '1042', rollValuationZar: 4850000, proposedValuationZar: 3950000 });
+  const res = await post({
+    erfNumber: '1042',
+    rollValuationZar: 4850000,
+    proposedValuationZar: 3950000,
+    objector: VALID_OBJECTOR,
+  });
   assert.equal(res.status, 200);
   const json: any = await res.json();
   assert.equal(json.summary.currentRollValuationZar, 4850000);
@@ -230,7 +247,7 @@ test('generate-packet ignores spoofed x-tenant-id header and seals/charges verif
         'content-type': 'application/json',
         'x-tenant-id': 'tenant-b',
       },
-      body: JSON.stringify({ erfNumber: '1042', suburb: 'Retreat' }),
+      body: JSON.stringify({ erfNumber: '1042', suburb: 'Retreat', objector: VALID_OBJECTOR }),
     });
 
     assert.equal(res.status, 200);
@@ -379,7 +396,7 @@ test('generate-packet applies Enterprise white-label branding with unreachable l
     const res = await realFetch(`${started.baseUrl}/api/valuation/appeal/generate-packet`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ erfNumber: '7711', suburb: 'Claremont' }),
+      body: JSON.stringify({ erfNumber: '7711', suburb: 'Claremont', objector: VALID_OBJECTOR }),
     });
     assert.equal(res.status, 200);
     const json: any = await res.json();
@@ -388,6 +405,95 @@ test('generate-packet applies Enterprise white-label branding with unreachable l
     assert.ok(json.seal.hash && json.seal.shortCode);
     const pdf = Buffer.from(json.pdfBase64, 'base64').toString('latin1');
     assert.ok(pdf.startsWith('%PDF-'), 'branded valuation appeal PDF must generate despite unreachable logo');
+  } finally {
+    await new Promise<void>((resolve) => started.server.close(() => resolve()));
+  }
+});
+
+test('generate-packet rejects missing or placeholder objector particulars with HTTP 400 and never substitutes 8501015024088', async () => {
+  const missingRes = await post({ erfNumber: '1042', suburb: 'Retreat' });
+  assert.equal(missingRes.status, 400);
+  const missingJson = (await missingRes.json()) as {
+    success: boolean;
+    code: string;
+    fieldErrors: Record<string, string>;
+  };
+  assert.equal(missingJson.success, false);
+  assert.equal(missingJson.code, 'INVALID_OBJECTOR_DETAILS');
+  assert.ok(missingJson.fieldErrors.fullName);
+  assert.ok(missingJson.fieldErrors.idOrRegistrationNumber);
+  assert.ok(missingJson.fieldErrors.contactPhone);
+  assert.ok(missingJson.fieldErrors.emailAddress);
+  assert.ok(missingJson.fieldErrors.postalAddress);
+
+  const placeholderRes = await post({
+    erfNumber: '1042',
+    suburb: 'Retreat',
+    objector: {
+      fullName: 'Registered Property Owner',
+      idOrRegistrationNumber: '8501015024088',
+      role: 'OWNER',
+      contactPhone: '+27 (0)21 400 1111',
+      emailAddress: 'rates-appeals@capewise.co.za',
+      postalAddress: 'N/A',
+    },
+  });
+  assert.equal(placeholderRes.status, 400);
+  const placeholderJson = (await placeholderRes.json()) as {
+    success: boolean;
+    code: string;
+    fieldErrors: Record<string, string>;
+  };
+  assert.equal(placeholderJson.success, false);
+  assert.equal(placeholderJson.code, 'INVALID_OBJECTOR_DETAILS');
+  assert.ok(placeholderJson.fieldErrors.fullName);
+  assert.ok(placeholderJson.fieldErrors.idOrRegistrationNumber);
+  assert.ok(placeholderJson.fieldErrors.contactPhone);
+  assert.ok(placeholderJson.fieldErrors.emailAddress);
+  assert.ok(placeholderJson.fieldErrors.postalAddress);
+});
+
+test('generate-packet writes dossier.seal and dossier.export audit entries to AuditLogStore', async () => {
+  const auditStore = new InMemoryAuditLogStore();
+  const auditService = new AuditLogService(auditStore, 'valuation-audit-test-salt');
+  const started = await startServerFor(
+    mount({
+      auth: {
+        identity: {
+          uid: 'auditor-1',
+          email: 'auditor@propertyowners.co.za',
+          tenantId: 'tenant-audit',
+          role: 'tenant_admin',
+          isSuperAdmin: false,
+        },
+      },
+      getAuditLogService: () => auditService,
+    }),
+  );
+
+  try {
+    const res = await realFetch(`${started.baseUrl}/api/valuation/appeal/generate-packet`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'x-correlation-id': 'corr-val-001',
+      },
+      body: JSON.stringify({ erfNumber: '1042', suburb: 'Retreat', objector: VALID_OBJECTOR }),
+    });
+    assert.equal(res.status, 200);
+    const json = (await res.json()) as { seal: { hash: string } };
+
+    const entries = await auditStore.queryEntries({ tenantId: 'tenant-audit' });
+    const actions = entries.map((e) => e.action).sort();
+    assert.deepEqual(actions, ['dossier.export', 'dossier.seal']);
+    for (const entry of entries) {
+      assert.equal(entry.outcome, 'success');
+      assert.equal(entry.correlationId, 'corr-val-001');
+      assert.equal(entry.actor.email, 'a***@propertyowners.co.za');
+      assert.equal(entry.actor.ipHash?.length, 32);
+    }
+    const sealEntry = entries.find((e) => e.action === 'dossier.seal');
+    assert.equal(sealEntry?.resourceId, json.seal.hash);
   } finally {
     await new Promise<void>((resolve) => started.server.close(() => resolve()));
   }
