@@ -495,7 +495,12 @@ describe('Requirement 4 — Live parcelLookup adapter and route wiring', () => {
     );
 
     assert.equal(requestedUrls.length, 3);
-    assert.ok(requestedUrls.every((u) => u.includes('services6.arcgis.com')));
+    assert.ok(
+      requestedUrls.every((u) => {
+        const parsed = new URL(u);
+        return parsed.protocol === 'https:' && parsed.hostname === 'services6.arcgis.com';
+      })
+    );
   });
 
   it('agentStreamRoutes passes a working parcelLookup dependency into createEngine', async () => {
