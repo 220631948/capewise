@@ -59,6 +59,7 @@ import {
 } from '@/components/ui';
 import { ProvenanceBadge } from '@/components/ui/SourceBadge';
 import { COMMERCIAL_CHECKOUT_EVENT } from '@/layouts/useCommercialCheckoutRouting';
+import { PLAN_CATALOG } from '@/services/billing/planCatalog';
 import { resolveApiUrl } from '@/utils/apiConfig';
 import { auth } from '@/lib/firebase';
 import type { TwoBranchComparisonResult } from '@/types/solarDispatch';
@@ -776,17 +777,19 @@ export const InsightsTab: React.FC = () => {
                 <CardHeader className="flex items-center justify-between">
                   <div>
                     <CardTitle className="text-sm text-surface-900 font-bold">Sealed Report</CardTitle>
-                    <CardDescription className="text-xs text-surface-500">Paid · entitlement-gated</CardDescription>
+                    <CardDescription className="text-xs text-surface-500">
+                      {PLAN_CATALOG.pro.name} plan · R{PLAN_CATALOG.pro.monthlyPriceZar}/mo
+                    </CardDescription>
                   </div>
                   <Badge variant="outline" className="text-xs bg-surface-100 text-surface-500 border-surface-200">
-                    Paid
+                    {PLAN_CATALOG.pro.name} · R{PLAN_CATALOG.pro.monthlyPriceZar}/mo
                   </Badge>
                 </CardHeader>
                 <CardContent>
                   <p className="text-xs text-surface-600 mb-3">
                     Evidence manifest sealed with SHA-256 over source-snapshot bytes for verifiable
-                    submissions. Upgrade your workspace plan in self-serve billing to unlock sealed
-                    reports.
+                    submissions. Upgrade to {PLAN_CATALOG.pro.name} (R{PLAN_CATALOG.pro.monthlyPriceZar}/mo)
+                    in self-serve billing to unlock sealed reports.
                   </p>
                   <Button
                     type="button"
@@ -802,7 +805,9 @@ export const InsightsTab: React.FC = () => {
                     ) : (
                       <>
                         <Lock className="h-4 w-4 mr-2" aria-hidden="true" />
-                        {entitled ? 'Download Sealed Report (PDF)' : 'Upgrade for Sealed Report'}
+                        {entitled
+                          ? 'Download Sealed Report (PDF)'
+                          : `Upgrade to ${PLAN_CATALOG.pro.name} (R${PLAN_CATALOG.pro.monthlyPriceZar}/mo)`}
                       </>
                     )}
                   </Button>

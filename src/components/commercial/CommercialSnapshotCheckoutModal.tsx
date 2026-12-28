@@ -673,7 +673,11 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
                 ) : (
                   <CreditCard className="w-4 h-4 mr-2" />
                 )}
-                {state === 'session' ? 'Redirecting to payment…' : 'Create Checkout Session'}
+                {state === 'session'
+                  ? 'Redirecting to payment…'
+                  : selectedProfile === 'TIER_1_FACTUAL'
+                    ? `Pay R${DOSSIER_TIERS.TIER_1_FACTUAL.priceZar} for Fact Pack`
+                    : `Pay R${DOSSIER_TIERS.TIER_2_FEASIBILITY.priceZar} for Feasibility Dossier`}
               </Button>
 
               {session && (

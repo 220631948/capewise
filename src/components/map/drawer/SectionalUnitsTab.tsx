@@ -64,6 +64,7 @@ import type { ParcelRecord } from '@/types/domain';
 import type { DrawerTabComponentProps } from './types';
 import { useOptionalAuth } from '@/contexts/AuthContext';
 import { useEntitlement } from '@/hooks/useEntitlement';
+import { PLAN_CATALOG } from '@/services/billing/planCatalog';
 import { coctFY2025 } from '@/services/SpatialComputationService';
 import { formatZar } from '@/utils/formatters';
 
@@ -273,13 +274,25 @@ export const SectionalUnitsTab: React.FC<SectionalUnitsTabProps> = ({
         <h3 className="text-sm font-semibold text-fg-primary mb-1">
           Sectional scheme roster
         </h3>
-        <p className="text-xs text-fg-secondary mb-4 leading-relaxed">
+        <p className="text-xs text-fg-secondary mb-3 leading-relaxed">
           This erf belongs to a registered sectional scheme with{' '}
           <span className="font-mono tabular-nums text-fg-secondary">
             {scheme.totalSections} unit{scheme.totalSections !== 1 ? 's' : ''}
           </span>{' '}
-          registered. Unit roster, participation quotas and valuations are Pro-tier content.
+          registered. Unit roster, participation quotas and valuations are included in the{' '}
+          <span className="font-semibold text-fg-primary">
+            {PLAN_CATALOG.pro.name} plan (R{PLAN_CATALOG.pro.monthlyPriceZar}/mo)
+          </span>
+          .
         </p>
+        <ul className="mb-4 space-y-1 rounded-lg border border-border-default/60 bg-surface-50/70 px-3 py-2 text-left text-[11px] text-fg-secondary">
+          {PLAN_CATALOG.pro.features.slice(0, 3).map((item) => (
+            <li key={item} className="flex items-start gap-1.5">
+              <span className="mt-1 h-1.5 w-1.5 shrink-0 rounded-full bg-primary-600" aria-hidden="true" />
+              <span>{item}</span>
+            </li>
+          ))}
+        </ul>
         <Button
           type="button"
           size="sm"
@@ -292,7 +305,9 @@ export const SectionalUnitsTab: React.FC<SectionalUnitsTabProps> = ({
           }}
           className="min-h-[44px] w-full min-w-0 text-xs font-semibold bg-primary-600 hover:bg-primary-700 text-surface-50 shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
         >
-          <span>Upgrade to Pro to view roster</span>
+          <span className="truncate">
+            Upgrade to {PLAN_CATALOG.pro.name} (R{PLAN_CATALOG.pro.monthlyPriceZar}/mo)
+          </span>
         </Button>
       </section>
     );

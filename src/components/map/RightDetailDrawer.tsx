@@ -117,6 +117,7 @@ import {
 import { TabsContent } from '@/components/ui/Tabs';
 import { useDestructiveAction } from '@/contexts/DestructiveActionContext';
 import {
+  DOSSIER_TIERS,
   SAMPLE_SEA_POINT_PDF_HREF,
   type DossierProfile,
 } from '@/components/commercial/DossierTierComparisonTable';
@@ -775,10 +776,12 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
                   setIsCommercialModalOpen(true);
                 }}
                 className="min-h-[44px] min-w-0 max-w-full text-xs bg-state-success-solid hover:bg-state-success-solid/90 text-state-success-on-solid font-bold flex items-center gap-1.5 px-3 rounded-lg shadow-sm cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
-                title="Get statutory property feasibility dossier and cryptographic verification seal"
+                title={`Get a sealed property dossier — R${DOSSIER_TIERS.TIER_1_FACTUAL.priceZar} Fact Pack or R${DOSSIER_TIERS.TIER_2_FEASIBILITY.priceZar} Feasibility Dossier`}
               >
                 <FileStack className="h-3.5 w-3.5 shrink-0" />
-                <span className="truncate">Export Dossier</span>
+                <span className="truncate">
+                  Export Dossier (from R{DOSSIER_TIERS.TIER_1_FACTUAL.priceZar})
+                </span>
               </Button>
 
               <DropdownMenu>

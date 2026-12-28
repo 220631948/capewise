@@ -137,6 +137,11 @@ test('4. Submitting invalid seal renders error alert without Invalid Date or PBI
     assert.ok(!text.includes('Unregistered Digest'), '400 error should not populate verification card');
     assert.ok(!text.includes('Invalid Date'), 'Must never render Invalid Date');
     assert.ok(!/\b(?:PBI|ADR|SPEC)-\d+/i.test(text), `Must not expose governance markers in UI text: ${text}`);
+    assert.strictEqual(
+      container.querySelector('[data-testid="verify-conversion-footer"]'),
+      null,
+      'Conversion footer should only render when a verification result renders'
+    );
   } finally {
     await act(async () => {
       root.unmount();
@@ -211,6 +216,14 @@ test('5. Verification card with missing/invalid verifiedAt and scheme warning re
     assert.ok(!text.includes('ADR-0022'), 'Must not expose ADR-0022');
     assert.ok(!text.includes('PBI-042'), 'Must not expose PBI-042');
     assert.ok(!/\b(?:PBI|ADR|SPEC)-\d+/i.test(text), 'Must not expose any PBI-/ADR-/SPEC- token');
+
+    const conversionFooter = container.querySelector('[data-testid="verify-conversion-footer"]');
+    assert.ok(conversionFooter, 'Conversion footer must render below technical identifiers on verified result');
+    const footerText = conversionFooter.textContent || '';
+    assert.ok(footerText.includes('R199 Fact Pack'), 'Conversion footer must mention R199 Fact Pack');
+    assert.ok(footerText.includes('R450 Feasibility Dossier'), 'Conversion footer must mention R450 Feasibility Dossier');
+    assert.ok(conversionFooter.querySelector('a[href="/app/map"]'), 'Conversion footer must link to /app/map');
+    assert.ok(conversionFooter.querySelector('a[href="/rates"]'), 'Conversion footer must link to /rates');
   } finally {
     await act(async () => {
       root.unmount();

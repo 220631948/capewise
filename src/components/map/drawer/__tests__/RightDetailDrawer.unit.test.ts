@@ -12,7 +12,11 @@
 
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import React from 'react';
+import { DOSSIER_TIERS } from '@/components/commercial/DossierTierComparisonTable';
 import { DrawerTabBar, CANONICAL_DRAWER_TABS } from '../DrawerTabBar';
 import { PropertyTab } from '../PropertyTab';
 import { PlanningTab } from '../PlanningTab';
@@ -381,6 +385,17 @@ describe('RightDetailDrawer & Tab Architecture Unit Tests', () => {
     assert.deepStrictEqual(
       [...LAZY_DRAWER_TAB_CHUNKS].sort(),
       ['DealsTab', 'EnvironmentTab', 'PlanningTab', 'PropertyTab', 'ValuationTab'],
+    );
+  });
+
+  test('14. RightDetailDrawer primary Export Dossier CTA surfaces canonical R199 starting price from DOSSIER_TIERS', () => {
+    const here = path.dirname(fileURLToPath(import.meta.url));
+    const drawerSrc = fs.readFileSync(path.resolve(here, '../../RightDetailDrawer.tsx'), 'utf8');
+    assert.strictEqual(DOSSIER_TIERS.TIER_1_FACTUAL.priceZar, 199);
+    assert.match(
+      drawerSrc,
+      /Export Dossier \(from R\{DOSSIER_TIERS\.TIER_1_FACTUAL\.priceZar\}\)/,
+      'RightDetailDrawer primary CTA must render the starting R199 price from DOSSIER_TIERS.TIER_1_FACTUAL.priceZar',
     );
   });
 });

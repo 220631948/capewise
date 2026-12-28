@@ -187,6 +187,8 @@ describe('GuestMapTip', () => {
   it('renders for guests, persists dismissal in localStorage, and stays hidden once dismissed', async () => {
     const container = await mountTip({ user: null, isAuthReady: true });
     assert.ok(container.textContent?.includes('Explore Cape Town parcels'));
+    assert.ok(container.textContent?.includes('R199 Fact Pack'), 'tip must surface R199 Fact Pack self-serve dossier');
+    assert.ok(container.textContent?.includes('R450 Feasibility Dossier'), 'tip must surface R450 Feasibility Dossier self-serve option');
     assert.ok(container.querySelector('a[href="/sign-up"]'));
 
     const dismissBtn = container.querySelector('button[aria-label="Dismiss map tip"]') as HTMLButtonElement | null;

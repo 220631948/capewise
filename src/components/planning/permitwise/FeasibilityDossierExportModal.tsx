@@ -60,6 +60,7 @@ import type {
   DossierProfile,
 } from '@/services/permitwise/FeasibilityDossierService';
 import { useDossierEntitlement } from '@/hooks/useDossierEntitlement';
+import { useOptionalAuth } from '@/contexts/AuthContext';
 import { auth } from '@/lib/firebase';
 import { downloadBlob } from '@/utils/blobDownload';
 import { fetchActiveTenantBranding } from '@/services/branding/clientBranding';
@@ -154,6 +155,9 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
     suburb: suburbLabel,
   });
 
+  const authContext = useOptionalAuth();
+  const canManageBilling =
+    authContext?.role === 'tenant_admin' || authContext?.role === 'super_admin';
   const effectiveIsEntitled = isEntitled || Boolean(guestEntitledToken);
   const effectiveToken = entitlementToken || guestEntitledToken;
   const isSubscriptionEntitled = isEntitled && entitlementSource === 'subscription';
@@ -502,18 +506,38 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
                   <span>Checking 24-hour parcel access status…</span>
                 </div>
               ) : effectiveIsEntitled ? (
-                <div className="p-3 rounded-xl bg-state-success/10 border border-state-success/20 text-state-success flex items-center justify-between text-xs">
+                <div
+                  className="p-3 rounded-xl bg-state-success/10 border border-state-success/20 text-state-success flex items-center justify-between text-xs"
+                  data-testid={
+                    isSubscriptionEntitled
+                      ? 'subscription-entitlement-banner'
+                      : 'single-parcel-entitlement-banner'
+                  }
+                >
                   <div className="flex items-center gap-2.5">
                     <CheckCircle2 className="w-4 h-4 text-state-success shrink-0" />
                     <div>
-                      <span className="font-bold">24-Hour Parcel Access Active</span>
-                      <span className="text-[10px] block text-state-success/80">
-                        Unlimited institutional vector PDF re-downloads for Erf {erfLabel} ({DOSSIER_TIERS[selectedProfile].shortLabel})
-                      </span>
+                      {isSubscriptionEntitled ? (
+                        <>
+                          <span className="font-bold">{formattedPlanLabel} Plan Active</span>
+                          <span className="text-[10px] block text-state-success/80">
+                            {remainingSubscriptionExports !== null && remainingSubscriptionExports > 0
+                              ? `${remainingSubscriptionExports} monthly export${remainingSubscriptionExports === 1 ? '' : 's'} remaining · Erf ${erfLabel} (${DOSSIER_TIERS[selectedProfile].shortLabel})`
+                              : `Included with your ${formattedPlanLabel} plan · Erf ${erfLabel} (${DOSSIER_TIERS[selectedProfile].shortLabel})`}
+                          </span>
+                        </>
+                      ) : (
+                        <>
+                          <span className="font-bold">24-Hour Parcel Access Active</span>
+                          <span className="text-[10px] block text-state-success/80">
+                            Unlimited institutional vector PDF re-downloads for Erf {erfLabel} ({DOSSIER_TIERS[selectedProfile].shortLabel})
+                          </span>
+                        </>
+                      )}
                     </div>
                   </div>
                   <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-state-success-solid text-state-success-on-solid shadow-xs">
-                    UNLOCKED
+                    {isSubscriptionEntitled ? 'PLAN ACTIVE' : 'UNLOCKED'}
                   </span>
                 </div>
               ) : subscriptionQuotaExhausted ? (
@@ -529,17 +553,37 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
                           Monthly Workspace Export Quota Exhausted ({subscriptionExportsUsed ?? 0} / {subscriptionExportQuota ?? 0})
                         </span>
                         <p className="text-[10px] leading-relaxed">
-                          Your {formattedPlanLabel} plan has reached its monthly dossier export limit. Upgrade your workspace plan in Billing &amp; Plans or unlock this parcel individually below.
+                          {canManageBilling
+                            ? `Your ${formattedPlanLabel} plan has reached its monthly dossier export limit. Upgrade your workspace plan in Billing & Plans or unlock this parcel individually below.`
+                            : `Your ${formattedPlanLabel} plan has reached its monthly dossier export limit. Contact your workspace administrator to upgrade your plan, or unlock this parcel individually for R${DOSSIER_TIERS[selectedProfile].priceZar}.`}
                         </p>
                       </div>
                     </div>
-                    <a
-                      href="/app/settings?tab=billing"
-                      data-testid="quota-exhausted-billing-link"
-                      className="inline-flex items-center gap-1 rounded-lg border border-state-warning-border bg-surface-50 px-2.5 py-1.5 text-[11px] font-bold text-surface-900 hover:bg-surface-100 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring shrink-0"
-                    >
-                      Manage Billing &amp; Plans
-                    </a>
+                    {canManageBilling ? (
+                      <a
+                        href="/app/settings?tab=billing"
+                        data-testid="quota-exhausted-billing-link"
+                        className="inline-flex min-h-[44px] items-center gap-1 rounded-lg border border-state-warning-border bg-surface-50 px-2.5 py-1.5 text-[11px] font-bold text-surface-900 hover:bg-surface-100 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring shrink-0"
+                      >
+                        Manage Billing &amp; Plans
+                      </a>
+                    ) : (
+                      <button
+                        type="button"
+                        data-testid="quota-exhausted-single-parcel-checkout"
+                        onClick={() => {
+                          if (!auth.currentUser) {
+                            setIsCommercialCheckoutOpen(true);
+                          } else {
+                            startCheckout();
+                          }
+                        }}
+                        disabled={isGenerating || Boolean(generationError) || !dossier || isCheckingOut}
+                        className="inline-flex min-h-[44px] items-center gap-1 rounded-lg border border-state-warning-border bg-surface-50 px-2.5 py-1.5 text-[11px] font-bold text-surface-900 hover:bg-surface-100 transition-colors cursor-pointer disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring shrink-0"
+                      >
+                        Unlock Parcel (R{DOSSIER_TIERS[selectedProfile].priceZar})
+                      </button>
+                    )}
                   </div>
                   {checkoutError && (
                     <div className="p-2 rounded-lg bg-state-error/10 border border-state-error/20 text-state-error text-[10px] flex items-center gap-1.5" role="alert">

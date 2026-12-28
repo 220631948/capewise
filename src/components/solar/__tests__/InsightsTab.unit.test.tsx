@@ -214,16 +214,20 @@ describe('InsightsTab', () => {
         await new Promise((resolve) => setTimeout(resolve, 20));
       });
 
+      const reportsText = container.textContent ?? '';
+      assert.ok(!reportsText.includes('Paid · entitlement-gated'), 'Sealed Report card must not show Paid · entitlement-gated jargon');
+      assert.ok(reportsText.includes('Pro plan · R299/mo'), 'Sealed Report card must display Pro plan and R299/mo price');
+
       const plainBtn = Array.from(container.querySelectorAll('button')).find((b) =>
         b.textContent?.includes('Download Plain Report')
       );
       const sealedBtn = Array.from(container.querySelectorAll('button')).find((b) =>
-        b.textContent?.includes('Upgrade for Sealed Report')
+        b.textContent?.includes('Upgrade to Pro (R299/mo)')
       );
 
       assert.ok(plainBtn && !plainBtn.disabled, 'Plain Report button must remain enabled');
-      assert.ok(sealedBtn, 'Upgrade for Sealed Report button must render when non-entitled');
-      assert.strictEqual(sealedBtn.disabled, false, 'Upgrade for Sealed Report button must NOT be disabled');
+      assert.ok(sealedBtn, 'Upgrade to Pro (R299/mo) button must render when non-entitled');
+      assert.strictEqual(sealedBtn.disabled, false, 'Upgrade to Pro (R299/mo) button must NOT be disabled');
 
       // Trigger Plain Report download
       await act(async () => {

@@ -199,7 +199,8 @@ describe('CommercialSnapshotCheckoutModal', () => {
         ackCheckbox.click();
       });
 
-      const submitBtn = findButtonByText(rootNode, 'Create Checkout Session')!;
+      const submitBtn = findButtonByText(rootNode, 'Pay R450 for Feasibility Dossier')!;
+      assert.strictEqual(findButtonByText(rootNode, 'Create Checkout Session'), undefined);
       assert.strictEqual(submitBtn.disabled, false);
 
       await act(async () => {
@@ -231,7 +232,7 @@ describe('CommercialSnapshotCheckoutModal', () => {
       assert.strictEqual(rootNode.querySelector('[role="alert"]'), null, 'editing input must clear error banner');
 
       // Resubmitting succeeds and includes profile=TIER_2_FEASIBILITY in cancelUrl
-      const retrySubmit = findButtonByText(rootNode, 'Create Checkout Session')!;
+      const retrySubmit = findButtonByText(rootNode, 'Pay R450 for Feasibility Dossier')!;
       await act(async () => {
         retrySubmit.click();
       });
@@ -266,7 +267,7 @@ describe('CommercialSnapshotCheckoutModal', () => {
         ackCheckbox.click();
       });
 
-      const submitBtn = findButtonByText(rootNode, 'Create Checkout Session')!;
+      const submitBtn = findButtonByText(rootNode, 'Pay R199 for Fact Pack')!;
       assert.strictEqual(submitBtn.disabled, true, 'CTA must remain disabled for invalid email');
 
       // Simulate programmatic invocation of handleLookup while buyerEmail is invalid
@@ -313,7 +314,7 @@ describe('CommercialSnapshotCheckoutModal', () => {
         ackCheckbox.click();
       });
 
-      const submitBtn = findButtonByText(rootNode, 'Create Checkout Session')!;
+      const submitBtn = findButtonByText(rootNode, 'Pay R199 for Fact Pack')!;
       await act(async () => {
         submitBtn.click();
       });
@@ -347,7 +348,7 @@ describe('CommercialSnapshotCheckoutModal', () => {
         ackCheckbox.click();
       });
 
-      const submitBtn = findButtonByText(rootNode, 'Create Checkout Session')!;
+      const submitBtn = findButtonByText(rootNode, 'Pay R199 for Fact Pack')!;
       await act(async () => {
         submitBtn.click();
       });

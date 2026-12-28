@@ -50,6 +50,7 @@ import { Compass, X } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import { useTheme } from '@/contexts/ThemeContext';
 import { useOverlayRegistry } from '@/store/overlayRegistryStore';
+import { DOSSIER_TIERS } from '@/components/commercial/DossierTierComparisonTable';
 
 export const GUEST_MAP_TIP_STORAGE_KEY = 'capewise_guest_map_tip_dismissed';
 
@@ -132,7 +133,7 @@ export const GuestMapTip: React.FC = () => {
             </button>
           </div>
           <p className="text-xs leading-relaxed text-surface-600">
-            Click any parcel for zoning and valuation details, use Omni-Search to jump to an erf or suburb, or create an account to save projects and watchlists.
+            Click any parcel for zoning and valuation details, order a self-serve R{DOSSIER_TIERS.TIER_1_FACTUAL.priceZar} Fact Pack or R{DOSSIER_TIERS.TIER_2_FEASIBILITY.priceZar} Feasibility Dossier, or create an account to save projects and watchlists.
           </p>
           <div className="flex flex-wrap items-center gap-2 pt-0.5">
             <Link

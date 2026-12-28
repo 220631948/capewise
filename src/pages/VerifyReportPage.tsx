@@ -26,7 +26,7 @@
  */
 
 import React, { useState, useEffect, useCallback, useRef } from 'react';
-import { useParams, useNavigate } from 'react-router';
+import { Link, useParams, useNavigate } from 'react-router';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
 import {
   ShieldCheck,
@@ -41,6 +41,7 @@ import {
   RefreshCw,
 } from 'lucide-react';
 import { Badge } from '@/components/ui/Badge';
+import { DOSSIER_TIERS } from '@/components/commercial/DossierTierComparisonTable';
 import type { SanitizedPublicVerification } from '@/services/reports/ReportVerificationService';
 import { InlineAlert } from '@/components/ui/InlineAlert';
 import { HeadingSection, SectionHeading } from '@/components/ui/SectionHeading';
@@ -510,6 +511,35 @@ export const VerifyReportPage: React.FC = () => {
             <div className="pt-4 border-t border-surface-800 text-xs text-surface-500 flex flex-col sm:flex-row justify-between gap-2 font-mono">
               <span>Shortcode: {verification.shortCode || 'N/A'}</span>
               <span className="truncate max-w-sm">Full Digest: {verification.sealId}</span>
+            </div>
+
+            {/* Recipient Conversion Footer Card */}
+            <div
+              data-testid="verify-conversion-footer"
+              className="rounded-xl border border-surface-800 bg-surface-950/60 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+            >
+              <div className="space-y-1">
+                <p className="text-sm font-semibold text-surface-100">
+                  Check another Cape Town property
+                </p>
+                <p className="text-xs text-surface-300 leading-relaxed">
+                  Order a self-serve R{DOSSIER_TIERS.TIER_1_FACTUAL.priceZar} Fact Pack or R{DOSSIER_TIERS.TIER_2_FEASIBILITY.priceZar} Feasibility Dossier directly from the interactive map.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <Link
+                  to="/app/map"
+                  className="inline-flex min-h-[44px] items-center justify-center rounded-lg bg-state-success-solid hover:bg-state-success-solid/90 px-4 py-2 text-xs font-semibold text-state-success-on-solid transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                >
+                  Inspect another erf
+                </Link>
+                <Link
+                  to="/rates"
+                  className="inline-flex min-h-[44px] items-center justify-center rounded-lg border border-surface-700 bg-surface-900 hover:bg-surface-800 px-4 py-2 text-xs font-semibold text-surface-100 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                >
+                  Model municipal rates
+                </Link>
+              </div>
             </div>
 
           </div>

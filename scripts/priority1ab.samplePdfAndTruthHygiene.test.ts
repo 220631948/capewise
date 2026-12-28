@@ -227,9 +227,9 @@ describe('Priority 1A + 1B: Static SAMPLE PDF, Tier Clarity & Truth Hygiene', ()
 
       try {
         const submitButton = Array.from(portalRoot.querySelectorAll('button')).find((b) =>
-          b.textContent?.includes('Create Checkout Session')
+          b.textContent?.includes('Pay R450 for Feasibility Dossier')
         );
-        assert.ok(submitButton, 'Create Checkout Session button must exist');
+        assert.ok(submitButton, 'Pay R450 for Feasibility Dossier button must exist');
         assert.strictEqual(
           (submitButton as HTMLButtonElement).disabled,
           true,

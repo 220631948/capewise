@@ -28,6 +28,8 @@ import { fileURLToPath } from 'node:url';
 import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { JSDOM } from 'jsdom';
+import { AuthContext } from '@/contexts/AuthContext';
+import { auth } from '@/lib/firebase';
 import { FeasibilityDossierExportModal } from '../FeasibilityDossierExportModal';
 import { FeasibilityDossierService } from '@/services/permitwise/FeasibilityDossierService';
 import { buildDossierPdfFromPayload } from '@/services/dossierPdfService';
@@ -683,5 +685,233 @@ test('13. Rapid profile switching aborts superseded request via AbortController 
     });
   } finally {
     globalThis.fetch = origFetch;
+  }
+});
+
+test('14. Active entitlement banner distinguishes subscription plan (with remaining or zero/null quota) from 24-hour single-parcel access', async () => {
+  const entitledFeature: ErfRecord = {
+    ...mockFeature,
+    propertyId: 'C01600070000102900000',
+  };
+  const serverDossier = await FeasibilityDossierService.generateDossier(entitledFeature, {
+    profile: 'TIER_2_FEASIBILITY',
+  });
+
+  const origFetch = globalThis.fetch;
+  const origCurrentUserDesc = Object.getOwnPropertyDescriptor(auth, 'currentUser');
+  Object.defineProperty(auth, 'currentUser', {
+    value: { uid: 'sub-user-1', email: 'analyst@capewise.test', getIdToken: async () => 'stub-bearer-credential' },
+    configurable: true,
+    writable: true,
+  });
+
+  const runScenario = async (entitlementPayload: Record<string, unknown>) => {
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes('/dossier/compile')) {
+        return new Response(JSON.stringify(serverDossier), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        });
+      }
+      if (url.includes('/api/billing/entitlements/status')) {
+        return new Response(JSON.stringify(entitlementPayload), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        });
+      }
+      return new Response(JSON.stringify({}), { status: 200, headers: { 'content-type': 'application/json' } });
+    }) as typeof fetch;
+
+    let bannerText = '';
+    let hasSubBanner = false;
+    let hasSingleBanner = false;
+
+    await withModalDom(async ({ container, document }) => {
+      const root = createRoot(container);
+      try {
+        await act(async () => {
+          root.render(
+            React.createElement(
+              AuthContext.Provider,
+              { value: { role: 'standard_user' } as unknown as React.ContextType<typeof AuthContext> },
+              React.createElement(FeasibilityDossierExportModal, {
+                isOpen: true,
+                onClose: () => {},
+                feature: entitledFeature,
+              })
+            )
+          );
+        });
+        await flushMicrotasks();
+
+        const subBanner = document.querySelector('[data-testid="subscription-entitlement-banner"]');
+        const singleBanner = document.querySelector('[data-testid="single-parcel-entitlement-banner"]');
+        hasSubBanner = Boolean(subBanner);
+        hasSingleBanner = Boolean(singleBanner);
+        bannerText = (subBanner || singleBanner)?.textContent || '';
+      } finally {
+        await act(async () => {
+          root.unmount();
+        });
+      }
+    });
+
+    return { bannerText, hasSubBanner, hasSingleBanner };
+  };
+
+  try {
+    // 1. Active Pro subscriber with remaining exports
+    const subWithRemaining = await runScenario({
+      entitled: true,
+      entitlementSource: 'subscription',
+      planId: 'pro',
+      exportsUsed: 12,
+      exportQuota: 50,
+    });
+    assert.strictEqual(subWithRemaining.hasSubBanner, true, 'subscriber must see subscription entitlement banner');
+    assert.ok(subWithRemaining.bannerText.includes('Pro Plan Active'), 'must show formatted plan name');
+    assert.ok(subWithRemaining.bannerText.includes('38 monthly exports remaining'), 'must show remaining exports count');
+    assert.ok(!subWithRemaining.bannerText.includes('24-Hour Parcel Access Active'), 'subscriber must NOT see 24-hour single-parcel label');
+
+    // 2. Active Pro subscriber with 0/null remaining exports (edge case: no negative or broken count)
+    const subNoCount = await runScenario({
+      entitled: true,
+      entitlementSource: 'subscription',
+      planId: 'pro',
+      exportsUsed: null,
+      exportQuota: null,
+    });
+    assert.strictEqual(subNoCount.hasSubBanner, true);
+    assert.ok(subNoCount.bannerText.includes('Pro Plan Active'));
+    assert.ok(subNoCount.bannerText.includes('Included with your Pro plan'));
+    assert.ok(!/-\d+/.test(subNoCount.bannerText), 'must never render negative remaining count');
+    assert.ok(!subNoCount.bannerText.includes('NaN'), 'must never render NaN remaining count');
+
+    // 3. Single-parcel 24-hour purchase keeps 24-Hour Parcel Access Active
+    const singleParcel = await runScenario({
+      entitled: true,
+      entitlementSource: 'per_parcel_token',
+      token: 'parcel-grant-sample',
+      expiresAt: '2026-12-28T12:00:00.000Z',
+    });
+    assert.strictEqual(singleParcel.hasSingleBanner, true, 'single-parcel buyer must see single-parcel entitlement banner');
+    assert.ok(singleParcel.bannerText.includes('24-Hour Parcel Access Active'));
+  } finally {
+    globalThis.fetch = origFetch;
+    if (origCurrentUserDesc) {
+      Object.defineProperty(auth, 'currentUser', origCurrentUserDesc);
+    } else {
+      delete (auth as unknown as Record<string, unknown>).currentUser;
+    }
+  }
+});
+
+test('15. Quota-exhausted banner links tenant_admin/super_admin to billing and gives standard_user an admin-contact note + single-parcel checkout', async () => {
+  const entitledFeature: ErfRecord = {
+    ...mockFeature,
+    propertyId: 'C01600070000102900000',
+  };
+  const serverDossier = await FeasibilityDossierService.generateDossier(entitledFeature, {
+    profile: 'TIER_2_FEASIBILITY',
+  });
+
+  const origFetch = globalThis.fetch;
+  const origCurrentUserDesc = Object.getOwnPropertyDescriptor(auth, 'currentUser');
+  Object.defineProperty(auth, 'currentUser', {
+    value: { uid: 'quota-user-1', email: 'member@capewise.test', getIdToken: async () => 'stub-bearer-credential' },
+    configurable: true,
+    writable: true,
+  });
+
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    const url = String(input);
+    if (url.includes('/dossier/compile')) {
+      return new Response(JSON.stringify(serverDossier), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      });
+    }
+    if (url.includes('/api/billing/entitlements/status')) {
+      return new Response(
+        JSON.stringify({
+          entitled: false,
+          entitlementSource: 'subscription',
+          planId: 'pro',
+          exportsUsed: 50,
+          exportQuota: 50,
+          quotaExhausted: true,
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } }
+      );
+    }
+    return new Response(JSON.stringify({}), { status: 200, headers: { 'content-type': 'application/json' } });
+  }) as typeof fetch;
+
+  const inspectRole = async (role: string) => {
+    let billingHref: string | null = null;
+    let singleParcelBtnText: string | null = null;
+    let bannerText = '';
+
+    await withModalDom(async ({ container, document }) => {
+      const root = createRoot(container);
+      try {
+        await act(async () => {
+          root.render(
+            React.createElement(
+              AuthContext.Provider,
+              { value: { role } as unknown as React.ContextType<typeof AuthContext> },
+              React.createElement(FeasibilityDossierExportModal, {
+                isOpen: true,
+                onClose: () => {},
+                feature: entitledFeature,
+              })
+            )
+          );
+        });
+        await flushMicrotasks();
+
+        const banner = document.querySelector('[data-testid="subscription-quota-exhausted-banner"]');
+        assert.ok(banner, `quota exhausted banner must render for role=${role}`);
+        bannerText = banner.textContent || '';
+        const billingLink = document.querySelector('[data-testid="quota-exhausted-billing-link"]') as HTMLAnchorElement | null;
+        const singleBtn = document.querySelector('[data-testid="quota-exhausted-single-parcel-checkout"]') as HTMLButtonElement | null;
+        billingHref = billingLink?.getAttribute('href') ?? null;
+        singleParcelBtnText = singleBtn?.textContent ?? null;
+      } finally {
+        await act(async () => {
+          root.unmount();
+        });
+      }
+    });
+
+    return { billingHref, singleParcelBtnText, bannerText };
+  };
+
+  try {
+    const adminView = await inspectRole('tenant_admin');
+    assert.strictEqual(adminView.billingHref, '/app/settings?tab=billing', 'tenant_admin must see /app/settings?tab=billing link');
+    assert.strictEqual(adminView.singleParcelBtnText, null);
+
+    const superAdminView = await inspectRole('super_admin');
+    assert.strictEqual(superAdminView.billingHref, '/app/settings?tab=billing', 'super_admin must see /app/settings?tab=billing link');
+
+    const standardUserView = await inspectRole('standard_user');
+    assert.strictEqual(standardUserView.billingHref, null, 'standard_user must NOT see /app/settings?tab=billing link');
+    assert.ok(
+      standardUserView.bannerText.includes('Contact your workspace administrator'),
+      'standard_user must see admin-contact note'
+    );
+    assert.ok(
+      standardUserView.singleParcelBtnText?.includes('Unlock Parcel (R450)'),
+      'standard_user must see single-parcel checkout option with price'
+    );
+  } finally {
+    globalThis.fetch = origFetch;
+    if (origCurrentUserDesc) {
+      Object.defineProperty(auth, 'currentUser', origCurrentUserDesc);
+    } else {
+      delete (auth as unknown as Record<string, unknown>).currentUser;
+    }
   }
 });

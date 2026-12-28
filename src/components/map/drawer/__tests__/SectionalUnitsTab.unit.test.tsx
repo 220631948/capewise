@@ -86,10 +86,13 @@ const render = (role: string, feature: ParcelRecord): string =>
   );
 
 describe('SectionalUnitsTab', () => {
-  it('FREE tier: shows unit count + blurred teaser + upgrade CTA, hides PQ/valuation/door numbers', () => {
+  it('FREE tier: shows unit count + blurred teaser + Pro R299/mo upgrade CTA and features, hides PQ/valuation/door numbers', () => {
     const html = norm(render('standard_user', featureWithScheme()));
 
-    assert.ok(html.includes('Upgrade to Pro to view roster'), 'must show upgrade CTA');
+    assert.ok(html.includes('Upgrade to Pro (R299/mo)'), 'must show Pro R299/mo upgrade CTA');
+    assert.ok(html.includes('Pro plan (R299/mo)'), 'must surface Pro monthly price in teaser copy');
+    assert.ok(html.includes('Up to 5 workspace seats'), 'must list core included Pro features');
+    assert.ok(html.includes('50 monthly parcel dossier'), 'must list Pro monthly export quota');
     assert.ok(html.includes('24 units'), 'must show exact unit count');
     assert.ok(html.includes('Sea Point Gardens Sectional Scheme'), 'must show scheme name');
 
@@ -108,7 +111,7 @@ describe('SectionalUnitsTab', () => {
     assert.ok(html.includes('2.38%'), 'participation quota percentage must be shown');
     assert.ok(html.includes('1 200 000'), 'unit valuation must be shown');
     assert.ok(html.includes('P12'), 'EUA identifier must be shown');
-    assert.ok(!html.includes('Upgrade to Pro to view roster'), 'no upgrade CTA in Pro tier');
+    assert.ok(!html.includes('Upgrade to Pro (R299/mo)'), 'no upgrade CTA in Pro tier');
   });
 
   it('shows rates-unavailable advisory badge when parent valuation is null/0 (Pro tier)', () => {
@@ -166,9 +169,9 @@ describe('SectionalUnitsTab', () => {
       });
 
       const upgradeBtn = (Array.from(container.querySelectorAll('button')) as HTMLButtonElement[]).find((b) =>
-        b.textContent?.includes('Upgrade to Pro to view roster'),
+        b.textContent?.includes('Upgrade to Pro (R299/mo)'),
       );
-      assert.ok(upgradeBtn, 'Upgrade to Pro to view roster button must render');
+      assert.ok(upgradeBtn, 'Upgrade to Pro (R299/mo) button must render');
 
       await act(async () => {
         upgradeBtn.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true }));
