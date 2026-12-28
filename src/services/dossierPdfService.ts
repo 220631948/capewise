@@ -613,6 +613,7 @@ export async function buildDossierPdfFromPayload(
       6.5,
       cardWidth - 16
     ),
+    {
       x: 44,
       y: currentY - 38,
       size: 6.5,
