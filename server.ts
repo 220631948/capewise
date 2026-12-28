@@ -5527,8 +5527,8 @@ async function startServer() {
 
   app.post(
     '/api/register-tenant',
-    requireAuth(),
     registerTenantLimiter,
+    requireAuth(),
     createRegisterTenantHandler({
       getDb,
       getAdminAuth,
@@ -5538,8 +5538,8 @@ async function startServer() {
 
   app.post(
     '/api/provision-personal-workspace',
-    requireAuth(),
     registerTenantLimiter,
+    requireAuth(),
     createProvisionPersonalWorkspaceHandler({
       getDb,
       getAdminAuth,
@@ -5549,6 +5549,7 @@ async function startServer() {
 
   app.patch(
     '/api/tenants/:tenantId/members/:uid/role',
+    adminWriteLimiter,
     requireAuth(),
     createUpdateMemberRoleHandler({
       getDb,
@@ -5559,6 +5560,7 @@ async function startServer() {
 
   app.delete(
     '/api/tenants/:tenantId/members/:uid',
+    adminWriteLimiter,
     requireAuth(),
     createRemoveMemberHandler({
       getDb,
@@ -7908,6 +7910,7 @@ async function startServer() {
   const onboardAuditConfig = { action: 'auth.onboard' as const };
   app.post(
     '/api/onboard',
+    registerTenantLimiter,
     requireAuth(),
     createOnboardHandler(
       {

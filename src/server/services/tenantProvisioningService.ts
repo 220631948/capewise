@@ -58,6 +58,7 @@
 import { randomUUID } from 'node:crypto';
 import type { RequestHandler } from 'express';
 import type { Auth, DecodedIdToken } from 'firebase-admin/auth';
+import type { Firestore } from 'firebase-admin/firestore';
 import { isSuperAdminClaims, type AuthedRequest } from '../authGuard.ts';
 import { sendSafeError } from '../http/sendSafeError.ts';
 import { PLAN_CATALOG } from '../../services/billing/planCatalog.ts';
@@ -85,7 +86,7 @@ export class ProvisioningError extends Error {
 }
 
 export interface TenantProvisioningDependencies {
-  getDb: () => any;
+  getDb: () => Firestore | null;
   getAdminAuth: () => Auth | null;
   getAuditLogService?: () => Pick<AuditLogService, 'logEvent'> | null;
   generateId?: () => string;
@@ -235,7 +236,7 @@ export async function provisionOrganizationTenant(
   const nowIso = new Date().toISOString();
   const periodEndIso = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString();
 
-  const txResult = await db.runTransaction(async (tx: any) => {
+  const txResult = await db.runTransaction(async (tx) => {
     // Firestore requires all reads before any writes in a transaction.
     const [userSnap, profileSnap, tenantSnap, subscriptionSnap] = await Promise.all([
       tx.get(userRef),

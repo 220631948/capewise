@@ -55,8 +55,11 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import type { Response } from 'express';
+import type { RequestHandler, Response } from 'express';
+import type { Auth } from 'firebase-admin/auth';
+import type { Firestore } from 'firebase-admin/firestore';
 import type { AuthedRequest } from '../authGuard.ts';
+import type { AuditLogEntry } from '../../services/audit/AuditLogService.ts';
 import {
   createRegisterTenantHandler,
   createOnboardHandler,
@@ -70,12 +73,51 @@ import { createProvisionPersonalWorkspaceHandler } from './workspaceProvisioning
 import { isEligiblePersonalWorkspaceUpgrade } from '../../services/tenancy/inviteClaimHelpers.ts';
 import { PLAN_CATALOG } from '../../services/billing/planCatalog.ts';
 
+type MockDocData = Record<string, unknown>;
+
+interface MockDocRef {
+  __type: 'docRef';
+  colName: string;
+  docId: string;
+  get: () => Promise<{ id: string; exists: boolean; data: () => MockDocData | undefined }>;
+  set: (payload: MockDocData, opts?: { merge?: boolean }) => Promise<void>;
+}
+
+interface MockQuery {
+  __type: 'query';
+  colName: string;
+  field: string;
+  op: string;
+  value: unknown;
+  get: () => Promise<{
+    docs: Array<{ id: string; data: () => MockDocData }>;
+    empty: boolean;
+    size: number;
+  }>;
+}
+
+interface MockTransaction {
+  get: (refOrQuery: MockDocRef | MockQuery) => Promise<unknown>;
+  set: (docRef: MockDocRef, payload: MockDocData, opts?: { merge?: boolean }) => void;
+}
+
+async function invokeHandler(
+  handler: RequestHandler,
+  req: unknown,
+  res: Response,
+): Promise<void> {
+  await (handler as unknown as (r: AuthedRequest, s: Response) => Promise<unknown> | unknown)(
+    req as AuthedRequest,
+    res,
+  );
+}
+
 function createTransactionalMockFirestore(
-  initial: Record<string, Record<string, Record<string, any>>> = {},
+  initial: Record<string, Record<string, MockDocData>> = {},
 ) {
-  const store = new Map<string, Map<string, Record<string, any>>>();
+  const store = new Map<string, Map<string, MockDocData>>();
   for (const [colName, docs] of Object.entries(initial)) {
-    const colMap = new Map<string, Record<string, any>>();
+    const colMap = new Map<string, MockDocData>();
     for (const [docId, data] of Object.entries(docs)) {
       colMap.set(docId, { ...data });
     }
@@ -90,7 +132,7 @@ function createTransactionalMockFirestore(
   // Async mutex to faithfully model Firestore transactional serialization
   let txTail: Promise<void> = Promise.resolve();
 
-  const makeDocRef = (colName: string, docId: string) => ({
+  const makeDocRef = (colName: string, docId: string): MockDocRef => ({
     __type: 'docRef' as const,
     colName,
     docId,
@@ -102,7 +144,7 @@ function createTransactionalMockFirestore(
         data: () => (data ? { ...data } : undefined),
       };
     },
-    async set(payload: Record<string, any>, opts?: { merge?: boolean }) {
+    async set(payload: MockDocData, opts?: { merge?: boolean }) {
       const col = getCol(colName);
       if (opts?.merge && col.has(docId)) {
         col.set(docId, { ...col.get(docId)!, ...payload });
@@ -112,7 +154,7 @@ function createTransactionalMockFirestore(
     },
   });
 
-  const makeQuery = (colName: string, field: string, op: string, value: unknown) => ({
+  const makeQuery = (colName: string, field: string, op: string, value: unknown): MockQuery => ({
     __type: 'query' as const,
     colName,
     field,
@@ -120,7 +162,7 @@ function createTransactionalMockFirestore(
     value,
     async get() {
       const col = getCol(colName);
-      const docs: Array<{ id: string; data: () => Record<string, any> }> = [];
+      const docs: Array<{ id: string; data: () => MockDocData }> = [];
       for (const [id, data] of col.entries()) {
         if (op === '==' && data[field] === value) {
           docs.push({ id, data: () => ({ ...data }) });
@@ -141,7 +183,7 @@ function createTransactionalMockFirestore(
         },
       };
     },
-    async runTransaction<T>(fn: (tx: any) => Promise<T>): Promise<T> {
+    async runTransaction<T>(fn: (tx: MockTransaction) => Promise<T>): Promise<T> {
       const prev = txTail;
       let release!: () => void;
       txTail = new Promise<void>((resolve) => {
@@ -150,9 +192,9 @@ function createTransactionalMockFirestore(
       await prev;
       try {
         // Stage writes until transaction function resolves cleanly (atomic commit/rollback)
-        const stagedWrites: Array<{ colName: string; docId: string; payload: Record<string, any>; merge: boolean }> = [];
-        const tx = {
-          async get(refOrQuery: any) {
+        const stagedWrites: Array<{ colName: string; docId: string; payload: MockDocData; merge: boolean }> = [];
+        const tx: MockTransaction = {
+          async get(refOrQuery: MockDocRef | MockQuery) {
             // Yield a microtask so concurrent callers interleave before transaction lock
             await Promise.resolve();
             if (refOrQuery.__type === 'query') {
@@ -160,7 +202,7 @@ function createTransactionalMockFirestore(
             }
             return refOrQuery.get();
           },
-          set(docRef: any, payload: Record<string, any>, opts?: { merge?: boolean }) {
+          set(docRef: MockDocRef, payload: MockDocData, opts?: { merge?: boolean }) {
             stagedWrites.push({
               colName: docRef.colName,
               docId: docRef.docId,
@@ -184,7 +226,7 @@ function createTransactionalMockFirestore(
         release();
       }
     },
-  };
+  } as unknown as Firestore;
 
   return { db, store, getCol };
 }
@@ -210,19 +252,19 @@ function createMockAdminAuth(initialClaims: Record<string, Record<string, unknow
     async revokeRefreshTokens(uid: string) {
       revokedUids.push(uid);
     },
-  };
+  } as unknown as Auth;
 
   return { adminAuth, claimsByUid, revokedUids, customTokens };
 }
 
 function createMockAuditService() {
-  const events: Array<Record<string, any>> = [];
+  const events: Array<Record<string, unknown>> = [];
   return {
     events,
     service: {
-      async logEvent(input: Record<string, any>) {
-        events.push(input);
-        return input as any;
+      async logEvent(input: Parameters<import('../../services/audit/AuditLogService.ts').AuditLogService['logEvent']>[0]): Promise<AuditLogEntry> {
+        events.push(input as unknown as Record<string, unknown>);
+        return input as unknown as AuditLogEntry;
       },
     },
   };
@@ -230,18 +272,18 @@ function createMockAuditService() {
 
 function createMockRes() {
   let statusCode = 200;
-  let body: any = null;
+  let body: Record<string, unknown> | null = null;
   const res = {
     status(code: number) {
       statusCode = code;
       return res;
     },
-    json(payload: any) {
+    json(payload: Record<string, unknown>) {
       body = payload;
       return res;
     },
   } as unknown as Response;
-  return { res, getStatus: () => statusCode, getBody: () => body };
+  return { res, getStatus: () => statusCode, getBody: () => body ?? {} };
 }
 
 test('Concurrent POST /api/onboard requests for the same slug succeed for only one caller and return HTTP 409 for the other', async () => {
@@ -251,11 +293,11 @@ test('Concurrent POST /api/onboard requests for the same slug succeed for only o
 
   const handler = createOnboardHandler({
     getDb: () => db,
-    getAdminAuth: () => adminAuth as any,
+    getAdminAuth: () => adminAuth,
     getAuditLogService: () => audit.service,
   });
 
-  const reqA: any = {
+  const reqA = {
     body: { tenantId: 'table_bay_studio', tenantName: 'Table Bay Studio' },
     ip: '127.0.0.1',
     auth: {
@@ -263,7 +305,7 @@ test('Concurrent POST /api/onboard requests for the same slug succeed for only o
       identity: { uid: 'founder_a', email: 'a@tablebay.test', role: null, isSuperAdmin: false, tenantId: null },
     },
   };
-  const reqB: any = {
+  const reqB = {
     body: { tenantId: 'table_bay_studio', tenantName: 'Table Bay Hijack' },
     ip: '127.0.0.1',
     auth: {
@@ -276,8 +318,8 @@ test('Concurrent POST /api/onboard requests for the same slug succeed for only o
   const resB = createMockRes();
 
   await Promise.all([
-    handler(reqA as AuthedRequest, resA.res, () => {}),
-    handler(reqB as AuthedRequest, resB.res, () => {}),
+    invokeHandler(handler, reqA, resA.res),
+    invokeHandler(handler, reqB, resB.res),
   ]);
 
   const statuses = [resA.getStatus(), resB.getStatus()].sort((x, y) => x - y);
@@ -315,11 +357,11 @@ test('POST /api/register-tenant generates UUID tenantId, writes canonical docs +
 
   const handler = createRegisterTenantHandler({
     getDb: () => db,
-    getAdminAuth: () => adminAuth as any,
+    getAdminAuth: () => adminAuth,
     getAuditLogService: () => audit.service,
   });
 
-  const req: any = {
+  const req = {
     body: { tenantName: 'Cape Urban Analytics' },
     ip: '127.0.0.1',
     auth: {
@@ -329,10 +371,10 @@ test('POST /api/register-tenant generates UUID tenantId, writes canonical docs +
   };
   const res = createMockRes();
 
-  await handler(req as AuthedRequest, res.res, () => {});
+  await invokeHandler(handler, req, res.res);
 
   assert.equal(res.getStatus(), 200);
-  const { tenantId } = res.getBody();
+  const tenantId = String(res.getBody().tenantId);
   assert.match(
     tenantId,
     /^tenant_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/,
@@ -394,28 +436,28 @@ test('User already bound to a tenant in users, user_profiles, or Auth claims rec
 
     const registerHandler = createRegisterTenantHandler({
       getDb: () => db,
-      getAdminAuth: () => adminAuth as any,
+      getAdminAuth: () => adminAuth,
     });
     const onboardHandler = createOnboardHandler({
       getDb: () => db,
-      getAdminAuth: () => adminAuth as any,
+      getAdminAuth: () => adminAuth,
     });
 
-    const regReq: any = {
+    const regReq = {
       body: { tenantName: 'Rebind Attempt Org' },
       auth: { decodedToken: { uid: 'u_bound', email: 'bound@org.test' } },
     };
     const regRes = createMockRes();
-    await registerHandler(regReq as AuthedRequest, regRes.res, () => {});
+    await invokeHandler(registerHandler, regReq, regRes.res);
     assert.equal(regRes.getStatus(), 409, `${c.label}: register-tenant must return 409`);
     assert.equal(regRes.getBody().code, 'TENANT_REBIND_FORBIDDEN');
 
-    const onboardReq: any = {
+    const onboardReq = {
       body: { tenantId: 'new_slug_org', tenantName: 'Rebind Attempt Org' },
       auth: { decodedToken: { uid: 'u_bound', email: 'bound@org.test' } },
     };
     const onboardRes = createMockRes();
-    await onboardHandler(onboardReq as AuthedRequest, onboardRes.res, () => {});
+    await invokeHandler(onboardHandler, onboardReq, onboardRes.res);
     assert.equal(onboardRes.getStatus(), 409, `${c.label}: onboard must return 409`);
     assert.equal(onboardRes.getBody().code, 'TENANT_REBIND_FORBIDDEN');
 
@@ -431,10 +473,10 @@ test('super_admin calling provisioning retains canonical superadmin custom claim
 
   const handler = createRegisterTenantHandler({
     getDb: () => db,
-    getAdminAuth: () => adminAuth as any,
+    getAdminAuth: () => adminAuth,
   });
 
-  const req: any = {
+  const req = {
     body: { tenantName: 'Platform Operations' },
     auth: {
       decodedToken: { uid: 'u_super', email: 'root@capewise.test', superadmin: true, role: 'super_admin' },
@@ -442,7 +484,7 @@ test('super_admin calling provisioning retains canonical superadmin custom claim
   };
   const res = createMockRes();
 
-  await handler(req as AuthedRequest, res.res, () => {});
+  await invokeHandler(handler, req, res.res);
 
   assert.equal(res.getStatus(), 200);
   const tenantId = res.getBody().tenantId;
@@ -462,11 +504,11 @@ test('Personal workspace provisioned via POST /api/provision-personal-workspace 
 
   const handler = createProvisionPersonalWorkspaceHandler({
     getDb: () => db,
-    getAdminAuth: () => adminAuth as any,
+    getAdminAuth: () => adminAuth,
     getAuditLogService: () => audit.service,
   });
 
-  const req: any = {
+  const req = {
     body: { tenantName: "Maya's Workspace" },
     ip: '127.0.0.1',
     auth: {
@@ -475,10 +517,11 @@ test('Personal workspace provisioned via POST /api/provision-personal-workspace 
   };
   const res = createMockRes();
 
-  await handler(req as AuthedRequest, res.res, () => {});
+  await invokeHandler(handler, req, res.res);
 
   assert.equal(res.getStatus(), 200);
-  const { tenantId, workspaceType } = res.getBody();
+  const tenantId = String(res.getBody().tenantId);
+  const workspaceType = res.getBody().workspaceType;
   assert.equal(tenantId, 'personal_uid_maya');
   assert.equal(workspaceType, 'personal');
 
@@ -532,17 +575,17 @@ test('tenant_admin can update member role and remove member, revoking Auth claim
 
   const updateRoleHandler = createUpdateMemberRoleHandler({
     getDb: () => db,
-    getAdminAuth: () => adminAuth as any,
+    getAdminAuth: () => adminAuth,
     getAuditLogService: () => audit.service,
   });
   const removeMemberHandler = createRemoveMemberHandler({
     getDb: () => db,
-    getAdminAuth: () => adminAuth as any,
+    getAdminAuth: () => adminAuth,
     getAuditLogService: () => audit.service,
   });
 
   // 1. Update member1 role to tenant_admin
-  const roleReq: any = {
+  const roleReq = {
     params: { tenantId: 'org_studio', uid: 'u_member1' },
     body: { role: 'tenant_admin', crudPermissions: ['read:parcels'] },
     ip: '127.0.0.1',
@@ -552,7 +595,7 @@ test('tenant_admin can update member role and remove member, revoking Auth claim
     },
   };
   const roleRes = createMockRes();
-  await updateRoleHandler(roleReq as AuthedRequest, roleRes.res, () => {});
+  await invokeHandler(updateRoleHandler, roleReq, roleRes.res);
   assert.equal(roleRes.getStatus(), 200);
   assert.equal(getCol('users').get('u_member1')?.role, 'tenant_admin');
   assert.equal(getCol('user_profiles').get('u_member1')?.role, 'tenant_admin');
@@ -560,10 +603,10 @@ test('tenant_admin can update member role and remove member, revoking Auth claim
   assert.ok(revokedUids.includes('u_member1'));
 
   // Before removal, 3 active seats exceeds free plan limit (2 seats max)
-  assert.ok(getCol('tenants').get('org_studio')!.currentUsers > PLAN_CATALOG.free.maxUsers);
+  assert.ok(Number(getCol('tenants').get('org_studio')!.currentUsers) > PLAN_CATALOG.free.maxUsers);
 
   // 2. Remove member2 to free up a seat for plan downgrade
-  const removeReq: any = {
+  const removeReq = {
     params: { tenantId: 'org_studio', uid: 'u_member2' },
     ip: '127.0.0.1',
     auth: {
@@ -572,7 +615,7 @@ test('tenant_admin can update member role and remove member, revoking Auth claim
     },
   };
   const removeRes = createMockRes();
-  await removeMemberHandler(removeReq as AuthedRequest, removeRes.res, () => {});
+  await invokeHandler(removeMemberHandler, removeReq, removeRes.res);
 
   assert.equal(removeRes.getStatus(), 200);
   assert.equal(removeRes.getBody().currentUsers, 2);
@@ -590,7 +633,7 @@ test('tenant_admin can update member role and remove member, revoking Auth claim
 
   // Verify currentUsers decremented to 2 -> plan downgrade to free (maxUsers: 2) is now unblocked!
   assert.equal(getCol('tenants').get('org_studio')?.currentUsers, 2);
-  assert.ok(getCol('tenants').get('org_studio')!.currentUsers <= PLAN_CATALOG.free.maxUsers);
+  assert.ok(Number(getCol('tenants').get('org_studio')!.currentUsers) <= PLAN_CATALOG.free.maxUsers);
 
   // Verify audit logs recorded both role.change and tenant.member.removed
   assert.deepEqual(
@@ -623,28 +666,29 @@ test('Member lifecycle endpoints enforce tenant scoping, self-removal guard, las
     u_beta_admin: { role: 'tenant_admin', tenantId: 'org_beta' },
   });
 
-  const updateRoleHandler = createUpdateMemberRoleHandler({ getDb: () => db, getAdminAuth: () => adminAuth as any });
-  const removeMemberHandler = createRemoveMemberHandler({ getDb: () => db, getAdminAuth: () => adminAuth as any });
+  const updateRoleHandler = createUpdateMemberRoleHandler({ getDb: () => db, getAdminAuth: () => adminAuth });
+  const removeMemberHandler = createRemoveMemberHandler({ getDb: () => db, getAdminAuth: () => adminAuth });
 
   // 1. Self-removal rejected (409)
   const selfRemoveRes = createMockRes();
-  await removeMemberHandler(
+  await invokeHandler(
+    removeMemberHandler,
     {
       params: { tenantId: 'org_alpha', uid: 'u_alpha_admin' },
       auth: {
         decodedToken: { uid: 'u_alpha_admin' },
         identity: { uid: 'u_alpha_admin', role: 'tenant_admin', isSuperAdmin: false, tenantId: 'org_alpha' },
       },
-    } as any,
+    },
     selfRemoveRes.res,
-    () => {},
   );
   assert.equal(selfRemoveRes.getStatus(), 409);
   assert.equal(selfRemoveRes.getBody().code, 'SELF_REMOVAL_FORBIDDEN');
 
   // 2. Last-admin demotion rejected (409)
   const lastAdminDemoteRes = createMockRes();
-  await updateRoleHandler(
+  await invokeHandler(
+    updateRoleHandler,
     {
       params: { tenantId: 'org_alpha', uid: 'u_alpha_admin' },
       body: { role: 'standard_user' },
@@ -652,47 +696,47 @@ test('Member lifecycle endpoints enforce tenant scoping, self-removal guard, las
         decodedToken: { uid: 'u_alpha_admin' },
         identity: { uid: 'u_alpha_admin', role: 'tenant_admin', isSuperAdmin: false, tenantId: 'org_alpha' },
       },
-    } as any,
+    },
     lastAdminDemoteRes.res,
-    () => {},
   );
   assert.equal(lastAdminDemoteRes.getStatus(), 409);
   assert.equal(lastAdminDemoteRes.getBody().code, 'LAST_ADMIN_FORBIDDEN');
 
   // 3. Last-admin removal by super_admin rejected (409)
   const lastAdminRemoveRes = createMockRes();
-  await removeMemberHandler(
+  await invokeHandler(
+    removeMemberHandler,
     {
       params: { tenantId: 'org_beta', uid: 'u_beta_admin' },
       auth: {
         decodedToken: { uid: 'u_platform_super' },
         identity: { uid: 'u_platform_super', role: 'super_admin', isSuperAdmin: true, tenantId: null },
       },
-    } as any,
+    },
     lastAdminRemoveRes.res,
-    () => {},
   );
   assert.equal(lastAdminRemoveRes.getStatus(), 409);
   assert.equal(lastAdminRemoveRes.getBody().code, 'LAST_ADMIN_FORBIDDEN');
 
   // 4. Cross-tenant removal by org_alpha admin targeting org_beta rejected (403)
   const crossTenantRes = createMockRes();
-  await removeMemberHandler(
+  await invokeHandler(
+    removeMemberHandler,
     {
       params: { tenantId: 'org_beta', uid: 'u_beta_admin' },
       auth: {
         decodedToken: { uid: 'u_alpha_admin' },
         identity: { uid: 'u_alpha_admin', role: 'tenant_admin', isSuperAdmin: false, tenantId: 'org_alpha' },
       },
-    } as any,
+    },
     crossTenantRes.res,
-    () => {},
   );
   assert.equal(crossTenantRes.getStatus(), 403);
 
   // 5. tenant_admin attempting to promote member to super_admin rejected (403)
   const escalateRes = createMockRes();
-  await updateRoleHandler(
+  await invokeHandler(
+    updateRoleHandler,
     {
       params: { tenantId: 'org_alpha', uid: 'u_alpha_user' },
       body: { role: 'super_admin' },
@@ -700,9 +744,8 @@ test('Member lifecycle endpoints enforce tenant scoping, self-removal guard, las
         decodedToken: { uid: 'u_alpha_admin' },
         identity: { uid: 'u_alpha_admin', role: 'tenant_admin', isSuperAdmin: false, tenantId: 'org_alpha' },
       },
-    } as any,
+    },
     escalateRes.res,
-    () => {},
   );
   assert.equal(escalateRes.getStatus(), 403);
 });

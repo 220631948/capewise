@@ -54,6 +54,7 @@
 
 import type { RequestHandler } from 'express';
 import type { Auth } from 'firebase-admin/auth';
+import type { Firestore } from 'firebase-admin/firestore';
 import {
   evaluateAdminTargetAccess,
   isSuperAdminClaims,
@@ -65,7 +66,7 @@ import { normalizeRole, type CanonicalRole } from '../../lib/roles.ts';
 import type { AuditLogService } from '../../services/audit/AuditLogService.ts';
 
 export interface TenantMemberRoutesDeps {
-  getDb: () => any;
+  getDb: () => Firestore | null;
   getAdminAuth: () => Auth | null;
   getAuditLogService?: () => Pick<AuditLogService, 'logEvent'> | null;
 }
@@ -145,8 +146,8 @@ async function getTargetAuthUser(
           ? { ...record.customClaims }
           : undefined,
     };
-  } catch (err: any) {
-    if (err?.code === 'auth/user-not-found') {
+  } catch (err: unknown) {
+    if ((err as { code?: unknown })?.code === 'auth/user-not-found') {
       return null;
     }
     throw err;
@@ -220,7 +221,7 @@ export function createUpdateMemberRoleHandler(
       const profileRef = db.collection('user_profiles').doc(targetUid);
       const membersQuery = db.collection('users').where('tenantId', '==', tenantId);
 
-      const txResult = await db.runTransaction(async (tx: any) => {
+      const txResult = await db.runTransaction(async (tx) => {
         const [tenantSnap, userSnap, profileSnap, membersSnap] = await Promise.all([
           tx.get(tenantRef),
           tx.get(userRef),
@@ -420,7 +421,7 @@ export function createRemoveMemberHandler(
       const profileRef = db.collection('user_profiles').doc(targetUid);
       const membersQuery = db.collection('users').where('tenantId', '==', tenantId);
 
-      const txResult = await db.runTransaction(async (tx: any) => {
+      const txResult = await db.runTransaction(async (tx) => {
         const [tenantSnap, userSnap, profileSnap, membersSnap] = await Promise.all([
           tx.get(tenantRef),
           tx.get(userRef),
