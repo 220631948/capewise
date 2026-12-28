@@ -25,7 +25,7 @@
  *   - Captured BigQuery query options and mocked allowlisted CoCT parcel lookup
  *
  * DEPENDENCIES:
- *   - node:test, node:assert/strict, node:http, express
+ *   - node:test, node:assert/strict, node:http, express, express-rate-limit
  *   - ./planningWorkspaceRoutes.ts, ../authGuard.ts, ./bigqueryAnalyticsRoutes.ts
  *
  * DATA FLOW:
@@ -34,6 +34,9 @@
  *
  * CHANGE NOTES:
  *   - 2026-12-27: Initial creation for unified planning workspace API.
+ *   - 2026-12-27: Mounted express-rate-limit on test harness routes, switched
+ *     cadastre URL assertion to parsed URL hostname check, and added ReDoS
+ *     regression coverage for stripPopiaPii.
  * ============================================================
  */
 
@@ -41,6 +44,7 @@ import { test, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import express from 'express';
+import { rateLimit } from 'express-rate-limit';
 import type { Firestore } from 'firebase-admin/firestore';
 import { createRequireAuth, type AuthedRequest } from '../authGuard.ts';
 import { BIGQUERY_MAX_BYTES_BILLED } from './bigqueryAnalyticsRoutes.ts';
@@ -53,6 +57,7 @@ import {
   createPlanningChangeVerificationPatchHandler,
   createPlanningReportPostHandler,
   resetCommunityRateBucketsForTest,
+  stripPopiaPii,
   type PlanningBigQueryClientLike,
   type PlanningBigQueryQueryOptions,
 } from './planningWorkspaceRoutes.ts';
@@ -259,20 +264,41 @@ async function startTestServer(opts: StartServerOptions = {}) {
     now: () => FIXED_DATE,
   };
 
-  app.get('/api/planning/workspace', authMiddleware, createPlanningWorkspaceGetHandler(deps));
-  app.post('/api/planning/community', authMiddleware, createPlanningCommunityPostHandler(deps));
+  const testPlanningLimiter = rateLimit({
+    windowMs: 60_000,
+    max: 1000,
+    standardHeaders: false,
+    legacyHeaders: false,
+    validate: { trustProxy: false, forwardedHeader: false },
+  });
+
+  app.get(
+    '/api/planning/workspace',
+    testPlanningLimiter,
+    authMiddleware,
+    createPlanningWorkspaceGetHandler(deps),
+  );
+  app.post(
+    '/api/planning/community',
+    testPlanningLimiter,
+    authMiddleware,
+    createPlanningCommunityPostHandler(deps),
+  );
   app.post(
     '/api/planning/community/:id/upvote',
+    testPlanningLimiter,
     authMiddleware,
     createPlanningCommunityUpvoteHandler(deps),
   );
   app.patch(
     '/api/planning/change-observations/:id',
+    testPlanningLimiter,
     authMiddleware,
     createPlanningChangeVerificationPatchHandler(deps),
   );
   app.post(
     '/api/planning/workspace/report',
+    testPlanningLimiter,
     authMiddleware,
     createPlanningReportPostHandler(deps),
   );
@@ -479,7 +505,13 @@ test('GET /api/planning/workspace?erfId= resolves live parcel from allowlisted C
   assert.equal(res.status, 200);
   const body = (await res.json()) as Record<string, any>;
 
-  assert(fetchedUrl.includes('services6.arcgis.com'), 'Must query allowlisted CoCT cadastre host');
+  const parsedFetchedUrl = new URL(fetchedUrl);
+  assert.equal(parsedFetchedUrl.protocol, 'https:', 'Must query CoCT cadastre over HTTPS');
+  assert.equal(
+    parsedFetchedUrl.hostname,
+    'services6.arcgis.com',
+    'Must query allowlisted CoCT cadastre host',
+  );
   assert(body.activeParcel, 'Expected activeParcel to be populated');
   assert.equal(body.activeParcel.erfNumber, '12345');
   assert.equal(body.activeParcel.suburb, 'Sea Point');
@@ -647,4 +679,28 @@ test('PATCH /api/planning/change-observations/:id enforces tenant isolation and 
 
   const stored = collections.get(PLANNING_CHANGE_COLLECTION)?.get('obs-own');
   assert.equal(stored?.verificationStatus, 'confirmed_by_planner');
+});
+
+test('stripPopiaPii runs in linear time on adversarial inputs without ReDoS', () => {
+  const adversarialPayloads = [
+    '%'.repeat(80_000),
+    `${'%'.repeat(80_000)}@`,
+    `a@${'.'.repeat(80_000)}`,
+    '@'.repeat(80_000),
+  ];
+  for (const payload of adversarialPayloads) {
+    const start = performance.now();
+    const result = stripPopiaPii(payload);
+    const elapsedMs = performance.now() - start;
+    assert.equal(result.length, payload.length);
+    assert(
+      elapsedMs < 250,
+      `Expected linear-time stripPopiaPii (<250ms), took ${elapsedMs.toFixed(1)}ms`,
+    );
+  }
+
+  assert.equal(
+    stripPopiaPii('Contact user+tag@sub.capetown.gov.za. or 082 555 1234, ID 8501015009087.'),
+    'Contact [redacted-email]. or [redacted-phone], ID [redacted-id].',
+  );
 });
