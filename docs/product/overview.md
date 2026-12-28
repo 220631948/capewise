@@ -1,8 +1,9 @@
 <!--
 FILE: docs/product/overview.md
 PURPOSE: High-level project overview, technical stack, and architecture summary for CapeWise.
-LAST-VERIFIED: 2026-11-06
+LAST-VERIFIED: 2026-12-28
 CHANGE NOTES:
+  - 2026-12-28: Removed deleted `useSiteReport` from Analysis hooks inventory.
   - 2026-11-06: Added FILE header; corrected Vite version (Vite 6 → ^8.3.5 per package.json); added route extraction notes.
 -->
 # CapeWise Project Overview: Urban Property Intelligence
@@ -181,7 +182,7 @@ Custom React hooks (~50) encapsulate data fetching, persistence, and map/GIS log
 -   **Data & Firestore**: `useProjects`, `useSavedMaps`, `useBookmarks`, `useDrawings`, `useAnnotations`, `useWatchlists`, `useDeals`, `useTasks`, `useTenantData`, `useTenantDb`, `useSafeFirestoreListener`, `useSecureWrite`, `useAutoSaveProjectMap`, `useMapSessionPersistence`, `useProjectEvidence`, `useProjectHeatmap`, `usePropertyAttachments`, `useSourceCatalog`, `useVerifiedLocations`, `useRecentSearches`.
 -   **Spatial / Map**: `useVectorLayer`, `useVectorSchemaValidation`, `useBBoxLoader`, `useImportedGeoJsonLayers`, `useMapFilters`, `useMunicipalityFilter`, `useCoordinateThrottling`, `useGoogleMapTiles`, `useEarthEngineAccess`, `useOfflineTileFallback`, `useOGCAutoDetection`, `useEnvironmentalLayers`, `useSpatialValidation`.
 -   **Place & Geocoding**: `useAddressValidation`, `useErfSearch`, `useGooglePlaces`, `useVerifiedLocations`.
--   **Analysis**: `usePriceForecast`, `useRentalEstimate`, `usePropertyRisk`, `useMarketSegments`, `useTransactionAnomalies`, `useSiteReport`.
+-   **Analysis**: `usePriceForecast`, `useRentalEstimate`, `usePropertyRisk`, `useMarketSegments`, `useTransactionAnomalies`.
 -   **Auth & Admin**: `useAuthUser`, `useProfile`, `useImpersonation` (via context), `useNotifications`, `useQuotaMonitor`, `useNetworkStatus`, `useStorage`, `useOSINTVerification`, `useGeminiQuery`, `useScrollSound`.
 
 ## 7. Services Inventory (src/services)

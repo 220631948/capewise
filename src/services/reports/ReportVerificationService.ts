@@ -22,8 +22,8 @@
  * ============================================================
  */
 
-import crypto from 'node:crypto';
 import type { Request, Response } from 'express';
+import { computeArtifactDigest } from './ReportSealEngine.ts';
 import type { ReportSealRecord, PublicVerificationResult } from './types.ts';
 
 // ---------------------------------------------------------------------------
@@ -386,7 +386,7 @@ export async function handleArtifactVerification(
     if (!artifactDigest && req.body?.pdfBase64 && typeof req.body.pdfBase64 === 'string') {
       try {
         const buffer = Buffer.from(req.body.pdfBase64, 'base64');
-        artifactDigest = crypto.createHash('sha256').update(buffer).digest('hex').toLowerCase();
+        artifactDigest = computeArtifactDigest(buffer);
       } catch {
         res.status(400).json({
           status: 'error',
@@ -399,7 +399,7 @@ export async function handleArtifactVerification(
 
     // Check for binary buffer body
     if (!artifactDigest && Buffer.isBuffer(req.body) && req.body.length > 0) {
-      artifactDigest = crypto.createHash('sha256').update(req.body).digest('hex').toLowerCase();
+      artifactDigest = computeArtifactDigest(req.body);
     }
 
     if (!artifactDigest) {
