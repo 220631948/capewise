@@ -6715,7 +6715,11 @@ async function startServer() {
   app.post('/api/permitwise/dossiers/:sealId/reassess', planningLimiter, requireAuth({ structuredErrors: true }), async (req, res) => {
     const db = getDb();
     const sealStore = db ? new ReportSealStore({ db }) : undefined;
-    await handleDossierReassessmentRequest(req as any, res, { sealStore });
+    await handleDossierReassessmentRequest(req as any, res, {
+      sealStore,
+      parcelsStore: CADASTRE_PARCELS_STORE,
+      parcelsStoreProvenance: CADASTRE_PARCELS_STORE_PROVENANCE,
+    });
   });
 
   // ---------------------------------------------------------------------------
@@ -6735,7 +6739,13 @@ async function startServer() {
   // Asynchronous execution queue for multi-second GIS spatial analyses
   // ---------------------------------------------------------------------------
   app.post('/api/permitwise/feasibility/assess', planningLimiter, requireAuth({ structuredErrors: true }), async (req, res) => {
-    await PermitwiseJobService.handleEnqueueAssessmentJob(req, res);
+    const db = getDb();
+    const sealStore = db ? new ReportSealStore({ db }) : undefined;
+    await PermitwiseJobService.handleEnqueueAssessmentJob(req, res, {
+      parcelsStore: CADASTRE_PARCELS_STORE,
+      parcelsStoreProvenance: CADASTRE_PARCELS_STORE_PROVENANCE,
+      sealStore,
+    });
   });
 
   app.get('/api/permitwise/jobs/:jobId', planningLimiter, requireAuth({ structuredErrors: true }), async (req, res) => {

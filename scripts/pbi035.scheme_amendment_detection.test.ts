@@ -19,6 +19,10 @@ import {
   DossierReassessmentService,
 } from '../src/services/permitwise/DossierReassessmentService';
 import {
+  PermitwiseJobService,
+  MemoryPermitwiseJobStore,
+} from '../src/services/permitwise/PermitwiseJobService';
+import {
   computeNormativeRuleHash,
   getCurrentSchemeVersion,
   listSchemeVersions,
@@ -172,11 +176,12 @@ describe('PBI-035: Regulatory Scheme Amendment Detection & Reassessment Trigger'
 
   it('7. Reassessment handler returns 202 Accepted and enqueues job with supersedesSealId', async () => {
     const store = createMockSealStore([mockHistoricalSeal]);
+    const jobStore = new MemoryPermitwiseJobStore();
 
     const result = await DossierReassessmentService.handleReassessment(
       mockHistoricalSeal.shortCode,
       { uid: 'usr_architect_1', tenantId: 'tenant_test_1' },
-      { sealStore: store },
+      { sealStore: store, jobStore, autoProcessAsync: false },
     );
 
     assert.equal(result.status, 'ACCEPTED');
@@ -310,6 +315,7 @@ describe('PBI-035: Regulatory Scheme Amendment Detection & Reassessment Trigger'
     let statusCode = 0;
     let body: any = null;
     const store = createMockSealStore([mockHistoricalSeal]);
+    const jobStore = new MemoryPermitwiseJobStore();
 
     await handleDossierReassessmentRequest(
       {
@@ -326,7 +332,7 @@ describe('PBI-035: Regulatory Scheme Amendment Detection & Reassessment Trigger'
         },
         json: (b) => { body = b; },
       },
-      store,
+      { sealStore: store, jobStore, autoProcessAsync: false },
     );
 
     assert.equal(statusCode, 202);
@@ -519,6 +525,7 @@ describe('PBI-035: Regulatory Scheme Amendment Detection & Reassessment Trigger'
       tenantId: 'tenant_a',
     };
     const store = createMockSealStore([tenantASeal]);
+    const jobStore = new MemoryPermitwiseJobStore();
 
     // Case A: tenant_a caller succeeds
     let statusCode = 0;
@@ -538,7 +545,7 @@ describe('PBI-035: Regulatory Scheme Amendment Detection & Reassessment Trigger'
         },
         json: (b) => { body = b; },
       },
-      store,
+      { sealStore: store, jobStore, autoProcessAsync: false },
     );
 
     assert.equal(statusCode, 202);
@@ -564,7 +571,7 @@ describe('PBI-035: Regulatory Scheme Amendment Detection & Reassessment Trigger'
         },
         json: (b) => { body = b; },
       },
-      store,
+      { sealStore: store, jobStore, autoProcessAsync: false },
     );
 
     assert.equal(statusCode, 202);
@@ -572,5 +579,47 @@ describe('PBI-035: Regulatory Scheme Amendment Detection & Reassessment Trigger'
     assert.ok(body?.data?.jobId);
     assert.equal(body?.data?.supersedesSealId, 'CW-TENANTA1');
     assert.equal(body?.data?.discountedPriceZar, 99);
+  });
+
+  it('19. Executing a reassessment job mints a superseding seal in ReportSealStore and blocks duplicate reassessment with ALREADY_SUPERSEDED', async () => {
+    const sealStore = createMockSealStore([mockHistoricalSeal]);
+    const jobStore = new MemoryPermitwiseJobStore();
+
+    // 1. Trigger reassessment
+    const first = await DossierReassessmentService.handleReassessment(
+      mockHistoricalSeal.shortCode,
+      { uid: 'usr_architect_1', tenantId: 'tenant_test_1' },
+      { sealStore, jobStore, autoProcessAsync: false },
+    );
+    assert.equal(first.status, 'ACCEPTED');
+    assert.ok(first.jobId);
+
+    // 2. Run the live job pipeline
+    const completedJob = await PermitwiseJobService.executeJobRunner(first.jobId!, {
+      store: jobStore,
+      sealStore,
+      autoProcessAsync: false,
+    });
+    assert.equal(completedJob.status, 'COMPLETED');
+    const supersedingInfo = (completedJob.result as any)?.supersedingSeal;
+    assert.ok(supersedingInfo, 'Completed reassessment job must include supersedingSeal reference');
+    assert.equal(supersedingInfo.supersedesSealId, mockHistoricalSeal.id);
+    assert.equal(supersedingInfo.statutorySchemeVersion, 'DMS-2015-v2.4');
+    assert.ok(supersedingInfo.shortCode?.startsWith('CW-'));
+
+    // 3. Verify seal is persisted in ReportSealStore with supersedesSealId linkage
+    const storedSuperseding = await sealStore.getSupersedingSeal(mockHistoricalSeal.id);
+    assert.ok(storedSuperseding, 'Superseding seal must be saved in ReportSealStore');
+    assert.equal(storedSuperseding!.id, supersedingInfo.sealId);
+    assert.equal(storedSuperseding!.supersedesSealId, mockHistoricalSeal.id);
+
+    // 4. Second reassessment on the historical seal returns ALREADY_SUPERSEDED
+    const second = await DossierReassessmentService.handleReassessment(
+      mockHistoricalSeal.shortCode,
+      { uid: 'usr_architect_1', tenantId: 'tenant_test_1' },
+      { sealStore, jobStore, autoProcessAsync: false },
+    );
+    assert.equal(second.status, 'ALREADY_SUPERSEDED');
+    assert.equal(second.supersededBySealId, storedSuperseding!.shortCode);
   });
 });

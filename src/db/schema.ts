@@ -40,7 +40,16 @@
  * ============================================================
  */
 import { relations } from 'drizzle-orm';
-import { integer, pgTable, serial, text, timestamp, boolean } from 'drizzle-orm/pg-core';
+import {
+  integer,
+  pgTable,
+  serial,
+  text,
+  timestamp,
+  boolean,
+  jsonb,
+  index,
+} from 'drizzle-orm/pg-core';
 
 // Define the 'users' table
 export const users = pgTable('users', {
@@ -209,4 +218,53 @@ export const inspectionPhotosRelations = relations(inspectionPhotos, ({ one }) =
     references: [fieldInspections.id],
   }),
 }));
+
+// ============================================================
+// PermitWise Asynchronous Feasibility Job Queue (PBI-034)
+// ============================================================
+
+export interface PermitwiseJobErrorJson {
+  code: string;
+  message: string;
+  stage: string;
+  retryable: boolean;
+}
+
+export interface PermitwiseVersionPinnedJson {
+  dmsVersion: string;
+  cadastreEpoch: string;
+  statutorySchemeDate: string;
+}
+
+export const permitwiseJobs = pgTable(
+  'permitwise_jobs',
+  {
+    jobId: text('job_id').primaryKey(),
+    tenantId: text('tenant_id').notNull(),
+    userId: text('user_id').notNull(),
+    sg26: text('sg26').notNull(),
+    status: text('status').notNull().default('QUEUED'),
+    currentStage: text('current_stage').notNull().default('QUEUED'),
+    stageProgressPercent: integer('stage_progress_percent').notNull().default(0),
+    proposal: jsonb('proposal').$type<Record<string, unknown>>(),
+    webhookUrl: text('webhook_url'),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+    startedAt: timestamp('started_at', { withTimezone: true }),
+    completedAt: timestamp('completed_at', { withTimezone: true }),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+    executionDurationMs: integer('execution_duration_ms'),
+    retries: integer('retries').notNull().default(0),
+    maxRetries: integer('max_retries').notNull().default(2),
+    error: jsonb('error').$type<PermitwiseJobErrorJson>(),
+    result: jsonb('result').$type<Record<string, unknown>>(),
+    versionPinned: jsonb('version_pinned').$type<PermitwiseVersionPinnedJson>().notNull(),
+    dedupeHash: text('dedupe_hash').notNull(),
+  },
+  (table) => [
+    index('idx_permitwise_jobs_dedupe_status').on(table.dedupeHash, table.status),
+    index('idx_permitwise_jobs_tenant_job').on(table.tenantId, table.jobId),
+    index('idx_permitwise_jobs_status_started').on(table.status, table.startedAt),
+  ]
+);
+
 

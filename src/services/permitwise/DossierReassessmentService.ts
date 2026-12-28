@@ -19,7 +19,11 @@
  */
 
 import { ReportSealStore } from '../reports/ReportSealStore';
-import { PermitwiseJobService } from './PermitwiseJobService';
+import {
+  PermitwiseJobService,
+  type IPermitwiseJobStore,
+  type PermitwiseParcelStoreInput,
+} from './PermitwiseJobService';
 import { db } from '../../lib/firebase';
 
 export interface ReassessmentResult {
@@ -32,6 +36,16 @@ export interface ReassessmentResult {
   message?: string;
 }
 
+export interface DossierReassessmentRouteDeps {
+  sealStore?: ReportSealStore;
+  jobStore?: IPermitwiseJobStore;
+  parcelsStore?: PermitwiseParcelStoreInput;
+  parcelsStoreProvenance?: string;
+  autoProcessAsync?: boolean;
+}
+
+export type DossierReassessmentDeps = DossierReassessmentRouteDeps;
+
 export class DossierReassessmentService {
   /**
    * Enqueues an asynchronous reassessment job with immutable supersession linking.
@@ -39,7 +53,7 @@ export class DossierReassessmentService {
   static async handleReassessment(
     sealId: string,
     user: { uid: string; tenantId?: string; isSuperAdmin?: boolean },
-    deps?: { sealStore?: ReportSealStore },
+    deps?: DossierReassessmentDeps,
   ): Promise<ReassessmentResult> {
     const store = deps?.sealStore || new ReportSealStore({ db: db as any });
     const cleanSealId = sealId.trim();
@@ -82,18 +96,31 @@ export class DossierReassessmentService {
       throw new Error('TENANT_REQUIRED: A valid tenant context is required to enqueue dossier reassessment.');
     }
 
-    // 5. Enqueue assessment job with supersedesSealId metadata
-    const jobResult = await PermitwiseJobService.enqueueJob({
-      tenantId: effectiveTenantId,
-      userId: user.uid,
-      sg26: historicalSeal.parcelId,
-      proposal: {
-        supersedesSealId: historicalSeal.shortCode || historicalSeal.id,
-        discountedReassessment: true,
-        zoningCode: historicalSeal.zoningCode,
+    // 5. Enqueue assessment job with supersedesSealId metadata and live statutory deps
+    const jobResult = await PermitwiseJobService.enqueueJob(
+      {
+        tenantId: effectiveTenantId,
+        userId: user.uid,
+        sg26: historicalSeal.parcelId,
+        proposal: {
+          supersedesSealId: historicalSeal.shortCode || historicalSeal.id,
+          discountedReassessment: true,
+          zoningCode: historicalSeal.zoningCode,
+          coordinates: historicalSeal.coordinates,
+          erfNumber: historicalSeal.erfNumber,
+          allotmentArea: historicalSeal.allotmentArea,
+          valuationZar: historicalSeal.valuationZar,
+        },
+        force: true, // Force fresh run for reassessment
       },
-      force: true, // Force fresh run for reassessment
-    });
+      {
+        store: deps?.jobStore,
+        sealStore: store,
+        parcelsStore: deps?.parcelsStore,
+        parcelsStoreProvenance: deps?.parcelsStoreProvenance,
+        autoProcessAsync: deps?.autoProcessAsync,
+      },
+    );
 
     return {
       status: 'ACCEPTED',
@@ -103,10 +130,6 @@ export class DossierReassessmentService {
       discountedPriceZar: 99,
     };
   }
-}
-
-export interface DossierReassessmentRouteDeps {
-  sealStore?: ReportSealStore;
 }
 
 /**
@@ -131,7 +154,13 @@ export async function handleDossierReassessmentRequest(
   },
   deps?: DossierReassessmentRouteDeps | ReportSealStore,
 ): Promise<void> {
-  const sealStore = deps && 'sealStore' in deps ? deps.sealStore : (deps as ReportSealStore | undefined);
+  const isRouteDepsObj =
+    Boolean(deps) &&
+    typeof deps === 'object' &&
+    !(deps instanceof ReportSealStore);
+  const routeDeps: DossierReassessmentDeps = isRouteDepsObj
+    ? (deps as DossierReassessmentRouteDeps)
+    : { sealStore: deps as ReportSealStore | undefined };
   const identityUid = typeof req.auth?.identity?.uid === 'string' ? req.auth.identity.uid.trim() : '';
   const tokenUid = typeof req.auth?.decodedToken?.uid === 'string' ? req.auth.decodedToken.uid.trim() : '';
   const uid = identityUid || tokenUid;
@@ -170,7 +199,7 @@ export async function handleDossierReassessmentRequest(
     const result = await DossierReassessmentService.handleReassessment(
       sealId,
       { uid, tenantId: tenantId || undefined, isSuperAdmin },
-      { sealStore },
+      routeDeps,
     );
 
     if (result.status === 'ALREADY_SUPERSEDED') {
