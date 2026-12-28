@@ -118,6 +118,7 @@ export const APP_ROUTE_TABLE: readonly AppRouteTableEntry[] = [
   { path: 'saved-maps', fullPath: '/app/saved-maps', canonicalTarget: '/app/saved-maps', disposition: 'subroute', guard: 'auth' },
   { path: 'team/invite', fullPath: '/app/team/invite', canonicalTarget: '/app/team/invite', disposition: 'subroute', guard: 'role', allowedRoles: TENANT_OR_SUPER_ADMIN },
   { path: 'roles/new', fullPath: '/app/roles/new', canonicalTarget: '/app/roles/new', disposition: 'subroute', guard: 'role', allowedRoles: TENANT_OR_SUPER_ADMIN },
+  { path: 'projects/new', fullPath: '/app/projects/new', canonicalTarget: '/app/projects', disposition: 'redirect', guard: 'auth', redirectTo: '/app/projects?create=1' },
   { path: 'projects/:projectId', fullPath: '/app/projects/:projectId', canonicalTarget: '/app/projects/:projectId', disposition: 'subroute', guard: 'auth' },
   { path: 'team/:uid/edit', fullPath: '/app/team/:uid/edit', canonicalTarget: '/app/team/:uid/edit', disposition: 'subroute', guard: 'role', allowedRoles: TENANT_OR_SUPER_ADMIN },
   { path: 'roles/:roleId/edit', fullPath: '/app/roles/:roleId/edit', canonicalTarget: '/app/roles/:roleId/edit', disposition: 'subroute', guard: 'role', allowedRoles: TENANT_OR_SUPER_ADMIN },

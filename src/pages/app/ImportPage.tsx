@@ -576,7 +576,11 @@ const stallTrackerRef = useRef<StallTracker | null>(null);
   const startPolling = useCallback(
     (jid: string, initialProcessedRows = -1) => {
       stopPolling();
+      setSubmitError(null);
+      setPollErrorKind(null);
+      setStatus('polling');
       setPollingStalled(false);
+      pollAttemptsRef.current = 0;
       stallTrackerRef.current = createStallTracker(
         STALL_TIMEOUT_MS,
         () => Date.now(),
@@ -611,6 +615,7 @@ const stallTrackerRef = useRef<StallTracker | null>(null);
             warning: body.warning ?? null,
           };
           setJobResult(nextState);
+          pollAttemptsRef.current += 1;
 
           if (body.status === 'completed' || body.status === 'failed') {
             setPollErrorKind(null);
@@ -623,6 +628,14 @@ const stallTrackerRef = useRef<StallTracker | null>(null);
               description: `${nextState.matchedCount} matched, ${nextState.ambiguousCount} ambiguous, ${nextState.failedCount} failed out of ${nextState.rowCount} rows.`,
               variant: nextState.matchedCount > 0 ? 'default' : 'destructive',
             });
+            return;
+          }
+
+          if (pollAttemptsRef.current >= maxPollAttempts) {
+            setSubmitError('Import is taking longer than expected. Please check status again shortly.');
+            setPollErrorKind('timeout');
+            setStatus('error');
+            stopPolling();
             return;
           }
 
@@ -644,7 +657,7 @@ const stallTrackerRef = useRef<StallTracker | null>(null);
       };
       void poll();
     },
-    [fetchImportHistory, rows.length, stopPolling, toast, pollIntervalMs],
+    [fetchImportHistory, maxPollAttempts, rows.length, stopPolling, toast, pollIntervalMs],
   );
 
   const loadJobById = useCallback(
@@ -1649,21 +1662,34 @@ const stallTrackerRef = useRef<StallTracker | null>(null);
                 Enrichment Job Progress
               </h2>
               <div className="flex flex-wrap items-center gap-2">
-                <Badge variant={status === 'done' ? 'default' : 'outline'}>
+                <Badge
+                  variant={
+                    status === 'error'
+                      ? 'destructive'
+                      : status === 'done'
+                        ? 'default'
+                        : 'outline'
+                  }
+                >
                   {status === 'polling'
                     ? `Processing (${progressPct}%)`
                     : status === 'error'
-                      ? (pollingStalled ? 'Stalled' : 'Error')
+                      ? pollErrorKind === 'timeout'
+                        ? 'Polling timed out'
+                        : pollingStalled
+                          ? 'Stalled'
+                          : 'Status check failed'
                       : 'Completed'}
                 </Badge>
                 {status === 'error' && jobId && (
                   <Button
-                    variant="outline"
+                    type="button"
+                    variant="destructive"
                     size="sm"
                     onClick={handleRetryPolling}
                     className="flex items-center gap-1.5"
                   >
-                    <RefreshCw className="h-4 w-4" /> Retry
+                    <RefreshCw className="h-4 w-4" /> Resume status check
                   </Button>
                 )}
                 {jobResult.enrichedRows.length > 0 && (

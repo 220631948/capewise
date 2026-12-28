@@ -118,7 +118,7 @@ const SAMPLE_DRAWING: Drawing = {
 
 test('ui/index.ts barrel exports ReorderControls, AccessibleResizeHandle, and ResizePresetMenu', () => {
   assert.equal(typeof ReorderControls, 'function');
-  assert.equal(typeof AccessibleResizeHandle, 'object');
+  assert.equal(typeof AccessibleResizeHandle, 'function');
   assert.equal(typeof ResizePresetMenu, 'function');
 });
 

@@ -110,6 +110,7 @@
       {"path": "/app/saved-maps", "element": "SavedMapsPage", "protection": "RequireAuth", "disposition": "subroute", "lazy": true},
       {"path": "/app/team/invite", "element": "TenantAddUserPage", "protection": "RequireAuth+RequireRole", "roles": ["tenant_admin", "super_admin"], "disposition": "subroute", "lazy": true},
       {"path": "/app/roles/new", "element": "TenantRoleEditPage", "protection": "RequireAuth+RequireRole", "roles": ["tenant_admin", "super_admin"], "disposition": "subroute", "lazy": true},
+      {"path": "/app/projects/new", "element": "Navigate(/app/projects?create=1, replace)", "protection": "redirect", "disposition": "redirect", "redirectTo": "/app/projects?create=1"},
       {"path": "/app/projects/:projectId", "element": "ProjectDetailPage", "protection": "RequireAuth", "disposition": "subroute", "lazy": true},
       {"path": "/app/team/:uid/edit", "element": "TenantUserRolePage", "protection": "RequireAuth+RequireRole", "roles": ["tenant_admin", "super_admin"], "disposition": "subroute", "lazy": true},
       {"path": "/app/roles/:roleId/edit", "element": "TenantRoleEditPage", "protection": "RequireAuth+RequireRole", "roles": ["tenant_admin", "super_admin"], "disposition": "subroute", "lazy": true},

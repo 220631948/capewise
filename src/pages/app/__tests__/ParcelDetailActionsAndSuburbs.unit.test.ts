@@ -48,6 +48,7 @@ import {
   extractNearestProximity,
 } from '@/utils/parcelProximity';
 import { normalizeAreaSlug, matchSuburbForAreaId } from '@/pages/app/AreaDetailPage';
+import { APP_ROUTE_TABLE } from '@/config/appRouteTable';
 import { toAreaSlug, extractSuburbLabelFromHit } from '@/utils/areaSlug';
 import { buildDossierPdfDocument } from '@/services/dossierPdfService';
 import type { SuburbListItem } from '@/types/suburb';
@@ -211,9 +212,11 @@ test('ParcelDetailPage, AreaDetailPage, App, SuburbIndexPage, ValuationAppealsPa
   assert.ok(parcelSrc.includes('/app/suburbs?search='));
   assert.ok(parcelSrc.includes('/api/maps/placesNearby'));
 
-  // AreaDetailPage hydrates from /api/suburbs, points breadcrumb to /app/suburbs,
+  // AreaDetailPage hydrates from /api/suburbs via fetchSuburbForAreaId, points breadcrumb to /app/suburbs,
   // links to /app/map?allotmentArea=, and wires useBookmarks + useProjects + LinkToProjectDialog
-  assert.ok(areaSrc.includes('/api/suburbs?'));
+  const suburbLookupSrc = fs.readFileSync(path.join(ROOT, 'src/utils/suburbLookup.ts'), 'utf8');
+  assert.ok(areaSrc.includes('fetchSuburbForAreaId'), 'AreaDetailPage must hydrate suburbs via fetchSuburbForAreaId');
+  assert.ok(suburbLookupSrc.includes('/api/suburbs?'), 'suburbLookup must query /api/suburbs?');
   assert.ok(areaSrc.includes('LinkToProjectDialog'));
   assert.ok(areaSrc.includes('to="/app/suburbs"'));
   assert.ok(areaSrc.includes('/app/map?allotmentArea='));
@@ -226,20 +229,31 @@ test('ParcelDetailPage, AreaDetailPage, App, SuburbIndexPage, ValuationAppealsPa
   assert.ok(omniSrc.includes('/app/areas/${toAreaSlug('));
   assert.ok(omniSrc.includes('/app/map?allotmentArea='));
 
-  // /app/projects/new registered before projects/:projectId
-  const newRouteIdx = appSrc.indexOf('path="projects/new"');
-  const detailRouteIdx = appSrc.indexOf('path="projects/:projectId"');
-  assert.ok(newRouteIdx !== -1, 'Expected projects/new route in App.tsx');
-  assert.ok(detailRouteIdx !== -1, 'Expected projects/:projectId route in App.tsx');
+  // /app/projects/new registered before projects/:projectId in manifest-driven APP_ROUTE_TABLE
+  assert.ok(appSrc.includes('APP_ROUTE_TABLE'), 'Expected App.tsx to mount routes from APP_ROUTE_TABLE');
+  const newRouteIdx = APP_ROUTE_TABLE.findIndex((r) => r.path === 'projects/new');
+  const detailRouteIdx = APP_ROUTE_TABLE.findIndex((r) => r.path === 'projects/:projectId');
+  assert.ok(newRouteIdx !== -1, 'Expected projects/new route in APP_ROUTE_TABLE');
+  assert.ok(detailRouteIdx !== -1, 'Expected projects/:projectId route in APP_ROUTE_TABLE');
   assert.ok(newRouteIdx < detailRouteIdx, 'projects/new must be registered before projects/:projectId');
+  assert.equal(APP_ROUTE_TABLE[newRouteIdx].disposition, 'redirect');
+  assert.equal(APP_ROUTE_TABLE[newRouteIdx].redirectTo, '/app/projects?create=1');
 
   // Query param wiring in SuburbIndexPage and ValuationAppealsPage
+  const resolvedParcelHookSrc = fs.readFileSync(
+    path.join(ROOT, 'src/hooks/useResolvedStatutoryParcel.ts'),
+    'utf8',
+  );
   assert.ok(suburbSrc.includes("searchParams.get('search')"));
-  assert.ok(appealsSrc.includes("searchParams.get('erf')"));
+  assert.ok(
+    appealsSrc.includes('useResolvedStatutoryParcel'),
+    'ValuationAppealsPage must wire useResolvedStatutoryParcel for ?erf= handling',
+  );
+  assert.ok(resolvedParcelHookSrc.includes("searchParams.get('erf')"));
 
-  // WCAG 2.2 AA dialog invariants in LinkToProjectDialog
-  assert.ok(dialogSrc.includes('role="dialog"'));
-  assert.ok(dialogSrc.includes('aria-modal="true"'));
-  assert.ok(dialogSrc.includes("e.key === 'Escape'"));
+  // WCAG 2.2 AA dialog invariants in LinkToProjectDialog (delegated to shared Radix Dialog primitive)
+  assert.ok(dialogSrc.includes("from '@/components/ui/Dialog'"));
+  assert.ok(dialogSrc.includes('<Dialog ') && dialogSrc.includes('<DialogContent'));
+  assert.ok(dialogSrc.includes('onOpenChange'));
   assert.ok(dialogSrc.includes('min-h-[44px]'));
 });
