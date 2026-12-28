@@ -258,16 +258,13 @@ export class SignedTestPaymentProvider implements IPaymentProvider {
   public unpauseResult: PayFastSubscriptionActionResult = { success: true, message: 'Resumed' };
   public updateAmountResult: PayFastSubscriptionActionResult = { success: true, message: 'Updated' };
   public cancelError: Error | null = null;
+  private sessionSeq = 0;
 
   async createSession(params: CreateProviderSessionParams): Promise<{ sessionId: string; checkoutUrl: string }> {
-    const hexSuffix = createHmac('sha256', TEST_WEBHOOK_SECRET)
-      .update(params.reference)
-      .digest('hex')
-      .slice(0, 16);
-    const sessionId = `pf_ord_${hexSuffix}`;
+    const orderRef = `pf_ord_${String(++this.sessionSeq).padStart(16, '0')}`;
     return {
-      sessionId,
-      checkoutUrl: `https://sandbox.payfast.test/checkout?session=${sessionId}&amount=${params.amountZar}`,
+      sessionId: orderRef,
+      checkoutUrl: `https://sandbox.payfast.test/checkout?ref=${encodeURIComponent(orderRef)}&amount=${params.amountZar}`,
     };
   }
 

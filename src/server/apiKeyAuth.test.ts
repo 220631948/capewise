@@ -6,7 +6,7 @@
  *   Firestore verification, fail-closed revocation/unavailability,
  *   and Firebase JWT fallback in src/server/apiKeyAuth.ts.
  * RESPONSIBILITIES:
- *   - Verify SHA-256 hashing and cw_live_ prefix checks
+ *   - Verify scrypt key hashing and cw_live_ prefix checks
  *   - Verify x-api-key and Authorization Bearer extraction
  *   - Verify tenant binding, revocation, and DB unavailability fail-closed paths
  *   - Verify Express middleware composition with Firebase Auth fallback
@@ -117,7 +117,7 @@ function createFakeApiKeyDb(options: {
 }
 
 describe('apiKeyAuth helpers', () => {
-  test('hashApiKey returns deterministic 64-char SHA-256 hex digest', () => {
+  test('hashApiKey returns deterministic 64-char hex digest', () => {
     const h1 = hashApiKey(ACTIVE_KEY);
     const h2 = hashApiKey(ACTIVE_KEY);
     assert.equal(h1, h2);

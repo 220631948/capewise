@@ -3,7 +3,7 @@
  * FILE: src/server/services/csvEnrichmentService.test.ts
  * PURPOSE:
  *   Co-located unit tests for src/server/services/csvEnrichmentService.ts
- *   covering cache key normalization, coordinate/geometry parsers,
+ *   covering cache-lookup normalization, coordinate and geometry parsers,
  *   batch CSV enrichment, and GIS feature enrichment with offline stubs.
  * RESPONSIBILITIES:
  *   - Verify cache key normalizers and WKT/GeoJSON/coordinate guards

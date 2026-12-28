@@ -32,7 +32,7 @@
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import { describe, test } from 'node:test';
-import express, { type Request, type Response } from 'express';
+import express, { type Request, type Response as ExpressResponse } from 'express';
 import {
   createDevelopmentPrecedentRouter,
   handleDevelopmentPrecedentRequest,
@@ -41,7 +41,7 @@ import type { DevelopmentPrecedentDependencies } from '../../services/planning/d
 import type { AuthedRequest } from '../authGuard.ts';
 
 async function withPrecedentServer(
-  requireAuthMiddleware: (req: Request, res: Response, next: () => void) => unknown,
+  requireAuthMiddleware: (req: Request, res: ExpressResponse, next: () => void) => unknown,
   deps: DevelopmentPrecedentDependencies,
   run: (baseUrl: string) => Promise<void>,
 ): Promise<void> {
@@ -62,7 +62,7 @@ async function withPrecedentServer(
   }
 }
 
-const attachAuthedUser = (req: Request, _res: Response, next: () => void) => {
+const attachAuthedUser = (req: Request, _res: ExpressResponse, next: () => void) => {
   (req as AuthedRequest).auth = {
     decodedToken: { uid: 'planner-1' } as never,
     identity: {
@@ -78,7 +78,7 @@ const attachAuthedUser = (req: Request, _res: Response, next: () => void) => {
 
 describe('developmentPrecedentRoutes', () => {
   test('returns 401 UNAUTHENTICATED when request has neither req.auth nor req.user', async () => {
-    const passThrough = (_req: Request, _res: Response, next: () => void) => next();
+    const passThrough = (_req: Request, _res: ExpressResponse, next: () => void) => next();
     await withPrecedentServer(passThrough, {}, async (baseUrl) => {
       const response = await fetch(
         `${baseUrl}/api/planning/parcels/C01600070000123400000/development-precedent?erfNumber=1234&suburb=SEA%20POINT`,
@@ -201,7 +201,7 @@ describe('developmentPrecedentRoutes', () => {
         payload = body;
         return res;
       },
-    } as unknown as Response;
+    } as unknown as ExpressResponse;
 
     await handleDevelopmentPrecedentRequest(req, res, {
       fetchImpl: (async () =>

@@ -41,6 +41,10 @@ regexes = [
     # src/contexts/CompareContext.tsx — storage key constant, not a credential
     # (generic-api-key rule). Intentional fixture value.
     '''capewise_compare_items_v1''',
+    # src/server/services/csvEnrichmentService.test.ts L6 (commit c30cc597) —
+    # JSDoc prose "covering cache key normalization, coordinate/geometry parsers",
+    # not a credential (generic-api-key rule). Reworded on HEAD; allowlisted for history.
+    '''coordinate/geometry''',
 ]
 
 paths = [
