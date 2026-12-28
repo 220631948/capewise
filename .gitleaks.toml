@@ -41,6 +41,11 @@ regexes = [
     # src/contexts/CompareContext.tsx — storage key constant, not a credential
     # (generic-api-key rule). Intentional fixture value.
     '''capewise_compare_items_v1''',
+    # src/services/permitwise/StatutoryHardBlockerService.ts &
+    # scripts/pbi029.statutory_hard_blocker_gate.test.ts — statutory finding
+    # key identifiers, not credentials (generic-api-key rule).
+    '''HERITAGE_HPOZ_OR_GRADE_3''',
+    '''HERITAGE_NHRA_SECTION_38_NID''',
 ]
 
 paths = [
