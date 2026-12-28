@@ -70,6 +70,7 @@ import {
   listPublicPlans,
   type SubscriptionPlanDefinition,
 } from "@/services/billing/planCatalog";
+import { buildAuthUrl } from "@/utils/returnPath";
 
 const CommercialSnapshotCheckoutModal = lazy(() =>
   import("@/components/commercial/CommercialSnapshotCheckoutModal").then((m) => ({
@@ -115,8 +116,15 @@ export function resolveSubscriptionPlanCta(
     };
   }
 
+  const isPaidPlan = plan.monthlyPriceZar > 0;
+  const guestTo = isPaidPlan
+    ? buildAuthUrl("/sign-up", `/app/settings?tab=billing&plan=${encodeURIComponent(plan.id)}`, {
+        plan: plan.id,
+      })
+    : "/sign-up";
+
   return {
-    to: "/sign-up",
+    to: guestTo,
     label: plan.monthlyPriceZar === 0 ? "Start free pilot" : `Start with ${plan.name}`,
     note:
       plan.monthlyPriceZar === 0

@@ -37,6 +37,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  buildAuthSwitchTo,
+  buildAuthUrl,
+  formatReturnLocation,
   isInviteJoinReturnDestination,
   isSafeInternalPath,
   resolveInternalReturnDestination,
@@ -131,4 +134,91 @@ test('isInviteJoinReturnDestination detects safe /join?invite= targets and rejec
     false,
   );
   assert.equal(isInviteJoinReturnDestination(null), false);
+  assert.equal(
+    isInviteJoinReturnDestination(null, '?returnTo=%2Fjoin%3Finvite%3DINV-987654'),
+    true,
+  );
+});
+
+test('resolveInternalReturnDestination reads validated returnTo query param when location.state.from is absent', () => {
+  assert.equal(
+    resolveInternalReturnDestination(
+      undefined,
+      '/app/map',
+      '?returnTo=%2Fapp%2Fsettings%3Ftab%3Dbilling%26plan%3Dpro&plan=pro',
+    ),
+    '/app/settings?tab=billing&plan=pro',
+  );
+  assert.equal(
+    resolveInternalReturnDestination(
+      null,
+      '/app/map',
+      '?returnTo=%2Fapp%2Fmap%3Ferf%3D1029%23planning',
+    ),
+    '/app/map?erf=1029#planning',
+  );
+});
+
+test('resolveInternalReturnDestination prefers valid location.state.from over returnTo query param', () => {
+  assert.deepEqual(
+    resolveInternalReturnDestination(
+      { pathname: '/app/parcel/42', search: '?tab=planning', hash: '' },
+      '/app/map',
+      '?returnTo=%2Fapp%2Fsettings%3Ftab%3Dbilling',
+    ),
+    { pathname: '/app/parcel/42', search: '?tab=planning', hash: '' },
+  );
+});
+
+test('resolveInternalReturnDestination rejects unsafe returnTo query params and falls back to /app/map', () => {
+  assert.equal(
+    resolveInternalReturnDestination(undefined, '/app/map', '?returnTo=%2F%2Fevil.com%2Fphish'),
+    '/app/map',
+  );
+  assert.equal(
+    resolveInternalReturnDestination(undefined, '/app/map', '?returnTo=https%3A%2F%2Fevil.com'),
+    '/app/map',
+  );
+  assert.equal(
+    resolveInternalReturnDestination(undefined, '/app/map', '?returnTo=%2F%5Cevil.com'),
+    '/app/map',
+  );
+  assert.equal(
+    resolveInternalReturnDestination(undefined, '/app/map', '?returnTo=%2Fapp%2F%2Fevil'),
+    '/app/map',
+  );
+});
+
+test('buildAuthUrl and formatReturnLocation preserve valid internal destinations and block unsafe or auth-loop targets', () => {
+  assert.equal(
+    formatReturnLocation({ pathname: '/app/map', search: '?erf=1029', hash: '#planning' }),
+    '/app/map?erf=1029#planning',
+  );
+  assert.equal(formatReturnLocation('/sign-in?foo=1'), null);
+  assert.equal(formatReturnLocation('//evil.com'), null);
+
+  const signUpUrl = buildAuthUrl('/sign-up', '/app/settings?tab=billing&plan=team', { plan: 'team' });
+  const parsed = new URL(signUpUrl, 'http://localhost');
+  assert.equal(parsed.pathname, '/sign-up');
+  assert.equal(parsed.searchParams.get('returnTo'), '/app/settings?tab=billing&plan=team');
+  assert.equal(parsed.searchParams.get('plan'), 'team');
+
+  assert.equal(buildAuthUrl('/sign-in', '//evil.com'), '/sign-in');
+});
+
+test('buildAuthSwitchTo preserves safe returnTo and extra params while stripping unsafe returnTo', () => {
+  const switched = buildAuthSwitchTo(
+    '/sign-in',
+    '?returnTo=%2Fapp%2Fsettings%3Ftab%3Dbilling%26plan%3Dpro&plan=pro',
+  );
+  const parsed = new URL(switched, 'http://localhost');
+  assert.equal(parsed.pathname, '/sign-in');
+  assert.equal(parsed.searchParams.get('returnTo'), '/app/settings?tab=billing&plan=pro');
+  assert.equal(parsed.searchParams.get('plan'), 'pro');
+
+  const stripped = buildAuthSwitchTo('/sign-up', '?returnTo=%2F%2Fevil.com&tenantId=t1');
+  const parsedStripped = new URL(stripped, 'http://localhost');
+  assert.equal(parsedStripped.pathname, '/sign-up');
+  assert.equal(parsedStripped.searchParams.get('returnTo'), null);
+  assert.equal(parsedStripped.searchParams.get('tenantId'), 't1');
 });

@@ -47,6 +47,13 @@ import { AlertTriangle, ShieldAlert, X } from 'lucide-react';
 import { Button } from './Button';
 import { IconButton } from './IconButton';
 import { useApiErrorStore } from '@/lib/apiError';
+import { buildAuthUrl } from '@/utils/returnPath';
+
+export function buildApiErrorSignInUrl(
+  loc: { pathname?: string; search?: string; hash?: string } | null | undefined,
+): string {
+  return buildAuthUrl('/sign-in', loc);
+}
 
 export const ApiErrorBanner: React.FC = () => {
   const error = useApiErrorStore((s) => s.error);
@@ -90,7 +97,7 @@ export const ApiErrorBanner: React.FC = () => {
             variant="outline"
             onClick={() => {
               dismiss();
-              window.location.href = '/sign-in';
+              window.location.href = buildApiErrorSignInUrl(window.location);
             }}
             className="min-h-[44px] text-xs text-state-error border-state-error/40 hover:bg-state-error/10"
           >

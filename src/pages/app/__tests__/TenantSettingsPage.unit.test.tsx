@@ -1239,4 +1239,67 @@ describe('TenantSettingsPage', () => {
       globalThis.fetch = prevFetch;
     }
   });
+
+  it('reads erf, source, and plan from searchParams on the billing tab and renders a Return to Parcel link', async () => {
+    const prevFetch = globalThis.fetch;
+    try {
+      globalThis.fetch = (async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url.includes('/api/billing/subscription')) {
+          return new Response(
+            JSON.stringify({
+              subscription: {
+                tenantId: 'tenant-1',
+                planId: 'free',
+                status: 'active',
+                currentPeriodStart: null,
+                currentPeriodEnd: null,
+                exportQuota: 5,
+                exportsUsed: 0,
+                maxUsers: 2,
+                monthlyPriceZar: 0,
+                cancelAtPeriodEnd: false,
+              },
+              seatUsage: { currentUsers: 1, maxUsers: 2 },
+              pspConfigured: true,
+            }),
+            { status: 200, headers: { 'content-type': 'application/json' } }
+          );
+        }
+        if (url.includes('/api/billing/invoices')) {
+          return new Response(JSON.stringify({ invoices: [] }), {
+            status: 200,
+            headers: { 'content-type': 'application/json' },
+          });
+        }
+        return new Response(JSON.stringify({}), { status: 200 });
+      }) as typeof fetch;
+
+      await withTenantSettingsDom(
+        {
+          id: 'tenant-1',
+          name: 'Alpha Valuers',
+          createdAt: '2026-01-01T00:00:00.000Z',
+        } as Tenant,
+        async ({ container }) => {
+          const banner = container.querySelector('[data-testid="billing-parcel-context-banner"]');
+          assert.ok(banner, 'billing parcel context banner must render when erf is present');
+          assert.match(banner.textContent ?? '', /Erf 1029/);
+          assert.match(banner.textContent ?? '', /Sectional Units/);
+
+          const returnLink = container.querySelector(
+            '[data-testid="billing-return-to-parcel"]'
+          ) as HTMLAnchorElement | null;
+          assert.ok(returnLink, 'Return to Parcel link must render when erf is present');
+          assert.strictEqual(returnLink.getAttribute('href'), '/app/map?erf=1029');
+        },
+        {
+          initialEntry: '/app/settings?tab=billing&plan=pro&erf=1029&source=sectional-units',
+          getIdToken: async () => 'test-id-token',
+        }
+      );
+    } finally {
+      globalThis.fetch = prevFetch;
+    }
+  });
 });

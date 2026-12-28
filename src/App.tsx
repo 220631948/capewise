@@ -100,6 +100,7 @@ import { MotionPreferenceProvider, useMotionPreference } from '@/contexts/Motion
 import { ThemeProvider } from '@/contexts/ThemeContext';
 import { OverlayRegistryProvider } from '@/contexts/OverlayRegistryContext';
 import { APP_ROUTE_TABLE, type AppRouteTableEntry } from '@/config/appRouteTable';
+import { AuthAliasRedirect } from '@/components/auth/AuthAliasRedirect';
 
 // Pre-mount Toaster unconditionally at app root so Radix ToastProvider and
 // ToastViewport are in the DOM before any toast is dispatched (WCAG 2.2 SC 4.1.3),
@@ -389,10 +390,10 @@ export default function App() {
                   <Route element={<PublicLayout />}>
                     <Route path="/" element={<LandingPage />} />
                     <Route path="/sign-in" element={<SignInPage />} />
-                    <Route path="/signin" element={<Navigate to="/sign-in" replace />} />
-                    <Route path="/login" element={<Navigate to="/sign-in" replace />} />
+                    <Route path="/signin" element={<AuthAliasRedirect to="/sign-in" />} />
+                    <Route path="/login" element={<AuthAliasRedirect to="/sign-in" />} />
                     <Route path="/sign-up" element={<SignUpPage />} />
-                    <Route path="/signup" element={<Navigate to="/sign-up" replace />} />
+                    <Route path="/signup" element={<AuthAliasRedirect to="/sign-up" />} />
                     <Route path="/join" element={<JoinPage />} />
                     <Route path="/register-tenant" element={<RegisterTenantPage />} />
                     <Route element={<SourcesHealthLayout />}>

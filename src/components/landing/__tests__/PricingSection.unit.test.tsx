@@ -143,16 +143,26 @@ describe('PricingSection', () => {
         assert.ok(enterpriseCard?.textContent?.includes('R1,990'), 'Enterprise card must display R1,990');
         assert.ok(enterpriseCard?.textContent?.includes('/mo'), 'Enterprise card must display /mo');
 
-        // All 4 subscription CTA links route logged-out visitors to /sign-up
-        const planLinks = Array.from(
-          container.querySelectorAll('[data-testid="zar-plan-grid"] a[href]')
-        ) as HTMLAnchorElement[];
-        assert.strictEqual(planLinks.length, 4, 'all four ZAR plan cards must render a link CTA');
-        for (const link of planLinks) {
+        // Free plan CTA routes logged-out visitors to /sign-up; paid plan CTAs
+        // carry validated returnTo=/app/settings?tab=billing&plan=<id> and plan=<id>
+        const freeLink = freeCard?.querySelector('a[href]') as HTMLAnchorElement | null;
+        assert.strictEqual(freeLink?.getAttribute('href'), '/sign-up');
+
+        for (const [planId, card] of [
+          ['pro', proCard],
+          ['team', teamCard],
+          ['enterprise', enterpriseCard],
+        ] as const) {
+          const link = card?.querySelector('a[href]') as HTMLAnchorElement | null;
+          assert.ok(link, `${planId} card must render a link CTA`);
+          const href = link.getAttribute('href') ?? '';
+          const parsed = new URL(href, 'http://localhost');
+          assert.strictEqual(parsed.pathname, '/sign-up', `${planId} CTA must route to /sign-up`);
+          assert.strictEqual(parsed.searchParams.get('plan'), planId, `${planId} CTA must include plan query param`);
           assert.strictEqual(
-            link.getAttribute('href'),
-            '/sign-up',
-            'logged-out subscription card CTA must route to /sign-up'
+            parsed.searchParams.get('returnTo'),
+            `/app/settings?tab=billing&plan=${planId}`,
+            `${planId} CTA must include returnTo targeting billing with plan selected`
           );
         }
       }

@@ -111,7 +111,11 @@ export const RegisterTenantPage: React.FC = () => {
       }
       await refreshCustomClaims();
 
-      const destination = resolveInternalReturnDestination(location.state?.from);
+      const destination = resolveInternalReturnDestination(
+        location.state?.from,
+        '/app/map',
+        location.search,
+      );
       const target =
         typeof destination !== 'string' && destination.pathname === '/register-tenant'
           ? '/app/map'

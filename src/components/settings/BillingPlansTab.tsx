@@ -117,6 +117,7 @@ export interface BillingPlansTabProps {
   tenantName?: string;
   canManageBilling: boolean;
   billingReturnStatus?: 'success' | 'cancelled' | null;
+  requestedPlan?: PlanTier | null;
   onSubscriptionChanged?: () => void;
   getIdTokenOverride?: () => Promise<string>;
 }
@@ -161,6 +162,7 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
   tenantName,
   canManageBilling,
   billingReturnStatus,
+  requestedPlan,
   onSubscriptionChanged,
   getIdTokenOverride,
 }) => {
@@ -662,9 +664,25 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
           </p>
         </div>
 
+        {requestedPlan && (() => {
+          const requestedDef = plans.find((p) => p.id === requestedPlan);
+          if (!requestedDef) return null;
+          return (
+            <div
+              data-testid="billing-selected-plan-banner"
+              className="rounded-xl border border-primary-300 bg-primary-50/50 px-4 py-3 text-xs text-surface-800 flex items-center justify-between gap-3"
+            >
+              <span>
+                Selected plan: <strong className="font-semibold text-surface-900">{requestedDef.name}</strong> — review plan limits below and continue with PayFast checkout when ready.
+              </span>
+            </div>
+          );
+        })()}
+
         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4">
           {plans.map((plan) => {
             const isCurrent = plan.id === activePlanId;
+            const isRequested = Boolean(requestedPlan && plan.id === requestedPlan);
             const isPaid = plan.id !== 'free';
             const isLoadingThis = upgradingPlan === plan.id;
 
@@ -672,18 +690,29 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
               <div
                 key={plan.id}
                 data-testid={`plan-card-${plan.id}`}
+                data-highlighted={isRequested ? 'true' : undefined}
                 className={`rounded-2xl border p-5 flex flex-col justify-between space-y-5 transition ${
                   isCurrent
                     ? 'border-primary-500 bg-primary-50/40 ring-1 ring-primary-500'
-                    : plan.popular
-                      ? 'border-primary-300 bg-surface-50 shadow-sm'
-                      : 'border-surface-200 bg-surface-50'
+                    : isRequested
+                      ? 'border-primary-500 bg-primary-50/40 ring-2 ring-primary-500/70 shadow-sm'
+                      : plan.popular
+                        ? 'border-primary-300 bg-surface-50 shadow-sm'
+                        : 'border-surface-200 bg-surface-50'
                 }`}
               >
                 <div className="space-y-3">
                   <div className="flex items-center justify-between gap-2">
                     <h4 className="text-sm font-bold text-surface-900">{plan.name}</h4>
-                    {plan.popular && !isCurrent && (
+                    {isRequested && !isCurrent && (
+                      <span
+                        data-testid={`plan-selected-badge-${plan.id}`}
+                        className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-primary-600 text-surface-50"
+                      >
+                        Selected
+                      </span>
+                    )}
+                    {plan.popular && !isCurrent && !isRequested && (
                       <span className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-primary-100 text-primary-700">
                         Popular
                       </span>

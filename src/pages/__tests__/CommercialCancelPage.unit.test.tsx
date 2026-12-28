@@ -189,4 +189,30 @@ describe('CommercialCancelPage', () => {
       }
     );
   });
+
+  it('preserves erfNumber and suburb on the Return to Map link when present', async () => {
+    await withCancelPageDom(
+      '/commercial/cancel?erfNumber=1029&suburb=Sea+Point&profile=TIER_2_FEASIBILITY',
+      async ({ body }) => {
+        const returnLink = Array.from(body.querySelectorAll('a[href]')).find((a) =>
+          a.textContent?.includes('Return to Map')
+        ) as HTMLAnchorElement | undefined;
+        assert.ok(returnLink, 'Return to Map link must render');
+        const parsed = new URL(returnLink.getAttribute('href') ?? '', 'http://localhost');
+        assert.strictEqual(parsed.pathname, '/app/map');
+        assert.strictEqual(parsed.searchParams.get('erfNumber'), '1029');
+        assert.strictEqual(parsed.searchParams.get('suburb'), 'Sea Point');
+      }
+    );
+  });
+
+  it('links Return to Map to bare /app/map when erfNumber and suburb are absent', async () => {
+    await withCancelPageDom('/commercial/cancel', async ({ body }) => {
+      const returnLink = Array.from(body.querySelectorAll('a[href]')).find((a) =>
+        a.textContent?.includes('Return to Map')
+      ) as HTMLAnchorElement | undefined;
+      assert.ok(returnLink, 'Return to Map link must render');
+      assert.strictEqual(returnLink.getAttribute('href'), '/app/map');
+    });
+  });
 });

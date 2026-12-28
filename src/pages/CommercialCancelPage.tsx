@@ -77,6 +77,17 @@ export const CommercialCancelPage: React.FC = () => {
   const selectedProfile = parseDossierProfile(rawProfile);
   const selectedTier = DOSSIER_TIERS[selectedProfile];
 
+  const returnMapParams = new URLSearchParams();
+  if (erfNumber.trim()) {
+    returnMapParams.set('erfNumber', erfNumber.trim());
+  }
+  if (suburb.trim()) {
+    returnMapParams.set('suburb', suburb.trim());
+  }
+  const returnToMapHref = returnMapParams.toString()
+    ? `/app/map?${returnMapParams.toString()}`
+    : '/app/map';
+
   return (
     <div className="public-editorial min-h-screen bg-surface-950 text-surface-100 py-12 px-4 sm:px-6 lg:px-8">
       <nav
@@ -137,7 +148,7 @@ export const CommercialCancelPage: React.FC = () => {
             </button>
 
             <Link
-              to="/app/map"
+              to={returnToMapHref}
               className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-surface-700 bg-surface-800 px-5 py-3 text-sm font-semibold text-surface-100 hover:bg-surface-700 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
             >
               <CreditCard className="w-4 h-4 text-primary-400" aria-hidden="true" />

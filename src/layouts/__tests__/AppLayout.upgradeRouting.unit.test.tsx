@@ -223,7 +223,7 @@ describe('AppLayout commercial checkout routing', () => {
     );
   });
 
-  it('routes guests to /sign-up when capewise:open-commercial-checkout fires', async () => {
+  it('routes guests to /sign-up with returnTo billing URL containing erf and source when capewise:open-commercial-checkout fires', async () => {
     const toasts: CommercialCheckoutToastPayload[] = [];
     await withShellDom(
       { isAuthenticated: false, canManageBilling: false, onToast: (p) => toasts.push(p) },
@@ -237,7 +237,12 @@ describe('AppLayout commercial checkout routing', () => {
         });
 
         const probe = container.querySelector('[data-testid="location-probe"]');
-        assert.strictEqual(probe?.textContent, '/sign-up');
+        const parsed = new URL(probe?.textContent ?? '', 'http://localhost');
+        assert.strictEqual(parsed.pathname, '/sign-up');
+        assert.strictEqual(
+          parsed.searchParams.get('returnTo'),
+          '/app/settings?tab=billing&erf=1029&source=sectional-units'
+        );
         assert.strictEqual(toasts.length, 0);
       }
     );

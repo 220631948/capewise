@@ -62,6 +62,7 @@ const NON_PAGE_COMPONENTS = new Set([
   'Outlet',
   'IndexRedirect',
   'AppIndexRedirect',
+  'AuthAliasRedirect',
   'Suspense',
 ]);
 

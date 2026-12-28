@@ -75,9 +75,11 @@ import {
 import { resolveAccentColorHex } from '@/services/branding/pdfBrandingAdapter';
 import { invalidateTenantBrandingCache } from '@/services/branding/clientBranding';
 import { canManageBilling } from '@/lib/roles';
+import { isPlanTier, type PlanTier } from '@/services/billing/types';
 import { BillingPlansTab } from '@/components/settings/BillingPlansTab';
 import { HeadingSection, SectionHeading } from '@/components/ui/SectionHeading';
 import { 
+  ArrowLeft,
   Shield, 
   Building2, 
   BarChart3, 
@@ -96,6 +98,7 @@ import {
   Lock, 
   Clock, 
   CreditCard,
+  MapPin,
   Users
 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
@@ -148,6 +151,24 @@ interface ProfileSyncWarningState {
 
 const MAX_LOGO_SIZE_BYTES = 200 * 1024;
 
+const BILLING_SOURCE_LABELS: Record<string, string> = {
+  'sectional-units': 'Sectional Units',
+  solar_sealed_report: 'Solar Report',
+  commercial_checkout: 'Parcel Upgrade',
+};
+
+function formatBillingSourceLabel(source: string | null): string | null {
+  if (!source) return null;
+  const trimmed = source.trim();
+  if (!trimmed) return null;
+  if (Object.prototype.hasOwnProperty.call(BILLING_SOURCE_LABELS, trimmed)) {
+    return BILLING_SOURCE_LABELS[trimmed];
+  }
+  const normalized = trimmed.replace(/[-_]+/g, ' ').replace(/\s+/g, ' ').trim();
+  if (!normalized) return null;
+  return normalized.replace(/\b\w/g, (ch) => ch.toUpperCase());
+}
+
 async function defaultUploadTenantLogo(tenantId: string, file: File): Promise<string> {
   const storageRef = ref(storage, `tenants/${tenantId}/branding/logo-${Date.now()}.png`);
   await uploadBytes(storageRef, file, { contentType: 'image/png' });
@@ -176,6 +197,13 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
 
   const requestedTab = searchParams.get('tab');
   const billingReturnParam = searchParams.get('billing');
+  const requestedPlanParam = searchParams.get('plan')?.trim().toLowerCase() ?? '';
+  const requestedPlan: PlanTier | null = isPlanTier(requestedPlanParam)
+    ? requestedPlanParam
+    : null;
+  const requestedErf = searchParams.get('erf')?.trim() || null;
+  const requestedSource = searchParams.get('source')?.trim() || null;
+  const billingSourceLabel = formatBillingSourceLabel(requestedSource);
   const billingReturnStatus: 'success' | 'cancelled' | null =
     billingReturnParam === 'success' || billingReturnParam === 'cancelled'
       ? billingReturnParam
@@ -1753,11 +1781,36 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
 
             {/* Billing and Plans Tab content */}
             <TabsContent value="billing" className="mt-0">
+              {requestedErf && (
+                <div
+                  data-testid="billing-parcel-context-banner"
+                  className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-primary-200 bg-primary-50/50 px-4 py-3 text-xs"
+                >
+                  <div className="flex items-center gap-2 text-surface-800">
+                    <MapPin className="w-4 h-4 text-primary-600 shrink-0" aria-hidden="true" />
+                    <span>
+                      Upgrading for <strong className="font-semibold text-surface-900">Erf {requestedErf}</strong>
+                      {billingSourceLabel ? (
+                        <span className="text-surface-600"> · {billingSourceLabel}</span>
+                      ) : null}
+                    </span>
+                  </div>
+                  <Link
+                    to={`/app/map?erf=${encodeURIComponent(requestedErf)}`}
+                    data-testid="billing-return-to-parcel"
+                    className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-primary-300 bg-surface-50 px-3 py-1.5 font-semibold text-primary-700 hover:bg-primary-100/60 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                  >
+                    <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
+                    Return to Parcel
+                  </Link>
+                </div>
+              )}
               <BillingPlansTab
                 tenantId={tenant?.id || profile?.tenantId || ''}
                 tenantName={tenant?.name || orgName}
                 canManageBilling={hasBillingAccess}
                 billingReturnStatus={billingReturnStatus}
+                requestedPlan={requestedPlan}
                 onSubscriptionChanged={async () => {
                   if (profile?.tenantId) {
                     const refreshed = await loadTenant(profile.tenantId);

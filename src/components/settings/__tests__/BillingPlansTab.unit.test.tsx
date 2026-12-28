@@ -330,4 +330,55 @@ describe('BillingPlansTab UI states', () => {
       }
     );
   });
+
+  it('highlights the requested plan card and shows a selection banner when requestedPlan is provided', async () => {
+    const mockFetch: typeof fetch = async (input: any) => {
+      const url = String(input);
+      if (url.includes('/api/billing/subscription')) {
+        return new Response(
+          JSON.stringify({
+            subscription: {
+              tenantId: 'tenant-1',
+              planId: 'free',
+              status: 'active',
+              currentPeriodStart: null,
+              currentPeriodEnd: null,
+              exportQuota: 5,
+              exportsUsed: 1,
+              maxUsers: 2,
+              monthlyPriceZar: 0,
+              cancelAtPeriodEnd: false,
+            },
+            seatUsage: { currentUsers: 1, maxUsers: 2 },
+            plans: listPublicPlans(),
+            pspConfigured: true,
+          }),
+          { status: 200 }
+        );
+      }
+      if (url.includes('/api/billing/invoices')) {
+        return new Response(JSON.stringify({ invoices: [] }), { status: 200 });
+      }
+      return new Response('{}', { status: 404 });
+    };
+
+    await withBillingTabDom(
+      { tenantId: 'tenant-1', tenantName: 'Alpha', canManageBilling: true, requestedPlan: 'pro' },
+      mockFetch,
+      async ({ container }) => {
+        const banner = container.querySelector('[data-testid="billing-selected-plan-banner"]');
+        assert.ok(banner, 'selected plan banner must render when requestedPlan is set');
+        assert.match(banner.textContent ?? '', /Selected plan:.*Pro/);
+
+        const proCard = container.querySelector('[data-testid="plan-card-pro"]');
+        const teamCard = container.querySelector('[data-testid="plan-card-team"]');
+        assert.strictEqual(proCard?.getAttribute('data-highlighted'), 'true');
+        assert.strictEqual(teamCard?.getAttribute('data-highlighted'), null);
+        assert.ok(
+          container.querySelector('[data-testid="plan-selected-badge-pro"]'),
+          'Selected badge must render on requested plan card'
+        );
+      }
+    );
+  });
 });

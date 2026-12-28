@@ -73,7 +73,8 @@
  */
 
 import React, { lazy, Suspense, useState, useEffect } from 'react';
-import { useNavigate } from 'react-router';
+import { useLocation, useNavigate } from 'react-router';
+import { buildAuthUrl } from '@/utils/returnPath';
 import { ErfRecord } from '@/types/spatial';
 import { ParcelPotentialService } from '@/services/planning/ParcelPotentialService';
 import { ParcelPotentialProfile } from '@/types/planning';
@@ -150,6 +151,7 @@ export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({
   blockerDebounceMs,
 }) => {
   const navigate = useNavigate();
+  const location = useLocation();
 
   // Segmented Sub-View State (PBI-026 / PBI-027 / PBI-028 / PBI-029)
   const [activeSubView, setActiveSubView] = useState<'rights_matrix' | 'departure_deltas' | 'opportunity_matrix' | 'massing_3d' | 'feasibility_dossier'>('rights_matrix');
@@ -273,7 +275,11 @@ export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({
         constructionYear={constructionYear}
         clientDeps={blockerClientDeps}
         debounceMs={blockerDebounceMs}
-        onSignIn={() => navigate('/signin')}
+        onSignIn={() =>
+          navigate(buildAuthUrl('/sign-in', location), {
+            state: { from: location },
+          })
+        }
       />
 
       {/* Segmented Sub-Navigation Control (PBI-026 / PBI-027 / PBI-028) */}
