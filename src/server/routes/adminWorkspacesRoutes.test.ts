@@ -23,12 +23,16 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import http from 'node:http';
+import path from 'node:path';
 import express from 'express';
+import { rateLimit } from 'express-rate-limit';
 import { createRequireRole, type AuthGuardDeps, type RequesterIdentity } from '../authGuard.ts';
 import {
   createAdminListWorkspacesHandler,
   createAdminUpdateWorkspaceSeatsHandler,
+  normalizeTenantWorkspace,
 } from './adminWorkspacesRoutes.ts';
 
 const realFetch = globalThis.fetch;
@@ -157,12 +161,14 @@ async function withAdminServer(
   db: any,
   identitiesByToken: Record<string, { uid: string; email: string; identity: RequesterIdentity }>,
   fn: (baseUrl: string) => Promise<void>,
+  options: { rateLimitMax?: number; onVerifyToken?: () => void } = {},
 ) {
   const app = express();
   app.use(express.json());
 
   const guardDeps: AuthGuardDeps = {
     verifyToken: async (token: string) => {
+      options.onVerifyToken?.();
       const entry = identitiesByToken[token];
       if (!entry) throw new Error('invalid token');
       return { uid: entry.uid, email: entry.email } as any;
@@ -174,11 +180,25 @@ async function withAdminServer(
     },
   };
 
+  const testAdminLimiter = rateLimit({
+    windowMs: 60_000,
+    max: options.rateLimitMax ?? 1000,
+    standardHeaders: false,
+    legacyHeaders: false,
+    validate: { trustProxy: false, forwardedHeader: false },
+  });
+
   const requireAdmin = createRequireRole(['tenant_admin', 'super_admin'], guardDeps);
 
-  app.get('/api/admin/workspaces', requireAdmin, createAdminListWorkspacesHandler({ getDb: () => db }));
+  app.get(
+    '/api/admin/workspaces',
+    testAdminLimiter,
+    requireAdmin,
+    createAdminListWorkspacesHandler({ getDb: () => db }),
+  );
   app.patch(
     '/api/admin/workspaces/:tenantId/seats',
+    testAdminLimiter,
     requireAdmin,
     createAdminUpdateWorkspaceSeatsHandler({ getDb: () => db }),
   );
@@ -455,4 +475,64 @@ test('PATCH /api/admin/workspaces/:tenantId/seats updates maxUsers atomically an
     assert.equal((trace.auditWrites[1].data.metadata as any).previousMaxUsers, 5);
     assert.equal((trace.auditWrites[1].data.metadata as any).maxUsers, 12);
   });
+});
+
+test('admin workspace routes enforce rate limiting ahead of authorization', async () => {
+  const { db } = makeFakeDb({
+    'tenant-alpha': { name: 'Alpha', currentUsers: 2, maxUsers: 10, status: 'active' },
+  });
+  let verifyCalls = 0;
+
+  await withAdminServer(
+    db,
+    TOKENS,
+    async (baseUrl) => {
+      const first = await realFetch(`${baseUrl}/api/admin/workspaces`, {
+        headers: { Authorization: 'Bearer tenant-admin-alpha' },
+      });
+      assert.equal(first.status, 200);
+      assert.equal(verifyCalls, 1);
+
+      const second = await realFetch(`${baseUrl}/api/admin/workspaces`, {
+        headers: { Authorization: 'Bearer tenant-admin-alpha' },
+      });
+      assert.equal(second.status, 429);
+      assert.equal(verifyCalls, 1, 'rate limiter must short-circuit before auth verification');
+    },
+    { rateLimitMax: 1, onVerifyToken: () => { verifyCalls += 1; } },
+  );
+
+  // Also verify server.ts registers rate limiters ahead of adminRequireRole for both routes
+  const serverSource = fs.readFileSync(path.resolve(process.cwd(), 'server.ts'), 'utf8');
+  assert.match(
+    serverSource,
+    /app\.get\(\s*'\/api\/admin\/workspaces',\s*adminReadLimiter,\s*adminRequireRole\(/,
+    'GET /api/admin/workspaces must mount adminReadLimiter before adminRequireRole',
+  );
+  assert.match(
+    serverSource,
+    /app\.patch\(\s*'\/api\/admin\/workspaces\/:tenantId\/seats',\s*adminWriteLimiter,\s*adminRequireRole\(/,
+    'PATCH /api/admin/workspaces/:tenantId/seats must mount adminWriteLimiter before adminRequireRole',
+  );
+});
+
+test('normalizeTenantWorkspace handles null, Date, Firestore Timestamp, and string timestamps safely', () => {
+  const fromNull = normalizeTenantWorkspace('t-null', {
+    name: 'Null Timestamps',
+    currentUsers: 1,
+    maxUsers: 5,
+    createdAt: null,
+  });
+  assert.equal('createdAt' in fromNull, false);
+  assert.equal('updatedAt' in fromNull, false);
+
+  const fromObjects = normalizeTenantWorkspace('t-obj', {
+    name: 'Object Timestamps',
+    currentUsers: 1,
+    maxUsers: 5,
+    createdAt: new Date('2026-12-01T00:00:00.000Z'),
+    updatedAt: { toDate: () => new Date('2026-12-15T12:30:00.000Z') },
+  });
+  assert.equal(fromObjects.createdAt, '2026-12-01T00:00:00.000Z');
+  assert.equal(fromObjects.updatedAt, '2026-12-15T12:30:00.000Z');
 });

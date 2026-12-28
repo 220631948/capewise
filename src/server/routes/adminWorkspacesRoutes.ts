@@ -23,7 +23,8 @@
  *
  * ARCHITECTURE ROLE:
  *   Handler factories consumed by server.ts, which owns route registration
- *   with adminRequireRole(['tenant_admin', 'super_admin']) and adminWriteLimiter.
+ *   with rate limiters (adminReadLimiter / adminWriteLimiter) ahead of
+ *   adminRequireRole(['tenant_admin', 'super_admin']).
  *
  * KEY ELEMENTS:
  *   - AdminWorkspaceRecord
@@ -103,7 +104,7 @@ class WorkspaceSeatError extends Error {
 }
 
 function toIsoTimestamp(value: unknown): string | undefined {
-  if (!value) return undefined;
+  if (value == null) return undefined;
   if (typeof value === 'string') {
     const trimmed = value.trim();
     return trimmed.length > 0 ? trimmed : undefined;
@@ -111,7 +112,7 @@ function toIsoTimestamp(value: unknown): string | undefined {
   if (value instanceof Date && !Number.isNaN(value.getTime())) {
     return value.toISOString();
   }
-  if (typeof value === 'object' && value !== null && 'toDate' in value && typeof (value as { toDate: unknown }).toDate === 'function') {
+  if (typeof value === 'object' && 'toDate' in value && typeof (value as { toDate: unknown }).toDate === 'function') {
     const date = (value as { toDate: () => Date }).toDate();
     if (date instanceof Date && !Number.isNaN(date.getTime())) {
       return date.toISOString();

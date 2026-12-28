@@ -770,6 +770,13 @@ const adminWriteLimiter = rateLimit({
   validate: { trustProxy: false, forwardedHeader: false }
 });
 
+const adminReadLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 120,
+  message: { success: false, error: "Too many admin read requests, try again later.", code: "RATE_LIMITED" },
+  validate: { trustProxy: false, forwardedHeader: false }
+});
+
 const tenantBrandingReadLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   max: 120,
@@ -2088,14 +2095,15 @@ async function startServer() {
 
   app.get(
     '/api/admin/workspaces',
+    adminReadLimiter,
     adminRequireRole(['tenant_admin', 'super_admin']),
     createAdminListWorkspacesHandler({ getDb }),
   );
 
   app.patch(
     '/api/admin/workspaces/:tenantId/seats',
-    adminRequireRole(['tenant_admin', 'super_admin']),
     adminWriteLimiter,
+    adminRequireRole(['tenant_admin', 'super_admin']),
     createAdminUpdateWorkspaceSeatsHandler({ getDb }),
   );
 
