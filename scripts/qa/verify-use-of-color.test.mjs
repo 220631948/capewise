@@ -67,29 +67,29 @@ test('all five remediated components pass SC 1.4.1 static checks with zero viola
   }
 });
 
-test('remediated components use inline-prose-link, Badge, and shared statusIconMap', () => {
+test('remediated components use shared InlineLink and StatusBadge primitives', () => {
   const signInSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/pages/SignInPage.tsx'), 'utf8');
-  assert.match(signInSrc, /className="inline-prose-link">Create an account</);
+  assert.match(signInSrc, /<InlineLink\b[^>]*>Create an account<\/InlineLink>/);
 
   const librarySrc = fs.readFileSync(path.resolve(process.cwd(), 'src/pages/app/LibraryPage.tsx'), 'utf8');
-  const libraryMatches = librarySrc.match(/className="inline-prose-link">Manage /g) || [];
-  assert.equal(libraryMatches.length, 5, 'LibraryPage.tsx must apply inline-prose-link to all 5 empty-state links');
+  const libraryMatches = librarySrc.match(/<InlineLink\b[^>]*>Manage /g) || [];
+  assert.equal(libraryMatches.length, 5, 'LibraryPage.tsx must apply InlineLink to all 5 empty-state links');
 
   const watchlistsSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/pages/app/WatchlistsPage.tsx'), 'utf8');
-  assert.match(watchlistsSrc, /<Badge\s+variant="destructive"[^>]*>\s*Unread\s*<\/Badge>/);
+  assert.match(watchlistsSrc, /<StatusBadge\b/);
 
   const diagnosticsSrc = fs.readFileSync(
     path.resolve(process.cwd(), 'src/components/map/SpatialDiagnosticsOverlay.tsx'),
     'utf8'
   );
-  assert.match(diagnosticsSrc, /getStatusIconSpec/);
+  assert.match(diagnosticsSrc, /<StatusBadge\b/);
   assert.doesNotMatch(diagnosticsSrc, /w-2 h-2 rounded-full.*bg-state-/);
 
   const layerPanelSrc = fs.readFileSync(
     path.resolve(process.cwd(), 'src/components/map/LayerPanel.tsx'),
     'utf8'
   );
-  assert.match(layerPanelSrc, /STATUS_ICON_MAP/);
+  assert.match(layerPanelSrc, /<StatusBadge\b[^>]*appearance="icon"/);
   assert.doesNotMatch(layerPanelSrc, /h-2 w-2 rounded-full bg-state-warning/);
 });
 
