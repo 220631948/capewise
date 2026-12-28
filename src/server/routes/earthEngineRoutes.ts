@@ -75,7 +75,7 @@ import {
 import type { RequestHandler } from 'express';
 
 export const EE_UPSTREAM_TIMEOUT_MS = 10_000;
-const EE_OAUTH_SCOPE = 'https://www.googleapis.com/auth/earthengine.readonly';
+const EARTH_ENGINE_READONLY_SCOPE = 'https://www.googleapis.com/auth/earthengine.readonly';
 const DEFAULT_TOKEN_URI = 'https://oauth2.googleapis.com/token';
 const MAP_SESSION_TTL_MS = 55 * 60 * 1000; // 55 minutes
 const TOKEN_REFRESH_BUFFER_MS = 60 * 1000; // 60 seconds
@@ -176,16 +176,15 @@ function createSignedJwtAssertion(creds: EarthEngineCredentials, nowSec: number)
   const header = base64UrlEncode(JSON.stringify({ alg: 'RS256', typ: 'JWT' }));
   const claimSet = base64UrlEncode(JSON.stringify({
     iss: creds.clientEmail,
-    scope: EE_OAUTH_SCOPE,
+    scope: EARTH_ENGINE_READONLY_SCOPE,
     aud: creds.tokenUri,
     iat: nowSec,
     exp: nowSec + 3600,
   }));
   const signingInput = `${header}.${claimSet}`;
-  const signer = crypto.createSign('RSA-SHA256');
-  signer.update(signingInput);
-  signer.end();
-  const signature = base64UrlEncode(signer.sign(creds.privateKey));
+  const signature = base64UrlEncode(
+    crypto.sign('RSA-SHA256', Buffer.from(signingInput, 'utf8'), creds.privateKey),
+  );
   return `${signingInput}.${signature}`;
 }
 

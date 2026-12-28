@@ -38,7 +38,8 @@ describe('env_airquality live execution & honest evidence', () => {
       seenUrls.push(u);
       seenSignals.push(init?.signal);
 
-      if (u.includes('air-quality-api.open-meteo.com')) {
+      const parsedUrl = new URL(u);
+      if (parsedUrl.hostname === 'air-quality-api.open-meteo.com') {
         return {
           ok: true,
           status: 200,
@@ -56,7 +57,7 @@ describe('env_airquality live execution & honest evidence', () => {
           }),
         };
       }
-      if (u.includes('/v3/locations?')) {
+      if (parsedUrl.hostname === 'api.openaq.org' && parsedUrl.pathname === '/v3/locations') {
         return {
           ok: true,
           status: 200,
