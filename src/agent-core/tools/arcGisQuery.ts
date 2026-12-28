@@ -57,6 +57,7 @@ import {
   NULL_ISLAND_EPSILON_EXACT,
   assertValidLngLat as assertValidLngLatGuard,
 } from '../../utils/coordinateGuards';
+import { fetchWithOsintPolicy } from '../../server/http/osintFetch';
 
 export const COCT_FEATURE_ENDPOINTS = {
   parcels:
@@ -101,10 +102,16 @@ export interface FeatureQueryParams {
   maxFeatures?: number;
 }
 
+export interface FeatureQueryOptions {
+  signal?: AbortSignal;
+  timeoutMs?: number;
+}
+
 export async function queryFeatureServer(
   endpoint: string,
   params: FeatureQueryParams,
-  fetcher: typeof fetch
+  fetcher: typeof fetch,
+  options?: FeatureQueryOptions
 ): Promise<FeatureCollection> {
   const query = new URLSearchParams();
   query.set('where', '1=1');
@@ -127,9 +134,19 @@ export async function queryFeatureServer(
     query.set('geometry', `{"x":${params.center[0]},"y":${params.center[1]}}`);
   }
 
-  const response = await fetcher(`${endpoint}/query?${query.toString()}`, {
-    headers: { Accept: 'application/geo+json, application/json' },
-  });
+  const { response } = await fetchWithOsintPolicy(
+    {
+      url: `${endpoint}/query?${query.toString()}`,
+      init: {
+        headers: { Accept: 'application/geo+json, application/json' },
+      },
+    },
+    {
+      fetcher,
+      signal: options?.signal,
+      timeoutMs: options?.timeoutMs,
+    }
+  );
   if (!response.ok) {
     throw new Error(
       `FeatureServer query failed (${response.status}): ${response.statusText}`

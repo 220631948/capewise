@@ -66,6 +66,8 @@
  */
 
 import { safeErrorMessage, sendSafeError } from '../http/sendSafeError.ts';
+import { fetchWithOsintPolicy } from '../http/osintFetch.ts';
+import { getOsintAttribution } from '../http/osintEgressManifest.ts';
 import type { Express, Request, RequestHandler, Response } from 'express';
 import type { Auth } from 'firebase-admin/auth';
 import { FieldValue, type Firestore } from 'firebase-admin/firestore';
@@ -266,6 +268,10 @@ export interface PlacesRouteDependencies {
   mapsLimiter: RequestHandler;
   /** Optional concurrency cap for category lookups in POST /api/places/nearbySearch (defaults to 3). */
   nearbySearchConcurrency?: number;
+  /** Optional injected fetch implementation for deterministic timeout testing. */
+  fetchImpl?: typeof fetch;
+  /** Optional per-request upstream timeout override in milliseconds. */
+  timeoutMs?: number;
 }
 
 function resolveNearbySearchConcurrency(configured?: number): number {
@@ -361,16 +367,28 @@ export function registerPlacesRoutes(app: Express, deps: PlacesRouteDependencies
         body.includedTypes = (categories as string).split(',');
       }
 
-      const response = await fetch(`https://places.googleapis.com/v1/places:searchNearby`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'X-Goog-Api-Key': apiKey,
-          'X-Goog-FieldMask': 'places.id,places.name,places.displayName,places.formattedAddress,places.location,places.primaryType,places.types,places.rating'
+      const { response, attribution } = await fetchWithOsintPolicy(
+        {
+          url: `https://places.googleapis.com/v1/places:searchNearby`,
+          init: {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'X-Goog-Api-Key': apiKey,
+              'X-Goog-FieldMask': 'places.id,places.name,places.displayName,places.formattedAddress,places.location,places.primaryType,places.types,places.rating'
+            },
+            body: JSON.stringify(body)
+          },
         },
-        body: JSON.stringify(body)
-      });
+        {
+          fetcher: deps.fetchImpl,
+          timeoutMs: deps.timeoutMs,
+        }
+      );
 
+      if (attribution) {
+        res.setHeader('X-OSINT-Attribution', attribution);
+      }
       const data = await response.json();
       const results = data.places || [];
 
@@ -658,16 +676,25 @@ export function registerPlacesRoutes(app: Express, deps: PlacesRouteDependencies
             };
 
             try {
-              const gRes = await fetch('https://places.googleapis.com/v1/places:searchNearby', {
-                method: 'POST',
-                headers: {
-                  'Content-Type': 'application/json',
-                  'X-Goog-Api-Key': apiKey,
-                  'X-Goog-FieldMask': NEARBY_FIELD_MASK,
+              const { response: gRes } = await fetchWithOsintPolicy(
+                {
+                  url: 'https://places.googleapis.com/v1/places:searchNearby',
+                  init: {
+                    method: 'POST',
+                    headers: {
+                      'Content-Type': 'application/json',
+                      'X-Goog-Api-Key': apiKey,
+                      'X-Goog-FieldMask': NEARBY_FIELD_MASK,
+                    },
+                    body: JSON.stringify(requestBody),
+                  },
                 },
-                body: JSON.stringify(requestBody),
-                signal: abortController.signal,
-              });
+                {
+                  fetcher: deps.fetchImpl,
+                  signal: abortController.signal,
+                  timeoutMs: deps.timeoutMs,
+                }
+              );
 
               if (gRes.status === 429) {
                 if (!fatalFailure) {
@@ -802,6 +829,7 @@ export function registerPlacesRoutes(app: Express, deps: PlacesRouteDependencies
       res.setHeader('x-places-cache', cachedByCategory.size > 0 ? 'PARTIAL' : 'MISS');
       res.setHeader('x-places-provider', provider);
       res.setHeader('x-trace-id', traceId);
+      res.setHeader('X-OSINT-Attribution', getOsintAttribution('places.googleapis.com'));
       return res.json({
         places,
         totalCount: places.length,
@@ -899,13 +927,26 @@ export function registerPlacesRoutes(app: Express, deps: PlacesRouteDependencies
       }
 
       const encodedId = rawPlaceId.startsWith('places/') ? rawPlaceId.substring(7) : rawPlaceId;
-      const gRes = await fetch(`https://places.googleapis.com/v1/places/${encodeURIComponent(encodedId)}`, {
-        headers: {
-          'Content-Type': 'application/json',
-          'X-Goog-Api-Key': apiKey,
-          'X-Goog-FieldMask': DETAILS_FIELD_MASK,
+      const { response: gRes, attribution } = await fetchWithOsintPolicy(
+        {
+          url: `https://places.googleapis.com/v1/places/${encodeURIComponent(encodedId)}`,
+          init: {
+            headers: {
+              'Content-Type': 'application/json',
+              'X-Goog-Api-Key': apiKey,
+              'X-Goog-FieldMask': DETAILS_FIELD_MASK,
+            },
+          },
         },
-      });
+        {
+          fetcher: deps.fetchImpl,
+          timeoutMs: deps.timeoutMs,
+        }
+      );
+
+      if (attribution) {
+        res.setHeader('X-OSINT-Attribution', attribution);
+      }
 
       if (!gRes.ok) {
         const status = gRes.status;

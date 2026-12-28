@@ -67,6 +67,8 @@ import type {
   EvidenceItem,
   ToolResult,
 } from '../types';
+import { fetchWithOsintPolicy } from '../../server/http/osintFetch';
+import { withManifestAttribution } from '../../server/http/osintEgressManifest';
 
 export interface OsmQueryInput {
   query: string;
@@ -100,28 +102,6 @@ const MAX_TIMEOUT_SECONDS = 180;
 const DEFAULT_MAX_ELEMENTS = 50;
 const MAX_ELEMENTS = 500;
 
-async function overpassFetch(
-  fetcher: typeof fetch,
-  endpoint: string,
-  query: string,
-  timeoutMs: number
-): Promise<OverpassResponse> {
-  const res = await fetcher(endpoint, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/x-www-form-urlencoded',
-      Accept: 'application/json',
-      'User-Agent': 'CapeWiseAgent/0.1 (urban-intelligence-agent)',
-    },
-    body: new URLSearchParams({ data: query }).toString(),
-    signal: AbortSignal.timeout(timeoutMs),
-  });
-  if (!res.ok) {
-    throw new Error(`Overpass HTTP ${res.status} from ${endpoint}`);
-  }
-  return (await res.json()) as OverpassResponse;
-}
-
 export function createOsmQueryTool(deps: AgentEngineDeps): CapeWiseTool<OsmQueryInput> {
   const handler = async (
     input: OsmQueryInput,
@@ -142,23 +122,35 @@ export function createOsmQueryTool(deps: AgentEngineDeps): CapeWiseTool<OsmQuery
     );
     const timeoutMs = timeoutSeconds * 1000;
 
-    let payload: OverpassResponse | undefined;
-    let sourceUrl = '';
-    let lastError: Error | undefined;
+    const formBody = new URLSearchParams({ data: query }).toString();
+    const requestInit: RequestInit = {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/x-www-form-urlencoded',
+        Accept: 'application/json',
+        'User-Agent': 'CapeWiseAgent/0.1 (urban-intelligence-agent)',
+      },
+      body: formBody,
+    };
 
-    for (const endpoint of OVERPASS_ENDPOINTS) {
-      try {
-        payload = await overpassFetch(deps.fetch, endpoint, query, timeoutMs);
-        sourceUrl = endpoint;
-        break;
-      } catch (err) {
-        lastError = err instanceof Error ? err : new Error(String(err));
+    const { response, url: sourceUrl, host: resolvedHost } = await fetchWithOsintPolicy(
+      OVERPASS_ENDPOINTS.map((endpoint) => ({
+        url: endpoint,
+        init: requestInit,
+        timeoutMs,
+      })),
+      {
+        fetcher: deps.fetch,
+        signal: ctx.signal,
+        timeoutMs,
       }
+    );
+
+    if (!response.ok) {
+      throw new Error(`Overpass HTTP ${response.status} from ${sourceUrl}`);
     }
 
-    if (!payload) {
-      throw lastError ?? new Error('Overpass query failed with no diagnostics');
-    }
+    const payload = (await response.json()) as OverpassResponse;
 
     if (typeof payload.remark === 'string' && !Array.isArray(payload.elements)) {
       throw new Error(`Overpass runtime remark: ${payload.remark}`);
@@ -178,6 +170,16 @@ export function createOsmQueryTool(deps: AgentEngineDeps): CapeWiseTool<OsmQuery
       ...(el.tags && Object.keys(el.tags).length > 0 ? { tags: el.tags } : {}),
     }));
 
+    const assertions = withManifestAttribution(
+      [
+        `Returned ${elements.length} OpenStreetMap element(s) via Overpass (${sourceUrl})`,
+        ...(typeof payload.remark === 'string'
+          ? [`Overpass remark: ${payload.remark}`]
+          : []),
+      ],
+      resolvedHost || sourceUrl
+    );
+
     const evidence: EvidenceItem = {
       id: `${ctx.traceId}:osm_query`,
       source: 'osm',
@@ -187,12 +189,7 @@ export function createOsmQueryTool(deps: AgentEngineDeps): CapeWiseTool<OsmQuery
       geometryType: 'point',
       confidence: 'high',
       tier: 1,
-      assertions: [
-        `Returned ${elements.length} OpenStreetMap element(s) via Overpass (${sourceUrl})`,
-        ...(typeof payload.remark === 'string'
-          ? [`Overpass remark: ${payload.remark}`]
-          : ['OSM data is © OpenStreetMap contributors (ODbL)']),
-      ],
+      assertions,
     };
 
     return {

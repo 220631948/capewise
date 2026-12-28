@@ -301,6 +301,8 @@ if (typeof __filename !== 'undefined' && String(__filename).endsWith('.cjs')) {
  */
 
 import { safeErrorMessage, sendSafeError, isBodyParserError } from './src/server/http/sendSafeError.ts';
+import { getBrowserProxyAllowedDomains } from './src/server/http/osintEgressManifest.ts';
+import { fetchWithOsintPolicy } from './src/server/http/osintFetch.ts';
 import { contentSecurityPolicyForMode } from './src/server/contentSecurityPolicy';
 import { validateSupportTicketPayload } from './src/lib/supportTickets.ts';
 import {
@@ -1134,28 +1136,9 @@ async function startServer() {
   app.use(express.json());
   app.use(express.urlencoded({ extended: true, limit: '10mb' }));
   // In-memory byte-bounded LRU cache and single-flight coordinator for proxied GeoJSON & vector tiles (Decision D-03)
-  // Exact-host allowlist (no wildcard suffix matching)
-  const allowedDomains = new Set([
-    'gis.westerncape.gov.za',
-    'citymaps.capetown.gov.za',
-    'services6.arcgis.com',
-    'esapqa.capetown.gov.za',
-    'opendata.arcgis.com',
-    'nominatim.openstreetmap.org',
-    'overpass-api.de',
-    'overpass.kumi.systems',
-    'api.opencagedata.com',
-    'earth-search.aws.element84.com',
-    'planetarycomputer.microsoft.com',
-    'api.open-meteo.com',
-    'air-quality-api.open-meteo.com',
-    'api.openaq.org',
-    'earthquake.usgs.gov',
-    'firms.modaps.eosdis.nasa.gov',
-    'tiles.openfreemap.org',
-    'demotiles.maplibre.org',
-    'basemaps.cartocdn.com',
-  ]);
+  // Exact-host allowlist derived from OSINT_EGRESS_MANIFEST (omits dead citymaps.capetown.gov.za,
+  // removed s3.amazonaws.com, and direct-server hosts).
+  const allowedDomains = getBrowserProxyAllowedDomains();
   const proxyLruCache = new ProxyLruCache({
     maxEntries: DEFAULT_PROXY_CACHE_MAX_ENTRIES,
     maxTotalBytes: DEFAULT_PROXY_CACHE_MAX_TOTAL_BYTES,
@@ -1860,7 +1843,10 @@ async function startServer() {
       url.searchParams.append("key", apiKey);
       url.searchParams.append("location", `${lat},${lng}`);
       
-      const response = await fetch(url.toString());
+      const { response, attribution } = await fetchWithOsintPolicy(url.toString());
+      if (attribution) {
+        res.setHeader('X-OSINT-Attribution', attribution);
+      }
       if (!response.ok) {
          return res.status(response.status).json({ error: "Upstream status " + response.status });
       }
@@ -1868,9 +1854,9 @@ async function startServer() {
       const data = await response.json();
       
       if (data.status === 'OK') {
-        res.json({ available: true, metadata: data });
+        res.json({ available: true, metadata: data, attribution });
       } else {
-        res.json({ available: false, status: data.status });
+        res.json({ available: false, status: data.status, attribution });
       }
     } catch (err) {
       console.error('StreetView Availability Error', err);
@@ -4093,7 +4079,10 @@ async function startServer() {
       url.searchParams.append("location", locStr);
       url.searchParams.append("source", "outdoor");
 
-      const response = await fetch(url.toString());
+      const { response, attribution } = await fetchWithOsintPolicy(url.toString());
+      if (attribution) {
+        res.setHeader('X-OSINT-Attribution', attribution);
+      }
       const data = await response.json();
       res.json(data);
     } catch (err) {

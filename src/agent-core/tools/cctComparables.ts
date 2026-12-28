@@ -66,6 +66,7 @@ import {
   queryFeatureServer,
   assertValidCenter,
 } from './arcGisQuery';
+import { withManifestAttribution } from '../../server/http/osintEgressManifest';
 
 export interface CctComparablesInput {
   center: LngLat;
@@ -99,10 +100,13 @@ function makeComparableEvidence(
     geometryType: 'point',
     confidence: 'medium',
     tier: 1,
-    assertions: [
-      ...assertions,
-      `Returned ${featureCount} comparable candidate parcel(s) within radius`,
-    ],
+    assertions: withManifestAttribution(
+      [
+        ...assertions,
+        `Returned ${featureCount} comparable candidate parcel(s) within radius`,
+      ],
+      sourceUrl
+    ),
   };
 }
 
@@ -227,7 +231,8 @@ export function createCctComparablesTool(
           ],
           maxFeatures,
         },
-        fetcher
+        fetcher,
+        { signal: ctx.signal }
       );
 
       const comparables = (fc.features as unknown[]).map((f) =>

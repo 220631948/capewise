@@ -26,6 +26,7 @@ import path from 'node:path';
 import type { AddressInfo } from 'node:net';
 import express from 'express';
 import type { Request, Response, RequestHandler } from 'express';
+import { getBrowserProxyAllowedDomains } from './osintEgressManifest.ts';
 import {
   ProxyLruCache,
   SingleFlightProxyCoordinator,
@@ -549,12 +550,21 @@ describe('SingleFlightProxyCoordinator & /api/proxy handlers', () => {
 
   test('rejects s3.amazonaws.com with HTTP 403 and server.ts excludes it from allowedDomains', async () => {
     const serverSrc = fs.readFileSync(path.resolve(process.cwd(), 'server.ts'), 'utf8');
-    const allowlistMatch = serverSrc.match(/const allowedDomains = new Set\(\[([\s\S]*?)\]\);/);
-    assert.ok(allowlistMatch, 'server.ts must define allowedDomains Set');
-    assert.ok(
-      !allowlistMatch[1].includes("'s3.amazonaws.com'") &&
-        !allowlistMatch[1].includes('"s3.amazonaws.com"'),
+    assert.match(
+      serverSrc,
+      /const allowedDomains = getBrowserProxyAllowedDomains\(\);/,
+      'server.ts must derive allowedDomains from getBrowserProxyAllowedDomains()'
+    );
+    const liveAllowedDomains = getBrowserProxyAllowedDomains();
+    assert.equal(
+      liveAllowedDomains.has('s3.amazonaws.com'),
+      false,
       's3.amazonaws.com must not be in /api/proxy allowedDomains'
+    );
+    assert.equal(
+      liveAllowedDomains.has('citymaps.capetown.gov.za'),
+      false,
+      'dead host citymaps.capetown.gov.za must not be in /api/proxy allowedDomains'
     );
 
     const handlers = createProxyHandlers({

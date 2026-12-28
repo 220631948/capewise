@@ -1,8 +1,9 @@
 <!--
 FILE: docs/agent/mcp-tool-inventory.md
 PURPOSE: Agent capability, contract, or tool-inventory reference.
-LAST-VERIFIED: 2026-12-06
+LAST-VERIFIED: 2026-12-28
 CHANGE NOTES:
+  - 2026-12-28: Added western_cape_gis and streetview_metadata Tier-1 spatial tools and aligned egress allowlist with src/server/http/osintEgressManifest.ts.
   - 2026-12-06: Added development_precedent and heritage_lookup Tier-2 planning tools (Beyond Limits Cycle 2).
   - Added slim documentation header per docs/AGENTS.md header requirement; no content changed.
 -->
@@ -33,6 +34,8 @@ There is **no MCP (Model Context Protocol) integration** anywhere in the codebas
 | `parcels_in_buffer` | New (agent-core) | — | `center, radiusM` | Intersected parcels | Core spatial query |
 | `osm_query` | Overpass (direct) | POST | `query (QL), timeoutSeconds?, maxElements?` | OSM elements (nodes/ways/relations) | "What amenities/facilities are here?" |
 | `osm_geocoder` | Nominatim (direct) | GET | `query` OR `lat, lon`, `limit?` | Resolved address + coordinates | "Where is X?" |
+| `western_cape_gis` | `gis.westerncape.gov.za` (ArcGIS REST) | GET | `center?` OR `bbox?`, `layer?`, `maxFeatures?` | Provincial GeoJSON features | "What provincial cadastre/PSDF overlays apply here?" |
+| `streetview_metadata` | `/api/property/streetview-availability` & `/api/streetview/metadata` | GET | `center`, `mode?` | Street View availability + panorama metadata | "Is Street View imagery available for this parcel?" |
 
 ### Tier 2: Planning Intelligence
 
@@ -92,26 +95,9 @@ interface ToolContext {
 }
 ```
 
-## 4. Egress Allowlist (per existing server.ts)
+## 4. Egress Allowlist (derived from `src/server/http/osintEgressManifest.ts`)
 
-Hardcoded in the `/api/proxy` handler (server.ts, `allowedDomains`). Current set:
-
-```
-gis.westerncape.gov.za        ← WC provincial hosted layers
-citymaps.capetown.gov.za      ← CoCT city maps
-services6.arcgis.com          ← CoCT ODP (parcels, zoning, valuations, etc.)
-esapqa.capetown.gov.za        ← CoCT hosted layers
-opendata.arcgis.com           ← ArcGIS open data
-arcgis.com                    ← ArcGIS umbrella
-nominatim.openstreetmap.org   ← OSM geocoder (osm_geocoder)
-overpass-api.de               ← OSM Overpass primary (osm_query)
-overpass.kumi.systems         ← OSM Overpass fallback mirror (osm_query)
-api.opencagedata.com          ← OpenCage geocoder
-```
-
-`earthengine.googleapis.com` is documented as a future GEE host but is **NOT** in the allowlist.
-
-Agent-core tools MUST respect this allowlist: every host a tool reaches through the browser gateway via `tool.egress` must appear here. Adding a browser-gateway host requires adding it to BOTH `tool.egress` and `server.ts` `allowedDomains` (OSINT constraint #4). Direct server-side hosts (for example `solar.googleapis.com` and `places.googleapis.com`) are declared in `tool.egress` only and recorded in the direct-egress inventory in `docs/engineering/domains/agent-core.md` § Egress enforcement; they are deliberately absent from the proxy allowlist.
+Derived into the `/api/proxy` handler (`server.ts`, `allowedDomains = getBrowserProxyAllowedDomains()`). Dead host `citymaps.capetown.gov.za` and removed host `s3.amazonaws.com` are excluded; direct server-side hosts (`places.googleapis.com`, `solar.googleapis.com`, `maps.googleapis.com`) stay out of the browser allowlist by design. See `docs/engineering/domains/agent-core.md` ("Egress enforcement") for the full manifest-checked inventory.
 
 ## 5. Priority for Phase 1 Scaffold
 

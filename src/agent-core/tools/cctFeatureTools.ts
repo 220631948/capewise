@@ -66,6 +66,7 @@ import {
   COCT_FEATURE_ENDPOINTS,
   queryFeatureServer,
 } from './arcGisQuery';
+import { withManifestAttribution } from '../../server/http/osintEgressManifest';
 
 function makeEvidence(
   traceId: string,
@@ -82,7 +83,7 @@ function makeEvidence(
     geometryType: 'polygon',
     confidence: 'high',
     tier: 1,
-    assertions,
+    assertions: withManifestAttribution(assertions, sourceUrl),
   };
 }
 
@@ -155,7 +156,8 @@ export function createCctFeatureTools(
           outFields: [...CCT_PARCEL_OUT_FIELDS],
           maxFeatures: input.maxFeatures ?? 50,
         },
-        fetcher
+        fetcher,
+        { signal: ctx.signal }
       );
       const summary = summarize(fc);
       return {
@@ -197,7 +199,8 @@ export function createCctFeatureTools(
       const fc = await queryFeatureServer(
         COCT_FEATURE_ENDPOINTS.zoning,
         { center: input.lngLat, maxFeatures: 5 },
-        fetcher
+        fetcher,
+        { signal: ctx.signal }
       );
       const zoneCode =
         fc.features[0]?.properties?.CODE ??
@@ -247,7 +250,8 @@ export function createCctFeatureTools(
           outFields: [...CCT_PARCEL_OUT_FIELDS],
           maxFeatures: input.maxFeatures ?? 10,
         },
-        fetcher
+        fetcher,
+        { signal: ctx.signal }
       );
       return {
         content: [

@@ -73,7 +73,7 @@ import { createParcelLookupTool } from './parcelLookup';
 import { createOsmQueryTool } from './osmQuery';
 import { createOsmGeocoderTool } from './osmGeocoder';
 import { evidenceCompileTool } from './evidenceCompile';
-import { stacSentinelNdviTool } from './stacSentinelNdvi';
+import { createStacSentinelNdviTool } from './stacSentinelNdvi';
 import { envSolarTool } from './envSolar';
 import { envAirQualityTool } from './envAirQuality';
 import { geminiAreaSummaryTool } from './geminiAreaSummary';
@@ -83,6 +83,8 @@ import { createCctComparablesTool } from './cctComparables';
 import { floodRiskTool } from './floodRisk';
 import { createDevelopmentPrecedentTool } from './developmentPrecedent';
 import { createHeritageLookupTool } from './heritageLookup';
+import { createWesternCapeGisTool } from './westernCapeGis';
+import { createStreetViewMetadataTool } from './streetViewMetadata';
 
 export type {
   CapeWiseTool,
@@ -126,6 +128,8 @@ export const REGISTERED_TOOL_NAMES: ReadonlySet<string> = new Set<string>([
   'flood_risk',
   'development_precedent',
   'heritage_lookup',
+  'western_cape_gis',
+  'streetview_metadata',
 ]);
 
 function widen<TSchema>(
@@ -144,7 +148,7 @@ export function createDefaultRegistry(
     widen(createParcelLookupTool(deps)),
     widen(createOsmQueryTool(deps)),
     widen(createOsmGeocoderTool(deps)),
-    widen(stacSentinelNdviTool),
+    widen(createStacSentinelNdviTool(deps)),
     widen(envSolarTool),
     widen(envAirQualityTool),
     widen(geminiAreaSummaryTool),
@@ -155,6 +159,8 @@ export function createDefaultRegistry(
     widen(floodRiskTool),
     widen(createDevelopmentPrecedentTool(deps)),
     widen(createHeritageLookupTool(deps)),
+    widen(createWesternCapeGisTool(deps)),
+    widen(createStreetViewMetadataTool(deps)),
   ];
 
   // Drift guard both directions. A tool built here but missing from

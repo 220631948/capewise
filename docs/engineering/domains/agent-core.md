@@ -4,8 +4,9 @@ PURPOSE: Canonical contract for the dependency-free rule-based spatial agent - e
   loop semantics, evidence tiers, tool contracts, egress enforcement, and build gates
   (AGENTS.md §13 and §14 detail layer).
 CANONICAL-FOR: src/agent-core/**, server.ts (agent routes), scripts/poc6-demo.ts
-LAST-VERIFIED: 2026-12-06
+LAST-VERIFIED: 2026-12-28
 CHANGE NOTES:
+  - 2026-12-28: Derived /api/proxy allowlist from src/server/http/osintEgressManifest.ts (18 browser-proxy hosts, omitting dead citymaps.capetown.gov.za and removed s3.amazonaws.com), added maps.googleapis.com to direct-egress inventory, and registered western_cape_gis + streetview_metadata (21 tools).
   - 2026-12-06: Updated registered tool count to 19 (added development_precedent and heritage_lookup) per Beyond Limits Cycle 2.
   - 2026-11-11: Updated §1 /api/proxy allowlist and SSRF controls to match server.ts:977-1047 (exact 20-host Set, HTTPS-only, DNS private-IP block, redirect: 'manual', 10s timeout, proxyLimiter).
   - 2026-10-02: promoted from .claude/rules/agent-core.md during instruction-system refactor; fact corrections applied
@@ -112,15 +113,15 @@ configured but fails at runtime, or a browser-reachable proxy wider than the pro
 ### 1. Browser gateway: `/api/proxy`
 
 Client-supplied URLs pass through the exact-host `allowedDomains` `Set` on the `/api/proxy` route
-in `server.ts` (`server.ts:987-1008`). That allowlist — not `tool.egress` — is the enforcement
+in `server.ts`, which derives its set directly from `getBrowserProxyAllowedDomains()` in
+`src/server/http/osintEgressManifest.ts`. That allowlist — not `tool.egress` — is the enforcement
 boundary for browser-gateway traffic. A host fetched through this route must be present in both
-places.
+places (dead host `citymaps.capetown.gov.za` and removed host `s3.amazonaws.com` are excluded).
 
-Current exact-host allowlist (20 hosts):
+Current exact-host allowlist (18 hosts):
 
 ```
 gis.westerncape.gov.za
-citymaps.capetown.gov.za
 services6.arcgis.com
 esapqa.capetown.gov.za
 opendata.arcgis.com
@@ -138,7 +139,6 @@ firms.modaps.eosdis.nasa.gov
 tiles.openfreemap.org
 demotiles.maplibre.org
 basemaps.cartocdn.com
-s3.amazonaws.com
 ```
 
 The proxy also enforces HTTPS-only URLs, rejects URLs carrying embedded credentials, resolves
@@ -155,15 +155,18 @@ Blob, or an agent-core tool whose handler calls a server route) are **not** gove
 `/api/proxy`. Adding them to `allowedDomains` would let any authenticated client proxy arbitrary
 requests to those hosts, so they stay out of the browser allowlist by design.
 
-Direct-egress inventory (verified 2026-10-28):
+Direct-egress inventory (verified 2026-12-28 against `src/server/http/osintEgressManifest.ts`):
 
 | Host | Consumer | Access path |
 |---|---|---|
+| `places.googleapis.com` | `/api/places/*`, `/api/maps/places` and `/api/maps/autocomplete` routes; `neighborhood_profile` tool declaration | Server-side `fetchWithOsintPolicy`. The agent tool calls `/api/places/nearbySearch` through injected `deps.fetch`, never the host directly (`src/agent-core/tools/neighborhoodProfile.ts`). |
 | `solar.googleapis.com` | `POST /api/maps/solar`; `env_solar` tool declaration | Server-side `fetch` with the server-held Maps key. `env_solar` makes no direct call; it resolves through the route (`src/agent-core/tools/envSolar.ts`). |
-| `places.googleapis.com` | `/api/places/*`, `/api/maps/places` and `/api/maps/autocomplete` routes; `neighborhood_profile` tool declaration | Server-side `fetch`. The agent tool calls `/api/places/nearbySearch` through injected `deps.fetch`, never the host directly (`src/agent-core/tools/neighborhoodProfile.ts`). |
+| `maps.googleapis.com` | `GET /api/property/streetview-availability`, `GET /api/streetview/metadata`; `streetview_metadata` tool declaration | Server-side `fetchWithOsintPolicy` with the server-held Maps key. The agent tool calls `/api/property/streetview-availability` or `/api/streetview/metadata` through injected `deps.fetch` (`src/agent-core/tools/streetViewMetadata.ts`). |
 
-A new direct-egress host must be declared in the owning tool's `tool.egress` (when an agent tool
-represents it) **and** recorded in this inventory. It must not be added to `/api/proxy` unless
+A new direct-egress host must be declared in `src/server/http/osintEgressManifest.ts` with
+`boundary: 'direct_server'`, declared in the owning tool's `tool.egress` (when an agent tool
+represents it), **and** recorded in this inventory (enforced by
+`scripts/osintEgressManifestParity.test.ts`). It must not be added to `/api/proxy` unless
 the browser itself is meant to reach it, which requires an explicit decision.
 
 ## Build gate
