@@ -302,7 +302,11 @@ if (typeof __filename !== 'undefined' && String(__filename).endsWith('.cjs')) {
 
 import { safeErrorMessage, sendSafeError, isBodyParserError } from './src/server/http/sendSafeError.ts';
 import { contentSecurityPolicyForMode } from './src/server/contentSecurityPolicy';
-import { validateSupportTicketPayload } from './src/lib/supportTickets.ts';
+import {
+  validateSupportTicketPayload,
+  computeSupportTicketRetentionExpiry,
+} from './src/lib/supportTickets.ts';
+import { createAccountDeletionHandler } from './src/server/routes/accountDeletionRoutes.ts';
 import {
   createMockPaymentCompleteHandler,
   isMockPaymentCompleteEnabled,
@@ -370,7 +374,7 @@ registerServerProcessErrorHandlers({
 import http from 'http';
 import express from "express";
 import path from "path";
-import { FieldValue, FieldPath } from 'firebase-admin/firestore';
+import { FieldValue, FieldPath, Timestamp } from 'firebase-admin/firestore';
 import {
   adminApp,
   type FirebaseAdminConfig,
@@ -423,7 +427,12 @@ import {
 import { db as sqlDb } from './src/db/index.ts';
 import { searchProperties as backendSearchProperties } from './src/backend/searchApi.ts';
 import { buildAlgoliaSearchFilters } from './src/backend/algolia.ts';
-import { users as sqlUsersTable } from './src/db/schema.ts';
+import { eq } from 'drizzle-orm';
+import {
+  users as sqlUsersTable,
+  fieldImportBatches as sqlFieldImportBatchesTable,
+  fieldInspections as sqlFieldInspectionsTable,
+} from './src/db/schema.ts';
 import { ParcelPotentialService } from './src/services/planning/ParcelPotentialService.ts';
 import { PlanningScreeningService } from './src/services/planning/PlanningScreeningService.ts';
 import { handleHeritageRequest } from './src/services/planning/HeritageService.ts';
@@ -5785,6 +5794,7 @@ async function startServer() {
         uid,
         status: 'open',
         createdAt: FieldValue.serverTimestamp(),
+        retentionExpiresAt: Timestamp.fromDate(computeSupportTicketRetentionExpiry()),
       };
 
       const db = getDb();
@@ -5809,6 +5819,70 @@ async function startServer() {
       planningError(res, err);
     }
   });
+
+  // Automated, idempotent, auditable self-service account erasure (POPIA Section 24).
+  const accountDeletionLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000,
+    max: 5,
+    message: {
+      success: false,
+      error: 'Too many account deletion attempts. Please wait a few minutes and try again.',
+      code: 'RATE_LIMITED',
+    },
+    validate: { trustProxy: false, forwardedHeader: false },
+  });
+
+  app.delete(
+    '/api/account',
+    accountDeletionLimiter,
+    requireAuth(),
+    createAccountDeletionHandler({
+      getDb,
+      getAdminAuth,
+      getAuditLogService: () => {
+        try {
+          return getAuditLogService();
+        } catch {
+          return null;
+        }
+      },
+      getAzureStorageConfig,
+      loadAzureBlobSdk,
+      deleteSqlUserData: async (uid) => {
+        const hasSqlConfig = Boolean(
+          process.env.SQL_HOST || process.env.SQL_DB_NAME || process.env.NODE_ENV === 'production',
+        );
+        if (!hasSqlConfig) {
+          return { deletedUsers: 0, anonymizedSurveyRecords: 0, skipped: true };
+        }
+        const deletedRows = await sqlDb
+          .delete(sqlUsersTable)
+          .where(eq(sqlUsersTable.uid, uid))
+          .returning({ id: sqlUsersTable.id });
+        const anonymizedBatches = await sqlDb
+          .update(sqlFieldImportBatchesTable)
+          .set({ surveyorUserId: 'deleted-user' })
+          .where(eq(sqlFieldImportBatchesTable.surveyorUserId, uid))
+          .returning({ id: sqlFieldImportBatchesTable.id });
+        const anonymizedInspections = await sqlDb
+          .update(sqlFieldInspectionsTable)
+          .set({ surveyorUserId: 'deleted-user' })
+          .where(eq(sqlFieldInspectionsTable.surveyorUserId, uid))
+          .returning({ id: sqlFieldInspectionsTable.id });
+        const anonymizedReviews = await sqlDb
+          .update(sqlFieldInspectionsTable)
+          .set({ qaReviewedBy: 'deleted-user' })
+          .where(eq(sqlFieldInspectionsTable.qaReviewedBy, uid))
+          .returning({ id: sqlFieldInspectionsTable.id });
+        return {
+          deletedUsers: deletedRows.length,
+          anonymizedSurveyRecords:
+            anonymizedBatches.length + anonymizedInspections.length + anonymizedReviews.length,
+          skipped: false,
+        };
+      },
+    }),
+  );
 
   // ---------------------------------------------------------------------------
   // Unified Server-Side Planning Workspace API

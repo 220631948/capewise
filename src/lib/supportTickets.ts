@@ -30,6 +30,9 @@
  *   Output: validated/sanitized ticket records or prefill parameters
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Added SUPPORT_TICKET_RETENTION_DAYS (90) and
+ *     computeSupportTicketRetentionExpiry() for POPIA Section 14 retention
+ *     stamping on new support_tickets documents.
  *   - 2026-12-21: Created to back persistent support ticket intake and
  *     prefilled parcel-issue links from RightDetailDrawer.
  *
@@ -213,3 +216,19 @@ export function parseSupportSearchParams(search: string | URLSearchParams): {
     suburb,
   };
 }
+
+export const SUPPORT_TICKET_RETENTION_DAYS = 90;
+
+const MS_PER_DAY = 24 * 60 * 60 * 1000;
+
+/**
+ * Compute the Firestore TTL expiration timestamp for a newly created
+ * support ticket (POPIA Section 14 retention limit).
+ */
+export function computeSupportTicketRetentionExpiry(
+  now: Date = new Date(),
+  retentionDays: number = SUPPORT_TICKET_RETENTION_DAYS,
+): Date {
+  return new Date(now.getTime() + retentionDays * MS_PER_DAY);
+}
+

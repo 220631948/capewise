@@ -22,7 +22,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {
   SUPPORT_TICKET_CATEGORIES,
+  SUPPORT_TICKET_RETENTION_DAYS,
   buildSupportUrl,
+  computeSupportTicketRetentionExpiry,
   isValidSupportEmail,
   parseSupportSearchParams,
   sanitizeSupportText,
@@ -130,6 +132,7 @@ describe('supportTickets shared validation and URL helpers', () => {
     assert.ok(match, 'POST /api/support/tickets handler must exist in server.ts');
     const block = match[0];
     assert.ok(block.includes("collection('support_tickets')"), 'must persist to support_tickets collection');
+    assert.ok(block.includes('retentionExpiresAt'), 'must stamp retentionExpiresAt on new support tickets');
 
     const logLines = block.split('\n').filter((line) => line.includes('console.log'));
     assert.ok(logLines.length > 0, 'must log ticket creation');
@@ -139,5 +142,13 @@ describe('supportTickets shared validation and URL helpers', () => {
       assert.ok(!line.includes('email'), 'log line must not include user email');
       assert.ok(!line.includes('message'), 'log line must not include message body');
     }
+  });
+
+  it('computes a 90-day retention expiry timestamp for support tickets', () => {
+    const base = new Date('2026-12-28T00:00:00.000Z');
+    const expiry = computeSupportTicketRetentionExpiry(base);
+    const expectedMs = base.getTime() + SUPPORT_TICKET_RETENTION_DAYS * 24 * 60 * 60 * 1000;
+    assert.strictEqual(SUPPORT_TICKET_RETENTION_DAYS, 90);
+    assert.strictEqual(expiry.getTime(), expectedMs);
   });
 });

@@ -41,6 +41,10 @@
  *     Auth profile updates; Firestore user doc writes; Storage uploads; UI state
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Replaced the support-ticket account deletion stub with
+ *     automated DELETE /api/account erasure, 15-minute REAUTH_REQUIRED
+ *     re-authentication prompt (password and Google), local sign-out, and
+ *     redirect to /.
  *   - Avatar upload validated to image type and 2MB size
  *   - 2026-09-07: Upgraded appearance theme switcher cards with surface-* tokens,
  *     accessible aria-pressed attributes, and high contrast active/hover states.
@@ -54,16 +58,30 @@
  * ============================================================
  */
 import React, { useState, useEffect, useMemo } from 'react';
-import { Link } from 'react-router';
+import { Link, useNavigate } from 'react-router';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import { Checkbox } from '@/components/ui/Checkbox';
 import { Input } from '@/components/ui/Input';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogDescription,
+  DialogFooter,
+} from '@/components/ui/Dialog';
 import { InlineAlert } from '@/components/ui/InlineAlert';
 import { useAuth } from '@/contexts/AuthContext';
 import { Badge } from '@/components/ui/Badge';
-import { updateProfile } from 'firebase/auth';
+import {
+  updateProfile,
+  EmailAuthProvider,
+  GoogleAuthProvider,
+  reauthenticateWithCredential,
+  reauthenticateWithPopup,
+} from 'firebase/auth';
 import { useProfile } from '@/contexts/useProfile';
 import { useLayerPreferences, type LayerPreferences } from '@/contexts/useLayerPreferences';
 import { doc, serverTimestamp } from 'firebase/firestore';
@@ -81,7 +99,6 @@ import {
   Monitor,
   HelpCircle,
   Trash2,
-  CheckCircle2,
   AlertTriangle,
 } from 'lucide-react';
 import { VERIFIED_SOURCES } from '@/hooks/useSourceCatalog';
@@ -107,6 +124,7 @@ export interface ProfilePageProps {
 
 export const ProfilePage = ({ layerPreferencesOverride }: ProfilePageProps = {}) => {
   useRouteMeta({ title: 'Profile & Settings — CapeWise GIS' });
+  const navigate = useNavigate();
   const { user, logout } = useAuth();
   const { profile, updateProfile: updateFirestoreProfile } = useProfile();
   const liveLayerPrefs = useLayerPreferences(!layerPreferencesOverride);
@@ -139,13 +157,28 @@ export const ProfilePage = ({ layerPreferencesOverride }: ProfilePageProps = {})
 
   const [isDeleteDialogOpen, setIsDeleteDialogOpen] = useState(false);
   const [isSubmittingDeletion, setIsSubmittingDeletion] = useState(false);
-  const [deletionTicketId, setDeletionTicketId] = useState<string | null>(null);
   const [deletionError, setDeletionError] = useState('');
+  const [isReauthDialogOpen, setIsReauthDialogOpen] = useState(false);
+  const [reauthPassword, setReauthPassword] = useState('');
+  const [reauthError, setReauthError] = useState('');
+  const [isReauthenticating, setIsReauthenticating] = useState(false);
 
-  const handleConfirmAccountDeletion = async () => {
-    const accountEmail = user?.email?.trim();
-    if (!accountEmail) {
-      setDeletionError('Your account does not have an email address on file. Use the support page instead.');
+  const hasGoogleProvider = useMemo(
+    () => Boolean(user?.providerData?.some((provider) => provider?.providerId === 'google.com')),
+    [user?.providerData],
+  );
+  const hasPasswordProvider = useMemo(
+    () =>
+      Boolean(
+        user?.providerData?.some((provider) => provider?.providerId === 'password') ||
+          (!hasGoogleProvider && user?.email),
+      ),
+    [user?.providerData, hasGoogleProvider, user?.email],
+  );
+
+  const executeAccountDeletion = async (forceRefreshToken = false) => {
+    if (!user || typeof user.getIdToken !== 'function') {
+      setDeletionError('You must be signed in to delete your account.');
       setIsDeleteDialogOpen(false);
       return;
     }
@@ -154,47 +187,104 @@ export const ProfilePage = ({ layerPreferencesOverride }: ProfilePageProps = {})
     setDeletionError('');
 
     try {
-      const headers: Record<string, string> = {
-        'Content-Type': 'application/json',
-      };
-      if (user && typeof user.getIdToken === 'function') {
-        try {
-          const token = await user.getIdToken();
-          if (token) {
-            headers.Authorization = `Bearer ${token}`;
-          }
-        } catch {
-          // Continue with email-identified ticket if token refresh fails.
-        }
+      const token = await user.getIdToken(forceRefreshToken);
+      if (!token) {
+        throw new Error('Could not verify your current session. Please sign in again.');
       }
 
-      const response = await fetch('/api/support/tickets', {
-        method: 'POST',
-        headers,
-        body: JSON.stringify({
-          email: accountEmail,
-          category: 'account_deletion',
-          message: 'Account deletion request submitted from profile settings.',
-          source: 'profile_settings',
-        }),
+      const response = await fetch('/api/account', {
+        method: 'DELETE',
+        headers: {
+          Authorization: `Bearer ${token}`,
+        },
       });
 
       const payload = await response.json().catch(() => ({}));
-      if (!response.ok) {
-        throw new Error(payload?.error || 'Could not submit account deletion request.');
+      if (response.status === 403 && payload?.code === 'REAUTH_REQUIRED') {
+        setIsDeleteDialogOpen(false);
+        setReauthError('');
+        setReauthPassword('');
+        setIsReauthDialogOpen(true);
+        return;
       }
 
-      setDeletionTicketId(String(payload.referenceId || payload.id || ''));
+      if (!response.ok) {
+        throw new Error(payload?.error || 'Could not delete your account.');
+      }
+
       setIsDeleteDialogOpen(false);
-    } catch (err: any) {
+      setIsReauthDialogOpen(false);
+      try {
+        await logout();
+      } catch {
+        // Account is already deleted on the server; proceed to home redirect.
+      }
+      navigate('/', { replace: true });
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : '';
       setDeletionError(
-        err?.message === 'Failed to fetch'
+        message === 'Failed to fetch'
           ? 'Could not reach the server. Check your connection and try again.'
-          : err?.message || 'Could not submit account deletion request.',
+          : message || 'Could not delete your account.',
       );
       setIsDeleteDialogOpen(false);
     } finally {
       setIsSubmittingDeletion(false);
+    }
+  };
+
+  const handleConfirmAccountDeletion = async () => {
+    await executeAccountDeletion(false);
+  };
+
+  const handlePasswordReauthSubmit = async (e: React.SyntheticEvent) => {
+    e.preventDefault();
+    if (!user?.email) {
+      setReauthError('No email address is associated with this account.');
+      return;
+    }
+    if (!reauthPassword.trim()) {
+      setReauthError('Enter your password to confirm your identity.');
+      return;
+    }
+
+    setIsReauthenticating(true);
+    setReauthError('');
+    try {
+      const credential = EmailAuthProvider.credential(user.email, reauthPassword);
+      await reauthenticateWithCredential(user, credential);
+      setReauthPassword('');
+      setIsReauthDialogOpen(false);
+      await executeAccountDeletion(true);
+    } catch (err: unknown) {
+      const authErr = err as { code?: string; message?: string };
+      setReauthError(
+        authErr?.code === 'auth/wrong-password' || authErr?.code === 'auth/invalid-credential'
+          ? 'Incorrect password. Please try again.'
+          : authErr?.message || 'Re-authentication failed. Please try again.',
+      );
+    } finally {
+      setIsReauthenticating(false);
+    }
+  };
+
+  const handleGoogleReauth = async () => {
+    if (!user) return;
+    setIsReauthenticating(true);
+    setReauthError('');
+    try {
+      await reauthenticateWithPopup(user, new GoogleAuthProvider());
+      setIsReauthDialogOpen(false);
+      await executeAccountDeletion(true);
+    } catch (err: unknown) {
+      const authErr = err as { code?: string; message?: string };
+      setReauthError(
+        authErr?.code === 'auth/popup-closed-by-user'
+          ? 'Sign-in popup was closed before confirming your identity.'
+          : authErr?.message || 'Google re-authentication failed. Please try again.',
+      );
+    } finally {
+      setIsReauthenticating(false);
     }
   };
 
@@ -783,7 +873,7 @@ export const ProfilePage = ({ layerPreferencesOverride }: ProfilePageProps = {})
         </CardHeader>
         <CardContent className="space-y-4">
           <p className="text-sm text-surface-700 leading-relaxed">
-            Account deletion removes your account profile, stored map preferences, saved projects, bookmarks, and uploaded datasets. See{' '}
+            Deleting your account permanently removes your account profile, stored map preferences, saved projects, bookmarks, support tickets, and uploaded datasets. See{' '}
             <Link
               to="/privacy"
               className="text-primary-600 dark:text-primary-400 hover:underline underline-offset-4 font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring rounded-xs"
@@ -792,24 +882,6 @@ export const ProfilePage = ({ layerPreferencesOverride }: ProfilePageProps = {})
             </Link>{' '}
             for full details.
           </p>
-
-          {deletionTicketId && (
-            <div
-              role="status"
-              className="flex items-start gap-2.5 rounded-lg border border-state-success/40 bg-surface-100 p-4 text-sm text-surface-900"
-            >
-              <CheckCircle2 className="h-5 w-5 text-state-success shrink-0 mt-0.5" aria-hidden="true" />
-              <div className="space-y-1">
-                <p className="font-semibold">Account deletion request recorded</p>
-                <p className="text-surface-700">
-                  Reference ID:{' '}
-                  <span className="font-mono font-semibold text-primary-600 dark:text-primary-400">
-                    {deletionTicketId}
-                  </span>
-                </p>
-              </div>
-            </div>
-          )}
 
           {deletionError && (
             <div
@@ -838,7 +910,7 @@ export const ProfilePage = ({ layerPreferencesOverride }: ProfilePageProps = {})
               className="min-h-[44px] flex items-center gap-2 border-state-error/50 text-state-error hover:bg-state-error/10 cursor-pointer"
             >
               <Trash2 className="h-4 w-4 shrink-0" aria-hidden="true" />
-              Request Account Deletion
+              Delete Account
             </Button>
           </div>
         </CardContent>
@@ -847,14 +919,100 @@ export const ProfilePage = ({ layerPreferencesOverride }: ProfilePageProps = {})
       <ConfirmDialog
         open={isDeleteDialogOpen}
         onOpenChange={setIsDeleteDialogOpen}
-        title="Request account deletion?"
-        description="This submits an account deletion request for your signed-in email address to remove your account profile, stored map preferences, saved projects, bookmarks, and uploaded datasets."
-        confirmText="Submit deletion request"
+        title="Delete your account permanently?"
+        description="This permanently deletes your account profile, stored map preferences, saved projects, bookmarks, support tickets, and uploaded datasets. This action cannot be undone."
+        confirmText="Delete account"
         cancelText="Cancel"
         variant="destructive"
         isLoading={isSubmittingDeletion}
         onConfirm={handleConfirmAccountDeletion}
       />
+
+      <Dialog open={isReauthDialogOpen} onOpenChange={setIsReauthDialogOpen}>
+        <DialogContent size="md">
+          <DialogHeader>
+            <DialogTitle>Confirm your identity</DialogTitle>
+            <DialogDescription>
+              For your security, deleting your account requires a recent sign-in (within the last 15 minutes). Confirm your identity to continue.
+            </DialogDescription>
+          </DialogHeader>
+
+          {reauthError && (
+            <div
+              role="alert"
+              className="flex items-start gap-2.5 rounded-lg border border-state-error/50 bg-surface-100 p-3 text-sm text-state-error"
+            >
+              <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" aria-hidden="true" />
+              <span>{reauthError}</span>
+            </div>
+          )}
+
+          {hasPasswordProvider && (
+            <form onSubmit={handlePasswordReauthSubmit} className="space-y-4">
+              <div className="space-y-1.5">
+                <label htmlFor="reauth-password" className="text-sm font-medium text-surface-800">
+                  Password
+                </label>
+                <Input
+                  id="reauth-password"
+                  type="password"
+                  autoComplete="current-password"
+                  value={reauthPassword}
+                  onChange={(e) => setReauthPassword(e.target.value)}
+                  disabled={isReauthenticating}
+                  placeholder="Enter your password"
+                />
+              </div>
+              <DialogFooter className="gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => setIsReauthDialogOpen(false)}
+                  disabled={isReauthenticating}
+                  className="min-h-[44px]"
+                >
+                  Cancel
+                </Button>
+                <Button
+                  type="submit"
+                  variant="destructive"
+                  disabled={isReauthenticating}
+                  className="min-h-[44px]"
+                >
+                  {isReauthenticating ? 'Verifying...' : 'Confirm & Delete Account'}
+                </Button>
+              </DialogFooter>
+            </form>
+          )}
+
+          {hasGoogleProvider && (
+            <div className="space-y-3">
+              <Button
+                type="button"
+                variant="destructive"
+                onClick={handleGoogleReauth}
+                disabled={isReauthenticating}
+                className="w-full min-h-[44px]"
+              >
+                {isReauthenticating ? 'Verifying...' : 'Re-authenticate with Google & Delete Account'}
+              </Button>
+              {!hasPasswordProvider && (
+                <DialogFooter>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => setIsReauthDialogOpen(false)}
+                    disabled={isReauthenticating}
+                    className="min-h-[44px]"
+                  >
+                    Cancel
+                  </Button>
+                </DialogFooter>
+              )}
+            </div>
+          )}
+        </DialogContent>
+      </Dialog>
 
       <div className="flex justify-end pt-4 pb-12">
          <Button variant="destructive" onClick={logout} className="min-h-[44px] flex items-center gap-2">

@@ -34,6 +34,9 @@
  *   Input: none (static copy). Output: rendered policy page.
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Documented automated self-service account erasure (15-minute
+ *     recent sign-in check), 90-day support ticket retention window, and
+ *     minimal PII-free immutable audit metadata.
  *   - 2026-11-30: Replaced page-owned <main id="main-content"> with <div>;
  *     PublicLayout owns the sole top-level <main> landmark, fixing
  *     landmark-main-is-top-level / landmark-no-duplicate-main /
@@ -178,12 +181,18 @@ export const PrivacyPage: React.FC = () => {
             <div className="w-8 h-8 rounded bg-state-error/20 flex items-center justify-center shrink-0 text-state-error">
               <Trash2 className="w-4 h-4" />
             </div>
-            <div>
-              <h3 className="font-semibold text-surface-200">Deleting your data</h3>
+            <div className="space-y-2">
+              <h3 className="font-semibold text-surface-200">Deleting your data &amp; retention limits</h3>
               <p className="text-sm text-surface-300">
-                You can delete your account at any time from your profile settings. Account deletion removes your Firebase Auth profile, stored map preferences, saved projects, bookmarks, and uploaded datasets. Parcel search history is session-only and does not survive sign-out.
+                You can delete your account at any time from your profile settings after confirming a recent sign-in (within the last 15 minutes). Automated account deletion removes your Firebase Auth profile, stored map preferences, saved projects, bookmarks, support tickets, database records, and uploaded datasets under <code className="font-mono text-surface-200">{'users/{uid}/'}</code>. Parcel search history is session-only and does not survive sign-out.
               </p>
-              <p className="text-xs text-surface-300 mt-2">
+              <p className="text-xs text-surface-300">
+                <strong>Support ticket retention:</strong> New support tickets are stamped with a 90-day expiration timestamp (<code className="font-mono text-surface-200">retentionExpiresAt</code>) so resolved tickets expire automatically under our retention policy, or earlier if you delete your account.
+              </p>
+              <p className="text-xs text-surface-300">
+                <strong>Immutable audit metadata:</strong> When an account is erased, we retain only a minimal, non-identifying completion record containing a one-way cryptographic hash of the account identifier and the erasure timestamp — never your email address or display name.
+              </p>
+              <p className="text-xs text-surface-300">
                 If you need help deleting data, contact support or see <Link to="/support" className="text-primary-400 hover:text-primary-300 underline underline-offset-4">Support &amp; FAQ</Link>.
               </p>
             </div>
