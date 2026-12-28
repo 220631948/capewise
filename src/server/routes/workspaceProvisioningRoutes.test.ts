@@ -36,6 +36,9 @@
  *   Output: TAP test assertions on HTTP status, JSON body, Firestore docs, and claims
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Removed superfluous third `next` callback argument from
+ *     createRegisterTenantHandler test invocations via invokeRegisterTenantHandler
+ *     helper to resolve CodeQL superfluous-trailing-arguments alerts.
  *   - 2026-12-27: Added unit and authz tests for createRegisterTenantHandler
  *     (POST /api/register-tenant) covering personal_{uid} and tenant_personal_{uid}
  *     archival, member/billing guards, org-tenant preservation, and super_admin retention.
@@ -861,6 +864,12 @@ test('auto-provision fails closed with 500 when Firebase Admin or DB is unavaila
 // POST /api/register-tenant (createRegisterTenantHandler)
 // ============================================================
 
+const invokeRegisterTenantHandler = (
+  handler: ReturnType<typeof createRegisterTenantHandler>,
+  req: unknown,
+  res: Response,
+) => (handler as unknown as (req: AuthedRequest, res: Response) => Promise<unknown>)(req as AuthedRequest, res);
+
 test('register-tenant archives an empty personal_{uid} tenant before binding user to new organization', async () => {
   const db = createInMemoryFirestore({
     tenants: {
@@ -896,7 +905,7 @@ test('register-tenant archives an empty personal_{uid} tenant before binding use
     },
   };
   const mockRes = createMockRes();
-  await handler(req as unknown as AuthedRequest, mockRes.res, () => {});
+  await invokeRegisterTenantHandler(handler, req, mockRes.res);
 
   assert.equal(mockRes.getStatus(), 200);
   const body = mockRes.getBody();
@@ -950,7 +959,7 @@ test('register-tenant archives an empty tenant_personal_{uid} tenant found in Fi
     },
   };
   const mockRes = createMockRes();
-  await handler(req as unknown as AuthedRequest, mockRes.res, () => {});
+  await invokeRegisterTenantHandler(handler, req, mockRes.res);
 
   assert.equal(mockRes.getStatus(), 200);
   assert.equal(mockRes.getBody().archivedPersonalTenantId, 'tenant_personal_u2');
@@ -990,7 +999,7 @@ test('register-tenant does NOT archive personal tenant when another member belon
     auth: { decodedToken: { uid: 'u3', email: 'u3@capewise.test', tenantId: 'personal_u3' } },
   };
   const mockRes = createMockRes();
-  await handler(req as unknown as AuthedRequest, mockRes.res, () => {});
+  await invokeRegisterTenantHandler(handler, req, mockRes.res);
 
   assert.equal(mockRes.getStatus(), 200);
   assert.equal(mockRes.getBody().archivedPersonalTenantId, undefined);
@@ -1030,7 +1039,7 @@ test('register-tenant does NOT archive personal tenant when an active subscripti
     auth: { decodedToken: { uid: 'u4', email: 'u4@capewise.test', tenantId: 'tenant_personal_u4' } },
   };
   const mockRes = createMockRes();
-  await handler(req as unknown as AuthedRequest, mockRes.res, () => {});
+  await invokeRegisterTenantHandler(handler, req, mockRes.res);
 
   assert.equal(mockRes.getStatus(), 200);
   assert.equal(mockRes.getBody().archivedPersonalTenantId, undefined);
@@ -1069,7 +1078,7 @@ test('register-tenant never deletes or overwrites an existing organization tenan
     auth: { decodedToken: { uid: 'u5', email: 'u5@capewise.test', tenantId: 'tenant_existing_org' } },
   };
   const mockRes = createMockRes();
-  await handler(req as unknown as AuthedRequest, mockRes.res, () => {});
+  await invokeRegisterTenantHandler(handler, req, mockRes.res);
 
   assert.equal(mockRes.getStatus(), 200);
   assert.equal(mockRes.getBody().archivedPersonalTenantId, undefined);
@@ -1099,7 +1108,7 @@ test('register-tenant never downgrades a super_admin claim', async () => {
     auth: { decodedToken: { uid: 'super_1', email: 'super@capewise.test', role: 'super_admin', superadmin: true } },
   };
   const mockRes = createMockRes();
-  await handler(req as unknown as AuthedRequest, mockRes.res, () => {});
+  await invokeRegisterTenantHandler(handler, req, mockRes.res);
 
   assert.equal(mockRes.getStatus(), 200);
   const newTenantId = mockRes.getBody().tenantId;
@@ -1125,7 +1134,7 @@ test('register-tenant returns 400 on missing tenantName and 500 when Firebase Ad
 
   const badReq: unknown = { body: { tenantName: '   ' }, auth: { decodedToken: { uid: 'u6' } } };
   const badRes = createMockRes();
-  await handler(badReq as unknown as AuthedRequest, badRes.res, () => {});
+  await invokeRegisterTenantHandler(handler, badReq, badRes.res);
   assert.equal(badRes.getStatus(), 400);
 
   const unavailableHandler = createRegisterTenantHandler({
@@ -1134,6 +1143,10 @@ test('register-tenant returns 400 on missing tenantName and 500 when Firebase Ad
     getAdminAuth: () => null,
   });
   const failRes = createMockRes();
-  await unavailableHandler({ body: { tenantName: 'Acme' }, auth: { decodedToken: { uid: 'u6' } } } as any, failRes.res, () => {});
+  await invokeRegisterTenantHandler(
+    unavailableHandler,
+    { body: { tenantName: 'Acme' }, auth: { decodedToken: { uid: 'u6' } } },
+    failRes.res,
+  );
   assert.equal(failRes.getStatus(), 500);
 });
