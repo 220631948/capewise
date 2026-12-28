@@ -61,11 +61,16 @@
 import { sendSafeError } from '../http/sendSafeError.ts';
 import type { RequestHandler } from 'express';
 import type { Auth } from 'firebase-admin/auth';
+import {
+  probeFirestoreReachability,
+  type HealthRegistry,
+} from '../health/healthRegistry.ts';
 
 export interface AuthDiagnosticsRouteDependencies {
   getDb: () => any;
   getAdminAuth: () => Auth | null;
   parseJsonArrayEnv: <T>(key: string) => T[];
+  healthRegistry?: HealthRegistry;
 }
 
 /** GET /api/admin/auth-diagnostics — super_admin only; guard stays at registration. */
@@ -102,21 +107,35 @@ export function createAuthDiagnosticsHandler(
   };
 }
 
-/** GET /api/auth/status — public boolean probe, no token required. */
+/** GET /api/auth/status — public status probe, no token required. */
 export function createAuthStatusHandler(
   deps: AuthDiagnosticsRouteDependencies,
 ): RequestHandler {
-  return async (req, res) => {
-      const db = deps.getDb();
-      if (!db) return res.status(500).json({ error: 'Firestore down' });
-      // Cache-Control: public, max-age=60 — unauthenticated health probe; 1 read per 60s per client
-      res.setHeader('Cache-Control', 'public, max-age=60');
-      try {
-        const usersSnap = await db.collection('users').limit(1).get();
+  return async (_req, res) => {
+      if (deps.healthRegistry?.hasProbe('firestore')) {
+        const report = await deps.healthRegistry.runProbe('firestore');
+        if (report.healthy) {
+          // Cache-Control: public, max-age=60 — unauthenticated health probe; 1 read per 60s per client
+          res.setHeader('Cache-Control', 'public, max-age=60');
+          // VQ-004: never expose a boolean user-existence oracle; return generic status only.
+          return res.json({ status: 'ok' });
+        }
+        if (report.internalCode === 'FIRESTORE_DOWN') {
+          return res.status(500).json({ error: 'Firestore down' });
+        }
+        return sendSafeError(res, report.internalError ?? new Error(report.reason || 'Firestore unavailable'));
+      }
+
+      const probe = await probeFirestoreReachability(deps.getDb);
+      if (probe.healthy) {
+        // Cache-Control: public, max-age=60 — unauthenticated health probe; 1 read per 60s per client
+        res.setHeader('Cache-Control', 'public, max-age=60');
         // VQ-004: never expose a boolean user-existence oracle; return generic status only.
         return res.json({ status: 'ok' });
-      } catch (err: any) {
-        return sendSafeError(res, err);
       }
+      if (probe.internalCode === 'FIRESTORE_DOWN') {
+        return res.status(500).json({ error: 'Firestore down' });
+      }
+      return sendSafeError(res, probe.internalError ?? new Error('Firestore unavailable'));
   };
 }

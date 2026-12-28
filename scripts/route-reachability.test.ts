@@ -92,6 +92,8 @@ import express from 'express';
 
 /** Public surface: reachable with no token. Source: route-auth-parity PUBLIC list + extracted families. */
 const PUBLIC_NOT_GATED = [
+  '/api/live',
+  '/api/ready',
   '/api/health',
   '/api/earth-engine/status',
   '/api/earth-engine/catalog',
@@ -172,7 +174,7 @@ async function waitForHealth(timeoutMs = 90000): Promise<void> {
       );
     }
     try {
-      const code = await statusOf('/api/health');
+      const code = await statusOf('/api/live');
       if (code === 200) return;
       last = String(code);
     } catch (err) {
@@ -239,7 +241,7 @@ async function startServer(timeoutMs = 90000): Promise<void> {
 async function ensureServer(): Promise<void> {
   if (child) {
     try {
-      if ((await statusOf('/api/health')) === 200) return;
+      if ((await statusOf('/api/live')) === 200) return;
     } catch {
       // The listener is gone; restart below.
     }

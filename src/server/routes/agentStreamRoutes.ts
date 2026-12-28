@@ -53,6 +53,7 @@ import crypto from 'node:crypto';
 import type { Request, Response } from 'express';
 import { createEngine, type AgentStreamEvent } from '../../agent-core/index.ts';
 import type { AuthedRequest } from '../authGuard.ts';
+import type { LifecycleCoordinator } from '../health/lifecycleCoordinator.ts';
 
 export const AGENT_SESSION_TTL_MS = 5 * 60 * 1000;
 
@@ -95,6 +96,7 @@ export interface AgentStreamRouteDeps {
   now?: () => number;
   fetchImpl?: typeof fetch;
   ttlMs?: number;
+  lifecycleCoordinator?: LifecycleCoordinator;
 }
 
 export function sanitizeStreamQuery(raw: unknown): string {
@@ -235,6 +237,14 @@ export function createAgentStreamHandlers(deps: AgentStreamRouteDeps = {}) {
   };
 
   const streamHandler = async (req: Request, res: Response) => {
+    if (deps.lifecycleCoordinator?.isDraining()) {
+      res.status(503).json({
+        error: 'Server is shutting down',
+        code: 'SERVER_DRAINING',
+      });
+      return;
+    }
+
     const { verifiedUserId, verifiedTenantId } = extractIdentity(req);
 
     try {
@@ -303,14 +313,42 @@ export function createAgentStreamHandlers(deps: AgentStreamRouteDeps = {}) {
         keepAlive.unref();
       }
 
+      let untrackStream: (() => void) | null = null;
+      let activeRunIdForShutdown = requestedRunId ?? '';
+
       const endResponse = () => {
         clearInterval(keepAlive);
+        if (untrackStream) {
+          const fn = untrackStream;
+          untrackStream = null;
+          fn();
+        }
         try {
           res.end();
         } catch {
           // Socket already closed
         }
       };
+
+      if (deps.lifecycleCoordinator) {
+        untrackStream = deps.lifecycleCoordinator.trackSseStream({
+          sendShutdownFrame: (signal: string) => {
+            sendSseMessage(null, {
+              type: 'session_status',
+              runId: activeRunIdForShutdown,
+              status: 'canceled',
+              replayedCount: 0,
+              totalEvents: 0,
+              code: 'SERVER_SHUTDOWN',
+              message: `Server is shutting down (${signal}). Please reconnect.`,
+              timestamp: new Date(now()).toISOString(),
+            });
+          },
+          close: () => {
+            endResponse();
+          },
+        });
+      }
 
       pruneSessions();
 
@@ -422,6 +460,11 @@ export function createAgentStreamHandlers(deps: AgentStreamRouteDeps = {}) {
         res.on('close', () => {
           clearInterval(keepAlive);
           session.listeners.delete(listener);
+          if (untrackStream) {
+            const fn = untrackStream;
+            untrackStream = null;
+            fn();
+          }
         });
         return;
       }
@@ -442,6 +485,7 @@ export function createAgentStreamHandlers(deps: AgentStreamRouteDeps = {}) {
         requestedRunId && !sessions.has(requestedRunId)
           ? requestedRunId
           : crypto.randomUUID();
+      activeRunIdForShutdown = runId;
 
       const fingerprint = computeAgentRequestFingerprint({
         query: safeQuery,
@@ -510,6 +554,11 @@ export function createAgentStreamHandlers(deps: AgentStreamRouteDeps = {}) {
       res.on('close', () => {
         clearInterval(keepAlive);
         session.listeners.delete(primaryListener);
+        if (untrackStream) {
+          const fn = untrackStream;
+          untrackStream = null;
+          fn();
+        }
       });
 
       (async () => {

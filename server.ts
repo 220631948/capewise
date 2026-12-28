@@ -348,17 +348,27 @@ import {
   registerServerProcessErrorHandlers,
   setupServerErrorHandler,
 } from './src/server/sentry';
+import { createDefaultHealthRegistry } from './src/server/health/healthRegistry.ts';
+import {
+  createLifecycleCoordinator,
+  type LifecycleCoordinator,
+} from './src/server/health/lifecycleCoordinator.ts';
 
 // Initialize server-side Sentry error tracking and performance monitoring
 initServerSentry();
 
 let activeHttpServer: http.Server | null = null;
+let activeLifecycleCoordinator: LifecycleCoordinator | null = null;
 
 // Capture unhandled rejections / uncaught exceptions (while suppressing benign
 // local missing-ADC rejections) and flush Sentry cleanly on graceful shutdown.
 registerServerProcessErrorHandlers({
   onShutdown: async (signal) => {
     console.log(`[SERVER] Received ${signal}, shutting down gracefully...`);
+    if (activeLifecycleCoordinator) {
+      await activeLifecycleCoordinator.shutdown(signal, activeHttpServer);
+      return;
+    }
     if (activeHttpServer) {
       await new Promise<void>((resolve) => {
         activeHttpServer?.close(() => resolve());
@@ -1171,9 +1181,20 @@ async function startServer() {
     createCctCadastreProxyHandler()
   );
 
-  // Health Check — registered unconditionally before the dev/prod branch so
-  // /api/health answers in production (dist) as well as dev (Vite middleware).
-  registerHealthRoute(app, { getAdminApp });
+  // Unified Dependency Health Registry & Lifecycle Coordinator
+  const healthRegistry = createDefaultHealthRegistry({
+    getAdminApp,
+    getDb,
+    createCadastreService: () => new PmtilesCadastreService(),
+  });
+  const lifecycleCoordinator = createLifecycleCoordinator({
+    healthRegistry,
+  });
+  activeLifecycleCoordinator = lifecycleCoordinator;
+
+  // Health Checks (/api/live, /api/ready, /api/health) — registered unconditionally
+  // before the dev/prod branch so probes answer in production (dist) as well as dev.
+  registerHealthRoute(app, { healthRegistry });
 
   // ---------------------------------------------------------------------------
   // Development auth bootstrap (OPT-IN, default OFF)
@@ -2365,6 +2386,7 @@ async function startServer() {
     getDb,
     getAdminAuth,
     parseJsonArrayEnv,
+    healthRegistry,
   };
   app.get('/api/admin/auth-diagnostics', adminRequireRole(['super_admin']), createAuthDiagnosticsHandler(authDiagnosticsDeps));
 
@@ -4968,6 +4990,7 @@ async function startServer() {
   // --- AGENT STREAMING, FINGERPRINTED REPLAY & CANCELLATION (ADR-0016 / D16) ---
   const agentStreamHandlers = createAgentStreamHandlers({
     createEngine,
+    lifecycleCoordinator,
   });
 
   app.post('/api/agent/stream', geminiLimiter, requireAuth(), agentStreamHandlers.streamHandler);
@@ -6790,6 +6813,7 @@ async function startServer() {
   });
 
   app.get('/api/tiles/cadastre/health', planningLimiter, createCadastreTilesHealthHandler({
+    healthRegistry,
     createService: () => new PmtilesCadastreService(),
   }));
 
@@ -9047,6 +9071,7 @@ async function startServer() {
     res.status(status).json({ error: isProd ? 'Internal server error' : (err as Error).message });
   });
   activeHttpServer = httpServer;
+  lifecycleCoordinator.attachServer(httpServer);
   httpServer.listen(PORT, "0.0.0.0", () => {
     console.log(`Server running on http://localhost:${PORT}`);
   });

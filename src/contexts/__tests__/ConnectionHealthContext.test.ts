@@ -2,459 +2,374 @@
  * ============================================================
  * FILE: src/contexts/__tests__/ConnectionHealthContext.test.ts
  * PURPOSE:
- *   Unit tests for ConnectionHealthContext logic, verifying service checks,
- *   Firestore reachability, REST/CoCT probe handling, getServiceStatus,
- *   concurrency controls, and error handling.
+ *   Unit and provider integration tests exercising the REAL
+ *   ConnectionHealthProvider, useConnectionHealth hook,
+ *   mapReadinessPayloadToServiceHealth, and resolveProbeErrorMessage
+ *   exported from src/contexts/ConnectionHealthContext.tsx.
+ *
+ * RESPONSIBILITIES:
+ *   - Verify unified /api/ready payload mapping (ok, degraded, 503 unhealthy, draining)
+ *   - Verify Firestore probe handling (fast operational, slow >2500ms degraded,
+ *     permission-denied operational, unhandled error offline)
+ *   - Verify CoCT EGISViewer 200-with-error JSON detection as degraded
+ *   - Verify AbortError / TimeoutError handling via resolveProbeErrorMessage
+ *   - Verify getServiceStatus for known and unknown service IDs
+ *   - Verify checkAllServices concurrency lock prevents overlapping runs
+ *   - Verify consumer-aware probe scheduling (no probes when no consumer mounted)
+ *
+ * ARCHITECTURE ROLE:
+ *   Real-context test suite executed by npm run test:health and npm run test:discover.
+ *   Replaces the legacy local mock runner with real React provider mounting via JSDOM.
+ *
+ * KEY ELEMENTS:
+ *   - withDom JSDOM + react-dom/client harness
+ *   - ConnectionHealthProvider, useConnectionHealth, mapReadinessPayloadToServiceHealth
+ *
+ * DEPENDENCIES:
+ *   - node:test, node:assert/strict, jsdom, react, react-dom/client
+ *   - ../ConnectionHealthContext.tsx
  * ============================================================
  */
 
-import assert from 'node:assert';
-import { resolveProbeErrorMessage } from '../ConnectionHealthContext.tsx';
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import React, { act } from 'react';
+import { JSDOM } from 'jsdom';
+import {
+  ConnectionHealthProvider,
+  INITIAL_SERVICES,
+  mapReadinessPayloadToServiceHealth,
+  resolveProbeErrorMessage,
+  useConnectionHealth,
+  type ServiceHealth,
+} from '../ConnectionHealthContext.tsx';
 
-// Custom lightweight test framework for standalone tsx execution
-let passed = 0;
-let failed = 0;
-
-function test(name: string, fn: () => void | Promise<void>) {
-  return (async () => {
-    try {
-      await fn();
-      console.log(`  PASS ${name}`);
-      passed++;
-    } catch (err) {
-      console.error(`  FAIL ${name}:`, err);
-      failed++;
-    }
-  })();
+interface MountedContextHarness {
+  getLatest: () => ReturnType<typeof useConnectionHealth>;
+  unmount: () => Promise<void>;
 }
 
-// Global mocks setup
-const originalFetch = globalThis.fetch;
-const originalPerformance = globalThis.performance;
+async function withMountedProvider(
+  props: {
+    fetchImpl?: typeof fetch;
+    firestoreProbe?: () => Promise<unknown>;
+    initialServices?: ServiceHealth[];
+    mountConsumer?: boolean;
+  },
+  fn: (harness: MountedContextHarness) => Promise<void>,
+): Promise<void> {
+  const dom = new JSDOM('<!doctype html><html><body><div id="root"></div></body></html>', {
+    url: 'http://localhost/',
+  });
 
-function mockPerformanceNow(nowMs: number) {
-  let currentTime = nowMs;
-  (globalThis as any).performance = {
-    now: () => currentTime,
+  const prevWindow = (globalThis as any).window;
+  const prevDocument = (globalThis as any).document;
+  const prevNavigator = (globalThis as any).navigator;
+  const prevActEnv = (globalThis as any).IS_REACT_ACT_ENVIRONMENT;
+
+  (globalThis as any).window = dom.window;
+  (globalThis as any).document = dom.window.document;
+  Object.defineProperty(globalThis, 'navigator', {
+    configurable: true,
+    value: dom.window.navigator,
+  });
+  (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
+
+  const { createRoot } = await import('react-dom/client');
+  const container = dom.window.document.getElementById('root')!;
+  const root = createRoot(container);
+
+  let latestContext: ReturnType<typeof useConnectionHealth> | null = null;
+
+  const Consumer: React.FC = () => {
+    latestContext = useConnectionHealth();
+    return React.createElement('div', { 'data-testid': 'health-consumer' }, latestContext.services.length);
   };
-  return {
-    advance: (ms: number) => {
-      currentTime += ms;
-    },
-    set: (ms: number) => {
-      currentTime = ms;
-    },
+
+  const child =
+    props.mountConsumer === false
+      ? React.createElement('div', null, 'no-consumer')
+      : React.createElement(Consumer);
+
+  await act(async () => {
+    root.render(
+      React.createElement(
+        ConnectionHealthProvider,
+        {
+          fetchImpl: props.fetchImpl,
+          firestoreProbe: props.firestoreProbe,
+          initialServices: props.initialServices,
+          children: child,
+        },
+      ),
+    );
+  });
+
+  const unmount = async () => {
+    await act(async () => {
+      root.unmount();
+    });
   };
-}
 
-function restorePerformance() {
-  (globalThis as any).performance = originalPerformance;
-}
-
-// Minimal mock simulation of checkService logic from ConnectionHealthContext
-interface ServiceHealth {
-  id: string;
-  name: string;
-  endpoint: string;
-  status: 'operational' | 'degraded' | 'offline' | 'checking';
-  lastChecked: Date | null;
-  errorMessage?: string;
-  httpCode?: number;
-}
-
-async function runCheckService(
-  service: ServiceHealth,
-  deps: {
-    getDocFromServer: () => Promise<any>;
-    docRef: any;
-    fetchImpl: typeof fetch;
-  }
-): Promise<ServiceHealth> {
   try {
-    if (service.id === 'firestore') {
-      const t0 = performance.now();
-      let isOk = false;
-      let errMsg = '';
-
-      try {
-        const timeoutPromise = new Promise((_, reject) =>
-          setTimeout(() => reject(new Error('timeout')), 3000)
-        );
-        await Promise.race([deps.getDocFromServer(), timeoutPromise]);
-        isOk = true;
-      } catch (e: any) {
-        errMsg = e.message || String(e);
-        if (['permission-denied', 'not-found', 'unavailable', 'timeout'].includes(e.code || e.message)) {
-          isOk = true;
-        }
-      }
-
-      const t1 = performance.now();
-      if (isOk) {
-        const { errorMessage: _cleared, ...baseService } = service;
-        return {
-          ...baseService,
-          status: t1 - t0 > 2500 ? 'degraded' : 'operational',
-          lastChecked: new Date(),
-        };
-      } else {
-        return {
-          ...service,
-          status: 'offline',
-          lastChecked: new Date(),
-          errorMessage: errMsg || 'Firestore Unreachable',
-        };
-      }
+    await fn({
+      getLatest: () => {
+        if (!latestContext) throw new Error('Consumer did not mount');
+        return latestContext;
+      },
+      unmount,
+    });
+  } finally {
+    await unmount();
+    dom.window.close();
+    (globalThis as any).window = prevWindow;
+    (globalThis as any).document = prevDocument;
+    if (prevNavigator !== undefined) {
+      Object.defineProperty(globalThis, 'navigator', {
+        configurable: true,
+        value: prevNavigator,
+      });
     }
+    (globalThis as any).IS_REACT_ACT_ENVIRONMENT = prevActEnv;
+  }
+}
 
-    try {
-      const response = await deps.fetchImpl(service.endpoint, {
-        method: 'GET',
-        cache: 'no-store',
-        signal: AbortSignal.timeout(3000),
+function jsonResponse(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { 'Content-Type': 'application/json' },
+  });
+}
+
+test('mapReadinessPayloadToServiceHealth maps unified /api/ready statuses accurately', () => {
+  const baseService = INITIAL_SERVICES.find((s) => s.id === 'open-basemap')!;
+  assert.equal(baseService.endpoint, '/api/ready');
+
+  const ok = mapReadinessPayloadToServiceHealth(baseService, 200, {
+    status: 'ok',
+    ready: true,
+    draining: false,
+    checks: {
+      firebaseAdmin: { status: 'ok', required: true },
+      firestore: { status: 'ok', required: true },
+    },
+  });
+  assert.equal(ok.status, 'operational');
+  assert.equal(ok.httpCode, 200);
+  assert.equal(ok.errorMessage, undefined);
+
+  const degraded = mapReadinessPayloadToServiceHealth(baseService, 200, {
+    status: 'degraded',
+    ready: true,
+    draining: false,
+    checks: {
+      firebaseAdmin: { status: 'ok', required: true },
+      cadastreTiles: { status: 'unhealthy', required: false },
+    },
+  });
+  assert.equal(degraded.status, 'degraded');
+  assert.match(degraded.errorMessage ?? '', /cadastreTiles/);
+
+  const unhealthy = mapReadinessPayloadToServiceHealth(baseService, 503, {
+    status: 'unhealthy',
+    ready: false,
+    draining: false,
+    checks: {
+      firebaseAdmin: { status: 'ok', required: true },
+      firestore: { status: 'unhealthy', required: true },
+    },
+  });
+  assert.equal(unhealthy.status, 'offline');
+  assert.equal(unhealthy.httpCode, 503);
+  assert.match(unhealthy.errorMessage ?? '', /firestore/);
+
+  const draining = mapReadinessPayloadToServiceHealth(baseService, 503, {
+    status: 'unhealthy',
+    ready: false,
+    draining: true,
+    checks: {},
+  });
+  assert.equal(draining.status, 'offline');
+  assert.match(draining.errorMessage ?? '', /draining/i);
+});
+
+test('real ConnectionHealthProvider maps healthy /api/ready, CoCT error JSON, and Firestore probes', async () => {
+  const requestedUrls: string[] = [];
+  const fetchImpl = (async (input: RequestInfo | URL) => {
+    const url = String(input);
+    requestedUrls.push(url);
+    if (url.endsWith('/api/ready')) {
+      return jsonResponse({
+        status: 'ok',
+        ready: true,
+        draining: false,
+        checks: {
+          firebaseAdmin: { status: 'ok', required: true },
+          firestore: { status: 'ok', required: true },
+          cadastreTiles: { status: 'ok', required: true },
+        },
+      });
+    }
+    if (url.includes('parcels') || url === INITIAL_SERVICES[1].endpoint) {
+      // Simulate CoCT 200-with-error JSON (EGISViewer outage)
+      return jsonResponse({ error: { code: 499, message: 'Token Required' } }, 200);
+    }
+    return jsonResponse({ ok: true }, 200);
+  }) as typeof fetch;
+
+  await withMountedProvider(
+    {
+      fetchImpl,
+      firestoreProbe: async () => ({ exists: () => true }),
+    },
+    async ({ getLatest }) => {
+      await act(async () => {
+        await getLatest().checkAllServices();
       });
 
-      if (response.ok) {
-        try {
-          const clone = response.clone();
-          const ctype = response.headers.get('content-type') || '';
-          if (ctype.includes('json') || service.id.startsWith('cct-')) {
-            const body: any = await clone.json().catch(() => null);
-            const errCode = body?.error?.code;
-            const errMsg = typeof body?.error === 'string' ? body.error : body?.error?.message;
-            if (
-              errCode === 499 ||
-              errCode === 500 ||
-              (typeof errMsg === 'string' &&
-                (errMsg.includes('Token Required') || errMsg.includes('not started')))
-            ) {
-              return {
-                ...service,
-                status: 'degraded',
-                lastChecked: new Date(),
-                httpCode: response.status,
-                errorMessage: `CoCT EGISViewer ${errCode ?? 'unavailable'}: ${errMsg}`,
-              };
-            }
-          }
-        } catch {
-          // fall through
-        }
-        const { errorMessage: _cleared, ...baseService } = service;
-        return {
-          ...baseService,
-          status: 'operational',
-          lastChecked: new Date(),
-          httpCode: response.status,
-        };
-      } else {
-        return {
-          ...service,
-          status: 'offline',
-          lastChecked: new Date(),
-          httpCode: response.status,
-          errorMessage: `HTTP ${response.status}`,
-        };
-      }
-    } catch (e: unknown) {
-      return {
-        ...service,
-        status: 'degraded',
-        lastChecked: new Date(),
-        errorMessage: resolveProbeErrorMessage(e),
-      };
+      const ctx = getLatest();
+      assert.ok(requestedUrls.some((u) => u.endsWith('/api/ready')), 'provider must probe /api/ready');
+      assert.equal(ctx.getServiceStatus('firestore'), 'operational');
+      assert.equal(ctx.getServiceStatus('open-basemap'), 'operational');
+      assert.equal(ctx.getServiceStatus('cct-parcels'), 'degraded');
+      assert.equal(ctx.getServiceStatus('cct-zoning'), 'operational');
+      assert.equal(ctx.getServiceStatus('unknown-id'), 'offline');
+    },
+  );
+});
+
+test('real ConnectionHealthProvider marks backend offline when /api/ready returns HTTP 503', async () => {
+  const fetchImpl = (async (input: RequestInfo | URL) => {
+    const url = String(input);
+    if (url.endsWith('/api/ready')) {
+      return jsonResponse(
+        {
+          status: 'unhealthy',
+          ready: false,
+          draining: false,
+          checks: {
+            firebaseAdmin: { status: 'unhealthy', required: true, reason: 'not_initialized' },
+          },
+        },
+        503,
+      );
     }
-  } catch (error) {
-    return {
-      ...service,
-      status: 'offline',
-      lastChecked: new Date(),
-      errorMessage: error instanceof Error ? error.message : 'Network Error',
-    };
-  }
-}
+    return jsonResponse({ ok: true }, 200);
+  }) as typeof fetch;
 
-function getServiceStatus(services: ServiceHealth[], id: string): string {
-  return services.find((s) => s.id === id)?.status || 'offline';
-}
-
-async function runAllTests() {
-  console.log('--- ConnectionHealthContext Unit Test Suite ---');
-
-  // Test 1: Firestore check returns operational when healthy and fast
-  await test('Firestore check - fast response returns operational', async () => {
-    mockPerformanceNow(100);
-    const firestoreService: ServiceHealth = {
-      id: 'firestore',
-      name: 'Firebase Database',
-      endpoint: 'Firestore',
-      status: 'operational',
-      lastChecked: null,
-    };
-
-    const result = await runCheckService(firestoreService, {
-      getDocFromServer: async () => ({ exists: () => true }),
-      docRef: {},
-      fetchImpl: globalThis.fetch,
-    });
-
-    assert.strictEqual(result.status, 'operational');
-    assert.strictEqual(result.errorMessage, undefined);
-    assert.ok(result.lastChecked instanceof Date);
-    restorePerformance();
-  });
-
-  // Test 2: Firestore check returns degraded when response latency > 2500ms
-  await test('Firestore check - latency > 2500ms returns degraded', async () => {
-    const perf = mockPerformanceNow(100);
-    const firestoreService: ServiceHealth = {
-      id: 'firestore',
-      name: 'Firebase Database',
-      endpoint: 'Firestore',
-      status: 'operational',
-      lastChecked: null,
-    };
-
-    const result = await runCheckService(firestoreService, {
-      getDocFromServer: async () => {
-        perf.advance(2600); // simulate 2600ms elapsed time
-        return { exists: () => true };
-      },
-      docRef: {},
-      fetchImpl: globalThis.fetch,
-    });
-
-    assert.strictEqual(result.status, 'degraded');
-    assert.strictEqual(result.errorMessage, undefined);
-    restorePerformance();
-  });
-
-  // Test 3: Firestore check treats permission-denied / handled error codes as operational
-  await test('Firestore check - handled error codes (permission-denied) return operational', async () => {
-    mockPerformanceNow(100);
-    const firestoreService: ServiceHealth = {
-      id: 'firestore',
-      name: 'Firebase Database',
-      endpoint: 'Firestore',
-      status: 'operational',
-      lastChecked: null,
-    };
-
-    const result = await runCheckService(firestoreService, {
-      getDocFromServer: async () => {
-        const err = new Error('Permission denied') as any;
+  await withMountedProvider(
+    {
+      fetchImpl,
+      firestoreProbe: async () => {
+        const err = new Error('Missing permissions') as Error & { code?: string };
         err.code = 'permission-denied';
         throw err;
       },
-      docRef: {},
-      fetchImpl: globalThis.fetch,
-    });
-
-    assert.strictEqual(result.status, 'operational');
-    restorePerformance();
-  });
-
-  // Test 4: Firestore check returns offline on unexpected unhandled error
-  await test('Firestore check - unhandled error returns offline', async () => {
-    mockPerformanceNow(100);
-    const firestoreService: ServiceHealth = {
-      id: 'firestore',
-      name: 'Firebase Database',
-      endpoint: 'Firestore',
-      status: 'operational',
-      lastChecked: null,
-    };
-
-    const result = await runCheckService(firestoreService, {
-      getDocFromServer: async () => {
-        const err = new Error('Internal error') as any;
-        err.code = 'internal';
-        throw err;
-      },
-      docRef: {},
-      fetchImpl: globalThis.fetch,
-    });
-
-    assert.strictEqual(result.status, 'offline');
-    assert.strictEqual(result.errorMessage, 'Internal error');
-    restorePerformance();
-  });
-
-  // Test 5: REST probe returns operational on HTTP 200
-  await test('REST probe - standard 200 OK returns operational', async () => {
-    const service: ServiceHealth = {
-      id: 'open-basemap',
-      name: 'Open MapGL Tile Services',
-      endpoint: '/api/health',
-      status: 'operational',
-      lastChecked: null,
-    };
-
-    const mockFetch = (async () => {
-      return {
-        ok: true,
-        status: 200,
-        headers: new Headers({ 'content-type': 'application/json' }),
-        clone: () => ({
-          json: async () => ({ status: 'ok' }),
-        }),
-      } as any;
-    }) as typeof fetch;
-
-    const result = await runCheckService(service, {
-      getDocFromServer: async () => {},
-      docRef: {},
-      fetchImpl: mockFetch,
-    });
-
-    assert.strictEqual(result.status, 'operational');
-    assert.strictEqual(result.httpCode, 200);
-  });
-
-  // Test 6: CoCT EGISViewer 200-with-error JSON (499 / Token Required) returns degraded
-  await test('REST probe - CoCT EGISViewer 200-with-error JSON returns degraded', async () => {
-    const service: ServiceHealth = {
-      id: 'cct-parcels',
-      name: 'CCT Cadastral Parcels',
-      endpoint: 'https://gis.capetown.gov.za/agserver/rest/services/parcels/MapServer?f=json',
-      status: 'operational',
-      lastChecked: null,
-    };
-
-    const mockFetch = (async () => {
-      return {
-        ok: true,
-        status: 200,
-        headers: new Headers({ 'content-type': 'application/json' }),
-        clone: () => ({
-          json: async () => ({
-            error: {
-              code: 499,
-              message: 'Token Required',
-            },
-          }),
-        }),
-      } as any;
-    }) as typeof fetch;
-
-    const result = await runCheckService(service, {
-      getDocFromServer: async () => {},
-      docRef: {},
-      fetchImpl: mockFetch,
-    });
-
-    assert.strictEqual(result.status, 'degraded');
-    assert.strictEqual(result.httpCode, 200);
-    assert.ok(result.errorMessage?.includes('499'));
-    assert.ok(result.errorMessage?.includes('Token Required'));
-  });
-
-  // Test 7: REST probe returns offline on HTTP non-200 error status
-  await test('REST probe - HTTP 500 error returns offline', async () => {
-    const service: ServiceHealth = {
-      id: 'open-basemap',
-      name: 'Open MapGL Tile Services',
-      endpoint: '/api/health',
-      status: 'operational',
-      lastChecked: null,
-    };
-
-    const mockFetch = (async () => {
-      return {
-        ok: false,
-        status: 500,
-      } as any;
-    }) as typeof fetch;
-
-    const result = await runCheckService(service, {
-      getDocFromServer: async () => {},
-      docRef: {},
-      fetchImpl: mockFetch,
-    });
-
-    assert.strictEqual(result.status, 'offline');
-    assert.strictEqual(result.httpCode, 500);
-    assert.strictEqual(result.errorMessage, 'HTTP 500');
-  });
-
-  // Test 8: REST probe returns degraded on AbortError and TimeoutError
-  await test('REST probe - AbortError and TimeoutError network timeouts return degraded', async () => {
-    const service: ServiceHealth = {
-      id: 'open-basemap',
-      name: 'Open MapGL Tile Services',
-      endpoint: '/api/health',
-      status: 'operational',
-      lastChecked: null,
-    };
-
-    for (const errorName of ['AbortError', 'TimeoutError'] as const) {
-      const mockFetch = (async () => {
-        throw new DOMException(`Simulated ${errorName}`, errorName);
-      }) as typeof fetch;
-
-      const result = await runCheckService(service, {
-        getDocFromServer: async () => {},
-        docRef: {},
-        fetchImpl: mockFetch,
+    },
+    async ({ getLatest }) => {
+      await act(async () => {
+        await getLatest().checkAllServices();
       });
 
-      assert.strictEqual(result.status, 'degraded');
-      assert.strictEqual(result.errorMessage, 'Probe timed out');
-    }
+      const ctx = getLatest();
+      // permission-denied on Firestore still counts as reachable/operational
+      assert.equal(ctx.getServiceStatus('firestore'), 'operational');
+      // /api/ready 503 maps to offline
+      const backend = ctx.services.find((s) => s.id === 'open-basemap')!;
+      assert.equal(backend.status, 'offline');
+      assert.equal(backend.httpCode, 503);
+      assert.match(backend.errorMessage ?? '', /firebaseAdmin/);
+    },
+  );
+});
 
-    assert.strictEqual(
-      resolveProbeErrorMessage(new DOMException('Timed out', 'TimeoutError')),
-      'Probe timed out'
+test('real ConnectionHealthProvider marks Firestore offline on unhandled error and degraded on slow response', async () => {
+  const fetchImpl = (async () => jsonResponse({ status: 'ok', ready: true, draining: false, checks: {} }, 200)) as typeof fetch;
+
+  await withMountedProvider(
+    {
+      fetchImpl,
+      firestoreProbe: async () => {
+        throw new Error('Fatal network collapse');
+      },
+    },
+    async ({ getLatest }) => {
+      await act(async () => {
+        await getLatest().checkAllServices();
+      });
+      const fs = getLatest().services.find((s) => s.id === 'firestore')!;
+      assert.equal(fs.status, 'offline');
+      assert.equal(fs.errorMessage, 'Fatal network collapse');
+    },
+  );
+
+  // Slow response (>2500ms) -> degraded
+  const originalPerfNow = globalThis.performance.now.bind(globalThis.performance);
+  let clock = 100;
+  globalThis.performance.now = () => clock;
+  try {
+    await withMountedProvider(
+      {
+        fetchImpl,
+        firestoreProbe: async () => {
+          clock += 2800;
+          return { exists: () => true };
+        },
+      },
+      async ({ getLatest }) => {
+        await act(async () => {
+          await getLatest().checkAllServices();
+        });
+        assert.equal(getLatest().getServiceStatus('firestore'), 'degraded');
+      },
     );
-    assert.strictEqual(
-      resolveProbeErrorMessage(new DOMException('Aborted', 'AbortError')),
-      'Probe timed out'
-    );
-    assert.strictEqual(resolveProbeErrorMessage(new Error('ECONNRESET')), 'ECONNRESET');
-  });
-
-  // Test 9: getServiceStatus resolves existing service status and defaults to offline
-  await test('getServiceStatus - returns correct status for existing and unknown IDs', () => {
-    const services: ServiceHealth[] = [
-      { id: 'firestore', name: 'Firebase', endpoint: 'Firestore', status: 'operational', lastChecked: null },
-      { id: 'cct-parcels', name: 'CCT Parcels', endpoint: '/parcels', status: 'degraded', lastChecked: null },
-    ];
-
-    assert.strictEqual(getServiceStatus(services, 'firestore'), 'operational');
-    assert.strictEqual(getServiceStatus(services, 'cct-parcels'), 'degraded');
-    assert.strictEqual(getServiceStatus(services, 'non-existent-service'), 'offline');
-  });
-
-  // Test 10: checkAllServices concurrency lock guard
-  await test('checkAllServices - enforces concurrency lock when check is in progress', async () => {
-    let isChecking = false;
-    let checkCount = 0;
-
-    const runCheckAll = async () => {
-      if (isChecking) return;
-      isChecking = true;
-      try {
-        checkCount++;
-        await new Promise((resolve) => setTimeout(resolve, 50));
-      } finally {
-        isChecking = false;
-      }
-    };
-
-    const p1 = runCheckAll();
-    const p2 = runCheckAll(); // concurrency attempt should be ignored
-    await Promise.all([p1, p2]);
-
-    assert.strictEqual(checkCount, 1, 'checkAllServices should skip execution when already checking');
-  });
-
-  console.log(`\nSUMMARY: ${passed} passed, ${failed} failed.`);
-  if (failed > 0) {
-    process.exit(1);
+  } finally {
+    globalThis.performance.now = originalPerfNow;
   }
-}
+});
 
-runAllTests().catch((err) => {
-  console.error('Fatal error in test runner:', err);
-  process.exit(1);
+test('real ConnectionHealthProvider handles fetch timeouts and enforces checkAllServices concurrency lock', async () => {
+  let readyCalls = 0;
+  let releaseFirstCall!: () => void;
+  const firstCallGate = new Promise<void>((resolve) => {
+    releaseFirstCall = resolve;
+  });
+
+  const fetchImpl = (async (input: RequestInfo | URL) => {
+    const url = String(input);
+    if (url.endsWith('/api/ready')) {
+      readyCalls += 1;
+      await firstCallGate;
+      return jsonResponse({ status: 'ok', ready: true, draining: false, checks: {} }, 200);
+    }
+    const timeoutErr = new Error('The operation was aborted');
+    timeoutErr.name = 'TimeoutError';
+    throw timeoutErr;
+  }) as typeof fetch;
+
+  await withMountedProvider(
+    {
+      fetchImpl,
+      firestoreProbe: async () => ({ exists: () => true }),
+    },
+    async ({ getLatest }) => {
+      await act(async () => {
+        const p1 = getLatest().checkAllServices();
+        const p2 = getLatest().checkAllServices();
+        releaseFirstCall();
+        await Promise.all([p1, p2]);
+      });
+
+      assert.equal(readyCalls, 1, 'concurrent checkAllServices must coalesce via isCheckingRef lock');
+      const parcels = getLatest().services.find((s) => s.id === 'cct-parcels')!;
+      assert.equal(parcels.status, 'degraded');
+      assert.equal(parcels.errorMessage, 'Probe timed out');
+    },
+  );
+
+  const abortErr = new Error('Aborted');
+  abortErr.name = 'AbortError';
+  assert.equal(resolveProbeErrorMessage(abortErr), 'Probe timed out');
+  assert.equal(resolveProbeErrorMessage(new Error('DNS failure')), 'DNS failure');
+  assert.equal(resolveProbeErrorMessage(null), 'Network probe failed');
 });

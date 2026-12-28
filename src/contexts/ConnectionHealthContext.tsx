@@ -91,9 +91,91 @@ export function resolveProbeErrorMessage(error: unknown): string {
     : 'Network probe failed';
 }
 
+export interface UnifiedReadinessCheckPayload {
+  status?: 'ok' | 'unhealthy' | string;
+  required?: boolean;
+  reason?: string;
+}
+
+export interface UnifiedReadinessPayload {
+  status?: 'ok' | 'degraded' | 'unhealthy' | string;
+  ready?: boolean;
+  draining?: boolean;
+  checks?: Record<string, UnifiedReadinessCheckPayload>;
+}
+
+export function mapReadinessPayloadToServiceHealth(
+  service: ServiceHealth,
+  httpCode: number,
+  payload: UnifiedReadinessPayload | null,
+  checkedAt: Date = new Date(),
+): ServiceHealth {
+  const checks = payload?.checks && typeof payload.checks === 'object' ? payload.checks : {};
+  const failedChecks = Object.entries(checks)
+    .filter(([, entry]) => entry?.status && entry.status !== 'ok')
+    .map(([name]) => name);
+
+  if (payload?.draining) {
+    return {
+      ...service,
+      status: 'offline',
+      lastChecked: checkedAt,
+      httpCode,
+      errorMessage: 'Backend is draining for shutdown',
+    };
+  }
+
+  if (httpCode >= 200 && httpCode < 300) {
+    if (payload?.ready === false || payload?.status === 'unhealthy') {
+      return {
+        ...service,
+        status: 'offline',
+        lastChecked: checkedAt,
+        httpCode,
+        errorMessage:
+          failedChecks.length > 0
+            ? `Unhealthy dependencies: ${failedChecks.join(', ')}`
+            : 'Backend readiness check failed',
+      };
+    }
+
+    if (payload?.status === 'degraded' || failedChecks.length > 0) {
+      return {
+        ...service,
+        status: 'degraded',
+        lastChecked: checkedAt,
+        httpCode,
+        errorMessage:
+          failedChecks.length > 0
+            ? `Degraded dependencies: ${failedChecks.join(', ')}`
+            : 'Backend service degraded',
+      };
+    }
+
+    return {
+      ...service,
+      status: 'operational',
+      lastChecked: checkedAt,
+      httpCode,
+      errorMessage: undefined, // eslint-disable-line custom-rules/no-undefined-firestore-payload
+    };
+  }
+
+  return {
+    ...service,
+    status: 'offline',
+    lastChecked: checkedAt,
+    httpCode,
+    errorMessage:
+      failedChecks.length > 0
+        ? `HTTP ${httpCode} (${failedChecks.join(', ')})`
+        : `HTTP ${httpCode}`,
+  };
+}
+
 const ConnectionHealthContext = createContext<ConnectionHealthContextType | undefined>(undefined);
 
-const INITIAL_SERVICES: ServiceHealth[] = [
+export const INITIAL_SERVICES: ServiceHealth[] = [
   {
     id: 'firestore',
     name: 'Firebase Database',
@@ -118,14 +200,29 @@ const INITIAL_SERVICES: ServiceHealth[] = [
   {
     id: 'open-basemap',
     name: 'Open MapGL Tile Services',
-    endpoint: '/api/health',
+    endpoint: '/api/ready',
     status: 'operational',
     lastChecked: null,
   }
 ];
 
-export const ConnectionHealthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [services, setServices] = useState<ServiceHealth[]>(INITIAL_SERVICES);
+export interface ConnectionHealthProviderProps {
+  children: React.ReactNode;
+  /** Optional fetch override for deterministic testing. */
+  fetchImpl?: typeof fetch;
+  /** Optional Firestore probe override for deterministic testing. */
+  firestoreProbe?: () => Promise<unknown>;
+  /** Optional initial services override. */
+  initialServices?: ServiceHealth[];
+}
+
+export const ConnectionHealthProvider: React.FC<ConnectionHealthProviderProps> = ({
+  children,
+  fetchImpl,
+  firestoreProbe,
+  initialServices = INITIAL_SERVICES,
+}) => {
+  const [services, setServices] = useState<ServiceHealth[]>(initialServices);
   const isCheckingRef = useRef(false);
   const consumerCountRef = useRef(0);
   // State, not just the ref, so the scheduling effect re-runs when the count leaves zero.
@@ -143,7 +240,8 @@ export const ConnectionHealthProvider: React.FC<{ children: React.ReactNode }> =
     };
   }, []);
 
-  const checkService = async (service: ServiceHealth): Promise<ServiceHealth> => {
+  const checkService = useCallback(async (service: ServiceHealth): Promise<ServiceHealth> => {
+    const activeFetch = fetchImpl ?? globalThis.fetch;
     try {
       if (service.id === 'firestore') {
          const t0 = performance.now();
@@ -151,23 +249,34 @@ export const ConnectionHealthProvider: React.FC<{ children: React.ReactNode }> =
           let errMsg = '';
           
           try {
-            // Dynamically load Firebase/Firestore only when a consumer triggers a probe
-            const [{ db }, { doc, getDocFromServer }] = await Promise.all([
-              loadFirebaseModule(),
-              loadFirestore(),
-            ]);
+            const runFirestoreCheck = async () => {
+              if (firestoreProbe) {
+                return firestoreProbe();
+              }
+              // Dynamically load Firebase/Firestore only when a consumer triggers a probe
+              const [{ db }, { doc, getDocFromServer }] = await Promise.all([
+                loadFirebaseModule(),
+                loadFirestore(),
+              ]);
+              return getDocFromServer(doc(db, 'system', 'health_check'));
+            };
             // Fast check with short timeout
-            const timeoutPromise = new Promise((_, reject) => 
-              setTimeout(() => reject(new Error('timeout')), 3000)
-            );
-            await Promise.race([
-              getDocFromServer(doc(db, 'system', 'health_check')),
-              timeoutPromise
-            ]);
+            let timer: ReturnType<typeof setTimeout> | undefined;
+            const timeoutPromise = new Promise((_, reject) => {
+              timer = setTimeout(() => reject(new Error('timeout')), 3000);
+            });
+            try {
+              await Promise.race([
+                runFirestoreCheck(),
+                timeoutPromise,
+              ]);
+            } finally {
+              if (timer !== undefined) clearTimeout(timer);
+            }
             isOk = true;
           } catch (e: any) {
-            errMsg = e.message || String(e);
-            if (['permission-denied', 'not-found', 'unavailable', 'timeout'].includes(e.code || e.message)) {
+            errMsg = e?.message || String(e);
+            if (['permission-denied', 'not-found', 'unavailable', 'timeout'].includes(e?.code || e?.message)) {
               isOk = true;
             }
           }
@@ -192,11 +301,22 @@ export const ConnectionHealthProvider: React.FC<{ children: React.ReactNode }> =
 
       // Use GET with 3s timeout to prevent hanging connections
       try {
-        const response = await fetch(service.endpoint, { 
+        const response = await activeFetch(service.endpoint, { 
           method: 'GET', 
           cache: 'no-store',
           signal: AbortSignal.timeout(3000)
         });
+
+        const isUnifiedBackendProbe =
+          service.endpoint.endsWith('/api/ready') || service.endpoint.endsWith('/api/health');
+
+        if (isUnifiedBackendProbe) {
+          const body = (await response
+            .clone()
+            .json()
+            .catch(() => null)) as UnifiedReadinessPayload | null;
+          return mapReadinessPayloadToServiceHealth(service, response.status, body);
+        }
         
         if (response.ok) {
           // CoCT proxies return HTTP 200 with {error:{code,message}} JSON when EGISViewer
@@ -254,18 +374,18 @@ export const ConnectionHealthProvider: React.FC<{ children: React.ReactNode }> =
         errorMessage: error instanceof Error ? error.message : 'Network Error',
       };
     }
-  };
+  }, [fetchImpl, firestoreProbe]);
 
   const checkAllServices = useCallback(async () => {
     if (isCheckingRef.current) return;
     isCheckingRef.current = true;
     try {
-      const updatedServices = await Promise.all(INITIAL_SERVICES.map(checkService));
+      const updatedServices = await Promise.all(initialServices.map(checkService));
       setServices(updatedServices);
     } finally {
       isCheckingRef.current = false;
     }
-  }, []);
+  }, [checkService, initialServices]);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
