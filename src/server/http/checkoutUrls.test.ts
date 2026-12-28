@@ -43,6 +43,9 @@
  * CHANGE NOTES:
  *   - Added as regression coverage for allowlisting checkout redirect URLs
  *     and deriving `notifyUrl` strictly from server configuration.
+ *   - Updated live production subprocess test env to supply synthetic
+ *     `AUDIT_IP_SALT` and `MAPS_MEDIA_SIGNING_SECRET` for production startup
+ *     preflight validation.
  *
  * AI AGENT NOTES:
  *   - Keep tests deterministic and offline (ephemeral loopback port only).
@@ -324,6 +327,8 @@ test(
       PATH: process.env.PATH,
       HOME: process.env.HOME,
       NODE_ENV: 'production',
+      AUDIT_IP_SALT: 'test-audit-ip-salt-checkout-urls',
+      MAPS_MEDIA_SIGNING_SECRET: 'test-maps-media-signing-secret-checkout-urls',
       FIRESTORE_EMULATOR_HOST: '127.0.0.1:1',
       GCE_METADATA_HOST: '127.0.0.1:1',
       PORT: String(port),
