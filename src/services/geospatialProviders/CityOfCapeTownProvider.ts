@@ -26,8 +26,8 @@
  *
  * DEPENDENCIES:
  *   - @/types/geospatialProvider (GeospatialDataProvider, DiscoveredGeospatialLayer, etc.)
- *   - @/types/openData (OpenDatasetItem)
  *   - @/services/openDataCatalogService (CURATED_OPEN_DATASETS, queryOpenDatasetGeoJson, searchLiveArcGisHub)
+ *   - ./providerLayerHelpers (filterDiscoveredLayers, findLayerMetadata, mapOpenDatasetToDiscoveredLayer, checkOpenDataProviderHealth)
  *   - geojson (FeatureCollection)
  *
  * DATA FLOW:
@@ -40,6 +40,7 @@
  *   - Integrated into CapeWise Extensible Provider Architecture
  *   - Live proxying routes exclusively through /api/proxy to maintain zero-token client security
  *   - Enforces EPSG:4326 [longitude, latitude] invariants and rejects [0,0] Null-Island
+ *   - Delegated Open Data layer mapping and proxy health checks to shared providerLayerHelpers
  *
  * AI AGENT NOTES:
  *   - Never hardcode private API keys; upstream FeatureServers are public municipal open data
@@ -59,9 +60,14 @@ import {
   queryOpenDatasetGeoJson,
   searchLiveArcGisHub
 } from '@/services/openDataCatalogService';
-import type { OpenDatasetItem } from '@/types/openData';
 import type { FeatureCollection } from 'geojson';
-import { filterDiscoveredLayers, findLayerMetadata } from './providerLayerHelpers';
+import {
+  checkOpenDataProviderHealth,
+  filterDiscoveredLayers,
+  findLayerMetadata,
+  mapOpenDatasetToDiscoveredLayer,
+  type OpenDatasetLayerMappingConfig
+} from './providerLayerHelpers';
 
 export class CityOfCapeTownProvider implements GeospatialDataProvider {
   readonly id = 'cct-arcgis-provider';
@@ -74,6 +80,15 @@ export class CityOfCapeTownProvider implements GeospatialDataProvider {
 
   private curatedLayers: DiscoveredGeospatialLayer[] = [];
 
+  private readonly layerMappingConfig: OpenDatasetLayerMappingConfig = {
+    providerId: this.id,
+    source: this.sourceType,
+    defaultAttribution: this.defaultAttribution,
+    defaultLicense: 'City of Cape Town Open Data Policy',
+    spatialCoverage: 'City of Cape Town Metropolitan Municipality',
+    defaultOpacity: 0.85
+  };
+
   constructor() {
     this.initializeCuratedCatalog();
   }
@@ -83,80 +98,19 @@ export class CityOfCapeTownProvider implements GeospatialDataProvider {
       item => item.sourcePortal === 'City of Cape Town ODP'
     );
 
-    this.curatedLayers = cctItems.map(item => this.mapOpenDatasetToDiscoveredLayer(item));
-  }
-
-  private mapOpenDatasetToDiscoveredLayer(item: OpenDatasetItem): DiscoveredGeospatialLayer {
-    const metadata: GeospatialLayerMetadata = {
-      id: item.id,
-      title: item.title,
-      description: item.description,
-      source: 'cct_arcgis_hub',
-      provenance: 'live_external_layer',
-      attribution: item.attribution || this.defaultAttribution,
-      license: item.license || 'City of Cape Town Open Data Policy',
-      crs: 'EPSG:4326',
-      geometryKind: item.geometryType,
-      renderType: 'vector_geojson',
-      spatialCoverage: 'City of Cape Town Metropolitan Municipality',
-      updateFrequency: item.updateCycle,
-      defaultColor: item.color,
-      defaultOpacity: 0.85,
-      tags: item.tags,
-      fieldDefinitions: item.keyFields.map(f => ({ name: f, type: 'string', alias: f }))
-    };
-
-    return {
-      id: item.id,
-      title: item.title,
-      description: item.description,
-      providerId: this.id,
-      source: 'cct_arcgis_hub',
-      provenance: 'live_external_layer',
-      category: item.category,
-      geometryKind: item.geometryType,
-      renderType: 'vector_geojson',
-      metadata,
-      serviceUrl: `${item.serviceUrl}/${item.layerId}`,
-      isConfigured: true,
-      featureCountEstimate: item.recordCountEstimate,
-      featured: item.featured
-    };
+    this.curatedLayers = cctItems.map(item =>
+      mapOpenDatasetToDiscoveredLayer(item, this.layerMappingConfig)
+    );
   }
 
   async checkHealth(): Promise<ProviderHealthStatus> {
-    const startTime = Date.now();
-    try {
-      // Test proxy reachability via a lightweight ArcGIS server ping
-      const testUrl =
-        'https://services6.arcgis.com/nyYfO9SxHU2ChQd9/arcgis/rest/services?f=json';
-      const proxyUrl = `/api/proxy?url=${encodeURIComponent(testUrl)}`;
-      const res = await fetch(proxyUrl);
-      const latencyMs = Date.now() - startTime;
-
-      if (!res.ok) {
-        return {
-          status: 'degraded',
-          message: `CoCT ArcGIS proxy returned HTTP ${res.status}`,
-          lastChecked: new Date().toISOString(),
-          latencyMs
-        };
-      }
-
-      return {
-        status: 'ready',
-        message: 'City of Cape Town ArcGIS FeatureServer online and responsive',
-        lastChecked: new Date().toISOString(),
-        latencyMs
-      };
-    } catch (err: unknown) {
-      return {
-        status: 'offline',
-        message: err instanceof Error ? err.message : 'Failed to reach CoCT ArcGIS services',
-        lastChecked: new Date().toISOString(),
-        latencyMs: Date.now() - startTime
-      };
-    }
+    // Test proxy reachability via a lightweight ArcGIS server ping
+    return checkOpenDataProviderHealth({
+      testUrl: 'https://services6.arcgis.com/nyYfO9SxHU2ChQd9/arcgis/rest/services?f=json',
+      degradedMessagePrefix: 'CoCT ArcGIS proxy returned HTTP',
+      readyMessage: 'City of Cape Town ArcGIS FeatureServer online and responsive',
+      offlineFallbackMessage: 'Failed to reach CoCT ArcGIS services'
+    });
   }
 
   async discoverLayers(query?: string, category?: string): Promise<DiscoveredGeospatialLayer[]> {
@@ -171,7 +125,7 @@ export class CityOfCapeTownProvider implements GeospatialDataProvider {
         const liveHits = await searchLiveArcGisHub(cleanQuery);
         const discoveredLive = liveHits
           .filter(hit => !this.curatedLayers.some(c => c.id === hit.id))
-          .map(hit => this.mapOpenDatasetToDiscoveredLayer(hit));
+          .map(hit => mapOpenDatasetToDiscoveredLayer(hit, this.layerMappingConfig));
 
         return [...matchedCurated, ...discoveredLive];
       } catch (err) {

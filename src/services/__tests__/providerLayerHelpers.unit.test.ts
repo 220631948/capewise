@@ -2,14 +2,17 @@
  * ============================================================
  * FILE: src/services/__tests__/providerLayerHelpers.unit.test.ts
  * PURPOSE:
- *   Unit tests for shared geospatial provider layer filtering and
- *   metadata lookup helpers in providerLayerHelpers.ts.
+ *   Unit tests for shared geospatial provider layer filtering, metadata
+ *   lookup, Open Data catalog mapping, and proxy health-check helpers in
+ *   providerLayerHelpers.ts.
  *
  * RESPONSIBILITIES:
  *   - Verify category filtering for undefined, 'all', and specific categories
  *   - Verify query matching across title, description, and tags with matchTags and trimQuery options
  *   - Verify findLayerMetadata hits and misses
  *   - Verify findDiscoveredLayerMetadata delegation to provider.discoverLayers()
+ *   - Verify mapOpenDatasetToDiscoveredLayer field mapping, explicit overrides, and default fallbacks
+ *   - Verify checkOpenDataProviderHealth proxy URL encoding, ready, degraded, and offline transitions
  *
  * ARCHITECTURE ROLE:
  *   Unit test suite in src/services/__tests__/ guarding shared helper behavior
@@ -19,35 +22,44 @@
  *   - filterDiscoveredLayers unit tests
  *   - findLayerMetadata unit tests
  *   - findDiscoveredLayerMetadata unit tests
+ *   - mapOpenDatasetToDiscoveredLayer unit tests
+ *   - checkOpenDataProviderHealth unit tests
  *
  * DEPENDENCIES:
  *   - node:test, node:assert/strict
  *   - @/services/geospatialProviders/providerLayerHelpers
  *   - @/types/geospatialProvider
+ *   - @/types/openData
  *
  * DATA FLOW:
  *   Input:
- *     Synthetic DiscoveredGeospatialLayer fixtures and stubbed providers
+ *     Synthetic DiscoveredGeospatialLayer fixtures, OpenDatasetItem fixtures, stubbed providers, and mocked fetch responses
  *   Output:
- *     Assertions verifying exact filtering and metadata lookup semantics
+ *     Assertions verifying exact filtering, metadata lookup, catalog mapping, and health-check semantics
  *
  * CHANGE NOTES:
  *   - Initial unit test suite for extracted provider layer helpers
+ *   - Added unit tests for mapOpenDatasetToDiscoveredLayer and checkOpenDataProviderHealth
  * ============================================================
  */
 
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  checkOpenDataProviderHealth,
   filterDiscoveredLayers,
   findDiscoveredLayerMetadata,
-  findLayerMetadata
+  findLayerMetadata,
+  mapOpenDatasetToDiscoveredLayer,
+  type OpenDatasetLayerMappingConfig,
+  type OpenDataProviderHealthConfig
 } from '@/services/geospatialProviders/providerLayerHelpers';
 import type {
   DiscoveredGeospatialLayer,
   GeospatialDataProvider,
   GeospatialLayerMetadata
 } from '@/types/geospatialProvider';
+import type { OpenDatasetItem } from '@/types/openData';
 
 function createLayer(overrides: {
   id: string;
@@ -263,5 +275,205 @@ describe('findDiscoveredLayerMetadata', () => {
 
     const metadata = await findDiscoveredLayerMetadata(stubProvider, 'missing-layer');
     assert.equal(metadata, null);
+  });
+});
+
+function createOpenDatasetItem(overrides: Partial<OpenDatasetItem> = {}): OpenDatasetItem {
+  return {
+    id: 'coct-zoning',
+    title: 'City of Cape Town Zoning',
+    category: 'zoning',
+    description: 'Statutory DMS zoning polygons',
+    serviceUrl: 'https://services6.arcgis.com/nyYfO9SxHU2ChQd9/arcgis/rest/services/Zoning/FeatureServer',
+    layerId: 0,
+    geometryType: 'polygon',
+    attribution: 'Dataset-Specific Attribution',
+    updateCycle: 'Monthly',
+    license: 'CC BY 4.0',
+    color: '#0e98d9',
+    recordCountEstimate: '500,000',
+    featured: true,
+    tags: ['zoning', 'dms', 'coct'],
+    keyFields: ['ZONING_CODE', 'OVERLAY'],
+    sourcePortal: 'City of Cape Town ODP',
+    ...overrides
+  };
+}
+
+const cctMappingConfig: OpenDatasetLayerMappingConfig = {
+  providerId: 'cct-arcgis-provider',
+  source: 'cct_arcgis_hub',
+  defaultAttribution: 'City of Cape Town — Open Data Portal (Spatial Planning & Environment)',
+  defaultLicense: 'City of Cape Town Open Data Policy',
+  spatialCoverage: 'City of Cape Town Metropolitan Municipality',
+  defaultOpacity: 0.85
+};
+
+describe('mapOpenDatasetToDiscoveredLayer', () => {
+  it('maps OpenDatasetItem with explicit attribution and license overrides', () => {
+    const item = createOpenDatasetItem();
+    const discovered = mapOpenDatasetToDiscoveredLayer(item, cctMappingConfig);
+
+    assert.equal(discovered.id, 'coct-zoning');
+    assert.equal(discovered.title, 'City of Cape Town Zoning');
+    assert.equal(discovered.description, 'Statutory DMS zoning polygons');
+    assert.equal(discovered.providerId, 'cct-arcgis-provider');
+    assert.equal(discovered.source, 'cct_arcgis_hub');
+    assert.equal(discovered.provenance, 'live_external_layer');
+    assert.equal(discovered.category, 'zoning');
+    assert.equal(discovered.geometryKind, 'polygon');
+    assert.equal(discovered.renderType, 'vector_geojson');
+    assert.equal(
+      discovered.serviceUrl,
+      'https://services6.arcgis.com/nyYfO9SxHU2ChQd9/arcgis/rest/services/Zoning/FeatureServer/0'
+    );
+    assert.equal(discovered.isConfigured, true);
+    assert.equal(discovered.featureCountEstimate, '500,000');
+    assert.equal(discovered.featured, true);
+
+    assert.deepEqual(discovered.metadata, {
+      id: 'coct-zoning',
+      title: 'City of Cape Town Zoning',
+      description: 'Statutory DMS zoning polygons',
+      source: 'cct_arcgis_hub',
+      provenance: 'live_external_layer',
+      attribution: 'Dataset-Specific Attribution',
+      license: 'CC BY 4.0',
+      crs: 'EPSG:4326',
+      geometryKind: 'polygon',
+      renderType: 'vector_geojson',
+      spatialCoverage: 'City of Cape Town Metropolitan Municipality',
+      updateFrequency: 'Monthly',
+      defaultColor: '#0e98d9',
+      defaultOpacity: 0.85,
+      tags: ['zoning', 'dms', 'coct'],
+      fieldDefinitions: [
+        { name: 'ZONING_CODE', type: 'string', alias: 'ZONING_CODE' },
+        { name: 'OVERLAY', type: 'string', alias: 'OVERLAY' }
+      ]
+    });
+  });
+
+  it('falls back to config defaultAttribution and defaultLicense when dataset values are empty', () => {
+    const wcgConfig: OpenDatasetLayerMappingConfig = {
+      providerId: 'western-cape-spatial-provider',
+      source: 'western_cape_gov',
+      defaultAttribution:
+        'Western Cape Government — Department of Agriculture & Environmental Affairs',
+      defaultLicense: 'Western Cape Open Data Policy',
+      spatialCoverage: 'Western Cape Province, South Africa',
+      defaultOpacity: 0.8
+    };
+
+    const item = createOpenDatasetItem({
+      id: 'wcg-farms',
+      serviceUrl: 'https://gis.westerncape.gov.za/server/rest/services/Farms/MapServer',
+      layerId: 3,
+      attribution: '',
+      license: '',
+      keyFields: [],
+      featured: false,
+      sourcePortal: 'Western Cape Government'
+    });
+
+    const discovered = mapOpenDatasetToDiscoveredLayer(item, wcgConfig);
+
+    assert.equal(discovered.providerId, 'western-cape-spatial-provider');
+    assert.equal(discovered.source, 'western_cape_gov');
+    assert.equal(
+      discovered.serviceUrl,
+      'https://gis.westerncape.gov.za/server/rest/services/Farms/MapServer/3'
+    );
+    assert.equal(discovered.featured, false);
+    assert.equal(discovered.metadata.attribution, wcgConfig.defaultAttribution);
+    assert.equal(discovered.metadata.license, 'Western Cape Open Data Policy');
+    assert.equal(discovered.metadata.spatialCoverage, 'Western Cape Province, South Africa');
+    assert.equal(discovered.metadata.defaultOpacity, 0.8);
+    assert.deepEqual(discovered.metadata.fieldDefinitions, []);
+  });
+});
+
+describe('checkOpenDataProviderHealth', () => {
+  const healthConfig: OpenDataProviderHealthConfig = {
+    testUrl: 'https://services6.arcgis.com/nyYfO9SxHU2ChQd9/arcgis/rest/services?f=json',
+    degradedMessagePrefix: 'CoCT ArcGIS proxy returned HTTP',
+    readyMessage: 'City of Cape Town ArcGIS FeatureServer online and responsive',
+    offlineFallbackMessage: 'Failed to reach CoCT ArcGIS services'
+  };
+
+  it('encodes testUrl through /api/proxy and returns ready status on OK response', async () => {
+    const originalFetch = globalThis.fetch;
+    let requestedUrl = '';
+    globalThis.fetch = (async (input: string | URL | Request) => {
+      requestedUrl = String(input);
+      return new Response('{}', { status: 200 });
+    }) as typeof fetch;
+
+    try {
+      const result = await checkOpenDataProviderHealth(healthConfig);
+      assert.equal(
+        requestedUrl,
+        `/api/proxy?url=${encodeURIComponent(healthConfig.testUrl)}`
+      );
+      assert.equal(result.status, 'ready');
+      assert.equal(result.message, healthConfig.readyMessage);
+      assert.equal(typeof result.latencyMs, 'number');
+      assert.ok((result.latencyMs ?? -1) >= 0);
+      assert.ok(!Number.isNaN(Date.parse(result.lastChecked)));
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
+  it('returns degraded status with HTTP status code on non-OK response', async () => {
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = (async () => new Response('Bad Gateway', { status: 502 })) as typeof fetch;
+
+    try {
+      const result = await checkOpenDataProviderHealth(healthConfig);
+      assert.equal(result.status, 'degraded');
+      assert.equal(result.message, 'CoCT ArcGIS proxy returned HTTP 502');
+      assert.equal(typeof result.latencyMs, 'number');
+      assert.ok((result.latencyMs ?? -1) >= 0);
+      assert.ok(!Number.isNaN(Date.parse(result.lastChecked)));
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
+  it('returns offline status with Error message when fetch throws an Error', async () => {
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = (async () => {
+      throw new Error('Upstream connection timed out');
+    }) as typeof fetch;
+
+    try {
+      const result = await checkOpenDataProviderHealth(healthConfig);
+      assert.equal(result.status, 'offline');
+      assert.equal(result.message, 'Upstream connection timed out');
+      assert.equal(typeof result.latencyMs, 'number');
+      assert.ok((result.latencyMs ?? -1) >= 0);
+      assert.ok(!Number.isNaN(Date.parse(result.lastChecked)));
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
+  it('returns offline status with offlineFallbackMessage when fetch throws a non-Error value', async () => {
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = (async () => {
+      throw 'socket hang up';
+    }) as typeof fetch;
+
+    try {
+      const result = await checkOpenDataProviderHealth(healthConfig);
+      assert.equal(result.status, 'offline');
+      assert.equal(result.message, healthConfig.offlineFallbackMessage);
+      assert.equal(typeof result.latencyMs, 'number');
+      assert.ok((result.latencyMs ?? -1) >= 0);
+      assert.ok(!Number.isNaN(Date.parse(result.lastChecked)));
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
   });
 });

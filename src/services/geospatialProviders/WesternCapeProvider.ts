@@ -27,6 +27,7 @@
  * DEPENDENCIES:
  *   - @/types/geospatialProvider (GeospatialDataProvider, DiscoveredGeospatialLayer, etc.)
  *   - @/services/openDataCatalogService (CURATED_OPEN_DATASETS, queryOpenDatasetGeoJson)
+ *   - ./providerLayerHelpers (filterDiscoveredLayers, findLayerMetadata, mapOpenDatasetToDiscoveredLayer, checkOpenDataProviderHealth)
  *   - geojson (FeatureCollection)
  *
  * DATA FLOW:
@@ -39,6 +40,7 @@
  *   - Extensible provider architecture implementation for Western Cape Government
  *   - Strict Hartebeesthoek94 to standard WGS84 EPSG:4326 enforcement
  *   - Rejection of Null-Island [0,0] coordinates
+ *   - Delegated Open Data layer mapping and proxy health checks to shared providerLayerHelpers
  *
  * AI AGENT NOTES:
  *   - Upstream endpoints must always proxy through /api/proxy
@@ -57,9 +59,13 @@ import {
   getOpenDatasetById,
   queryOpenDatasetGeoJson
 } from '@/services/openDataCatalogService';
-import type { OpenDatasetItem } from '@/types/openData';
 import type { FeatureCollection } from 'geojson';
-import { filterDiscoveredLayers, findLayerMetadata } from './providerLayerHelpers';
+import {
+  checkOpenDataProviderHealth,
+  filterDiscoveredLayers,
+  findLayerMetadata,
+  mapOpenDatasetToDiscoveredLayer
+} from './providerLayerHelpers';
 
 export class WesternCapeProvider implements GeospatialDataProvider {
   readonly id = 'western-cape-spatial-provider';
@@ -85,7 +91,16 @@ export class WesternCapeProvider implements GeospatialDataProvider {
     if (wcgItems.length === 0) {
       this.provincialLayers = [this.createFallbackProvincialCadastreLayer()];
     } else {
-      this.provincialLayers = wcgItems.map(item => this.mapOpenDatasetToDiscoveredLayer(item));
+      this.provincialLayers = wcgItems.map(item =>
+        mapOpenDatasetToDiscoveredLayer(item, {
+          providerId: this.id,
+          source: this.sourceType,
+          defaultAttribution: this.defaultAttribution,
+          defaultLicense: 'Western Cape Open Data Policy',
+          spatialCoverage: 'Western Cape Province, South Africa',
+          defaultOpacity: 0.8
+        })
+      );
     }
   }
 
@@ -133,75 +148,13 @@ export class WesternCapeProvider implements GeospatialDataProvider {
     };
   }
 
-  private mapOpenDatasetToDiscoveredLayer(item: OpenDatasetItem): DiscoveredGeospatialLayer {
-    const metadata: GeospatialLayerMetadata = {
-      id: item.id,
-      title: item.title,
-      description: item.description,
-      source: 'western_cape_gov',
-      provenance: 'live_external_layer',
-      attribution: item.attribution || this.defaultAttribution,
-      license: item.license || 'Western Cape Open Data Policy',
-      crs: 'EPSG:4326',
-      geometryKind: item.geometryType,
-      renderType: 'vector_geojson',
-      spatialCoverage: 'Western Cape Province, South Africa',
-      updateFrequency: item.updateCycle,
-      defaultColor: item.color,
-      defaultOpacity: 0.8,
-      tags: item.tags,
-      fieldDefinitions: item.keyFields.map(f => ({ name: f, type: 'string', alias: f }))
-    };
-
-    return {
-      id: item.id,
-      title: item.title,
-      description: item.description,
-      providerId: this.id,
-      source: 'western_cape_gov',
-      provenance: 'live_external_layer',
-      category: item.category,
-      geometryKind: item.geometryType,
-      renderType: 'vector_geojson',
-      metadata,
-      serviceUrl: `${item.serviceUrl}/${item.layerId}`,
-      isConfigured: true,
-      featureCountEstimate: item.recordCountEstimate,
-      featured: item.featured
-    };
-  }
-
   async checkHealth(): Promise<ProviderHealthStatus> {
-    const startTime = Date.now();
-    try {
-      const testUrl = 'https://gis.westerncape.gov.za/server/rest/services?f=json';
-      const proxyUrl = `/api/proxy?url=${encodeURIComponent(testUrl)}`;
-      const res = await fetch(proxyUrl);
-      const latencyMs = Date.now() - startTime;
-
-      if (!res.ok) {
-        return {
-          status: 'degraded',
-          message: `Western Cape GIS proxy returned HTTP ${res.status}`,
-          lastChecked: new Date().toISOString(),
-          latencyMs
-        };
-      }
-
-      return {
-        status: 'ready',
-        message: 'Western Cape Spatial Data Warehouse responsive',
-        lastChecked: new Date().toISOString(),
-        latencyMs
-      };
-    } catch (err: unknown) {
-      return {
-        status: 'offline',
-        message: err instanceof Error ? err.message : 'Unable to reach Western Cape GIS servers',
-        lastChecked: new Date().toISOString(),
-        latencyMs: Date.now() - startTime
-      };
-    }
+    return checkOpenDataProviderHealth({
+      testUrl: 'https://gis.westerncape.gov.za/server/rest/services?f=json',
+      degradedMessagePrefix: 'Western Cape GIS proxy returned HTTP',
+      readyMessage: 'Western Cape Spatial Data Warehouse responsive',
+      offlineFallbackMessage: 'Unable to reach Western Cape GIS servers'
+    });
   }
 
   async discoverLayers(query?: string, category?: string): Promise<DiscoveredGeospatialLayer[]> {
