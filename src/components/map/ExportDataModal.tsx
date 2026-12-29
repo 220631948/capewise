@@ -279,9 +279,9 @@ export const ExportDataModal: React.FC<ExportDataModalProps> = ({
         return;
       }
 
-      let outputString = '';
-      let mimeType = 'text/plain';
-      let extension = 'txt';
+      let outputString: string;
+      let mimeType: string;
+      let extension: string;
 
       if (exportFormat === 'geojson') {
         outputString = JSON.stringify(exportData, null, 2);
