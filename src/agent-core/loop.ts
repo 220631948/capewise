@@ -49,6 +49,8 @@
  *     step duration tracking, and Dual-Mode Hybrid Planner integration.
  *   - 2026-12-25: Propagated ctx.signal AbortSignal through planning and step
  *     execution to stop in-flight work and suppress events after cancellation.
+ *   - 2026-12-28: Added pre-execution requiresAuth check in AgentEngine.run
+ *     to block empty or 'anonymous' ctx.userId before invoking tool.handler.
  *
  * AI AGENT NOTES:
  *   - The $step input resolver must fail fast on missing references.
@@ -168,13 +170,12 @@ export class AgentEngine {
               !normalizedTenantId
             ) {
               throw new Error(
-                `AUTH_REQUIRED: Tool "${tool.name}" requires an authenticated userId and tenantId`
+                `AUTH_REQUIRED: Authentication required for tool "${tool.name}": an authenticated userId and tenantId are required`
               );
             }
           }
 
           const resolvedInput = this.resolveInput(step, stepResults);
-
           // Pre-flight budget verification
           const stepCheck = governor.checkStep(stepResults.length, tool.costEstimateCent);
           if (!stepCheck.allowed) {
