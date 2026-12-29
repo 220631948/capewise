@@ -21,17 +21,17 @@
  * KEY ELEMENTS:
  *   - BookmarksPage component (named export)
  *   - LiveBookmarkItem internal card component (live-data upgrade, edit, share, and handoff logic)
- *   - EditBookmarkDialog internal modal for updating label, notes, and projectId
  *   - handleCompareClick compare integration
  *
  * DEPENDENCIES:
  *   - @/hooks/useBookmarks
  *   - @/hooks/useProjects
+ *   - @/components/workspace/EditSavedItemDialog
  *   - @/source_connectors/cctOpenDataClient (getLiveErfRecord)
  *   - @/contexts/CompareContext (useCompareState)
  *   - @/pages/app/map/useMapSessionBinding (buildMapShareUrl)
  *   - @/lib/mapNavigationState (buildCameraHandoff, extractValidLngLat)
- *   - @/components/ui (CollectionStateView, Skeleton, Button, Dialog, Input, Textarea, Label, useToast)
+ *   - @/components/ui (CollectionStateView, Skeleton, Button, useToast)
  *
  * DATA FLOW:
  *   Input:
@@ -41,6 +41,7 @@
  *
  * CHANGE NOTES:
  *   - 2026-12-28: Gated LiveBookmarkItem live Erf lookups with IntersectionObserver, bounded concurrency queue (max 4), primitive effect dependencies, and AbortController cleanup.
+ *   - 2026-12-28: Replaced inline EditBookmarkDialog with shared EditSavedItemDialog component.
  *   - 2026-12-27: Added edit/project-assignment Dialog, Copy Link action, and activeLayers + query-param Open Map handoff.
  *   - 2026-12-27: Typed LiveBookmarkItem props with Bookmark interface and passed full bookmark object to onDelete.
  *   - 2026-12-24: Migrated collection state rendering to CollectionStateView wired to fetchBookmarks.
@@ -59,17 +60,9 @@ import {
    Button,
    ErrorState,
    Skeleton,
-   Dialog,
-   DialogContent,
-   DialogHeader,
-   DialogTitle,
-   DialogDescription,
-   DialogFooter,
-   Label,
-   Input,
-   Textarea,
    useToast,
 } from '@/components/ui';
+import { EditSavedItemDialog } from '@/components/workspace/EditSavedItemDialog';
 import { Link } from 'react-router';
 import { useCompareState, MAX_COMPARE_ITEMS } from '@/contexts/CompareContext';
 import { useDestructiveAction } from '@/contexts/DestructiveActionContext';
@@ -87,117 +80,6 @@ function extractBookmarkActiveLayers(mapState: Bookmark['mapState']): string[] {
       (layer): layer is string => typeof layer === 'string' && layer.trim().length > 0,
    );
 }
-
-interface EditBookmarkDialogProps {
-   bookmark: Bookmark;
-   projectsHook: typeof useProjects;
-   onClose: () => void;
-   onSave: (id: string, updates: { label: string; notes: string; projectId: string | null }) => Promise<void>;
-}
-
-const EditBookmarkDialog = ({ bookmark, projectsHook, onClose, onSave }: EditBookmarkDialogProps) => {
-   const { projects } = projectsHook();
-   const [label, setLabel] = useState(bookmark.label ?? '');
-   const [notes, setNotes] = useState(bookmark.notes ?? '');
-   const [projectId, setProjectId] = useState(bookmark.projectId ?? '');
-   const [isSubmitting, setIsSubmitting] = useState(false);
-
-   useEffect(() => {
-      setLabel(bookmark.label ?? '');
-      setNotes(bookmark.notes ?? '');
-      setProjectId(bookmark.projectId ?? '');
-   }, [bookmark]);
-
-   const hasUnlistedProject = Boolean(projectId) && !projects.some((p) => p.id === projectId);
-
-   const handleSubmit = async (e: React.SubmitEvent<HTMLFormElement>) => {
-      e.preventDefault();
-      const trimmedLabel = label.trim();
-      if (!trimmedLabel || isSubmitting) return;
-      setIsSubmitting(true);
-      try {
-         await onSave(bookmark.id, {
-            label: trimmedLabel,
-            notes: notes.trim(),
-            projectId: projectId || null,
-         });
-         onClose();
-      } catch {
-         // Error toast is handled by the parent page so the dialog stays open for retry.
-      } finally {
-         setIsSubmitting(false);
-      }
-   };
-
-   return (
-      <Dialog open onOpenChange={(open) => { if (!open && !isSubmitting) onClose(); }}>
-         <DialogContent size="md">
-            <DialogHeader>
-               <DialogTitle>Edit Bookmark</DialogTitle>
-               <DialogDescription>
-                  Update the label, notes, or project assignment for this bookmark.
-               </DialogDescription>
-            </DialogHeader>
-            <form onSubmit={handleSubmit} className="space-y-4">
-               <div className="space-y-1.5">
-                  <Label htmlFor="edit-bookmark-label">Label</Label>
-                  <Input
-                     id="edit-bookmark-label"
-                     name="label"
-                     type="text"
-                     required
-                     value={label}
-                     onChange={(e) => setLabel(e.target.value)}
-                     placeholder="Bookmark name"
-                  />
-               </div>
-
-               <div className="space-y-1.5">
-                  <Label htmlFor="edit-bookmark-notes">Notes</Label>
-                  <Textarea
-                     id="edit-bookmark-notes"
-                     name="notes"
-                     rows={3}
-                     value={notes}
-                     onChange={(e) => setNotes(e.target.value)}
-                     placeholder="Add context or analysis notes"
-                  />
-               </div>
-
-               <div className="space-y-1.5">
-                  <Label htmlFor="edit-bookmark-project">Project</Label>
-                  <select
-                     id="edit-bookmark-project"
-                     name="projectId"
-                     value={projectId}
-                     onChange={(e) => setProjectId(e.target.value)}
-                     className="flex min-h-[44px] w-full rounded-lg border border-border-control bg-surface-50 px-3 py-2 text-sm text-surface-900 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-0"
-                  >
-                     <option value="">Unassigned (No project)</option>
-                     {hasUnlistedProject && (
-                        <option value={projectId}>Current project ({projectId})</option>
-                     )}
-                     {projects.map((project) => (
-                        <option key={project.id} value={project.id}>
-                           {project.title}
-                        </option>
-                     ))}
-                  </select>
-               </div>
-
-               <DialogFooter className="gap-2 pt-2">
-                  <Button type="button" variant="ghost" onClick={onClose} disabled={isSubmitting}>
-                     Cancel
-                  </Button>
-                  <Button type="submit" disabled={!label.trim() || isSubmitting}>
-                     {isSubmitting ? 'Saving...' : 'Save Changes'}
-                  </Button>
-               </DialogFooter>
-            </form>
-         </DialogContent>
-      </Dialog>
-   );
-};
 
 const MAX_CONCURRENT_BOOKMARK_LOOKUPS = 4;
 
@@ -698,11 +580,35 @@ export const BookmarksPage = ({
          </CollectionStateView>
 
          {editingBookmark && (
-            <EditBookmarkDialog
-               bookmark={editingBookmark}
+            <EditSavedItemDialog
+               itemId={editingBookmark.id}
+               dialogTitle="Edit Bookmark"
+               dialogDescription="Update the label, notes, or project assignment for this bookmark."
+               primaryField={{
+                  id: 'edit-bookmark-label',
+                  name: 'label',
+                  label: 'Label',
+                  placeholder: 'Bookmark name',
+               }}
+               secondaryField={{
+                  id: 'edit-bookmark-notes',
+                  name: 'notes',
+                  label: 'Notes',
+                  placeholder: 'Add context or analysis notes',
+               }}
+               projectFieldId="edit-bookmark-project"
+               initialPrimaryValue={editingBookmark.label ?? ''}
+               initialSecondaryValue={editingBookmark.notes ?? ''}
+               initialProjectId={editingBookmark.projectId}
                projectsHook={resolvedUseProjects}
                onClose={() => setEditingBookmark(null)}
-               onSave={handleSaveBookmark}
+               onSave={(id, updates) =>
+                  handleSaveBookmark(id, {
+                     label: updates.primary,
+                     notes: updates.secondary,
+                     projectId: updates.projectId,
+                  })
+               }
             />
          )}
       </div>
