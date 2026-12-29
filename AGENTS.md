@@ -28,6 +28,7 @@ Compact contract for agents working on this repo. Precedence: user instruction >
 - `npm run qa:ci-parity` — verify blocking `.github/workflows/ci.yml` gates match `package.json` `gates` and `AGENTS.md` and block retired commands across live instruction surfaces (CI `security-compliance` job)
 - `npm run citations:gate` — verify instruction citations have no dead numbered sections or unresolved heading references (CI `security-compliance` job)
 - `npm run jargon:gate -- --dir .` — verify user-facing copy under `src/` contains no internal engineering jargon leaks (CI `security-compliance` job)
+- `npm run security:gate` — `bash scripts/quality/security-gate.sh` (pinned `gitleaks` CLI with `.gitleaks.toml` and `--redact`; CI `secret-scan` job runs commit-history `--range`/`--full` and working-tree `--dir .` scans in parallel with `security-compliance`)
 - `npm run security:scan` — gitleaks (whole history)
 - `npm run smoke` — `tsx scripts/smoke-test-deployment.ts`
 - `npm run test:spatial`, `npm run test:hooks`, `npm run test:health` — focused suites

@@ -19,7 +19,8 @@
 #   - jobs.lint-typecheck-build (ESLint, tsc --noEmit, UI design token check, production build)
 #   - jobs.tests (4-leg parallel sharded test:discover matrix: shard 1/4..4/4)
 #   - jobs.tests-quarantine (non-blocking quarantined test suites with $GITHUB_STEP_SUMMARY reporting)
-#   - jobs.security-compliance (Gitleaks, compliance, conflict markers, doc links, specs, mermaid, reachability, env-names, governance, security gate, workflow lint)
+#   - jobs.secret-scan (pinned SHA-256-verified gitleaks CLI + scripts/quality/security-gate.sh commit-history and working-tree scans, fetch-depth: 0, zero GitHub API calls)
+#   - jobs.security-compliance (compliance, conflict markers, test scripts, doc links, citations, specs, mermaid, reachability, ci-parity, env-names, governance, jargon, workflow lint)
 #   - jobs.a11y-audit (Accessibility Audit via Playwright + @axe-core/playwright across 14 public/guest routes)
 #   - jobs.functions-build (Cloud Functions git-tracking guard, firebase.json predeploy check, npm ci + TypeScript build for functions/)
 #   - jobs.gate (CI & Security Checks aggregator)
@@ -28,7 +29,7 @@
 #   - actions/checkout@v4, ./.github/actions/setup-node-npm (Node 24 LTS via .nvmrc)
 #   - actions/setup-node@v4 (Node 24 LTS via .nvmrc + npm cache for functions/package-lock.json)
 #   - ./.github/actions/run-gates (ESLint + tsc --noEmit)
-#   - gitleaks/gitleaks-action@v2
+#   - gitleaks@8.30.1 (SHA-256-verified release archive via scripts/quality/security-gate.sh)
 #   - actionlint@1.7.12, zizmor@1.33.1 (GitHub Actions workflow linting)
 #   - actions/upload-artifact@v4 (per-route axe JSON diagnostics)
 #
@@ -36,7 +37,7 @@
 #   Input:
 #    every push/PR commit
 #   Output:
-#     Per-job check runs; gate succeeds only if all four parallel jobs succeed
+#     Per-job check runs; gate succeeds only if all six parallel blocking jobs succeed
 #
 # CHANGE NOTES:
 #   - Do not rename jobs.gate: the ruleset requires the literal
@@ -71,6 +72,11 @@
 #     on the test run, excluded from `jobs.gate.needs`) running `npm run test:quarantine` to report
 #     per-suite quarantine status and promotion candidates in `$GITHUB_STEP_SUMMARY` without
 #     emitting a failed check run for expected quarantined suite failures.
+#   - 2026-12-28: replaced gitleaks/gitleaks-action with a dedicated blocking `secret-scan` job
+#     installing a pinned SHA-256-verified gitleaks CLI (v8.30.1) and invoking
+#     scripts/quality/security-gate.sh for both commit-history and working-tree scans with zero
+#     GitHub API calls; dropped fetch-depth: 0 from security-compliance so all 13 remaining
+#     compliance, parity, and workflow-linting checks always run in parallel.
 #
 # AI AGENT NOTES:
 #   - Keep Node in sync with repo CI convention (Node 24 LTS via .nvmrc)
@@ -173,6 +179,76 @@ jobs:
         continue-on-error: true
         run: npm run test:quarantine
 
+  secret-scan:
+    name: Secret Scan
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Install pinned Gitleaks CLI
+        shell: bash
+        run: |
+          set -euo pipefail
+          GITLEAKS_VERSION="8.30.1"
+          GITLEAKS_SHA256="551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb"
+          GITLEAKS_ARCHIVE="$(mktemp /tmp/gitleaks.XXXXXX.tar.gz)"
+          GITLEAKS_TMPDIR="$(mktemp -d /tmp/gitleaks-bin.XXXXXX)"
+          trap 'rm -rf "$GITLEAKS_ARCHIVE" "$GITLEAKS_TMPDIR"' EXIT
+          curl -sSfL -o "$GITLEAKS_ARCHIVE" \
+            "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          printf '%s  %s\n' "$GITLEAKS_SHA256" "$GITLEAKS_ARCHIVE" | sha256sum -c -
+          tar -xzf "$GITLEAKS_ARCHIVE" -C "$GITLEAKS_TMPDIR" gitleaks
+          sudo install -m 0755 "$GITLEAKS_TMPDIR/gitleaks" /usr/local/bin/gitleaks
+          gitleaks version
+
+      # Commit-history secret scan via scripts/quality/security-gate.sh (.gitleaks.toml + --redact)
+      # with zero GitHub REST API calls. Event SHAs are passed through env vars to avoid
+      # shell template interpolation.
+      - name: Security gate (commit history)
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          MERGE_BASE_SHA: ${{ github.event.merge_group.base_sha }}
+          MERGE_HEAD_SHA: ${{ github.event.merge_group.head_sha }}
+          PUSH_BEFORE_SHA: ${{ github.event.before }}
+          COMMIT_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          ZERO_SHA="0000000000000000000000000000000000000000"
+          SCAN_RANGE=""
+          if [ "$EVENT_NAME" = "pull_request" ] && [ -n "$PR_BASE_SHA" ] && [ -n "$PR_HEAD_SHA" ]; then
+            if git cat-file -e "${PR_BASE_SHA}^{commit}" 2>/dev/null && git cat-file -e "${PR_HEAD_SHA}^{commit}" 2>/dev/null; then
+              SCAN_RANGE="${PR_BASE_SHA}..${PR_HEAD_SHA}"
+            fi
+          elif [ "$EVENT_NAME" = "merge_group" ] && [ -n "$MERGE_BASE_SHA" ] && [ -n "$MERGE_HEAD_SHA" ]; then
+            if git cat-file -e "${MERGE_BASE_SHA}^{commit}" 2>/dev/null && git cat-file -e "${MERGE_HEAD_SHA}^{commit}" 2>/dev/null; then
+              SCAN_RANGE="${MERGE_BASE_SHA}..${MERGE_HEAD_SHA}"
+            fi
+          elif [ "$EVENT_NAME" = "push" ] && [ -n "$PUSH_BEFORE_SHA" ] && [ "$PUSH_BEFORE_SHA" != "$ZERO_SHA" ] && [ -n "$COMMIT_SHA" ]; then
+            if git cat-file -e "${PUSH_BEFORE_SHA}^{commit}" 2>/dev/null && git cat-file -e "${COMMIT_SHA}^{commit}" 2>/dev/null; then
+              SCAN_RANGE="${PUSH_BEFORE_SHA}..${COMMIT_SHA}"
+            fi
+          fi
+
+          if [ -n "$SCAN_RANGE" ]; then
+            bash scripts/quality/security-gate.sh --range "$SCAN_RANGE"
+          else
+            bash scripts/quality/security-gate.sh --full
+          fi
+
+      # Working-tree secret scan exercising .gitleaks.toml and fail-closed exit codes with
+      # redaction enabled so finding values are never printed to logs.
+      - name: Security gate (working tree)
+        run: bash scripts/quality/security-gate.sh --dir .
+
   security-compliance:
     name: Security & Compliance
     runs-on: ubuntu-latest
@@ -182,13 +258,7 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 0
           persist-credentials: false
-
-      - name: Run Gitleaks Secret Scanner
-        uses: gitleaks/gitleaks-action@e0c47f4f8be36e29cdc102c57e68cb5cbf0e8d1e # v3.0.0
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Setup Node.js and install
         uses: ./.github/actions/setup-node-npm
@@ -253,14 +323,6 @@ jobs:
       # user-facing JSX text, attributes, toasts, or copy literals.
       - name: Jargon-leak gate
         run: npm run jargon:gate -- --dir .
-
-      # Second, independent secret scan. Deliberate duplication of the gitleaks action above
-      # (decision QDR-007): this step exercises the repository's own .gitleaks.toml and exit
-      # codes, so a misconfigured or silently-skipped action cannot stop secret scanning.
-      # Redaction is on, so findings never print values. Kept in the same job as
-      # gitleaks/gitleaks-action@v2 because security-gate.sh requires gitleaks on PATH.
-      - name: Security gate (working tree)
-        run: bash scripts/quality/security-gate.sh --dir .
 
       # Workflow security & syntax linting (actionlint + zizmor). Fails closed on
       # non-zero exit codes so template injection, static heredocs, syntax errors,
@@ -414,7 +476,7 @@ jobs:
 
   gate:
     name: CI & Security Checks
-    needs: [lint-typecheck-build, tests, security-compliance, a11y-audit, functions-build]
+    needs: [lint-typecheck-build, tests, secret-scan, security-compliance, a11y-audit, functions-build]
     runs-on: ubuntu-latest
     timeout-minutes: 5
 
@@ -423,6 +485,7 @@ jobs:
         run: |
           echo "lint-typecheck-build: ${{ needs.lint-typecheck-build.result }}"
           echo "tests: ${{ needs.tests.result }}"
+          echo "secret-scan: ${{ needs.secret-scan.result }}"
           echo "security-compliance: ${{ needs.security-compliance.result }}"
           echo "a11y-audit: ${{ needs.a11y-audit.result }}"
           echo "functions-build: ${{ needs.functions-build.result }}"
