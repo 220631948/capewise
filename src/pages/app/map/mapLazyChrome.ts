@@ -30,6 +30,8 @@
  *   Input: none  Output: React.LazyExoticComponent per surface
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Removed PropertyComparisonModal lazy export; CompareTray now owns
+ *     the user-triggered Quick Peek modal mount across all /app/* routes.
  *   - 2026-12-28 (Stage 1 cleanup): Removed 11 unused exports (DrawingStyleEditor,
  *     CoreMapViewer, LayerPanel, UnifiedMapControlStack, AnnotationEditor,
  *     ParametricBufferPanel, IntersectionResultsPanel, DrawToolbar, AnnotationCard,
@@ -74,7 +76,6 @@ export const SaveMapDialog = lazy(() => import("@/components/map/SaveMapDialog")
 export const GisAgentPanel = lazy(() => import("@/components/ai/GisAgentPanel").then(m => ({ default: m.GisAgentPanel })));
 export const OsintDrawer = lazy(() => import("@/components/map/OsintDrawer").then(m => ({ default: m.OsintDrawer })));
 export const OsintVerificationModal = lazy(() => import("@/components/map/OsintVerificationModal").then(m => ({ default: m.OsintVerificationModal })));
-export const PropertyComparisonModal = lazy(() => import("@/components/compare/PropertyComparisonModal").then(m => ({ default: m.PropertyComparisonModal })));
 export const ExportDataModal = lazy(() => import("@/components/map/ExportDataModal").then(m => ({ default: m.ExportDataModal })));
 export const PrintMapSheetModal = lazy(() => import("@/components/map/PrintMapSheetModal").then(m => ({ default: m.PrintMapSheetModal })));
 export const RatesCalculatorModal = lazy(() => import("@/components/rates/RatesCalculatorModal").then(m => ({ default: m.RatesCalculatorModal })));
