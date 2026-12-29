@@ -71,7 +71,7 @@ import {
    useToast,
 } from '@/components/ui';
 import { Link } from 'react-router';
-import { useCompareState } from '@/contexts/CompareContext';
+import { useCompareState, MAX_COMPARE_ITEMS } from '@/contexts/CompareContext';
 import { useDestructiveAction } from '@/contexts/DestructiveActionContext';
 import { getLiveErfRecord } from '@/source_connectors/cctOpenDataClient';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
@@ -595,13 +595,20 @@ export const BookmarksPage = ({
       if (isComparing(bookmark.id)) {
          removeFromCompare(bookmark.id);
       } else {
-         addToCompare({
+         const result = addToCompare({
             id: bookmark.id,
             type: 'bookmark',
             title: bookmark.label,
             subtitle: bookmark.notes,
             projectId: bookmark.projectId
          });
+         if (result === 'full') {
+            toast({
+               title: 'Comparison tray is full',
+               description: `The tray already holds ${MAX_COMPARE_ITEMS} items. Remove one before adding another bookmark.`,
+               variant: 'destructive',
+            });
+         }
       }
    };
 
