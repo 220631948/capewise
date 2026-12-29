@@ -1024,6 +1024,25 @@ test('areaSummary parallel upstream benchmark: cold latency tracks single longes
   );
 });
 
+function isGeminiApiUrl(input: unknown): boolean {
+  const rawUrl =
+    typeof input === 'string'
+      ? input
+      : input instanceof URL
+        ? input.href
+        : typeof input === 'object' &&
+            input !== null &&
+            'url' in input &&
+            typeof (input as { url?: unknown }).url === 'string'
+          ? (input as { url: string }).url
+          : '';
+  try {
+    return new URL(rawUrl).hostname === 'generativelanguage.googleapis.com';
+  } catch {
+    return false;
+  }
+}
+
 test('gemini chat forwards payload.prompt when present and falls back to payload.message when prompt is omitted', async () => {
   const prevKey = process.env.GEMINI_API_KEY;
   const prevFetch = globalThis.fetch;
@@ -1031,8 +1050,7 @@ test('gemini chat forwards payload.prompt when present and falls back to payload
 
   const capturedBodies: any[] = [];
   globalThis.fetch = (async (input: any, init?: RequestInit) => {
-    const url = typeof input === 'string' ? input : input?.url ?? '';
-    if (url.includes('generativelanguage.googleapis.com')) {
+    if (isGeminiApiUrl(input)) {
       const rawBody = typeof init?.body === 'string' ? init.body : '';
       capturedBodies.push(JSON.parse(rawBody));
       return new Response(
@@ -1113,8 +1131,7 @@ test('gemini insights forwards responseMimeType and responseSchema into Gemini g
   });
 
   globalThis.fetch = (async (input: any, init?: RequestInit) => {
-    const url = typeof input === 'string' ? input : input?.url ?? '';
-    if (url.includes('generativelanguage.googleapis.com')) {
+    if (isGeminiApiUrl(input)) {
       const rawBody = typeof init?.body === 'string' ? init.body : '';
       capturedBody = JSON.parse(rawBody);
       return new Response(
