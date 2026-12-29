@@ -876,12 +876,9 @@ export async function searchCCTParcels(searchTerm: string, options: { signal?: A
   }
 
   const isNumeric = /^\d+$/.test(cleanTerm);
-  let where = `TAG_VALUE LIKE '${escapedTerm.toUpperCase()}%' OR Town_name LIKE '${escapedTerm.toUpperCase()}%'`;
-  if (isNumeric) {
-    where = `TAG_VALUE = '${escapedTerm}'`;
-  } else {
-    where = `Town_name LIKE '${escapedTerm.toUpperCase()}%' OR MUNICNAME LIKE '${escapedTerm.toUpperCase()}%'`;
-  }
+  const where = isNumeric
+    ? `PRTY_NMBR = '${escapedTerm}'`
+    : `OFC_SBRB_NAME LIKE '${escapedTerm.toUpperCase()}%' OR ALT_NAME LIKE '${escapedTerm.toUpperCase()}%'`;
   
   const url = `${CCT_OPEN_DATA_CONFIG.parcelsEndpoint}/query?f=geojson&where=${encodeURIComponent(where)}&outFields=${PARCEL_OUT_FIELDS}&returnGeometry=true&resultRecordCount=10`;
   

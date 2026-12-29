@@ -28,7 +28,7 @@
  * DEPENDENCIES:
  *   - @/contexts/AuthContext (useAuth, googleAccessToken)
  *   - @/hooks/usePropertyAttachments (Google Picker integration)
- *   - @/hooks/useOmniSearchController (isAbortError)
+ *   - @/utils/apiConfig (isAbortError)
  *   - @/components/ui (Button, Badge), ConfirmDialog, useToast
  *   - lucide-react icons; env VITE_FIREBASE_API_KEY
  *
@@ -49,8 +49,7 @@
  *   - 2026-12-27: Parallelized /api/db/* slice fetches with AbortController
  *     keyed on propId/user, fixed isLoadingDbData cleanup, and scoped
  *     post-write refreshes to the modified domain slice.
- *   - 2026-12-28: Replaced private isAbortError helper with shared import
- *     from @/hooks/useOmniSearchController.
+ *   - 2026-12-28: Replaced private isAbortError helper with shared import from @/utils/apiConfig.
  *
  * AI AGENT NOTES:
  *   - The property ID used for relational lookups is
@@ -59,9 +58,9 @@
  */
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useAuth } from '@/contexts/AuthContext';
-import { isAbortError } from '@/hooks/useOmniSearchController';
 import { usePropertyAttachments } from '@/hooks/usePropertyAttachments';
 import { createGoogleMeetSpace } from '@/services/googleMeetService';
+import { isAbortError } from '@/utils/apiConfig';
 import { 
   FileSpreadsheet, 
   FileText, 

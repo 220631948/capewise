@@ -30,7 +30,7 @@
  *   - react (useState, useEffect, useCallback, useRef)
  *   - react-router (useSearchParams)
  *   - @/lib/firebase (auth)
- *   - @/hooks/useOmniSearchController (isAbortError)
+ *   - @/utils/apiConfig (isAbortError)
  *   - @/types/planning (PlanningWorkspaceResponse, AutomatedPlanningReport, ...)
  *
  * DATA FLOW:
@@ -38,7 +38,7 @@
  *   Output: workspace payload, loading/error states, retry(), suburb/erf setters, mutation handlers
  *
  * CHANGE NOTES:
- *   - 2026-12-28: Replaced private isAbortError helper with shared import from @/hooks/useOmniSearchController.
+ *   - 2026-12-28: Replaced private isAbortError helper with shared import from @/utils/apiConfig.
  *   - 2026-12-27: Initial creation replacing PlanningPage multi-step useEffect waterfall.
  *
  * AI AGENT NOTES:
@@ -51,7 +51,7 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { useSearchParams } from 'react-router';
 import { auth } from '@/lib/firebase';
-import { isAbortError } from '@/hooks/useOmniSearchController';
+import { isAbortError } from '@/utils/apiConfig';
 import type {
   AutomatedPlanningReport,
   CivicFeedbackCategory,

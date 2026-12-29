@@ -28,14 +28,14 @@
  *
  * DEPENDENCIES:
  *   - react (useCallback, useEffect, useRef, useState)
- *   - @/hooks/useOmniSearchController (isAbortError)
+ *   - @/utils/apiConfig (isAbortError)
  *
  * DATA FLOW:
  *   Input:  parcelKey, fetcher(signal), enabled?, deps?, onStart?, onSettled?
  *   Output: { data, isLoading, error, refetch, requestId }
  *
  * CHANGE NOTES:
- *   - 2026-12-28: Replaced private isAbortError helper with shared import from @/hooks/useOmniSearchController.
+ *   - 2026-12-28: Replaced private isAbortError helper with shared import from @/utils/apiConfig.
  *   - 2026-12-25: Created to unify abortable parcel-scoped async fetches
  *     across drawer and AI insight surfaces.
  *
@@ -47,7 +47,7 @@
  */
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { isAbortError } from '@/hooks/useOmniSearchController';
+import { isAbortError } from '@/utils/apiConfig';
 
 export interface ParcelAsyncSettledResult<T> {
   data: T | null;
