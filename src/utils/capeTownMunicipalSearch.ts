@@ -430,7 +430,7 @@ export function generateSyntheticErfRecord(erfNum: string, areaHint?: string): P
 
   const pt = point([lng, lat]);
   const buffered = buffer(pt, 0.035, { units: 'kilometers' });
-  const parcelGeometry = buffered ? (buffered.geometry as any) : {
+  const parcelGeometry: GeoJSON.Geometry = buffered ? buffered.geometry : {
     type: "Polygon",
     coordinates: [[
       [lng - 0.0003, lat - 0.0003],
