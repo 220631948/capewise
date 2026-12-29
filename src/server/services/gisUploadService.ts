@@ -11,8 +11,9 @@
  *   - Enforce strict archive and payload security limits: compressed byte
  *     cap, uncompressed byte cap, entry count cap, path-traversal rejection,
  *     zip-bomb protection, and XXE/DTD rejection for KML/KMZ XML.
- *   - Validate Shapefile bundles require matching .shp, .dbf, and .shx
- *     companion files before parsing.
+ *   - Validate Shapefile bundles require matching .shp and .dbf companion
+ *     files (.shx optional), honour .cpg codepage encodings, and skip
+ *     deleted DBF rows (0x2a) without shifting attributes.
  *   - Detect .prj WKT coordinate systems and reproject non-WGS84 datasets
  *     (including South-Oriented Hartebeesthoek94 Lo19 / EPSG:2048) to
  *     EPSG:4326 [longitude, latitude].
@@ -451,7 +452,8 @@ export function parseKmlToFeatures(kmlXml: string): GeoJSON.Feature[] {
     ignoreAttributes: false,
     attributeNamePrefix: '@_',
     textNodeName: '#text',
-    processEntities: false,
+    removeNSPrefix: true,
+    processEntities: true,
     htmlEntities: false,
     parseTagValue: false,
     trimValues: true,
@@ -764,6 +766,84 @@ function sanitizeProperties(
   return cleaned;
 }
 
+/**
+ * Normalize a Shapefile .cpg codepage string into a WHATWG TextDecoder label.
+ * Defaults to 'windows-1252' (standard dBASE III / ESRI fallback) when absent or unsupported.
+ */
+export function resolveCpgEncoding(cpgText: string | null | undefined): string {
+  const fallback = 'windows-1252';
+  if (!cpgText) return fallback;
+  const cleaned = cpgText.replace(/^\uFEFF/, '').trim();
+  if (!cleaned) return fallback;
+
+  const upper = cleaned.toUpperCase().replace(/[\s_]+/g, '-');
+  const aliasMap: Record<string, string> = {
+    'UTF-8': 'utf-8',
+    'UTF8': 'utf-8',
+    '65001': 'utf-8',
+    'CP65001': 'utf-8',
+    'ISO-8859-1': 'iso-8859-1',
+    'ISO8859-1': 'iso-8859-1',
+    'ISO88591': 'iso-8859-1',
+    '88591': 'iso-8859-1',
+    'LATIN1': 'iso-8859-1',
+    'LATIN-1': 'iso-8859-1',
+    'WINDOWS-1252': 'windows-1252',
+    'WIN1252': 'windows-1252',
+    'WIN-1252': 'windows-1252',
+    'CP1252': 'windows-1252',
+    '1252': 'windows-1252',
+    'ANSI': 'windows-1252',
+    'ANSI-1252': 'windows-1252',
+    'CP1250': 'windows-1250',
+    '1250': 'windows-1250',
+    'CP1251': 'windows-1251',
+    '1251': 'windows-1251',
+    'CP1254': 'windows-1254',
+    '1254': 'windows-1254',
+    'MACROMAN': 'macintosh',
+    'UTF-16': 'utf-16le',
+    'UTF-16LE': 'utf-16le',
+    'UTF-16BE': 'utf-16be',
+  };
+
+  const candidate = aliasMap[upper] ?? cleaned.toLowerCase();
+  try {
+    // Verify Node/WHATWG TextDecoder supports the resolved encoding label
+    new TextDecoder(candidate);
+    return candidate;
+  } catch {
+    return fallback;
+  }
+}
+
+/**
+ * Scan the dBASE III (.dbf) record deletion flag bytes (0x2a = '*') so deleted
+ * records can be skipped in lockstep with .shp records without shifting attributes.
+ */
+function getDeletedDbfRecordIndices(dbfBuffer: Buffer): Set<number> {
+  const deleted = new Set<number>();
+  if (dbfBuffer.length < 32) return deleted;
+
+  const numRecords = dbfBuffer.readUInt32LE(4);
+  const headerLength = dbfBuffer.readUInt16LE(8);
+  const recordLength = dbfBuffer.readUInt16LE(10);
+  if (headerLength < 32 || recordLength < 1 || numRecords === 0) {
+    return deleted;
+  }
+
+  for (let i = 0; i < numRecords; i++) {
+    const offset = headerLength + i * recordLength;
+    if (offset >= dbfBuffer.length) break;
+    const flag = dbfBuffer[offset];
+    if (flag === 0x1a) break; // dBASE EOF marker
+    if (flag === 0x2a) {
+      deleted.add(i);
+    }
+  }
+  return deleted;
+}
+
 async function parseShapefileZip(buffer: Buffer): Promise<{
   features: GeoJSON.Feature[];
   prjText: string | null;
@@ -773,41 +853,48 @@ async function parseShapefileZip(buffer: Buffer): Promise<{
   if (!shpEntry) {
     throw new GisUploadValidationError(
       'INCOMPLETE_SHAPEFILE',
-      'Shapefile ZIP archive is missing a .shp geometry file. Include matching .shp, .dbf, and .shx files in the ZIP archive.',
+      'Shapefile ZIP archive is missing a .shp geometry file. Include matching .shp and .dbf files (and optional .prj/.cpg/.shx) in the ZIP archive.',
       400,
-      { missingFiles: ['.shp', '.dbf', '.shx'] },
+      { missingFiles: ['.shp', '.dbf'] },
     );
   }
 
   const baseLower = shpEntry.lowerName.slice(0, -4);
   const dbfEntry = entries.find((e) => e.lowerName === `${baseLower}.dbf`) ??
     entries.find((e) => e.lowerName.endsWith('.dbf'));
-  const shxEntry = entries.find((e) => e.lowerName === `${baseLower}.shx`) ??
-    entries.find((e) => e.lowerName.endsWith('.shx'));
   const prjEntry = entries.find((e) => e.lowerName === `${baseLower}.prj`) ??
     entries.find((e) => e.lowerName.endsWith('.prj'));
+  const cpgEntry = entries.find((e) => e.lowerName === `${baseLower}.cpg`) ??
+    entries.find((e) => e.lowerName.endsWith('.cpg'));
 
   const missingFiles: string[] = [];
   if (!dbfEntry) missingFiles.push('.dbf');
-  if (!shxEntry) missingFiles.push('.shx');
 
   if (missingFiles.length > 0) {
     throw new GisUploadValidationError(
       'INCOMPLETE_SHAPEFILE',
-      `Incomplete Shapefile bundle: missing required companion file(s): ${missingFiles.join(', ')}. Re-export the Shapefile with .shp, .dbf, .shx (and optional .prj) files in a single ZIP archive.`,
+      `Incomplete Shapefile bundle: missing required companion file(s): ${missingFiles.join(', ')}. Re-export the Shapefile with matching .shp and .dbf files (and optional .prj/.cpg) in a single ZIP archive.`,
       400,
       { missingFiles, foundShp: shpEntry.entryName },
     );
   }
 
   const prjText = prjEntry ? prjEntry.data.toString('utf8') : null;
+  const encoding = resolveCpgEncoding(cpgEntry ? cpgEntry.data.toString('utf8') : null);
+  const deletedRecordIndices = getDeletedDbfRecordIndices(dbfEntry!.data);
   const features: GeoJSON.Feature[] = [];
 
   try {
-    const source = await shapefile.open(shpEntry.data, dbfEntry!.data);
+    const source = await shapefile.open(shpEntry.data, dbfEntry!.data, { encoding });
+    let recordIndex = 0;
     while (true) {
       const next = await source.read();
       if (next.done) break;
+      const currentIndex = recordIndex;
+      recordIndex += 1;
+      if (deletedRecordIndices.has(currentIndex)) {
+        continue;
+      }
       if (features.length >= MAX_GIS_FEATURES) {
         throw new GisUploadValidationError(
           'FEATURE_LIMIT_EXCEEDED',

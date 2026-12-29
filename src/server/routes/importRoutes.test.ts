@@ -42,6 +42,10 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import express from 'express';
 import { createImportRouter } from './importRoutes.ts';
+import {
+  GisStagingStore,
+  type GisStagingBlobStore,
+} from '../services/gisStagingStore.ts';
 
 
 
@@ -768,6 +772,8 @@ test('Firestore import_jobs persistence: chunked rows, GET /api/import/history t
 test('POST /api/import/gis/preview + /api/import/gis/enrich processes >500 features via chunked persistence without erfNumber attribute', async () => {
   const layerBatchSizes: number[] = [];
   let layerParentDoc: Record<string, any> | null = null;
+  const jobDocs = new Map<string, Record<string, any>>();
+  const stagedDocs = new Map<string, Record<string, any>>();
   const jobChunkDocs: Array<{ docId: string; rowCount: number }> = [];
 
   const mockDb = {
@@ -776,7 +782,23 @@ test('POST /api/import/gis/preview + /api/import/gis/enrich processes >500 featu
         set: async (data: Record<string, any>) => {
           if (name === 'imported_geojson') {
             layerParentDoc = data;
+          } else if (name === 'import_jobs') {
+            jobDocs.set(docId, data);
+          } else if (name === 'gis_staged_uploads') {
+            stagedDocs.set(docId, data);
           }
+        },
+        get: async () => {
+          if (name === 'import_jobs' && jobDocs.has(docId)) {
+            return { exists: true, id: docId, data: () => jobDocs.get(docId) };
+          }
+          if (name === 'gis_staged_uploads' && stagedDocs.has(docId)) {
+            return { exists: true, id: docId, data: () => stagedDocs.get(docId) };
+          }
+          return { exists: false, id: docId, data: () => undefined };
+        },
+        delete: async () => {
+          if (name === 'gis_staged_uploads') stagedDocs.delete(docId);
         },
         collection: (subName: string) => ({
           doc: (subDocId: string) => ({
@@ -784,6 +806,7 @@ test('POST /api/import/gis/preview + /api/import/gis/enrich processes >500 featu
             __subName: subName,
             __subDocId: subDocId,
           }),
+          get: async () => ({ docs: [] }),
         }),
       }),
     }),
@@ -991,6 +1014,393 @@ test('POST /api/import/gis/normalize normalizes KML overlay, optionally triggers
       body: formB,
     });
     assert.strictEqual(resB.status, 201);
+  } finally {
+    await new Promise<void>((resolve) => srv.close(() => resolve()));
+  }
+});
+
+function createSharedMockObjectAndFirestore() {
+  const blobs = new Map<string, { payload: Buffer; metadata: Record<string, string> }>();
+  const collections = new Map<string, Map<string, Record<string, any>>>();
+  const subcollections = new Map<string, Map<string, Record<string, any>>>();
+
+  const ensureCol = (name: string) => {
+    let col = collections.get(name);
+    if (!col) {
+      col = new Map();
+      collections.set(name, col);
+    }
+    return col;
+  };
+  const ensureSub = (key: string) => {
+    let col = subcollections.get(key);
+    if (!col) {
+      col = new Map();
+      subcollections.set(key, col);
+    }
+    return col;
+  };
+
+  const blobStore: GisStagingBlobStore = {
+    async putStagedPayload(blobPath, payload, metadata = {}) {
+      blobs.set(blobPath, { payload: Buffer.from(payload), metadata: { ...metadata } });
+    },
+    async getStagedPayload(blobPath) {
+      const entry = blobs.get(blobPath);
+      return entry ? Buffer.from(entry.payload) : null;
+    },
+    async deleteStagedPayload(blobPath) {
+      blobs.delete(blobPath);
+    },
+    async deleteExpiredBlobs(prefix, nowMs) {
+      let deleted = 0;
+      for (const [key, entry] of blobs.entries()) {
+        if (!key.startsWith(prefix)) continue;
+        const exp = Number(entry.metadata.expiresat);
+        if (Number.isFinite(exp) && exp <= nowMs) {
+          blobs.delete(key);
+          deleted += 1;
+        }
+      }
+      return deleted;
+    },
+  };
+
+  const db = {
+    collection: (colName: string) => ({
+      doc: (docId: string) => ({
+        set: async (data: Record<string, any>, opts?: { merge?: boolean }) => {
+          const col = ensureCol(colName);
+          if (opts?.merge && col.has(docId)) {
+            col.set(docId, { ...col.get(docId)!, ...data });
+          } else {
+            col.set(docId, { ...data });
+          }
+        },
+        get: async () => {
+          const col = ensureCol(colName);
+          const data = col.get(docId);
+          return {
+            exists: Boolean(data),
+            id: docId,
+            data: () => (data ? { ...data } : undefined),
+          };
+        },
+        delete: async () => {
+          ensureCol(colName).delete(docId);
+        },
+        collection: (subName: string) => ({
+          doc: (subDocId: string) => ({
+            __colName: colName,
+            __docId: docId,
+            __subName: subName,
+            __subDocId: subDocId,
+          }),
+          get: async () => {
+            const sub = ensureSub(`${colName}/${docId}/${subName}`);
+            return {
+              docs: Array.from(sub.entries()).map(([id, data]) => ({
+                id,
+                data: () => ({ ...data }),
+              })),
+            };
+          },
+        }),
+      }),
+      where: (field: string, op: string, value: any) => ({
+        limit: (n: number) => ({
+          get: async () => {
+            const col = ensureCol(colName);
+            const matched = Array.from(col.entries())
+              .filter(([, data]) => {
+                if (op === '==') return data[field] === value;
+                if (op === '<=') return typeof data[field] === 'number' && data[field] <= value;
+                return false;
+              })
+              .slice(0, n);
+            return {
+              docs: matched.map(([id, data]) => ({ id, data: () => ({ ...data }) })),
+            };
+          },
+        }),
+        orderBy: () => ({
+          limit: (n: number) => ({
+            get: async () => {
+              const col = ensureCol(colName);
+              const matched = Array.from(col.entries())
+                .filter(([, data]) => (op === '==' ? data[field] === value : false))
+                .sort((a, b) => Number(b[1].createdAt ?? 0) - Number(a[1].createdAt ?? 0))
+                .slice(0, n);
+              return {
+                docs: matched.map(([id, data]) => ({ id, data: () => ({ ...data }) })),
+              };
+            },
+          }),
+        }),
+      }),
+    }),
+    batch: () => {
+      const ops: Array<{ ref: any; data: Record<string, any> }> = [];
+      return {
+        set: (ref: any, data: Record<string, any>) => {
+          ops.push({ ref, data });
+        },
+        commit: async () => {
+          for (const op of ops) {
+            const sub = ensureSub(`${op.ref.__colName}/${op.ref.__docId}/${op.ref.__subName}`);
+            sub.set(op.ref.__subDocId, { ...op.data });
+          }
+        },
+      };
+    },
+  };
+
+  return { blobs, collections, subcollections, blobStore, db };
+}
+
+test('Durable object-storage staging confirms cleanly across separate server instances, enforces tenant isolation, and cleans up expired TTL objects', async () => {
+  const shared = createSharedMockObjectAndFirestore();
+  const enrichmentDeps = {
+    queryParcelsByPoint: async (lng: number, lat: number) => [
+      {
+        type: 'Feature' as const,
+        properties: {
+          PRTY_NMBR: 'ERF-777',
+          OFC_SBRB_NAME: 'GREEN POINT',
+          FULL_ADR: '10 MAIN RD, GREEN POINT',
+          Shape__Area: 450,
+        },
+        geometry: {
+          type: 'Point' as const,
+          coordinates: [lng, lat],
+        },
+      },
+    ],
+    queryZoningByPoint: async () => ({
+      type: 'Feature' as const,
+      properties: { INT_ZONE_CODE: 'GR2', INT_ZONE_DESC: 'General Residential 2 (GR2)' },
+      geometry: null as any,
+    }),
+  };
+
+  const buildInstance = (ttlMs = 15 * 60 * 1000) => {
+    const app = express();
+    app.use(express.json());
+    app.use((r, _res, next) => {
+      const tenant = (r.headers['x-test-tenant'] as string) || 'tenant-alpha';
+      const uid = (r.headers['x-test-uid'] as string) || 'user-alpha';
+      (r as any).auth = { identity: { uid, tenantId: tenant } };
+      next();
+    });
+    app.use(
+      createImportRouter({
+        getDb: () => shared.db as any,
+        getAdminApp: () => null,
+        adminApp: { name: '[DEFAULT]' } as any,
+        enrichmentDeps,
+        stagingBlobStore: shared.blobStore,
+        stagedUploadTtlMs: ttlMs,
+        enableCleanupTimer: false,
+      }),
+    );
+    return app;
+  };
+
+  const http = await import('node:http');
+  const srvA = http.createServer(buildInstance());
+  const srvB = http.createServer(buildInstance());
+  srvA.listen(0);
+  srvB.listen(0);
+  await Promise.all([
+    new Promise<void>((resolve) => srvA.once('listening', resolve)),
+    new Promise<void>((resolve) => srvB.once('listening', resolve)),
+  ]);
+  const urlA = `http://127.0.0.1:${(srvA.address() as { port: number }).port}`;
+  const urlB = `http://127.0.0.1:${(srvB.address() as { port: number }).port}`;
+
+  try {
+    // 1. Instance A stages a GIS upload into object storage + Firestore metadata
+    const fc = {
+      type: 'FeatureCollection',
+      features: [
+        {
+          type: 'Feature',
+          properties: { parcel_label: 'Cross-Instance Parcel' },
+          geometry: { type: 'Point', coordinates: [18.41, -33.91] },
+        },
+      ],
+    };
+    const form = new FormData();
+    form.append('file', new Blob([JSON.stringify(fc)], { type: 'application/geo+json' }), 'cross_instance.geojson');
+
+    const previewRes = await fetch(`${urlA}/api/import/gis/preview`, { method: 'POST', body: form });
+    assert.strictEqual(previewRes.status, 200);
+    const preview = (await previewRes.json()) as any;
+    assert.ok(preview.uploadId);
+
+    // Verify durable object storage blob is tenant-isolated and Firestore metadata has expireAt
+    const expectedBlobPath = `gis-staging/tenant-alpha/${preview.uploadId}.json.gz`;
+    assert.ok(shared.blobs.has(expectedBlobPath), 'staged payload must be written to tenant-isolated object storage path');
+    const metaDoc = shared.collections.get('gis_staged_uploads')?.get(preview.uploadId);
+    assert.ok(metaDoc, 'staged metadata doc must be persisted in Firestore');
+    assert.strictEqual(metaDoc.tenantId, 'tenant-alpha');
+    assert.ok(metaDoc.expireAt, 'staged metadata doc must include Firestore TTL expireAt field');
+
+    // 2. Cross-tenant confirmation on Instance B must be rejected with 404
+    const crossTenantEnrich = await fetch(`${urlB}/api/import/gis/enrich`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'x-test-tenant': 'tenant-beta',
+        'x-test-uid': 'user-beta',
+      },
+      body: JSON.stringify({ uploadId: preview.uploadId, async: false }),
+    });
+    assert.strictEqual(crossTenantEnrich.status, 404, 'cross-tenant confirm must return 404');
+    assert.ok(shared.blobs.has(expectedBlobPath), 'failed cross-tenant attempt must not delete staged blob');
+
+    // 3. Authorized tenant confirms on Instance B (separate Express router instance)
+    const enrichRes = await fetch(`${urlB}/api/import/gis/enrich`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ uploadId: preview.uploadId, async: false }),
+    });
+    assert.strictEqual(enrichRes.status, 200);
+    const job = (await enrichRes.json()) as any;
+    assert.strictEqual(job.status, 'completed');
+    assert.strictEqual(job.matchedCount, 1);
+    assert.ok(job.resultLayerId);
+
+    // Staged blob & metadata must be cleaned up after consumption
+    assert.ok(!shared.blobs.has(expectedBlobPath), 'staged blob must be deleted after consumption');
+    assert.ok(!shared.collections.get('gis_staged_uploads')?.has(preview.uploadId));
+
+    // Instance A can poll job status written by Instance B via Firestore
+    const statusOnA = await fetch(`${urlA}/api/import/${job.jobId}/status`);
+    assert.strictEqual(statusOnA.status, 200);
+    const statusJson = (await statusOnA.json()) as any;
+    assert.strictEqual(statusJson.jobId, job.jobId);
+    assert.strictEqual(statusJson.status, 'completed');
+
+    // 4. TTL cleanup removes expired staged objects in both object storage and Firestore
+    const stagingStore = new GisStagingStore({
+      blobStore: shared.blobStore,
+      getDb: () => shared.db as any,
+      hasPersistence: () => true,
+      ttlMs: 1000,
+    });
+    await stagingStore.stageUpload({
+      uploadId: 'gis-upload-expired-1',
+      ownerId: 'user-alpha',
+      tenantId: 'tenant-alpha',
+      fileName: 'old.geojson',
+      format: 'geojson',
+      crs: { name: 'WGS 84', epsg: 'EPSG:4326', reprojected: false, southOriented: false },
+      totalFeatureCount: 1,
+      validFeatureCount: 1,
+      features: [],
+      invalidFeatures: [],
+      createdAt: Date.now() - 60_000,
+    });
+    assert.ok(shared.blobs.has('gis-staging/tenant-alpha/gis-upload-expired-1.json.gz'));
+    const cleanupResult = await stagingStore.cleanupExpiredStagedUploads(Date.now());
+    assert.ok(cleanupResult.deletedBlobs >= 1);
+    assert.strictEqual(cleanupResult.deletedMetadataDocs, 1);
+    assert.ok(!shared.blobs.has('gis-staging/tenant-alpha/gis-upload-expired-1.json.gz'));
+    assert.ok(!shared.collections.get('gis_staged_uploads')?.has('gis-upload-expired-1'));
+  } finally {
+    await Promise.all([
+      new Promise<void>((resolve) => srvA.close(() => resolve())),
+      new Promise<void>((resolve) => srvB.close(() => resolve())),
+    ]);
+  }
+});
+
+test('POST /api/import/gis/normalize with enrichWithCoct=true and deps.adminApp updates one canonical layer record in-place', async () => {
+  const shared = createSharedMockObjectAndFirestore();
+  const app = express();
+  app.use(express.json());
+  app.use((r, _res, next) => {
+    (r as any).auth = { identity: { uid: 'user-canonical', tenantId: 'tenant-canonical' } };
+    next();
+  });
+  app.use(
+    createImportRouter({
+      getDb: () => shared.db as any,
+      // Explicitly verify deps.adminApp fallback works when getAdminApp() returns null
+      getAdminApp: () => null,
+      adminApp: { name: '[DEFAULT]' } as any,
+      stagingBlobStore: shared.blobStore,
+      enableCleanupTimer: false,
+      enrichmentDeps: {
+        queryParcelsByPoint: async (lng: number, lat: number) => [
+          {
+            type: 'Feature',
+            properties: {
+              PRTY_NMBR: 'ERF-909',
+              OFC_SBRB_NAME: 'CLAREMONT',
+              FULL_ADR: '99 MAIN RD, CLAREMONT',
+              Shape__Area: 610,
+            },
+            geometry: { type: 'Point', coordinates: [lng, lat] },
+          },
+        ],
+        queryZoningByPoint: async () => ({
+          type: 'Feature',
+          properties: { INT_ZONE_CODE: 'GB5', INT_ZONE_DESC: 'General Business 5 (GB5)' },
+          geometry: null as any,
+        }),
+      },
+    }),
+  );
+
+  const http = await import('node:http');
+  const srv = http.createServer(app);
+  srv.listen(0);
+  await new Promise<void>((resolve) => srv.once('listening', resolve));
+  const url = `http://127.0.0.1:${(srv.address() as { port: number }).port}`;
+
+  try {
+    const kml = `<?xml version="1.0" encoding="UTF-8"?><kml xmlns="http://www.opengis.net/kml/2.2"><Document><Placemark><name>Canonical Site</name><Point><coordinates>18.465,-33.980,0</coordinates></Point></Placemark></Document></kml>`;
+    const form = new FormData();
+    form.append('file', new Blob([kml], { type: 'application/vnd.google-earth.kml+xml' }), 'canonical.kml');
+    form.append('layerName', 'Canonical Overlay');
+    form.append('enrichWithCoct', 'true');
+
+    const res = await fetch(`${url}/api/import/gis/normalize`, { method: 'POST', body: form });
+    assert.strictEqual(res.status, 201);
+    const body = (await res.json()) as any;
+    assert.ok(typeof body.layerId === 'string' && body.layerId.startsWith('overlay-'));
+    assert.ok(typeof body.jobId === 'string' && body.jobId.startsWith('import-'));
+
+    // Poll job status until background enrichment finishes
+    let finalJob: any = null;
+    for (let attempt = 0; attempt < 40; attempt++) {
+      const statusRes = await fetch(`${url}/api/import/${body.jobId}/status`);
+      if (statusRes.status === 200) {
+        finalJob = (await statusRes.json()) as any;
+        if (finalJob.status === 'completed' || finalJob.status === 'failed') break;
+      }
+      await new Promise((r) => setTimeout(r, 25));
+    }
+
+    assert.ok(finalJob, 'background enrichment job must be persisted in Firestore');
+    assert.strictEqual(finalJob.status, 'completed');
+    assert.strictEqual(
+      finalJob.resultLayerId,
+      body.layerId,
+      'background enrichment must update the canonical overlay layerId rather than creating an unlinked import-layer-*',
+    );
+
+    const allLayers = shared.collections.get('imported_geojson');
+    assert.ok(allLayers);
+    assert.strictEqual(allLayers.size, 1, 'must have exactly ONE canonical layer document in imported_geojson');
+    const canonicalDoc = allLayers.get(body.layerId);
+    assert.ok(canonicalDoc);
+    assert.strictEqual(canonicalDoc.jobId, body.jobId);
+    assert.strictEqual(canonicalDoc.featuresVersion, 2);
+    assert.strictEqual(canonicalDoc.enrichmentStatus, 'completed');
+    assert.strictEqual(canonicalDoc.title, 'Canonical Overlay');
   } finally {
     await new Promise<void>((resolve) => srv.close(() => resolve()));
   }

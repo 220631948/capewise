@@ -525,6 +525,11 @@ service cloud.firestore {
       }
     }
 
+    // ─── GIS Staged Uploads (server-only via Admin SDK; TTL-expired) ─
+    match /gis_staged_uploads/{uploadId} {
+      allow read, write: if false;
+    }
+
     // ─── Project Evidence ────────────────────────────────────────────
     match /project_evidence/{evidenceId} {
       allow read: if isAuth() && (isDocOwner() || isSuperAdmin());

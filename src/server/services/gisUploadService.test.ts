@@ -36,7 +36,10 @@ import AdmZip from 'adm-zip';
 import {
   GisUploadValidationError,
   parseAndNormalizeGisUpload,
+  parseKmlToFeatures,
+  resolveCpgEncoding,
 } from './gisUploadService.ts';
+import { convertGeoJsonToKml } from '../../utils/geoExport.ts';
 
 const HARTEBEESTHOEK94_LO19_SOUTH_PRJ =
   'PROJCS["Hartebeesthoek94_Lo19",GEOGCS["GCS_Hartebeesthoek_1994",DATUM["D_Hartebeesthoek_1994",SPHEROID["WGS_1984",6378137.0,298.257223563]],PRIMEM["Greenwich",0.0],UNIT["Degree",0.0174532925199433]],PROJECTION["Transverse_Mercator_South_Orientated"],PARAMETER["False_Easting",0.0],PARAMETER["False_Northing",0.0],PARAMETER["Central_Meridian",19.0],PARAMETER["Scale_Factor",1.0],PARAMETER["Latitude_Of_Origin",0.0],UNIT["Meter",1.0]]';
@@ -45,7 +48,8 @@ const HARTEBEESTHOEK94_LO19_SOUTH_PRJ =
  * Build a minimal valid binary Point Shapefile (.shp, .shx, .dbf) in memory.
  */
 function buildPointShapefileBuffers(
-  points: Array<{ x: number; y: number; name: string }>,
+  points: Array<{ x: number; y: number; name: string; deleted?: boolean }>,
+  options?: { dbfEncoding?: 'utf8' | 'latin1' },
 ): { shp: Buffer; shx: Buffer; dbf: Buffer } {
   const numRecords = points.length;
   const shpRecordLen = 8 + 20; // 8-byte record header + 20-byte Point content
@@ -92,10 +96,10 @@ function buildPointShapefileBuffers(
     offset += shpRecordLen;
   });
 
-  // Minimal dBASE III (.dbf) with one 20-byte character field "NAME"
-  const fieldLen = 20;
+  // Minimal dBASE III (.dbf) with one 32-byte character field "NAME"
+  const fieldLen = 32;
   const headerLen = 32 + 32 + 1; // 65 bytes
-  const recordLen = 1 + fieldLen; // 21 bytes
+  const recordLen = 1 + fieldLen; // 33 bytes
   const dbf = Buffer.alloc(headerLen + numRecords * recordLen + 1);
   dbf.writeUInt8(0x03, 0); // dBASE III
   dbf.writeUInt8(26, 1); // YY
@@ -111,11 +115,13 @@ function buildPointShapefileBuffers(
   dbf.writeUInt8(fieldLen, 32 + 16);
   dbf.writeUInt8(0x0d, 64); // header terminator
 
+  const dbfEncoding = options?.dbfEncoding ?? 'latin1';
   points.forEach((pt, idx) => {
     const recOffset = headerLen + idx * recordLen;
-    dbf.writeUInt8(0x20, recOffset); // not deleted
-    const padded = pt.name.slice(0, fieldLen).padEnd(fieldLen, ' ');
-    dbf.write(padded, recOffset + 1, 'ascii');
+    dbf.writeUInt8(pt.deleted ? 0x2a : 0x20, recOffset); // 0x2a = deleted, 0x20 = active
+    const encoded = Buffer.from(pt.name, dbfEncoding).subarray(0, fieldLen);
+    dbf.fill(0x20, recOffset + 1, recOffset + 1 + fieldLen);
+    encoded.copy(dbf, recOffset + 1);
   });
   dbf.writeUInt8(0x1a, dbf.length - 1); // EOF
 
@@ -219,7 +225,7 @@ test('reprojects Hartebeesthoek94 Lo19 South-Oriented Shapefile ZIP accurately t
   assert.strictEqual(result.features[0].properties.NAME, 'City Hall Lo19');
 });
 
-test('rejects incomplete Shapefile bundle missing .dbf and .shx with structured 400 error', async () => {
+test('rejects incomplete Shapefile bundle missing .dbf with structured 400 error', async () => {
   const { shp } = buildPointShapefileBuffers([{ x: 18.4241, y: -33.9249, name: 'OnlyShp' }]);
   const zip = new AdmZip();
   zip.addFile('only.shp', shp);
@@ -231,10 +237,158 @@ test('rejects incomplete Shapefile bundle missing .dbf and .shx with structured 
       assert.strictEqual(err.statusCode, 400);
       assert.strictEqual(err.code, 'INCOMPLETE_SHAPEFILE');
       assert.match(err.message, /\.dbf/i);
-      assert.match(err.message, /\.shx/i);
       return true;
     },
   );
+});
+
+test('accepts .shx-free Shapefile ZIP, honours .cpg UTF-8/ISO-8859-1 encodings, and omits deleted DBF rows without attribute shift', async () => {
+  assert.strictEqual(resolveCpgEncoding('UTF-8'), 'utf-8');
+  assert.strictEqual(resolveCpgEncoding('65001'), 'utf-8');
+  assert.strictEqual(resolveCpgEncoding('ISO-8859-1'), 'iso-8859-1');
+  assert.strictEqual(resolveCpgEncoding('CP1252'), 'windows-1252');
+  assert.strictEqual(resolveCpgEncoding('UNKNOWN-CODEPAGE-XYZ'), 'windows-1252');
+
+  // 1. UTF-8 .cpg without .shx, including a deleted middle record (0x2a)
+  const utf8Shp = buildPointShapefileBuffers(
+    [
+      { x: 18.41, y: -33.91, name: 'Kloof Café №1' },
+      { x: 18.42, y: -33.92, name: 'DELETED RECORD', deleted: true },
+      { x: 18.43, y: -33.93, name: 'Bö-Kaap Erf 3' },
+    ],
+    { dbfEncoding: 'utf8' },
+  );
+
+  const zipUtf8 = new AdmZip();
+  zipUtf8.addFile('parcels.shp', utf8Shp.shp);
+  zipUtf8.addFile('parcels.dbf', utf8Shp.dbf);
+  zipUtf8.addFile('parcels.cpg', Buffer.from('UTF-8\n', 'utf8'));
+  // Intentionally omit parcels.shx
+
+  const resUtf8 = await parseAndNormalizeGisUpload(zipUtf8.toBuffer(), 'no_shx_utf8.zip');
+  assert.strictEqual(resUtf8.format, 'shapefile');
+  assert.strictEqual(resUtf8.validFeatureCount, 2, 'deleted DBF record must be excluded');
+  assert.strictEqual(resUtf8.features[0].properties.NAME, 'Kloof Café №1');
+  assert.deepEqual((resUtf8.features[0].geometry as GeoJSON.Point).coordinates, [18.41, -33.91]);
+  assert.strictEqual(resUtf8.features[1].properties.NAME, 'Bö-Kaap Erf 3');
+  assert.deepEqual(
+    (resUtf8.features[1].geometry as GeoJSON.Point).coordinates,
+    [18.43, -33.93],
+    'geometry and attributes after deleted DBF row must remain aligned',
+  );
+
+  // 2. ISO-8859-1 .cpg without .shx
+  const latin1Shp = buildPointShapefileBuffers(
+    [{ x: 18.44, y: -33.94, name: 'Brûlée Estate' }],
+    { dbfEncoding: 'latin1' },
+  );
+  const zipLatin1 = new AdmZip();
+  zipLatin1.addFile('latin.shp', latin1Shp.shp);
+  zipLatin1.addFile('latin.dbf', latin1Shp.dbf);
+  zipLatin1.addFile('latin.cpg', Buffer.from('ISO-8859-1', 'ascii'));
+
+  const resLatin1 = await parseAndNormalizeGisUpload(zipLatin1.toBuffer(), 'latin1.zip');
+  assert.strictEqual(resLatin1.validFeatureCount, 1);
+  assert.strictEqual(resLatin1.features[0].properties.NAME, 'Brûlée Estate');
+});
+
+test('parses namespaced KML tags and decodes safe XML entities while keeping XXE blocked', async () => {
+  const namespacedKml = `<?xml version="1.0" encoding="UTF-8"?>
+<kml:kml xmlns:kml="http://www.opengis.net/kml/2.2">
+  <kml:Document>
+    <kml:Folder>
+      <kml:Placemark id="ns-1">
+        <kml:name>Smith &amp; Sons &lt;Unit &quot;A&quot;&gt; &apos;West&apos;</kml:name>
+        <kml:description>Parcel &amp; Zoning</kml:description>
+        <kml:Point>
+          <kml:coordinates>18.4241,-33.9249,0</kml:coordinates>
+        </kml:Point>
+      </kml:Placemark>
+    </kml:Folder>
+  </kml:Document>
+</kml:kml>`;
+
+  const res = await parseAndNormalizeGisUpload(Buffer.from(namespacedKml, 'utf8'), 'namespaced.kml');
+  assert.strictEqual(res.validFeatureCount, 1);
+  assert.strictEqual(res.features[0].properties.name, 'Smith & Sons <Unit "A"> \'West\'');
+  assert.strictEqual(res.features[0].properties.description, 'Parcel & Zoning');
+  assert.deepEqual((res.features[0].geometry as GeoJSON.Point).coordinates, [18.4241, -33.9249]);
+});
+
+test('KML export -> parse round-trip preserves polygon holes, GeometryCollection, XML-escaped names, and safe CDATA', () => {
+  const outerRing = [
+    [18.40, -33.90],
+    [18.44, -33.90],
+    [18.44, -33.94],
+    [18.40, -33.94],
+    [18.40, -33.90],
+  ];
+  const holeRing = [
+    [18.41, -33.91],
+    [18.43, -33.91],
+    [18.43, -33.93],
+    [18.41, -33.93],
+    [18.41, -33.91],
+  ];
+
+  const sourceFc = {
+    type: 'FeatureCollection',
+    features: [
+      {
+        type: 'Feature',
+        properties: {
+          title: 'Erf 101 & <Annex> "North"',
+          note: 'Contains ]]> closing sequence & <tags>',
+        },
+        geometry: {
+          type: 'Polygon',
+          coordinates: [outerRing, holeRing],
+        },
+      },
+      {
+        type: 'Feature',
+        properties: { name: 'Mixed Site' },
+        geometry: {
+          type: 'GeometryCollection',
+          geometries: [
+            { type: 'Point', coordinates: [18.4241, -33.9249] },
+            {
+              type: 'LineString',
+              coordinates: [
+                [18.42, -33.92],
+                [18.43, -33.93],
+              ],
+            },
+          ],
+        },
+      },
+    ],
+  };
+
+  const kml = convertGeoJsonToKml(sourceFc);
+  assert.ok(kml.includes('<innerBoundaryIs>'), 'KML export must emit <innerBoundaryIs> for polygon holes');
+  assert.ok(kml.includes('<MultiGeometry>'), 'KML export must emit <MultiGeometry> for GeometryCollection');
+  assert.ok(kml.includes('Erf 101 &amp; &lt;Annex&gt; &quot;North&quot;'), 'KML <name> must be XML-escaped');
+  assert.ok(!kml.includes('Contains ]]>'), 'KML CDATA must never contain an unescaped ]]> sequence');
+
+  const roundTripped = parseKmlToFeatures(kml);
+  assert.strictEqual(roundTripped.length, 2);
+
+  // Feature 1: Polygon with hole + unescaped name
+  assert.strictEqual(roundTripped[0].properties?.name, 'Erf 101 & <Annex> "North"');
+  assert.strictEqual(roundTripped[0].geometry.type, 'Polygon');
+  const polyCoords = (roundTripped[0].geometry as GeoJSON.Polygon).coordinates;
+  assert.strictEqual(polyCoords.length, 2, 'Polygon hole ring must survive KML round-trip');
+  assert.deepEqual(polyCoords[0], outerRing);
+  assert.deepEqual(polyCoords[1], holeRing);
+
+  // Feature 2: GeometryCollection preserved via MultiGeometry
+  assert.strictEqual(roundTripped[1].properties?.name, 'Mixed Site');
+  assert.strictEqual(roundTripped[1].geometry.type, 'GeometryCollection');
+  const gc = roundTripped[1].geometry as GeoJSON.GeometryCollection;
+  assert.strictEqual(gc.geometries.length, 2);
+  assert.strictEqual(gc.geometries[0].type, 'Point');
+  assert.strictEqual(gc.geometries[1].type, 'LineString');
 });
 
 test('rejects path-traversal ZIP archive entries with 400 UNSAFE_ARCHIVE_PATH', async () => {

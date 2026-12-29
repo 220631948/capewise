@@ -266,7 +266,6 @@ export const ImportPage = ({
   const [headers, setHeaders] = useState<string[]>([]);
   const [columnMapping, setColumnMapping] = useState<ColumnMapping>({});
   const [parseError, setParseError] = useState<string | null>(null);
-  const [isParsingFile, setIsParsingFile] = useState(false);
   const [isDragActive, setIsDragActive] = useState(false);
   const [gisSourceMeta, setGisSourceMeta] = useState<GisSourceMeta | null>(null);
   const [showSchemaGuide, setShowSchemaGuide] = useState(true);
@@ -397,6 +396,18 @@ const stallTrackerRef = useRef<StallTracker | null>(null);
     setGisPreview(null);
     setGisSourceMeta(null);
     try {
+      const { detectGisFileFormat } = await import('@/utils/gisImportNormalizer');
+      const detectedFormat = detectGisFileFormat(targetFile.name);
+      if (!detectedFormat) {
+        setParseError(
+          `Unsupported file format "${targetFile.name}". Upload a .geojson, .json, .kml, .kmz, or zipped Shapefile (.zip).`,
+        );
+        setFile(null);
+        setHeaders([]);
+        setColumnMapping({});
+        return;
+      }
+
       const formData = new FormData();
       formData.append('file', targetFile, targetFile.name);
       const res = await fetchWithAuthRetry('/api/import/gis/preview', {
@@ -404,37 +415,7 @@ const stallTrackerRef = useRef<StallTracker | null>(null);
         body: formData,
       });
 
-      if (res.status === 404 || res.status === 501) {
-        setGisPreviewLoading(false);
-        setIsParsingFile(true);
-        try {
-          const { normalizeGisFileForBulkImport } = await import('@/utils/gisImportNormalizer');
-          const normalized = await normalizeGisFileForBulkImport(targetFile, {
-            maxFeatures: MAX_CLIENT_ROWS,
-          });
-          setUploadMode('csv');
-          setHeaders(normalized.headers);
-          setRows(normalized.rows);
-          setColumnMapping(autoDetectColumnMapping(normalized.headers));
-          setGisSourceMeta({
-            format: normalized.format,
-            sourceCrs: normalized.sourceCrs,
-            reprojectedFrom: normalized.reprojectedFrom,
-          });
-        } catch (fallbackErr: unknown) {
-          const msg = fallbackErr instanceof Error ? fallbackErr.message : 'Failed to parse GIS file.';
-          setParseError(msg);
-          setHeaders([]);
-          setRows([]);
-          setColumnMapping({});
-          setGisSourceMeta(null);
-        } finally {
-          setIsParsingFile(false);
-        }
-        return;
-      }
-
-      const body = (await res.json()) as Partial<GisPreviewState> & {
+      const body = (await res.json().catch(() => ({}))) as Partial<GisPreviewState> & {
         suggestedMapping?: ColumnMapping;
         error?: { code?: string; message?: string };
       };
@@ -448,7 +429,7 @@ const stallTrackerRef = useRef<StallTracker | null>(null);
       const nextPreview: GisPreviewState = {
         uploadId: body.uploadId,
         fileName: body.fileName ?? targetFile.name,
-        format: body.format ?? 'geojson',
+        format: body.format ?? detectedFormat,
         crs: body.crs ?? {
           name: 'WGS 84 (EPSG:4326)',
           epsg: 'EPSG:4326',
@@ -464,6 +445,11 @@ const stallTrackerRef = useRef<StallTracker | null>(null);
       setGisPreview(nextPreview);
       setHeaders(nextPreview.headers);
       setColumnMapping(body.suggestedMapping ?? autoDetectColumnMapping(nextPreview.headers));
+      setGisSourceMeta({
+        format: nextPreview.format,
+        sourceCrs: nextPreview.crs.name,
+        reprojectedFrom: nextPreview.crs.reprojected ? nextPreview.crs.name : null,
+      });
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Failed to upload GIS file for preview.';
       setParseError(msg);
@@ -1231,12 +1217,6 @@ const stallTrackerRef = useRef<StallTracker | null>(null);
                 <div className="mt-2 flex items-center gap-2 text-xs text-primary-700">
                   <Loader2 className="h-4 w-4 animate-spin" />
                   <span>Uploading to server, validating archive security, and detecting CRS...</span>
-                </div>
-              )}
-              {isParsingFile && (
-                <div className="mt-2 flex items-center gap-2 text-xs text-primary-700">
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                  <span>Normalizing GIS geometries and checking coordinates in browser...</span>
                 </div>
               )}
               {gisSourceMeta?.reprojectedFrom && (

@@ -192,6 +192,143 @@ export function convertGeoJsonToCsv(geojson: any): string {
   return [headers.join(','), ...rows].join('\n');
 }
 
+function escapeXmlText(value: unknown): string {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&apos;');
+}
+
+function escapeCdataContent(value: string): string {
+  return value.replace(/]]>/g, ']]]]><![CDATA[>');
+}
+
+function formatKmlCoordinate(coord: number[]): string {
+  const alt = typeof coord[2] === 'number' && Number.isFinite(coord[2]) ? coord[2] : 0;
+  return `${coord[0]},${coord[1]},${alt}`;
+}
+
+function serializeKmlLinearRing(ring: number[][], indent: string): string {
+  if (!Array.isArray(ring) || ring.length === 0) return '';
+  let xml = `${indent}<LinearRing>\n`;
+  xml += `${indent}  <coordinates>\n`;
+  ring.forEach((coord: number[]) => {
+    if (Array.isArray(coord) && coord.length >= 2) {
+      xml += `${indent}    ${formatKmlCoordinate(coord)}\n`;
+    }
+  });
+  xml += `${indent}  </coordinates>\n`;
+  xml += `${indent}</LinearRing>\n`;
+  return xml;
+}
+
+function serializeKmlPolygon(rings: number[][][], indent: string): string {
+  if (!Array.isArray(rings) || rings.length === 0 || !Array.isArray(rings[0]) || rings[0].length === 0) {
+    return '';
+  }
+  let xml = `${indent}<Polygon>\n`;
+  xml += `${indent}  <outerBoundaryIs>\n`;
+  xml += serializeKmlLinearRing(rings[0], `${indent}    `);
+  xml += `${indent}  </outerBoundaryIs>\n`;
+  for (let r = 1; r < rings.length; r++) {
+    const hole = rings[r];
+    if (Array.isArray(hole) && hole.length > 0) {
+      xml += `${indent}  <innerBoundaryIs>\n`;
+      xml += serializeKmlLinearRing(hole, `${indent}    `);
+      xml += `${indent}  </innerBoundaryIs>\n`;
+    }
+  }
+  xml += `${indent}</Polygon>\n`;
+  return xml;
+}
+
+function serializeKmlGeometry(geometry: any, indent: string): string {
+  if (!geometry || typeof geometry !== 'object') return '';
+  const type = geometry.type;
+  const coords = geometry.coordinates;
+
+  if (type === 'Point' && Array.isArray(coords) && coords.length >= 2) {
+    return (
+      `${indent}<Point>\n` +
+      `${indent}  <coordinates>${formatKmlCoordinate(coords)}</coordinates>\n` +
+      `${indent}</Point>\n`
+    );
+  }
+
+  if (type === 'LineString' && Array.isArray(coords) && coords.length > 0) {
+    let xml = `${indent}<LineString>\n`;
+    xml += `${indent}  <tessellate>1</tessellate>\n`;
+    xml += `${indent}  <coordinates>\n`;
+    coords.forEach((coord: number[]) => {
+      if (Array.isArray(coord) && coord.length >= 2) {
+        xml += `${indent}    ${formatKmlCoordinate(coord)}\n`;
+      }
+    });
+    xml += `${indent}  </coordinates>\n`;
+    xml += `${indent}</LineString>\n`;
+    return xml;
+  }
+
+  if (type === 'Polygon' && Array.isArray(coords)) {
+    return serializeKmlPolygon(coords, indent);
+  }
+
+  if (type === 'MultiPoint' && Array.isArray(coords)) {
+    let xml = `${indent}<MultiGeometry>\n`;
+    coords.forEach((coord: number[]) => {
+      if (Array.isArray(coord) && coord.length >= 2) {
+        xml += `${indent}  <Point>\n`;
+        xml += `${indent}    <coordinates>${formatKmlCoordinate(coord)}</coordinates>\n`;
+        xml += `${indent}  </Point>\n`;
+      }
+    });
+    xml += `${indent}</MultiGeometry>\n`;
+    return xml;
+  }
+
+  if (type === 'MultiLineString' && Array.isArray(coords)) {
+    let xml = `${indent}<MultiGeometry>\n`;
+    coords.forEach((lineCoords: number[][]) => {
+      if (Array.isArray(lineCoords) && lineCoords.length > 0) {
+        xml += `${indent}  <LineString>\n`;
+        xml += `${indent}    <tessellate>1</tessellate>\n`;
+        xml += `${indent}    <coordinates>\n`;
+        lineCoords.forEach((coord: number[]) => {
+          if (Array.isArray(coord) && coord.length >= 2) {
+            xml += `${indent}      ${formatKmlCoordinate(coord)}\n`;
+          }
+        });
+        xml += `${indent}    </coordinates>\n`;
+        xml += `${indent}  </LineString>\n`;
+      }
+    });
+    xml += `${indent}</MultiGeometry>\n`;
+    return xml;
+  }
+
+  if (type === 'MultiPolygon' && Array.isArray(coords)) {
+    let xml = `${indent}<MultiGeometry>\n`;
+    coords.forEach((polygonCoords: number[][][]) => {
+      xml += serializeKmlPolygon(polygonCoords, `${indent}  `);
+    });
+    xml += `${indent}</MultiGeometry>\n`;
+    return xml;
+  }
+
+  if (type === 'GeometryCollection' && Array.isArray(geometry.geometries)) {
+    let xml = `${indent}<MultiGeometry>\n`;
+    geometry.geometries.forEach((child: any) => {
+      xml += serializeKmlGeometry(child, `${indent}  `);
+    });
+    xml += `${indent}</MultiGeometry>\n`;
+    return xml;
+  }
+
+  return '';
+}
+
 export function convertGeoJsonToKml(geojson: any): string {
   let kml = `<?xml version="1.0" encoding="UTF-8"?>\n`;
   kml += `<kml xmlns="http://www.opengis.net/kml/2.2">\n`;
@@ -202,82 +339,20 @@ export function convertGeoJsonToKml(geojson: any): string {
   const features = geojson?.features || (geojson ? [geojson] : []);
 
   features.forEach((f: any, idx: number) => {
-    const name = f.properties?.title || f.properties?.erfNumber || f.properties?.name || f.id || `Feature_${idx + 1}`;
+    const rawName = f.properties?.title || f.properties?.erfNumber || f.properties?.name || f.id || `Feature_${idx + 1}`;
     const desc = Object.entries(f.properties || {})
-      .map(([k, v]) => `<b>${k}:</b> ${typeof v === 'object' ? JSON.stringify(v) : v}`)
+      .map(([k, v]) => {
+        const rendered = typeof v === 'object' && v !== null ? JSON.stringify(v) : v;
+        return `<b>${escapeXmlText(k)}:</b> ${escapeXmlText(rendered)}`;
+      })
       .join('<br/>');
 
     kml += `    <Placemark>\n`;
-    kml += `      <name>${name}</name>\n`;
-    kml += `      <description><![CDATA[${desc}]]></description>\n`;
+    kml += `      <name>${escapeXmlText(rawName)}</name>\n`;
+    kml += `      <description><![CDATA[${escapeCdataContent(desc)}]]></description>\n`;
 
     if (f.geometry) {
-      const type = f.geometry.type;
-      const coords = f.geometry.coordinates;
-
-      if (type === 'Point') {
-        kml += `      <Point>\n`;
-        kml += `        <coordinates>${coords[0]},${coords[1]},0</coordinates>\n`;
-        kml += `      </Point>\n`;
-      } else if (type === 'LineString') {
-        kml += `      <LineString>\n`;
-        kml += `        <tessellate>1</tessellate>\n`;
-        kml += `        <coordinates>\n`;
-        coords.forEach((coord: number[]) => {
-          kml += `          ${coord[0]},${coord[1]},0\n`;
-        });
-        kml += `        </coordinates>\n`;
-        kml += `      </LineString>\n`;
-      } else if (type === 'Polygon') {
-        kml += `      <Polygon>\n`;
-        kml += `        <outerBoundaryIs>\n`;
-        kml += `          <LinearRing>\n`;
-        kml += `            <coordinates>\n`;
-        coords[0].forEach((coord: number[]) => {
-          kml += `              ${coord[0]},${coord[1]},0\n`;
-        });
-        kml += `            </coordinates>\n`;
-        kml += `          </LinearRing>\n`;
-        kml += `        </outerBoundaryIs>\n`;
-        kml += `      </Polygon>\n`;
-      } else if (type === 'MultiPoint') {
-        kml += `      <MultiGeometry>\n`;
-        coords.forEach((coord: number[]) => {
-          kml += `        <Point>\n`;
-          kml += `          <coordinates>${coord[0]},${coord[1]},0</coordinates>\n`;
-          kml += `        </Point>\n`;
-        });
-        kml += `      </MultiGeometry>\n`;
-      } else if (type === 'MultiLineString') {
-        kml += `      <MultiGeometry>\n`;
-        coords.forEach((lineCoords: number[][]) => {
-          kml += `        <LineString>\n`;
-          kml += `          <tessellate>1</tessellate>\n`;
-          kml += `          <coordinates>\n`;
-          lineCoords.forEach((coord: number[]) => {
-            kml += `            ${coord[0]},${coord[1]},0\n`;
-          });
-          kml += `          </coordinates>\n`;
-          kml += `        </LineString>\n`;
-        });
-        kml += `      </MultiGeometry>\n`;
-      } else if (type === 'MultiPolygon') {
-        kml += `      <MultiGeometry>\n`;
-        coords.forEach((polygonCoords: any) => {
-          kml += `        <Polygon>\n`;
-          kml += `          <outerBoundaryIs>\n`;
-          kml += `            <LinearRing>\n`;
-          kml += `              <coordinates>\n`;
-          polygonCoords[0].forEach((coord: number[]) => {
-            kml += `                ${coord[0]},${coord[1]},0\n`;
-          });
-          kml += `              </coordinates>\n`;
-          kml += `            </LinearRing>\n`;
-          kml += `          </outerBoundaryIs>\n`;
-          kml += `        </Polygon>\n`;
-        });
-        kml += `      </MultiGeometry>\n`;
-      }
+      kml += serializeKmlGeometry(f.geometry, '      ');
     }
     kml += `    </Placemark>\n`;
   });
