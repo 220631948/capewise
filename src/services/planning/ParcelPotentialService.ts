@@ -47,9 +47,14 @@
 
 import { ParcelPotentialProfile } from '@/types/planning';
 import { ErfRecord } from '@/types/spatial';
+import type { AccessibilityScorecardService } from '@/services/urban/AccessibilityScorecardService';
 import { FifteenMinuteCityService } from './FifteenMinuteCityService';
 import { ClimateResilienceService } from './ClimateResilienceService';
 import { createEvidence, EvidenceOrigin, EvidenceResultType } from '@/types/evidence-model';
+
+export interface EvaluateParcelPotentialOptions {
+  scorecardService?: Pick<AccessibilityScorecardService, 'computeScorecard'>;
+}
 
 export class ParcelPotentialService {
   /**
@@ -57,7 +62,8 @@ export class ParcelPotentialService {
    */
   public static async evaluateParcelPotential(
     parcel: ErfRecord,
-    tenantId = 'capewise-default'
+    tenantId = 'capewise-default',
+    options?: EvaluateParcelPotentialOptions
   ): Promise<ParcelPotentialProfile> {
     const erfNumber = String(parcel.erfNumber || parcel.id || '1029');
     const suburb = parcel.suburb || parcel.allotmentArea || 'Cafda Village, Retreat';
@@ -76,15 +82,19 @@ export class ParcelPotentialService {
 
     // Concurrently fetch accessibility and climate risk
     const [accessProfile, climateProfile] = await Promise.all([
-      FifteenMinuteCityService.computeAccessibilityProfile([lng, lat], parcel.id),
+      FifteenMinuteCityService.computeAccessibilityProfile(
+        [lng, lat],
+        parcel.id,
+        options?.scorecardService ? { scorecardService: options.scorecardService } : undefined
+      ),
       ClimateResilienceService.assessParcelResilience(parcel)
     ]);
 
     // Sub-scores (0-100)
     const zoningCapacityScore = isCommercialOrMixed ? 85 : 70;
-    const accessibilityScore = accessProfile.overallScore; // ~85
+    const accessibilityScore = accessProfile.overallScore;
     const infrastructureCapacityScore = 75; // Stable suburban grid
-    const climateResilienceScore = Math.max(20, 100 - climateProfile.compositeClimateRiskScore); // ~65
+    const climateResilienceScore = Math.max(20, 100 - climateProfile.compositeClimateRiskScore);
     const marketDemandScore = 80; // High infill demand in Southern Suburbs
 
     // Composite Potential Score (Weighted)
@@ -96,9 +106,15 @@ export class ParcelPotentialService {
       marketDemandScore * 0.15
     );
 
+    const routingUnavailable =
+      accessProfile.routingStatus === 'unavailable' ||
+      accessProfile.routingStatus === 'timeout';
+
     const keyOpportunities = [
       `Permissible development envelope allows up to ${maxPermissibleFloorAreaM2}m² gross floor area.`,
-      `Located in high-accessibility transit corridor (Walking Score: ${accessProfile.walkingScore}/100).`,
+      routingUnavailable
+        ? `Street-network accessibility routing is currently unavailable (${accessProfile.unavailableReason ?? 'provider unavailable'}).`
+        : `15-minute street-network walking score: ${accessProfile.walkingScore}/100 (Transit: ${accessProfile.transitScore}/100).`,
       'Eligible for CoCT Second Dwelling / Additional Dwelling Unit as of right.'
     ];
 
@@ -127,6 +143,10 @@ export class ParcelPotentialService {
       tenantId
     });
 
+    const fifteenMinuteAccessSummary = routingUnavailable
+      ? `15-Min Accessibility unavailable: ${accessProfile.unavailableReason ?? 'Network routing provider unavailable.'}`
+      : `Overall 15-Min Accessibility: ${accessProfile.overallScore}/100 (Walk: ${accessProfile.walkingScore}/100, Transit: ${accessProfile.transitScore}/100).`;
+
     return {
       parcelId: String(parcel.id || erfNumber),
       erfNumber,
@@ -153,7 +173,7 @@ export class ParcelPotentialService {
       },
       keyOpportunities,
       statutoryConstraints,
-      fifteenMinuteAccessSummary: `Overall 15-Min Accessibility: ${accessProfile.overallScore}/100. Rail transit station within 650m.`,
+      fifteenMinuteAccessSummary,
       climateExposureSummary: `Resilience Rating: ${climateProfile.resilienceRating}. Moderate riverine flood catchment buffer.`,
       recommendedNextActions: [
         'Run statutory proposal pre-screening for target architectural layout.',

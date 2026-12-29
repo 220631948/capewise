@@ -92,6 +92,7 @@ export interface AccessibilityScorecard {
   provenance: {
     networkVersion: string;
     evidenceTier: AccessibilityEvidenceTier;
+    attributions?: string[];
   };
   unavailableReason?: string;
 }

@@ -44,6 +44,7 @@
  */
 
 import { useState, useEffect, useCallback } from 'react';
+import type { AccessibilityScorecard } from '@/types/accessibilityScorecard';
 import { loadPlanningOverlayServices } from './planningOverlayLoader';
 
 interface UsePlanningOverlaysDeps {
@@ -52,12 +53,56 @@ interface UsePlanningOverlaysDeps {
   toast: (opts: any) => void;
 }
 
+const ISOCHRONE_BAND_STYLES = [
+  { key: 'minutes15' as const, minutes: 15, color: '#6366f1', label: '15 Min Walk (Network)' },
+  { key: 'minutes10' as const, minutes: 10, color: '#0e98d9', label: '10 Min Walk (Network)' },
+  { key: 'minutes5' as const, minutes: 5, color: '#10b981', label: '5 Min Walk (Network)' },
+];
+
+/**
+ * Converts an available network-backed AccessibilityScorecard into a MapLibre
+ * GeoJSON FeatureCollection. Returns null when routing is unavailable or timed out.
+ */
+export function scorecardContoursToFeatureCollection(
+  scorecard: AccessibilityScorecard | null | undefined
+): GeoJSON.FeatureCollection | null {
+  if (!scorecard || scorecard.status !== 'available' || !scorecard.isochroneContours) {
+    return null;
+  }
+
+  const contours = scorecard.isochroneContours;
+  const features: GeoJSON.Feature<GeoJSON.Polygon>[] = ISOCHRONE_BAND_STYLES.map((band) => {
+    const sourceFeature = contours[band.key];
+    return {
+      type: 'Feature',
+      properties: {
+        ...(sourceFeature.properties ?? {}),
+        minutes: band.minutes,
+        color: band.color,
+        label: band.label,
+        type: 'routed_network_isochrone_band',
+        geometryKind: 'routed-network',
+        networkVersion: contours.networkVersion,
+        evidenceTier: scorecard.provenance.evidenceTier,
+        attributions: scorecard.provenance.attributions ?? [],
+      },
+      geometry: sourceFeature.geometry,
+    };
+  });
+
+  return {
+    type: 'FeatureCollection',
+    features,
+  };
+}
+
 export function usePlanningOverlays({ activeLayers, selectedErf, toast }: UsePlanningOverlaysDeps) {
   const [planningIsochronesGeoJSON, setPlanningIsochronesGeoJSON] = useState<any>(null);
   const [planningFloodlinesGeoJSON, setPlanningFloodlinesGeoJSON] = useState<any>(null);
   const [planningHotspotsGeoJSON, setPlanningHotspotsGeoJSON] = useState<any>(null);
   const [planningOverlayError, setPlanningOverlayError] = useState<string | null>(null);
   const [planningOverlayLoading, setPlanningOverlayLoading] = useState(false);
+  const [retryNonce, setRetryNonce] = useState(0);
 
   // Load dynamic planning overlays GeoJSON data when activated in LayerPanel
   const selectedCenterStr = selectedErf?.center ? (Array.isArray(selectedErf.center) ? selectedErf.center.join(',') : `${(selectedErf.center as any).lng},${(selectedErf.center as any).lat}`) : '';
@@ -73,29 +118,66 @@ export function usePlanningOverlays({ activeLayers, selectedErf, toast }: UsePla
           ? [selectedErf.center[0], selectedErf.center[1]]
           : [(selectedErf.center as any).lng, (selectedErf.center as any).lat])
       : [18.4735, -34.0583]; // Cafda Village / Retreat center
-    // The services are loaded on activation, so this gate is now async. `cancelled` keeps a
-    // stale layer/erf change from writing over the newer one (the previous body was
-    // synchronous and did not need it).
+    const parcelSg26 = String(
+      selectedErf?.sg26 || selectedErf?.sgCode || selectedErf?.id || 'capewise-map-center'
+    );
+
     let cancelled = false;
+    const controller = new AbortController();
     setPlanningOverlayLoading(true);
     setPlanningOverlayError(null);
-    loadPlanningOverlayServices()
-      .then(({ FifteenMinuteCityService }) => {
+
+    fetch('/api/accessibility/scorecard', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ parcelSg26, origin: center }),
+      signal: controller.signal,
+    })
+      .then(async (response) => {
+        if (!response.ok) {
+          let serverMessage = `Accessibility routing service returned HTTP ${response.status}.`;
+          try {
+            const payload = (await response.json()) as { message?: string; error?: string };
+            if (payload?.message || payload?.error) {
+              serverMessage = String(payload.message || payload.error);
+            }
+          } catch {
+            // Keep default HTTP status message
+          }
+          throw new Error(serverMessage);
+        }
+        return (await response.json()) as AccessibilityScorecard;
+      })
+      .then((scorecard) => {
         if (cancelled) return;
-        setPlanningIsochronesGeoJSON(FifteenMinuteCityService.getIsochronesGeoJSON(center));
+        const featureCollection = scorecardContoursToFeatureCollection(scorecard);
+        if (!featureCollection) {
+          setPlanningIsochronesGeoJSON(null);
+          setPlanningOverlayError(
+            scorecard?.unavailableReason ||
+              'Walking network isochrones are currently unavailable for this location.'
+          );
+          return;
+        }
+        setPlanningIsochronesGeoJSON(featureCollection);
       })
       .catch((err: any) => {
-        if (cancelled) return;
-        console.error('Failed to generate 15-minute city isochrones:', err);
-        setPlanningOverlayError(err?.message || 'Failed to compute isochrones');
+        if (cancelled || err?.name === 'AbortError') return;
+        console.error('Failed to load network-backed 15-minute city isochrones:', err);
+        setPlanningIsochronesGeoJSON(null);
+        setPlanningOverlayError(
+          err?.message || 'Walking network isochrones are currently unavailable.'
+        );
       })
       .finally(() => {
         if (!cancelled) setPlanningOverlayLoading(false);
       });
+
     return () => {
       cancelled = true;
+      controller.abort();
     };
-  }, [activeLayers, selectedErf?.id, selectedErf?.center, selectedCenterStr]);
+  }, [activeLayers, selectedErf?.id, selectedErf?.sg26, selectedErf?.sgCode, selectedErf?.center, selectedCenterStr, retryNonce]);
 
   useEffect(() => {
     let cancelled = false;
@@ -148,6 +230,7 @@ export function usePlanningOverlays({ activeLayers, selectedErf, toast }: UsePla
     setPlanningFloodlinesGeoJSON(null);
     setPlanningHotspotsGeoJSON(null);
     setPlanningIsochronesGeoJSON(null);
+    setRetryNonce((prev) => prev + 1);
   }, []);
 
   // Surface planning overlay loading failures (loading/empty/error/stale) via toast, not silent console only
