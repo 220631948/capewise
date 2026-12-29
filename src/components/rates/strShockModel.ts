@@ -24,7 +24,7 @@
  *   - evaluateSr1StrComplianceBand()
  *
  * DEPENDENCIES:
- *   - @/services/SpatialComputationService (computeCoctRates, COCT_POST_SAPOA_2026_27_FACTORS)
+ *   - @/services/municipalRatesService (computeCoctRates, COCT_POST_SAPOA_2026_27_FACTORS)
  *   - @/services/permitwise/dms2015RulesMatrix (DMS_2015_RULES_MATRIX, STATUTORY_DISCLAIMER)
  *   - @/components/property/coctUtilityTariffs (CoctWaterMeterSizeMm)
  *   - @/config/complianceFlags (ANNEXURE6_FIXED_UTILITIES_VERIFIED)
@@ -35,6 +35,8 @@
  *
  * CHANGE NOTES:
  *   - 2026-12-28: Created for STR rates-shock comparison mode on /rates.
+ *   - 2026-12-29: Switched CoCT rates import to Turf-free municipalRatesService
+ *     so RatesCalculatorPage excludes vendor-turf from its static chunk graph.
  *
  * AI AGENT NOTES:
  *   - Never hardcode rate factors; always delegate to computeCoctRates().
@@ -46,7 +48,7 @@ import {
   COCT_POST_SAPOA_2026_27_FACTORS,
   computeCoctRates,
   type ComputeCoctRatesResult,
-} from '@/services/SpatialComputationService';
+} from '@/services/municipalRatesService';
 import {
   DMS_2015_RULES_MATRIX,
   STATUTORY_DISCLAIMER,
