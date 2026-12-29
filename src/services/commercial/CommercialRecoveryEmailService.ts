@@ -10,6 +10,7 @@
  *
  * RESPONSIBILITIES:
  *   - Build clean, HTML-escaped recovery email subject, text, and HTML payloads
+ *   - Validate configured email webhook URLs against HTTPS and host allowlist
  *   - Dispatch via RESEND_API_KEY or RECOVERY_EMAIL_WEBHOOK_URL / INVITE_EMAIL_WEBHOOK_URL
  *   - Fall back to Firestore commercial_recovery_requests queue on failure or unconfigured mail
  *   - Enforce bounded per-email sliding-window rate limiting to prevent email flooding
@@ -166,8 +167,9 @@ export class CommercialRecoveryEmailService {
       this.env.INVITE_EMAIL_FROM ||
       'no-reply@capewise.co.za';
     const resendApiKey = this.env.RESEND_API_KEY;
-    const webhookUrl =
-      this.env.RECOVERY_EMAIL_WEBHOOK_URL || this.env.INVITE_EMAIL_WEBHOOK_URL;
+    const webhookUrl = (
+      this.env.RECOVERY_EMAIL_WEBHOOK_URL || this.env.INVITE_EMAIL_WEBHOOK_URL
+    )?.trim();
 
     if (resendApiKey) {
       try {

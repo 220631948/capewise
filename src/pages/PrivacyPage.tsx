@@ -12,7 +12,8 @@
  *     preferences, parcels searched, uploaded datasets)
  *   - State retention periods and deletion mechanics per category
  *   - State third-party sharing (CoCT open data read-only; Azure Blob
- *     for the visitor's own uploads only; GA4 denied by default)
+ *     for the visitor's own uploads only; GA4 denied by default; operational
+ *     sub-processors listed in the POPIA Section 72 register)
  *   - POPIA consent posture (analytics consent denied until granted)
  *   - Provide clear links back to Home and to /support
  *
@@ -201,35 +202,35 @@ export const PrivacyPage: React.FC = () => {
             <Table disableWrapper aria-labelledby="privacy-data-recipients-heading" className="w-full text-left text-sm">
               <thead>
                 <tr className="border-b border-surface-800">
-                  <TableHead className="h-auto px-0 pb-2 text-surface-200 font-mono font-bold">Recipient</TableHead>
-                  <TableHead className="h-auto px-0 pb-2 text-surface-200 font-mono font-bold">What is shared</TableHead>
+                  <TableHead className="h-auto px-0 pb-2 pr-4 text-surface-200 font-mono font-bold">Recipient</TableHead>
+                  <TableHead className="h-auto px-0 pb-2 pr-4 text-surface-200 font-mono font-bold">What is shared</TableHead>
                   <TableHead className="h-auto px-0 pb-2 text-surface-200 font-mono font-bold">Purpose</TableHead>
                 </tr>
               </thead>
               <tbody className="divide-y divide-surface-800">
                 <tr>
-                  <td className="py-3 text-surface-200 font-mono">City of Cape Town open data</td>
-                  <td className="py-3 text-surface-300">Nothing from you</td>
+                  <td className="py-3 pr-4 text-surface-200 font-mono">City of Cape Town open data</td>
+                  <td className="py-3 pr-4 text-surface-300">Nothing from you</td>
                   <td className="py-3 text-surface-300">Read-only municipal layers (parcels, zoning, valuation) served to all users.</td>
                 </tr>
                 <tr>
-                  <td className="py-3 text-surface-200 font-mono">Azure Blob Storage</td>
-                  <td className="py-3 text-surface-300">Only datasets you choose to upload</td>
+                  <td className="py-3 pr-4 text-surface-200 font-mono">Azure Blob Storage</td>
+                  <td className="py-3 pr-4 text-surface-300">Only datasets you choose to upload</td>
                   <td className="py-3 text-surface-300">Private storage under <code className="font-mono text-surface-200">users/{'uid'}/</code>; accessed via short-lived SAS tokens.</td>
                 </tr>
                 <tr>
-                  <td className="py-3 text-surface-200 font-mono">Google Analytics (GA4)</td>
-                  <td className="py-3 text-surface-300">Nothing unless you consent</td>
+                  <td className="py-3 pr-4 text-surface-200 font-mono">Google Analytics (GA4)</td>
+                  <td className="py-3 pr-4 text-surface-300">Nothing unless you consent</td>
                   <td className="py-3 text-surface-300">Consent is denied by default; no beacon fires until you grant it in settings.</td>
                 </tr>
                 <tr>
-                  <td className="py-3 text-surface-200 font-mono">Functional service processors</td>
-                  <td className="py-3 text-surface-300">Only the fields required for the feature you invoke (listed in the Section 72 register below)</td>
+                  <td className="py-3 pr-4 text-surface-200 font-mono">Functional service processors</td>
+                  <td className="py-3 pr-4 text-surface-300">Only the fields required for the feature you invoke (listed in the Section 72 register below)</td>
                   <td className="py-3 text-surface-300">Transactional email delivery, payment checkout, address geocoding, mapping/routing, and optional meeting creation.</td>
                 </tr>
                 <tr>
-                  <td className="py-3 text-surface-200 font-mono">Advertisers &amp; data brokers</td>
-                  <td className="py-3 text-surface-300">None</td>
+                  <td className="py-3 pr-4 text-surface-200 font-mono">Advertisers &amp; data brokers</td>
+                  <td className="py-3 pr-4 text-surface-300">None</td>
                   <td className="py-3 text-surface-300">We do not sell, rent, or share your personal data with advertisers or data brokers.</td>
                 </tr>
               </tbody>

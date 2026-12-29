@@ -90,5 +90,12 @@ describe('Legal & data transparency surface invariants', () => {
         `PaiaPage must list processor "${processor.name}" from SUBPROCESSOR_REGISTER`
       );
     }
+    for (const category of ['Commercial Checkout', 'Transactional Email', 'Geocoding', 'Workspace Integrations']) {
+      assert.ok(
+        paiaHtml.includes(category),
+        `PaiaPage must disclose ${category} record category`
+      );
+    }
+    assert.ok(paiaHtml.includes('href="/privacy"'), 'PaiaPage must link to /privacy');
   });
 });

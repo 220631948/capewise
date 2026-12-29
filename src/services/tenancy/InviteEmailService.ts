@@ -9,6 +9,7 @@
  *
  * RESPONSIBILITIES:
  *   - Build clean onboarding email subject, text, and HTML payload with claim link
+ *   - Validate configured INVITE_EMAIL_WEBHOOK_URL against HTTPS and host allowlist
  *   - Dispatch via INVITE_EMAIL_WEBHOOK_URL or RESEND_API_KEY when configured
  *   - Persist outbound email document in Firestore /mail collection for auditability
  *
@@ -117,7 +118,7 @@ export class InviteEmailService {
     let channel: InviteEmailDispatchResult['channel'] = 'firestore_mail_queue';
 
     const resendApiKey = this.env.RESEND_API_KEY;
-    const webhookUrl = this.env.INVITE_EMAIL_WEBHOOK_URL;
+    const webhookUrl = this.env.INVITE_EMAIL_WEBHOOK_URL?.trim();
 
     if (resendApiKey) {
       const response = await this.fetchImpl('https://api.resend.com/emails', {

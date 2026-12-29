@@ -27,7 +27,9 @@
  *
  * CHANGE NOTES:
  *   - 2026-12-29: Summarized third-party recipient categories, cross-border counts,
- *     and active processors directly from src/config/subprocessorRegister.ts.
+ *     and active processors directly from src/config/subprocessorRegister.ts, and
+ *     documented commercial checkout, transactional email, geocoding, and workspace
+ *     integration record categories in Section 2.
  *   - 2026-11-11: Initial pre-launch draft created for Slice 1A legal readiness.
  *
  * AI AGENT NOTES:
@@ -135,6 +137,22 @@ export const PaiaPage: React.FC = () => {
               <strong className="text-surface-100">Public Municipal &amp; Open Geospatial Data:</strong>{' '}
               Publicly accessible City of Cape Town open data layers, valuation roll extracts, and
               published tariff schedules (sourced from official public portals, not held as private owner records).
+            </li>
+            <li>
+              <strong className="text-surface-100">Commercial Checkout &amp; Payment Records:</strong>{' '}
+              Payment references, buyer email addresses, order metadata, and sealed dossier entitlements
+              processed through Stripe and PayFast.
+            </li>
+            <li>
+              <strong className="text-surface-100">Transactional Email &amp; Workspace Integrations:</strong>{' '}
+              Workspace invitation and commercial dossier recovery email delivery records (via Resend or
+              configured outbound webhooks) and user-initiated workspace integration requests such as
+              Google Meet space creation.
+            </li>
+            <li>
+              <strong className="text-surface-100">Geocoding &amp; Mapping Lookups:</strong>{' '}
+              Address strings, bulk CSV address enrichment queries, coordinates, and place or route
+              lookups routed to OpenCage, OpenStreetMap Nominatim, and Google Maps Platform.
             </li>
           </ul>
         </section>
