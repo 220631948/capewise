@@ -56,6 +56,7 @@ import { auth } from '@/lib/firebase';
 import { signInWithCustomToken } from 'firebase/auth';
 import { Building2, ArrowRight, Loader2, ShieldCheck } from 'lucide-react';
 import { motion } from 'motion/react';
+import { MotionConfigBridge } from '@/components/MotionConfigBridge';
 import { Button } from '@/components/ui/Button';
 import { WebGLBackground } from '@/components/ui/WebGLBackground';
 import { resolveInternalReturnDestination } from '@/utils/returnPath';
@@ -134,6 +135,7 @@ export const RegisterTenantPage: React.FC = () => {
 
   if (!user) {
     return (
+      <MotionConfigBridge>
       <div className="min-h-screen flex items-center justify-center bg-surface-950 p-4 relative overflow-hidden text-surface-50">
         <WebGLBackground className="opacity-20 pointer-events-none" />
         <motion.div 
@@ -159,10 +161,12 @@ export const RegisterTenantPage: React.FC = () => {
           <p className="mt-6 text-[10px] text-surface-200 uppercase tracking-widest font-semibold font-mono">Secure Professional Access</p>
         </motion.div>
       </div>
+      </MotionConfigBridge>
     );
   }
 
   return (
+    <MotionConfigBridge>
     <div className="min-h-screen flex flex-col items-center justify-center bg-surface-950 p-4 relative overflow-hidden text-surface-50 selection:bg-primary-500/30">
       <WebGLBackground className="opacity-40 mix-blend-screen" />
       
@@ -243,5 +247,6 @@ export const RegisterTenantPage: React.FC = () => {
         </div>
       </motion.div>
     </div>
+    </MotionConfigBridge>
   );
 };
