@@ -69,6 +69,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import { useRouteFocusReset } from '@/hooks/useRouteFocusReset';
 import { useScrollPaddingOffset } from '@/hooks/useScrollPaddingOffset';
 import { RouteErrorBoundary } from '@/components/layout/RouteErrorBoundary';
+import { PortalContainerProvider } from '@/contexts/PortalContainerContext';
 
 export const PublicLayout: React.FC = () => {
   const { user, logout } = useAuth();
@@ -78,6 +79,7 @@ export const PublicLayout: React.FC = () => {
   useRouteFocusReset();
   const headerRef = useRef<HTMLElement | null>(null);
   const [headerChromeHeight, setHeaderChromeHeight] = useState<number | null>(null);
+  const [portalContainer, setPortalContainer] = useState<HTMLDivElement | null>(null);
 
   useEffect(() => {
     setMobileNavOpen(false);
@@ -105,10 +107,11 @@ export const PublicLayout: React.FC = () => {
       : undefined;
 
   return (
-    <div
-      style={hudInsetStyle}
-      className="dark public-editorial min-h-screen flex flex-col bg-surface-950 text-surface-50 relative selection:bg-primary-500/30"
-    >
+    <PortalContainerProvider value={portalContainer}>
+      <div
+        style={hudInsetStyle}
+        className="dark public-editorial min-h-screen flex flex-col bg-surface-950 text-surface-50 relative selection:bg-primary-500/30"
+      >
       <a
         href="#main-content"
         className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-[100] focus:rounded-lg focus:bg-primary-600 focus:px-4 focus:py-2 focus:text-sm focus:font-bold focus:text-white focus:shadow-lg"
@@ -288,6 +291,8 @@ export const PublicLayout: React.FC = () => {
           </div>
         </div>
       </footer>
-    </div>
+      <div ref={setPortalContainer} data-portal-host="public-editorial" />
+      </div>
+    </PortalContainerProvider>
   );
 };
