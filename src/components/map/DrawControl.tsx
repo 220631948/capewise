@@ -34,6 +34,8 @@
  *   - Requires the map instance to be loaded before initialization.
  *   - Mode changes must be applied through the draw API, not directly.
  *   - 2026-09-07 perf: added onReady callback for deferred/lazy mounting lifecycle synchronization.
+ *   - 2026-12-29: Exported MapboxDrawMode and syncDrawMode helper; synced props.mode
+ *     to the MapboxDraw instance on mount and whenever props.mode changes.
  *
  * AI AGENT NOTES:
  *   - Clean up the draw instance on unmount to avoid listeners leaking.
@@ -53,13 +55,21 @@ import {
 
 import '@mapbox/mapbox-gl-draw/dist/mapbox-gl-draw.css';
 
-interface DrawControlProps {
+export type MapboxDrawMode =
+  | 'simple_select'
+  | 'direct_select'
+  | 'draw_point'
+  | 'draw_line_string'
+  | 'draw_polygon'
+  | 'draw_rectangle';
+
+export interface DrawControlProps {
   onReady?: (draw: MapboxDraw) => void;
   onCreate?: (evt: any) => void;
   onUpdate?: (evt: any) => void;
   onDelete?: (evt: any) => void;
   onSelectionChange?: (evt: any) => void;
-  mode?: 'simple_select' | 'direct_select' | 'draw_point' | 'draw_line_string' | 'draw_polygon' | 'draw_rectangle';
+  mode?: MapboxDrawMode;
   controls?: {
     point?: boolean;
     line_string?: boolean;
@@ -71,8 +81,28 @@ interface DrawControlProps {
   ref?: Ref<MapboxDraw>;
 }
 
+/**
+ * Safely applies a controlled MapboxDraw mode to an active MapboxDraw instance,
+ * skipping redundant transitions when the instance is already in that mode.
+ */
+export function syncDrawMode(
+  draw: (Pick<MapboxDraw, 'changeMode'> & { getMode?: () => string }) | null | undefined,
+  mode?: MapboxDrawMode,
+): boolean {
+  if (!draw || !mode) return false;
+  try {
+    if (typeof draw.getMode === 'function' && draw.getMode() === mode) {
+      return false;
+    }
+    draw.changeMode(mode as any);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export const DrawControl = (props: DrawControlProps) => {
-  const { ref } = props;
+  const { ref, mode } = props;
   const { current: map } = useMap();
   const drawRef = useRef<MapboxDraw | null>(null);
   const propsRef = useRef(props);
@@ -246,6 +276,7 @@ export const DrawControl = (props: DrawControlProps) => {
 
     drawRef.current = draw as unknown as MapboxDraw;
     map.getMap().addControl(drawRef.current as unknown as IControl, 'top-left');
+    syncDrawMode(drawRef.current, propsRef.current.mode);
     propsRef.current.onReady?.(drawRef.current);
 
     const onCreate = (e: any) => propsRef.current.onCreate?.(e);
@@ -282,6 +313,10 @@ export const DrawControl = (props: DrawControlProps) => {
       }
     };
   }, [map]);
+
+  useEffect(() => {
+    syncDrawMode(drawRef.current, mode);
+  }, [mode]);
 
   useImperativeHandle(ref, () => drawRef.current as MapboxDraw, []);
 

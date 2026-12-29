@@ -910,7 +910,8 @@ export function collectAllVectorFeatures(opts?: {
             MUNICIPALITY: p.municipality,
             VALUATION: p.valuationZar,
             category: 'cadastre',
-            layerId: 'wcgp-cadastre-vector'
+            layerId: 'wcgp-cadastre-vector',
+            dataProvenance: 'DEMO_FIXTURE_CADASTRE',
           }
         });
       });

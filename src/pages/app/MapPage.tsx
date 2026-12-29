@@ -633,7 +633,7 @@ export {
  * requested the mode — so both the click handler and the post-mount flush share this
  * one mapping.
  */
-import { applyDrawModeToControl } from './map/mapDrawModeControl';
+import { applyDrawModeToControl, toMapboxDrawMode } from './map/mapDrawModeControl';
 import {
   parseImportLayerParam,
   mergeImportLayerIntoActiveLayers,
@@ -729,6 +729,8 @@ export const MapPage = () => {
   // Task-2 perf: draw mode requested while DrawControl is still loading its
   // deferred chunk — flushed to the control in handleDrawReady (see below).
   const pendingDrawModeRef = useRef<DrawMode | null>(null);
+  // Active ephemeral measurement feature IDs drawn while SiteMeasurementHUD is active.
+  const measurementFeatureIdsRef = useRef<Set<string>>(new Set());
   const { toast } = useToast();
   const location = useLocation();
   const navigate = useNavigate();
@@ -3905,16 +3907,18 @@ export const MapPage = () => {
           }
         });
 
-        // Remove deleted or pending-delete drawings
+        // Remove deleted or pending-delete drawings (preserve active measurement features)
         currentIds.forEach((id) => {
-          if (id && !dbDrawingIds.includes(id as string)) {
+          if (id && !dbDrawingIds.includes(id as string) && !measurementFeatureIdsRef.current.has(String(id))) {
             draw.delete(id as string);
           }
         });
       } else {
-        // Hide all drawings
+        // Hide all drawings (preserve active measurement features while measuring)
         currentIds.forEach((id) => {
-          if (id) draw.delete(id as string);
+          if (id && !measurementFeatureIdsRef.current.has(String(id))) {
+            draw.delete(id as string);
+          }
         });
       }
     }
@@ -4164,6 +4168,39 @@ export const MapPage = () => {
     applyDrawModeToControl(drawRef.current, mode, () => setIsBufferPanelOpen(true));
   }, [setActiveLayers, setDrawMode, setDrawToolsActivated, setIsBufferPanelOpen]);
 
+  const handleClearMeasurement = useCallback(() => {
+    const draw = drawRef.current;
+    if (draw) {
+      const idsToDelete = new Set<string>(measurementFeatureIdsRef.current);
+      try {
+        const selectedIds = draw.getSelectedIds?.() ?? [];
+        for (const sid of selectedIds) {
+          if (sid !== undefined && sid !== null) {
+            idsToDelete.add(String(sid));
+          }
+        }
+      } catch {
+        // Ignore if MapboxDraw has no active selection
+      }
+      if (idsToDelete.size > 0) {
+        try {
+          draw.delete(Array.from(idsToDelete));
+        } catch {
+          for (const id of idsToDelete) {
+            try {
+              draw.delete(id);
+            } catch {
+              // Ignore already-deleted feature
+            }
+          }
+        }
+      }
+    }
+    measurementFeatureIdsRef.current.clear();
+    setLiveMeasurement(null);
+    setSelectedDrawingId(null);
+  }, [setLiveMeasurement, setSelectedDrawingId]);
+
   // Sync selection mode -> map draw mode for lasso/box
   const handleSelectionModeChange = useCallback((m: import("@/hooks/useSpatialSelection").SelectionMode) => {
     spatialSelection.setMode(m);
@@ -4236,6 +4273,12 @@ export const MapPage = () => {
     }
     checkProximityToCriticalUtilities(feature);
     calculateLiveMeasurement(feature);
+    if (isMeasuringMode) {
+      if (feature?.id !== undefined && feature?.id !== null) {
+        measurementFeatureIdsRef.current.add(String(feature.id));
+      }
+      return;
+    }
     let newDrawingId: string | null;
     try {
       newDrawingId = await createDrawing({
@@ -4281,6 +4324,9 @@ export const MapPage = () => {
     const feature = evt.features[0];
     checkProximityToCriticalUtilities(feature);
     calculateLiveMeasurement(feature);
+    if (feature?.id !== undefined && feature?.id !== null && measurementFeatureIdsRef.current.has(String(feature.id))) {
+      return;
+    }
     if (feature.id) {
       await updateDrawing(feature.id as string, {
         geometry: feature.geometry,
@@ -5549,7 +5595,7 @@ export const MapPage = () => {
                 spatialSelection={spatialSelection}
                 handleSelectionModeChange={handleSelectionModeChange}
                 drawMode={drawMode}
-                setDrawMode={setDrawMode}
+                setDrawMode={handleModeChange}
                 showBuffer={showBuffer}
                 setShowBuffer={setShowBuffer}
                 isMeasuringMode={isMeasuringMode}
@@ -5584,6 +5630,7 @@ export const MapPage = () => {
                   await executeIntersectDeal(dealData as IntersectDealPayload);
                 }}
                 getSelectionFeatures={() => collectAllVectorFeatures({ importedLayers, drawings })}
+                onClearMeasurement={handleClearMeasurement}
                 onShareLinkClick={handleShareMapLink}
               />
             
@@ -6745,6 +6792,7 @@ export const MapPage = () => {
                 <Suspense fallback={null}>
                   <DrawControl
                     ref={drawRef}
+                    mode={toMapboxDrawMode(drawMode)}
                     onReady={handleDrawReady}
                     onCreate={onDrawCreate}
                     onUpdate={onDrawUpdate}

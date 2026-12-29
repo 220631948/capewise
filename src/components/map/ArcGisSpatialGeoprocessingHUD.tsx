@@ -67,6 +67,12 @@
  *     transition-colors (HUD shell keeps a width-only transition on minimize);
  *     off-system emerald/amber/rose/purple palette classes migrated to
  *     state-success / state-warning / state-error / state-info.
+ *   - 2026-12-29: Connected parcel intersections and amenity scoring to live vector
+ *     features via spatialAnalysisBus (collectAllVectorFeatures + queryFeaturesInPolygon /
+ *     queryIntersectingFeatures) and viewport rendered features; retained
+ *     CADASTRE_PARCELS_STORE and METRO_AMENITY_BENCHMARKS strictly as explicit
+ *     DEMO_FIXTURE_CADASTRE fallbacks with visible header/list badges, dataProvenance
+ *     tagging on GeoJSON/CSV/deal exports, and explicit confirmation gating for demo deals.
  *
  * AI AGENT NOTES:
  *   - Center coordinates must always be [longitude, latitude] EPSG:4326
@@ -74,7 +80,8 @@
  * ============================================================
  */
 
-import React, { useState, useMemo, useEffect, useRef } from 'react';
+import React, { useState, useMemo, useEffect, useRef, type RefObject } from 'react';
+import type { MapRef } from 'react-map-gl/maplibre';
 import { formatZar } from '@/utils/formatters';
 import { downloadBlob } from '@/utils/blobDownload';
 import { 
@@ -93,42 +100,46 @@ import {
   Maximize2,
   Minimize2,
   Sliders,
-  Check
+  Check,
+  AlertTriangle
 } from 'lucide-react';
-import booleanIntersects from '@turf/boolean-intersects';
-import booleanPointInPolygon from '@turf/boolean-point-in-polygon';
-import distance from '@turf/distance';
-import { point, polygon } from '@turf/helpers';
+import { point } from '@turf/helpers';
 // Aliased: the call site binds a local `const buffer`, which would shadow the import.
 import turfBuffer from '@turf/buffer';
 import { Button } from '@/components/ui/Button';
 import { useToast } from '@/components/ui/useToast';
-import { CADASTRE_PARCELS_STORE, CadastreParcelRecord } from '@/source_connectors/cctOpenDataClient';
+import {
+  CADASTRE_PARCELS_STORE,
+  CADASTRE_PARCELS_STORE_PROVENANCE,
+  type CadastreParcelRecord,
+} from '@/source_connectors/cctOpenDataClient';
 import { SpatialComputationService } from '@/services/SpatialComputationService';
+import { collectAllVectorFeatures } from '@/services/spatialAnalysisBus';
+import { computeAABB } from '@/utils/spatialFilter';
+import { queryScopedRenderedFeatures } from '@/utils/scopedViewportQuery';
+import { getVectorActiveLayersVersion } from '@/utils/featureId';
 import { cn } from '@/lib/utils';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/Tabs';
+import {
+  LIVE_MUNICIPAL_PROVENANCE,
+  buildGeoprocessingCsv,
+  buildGeoprocessingDealPayload,
+  buildGeoprocessingGeoJson,
+  computeAmenityMatrix,
+  intersectGeoprocessingParcels,
+  isValidEpsg4326Coordinate,
+  type AmenityBenchmarkPoint,
+  type GeoprocessingAmenityMatrixSummary,
+  type GeoprocessingAmenityScoreResult,
+  type GeoprocessingDataProvenance,
+  type GeoprocessingParcelRecord,
+} from './geoprocessingDataAdapter';
 
-export interface AmenityScoreResult {
-  category: string;
-  name: string;
-  iconName: 'school' | 'hospital' | 'police' | 'transit' | 'park';
-  count: number;
-  nearestDistanceMeters: number;
-  walkingMinutes: number;
-  score: number; // 0 - 100
-  status: 'optimal' | 'adequate' | 'deficient';
-}
+export type AmenityScoreResult = GeoprocessingAmenityScoreResult;
+export type AmenityMatrixSummary = GeoprocessingAmenityMatrixSummary;
 
-export interface AmenityMatrixSummary {
-  overallScore: number; // 0 - 100
-  walkabilityIndex: number;
-  transitIndex: number;
-  socialIndex: number;
-  categories: AmenityScoreResult[];
-}
-
-// Statutory Reference POIs for Cape Town Metro
-const METRO_AMENITY_BENCHMARKS = [
+// Explicit fallback reference POIs for Cape Town Metro (used only when no live POI layers are loaded)
+const METRO_AMENITY_BENCHMARKS: AmenityBenchmarkPoint[] = [
   // Schools & Education
   { name: 'South Peninsula High School', category: 'school', coordinates: [18.4740, -34.0565] },
   { name: 'Cafda Primary School', category: 'school', coordinates: [18.4710, -34.0592] },
@@ -175,7 +186,18 @@ interface ArcGisSpatialGeoprocessingHUDProps {
   onBufferGenerated?: (bufferGeoJson: any) => void;
   onSelectParcels?: (parcels: CadastreParcelRecord[]) => void;
   onOpenSpreadsheet?: (parcels: CadastreParcelRecord[]) => void;
-  onCreateDeal?: (dealData: { parcelId: string; projectName: string; address: string; value: number; notes: string }) => void;
+  onCreateDeal?: (dealData: {
+    parcelId: string;
+    projectName: string;
+    address: string;
+    value: number;
+    notes: string;
+    dataProvenance?: GeoprocessingDataProvenance;
+  }) => void;
+  /** Optional live vector feature collector (defaults to collectAllVectorFeatures). */
+  getLiveFeatures?: () => GeoJSON.Feature[];
+  /** Optional map reference for querying live rendered viewport layers. */
+  mapRef?: RefObject<MapRef | null>;
 }
 
 const BUFFER_PRESETS = [50, 100, 250, 500, 1000, 2000];
@@ -188,13 +210,17 @@ export const ArcGisSpatialGeoprocessingHUD: React.FC<ArcGisSpatialGeoprocessingH
   onBufferGenerated,
   onSelectParcels,
   onOpenSpreadsheet,
-  onCreateDeal
+  onCreateDeal,
+  getLiveFeatures,
+  mapRef,
 }) => {
   const { toast } = useToast();
   const [bufferRadiusMeters, setBufferRadiusMeters] = useState<number>(500);
   const [activeTab, setActiveTab] = useState<'geoprocess' | 'amenity' | 'parcels'>('geoprocess');
   const [selectedParcelIds, setSelectedParcelIds] = useState<string[]>([]);
   const [isMinimized, setIsMinimized] = useState(false);
+  const [pendingDemoDealConfirm, setPendingDemoDealConfirm] = useState(false);
+  const [liveLayerVersion, setLiveLayerVersion] = useState<number>(() => getVectorActiveLayersVersion());
 
   const isMountedRef = useRef(true);
   useEffect(() => {
@@ -204,12 +230,27 @@ export const ArcGisSpatialGeoprocessingHUD: React.FC<ArcGisSpatialGeoprocessingH
     };
   }, []);
 
+  // Refresh live vector snapshot when ActiveVectorLayer publishes schema/layer updates
+  useEffect(() => {
+    if (!isOpen) return;
+    setLiveLayerVersion(getVectorActiveLayersVersion());
+    const handleLayerUpdate = () => {
+      if (isMountedRef.current) {
+        setLiveLayerVersion(getVectorActiveLayersVersion());
+      }
+    };
+    window.addEventListener('vector-layer-schema-diagnostics', handleLayerUpdate);
+    return () => {
+      window.removeEventListener('vector-layer-schema-diagnostics', handleLayerUpdate);
+    };
+  }, [isOpen]);
+
   const centerLng = center?.[0];
   const centerLat = center?.[1];
 
   // Compute live geodesic buffer with Turf.js
   const bufferGeoJson = useMemo(() => {
-    if (!isOpen || !centerLng || !centerLat || (Math.abs(centerLng) < 0.001 && Math.abs(centerLat) < 0.001)) {
+    if (!isOpen || !isValidEpsg4326Coordinate([centerLng, centerLat])) {
       return null;
     }
     try {
@@ -240,27 +281,63 @@ export const ArcGisSpatialGeoprocessingHUD: React.FC<ArcGisSpatialGeoprocessingH
     return bufferGeoJson;
   }, [isOpen, activePolygon, bufferGeoJson]);
 
-  // Live Spatial Intersect with Cadastre Parcels Store
-  const intersectedParcels: CadastreParcelRecord[] = useMemo(() => {
-    if (!isOpen || !effectiveQueryPolygon) return [];
+  // Collect live vector features from spatialAnalysisBus + rendered viewport layers
+  const liveVectorFeatures: GeoJSON.Feature[] = useMemo(() => {
+    if (!isOpen) return [];
+    // Reference liveLayerVersion so memo refreshes when ActiveVectorLayer updates
+    void liveLayerVersion;
 
-    return CADASTRE_PARCELS_STORE.filter(parcel => {
-      try {
-        const parcelPt = point([parcel.center.lng, parcel.center.lat]);
-        const isInside = booleanPointInPolygon(parcelPt, effectiveQueryPolygon);
-        if (isInside) return true;
+    const busFeatures = getLiveFeatures ? getLiveFeatures() : collectAllVectorFeatures();
+    const combined: GeoJSON.Feature[] = Array.isArray(busFeatures) ? [...busFeatures] : [];
 
-        // If parcel has polygon coordinates, check polygon-polygon intersection
-        if (parcel.coordinates && parcel.coordinates.length > 0) {
-          const parcelPoly = polygon(parcel.coordinates);
-          return booleanIntersects(parcelPoly, effectiveQueryPolygon);
+    try {
+      const mapInstance = mapRef?.current?.getMap?.();
+      if (mapInstance && effectiveQueryPolygon?.geometry) {
+        const queryBBox = computeAABB(effectiveQueryPolygon.geometry);
+        const rendered = queryScopedRenderedFeatures(mapInstance as any, {
+          bbox: queryBBox ?? undefined,
+        });
+        if (Array.isArray(rendered) && rendered.length > 0) {
+          for (const rf of rendered) {
+            if (rf && (rf as GeoJSON.Feature).geometry) {
+              combined.push(rf as unknown as GeoJSON.Feature);
+            }
+          }
         }
-        return false;
-      } catch {
-        return false;
       }
+    } catch {
+      // Viewport query is best-effort; bus features remain primary
+    }
+
+    return combined;
+  }, [isOpen, getLiveFeatures, mapRef, effectiveQueryPolygon, liveLayerVersion]);
+
+  // Live Spatial Intersect with municipal cadastre layers (explicit DEMO_FIXTURE_CADASTRE fallback only)
+  const parcelQueryResult = useMemo(() => {
+    if (!isOpen || !effectiveQueryPolygon) {
+      return {
+        parcels: [] as GeoprocessingParcelRecord[],
+        dataProvenance: LIVE_MUNICIPAL_PROVENANCE as GeoprocessingDataProvenance,
+        isDemoFallback: false,
+        liveFeatureCount: 0,
+      };
+    }
+
+    return intersectGeoprocessingParcels({
+      queryPolygon: effectiveQueryPolygon,
+      liveFeatures: liveVectorFeatures,
+      fallbackStore: CADASTRE_PARCELS_STORE,
     });
-  }, [isOpen, effectiveQueryPolygon]);
+  }, [isOpen, effectiveQueryPolygon, liveVectorFeatures]);
+
+  const intersectedParcels = parcelQueryResult.parcels;
+  const parcelDataProvenance = parcelQueryResult.dataProvenance;
+  const isDemoFallback = parcelQueryResult.isDemoFallback;
+
+  // Reset pending demo deal confirmation whenever selection, provenance, or open state changes
+  useEffect(() => {
+    setPendingDemoDealConfirm(false);
+  }, [isOpen, parcelDataProvenance, selectedParcelIds]);
 
   // Update selected IDs when intersected parcels change
   const lastSelectedIdsRef = useRef<string>('');
@@ -278,96 +355,28 @@ export const ArcGisSpatialGeoprocessingHUD: React.FC<ArcGisSpatialGeoprocessingH
     }
   }, [isOpen, intersectedParcels, onSelectParcels]);
 
-  // Calculate Spatial Join & Amenity Scoring Matrix
+  // Calculate Spatial Join & Amenity Scoring Matrix from live POI layers (explicit fallback only)
   const amenityMatrix: AmenityMatrixSummary = useMemo(() => {
-    if (!isOpen || !centerLng || !centerLat) {
+    if (!isOpen || !isValidEpsg4326Coordinate([centerLng, centerLat])) {
       return {
         overallScore: 0,
         walkabilityIndex: 0,
         transitIndex: 0,
         socialIndex: 0,
-        categories: []
+        categories: [],
+        dataProvenance: CADASTRE_PARCELS_STORE_PROVENANCE,
+        isDemoFallback: true,
+        livePoiCount: 0,
       };
     }
-    const originPoint = point([centerLng, centerLat]);
 
-    const categoriesConfig: { category: string; name: string; iconName: AmenityScoreResult['iconName']; maxOptimalDist: number }[] = [
-      { category: 'school', name: 'Schools & Education', iconName: 'school', maxOptimalDist: 800 },
-      { category: 'hospital', name: 'Hospitals & Healthcare', iconName: 'hospital', maxOptimalDist: 1500 },
-      { category: 'police', name: 'Police & Public Safety', iconName: 'police', maxOptimalDist: 2000 },
-      { category: 'transit', name: 'Train Stations & Transit', iconName: 'transit', maxOptimalDist: 1000 },
-      { category: 'park', name: 'Parks & Open Spaces', iconName: 'park', maxOptimalDist: 600 }
-    ];
-
-    const results: AmenityScoreResult[] = categoriesConfig.map(cfg => {
-      const matchingPois = METRO_AMENITY_BENCHMARKS.filter(p => p.category === cfg.category);
-      
-      let nearestDistM = 999999;
-      let countWithinBuffer = 0;
-
-      matchingPois.forEach(poi => {
-        const poiPt = point(poi.coordinates);
-        const distKm = distance(originPoint, poiPt, { units: 'kilometers' });
-        const distM = Math.round(distKm * 1000);
-        
-        if (distM < nearestDistM) {
-          nearestDistM = distM;
-        }
-
-        if (distM <= bufferRadiusMeters) {
-          countWithinBuffer++;
-        }
-      });
-
-      // Walking time at ~80m / min
-      const walkingMins = Math.max(1, Math.round(nearestDistM / 80));
-
-      // Calculate category score (0-100)
-      let score = 100;
-      if (nearestDistM > cfg.maxOptimalDist) {
-        const excess = nearestDistM - cfg.maxOptimalDist;
-        score = Math.max(10, Math.round(100 - (excess / 30)));
-      }
-
-      let status: AmenityScoreResult['status'] = 'optimal';
-      if (score < 50) status = 'deficient';
-      else if (score < 80) status = 'adequate';
-
-      return {
-        category: cfg.category,
-        name: cfg.name,
-        iconName: cfg.iconName,
-        count: countWithinBuffer,
-        nearestDistanceMeters: nearestDistM,
-        walkingMinutes: walkingMins,
-        score,
-        status
-      };
+    return computeAmenityMatrix({
+      center: [centerLng, centerLat],
+      bufferRadiusMeters,
+      liveFeatures: liveVectorFeatures,
+      fallbackBenchmarks: METRO_AMENITY_BENCHMARKS,
     });
-
-    // Sub-indices
-    const walkabilityIndex = Math.round(
-      ((results.find(r => r.category === 'park')?.score || 70) * 0.5) +
-      ((results.find(r => r.category === 'school')?.score || 70) * 0.5)
-    );
-
-    const transitIndex = results.find(r => r.category === 'transit')?.score || 65;
-
-    const socialIndex = Math.round(
-      ((results.find(r => r.category === 'hospital')?.score || 65) * 0.5) +
-      ((results.find(r => r.category === 'police')?.score || 65) * 0.5)
-    );
-
-    const overallScore = Math.round((walkabilityIndex * 0.35) + (transitIndex * 0.35) + (socialIndex * 0.30));
-
-    return {
-      overallScore,
-      walkabilityIndex,
-      transitIndex,
-      socialIndex,
-      categories: results
-    };
-  }, [isOpen, centerLng, centerLat, bufferRadiusMeters]);
+  }, [isOpen, centerLng, centerLat, bufferRadiusMeters, liveVectorFeatures]);
 
   // Aggregate Metrics for Intersected Parcels
   const aggregateMetrics = useMemo(() => {
@@ -423,78 +432,46 @@ export const ArcGisSpatialGeoprocessingHUD: React.FC<ArcGisSpatialGeoprocessingH
     }
   };
 
-  // Handle Export GeoJSON
+  // Handle Export GeoJSON (with explicit dataProvenance on every feature)
   const handleExportGeoJson = () => {
     const active = intersectedParcels.filter(p => selectedParcelIds.includes(p.id));
-    const featureCollection = {
-      type: 'FeatureCollection',
-      features: [
-        ...(effectiveQueryPolygon ? [{
-          type: 'Feature',
-          geometry: effectiveQueryPolygon.geometry,
-          properties: {
-            layerType: 'analysis_buffer',
-            radiusMeters: bufferRadiusMeters,
-            amenityScore: amenityMatrix.overallScore,
-            datum: 'EPSG:4326 WGS84'
-          }
-        }] : []),
-        ...active.map(p => ({
-          type: 'Feature',
-          geometry: p.coordinates ? {
-            type: 'Polygon',
-            coordinates: p.coordinates
-          } : {
-            type: 'Point',
-            coordinates: [p.center.lng, p.center.lat]
-          },
-          properties: {
-            erfNumber: p.erfNumber,
-            address: p.address,
-            suburb: p.suburb,
-            zoningCode: p.zoningCode,
-            valuationZar: p.valuationZar,
-            extentM2: p.extentM2 || Math.round(p.valuationZar / 2800) || 500,
-            datum: 'EPSG:4326 WGS84'
-          }
-        }))
-      ]
-    };
+    const featureCollection = buildGeoprocessingGeoJson({
+      effectiveQueryPolygon,
+      bufferRadiusMeters,
+      amenityScore: amenityMatrix.overallScore,
+      parcels: active,
+      dataProvenance: parcelDataProvenance,
+    });
 
     const blob = new Blob([JSON.stringify(featureCollection, null, 2)], { type: 'application/geo+json' });
     downloadBlob(blob, `arcgis-geoprocessing-parcels-${new Date().toISOString().slice(0, 10)}.geojson`);
     toast({
-      title: "GeoJSON Exported",
-      description: `Exported ${active.length} parcels + buffer geometry.`
+      title: isDemoFallback ? "Demo GeoJSON Exported" : "GeoJSON Exported",
+      description: isDemoFallback
+        ? `Exported ${active.length} fallback records tagged as ${CADASTRE_PARCELS_STORE_PROVENANCE}.`
+        : `Exported ${active.length} live municipal parcels + buffer geometry (${parcelDataProvenance}).`,
     });
   };
 
-  // Handle Export CSV
+  // Handle Export CSV (with explicit dataProvenance on every row)
   const handleExportCsv = () => {
     const active = intersectedParcels.filter(p => selectedParcelIds.includes(p.id));
-    const headers = ['Erf Number', 'Address', 'Suburb', 'Zoning Code', 'Extent (m²)', 'Valuation (ZAR)', 'Longitude', 'Latitude'];
-    const rows = active.map(p => [
-      `"${p.erfNumber}"`,
-      `"${p.address}"`,
-      `"${p.suburb}"`,
-      `"${p.zoningCode}"`,
-      p.extentM2 || Math.round(p.valuationZar / 2800) || 500,
-      p.valuationZar,
-      p.center.lng,
-      p.center.lat
-    ]);
-
-    const csvContent = [headers.join(','), ...rows.map(r => r.join(','))].join('\r\n');
+    const csvContent = buildGeoprocessingCsv({
+      parcels: active,
+      dataProvenance: parcelDataProvenance,
+    });
     const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
     downloadBlob(blob, `arcgis-geoprocessing-parcels-${new Date().toISOString().slice(0, 10)}.csv`);
     toast({
-      title: "CSV Exported",
-      description: `Exported ${active.length} records in RFC 4180 format.`
+      title: isDemoFallback ? "Demo CSV Exported" : "CSV Exported",
+      description: isDemoFallback
+        ? `Exported ${active.length} fallback records tagged as ${CADASTRE_PARCELS_STORE_PROVENANCE}.`
+        : `Exported ${active.length} live records with provenance in RFC 4180 format.`,
     });
   };
 
-  // Create Deal from selected parcels
-  const handleCreateDealFromSelection = () => {
+  // Create Deal from selected parcels (blocks silent creation from DEMO_FIXTURE_CADASTRE)
+  const handleCreateDealFromSelection = (confirmedDemoOverride = false) => {
     const active = intersectedParcels.filter(p => selectedParcelIds.includes(p.id));
     if (active.length === 0) {
       toast({
@@ -505,16 +482,21 @@ export const ArcGisSpatialGeoprocessingHUD: React.FC<ArcGisSpatialGeoprocessingH
       return;
     }
 
-    const first = active[0];
-    const dealPayload = {
-      parcelId: first.id,
-      projectName: active.length === 1 
-        ? `${first.address || `Erf ${first.erfNumber}`} Acquisition`
-        : `${first.suburb} Multi-Parcel Assembly (${active.length} Erven)`,
-      address: active.length === 1 ? first.address : `${first.suburb} Cadastre Assembly (${active.map(p => `Erf ${p.erfNumber}`).join(', ')})`,
-      value: aggregateMetrics.totalValuation,
-      notes: `Zoning: ${Object.keys(aggregateMetrics.zoningCounts).join(', ')} • Total Area: ${aggregateMetrics.totalExtentM2.toLocaleString()} m² • Est. Rates: ${formatZar(aggregateMetrics.totalMonthlyRates)}/mo • Amenity Score: ${amenityMatrix.overallScore}/100.`
-    };
+    if (isDemoFallback && !confirmedDemoOverride) {
+      setPendingDemoDealConfirm(true);
+      return;
+    }
+
+    setPendingDemoDealConfirm(false);
+    const dealPayload = buildGeoprocessingDealPayload({
+      parcels: active,
+      totalValuation: aggregateMetrics.totalValuation,
+      totalExtentM2: aggregateMetrics.totalExtentM2,
+      totalMonthlyRates: aggregateMetrics.totalMonthlyRates,
+      zoningCounts: aggregateMetrics.zoningCounts,
+      amenityScore: amenityMatrix.overallScore,
+      dataProvenance: parcelDataProvenance,
+    });
 
     if (onCreateDeal) {
       onCreateDeal(dealPayload);
@@ -548,12 +530,23 @@ export const ArcGisSpatialGeoprocessingHUD: React.FC<ArcGisSpatialGeoprocessingH
             <Compass className="w-5 h-5" />
           </div>
           <div>
-            <div className="flex items-center gap-2">
+            <div className="flex items-center flex-wrap gap-1.5">
               <h2 className="text-sm font-bold text-fg-primary font-display">
                 ArcGIS Pro Geoprocessing Engine
               </h2>
-              <span className="text-[10px] font-mono font-bold bg-primary-500/20 text-primary-700 dark:text-primary-300 border border-primary-500/40 px-1.5 py-0.2 rounded">
+              <span className="text-[10px] font-mono font-bold bg-primary-500/20 text-primary-700 dark:text-primary-300 border border-primary-500/40 px-1.5 py-0.5 rounded">
                 Turf.js Geodesic
+              </span>
+              <span
+                data-testid="geoprocessing-header-provenance-badge"
+                className={cn(
+                  "text-[10px] font-mono font-bold px-1.5 py-0.5 rounded border",
+                  isDemoFallback
+                    ? "bg-state-warning/15 text-state-warning border-state-warning/40"
+                    : "bg-state-success/15 text-state-success border-state-success/40"
+                )}
+              >
+                {isDemoFallback ? CADASTRE_PARCELS_STORE_PROVENANCE : 'Live Municipal Layers'}
               </span>
             </div>
             <p className="text-[10px] text-surface-500 tabular-nums font-mono font-semibold">
@@ -800,6 +793,28 @@ export const ArcGisSpatialGeoprocessingHUD: React.FC<ArcGisSpatialGeoprocessingH
             {/* TAB 3: SELECTED PARCELS LIST */}
             <TabsContent value="parcels" className="mt-0">
               <div className="space-y-3">
+                <div
+                  data-testid="geoprocessing-parcels-provenance-banner"
+                  className={cn(
+                    "flex items-center justify-between gap-2 rounded-xl border px-3 py-2 text-[11px]",
+                    isDemoFallback
+                      ? "border-state-warning/40 bg-state-warning/10 text-state-warning"
+                      : "border-state-success/30 bg-state-success/10 text-state-success"
+                  )}
+                >
+                  <div className="flex items-center gap-1.5 font-semibold">
+                    {isDemoFallback && <AlertTriangle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />}
+                    <span>
+                      {isDemoFallback
+                        ? 'Fallback Demo Records (No live municipal cadastre loaded)'
+                        : 'Source: Live Municipal Cadastre Layers'}
+                    </span>
+                  </div>
+                  <span className="font-mono font-bold text-[10px] shrink-0">
+                    {parcelDataProvenance}
+                  </span>
+                </div>
+
                 <div className="flex items-center justify-between text-xs border-b border-border-default/70 pb-2">
                   <div className="flex items-center gap-2">
                     <button
@@ -865,6 +880,42 @@ export const ArcGisSpatialGeoprocessingHUD: React.FC<ArcGisSpatialGeoprocessingH
           </div>
           </Tabs>
 
+          {/* Explicit confirmation guardrail for DEMO_FIXTURE_CADASTRE deal creation */}
+          {pendingDemoDealConfirm && isDemoFallback && (
+            <div
+              role="alert"
+              data-testid="demo-deal-confirmation-banner"
+              className="px-4 py-3 border-t border-state-warning/40 bg-state-warning/10 text-fg-primary flex flex-col gap-2 shrink-0"
+            >
+              <div className="flex items-start gap-2 text-xs">
+                <AlertTriangle className="w-4 h-4 text-state-warning shrink-0 mt-0.5" aria-hidden="true" />
+                <div>
+                  <p className="font-bold text-state-warning">
+                    Confirm Demo Fixture Deal ({CADASTRE_PARCELS_STORE_PROVENANCE})
+                  </p>
+                  <p className="text-[11px] text-fg-secondary mt-0.5">
+                    No live municipal cadastre layer is loaded. Creating a deal now will use synthetic fallback records tagged with {CADASTRE_PARCELS_STORE_PROVENANCE}.
+                  </p>
+                </div>
+              </div>
+              <div className="flex items-center justify-end gap-2">
+                <Button
+                  variant="outline"
+                  onClick={() => setPendingDemoDealConfirm(false)}
+                  className="min-h-[44px] h-11 px-3 rounded-xl text-xs font-semibold border-border-default bg-elevated text-fg-secondary hover:bg-muted cursor-pointer"
+                >
+                  Cancel
+                </Button>
+                <Button
+                  onClick={() => handleCreateDealFromSelection(true)}
+                  className="min-h-[44px] h-11 px-3.5 rounded-xl text-xs font-bold bg-state-warning-solid text-state-warning-on-solid border-0 cursor-pointer"
+                >
+                  Confirm Demo Deal
+                </Button>
+              </div>
+            </div>
+          )}
+
           {/* Action Footer */}
           <div className="p-4 border-t border-border-default/70 bg-muted/80 flex flex-col sm:flex-row items-center justify-between gap-2.5 shrink-0">
             <div className="flex items-center gap-2 w-full sm:w-auto">
@@ -904,12 +955,12 @@ export const ArcGisSpatialGeoprocessingHUD: React.FC<ArcGisSpatialGeoprocessingH
             </div>
 
             <Button
-              onClick={handleCreateDealFromSelection}
+              onClick={() => handleCreateDealFromSelection(false)}
               disabled={aggregateMetrics.count === 0}
               className="min-h-[44px] bg-primary-600 hover:bg-primary-500 text-surface-50 font-bold text-xs h-11 px-4 rounded-xl shadow-lg shadow-primary-600/30 w-full sm:w-auto cursor-pointer border-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
             >
               <Briefcase className="w-3.5 h-3.5 mr-1.5" />
-              + Create Deal ({aggregateMetrics.count})
+              {isDemoFallback ? `+ Create Demo Deal (${aggregateMetrics.count})` : `+ Create Deal (${aggregateMetrics.count})`}
             </Button>
           </div>
         </>

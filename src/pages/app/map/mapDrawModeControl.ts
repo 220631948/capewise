@@ -31,6 +31,7 @@
  * CHANGE NOTES:
  *   - 2026-11-05: Extracted from MapPage.tsx applyDrawModeToControl;
  *     behavior preserved verbatim including the 'edit' fall-through no-op.
+ *   - 2026-12-29: Added toMapboxDrawMode helper for controlled DrawControl mode prop sync.
  *
  * AI AGENT NOTES:
  *   - Invariant: null draw is a no-op (guard clause first).
@@ -41,6 +42,30 @@
 
 import type MapboxDraw from "@mapbox/mapbox-gl-draw";
 import type { DrawMode } from "@/components/map/DrawToolbar";
+import type { MapboxDrawMode } from "@/components/map/DrawControl";
+
+/**
+ * Pure mapping from CapeWise DrawMode to MapboxDraw mode name.
+ * Returns undefined for 'edit' (preserving the deliberate fall-through no-op).
+ */
+export function toMapboxDrawMode(mode: DrawMode): MapboxDrawMode | undefined {
+  switch (mode) {
+    case "select":
+      return "simple_select";
+    case "point":
+      return "draw_point";
+    case "line":
+      return "draw_line_string";
+    case "polygon":
+      return "draw_polygon";
+    case "square":
+      return "draw_rectangle";
+    case "radius":
+      return "simple_select";
+    default:
+      return undefined;
+  }
+}
 
 /**
  * Map a toolbar DrawMode onto a MapboxDraw instance.

@@ -37,6 +37,10 @@
  *   Output: Dispatches geometric actions, measurements, and buffer results
  *
  * CHANGE NOTES:
+ *   - 2026-12-29: Updated SiteMeasurementHUD onClear to delete active measurement features
+ *     via onClearMeasurement and reset liveMeasurement; updated onClose to clear both
+ *     isMeasuringMode and liveMeasurement while returning to 'select' mode; passed
+ *     getSelectionFeatures and mapRef to ArcGisSpatialGeoprocessingHUD for live queries.
  *   - 2026-12-26: Converted SiteMeasurementHUD and ArcGisSpatialGeoprocessingHUD to React.lazy() inside existing local Suspense wrappers.
  *    - 2026-11-29 (unslop pass 8/9): the intersecting-parcel count is now quiet mono
  *     text with a centre-dot separator instead of a filled rounded-full pill (L4).
@@ -116,6 +120,8 @@ export interface MapToolsZoneProps {
   onCreateDeal?: (dealData: any) => Promise<void> | void;
   /** Returns the current vector feature snapshot for attribute/location queries. */
   getSelectionFeatures?: () => GeoJSON.Feature[];
+  /** Deletes active measurement features from DrawControl and resets measurement state. */
+  onClearMeasurement?: () => void;
   /** Copies a shareable map link for the current viewport and active layers. */
   onShareLinkClick?: () => void;
 }
@@ -155,6 +161,7 @@ export const MapToolsZone: React.FC<MapToolsZoneProps> = ({
   onOpenSpreadsheet,
   onCreateDeal,
   getSelectionFeatures,
+  onClearMeasurement,
   onShareLinkClick,
 }) => {
   const [isQueryBuilderOpen, setIsQueryBuilderOpen] = React.useState(false);
@@ -417,8 +424,15 @@ export const MapToolsZone: React.FC<MapToolsZoneProps> = ({
               onModeChange={(mode) => setDrawMode(mode)}
               measurement={liveMeasurement}
               selectedErfArea={selectedErf?.areaSqm}
-              onClear={() => setLiveMeasurement(null)}
-              onClose={() => setIsMeasuringMode(false)}
+              onClear={() => {
+                onClearMeasurement?.();
+                setLiveMeasurement(null);
+              }}
+              onClose={() => {
+                setIsMeasuringMode(false);
+                setLiveMeasurement(null);
+                setDrawMode("select");
+              }}
             />
           </Suspense>
         </div>
@@ -502,6 +516,8 @@ export const MapToolsZone: React.FC<MapToolsZoneProps> = ({
             onBufferGenerated={onBufferGenerated}
             onOpenSpreadsheet={onOpenSpreadsheet}
             onCreateDeal={onCreateDeal}
+            getLiveFeatures={getSelectionFeatures}
+            mapRef={mapRef}
           />
         </Suspense>
       )}
