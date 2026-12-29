@@ -27,6 +27,8 @@
  *   Input:  parcel identity (sg26, erf number, suburb), optional dependencies
  *   Output: DevelopmentPrecedentResult with evidence tier and provenance
  * CHANGE NOTES:
+ *   - 2026-12-29: Added queryBuildingPlanApprovalsInBbox() for EPSG:4326
+ *     envelope queries against BUILDING_PLAN_REGISTER_URL (8s timeout).
  *   - 2026-11-30: Initial release. Backs the development-precedent vertical on
  *     the official CoCT building-plan register (ArcGIS Online item
  *     a9a32e2ecc074b318ee0ad136fb7e2af, City open-data Terms of Use).
@@ -50,6 +52,7 @@ import {
   getSpatialMirrorBackend,
   type SpatialMirrorBackend,
 } from '../mirror/spatialMirrorStore';
+import { validateWgs84Bbox, type Wgs84Bbox } from '../../utils/coordinateGuards';
 
 export const BUILDING_PLAN_REGISTER_URL =
   'https://services6.arcgis.com/nyYfO9SxHU2ChQd9/arcgis/rest/services/Building_Plan_Approvals_2014_to_2025/FeatureServer/0/query';
@@ -582,4 +585,148 @@ export async function queryDevelopmentPrecedent(
       syncedAt: null,
     },
   });
+}
+
+export interface BuildingPlanBboxRecord {
+  caseId: string;
+  erfNumber: string;
+  suburb: string;
+  caseType: string | null;
+  workDescription: string | null;
+  stage: DevelopmentPrecedentStage;
+  submissionDate: string | null;
+  approvalDate: string | null;
+  commencementDate: string | null;
+  completionDate: string | null;
+  areaNewWorkSqm: number | null;
+  numberOfUnits: number | null;
+  buildingWorkValueZar: number | null;
+}
+
+export interface BuildingPlanBboxResult {
+  records: BuildingPlanBboxRecord[];
+  retrievedAt: string;
+  endpoint: string;
+  unavailableReason: 'timeout' | 'upstream_error' | 'invalid_response' | null;
+}
+
+/**
+ * Query CoCT Building Plan Approvals within an EPSG:4326 bounding box
+ * using esriGeometryEnvelope (inSR=4326, outSR=4326) with an 8-second default timeout.
+ */
+export async function queryBuildingPlanApprovalsInBbox(
+  bbox: Wgs84Bbox,
+  deps: DevelopmentPrecedentDependencies & { maxFeatures?: number } = {},
+): Promise<BuildingPlanBboxResult> {
+  const validation = validateWgs84Bbox(bbox);
+  if (!validation.valid) {
+    throw new DevelopmentPrecedentInputError(validation.reason);
+  }
+
+  const fetchImpl = deps.fetchImpl ?? fetch;
+  const now = deps.now ?? (() => new Date());
+  const timeoutMs = deps.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+  const endpoint = deps.endpoint ?? BUILDING_PLAN_REGISTER_URL;
+  const maxFeatures = Math.min(Math.max(1, deps.maxFeatures ?? 100), 200);
+  const retrievedAt = now().toISOString();
+
+  const [xmin, ymin, xmax, ymax] = validation.bbox;
+  const params = new URLSearchParams({
+    where: '1=1',
+    geometryType: 'esriGeometryEnvelope',
+    spatialRel: 'esriSpatialRelIntersects',
+    inSR: '4326',
+    outSR: '4326',
+    geometry: JSON.stringify({ xmin, ymin, xmax, ymax, spatialReference: { wkid: 4326 } }),
+    outFields: [
+      'Case_ID',
+      'ERF_Number',
+      'Suburb',
+      'Case_Type',
+      'Type_of_Work_Description',
+      'Submission_Date',
+      'Approval_Date',
+      'Commencement_Date',
+      'Completion_Date',
+      'Area_of_New_Work',
+      'Number_of_Units',
+      'Building_Work_Value',
+      'Financial_Year',
+      'District_Office__',
+    ].join(','),
+    resultRecordCount: String(maxFeatures),
+    returnGeometry: 'false',
+    f: 'json',
+  });
+
+  let payload: { features?: ArcGisFeature[] };
+  try {
+    const fetchInit: RequestInit = {
+      headers: { Accept: 'application/json' },
+    };
+    if (typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function' && timeoutMs > 0) {
+      fetchInit.signal = AbortSignal.timeout(timeoutMs);
+    }
+
+    const response = await fetchImpl(`${endpoint}?${params.toString()}`, fetchInit);
+    if (!response.ok) {
+      throw new DevelopmentPrecedentUpstreamError(
+        'upstream_error',
+        `Building-plan register responded with HTTP ${response.status}.`,
+      );
+    }
+    payload = await readBoundedJson(response);
+  } catch (error) {
+    if (error instanceof DevelopmentPrecedentUpstreamError) {
+      return {
+        records: [],
+        retrievedAt,
+        endpoint,
+        unavailableReason: error.reason,
+      };
+    }
+    const reason =
+      error instanceof Error && (error.name === 'AbortError' || error.name === 'TimeoutError')
+        ? 'timeout'
+        : 'upstream_error';
+    return {
+      records: [],
+      retrievedAt,
+      endpoint,
+      unavailableReason: reason,
+    };
+  }
+
+  const features = Array.isArray(payload.features) ? payload.features : [];
+  const records: BuildingPlanBboxRecord[] = [];
+  for (let i = 0; i < features.length; i += 1) {
+    const feature = features[i];
+    const parsed = toRecord(feature, i);
+    if (!parsed) continue;
+    const erf = normaliseErfNumber(feature.attributes?.ERF_Number as string | number | null | undefined);
+    const suburb = parseOptionalString(feature.attributes?.Suburb) ?? 'Unknown';
+    if (!erf) continue;
+    records.push({
+      caseId: parsed.caseId,
+      erfNumber: erf,
+      suburb,
+      caseType: parsed.caseType,
+      workDescription: parsed.typeOfWorkDescription,
+      stage: parsed.stage,
+      submissionDate: parsed.submissionDate,
+      approvalDate: parsed.approvalDate,
+      commencementDate: parsed.commencementDate,
+      completionDate: parsed.completionDate,
+      areaNewWorkSqm: parsed.areaOfNewWorkM2,
+      numberOfUnits: parsed.numberOfUnits,
+      buildingWorkValueZar: parsed.buildingWorkValueZar,
+    });
+  }
+
+  return {
+    records,
+    retrievedAt,
+    endpoint,
+    unavailableReason: null,
+  };
 }
