@@ -42,6 +42,9 @@
  *     StatutoryBulkEnvelope calculation metrics and MapLibre 3D fill-extrusion GeoJSON
  *
  * CHANGE NOTES:
+ *   - 2026-12-29: Reconciled SR1 Bed & Breakfast out of primaryUses into additionalUses
+ *     (matching CoCT MPBL Item 21(b) in dms2015RulesMatrix.ts), aligned GR4-GR6 Hotel
+ *     as consentUse, and added LB1/LB2 base zone parameters.
  *   - 2026-09-10: Initial implementation modeling City of Cape Town DMS 2015 rights
  *   - 2026-09-22: Added statutory setback offsets and buildable footprint extrusion to createZoningEnvelopeFeature
  *
@@ -93,6 +96,7 @@ export class ZoningEnvelopeGeometryError extends Error {
 export type DmsZoneCategory =
   | 'Single Residential'
   | 'General Residential'
+  | 'Local Business'
   | 'General Business'
   | 'Mixed Use'
   | 'General Industrial'
@@ -285,7 +289,8 @@ export const DMS_ZONING_DATABASE: Record<string, DmsBaseZoneParams> = {
     typicalStoreyHeightMeters: 3.3,
     estimatedStoreys: 4,
     primaryUses: ['Flats / Apartments', 'Group housing', 'Boarding house', 'Residential building'],
-    consentUses: ['Institution', 'Place of instruction', 'Medical consulting rooms'],
+    additionalUses: ['Home occupation', 'Bed and breakfast establishment'],
+    consentUses: ['Guest house', 'Institution', 'Place of instruction', 'Medical consulting rooms'],
   },
   GR3: {
     code: 'GR3',
@@ -309,7 +314,8 @@ export const DMS_ZONING_DATABASE: Record<string, DmsBaseZoneParams> = {
     typicalStoreyHeightMeters: 3.3,
     estimatedStoreys: 4,
     primaryUses: ['Block of flats', 'Boarding house', 'Dwelling house'],
-    consentUses: ['Institution', 'Place of instruction'],
+    additionalUses: ['Home occupation', 'Bed and breakfast establishment'],
+    consentUses: ['Guest house', 'Hotel', 'Institution', 'Place of instruction'],
   },
   GR4: {
     code: 'GR4',
@@ -332,8 +338,9 @@ export const DMS_ZONING_DATABASE: Record<string, DmsBaseZoneParams> = {
     },
     typicalStoreyHeightMeters: 3.4,
     estimatedStoreys: 7,
-    primaryUses: ['Block of flats', 'Boarding house', 'Hotel', 'Residential building'],
-    consentUses: ['Institution', 'Conference facility', 'Restaurant ancillary to hotel'],
+    primaryUses: ['Block of flats', 'Boarding house', 'Residential building'],
+    additionalUses: ['Home occupation', 'Bed and breakfast establishment'],
+    consentUses: ['Guest house', 'Hotel', 'Institution', 'Conference facility', 'Restaurant ancillary to hotel'],
   },
   GR5: {
     code: 'GR5',
@@ -356,8 +363,9 @@ export const DMS_ZONING_DATABASE: Record<string, DmsBaseZoneParams> = {
     },
     typicalStoreyHeightMeters: 3.4,
     estimatedStoreys: 8,
-    primaryUses: ['Block of flats', 'Hotel', 'Residential building'],
-    consentUses: ['Institution', 'Conference facility'],
+    primaryUses: ['Block of flats', 'Boarding house', 'Residential building'],
+    additionalUses: ['Home occupation', 'Bed and breakfast establishment'],
+    consentUses: ['Guest house', 'Hotel', 'Institution', 'Conference facility'],
   },
   GR6: {
     code: 'GR6',
@@ -380,15 +388,16 @@ export const DMS_ZONING_DATABASE: Record<string, DmsBaseZoneParams> = {
     },
     typicalStoreyHeightMeters: 3.4,
     estimatedStoreys: 10,
-    primaryUses: ['Block of flats', 'Hotel', 'Residential building'],
-    consentUses: ['Institution', 'Conference facility'],
+    primaryUses: ['Block of flats', 'Boarding house', 'Residential building'],
+    additionalUses: ['Home occupation', 'Bed and breakfast establishment'],
+    consentUses: ['Guest house', 'Hotel', 'Institution', 'Conference facility'],
   },
 
   // --- Local Business Zones ---
   LB1: {
     code: 'LB1',
     name: 'Local Business 1: Intermediate Business',
-    category: 'General Business',
+    category: 'Local Business',
     baseZone: 'Local Business (LB1)',
     schemeName: 'City of Cape Town Development Management Scheme (DMS)',
     maxPermissibleHeightMeters: 10.0,
@@ -406,18 +415,18 @@ export const DMS_ZONING_DATABASE: Record<string, DmsBaseZoneParams> = {
     },
     typicalStoreyHeightMeters: 3.3,
     estimatedStoreys: 3,
-    primaryUses: ['Dwelling house', 'Office', 'Home occupation', 'Open space'],
-    additionalUses: ['Second dwelling', 'Bed and breakfast establishment', 'Home child care'],
-    consentUses: ['Guest house', 'Boarding house', 'Business premises', 'Restaurant', 'Place of instruction'],
+    primaryUses: ['Office', 'Dwelling house', 'Boarding house', 'Flats', 'Open space'],
+    additionalUses: ['Home occupation', 'Bed and breakfast establishment'],
+    consentUses: ['Guest house', 'Business premises', 'Restaurant', 'Place of instruction'],
   },
   LB2: {
     code: 'LB2',
     name: 'Local Business 2: Local Business',
-    category: 'General Business',
+    category: 'Local Business',
     baseZone: 'Local Business (LB2)',
     schemeName: 'City of Cape Town Development Management Scheme (DMS)',
     maxPermissibleHeightMeters: 12.0,
-    maxPermissibleHeightRoofMeters: 12.0,
+    maxPermissibleHeightRoofMeters: 13.0,
     floorFactor: 1.0,
     maxFloorSpaceCapM2: null,
     maxCoveragePercent: 75,
@@ -431,9 +440,9 @@ export const DMS_ZONING_DATABASE: Record<string, DmsBaseZoneParams> = {
     },
     typicalStoreyHeightMeters: 3.4,
     estimatedStoreys: 3,
-    primaryUses: ['Business premises', 'Shop', 'Office', 'Dwelling house', 'Flats', 'Boarding house', 'Restaurant'],
-    additionalUses: ['Second dwelling', 'Bed and breakfast establishment', 'Home occupation'],
-    consentUses: ['Guest house', 'Hotel', 'Place of entertainment', 'Service station'],
+    primaryUses: ['Shop', 'Office', 'Dwelling house', 'Second dwelling', 'Boarding house', 'Flats', 'Open space'],
+    additionalUses: ['Home occupation', 'Bed and breakfast establishment'],
+    consentUses: ['Guest house', 'Restaurant', 'Place of instruction', 'Place of assembly'],
   },
 
   // --- General Business Zones ---
@@ -482,7 +491,7 @@ export const DMS_ZONING_DATABASE: Record<string, DmsBaseZoneParams> = {
     },
     typicalStoreyHeightMeters: 3.5,
     estimatedStoreys: 4,
-    primaryUses: ['Offices', 'Business premises', 'Supermarket', 'Flats'],
+    primaryUses: ['Offices', 'Business premises', 'Supermarket', 'Flats', 'Hotel', 'Guest house'],
     consentUses: ['Place of entertainment', 'Service station'],
   },
   GB3: {
