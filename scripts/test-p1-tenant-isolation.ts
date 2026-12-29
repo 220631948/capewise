@@ -132,6 +132,17 @@ for (const ep of tenantRoutes) {
   });
 }
 
+test('P1-server: POST /api/schemes/ingest enforces fail-closed tenant scoping for non-super-admins', () => {
+  const match = serverContent.match(
+    /app\.post\(\s*['"]\/api\/schemes\/ingest['"][\s\S]*?(?=sectionalTitleIngestService\.ingestScheme)/
+  );
+  assert.ok(match, 'POST /api/schemes/ingest handler must exist in server.ts');
+  const guardBlock = match[0];
+  assertContains('POST /api/schemes/ingest rejects missing caller tenant', guardBlock, "code: 'TENANT_REQUIRED'");
+  assertContains('POST /api/schemes/ingest rejects mismatched tenant', guardBlock, "code: 'TENANT_MISMATCH'");
+  assertContains('POST /api/schemes/ingest binds payload.tenantId to verified userTenant', guardBlock, 'payload.tenantId = userTenant;');
+});
+
 // ---------------------------------------------------------------------------
 // Hook schemas: provenance fields on each interface
 // ---------------------------------------------------------------------------

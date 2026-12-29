@@ -7185,17 +7185,34 @@ async function startServer() {
       }
 
       const auth = (req as any).auth;
-      const userTenant = auth?.identity?.tenantId;
+      const rawUserTenant = auth?.identity?.tenantId;
+      const userTenant = typeof rawUserTenant === 'string' ? rawUserTenant.trim() : '';
       const isSuperAdmin = auth?.identity?.role === 'super_admin' || auth?.identity?.isSuperAdmin;
 
-      if (!isSuperAdmin && payload.tenantId && userTenant && payload.tenantId !== userTenant) {
-        return res.status(403).json({
-          error: 'Tenant isolation violation: cannot ingest sectional schemes for differing tenant',
-          code: 'TENANT_MISMATCH',
-        });
-      }
-      if (!payload.tenantId && userTenant) {
+      if (!isSuperAdmin) {
+        if (!userTenant || userTenant === 'system') {
+          return res.status(403).json({
+            error: 'Tenant context required: cannot ingest sectional schemes without a verified tenant assignment',
+            code: 'TENANT_REQUIRED',
+          });
+        }
+        if (payload.tenantId !== undefined && payload.tenantId !== null) {
+          const requestedTenant = typeof payload.tenantId === 'string' ? payload.tenantId.trim() : null;
+          if (requestedTenant === null || (requestedTenant !== '' && requestedTenant !== userTenant)) {
+            return res.status(403).json({
+              error: 'Tenant isolation violation: cannot ingest sectional schemes for differing tenant',
+              code: 'TENANT_MISMATCH',
+            });
+          }
+        }
         payload.tenantId = userTenant;
+      } else {
+        if (typeof payload.tenantId === 'string') {
+          payload.tenantId = payload.tenantId.trim();
+        }
+        if (!payload.tenantId && userTenant && userTenant !== 'system') {
+          payload.tenantId = userTenant;
+        }
       }
 
       const result = await sectionalTitleIngestService.ingestScheme(payload);
