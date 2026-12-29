@@ -44,6 +44,10 @@
  * CHANGE NOTES:
  *   - 2026-12-21: Created to power the blocking `a11y-audit` CI job across all
  *     14 public and guest routes at desktop and mobile viewports.
+ *   - 2026-12-28: Added WCAG 2.2 SC 1.4.12 text spacing and SC 1.4.4 200% root
+ *     font scaling clipping assertions on /, /sources, and /app/map at 1280x800
+ *     inside the existing Playwright page lifecycle (reusing DOM measurement
+ *     patterns from scripts/qa/verify-truncation-and-zoom.mjs).
  *
  * AI AGENT NOTES:
  *   - Automated axe checks catch only a subset of WCAG 2.2 criteria and must
@@ -98,6 +102,187 @@ const ALL_REQUIRED_RULES = [
   ...REQUIRED_HEADING_RULES,
 ];
 
+export const TEXT_CLIPPING_AUDIT_ROUTES = ['/', '/sources', '/app/map'];
+
+const TEXT_CLIPPING_VIEWPORT = { width: 1280, height: 800 };
+
+async function applyWcagTextSpacing(page) {
+  return page.evaluate(() => {
+    const saved = [];
+    const nodes = [document.body, ...document.querySelectorAll('body *')];
+    for (const el of nodes) {
+      if (!(el instanceof HTMLElement)) continue;
+      const isParagraph = el.tagName === 'P';
+      saved.push([
+        el,
+        el.style.getPropertyValue('line-height'),
+        el.style.getPropertyPriority('line-height'),
+        el.style.getPropertyValue('letter-spacing'),
+        el.style.getPropertyPriority('letter-spacing'),
+        el.style.getPropertyValue('word-spacing'),
+        el.style.getPropertyPriority('word-spacing'),
+        isParagraph ? el.style.getPropertyValue('margin-bottom') : null,
+        isParagraph ? el.style.getPropertyPriority('margin-bottom') : null,
+      ]);
+      el.style.setProperty('line-height', '1.5', 'important');
+      el.style.setProperty('letter-spacing', '0.12em', 'important');
+      el.style.setProperty('word-spacing', '0.16em', 'important');
+      if (isParagraph) {
+        el.style.setProperty('margin-bottom', '2em', 'important');
+      }
+    }
+    window.__capewiseSavedWcagSpacing = saved;
+    const cs = window.getComputedStyle(document.body);
+    return {
+      letterSpacing: cs.letterSpacing,
+      wordSpacing: cs.wordSpacing,
+      applied: cs.letterSpacing !== 'normal' && cs.letterSpacing !== '0px',
+    };
+  });
+}
+
+async function restoreWcagTextSpacing(page) {
+  await page.evaluate(() => {
+    const saved = window.__capewiseSavedWcagSpacing || [];
+    for (const [el, lh, lhP, ls, lsP, ws, wsP, mb, mbP] of saved) {
+      if (lh) el.style.setProperty('line-height', lh, lhP);
+      else el.style.removeProperty('line-height');
+      if (ls) el.style.setProperty('letter-spacing', ls, lsP);
+      else el.style.removeProperty('letter-spacing');
+      if (ws) el.style.setProperty('word-spacing', ws, wsP);
+      else el.style.removeProperty('word-spacing');
+      if (mb !== null) {
+        if (mb) el.style.setProperty('margin-bottom', mb, mbP);
+        else el.style.removeProperty('margin-bottom');
+      }
+    }
+    delete window.__capewiseSavedWcagSpacing;
+  });
+}
+
+async function applyRootFont200(page) {
+  return page.evaluate(() => {
+    const root = document.documentElement;
+    window.__capewiseSavedRootFontSize = [
+      root.style.getPropertyValue('font-size'),
+      root.style.getPropertyPriority('font-size'),
+    ];
+    root.style.setProperty('font-size', '200%', 'important');
+    const px = Number.parseFloat(window.getComputedStyle(root).fontSize);
+    return {
+      rootFontSizePx: px,
+      applied: Number.isFinite(px) && px >= 30,
+    };
+  });
+}
+
+async function restoreRootFont200(page) {
+  await page.evaluate(() => {
+    const root = document.documentElement;
+    const saved = window.__capewiseSavedRootFontSize;
+    if (saved && saved[0]) {
+      root.style.setProperty('font-size', saved[0], saved[1]);
+    } else {
+      root.style.removeProperty('font-size');
+    }
+    delete window.__capewiseSavedRootFontSize;
+  });
+}
+
+async function measureClippedTextNodes(page) {
+  return page.evaluate(() => {
+    const clipped = [];
+    const elements = document.querySelectorAll('body *');
+    for (const el of elements) {
+      const tag = el.tagName;
+      if (tag === 'SCRIPT' || tag === 'STYLE' || tag === 'NOSCRIPT' || tag === 'CANVAS' || tag === 'IFRAME') {
+        continue;
+      }
+      if (el instanceof SVGElement || el.closest('svg')) continue;
+      if (el.classList.contains('sr-only') || el.closest('.sr-only')) continue;
+      if (el.getAttribute('aria-hidden') === 'true' || el.closest('[aria-hidden="true"]')) continue;
+
+      const hasDirectText = Array.from(el.childNodes).some(
+        (node) => node.nodeType === Node.TEXT_NODE && node.nodeValue && node.nodeValue.trim().length > 0
+      );
+      if (!hasDirectText) continue;
+
+      const cs = window.getComputedStyle(el);
+      if (cs.display === 'none' || cs.visibility === 'hidden' || Number.parseFloat(cs.opacity) === 0) {
+        continue;
+      }
+      if (cs.clip === 'rect(0px, 0px, 0px, 0px)' || cs.clipPath === 'inset(50%)') {
+        continue;
+      }
+
+      const hidesOverflow =
+        cs.overflow === 'hidden' ||
+        cs.overflow === 'clip' ||
+        cs.overflowX === 'hidden' ||
+        cs.overflowX === 'clip' ||
+        cs.textOverflow === 'ellipsis';
+      if (!hidesOverflow) continue;
+
+      if (el.clientWidth <= 0 || el.scrollWidth <= el.clientWidth + 1) continue;
+
+      const rect = el.getBoundingClientRect();
+      if (rect.width < 4 || rect.height < 4) continue;
+
+      clipped.push({
+        tag: tag.toLowerCase(),
+        text: (el.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 80),
+        clientWidth: el.clientWidth,
+        scrollWidth: el.scrollWidth,
+        overflowX: cs.overflowX,
+        textOverflow: cs.textOverflow,
+      });
+    }
+    return clipped;
+  });
+}
+
+async function runTextClippingChecks(page) {
+  const originalViewport = page.viewportSize();
+  await page.setViewportSize(TEXT_CLIPPING_VIEWPORT);
+  await page.waitForTimeout(250);
+
+  const results = {};
+
+  // Mode 1: WCAG 2.2 SC 1.4.12 Text Spacing (CSSOM override, CSP-safe)
+  const spacingCheck = await applyWcagTextSpacing(page);
+  await page.waitForTimeout(250);
+  const spacingClipped = await measureClippedTextNodes(page);
+  results['wcag-1.4.12-text-spacing'] = {
+    viewport: TEXT_CLIPPING_VIEWPORT,
+    applied: spacingCheck.applied,
+    letterSpacing: spacingCheck.letterSpacing,
+    wordSpacing: spacingCheck.wordSpacing,
+    clippedCount: spacingClipped.length,
+    clipped: spacingClipped.slice(0, 25),
+  };
+  await restoreWcagTextSpacing(page);
+  await page.waitForTimeout(100);
+
+  // Mode 2: WCAG 2.2 SC 1.4.4 200% Root Font Scaling (CSSOM override, CSP-safe)
+  const zoomCheck = await applyRootFont200(page);
+  await page.waitForTimeout(250);
+  const zoomClipped = await measureClippedTextNodes(page);
+  results['wcag-1.4.4-resize-200'] = {
+    viewport: TEXT_CLIPPING_VIEWPORT,
+    applied: zoomCheck.applied,
+    rootFontSizePx: zoomCheck.rootFontSizePx,
+    clippedCount: zoomClipped.length,
+    clipped: zoomClipped.slice(0, 25),
+  };
+  await restoreRootFont200(page);
+  await page.waitForTimeout(100);
+
+  if (originalViewport) {
+    await page.setViewportSize(originalViewport);
+  }
+  return results;
+}
+
 function arg(name, fallback) {
   const i = process.argv.indexOf(`--${name}`);
   return i > -1 && process.argv[i + 1] ? process.argv[i + 1] : fallback;
@@ -138,6 +323,7 @@ async function main() {
 
   let totalViolationNodes = 0;
   let totalViolationRules = 0;
+  let totalClippedNodes = 0;
   let toolingError = false;
   const routeSummaries = [];
 
@@ -156,20 +342,29 @@ async function main() {
       };
 
       for (const vpName of viewports) {
+        const shouldAuditTextClipping =
+          vpName === 'desktop' && TEXT_CLIPPING_AUDIT_ROUTES.includes(route);
         const r = await analyzeAt(browser, {}, vpName, {
           url,
           settleMs,
           theme: '',
           tags,
           extraRules: REQUIRED_HEADING_RULES,
+          afterAnalyze: shouldAuditTextClipping ? runTextClippingChecks : undefined,
         });
 
         const violationNodes = r.violations.reduce((sum, v) => sum + v.nodeCount, 0);
+        const textClipping = r.afterAnalyzeResult ?? null;
+        const clippedNodes = textClipping
+          ? Object.values(textClipping).reduce((sum, m) => sum + (m.clippedCount || 0), 0)
+          : 0;
         const vpRecord = {
           landed: r.landed,
           axeVersion: r.axeVersion,
           violationRules: r.violations.length,
           violationNodes,
+          clippedNodes,
+          ...(textClipping ? { textClipping } : {}),
           byRule: r.violations.map(({ id, impact, nodeCount, wcag, nodes }) => ({
             id,
             impact,
@@ -214,17 +409,39 @@ async function main() {
           continue;
         }
 
+        if (textClipping) {
+          for (const [modeId, modeRes] of Object.entries(textClipping)) {
+            if (!modeRes.applied) {
+              console.error(`ERROR: ${route} [${vpName}] — ${modeId} override did not take effect. Aborting fail-closed.`);
+              toolingError = true;
+            }
+          }
+        }
+
         totalViolationRules += r.violations.length;
         totalViolationNodes += violationNodes;
+        totalClippedNodes += clippedNodes;
 
-        const status = violationNodes === 0 ? 'PASS' : 'FAIL';
+        const status = violationNodes === 0 && clippedNodes === 0 ? 'PASS' : 'FAIL';
         console.log(
           `${status} ${route} [${vpName}] landed=${new URL(r.landed).pathname} ` +
           `axe=${r.axeVersion} rules=${r.violations.length} nodes=${violationNodes} ` +
-          `dom=${r.rendered.nodes} controls=${r.rendered.buttons}`
+          `clipped=${clippedNodes} dom=${r.rendered.nodes} controls=${r.rendered.buttons}`
         );
         for (const v of r.violations) {
           console.log(`  - ${v.id} (${v.impact}) x${v.nodeCount} [${v.wcag.join(', ')}] — ${v.nodes[0]?.target}`);
+        }
+        if (textClipping) {
+          for (const [modeId, modeRes] of Object.entries(textClipping)) {
+            if (modeRes.clippedCount > 0) {
+              console.log(`  - ${modeId}: ${modeRes.clippedCount} clipped visible text node(s)`);
+              for (const item of modeRes.clipped.slice(0, 10)) {
+                console.log(
+                  `      <${item.tag}> "${item.text}" scrollWidth=${item.scrollWidth}px > clientWidth=${item.clientWidth}px`
+                );
+              }
+            }
+          }
         }
       }
 
@@ -235,6 +452,7 @@ async function main() {
         slug,
         file: path.basename(routeFile),
         desktopViolations: routeResult.viewports.desktop?.violationNodes ?? null,
+        desktopClippedNodes: routeResult.viewports.desktop?.clippedNodes ?? null,
         mobileViolations: routeResult.viewports.mobile?.violationNodes ?? null,
       });
     }
@@ -249,8 +467,10 @@ async function main() {
     viewports,
     tags,
     extraRules: REQUIRED_HEADING_RULES,
+    textClippingRoutes: TEXT_CLIPPING_AUDIT_ROUTES,
     totalViolationRules,
     totalViolationNodes,
+    totalClippedNodes,
     toolingError,
     routes: routeSummaries,
   };
@@ -262,13 +482,16 @@ async function main() {
     console.error('ABORT: one or more routes failed rule-registry or render-sanity checks.');
     process.exit(2);
   }
-  if (totalViolationNodes > 0) {
-    console.error(`FAIL: ${totalViolationNodes} WCAG violation node(s) across ${totalViolationRules} rule hit(s).`);
+  if (totalViolationNodes > 0 || totalClippedNodes > 0) {
+    console.error(
+      `FAIL: ${totalViolationNodes} WCAG violation node(s) across ${totalViolationRules} rule hit(s); ` +
+      `${totalClippedNodes} clipped visible text node(s) under WCAG 1.4.12 / 200% resize.`
+    );
     process.exit(1);
   }
   console.log(
     `PASS: all ${PUBLIC_AND_GUEST_ROUTES.length} routes x ${viewports.length} viewports clean under ` +
-    `${tags.join(',')} + ${REQUIRED_HEADING_RULES.join(',')}.`
+    `${tags.join(',')} + ${REQUIRED_HEADING_RULES.join(',')} and 0 clipped text nodes on ${TEXT_CLIPPING_AUDIT_ROUTES.join(',')}.`
   );
   process.exit(0);
 }
