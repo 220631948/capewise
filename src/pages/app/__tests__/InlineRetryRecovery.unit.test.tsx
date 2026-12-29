@@ -202,70 +202,87 @@ describe('Inline retry recovery UI components', () => {
     });
   });
 
-  it('DataStatusDashboard renders Failed badge for openaerialmap and handles Run Validations click', async () => {
-    await withDom(async ({ container, mount }) => {
-      const observedToasts: Array<{ title?: React.ReactNode; description?: React.ReactNode }> = [];
+  it('DataStatusDashboard renders Failed badge for openaerialmap and probes GET /api/health on Run Validations click', async () => {
+    const originalFetch = globalThis.fetch;
+    const calledUrls: string[] = [];
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      calledUrls.push(url);
+      return new Response(
+        JSON.stringify({ status: 'ok', timestamp: '2026-12-29T12:00:00.000Z', mode: 'test', hasAdmin: true }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      );
+    }) as typeof fetch;
 
-      const ToastObserver: React.FC = () => {
-        const { toasts } = useToast();
-        observedToasts.length = 0;
-        for (const t of toasts) {
-          observedToasts.push({ title: t.title, description: t.description });
-        }
-        return null;
-      };
+    try {
+      await withDom(async ({ container, mount }) => {
+        const observedToasts: Array<{ title?: React.ReactNode; description?: React.ReactNode }> = [];
 
-      const mockAuth = {
-        user: { uid: 'test-user', tenantId: 'tenant-1' } as any,
-        claims: { tenantId: 'tenant-1', role: 'standard_user' },
-        loading: false,
-        isAuthReady: true,
-        authInitialized: true,
-        signInWithGoogle: async () => {},
-        signInWithEmail: async () => {},
-        signUpWithEmail: async () => {},
-        logout: async () => {},
-        getGoogleAccessToken: () => null,
-        hasPermission: () => true,
-        isSuperAdmin: () => false,
-      };
+        const ToastObserver: React.FC = () => {
+          const { toasts } = useToast();
+          observedToasts.length = 0;
+          for (const t of toasts) {
+            observedToasts.push({ title: t.title, description: t.description });
+          }
+          return null;
+        };
 
-      await mount(
-        React.createElement(
-          AuthContext.Provider,
-          { value: mockAuth as any },
+        const mockAuth = {
+          user: { uid: 'test-user', tenantId: 'tenant-1' } as any,
+          claims: { tenantId: 'tenant-1', role: 'tenant_admin' },
+          loading: false,
+          isAuthReady: true,
+          authInitialized: true,
+          signInWithGoogle: async () => {},
+          signInWithEmail: async () => {},
+          signUpWithEmail: async () => {},
+          logout: async () => {},
+          getGoogleAccessToken: () => null,
+          hasPermission: () => true,
+          isSuperAdmin: () => false,
+        };
+
+        await mount(
           React.createElement(
-            React.Fragment,
-            null,
-            React.createElement(DataStatusDashboard),
-            React.createElement(ToastObserver)
+            AuthContext.Provider,
+            { value: mockAuth as any },
+            React.createElement(
+              React.Fragment,
+              null,
+              React.createElement(DataStatusDashboard),
+              React.createElement(ToastObserver)
+            )
           )
-        )
-      );
+        );
 
-      // Verify openaerialmap row displays the Failed badge with state-error tokens
-      const openAerialText = container.textContent ?? '';
-      assert.ok(openAerialText.includes('OpenAerialMap Community Index'), 'expected OpenAerialMap row');
-      const failedBadges = Array.from(container.querySelectorAll('span')).filter(
-        (el) => el.textContent?.trim() === 'Failed' && el.className.includes('state-error')
-      );
-      assert.strictEqual(failedBadges.length, 1, 'expected exactly one Failed badge using state-error tokens');
+        // Verify openaerialmap row displays the Failed badge with state-error tokens
+        const openAerialText = container.textContent ?? '';
+        assert.ok(openAerialText.includes('OpenAerialMap Community Index'), 'expected OpenAerialMap row');
+        const failedBadges = Array.from(container.querySelectorAll('span')).filter(
+          (el) => el.textContent?.trim() === 'Failed' && el.className.includes('state-error')
+        );
+        assert.strictEqual(failedBadges.length, 1, 'expected exactly one Failed badge using state-error tokens');
 
-      // Click Run Validations button and verify toast feedback fires
-      const runValidationsBtn = Array.from(container.querySelectorAll('button')).find((b) =>
-        b.textContent?.includes('Run Validations')
-      );
-      assert.ok(runValidationsBtn, 'expected Run Validations button');
+        // Click Run Validations button and verify GET /api/health probe & toast feedback fire
+        const runValidationsBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+          b.textContent?.includes('Run Validations')
+        );
+        assert.ok(runValidationsBtn, 'expected Run Validations button');
 
-      await act(async () => {
-        runValidationsBtn.click();
+        await act(async () => {
+          runValidationsBtn.click();
+          await Promise.resolve();
+        });
+
+        assert.deepStrictEqual(calledUrls, ['/api/health']);
+        assert.ok(
+          observedToasts.some((t) => String(t.title).includes('Backend Health Verified')),
+          `expected Backend Health Verified toast, got: ${JSON.stringify(observedToasts)}`
+        );
       });
-
-      assert.ok(
-        observedToasts.some((t) => String(t.title).includes('Validations Complete')),
-        `expected Validations Complete toast, got: ${JSON.stringify(observedToasts)}`
-      );
-    });
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
   });
 });
 

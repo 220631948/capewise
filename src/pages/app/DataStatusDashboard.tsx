@@ -7,44 +7,47 @@
  *   sources). Presents per-source status with warnings/errors.
  *
  * RESPONSIBILITIES:
- *   - Render a static SOURCES catalog with health summaries
+ *   - Probe GET /api/health on demand and display live backend liveness and errors
+ *   - Render a clearly labeled static SOURCES integration catalog
  *   - Derive aggregate counts (healthy/degraded/failed/unavailable)
- *   - Display per-source status badges and details
+ *   - Display an honest unavailable notice for the unimplemented tile pipeline
  *
  * ARCHITECTURE ROLE:
- *   Read-only diagnostic view within the app; currently driven by a
- *   hardcoded source manifest rather than live telemetry.
+ *   Admin-gated diagnostic view within /app; probes GET /api/health for live
+ *   backend status alongside a static integration catalog.
  *
  * KEY ELEMENTS:
  *   - DataStatusDashboard component (named export)
- *   - SOURCES constant (source status manifest)
+ *   - SOURCES constant (static source catalog manifest)
+ *   - handleRunValidations (live GET /api/health probe)
  *
  * DEPENDENCIES:
  *   - react, lucide-react icons
  *   - @/components/ui/useToast (useToast)
- *   - @/contexts/AuthContext (useAuth)
+ *   - @/hooks/useRouteMeta (useRouteMeta)
  *
  * DATA FLOW:
  *   Input:
- *     Static SOURCES manifest
+ *     GET /api/health JSON response + static SOURCES catalog
  *   Output:
- *     Rendered source health dashboard
+ *     Rendered backend health status card and static source catalog
  *
  * CHANGE NOTES:
+ *   - 2026-12-29: Wired Run Validations to GET /api/health with real reachability
+ *     and error reporting instead of stamping static SOURCES timestamps; disabled
+ *     the unimplemented vector tile recompute button and removed the unauthenticated
+ *     /api/recompute-tiles request.
  *   - 2026-11-09: Guarded live diagnostic probe/ping actions with authenticated
  *     user context (useAuth) and toast feedback.
- *   - Status values are static sample data, not real monitoring output
- *   - TRACK R7: header clarified as Diagnostics Lab curated manifest with DEMO banner (copy-only)
  *   - 2026-09-04 UI/UX: validation log table gains caption/scope/tabular-nums.
  *
  * AI AGENT NOTES:
- *   - Wire to a real diagnostics endpoint if live source health is required
+ *   - Keep static catalog entries clearly distinguished from the live /api/health probe.
  * ============================================================
  */
 import React, { useState } from 'react';
-import { Database, Clock, ShieldCheck, ShieldAlert, CheckCircle2, AlertTriangle, AlertCircle, RefreshCw } from 'lucide-react';
+import { Database, Clock, ShieldCheck, ShieldAlert, CheckCircle2, AlertTriangle, AlertCircle, RefreshCw, Activity } from 'lucide-react';
 import { useToast } from '@/components/ui/useToast';
-import { useAuth } from '@/contexts/AuthContext';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
 
 const SOURCES = [
@@ -149,54 +152,205 @@ const SOURCES = [
   }
 ];
 
+interface BackendHealthState {
+  status: 'idle' | 'checking' | 'ok' | 'error';
+  checkedAt: string | null;
+  mode: string | null;
+  hasAdmin: boolean | null;
+  errorMessage: string | null;
+}
+
 export const DataStatusDashboard: React.FC = () => {
   useRouteMeta({ title: 'Source Health Dashboard — CapeWise GIS' });
   const { toast } = useToast();
-  const { user } = useAuth();
-  const [sources, setSources] = useState(() => SOURCES.map((s) => ({ ...s })));
+  const [sources] = useState(() => SOURCES.map((s) => ({ ...s })));
+  const [isValidating, setIsValidating] = useState(false);
+  const [backendHealth, setBackendHealth] = useState<BackendHealthState>({
+    status: 'idle',
+    checkedAt: null,
+    mode: null,
+    hasAdmin: null,
+    errorMessage: null,
+  });
+
   const activeLiveSources = sources.filter(s => s.type === 'live' && s.status === 'healthy').length;
   const degradedSources = sources.filter(s => s.status === 'degraded').length;
   const failedSources = sources.filter(s => s.status === 'failed').length;
   const pendingSources = sources.filter(s => s.status === 'unavailable').length;
-  const tenantId = (user as any)?.tenantId || 'unknown';
 
-  const handleRunValidations = () => {
-    const validatedAt = new Date().toISOString();
-    setSources((prev) =>
-      prev.map((source) =>
-        source.status === 'unavailable'
-          ? source
-          : { ...source, lastValidation: validatedAt }
-      )
-    );
-    const liveCount = sources.filter((s) => s.status !== 'unavailable').length;
-    toast({
-      title: 'Validations Complete',
-      description: `Re-validated ${liveCount} live data sources (${failedSources} failed).`,
-      variant: failedSources > 0 ? 'destructive' : 'default',
-    });
+  const handleRunValidations = async () => {
+    setIsValidating(true);
+    setBackendHealth((prev) => ({
+      ...prev,
+      status: 'checking',
+      errorMessage: null,
+    }));
+
+    try {
+      const resp = await fetch('/api/health', {
+        method: 'GET',
+        headers: { Accept: 'application/json' },
+      });
+
+      if (!resp.ok) {
+        const message = `Backend health probe failed with HTTP ${resp.status}.`;
+        setBackendHealth({
+          status: 'error',
+          checkedAt: new Date().toISOString(),
+          mode: null,
+          hasAdmin: null,
+          errorMessage: message,
+        });
+        toast({
+          title: 'Health Check Failed',
+          description: message,
+          variant: 'destructive',
+        });
+        return;
+      }
+
+      const data = (await resp.json()) as {
+        status?: unknown;
+        timestamp?: unknown;
+        mode?: unknown;
+        hasAdmin?: unknown;
+      };
+      const checkedAt =
+        typeof data?.timestamp === 'string' ? data.timestamp : new Date().toISOString();
+      const mode = typeof data?.mode === 'string' ? data.mode : null;
+      const hasAdmin = typeof data?.hasAdmin === 'boolean' ? data.hasAdmin : null;
+
+      if (data?.status !== 'ok') {
+        const message = `Backend reported unexpected health status: ${String(data?.status ?? 'unknown')}.`;
+        setBackendHealth({
+          status: 'error',
+          checkedAt,
+          mode,
+          hasAdmin,
+          errorMessage: message,
+        });
+        toast({
+          title: 'Health Check Failed',
+          description: message,
+          variant: 'destructive',
+        });
+        return;
+      }
+
+      setBackendHealth({
+        status: 'ok',
+        checkedAt,
+        mode,
+        hasAdmin,
+        errorMessage: null,
+      });
+      toast({
+        title: 'Backend Health Verified',
+        description: `Platform API is reachable (${hasAdmin ? 'admin services ready' : 'admin services unavailable'}). Static catalog entries were not re-probed.`,
+        variant: 'default',
+      });
+    } catch {
+      const message = 'Unable to reach /api/health. Check network connectivity or backend availability.';
+      setBackendHealth({
+        status: 'error',
+        checkedAt: new Date().toISOString(),
+        mode: null,
+        hasAdmin: null,
+        errorMessage: message,
+      });
+      toast({
+        title: 'Health Check Failed',
+        description: message,
+        variant: 'destructive',
+      });
+    } finally {
+      setIsValidating(false);
+    }
   };
 
   return (
     <>
       <div className="flex-1 overflow-y-auto bg-surface-50 p-6">
         <div className="max-w-6xl mx-auto space-y-6">
-          <div className="flex items-center justify-between">
+          <div className="flex items-center justify-between gap-4">
             <div>
               <h1 className="text-2xl font-bold text-surface-900 tracking-tight">Source Health Dashboard</h1>
-              <p className="text-surface-500 mt-1">Diagnostics Lab — curated source manifest with live fetch where connected.</p>
-              {/* TRACK R7 copy-only: manifest below is a curated static sample, not live telemetry. Live parcel fetches run on parcel dossiers. */}
+              <p className="text-surface-500 mt-1">Platform API liveness probe and curated spatial data integration catalog.</p>
               <p className="mt-2 max-w-2xl rounded-lg border border-state-warning-border bg-state-warning-bg p-3 text-xs leading-relaxed text-state-warning">
-                <strong>DEMO manifest — static sample.</strong> Source list and validation logs below illustrate integration states; they are not live monitoring output. Live cadastre fetches run on-demand from parcel dossiers.
+                <strong>Static integration catalog.</strong> Run Validations probes live backend reachability via <code className="font-mono">GET /api/health</code>. Source rows and validation logs below are a static reference manifest, not live upstream monitoring output.
               </p>
             </div>
             <button
               type="button"
-              onClick={handleRunValidations}
-              className="flex items-center gap-2 min-h-[44px] bg-surface-50 border border-surface-200 text-surface-700 px-3 py-1.5 rounded-lg text-sm font-medium hover:bg-surface-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring transition-colors"
+              onClick={() => { void handleRunValidations(); }}
+              disabled={isValidating}
+              className="flex items-center gap-2 min-h-[44px] bg-surface-50 border border-surface-200 text-surface-700 px-3 py-1.5 rounded-lg text-sm font-medium hover:bg-surface-100 disabled:opacity-60 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring transition-colors shrink-0"
             >
-              <RefreshCw className="h-4 w-4" aria-hidden="true" /> Run Validations
+              <RefreshCw className={`h-4 w-4 ${isValidating ? 'animate-spin' : ''}`} aria-hidden="true" />
+              <span>{isValidating ? 'Checking Health...' : 'Run Validations'}</span>
             </button>
+          </div>
+
+          <div className="bg-surface-50 border border-surface-200 rounded-xl p-5 shadow-sm space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-2">
+                <Activity className="h-5 w-5 text-primary-600" aria-hidden="true" />
+                <h2 className="font-semibold text-surface-900">Platform Backend Health (<code className="font-mono text-xs">GET /api/health</code>)</h2>
+              </div>
+              {backendHealth.status === 'ok' && (
+                <span className="inline-flex items-center gap-1.5 text-state-success bg-state-success-bg px-2.5 py-1 rounded-md text-xs font-bold uppercase tracking-wider">
+                  <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" /> Reachable
+                </span>
+              )}
+              {backendHealth.status === 'error' && (
+                <span className="inline-flex items-center gap-1.5 text-state-error bg-state-error-bg px-2.5 py-1 rounded-md text-xs font-bold uppercase tracking-wider">
+                  <AlertCircle className="h-3.5 w-3.5" aria-hidden="true" /> Unreachable
+                </span>
+              )}
+              {backendHealth.status === 'checking' && (
+                <span className="inline-flex items-center gap-1.5 text-primary-700 bg-primary-50 px-2.5 py-1 rounded-md text-xs font-bold uppercase tracking-wider" role="status">
+                  Checking...
+                </span>
+              )}
+              {backendHealth.status === 'idle' && (
+                <span className="inline-flex items-center gap-1.5 text-surface-600 bg-surface-100 px-2.5 py-1 rounded-md text-xs font-bold uppercase tracking-wider">
+                  Not Checked Yet
+                </span>
+              )}
+            </div>
+
+            {backendHealth.status === 'error' && backendHealth.errorMessage && (
+              <div
+                role="alert"
+                className="flex items-start gap-2 rounded-lg border border-state-error-border bg-state-error-bg p-3 text-xs text-state-error"
+              >
+                <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" aria-hidden="true" />
+                <span>{backendHealth.errorMessage}</span>
+              </div>
+            )}
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+              <div className="rounded-lg border border-surface-200 bg-surface-100/50 p-3">
+                <span className="block text-surface-500">Admin Services</span>
+                <span className="font-semibold text-surface-900">
+                  {backendHealth.hasAdmin === null
+                    ? 'Unknown (run probe)'
+                    : backendHealth.hasAdmin
+                      ? 'Initialized'
+                      : 'Not Initialized'}
+                </span>
+              </div>
+              <div className="rounded-lg border border-surface-200 bg-surface-100/50 p-3">
+                <span className="block text-surface-500">Runtime Mode</span>
+                <span className="font-semibold text-surface-900">{backendHealth.mode ?? 'Unknown'}</span>
+              </div>
+              <div className="rounded-lg border border-surface-200 bg-surface-100/50 p-3">
+                <span className="block text-surface-500">Last Health Probe</span>
+                <span className="font-semibold text-surface-900">
+                  {backendHealth.checkedAt ? new Date(backendHealth.checkedAt).toLocaleString() : 'Not run yet'}
+                </span>
+              </div>
+            </div>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
@@ -280,39 +434,21 @@ export const DataStatusDashboard: React.FC = () => {
           <div className="bg-surface-50 border border-surface-200 rounded-xl overflow-hidden shadow-sm">
              <div className="px-5 py-4 border-b border-surface-200 bg-surface-50 flex items-center justify-between">
                 <h2 className="font-semibold text-surface-900">Background Processing (Cloud Functions)</h2>
-                <span className="text-[10px] bg-primary-100 text-primary-700 px-2 py-0.5 rounded-full font-bold uppercase tracking-wider">Simulated</span>
+                <span className="text-[10px] bg-surface-100 text-surface-600 px-2 py-0.5 rounded-full font-bold uppercase tracking-wider">Unavailable</span>
              </div>
              <div className="p-6 grid grid-cols-1 md:grid-cols-2 gap-6">
                 <div className="space-y-3">
                    <h3 className="text-sm font-bold text-surface-900">Vector Tile Pipeline</h3>
                    <p className="text-xs text-surface-500 leading-relaxed">
-                      Recompute the vector tile cache if base cadastral data or imported geometries have changed significantly. This process runs as a background job.
+                      On-demand vector tile recomputation is currently unavailable. A background tile pipeline has not been provisioned yet; this control will be enabled once the server pipeline is implemented.
                    </p>
-                   <button 
-                     onClick={async () => {
-                       try {
-                         const resp = await fetch('/api/recompute-tiles', {
-                           method: 'POST',
-                           headers: { 'Content-Type': 'application/json' },
-                           body: JSON.stringify({ tenantId, dataCollection: 'wcgp_cadastre' })
-                         });
-                         const data = await resp.json();
-                         toast({
-                           title: resp.ok ? "Recomputation Triggered" : "Recomputation Failed",
-                           description: data.message,
-                           variant: resp.ok ? "default" : "destructive"
-                         });
-                       } catch {
-                         toast({
-                           title: "Recomputation Error",
-                           description: "Failed to trigger recomputation",
-                           variant: "destructive"
-                         });
-                       }
-                     }}
-                     className="flex items-center gap-2 bg-primary-600 text-white px-4 py-2 rounded-lg text-xs font-bold hover:bg-primary-700 transition-colors shadow-sm shadow-primary-200"
+                   <button
+                     type="button"
+                     disabled
+                     aria-disabled="true"
+                     className="flex items-center gap-2 min-h-[36px] bg-surface-200 text-surface-500 px-4 py-2 rounded-lg text-xs font-bold cursor-not-allowed"
                    >
-                     <RefreshCw className="h-3.5 w-3.5" /> Recompute wcgp_cadastre tiles
+                     <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" /> Recompute wcgp_cadastre tiles (Unavailable)
                    </button>
                 </div>
                 <div className="space-y-3 border-l border-surface-100 md:pl-6">

@@ -30,6 +30,9 @@
  *     strict 1:1 parity against APP_ROUTE_MANIFEST by routeManifest.unit.test.ts
  *
  * CHANGE NOTES:
+ *   - 2026-12-29: Enforced guard: 'role' on /app/data-status (tenant_admin, super_admin)
+ *     and gated /app/verification + /app/feature-verification behind super_admin and
+ *     the opt-in VITE_ENABLE_VERIFICATION_LAB dev flag.
  *   - 2026-12-23: Split zero-dependency routing table out of routeManifest.ts
  *     so src/App.tsx does not pull 40+ workspace Lucide icons and search
  *     metadata into the eager `/` landing chunk.
@@ -44,6 +47,7 @@
 export type RouteRole = 'tenant_admin' | 'super_admin';
 export type RouteGuard = 'public' | 'auth' | 'role';
 export type RouteDisposition = 'nav' | 'subroute' | 'redirect';
+export type RouteDevFlag = 'verification_lab';
 
 export interface AppRouteTableEntry {
   /** Path relative to /app (e.g. 'map', 'planning/wizard', 'projects/:projectId'). */
@@ -60,6 +64,22 @@ export interface AppRouteTableEntry {
   allowedRoles?: readonly RouteRole[];
   /** Redirect target when disposition === 'redirect'. */
   redirectTo?: string;
+  /** Opt-in development environment flag required before the route mounts or appears in navigation. */
+  devFlag?: RouteDevFlag;
+}
+
+/**
+ * Returns true only when the internal verification harness is explicitly enabled
+ * via VITE_ENABLE_VERIFICATION_LAB=true. Defaults to false (fail-closed) in all
+ * environments, mirroring ALLOW_DEV_LOGIN on the server.
+ */
+export function isVerificationLabEnabled(
+  envOverride?: Record<string, string | boolean | undefined>,
+): boolean {
+  const env =
+    envOverride ??
+    (import.meta as { env?: Record<string, string | boolean | undefined> }).env;
+  return env?.VITE_ENABLE_VERIFICATION_LAB === 'true';
 }
 
 const TENANT_OR_SUPER_ADMIN: readonly RouteRole[] = ['tenant_admin', 'super_admin'];
@@ -91,8 +111,8 @@ export const APP_ROUTE_TABLE: readonly AppRouteTableEntry[] = [
   { path: 'import', fullPath: '/app/import', canonicalTarget: '/app/import', disposition: 'nav', guard: 'auth' },
 
   // Verification Lab
-  { path: 'data-status', fullPath: '/app/data-status', canonicalTarget: '/app/data-status', disposition: 'nav', guard: 'auth' },
-  { path: 'verification', fullPath: '/app/verification', canonicalTarget: '/app/verification', disposition: 'nav', guard: 'auth' },
+  { path: 'data-status', fullPath: '/app/data-status', canonicalTarget: '/app/data-status', disposition: 'nav', guard: 'role', allowedRoles: TENANT_OR_SUPER_ADMIN },
+  { path: 'verification', fullPath: '/app/verification', canonicalTarget: '/app/verification', disposition: 'nav', guard: 'role', allowedRoles: SUPER_ADMIN_ONLY, devFlag: 'verification_lab' },
 
   // Tenant Admin Suite
   { path: 'tenant-dashboard', fullPath: '/app/tenant-dashboard', canonicalTarget: '/app/tenant-dashboard', disposition: 'nav', guard: 'role', allowedRoles: TENANT_OR_SUPER_ADMIN },
@@ -127,7 +147,7 @@ export const APP_ROUTE_TABLE: readonly AppRouteTableEntry[] = [
   // Legacy redirect aliases
   { path: 'areas', fullPath: '/app/areas', canonicalTarget: '/app/suburbs', disposition: 'redirect', guard: 'auth', redirectTo: '/app/suburbs' },
   { path: 'workspace', fullPath: '/app/workspace', canonicalTarget: '/app/projects', disposition: 'redirect', guard: 'auth', redirectTo: '/app/projects' },
-  { path: 'feature-verification', fullPath: '/app/feature-verification', canonicalTarget: '/app/verification', disposition: 'redirect', guard: 'auth', redirectTo: '/app/verification' },
+  { path: 'feature-verification', fullPath: '/app/feature-verification', canonicalTarget: '/app/verification', disposition: 'redirect', guard: 'role', allowedRoles: SUPER_ADMIN_ONLY, redirectTo: '/app/verification', devFlag: 'verification_lab' },
   { path: 'rezoning-wizard', fullPath: '/app/rezoning-wizard', canonicalTarget: '/app/planning/wizard', disposition: 'redirect', guard: 'auth', redirectTo: '/app/planning/wizard' },
   { path: 'admin-workspaces', fullPath: '/app/admin-workspaces', canonicalTarget: '/app/workspaces', disposition: 'redirect', guard: 'role', allowedRoles: TENANT_OR_SUPER_ADMIN, redirectTo: '/app/workspaces' },
 ] as const;

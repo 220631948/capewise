@@ -1410,14 +1410,11 @@ async function startServer() {
     }
   });
 
-  app.post('/api/recompute-tiles', requireAuth(), async (req, res) => {
-    const db = getDb();
-    if (!getAdminApp() || !db) return res.status(500).json({error: 'Firebase Admin not initialized'});
-
-    const { tenantId, dataCollection } = req.body;
+  app.post('/api/recompute-tiles', adminWriteLimiter, adminRequireRole(['tenant_admin', 'super_admin']), async (req, res) => {
+    const { tenantId } = (req.body ?? {}) as { tenantId?: string; dataCollection?: string };
 
     try {
-      // Bearer verify + identity resolution handled by requireAuth (Phase 2).
+      // Bearer verify + admin role check handled by adminRequireRole(['tenant_admin', 'super_admin']).
       const { isSuperAdmin: isSuper, tenantId: callerTenantId } = (req as AuthedRequest).auth.identity;
 
       // Require explicit tenantId for non-super callers to prevent cross-tenant mutation
@@ -1430,23 +1427,10 @@ async function startServer() {
         }
       }
 
-      const targetTenant = tenantId || callerTenantId;
-      console.log(`Triggering vector tile recomputation for ${dataCollection} in tenant ${targetTenant}...`);
-      // In a real environment, this would call tippecanoe or a tile server API
-      // Here we just simulate success
-      setTimeout(async () => {
-        if (db) {
-          await db.collection('system_events').add({
-            type: 'TILE_RECOMPUTED',
-            collection: dataCollection,
-            tenantId: targetTenant,
-            status: 'completed',
-            timestamp: FieldValue.serverTimestamp()
-          });
-        }
-      }, 2000);
-
-      res.json({ success: true, message: "Tile recomputation triggered successfully." });
+      return res.status(501).json({
+        error: 'Vector tile recomputation pipeline is not implemented.',
+        code: 'NOT_IMPLEMENTED',
+      });
     } catch (err) {
       sendSafeError(res, err);
     }

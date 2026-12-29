@@ -402,9 +402,12 @@ export const FeatureVerificationPage: React.FC = () => {
             <p className="text-surface-300 text-sm max-w-2xl leading-relaxed">
               Admin diagnostics for Multi-Tenant Workspace isolation, RBAC shields, impersonation audit, AI OSINT checks, and predictive models.
             </p>
-            {/* TRACK R7 copy-only: lab-gated admin diagnostics; interactive checks run live, audit/predictive fixtures are DEMO samples. */}
-            <p className="mt-3 inline-flex items-center gap-2 rounded-lg border border-state-warning/60 bg-state-warning/10 px-3 py-2 text-[11px] font-semibold text-state-warning">
-              ADMIN LAB — DEMO fixtures inside. Interactive isolation checks run live; audit ledger and forecast charts are simulated samples.
+            {/* Internal dev-flag-only verification harness banner */}
+            <p
+              role="status"
+              className="mt-3 inline-flex items-center gap-2 rounded-lg border border-state-warning/60 bg-state-warning/10 px-3 py-2 text-[11px] font-semibold text-state-warning"
+            >
+              INTERNAL DEVELOPMENT HARNESS — Dev-flag gated for Platform Admin diagnostics only. Not exposed in production; several checks use simulated fixtures.
             </p>
           </div>
           <div className="flex items-center gap-2">

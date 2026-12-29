@@ -45,7 +45,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { APP_ROUTE_TABLE } from '../appRouteTable';
+import { APP_ROUTE_TABLE, isVerificationLabEnabled } from '../appRouteTable';
 import {
   APP_ROUTE_MANIFEST,
   APP_ROUTE_MANIFEST_BY_PATH,
@@ -92,6 +92,7 @@ describe('Unified Route Manifest (src/config/routeManifest.ts)', () => {
         guard: r.guard,
         allowedRoles: r.allowedRoles ? [...r.allowedRoles] : undefined,
         redirectTo: r.redirectTo,
+        devFlag: r.devFlag,
       })),
       APP_ROUTE_MANIFEST.map((r) => ({
         path: r.path,
@@ -101,6 +102,7 @@ describe('Unified Route Manifest (src/config/routeManifest.ts)', () => {
         guard: r.guard,
         allowedRoles: r.allowedRoles ? [...r.allowedRoles] : undefined,
         redirectTo: r.redirectTo,
+        devFlag: r.devFlag,
       })),
       'APP_ROUTE_TABLE and APP_ROUTE_MANIFEST must stay strictly synchronized',
     );
@@ -336,6 +338,77 @@ describe('Unified Route Manifest (src/config/routeManifest.ts)', () => {
       [...inventoryAppPaths].sort(),
       [...manifestPaths].sort(),
       'route_inventory.json /app/* routes must match APP_ROUTE_MANIFEST exactly',
+    );
+  });
+
+  it('enforces admin role guard on /app/data-status and gates /app/verification behind super_admin + opt-in dev flag', () => {
+    const dataStatusRoute = APP_ROUTE_MANIFEST_BY_PATH['data-status'];
+    assert.ok(dataStatusRoute, '/app/data-status must exist in manifest');
+    assert.strictEqual(dataStatusRoute.guard, 'role');
+    assert.deepStrictEqual(dataStatusRoute.allowedRoles, ['tenant_admin', 'super_admin']);
+
+    const verificationRoute = APP_ROUTE_MANIFEST_BY_PATH['verification'];
+    assert.ok(verificationRoute, '/app/verification must exist in manifest');
+    assert.strictEqual(verificationRoute.guard, 'role');
+    assert.deepStrictEqual(verificationRoute.allowedRoles, ['super_admin']);
+    assert.strictEqual(verificationRoute.devFlag, 'verification_lab');
+
+    const featureVerificationAlias = APP_ROUTE_MANIFEST_BY_PATH['feature-verification'];
+    assert.ok(featureVerificationAlias, '/app/feature-verification must exist in manifest');
+    assert.strictEqual(featureVerificationAlias.guard, 'role');
+    assert.deepStrictEqual(featureVerificationAlias.allowedRoles, ['super_admin']);
+    assert.strictEqual(featureVerificationAlias.devFlag, 'verification_lab');
+
+    // Env helper fails closed by default and activates only on explicit 'true'
+    assert.strictEqual(isVerificationLabEnabled({}), false);
+    assert.strictEqual(isVerificationLabEnabled({ VITE_ENABLE_VERIFICATION_LAB: 'false' }), false);
+    assert.strictEqual(isVerificationLabEnabled({ VITE_ENABLE_VERIFICATION_LAB: 'true' }), true);
+
+    const standardAccess = {
+      isAuthenticated: true,
+      claims: { role: 'standard_user' },
+      isSuperAdmin: false,
+      isTenantAdmin: false,
+    };
+    const tenantAdminAccess = {
+      isAuthenticated: true,
+      claims: { role: 'tenant_admin' },
+      isSuperAdmin: false,
+      isTenantAdmin: true,
+    };
+    const superAdminAccess = {
+      isAuthenticated: true,
+      claims: { role: 'super_admin' },
+      isSuperAdmin: true,
+      isTenantAdmin: false,
+    };
+
+    // With dev flag unset (default), /app/verification is hidden from sidebar & search even for super_admin
+    const superAdminSidebarDefault = getSidebarGroups(superAdminAccess, 'admin').flatMap((g) => g.items.map((i) => i.fullPath));
+    const superAdminSearchDefault = searchManifestRoutes('verification', superAdminAccess).map((r) => r.fullPath);
+    assert.ok(!superAdminSidebarDefault.includes('/app/verification'), '/app/verification must be hidden from sidebar when dev flag is unset');
+    assert.ok(!superAdminSearchDefault.includes('/app/verification'), '/app/verification must be hidden from search when dev flag is unset');
+
+    // /app/data-status is visible to tenant_admin & super_admin, hidden from standard_user
+    const standardSidebar = getSidebarGroups(standardAccess, 'general').flatMap((g) => g.items.map((i) => i.fullPath));
+    const tenantAdminSidebar = getSidebarGroups(tenantAdminAccess, 'general').flatMap((g) => g.items.map((i) => i.fullPath));
+    assert.ok(!standardSidebar.includes('/app/data-status'), '/app/data-status must be hidden from standard_user');
+    assert.ok(tenantAdminSidebar.includes('/app/data-status'), '/app/data-status must be visible to tenant_admin');
+
+    // With dev flag enabled, /app/verification is visible ONLY to super_admin
+    const tenantAdminWithFlag = { ...tenantAdminAccess, verificationLabEnabled: true };
+    const superAdminWithFlag = { ...superAdminAccess, verificationLabEnabled: true };
+    assert.ok(
+      !getSidebarGroups(tenantAdminWithFlag, 'admin').flatMap((g) => g.items.map((i) => i.fullPath)).includes('/app/verification'),
+      '/app/verification must remain hidden from tenant_admin even when dev flag is enabled',
+    );
+    assert.ok(
+      getSidebarGroups(superAdminWithFlag, 'admin').flatMap((g) => g.items.map((i) => i.fullPath)).includes('/app/verification'),
+      '/app/verification must appear in sidebar for super_admin when dev flag is enabled',
+    );
+    assert.ok(
+      searchManifestRoutes('verification', superAdminWithFlag).some((r) => r.fullPath === '/app/verification'),
+      '/app/verification must appear in search for super_admin when dev flag is enabled',
     );
   });
 });

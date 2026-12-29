@@ -429,34 +429,94 @@ describe('ParcelDetailPage retryTick refetch', () => {
 });
 
 describe('DataStatusDashboard failed badge and Run Validations action', () => {
-  it('renders the Failed status badge for openaerialmap and updates timestamps with toast on Run Validations', async () => {
+  it('renders the Failed status badge for openaerialmap, probes GET /api/health on Run Validations, and disables recompute-tiles', async () => {
     await withDom(async (h) => {
-      await h.render(
-        <MemoryRouter initialEntries={['/app/data-status']}>
-          <DataStatusDashboard />
-        </MemoryRouter>
-      );
+      const requestedUrls: string[] = [];
+      const originalFetch = globalThis.fetch;
+      globalThis.fetch = (async (input: RequestInfo | URL) => {
+        const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+        requestedUrls.push(url);
+        if (url === '/api/health') {
+          return new Response(
+            JSON.stringify({ status: 'ok', timestamp: '2026-12-29T12:00:00.000Z', mode: 'test', hasAdmin: true }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } }
+          );
+        }
+        return new Response(JSON.stringify({ error: 'unexpected route' }), { status: 404 });
+      }) as typeof fetch;
 
-      // Verify Failed badge is rendered with state-error styling
-      const failedBadge = Array.from(h.doc.querySelectorAll('span')).find(
-        (el) => el.textContent?.trim() === 'Failed' && el.className.includes('text-state-error')
-      );
-      assert.ok(failedBadge, 'expected Failed badge with text-state-error class for failed source');
-      assert.ok(failedBadge.querySelector('svg'), 'expected AlertCircle icon inside Failed badge');
+      try {
+        await h.render(
+          <MemoryRouter initialEntries={['/app/data-status']}>
+            <DataStatusDashboard />
+          </MemoryRouter>
+        );
 
-      // Click Run Validations button and verify completion toast
-      const runBtn = h.findButtonByText('Run Validations');
-      assert.ok(runBtn, 'expected Run Validations button');
+        // Verify Failed badge is rendered with state-error styling
+        const failedBadge = Array.from(h.doc.querySelectorAll('span')).find(
+          (el) => el.textContent?.trim() === 'Failed' && el.className.includes('text-state-error')
+        );
+        assert.ok(failedBadge, 'expected Failed badge with text-state-error class for failed source');
+        assert.ok(failedBadge.querySelector('svg'), 'expected AlertCircle icon inside Failed badge');
 
-      await act(async () => {
-        runBtn.click();
-      });
+        // Verify recompute button is disabled and does not trigger /api/recompute-tiles
+        const recomputeBtn = h.findButtonByText('Recompute wcgp_cadastre tiles');
+        assert.ok(recomputeBtn, 'expected disabled recompute tiles button');
+        assert.strictEqual(recomputeBtn.disabled, true, 'recompute tiles button must be disabled while pipeline is unavailable');
 
-      await h.waitFor(() => Boolean(h.doc.body.textContent?.includes('Validations Complete')));
-      assert.ok(
-        h.doc.body.textContent?.includes('Validations Complete'),
-        'clicking Run Validations should display completion toast'
-      );
+        // Click Run Validations button and verify GET /api/health is probed and completion toast fires
+        const runBtn = h.findButtonByText('Run Validations');
+        assert.ok(runBtn, 'expected Run Validations button');
+
+        await act(async () => {
+          runBtn.click();
+        });
+
+        await h.waitFor(() => Boolean(h.doc.body.textContent?.includes('Backend Health Verified')));
+        assert.deepStrictEqual(requestedUrls, ['/api/health'], 'Run Validations must probe GET /api/health only');
+        assert.ok(
+          h.doc.body.textContent?.includes('Reachable'),
+          'successful /api/health probe should display Reachable status'
+        );
+      } finally {
+        globalThis.fetch = originalFetch;
+      }
+    }, 'http://localhost/app/data-status');
+  });
+
+  it('surfaces an explicit error state when GET /api/health fails', async () => {
+    await withDom(async (h) => {
+      const originalFetch = globalThis.fetch;
+      globalThis.fetch = (async () =>
+        new Response(JSON.stringify({ error: 'service unavailable' }), {
+          status: 503,
+          headers: { 'Content-Type': 'application/json' },
+        })) as typeof fetch;
+
+      try {
+        await h.render(
+          <MemoryRouter initialEntries={['/app/data-status']}>
+            <DataStatusDashboard />
+          </MemoryRouter>
+        );
+
+        const runBtn = h.findButtonByText('Run Validations');
+        assert.ok(runBtn, 'expected Run Validations button');
+
+        await act(async () => {
+          runBtn.click();
+        });
+
+        await h.waitFor(() => Boolean(h.doc.body.textContent?.includes('Health Check Failed')));
+        const alertEl = h.doc.querySelector('[role="alert"]');
+        assert.ok(alertEl, 'expected role="alert" banner when /api/health fails');
+        assert.ok(
+          alertEl.textContent?.includes('HTTP 503'),
+          `expected HTTP 503 in error alert, got: ${alertEl.textContent}`
+        );
+      } finally {
+        globalThis.fetch = originalFetch;
+      }
     }, 'http://localhost/app/data-status');
   });
 });

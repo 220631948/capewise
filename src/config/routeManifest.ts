@@ -98,14 +98,17 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import { hasAllowedRouteRole } from '@/components/RequireRole';
-import type {
-  AppRouteTableEntry,
-  RouteDisposition,
-  RouteGuard,
-  RouteRole,
+import {
+  isVerificationLabEnabled,
+  type AppRouteTableEntry,
+  type RouteDevFlag,
+  type RouteDisposition,
+  type RouteGuard,
+  type RouteRole,
 } from '@/config/appRouteTable';
 
-export type { RouteDisposition, RouteGuard, RouteRole };
+export { isVerificationLabEnabled };
+export type { RouteDevFlag, RouteDisposition, RouteGuard, RouteRole };
 export type NavGroupKey =
   | 'spatial'
   | 'pipelines'
@@ -196,6 +199,8 @@ export interface RouteAccessContext {
   isTenantAdmin?: boolean;
   /** Optional override for the Solar Analysis preview flag (defaults to isSolarPreviewEnabled()). */
   solarPreviewEnabled?: boolean;
+  /** Optional override for the internal Verification Lab dev flag (defaults to isVerificationLabEnabled()). */
+  verificationLabEnabled?: boolean;
 }
 
 export interface SidebarNavGroup {
@@ -493,7 +498,7 @@ export const APP_ROUTE_MANIFEST: readonly AppRouteManifestEntry[] = [
   },
 
   // =========================================================================
-  // Diagnostics Lab (Admin-gated in navigation, deep-linkable by auth users)
+  // Diagnostics Lab (Role-gated; /app/verification additionally dev-flag gated)
   // =========================================================================
   {
     path: 'data-status',
@@ -501,11 +506,12 @@ export const APP_ROUTE_MANIFEST: readonly AppRouteManifestEntry[] = [
     canonicalTarget: '/app/data-status',
     disposition: 'nav',
     label: 'Source Health',
-    description: 'Live municipal gateway and spatial data source health status',
+    description: 'Platform API health probe and spatial data source catalog',
     icon: Activity,
     iconName: 'Activity',
     navGroup: 'lab',
-    guard: 'auth',
+    guard: 'role',
+    allowedRoles: ['tenant_admin', 'super_admin'],
     adminOnly: true,
     showInSidebar: true,
     searchable: true,
@@ -517,11 +523,13 @@ export const APP_ROUTE_MANIFEST: readonly AppRouteManifestEntry[] = [
     canonicalTarget: '/app/verification',
     disposition: 'nav',
     label: 'Diagnostics Lab',
-    description: 'Feature verification checks and platform diagnostics',
+    description: 'Internal development verification harness (Platform Admin + dev flag only)',
     icon: FlaskConical,
     iconName: 'FlaskConical',
     navGroup: 'lab',
-    guard: 'auth',
+    guard: 'role',
+    allowedRoles: ['super_admin'],
+    devFlag: 'verification_lab',
     adminOnly: true,
     showInSidebar: true,
     searchable: true,
@@ -941,10 +949,12 @@ export const APP_ROUTE_MANIFEST: readonly AppRouteManifestEntry[] = [
     canonicalTarget: '/app/verification',
     disposition: 'redirect',
     label: 'Feature Verification (Redirect)',
-    description: 'Legacy alias redirecting to Diagnostics Lab',
+    description: 'Legacy alias redirecting to Diagnostics Lab (dev flag + Platform Admin only)',
     icon: FlaskConical,
     iconName: 'FlaskConical',
-    guard: 'auth',
+    guard: 'role',
+    allowedRoles: ['super_admin'],
+    devFlag: 'verification_lab',
     showInSidebar: false,
     searchable: false,
     keywords: ['feature verification'],
@@ -1008,6 +1018,17 @@ function isUserAdmin(access: RouteAccessContext): boolean {
   return checkAllowedRoles(['tenant_admin', 'super_admin'], access);
 }
 
+function isRouteDevFlagEnabled(
+  entry: AppRouteManifestEntry,
+  access: RouteAccessContext,
+): boolean {
+  if (!entry.devFlag) return true;
+  if (entry.devFlag === 'verification_lab') {
+    return access.verificationLabEnabled ?? isVerificationLabEnabled();
+  }
+  return false;
+}
+
 /**
  * Determines whether a user with the given access context is authorized to
  * see/open a manifest route in Cmd+K search or role-gated navigation.
@@ -1019,6 +1040,7 @@ export function canAccessManifestRoute(
   access: RouteAccessContext,
   options?: { allowLockedPreview?: boolean },
 ): boolean {
+  if (!isRouteDevFlagEnabled(entry, access)) return false;
   if (entry.guard === 'public') return true;
   if (entry.allowedRoles && entry.allowedRoles.length > 0) {
     return checkAllowedRoles(entry.allowedRoles, access);

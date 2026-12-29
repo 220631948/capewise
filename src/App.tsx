@@ -96,7 +96,11 @@ import { AuthProvider, ensureAuthInitialized, isAuthRequiredPath } from '@/conte
 import { MotionPreferenceProvider } from '@/contexts/MotionPreferenceContext';
 import { ThemeProvider } from '@/contexts/ThemeContext';
 import { OverlayRegistryProvider } from '@/contexts/OverlayRegistryContext';
-import { APP_ROUTE_TABLE, type AppRouteTableEntry } from '@/config/appRouteTable';
+import {
+  APP_ROUTE_TABLE,
+  isVerificationLabEnabled,
+  type AppRouteTableEntry,
+} from '@/config/appRouteTable';
 
 // Pre-mount Toaster unconditionally at app root so Radix ToastProvider and
 // ToastViewport are in the DOM before any toast is dispatched (WCAG 2.2 SC 4.1.3),
@@ -263,7 +267,20 @@ const PUBLIC_APP_ROUTES = APP_ROUTE_TABLE.filter((route) => route.guard === 'pub
 const PROTECTED_APP_ROUTES = APP_ROUTE_TABLE.filter((route) => route.guard !== 'public');
 
 function renderManifestRouteElement(route: AppRouteTableEntry): React.ReactElement {
+  if (route.devFlag === 'verification_lab' && !isVerificationLabEnabled()) {
+    return <NotFoundPage />;
+  }
+
   if (route.disposition === 'redirect' && route.redirectTo) {
+    if (route.guard === 'role' && route.allowedRoles && route.allowedRoles.length > 0) {
+      return (
+        <RequireAuth>
+          <RequireRole allowedRoles={route.allowedRoles}>
+            <Navigate to={route.redirectTo} replace />
+          </RequireRole>
+        </RequireAuth>
+      );
+    }
     return <Navigate to={route.redirectTo} replace />;
   }
 
