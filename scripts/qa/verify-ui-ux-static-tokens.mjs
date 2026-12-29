@@ -903,11 +903,8 @@ for (const filePath of files) {
     if (/\bsurface-950\b/.test(content)) findings.surface950.push(rel);
   }
 
-  for (const m of content.matchAll(/\bw-screen\b/g)) {
-    if (!content.includes('overflow-hidden') && !content.includes('overflow-x-hidden')) {
-      findings.overflowRisk.push(rel);
-      break;
-    }
+  if (/\bw-screen\b/.test(content) && !content.includes('overflow-hidden') && !content.includes('overflow-x-hidden')) {
+    findings.overflowRisk.push(rel);
   }
 
   for (const m of content.matchAll(DEPRECATED_TAILWIND_V3_RE)) {
