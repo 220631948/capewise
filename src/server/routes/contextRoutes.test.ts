@@ -109,6 +109,8 @@ function jsonClient(path: string, body: unknown) {
 
 afterEach(() => {
   globalThis.fetch = realFetch;
+  delete process.env.OPEN_METEO_API_KEY;
+  delete process.env.OPEN_METEO_ALLOW_NONCOMMERCIAL;
   server?.close();
   server = undefined;
 });
@@ -217,10 +219,27 @@ test('air-quality keeps its distinct bounds message and Null-Island rejection', 
 });
 
 // ---------------------------------------------------------------------------
-// Weather success contract
+// Weather success & commercial routing contract
 // ---------------------------------------------------------------------------
 
-test('weather passes the provider payload through with a 5-minute public cache', async () => {
+test('weather fails closed with 503 and zero upstream calls when OPEN_METEO_API_KEY is unset', async () => {
+  delete process.env.OPEN_METEO_API_KEY;
+  delete process.env.OPEN_METEO_ALLOW_NONCOMMERCIAL;
+  await start(unusedProvider);
+  const calls = stubHandlerFetch([{ json: { current: { temperature_2m: 21.4 } } }]);
+
+  const res = await client('/api/context/weather?lat=-33.92&lon=18.42');
+  assert.equal(res.status, 503);
+  const body: any = await res.json();
+  assert.equal(body.status, 'unavailable');
+  assert.equal(body.reason, 'missing-open-meteo-api-key');
+  assert.equal(body.code, 'OPEN_METEO_COMMERCIAL_KEY_REQUIRED');
+  assert.equal(body.datasetId, 'DATA-031');
+  assert.equal(calls.length, 0, 'must never call keyless api.open-meteo.com in commercial mode');
+});
+
+test('weather routes to customer-api.open-meteo.com with apikey and 5-minute public cache', async () => {
+  process.env.OPEN_METEO_API_KEY = 'TEST_OM_KEY';
   await start(unusedProvider);
   const payload = { current: { temperature_2m: 21.4, weather_code: 1 } };
   const calls = stubHandlerFetch([{ json: payload }]);
@@ -231,11 +250,14 @@ test('weather passes the provider payload through with a 5-minute public cache',
   assert.equal(res.headers.get('cache-control'), 'public, max-age=300');
   assert.match(res.headers.get('content-type') ?? '', /^application\/json/);
 
-  assert.match(calls[0], /^https:\/\/api\.open-meteo\.com\/v1\/forecast\?latitude=-33\.9200&longitude=18\.4200/);
-  assert.match(calls[0], /timezone=Africa%2FJohannesburg$/);
+  assert.match(calls[0], /^https:\/\/customer-api\.open-meteo\.com\/v1\/forecast\?latitude=-33\.9200&longitude=18\.4200/);
+  assert.match(calls[0], /timezone=Africa%2FJohannesburg/);
+  assert.match(calls[0], /apikey=TEST_OM_KEY/);
+  assert.doesNotMatch(calls[0], /\/\/api\.open-meteo\.com/);
 });
 
 test('weather surfaces an upstream HTTP status instead of inventing data', async () => {
+  process.env.OPEN_METEO_API_KEY = 'TEST_OM_KEY';
   await start(unusedProvider);
   stubHandlerFetch([{ status: 503, json: { error: 'upstream' } }]);
   const res = await client('/api/context/weather?lat=-33.92&lon=18.42');
@@ -247,10 +269,52 @@ test('weather surfaces an upstream HTTP status instead of inventing data', async
 // Air-quality evidence model
 // ---------------------------------------------------------------------------
 
-test('air-quality answers modelled tier-1 evidence with [lon, lat] center and no OpenAQ key', async () => {
+test('air-quality fails closed on Open-Meteo when key is unset but still serves measured OpenAQ when configured', async () => {
+  delete process.env.OPEN_METEO_API_KEY;
+  delete process.env.OPEN_METEO_ALLOW_NONCOMMERCIAL;
+  process.env.OPENAQ_API_KEY = 'TEST_OPENAQ';
+  try {
+    await start(unusedProvider);
+    const calls = stubHandlerFetch([
+      {
+        json: {
+          results: [{
+            id: 'loc-only-1',
+            name: 'Table View Measured Station',
+            coordinates: { latitude: -33.92, longitude: 18.42 },
+            datetimeLast: { utc: STATION_ISO(30 * 60 * 1000) },
+          }],
+        },
+      },
+      {
+        json: {
+          results: [{
+            datetime: { utc: STATION_ISO(30 * 60 * 1000) },
+            measurements: [{ parameter: 'pm25', value: 9.5 }],
+          }],
+        },
+      },
+    ]);
+
+    const res = await client('/api/context/air-quality?lat=-33.92&lon=18.42');
+    assert.equal(res.status, 200);
+    const body: any = await res.json();
+    assert.equal(body.status, 'available');
+    assert.equal(body.current, null);
+    assert.equal(body.measured.stationId, 'loc-only-1');
+    assert.deepEqual(body.evidenceBadge, { tier: 1, label: 'measured', source: 'open-aq-measured' });
+    assert.equal(calls.length, 2, 'must only call OpenAQ and never keyless Open-Meteo');
+    assert.ok(calls.every((u) => !u.includes('open-meteo.com')));
+  } finally {
+    delete process.env.OPENAQ_API_KEY;
+  }
+});
+
+test('air-quality answers modelled tier-1 evidence via commercial host with [lon, lat] center and no OpenAQ key', async () => {
   delete process.env.OPENAQ_API_KEY;
+  process.env.OPEN_METEO_API_KEY = 'TEST_OM_KEY';
   await start(unusedProvider);
-  stubHandlerFetch([{
+  const calls = stubHandlerFetch([{
     json: {
       current: {
         time: '2026-11-06T06:00', us_aqi: 41, pm2_5: 8.2, pm10: 12.1,
@@ -262,19 +326,22 @@ test('air-quality answers modelled tier-1 evidence with [lon, lat] center and no
   const res = await client('/api/context/air-quality?lat=-33.92&lon=18.42');
   assert.equal(res.status, 200);
   assert.equal(res.headers.get('cache-control'), 'public, max-age=300');
+  assert.match(calls[0], /^https:\/\/customer-air-quality-api\.open-meteo\.com\/v1\/air-quality\?/);
+  assert.match(calls[0], /apikey=TEST_OM_KEY/);
 
   const body: any = await res.json();
   assert.equal(body.status, 'available');
   assert.deepEqual(body.center, [18.42, -33.92], 'center must be EPSG:4326 [longitude, latitude]');
   assert.equal(body.measured, null, 'no OpenAQ key means no measured station');
   assert.equal(body.current.dominantPollutant, 'carbon_monoxide', 'dominant is the highest finite value');
-  assert.deepEqual(body.evidenceBadge, { tier: 1, label: 'open-data', source: 'open-meteo-air-quality' });
+  assert.deepEqual(body.evidenceBadge, { tier: 1, label: 'commercial-modelled', source: 'open-meteo-air-quality' });
   assert.deepEqual(body.warnings, []);
   assert.match(body.current.attribution, /Not a CoCT station reading/);
 });
 
 test('air-quality warns when the modelled upstream fails and degrades to unavailable', async () => {
   delete process.env.OPENAQ_API_KEY;
+  process.env.OPEN_METEO_API_KEY = 'TEST_OM_KEY';
   await start(unusedProvider);
   stubHandlerFetch([{ status: 500, json: { error: 'boom' } }]);
 
@@ -288,6 +355,7 @@ test('air-quality warns when the modelled upstream fails and degrades to unavail
 
 test('air-quality swallows an upstream throw into a warning and still answers 200 unavailable', async () => {
   delete process.env.OPENAQ_API_KEY;
+  process.env.OPEN_METEO_API_KEY = 'TEST_OM_KEY';
   await start(unusedProvider);
   globalThis.fetch = (async () => {
     throw new Error('network blown');
@@ -352,6 +420,7 @@ function stubAirQualityUpstream(opts: {
 
 test('air-quality merges a fresh OpenAQ station within 10km and promotes the badge to measured', async () => {
   process.env.OPENAQ_API_KEY = 'TESTKEY';
+  process.env.OPEN_METEO_API_KEY = 'TEST_OM_KEY';
   try {
     await start(unusedProvider);
     const calls = stubAirQualityUpstream({ stationLat: -33.92, stationLon: 18.42, ageMs: 60 * 60 * 1000 });
@@ -389,6 +458,7 @@ test('air-quality merges a fresh OpenAQ station within 10km and promotes the bad
 
 test('air-quality drops an OpenAQ station beyond the 10km merge radius', async () => {
   process.env.OPENAQ_API_KEY = 'TESTKEY';
+  process.env.OPEN_METEO_API_KEY = 'TEST_OM_KEY';
   try {
     await start(unusedProvider);
     // 0.13 deg lat offset -> ~14.4 km by the handler's rough 111 km/deg rule.
@@ -397,7 +467,7 @@ test('air-quality drops an OpenAQ station beyond the 10km merge radius', async (
     const res = await client('/api/context/air-quality?lat=-33.92&lon=18.42');
     const body: any = await res.json();
     assert.equal(body.measured, null, 'a station past 10km must not be merged');
-    assert.deepEqual(body.evidenceBadge, { tier: 1, label: 'open-data', source: 'open-meteo-air-quality' });
+    assert.deepEqual(body.evidenceBadge, { tier: 1, label: 'commercial-modelled', source: 'open-meteo-air-quality' });
     assert.equal(body.current.role, 'current', 'modelled data still answers');
   } finally {
     delete process.env.OPENAQ_API_KEY;
@@ -406,6 +476,7 @@ test('air-quality drops an OpenAQ station beyond the 10km merge radius', async (
 
 test('air-quality drops a stale OpenAQ station past the 24h freshness cut-off', async () => {
   process.env.OPENAQ_API_KEY = 'TESTKEY';
+  process.env.OPEN_METEO_API_KEY = 'TEST_OM_KEY';
   try {
     await start(unusedProvider);
     stubAirQualityUpstream({ stationLat: -33.92, stationLon: 18.42, ageMs: 25 * 60 * 60 * 1000 });
@@ -413,7 +484,7 @@ test('air-quality drops a stale OpenAQ station past the 24h freshness cut-off', 
     const res = await client('/api/context/air-quality?lat=-33.92&lon=18.42');
     const body: any = await res.json();
     assert.equal(body.measured, null, 'a station older than 24h must not be merged');
-    assert.deepEqual(body.evidenceBadge, { tier: 1, label: 'open-data', source: 'open-meteo-air-quality' });
+    assert.deepEqual(body.evidenceBadge, { tier: 1, label: 'commercial-modelled', source: 'open-meteo-air-quality' });
   } finally {
     delete process.env.OPENAQ_API_KEY;
   }
@@ -421,6 +492,7 @@ test('air-quality drops a stale OpenAQ station past the 24h freshness cut-off', 
 
 test('air-quality still answers modelled data when the OpenAQ lookup itself fails', async () => {
   process.env.OPENAQ_API_KEY = 'TESTKEY';
+  process.env.OPEN_METEO_API_KEY = 'TEST_OM_KEY';
   try {
     await start(unusedProvider);
     let n = 0;

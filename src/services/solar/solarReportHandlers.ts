@@ -84,6 +84,11 @@ import {
   SOLAR_DEMO_FIXTURE,
   SOLAR_DEMO_FIXTURE_NOTICE,
 } from './solarReportDefaults';
+import {
+  buildDatasetLicenceBlockedPayload,
+  getDatasetLicenceEntry,
+  isDatasetCleared,
+} from '../../server/compliance/licenceRegistryGuard';
 
 export interface SolarReportHandlerDeps {
   /**
@@ -109,6 +114,11 @@ export function createSolarDossierHandler(
 ): (req: any, res: any) => Promise<void> {
   return async (req: any, res: any): Promise<void> => {
     try {
+      if (!isDatasetCleared('DATA-016')) {
+        res.status(503).json(buildDatasetLicenceBlockedPayload('DATA-016'));
+        return;
+      }
+
       const { siteId, intervals, pv, battery, tariffClass, seed, tier = 'PLAIN' } = req.body || {};
       // Attribution comes from the verified token, never from the request body.
       const generatedByUserId = req.auth?.decodedToken?.uid;
@@ -177,9 +187,23 @@ export function createSolarDossierHandler(
           discrepancyFlagged: coctPlan.vatDiscrepancyFlagged ?? false,
         },
         simulationHash,
-        datasetLicences: [
-          { dataset: 'PVGIS TMY SARAH2', licenceType: 'open-data', attributionRequired: true },
-        ],
+        datasetLicences: (() => {
+          const pvgisEntry = getDatasetLicenceEntry('DATA-016');
+          const datasetLabel = pvgisEntry?.dataset || 'DATA-016 (JRC PVGIS v6)';
+          const licenceLabel = pvgisEntry
+            ? `${pvgisEntry.licence} (${pvgisEntry.commercialUse})`
+            : 'restricted (unverified)';
+          const attributionRequired = pvgisEntry?.attribution
+            ? !/^none$/i.test(pvgisEntry.attribution.trim())
+            : true;
+          return [
+            {
+              dataset: datasetLabel,
+              licenceType: licenceLabel,
+              attributionRequired,
+            },
+          ];
+        })(),
       });
 
       // Assess permissions (PROPOSED references only)

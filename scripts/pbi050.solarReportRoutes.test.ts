@@ -44,13 +44,17 @@
  * ============================================================
  */
 
-import { test, describe } from 'node:test';
+import { test, describe, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import {
   createSolarDossierHandler,
   createTariffStalenessHandler,
 } from '../src/services/solar/solarReportHandlers';
+import {
+  clearLicenceRegistryOverrideForTests,
+  setLicenceRegistryOverrideForTests,
+} from '../src/server/compliance/licenceRegistryGuard';
 
 interface CapturedResponse {
   status: number;
@@ -106,8 +110,46 @@ const PLAIN_BODY = {
   tier: 'PLAIN',
 };
 
+function clearData016ForTest() {
+  setLicenceRegistryOverrideForTests({
+    datasets: {
+      'DATA-016': {
+        id: 'DATA-016',
+        dataset: 'PVGIS v6 — TMY and PV performance',
+        status: 'open',
+        licence: 'custom-cleared',
+        reviewRequired: false,
+        commercialUse: 'permitted-with-attribution',
+        attribution: 'Required',
+      },
+    },
+  });
+}
+
 describe('PBI-050 routes: POST /api/solar/reports/dossier', () => {
+  afterEach(() => {
+    clearLicenceRegistryOverrideForTests();
+  });
+
+  test('fails closed with 503 DATASET_LICENCE_BLOCKED when DATA-016 is blocked by default', async () => {
+    const store = createCapturingSealStore();
+    const handler = createSolarDossierHandler({
+      errorHandler,
+      getSealStoreDb: () => store.db as any,
+    });
+    const { res, captured } = createFakeRes();
+
+    await handler({ body: PLAIN_BODY, query: {} }, res);
+
+    assert.equal(captured.status, 503);
+    assert.equal(captured.body.code, 'DATASET_LICENCE_BLOCKED');
+    assert.equal(captured.body.reason, 'licence-blocked');
+    assert.equal(captured.body.datasetId, 'DATA-016');
+    assert.equal(store.saved.length, 0);
+  });
+
   test('missing siteId returns 400 MISSING_SITE_ID', async () => {
+    clearData016ForTest();
     const handler = createSolarDossierHandler({ errorHandler });
     const { res, captured } = createFakeRes();
 
@@ -119,6 +161,7 @@ describe('PBI-050 routes: POST /api/solar/reports/dossier', () => {
   });
 
   test('malformed pv returns 400 INVALID_PV_SPEC', async () => {
+    clearData016ForTest();
     const handler = createSolarDossierHandler({ errorHandler });
 
     const missingPv = createFakeRes();
@@ -136,6 +179,7 @@ describe('PBI-050 routes: POST /api/solar/reports/dossier', () => {
   });
 
   test('PLAIN request returns an unsealed PDF payload and writes no seal record', async () => {
+    clearData016ForTest();
     const store = createCapturingSealStore();
     const handler = createSolarDossierHandler({
       errorHandler,
@@ -166,6 +210,7 @@ describe('PBI-050 routes: POST /api/solar/reports/dossier', () => {
   });
 
   test('SEALED request seals the exact returned PDF bytes', async () => {
+    clearData016ForTest();
     const store = createCapturingSealStore();
     const handler = createSolarDossierHandler({
       errorHandler,

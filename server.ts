@@ -301,6 +301,11 @@ if (typeof __filename !== 'undefined' && String(__filename).endsWith('.cjs')) {
  */
 
 import { safeErrorMessage, sendSafeError, isBodyParserError } from './src/server/http/sendSafeError.ts';
+import {
+  buildDatasetLicenceBlockedPayload,
+  isDatasetCleared,
+} from './src/server/compliance/licenceRegistryGuard.ts';
+import { getAllowedOpenMeteoProxyHosts } from './src/server/compliance/openMeteoConfig.ts';
 import { contentSecurityPolicyForMode } from './src/server/contentSecurityPolicy';
 import { validateSupportTicketPayload } from './src/lib/supportTickets.ts';
 import {
@@ -1136,7 +1141,7 @@ async function startServer() {
   // In-memory byte-bounded LRU cache and single-flight coordinator for proxied GeoJSON & vector tiles (Decision D-03)
   // Exact-host allowlist (no wildcard suffix matching)
   const allowedDomains = new Set([
-    'gis.westerncape.gov.za',
+    ...(isDatasetCleared('DATA-028') ? ['gis.westerncape.gov.za'] : []),
     'citymaps.capetown.gov.za',
     'services6.arcgis.com',
     'esapqa.capetown.gov.za',
@@ -1147,8 +1152,7 @@ async function startServer() {
     'api.opencagedata.com',
     'earth-search.aws.element84.com',
     'planetarycomputer.microsoft.com',
-    'api.open-meteo.com',
-    'air-quality-api.open-meteo.com',
+    ...getAllowedOpenMeteoProxyHosts(process.env),
     'api.openaq.org',
     'earthquake.usgs.gov',
     'firms.modaps.eosdis.nasa.gov',
@@ -4102,6 +4106,14 @@ async function startServer() {
   });
 
   app.post('/api/maps/solar', mapsLimiter, requireAuth(), async (req, res) => {
+     if (!isDatasetCleared('DATA-018')) {
+       return res.status(503).json({
+         ...buildDatasetLicenceBlockedPayload('DATA-018'),
+         provider: 'google-solar',
+         tier: 1,
+         retrievedAt: new Date().toISOString(),
+       });
+     }
      const { lat, lng } = req.body;
      const solarKeyResolution = resolveSolarProviderKey(process.env);
      const apiKey = solarKeyResolution.key;
@@ -4665,36 +4677,39 @@ async function startServer() {
   }
 
   // Background hydration from authoritative live WCG Surveyor General MapServer endpoint
-  (async () => {
-    try {
-      const wcgUrl = "https://gis.westerncape.gov.za/server2/rest/services/SpatialDataWarehouse/SG_PlanningCadastre/MapServer/2/query?where=1%3D1&outFields=OBJECTID,PRCL_KEY,TAG_VALUE,MUNICNAME,DISTRICT_N,GEOM_AREA,CSG_link,RD_name&f=geojson&resultRecordCount=300";
-      const response = await fetch(wcgUrl);
-      if (response.ok) {
-        const data = await response.json();
-        if (data && data.features && data.features.length > 0) {
-          for (const f of data.features) {
-            f.properties = f.properties || {};
-            f.properties.CATEGORY = "cadastre";
-            f.properties.PROVENANCE = "WCG_SURVEYOR_GENERAL_LIVE";
-            f.properties.ERF_NO = f.properties.TAG_VALUE || f.properties.PRCL_KEY;
-            f.properties.FARM_NAME = f.properties.RD_name ? `${f.properties.RD_name} Farm` : "Western Cape Farm Portion";
-            f.properties.PORTION_NO = f.properties.TAG_VALUE || "";
-            f.properties.DISTRICT = f.properties.DISTRICT_N || "";
-            f.properties.MUNICIPALITY = f.properties.MUNICNAME || "";
-            f.properties.AREA_M2 = f.properties.GEOM_AREA || 0;
+  // Gated by DATA-028 licence registry clearance so blocked/unverified datasets make zero network calls.
+  if (isDatasetCleared('DATA-028')) {
+    (async () => {
+      try {
+        const wcgUrl = "https://gis.westerncape.gov.za/server2/rest/services/SpatialDataWarehouse/SG_PlanningCadastre/MapServer/2/query?where=1%3D1&outFields=OBJECTID,PRCL_KEY,TAG_VALUE,MUNICNAME,DISTRICT_N,GEOM_AREA,CSG_link,RD_name&f=geojson&resultRecordCount=300";
+        const response = await fetch(wcgUrl);
+        if (response.ok) {
+          const data = await response.json();
+          if (data && data.features && data.features.length > 0) {
+            for (const f of data.features) {
+              f.properties = f.properties || {};
+              f.properties.CATEGORY = "cadastre";
+              f.properties.PROVENANCE = "WCG_SURVEYOR_GENERAL_LIVE";
+              f.properties.ERF_NO = f.properties.TAG_VALUE || f.properties.PRCL_KEY;
+              f.properties.FARM_NAME = f.properties.RD_name ? `${f.properties.RD_name} Farm` : "Western Cape Farm Portion";
+              f.properties.PORTION_NO = f.properties.TAG_VALUE || "";
+              f.properties.DISTRICT = f.properties.DISTRICT_N || "";
+              f.properties.MUNICIPALITY = f.properties.MUNICNAME || "";
+              f.properties.AREA_M2 = f.properties.GEOM_AREA || 0;
+            }
+            cachedProvincialCadastreGeoJson = data;
+            invalidateLayerTileCache(tileCache, [
+              'wcg-provincial-cadastre',
+              'provincial_cadastre',
+              'wcg_cadastre',
+            ]);
           }
-          cachedProvincialCadastreGeoJson = data;
-          invalidateLayerTileCache(tileCache, [
-            'wcg-provincial-cadastre',
-            'provincial_cadastre',
-            'wcg_cadastre',
-          ]);
         }
+      } catch (err) {
+        // Non-fatal, offline seed data is used
       }
-    } catch (err) {
-      // Non-fatal, offline seed data is used
-    }
-  })();
+    })();
+  }
 
   // Public read-only PMTiles descriptor for the CoCT cadastral base layer.
   // Kill switch defaults off; any non-200 keeps the client on /api/tiles.

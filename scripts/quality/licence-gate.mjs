@@ -58,26 +58,48 @@ function loadRegistry(relPath) {
   }
 }
 
-function evaluateDataset(id, entry) {
+function buildFailStatuses(gateRules) {
+  const merged = new Set(FAIL_STATUSES);
+  if (gateRules && Array.isArray(gateRules.failOnStatus)) {
+    for (const s of gateRules.failOnStatus) {
+      if (typeof s === 'string' && s.trim()) {
+        merged.add(s.trim().toLowerCase());
+      }
+    }
+  }
+  return merged;
+}
+
+function evaluateDataset(id, entry, failStatuses = FAIL_STATUSES) {
   const licence = entry && entry.licence;
   const status = entry && entry.status;
+  const commercialUse = entry && entry.commercialUse;
   const reviewRequired = entry && entry.reviewRequired;
+  const runtimeBlocked = Boolean(entry && entry.runtimeBlocked === true);
   const licenceNorm = typeof licence === 'string' ? licence.trim().toLowerCase() : '';
   const statusNorm = typeof status === 'string' ? status.trim().toLowerCase() : '';
+  const commercialUseNorm = typeof commercialUse === 'string' ? commercialUse.trim().toLowerCase() : '';
 
   if (!licence) {
     fail(`${id}: no licence status declared`);
     return 'fail';
   }
 
-  if (
-    FAIL_STATUSES.has(statusNorm) ||
-    licenceNorm === 'unknown' ||
+  const isUnknown = statusNorm === 'unknown' || licenceNorm === 'unknown' || commercialUseNorm === 'unknown';
+  const isBlockedCommercial =
+    failStatuses.has(statusNorm) ||
+    failStatuses.has(commercialUseNorm) ||
     licenceNorm === 'blocked-pending-review' ||
-    (licenceNorm === 'restricted' && statusNorm !== 'review')
-  ) {
-    fail(`${id}: licence="${licence}" status="${status}" — dataset blocked from commercial output`);
+    licenceNorm === 'restricted';
+
+  if (isUnknown || (isBlockedCommercial && !runtimeBlocked)) {
+    fail(`${id}: licence="${licence}" status="${status}" commercialUse="${commercialUse ?? ''}" — dataset blocked from commercial output`);
     return 'fail';
+  }
+
+  if (isBlockedCommercial && runtimeBlocked) {
+    warn(`${id}: licence="${licence}" status="${status}" commercialUse="${commercialUse ?? ''}" — blocked pending review (enforced at runtime)`);
+    return 'warn';
   }
 
   if (WARN_STATUSES.has(licenceNorm) || WARN_STATUSES.has(statusNorm) || reviewRequired) {
@@ -92,6 +114,21 @@ function evaluateDataset(id, entry) {
   // Unknown status — fail closed
   fail(`${id}: unknown licence status "${licence}" — fail closed`);
   return 'fail';
+}
+
+function validateRequiredExternalProviders(datasets) {
+  const requiredOpenMeteoIds = ['DATA-031', 'DATA-032'];
+  for (const id of requiredOpenMeteoIds) {
+    const entry = datasets[id];
+    if (!entry) {
+      fail(`required Open-Meteo registry row "${id}" is missing from docs/planning/08-licence-registry.json`);
+      continue;
+    }
+    const provider = typeof entry.provider === 'string' ? entry.provider.toLowerCase() : '';
+    if (!provider.includes('open-meteo')) {
+      fail(`registry row "${id}" must document Open-Meteo (found provider="${entry.provider ?? ''}")`);
+    }
+  }
 }
 
 function extractMapLayerBlocks(src) {
@@ -210,7 +247,18 @@ function validateMapLayerParity(datasets, mapRegistryPath) {
     }
     const statusNorm = typeof entry.status === 'string' ? entry.status.trim().toLowerCase() : '';
     const licenceNorm = typeof entry.licence === 'string' ? entry.licence.trim().toLowerCase() : '';
-    if (FAIL_STATUSES.has(statusNorm) || licenceNorm === 'unknown' || licenceNorm === 'blocked-pending-review') {
+    const commercialUseNorm =
+      typeof entry.commercialUse === 'string' ? entry.commercialUse.trim().toLowerCase() : '';
+    const runtimeBlocked = Boolean(entry.runtimeBlocked === true);
+    if (
+      statusNorm === 'unknown' ||
+      licenceNorm === 'unknown' ||
+      ((FAIL_STATUSES.has(statusNorm) ||
+        FAIL_STATUSES.has(commercialUseNorm) ||
+        licenceNorm === 'blocked-pending-review' ||
+        licenceNorm === 'restricted') &&
+        !runtimeBlocked)
+    ) {
       fail(`mapLayerRegistry layer "${layerId}" references blocked dataset "${dsId}"`);
     }
   }
@@ -240,15 +288,21 @@ function main() {
     process.exit(1);
   }
 
+  const gateRules = registry.gateRules || {};
+  const failStatuses = buildFailStatuses(gateRules);
+
   for (const id of datasetIds) {
-    evaluateDataset(id, datasets[id]);
+    evaluateDataset(id, datasets[id], failStatuses);
+  }
+
+  if (!fixtureArg) {
+    validateRequiredExternalProviders(datasets);
   }
 
   if ((!fixtureArg && !skipMapLayers) || mapRegArg) {
     validateMapLayerParity(datasets, mapRegArg || DEFAULT_MAP_REGISTRY);
   }
 
-  const gateRules = registry.gateRules || {};
   const positiveControlFixture = gateRules.positiveControlFixture;
   const expectedExit = gateRules.positiveControlExpectedExit;
 
@@ -260,11 +314,12 @@ function main() {
     if (fixtureRegistry) {
       const fixtureDatasets = fixtureRegistry.datasets || {};
       const fixtureIds = Object.keys(fixtureDatasets);
+      const fixtureFailStatuses = buildFailStatuses(fixtureRegistry.gateRules);
       let fixtureFailures = 0;
       const mainFailuresBefore = failures;
       const mainWarnsBefore = warns;
       for (const id of fixtureIds) {
-        evaluateDataset(id, fixtureDatasets[id]);
+        evaluateDataset(id, fixtureDatasets[id], fixtureFailStatuses);
         if (failures > mainFailuresBefore + fixtureFailures) fixtureFailures++;
       }
       const expected = expectedExit === 1;

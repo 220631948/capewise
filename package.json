@@ -31,7 +31,7 @@
     "test:all": "npm run test:discover",
     "test:discover": "node scripts/qa/run-discovered-tests.mjs",
     "test:quarantine": "node scripts/qa/run-discovered-tests.mjs --quarantined",
-    "gates": "npm run lint && npm run ui:tokens && npm run test:all && npm run qa:conflict-markers && npm run qa:test-scripts && node scripts/qa/verify-lazy-chunk-boundaries.mjs --if-built && npm run qa:reachability && npm run security:env-names && npm run security:gate && npm run compliance:check && npm run docs:links && npm run citations:gate && npm run docs:specs && npm run docs:mermaid && npm run governance:gate -- --dir . && npm run jargon:gate -- --dir . && npm run qa:ci-parity && npm --prefix functions run build",
+    "gates": "npm run lint && npm run ui:tokens && npm run test:all && npm run qa:conflict-markers && npm run qa:test-scripts && node scripts/qa/verify-lazy-chunk-boundaries.mjs --if-built && npm run qa:reachability && npm run security:env-names && npm run security:gate && npm run compliance:check && node scripts/quality/licence-gate.mjs && npm run docs:links && npm run citations:gate && npm run docs:specs && npm run docs:mermaid && npm run governance:gate -- --dir . && npm run jargon:gate -- --dir . && npm run qa:ci-parity && npm --prefix functions run build",
     "ui:tokens": "node scripts/qa/verify-ui-ux-static-tokens.mjs",
     "ui:live": "node scripts/qa/verify-live-ui.mjs",
     "ui:visual": "node scripts/qa/audit-ui-ux-visual-status.mjs",

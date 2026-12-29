@@ -48,6 +48,10 @@ import { rateLimit } from 'express-rate-limit';
 import type { Server } from 'node:http';
 import { Timestamp } from 'firebase-admin/firestore';
 import { createGeminiHandler, createSpatialAnalyzeHandler } from './geminiRoutes.ts';
+import {
+  clearLicenceRegistryOverrideForTests,
+  setLicenceRegistryOverrideForTests,
+} from '../compliance/licenceRegistryGuard.ts';
 
 const realFetch = globalThis.fetch;
 const originalKey = process.env.GEMINI_API_KEY;
@@ -542,14 +546,35 @@ async function withCustomAreaSummaryServer(
     adminFirestore?: () => any;
     fetchImpl: (url: string, init?: RequestInit) => Promise<Response>;
     tokens?: Record<string, { uid: string; tenantId?: string }>;
+    clearComplianceForAllProviders?: boolean;
   },
   run: (url: string) => Promise<void>,
 ) {
   const prevKey = process.env.GEMINI_API_KEY;
   const prevSolarKey = process.env.GOOGLE_MAPS_PLATFORM_KEY;
+  const prevOpenMeteoKey = process.env.OPEN_METEO_API_KEY;
   const prevFetch = globalThis.fetch;
+  const clearCompliance = opts.clearComplianceForAllProviders ?? true;
   process.env.GEMINI_API_KEY = 'offline-test-key';
   process.env.GOOGLE_MAPS_PLATFORM_KEY = 'offline-solar-key';
+  if (clearCompliance) {
+    process.env.OPEN_METEO_API_KEY = 'offline-open-meteo-key';
+    setLicenceRegistryOverrideForTests({
+      datasets: {
+        'DATA-018': {
+          id: 'DATA-018',
+          dataset: 'Solar API',
+          status: 'open',
+          licence: 'custom',
+          reviewRequired: false,
+          commercialUse: 'permitted-with-attribution',
+        },
+      },
+    });
+  } else {
+    delete process.env.OPEN_METEO_API_KEY;
+    clearLicenceRegistryOverrideForTests();
+  }
 
   const tokenMap = opts.tokens ?? {
     'valid-token': { uid: 'test-user', tenantId: 'tenant-1' },
@@ -607,6 +632,9 @@ async function withCustomAreaSummaryServer(
     else process.env.GEMINI_API_KEY = prevKey;
     if (prevSolarKey === undefined) delete process.env.GOOGLE_MAPS_PLATFORM_KEY;
     else process.env.GOOGLE_MAPS_PLATFORM_KEY = prevSolarKey;
+    if (prevOpenMeteoKey === undefined) delete process.env.OPEN_METEO_API_KEY;
+    else process.env.OPEN_METEO_API_KEY = prevOpenMeteoKey;
+    clearLicenceRegistryOverrideForTests();
   }
 }
 
@@ -650,7 +678,7 @@ function defaultUpstreamResponse(url: string): Response {
       { status: 200, headers: { 'content-type': 'application/json' } },
     );
   }
-  if (url.includes('air-quality-api.open-meteo.com')) {
+  if (url.includes('customer-air-quality-api.open-meteo.com') || url.includes('air-quality-api.open-meteo.com')) {
     return new Response(
       JSON.stringify({ current: { us_aqi: 22, pm2_5: 5.1, pm10: 11.4 } }),
       { status: 200, headers: { 'content-type': 'application/json' } },
@@ -805,6 +833,21 @@ test('areaSummary stale cache entry triggers fresh fetch and overwrites same ${t
 });
 
 test('areaSummary sends AbortSignal to all 5 upstream fetch calls and starts them concurrently', async () => {
+  const prevOmKey = process.env.OPEN_METEO_API_KEY;
+  process.env.OPEN_METEO_API_KEY = 'test-open-meteo-key';
+  setLicenceRegistryOverrideForTests({
+    datasets: {
+      'DATA-018': {
+        id: 'DATA-018',
+        dataset: 'Solar API',
+        status: 'open',
+        licence: 'custom',
+        reviewRequired: false,
+        commercialUse: 'permitted-with-attribution',
+      },
+    },
+  });
+  try {
   const store = createInMemoryFirestore();
   const startedProviders = new Set<string>();
   const signalsByProvider = new Map<string, AbortSignal | undefined>();
@@ -819,7 +862,7 @@ test('areaSummary sends AbortSignal to all 5 upstream fetch calls and starts the
     if (url.includes('/Zoning/FeatureServer/0/query')) return 'coctZoning';
     if (url.includes('overpass-api.de')) return 'overpass';
     if (url.includes('solar.googleapis.com')) return 'googleSolar';
-    if (url.includes('air-quality-api.open-meteo.com')) return 'openMeteo';
+    if (url.includes('customer-air-quality-api.open-meteo.com')) return 'openMeteo';
     return null;
   };
 
@@ -859,6 +902,11 @@ test('areaSummary sends AbortSignal to all 5 upstream fetch calls and starts the
       }
     },
   );
+  } finally {
+    clearLicenceRegistryOverrideForTests();
+    if (prevOmKey === undefined) delete process.env.OPEN_METEO_API_KEY;
+    else process.env.OPEN_METEO_API_KEY = prevOmKey;
+  }
 });
 
 test('areaSummary isolates CoCT Property failure so CoCT Zoning and remaining 3 providers still populate evidencePack', async () => {
@@ -979,13 +1027,28 @@ test('areaSummary short-circuits 429 and 503 quota responses before executing an
 });
 
 test('areaSummary parallel upstream benchmark: cold latency tracks single longest delay rather than sum of 5 delays', async () => {
+  const prevOmKey = process.env.OPEN_METEO_API_KEY;
+  process.env.OPEN_METEO_API_KEY = 'test-open-meteo-key';
+  setLicenceRegistryOverrideForTests({
+    datasets: {
+      'DATA-018': {
+        id: 'DATA-018',
+        dataset: 'Solar API',
+        status: 'open',
+        licence: 'custom',
+        reviewRequired: false,
+        commercialUse: 'permitted-with-attribution',
+      },
+    },
+  });
+  try {
   const store = createInMemoryFirestore();
   const delaysMs: Record<string, number> = {
     '/Property/FeatureServer/0/query': 60,
     '/Zoning/FeatureServer/0/query': 80,
     'overpass-api.de': 100,
     'solar.googleapis.com': 70,
-    'air-quality-api.open-meteo.com': 50,
+    'customer-air-quality-api.open-meteo.com': 50,
   };
   const sequentialSumMs = Object.values(delaysMs).reduce((acc, d) => acc + d, 0); // 360ms
   const longestDelayMs = Math.max(...Object.values(delaysMs)); // 100ms
@@ -1022,5 +1085,57 @@ test('areaSummary parallel upstream benchmark: cold latency tracks single longes
       );
     },
   );
+  } finally {
+    clearLicenceRegistryOverrideForTests();
+    if (prevOmKey === undefined) delete process.env.OPEN_METEO_API_KEY;
+    else process.env.OPEN_METEO_API_KEY = prevOmKey;
+  }
+});
+
+test('areaSummary blocks Google Solar (DATA-018) with reason licence-blocked and skips keyless Open-Meteo by default', async () => {
+  const prevOmKey = process.env.OPEN_METEO_API_KEY;
+  delete process.env.OPEN_METEO_API_KEY;
+  clearLicenceRegistryOverrideForTests();
+  try {
+    const store = createInMemoryFirestore();
+    const calledUrls: string[] = [];
+    let geminiPromptBody = '';
+
+    await withCustomAreaSummaryServer(
+      {
+        getDb: () => store.db,
+        clearComplianceForAllProviders: false,
+        fetchImpl: async (url, init) => {
+          calledUrls.push(url);
+          if (url.includes('generativelanguage.googleapis.com') && typeof init?.body === 'string') {
+            geminiPromptBody = init.body;
+          }
+          return defaultUpstreamResponse(url);
+        },
+      },
+      async (url) => {
+        const res = await realFetch(url, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', authorization: 'Bearer valid-token' },
+          body: JSON.stringify(VALID_AREA_SUMMARY_BODY),
+        });
+        assert.equal(res.status, 200);
+        assert.equal(
+          calledUrls.some((u) => u.includes('solar.googleapis.com')),
+          false,
+          'solar.googleapis.com must not be called when DATA-018 is blocked',
+        );
+        assert.equal(
+          calledUrls.some((u) => u.includes('open-meteo.com')),
+          false,
+          'keyless open-meteo.com must not be called when OPEN_METEO_API_KEY is unset',
+        );
+        assert.match(geminiPromptBody, /licence-blocked/, 'evidence packet must record solar status licence-blocked');
+      },
+    );
+  } finally {
+    if (prevOmKey === undefined) delete process.env.OPEN_METEO_API_KEY;
+    else process.env.OPEN_METEO_API_KEY = prevOmKey;
+  }
 });
 

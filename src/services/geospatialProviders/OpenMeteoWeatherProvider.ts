@@ -5,7 +5,8 @@
  *   Live hyper-local weather and atmospheric observation provider for CapeWise.
  *   Supplies real-time temperature, wind velocity, precipitation rates, and
  *   flood-risk indicators for any Cape Town property parcel or viewport coordinate.
- *   Adapted from God's Eye View open-data architecture (CC BY 4.0 license).
+ *   Routed through Open-Meteo Commercial API (DATA-031) on the server and
+ *   /api/context/weather in browser environments.
  *
  * RESPONSIBILITIES:
  *   - Fetch current atmospheric observations from Open-Meteo API
@@ -37,7 +38,7 @@
  * CHANGE NOTES:
  *   - Adapted from GEV regionalBrief.js and weatherEffectsMath.js
  *   - Stripped synthetic shader dependencies; focused on property risk analytics
- *   - Keyless provider with zero commercial restrictions (CC BY 4.0)
+ *   - Commercial Open-Meteo routing enforced via src/server/compliance/openMeteoConfig.ts (DATA-031)
  *   - Enforces Number.isFinite coordinate validation preventing NaN bypass
  *
  * AI AGENT NOTES:
@@ -54,6 +55,12 @@ import type {
   ProviderHealthStatus
 } from '@/types/geospatialProvider';
 import { dataGovernor } from '@/services/DataGovernor';
+import { resolveApiUrl } from '@/utils/apiConfig';
+import {
+  OPEN_METEO_COMMERCIAL_LICENCE_LABEL,
+  OPEN_METEO_COMMERCIAL_WEATHER_ATTRIBUTION,
+  buildOpenMeteoWeatherUrl,
+} from '@/server/compliance/openMeteoConfig';
 import { findDiscoveredLayerMetadata } from './providerLayerHelpers';
 
 export interface OpenMeteoWeatherObservation {
@@ -76,14 +83,39 @@ export class OpenMeteoWeatherProvider implements GeospatialDataProvider {
   public readonly name = 'Open-Meteo Weather Intelligence';
   public readonly sourceType = 'open_meteo' as const;
   public readonly description = 'Real-time hyper-local atmospheric conditions and flood-risk precipitation indicators.';
-  public readonly defaultAttribution = 'Weather data by Open-Meteo.com (CC BY 4.0)';
+  public readonly defaultAttribution = OPEN_METEO_COMMERCIAL_WEATHER_ATTRIBUTION;
+
+  private resolveWeatherRequestUrl(lat: number, lon: number, currentFields: string): { ok: true; url: string } | { ok: false; message: string } {
+    if (typeof window !== 'undefined') {
+      const proxyPath = `/api/context/weather?lat=${lat.toFixed(4)}&lon=${lon.toFixed(4)}`;
+      return { ok: true, url: resolveApiUrl(proxyPath) };
+    }
+    const resolved = buildOpenMeteoWeatherUrl({
+      lat,
+      lon,
+      current: currentFields,
+      timezone: 'Africa/Johannesburg',
+    });
+    if ('reason' in resolved) {
+      return { ok: false, message: resolved.message };
+    }
+    return { ok: true, url: resolved.url };
+  }
 
   public async checkHealth(): Promise<ProviderHealthStatus> {
     const start = Date.now();
     try {
-      // Probe with Cape Town City Bowl coordinates [-18.4241, -33.9249]
-      const url = 'https://api.open-meteo.com/v1/forecast?latitude=-33.9249&longitude=18.4241&current=temperature_2m';
-      const response = await fetch(url);
+      // Probe with Cape Town City Bowl coordinates [18.4241, -33.9249]
+      const target = this.resolveWeatherRequestUrl(-33.9249, 18.4241, 'temperature_2m');
+      if ('message' in target) {
+        return {
+          status: 'offline',
+          message: target.message,
+          lastChecked: new Date().toISOString(),
+          latencyMs: Date.now() - start
+        };
+      }
+      const response = await fetch(target.url);
       if (!response.ok) {
         return {
           status: 'degraded',
@@ -116,7 +148,7 @@ export class OpenMeteoWeatherProvider implements GeospatialDataProvider {
       source: 'open_meteo',
       provenance: 'live_external_layer',
       attribution: this.defaultAttribution,
-      license: 'CC BY 4.0',
+      license: OPEN_METEO_COMMERCIAL_LICENCE_LABEL,
       crs: 'EPSG:4326',
       geometryKind: 'point',
       renderType: 'vector_geojson',
@@ -168,9 +200,16 @@ export class OpenMeteoWeatherProvider implements GeospatialDataProvider {
     return dataGovernor.executeGovernedQuery<OpenMeteoWeatherObservation>(
       gridKey,
       async () => {
-        const url = `https://api.open-meteo.com/v1/forecast?latitude=${lat.toFixed(4)}&longitude=${lon.toFixed(4)}&current=temperature_2m,relative_humidity_2m,apparent_temperature,is_day,precipitation,weather_code,wind_speed_10m,wind_direction_10m,wind_gusts_10m&timezone=Africa%2FJohannesburg`;
+        const target = this.resolveWeatherRequestUrl(
+          lat,
+          lon,
+          'temperature_2m,relative_humidity_2m,apparent_temperature,is_day,precipitation,weather_code,wind_speed_10m,wind_direction_10m,wind_gusts_10m',
+        );
+        if ('message' in target) {
+          throw new Error(target.message);
+        }
 
-        const res = await fetch(url);
+        const res = await fetch(target.url);
         if (!res.ok) {
           throw new Error(`Open-Meteo HTTP ${res.status}: ${res.statusText}`);
         }

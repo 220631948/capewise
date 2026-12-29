@@ -20,7 +20,7 @@
  * ============================================================
  */
 
-import { describe, test } from 'node:test';
+import { describe, test, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -30,6 +30,10 @@ import {
   createCctCadastreProxyHandler,
   resolveCctCadastreTargetUrl,
 } from './cctCadastreProxyRoute.ts';
+import {
+  clearLicenceRegistryOverrideForTests,
+  setLicenceRegistryOverrideForTests,
+} from '../compliance/licenceRegistryGuard.ts';
 
 async function withTestServer(
   fetchImpl: typeof fetch,
@@ -362,6 +366,68 @@ describe('/api/cct-cadastre HTTP route hardening', () => {
       assert.equal(capturedUrls.length, 1);
       assert.ok(capturedUrls[0].startsWith(`${CCT_UPSTREAMS.zoning}/query?`));
       assert.ok(!capturedUrls[0].includes('upstream='));
+    });
+  });
+
+  afterEach(() => {
+    clearLicenceRegistryOverrideForTests();
+  });
+
+  test('blocks upstream=provincial with 503 DATASET_LICENCE_BLOCKED and zero upstream fetch calls when DATA-028 is unverified', async () => {
+    let fetchCalls = 0;
+    const mockFetch: typeof fetch = async () => {
+      fetchCalls += 1;
+      return new Response('{}', { headers: { 'content-type': 'application/json' } });
+    };
+
+    await withTestServer(mockFetch, async (baseUrl) => {
+      const res = await fetch(`${baseUrl}/api/cct-cadastre/Cadastral/MapServer/0/query?upstream=provincial&f=json`);
+      assert.equal(res.status, 503);
+      const body = (await res.json()) as {
+        code: string;
+        reason: string;
+        datasetId: string;
+        fallback: boolean;
+        features: unknown[];
+      };
+      assert.equal(body.code, 'DATASET_LICENCE_BLOCKED');
+      assert.equal(body.reason, 'licence-blocked');
+      assert.equal(body.datasetId, 'DATA-028');
+      assert.equal(body.fallback, true);
+      assert.deepEqual(body.features, []);
+      assert.equal(fetchCalls, 0);
+    });
+  });
+
+  test('allows upstream=provincial when DATA-028 is cleared in the licence registry', async () => {
+    setLicenceRegistryOverrideForTests({
+      datasets: {
+        'DATA-028': {
+          id: 'DATA-028',
+          dataset: 'Provincial SG Planning Cadastre',
+          status: 'open',
+          licence: 'open',
+          reviewRequired: false,
+          commercialUse: 'permitted-with-attribution',
+        },
+      },
+    });
+
+    let fetchCalls = 0;
+    const mockFetch: typeof fetch = async () => {
+      fetchCalls += 1;
+      return new Response(JSON.stringify({ features: [{ id: 7 }] }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      });
+    };
+
+    await withTestServer(mockFetch, async (baseUrl) => {
+      const res = await fetch(`${baseUrl}/api/cct-cadastre/Cadastral/MapServer/0/query?upstream=provincial&f=json`);
+      assert.equal(res.status, 200);
+      const body = (await res.json()) as { features: Array<{ id: number }> };
+      assert.equal(body.features.length, 1);
+      assert.equal(fetchCalls, 1);
     });
   });
 });

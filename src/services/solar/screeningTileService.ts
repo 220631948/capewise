@@ -41,6 +41,10 @@ import { fetchPvgisTmy, type TmyDataset } from './pvgisAdapter';
 import { TARIFF_PLANS_REGISTRY } from './tariffPlanStore';
 import { resolveSolarProviderKey } from './solarProviderKey';
 import { safeErrorMessage } from '../../server/http/sendSafeError.ts';
+import {
+  buildDatasetLicenceBlockedPayload,
+  isDatasetCleared,
+} from '../../server/compliance/licenceRegistryGuard.ts';
 
 export type ScreeningMetricType = 'roi' | 'capacity' | 'payback' | 'co2';
 
@@ -368,6 +372,11 @@ export async function handleGetScreeningMetricsRequest(
   res: express.Response
 ): Promise<void> {
   try {
+    if (!isDatasetCleared('DATA-016')) {
+      res.status(503).json(buildDatasetLicenceBlockedPayload('DATA-016'));
+      return;
+    }
+
     const rawMetric = req.query?.metric;
     let metricFilter: ScreeningMetricType | undefined;
 

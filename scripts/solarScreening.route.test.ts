@@ -10,7 +10,7 @@
  * ============================================================
  */
 
-import { describe, test, beforeEach } from 'node:test';
+import { describe, test, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import type { Request, Response } from 'express';
 import {
@@ -19,6 +19,10 @@ import {
   getSuburbMetric,
   handleGetScreeningMetricsRequest,
 } from '../src/services/solar/screeningTileService.ts';
+import {
+  clearLicenceRegistryOverrideForTests,
+  setLicenceRegistryOverrideForTests,
+} from '../src/server/compliance/licenceRegistryGuard.ts';
 
 function createMockRes() {
   const captured = { status: 200, body: undefined as any };
@@ -38,6 +42,33 @@ function createMockRes() {
 describe('Solar Screening Metrics Cache & GET /api/solar/screening', () => {
   beforeEach(() => {
     clearScreeningMetricsCache();
+    clearLicenceRegistryOverrideForTests();
+  });
+
+  afterEach(() => {
+    clearLicenceRegistryOverrideForTests();
+  });
+
+  test('GET /api/solar/screening fails closed with 503 DATASET_LICENCE_BLOCKED when DATA-016 is blocked', async () => {
+    const originalFetch = globalThis.fetch;
+    let fetchCalls = 0;
+    globalThis.fetch = (async () => {
+      fetchCalls++;
+      throw new Error('Upstream fetch must not run when DATA-016 is blocked');
+    }) as typeof fetch;
+
+    try {
+      const { res, captured } = createMockRes();
+      await handleGetScreeningMetricsRequest({ query: {} } as unknown as Request, res);
+      assert.equal(captured.status, 503);
+      assert.equal(captured.body.code, 'DATASET_LICENCE_BLOCKED');
+      assert.equal(captured.body.reason, 'licence-blocked');
+      assert.equal(captured.body.datasetId, 'DATA-016');
+      assert.equal(fetchCalls, 0);
+      assert.equal(getSuburbMetric('cape_town_cbd', 'roi'), null, 'Blocked request must not hydrate fixture cache');
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
   });
 
   test('computes and caches Cape Town suburb metrics offline without live PVGIS calls', async () => {
@@ -73,7 +104,20 @@ describe('Solar Screening Metrics Cache & GET /api/solar/screening', () => {
     }
   });
 
-  test('GET /api/solar/screening returns 200 with metrics and validates ?metric query', async () => {
+  test('GET /api/solar/screening returns 200 with metrics and validates ?metric query when DATA-016 is cleared', async () => {
+    setLicenceRegistryOverrideForTests({
+      datasets: {
+        'DATA-016': {
+          id: 'DATA-016',
+          dataset: 'PVGIS v6 — TMY and PV performance',
+          status: 'open',
+          licence: 'open',
+          reviewRequired: false,
+          commercialUse: 'permitted-with-attribution',
+        },
+      },
+    });
+
     const { res, captured } = createMockRes();
     await handleGetScreeningMetricsRequest({ query: {} } as unknown as Request, res);
     assert.equal(captured.status, 200);

@@ -74,6 +74,8 @@ import {
   recordTenantQuotaCall,
   QUOTA_RESPONSES,
 } from '../quota/tenantQuotaGuard.ts';
+import { isDatasetCleared } from '../compliance/licenceRegistryGuard.ts';
+import { buildOpenMeteoAirQualityUrl } from '../compliance/openMeteoConfig.ts';
 
 export interface GeminiRouteDependencies {
   adminAuth?: Auth | null;
@@ -415,6 +417,16 @@ export function createGeminiHandler(deps: GeminiRouteDependencies): RequestHandl
         };
 
         const fetchGoogleSolar = async (): Promise<any> => {
+          if (!isDatasetCleared('DATA-018')) {
+            return {
+              status: 'unavailable',
+              reason: 'licence-blocked',
+              datasetId: 'DATA-018',
+              provider: 'google-solar',
+              tier: 1,
+              retrievedAt: new Date().toISOString(),
+            };
+          }
           // Solar: resolved through the shared provider key (PBI-045)
           const solarKeyResolution = resolveSolarProviderKey(process.env);
           const solarKey = solarKeyResolution.key;
@@ -448,9 +460,17 @@ export function createGeminiHandler(deps: GeminiRouteDependencies): RequestHandl
         };
 
         const fetchAirQuality = async (): Promise<any> => {
-          // AQ: inline Open-Meteo CAMS (same logic as GET /api/context/air-quality)
-          const aqUrl = `https://air-quality-api.open-meteo.com/v1/air-quality?latitude=${lat.toFixed(4)}&longitude=${lon.toFixed(4)}&current=us_aqi,pm2_5,pm10,nitrogen_dioxide,ozone,sulphur_dioxide,carbon_monoxide&timezone=Africa%2FJohannesburg`;
-          const aqRes = await fetch(aqUrl, {
+          // AQ: commercial Open-Meteo CAMS routing (same policy as GET /api/context/air-quality)
+          const openMeteoAq = buildOpenMeteoAirQualityUrl({
+            lat,
+            lon,
+            current: 'us_aqi,pm2_5,pm10,nitrogen_dioxide,ozone,sulphur_dioxide,carbon_monoxide',
+            timezone: 'Africa/Johannesburg',
+          });
+          if (!openMeteoAq.ok) {
+            return null;
+          }
+          const aqRes = await fetch(openMeteoAq.url, {
             signal: AbortSignal.timeout(AREA_SUMMARY_UPSTREAM_TIMEOUTS_MS.openMeteo),
           });
           if (aqRes.ok) {

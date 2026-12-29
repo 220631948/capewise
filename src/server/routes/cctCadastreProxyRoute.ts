@@ -49,6 +49,10 @@
  */
 
 import type { RequestHandler } from 'express';
+import {
+  buildDatasetLicenceBlockedPayload,
+  isDatasetCleared,
+} from '../compliance/licenceRegistryGuard.ts';
 
 export const CCT_UPSTREAMS: Readonly<Record<string, string>> = Object.freeze({
   parcels:
@@ -248,6 +252,14 @@ export function createCctCadastreProxyHandler(deps: CctCadastreProxyDeps = {}): 
     if (!resolved.ok || !resolved.targetUrl) {
       return res.status(resolved.status ?? 400).json({
         error: resolved.error ?? 'Invalid cadastre proxy request.',
+        features: [],
+        fallback: true,
+      });
+    }
+
+    if (resolved.upstreamKey === 'provincial' && !isDatasetCleared('DATA-028')) {
+      return res.status(503).json({
+        ...buildDatasetLicenceBlockedPayload('DATA-028'),
         features: [],
         fallback: true,
       });
