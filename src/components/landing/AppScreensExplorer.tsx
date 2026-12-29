@@ -179,23 +179,23 @@ export const APP_WORKSTATIONS: AppWorkstation[] = [
     isAuthGated: true,
     headline: "Municipal Rates Modeling & Valuation Appeal Dossier Studio",
     description:
-      "Model property rates using City of Cape Town sliding-tier valuation bands. Calculate residential rebates through the FY2025 band model (confirm current tariffs with the City), commercial sliding ratios, water and refuse fixed overheads, and generate comparative evidence dossiers for municipal valuation objections.",
+      "Model property rates using City of Cape Town FY2026/27 post-SAPOA uniform rating factors. Calculate the R 620,000 residential exemption threshold (confirm current tariffs with the City), non-residential rating ratios, water and refuse availability overheads, and generate comparative evidence dossiers for municipal valuation objections.",
     keyFeatures: [
-      "Rate formula calculation delegating through verified multi-year temporal bands",
-      "Residential rebate calculation through the FY2025 band model",
+      "Rate formula calculation using City of Cape Town FY2026/27 post-SAPOA uniform factors",
+      "R 620,000 statutory residential exemption threshold modelling",
       "Valuation appeal evidence compiler with radius comparative market analysis (CMA)",
-      "Fixed municipal utility overhead aggregation (water tariffs, electricity service, refuse charges)",
+      "Municipal utility availability overhead tracking alongside rates estimates",
     ],
     telemetry: [
-      { label: "Valuation Roll Baseline", value: "CoCT GV2025 Temporal Model" },
-      { label: "Residential Rebate", value: "FY2025 residential band-model rebate" },
-      { label: "Commercial Factor", value: "Sliding-scale Multiplier" },
+      { label: "Tariff Schedule", value: "CoCT FY2026/27 Post-SAPOA" },
+      { label: "Residential Exemption", value: "R 620,000 threshold (FY2026/27)" },
+      { label: "Rating Structure", value: "Uniform Rating Factors" },
       { label: "Dossier Export", value: "SHA-256 Fingerprinted" },
     ],
     sources: ["coct-valuation", "coct-cadastre"],
     mockupData: {
       status: "Rates Computation Active",
-      hudTitle: "Municipal Property Rates Model • Fiscal Year 2025",
+      hudTitle: "Municipal Property Rates Model • Fiscal Year 2026/27",
       activeLayers: ["Valuation Roll Cadastre", "Comparative Sales Radius", "Sub-Market Tiers"],
       sampleStats: [
         { label: "Roll Valuation", val: "See live map" },
