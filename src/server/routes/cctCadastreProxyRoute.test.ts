@@ -29,17 +29,19 @@ import {
   CCT_UPSTREAMS,
   createCctCadastreProxyHandler,
   resolveCctCadastreTargetUrl,
+  type CctCadastreProxyDeps,
 } from './cctCadastreProxyRoute.ts';
 
 async function withTestServer(
   fetchImpl: typeof fetch,
   fn: (baseUrl: string) => Promise<void>,
-  timeoutMs = 500
+  timeoutMs = 500,
+  extraDeps: Omit<CctCadastreProxyDeps, 'fetchImpl' | 'timeoutMs'> = {}
 ): Promise<void> {
   const app = express();
   app.get(
     ['/api/cct-cadastre', '/api/cct-cadastre/*splat'],
-    createCctCadastreProxyHandler({ fetchImpl, timeoutMs })
+    createCctCadastreProxyHandler({ fetchImpl, timeoutMs, ...extraDeps })
   );
   const server = http.createServer(app);
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
@@ -243,7 +245,7 @@ describe('/api/cct-cadastre HTTP route hardening', () => {
     });
   });
 
-  test('rejects upstream text/html and image/svg+xml responses with JSON fallback', async () => {
+  test('rejects upstream text/html and image/svg+xml responses with 502 JSON fallback', async () => {
     for (const badType of ['text/html; charset=utf-8', 'image/svg+xml']) {
       const mockFetch: typeof fetch = async () =>
         new Response('<script>alert(1)</script>', {
@@ -253,7 +255,7 @@ describe('/api/cct-cadastre HTTP route hardening', () => {
 
       await withTestServer(mockFetch, async (baseUrl) => {
         const res = await fetch(`${baseUrl}/api/cct-cadastre/query?where=1%3D1&f=json`);
-        assert.equal(res.status, 200);
+        assert.equal(res.status, 502);
         const ct = res.headers.get('content-type') || '';
         assert.match(ct, /^application\/json/i);
         assert.doesNotMatch(ct, /html|svg/i);
@@ -279,35 +281,59 @@ describe('/api/cct-cadastre HTTP route hardening', () => {
     });
   });
 
-  test('sanitizes upstream network errors instead of leaking raw err.message', async () => {
+  test('sanitizes upstream network errors with 503 instead of leaking raw err.message', async () => {
+    const capturedExceptions: Array<{ err: unknown; context: unknown }> = [];
     const mockFetch: typeof fetch = async () => {
       throw new Error('connect ECONNREFUSED 10.0.0.42:443 internal-host.corp');
     };
 
-    await withTestServer(mockFetch, async (baseUrl) => {
-      const res = await fetch(`${baseUrl}/api/cct-cadastre/query?where=1%3D1&f=json`);
-      assert.equal(res.status, 200);
-      const body = (await res.json()) as { error: string; fallback: boolean };
-      assert.equal(body.fallback, true);
-      assert.equal(body.error, 'Upstream cadastre service unavailable');
-      assert.doesNotMatch(body.error, /10\.0\.0\.42|internal-host/);
-    });
+    await withTestServer(
+      mockFetch,
+      async (baseUrl) => {
+        const res = await fetch(`${baseUrl}/api/cct-cadastre/query?where=1%3D1&f=json`);
+        assert.equal(res.status, 503);
+        const body = (await res.json()) as { error: string; fallback: boolean };
+        assert.equal(body.fallback, true);
+        assert.equal(body.error, 'Upstream cadastre service unavailable');
+        assert.doesNotMatch(body.error, /10\.0\.0\.42|internal-host/);
+        assert.equal(capturedExceptions.length, 1);
+      },
+      500,
+      {
+        captureException: ((err: unknown, context?: unknown) => {
+          capturedExceptions.push({ err, context });
+          return 'event-id';
+        }) as CctCadastreProxyDeps['captureException'],
+      }
+    );
   });
 
-  test('maps both TimeoutError and AbortError to the CoCT MapServer timeout fallback', async () => {
+  test('maps both TimeoutError and AbortError to 504 CoCT MapServer timeout fallback', async () => {
     for (const errorName of ['TimeoutError', 'AbortError'] as const) {
+      const capturedExceptions: unknown[] = [];
       const mockFetch: typeof fetch = async () => {
         throw new DOMException(`Simulated ${errorName}`, errorName);
       };
 
-      await withTestServer(mockFetch, async (baseUrl) => {
-        const res = await fetch(`${baseUrl}/api/cct-cadastre/query?where=1%3D1&f=json`);
-        assert.equal(res.status, 200);
-        const body = (await res.json()) as { error: string; fallback: boolean; features: unknown[] };
-        assert.equal(body.fallback, true);
-        assert.deepEqual(body.features, []);
-        assert.equal(body.error, 'Timeout reaching CoCT MapServer');
-      });
+      await withTestServer(
+        mockFetch,
+        async (baseUrl) => {
+          const res = await fetch(`${baseUrl}/api/cct-cadastre/query?where=1%3D1&f=json`);
+          assert.equal(res.status, 504);
+          const body = (await res.json()) as { error: string; fallback: boolean; features: unknown[] };
+          assert.equal(body.fallback, true);
+          assert.deepEqual(body.features, []);
+          assert.equal(body.error, 'Timeout reaching CoCT MapServer');
+          assert.equal(capturedExceptions.length, 1);
+        },
+        500,
+        {
+          captureException: ((err: unknown) => {
+            capturedExceptions.push(err);
+            return 'event-id';
+          }) as CctCadastreProxyDeps['captureException'],
+        }
+      );
     }
 
     const slowFetch: typeof fetch = (_input, init) =>
@@ -321,13 +347,116 @@ describe('/api/cct-cadastre HTTP route hardening', () => {
       slowFetch,
       async (baseUrl) => {
         const res = await fetch(`${baseUrl}/api/cct-cadastre/query?where=1%3D1&f=json`);
-        assert.equal(res.status, 200);
+        assert.equal(res.status, 504);
         const body = (await res.json()) as { error: string; fallback: boolean };
         assert.equal(body.fallback, true);
         assert.equal(body.error, 'Timeout reaching CoCT MapServer');
       },
       10
     );
+  });
+
+  test('returns 502 and reports to Sentry on non-2xx upstream status and invalid JSON body', async () => {
+    const capturedMessages: string[] = [];
+    const capturedExceptions: unknown[] = [];
+
+    await withTestServer(
+      async () => new Response('upstream error', { status: 500, headers: { 'content-type': 'application/json' } }),
+      async (baseUrl) => {
+        const res = await fetch(`${baseUrl}/api/cct-cadastre/query?where=1%3D1&f=json`);
+        assert.equal(res.status, 502);
+        const body = (await res.json()) as { error: string; fallback: boolean; features: unknown[] };
+        assert.equal(body.error, 'Upstream status 500');
+        assert.equal(body.fallback, true);
+        assert.deepEqual(body.features, []);
+        assert.equal(capturedMessages.length, 1);
+      },
+      500,
+      {
+        captureMessage: ((msg: string) => {
+          capturedMessages.push(msg);
+          return 'msg-id';
+        }) as CctCadastreProxyDeps['captureMessage'],
+      }
+    );
+
+    await withTestServer(
+      async () => new Response('{invalid-json', { status: 200, headers: { 'content-type': 'application/json' } }),
+      async (baseUrl) => {
+        const res = await fetch(`${baseUrl}/api/cct-cadastre/query?where=1%3D1&f=json`);
+        assert.equal(res.status, 502);
+        const body = (await res.json()) as { error: string; fallback: boolean; features: unknown[] };
+        assert.equal(body.error, 'JSON parse failure');
+        assert.equal(body.fallback, true);
+        assert.deepEqual(body.features, []);
+        assert.equal(capturedExceptions.length, 1);
+      },
+      500,
+      {
+        captureException: ((err: unknown) => {
+          capturedExceptions.push(err);
+          return 'err-id';
+        }) as CctCadastreProxyDeps['captureException'],
+      }
+    );
+  });
+
+  test('serves subsequent identical GET requests from ProxyLruCache without re-fetching upstream', async () => {
+    let fetchCalls = 0;
+    const mockFetch: typeof fetch = async () => {
+      fetchCalls += 1;
+      return new Response(
+        JSON.stringify({ type: 'FeatureCollection', features: [{ id: 42 }] }),
+        { status: 200, headers: { 'content-type': 'application/json' } }
+      );
+    };
+
+    await withTestServer(mockFetch, async (baseUrl) => {
+      const first = await fetch(`${baseUrl}/api/cct-cadastre/query?where=ERF_NO%3D42&f=json`);
+      assert.equal(first.status, 200);
+      assert.equal(first.headers.get('x-capewise-cache'), 'MISS');
+      assert.deepEqual(await first.json(), { type: 'FeatureCollection', features: [{ id: 42 }] });
+
+      const second = await fetch(`${baseUrl}/api/cct-cadastre/query?where=ERF_NO%3D42&f=json`);
+      assert.equal(second.status, 200);
+      assert.equal(second.headers.get('x-capewise-cache'), 'HIT');
+      assert.deepEqual(await second.json(), { type: 'FeatureCollection', features: [{ id: 42 }] });
+      assert.equal(fetchCalls, 1);
+    });
+  });
+
+  test('coalesces concurrent identical GET misses via SingleFlightProxyCoordinator', async () => {
+    let fetchCalls = 0;
+    let releaseFetch!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      releaseFetch = resolve;
+    });
+
+    const mockFetch: typeof fetch = async () => {
+      fetchCalls += 1;
+      await gate;
+      return new Response(
+        JSON.stringify({ type: 'FeatureCollection', features: [{ id: 99 }] }),
+        { status: 200, headers: { 'content-type': 'application/json' } }
+      );
+    };
+
+    await withTestServer(mockFetch, async (baseUrl) => {
+      const p1 = fetch(`${baseUrl}/api/cct-cadastre/query?where=ERF_NO%3D99&f=json`);
+      const p2 = fetch(`${baseUrl}/api/cct-cadastre/query?where=ERF_NO%3D99&f=json`);
+      const p3 = fetch(`${baseUrl}/api/cct-cadastre/query?where=ERF_NO%3D99&f=json`);
+
+      // Wait briefly so all three requests enter the handler before resolving upstream
+      await new Promise((r) => setTimeout(r, 25));
+      releaseFetch();
+
+      const responses = await Promise.all([p1, p2, p3]);
+      for (const res of responses) {
+        assert.equal(res.status, 200);
+        assert.deepEqual(await res.json(), { type: 'FeatureCollection', features: [{ id: 99 }] });
+      }
+      assert.equal(fetchCalls, 1);
+    });
   });
 
   test('serves valid ArcGIS JSON and GeoJSON responses unchanged', async () => {
