@@ -45,6 +45,7 @@ import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 export const REQUIRED_STANDALONE_CHUNKS = [
+  'Landing',
   'PropertyTab',
   'PlanningTab',
   'ValuationTab',
@@ -65,6 +66,10 @@ export const REQUIRED_STANDALONE_CHUNKS = [
 ];
 
 export const FORBIDDEN_STATIC_IMPORTS = [
+  {
+    sourcePrefix: 'index',
+    forbiddenPrefixes: ['vendor-motion'],
+  },
   {
     sourcePrefix: 'MapPage',
     forbiddenPrefixes: ['geoExport', 'geminiService'],
