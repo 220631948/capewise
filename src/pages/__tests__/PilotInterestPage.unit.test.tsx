@@ -177,4 +177,34 @@ describe('PilotInterestPage', () => {
       }
     );
   });
+
+  it('reflects whether confirmation email was sent or queued in the confirmation state', async () => {
+    for (const [notificationStatus, expectedPhrase] of [
+      ['sent', 'confirmation email has been sent'],
+      ['queued', 'confirmation email has been queued'],
+    ] as const) {
+      await withPilotDom('/pilot', async ({ dom, container }) => {
+        globalThis.fetch = (async () =>
+          new Response(
+            JSON.stringify({ success: true, id: 'lead-notify-1', notificationStatus }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          )) as typeof fetch;
+
+        const emailInput = container.querySelector('#pilot-email') as HTMLInputElement;
+        const form = container.querySelector('form') as HTMLFormElement;
+
+        await act(async () => {
+          setInputValue(dom, emailInput, 'team@example.com');
+        });
+        await act(async () => {
+          form.dispatchEvent(new dom.window.Event('submit', { bubbles: true, cancelable: true }));
+        });
+
+        assert.ok(
+          container.textContent?.includes(expectedPhrase),
+          `Expected PilotInterestPage confirmation to include "${expectedPhrase}"`,
+        );
+      });
+    }
+  });
 });

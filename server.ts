@@ -542,6 +542,13 @@ import {
   RecoveryEmailRateLimiter,
   UNIFORM_RECOVERY_RESPONSE_MESSAGE,
 } from './src/services/commercial/CommercialRecoveryEmailService.ts';
+import { IntakeNotificationService } from './src/services/intake/IntakeNotificationService.ts';
+import {
+  createAdminIntakeListLeadsHandler,
+  createAdminIntakeUpdateLeadStatusHandler,
+  createAdminIntakeListTicketsHandler,
+  createAdminIntakeUpdateTicketStatusHandler,
+} from './src/server/routes/adminIntakeRoutes.ts';
 import { canManageBilling, normalizeRole } from './src/lib/roles.ts';
 import { createRequireEntitlement } from "./src/server/requireEntitlement.ts";
 import { sectionalTitleService } from './src/services/property/SectionalTitleService.ts';
@@ -5718,6 +5725,7 @@ async function startServer() {
         erfNumber: sanitizeAgentText(raw.erfNumber || '', 32).trim() || null,
         suburb: sanitizeAgentText(raw.suburb || '', 120).trim() || null,
         note: sanitizeAgentText(raw.note || '', 600).trim() || null,
+        status: 'new',
         createdAt: FieldValue.serverTimestamp(),
       };
 
@@ -5731,7 +5739,37 @@ async function startServer() {
       // PII discipline: log the write, never the address it belongs to.
       console.log(`[LEADS] pilot interest recorded intent=${intent} source=${source} id=${ref.id}`);
 
-      res.json({ success: true, id: ref.id });
+      let notificationStatus: 'sent' | 'queued' | 'degraded' = 'degraded';
+      try {
+        const notificationService = new IntakeNotificationService({ db });
+        const notification = await notificationService.notifyPilotLead({
+          leadId: ref.id,
+          email: lead.email,
+          intent: lead.intent,
+          source: lead.source,
+          erfNumber: lead.erfNumber,
+          suburb: lead.suburb,
+          note: lead.note,
+        });
+        notificationStatus = notification.notificationStatus;
+        await ref.set(
+          {
+            notificationStatus: notification.notificationStatus,
+            notifiedAt: notification.notifiedAt,
+          },
+          { merge: true },
+        );
+      } catch (notifyErr: unknown) {
+        const msg = notifyErr instanceof Error ? notifyErr.message : String(notifyErr);
+        console.warn(`[LEADS] intake notification degraded id=${ref.id}: ${msg}`);
+      }
+
+      res.json({
+        success: true,
+        id: ref.id,
+        status: 'new',
+        notificationStatus,
+      });
     } catch (err) {
       planningError(res, err);
     }
@@ -5804,11 +5842,40 @@ async function startServer() {
       // PII discipline: log the ticket ID and category only, never email addresses or message bodies.
       console.log(`[SUPPORT] ticket recorded id=${ref.id} category=${category} source=${source}`);
 
+      let notificationStatus: 'sent' | 'queued' | 'degraded' = 'degraded';
+      try {
+        const notificationService = new IntakeNotificationService({ db });
+        const notification = await notificationService.notifySupportTicket({
+          ticketId: ref.id,
+          referenceId: ref.id,
+          email: ticket.email,
+          category: ticket.category,
+          message: ticket.message,
+          erfNumber: ticket.erfNumber,
+          suburb: ticket.suburb,
+          source: ticket.source,
+          uid: ticket.uid,
+        });
+        notificationStatus = notification.notificationStatus;
+        await ref.set(
+          {
+            notificationStatus: notification.notificationStatus,
+            notifiedAt: notification.notifiedAt,
+          },
+          { merge: true },
+        );
+      } catch (notifyErr: unknown) {
+        const msg = notifyErr instanceof Error ? notifyErr.message : String(notifyErr);
+        console.warn(`[SUPPORT] intake notification degraded id=${ref.id}: ${msg}`);
+      }
+
       res.status(201).json({
         success: true,
         id: ref.id,
         referenceId: ref.id,
         category,
+        status: 'open',
+        notificationStatus,
       });
     } catch (err) {
       planningError(res, err);
@@ -8602,6 +8669,33 @@ async function startServer() {
 
   app.post('/api/stop-impersonation', impersonateLimiter, requireAuth(), stopImpersonationHandler);
   app.post('/api/auth/stop-impersonation', impersonateLimiter, requireAuth(), stopImpersonationHandler);
+
+  // Super Admin intake triage endpoints (pilot_interest leads & support_tickets).
+  const adminIntakeDeps = { getDb };
+  app.get(
+    '/api/admin/intake/leads',
+    impersonateLimiter,
+    adminRequireRole(['super_admin']),
+    createAdminIntakeListLeadsHandler(adminIntakeDeps),
+  );
+  app.patch(
+    '/api/admin/intake/leads/:id',
+    impersonateLimiter,
+    adminRequireRole(['super_admin']),
+    createAdminIntakeUpdateLeadStatusHandler(adminIntakeDeps),
+  );
+  app.get(
+    '/api/admin/intake/tickets',
+    impersonateLimiter,
+    adminRequireRole(['super_admin']),
+    createAdminIntakeListTicketsHandler(adminIntakeDeps),
+  );
+  app.patch(
+    '/api/admin/intake/tickets/:id',
+    impersonateLimiter,
+    adminRequireRole(['super_admin']),
+    createAdminIntakeUpdateTicketStatusHandler(adminIntakeDeps),
+  );
 
   app.get('/api/admin/firebase-auth-users', impersonateLimiter, adminRequireRole(['super_admin']), async (req, res) => {
     if (!getAdminApp()) return res.status(500).json({ error: 'Firebase Admin not initialized' });

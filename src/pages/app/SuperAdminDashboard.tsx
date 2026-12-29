@@ -57,6 +57,7 @@ import { SoftDeleteManager } from '@/components/admin/SoftDeleteManager';
 import { CreateUserModal } from '@/components/admin/CreateUserModal';
 import { TenantUsageChart } from '@/components/admin/TenantUsageChart';
 import { UserAuthSqlMismatchPanel } from '@/components/admin/UserAuthSqlMismatchPanel';
+import { IntakeTriagePanel } from '@/components/admin/IntakeTriagePanel';
 import { useProfile } from '@/contexts/useProfile';
 import { useToast } from '@/components/ui/useToast';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
@@ -173,8 +174,9 @@ export const SuperAdminDashboard: React.FC = () => {
 
       {/* Detailed Diagnostics Console */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        {/* Soft Delete & Audit Section */}
+        {/* Soft Delete, Intake Triage & Audit Section */}
         <div className="lg:col-span-3 space-y-6">
+          <IntakeTriagePanel />
           <UserAuthSqlMismatchPanel />
           <SuperAdminAuditDashboard />
           <TenantUsageChart />

@@ -243,4 +243,60 @@ describe('SupportPage interactive & accessibility suite', () => {
       cleanup();
     }
   });
+
+  it('reflects confirmation email sent or queued status while keeping reference ID visible', async () => {
+    for (const [notificationStatus, expectedPhrase] of [
+      ['sent', 'confirmation email with your reference ID has been sent'],
+      ['queued', 'confirmation email with your reference ID has been queued'],
+    ] as const) {
+      const { container, root, cleanup } = await setupDom();
+      globalThis.fetch = (async () =>
+        new Response(
+          JSON.stringify({
+            success: true,
+            id: 'TKT-NOTIFY-1',
+            referenceId: 'TKT-NOTIFY-1',
+            category: 'general_question',
+            notificationStatus,
+          }),
+          { status: 201, headers: { 'Content-Type': 'application/json' } },
+        )) as typeof fetch;
+
+      try {
+        await act(async () => {
+          root.render(
+            React.createElement(
+              MemoryRouter,
+              { initialEntries: ['/support'] },
+              React.createElement(SupportPage),
+            ),
+          );
+        });
+
+        const emailInput = container.querySelector('#support-email') as HTMLInputElement;
+        const messageInput = container.querySelector('#support-message') as HTMLTextAreaElement;
+        const form = container.querySelector('#support-form') as HTMLFormElement;
+
+        await act(async () => {
+          setNativeValue(emailInput, 'buyer@example.com');
+          setNativeValue(messageInput, 'Checkout timed out on my order.');
+        });
+        await act(async () => {
+          form.dispatchEvent(new container.ownerDocument.defaultView!.Event('submit', { bubbles: true, cancelable: true }));
+        });
+
+        const refEl = container.querySelector('[data-testid="support-ticket-reference"]');
+        assert.strictEqual(refEl?.textContent?.trim(), 'TKT-NOTIFY-1');
+        assert.ok(
+          container.textContent?.includes(expectedPhrase),
+          `Expected confirmation copy to include "${expectedPhrase}"`,
+        );
+      } finally {
+        await act(async () => {
+          root.unmount();
+        });
+        cleanup();
+      }
+    }
+  });
 });

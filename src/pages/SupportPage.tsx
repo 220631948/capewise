@@ -60,6 +60,10 @@ import {
   type SupportTicketCategory,
 } from '@/lib/supportTickets';
 import {
+  isIntakeNotificationStatus,
+  type IntakeNotificationStatus,
+} from '@/lib/intake';
+import {
   HelpCircle,
   MapPin,
   BookOpen,
@@ -96,6 +100,7 @@ export const SupportPage: React.FC = () => {
   const [message, setMessage] = useState<string>('');
   const [status, setStatus] = useState<SubmitStatus>('idle');
   const [referenceId, setReferenceId] = useState<string>('');
+  const [notificationStatus, setNotificationStatus] = useState<IntakeNotificationStatus | null>(null);
   const [submittedCategory, setSubmittedCategory] = useState<SupportTicketCategory>(
     initialPrefill.category,
   );
@@ -314,6 +319,11 @@ export const SupportPage: React.FC = () => {
       }
 
       setReferenceId(String(payload.referenceId || payload.id || ''));
+      setNotificationStatus(
+        isIntakeNotificationStatus(payload?.notificationStatus)
+          ? payload.notificationStatus
+          : null,
+      );
       setSubmittedCategory(category);
       setStatus('success');
       setMessage('');
@@ -398,7 +408,14 @@ export const SupportPage: React.FC = () => {
               </div>
               <p className="text-sm text-surface-300 leading-relaxed">
                 Your <span className="font-medium text-surface-100">{submittedCategoryLabel}</span>{' '}
-                request has been logged. Keep the reference ID below for your records.
+                request has been logged.{' '}
+                {notificationStatus === 'sent'
+                  ? 'A confirmation email with your reference ID has been sent to your email address.'
+                  : notificationStatus === 'queued'
+                    ? 'A confirmation email with your reference ID has been queued for delivery.'
+                    : notificationStatus === 'degraded'
+                      ? 'Your ticket is saved with our team, though an automated confirmation email could not be sent right now.'
+                      : 'Keep the reference ID below for your records.'}
               </p>
               <div className="rounded-md border border-surface-700 bg-surface-900 px-4 py-3">
                 <span className="block text-xs font-mono uppercase tracking-wider text-surface-300">
@@ -417,6 +434,7 @@ export const SupportPage: React.FC = () => {
                   onClick={() => {
                     setStatus('idle');
                     setReferenceId('');
+                    setNotificationStatus(null);
                     setErrorMessage('');
                   }}
                   className="inline-flex min-h-[44px] items-center justify-center rounded-md bg-primary-500 px-4 text-sm font-semibold text-surface-950 hover:bg-primary-400 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"

@@ -63,6 +63,10 @@ import React, { useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { Mail, MapPin, CheckCircle2, AlertTriangle, ArrowRight } from 'lucide-react';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
+import {
+  isIntakeNotificationStatus,
+  type IntakeNotificationStatus,
+} from '@/lib/intake';
 
 const INTENTS = [
   {
@@ -115,6 +119,7 @@ export const PilotInterestPage: React.FC = () => {
   const [suburb, setSuburb] = useState('');
   const [note, setNote] = useState('');
   const [status, setStatus] = useState<Status>('idle');
+  const [notificationStatus, setNotificationStatus] = useState<IntakeNotificationStatus | null>(null);
   const [errorMessage, setErrorMessage] = useState('');
 
   const emailValid = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email.trim());
@@ -140,11 +145,16 @@ export const PilotInterestPage: React.FC = () => {
         }),
       });
 
+      const payload = await response.json().catch(() => ({}));
       if (!response.ok) {
-        const payload = await response.json().catch(() => ({}));
         throw new Error(payload?.error || 'We could not record your request.');
       }
 
+      setNotificationStatus(
+        isIntakeNotificationStatus(payload?.notificationStatus)
+          ? payload.notificationStatus
+          : null,
+      );
       setStatus('success');
     } catch (err: any) {
       setStatus('error');
@@ -198,8 +208,15 @@ export const PilotInterestPage: React.FC = () => {
               <h2 className="text-lg font-semibold">Request recorded</h2>
             </div>
             <p className="text-sm text-surface-300 leading-relaxed">
-              Your request has been recorded. A reply will be sent to the email address you
-              provided. No payment has been taken and no dossier has been issued yet.
+              Your request has been recorded.{' '}
+              {notificationStatus === 'sent'
+                ? 'A confirmation email has been sent to the email address you provided.'
+                : notificationStatus === 'queued'
+                  ? 'A confirmation email has been queued for delivery to the email address you provided.'
+                  : notificationStatus === 'degraded'
+                    ? 'Your request is saved for team review, though an automated confirmation email could not be sent right now.'
+                    : 'A reply will be sent to the email address you provided.'}{' '}
+              No payment has been taken and no dossier has been issued yet.
             </p>
             <div className="flex flex-wrap gap-4 pt-2">
               <Link
