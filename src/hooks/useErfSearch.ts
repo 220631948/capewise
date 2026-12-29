@@ -31,6 +31,7 @@
  *   - @/services/offlineCadastreService (searchOfflineCadastre, getOfflineRecordById, getOfflineGeometry, startProgressiveHydration)
  *   - @/source_connectors/cctOpenDataClient (searchCCTParcels, getLiveErfRecordById, CADASTRE_PARCELS_STORE)
  *   - @/services/appCacheService, @/services/geocodingService (dynamic import)
+ *   - @/utils/apiConfig (isAbortError)
  *   - @/utils/capeTownMunicipalSearch
  *   - @/lib/safeFirestore, @/lib/firebase
  *   - @/types/domain (ParcelRecord, ParcelId, ErfId — canonical)
@@ -42,6 +43,7 @@
  *     results: ParcelRecord[], isSearching, error
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Replaced private isAbortError helper with shared import from @/utils/apiConfig.
  *   - 2026-12-28: Forwarded combined internal + caller AbortSignal to searchCCTParcels and
  *     geocodeAddress, published finalized local matches before awaiting remote responses, and
  *     parallelized remote parcel + geocode lookups via Promise.allSettled.
@@ -95,6 +97,7 @@ import {
   type OfflineParcelGeometry,
   type CadastreSeedInput,
 } from '@/services/offlineCadastreService';
+import { isAbortError } from '@/utils/apiConfig';
 import { parseErfQuery, searchMunicipalAreas, generateSyntheticErfRecord } from '@/utils/capeTownMunicipalSearch';
 import type { ParcelRecord, LngLatTuple } from '@/types/domain';
 import { isValidLngLat, formatSg26Code } from '@/types/domain';
@@ -106,12 +109,6 @@ function toValidGeoPoint(lng: number, lat: number): { lat: number; lng: number }
   const coords: LngLatTuple = [lng, lat];
   if (!isValidLngLat(coords)) return null;
   return { lat, lng };
-}
-
-function isAbortError(err: unknown): boolean {
-  if (!err || typeof err !== 'object') return false;
-  const name = (err as { name?: unknown }).name;
-  return name === 'AbortError' || (typeof DOMException !== 'undefined' && err instanceof DOMException && err.name === 'AbortError');
 }
 
 function isBrowserOnline(): boolean {
