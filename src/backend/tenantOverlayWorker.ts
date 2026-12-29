@@ -56,6 +56,7 @@
  */
 
 import crypto from 'node:crypto';
+import { toFirestoreTimestampMillis } from '../lib/firestoreUtils';
 import {
   TENANT_OVERLAY_SCHEMA_VERSION,
   assertTenantOverlayBlobPath,
@@ -103,9 +104,22 @@ export interface FirestoreCollectionLike extends FirestoreQueryLike {
   add: (data: Record<string, unknown>) => Promise<{ id: string }>;
 }
 
+export interface FirestoreTransactionLike {
+  get: (ref: FirestoreDocRefLike) => Promise<FirestoreDocLike>;
+  set?: (
+    ref: FirestoreDocRefLike,
+    data: Record<string, unknown>,
+    options?: { merge?: boolean },
+  ) => unknown;
+  update: (ref: FirestoreDocRefLike, data: Record<string, unknown>) => unknown;
+}
+
 export interface FirestoreDbLike {
   collection: (path: string) => FirestoreCollectionLike;
   batch?: () => FirestoreWriteBatchLike;
+  runTransaction?: <T>(
+    updateFunction: (transaction: FirestoreTransactionLike) => Promise<T>,
+  ) => Promise<T>;
 }
 
 export interface TenantOverlayBlobStore {
@@ -118,6 +132,8 @@ export interface TenantOverlayWorkerDeps {
   now?: () => Date;
   logger?: Pick<Console, 'info' | 'warn' | 'error'>;
   pageSize?: number;
+  workerId?: string;
+  onOverlayPublished?: (tenantId: string, manifest: TenantOverlayManifest) => void;
 }
 
 export interface ExtractTenantOverlayOptions {
@@ -151,8 +167,36 @@ export interface AzureStorageBlobModuleLike {
 
 export const DEFAULT_OVERLAY_PAGE_SIZE = 500;
 export const DEFAULT_MAX_CONCURRENT_TENANTS = 3;
+export const DEFAULT_RECONCILIATION_INTERVAL_MS = 60_000;
+export const DEFAULT_RECONCILIATION_LEASE_MS = 55_000;
+export const DEFAULT_MAX_TENANTS_PER_SWEEP = 50;
+export const MAX_TENANTS_PER_SWEEP_CAP = 200;
+export const RECONCILIATION_LEASE_COLLECTION = '_system_leases';
+export const RECONCILIATION_LEASE_DOC_ID = 'tenant_overlay_reconciliation_sweeper';
 const MAX_CONCURRENT_TENANTS_CAP = 10;
 const FIRESTORE_BATCH_LIMIT = 500;
+const INACTIVE_TENANT_STATUSES = new Set(['inactive', 'disabled', 'suspended', 'deleted', 'archived']);
+
+export interface ReconciliationSweeperOptions {
+  maxTenantsPerSweep?: number;
+  leaseDurationMs?: number;
+  workerId?: string;
+  leaseCollection?: string;
+  leaseDocId?: string;
+  startAfterTenantId?: string | null;
+}
+
+export interface ReconciliationSweepResult {
+  acquiredLease: boolean;
+  skippedDueToLease: boolean;
+  scannedTenants: string[];
+  enqueuedTenants: string[];
+  skippedCleanTenants: string[];
+  skippedActiveJobTenants: string[];
+  skippedInvalidTenants: string[];
+  errors: Array<{ tenantId: string; message: string }>;
+  nextCursorTenantId: string | null;
+}
 
 export const PROPERTY_DATA_OVERLAY_FIELDS = [
   'tenantId',
@@ -434,6 +478,19 @@ export async function buildAndPublishTenantOverlay(
     .doc('properties_overlay')
     .set(manifest as unknown as Record<string, unknown>, { merge: false });
 
+  if (typeof deps.onOverlayPublished === 'function') {
+    try {
+      deps.onOverlayPublished(tenantId, manifest);
+    } catch (callbackErr: unknown) {
+      const logger = deps.logger ?? console;
+      const msg = callbackErr instanceof Error ? callbackErr.message : String(callbackErr);
+      logger.warn(
+        `[TenantOverlayWorker] onOverlayPublished hook failed for tenant ${tenantId}:`,
+        msg,
+      );
+    }
+  }
+
   return { manifest, geojson };
 }
 
@@ -629,6 +686,341 @@ export async function processPendingTileRecomputeJobs(
   return { processedTenants, completedJobs, failedJobs };
 }
 
+function createSweeperWorkerId(explicitWorkerId?: string): string {
+  if (typeof explicitWorkerId === 'string' && explicitWorkerId.trim().length > 0) {
+    return explicitWorkerId.trim();
+  }
+  return `overlay-sweeper-${process.pid}-${crypto.randomUUID()}`;
+}
+
+function isTenantRecordActive(data: Record<string, unknown> | undefined): boolean {
+  if (!data) return true;
+  if (data.disabled === true || data.active === false) return false;
+  if (typeof data.status === 'string') {
+    const normalized = data.status.trim().toLowerCase();
+    if (normalized.length > 0 && INACTIVE_TENANT_STATUSES.has(normalized)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+async function acquireReconciliationSweepLease(
+  db: FirestoreDbLike,
+  options: {
+    leaseCollection: string;
+    leaseDocId: string;
+    workerId: string;
+    leaseDurationMs: number;
+    now: Date;
+  },
+): Promise<{ acquired: boolean; lastTenantId: string | null }> {
+  const leaseRef = db.collection(options.leaseCollection).doc(options.leaseDocId);
+  const nowMs = options.now.getTime();
+  const nowIso = options.now.toISOString();
+  const leaseUntilIso = new Date(nowMs + options.leaseDurationMs).toISOString();
+
+  if (typeof db.runTransaction === 'function') {
+    return db.runTransaction(async (tx) => {
+      const snap = await tx.get(leaseRef);
+      const data = snap.exists === false ? undefined : snap.data();
+      const existingLeaseUntilMs = toFirestoreTimestampMillis(data?.leaseUntil, {
+        allowString: true,
+      });
+      if (
+        existingLeaseUntilMs !== null &&
+        existingLeaseUntilMs > nowMs &&
+        data?.ownerId !== options.workerId
+      ) {
+        return { acquired: false, lastTenantId: null };
+      }
+
+      const lastTenantId =
+        typeof data?.lastTenantId === 'string' && isValidTenantId(data.lastTenantId)
+          ? data.lastTenantId
+          : null;
+
+      const payload: Record<string, unknown> = {
+        ownerId: options.workerId,
+        leaseUntil: leaseUntilIso,
+        acquiredAt: nowIso,
+        updatedAt: nowIso,
+        lastTenantId,
+      };
+
+      if (typeof tx.set === 'function') {
+        tx.set(leaseRef, payload, { merge: true });
+      } else if (snap.exists !== false && data) {
+        tx.update(leaseRef, payload);
+      } else {
+        await leaseRef.set(payload, { merge: true });
+      }
+
+      return { acquired: true, lastTenantId };
+    });
+  }
+
+  const snap = await leaseRef.get();
+  const data = snap.exists === false ? undefined : snap.data();
+  const existingLeaseUntilMs = toFirestoreTimestampMillis(data?.leaseUntil, {
+    allowString: true,
+  });
+  if (
+    existingLeaseUntilMs !== null &&
+    existingLeaseUntilMs > nowMs &&
+    data?.ownerId !== options.workerId
+  ) {
+    return { acquired: false, lastTenantId: null };
+  }
+
+  const lastTenantId =
+    typeof data?.lastTenantId === 'string' && isValidTenantId(data.lastTenantId)
+      ? data.lastTenantId
+      : null;
+
+  await leaseRef.set(
+    {
+      ownerId: options.workerId,
+      leaseUntil: leaseUntilIso,
+      acquiredAt: nowIso,
+      updatedAt: nowIso,
+      lastTenantId,
+    },
+    { merge: true },
+  );
+
+  return { acquired: true, lastTenantId };
+}
+
+async function getCollectionLatestUpdatedAtMs(
+  db: FirestoreDbLike,
+  collectionName: 'property_data' | 'erfs',
+  tenantId: string,
+): Promise<number | null> {
+  let query = db.collection(collectionName).where('tenantId', '==', tenantId);
+  if (typeof query.select === 'function') {
+    query = query.select('tenantId', 'updatedAt');
+  }
+  if (typeof query.orderBy === 'function') {
+    query = query.orderBy('updatedAt', 'desc');
+  }
+  const snap = await query.limit(1).get();
+  const docs = toDocs(snap);
+  if (docs.length === 0) return null;
+
+  const doc = docs[0];
+  const data = doc.data();
+  if (!data || data.tenantId !== tenantId) return null;
+  return toFirestoreTimestampMillis(data.updatedAt, { allowString: true });
+}
+
+async function hasActiveTileRecomputeJob(
+  db: FirestoreDbLike,
+  tenantId: string,
+): Promise<boolean> {
+  for (const activeStatus of ['pending', 'processing'] as const) {
+    const snap = await db
+      .collection('_jobs')
+      .where('type', '==', 'tile_recompute')
+      .where('tenantId', '==', tenantId)
+      .where('status', '==', activeStatus)
+      .limit(1)
+      .get();
+    const docs = toDocs(snap);
+    const hasMatch = docs.some((doc) => {
+      const data = doc.data();
+      return (
+        data?.type === 'tile_recompute' &&
+        data?.tenantId === tenantId &&
+        (data?.status === 'pending' || data?.status === 'processing')
+      );
+    });
+    if (hasMatch) return true;
+  }
+  return false;
+}
+
+/**
+ * Periodically reconcile active tenants against their published
+ * `tenants/{tenantId}/tile_artifacts/properties_overlay` manifest.
+ *
+ * Uses a Firestore lease document to prevent duplicate concurrent sweeps across
+ * replicas, caps tenant scans per tick (`maxTenantsPerSweep`), executes bounded
+ * 1-document watermark probes against `property_data` and `erfs`, and enqueues
+ * at most one `tile_recompute` job per dirty tenant (skipping tenants with an
+ * existing `pending` or `processing` job).
+ */
+export async function reconcileDirtyTenantOverlays(
+  deps: Pick<TenantOverlayWorkerDeps, 'db' | 'now' | 'logger' | 'workerId'>,
+  options: ReconciliationSweeperOptions = {},
+): Promise<ReconciliationSweepResult> {
+  const logger = deps.logger ?? console;
+  const nowDate = deps.now ? deps.now() : new Date();
+  const rawMaxTenants = options.maxTenantsPerSweep ?? DEFAULT_MAX_TENANTS_PER_SWEEP;
+  const maxTenantsPerSweep =
+    Number.isFinite(rawMaxTenants) && rawMaxTenants >= 1
+      ? Math.min(MAX_TENANTS_PER_SWEEP_CAP, Math.floor(rawMaxTenants))
+      : DEFAULT_MAX_TENANTS_PER_SWEEP;
+  const rawLeaseMs = options.leaseDurationMs ?? DEFAULT_RECONCILIATION_LEASE_MS;
+  const leaseDurationMs =
+    Number.isFinite(rawLeaseMs) && rawLeaseMs >= 100
+      ? Math.floor(rawLeaseMs)
+      : DEFAULT_RECONCILIATION_LEASE_MS;
+  const workerId = createSweeperWorkerId(options.workerId ?? deps.workerId);
+  const leaseCollection = options.leaseCollection ?? RECONCILIATION_LEASE_COLLECTION;
+  const leaseDocId = options.leaseDocId ?? RECONCILIATION_LEASE_DOC_ID;
+
+  const lease = await acquireReconciliationSweepLease(deps.db, {
+    leaseCollection,
+    leaseDocId,
+    workerId,
+    leaseDurationMs,
+    now: nowDate,
+  });
+
+  if (!lease.acquired) {
+    return {
+      acquiredLease: false,
+      skippedDueToLease: true,
+      scannedTenants: [],
+      enqueuedTenants: [],
+      skippedCleanTenants: [],
+      skippedActiveJobTenants: [],
+      skippedInvalidTenants: [],
+      errors: [],
+      nextCursorTenantId: null,
+    };
+  }
+
+  const cursorTenantId =
+    options.startAfterTenantId !== undefined ? options.startAfterTenantId : lease.lastTenantId;
+
+  let tenantsQuery: FirestoreQueryLike = deps.db.collection('tenants');
+  if (typeof tenantsQuery.orderBy === 'function') {
+    tenantsQuery = tenantsQuery.orderBy('__name__', 'asc');
+    if (cursorTenantId && typeof tenantsQuery.startAfter === 'function') {
+      tenantsQuery = tenantsQuery.startAfter(cursorTenantId);
+    }
+  }
+  const tenantsSnap = await tenantsQuery.limit(maxTenantsPerSweep).get();
+  const tenantDocs = toDocs(tenantsSnap);
+
+  const scannedTenants: string[] = [];
+  const enqueuedTenants: string[] = [];
+  const skippedCleanTenants: string[] = [];
+  const skippedActiveJobTenants: string[] = [];
+  const skippedInvalidTenants: string[] = [];
+  const errors: Array<{ tenantId: string; message: string }> = [];
+
+  for (const tenantDoc of tenantDocs) {
+    const rawTenantId = typeof tenantDoc.id === 'string' ? tenantDoc.id.trim() : '';
+    const tenantData = tenantDoc.data();
+
+    if (!isValidTenantId(rawTenantId)) {
+      skippedInvalidTenants.push(rawTenantId);
+      continue;
+    }
+    if (
+      typeof tenantData?.tenantId === 'string' &&
+      tenantData.tenantId.trim().length > 0 &&
+      tenantData.tenantId.trim() !== rawTenantId
+    ) {
+      skippedInvalidTenants.push(rawTenantId);
+      continue;
+    }
+    if (!isTenantRecordActive(tenantData)) {
+      continue;
+    }
+
+    const tenantId = rawTenantId;
+    scannedTenants.push(tenantId);
+
+    try {
+      const manifestSnap = await deps.db
+        .collection(`tenants/${tenantId}/tile_artifacts`)
+        .doc('properties_overlay')
+        .get();
+      const manifestData = manifestSnap.exists === false ? undefined : manifestSnap.data();
+      const builtAtMs = toFirestoreTimestampMillis(manifestData?.builtAt, { allowString: true });
+      const missingManifest = !manifestData || builtAtMs === null;
+
+      let dirty = missingManifest;
+      if (!dirty && builtAtMs !== null) {
+        const [latestPropertyUpdatedAtMs, latestErfUpdatedAtMs] = await Promise.all([
+          getCollectionLatestUpdatedAtMs(deps.db, 'property_data', tenantId),
+          getCollectionLatestUpdatedAtMs(deps.db, 'erfs', tenantId),
+        ]);
+        const latestParcelUpdatedAtMs =
+          latestPropertyUpdatedAtMs !== null && latestErfUpdatedAtMs !== null
+            ? Math.max(latestPropertyUpdatedAtMs, latestErfUpdatedAtMs)
+            : (latestPropertyUpdatedAtMs ?? latestErfUpdatedAtMs);
+
+        if (latestParcelUpdatedAtMs !== null && latestParcelUpdatedAtMs > builtAtMs) {
+          dirty = true;
+        }
+      }
+
+      if (!dirty) {
+        skippedCleanTenants.push(tenantId);
+        continue;
+      }
+
+      const activeJobExists = await hasActiveTileRecomputeJob(deps.db, tenantId);
+      if (activeJobExists) {
+        skippedActiveJobTenants.push(tenantId);
+        continue;
+      }
+
+      await enqueueTileRecomputeJob(deps.db, tenantId, {
+        reason: missingManifest
+          ? 'reconciliation_missing_manifest'
+          : 'reconciliation_stale_overlay',
+      });
+      enqueuedTenants.push(tenantId);
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : String(err);
+      logger.warn(`[TenantOverlaySweeper] Failed to reconcile tenant ${tenantId}:`, message);
+      errors.push({ tenantId, message });
+    }
+  }
+
+  const lastDocId =
+    tenantDocs.length === maxTenantsPerSweep && tenantDocs.length > 0
+      ? tenantDocs[tenantDocs.length - 1].id
+      : null;
+  const nextCursorTenantId = lastDocId && isValidTenantId(lastDocId) ? lastDocId : null;
+
+  try {
+    await deps.db
+      .collection(leaseCollection)
+      .doc(leaseDocId)
+      .set(
+        {
+          ownerId: workerId,
+          lastTenantId: nextCursorTenantId,
+          lastSweepAt: (deps.now ? deps.now() : new Date()).toISOString(),
+          updatedAt: (deps.now ? deps.now() : new Date()).toISOString(),
+        },
+        { merge: true },
+      );
+  } catch (cursorErr: unknown) {
+    const message = cursorErr instanceof Error ? cursorErr.message : String(cursorErr);
+    logger.warn('[TenantOverlaySweeper] Failed to persist sweep cursor:', message);
+  }
+
+  return {
+    acquiredLease: true,
+    skippedDueToLease: false,
+    scannedTenants,
+    enqueuedTenants,
+    skippedCleanTenants,
+    skippedActiveJobTenants,
+    skippedInvalidTenants,
+    errors,
+    nextCursorTenantId,
+  };
+}
+
 /**
  * Create an Azure Blob Storage uploader backed by AZURE_STORAGE_CONNECTION_STRING.
  * Imports `@azure/storage-blob` and constructs the BlobServiceClient and
@@ -675,8 +1067,9 @@ export function createAzureTenantOverlayBlobStore(config: {
 }
 
 /**
- * Start a non-blocking periodic worker polling `_jobs` for `tile_recompute` tasks.
- * Returns a stop() handle. Timer is unref()'d so it never blocks graceful shutdown.
+ * Start a non-blocking periodic worker polling `_jobs` for `tile_recompute` tasks
+ * and running the lease-coordinated tenant overlay reconciliation sweeper.
+ * Returns a stop() handle. Timers are unref()'d so they never block graceful shutdown.
  */
 export function startTenantOverlayWorker(
   deps: TenantOverlayWorkerDeps,
@@ -685,6 +1078,11 @@ export function startTenantOverlayWorker(
     enabled?: boolean;
     maxJobs?: number;
     maxConcurrentTenants?: number;
+    reconciliationEnabled?: boolean;
+    reconciliationIntervalMs?: number;
+    reconciliationLeaseDurationMs?: number;
+    maxTenantsPerSweep?: number;
+    workerId?: string;
   } = {},
 ): { stop: () => void } {
   const enabled = options.enabled ?? process.env.TENANT_OVERLAY_WORKER_ENABLED !== 'false';
@@ -693,8 +1091,20 @@ export function startTenantOverlayWorker(
   }
 
   const intervalMs = Math.max(5_000, options.intervalMs ?? 30_000);
+  const reconciliationEnabled =
+    options.reconciliationEnabled ??
+    process.env.TENANT_OVERLAY_RECONCILIATION_ENABLED !== 'false';
+  const reconciliationIntervalMs = Math.max(
+    5_000,
+    options.reconciliationIntervalMs ?? DEFAULT_RECONCILIATION_INTERVAL_MS,
+  );
+  const reconciliationLeaseDurationMs =
+    options.reconciliationLeaseDurationMs ??
+    Math.max(1_000, reconciliationIntervalMs - 5_000);
+  const workerId = createSweeperWorkerId(options.workerId ?? deps.workerId);
   const logger = deps.logger ?? console;
   let running = false;
+  let sweeping = false;
 
   const tick = async () => {
     if (running) return;
@@ -712,6 +1122,23 @@ export function startTenantOverlayWorker(
     }
   };
 
+  const sweepTick = async () => {
+    if (sweeping) return;
+    sweeping = true;
+    try {
+      await reconcileDirtyTenantOverlays(deps, {
+        maxTenantsPerSweep: options.maxTenantsPerSweep,
+        leaseDurationMs: reconciliationLeaseDurationMs,
+        workerId,
+      });
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : String(err);
+      logger.warn('[TenantOverlaySweeper] Reconciliation sweep failed:', message);
+    } finally {
+      sweeping = false;
+    }
+  };
+
   const timer = setInterval(() => {
     void tick();
   }, intervalMs);
@@ -719,7 +1146,22 @@ export function startTenantOverlayWorker(
     timer.unref();
   }
 
+  let sweepTimer: ReturnType<typeof setInterval> | null = null;
+  if (reconciliationEnabled) {
+    sweepTimer = setInterval(() => {
+      void sweepTick();
+    }, reconciliationIntervalMs);
+    if (typeof sweepTimer.unref === 'function') {
+      sweepTimer.unref();
+    }
+  }
+
   return {
-    stop: () => clearInterval(timer),
+    stop: () => {
+      clearInterval(timer);
+      if (sweepTimer) {
+        clearInterval(sweepTimer);
+      }
+    },
   };
 }

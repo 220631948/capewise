@@ -33,6 +33,7 @@ import {
   buildLayerTileCacheKey,
   setTileCacheEntry,
   invalidateLayerTileCache,
+  invalidatePropertiesTileCache,
 } from './tileCache.ts';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
@@ -136,6 +137,35 @@ describe('tileCache privilege-scoped keys and collision resistance', () => {
     assert.equal(cache[kTenant], undefined);
     assert.equal(cache[kOther], 'idx-other');
     assert.equal(cache[kProps], 'idx-props');
+  });
+
+  it('invalidates properties tile cache entries for a single tenant + super_admin or all scopes', () => {
+    const cache: Record<string, string> = {};
+    const kSuper = buildPropertiesTileCacheKey(true, null);
+    const kAlpha = buildPropertiesTileCacheKey(false, 'tenant-alpha');
+    const kBeta = buildPropertiesTileCacheKey(false, 'tenant-beta');
+    const kPublic = buildPropertiesTileCacheKey(false, null);
+    const kLayer = buildLayerTileCacheKey('layer-1', false, 'tenant-alpha');
+
+    setTileCacheEntry(cache, kSuper, 'idx-super', TILE_CACHE_TTL_MS);
+    setTileCacheEntry(cache, kAlpha, 'idx-alpha', TILE_CACHE_TTL_MS);
+    setTileCacheEntry(cache, kBeta, 'idx-beta', TILE_CACHE_TTL_MS);
+    setTileCacheEntry(cache, kPublic, 'idx-public', TILE_CACHE_TTL_MS);
+    setTileCacheEntry(cache, kLayer, 'idx-layer', TILE_CACHE_TTL_MS);
+
+    const removedTenant = invalidatePropertiesTileCache(cache, 'tenant-alpha');
+    assert.equal(removedTenant, 2);
+    assert.equal(cache[kAlpha], undefined);
+    assert.equal(cache[kSuper], undefined);
+    assert.equal(cache[kBeta], 'idx-beta');
+    assert.equal(cache[kPublic], 'idx-public');
+    assert.equal(cache[kLayer], 'idx-layer');
+
+    const removedAll = invalidatePropertiesTileCache(cache);
+    assert.equal(removedAll, 2);
+    assert.equal(cache[kBeta], undefined);
+    assert.equal(cache[kPublic], undefined);
+    assert.equal(cache[kLayer], 'idx-layer');
   });
 });
 

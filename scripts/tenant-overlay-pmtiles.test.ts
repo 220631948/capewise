@@ -41,12 +41,23 @@ import {
   extractTenantOverlayFeatures,
   processPendingTileRecomputeJobs,
   PROPERTY_DATA_OVERLAY_FIELDS,
+  reconcileDirtyTenantOverlays,
+  RECONCILIATION_LEASE_COLLECTION,
+  RECONCILIATION_LEASE_DOC_ID,
   type AzureStorageBlobModuleLike,
   type FirestoreCollectionLike,
   type FirestoreDbLike,
   type FirestoreDocLike,
+  type FirestoreDocRefLike,
   type FirestoreQueryLike,
+  type FirestoreTransactionLike,
 } from '../src/backend/tenantOverlayWorker';
+import {
+  buildPropertiesTileCacheKey,
+  invalidatePropertiesTileCache,
+  setTileCacheEntry,
+} from '../src/server/http/tileCache';
+import { createPropertyTileService } from '../src/server/tiles/propertyTileService';
 import {
   createTenantOverlayDescriptorHandler,
   createTenantOverlayRebuildHandler,
@@ -1182,4 +1193,478 @@ test('9. createAzureTenantOverlayBlobStore imports SDK and creates ContainerClie
   );
   await flakyStore.upload('tenants/t1/overlays/properties-v1.geojson', Buffer.from('{}'), 'application/geo+json');
   assert.equal(retryImportCount, 2, 'store should recover and retry SDK init after a failed init');
+});
+
+// ---------------------------------------------------------------------------
+// Queryable transactional Firestore test double for reconciliation sweeper tests
+// ---------------------------------------------------------------------------
+function createSweeperFirestore(initial: Record<string, StoredDoc[]> = {}) {
+  const collections = new Map<string, StoredDoc[]>();
+  for (const [name, docs] of Object.entries(initial)) {
+    collections.set(
+      name,
+      docs.map((d) => ({ id: d.id, data: { ...d.data } })),
+    );
+  }
+  const queryLog: Array<{
+    collection: string;
+    filters: Array<[string, string, unknown]>;
+    orderBy?: { field: string; direction: 'asc' | 'desc' };
+    startAfter?: unknown;
+    limit?: number;
+    select?: string[];
+  }> = [];
+  let seq = 1;
+  let txChain: Promise<unknown> = Promise.resolve();
+
+  const getList = (collectionName: string): StoredDoc[] => {
+    let list = collections.get(collectionName);
+    if (!list) {
+      list = [];
+      collections.set(collectionName, list);
+    }
+    return list;
+  };
+
+  interface InternalDocRef extends FirestoreDocRefLike {
+    __collection: string;
+    __id: string;
+  }
+
+  const upsertDoc = (
+    collectionName: string,
+    id: string,
+    data: Record<string, unknown>,
+    merge = false,
+  ) => {
+    const list = getList(collectionName);
+    const idx = list.findIndex((d) => d.id === id);
+    if (idx >= 0) {
+      list[idx] = { id, data: merge ? { ...list[idx].data, ...data } : { ...data } };
+    } else {
+      list.push({ id, data: { ...data } });
+    }
+  };
+
+  const makeDocRef = (collectionName: string, id: string): InternalDocRef => ({
+    __collection: collectionName,
+    __id: id,
+    async get() {
+      const found = getList(collectionName).find((d) => d.id === id);
+      return {
+        id,
+        exists: Boolean(found),
+        data: () => (found ? { ...found.data } : undefined),
+      };
+    },
+    async set(data: Record<string, unknown>, options?: { merge?: boolean }) {
+      upsertDoc(collectionName, id, data, Boolean(options?.merge));
+    },
+    async update(patch: Record<string, unknown>) {
+      const found = getList(collectionName).find((d) => d.id === id);
+      if (!found) throw new Error(`Document ${collectionName}/${id} does not exist`);
+      Object.assign(found.data, patch);
+    },
+  });
+
+  const comparableValue = (entry: StoredDoc, field: string): number | string | null => {
+    if (field === '__name__') return entry.id;
+    const raw = entry.data[field];
+    if (raw === null || raw === undefined) return null;
+    if (typeof raw === 'number') return raw;
+    if (typeof raw === 'string') return raw;
+    if (raw instanceof Date) return raw.toISOString();
+    if (typeof raw === 'object' && typeof (raw as { toMillis?: () => number }).toMillis === 'function') {
+      return new Date((raw as { toMillis: () => number }).toMillis()).toISOString();
+    }
+    return null;
+  };
+
+  const makeCollection = (collectionName: string): FirestoreCollectionLike => {
+    const makeQuery = (state: {
+      filters: Array<[string, string, unknown]>;
+      orderBy?: { field: string; direction: 'asc' | 'desc' };
+      startAfter?: unknown;
+      limit?: number;
+      select?: string[];
+    }): FirestoreQueryLike => ({
+      where(field, op, value) {
+        return makeQuery({ ...state, filters: [...state.filters, [field, op, value]] });
+      },
+      select(...fields) {
+        return makeQuery({ ...state, select: fields });
+      },
+      orderBy(field, direction = 'asc') {
+        return makeQuery({ ...state, orderBy: { field, direction } });
+      },
+      startAfter(cursor) {
+        return makeQuery({ ...state, startAfter: cursor });
+      },
+      limit(count) {
+        return makeQuery({ ...state, limit: count });
+      },
+      async get() {
+        queryLog.push({
+          collection: collectionName,
+          filters: [...state.filters],
+          orderBy: state.orderBy,
+          startAfter: state.startAfter,
+          limit: state.limit,
+          select: state.select,
+        });
+
+        let matched = getList(collectionName).filter((entry) =>
+          state.filters.every(([field, op, val]) => {
+            if (op === '==') return entry.data[field] === val;
+            return true;
+          }),
+        );
+
+        if (state.orderBy) {
+          const { field, direction } = state.orderBy;
+          if (field !== '__name__') {
+            matched = matched.filter((entry) => comparableValue(entry, field) !== null);
+          }
+          matched = [...matched].sort((a, b) => {
+            const va = comparableValue(a, field);
+            const vb = comparableValue(b, field);
+            const cmp = String(va ?? '').localeCompare(String(vb ?? ''));
+            return direction === 'desc' ? -cmp : cmp;
+          });
+        }
+
+        if (state.startAfter !== undefined && state.orderBy?.field === '__name__') {
+          const cursorId =
+            typeof state.startAfter === 'string'
+              ? state.startAfter
+              : (state.startAfter as FirestoreDocLike).id;
+          const idx = matched.findIndex((entry) => entry.id === cursorId);
+          if (idx >= 0) {
+            matched = matched.slice(idx + 1);
+          }
+        }
+
+        if (typeof state.limit === 'number') {
+          matched = matched.slice(0, state.limit);
+        }
+
+        const docs: FirestoreDocLike[] = matched.map((entry) => ({
+          id: entry.id,
+          exists: true,
+          data: () => ({ ...entry.data }),
+          ref: makeDocRef(collectionName, entry.id),
+        }));
+        return {
+          docs,
+          forEach(cb) {
+            docs.forEach(cb);
+          },
+        };
+      },
+    });
+
+    return {
+      ...makeQuery({ filters: [] }),
+      doc(id: string) {
+        return makeDocRef(collectionName, id);
+      },
+      async add(data: Record<string, unknown>) {
+        const id = `job-${seq++}`;
+        getList(collectionName).push({ id, data: { ...data } });
+        return { id };
+      },
+    };
+  };
+
+  const db: FirestoreDbLike = {
+    collection: (name: string) => makeCollection(name),
+    async runTransaction<T>(updateFn: (tx: FirestoreTransactionLike) => Promise<T>): Promise<T> {
+      const execute = async (): Promise<T> => {
+        const ops: Array<
+          | { kind: 'set'; ref: InternalDocRef; data: Record<string, unknown>; merge: boolean }
+          | { kind: 'update'; ref: InternalDocRef; patch: Record<string, unknown> }
+        > = [];
+        const tx: FirestoreTransactionLike = {
+          async get(ref) {
+            return ref.get();
+          },
+          set(ref, data, options) {
+            ops.push({
+              kind: 'set',
+              ref: ref as InternalDocRef,
+              data: { ...data },
+              merge: Boolean(options?.merge),
+            });
+          },
+          update(ref, patch) {
+            ops.push({ kind: 'update', ref: ref as InternalDocRef, patch: { ...patch } });
+          },
+        };
+        const result = await updateFn(tx);
+        for (const op of ops) {
+          if (op.kind === 'set') {
+            upsertDoc(op.ref.__collection, op.ref.__id, op.data, op.merge);
+          } else {
+            const found = getList(op.ref.__collection).find((d) => d.id === op.ref.__id);
+            if (!found) throw new Error(`Doc not found: ${op.ref.__collection}/${op.ref.__id}`);
+            Object.assign(found.data, op.patch);
+          }
+        }
+        return result;
+      };
+      const next = txChain.then(execute, execute);
+      txChain = next.catch(() => undefined);
+      return next;
+    },
+  };
+
+  return { db, collections, queryLog };
+}
+
+// ---------------------------------------------------------------------------
+// 10. Reconciliation sweeper: missing manifests, stale updatedAt, clean & active-job skips
+// ---------------------------------------------------------------------------
+test('10. reconcileDirtyTenantOverlays enqueues dirty/missing-manifest tenants and skips clean, active-job, inactive, and invalid tenants', async () => {
+  const { db, collections, queryLog } = createSweeperFirestore({
+    tenants: [
+      { id: 'tenant-missing', data: { status: 'active' } },
+      { id: 'tenant-stale-prop', data: { status: 'active' } },
+      { id: 'tenant-stale-erf', data: { status: 'active' } },
+      { id: 'tenant-clean', data: { status: 'active' } },
+      { id: 'tenant-pending-job', data: { status: 'active' } },
+      { id: 'tenant-processing-job', data: { status: 'active' } },
+      { id: 'tenant-disabled', data: { status: 'disabled' } },
+      { id: '../invalid-tenant', data: { status: 'active' } },
+    ],
+    'tenants/tenant-stale-prop/tile_artifacts': [
+      { id: 'properties_overlay', data: { builtAt: '2026-12-28T10:00:00.000Z' } },
+    ],
+    'tenants/tenant-stale-erf/tile_artifacts': [
+      { id: 'properties_overlay', data: { builtAt: '2026-12-28T10:00:00.000Z' } },
+    ],
+    'tenants/tenant-clean/tile_artifacts': [
+      { id: 'properties_overlay', data: { builtAt: '2026-12-28T12:00:00.000Z' } },
+    ],
+    'tenants/tenant-pending-job/tile_artifacts': [
+      { id: 'properties_overlay', data: { builtAt: '2026-12-28T10:00:00.000Z' } },
+    ],
+    property_data: [
+      {
+        id: 'p-stale',
+        data: { tenantId: 'tenant-stale-prop', updatedAt: '2026-12-28T10:05:00.000Z' },
+      },
+      {
+        id: 'p-clean',
+        data: { tenantId: 'tenant-clean', updatedAt: '2026-12-28T11:59:00.000Z' },
+      },
+      {
+        id: 'p-pending',
+        data: { tenantId: 'tenant-pending-job', updatedAt: '2026-12-28T10:15:00.000Z' },
+      },
+    ],
+    erfs: [
+      {
+        id: 'e-stale',
+        data: {
+          tenantId: 'tenant-stale-erf',
+          updatedAt: { toMillis: () => Date.parse('2026-12-28T10:30:00.000Z') },
+        },
+      },
+      {
+        id: 'e-clean',
+        data: { tenantId: 'tenant-clean', updatedAt: '2026-12-28T09:00:00.000Z' },
+      },
+    ],
+    _jobs: [
+      {
+        id: 'existing-pending',
+        data: { type: 'tile_recompute', tenantId: 'tenant-pending-job', status: 'pending' },
+      },
+      {
+        id: 'existing-processing',
+        data: { type: 'tile_recompute', tenantId: 'tenant-processing-job', status: 'processing' },
+      },
+    ],
+  });
+
+  const result = await reconcileDirtyTenantOverlays(
+    {
+      db,
+      now: () => new Date('2026-12-29T00:00:00.000Z'),
+      workerId: 'sweeper-1',
+    },
+    { maxTenantsPerSweep: 50 },
+  );
+
+  assert.equal(result.acquiredLease, true);
+  assert.equal(result.skippedDueToLease, false);
+  assert.deepEqual(
+    [...result.enqueuedTenants].sort(),
+    ['tenant-missing', 'tenant-stale-erf', 'tenant-stale-prop'],
+  );
+  assert.deepEqual(result.skippedCleanTenants, ['tenant-clean']);
+  assert.deepEqual(
+    [...result.skippedActiveJobTenants].sort(),
+    ['tenant-pending-job', 'tenant-processing-job'],
+  );
+  assert.deepEqual(result.skippedInvalidTenants, ['../invalid-tenant']);
+  assert.equal(result.scannedTenants.includes('tenant-disabled'), false);
+
+  const enqueuedJobs = (collections.get('_jobs') ?? []).filter((j) => j.id.startsWith('job-'));
+  assert.equal(enqueuedJobs.length, 3, 'exactly 3 new tile_recompute jobs must be enqueued');
+  assert.deepEqual(
+    enqueuedJobs.map((j) => j.data.tenantId).sort(),
+    ['tenant-missing', 'tenant-stale-erf', 'tenant-stale-prop'],
+  );
+
+  // Verify watermark probes on property_data and erfs are bounded to 1 document ordered by updatedAt desc
+  const watermarkQueries = queryLog.filter(
+    (q) => q.collection === 'property_data' || q.collection === 'erfs',
+  );
+  assert.ok(watermarkQueries.length >= 6);
+  for (const q of watermarkQueries) {
+    assert.equal(q.limit, 1, `watermark probe on ${q.collection} must limit(1)`);
+    assert.deepEqual(q.orderBy, { field: 'updatedAt', direction: 'desc' });
+    assert.ok(
+      q.filters.some(([field, op]) => field === 'tenantId' && op === '=='),
+      `watermark probe on ${q.collection} must filter by tenantId`,
+    );
+  }
+});
+
+// ---------------------------------------------------------------------------
+// 11. Reconciliation sweeper: multi-replica lease exclusion + maxTenantsPerSweep cap
+// ---------------------------------------------------------------------------
+test('11. reconcileDirtyTenantOverlays enforces Firestore lease coordination and bounded tenant scan pagination', async () => {
+  const { db, collections } = createSweeperFirestore({
+    tenants: [
+      { id: 'tenant-1', data: { status: 'active' } },
+      { id: 'tenant-2', data: { status: 'active' } },
+      { id: 'tenant-3', data: { status: 'active' } },
+    ],
+  });
+
+  // Two replicas invoke reconcileDirtyTenantOverlays concurrently; only one acquires the lease.
+  const [replicaA, replicaB] = await Promise.all([
+    reconcileDirtyTenantOverlays(
+      {
+        db,
+        now: () => new Date('2026-12-29T01:00:00.000Z'),
+        workerId: 'replica-a',
+      },
+      { maxTenantsPerSweep: 2, leaseDurationMs: 55_000 },
+    ),
+    reconcileDirtyTenantOverlays(
+      {
+        db,
+        now: () => new Date('2026-12-29T01:00:00.000Z'),
+        workerId: 'replica-b',
+      },
+      { maxTenantsPerSweep: 2, leaseDurationMs: 55_000 },
+    ),
+  ]);
+
+  const winner = replicaA.acquiredLease ? replicaA : replicaB;
+  const loser = replicaA.acquiredLease ? replicaB : replicaA;
+
+  assert.equal(winner.acquiredLease, true);
+  assert.equal(loser.acquiredLease, false);
+  assert.equal(loser.skippedDueToLease, true);
+  assert.equal(winner.scannedTenants.length, 2, 'must cap tenant scan to maxTenantsPerSweep=2');
+  assert.deepEqual(winner.enqueuedTenants, ['tenant-1', 'tenant-2']);
+  assert.equal(winner.nextCursorTenantId, 'tenant-2');
+
+  const leaseDoc = (collections.get(RECONCILIATION_LEASE_COLLECTION) ?? []).find(
+    (d) => d.id === RECONCILIATION_LEASE_DOC_ID,
+  );
+  assert.ok(leaseDoc, 'lease doc must be persisted');
+  assert.equal(leaseDoc.data.lastTenantId, 'tenant-2');
+
+  // After lease expires, another replica resumes from cursor tenant-2 and scans tenant-3, wrapping cursor to null.
+  const nextSweep = await reconcileDirtyTenantOverlays(
+    {
+      db,
+      now: () => new Date('2026-12-29T01:02:00.000Z'),
+      workerId: 'replica-b',
+    },
+    { maxTenantsPerSweep: 2, leaseDurationMs: 55_000 },
+  );
+
+  assert.equal(nextSweep.acquiredLease, true);
+  assert.deepEqual(nextSweep.scannedTenants, ['tenant-3']);
+  assert.deepEqual(nextSweep.enqueuedTenants, ['tenant-3']);
+  assert.equal(nextSweep.nextCursorTenantId, null, 'cursor must wrap to null at end of tenants');
+});
+
+// ---------------------------------------------------------------------------
+// 12. Cache invalidation after overlay publication + firestore.indexes.json contract
+// ---------------------------------------------------------------------------
+test('12. buildAndPublishTenantOverlay clears propertyTileService and tenant tileCache entries, and firestore.indexes.json defines watermark indexes', async () => {
+  const { db } = createSweeperFirestore({
+    property_data: [
+      { id: 'p-1', data: { tenantId: 'tenant-alpha', coordinates: CAPE_TOWN_POLYGON } },
+    ],
+  });
+
+  const tileCache: Record<string, unknown> = {};
+  const alphaKey = buildPropertiesTileCacheKey(false, 'tenant-alpha');
+  const betaKey = buildPropertiesTileCacheKey(false, 'tenant-beta');
+  const superKey = buildPropertiesTileCacheKey(true, null);
+  setTileCacheEntry(tileCache, alphaKey, 'stale-alpha-index');
+  setTileCacheEntry(tileCache, betaKey, 'fresh-beta-index');
+  setTileCacheEntry(tileCache, superKey, 'stale-super-index');
+
+  const propertyTileService = createPropertyTileService({ cadastreParcelsStore: [] });
+  let clearCachesCount = 0;
+  const origClear = propertyTileService.clearCaches.bind(propertyTileService);
+  propertyTileService.clearCaches = () => {
+    clearCachesCount += 1;
+    origClear();
+  };
+
+  await buildAndPublishTenantOverlay(
+    {
+      db,
+      blobStore: { async upload() {} },
+      onOverlayPublished: (publishedTenantId) => {
+        propertyTileService.clearCaches();
+        invalidatePropertiesTileCache(tileCache, publishedTenantId);
+      },
+    },
+    'tenant-alpha',
+  );
+
+  assert.equal(clearCachesCount, 1, 'propertyTileService.clearCaches() must run on publish');
+  assert.equal(tileCache[alphaKey], undefined, 'published tenant properties tileCache entry must be evicted');
+  assert.equal(tileCache[superKey], undefined, 'super_admin properties tileCache entry must be evicted');
+  assert.equal(tileCache[betaKey], 'fresh-beta-index', 'other tenant tileCache entries must remain intact');
+
+  // Verify firestore.indexes.json declares composite indexes for property_data and erfs watermark probes
+  const indexesRaw = readFileSync(new URL('../firestore.indexes.json', import.meta.url), 'utf8');
+  const parsed = JSON.parse(indexesRaw) as {
+    indexes: Array<{
+      collectionGroup: string;
+      queryScope: string;
+      fields: Array<{ fieldPath: string; order?: string }>;
+    }>;
+  };
+  for (const collectionGroup of ['property_data', 'erfs']) {
+    const match = parsed.indexes.find(
+      (idx) =>
+        idx.collectionGroup === collectionGroup &&
+        idx.fields.length === 2 &&
+        idx.fields[0].fieldPath === 'tenantId' &&
+        idx.fields[0].order === 'ASCENDING' &&
+        idx.fields[1].fieldPath === 'updatedAt' &&
+        idx.fields[1].order === 'DESCENDING',
+    );
+    assert.ok(
+      match,
+      `firestore.indexes.json must include composite index (tenantId ASC, updatedAt DESC) for ${collectionGroup}`,
+    );
+  }
+
+  // Verify server.ts wires onOverlayPublished -> propertyTileService.clearCaches() + invalidatePropertiesTileCache
+  const serverSrc = readFileSync(new URL('../server.ts', import.meta.url), 'utf8');
+  assert.match(serverSrc, /onOverlayPublished:\s*\(tenantId\)\s*=>\s*\{[\s\S]*?propertyTileService\.clearCaches\(\);[\s\S]*?invalidatePropertiesTileCache\(tileCache,\s*tenantId\);/);
 });

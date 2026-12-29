@@ -42,6 +42,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import express from 'express';
 import { createImportRouter } from './importRoutes.ts';
+import { createProcessGeojsonHandler } from './processGeojsonRoute.ts';
+import { buildLayerTileCacheKey, setTileCacheEntry } from '../http/tileCache.ts';
 
 
 
@@ -991,6 +993,204 @@ test('POST /api/import/gis/normalize normalizes KML overlay, optionally triggers
       body: formB,
     });
     assert.strictEqual(resB.status, 201);
+  } finally {
+    await new Promise<void>((resolve) => srv.close(() => resolve()));
+  }
+});
+
+test('POST /api/process-geojson invalidates tileCache for the written layerId after Firestore persistence succeeds', async () => {
+  const tileCache: Record<string, unknown> = {};
+  const targetLayerId = 'layer-geojson-123';
+  const otherLayerId = 'layer-unrelated-456';
+
+  const targetTenantKey = buildLayerTileCacheKey(targetLayerId, false, 'tenant-a');
+  const targetSuperKey = buildLayerTileCacheKey(targetLayerId, true, null);
+  const otherTenantKey = buildLayerTileCacheKey(otherLayerId, false, 'tenant-a');
+
+  setTileCacheEntry(tileCache, targetTenantKey, 'stale-tenant-index');
+  setTileCacheEntry(tileCache, targetSuperKey, 'stale-super-index');
+  setTileCacheEntry(tileCache, otherTenantKey, 'keep-other-index');
+
+  const updatedPayloads: Array<{ layerId: string; data: Record<string, unknown> }> = [];
+  const fakeDb = {
+    collection: (name: string) => {
+      assert.strictEqual(name, 'imported_geojson');
+      return {
+        doc: (id: string) => ({
+          get: async () => ({
+            exists: true,
+            data: () => ({ tenantId: id === 'layer-tenant-b' ? 'tenant-b' : 'tenant-a' }),
+          }),
+          update: async (data: Record<string, unknown>) => {
+            updatedPayloads.push({ layerId: id, data });
+          },
+        }),
+      };
+    },
+  };
+
+  const app = express();
+  app.use(express.json());
+  app.use((req, _res, next) => {
+    (req as any).auth = {
+      identity: { uid: 'user-a', tenantId: 'tenant-a', isSuperAdmin: false, role: 'tenant_admin' },
+    };
+    next();
+  });
+  app.post(
+    '/api/process-geojson',
+    createProcessGeojsonHandler({
+      getDb: () => fakeDb,
+      tileCache,
+      serverTimestamp: () => 'SERVER_TS',
+    }),
+  );
+
+  const http = await import('node:http');
+  const srv = http.createServer(app);
+  srv.listen(0);
+  await new Promise<void>((resolve) => srv.once('listening', resolve));
+  const addr = srv.address() as { port: number };
+  const url = `http://127.0.0.1:${addr.port}`;
+
+  try {
+    // Cross-tenant attempt returns 403 and must NOT clear tileCache
+    const forbiddenKey = buildLayerTileCacheKey('layer-tenant-b', false, 'tenant-b');
+    setTileCacheEntry(tileCache, forbiddenKey, 'protected-tenant-b-index');
+    const crossRes = await fetch(`${url}/api/process-geojson`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        layerId: 'layer-tenant-b',
+        tenantId: 'tenant-a',
+        geojson: { type: 'FeatureCollection', features: [] },
+      }),
+    });
+    assert.strictEqual(crossRes.status, 403);
+    assert.strictEqual(tileCache[forbiddenKey], 'protected-tenant-b-index');
+
+    // Authorized update persists to Firestore and invalidates tileCache for targetLayerId
+    const okRes = await fetch(`${url}/api/process-geojson`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        layerId: targetLayerId,
+        tenantId: 'tenant-a',
+        geojson: {
+          type: 'FeatureCollection',
+          features: [
+            {
+              type: 'Feature',
+              geometry: { type: 'Point', coordinates: [18.4241, -33.9249] },
+              properties: {},
+            },
+          ],
+        },
+      }),
+    });
+    assert.strictEqual(okRes.status, 200);
+    assert.strictEqual(updatedPayloads.length, 1);
+    assert.strictEqual(updatedPayloads[0].layerId, targetLayerId);
+    assert.strictEqual(updatedPayloads[0].data.featureCount, 1);
+    assert.strictEqual(tileCache[targetTenantKey], undefined, 'tenant cache entry for written layerId must be invalidated');
+    assert.strictEqual(tileCache[targetSuperKey], undefined, 'super_admin cache entry for written layerId must be invalidated');
+    assert.strictEqual(tileCache[otherTenantKey], 'keep-other-index', 'unrelated layer cache entry must remain intact');
+  } finally {
+    await new Promise<void>((resolve) => srv.close(() => resolve()));
+  }
+});
+
+test('importRoutes CSV and GIS persistence immediately invalidate tileCache for the written layerId', async () => {
+  const tileCache: Record<string, unknown> = {};
+  const persistedLayerIds: string[] = [];
+
+  const fakeDb = {
+    batch: () => ({
+      set: () => {},
+      commit: async () => {},
+    }),
+    collection: (name: string) => ({
+      doc: (id: string) => ({
+        collection: () => ({
+          doc: () => ({}),
+        }),
+        set: async () => {
+          if (name === 'imported_geojson') {
+            // Seed a stale tileCache entry right before persistence completes to prove
+            // invalidateLayerTileCache runs AFTER Firestore layerDocRef.set() resolves.
+            const key = buildLayerTileCacheKey(id, false, 'tenant-cache-test');
+            setTileCacheEntry(tileCache, key, `stale-${id}`);
+            persistedLayerIds.push(id);
+          }
+        },
+      }),
+    }),
+  };
+
+  const app = express();
+  app.use(express.json());
+  app.use((req, _res, next) => {
+    (req as any).auth = { identity: { uid: 'user-cache', tenantId: 'tenant-cache-test' } };
+    next();
+  });
+  app.use(
+    createImportRouter({
+      getDb: () => fakeDb as any,
+      getAdminApp: () => ({ name: 'test', options: {} } as any),
+      tileCache,
+      enrichmentDeps: {
+        queryParcelsByPoint: async () => [],
+        queryZoningByPoint: async () => null,
+      },
+    }),
+  );
+
+  const http = await import('node:http');
+  const srv = http.createServer(app);
+  srv.listen(0);
+  await new Promise<void>((resolve) => srv.once('listening', resolve));
+  const addr = srv.address() as { port: number };
+  const url = `http://127.0.0.1:${addr.port}`;
+
+  try {
+    const unrelatedKey = buildLayerTileCacheKey('keep-layer', false, 'tenant-cache-test');
+    setTileCacheEntry(tileCache, unrelatedKey, 'keep-value');
+
+    // 1. CSV import path
+    const csvRes = await fetch(`${url}/api/import/csv`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        rows: [{ erfNumber: '101', wkt: 'POINT (18.4241 -33.9249)' }],
+      }),
+    });
+    assert.strictEqual(csvRes.status, 200);
+    const csvBody = (await csvRes.json()) as { resultLayerId: string };
+    assert.ok(csvBody.resultLayerId);
+    assert.strictEqual(
+      tileCache[buildLayerTileCacheKey(csvBody.resultLayerId, false, 'tenant-cache-test')],
+      undefined,
+      'CSV import must invalidate tileCache for written resultLayerId',
+    );
+
+    // 2. GIS normalize path (exercises persistLayerFeaturesChunked)
+    const validKml = `<?xml version="1.0" encoding="UTF-8"?><kml xmlns="http://www.opengis.net/kml/2.2"><Document><Placemark><name>Parcel 1</name><Point><coordinates>18.4241,-33.9249,0</coordinates></Point></Placemark></Document></kml>`;
+    const form = new FormData();
+    form.append('file', new Blob([validKml], { type: 'application/vnd.google-earth.kml+xml' }), 'parcels.kml');
+    form.append('layerName', 'Cache Test Overlay');
+
+    const gisRes = await fetch(`${url}/api/import/gis/normalize`, { method: 'POST', body: form });
+    assert.strictEqual(gisRes.status, 201);
+    const gisBody = (await gisRes.json()) as { layerId: string };
+    assert.ok(gisBody.layerId);
+    assert.strictEqual(
+      tileCache[buildLayerTileCacheKey(gisBody.layerId, false, 'tenant-cache-test')],
+      undefined,
+      'GIS normalize import must invalidate tileCache for written layerId',
+    );
+
+    assert.strictEqual(persistedLayerIds.length, 2);
+    assert.strictEqual(tileCache[unrelatedKey], 'keep-value', 'unrelated layer cache must remain intact');
   } finally {
     await new Promise<void>((resolve) => srv.close(() => resolve()));
   }

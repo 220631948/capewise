@@ -127,3 +127,43 @@ export function invalidateLayerTileCache(
 
   return removed;
 }
+
+/**
+ * Invalidate cached properties vector tile entries and clear their pending
+ * expiration timers. When `tenantId` is provided, evicts that tenant's bucket
+ * plus the `super_admin` bucket (which aggregates all tenants) without
+ * disturbing other tenants' cached entries. When omitted, evicts all
+ * `property_data_tiles_*` entries.
+ */
+export function invalidatePropertiesTileCache(
+  tileCache: Record<string, unknown>,
+  tenantId?: string | null,
+): number {
+  const timers = cacheTimers.get(tileCache);
+  const targetKeys =
+    typeof tenantId === 'string' && tenantId.trim().length > 0
+      ? new Set<string>([
+          buildPropertiesTileCacheKey(false, tenantId.trim()),
+          buildPropertiesTileCacheKey(true, null),
+        ])
+      : null;
+
+  let removed = 0;
+  for (const key of Object.keys(tileCache)) {
+    const matches = targetKeys
+      ? targetKeys.has(key)
+      : key.startsWith('property_data_tiles_');
+    if (matches) {
+      delete tileCache[key];
+      const timer = timers?.get(key);
+      if (timer) {
+        clearTimeout(timer);
+        timers?.delete(key);
+      }
+      removed += 1;
+    }
+  }
+
+  return removed;
+}
+

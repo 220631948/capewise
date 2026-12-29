@@ -81,6 +81,7 @@ import {
   type ImportColumnMapping,
 } from '../services/csvEnrichmentService.ts';
 import { toFirestoreTimestampMillis } from '../../lib/firestoreUtils.ts';
+import { invalidateLayerTileCache } from '../http/tileCache.ts';
 import {
   GisUploadValidationError,
   MAX_COMPRESSED_UPLOAD_BYTES,
@@ -134,6 +135,7 @@ export interface ImportRouteDependencies {
   adminApp?: App | null;
   enrichmentDeps?: CsvEnrichmentDeps;
   gisUploadRateLimitMax?: number;
+  tileCache?: Record<string, unknown>;
 }
 
 interface StagedGisUpload {
@@ -574,6 +576,10 @@ export function createImportRouter(deps: ImportRouteDependencies): Router {
         updatedAt: FieldValue.serverTimestamp(),
       });
 
+      if (deps.tileCache) {
+        invalidateLayerTileCache(deps.tileCache, [layerId]);
+      }
+
       job.resultLayerId = layerId;
     }
 
@@ -717,6 +723,10 @@ export function createImportRouter(deps: ImportRouteDependencies): Router {
       createdAt: FieldValue.serverTimestamp(),
       updatedAt: FieldValue.serverTimestamp(),
     });
+
+    if (deps.tileCache) {
+      invalidateLayerTileCache(deps.tileCache, [layerId]);
+    }
   }
 
   async function executeGisImportJob(
