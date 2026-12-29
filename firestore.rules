@@ -32,6 +32,13 @@ rules_version = '2';
  *     allow/deny per match path
  *
  * CHANGE NOTES:
+ *   - 2026-12-29 SECURITY: Added isValidTenantUpdate() and
+ *     isValidTenantAdminUpdate() helpers combining isDocTenantMember(),
+ *     isRequestTenantMatch(), isTenantUnchanged(), and isOwnerUnchanged()
+ *     (or isTenantAdmin); migrated all 20 tenant-scoped allow update rules
+ *     (closing tenantId-stripping and ownerUid-hijacking gaps on /deals,
+ *     /erfs, /source_catalog, /property_notes, /field_observations,
+ *     /property_leads, /propertyEnrichment, and /placeCache).
  *   - 2026-12-26 SECURITY: Pinned superadmin in isSelfEscalatingCreate() and
  *     pinned superadmin + roles on /users/{uid} and /user_profiles/{uid} updates;
  *     enforced isRequestTenantMatch() + isTenantUnchanged() on /import_jobs/{jobId}
@@ -221,6 +228,26 @@ service cloud.firestore {
       );
     }
 
+    // Centralized update guard for tenant-scoped documents: verifies caller
+    // membership in the existing document's tenant (or solo-owner scope),
+    // validates the incoming request tenant, and pins both tenantId and
+    // ownerUid against non-super-admin mutation.
+    function isValidTenantUpdate() {
+      return isDocTenantMember() &&
+        isRequestTenantMatch() &&
+        isTenantUnchanged() &&
+        isOwnerUnchanged();
+    }
+
+    // Companion update guard for tenant admins legitimately modifying another
+    // member's document within the same tenant without changing tenantId.
+    function isValidTenantAdminUpdate() {
+      return isDocTenantMember() &&
+        isRequestTenantMatch() &&
+        isTenantUnchanged() &&
+        isTenantAdmin(resource.data.get('tenantId', ''));
+    }
+
     function isRequestOwnerMatch() {
       return isAuth() && request.resource.data.get('ownerUid', '') == request.auth.uid;
     }
@@ -392,7 +419,7 @@ service cloud.firestore {
     match /saved_projects/{projectId} {
       allow read: if isDocTenantMember();
       allow create: if isRequestOwnerMatch() && isRequestTenantMatch();
-      allow update: if isDocTenantMember() && isRequestTenantMatch() && isTenantUnchanged() && (isDocOwner() || isTenantAdmin(resource.data.get('tenantId', '')));
+      allow update: if (isValidTenantUpdate() && isDocOwner()) || isValidTenantAdminUpdate();
       allow delete: if isDocTenantMember() && (isDocOwner() || isTenantAdmin(resource.data.get('tenantId', '')));
     }
 
@@ -400,7 +427,7 @@ service cloud.firestore {
     match /drawings/{drawingId} {
       allow read: if isDocTenantMember();
       allow create: if isRequestOwnerMatch() && isRequestTenantMatch();
-      allow update: if isDocTenantMember() && isRequestTenantMatch() && isTenantUnchanged() && (isDocOwner() || isTenantAdmin(resource.data.get('tenantId', '')));
+      allow update: if (isValidTenantUpdate() && isDocOwner()) || isValidTenantAdminUpdate();
       allow delete: if isDocTenantMember() && (isDocOwner() || isTenantAdmin(resource.data.get('tenantId', '')));
     }
 
@@ -408,7 +435,7 @@ service cloud.firestore {
     match /annotations/{annotationId} {
       allow read: if isDocTenantMember();
       allow create: if isRequestOwnerMatch() && isRequestTenantMatch();
-      allow update: if isDocTenantMember() && isRequestTenantMatch() && isTenantUnchanged() && (isDocOwner() || isTenantAdmin(resource.data.get('tenantId', '')));
+      allow update: if (isValidTenantUpdate() && isDocOwner()) || isValidTenantAdminUpdate();
       allow delete: if isDocTenantMember() && (isDocOwner() || isTenantAdmin(resource.data.get('tenantId', '')));
     }
 
@@ -416,7 +443,7 @@ service cloud.firestore {
     match /saved_views/{viewId} {
       allow read: if isDocTenantMember();
       allow create: if isRequestOwnerMatch() && isRequestTenantMatch();
-      allow update: if isDocTenantMember() && isRequestTenantMatch() && isTenantUnchanged() && (isDocOwner() || isSuperAdmin());
+      allow update: if isValidTenantUpdate() && (isDocOwner() || isSuperAdmin());
       allow delete: if isDocTenantMember() && isDocOwner();
     }
 
@@ -424,7 +451,7 @@ service cloud.firestore {
     match /bookmarks/{bookmarkId} {
       allow read: if isDocTenantMember();
       allow create: if isRequestOwnerMatch() && isRequestTenantMatch();
-      allow update: if isDocTenantMember() && isRequestTenantMatch() && isTenantUnchanged() && (isDocOwner() || isSuperAdmin());
+      allow update: if isValidTenantUpdate() && (isDocOwner() || isSuperAdmin());
       allow delete: if isDocTenantMember() && isDocOwner();
     }
 
@@ -435,7 +462,7 @@ service cloud.firestore {
     match /deals/{dealId} {
       allow read: if isDocTenantMember() || isSuperAdmin();
       allow create: if (isRequestOwnerMatch() && isRequestTenantMatch()) || isSuperAdmin();
-      allow update: if (isDocOwnerInScope() || isTenantAdmin(resource.data.get('tenantId', ''))) && isRequestTenantMatch();
+      allow update: if (isValidTenantUpdate() && isDocOwner()) || isValidTenantAdminUpdate();
       allow delete: if isDocOwnerInScope() || isSuperAdmin();
     }
 
@@ -471,7 +498,7 @@ service cloud.firestore {
         resource.data.get('tenantId', '') == request.auth.token.get('tenantId', '')
       );
       allow create: if isRequestTenantMatch();
-      allow update: if isDocTenantMember() && isRequestTenantMatch();
+      allow update: if isValidTenantUpdate();
       allow delete: if isSuperAdmin();
     }
 
@@ -483,7 +510,7 @@ service cloud.firestore {
         resource.data.get('tenantId', '') == request.auth.token.get('tenantId', '')
       );
       allow create: if isRequestTenantMatch();
-      allow update: if isDocTenantMember() && isRequestTenantMatch();
+      allow update: if isValidTenantUpdate();
       allow delete: if isSuperAdmin();
     }
 
@@ -499,13 +526,13 @@ service cloud.firestore {
     match /imported_geojson/{layerId} {
       allow read: if isDocTenantMember();
       allow create: if isRequestTenantMatch();
-      allow update: if isDocTenantMember() && isRequestTenantMatch() && isTenantUnchanged() && (resource.data.get('ownerId', '') == request.auth.uid || isTenantAdmin(resource.data.get('tenantId', '')));
+      allow update: if (isValidTenantUpdate() && resource.data.get('ownerId', '') == request.auth.uid) || isValidTenantAdminUpdate();
       allow delete: if isDocTenantMember() && (resource.data.get('ownerId', '') == request.auth.uid || isTenantAdmin(resource.data.get('tenantId', '')));
 
       match /features/{featureId} {
         allow read: if isDocTenantMember();
         allow create: if isRequestTenantMatch();
-        allow update: if isDocTenantMember() && isRequestTenantMatch() && isTenantUnchanged() && isTenantAdmin(resource.data.get('tenantId', ''));
+        allow update: if isValidTenantAdminUpdate();
         allow delete: if isDocTenantMember() && isTenantAdmin(resource.data.get('tenantId', ''));
       }
     }
@@ -514,13 +541,13 @@ service cloud.firestore {
     match /import_jobs/{jobId} {
       allow read: if isDocTenantMember();
       allow create: if isRequestTenantMatch();
-      allow update: if isDocTenantMember() && isRequestTenantMatch() && isTenantUnchanged() && (resource.data.ownerId == request.auth.uid || isTenantAdmin(resource.data.get('tenantId', '')));
+      allow update: if (isValidTenantUpdate() && resource.data.ownerId == request.auth.uid) || isValidTenantAdminUpdate();
       allow delete: if isDocTenantMember() && (resource.data.ownerId == request.auth.uid || isTenantAdmin(resource.data.get('tenantId', '')));
 
       match /rows/{chunkId} {
         allow read: if isDocTenantMember();
         allow create: if isRequestTenantMatch();
-        allow update: if isDocTenantMember() && isRequestTenantMatch() && isTenantUnchanged() && isTenantAdmin(resource.data.get('tenantId', ''));
+        allow update: if isValidTenantAdminUpdate();
         allow delete: if isDocTenantMember() && isTenantAdmin(resource.data.get('tenantId', ''));
       }
     }
@@ -551,7 +578,7 @@ service cloud.firestore {
     match /jobs/{jobId} {
       allow read: if isDocTenantMember();
       allow create: if isRequestOwnerMatch() && isRequestTenantMatch();
-      allow update: if isDocTenantMember() && isRequestTenantMatch() && isTenantUnchanged() && (isDocOwner() || isTenantAdmin(resource.data.get('tenantId', '')));
+      allow update: if (isValidTenantUpdate() && isDocOwner()) || isValidTenantAdminUpdate();
       allow delete: if isSuperAdmin();
     }
 
@@ -559,7 +586,7 @@ service cloud.firestore {
     match /participatory_submissions/{submissionId} {
       allow read: if isDocTenantMember();
       allow create: if isRequestTenantMatch();
-      allow update: if (isTenantAdmin(resource.data.get('tenantId', '')) && isRequestTenantMatch() && isTenantUnchanged()) || isSuperAdmin();
+      allow update: if isValidTenantAdminUpdate();
       allow delete: if isTenantAdmin(resource.data.get('tenantId', '')) || isSuperAdmin();
     }
 
@@ -567,7 +594,7 @@ service cloud.firestore {
     match /property_notes/{noteId} {
       allow read: if isDocTenantMember();
       allow create: if isRequestTenantMatch();
-      allow update: if isDocTenantMember() && isRequestTenantMatch() && (isDocOwner() || isTenantAdmin(resource.data.get('tenantId', '')));
+      allow update: if (isValidTenantUpdate() && isDocOwner()) || isValidTenantAdminUpdate();
       allow delete: if (isDocTenantMember() && isDocOwner()) || isSuperAdmin();
     }
 
@@ -575,7 +602,7 @@ service cloud.firestore {
     match /field_observations/{obsId} {
       allow read: if isDocTenantMember();
       allow create: if isRequestTenantMatch();
-      allow update: if isDocTenantMember() && isRequestTenantMatch() && (isDocOwner() || isTenantAdmin(resource.data.get('tenantId', '')));
+      allow update: if (isValidTenantUpdate() && isDocOwner()) || isValidTenantAdminUpdate();
       allow delete: if (isDocTenantMember() && isDocOwner()) || isSuperAdmin();
     }
 
@@ -583,7 +610,7 @@ service cloud.firestore {
     match /property_leads/{leadId} {
       allow read: if isDocTenantMember();
       allow create: if isRequestTenantMatch();
-      allow update: if isDocTenantMember() && isRequestTenantMatch() && (isDocOwner() || isTenantAdmin(resource.data.get('tenantId', '')));
+      allow update: if (isValidTenantUpdate() && isDocOwner()) || isValidTenantAdminUpdate();
       allow delete: if (isDocTenantMember() && isDocOwner()) || isSuperAdmin();
     }
 
@@ -591,7 +618,7 @@ service cloud.firestore {
     match /propertyEnrichment/{docId} {
       allow read: if isDocTenantMember();
       allow create: if isRequestTenantMatch();
-      allow update: if isDocTenantMember() && isRequestTenantMatch();
+      allow update: if isValidTenantUpdate();
       allow delete: if isSuperAdmin();
     }
 
@@ -603,9 +630,10 @@ service cloud.firestore {
       allow create: if isRequestTenantMatch()
         || (isRequestOwnerMatch() && (request.resource.data.get('tenantId', '') == '' || request.resource.data.get('tenantId', null) == null))
         || isSuperAdmin();
-      allow update: if (isDocTenantMember() && isRequestTenantMatch() && isTenantUnchanged())
+      allow update: if isValidTenantUpdate()
         || (
           isDocOwner() &&
+          isOwnerUnchanged() &&
           (resource.data.get('tenantId', '') == '' || resource.data.get('tenantId', null) == null) &&
           (request.resource.data.get('tenantId', '') == '' || request.resource.data.get('tenantId', null) == null) &&
           isTenantUnchanged()
@@ -618,7 +646,7 @@ service cloud.firestore {
     match /placeCache/{docId} {
       allow read: if isDocTenantMember() || isSuperAdmin();
       allow create: if isRequestTenantMatch() || isSuperAdmin();
-      allow update: if isDocTenantMember() && isRequestTenantMatch();
+      allow update: if isValidTenantUpdate();
       allow delete: if isSuperAdmin();
     }
 

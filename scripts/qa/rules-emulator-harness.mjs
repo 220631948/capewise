@@ -34,6 +34,11 @@
  *   Input:  firestore.rules + fake principals + REST requests to the emulator
  *   Output: ALLOW|DENY lines with firestore.rules:NNN citations, SUMMARY tail
  * CHANGE NOTES:
+ *   - 2026-12-29: Added SCOPE 11 (tenantId stripping to '', solo-scope
+ *     rebinding to request.auth.uid, and colleague ownerUid hijacking denial
+ *     across /deals, /erfs, /source_catalog, /property_notes,
+ *     /field_observations, /property_leads, /propertyEnrichment, and
+ *     /placeCache, plus tenant_admin and super_admin update checks).
  *   - 2026-12-26: Added SCOPE 10 (superadmin/roles immutability on /users and
  *     /user_profiles create/update, tenantId immutability and update/delete
  *     split on /import_jobs and /import_jobs/rows, and ownerUid immutability +
@@ -217,8 +222,10 @@ async function runInner() {
       // Hardened 9-collection fixtures (erfs, source_catalog, ai_configurations,
       // property_notes, field_observations, property_leads, propertyEnrichment, placeCache)
       'erfs/erf-A': { tenantId: 'tenant-A', erfNumber: '1001' },
+      'erfs/erf-owned-A': { ownerUid: 'u-su-a', tenantId: 'tenant-A', erfNumber: '1003' },
       'erfs/erf-legacy': { tenantId: '', erfNumber: '9999' },
       'source_catalog/src-A': { tenantId: 'tenant-A', name: 'Source A' },
+      'source_catalog/src-owned-A': { ownerUid: 'u-su-a', tenantId: 'tenant-A', name: 'Source Owned A' },
       'source_catalog/src-legacy': { tenantId: '', name: 'Legacy Global Source' },
       'ai_configurations/default': { provider: 'Gemini Developer API', mode: 'prefer_on_device' },
       'property_notes/note-A': { ownerUid: 'u-su-a', tenantId: 'tenant-A', text: 'A note' },
@@ -233,6 +240,7 @@ async function runInner() {
       'propertyEnrichment/enrich-A': { ownerUid: 'u-su-a', tenantId: 'tenant-A', summary: 'A' },
       'propertyEnrichment/enrich-solo': { ownerUid: 'u-solo', tenantId: '', summary: 'Solo' },
       'placeCache/place-A': { tenantId: 'tenant-A', label: 'Place A' },
+      'placeCache/place-owned-A': { ownerUid: 'u-su-a', tenantId: 'tenant-A', label: 'Place Owned A' },
       // Ten-collection update tenant-validation fixtures (SCOPE 9)
       'annotations/ann-A': { ownerUid: 'u-su-a', tenantId: 'tenant-A', label: 'Ann A' },
       'saved_views/view-A': { ownerUid: 'u-su-a', tenantId: 'tenant-A', name: 'View A' },
@@ -729,6 +737,95 @@ async function runInner() {
     WRITE('property_attachments/att-A', P.SUPER, { ownerUid: 'u-su-b', name: 'Reassigned' }, 'update'));
   await assert('ALLOW', 'property_attachments/att-del delete by owner (no request.resource)', 'firestore.rules:property_attachments',
     DEL('property_attachments/att-del', P.SU_A));
+
+  // ═══ SCOPE 11 — centralized isValidTenantUpdate / isValidTenantAdminUpdate across 8 collections ═══
+  // 1. /deals/{dealId}
+  await assert('ALLOW', 'deals/deal-A same-tenant update by owner', 'firestore.rules:deals',
+    WRITE('deals/deal-A', P.SU_A, { ownerUid: 'u-su-a', tenantId: 'tenant-A', label: 'A-owner-upd' }, 'update'));
+  await assert('DENY', 'deals/deal-A strip tenantId to empty by owner', 'firestore.rules:deals',
+    WRITE('deals/deal-A', P.SU_A, { ownerUid: 'u-su-a', tenantId: '', label: 'stripped' }, 'update'));
+  await assert('DENY', 'deals/deal-A rebind tenantId to uid (solo scope) by owner', 'firestore.rules:deals',
+    WRITE('deals/deal-A', P.SU_A, { ownerUid: 'u-su-a', tenantId: 'u-su-a', label: 'solo-rebind' }, 'update'));
+  await assert('DENY', 'deals/deal-A strip tenantId to empty by tenant_admin', 'firestore.rules:deals',
+    WRITE('deals/deal-A', P.TA_A, { ownerUid: 'u-su-a', tenantId: '', label: 'ta-stripped' }, 'update'));
+  await assert('DENY', 'deals/deal-A rebind tenantId to uid by tenant_admin', 'firestore.rules:deals',
+    WRITE('deals/deal-A', P.TA_A, { ownerUid: 'u-ta-a', tenantId: 'u-ta-a', label: 'ta-solo' }, 'update'));
+  await assert('DENY', 'deals/deal-A ownerUid hijack by non-admin colleague', 'firestore.rules:deals',
+    WRITE('deals/deal-A', P.SU_C, { ownerUid: 'u-su-c', tenantId: 'tenant-A', label: 'hijack' }, 'update'));
+
+  // 2. /erfs/{erfId}
+  await assert('DENY', 'erfs/erf-A strip tenantId to empty by tenant member (global exposure)', 'firestore.rules:erfs',
+    WRITE('erfs/erf-A', P.SU_A, { ownerUid: 'u-su-a', tenantId: '', erfNumber: 'exposed' }, 'update'));
+  await assert('DENY', 'erfs/erf-A rebind tenantId to uid (solo scope) by tenant member', 'firestore.rules:erfs',
+    WRITE('erfs/erf-A', P.SU_A, { ownerUid: 'u-su-a', tenantId: 'u-su-a', erfNumber: 'solo-rebind' }, 'update'));
+  await assert('DENY', 'erfs/erf-owned-A ownerUid hijack by non-admin colleague', 'firestore.rules:erfs',
+    WRITE('erfs/erf-owned-A', P.SU_C, { ownerUid: 'u-su-c', tenantId: 'tenant-A', erfNumber: 'hijack' }, 'update'));
+
+  // 3. /source_catalog/{sourceId}
+  await assert('DENY', 'source_catalog/src-A strip tenantId to empty by tenant member (global exposure)', 'firestore.rules:source_catalog',
+    WRITE('source_catalog/src-A', P.SU_A, { ownerUid: 'u-su-a', tenantId: '', name: 'exposed' }, 'update'));
+  await assert('DENY', 'source_catalog/src-A rebind tenantId to uid (solo scope) by tenant member', 'firestore.rules:source_catalog',
+    WRITE('source_catalog/src-A', P.SU_A, { ownerUid: 'u-su-a', tenantId: 'u-su-a', name: 'solo-rebind' }, 'update'));
+  await assert('DENY', 'source_catalog/src-owned-A ownerUid hijack by non-admin colleague', 'firestore.rules:source_catalog',
+    WRITE('source_catalog/src-owned-A', P.SU_C, { ownerUid: 'u-su-c', tenantId: 'tenant-A', name: 'hijack' }, 'update'));
+
+  // 4. /property_notes/{noteId}
+  await assert('DENY', 'property_notes/note-A strip tenantId to empty by owner', 'firestore.rules:property_notes',
+    WRITE('property_notes/note-A', P.SU_A, { ownerUid: 'u-su-a', tenantId: '', text: 'stripped' }, 'update'));
+  await assert('DENY', 'property_notes/note-A rebind tenantId to uid (solo scope) by owner', 'firestore.rules:property_notes',
+    WRITE('property_notes/note-A', P.SU_A, { ownerUid: 'u-su-a', tenantId: 'u-su-a', text: 'solo-rebind' }, 'update'));
+  await assert('DENY', 'property_notes/note-A ownerUid hijack by non-admin colleague', 'firestore.rules:property_notes',
+    WRITE('property_notes/note-A', P.SU_C, { ownerUid: 'u-su-c', tenantId: 'tenant-A', text: 'hijack' }, 'update'));
+  await assert('ALLOW', 'property_notes/note-A same-tenant update by tenant_admin', 'firestore.rules:property_notes',
+    WRITE('property_notes/note-A', P.TA_A, { ownerUid: 'u-su-a', tenantId: 'tenant-A', text: 'admin-edited' }, 'update'));
+
+  // 5. /field_observations/{obsId}
+  await assert('DENY', 'field_observations/obs-A strip tenantId to empty by owner', 'firestore.rules:field_observations',
+    WRITE('field_observations/obs-A', P.SU_A, { ownerUid: 'u-su-a', tenantId: '', note: 'stripped' }, 'update'));
+  await assert('DENY', 'field_observations/obs-A rebind tenantId to uid (solo scope) by owner', 'firestore.rules:field_observations',
+    WRITE('field_observations/obs-A', P.SU_A, { ownerUid: 'u-su-a', tenantId: 'u-su-a', note: 'solo-rebind' }, 'update'));
+  await assert('DENY', 'field_observations/obs-A ownerUid hijack by non-admin colleague', 'firestore.rules:field_observations',
+    WRITE('field_observations/obs-A', P.SU_C, { ownerUid: 'u-su-c', tenantId: 'tenant-A', note: 'hijack' }, 'update'));
+  await assert('ALLOW', 'field_observations/obs-A same-tenant update by tenant_admin', 'firestore.rules:field_observations',
+    WRITE('field_observations/obs-A', P.TA_A, { ownerUid: 'u-su-a', tenantId: 'tenant-A', note: 'admin-edited' }, 'update'));
+
+  // 6. /property_leads/{leadId}
+  await assert('DENY', 'property_leads/lead-A strip tenantId to empty by owner', 'firestore.rules:property_leads',
+    WRITE('property_leads/lead-A', P.SU_A, { ownerUid: 'u-su-a', tenantId: '', title: 'stripped' }, 'update'));
+  await assert('DENY', 'property_leads/lead-A rebind tenantId to uid (solo scope) by owner', 'firestore.rules:property_leads',
+    WRITE('property_leads/lead-A', P.SU_A, { ownerUid: 'u-su-a', tenantId: 'u-su-a', title: 'solo-rebind' }, 'update'));
+  await assert('DENY', 'property_leads/lead-A ownerUid hijack by non-admin colleague', 'firestore.rules:property_leads',
+    WRITE('property_leads/lead-A', P.SU_C, { ownerUid: 'u-su-c', tenantId: 'tenant-A', title: 'hijack' }, 'update'));
+  await assert('ALLOW', 'property_leads/lead-A same-tenant update by tenant_admin', 'firestore.rules:property_leads',
+    WRITE('property_leads/lead-A', P.TA_A, { ownerUid: 'u-su-a', tenantId: 'tenant-A', title: 'admin-edited' }, 'update'));
+
+  // 7. /propertyEnrichment/{docId}
+  await assert('DENY', 'propertyEnrichment/enrich-A strip tenantId to empty by tenant member', 'firestore.rules:propertyEnrichment',
+    WRITE('propertyEnrichment/enrich-A', P.SU_A, { ownerUid: 'u-su-a', tenantId: '', summary: 'stripped' }, 'update'));
+  await assert('DENY', 'propertyEnrichment/enrich-A rebind tenantId to uid (solo scope) by tenant member', 'firestore.rules:propertyEnrichment',
+    WRITE('propertyEnrichment/enrich-A', P.SU_A, { ownerUid: 'u-su-a', tenantId: 'u-su-a', summary: 'solo-rebind' }, 'update'));
+  await assert('DENY', 'propertyEnrichment/enrich-A ownerUid hijack by non-admin colleague', 'firestore.rules:propertyEnrichment',
+    WRITE('propertyEnrichment/enrich-A', P.SU_C, { ownerUid: 'u-su-c', tenantId: 'tenant-A', summary: 'hijack' }, 'update'));
+
+  // 8. /placeCache/{docId}
+  await assert('DENY', 'placeCache/place-A strip tenantId to empty by tenant member', 'firestore.rules:placeCache',
+    WRITE('placeCache/place-A', P.SU_A, { ownerUid: 'u-su-a', tenantId: '', label: 'stripped' }, 'update'));
+  await assert('DENY', 'placeCache/place-A rebind tenantId to uid (solo scope) by tenant member', 'firestore.rules:placeCache',
+    WRITE('placeCache/place-A', P.SU_A, { ownerUid: 'u-su-a', tenantId: 'u-su-a', label: 'solo-rebind' }, 'update'));
+  await assert('DENY', 'placeCache/place-owned-A ownerUid hijack by non-admin colleague', 'firestore.rules:placeCache',
+    WRITE('placeCache/place-owned-A', P.SU_C, { ownerUid: 'u-su-c', tenantId: 'tenant-A', label: 'hijack' }, 'update'));
+
+  // Super-admin cross-tenant migrations preserved on migrated collections
+  await assert('ALLOW', 'deals/deal-A cross-tenant migration by super_admin', 'firestore.rules:deals',
+    WRITE('deals/deal-A', P.SUPER, { ownerUid: 'u-su-a', tenantId: 'tenant-B', label: 'migrated' }, 'update'));
+  await assert('ALLOW', 'erfs/erf-owned-A cross-tenant migration by super_admin', 'firestore.rules:erfs',
+    WRITE('erfs/erf-owned-A', P.SUPER, { ownerUid: 'u-su-a', tenantId: 'tenant-B', erfNumber: 'migrated' }, 'update'));
+  await assert('ALLOW', 'source_catalog/src-owned-A cross-tenant migration by super_admin', 'firestore.rules:source_catalog',
+    WRITE('source_catalog/src-owned-A', P.SUPER, { ownerUid: 'u-su-a', tenantId: 'tenant-B', name: 'migrated' }, 'update'));
+  await assert('ALLOW', 'propertyEnrichment/enrich-A cross-tenant migration by super_admin', 'firestore.rules:propertyEnrichment',
+    WRITE('propertyEnrichment/enrich-A', P.SUPER, { ownerUid: 'u-su-a', tenantId: 'tenant-B', summary: 'migrated' }, 'update'));
+  await assert('ALLOW', 'placeCache/place-owned-A cross-tenant migration by super_admin', 'firestore.rules:placeCache',
+    WRITE('placeCache/place-owned-A', P.SUPER, { ownerUid: 'u-su-a', tenantId: 'tenant-B', label: 'migrated' }, 'update'));
 
   // ═══ canary: unauthenticated read must be denied (proves tokens gate request.auth) ═══
   await assert('DENY', 'system/probe get by anonymous', 'firestore.rules:197', READ('system/probe', P.ANON));

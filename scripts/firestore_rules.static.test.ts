@@ -9,6 +9,11 @@
  *   - Assert audit/impersonation log collections deny client create/update/delete
  *   - Assert tenant invite redemption stays server-only
  * CHANGE NOTES:
+ *   - 2026-12-29: Added helper contract tests for isValidTenantUpdate() and
+ *     isValidTenantAdminUpdate(), migrated existing collection assertions to
+ *     the centralized helpers, and added a zero-dependency structural
+ *     firestore.rules match-block parser that fails CI if any tenant-scoped
+ *     allow update omits tenant immutability.
  *   - 2026-12-26: Added static contract assertions for superadmin/roles
  *     immutability in isSelfEscalatingCreate(), /users/{uid}, and
  *     /user_profiles/{uid}; tenantId immutability and update/delete split on
@@ -257,7 +262,7 @@ test('Firestore Rules: /ai_configurations/{docId} restricts writes to isSuperAdm
   );
 });
 
-test('Firestore Rules: /erfs, /source_catalog, /propertyEnrichment, and /placeCache split create/update and enforce isDocTenantMember() && isRequestTenantMatch() on update', () => {
+test('Firestore Rules: /erfs, /source_catalog, /propertyEnrichment, and /placeCache split create/update and enforce isValidTenantUpdate() on update', () => {
   const collections = [
     { name: '/erfs/{erfId}', pattern: /match\s+\/erfs\/\{erfId\}\s*\{([\s\S]*?)\n\s*\}/ },
     { name: '/source_catalog/{sourceId}', pattern: /match\s+\/source_catalog\/\{sourceId\}\s*\{([\s\S]*?)\n\s*\}/ },
@@ -281,8 +286,8 @@ test('Firestore Rules: /erfs, /source_catalog, /propertyEnrichment, and /placeCa
     );
     assert.match(
       body,
-      /allow update:\s*if\s+isDocTenantMember\(\)\s*&&\s*isRequestTenantMatch\(\);/,
-      `${col.name} update must enforce isDocTenantMember() && isRequestTenantMatch()`
+      /allow update:\s*if\s+isValidTenantUpdate\(\);/,
+      `${col.name} update must enforce isValidTenantUpdate()`
     );
     assert.ok(
       !body.includes('isRequestOwnerMatch()'),
@@ -291,7 +296,7 @@ test('Firestore Rules: /erfs, /source_catalog, /propertyEnrichment, and /placeCa
   }
 });
 
-test('Firestore Rules: /property_notes, /field_observations, and /property_leads remove unscoped owner fallbacks and enforce tenant checks on create/read/update', () => {
+test('Firestore Rules: /property_notes, /field_observations, and /property_leads remove unscoped owner fallbacks and enforce centralized tenant update helpers', () => {
   const collections = [
     { name: '/property_notes/{noteId}', pattern: /match\s+\/property_notes\/\{noteId\}\s*\{([\s\S]*?)\n\s*\}/ },
     { name: '/field_observations/{obsId}', pattern: /match\s+\/field_observations\/\{obsId\}\s*\{([\s\S]*?)\n\s*\}/ },
@@ -315,8 +320,8 @@ test('Firestore Rules: /property_notes, /field_observations, and /property_leads
     );
     assert.match(
       body,
-      /allow update:\s*if\s+isDocTenantMember\(\)\s*&&\s*isRequestTenantMatch\(\)/,
-      `${col.name} update must enforce isDocTenantMember() && isRequestTenantMatch()`
+      /allow update:\s*if\s+\(isValidTenantUpdate\(\)\s*&&\s*isDocOwner\(\)\)\s*\|\|\s*isValidTenantAdminUpdate\(\);/,
+      `${col.name} update must enforce (isValidTenantUpdate() && isDocOwner()) || isValidTenantAdminUpdate()`
     );
     assert.ok(
       !body.includes('isRequestOwnerMatch()'),
@@ -337,9 +342,8 @@ test('Firestore Rules: /import_jobs and /import_jobs/{jobId}/rows enforce tenant
   assert.match(parentBody, /allow create:\s*if\s+isRequestTenantMatch\(\);/);
   const parentUpdate = parentBody.match(/allow update:[^;]+;/)?.[0];
   assert.ok(parentUpdate, '/import_jobs/{jobId} must define an explicit allow update rule');
-  assert.ok(parentUpdate.includes('isDocTenantMember()'), '/import_jobs/{jobId} update must check isDocTenantMember()');
-  assert.ok(parentUpdate.includes('isRequestTenantMatch()'), '/import_jobs/{jobId} update must enforce isRequestTenantMatch()');
-  assert.ok(parentUpdate.includes('isTenantUnchanged()'), '/import_jobs/{jobId} update must enforce isTenantUnchanged()');
+  assert.ok(parentUpdate.includes('isValidTenantUpdate()'), '/import_jobs/{jobId} update must enforce isValidTenantUpdate()');
+  assert.ok(parentUpdate.includes('isValidTenantAdminUpdate()'), '/import_jobs/{jobId} update must enforce isValidTenantAdminUpdate()');
 
   const parentDelete = parentBody.match(/allow delete:[^;]+;/)?.[0];
   assert.ok(parentDelete, '/import_jobs/{jobId} must define an explicit allow delete rule');
@@ -347,6 +351,8 @@ test('Firestore Rules: /import_jobs and /import_jobs/{jobId}/rows enforce tenant
   assert.ok(!parentDelete.includes('request.resource'), '/import_jobs/{jobId} delete must never reference request.resource');
   assert.ok(!parentDelete.includes('isRequestTenantMatch()'), '/import_jobs/{jobId} delete must not call isRequestTenantMatch()');
   assert.ok(!parentDelete.includes('isTenantUnchanged()'), '/import_jobs/{jobId} delete must not call isTenantUnchanged()');
+  assert.ok(!parentDelete.includes('isValidTenantUpdate()'), '/import_jobs/{jobId} delete must not call isValidTenantUpdate()');
+  assert.ok(!parentDelete.includes('isValidTenantAdminUpdate()'), '/import_jobs/{jobId} delete must not call isValidTenantAdminUpdate()');
 
   assert.match(rowsBody, /allow read:\s*if\s+isDocTenantMember\(\);/);
   assert.match(rowsBody, /allow create:\s*if\s+isRequestTenantMatch\(\);/);
@@ -354,10 +360,7 @@ test('Firestore Rules: /import_jobs and /import_jobs/{jobId}/rows enforce tenant
 
   const rowsUpdate = rowsBody.match(/allow update:[^;]+;/)?.[0];
   assert.ok(rowsUpdate, '/import_jobs/{jobId}/rows/{chunkId} must define an explicit allow update rule');
-  assert.ok(rowsUpdate.includes('isDocTenantMember()'), '/import_jobs/{jobId}/rows/{chunkId} update must check isDocTenantMember()');
-  assert.ok(rowsUpdate.includes('isRequestTenantMatch()'), '/import_jobs/{jobId}/rows/{chunkId} update must enforce isRequestTenantMatch()');
-  assert.ok(rowsUpdate.includes('isTenantUnchanged()'), '/import_jobs/{jobId}/rows/{chunkId} update must enforce isTenantUnchanged()');
-  assert.ok(rowsUpdate.includes("isTenantAdmin(resource.data.get('tenantId', ''))"), '/import_jobs/{jobId}/rows/{chunkId} update must require isTenantAdmin');
+  assert.ok(rowsUpdate.includes('isValidTenantAdminUpdate()'), '/import_jobs/{jobId}/rows/{chunkId} update must enforce isValidTenantAdminUpdate()');
 
   const rowsDelete = rowsBody.match(/allow delete:[^;]+;/)?.[0];
   assert.ok(rowsDelete, '/import_jobs/{jobId}/rows/{chunkId} must define an explicit allow delete rule');
@@ -366,6 +369,8 @@ test('Firestore Rules: /import_jobs and /import_jobs/{jobId}/rows enforce tenant
   assert.ok(!rowsDelete.includes('request.resource'), '/import_jobs/{jobId}/rows/{chunkId} delete must never reference request.resource');
   assert.ok(!rowsDelete.includes('isRequestTenantMatch()'), '/import_jobs/{jobId}/rows/{chunkId} delete must not call isRequestTenantMatch()');
   assert.ok(!rowsDelete.includes('isTenantUnchanged()'), '/import_jobs/{jobId}/rows/{chunkId} delete must not call isTenantUnchanged()');
+  assert.ok(!rowsDelete.includes('isValidTenantUpdate()'), '/import_jobs/{jobId}/rows/{chunkId} delete must not call isValidTenantUpdate()');
+  assert.ok(!rowsDelete.includes('isValidTenantAdminUpdate()'), '/import_jobs/{jobId}/rows/{chunkId} delete must not call isValidTenantAdminUpdate()');
 });
 
 test('Firestore Rules: isSelfEscalatingCreate() blocks superadmin: true alongside isSuperAdmin, role, roles, and tenantId', () => {
@@ -473,5 +478,309 @@ test('Firestore Rules: /tasks, /watchlists, /match_logs, /project_evidence, and 
     assert.ok(!deleteRule.includes('isRequestOwnerMatch()'), `${col.name} delete must not call isRequestOwnerMatch()`);
     assert.ok(!deleteRule.includes('isOwnerUnchanged()'), `${col.name} delete must not call isOwnerUnchanged()`);
   }
+});
+
+test('Firestore Rules: isValidTenantUpdate() and isValidTenantAdminUpdate() helpers exist and enforce tenant + owner invariants', () => {
+  const memberFn = rulesContent.match(/function\s+isValidTenantUpdate\(\)\s*\{([\s\S]*?)\n\s*\}/);
+  assert.ok(memberFn, 'isValidTenantUpdate() helper must exist in firestore.rules');
+  const memberBody = memberFn[1];
+  assert.ok(memberBody.includes('isDocTenantMember()'), 'isValidTenantUpdate() must call isDocTenantMember()');
+  assert.ok(memberBody.includes('isRequestTenantMatch()'), 'isValidTenantUpdate() must call isRequestTenantMatch()');
+  assert.ok(memberBody.includes('isTenantUnchanged()'), 'isValidTenantUpdate() must call isTenantUnchanged()');
+  assert.ok(memberBody.includes('isOwnerUnchanged()'), 'isValidTenantUpdate() must call isOwnerUnchanged()');
+
+  const adminFn = rulesContent.match(/function\s+isValidTenantAdminUpdate\(\)\s*\{([\s\S]*?)\n\s*\}/);
+  assert.ok(adminFn, 'isValidTenantAdminUpdate() helper must exist in firestore.rules');
+  const adminBody = adminFn[1];
+  assert.ok(adminBody.includes('isDocTenantMember()'), 'isValidTenantAdminUpdate() must call isDocTenantMember()');
+  assert.ok(adminBody.includes('isRequestTenantMatch()'), 'isValidTenantAdminUpdate() must call isRequestTenantMatch()');
+  assert.ok(adminBody.includes('isTenantUnchanged()'), 'isValidTenantAdminUpdate() must call isTenantUnchanged()');
+  assert.ok(
+    adminBody.includes("isTenantAdmin(resource.data.get('tenantId', ''))"),
+    'isValidTenantAdminUpdate() must verify isTenantAdmin(resource.data.get(\'tenantId\', \'\'))'
+  );
+});
+
+interface ParsedAllowStatement {
+  ops: string[];
+  condition: string;
+  raw: string;
+}
+
+interface ParsedMatchBlock {
+  fullPath: string;
+  ownBody: string;
+  allows: ParsedAllowStatement[];
+}
+
+function stripRulesComments(source: string): string {
+  let out = '';
+  let i = 0;
+  let quote: string | null = null;
+  while (i < source.length) {
+    const ch = source[i];
+    const next = source[i + 1];
+    if (quote) {
+      out += ch;
+      if (ch === '\\' && i + 1 < source.length) {
+        out += next;
+        i += 2;
+        continue;
+      }
+      if (ch === quote) quote = null;
+      i += 1;
+      continue;
+    }
+    if (ch === "'" || ch === '"') {
+      quote = ch;
+      out += ch;
+      i += 1;
+      continue;
+    }
+    if (ch === '/' && next === '/') {
+      while (i < source.length && source[i] !== '\n') i += 1;
+      continue;
+    }
+    if (ch === '/' && next === '*') {
+      i += 2;
+      while (i < source.length && !(source[i] === '*' && source[i + 1] === '/')) {
+        if (source[i] === '\n') out += '\n';
+        i += 1;
+      }
+      i += 2;
+      continue;
+    }
+    out += ch;
+    i += 1;
+  }
+  return out;
+}
+
+function findMatchingBrace(source: string, openIdx: number): number {
+  let depth = 0;
+  let quote: string | null = null;
+  for (let i = openIdx; i < source.length; i += 1) {
+    const ch = source[i];
+    if (quote) {
+      if (ch === '\\') {
+        i += 1;
+        continue;
+      }
+      if (ch === quote) quote = null;
+      continue;
+    }
+    if (ch === "'" || ch === '"') {
+      quote = ch;
+      continue;
+    }
+    if (ch === '{') depth += 1;
+    else if (ch === '}') {
+      depth -= 1;
+      if (depth === 0) return i;
+    }
+  }
+  return -1;
+}
+
+function parseAllowStatements(body: string): ParsedAllowStatement[] {
+  const allows: ParsedAllowStatement[] = [];
+  const regex = /\ballow\s+([a-z,\s]+?)\s*:\s*if\s+([\s\S]*?);/g;
+  let match: RegExpExecArray | null;
+  while ((match = regex.exec(body)) !== null) {
+    const ops = match[1]
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    allows.push({
+      ops,
+      condition: match[2].trim(),
+      raw: match[0],
+    });
+  }
+  return allows;
+}
+
+function parseFirestoreMatchBlocks(rawRules: string): ParsedMatchBlock[] {
+  const cleaned = stripRulesComments(rawRules);
+  const blocks: ParsedMatchBlock[] = [];
+
+  function extractFromScope(scopeBody: string, parentPath: string) {
+    let cursor = 0;
+    const ownChunks: string[] = [];
+    const matchHeaderRe = /\bmatch\s+(\S+)\s*\{/g;
+    matchHeaderRe.lastIndex = 0;
+
+    while (cursor < scopeBody.length) {
+      matchHeaderRe.lastIndex = cursor;
+      const m = matchHeaderRe.exec(scopeBody);
+      if (!m) {
+        ownChunks.push(scopeBody.slice(cursor));
+        break;
+      }
+      ownChunks.push(scopeBody.slice(cursor, m.index));
+      const openBraceIdx = m.index + m[0].length - 1;
+      const closeBraceIdx = findMatchingBrace(scopeBody, openBraceIdx);
+      assert.ok(closeBraceIdx !== -1, `Unclosed match block for ${m[1]}`);
+
+      const segment = m[1].startsWith('/') ? m[1] : `/${m[1]}`;
+      const combinedPath =
+        parentPath === '' || parentPath === '/databases/{database}/documents'
+          ? segment
+          : `${parentPath}${segment}`;
+      const innerBody = scopeBody.slice(openBraceIdx + 1, closeBraceIdx);
+      const childOwnBody = extractFromScope(innerBody, combinedPath);
+
+      if (combinedPath !== '/databases/{database}/documents') {
+        blocks.push({
+          fullPath: combinedPath,
+          ownBody: childOwnBody,
+          allows: parseAllowStatements(childOwnBody),
+        });
+      }
+
+      cursor = closeBraceIdx + 1;
+    }
+    return ownChunks.join('');
+  }
+
+  extractFromScope(cleaned, '');
+  return blocks;
+}
+
+// Explicit allowlist for non-resource profile collections that reference
+// isDocTenantMember() on read and pin tenantId directly on update via
+// anti-escalation field equality checks rather than isValidTenantUpdate().
+const TENANT_UPDATE_PROFILE_ALLOWLIST = new Set(['/users/{uid}', '/user_profiles/{uid}']);
+
+function findTenantUpdateViolations(rawRules: string): {
+  tenantBlocks: ParsedMatchBlock[];
+  violations: string[];
+} {
+  const blocks = parseFirestoreMatchBlocks(rawRules);
+  const tenantBlocks: ParsedMatchBlock[] = [];
+  const violations: string[] = [];
+
+  for (const block of blocks) {
+    const isTenantScoped =
+      block.ownBody.includes('isDocTenantMember()') ||
+      block.ownBody.includes('isRequestTenantMatch()') ||
+      block.ownBody.includes('isValidTenantUpdate()') ||
+      block.ownBody.includes('isValidTenantAdminUpdate()');
+
+    if (!isTenantScoped) continue;
+
+    if (TENANT_UPDATE_PROFILE_ALLOWLIST.has(block.fullPath)) {
+      const updateStmts = block.allows.filter(
+        (stmt) => (stmt.ops.includes('update') || stmt.ops.includes('write')) && stmt.condition !== 'false'
+      );
+      for (const stmt of updateStmts) {
+        if (
+          !stmt.condition.includes("request.resource.data.get('tenantId', '') == resource.data.get('tenantId', '')") &&
+          !stmt.condition.includes('isTenantUnchanged()')
+        ) {
+          violations.push(
+            `${block.fullPath}: allowlisted profile allow update must still pin tenantId equality`
+          );
+        }
+      }
+      continue;
+    }
+
+    tenantBlocks.push(block);
+
+    for (const stmt of block.allows) {
+      const coversUpdate = stmt.ops.includes('update') || stmt.ops.includes('write');
+      const coversDelete = stmt.ops.includes('delete') || stmt.ops.includes('write');
+
+      if (coversUpdate && stmt.condition !== 'false') {
+        const enforcesImmutability =
+          stmt.condition.includes('isValidTenantUpdate()') ||
+          stmt.condition.includes('isValidTenantAdminUpdate()') ||
+          stmt.condition.includes('isTenantUnchanged()');
+        if (!enforcesImmutability) {
+          violations.push(
+            `${block.fullPath}: allow ${stmt.ops.join(', ')} omits tenant immutability (must call isValidTenantUpdate(), isValidTenantAdminUpdate(), or isTenantUnchanged())`
+          );
+        }
+      }
+
+      if (coversDelete && stmt.condition !== 'false') {
+        if (
+          stmt.condition.includes('request.resource') ||
+          stmt.condition.includes('isRequestTenantMatch()') ||
+          stmt.condition.includes('isTenantUnchanged()') ||
+          stmt.condition.includes('isValidTenantUpdate()') ||
+          stmt.condition.includes('isValidTenantAdminUpdate()')
+        ) {
+          violations.push(
+            `${block.fullPath}: allow ${stmt.ops.join(', ')} must not reference request.resource or update-only tenant helpers`
+          );
+        }
+      }
+    }
+  }
+
+  return { tenantBlocks, violations };
+}
+
+test('Firestore Rules: structural invariant check enforces tenant immutability on every tenant-scoped allow update', () => {
+  const { tenantBlocks, violations } = findTenantUpdateViolations(rulesContent);
+
+  assert.deepEqual(
+    violations,
+    [],
+    `Tenant-scoped update invariant violations found in firestore.rules:\n${violations.join('\n')}`
+  );
+
+  const expectedTenantCollections = [
+    '/saved_projects/{projectId}',
+    '/drawings/{drawingId}',
+    '/annotations/{annotationId}',
+    '/saved_views/{viewId}',
+    '/bookmarks/{bookmarkId}',
+    '/deals/{dealId}',
+    '/erfs/{erfId}',
+    '/source_catalog/{sourceId}',
+    '/imported_geojson/{layerId}',
+    '/imported_geojson/{layerId}/features/{featureId}',
+    '/import_jobs/{jobId}',
+    '/import_jobs/{jobId}/rows/{chunkId}',
+    '/jobs/{jobId}',
+    '/participatory_submissions/{submissionId}',
+    '/property_notes/{noteId}',
+    '/field_observations/{obsId}',
+    '/property_leads/{leadId}',
+    '/propertyEnrichment/{docId}',
+    '/gis_reports/{reportId}',
+    '/placeCache/{docId}',
+  ];
+
+  const discoveredPaths = new Set(tenantBlocks.map((b) => b.fullPath));
+  assert.equal(
+    tenantBlocks.length,
+    expectedTenantCollections.length,
+    `Expected ${expectedTenantCollections.length} tenant-scoped match blocks, found ${tenantBlocks.length}: ${[...discoveredPaths].join(', ')}`
+  );
+  for (const expected of expectedTenantCollections) {
+    assert.ok(
+      discoveredPaths.has(expected),
+      `Structural parser failed to discover tenant-scoped match block ${expected}`
+    );
+  }
+});
+
+test('Firestore Rules: structural invariant check rejects a tenant-scoped allow update that omits isValidTenantUpdate()', () => {
+  const mutatedRules = rulesContent.replace(
+    'match /erfs/{erfId} {\n      allow read: if isAuth() && (\n        isSuperAdmin() ||\n        resource.data.get(\'tenantId\', \'\') == \'\' ||\n        resource.data.get(\'tenantId\', \'\') == request.auth.token.get(\'tenantId\', \'\')\n      );\n      allow create: if isRequestTenantMatch();\n      allow update: if isValidTenantUpdate();',
+    'match /erfs/{erfId} {\n      allow read: if isAuth() && (\n        isSuperAdmin() ||\n        resource.data.get(\'tenantId\', \'\') == \'\' ||\n        resource.data.get(\'tenantId\', \'\') == request.auth.token.get(\'tenantId\', \'\')\n      );\n      allow create: if isRequestTenantMatch();\n      allow update: if isDocTenantMember() && isRequestTenantMatch();'
+  );
+  assert.notEqual(mutatedRules, rulesContent, 'Test setup must mutate /erfs/{erfId} allow update');
+
+  const { violations } = findTenantUpdateViolations(mutatedRules);
+  assert.equal(violations.length, 1, 'Mutated /erfs/{erfId} must produce exactly one violation');
+  assert.ok(
+    violations[0].includes('/erfs/{erfId}'),
+    `Violation message must name /erfs/{erfId}, got: ${violations[0]}`
+  );
 });
 

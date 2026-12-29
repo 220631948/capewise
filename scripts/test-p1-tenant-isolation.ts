@@ -90,14 +90,53 @@ for (const coll of collections) {
       ruleBlock,
       'isRequestOwnerMatch()'
     );
-    // Only assert tenant match on tenant-scoped collections (not watchlists/tasks)
+    // Only assert tenant match and update immutability on tenant-scoped collections (not watchlists/tasks)
     if (readScoped) {
       assertContains(
         `${coll.name}: create requires request tenant match`,
         ruleBlock,
         'isRequestTenantMatch()'
       );
+      const updateMatch = ruleBlock.match(/allow update:[\s\S]*?;/);
+      assert.ok(updateMatch, `${coll.name}: must define an allow update rule`);
+      const updateRule = updateMatch[0];
+      assert.ok(
+        updateRule.includes('isValidTenantUpdate()') ||
+          updateRule.includes('isValidTenantAdminUpdate()') ||
+          updateRule.includes('isTenantUnchanged()'),
+        `${coll.name}: allow update must enforce isValidTenantUpdate() or isTenantUnchanged()`
+      );
     }
+  });
+}
+
+const tenantUpdateHardenedCollections = [
+  { name: 'deals', path: '/deals/{dealId}' },
+  { name: 'erfs', path: '/erfs/{erfId}' },
+  { name: 'source_catalog', path: '/source_catalog/{sourceId}' },
+  { name: 'property_notes', path: '/property_notes/{noteId}' },
+  { name: 'field_observations', path: '/field_observations/{obsId}' },
+  { name: 'property_leads', path: '/property_leads/{leadId}' },
+  { name: 'propertyEnrichment', path: '/propertyEnrichment/{docId}' },
+  { name: 'placeCache', path: '/placeCache/{docId}' },
+];
+
+for (const coll of tenantUpdateHardenedCollections) {
+  test(`P1-Firestore: ${coll.name} allow update enforces tenant immutability`, () => {
+    const idx = rules.indexOf(`match ${coll.path}`);
+    assert.ok(idx !== -1, `${coll.name}: rule block not found for match ${coll.path}`);
+    const block = rules.slice(idx, idx + 800);
+    const endIdx = block.indexOf('    }');
+    const ruleBlock = block.slice(0, endIdx + 4);
+    const updateMatch = ruleBlock.match(/allow update:[\s\S]*?;/);
+    assert.ok(updateMatch, `${coll.name}: must define an allow update rule`);
+    const updateRule = updateMatch[0];
+    assert.ok(
+      updateRule.includes('isValidTenantUpdate()') ||
+        updateRule.includes('isValidTenantAdminUpdate()') ||
+        updateRule.includes('isTenantUnchanged()'),
+      `${coll.name}: allow update must enforce isValidTenantUpdate() or isTenantUnchanged()`
+    );
   });
 }
 
