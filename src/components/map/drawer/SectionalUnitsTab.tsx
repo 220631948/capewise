@@ -45,6 +45,9 @@
  *   Output: roster view / unit detail view; upgrade CTA click
  *
  * CHANGE NOTES:
+ *   - 2026-12-29: Consume pending unit selection from sectionalUnitSelection on
+ *     lazy mount for the active feature.id, clear stale pending selections on
+ *     parcel switch, and filter incoming capewise:unit-selected events by parentErfId.
  *   - 2026-12-25: Reset selectedUnitId and searchQuery whenever feature.id changes
  *     and documented the per-parcel reset convention for drawer tabs.
  *   - 2026-11-30: Created SectionalUnitsTab as the 'Scheme Units' tab.
@@ -56,7 +59,7 @@
  * ============================================================
  */
 
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronRight, Search, UserCircle2 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { cn } from '@/lib/utils';
@@ -66,6 +69,10 @@ import { useOptionalAuth } from '@/contexts/AuthContext';
 import { useEntitlement } from '@/hooks/useEntitlement';
 import { coctFY2025 } from '@/services/SpatialComputationService';
 import { formatZar } from '@/utils/formatters';
+import {
+  clearPendingSectionalUnitSelection,
+  consumePendingSectionalUnitSelection,
+} from '../sectionalUnitSelection';
 
 export interface SectionalScheme {
   id: string;
@@ -149,14 +156,28 @@ export const SectionalUnitsTab: React.FC<SectionalUnitsTabProps> = ({
 }) => {
   const [selectedUnitId, setSelectedUnitId] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
+  const featureId = String(feature.id);
+  const prevFeatureIdRef = useRef<string | null>(null);
 
   // Per-parcel reset convention: drawer tabs remain mounted across parcel
   // switches (RightDetailDrawerContent has no feature.id key), so any local
   // tab state must reset explicitly in a useEffect keyed on feature.id.
+  // Also consumes any pending unit selection recorded before lazy mount for
+  // this feature.id and discards stale selections from other parcels.
   useEffect(() => {
-    setSelectedUnitId(null);
-    setSearchQuery('');
-  }, [feature.id]);
+    const isParcelSwitch =
+      prevFeatureIdRef.current !== null && prevFeatureIdRef.current !== featureId;
+    prevFeatureIdRef.current = featureId;
+
+    const pendingUnitId = consumePendingSectionalUnitSelection(featureId);
+    if (pendingUnitId !== null) {
+      setSelectedUnitId(pendingUnitId);
+      setSearchQuery('');
+    } else if (isParcelSwitch) {
+      setSelectedUnitId(null);
+      setSearchQuery('');
+    }
+  }, [featureId]);
 
   // Map integration: SectionalUnitsLayer dispatches 'capewise:unit-selected'
   // on marker click. Mirror the selected unit so the map click opens this
@@ -165,13 +186,22 @@ export const SectionalUnitsTab: React.FC<SectionalUnitsTabProps> = ({
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const handler = (event: Event) => {
-      const detail = (event as CustomEvent<{ unit?: { id?: string } }>).detail;
+      const detail = (
+        event as CustomEvent<{ unit?: { id?: string }; parentErfId?: string | null }>
+      ).detail;
+      const eventParentErfId = detail?.parentErfId;
+      if (eventParentErfId != null && String(eventParentErfId) !== featureId) {
+        return;
+      }
       const unitId = detail?.unit?.id;
-      if (unitId) setSelectedUnitId(unitId);
+      if (unitId) {
+        clearPendingSectionalUnitSelection();
+        setSelectedUnitId(String(unitId));
+      }
     };
     window.addEventListener('capewise:unit-selected', handler);
     return () => window.removeEventListener('capewise:unit-selected', handler);
-  }, []);
+  }, [featureId]);
 
   // No AuthProvider (e.g. standalone render): fail-closed to standard_user.
   const auth = useOptionalAuth();
