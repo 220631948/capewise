@@ -1,16 +1,16 @@
-/** * ============================================================
+/**
+ * ============================================================
  * FILE: src/components/map/drawer/__tests__/SectionalUnitsTab.unit.test.tsx
  * PURPOSE:
- *   Unit tests for SectionalUnitsTab covering the free vs Pro/Team
- *   entitlement split and the no-scheme edge case.
- *
- * RESPONSIBILITIES:
- *   - FREE (standard_user without Pro entitlement): exact unit count +
- *     blurred teaser + 'Upgrade to Pro to view roster' CTA; no PQ,
- *     valuation or door numbers exposed.
- *   - Pro/Team (privileged role): full roster with door numbers, PQ %,
- *     derived valuation and EUAs.
- *   - No sectional scheme: renders nothing.
+ *   Unit tests for SectionalUnitsTab covering:
+ *     - Free vs Pro/Team entitlement split
+ *     - Per-unit municipal roll valuation gating (MPRA s10(1): rates render
+ *       when unit.valuationZar is present even if parent erf valuation is 0;
+ *       advisory badge renders when units have no municipal roll valuation)
+ *     - Computed pqSum and pqIntegrityStatus display (never hardcoded 100.00%)
+ *     - Per-EUA statutory origin badges (Notarial Deed vs BC Rule (Unrecorded))
+ *     - Updated STSMA Act 8 of 2011 s10(7)(a) & s10(7)(b) EUA disclaimer
+ *     - No-scheme edge case, checkout CTA event, and per-parcel state resets
  * ============================================================
  */
 
@@ -32,6 +32,8 @@ const scheme = {
   totalFloorAreaSqm: 4800,
   registrationDate: '2020-03-15',
   status: 'REGISTERED',
+  pqSum: 0.9999,
+  pqIntegrityStatus: 'PQ_ROUNDING_DISCREPANCY' as const,
   sections: [
     {
       id: 'sec-1',
@@ -43,8 +45,24 @@ const scheme = {
       floorLevel: '1',
       useType: 'residential',
       valuationZar: 1_200_000,
+      municipalRollYear: 2025,
+      valuationSource: 'COCT_GV2025_ROLL' as const,
+      ratesProvenance: 'PROVENANCE_MUNICIPAL_ROLL' as const,
       exclusiveUseAreas: [
-        { id: 'eua-1', euaType: 'parking', euaIdentifier: 'P12', floorAreaM2: 15 },
+        {
+          id: 'eua-1',
+          euaType: 'parking',
+          euaIdentifier: 'P12',
+          floorAreaM2: 15,
+          statutoryOrigin: 'NOTARIAL_DEED_OF_CESSION' as const,
+        },
+        {
+          id: 'eua-2',
+          euaType: 'storeroom',
+          euaIdentifier: 'S4',
+          floorAreaM2: 6,
+          statutoryOrigin: 'BODY_CORPORATE_RULE_UNRECORDED' as const,
+        },
       ],
     },
     {
@@ -57,6 +75,7 @@ const scheme = {
       floorLevel: null,
       useType: 'residential',
       valuationZar: null,
+      ratesProvenance: 'PENDING' as const,
       exclusiveUseAreas: [],
     },
   ],
@@ -64,14 +83,15 @@ const scheme = {
 
 const featureWithScheme = ({
   lastValuation = 3_500_000,
-}: { lastValuation?: number } = {}) =>
+  schemeOverride = scheme,
+}: { lastValuation?: number; schemeOverride?: typeof scheme } = {}) =>
   ({
     id: 'erf-1029',
     erfNumber: '1029',
     allotmentArea: 'Cape Town CBD',
     zoning: 'SR1',
     lastValuation,
-    sectionalScheme: scheme,
+    sectionalScheme: schemeOverride,
   } as unknown as ParcelRecord);
 
 const norm = (s: string): string => s.replace(/[\s\u00A0\u202F]+/g, ' ');
@@ -100,28 +120,50 @@ describe('SectionalUnitsTab', () => {
     assert.ok(!html.includes('P12'), 'EUA must be hidden in free tier');
   });
 
-  it('Pro/Team tier: shows full roster with door numbers, PQ %, valuation and EUAs', () => {
-    const html = norm(render('tenant_admin', featureWithScheme()));
+  it('Pro/Team tier: shows computed pqSum, pqIntegrityStatus, GV2025 roll values, per-EUA origin badges, and STSMA s10(7)(a)/(b) disclaimer', () => {
+    const html = norm(render('tenant_admin', featureWithScheme({ lastValuation: 0 })));
 
     assert.ok(html.includes('Sea Point Gardens Sectional Scheme'), 'must show scheme name');
     assert.ok(html.includes('101'), 'door number must be shown in Pro tier');
     assert.ok(html.includes('2.38%'), 'participation quota percentage must be shown');
-    assert.ok(html.includes('1 200 000'), 'unit valuation must be shown');
-    assert.ok(html.includes('P12'), 'EUA identifier must be shown');
+    assert.ok(html.includes('1 200 000'), 'unit valuation must be shown even when parent valuation is 0');
+    assert.ok(html.includes('GV2025'), 'GV2025 roll year provenance badge must be shown');
+    assert.ok(html.includes('Pending roll'), 'unmatched unit must display Pending roll');
+    assert.ok(html.includes('99.99%'), 'must display computed pqSum instead of hardcoded 100.00%');
+    assert.ok(html.includes('Rounding discrepancy'), 'must display pqIntegrityStatus badge');
+    assert.ok(html.includes('P12'), 'EUA identifier P12 must be shown');
+    assert.ok(html.includes('Notarial Deed'), 'registered EUA must show Notarial Deed badge');
+    assert.ok(html.includes('BC Rule (Unrecorded)'), 'unregistered EUA must show BC Rule badge');
+    assert.ok(html.includes('10(7)(a)'), 'STSMA s10(7)(a) Management Rules must appear in disclaimer');
+    assert.ok(html.includes('10(7)(b)'), 'STSMA s10(7)(b) Conduct Rules must appear in disclaimer');
     assert.ok(!html.includes('Upgrade to Pro to view roster'), 'no upgrade CTA in Pro tier');
-
     // Semantic table contract (WCAG 2.2 SC 1.3.1 / SC 4.1.2)
     assert.ok(!html.includes('role="grid"'), 'roster table must not misuse role="grid"');
     assert.ok(!html.includes('aria-selected='), 'table rows must not carry aria-selected when button exposes aria-pressed');
     assert.ok(html.includes('<span class="sr-only">Actions</span>'), 'actions column header must expose sr-only Actions label');
+    // Must NOT show all-units-unavailable banner just because parent lastValuation === 0
+    assert.ok(
+      !html.includes('Rates unavailable (no per-unit municipal roll valuation'),
+      'must not block unit rates when parent valuation is 0 but unit valuation exists',
+    );
   });
 
-  it('shows rates-unavailable advisory badge when parent valuation is null/0 (Pro tier)', () => {
-    const html = render('tenant_admin', featureWithScheme({ lastValuation: 0 }));
+  it('shows rates-unavailable advisory badge when no units have per-unit municipal roll valuations (Pro tier)', () => {
+    const allPendingScheme = {
+      ...scheme,
+      sections: scheme.sections.map((s) => ({
+        ...s,
+        valuationZar: null,
+        municipalRollYear: null,
+        valuationSource: null,
+        ratesProvenance: 'PENDING' as const,
+      })),
+    };
+    const html = render('tenant_admin', featureWithScheme({ schemeOverride: allPendingScheme }));
 
     assert.ok(
-      html.includes('Rates unavailable (no municipal roll value)'),
-      'must show rates-unavailable advisory badge',
+      html.includes('Rates unavailable (no per-unit municipal roll valuation under MPRA s10(1))'),
+      'must show rates-unavailable advisory badge when all units lack municipal roll valuations',
     );
   });
 
@@ -251,7 +293,6 @@ describe('SectionalUnitsTab', () => {
       const searchInput = container.querySelector('#sectional-units-search') as HTMLInputElement;
       assert.ok(searchInput, 'search input must render in Pro tier');
 
-      // Enter search query
       await act(async () => {
         const nativeSetter = Object.getOwnPropertyDescriptor(
           dom.window.HTMLInputElement.prototype,
@@ -262,7 +303,6 @@ describe('SectionalUnitsTab', () => {
       });
       assert.strictEqual(searchInput.value, '101');
 
-      // Select section 1 to enter unit detail view
       const selectBtn = container.querySelector(
         'button[aria-label="Select section 1"]',
       ) as HTMLButtonElement;
@@ -273,6 +313,10 @@ describe('SectionalUnitsTab', () => {
       assert.ok(
         container.textContent?.includes('Back to roster'),
         'must show unit detail view after selecting a section',
+      );
+      assert.ok(
+        container.textContent?.includes('Notarial Deed'),
+        'unit detail view must show per-EUA statutory origin badge',
       );
 
       // Switch to a different sectional-scheme parcel
