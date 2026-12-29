@@ -713,7 +713,7 @@ jobs:
               if [[ "${#MISSING_CHECKS[@]}" -eq 0 ]]; then
                 echo "- ✅ Required status check coverage: all ${#EXPECTED_REQUIRED_CHECKS[@]} expected checks enforced" >> "$GITHUB_STEP_SUMMARY"
               else
-                MISSING_CHECKS_LIST=$(printf '`%s`, ' "${MISSING_CHECKS[@]}")
+                MISSING_CHECKS_LIST=$(printf "\`%s\`, " "${MISSING_CHECKS[@]}")
                 MISSING_CHECKS_LIST="${MISSING_CHECKS_LIST%, }"
                 echo "::warning::Ruleset ${RULESET} is missing ${#MISSING_CHECKS[@]} expected required status check(s): ${MISSING_CHECKS[*]}"
                 echo "- ⚠️ Required status check coverage: missing ${#MISSING_CHECKS[@]}/${#EXPECTED_REQUIRED_CHECKS[@]} expected checks (${MISSING_CHECKS_LIST})" >> "$GITHUB_STEP_SUMMARY"
