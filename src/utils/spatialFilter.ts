@@ -15,7 +15,13 @@
  *   for features outside the visible map area.
  *
  * KEY ELEMENTS:
+ *   - BBox
+ *   - METERS_PER_DEG_LAT_CONSERVATIVE, RADIUS_BBOX_PAD_FACTOR, RADIUS_BBOX_PAD_EPSILON_DEG
  *   - computeAABB()
+ *   - computeRadiusBBox()
+ *   - isBBoxDisjoint()
+ *   - isPointGeometryDisjoint()
+ *   - isGeometryDisjointFromBBox()
  *   - isFeatureInBBox()
  *
  * DEPENDENCIES:
@@ -28,6 +34,9 @@
  *     boolean visibility result, or [minLng, minLat, maxLng, maxLat] AABB tuple
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Consolidated shared BBox type, radius bbox padding constants,
+ *     computeRadiusBBox, isBBoxDisjoint, isPointGeometryDisjoint, and
+ *     isGeometryDisjointFromBBox from locationQueryService and spatialAnalysisBus.
  *   - 2026-12-26: Removed dead helpers (filterCollectionByBBox, OverlapResult,
  *     computeOverlapPercent) and their four unused `@turf/*` imports.
  *   - 2026-12-21: Exported computeAABB so spatialAnalysisBus and useSimilarParcels
@@ -44,9 +53,15 @@
  * ============================================================
  */
 
+export type BBox = [number, number, number, number];
+
+export const METERS_PER_DEG_LAT_CONSERVATIVE = 111000;
+export const RADIUS_BBOX_PAD_FACTOR = 1.05;
+export const RADIUS_BBOX_PAD_EPSILON_DEG = 1e-5;
+
 // Module-level caches for PERF TRACK (Bolt ⚡)
 // WeakMap entries auto-garbage collect with their geometry objects.
-const aabbCache = new WeakMap<object, [number, number, number, number] | null>();
+const aabbCache = new WeakMap<object, BBox | null>();
 // Bounded Map cache for stringified GeoJSON parsing to prevent redundant JSON.parse calls.
 const jsonGeomCache = new Map<string, any>();
 const JSON_GEOM_CACHE_LIMIT = 2000;
@@ -111,6 +126,96 @@ export function computeAABB(geom: any): [number, number, number, number] | null 
 
   aabbCache.set(geom, result);
   return result;
+}
+
+/**
+ * Computes a padded, latitude-scaled EPSG:4326 bounding box [minLng, minLat, maxLng, maxLat]
+ * enclosing a radial circle around `center` for `radiusMeters`.
+ * Padded slightly (5% + 1e-5 deg) for Haversine and spherical projection safety so
+ * boundary features are never falsely rejected. Returns null when inputs are non-finite,
+ * radius is non-positive, or the box would cross ±180° longitude.
+ */
+export function computeRadiusBBox(
+  center: [number, number],
+  radiusMeters: number
+): BBox | null {
+  const [lng, lat] = center;
+  if (
+    !Number.isFinite(lng) ||
+    !Number.isFinite(lat) ||
+    !Number.isFinite(radiusMeters) ||
+    radiusMeters <= 0
+  ) {
+    return null;
+  }
+  const latDelta =
+    (radiusMeters / METERS_PER_DEG_LAT_CONSERVATIVE) * RADIUS_BBOX_PAD_FACTOR +
+    RADIUS_BBOX_PAD_EPSILON_DEG;
+  const maxAbsLat = Math.min(89.9, Math.abs(lat) + latDelta);
+  const cosLat = Math.max(0.01, Math.cos((maxAbsLat * Math.PI) / 180));
+  const lngDelta =
+    (radiusMeters / (METERS_PER_DEG_LAT_CONSERVATIVE * cosLat)) * RADIUS_BBOX_PAD_FACTOR +
+    RADIUS_BBOX_PAD_EPSILON_DEG;
+
+  const minLng = lng - lngDelta;
+  const maxLng = lng + lngDelta;
+  if (minLng < -180 || maxLng > 180) {
+    return null;
+  }
+
+  return [
+    minLng,
+    Math.max(-90, lat - latDelta),
+    maxLng,
+    Math.min(90, lat + latDelta),
+  ];
+}
+
+/**
+ * Separating-axis disjoint check for two EPSG:4326 bounding boxes
+ * ordered as [minLng, minLat, maxLng, maxLat]. Edge-touching boxes are not disjoint.
+ */
+export function isBBoxDisjoint(a: BBox, b: BBox): boolean {
+  return a[2] < b[0] || a[0] > b[2] || a[3] < b[1] || a[1] > b[3];
+}
+
+/**
+ * Direct O(1) disjoint check for a GeoJSON Point geometry against a query bbox.
+ * Returns false on non-finite or malformed coordinates so callers fall back safely.
+ */
+export function isPointGeometryDisjoint(geom: GeoJSON.Point, queryBox: BBox): boolean {
+  const coords = geom.coordinates;
+  if (
+    Array.isArray(coords) &&
+    coords.length >= 2 &&
+    Number.isFinite(coords[0]) &&
+    Number.isFinite(coords[1])
+  ) {
+    const lng = coords[0];
+    const lat = coords[1];
+    return lng < queryBox[0] || lng > queryBox[2] || lat < queryBox[1] || lat > queryBox[3];
+  }
+  return false;
+}
+
+/**
+ * Zero-allocation disjoint prefilter for a GeoJSON Geometry or Feature against a query bbox.
+ * Uses the Point coordinate fast path for Point geometries and falls back to computeAABB
+ * (preserving Feature-level bbox precedence when given a GeoJSON Feature).
+ */
+export function isGeometryDisjointFromBBox(
+  geomOrFeature: GeoJSON.Geometry | GeoJSON.Feature | null | undefined,
+  queryBox: BBox
+): boolean {
+  if (!geomOrFeature) return false;
+  const geom = geomOrFeature.type === 'Feature' ? geomOrFeature.geometry : geomOrFeature;
+  if (!geom) return false;
+  if (geom.type === 'Point') {
+    return isPointGeometryDisjoint(geom, queryBox);
+  }
+  const featBox = computeAABB(geomOrFeature);
+  if (!featBox) return false;
+  return isBBoxDisjoint(featBox, queryBox);
 }
 
 export function isFeatureInBBox(
