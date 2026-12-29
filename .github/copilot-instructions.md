@@ -89,7 +89,7 @@ npm run ui:tokens         # UI design token check
 npm run build && npm run qa:lazy-chunks
 npm --prefix functions run build
 npx playwright test       # optional; specs in e2e-verification/
-bash -n <script> && shellcheck <script>   # for shell scripts
+bash -n <script> && shellcheck -S warning <script>   # for shell scripts (mirrors jobs.security-compliance outside offline npm run gates)
 actionlint && zizmor --no-online-audits .github/workflows/ .github/actions/  # for GitHub Actions workflows
 npm run security:scan     # secrets (gitleaks)
 ```

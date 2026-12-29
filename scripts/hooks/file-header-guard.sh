@@ -57,7 +57,7 @@ if git ls-files --error-unmatch "$f" >/dev/null 2>&1; then
   exit 0
 fi
 
-if head -15 "$f" | grep -q 'FILE:'; then
+if grep -q 'FILE:' < <(head -n 15 "$f"); then
   exit 0
 fi
 

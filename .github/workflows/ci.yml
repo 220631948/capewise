@@ -19,7 +19,7 @@
 #   - jobs.lint-typecheck-build (ESLint, tsc --noEmit, UI design token check, production build)
 #   - jobs.tests (4-leg parallel sharded test:discover matrix: shard 1/4..4/4)
 #   - jobs.tests-quarantine (non-blocking quarantined test suites with $GITHUB_STEP_SUMMARY reporting)
-#   - jobs.security-compliance (Gitleaks, compliance, conflict markers, doc links, specs, mermaid, reachability, env-names, governance, security gate, workflow lint)
+#   - jobs.security-compliance (Gitleaks, compliance, conflict markers, doc links, specs, mermaid, reachability, env-names, governance, security gate, workflow lint, shell script lint)
 #   - jobs.a11y-audit (Accessibility Audit via Playwright + @axe-core/playwright across 14 public/guest routes)
 #   - jobs.functions-build (Cloud Functions git-tracking guard, firebase.json predeploy check, npm ci + TypeScript build for functions/)
 #   - jobs.gate (CI & Security Checks aggregator)
@@ -30,6 +30,7 @@
 #   - ./.github/actions/run-gates (ESLint + tsc --noEmit)
 #   - gitleaks/gitleaks-action@v2
 #   - actionlint@1.7.12, zizmor@1.33.1 (GitHub Actions workflow linting)
+#   - shellcheck@0.12.0 (SHA-256-verified shell script linting)
 #   - actions/upload-artifact@v4 (per-route axe JSON diagnostics)
 #
 # DATA FLOW:
@@ -71,6 +72,8 @@
 #     on the test run, excluded from `jobs.gate.needs`) running `npm run test:quarantine` to report
 #     per-suite quarantine status and promotion candidates in `$GITHUB_STEP_SUMMARY` without
 #     emitting a failed check run for expected quarantined suite failures.
+#   - 2026-12-28: added fail-closed shell script lint step (bash -n + SHA-256-verified
+#     shellcheck@0.12.0 -S warning) to jobs.security-compliance across all tracked .sh and .githooks/* scripts.
 #
 # AI AGENT NOTES:
 #   - Keep Node in sync with repo CI convention (Node 24 LTS via .nvmrc)
@@ -283,6 +286,37 @@ jobs:
           else
             pipx run --spec zizmor==1.33.1 zizmor --no-online-audits .github/workflows/ .github/actions/
           fi
+
+      # Shell script syntax & static analysis (bash -n + pinned shellcheck -S warning).
+      # Fails closed on syntax errors, warnings, or checksum mismatch so runtime shell
+      # regressions cannot merge into trunk.
+      - name: Lint shell scripts (bash -n + shellcheck)
+        shell: bash
+        run: |
+          set -euo pipefail
+          SHELLCHECK_VERSION="0.12.0"
+          SHELLCHECK_SHA256="28827970d4166f58329182a0593f506ea54b40e34f18414ff43392baff9dc754"
+          SHELLCHECK_ARCHIVE="$(mktemp /tmp/shellcheck.XXXXXX.tar.xz)"
+          SHELLCHECK_DIR="$(mktemp -d /tmp/shellcheck.XXXXXX)"
+          trap 'rm -rf "$SHELLCHECK_ARCHIVE" "$SHELLCHECK_DIR"' EXIT
+          curl -sSfL -o "$SHELLCHECK_ARCHIVE" \
+            "https://github.com/koalaman/shellcheck/releases/download/v${SHELLCHECK_VERSION}/shellcheck-v${SHELLCHECK_VERSION}.linux.x86_64.tar.xz"
+          printf '%s  %s\n' "$SHELLCHECK_SHA256" "$SHELLCHECK_ARCHIVE" | sha256sum -c -
+          tar -xJf "$SHELLCHECK_ARCHIVE" -C "$SHELLCHECK_DIR" "shellcheck-v${SHELLCHECK_VERSION}/shellcheck"
+          SHELLCHECK_BIN="${SHELLCHECK_DIR}/shellcheck-v${SHELLCHECK_VERSION}/shellcheck"
+          SHELL_SCRIPTS=()
+          while IFS= read -r -d '' script; do
+            SHELL_SCRIPTS+=("$script")
+          done < <(git ls-files -z '*.sh' '.githooks/*')
+          if [ "${#SHELL_SCRIPTS[@]}" -eq 0 ]; then
+            echo "ERROR: No tracked shell scripts found." >&2
+            exit 1
+          fi
+          echo "Linting ${#SHELL_SCRIPTS[@]} tracked shell script(s) with bash -n and shellcheck -S warning..."
+          for script in "${SHELL_SCRIPTS[@]}"; do
+            bash -n "$script"
+            "$SHELLCHECK_BIN" -S warning "$script"
+          done
 
   a11y-audit:
     name: Accessibility Audit (Playwright + axe)

@@ -137,7 +137,7 @@ run() { # run "label" gitleaks-subcommand-and-target...
   local try
   for try in 1 2 3; do
     out=$("${cmd[@]}" 2>&1); rc=$?
-    if [[ $rc -ne 0 ]] && printf '%s\n' "$out" | grep -q 'panic:'; then
+    if [[ $rc -ne 0 ]] && grep -q 'panic:' <<< "$out"; then
       if [[ $try -lt 3 ]]; then
         say "# WARNING: gitleaks panicked on $label (try $try/3) — retrying..."
         sleep 1

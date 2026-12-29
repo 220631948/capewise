@@ -26,8 +26,8 @@ FIREBASE_PROJECT="capewise-fd-dev"
 NO_BUILD=false
 SKIP_SMOKE=false
 
-for arg in "$@"; do
-  case $arg in
+while [ "$#" -gt 0 ]; do
+  case "$1" in
     --no-build)
       NO_BUILD=true
       shift
@@ -35,6 +35,11 @@ for arg in "$@"; do
     --skip-smoke)
       SKIP_SMOKE=true
       shift
+      ;;
+    *)
+      echo "ERROR: Unknown argument: $1" >&2
+      echo "Usage: $0 [--no-build] [--skip-smoke]" >&2
+      exit 1
       ;;
   esac
 done

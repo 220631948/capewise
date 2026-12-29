@@ -139,7 +139,12 @@ npm run jargon:gate -- --dir .
 npm --prefix functions run build
 ```
 
-Shell scripts additionally: `bash -n` + `shellcheck`.
+Shell scripts additionally (mirrors `jobs.security-compliance` in `.github/workflows/ci.yml` and staged `.githooks/pre-commit`; not part of offline `npm run gates` because CI downloads pinned `shellcheck`):
+
+```bash
+bash -n <script>
+shellcheck -S warning <script>
+```
 
 GitHub Actions workflows additionally (mirrors `jobs.security-compliance` in `.github/workflows/ci.yml`; not part of offline `npm run gates` because CI downloads `actionlint`):
 

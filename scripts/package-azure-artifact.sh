@@ -56,7 +56,7 @@ mkdir -p "${STAGE_DIR}/dist" "${STAGE_DIR}/public/data" "$(dirname "${ZIP_ABS}")
 cp dist/server.cjs "${STAGE_DIR}/dist/server.cjs"
 # The source map is intentionally NOT packaged. Drop the dangling
 # sourceMappingURL comment so Node never probes for a file that isn't there.
-if tail -n 1 "${STAGE_DIR}/dist/server.cjs" | grep -q '^//# sourceMappingURL='; then
+if grep -q '^//# sourceMappingURL=' < <(tail -n 1 "${STAGE_DIR}/dist/server.cjs"); then
   sed '$d' "${STAGE_DIR}/dist/server.cjs" > "${STAGE_DIR}/dist/server.cjs.tmp"
   mv "${STAGE_DIR}/dist/server.cjs.tmp" "${STAGE_DIR}/dist/server.cjs"
 fi

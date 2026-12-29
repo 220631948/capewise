@@ -124,7 +124,7 @@ name in governance, docs, or a commit message.
 `verify-lazy-chunk-boundaries.mjs --if-built` + `qa:reachability` + `security:env-names` +
 `security:gate` + `compliance:check` + `docs:links` + `citations:gate` + `docs:specs` +
 `docs:mermaid` + `governance:gate` + `jargon:gate` + `qa:ci-parity` + `npm --prefix functions run build`.
-It does NOT run `security:scan` (gitleaks over history), `a11y-audit` (Playwright), or `actionlint`/`zizmor` — add those by hand.
+It does NOT run `security:scan` (gitleaks over history), `a11y-audit` (Playwright), `bash -n` + `shellcheck -S warning` (shell scripts, mirrored in `jobs.security-compliance`), or `actionlint`/`zizmor` — add those by hand.
 
 Use `npm run gates` for the full sweep; use the per-gate list above when you want a
 faster diagnostic loop or a subset matched to the changed surface.
@@ -139,10 +139,9 @@ Do not run the whole stack for a docs-only change. Match gates to the surface:
 | `docs/**`, `*.md` | 6 only |
 | `.claude/rules/**` | 6 only (rules are docs) |
 | `server.ts`, `src/server/**` | 1, 2, 3, 4, 6, 7 |
-| scripts / shell | above + `bash -n <file>` + `shellcheck <file>` |
+| scripts / shell | above + `bash -n <file>` + `shellcheck -S warning <file>` |
 
-Shell scripts also need `bash -n` and shellcheck — a syntax error is invisible until
-runtime otherwise.
+Shell scripts also need `bash -n <file>` and `shellcheck -S warning <file>` (mirrors `jobs.security-compliance` in `.github/workflows/ci.yml` and staged `.githooks/pre-commit`, outside offline `npm run gates`) — a syntax error is invisible until runtime otherwise.
 
 ## Reporting
 

@@ -13,12 +13,14 @@
 #   - Reject staged files that still contain unresolved git conflict markers
 #   - Run ESLint on staged files inside configured lint targets (fail-closed when ESLint cannot run)
 #   - Run citation-drift verification when Markdown or adapter files are staged (fail-closed)
+#   - Run bash -n and shellcheck -S warning when shell scripts or git hooks are staged (fail-closed)
 #
 # DEPENDENCIES:
 #   - scripts/quality/security-gate.sh + gitleaks (fail-closed when absent)
 #   - git
 #   - node + the `typescript` package (AST classification, stages 3 and 3b)
 #   - npx + local eslint binary (stage 5)
+#   - bash + shellcheck (stage 7, only required when *.sh or .githooks/* files are staged)
 #
 # CHANGE NOTES:
 #   - 2026-11-04: stage 4 added. Merge 0a781224 shipped 13 marker-bearing files to a
@@ -28,6 +30,9 @@
 #     targets so hook-dependency and lint errors fail immediately at commit time.
 #   - 2026-12-25: stages 3b and 6 added. Enforce staged user-facing jargon-leak
 #     containment and citation-drift checks when Markdown/adapter files are staged.
+#   - 2026-12-28: stage 7 added. Runs bash -n and shellcheck -S warning on staged
+#     *.sh and .githooks/* files (skips non-shell commits; exits 2 if bash/shellcheck
+#     is absent when shell files are staged).
 # ============================================================
 set -euo pipefail
 
@@ -216,6 +221,45 @@ else
       echo "⚠️  [Citation Gate] Unexpected exit $CITE_RC — treat as BLOCKED, not as a pass."
       exit "$CITE_RC" ;;
   esac
+fi
+
+# 7. Staged shell script lint gate (bash -n + shellcheck -S warning).
+# Mirrors jobs.security-compliance in .github/workflows/ci.yml for staged shell scripts.
+# Skips cleanly when no shell files are staged so non-shell commits do not require
+# local shellcheck; fails closed (exit 2) when shell files are staged and bash or
+# the shellcheck binary is missing, and fails (exit 1) on any syntax or warning finding.
+STAGED_SHELL_FILES=()
+while IFS= read -r -d '' file; do
+  case "$file" in
+    *.sh|.githooks/*)
+      STAGED_SHELL_FILES+=("$file")
+      ;;
+  esac
+done < <(git diff --cached --name-only --diff-filter=ACMR -z)
+
+if [ "${#STAGED_SHELL_FILES[@]}" -eq 0 ]; then
+  echo "ℹ️  [Shell Gate] No staged shell scripts — skipping staged bash -n + shellcheck."
+else
+  if ! command -v bash >/dev/null 2>&1 || ! command -v shellcheck >/dev/null 2>&1; then
+    echo "⛔ [Shell Gate] BLOCKED — bash or shellcheck is unavailable. This is NOT a pass:"
+    echo "install shellcheck and re-commit (mirrors jobs.security-compliance in .github/workflows/ci.yml)."
+    exit 2
+  fi
+  echo "🐚 [Shell Gate] Running bash -n and shellcheck -S warning on ${#STAGED_SHELL_FILES[@]} staged shell script(s)..."
+  SHELL_FAILED=0
+  for file in "${STAGED_SHELL_FILES[@]}"; do
+    if ! bash -n "$file"; then
+      SHELL_FAILED=1
+    fi
+    if ! shellcheck -S warning "$file"; then
+      SHELL_FAILED=1
+    fi
+  done
+  if [ "$SHELL_FAILED" -ne 0 ]; then
+    echo "❌ [Shell Gate Error] Shell syntax or shellcheck -S warning errors found in staged files! Commit aborted."
+    exit 1
+  fi
+  echo "✅ [Shell Gate] Staged shell script check passed."
 fi
 
 exit 0

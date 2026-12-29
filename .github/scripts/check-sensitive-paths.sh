@@ -73,7 +73,7 @@ while IFS= read -r file || [[ -n "$file" ]]; do
   file="${file%$'\r'}"
   [[ -z "$file" ]] && continue
   for pattern in "${SENSITIVE_PATTERNS[@]}"; do
-    if printf '%s\n' "$file" | grep -qiF -- "$pattern"; then
+    if grep -qiF -- "$pattern" <<< "$file"; then
       printf "File matches sensitive pattern '%s': %s\n" "$pattern" "$file"
       exit 1
     fi

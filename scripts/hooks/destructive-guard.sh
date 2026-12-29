@@ -90,7 +90,7 @@ PATTERNS=(
 )
 
 for re in "${PATTERNS[@]}"; do
-  if printf '%s' "$cmd" | grep -Eiq "$re"; then
+  if grep -Eiq -- "$re" <<< "$cmd"; then
     printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"Destructive command blocked by scripts/hooks/destructive-guard.sh. If this is genuinely required, run it from your own terminal."},"systemMessage":"destructive-guard.sh denied a Bash command"}'
     exit 0
   fi
