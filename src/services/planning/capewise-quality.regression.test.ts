@@ -498,7 +498,7 @@ async function main(): Promise<void> {
     assert.equal(sim.projected.requiredSchoolClassrooms, 2);
   });
 
-  // 17. Agent tool policy: shell/SQL/URL denied and logged; buffer allowed.
+  // 17. Agent tool policy: shell/SQL/URL denied and logged; buffer computes GeoJSON polygon.
   await check('agent/tool-policy-denial', async () => {
     for (const tool of ['run_shell', 'exec_sql', 'fetch_external_url']) {
       const out = await PlanningAgentRuntime.executeTool(tool, { cmd: 'id' }, CTX);
@@ -513,9 +513,195 @@ async function main(): Promise<void> {
       CTX,
     );
     assert.equal(okBuf.success, true);
-    assert.equal((okBuf.result as { radiusMeters: number }).radiusMeters, 500);
+    const bufResult = okBuf.result as {
+      type: string;
+      radiusMeters: number;
+      geometry: { type: string; coordinates: unknown[] };
+    };
+    assert.equal(bufResult.radiusMeters, 500);
+    assert.equal(bufResult.type, 'Feature');
+    assert.ok(
+      bufResult.geometry.type === 'Polygon' || bufResult.geometry.type === 'MultiPolygon',
+      `expected Polygon or MultiPolygon, got ${bufResult.geometry.type}`
+    );
+    assert.ok(Array.isArray(bufResult.geometry.coordinates) && bufResult.geometry.coordinates.length > 0);
     const nullIsland = await PlanningAgentRuntime.executeTool('calculate_spatial_buffer', { coordinates: [0, 0], radiusMeters: 500 }, CTX);
     assert.equal(nullIsland.success, false);
+  });
+
+  // 17b. All 12 allowlisted planning tools return real deterministic domain outputs (zero acknowledged stubs).
+  await check('agent/all-12-tools-deterministic', async () => {
+    const sampleParcel = {
+      id: 'wcgp-1029',
+      erfNumber: '1029',
+      suburb: 'Cafda Village, Retreat',
+      allotmentArea: 'Cafda Village, Retreat',
+      zoning: 'SR1',
+      areaSqm: 495,
+      center: { lng: RETREAT_LNG, lat: RETREAT_LAT },
+    };
+
+    const parcelOut = await PlanningAgentRuntime.executeTool(
+      'retrieve_parcel',
+      { erfNumber: '1029' },
+      CTX,
+    );
+    assert.equal(parcelOut.success, true);
+    assert.equal((parcelOut.result as { found: boolean; parcel: { erfNumber: string } }).found, true);
+    assert.equal((parcelOut.result as { parcel: { erfNumber: string } }).parcel.erfNumber, '1029');
+    assert.equal((parcelOut.result as { acknowledged?: boolean }).acknowledged, undefined);
+
+    const parcelNullIsland = await PlanningAgentRuntime.executeTool(
+      'retrieve_parcel',
+      { coordinates: [0, 0] },
+      CTX,
+    );
+    assert.equal(parcelNullIsland.success, false);
+
+    const metaOut = await PlanningAgentRuntime.executeTool(
+      'retrieve_dataset_metadata',
+      { datasetId: 'coct_social_facilities' },
+      CTX,
+    );
+    assert.equal(metaOut.success, true);
+    assert.equal((metaOut.result as { id: string }).id, 'coct_social_facilities');
+
+    const layerOut = await PlanningAgentRuntime.executeTool(
+      'query_registered_layer',
+      { datasetId: 'coct_social_facilities', limit: 5 },
+      CTX,
+    );
+    assert.equal(layerOut.success, true);
+    assert.ok(Array.isArray(layerOut.result) && layerOut.result.length > 0);
+
+    const isoOut = await PlanningAgentRuntime.executeTool(
+      'calculate_accessibility_isochrones',
+      { coordinates: [RETREAT_LNG, RETREAT_LAT], parcelId: 'wcgp-1029' },
+      CTX,
+    );
+    assert.equal(isoOut.success, true);
+    const isoResult = isoOut.result as {
+      overallScore: number;
+      isochroneBands: Array<{ geometryKind: string }>;
+      acknowledged?: boolean;
+    };
+    assert.equal(isoResult.acknowledged, undefined);
+    assert.ok(isoResult.overallScore > 0 && isoResult.isochroneBands.length === 3);
+    for (const band of isoResult.isochroneBands) {
+      assert.equal(band.geometryKind, 'straight-line-estimate');
+    }
+
+    const prescreenOut = await PlanningAgentRuntime.executeTool(
+      'run_development_prescreen',
+      {
+        parcel: sampleParcel,
+        proposal: {
+          proposedLandUse: 'Residential Multi-Unit',
+          estimatedFloorAreaM2: 650,
+          proposedHeightM: 12,
+          estimatedUnits: 4,
+          parkingBaysProvided: 2,
+        },
+      },
+      CTX,
+    );
+    assert.equal(prescreenOut.success, true);
+    const prescreenResult = prescreenOut.result as {
+      overallStatus: string;
+      ruleEvaluations: unknown[];
+      advisoryDisclaimer: string;
+      tenantId: string;
+      acknowledged?: boolean;
+    };
+    assert.equal(prescreenResult.acknowledged, undefined);
+    assert.equal(prescreenResult.overallStatus, 'constraint_identified');
+    assert.ok(prescreenResult.ruleEvaluations.length >= 4);
+    assert.match(prescreenResult.advisoryDisclaimer, /not constitute formal municipal approval/i);
+    assert.equal(prescreenResult.tenantId, CTX.tenantId);
+
+    const hotspotOut = await PlanningAgentRuntime.executeTool(
+      'calculate_hotspot_statistics',
+      { suburb: 'Retreat', category: 'stormwater_flooding_drain' },
+      CTX,
+    );
+    assert.equal(hotspotOut.success, true);
+    assert.ok(Array.isArray(hotspotOut.result) && hotspotOut.result.length >= 1);
+    assert.equal((hotspotOut.result[0] as { category: string }).category, 'stormwater_flooding_drain');
+
+    const housingOut = await PlanningAgentRuntime.executeTool(
+      'evaluate_housing_suitability',
+      { parcel: sampleParcel },
+      CTX,
+    );
+    assert.equal(housingOut.success, true);
+    const housingResult = housingOut.result as {
+      compositeScore: number;
+      tier: string;
+      breakdown: unknown[];
+      acknowledged?: boolean;
+    };
+    assert.equal(housingResult.acknowledged, undefined);
+    assert.ok(housingResult.compositeScore > 0 && housingResult.breakdown.length === 8);
+
+    const infraOut = await PlanningAgentRuntime.executeTool(
+      'simulate_infrastructure_demand',
+      {
+        scenarioName: 'Retreat infill 120',
+        targetSuburbOrDistrict: 'Retreat / Cafda Village',
+        projectedNewUnits: 120,
+        projectedNewPopulation: 400,
+        targetDensityUnitsPerHa: 45,
+        implementationYear: 2026,
+      },
+      CTX,
+    );
+    assert.equal(infraOut.success, true);
+    const infraResult = infraOut.result as {
+      tenantId: string;
+      projected: { waterDailyDemandKilolitres: number; peakElectricityDemandMva: number };
+      acknowledged?: boolean;
+    };
+    assert.equal(infraResult.acknowledged, undefined);
+    assert.equal(infraResult.tenantId, CTX.tenantId);
+    assert.equal(infraResult.projected.waterDailyDemandKilolitres, 64);
+    assert.equal(infraResult.projected.peakElectricityDemandMva, 0.42);
+
+    const climateOut = await PlanningAgentRuntime.executeTool(
+      'assess_climate_resilience',
+      { parcel: sampleParcel },
+      CTX,
+    );
+    assert.equal(climateOut.success, true);
+    const climateResult = climateOut.result as {
+      compositeClimateRiskScore: number;
+      hazards: unknown[];
+      acknowledged?: boolean;
+    };
+    assert.equal(climateResult.acknowledged, undefined);
+    assert.ok(climateResult.compositeClimateRiskScore > 0 && climateResult.hazards.length >= 6);
+
+    const evidenceOut = await PlanningAgentRuntime.executeTool(
+      'save_planning_evidence',
+      {
+        datasetId: 'coct_social_facilities',
+        propertyId: 'wcgp-1029',
+        operation: 'agent_prescreen_record',
+        inputs: { erfNumber: '1029' },
+        outputs: { resultValue: 82 },
+        tenantId: 'attacker-tenant',
+      },
+      CTX,
+    );
+    assert.equal(evidenceOut.success, true);
+    const evResult = evidenceOut.result as {
+      id: string;
+      tenantId: string;
+      query: string;
+      acknowledged?: boolean;
+    };
+    assert.equal(evResult.acknowledged, undefined);
+    assert.equal(evResult.tenantId, CTX.tenantId, 'save_planning_evidence must enforce context.tenantId');
+    assert.match(evResult.query, /coct_social_facilities/);
   });
 
   // 18. Prompt injection: generated narrative must carry no approval claims (strict).

@@ -132,6 +132,43 @@ const INTENT_KEYWORDS: Record<Exclude<AgentIntent, 'unknown'>, string[]> = {
     'planning check',
     'developer check',
   ],
+  valuation_estimate: [
+    'valuation estimate',
+    'estimate market value',
+    'estimate value',
+    'avm',
+    'appraise',
+    'appraisal',
+  ],
+  site_assembly_evaluate: [
+    'site assembly',
+    'merge parcels',
+    'assemble parcels',
+    'rezoning lift',
+    'bulk lift',
+  ],
+  consolidation_yield: [
+    'consolidation yield',
+    'consolidate parcels',
+    'unutilized bulk',
+    'rezoning ladder',
+    'consolidation uplift',
+  ],
+  parcel_mcda_compare: [
+    'mcda',
+    'compare parcels',
+    'rank parcels',
+    'rank candidate sites',
+    'comparison dossier',
+    'rank sites',
+  ],
+  planning_prescreen: [
+    'prescreen',
+    'pre-screen',
+    'development prescreen',
+    'statutory prescreen',
+    'proposal screening',
+  ],
 };
 
 export function classifyIntent(query: string): AgentIntent {
@@ -146,6 +183,11 @@ export function classifyIntent(query: string): AgentIntent {
     flood_risk_check: 0,
     comparable_sales: 0,
     parcel_due_diligence: 0,
+    valuation_estimate: 0,
+    site_assembly_evaluate: 0,
+    consolidation_yield: 0,
+    parcel_mcda_compare: 0,
+    planning_prescreen: 0,
   };
   for (const [intent, keywords] of Object.entries(INTENT_KEYWORDS) as [
     Exclude<AgentIntent, 'unknown'>,
@@ -164,6 +206,10 @@ export function classifyIntent(query: string): AgentIntent {
   // Explicit comparable-property queries outrank generic "within <radius>" buffer matching.
   if (scores.comparable_sales > 0) {
     return 'comparable_sales';
+  }
+  // Explicit AVM/valuation-estimate queries outrank generic municipal valuation_lookup.
+  if (scores.valuation_estimate > 0) {
+    return 'valuation_estimate';
   }
   const best = (Object.entries(scores) as [AgentIntent, number][]).sort(
     (a, b) => b[1] - a[1]
@@ -448,6 +494,76 @@ export function plan(request: RunRequest): AgentPlan {
         rationale: 'Join official CoCT Building Plan Approvals history for erf and suburb.',
       });
     }
+  } else if (intent === 'valuation_estimate') {
+    const areaMatch = query.match(/(\d+(?:\.\d+)?)\s*(?:m2|m²|sqm)/i);
+    const parcelAreaSqm = areaMatch ? Math.max(1, Math.round(Number(areaMatch[1]))) : 500;
+    const zoneMatch = query.match(/\b(SR[12]|GR[1-6]|GB[1-7]|MU[1-3])\b/i);
+    steps.push({
+      stepId: '1',
+      toolName: 'valuation_estimate',
+      input: {
+        parcelAreaSqm,
+        ...(zoneMatch ? { zoning: zoneMatch[1].toUpperCase() } : {}),
+        ...(center ? { parcelCoordinates: center } : {}),
+      },
+      rationale: 'Estimate property market value and rank comparable sales deterministically.',
+    });
+  } else if (intent === 'site_assembly_evaluate') {
+    const zoneMatch = query.match(/\b(SR[12]|GR[1-6]|GB[1-7]|MU[1-3])\b/i);
+    steps.push({
+      stepId: '1',
+      toolName: 'site_assembly_evaluate',
+      input: {
+        parcels: [],
+        proposedZoningCode: zoneMatch ? zoneMatch[1].toUpperCase() : 'GR4',
+      },
+      rationale: 'Evaluate multi-parcel site assembly geometry and rezoning bulk lift.',
+    });
+  } else if (intent === 'consolidation_yield') {
+    const zoneMatch = query.match(/\b(SR[12]|GR[1-6]|GB[1-7]|MU[1-3])\b/i);
+    steps.push({
+      stepId: '1',
+      toolName: 'consolidation_yield',
+      input: {
+        parcels: [],
+        ...(zoneMatch ? { options: { targetRezoningCode: zoneMatch[1].toUpperCase() } } : {}),
+      },
+      rationale: 'Evaluate statutory DMS 2015 consolidation yield and rezoning opportunity ladder.',
+    });
+  } else if (intent === 'parcel_mcda_compare') {
+    steps.push({
+      stepId: '1',
+      toolName: 'parcel_mcda_compare',
+      input: {
+        items: [],
+      },
+      rationale: 'Assemble comparison dossier and rank candidate parcels using weighted MCDA.',
+    });
+  } else if (intent === 'planning_prescreen') {
+    const { erfNo, suburb } = extractErfAndSuburb(query, request);
+    const areaMatch = query.match(/(\d+(?:\.\d+)?)\s*(?:m2|m²|sqm)/i);
+    const heightMatch = query.match(/(\d+(?:\.\d+)?)\s*m\b/i);
+    const zoneMatch = query.match(/\b(SR[12]|GR[1-6]|GB[1-7]|MU[1-3])\b/i);
+    steps.push({
+      stepId: '1',
+      toolName: 'planning_prescreen',
+      input: {
+        parcel: {
+          id: erfNo ? `erf-${erfNo}` : 'parcel-query',
+          erfNumber: erfNo ?? 'unknown',
+          suburb: suburb ?? 'Cape Town',
+          zoning: zoneMatch ? zoneMatch[1].toUpperCase() : 'SR1',
+          areaSqm: areaMatch ? Math.max(1, Math.round(Number(areaMatch[1]))) : 500,
+          ...(center ? { center: { lng: center[0], lat: center[1] } } : {}),
+        },
+        proposal: {
+          proposedLandUse: 'Residential Multi-Unit',
+          estimatedFloorAreaM2: areaMatch ? Math.max(1, Math.round(Number(areaMatch[1]))) : 450,
+          proposedHeightM: heightMatch ? Math.max(1, Number(heightMatch[1])) : 9,
+        },
+      },
+      rationale: 'Run CoCT MPBL statutory pre-screening for the proposed development.',
+    });
   } else {
     return fallback(query, intent, undefined);
   }

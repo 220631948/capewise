@@ -56,8 +56,38 @@
  * ============================================================
  */
 
-import { PlanningAgentActivity } from '@/types/planning';
+import buffer from '@turf/buffer';
+import { point } from '@turf/helpers';
+import type {
+  DevelopmentProposalInput,
+  HousingSuitabilityWeights,
+  InfrastructureScenarioInput,
+  PlanningAgentActivity,
+  ServiceComplaintCategory,
+} from '@/types/planning';
+import type { ErfRecord, Wgs84Coord } from '@/types/spatial';
+import {
+  createEvidence,
+  EvidenceOrigin,
+  EvidenceResultType,
+  type Evidence,
+} from '@/types/evidence-model';
+import {
+  CADASTRE_PARCELS_STORE,
+  CADASTRE_PARCELS_STORE_PROVENANCE,
+  resolveParcelByErf,
+} from '@/source_connectors/cctOpenDataClient';
+import { haversineMeters } from '@/utils/haversine';
 import { DatasetAdapterService } from './DatasetAdapterService';
+import { FifteenMinuteCityService } from './FifteenMinuteCityService';
+import { PlanningScreeningService } from './PlanningScreeningService';
+import { ServiceHotspotService } from './ServiceHotspotService';
+import {
+  DEFAULT_HOUSING_WEIGHTS,
+  HousingSuitabilityService,
+} from './HousingSuitabilityService';
+import { InfrastructureDemandService } from './InfrastructureDemandService';
+import { ClimateResilienceService } from './ClimateResilienceService';
 
 export interface ToolExecutionContext {
   tenantId: string;
@@ -213,6 +243,84 @@ export class PlanningAgentRuntime {
       let result: any = null;
 
       switch (toolName as AllowedToolName) {
+        case 'retrieve_parcel': {
+          const erfQuery = String(
+            params.erfNumber ?? params.erfNo ?? params.parcelId ?? params.objectId ?? ''
+          ).trim();
+          const rawCoords = params.coordinates ?? params.lngLat ?? params.center;
+
+          if (rawCoords !== undefined) {
+            DatasetAdapterService.validateCoordinates(rawCoords as Wgs84Coord);
+          }
+
+          if (!erfQuery && rawCoords === undefined) {
+            throw new Error('retrieve_parcel requires erfNumber, parcelId, or coordinates.');
+          }
+
+          if (erfQuery) {
+            const resolved = await resolveParcelByErf(erfQuery, {
+              searchFn: async () => ({ type: 'FeatureCollection', features: [] }),
+            });
+            if (resolved) {
+              result = { found: true, parcel: resolved };
+              break;
+            }
+          }
+
+          if (rawCoords !== undefined) {
+            const lng = Array.isArray(rawCoords)
+              ? Number(rawCoords[0])
+              : Number((rawCoords as { lng?: number; longitude?: number }).lng ?? (rawCoords as { longitude?: number }).longitude);
+            const lat = Array.isArray(rawCoords)
+              ? Number(rawCoords[1])
+              : Number((rawCoords as { lat?: number; latitude?: number }).lat ?? (rawCoords as { latitude?: number }).latitude);
+
+            let closest: (typeof CADASTRE_PARCELS_STORE)[number] | null = null;
+            let closestDistM = Number.POSITIVE_INFINITY;
+            for (const candidate of CADASTRE_PARCELS_STORE) {
+              const distM = haversineMeters(lat, lng, candidate.center.lat, candidate.center.lng);
+              if (distM < closestDistM) {
+                closestDistM = distM;
+                closest = candidate;
+              }
+            }
+
+            if (closest && closestDistM <= 500) {
+              result = {
+                found: true,
+                distanceMeters: Math.round(closestDistM),
+                parcel: {
+                  parcelId: closest.id,
+                  erfNumber: closest.erfNumber,
+                  suburb: closest.suburb,
+                  municipality: closest.municipality,
+                  address: closest.address,
+                  zoningCode: closest.zoningCode,
+                  zoningDescription: closest.zoningDescription,
+                  extentM2: closest.extentM2,
+                  municipalValuationZar: closest.valuationZar,
+                  coordinates: [closest.center.lng, closest.center.lat],
+                  center: closest.center,
+                  provenance: CADASTRE_PARCELS_STORE_PROVENANCE,
+                  isDemoFixture: true,
+                },
+              };
+              break;
+            }
+          }
+
+          result = {
+            found: false,
+            parcel: null,
+            query: {
+              erfNumber: erfQuery || null,
+              coordinates: rawCoords ?? null,
+            },
+            provenance: CADASTRE_PARCELS_STORE_PROVENANCE,
+          };
+          break;
+        }
+
         case 'retrieve_dataset_metadata': {
           result = DatasetAdapterService.getMetadata(params.datasetId);
           break;
@@ -226,13 +334,185 @@ export class PlanningAgentRuntime {
 
         case 'calculate_spatial_buffer': {
           DatasetAdapterService.validateCoordinates(params.coordinates);
+          const lng = Array.isArray(params.coordinates)
+            ? Number(params.coordinates[0])
+            : Number(params.coordinates.lng ?? params.coordinates.longitude);
+          const lat = Array.isArray(params.coordinates)
+            ? Number(params.coordinates[1])
+            : Number(params.coordinates.lat ?? params.coordinates.latitude);
           const radiusMeters = Math.min(MAX_BUFFER_RADIUS_M, Math.max(1, Number(params.radiusMeters) || 500));
+          const buffered = buffer(point([lng, lat]), radiusMeters, { units: 'meters' });
+          if (!buffered || !buffered.geometry) {
+            throw new Error('Spatial buffer computation returned an empty geometry.');
+          }
           result = {
-            center: params.coordinates,
+            type: 'Feature',
+            geometry: buffered.geometry,
+            properties: {
+              center: [lng, lat],
+              radiusMeters,
+              type: 'geodesic_buffer_epsg4326',
+              status: 'completed',
+            },
+            center: [lng, lat],
             radiusMeters,
-            type: 'geodesic_buffer_epsg4326',
-            status: 'completed'
+            type_kind: 'geodesic_buffer_epsg4326',
+            status: 'completed',
           };
+          break;
+        }
+
+        case 'calculate_accessibility_isochrones': {
+          const origin = (params.origin ?? params.coordinates ?? params.center) as Wgs84Coord;
+          DatasetAdapterService.validateCoordinates(origin);
+          result = await FifteenMinuteCityService.computeAccessibilityProfile(
+            origin,
+            typeof params.parcelId === 'string' ? params.parcelId : undefined
+          );
+          break;
+        }
+
+        case 'run_development_prescreen': {
+          const parcel = (params.parcel ?? params) as ErfRecord;
+          const proposal = params.proposal as DevelopmentProposalInput;
+          if (!proposal || typeof proposal !== 'object' || !proposal.proposedLandUse) {
+            throw new Error('run_development_prescreen requires a proposal with proposedLandUse, estimatedFloorAreaM2, and proposedHeightM.');
+          }
+          const parcelRecord = parcel as unknown as Record<string, unknown>;
+          const rawParcelCoords =
+            parcelRecord.lngLat ??
+            (parcel.center ? [parcel.center.lng, parcel.center.lat] : undefined) ??
+            params.coordinates;
+          if (rawParcelCoords !== undefined) {
+            DatasetAdapterService.validateCoordinates(rawParcelCoords as Wgs84Coord);
+          }
+          result = PlanningScreeningService.evaluateProposal(parcel, proposal, context.tenantId);
+          break;
+        }
+
+        case 'calculate_hotspot_statistics': {
+          const suburb = typeof params.suburb === 'string' && params.suburb.trim()
+            ? params.suburb.trim()
+            : 'Retreat / Cafda Village';
+          const category = (params.category ?? params.filterCategory) as ServiceComplaintCategory | undefined;
+          result = await ServiceHotspotService.aggregateHotspots(suburb, category);
+          break;
+        }
+
+        case 'evaluate_housing_suitability': {
+          const parcel = (params.parcel ?? params) as ErfRecord;
+          if (!parcel || typeof parcel !== 'object' || (!parcel.id && !parcel.erfNumber)) {
+            throw new Error('evaluate_housing_suitability requires a parcel with id or erfNumber.');
+          }
+          const rawParcelCoords =
+            parcel.center ? [parcel.center.lng, parcel.center.lat] : params.coordinates;
+          if (rawParcelCoords !== undefined) {
+            DatasetAdapterService.validateCoordinates(rawParcelCoords as Wgs84Coord);
+          }
+          const weights: HousingSuitabilityWeights = params.weights
+            ? { ...DEFAULT_HOUSING_WEIGHTS, ...(params.weights as Partial<HousingSuitabilityWeights>) }
+            : DEFAULT_HOUSING_WEIGHTS;
+          result = HousingSuitabilityService.evaluateParcelSuitability(
+            parcel,
+            weights,
+            typeof params.scenarioId === 'string' ? params.scenarioId : undefined
+          );
+          break;
+        }
+
+        case 'simulate_infrastructure_demand': {
+          const rawInput = (params.input && typeof params.input === 'object' ? params.input : params) as Partial<InfrastructureScenarioInput>;
+          const projectedNewUnits = Number(rawInput.projectedNewUnits);
+          if (!Number.isFinite(projectedNewUnits) || projectedNewUnits <= 0) {
+            throw new Error('simulate_infrastructure_demand requires a positive projectedNewUnits value.');
+          }
+          const scenarioInput: InfrastructureScenarioInput = {
+            scenarioName: sanitizeEvidenceText(rawInput.scenarioName || 'Agent Infrastructure Scenario', 120),
+            targetSuburbOrDistrict: sanitizeEvidenceText(rawInput.targetSuburbOrDistrict || 'Retreat / Cafda Village', 120),
+            projectedNewUnits,
+            projectedNewPopulation: Number(rawInput.projectedNewPopulation) || Math.round(projectedNewUnits * 3.4),
+            targetDensityUnitsPerHa: Number(rawInput.targetDensityUnitsPerHa) || 45,
+            implementationYear: Number(rawInput.implementationYear) || new Date().getFullYear(),
+            ...(rawInput.commercialFloorAreaM2 !== undefined ? { commercialFloorAreaM2: Number(rawInput.commercialFloorAreaM2) } : {}),
+            ...(rawInput.coefficients ? { coefficients: rawInput.coefficients } : {}),
+          };
+          result = InfrastructureDemandService.simulateDemand(scenarioInput, context.tenantId);
+          break;
+        }
+
+        case 'assess_climate_resilience': {
+          const baseParcel = (params.parcel && typeof params.parcel === 'object' ? params.parcel : params) as ErfRecord;
+          const coords = params.coordinates;
+          const parcel: ErfRecord = coords !== undefined
+            ? {
+                ...baseParcel,
+                center: Array.isArray(coords)
+                  ? { lng: Number(coords[0]), lat: Number(coords[1]) }
+                  : (coords as { lng: number; lat: number }),
+              }
+            : baseParcel;
+          if (!parcel || (!parcel.id && !parcel.erfNumber && !parcel.center)) {
+            throw new Error('assess_climate_resilience requires a parcel or coordinates.');
+          }
+          result = await ClimateResilienceService.assessParcelResilience(parcel);
+          break;
+        }
+
+        case 'save_planning_evidence': {
+          const propertyId = String(params.propertyId ?? params.parcelId ?? '').trim();
+          if (!propertyId) {
+            throw new Error('save_planning_evidence requires propertyId or parcelId.');
+          }
+          if (params.coordinates !== undefined) {
+            DatasetAdapterService.validateCoordinates(params.coordinates as Wgs84Coord);
+          }
+          const inputs = (params.inputs && typeof params.inputs === 'object' ? params.inputs : {}) as Record<string, unknown>;
+          const outputs = (params.outputs && typeof params.outputs === 'object' ? params.outputs : {}) as Record<string, unknown>;
+
+          let evidenceRecord: Evidence;
+          if (typeof params.datasetId === 'string' && params.datasetId.trim()) {
+            evidenceRecord = DatasetAdapterService.createQueryEvidence(
+              params.datasetId.trim(),
+              propertyId,
+              sanitizeEvidenceText(String(params.operation || 'agent_evidence'), 100),
+              inputs,
+              outputs,
+              context.tenantId
+            );
+          } else {
+            const validOrigins = new Set<string>(Object.values(EvidenceOrigin));
+            const validTypes = new Set<string>(Object.values(EvidenceResultType));
+            const validProvenances = new Set<string>(['firestore', 'postgres', 'turf', 'google-geocode', 'coct-api', 'custom']);
+            const origin = validOrigins.has(String(params.origin))
+              ? (params.origin as EvidenceOrigin)
+              : EvidenceOrigin.SpatialService;
+            const resultType = validTypes.has(String(params.resultType))
+              ? (params.resultType as EvidenceResultType)
+              : EvidenceResultType.Classification;
+            const provenance = validProvenances.has(String(params.provenance))
+              ? (params.provenance as Evidence['provenance'])
+              : 'coct-api';
+            const numericResult = Number(outputs.resultValue ?? params.resultValue ?? 0);
+
+            evidenceRecord = createEvidence({
+              query: sanitizeEvidenceText(String(params.query || `planning_agent:${propertyId}`), 200),
+              inputs: {
+                propertyId,
+                ...inputs,
+                recordedByUserId: context.userId,
+              },
+              outputs: {
+                propertyId,
+                resultValue: Number.isFinite(numericResult) ? numericResult : 0,
+                ...outputs,
+              },
+              origin,
+              resultType,
+              provenance,
+              tenantId: context.tenantId,
+            });
+          }
+          result = evidenceRecord;
           break;
         }
 
@@ -243,7 +523,8 @@ export class PlanningAgentRuntime {
         }
 
         default: {
-          result = { executed: toolName, params, acknowledged: true };
+          const unmappedTool: never = toolName as never;
+          throw new Error(`Unmapped planning agent tool: ${String(unmappedTool)}`);
         }
       }
 

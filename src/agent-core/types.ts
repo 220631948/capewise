@@ -87,6 +87,11 @@ export type AgentIntent =
   | 'flood_risk_check'
   | 'comparable_sales'
   | 'parcel_due_diligence'
+  | 'valuation_estimate'
+  | 'site_assembly_evaluate'
+  | 'consolidation_yield'
+  | 'parcel_mcda_compare'
+  | 'planning_prescreen'
   | 'unknown';
 
 export type AgentBadge =

@@ -31,8 +31,10 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { ALLOWED_TOOL_NAMES, validateDagPlan } from '@/agent-core/planner/dagValidator';
-import { REGISTERED_TOOL_NAMES, createDefaultRegistry } from '@/agent-core/tools/registry';
-import type { AgentEngineDeps } from '@/agent-core/types';
+import { LLM_PLANNER_SYSTEM_PROMPT } from '@/agent-core/planner/llmPlanner';
+import { classifyIntent, plan } from '@/agent-core/planner/deterministicPlanner';
+import { REGISTERED_TOOL_NAMES, createDefaultRegistry, findTool } from '@/agent-core/tools/registry';
+import type { AgentEngineDeps, AgentToolContext } from '@/agent-core/types';
 
 const stubDeps: AgentEngineDeps = {
   fetch: (async () => new Response('{}')) as unknown as typeof fetch,
@@ -176,5 +178,306 @@ describe('validateDagPlan', () => {
       ],
     });
     assert.strictEqual(result.valid, false);
+  });
+});
+
+describe('governed underwriting and prescreen tools (24-tool registry)', () => {
+  const NEW_TOOLS = [
+    'valuation_estimate',
+    'site_assembly_evaluate',
+    'consolidation_yield',
+    'parcel_mcda_compare',
+    'planning_prescreen',
+  ] as const;
+
+  const toolCtx: AgentToolContext = {
+    userId: 'analyst-1',
+    tenantId: 'tenant-capewise-test',
+    sessionId: 'sess-1',
+    traceId: 'trace-underwriting-1',
+    budgetRemainingCent: 5000,
+  };
+
+  it('builds 24 tools matching REGISTERED_TOOL_NAMES and syncs LLM_PLANNER_SYSTEM_PROMPT', () => {
+    const registry = createDefaultRegistry(stubDeps);
+    assert.strictEqual(registry.length, 24);
+    assert.strictEqual(REGISTERED_TOOL_NAMES.size, 24);
+
+    for (const name of NEW_TOOLS) {
+      assert.ok(REGISTERED_TOOL_NAMES.has(name), `${name} must be in REGISTERED_TOOL_NAMES`);
+      assert.ok(
+        LLM_PLANNER_SYSTEM_PROMPT.includes(name),
+        `LLM_PLANNER_SYSTEM_PROMPT must document ${name}`
+      );
+      const tool = findTool(registry, name);
+      assert.strictEqual(tool.costEstimateCent, 0, `${name} must have costEstimateCent 0`);
+      assert.deepStrictEqual(tool.egress, [], `${name} must be egress-free`);
+    }
+  });
+
+  it('executes valuation_estimate deterministically with Tier-0 evidence and rejects Null-Island', async () => {
+    const registry = createDefaultRegistry(stubDeps);
+    const tool = findTool(registry, 'valuation_estimate');
+
+    const res = await tool.handler(
+      {
+        parcelAreaSqm: 540,
+        zoning: 'SR1',
+        parcelCoordinates: [18.472, -34.058],
+        landValue: 1_200_000,
+        improvementValue: 250_000,
+        recentSalesNearby: [
+          {
+            id: 'comp-1',
+            price: 1_800_000,
+            areaSqm: 500,
+            date: '2026-01-15',
+            distanceMeter: 180,
+            zoning: 'SR1',
+            coordinates: [18.4725, -34.0582],
+          },
+          {
+            id: 'comp-2',
+            price: 1_950_000,
+            areaSqm: 520,
+            date: '2026-02-10',
+            distanceMeter: 240,
+            zoning: 'SR1',
+            coordinates: [18.4718, -34.0578],
+          },
+        ],
+      },
+      toolCtx
+    );
+
+    const jsonBlock = res.content.find((c) => c.type === 'json') as { type: 'json'; data: { valuation: { estimatedValue: number }; comparableAnalysis: { filteredCount: number } } };
+    assert.ok(jsonBlock && jsonBlock.data.valuation.estimatedValue > 0);
+    assert.strictEqual(jsonBlock.data.comparableAnalysis.filteredCount, 2);
+    assert.ok(res.evidence.length >= 1 && res.evidence[0].tier === 0);
+
+    await assert.rejects(
+      async () =>
+        tool.handler({ parcelAreaSqm: 540, parcelCoordinates: [0, 0] }, toolCtx),
+      /Null-Island/i
+    );
+  });
+
+  it('executes site_assembly_evaluate and consolidation_yield deterministically with Tier-0 evidence', async () => {
+    const registry = createDefaultRegistry(stubDeps);
+    const poly1 = {
+      type: 'Feature' as const,
+      properties: {},
+      geometry: {
+        type: 'Polygon' as const,
+        coordinates: [[
+          [18.4715, -34.0580],
+          [18.4720, -34.0580],
+          [18.4720, -34.0575],
+          [18.4715, -34.0575],
+          [18.4715, -34.0580],
+        ]],
+      },
+    };
+    const poly2 = {
+      type: 'Feature' as const,
+      properties: {},
+      geometry: {
+        type: 'Polygon' as const,
+        coordinates: [[
+          [18.4720, -34.0580],
+          [18.4725, -34.0580],
+          [18.4725, -34.0575],
+          [18.4720, -34.0575],
+          [18.4720, -34.0580],
+        ]],
+      },
+    };
+
+    const assemblyTool = findTool(registry, 'site_assembly_evaluate');
+    const assemblyRes = await assemblyTool.handler(
+      {
+        parcels: [
+          {
+            id: 'p1',
+            erfNumber: '1029',
+            suburb: 'Retreat',
+            municipality: 'City of Cape Town',
+            areaSqm: 500,
+            currentZoning: 'SR1',
+            currentValuationZar: 1_450_000,
+            geometry: poly1,
+          },
+          {
+            id: 'p2',
+            erfNumber: '1030',
+            suburb: 'Retreat',
+            municipality: 'City of Cape Town',
+            areaSqm: 550,
+            currentZoning: 'SR1',
+            currentValuationZar: 1_550_000,
+            geometry: poly2,
+          },
+        ],
+        proposedZoningCode: 'GR4',
+      },
+      toolCtx
+    );
+
+    const assemblyJson = assemblyRes.content.find((c) => c.type === 'json') as {
+      type: 'json';
+      data: { combinedAreaSqm: number; comparison: { glaDeltaSqm: number } };
+    };
+    assert.ok(assemblyJson.data.combinedAreaSqm > 0);
+    assert.ok(assemblyJson.data.comparison.glaDeltaSqm > 0);
+    assert.ok(assemblyRes.evidence.length >= 1 && assemblyRes.evidence[0].tier === 0);
+
+    const yieldTool = findTool(registry, 'consolidation_yield');
+    const yieldRes = await yieldTool.handler(
+      {
+        parcels: [
+          {
+            sg26: 'C0160000000010290000000000',
+            erfNumber: '1029',
+            allotmentArea: 'Retreat',
+            zoningCode: 'SR1',
+            areaSqm: 500,
+            geometry: poly1,
+          },
+          {
+            sg26: 'C0160000000010300000000000',
+            erfNumber: '1030',
+            allotmentArea: 'Retreat',
+            zoningCode: 'SR1',
+            areaSqm: 550,
+            geometry: poly2,
+          },
+        ],
+      },
+      toolCtx
+    );
+
+    const yieldJson = yieldRes.content.find((c) => c.type === 'json') as {
+      type: 'json';
+      data: { ok: boolean; consolidated: { consolidatedAreaSqm: number }; rezoningLadder: unknown[] };
+    };
+    assert.strictEqual(yieldJson.data.ok, true);
+    assert.strictEqual(yieldJson.data.consolidated.consolidatedAreaSqm, 1050);
+    assert.ok(yieldJson.data.rezoningLadder.length > 0);
+    assert.ok(yieldRes.evidence.length >= 1 && yieldRes.evidence[0].tier === 0);
+  });
+
+  it('executes parcel_mcda_compare and planning_prescreen with statutory disclaimers and Tier-0 evidence', async () => {
+    const registry = createDefaultRegistry(stubDeps);
+    const mcdaTool = findTool(registry, 'parcel_mcda_compare');
+    const mcdaRes = await mcdaTool.handler(
+      {
+        items: [
+          {
+            id: 'erf-1029',
+            type: 'parcel',
+            title: 'Erf 1029 Retreat',
+            projectId: null,
+            data: { extentM2: 495, valuationZar: 1_450_000, zoningCode: 'SR1', center: { lng: 18.472, lat: -34.058 } },
+          },
+          {
+            id: 'erf-2045',
+            type: 'parcel',
+            title: 'Erf 2045 Green Point',
+            projectId: null,
+            data: { extentM2: 720, valuationZar: 4_850_000, zoningCode: 'GR4', center: { lng: 18.411, lat: -33.908 } },
+          },
+        ],
+      },
+      toolCtx
+    );
+
+    const mcdaJson = mcdaRes.content.find((c) => c.type === 'json') as {
+      type: 'json';
+      data: { scores: Array<{ rank: number }>; statutoryDisclaimer: string };
+    };
+    assert.strictEqual(mcdaJson.data.scores.length, 2);
+    assert.strictEqual(mcdaJson.data.scores[0].rank, 1);
+    assert.match(mcdaJson.data.statutoryDisclaimer, /Not a formal municipal zoning certificate/i);
+    assert.ok(mcdaRes.evidence.length >= 1 && mcdaRes.evidence[0].tier === 0);
+
+    const prescreenTool = findTool(registry, 'planning_prescreen');
+    const prescreenRes = await prescreenTool.handler(
+      {
+        parcel: {
+          id: 'wcgp-1029',
+          erfNumber: '1029',
+          suburb: 'Retreat',
+          zoning: 'SR1',
+          areaSqm: 495,
+          center: { lng: 18.472, lat: -34.058 },
+        },
+        proposal: {
+          proposedLandUse: 'Residential Multi-Unit',
+          estimatedFloorAreaM2: 650,
+          proposedHeightM: 12,
+        },
+      },
+      toolCtx
+    );
+
+    const prescreenJson = prescreenRes.content.find((c) => c.type === 'json') as {
+      type: 'json';
+      data: { overallStatus: string; advisoryDisclaimer: string; tenantId: string };
+    };
+    assert.strictEqual(prescreenJson.data.overallStatus, 'constraint_identified');
+    assert.strictEqual(prescreenJson.data.tenantId, toolCtx.tenantId);
+    assert.match(prescreenJson.data.advisoryDisclaimer, /not constitute formal municipal approval/i);
+    assert.ok(prescreenRes.evidence.length >= 1 && prescreenRes.evidence[0].tier === 0);
+
+    await assert.rejects(
+      async () =>
+        prescreenTool.handler(
+          {
+            parcel: { id: 'bad', erfNumber: '0', center: { lng: 0, lat: 0 } },
+            proposal: { proposedLandUse: 'Residential', estimatedFloorAreaM2: 200, proposedHeightM: 8 },
+          },
+          toolCtx
+        ),
+      /Null-Island/i
+    );
+  });
+
+  it('routes deterministicPlanner intents to valid DAGs for all 5 new tools', () => {
+    const cases: Array<{ query: string; expectedIntent: string; expectedTool: string }> = [
+      {
+        query: 'Run a valuation estimate for a 600sqm SR1 parcel',
+        expectedIntent: 'valuation_estimate',
+        expectedTool: 'valuation_estimate',
+      },
+      {
+        query: 'Run site assembly to merge parcels and check GR4 rezoning lift',
+        expectedIntent: 'site_assembly_evaluate',
+        expectedTool: 'site_assembly_evaluate',
+      },
+      {
+        query: 'Calculate consolidation yield and rezoning ladder for adjacent erven',
+        expectedIntent: 'consolidation_yield',
+        expectedTool: 'consolidation_yield',
+      },
+      {
+        query: 'Rank candidate sites with MCDA comparison dossier',
+        expectedIntent: 'parcel_mcda_compare',
+        expectedTool: 'parcel_mcda_compare',
+      },
+      {
+        query: 'Run a development prescreen for erf 1029 in Retreat',
+        expectedIntent: 'planning_prescreen',
+        expectedTool: 'planning_prescreen',
+      },
+    ];
+
+    for (const c of cases) {
+      assert.strictEqual(classifyIntent(c.query), c.expectedIntent);
+      const dag = plan({ query: c.query, center: [18.472, -34.058] });
+      assert.strictEqual(dag.steps[0].toolName, c.expectedTool);
+      assert.strictEqual(dag.steps[dag.steps.length - 1].toolName, 'evidence_compile');
+      const validation = validateDagPlan(dag);
+      assert.strictEqual(validation.valid, true, `DAG rejected for "${c.query}": ${validation.error}`);
+    }
   });
 });
