@@ -36,7 +36,7 @@ import { chromium } from 'playwright';
 
 const BASE = process.env.QA_BASE_URL || 'http://localhost:3002';
 const RAIL_SELECTOR = '[data-overlay-id="map-right-rail"]';
-const STUDIO_SELECTOR = '[aria-label^="Spatial Suitability Studio"]';
+const STUDIO_SELECTOR = '[aria-label^="Spatial Suitability Studio"], [role="dialog"]:has-text("Spatial Suitability Studio")';
 
 let failures = 0;
 const check = (name, ok, extra = '') => {

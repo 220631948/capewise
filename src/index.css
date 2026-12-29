@@ -608,6 +608,12 @@
   }
 }
 
+@media (min-width: 1024px) and (max-height: 790px) {
+  :root {
+    --hud-control-stack-clearance: calc(var(--hud-side-inset) + 6.75rem);
+  }
+}
+
 /* Crafted Map Components */
 #layers-toggle-btn {
   @apply transition-all duration-300;
