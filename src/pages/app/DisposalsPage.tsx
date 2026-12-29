@@ -53,8 +53,7 @@
  *
  * AI AGENT NOTES:
  *   - Keep pdf-lib dynamically imported via buildMatrBidBriefPdfBytes only on export click.
- *   - Use semantic Tailwind v4 tokens (surface-50..900, primary-*, state-*, focus-ring);
- *     never use surface-950 inside /app/*.
+ *   - Use semantic Tailwind v4 tokens (bg-canvas/bg-elevated/bg-muted, text-fg-*, border-border-*, primary-*, state-*, focus-ring).
  * ============================================================
  */
 
@@ -487,15 +486,15 @@ export const DisposalsPage: React.FC = () => {
   return (
     <div className="mx-auto flex w-full max-w-7xl flex-col gap-6 px-4 py-6 sm:px-6 lg:px-8">
       {/* Page Header */}
-      <header className="flex flex-col justify-between gap-4 border-b border-surface-200 pb-5 lg:flex-row lg:items-center">
+      <header className="flex flex-col justify-between gap-4 border-b border-border-default pb-5 lg:flex-row lg:items-center">
         <div className="min-w-0 space-y-1">
           <div className="flex items-center gap-2.5">
             <Gavel className="h-6 w-6 text-primary-600" aria-hidden="true" />
-            <h1 className="text-2xl font-bold tracking-tight text-surface-900">
+            <h1 className="text-2xl font-bold tracking-tight text-fg-primary">
               Municipal Property Disposals
             </h1>
           </div>
-          <p className="text-sm text-surface-600">
+          <p className="text-sm text-fg-secondary">
             Screen City of Cape Town MATR land releases joined to verified cadastre polygons,
             DMS 2015 bulk &amp; parking concessions, Section 13quat UDZ rules, and FY2025 rates.
           </p>
@@ -506,8 +505,8 @@ export const DisposalsPage: React.FC = () => {
             <span
               className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium ${
                 payload.commercialClearance.approved
-                  ? 'border-state-success/40 bg-state-success/10 text-surface-900'
-                  : 'border-state-warning/40 bg-state-warning/10 text-surface-900'
+                  ? 'border-state-success/40 bg-state-success/10 text-fg-primary'
+                  : 'border-state-warning/40 bg-state-warning/10 text-fg-primary'
               }`}
             >
               {payload.commercialClearance.approved ? (
@@ -541,7 +540,7 @@ export const DisposalsPage: React.FC = () => {
       {isOffline && (
         <div
           role="alert"
-          className="flex items-center gap-3 rounded-lg border border-state-warning/40 bg-state-warning/10 px-4 py-3 text-sm text-surface-900"
+          className="flex items-center gap-3 rounded-lg border border-state-warning/40 bg-state-warning/10 px-4 py-3 text-sm text-fg-primary"
         >
           <WifiOff className="h-5 w-5 shrink-0 text-state-warning" aria-hidden="true" />
           <span>You are currently offline. Live municipal disposal updates will resume when reconnected.</span>
@@ -551,7 +550,7 @@ export const DisposalsPage: React.FC = () => {
       {isSlowNetwork && loadState === 'loading' && (
         <div
           role="status"
-          className="flex items-center gap-3 rounded-lg border border-primary-300 bg-primary-50/70 px-4 py-3 text-sm text-surface-900"
+          className="flex items-center gap-3 rounded-lg border border-primary-300 bg-primary-50/70 px-4 py-3 text-sm text-fg-primary"
         >
           <Clock className="h-5 w-5 shrink-0 text-primary-700" aria-hidden="true" />
           <span>Joining municipal disposal records with City of Cape Town spatial services — this is taking longer than usual.</span>
@@ -561,10 +560,10 @@ export const DisposalsPage: React.FC = () => {
       {payload && payload.partialFailures.length > 0 && (
         <div
           role="status"
-          className="rounded-lg border border-state-warning/40 bg-state-warning/10 px-4 py-3 text-xs text-surface-900"
+          className="rounded-lg border border-state-warning/40 bg-state-warning/10 px-4 py-3 text-xs text-fg-primary"
         >
           <p className="font-semibold">Partial upstream degradation</p>
-          <ul className="mt-1 list-disc pl-5 text-surface-700">
+          <ul className="mt-1 list-disc pl-5 text-fg-secondary">
             {payload.partialFailures.map((msg) => (
               <li key={msg}>{msg}</li>
             ))}
@@ -574,28 +573,28 @@ export const DisposalsPage: React.FC = () => {
 
       {/* Auth / Error / Offline Blocking States */}
       {loadState === 'unauthorized' && (
-        <div className="flex flex-col items-center justify-center gap-3 rounded-xl border border-surface-200 bg-surface-50 p-10 text-center">
+        <div className="flex flex-col items-center justify-center gap-3 rounded-xl border border-border-default bg-elevated p-10 text-center">
           <Lock className="h-8 w-8 text-primary-600" aria-hidden="true" />
-          <h2 className="text-lg font-semibold text-surface-900">Sign in required</h2>
-          <p className="max-w-md text-sm text-surface-600">{errorMessage}</p>
+          <h2 className="text-lg font-semibold text-fg-primary">Sign in required</h2>
+          <p className="max-w-md text-sm text-fg-secondary">{errorMessage}</p>
         </div>
       )}
 
       {loadState === 'forbidden' && (
-        <div className="flex flex-col items-center justify-center gap-3 rounded-xl border border-surface-200 bg-surface-50 p-10 text-center">
+        <div className="flex flex-col items-center justify-center gap-3 rounded-xl border border-border-default bg-elevated p-10 text-center">
           <ShieldAlert className="h-8 w-8 text-state-error" aria-hidden="true" />
-          <h2 className="text-lg font-semibold text-surface-900">Access restricted</h2>
-          <p className="max-w-md text-sm text-surface-600">{errorMessage}</p>
+          <h2 className="text-lg font-semibold text-fg-primary">Access restricted</h2>
+          <p className="max-w-md text-sm text-fg-secondary">{errorMessage}</p>
         </div>
       )}
 
       {(loadState === 'error' || loadState === 'offline') && (
-        <div className="flex flex-col items-center justify-center gap-3 rounded-xl border border-surface-200 bg-surface-50 p-10 text-center">
+        <div className="flex flex-col items-center justify-center gap-3 rounded-xl border border-border-default bg-elevated p-10 text-center">
           <AlertTriangle className="h-8 w-8 text-state-warning" aria-hidden="true" />
-          <h2 className="text-lg font-semibold text-surface-900">
+          <h2 className="text-lg font-semibold text-fg-primary">
             {loadState === 'offline' ? 'Offline' : 'Unable to load municipal disposals'}
           </h2>
-          <p className="max-w-md text-sm text-surface-600">{errorMessage}</p>
+          <p className="max-w-md text-sm text-fg-secondary">{errorMessage}</p>
           <Button type="button" variant="primary" onClick={() => void fetchDisposals()} className="min-h-[44px]">
             Retry
           </Button>
@@ -607,11 +606,11 @@ export const DisposalsPage: React.FC = () => {
         <div className="space-y-4" aria-busy="true" aria-label="Loading municipal disposals">
           <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
             {[1, 2, 3, 4].map((i) => (
-              <div key={i} className="h-20 rounded-xl border border-surface-200 bg-surface-100" />
+              <div key={i} className="h-20 rounded-xl border border-border-default bg-muted" />
             ))}
           </div>
-          <div className="h-72 rounded-xl border border-surface-200 bg-surface-100" />
-          <div className="h-64 rounded-xl border border-surface-200 bg-surface-100" />
+          <div className="h-72 rounded-xl border border-border-default bg-muted" />
+          <div className="h-64 rounded-xl border border-border-default bg-muted" />
         </div>
       )}
 
@@ -620,33 +619,33 @@ export const DisposalsPage: React.FC = () => {
         <>
           {/* KPI Summary Strip */}
           <section aria-label="Disposal screening summary" className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-            <div className="rounded-xl border border-surface-200 bg-surface-50 p-4 shadow-sm">
-              <p className="text-xs font-medium text-surface-600">Visible Disposals</p>
-              <p className="mt-1 text-2xl font-bold tabular-nums text-surface-900">
+            <div className="rounded-xl border border-border-default bg-elevated p-4 shadow-sm">
+              <p className="text-xs font-medium text-fg-secondary">Visible Disposals</p>
+              <p className="mt-1 text-2xl font-bold tabular-nums text-fg-primary">
                 {filteredItems.length}
               </p>
-              <p className="mt-0.5 text-xs text-surface-600">
+              <p className="mt-0.5 text-xs text-fg-secondary">
                 {matchedCount} matched · {unmatchedCount} unmatched
               </p>
             </div>
-            <div className="rounded-xl border border-surface-200 bg-surface-50 p-4 shadow-sm">
-              <p className="text-xs font-medium text-surface-600">Section 13quat UDZ Eligible</p>
-              <p className="mt-1 text-2xl font-bold tabular-nums text-surface-900">{udzCount}</p>
-              <p className="mt-0.5 text-xs text-surface-600">Indicative spatial join</p>
+            <div className="rounded-xl border border-border-default bg-elevated p-4 shadow-sm">
+              <p className="text-xs font-medium text-fg-secondary">Section 13quat UDZ Eligible</p>
+              <p className="mt-1 text-2xl font-bold tabular-nums text-fg-primary">{udzCount}</p>
+              <p className="mt-0.5 text-xs text-fg-secondary">Indicative spatial join</p>
             </div>
-            <div className="rounded-xl border border-surface-200 bg-surface-50 p-4 shadow-sm">
-              <p className="text-xs font-medium text-surface-600">PT1 / PT2 Parking Relief</p>
-              <p className="mt-1 text-2xl font-bold tabular-nums text-surface-900">
+            <div className="rounded-xl border border-border-default bg-elevated p-4 shadow-sm">
+              <p className="text-xs font-medium text-fg-secondary">PT1 / PT2 Parking Relief</p>
+              <p className="mt-1 text-2xl font-bold tabular-nums text-fg-primary">
                 {ptReliefCount}
               </p>
-              <p className="mt-0.5 text-xs text-surface-600">Reduced parking bay zones</p>
+              <p className="mt-0.5 text-xs text-fg-secondary">Reduced parking bay zones</p>
             </div>
-            <div className="rounded-xl border border-surface-200 bg-surface-50 p-4 shadow-sm">
-              <p className="text-xs font-medium text-surface-600">Data Freshness</p>
-              <p className="mt-1 text-sm font-semibold tabular-nums text-surface-900">
+            <div className="rounded-xl border border-border-default bg-elevated p-4 shadow-sm">
+              <p className="text-xs font-medium text-fg-secondary">Data Freshness</p>
+              <p className="mt-1 text-sm font-semibold tabular-nums text-fg-primary">
                 {payload.provenance.fetchedAt.slice(0, 10)}
               </p>
-              <p className="mt-0.5 text-xs text-surface-600">
+              <p className="mt-0.5 text-xs text-fg-secondary">
                 {payload.provenance.cacheHit ? 'Cached server join' : 'Live CoCT ODP join'}
               </p>
             </div>
@@ -655,15 +654,15 @@ export const DisposalsPage: React.FC = () => {
           {/* Multi-Facet Filters */}
           <section
             aria-label="Filter municipal disposals"
-            className="grid grid-cols-1 gap-3 rounded-xl border border-surface-200 bg-surface-50 p-4 shadow-sm sm:grid-cols-2 lg:grid-cols-5"
+            className="grid grid-cols-1 gap-3 rounded-xl border border-border-default bg-elevated p-4 shadow-sm sm:grid-cols-2 lg:grid-cols-5"
           >
             <div className="flex flex-col gap-1">
-              <label htmlFor={searchInputId} className="text-xs font-medium text-surface-700">
+              <label htmlFor={searchInputId} className="text-xs font-medium text-fg-secondary">
                 Suburb / Erf / Zoning
               </label>
               <div className="relative">
                 <Search
-                  className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-surface-500"
+                  className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-fg-secondary"
                   aria-hidden="true"
                 />
                 <input
@@ -672,20 +671,20 @@ export const DisposalsPage: React.FC = () => {
                   value={rawSearch}
                   onChange={(e) => setRawSearch(e.target.value)}
                   placeholder="e.g. Woodstock, 1029, MU2"
-                  className="min-h-[44px] w-full rounded-lg border border-border-control bg-surface-50 pl-9 pr-3 text-sm text-surface-900 placeholder:text-fg-placeholder focus-ring"
+                  className="min-h-[44px] w-full rounded-lg border border-border-control bg-elevated pl-9 pr-3 text-sm text-fg-primary placeholder:text-fg-placeholder focus-ring"
                 />
               </div>
             </div>
 
             <div className="flex flex-col gap-1">
-              <label htmlFor={methodSelectId} className="text-xs font-medium text-surface-700">
+              <label htmlFor={methodSelectId} className="text-xs font-medium text-fg-secondary">
                 Disposal Method
               </label>
               <select
                 id={methodSelectId}
                 value={methodFilter}
                 onChange={(e) => setMethodFilter(e.target.value)}
-                className="min-h-[44px] w-full rounded-lg border border-border-control bg-surface-50 px-3 text-sm text-surface-900 focus-ring"
+                className="min-h-[44px] w-full rounded-lg border border-border-control bg-elevated px-3 text-sm text-fg-primary focus-ring"
               >
                 <option value="all">All Methods</option>
                 {disposalMethods.map((m) => (
@@ -697,7 +696,7 @@ export const DisposalsPage: React.FC = () => {
             </div>
 
             <div className="flex flex-col gap-1">
-              <label htmlFor={maxPriceInputId} className="text-xs font-medium text-surface-700">
+              <label htmlFor={maxPriceInputId} className="text-xs font-medium text-fg-secondary">
                 Max Reserve / Bulk m² (ZAR)
               </label>
               <input
@@ -708,19 +707,19 @@ export const DisposalsPage: React.FC = () => {
                 value={maxReservePerBulkSqm}
                 onChange={(e) => setMaxReservePerBulkSqm(e.target.value)}
                 placeholder="e.g. 5000"
-                className="min-h-[44px] w-full rounded-lg border border-border-control bg-surface-50 px-3 text-sm text-surface-900 placeholder:text-fg-placeholder focus-ring"
+                className="min-h-[44px] w-full rounded-lg border border-border-control bg-elevated px-3 text-sm text-fg-primary placeholder:text-fg-placeholder focus-ring"
               />
             </div>
 
             <div className="flex flex-col gap-1">
-              <label htmlFor={udzSelectId} className="text-xs font-medium text-surface-700">
+              <label htmlFor={udzSelectId} className="text-xs font-medium text-fg-secondary">
                 Section 13quat UDZ
               </label>
               <select
                 id={udzSelectId}
                 value={udzFilter}
                 onChange={(e) => setUdzFilter(e.target.value as 'all' | 'eligible' | 'outside')}
-                className="min-h-[44px] w-full rounded-lg border border-border-control bg-surface-50 px-3 text-sm text-surface-900 focus-ring"
+                className="min-h-[44px] w-full rounded-lg border border-border-control bg-elevated px-3 text-sm text-fg-primary focus-ring"
               >
                 <option value="all">All Parcels</option>
                 <option value="eligible">UDZ Eligible Only</option>
@@ -729,7 +728,7 @@ export const DisposalsPage: React.FC = () => {
             </div>
 
             <div className="flex flex-col gap-1">
-              <label htmlFor={matchSelectId} className="text-xs font-medium text-surface-700">
+              <label htmlFor={matchSelectId} className="text-xs font-medium text-fg-secondary">
                 Cadastre Status
               </label>
               <select
@@ -738,7 +737,7 @@ export const DisposalsPage: React.FC = () => {
                 onChange={(e) =>
                   setMatchFilter(e.target.value as 'all' | 'MATCHED' | 'UNMATCHED_CADASTRE')
                 }
-                className="min-h-[44px] w-full rounded-lg border border-border-control bg-surface-50 px-3 text-sm text-surface-900 focus-ring"
+                className="min-h-[44px] w-full rounded-lg border border-border-control bg-elevated px-3 text-sm text-fg-primary focus-ring"
               >
                 <option value="all">Matched &amp; Unmatched</option>
                 <option value="MATCHED">Matched Cadastre Only</option>
@@ -779,12 +778,12 @@ export const DisposalsPage: React.FC = () => {
 
           {/* Sortable Underwriting Table */}
           {sortedItems.length === 0 ? (
-            <div className="flex flex-col items-center justify-center gap-3 rounded-xl border border-surface-200 bg-surface-50 p-10 text-center">
-              <Gavel className="h-8 w-8 text-surface-500" aria-hidden="true" />
-              <h2 className="text-base font-semibold text-surface-900">
+            <div className="flex flex-col items-center justify-center gap-3 rounded-xl border border-border-default bg-elevated p-10 text-center">
+              <Gavel className="h-8 w-8 text-fg-secondary" aria-hidden="true" />
+              <h2 className="text-base font-semibold text-fg-primary">
                 No municipal disposals match your filters
               </h2>
-              <p className="max-w-md text-sm text-surface-600">
+              <p className="max-w-md text-sm text-fg-secondary">
                 Adjust or clear your suburb, reserve price per bulk m², or UDZ filters to view all
                 available municipal disposal records.
               </p>
@@ -795,7 +794,7 @@ export const DisposalsPage: React.FC = () => {
           ) : (
             <section
               aria-label="Municipal disposals underwriting table"
-              className="overflow-hidden rounded-xl border border-surface-200 bg-surface-50 shadow-sm"
+              className="overflow-hidden rounded-xl border border-border-default bg-elevated shadow-sm"
             >
               <div className="overflow-x-auto">
                 <Table className="w-full text-left text-sm">
@@ -803,7 +802,7 @@ export const DisposalsPage: React.FC = () => {
                     City of Cape Town municipal property disposals joined with cadastre, bulk rights,
                     parking relief, and UDZ underwriting
                   </caption>
-                  <thead className="border-b border-surface-200 bg-surface-100 text-xs font-semibold uppercase tracking-wide text-surface-700">
+                  <thead className="border-b border-border-default bg-muted text-xs font-semibold uppercase tracking-wide text-fg-secondary">
                     <tr>
                       <SortableTableHead
                         scope="col"
@@ -894,7 +893,7 @@ export const DisposalsPage: React.FC = () => {
                       </th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-surface-200">
+                  <tbody className="divide-y divide-border-default">
                     {sortedItems.map((item) => {
                       const isSelected = item.id === selectedId;
                       const isMatched = item.cadastreMatchStatus === 'MATCHED';
@@ -904,36 +903,36 @@ export const DisposalsPage: React.FC = () => {
                           className={
                             isSelected
                               ? 'bg-primary-50/70'
-                              : 'bg-surface-50 hover:bg-surface-100/70'
+                              : 'bg-elevated hover:bg-muted/70'
                           }
                         >
-                          <td className="px-4 py-3 font-semibold tabular-nums text-surface-900">
+                          <td className="px-4 py-3 font-semibold tabular-nums text-fg-primary">
                             {item.erfNumber}
                           </td>
                           <td className="px-4 py-3">
-                            <p className="font-medium text-surface-900">{item.suburb}</p>
-                            <p className="text-xs text-surface-600">{item.disposalMethod}</p>
+                            <p className="font-medium text-fg-primary">{item.suburb}</p>
+                            <p className="text-xs text-fg-secondary">{item.disposalMethod}</p>
                           </td>
                           <td className="px-4 py-3">
                             {isMatched ? (
                               <div className="space-y-0.5">
-                                <span className="inline-flex rounded-full border border-state-success/40 bg-state-success/10 px-2 py-0.5 text-xs font-medium text-surface-900">
+                                <span className="inline-flex rounded-full border border-state-success/40 bg-state-success/10 px-2 py-0.5 text-xs font-medium text-fg-primary">
                                   {item.zoningCode ?? 'Unavailable'}
                                 </span>
-                                <p className="text-xs tabular-nums text-surface-600">
+                                <p className="text-xs tabular-nums text-fg-secondary">
                                   {formatSqmCell(item.erfAreaSqm)}
                                 </p>
                               </div>
                             ) : (
-                              <span className="inline-flex items-center gap-1 rounded-full border border-state-warning/40 bg-state-warning/15 px-2 py-0.5 text-xs font-semibold text-surface-900">
+                              <span className="inline-flex items-center gap-1 rounded-full border border-state-warning/40 bg-state-warning/15 px-2 py-0.5 text-xs font-semibold text-fg-primary">
                                 UNMATCHED_CADASTRE
                               </span>
                             )}
                           </td>
-                          <td className="px-4 py-3 font-medium tabular-nums text-surface-900">
+                          <td className="px-4 py-3 font-medium tabular-nums text-fg-primary">
                             {formatZarCell(item.reservePriceZar)}
                           </td>
-                          <td className="px-4 py-3 tabular-nums text-surface-800">
+                          <td className="px-4 py-3 tabular-nums text-fg-primary">
                             {formatSqmCell(item.underwriting.maxGfaSqm)}
                           </td>
                           <td className="px-4 py-3 font-semibold tabular-nums text-primary-700">
@@ -941,33 +940,33 @@ export const DisposalsPage: React.FC = () => {
                           </td>
                           <td className="px-4 py-3 text-xs">
                             <div className="flex flex-wrap gap-1.5">
-                              <span className="rounded-md bg-surface-200 px-2 py-0.5 font-medium text-surface-800">
+                              <span className="rounded-md bg-muted px-2 py-0.5 font-medium text-fg-primary">
                                 {item.spatialContext.parkingZone ?? 'Unavailable'}
                               </span>
                               {item.spatialContext.udz ? (
                                 <span
                                   className={`rounded-md px-2 py-0.5 font-medium ${
                                     item.spatialContext.udz.isEligible
-                                      ? 'bg-state-success/15 text-surface-900'
-                                      : 'bg-surface-200 text-surface-700'
+                                      ? 'bg-state-success/15 text-fg-primary'
+                                      : 'bg-muted text-fg-secondary'
                                   }`}
                                 >
                                   {item.spatialContext.udz.isEligible ? 'UDZ Eligible' : 'Outside UDZ'}
                                 </span>
                               ) : (
-                                <span className="rounded-md bg-surface-200 px-2 py-0.5 text-surface-700">
+                                <span className="rounded-md bg-muted px-2 py-0.5 text-fg-secondary">
                                   Unavailable
                                 </span>
                               )}
                             </div>
                           </td>
-                          <td className="px-4 py-3 tabular-nums text-surface-900">
+                          <td className="px-4 py-3 tabular-nums text-fg-primary">
                             {item.underwriting.housingSuitability ? (
                               <span className="font-semibold">
                                 {item.underwriting.housingSuitability.compositeScore}/100
                               </span>
                             ) : (
-                              <span className="text-surface-600">Unavailable</span>
+                              <span className="text-fg-secondary">Unavailable</span>
                             )}
                           </td>
                           <td className="px-4 py-3 text-right">
@@ -992,17 +991,17 @@ export const DisposalsPage: React.FC = () => {
           )}
 
           {/* Mandatory Attribution & Non-Advisory Footer */}
-          <footer className="space-y-1.5 rounded-xl border border-surface-200 bg-surface-100/70 p-4 text-xs text-surface-600">
+          <footer className="space-y-1.5 rounded-xl border border-border-default bg-muted/70 p-4 text-xs text-fg-secondary">
             <p>
-              <strong className="text-surface-800">Open Data Attribution:</strong>{' '}
+              <strong className="text-fg-primary">Open Data Attribution:</strong>{' '}
               {payload.provenance.attribution} ({payload.provenance.license}).
             </p>
             <p>
-              <strong className="text-surface-800">GV2025 Disclaimer:</strong>{' '}
+              <strong className="text-fg-primary">GV2025 Disclaimer:</strong>{' '}
               {payload.provenance.disclaimers.gv2025}
             </p>
             <p>
-              <strong className="text-surface-800">MATR Disclaimer:</strong>{' '}
+              <strong className="text-fg-primary">MATR Disclaimer:</strong>{' '}
               {payload.provenance.disclaimers.matr}
             </p>
           </footer>
