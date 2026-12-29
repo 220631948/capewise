@@ -40,6 +40,9 @@
  *     Tabbed parcel analysis UI; bookmark/compare updates; unified PDF dossier export
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Added lazy-loaded 'subdivision' tab (Subdivision & Conveyancing)
+ *     mounting SubdivisionYieldPanel and ConveyancingRegisterPanel with POPIA-safe
+ *     Conveyancer's Certificate Pack export.
  *   - 2026-12-27: Wrapped ParcelDetailPage in shared ParcelDetailProvider so child
  *     panels (RatesServicesScorecard, ComparableSalesPanel) read one strict cadastre
  *     lookup; removed duplicate FutureValuationMLPanel mount from market tab;
@@ -96,6 +99,8 @@ import { calculatePropertyValuation } from '@/services/valuationService';
 import { fetchActiveTenantBranding } from '@/services/branding/clientBranding';
 import { buildBrandedFilename } from '@/services/branding/pdfBrandingAdapter';
 import type { LinkProjectMode } from '@/components/workspace/LinkToProjectDialog';
+import type { SubdivisionYieldResult } from '@/types/subdivisionYield';
+import { summarizeConveyancingClearance } from '@/types/conveyancing';
 import { useCompareState, MAX_COMPARE_ITEMS } from '@/contexts/CompareContext';
 import { ParcelDetailProvider, useParcelDetail } from '@/contexts/ParcelDetailContext';
 import { normalizeCompareParcelRecord } from '@/utils/compareParcelData';
@@ -148,6 +153,16 @@ const LinkToProjectDialog = lazy(() =>
 const ParcelPrintReportController = lazy(() =>
   import('@/components/report/ParcelPrintReportController').then((m) => ({
     default: m.ParcelPrintReportController,
+  }))
+);
+const SubdivisionYieldPanel = lazy(() =>
+  import('@/components/planning/permitwise/SubdivisionYieldPanel').then((m) => ({
+    default: m.SubdivisionYieldPanel,
+  }))
+);
+const ConveyancingRegisterPanel = lazy(() =>
+  import('@/components/planning/permitwise/ConveyancingRegisterPanel').then((m) => ({
+    default: m.ConveyancingRegisterPanel,
   }))
 );
 
@@ -230,6 +245,8 @@ const ParcelDetailPageContent = () => {
   const { addToCompare, isComparing, removeFromCompare } = useCompareState();
   const { bookmarks } = useBookmarks();
   const [isStreetViewLoaded, setIsStreetViewLoaded] = useState(false);
+  const [subdivisionResult, setSubdivisionResult] = useState<SubdivisionYieldResult | null>(null);
+  const [hasRestrictiveSubdivisionClause, setHasRestrictiveSubdivisionClause] = useState(false);
 
   const parcelTitleOverride = parcelData?.erfNumber
     ? `ERF ${parcelData.erfNumber}`
@@ -425,6 +442,7 @@ const ParcelDetailPageContent = () => {
   const tabs = [
     { id: 'summary', label: 'Summary' },
     { id: 'zoning', label: 'Zoning & Land Use' },
+    { id: 'subdivision', label: 'Subdivision & Conveyancing' },
     { id: 'tax_udz', label: 'Tax & UDZ' },
     { id: 'risk', label: 'Risk Analysis' },
     { id: 'market', label: 'Market & Valuation' },
@@ -1151,6 +1169,54 @@ const ParcelDetailPageContent = () => {
                   qualityBadge: "verified"
                 }}
               />
+          </TabsContent>
+          <TabsContent value="subdivision" className="mt-0 space-y-6">
+              <Suspense fallback={<TabPanelSkeleton heightClass="h-80" />}>
+                <SubdivisionYieldPanel
+                  erfNumber={parcelData?.erfNumber || parcelId}
+                  sg26Code={
+                    (parcelData?.properties?.SG26_CODE as string | undefined) ||
+                    (parcelData?.properties?.SG21_CODE as string | undefined) ||
+                    undefined
+                  }
+                  zoningCode={parcelData?.zoning}
+                  erfAreaSqm={parcelData?.properties?.SHAPE_Area ?? null}
+                  coordinates={
+                    parcelData?.center && isValidCoordinate(parcelData.center.lng, parcelData.center.lat)
+                      ? [parcelData.center.lng, parcelData.center.lat]
+                      : undefined
+                  }
+                  hasRestrictiveSubdivisionClause={hasRestrictiveSubdivisionClause}
+                  onResultChange={setSubdivisionResult}
+                />
+                <ConveyancingRegisterPanel
+                  parcel={{
+                    parcelId: parcelId || parcelData?.id,
+                    erfNumber: parcelData?.erfNumber || parcelId || 'Unknown',
+                    sg26Code:
+                      (parcelData?.properties?.SG26_CODE as string | undefined) ||
+                      (parcelData?.properties?.SG21_CODE as string | undefined) ||
+                      undefined,
+                    suburb: parcelData?.suburb || parcelData?.allotmentArea || 'Cape Town',
+                    municipality: 'City of Cape Town',
+                    areaSqm: parcelData?.properties?.SHAPE_Area,
+                    zoningCode: parcelData?.zoning,
+                    coordinates:
+                      parcelData?.center && isValidCoordinate(parcelData.center.lng, parcelData.center.lat)
+                        ? [parcelData.center.lng, parcelData.center.lat]
+                        : undefined,
+                  }}
+                  subdivisionResult={subdivisionResult}
+                  automatedBlocker={{
+                    verdict: 'INSUFFICIENT_EVIDENCE',
+                    hasUnverifiedCoreLayers: true,
+                  }}
+                  onRegisterChange={(reg) => {
+                    const summary = summarizeConveyancingClearance(reg);
+                    setHasRestrictiveSubdivisionClause(summary.hasSubdivisionBanClause);
+                  }}
+                />
+              </Suspense>
           </TabsContent>
           <TabsContent value="tax_udz" className="mt-0 space-y-6 bg-elevated rounded-lg border border-border-default p-6 shadow-sm">
               <Suspense fallback={<TabPanelSkeleton heightClass="h-80" />}>

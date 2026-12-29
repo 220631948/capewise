@@ -31,6 +31,9 @@
  *   Output: Statutory rights matrix and regulatory determination match
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Extended DmsZoneRules with subdivision minimum erf size
+ *     thresholds (including subzones), panhandle access width (3-4 m), and
+ *     minimum street frontage rules for supported residential and mixed-use zones.
  *   - 2026-10-14: Created for PBI-026 / FEAT-PERM-001 PermitWise Permitting Engine.
  *
  * AI AGENT NOTES:
@@ -93,6 +96,18 @@ export interface DmsZoneRules {
     pt1Ratio?: number;
     pt2Ratio?: number;
   };
+  /** Base minimum erf size in m² for single-erf subdivision under DMS 2015. */
+  minErfSizeSqm?: number;
+  /** Optional subzone or overlay minimum erf size overrides in m² keyed by subzone code. */
+  subzoneMinErfSizeSqm?: Record<string, number>;
+  /** Minimum compliant panhandle access width in meters (typically 3.0m - 4.0m under DMS 2015). */
+  panhandleMinWidthM?: number;
+  /** Upper bound of standard panhandle access width band in meters. */
+  panhandleMaxWidthM?: number;
+  /** Minimum direct street frontage width in meters per subdivided erf. */
+  minStreetFrontageM?: number;
+  /** Whether single-erf subdivision is supported under standard DMS 2015 parameters. */
+  subdivisionAllowed?: boolean;
 }
 
 export type RegulatoryStatus =
@@ -247,6 +262,20 @@ export const DMS_2015_RULES_MATRIX: Record<string, DmsZoneRules> = {
     streetSetbackM: 3.5,
     commonSetbackM: 3.0,
     parkingRules: { standardRatio: 1.0, pt1Ratio: 0.5, pt2Ratio: 0.0 },
+    minErfSizeSqm: 350,
+    subzoneMinErfSizeSqm: {
+      'SR1-150': 150,
+      'SR1-350': 350,
+      'SR1-500': 500,
+      'SR1-650': 650,
+      'SR1-1000': 1000,
+      'SR1-2000': 2000,
+      'SR1-4000': 4000,
+    },
+    panhandleMinWidthM: 3.0,
+    panhandleMaxWidthM: 4.0,
+    minStreetFrontageM: 10.0,
+    subdivisionAllowed: true,
   },
 
   SR2: {
@@ -290,6 +319,17 @@ export const DMS_2015_RULES_MATRIX: Record<string, DmsZoneRules> = {
     maxFloorFactor: 1.0,
     maxCoveragePct: 80,
     maxHeightM: 8.0,
+    streetSetbackM: 1.0,
+    commonSetbackM: 0.0,
+    minErfSizeSqm: 120,
+    subzoneMinErfSizeSqm: {
+      'SR2-120': 120,
+      'SR2-200': 200,
+    },
+    panhandleMinWidthM: 3.0,
+    panhandleMaxWidthM: 4.0,
+    minStreetFrontageM: 6.0,
+    subdivisionAllowed: true,
   },
 
   GR1: {
@@ -325,6 +365,17 @@ export const DMS_2015_RULES_MATRIX: Record<string, DmsZoneRules> = {
     maxFloorFactor: 0.75,
     maxCoveragePct: 50,
     maxHeightM: 8.5,
+    streetSetbackM: 3.0,
+    commonSetbackM: 3.0,
+    minErfSizeSqm: 250,
+    subzoneMinErfSizeSqm: {
+      'GR1-250': 250,
+      'GR1-350': 350,
+    },
+    panhandleMinWidthM: 3.5,
+    panhandleMaxWidthM: 4.0,
+    minStreetFrontageM: 12.0,
+    subdivisionAllowed: true,
   },
 
   GR2: {
@@ -368,6 +419,17 @@ export const DMS_2015_RULES_MATRIX: Record<string, DmsZoneRules> = {
     maxFloorFactor: 1.0,
     maxCoveragePct: 60,
     maxHeightM: 15.0,
+    streetSetbackM: 4.5,
+    commonSetbackM: 4.5,
+    minErfSizeSqm: 400,
+    subzoneMinErfSizeSqm: {
+      'GR2-400': 400,
+      'GR2-600': 600,
+    },
+    panhandleMinWidthM: 4.0,
+    panhandleMaxWidthM: 4.0,
+    minStreetFrontageM: 15.0,
+    subdivisionAllowed: true,
   },
 
   GR4: {
@@ -409,6 +471,17 @@ export const DMS_2015_RULES_MATRIX: Record<string, DmsZoneRules> = {
     maxFloorFactor: 1.5,
     maxCoveragePct: 60,
     maxHeightM: 24.0,
+    streetSetbackM: 4.5,
+    commonSetbackM: 4.5,
+    minErfSizeSqm: 600,
+    subzoneMinErfSizeSqm: {
+      'GR4-600': 600,
+      'GR4-1000': 1000,
+    },
+    panhandleMinWidthM: 4.0,
+    panhandleMaxWidthM: 4.0,
+    minStreetFrontageM: 18.0,
+    subdivisionAllowed: true,
   },
 
   GB1: {
@@ -455,6 +528,11 @@ export const DMS_2015_RULES_MATRIX: Record<string, DmsZoneRules> = {
     maxFloorFactor: 1.5,
     maxCoveragePct: 100,
     maxHeightM: 15.0,
+    minErfSizeSqm: 300,
+    panhandleMinWidthM: 4.0,
+    panhandleMaxWidthM: 4.0,
+    minStreetFrontageM: 12.0,
+    subdivisionAllowed: true,
   },
 
   GB4: {
@@ -576,6 +654,17 @@ export const DMS_2015_RULES_MATRIX: Record<string, DmsZoneRules> = {
     maxFloorFactor: 1.5,
     maxCoveragePct: 75,
     maxHeightM: 15.0,
+    streetSetbackM: 0.0,
+    commonSetbackM: 3.0,
+    minErfSizeSqm: 300,
+    subzoneMinErfSizeSqm: {
+      'MU1-300': 300,
+      'MU1-500': 500,
+    },
+    panhandleMinWidthM: 3.5,
+    panhandleMaxWidthM: 4.0,
+    minStreetFrontageM: 12.0,
+    subdivisionAllowed: true,
   },
 
   MU2: {
@@ -614,6 +703,17 @@ export const DMS_2015_RULES_MATRIX: Record<string, DmsZoneRules> = {
     maxFloorFactor: 4.0,
     maxCoveragePct: 100,
     maxHeightM: 25.0,
+    streetSetbackM: 0.0,
+    commonSetbackM: 3.0,
+    minErfSizeSqm: 450,
+    subzoneMinErfSizeSqm: {
+      'MU2-450': 450,
+      'MU2-800': 800,
+    },
+    panhandleMinWidthM: 4.0,
+    panhandleMaxWidthM: 4.0,
+    minStreetFrontageM: 15.0,
+    subdivisionAllowed: true,
   },
 
   GI1: {

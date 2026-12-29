@@ -34,6 +34,9 @@
  *     projects list; writes to the `saved_projects` collection
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Added optional conveyancingRegister (title deeds, servitudes,
+ *     MPBL s42(g) restrictive clauses, and MPBL s137 clearance milestones) to
+ *     SavedProject and tenant-scoped updateConveyancingRegister persistence.
  *   - 2026-12-26: updateProject now rethrows Firestore write failures so callers
  *     can confirm persistence before reporting success; added optional linkedParcel
  *     model to SavedProject along with linkProjectParcel and unlinkProjectParcel
@@ -56,6 +59,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import { withFirestoreRetry } from '@/lib/firestoreRetry';
 import { compareByUpdatedAtDesc } from '@/lib/firestoreUtils';
 import type { StatutoryParcelSource } from '@/types/statutoryDossier';
+import type { ConveyancingRegister } from '@/types/conveyancing';
 
 export interface LinkedProjectParcel {
   parcelId: string;
@@ -77,6 +81,7 @@ export interface SavedProject {
   pinnedMapId?: string;
   linkedSavedMapIds: string[];
   linkedParcel?: LinkedProjectParcel | null;
+  conveyancingRegister?: ConveyancingRegister | null;
   bookmarkIds: string[];
   sourceRefs: string[];
   mapState?: any;
@@ -84,7 +89,28 @@ export interface SavedProject {
   updatedAt: any;
 }
 
-export function useProjects() {
+export interface UseProjectsReturn {
+  projects: SavedProject[];
+  isLoading: boolean;
+  error: string | null;
+  fetchProjects: (isMounted?: boolean) => Promise<void>;
+  createProject: (title: string, description?: string) => Promise<string>;
+  updateProject: (id: string, updates: Partial<SavedProject>) => Promise<void>;
+  deleteProject: (id: string) => Promise<void>;
+  linkSavedMap: (projectId: string, mapId: string) => Promise<void>;
+  unlinkSavedMap: (projectId: string, mapId: string) => Promise<void>;
+  linkProjectParcel: (
+    projectId: string,
+    parcel: Omit<LinkedProjectParcel, 'linkedAt'> & { linkedAt?: string }
+  ) => Promise<LinkedProjectParcel>;
+  unlinkProjectParcel: (projectId: string) => Promise<void>;
+  updateConveyancingRegister?: (
+    projectId: string,
+    register: ConveyancingRegister
+  ) => Promise<ConveyancingRegister>;
+}
+
+export function useProjects(): UseProjectsReturn {
   const { user } = useAuth();
   const [projects, setProjects] = useState<SavedProject[]>([]);
   const [isLoading, setIsLoading] = useState(false);
@@ -290,6 +316,34 @@ export function useProjects() {
     await fetchProjects();
   }, [user, fetchProjects]);
 
+  const updateConveyancingRegister = useCallback(async (
+    projectId: string,
+    register: ConveyancingRegister
+  ) => {
+    if (!user) throw new Error('Must be logged in.');
+    if (!projectId || projectId.startsWith('proj-default-') || projectId === 'default-workspace') {
+      throw new Error('Cannot update conveyancing register on the default workspace.');
+    }
+    const [{ db }, { doc, serverTimestamp }, { updateDoc, waitForAuthToBeReady }] = await Promise.all([
+      loadFirebaseModule(),
+      loadFirestore(),
+      loadSafeFirestore(),
+    ]);
+    await waitForAuthToBeReady();
+    const tenantId = (user as any).tenantId || user.uid;
+    const scopedRegister: ConveyancingRegister = {
+      ...register,
+      tenantId,
+      updatedAt: new Date().toISOString(),
+    };
+    await updateDoc(doc(db, 'saved_projects', projectId), {
+      conveyancingRegister: scopedRegister,
+      updatedAt: serverTimestamp(),
+    });
+    await fetchProjects();
+    return scopedRegister;
+  }, [user, fetchProjects]);
+
   return {
     projects,
     isLoading,
@@ -302,5 +356,6 @@ export function useProjects() {
     unlinkSavedMap,
     linkProjectParcel,
     unlinkProjectParcel,
+    updateConveyancingRegister,
   };
 }

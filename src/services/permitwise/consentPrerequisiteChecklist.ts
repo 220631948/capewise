@@ -5,7 +5,8 @@
  *   Curated statutory submission checklists for municipal land use
  *   applications under City of Cape Town Municipal Planning By-Law (MPBL 2015).
  *   Serves verified checklist requirements for Consent Use (s42(i)),
- *   Rezoning (s42(a)), and Regulation Departures (s42(b)).
+ *   Rezoning (s42(a)), Regulation Departures (s42(b)), Subdivision (s42(d)),
+ *   and Restrictive Title-Deed Condition Removal (s42(g)).
  *
  * RESPONSIBILITIES:
  *   - Catalog standard municipal submission checklist items
@@ -13,7 +14,13 @@
  *   - Provide mapped checklist payloads keyed by application verdict
  *
  * ARCHITECTURE ROLE:
- *   Domain checklist repository for PBI-038 / FEAT-PERM-001.
+ *   Domain checklist repository for PBI-038 / FEAT-PERM-001 and subdivision
+ *   conveyancing workflows.
+ *
+ * CHANGE NOTES:
+ *   - 2026-12-28: Added SUBDIVISION_CHECKLIST (MPBL s42(d)) and
+ *     RESTRICTIVE_CONDITION_REMOVAL_CHECKLIST (MPBL s42(g)) and extended
+ *     getChecklistForVerdict to resolve both verdicts.
  * ============================================================
  */
 
@@ -175,6 +182,93 @@ export const DEPARTURE_CHECKLIST: ChecklistItem[] = [
   },
 ];
 
+export const SUBDIVISION_CHECKLIST: ChecklistItem[] = [
+  {
+    id: 'CHK-SUB-01',
+    label: 'Subdivision Application Form (LUM01)',
+    description: 'Completed and signed land use application under MPBL Section 42(d) for subdivision of land.',
+    required: true,
+    citation: createCitation('Section 42(d) Subdivision Application', 'CoCT MPBL 2015 s42(d)'),
+    guidanceNote: 'Must be signed by the registered owner or authorised agent with Power of Attorney.',
+  },
+  {
+    id: 'CHK-SUB-02',
+    label: 'Draft Subdivision Plan & SG26 Layout',
+    description: 'Scaled subdivision diagram prepared by a professional land surveyor showing proposed portion boundaries, areas, street frontages, panhandle widths, and existing structures.',
+    required: true,
+    citation: createCitation('Subdivision Layout & Survey Standards', 'CoCT MPBL 2015 s42(d) / Land Survey Act 8 of 1997'),
+    guidanceNote: 'Verify panhandle access width (3m to 4m) and residual building-line setbacks from new internal boundaries.',
+  },
+  {
+    id: 'CHK-SUB-03',
+    label: 'Title Deed & Conveyancer Certificate',
+    description: 'Certified copy of the current Deed of Transfer and Conveyancer Certificate confirming whether any title-deed conditions prohibit subdivision.',
+    required: true,
+    citation: createCitation('Title Deed & Conveyancer Verification', 'CoCT MPBL 2015 s38'),
+    guidanceNote: 'If a restrictive clause prohibits subdivision, lodge a concurrent MPBL s42(g) removal application.',
+  },
+  {
+    id: 'CHK-SUB-04',
+    label: 'Town Planning Motivation Report (MPBL s99)',
+    description: 'Contextual motivation addressing erf size compatibility, streetscape character, densification policy alignment, and impact on existing rights.',
+    required: true,
+    citation: createCitation('MPBL Section 99 Adjudication Criteria', 'CoCT MPBL 2015 s99'),
+  },
+  {
+    id: 'CHK-SUB-05',
+    label: 'Engineering Services & Access Clearance',
+    description: 'Preliminary water, sewer, stormwater, electrical connection, and vehicular access clearance for each resulting portion.',
+    required: true,
+    citation: createCitation('Engineering Services & Access Requirements', 'CoCT MPBL 2015 s65 / DMS Item 140'),
+  },
+  {
+    id: 'CHK-SUB-06',
+    label: 'Surveyor-General Diagram & MPBL s137 Clearance Plan',
+    description: 'Post-approval pathway for Surveyor-General diagram registration, rates clearance, Development Charges payment, and Section 137 transfer certificate.',
+    required: true,
+    citation: createCitation('Section 137 Subdivision Transfer Clearance', 'CoCT MPBL 2015 s137'),
+  },
+];
+
+export const RESTRICTIVE_CONDITION_REMOVAL_CHECKLIST: ChecklistItem[] = [
+  {
+    id: 'CHK-REM-01',
+    label: 'Removal / Amendment of Restrictive Title Conditions Form (LUM01)',
+    description: 'Formal application under MPBL Section 42(g) to remove, suspend, or amend restrictive title-deed conditions.',
+    required: true,
+    citation: createCitation('Section 42(g) Removal of Restrictive Conditions', 'CoCT MPBL 2015 s42(g)'),
+  },
+  {
+    id: 'CHK-REM-02',
+    label: 'Certified Deed of Transfer & Conveyancer Certificate',
+    description: 'Full Deed of Transfer (including pivot deed where applicable) and Conveyancer Certificate quoting the exact restrictive clauses verbatim.',
+    required: true,
+    citation: createCitation('Restrictive Condition Identification', 'CoCT MPBL 2015 s38 / s48'),
+  },
+  {
+    id: 'CHK-REM-03',
+    label: 'Statutory Motivation (MPBL s48(4) & LUPA s39(5))',
+    description: 'Legal and town planning motivation addressing financial value, personal benefit of holders, social benefit, and public interest criteria.',
+    required: true,
+    citation: createCitation('Statutory Criteria for Removal of Restrictions', 'CoCT MPBL 2015 s48(4) / LUPA s39(5)'),
+  },
+  {
+    id: 'CHK-REM-04',
+    label: 'Bondholder Consent Letter',
+    description: 'Written consent from any registered mortgage bondholder confirming no objection to amendment or removal of the title-deed condition.',
+    required: true,
+    citation: createCitation('Bondholder Consent Requirement', 'CoCT MPBL 2015 s48(1)'),
+    guidanceNote: 'If the property is unbonded, confirm via Conveyancer Certificate.',
+  },
+  {
+    id: 'CHK-REM-05',
+    label: 'Public Participation & Affected Beneficiaries Notice',
+    description: 'Notice plan for township beneficiaries, adjoining owners, provincial gazette advert, and on-site notice board.',
+    required: true,
+    citation: createCitation('Public Notification Protocol', 'CoCT MPBL 2015 s79-82'),
+  },
+];
+
 export function getChecklistForVerdict(verdict: string): ChecklistItem[] | undefined {
   switch (verdict) {
     case 'CONSENT_REQUIRED':
@@ -183,6 +277,12 @@ export function getChecklistForVerdict(verdict: string): ChecklistItem[] | undef
       return REZONING_CHECKLIST;
     case 'DEPARTURE_REQUIRED':
       return DEPARTURE_CHECKLIST;
+    case 'SUBDIVISION_REQUIRED':
+    case 'MPBL_S42_D':
+      return SUBDIVISION_CHECKLIST;
+    case 'RESTRICTIVE_CONDITION_REMOVAL_REQUIRED':
+    case 'MPBL_S42_G':
+      return RESTRICTIVE_CONDITION_REMOVAL_CHECKLIST;
     default:
       return undefined;
   }
