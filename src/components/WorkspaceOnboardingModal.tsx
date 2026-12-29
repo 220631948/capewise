@@ -75,6 +75,7 @@ import {
 } from '@/components/ui/Dialog';
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
+import { RadioGroup, RadioGroupOption } from '@/components/ui/RadioGroup';
 import { cn } from '@/lib/utils';
 import {
   derivePersonalWorkspaceName,
@@ -212,19 +213,18 @@ export const WorkspaceOnboardingModal: React.FC = () => {
         </DialogHeader>
 
         <form onSubmit={handleSubmit} className="space-y-5" noValidate>
-          <div
-            role="radiogroup"
+          <RadioGroup
+            value={mode}
+            onChange={handleModeChange}
+            disabled={isSubmitting}
             aria-label="Workspace setup mode"
             className="grid grid-cols-1 gap-3 sm:grid-cols-2"
           >
-            <button
-              type="button"
-              role="radio"
-              aria-checked={mode === 'personal'}
-              disabled={isSubmitting}
-              onClick={() => handleModeChange('personal')}
+            <RadioGroupOption
+              value="personal"
               className={cn(
-                'flex min-h-[44px] flex-col items-start gap-2 rounded-xl border p-4 text-left transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
+                'flex min-h-[44px] flex-col items-start gap-2 rounded-xl border p-4 text-left transition-all',
+                isSubmitting && 'opacity-60',
                 mode === 'personal'
                   ? 'border-primary-500 bg-primary-500/10 shadow-sm'
                   : 'border-surface-200 bg-surface-100/60 hover:border-surface-300'
@@ -254,16 +254,13 @@ export const WorkspaceOnboardingModal: React.FC = () => {
                   One-click setup for solo property and zoning analysis.
                 </p>
               </div>
-            </button>
+            </RadioGroupOption>
 
-            <button
-              type="button"
-              role="radio"
-              aria-checked={mode === 'team'}
-              disabled={isSubmitting}
-              onClick={() => handleModeChange('team')}
+            <RadioGroupOption
+              value="team"
               className={cn(
-                'flex min-h-[44px] flex-col items-start gap-2 rounded-xl border p-4 text-left transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
+                'flex min-h-[44px] flex-col items-start gap-2 rounded-xl border p-4 text-left transition-all',
+                isSubmitting && 'opacity-60',
                 mode === 'team'
                   ? 'border-primary-500 bg-primary-500/10 shadow-sm'
                   : 'border-surface-200 bg-surface-100/60 hover:border-surface-300'
@@ -293,8 +290,8 @@ export const WorkspaceOnboardingModal: React.FC = () => {
                   Name your firm to invite colleagues with role-based access.
                 </p>
               </div>
-            </button>
-          </div>
+            </RadioGroupOption>
+          </RadioGroup>
 
           {mode === 'personal' ? (
             <div className="rounded-xl border border-surface-200 bg-surface-100/70 p-4 space-y-1">

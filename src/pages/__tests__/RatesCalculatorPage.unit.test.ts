@@ -206,15 +206,15 @@ describe('Slice 1A Public Pages & RatesCalculatorPanel Unit Suite', () => {
       const meterSelect = container.querySelector('#rates-meter-select') as HTMLSelectElement | null;
       const erfInput = container.querySelector('#rates-erf-input') as HTMLInputElement | null;
       const suburbInput = container.querySelector('#rates-suburb-input') as HTMLInputElement | null;
-      const industrialRadio = Array.from<Element>(
-        container.querySelectorAll('[role="radio"]')
-      ).find((el) => (el.textContent || '').includes('Industrial'));
+      const industrialRadio = Array.from<HTMLInputElement>(
+        container.querySelectorAll('input[type="radio"]')
+      ).find((el) => (el.closest('label')?.textContent || '').includes('Industrial'));
 
       assert.strictEqual(valInput?.value, '5200000');
       assert.strictEqual(meterSelect?.value, '40');
       assert.strictEqual(erfInput?.value, '4567');
       assert.strictEqual(suburbInput?.value, 'PAARDEN EILAND');
-      assert.strictEqual(industrialRadio?.getAttribute('aria-checked'), 'true');
+      assert.strictEqual(industrialRadio?.checked, true);
       assert.ok(container.textContent?.includes('Erf 4567'));
 
       await act(async () => {
@@ -235,13 +235,13 @@ describe('Slice 1A Public Pages & RatesCalculatorPanel Unit Suite', () => {
 
       const valInput2 = container.querySelector('#rates-valuation-input') as HTMLInputElement | null;
       const meterSelect2 = container.querySelector('#rates-meter-select') as HTMLSelectElement | null;
-      const residentialRadio = Array.from<Element>(
-        container.querySelectorAll('[role="radio"]')
-      ).find((el) => (el.textContent || '').includes('Residential'));
+      const residentialRadio = Array.from<HTMLInputElement>(
+        container.querySelectorAll('input[type="radio"]')
+      ).find((el) => (el.closest('label')?.textContent || '').includes('Residential'));
 
       assert.strictEqual(valInput2?.value, '2500000');
       assert.strictEqual(meterSelect2?.value, '15');
-      assert.strictEqual(residentialRadio?.getAttribute('aria-checked'), 'true');
+      assert.strictEqual(residentialRadio?.checked, true);
 
       await act(async () => {
         root2.unmount();
@@ -316,13 +316,13 @@ describe('Slice 1A Public Pages & RatesCalculatorPanel Unit Suite', () => {
 
       const valInput1 = container.querySelector('#rates-valuation-input') as HTMLInputElement | null;
       const meterSelect1 = container.querySelector('#rates-meter-select') as HTMLSelectElement | null;
-      const industrialRadio1 = Array.from<Element>(
-        container.querySelectorAll('[role="radio"]')
-      ).find((el) => (el.textContent || '').includes('Industrial'));
+      const industrialRadio1 = Array.from<HTMLInputElement>(
+        container.querySelectorAll('input[type="radio"]')
+      ).find((el) => (el.closest('label')?.textContent || '').includes('Industrial'));
 
       assert.strictEqual(valInput1?.value, '3750000');
       assert.strictEqual(meterSelect1?.value, '25');
-      assert.strictEqual(industrialRadio1?.getAttribute('aria-checked'), 'true');
+      assert.strictEqual(industrialRadio1?.checked, true);
 
       await act(async () => {
         root1.unmount();
@@ -342,16 +342,16 @@ describe('Slice 1A Public Pages & RatesCalculatorPanel Unit Suite', () => {
       });
 
       const valInput2 = container.querySelector('#rates-valuation-input') as HTMLInputElement | null;
-      const commercialRadio2 = Array.from<Element>(
-        container.querySelectorAll('[role="radio"]')
-      ).find((el) => (el.textContent || '').includes('Commercial'));
-      const industrialRadio2 = Array.from<Element>(
-        container.querySelectorAll('[role="radio"]')
-      ).find((el) => (el.textContent || '').includes('Industrial')) as HTMLButtonElement | undefined;
+      const commercialRadio2 = Array.from<HTMLInputElement>(
+        container.querySelectorAll('input[type="radio"]')
+      ).find((el) => (el.closest('label')?.textContent || '').includes('Commercial'));
+      const industrialRadio2 = Array.from<HTMLInputElement>(
+        container.querySelectorAll('input[type="radio"]')
+      ).find((el) => (el.closest('label')?.textContent || '').includes('Industrial'));
 
       assert.strictEqual(valInput2?.value, '4100000');
-      assert.strictEqual(commercialRadio2?.getAttribute('aria-checked'), 'true');
-      assert.ok(industrialRadio2, 'Industrial radio button must render');
+      assert.strictEqual(commercialRadio2?.checked, true);
+      assert.ok(industrialRadio2, 'Industrial radio input must render');
 
       await act(async () => {
         industrialRadio2.click();

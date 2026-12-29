@@ -461,12 +461,12 @@ describe('RatesCalculatorPanel Exports & Multi-Snapshot Comparison', () => {
         'Must show advisory note explaining live cadastre omits individual parcel GV2025 roll values'
       );
 
-      const industrialRadio = Array.from<Element>(
-        container.querySelectorAll('[role="radio"]')
-      ).find((el) => (el.textContent || '').includes('Industrial'));
+      const industrialRadio = Array.from<HTMLInputElement>(
+        container.querySelectorAll('input[type="radio"]')
+      ).find((el) => (el.closest('label')?.textContent || '').includes('Industrial'));
       assert.strictEqual(
-        industrialRadio?.getAttribute('aria-checked'),
-        'true',
+        industrialRadio?.checked,
+        true,
         'General Industrial 1 zoning must infer industrial category'
       );
 
