@@ -113,6 +113,33 @@ export interface ConsentPrerequisiteResult {
   code?: string;
 }
 
+export interface ChecklistTeaserItem {
+  id: string;
+  label: string;
+  required: boolean;
+}
+
+export interface ChecklistPreviewSummary {
+  totalCount: number;
+  lockedCount: number;
+  teaserItems: ChecklistTeaserItem[];
+  upgradeMessage: string;
+}
+
+export interface RelatedScaleThresholdHint {
+  useName: string;
+  tier: 'ADDITIONAL_USE' | 'CONSENT_REQUIRED';
+  summary: string;
+  citation: string;
+}
+
+export interface TieredConsentPrerequisiteResponse extends ConsentPrerequisiteResult {
+  accessTier: 'GUEST_PREVIEW' | 'AUTHENTICATED';
+  isGuestPreview: boolean;
+  checklistPreview?: ChecklistPreviewSummary;
+  relatedScaleThresholds?: RelatedScaleThresholdHint[];
+}
+
 export interface EvaluatePrerequisiteOptions {
   sg26: string;
   zoningCode?: string;
@@ -890,4 +917,257 @@ export async function handleConsentPrerequisiteRequest(
   });
 
   res.status(200).json(result);
+}
+
+const GUEST_PREVIEW_TEASER_LIMIT = 2;
+
+function sanitizeGuestPathwayNotes(notes?: string): string | undefined {
+  if (!notes) return undefined;
+  return sanitizeCopy(
+    notes
+      .replace(/\s*Numeric variance calculations deferred to PBI-027\.?/gi, '')
+      .trim()
+  );
+}
+
+function buildRelatedScaleThresholds(
+  result: ConsentPrerequisiteResult,
+  repo: DmsScheduleRepository
+): RelatedScaleThresholdHint[] | undefined {
+  if (!result.coverage.zoneCovered) return undefined;
+  const zoneRules = repo.getZone(result.zoning.code);
+  if (!zoneRules) return undefined;
+
+  const resolvedLower = (result.concept.resolvedStatutoryUse || '').toLowerCase();
+  const hints: RelatedScaleThresholdHint[] = [];
+
+  if (resolvedLower === 'place of instruction' || resolvedLower === 'home child care') {
+    const homeChildCare = zoneRules.additionalUses.find(
+      (u) => u.useName.toLowerCase() === 'home child care'
+    );
+    const placeOfInstruction = zoneRules.consentUses.find(
+      (u) => u.useName.toLowerCase() === 'place of instruction'
+    );
+    if (homeChildCare) {
+      const maxKids = homeChildCare.scaleConditions?.find((c) => c.metric === 'children')?.max;
+      hints.push({
+        useName: homeChildCare.useName,
+        tier: 'ADDITIONAL_USE',
+        summary:
+          maxKids !== undefined
+            ? `Additional Use right on ${zoneRules.code} capped at ${maxKids} children without a Consent Use application.`
+            : `Additional Use right on ${zoneRules.code} subject to scale conditions.`,
+        citation: sanitizeCopy(homeChildCare.sectionReference || `CoCT MPBL Item ${zoneRules.code}`),
+      });
+    }
+    if (placeOfInstruction) {
+      hints.push({
+        useName: placeOfInstruction.useName,
+        tier: 'CONSENT_REQUIRED',
+        summary: `Exceeding the Home child care ceiling (or operating a standalone crèche/preschool) requires a Section 42(i) Consent Use application on ${zoneRules.code}.`,
+        citation: sanitizeCopy(placeOfInstruction.sectionReference || `CoCT MPBL Item ${zoneRules.code}`),
+      });
+    }
+  } else if (resolvedLower === 'bed and breakfast establishment' || resolvedLower === 'guest house') {
+    const bnb = zoneRules.additionalUses.find(
+      (u) => u.useName.toLowerCase() === 'bed and breakfast establishment'
+    );
+    const guestHouse = zoneRules.consentUses.find(
+      (u) => u.useName.toLowerCase() === 'guest house'
+    );
+    if (bnb) {
+      hints.push({
+        useName: bnb.useName,
+        tier: 'ADDITIONAL_USE',
+        summary: `Additional Use right on ${zoneRules.code} capped at 3 guest bedrooms (max 6 paying guests).`,
+        citation: sanitizeCopy(bnb.sectionReference || `CoCT MPBL Item ${zoneRules.code}`),
+      });
+    }
+    if (guestHouse) {
+      hints.push({
+        useName: guestHouse.useName,
+        tier: 'CONSENT_REQUIRED',
+        summary: `4 to 6 guest rooms require a Section 42(i) Consent Use application on ${zoneRules.code}; over 6 rooms triggers a departure or rezoning.`,
+        citation: sanitizeCopy(guestHouse.sectionReference || `CoCT MPBL Item ${zoneRules.code}`),
+      });
+    }
+  }
+
+  return hints.length > 0 ? hints : undefined;
+}
+
+/**
+ * Redacts full MPBL submission checklist descriptions, procedural guidance notes,
+ * and remaining items for unauthenticated guest preview responses while preserving
+ * the deterministic verdict, scale assessment, headline pathway citations, and
+ * 2 teaser checklist titles.
+ */
+export function filterPrerequisiteResultForGuestView(
+  result: ConsentPrerequisiteResult,
+  scheduleRepo?: DmsScheduleRepository
+): TieredConsentPrerequisiteResponse {
+  const repo = scheduleRepo ?? new InMemoryDmsScheduleRepository();
+  const fullChecklist = Array.isArray(result.checklist) ? result.checklist : [];
+  const teaserItems: ChecklistTeaserItem[] = fullChecklist
+    .slice(0, GUEST_PREVIEW_TEASER_LIMIT)
+    .map((item) => ({
+      id: item.id,
+      label: item.label,
+      required: item.required,
+    }));
+
+  const checklistPreview: ChecklistPreviewSummary | undefined =
+    fullChecklist.length > 0
+      ? {
+          totalCount: fullChecklist.length,
+          lockedCount: Math.max(0, fullChecklist.length - teaserItems.length),
+          teaserItems,
+          upgradeMessage:
+            'Unlock the complete MPBL 2015 submission checklist, statutory motivations, and feasibility dossier with a R450 Feasibility Dossier or by signing in.',
+        }
+      : undefined;
+
+  const redactedPathways: PrerequisitePathway[] = result.pathways.map((pathway) => ({
+    verdict: pathway.verdict,
+    basis: pathway.basis,
+    ...(pathway.applicationType ? { applicationType: pathway.applicationType } : {}),
+    schemeReference: pathway.schemeReference,
+    ...(pathway.conditions ? { conditions: pathway.conditions } : {}),
+    ...(pathway.notes ? { notes: sanitizeGuestPathwayNotes(pathway.notes) } : {}),
+  }));
+
+  const relatedScaleThresholds = buildRelatedScaleThresholds(result, repo);
+
+  const response: TieredConsentPrerequisiteResponse = {
+    status: result.status,
+    correlationId: result.correlationId,
+    sg26: result.sg26,
+    zoning: result.zoning,
+    concept: result.concept,
+    primaryVerdict: result.primaryVerdict,
+    pathways: redactedPathways,
+    coverage: result.coverage,
+    statutoryNotice: result.statutoryNotice,
+    evaluatedAt: result.evaluatedAt,
+    accessTier: 'GUEST_PREVIEW',
+    isGuestPreview: true,
+    ...(result.conditionAssessment ? { conditionAssessment: result.conditionAssessment } : {}),
+    ...(result.ambiguity ? { ambiguity: result.ambiguity } : {}),
+    ...(result.code ? { code: result.code } : {}),
+    ...(checklistPreview ? { checklistPreview } : {}),
+    ...(relatedScaleThresholds ? { relatedScaleThresholds } : {}),
+  };
+
+  return response;
+}
+
+/**
+ * Tiered public/authenticated HTTP request handler for
+ * POST /api/permitwise/parcels/:sg26/prerequisite-preview.
+ *
+ * - Decoupled from the disabled PERMITWISE_PREREQUISITE_ENGINE_ENABLED default
+ *   (enabled unless PERMITWISE_PREREQUISITE_PREVIEW_ENABLED === 'false').
+ * - Uses mode: 'optional' auth following PermitFeasibilityService.ts:
+ *   * Authenticated callers receive the full ConsentPrerequisiteResult including
+ *     complete curated MPBL 2015 checklist items and provenance.
+ *   * Unauthenticated callers receive the tiered guest preview with deterministic
+ *     verdict, scale assessment, headline citations, and 2 teaser checklist titles.
+ * - Fails closed on invalid SG26 codes, missing concepts, invalid scale values,
+ *   missing/unsupported zoning codes, and unknown land-use intents.
+ */
+export async function handleConsentPrerequisitePreviewRequest(
+  req: any,
+  res: any,
+  deps?: PrerequisiteRouteDeps
+): Promise<void> {
+  if (process.env.PERMITWISE_PREREQUISITE_PREVIEW_ENABLED === 'false') {
+    res.status(503).json({
+      error: 'PermitWise public prerequisite preview is disabled',
+      code: 'FEATURE_DISABLED',
+    });
+    return;
+  }
+
+  // 1. Optional authentication (guest fallback when unauthenticated)
+  const auth = await resolvePermitwiseRouteAuth(req, res, deps, {
+    mode: 'optional',
+    includeSuccessField: false,
+    unconfiguredGuestWarning:
+      '[PERMITWISE] Auth provider unconfigured for POST prerequisite-preview; falling back to unauthenticated guest preview.',
+  });
+  if (!auth.ok) return;
+
+  // 2. Cadastral SG26 validation (fail closed)
+  const sg26Result = validatePermitwiseSg26Param(req, res, {
+    includeSuccessField: false,
+    error: 'SG26 code must be 26 alphanumeric characters',
+  });
+  if (!sg26Result.ok) return;
+
+  // 3. Input concept validation (fail closed)
+  const body = req.body || {};
+  const { canonicalUse, intentQuery, scale, zoning } = body;
+
+  const hasCanonical = typeof canonicalUse === 'string' && canonicalUse.trim().length > 0;
+  const hasIntent = typeof intentQuery === 'string' && intentQuery.trim().length > 0;
+
+  if (!hasCanonical && !hasIntent) {
+    res.status(400).json({
+      error: 'Either canonicalUse or intentQuery must be specified',
+      code: 'MISSING_CONCEPT',
+    });
+    return;
+  }
+
+  // 4. Scale validation (fail closed)
+  if (scale !== undefined && scale !== null) {
+    if (typeof scale !== 'object' || Array.isArray(scale)) {
+      res.status(400).json({
+        error: 'Scale values must be finite positive numbers',
+        code: 'INVALID_SCALE',
+      });
+      return;
+    }
+    for (const val of Object.values(scale)) {
+      if (typeof val !== 'number' || !Number.isFinite(val) || val < 0) {
+        res.status(400).json({
+          error: 'Scale values must be finite positive numbers',
+          code: 'INVALID_SCALE',
+        });
+        return;
+      }
+    }
+  }
+
+  // 5. Trace ID propagation
+  const correlationId =
+    req.headers?.['x-trace-id'] ||
+    `prereq_${Date.now()}_${Math.random().toString(16).slice(2, 10)}`;
+
+  const service = new ConsentPrerequisiteService(deps?.scheduleRepo);
+  const fullResult = service.evaluatePrerequisites({
+    sg26: sg26Result.sg26,
+    zoningCode: typeof zoning === 'string' ? zoning.trim() : req.query?.zoning,
+    canonicalUse: hasCanonical ? canonicalUse.trim() : undefined,
+    intentQuery: hasIntent ? intentQuery.trim() : undefined,
+    scale,
+    correlationId: typeof correlationId === 'string' ? correlationId : String(correlationId),
+    parcelsStore: deps?.parcelsStore,
+    scheduleRepo: deps?.scheduleRepo,
+  });
+
+  if (auth.authenticated) {
+    const repo = deps?.scheduleRepo ?? new InMemoryDmsScheduleRepository();
+    const relatedScaleThresholds = buildRelatedScaleThresholds(fullResult, repo);
+    const fullResponse: TieredConsentPrerequisiteResponse = {
+      ...fullResult,
+      accessTier: 'AUTHENTICATED',
+      isGuestPreview: false,
+      ...(relatedScaleThresholds ? { relatedScaleThresholds } : {}),
+    };
+    res.status(200).json(fullResponse);
+    return;
+  }
+
+  res.status(200).json(filterPrerequisiteResultForGuestView(fullResult, deps?.scheduleRepo));
 }

@@ -486,7 +486,10 @@ import {
   sanitizeSubscriptionForClient,
 } from "./src/services/billing/SubscriptionStore.ts";
 import { handleZoningFeasibilityRequest } from './src/services/permitwise/PermitFeasibilityService.ts';
-import { handleConsentPrerequisiteRequest } from './src/services/permitwise/ConsentPrerequisiteService.ts';
+import {
+  handleConsentPrerequisiteRequest,
+  handleConsentPrerequisitePreviewRequest,
+} from './src/services/permitwise/ConsentPrerequisiteService.ts';
 import {
   SolarSiteService,
   handleCreateSolarSiteRequest,
@@ -6613,6 +6616,23 @@ async function startServer() {
       parcelsStore: CADASTRE_PARCELS_STORE,
     });
   });
+
+  // ---------------------------------------------------------------------------
+  // PermitWise Public Business Zoning Prerequisite Preview (Tiered Public/Private)
+  // - Unauthenticated guests: deterministic verdict, scale assessment, headline
+  //   statutory citations, and 2 teaser checklist titles (full checklist withheld)
+  // - Authenticated users: full evaluation payload including complete MPBL checklist
+  // ---------------------------------------------------------------------------
+  app.post(
+    '/api/permitwise/parcels/:sg26/prerequisite-preview',
+    planningLimiter,
+    async (req, res) => {
+      await handleConsentPrerequisitePreviewRequest(req, res, {
+        adminAuth: getAdminAuth(),
+        parcelsStore: CADASTRE_PARCELS_STORE,
+      });
+    }
+  );
 
   // ---------------------------------------------------------------------------
   // PermitWise Consent Use & Rezoning Prerequisite Engine (PBI-038 / FEAT-PERM-001)

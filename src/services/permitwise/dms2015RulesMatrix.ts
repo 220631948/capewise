@@ -756,6 +756,25 @@ const INTENT_MAPPINGS: Array<{
 }> = [
   {
     keywords: [
+      'home child care',
+      'home childcare',
+      'childminder',
+      'day mother',
+      'home daycare',
+    ],
+    statutoryUseName: 'Home child care',
+  },
+  {
+    keywords: [
+      'home occupation',
+      'home office',
+      'home business',
+      'work from home',
+    ],
+    statutoryUseName: 'Home occupation',
+  },
+  {
+    keywords: [
       'daycare',
       'day care',
       'crèche',
@@ -911,9 +930,23 @@ export function resolveStatutoryUseName(query: string): string | null {
     }
   }
 
-  // 2. Keyword alias match from INTENT_MAPPINGS
+  // 2. Keyword alias match from INTENT_MAPPINGS (exact match first, then query contains keyword, then partial keyword)
+  const exactMapping = INTENT_MAPPINGS.find((m) =>
+    m.keywords.some((kw) => kw === queryLower)
+  );
+  if (exactMapping) {
+    return exactMapping.statutoryUseName;
+  }
+
+  const containsMapping = INTENT_MAPPINGS.find((m) =>
+    m.keywords.some((kw) => queryLower.includes(kw))
+  );
+  if (containsMapping) {
+    return containsMapping.statutoryUseName;
+  }
+
   const matchedMapping = INTENT_MAPPINGS.find((m) =>
-    m.keywords.some((kw) => queryLower.includes(kw) || kw.includes(queryLower))
+    m.keywords.some((kw) => kw.includes(queryLower))
   );
 
   return matchedMapping ? matchedMapping.statutoryUseName : null;

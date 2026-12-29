@@ -48,6 +48,7 @@ import {
   parseRatesMeterSize,
   parseRatesValuation,
 } from '@/utils/ratesCalculatorUrl';
+import { buildBusinessZoningPath } from '@/utils/businessZoningUrl';
 
 export const RatesCalculatorPage: React.FC = () => {
   useRouteMeta({
@@ -141,6 +142,12 @@ export const RatesCalculatorPage: React.FC = () => {
             valuation notices.
           </span>
           <div className="flex flex-wrap items-center gap-4">
+            <Link
+              to={buildBusinessZoningPath({ erf: initialErf, suburb: initialSuburb })}
+              className="inline-flex min-h-[44px] items-center text-primary-400 hover:text-primary-300 underline underline-offset-4"
+            >
+              Business Zoning Screener
+            </Link>
             <Link to="/terms" className="inline-flex min-h-[44px] items-center text-primary-400 hover:text-primary-300 underline underline-offset-4">
               Terms of Use
             </Link>
