@@ -12,6 +12,7 @@
  *   - Classify private, loopback, link-local, CGNAT, ULA, multicast,
  *     and IPv4-mapped IPv6 addresses
  *   - Resolve all DNS A/AAAA records and reject if any record is private
+ *   - Pin TCP/TLS connections to the validated public IP (eliminating DNS rebinding TOCTOU)
  *   - Follow redirects manually with full SSRF re-validation per hop
  *   - Enforce strict timeouts and streaming response byte caps
  *
@@ -24,6 +25,7 @@
  *
  * DEPENDENCIES:
  *   - node:dns/promises (lookup)
+ *   - node:http / node:https (DNS-pinned transport)
  *   - node:net (isIP)
  *
  * DATA FLOW:
@@ -33,6 +35,8 @@
  */
 
 import { lookup as dnsLookup } from 'node:dns/promises';
+import http, { type IncomingHttpHeaders } from 'node:http';
+import https from 'node:https';
 import { isIP } from 'node:net';
 
 export interface DnsLookupAddress {
@@ -216,6 +220,24 @@ export function isBlockedIpAddress(rawAddress: string): boolean {
   return true; // Fail closed on unparseable IP strings
 }
 
+function canonicalizePublicIpAddress(rawAddress: string): DnsLookupAddress | null {
+  const cleaned = rawAddress.trim().replace(/^\[|\]$/g, '');
+  const family = isIP(cleaned);
+  if (family === 4) {
+    const num = parseIpv4ToUint32(cleaned);
+    if (num === null || isBlockedIpv4(cleaned)) return null;
+    const canonical = `${(num >>> 24) & 0xff}.${(num >>> 16) & 0xff}.${(num >>> 8) & 0xff}.${num & 0xff}`;
+    return { address: canonical, family: 4 };
+  }
+  if (family === 6) {
+    const groups = expandIpv6Groups(cleaned);
+    if (!groups || isBlockedIpv6(cleaned)) return null;
+    const canonical = groups.map((g) => g.toString(16)).join(':');
+    return { address: canonical, family: 6 };
+  }
+  return null;
+}
+
 export function validateOgcTargetUrl(rawUrl: string | undefined | null): UrlValidationResult {
   if (!rawUrl || typeof rawUrl !== 'string' || !rawUrl.trim()) {
     return {
@@ -311,7 +333,8 @@ export async function resolveAndValidateOgcHost(
 ): Promise<DnsValidationResult> {
   const cleaned = hostname.toLowerCase().replace(/^\[|\]$/g, '').replace(/\.+$/, '');
   if (isIP(cleaned) !== 0) {
-    if (isBlockedIpAddress(cleaned)) {
+    const canonical = canonicalizePublicIpAddress(cleaned);
+    if (!canonical) {
       return {
         ok: false,
         status: 403,
@@ -319,7 +342,7 @@ export async function resolveAndValidateOgcHost(
         error: 'Private, loopback, or link-local IP destinations are not allowed',
       };
     }
-    return { ok: true, addresses: [{ address: cleaned, family: isIP(cleaned) }] };
+    return { ok: true, addresses: [canonical] };
   }
 
   let addresses: DnsLookupAddress[];
@@ -345,8 +368,10 @@ export async function resolveAndValidateOgcHost(
 
   // Reject if ANY resolved A/AAAA record points to a private/loopback/link-local address
   // to prevent DNS rebinding / split-horizon bypasses.
+  const canonicalAddresses: DnsLookupAddress[] = [];
   for (const record of addresses) {
-    if (isBlockedIpAddress(record.address)) {
+    const canonical = canonicalizePublicIpAddress(record.address);
+    if (!canonical) {
       return {
         ok: false,
         status: 403,
@@ -354,9 +379,10 @@ export async function resolveAndValidateOgcHost(
         error: 'Upstream host resolved to a blocked private or loopback IP address',
       };
     }
+    canonicalAddresses.push(canonical);
   }
 
-  return { ok: true, addresses };
+  return { ok: true, addresses: canonicalAddresses };
 }
 
 export interface SafeFetchOptions {
@@ -446,6 +472,152 @@ export async function readResponseBodyWithCap(
   return { ok: true, body: Buffer.from(arrayBuffer) };
 }
 
+function getSingleHeader(headers: IncomingHttpHeaders, name: string): string | null {
+  const raw = headers[name.toLowerCase()];
+  if (typeof raw === 'string') return raw;
+  if (Array.isArray(raw) && raw.length > 0) return raw.join(', ');
+  return null;
+}
+
+type PinnedRequestOutcome =
+  | {
+      ok: true;
+      status: number;
+      headers: IncomingHttpHeaders;
+      body: Buffer;
+    }
+  | {
+      ok: false;
+      tooLarge: true;
+    };
+
+export async function pinnedHttpRequest(
+  parsedUrl: URL,
+  pinnedTarget: DnsLookupAddress,
+  options: {
+    method: 'GET' | 'HEAD';
+    headers: Record<string, string>;
+    maxBytes: number;
+    signal: AbortSignal;
+  },
+): Promise<PinnedRequestOutcome> {
+  const isHttps = parsedUrl.protocol === 'https:';
+  const defaultPort = isHttps ? 443 : 80;
+  let port = defaultPort;
+  if (parsedUrl.port) {
+    const parsedPort = Number.parseInt(parsedUrl.port, 10);
+    if (!Number.isInteger(parsedPort) || parsedPort < 1 || parsedPort > 65535) {
+      throw new Error('Invalid port number');
+    }
+    port = parsedPort;
+  }
+
+  const originalHostname = parsedUrl.hostname.toLowerCase().replace(/^\[|\]$/g, '');
+  const requestPath = `${parsedUrl.pathname || '/'}${parsedUrl.search}`;
+  const requestHeaders: Record<string, string> = {
+    Host: parsedUrl.host,
+    'User-Agent': 'CapeWise-OGC-Proxy/1.0',
+    ...options.headers,
+  };
+
+  return new Promise<PinnedRequestOutcome>((resolve, reject) => {
+    let settled = false;
+    const finishResolve = (value: PinnedRequestOutcome) => {
+      if (settled) return;
+      settled = true;
+      resolve(value);
+    };
+    const finishReject = (err: unknown) => {
+      if (settled) return;
+      settled = true;
+      reject(err);
+    };
+
+    const onResponse = (res: http.IncomingMessage) => {
+      const status = res.statusCode ?? 502;
+      const resHeaders = res.headers;
+
+      // Redirect responses are handled by the caller's hop loop without reading body
+      if (status >= 300 && status < 400) {
+        res.destroy();
+        finishResolve({ ok: true, status, headers: resHeaders, body: Buffer.alloc(0) });
+        return;
+      }
+
+      const declaredLength = getSingleHeader(resHeaders, 'content-length');
+      if (declaredLength) {
+        const parsedLength = Number(declaredLength);
+        if (Number.isFinite(parsedLength) && parsedLength > options.maxBytes) {
+          res.destroy();
+          finishResolve({ ok: false, tooLarge: true });
+          return;
+        }
+      }
+
+      const chunks: Buffer[] = [];
+      let totalBytes = 0;
+
+      res.on('data', (chunk: Buffer | string) => {
+        const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+        totalBytes += buf.byteLength;
+        if (totalBytes > options.maxBytes) {
+          res.destroy();
+          finishResolve({ ok: false, tooLarge: true });
+          return;
+        }
+        chunks.push(buf);
+      });
+
+      res.on('end', () => {
+        finishResolve({
+          ok: true,
+          status,
+          headers: resHeaders,
+          body: Buffer.concat(chunks, totalBytes),
+        });
+      });
+
+      res.on('error', (err) => {
+        finishReject(err);
+      });
+    };
+
+    const req = isHttps
+      ? https.request(
+          {
+            host: pinnedTarget.address,
+            family: pinnedTarget.family,
+            port,
+            method: options.method,
+            path: requestPath,
+            headers: requestHeaders,
+            servername: isIP(originalHostname) === 0 ? originalHostname : undefined,
+            rejectUnauthorized: true,
+            signal: options.signal,
+          },
+          onResponse,
+        )
+      : http.request(
+          {
+            host: pinnedTarget.address,
+            family: pinnedTarget.family,
+            port,
+            method: options.method,
+            path: requestPath,
+            headers: requestHeaders,
+            signal: options.signal,
+          },
+          onResponse,
+        );
+
+    req.on('error', (err) => {
+      finishReject(err);
+    });
+
+    req.end();
+  });
+}
+
 export async function safeFetchWithSsrfGuard(
   rawUrl: string,
   options: SafeFetchOptions = {},
@@ -458,7 +630,7 @@ export async function safeFetchWithSsrfGuard(
     maxRedirects = 3,
     signal,
     lookupAll = defaultLookupAll,
-    fetchImpl = fetch,
+    fetchImpl,
   } = options;
 
   let currentUrl = rawUrl;
@@ -495,17 +667,68 @@ export async function safeFetchWithSsrfGuard(
       signal.addEventListener('abort', onParentAbort, { once: true });
     }
 
-    let response: globalThis.Response;
+    let status: number;
+    let locationHeader: string | null;
+    let contentType: string;
+    let cacheControl: string | null;
+    let expires: string | null;
+    let corsHeader: string | null;
+    let body: Buffer | null = null;
+    let tooLarge = false;
+
     try {
-      response = await fetchImpl(urlCheck.parsedUrl.toString(), {
-        method,
-        headers: {
-          'User-Agent': 'CapeWise-OGC-Proxy/1.0',
-          ...headers,
-        },
-        redirect: 'manual',
-        signal: attemptAbort.signal,
-      });
+      if (fetchImpl) {
+        const response = await fetchImpl(urlCheck.parsedUrl.toString(), {
+          method,
+          headers: {
+            'User-Agent': 'CapeWise-OGC-Proxy/1.0',
+            ...headers,
+          },
+          redirect: 'manual',
+          signal: attemptAbort.signal,
+        });
+        status = response.status;
+        locationHeader = response.headers.get('location');
+        contentType = response.headers.get('content-type') || '';
+        cacheControl = response.headers.get('cache-control');
+        expires = response.headers.get('expires');
+        corsHeader = response.headers.get('access-control-allow-origin');
+
+        if (status >= 300 && status < 400) {
+          void response.body?.cancel?.().catch(() => {});
+        } else {
+          const bodyResult = await readResponseBodyWithCap(response, maxBytes);
+          if (bodyResult.ok === false) {
+            tooLarge = true;
+          } else {
+            body = bodyResult.body;
+          }
+        }
+      } else {
+        const pinnedResult = await pinnedHttpRequest(urlCheck.parsedUrl, dnsCheck.addresses[0], {
+          method,
+          headers,
+          maxBytes,
+          signal: attemptAbort.signal,
+        });
+        if (pinnedResult.ok === false) {
+          tooLarge = true;
+          status = 413;
+          locationHeader = null;
+          contentType = '';
+          cacheControl = null;
+          expires = null;
+          corsHeader = null;
+        } else {
+          status = pinnedResult.status;
+          locationHeader = getSingleHeader(pinnedResult.headers, 'location');
+          contentType = getSingleHeader(pinnedResult.headers, 'content-type') || '';
+          cacheControl = getSingleHeader(pinnedResult.headers, 'cache-control');
+          expires = getSingleHeader(pinnedResult.headers, 'expires');
+          corsHeader = getSingleHeader(pinnedResult.headers, 'access-control-allow-origin');
+          body = pinnedResult.body;
+        }
+      }
     } catch (err: unknown) {
       clearTimeout(timer);
       if (signal) signal.removeEventListener('abort', onParentAbort);
@@ -520,16 +743,14 @@ export async function safeFetchWithSsrfGuard(
           ? 'Upstream OGC service timed out'
           : 'Unable to reach upstream OGC service',
       };
+    } finally {
+      clearTimeout(timer);
+      if (signal) signal.removeEventListener('abort', onParentAbort);
     }
 
     // Handle redirects manually and re-validate target against SSRF on every hop
-    if (response.status >= 300 && response.status < 400) {
-      clearTimeout(timer);
-      if (signal) signal.removeEventListener('abort', onParentAbort);
-      void response.body?.cancel?.().catch(() => {});
-
-      const location = response.headers.get('location');
-      if (!location) {
+    if (status >= 300 && status < 400) {
+      if (!locationHeader) {
         return {
           ok: false,
           status: 502,
@@ -546,7 +767,7 @@ export async function safeFetchWithSsrfGuard(
         };
       }
       try {
-        currentUrl = new URL(location, urlCheck.parsedUrl).toString();
+        currentUrl = new URL(locationHeader, urlCheck.parsedUrl).toString();
       } catch {
         return {
           ok: false,
@@ -558,28 +779,24 @@ export async function safeFetchWithSsrfGuard(
       continue;
     }
 
-    const bodyResult = await readResponseBodyWithCap(response, maxBytes);
-    clearTimeout(timer);
-    if (signal) signal.removeEventListener('abort', onParentAbort);
-
-    if (bodyResult.ok === false) {
+    if (tooLarge || body === null) {
       return {
         ok: false,
         status: 413,
-        code: bodyResult.code,
-        error: bodyResult.error,
+        code: 'RESPONSE_TOO_LARGE',
+        error: `Upstream response exceeds maximum allowed size (${maxBytes} bytes)`,
       };
     }
 
     return {
       ok: true,
       url: urlCheck.parsedUrl.toString(),
-      status: response.status,
-      contentType: response.headers.get('content-type') || '',
-      cacheControl: response.headers.get('cache-control'),
-      expires: response.headers.get('expires'),
-      corsHeader: response.headers.get('access-control-allow-origin'),
-      body: bodyResult.body,
+      status,
+      contentType,
+      cacheControl,
+      expires,
+      corsHeader,
+      body,
     };
   }
 

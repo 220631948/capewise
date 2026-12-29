@@ -11,11 +11,14 @@
 
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import http from 'node:http';
+import type { AddressInfo } from 'node:net';
 import {
   isBlockedIpAddress,
   validateOgcTargetUrl,
   resolveAndValidateOgcHost,
   safeFetchWithSsrfGuard,
+  pinnedHttpRequest,
 } from './ssrfGuard.ts';
 
 describe('ssrfGuard — IP classification', () => {
@@ -131,6 +134,78 @@ describe('ssrfGuard — URL validation & DNS rebinding', () => {
     if (!result.ok) {
       assert.equal(result.status, 413);
       assert.equal(result.code, 'RESPONSE_TOO_LARGE');
+    }
+  });
+
+  it('canonicalizes validated public IPv4 and IPv6 addresses from DNS resolution', async () => {
+    const lookupAll = async () => [
+      { address: '93.184.216.34', family: 4 },
+      { address: '2606:4700:4700::1111', family: 6 },
+    ];
+    const result = await resolveAndValidateOgcHost('public-gis.example.org', lookupAll);
+    assert.equal(result.ok, true);
+    if (result.ok) {
+      assert.deepEqual(result.addresses, [
+        { address: '93.184.216.34', family: 4 },
+        { address: '2606:4700:4700:0:0:0:0:1111', family: 6 },
+      ]);
+    }
+  });
+
+  it('pinnedHttpRequest connects to the pinned IP with original Host header and enforces maxBytes', async () => {
+    let seenHostHeader = '';
+    const server = http.createServer((req, res) => {
+      seenHostHeader = req.headers.host || '';
+      if (req.url === '/redirect') {
+        res.writeHead(302, { Location: 'https://other.example.org/next' });
+        res.end();
+        return;
+      }
+      if (req.url === '/large') {
+        res.writeHead(200, { 'Content-Type': 'application/octet-stream' });
+        res.end(Buffer.alloc(2048, 0x42));
+        return;
+      }
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ ok: true }));
+    });
+
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
+    try {
+      const { port } = server.address() as AddressInfo;
+      const pinned = { address: '127.0.0.1', family: 4 };
+
+      const okRes = await pinnedHttpRequest(
+        new URL(`http://public-gis.example.org:${port}/ok`),
+        pinned,
+        { method: 'GET', headers: {}, maxBytes: 1024, signal: new AbortController().signal },
+      );
+      assert.equal(okRes.ok, true);
+      if (okRes.ok) {
+        assert.equal(okRes.status, 200);
+        assert.equal(seenHostHeader, `public-gis.example.org:${port}`);
+        assert.equal(okRes.body.toString('utf8'), '{"ok":true}');
+      }
+
+      const redirRes = await pinnedHttpRequest(
+        new URL(`http://public-gis.example.org:${port}/redirect`),
+        pinned,
+        { method: 'GET', headers: {}, maxBytes: 1024, signal: new AbortController().signal },
+      );
+      assert.equal(redirRes.ok, true);
+      if (redirRes.ok) {
+        assert.equal(redirRes.status, 302);
+        assert.equal(redirRes.headers.location, 'https://other.example.org/next');
+      }
+
+      const largeRes = await pinnedHttpRequest(
+        new URL(`http://public-gis.example.org:${port}/large`),
+        pinned,
+        { method: 'GET', headers: {}, maxBytes: 512, signal: new AbortController().signal },
+      );
+      assert.equal(largeRes.ok, false);
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
     }
   });
 });

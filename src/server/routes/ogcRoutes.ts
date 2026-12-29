@@ -164,7 +164,7 @@ function resolveTenantScopeKey(req: Request): string {
 export function createOgcInspectHandler(deps: OgcInspectHandlerDeps = {}): RequestHandler {
   const {
     lookupAll = defaultLookupAll,
-    fetchImpl = fetch,
+    fetchImpl,
     timeoutMs = 10_000,
     maxBytes = DEFAULT_OGC_INSPECT_MAX_BYTES,
     tenantLimiter = new TenantSlidingWindowLimiter({ maxRequests: 60, windowMs: 60_000 }),
@@ -426,7 +426,7 @@ export function createOgcProxyHandler(deps: OgcProxyHandlerDeps = {}): RequestHa
       { kind: 'retry' },
     ),
     lookupAll = defaultLookupAll,
-    fetchImpl = fetch,
+    fetchImpl,
     timeoutMs = 12_000,
     maxBytes = DEFAULT_OGC_PROXY_MAX_BYTES,
     tenantLimiter = new TenantSlidingWindowLimiter({ maxRequests: 240, windowMs: 60_000 }),
