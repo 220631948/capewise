@@ -730,8 +730,8 @@ describe('PropertySpatialContextService — honest wildfire and seismic dossier 
     process.env.API_BASE_URL = 'https://capewise.test';
 
     globalThis.fetch = (async (input) => {
-      const url = String(input);
-      if (url.includes('/api/context/fires')) {
+      const parsedUrl = new URL(String(input), 'https://invalid.local');
+      if (parsedUrl.hostname === 'capewise.test' && parsedUrl.pathname === '/api/context/fires') {
         return new Response(
           JSON.stringify({
             type: 'FeatureCollection',
@@ -747,7 +747,7 @@ describe('PropertySpatialContextService — honest wildfire and seismic dossier 
           { status: 200, headers: { 'content-type': 'application/json' } }
         );
       }
-      if (url.includes('earthquake.usgs.gov')) {
+      if (parsedUrl.hostname === 'earthquake.usgs.gov') {
         return new Response(
           JSON.stringify({
             type: 'FeatureCollection',
