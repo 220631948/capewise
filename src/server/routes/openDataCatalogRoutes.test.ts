@@ -23,6 +23,7 @@ import assert from 'node:assert/strict';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import express from 'express';
+import type { OpenDatasetFeaturePayload } from '../../types/openData.ts';
 import {
   clearOpenDataCatalogCache,
   createOpenDataCatalogQueryHandler,
@@ -211,18 +212,18 @@ describe('GET /api/open-data/datasets/:datasetId/query', () => {
     await withTestServer({ fetchImpl: mockFetch }, async (baseUrl) => {
       const mycitiRes = await fetch(`${baseUrl}/api/open-data/datasets/cct-myciti-stations/query?limit=25`);
       assert.equal(mycitiRes.status, 200);
-      const mycitiBody = (await mycitiRes.json()) as any;
+      const mycitiBody = (await mycitiRes.json()) as OpenDatasetFeaturePayload;
       assert.equal(mycitiBody.recordCount, 1);
-      assert.equal(mycitiBody.featureCollection.features[0].properties.STOP_NAME, 'Civic Centre');
+      assert.equal(mycitiBody.featureCollection.features[0]?.properties?.STOP_NAME, 'Civic Centre');
 
       const parkingRes = await fetch(`${baseUrl}/api/open-data/datasets/cct-parking-zones/query?limit=10`);
       assert.equal(parkingRes.status, 200);
-      const parkingBody = (await parkingRes.json()) as any;
+      const parkingBody = (await parkingRes.json()) as OpenDatasetFeaturePayload;
       assert.equal(parkingBody.recordCount, 1);
 
       const wcgRes = await fetch(`${baseUrl}/api/open-data/datasets/wcg-provincial-cadastre/query?limit=10`);
       assert.equal(wcgRes.status, 200);
-      const wcgBody = (await wcgRes.json()) as any;
+      const wcgBody = (await wcgRes.json()) as OpenDatasetFeaturePayload;
       assert.equal(wcgBody.recordCount, 1);
     });
 
@@ -293,22 +294,22 @@ describe('GET /api/open-data/datasets/:datasetId/query', () => {
       async (baseUrl) => {
         const valRes = await fetch(`${baseUrl}/api/open-data/datasets/cct-valuations-2022-2025/query?limit=50`);
         assert.equal(valRes.status, 200);
-        const valBody = (await valRes.json()) as any;
+        const valBody = (await valRes.json()) as OpenDatasetFeaturePayload;
         assert.equal(valBody.geometryType, 'polygon');
         assert.equal(valBody.recordCount, 1);
-        assert.equal(valBody.featureCollection.features[0].geometry.type, 'Polygon');
-        assert.equal(valBody.joinCoverage.joinKeyField, 'OFFICIAL_SUBURB');
-        assert.equal(valBody.joinCoverage.matchedRows, 1);
-        assert.equal(valBody.joinCoverage.unmatchedRows, 1);
+        assert.equal(valBody.featureCollection.features[0]?.geometry?.type, 'Polygon');
+        assert.equal(valBody.joinCoverage?.joinKeyField, 'OFFICIAL_SUBURB');
+        assert.equal(valBody.joinCoverage?.matchedRows, 1);
+        assert.equal(valBody.joinCoverage?.unmatchedRows, 1);
 
         const waterRes = await fetch(`${baseUrl}/api/open-data/datasets/cct-suburb-water-billing/query?limit=50`);
         assert.equal(waterRes.status, 200);
-        const waterBody = (await waterRes.json()) as any;
+        const waterBody = (await waterRes.json()) as OpenDatasetFeaturePayload;
         assert.equal(waterBody.geometryType, 'polygon');
         assert.equal(waterBody.recordCount, 1);
-        assert.equal(waterBody.featureCollection.features[0].geometry.type, 'Polygon');
-        assert.equal(waterBody.joinCoverage.joinKeyField, 'SUBURB');
-        assert.equal(waterBody.joinCoverage.matchedRows, 1);
+        assert.equal(waterBody.featureCollection.features[0]?.geometry?.type, 'Polygon');
+        assert.equal(waterBody.joinCoverage?.joinKeyField, 'SUBURB');
+        assert.equal(waterBody.joinCoverage?.matchedRows, 1);
       }
     );
   });
@@ -341,11 +342,11 @@ describe('GET /api/open-data/datasets/:datasetId/query', () => {
       for (const datasetId of tableIds) {
         const res = await fetch(`${baseUrl}/api/open-data/datasets/${datasetId}/query?limit=10`);
         assert.equal(res.status, 200, `Expected 200 for ${datasetId}`);
-        const body = (await res.json()) as any;
+        const body = (await res.json()) as OpenDatasetFeaturePayload;
         assert.equal(body.geometryType, 'table');
         assert.equal(body.recordCount, 1);
-        assert.equal(body.featureCollection.features[0].geometry, null);
-        assert.equal(body.featureCollection.features[0].properties.RECORD_NAME, 'Sample Row');
+        assert.equal(body.featureCollection.features[0]?.geometry, null);
+        assert.equal(body.featureCollection.features[0]?.properties?.RECORD_NAME, 'Sample Row');
       }
     });
   });
@@ -408,7 +409,7 @@ describe('GET /api/open-data/datasets/:datasetId/query', () => {
       mode = 'redirect';
       res = await fetch(`${baseUrl}/api/open-data/datasets/cct-myciti-stations/query`);
       assert.equal(res.status, 502);
-      assert.equal((await res.json() as any).error, 'UPSTREAM_REDIRECT');
+      assert.equal(((await res.json()) as { error?: string }).error, 'UPSTREAM_REDIRECT');
 
       mode = 'timeout';
       res = await fetch(`${baseUrl}/api/open-data/datasets/cct-myciti-stations/query`);

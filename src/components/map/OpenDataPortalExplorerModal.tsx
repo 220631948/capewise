@@ -670,7 +670,7 @@ export const OpenDataPortalExplorerModal: React.FC<OpenDataExplorerModalProps> =
                                 <tr key={idx} className="hover:bg-surface-800/50">
                                   {Object.values(f.properties || {})
                                     .slice(0, 4)
-                                    .map((v: any, valIdx) => (
+                                    .map((v: unknown, valIdx) => (
                                       <td key={valIdx} className="p-2 whitespace-nowrap text-surface-300 truncate max-w-[120px]">
                                         {String(v ?? '—')}
                                       </td>

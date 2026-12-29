@@ -447,13 +447,13 @@ export async function queryOpenDatasetGeoJson(
   }
 
   const validFeatures: Feature[] = dataset.geometryType === 'table'
-    ? data.features.map((f: any) => ({
+    ? (data.features as Feature[]).map((f: Feature) => ({
         type: 'Feature' as const,
         id: f.id,
         geometry: null as unknown as Feature['geometry'],
         properties: f.properties ?? {}
       }))
-    : data.features.filter((f: any) => {
+    : (data.features as Feature[]).filter((f: Feature) => {
         if (!f.geometry) return false;
         if (f.geometry.type === 'Point') {
           const [lng, lat] = f.geometry.coordinates;
