@@ -37,7 +37,7 @@ export function createAccessibilityRouter(
       const scorecard = await service.computeScorecard(
         body?.parcelSg26 as string,
         body?.origin as Wgs84Coord,
-        (body?.amenities ?? []) as AccessibilityAmenity[]
+        Array.isArray(body?.amenities) ? (body.amenities as AccessibilityAmenity[]) : undefined
       );
       res.status(200).json(scorecard);
     } catch (error) {

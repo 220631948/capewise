@@ -26,6 +26,8 @@ import booleanPointInPolygon from '@turf/boolean-point-in-polygon';
 import { point } from '@turf/helpers';
 import type { OsmTransportProvider } from '../geospatialProviders/OsmTransportProvider';
 import { validateAndSanitizeFeature, ValidationError } from '../spatial-validation.service';
+import { LocalAmenityCatalog } from './LocalAmenityCatalog';
+import { DEFAULT_WESTERN_CAPE_NETWORK_VERSION } from './ValhallaNetworkProvider';
 import {
   isValidWgs84Coord,
   nullIslandGuard,
@@ -44,12 +46,13 @@ import type {
 
 const MINUTES: readonly AccessibilityMinutes[] = [5, 10, 15];
 const DEFAULT_TIMEOUT_MS = 250;
-const DEFAULT_NETWORK_VERSION = 'OSM_COCT_2026_Q4';
+const DEFAULT_NETWORK_VERSION = DEFAULT_WESTERN_CAPE_NETWORK_VERSION;
 
 export class DeterministicNetworkProviderAdapter implements AccessibilityNetworkProvider {
   public constructor(
     private readonly provider?: AccessibilityNetworkProvider,
-    private readonly timeoutMs: number = DEFAULT_TIMEOUT_MS
+    private readonly timeoutMs: number = DEFAULT_TIMEOUT_MS,
+    private readonly networkVersion: string = DEFAULT_NETWORK_VERSION
   ) {}
 
   public async getContours(request: AccessibilityNetworkRequest): Promise<NetworkContourResult> {
@@ -57,7 +60,7 @@ export class DeterministicNetworkProviderAdapter implements AccessibilityNetwork
       return {
         status: 'unavailable',
         reason: 'Network routing provider is unavailable; no network contour was generated.',
-        networkVersion: DEFAULT_NETWORK_VERSION
+        networkVersion: this.networkVersion
       };
     }
 
@@ -70,7 +73,7 @@ export class DeterministicNetworkProviderAdapter implements AccessibilityNetwork
           timer = setTimeout(() => resolve({
             status: 'timeout',
             reason: `Network routing exceeded the ${boundedRequest.timeoutMs}ms bound.`,
-            networkVersion: DEFAULT_NETWORK_VERSION
+            networkVersion: this.networkVersion
           }), boundedRequest.timeoutMs);
         })
       ]);
@@ -85,27 +88,33 @@ export interface AccessibilityScorecardOptions {
   networkProvider?: AccessibilityNetworkProvider;
   timeoutMs?: number;
   transportProvider?: OsmTransportProvider;
+  amenityCatalog?: LocalAmenityCatalog;
+  networkVersion?: string;
 }
 
 export class AccessibilityScorecardService {
   private readonly networkProvider: AccessibilityNetworkProvider;
   private readonly timeoutMs: number;
+  private readonly amenityCatalog: LocalAmenityCatalog;
+  private readonly networkVersion: string;
 
   public constructor(options: AccessibilityScorecardOptions = {}) {
     this.timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+    this.networkVersion = options.networkVersion?.trim() || DEFAULT_NETWORK_VERSION;
     this.networkProvider = new DeterministicNetworkProviderAdapter(
       options.networkProvider,
-      this.timeoutMs
+      this.timeoutMs,
+      this.networkVersion
     );
-    // The existing provider remains the integration point for live OSM transit
-    // enrichment; amenity points are supplied in batch to keep this service bounded.
-    void options.transportProvider;
+    this.amenityCatalog =
+      options.amenityCatalog ??
+      new LocalAmenityCatalog({ transportProvider: options.transportProvider });
   }
 
   public async computeScorecard(
     parcelSg26: string,
     origin: Wgs84Coord,
-    amenities: readonly AccessibilityAmenity[] = []
+    amenities?: readonly AccessibilityAmenity[]
   ): Promise<AccessibilityScorecard> {
     validateOrigin(origin);
     if (!parcelSg26 || typeof parcelSg26 !== 'string') {
@@ -128,7 +137,7 @@ export class AccessibilityScorecardService {
         amenitiesWithin15MinWalk: emptyAmenityCounts(),
         isochroneContours: null,
         provenance: {
-          networkVersion: result.networkVersion ?? DEFAULT_NETWORK_VERSION,
+          networkVersion: result.networkVersion ?? this.networkVersion,
           evidenceTier: 'unavailable'
         },
         unavailableReason: result.reason
@@ -136,7 +145,11 @@ export class AccessibilityScorecardService {
     }
 
     const contours = validateContourSet(result.contours);
-    const counts = countAmenitiesWithinContour(amenities, contours.minutes15);
+    const resolvedAmenities =
+      amenities !== undefined
+        ? amenities
+        : await this.amenityCatalog.queryByContour(contours.minutes15);
+    const counts = countAmenitiesWithinContour(resolvedAmenities, contours.minutes15);
     const total = Object.values(counts).reduce((sum, count) => sum + count, 0);
 
     return {
