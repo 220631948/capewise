@@ -111,7 +111,7 @@ export const GuestMapTip: React.FC = () => {
       role="region"
       aria-label="Guest map getting started tip"
       data-overlay-id="guest-map-tip"
-      className="pointer-events-auto absolute bottom-[var(--hud-bottom-left-clearance)] left-[var(--hud-side-inset)] z-[var(--z-tool-strip,30)] w-[calc(100%-var(--hud-side-inset)-var(--hud-control-stack-clearance))] sm:w-auto max-w-sm rounded-xl border border-surface-200 bg-surface-50/95 p-3.5 text-surface-900 shadow-lg backdrop-blur-md"
+      className="pointer-events-auto absolute bottom-[var(--hud-bottom-left-clearance)] left-[var(--hud-side-inset)] z-[var(--z-tool-strip,30)] w-[calc(100%-var(--hud-side-inset)-var(--hud-control-stack-clearance))] sm:w-auto max-w-sm max-h-[14.5rem] sm:max-h-none overflow-y-auto sm:overflow-visible rounded-xl border border-surface-200 bg-surface-50/95 p-2.5 sm:p-3.5 text-surface-900 shadow-lg backdrop-blur-md"
     >
       <div className="flex items-start gap-3">
         <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-primary-600/10 text-primary-600 dark:text-primary-500">

@@ -71,6 +71,9 @@
 #     on the test run, excluded from `jobs.gate.needs`) running `npm run test:quarantine` to report
 #     per-suite quarantine status and promotion candidates in `$GITHUB_STEP_SUMMARY` without
 #     emitting a failed check run for expected quarantined suite failures.
+#   - 2026-12-29: expanded blocking `a11y-audit` job with `scripts/qa/responsive-layout-ci-audit.mjs`
+#     to enforce zero horizontal overflow, HUD non-overlap, reflow, 200% zoom, 3D map mode, and
+#     authenticated `/app/*` layout integrity across 320px, 768px, 1024px, and 1280px viewports.
 #
 # AI AGENT NOTES:
 #   - Keep Node in sync with repo CI convention (Node 24 LTS via .nvmrc)
@@ -332,6 +335,9 @@ jobs:
 
       - name: Run Playwright + axe WCAG 2.2 AA audit across 14 public and guest routes
         run: node scripts/qa/a11y-ci-audit.mjs --base-url http://127.0.0.1:3001 --out-dir a11y-audit-out
+
+      - name: Run Playwright responsive layout, reflow, 3D map, HUD & authenticated /app/* audit
+        run: node scripts/qa/responsive-layout-ci-audit.mjs --base-url http://127.0.0.1:3001 --out-dir a11y-audit-out/responsive
 
       - name: Upload per-route axe diagnostic JSON artifacts
         if: always()

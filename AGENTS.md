@@ -148,11 +148,12 @@ actionlint
 zizmor --no-online-audits .github/workflows/ .github/actions/
 ```
 
-Accessibility audit (mirrors `jobs.a11y-audit` in `.github/workflows/ci.yml`; browser-dependent Playwright + `@axe-core/playwright` suite, run separately against a built local server rather than inside `npm run gates`):
+Accessibility & responsive layout audit (mirrors `jobs.a11y-audit` in `.github/workflows/ci.yml`; browser-dependent Playwright + `@axe-core/playwright` + responsive/HUD/auth suite, run separately against a built local server rather than inside `npm run gates`):
 
 ```bash
 npm run build
 node scripts/qa/a11y-ci-audit.mjs --base-url http://127.0.0.1:3001 --out-dir a11y-audit-out
+node scripts/qa/responsive-layout-ci-audit.mjs --base-url http://127.0.0.1:3001 --out-dir a11y-audit-out/responsive
 ```
 
 **Proof discipline:** a gate that did not run is NOT RUN, never green. Wrapper exit codes can mask earlier failures (tsx IPC EPERM returns 0) — verify by reading the actual output. Evidence beats assertion; state exact commands and their tails.

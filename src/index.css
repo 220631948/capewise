@@ -832,6 +832,19 @@ body {
   margin-right: var(--hud-side-inset) !important;
 }
 
+.maplibregl-ctrl-bottom-right .maplibregl-ctrl-attrib:not(.maplibregl-compact) {
+  max-width: min(20rem, calc(100vw - 1.5rem));
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@media (min-width: 768px) {
+  .maplibregl-ctrl-bottom-right .maplibregl-ctrl-attrib:not(.maplibregl-compact) {
+    max-width: min(24rem, calc(100vw - 24rem));
+  }
+}
+
 .maplibregl-ctrl-bottom-left {
   margin-bottom: calc(var(--hud-bottom-inset) + 1.25rem) !important;
   margin-left: var(--hud-side-inset) !important;

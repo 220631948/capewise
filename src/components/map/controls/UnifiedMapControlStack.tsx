@@ -407,7 +407,7 @@ export const UnifiedMapControlStack: React.FC<UnifiedMapControlStackProps> = ({
       }}
       data-overlay-id="map-controls"
       className={cn(
-        'absolute bottom-16 right-4 flex flex-col items-end gap-2 pointer-events-auto transition-[right] duration-300',
+        'absolute bottom-16 right-4 max-h-[calc(100dvh-13rem)] lg:max-h-[calc(100dvh-18rem)] flex flex-col items-end gap-2 pointer-events-auto transition-[right] duration-300',
         className
       )}
     >
@@ -740,7 +740,7 @@ export const UnifiedMapControlStack: React.FC<UnifiedMapControlStackProps> = ({
       </div>
 
       {/* Primary Vertical Control Stack */}
-      <div className="relative z-controls flex flex-col items-center rounded-xl border border-border-default/70 bg-elevated/85 p-1 shadow-xl backdrop-blur-md">
+      <div className="relative z-controls flex min-h-0 flex-col items-center overflow-y-auto rounded-xl border border-border-default/70 bg-elevated/85 p-1 shadow-xl backdrop-blur-md">
         {/* Basemap / Overlays Menu Trigger */}
         <button
           type="button"
