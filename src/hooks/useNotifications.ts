@@ -2,70 +2,57 @@
  * ============================================================
  * FILE: src/hooks/useNotifications.ts
  * PURPOSE:
- *   Subscribes to unread match-log notifications for the current user and
- *   exposes the unread count.
- *   Used to drive notification badges in the UI.
+ *   Derives the unread match-log notification count for the current user from
+ *   the shared WatchlistProvider state. Used to drive notification badges in
+ *   the global header without opening an independent Firestore listener.
  *
  * RESPONSIBILITIES:
- *   - Query match_logs for unread entries owned by the user
- *   - Keep an up-to-date unreadCount via onSnapshot
+ *   - Read shared matchLogs from WatchlistProvider via useOptionalWatchlistContext
+ *   - Compute unreadCount (count of matchLogs with read === false)
  *
  * ARCHITECTURE ROLE:
- *   Real-time notification counter bridging Firestore to the UI shell.
+ *   Real-time notification counter bridging shared WatchlistProvider state to
+ *   the UI shell (AppLayout).
  *
  * KEY ELEMENTS:
  *   - useNotifications()
  *   - returned { unreadCount }
  *
  * DEPENDENCIES:
- *   - firebase/firestore (collection, query, where, onSnapshot)
- *   - @/lib/firebase (db)
- *   - @/contexts/AuthContext (user)
+ *   - react (useMemo)
+ *   - @/contexts/WatchlistContext (useOptionalWatchlistContext)
  *
  * DATA FLOW:
  *   Input:
- *     authenticated user uid
+ *     matchLogs from shared WatchlistProvider context
  *   Output:
- *     unreadCount number derived from the match_logs collection
+ *     unreadCount number derived from unread match_logs entries
  *
  * CHANGE NOTES:
- *   - Count resets to 0 when the user logs out.
- *   - 2026-09-09: Stabilized dependency on user?.uid to prevent subscription churn on user reference changes.
- *   - 2026-09-11: Bypass persistent onSnapshot listener during automated Lighthouse audits to prevent inflight network timeouts.
+ *   - 2026-12-28: Replaced independent unbounded match_logs onSnapshot listener
+ *     with derived state from WatchlistProvider (0 extra Firestore listeners).
+ *   - Count resets to 0 when the user logs out or when rendered outside
+ *     WatchlistProvider.
  *
  * AI AGENT NOTES:
- *   - Notification read state lives on match_logs.read (see useWatchlists).
+ *   - Notification read state lives on match_logs.read (see WatchlistContext).
  * ============================================================
  */
-import { useState, useEffect } from 'react';
-import { collection, query, where, onSnapshot } from 'firebase/firestore';
-import { db } from '@/lib/firebase';
-import { useAuth } from '@/contexts/AuthContext';
+import { useMemo } from 'react';
+import { useOptionalWatchlistContext } from '@/contexts/WatchlistContext';
 
 export function useNotifications() {
-  const { user } = useAuth();
-  const [unreadCount, setUnreadCount] = useState(0);
+  const watchlistContext = useOptionalWatchlistContext();
+  const matchLogs = watchlistContext?.matchLogs;
 
-  const userUid = user?.uid;
-
-  useEffect(() => {
-    if (!userUid) {
-      setUnreadCount(0);
-      return;
+  const unreadCount = useMemo(() => {
+    if (!matchLogs || matchLogs.length === 0) return 0;
+    let count = 0;
+    for (const log of matchLogs) {
+      if (!log.read) count += 1;
     }
-
-    const q = query(
-      collection(db, 'match_logs'),
-      where('ownerUid', '==', userUid),
-      where('read', '==', false)
-    );
-
-    return onSnapshot(q, (snap) => {
-      setUnreadCount(snap.size);
-    }, (_err) => {
-      setUnreadCount(0);
-    });
-  }, [userUid]);
+    return count;
+  }, [matchLogs]);
 
   return { unreadCount };
 }

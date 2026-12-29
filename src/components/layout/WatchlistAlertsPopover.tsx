@@ -38,6 +38,8 @@
  *     /app/watchlists navigation via secondary footer link
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Gated watchlistNameById, Date.parse() sorting, and unreadLogs
+ *     filtering on popover `open` state so closed snapshots avoid redundant work.
  *   - Uses canonical surface-*, primary-*, state-*, and focus-ring tokens only
  *   - Every interactive control enforces min-h-[44px] and focus-visible rings
  *
@@ -94,21 +96,26 @@ export const WatchlistAlertsPopover: React.FC<WatchlistAlertsPopoverProps> = ({
 
   const watchlistNameById = useMemo(() => {
     const map = new Map<string, string>();
+    if (!open) return map;
     watchlists.forEach((w) => map.set(w.id, w.name));
     return map;
-  }, [watchlists]);
+  }, [open, watchlists]);
 
   const sortedLogs = useMemo(() => {
+    if (!open) return [];
     return [...matchLogs].sort((a, b) => {
       if (a.read !== b.read) return a.read ? 1 : -1;
       const timeA = Date.parse(a.matchedAt || '') || 0;
       const timeB = Date.parse(b.matchedAt || '') || 0;
       return timeB - timeA;
     });
-  }, [matchLogs]);
+  }, [open, matchLogs]);
 
-  const unreadLogs = useMemo(() => sortedLogs.filter((l) => !l.read), [sortedLogs]);
-  const effectiveUnreadCount = Math.max(unreadCount, unreadLogs.length);
+  const unreadLogs = useMemo(
+    () => (open ? sortedLogs.filter((l) => !l.read) : []),
+    [open, sortedLogs]
+  );
+  const effectiveUnreadCount = open ? Math.max(unreadCount, unreadLogs.length) : unreadCount;
 
   const handleMarkRead = async (log: MatchLog) => {
     if (log.read) return;

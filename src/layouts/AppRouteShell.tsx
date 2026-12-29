@@ -29,6 +29,8 @@
  *   - @/contexts/CompareContext (CompareProvider)
  *   - @/contexts/EnvironmentalContext (EnvironmentalProvider)
  *   - @/contexts/ImpersonationContext (ImpersonationProvider)
+ *   - @/contexts/DestructiveActionContext (DestructiveActionProvider)
+ *   - @/contexts/WatchlistContext (WatchlistProvider)
  *   - @/layouts/AppLayout (AppLayout)
  *
  * DATA FLOW:
@@ -36,6 +38,8 @@
  *   Output: Provider-wrapped AppLayout tree
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Mounted shared WatchlistProvider so all authenticated /app/*
+ *     routes share one bounded watchlists + match_logs subscription pair.
  *   - Created to scope authenticated providers and diagnostics to /app/*
  *     routes, removing vendor-firebase from dist/index.html eager preloads.
  *   - 2026-12-24: Mounted shared TooltipProvider (delayDuration=200,
@@ -56,6 +60,7 @@ import { CompareProvider } from '@/contexts/CompareContext';
 import { EnvironmentalProvider } from '@/contexts/EnvironmentalContext';
 import { ImpersonationProvider } from '@/contexts/ImpersonationContext';
 import { DestructiveActionProvider } from '@/contexts/DestructiveActionContext';
+import { WatchlistProvider } from '@/contexts/WatchlistContext';
 import { AppLayout } from '@/layouts/AppLayout';
 
 export const AppRouteShell: React.FC = () => {
@@ -88,7 +93,9 @@ export const AppRouteShell: React.FC = () => {
             <EnvironmentalProvider>
               <ImpersonationProvider>
                 <DestructiveActionProvider>
-                  <AppLayout />
+                  <WatchlistProvider>
+                    <AppLayout />
+                  </WatchlistProvider>
                 </DestructiveActionProvider>
               </ImpersonationProvider>
             </EnvironmentalProvider>
