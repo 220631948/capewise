@@ -187,44 +187,6 @@ export function buildValuationCacheKey(params: {
   return `erf:${cleanErf.toLowerCase()}::${cleanSuburb}`;
 }
 
-function createBoundedAbortController(
-  externalSignal: AbortSignal | undefined,
-  timeoutMs: number,
-): { controller: AbortController; cleanup: () => void; didTimeout: () => boolean } {
-  const controller = new AbortController();
-  let timedOut = false;
-
-  const onExternalAbort = () => {
-    controller.abort(externalSignal?.reason ?? new Error('Aborted'));
-  };
-
-  if (externalSignal) {
-    if (externalSignal.aborted) {
-      controller.abort(externalSignal.reason ?? new Error('Aborted'));
-    } else {
-      externalSignal.addEventListener('abort', onExternalAbort, { once: true });
-    }
-  }
-
-  const timer = setTimeout(() => {
-    timedOut = true;
-    controller.abort(new Error(`Timeout after ${timeoutMs}ms`));
-  }, timeoutMs);
-
-  const cleanup = () => {
-    clearTimeout(timer);
-    if (externalSignal) {
-      externalSignal.removeEventListener('abort', onExternalAbort);
-    }
-  };
-
-  return {
-    controller,
-    cleanup,
-    didTimeout: () => timedOut,
-  };
-}
-
 function isDemoRecord(record: Record<string, unknown>): boolean {
   if (record.status === 'demo') return true;
   const provenance = record.provenance as Record<string, unknown> | undefined;
@@ -275,26 +237,25 @@ export async function lookupLivePopupValuation({
     popupValuationCache.delete(cacheKey);
   }
 
-  const { controller, cleanup, didTimeout } = createBoundedAbortController(signal, timeoutMs);
+  const timeoutSignal = AbortSignal.timeout(timeoutMs);
+  const boundedSignal = signal ? AbortSignal.any([signal, timeoutSignal]) : timeoutSignal;
+  let onAbort: (() => void) | undefined;
 
   try {
     const lookupPromise = Promise.resolve(
       fetchLiveRecord(lookupId, {
         allowFallback: false,
-        signal: controller.signal,
+        signal: boundedSignal,
       }),
     );
 
     const abortPromise = new Promise<never>((_, reject) => {
-      if (controller.signal.aborted) {
-        reject(controller.signal.reason ?? new Error('Aborted'));
+      if (boundedSignal.aborted) {
+        reject(boundedSignal.reason ?? new Error('Aborted'));
         return;
       }
-      controller.signal.addEventListener(
-        'abort',
-        () => reject(controller.signal.reason ?? new Error('Aborted')),
-        { once: true },
-      );
+      onAbort = () => reject(boundedSignal.reason ?? new Error('Aborted'));
+      boundedSignal.addEventListener('abort', onAbort, { once: true });
     });
 
     const record = await Promise.race([lookupPromise, abortPromise]);
@@ -322,13 +283,15 @@ export async function lookupLivePopupValuation({
     }
     return { status: 'unknown', value: null, source: 'none' };
   } catch {
-    if (signal?.aborted && !didTimeout()) {
+    if (signal?.aborted && !timeoutSignal.aborted) {
       return { status: 'aborted', value: null, source: 'none' };
     }
     // Fail closed on timeout or upstream error without caching transient failures.
     return { status: 'unknown', value: null, source: 'none' };
   } finally {
-    cleanup();
+    if (onAbort) {
+      boundedSignal.removeEventListener('abort', onAbort);
+    }
   }
 }
 
@@ -407,12 +370,13 @@ export async function probeStreetViewAvailability(
     streetViewAvailabilityCache.delete(coordKey);
   }
 
-  const { controller, cleanup, didTimeout } = createBoundedAbortController(signal, timeoutMs);
+  const timeoutSignal = AbortSignal.timeout(timeoutMs);
+  const boundedSignal = signal ? AbortSignal.any([signal, timeoutSignal]) : timeoutSignal;
 
   try {
     const res = await fetchFn(
       `/api/property/streetview-availability?lat=${lat}&lng=${lng}`,
-      { signal: controller.signal },
+      { signal: boundedSignal },
     );
 
     if (signal?.aborted) {
@@ -434,11 +398,9 @@ export async function probeStreetViewAvailability(
 
     return isAvailable ? { status: 'available' } : { status: 'unavailable' };
   } catch {
-    if (signal?.aborted && !didTimeout()) {
+    if (signal?.aborted && !timeoutSignal.aborted) {
       return { status: 'aborted' };
     }
     return { status: 'unavailable' };
-  } finally {
-    cleanup();
   }
 }
