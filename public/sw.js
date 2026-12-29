@@ -173,7 +173,10 @@ self.addEventListener('activate', (event) => {
 });
 
 self.addEventListener('message', (event) => {
-  if (!event || !event.data || event.data.type !== 'CLEAR_CACHES') {
+  if (!event || !self.location || event.origin !== self.location.origin) {
+    return;
+  }
+  if (!event.data || event.data.type !== 'CLEAR_CACHES') {
     return;
   }
 

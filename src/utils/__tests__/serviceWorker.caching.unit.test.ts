@@ -164,12 +164,16 @@ function createServiceWorkerHarness(fetchImpl: (request: Request) => Promise<Res
     await Promise.all(waitPromises);
   }
 
-  async function dispatchMessage(data: unknown): Promise<{ replies: unknown[] }> {
+  async function dispatchMessage(
+    data: unknown,
+    origin = 'https://capewise.web.app'
+  ): Promise<{ replies: unknown[] }> {
     const waitPromises: Promise<unknown>[] = [];
     const replies: unknown[] = [];
     for (const handler of listeners.get('message') ?? []) {
       handler({
         data,
+        origin,
         waitUntil: (p: Promise<unknown>) => waitPromises.push(p),
         ports: [
           {
@@ -357,13 +361,22 @@ test('sw.js caches public unauthenticated tiles in tile-cache-v2 with stale-whil
   assert.equal(fetchCount, beforeFetches + 1, 'stale-while-revalidate should refresh in background');
 });
 
-test('sw.js CLEAR_CACHES postMessage immediately deletes all CacheStorage buckets', async () => {
+test('sw.js CLEAR_CACHES postMessage immediately deletes all CacheStorage buckets for same-origin only', async () => {
   const harness = createServiceWorkerHarness(async () => new Response('ok', { status: 200 }));
   harness.cacheStorage.seed('tile-cache-v2', [
     'https://services.arcgisonline.com/ArcGIS/rest/services/Canvas/MapServer/tile/1/2/3',
   ]);
   harness.cacheStorage.seed('tile-cache-v1', ['https://example.com/old']);
 
+  // Cross-origin message must be ignored
+  const crossOrigin = await harness.dispatchMessage(
+    { type: 'CLEAR_CACHES' },
+    'https://untrusted.example'
+  );
+  assert.equal(crossOrigin.replies.length, 0);
+  assert.deepEqual((await harness.cacheStorage.keys()).sort(), ['tile-cache-v1', 'tile-cache-v2']);
+
+  // Same-origin message clears all CacheStorage buckets
   const { replies } = await harness.dispatchMessage({ type: 'CLEAR_CACHES' });
 
   assert.deepEqual(await harness.cacheStorage.keys(), []);
