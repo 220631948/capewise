@@ -33,6 +33,9 @@
  * CHANGE NOTES:
  *   - Content is advisory; not authoritative legal/valuation data.
  *   - 2026-09-05 a11y: added tablist/tab semantics with aria-selected to view tabs.
+ *   - 2026-12-28: Migrated to shared NonModalDrawer (@radix-ui/react-dialog,
+ *     modal={false}, portal={false}, showOverlay={false}) with NonModalDrawerTitle
+ *     for WCAG 2.2 SC 2.4.3 focus restoration and SC 2.1.1 Escape dismissal.
  *
  * AI AGENT NOTES:
  *   - Tag unverified OSINT claims clearly in the UI.
@@ -43,6 +46,7 @@ import { X, ExternalLink, ShieldCheck, Crosshair, FileText, Download } from 'luc
 import { Button } from '@/components/ui/Button';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/Tabs';
 import { IconButton } from '@/components/ui/IconButton';
+import { NonModalDrawer, NonModalDrawerTitle } from '@/components/ui/Sheet';
 import { cn } from '@/lib/utils';
 import { useProfile } from '@/contexts/useProfile';
 import { useToast } from '@/components/ui/useToast';
@@ -53,21 +57,29 @@ interface OsintDrawerProps {
   onClose: () => void;
   featureInfo: {layerId: string, feature: any} | null;
   onInitiateLocationCorrection: () => void;
+  fallbackFocusSelector?: string;
 }
 
-export const OsintDrawer: React.FC<OsintDrawerProps> = ({ className, isOpen, onClose, featureInfo, onInitiateLocationCorrection }) => {
-  const { profile } = useProfile();
+export const OsintDrawer: React.FC<OsintDrawerProps> = ({
+  className,
+  isOpen,
+  onClose,
+  featureInfo,
+  onInitiateLocationCorrection,
+  fallbackFocusSelector,
+}) => {
+  const { profile: _profile } = useProfile();
   const { toast } = useToast();
   const [activeTab, setActiveTab] = useState<'info' | 'verify'>('info');
 
-  if (!isOpen || !featureInfo) return null;
-
-  const { layerId, feature } = featureInfo;
-  const props = feature.properties || {};
+  const drawerOpen = Boolean(isOpen && featureInfo);
+  const layerId = featureInfo?.layerId ?? '';
+  const feature = featureInfo?.feature;
+  const props = feature?.properties || {};
   const isVerified = props.isVerified;
 
-  const lat = feature.geometry.coordinates[1];
-  const lng = feature.geometry.coordinates[0];
+  const lat = feature?.geometry?.coordinates?.[1] ?? 0;
+  const lng = feature?.geometry?.coordinates?.[0] ?? 0;
 
   const layerName = layerId.replace('layer-', '').replace(/_/g, ' ');
 
@@ -75,12 +87,23 @@ export const OsintDrawer: React.FC<OsintDrawerProps> = ({ className, isOpen, onC
   const osmUrl = `https://www.openstreetmap.org/?mlat=${lat}&mlon=${lng}#map=18/${lat}/${lng}`;
 
   return (
-    <div className={cn("w-full sm:w-80 bg-surface-50 border-l border-surface-200 shadow-elevation-3 flex flex-col h-full z-controls transition-transform relative", className)}>
+    <NonModalDrawer
+      open={drawerOpen}
+      onOpenChange={(open) => {
+        if (!open) onClose();
+      }}
+      portal={false}
+      showOverlay={false}
+      fallbackFocusSelector={fallbackFocusSelector}
+      className={cn("w-full sm:w-80 bg-surface-50 border-l border-surface-200 shadow-elevation-3 flex flex-col h-full z-controls transition-transform relative", className)}
+    >
       <div className="h-14 flex items-center justify-between px-4 border-b border-surface-200 shrink-0 bg-surface-50">
-        <h2 className="font-semibold text-surface-900 text-sm flex items-center gap-2 capitalize">
-          <ShieldCheck className={cn("h-4 w-4", isVerified ? "text-state-success" : "text-surface-400")} />
-          OSINT: {layerName}
-        </h2>
+        <NonModalDrawerTitle asChild>
+          <h2 className="font-semibold text-surface-900 text-sm flex items-center gap-2 capitalize">
+            <ShieldCheck className={cn("h-4 w-4", isVerified ? "text-state-success" : "text-surface-400")} />
+            OSINT: {layerName}
+          </h2>
+        </NonModalDrawerTitle>
         <IconButton
           type="button"
           variant="ghost"
@@ -182,6 +205,6 @@ export const OsintDrawer: React.FC<OsintDrawerProps> = ({ className, isOpen, onC
           </TabsContent>
         </div>
       </Tabs>
-    </div>
+    </NonModalDrawer>
   );
 };

@@ -19,25 +19,35 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import React, { act } from 'react';
-import { createRoot, type Root } from 'react-dom/client';
+import type { Root } from 'react-dom/client';
 import { JSDOM } from 'jsdom';
 import { Linter } from 'eslint';
-import { Dialog, DialogContent, DialogTitle, DialogDescription } from '../Dialog';
-import {
-  AlertDialog,
-  AlertDialogContent,
-  AlertDialogTitle,
-  AlertDialogDescription,
-} from '../AlertDialog';
-import { Drawer, DrawerContent, DrawerTitle, DrawerDescription } from '../Drawer';
-import { Sheet, SheetContent, SheetTitle, SheetDescription } from '../Sheet';
+
+let Dialog: typeof import('../Dialog').Dialog;
+let DialogContent: typeof import('../Dialog').DialogContent;
+let DialogTitle: typeof import('../Dialog').DialogTitle;
+let DialogDescription: typeof import('../Dialog').DialogDescription;
+let AlertDialog: typeof import('../AlertDialog').AlertDialog;
+let AlertDialogContent: typeof import('../AlertDialog').AlertDialogContent;
+let AlertDialogTitle: typeof import('../AlertDialog').AlertDialogTitle;
+let AlertDialogDescription: typeof import('../AlertDialog').AlertDialogDescription;
+let Drawer: typeof import('../Drawer').Drawer;
+let DrawerContent: typeof import('../Drawer').DrawerContent;
+let DrawerTitle: typeof import('../Drawer').DrawerTitle;
+let DrawerDescription: typeof import('../Drawer').DrawerDescription;
+let Sheet: typeof import('../Sheet').Sheet;
+let SheetContent: typeof import('../Sheet').SheetContent;
+let SheetTitle: typeof import('../Sheet').SheetTitle;
+let SheetDescription: typeof import('../Sheet').SheetDescription;
+let NonModalDrawer: typeof import('../Sheet').NonModalDrawer;
+let NonModalDrawerTitle: typeof import('../Sheet').NonModalDrawerTitle;
 
 let dom: JSDOM;
 let container: HTMLElement;
 let root: Root;
 const originalEventTarget = globalThis.EventTarget;
 
-function setupDom() {
+async function setupDom() {
   dom = new JSDOM('<!doctype html><html><body><div id="root"></div></body></html>', {
     url: 'https://capewise.test/app/map',
   });
@@ -57,6 +67,31 @@ function setupDom() {
   (globalThis as unknown as Record<string, unknown>).NodeFilter = dom.window.NodeFilter;
   (globalThis as unknown as Record<string, unknown>).getComputedStyle = dom.window.getComputedStyle;
   container = dom.window.document.getElementById('root')!;
+  const [{ createRoot }, dialogMod, alertMod, drawerMod, sheetMod] = await Promise.all([
+    import('react-dom/client'),
+    import('../Dialog'),
+    import('../AlertDialog'),
+    import('../Drawer'),
+    import('../Sheet'),
+  ]);
+  Dialog = dialogMod.Dialog;
+  DialogContent = dialogMod.DialogContent;
+  DialogTitle = dialogMod.DialogTitle;
+  DialogDescription = dialogMod.DialogDescription;
+  AlertDialog = alertMod.AlertDialog;
+  AlertDialogContent = alertMod.AlertDialogContent;
+  AlertDialogTitle = alertMod.AlertDialogTitle;
+  AlertDialogDescription = alertMod.AlertDialogDescription;
+  Drawer = drawerMod.Drawer;
+  DrawerContent = drawerMod.DrawerContent;
+  DrawerTitle = drawerMod.DrawerTitle;
+  DrawerDescription = drawerMod.DrawerDescription;
+  Sheet = sheetMod.Sheet;
+  SheetContent = sheetMod.SheetContent;
+  SheetTitle = sheetMod.SheetTitle;
+  SheetDescription = sheetMod.SheetDescription;
+  NonModalDrawer = sheetMod.NonModalDrawer;
+  NonModalDrawerTitle = sheetMod.NonModalDrawerTitle;
   root = createRoot(container);
 }
 
@@ -335,5 +370,126 @@ describe('Shared Radix overlay primitives and z-index hierarchy', () => {
     assert.doesNotMatch(layersBtnHoverRule, rawShadowRe, '#layers-toggle-btn:hover must not use raw shadow-*');
     assert.match(maplibreCtrlRule, /!shadow-elevation-2/, '.maplibre-ctrl-group must use !shadow-elevation-2');
     assert.doesNotMatch(maplibreCtrlRule, rawShadowRe, '.maplibre-ctrl-group must not use raw shadow-*');
+  });
+
+  test('NonModalDrawer renders inline with modal={false}, suppresses outside dismiss, and restores focus to trigger or fallbackFocusSelector', async () => {
+    let dismissCount = 0;
+    let setDrawerOpen!: React.Dispatch<React.SetStateAction<boolean>>;
+
+    function Harness({ removeTriggerOnOpen }: { removeTriggerOnOpen?: boolean }) {
+      const [open, setOpen] = React.useState(false);
+      setDrawerOpen = setOpen;
+      return (
+        <main>
+          <button type="button" data-testid="fallback-landmark">
+            Map Controls
+          </button>
+          {(!removeTriggerOnOpen || !open) && (
+            <button type="button" data-testid="drawer-trigger" onClick={() => setOpen(true)}>
+              Open Drawer
+            </button>
+          )}
+          <div data-testid="outside-canvas">MapLibre Canvas</div>
+          <NonModalDrawer
+            open={open}
+            onOpenChange={(next) => {
+              if (!next) dismissCount += 1;
+              setOpen(next);
+            }}
+            fallbackFocusSelector='[data-testid="fallback-landmark"]'
+            data-testid="non-modal-drawer"
+          >
+            <NonModalDrawerTitle>Workspace Drawer</NonModalDrawerTitle>
+            <input type="text" data-testid="drawer-input" />
+            <button type="button" data-testid="drawer-close" onClick={() => setOpen(false)}>
+              Close
+            </button>
+          </NonModalDrawer>
+        </main>
+      );
+    }
+
+    await act(async () => {
+      root.render(<Harness />);
+    });
+
+    const trigger = container.querySelector<HTMLButtonElement>('[data-testid="drawer-trigger"]')!;
+    await act(async () => {
+      trigger.focus();
+      setDrawerOpen(true);
+    });
+
+    // Inline (portal=false): rendered inside #root, not portaled outside
+    const dialog = container.querySelector<HTMLElement>('[data-testid="non-modal-drawer"]');
+    assert.ok(dialog, 'NonModalDrawer must render inline inside container when portal={false}');
+    assert.equal(dialog.getAttribute('role'), 'dialog');
+    assert.equal(dialog.getAttribute('aria-modal'), null, 'modal={false} must not set aria-modal="true"');
+    assert.equal(
+      dom.window.document.body.querySelector('div.bg-inverse\\/60'),
+      null,
+      'showOverlay={false} must omit backdrop scrim'
+    );
+
+    // Outside pointerdown must NOT dismiss the non-modal drawer (MapLibre canvas stays interactive)
+    const outsideCanvas = container.querySelector<HTMLElement>('[data-testid="outside-canvas"]')!;
+    await act(async () => {
+      outsideCanvas.dispatchEvent(new dom.window.Event('pointerdown', { bubbles: true, cancelable: true }));
+    });
+    assert.ok(
+      container.querySelector('[data-testid="non-modal-drawer"]'),
+      'Pointer interaction on MapLibre canvas must not dismiss NonModalDrawer'
+    );
+    assert.equal(dismissCount, 0);
+
+    // Escape inside an editable input must NOT dismiss the drawer
+    const input = container.querySelector<HTMLInputElement>('[data-testid="drawer-input"]')!;
+    await act(async () => {
+      input.focus();
+      input.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    });
+    assert.ok(
+      container.querySelector('[data-testid="non-modal-drawer"]'),
+      'Escape inside an input must not dismiss NonModalDrawer'
+    );
+    assert.equal(dismissCount, 0);
+
+    // Closing via close button restores focus to trigger (not document.body)
+    const closeBtn = container.querySelector<HTMLButtonElement>('[data-testid="drawer-close"]')!;
+    await act(async () => {
+      closeBtn.focus();
+      setDrawerOpen(false);
+    });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 15));
+    });
+    assert.equal(container.querySelector('[data-testid="non-modal-drawer"]'), null);
+    assert.equal(
+      dom.window.document.activeElement,
+      trigger,
+      'onCloseAutoFocus must restore focus to the trigger control'
+    );
+
+    // Fallback focus restoration when trigger is detached or opened from document.body
+    await act(async () => {
+      root.render(<Harness removeTriggerOnOpen />);
+    });
+    const detachedTrigger = container.querySelector<HTMLButtonElement>('[data-testid="drawer-trigger"]')!;
+    await act(async () => {
+      detachedTrigger.focus();
+      setDrawerOpen(true);
+    });
+    await act(async () => {
+      dom.window.document.dispatchEvent(
+        new dom.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })
+      );
+    });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 15));
+    });
+    assert.notEqual(
+      dom.window.document.activeElement,
+      dom.window.document.body,
+      'Focus must never be left on document.body after close'
+    );
   });
 });
