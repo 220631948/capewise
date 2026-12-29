@@ -1,0 +1,566 @@
+/**
+ * ============================================================
+ * FILE: src/server/rag/lexicalRagService.test.ts
+ * PURPOSE:
+ *   End-to-end verification suite for Zero-Extension PostgreSQL
+ *   Lexical RAG for Bylaws and Notes. Tests SQL migration contracts,
+ *   statutory clause ranking, Firestore keyword fallback, spatial
+ *   proximity filtering, multi-tenant isolation, PII scrubbing,
+ *   agent-core `bylaw_rag_search` registration & streaming, and
+ *   Gemini/RezoningWizard grounding.
+ *
+ * RESPONSIBILITIES:
+ *   - Verify reversible SQL migration requires zero new extensions
+ *   - Verify DMS 2015, MPBL Section 99/42, and SPLUMA clause ranking
+ *   - Verify Firestore keyword + radius fallback when SQL_HOST is unset
+ *   - Verify strict cross-tenant and RequesterScope isolation
+ *   - Verify zero SCRUB_KEYS PII fields reach ai.models.generateContent
+ *   - Verify bylaw_rag_search registration, planner routing, and SSE citations
+ *   - Verify RezoningWizard grounding metadata and deterministic fallback
+ *
+ * DEPENDENCIES:
+ *   - node:test, node:assert/strict, node:fs, node:path, express
+ *   - src/server/rag/lexicalRagService.ts
+ *   - src/db/operations.ts
+ *   - src/agent-core/*
+ *   - src/server/routes/geminiRoutes.ts
+ *   - src/server/routes/agentStreamRoutes.ts
+ *   - src/server/middleware/llmPayloadScrubber.ts
+ *
+ * CHANGE NOTES:
+ *   - Created for zero-extension PostgreSQL lexical RAG for bylaws and notes.
+ * ============================================================
+ */
+
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import express from 'express';
+import type { Server } from 'node:http';
+import {
+  retrieveBylawsAndNotes,
+  rankClausesInMemory,
+  scrubWorkspaceRecordForLlm,
+} from './lexicalRagService.ts';
+import { searchWorkspaceRecords } from '../../db/operations.ts';
+import {
+  createEngine,
+  REGISTERED_TOOL_NAMES,
+  createDefaultRegistry,
+  classifyIntent,
+  plan,
+} from '../../agent-core/index.ts';
+import { createGeminiHandler } from '../routes/geminiRoutes.ts';
+import { createAgentStreamHandlers } from '../routes/agentStreamRoutes.ts';
+import { SCRUB_KEYS } from '../middleware/llmPayloadScrubber.ts';
+
+const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
+
+/** Minimal in-memory Firestore stub supporting .collection(name).where(f, '==', v).get() */
+function createMockFirestore(collections: Record<string, Array<Record<string, unknown>>>) {
+  return {
+    collection(name: string) {
+      const docs = collections[name] ?? [];
+      const filters: Array<{ field: string; value: unknown }> = [];
+      const queryObj = {
+        where(field: string, _op: string, value: unknown) {
+          filters.push({ field, value });
+          return queryObj;
+        },
+        async get() {
+          const matched = docs.filter((d) =>
+            filters.every((f) => d[f.field] === f.value)
+          );
+          return {
+            forEach(cb: (doc: { id: string; data: () => Record<string, unknown> }) => void) {
+              for (const row of matched) {
+                cb({ id: String(row.id ?? ''), data: () => ({ ...row }) });
+              }
+            },
+          };
+        },
+      };
+      return queryObj;
+    },
+  };
+}
+
+describe('SQL migration contract (zero new extensions, reversible)', () => {
+  const upSql = fs.readFileSync(
+    path.join(rootDir, 'src/db/migrations/lexical_rag_schema.sql'),
+    'utf8'
+  );
+  const downSql = fs.readFileSync(
+    path.join(rootDir, 'src/db/migrations/lexical_rag_schema.down.sql'),
+    'utf8'
+  );
+
+  it('creates rag.bylaw_clauses with generated tsvector GIN index and zoning_tags', () => {
+    assert.match(upSql, /CREATE SCHEMA IF NOT EXISTS rag/i);
+    assert.match(upSql, /CREATE TABLE IF NOT EXISTS rag\.bylaw_clauses/i);
+    assert.match(upSql, /zoning_tags\s+TEXT\[\]/i);
+    assert.match(upSql, /section_number\s+TEXT\s+NOT NULL/i);
+    assert.match(upSql, /search_tsv\s+TSVECTOR\s+GENERATED ALWAYS AS/i);
+    assert.match(upSql, /idx_bylaw_clauses_search_tsv_gin[\s\S]*USING GIN \(search_tsv\)/i);
+  });
+
+  it('adds generated tsvector GIN indexes and tenant RLS to workspace tables', () => {
+    for (const table of ['property_notes', 'field_observations', 'field_inspections']) {
+      assert.match(upSql, new RegExp(`ALTER TABLE public\\.${table}`, 'i'));
+      assert.match(upSql, new RegExp(`idx_${table}_search_tsv_gin`, 'i'));
+      assert.match(
+        upSql,
+        new RegExp(`ALTER TABLE public\\.${table} ENABLE ROW LEVEL SECURITY`, 'i')
+      );
+    }
+    assert.match(upSql, /current_setting\('app\.tenant_id', true\)/i);
+  });
+
+  it('does not invoke CREATE EXTENSION (zero new extensions, no superuser required)', () => {
+    const executableSql = upSql
+      .replace(/\/\*[\s\S]*?\*\//g, '')
+      .replace(/--.*$/gm, '');
+    assert.doesNotMatch(executableSql, /\bCREATE\s+EXTENSION\b/i);
+  });
+
+  it('provides a reversible down migration dropping indexes, columns, and rag schema', () => {
+    assert.match(downSql, /DROP SCHEMA IF EXISTS rag CASCADE/i);
+    assert.match(downSql, /ALTER TABLE IF EXISTS public\.property_notes DROP COLUMN IF EXISTS search_tsv/i);
+    assert.match(downSql, /ALTER TABLE IF EXISTS public\.field_observations DROP COLUMN IF EXISTS search_tsv/i);
+    assert.match(downSql, /ALTER TABLE IF EXISTS public\.field_inspections DROP COLUMN IF EXISTS search_tsv/i);
+  });
+});
+
+describe('Lexical & spatial RAG retrieval (Firestore fallback when SQL_HOST unset)', () => {
+  const mockDb = createMockFirestore({
+    property_notes: [
+      {
+        id: 'note-1',
+        propertyId: '1042',
+        tenantId: 'tenant-alpha',
+        userUid: 'user-a1',
+        title: 'Heritage and height setback review',
+        content: 'Common boundary setback departure discussed with neighbour on Erf 1042.',
+        isArchived: false,
+        owner: 'SECRET OWNER NAME',
+        idNumber: '8001015009087',
+        owner_email: 'owner@example.com',
+        titleDeedNumber: 'T12345/2020',
+        bondAmount: 2500000,
+        marketValue: 4200000,
+        purchasePrice: 3800000,
+        userEmail: 'planner@alpha.co.za',
+      },
+      {
+        id: 'note-other-tenant',
+        propertyId: '1042',
+        tenantId: 'tenant-beta',
+        userUid: 'user-b1',
+        title: 'Confidential competitor bid',
+        content: 'Tenant Beta private rezoning strategy for Erf 1042 setback.',
+        isArchived: false,
+      },
+      {
+        id: 'note-other-user-same-tenant',
+        propertyId: '1042',
+        tenantId: 'tenant-alpha',
+        userUid: 'user-a2',
+        title: 'Colleague private note',
+        content: 'Separate owner uid note on Erf 1042.',
+        isArchived: false,
+      },
+    ],
+    field_observations: [
+      {
+        id: 'obs-near',
+        propertyId: '1042',
+        tenantId: 'tenant-alpha',
+        userUid: 'user-a1',
+        observationText: 'Existing boundary wall height exceeds 2.1m along north common boundary.',
+        riskRating: 'medium',
+        lat: '-33.9250',
+        lng: '18.4242',
+      },
+      {
+        id: 'obs-far',
+        propertyId: '9999',
+        tenantId: 'tenant-alpha',
+        userUid: 'user-a1',
+        observationText: 'Boundary wall observation far away in Somerset West.',
+        riskRating: 'low',
+        lat: '-34.0800',
+        lng: '18.8500',
+      },
+    ],
+    field_inspections: [
+      {
+        id: 'insp-1',
+        parcelId: '1042',
+        tenantId: 'tenant-alpha',
+        surveyorUserId: 'user-a1',
+        observedLandUse: 'single_residential',
+        buildingCondition: 'good',
+        notes: 'Verified single dwelling with second dwelling extension potential under SR1.',
+        lat: '-33.9249',
+        lng: '18.4241',
+      },
+    ],
+  });
+
+  it('ranks DMS 2015 zoning clauses and MPBL Section 99 clauses accurately under 150ms', async () => {
+    const res = await retrieveBylawsAndNotes(
+      {
+        query: 'MPBL Section 99 desirability rezoning SR1 to GR2 height and setback departure',
+        zoningCodes: ['SR1', 'GR2'],
+        sectionRef: 'Section 99',
+        erfNumber: '1042',
+      },
+      { uid: 'user-a1', tenantId: 'tenant-alpha', isSuperAdmin: false },
+      { firestoreDb: mockDb, checkSqlActive: async () => false }
+    );
+
+    assert.equal(res.backend, 'firestore-fallback');
+    assert.ok(res.latencyMs < 150, `expected latency < 150ms, got ${res.latencyMs}ms`);
+    assert.ok(res.clauses.some((c) => c.instrument === 'MPBL 2015' && c.sectionNumber.includes('99')));
+    assert.ok(res.clauses.some((c) => c.instrument === 'DMS 2015' && (c.zoningTags.includes('SR1') || c.zoningTags.includes('GR2'))));
+    assert.ok(res.workspaceRecords.length >= 2);
+    assert.ok(res.groundingText.includes('VERIFIED STATUTORY CLAUSE EXCERPTS'));
+    assert.ok(res.groundingText.includes('TENANT WORKSPACE NOTES & OBSERVATIONS'));
+  });
+
+  it('enforces strict tenant and RequesterScope isolation across Firestore fallback', async () => {
+    const res = await searchWorkspaceRecords(
+      { query: 'setback Erf 1042', propertyId: '1042' },
+      mockDb,
+      { uid: 'user-a1', tenantId: 'tenant-alpha', isSuperAdmin: false }
+    );
+
+    assert.equal(res.backend, 'firestore-fallback');
+    assert.ok(res.records.length > 0);
+    for (const rec of res.records) {
+      assert.equal(rec.tenantId, 'tenant-alpha');
+      assert.equal(rec.userUid, 'user-a1');
+      assert.notEqual(rec.id, 'note-other-tenant');
+      assert.notEqual(rec.id, 'note-other-user-same-tenant');
+    }
+
+    // Tenant B sees zero Tenant A records
+    const betaRes = await searchWorkspaceRecords(
+      { query: 'setback Erf 1042', propertyId: '1042' },
+      mockDb,
+      { uid: 'user-b1', tenantId: 'tenant-beta', isSuperAdmin: false }
+    );
+    assert.equal(betaRes.records.length, 1);
+    assert.equal(betaRes.records[0].id, 'note-other-tenant');
+  });
+
+  it('filters spatial observations by radiusMeters and rejects Null Island [0, 0]', async () => {
+    const nearRes = await retrieveBylawsAndNotes(
+      {
+        query: 'boundary wall',
+        center: [18.4241, -33.9249],
+        radiusMeters: 500,
+        includeBylaws: false,
+      },
+      { uid: 'user-a1', tenantId: 'tenant-alpha', isSuperAdmin: false },
+      { firestoreDb: mockDb, checkSqlActive: async () => false }
+    );
+
+    assert.ok(nearRes.workspaceRecords.some((r) => r.id === 'obs-near'));
+    assert.ok(!nearRes.workspaceRecords.some((r) => r.id === 'obs-far'));
+
+    await assert.rejects(
+      () =>
+        retrieveBylawsAndNotes(
+          { query: 'boundary wall', center: [0, 0], radiusMeters: 500 },
+          { uid: 'user-a1', tenantId: 'tenant-alpha', isSuperAdmin: false },
+          { firestoreDb: mockDb, checkSqlActive: async () => false }
+        ),
+      /Null-Island/
+    );
+  });
+
+  it('strips all SCRUB_KEYS PII fields from retrieved workspace records', () => {
+    const scrubbed = scrubWorkspaceRecordForLlm({
+      id: 'note-1',
+      recordType: 'property_note',
+      propertyId: '1042',
+      tenantId: 'tenant-alpha',
+      userUid: 'user-a1',
+      title: 'Note title',
+      excerpt: 'Safe planning excerpt',
+      score: 1.0,
+      owner: 'Jane Doe',
+      ownerName: 'Jane Doe',
+      ownerType: 'individual',
+      ownershipCategory: 'private',
+      idNumber: '8001015009087',
+      owner_id: 'own-1',
+      owner_email: 'jane@example.com',
+      titleDeedNumber: 'T9999/2021',
+      bondAmount: 1000000,
+      marketValue: 5000000,
+      purchasePrice: 4500000,
+      userEmail: 'planner@alpha.co.za',
+    }) as unknown as Record<string, unknown>;
+
+    for (const key of SCRUB_KEYS) {
+      assert.equal(key in scrubbed, false, `SCRUB_KEY "${key}" must not survive scrubbing`);
+    }
+    assert.equal('userEmail' in scrubbed, false);
+  });
+
+  it('rankClausesInMemory supports exact section and zoning filters', () => {
+    const hits = rankClausesInMemory({
+      query: 'GB1 commercial height and floor factor',
+      zoningCodes: ['GB1'],
+      limit: 3,
+    });
+    assert.ok(hits.length > 0);
+    assert.equal(hits[0].clauseCode, 'DMS-2015-GB1-7-ITEM60');
+  });
+});
+
+describe('Agent-core bylaw_rag_search registration, purity, planner, and streaming', () => {
+  it('registers bylaw_rag_search in REGISTERED_TOOL_NAMES and passes drift guards', () => {
+    assert.ok(REGISTERED_TOOL_NAMES.has('bylaw_rag_search'));
+    const registry = createDefaultRegistry({
+      fetch: (async () => new Response('{}')) as unknown as typeof fetch,
+      now: () => new Date(),
+      newId: () => 'test-id',
+    });
+    const tool = registry.find((t) => t.name === 'bylaw_rag_search');
+    assert.ok(tool);
+    assert.deepEqual(tool.egress, []);
+    assert.equal(tool.costEstimateCent, 0);
+  });
+
+  it('keeps src/agent-core/tools/bylawRagSearch.ts free of Express, Firebase, and SQL imports', () => {
+    const src = fs.readFileSync(
+      path.join(rootDir, 'src/agent-core/tools/bylawRagSearch.ts'),
+      'utf8'
+    );
+    assert.doesNotMatch(src, /from\s+['"](express|firebase|firebase-admin|pg|drizzle-orm)/);
+  });
+
+  it('routes bylaw and parcel note queries to bylaw_rag_search without breaking existing intents', () => {
+    assert.equal(classifyIntent('What are the DMS 2015 height rules for SR1?'), 'bylaw_rag_inquiry');
+    assert.equal(classifyIntent('Show MPBL Section 99 departure criteria'), 'bylaw_rag_inquiry');
+    assert.equal(classifyIntent('Check prior notes for Erf 1042'), 'bylaw_rag_inquiry');
+
+    // Existing intents remain intact
+    assert.equal(classifyIntent('Check heritage HPOZ status for house built in 1920'), 'heritage_status');
+    assert.equal(classifyIntent('Check flood risk and coastal setback'), 'flood_risk_check');
+    assert.equal(classifyIntent('Run full due diligence on Erf 1042'), 'parcel_due_diligence');
+
+    const planned = plan({ query: 'DMS 2015 height rules for GR2 and Section 99 criteria on Erf 1042' });
+    assert.equal(planned.intent, 'bylaw_rag_inquiry');
+    assert.equal(planned.steps[0].toolName, 'bylaw_rag_search');
+    assert.deepEqual(planned.steps[0].input.zoningCodes, ['GR2']);
+    assert.equal(planned.steps[0].input.erfNumber, '1042');
+    assert.equal(planned.steps[1].toolName, 'evidence_compile');
+  });
+
+  it('emits EvidenceItem citations in AgentEngine.run and POST /api/agent/stream', async () => {
+    const ragCallback = async (input: any, ctx: any) => {
+      const res = await retrieveBylawsAndNotes(
+        input,
+        { uid: ctx.userId, tenantId: ctx.tenantId, isSuperAdmin: false },
+        { checkSqlActive: async () => false }
+      );
+      return {
+        clauses: res.clauses,
+        workspaceRecords: res.workspaceRecords,
+        backend: res.backend,
+        latencyMs: res.latencyMs,
+      };
+    };
+
+    const engine = createEngine({
+      fetch: (async () => new Response('{}')) as unknown as typeof fetch,
+      now: () => new Date('2026-12-29T00:00:00.000Z'),
+      newId: () => 'rag-run-1',
+      bylawRagSearch: ragCallback,
+    });
+
+    const run = await engine.run(
+      { query: 'What are the MPBL Section 99 departure criteria for SR1?' },
+      {
+        userId: 'user-a1',
+        tenantId: 'tenant-alpha',
+        sessionId: 'sess-1',
+        traceId: 'trace-1',
+        budgetRemainingCent: 100,
+      }
+    );
+
+    assert.equal(run.converged, true);
+    assert.ok(run.evidence.length > 0);
+    assert.ok(run.evidence.some((e) => e.toolName === 'bylaw_rag_search' && e.tier === 1));
+    assert.match(run.answer, /MPBL 2015|DMS 2015/);
+
+    // Verify SSE streaming endpoint emits evidence_captured from bylaw_rag_search
+    const app = express();
+    app.use(express.json());
+    const handlers = createAgentStreamHandlers({
+      createEngine,
+      bylawRagSearch: ragCallback,
+    });
+    app.post(
+      '/api/agent/stream',
+      (req, _res, next) => {
+        (req as any).auth = {
+          decodedToken: { uid: 'user-a1', tenantId: 'tenant-alpha' },
+          identity: { uid: 'user-a1', tenantId: 'tenant-alpha', role: 'standard_user' },
+        };
+        next();
+      },
+      handlers.streamHandler
+    );
+
+    const server = await new Promise<Server>((resolve) => {
+      const s = app.listen(0, '127.0.0.1', () => resolve(s));
+    });
+    const addr = server.address();
+    if (!addr || typeof addr === 'string') throw new Error('no port');
+    try {
+      const resp = await fetch(`http://127.0.0.1:${addr.port}/api/agent/stream`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ query: 'MPBL Section 99 criteria for GR2' }),
+      });
+      assert.equal(resp.status, 200);
+      const sseBody = await resp.text();
+      assert.match(sseBody, /event: evidence_captured/);
+      assert.match(sseBody, /bylaw_rag_search/);
+      assert.match(sseBody, /event: done/);
+    } finally {
+      server.close();
+    }
+  });
+});
+
+describe('Gemini route grounding, PII scrubbing, and RezoningWizard contract', () => {
+  it('attaches verified statutory excerpts and scrubbed tenant notes to ai.models.generateContent with zero SCRUB_KEYS leakage', async () => {
+    const originalKey = process.env.GEMINI_API_KEY;
+    process.env.GEMINI_API_KEY = 'test-offline-gemini-key';
+
+    let capturedContents = '';
+    const mockDb = createMockFirestore({
+      property_notes: [
+        {
+          id: 'note-alpha',
+          propertyId: '1042',
+          tenantId: 'tenant-alpha',
+          userUid: 'user-a1',
+          title: 'Pre-application consultation',
+          content: 'District planner confirmed GR2 densification aligns with MSDF corridor.',
+          isArchived: false,
+          owner: 'PII_LEAK_OWNER_NAME',
+          idNumber: 'PII_LEAK_ID_880101',
+          titleDeedNumber: 'PII_LEAK_DEED_T444',
+          owner_email: 'pii_leak@example.com',
+        },
+        {
+          id: 'note-beta',
+          propertyId: '1042',
+          tenantId: 'tenant-beta',
+          userUid: 'user-b1',
+          title: 'Cross-tenant secret',
+          content: 'CROSS_TENANT_LEAK_SENTINEL',
+          isArchived: false,
+        },
+      ],
+      field_observations: [],
+      field_inspections: [],
+    });
+
+    const app = express();
+    app.use(express.json());
+    app.post(
+      '/api/gemini',
+      createGeminiHandler({
+        adminAuth: {
+          verifyIdToken: async () => ({
+            uid: 'user-a1',
+            tenantId: 'tenant-alpha',
+            role: 'standard_user',
+          }),
+        } as any,
+        getDb: () => mockDb as any,
+        createAiClient: async () => ({
+          models: {
+            generateContent: async (args) => {
+              capturedContents = String(args.contents ?? '');
+              return { text: 'Grounded statutory planning motivation referencing MPBL Section 99.' };
+            },
+          },
+        }),
+      })
+    );
+
+    const server = await new Promise<Server>((resolve) => {
+      const s = app.listen(0, '127.0.0.1', () => resolve(s));
+    });
+    const addr = server.address();
+    if (!addr || typeof addr === 'string') throw new Error('no port');
+
+    try {
+      const resp = await fetch(`http://127.0.0.1:${addr.port}/api/gemini`, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          authorization: 'Bearer valid-alpha-token',
+        },
+        body: JSON.stringify({
+          action: 'insights',
+          payload: {
+            prompt: 'Draft rezoning motivation for Erf 1042 from SR1 to GR2.',
+            owner: 'PII_LEAK_TOP_LEVEL_OWNER',
+            ragContext: {
+              enabled: true,
+              erfNumber: '1042',
+              suburb: 'Sea Point',
+              currentZoning: 'SR1',
+              proposedZoning: 'GR2',
+              sectionRef: 'Section 99',
+              ownerName: 'PII_LEAK_RAG_OWNER',
+            },
+          },
+        }),
+      });
+
+      assert.equal(resp.status, 200);
+      const body = await resp.json();
+      assert.match(body.text, /MPBL Section 99/);
+      assert.ok(Array.isArray(body.groundingCitations) && body.groundingCitations.length > 0);
+
+      // Grounded statutory clauses + tenant note reached Gemini
+      assert.match(capturedContents, /MPBL 2015 Section 99/);
+      assert.match(capturedContents, /District planner confirmed GR2 densification/);
+
+      // Zero cross-tenant leakage and zero PII leakage
+      assert.doesNotMatch(capturedContents, /CROSS_TENANT_LEAK_SENTINEL/);
+      assert.doesNotMatch(capturedContents, /PII_LEAK_/);
+    } finally {
+      server.close();
+      if (originalKey === undefined) delete process.env.GEMINI_API_KEY;
+      else process.env.GEMINI_API_KEY = originalKey;
+    }
+  });
+
+  it('RezoningWizard passes parcel/zoning ragContext and preserves deterministicTemplate fallback', () => {
+    const wizardSrc = fs.readFileSync(
+      path.join(rootDir, 'src/pages/planning/RezoningWizard.tsx'),
+      'utf8'
+    );
+    assert.match(wizardSrc, /geminiService\.generateText\(prompt,\s*undefined,\s*undefined,\s*\{/);
+    assert.match(wizardSrc, /currentZoning:\s*state\.currentZoning/);
+    assert.match(wizardSrc, /proposedZoning:\s*state\.proposedZoning/);
+    assert.match(wizardSrc, /erfNumber:\s*state\.erfNumber/);
+    assert.match(wizardSrc, /sectionRef:\s*'Section 99'/);
+    assert.match(wizardSrc, /aiDraftedMotivation:\s*deterministicTemplate/);
+  });
+});

@@ -372,20 +372,42 @@ export const geminiService = {
   async generateText(
     prompt: string,
     systemInstruction: string = SYSTEM_INSTRUCTION,
-    signal?: AbortSignal
+    signal?: AbortSignal,
+    ragContext?: {
+      enabled?: boolean;
+      query?: string;
+      erfNumber?: string;
+      suburb?: string;
+      currentZoning?: string;
+      proposedZoning?: string;
+      zoningCodes?: string[];
+      sectionRef?: string;
+      center?: [number, number];
+      radiusMeters?: number;
+      includeBylaws?: boolean;
+      includeWorkspaceNotes?: boolean;
+      limit?: number;
+    }
   ): Promise<string | null> {
     if (signal?.aborted) return null;
     // Guests (no ID token) see unavailable (null); callers already null-handle.
     const idToken = await resolveIdToken();
     if (!idToken || signal?.aborted) return null;
     try {
+      const sanitizedRagContext = ragContext
+        ? geminiService.scrubParcelData(ragContext as Record<string, unknown>)
+        : undefined;
       const response = await fetch('/api/gemini', {
         method: 'POST',
         headers: authHeaders(idToken),
         signal,
         body: JSON.stringify({
           action: 'insights',
-          payload: { prompt, systemInstruction }
+          payload: {
+            prompt,
+            systemInstruction,
+            ...(sanitizedRagContext ? { ragContext: sanitizedRagContext } : {}),
+          }
         })
       });
 
