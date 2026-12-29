@@ -18,6 +18,7 @@ import { createRoot } from 'react-dom/client';
 import { JSDOM } from 'jsdom';
 
 import { BillingEntitlementResolver } from '../src/services/billing/BillingEntitlementResolver.ts';
+import { PLAN_CATALOG } from '../src/services/billing/planCatalog.ts';
 import { SubscriptionStore } from '../src/services/billing/SubscriptionStore.ts';
 import { SubscriptionWebhookProcessor } from '../src/services/billing/SubscriptionWebhookProcessor.ts';
 import {
@@ -183,6 +184,13 @@ describe('BillingEntitlementResolver', () => {
   });
 
   test('denies free-tier and inactive subscriptions so per-parcel checkout remains intact', async () => {
+    assert.equal(PLAN_CATALOG.free.exportQuota, 0);
+    assert.equal(
+      PLAN_CATALOG.free.features.some((f) => /5 monthly parcel dossier exports/i.test(f)),
+      false,
+      'Free Pilot feature list must not advertise 5 monthly parcel dossier exports'
+    );
+
     const fakeDb = createFakeFirestore();
     const subStore = new SubscriptionStore({ db: fakeDb as any });
     await subStore.upsertSubscription({
@@ -191,7 +199,7 @@ describe('BillingEntitlementResolver', () => {
       status: 'active',
       currentPeriodStart: '2026-12-01T00:00:00.000Z',
       currentPeriodEnd: '2027-01-01T00:00:00.000Z',
-      exportQuota: 5,
+      exportQuota: PLAN_CATALOG.free.exportQuota,
       exportsUsed: 0,
       updatedAt: '2026-12-01T00:00:00.000Z',
     });

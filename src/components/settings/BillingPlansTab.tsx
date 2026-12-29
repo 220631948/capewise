@@ -35,6 +35,8 @@
  *   Output: Live billing API calls, PayFast redirect, VAT receipt download
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Rendered zero-export state in Monthly Export Quota card for Pilot (Free)
+ *     workspaces with pay-per-parcel pricing (R199 / R450) and direct Pro upgrade action.
  *   - 2026-12-24: Tracked invoice fetch errors separately from subscription errors and
  *     rendered payment history through CollectionStateView with an invoice retry handler.
  *   - 2026-12-21: Initial self-serve Billing & Plans tab with PayFast recurring checkout,
@@ -450,9 +452,11 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
 
   const activePlanId: PlanTier = subscription?.planId || 'free';
   const activePlan = plans.find((p) => p.id === activePlanId) || plans[0];
+  const proPlan = plans.find((p) => p.id === 'pro') || null;
   const exportQuota = subscription?.exportQuota ?? activePlan.exportQuota;
   const exportsUsed = subscription?.exportsUsed ?? 0;
   const exportPct = exportQuota > 0 ? Math.min(100, Math.round((exportsUsed / exportQuota) * 100)) : 0;
+  const isFreeZeroQuota = activePlanId === 'free' && exportQuota === 0;
   const seatPct = seatUsage.maxUsers > 0 ? Math.min(100, Math.round((seatUsage.currentUsers / seatUsage.maxUsers) * 100)) : 0;
   const isPaidActive = activePlanId !== 'free' && subscription?.status === 'active';
 
@@ -635,20 +639,49 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
                 Monthly Export Quota
               </span>
               <span className="font-mono font-bold text-surface-900" data-testid="billing-export-quota">
-                {exportsUsed} / {exportQuota}
+                {isFreeZeroQuota ? '0 bundled' : `${exportsUsed} / ${exportQuota}`}
               </span>
             </div>
-            <div className="h-2 w-full bg-surface-200 rounded-full overflow-hidden">
-              <div
-                className={`h-full transition-all duration-300 ${
-                  exportPct >= 90 ? 'bg-state-warning' : 'bg-primary-500'
-                }`}
-                style={{ width: `${exportPct}%` }}
-              />
-            </div>
-            <p className="text-[11px] text-surface-500">
-              {Math.max(0, exportQuota - exportsUsed)} dossier &amp; CSV exports remaining this billing cycle.
-            </p>
+            {isFreeZeroQuota ? (
+              <div className="space-y-2.5" data-testid="billing-zero-export-notice">
+                <p className="text-[11px] text-surface-600 leading-relaxed">
+                  0 monthly dossier exports are bundled on Pilot (Free). Unlock individual parcel PDFs via PayFast (R199 factual or R450 feasibility), or upgrade to Pro (
+                  {formatZar(proPlan?.monthlyPriceZar ?? 299, BILLING_ZAR_OPTIONS)} / mo) for {proPlan?.exportQuota ?? 50} monthly exports.
+                </p>
+                {canManageBilling && proPlan ? (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="primary"
+                    className="text-xs font-semibold"
+                    disabled={Boolean(upgradingPlan)}
+                    data-testid="quota-upgrade-pro-btn"
+                    onClick={() => setPendingPlanChange(proPlan)}
+                  >
+                    Upgrade to {proPlan.name} ({formatZar(proPlan.monthlyPriceZar, BILLING_ZAR_OPTIONS)} / mo)
+                    <ArrowUpRight className="w-3.5 h-3.5 ml-1" />
+                  </Button>
+                ) : (
+                  <p className="text-[11px] text-surface-500">
+                    Ask a workspace owner or administrator to upgrade to Pro for bundled monthly dossier exports.
+                  </p>
+                )}
+              </div>
+            ) : (
+              <>
+                <div className="h-2 w-full bg-surface-200 rounded-full overflow-hidden">
+                  <div
+                    className={`h-full transition-all duration-300 ${
+                      exportPct >= 90 ? 'bg-state-warning' : 'bg-primary-500'
+                    }`}
+                    style={{ width: `${exportPct}%` }}
+                  />
+                </div>
+                <p className="text-[11px] text-surface-500">
+                  {Math.max(0, exportQuota - exportsUsed)} dossier &amp; CSV exports remaining this billing cycle.
+                </p>
+              </>
+            )}
           </div>
         </div>
       </div>

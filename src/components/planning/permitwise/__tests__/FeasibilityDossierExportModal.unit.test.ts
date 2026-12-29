@@ -685,3 +685,58 @@ test('13. Rapid profile switching aborts superseded request via AbortController 
     globalThis.fetch = origFetch;
   }
 });
+
+test('14. Locked state banner presents one-time PayFast price alongside Billing Settings Pro upgrade link', async () => {
+  const tier2Dossier = await FeasibilityDossierService.generateDossier(mockFeature, {
+    profile: 'TIER_2_FEASIBILITY',
+    opportunityScore: 84,
+  });
+
+  const origFetch = globalThis.fetch;
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    const url = String(input);
+    if (url.includes('/dossier/compile')) {
+      return new Response(JSON.stringify(tier2Dossier), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      });
+    }
+    return new Response(JSON.stringify({ isEntitled: false, reason: 'SUBSCRIPTION_REQUIRED' }), {
+      status: 200,
+      headers: { 'content-type': 'application/json' },
+    });
+  }) as typeof fetch;
+
+  try {
+    await withModalDom(async ({ container, document }) => {
+      const root = createRoot(container);
+      try {
+        await act(async () => {
+          root.render(
+            React.createElement(FeasibilityDossierExportModal, {
+              isOpen: true,
+              onClose: () => {},
+              feature: mockFeature,
+              initialProfile: 'TIER_2_FEASIBILITY',
+            })
+          );
+        });
+        await flushMicrotasks();
+
+        const bodyText = document.body.textContent || '';
+        assert.match(bodyText, /R450/, 'Locked banner must show one-time PayFast unlock price');
+        assert.match(bodyText, /Pro starts at R299 \/ mo for 50 monthly exports/);
+
+        const upgradeLink = document.querySelector('[data-testid="locked-upgrade-billing-link"]') as HTMLAnchorElement | null;
+        assert.ok(upgradeLink, 'Secondary Billing Settings upgrade link must render in locked banner');
+        assert.equal(upgradeLink.getAttribute('href'), '/app/settings?tab=billing');
+      } finally {
+        await act(async () => {
+          root.unmount();
+        });
+      }
+    });
+  } finally {
+    globalThis.fetch = origFetch;
+  }
+});

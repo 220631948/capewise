@@ -34,6 +34,8 @@
  *   - lucide-react
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Added secondary Billing Settings upgrade link (Pro from R299 / mo for 50
+ *     monthly exports) to the locked dossier banner alongside the one-time PayFast unlock.
  *   - 2026-12-25: Moved dossier compilation to POST /api/permitwise/parcels/:sg26/dossier/compile
  *     with AbortController cancellation, stale-dossier clearing on switch, and ErrorState retry UI.
  *   - 2026-12-24: Deferred dossierPdfService import to handleDownloadVectorPdf and
@@ -577,6 +579,18 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
                       </span>
                       <span className="text-caption text-surface-500 block font-mono">one-time</span>
                     </div>
+                  </div>
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-surface-200 text-[11px] text-surface-600">
+                    <span>
+                      Exporting regularly? Pro starts at R299 / mo for 50 monthly exports.
+                    </span>
+                    <a
+                      href="/app/settings?tab=billing"
+                      data-testid="locked-upgrade-billing-link"
+                      className="inline-flex items-center gap-1 font-semibold text-primary-600 hover:text-primary-700 underline underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring rounded-xs shrink-0"
+                    >
+                      Upgrade to Pro
+                    </a>
                   </div>
                   {checkoutError && (
                     <div className="p-2 rounded-lg bg-state-error/10 border border-state-error/20 text-state-error text-[10px] flex items-center gap-1.5" role="alert">

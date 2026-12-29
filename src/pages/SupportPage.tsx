@@ -35,6 +35,8 @@
  *   Output: POST /api/support/tickets -> confirmation card with referenceId.
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Updated Pilot (Free) FAQ copy to reflect pay-per-parcel PDF unlocks
+ *     (R199 or R450) instead of 5 bundled monthly exports.
  *   - 2026-12-21: Added interactive support ticket form with URL query prefill,
  *     fixed FAQ disclosure state and aria-expanded toggling, and replaced the
  *     self-referential /support link with an in-page #support-form anchor.
@@ -229,7 +231,8 @@ export const SupportPage: React.FC = () => {
       a: (
         <>
           Browsing parcels, the data catalog, and report verification are free, and every new
-          workspace starts on the Pilot (Free) tier with 2 seats and 5 monthly exports. Workspace
+          workspace starts on the Pilot (Free) tier with 2 seats and pay-per-parcel PDF unlocks
+          (R199 or R450). Workspace
           owners can upgrade to self-serve monthly ZAR plans — Pro (R299/mo), Team (R660/mo), or
           Enterprise (R1,990/mo) — download VAT-ready receipts, or cancel auto-renewal anytime from{' '}
           <Link to="/app/settings?tab=billing" className={linkClass}>

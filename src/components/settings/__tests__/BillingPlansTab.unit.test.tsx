@@ -14,7 +14,7 @@ import React, { act } from 'react';
 import { JSDOM } from 'jsdom';
 import { auth } from '@/lib/firebase';
 import { BillingPlansTab, type BillingPlansTabProps } from '@/components/settings/BillingPlansTab';
-import { listPublicPlans } from '@/services/billing/planCatalog';
+import { listPublicPlans, PLAN_CATALOG } from '@/services/billing/planCatalog';
 
 async function withBillingTabDom(
   props: BillingPlansTabProps,
@@ -327,6 +327,91 @@ describe('BillingPlansTab UI states', () => {
         for (const th of headers) {
           assert.equal(th.getAttribute('scope'), 'col', `Header "${th.textContent}" must declare scope="col"`);
         }
+      }
+    );
+  });
+
+  it('renders zero-export state for Pilot (Free) with pay-per-parcel pricing and direct Upgrade to Pro action', async () => {
+    assert.equal(PLAN_CATALOG.free.exportQuota, 0);
+
+    const mockFetch: typeof fetch = async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes('/api/billing/subscription')) {
+        return new Response(
+          JSON.stringify({
+            subscription: {
+              tenantId: 'tenant-free',
+              planId: 'free',
+              status: 'active',
+              currentPeriodStart: null,
+              currentPeriodEnd: null,
+              exportQuota: PLAN_CATALOG.free.exportQuota,
+              exportsUsed: 0,
+              maxUsers: PLAN_CATALOG.free.maxUsers,
+              monthlyPriceZar: 0,
+              cancelAtPeriodEnd: false,
+            },
+            seatUsage: { currentUsers: 1, maxUsers: 2 },
+            plans: listPublicPlans(),
+            pspConfigured: true,
+          }),
+          { status: 200 }
+        );
+      }
+      if (url.includes('/api/billing/invoices')) {
+        return new Response(JSON.stringify({ invoices: [] }), { status: 200 });
+      }
+      return new Response('{}', { status: 404 });
+    };
+
+    await withBillingTabDom(
+      { tenantId: 'tenant-free', tenantName: 'Pilot Workspace', canManageBilling: true },
+      mockFetch,
+      async ({ container }) => {
+        const quotaBadge = container.querySelector('[data-testid="billing-export-quota"]');
+        const zeroNotice = container.querySelector('[data-testid="billing-zero-export-notice"]');
+        const upgradeBtn = container.querySelector('[data-testid="quota-upgrade-pro-btn"]') as HTMLButtonElement | null;
+        const freeCard = container.querySelector('[data-testid="plan-card-free"]');
+        const html = container.innerHTML;
+
+        assert.equal(quotaBadge?.textContent?.trim(), '0 bundled');
+        assert.ok(zeroNotice, 'Zero-export notice must render for Pilot (Free) with exportQuota 0');
+        assert.match(zeroNotice.textContent || '', /0 monthly dossier exports are bundled on Pilot \(Free\)/);
+        assert.match(zeroNotice.textContent || '', /R199/);
+        assert.match(zeroNotice.textContent || '', /R450/);
+        assert.match(zeroNotice.textContent || '', /R299 \/ mo/);
+        assert.match(zeroNotice.textContent || '', /50 monthly exports/);
+        assert.equal(html.includes('NaN%'), false, 'Progress bars must never render NaN% width');
+        assert.equal(
+          (container.textContent || '').includes('remaining this billing cycle'),
+          false,
+          'Free Pilot zero-export card must not render remaining exports counter'
+        );
+
+        assert.ok(freeCard, 'Pilot (Free) plan card must render');
+        assert.equal(
+          (freeCard.textContent || '').includes('5 monthly parcel dossier exports'),
+          false,
+          'Pilot (Free) plan card must not claim 5 monthly parcel dossier exports'
+        );
+        assert.match(freeCard.textContent || '', /R199 or R450/);
+
+        assert.ok(upgradeBtn, 'Direct Upgrade to Pro button must render for billing admins');
+        assert.match(upgradeBtn.textContent || '', /Upgrade to Pro/);
+      }
+    );
+
+    // Non-admin read-only Free Pilot view should explain zero quota without exposing mutation button
+    await withBillingTabDom(
+      { tenantId: 'tenant-free', tenantName: 'Pilot Workspace', canManageBilling: false },
+      mockFetch,
+      async ({ container }) => {
+        assert.ok(container.querySelector('[data-testid="billing-zero-export-notice"]'));
+        assert.equal(
+          container.querySelector('[data-testid="quota-upgrade-pro-btn"]'),
+          null,
+          'Non-admin read-only view must not render direct Upgrade to Pro button'
+        );
       }
     );
   });

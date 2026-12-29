@@ -27,6 +27,8 @@
  *   Output: Authoritative plan definition or VAT breakdown in ZAR
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Aligned Pilot (Free) tier to exportQuota: 0 with pay-per-parcel PDF unlock
+ *     (R199 or R450) and Pro upgrade feature copy to match BillingEntitlementResolver.
  *   - 2026-12-21: Initial canonical ZAR plan catalog aligned with local SA property SaaS tiers.
  * ============================================================
  */
@@ -59,10 +61,10 @@ export const PLAN_CATALOG: Readonly<Record<PlanTier, SubscriptionPlanDefinition>
     currency: 'ZAR',
     billingCycle: 'none',
     maxUsers: 2,
-    exportQuota: 5,
+    exportQuota: 0,
     features: [
       'Up to 2 workspace seats',
-      '5 monthly parcel dossier exports',
+      'Pay-per-parcel PDF unlocks (R199 or R450), or upgrade to Pro',
       'CoCT cadastre, zoning & valuation layers',
       'Public report seal verification',
     ],
