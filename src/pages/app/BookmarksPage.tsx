@@ -48,7 +48,7 @@
  *   - Bookmark id and featureRef shape must match useBookmarks document schema
  * ============================================================
  */
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { Bookmark as BookmarkIcon, Search, FolderKanban, ShieldCheck, Layers, RefreshCw, Trash2, Pencil, Link2 } from 'lucide-react';
 import { useBookmarks, type Bookmark } from '@/hooks/useBookmarks';
 import { useProjects } from '@/hooks/useProjects';
@@ -75,6 +75,7 @@ import { useDestructiveAction } from '@/contexts/DestructiveActionContext';
 import { getLiveErfRecord } from '@/source_connectors/cctOpenDataClient';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
 import { useItemActionIds } from '@/hooks/useActionLabelIds';
+import { useListDeletionFocus } from '@/hooks/useListDeletionFocus';
 import { buildCameraHandoff, extractValidLngLat } from '@/lib/mapNavigationState';
 import { buildMapShareUrl } from '@/pages/app/map/useMapSessionBinding';
 
@@ -205,6 +206,7 @@ interface LiveBookmarkItemProps {
    onEdit: (bookmark: Bookmark) => void;
    onCopyLink: (bookmark: Bookmark, shareUrl: string) => void;
    onDelete: (bookmark: Bookmark) => void;
+   deleteButtonRef?: React.Ref<HTMLButtonElement>;
 }
 
 const LiveBookmarkItem = ({
@@ -214,6 +216,7 @@ const LiveBookmarkItem = ({
    onEdit,
    onCopyLink,
    onDelete,
+   deleteButtonRef,
 }: LiveBookmarkItemProps) => {
    const [liveData, setLiveData] = useState<any>(null);
    const [isUpgrading, setIsUpgrading] = useState(false);
@@ -351,6 +354,7 @@ const LiveBookmarkItem = ({
                   <Link2 className="h-3.5 w-3.5" aria-hidden="true" />
                </Button>
                <Button
+                  ref={deleteButtonRef}
                   type="button"
                   variant="ghost"
                   size="icon"
@@ -392,6 +396,13 @@ export const BookmarksPage = ({
 
    const visibleBookmarks = bookmarks.filter((b) => !isPendingDelete(`bookmark:${b.id}`));
    const filteredBookmarks = visibleBookmarks.filter((b) => (b.label ?? '').toLowerCase().includes(searchQuery.toLowerCase()));
+   const bookmarksHeadingRef = useRef<HTMLHeadingElement | null>(null);
+   const filteredBookmarkIds = useMemo(() => filteredBookmarks.map((b) => b.id), [filteredBookmarks]);
+   const { registerItemRef: registerBookmarkRef, focusAfterDelete: focusAfterBookmarkDelete } =
+      useListDeletionFocus<HTMLButtonElement>({
+         itemKeys: filteredBookmarkIds,
+         fallbackRef: bookmarksHeadingRef,
+      });
 
    const handleSaveBookmark = async (
       id: string,
@@ -445,6 +456,7 @@ export const BookmarksPage = ({
          undoAltText: 'Undo bookmark deletion',
          errorTitle: 'Failed to delete bookmark',
          errorDescriptionFallback: 'Failed to delete bookmark.',
+         onFocusAfterHide: () => focusAfterBookmarkDelete(bookmark.id),
          onCommit: () => deleteBookmark(bookmark.id),
       });
    };
@@ -501,7 +513,7 @@ export const BookmarksPage = ({
       <div className="p-6 md:p-10 max-w-7xl mx-auto flex flex-col gap-8 h-full overflow-y-auto">
          <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
             <div>
-               <h1 className="text-2xl font-semibold text-surface-900 tracking-tight">Bookmarks</h1>
+               <h1 ref={bookmarksHeadingRef} tabIndex={-1} className="text-2xl font-semibold text-surface-900 tracking-tight focus:outline-none">Bookmarks</h1>
                <p className="text-surface-600 text-sm mt-1">Quick links to saved map views and properties.</p>
             </div>
          </div>
@@ -549,6 +561,7 @@ export const BookmarksPage = ({
                        void handleCopyBookmarkLink(target, url);
                     }}
                     onDelete={handleDeleteBookmark}
+                    deleteButtonRef={registerBookmarkRef(bookmark.id)}
                   />
                ))}
             </div>

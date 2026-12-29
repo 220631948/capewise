@@ -46,6 +46,7 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router';
+import { useListDeletionFocus } from '@/hooks/useListDeletionFocus';
 import {
   Calculator,
   AlertTriangle,
@@ -749,7 +750,21 @@ export const RatesCalculatorPanel: React.FC<RatesCalculatorPanelProps> = ({
     }
   };
 
+  const saveSnapshotButtonRef = useRef<HTMLButtonElement>(null);
+  const savedSnapshotIds = useMemo(
+    () => savedSnapshots.map((snap) => snap.id),
+    [savedSnapshots],
+  );
+  const {
+    registerItemRef: registerSnapshotRef,
+    focusAfterDelete: focusAfterSnapshotDelete,
+  } = useListDeletionFocus({
+    itemKeys: savedSnapshotIds,
+    fallbackRef: saveSnapshotButtonRef,
+  });
+
   const handleRemoveSnapshot = (snapshotId: string) => {
+    focusAfterSnapshotDelete(snapshotId);
     const updated = savedSnapshots.filter((item) => item.id !== snapshotId);
     setSavedSnapshots(updated);
     try {
@@ -1311,6 +1326,7 @@ export const RatesCalculatorPanel: React.FC<RatesCalculatorPanelProps> = ({
           <div className="mt-4 flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-surface-700/20">
             <div className="flex flex-wrap items-center gap-2">
               <button
+                ref={saveSnapshotButtonRef}
                 type="button"
                 onClick={handleSaveSnapshot}
                 className="inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-primary-700 px-4 py-2 text-xs font-semibold text-surface-50 hover:bg-primary-800 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
@@ -1451,6 +1467,7 @@ export const RatesCalculatorPanel: React.FC<RatesCalculatorPanelProps> = ({
                         </p>
                       </button>
                       <button
+                        ref={registerSnapshotRef(snap.id)}
                         type="button"
                         onClick={() => handleRemoveSnapshot(snap.id)}
                         aria-label={`Remove saved snapshot ${formatZar(snap.marketValueZar, WHOLE_ZAR_OPTIONS)} ${snap.category}`}

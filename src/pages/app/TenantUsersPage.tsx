@@ -56,7 +56,7 @@
  *   - Super admin path calls getTenantUsers(null) for global view
  * ============================================================
  */
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { useNavigate } from 'react-router';
 import { useProfile } from '@/contexts/useProfile';
 import { useImpersonation } from '@/contexts/ImpersonationContext';
@@ -85,6 +85,7 @@ import { TenantInviteManager } from '@/components/admin/TenantInviteManager';
 import { normalizeRole, roleBadgeTone, canManageTeamMembers, canManageRoles } from '@/lib/roles';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
 import { useActionLabelIds } from '@/hooks/useActionLabelIds';
+import { useListDeletionFocus } from '@/hooks/useListDeletionFocus';
 
 export const TenantUsersPage: React.FC = () => {
   useRouteMeta({ title: 'Team Directory — CapeWise GIS' });
@@ -98,6 +99,8 @@ export const TenantUsersPage: React.FC = () => {
   const { toast } = useToast();
   const userIds = useActionLabelIds('tenant-user');
   const [userToRemove, setUserToRemove] = useState<any | null>(null);
+  const [isRemovingUser, setIsRemovingUser] = useState(false);
+  const usersHeadingRef = useRef<HTMLHeadingElement | null>(null);
 
   // UX Search and Filtering State (Miller's Law / Hick's Law)
   const [searchQuery, setSearchQuery] = useState('');
@@ -127,15 +130,17 @@ export const TenantUsersPage: React.FC = () => {
   };
 
   const handleRemoveUserConfirm = async () => {
-    if (!profile?.tenantId || !userToRemove || !canManageTeamMembers(profile?.role)) return;
-
+    if (!profile?.tenantId || !userToRemove || !canManageTeamMembers(profile?.role) || isRemovingUser) return;
+    const target = userToRemove;
+    setIsRemovingUser(true);
     try {
-      await removeMemberFromTenant(profile.tenantId, userToRemove.uid);
+      await removeMemberFromTenant(profile.tenantId, target.uid);
       const u = await getTenantUsers(profile.tenantId);
+      prepareUserDeleteFocus(target.uid);
       setUsers(u);
       toast({
         title: "User Removed",
-        description: `Successfully removed ${userToRemove.fullName || 'user'} from the organization.`,
+        description: `Successfully removed ${target.fullName || 'user'} from the organization.`,
         variant: "success",
       });
     } catch (err: any) {
@@ -145,6 +150,7 @@ export const TenantUsersPage: React.FC = () => {
         variant: "destructive",
       });
     } finally {
+      setIsRemovingUser(false);
       setUserToRemove(null);
     }
   };
@@ -180,6 +186,19 @@ export const TenantUsersPage: React.FC = () => {
       normalizeRole(user.role) === selectedRoleFilter;
 
     return matchesSearch && matchesRole;
+  });
+
+  const removableUserIds = useMemo(
+    () => filteredUsers.filter((u) => u.uid !== profile?.uid).map((u) => u.uid),
+    [filteredUsers, profile?.uid],
+  );
+  const {
+    registerItemRef: registerUserRef,
+    prepareDeleteFocus: prepareUserDeleteFocus,
+    onDialogCloseAutoFocus: handleUserDialogCloseAutoFocus,
+  } = useListDeletionFocus<HTMLButtonElement>({
+    itemKeys: removableUserIds,
+    fallbackRef: usersHeadingRef,
   });
 
   if (loading) {
@@ -327,7 +346,11 @@ export const TenantUsersPage: React.FC = () => {
           <div className="bg-surface-50 rounded-2xl border border-surface-200 overflow-hidden shadow-sm">
             <div className="px-6 py-4 bg-surface-50 border-b border-surface-200 flex flex-col sm:flex-row gap-2 justify-between items-start sm:items-center">
               <div>
-                <h2 className="text-xs font-bold uppercase tracking-widest text-surface-500">
+                <h2
+                  ref={usersHeadingRef}
+                  tabIndex={-1}
+                  className="text-xs font-bold uppercase tracking-widest text-surface-500 focus:outline-none"
+                >
                   Interactive Records ({filteredUsers.length} listed)
                 </h2>
               </div>
@@ -432,6 +455,7 @@ export const TenantUsersPage: React.FC = () => {
                               )}
                               {u.uid !== profile?.uid && (
                                 <button 
+                                  ref={registerUserRef(u.uid)}
                                   onClick={() => handleRemoveUser(u)}
                                   aria-labelledby={deleteAction.labelledBy}
                                   className="flex items-center gap-0.5 px-2 py-1.5 rounded-lg bg-state-error-bg hover:bg-state-error/15 text-state-error hover:text-state-error border border-state-error-border text-[10px] font-bold cursor-pointer transition-all h-8 select-none"
@@ -463,8 +487,11 @@ export const TenantUsersPage: React.FC = () => {
       )}
       <ConfirmDialog
         open={!!userToRemove}
-        onOpenChange={(o) => !o && setUserToRemove(null)}
+        onOpenChange={(o) => !o && !isRemovingUser && setUserToRemove(null)}
         onConfirm={handleRemoveUserConfirm}
+        isLoading={isRemovingUser}
+        onCloseAutoFocus={handleUserDialogCloseAutoFocus}
+        fallbackFocusRef={usersHeadingRef}
         title="Remove Team Member"
         description={`Are you sure you want to remove ${userToRemove?.fullName || userToRemove?.email || 'this user'} from the organization?`}
         confirmText="Remove"

@@ -64,7 +64,7 @@
  *     destructive (variant: 'destructive') so a failed mutation is obvious.
  */
 
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { IconButton } from '@/components/ui/IconButton';
 import { useWatchlists, type Watchlist, type WatchlistFilters } from '@/hooks/useWatchlists';
 import { useAsyncAction } from '@/hooks/useAsyncAction';
@@ -80,6 +80,7 @@ import { useNavigate } from 'react-router';
 import { useToast } from '@/components/ui/useToast';
 import { Switch } from '@/components/ui/Switch';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
+import { useListDeletionFocus } from '@/hooks/useListDeletionFocus';
 import { useActionLabelIds } from '@/hooks/useActionLabelIds';
 import { buildErfLookupHandoff } from '@/lib/mapNavigationState';
 import { CAPE_TOWN_MUNICIPAL_AREAS } from '@/utils/capeTownMunicipalSearch';
@@ -383,6 +384,15 @@ export const WatchlistsPage = ({
     navigate('/app/map', { state: buildErfLookupHandoff({ erfNumber }) });
   };
 
+  const visibleWatchlists = watchlists.filter((wl) => !isPendingDelete(`watchlist:${wl.id}`));
+  const watchlistsHeadingRef = useRef<HTMLHeadingElement | null>(null);
+  const visibleWatchlistIds = useMemo(() => visibleWatchlists.map((wl) => wl.id), [visibleWatchlists]);
+  const { registerItemRef: registerWatchlistRef, focusAfterDelete: focusAfterWatchlistDelete } =
+    useListDeletionFocus<HTMLButtonElement>({
+      itemKeys: visibleWatchlistIds,
+      fallbackRef: watchlistsHeadingRef,
+    });
+
   const handleDeleteWatchlist = (wl: { id: string; name: string }) => {
     deferDelete({
       key: `watchlist:${wl.id}`,
@@ -392,11 +402,10 @@ export const WatchlistsPage = ({
       errorTitle: 'Failed to delete watchlist',
       errorDescriptionFallback: 'Failed to delete watchlist.',
       delayMs: deleteDelayMs,
+      onFocusAfterHide: () => focusAfterWatchlistDelete(wl.id),
       onCommit: () => deleteWatchlist(wl.id),
     });
   };
-
-  const visibleWatchlists = watchlists.filter((wl) => !isPendingDelete(`watchlist:${wl.id}`));
 
   const loadingFallback = (
     <div className="flex items-center justify-center py-16" role="status" aria-label="Loading watchlists">
@@ -533,7 +542,13 @@ export const WatchlistsPage = ({
         >
         <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
           <div className="space-y-6">
-             <h2 className="text-lg font-semibold text-surface-900 border-b border-surface-200 pb-2">Your Watchlists</h2>
+             <h2
+               ref={watchlistsHeadingRef}
+               tabIndex={-1}
+               className="text-lg font-semibold text-surface-900 border-b border-surface-200 pb-2 focus:outline-none"
+             >
+               Your Watchlists
+             </h2>
              {visibleWatchlists.length === 0 ? (
                <div className="text-center py-6 px-4 bg-surface-50 border border-surface-200 rounded-lg space-y-4">
                   <div>
@@ -597,6 +612,7 @@ export const WatchlistsPage = ({
                            className="text-surface-400 hover:text-state-error rounded"
                          />
                          <IconButton
+                           ref={registerWatchlistRef(wl.id)}
                            type="button"
                            size="compact"
                            icon={Trash2}

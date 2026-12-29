@@ -55,7 +55,7 @@
  * ============================================================
  */
 
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { 
   Building2,
   Layers,
@@ -88,6 +88,7 @@ import { downloadBlob } from '@/utils/blobDownload';
 import { exportAssemblyCsv, exportAssemblyPdf } from '@/services/proformaExportService';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/Tabs';
 import { IconButton } from '@/components/ui/IconButton';
+import { useListDeletionFocus } from '@/hooks/useListDeletionFocus';
 
 interface SiteAssemblyStudioProps {
   parcels: AssembledParcel[];
@@ -116,6 +117,16 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
   const [isAiLoading, setIsAiLoading] = useState<boolean>(false);
   const [isExportingPdf, setIsExportingPdf] = useState<boolean>(false);
   const { toast } = useToast();
+  const emptyAssemblyHeadingRef = useRef<HTMLHeadingElement>(null);
+  const parcelIds = useMemo(() => parcels.map((parcel) => parcel.id), [parcels]);
+  const {
+    registerItemRef: registerParcelRef,
+    focusAfterDelete: focusAfterParcelDelete,
+  } = useListDeletionFocus({
+    itemKeys: parcelIds,
+    fallbackRef: emptyAssemblyHeadingRef,
+    resolveFallback: () => document.getElementById('main-content'),
+  });
 
   // Compute merged spatial properties
   const { mergedGeometry, combinedAreaSqm, combinedPerimeterMeters } = useMemo(() => {
@@ -258,7 +269,7 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
         <div className="w-12 h-12 rounded-full bg-primary-100 dark:bg-primary-950/60 flex items-center justify-center text-primary-500 mb-3">
           <Building2 className="w-6 h-6" />
         </div>
-        <h4 className="text-sm font-semibold text-surface-900 mb-1">
+        <h4 ref={emptyAssemblyHeadingRef} tabIndex={-1} className="text-sm font-semibold text-surface-900 mb-1 focus:outline-none">
           No Parcels in Assembly
         </h4>
         <p className="text-xs text-surface-500 dark:text-surface-400 max-w-xs mb-4">
@@ -654,13 +665,17 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
                   </p>
                 </div>
                 <IconButton
+                  ref={registerParcelRef(parcel.id)}
                   type="button"
                   size="sm"
                   variant="ghost"
                   icon={Trash2}
                   label={`Remove Erf ${parcel.erfNumber} from assembly`}
                   title="Remove Parcel"
-                  onClick={() => onRemoveParcel(parcel.id)}
+                  onClick={() => {
+                    focusAfterParcelDelete(parcel.id);
+                    onRemoveParcel(parcel.id);
+                  }}
                   className="text-surface-400 hover:text-state-error hover:bg-surface-200"
                 />
               </div>

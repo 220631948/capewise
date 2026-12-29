@@ -59,7 +59,7 @@
  *   - validate org name before saving; error surfaced via errorMsg state
  * ============================================================
  */
-import React, { useState, useEffect, useCallback, useRef } from 'react';
+import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { useProfile } from '@/contexts/useProfile';
 import { useAuth } from '@/contexts/AuthContext';
@@ -118,6 +118,7 @@ import { getAnalyticsConsent, isAnalyticsEnabled, setAnalyticsConsent } from '@/
 import { useRouteMeta } from '@/hooks/useRouteMeta';
 import { useAppScrollContainer } from '@/hooks/useAppScrollContainer';
 import { useScrollPaddingOffset } from '@/hooks/useScrollPaddingOffset';
+import { useListDeletionFocus } from '@/hooks/useListDeletionFocus';
 import { formatWorkspaceLabel } from '@/utils/displayCopy';
 
 interface TenantSettingsPageProps {
@@ -237,6 +238,7 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
   const [newKeyName, setNewKeyName] = useState('');
   const [copiedKeyId, setCopiedKeyId] = useState<string | null>(null);
   const [revokingKey, setRevokingKey] = useState(false);
+  const apiKeysFallbackRef = useRef<HTMLDivElement | null>(null);
 
   // Customization Sub-states
   const [themeAccent, setThemeAccent] = useState(DEFAULT_TENANT_SETTINGS.themeAccent);
@@ -729,8 +731,18 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
     setKeyToRevoke(key);
   };
 
+  const apiKeyIds = useMemo(() => apiKeys.map((k) => k.id), [apiKeys]);
+  const {
+    registerItemRef: registerApiKeyRef,
+    prepareDeleteFocus: prepareApiKeyDeleteFocus,
+    onDialogCloseAutoFocus: handleApiKeyDialogCloseAutoFocus,
+  } = useListDeletionFocus<HTMLButtonElement>({
+    itemKeys: apiKeyIds,
+    fallbackRef: apiKeysFallbackRef,
+  });
+
   const handleRevokeApiKeyConfirm = async () => {
-    if (!keyToRevoke) return;
+    if (!keyToRevoke || revokingKey) return;
     const target = keyToRevoke;
     setRevokingKey(true);
     setErrorMsg(null);
@@ -749,6 +761,7 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
       if (!res.ok) {
         throw new Error(data.error || 'Failed to revoke API key.');
       }
+      prepareApiKeyDeleteFocus(target.id);
       setApiKeys((prev) => prev.filter((k) => k.id !== target.id));
       toast({
         title: "API Token Revoked",
@@ -1497,7 +1510,11 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
                       <p className="text-xs text-surface-400 font-medium">Loading organization API tokens...</p>
                     </div>
                   ) : apiKeys.length === 0 ? (
-                    <div className="text-center py-10 bg-surface-50 border border-dashed border-surface-200 rounded-2xl">
+                    <div
+                      ref={apiKeysFallbackRef}
+                      tabIndex={-1}
+                      className="text-center py-10 bg-surface-50 border border-dashed border-surface-200 rounded-2xl focus:outline-none"
+                    >
                       <p className="text-xs text-surface-400 font-medium">No custom service account tokens active currently.</p>
                     </div>
                   ) : (
@@ -1561,6 +1578,7 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
                         </div>
 
                         <button
+                          ref={registerApiKeyRef(key.id)}
                           type="button"
                           disabled={revokingKey}
                           onClick={() => handleRevokeApiKey(key)}
@@ -1883,8 +1901,11 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
 
       <ConfirmDialog
         open={!!keyToRevoke}
-        onOpenChange={(o) => !o && setKeyToRevoke(null)}
-        onConfirm={() => { void handleRevokeApiKeyConfirm(); }}
+        onOpenChange={(o) => !o && !revokingKey && setKeyToRevoke(null)}
+        onConfirm={handleRevokeApiKeyConfirm}
+        isLoading={revokingKey}
+        onCloseAutoFocus={handleApiKeyDialogCloseAutoFocus}
+        fallbackFocusRef={apiKeysFallbackRef}
         title="Revoke API Token"
         description={`Are you sure you want to permanently revoke organization API token "${keyToRevoke?.name}"?`}
         confirmText="Revoke"
