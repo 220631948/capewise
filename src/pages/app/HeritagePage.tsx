@@ -6,28 +6,35 @@
  *   National Heritage Resources Act (NHRA Act 25 of 1999) compliance console.
  *   Resolves live and Tier-2 parcels via `useResolvedStatutoryParcel`, evaluates
  *   live HPOZ overlays via GET /api/planning/heritage/:parcelId and
- *   `HeritageService.checkHeritageStatusLive`, persists screenings to the active
- *   project, and exports branded vector PDF summaries.
+ *   `HeritageService.checkHeritageStatusLive`, evaluates NHRA Section 34 and
+ *   Section 38(1)(a)-(d) triggers, surfaces CoCT ODP_SPLIT_3 metadata and
+ *   client-side UDZ refurbishment eligibility (`UdzTaxService`), persists
+ *   screenings to the active project, and exports branded vector PDF summaries.
  *
  * RESPONSIBILITIES:
  *   - Resolve Cape Town parcels via shared `useResolvedStatutoryParcel` (`?erf=`).
  *   - Screen parcels against live CoCT ODP_SPLIT_3 HPOZ polygons via Express API
  *     with honest fallback to static promulgated boundaries.
+ *   - Surface all five live ODP_SPLIT_3 metadata fields (managementLevel,
+ *     statementOfSignificance, specialProvisions, planNumber, fileNumber) in
+ *     the UI and exported PDFs.
  *   - Evaluate NHRA Section 34 (60-year structure rule via optional user-entered
- *     construction year) and Section 38 (NID threshold > 5000m²).
- *   - Surface verified provenance (`live-cadastre`, `DEMO_FIXTURE_CADASTRE`,
- *     `cct-odp-split3-live`, `cct-hpoz-static-seed`) without fabricating lineage.
+ *     construction year) and Section 38(1)(a)-(d) triggers from parcel extent
+ *     and optional project-scope toggles.
+ *   - Emit structured HWC NID and Section 34 checklist guidance persisted in
+ *     existing `statutory_dossiers` payloads while remaining backward-compatible.
+ *   - Evaluate `UdzTaxService.checkEligibility` client-side on validated
+ *     EPSG:4326 `[lng, lat]` coordinates and link to `UdzTaxSimulatorStudio`
+ *     (`/app/planning?tab=tax_udz`) and `/app/map` (`cct-udz-boundary`).
  *   - Never label any parcel as heritage-clear.
- *   - Persist screenings to `/api/projects/:projectId/statutory-dossiers` and
- *     reopen saved dossiers via `?dossierId=&projectId=`.
  *
  * ARCHITECTURE ROLE:
  *   Specialized heritage intelligence page mounted at /app/heritage.
  * ============================================================
  */
 
-import React, { useState, useEffect, useCallback, useContext, useId } from 'react';
-import { useSearchParams } from 'react-router';
+import React, { useState, useEffect, useCallback, useContext, useId, useRef } from 'react';
+import { useNavigate, useSearchParams } from 'react-router';
 import {
   Landmark,
   ShieldAlert,
@@ -38,6 +45,11 @@ import {
   Save,
   Download,
   FolderOpen,
+  Percent,
+  MapPin,
+  ExternalLink,
+  CheckCircle2,
+  ClipboardList,
 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { useToast } from '@/components/ui/useToast';
@@ -52,7 +64,30 @@ import {
   getStatutoryDossier,
   saveStatutoryDossier,
 } from '@/services/statutoryDossierClient';
+import { UdzTaxService } from '@/services/tax/UdzTaxService';
+import type { UdzEligibilityResult } from '@/types/tax';
+import {
+  NULL_ISLAND_EPSILON_1E4,
+  extractValidLngLat,
+} from '@/utils/coordinateGuards';
+import {
+  DEFAULT_SECTION38_SCOPE,
+  NHRA_SECTION38_SCOPE_OPTIONS,
+  buildHpozMetadataEntries,
+  deriveStatutoryApprovalChecklist,
+  evaluateNhraSection38,
+  type NhraSection38Evaluation,
+  type NhraSection38ScopeInput,
+  type NhraSection38TriggerKey,
+  type StatutoryApprovalChecklistItem,
+} from '@/services/planning/heritageScreeningRules';
 import { downloadPdfBytes } from '@/utils/blobDownload';
+
+export type {
+  NhraSection38Evaluation,
+  NhraSection38ScopeInput,
+  StatutoryApprovalChecklistItem,
+};
 
 export interface HeritageScreeningResult {
   parcelId: string;
@@ -64,39 +99,32 @@ export interface HeritageScreeningResult {
   assessment: HeritageStatusResult;
   section38Trigger: boolean;
   requiredApprovals: string[];
+  section38Scope?: NhraSection38ScopeInput;
+  section38Evaluation?: NhraSection38Evaluation;
+  approvalChecklist?: StatutoryApprovalChecklistItem[];
+  udzEligibility?: UdzEligibilityResult | null;
 }
 
 export const HERITAGE_STATUTORY_DISCLAIMER =
   'STATUTORY ADVISORY: Heritage screenings are non-authoritative indicators compiled from published City of Cape Town HPOZ GIS layers. Outside a mapped HPOZ does NOT mean a parcel is heritage-clear — alteration, demolition, or development affecting any structure older than 60 years requires formal permit application to Heritage Western Cape (HWC) under Section 34 of the NHRA (Act 25 of 1999). Work within an HPOZ requires City of Cape Town Environmental & Heritage Management (E&HM) approval.';
 
-function deriveRequiredApprovals(
-  assessment: HeritageStatusResult,
-  section38Trigger: boolean
-): string[] {
-  const approvals: string[] = [];
-  if (assessment.verdict === 'INSIDE_MAPPED_HPOZ') {
-    approvals.push('City of Cape Town Environmental & Heritage Management (E&HM) HPOZ consent under MPBL');
-    approvals.push('Heritage Western Cape (HWC) consultation / permit review for heritage precinct works');
-  } else if (assessment.verdict === 'WITHIN_50M_BUFFER') {
-    approvals.push('Visual impact advisory review for works within 50m of a promulgated HPOZ boundary');
+function evaluateUdzEligibilitySafely(
+  coords: [number, number] | null | undefined
+): UdzEligibilityResult | null {
+  if (!coords || !Array.isArray(coords) || coords.length !== 2) return null;
+  const valid = extractValidLngLat(coords, NULL_ISLAND_EPSILON_1E4);
+  if (!valid) return null;
+  try {
+    return UdzTaxService.checkEligibility(valid);
+  } catch {
+    return null;
   }
-  if (assessment.section34.section34Triggered) {
-    approvals.push('Heritage Western Cape (HWC) Section 34 Alteration / Demolition Permit (structure >= 60 years)');
-  } else if (assessment.section34.source === 'unverified') {
-    approvals.push('Verify structure construction date prior to alteration or demolition (NHRA Section 34 applies province-wide)');
-  }
-  if (section38Trigger) {
-    approvals.push('Notice of Intent to Develop (NID) to Heritage Western Cape under NHRA Section 38 (>5,000 m² site extent)');
-  }
-  if (approvals.length === 0) {
-    approvals.push('Standard National Building Regulations (NBR) submission — confirm structure age under NHRA Section 34');
-  }
-  return approvals;
 }
 
 export const HeritagePage: React.FC = () => {
   useRouteMeta({ title: 'Heritage Overlay Screener — CapeWise GIS' });
   const { toast } = useToast();
+  const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const workspace = useContext(WorkspaceContext);
   const { projects } = useProjects();
@@ -114,6 +142,12 @@ export const HeritagePage: React.FC = () => {
   const [savedDossierId, setSavedDossierId] = useState<string | null>(urlDossierId || null);
   const [savedVersion, setSavedVersion] = useState<number>(1);
   const [yearBuiltInput, setYearBuiltInput] = useState<string>('');
+  const [section38Scope, setSection38Scope] = useState<NhraSection38ScopeInput>(
+    DEFAULT_SECTION38_SCOPE
+  );
+  const section38ScopeRef = useRef<NhraSection38ScopeInput>(section38Scope);
+  section38ScopeRef.current = section38Scope;
+
   const [screeningLoading, setScreeningLoading] = useState<boolean>(false);
   const [saving, setSaving] = useState<boolean>(false);
   const [exportingPdf, setExportingPdf] = useState<boolean>(false);
@@ -143,8 +177,16 @@ export const HeritagePage: React.FC = () => {
           yearBuilt !== undefined ? { yearBuilt, source: 'user-entered' } : undefined
         );
 
-        const section38Trigger =
-          resolvedParcel.extentM2 !== null && resolvedParcel.extentM2 > 5000;
+        const activeScope = section38ScopeRef.current;
+        const section38Evaluation = evaluateNhraSection38(
+          resolvedParcel.extentM2,
+          activeScope
+        );
+        const approvalChecklist = deriveStatutoryApprovalChecklist(
+          assessment,
+          section38Evaluation
+        );
+        const udzEligibility = evaluateUdzEligibilitySafely(resolvedParcel.coordinates);
 
         setResult({
           parcelId: resolvedParcel.parcelId,
@@ -154,8 +196,12 @@ export const HeritagePage: React.FC = () => {
           coordinates: resolvedParcel.coordinates,
           parcelProvenance: resolvedParcel.provenance,
           assessment,
-          section38Trigger,
-          requiredApprovals: deriveRequiredApprovals(assessment, section38Trigger),
+          section38Trigger: section38Evaluation.triggered,
+          requiredApprovals: approvalChecklist.map((item) => item.title),
+          section38Scope: { ...activeScope },
+          section38Evaluation,
+          approvalChecklist,
+          udzEligibility,
         });
       } finally {
         setScreeningLoading(false);
@@ -163,6 +209,38 @@ export const HeritagePage: React.FC = () => {
     },
     []
   );
+
+  const handleToggleSection38Scope = useCallback((key: NhraSection38TriggerKey) => {
+    setSection38Scope((prevScope) => {
+      const nextScope: NhraSection38ScopeInput = {
+        ...prevScope,
+        [key]: !prevScope[key],
+      };
+      section38ScopeRef.current = nextScope;
+
+      setResult((prevResult) => {
+        if (!prevResult) return prevResult;
+        const section38Evaluation = evaluateNhraSection38(
+          prevResult.extentM2,
+          nextScope
+        );
+        const approvalChecklist = deriveStatutoryApprovalChecklist(
+          prevResult.assessment,
+          section38Evaluation
+        );
+        return {
+          ...prevResult,
+          section38Scope: { ...nextScope },
+          section38Evaluation,
+          section38Trigger: section38Evaluation.triggered,
+          approvalChecklist,
+          requiredApprovals: approvalChecklist.map((item) => item.title),
+        };
+      });
+
+      return nextScope;
+    });
+  }, []);
 
   const {
     parcel,
@@ -208,6 +286,11 @@ export const HeritagePage: React.FC = () => {
         setSavedVersion(record.version);
         if (record.payload?.erfNumber) {
           setErfInput(record.payload.erfNumber);
+          const hydratedScope: NhraSection38ScopeInput = record.payload.section38Scope
+            ? { ...DEFAULT_SECTION38_SCOPE, ...record.payload.section38Scope }
+            : { ...DEFAULT_SECTION38_SCOPE };
+          setSection38Scope(hydratedScope);
+          section38ScopeRef.current = hydratedScope;
           setResult(record.payload);
           const yr = record.payload.assessment?.section34?.yearBuilt;
           if (yr) setYearBuiltInput(String(yr));
@@ -231,11 +314,48 @@ export const HeritagePage: React.FC = () => {
     await resolveErf(erfInput.trim());
   };
 
+  // Backward-compatible derived views for both enriched and legacy saved dossiers
+  const effectiveSection38: NhraSection38Evaluation | null = result
+    ? result.section38Evaluation ??
+      evaluateNhraSection38(
+        result.extentM2 ?? null,
+        result.section38Scope ?? {
+          ...DEFAULT_SECTION38_SCOPE,
+          siteExtentOver5000m2: Boolean(result.section38Trigger),
+        }
+      )
+    : null;
+
+  const effectiveChecklist: StatutoryApprovalChecklistItem[] =
+    result && effectiveSection38
+      ? result.approvalChecklist && result.approvalChecklist.length > 0
+        ? result.approvalChecklist
+        : deriveStatutoryApprovalChecklist(result.assessment, effectiveSection38)
+      : [];
+
+  const effectiveUdzEligibility: UdzEligibilityResult | null = result
+    ? result.udzEligibility !== undefined
+      ? result.udzEligibility
+      : evaluateUdzEligibilitySafely(result.coordinates)
+    : null;
+
+  const hpozMetadataEntries = result ? buildHpozMetadataEntries(result.assessment) : [];
+
   const handleSaveToProject = async () => {
-    if (!result) return;
+    if (!result || !effectiveSection38) return;
     setSaving(true);
     setPersistenceError(null);
     try {
+      const payloadToSave: HeritageScreeningResult = {
+        ...result,
+        section38Trigger: effectiveSection38.triggered,
+        section38Scope: { ...section38Scope },
+        section38Evaluation: effectiveSection38,
+        approvalChecklist: effectiveChecklist,
+        requiredApprovals: effectiveChecklist.map((item) => item.title),
+        udzEligibility: effectiveUdzEligibility,
+      };
+
       const saved = await saveStatutoryDossier<HeritageScreeningResult>(selectedProjectId, {
         dossierId: savedDossierId,
         dossierType: 'heritage',
@@ -249,7 +369,7 @@ export const HeritagePage: React.FC = () => {
           datasetId: result.assessment.datasetId,
           retrievedAt: result.assessment.retrievedAt,
         },
-        payload: result,
+        payload: payloadToSave,
       });
       setSavedDossierId(saved.id);
       setSavedVersion(saved.version);
@@ -271,10 +391,103 @@ export const HeritagePage: React.FC = () => {
   };
 
   const handleExportPdf = async () => {
-    if (!result) return;
+    if (!result || !effectiveSection38) return;
     setExportingPdf(true);
     try {
       const { buildStatutorySummaryPdf } = await import('@/services/dossierPdfService');
+
+      const hpozRows: Array<{ label: string; value: string }> = [
+        { label: 'Canonical Verdict', value: result.assessment.verdict },
+        {
+          label: 'HPOZ Precinct',
+          value:
+            result.assessment.zoneName ||
+            'Outside mapped HPOZ extent (not heritage-clear)',
+        },
+        {
+          label: 'Heritage Grading',
+          value: result.assessment.grade || 'Not graded in mapped HPOZ layer',
+        },
+        {
+          label: 'Protection Tier',
+          value: result.assessment.protectionTier || 'General NHRA Section 34',
+        },
+        {
+          label: 'Distance to HPOZ',
+          value:
+            result.assessment.distanceMeters >= 0
+              ? `${result.assessment.distanceMeters} m`
+              : 'Unavailable',
+        },
+        {
+          label: 'Gazette Reference',
+          value: result.assessment.proclamationGazette || 'N/A',
+        },
+        ...hpozMetadataEntries.map((entry) => ({
+          label: entry.label,
+          value: entry.value,
+        })),
+      ];
+
+      const nhraRows: Array<{ label: string; value: string }> = [
+        {
+          label: 'Section 34 (60-Year Rule)',
+          value: result.assessment.section34.advisoryNotice,
+        },
+        {
+          label: 'Section 38(1)(a)-(d) NID',
+          value: effectiveSection38.summary,
+        },
+      ];
+
+      if (effectiveSection38.triggeredClauses.length > 0) {
+        nhraRows.push({
+          label: 'Triggered Section 38 Clauses',
+          value: effectiveSection38.triggeredClauses
+            .map((clause) => `${clause.clause}: ${clause.label}`)
+            .join('; '),
+        });
+      }
+
+      nhraRows.push({
+        label: 'Required Approvals',
+        value: result.requiredApprovals.join('; '),
+      });
+
+      if (effectiveChecklist.length > 0) {
+        nhraRows.push({
+          label: 'Structured Checklist Guidance',
+          value: effectiveChecklist
+            .map((item) => `[${item.clause}] ${item.authority} — ${item.guidance}`)
+            .join(' | '),
+        });
+      }
+
+      const udzRows: Array<{ label: string; value: string }> = effectiveUdzEligibility
+        ? [
+            {
+              label: 'UDZ Zone Status',
+              value: effectiveUdzEligibility.isEligible
+                ? `Eligible — ${effectiveUdzEligibility.zoneName} (Indicative boundary)`
+                : `Outside mapped UDZ (${effectiveUdzEligibility.distanceMeters.toLocaleString()} m to ${effectiveUdzEligibility.nearestZoneName})`,
+            },
+            {
+              label: 'SARS Section 13quat Refurbishment',
+              value:
+                '5-year accelerated depreciation at 20%/year (100% write-off over 5 years) for qualifying building refurbishments; excludes land cost and requires a municipal UDZ certificate.',
+            },
+            {
+              label: 'Boundary Provenance',
+              value: effectiveUdzEligibility.provenanceNote,
+            },
+          ]
+        : [
+            {
+              label: 'UDZ Zone Status',
+              value: 'Unavailable (valid EPSG:4326 parcel coordinates required)',
+            },
+          ];
+
       const bytes = await buildStatutorySummaryPdf({
         dossierType: 'heritage',
         title: 'Heritage Overlay & NHRA Compliance Screening',
@@ -293,37 +506,16 @@ export const HeritagePage: React.FC = () => {
         },
         sections: [
           {
-            heading: 'HPOZ Spatial Verdict',
-            rows: [
-              { label: 'Canonical Verdict', value: result.assessment.verdict },
-              { label: 'HPOZ Precinct', value: result.assessment.zoneName || 'Outside mapped HPOZ extent (not heritage-clear)' },
-              { label: 'Heritage Grading', value: result.assessment.grade || 'Not graded in mapped HPOZ layer' },
-              { label: 'Protection Tier', value: result.assessment.protectionTier || 'General NHRA Section 34' },
-              { label: 'Distance to HPOZ', value: result.assessment.distanceMeters >= 0 ? `${result.assessment.distanceMeters} m` : 'Unavailable' },
-              { label: 'Gazette Reference', value: result.assessment.proclamationGazette || 'N/A' },
-            ],
+            heading: 'HPOZ Spatial Verdict & Precinct Metadata',
+            rows: hpozRows,
           },
           {
-            heading: 'NHRA Statutory Triggers',
-            rows: [
-              {
-                label: 'Section 34 (60-Year Rule)',
-                value: result.assessment.section34.advisoryNotice,
-              },
-              {
-                label: 'Section 38 (NID >5,000 m²)',
-                value:
-                  result.extentM2 === null
-                    ? 'Site extent not available from cadastre'
-                    : result.section38Trigger
-                      ? `Triggered (${result.extentM2.toLocaleString()} m²)`
-                      : `Below 5,000 m² threshold (${result.extentM2.toLocaleString()} m²)`,
-              },
-              {
-                label: 'Required Approvals',
-                value: result.requiredApprovals.join('; '),
-              },
-            ],
+            heading: 'NHRA Statutory Triggers & HWC Checklist',
+            rows: nhraRows,
+          },
+          {
+            heading: 'Urban Development Zone (SARS Section 13quat)',
+            rows: udzRows,
           },
         ],
         narrative: result.assessment.provenanceNote,
@@ -352,6 +544,11 @@ export const HeritagePage: React.FC = () => {
 
   const isLoading = resolvingParcel || screeningLoading;
   const verdict = result?.assessment.verdict ?? null;
+  const cadastreExceeds5000 =
+    result?.extentM2 !== null &&
+    result?.extentM2 !== undefined &&
+    Number.isFinite(result.extentM2) &&
+    result.extentM2 > 5000;
 
   return (
     <div className="p-6 max-w-6xl mx-auto space-y-6">
@@ -365,7 +562,7 @@ export const HeritagePage: React.FC = () => {
             </h1>
           </div>
           <p className="text-sm text-fg-secondary">
-            Live CoCT HPOZ spatial screening (ODP_SPLIT_3), NHRA Section 34/38 triggers, and project-linked due-diligence persistence.
+            Live CoCT HPOZ spatial screening (ODP_SPLIT_3), NHRA Section 34/38 triggers, UDZ refurbishment incentives, and project-linked due-diligence persistence.
           </p>
         </div>
 
@@ -462,6 +659,56 @@ export const HeritagePage: React.FC = () => {
         </div>
       </form>
 
+      {/* Optional NHRA Section 38(1)(a)-(d) Project Scope Toggles */}
+      <section
+        aria-label="NHRA Section 38 project scope triggers"
+        className="p-4 rounded-xl border border-border-default bg-elevated space-y-3"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <ClipboardList className="w-4 h-4 text-primary-600" aria-hidden="true" />
+            <h2 className="text-xs font-bold uppercase tracking-wider text-fg-primary">
+              NHRA Section 38(1)(a)–(d) Project Scope (Optional NID Triggers)
+            </h2>
+          </div>
+          <span className="text-[11px] text-fg-secondary">
+            Toggle any applicable development scope to update NID triggers, approvals, saved dossier, and PDF.
+          </span>
+        </div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5">
+          {NHRA_SECTION38_SCOPE_OPTIONS.map((opt) => {
+            const isAutoDetected = opt.triggerId === 'siteExtentOver5000m2' && cadastreExceeds5000;
+            const checked = isAutoDetected || section38Scope[opt.triggerId];
+            return (
+              <label
+                key={opt.triggerId}
+                className={`flex items-start gap-2.5 p-2.5 rounded-lg border text-xs cursor-pointer transition-colors min-h-[44px] ${
+                  checked
+                    ? 'border-state-warning/40 bg-state-warning/10 text-fg-primary'
+                    : 'border-border-control bg-muted/40 text-fg-secondary hover:bg-muted/70'
+                }`}
+              >
+                <input
+                  type="checkbox"
+                  checked={checked}
+                  disabled={isAutoDetected}
+                  onChange={() => handleToggleSection38Scope(opt.triggerId)}
+                  aria-label={`${opt.label} (${opt.clause})`}
+                  className="mt-0.5 h-4 w-4 rounded border-border-control text-primary-600 focus:ring-2 focus:ring-focus-ring shrink-0"
+                />
+                <span className="space-y-0.5 leading-snug">
+                  <span className="font-semibold text-fg-primary block">{opt.label}</span>
+                  <span className="font-mono text-[10px] text-surface-500 block">
+                    {opt.clause}
+                    {isAutoDetected ? ' · auto-detected' : ''}
+                  </span>
+                </span>
+              </label>
+            );
+          })}
+        </div>
+      </section>
+
       {/* Errors */}
       {(parcelError || persistenceError) && (
         <div
@@ -506,7 +753,7 @@ export const HeritagePage: React.FC = () => {
       )}
 
       {/* Results View */}
-      {result && (
+      {result && effectiveSection38 && (
         <div className="space-y-6">
           {/* Canonical Verdict Banner (Never labels any parcel "heritage-clear") */}
           <div
@@ -556,6 +803,11 @@ export const HeritagePage: React.FC = () => {
                   ? `Protection Tier: ${result.assessment.protectionTier}`
                   : 'No HPOZ precinct grading matched at centroid.'}
               </p>
+              {result.assessment.managementLevel && (
+                <p className="text-xs text-fg-secondary pt-1 border-t border-border-default">
+                  <strong>Management Level:</strong> {result.assessment.managementLevel}
+                </p>
+              )}
             </div>
 
             <div className="p-4 rounded-xl border border-border-default bg-elevated space-y-2">
@@ -587,9 +839,11 @@ export const HeritagePage: React.FC = () => {
                 NHRA Section 38 (NID)
               </span>
               <div className="flex items-center gap-1.5">
-                {result.section38Trigger ? (
+                {effectiveSection38.triggered ? (
                   <span className="inline-flex items-center gap-1 text-state-warning font-bold text-sm">
-                    <AlertTriangle className="w-4 h-4" aria-hidden="true" /> NID Threshold Exceeded (&gt;5,000 m²)
+                    <AlertTriangle className="w-4 h-4" aria-hidden="true" />
+                    NID Triggered ({effectiveSection38.triggeredClauses.length}{' '}
+                    {effectiveSection38.triggeredClauses.length === 1 ? 'clause' : 'clauses'})
                   </span>
                 ) : (
                   <span className="inline-flex items-center gap-1 text-fg-primary font-bold text-sm">
@@ -600,26 +854,163 @@ export const HeritagePage: React.FC = () => {
                   </span>
                 )}
               </div>
-              <p className="text-xs text-surface-500">
-                Notice of Intent to Develop threshold assessment under NHRA Section 38(1).
-              </p>
+              <p className="text-xs text-surface-500">{effectiveSection38.summary}</p>
+              {effectiveSection38.triggeredClauses.length > 0 && (
+                <div className="flex flex-wrap gap-1.5 pt-1">
+                  {effectiveSection38.triggeredClauses.map((c) => (
+                    <span
+                      key={c.triggerId}
+                      className="inline-flex items-center rounded bg-state-warning/15 px-2 py-0.5 font-mono text-[10px] font-semibold text-state-warning"
+                    >
+                      {c.clause}
+                    </span>
+                  ))}
+                </div>
+              )}
             </div>
           </div>
 
-          {/* Required Approvals & Verified Provenance */}
+          {/* Live CoCT ODP_SPLIT_3 HPOZ Precinct Metadata */}
+          {hpozMetadataEntries.length > 0 && (
+            <section
+              aria-label="CoCT HPOZ precinct metadata"
+              className="p-5 rounded-xl border border-border-default bg-elevated space-y-3"
+            >
+              <div className="flex items-center gap-2">
+                <Landmark className="w-4 h-4 text-primary-600" aria-hidden="true" />
+                <h3 className="text-sm font-bold text-fg-primary">
+                  CoCT HPOZ Precinct Metadata (ODP_SPLIT_3)
+                </h3>
+              </div>
+              <dl className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+                {hpozMetadataEntries.map((entry) => (
+                  <div
+                    key={entry.key}
+                    className={`p-3 rounded-lg bg-muted/40 border border-border-default space-y-1 ${
+                      entry.key === 'statementOfSignificance' || entry.key === 'specialProvisions'
+                        ? 'md:col-span-2'
+                        : ''
+                    }`}
+                  >
+                    <dt className="font-semibold text-surface-500 uppercase tracking-wider text-[11px]">
+                      {entry.label}
+                    </dt>
+                    <dd className="text-fg-primary whitespace-pre-line">{entry.value}</dd>
+                  </div>
+                ))}
+              </dl>
+            </section>
+          )}
+
+          {/* Urban Development Zone (UDZ) & Adaptive Reuse Tax Incentive Card */}
+          <section
+            aria-label="Urban Development Zone refurbishment eligibility"
+            className="p-5 rounded-xl border border-border-default bg-elevated space-y-4"
+          >
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="space-y-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <Percent className="w-4 h-4 text-primary-600" aria-hidden="true" />
+                  <h3 className="text-sm font-bold text-fg-primary">
+                    Urban Development Zone (UDZ) &amp; Adaptive Reuse Tax Incentive
+                  </h3>
+                  {effectiveUdzEligibility ? (
+                    effectiveUdzEligibility.isEligible ? (
+                      <span className="inline-flex items-center gap-1 rounded-full bg-state-success/15 px-2.5 py-0.5 text-[11px] font-semibold text-state-success">
+                        <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />
+                        UDZ Eligible — {effectiveUdzEligibility.zoneName}
+                      </span>
+                    ) : (
+                      <span className="inline-flex items-center gap-1 rounded-full bg-muted px-2.5 py-0.5 text-[11px] font-semibold text-fg-secondary">
+                        Outside Mapped UDZ ({effectiveUdzEligibility.distanceMeters.toLocaleString()} m to{' '}
+                        {effectiveUdzEligibility.nearestZoneName})
+                      </span>
+                    )
+                  ) : (
+                    <span className="inline-flex items-center rounded-full bg-muted px-2.5 py-0.5 text-[11px] font-semibold text-fg-secondary">
+                      UDZ Status Unavailable
+                    </span>
+                  )}
+                </div>
+                <p className="text-xs text-fg-secondary">
+                  <strong>SARS Section 13quat Refurbishment Callout:</strong> Qualifying building refurbishments inside a demarcated UDZ qualify for an accelerated <strong>5-year, 20%/year</strong> straight-line tax depreciation allowance (100% write-off over 5 years, excluding land cost and subject to a municipal UDZ location certificate).
+                </p>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <Button
+                  type="button"
+                  size="sm"
+                  onClick={() => navigate('/app/planning?tab=tax_udz')}
+                  className="min-h-[44px] text-xs font-semibold cursor-pointer flex items-center gap-1.5"
+                >
+                  <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Open UDZ Tax Simulator</span>
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() =>
+                    navigate('/app/map', {
+                      state: { activateLayers: ['cct-udz-boundary'] },
+                    })
+                  }
+                  className="min-h-[44px] text-xs font-semibold cursor-pointer flex items-center gap-1.5"
+                >
+                  <MapPin className="w-3.5 h-3.5 text-primary-600" aria-hidden="true" />
+                  <span>View UDZ Layer on Map</span>
+                </Button>
+              </div>
+            </div>
+
+            {effectiveUdzEligibility && (
+              <p className="text-[11px] text-surface-500 pt-2 border-t border-border-default">
+                {effectiveUdzEligibility.provenanceNote}
+              </p>
+            )}
+          </section>
+
+          {/* Required Approvals Checklist & Verified Provenance */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div className="p-5 rounded-xl border border-border-default bg-elevated space-y-3">
               <div className="flex items-center gap-2">
                 <FileText className="w-4 h-4 text-primary-600" aria-hidden="true" />
                 <h3 className="text-sm font-bold text-fg-primary">
-                  Required Statutory Actions &amp; Approvals
+                  Required Statutory Actions &amp; HWC Checklist
                 </h3>
               </div>
-              <ul className="space-y-2 text-xs text-fg-secondary">
-                {result.requiredApprovals.map((app, i) => (
-                  <li key={i} className="flex items-start gap-2">
-                    <span className="w-1.5 h-1.5 rounded-full bg-primary-600 mt-1.5 shrink-0" />
-                    <span>{app}</span>
+              <ul className="space-y-3 text-xs text-fg-secondary">
+                {effectiveChecklist.map((item) => (
+                  <li
+                    key={item.id}
+                    className="p-3 rounded-lg border border-border-default bg-muted/40 space-y-1.5"
+                  >
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span
+                        className={`inline-flex items-center rounded px-1.5 py-0.5 font-mono text-[10px] font-semibold ${
+                          item.severity === 'mandatory'
+                            ? 'bg-state-warning/15 text-state-warning'
+                            : item.severity === 'conditional'
+                              ? 'bg-primary-500/15 text-primary-700 dark:text-primary-300'
+                              : 'bg-muted text-fg-secondary'
+                        }`}
+                      >
+                        {item.clause}
+                      </span>
+                      <span className="text-[11px] font-semibold text-surface-500">
+                        {item.authority}
+                      </span>
+                    </div>
+                    <p className="font-semibold text-fg-primary">{item.title}</p>
+                    <p className="text-fg-secondary">{item.guidance}</p>
+                    {item.requiredDocuments.length > 0 && (
+                      <ul className="list-disc pl-4 space-y-0.5 text-[11px] text-surface-500">
+                        {item.requiredDocuments.map((doc) => (
+                          <li key={doc}>{doc}</li>
+                        ))}
+                      </ul>
+                    )}
                   </li>
                 ))}
               </ul>
@@ -641,6 +1032,12 @@ export const HeritagePage: React.FC = () => {
                 <p><strong>Retrieved At:</strong> {result.assessment.retrievedAt}</p>
                 {result.assessment.proclamationGazette && (
                   <p><strong>Gazette Ref:</strong> {result.assessment.proclamationGazette}</p>
+                )}
+                {result.assessment.planNumber && (
+                  <p><strong>Plan Number:</strong> <span className="font-mono">{result.assessment.planNumber}</span></p>
+                )}
+                {result.assessment.fileNumber && (
+                  <p><strong>File Number:</strong> <span className="font-mono">{result.assessment.fileNumber}</span></p>
                 )}
                 {result.assessment.liveFallbackReason && (
                   <p className="text-state-warning">
