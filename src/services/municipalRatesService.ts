@@ -27,9 +27,12 @@
  *   - COCT_POST_SAPOA_2026_27_FACTORS
  *   - COCT_TEMPORAL_VALUATION_BANDS, COCT_VALUATION_BANDS, COCT_FY2025_STANDARD_FACTORS
  *   - computeValuationMatrix(), coctFY2025(), coctMonthlyRates()
- *   - checkValuationSanityZar(), computeCoctRates()
+ *   - checkValuationSanityZar(), computeCoctRates(), computeMunicipalRatesSafe(),
+ *     computeStrRatesReclassificationDelta()
  *   - CoctRatesCategory, UtilityScheduleStatus, ComputeCoctRatesInput,
- *     ComputeCoctRatesResult, ValuationSanityCheck, CoctWaterMeterSizeMm
+ *     ComputeCoctRatesResult, MunicipalRatesSafeCategory, ComputeMunicipalRatesSafeInput,
+ *     ComputeMunicipalRatesSafeResult, ValuationSanityCheck, CoctWaterMeterSizeMm,
+ *     StrRatesReclassificationDelta
  *
  * DEPENDENCIES:
  *   - ../types/spatial (MunicipalValuationBand, ValuationMatrixResult)
@@ -41,9 +44,12 @@
  *     Market valuation in ZAR, zoning string or rating category, optional
  *     fiscal year / assessment date, and optional Annexure 6 meter parameters
  *   Output:
- *     ValuationMatrixResult, ValuationSanityCheck, or ComputeCoctRatesResult
+ *     ValuationMatrixResult, ValuationSanityCheck, ComputeCoctRatesResult, or StrRatesReclassificationDelta
  *
  * CHANGE NOTES:
+ *   - 2026-12-29: Added computeStrRatesReclassificationDelta() delegating strictly to
+ *     computeCoctRates (FY2026/27 post-SAPOA) and coctFY2025 (FY2025 baseline) with zero
+ *     duplicated tariff constants.
  *   - 2026-12-28: Extracted from src/services/SpatialComputationService.ts so
  *     public /rates and non-map deal routes avoid statically importing vendor-turf.
  *   - Preserves single-source-of-truth municipal valuation tiers: all UI and
@@ -114,6 +120,27 @@ export interface ValuationSanityCheck {
   suspicious: boolean;
   suggestedZar: number | null;
   reason: 'MILLIONS_SHORTHAND' | 'UNUSUALLY_LOW_ZAR' | null;
+}
+
+export interface StrRatesReclassificationDelta {
+  marketValueZar: number;
+  fy2026_27: {
+    residential: ComputeCoctRatesResult;
+    commercial: ComputeCoctRatesResult;
+    monthlyDeltaZar: number;
+    annualDeltaZar: number;
+    rateMultiplier: number | null;
+  };
+  fy2025Baseline: {
+    residentialMonthlyZar: number;
+    residentialAnnualZar: number;
+    commercialMonthlyZar: number;
+    commercialAnnualZar: number;
+    monthlyDeltaZar: number;
+    annualDeltaZar: number;
+    rateMultiplier: number | null;
+  };
+  notices: string[];
 }
 
 export const COCT_POST_SAPOA_2026_27_FACTORS = {
@@ -668,6 +695,88 @@ export function computeMunicipalRatesSafe(
       annexure6FixedVerified: input.annexure6FixedVerified,
       taxYear: input.taxYear,
     }),
+  };
+}
+
+/**
+ * Deterministic residential-to-commercial municipal rates reclassification delta
+ * for short-term rental (STR) / hospitality underwriting.
+ *
+ * Delegates strictly to canonical `computeCoctRates` (FY2026/27 post-SAPOA) and
+ * `coctFY2025` (FY2025 baseline) with zero hardcoded rates math.
+ *
+ * On R5,000,000 in FY2026/27:
+ *   - Residential: (5,000,000 - 450,000) * 0.0067481 = R30,704/yr
+ *   - Commercial:  5,000,000 * 0.01691 = R84,550/yr
+ *   - Delta:       R53,846/yr (+R4,487.17/mo), 2.75x multiplier
+ */
+export function computeStrRatesReclassificationDelta(
+  marketValueZar: number
+): StrRatesReclassificationDelta {
+  if (!Number.isFinite(marketValueZar) || marketValueZar < 0) {
+    throw new RangeError('marketValueZar must be a finite non-negative number');
+  }
+
+  const normalizedValue = Math.round(marketValueZar);
+
+  const residential = computeCoctRates({
+    marketValueZar: normalizedValue,
+    category: 'residential',
+    includeFixedUtilities: false,
+  });
+
+  const commercial = computeCoctRates({
+    marketValueZar: normalizedValue,
+    category: 'commercial',
+    includeFixedUtilities: false,
+  });
+
+  const annualDeltaZar = commercial.annualRatesZar - residential.annualRatesZar;
+  const monthlyDeltaZar =
+    Math.round((commercial.monthlyRatesZar - residential.monthlyRatesZar) * 100) / 100;
+  const rateMultiplier =
+    residential.annualRatesZar > 0
+      ? Math.round((commercial.annualRatesZar / residential.annualRatesZar) * 100) / 100
+      : null;
+
+  const fy2025Res = coctFY2025(normalizedValue, 'Single Residential 1');
+  const fy2025Com = coctFY2025(normalizedValue, 'General Business GB1');
+  const fy2025ResMonthly = fy2025Res.monthlyPropertyRatesZar;
+  const fy2025ComMonthly = fy2025Com.monthlyPropertyRatesZar;
+  const fy2025ResAnnual = Math.round(fy2025ResMonthly * 12);
+  const fy2025ComAnnual = Math.round(fy2025ComMonthly * 12);
+  const fy2025MonthlyDelta = Math.round((fy2025ComMonthly - fy2025ResMonthly) * 100) / 100;
+  const fy2025AnnualDelta = fy2025ComAnnual - fy2025ResAnnual;
+  const fy2025Multiplier =
+    fy2025ResAnnual > 0
+      ? Math.round((fy2025ComAnnual / fy2025ResAnnual) * 100) / 100
+      : null;
+
+  const notices: string[] = [
+    'City of Cape Town FY2026/27 advertised budget rates (effective 1 July 2026, subject to final Council adoption).',
+    'High Court SAPOA judgment: municipal property rates may not automatically reclassify residential properties solely because they are listed on short-term rental platforms; reclassification depends on actual dominant use, zoning consent/business operation, and formal municipal valuation roll categorization.',
+    'FY2025/26 baseline figures are shown for historical comparison only; actual billing depends on the City of Cape Town General Valuation Roll and Municipal Property Rates Act (MPRA) categorization.',
+  ];
+
+  return {
+    marketValueZar: normalizedValue,
+    fy2026_27: {
+      residential,
+      commercial,
+      monthlyDeltaZar,
+      annualDeltaZar,
+      rateMultiplier,
+    },
+    fy2025Baseline: {
+      residentialMonthlyZar: fy2025ResMonthly,
+      residentialAnnualZar: fy2025ResAnnual,
+      commercialMonthlyZar: fy2025ComMonthly,
+      commercialAnnualZar: fy2025ComAnnual,
+      monthlyDeltaZar: fy2025MonthlyDelta,
+      annualDeltaZar: fy2025AnnualDelta,
+      rateMultiplier: fy2025Multiplier,
+    },
+    notices,
   };
 }
 

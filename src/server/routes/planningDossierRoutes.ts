@@ -39,6 +39,8 @@
  *   Output: attested PDF base64 plus SHA-256 digest, seal and metadata.
  *
  * CHANGE NOTES:
+ *   - 2026-12-29: Added validated optional strHospitality appendix parameters to
+ *     createPermitwiseDossierCompileHandler for Tier 2 STR compliance & rates appendices.
  *   - 2026-12-25: Added createPermitwiseDossierCompileHandler for
  *     POST /api/permitwise/parcels/:sg26/dossier/compile so feasibility dossier
  *     compilation and SHA-256 sealing run exclusively server-side under Node.js.
@@ -73,6 +75,7 @@ import { buildAndSealProvincialFarmDossier } from '../../services/reports/provin
 import {
   FeasibilityDossierService,
   type DossierProfile,
+  type StrDossierAppendixOptions,
 } from '../../services/permitwise/FeasibilityDossierService.ts';
 import {
   isNullIsland,
@@ -673,11 +676,40 @@ export function createPermitwiseDossierCompileHandler(
         properties: safeProperties as ErfRecord['properties'],
       };
 
+      let strHospitality: StrDossierAppendixOptions | undefined;
+      if (raw.strHospitality && typeof raw.strHospitality === 'object' && !Array.isArray(raw.strHospitality)) {
+        const rawStr = raw.strHospitality as Record<string, unknown>;
+        if (rawStr.enabled === true) {
+          const validParkingAreas = ['Standard', 'PT1', 'PT2'] as const;
+          const parkingAreaCandidate =
+            typeof rawStr.parkingArea === 'string' &&
+            (validParkingAreas as readonly string[]).includes(rawStr.parkingArea)
+              ? (rawStr.parkingArea as 'Standard' | 'PT1' | 'PT2')
+              : 'Standard';
+          const clampStrInt = (val: unknown, fallback: number, min: number, max: number): number => {
+            const parsed = Number(val);
+            if (!Number.isFinite(parsed)) return fallback;
+            return Math.max(min, Math.min(max, Math.floor(parsed)));
+          };
+          strHospitality = {
+            enabled: true,
+            guestBedrooms: clampStrInt(rawStr.guestBedrooms, 3, 1, 60),
+            payingGuests: clampStrInt(rawStr.payingGuests, 6, 1, 120),
+            ownerResidentOnPremises:
+              typeof rawStr.ownerResidentOnPremises === 'boolean'
+                ? rawStr.ownerResidentOnPremises
+                : true,
+            parkingArea: parkingAreaCandidate,
+          };
+        }
+      }
+
       const payload = await FeasibilityDossierService.generateDossier(sanitizedFeature, {
         profile,
         opportunityScore,
         departuresCount,
         hardBlockers,
+        ...(strHospitality ? { strHospitality } : {}),
       });
 
       return res.json(payload);
