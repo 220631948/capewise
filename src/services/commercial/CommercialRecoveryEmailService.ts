@@ -10,6 +10,7 @@
  *
  * RESPONSIBILITIES:
  *   - Build clean, HTML-escaped recovery email subject, text, and HTML payloads
+ *   - Validate configured email webhook URLs against HTTPS and host allowlist
  *   - Dispatch via RESEND_API_KEY or RECOVERY_EMAIL_WEBHOOK_URL / INVITE_EMAIL_WEBHOOK_URL
  *   - Fall back to Firestore commercial_recovery_requests queue on failure or unconfigured mail
  *   - Enforce bounded per-email sliding-window rate limiting to prevent email flooding
@@ -30,6 +31,8 @@
  *   Output: Out-of-band email dispatch or support recovery queue record (never returned to HTTP caller)
  *
  * CHANGE NOTES:
+ *   - 2026-12-29: Added HTTPS and OUTBOUND_EMAIL_WEBHOOK_ALLOWED_HOSTS validation
+ *     before outbound webhook dispatch, falling back to support recovery queue on rejection.
  *   - 2026-12-28: Added purchase receipt email formatting/delivery, deterministic
  *     support-queue fallback records, and idempotent commercial_transactions
  *     receipt status tracking.
@@ -127,6 +130,58 @@ function sanitizeDocIdSegment(value: string): string {
 
 function sanitizeLogValue(value: string): string {
   return value.replace(/\n|\r/g, '').replace(/\t/g, ' ').slice(0, 160);
+}
+
+interface WebhookValidationResult {
+  valid: boolean;
+  reason?: string;
+}
+
+function validateOutboundEmailWebhookUrl(
+  rawUrl: string,
+  env: Record<string, string | undefined>
+): WebhookValidationResult {
+  let parsed: URL;
+  try {
+    parsed = new URL(rawUrl);
+  } catch {
+    return { valid: false, reason: 'malformed URL' };
+  }
+
+  if (parsed.username || parsed.password) {
+    return { valid: false, reason: 'embedded credentials are not permitted' };
+  }
+
+  const hostname = parsed.hostname.toLowerCase();
+  const allowLoopbackTest =
+    env.ALLOW_LOOPBACK_EMAIL_WEBHOOK_IN_TESTS === 'true' && hostname === '127.0.0.1';
+
+  if (parsed.protocol !== 'https:' && !(allowLoopbackTest && parsed.protocol === 'http:')) {
+    return { valid: false, reason: 'webhook URL must use https:' };
+  }
+
+  const allowedHosts = new Set(
+    (env.OUTBOUND_EMAIL_WEBHOOK_ALLOWED_HOSTS ?? '')
+      .split(',')
+      .map((host) => host.trim().toLowerCase())
+      .filter(Boolean)
+  );
+
+  if (allowedHosts.size === 0) {
+    return {
+      valid: false,
+      reason: 'OUTBOUND_EMAIL_WEBHOOK_ALLOWED_HOSTS must be configured',
+    };
+  }
+
+  if (!allowedHosts.has(hostname)) {
+    return {
+      valid: false,
+      reason: `host "${hostname}" is not in OUTBOUND_EMAIL_WEBHOOK_ALLOWED_HOSTS`,
+    };
+  }
+
+  return { valid: true };
 }
 
 export class CommercialRecoveryEmailService {
@@ -335,8 +390,9 @@ export class CommercialRecoveryEmailService {
       this.env.INVITE_EMAIL_FROM ||
       'no-reply@capewise.co.za';
     const resendApiKey = this.env.RESEND_API_KEY;
-    const webhookUrl =
-      this.env.RECOVERY_EMAIL_WEBHOOK_URL || this.env.INVITE_EMAIL_WEBHOOK_URL;
+    const webhookUrl = (
+      this.env.RECOVERY_EMAIL_WEBHOOK_URL || this.env.INVITE_EMAIL_WEBHOOK_URL
+    )?.trim();
 
     if (resendApiKey) {
       try {
@@ -375,6 +431,18 @@ export class CommercialRecoveryEmailService {
     }
 
     if (webhookUrl) {
+      const validation = validateOutboundEmailWebhookUrl(webhookUrl, this.env);
+      if (!validation.valid) {
+        this.logger.error(
+          `${params.logPrefix} Rejected unsafe webhook URL for seal=${params.sealId}: ${validation.reason}`
+        );
+        const fallbackQueued = await this.enqueueSupportRecovery(
+          params.fallbackRecord,
+          'email_delivery_failed'
+        );
+        return { dispatched: false, channel: 'support_queue', fallbackQueued };
+      }
+
       try {
         const response = await this.fetchWithTimeout(webhookUrl, {
           method: 'POST',

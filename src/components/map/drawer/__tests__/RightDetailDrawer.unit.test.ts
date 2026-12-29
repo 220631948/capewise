@@ -14,7 +14,12 @@ import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import React from 'react';
 import { DrawerTabBar, CANONICAL_DRAWER_TABS } from '../DrawerTabBar';
-import { PropertyTab } from '../PropertyTab';
+import {
+  PropertyTab,
+  resolveParcelAreaSqm,
+  resolveParcelCoordinates,
+  resolveParcelZoningLabels,
+} from '../PropertyTab';
 import { PlanningTab } from '../PlanningTab';
 import { ValuationTab } from '../ValuationTab';
 import { EnvironmentTab } from '../EnvironmentTab';
@@ -381,6 +386,60 @@ describe('RightDetailDrawer & Tab Architecture Unit Tests', () => {
     assert.deepStrictEqual(
       [...LAZY_DRAWER_TAB_CHUNKS].sort(),
       ['DealsTab', 'EnvironmentTab', 'PlanningTab', 'PropertyTab', 'ValuationTab'],
+    );
+  });
+
+  test('14. PropertyTab resolves parcel area across all supported fields, rejects CBD fallback coords, and omits Category/Description placeholders', () => {
+    const cases: Array<{ label: string; feature: any; expected: number | null }> = [
+      {
+        label: 'SHAPE.STArea()',
+        feature: { id: 'p1', erfNumber: '1', properties: { 'SHAPE.STArea()': 512.4 } },
+        expected: 512,
+      },
+      {
+        label: 'SHAPE_Area',
+        feature: { id: 'p2', erfNumber: '2', properties: { SHAPE_Area: 618.2 } },
+        expected: 618,
+      },
+      {
+        label: 'areaSqm',
+        feature: { id: 'p3', erfNumber: '3', areaSqm: 725 },
+        expected: 725,
+      },
+      {
+        label: 'extentM2',
+        feature: { id: 'p4', erfNumber: '4', extentM2: 834 },
+        expected: 834,
+      },
+      {
+        label: 'extentSqm',
+        feature: { id: 'p5', erfNumber: '5', extentSqm: 941 },
+        expected: 941,
+      },
+      {
+        label: 'missing area',
+        feature: { id: 'p6', erfNumber: '6' },
+        expected: null,
+      },
+    ];
+
+    for (const tc of cases) {
+      assert.strictEqual(resolveParcelAreaSqm(tc.feature), tc.expected, `area mismatch for ${tc.label}`);
+      const zoning = resolveParcelZoningLabels(tc.feature);
+      assert.notStrictEqual(zoning.category, 'Category');
+      assert.notStrictEqual(zoning.code, 'Description');
+      assert.strictEqual(zoning.category, 'Not available');
+      assert.strictEqual(zoning.code, 'Zoning unavailable');
+      assert.strictEqual(resolveParcelCoordinates(tc.feature), null, 'missing coordinates must return null, never CBD fallback');
+    }
+
+    assert.deepStrictEqual(
+      resolveParcelCoordinates({ id: 'p7', erfNumber: '7', center: { lng: 18.465, lat: -33.98 } } as any),
+      [18.465, -33.98]
+    );
+    assert.strictEqual(
+      resolveParcelCoordinates({ id: 'p8', erfNumber: '8', center: { lng: 0, lat: 0 } } as any),
+      null
     );
   });
 });

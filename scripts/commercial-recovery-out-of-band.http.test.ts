@@ -665,6 +665,120 @@ describe('CommercialRecoveryEmailService unit tests', () => {
       'queued_for_support'
     );
   });
+
+  test('blocks http: webhook URLs without calling fetchImpl and enqueues support fallback', async () => {
+    const queued: Array<Record<string, unknown>> = [];
+    const loggedErrors: string[] = [];
+    let fetchCalled = false;
+    const mockDb = {
+      collection: (name: string) => ({
+        doc: (id: string) => ({
+          set: async (data: Record<string, unknown>) => {
+            queued.push({ collection: name, id, ...data });
+          },
+        }),
+      }),
+    };
+    const svc = new CommercialRecoveryEmailService({
+      db: mockDb,
+      env: {
+        RECOVERY_EMAIL_WEBHOOK_URL: 'http://hooks.example.com/recovery',
+        OUTBOUND_EMAIL_WEBHOOK_ALLOWED_HOSTS: 'hooks.example.com',
+      },
+      fetchImpl: (async () => {
+        fetchCalled = true;
+        return new Response('ok', { status: 200 });
+      }) as typeof fetch,
+      logger: { warn: () => {}, error: (...args: unknown[]) => loggedErrors.push(args.join(' ')) },
+    });
+
+    const result = await svc.deliverRecoveryLink({
+      toEmail: BUYER_EMAIL,
+      sealId: SEAL_ID_64,
+      shortCode: SHORT_CODE,
+      downloadUrl: `https://capewise.co.za/api/commercial/artifacts/${SEAL_ID_64}/download?token=secret.sig`,
+      expiresInMinutes: 60,
+    });
+
+    assert.equal(fetchCalled, false, 'fetchImpl must not be called for non-HTTPS webhook URLs');
+    assert.deepEqual(result, { dispatched: false, channel: 'support_queue', fallbackQueued: true });
+    assert.equal(queued.length, 1);
+    assert.equal(queued[0].collection, 'commercial_recovery_requests');
+    assert.equal(queued[0].reason, 'email_delivery_failed');
+    assert.equal(loggedErrors.length, 1);
+    assert.ok(loggedErrors[0].includes('https:'));
+    assert.equal(loggedErrors[0].includes('secret.sig'), false, 'error log must never leak token');
+    assert.equal(loggedErrors[0].includes(BUYER_EMAIL), false, 'error log must never leak buyer email');
+  });
+
+  test('blocks unallowlisted HTTPS webhook hosts without calling fetchImpl and enqueues support fallback', async () => {
+    const queued: Array<Record<string, unknown>> = [];
+    const loggedErrors: string[] = [];
+    let fetchCalled = false;
+    const mockDb = {
+      collection: (name: string) => ({
+        doc: (id: string) => ({
+          set: async (data: Record<string, unknown>) => {
+            queued.push({ collection: name, id, ...data });
+          },
+        }),
+      }),
+    };
+    const svc = new CommercialRecoveryEmailService({
+      db: mockDb,
+      env: {
+        RECOVERY_EMAIL_WEBHOOK_URL: 'https://untrusted.example.net/recovery',
+        OUTBOUND_EMAIL_WEBHOOK_ALLOWED_HOSTS: 'hooks.example.com, mail.capewise.co.za',
+      },
+      fetchImpl: (async () => {
+        fetchCalled = true;
+        return new Response('ok', { status: 200 });
+      }) as typeof fetch,
+      logger: { warn: () => {}, error: (...args: unknown[]) => loggedErrors.push(args.join(' ')) },
+    });
+
+    const result = await svc.deliverRecoveryLink({
+      toEmail: BUYER_EMAIL,
+      sealId: SEAL_ID_64,
+      shortCode: SHORT_CODE,
+      downloadUrl: `https://capewise.co.za/api/commercial/artifacts/${SEAL_ID_64}/download?token=secret.sig`,
+      expiresInMinutes: 60,
+    });
+
+    assert.equal(fetchCalled, false, 'fetchImpl must not be called for unallowlisted hosts');
+    assert.deepEqual(result, { dispatched: false, channel: 'support_queue', fallbackQueued: true });
+    assert.equal(queued.length, 1);
+    assert.equal(queued[0].reason, 'email_delivery_failed');
+    assert.equal(loggedErrors.length, 1);
+    assert.ok(loggedErrors[0].includes('OUTBOUND_EMAIL_WEBHOOK_ALLOWED_HOSTS'));
+  });
+
+  test('permits valid HTTPS allowlisted webhook URLs', async () => {
+    const calls: Array<{ url: string; init?: RequestInit }> = [];
+    const svc = new CommercialRecoveryEmailService({
+      env: {
+        RECOVERY_EMAIL_WEBHOOK_URL: 'https://hooks.example.com/recovery',
+        OUTBOUND_EMAIL_WEBHOOK_ALLOWED_HOSTS: 'mail.capewise.co.za, Hooks.Example.COM',
+      },
+      fetchImpl: (async (url: string | URL | Request, init?: RequestInit) => {
+        calls.push({ url: String(url), init });
+        return new Response(JSON.stringify({ ok: true }), { status: 200 });
+      }) as typeof fetch,
+      logger: { warn: () => {}, error: () => {} },
+    });
+
+    const result = await svc.deliverRecoveryLink({
+      toEmail: BUYER_EMAIL,
+      sealId: SEAL_ID_64,
+      shortCode: SHORT_CODE,
+      downloadUrl: `https://capewise.co.za/api/commercial/artifacts/${SEAL_ID_64}/download?token=abc.def`,
+      expiresInMinutes: 60,
+    });
+
+    assert.deepEqual(result, { dispatched: true, channel: 'webhook', fallbackQueued: false });
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].url, 'https://hooks.example.com/recovery');
+  });
 });
 
 describe('RecoveryEmailRateLimiter unit tests', () => {
@@ -698,6 +812,8 @@ describe('POST /api/commercial/recovery/request HTTP regression', () => {
     const srv = await startServer({
       FIRESTORE_EMULATOR_HOST: firestoreMock.host,
       RECOVERY_EMAIL_WEBHOOK_URL: webhook.url,
+      OUTBOUND_EMAIL_WEBHOOK_ALLOWED_HOSTS: '127.0.0.1',
+      ALLOW_LOOPBACK_EMAIL_WEBHOOK_IN_TESTS: 'true',
       RESEND_API_KEY: undefined,
     });
 
@@ -795,6 +911,8 @@ describe('POST /api/commercial/recovery/request HTTP regression', () => {
     const srv = await startServer({
       FIRESTORE_EMULATOR_HOST: firestoreMock.host,
       RECOVERY_EMAIL_WEBHOOK_URL: failingWebhook.url,
+      OUTBOUND_EMAIL_WEBHOOK_ALLOWED_HOSTS: '127.0.0.1',
+      ALLOW_LOOPBACK_EMAIL_WEBHOOK_IN_TESTS: 'true',
       RESEND_API_KEY: undefined,
     });
 
@@ -830,6 +948,8 @@ describe('POST /api/commercial/recovery/request HTTP regression', () => {
     const srv = await startServer({
       FIRESTORE_EMULATOR_HOST: firestoreMock.host,
       RECOVERY_EMAIL_WEBHOOK_URL: webhook.url,
+      OUTBOUND_EMAIL_WEBHOOK_ALLOWED_HOSTS: '127.0.0.1',
+      ALLOW_LOOPBACK_EMAIL_WEBHOOK_IN_TESTS: 'true',
       RESEND_API_KEY: undefined,
     });
 
@@ -914,6 +1034,8 @@ describe('POST /api/commercial/webhook/payment receipt email HTTP regression', (
     const srv = await startServer({
       FIRESTORE_EMULATOR_HOST: firestoreMock.host,
       RECOVERY_EMAIL_WEBHOOK_URL: webhook.url,
+      OUTBOUND_EMAIL_WEBHOOK_ALLOWED_HOSTS: '127.0.0.1',
+      ALLOW_LOOPBACK_EMAIL_WEBHOOK_IN_TESTS: 'true',
       RESEND_API_KEY: undefined,
       PAYFAST_MERCHANT_ID: '10000100',
       PAYFAST_MERCHANT_KEY: '46f0cd694581a',
@@ -994,6 +1116,8 @@ describe('POST /api/commercial/webhook/payment receipt email HTTP regression', (
     const srv = await startServer({
       FIRESTORE_EMULATOR_HOST: firestoreMock.host,
       RECOVERY_EMAIL_WEBHOOK_URL: failingWebhook.url,
+      OUTBOUND_EMAIL_WEBHOOK_ALLOWED_HOSTS: '127.0.0.1',
+      ALLOW_LOOPBACK_EMAIL_WEBHOOK_IN_TESTS: 'true',
       RESEND_API_KEY: undefined,
       PAYFAST_MERCHANT_ID: '10000100',
       PAYFAST_MERCHANT_KEY: '46f0cd694581a',
@@ -1049,6 +1173,8 @@ describe('POST /api/commercial/webhook/payment receipt email HTTP regression', (
     const srv = await startServer({
       FIRESTORE_EMULATOR_HOST: firestoreMock.host,
       RECOVERY_EMAIL_WEBHOOK_URL: webhook.url,
+      OUTBOUND_EMAIL_WEBHOOK_ALLOWED_HOSTS: '127.0.0.1',
+      ALLOW_LOOPBACK_EMAIL_WEBHOOK_IN_TESTS: 'true',
       RESEND_API_KEY: undefined,
       PAYFAST_MERCHANT_ID: '10000100',
       PAYFAST_MERCHANT_KEY: '46f0cd694581a',
