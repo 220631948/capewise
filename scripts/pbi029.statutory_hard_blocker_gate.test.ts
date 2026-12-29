@@ -17,6 +17,7 @@ import {
   type BlockerRouteDeps,
 } from '../src/services/permitwise/StatutoryHardBlockerService';
 import { DepartureDeltaService } from '../src/services/permitwise/DepartureDeltaService';
+import { PermitWiseScreeningOrchestrator } from '../src/services/permitwise/PermitWiseScreeningOrchestrator';
 
 test('PBI-029: Statutory Hard Blocker Gate Suite', async (t) => {
 
@@ -284,18 +285,21 @@ test('PBI-029: Statutory Hard Blocker Gate Suite', async (t) => {
         if (token === 'valid-user-token') return { uid: 'user_123' };
         throw new Error('Invalid token');
       },
-      parcelsStore: [
-        {
-          sg26: 'C01600070000102900000',
-          properties: {
-            isHeritageGrade1Or2: true,
-            heritageGrade: 'Grade 1',
-            isFloodLineHazard: false,
-            isCoastalHazardZone: false,
-            isAuthoritative: false, // Synthetic demo fixture
+      orchestrator: PermitWiseScreeningOrchestrator.fromParcelStore(
+        [
+          {
+            sg26: 'C01600070000102900000',
+            properties: {
+              isHeritageGrade1Or2: true,
+              heritageGrade: 'Grade 1',
+              isFloodLineHazard: false,
+              isCoastalHazardZone: false,
+              isAuthoritative: false, // Synthetic demo fixture
+            },
           },
-        },
-      ],
+        ],
+        { defaultMatchMode: 'exactSpatial' }
+      ),
     };
 
     const validReq = {
@@ -344,6 +348,23 @@ test('PBI-029: Statutory Hard Blocker Gate Suite', async (t) => {
     assert.strictEqual(result.riskCategory, 'SEVERE_BLOCKER');
     assert.strictEqual(result.rawRiskScore, 0, 'Raw envelope departure variance must remain 0');
     assert.strictEqual((result as any).effectiveRiskScore, 100, 'Effective risk score must be pinned to 100 for fatal blocker');
+  });
+
+  await t.test('14. Fail-Closed Per-Layer Sub-Screener Guard Rejects Empty Objects and UNKNOWN_COVERAGE', () => {
+    const emptySubScreeners = StatutoryHardBlockerService.evaluate('C01600070000102900000', {
+      subScreeners: {},
+      evidenceProvenance: 'SERVER_VERIFIED_SPATIAL',
+    });
+    assert.strictEqual(emptySubScreeners.verdict, 'INSUFFICIENT_EVIDENCE');
+
+    const unknownCoverage = StatutoryHardBlockerService.evaluate('C01600070000102900000', {
+      subScreeners: {
+        heritageScreener: { verdict: 'UNKNOWN_COVERAGE' },
+        environmentalScreener: { verdict: 'NO_MAPPED_INTERSECTION', hazardTypes: [] },
+      },
+      evidenceProvenance: 'SERVER_VERIFIED_SPATIAL',
+    });
+    assert.strictEqual(unknownCoverage.verdict, 'INSUFFICIENT_EVIDENCE');
   });
 
 });
