@@ -333,3 +333,19 @@ test('dossier generate applies Enterprise white-label branding and falls back cl
     await new Promise<void>((resolve) => srv.close(() => resolve()));
   }
 });
+
+test('dossier generate succeeds on Unicode suburb "Sea Point ≥ 400m²" without WinAnsi crashes', async () => {
+  const res = await post({
+    erfNumber: '1042',
+    suburb: 'Sea Point ≥ 400m²',
+    zoningCode: 'GB1',
+    extentM2: 750,
+    valuationZar: 4_500_000,
+  });
+  assert.equal(res.status, 200);
+  const json: any = await res.json();
+  assert.equal(json.success, true);
+  assert.match(json.sha256Digest, /^[0-9a-f]{64}$/);
+  const pdf = Buffer.from(json.pdfBase64, 'base64').toString('latin1');
+  assert.ok(pdf.startsWith('%PDF-'), 'Unicode suburb dossier must produce a valid PDF');
+});

@@ -30,7 +30,9 @@
  *   - getExportFilename, formatZarPlain, resolveLngLat
  *
  * DEPENDENCIES:
- *   - pdf-lib (PDFDocument, rgb, StandardFonts) dynamic/static
+ *   - pdf-lib (PDFDocument, rgb, StandardFonts) dynamic import
+ *   - @/services/pdf/pdfDocumentEngine (PdfDocumentEngine, A4_PAGE_WIDTH, A4_PAGE_HEIGHT, PdfDrawRecord)
+ *   - @/services/branding/pdfBrandingAdapter (computeContrastRatio, embedBrandingLogoInPdf, resolvePdfBranding)
  *   - @/types/domain (LngLatTuple guards), @/services/SpatialComputationService (CoCT math)
  *   - @/utils/geoExport (convertGeoJsonToDxf)
  *   - @/services/coordinateTransformService (wgs84ToLo19, formatLoDisplay)
@@ -43,6 +45,9 @@
  *     Triggers browser download of Blob; returns filename for toast; throws on empty set
  *
  * CHANGE NOTES:
+ *   - 2026-12-29: Consolidated GIS PDF generation onto PdfDocumentEngine (A4 landscape)
+ *     with WCAG 2.1 AA contrast tokens, optional ResolvedPdfBranding, auto-paginating
+ *     table/legend, non-colliding Page X of Y footers, and removed window.print() fallback.
  *   - FY2025 export explanations include the band rebate and integer rounding.
  *   - BOM \uFEFF prepended for Excel UTF-8 correctness
  *   - CSV cells RFC4180: wrap when containing comma/quote/newline, escape "" doubling
@@ -75,6 +80,21 @@ import {
   isNullIsland as isNullIslandGuard,
 } from '@/utils/coordinateGuards';
 import { formatZar, formatNumberZa } from '@/utils/formatters';
+import {
+  A4_PAGE_HEIGHT,
+  A4_PAGE_WIDTH,
+  PdfDocumentEngine,
+  type PdfDrawRecord,
+} from '@/services/pdf/pdfDocumentEngine';
+import {
+  computeContrastRatio,
+  embedBrandingLogoInPdf,
+  resolvePdfBranding,
+} from '@/services/branding/pdfBrandingAdapter';
+import type {
+  BrandingResolvedColors,
+  ResolvedPdfBranding,
+} from '@/services/branding/types';
 
 export type { DxfCoordinateMode } from '@/utils/geoExport';
 
@@ -716,6 +736,56 @@ export interface GisPdfOptions {
   maxRows?: number;
   /** Optional MapLibre canvas PNG data URL (`data:image/png;base64,...`) captured via preserveDrawingBuffer. */
   mapSnapshotDataUrl?: string | null;
+  /** Optional white-label branding resolved for the tenant. */
+  branding?: ResolvedPdfBranding | null;
+  /** Optional layout telemetry callback for automated regression testing. */
+  onDrawRecords?: (records: readonly PdfDrawRecord[]) => void;
+}
+
+export const CADASTRE_PDF_WCAG_COLORS: Readonly<{
+  white: BrandingResolvedColors;
+  cardBg: BrandingResolvedColors;
+  altRowBg: BrandingResolvedColors;
+  surface900: BrandingResolvedColors;
+  surface600: BrandingResolvedColors;
+  slate: BrandingResolvedColors;
+  commercialZoningInk: BrandingResolvedColors;
+  residentialZoningInk: BrandingResolvedColors;
+  ratesFallbackInk: BrandingResolvedColors;
+}> = {
+  white: { r: 1, g: 1, b: 1 },
+  cardBg: { r: 0.96, g: 0.97, b: 0.98 },
+  altRowBg: { r: 0.96, g: 0.97, b: 0.98 },
+  surface900: { r: 0.06, g: 0.09, b: 0.16 },
+  surface600: { r: 0.28, g: 0.33, b: 0.42 },
+  slate: { r: 0.12, g: 0.16, b: 0.23 },
+  // #035c8f — >= 6.7:1 on white and altRowBg
+  commercialZoningInk: { r: 0.01, g: 0.36, b: 0.56 },
+  // #804f05 — >= 6.6:1 on white and altRowBg (replaces low-contrast 3.29:1 amber)
+  residentialZoningInk: { r: 0.50, g: 0.31, b: 0.02 },
+  // #03578f — >= 7.1:1 on white and altRowBg (replaces low-contrast 3.09:1 #0e98d9)
+  ratesFallbackInk: { r: 0.01, g: 0.34, b: 0.56 },
+};
+
+/**
+ * Resolves a WCAG 2.1 AA (>= 4.5:1) accent ink against light table/card surfaces.
+ */
+export function resolveCadastreRatesInkRgb(
+  branding: ResolvedPdfBranding
+): BrandingResolvedColors {
+  if (
+    computeContrastRatio(branding.primaryRgb, CADASTRE_PDF_WCAG_COLORS.altRowBg) >= 4.5 &&
+    computeContrastRatio(branding.primaryRgb, CADASTRE_PDF_WCAG_COLORS.white) >= 4.5
+  ) {
+    return branding.primaryRgb;
+  }
+  if (
+    computeContrastRatio(branding.primaryDarkRgb, CADASTRE_PDF_WCAG_COLORS.altRowBg) >= 4.5 &&
+    computeContrastRatio(branding.primaryDarkRgb, CADASTRE_PDF_WCAG_COLORS.white) >= 4.5
+  ) {
+    return branding.primaryDarkRgb;
+  }
+  return CADASTRE_PDF_WCAG_COLORS.ratesFallbackInk;
 }
 
 function decodePngDataUrl(dataUrl: string | null | undefined): Uint8Array | null {
@@ -763,44 +833,99 @@ export async function buildCadastreGisPdfBytes(
   const pdfDoc = await PDFDocument.create();
   const font = await pdfDoc.embedFont(StandardFonts.Helvetica);
   const fontBold = await pdfDoc.embedFont(StandardFonts.HelveticaBold);
-  const fontMono = await pdfDoc.embedFont(StandardFonts.Courier);
 
-  // Palette — approximates surface/primary/state tokens for print (light paper)
-  const primary = rgb(0.055, 0.596, 0.851); // primary-500 #0e98d9
-  const surface900 = rgb(0.06, 0.09, 0.16); // surface-900 approx
-  const surface500 = rgb(0.39, 0.45, 0.55);
+  const resolvedBranding = resolvePdfBranding(opts.branding ?? null);
+  const primary = rgb(
+    resolvedBranding.primaryRgb.r,
+    resolvedBranding.primaryRgb.g,
+    resolvedBranding.primaryRgb.b,
+  );
+  const bannerTitleRgb = resolvedBranding.primaryOnColorRgb ?? resolvedBranding.headerTextRgb;
+  const bannerSubtitleRgb = resolvedBranding.primaryOnColorMutedRgb ?? resolvedBranding.headerSubtextRgb;
+  const primaryOnColor = rgb(bannerTitleRgb.r, bannerTitleRgb.g, bannerTitleRgb.b);
+  const primaryOnColorMuted = rgb(
+    bannerSubtitleRgb.r,
+    bannerSubtitleRgb.g,
+    bannerSubtitleRgb.b,
+  );
+
+  const ratesInkRgb = resolveCadastreRatesInkRgb(resolvedBranding);
+  const ratesInk = rgb(ratesInkRgb.r, ratesInkRgb.g, ratesInkRgb.b);
+  const commercialZoningInk = rgb(
+    CADASTRE_PDF_WCAG_COLORS.commercialZoningInk.r,
+    CADASTRE_PDF_WCAG_COLORS.commercialZoningInk.g,
+    CADASTRE_PDF_WCAG_COLORS.commercialZoningInk.b,
+  );
+  const residentialZoningInk = rgb(
+    CADASTRE_PDF_WCAG_COLORS.residentialZoningInk.r,
+    CADASTRE_PDF_WCAG_COLORS.residentialZoningInk.g,
+    CADASTRE_PDF_WCAG_COLORS.residentialZoningInk.b,
+  );
+
+  const surface900 = rgb(
+    CADASTRE_PDF_WCAG_COLORS.surface900.r,
+    CADASTRE_PDF_WCAG_COLORS.surface900.g,
+    CADASTRE_PDF_WCAG_COLORS.surface900.b,
+  );
+  const surface600 = rgb(
+    CADASTRE_PDF_WCAG_COLORS.surface600.r,
+    CADASTRE_PDF_WCAG_COLORS.surface600.g,
+    CADASTRE_PDF_WCAG_COLORS.surface600.b,
+  );
+  const slate = rgb(
+    CADASTRE_PDF_WCAG_COLORS.slate.r,
+    CADASTRE_PDF_WCAG_COLORS.slate.g,
+    CADASTRE_PDF_WCAG_COLORS.slate.b,
+  );
   const border = rgb(0.85, 0.88, 0.92);
-  const cardBg = rgb(0.96, 0.97, 0.98);
-  const slate = rgb(0.12, 0.16, 0.23);
+  const cardBg = rgb(
+    CADASTRE_PDF_WCAG_COLORS.cardBg.r,
+    CADASTRE_PDF_WCAG_COLORS.cardBg.g,
+    CADASTRE_PDF_WCAG_COLORS.cardBg.b,
+  );
+  const white = rgb(1, 1, 1);
 
-  const addPage = (): ReturnType<typeof pdfDoc.addPage> => pdfDoc.addPage([842, 595]); // A4 landscape for table
-  let page: ReturnType<typeof pdfDoc.addPage> = addPage();
-  const margin = 24;
+  const engine = new PdfDocumentEngine({
+    pdfDoc,
+    fontRegular: font,
+    fontBold,
+    rgb,
+    pageWidth: A4_PAGE_HEIGHT, // 841.89 A4 landscape
+    pageHeight: A4_PAGE_WIDTH, // 595.28 A4 landscape
+    marginX: 28,
+    reservedFooterHeight: 54,
+    continuationTopMargin: 32,
+  });
 
-  const drawText = (
-    text: string,
-    x: number,
-    y: number,
-    size = 7,
-    color = rgb(0.12, 0.12, 0.12),
-    f = font,
-  ): void => {
-    page.drawText(text, { x, y, size, font: f, color });
-  };
+  const embeddedLogo = await embedBrandingLogoInPdf(pdfDoc, resolvedBranding, {
+    maxWidth: 32,
+    maxHeight: 32,
+  });
 
-  const drawRect = (x: number, y: number, w: number, h: number, color = cardBg, bc = border): void => {
-    page.drawRectangle({ x, y, width: w, height: h, color, borderColor: bc, borderWidth: 1 });
-  };
+  const tenantLabel = opts.tenantId
+    ? `Tenant: ${String(opts.tenantId).slice(0, 22)}`
+    : 'Tenant: current workspace';
+  const brandTitle = resolvedBranding.isWhiteLabeled
+    ? `${resolvedBranding.displayNameUpper}  —  GIS PLANNER DOSSIER`
+    : 'CAPEWISE  —  GIS PLANNER DOSSIER';
 
   // ── Header banner
-  page.drawRectangle({ x: 0, y: 595 - 44, width: 842, height: 44, color: primary });
-  drawText('CAPEWISE  —  GIS PLANNER DOSSIER', margin, 595 - 22, 11, rgb(1, 1, 1), fontBold);
-  drawText(`EPSG:4326  ·  GV2025 Roll  ·  DMS 2015  ·  ${opts.datasetLabel ?? 'Cadastre & Valuation'}`, margin, 595 - 34, 6.5, rgb(0.92, 0.96, 1));
-  const tenantLabel = opts.tenantId ? `Tenant: ${String(opts.tenantId).slice(0, 22)}` : 'Tenant: current workspace';
-  drawText(`${dateStr}  ·  ${records.length} parcels  ·  Mode: ${opts.mode.toUpperCase()}  ·  ${tenantLabel}`, 842 - margin - 360, 595 - 22, 7, rgb(1, 1, 1), fontMono);
-  drawText('Tenant-scoped — no cross-tenant data · DEMO labels where fixture provenance is synthetic', 842 - margin - 360, 595 - 32, 5.5, rgb(0.92, 0.96, 1));
-
-  let cursorY = 595 - 58;
+  engine.drawHeaderBar({
+    backgroundColor: primary,
+    titleColor: primaryOnColor,
+    subtitleColor: primaryOnColorMuted,
+    title: brandTitle,
+    subtitle: `EPSG:4326  ·  GV2025 Roll  ·  DMS 2015  ·  ${opts.datasetLabel ?? 'Cadastre & Valuation'}`,
+    titleSize: 11,
+    subtitleSize: 6.8,
+    minHeight: 48,
+    bottomGap: 10,
+    logo: embeddedLogo,
+    metaLines: [
+      { text: `${dateStr}  ·  ${records.length} parcels  ·  ${opts.mode.toUpperCase()}`, bold: true, size: 7 },
+      { text: tenantLabel, size: 6.5 },
+    ],
+  });
 
   // ── Live MapLibre PNG snapshot OR concise coordinate summary fallback
   const centerCoord = display[0] ? resolveLngLat(display[0].center) : { lng: 18.4241, lat: -33.9249 };
@@ -825,172 +950,182 @@ export async function buildCadastreGisPdfBytes(
     }
   }
 
-  const fullBoxW = 842 - margin * 2;
+  engine.drawMapFrame({
+    height: embeddedMapImage ? 104 : 64,
+    embeddedImage: embeddedMapImage,
+    fallbackTitle: 'SPATIAL COORDINATE SUMMARY  —  TABLE EXPORT',
+    fallbackPrimaryLabel: `First ERF ${display[0]?.erfNumber ?? '-'}  ·  ${display[0]?.suburb ?? 'Cape Town Metro'}`,
+    fallbackSecondaryLabel: `[${centerLng}, ${centerLat}] EPSG:4326${loSummary}`,
+    backgroundColor: cardBg,
+    borderColor: border,
+    parcelFillColor: white,
+    parcelBorderColor: primary,
+    titleColor: ratesInk,
+    primaryLabelColor: surface900,
+    secondaryLabelColor: surface600,
+    compassColor: surface600,
+    bottomGap: embeddedMapImage ? 4 : 8,
+  });
+
   if (embeddedMapImage) {
-    const snapBoxH = 118;
-    const headerBarH = 18;
-    drawRect(margin, cursorY - snapBoxH, fullBoxW, snapBoxH);
-    drawText('LIVE MAP VIEWPORT SNAPSHOT  —  MAPLIBRE (EPSG:3857)', margin + 10, cursorY - 12, 7, primary, fontBold);
-    drawText(
-      `Centre [${centerLng}, ${centerLat}] (EPSG:4326)${loSummary}  ·  First ERF ${display[0]?.erfNumber ?? '—'}`,
-      margin + 235,
-      cursorY - 12,
-      6,
-      surface500,
-      fontMono,
-    );
-    const padX = 8;
-    const padBottom = 6;
-    const availW = fullBoxW - padX * 2;
-    const availH = snapBoxH - headerBarH - padBottom;
-    const scale = Math.min(availW / Math.max(1, embeddedMapImage.width), availH / Math.max(1, embeddedMapImage.height));
-    const drawW = embeddedMapImage.width * scale;
-    const drawH = embeddedMapImage.height * scale;
-    const imgX = margin + padX + (availW - drawW) / 2;
-    const imgY = cursorY - snapBoxH + padBottom + (availH - drawH) / 2;
-    page.drawImage(embeddedMapImage, {
-      x: imgX,
-      y: imgY,
-      width: drawW,
-      height: drawH,
+    engine.drawParagraphs({
+      text: `LIVE MAP VIEWPORT SNAPSHOT (MAPLIBRE EPSG:3857)  ·  Centre [${centerLng}, ${centerLat}] (EPSG:4326)${loSummary}  ·  First ERF ${display[0]?.erfNumber ?? '-'}`,
+      color: surface600,
+      size: 6,
+      lineHeight: 8.5,
+      bottomGap: 8,
     });
-    cursorY -= snapBoxH + 10;
-  } else {
-    // Graceful fallback when exported from a table view with no active MapLibre canvas
-    const summaryH = 56;
-    drawRect(margin, cursorY - summaryH, fullBoxW, summaryH);
-    drawText('SPATIAL COORDINATE SUMMARY  —  TABLE EXPORT', margin + 12, cursorY - 15, 7, primary, fontBold);
-    drawText(
-      `Representative centre [${centerLng}, ${centerLat}] (EPSG:4326)${loSummary}`,
-      margin + 12,
-      cursorY - 29,
-      6.5,
-      slate,
-      fontMono,
-    );
-    drawText(
-      `First ERF ${display[0]?.erfNumber ?? '—'}  ·  ${display[0]?.suburb ?? 'Cape Town Metro'}  ·  ${records.length} parcels in scope  ·  Export DXF for AutoCAD Lo19 or GeoJSON for QGIS.`,
-      margin + 12,
-      cursorY - 43,
-      6,
-      surface500,
-    );
-    cursorY -= summaryH + 10;
   }
 
   // ── Aggregates bar
-  const aggCards = [
-    { label: 'Parcels', value: String(records.length) },
-    { label: 'Total Valuation', value: formatZar(totalValuation) },
-    { label: 'Total Extent', value: `${(totalExtent / 10000).toFixed(2)} ha` },
-    { label: 'Est. Rates / mo', value: formatZar(totalRates) },
-    { label: 'Avg / parcel', value: formatZar(records.length ? Math.round(totalValuation / records.length) : 0) },
-  ];
-  const cardW = (842 - margin * 2 - 16) / aggCards.length;
-  aggCards.forEach((c, i) => {
-    const x = margin + i * (cardW + 4);
-    drawRect(x, cursorY - 32, cardW, 32);
-    drawText(c.label.toUpperCase(), x + 8, cursorY - 12, 5.5, surface500, fontBold);
-    drawText(c.value, x + 8, cursorY - 24, 8, slate, fontBold);
+  engine.drawMetricGrid({
+    columns: 5,
+    items: [
+      { label: 'PARCELS', value: String(records.length) },
+      { label: 'TOTAL VALUATION', value: formatZar(totalValuation) },
+      { label: 'TOTAL EXTENT', value: `${(totalExtent / 10000).toFixed(2)} ha` },
+      { label: 'EST. RATES / MO', value: formatZar(totalRates) },
+      {
+        label: 'AVG / PARCEL',
+        value: formatZar(records.length ? Math.round(totalValuation / records.length) : 0),
+      },
+    ],
+    backgroundColor: cardBg,
+    borderColor: border,
+    labelColor: surface600,
+    valueColor: slate,
+    labelSize: 5.8,
+    valueSize: 8.2,
+    minRowHeight: 32,
+    gapX: 6,
+    gapY: 6,
+    bottomGap: 8,
   });
-  cursorY -= 42;
 
   // ── CoCT rates explainer
-  drawText('FY2025 MODEL RATE ESTIMATE', margin, cursorY, 7, slate, fontBold);
-  cursorY -= 10;
-  drawText(
-    `Residential taxable = max(0, value - R300 000); commercial taxable = value. Monthly base = taxable * band factor / 12; apply band rebate and round. Standard factors: ${COCT_FY2025_STANDARD_FACTORS.residential} residential / ${COCT_FY2025_STANDARD_FACTORS.commercial} commercial. Estimates require tariff verification.`,
-    margin,
-    cursorY,
-    5.5,
-    surface500,
-  );
-  cursorY -= 12;
+  engine.drawParagraphs([
+    {
+      text: 'FY2025 MODEL RATE ESTIMATE',
+      color: slate,
+      size: 7,
+      boldFirstLine: true,
+      lineHeight: 9,
+      bottomGap: 2,
+    },
+    {
+      text: `Residential taxable = max(0, value - R300 000); commercial taxable = value. Monthly base = taxable * band factor / 12; apply band rebate and round. Standard factors: ${COCT_FY2025_STANDARD_FACTORS.residential} residential / ${COCT_FY2025_STANDARD_FACTORS.commercial} commercial. Estimates require tariff verification.`,
+      color: surface600,
+      size: 5.8,
+      lineHeight: 8.2,
+      bottomGap: 8,
+    },
+  ]);
 
-  // ── Table header
-  const colX = [margin + 4, margin + 68, margin + 170, margin + 268, margin + 342, margin + 452, margin + 560, margin + 652];
-  const headers = ['Erf', 'Suburb', 'Zoning', 'Extent m²', 'Valuation ZAR', 'Rates/mo', 'Utility est.', 'Lng/Lat'];
-  const headerH = 14;
-  page.drawRectangle({ x: margin, y: cursorY - headerH, width: 842 - margin * 2, height: headerH, color: surface900 });
-  headers.forEach((h, i) => drawText(h, colX[i], cursorY - 10, 6, rgb(1, 1, 1), fontBold));
-  cursorY -= headerH + 4;
-
-  const rowH = 11;
-  const flushPageIfNeeded = (): void => {
-    if (cursorY < 44) {
-      page = addPage();
-      cursorY = 595 - margin;
-      // repeat mini header
-      page.drawRectangle({ x: margin, y: cursorY - headerH, width: 842 - margin * 2, height: headerH, color: surface900 });
-      headers.forEach((h, i) => drawText(h, colX[i], cursorY - 10, 6, rgb(1, 1, 1), fontBold));
-      cursorY -= headerH + 4;
-    }
-  };
-
-  for (let idx = 0; idx < display.length; idx++) {
-    flushPageIfNeeded();
-    const r = display[idx];
-    const { lng, lat } = resolveLngLat(r.center);
-    const { monthlyRates, isCommercial, utilityEstimate } = coctRateFor(r);
-    const utility = (r.utilityEstimateZar ?? utilityEstimate);
-    const isEven = idx % 2 === 0;
-    if (isEven) page.drawRectangle({ x: margin, y: cursorY - rowH, width: 842 - margin * 2, height: rowH, color: rgb(0.98, 0.98, 0.99), borderColor: border, borderWidth: 0.4 });
-    drawText(String(r.erfNumber).slice(0, 10), colX[0], cursorY - 8, 6.5, slate, fontMono);
-    drawText(String(r.suburb).slice(0, 16), colX[1], cursorY - 8, 6, slate);
-    drawText(String(r.zoningCode).slice(0, 12), colX[2], cursorY - 8, 6, isCommercial ? rgb(0.02, 0.4, 0.62) : rgb(0.68, 0.52, 0.04), fontMono);
-    drawText(formatNumberZa(Number(r.extentM2)), colX[3], cursorY - 8, 6, slate, fontMono);
-    drawText(`R ${formatNumberZa(Number(r.valuationZar))}`, colX[4], cursorY - 8, 6, slate, fontMono);
-    drawText(`R ${formatNumberZa(Number(monthlyRates))}`, colX[5], cursorY - 8, 6, primary, fontMono);
-    drawText(`R ${formatNumberZa(Number(utility))}`, colX[6], cursorY - 8, 6, surface500, fontMono);
-    drawText(`${lng.toFixed(4)}, ${lat.toFixed(4)}`, colX[7], cursorY - 8, 5.5, surface500, fontMono);
-    cursorY -= rowH;
-  }
+  // ── Parcels table
+  engine.drawWrappedTable({
+    columns: [
+      { header: 'Erf', width: 64, align: 'left' },
+      { header: 'Suburb', width: 120, align: 'left' },
+      { header: 'Zoning', width: 82, align: 'left' },
+      { header: 'Extent m²', width: 76, align: 'right' },
+      { header: 'Valuation ZAR', width: 112, align: 'right' },
+      { header: 'Rates/mo', width: 96, align: 'right' },
+      { header: 'Utility est.', width: 94, align: 'right' },
+      { header: 'Lng/Lat', width: engine.contentWidth - 644, align: 'right' },
+    ],
+    rows: display.map((r) => {
+      const { lng, lat } = resolveLngLat(r.center);
+      const { monthlyRates, isCommercial, utilityEstimate } = coctRateFor(r);
+      const utility = r.utilityEstimateZar ?? utilityEstimate;
+      return {
+        cells: [
+          { text: String(r.erfNumber), bold: true, color: slate },
+          { text: String(r.suburb), color: slate },
+          {
+            text: String(r.zoningCode),
+            bold: true,
+            color: isCommercial ? commercialZoningInk : residentialZoningInk,
+          },
+          { text: formatNumberZa(Number(r.extentM2)), color: slate },
+          { text: `R ${formatNumberZa(Number(r.valuationZar))}`, color: slate },
+          { text: `R ${formatNumberZa(Number(monthlyRates))}`, bold: true, color: ratesInk },
+          { text: `R ${formatNumberZa(Number(utility))}`, color: surface600 },
+          { text: `${lng.toFixed(4)}, ${lat.toFixed(4)}`, color: surface600 },
+        ],
+      };
+    }),
+    headerBg: surface900,
+    headerTextColor: white,
+    borderColor: border,
+    rowBg: white,
+    altRowBg: cardBg,
+    textColor: slate,
+    mutedColor: surface600,
+    fontSize: 6.2,
+    headerFontSize: 6,
+    cellPaddingX: 5,
+    cellPaddingY: 3.5,
+    lineHeight: 8.2,
+    headerHeight: 16,
+    bottomGap: 8,
+  });
 
   if (records.length > display.length) {
-    flushPageIfNeeded();
-    drawText(
-      `+ ${records.length - display.length} additional parcels beyond the ${display.length}-row table cap — full set is in CSV / GeoJSON / DXF exports.`,
-      margin,
-      cursorY - 8,
-      6,
-      surface500,
-    );
-    cursorY -= 14;
+    engine.drawParagraphs({
+      text: `+ ${records.length - display.length} additional parcels beyond the ${display.length}-row table cap — full set is in CSV / GeoJSON / DXF exports.`,
+      color: surface600,
+      size: 6,
+      lineHeight: 8.5,
+      bottomGap: 8,
+    });
   }
 
-  // ── Legend + disclaimer
-  flushPageIfNeeded();
-  drawText('LEGEND  ·  ZONING & PROVENANCE', margin, cursorY, 7, slate, fontBold);
-  cursorY -= 12;
-  const legendItems: Array<{ swatch: unknown; label: string }> = [
-    { swatch: '•', label: 'SR / GR — Single / General Residential (cream/amber fill in CadastreDataTableModal)' },
-    { swatch: '•', label: 'GB / MU / GI — General Business / Mixed-Use / Industrial (sky/cyan fill)' },
-    { swatch: '•', label: 'OS / UT — Open Space / Utility' },
+  // ── Legend + provenance (auto-paginating above footer band)
+  engine.drawSectionHeading({
+    text: 'LEGEND  ·  ZONING & PROVENANCE',
+    color: slate,
+    dividerColor: border,
+    size: 7.5,
+    keepWithNextHeight: 42,
+    bottomGap: 6,
+  });
+
+  const legendItems: Array<{ swatch: string; label: string }> = [
+    { swatch: 'SR / GR', label: 'Single / General Residential (cream/amber fill in CadastreDataTableModal)' },
+    { swatch: 'GB / MU / GI', label: 'General Business / Mixed-Use / Industrial (sky/cyan fill)' },
+    { swatch: 'OS / UT', label: 'Open Space / Utility' },
     { swatch: 'EPSG:4326', label: 'All coordinates WGS84 [lng, lat] · EPSG:3857 reserved for viewport raster tiles' },
-    { swatch: 'GV2025', label: 'General Valuation Roll 2025 — statutory valuation Zar; municipality City of Cape Town' },
+    { swatch: 'GV2025', label: 'General Valuation Roll 2025 — statutory valuation ZAR; municipality City of Cape Town' },
   ];
-  legendItems.forEach((it) => {
-    drawText(String(it.swatch), margin, cursorY, 6, primary, fontMono);
-    drawText(String(it.label), margin + 44, cursorY, 6, surface500);
-    cursorY -= 9;
+  engine.drawParagraphs(
+    legendItems.map((it) => ({
+      text: `${it.swatch}: ${it.label}`,
+      color: surface600,
+      size: 6,
+      lineHeight: 8.5,
+      bottomGap: 2,
+    })),
+  );
+
+  // ── Standardized footers across all pages (zero collisions)
+  engine.finalizeFooters({
+    dividerColor: border,
+    noticeText:
+      'CapeWise GIS — City of Cape Town Urban Property Intelligence · Cadastre dossiers are statutory excerpts, not deeds; verify with Deeds Office / SG diagram.',
+    noticeColor: surface600,
+    verificationText:
+      'Demo / fixture parcels are labelled DEMO where synthetic (e.g. fixture erf 1029 Cafda Village). Tenant-scoped export — no cross-tenant leakage.',
+    verificationColor: surface600,
+    pageNumberColor: surface600,
+    noticeSize: 5.8,
+    verificationSize: 5.8,
+    customDisclaimer: resolvedBranding.customDisclaimer ?? undefined,
+    disclaimerColor: surface600,
+    disclaimerSize: 5.8,
+    disclaimerMaxLines: 4,
   });
-  cursorY -= 8;
 
-  // ── Disclaimer footer (brand + demo)
-  const footerY = 18;
-  page.drawLine({ start: { x: margin, y: footerY + 14 }, end: { x: 842 - margin, y: footerY + 14 }, thickness: 0.5, color: border });
-  drawText('CapeWise GIS — City of Cape Town Urban Property Intelligence · Cadastre dossiers are statutory excerpts, not deeds; verify with Deeds Office / SG diagram.', margin, footerY + 6, 5.5, surface500);
-  drawText(`Demo / fixture parcels are labelled DEMO where synthetic (e.g. fixture erf 1029 Cafda Village). Tenant-scoped export — no cross-tenant leakage.`, margin, footerY - 2, 5.5, surface500);
-  drawText(`Page 1 of ${pdfDoc.getPageCount()}`, 842 - margin - 62, footerY + 6, 5.5, surface500, fontMono);
-
-  // Add page numbers to any overflow pages
-  const pages = pdfDoc.getPages();
-  pages.forEach((pg, idx) => {
-    if (idx === 0) return;
-    pg.drawText(`Page ${idx + 1} of ${pages.length}`, { x: 842 - margin - 62, y: footerY + 6, size: 5.5, font: fontMono, color: surface500 });
-    pg.drawLine({ start: { x: margin, y: footerY + 14 }, end: { x: 842 - margin, y: footerY + 14 }, thickness: 0.5, color: border });
-  });
-
+  opts.onDrawRecords?.(engine.getDrawRecords());
   return pdfDoc.save();
 }
 
@@ -1008,13 +1143,7 @@ export async function generateCadastreGisPdf(
     downloadBlob(blob, filename);
     return filename;
   } catch (err) {
-    // Graceful fallback: attempt print
-    console.warn('[cadastreExportService] PDF generation failed, falling back to print', err);
-    try {
-      window.print();
-    } catch {
-      // noop
-    }
+    console.warn('[cadastreExportService] PDF generation failed', err);
     throw err;
   }
 }

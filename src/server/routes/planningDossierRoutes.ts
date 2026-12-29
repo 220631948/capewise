@@ -22,13 +22,17 @@
  *
  * KEY ELEMENTS:
  *   - PlanningDossierDependencies
+ *   - PlanningDossierPdfBuildInput
+ *   - buildPlanningDossierPdf
  *   - createPlanningDossierHandler
  *
  * DEPENDENCIES:
  *   - express (RequestHandler), node:crypto, pdf-lib (dynamic import)
+ *   - ../../services/pdf/pdfDocumentEngine.ts (PdfDocumentEngine, PdfDrawRecord)
  *   - ../../services/planning/HousingSuitabilityService.ts
  *   - ../../services/SpatialComputationService.ts (coctFY2025)
- *   - ../../services/branding/TenantBrandingStore.ts
+ *   - ../../services/branding/enterpriseEligibility.ts
+ *   - ../../services/branding/pdfBrandingAdapter.ts
  *   - ../../services/reports/{ReportSealStore,ReportSealEngine}.ts
  *   - ../../services/billing/SubscriptionStore.ts
  *   - injected: getDb, sanitizeAgentText, clampInt, planningError,
@@ -39,13 +43,15 @@
  *   Output: attested PDF base64 plus SHA-256 digest, seal and metadata.
  *
  * CHANGE NOTES:
+ *   - 2026-12-29: Consolidated PDF rendering onto PdfDocumentEngine via pure
+ *     buildPlanningDossierPdf with WCAG AA banner/card contrast tokens,
+ *     wrapped criteria and disclaimers, and dynamic finalizeFooters clearance.
  *   - 2026-12-25: Added createPermitwiseDossierCompileHandler for
  *     POST /api/permitwise/parcels/:sg26/dossier/compile so feasibility dossier
  *     compilation and SHA-256 sealing run exclusively server-side under Node.js.
  *   - 2026-12-24: Widened PlanningDossierDependencies.verificationLedger to
  *     VerificationLedgerWritable so both DossierVerificationLedger and Map
  *     callers/tests remain compatible without changing runtime behavior.
- *   - Body is byte-identical to the original; only the wrapper is new.
  *   - The in-memory verification ledger is shared with the verify routes that
  *     remain in server.ts, so it is injected rather than duplicated.
  *   - Never hardcode a statutory rate; coctFY2025() is the sole source.
@@ -64,8 +70,20 @@ import { coctFY2025 } from '../../services/SpatialComputationService.ts';
 import { resolveServerTenantBranding } from '../../services/branding/enterpriseEligibility.ts';
 import {
   buildBrandedFilename,
+  computeContrastRatio,
   embedBrandingLogoInPdf,
 } from '../../services/branding/pdfBrandingAdapter.ts';
+import type {
+  BrandingResolvedColors,
+  ResolvedPdfBranding,
+} from '../../services/branding/types.ts';
+import {
+  A4_PAGE_HEIGHT,
+  A4_PAGE_WIDTH,
+  PdfDocumentEngine,
+  type PdfDrawRecord,
+} from '../../services/pdf/pdfDocumentEngine.ts';
+import type { HousingSuitabilityScore } from '../../types/planning.ts';
 import { ReportSealStore } from '../../services/reports/ReportSealStore.ts';
 import { SubscriptionStore } from '../../services/billing/SubscriptionStore.ts';
 import { deriveShortCode } from '../../services/reports/ReportSealEngine.ts';
@@ -88,10 +106,299 @@ export interface PlanningDossierDependencies {
   planningError: (res: any, err: any) => void;
   resolvePlanningTenant: (req: any) => Promise<{ tenantId: string }>;
   verificationLedger: VerificationLedgerWritable;
+  /** Optional layout telemetry callback for automated regression testing. */
+  onDrawRecords?: (records: readonly PdfDrawRecord[]) => void;
+}
+
+export interface PlanningDossierPdfBuildInput {
+  erfNumber: string;
+  suburb: string;
+  zoningCode: string;
+  extentM2: number;
+  valuationZar: number;
+  monthlyRatesZar: number;
+  utilityEstimateZar: number;
+  coordLng: number;
+  coordLat: number;
+  tenantId: string;
+  timestamp: string;
+  sha256Digest: string;
+  score: HousingSuitabilityScore;
+  resolvedBranding: ResolvedPdfBranding;
+}
+
+export const PLANNING_DOSSIER_STATUTORY_DISCLAIMER =
+  'STATUTORY ADVISORY: This cryptographic dossier compiles statutory municipal data under the City of Cape Town Municipal Planning By-Law (MPBL 2015/2019) and Surveyor-General cadastre records. All calculations reflect City of Cape Town sliding statutory tariff bands. This document constitutes an analytical planning pre-feasibility report and does not substitute for formal statutory council approval.';
+
+const PLANNING_CARD_BG_RGB: BrandingResolvedColors = { r: 0.96, g: 0.97, b: 0.98 };
+const PLANNING_SURFACE_900_RGB: BrandingResolvedColors = { r: 0.06, g: 0.09, b: 0.16 };
+const PLANNING_SURFACE_600_RGB: BrandingResolvedColors = { r: 0.28, g: 0.33, b: 0.42 };
+const PLANNING_SUCCESS_RGB: BrandingResolvedColors = { r: 0.02, g: 0.44, b: 0.25 };
+
+/**
+ * Resolves a WCAG 2.1 AA (>= 4.5:1) accent ink on light card backgrounds (`cardBg`),
+ * falling back to dark slate ink (`surface900`) when the tenant primary brand color
+ * does not achieve at least 4.5:1 contrast.
+ */
+export function resolvePlanningCardAccentRgb(
+  primaryRgb: BrandingResolvedColors
+): BrandingResolvedColors {
+  return computeContrastRatio(primaryRgb, PLANNING_CARD_BG_RGB) >= 4.5
+    ? primaryRgb
+    : PLANNING_SURFACE_900_RGB;
+}
+
+/**
+ * Pure PdfDocumentEngine builder for the certified A4 portrait planning due diligence dossier.
+ */
+export async function buildPlanningDossierPdf(
+  input: PlanningDossierPdfBuildInput
+): Promise<{ pdfBytes: Uint8Array; drawRecords: readonly PdfDrawRecord[] }> {
+  const { PDFDocument, rgb, StandardFonts } = await import('pdf-lib');
+  const pdfDoc = await PDFDocument.create();
+  const font = await pdfDoc.embedFont(StandardFonts.Helvetica);
+  const fontBold = await pdfDoc.embedFont(StandardFonts.HelveticaBold);
+
+  const { resolvedBranding, score } = input;
+  const primary = rgb(
+    resolvedBranding.primaryRgb.r,
+    resolvedBranding.primaryRgb.g,
+    resolvedBranding.primaryRgb.b
+  );
+  const bannerTitleRgb = resolvedBranding.primaryOnColorRgb ?? resolvedBranding.headerTextRgb;
+  const bannerSubtitleRgb = resolvedBranding.primaryOnColorMutedRgb ?? resolvedBranding.headerSubtextRgb;
+  const primaryOnColor = rgb(bannerTitleRgb.r, bannerTitleRgb.g, bannerTitleRgb.b);
+  const primaryOnColorMuted = rgb(
+    bannerSubtitleRgb.r,
+    bannerSubtitleRgb.g,
+    bannerSubtitleRgb.b
+  );
+  const cardAccentRgb = resolvePlanningCardAccentRgb(resolvedBranding.primaryRgb);
+  const cardAccent = rgb(cardAccentRgb.r, cardAccentRgb.g, cardAccentRgb.b);
+
+  const surface900 = rgb(
+    PLANNING_SURFACE_900_RGB.r,
+    PLANNING_SURFACE_900_RGB.g,
+    PLANNING_SURFACE_900_RGB.b
+  );
+  const surface600 = rgb(
+    PLANNING_SURFACE_600_RGB.r,
+    PLANNING_SURFACE_600_RGB.g,
+    PLANNING_SURFACE_600_RGB.b
+  );
+  const border = rgb(0.85, 0.88, 0.92);
+  const cardBg = rgb(PLANNING_CARD_BG_RGB.r, PLANNING_CARD_BG_RGB.g, PLANNING_CARD_BG_RGB.b);
+  const white = rgb(1, 1, 1);
+  const successColor = rgb(
+    PLANNING_SUCCESS_RGB.r,
+    PLANNING_SUCCESS_RGB.g,
+    PLANNING_SUCCESS_RGB.b
+  );
+  const footerTextLight = rgb(0.84, 0.88, 0.92);
+  const footerTitleLight = rgb(0.94, 0.96, 0.99);
+  const agencyDisplayName = resolvedBranding.displayName;
+
+  const engine = new PdfDocumentEngine({
+    pdfDoc,
+    fontRegular: font,
+    fontBold,
+    rgb,
+    pageWidth: A4_PAGE_WIDTH,
+    pageHeight: A4_PAGE_HEIGHT,
+    marginX: 32,
+    reservedFooterHeight: 56,
+    continuationTopMargin: 36,
+  });
+
+  const embeddedLogo = await embedBrandingLogoInPdf(pdfDoc, resolvedBranding, {
+    maxWidth: 34,
+    maxHeight: 34,
+  });
+
+  // Header Banner
+  engine.drawHeaderBar({
+    backgroundColor: primary,
+    titleColor: primaryOnColor,
+    subtitleColor: primaryOnColorMuted,
+    title: agencyDisplayName.toUpperCase(),
+    subtitle: 'CRYPTOGRAPHIC DUE DILIGENCE DOSSIER & STATUTORY PLANNING ASSESSMENT',
+    titleSize: 13,
+    subtitleSize: 7.5,
+    minHeight: 58,
+    bottomGap: 14,
+    logo: embeddedLogo,
+  });
+
+  // Cryptographic Attestation Block
+  engine.drawSealBox({
+    title: 'IMMUTABLE CRYPTOGRAPHIC VERIFICATION SEAL (SHA-256)',
+    leftLines: [
+      { text: `DIGEST: ${input.sha256Digest}`, size: 6.8, color: surface900 },
+      {
+        text: `ATTESTATION: VERIFIED AUTHENTIC  ·  ISSUED AT: ${input.timestamp}  ·  TENANT: ${input.tenantId}`,
+        bold: true,
+        size: 6.5,
+        color: successColor,
+      },
+    ],
+    caption: `Verify integrity: /api/planning/dossier/verify/${input.sha256Digest.slice(0, 16)}...`,
+    backgroundColor: cardBg,
+    accentColor: primary,
+    borderColor: border,
+    titleColor: cardAccent,
+    defaultTextColor: surface900,
+    captionColor: surface600,
+    paddingX: 12,
+    paddingY: 8,
+    bottomGap: 14,
+  });
+
+  // Section 1: Cadastral & Statutory Property Profile
+  engine.drawSectionHeading({
+    text: '1. CADASTRAL & STATUTORY PROFILE',
+    color: surface900,
+    dividerColor: border,
+    size: 9,
+    bottomGap: 8,
+  });
+
+  engine.drawStatsGrid({
+    columns: 2,
+    layout: 'stacked',
+    labelColor: surface600,
+    valueColor: surface900,
+    labelSize: 6.2,
+    valueSize: 8,
+    columnGap: 14,
+    rowGap: 6,
+    bottomGap: 14,
+    rows: [
+      { label: 'ERF NUMBER', value: `Erf ${input.erfNumber}` },
+      { label: 'SUBURB / METRO', value: input.suburb },
+      {
+        label: 'PARCEL EXTENT',
+        value: `${input.extentM2.toLocaleString()} m² (${(input.extentM2 / 10000).toFixed(2)} ha)`,
+      },
+      { label: 'ZONING CODE', value: input.zoningCode },
+      { label: 'VALUATION (GV2025)', value: `R ${input.valuationZar.toLocaleString()}` },
+      { label: 'EST. RATES / MO', value: `R ${input.monthlyRatesZar.toLocaleString()}` },
+      { label: 'EST. UTILITIES / MO', value: `R ${input.utilityEstimateZar.toLocaleString()}` },
+      {
+        label: 'COORDINATES',
+        value: `[${input.coordLng.toFixed(4)}, ${input.coordLat.toFixed(4)}] EPSG:4326`,
+      },
+    ],
+  });
+
+  // Section 2: Multi-Criteria Suitability (MCDA) Scorecard
+  engine.drawSectionHeading({
+    text: '2. MULTI-CRITERIA DECISION ANALYSIS (MCDA) SUITABILITY',
+    color: surface900,
+    dividerColor: border,
+    size: 9,
+    bottomGap: 8,
+  });
+
+  engine.drawAlertBanner({
+    title: `COMPOSITE SCORE: ${score.compositeScore}/100`,
+    body: `TIER: ${score.tier.toUpperCase()}  ·  PROJECTED YIELD: ${score.estimatedHousingYieldUnits} UNITS`,
+    backgroundColor: cardBg,
+    borderColor: border,
+    titleColor: cardAccent,
+    bodyColor: surface900,
+    titleSize: 11,
+    bodySize: 8,
+    paddingX: 12,
+    paddingY: 8,
+    bottomGap: 10,
+  });
+
+  engine.drawParagraphs({
+    text: 'CRITERIA CONTRIBUTIONS & CONSTRAINT EVALUATION:',
+    color: surface600,
+    size: 7,
+    boldFirstLine: true,
+    bottomGap: 6,
+  });
+
+  engine.drawWrappedTable({
+    columns: [
+      { header: 'Criterion', width: 130, align: 'left' },
+      { header: 'Score & Weight', width: 102, align: 'left' },
+      { header: 'Contribution & Constraints', width: engine.contentWidth - 232, align: 'left' },
+    ],
+    rows: score.breakdown.map((b) => ({
+      cells: [
+        { text: String(b.criterion).toUpperCase(), bold: true, color: surface900 },
+        { text: `Score: ${b.rawScore}/100 (Wt: ${b.weight})`, color: surface600 },
+        { text: String(b.contributionNote), color: surface900 },
+      ],
+    })),
+    headerBg: surface900,
+    headerTextColor: white,
+    borderColor: border,
+    rowBg: white,
+    altRowBg: cardBg,
+    textColor: surface900,
+    mutedColor: surface600,
+    fontSize: 6.5,
+    headerFontSize: 6.2,
+    cellPaddingX: 6,
+    cellPaddingY: 4,
+    lineHeight: 8.8,
+    headerHeight: 16,
+    bottomGap: 12,
+  });
+
+  // Section 3: Statutory Compliance & Legal Disclaimer
+  engine.drawSectionHeading({
+    text: '3. STATUTORY COMPLIANCE & LEGAL NOTICE',
+    color: surface900,
+    dividerColor: border,
+    size: 9,
+    bottomGap: 8,
+    keepWithNextHeight: 36,
+  });
+
+  engine.drawParagraphs({
+    text: PLANNING_DOSSIER_STATUTORY_DISCLAIMER,
+    color: surface600,
+    size: 6.5,
+    lineHeight: 9.5,
+    bottomGap: 10,
+  });
+
+  // Footer with Non-Negotiable Cryptographic Seal Attestation Badge & Dynamic Disclaimer Clearance
+  engine.finalizeFooters({
+    barColor: surface900,
+    dividerColor: border,
+    noticeText: `${agencyDisplayName.toUpperCase()}  ·  VERIFIED BY CAPEWISE TRUST LEDGER`,
+    noticeColor: footerTextLight,
+    verificationText: `SHA-256: ${input.sha256Digest.slice(0, 16)}...`,
+    verificationColor: footerTitleLight,
+    pageNumberColor: footerTextLight,
+    noticeSize: 6.2,
+    verificationSize: 6.2,
+    customDisclaimer: resolvedBranding.customDisclaimer ?? undefined,
+    disclaimerColor: surface600,
+    disclaimerSize: 6.2,
+    disclaimerMaxLines: 6,
+  });
+
+  const pdfBytes = await pdfDoc.save();
+  return { pdfBytes, drawRecords: engine.getDrawRecords() };
 }
 
 export function createPlanningDossierHandler(deps: PlanningDossierDependencies): RequestHandler {
-  const { getDb, sanitizeAgentText, clampInt, planningError, resolvePlanningTenant, verificationLedger } = deps;
+  const {
+    getDb,
+    sanitizeAgentText,
+    clampInt,
+    planningError,
+    resolvePlanningTenant,
+    verificationLedger,
+    onDrawRecords,
+  } = deps;
   return async (req, res) => {
     try {
       const { tenantId } = await resolvePlanningTenant(req);
@@ -162,134 +469,28 @@ export function createPlanningDossierHandler(deps: PlanningDossierDependencies):
       const canonicalJson = JSON.stringify(canonicalObject, Object.keys(canonicalObject).sort());
       const sha256Digest = crypto.createHash('sha256').update(canonicalJson).digest('hex');
 
-      // Generate Certified PDF Document via pdf-lib
-      const { PDFDocument, rgb, StandardFonts } = await import('pdf-lib');
-      const pdfDoc = await PDFDocument.create();
-      const page = pdfDoc.addPage([595, 842]); // A4 portrait
-      const font = await pdfDoc.embedFont(StandardFonts.Helvetica);
-      const fontBold = await pdfDoc.embedFont(StandardFonts.HelveticaBold);
-      const fontMono = await pdfDoc.embedFont(StandardFonts.Courier);
-
       // Fetch Tenant White-Label Branding with Enterprise tier enforcement
       const resolvedBranding = await resolveServerTenantBranding(getDb(), tenantId);
-      const primary = rgb(
-        resolvedBranding.primaryRgb.r,
-        resolvedBranding.primaryRgb.g,
-        resolvedBranding.primaryRgb.b
-      );
-      const agencyDisplayName = resolvedBranding.displayName;
 
-      const surface900 = rgb(0.06, 0.09, 0.16);
-      const surface500 = rgb(0.39, 0.45, 0.55);
-      const border = rgb(0.85, 0.88, 0.92);
-      const cardBg = rgb(0.96, 0.97, 0.98);
-      const successColor = rgb(0.08, 0.62, 0.35);
-
-      const margin = 28;
-      const drawText = (txt: string, x: number, y: number, size = 8, color = surface900, f = font) => {
-        page.drawText(txt, { x, y, size, font: f, color });
-      };
-
-      // Header Banner
-      page.drawRectangle({ x: 0, y: 842 - 56, width: 595, height: 56, color: primary });
-      const embeddedLogo = await embedBrandingLogoInPdf(pdfDoc, resolvedBranding, {
-        maxWidth: 34,
-        maxHeight: 34,
+      // Generate Certified PDF Document via PdfDocumentEngine
+      const { pdfBytes, drawRecords } = await buildPlanningDossierPdf({
+        erfNumber,
+        suburb,
+        zoningCode,
+        extentM2,
+        valuationZar,
+        monthlyRatesZar,
+        utilityEstimateZar,
+        coordLng,
+        coordLat,
+        tenantId,
+        timestamp,
+        sha256Digest,
+        score,
+        resolvedBranding,
       });
-      let headerTextX = margin;
-      if (embeddedLogo) {
-        page.drawImage(embeddedLogo.image, {
-          x: margin,
-          y: 842 - 28 - embeddedLogo.height / 2,
-          width: embeddedLogo.width,
-          height: embeddedLogo.height,
-        });
-        headerTextX = margin + embeddedLogo.width + 10;
-      }
-      drawText(agencyDisplayName.toUpperCase(), headerTextX, 842 - 24, 13, rgb(1, 1, 1), fontBold);
-      drawText('CRYPTOGRAPHIC DUE DILIGENCE DOSSIER & STATUTORY PLANNING ASSESSMENT', headerTextX, 842 - 40, 7.5, rgb(0.9, 0.96, 1), fontBold);
+      onDrawRecords?.(drawRecords);
 
-      let cursorY = 842 - 76;
-
-      // Cryptographic Attestation Block
-      page.drawRectangle({ x: margin, y: cursorY - 58, width: 595 - margin * 2, height: 58, color: cardBg, borderColor: border, borderWidth: 1 });
-      drawText('IMMUTABLE CRYPTOGRAPHIC VERIFICATION SEAL (SHA-256)', margin + 12, cursorY - 14, 7.5, primary, fontBold);
-      drawText(`DIGEST: ${sha256Digest}`, margin + 12, cursorY - 27, 6.5, surface900, fontMono);
-      drawText(`ATTESTATION: VERIFIED AUTHENTIC · ISSUED AT: ${timestamp} · TENANT: ${tenantId}`, margin + 12, cursorY - 40, 6, successColor, fontBold);
-      drawText(`Verify integrity: /api/planning/dossier/verify/${sha256Digest.slice(0, 16)}...`, margin + 12, cursorY - 50, 5.5, surface500, fontMono);
-      cursorY -= 72;
-
-      // Section 1: Cadastral & Statutory Property Profile
-      drawText('1. CADASTRAL & STATUTORY PROFILE', margin, cursorY, 9, surface900, fontBold);
-      cursorY -= 8;
-      page.drawLine({ start: { x: margin, y: cursorY }, end: { x: 595 - margin, y: cursorY }, color: border, thickness: 1 });
-      cursorY -= 14;
-
-      const cadastreGrid = [
-        { label: 'ERF NUMBER', val: `Erf ${erfNumber}` },
-        { label: 'SUBURB / METRO', val: suburb },
-        { label: 'PARCEL EXTENT', val: `${extentM2.toLocaleString()} m² (${(extentM2 / 10000).toFixed(2)} ha)` },
-        { label: 'ZONING CODE', val: zoningCode },
-        { label: 'VALUATION (GV2025)', val: `R ${valuationZar.toLocaleString()}` },
-        { label: 'EST. RATES / MO', val: `R ${monthlyRatesZar.toLocaleString()}` },
-        { label: 'EST. UTILITIES / MO', val: `R ${utilityEstimateZar.toLocaleString()}` },
-        { label: 'COORDINATES', val: `[${coordLng.toFixed(4)}, ${coordLat.toFixed(4)}] EPSG:4326` },
-      ];
-
-      const colW = (595 - margin * 2) / 2;
-      cadastreGrid.forEach((item, idx) => {
-        const cX = margin + (idx % 2) * colW;
-        const cY = cursorY - Math.floor(idx / 2) * 22;
-        drawText(item.label, cX, cY, 6, surface500, fontBold);
-        drawText(item.val, cX, cY - 10, 8, surface900, font);
-      });
-      cursorY -= Math.ceil(cadastreGrid.length / 2) * 22 + 14;
-
-      // Section 2: Multi-Criteria Suitability (MCDA) Scorecard
-      drawText('2. MULTI-CRITERIA DECISION ANALYSIS (MCDA) SUITABILITY', margin, cursorY, 9, surface900, fontBold);
-      cursorY -= 8;
-      page.drawLine({ start: { x: margin, y: cursorY }, end: { x: 595 - margin, y: cursorY }, color: border, thickness: 1 });
-      cursorY -= 18;
-
-      // Score highlight box
-      page.drawRectangle({ x: margin, y: cursorY - 42, width: 595 - margin * 2, height: 42, color: cardBg, borderColor: border, borderWidth: 1 });
-      drawText(`COMPOSITE SCORE: ${score.compositeScore}/100`, margin + 12, cursorY - 16, 12, primary, fontBold);
-      drawText(`TIER: ${score.tier.toUpperCase()}  ·  PROJECTED YIELD: ${score.estimatedHousingYieldUnits} UNITS`, margin + 12, cursorY - 32, 8, surface900, fontBold);
-      cursorY -= 54;
-
-      // Criteria Breakdown
-      drawText('CRITERIA CONTRIBUTIONS & CONSTRAINT EVALUATION:', margin, cursorY, 7, surface500, fontBold);
-      cursorY -= 12;
-
-      score.breakdown.forEach((b) => {
-        page.drawRectangle({ x: margin, y: cursorY - 18, width: 595 - margin * 2, height: 18, color: cardBg, borderColor: border, borderWidth: 0.5 });
-        drawText(String(b.criterion).toUpperCase(), margin + 8, cursorY - 12, 6.5, surface900, fontBold);
-        drawText(`Score: ${b.rawScore}/100 (Wt: ${b.weight})`, margin + 180, cursorY - 12, 6.5, surface500);
-        drawText(b.contributionNote.slice(0, 52), margin + 280, cursorY - 12, 6, surface900);
-        cursorY -= 21;
-      });
-
-      cursorY -= 12;
-
-      // Section 3: Statutory Compliance & Legal Disclaimer
-      drawText('3. STATUTORY COMPLIANCE & LEGAL NOTICE', margin, cursorY, 9, surface900, fontBold);
-      cursorY -= 8;
-      page.drawLine({ start: { x: margin, y: cursorY }, end: { x: 595 - margin, y: cursorY }, color: border, thickness: 1 });
-      cursorY -= 14;
-
-      const statutoryDisclaimer = 'STATUTORY ADVISORY: This cryptographic dossier compiles statutory municipal data under the City of Cape Town Municipal Planning By-Law (MPBL 2015/2019) and Surveyor-General cadastre records. All calculations reflect City of Cape Town sliding statutory tariff bands. This document constitutes an analytical planning pre-feasibility report and does not substitute for formal statutory council approval.';
-      drawText(statutoryDisclaimer.slice(0, 110), margin, cursorY, 5.5, surface500);
-      drawText(statutoryDisclaimer.slice(110, 220), margin, cursorY - 8, 5.5, surface500);
-      drawText(statutoryDisclaimer.slice(220), margin, cursorY - 16, 5.5, surface500);
-      if (resolvedBranding.customDisclaimer) {
-        drawText(resolvedBranding.customDisclaimer.slice(0, 110), margin, cursorY - 26, 5.5, surface900);
-      }
-
-      // Footer with Non-Negotiable Cryptographic Seal Attestation Badge
-      page.drawRectangle({ x: 0, y: 0, width: 595, height: 26, color: surface900 });
-      drawText(`${agencyDisplayName.toUpperCase()}  ·  VERIFIED BY CAPEWISE TRUST LEDGER (SHA-256: ${sha256Digest.slice(0, 16)}...)  ·  PAGE 1 OF 1`, margin, 10, 6, rgb(0.8, 0.84, 0.88), fontMono);
-
-      const pdfBytes = await pdfDoc.save();
       const pdfBase64 = Buffer.from(pdfBytes).toString('base64');
       const filename = buildBrandedFilename(
         resolvedBranding,

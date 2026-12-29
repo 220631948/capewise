@@ -3,26 +3,32 @@
  * FILE: src/services/pdf/__tests__/pdfConsolidationTelemetry.unit.test.ts
  * PURPOSE:
  *   Automated layout telemetry, WinAnsi sanitization, WCAG AA contrast,
- *   footer clearance, and static hygiene regression suite covering all five
+ *   footer clearance, and static hygiene regression suite covering all seven
  *   PDF builder modules consolidated onto PdfDocumentEngine.
  *
  * RESPONSIBILITIES:
  *   - Assert zero direct raw `page.drawText` calls remain in pdfGenerator.ts,
- *     solarDossierPdfService.ts, valuationAppealPacket.ts, and pdfLayoutPrimitives.ts
+ *     solarDossierPdfService.ts, valuationAppealPacket.ts, pdfLayoutPrimitives.ts,
+ *     planningDossierRoutes.ts, and cadastreExportService.ts
  *   - Assert strictly type-only `pdf-lib` imports in pdfDocumentEngine.ts,
  *     pdfTextLayout.ts, and pdfLayoutPrimitives.ts
  *   - Verify every rendered glyph stays within [marginX, pageWidth - marginX],
  *     zero header-to-metadata collisions, zero pill text overflows, and zero
- *     body-to-footer intrusions across all five affected modules
+ *     body-to-footer intrusions across all consolidated modules
  *   - Verify WinAnsi resilience on `→`, `≥`, and emoji inputs across all builders
- *   - Verify >= 4.5:1 WCAG AA contrast on `#fef08a`, `#f1f5f9`, and `#e0f2fe`
+ *   - Verify >= 4.5:1 WCAG AA contrast on `#0284c7`, `#fef08a`, `#f1f5f9`, and `#e0f2fe`
  *   - Verify Solar dossier balanced two-column stats grid and deterministic
  *     SEALED SHA-256 digests
+ *   - Verify planning dossier full disclaimer wrapping and cadastre 30/31/50-parcel
+ *     legend pagination + non-colliding `Page X of Y` footers + no `window.print()` fallback
  *
  * ARCHITECTURE ROLE:
  *   Unit & layout-telemetry regression test suite run via `npx tsx --test`.
  *
  * CHANGE NOTES:
+ *   - 2026-12-29: Added planningDossierRoutes.ts and cadastreExportService.ts
+ *     static hygiene, WinAnsi fuzzing, WCAG AA contrast, disclaimer wrapping,
+ *     30/31/50-parcel legend pagination, and error-path assertions.
  *   - 2026-12-28: Authored for PDF builder consolidation onto PdfDocumentEngine.
  * ============================================================
  */
@@ -49,6 +55,19 @@ import {
 } from '../../../utils/pdfGenerator.ts';
 import { generateDossierPdf } from '../../solar/solarDossierPdfService.ts';
 import { buildValuationAppealPacketPdf } from '../../../server/routes/valuationAppealPacket.ts';
+import {
+  PLANNING_DOSSIER_STATUTORY_DISCLAIMER,
+  buildPlanningDossierPdf,
+  resolvePlanningCardAccentRgb,
+} from '../../../server/routes/planningDossierRoutes.ts';
+import {
+  CADASTRE_PDF_WCAG_COLORS,
+  buildCadastreGisPdfBytes,
+  generateCadastreGisPdf,
+  resolveCadastreRatesInkRgb,
+  type CadastreExportRecord,
+} from '../../cadastreExportService.ts';
+import { HousingSuitabilityService } from '../../planning/HousingSuitabilityService.ts';
 import {
   createPdfCursor,
   createPdfPalette,
@@ -266,6 +285,8 @@ describe('PDF Builder Consolidation — Static Hygiene & Lazy-Chunk Guard', () =
       'src/services/solar/solarDossierPdfService.ts',
       'src/server/routes/valuationAppealPacket.ts',
       'src/services/pdf/pdfLayoutPrimitives.ts',
+      'src/server/routes/planningDossierRoutes.ts',
+      'src/services/cadastreExportService.ts',
     ];
 
     for (const relPath of guardedFiles) {
@@ -712,5 +733,281 @@ describe('PDF Builder Consolidation — End-to-End Telemetry Across All 5 Module
       branding: lightWhiteLabelSlate,
     });
     assert.ok(dealMemoBytes.length > 1000);
+  });
+
+  it('Module 6 (planningDossierRoutes.ts): passes WinAnsi fuzzing, WCAG AA contrast, full disclaimer wrapping, and telemetry invariants', async () => {
+    const CUSTOM_DISCLAIMER_196 =
+      'INSTITUTIONAL ADVISORY: Independent legal, geotechnical, and Town Planning Scheme verification under CoCT MPBL 2015/2019 is mandatory prior to binding capital commitment or statutory submission.!!';
+    assert.equal(CUSTOM_DISCLAIMER_196.length, 196);
+
+    const testThemes = [
+      { label: 'default #0284c7', branding: resolvePdfBranding(null) },
+      {
+        label: 'Enterprise #fef08a',
+        branding: resolvePdfBranding(
+          {
+            agencyName: 'Atlantic Seaboard Advisory → ≥ 99% 🏗️',
+            whiteLabeling: true,
+            primaryColorHex: '#fef08a',
+            customDisclaimer: CUSTOM_DISCLAIMER_196,
+          },
+          { enterpriseEligible: true }
+        ),
+      },
+      {
+        label: 'Enterprise #f1f5f9',
+        branding: resolvePdfBranding(
+          {
+            agencyName: 'Table Bay Urban Planners ≥ 400m²',
+            whiteLabeling: true,
+            primaryColorHex: '#f1f5f9',
+            customDisclaimer: CUSTOM_DISCLAIMER_196,
+          },
+          { enterpriseEligible: true }
+        ),
+      },
+    ];
+
+    const cardBg = { r: 0.96, g: 0.97, b: 0.98 };
+    const sampleScore = HousingSuitabilityService.evaluateParcelSuitability({
+      id: 'erf-1042',
+      erfNumber: '1042',
+      suburb: 'Sea Point ≥ 400m²',
+      allotmentArea: 'Sea Point ≥ 400m²',
+      address: `1042 Sea Point ≥ 400m² ${WINANSI_FUZZ_SAMPLE}`,
+      areaSqm: 750,
+      zoning: 'GB1',
+      zoningCategory: 'GB1',
+      valuation: 4_500_000,
+      center: { lng: 18.387, lat: -33.916 },
+      coordinates: [],
+    } as any);
+
+    // Ensure at least one long contributionNote (> 52 chars) is tested without truncation
+    sampleScore.breakdown[0] = {
+      ...sampleScore.breakdown[0],
+      contributionNote:
+        'High-density TOD corridor parcel with direct MyCiTi trunk access ≥ 400m² and full bulk infrastructure capacity.',
+    };
+
+    for (const theme of testThemes) {
+      const bannerTitleCr = computeContrastRatio(
+        theme.branding.primaryOnColorRgb,
+        theme.branding.primaryRgb
+      );
+      const bannerSubCr = computeContrastRatio(
+        theme.branding.primaryOnColorMutedRgb,
+        theme.branding.primaryRgb
+      );
+      const cardAccentRgb = resolvePlanningCardAccentRgb(theme.branding.primaryRgb);
+      const cardAccentCr = computeContrastRatio(cardAccentRgb, cardBg);
+
+      assert.ok(
+        bannerTitleCr >= 4.5,
+        `planningDossier (${theme.label}): banner title contrast ${bannerTitleCr.toFixed(2)} < 4.5`
+      );
+      assert.ok(
+        bannerSubCr >= 4.5,
+        `planningDossier (${theme.label}): banner subtitle contrast ${bannerSubCr.toFixed(2)} < 4.5`
+      );
+      assert.ok(
+        cardAccentCr >= 4.5,
+        `planningDossier (${theme.label}): card accent contrast ${cardAccentCr.toFixed(2)} < 4.5`
+      );
+
+      const { pdfBytes, drawRecords } = await buildPlanningDossierPdf({
+        erfNumber: '1042',
+        suburb: `Sea Point ≥ 400m² ${WINANSI_FUZZ_SAMPLE}`,
+        zoningCode: 'GB1',
+        extentM2: 750,
+        valuationZar: 4_500_000,
+        monthlyRatesZar: 3_420,
+        utilityEstimateZar: 1_850,
+        coordLng: 18.387,
+        coordLat: -33.916,
+        tenantId: 'tenant-enterprise-test',
+        timestamp: '2026-12-29T10:00:00Z',
+        sha256Digest: 'a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90',
+        score: sampleScore,
+        resolvedBranding: theme.branding,
+      });
+
+      assert.ok(pdfBytes.length > 1000, `Expected valid PDF bytes for ${theme.label}`);
+      assertDrawRecordInvariants(drawRecords, {
+        pageWidth: A4_PAGE_WIDTH,
+        marginX: 32,
+        label: `planningDossierRoutes.buildPlanningDossierPdf (${theme.label})`,
+      });
+
+      // Verify full statutoryDisclaimer and 196-char customDisclaimer rendered without dropped characters
+      const joinedBody = drawRecords
+        .filter((r) => r.zone === 'body')
+        .map((r) => r.text)
+        .join(' ')
+        .replace(/\s+/g, ' ');
+      assert.ok(
+        joinedBody.includes('does not substitute for formal statutory council approval.'),
+        `${theme.label}: full statutoryDisclaimer tail missing`
+      );
+      assert.ok(
+        joinedBody.includes('full bulk infrastructure capacity.'),
+        `${theme.label}: long contributionNote was truncated`
+      );
+
+      if (theme.branding.customDisclaimer) {
+        const joinedFooter = drawRecords
+          .filter((r) => r.zone === 'footer')
+          .map((r) => r.text)
+          .join(' ')
+          .replace(/\s+/g, ' ');
+        assert.ok(
+          joinedFooter.includes(CUSTOM_DISCLAIMER_196),
+          `${theme.label}: 196-char customDisclaimer was truncated or split mid-word`
+        );
+      }
+
+      // Verify statutory disclaimer start & end are intact
+      assert.ok(
+        joinedBody.includes(PLANNING_DOSSIER_STATUTORY_DISCLAIMER),
+        `${theme.label}: statutoryDisclaimer was not rendered completely without mid-word breaks`
+      );
+    }
+  });
+
+  it('Module 7 (cadastreExportService.ts): passes WinAnsi fuzzing, WCAG AA contrast, 30/31/50-parcel legend pagination, and no window.print fallback', async () => {
+    const makeParcels = (count: number): CadastreExportRecord[] =>
+      Array.from({ length: count }, (_, idx) => ({
+        id: `erf-${1000 + idx}`,
+        erfNumber: String(1000 + idx),
+        address: `${idx + 1} Main Rd, Sea Point ≥ 400m²`,
+        suburb: idx === 0 ? `Sea Point ≥ 400m² ${WINANSI_FUZZ_SAMPLE}` : 'Sea Point ≥ 400m²',
+        municipality: 'City of Cape Town',
+        allotmentArea: 'Cape Town',
+        zoningCode: idx % 2 === 0 ? 'SR1' : 'GB1',
+        zoningDescription: idx % 2 === 0 ? 'Single Residential 1' : 'General Business 1',
+        extentM2: 450 + idx * 10,
+        valuationZar: 3_200_000 + idx * 50_000,
+        center: { lng: 18.387 + idx * 0.0001, lat: -33.916 - idx * 0.0001 },
+      }));
+
+    // 1. WCAG 2.1 AA contrast checks for default CapeWise and light Enterprise hexes
+    const brandVariants = [
+      { label: 'default #0284c7', branding: resolvePdfBranding(null) },
+      {
+        label: 'Enterprise #fef08a',
+        branding: resolvePdfBranding(
+          {
+            agencyName: 'Atlantic GIS Partners → ≥ 99% 🏗️',
+            whiteLabeling: true,
+            primaryColorHex: '#fef08a',
+          },
+          { enterpriseEligible: true }
+        ),
+      },
+      {
+        label: 'Enterprise #f1f5f9',
+        branding: resolvePdfBranding(
+          {
+            agencyName: 'Cape Cadastre Advisory',
+            whiteLabeling: true,
+            primaryColorHex: '#f1f5f9',
+          },
+          { enterpriseEligible: true }
+        ),
+      },
+    ];
+
+    for (const surface of [CADASTRE_PDF_WCAG_COLORS.white, CADASTRE_PDF_WCAG_COLORS.altRowBg]) {
+      const commCr = computeContrastRatio(CADASTRE_PDF_WCAG_COLORS.commercialZoningInk, surface);
+      const resCr = computeContrastRatio(CADASTRE_PDF_WCAG_COLORS.residentialZoningInk, surface);
+      assert.ok(commCr >= 4.5, `Commercial zoning ink contrast ${commCr.toFixed(2)} < 4.5`);
+      assert.ok(resCr >= 4.5, `Residential zoning ink contrast ${resCr.toFixed(2)} < 4.5`);
+    }
+
+    for (const variant of brandVariants) {
+      const bannerTitleCr = computeContrastRatio(
+        variant.branding.primaryOnColorRgb,
+        variant.branding.primaryRgb
+      );
+      const bannerSubCr = computeContrastRatio(
+        variant.branding.primaryOnColorMutedRgb,
+        variant.branding.primaryRgb
+      );
+      const ratesInk = resolveCadastreRatesInkRgb(variant.branding);
+      const ratesWhiteCr = computeContrastRatio(ratesInk, CADASTRE_PDF_WCAG_COLORS.white);
+      const ratesAltCr = computeContrastRatio(ratesInk, CADASTRE_PDF_WCAG_COLORS.altRowBg);
+
+      assert.ok(bannerTitleCr >= 4.5, `cadastre (${variant.label}): banner title CR ${bannerTitleCr.toFixed(2)} < 4.5`);
+      assert.ok(bannerSubCr >= 4.5, `cadastre (${variant.label}): banner subtitle CR ${bannerSubCr.toFixed(2)} < 4.5`);
+      assert.ok(ratesWhiteCr >= 4.5, `cadastre (${variant.label}): rates white CR ${ratesWhiteCr.toFixed(2)} < 4.5`);
+      assert.ok(ratesAltCr >= 4.5, `cadastre (${variant.label}): rates altRow CR ${ratesAltCr.toFixed(2)} < 4.5`);
+    }
+
+    // 2. 30-parcel, 31-parcel, and 50-parcel pagination + legend clearance + Page X of N verification
+    for (const count of [30, 31, 50]) {
+      let drawRecords: readonly PdfDrawRecord[] = [];
+      const bytes = await buildCadastreGisPdfBytes(makeParcels(count), {
+        mode: 'filtered',
+        dateStr: '2026-12-29',
+        tenantId: 'tenant-gis-test',
+        branding: count === 31 ? brandVariants[1].branding : count === 50 ? brandVariants[2].branding : brandVariants[0].branding,
+        onDrawRecords: (recs) => {
+          drawRecords = recs;
+        },
+      });
+
+      assert.ok(bytes.length > 1000, `Expected valid PDF bytes for ${count}-parcel export`);
+      assertDrawRecordInvariants(drawRecords, {
+        pageWidth: A4_PAGE_HEIGHT,
+        marginX: 28,
+        label: `cadastreExportService.buildCadastreGisPdfBytes (${count} parcels)`,
+      });
+
+      const pageIndices = Array.from(new Set(drawRecords.map((r) => r.pageIndex))).sort((a, b) => a - b);
+      const totalPages = pageIndices.length;
+      assert.ok(totalPages >= 2, `Expected multi-page PDF for ${count} parcels (got ${totalPages})`);
+
+      // Every page 0..N-1 must have exactly one "Page (i+1) of N" footer record
+      for (let p = 0; p < totalPages; p += 1) {
+        const expectedLabel = `Page ${p + 1} of ${totalPages}`;
+        const pageNumRecs = drawRecords.filter(
+          (r) => r.pageIndex === p && r.zone === 'footer' && /^Page \d+ of \d+$/.test(r.text)
+        );
+        assert.equal(
+          pageNumRecs.length,
+          1,
+          `${count} parcels (page ${p}): expected exactly 1 page-number record, got ${pageNumRecs.length}`
+        );
+        assert.equal(pageNumRecs[0].text, expectedLabel);
+      }
+
+      // Legend must be drawn in the body zone cleanly above the footer band
+      const legendRec = drawRecords.find(
+        (r) => r.zone === 'body' && r.text.includes('LEGEND')
+      );
+      assert.ok(legendRec, `${count} parcels: expected LEGEND heading in body draw records`);
+    }
+
+    // 3. Error path in generateCadastreGisPdf must NOT invoke window.print()
+    let printCalls = 0;
+    const prevWindow = (globalThis as any).window;
+    (globalThis as any).window = {
+      print: () => {
+        printCalls += 1;
+      },
+    };
+    try {
+      await assert.rejects(
+        () => generateCadastreGisPdf([], { mode: 'filtered' }),
+        /No records to export/i
+      );
+      assert.equal(printCalls, 0, 'generateCadastreGisPdf must never call window.print() on error');
+    } finally {
+      if (prevWindow === undefined) {
+        delete (globalThis as any).window;
+      } else {
+        (globalThis as any).window = prevWindow;
+      }
+    }
   });
 });
