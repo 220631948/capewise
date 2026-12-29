@@ -69,7 +69,8 @@
 import { PDFDocument, rgb, StandardFonts } from 'pdf-lib';
 import type { SolarScreeningDossier } from '../../types/solarReport';
 import { createReportSealRecordWithArtifact } from '../reports/ReportSealEngine';
-import { ReportSealStore } from '../reports/ReportSealStore';
+import { ReportSealStore, type ReportSealStoreDeps } from '../reports/ReportSealStore';
+import type { ReportSealRecord } from '../reports/types';
 import {
   embedBrandingLogoInPdf,
   resolvePdfBranding,
@@ -100,12 +101,7 @@ const white = rgb(1, 1, 1);
 
 export interface SolarDossierPdfOptions {
   tier: 'PLAIN' | 'SEALED';
-  sealStoreDb?: {
-    collection: (name: string) => {
-      doc: (id: string) => { set: (data: any) => Promise<any> };
-      where: (field: string, op: string, val: any) => any;
-    };
-  };
+  sealStoreDb?: ReportSealStoreDeps['db'];
   generatedByUserId?: string;
   /** Optional data-quality notice drawn beside the site coordinates. */
   assumptionsNotice?: string;
@@ -118,7 +114,7 @@ export interface SolarDossierPdfOptions {
 export interface SolarDossierPdfResult {
   pdfBytes: Uint8Array;
   tier: 'PLAIN' | 'SEALED';
-  sealRecord?: any;
+  sealRecord?: ReportSealRecord;
 }
 
 /**
@@ -736,7 +732,7 @@ async function sealPdfArtifact(
   pdfBytes: Uint8Array,
   dossier: SolarScreeningDossier,
   options: SolarDossierPdfOptions
-): Promise<{ sealRecord: any; pdfBytes: Uint8Array }> {
+): Promise<{ sealRecord: ReportSealRecord; pdfBytes: Uint8Array }> {
   const manifest = dossier.manifest;
 
   const payload = {

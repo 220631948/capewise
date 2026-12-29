@@ -543,9 +543,13 @@ describe('PDF Builder Consolidation — End-to-End Telemetry Across All 5 Module
     });
 
     assert.ok(first.pdfBytes.length > 1000);
+    assert.ok(
+      first.sealRecord?.pdfBinarySha256,
+      'SEALED solar dossier must include a non-empty pdfBinarySha256 digest'
+    );
     assert.equal(
-      first.sealRecord.artifactSha256,
-      second.sealRecord.artifactSha256,
+      first.sealRecord.pdfBinarySha256,
+      second.sealRecord?.pdfBinarySha256,
       'SEALED solar dossier SHA-256 digest must be deterministic across identical runs'
     );
 
