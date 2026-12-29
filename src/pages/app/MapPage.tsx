@@ -453,7 +453,6 @@ import {
   useOverlayRegistry,
   forwardHudExclusiveExpandWindowEvent,
 } from "@/store/overlayRegistryStore";
-import { GuestMapTip } from "@/components/map/GuestMapTip";
 
 // Performance-optimized GIS modules: deferred / lazy-loaded to protect LCP and eliminate initial main-thread blocking
 const SuburbBoundaryLayer = lazy(() => import("@/components/map/SuburbBoundaryLayer"));
@@ -627,7 +626,7 @@ import { MapWorkspaceProvider } from './map/MapWorkspaceContext';
 import { MapSearchZone } from './map/MapSearchZone';
 import { MapWorkbenchActions } from './map/MapWorkbenchActions';
 import { MapToolsZone } from './map/MapToolsZone';
-import { MapStatusZone } from './map/MapStatusZone';
+import { MapStatusZone, MapTopLeftHud } from './map/MapStatusZone';
 import {
   deriveDefaultBaseMap,
   hasPersistedLocalBaseMap,
@@ -651,7 +650,7 @@ export {
  * requested the mode — so both the click handler and the post-mount flush share this
  * one mapping.
  */
-import { applyDrawModeToControl } from './map/mapDrawModeControl';
+import { applyDrawModeToControl, toMapboxDrawMode } from './map/mapDrawModeControl';
 import {
   parseImportLayerParam,
   mergeImportLayerIntoActiveLayers,
@@ -4412,6 +4411,15 @@ export const MapPage = () => {
     applyDrawModeToControl(drawRef.current, mode, () => setIsBufferPanelOpen(true));
   }, [setActiveLayers, setDrawMode, setDrawToolsActivated, setIsBufferPanelOpen]);
 
+  const handleClearMeasurementDrawings = useCallback(() => {
+    try {
+      drawRef.current?.deleteAll();
+    } catch (err) {
+      console.warn('Failed to clear drawn measurement features:', err);
+    }
+    setLiveMeasurement(null);
+  }, [setLiveMeasurement]);
+
   // Sync selection mode -> map draw mode for lasso/box
   const handleSelectionModeChange = useCallback((m: import("@/hooks/useSpatialSelection").SelectionMode) => {
     spatialSelection.setMode(m);
@@ -5844,7 +5852,7 @@ export const MapPage = () => {
                 spatialSelection={spatialSelection}
                 handleSelectionModeChange={handleSelectionModeChange}
                 drawMode={drawMode}
-                setDrawMode={setDrawMode}
+                setDrawMode={handleModeChange}
                 showBuffer={showBuffer}
                 setShowBuffer={setShowBuffer}
                 isMeasuringMode={isMeasuringMode}
@@ -5865,6 +5873,7 @@ export const MapPage = () => {
                 setSimilarParcelsState={setSimilarParcelsState}
                 liveMeasurement={liveMeasurement}
                 setLiveMeasurement={setLiveMeasurement}
+                onClearMeasurement={handleClearMeasurementDrawings}
                 selectedErf={selectedErf}
                 showGeoprocessing={showGeoprocessing}
                 setShowGeoprocessing={setShowGeoprocessing}
@@ -5880,6 +5889,22 @@ export const MapPage = () => {
                 }}
                 getSelectionFeatures={() => collectAllVectorFeatures({ importedLayers, drawings })}
                 onShareLinkClick={handleShareMapLink}
+                topLeftHudSlot={
+                  <MapTopLeftHud
+                    viewState={viewState}
+                    activeLayers={activeLayers}
+                    setActiveLayers={setActiveLayers}
+                  />
+                }
+                statusOverlaySlot={
+                  <Suspense fallback={null}>
+                    <MapCanvasStatusOverlay
+                      layout="flow"
+                      activeLayers={sourceManagerActiveLayers}
+                      hasSelection={Boolean(selectedErf) || showSpatialBuilder}
+                    />
+                  </Suspense>
+                }
               />
             
             {/* MapLibre GL is the sole GIS & 3D engine on /app/map (single WebGL context) */}
@@ -7040,6 +7065,7 @@ export const MapPage = () => {
                 <Suspense fallback={null}>
                   <DrawControl
                     ref={drawRef}
+                    mode={toMapboxDrawMode(drawMode)}
                     onReady={handleDrawReady}
                     onCreate={onDrawCreate}
                     onUpdate={onDrawUpdate}
@@ -7397,9 +7423,6 @@ export const MapPage = () => {
             </Viewport>
                     </Suspense>
           )}
-          <Suspense fallback={null}>
-            <MapCanvasStatusOverlay activeLayers={sourceManagerActiveLayers} hasSelection={Boolean(selectedErf) || showSpatialBuilder} />
-          </Suspense>
 
             {/* Crosshair Overlay */}
             {showCrosshair && (
@@ -7474,8 +7497,6 @@ export const MapPage = () => {
               onSelectViewpoint={handleSelectViewpoint}
               activeViewpoint={activeViewpoint}
             />
-
-            <GuestMapTip />
 
             {/* MapController + FloatingMapFAB consolidated into UnifiedMapControlStack (below) */}
 
