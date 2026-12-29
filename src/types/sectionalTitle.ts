@@ -43,9 +43,32 @@ export type SectionUseType = 'residential' | 'commercial' | 'retail' | 'industri
 
 export type EuaType = 'parking' | 'storeroom' | 'garden' | 'balcony' | 'terrace' | 'yard';
 
+export type EuaStatutoryOrigin = 'NOTARIAL_DEED_OF_CESSION' | 'BODY_CORPORATE_RULE_UNRECORDED';
+
+export type ValuationSource =
+  | 'COCT_GV2025_ROLL'
+  | 'COCT_GV2022_ROLL'
+  | 'COCT_SUPPLEMENTARY_ROLL'
+  | 'MUNICIPAL_ROLL_VERIFIED';
+
 export type RatesProvenance = 'PROVENANCE_MUNICIPAL_ROLL' | 'PROVENANCE_DERIVED_ESTIMATE' | 'PENDING';
 
 export type PqIntegrityStatus = 'BALANCED' | 'PQ_ROUNDING_DISCREPANCY' | 'PQ_SUM_INTEGRITY_VIOLATION';
+
+/**
+ * Statutory EUA disclosure covering both STSMA Act 8 of 2011 s10(7)(a) Management Rules
+ * and s10(7)(b) Conduct Rules alongside Deeds Office registered notarial deeds of cession.
+ */
+export const STSMA_EUA_DISCLAIMER =
+  'Sectional title exclusive use areas (EUAs) distinguish between registered real rights held under ' +
+  'notarial deeds of cession filed at the Deeds Office and unregistered allocations conferred under ' +
+  'Body Corporate Management Rules (Section 10(7)(a) of the Sectional Titles Schemes Management Act 8 of 2011, ' +
+  'unanimous resolution) or Conduct Rules (Section 10(7)(b), special resolution), which are not registered at the Deeds Office.';
+
+export const STATUTORY_PQ_SUM_MIN = 0.9999;
+export const STATUTORY_PQ_SUM_MAX = 1.0001;
+export const STATUTORY_STA_S32_1_PQ_TOLERANCE = 0.0005;
+export const STATUTORY_FLOOR_AREA_SUM_TOLERANCE_M2 = 0.5;
 
 export interface SectionalSchemeRecord {
   id: string;
@@ -56,6 +79,7 @@ export interface SectionalSchemeRecord {
   totalFloorAreaSqm: number;
   registrationDate: string; // ISO YYYY-MM-DD
   status: SchemeStatus;
+  staS32_4AlteredQuota?: boolean; // STA 95 of 1986 s32(4) non-residential / developer-altered quota flag
   tenantId?: string; // Tenant isolation key
   metadata?: Record<string, unknown>;
   createdAt: string;
@@ -69,7 +93,7 @@ export interface ExclusiveUseAreaRecord {
   euaType: EuaType;
   euaIdentifier: string; // e.g. "P12", "B4", "G1"
   floorAreaM2: number | null;
-  statutoryOrigin?: 'NOTARIAL_DEED_OF_CESSION' | 'BODY_CORPORATE_RULE_UNRECORDED';
+  statutoryOrigin: EuaStatutoryOrigin;
   metadata?: Record<string, unknown>;
   createdAt?: string;
   updatedAt?: string;
@@ -81,11 +105,13 @@ export interface SectionalUnitRecord {
   sectionNumber: number;
   doorNumber: string | null;
   floorAreaM2: number;
-  participationQuota: number; // e.g. 0.023800
+  participationQuota: number; // e.g. 0.023600
   floorLevel: string | null;
   useType: SectionUseType;
   valuationZar?: number | null;
   municipalValuationZar?: number | null;
+  municipalRollYear?: number | null;
+  valuationSource?: ValuationSource | null;
   derivedValuationZar?: number | null;
   monthlyRatesZar?: number | null;
   ratesProvenance?: RatesProvenance;
@@ -132,6 +158,7 @@ export interface SectionalTitleIngestPayload {
       totalFloorAreaSqm: number;
       registrationDate: string;
       status: SchemeStatus;
+      staS32_4AlteredQuota?: boolean;
       metadata?: Record<string, unknown>;
     };
     sections: Array<{
@@ -141,12 +168,15 @@ export interface SectionalTitleIngestPayload {
       participationQuota: number;
       floorLevel?: string;
       useType: SectionUseType;
-      valuationZar?: number;
+      valuationZar?: number | null;
+      municipalRollYear?: number | null;
+      valuationSource?: ValuationSource | null;
       metadata?: Record<string, unknown>;
       exclusiveUseAreas?: Array<{
         euaType: EuaType;
         euaIdentifier: string;
-        floorAreaM2?: number;
+        floorAreaM2?: number | null;
+        statutoryOrigin?: EuaStatutoryOrigin;
         metadata?: Record<string, unknown>;
       }>;
     }>;
