@@ -28,7 +28,7 @@ import {
   type ArtifactBlobMetadata,
 } from '../src/server/commercial/commercialArtifactService.ts';
 import {
-  hydrateAuthorizedParcelValuation,
+  hydrateParcelValuation,
 } from '../src/server/commercial/parcelValuationHydrationService.ts';
 import {
   COCT_COMMERCIAL_CLEARANCE_APPROVED,
@@ -415,7 +415,7 @@ describe('5. Parcel Valuation Hydration & Compliance Guardrails', () => {
       },
     });
 
-    const hydrated = await hydrateAuthorizedParcelValuation(
+    const hydrated = await hydrateParcelValuation(
       { sg26Code: 'C01600070005544300000', erfNumber: '55443', suburb: 'Claremont' },
       { db: erfsDb as any }
     );
@@ -445,7 +445,7 @@ describe('5. Parcel Valuation Hydration & Compliance Guardrails', () => {
       },
     });
 
-    const hydrated = await hydrateAuthorizedParcelValuation(
+    const hydrated = await hydrateParcelValuation(
       { erfNumber: '1234', suburb: 'Sea Point' },
       { db: erfsDb as any }
     );
@@ -467,7 +467,7 @@ describe('5. Parcel Valuation Hydration & Compliance Guardrails', () => {
       },
     });
 
-    const hydrated = await hydrateAuthorizedParcelValuation(
+    const hydrated = await hydrateParcelValuation(
       { sg26Code: 'C01600070009999900000', erfNumber: '99999', suburb: 'Camps Bay' },
       { db: erfsDb as any }
     );
@@ -481,7 +481,7 @@ describe('5. Parcel Valuation Hydration & Compliance Guardrails', () => {
     assert.equal(COCT_COMMERCIAL_CLEARANCE_APPROVED, false, 'compliance flag must remain false by default');
     let clearedCalled = false;
 
-    const blocked = await hydrateAuthorizedParcelValuation(
+    const blocked = await hydrateParcelValuation(
       { erfNumber: '4421', suburb: 'Newlands' },
       {
         db: createInMemoryErfsDb({}) as any,
@@ -495,7 +495,7 @@ describe('5. Parcel Valuation Hydration & Compliance Guardrails', () => {
     assert.equal(clearedCalled, false, 'cleared GV fetcher must NOT be called while clearance flag is false');
     assert.equal(blocked.valuationAvailable, false);
 
-    const allowed = await hydrateAuthorizedParcelValuation(
+    const allowed = await hydrateParcelValuation(
       { erfNumber: '4421', suburb: 'Newlands' },
       {
         db: createInMemoryErfsDb({}) as any,
@@ -528,7 +528,7 @@ describe('5. Parcel Valuation Hydration & Compliance Guardrails', () => {
       },
     };
 
-    const hydrated = await hydrateAuthorizedParcelValuation(
+    const hydrated = await hydrateParcelValuation(
       { sg26Code: 'C01600070001111100000', erfNumber: '11111', suburb: 'Observatory' },
       { db: slowDb as any, timeoutMs: 25 }
     );
@@ -663,8 +663,8 @@ describe('6. Server-Side Valuation Hydration, Real Tier 2 Scoring, Statutory Blo
   test('server.ts wires valuation hydration into erf lookup, payment webhook, and concierge fulfillment', () => {
     const serverSrc = readFileSync(join(REPO_ROOT, 'server.ts'), 'utf8');
     assert.ok(
-      serverSrc.includes('hydrateAuthorizedParcelValuation'),
-      'server.ts must import and invoke hydrateAuthorizedParcelValuation'
+      serverSrc.includes('hydrateParcelValuation'),
+      'server.ts must import and invoke hydrateParcelValuation'
     );
     assert.ok(
       serverSrc.includes('valuationAvailable') && serverSrc.includes('valuationStatus'),
@@ -676,7 +676,11 @@ describe('6. Server-Side Valuation Hydration, Real Tier 2 Scoring, Statutory Blo
       serverSrc.indexOf("app.get('/api/commercial/orders/:orderId/status'")
     );
     assert.ok(
-      webhookSection.includes('hydrateAuthorizedParcelValuation'),
+      webhookSection.includes("app.post('/api/commercial/webhook/payment', planningLimiter,"),
+      'POST /api/commercial/webhook/payment must be rate-limited with planningLimiter'
+    );
+    assert.ok(
+      webhookSection.includes('hydrateParcelValuation'),
       'POST /api/commercial/webhook/payment must hydrate parcel valuation'
     );
     assert.ok(
@@ -689,7 +693,7 @@ describe('6. Server-Side Valuation Hydration, Real Tier 2 Scoring, Statutory Blo
       serverSrc.indexOf("app.post('/api/commercial/recovery/request'")
     );
     assert.ok(
-      conciergeSection.includes('hydrateAuthorizedParcelValuation'),
+      conciergeSection.includes('hydrateParcelValuation'),
       'POST /api/commercial/admin/fulfill-concierge must hydrate parcel valuation'
     );
     assert.ok(

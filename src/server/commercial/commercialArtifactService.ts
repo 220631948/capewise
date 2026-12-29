@@ -76,7 +76,7 @@ import { ReportSealStore } from '../../services/reports/ReportSealStore.js';
 import type { ReportSealRecord } from '../../services/reports/types.js';
 import type { ErfRecord } from '../../types/spatial.js';
 import {
-  hydrateAuthorizedParcelValuation,
+  hydrateParcelValuation,
   type FirestoreLike,
   type HydratedParcelSpatialContext,
   type HydratedParcelValuation,
@@ -402,7 +402,7 @@ export async function fulfillAndStoreSealedDossier(
     typeof params.valuationZar === 'number' && Number.isFinite(params.valuationZar) && params.valuationZar > 0;
   let hydrated: HydratedParcelValuation | null = null;
   if (!hasExplicitValuation && (deps.db || deps.hydrateValuationFn || deps.fetchClearedGvValuation)) {
-    const hydrateFn = deps.hydrateValuationFn ?? hydrateAuthorizedParcelValuation;
+    const hydrateFn = deps.hydrateValuationFn ?? hydrateParcelValuation;
     hydrated = await hydrateFn(
       { sg26Code, erfNumber, suburb },
       {

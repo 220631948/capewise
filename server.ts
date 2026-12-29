@@ -334,7 +334,7 @@ import {
   fetchVerifiedSealedPdf,
 } from './src/server/commercial/commercialArtifactService.ts';
 import {
-  hydrateAuthorizedParcelValuation,
+  hydrateParcelValuation,
 } from './src/server/commercial/parcelValuationHydrationService.ts';
 import {
   listAllAuthUsers,
@@ -7267,7 +7267,7 @@ async function startServer() {
       }
 
       const { parcel } = result;
-      const hydratedValuation = await hydrateAuthorizedParcelValuation(
+      const hydratedValuation = await hydrateParcelValuation(
         {
           sg26Code: parcel.sg26Code,
           erfNumber: parcel.erfNumber,
@@ -7411,7 +7411,7 @@ async function startServer() {
   // 4c. Payment webhook — verifies signature, builds sealed PDF, saves seal,
   // uploads exact PDF bytes to Azure Blob Storage, and issues 24hr entitlement token.
   // Idempotent: duplicate webhook delivery short-circuits with alreadyProcessed=true.
-  app.post('/api/commercial/webhook/payment', async (req, res) => {
+  app.post('/api/commercial/webhook/payment', planningLimiter, async (req, res) => {
     try {
       const rawBody = req.body || {};
       const headers = req.headers as Record<string, any>;
@@ -7494,7 +7494,7 @@ async function startServer() {
       const matchedParcel = liveParcel?.status === 'found' ? liveParcel.parcel : null;
 
       // Hydrate authorized municipal valuation and available spatial context with strict timeout bounds
-      const hydratedValuation = await hydrateAuthorizedParcelValuation(
+      const hydratedValuation = await hydrateParcelValuation(
         {
           sg26Code: matchedParcel?.sg26Code || sg26,
           erfNumber: matchedParcel?.erfNumber || erfNumber,
@@ -7621,7 +7621,7 @@ async function startServer() {
       }
       const matchedParcel = liveParcel?.status === 'found' ? liveParcel.parcel : null;
 
-      const hydratedValuation = await hydrateAuthorizedParcelValuation(
+      const hydratedValuation = await hydrateParcelValuation(
         {
           sg26Code: matchedParcel?.sg26Code,
           erfNumber: matchedParcel?.erfNumber || String(erfNumber),
