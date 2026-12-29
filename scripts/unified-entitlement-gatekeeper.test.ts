@@ -345,20 +345,25 @@ describe('Unified Entitlement Gatekeeper — Paywall, Fail-Closed 503, Atomicity
     return { app, paymentService };
   }
 
-  test('returns HTTP 402 SUBSCRIPTION_REQUIRED with upgradeUrl for free tenants on all protected routes', async () => {
+  test('returns HTTP 402 QUOTA_EXHAUSTED for exhausted Free Pilot tenants and SUBSCRIPTION_REQUIRED without tenant context on all protected routes', async () => {
     const fake = createTransactionalFakeDb({
       subscriptions: {
-        'tenant-free': { tenantId: 'tenant-free', planId: 'free', status: 'active', exportsUsed: 0, exportQuota: 0 },
+        'tenant-free': { tenantId: 'tenant-free', planId: 'free', status: 'active', exportsUsed: 5, exportQuota: 5 },
       },
     });
     const { app } = buildHarness({ getDb: () => fake.db });
     const srv = await startTestApp(app);
 
     try {
-      const headers = {
+      const exhaustedHeaders = {
         'content-type': 'application/json',
         'x-test-uid': 'free-user',
         'x-test-tenant': 'tenant-free',
+      };
+      const noTenantHeaders = {
+        'content-type': 'application/json',
+        'x-test-uid': 'no-tenant-user',
+        'x-test-tenant': '',
       };
 
       const endpoints = [
@@ -375,13 +380,23 @@ describe('Unified Entitlement Gatekeeper — Paywall, Fail-Closed 503, Atomicity
       for (const ep of endpoints) {
         const res = await fetch(`${srv.baseUrl}${ep.path}`, {
           method: 'POST',
-          headers,
+          headers: exhaustedHeaders,
           body: JSON.stringify(ep.body),
         });
-        assert.equal(res.status, 402, `${ep.path} must return 402 for free tenant`);
+        assert.equal(res.status, 402, `${ep.path} must return 402 for exhausted Free Pilot tenant`);
         const json: any = await res.json();
-        assert.equal(json.code, 'SUBSCRIPTION_REQUIRED');
+        assert.equal(json.code, 'QUOTA_EXHAUSTED');
         assert.equal(json.upgradeUrl, '/app/settings?tab=billing');
+
+        const noTenantRes = await fetch(`${srv.baseUrl}${ep.path}`, {
+          method: 'POST',
+          headers: noTenantHeaders,
+          body: JSON.stringify(ep.body),
+        });
+        assert.equal(noTenantRes.status, 402, `${ep.path} must return 402 without tenant context`);
+        const noTenantJson: any = await noTenantRes.json();
+        assert.equal(noTenantJson.code, 'SUBSCRIPTION_REQUIRED');
+        assert.equal(noTenantJson.upgradeUrl, '/app/settings?tab=billing');
       }
 
       assert.equal(Object.keys(fake.data.report_seals).length, 0, 'no seals may be written for 402');
@@ -750,6 +765,17 @@ describe('Unified Entitlement Gatekeeper — Paywall, Fail-Closed 503, Atomicity
     const relAgain = await store.releaseExportQuota('t-1');
     assert.equal(relAgain.released, false);
     assert.equal(relAgain.exportsUsed, 0);
+
+    // Missing subscription bootstraps Free Pilot (5-export monthly cap)
+    const freeStart = new Date('2026-12-01T10:00:00.000Z');
+    const freeRes = await store.reserveExportQuota('t-free-new', { now: freeStart });
+    assert.equal(freeRes.reserved, true);
+    if (freeRes.reserved) {
+      assert.equal(freeRes.planId, 'free');
+      assert.equal(freeRes.exportsUsed, 1);
+      assert.equal(freeRes.exportQuota, 5);
+      assert.equal(freeRes.remaining, 4);
+    }
   });
 
   test('ReportSealStore.saveSeal rejects direct writes without verified tenant/entitlement context', async () => {

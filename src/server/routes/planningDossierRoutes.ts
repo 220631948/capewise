@@ -308,8 +308,40 @@ export function createPlanningDossierHandler(deps: PlanningDossierDependencies):
 
       // Record in persistent Firestore /report_seals and finalize entitlement quota
       const db = getDb();
+      const entitlementContext = getVerifiedEntitlementContext(req);
+      const isSuperAdmin =
+        Boolean(entitlementContext?.isSuperAdmin) ||
+        (req as any).auth?.identity?.role === "super_admin" ||
+        Boolean((req as any).auth?.identity?.isSuperAdmin);
+      const isTokenEntitled =
+        entitlementContext?.entitlementSource === 'per_parcel_token' ||
+        Boolean((req as any).isTokenEntitled);
+
+      // Quota is atomically reserved by the unified entitlement gatekeeper;
+      // only fall back to recordExportUsage when handler is invoked directly without reservation.
+      if (
+        db &&
+        !entitlementContext?.quotaReserved &&
+        !isSuperAdmin &&
+        !isTokenEntitled &&
+        typeof db.runTransaction === 'function'
+      ) {
+        const subStore = new SubscriptionStore({ db });
+        const usage = await subStore.recordExportUsage(tenantId);
+        if (!usage.allowed) {
+          return res.status(402).json({
+            error: `Monthly dossier export quota (${usage.exportQuota ?? 0}) has been exhausted. Upgrade your workspace plan in Billing & Plans or purchase a single-parcel unlock.`,
+            code: 'QUOTA_EXHAUSTED',
+            planId: usage.planId,
+            exportsUsed: usage.exportsUsed,
+            exportQuota: usage.exportQuota,
+            currentPeriodEnd: usage.currentPeriodEnd,
+            upgradeUrl: '/app/settings?tab=billing',
+          });
+        }
+      }
+
       if (db) {
-        const entitlementContext = getVerifiedEntitlementContext(req);
         try {
           const sealStore = new ReportSealStore({ db });
           const shortCode = deriveShortCode(sha256Digest);
@@ -334,18 +366,8 @@ export function createPlanningDossierHandler(deps: PlanningDossierDependencies):
             entitlementContext?.toSealWriteContext(tenantId)
           );
 
-          // Quota is atomically reserved by the unified entitlement gatekeeper;
-          // only fall back to recordExportUsage when handler is invoked directly without reservation.
           if (entitlementContext?.quotaReserved) {
             commitEntitlementQuota(req);
-          } else if (
-            !entitlementContext?.isSuperAdmin &&
-            entitlementContext?.entitlementSource !== 'per_parcel_token' &&
-            (req as any).auth?.identity?.role !== "super_admin" &&
-            !(req as any).isTokenEntitled
-          ) {
-            const subStore = new SubscriptionStore({ db });
-            await subStore.recordExportUsage(tenantId);
           }
         } catch (sealErr) {
           await releaseEntitlementQuota(req);
