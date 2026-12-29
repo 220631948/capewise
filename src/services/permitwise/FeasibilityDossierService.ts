@@ -34,6 +34,8 @@
  *   - @/utils/feasibilityDossierBuilder (buildBaseFeasibilityDossierPayload)
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Removed hardcoded Tier 2 scoring/departure defaults (75/80/70/85/0)
+ *     in favor of explicit status, nullable scores, and provenance labels.
  *   - 2026-12-27: Delegated base dossier construction (dual-model rates, SAPOA judicial
  *     notice, DMS 2015 zoning rights, canonical SHA-256 sealing, statutory provenance) to
  *     src/utils/feasibilityDossierBuilder.ts (which composes municipalRatesCalculator.ts,
@@ -61,14 +63,23 @@ import { buildBaseFeasibilityDossierPayload } from '@/utils/feasibilityDossierBu
 
 export type DossierProfile = 'TIER_1_FACTUAL' | 'TIER_2_FEASIBILITY';
 
+export type DossierScoringStatus = 'COMPUTED' | 'PROVISIONAL' | 'UNAVAILABLE';
+export type DossierDepartureStatus = 'VERIFIED' | 'PROVISIONAL_SCREENING' | 'UNAVAILABLE';
+
 export interface FeasibilityDossierOptions {
   profile?: DossierProfile;
-  opportunityScore?: number;
-  zoningCapacityScore?: number;
-  accessibilityScore?: number;
-  climateResilienceScore?: number;
-  departuresCount?: number;
+  opportunityScore?: number | null;
+  zoningCapacityScore?: number | null;
+  accessibilityScore?: number | null;
+  climateResilienceScore?: number | null;
+  departuresCount?: number | null;
   hardBlockers?: string[];
+  departuresStatus?: DossierDepartureStatus;
+  departuresProvenance?: string;
+  blockerVerdict?: string;
+  scoringStatus?: DossierScoringStatus;
+  scoringProvenance?: string;
+  valuationProvenance?: string;
   tenantId?: string;
   fixedTimestamp?: string;
   /** Optional PDF artefact bytes for seal-after-PDF ordering (PBI-042).
@@ -101,6 +112,7 @@ export interface FeasibilityDossierPayload {
   municipalRates: {
     valuationStatus: 'VALUED' | 'UNVALUED_SUPPLEMENTARY_ROLL_REQUIRED';
     valuationZar: number | null;
+    valuationProvenance?: string;
     promulgatedModel: MunicipalRatesModelResult;
     interimUniformModel: MunicipalRatesModelResult;
     judicialNotice: string;
@@ -125,17 +137,22 @@ export interface FeasibilityDossierPayload {
     isFloorSpaceCapped: boolean;
   };
   departures?: {
+    status: DossierDepartureStatus;
     hasDepartures: boolean;
-    requiredDeparturesCount: number;
+    requiredDeparturesCount: number | null;
     hardBlockersDetected: boolean;
     blockersSummary: string[];
+    blockerVerdict?: string;
+    provenanceLabel: string;
   };
   opportunityScoring?: {
-    score: number;
+    status: DossierScoringStatus;
+    score: number | null;
     tier: string;
-    zoningCapacityScore: number;
-    accessibilityScore: number;
-    climateResilienceScore: number;
+    zoningCapacityScore: number | null;
+    accessibilityScore: number | null;
+    climateResilienceScore: number | null;
+    provenanceLabel: string;
   };
   environmentalHazards?: {
     floodLineExposure: {
@@ -218,17 +235,14 @@ export class FeasibilityDossierService {
     });
 
     const zoningResolved = payload.zoning.code !== 'UNAVAILABLE';
+    payload.municipalRates.valuationProvenance =
+      options?.valuationProvenance ??
+      (payload.municipalRates.valuationStatus === 'VALUED'
+        ? 'Authoritative Municipal Roll'
+        : 'Unavailable — Not Assessed on General Valuation Roll');
 
     // 5. Profile-Specific Field Aggregation
     if (profile === 'TIER_2_FEASIBILITY') {
-      const score = options?.opportunityScore ?? 75;
-      const tier =
-        score >= 75
-          ? 'Tier 1 (High Development Potential)'
-          : score >= 50
-          ? 'Tier 2 (Moderate Feasibility)'
-          : 'Tier 3 (Constrained Feasibility)';
-
       payload.statutoryEnvelope = zoningResolved
         ? (() => {
             const baseParams = getDmsZoningParams(zoningCode);
@@ -246,19 +260,78 @@ export class FeasibilityDossierService {
           })()
         : undefined;
 
+      const hasDeparturesInput =
+        typeof options?.departuresCount === 'number' && Number.isFinite(options.departuresCount);
+      const hardBlockersList = Array.isArray(options?.hardBlockers) ? options.hardBlockers : [];
+      const departuresCountValue = zoningResolved && hasDeparturesInput ? options!.departuresCount! : null;
+      const departuresStatus: DossierDepartureStatus =
+        options?.departuresStatus ??
+        (departuresCountValue !== null ? 'PROVISIONAL_SCREENING' : 'UNAVAILABLE');
+      const departuresProvenance =
+        options?.departuresProvenance ??
+        (departuresStatus === 'UNAVAILABLE'
+          ? zoningResolved
+            ? 'Unavailable — Section 42 departure & statutory blocker screening inputs not supplied'
+            : 'Unavailable — Resolved DMS 2015 zoning is required for departure screening'
+          : 'Provisional Screening — Parcel-derived DMS 2015 envelope & blocker check');
+
       payload.departures = {
-        hasDepartures: (options?.departuresCount ?? 0) > 0,
-        requiredDeparturesCount: options?.departuresCount ?? 0,
-        hardBlockersDetected: (options?.hardBlockers?.length ?? 0) > 0,
-        blockersSummary: options?.hardBlockers ?? [],
+        status: departuresStatus,
+        hasDepartures: departuresCountValue !== null && departuresCountValue > 0,
+        requiredDeparturesCount: departuresCountValue,
+        hardBlockersDetected: hardBlockersList.length > 0,
+        blockersSummary: hardBlockersList,
+        ...(options?.blockerVerdict ? { blockerVerdict: options.blockerVerdict } : {}),
+        provenanceLabel: departuresProvenance,
       };
 
+      const hasValidScore =
+        zoningResolved &&
+        typeof options?.opportunityScore === 'number' &&
+        Number.isFinite(options.opportunityScore);
+      const resolvedScore = hasValidScore ? Math.round(options!.opportunityScore!) : null;
+      const resolvedZoningCap =
+        typeof options?.zoningCapacityScore === 'number' && Number.isFinite(options.zoningCapacityScore)
+          ? Math.round(options.zoningCapacityScore)
+          : null;
+      const resolvedAccessibility =
+        typeof options?.accessibilityScore === 'number' && Number.isFinite(options.accessibilityScore)
+          ? Math.round(options.accessibilityScore)
+          : null;
+      const resolvedClimate =
+        typeof options?.climateResilienceScore === 'number' && Number.isFinite(options.climateResilienceScore)
+          ? Math.round(options.climateResilienceScore)
+          : null;
+
+      const scoringStatus: DossierScoringStatus = hasValidScore
+        ? options?.scoringStatus ?? 'PROVISIONAL'
+        : 'UNAVAILABLE';
+      const tier =
+        resolvedScore === null
+          ? zoningResolved
+            ? 'Unavailable — Scoring Inputs Not Supplied'
+            : 'Unavailable — Zoning Required'
+          : resolvedScore >= 75
+          ? 'Tier 1 (High Development Potential)'
+          : resolvedScore >= 50
+          ? 'Tier 2 (Moderate Feasibility)'
+          : 'Tier 3 (Constrained Feasibility)';
+      const scoringProvenance =
+        options?.scoringProvenance ??
+        (scoringStatus === 'UNAVAILABLE'
+          ? zoningResolved
+            ? 'Unavailable — Opportunity scoring evaluation was not supplied'
+            : 'Unavailable — Resolved DMS 2015 zoning is required for opportunity scoring'
+          : 'Provisional Screening — Computed from parcel zoning, extent, and available spatial context');
+
       payload.opportunityScoring = {
-        score,
+        status: scoringStatus,
+        score: resolvedScore,
         tier,
-        zoningCapacityScore: options?.zoningCapacityScore ?? 80,
-        accessibilityScore: options?.accessibilityScore ?? 70,
-        climateResilienceScore: options?.climateResilienceScore ?? 85,
+        zoningCapacityScore: resolvedZoningCap,
+        accessibilityScore: resolvedAccessibility,
+        climateResilienceScore: resolvedClimate,
+        provenanceLabel: scoringProvenance,
       };
 
       // Zero-mock hazard screening: floodlines fail-closed with DATA_NOT_RELEASED

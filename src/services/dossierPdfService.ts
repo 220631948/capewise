@@ -37,6 +37,8 @@
  *   - @/utils/feasibilityDossierBuilder (buildBaseFeasibilityDossierPayload)
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Added Page 1 valuation provenance labels and fail-closed Page 2
+ *     Tier 2 unavailable/provisional banners when scoring or departure inputs are absent.
  *   - 2026-12-27: Migrated buildDossierPdfFromPayload and buildStatutorySummaryPdf
  *     to the declarative block-flow PdfDocumentEngine with auto-pagination,
  *     consolidated WinAnsi sanitization, WCAG 2.1 banner contrast tokens,
@@ -362,34 +364,47 @@ export async function buildDossierPdfFromPayload(
     payload.municipalRates.valuationStatus === 'VALUED'
       ? `R ${payload.municipalRates.valuationZar?.toLocaleString()}`
       : 'R - (Not Assessed on General Roll)';
+  const valProvenanceText =
+    payload.municipalRates.valuationProvenance ||
+    (payload.municipalRates.valuationStatus === 'VALUED'
+      ? 'Authoritative Municipal Roll'
+      : 'Unavailable — Not Assessed on General Roll');
 
   engine.drawParagraphs({
-    text: `GENERAL VALUATION ROLL: ${valStatusText}`,
+    text: `GENERAL VALUATION ROLL: ${valStatusText}  |  PROVENANCE: ${valProvenanceText}`,
     color: palette.textDark,
-    size: 8.2,
-    lineHeight: 11,
+    size: 7.8,
+    lineHeight: 10.5,
     indentX: 8,
     boldFirstLine: true,
     bottomGap: 6,
   });
 
   const promMonthly = payload.municipalRates.promulgatedModel.monthlyRatesZar;
+  const promAnnual = payload.municipalRates.promulgatedModel.annualRatesZar;
   const interimMonthly = payload.municipalRates.interimUniformModel.monthlyRatesZar;
+  const interimAnnual = payload.municipalRates.interimUniformModel.annualRatesZar;
 
   engine.drawDualRateCards({
     left: {
       heading: 'MODEL A: PROMULGATED SLIDING TARIFF',
-      figure: promMonthly ? `R ${Math.round(promMonthly).toLocaleString()} / month` : 'N/A',
+      figure:
+        promMonthly != null
+          ? `R ${Math.round(promMonthly).toLocaleString()} / mo (R ${Math.round(promAnnual ?? promMonthly * 12).toLocaleString()} / yr)`
+          : 'Unassessed on General Roll',
       subtext: payload.municipalRates.promulgatedModel.rateFactor
         ? `Factor: ${payload.municipalRates.promulgatedModel.rateFactor} (coctFY2025)`
-        : 'Unvalued parcel',
+        : 'Unavailable — no authorized roll valuation',
     },
     right: {
       heading: 'MODEL B: CITY AMENDED 2026/27 RATES',
-      figure: interimMonthly ? `R ${Math.round(interimMonthly).toLocaleString()} / month` : 'N/A',
+      figure:
+        interimMonthly != null
+          ? `R ${Math.round(interimMonthly).toLocaleString()} / mo (R ${Math.round(interimAnnual ?? interimMonthly * 12).toLocaleString()} / yr)`
+          : 'Unassessed on General Roll',
       subtext: payload.municipalRates.interimUniformModel.rateFactor
         ? `Factor: ${payload.municipalRates.interimUniformModel.rateFactor} (${(payload.municipalRates.interimUniformModel.rateFactor * 100).toFixed(2)}% Base; R620,000 rates-free residential)`
-        : 'Unvalued parcel',
+        : 'Unavailable — no authorized roll valuation',
     },
     backgroundColor: palette.surfaceLight,
     borderColor: palette.dividerColor,
@@ -418,7 +433,7 @@ export async function buildDossierPdfFromPayload(
   // =========================================================================
   // PAGE 2 (Profile B Only): 3D Massing, Departures & Scoring
   // =========================================================================
-  if (!isProfileA && payload.statutoryEnvelope) {
+  if (!isProfileA) {
     engine.addPage(0);
 
     engine.drawHeaderBar({
@@ -430,95 +445,164 @@ export async function buildDossierPdfFromPayload(
       titleSize: 13,
       subtitleSize: 8,
       minHeight: 55,
-      bottomGap: 16,
+      bottomGap: 14,
     });
 
-    // 1. Statutory Bulk Envelope Cards (6-grid)
+    // 1. Statutory Bulk Envelope Cards (6-grid) or Fail-Closed Unavailable Banner
     engine.drawSectionHeading({
-      text: 'STATUTORY BUILDING ENVELOPE (DMS 2015 LIMITS)',
+      text: payload.statutoryEnvelope
+        ? 'STATUTORY BUILDING ENVELOPE (DMS 2015 LIMITS — AUTHORITATIVE SCHEDULE)'
+        : 'STATUTORY BUILDING ENVELOPE (UNAVAILABLE — ZONING UNRESOLVED)',
       color: palette.textDark,
       dividerColor: palette.dividerColor,
-      size: 9.5,
+      size: 9.2,
       keepWithNextHeight: 88,
-      bottomGap: 10,
+      bottomGap: 8,
     });
 
     const env = payload.statutoryEnvelope;
-    engine.drawMetricGrid({
-      columns: 3,
-      items: [
-        { label: 'PERMISSIBLE HEIGHT', value: `${env.permissibleHeightM} m` },
-        { label: 'FLOOR FACTOR (FAR)', value: `${env.floorFactor}` },
-        { label: 'PERMISSIBLE GFA', value: `${env.permissibleGfaM2.toLocaleString()} m²` },
-        { label: 'MAX COVERAGE', value: `${env.maxCoveragePercent}%` },
-        { label: 'MAX FOOTPRINT', value: `${env.maxCoverageFootprintM2.toLocaleString()} m²` },
-        { label: 'SETBACKS (STREET/COMMON)', value: `${env.streetSetbackM}m / ${env.commonSetbackM}m` },
-      ],
-      backgroundColor: palette.surfaceLight,
-      borderColor: palette.dividerColor,
-      labelColor: palette.textMuted,
-      valueColor: palette.textDark,
-      bottomGap: 14,
-    });
+    if (env) {
+      engine.drawMetricGrid({
+        columns: 3,
+        items: [
+          { label: 'PERMISSIBLE HEIGHT', value: `${env.permissibleHeightM} m` },
+          { label: 'FLOOR FACTOR (FAR)', value: `${env.floorFactor}` },
+          { label: 'PERMISSIBLE GFA', value: `${env.permissibleGfaM2.toLocaleString()} m²` },
+          { label: 'MAX COVERAGE', value: `${env.maxCoveragePercent}%` },
+          { label: 'MAX FOOTPRINT', value: `${env.maxCoverageFootprintM2.toLocaleString()} m²` },
+          { label: 'SETBACKS (STREET/COMMON)', value: `${env.streetSetbackM}m / ${env.commonSetbackM}m` },
+        ],
+        backgroundColor: palette.surfaceLight,
+        borderColor: palette.dividerColor,
+        labelColor: palette.textMuted,
+        valueColor: palette.textDark,
+        bottomGap: 12,
+      });
+    } else {
+      engine.drawAlertBanner({
+        title: 'STATUTORY ENVELOPE UNAVAILABLE: DMS 2015 ZONING CODE COULD NOT BE RESOLVED',
+        body: 'Provenance: Unavailable. No synthetic or default residential envelope was substituted. Confirm the official zoning designation with City of Cape Town Development Management.',
+        backgroundColor: palette.alertAmberBg,
+        borderColor: palette.alertAmberBorder,
+        titleColor: palette.alertAmberText,
+        bodyColor: palette.alertAmberText,
+        titleSize: 7.2,
+        bodySize: 6.5,
+        paddingX: 10,
+        paddingY: 7,
+        bottomGap: 12,
+      });
+    }
 
     // 2. Section 42 Departure Pre-Screening
     engine.drawSectionHeading({
       text: 'SECTION 42 DEPARTURE PRE-SCREENING & HARD BLOCKERS',
       color: palette.textDark,
       dividerColor: palette.dividerColor,
-      size: 9.5,
+      size: 9.2,
       keepWithNextHeight: 42,
-      bottomGap: 10,
+      bottomGap: 8,
     });
 
     const dep = payload.departures;
-    const hasBlockers = dep?.hardBlockersDetected;
+    const hasBlockers = Boolean(dep?.hardBlockersDetected);
+    const depUnavailable = !dep || dep.status === 'UNAVAILABLE' || dep.requiredDeparturesCount === null;
+    const depProvenance =
+      dep?.provenanceLabel || 'Unavailable — departure & blocker inputs not supplied';
+
+    const depTitle = hasBlockers
+      ? `HARD BLOCKER IDENTIFIED: ${dep?.blockersSummary.join(', ') || 'Statutory Impediment'}`
+      : depUnavailable
+      ? 'DEPARTURE SCREENING UNAVAILABLE: Parcel inputs insufficient for Section 42 evaluation'
+      : dep.status === 'PROVISIONAL_SCREENING'
+      ? `PROVISIONAL SCREENING: ${dep.requiredDeparturesCount} baseline departure(s) flagged${
+          dep.blockerVerdict === 'INSUFFICIENT_EVIDENCE'
+            ? ' (Core statutory blocker layers unverified)'
+            : ''
+        }`
+      : `DEPARTURES REQUIRED: ${dep.requiredDeparturesCount} departure(s) detected against DMS 2015 limits`;
 
     engine.drawAlertBanner({
-      title: hasBlockers
-        ? `HARD BLOCKER IDENTIFIED: ${dep?.blockersSummary.join(', ') || 'Statutory Impediment'}`
-        : `DEPARTURES REQUIRED: ${dep?.requiredDeparturesCount ?? 0} departures detected against standard scheme limits`,
-      body: 'Notice: Mathematical departure simulation only. Final approvals reside with the Municipal Planning Tribunal (MPT).',
-      backgroundColor: hasBlockers ? palette.alertRedBg : palette.surfaceLight,
-      borderColor: hasBlockers ? palette.alertRedText : palette.dividerColor,
-      titleColor: hasBlockers ? palette.alertRedText : palette.textDark,
-      bodyColor: palette.textMuted,
-      titleSize: 7.5,
-      bodySize: 6.5,
+      title: depTitle,
+      body: `Provenance: ${depProvenance}. Mathematical pre-screening only; final approvals reside with the Municipal Planning Tribunal (MPT).`,
+      backgroundColor: hasBlockers
+        ? palette.alertRedBg
+        : depUnavailable
+        ? palette.alertAmberBg
+        : palette.surfaceLight,
+      borderColor: hasBlockers
+        ? palette.alertRedText
+        : depUnavailable
+        ? palette.alertAmberBorder
+        : palette.dividerColor,
+      titleColor: hasBlockers
+        ? palette.alertRedText
+        : depUnavailable
+        ? palette.alertAmberText
+        : palette.textDark,
+      bodyColor: depUnavailable ? palette.alertAmberText : palette.textMuted,
+      titleSize: 7.4,
+      bodySize: 6.4,
       paddingX: 10,
-      paddingY: 7,
-      bottomGap: 14,
+      paddingY: 6.5,
+      bottomGap: 12,
     });
 
     // 3. Opportunity Scoring Card
     const score = payload.opportunityScoring;
-    if (score) {
-      engine.drawSectionHeading({
-        text: 'DEVELOPMENT OPPORTUNITY SCORING (ADR-0025 MCDA WEIGHTING)',
-        color: palette.textDark,
-        dividerColor: palette.dividerColor,
-        size: 9.5,
-        keepWithNextHeight: 36,
-        bottomGap: 10,
-      });
+    engine.drawSectionHeading({
+      text: 'DEVELOPMENT OPPORTUNITY SCORING (WEIGHTED MULTI-CRITERIA SCREENING)',
+      color: palette.textDark,
+      dividerColor: palette.dividerColor,
+      size: 9.2,
+      keepWithNextHeight: 42,
+      bottomGap: 8,
+    });
 
+    if (score && score.status !== 'UNAVAILABLE' && score.score !== null) {
       engine.drawParagraphs({
         text: `OVERALL OPPORTUNITY SCORE: ${score.score} / 100 (${score.tier})`,
         color: score.score >= 70 ? palette.successGreenText : palette.textDark,
-        size: 11,
-        lineHeight: 14,
+        size: 10.5,
+        lineHeight: 13.5,
         indentX: 8,
         boldFirstLine: true,
-        bottomGap: 4,
+        bottomGap: 3,
+      });
+
+      const fmtSubScore = (val: number | null | undefined): string =>
+        typeof val === 'number' && Number.isFinite(val) ? `${val}/100` : 'Unavailable';
+
+      engine.drawParagraphs({
+        text: `ZONING CAPACITY: ${fmtSubScore(score.zoningCapacityScore)}   |   TRANSIT ACCESSIBILITY: ${fmtSubScore(score.accessibilityScore)}   |   CLIMATE / TERRAIN: ${fmtSubScore(score.climateResilienceScore)}`,
+        color: palette.textMuted,
+        size: 7.4,
+        lineHeight: 10,
+        indentX: 8,
+        bottomGap: 3,
       });
 
       engine.drawParagraphs({
-        text: `ZONING CAPACITY: ${score.zoningCapacityScore}/100   |   TRANSIT ACCESSIBILITY: ${score.accessibilityScore}/100   |   CLIMATE RESILIENCE: ${score.climateResilienceScore}/100`,
+        text: `PROVENANCE: ${score.provenanceLabel}`,
         color: palette.textMuted,
-        size: 7.5,
-        lineHeight: 10.5,
+        size: 6.6,
+        lineHeight: 9.5,
         indentX: 8,
-        bottomGap: 14,
+        bottomGap: 12,
+      });
+    } else {
+      engine.drawAlertBanner({
+        title: `OPPORTUNITY SCORE UNAVAILABLE: ${score?.tier ?? 'Insufficient parcel inputs'}`,
+        body: `Provenance: ${score?.provenanceLabel ?? 'Unavailable — parcel scoring requires resolved DMS 2015 zoning and extent'}. No fallback score was substituted.`,
+        backgroundColor: palette.alertAmberBg,
+        borderColor: palette.alertAmberBorder,
+        titleColor: palette.alertAmberText,
+        bodyColor: palette.alertAmberText,
+        titleSize: 7.2,
+        bodySize: 6.4,
+        paddingX: 10,
+        paddingY: 6.5,
+        bottomGap: 12,
       });
     }
 
@@ -527,23 +611,23 @@ export async function buildDossierPdfFromPayload(
       text: 'ENVIRONMENTAL HAZARD SCREENING & CATCHMENT DISCLOSURE',
       color: palette.textDark,
       dividerColor: palette.dividerColor,
-      size: 9.5,
+      size: 9.2,
       keepWithNextHeight: 38,
-      bottomGap: 10,
+      bottomGap: 8,
     });
 
     engine.drawAlertBanner({
       title: '1:100yr FLOODLINE EXPOSURE: RECORD NOT RELEASED IN OPEN MUNICIPAL REPOSITORY',
-      body: 'Site-specific hydrological assessment required. Synthetic mock flood fixtures are strictly quarantined to preserve evidence integrity.',
+      body: 'Provenance: Unavailable (Data Not Released). Site-specific hydrological assessment required. Synthetic mock flood fixtures are strictly quarantined to preserve evidence integrity.',
       backgroundColor: palette.surfaceLight,
       borderColor: palette.dividerColor,
       titleColor: palette.alertAmberText,
       bodyColor: palette.textMuted,
       titleSize: 7,
-      bodySize: 6.5,
+      bodySize: 6.4,
       paddingX: 10,
-      paddingY: 7,
-      bottomGap: 10,
+      paddingY: 6.5,
+      bottomGap: 8,
     });
   }
 

@@ -334,6 +334,9 @@ import {
   fetchVerifiedSealedPdf,
 } from './src/server/commercial/commercialArtifactService.ts';
 import {
+  hydrateAuthorizedParcelValuation,
+} from './src/server/commercial/parcelValuationHydrationService.ts';
+import {
   listAllAuthUsers,
   syncAdminUserRoles,
   fetchMismatchReportSources,
@@ -7264,6 +7267,15 @@ async function startServer() {
       }
 
       const { parcel } = result;
+      const hydratedValuation = await hydrateAuthorizedParcelValuation(
+        {
+          sg26Code: parcel.sg26Code,
+          erfNumber: parcel.erfNumber,
+          suburb: parcel.suburb,
+        },
+        { db: getDb(), timeoutMs: 2500 }
+      );
+
       res.json({
         sg26Code: parcel.sg26Code,
         erfNumber: parcel.erfNumber,
@@ -7274,6 +7286,10 @@ async function startServer() {
         address: parcel.address,
         coordinates: parcel.coordinates,
         source: parcel.source,
+        valuationAvailable: hydratedValuation.valuationAvailable,
+        valuationStatus: hydratedValuation.valuationStatus,
+        valuationSource: hydratedValuation.valuationSource,
+        valuationZar: hydratedValuation.valuationZar,
       });
     } catch (err) {
       if (err instanceof CoctCadastreUnavailableError) {
@@ -7466,16 +7482,26 @@ async function startServer() {
         });
       }
 
-      // Enrich with live CoCT parcel metadata when available (non-fatal if upstream times out during webhook)
+      // Enrich with live CoCT parcel metadata when available (bounded timeout so webhook stays fast & idempotent)
       let liveParcel: Awaited<ReturnType<typeof lookupLiveCoctErf>> | null = null;
       if (erfNumber) {
         try {
-          liveParcel = await lookupLiveCoctErf(erfNumber, suburb);
+          liveParcel = await lookupLiveCoctErf(erfNumber, suburb, { timeoutMs: 4000 });
         } catch {
           liveParcel = null;
         }
       }
       const matchedParcel = liveParcel?.status === 'found' ? liveParcel.parcel : null;
+
+      // Hydrate authorized municipal valuation and available spatial context with strict timeout bounds
+      const hydratedValuation = await hydrateAuthorizedParcelValuation(
+        {
+          sg26Code: matchedParcel?.sg26Code || sg26,
+          erfNumber: matchedParcel?.erfNumber || erfNumber,
+          suburb: matchedParcel?.suburb || suburb,
+        },
+        { db, timeoutMs: 2500 }
+      );
 
       const sealStore = new ReportSealStore({ db });
       const fulfilled = await fulfillAndStoreSealedDossier(
@@ -7484,13 +7510,17 @@ async function startServer() {
           suburb: matchedParcel?.suburb || suburb,
           profile,
           sg26Code: matchedParcel?.sg26Code || sg26,
-          extentM2: matchedParcel?.extentM2,
-          zoningCode: matchedParcel?.zoning,
+          extentM2: matchedParcel?.extentM2 ?? hydratedValuation.extentM2,
+          zoningCode: matchedParcel?.zoning || hydratedValuation.zoningCode,
           address: matchedParcel?.address,
+          valuationZar: hydratedValuation.valuationZar,
+          valuationSource: hydratedValuation.valuationSource,
+          valuationProvenance: hydratedValuation.valuationProvenanceLabel,
+          spatialContext: hydratedValuation.spatialContext,
           coordinates: matchedParcel?.coordinates,
           tenantId: rawBody.uid ? `tenant_${rawBody.uid}` : 'public',
         },
-        { sealStore, blobStore }
+        { sealStore, blobStore, db }
       );
 
       const payload = {
@@ -7585,11 +7615,20 @@ async function startServer() {
 
       let liveParcel: Awaited<ReturnType<typeof lookupLiveCoctErf>> | null = null;
       try {
-        liveParcel = await lookupLiveCoctErf(String(erfNumber), String(suburb));
+        liveParcel = await lookupLiveCoctErf(String(erfNumber), String(suburb), { timeoutMs: 4000 });
       } catch {
         liveParcel = null;
       }
       const matchedParcel = liveParcel?.status === 'found' ? liveParcel.parcel : null;
+
+      const hydratedValuation = await hydrateAuthorizedParcelValuation(
+        {
+          sg26Code: matchedParcel?.sg26Code,
+          erfNumber: matchedParcel?.erfNumber || String(erfNumber),
+          suburb: matchedParcel?.suburb || String(suburb),
+        },
+        { db, timeoutMs: 2500 }
+      );
 
       const sealStore = new ReportSealStore({ db });
       const fulfilled = await fulfillAndStoreSealedDossier(
@@ -7598,14 +7637,18 @@ async function startServer() {
           suburb: matchedParcel?.suburb || String(suburb),
           profile: profile as 'TIER_1_FACTUAL' | 'TIER_2_FEASIBILITY',
           sg26Code: matchedParcel?.sg26Code,
-          extentM2: matchedParcel?.extentM2,
-          zoningCode: matchedParcel?.zoning,
+          extentM2: matchedParcel?.extentM2 ?? hydratedValuation.extentM2,
+          zoningCode: matchedParcel?.zoning || hydratedValuation.zoningCode,
           address: matchedParcel?.address,
+          valuationZar: hydratedValuation.valuationZar,
+          valuationSource: hydratedValuation.valuationSource,
+          valuationProvenance: hydratedValuation.valuationProvenanceLabel,
+          spatialContext: hydratedValuation.spatialContext,
           coordinates: matchedParcel?.coordinates,
           tenantId: tenantId || 'public',
           generatedByUserId: userId,
         },
-        { sealStore, blobStore }
+        { sealStore, blobStore, db }
       );
 
       const result = await gateway.fulfillConciergeOrder({

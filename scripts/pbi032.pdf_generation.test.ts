@@ -449,4 +449,34 @@ describe('PBI-032: Vector PDF Rendering Engine Tests', () => {
     assert.ok(truncated.endsWith('...'));
     assert.ok(font.widthOfTextAtSize(truncated, 10) <= 100 + 0.01);
   });
+
+  test('12. Fail-Closed Tier 2 & Provenance Labels: renders explicit unavailable copy on Page 1 & Page 2 without static 75/100 or 0 departures', async () => {
+    const unvaluedUnzonedErf: ErfRecord = {
+      ...mockErfClaremont,
+      zoning: '',
+      lastValuation: 0,
+    };
+    const payload = await FeasibilityDossierService.generateDossier(unvaluedUnzonedErf, {
+      profile: 'TIER_2_FEASIBILITY',
+      fixedTimestamp: '2026-10-24T12:00:00.000Z',
+    });
+
+    let records: readonly PdfDrawRecord[] = [];
+    const bytes = await buildDossierPdfFromPayload(payload, {
+      onLayoutAudit: (recs) => {
+        records = recs;
+      },
+    });
+    const doc = await PDFDocument.load(bytes);
+    assert.equal(doc.getPageCount(), 2, 'Unzoned Tier 2 dossier must still render Page 2 with fail-closed notices');
+
+    const allText = records.map((r) => r.text).join('\n');
+    assert.match(allText, /PROVENANCE:/i, 'Page 1 & Page 2 must include provenance labels');
+    assert.match(allText, /Unassessed on General Roll/i, 'Unvalued parcel must render unassessed rates copy');
+    assert.match(allText, /STATUTORY ENVELOPE UNAVAILABLE/i, 'Missing zoning must render envelope unavailable notice');
+    assert.match(allText, /DEPARTURE SCREENING UNAVAILABLE/i, 'Missing departure inputs must render unavailable notice');
+    assert.match(allText, /OPPORTUNITY SCORE UNAVAILABLE/i, 'Missing scoring inputs must render unavailable notice');
+    assert.doesNotMatch(allText, /75 \/ 100/, 'Must never print hardcoded 75 / 100 fallback score');
+    assert.doesNotMatch(allText, /0 departures detected/, 'Must never print unverified 0 departures detected');
+  });
 });

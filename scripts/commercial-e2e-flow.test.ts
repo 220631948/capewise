@@ -28,6 +28,12 @@ import {
   type ArtifactBlobMetadata,
 } from '../src/server/commercial/commercialArtifactService.ts';
 import {
+  hydrateAuthorizedParcelValuation,
+} from '../src/server/commercial/parcelValuationHydrationService.ts';
+import {
+  COCT_COMMERCIAL_CLEARANCE_APPROVED,
+} from '../src/config/complianceFlags.ts';
+import {
   PayFastPaymentProvider,
   PaymentGatewayService,
   resolvePaymentProvider,
@@ -353,3 +359,358 @@ describe('4. Mounted Commercial Routes & PricingSection Self-Serve Wiring', () =
     );
   });
 });
+
+function createInMemoryErfsDb(docs: Record<string, Record<string, unknown>>) {
+  return {
+    collection(name: string) {
+      if (name !== 'erfs') {
+        throw new Error(`Unexpected collection: ${name}`);
+      }
+      return {
+        doc(id: string) {
+          return {
+            async get() {
+              const data = docs[id];
+              return {
+                exists: Boolean(data),
+                data: () => data,
+              };
+            },
+          };
+        },
+        where(field: string, _op: string, value: unknown) {
+          return {
+            limit(n: number) {
+              return {
+                async get() {
+                  const matched = Object.entries(docs)
+                    .filter(([, d]) => String(d[field] ?? '') === String(value ?? ''))
+                    .slice(0, n)
+                    .map(([id, d]) => ({ id, data: () => d }));
+                  return { empty: matched.length === 0, docs: matched };
+                },
+              };
+            },
+          };
+        },
+      };
+    },
+  };
+}
+
+describe('5. Parcel Valuation Hydration & Compliance Guardrails', () => {
+  test('hydrates valuationZar and spatialContext from authorized Firestore erfs record by sg26Code', async () => {
+    const erfsDb = createInMemoryErfsDb({
+      C01600070005544300000: {
+        sg26Code: 'C01600070005544300000',
+        erfNumber: '55443',
+        suburb: 'Claremont',
+        valuationZar: 6850000,
+        extentM2: 812,
+        zoningCode: 'GR2',
+        isAuthoritative: true,
+        parkingZone: 'PT2',
+        slopePct: 6,
+        infrastructureTier: 'OPTIMAL',
+      },
+    });
+
+    const hydrated = await hydrateAuthorizedParcelValuation(
+      { sg26Code: 'C01600070005544300000', erfNumber: '55443', suburb: 'Claremont' },
+      { db: erfsDb as any }
+    );
+
+    assert.equal(hydrated.valuationAvailable, true);
+    assert.equal(hydrated.valuationStatus, 'AVAILABLE');
+    assert.equal(hydrated.valuationZar, 6850000);
+    assert.equal(hydrated.valuationSource, 'authorized-parcel-roll');
+    assert.equal(hydrated.spatialContext?.parkingZone, 'PT2');
+    assert.equal(hydrated.spatialContext?.slopePct, 6);
+    assert.equal(hydrated.spatialContext?.infrastructureTier, 'OPTIMAL');
+  });
+
+  test('hydrates by erfNumber + suburb disambiguation when sg26Code doc is absent', async () => {
+    const erfsDb = createInMemoryErfsDb({
+      doc_other_suburb: {
+        erfNumber: '1234',
+        suburb: 'Bellville',
+        valuationZar: 1900000,
+        isAuthoritative: true,
+      },
+      doc_target_suburb: {
+        erfNumber: '1234',
+        suburb: 'Sea Point',
+        valuationZar: 11200000,
+        isAuthoritative: true,
+      },
+    });
+
+    const hydrated = await hydrateAuthorizedParcelValuation(
+      { erfNumber: '1234', suburb: 'Sea Point' },
+      { db: erfsDb as any }
+    );
+
+    assert.equal(hydrated.valuationAvailable, true);
+    assert.equal(hydrated.valuationZar, 11200000);
+  });
+
+  test('rejects non-authoritative and demo fixture records', async () => {
+    const erfsDb = createInMemoryErfsDb({
+      C01600070009999900000: {
+        sg26Code: 'C01600070009999900000',
+        erfNumber: '99999',
+        suburb: 'Camps Bay',
+        valuationZar: 25000000,
+        isAuthoritative: false,
+        isDemo: true,
+        source: 'DEMO_FIXTURE_CADASTRE',
+      },
+    });
+
+    const hydrated = await hydrateAuthorizedParcelValuation(
+      { sg26Code: 'C01600070009999900000', erfNumber: '99999', suburb: 'Camps Bay' },
+      { db: erfsDb as any }
+    );
+
+    assert.equal(hydrated.valuationAvailable, false);
+    assert.equal(hydrated.valuationStatus, 'UNAVAILABLE');
+    assert.equal(hydrated.valuationZar, null);
+  });
+
+  test('strictly gates cleared CoCT GV lookup behind COCT_COMMERCIAL_CLEARANCE_APPROVED', async () => {
+    assert.equal(COCT_COMMERCIAL_CLEARANCE_APPROVED, false, 'compliance flag must remain false by default');
+    let clearedCalled = false;
+
+    const blocked = await hydrateAuthorizedParcelValuation(
+      { erfNumber: '4421', suburb: 'Newlands' },
+      {
+        db: createInMemoryErfsDb({}) as any,
+        fetchClearedGvValuation: async () => {
+          clearedCalled = true;
+          return 8200000;
+        },
+      }
+    );
+
+    assert.equal(clearedCalled, false, 'cleared GV fetcher must NOT be called while clearance flag is false');
+    assert.equal(blocked.valuationAvailable, false);
+
+    const allowed = await hydrateAuthorizedParcelValuation(
+      { erfNumber: '4421', suburb: 'Newlands' },
+      {
+        db: createInMemoryErfsDb({}) as any,
+        isCommercialClearanceApproved: true,
+        fetchClearedGvValuation: async () => {
+          clearedCalled = true;
+          return 8200000;
+        },
+      }
+    );
+
+    assert.equal(clearedCalled, true);
+    assert.equal(allowed.valuationAvailable, true);
+    assert.equal(allowed.valuationZar, 8200000);
+    assert.equal(allowed.valuationSource, 'cleared-coct-gv');
+  });
+
+  test('fails closed with LOOKUP_TIMEOUT when Firestore query exceeds timeoutMs', async () => {
+    const slowDb = {
+      collection() {
+        return {
+          doc() {
+            return {
+              get: () => new Promise(() => {
+                // intentionally never resolves
+              }),
+            };
+          },
+        };
+      },
+    };
+
+    const hydrated = await hydrateAuthorizedParcelValuation(
+      { sg26Code: 'C01600070001111100000', erfNumber: '11111', suburb: 'Observatory' },
+      { db: slowDb as any, timeoutMs: 25 }
+    );
+
+    assert.equal(hydrated.valuationAvailable, false);
+    assert.equal(hydrated.valuationStatus, 'LOOKUP_TIMEOUT');
+    assert.equal(hydrated.valuationZar, null);
+  });
+});
+
+describe('6. Server-Side Valuation Hydration, Real Tier 2 Scoring, Statutory Blockers & Contracts', () => {
+  test('hydrates valued Tier 1 & Tier 2 parcels from Firestore erfs and seals non-zero valuation', async () => {
+    const sealDb = createInMemorySealDb();
+    const sealStore = new ReportSealStore({ db: sealDb as any });
+    const blobStore = createInMemoryBlobStore();
+    const erfsDb = createInMemoryErfsDb({
+      C01600070005544300000: {
+        sg26Code: 'C01600070005544300000',
+        erfNumber: '55443',
+        suburb: 'Claremont',
+        valuationZar: 7500000,
+        extentM2: 812,
+        zoningCode: 'GR2',
+        isAuthoritative: true,
+        parkingZone: 'PT2',
+        slopePct: 8,
+        infrastructureTier: 'OPTIMAL',
+      },
+    });
+
+    const fulfilled = await fulfillAndStoreSealedDossier(
+      {
+        erfNumber: '55443',
+        suburb: 'Claremont',
+        profile: 'TIER_2_FEASIBILITY',
+        sg26Code: 'C01600070005544300000',
+        extentM2: 812,
+        zoningCode: 'GR2',
+        coordinates: [18.461, -33.981],
+      },
+      { sealStore, blobStore, db: erfsDb as any }
+    );
+
+    assert.equal(fulfilled.sealRecord.valuationZar, 7500000);
+    assert.ok(fulfilled.sealRecord.monthlyRatesZar > 0, 'valued parcel must compute non-zero monthly rates');
+    const fetched = await fetchVerifiedSealedPdf(fulfilled.sealRecord, blobStore);
+    assert.equal(fetched.ok, true);
+  });
+
+  test('unvalued Tier 2 parcel stays valuationZar=0 while computing real non-hardcoded Tier 2 score', async () => {
+    const sealDb = createInMemorySealDb();
+    const sealStore = new ReportSealStore({ db: sealDb as any });
+    const blobStore = createInMemoryBlobStore();
+    const emptyErfsDb = createInMemoryErfsDb({});
+
+    const fulfilled = await fulfillAndStoreSealedDossier(
+      {
+        erfNumber: '2209',
+        suburb: 'Woodstock',
+        profile: 'TIER_2_FEASIBILITY',
+        extentM2: 450,
+        zoningCode: 'MU1',
+        coordinates: [18.445, -33.928],
+        spatialContext: {
+          parkingZone: 'PT2',
+          slopePct: 4,
+          infrastructureTier: 'OPTIMAL',
+          transitDistanceM: 250,
+        },
+      },
+      { sealStore, blobStore, db: emptyErfsDb as any }
+    );
+
+    assert.equal(fulfilled.sealRecord.valuationZar, 0);
+    assert.equal(fulfilled.sealRecord.monthlyRatesZar, 0);
+    assert.equal(Buffer.from(fulfilled.pdfBytes.slice(0, 5)).toString('ascii'), '%PDF-');
+    const fetched = await fetchVerifiedSealedPdf(fulfilled.sealRecord, blobStore);
+    assert.equal(fetched.ok, true);
+  });
+
+  test('Tier 2 parcel with statutory hard blocker seals cleanly without throwing', async () => {
+    const sealDb = createInMemorySealDb();
+    const sealStore = new ReportSealStore({ db: sealDb as any });
+    const blobStore = createInMemoryBlobStore();
+
+    const fulfilled = await fulfillAndStoreSealedDossier(
+      {
+        erfNumber: '778',
+        suburb: 'Bo-Kaap',
+        profile: 'TIER_2_FEASIBILITY',
+        extentM2: 320,
+        zoningCode: 'GR2',
+        valuationZar: 4200000,
+        coordinates: [18.414, -33.921],
+        spatialContext: {
+          isHeritageGrade1Or2: true,
+          isCoastalHazardZone: true,
+          hasServerVerifiedSpatial: true,
+        },
+      },
+      { sealStore, blobStore }
+    );
+
+    assert.equal(fulfilled.sealRecord.valuationZar, 4200000);
+    assert.equal(Buffer.from(fulfilled.pdfBytes.slice(0, 5)).toString('ascii'), '%PDF-');
+    const fetched = await fetchVerifiedSealedPdf(fulfilled.sealRecord, blobStore);
+    assert.equal(fetched.ok, true);
+  });
+
+  test('Tier 2 parcel with missing/unrecognized zoning fails closed cleanly and seals valid PDF', async () => {
+    const sealDb = createInMemorySealDb();
+    const sealStore = new ReportSealStore({ db: sealDb as any });
+    const blobStore = createInMemoryBlobStore();
+
+    const fulfilled = await fulfillAndStoreSealedDossier(
+      {
+        erfNumber: '9001',
+        suburb: 'Unknown Precinct',
+        profile: 'TIER_2_FEASIBILITY',
+        extentM2: 0,
+        zoningCode: 'UNAVAILABLE',
+      },
+      { sealStore, blobStore }
+    );
+
+    assert.equal(fulfilled.sealRecord.zoningCode, 'UNAVAILABLE');
+    assert.equal(Buffer.from(fulfilled.pdfBytes.slice(0, 5)).toString('ascii'), '%PDF-');
+    const fetched = await fetchVerifiedSealedPdf(fulfilled.sealRecord, blobStore);
+    assert.equal(fetched.ok, true);
+  });
+
+  test('server.ts wires valuation hydration into erf lookup, payment webhook, and concierge fulfillment', () => {
+    const serverSrc = readFileSync(join(REPO_ROOT, 'server.ts'), 'utf8');
+    assert.ok(
+      serverSrc.includes('hydrateAuthorizedParcelValuation'),
+      'server.ts must import and invoke hydrateAuthorizedParcelValuation'
+    );
+    assert.ok(
+      serverSrc.includes('valuationAvailable') && serverSrc.includes('valuationStatus'),
+      'GET /api/commercial/lookup/erf must expose valuationAvailable and valuationStatus'
+    );
+
+    const webhookSection = serverSrc.slice(
+      serverSrc.indexOf("app.post('/api/commercial/webhook/payment'"),
+      serverSrc.indexOf("app.get('/api/commercial/orders/:orderId/status'")
+    );
+    assert.ok(
+      webhookSection.includes('hydrateAuthorizedParcelValuation'),
+      'POST /api/commercial/webhook/payment must hydrate parcel valuation'
+    );
+    assert.ok(
+      webhookSection.includes('spatialContext:'),
+      'POST /api/commercial/webhook/payment must pass spatialContext into fulfillAndStoreSealedDossier'
+    );
+
+    const conciergeSection = serverSrc.slice(
+      serverSrc.indexOf("app.post('/api/commercial/admin/fulfill-concierge'"),
+      serverSrc.indexOf("app.post('/api/commercial/recovery/request'")
+    );
+    assert.ok(
+      conciergeSection.includes('hydrateAuthorizedParcelValuation'),
+      'POST /api/commercial/admin/fulfill-concierge must hydrate parcel valuation'
+    );
+    assert.ok(
+      conciergeSection.includes('spatialContext:'),
+      'POST /api/commercial/admin/fulfill-concierge must pass spatialContext into fulfillAndStoreSealedDossier'
+    );
+  });
+
+  test('CommercialSnapshotCheckoutModal warns buyers before payment when valuationAvailable is false', () => {
+    const modalSrc = readFileSync(
+      join(REPO_ROOT, 'src/components/commercial/CommercialSnapshotCheckoutModal.tsx'),
+      'utf8'
+    );
+    assert.ok(
+      modalSrc.includes('valuationAvailable === false'),
+      'Checkout modal must check valuationAvailable === false before redirecting to payment'
+    );
+    assert.ok(
+      modalSrc.includes('Continue to Payment Without Municipal Rates'),
+      'Checkout modal must provide explicit buyer acknowledgment CTA for unvalued parcels'
+    );
+  });
+});
+

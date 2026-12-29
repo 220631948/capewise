@@ -40,6 +40,8 @@
  *   Output: entitlementToken, sealId, downloadUrl (via onComplete callback)
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Added pre-payment unvalued-parcel disclosure banner when
+ *     GET /api/commercial/lookup/erf reports valuationAvailable === false.
  *   - 2026-12-26: Kept checkout form inputs visible and editable during error states,
  *     rendered error alerts whenever error is non-null (including INVALID_BUYER_EMAIL),
  *     reserved Try again for transient/session/download failures, replaced copy-pasted
@@ -169,6 +171,11 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
     downloadUrl: string;
   } | null>(null);
   const [error, setError] = useState<CheckoutError | null>(null);
+  const [unvaluedDisclosure, setUnvaluedDisclosure] = useState<{
+    lookupResult: Record<string, any>;
+    suburb: string;
+    valuationStatus?: string;
+  } | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [acknowledged, setAcknowledged] = useState(false);
   const buyerEmailInputRef = React.useRef<HTMLInputElement>(null);
@@ -178,6 +185,7 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
     setSelectedProfile(initialProfile);
     setSelectedSuburb(suburb);
     setParcelUnlockedOnError(false);
+    setUnvaluedDisclosure(null);
   }, [initialErfNumber, initialProfile, suburb, isOpen]);
 
   // Prefill the buyer email from the signed-in account when the modal opens.
@@ -204,6 +212,7 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
     setSelectedProfile(initialProfile);
     setBuyerEmail('');
     setParcelUnlockedOnError(false);
+    setUnvaluedDisclosure(null);
     setIsLoading(false);
     setSession(null);
     setEntitlement(null);
@@ -331,6 +340,19 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
           buyerEmailInputRef.current?.focus();
           return;
         }
+        // Pre-payment valuation availability disclosure: warn buyers before payment
+        // when no authorized General Valuation Roll record exists for this parcel.
+        if (data?.valuationAvailable === false) {
+          setUnvaluedDisclosure({
+            lookupResult: data,
+            suburb: data?.suburb || targetSuburb,
+            valuationStatus: data?.valuationStatus,
+          });
+          setState('idle');
+          setIsLoading(false);
+          return;
+        }
+        setUnvaluedDisclosure(null);
         // Lookup succeeded — proceed to checkout session
         await handleCreateSession(data, data?.suburb || targetSuburb);
       } catch (err: any) {
@@ -558,6 +580,7 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
                       value={erfNumber}
                       onChange={(e) => {
                         setErfNumber(e.target.value);
+                        if (unvaluedDisclosure) setUnvaluedDisclosure(null);
                         if (error) clearError();
                       }}
                       required
@@ -579,6 +602,7 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
                       value={selectedSuburb}
                       onChange={(e) => {
                         setSelectedSuburb(e.target.value);
+                        if (unvaluedDisclosure) setUnvaluedDisclosure(null);
                         if (error) clearError();
                       }}
                       placeholder="e.g. Claremont or Camps Bay"
@@ -659,6 +683,59 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
                   )}
                 </p>
               </div>
+
+              {/* Pre-payment disclosure when no authorized municipal valuation exists */}
+              {unvaluedDisclosure && (
+                <div
+                  className="rounded-lg bg-state-warning/10 border border-state-warning/30 p-4 space-y-3"
+                  role="status"
+                  aria-live="polite"
+                >
+                  <div className="flex items-start space-x-3">
+                    <AlertCircle className="w-5 h-5 text-state-warning shrink-0 mt-0.5" />
+                    <div className="space-y-1">
+                      <h3 className="text-sm font-semibold text-surface-900">
+                        Municipal valuation not available for Erf {unvaluedDisclosure.lookupResult.erfNumber || erfNumber}
+                        {unvaluedDisclosure.suburb ? ` (${unvaluedDisclosure.suburb})` : ''}
+                      </h3>
+                      <p className="text-xs leading-relaxed text-fg-secondary">
+                        No authorized General Valuation Roll record was found for this parcel. Your sealed dossier will
+                        mark municipal rates as unassessed on the General Roll instead of estimating figures, while still
+                        delivering verified cadastral extent, DMS 2015 zoning
+                        {selectedProfile === 'TIER_2_FEASIBILITY'
+                          ? ', statutory building envelope, and parcel-derived feasibility screening'
+                          : ''}
+                        .
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap gap-2 pl-8">
+                    <Button
+                      size="sm"
+                      disabled={isLoading || !acknowledged || !buyerEmailValid}
+                      className="min-h-[44px] bg-primary-600 hover:bg-primary-700 disabled:opacity-50"
+                      onClick={() => {
+                        const pending = unvaluedDisclosure;
+                        setUnvaluedDisclosure(null);
+                        void handleCreateSession(pending.lookupResult, pending.suburb);
+                      }}
+                    >
+                      Continue to Payment Without Municipal Rates
+                    </Button>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className="min-h-[44px]"
+                      onClick={() => {
+                        setUnvaluedDisclosure(null);
+                        setParcelUnlockedOnError(true);
+                      }}
+                    >
+                      Change Parcel
+                    </Button>
+                  </div>
+                </div>
+              )}
 
               {/* Checkout button */}
               <Button

@@ -290,4 +290,21 @@ describe('fail-closed zoning (no fabricated statutory entitlement may be sealed)
     assert.equal(payload.zoning.code, 'SR1');
     assert.ok(payload.statutoryEnvelope, 'a real zone must still yield statutory envelope values');
   });
+
+  test('omitted Tier 2 scoring and departure inputs fail closed without hardcoded 75/80/70/85 or 0 defaults', async () => {
+    const payload = await FeasibilityDossierService.generateDossier(mockErfClaremont, {
+      profile: 'TIER_2_FEASIBILITY',
+    });
+    assert.equal(payload.opportunityScoring?.status, 'UNAVAILABLE');
+    assert.equal(payload.opportunityScoring?.score, null);
+    assert.equal(payload.opportunityScoring?.zoningCapacityScore, null);
+    assert.equal(payload.opportunityScoring?.accessibilityScore, null);
+    assert.equal(payload.opportunityScoring?.climateResilienceScore, null);
+    assert.match(payload.opportunityScoring?.tier ?? '', /Unavailable/i);
+
+    assert.equal(payload.departures?.status, 'UNAVAILABLE');
+    assert.equal(payload.departures?.requiredDeparturesCount, null);
+    assert.equal(payload.departures?.hasDepartures, false);
+    assert.match(payload.departures?.provenanceLabel ?? '', /Unavailable/i);
+  });
 });

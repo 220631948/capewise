@@ -610,7 +610,9 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
                     {dossier.dossierProfile === 'TIER_2_FEASIBILITY' && dossier.opportunityScoring ? (
                       <>
                         <span className="px-2.5 py-1 rounded-full text-xs font-extrabold font-mono bg-primary-500/10 text-primary-600 border border-primary-500/20">
-                          Score: {dossier.opportunityScoring.score}/100
+                          {dossier.opportunityScoring.score !== null
+                            ? `Score: ${dossier.opportunityScoring.score}/100`
+                            : 'Score: Unavailable'}
                         </span>
                         <span className="text-[10px] text-surface-500 block mt-1">
                           {dossier.opportunityScoring.tier}
@@ -761,8 +763,12 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
                   <div className="p-3 rounded-lg bg-muted/50 border border-border-default flex items-center justify-between">
                     <div>
                       <span className="font-semibold block text-fg-primary">
-                        {dossier.departures.hasDepartures
+                        {dossier.departures.requiredDeparturesCount === null
+                          ? 'Section 42 Departure Screening Unavailable'
+                          : dossier.departures.hasDepartures
                           ? `${dossier.departures.requiredDeparturesCount} Departure(s) Identified`
+                          : dossier.departures.status === 'PROVISIONAL_SCREENING'
+                          ? '0 Baseline Departures Flagged (Provisional Screening)'
                           : '0 Statutory Departures Required (Compliant Envelope)'}
                       </span>
                       <span className="text-[10px] text-surface-500">
