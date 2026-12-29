@@ -337,8 +337,14 @@ import {
 } from './src/server/mcpSessionOwnership.ts';
 import {
   lookupLiveCoctErf,
+  lookupLiveCoctParcelBySg26,
   CoctCadastreUnavailableError,
 } from './src/server/commercial/coctErfLookupService.ts';
+import {
+  resolveCanonicalSealParcel,
+  buildCanonicalSealDossierPayload,
+  isCanonicalParcelFailure,
+} from './src/server/routes/permitwiseDossierSeal.ts';
 import {
   AzureArtifactBlobStore,
   fulfillAndStoreSealedDossier,
@@ -6230,8 +6236,18 @@ async function startServer() {
     const isSuperAdmin = Boolean(identity.isSuperAdmin || identity.role === 'super_admin');
     const rawToken = req.headers['x-capewise-entitlement-token'] ?? req.body?.entitlementToken;
     const token = typeof rawToken === 'string' ? rawToken.trim() : '';
-    const requestedSg26 = typeof req.body?.sg26 === 'string' ? req.body.sg26 : undefined;
-    const requestedProfile = (req.body?.profile || req.body?.dossierProfile || 'TIER_1_FACTUAL') as DossierProfile;
+    const requestedSg26 =
+      typeof req.params?.sg26 === 'string' && req.params.sg26.trim()
+        ? req.params.sg26.trim()
+        : typeof req.body?.sg26 === 'string' && req.body.sg26.trim()
+          ? req.body.sg26.trim()
+          : undefined;
+    const requestedProfile = (
+      req.body?.dossierPayload?.dossierProfile ||
+      req.body?.profile ||
+      req.body?.dossierProfile ||
+      'TIER_1_FACTUAL'
+    ) as DossierProfile;
 
     const paymentService = getPaymentGatewayService(db);
     const subStore = new SubscriptionStore({ db });
@@ -6568,11 +6584,10 @@ async function startServer() {
     createPermitwiseDossierCompileHandler({ planningError })
   );
 
-  // PBI-032: authenticated registration of the client-computed feasibility
-  // dossier into the cryptographic seal ledger so /api/reports/verify/:sealId
-  // can resolve it. The payload is VALIDATED here, never re-derived (the client
-  // dossier owns coctFY2025 math); the ledger write fails closed with 503.
-  app.post('/api/permitwise/parcels/:sg26/dossier', planningLimiter, requireAuth({ structuredErrors: true }), async (req, res) => {
+  // PBI-032: authenticated and entitlement-gated registration of a server-verified
+  // feasibility dossier into the cryptographic seal ledger so /api/reports/verify/:sealId
+  // only attests authoritative cadastre attributes. Fails closed with 402/404/422/503.
+  app.post('/api/permitwise/parcels/:sg26/dossier', planningLimiter, requireAuth({ structuredErrors: true }), dossierEntitlementMiddleware, async (req, res) => {
     try {
       const sg26 = String(req.params.sg26 || '').trim().toUpperCase();
       const raw = req.body || {};
@@ -6591,10 +6606,6 @@ async function startServer() {
         });
       }
       const { tenantId } = await resolvePlanningTenant(req);
-      const mapped = mapDossierToSealPayload(payload, raw.coordinates, tenantId);
-      if (isSealMappingFailure(mapped)) {
-        return res.status(400).json({ error: mapped.message, code: mapped.code });
-      }
       const db = getDb();
       if (!db) {
         return res.status(503).json({
@@ -6624,6 +6635,41 @@ async function startServer() {
           zoningCode: declaredZoning,
           fiscalYear: '2025',
         });
+      }
+
+      // Resolve authoritative parcel attributes server-side before sealing so
+      // client-supplied erfNumber, suburb, zoning, valuation, rates, and coordinates
+      // can never enter report_seals.
+      const canonicalParcelResult = await resolveCanonicalSealParcel(
+        {
+          sg26,
+          declaredErfNumber: typeof payload.property.erfNumber === 'string' ? payload.property.erfNumber : undefined,
+          declaredSuburb: typeof payload.property.suburb === 'string' ? payload.property.suburb : undefined,
+        },
+        {
+          resolveLocalParcel: resolvePlanningParcel,
+          lookupBySg26: (code) => lookupLiveCoctParcelBySg26(code),
+          lookupByErf: (erf, suburb) => lookupLiveCoctErf(erf, suburb),
+        }
+      );
+      if (isCanonicalParcelFailure(canonicalParcelResult)) {
+        return res.status(canonicalParcelResult.status).json({
+          error: canonicalParcelResult.message,
+          code: canonicalParcelResult.code,
+        });
+      }
+
+      const canonicalPayload = buildCanonicalSealDossierPayload(
+        payload,
+        canonicalParcelResult.parcel
+      );
+      const mapped = mapDossierToSealPayload(
+        canonicalPayload,
+        canonicalParcelResult.parcel.coordinates,
+        tenantId
+      );
+      if (isSealMappingFailure(mapped)) {
+        return res.status(400).json({ error: mapped.message, code: mapped.code });
       }
       const sealRecord = createReportSealRecord(mapped.canonical, {
         parcelId: sg26,

@@ -11,6 +11,12 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { mapDossierToSealPayload } from '../src/services/permitwise/dossierSealMapping';
+import {
+  resolveCanonicalSealParcel,
+  buildCanonicalSealDossierPayload,
+} from '../src/server/routes/permitwiseDossierSeal';
+import { CoctCadastreUnavailableError } from '../src/server/commercial/coctErfLookupService';
+import { coctFY2025 } from '../src/services/SpatialComputationService';
 
 const basePayload = {
   dossierId: 'dossier-1',
@@ -107,4 +113,170 @@ test('7. server.ts mounts the dossier compile route guest-accessible and rate-li
     compileBlock.includes('createPermitwiseDossierCompileHandler'),
     'compile route must delegate to createPermitwiseDossierCompileHandler'
   );
+});
+
+test('8. server.ts gates the dossier seal route with dossierEntitlementMiddleware and resolves req.params.sg26 + dossierProfile', () => {
+  const src = readFileSync(new URL('../server.ts', import.meta.url), 'utf8');
+  const routeIdx = src.indexOf("app.post('/api/permitwise/parcels/:sg26/dossier'");
+  assert.notEqual(routeIdx, -1, 'route must be mounted');
+  const routeSig = src.slice(routeIdx, routeIdx + 260);
+  const authIdx = routeSig.indexOf("requireAuth({ structuredErrors: true })");
+  const entIdx = routeSig.indexOf('dossierEntitlementMiddleware');
+  assert.ok(authIdx !== -1, 'requireAuth({ structuredErrors: true }) must be present');
+  assert.ok(entIdx > authIdx, 'dossierEntitlementMiddleware must be mounted right after requireAuth');
+
+  const mwIdx = src.indexOf('const dossierEntitlementMiddleware');
+  assert.notEqual(mwIdx, -1);
+  const mwBlock = src.slice(mwIdx, mwIdx + 1400);
+  assert.ok(mwBlock.includes('req.params?.sg26'), 'dossierEntitlementMiddleware must support req.params.sg26');
+  assert.ok(
+    mwBlock.includes('req.body?.dossierPayload?.dossierProfile'),
+    'dossierEntitlementMiddleware must support req.body.dossierPayload.dossierProfile'
+  );
+});
+
+test('9. resolveCanonicalSealParcel overwrites forged client valuation/suburb/zoning/coordinates with authoritative store values', async () => {
+  const forgedPayload = {
+    ...basePayload,
+    property: {
+      ...basePayload.property,
+      sg26Code: 'WCGP-1029',
+      erfNumber: '9999',
+      suburb: 'ForgedSuburbMarker',
+    },
+    zoning: { ...basePayload.zoning, code: 'GB7' },
+    municipalRates: {
+      ...basePayload.municipalRates,
+      valuationZar: 10_000_000,
+      promulgatedModel: { ...basePayload.municipalRates.promulgatedModel, monthlyRatesZar: 5093 },
+    },
+  };
+
+  const resolved = await resolveCanonicalSealParcel(
+    { sg26: 'WCGP-1029', declaredErfNumber: '9999', declaredSuburb: 'ForgedSuburbMarker' },
+    {
+      resolveLocalParcel: () => ({
+        id: 'wcgp-1029',
+        objectId: 1029,
+        erfNumber: '1029',
+        suburb: 'Cafda Village, Retreat',
+        allotmentArea: 'Cafda Village, Retreat',
+        municipality: 'City of Cape Town',
+        address: '5 Retreat Road, Cafda Village, Cape Town',
+        zoningCode: 'SR1',
+        zoningDescription: 'Single Residential 1',
+        zoningScheme: 'DMS 2015',
+        valuationZar: 1_450_000,
+        center: { lng: 18.472, lat: -34.058 },
+        coordinates: [],
+      }),
+      lookupBySg26: async () => ({ status: 'not_found' }),
+      lookupByErf: async () => ({ status: 'not_found' }),
+    }
+  );
+
+  assert.equal(resolved.ok, true);
+  if (!resolved.ok) return;
+  const canonicalPayload = buildCanonicalSealDossierPayload(forgedPayload as any, resolved.parcel);
+  const mapped = mapDossierToSealPayload(canonicalPayload, resolved.parcel.coordinates, 'tenant-1');
+  assert.equal(mapped.ok, true);
+  if (!mapped.ok) return;
+  assert.equal(mapped.canonical.erfNumber, '1029');
+  assert.equal(mapped.canonical.allotmentArea, 'Cafda Village, Retreat');
+  assert.equal(mapped.canonical.zoningCode, 'SR1');
+  assert.equal(mapped.canonical.valuationZar, 1_450_000);
+  assert.equal(mapped.canonical.monthlyRatesZar, coctFY2025(1_450_000, 'SR1').monthlyPropertyRatesZar);
+  assert.deepEqual(mapped.canonical.coordinates, [18.472, -34.058]);
+  assert.equal(JSON.stringify(mapped.canonical).includes('ForgedSuburbMarker'), false);
+});
+
+test('10. resolveCanonicalSealParcel seals unvalued authoritative live parcels with zero valuation and rates', async () => {
+  const resolved = await resolveCanonicalSealParcel(
+    { sg26: 'C016000000000000102900000', declaredErfNumber: '1029', declaredSuburb: 'Sea Point' },
+    {
+      resolveLocalParcel: () => undefined,
+      lookupBySg26: async () => ({
+        status: 'found',
+        parcel: {
+          sg26Code: 'C016000000000000102900000',
+          erfNumber: '1029',
+          suburb: 'Sea Point',
+          municipality: 'City of Cape Town',
+          extentM2: 650,
+          zoning: 'GR4',
+          address: '10 Main Road, Sea Point',
+          coordinates: [18.388, -33.916],
+          source: 'coct-property-featureserver',
+        },
+      }),
+      lookupByErf: async () => ({ status: 'not_found' }),
+    }
+  );
+
+  assert.equal(resolved.ok, true);
+  if (!resolved.ok) return;
+  assert.equal(resolved.parcel.valuationZar, 0);
+  assert.equal(resolved.parcel.monthlyRatesZar, 0);
+  assert.equal(resolved.parcel.suburb, 'Sea Point');
+  assert.equal(resolved.parcel.zoningCode, 'GR4');
+  assert.deepEqual(resolved.parcel.coordinates, [18.388, -33.916]);
+});
+
+test('11. resolveCanonicalSealParcel fails closed with 404/422 on unverifiable or incomplete parcels and 503 on cadastre errors', async () => {
+  const notFound = await resolveCanonicalSealParcel(
+    { sg26: 'C016000000000000999900000' },
+    {
+      resolveLocalParcel: () => undefined,
+      lookupBySg26: async () => ({ status: 'not_found' }),
+      lookupByErf: async () => ({ status: 'not_found' }),
+    }
+  );
+  assert.equal(notFound.ok, false);
+  if (!notFound.ok) {
+    assert.equal(notFound.status, 404);
+    assert.equal(notFound.code, 'PARCEL_NOT_VERIFIED');
+  }
+
+  const nullIslandLive = await resolveCanonicalSealParcel(
+    { sg26: 'C016000000000000102900000' },
+    {
+      resolveLocalParcel: () => undefined,
+      lookupBySg26: async () => ({
+        status: 'found',
+        parcel: {
+          sg26Code: 'C016000000000000102900000',
+          erfNumber: '1029',
+          suburb: 'Sea Point',
+          municipality: 'City of Cape Town',
+          extentM2: 650,
+          zoning: 'GR4',
+          address: '10 Main Road, Sea Point',
+          coordinates: [0, 0],
+          source: 'coct-property-featureserver',
+        },
+      }),
+      lookupByErf: async () => ({ status: 'not_found' }),
+    }
+  );
+  assert.equal(nullIslandLive.ok, false);
+  if (!nullIslandLive.ok) {
+    assert.equal(nullIslandLive.status, 422);
+    assert.equal(nullIslandLive.code, 'PARCEL_ATTRIBUTES_INCOMPLETE');
+  }
+
+  const unavailable = await resolveCanonicalSealParcel(
+    { sg26: 'C016000000000000102900000' },
+    {
+      resolveLocalParcel: () => undefined,
+      lookupBySg26: async () => {
+        throw new CoctCadastreUnavailableError('upstream timeout');
+      },
+      lookupByErf: async () => ({ status: 'not_found' }),
+    }
+  );
+  assert.equal(unavailable.ok, false);
+  if (!unavailable.ok) {
+    assert.equal(unavailable.status, 503);
+    assert.equal(unavailable.code, 'CADASTRE_VERIFICATION_UNAVAILABLE');
+  }
 });

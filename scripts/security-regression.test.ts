@@ -776,3 +776,289 @@ describe('CWE-863 — POST /api/add-member enforces target privilege and tenant 
   });
 });
 
+// ---------------------------------------------------------------------------
+// 2026-12-29 pass (CWE-862, CWE-345): POST /api/permitwise/parcels/:sg26/dossier
+// enforces commercial entitlement and server-side parcel verification before sealing.
+// ---------------------------------------------------------------------------
+describe('CWE-862 / CWE-345 — POST /api/permitwise/parcels/:sg26/dossier entitlement & parcel verification', () => {
+  it('blocks free-tier users with 402, prevents forged parcel attributes from entering report_seals, and seals verified parcels for entitled callers', async () => {
+    const expressModule = await import('express');
+    const express = expressModule.default;
+    const http = await import('node:http');
+    const { BillingEntitlementResolver } = await import('../src/services/billing/BillingEntitlementResolver');
+    const { createRequireAuth } = await import('../src/server/authGuard');
+    const {
+      resolveCanonicalSealParcel,
+      buildCanonicalSealDossierPayload,
+    } = await import('../src/server/routes/permitwiseDossierSeal');
+    const {
+      mapDossierToSealPayload,
+      isSealMappingFailure,
+    } = await import('../src/services/permitwise/dossierSealMapping');
+    const { createReportSealRecord } = await import('../src/services/reports/ReportSealEngine');
+    const { CoctCadastreUnavailableError } = await import('../src/server/commercial/coctErfLookupService');
+    const { CADASTRE_PARCELS_STORE } = await import('../src/source_connectors/cctOpenDataClient');
+    const { coctFY2025 } = await import('../src/services/SpatialComputationService');
+
+    const savedSeals: Array<ReturnType<typeof createReportSealRecord>> = [];
+    const subscriptions: Record<string, { planId: 'free' | 'pro'; status: 'active'; exportsUsed: number; exportQuota: number }> = {
+      tenant_free: { planId: 'free', status: 'active', exportsUsed: 0, exportQuota: 0 },
+      tenant_paid: { planId: 'pro', status: 'active', exportsUsed: 0, exportQuota: 25 },
+    };
+
+    const users: Record<string, { uid: string; email: string; tenantId: string; role: string }> = {
+      'free-caller': { uid: 'u-free', email: 'free@example.test', tenantId: 'tenant_free', role: 'standard_user' },
+      'paid-caller': { uid: 'u-paid', email: 'paid@example.test', tenantId: 'tenant_paid', role: 'standard_user' },
+    };
+
+    const validParcelToken = 'bound-parcel-unlock-proof';
+
+    const authDeps = {
+      verifyToken: async (token: string) => {
+        const u = users[token];
+        if (!u) throw new Error('invalid');
+        return { uid: u.uid, email: u.email } as any;
+      },
+      resolveIdentity: async (decoded: any) => {
+        const u = Object.values(users).find((x) => x.uid === decoded.uid)!;
+        return {
+          uid: u.uid,
+          email: u.email,
+          role: u.role,
+          tenantId: u.tenantId,
+          isSuperAdmin: false,
+        };
+      },
+    };
+
+    const entitlementMiddleware: import('express').RequestHandler = async (req, res, next) => {
+      const identity = (req as any).auth?.identity;
+      const rawToken = req.headers['x-capewise-entitlement-token'];
+      const token = typeof rawToken === 'string' ? rawToken.trim() : '';
+      const requestedSg26 =
+        typeof req.params?.sg26 === 'string' && req.params.sg26.trim()
+          ? req.params.sg26.trim()
+          : undefined;
+      const requestedProfile = (
+        req.body?.dossierPayload?.dossierProfile ||
+        req.body?.profile ||
+        'TIER_1_FACTUAL'
+      ) as any;
+
+      const resolver = new BillingEntitlementResolver({
+        verifyEntitlementToken: (t) =>
+          t === validParcelToken
+            ? {
+                valid: true,
+                uid: 'u-free',
+                buyerEmail: 'free@example.test',
+                sg26: 'WCGP-1029',
+                profile: 'TIER_2_FEASIBILITY',
+                expiresAt: Date.now() + 3600_000,
+                sealId: 'seal-pre',
+              }
+            : { valid: false, error: 'INVALID_TOKEN' },
+        getSubscription: async (tenantId) => (subscriptions[tenantId] as any) || null,
+      });
+
+      const resolved = await resolver.resolve({
+        uid: identity.uid,
+        buyerEmail: identity.email,
+        tenantId: identity.tenantId,
+        isSuperAdmin: false,
+        sg26: requestedSg26,
+        profile: requestedProfile,
+        token,
+      });
+
+      if (!resolved.entitled) {
+        return res.status(402).json({
+          error: "Feature 'dossier-export' requires an active workspace subscription or per-parcel unlock.",
+          code: resolved.reason || 'SUBSCRIPTION_REQUIRED',
+        });
+      }
+      return next();
+    };
+
+    const app = express();
+    app.use(express.json());
+    app.post(
+      '/api/permitwise/parcels/:sg26/dossier',
+      createRequireAuth(authDeps),
+      entitlementMiddleware,
+      async (req, res) => {
+        const sg26 = String(req.params.sg26 || '').trim().toUpperCase();
+        const payload = req.body?.dossierPayload;
+        const declaredSg26 = String(payload?.property?.sg26Code || '').trim().toUpperCase();
+        if (!payload || declaredSg26 !== sg26) {
+          return res.status(400).json({ code: 'SG26_MISMATCH' });
+        }
+
+        const canonicalParcelResult = await resolveCanonicalSealParcel(
+          {
+            sg26,
+            declaredErfNumber: payload.property?.erfNumber,
+            declaredSuburb: payload.property?.suburb,
+          },
+          {
+            resolveLocalParcel: (id) => {
+              const lower = id.toLowerCase();
+              return CADASTRE_PARCELS_STORE.find((p) => p.id === lower);
+            },
+            lookupBySg26: async (code) => {
+              if (code === 'C016_OUTAGE_503') {
+                throw new CoctCadastreUnavailableError('timeout');
+              }
+              return { status: 'not_found' };
+            },
+            lookupByErf: async () => ({ status: 'not_found' }),
+          }
+        );
+
+        if (!canonicalParcelResult.ok) {
+          return res.status(canonicalParcelResult.status).json({
+            error: canonicalParcelResult.message,
+            code: canonicalParcelResult.code,
+          });
+        }
+
+        const canonicalPayload = buildCanonicalSealDossierPayload(
+          payload,
+          canonicalParcelResult.parcel
+        );
+        const mapped = mapDossierToSealPayload(
+          canonicalPayload,
+          canonicalParcelResult.parcel.coordinates,
+          (req as any).auth.identity.tenantId
+        );
+        if (isSealMappingFailure(mapped)) {
+          return res.status(400).json({ code: mapped.code });
+        }
+        const seal = createReportSealRecord(mapped.canonical, {
+          parcelId: sg26,
+          reportType: 'due_diligence_dossier',
+          generatedByUserId: (req as any).auth.identity.uid,
+          expiresAt: null,
+        });
+        savedSeals.push(seal);
+        return res.json({
+          status: 'sealed',
+          sealId: seal.id,
+          shortCode: seal.shortCode,
+          verificationPath: `/api/reports/verify/${seal.shortCode}`,
+        });
+      }
+    );
+
+    const server = http.createServer(app);
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const port = (server.address() as { port: number }).port;
+    const baseUrl = `http://127.0.0.1:${port}`;
+
+    try {
+      const forgedValuation = 10_000_000;
+      const forgedRates = coctFY2025(forgedValuation, 'SR1').monthlyPropertyRatesZar;
+      const makeForgedBody = (sg26: string) => ({
+        coordinates: [18.4241, -33.9249],
+        dossierPayload: {
+          dossierProfile: 'TIER_2_FEASIBILITY',
+          generatedAt: '2026-12-28T00:00:00.000Z',
+          property: { sg26Code: sg26, erfNumber: '9999', suburb: 'ForgedSuburbMarker' },
+          zoning: { code: 'GB7' },
+          municipalRates: {
+            valuationZar: forgedValuation,
+            promulgatedModel: { monthlyRatesZar: forgedRates },
+          },
+        },
+      });
+
+      // 1. Free-tier user without paid subscription or per-parcel token -> HTTP 402
+      const freeResp = await fetch(`${baseUrl}/api/permitwise/parcels/WCGP-1029/dossier`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer free-caller' },
+        body: JSON.stringify(makeForgedBody('WCGP-1029')),
+      });
+      assert.equal(freeResp.status, 402);
+      assert.equal(savedSeals.length, 0);
+
+      // 2. Entitled user sealing unverifiable sg26 -> HTTP 404 (no seal written)
+      const unknownResp = await fetch(`${baseUrl}/api/permitwise/parcels/C016000000000000999900000/dossier`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer paid-caller' },
+        body: JSON.stringify(makeForgedBody('C016000000000000999900000')),
+      });
+      assert.equal(unknownResp.status, 404);
+      assert.equal((await unknownResp.json() as { code: string }).code, 'PARCEL_NOT_VERIFIED');
+      assert.equal(savedSeals.length, 0);
+
+      // 3. Cadastre outage/timeout -> fail closed with HTTP 503 (no seal written)
+      const outageResp = await fetch(`${baseUrl}/api/permitwise/parcels/C016_OUTAGE_503/dossier`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer paid-caller' },
+        body: JSON.stringify(makeForgedBody('C016_OUTAGE_503')),
+      });
+      assert.equal(outageResp.status, 503);
+      assert.equal((await outageResp.json() as { code: string }).code, 'CADASTRE_VERIFICATION_UNAVAILABLE');
+      assert.equal(savedSeals.length, 0);
+
+      // 4. Entitled paid subscriber sending forged suburb/valuation/zoning -> authoritative values sealed
+      const paidResp = await fetch(`${baseUrl}/api/permitwise/parcels/WCGP-1029/dossier`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer paid-caller' },
+        body: JSON.stringify(makeForgedBody('WCGP-1029')),
+      });
+      assert.equal(paidResp.status, 200);
+      assert.equal(savedSeals.length, 1);
+      const sealed = savedSeals[0];
+      assert.equal(sealed.erfNumber, '1029');
+      assert.equal(sealed.allotmentArea, 'Cafda Village, Retreat');
+      assert.equal(sealed.valuationZar, 1_450_000);
+      assert.equal(sealed.monthlyRatesZar, coctFY2025(1_450_000, 'SR1').monthlyPropertyRatesZar);
+      assert.equal(sealed.zoningCode, 'SR1');
+      assert.deepEqual(sealed.coordinates, [18.472, -34.058]);
+      assert.equal(sealed.canonicalJson.includes('ForgedSuburbMarker'), false);
+
+      // 5. Free-tier user WITH valid per-parcel unlock token -> succeeds with authoritative values
+      const tokenResp = await fetch(`${baseUrl}/api/permitwise/parcels/WCGP-1029/dossier`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: 'Bearer free-caller',
+          'x-capewise-entitlement-token': validParcelToken,
+        },
+        body: JSON.stringify(makeForgedBody('WCGP-1029')),
+      });
+      assert.equal(tokenResp.status, 200);
+      assert.equal(savedSeals.length, 2);
+      assert.equal(savedSeals[1].allotmentArea, 'Cafda Village, Retreat');
+      assert.equal(savedSeals[1].valuationZar, 1_450_000);
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  });
+
+  it('server.ts mounts dossierEntitlementMiddleware and server-side parcel verification on the live dossier seal route, and modal forwards entitlement token + handles 402', () => {
+    const serverSrc = readRepoFile('server.ts');
+    const block = routeBlock(serverSrc, "app.post('/api/permitwise/parcels/:sg26/dossier'");
+    assert.ok(block.includes('dossierEntitlementMiddleware'), 'live dossier route must mount dossierEntitlementMiddleware');
+    const resolveIdx = block.indexOf('resolveCanonicalSealParcel(');
+    const buildIdx = block.indexOf('buildCanonicalSealDossierPayload(');
+    const saveIdx = block.indexOf('sealStore.saveSeal(');
+    assert.ok(resolveIdx > 0, 'live dossier route must call resolveCanonicalSealParcel');
+    assert.ok(buildIdx > resolveIdx, 'live dossier route must build canonical dossier payload');
+    assert.ok(saveIdx > buildIdx, 'live dossier route must save seal only after canonical resolution');
+
+    const modalSrc = readRepoFile('src/components/planning/permitwise/FeasibilityDossierExportModal.tsx');
+    const registerStart = modalSrc.indexOf('const handleRegisterSeal');
+    const registerBlock = modalSrc.slice(registerStart, registerStart + 2200);
+    assert.ok(
+      registerBlock.includes("'x-capewise-entitlement-token'"),
+      'handleRegisterSeal must forward x-capewise-entitlement-token when available'
+    );
+    assert.ok(
+      registerBlock.includes('resp.status === 402'),
+      'handleRegisterSeal must handle HTTP 402 by prompting checkout/upgrade'
+    );
+  });
+});
+

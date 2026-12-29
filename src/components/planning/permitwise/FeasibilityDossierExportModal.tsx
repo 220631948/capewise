@@ -128,6 +128,7 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
   const [sealState, setSealState] = useState<'idle' | 'registering' | 'registered' | 'error'>('idle');
   const [sealInfo, setSealInfo] = useState<{ shortCode: string; verificationPath: string } | null>(null);
   const [sealError, setSealError] = useState<string | null>(null);
+  const [sealRequiresEntitlement, setSealRequiresEntitlement] = useState(false);
   const [isCommercialCheckoutOpen, setIsCommercialCheckoutOpen] = useState(false);
   const [guestEntitledToken, setGuestEntitledToken] = useState<string | null>(null);
 
@@ -190,6 +191,7 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
     setSealState('idle');
     setSealInfo(null);
     setSealError(null);
+    setSealRequiresEntitlement(false);
     setPdfError(null);
 
     const compileDossier = async () => {
@@ -311,15 +313,21 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
 
     setSealState('registering');
     setSealError(null);
+    setSealRequiresEntitlement(false);
     try {
+      const headers: Record<string, string> = {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${idToken}`,
+      };
+      if (effectiveToken) {
+        headers['x-capewise-entitlement-token'] = effectiveToken;
+      }
+
       const resp = await fetch(
         resolveApiUrl(`/api/permitwise/parcels/${encodeURIComponent(dossier.property.sg26Code)}/dossier`),
         {
           method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${idToken}`,
-          },
+          headers,
           body: JSON.stringify({
             dossierPayload: dossier,
             coordinates: [feature.center.lng, feature.center.lat],
@@ -330,6 +338,21 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
       if (!resp.ok) {
         if (resp.status === 401) {
           throw new Error('Sign-in required to register official cryptographic seal.');
+        }
+        if (resp.status === 402) {
+          const message = String(
+            json?.error ||
+              'An active workspace subscription or per-parcel unlock is required to register an official cryptographic seal.'
+          );
+          setSealRequiresEntitlement(true);
+          setSealError(message);
+          setSealState('error');
+          if (auth.currentUser) {
+            void startCheckout();
+          } else {
+            setIsCommercialCheckoutOpen(true);
+          }
+          return null;
         }
         throw new Error(String(json?.error || `Registration failed (HTTP ${resp.status})`));
       }
@@ -903,13 +926,30 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
                       <p className="text-[10px] text-state-error" role="alert">
                         {sealError}
                       </p>
-                      <button
-                        type="button"
-                        onClick={() => handleRegisterSeal()}
-                        className="min-h-6 text-[10px] font-bold text-primary-600 hover:text-primary-700 cursor-pointer"
-                      >
-                        Retry
-                      </button>
+                      <div className="flex items-center gap-2 shrink-0">
+                        {sealRequiresEntitlement && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (!auth.currentUser) {
+                                setIsCommercialCheckoutOpen(true);
+                              } else {
+                                void startCheckout();
+                              }
+                            }}
+                            className="min-h-6 text-[10px] font-bold text-primary-600 hover:text-primary-700 cursor-pointer"
+                          >
+                            Unlock / Upgrade
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => handleRegisterSeal()}
+                          className="min-h-6 text-[10px] font-bold text-primary-600 hover:text-primary-700 cursor-pointer"
+                        >
+                          Retry
+                        </button>
+                      </div>
                     </div>
                   )}
                 </div>

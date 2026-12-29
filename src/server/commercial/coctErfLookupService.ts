@@ -84,6 +84,7 @@ export class CoctCadastreUnavailableError extends Error {
 }
 
 const VALID_ERF_PATTERN = /^[A-Z0-9\-/ ]{1,32}$/i;
+const VALID_SG26_PATTERN = /^[A-Z0-9\-_]{3,64}$/i;
 
 function extractCentroidFromGeometry(geometry: any): [number, number] | null {
   if (!geometry || typeof geometry !== 'object') return null;
@@ -384,6 +385,109 @@ export async function lookupLiveCoctErf(
     parcel: {
       sg26Code,
       erfNumber: String(props.PRTY_NMBR || erfNumber).trim(),
+      suburb: resolvedSuburb,
+      municipality: 'City of Cape Town',
+      extentM2,
+      zoning,
+      address: buildAddress(props),
+      coordinates,
+      landParcelKey,
+      wardName: props.WARD_NAME ? String(props.WARD_NAME).trim() : undefined,
+      source: 'coct-property-featureserver',
+    },
+  };
+}
+
+/**
+ * Queries live City of Cape Town ArcGIS Property & Zoning FeatureServers by SG26_CODE.
+ * Fails closed with CoctCadastreUnavailableError on upstream errors or timeouts.
+ */
+export async function lookupLiveCoctParcelBySg26(
+  rawSg26: string,
+  options?: CoctLookupOptions
+): Promise<CoctErfLookupResult> {
+  const sg26 = String(rawSg26 || '').trim().toUpperCase();
+  if (!sg26 || !VALID_SG26_PATTERN.test(sg26)) {
+    return { status: 'not_found' };
+  }
+
+  const fetchFn = options?.fetchFn ?? globalThis.fetch;
+  const timeoutMs = options?.timeoutMs ?? 12000;
+
+  const escapedSg26 = escapeSqlLiteral(sg26);
+  const queryParams = new URLSearchParams({
+    f: 'geojson',
+    where: `SG26_CODE = '${escapedSg26}'`,
+    outFields:
+      'OBJECTID,SG26_CODE,SL_LAND_PRCL_KEY,ADR_NO,ADR_NO_SFX,STR_NAME,LU_STR_NAME_TYPE,OFC_SBRB_NAME,ALT_NAME,WARD_NAME,PRTY_NMBR,ZONING,Shape__Area',
+    returnGeometry: 'true',
+    outSR: '4326',
+    resultRecordCount: '5',
+  });
+
+  const url = `${CCT_OPEN_DATA_CONFIG.parcelsEndpoint}/query?${queryParams.toString()}`;
+
+  let response: Response;
+  try {
+    response = await fetchFn(url, {
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+  } catch (err: unknown) {
+    const msg = err instanceof Error ? err.message : 'network error';
+    throw new CoctCadastreUnavailableError(
+      `City of Cape Town cadastre service unreachable: ${msg}`
+    );
+  }
+
+  if (!response.ok) {
+    throw new CoctCadastreUnavailableError(
+      `City of Cape Town cadastre service returned HTTP ${response.status}`
+    );
+  }
+
+  let data: Record<string, unknown>;
+  try {
+    data = (await response.json()) as Record<string, unknown>;
+  } catch {
+    throw new CoctCadastreUnavailableError('City of Cape Town cadastre service returned invalid JSON');
+  }
+
+  if (data?.error && typeof data.error === 'object') {
+    const errObj = data.error as { message?: string };
+    throw new CoctCadastreUnavailableError(
+      `City of Cape Town cadastre query error: ${errObj.message || 'upstream error'}`
+    );
+  }
+
+  const features: Array<{ properties?: Record<string, unknown>; geometry?: unknown }> = Array.isArray(data?.features)
+    ? (data.features as Array<{ properties?: Record<string, unknown>; geometry?: unknown }>)
+    : [];
+  if (features.length === 0) {
+    return { status: 'not_found' };
+  }
+
+  const matchedFeature = features[0];
+  const props = matchedFeature.properties || {};
+  const coordinates = extractCentroidFromGeometry(matchedFeature.geometry);
+  const landParcelKey = props.SL_LAND_PRCL_KEY ? String(props.SL_LAND_PRCL_KEY).trim() : undefined;
+
+  let zoning = String(props.ZONING || '').trim();
+  if (!zoning) {
+    zoning = await fetchZoningForParcel({ landParcelKey, coordinates }, fetchFn, Math.min(timeoutMs, 8000));
+  }
+
+  const rawArea = Number(props.Shape__Area ?? props['SHAPE.STArea()'] ?? props.AREA_SQM);
+  const extentM2 = Number.isFinite(rawArea) && rawArea > 0 ? Math.round(rawArea) : null;
+  const resolvedSg26 = String(
+    props.SG26_CODE || props.SL_LAND_PRCL_KEY || props.OBJECTID || sg26
+  ).trim();
+  const resolvedSuburb = normalizeSuburb(props) || 'Cape Town';
+
+  return {
+    status: 'found',
+    parcel: {
+      sg26Code: resolvedSg26,
+      erfNumber: String(props.PRTY_NMBR || '').trim(),
       suburb: resolvedSuburb,
       municipality: 'City of Cape Town',
       extentM2,
