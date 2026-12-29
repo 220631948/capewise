@@ -75,6 +75,11 @@
 #     `gh pr merge --disable-auto` (idempotently) whenever `do-not-merge`,
 #     `manual-review`, `no-automerge`, missing `auto-merge`, or `HIGH_RISK`
 #     is detected so armed PRs are immediately disarmed.
+#   - 2026-12-28: filtered `labeled`/`unlabeled` events to merge-relevant
+#     labels (`auto-merge`, `do-not-merge`, `manual-review`, `no-automerge`)
+#     and added an early exit before `/pulls/$PR_NUMBER/files` for closed,
+#     non-`master`, or unmanaged PRs lacking both `auto-merge` and an active
+#     `autoMergeRequest`.
 #
 # AI AGENT NOTES:
 #   - Never widen security-sensitive path patterns without a PR review
@@ -113,10 +118,19 @@ jobs:
     name: Evaluate PR for auto-merge
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    # Only run on PRs targeting master
+    # Only run on PRs targeting master, and ignore non-merge label changes
     if: >
       github.event_name == 'workflow_dispatch' ||
-      github.event.pull_request.base.ref == 'master'
+      (
+        github.event.pull_request.base.ref == 'master' &&
+        (
+          (github.event.action != 'labeled' && github.event.action != 'unlabeled') ||
+          github.event.label.name == 'auto-merge' ||
+          github.event.label.name == 'do-not-merge' ||
+          github.event.label.name == 'manual-review' ||
+          github.event.label.name == 'no-automerge'
+        )
+      )
     permissions:
       contents: write
       pull-requests: write
@@ -132,6 +146,7 @@ jobs:
           if [[ -z "$PR_NUMBER" ]]; then
             echo "No PR number available (manual dispatch without input). Exiting."
             echo "skip=true" >> "$GITHUB_OUTPUT"
+            echo "skip_reason=no_pr_number" >> "$GITHUB_OUTPUT"
             exit 0
           fi
 
@@ -153,6 +168,30 @@ jobs:
           MERGEABLE=$(echo "$PR_JSON" | jq -r '.mergeable')
           LABELS_JSON=$(echo "$PR_JSON" | jq -c '[.labels[].name]')
           HAS_AUTOMERGE=$(echo "$PR_JSON" | jq -r 'if .autoMergeRequest != null then "true" else "false" end')
+          HAS_AUTO_MERGE_LABEL=$(printf '%s\n' "$LABELS_JSON" | jq -r 'if type == "array" then (any(. == "auto-merge") | tostring) else "unknown" end' 2>/dev/null || echo "unknown")
+
+          # Early exit before paginated /files lookup for closed, non-master, or unmanaged PRs.
+          # Armed PRs (HAS_AUTOMERGE == true) always continue so fail-closed disarming still runs.
+          if [[ "$STATE" != "OPEN" ]]; then
+            echo "PR #$PR_NUMBER is not open (state: $STATE). Skipping before file lookup."
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            echo "skip_reason=not_open" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          if [[ "$BASE_REF" != "master" ]]; then
+            echo "PR #$PR_NUMBER targets '$BASE_REF', not master. Skipping before file lookup."
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            echo "skip_reason=non_master_base" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          if [[ "$HAS_AUTO_MERGE_LABEL" == "false" && "$HAS_AUTOMERGE" == "false" ]]; then
+            echo "PR #$PR_NUMBER lacks both 'auto-merge' label and active autoMergeRequest. Skipping before file lookup."
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            echo "skip_reason=unmanaged_pr" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
 
           # Changed file paths for security classification (paginated to cover >100 files)
           CHANGED_FILES=$(gh api --paginate \
@@ -176,8 +215,10 @@ jobs:
       - name: Check skip condition
         if: steps.pr_meta.outputs.skip == 'true'
         shell: bash
+        env:
+          SKIP_REASON: ${{ steps.pr_meta.outputs.skip_reason }}
         run: |
-          echo "Skipping: no PR number to process."
+          echo "Skipping auto-merge evaluation (${SKIP_REASON:-no_pr_number})."
           exit 0
 
       - name: Gate — evaluate PR eligibility

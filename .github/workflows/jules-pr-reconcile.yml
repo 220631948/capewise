@@ -2,9 +2,9 @@
 # FILE: .github/workflows/jules-pr-reconcile.yml
 # PURPOSE:
 #   Persistent, lightweight PR reconciliation loop.
-#   Runs on a schedule and on PR events to process the open
-#   PR backlog, detect stale/duplicate situations, manage
-#   safe branch updates, and surface actionable blockers.
+#   Runs on a schedule, master pushes, and manual dispatch to
+#   process the open PR backlog, detect stale/duplicate situations,
+#   manage safe branch updates, and surface actionable blockers.
 #
 # RESPONSIBILITIES:
 #   1. Enumerate all open PRs against master
@@ -27,7 +27,7 @@
 #
 # SCHEDULING:
 #   - Every 30 minutes: lightweight CI status sweep
-#   - PR events: immediate re-evaluation on label changes
+#   - Push to master: coalesced post-merge conflict triage and sweep
 #   - Manual dispatch: full sweep on demand
 #
 # ALERT POLICY:
@@ -65,6 +65,11 @@
 #     targeting `master`, and extended the settings health check to
 #     report `AUTOMATION_APP_ID` and `AUTOMATION_APP_PRIVATE_KEY`
 #     configuration status.
+#   - 2026-12-28: removed `pull_request` triggers so individual PR close
+#     and label events never trigger O(N) repo sweeps; added coalesced
+#     `push` on `master`, serialized sweeps under a single repository
+#     concurrency group (`${{ github.workflow }}-sweep`), and skipped
+#     `auto-merge-jules.yml` dispatches when `autoMergeRequest` is non-null.
 #
 # AI AGENT NOTES:
 #   - Keep this workflow cheap: it reads metadata and bare Git objects,
@@ -80,13 +85,9 @@ on:
   schedule:
     # Every 30 minutes
     - cron: '*/30 * * * *'
-  pull_request:
-    types:
-      - labeled
-      - unlabeled
-      - ready_for_review
-      - reopened
-      - closed
+  push:
+    branches:
+      - master
   workflow_dispatch:
 
 permissions:
@@ -95,8 +96,8 @@ permissions:
   actions: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || 'sweep' }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: ${{ github.workflow }}-sweep
+  cancel-in-progress: false
 
 jobs:
   conflict-triage:
@@ -345,7 +346,7 @@ jobs:
             --repo "${{ github.repository }}" \
             --state open \
             --limit 100 \
-            --json number,title,isDraft,labels,headRefName,baseRefName,mergeable,headRefOid,state \
+            --json number,title,isDraft,labels,headRefName,baseRefName,mergeable,headRefOid,state,autoMergeRequest \
             2>&1)
 
           PR_COUNT=$(echo "$OPEN_PRS" | jq 'length')
@@ -444,6 +445,7 @@ jobs:
             MERGEABLE=$(echo "$pr" | jq -r '.mergeable')
             HEAD_SHA=$(echo "$pr" | jq -r '.headRefOid')
             BASE_REF=$(echo "$pr" | jq -r '.baseRefName')
+            HAS_AUTO_MERGE_REQUEST=$(printf '%s\n' "$pr" | jq -r 'if .autoMergeRequest != null then "true" else "false" end')
 
             # Skip non-master targeting PRs
             if [[ "$BASE_REF" != "master" ]]; then
@@ -527,24 +529,33 @@ jobs:
             fi
 
             if [[ "$CI_CONCLUSION" == "success" && "$IS_DRAFT" == "false" ]]; then
-              echo "| #$PR_NUM | $PR_TITLE | false | $MERGEABLE | ✅ passed | 🚀 Triggering auto-merge |" >> "$GITHUB_STEP_SUMMARY"
-              ELIGIBLE_COUNT=$((ELIGIBLE_COUNT + 1))
-              # Dispatch auto-merge workflow for this PR
-              gh workflow run auto-merge-jules.yml \
-                --repo "$REPO" \
-                --field pr_number="$PR_NUM" \
-                2>&1 || true
+              if [[ "$HAS_AUTO_MERGE_REQUEST" == "true" ]]; then
+                echo "| #$PR_NUM | $PR_TITLE | false | $MERGEABLE | ✅ passed | ✅ Auto-merge already armed |" >> "$GITHUB_STEP_SUMMARY"
+                ELIGIBLE_COUNT=$((ELIGIBLE_COUNT + 1))
+              else
+                echo "| #$PR_NUM | $PR_TITLE | false | $MERGEABLE | ✅ passed | 🚀 Triggering auto-merge |" >> "$GITHUB_STEP_SUMMARY"
+                ELIGIBLE_COUNT=$((ELIGIBLE_COUNT + 1))
+                # Dispatch auto-merge workflow for this PR
+                gh workflow run auto-merge-jules.yml \
+                  --repo "$REPO" \
+                  --field pr_number="$PR_NUM" \
+                  2>&1 || true
+              fi
             elif [[ "$ACTION_REQUIRED_SUITES" -gt 0 ]]; then
               echo "::warning::PR #$PR_NUM (head ${HEAD_SHA:0:8}) has $ACTION_REQUIRED_SUITES check suite(s) in action_required with 0 'CI & Security Checks' runs. See docs/operations/github-automation-app.md."
               echo "| #$PR_NUM | $PR_TITLE | $IS_DRAFT | $MERGEABLE | ⚠️ action_required | 🔒 CI deadlocked (action_required) — see \`docs/operations/github-automation-app.md\` |" >> "$GITHUB_STEP_SUMMARY"
               DEADLOCKED_COUNT=$((DEADLOCKED_COUNT + 1))
             elif [[ "$IS_DRAFT" == "true" ]]; then
-              echo "| #$PR_NUM | $PR_TITLE | true | $MERGEABLE | $CI_CONCLUSION | 📝 Draft — will promote after CI |" >> "$GITHUB_STEP_SUMMARY"
-              # If draft + auto-merge label, trigger the workflow to promote it
-              gh workflow run auto-merge-jules.yml \
-                --repo "$REPO" \
-                --field pr_number="$PR_NUM" \
-                2>&1 || true
+              if [[ "$HAS_AUTO_MERGE_REQUEST" == "true" ]]; then
+                echo "| #$PR_NUM | $PR_TITLE | true | $MERGEABLE | $CI_CONCLUSION | ✅ Auto-merge already armed |" >> "$GITHUB_STEP_SUMMARY"
+              else
+                echo "| #$PR_NUM | $PR_TITLE | true | $MERGEABLE | $CI_CONCLUSION | 📝 Draft — will promote after CI |" >> "$GITHUB_STEP_SUMMARY"
+                # If draft + auto-merge label, trigger the workflow to promote it
+                gh workflow run auto-merge-jules.yml \
+                  --repo "$REPO" \
+                  --field pr_number="$PR_NUM" \
+                  2>&1 || true
+              fi
             elif [[ "$CI_CONCLUSION" == "failure" ]]; then
               echo "| #$PR_NUM | $PR_TITLE | $IS_DRAFT | $MERGEABLE | ❌ failed | 🔧 Jules CI Fixer should intervene |" >> "$GITHUB_STEP_SUMMARY"
               BLOCKED_COUNT=$((BLOCKED_COUNT + 1))
@@ -637,7 +648,6 @@ jobs:
           REPO: ${{ github.repository }}
           HAS_AUTOMATION_APP_ID: ${{ secrets.AUTOMATION_APP_ID != '' }}
           HAS_AUTOMATION_APP_PRIVATE_KEY: ${{ secrets.AUTOMATION_APP_PRIVATE_KEY != '' }}
-          IS_FORK_PR: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository }}
         run: |
           {
             echo ""
@@ -680,9 +690,7 @@ jobs:
           fi
 
           # Report GitHub App automation secret presence without logging values.
-          if [[ "$IS_FORK_PR" == "true" ]]; then
-            echo "- ℹ️ GitHub App automation secrets: check skipped on fork pull_request event" >> "$GITHUB_STEP_SUMMARY"
-          elif [[ "$HAS_AUTOMATION_APP_ID" == "true" && "$HAS_AUTOMATION_APP_PRIVATE_KEY" == "true" ]]; then
+          if [[ "$HAS_AUTOMATION_APP_ID" == "true" && "$HAS_AUTOMATION_APP_PRIVATE_KEY" == "true" ]]; then
             echo "- ✅ GitHub App automation secrets: \`AUTOMATION_APP_ID\` and \`AUTOMATION_APP_PRIVATE_KEY\` configured" >> "$GITHUB_STEP_SUMMARY"
           else
             MISSING_SECRETS=()
