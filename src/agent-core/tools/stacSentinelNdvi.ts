@@ -35,6 +35,8 @@
  *   - 2026-11-07 (PBI-054): removed the sun-elevation/cloud-cover "mean NDVI"
  *     approximation; the tool reports indexComputed: false instead of presenting
  *     an unmeasured number as a Tier-1 observation.
+ *   - 2026-12-28: Added bbox array/finite/order validation, daysLookback
+ *     clamping (1-365), and 2 MB bounded JSON parsing.
  *
  * AI AGENT NOTES:
  *   - Never synthesize fake NDVI values (Zero-Mock Policy).
@@ -75,10 +77,21 @@ export interface StacSentinelNdviOutput {
 }
 
 const STAC_TIMEOUT_MS = 8_000;
+const DEFAULT_DAYS_LOOKBACK = 30;
+const MIN_DAYS_LOOKBACK = 1;
+const MAX_DAYS_LOOKBACK = 365;
+const MAX_RESPONSE_BYTES = 2_000_000;
 const STAC_ENDPOINTS: readonly string[] = [
   "https://earth-search.aws.element84.com/v1/search",
   "https://planetarycomputer.microsoft.com/api/stac/v1/search",
 ];
+
+class StacResponseSizeError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "StacResponseSizeError";
+  }
+}
 
 function buildBoundedSignal(parentSignal?: AbortSignal): AbortSignal {
   const timeoutSignal = AbortSignal.timeout(STAC_TIMEOUT_MS);
@@ -86,6 +99,29 @@ function buildBoundedSignal(parentSignal?: AbortSignal): AbortSignal {
     return timeoutSignal;
   }
   return AbortSignal.any([parentSignal, timeoutSignal]);
+}
+
+async function readBoundedStacJson(res: Response): Promise<{ features?: unknown[] }> {
+  const contentLengthHeader = res.headers?.get?.("content-length");
+  if (
+    contentLengthHeader !== null &&
+    contentLengthHeader !== undefined &&
+    contentLengthHeader.trim() !== ""
+  ) {
+    const contentLength = Number(contentLengthHeader);
+    if (Number.isFinite(contentLength) && contentLength > MAX_RESPONSE_BYTES) {
+      throw new StacResponseSizeError(
+        `STAC response exceeded ${MAX_RESPONSE_BYTES} byte limit`
+      );
+    }
+  }
+  const text = await res.text();
+  if (new TextEncoder().encode(text).byteLength > MAX_RESPONSE_BYTES) {
+    throw new StacResponseSizeError(
+      `STAC response exceeded ${MAX_RESPONSE_BYTES} byte limit`
+    );
+  }
+  return JSON.parse(text) as { features?: unknown[] };
 }
 
 export function createStacSentinelNdviTool(
@@ -110,8 +146,10 @@ export function createStacSentinelNdviTool(
         },
         daysLookback: {
           type: "number",
-          default: 30,
-          description: "Days to look back for cloud-free scene (default 30)",
+          default: DEFAULT_DAYS_LOOKBACK,
+          minimum: MIN_DAYS_LOOKBACK,
+          maximum: MAX_DAYS_LOOKBACK,
+          description: "Days to look back for cloud-free scene (default 30, clamped 1-365)",
         },
       },
       required: ["bbox"],
@@ -121,7 +159,25 @@ export function createStacSentinelNdviTool(
     requiresAuth: true,
     egress: ["earth-search.aws.element84.com", "planetarycomputer.microsoft.com"],
     handler: async (input, ctx: AgentToolContext): Promise<ToolResult> => {
+      if (!Array.isArray(input.bbox) || input.bbox.length !== 4) {
+        throw new Error(
+          "Bounding box must be a 4-element array [minLng, minLat, maxLng, maxLat]"
+        );
+      }
+
       const [minLng, minLat, maxLng, maxLat] = input.bbox;
+      if (
+        typeof minLng !== "number" ||
+        typeof minLat !== "number" ||
+        typeof maxLng !== "number" ||
+        typeof maxLat !== "number" ||
+        !Number.isFinite(minLng) ||
+        !Number.isFinite(minLat) ||
+        !Number.isFinite(maxLng) ||
+        !Number.isFinite(maxLat)
+      ) {
+        throw new Error("Bounding box coordinates must be finite numbers");
+      }
 
       const centerLng = (minLng + maxLng) / 2;
       const centerLat = (minLat + maxLat) / 2;
@@ -132,11 +188,25 @@ export function createStacSentinelNdviTool(
         throw new Error("Null-Island guardrail: refusing to query satellite data for [0,0]");
       }
 
+      if (minLng >= maxLng || minLat >= maxLat) {
+        throw new Error("Bounding box must satisfy minLng < maxLng and minLat < maxLat");
+      }
+
       if (minLng < -180 || maxLng > 180 || minLat < -90 || maxLat > 90) {
         throw new Error("Bounding box coordinates out of valid WGS84 range");
       }
 
-      const days = input.daysLookback ?? 30;
+      if (ctx.signal?.aborted) {
+        const abortErr = new Error("STAC Sentinel-2 search aborted");
+        abortErr.name = "AbortError";
+        throw abortErr;
+      }
+
+      const rawDays =
+        typeof input.daysLookback === "number" && Number.isFinite(input.daysLookback)
+          ? Math.trunc(input.daysLookback)
+          : DEFAULT_DAYS_LOOKBACK;
+      const days = Math.min(Math.max(rawDays, MIN_DAYS_LOOKBACK), MAX_DAYS_LOOKBACK);
       const now = nowFn();
       const startDate = new Date(now.getTime() - days * 24 * 60 * 60 * 1000);
       const datetime = `${startDate.toISOString()}/${now.toISOString()}`;
@@ -158,6 +228,11 @@ export function createStacSentinelNdviTool(
       const errors: string[] = [];
 
       for (const endpoint of STAC_ENDPOINTS) {
+        if (ctx.signal?.aborted) {
+          const abortErr = new Error("STAC Sentinel-2 search aborted");
+          abortErr.name = "AbortError";
+          throw abortErr;
+        }
         try {
           const res = await fetcher(endpoint, {
             method: "POST",
@@ -171,7 +246,7 @@ export function createStacSentinelNdviTool(
             continue;
           }
 
-          const data = await res.json();
+          const data = await readBoundedStacJson(res);
           succeeded = true;
           resolvedEndpoint = endpoint;
           if (data.features && data.features.length > 0) {
@@ -179,6 +254,13 @@ export function createStacSentinelNdviTool(
           }
           break;
         } catch (err) {
+          if (
+            ctx.signal?.aborted ||
+            err instanceof StacResponseSizeError ||
+            (err instanceof Error && err.name === "AbortError")
+          ) {
+            throw err;
+          }
           const detail = err instanceof Error ? err.message : String(err);
           errors.push(`${endpoint}: ${detail}`);
         }
