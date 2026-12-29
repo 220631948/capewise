@@ -995,3 +995,393 @@ test('POST /api/import/gis/normalize normalizes KML overlay, optionally triggers
     await new Promise<void>((resolve) => srv.close(() => resolve()));
   }
 });
+
+test('GET /api/import/:jobId/status?view=summary, /rows pagination with bounded Firestore reads, compact geometry, and byte-equivalent /export.csv', async () => {
+  const { buildEnrichedImportCsvContent } = await import('../../utils/enrichedImportCsv.ts');
+  type EnrichedRowShape = {
+    row: number;
+    status: 'matched' | 'ambiguous' | 'failed';
+    originalRow: Record<string, string | number | boolean | null>;
+    geometry: { type: string; coordinates?: unknown } | null;
+    provenance: string;
+    [key: string]: unknown;
+  };
+  type StoredDoc = Record<string, unknown>;
+
+  const writtenJobs: Record<string, StoredDoc> = {};
+  const writtenJobChunks: Record<string, Record<string, StoredDoc>> = {};
+  const writtenLayerFeatures: Record<string, StoredDoc[]> = {};
+
+  let parentDocReads = 0;
+  let singleChunkReads = 0;
+  let fullSubcollectionReads = 0;
+  const resetReadCounters = () => {
+    parentDocReads = 0;
+    singleChunkReads = 0;
+    fullSubcollectionReads = 0;
+  };
+
+  const mockDb = {
+    collection: (name: string) => ({
+      doc: (docId: string) => ({
+        set: async (data: StoredDoc) => {
+          if (name === 'import_jobs') {
+            writtenJobs[docId] = data;
+          }
+        },
+        get: async () => {
+          if (name === 'import_jobs') {
+            parentDocReads += 1;
+            const d = writtenJobs[docId];
+            return { id: docId, exists: Boolean(d), data: () => d };
+          }
+          return { id: docId, exists: false, data: () => undefined };
+        },
+        collection: (subName: string) => ({
+          doc: (subDocId: string) => ({
+            __colName: name,
+            __parentId: docId,
+            __subName: subName,
+            __subDocId: subDocId,
+            get: async () => {
+              if (name === 'import_jobs' && subName === 'rows') {
+                singleChunkReads += 1;
+                const chunkData = writtenJobChunks[docId]?.[subDocId];
+                return { id: subDocId, exists: Boolean(chunkData), data: () => chunkData };
+              }
+              return { id: subDocId, exists: false, data: () => undefined };
+            },
+          }),
+          get: async () => {
+            if (name === 'import_jobs' && subName === 'rows') {
+              fullSubcollectionReads += 1;
+              const chunksMap = writtenJobChunks[docId] ?? {};
+              return {
+                docs: Object.entries(chunksMap).map(([id, data]) => ({
+                  id,
+                  data: () => data,
+                })),
+              };
+            }
+            return { docs: [] };
+          },
+        }),
+      }),
+    }),
+    batch: () => {
+      const ops: Array<{ colName: string; parentId: string; subName: string; subDocId: string; data: StoredDoc }> = [];
+      return {
+        set: (
+          ref: { __colName: string; __parentId: string; __subName: string; __subDocId: string },
+          data: StoredDoc,
+        ) => {
+          ops.push({
+            colName: ref.__colName,
+            parentId: ref.__parentId,
+            subName: ref.__subName,
+            subDocId: ref.__subDocId,
+            data,
+          });
+        },
+        commit: async () => {
+          for (const op of ops) {
+            if (op.colName === 'import_jobs' && op.subName === 'rows') {
+              writtenJobChunks[op.parentId] = writtenJobChunks[op.parentId] ?? {};
+              writtenJobChunks[op.parentId][op.subDocId] = op.data;
+            } else if (op.colName === 'imported_geojson' && op.subName === 'features') {
+              writtenLayerFeatures[op.parentId] = writtenLayerFeatures[op.parentId] ?? [];
+              writtenLayerFeatures[op.parentId].push(op.data);
+            }
+          }
+        },
+      };
+    },
+  };
+
+  const buildServer = async () => {
+    const app = express();
+    app.use(express.json({ limit: '5mb' }));
+    app.use((r, _res, next) => {
+      const uid = r.headers['x-test-uid'] as string | undefined;
+      if (uid !== 'UNAUTHENTICATED') {
+        const tenant = (r.headers['x-test-tenant'] as string) || 'tenant-page';
+        (r as express.Request & { auth?: { identity: { uid: string; tenantId: string } } }).auth = {
+          identity: { uid: uid || 'user-page', tenantId: tenant },
+        };
+      }
+      next();
+    });
+    app.use(
+      createImportRouter({
+        getDb: () => mockDb as unknown as import('firebase-admin/firestore').Firestore,
+        getAdminApp: stubDeps.getAdminApp,
+        enrichmentDeps: {
+          maxConcurrency: 16,
+          queryParcelsByPoint: async (lng: number, lat: number) => [
+            {
+              type: 'Feature',
+              properties: {
+                PRTY_NMBR: `ERF-${Math.round((lng - 18.4) * 100000)}`,
+                OFC_SBRB_NAME: 'GREEN POINT',
+                FULL_ADR: '42 SOMERSET RD, "UNIT A", GREEN POINT',
+                Shape__Area: 610.25,
+              },
+              geometry: {
+                type: 'Polygon',
+                coordinates: [[
+                  [lng - 0.0001, lat - 0.0001],
+                  [lng + 0.0001, lat - 0.0001],
+                  [lng + 0.0001, lat + 0.0001],
+                  [lng - 0.0001, lat + 0.0001],
+                  [lng - 0.0001, lat - 0.0001],
+                ]],
+              },
+            },
+          ],
+          queryZoningByPoint: async () => ({
+            type: 'Feature',
+            properties: { INT_ZONE_CODE: 'GR4', INT_ZONE_DESC: 'General Residential 4 (GR4)' },
+            geometry: null as unknown as GeoJSON.Geometry,
+          }),
+        },
+      }),
+    );
+    const http = await import('node:http');
+    const srv = http.createServer(app);
+    srv.listen(0);
+    await new Promise<void>((resolve) => srv.once('listening', resolve));
+    const { port } = srv.address() as { port: number };
+    return { srv, url: `http://127.0.0.1:${port}` };
+  };
+
+  // Build 125 rows (3 chunks: 50 + 50 + 25), mixing matched and failed (Null Island [0,0] on every 10th row)
+  const batchRows = Array.from({ length: 125 }, (_, i) => {
+    const isFailed = (i + 1) % 10 === 0;
+    return {
+      client_ref: `REF-${i + 1}`,
+      notes: i % 3 === 0 ? 'Corner plot, "North" side' : 'Standard',
+      wkt: isFailed
+        ? 'POINT (0 0)'
+        : `POINT (${(18.41 + i * 0.0001).toFixed(5)} -33.91)`,
+    };
+  });
+
+  let jobId = '';
+  let resultLayerId = '';
+  let fullEnrichedRowsFromCreate: EnrichedRowShape[] = [];
+
+  // Instance 1: create job and test in-memory endpoints
+  const inst1 = await buildServer();
+  try {
+    const createRes = await fetch(`${inst1.url}/api/import/csv`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        fileName: 'portfolio_125.csv',
+        columnMapping: { wkt: 'wkt' },
+        rows: batchRows,
+      }),
+    });
+    assert.strictEqual(createRes.status, 200);
+    const created = (await createRes.json()) as {
+      jobId: string;
+      resultLayerId: string;
+      rowCount: number;
+      failedCount: number;
+      matchedCount: number;
+      enrichedRows: EnrichedRowShape[];
+    };
+    jobId = created.jobId;
+    resultLayerId = created.resultLayerId;
+    fullEnrichedRowsFromCreate = created.enrichedRows;
+
+    assert.strictEqual(created.rowCount, 125);
+    assert.strictEqual(created.failedCount, 12);
+    assert.strictEqual(created.matchedCount, 113);
+
+    // Compact geometry check on serialized response & persisted chunks
+    assert.deepEqual(created.enrichedRows[0].geometry, { type: 'Polygon' });
+    assert.strictEqual('coordinates' in (created.enrichedRows[0].geometry ?? {}), false);
+
+    const chunk0Parsed = JSON.parse(String(writtenJobChunks[jobId]['chunk-0'].rowsJson)) as EnrichedRowShape[];
+    assert.deepEqual(chunk0Parsed[0].geometry, { type: 'Polygon' });
+    assert.strictEqual('coordinates' in (chunk0Parsed[0].geometry ?? {}), false);
+
+    // Full GeoJSON coordinates MUST remain intact in imported_geojson/{layerId}/features
+    const layerFeatures = writtenLayerFeatures[resultLayerId] ?? [];
+    assert.strictEqual(layerFeatures.length, 113);
+    const firstFeatureGeom = layerFeatures[0].geometry as { type: string; coordinates?: unknown };
+    assert.strictEqual(firstFeatureGeom.type, 'Polygon');
+    assert.ok(Array.isArray(firstFeatureGeom.coordinates), 'imported_geojson features must keep full coordinates');
+
+    // In-memory ?view=summary omits enrichedRows and errorRows and is < 1 KiB
+    const memSummaryRes = await fetch(`${inst1.url}/api/import/${jobId}/status?view=summary`);
+    assert.strictEqual(memSummaryRes.status, 200);
+    const memSummaryText = await memSummaryRes.text();
+    assert.ok(Buffer.byteLength(memSummaryText, 'utf8') < 1024, 'summary payload must be < 1 KiB');
+    const memSummary = JSON.parse(memSummaryText) as Record<string, unknown>;
+    assert.strictEqual('enrichedRows' in memSummary, false);
+    assert.strictEqual('errorRows' in memSummary, false);
+    assert.strictEqual(memSummary.matchedCount, 113);
+    assert.strictEqual(memSummary.failedCount, 12);
+
+    // In-memory /export.csv matches buildEnrichedImportCsvContent byte-for-byte
+    const expectedFullCsv = buildEnrichedImportCsvContent(
+      fullEnrichedRowsFromCreate,
+      ['client_ref', 'notes', 'wkt'],
+    );
+    const expectedErrCsv = buildEnrichedImportCsvContent(
+      fullEnrichedRowsFromCreate,
+      ['client_ref', 'notes', 'wkt'],
+      { errorsOnly: true },
+    );
+
+    const memFullCsvRes = await fetch(`${inst1.url}/api/import/${jobId}/export.csv`);
+    assert.strictEqual(memFullCsvRes.status, 200);
+    assert.match(memFullCsvRes.headers.get('content-type') ?? '', /text\/csv/i);
+    assert.match(memFullCsvRes.headers.get('content-disposition') ?? '', /capewise_import_.*_enriched\.csv/);
+    const memFullCsvBuf = Buffer.from(await memFullCsvRes.arrayBuffer());
+    assert.strictEqual(
+      Buffer.compare(memFullCsvBuf, Buffer.from(expectedFullCsv, 'utf8')),
+      0,
+      'in-memory full CSV export must be byte-equivalent to buildEnrichedImportCsvContent',
+    );
+
+    const memErrCsvRes = await fetch(`${inst1.url}/api/import/${jobId}/export.csv?errorsOnly=true`);
+    assert.strictEqual(memErrCsvRes.status, 200);
+    assert.match(memErrCsvRes.headers.get('content-disposition') ?? '', /capewise_import_.*_errors\.csv/);
+    const memErrCsvBuf = Buffer.from(await memErrCsvRes.arrayBuffer());
+    assert.strictEqual(
+      Buffer.compare(memErrCsvBuf, Buffer.from(expectedErrCsv, 'utf8')),
+      0,
+      'in-memory errorsOnly CSV export must be byte-equivalent to buildEnrichedImportCsvContent',
+    );
+  } finally {
+    await new Promise<void>((resolve) => inst1.srv.close(() => resolve()));
+  }
+
+  type RowsPageBody = {
+    rows: EnrichedRowShape[];
+    hasMore: boolean;
+    nextCursor: string | null;
+    totalCount: number;
+  };
+
+  // Instance 2: empty in-memory map (simulating cache miss / restart) — verify Firestore read bounds
+  const inst2 = await buildServer();
+  try {
+    // 1. Summary status on cache miss reads ONLY parent doc (at most 1 Firestore read, 0 chunk reads)
+    resetReadCounters();
+    const summaryRes = await fetch(`${inst2.url}/api/import/${jobId}/status?view=summary`);
+    assert.strictEqual(summaryRes.status, 200);
+    const summaryText = await summaryRes.text();
+    assert.ok(Buffer.byteLength(summaryText, 'utf8') < 1024);
+    assert.strictEqual(parentDocReads, 1, 'summary status must perform exactly 1 parent doc read');
+    assert.strictEqual(singleChunkReads, 0, 'summary status must not read chunk docs');
+    assert.strictEqual(fullSubcollectionReads, 0, 'summary status must not scan rows subcollection');
+
+    // 2. Paginated /rows page 1 (limit=50, status=all) reads ONLY 1 parent + 1 chunk (NOT all 3 chunks!)
+    resetReadCounters();
+    const page1Res = await fetch(`${inst2.url}/api/import/${jobId}/rows?status=all&limit=50`);
+    assert.strictEqual(page1Res.status, 200);
+    const page1 = (await page1Res.json()) as RowsPageBody;
+    assert.strictEqual(page1.rows.length, 50);
+    assert.strictEqual(page1.hasMore, true);
+    assert.ok(typeof page1.nextCursor === 'string' && page1.nextCursor.length > 0);
+    assert.strictEqual(page1.totalCount, 125);
+    assert.strictEqual(page1.rows[0].row, 1);
+    assert.strictEqual(page1.rows[49].row, 50);
+    assert.deepEqual(page1.rows[0].geometry, { type: 'Polygon' });
+    assert.strictEqual('coordinates' in (page1.rows[0].geometry ?? {}), false);
+    assert.strictEqual(parentDocReads, 1);
+    assert.strictEqual(singleChunkReads, 1, 'page 1 of 50 rows must read only chunk-0, not all chunks');
+    assert.strictEqual(fullSubcollectionReads, 0, 'paginated rows must never call rowsCol.get()');
+
+    // Walk remaining pages to verify complete, ordered pagination
+    const page2Res = await fetch(
+      `${inst2.url}/api/import/${jobId}/rows?status=all&limit=50&cursor=${encodeURIComponent(page1.nextCursor)}`,
+    );
+    assert.strictEqual(page2Res.status, 200);
+    const page2 = (await page2Res.json()) as RowsPageBody;
+    assert.strictEqual(page2.rows.length, 50);
+    assert.strictEqual(page2.hasMore, true);
+    assert.strictEqual(page2.rows[0].row, 51);
+    assert.strictEqual(page2.rows[49].row, 100);
+
+    const page3Res = await fetch(
+      `${inst2.url}/api/import/${jobId}/rows?status=all&limit=50&cursor=${encodeURIComponent(page2.nextCursor ?? '')}`,
+    );
+    assert.strictEqual(page3Res.status, 200);
+    const page3 = (await page3Res.json()) as RowsPageBody;
+    assert.strictEqual(page3.rows.length, 25);
+    assert.strictEqual(page3.hasMore, false);
+    assert.strictEqual(page3.nextCursor, null);
+    assert.strictEqual(page3.rows[0].row, 101);
+    assert.strictEqual(page3.rows[24].row, 125);
+
+    // Filtered status=failed and status=errors pagination
+    const failedRes = await fetch(`${inst2.url}/api/import/${jobId}/rows?status=failed&limit=5`);
+    assert.strictEqual(failedRes.status, 200);
+    const failedPage = (await failedRes.json()) as RowsPageBody;
+    assert.strictEqual(failedPage.rows.length, 5);
+    assert.strictEqual(failedPage.totalCount, 12);
+    assert.strictEqual(failedPage.hasMore, true);
+    assert.ok(failedPage.rows.every((r) => r.status === 'failed'));
+
+    // Invalid status and invalid cursor return 400
+    const badStatusRes = await fetch(`${inst2.url}/api/import/${jobId}/rows?status=bogus`);
+    assert.strictEqual(badStatusRes.status, 400);
+    const badCursorRes = await fetch(`${inst2.url}/api/import/${jobId}/rows?cursor=not-valid-base64`);
+    assert.strictEqual(badCursorRes.status, 400);
+
+    // 3. Firestore streaming /export.csv is byte-equivalent to buildEnrichedImportCsvContent
+    const expectedFullCsv = buildEnrichedImportCsvContent(
+      fullEnrichedRowsFromCreate,
+      ['client_ref', 'notes', 'wkt'],
+    );
+    const expectedErrCsv = buildEnrichedImportCsvContent(
+      fullEnrichedRowsFromCreate,
+      ['client_ref', 'notes', 'wkt'],
+      { errorsOnly: true },
+    );
+
+    resetReadCounters();
+    const fsFullCsvRes = await fetch(`${inst2.url}/api/import/${jobId}/export.csv`);
+    assert.strictEqual(fsFullCsvRes.status, 200);
+    const fsFullCsvBuf = Buffer.from(await fsFullCsvRes.arrayBuffer());
+    assert.strictEqual(
+      Buffer.compare(fsFullCsvBuf, Buffer.from(expectedFullCsv, 'utf8')),
+      0,
+      'Firestore full CSV export must be byte-equivalent to buildEnrichedImportCsvContent',
+    );
+    assert.strictEqual(fullSubcollectionReads, 0, 'CSV export should stream chunk-by-chunk instead of rowsCol.get()');
+
+    const fsErrCsvRes = await fetch(`${inst2.url}/api/import/${jobId}/export.csv?errorsOnly=true`);
+    assert.strictEqual(fsErrCsvRes.status, 200);
+    const fsErrCsvBuf = Buffer.from(await fsErrCsvRes.arrayBuffer());
+    assert.strictEqual(
+      Buffer.compare(fsErrCsvBuf, Buffer.from(expectedErrCsv, 'utf8')),
+      0,
+      'Firestore errorsOnly CSV export must be byte-equivalent to buildEnrichedImportCsvContent',
+    );
+
+    // 4. Tenant isolation (404) & auth (401) across /status?view=summary, /rows, and /export.csv
+    for (const endpoint of [
+      `/api/import/${jobId}/status?view=summary`,
+      `/api/import/${jobId}/rows`,
+      `/api/import/${jobId}/export.csv`,
+    ]) {
+      const crossTenant = await fetch(`${inst2.url}${endpoint}`, {
+        headers: { 'x-test-tenant': 'tenant-other', 'x-test-uid': 'user-other' },
+      });
+      assert.strictEqual(crossTenant.status, 404, `cross-tenant ${endpoint} must return 404`);
+
+      const unauth = await fetch(`${inst2.url}${endpoint}`, {
+        headers: { 'x-test-uid': 'UNAUTHENTICATED' },
+      });
+      assert.strictEqual(unauth.status, 401, `unauthenticated ${endpoint} must return 401`);
+    }
+  } finally {
+    await new Promise<void>((resolve) => inst2.srv.close(() => resolve()));
+  }
+});

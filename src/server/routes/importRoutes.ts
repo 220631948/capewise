@@ -20,6 +20,13 @@
  *     ordered by creation time descending.
  *   - GET /api/import/:jobId/status: tenant-scoped poll for live
  *     batch progress with Firestore fallback after restarts/TTL eviction.
+ *     Supports `?view=summary` to return compact metadata with at most 1
+ *     Firestore read (skipping the `rows` subcollection).
+ *   - GET /api/import/:jobId/rows: tenant-scoped paginated row retrieval
+ *     (`cursor`, `limit`, `status`) reading only required chunks.
+ *   - GET /api/import/:jobId/export.csv: tenant-scoped streaming RFC4180
+ *     UTF-8 BOM CSV export (`errorsOnly`) byte-equivalent to
+ *     buildEnrichedImportCsvContent.
  *   - Zod request validation; structured JSON error contract.
  *   - Enforce 500-row and 100-field-per-row payload bounds.
  *
@@ -47,6 +54,11 @@
  *     columnMapping, fileName, createdAt, updatedAt }
  *
  * CHANGE NOTES:
+ *   - 2026-12-29: Added `?view=summary` to GET /api/import/:jobId/status,
+ *     added paginated GET /api/import/:jobId/rows and streaming
+ *     GET /api/import/:jobId/export.csv, and stripped unused
+ *     geometry.coordinates from persisted/serialized enrichedRows while
+ *     preserving full GeoJSON geometries in imported_geojson/{layerId}/features.
  *   - 2026-12-24: Persisted tenant-scoped import jobs in Firestore
  *     `import_jobs` with chunked `rows` subcollection, added
  *     GET /api/import/history, and added Firestore fallback to
@@ -66,6 +78,7 @@
  * ============================================================
  */
 
+import { once } from 'node:events';
 import { Router, Request, Response, NextFunction } from 'express';
 import { rateLimit } from 'express-rate-limit';
 import multer from 'multer';
@@ -81,6 +94,11 @@ import {
   type ImportColumnMapping,
 } from '../services/csvEnrichmentService.ts';
 import { toFirestoreTimestampMillis } from '../../lib/firestoreUtils.ts';
+import {
+  ENRICHED_IMPORT_CSV_BOM,
+  formatEnrichedImportCsvDataRow,
+  formatEnrichedImportCsvHeaderRow,
+} from '../../utils/enrichedImportCsv.ts';
 import {
   GisUploadValidationError,
   MAX_COMPRESSED_UPLOAD_BYTES,
@@ -98,6 +116,8 @@ const IMPORT_JOB_CHUNK_MAX_BYTES = 200_000;
 const MAX_PARENT_ERROR_ROWS = 500;
 const DEFAULT_HISTORY_LIMIT = 20;
 const MAX_HISTORY_LIMIT = 50;
+const DEFAULT_ROWS_PAGE_LIMIT = 50;
+const MAX_ROWS_PAGE_LIMIT = 200;
 const JOB_TTL_MS = 30 * 60 * 1000; // 30 minutes
 const STAGED_UPLOAD_TTL_MS = 15 * 60 * 1000; // 15 minutes
 
@@ -107,6 +127,20 @@ interface ImportErrorRow {
   reason: string;
   status?: 'failed' | 'ambiguous';
 }
+
+interface CompactGeometryMeta {
+  type: GeoJSON.GeoJsonTypes;
+}
+
+type CompactEnrichedRow = Omit<EnrichedRowResult, 'geometry'> & {
+  geometry: CompactGeometryMeta | null;
+};
+
+type RowStatusFilter = 'all' | 'matched' | 'ambiguous' | 'failed' | 'errors';
+
+type RowsPageCursor =
+  | { mode: 'memory'; index: number }
+  | { mode: 'chunk'; chunkIndex: number; rowOffset: number };
 
 interface ImportJob {
   jobId: string;
@@ -119,7 +153,9 @@ interface ImportJob {
   ambiguousCount: number;
   failedCount: number;
   errorRows: ImportErrorRow[];
-  enrichedRows: EnrichedRowResult[];
+  enrichedRows: CompactEnrichedRow[];
+  originalHeaders: string[];
+  rowChunkCount: number;
   resultLayerId: string | null;
   warning: string | null;
   columnMapping: ImportColumnMapping | null;
@@ -174,12 +210,115 @@ function normalizeColumnMapping(mapping: ImportColumnMapping | null | undefined)
   return Object.keys(cleaned).length > 0 ? cleaned : null;
 }
 
-function chunkEnrichedRows(rows: EnrichedRowResult[]): EnrichedRowResult[][] {
-  const chunks: EnrichedRowResult[][] = [];
-  let current: EnrichedRowResult[] = [];
+function compactEnrichedRow(row: EnrichedRowResult | CompactEnrichedRow): CompactEnrichedRow {
+  return {
+    ...row,
+    geometry: row.geometry?.type ? { type: row.geometry.type } : null,
+  };
+}
+
+function extractOriginalHeaders(rows: ReadonlyArray<{ originalRow?: Record<string, unknown> }>): string[] {
+  for (const row of rows) {
+    if (row.originalRow && typeof row.originalRow === 'object') {
+      const keys = Object.keys(row.originalRow);
+      if (keys.length > 0) return keys;
+    }
+  }
+  return [];
+}
+
+function parseRowStatusFilter(raw: unknown): RowStatusFilter | null {
+  if (raw === undefined || raw === null || raw === '') return 'all';
+  if (typeof raw !== 'string') return null;
+  const normalized = raw.trim().toLowerCase();
+  if (
+    normalized === 'all' ||
+    normalized === 'matched' ||
+    normalized === 'ambiguous' ||
+    normalized === 'failed' ||
+    normalized === 'errors'
+  ) {
+    return normalized;
+  }
+  return null;
+}
+
+function matchesRowStatusFilter(row: { status: string }, filter: RowStatusFilter): boolean {
+  if (filter === 'all') return true;
+  if (filter === 'errors') return row.status === 'ambiguous' || row.status === 'failed';
+  return row.status === filter;
+}
+
+function getTotalCountForFilter(
+  job: Pick<ImportJob, 'rowCount' | 'matchedCount' | 'ambiguousCount' | 'failedCount'>,
+  filter: RowStatusFilter,
+): number {
+  switch (filter) {
+    case 'matched':
+      return job.matchedCount;
+    case 'ambiguous':
+      return job.ambiguousCount;
+    case 'failed':
+      return job.failedCount;
+    case 'errors':
+      return job.ambiguousCount + job.failedCount;
+    default:
+      return job.rowCount;
+  }
+}
+
+function encodeRowsCursor(cursor: RowsPageCursor): string {
+  const payload =
+    cursor.mode === 'memory'
+      ? { m: cursor.index }
+      : { c: cursor.chunkIndex, o: cursor.rowOffset };
+  return Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
+}
+
+function decodeRowsCursor(raw: string): RowsPageCursor | null {
+  try {
+    const parsed = JSON.parse(Buffer.from(raw, 'base64url').toString('utf8')) as Record<string, unknown>;
+    if (
+      typeof parsed.c === 'number' &&
+      Number.isInteger(parsed.c) &&
+      parsed.c >= 0 &&
+      typeof parsed.o === 'number' &&
+      Number.isInteger(parsed.o) &&
+      parsed.o >= 0
+    ) {
+      return { mode: 'chunk', chunkIndex: parsed.c, rowOffset: parsed.o };
+    }
+    if (typeof parsed.m === 'number' && Number.isInteger(parsed.m) && parsed.m >= 0) {
+      return { mode: 'memory', index: parsed.m };
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+function parseChunkRows(chunkData: { rowsJson?: unknown; rows?: unknown } | undefined): CompactEnrichedRow[] {
+  if (typeof chunkData?.rowsJson === 'string') {
+    try {
+      const parsed = JSON.parse(chunkData.rowsJson) as Array<EnrichedRowResult | CompactEnrichedRow>;
+      return Array.isArray(parsed) ? parsed.map(compactEnrichedRow) : [];
+    } catch {
+      return [];
+    }
+  }
+  if (Array.isArray(chunkData?.rows)) {
+    return (chunkData.rows as Array<EnrichedRowResult | CompactEnrichedRow>).map(compactEnrichedRow);
+  }
+  return [];
+}
+
+function chunkEnrichedRows(rows: CompactEnrichedRow[]): CompactEnrichedRow[][] {
+  const chunks: CompactEnrichedRow[][] = [];
+  let current: CompactEnrichedRow[] = [];
   let currentBytes = 2; // "[]"
 
-  for (const row of rows) {
+  for (const rawRow of rows) {
+    const row = compactEnrichedRow(rawRow);
     const rowBytes = Buffer.byteLength(JSON.stringify(row), 'utf8') + 1;
     if (
       current.length > 0 &&
@@ -262,6 +401,7 @@ function serializeJobSummary(job: Pick<
   | 'ambiguousCount'
   | 'failedCount'
   | 'resultLayerId'
+  | 'columnMapping'
   | 'fileName'
   | 'warning'
   | 'createdAt'
@@ -279,11 +419,12 @@ function serializeJobSummary(job: Pick<
     fileName: job.fileName,
     createdAt: job.createdAt,
     updatedAt: job.updatedAt,
+    ...(job.columnMapping ? { columnMapping: job.columnMapping } : {}),
     ...(job.warning ? { warning: job.warning } : {}),
   };
 }
 
-function hydrateJobFromDoc(docId: string, data: Record<string, unknown>, enrichedRows: EnrichedRowResult[]): ImportJob {
+function hydrateJobFromDoc(docId: string, data: Record<string, unknown>, enrichedRows: CompactEnrichedRow[]): ImportJob {
   const statusRaw = typeof data.status === 'string' ? data.status : 'completed';
   const status: ImportJob['status'] =
     statusRaw === 'queued' || statusRaw === 'running' || statusRaw === 'completed' || statusRaw === 'failed'
@@ -292,6 +433,13 @@ function hydrateJobFromDoc(docId: string, data: Record<string, unknown>, enriche
   const createdAt = toFirestoreTimestampMillis(data.createdAt, { allowString: true }) ?? 0;
   const updatedAt = toFirestoreTimestampMillis(data.updatedAt, { allowString: true }) ?? createdAt;
   const errorRows = Array.isArray(data.errorRows) ? (data.errorRows as ImportErrorRow[]) : [];
+  const originalHeaders = Array.isArray(data.originalHeaders)
+    ? data.originalHeaders.filter((h): h is string => typeof h === 'string')
+    : extractOriginalHeaders(enrichedRows);
+  const rowChunkCount =
+    typeof data.rowChunkCount === 'number' && Number.isInteger(data.rowChunkCount) && data.rowChunkCount >= 0
+      ? data.rowChunkCount
+      : 0;
 
   return {
     jobId: typeof data.jobId === 'string' ? data.jobId : docId,
@@ -305,6 +453,8 @@ function hydrateJobFromDoc(docId: string, data: Record<string, unknown>, enriche
     failedCount: typeof data.failedCount === 'number' ? data.failedCount : 0,
     errorRows,
     enrichedRows,
+    originalHeaders,
+    rowChunkCount,
     resultLayerId: typeof data.resultLayerId === 'string' ? data.resultLayerId : null,
     warning: typeof data.warning === 'string' ? data.warning : null,
     columnMapping: normalizeColumnMapping(data.columnMapping as ImportColumnMapping | null | undefined),
@@ -320,6 +470,7 @@ async function persistImportJobToFirestore(
 ): Promise<void> {
   const jobDocRef = db.collection('import_jobs').doc(job.jobId);
   const chunks = chunkEnrichedRows(job.enrichedRows);
+  job.rowChunkCount = chunks.length;
 
   // Persist chunked rows subcollection first so readers never see a parent doc with missing chunks.
   for (let start = 0; start < chunks.length; start += FIRESTORE_BATCH_LIMIT) {
@@ -350,6 +501,7 @@ async function persistImportJobToFirestore(
     ambiguousCount: job.ambiguousCount,
     failedCount: job.failedCount,
     errorRows: job.errorRows.slice(0, MAX_PARENT_ERROR_ROWS),
+    originalHeaders: job.originalHeaders,
     resultLayerId: job.resultLayerId ?? null,
     warning: job.warning ?? null,
     columnMapping: job.columnMapping ?? null,
@@ -366,7 +518,9 @@ async function loadImportJobFromFirestore(
   db: import('firebase-admin/firestore').Firestore,
   jobId: string,
   callerTenantId: string,
+  options?: { includeRows?: boolean },
 ): Promise<ImportJob | null> {
+  const includeRows = options?.includeRows !== false;
   const jobDocRef = db.collection('import_jobs').doc(jobId);
   if (typeof jobDocRef.get !== 'function') return null;
   const snap = await jobDocRef.get();
@@ -376,7 +530,11 @@ async function loadImportJobFromFirestore(
     return null;
   }
 
-  const enrichedRows: EnrichedRowResult[] = [];
+  if (!includeRows) {
+    return hydrateJobFromDoc(snap.id, data, []);
+  }
+
+  const enrichedRows: CompactEnrichedRow[] = [];
   const rowsCol = jobDocRef.collection('rows');
   if (typeof rowsCol.get === 'function') {
     const rowsSnap = await rowsCol.get();
@@ -387,20 +545,164 @@ async function loadImportJobFromFirestore(
     });
     for (const chunkDoc of sortedDocs) {
       const chunkData = chunkDoc.data() as { rowsJson?: unknown; rows?: unknown } | undefined;
-      if (typeof chunkData?.rowsJson === 'string') {
-        try {
-          const parsed = JSON.parse(chunkData.rowsJson) as EnrichedRowResult[];
-          if (Array.isArray(parsed)) enrichedRows.push(...parsed);
-        } catch {
-          // Skip malformed chunk JSON rather than failing the whole read.
-        }
-      } else if (Array.isArray(chunkData?.rows)) {
-        enrichedRows.push(...(chunkData.rows as EnrichedRowResult[]));
-      }
+      enrichedRows.push(...parseChunkRows(chunkData));
     }
   }
 
   return hydrateJobFromDoc(snap.id, data, enrichedRows);
+}
+
+interface PaginatedRowsResult {
+  jobId: string;
+  status: RowStatusFilter;
+  rows: CompactEnrichedRow[];
+  nextCursor: string | null;
+  hasMore: boolean;
+  totalCount: number;
+  limit: number;
+}
+
+function paginateInMemoryRows(
+  job: ImportJob,
+  statusFilter: RowStatusFilter,
+  limit: number,
+  cursor: RowsPageCursor | null,
+): PaginatedRowsResult {
+  const startIndex = cursor?.mode === 'memory' ? cursor.index : 0;
+  const rows: CompactEnrichedRow[] = [];
+  let nextCursor: string | null = null;
+  let hasMore = false;
+
+  for (let i = startIndex; i < job.enrichedRows.length; i++) {
+    const row = job.enrichedRows[i];
+    if (!matchesRowStatusFilter(row, statusFilter)) continue;
+    if (rows.length < limit) {
+      rows.push(compactEnrichedRow(row));
+    } else {
+      hasMore = true;
+      nextCursor = encodeRowsCursor({ mode: 'memory', index: i });
+      break;
+    }
+  }
+
+  return {
+    jobId: job.jobId,
+    status: statusFilter,
+    rows,
+    nextCursor,
+    hasMore,
+    totalCount: getTotalCountForFilter(job, statusFilter),
+    limit,
+  };
+}
+
+async function readSingleChunkFromFirestore(
+  rowsCol: import('firebase-admin/firestore').CollectionReference,
+  chunkIndex: number,
+): Promise<{ exists: boolean; rows: CompactEnrichedRow[] } | null> {
+  if (typeof rowsCol.doc !== 'function') return null;
+  const chunkRef = rowsCol.doc(`chunk-${chunkIndex}`);
+  if (typeof chunkRef.get !== 'function') return null;
+  const chunkSnap = await chunkRef.get();
+  if (!chunkSnap.exists) return { exists: false, rows: [] };
+  const chunkData = chunkSnap.data() as { rowsJson?: unknown; rows?: unknown } | undefined;
+  return { exists: true, rows: parseChunkRows(chunkData) };
+}
+
+async function loadImportJobRowsPageFromFirestore(
+  db: import('firebase-admin/firestore').Firestore,
+  jobId: string,
+  callerTenantId: string,
+  statusFilter: RowStatusFilter,
+  limit: number,
+  cursor: RowsPageCursor | null,
+): Promise<PaginatedRowsResult | null> {
+  const job = await loadImportJobFromFirestore(db, jobId, callerTenantId, { includeRows: false });
+  if (!job) return null;
+
+  const jobDocRef = db.collection('import_jobs').doc(jobId);
+  const rowsCol = jobDocRef.collection('rows');
+  const totalCount = getTotalCountForFilter(job, statusFilter);
+
+  // Fast check: if we can read individual chunks by ID, avoid full-subcollection scans.
+  const canReadSingleChunk = typeof rowsCol.doc === 'function' && typeof rowsCol.doc('chunk-0').get === 'function';
+  if (!canReadSingleChunk) {
+    const fullJob = await loadImportJobFromFirestore(db, jobId, callerTenantId, { includeRows: true });
+    if (!fullJob) return null;
+    return paginateInMemoryRows(fullJob, statusFilter, limit, cursor);
+  }
+
+  const maxChunks = job.rowChunkCount > 0 ? job.rowChunkCount : Number.MAX_SAFE_INTEGER;
+  const rows: CompactEnrichedRow[] = [];
+  let nextCursor: string | null = null;
+  let hasMore = false;
+
+  let chunkIndex = cursor?.mode === 'chunk' ? cursor.chunkIndex : 0;
+  let rowOffset = cursor?.mode === 'chunk' ? cursor.rowOffset : 0;
+  let remainingGlobalSkip = cursor?.mode === 'memory' ? cursor.index : 0;
+
+  while (chunkIndex < maxChunks) {
+    const chunkRes = await readSingleChunkFromFirestore(rowsCol, chunkIndex);
+    if (!chunkRes || !chunkRes.exists) break;
+
+    const chunkRows = chunkRes.rows;
+    if (remainingGlobalSkip > 0) {
+      if (remainingGlobalSkip >= chunkRows.length) {
+        remainingGlobalSkip -= chunkRows.length;
+        chunkIndex += 1;
+        continue;
+      }
+      rowOffset = remainingGlobalSkip;
+      remainingGlobalSkip = 0;
+    }
+
+    for (let idx = rowOffset; idx < chunkRows.length; idx++) {
+      const row = chunkRows[idx];
+      if (!matchesRowStatusFilter(row, statusFilter)) continue;
+
+      if (rows.length < limit) {
+        rows.push(row);
+        // For unfiltered 'all' queries with known chunk count, we can determine hasMore
+        // without reading the next chunk when the page fills up exactly at a chunk boundary.
+        if (rows.length === limit && statusFilter === 'all' && job.rowChunkCount > 0) {
+          if (idx + 1 < chunkRows.length) {
+            hasMore = true;
+            nextCursor = encodeRowsCursor({ mode: 'chunk', chunkIndex, rowOffset: idx + 1 });
+            return { jobId: job.jobId, status: statusFilter, rows, nextCursor, hasMore, totalCount, limit };
+          }
+          if (chunkIndex + 1 < job.rowChunkCount) {
+            hasMore = true;
+            nextCursor = encodeRowsCursor({ mode: 'chunk', chunkIndex: chunkIndex + 1, rowOffset: 0 });
+            return { jobId: job.jobId, status: statusFilter, rows, nextCursor, hasMore, totalCount, limit };
+          }
+          return { jobId: job.jobId, status: statusFilter, rows, nextCursor: null, hasMore: false, totalCount, limit };
+        }
+      } else {
+        hasMore = true;
+        nextCursor = encodeRowsCursor({ mode: 'chunk', chunkIndex, rowOffset: idx });
+        return { jobId: job.jobId, status: statusFilter, rows, nextCursor, hasMore, totalCount, limit };
+      }
+    }
+
+    chunkIndex += 1;
+    rowOffset = 0;
+  }
+
+  return {
+    jobId: job.jobId,
+    status: statusFilter,
+    rows,
+    nextCursor,
+    hasMore,
+    totalCount,
+    limit,
+  };
+}
+
+async function writeChunkToResponse(res: Response, chunk: string): Promise<void> {
+  if (!res.write(chunk)) {
+    await once(res, 'drain');
+  }
 }
 
 export function createImportRouter(deps: ImportRouteDependencies): Router {
@@ -521,11 +823,15 @@ export function createImportRouter(deps: ImportRouteDependencies): Router {
 
     // Sort errorRows by row number for deterministic reporting
     job.errorRows.sort((a, b) => a.row - b.row);
-    job.enrichedRows = enrichedResults;
 
     const validFeatures = enrichedResults
       .map(buildFeatureFromEnrichedRow)
       .filter((f): f is GeoJSON.Feature => f !== null);
+
+    // Strip unused geometry.coordinates from persisted/serialized rows while keeping full
+    // GeoJSON geometries in validFeatures for imported_geojson/{layerId}/features.
+    job.originalHeaders = extractOriginalHeaders(enrichedResults);
+    job.enrichedRows = enrichedResults.map(compactEnrichedRow);
 
     // ---- Phase 2: persist matched parcels (tenant-scoped Firestore layer) ----
     const db = deps.getDb();
@@ -623,6 +929,8 @@ export function createImportRouter(deps: ImportRouteDependencies): Router {
       failedCount: 0,
       errorRows: [],
       enrichedRows: [],
+      originalHeaders: Object.keys(rows[0] ?? {}),
+      rowChunkCount: 0,
       resultLayerId: null,
       warning: null,
       columnMapping: normalizeColumnMapping(columnMapping),
@@ -772,11 +1080,15 @@ export function createImportRouter(deps: ImportRouteDependencies): Router {
     );
 
     job.errorRows.sort((a, b) => a.row - b.row);
-    job.enrichedRows = enrichedResults;
 
     const validFeatures = enrichedResults
       .map(buildFeatureFromEnrichedRow)
       .filter((f): f is GeoJSON.Feature => f !== null);
+
+    // Strip unused geometry.coordinates from persisted/serialized rows while keeping full
+    // GeoJSON geometries in validFeatures for imported_geojson/{layerId}/features.
+    job.originalHeaders = extractOriginalHeaders(enrichedResults);
+    job.enrichedRows = enrichedResults.map(compactEnrichedRow);
 
     const db = deps.getDb();
     if (!deps.getAdminApp() || !db) {
@@ -940,6 +1252,8 @@ export function createImportRouter(deps: ImportRouteDependencies): Router {
       failedCount: 0,
       errorRows: [],
       enrichedRows: [],
+      originalHeaders: [],
+      rowChunkCount: 0,
       resultLayerId: null,
       warning: null,
       columnMapping: normalizeColumnMapping(columnMapping),
@@ -1055,6 +1369,8 @@ export function createImportRouter(deps: ImportRouteDependencies): Router {
             failedCount: 0,
             errorRows: [],
             enrichedRows: [],
+            originalHeaders: [],
+            rowChunkCount: 0,
             resultLayerId: null,
             warning: null,
             columnMapping: normalizeColumnMapping(parsed.suggestedMapping),
@@ -1190,6 +1506,7 @@ export function createImportRouter(deps: ImportRouteDependencies): Router {
   });
 
   // GET /api/import/:jobId/status — tenant-scoped poll for import progress with Firestore fallback.
+  // Supports ?view=summary to return compact summary metadata only (skipping rows subcollection reads).
   router.get('/api/import/:jobId/status', async (req: Request, res: Response) => {
     const authContext = (req as Request & { auth?: { identity?: { uid: string; tenantId?: string } } }).auth;
     const identity = authContext?.identity;
@@ -1202,26 +1519,229 @@ export function createImportRouter(deps: ImportRouteDependencies): Router {
     const { jobId } = req.params;
     const normalizedId = Array.isArray(jobId) ? jobId[0] : jobId;
     const callerTenantId = identity.tenantId || identity.uid;
+    const viewSummary = req.query.view === 'summary';
     const inMemoryJob = importJobs.get(normalizedId);
     if (inMemoryJob) {
       if (inMemoryJob.tenantId !== callerTenantId) {
         return res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Import job not found' } });
       }
-      return res.json(serializeJob(inMemoryJob));
+      return res.json(viewSummary ? serializeJobSummary(inMemoryJob) : serializeJob(inMemoryJob));
     }
 
     const db = deps.getDb();
     if ((deps.getAdminApp() || deps.adminApp) && db) {
       try {
-        const persistedJob = await loadImportJobFromFirestore(db, normalizedId, callerTenantId);
+        const persistedJob = await loadImportJobFromFirestore(db, normalizedId, callerTenantId, {
+          includeRows: !viewSummary,
+        });
         if (persistedJob) {
-          return res.json(serializeJob(persistedJob));
+          return res.json(viewSummary ? serializeJobSummary(persistedJob) : serializeJob(persistedJob));
         }
       } catch (err: unknown) {
         console.error('[IMPORT_STATUS] Firestore lookup failed:', err instanceof Error ? err.message : 'unknown');
         return res.status(500).json({
           error: { code: 'INTERNAL_ERROR', message: 'Failed to load import job status' },
         });
+      }
+    }
+
+    return res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Import job not found' } });
+  });
+
+  // GET /api/import/:jobId/rows — tenant-scoped paginated row retrieval reading only required chunks.
+  router.get('/api/import/:jobId/rows', async (req: Request, res: Response) => {
+    const authContext = (req as Request & { auth?: { identity?: { uid: string; tenantId?: string } } }).auth;
+    const identity = authContext?.identity;
+    if (!identity?.uid) {
+      return res.status(401).json({
+        error: { code: 'UNAUTHORIZED', message: 'Verified user identity is required' },
+      });
+    }
+
+    const statusFilter = parseRowStatusFilter(req.query.status);
+    if (!statusFilter) {
+      return res.status(400).json({
+        error: { code: 'INVALID_STATUS', message: 'Invalid row status filter' },
+      });
+    }
+
+    const rawCursor = typeof req.query.cursor === 'string' && req.query.cursor.trim() ? req.query.cursor.trim() : null;
+    const decodedCursor = rawCursor ? decodeRowsCursor(rawCursor) : null;
+    if (rawCursor && !decodedCursor) {
+      return res.status(400).json({
+        error: { code: 'INVALID_CURSOR', message: 'Invalid pagination cursor' },
+      });
+    }
+
+    const rawLimit = Number(req.query.limit);
+    const limitCount = Number.isFinite(rawLimit)
+      ? Math.min(MAX_ROWS_PAGE_LIMIT, Math.max(1, Math.floor(rawLimit)))
+      : DEFAULT_ROWS_PAGE_LIMIT;
+
+    const { jobId } = req.params;
+    const normalizedId = Array.isArray(jobId) ? jobId[0] : jobId;
+    const callerTenantId = identity.tenantId || identity.uid;
+
+    const inMemoryJob = importJobs.get(normalizedId);
+    if (inMemoryJob) {
+      if (inMemoryJob.tenantId !== callerTenantId) {
+        return res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Import job not found' } });
+      }
+      return res.json(paginateInMemoryRows(inMemoryJob, statusFilter, limitCount, decodedCursor));
+    }
+
+    const db = deps.getDb();
+    if ((deps.getAdminApp() || deps.adminApp) && db) {
+      try {
+        const page = await loadImportJobRowsPageFromFirestore(
+          db,
+          normalizedId,
+          callerTenantId,
+          statusFilter,
+          limitCount,
+          decodedCursor,
+        );
+        if (page) {
+          return res.json(page);
+        }
+      } catch (err: unknown) {
+        console.error('[IMPORT_ROWS] Firestore lookup failed:', err instanceof Error ? err.message : 'unknown');
+        return res.status(500).json({
+          error: { code: 'INTERNAL_ERROR', message: 'Failed to load import job rows' },
+        });
+      }
+    }
+
+    return res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Import job not found' } });
+  });
+
+  // GET /api/import/:jobId/export.csv — tenant-scoped streaming RFC4180 UTF-8 BOM CSV export.
+  router.get('/api/import/:jobId/export.csv', async (req: Request, res: Response) => {
+    const authContext = (req as Request & { auth?: { identity?: { uid: string; tenantId?: string } } }).auth;
+    const identity = authContext?.identity;
+    if (!identity?.uid) {
+      return res.status(401).json({
+        error: { code: 'UNAUTHORIZED', message: 'Verified user identity is required' },
+      });
+    }
+
+    const { jobId } = req.params;
+    const normalizedId = Array.isArray(jobId) ? jobId[0] : jobId;
+    const callerTenantId = identity.tenantId || identity.uid;
+    const errorsOnly = req.query.errorsOnly === 'true' || req.query.errorsOnly === '1';
+    const dateStr = new Date().toISOString().slice(0, 10);
+    const filename = `capewise_import_${dateStr}_${errorsOnly ? 'errors' : 'enriched'}.csv`;
+
+    const setCsvHeaders = () => {
+      res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+      res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+      res.setHeader('Cache-Control', 'no-store');
+    };
+
+    const inMemoryJob = importJobs.get(normalizedId);
+    if (inMemoryJob) {
+      if (inMemoryJob.tenantId !== callerTenantId) {
+        return res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Import job not found' } });
+      }
+      const originalHeaders =
+        inMemoryJob.originalHeaders.length > 0
+          ? inMemoryJob.originalHeaders
+          : extractOriginalHeaders(inMemoryJob.enrichedRows);
+
+      setCsvHeaders();
+      await writeChunkToResponse(
+        res,
+        ENRICHED_IMPORT_CSV_BOM + formatEnrichedImportCsvHeaderRow(originalHeaders),
+      );
+      for (const row of inMemoryJob.enrichedRows) {
+        if (errorsOnly && row.status === 'matched') continue;
+        await writeChunkToResponse(res, `\r\n${formatEnrichedImportCsvDataRow(row, originalHeaders)}`);
+      }
+      res.end();
+      return;
+    }
+
+    const db = deps.getDb();
+    if ((deps.getAdminApp() || deps.adminApp) && db) {
+      try {
+        const job = await loadImportJobFromFirestore(db, normalizedId, callerTenantId, { includeRows: false });
+        if (!job) {
+          return res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Import job not found' } });
+        }
+
+        const jobDocRef = db.collection('import_jobs').doc(normalizedId);
+        const rowsCol = jobDocRef.collection('rows');
+        const canReadSingleChunk =
+          typeof rowsCol.doc === 'function' && typeof rowsCol.doc('chunk-0').get === 'function';
+
+        if (!canReadSingleChunk) {
+          const fullJob = await loadImportJobFromFirestore(db, normalizedId, callerTenantId, { includeRows: true });
+          if (!fullJob) {
+            return res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Import job not found' } });
+          }
+          const originalHeaders =
+            fullJob.originalHeaders.length > 0
+              ? fullJob.originalHeaders
+              : extractOriginalHeaders(fullJob.enrichedRows);
+          setCsvHeaders();
+          await writeChunkToResponse(
+            res,
+            ENRICHED_IMPORT_CSV_BOM + formatEnrichedImportCsvHeaderRow(originalHeaders),
+          );
+          for (const row of fullJob.enrichedRows) {
+            if (errorsOnly && row.status === 'matched') continue;
+            await writeChunkToResponse(res, `\r\n${formatEnrichedImportCsvDataRow(row, originalHeaders)}`);
+          }
+          res.end();
+          return;
+        }
+
+        let originalHeaders = job.originalHeaders;
+        let firstChunkRows: CompactEnrichedRow[] | null = null;
+        if (originalHeaders.length === 0) {
+          const chunk0 = await readSingleChunkFromFirestore(rowsCol, 0);
+          firstChunkRows = chunk0?.exists ? chunk0.rows : [];
+          originalHeaders = extractOriginalHeaders(firstChunkRows);
+        }
+
+        setCsvHeaders();
+        await writeChunkToResponse(
+          res,
+          ENRICHED_IMPORT_CSV_BOM + formatEnrichedImportCsvHeaderRow(originalHeaders),
+        );
+
+        const maxChunks = job.rowChunkCount > 0 ? job.rowChunkCount : Number.MAX_SAFE_INTEGER;
+        for (let chunkIndex = 0; chunkIndex < maxChunks; chunkIndex++) {
+          let chunkRows: CompactEnrichedRow[];
+          if (chunkIndex === 0 && firstChunkRows !== null) {
+            chunkRows = firstChunkRows;
+          } else {
+            const chunkRes = await readSingleChunkFromFirestore(rowsCol, chunkIndex);
+            if (!chunkRes || !chunkRes.exists) break;
+            chunkRows = chunkRes.rows;
+          }
+
+          let buffer = '';
+          for (const row of chunkRows) {
+            if (errorsOnly && row.status === 'matched') continue;
+            buffer += `\r\n${formatEnrichedImportCsvDataRow(row, originalHeaders)}`;
+          }
+          if (buffer.length > 0) {
+            await writeChunkToResponse(res, buffer);
+          }
+        }
+
+        res.end();
+        return;
+      } catch (err: unknown) {
+        console.error('[IMPORT_EXPORT_CSV] Firestore export failed:', err instanceof Error ? err.message : 'unknown');
+        if (!res.headersSent) {
+          return res.status(500).json({
+            error: { code: 'INTERNAL_ERROR', message: 'Failed to export import job CSV' },
+          });
+        }
+        res.end();
+        return;
       }
     }
 

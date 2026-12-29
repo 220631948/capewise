@@ -206,13 +206,15 @@ test('buildEnrichedImportCsvContent emits UTF-8 BOM RFC4180 CSV with provenance,
   assert.ok(errLines[1].includes('P-2'));
 });
 
-test('ImportPage uses fetchWithAuthRetry (never bare fetch) and wires template, mapper, and enriched CSV export', () => {
+test('ImportPage uses fetchWithAuthRetry (never bare fetch) and wires template, mapper, summary polling, paginated rows, and server CSV export', () => {
   const importPageSrc = fs.readFileSync(path.resolve('src/pages/app/ImportPage.tsx'), 'utf8');
   assert.match(importPageSrc, /fetchWithAuthRetry\s*\(\s*['"]\/api\/import\/csv['"]/);
-  assert.match(importPageSrc, /fetchWithAuthRetry\s*\(\s*`\/api\/import\/\$\{encodeURIComponent\(jid\)\}\/status`/);
+  assert.match(importPageSrc, /fetchWithAuthRetry\s*\(\s*`\/api\/import\/\$\{encodeURIComponent\(jid\)\}\/status\?view=summary`/);
+  assert.match(importPageSrc, /fetchWithAuthRetry\s*\(\s*`\/api\/import\/\$\{encodeURIComponent\(targetJobId\)\}\/rows\?/);
+  assert.match(importPageSrc, /fetchWithAuthRetry\s*\(\s*`\/api\/import\/\$\{encodeURIComponent\(jobId\)\}\/export\.csv/);
   assert.ok(!/\bawait\s+fetch\s*\(/.test(importPageSrc), 'ImportPage must not call bare fetch()');
   assert.match(importPageSrc, /downloadSampleCsvTemplate/);
-  assert.match(importPageSrc, /exportEnrichedImportCsv/);
+  assert.match(importPageSrc, /downloadBlob/);
 });
 
 test('apiConfig.ts installApiFetchInterceptor does not skip fetch wrapping when apiBase is empty (same-origin)', () => {

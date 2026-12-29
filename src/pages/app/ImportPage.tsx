@@ -12,13 +12,15 @@
  *
  * RESPONSIBILITIES:
  *   - Attach Firebase Bearer credentials via fetchWithAuthRetry on
- *     POST /api/import/csv and GET /api/import/:jobId/status.
+ *     POST /api/import/csv, GET /api/import/:jobId/status?view=summary,
+ *     GET /api/import/:jobId/rows, and GET /api/import/:jobId/export.csv.
  *   - Provide downloadable sample CSV template and inline schema guide.
  *   - Auto-detect CSV headers and let users map columns to street address,
  *     erf number, suburb, latitude, longitude, WKT, or GeoJSON.
  *   - Display live batch progress (matched, ambiguous, failed counts)
- *     and filterable per-row enrichment results with provenance.
- *   - Export UTF-8 BOM RFC4180 enriched CSV and error report CSV.
+ *     and paginated, filterable per-row enrichment results with provenance.
+ *   - Stream UTF-8 BOM RFC4180 enriched CSV and error report CSV directly
+ *     from the server without hydrating all rows into browser memory.
  *
  * ARCHITECTURE ROLE:
  *   UI layer over /api/import/*. All auth, tenant derivation, geocoding,
@@ -42,6 +44,11 @@
  *   Output: polled job progress -> persisted tenant layer + enriched CSV export
  *
  * CHANGE NOTES:
+ *   - 2026-12-29: Switched status polling to `?view=summary`, added
+ *     paginated Per-Row Enrichment Details via `/api/import/:jobId/rows`,
+ *     switched CSV exports to `/api/import/:jobId/export.csv`, and adapted
+ *     Save to Project, Create Watchlist, and Retry Failed to fetch rows
+ *     on demand instead of keeping full row arrays in polling state.
  *   - 2026-12-26: Use accessible Table/TableHead primitives with aria-labelledby
  *     on the GIS feature preview table to satisfy require-accessible-table.
  *   - 2026-12-24: Pass encoded resultLayerId via `?importLayer=` in View on Map
@@ -99,10 +106,8 @@ import {
   type CsvRow,
   type SemanticImportField,
 } from '@/utils/csvImportUtils';
-import {
-  exportEnrichedImportCsv,
-  type EnrichedImportExportRow,
-} from '@/services/cadastreExportService';
+import { downloadBlob } from '@/utils/blobDownload';
+import type { EnrichedImportExportRow } from '@/utils/enrichedImportCsv';
 import {
   POLL_INTERVAL_MS,
   STALL_TIMEOUT_MS,
@@ -117,27 +122,28 @@ import { buildImportLayerMapHref } from '@/pages/app/map/importLayerDeepLink';
 
 export type { CsvRow };
 
-interface ImportErrorRow {
-  row: number;
-  field: string | null;
-  reason: string;
-  status?: 'failed' | 'ambiguous';
-}
-
 interface ImportJobState {
   rowCount: number;
   processedRows: number;
   matchedCount: number;
   ambiguousCount: number;
   failedCount: number;
-  errorRows: ImportErrorRow[];
-  enrichedRows: EnrichedImportExportRow[];
   resultLayerId: string | null;
   columnMapping?: ColumnMapping | null;
   fileName?: string | null;
   createdAt?: number | null;
   updatedAt?: number | null;
   warning?: string | null;
+}
+
+interface PaginatedRowsResponse {
+  jobId: string;
+  status: string;
+  rows: EnrichedImportExportRow[];
+  nextCursor: string | null;
+  hasMore: boolean;
+  totalCount: number;
+  limit: number;
 }
 
 interface ImportJobHistoryItem {
@@ -160,9 +166,20 @@ type ResultFilter = 'all' | 'matched' | 'ambiguous' | 'failed';
 const MAX_CLIENT_ROWS = 500;
 const MAX_GIS_FEATURES = 10_000;
 const MAX_POLL_ATTEMPTS = 90;
+const ROWS_PAGE_SIZE = 50;
+const BULK_ACTION_PAGE_SIZE = 200;
 const NEW_PROJECT_OPTION = '__new__';
 const SUPPORTED_IMPORT_EXTENSIONS = ['.csv', '.geojson', '.json', '.kml', '.kmz', '.zip'] as const;
 const SUPPORTED_IMPORT_ACCEPT = '.csv,.geojson,.json,.kml,.kmz,.zip';
+
+function extractFilenameFromDisposition(header: string | null, fallback: string): string {
+  if (!header) return fallback;
+  const quoted = /filename="([^"]+)"/i.exec(header);
+  if (quoted?.[1]) return quoted[1];
+  const bare = /filename=([^;\s]+)/i.exec(header);
+  if (bare?.[1]) return bare[1];
+  return fallback;
+}
 
 interface GisSourceMeta {
   format: 'geojson' | 'kml' | 'kmz' | 'shapefile';
@@ -299,13 +316,25 @@ export const ImportPage = ({
   const [watchlistAlertsEnabled, setWatchlistAlertsEnabled] = useState(true);
   const [creatingWatchlist, setCreatingWatchlist] = useState(false);
 
-  // Inline retry selection state
-  const [selectedRetryRows, setSelectedRetryRows] = useState<number[]>([]);
+  // Paginated Per-Row Enrichment Details state
+  const [tableRows, setTableRows] = useState<EnrichedImportExportRow[]>([]);
+  const [rowsNextCursor, setRowsNextCursor] = useState<string | null>(null);
+  const [rowsHasMore, setRowsHasMore] = useState(false);
+  const [rowsTotalCount, setRowsTotalCount] = useState(0);
+  const [rowsLoading, setRowsLoading] = useState(false);
+  const [rowsLoadingMore, setRowsLoadingMore] = useState(false);
+  const [rowsError, setRowsError] = useState<string | null>(null);
+  const [exportingKind, setExportingKind] = useState<'enriched' | 'errors' | null>(null);
+  const [retryingBulk, setRetryingBulk] = useState(false);
+
+  // Inline retry selection state (keyed by row number)
+  const [selectedRetryRowsMap, setSelectedRetryRowsMap] = useState<Record<number, EnrichedImportExportRow>>({});
 
   const pollAttemptsRef = useRef(0);
   const pollTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const hydratedJobIdRef = useRef<string | null>(null);
-const stallTrackerRef = useRef<StallTracker | null>(null);
+  const stallTrackerRef = useRef<StallTracker | null>(null);
+  const rowsRequestSeqRef = useRef(0);
 
   const mappingValidation = useMemo(
     () => validateColumnMapping(columnMapping),
@@ -364,8 +393,107 @@ const stallTrackerRef = useRef<StallTracker | null>(null);
     }
   }, []);
 
+  const resetTableRows = useCallback(() => {
+    rowsRequestSeqRef.current += 1;
+    setTableRows([]);
+    setRowsNextCursor(null);
+    setRowsHasMore(false);
+    setRowsTotalCount(0);
+    setRowsLoading(false);
+    setRowsLoadingMore(false);
+    setRowsError(null);
+  }, []);
+
+  const fetchJobRowsPage = useCallback(
+    async (
+      targetJobId: string,
+      filter: ResultFilter,
+      cursor: string | null = null,
+      append = false,
+    ) => {
+      const reqSeq = ++rowsRequestSeqRef.current;
+      if (append) {
+        setRowsLoadingMore(true);
+      } else {
+        setRowsLoading(true);
+      }
+      setRowsError(null);
+      try {
+        const params = new URLSearchParams();
+        params.set('status', filter);
+        params.set('limit', String(ROWS_PAGE_SIZE));
+        if (cursor) params.set('cursor', cursor);
+        const res = await fetchWithAuthRetry(
+          `/api/import/${encodeURIComponent(targetJobId)}/rows?${params.toString()}`,
+        );
+        const body = (await res.json()) as Partial<PaginatedRowsResponse> & {
+          error?: { message?: string };
+        };
+        if (reqSeq !== rowsRequestSeqRef.current) return;
+        if (!res.ok) {
+          setRowsError(body?.error?.message || `Failed to load import rows (HTTP ${res.status}).`);
+          return;
+        }
+        const pageRows = Array.isArray(body.rows) ? body.rows : [];
+        setTableRows((prev) => (append ? [...prev, ...pageRows] : pageRows));
+        setRowsNextCursor(typeof body.nextCursor === 'string' ? body.nextCursor : null);
+        setRowsHasMore(Boolean(body.hasMore));
+        setRowsTotalCount(typeof body.totalCount === 'number' ? body.totalCount : pageRows.length);
+        if (!append && pageRows.length > 0 && pageRows[0].originalRow) {
+          setHeaders((prev) => (prev.length > 0 ? prev : Object.keys(pageRows[0].originalRow)));
+        }
+      } catch (err: unknown) {
+        if (reqSeq !== rowsRequestSeqRef.current) return;
+        const msg = err instanceof Error ? err.message : 'Failed to load import rows.';
+        setRowsError(msg);
+      } finally {
+        if (reqSeq === rowsRequestSeqRef.current) {
+          setRowsLoading(false);
+          setRowsLoadingMore(false);
+        }
+      }
+    },
+    [],
+  );
+
+  const fetchAllRowsByStatus = useCallback(
+    async (
+      targetJobId: string,
+      statusFilter: 'matched' | 'errors',
+      maxRows?: number,
+    ): Promise<EnrichedImportExportRow[]> => {
+      const collected: EnrichedImportExportRow[] = [];
+      let cursor: string | null = null;
+      while (true) {
+        const remaining = maxRows !== undefined ? maxRows - collected.length : BULK_ACTION_PAGE_SIZE;
+        if (remaining <= 0) break;
+        const pageLimit = Math.min(BULK_ACTION_PAGE_SIZE, remaining);
+        const params = new URLSearchParams();
+        params.set('status', statusFilter);
+        params.set('limit', String(pageLimit));
+        if (cursor) params.set('cursor', cursor);
+        const res = await fetchWithAuthRetry(
+          `/api/import/${encodeURIComponent(targetJobId)}/rows?${params.toString()}`,
+        );
+        const body = (await res.json()) as Partial<PaginatedRowsResponse> & {
+          error?: { message?: string };
+        };
+        if (!res.ok) {
+          throw new Error(body?.error?.message || `Failed to load import rows (HTTP ${res.status}).`);
+        }
+        const pageRows = Array.isArray(body.rows) ? body.rows : [];
+        collected.push(...pageRows);
+        if (!body.hasMore || !body.nextCursor || pageRows.length === 0) break;
+        cursor = body.nextCursor;
+      }
+      return collected;
+    },
+    [],
+  );
+
   const handleClear = useCallback(() => {
     stopPolling();
+    resetTableRows();
     setFile(null);
     setUploadMode('csv');
     setGisPreview(null);
@@ -381,7 +509,7 @@ const stallTrackerRef = useRef<StallTracker | null>(null);
     setJobId(null);
     setJobResult(null);
     setResultFilter('all');
-    setSelectedRetryRows([]);
+    setSelectedRetryRowsMap({});
     setShowSaveProjectPanel(false);
     setShowWatchlistPanel(false);
     hydratedJobIdRef.current = null;
@@ -389,7 +517,7 @@ const stallTrackerRef = useRef<StallTracker | null>(null);
     if (fileInputRef.current) {
       fileInputRef.current.value = '';
     }
-  }, [stopPolling, syncJobIdToUrl]);
+  }, [resetTableRows, stopPolling, syncJobIdToUrl]);
 
   const uploadGisForPreview = useCallback(async (targetFile: File) => {
     setGisPreviewLoading(true);
@@ -492,6 +620,7 @@ const stallTrackerRef = useRef<StallTracker | null>(null);
       }
 
       stopPolling();
+      resetTableRows();
       setFile(f);
       setParseError(null);
       setGisSourceMeta(null);
@@ -501,7 +630,7 @@ const stallTrackerRef = useRef<StallTracker | null>(null);
       setStatus('idle');
       setJobResult(null);
       setResultFilter('all');
-      setSelectedRetryRows([]);
+      setSelectedRetryRowsMap({});
       setShowSaveProjectPanel(false);
       setShowWatchlistPanel(false);
       hydratedJobIdRef.current = null;
@@ -544,7 +673,7 @@ const stallTrackerRef = useRef<StallTracker | null>(null);
       reader.onerror = () => setParseError('Failed to read file.');
       reader.readAsText(f);
     },
-    [stopPolling, syncJobIdToUrl, uploadGisForPreview],
+    [resetTableRows, stopPolling, syncJobIdToUrl, uploadGisForPreview],
   );
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -584,7 +713,7 @@ const stallTrackerRef = useRef<StallTracker | null>(null);
       );
       const poll = async () => {
         try {
-          const res = await fetchWithAuthRetry(`/api/import/${encodeURIComponent(jid)}/status`);
+          const res = await fetchWithAuthRetry(`/api/import/${encodeURIComponent(jid)}/status?view=summary`);
           const body = (await res.json()) as Partial<ImportJobState> & {
             status?: string;
             error?: { message?: string };
@@ -601,8 +730,6 @@ const stallTrackerRef = useRef<StallTracker | null>(null);
             matchedCount: body.matchedCount ?? 0,
             ambiguousCount: body.ambiguousCount ?? 0,
             failedCount: body.failedCount ?? 0,
-            errorRows: body.errorRows ?? [],
-            enrichedRows: body.enrichedRows ?? [],
             resultLayerId: body.resultLayerId ?? null,
             columnMapping: body.columnMapping ?? null,
             fileName: body.fileName ?? null,
@@ -618,6 +745,7 @@ const stallTrackerRef = useRef<StallTracker | null>(null);
             setPollingStalled(false);
             stopPolling();
             void fetchImportHistory();
+            void fetchJobRowsPage(jid, 'all', null, false);
             toast({
               title: body.status === 'completed' ? 'Bulk import completed' : 'Bulk import finished with errors',
               description: `${nextState.matchedCount} matched, ${nextState.ambiguousCount} ambiguous, ${nextState.failedCount} failed out of ${nextState.rowCount} rows.`,
@@ -644,20 +772,21 @@ const stallTrackerRef = useRef<StallTracker | null>(null);
       };
       void poll();
     },
-    [fetchImportHistory, rows.length, stopPolling, toast, pollIntervalMs],
+    [fetchImportHistory, fetchJobRowsPage, rows.length, stopPolling, toast, pollIntervalMs],
   );
 
   const loadJobById = useCallback(
     async (jid: string) => {
       stopPolling();
+      resetTableRows();
       setLoadingJobId(jid);
       setSubmitError(null);
-      setSelectedRetryRows([]);
+      setSelectedRetryRowsMap({});
       setShowSaveProjectPanel(false);
       setShowWatchlistPanel(false);
       setResultFilter('all');
       try {
-        const res = await fetchWithAuthRetry(`/api/import/${encodeURIComponent(jid)}/status`);
+        const res = await fetchWithAuthRetry(`/api/import/${encodeURIComponent(jid)}/status?view=summary`);
         const body = (await res.json()) as Partial<ImportJobState> & {
           jobId?: string;
           status?: string;
@@ -668,15 +797,12 @@ const stallTrackerRef = useRef<StallTracker | null>(null);
           setStatus('error');
           return;
         }
-        const loadedRows = body.enrichedRows ?? [];
         const nextState: ImportJobState = {
-          rowCount: body.rowCount ?? loadedRows.length,
-          processedRows: body.processedRows ?? loadedRows.length,
+          rowCount: body.rowCount ?? 0,
+          processedRows: body.processedRows ?? 0,
           matchedCount: body.matchedCount ?? 0,
           ambiguousCount: body.ambiguousCount ?? 0,
           failedCount: body.failedCount ?? 0,
-          errorRows: body.errorRows ?? [],
-          enrichedRows: loadedRows,
           resultLayerId: body.resultLayerId ?? null,
           columnMapping: body.columnMapping ?? null,
           fileName: body.fileName ?? null,
@@ -690,12 +816,10 @@ const stallTrackerRef = useRef<StallTracker | null>(null);
         if (nextState.columnMapping && Object.keys(nextState.columnMapping).length > 0) {
           setColumnMapping(nextState.columnMapping);
         }
-        if (loadedRows.length > 0 && loadedRows[0].originalRow) {
-          setHeaders(Object.keys(loadedRows[0].originalRow));
-        }
 
         if (body.status === 'completed' || body.status === 'failed') {
           setStatus('done');
+          void fetchJobRowsPage(jid, 'all', null, false);
         } else {
           setStatus('polling');
           startPolling(jid);
@@ -708,7 +832,7 @@ const stallTrackerRef = useRef<StallTracker | null>(null);
         setLoadingJobId(null);
       }
     },
-    [startPolling, stopPolling],
+    [fetchJobRowsPage, resetTableRows, startPolling, stopPolling],
   );
 
   const submitCsvRows = useCallback(
@@ -719,9 +843,11 @@ const stallTrackerRef = useRef<StallTracker | null>(null);
     ) => {
       if (!payloadRows.length) return;
       stopPolling();
+      resetTableRows();
       setSubmitError(null);
       setStatus('submitting');
-      setSelectedRetryRows([]);
+      setResultFilter('all');
+      setSelectedRetryRowsMap({});
       setShowSaveProjectPanel(false);
       setShowWatchlistPanel(false);
       pollAttemptsRef.current = 0;
@@ -758,8 +884,6 @@ const stallTrackerRef = useRef<StallTracker | null>(null);
           matchedCount: body.matchedCount ?? 0,
           ambiguousCount: body.ambiguousCount ?? 0,
           failedCount: body.failedCount ?? 0,
-          errorRows: body.errorRows ?? [],
-          enrichedRows: body.enrichedRows ?? [],
           resultLayerId: body.resultLayerId ?? null,
           columnMapping: body.columnMapping ?? mapping ?? null,
           fileName: body.fileName ?? uploadFileName ?? null,
@@ -771,6 +895,7 @@ const stallTrackerRef = useRef<StallTracker | null>(null);
         if (body.status === 'completed' || body.status === 'failed') {
           setStatus('done');
           void fetchImportHistory();
+          if (jid) void fetchJobRowsPage(jid, 'all', null, false);
           return;
         }
 
@@ -784,7 +909,7 @@ const stallTrackerRef = useRef<StallTracker | null>(null);
         setStatus('error');
       }
     },
-    [fetchImportHistory, startPolling, stopPolling, syncJobIdToUrl],
+    [fetchImportHistory, fetchJobRowsPage, resetTableRows, startPolling, stopPolling, syncJobIdToUrl],
   );
 
   const handleRetryPolling = useCallback(() => {
@@ -798,9 +923,11 @@ const stallTrackerRef = useRef<StallTracker | null>(null);
   const submitGisUpload = useCallback(async () => {
     if (!gisPreview) return;
     stopPolling();
+    resetTableRows();
     setSubmitError(null);
     setStatus('submitting');
-    setSelectedRetryRows([]);
+    setResultFilter('all');
+    setSelectedRetryRowsMap({});
     setShowSaveProjectPanel(false);
     setShowWatchlistPanel(false);
     pollAttemptsRef.current = 0;
@@ -837,8 +964,6 @@ const stallTrackerRef = useRef<StallTracker | null>(null);
         matchedCount: body.matchedCount ?? 0,
         ambiguousCount: body.ambiguousCount ?? 0,
         failedCount: body.failedCount ?? 0,
-        errorRows: body.errorRows ?? [],
-        enrichedRows: body.enrichedRows ?? [],
         resultLayerId: body.resultLayerId ?? null,
         columnMapping: body.columnMapping ?? columnMapping ?? null,
         fileName: body.fileName ?? gisPreview.fileName,
@@ -853,6 +978,7 @@ const stallTrackerRef = useRef<StallTracker | null>(null);
       if (body.status === 'completed' || body.status === 'failed') {
         setStatus('done');
         void fetchImportHistory();
+        if (jid) void fetchJobRowsPage(jid, 'all', null, false);
         return;
       }
 
@@ -865,7 +991,7 @@ const stallTrackerRef = useRef<StallTracker | null>(null);
       setSubmitError(msg);
       setStatus('error');
     }
-  }, [columnMapping, fetchImportHistory, gisPreview, startPolling, stopPolling, syncJobIdToUrl]);
+  }, [columnMapping, fetchImportHistory, fetchJobRowsPage, gisPreview, resetTableRows, startPolling, stopPolling, syncJobIdToUrl]);
 
   const handleSubmit = async () => {
     if (uploadMode === 'gis') {
@@ -890,14 +1016,32 @@ const stallTrackerRef = useRef<StallTracker | null>(null);
     });
   };
 
-  const handleExportEnriched = (errorsOnly = false) => {
-    if (!jobResult?.enrichedRows?.length) return;
-    const exportHeaders =
-      headers.length > 0
-        ? headers
-        : Object.keys(jobResult.enrichedRows[0]?.originalRow ?? {});
+  const handleExportEnriched = async (errorsOnly = false) => {
+    if (!jobId || !jobResult || jobResult.rowCount <= 0) return;
+    setExportingKind(errorsOnly ? 'errors' : 'enriched');
     try {
-      const filename = exportEnrichedImportCsv(jobResult.enrichedRows, exportHeaders, { errorsOnly });
+      const query = errorsOnly ? '?errorsOnly=true' : '';
+      const res = await fetchWithAuthRetry(
+        `/api/import/${encodeURIComponent(jobId)}/export.csv${query}`,
+      );
+      if (!res.ok) {
+        let errMessage = `Export failed (HTTP ${res.status}).`;
+        try {
+          const body = (await res.json()) as { error?: { message?: string } };
+          if (body?.error?.message) errMessage = body.error.message;
+        } catch {
+          // Non-JSON error body
+        }
+        throw new Error(errMessage);
+      }
+      const blob = await res.blob();
+      const dateStr = new Date().toISOString().slice(0, 10);
+      const fallbackName = `capewise_import_${dateStr}_${errorsOnly ? 'errors' : 'enriched'}.csv`;
+      const filename = extractFilenameFromDisposition(
+        res.headers.get('Content-Disposition'),
+        fallbackName,
+      );
+      downloadBlob(blob, filename);
       toast({
         title: errorsOnly ? 'Error report exported' : 'Enriched CSV exported',
         description: `Downloaded ${filename}, ready to open in Excel or any spreadsheet app.`,
@@ -905,23 +1049,25 @@ const stallTrackerRef = useRef<StallTracker | null>(null);
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Export failed.';
       toast({ title: 'Export failed', description: msg, variant: 'destructive' });
+    } finally {
+      setExportingKind(null);
     }
   };
 
-  const matchedRows = useMemo(
-    () => (jobResult?.enrichedRows ?? []).filter((r) => r.status === 'matched'),
-    [jobResult],
+  const selectedRetryRows = useMemo(
+    () => Object.values(selectedRetryRowsMap),
+    [selectedRetryRowsMap],
   );
 
-  const retryableRows = useMemo(
-    () => (jobResult?.enrichedRows ?? []).filter((r) => r.status === 'failed' || r.status === 'ambiguous'),
-    [jobResult],
-  );
-
-  const handleToggleRetryRow = (rowNum: number) => {
-    setSelectedRetryRows((prev) =>
-      prev.includes(rowNum) ? prev.filter((id) => id !== rowNum) : [...prev, rowNum],
-    );
+  const handleToggleRetryRow = (item: EnrichedImportExportRow) => {
+    setSelectedRetryRowsMap((prev) => {
+      if (prev[item.row]) {
+        const next = { ...prev };
+        delete next[item.row];
+        return next;
+      }
+      return { ...prev, [item.row]: item };
+    });
   };
 
   const handleRetryRows = async (targetRows: EnrichedImportExportRow[]) => {
@@ -948,6 +1094,46 @@ const stallTrackerRef = useRef<StallTracker | null>(null);
     await submitCsvRows(retryPayload, activeMapping, retryName);
   };
 
+  const handleRetryAllFailed = async () => {
+    if (!jobId || !jobResult) return;
+    setRetryingBulk(true);
+    try {
+      const failedOrAmbiguous = await fetchAllRowsByStatus(jobId, 'errors', MAX_CLIENT_ROWS);
+      if (failedOrAmbiguous.length === 0) {
+        toast({
+          title: 'No rows to retry',
+          description: 'No failed or ambiguous rows were found for this import job.',
+        });
+        return;
+      }
+      const totalErrorRows = (jobResult.ambiguousCount ?? 0) + (jobResult.failedCount ?? 0);
+      if (totalErrorRows > MAX_CLIENT_ROWS) {
+        toast({
+          title: `Retrying first ${MAX_CLIENT_ROWS} rows`,
+          description: `CSV retries are capped at ${MAX_CLIENT_ROWS} rows per batch.`,
+        });
+      }
+      await handleRetryRows(failedOrAmbiguous);
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Failed to load rows for retry.';
+      toast({ title: 'Retry failed', description: msg, variant: 'destructive' });
+    } finally {
+      setRetryingBulk(false);
+    }
+  };
+
+  const handleFilterChange = (nextFilter: ResultFilter) => {
+    setResultFilter(nextFilter);
+    if (jobId && status === 'done') {
+      void fetchJobRowsPage(jobId, nextFilter, null, false);
+    }
+  };
+
+  const handleLoadMoreRows = () => {
+    if (!jobId || !rowsNextCursor || rowsLoadingMore) return;
+    void fetchJobRowsPage(jobId, resultFilter, rowsNextCursor, true);
+  };
+
   const handleOpenSaveProjectPanel = () => {
     setShowWatchlistPanel(false);
     setShowSaveProjectPanel((prev) => {
@@ -966,7 +1152,7 @@ const stallTrackerRef = useRef<StallTracker | null>(null);
   };
 
   const handleSaveMatchedToProject = async () => {
-    if (!matchedRows.length) return;
+    if (!jobId || !jobResult || jobResult.matchedCount <= 0) return;
     setSavingBookmarks(true);
     try {
       let targetProjectId = selectedProjectId;
@@ -983,11 +1169,21 @@ const stallTrackerRef = useRef<StallTracker | null>(null);
         }
         targetProjectId = await createProject(
           trimmedTitle,
-          `Created from bulk CSV import (${matchedRows.length} matched parcels).`,
+          `Created from bulk CSV import (${jobResult.matchedCount} matched parcels).`,
         );
       }
 
-      const bookmarksToCreate = matchedRows.map((item) => {
+      const matchedToSave = await fetchAllRowsByStatus(jobId, 'matched');
+      if (matchedToSave.length === 0) {
+        toast({
+          title: 'No matched parcels found',
+          description: 'This import job has no matched parcels to bookmark.',
+          variant: 'destructive',
+        });
+        return;
+      }
+
+      const bookmarksToCreate = matchedToSave.map((item) => {
         const label = item.erfNumber
           ? `Erf ${item.erfNumber}${item.suburb ? ` — ${item.suburb}` : ''}`
           : item.address || `Imported Parcel #${item.row}`;
@@ -1003,9 +1199,9 @@ const stallTrackerRef = useRef<StallTracker | null>(null);
             extentM2: item.extentM2 ?? null,
             lng: item.lng ?? null,
             lat: item.lat ?? null,
-            resultLayerId: jobResult?.resultLayerId ?? null,
+            resultLayerId: jobResult.resultLayerId ?? null,
           },
-          sourceRefs: jobResult?.resultLayerId ? [jobResult.resultLayerId] : [],
+          sourceRefs: jobResult.resultLayerId ? [jobResult.resultLayerId] : [],
           notes: item.zoningDescription || item.provenance || undefined,
           provenance: {
             source: item.provenance,
@@ -1034,24 +1230,42 @@ const stallTrackerRef = useRef<StallTracker | null>(null);
     }
   };
 
+  const applyWatchlistDefaultsFromRows = useCallback((sampleRows: EnrichedImportExportRow[]) => {
+    const defaultSuburb = getMostFrequentValue(sampleRows.map((r) => r.suburb));
+    const defaultZoning = getMostFrequentValue(sampleRows.map((r) => r.zoningCode));
+    setWatchlistSuburb(defaultSuburb);
+    setWatchlistZoning(defaultZoning);
+    const nameParts = [defaultSuburb, defaultZoning].filter(Boolean);
+    setWatchlistName(
+      nameParts.length > 0
+        ? `${nameParts.join(' · ')} Import Watchlist`
+        : `CSV Import Watchlist (${new Date().toISOString().slice(0, 10)})`,
+    );
+  }, []);
+
   const handleOpenWatchlistPanel = () => {
     setShowSaveProjectPanel(false);
-    setShowWatchlistPanel((prev) => {
-      const next = !prev;
-      if (next) {
-        const defaultSuburb = getMostFrequentValue(matchedRows.map((r) => r.suburb));
-        const defaultZoning = getMostFrequentValue(matchedRows.map((r) => r.zoningCode));
-        setWatchlistSuburb(defaultSuburb);
-        setWatchlistZoning(defaultZoning);
-        const nameParts = [defaultSuburb, defaultZoning].filter(Boolean);
-        setWatchlistName(
-          nameParts.length > 0
-            ? `${nameParts.join(' · ')} Import Watchlist`
-            : `CSV Import Watchlist (${new Date().toISOString().slice(0, 10)})`,
-        );
-      }
-      return next;
-    });
+    const nextOpen = !showWatchlistPanel;
+    setShowWatchlistPanel(nextOpen);
+    if (!nextOpen) return;
+
+    const loadedMatched = tableRows.filter((r) => r.status === 'matched');
+    if (loadedMatched.length > 0) {
+      applyWatchlistDefaultsFromRows(loadedMatched);
+      return;
+    }
+
+    applyWatchlistDefaultsFromRows([]);
+    if (!jobId) return;
+    void fetchAllRowsByStatus(jobId, 'matched', ROWS_PAGE_SIZE)
+      .then((sample) => {
+        if (sample.length > 0) {
+          applyWatchlistDefaultsFromRows(sample);
+        }
+      })
+      .catch(() => {
+        // Keep fallback default watchlist name if sample fetch fails.
+      });
   };
 
   const handleCreateWatchlist = async () => {
@@ -1109,12 +1323,6 @@ const stallTrackerRef = useRef<StallTracker | null>(null);
   const progressPct = jobResult && jobResult.rowCount > 0
     ? Math.min(100, Math.round((jobResult.processedRows / jobResult.rowCount) * 100))
     : 0;
-
-  const filteredResults = useMemo(() => {
-    if (!jobResult?.enrichedRows) return [];
-    if (resultFilter === 'all') return jobResult.enrichedRows;
-    return jobResult.enrichedRows.filter((r) => r.status === resultFilter);
-  }, [jobResult, resultFilter]);
 
   const errorOrAmbiguousCount = (jobResult?.ambiguousCount ?? 0) + (jobResult?.failedCount ?? 0);
 
@@ -1666,23 +1874,35 @@ const stallTrackerRef = useRef<StallTracker | null>(null);
                     <RefreshCw className="h-4 w-4" /> Retry
                   </Button>
                 )}
-                {jobResult.enrichedRows.length > 0 && (
+                {status === 'done' && jobId && jobResult.rowCount > 0 && (
                   <Button
                     size="sm"
-                    onClick={() => handleExportEnriched(false)}
+                    disabled={exportingKind !== null}
+                    onClick={() => void handleExportEnriched(false)}
                     className="bg-primary-500 hover:bg-primary-600 flex items-center gap-1.5"
                   >
-                    <Download className="h-4 w-4" /> Export Enriched CSV
+                    {exportingKind === 'enriched' ? (
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                    ) : (
+                      <Download className="h-4 w-4" />
+                    )}{' '}
+                    Export Enriched CSV
                   </Button>
                 )}
-                {errorOrAmbiguousCount > 0 && jobResult.enrichedRows.length > 0 && (
+                {status === 'done' && jobId && errorOrAmbiguousCount > 0 && (
                   <Button
                     variant="outline"
                     size="sm"
-                    onClick={() => handleExportEnriched(true)}
+                    disabled={exportingKind !== null}
+                    onClick={() => void handleExportEnriched(true)}
                     className="flex items-center gap-1.5"
                   >
-                    <AlertTriangle className="h-4 w-4 text-state-warning" /> Export Error Report ({errorOrAmbiguousCount})
+                    {exportingKind === 'errors' ? (
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                    ) : (
+                      <AlertTriangle className="h-4 w-4 text-state-warning" />
+                    )}{' '}
+                    Export Error Report ({errorOrAmbiguousCount})
                   </Button>
                 )}
               </div>
@@ -1750,12 +1970,12 @@ const stallTrackerRef = useRef<StallTracker | null>(null);
               </div>
             )}
             {/* Per-Row Enrichment Results Table */}
-            {jobResult.enrichedRows.length > 0 && (
+            {status === 'done' && jobResult.rowCount > 0 && (
               <div className="space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <h3 className="text-sm font-semibold text-surface-900">Per-Row Enrichment Details</h3>
                   <div className="flex flex-wrap items-center gap-2">
-                    {matchedRows.length > 0 && (
+                    {jobResult.matchedCount > 0 && (
                       <>
                         <Button
                           type="button"
@@ -1764,7 +1984,7 @@ const stallTrackerRef = useRef<StallTracker | null>(null);
                           onClick={handleOpenSaveProjectPanel}
                           className="text-xs h-7 px-2.5 flex items-center gap-1.5"
                         >
-                          <BookmarkPlus className="h-3.5 w-3.5 text-primary-600" /> Save to Project ({matchedRows.length})
+                          <BookmarkPlus className="h-3.5 w-3.5 text-primary-600" /> Save to Project ({jobResult.matchedCount})
                         </Button>
                         <Button
                           type="button"
@@ -1777,19 +1997,15 @@ const stallTrackerRef = useRef<StallTracker | null>(null);
                         </Button>
                       </>
                     )}
-                    {retryableRows.length > 0 && (
+                    {errorOrAmbiguousCount > 0 && (
                       <>
                         {selectedRetryRows.length > 0 && (
                           <Button
                             type="button"
                             size="sm"
                             variant="outline"
-                            disabled={status === 'submitting' || status === 'polling'}
-                            onClick={() =>
-                              void handleRetryRows(
-                                retryableRows.filter((r) => selectedRetryRows.includes(r.row)),
-                              )
-                            }
+                            disabled={retryingBulk}
+                            onClick={() => void handleRetryRows(selectedRetryRows)}
                             className="text-xs h-7 px-2.5 flex items-center gap-1.5"
                           >
                             <RotateCcw className="h-3.5 w-3.5" /> Retry Selected ({selectedRetryRows.length})
@@ -1799,18 +2015,23 @@ const stallTrackerRef = useRef<StallTracker | null>(null);
                           type="button"
                           size="sm"
                           variant="outline"
-                          disabled={status === 'submitting' || status === 'polling'}
-                          onClick={() => void handleRetryRows(retryableRows)}
+                          disabled={retryingBulk}
+                          onClick={() => void handleRetryAllFailed()}
                           className="text-xs h-7 px-2.5 flex items-center gap-1.5"
                         >
-                          <RotateCcw className="h-3.5 w-3.5" /> Retry Failed / Ambiguous ({retryableRows.length})
+                          {retryingBulk ? (
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                          ) : (
+                            <RotateCcw className="h-3.5 w-3.5" />
+                          )}{' '}
+                          Retry Failed / Ambiguous ({errorOrAmbiguousCount})
                         </Button>
                       </>
                     )}
                     <div className="flex flex-wrap gap-1.5" role="group" aria-label="Filter results by status">
                       {(
                         [
-                          { key: 'all', label: `All (${jobResult.enrichedRows.length})` },
+                          { key: 'all', label: `All (${jobResult.rowCount})` },
                           { key: 'matched', label: `Matched (${jobResult.matchedCount})` },
                           { key: 'ambiguous', label: `Ambiguous (${jobResult.ambiguousCount})` },
                           { key: 'failed', label: `Failed (${jobResult.failedCount})` },
@@ -1820,7 +2041,7 @@ const stallTrackerRef = useRef<StallTracker | null>(null);
                           key={tab.key}
                           size="sm"
                           variant={resultFilter === tab.key ? 'default' : 'outline'}
-                          onClick={() => setResultFilter(tab.key)}
+                          onClick={() => handleFilterChange(tab.key)}
                           className="text-xs h-7 px-2.5"
                         >
                           {tab.label}
@@ -1831,11 +2052,11 @@ const stallTrackerRef = useRef<StallTracker | null>(null);
                 </div>
 
                 {/* Inline Save to Project Panel */}
-                {showSaveProjectPanel && matchedRows.length > 0 && (
+                {showSaveProjectPanel && jobResult.matchedCount > 0 && (
                   <div className="p-4 rounded border border-surface-200 bg-surface-100/70 space-y-3">
                     <div className="flex items-center justify-between gap-2">
                       <h4 className="text-xs font-semibold text-surface-900 uppercase tracking-wider">
-                        Save {matchedRows.length} Matched Parcel(s) as Project Bookmarks
+                        Save {jobResult.matchedCount} Matched Parcel(s) as Project Bookmarks
                       </h4>
                     </div>
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -1892,7 +2113,7 @@ const stallTrackerRef = useRef<StallTracker | null>(null);
                             <Loader2 className="h-3.5 w-3.5 animate-spin" /> Saving Bookmarks...
                           </span>
                         ) : (
-                          `Save ${matchedRows.length} Bookmark(s)`
+                          `Save ${jobResult.matchedCount} Bookmark(s)`
                         )}
                       </Button>
                       <Button
@@ -1910,7 +2131,7 @@ const stallTrackerRef = useRef<StallTracker | null>(null);
                 )}
 
                 {/* Inline Quick Watchlist Panel */}
-                {showWatchlistPanel && matchedRows.length > 0 && (
+                {showWatchlistPanel && jobResult.matchedCount > 0 && (
                   <div className="p-4 rounded border border-surface-200 bg-surface-100/70 space-y-3">
                     <h4 className="text-xs font-semibold text-surface-900 uppercase tracking-wider">
                       Create Suburb / Zoning Watchlist from Matched Parcels
@@ -2007,6 +2228,12 @@ const stallTrackerRef = useRef<StallTracker | null>(null);
                   </div>
                 )}
 
+                {rowsError && (
+                  <InlineAlert variant="error" title="Unable to load rows">
+                    {rowsError}
+                  </InlineAlert>
+                )}
+
                 <div className="overflow-x-auto max-h-96 border border-surface-200 rounded bg-surface-50">
                   <Table disableWrapper caption="Import parcel resolution results" className="w-full text-left text-xs">
                     <thead className="sticky top-0 bg-surface-100 border-b border-surface-300">
@@ -2022,87 +2249,130 @@ const stallTrackerRef = useRef<StallTracker | null>(null);
                       </tr>
                     </thead>
                     <tbody>
-                      {filteredResults.map((item) => {
-                        const isRetryable = item.status === 'ambiguous' || item.status === 'failed';
-                        const isChecked = selectedRetryRows.includes(item.row);
-                        return (
-                          <tr key={item.row} className="border-b border-surface-100 hover:bg-surface-100/50">
-                            <td className="px-2.5 py-2 font-mono text-surface-600">
-                              <div className="flex items-center gap-1.5">
-                                {isRetryable && (
-                                  <Checkbox
-                                    checked={isChecked}
-                                    onCheckedChange={() => handleToggleRetryRow(item.row)}
-                                    aria-label={`Select row ${item.row} for retry`}
-                                  />
-                                )}
-                                <span>#{item.row}</span>
-                              </div>
-                            </td>
-                            <td className="px-2.5 py-2">
-                              <Badge
-                                variant="outline"
-                                className={cn(
-                                  'capitalize',
-                                  item.status === 'matched' && 'border-state-success text-state-success',
-                                  item.status === 'ambiguous' && 'border-state-warning text-state-warning',
-                                  item.status === 'failed' && 'border-state-error text-state-error',
-                                )}
-                              >
-                                {item.status}
-                              </Badge>
-                            </td>
-                            <td className="px-2.5 py-2 font-mono text-surface-800">{item.erfNumber ?? '—'}</td>
-                            <td className="px-2.5 py-2 text-surface-800 max-w-56 truncate">
-                              {item.address || item.suburb || '—'}
-                            </td>
-                            <td className="px-2.5 py-2 font-mono text-surface-800">{item.zoningCode ?? '—'}</td>
-                            <td className="px-2.5 py-2 font-mono text-surface-700">
-                              {item.extentM2 != null ? item.extentM2.toLocaleString('en-ZA') : '—'}
-                            </td>
-                            <td className="px-2.5 py-2 max-w-72">
-                              {item.reason ? (
-                                <span
+                      {rowsLoading ? (
+                        <tr>
+                          <td colSpan={8} className="px-4 py-6 text-center text-surface-500">
+                            <span className="inline-flex items-center gap-2">
+                              <Loader2 className="h-4 w-4 animate-spin text-primary-500" /> Loading row details...
+                            </span>
+                          </td>
+                        </tr>
+                      ) : tableRows.length === 0 ? (
+                        <tr>
+                          <td colSpan={8} className="px-4 py-6 text-center text-surface-500">
+                            No rows match the selected filter.
+                          </td>
+                        </tr>
+                      ) : (
+                        tableRows.map((item) => {
+                          const isRetryable = item.status === 'ambiguous' || item.status === 'failed';
+                          const isChecked = Boolean(selectedRetryRowsMap[item.row]);
+                          return (
+                            <tr key={item.row} className="border-b border-surface-100 hover:bg-surface-100/50">
+                              <td className="px-2.5 py-2 font-mono text-surface-600">
+                                <div className="flex items-center gap-1.5">
+                                  {isRetryable && (
+                                    <Checkbox
+                                      checked={isChecked}
+                                      onCheckedChange={() => handleToggleRetryRow(item)}
+                                      aria-label={`Select row ${item.row} for retry`}
+                                    />
+                                  )}
+                                  <span>#{item.row}</span>
+                                </div>
+                              </td>
+                              <td className="px-2.5 py-2">
+                                <Badge
+                                  variant="outline"
                                   className={cn(
-                                    'block',
-                                    item.status === 'ambiguous' ? 'text-state-warning' : 'text-state-error',
+                                    'capitalize',
+                                    item.status === 'matched' && 'border-state-success text-state-success',
+                                    item.status === 'ambiguous' && 'border-state-warning text-state-warning',
+                                    item.status === 'failed' && 'border-state-error text-state-error',
                                   )}
                                 >
-                                  {item.reason}
-                                </span>
-                              ) : (
-                                <span className="text-surface-600">{item.provenance}</span>
-                              )}
-                            </td>
-                            <td className="px-2.5 py-2 text-right whitespace-nowrap">
-                              {item.status === 'matched' && item.erfNumber ? (
-                                <Link
-                                  to={buildParcelMapUrl(item.erfNumber, jobResult.resultLayerId)}
-                                  className="inline-flex items-center gap-1 text-xs font-medium text-primary-600 hover:text-primary-700 focus:outline-none focus:ring-2 focus:ring-focus-ring rounded px-1.5 py-0.5"
-                                >
-                                  <MapPin className="h-3 w-3" /> View on Map
-                                </Link>
-                              ) : isRetryable ? (
-                                <Button
-                                  type="button"
-                                  size="sm"
-                                  variant="outline"
-                                  disabled={status === 'submitting' || status === 'polling'}
-                                  onClick={() => void handleRetryRows([item])}
-                                  className="h-6 px-2 text-[11px] inline-flex items-center gap-1"
-                                >
-                                  <RotateCcw className="h-3 w-3" /> Retry
-                                </Button>
-                              ) : (
-                                <span className="text-surface-400">—</span>
-                              )}
-                            </td>
-                          </tr>
-                        );
-                      })}
+                                  {item.status}
+                                </Badge>
+                              </td>
+                              <td className="px-2.5 py-2 font-mono text-surface-800">{item.erfNumber ?? '—'}</td>
+                              <td className="px-2.5 py-2 text-surface-800 max-w-56 truncate">
+                                {item.address || item.suburb || '—'}
+                              </td>
+                              <td className="px-2.5 py-2 font-mono text-surface-800">{item.zoningCode ?? '—'}</td>
+                              <td className="px-2.5 py-2 font-mono text-surface-700">
+                                {item.extentM2 != null ? item.extentM2.toLocaleString('en-ZA') : '—'}
+                              </td>
+                              <td className="px-2.5 py-2 max-w-72">
+                                {item.reason ? (
+                                  <span
+                                    className={cn(
+                                      'block',
+                                      item.status === 'ambiguous' ? 'text-state-warning' : 'text-state-error',
+                                    )}
+                                  >
+                                    {item.reason}
+                                  </span>
+                                ) : (
+                                  <span className="text-surface-600">{item.provenance}</span>
+                                )}
+                              </td>
+                              <td className="px-2.5 py-2 text-right whitespace-nowrap">
+                                {item.status === 'matched' && item.erfNumber ? (
+                                  <Link
+                                    to={buildParcelMapUrl(item.erfNumber, jobResult.resultLayerId)}
+                                    className="inline-flex items-center gap-1 text-xs font-medium text-primary-600 hover:text-primary-700 focus:outline-none focus:ring-2 focus:ring-focus-ring rounded px-1.5 py-0.5"
+                                  >
+                                    <MapPin className="h-3 w-3" /> View on Map
+                                  </Link>
+                                ) : isRetryable ? (
+                                  <Button
+                                    type="button"
+                                    size="sm"
+                                    variant="outline"
+                                    disabled={retryingBulk}
+                                    onClick={() => void handleRetryRows([item])}
+                                    className="h-6 px-2 text-[11px] inline-flex items-center gap-1"
+                                  >
+                                    <RotateCcw className="h-3 w-3" /> Retry
+                                  </Button>
+                                ) : (
+                                  <span className="text-surface-400">—</span>
+                                )}
+                              </td>
+                            </tr>
+                          );
+                        })
+                      )}
                     </tbody>
                   </Table>
                 </div>
+
+                {!rowsLoading && tableRows.length > 0 && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-surface-600">
+                    <span>
+                      Showing {tableRows.length.toLocaleString('en-ZA')} of{' '}
+                      {Math.max(rowsTotalCount, tableRows.length).toLocaleString('en-ZA')} row(s)
+                    </span>
+                    {rowsHasMore && (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        disabled={rowsLoadingMore}
+                        onClick={handleLoadMoreRows}
+                        className="text-xs h-7 px-3 flex items-center gap-1.5"
+                      >
+                        {rowsLoadingMore ? (
+                          <>
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" /> Loading more...
+                          </>
+                        ) : (
+                          'Load More Rows'
+                        )}
+                      </Button>
+                    )}
+                  </div>
+                )}
               </div>
             )}
           </Card>
