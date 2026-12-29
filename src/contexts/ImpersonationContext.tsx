@@ -46,6 +46,7 @@ import React, { createContext, useCallback, useContext, useEffect, useMemo, useR
 import { AlertTriangle } from 'lucide-react';
 import { AuthContext } from '@/contexts/AuthContext';
 import { InlineAlert } from '@/components/ui/InlineAlert';
+import { usePausableDismiss } from '@/hooks/usePausableDismiss';
 import { loadFirebaseModule, loadFirebaseAuth } from '@/lib/firebaseLazy';
 
 interface ImpersonationContextType {
@@ -70,15 +71,16 @@ export const ImpersonationProvider: React.FC<{children: React.ReactNode}> = ({ c
   const [error, setError] = useState<string | null>(null);
   const [toast, setToast] = useState<{ message: string; type: 'success' | 'error' } | null>(null);
 
-  // Auto-dismiss toast
-  useEffect(() => {
-    if (toast) {
-      const timer = setTimeout(() => {
-        setToast(null);
-      }, 6000);
-      return () => clearTimeout(timer);
-    }
-  }, [toast]);
+  const handleDismissToast = useCallback(() => {
+    setToast(null);
+  }, []);
+
+  const toastDismiss = usePausableDismiss({
+    isOpen: Boolean(toast),
+    durationMs: toast?.type === 'error' ? Infinity : 6000,
+    onDismiss: handleDismissToast,
+    resetKey: toast?.message ?? null,
+  });
 
   // Check ID token on active auth session to see if we're currently impersonating
   const authUserUid = authUser?.uid;
@@ -357,12 +359,15 @@ export const ImpersonationProvider: React.FC<{children: React.ReactNode}> = ({ c
       {toast && (
         <InlineAlert
           id="impersonation-toast"
-          variant="error"
+          variant={toast.type === 'error' ? 'error' : 'success'}
           emphasis="solid"
           icon={<AlertTriangle className="h-5 w-5 text-state-error-on-solid shrink-0" aria-hidden="true" />}
-          onDismiss={() => setToast(null)}
+          onDismiss={toastDismiss.dismiss}
           dismissLabel="Dismiss impersonation notice"
-          className="fixed bottom-6 right-6 z-50 items-center gap-3 px-4 py-3.5 text-sm font-semibold shadow-2xl animate-bounce max-w-sm"
+          keepOpen={toastDismiss.keepOpen}
+          onToggleKeepOpen={toast.type === 'error' ? undefined : toastDismiss.toggleKeepOpen}
+          className="fixed bottom-6 right-6 z-50 items-center gap-3 px-4 py-3.5 text-sm font-semibold shadow-2xl max-w-sm"
+          {...toastDismiss.containerProps}
         >
           <span>{toast.message}</span>
         </InlineAlert>

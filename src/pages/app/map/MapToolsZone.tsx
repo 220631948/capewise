@@ -69,6 +69,8 @@ import type { MapRef } from "react-map-gl/maplibre";
 import { Ruler, Layers, X } from "lucide-react";
 import bbox from "@turf/bbox";
 import { cn } from "@/lib/utils";
+import { InlineAlert } from "@/components/ui/InlineAlert";
+import type { PausableDismissContainerProps } from "@/hooks/usePausableDismiss";
 import { SpatialActionPill } from "@/components/map/toolbars/SpatialActionPill";
 const ParametricBufferPanel = lazy(() => import("@/components/map/buffer/ParametricBufferPanel").then(m => ({ default: m.ParametricBufferPanel })));
 const IntersectionResultsPanel = lazy(() => import("@/components/map/intersection/IntersectionResultsPanel").then(m => ({ default: m.IntersectionResultsPanel })));
@@ -90,6 +92,10 @@ export interface MapToolsZoneProps {
   isMeasuringMode: boolean;
   setIsMeasuringMode: React.Dispatch<React.SetStateAction<boolean>>;
   lassoFeedback: string | null;
+  onDismissLassoFeedback?: () => void;
+  lassoFeedbackKeepOpen?: boolean;
+  onToggleLassoFeedbackKeepOpen?: () => void;
+  lassoFeedbackContainerProps?: PausableDismissContainerProps;
   isBufferPicking: boolean;
   setIsBufferPicking: React.Dispatch<React.SetStateAction<boolean>>;
   isBufferPanelOpen: boolean;
@@ -130,6 +136,10 @@ export const MapToolsZone: React.FC<MapToolsZoneProps> = ({
   isMeasuringMode,
   setIsMeasuringMode,
   lassoFeedback,
+  onDismissLassoFeedback,
+  lassoFeedbackKeepOpen,
+  onToggleLassoFeedbackKeepOpen,
+  lassoFeedbackContainerProps,
   isBufferPicking,
   setIsBufferPicking,
   isBufferPanelOpen,
@@ -215,9 +225,18 @@ export const MapToolsZone: React.FC<MapToolsZoneProps> = ({
           onShareLinkClick={onShareLinkClick}
         />
         {lassoFeedback && (
-          <div className="rounded-full border border-primary-500/20 bg-primary-500/10 px-3 py-1 text-xs font-medium text-primary-700 shadow-sm backdrop-blur-md dark:text-primary-300 max-w-full text-center">
-            {lassoFeedback}
-          </div>
+          <InlineAlert
+            variant="info"
+            icon={false}
+            onDismiss={onDismissLassoFeedback}
+            dismissLabel="Dismiss selection instruction"
+            keepOpen={lassoFeedbackKeepOpen}
+            onToggleKeepOpen={onToggleLassoFeedbackKeepOpen}
+            className="rounded-full px-3 py-1.5 items-center text-xs font-medium shadow-sm backdrop-blur-md max-w-full"
+            {...lassoFeedbackContainerProps}
+          >
+            <span>{lassoFeedback}</span>
+          </InlineAlert>
         )}
         {isBufferPicking && (
           <div className="rounded-full border border-state-warning/30 bg-state-warning/10 px-3 py-1 text-xs font-bold text-state-warning shadow-sm backdrop-blur-md dark:text-state-warning max-w-full text-center">

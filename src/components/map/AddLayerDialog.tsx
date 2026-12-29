@@ -126,10 +126,6 @@ export const AddLayerDialog: React.FC<{ onClose: () => void, onAdd: (source: any
         enrichWithCoct,
       });
       setShowValidation(true);
-      // Wait a moment so user can see validation/enrichment results before closing
-      setTimeout(() => {
-        onClose();
-      }, 4000);
     } catch (err: unknown) {
       setUploadError(err instanceof Error ? err.message : 'Validation or upload failed.');
     }
@@ -298,9 +294,9 @@ export const AddLayerDialog: React.FC<{ onClose: () => void, onAdd: (source: any
                  {isImporting ? 'Validating & Uploading...' : 'Upload & Validate Layer'}
               </Button>
             ) : validationResults && (
-              <div className="bg-state-success-bg border border-state-success-border rounded-xl p-4 text-xs motion-enter-fade">
+              <div role="status" className="bg-state-success-bg border border-state-success-border rounded-xl p-4 text-xs motion-enter-fade">
                 <div className="flex items-center gap-2 mb-3">
-                  <CheckCircle2 className="w-5 h-5 text-state-success" />
+                  <CheckCircle2 className="w-5 h-5 text-state-success" aria-hidden="true" />
                   <span className="font-bold text-state-success">Upload Successful</span>
                 </div>
                 <div className="space-y-1.5 text-state-success">
@@ -320,7 +316,7 @@ export const AddLayerDialog: React.FC<{ onClose: () => void, onAdd: (source: any
                   {(validationResults.missingErfNumber > 0 || validationResults.missingMunicipality > 0 || validationResults.missingZoning > 0) && (
                     <div className="mt-2 pt-2 border-t border-state-success/50">
                       <p className="font-semibold text-state-success mb-1 flex items-center gap-1">
-                        <AlertTriangle className="w-3 h-3 text-state-warning" /> Missing Properties:
+                        <AlertTriangle className="w-3 h-3 text-state-warning" aria-hidden="true" /> Missing Properties:
                       </p>
                       <ul className="list-disc list-inside opacity-90 pl-1 space-y-0.5">
                         {validationResults.missingErfNumber > 0 && <li>{validationResults.missingErfNumber} missing 'erfNumber'</li>}
