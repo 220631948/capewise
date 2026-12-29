@@ -54,6 +54,7 @@ import {
 } from 'lucide-react';
 import { CategorySummary, PlaceRecord } from '../../types/neighborhood';
 import { AmenityCategory } from '../../services/neighborhood/categoryMap';
+import { ActionItemContext, NewTabCue } from '@/components/ui/ActionItemContext';
 
 interface AmenityCategoryCardProps {
   summary: CategorySummary;
@@ -166,6 +167,8 @@ export const AmenityCategoryCard: React.FC<AmenityCategoryCardProps> = ({
                     className="text-primary-500 hover:underline flex items-center gap-1 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                   >
                     <span>Official Website</span>
+                    <ActionItemContext itemName={place.name} />
+                    <NewTabCue />
                     <ExternalLink className="w-2.5 h-2.5" aria-hidden="true" />
                   </a>
                   <span className="text-surface-400 capitalize">{place.source}</span>

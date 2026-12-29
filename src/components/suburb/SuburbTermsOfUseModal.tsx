@@ -42,6 +42,7 @@
 
 import * as React from 'react';
 import { Info, X } from 'lucide-react';
+import { NewTabCue } from '@/components/ui/ActionItemContext';
 
 export const SUBURB_TERMS_STORAGE_KEY = 'suburb-terms-acknowledged';
 export const COCT_OPEN_DATA_PORTAL_URL =
@@ -120,6 +121,7 @@ export const SuburbTermsOfUseBanner: React.FC<SuburbTermsOfUseBannerProps> = ({
                 className="text-primary-600 dark:text-primary-400 underline hover:text-primary-500 dark:hover:text-primary-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-1 rounded"
               >
                 City of Cape Town Open Data Portal
+                <NewTabCue />
               </a>
               . All statistics are derived from the official General Valuation 2025 (GV2025)
               roll published by the City of Cape Town.
@@ -136,6 +138,7 @@ export const SuburbTermsOfUseBanner: React.FC<SuburbTermsOfUseBannerProps> = ({
                 className="text-primary-600 dark:text-primary-400 underline hover:text-primary-500 dark:hover:text-primary-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-1 rounded whitespace-nowrap"
               >
                 City of Cape Town Open Data Terms of Use
+                <NewTabCue />
               </a>
             </p>
           </div>

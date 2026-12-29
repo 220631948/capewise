@@ -61,6 +61,7 @@ import React, { useState, useMemo, useEffect, lazy, Suspense } from 'react';
 import { Popup } from "react-map-gl/maplibre";
 import { MapPin, TrendingUp, Building2, Ruler, Camera, FileDown, Loader2, UserCheck, Search, ExternalLink, X, Compass, ChevronLeft, ChevronRight, Image as ImageIcon, Waves, BadgeCheck, Map as MapIcon } from 'lucide-react';
 import { IconButton } from '@/components/ui/IconButton';
+import { NewTabCue } from '@/components/ui/ActionItemContext';
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/components/ui/Dialog';
 import { getZoningDetails } from '@/utils/zoningLookup';
 import { isCapeFlatsLowLyingCatchment } from '@/services/riskService';
@@ -828,7 +829,8 @@ export const FeaturePopupContent: React.FC<FeaturePopupProps> = ({
               rel="noreferrer"
               className="min-h-[44px] px-3 text-xs text-state-success hover:bg-state-success/20 bg-state-success/10 border border-state-success/30 rounded-xl flex items-center gap-1.5 font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
             >
-              Google Maps <ExternalLink className="w-3 h-3 ml-0.5" />
+              Google Maps <NewTabCue />
+              <ExternalLink className="w-3 h-3 ml-0.5" aria-hidden="true" />
             </a>
             <a 
               href={`https://www.openstreetmap.org/?mlat=${popupInfo.lngLat[1]}&mlon=${popupInfo.lngLat[0]}#map=18/${popupInfo.lngLat[1]}/${popupInfo.lngLat[0]}`}
@@ -836,7 +838,8 @@ export const FeaturePopupContent: React.FC<FeaturePopupProps> = ({
               rel="noreferrer"
               className="min-h-[44px] px-3 text-xs text-state-success hover:bg-state-success/20 bg-state-success/10 border border-state-success/30 rounded-xl flex items-center gap-1.5 font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
             >
-              OpenStreetMap <ExternalLink className="w-3 h-3 ml-0.5" />
+              OpenStreetMap <NewTabCue />
+              <ExternalLink className="w-3 h-3 ml-0.5" aria-hidden="true" />
             </a>
           </div>
 
@@ -1148,7 +1151,8 @@ export const FeaturePopupContent: React.FC<FeaturePopupProps> = ({
                   rel="noopener noreferrer"
                   className="min-h-[44px] px-4 bg-primary-600 hover:bg-primary-500 active:bg-primary-700 text-white font-bold text-xs rounded-xl transition-[color,background-color,border-color,opacity,transform] shadow-md flex items-center gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                 >
-                  Google Maps <ExternalLink className="w-3.5 h-3.5" />
+                  Google Maps <NewTabCue />
+                  <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
                 </a>
               </div>
             </div>

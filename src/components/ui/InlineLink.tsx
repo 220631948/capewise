@@ -44,6 +44,7 @@
 import * as React from 'react';
 import { Link, type LinkProps } from 'react-router';
 import { cn } from '@/lib/utils';
+import { NewTabCue } from './ActionItemContext';
 
 export type InlineLinkTone = 'default' | 'editorial';
 
@@ -73,24 +74,39 @@ function isRouterInlineLinkProps(props: InlineLinkProps): props is RouterInlineL
   return 'to' in props && props.to !== undefined;
 }
 
+function ensureNewTabRel(rel?: string): string {
+  const existing = (rel ?? '').split(/\s+/).filter(Boolean);
+  return Array.from(new Set(['noopener', 'noreferrer', ...existing])).join(' ');
+}
+
 export function InlineLink(props: InlineLinkProps) {
   if (isRouterInlineLinkProps(props)) {
-    const { className, tone = 'default', ...linkProps } = props;
+    const { className, tone = 'default', children, target, rel, ...linkProps } = props;
+    const isNewTab = target === '_blank';
     return (
       <Link
         className={cn(BASE_INLINE_LINK_CLASSES, TONE_CLASSES[tone], className)}
+        target={target}
+        rel={isNewTab ? ensureNewTabRel(rel) : rel}
         {...linkProps}
-      />
+      >
+        {children}
+        {isNewTab ? <NewTabCue /> : null}
+      </Link>
     );
   }
 
-  const { className, tone = 'default', children, ...anchorProps } = props;
+  const { className, tone = 'default', children, target, rel, ...anchorProps } = props;
+  const isNewTab = target === '_blank';
   return (
     <a
       className={cn(BASE_INLINE_LINK_CLASSES, TONE_CLASSES[tone], className)}
+      target={target}
+      rel={isNewTab ? ensureNewTabRel(rel) : rel}
       {...anchorProps}
     >
       {children}
+      {isNewTab ? <NewTabCue /> : null}
     </a>
   );
 }

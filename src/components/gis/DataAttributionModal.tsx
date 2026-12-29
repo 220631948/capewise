@@ -48,6 +48,7 @@ import React from 'react';
 import { ShieldCheck, ExternalLink, X, Info, FileText } from 'lucide-react';
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/components/ui/Dialog';
 import { IconButton } from '@/components/ui/IconButton';
+import { ActionItemContext, NewTabCue } from '@/components/ui/ActionItemContext';
 
 interface DataAttributionModalProps {
   isOpen: boolean;
@@ -210,10 +211,11 @@ export const DataAttributionModal: React.FC<DataAttributionModalProps> = ({ isOp
                     target="_blank"
                     rel="noopener noreferrer"
                     className="flex items-center gap-1 text-xs font-medium text-primary-500 hover:text-primary-600 dark:text-primary-400"
-                    title={`View terms for ${item.provider}`}
                   >
                     <span>Terms</span>
-                    <ExternalLink className="h-3 w-3" />
+                    <ActionItemContext itemName={item.provider} />
+                    <NewTabCue />
+                    <ExternalLink className="h-3 w-3" aria-hidden="true" />
                   </a>
                 </div>
 

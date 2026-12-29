@@ -63,6 +63,7 @@ import {
   AlertTriangle
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { NewTabCue } from '@/components/ui/ActionItemContext';
 import { formatZar } from '@/utils/formatters';
 import {
   buildRatesCalculatorPath,
@@ -447,7 +448,8 @@ export const RatesServicesScorecard: React.FC<RatesServicesScorecardProps> = ({
             className="px-3 py-2 min-h-[44px] bg-surface-800 hover:bg-surface-700 border border-surface-700 hover:border-surface-500 text-surface-200 hover:text-surface-50 rounded-lg text-[10px] flex items-center gap-1.5 font-bold transition-all shrink-0 cursor-pointer"
           >
             <span>City Tariffs</span>
-            <ExternalLink className="w-3 h-3" />
+            <NewTabCue />
+            <ExternalLink className="w-3 h-3" aria-hidden="true" />
           </a>
         </div>
       </div>

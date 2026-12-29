@@ -71,6 +71,7 @@ import {
   readSuburbTermsAcknowledged,
 } from '@/components/suburb';
 import { Button } from '@/components/ui/Button';
+import { NewTabCue } from '@/components/ui/ActionItemContext';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
 import { useSuburbDirectory } from '@/hooks/useSuburbDirectory';
 
@@ -216,6 +217,7 @@ export const SuburbIndexPage: React.FC = () => {
               className="text-primary-600 dark:text-primary-400 underline hover:text-primary-500 dark:hover:text-primary-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-1 rounded"
             >
               City of Cape Town Open Data Terms of Use
+              <NewTabCue />
             </a>
           </footer>
         </div>

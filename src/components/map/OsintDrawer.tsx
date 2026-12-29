@@ -46,6 +46,7 @@ import { X, ExternalLink, ShieldCheck, Crosshair, FileText, Download } from 'luc
 import { Button } from '@/components/ui/Button';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/Tabs';
 import { IconButton } from '@/components/ui/IconButton';
+import { NewTabCue } from '@/components/ui/ActionItemContext';
 import { NonModalDrawer, NonModalDrawerTitle } from '@/components/ui/Sheet';
 import { cn } from '@/lib/utils';
 import { useProfile } from '@/contexts/useProfile';
@@ -174,12 +175,12 @@ export const OsintDrawer: React.FC<OsintDrawerProps> = ({
                  <h3 className="text-xs font-semibold text-surface-900 uppercase tracking-wider">Trusted Comparison</h3>
                  
                  <a href={googleMapsUrl} target="_blank" rel="noreferrer" className="flex items-center justify-between text-xs font-medium text-primary-600 hover:text-primary-800 border bg-surface-50 px-2 py-1.5 rounded">
-                    <span>Google Maps</span>
-                    <ExternalLink className="h-3 w-3" />
+                    <span>Google Maps<NewTabCue /></span>
+                    <ExternalLink className="h-3 w-3" aria-hidden="true" />
                  </a>
                  <a href={osmUrl} target="_blank" rel="noreferrer" className="flex items-center justify-between text-xs font-medium text-primary-600 hover:text-primary-800 border bg-surface-50 px-2 py-1.5 rounded">
-                    <span>OpenStreetMap</span>
-                    <ExternalLink className="h-3 w-3" />
+                    <span>OpenStreetMap<NewTabCue /></span>
+                    <ExternalLink className="h-3 w-3" aria-hidden="true" />
                  </a>
                  <div className="text-[10px] text-surface-500 mt-1">
                     Compare location: {lat.toFixed(6)}, {lng.toFixed(6)}

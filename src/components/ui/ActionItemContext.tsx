@@ -19,6 +19,7 @@
  * KEY ELEMENTS:
  *   - formatItemActionLabel(visibleLabel, itemName): string
  *   - ActionItemContext component (`<span className="sr-only">: {itemName}</span>`)
+ *   - NewTabCue component (`<span className="sr-only"> (opens in new tab)</span>`)
  *   - ActionItemContextProps interface
  *
  * DEPENDENCIES:
@@ -85,3 +86,13 @@ export const ActionItemContext = ({
   return <span className="sr-only">{`${separator}${cleanItem}`}</span>;
 };
 ActionItemContext.displayName = 'ActionItemContext';
+
+/**
+ * Renders a visually hidden new-tab warning (` (opens in new tab)`) inside
+ * `target="_blank"` anchors so screen-reader users are warned before a new
+ * browser tab opens (WCAG 2.2 Technique G201).
+ */
+export const NewTabCue = () => (
+  <span className="sr-only"> (opens in new tab)</span>
+);
+NewTabCue.displayName = 'NewTabCue';

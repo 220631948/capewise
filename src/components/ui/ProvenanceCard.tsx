@@ -53,6 +53,7 @@ import { Card } from './Card';
 import { SourceRecord } from '@/hooks/useSourceCatalog';
 import { SourceBadge } from './SourceBadge';
 import { DataStatusBanner } from './DataStatusBanner';
+import { ActionItemContext, NewTabCue } from './ActionItemContext';
 
 interface ProvenanceCardProps {
   source: SourceRecord;
@@ -99,8 +100,10 @@ export const ProvenanceCard: React.FC<ProvenanceCardProps> = ({ source, classNam
             rel="noopener noreferrer" 
             className="relative z-10 text-xs text-primary-600 dark:text-primary-400 hover:underline font-medium inline-flex min-h-[28px] items-center gap-1.5 mt-1.5 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] rounded"
           >
-             <ExternalLink className="h-3.5 w-3.5" />
+             <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
              Visit Source Website
+             <ActionItemContext itemName={source.name} />
+             <NewTabCue />
           </a>
         </div>
       </div>

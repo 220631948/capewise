@@ -38,7 +38,8 @@ import { MemoryRouter, Link } from 'react-router';
 import { JSDOM } from 'jsdom';
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { ActionItemContext, formatItemActionLabel } from '../ActionItemContext';
+import { ActionItemContext, NewTabCue, formatItemActionLabel } from '../ActionItemContext';
+import { NewTabCue as BarrelNewTabCue } from '../index';
 import { Button } from '../Button';
 
 function parseHtml(html: string): Document {
@@ -72,6 +73,17 @@ describe('ActionItemContext', () => {
     assert.equal(renderToString(<ActionItemContext itemName="" />), '');
     assert.equal(renderToString(<ActionItemContext itemName="   " />), '');
     assert.equal(renderToString(<ActionItemContext itemName={null} />), '');
+  });
+});
+
+describe('NewTabCue', () => {
+  it('is re-exported from the UI barrel and renders sr-only new-tab warning', () => {
+    assert.equal(BarrelNewTabCue, NewTabCue);
+    const html = renderToString(<NewTabCue />);
+    const doc = parseHtml(html);
+    const span = doc.querySelector('span.sr-only');
+    assert.ok(span, 'expected <span class="sr-only">');
+    assert.equal(span.textContent, ' (opens in new tab)');
   });
 });
 

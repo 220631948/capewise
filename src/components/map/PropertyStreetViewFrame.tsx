@@ -48,6 +48,7 @@ import React, { useState } from 'react';
 import { StreetViewCard } from './StreetViewCard';
 import { Camera, ShieldCheck, ExternalLink } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { NewTabCue } from '@/components/ui/ActionItemContext';
 
 interface PropertyStreetViewFrameProps {
   location: { lat: number; lng: number } | [number, number];
@@ -164,7 +165,8 @@ export const PropertyStreetViewFrame: React.FC<PropertyStreetViewFrameProps> = (
             rel="noopener noreferrer"
             className="p-1 px-2 hover:bg-muted rounded flex items-center gap-1 text-[10px] font-bold text-fg-secondary transition-colors min-h-[44px]"
           >
-            Maps <ExternalLink className="w-3 h-3" />
+            Maps <NewTabCue />
+            <ExternalLink className="w-3 h-3" aria-hidden="true" />
           </a>
         </div>
       )}

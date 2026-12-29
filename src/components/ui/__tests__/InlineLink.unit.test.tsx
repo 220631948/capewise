@@ -76,7 +76,7 @@ describe('InlineLink', () => {
     assert.ok(html.includes('focus-visible:ring-focus-ring'));
   });
 
-  it('renders native anchor elements when href is supplied', () => {
+  it('renders native anchor elements when href is supplied and adds rel + new-tab cue for target="_blank"', () => {
     const html = renderToStaticMarkup(
       React.createElement(
         InlineLink,
@@ -86,9 +86,48 @@ describe('InlineLink', () => {
     );
     assert.match(html, /href="https:\/\/www\.capetown\.gov\.za"/);
     assert.ok(html.includes('target="_blank"'));
+    assert.ok(html.includes('rel="noopener noreferrer"'));
     assert.ok(html.includes('City of Cape Town'));
+    assert.ok(html.includes('<span class="sr-only"> (opens in new tab)</span>'));
     assert.match(html, /\bunderline\b/);
     assert.match(html, /\bunderline-offset-4\b/);
     assert.ok(html.includes('focus-visible:ring-focus-ring'));
+  });
+
+  it('automatically adds rel="noopener noreferrer" and new-tab cue when target="_blank" is set without rel', () => {
+    const anchorHtml = renderToStaticMarkup(
+      React.createElement(
+        InlineLink,
+        { href: 'https://www.capetown.gov.za', target: '_blank' },
+        'Open Data Portal'
+      )
+    );
+    assert.ok(anchorHtml.includes('rel="noopener noreferrer"'));
+    assert.ok(anchorHtml.includes('<span class="sr-only"> (opens in new tab)</span>'));
+
+    const routerHtml = renderToStaticMarkup(
+      React.createElement(
+        MemoryRouter,
+        null,
+        React.createElement(
+          InlineLink,
+          { to: '/sources', target: '_blank' },
+          'Data Sources'
+        )
+      )
+    );
+    assert.ok(routerHtml.includes('rel="noopener noreferrer"'));
+    assert.ok(routerHtml.includes('<span class="sr-only"> (opens in new tab)</span>'));
+  });
+
+  it('omits the new-tab cue when target is not "_blank"', () => {
+    const html = renderToStaticMarkup(
+      React.createElement(
+        InlineLink,
+        { href: 'https://www.capetown.gov.za' },
+        'City of Cape Town'
+      )
+    );
+    assert.ok(!html.includes('opens in new tab'));
   });
 });

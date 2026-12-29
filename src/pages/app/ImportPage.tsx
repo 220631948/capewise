@@ -81,6 +81,7 @@ import {
   Upload,
 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
+import { ActionItemContext } from '@/components/ui/ActionItemContext';
 import { Card } from '@/components/ui/Card';
 import { Badge } from '@/components/ui/Badge';
 import { DataStatusBanner } from '@/components/ui/DataStatusBanner';
@@ -1745,7 +1746,8 @@ const stallTrackerRef = useRef<StallTracker | null>(null);
                   to={buildImportLayerMapHref(jobResult.resultLayerId)}
                   className="inline-flex items-center gap-1.5 text-xs font-semibold text-primary-600 hover:text-primary-700 focus:outline-none focus:ring-2 focus:ring-focus-ring rounded px-2 py-1"
                 >
-                  <MapPin className="h-3.5 w-3.5" /> View on Map
+                  <MapPin className="h-3.5 w-3.5" aria-hidden="true" /> View on Map
+                  <ActionItemContext itemName={jobResult.resultLayerId} />
                 </Link>
               </div>
             )}
@@ -2027,7 +2029,7 @@ const stallTrackerRef = useRef<StallTracker | null>(null);
                         const isChecked = selectedRetryRows.includes(item.row);
                         return (
                           <tr key={item.row} className="border-b border-surface-100 hover:bg-surface-100/50">
-                            <td className="px-2.5 py-2 font-mono text-surface-600">
+                            <th scope="row" className="px-2.5 py-2 font-mono font-normal text-surface-600">
                               <div className="flex items-center gap-1.5">
                                 {isRetryable && (
                                   <Checkbox
@@ -2038,7 +2040,7 @@ const stallTrackerRef = useRef<StallTracker | null>(null);
                                 )}
                                 <span>#{item.row}</span>
                               </div>
-                            </td>
+                            </th>
                             <td className="px-2.5 py-2">
                               <Badge
                                 variant="outline"
@@ -2080,7 +2082,8 @@ const stallTrackerRef = useRef<StallTracker | null>(null);
                                   to={buildParcelMapUrl(item.erfNumber, jobResult.resultLayerId)}
                                   className="inline-flex items-center gap-1 text-xs font-medium text-primary-600 hover:text-primary-700 focus:outline-none focus:ring-2 focus:ring-focus-ring rounded px-1.5 py-0.5"
                                 >
-                                  <MapPin className="h-3 w-3" /> View on Map
+                                  <MapPin className="h-3 w-3" aria-hidden="true" /> View on Map
+                                  <ActionItemContext itemName={item.erfNumber} />
                                 </Link>
                               ) : isRetryable ? (
                                 <Button

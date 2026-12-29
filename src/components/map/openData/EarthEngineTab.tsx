@@ -39,6 +39,7 @@ import React from 'react';
 import { AlertTriangle, CheckCircle2, ExternalLink, Layers, RefreshCw, Satellite } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { toast } from '@/components/ui/useToast';
+import { NewTabCue } from '@/components/ui/ActionItemContext';
 import type { ProviderHealthStatus } from '@/types/geospatialProvider';
 
 export interface EarthEngineTabProps {
@@ -105,7 +106,8 @@ export const EarthEngineTab: React.FC<EarthEngineTabProps> = ({
         className="min-h-[36px] px-3 py-1.5 text-xs font-semibold bg-surface-800 hover:bg-surface-700 text-surface-200 rounded-lg flex items-center gap-1.5 border border-surface-700 transition-colors"
       >
         <span>GEE Setup Guide</span>
-        <ExternalLink className="w-3.5 h-3.5 text-surface-400" />
+        <NewTabCue />
+        <ExternalLink className="w-3.5 h-3.5 text-surface-400" aria-hidden="true" />
       </a>
       <button
         type="button"

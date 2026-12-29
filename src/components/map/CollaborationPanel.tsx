@@ -62,6 +62,7 @@ import {
   Share2,
 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
+import { NewTabCue } from '@/components/ui/ActionItemContext';
 import { InlineAlert } from '@/components/ui/InlineAlert';
 import { NonModalDrawer, NonModalDrawerTitle } from '@/components/ui/Sheet';
 import { cn } from '@/lib/utils';
@@ -429,6 +430,7 @@ export const CollaborationPanel: React.FC<CollaborationPanelProps> = ({
                 >
                   <ExternalLink className="w-4 h-4" aria-hidden="true" />
                   Join Now
+                  <NewTabCue />
                 </a>
                 <Button
                   type="button"

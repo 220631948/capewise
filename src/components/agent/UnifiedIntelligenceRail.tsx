@@ -62,6 +62,7 @@
  */
 
 import React, { useState, useRef, useEffect, useCallback } from 'react';
+import { ActionItemContext, NewTabCue } from '@/components/ui/ActionItemContext';
 import {
   Bot,
   Play,
@@ -798,6 +799,8 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
                             className="flex items-center gap-0.5 text-primary-600 hover:underline rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                           >
                             <span>Link</span>
+                            <ActionItemContext itemName={item.source || item.toolName} />
+                            <NewTabCue />
                             <ExternalLink className="w-2.5 h-2.5" aria-hidden="true" />
                           </a>
                         )}

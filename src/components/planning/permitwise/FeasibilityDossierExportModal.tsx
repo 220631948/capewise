@@ -54,6 +54,7 @@
  */
 
 import React, { lazy, Suspense, useState, useEffect } from 'react';
+import { NewTabCue } from '@/components/ui/ActionItemContext';
 import { ErfRecord } from '@/types/spatial';
 import type {
   FeasibilityDossierPayload,
@@ -906,8 +907,8 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
               rel="noopener noreferrer"
               className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-surface-300 bg-surface-50 px-3 py-2 text-xs font-semibold text-surface-700 hover:bg-surface-200 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
             >
-              <Download className="w-3.5 h-3.5 text-primary-600 dark:text-primary-400" />
-              <span>View Sample PDF (Sea Point Example)</span>
+              <Download className="w-3.5 h-3.5 text-primary-600 dark:text-primary-400" aria-hidden="true" />
+              <span>View Sample PDF (Sea Point Example)<NewTabCue /></span>
             </a>
 
             <Button
