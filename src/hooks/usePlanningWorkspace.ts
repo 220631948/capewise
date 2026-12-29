@@ -69,10 +69,26 @@ export interface CommunityPinDraft {
   suburb?: string;
 }
 
+export interface InfraScenarioQueryParams {
+  retailGlaM2?: number;
+  officeGlaM2?: number;
+  industrialGlaM2?: number;
+  warehouseGlaM2?: number;
+  communityGlaM2?: number;
+  baselineUnits?: number;
+  baselineCommercialGlaM2?: number;
+  residentialCategory?: string;
+  financialYear?: string;
+  subsidizedHousing?: boolean;
+  affordableHousing?: boolean;
+  ssruExemption?: boolean;
+}
+
 export interface UsePlanningWorkspaceOptions {
   initialSuburb?: string;
   initialErfId?: string | null;
   infraUnits?: number;
+  infraParams?: InfraScenarioQueryParams;
   getIdToken?: () => Promise<string | null>;
   fetchImpl?: typeof fetch;
 }
@@ -125,9 +141,12 @@ export function usePlanningWorkspace(
     initialSuburb,
     initialErfId,
     infraUnits = 120,
+    infraParams,
     getIdToken = defaultGetIdToken,
     fetchImpl = fetch,
   } = options;
+
+  const infraParamsKey = infraParams ? JSON.stringify(infraParams) : '';
 
   const [searchParams, setSearchParams] = useSearchParams();
   const urlSuburb = searchParams.get('suburb')?.trim() || '';
@@ -145,6 +164,8 @@ export function usePlanningWorkspace(
   getIdTokenRef.current = getIdToken;
   const fetchImplRef = useRef(fetchImpl);
   fetchImplRef.current = fetchImpl;
+  const infraParamsRef = useRef(infraParams);
+  infraParamsRef.current = infraParams;
 
   const buildAuthHeaders = useCallback(async (includeJson = false): Promise<Record<string, string>> => {
     const token = await getIdTokenRef.current();
@@ -168,8 +189,35 @@ export function usePlanningWorkspace(
         const params = new URLSearchParams();
         if (suburb) params.set('suburb', suburb);
         if (erfId) params.set('erfId', erfId);
-        if (Number.isFinite(infraUnits) && infraUnits > 0) {
+        if (Number.isFinite(infraUnits) && infraUnits >= 0) {
           params.set('infraUnits', String(Math.round(infraUnits)));
+        }
+        const currentInfraParams = infraParamsRef.current;
+        if (currentInfraParams) {
+          const numFields = [
+            'retailGlaM2',
+            'officeGlaM2',
+            'industrialGlaM2',
+            'warehouseGlaM2',
+            'communityGlaM2',
+            'baselineUnits',
+            'baselineCommercialGlaM2',
+          ] as const;
+          for (const key of numFields) {
+            const val = currentInfraParams[key];
+            if (typeof val === 'number' && Number.isFinite(val) && val > 0) {
+              params.set(key, String(Math.round(val)));
+            }
+          }
+          if (currentInfraParams.residentialCategory) {
+            params.set('residentialCategory', currentInfraParams.residentialCategory);
+          }
+          if (currentInfraParams.financialYear) {
+            params.set('financialYear', currentInfraParams.financialYear);
+          }
+          if (currentInfraParams.subsidizedHousing) params.set('subsidizedHousing', 'true');
+          if (currentInfraParams.affordableHousing) params.set('affordableHousing', 'true');
+          if (currentInfraParams.ssruExemption) params.set('ssruExemption', 'true');
         }
 
         const headers = await buildAuthHeaders(false);
@@ -219,7 +267,7 @@ export function usePlanningWorkspace(
     return () => {
       controller.abort();
     };
-  }, [suburb, erfId, infraUnits, reloadNonce, buildAuthHeaders]);
+  }, [suburb, erfId, infraUnits, infraParamsKey, reloadNonce, buildAuthHeaders]);
 
   const setSuburb = useCallback(
     (nextSuburb: string) => {

@@ -259,6 +259,30 @@ export interface HousingSuitabilityScenario {
 // 5. Predictive Infrastructure-Demand Digital Twin (Feature 5)
 // ---------------------------------------------------------------------------
 
+import type {
+  DevelopmentChargeEscalationComparison,
+  DevelopmentChargeExemptionsInput,
+  DevelopmentChargeFinancialYear,
+  DevelopmentChargeResult,
+  ResidentialLandUseCategory,
+} from '../services/planning/CoctDevelopmentChargesService';
+
+export type {
+  DevelopmentChargeDeltaSummary,
+  DevelopmentChargeEscalationComparison,
+  DevelopmentChargeExemptionLine,
+  DevelopmentChargeExemptionsInput,
+  DevelopmentChargeFinancialYear,
+  DevelopmentChargeInput,
+  DevelopmentChargeLandUseMix,
+  DevelopmentChargeResult,
+  DevelopmentChargeServiceKey,
+  DevelopmentChargeServiceLineItem,
+  DevelopmentChargeTariffSchedule,
+  NonResidentialLandUseCategory,
+  ResidentialLandUseCategory,
+} from '../services/planning/CoctDevelopmentChargesService';
+
 export interface UtilityDemandCoefficients {
   potableWaterLpdPerCapita: number;     // e.g. 150 litres/person/day
   sanitationFlowLpdPerCapita: number;   // e.g. 120 litres/person/day
@@ -268,6 +292,13 @@ export interface UtilityDemandCoefficients {
   clinicVisitsPerCapitaAnnual: number;  // e.g. 2.8 visits/person/year
 }
 
+export interface InfrastructureSuburbBaselineInput {
+  existingUnits?: number;
+  existingPopulation?: number;
+  provenance?: string;
+  confidenceScore?: number;
+}
+
 export interface InfrastructureScenarioInput {
   scenarioName: string;
   targetSuburbOrDistrict: string;
@@ -275,6 +306,17 @@ export interface InfrastructureScenarioInput {
   projectedNewPopulation: number;
   targetDensityUnitsPerHa: number;
   commercialFloorAreaM2?: number;
+  retailGlaM2?: number;
+  officeGlaM2?: number;
+  industrialGlaM2?: number;
+  warehouseGlaM2?: number;
+  communityGlaM2?: number;
+  residentialCategory?: ResidentialLandUseCategory;
+  baselineUnits?: number;
+  baselineCommercialGlaM2?: number;
+  financialYear?: DevelopmentChargeFinancialYear;
+  exemptions?: DevelopmentChargeExemptionsInput;
+  suburbBaseline?: InfrastructureSuburbBaselineInput;
   implementationYear: number;
   coefficients?: Partial<UtilityDemandCoefficients>;
 }
@@ -304,8 +346,11 @@ export interface InfrastructureScenarioResult {
     existingUnits: number;
     existingWaterKlDay: number;
     existingPowerMva: number;
+    provenance?: string;
   };
   projected: InfrastructureDemandMetrics;
+  developmentCharges?: DevelopmentChargeResult;
+  nextYearEscalation?: DevelopmentChargeEscalationComparison;
   differenceSummary: string;
   confidenceScore: number;
   generatedAt: string;

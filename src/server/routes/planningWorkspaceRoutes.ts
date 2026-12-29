@@ -83,7 +83,18 @@ import {
   HousingSuitabilityService,
   DEFAULT_HOUSING_WEIGHTS,
 } from '../../services/planning/HousingSuitabilityService.ts';
-import { DEFAULT_UTILITY_COEFFICIENTS } from '../../services/planning/InfrastructureDemandService.ts';
+import { InfrastructureDemandService } from '../../services/planning/InfrastructureDemandService.ts';
+import {
+  CoctDevelopmentChargesService,
+  DEFAULT_DC_FINANCIAL_YEAR,
+  isValidDcFinancialYear,
+  type DevelopmentChargeExemptionsInput,
+  type DevelopmentChargeFinancialYear,
+  type DevelopmentChargeInput,
+  type DevelopmentChargeLandUseMix,
+  type NonResidentialLandUseCategory,
+  type ResidentialLandUseCategory,
+} from '../../services/planning/CoctDevelopmentChargesService.ts';
 import { PlanningAgentRuntime } from '../../services/planning/PlanningAgentRuntime.ts';
 import { CAPE_TOWN_MUNICIPAL_AREAS } from '../../utils/capeTownMunicipalSearch.ts';
 import type { SuburbListItem } from '../../types/suburb.ts';
@@ -726,60 +737,31 @@ function buildObservatoryMetrics(
   return { metrics, provenance };
 }
 
+interface InfrastructureQueryOptions {
+  projectedNewUnits: number;
+  retailGlaM2?: number;
+  officeGlaM2?: number;
+  industrialGlaM2?: number;
+  warehouseGlaM2?: number;
+  communityGlaM2?: number;
+  residentialCategory?: ResidentialLandUseCategory;
+  baselineUnits?: number;
+  baselineCommercialGlaM2?: number;
+  financialYear?: DevelopmentChargeFinancialYear;
+  exemptions?: DevelopmentChargeExemptionsInput;
+}
+
 function buildInfrastructureScenario(
   suburb: string,
   suburbStats: PlanningSuburbSummary | null,
-  projectedNewUnits: number,
+  options: InfrastructureQueryOptions,
   tenantId: string,
   nowIso: string,
 ): { result: InfrastructureScenarioResult; provenance: StudioProvenance } {
-  const coeff = DEFAULT_UTILITY_COEFFICIENTS;
   const existingUnits = Math.max(100, suburbStats?.propertyCount ?? 2500);
   const existingPopulation = Math.round(existingUnits * 3.2);
-  const existingWaterKlDay = Number(((existingPopulation * coeff.potableWaterLpdPerCapita) / 1000).toFixed(1));
-  const existingPowerMva = Number(((existingUnits * coeff.electricityPeakKvaPerUnit) / 1000).toFixed(2));
-
-  const newUnits = projectedNewUnits;
+  const newUnits = Math.max(0, Math.round(options.projectedNewUnits));
   const newPop = Math.round(newUnits * 3.4);
-
-  const waterDailyKl = Number(((newPop * coeff.potableWaterLpdPerCapita) / 1000).toFixed(1));
-  const sanitationDailyKl = Number(((newPop * coeff.sanitationFlowLpdPerCapita) / 1000).toFixed(1));
-  const peakPowerMva = Number(((newUnits * coeff.electricityPeakKvaPerUnit) / 1000).toFixed(2));
-  const weeklyWasteTonnes = Number(((newUnits * coeff.solidWasteKgPerWeekPerHousehold) / 1000).toFixed(2));
-  const requiredSchoolClassrooms = Math.ceil((newUnits * (coeff.schoolSeatsPer100Households / 100)) / 35);
-  const weeklyClinicHours = Math.ceil(((newPop * coeff.clinicVisitsPerCapitaAnnual) / 52) * 0.35);
-
-  const waterDeltaPct = Number(((waterDailyKl / Math.max(1, existingWaterKlDay)) * 100).toFixed(1));
-  const sanitationDeltaPct = Number(((sanitationDailyKl / Math.max(1, existingWaterKlDay * 0.8)) * 100).toFixed(1));
-
-  const bottlenecks: InfrastructureScenarioResult['projected']['bottlenecksIdentified'] = [];
-
-  if (waterDeltaPct > 8.0) {
-    bottlenecks.push({
-      network: 'water_reticulation',
-      severity: 'moderate',
-      description: `Projected +${waterDailyKl} kL/day increases potable water demand by +${waterDeltaPct}% above the ${suburb} baseline.`,
-      suggestedCapitalProject: `CoCT Water & Sanitation Directorate: Assess local reticulation feeder main capacity for ${suburb}.`,
-    });
-  }
-
-  if (peakPowerMva > 1.5) {
-    bottlenecks.push({
-      network: 'electrical_substation',
-      severity: 'critical',
-      description: `Peak demand addition of +${peakPowerMva} MVA requires bulk feeder review for the ${suburb} distribution network.`,
-      suggestedCapitalProject: `CoCT Energy Directorate: Conduct 11kV substation firm-capacity assessment for ${suburb}.`,
-    });
-  }
-
-  if (requiredSchoolClassrooms >= 6) {
-    bottlenecks.push({
-      network: 'social_amenity',
-      severity: 'moderate',
-      description: `Projected population growth in ${suburb} requires approximately ${requiredSchoolClassrooms} additional classrooms.`,
-      suggestedCapitalProject: `Western Cape Education Department: Evaluate school capacity expansion within the ${suburb} catchment.`,
-    });
-  }
 
   const input: InfrastructureScenarioInput = {
     scenarioName: `Infill Densification Assessment (${suburb})`,
@@ -787,43 +769,40 @@ function buildInfrastructureScenario(
     projectedNewUnits: newUnits,
     projectedNewPopulation: newPop,
     targetDensityUnitsPerHa: 55,
+    retailGlaM2: options.retailGlaM2,
+    officeGlaM2: options.officeGlaM2,
+    industrialGlaM2: options.industrialGlaM2,
+    warehouseGlaM2: options.warehouseGlaM2,
+    communityGlaM2: options.communityGlaM2,
+    residentialCategory: options.residentialCategory,
+    baselineUnits: options.baselineUnits,
+    baselineCommercialGlaM2: options.baselineCommercialGlaM2,
+    financialYear: options.financialYear ?? DEFAULT_DC_FINANCIAL_YEAR,
+    exemptions: options.exemptions,
+    suburbBaseline: {
+      existingUnits,
+      existingPopulation,
+      provenance: suburbStats
+        ? `Baseline scaled to ${suburbStats.propertyCount.toLocaleString()} registered properties in ${suburb}.`
+        : 'Using Cape Town metro-average baseline; suburb valuation roll count unavailable.',
+      confidenceScore: suburbStats ? 85 : 65,
+    },
     implementationYear: 2026,
   };
 
-  const result: InfrastructureScenarioResult = {
-    id: `infra-${Date.now()}`,
-    input,
-    baseline: {
-      existingPopulation,
-      existingUnits,
-      existingWaterKlDay,
-      existingPowerMva,
-    },
-    projected: {
-      waterDailyDemandKilolitres: waterDailyKl,
-      waterBaselineComparisonDeltaPct: waterDeltaPct,
-      sanitationDailyEffluentKilolitres: sanitationDailyKl,
-      sanitationBaselineDeltaPct: sanitationDeltaPct,
-      peakElectricityDemandMva: peakPowerMva,
-      solidWasteWeeklyTonnes: weeklyWasteTonnes,
-      requiredSchoolClassrooms,
-      requiredPrimaryHealthCareHoursWeekly: weeklyClinicHours,
-      bottlenecksIdentified: bottlenecks,
-    },
-    differenceSummary: `Scenario for ${suburb} adds +${newUnits} units (+${newPop} people), increasing potable water demand by +${waterDailyKl} kL/day (+${waterDeltaPct}%) and grid load by +${peakPowerMva} MVA.`,
-    confidenceScore: suburbStats ? 85 : 65,
-    generatedAt: nowIso,
-    tenantId,
-  };
+  const result = InfrastructureDemandService.simulateDemand(input, tenantId, nowIso);
+  const dcVersion = result.developmentCharges?.tariffVersion ?? 'COCT-DC-2025.07';
 
   const provenance: StudioProvenance = {
-    source: suburbStats ? `CSIR Red Book Coefficients + ${suburbStats.source}` : 'CSIR Red Book Coefficients (Metro Baseline)',
+    source: suburbStats
+      ? `CSIR Red Book + CoCT DC Policy (${dcVersion}) + ${suburbStats.source}`
+      : `CSIR Red Book + CoCT DC Policy (${dcVersion}) (Metro Baseline)`,
     custodian: 'CapeWise Engineering Model (Advisory)',
     lastUpdated: suburbStats?.lastUpdated ?? nowIso.slice(0, 10),
-    version: 'CSIR-2025.1',
+    version: `CSIR-2025.1 / ${dcVersion}`,
     availability: 'derived',
     note: suburbStats
-      ? `Baseline scaled to ${suburbStats.propertyCount.toLocaleString()} registered properties in ${suburb}.`
+      ? `Baseline scaled to ${suburbStats.propertyCount.toLocaleString()} registered properties in ${suburb}. Six-service CoCT DC tariffs effective ${result.developmentCharges?.effectiveDate ?? '2025-07-01'}.`
       : 'Using Cape Town metro-average baseline; suburb valuation roll count unavailable.',
   };
 
@@ -1175,7 +1154,32 @@ export function createPlanningWorkspaceGetHandler(
         explicitCenter = coordCheck.coord;
       }
 
-      const infraUnits = clampInt(req.query.infraUnits, 120, 1, 50_000);
+      const infraUnits = clampInt(req.query.infraUnits, 120, 0, 50_000);
+      const retailGlaM2 = clampInt(req.query.retailGlaM2, 0, 0, 500_000);
+      const officeGlaM2 = clampInt(req.query.officeGlaM2, 0, 0, 500_000);
+      const industrialGlaM2 = clampInt(req.query.industrialGlaM2, 0, 0, 500_000);
+      const warehouseGlaM2 = clampInt(req.query.warehouseGlaM2, 0, 0, 500_000);
+      const communityGlaM2 = clampInt(req.query.communityGlaM2, 0, 0, 500_000);
+      const baselineUnits = clampInt(req.query.baselineUnits, 0, 0, 50_000);
+      const baselineCommercialGlaM2 = clampInt(req.query.baselineCommercialGlaM2, 0, 0, 500_000);
+      const rawFy = typeof req.query.financialYear === 'string' ? req.query.financialYear.trim() : '';
+      const financialYear = isValidDcFinancialYear(rawFy) ? rawFy : DEFAULT_DC_FINANCIAL_YEAR;
+      const parseQueryBool = (v: unknown): boolean => v === 'true' || v === '1';
+      const exemptions: DevelopmentChargeExemptionsInput = {
+        subsidizedHousing: parseQueryBool(req.query.subsidizedHousing),
+        affordableHousing: parseQueryBool(req.query.affordableHousing),
+        ssruExemption: parseQueryBool(req.query.ssruExemption),
+      };
+      const rawResCat = typeof req.query.residentialCategory === 'string' ? req.query.residentialCategory.trim() : '';
+      const validResCats: readonly ResidentialLandUseCategory[] = [
+        'single_residential',
+        'general_residential',
+        'flats',
+        'second_third_dwelling',
+      ];
+      const residentialCategory = (validResCats as readonly string[]).includes(rawResCat)
+        ? (rawResCat as ResidentialLandUseCategory)
+        : undefined;
       const nowDate = now();
       const nowIso = nowDate.toISOString();
       const dateOnly = nowIso.slice(0, 10);
@@ -1233,7 +1237,19 @@ export function createPlanningWorkspaceGetHandler(
       const infrastructure = buildInfrastructureScenario(
         resolvedSuburb,
         suburbStats,
-        infraUnits,
+        {
+          projectedNewUnits: infraUnits,
+          retailGlaM2,
+          officeGlaM2,
+          industrialGlaM2,
+          warehouseGlaM2,
+          communityGlaM2,
+          residentialCategory,
+          baselineUnits,
+          baselineCommercialGlaM2,
+          financialYear,
+          exemptions,
+        },
         verified.tenantId,
         nowIso,
       );
@@ -1815,6 +1831,158 @@ export function createPlanningReportPostHandler(
     } catch (err) {
       console.error('[API] POST /api/planning/workspace/report failed:', err);
       return sendSafeError(res, err, { message: 'Failed to compile planning briefing.' });
+    }
+  };
+}
+
+const VALID_RESIDENTIAL_CATEGORIES = new Set<ResidentialLandUseCategory>([
+  'single_residential',
+  'general_residential',
+  'flats',
+  'second_third_dwelling',
+]);
+
+const VALID_NON_RESIDENTIAL_CATEGORIES = new Set<NonResidentialLandUseCategory>([
+  'retail',
+  'office',
+  'industrial',
+  'warehouse',
+  'community',
+]);
+
+function sanitizeLandUseMix(raw: unknown): DevelopmentChargeLandUseMix | undefined {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const obj = raw as Record<string, unknown>;
+  const residential: Partial<Record<ResidentialLandUseCategory, number>> = {};
+  const nonResidentialGlaM2: Partial<Record<NonResidentialLandUseCategory, number>> = {};
+
+  if (obj.residential && typeof obj.residential === 'object') {
+    for (const [k, v] of Object.entries(obj.residential as Record<string, unknown>)) {
+      if (!VALID_RESIDENTIAL_CATEGORIES.has(k as ResidentialLandUseCategory)) continue;
+      const num = Number(v);
+      if (Number.isFinite(num) && num > 0) {
+        residential[k as ResidentialLandUseCategory] = Math.min(50_000, num);
+      }
+    }
+  }
+
+  if (obj.nonResidentialGlaM2 && typeof obj.nonResidentialGlaM2 === 'object') {
+    for (const [k, v] of Object.entries(obj.nonResidentialGlaM2 as Record<string, unknown>)) {
+      if (!VALID_NON_RESIDENTIAL_CATEGORIES.has(k as NonResidentialLandUseCategory)) continue;
+      const num = Number(v);
+      if (Number.isFinite(num) && num > 0) {
+        nonResidentialGlaM2[k as NonResidentialLandUseCategory] = Math.min(1_000_000, num);
+      }
+    }
+  }
+
+  return { residential, nonResidentialGlaM2 };
+}
+
+/**
+ * POST /api/planning/development-charges
+ * Authenticated endpoint computing canonical six-service City of Cape Town
+ * Development Charges under MPBL Item 139 with 1 July escalation comparison.
+ */
+export function createDevelopmentChargesPostHandler(
+  deps?: Pick<PlanningWorkspaceDependencies, 'now'>,
+): RequestHandler {
+  const now = deps?.now ?? (() => new Date());
+
+  return async (req: Request, res: Response) => {
+    try {
+      const verified = resolveVerifiedPlanningAuth(req);
+      if (!verified) {
+        return res.status(401).json({
+          error: 'Authentication required to calculate Development Charges.',
+          code: 'UNAUTHENTICATED',
+        });
+      }
+
+      const body = (req.body && typeof req.body === 'object'
+        ? req.body
+        : null) as Record<string, unknown> | null;
+      if (!body || !body.proposed || typeof body.proposed !== 'object') {
+        return res.status(400).json({
+          error: 'Request body must include a proposed land-use mix.',
+          code: 'INVALID_DC_PAYLOAD',
+        });
+      }
+
+      const rawFy = body.financialYear;
+      if (rawFy !== undefined && !isValidDcFinancialYear(rawFy)) {
+        return res.status(400).json({
+          error: 'Unsupported financialYear. Expected 2024/25, 2025/26, or 2026/27.',
+          code: 'INVALID_FINANCIAL_YEAR',
+        });
+      }
+
+      const rawTargetFy = body.compareFinancialYear;
+      if (rawTargetFy !== undefined && !isValidDcFinancialYear(rawTargetFy)) {
+        return res.status(400).json({
+          error: 'Unsupported compareFinancialYear. Expected 2024/25, 2025/26, or 2026/27.',
+          code: 'INVALID_FINANCIAL_YEAR',
+        });
+      }
+
+      const proposed = sanitizeLandUseMix(body.proposed) ?? {};
+      const baseline = sanitizeLandUseMix(body.baseline);
+      const rawExemptions =
+        body.exemptions && typeof body.exemptions === 'object'
+          ? (body.exemptions as Record<string, unknown>)
+          : undefined;
+
+      const exemptions: DevelopmentChargeExemptionsInput | undefined = rawExemptions
+        ? {
+            subsidizedHousing: Boolean(rawExemptions.subsidizedHousing),
+            affordableHousing: Boolean(rawExemptions.affordableHousing),
+            ssruExemption: Boolean(rawExemptions.ssruExemption),
+            ssruQualifyingUnits:
+              typeof rawExemptions.ssruQualifyingUnits === 'number' &&
+              Number.isFinite(rawExemptions.ssruQualifyingUnits)
+                ? Math.max(0, Math.min(8, Math.round(rawExemptions.ssruQualifyingUnits)))
+                : undefined,
+          }
+        : undefined;
+
+      const dcInput: DevelopmentChargeInput = {
+        financialYear: (rawFy as DevelopmentChargeFinancialYear | undefined) ?? DEFAULT_DC_FINANCIAL_YEAR,
+        suburb: typeof body.suburb === 'string' ? sanitizeText(body.suburb, 120) : 'Cape Town Metro',
+        erfNumber: typeof body.erfNumber === 'string' ? sanitizeText(body.erfNumber, 40) : undefined,
+        zoningCode: typeof body.zoningCode === 'string' ? sanitizeText(body.zoningCode, 24) : undefined,
+        erfAreaM2:
+          typeof body.erfAreaM2 === 'number' && Number.isFinite(body.erfAreaM2) && body.erfAreaM2 > 0
+            ? body.erfAreaM2
+            : undefined,
+        baseline,
+        proposed,
+        exemptions,
+      };
+
+      const nowIso = now().toISOString();
+      const result = CoctDevelopmentChargesService.calculate(dcInput, nowIso);
+      const escalationComparison = CoctDevelopmentChargesService.compareEscalation(
+        dcInput,
+        rawTargetFy as DevelopmentChargeFinancialYear | undefined,
+        nowIso,
+      );
+
+      return res.json({
+        success: true,
+        result,
+        escalationComparison,
+        availableSchedules: CoctDevelopmentChargesService.listSchedules().map((s) => ({
+          financialYear: s.financialYear,
+          version: s.version,
+          effectiveDate: s.effectiveDate,
+          isProjected: s.isProjected,
+          escalationRatePct: s.escalationRatePct,
+        })),
+        tenantId: verified.tenantId,
+      });
+    } catch (err) {
+      console.error('[API] POST /api/planning/development-charges failed:', err);
+      return sendSafeError(res, err, { message: 'Failed to calculate Development Charges.' });
     }
   };
 }

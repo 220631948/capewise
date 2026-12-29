@@ -17,6 +17,11 @@
 
 import { getDmsZoningRules } from './dms2015RulesMatrix';
 import { evaluateAssembly } from './CadastralAssemblyService';
+import {
+  CoctDevelopmentChargesService,
+  COCT_DC_STATUTORY_DISCLAIMER,
+  DEFAULT_DC_FINANCIAL_YEAR,
+} from '../planning/CoctDevelopmentChargesService';
 import type {
   ConsolidationYieldRequest,
   ConsolidationYieldResult,
@@ -353,8 +358,13 @@ export class ConsolidationYieldService {
     // 5. Context-Aware 1,000m² Rezoning Opportunity Ladder
     const rezoningLadder = this.buildRezoningLadder(totalBaselineArea, consolidatedPermissibleGfa);
 
-    // 6. Development Charges Advisory (MPBL Item 139)
-    const developmentCharges = this.buildDevelopmentChargesAdvisory(gfaLiftSqm, dwellingUnitLift);
+    // 6. Development Charges Advisory (MPBL Item 139) with canonical six-service estimate
+    const developmentCharges = this.buildDevelopmentChargesAdvisory(
+      gfaLiftSqm,
+      dwellingUnitLift,
+      primaryZoningCode,
+      totalBaselineArea,
+    );
 
     return {
       ok: true,
@@ -465,26 +475,75 @@ export class ConsolidationYieldService {
   private static buildDevelopmentChargesAdvisory(
     gfaLiftSqm: number,
     dwellingUnitLift: number,
+    primaryZoningCode = 'SR1',
+    consolidatedAreaSqm = 0,
   ): DevelopmentChargesAdvisory {
-    const isTriggered = gfaLiftSqm > 0 || dwellingUnitLift > 0;
+    const netAdditionalGfaSqm = Math.max(0, gfaLiftSqm);
+    const netAdditionalDwellingUnits = Math.max(0, dwellingUnitLift);
+    const isTriggered = netAdditionalGfaSqm > 0 || netAdditionalDwellingUnits > 0;
+
+    const normalizedZone = String(primaryZoningCode || 'SR1').toUpperCase().trim();
+    const isCommercialZone =
+      normalizedZone.startsWith('GB') ||
+      normalizedZone.startsWith('LB') ||
+      normalizedZone.startsWith('MU');
+    const isIndustrialZone = normalizedZone.startsWith('GI') || normalizedZone.startsWith('LI');
+
+    // Feed net additional yield directly into the canonical six-service CoCT DC engine.
+    // When consolidation lifts residential GFA without changing statutory unit count
+    // (e.g., two SR1 erven lifting permissible floor space by +300 m²), model equivalent
+    // residential intensification (100 m² per dwelling equivalent) or non-residential GLA.
+    const proposedResidentialUnits =
+      !isCommercialZone && !isIndustrialZone
+        ? netAdditionalDwellingUnits > 0
+          ? netAdditionalDwellingUnits
+          : netAdditionalGfaSqm > 0
+          ? Math.max(1, Math.round((netAdditionalGfaSqm / 150) * 10) / 10)
+          : 0
+        : netAdditionalDwellingUnits;
+
+    const residentialCategory = normalizedZone.startsWith('GR')
+      ? normalizedZone.includes('4') || normalizedZone.includes('5') || normalizedZone.includes('6')
+        ? 'flats'
+        : 'general_residential'
+      : 'single_residential';
+
+    const estimate = CoctDevelopmentChargesService.calculate({
+      financialYear: DEFAULT_DC_FINANCIAL_YEAR,
+      zoningCode: normalizedZone,
+      erfAreaM2: consolidatedAreaSqm > 0 ? consolidatedAreaSqm : undefined,
+      proposed: {
+        residential:
+          proposedResidentialUnits > 0
+            ? { [residentialCategory]: proposedResidentialUnits }
+            : undefined,
+        nonResidentialGlaM2:
+          isCommercialZone && netAdditionalGfaSqm > 0
+            ? { office: netAdditionalGfaSqm }
+            : isIndustrialZone && netAdditionalGfaSqm > 0
+            ? { industrial: netAdditionalGfaSqm }
+            : undefined,
+      },
+    });
 
     return {
       applicable: isTriggered,
       noticeCode: isTriggered ? 'DEVELOPMENT_CHARGES_APPLICABLE' : 'NO_ADDITIONAL_DC_TRIGGERED',
       statutoryReference: 'City of Cape Town Municipal Planning By-Law Item 139',
       assessmentBasis: {
-        netAdditionalGfaSqm: Math.max(0, gfaLiftSqm),
-        netAdditionalDwellingUnits: Math.max(0, dwellingUnitLift),
+        netAdditionalGfaSqm,
+        netAdditionalDwellingUnits,
         engineeringSectors: [
-          'BULK_POTABLE_WATER',
-          'SEWERAGE_CONVEYANCE_AND_TREATMENT',
           'ROADS_TRANSPORT_INFRASTRUCTURE',
           'STORMWATER_MANAGEMENT',
-          'ELECTRICAL_GRID_CAPACITY',
+          'BULK_POTABLE_WATER',
+          'SEWERAGE_CONVEYANCE_AND_TREATMENT',
+          'SOLID_WASTE_MANAGEMENT',
+          'PUBLIC_TRANSPORT_COMMUNITY_FACILITIES',
         ],
       },
-      disclaimer:
-        'Development Charges (DCs) are statutory engineering capital contributions levied by the City of Cape Town under MPBL Item 139. Actual monetary liability is determined by municipal civil engineering calculations during building plan approval or consolidation sign-off and is not a CapeWise tariff estimate.',
+      estimate,
+      disclaimer: COCT_DC_STATUTORY_DISCLAIMER,
     };
   }
 }

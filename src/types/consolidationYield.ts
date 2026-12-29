@@ -13,6 +13,7 @@
  */
 
 import type { AssemblyEvaluationResult, CadastralParcelInput } from './siteAssembly';
+import type { DevelopmentChargeResult } from '../services/planning/CoctDevelopmentChargesService';
 
 export type BuiltBulkProvenance =
   | 'PROVENANCE_GIS_POLYGON'
@@ -92,8 +93,9 @@ export interface DevelopmentChargesAdvisory {
   assessmentBasis: {
     netAdditionalGfaSqm: number;
     netAdditionalDwellingUnits: number;
-    engineeringSectors: string[]; // ['WATER', 'SEWERAGE', 'ROADS_TRANSPORT', 'STORMWATER', 'ELECTRICITY']
+    engineeringSectors: string[];
   };
+  estimate?: DevelopmentChargeResult;
   disclaimer: string;
 }
 

@@ -64,7 +64,15 @@ import { useLocation, useNavigate } from 'react-router';
 import { Button } from '@/components/ui/Button';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { useToast } from '@/components/ui/useToast';
-import { usePlanningWorkspace } from '@/hooks/usePlanningWorkspace';
+import { usePlanningWorkspace, type InfraScenarioQueryParams } from '@/hooks/usePlanningWorkspace';
+import {
+  AVAILABLE_DC_FINANCIAL_YEARS,
+  CoctDevelopmentChargesService,
+  DEFAULT_DC_FINANCIAL_YEAR,
+  RESIDENTIAL_CATEGORY_LABELS,
+  type DevelopmentChargeFinancialYear,
+  type ResidentialLandUseCategory,
+} from '@/services/planning/CoctDevelopmentChargesService';
 import { useErfSearch } from '@/hooks/useErfSearch';
 import { useSuburbDirectory } from '@/hooks/useSuburbDirectory';
 import {
@@ -186,6 +194,23 @@ export const PlanningPage: React.FC = () => {
   const [activeTab, setActiveTab] = useState<StudioTab>('observatory');
   const [infraUnitsInput, setInfraUnitsInput] = useState<number>(120);
   const [appliedInfraUnits, setAppliedInfraUnits] = useState<number>(120);
+  const [infraResCategory, setInfraResCategory] = useState<ResidentialLandUseCategory>('general_residential');
+  const [infraBaselineUnits, setInfraBaselineUnits] = useState<number>(0);
+  const [infraRetailGla, setInfraRetailGla] = useState<number>(0);
+  const [infraOfficeGla, setInfraOfficeGla] = useState<number>(0);
+  const [infraIndustrialGla, setInfraIndustrialGla] = useState<number>(0);
+  const [infraWarehouseGla, setInfraWarehouseGla] = useState<number>(0);
+  const [infraCommunityGla, setInfraCommunityGla] = useState<number>(0);
+  const [infraFinancialYear, setInfraFinancialYear] = useState<DevelopmentChargeFinancialYear>(
+    DEFAULT_DC_FINANCIAL_YEAR,
+  );
+  const [infraSubsidized, setInfraSubsidized] = useState<boolean>(false);
+  const [infraAffordable, setInfraAffordable] = useState<boolean>(false);
+  const [infraSsru, setInfraSsru] = useState<boolean>(false);
+  const [appliedInfraParams, setAppliedInfraParams] = useState<InfraScenarioQueryParams>({
+    residentialCategory: 'general_residential',
+    financialYear: DEFAULT_DC_FINANCIAL_YEAR,
+  });
   const [housingWeights, setHousingWeights] = useState<HousingSuitabilityWeights>(DEFAULT_HOUSING_WEIGHTS);
 
   // Unified server-backed planning workspace hook
@@ -206,6 +231,7 @@ export const PlanningPage: React.FC = () => {
     initialSuburb: incomingErf?.suburb || incomingErf?.allotmentArea || undefined,
     initialErfId: incomingErf?.id || null,
     infraUnits: appliedInfraUnits,
+    infraParams: appliedInfraParams,
   });
 
   // Dynamic suburb directory from live GET /api/suburbs
@@ -342,12 +368,33 @@ export const PlanningPage: React.FC = () => {
   };
 
   const handleRunInfraSimulation = () => {
-    const clamped = Math.max(1, Math.min(50000, Math.round(Number(infraUnitsInput) || 120)));
-    setInfraUnitsInput(clamped);
-    setAppliedInfraUnits(clamped);
+    const clampedUnits = Math.max(0, Math.min(50000, Math.round(Number(infraUnitsInput) || 0)));
+    const clampGla = (v: number) => Math.max(0, Math.min(500000, Math.round(Number(v) || 0)));
+    const nextParams: InfraScenarioQueryParams = {
+      residentialCategory: infraResCategory,
+      baselineUnits: Math.max(0, Math.min(50000, Math.round(Number(infraBaselineUnits) || 0))),
+      retailGlaM2: clampGla(infraRetailGla),
+      officeGlaM2: clampGla(infraOfficeGla),
+      industrialGlaM2: clampGla(infraIndustrialGla),
+      warehouseGlaM2: clampGla(infraWarehouseGla),
+      communityGlaM2: clampGla(infraCommunityGla),
+      financialYear: infraFinancialYear,
+      subsidizedHousing: infraSubsidized,
+      affordableHousing: infraAffordable,
+      ssruExemption: infraSsru,
+    };
+    setInfraUnitsInput(clampedUnits);
+    setAppliedInfraUnits(clampedUnits);
+    setAppliedInfraParams(nextParams);
+    const totalGla =
+      (nextParams.retailGlaM2 ?? 0) +
+      (nextParams.officeGlaM2 ?? 0) +
+      (nextParams.industrialGlaM2 ?? 0) +
+      (nextParams.warehouseGlaM2 ?? 0) +
+      (nextParams.communityGlaM2 ?? 0);
     toast({
       title: 'Simulation Updated',
-      description: `Recalculating infrastructure demand for +${clamped} units in ${selectedGeography}.`,
+      description: `Recalculating bulk demand & six-service CoCT DCs for +${clampedUnits} units${totalGla > 0 ? ` and ${totalGla.toLocaleString('en-ZA')} m² GLA` : ''} in ${selectedGeography} (FY ${infraFinancialYear}).`,
     });
   };
 
@@ -876,92 +923,372 @@ export const PlanningPage: React.FC = () => {
           </div>
         )}
 
-        {/* STUDIO 3: PREDICTIVE INFRASTRUCTURE-DEMAND DIGITAL TWIN */}
+        {/* STUDIO 3: PREDICTIVE INFRASTRUCTURE-DEMAND DIGITAL TWIN & COCT DEVELOPMENT CHARGES */}
         {activeTab === 'infrastructure' && (
           <div id="studio-panel-infrastructure" role="tabpanel" aria-labelledby="studio-tab-infrastructure" className="space-y-6">
             <div className="flex items-center justify-between">
               <div>
                 <h2 className="text-base font-bold text-fg-primary">
-                  Predictive Infrastructure-Demand Digital Twin
+                  Predictive Infrastructure-Demand Digital Twin &amp; CoCT Development Charges
                 </h2>
                 <p className="text-xs text-surface-500">
-                  Multi-sector utility capacity scenario modeling for {selectedGeography} (water, power, sanitation, schools, clinics).
+                  Suburb-aware bulk utility demand modeling and six-service statutory Development Charges (MPBL Item 139) for {selectedGeography}.
                 </p>
               </div>
             </div>
 
             <StudioProvenanceBar provenance={workspace?.studios.infrastructure.provenance} />
 
-            {/* Scenario Configuration Controls */}
-            <div className="p-4 rounded-xl border border-border-default bg-elevated flex flex-wrap items-center gap-4 text-xs">
-              <div>
-                <label htmlFor="infra-units-input" className="block text-[10px] font-semibold text-surface-500 mb-1">Projected New Housing Units</label>
-                <input
-                  id="infra-units-input"
-                  type="number"
-                  min={1}
-                  max={50000}
-                  value={infraUnitsInput}
-                  onChange={(e) => setInfraUnitsInput(Number(e.target.value))}
-                  className="px-3 py-1.5 min-h-[44px] rounded-lg border border-border-control bg-elevated font-mono text-xs w-32 focus:ring-2 focus:ring-primary-500"
-                />
-              </div>
-
-              <div className="pt-4">
-                <Button size="sm" onClick={handleRunInfraSimulation} className="text-xs font-semibold min-h-[44px] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring">
-                  <RefreshCw className="w-3.5 h-3.5 mr-1.5" aria-hidden />
-                  Run Scenario Simulation
-                </Button>
-              </div>
-
-              {infraResult && (
-                <div className="ml-auto text-right">
-                  <span className="text-[10px] text-surface-400 block">Model Confidence</span>
-                  <span className="text-xs font-bold text-state-success font-mono">{infraResult.confidenceScore}% Advisory</span>
+            {/* Scenario Configuration Controls: Residential + Non-Residential GLA + 1 July FY + Exemptions */}
+            <div className="p-4 rounded-xl border border-border-default bg-elevated space-y-4 text-xs">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                <div>
+                  <label htmlFor="infra-units-input" className="block text-xs font-semibold text-surface-500 mb-1">
+                    Proposed Residential Units
+                  </label>
+                  <input
+                    id="infra-units-input"
+                    type="number"
+                    min={0}
+                    max={50000}
+                    value={infraUnitsInput}
+                    onChange={(e) => setInfraUnitsInput(Number(e.target.value))}
+                    className="px-3 py-1.5 min-h-[44px] rounded-lg border border-border-control bg-elevated font-mono text-xs w-full focus:ring-2 focus:ring-focus-ring"
+                  />
                 </div>
-              )}
+
+                <div>
+                  <label htmlFor="infra-res-category" className="block text-xs font-semibold text-surface-500 mb-1">
+                    Residential Category
+                  </label>
+                  <select
+                    id="infra-res-category"
+                    value={infraResCategory}
+                    onChange={(e) => setInfraResCategory(e.target.value as ResidentialLandUseCategory)}
+                    className="px-3 py-1.5 min-h-[44px] rounded-lg border border-border-control bg-elevated text-xs w-full text-fg-primary focus:ring-2 focus:ring-focus-ring"
+                  >
+                    {(Object.keys(RESIDENTIAL_CATEGORY_LABELS) as ResidentialLandUseCategory[]).map((cat) => (
+                      <option key={cat} value={cat}>
+                        {RESIDENTIAL_CATEGORY_LABELS[cat]}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label htmlFor="infra-baseline-units" className="block text-xs font-semibold text-surface-500 mb-1">
+                    Existing Baseline Units (Credit)
+                  </label>
+                  <input
+                    id="infra-baseline-units"
+                    type="number"
+                    min={0}
+                    max={50000}
+                    value={infraBaselineUnits}
+                    onChange={(e) => setInfraBaselineUnits(Number(e.target.value))}
+                    className="px-3 py-1.5 min-h-[44px] rounded-lg border border-border-control bg-elevated font-mono text-xs w-full focus:ring-2 focus:ring-focus-ring"
+                  />
+                </div>
+
+                <div>
+                  <label htmlFor="infra-fy-select" className="block text-xs font-semibold text-surface-500 mb-1">
+                    1 July Tariff Schedule (FY)
+                  </label>
+                  <select
+                    id="infra-fy-select"
+                    value={infraFinancialYear}
+                    onChange={(e) => setInfraFinancialYear(e.target.value as DevelopmentChargeFinancialYear)}
+                    className="px-3 py-1.5 min-h-[44px] rounded-lg border border-border-control bg-elevated font-mono text-xs w-full text-fg-primary focus:ring-2 focus:ring-focus-ring"
+                  >
+                    {AVAILABLE_DC_FINANCIAL_YEARS.map((fy) => {
+                      const sched = CoctDevelopmentChargesService.getSchedule(fy);
+                      return (
+                        <option key={fy} value={fy}>
+                          FY {fy} ({sched.effectiveDate}){sched.isProjected ? ' — Projected' : ''}
+                        </option>
+                      );
+                    })}
+                  </select>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+                <div>
+                  <label htmlFor="infra-retail-gla" className="block text-xs font-semibold text-surface-500 mb-1">
+                    Retail GLA (m²)
+                  </label>
+                  <input
+                    id="infra-retail-gla"
+                    type="number"
+                    min={0}
+                    max={500000}
+                    step={50}
+                    value={infraRetailGla}
+                    onChange={(e) => setInfraRetailGla(Number(e.target.value))}
+                    className="px-3 py-1.5 min-h-[44px] rounded-lg border border-border-control bg-elevated font-mono text-xs w-full focus:ring-2 focus:ring-focus-ring"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="infra-office-gla" className="block text-xs font-semibold text-surface-500 mb-1">
+                    Office GLA (m²)
+                  </label>
+                  <input
+                    id="infra-office-gla"
+                    type="number"
+                    min={0}
+                    max={500000}
+                    step={50}
+                    value={infraOfficeGla}
+                    onChange={(e) => setInfraOfficeGla(Number(e.target.value))}
+                    className="px-3 py-1.5 min-h-[44px] rounded-lg border border-border-control bg-elevated font-mono text-xs w-full focus:ring-2 focus:ring-focus-ring"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="infra-industrial-gla" className="block text-xs font-semibold text-surface-500 mb-1">
+                    Industrial GLA (m²)
+                  </label>
+                  <input
+                    id="infra-industrial-gla"
+                    type="number"
+                    min={0}
+                    max={500000}
+                    step={50}
+                    value={infraIndustrialGla}
+                    onChange={(e) => setInfraIndustrialGla(Number(e.target.value))}
+                    className="px-3 py-1.5 min-h-[44px] rounded-lg border border-border-control bg-elevated font-mono text-xs w-full focus:ring-2 focus:ring-focus-ring"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="infra-warehouse-gla" className="block text-xs font-semibold text-surface-500 mb-1">
+                    Warehouse GLA (m²)
+                  </label>
+                  <input
+                    id="infra-warehouse-gla"
+                    type="number"
+                    min={0}
+                    max={500000}
+                    step={50}
+                    value={infraWarehouseGla}
+                    onChange={(e) => setInfraWarehouseGla(Number(e.target.value))}
+                    className="px-3 py-1.5 min-h-[44px] rounded-lg border border-border-control bg-elevated font-mono text-xs w-full focus:ring-2 focus:ring-focus-ring"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="infra-community-gla" className="block text-xs font-semibold text-surface-500 mb-1">
+                    Community GLA (m²)
+                  </label>
+                  <input
+                    id="infra-community-gla"
+                    type="number"
+                    min={0}
+                    max={500000}
+                    step={50}
+                    value={infraCommunityGla}
+                    onChange={(e) => setInfraCommunityGla(Number(e.target.value))}
+                    className="px-3 py-1.5 min-h-[44px] rounded-lg border border-border-control bg-elevated font-mono text-xs w-full focus:ring-2 focus:ring-focus-ring"
+                  />
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-border-default">
+                <div className="flex flex-wrap items-center gap-3">
+                  <label
+                    htmlFor="infra-ex-subsidized"
+                    className="flex items-center gap-2 min-h-[44px] px-2.5 rounded-lg border border-border-control bg-surface-50 cursor-pointer text-xs text-fg-primary"
+                  >
+                    <input
+                      id="infra-ex-subsidized"
+                      type="checkbox"
+                      checked={infraSubsidized}
+                      onChange={(e) => setInfraSubsidized(e.target.checked)}
+                      className="h-4 w-4 accent-primary-600"
+                    />
+                    <span>Subsidized Housing</span>
+                  </label>
+                  <label
+                    htmlFor="infra-ex-affordable"
+                    className="flex items-center gap-2 min-h-[44px] px-2.5 rounded-lg border border-border-control bg-surface-50 cursor-pointer text-xs text-fg-primary"
+                  >
+                    <input
+                      id="infra-ex-affordable"
+                      type="checkbox"
+                      checked={infraAffordable}
+                      onChange={(e) => setInfraAffordable(e.target.checked)}
+                      className="h-4 w-4 accent-primary-600"
+                    />
+                    <span>Affordable Housing (50%)</span>
+                  </label>
+                  <label
+                    htmlFor="infra-ex-ssru"
+                    className="flex items-center gap-2 min-h-[44px] px-2.5 rounded-lg border border-border-control bg-surface-50 cursor-pointer text-xs text-fg-primary"
+                  >
+                    <input
+                      id="infra-ex-ssru"
+                      type="checkbox"
+                      checked={infraSsru}
+                      onChange={(e) => setInfraSsru(e.target.checked)}
+                      className="h-4 w-4 accent-primary-600"
+                    />
+                    <span>SSRU Exemption</span>
+                  </label>
+                </div>
+
+                <div className="flex items-center gap-4">
+                  <Button
+                    size="sm"
+                    onClick={handleRunInfraSimulation}
+                    className="text-xs font-semibold min-h-[44px] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                  >
+                    <RefreshCw className="w-3.5 h-3.5 mr-1.5" aria-hidden />
+                    Run Scenario &amp; DC Simulation
+                  </Button>
+                  {infraResult && (
+                    <div className="text-right">
+                      <span className="text-xs text-surface-500 block">Model Confidence</span>
+                      <span className="text-xs font-bold text-state-success font-mono">
+                        {infraResult.confidenceScore}% Advisory
+                      </span>
+                    </div>
+                  )}
+                </div>
+              </div>
             </div>
 
             {infraResult && (
               <>
-                {/* Impact Metric Cards */}
+                {/* Physical Impact Metric Cards */}
                 <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
                   <div className="p-4 rounded-xl border border-border-default bg-elevated">
-                    <span className="text-[10px] uppercase font-bold text-surface-400 block">Daily Water Demand</span>
+                    <span className="text-xs uppercase font-bold text-surface-500 block">Daily Water Demand</span>
                     <div className="text-xl font-bold text-fg-primary font-mono mt-1">
                       +{infraResult.projected.waterDailyDemandKilolitres} kL/day
                     </div>
-                    <span className="text-[10px] font-semibold text-state-warning mt-1 block">
-                      +{infraResult.projected.waterBaselineComparisonDeltaPct}% Suburb Baseline
+                    <span className="text-xs font-semibold text-state-warning mt-1 block">
+                      +{infraResult.projected.waterBaselineComparisonDeltaPct}% {selectedGeography} Baseline
                     </span>
                   </div>
 
                   <div className="p-4 rounded-xl border border-border-default bg-elevated">
-                    <span className="text-[10px] uppercase font-bold text-surface-400 block">Peak Power Grid Demand</span>
+                    <span className="text-xs uppercase font-bold text-surface-500 block">Peak Power Grid Demand</span>
                     <div className="text-xl font-bold text-fg-primary font-mono mt-1">
                       +{infraResult.projected.peakElectricityDemandMva} MVA
                     </div>
-                    <span className="text-[10px] font-semibold text-primary-600 mt-1 block">ADMD 3.5 kVA/unit</span>
+                    <span className="text-xs font-semibold text-primary-600 mt-1 block">
+                      Sanitation +{infraResult.projected.sanitationDailyEffluentKilolitres} kL/day
+                    </span>
                   </div>
 
                   <div className="p-4 rounded-xl border border-border-default bg-elevated">
-                    <span className="text-[10px] uppercase font-bold text-surface-400 block">Required Classrooms</span>
+                    <span className="text-xs uppercase font-bold text-surface-500 block">Required Classrooms</span>
                     <div className="text-xl font-bold text-fg-primary font-mono mt-1">
                       {infraResult.projected.requiredSchoolClassrooms} Classrooms
                     </div>
-                    <span className="text-[10px] font-semibold text-surface-500 mt-1 block">Primary & Secondary</span>
+                    <span className="text-xs font-semibold text-surface-500 mt-1 block">
+                      Solid Waste +{infraResult.projected.solidWasteWeeklyTonnes} t/wk
+                    </span>
                   </div>
 
                   <div className="p-4 rounded-xl border border-border-default bg-elevated">
-                    <span className="text-[10px] uppercase font-bold text-surface-400 block">Weekly Primary Healthcare</span>
+                    <span className="text-xs uppercase font-bold text-surface-500 block">Weekly Primary Healthcare</span>
                     <div className="text-xl font-bold text-fg-primary font-mono mt-1">
                       +{infraResult.projected.requiredPrimaryHealthCareHoursWeekly} hrs/week
                     </div>
-                    <span className="text-[10px] font-semibold text-surface-500 mt-1 block">
+                    <span className="text-xs font-semibold text-surface-500 mt-1 block">
                       {selectedGeography} primary healthcare catchment
                     </span>
                   </div>
                 </div>
+
+                {/* Six-Service CoCT Development Charges Breakdown */}
+                {infraResult.developmentCharges && (
+                  <div className="rounded-xl border border-border-default bg-elevated overflow-hidden space-y-0">
+                    <div className="p-4 border-b border-border-default flex flex-wrap items-center justify-between gap-3">
+                      <div>
+                        <h3 className="text-xs font-bold uppercase tracking-wider text-fg-primary">
+                          Six-Service CoCT Development Charges Estimate (MPBL Item 139)
+                        </h3>
+                        <p className="text-xs text-surface-500 mt-0.5">
+                          Schedule {infraResult.developmentCharges.tariffVersion} · Effective{' '}
+                          {infraResult.developmentCharges.effectiveDate} · Net +
+                          {infraResult.developmentCharges.deltaSummary.netAdditionalResidentialUnits} units &amp; +
+                          {infraResult.developmentCharges.deltaSummary.netAdditionalNonResidentialGlaM2.toLocaleString('en-ZA')}{' '}
+                          m² GLA
+                        </p>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-4 text-right">
+                        <div>
+                          <span className="text-xs text-surface-500 block">
+                            Net Payable (FY {infraResult.developmentCharges.financialYear})
+                          </span>
+                          <span className="text-lg font-bold font-mono text-primary-600">
+                            R {Math.round(infraResult.developmentCharges.netPayableZar).toLocaleString('en-ZA')}
+                          </span>
+                        </div>
+                        {infraResult.nextYearEscalation &&
+                          infraResult.nextYearEscalation.targetFinancialYear !==
+                            infraResult.nextYearEscalation.baseFinancialYear && (
+                            <div className="pl-4 border-l border-border-default">
+                              <span className="text-xs text-surface-500 block">
+                                Next 1 July ({infraResult.nextYearEscalation.targetFinancialYear})
+                              </span>
+                              <span className="text-sm font-bold font-mono text-state-warning">
+                                R {Math.round(infraResult.nextYearEscalation.targetNetPayableZar).toLocaleString('en-ZA')}{' '}
+                                (+{infraResult.nextYearEscalation.increasePct}%)
+                              </span>
+                            </div>
+                          )}
+                      </div>
+                    </div>
+
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-xs">
+                        <caption className="sr-only">
+                          Six-service City of Cape Town Development Charges estimate for {selectedGeography}
+                        </caption>
+                        <thead>
+                          <tr className="border-b border-border-default bg-surface-50 text-left text-surface-600">
+                            <th scope="col" className="px-4 py-2 font-semibold">Statutory Service</th>
+                            <th scope="col" className="px-4 py-2 font-semibold">Basis</th>
+                            <th scope="col" className="px-4 py-2 font-semibold text-right">Proposed</th>
+                            <th scope="col" className="px-4 py-2 font-semibold text-right">Baseline Credit</th>
+                            <th scope="col" className="px-4 py-2 font-semibold text-right">Net Charge</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-border-default">
+                          {infraResult.developmentCharges.services.map((svc) => (
+                            <tr key={svc.serviceKey}>
+                              <td className="px-4 py-2 font-semibold text-fg-primary">{svc.serviceLabel}</td>
+                              <td className="px-4 py-2 text-surface-500">{svc.unitBasis}</td>
+                              <td className="px-4 py-2 font-mono text-right text-fg-secondary">
+                                R {Math.round(svc.proposedChargeZar).toLocaleString('en-ZA')}
+                              </td>
+                              <td className="px-4 py-2 font-mono text-right text-state-success">
+                                - R {Math.round(svc.baselineCreditZar).toLocaleString('en-ZA')}
+                              </td>
+                              <td className="px-4 py-2 font-mono font-bold text-right text-fg-primary">
+                                R {Math.round(svc.netBeforeExemptionsZar).toLocaleString('en-ZA')}
+                              </td>
+                            </tr>
+                          ))}
+                          {infraResult.developmentCharges.exemptions.map((ex) => (
+                            <tr key={ex.code} className="bg-state-success-bg/40">
+                              <td colSpan={4} className="px-4 py-2 font-semibold text-state-success">
+                                {ex.label} ({ex.policyReference})
+                              </td>
+                              <td className="px-4 py-2 font-mono font-bold text-right text-state-success">
+                                - R {Math.round(ex.deductionZar).toLocaleString('en-ZA')}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+
+                    <div className="px-4 py-3 border-t border-border-default bg-state-warning-bg text-state-warning text-xs">
+                      {infraResult.developmentCharges.statutoryDisclaimer}
+                    </div>
+                  </div>
+                )}
 
                 {/* Identified Bottlenecks & Capital Projects */}
                 <div className="p-4 rounded-xl border border-border-default bg-elevated space-y-3">

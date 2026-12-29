@@ -689,6 +689,7 @@ import {
   createPlanningCommunityUpvoteHandler,
   createPlanningChangeVerificationPatchHandler,
   createPlanningReportPostHandler,
+  createDevelopmentChargesPostHandler,
   type PlanningBigQueryClientLike,
   type PlanningWorkspaceDependencies,
 } from './src/server/routes/planningWorkspaceRoutes.ts';
@@ -5851,6 +5852,12 @@ async function startServer() {
     requireAuth(),
     createPlanningReportPostHandler(planningWorkspaceDeps),
   );
+  app.post(
+    '/api/planning/development-charges',
+    planningLimiter,
+    requireAuth(),
+    createDevelopmentChargesPostHandler(planningWorkspaceDeps),
+  );
 
   // ---------------------------------------------------------------------------
   // Valuation Anomaly & MPRA Objection Appeal Engine Endpoints
@@ -6217,17 +6224,42 @@ async function startServer() {
     }
   });
 
-  // 7. Predictive Infrastructure-Demand Simulation (Feature 5)
+  // 7. Predictive Infrastructure-Demand & Six-Service CoCT DC Simulation (Feature 5)
   app.post('/api/planning/simulate-infrastructure', planningLimiter, requireAuth(), async (req, res) => {
     try {
       const b = req.body || {};
+      const validFinancialYears = new Set(['2024/25', '2025/26', '2026/27']);
+      const validResCats = new Set([
+        'single_residential',
+        'general_residential',
+        'flats',
+        'second_third_dwelling',
+      ]);
       const input = {
         scenarioName: sanitizeAgentText(b.scenarioName || 'Infill Densification Scenario', 120),
-        targetSuburbOrDistrict: sanitizeAgentText(b.targetSuburbOrDistrict || 'Retreat / Cafda Village', 120),
-        projectedNewUnits: clampInt(b.projectedNewUnits, 120, 1, 50000),
-        projectedNewPopulation: clampInt(b.projectedNewPopulation, 400, 1, 500000),
+        targetSuburbOrDistrict: sanitizeAgentText(b.targetSuburbOrDistrict || 'Cape Town Metro', 120),
+        projectedNewUnits: clampInt(b.projectedNewUnits, 120, 0, 50000),
+        projectedNewPopulation: clampInt(b.projectedNewPopulation, 400, 0, 500000),
         targetDensityUnitsPerHa: clampInt(b.targetDensityUnitsPerHa, 45, 1, 2000),
-        implementationYear: clampInt(b.implementationYear, 2026, 2024, 2060)
+        commercialFloorAreaM2: clampInt(b.commercialFloorAreaM2, 0, 0, 500000),
+        retailGlaM2: clampInt(b.retailGlaM2, 0, 0, 500000),
+        officeGlaM2: clampInt(b.officeGlaM2, 0, 0, 500000),
+        industrialGlaM2: clampInt(b.industrialGlaM2, 0, 0, 500000),
+        warehouseGlaM2: clampInt(b.warehouseGlaM2, 0, 0, 500000),
+        communityGlaM2: clampInt(b.communityGlaM2, 0, 0, 500000),
+        baselineUnits: clampInt(b.baselineUnits, 0, 0, 50000),
+        baselineCommercialGlaM2: clampInt(b.baselineCommercialGlaM2, 0, 0, 500000),
+        residentialCategory: validResCats.has(b.residentialCategory) ? b.residentialCategory : undefined,
+        financialYear: validFinancialYears.has(b.financialYear) ? b.financialYear : undefined,
+        exemptions:
+          b.exemptions && typeof b.exemptions === 'object'
+            ? {
+                subsidizedHousing: Boolean(b.exemptions.subsidizedHousing),
+                affordableHousing: Boolean(b.exemptions.affordableHousing),
+                ssruExemption: Boolean(b.exemptions.ssruExemption),
+              }
+            : undefined,
+        implementationYear: clampInt(b.implementationYear, 2026, 2024, 2060),
       };
       const { tenantId } = await resolvePlanningTenant(req);
       const result = InfrastructureDemandService.simulateDemand(input, tenantId);

@@ -56,6 +56,7 @@ import {
   createPlanningCommunityUpvoteHandler,
   createPlanningChangeVerificationPatchHandler,
   createPlanningReportPostHandler,
+  createDevelopmentChargesPostHandler,
   resetCommunityRateBucketsForTest,
   stripPopiaPii,
   type PlanningBigQueryClientLike,
@@ -301,6 +302,12 @@ async function startTestServer(opts: StartServerOptions = {}) {
     testPlanningLimiter,
     authMiddleware,
     createPlanningReportPostHandler(deps),
+  );
+  app.post(
+    '/api/planning/development-charges',
+    testPlanningLimiter,
+    authMiddleware,
+    createDevelopmentChargesPostHandler(deps),
   );
 
   await new Promise<void>((resolve) => {
@@ -703,4 +710,108 @@ test('stripPopiaPii runs in linear time on adversarial inputs without ReDoS', ()
     stripPopiaPii('Contact user+tag@sub.capetown.gov.za. or 082 555 1234, ID 8501015009087.'),
     'Contact [redacted-email]. or [redacted-phone], ID [redacted-id].',
   );
+});
+
+test('POST /api/planning/development-charges enforces auth (401), validates input (400), and computes six-service DC + escalation (200)', async () => {
+  // 1. Unauthenticated caller fails closed with 401
+  const { baseUrl: unauthedUrl } = await startTestServer({ useRealAuthGuard: true });
+  const unauthedRes = await fetch(`${unauthedUrl}/api/planning/development-charges`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      proposed: { residential: { flats: 10 } },
+    }),
+  });
+  assert.equal(unauthedRes.status, 401);
+
+  if (server) {
+    const s = server;
+    server = undefined;
+    await new Promise<void>((resolve) => s.close(() => resolve()));
+  }
+
+  // 2. Authenticated caller
+  const { baseUrl } = await startTestServer();
+
+  // Invalid financial year -> 400
+  const badFyRes = await fetch(`${baseUrl}/api/planning/development-charges`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      financialYear: '2019/20',
+      proposed: { residential: { flats: 10 } },
+    }),
+  });
+  assert.equal(badFyRes.status, 400);
+
+  // Valid mixed-use request with baseline credit and SSRU exemption -> 200
+  const okRes = await fetch(`${baseUrl}/api/planning/development-charges`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      financialYear: '2025/26',
+      suburb: 'Claremont',
+      erfNumber: '1029',
+      zoningCode: 'MU1',
+      baseline: { residential: { single_residential: 1 } },
+      proposed: {
+        residential: { flats: 8, second_third_dwelling: 2 },
+        nonResidentialGlaM2: { retail: 300, office: 200 },
+      },
+      exemptions: { ssruExemption: true },
+      tenantId: 'spoofed-tenant-ignored',
+    }),
+  });
+  assert.equal(okRes.status, 200);
+  const body = (await okRes.json()) as {
+    success: boolean;
+    tenantId: string;
+    result: {
+      tariffVersion: string;
+      services: Array<{ serviceKey: string; netBeforeExemptionsZar: number }>;
+      exemptions: Array<{ code: string; deductionZar: number }>;
+      netPayableZar: number;
+      statutoryDisclaimer: string;
+    };
+    escalationComparison: {
+      baseFinancialYear: string;
+      targetFinancialYear: string;
+      targetNetPayableZar: number;
+    };
+  };
+
+  assert.equal(body.success, true);
+  assert.equal(body.tenantId, 'tenant-alpha');
+  assert.equal(body.result.tariffVersion, 'COCT-DC-2025.07');
+  assert.equal(body.result.services.length, 6);
+  assert.ok(body.result.exemptions.some((e) => e.code === 'SSRU_EXEMPTION'));
+  assert.ok(body.result.netPayableZar > 0);
+  assert.ok(body.result.statutoryDisclaimer.includes('MPBL'));
+  assert.equal(body.escalationComparison.baseFinancialYear, '2025/26');
+  assert.equal(body.escalationComparison.targetFinancialYear, '2026/27');
+  assert.ok(body.escalationComparison.targetNetPayableZar > body.result.netPayableZar);
+
+  // 3. Workspace GET returns six-service DC for non-residential GLA query params
+  const wsRes = await fetch(
+    `${baseUrl}/api/planning/workspace?suburb=Claremont&infraUnits=40&retailGlaM2=600&officeGlaM2=400&financialYear=2025/26`,
+  );
+  assert.equal(wsRes.status, 200);
+  const wsJson = (await wsRes.json()) as {
+    studios: {
+      infrastructure: {
+        result: {
+          developmentCharges?: {
+            services: unknown[];
+            netPayableZar: number;
+            deltaSummary: { netAdditionalNonResidentialGlaM2: number };
+          };
+        };
+      };
+    };
+  };
+  const wsDc = wsJson.studios.infrastructure.result.developmentCharges;
+  assert.ok(wsDc);
+  assert.equal(wsDc.services.length, 6);
+  assert.equal(wsDc.deltaSummary.netAdditionalNonResidentialGlaM2, 1000);
+  assert.ok(wsDc.netPayableZar > 0);
 });

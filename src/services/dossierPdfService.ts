@@ -63,6 +63,10 @@
 
 import type { RGB } from 'pdf-lib';
 import type { FeasibilityDossierPayload } from '@/services/permitwise/FeasibilityDossierService';
+import type {
+  DevelopmentChargeEscalationComparison,
+  DevelopmentChargeResult,
+} from '@/services/planning/CoctDevelopmentChargesService';
 import { buildBaseFeasibilityDossierPayload } from '@/utils/feasibilityDossierBuilder';
 import { resolveApiUrl } from '@/utils/apiConfig';
 import {
@@ -548,6 +552,15 @@ export async function buildDossierPdfFromPayload(
   }
 
   // Multi-line custom white-label disclaimer flowing cleanly above the final footer
+  if (payload.developmentCharges) {
+    drawDevelopmentChargesSection(
+      engine,
+      payload.developmentCharges,
+      palette,
+      payload.developmentChargesEscalation
+    );
+  }
+
   if (resolvedBranding.customDisclaimer) {
     engine.drawCustomDisclaimer(resolvedBranding.customDisclaimer, {
       backgroundColor: palette.surfaceLight,
@@ -881,6 +894,297 @@ export async function buildStatutorySummaryPdf(
       'STATUTORY NOTICE: Non-authoritative advisory brief. Formal approvals require CoCT / HWC / SACPLAN / registered valuer verification.',
     noticeColor: palette.textMuted,
     verificationText: `VERIFICATION: https://capewise.io/verify/${shortCode}  |  PROVENANCE: ${options.provenance.parcelSource}  |  DIGEST: ${digestHex}`,
+    verificationColor: palette.primaryDark,
+    pageNumberColor: palette.textMuted,
+    noticeSize: 6.3,
+    verificationSize: 6.3,
+  });
+
+  options.onLayoutAudit?.(engine.getDrawRecords());
+  return await pdfDoc.save();
+}
+
+function formatZarForPdf(amount: number): string {
+  const safe = Number.isFinite(amount) ? amount : 0;
+  return `R ${safe.toLocaleString('en-ZA', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  })}`;
+}
+
+/**
+ * Declarative vector PDF section rendering all six statutory City of Cape Town
+ * engineering services, baseline-vs-proposed land-use delta, exemption deductions,
+ * 1 July tariff schedule version, and mandatory MPBL Item 139 disclaimer.
+ */
+function drawDevelopmentChargesSection(
+  engine: PdfDocumentEngine,
+  dc: DevelopmentChargeResult,
+  palette: DossierPalette,
+  escalation?: DevelopmentChargeEscalationComparison
+): void {
+  engine.drawSectionHeading({
+    text: 'CITY OF CAPE TOWN DEVELOPMENT CHARGES SCHEDULE (MPBL ITEM 139)',
+    color: palette.primaryDark,
+    dividerColor: palette.dividerColor,
+    size: 9.5,
+    keepWithNextHeight: 64,
+    bottomGap: 10,
+  });
+
+  const scheduleTag = dc.isProjectedSchedule ? ' (PROJECTED)' : '';
+  engine.drawKeyValuePanel({
+    title: `TARIFF SCHEDULE: FY ${dc.financialYear}${scheduleTag} (${dc.tariffVersion})`,
+    titleColor: palette.textDark,
+    titleSize: 9.5,
+    backgroundColor: palette.surfaceLight,
+    borderColor: palette.dividerColor,
+    defaultLabelColor: palette.textDark,
+    defaultValueColor: palette.textMuted,
+    paddingX: 10,
+    paddingY: 7,
+    bottomGap: 10,
+    leftItems: [
+      {
+        label: 'EFFECTIVE DATE',
+        value: `${dc.effectiveDate} (Annual 1 July CoCT CPAP Cycle)`,
+        size: 7.5,
+      },
+      {
+        label: 'POLICY REFERENCE',
+        value: dc.policyReference,
+        size: 7.5,
+      },
+      {
+        label: 'RESIDENTIAL DELTA',
+        value: `Baseline ${dc.deltaSummary.baselineResidentialUnits} -> Proposed ${dc.deltaSummary.proposedResidentialUnits} (Net +${dc.deltaSummary.netAdditionalResidentialUnits} units)`,
+        size: 7.5,
+      },
+      {
+        label: 'NON-RESIDENTIAL GLA',
+        value: `Baseline ${dc.deltaSummary.baselineNonResidentialGlaM2.toLocaleString('en-ZA')} m² -> Proposed ${dc.deltaSummary.proposedNonResidentialGlaM2.toLocaleString('en-ZA')} m² (Net +${dc.deltaSummary.netAdditionalNonResidentialGlaM2.toLocaleString('en-ZA')} m²)`,
+        size: 7.5,
+      },
+    ],
+    rightItems: [
+      {
+        label: 'GROSS CHARGE (EX. EXEMPTIONS)',
+        value: formatZarForPdf(dc.grossChargeZar),
+        size: 7.5,
+      },
+      {
+        label: 'EXEMPTION DEDUCTIONS',
+        value: `- ${formatZarForPdf(dc.totalExemptionDeductionZar)}`,
+        valueColor: dc.totalExemptionDeductionZar > 0 ? palette.successGreenText : palette.textMuted,
+        size: 7.5,
+      },
+      {
+        label: 'NET PAYABLE ESTIMATE',
+        value: formatZarForPdf(dc.netPayableZar),
+        valueBold: true,
+        valueColor: palette.primaryDark,
+        size: 8.5,
+      },
+    ],
+  });
+
+  const serviceRows: Array<{ label: string; value: string }> = dc.services.map((svc) => ({
+    label: svc.serviceLabel,
+    value: `${formatZarForPdf(svc.netBeforeExemptionsZar)}  (Proposed ${formatZarForPdf(svc.proposedChargeZar)} | Credit -${formatZarForPdf(svc.baselineCreditZar)} | ${svc.shareOfGrossPct}%)`,
+  }));
+
+  engine.drawKeyValueRows({
+    rows: serviceRows,
+    labelColor: palette.textDark,
+    valueColor: palette.textMuted,
+    labelColumnWidth: 185,
+    size: 7.5,
+    lineHeight: 11,
+    bottomGap: 8,
+  });
+
+  if (dc.exemptions.length > 0) {
+    engine.drawKeyValueRows({
+      rows: dc.exemptions.map((ex) => ({
+        label: ex.label,
+        value: `- ${formatZarForPdf(ex.deductionZar)} (${ex.policyReference})`,
+      })),
+      labelColor: palette.successGreenText,
+      valueColor: palette.textMuted,
+      labelColumnWidth: 185,
+      size: 7.2,
+      lineHeight: 10.5,
+      bottomGap: 8,
+    });
+  }
+
+  if (escalation && escalation.targetFinancialYear !== escalation.baseFinancialYear) {
+    engine.drawKeyValueRows({
+      rows: [
+        {
+          label: `1 July Escalation (${escalation.targetFinancialYear})`,
+          value: `${formatZarForPdf(escalation.targetNetPayableZar)} (+${formatZarForPdf(escalation.increaseZar)} / +${escalation.increasePct}% vs FY ${escalation.baseFinancialYear}, effective ${escalation.targetEffectiveDate})`,
+        },
+      ],
+      labelColor: palette.primaryDark,
+      valueColor: palette.textDark,
+      labelColumnWidth: 185,
+      size: 7.4,
+      lineHeight: 10.5,
+      bottomGap: 8,
+    });
+  }
+
+  engine.drawAlertBanner({
+    title: 'STATUTORY ADVISORY DISCLAIMER (MPBL ITEM 139)',
+    body: `${dc.statutoryDisclaimer} ${dc.vatTreatmentNote}`,
+    backgroundColor: palette.alertAmberBg,
+    borderColor: palette.alertAmberBorder,
+    titleColor: palette.alertAmberText,
+    bodyColor: palette.alertAmberText,
+    titleSize: 7,
+    bodySize: 6.6,
+    paddingX: 9,
+    paddingY: 7,
+    bottomGap: 10,
+  });
+}
+
+export interface DevelopmentChargesPdfOptions {
+  erfNumber: string;
+  suburb: string;
+  zoningCode?: string;
+  erfAreaM2?: number | null;
+  coordinates?: [number, number] | null;
+  developmentCharges: DevelopmentChargeResult;
+  escalationComparison?: DevelopmentChargeEscalationComparison;
+  branding?: ResolvedPdfBranding | BrandingResolutionInput | null;
+  onLayoutAudit?: (records: readonly PdfDrawRecord[]) => void;
+}
+
+/**
+ * Generates a standalone branded A4 vector PDF Development Charges schedule
+ * for a parcel or planning scenario using PdfDocumentEngine with dynamic pdf-lib import.
+ */
+export async function buildDevelopmentChargesPdf(
+  options: DevelopmentChargesPdfOptions
+): Promise<Uint8Array> {
+  const { PDFDocument, rgb, StandardFonts } = await import('pdf-lib');
+  const resolvedBranding = resolvePdfBranding(options.branding ?? null);
+  const palette = createDossierPalette(rgb, resolvedBranding);
+  const pdfDoc = await PDFDocument.create();
+  const generatedAt = options.developmentCharges.calculatedAt || new Date().toISOString();
+
+  const { shortCode, digestHex } = computeSimpleVerificationDigest(
+    JSON.stringify({
+      erf: options.erfNumber,
+      suburb: options.suburb,
+      tariffVersion: options.developmentCharges.tariffVersion,
+      netPayableZar: options.developmentCharges.netPayableZar,
+      generatedAt,
+    })
+  );
+
+  pdfDoc.setTitle(
+    sanitizePdfText(`CoCT Development Charges Schedule - Erf ${options.erfNumber} ${options.suburb}`)
+  );
+  pdfDoc.setAuthor(
+    sanitizePdfText(
+      resolvedBranding.isWhiteLabeled
+        ? resolvedBranding.displayName
+        : 'CapeWise Engineering & Planning Intelligence'
+    )
+  );
+  pdfDoc.setSubject(
+    sanitizePdfText(`Development Charges Estimate [${shortCode}] - Erf ${options.erfNumber}`)
+  );
+  pdfDoc.setCreationDate(new Date(generatedAt));
+
+  const fontBold = await pdfDoc.embedFont(StandardFonts.HelveticaBold);
+  const fontRegular = await pdfDoc.embedFont(StandardFonts.Helvetica);
+
+  const engine = new PdfDocumentEngine({
+    pdfDoc,
+    fontRegular,
+    fontBold,
+    rgb,
+  });
+
+  const embeddedLogo = await embedBrandingLogoInPdf(pdfDoc, resolvedBranding, {
+    maxWidth: 40,
+    maxHeight: 40,
+  });
+
+  engine.drawHeaderBar({
+    backgroundColor: palette.primaryColor,
+    titleColor: palette.primaryOnColor,
+    subtitleColor: palette.primaryOnColorMuted,
+    title: resolvedBranding.isWhiteLabeled
+      ? resolvedBranding.displayNameUpper
+      : 'CAPEWISE BULK ENGINEERING SERVICES BRIEF',
+    subtitle: 'CITY OF CAPE TOWN SIX-SERVICE DEVELOPMENT CHARGES SCHEDULE',
+    titleSize: 13.5,
+    subtitleSize: 8.5,
+    minHeight: 70,
+    bottomGap: 14,
+    logo: embeddedLogo,
+    metaLines: [
+      { text: `REF: ${shortCode}`, bold: true, size: 8.5 },
+      { text: `FY ${options.developmentCharges.financialYear} | ${generatedAt.slice(0, 10)}`, bold: false, size: 7.5 },
+    ],
+  });
+
+  const coordText =
+    options.coordinates && Number.isFinite(options.coordinates[0]) && Number.isFinite(options.coordinates[1])
+      ? `[${options.coordinates[0].toFixed(5)}, ${options.coordinates[1].toFixed(5)}] (EPSG:4326)`
+      : 'Not specified';
+
+  engine.drawKeyValuePanel({
+    title: `ERF ${options.erfNumber} - ${options.suburb.toUpperCase()}`,
+    titleColor: palette.textDark,
+    titleSize: 11,
+    backgroundColor: palette.surfaceLight,
+    borderColor: palette.dividerColor,
+    defaultLabelColor: palette.textDark,
+    defaultValueColor: palette.textMuted,
+    paddingX: 12,
+    paddingY: 8,
+    bottomGap: 14,
+    leftItems: [
+      {
+        label: 'ZONING & EXTENT',
+        value: `${options.zoningCode || 'Unverified'}   |   ${options.erfAreaM2 ? `${Math.round(options.erfAreaM2).toLocaleString('en-ZA')} m²` : 'Extent not supplied'}`,
+        size: 7.5,
+      },
+      {
+        label: 'COORDINATES',
+        value: coordText,
+        size: 7.5,
+      },
+    ],
+  });
+
+  drawDevelopmentChargesSection(
+    engine,
+    options.developmentCharges,
+    palette,
+    options.escalationComparison
+  );
+
+  if (resolvedBranding.customDisclaimer) {
+    engine.drawCustomDisclaimer(resolvedBranding.customDisclaimer, {
+      backgroundColor: palette.surfaceLight,
+      borderColor: palette.dividerColor,
+      textColor: palette.textMuted,
+    });
+  }
+
+  engine.finalizeFooters({
+    dividerColor: palette.dividerColor,
+    noticeText:
+      'STATUTORY NOTICE: Advisory estimate under CoCT Development Charges Policy (MPBL Item 139). Final liability determined by CoCT.',
+    noticeColor: palette.textMuted,
+    verificationText: `REF: ${shortCode}  |  TARIFF: ${options.developmentCharges.tariffVersion}  |  DIGEST: ${digestHex}`,
     verificationColor: palette.primaryDark,
     pageNumberColor: palette.textMuted,
     noticeSize: 6.3,

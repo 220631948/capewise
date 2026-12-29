@@ -55,6 +55,10 @@
  */
 
 import { ErfRecord } from '@/types/spatial';
+import type {
+  DevelopmentChargeEscalationComparison,
+  DevelopmentChargeResult,
+} from '@/services/planning/CoctDevelopmentChargesService';
 import { calculateStatutoryBulk, getDmsZoningParams } from '@/services/ZoningEnvelopeMassingService';
 import { computeArtifactDigestAsync } from '@/services/reports/browserSealDigest';
 import { buildBaseFeasibilityDossierPayload } from '@/utils/feasibilityDossierBuilder';
@@ -76,6 +80,10 @@ export interface FeasibilityDossierOptions {
    *  in legalAndProvenance. When omitted, the canonical payload digest is used
    *  as before (backward compatible). */
   pdfBytes?: Uint8Array | Buffer;
+  /** Optional six-service CoCT Development Charges assessment to include in dossier & PDF export. */
+  developmentCharges?: DevelopmentChargeResult;
+  /** Optional next-year 1 July escalation comparison accompanying developmentCharges. */
+  developmentChargesEscalation?: DevelopmentChargeEscalationComparison;
 }
 
 export interface MunicipalRatesModelResult {
@@ -147,6 +155,8 @@ export interface FeasibilityDossierPayload {
       category: string;
     };
   };
+  developmentCharges?: DevelopmentChargeResult;
+  developmentChargesEscalation?: DevelopmentChargeEscalationComparison;
   legalAndProvenance: {
     cryptographicSealSha256: string;
     shortCode: string;
@@ -269,6 +279,13 @@ export class FeasibilityDossierService {
             'Official 1:100yr Municipal Flood Line Data Not Released in City Open Data Portal — Site-specific hydrological engineering assessment required.',
         },
       };
+    }
+
+    if (options?.developmentCharges) {
+      payload.developmentCharges = options.developmentCharges;
+      if (options.developmentChargesEscalation) {
+        payload.developmentChargesEscalation = options.developmentChargesEscalation;
+      }
     }
 
     return payload;

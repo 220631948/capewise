@@ -150,6 +150,11 @@ const ParcelPrintReportController = lazy(() =>
     default: m.ParcelPrintReportController,
   }))
 );
+const ParcelDevelopmentChargesPanel = lazy(() =>
+  import('@/components/property/ParcelDevelopmentChargesPanel').then((m) => ({
+    default: m.ParcelDevelopmentChargesPanel,
+  }))
+);
 
 const TabPanelSkeleton: React.FC<{ heightClass?: string }> = ({ heightClass = 'h-64' }) => (
   <div className="bg-surface-50 rounded-lg border border-surface-200 p-6 space-y-4 shadow-sm">
@@ -418,6 +423,7 @@ const ParcelDetailPageContent = () => {
   const tabs = [
     { id: 'summary', label: 'Summary' },
     { id: 'zoning', label: 'Zoning & Land Use' },
+    { id: 'bulk_services_dc', label: 'Bulk Services & DC' },
     { id: 'tax_udz', label: 'Tax & UDZ' },
     { id: 'risk', label: 'Risk Analysis' },
     { id: 'market', label: 'Market & Valuation' },
@@ -1144,6 +1150,23 @@ const ParcelDetailPageContent = () => {
                   qualityBadge: "verified"
                 }}
               />
+          </TabsContent>
+          <TabsContent value="bulk_services_dc" className="mt-0 space-y-6 bg-elevated rounded-lg border border-border-default p-6 shadow-sm">
+              <Suspense fallback={<TabPanelSkeleton heightClass="h-80" />}>
+                <ParcelDevelopmentChargesPanel
+                  erfNumber={parcelData?.erfNumber || parcelId}
+                  suburb={parcelData?.suburb || parcelData?.allotmentArea}
+                  zoningCode={parcelData?.zoning}
+                  areaSqm={parcelData?.properties?.SHAPE_Area ?? parcelData?.areaSqm ?? null}
+                  coordinates={
+                    parcelData?.center
+                      ? [parcelData.center.lng, parcelData.center.lat]
+                      : parcelData?.centroidLng && parcelData?.centroidLat
+                      ? [parcelData.centroidLng, parcelData.centroidLat]
+                      : null
+                  }
+                />
+              </Suspense>
           </TabsContent>
           <TabsContent value="tax_udz" className="mt-0 space-y-6 bg-elevated rounded-lg border border-border-default p-6 shadow-sm">
               <Suspense fallback={<TabPanelSkeleton heightClass="h-80" />}>
