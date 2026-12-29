@@ -3,7 +3,9 @@
  * FILE: src/services/solar/solarDossierPdfService.ts
  * PURPOSE:
  *   Dual-tier PDF report generator for PBI-050 Solar Screening Dossiers.
- *   Uses pdf-lib to construct multi-page institutional vector PDFs.
+ *   Uses PdfDocumentEngine over pdf-lib to construct multi-page institutional
+ *   vector PDFs with guaranteed margin clamping, WinAnsi sanitization, WCAG AA
+ *   banner contrast, and dynamic footer clearance.
  *   Tier PLAIN: free unsealed PDF summary for exploratory use.
  *   Tier SEALED: archival cryptographically sealed vector PDF registered in
  *   ReportSealStore with SHA-256 artefact binding (Decision D-29, D-30).
@@ -16,8 +18,8 @@
  *             Sensitivity Grid.
  *   - Page 4: Permissions Checklist, Official Links, Licensing Attributions,
  *             Cryptographic SHA-256 Seal Stamp.
- *   - Seal SEARED tier via ReportSealEngine.createReportSealRecordWithArtifact
- *   and ReportSealStore.saveSeal when a Firestore db is supplied.
+ *   - Seal SEALED tier via ReportSealEngine.createReportSealRecordWithArtifact
+ *     and ReportSealStore.saveSeal when a Firestore db is supplied.
  *   - Operate deterministically: same dossier input => same PDF bytes.
  *
  * ARCHITECTURE ROLE:
@@ -26,14 +28,15 @@
  *   without one).
  *
  * KEY ELEMENTS:
- *   - SolarDossierPdfOptions: tier, seal store db, generatedBy user id.
+ *   - SolarDossierPdfOptions: tier, seal store db, generatedBy user id, branding, onDrawRecords.
  *   - generateDossierPdf(dossier, options): returns { pdfBytes, sealRecord? }.
- *   - buildSolarDossierPdfDocument(dossier): pure pdf-lib document construction.
- *   - sealPdfArtifact(pdfBytes, dossier, options, db): seal + store.
+ *   - buildSolarDossierPdfDocument(dossier, options, resolvedBranding): pure PdfDocumentEngine construction.
+ *   - sealPdfArtifact(pdfBytes, dossier, options): seal + store.
  *
  * DEPENDENCIES:
  *   - pdf-lib (PDFDocument, rgb, StandardFonts)
- *   - src/types/solarReport (SolarScreeningDossier, SolarEvidenceManifest)
+ *   - src/services/pdf/pdfDocumentEngine (PdfDocumentEngine, PdfDrawRecord)
+ *   - src/types/solarReport (SolarScreeningDossier)
  *   - src/services/reports/ReportSealEngine (createReportSealRecordWithArtifact)
  *   - src/services/reports/ReportSealStore (saveSeal)
  *
@@ -47,10 +50,17 @@
  *   - Financial projections labeled MODELLED; never imply statutory guarantee.
  *   - 2026-11-04: optional `assumptionsNotice` is drawn beside the coordinates
  *     when the caller's site inputs are demo-fixture defaults.
+ *   - 2026-12-28: Migrated page construction exclusively onto PdfDocumentEngine
+ *     using WCAG contrast-resolved branding tokens, index-based 2-column stats
+ *     grids, auto-paginating wrapped sensitivity table, cryptographic seal box,
+ *     and deterministic PDF metadata timestamps for SEALED SHA-256 stability.
+ *   - 2026-12-28: Migrated on-paper seal box accent ink to semantic
+ *     onPaperAccentRgb token while keeping banner and table header fills on
+ *     primaryDark.
  *
  * AI AGENT NOTES:
- *   - Deterministic output: do not embed timestamps that vary per byte run
- *     except the dossier's own generatedAt (already fixed at dossier build).
+ *   - Deterministic output: pin PDFDocument creation/modification dates to
+ *     dossier.generatedAt so identical dossier inputs yield bit-identical bytes.
  *   - SEALED tier computes SHA-256 over final PDF bytes and stores in
  *     ReportSealStore only when db is supplied.
  *   - All monetary figures carry 'MODELLED' provenance disclaimers.
@@ -65,6 +75,7 @@ import { createReportSealRecordWithArtifact } from '../reports/ReportSealEngine'
 import { ReportSealStore } from '../reports/ReportSealStore';
 import {
   embedBrandingLogoInPdf,
+  resolveOnPaperAccentRgb,
   resolvePdfBranding,
   tryFetchLogoPngBytes,
 } from '../branding/pdfBrandingAdapter';
@@ -72,21 +83,24 @@ import type {
   BrandingResolutionInput,
   ResolvedPdfBranding,
 } from '../branding/types';
+import {
+  A4_PAGE_HEIGHT,
+  A4_PAGE_WIDTH,
+  PdfDocumentEngine,
+  type PdfDrawRecord,
+  type SealBoxLine,
+} from '../pdf/pdfDocumentEngine';
 
-const PAGE_WIDTH = 595.28; // A4 width in points
-const PAGE_HEIGHT = 841.89; // A4 height in points
-const MARGIN = 54;
-const CONTENT_WIDTH = PAGE_WIDTH - 2 * MARGIN;
+const MARGIN = 44;
 
-const DEFAULT_PRIMARY_COLOR = rgb(0.055, 0.596, 0.851); // #0e98d9 canonical primary blue
-const DEFAULT_PRIMARY_DARK = rgb(0.02, 0.35, 0.55);
 const surfaceLight = rgb(0.96, 0.97, 0.98);
 const dividerColor = rgb(0.85, 0.88, 0.92);
 const textDark = rgb(0.10, 0.14, 0.18);
 const textMuted = rgb(0.42, 0.46, 0.52);
 const successGreen = rgb(0.10, 0.60, 0.35);
 const alertAmber = rgb(0.70, 0.45, 0.05);
-const modelLabel = rgb(0.55, 0.55, 0.65);
+const modelLabel = rgb(0.45, 0.48, 0.56);
+const white = rgb(1, 1, 1);
 
 export interface SolarDossierPdfOptions {
   tier: 'PLAIN' | 'SEALED';
@@ -101,6 +115,8 @@ export interface SolarDossierPdfOptions {
   assumptionsNotice?: string;
   /** Optional tenant white-label branding configuration. */
   branding?: ResolvedPdfBranding | BrandingResolutionInput | null;
+  /** Optional layout telemetry callback receiving all PdfDocumentEngine draw records. */
+  onDrawRecords?: (records: readonly PdfDrawRecord[]) => void;
 }
 
 export interface SolarDossierPdfResult {
@@ -117,75 +133,73 @@ function zar(amount: number): string {
 }
 
 /**
- * Draws a section heading band on a page.
+ * Resolves a deterministic Date from dossier.generatedAt for stable PDF metadata.
  */
-function headingBand(
-  page: any,
-  y: number,
-  text: string,
-  font: any,
-  bandColor: any = DEFAULT_PRIMARY_COLOR,
-  size = 13
-): number {
-  page.drawRectangle({
-    x: MARGIN, y, width: CONTENT_WIDTH, height: 22, color: bandColor,
-  });
-  page.drawText(text, {
-    x: MARGIN + 10, y: y + 7, size, font, color: rgb(1, 1, 1),
-  });
-  return y - 36;
+function resolveDeterministicDate(isoString: string): Date {
+  const parsed = Date.parse(isoString);
+  return Number.isNaN(parsed) ? new Date(0) : new Date(parsed);
 }
 
 /**
- * Draws a labeled field row.
- */
-function fieldRow(page: any, y: number, label: string, value: string, font: any, size = 10): number {
-  page.drawText(label, { x: MARGIN, y, size, font, color: textMuted });
-  page.drawText(value, { x: MARGIN + 140, y, size, font, color: textDark });
-  return y - 16;
-}
-
-/**
- * Draws a small two-column stats grid.
- */
-function statsGrid(page: any, y: number, rows: Array<[string, string]>, font: any, size = 10): number {
-  const colX = [MARGIN, MARGIN + CONTENT_WIDTH / 2];
-  let yy = y;
-  for (const [label, value] of rows) {
-    const col = rows.indexOf([label, value]) % 2;
-    const x = colX[col];
-    page.drawText(label, { x, y: yy, size, font, color: textMuted });
-    page.drawText(value, { x: x + 120, y: yy, size, font, color: textDark });
-    if (col === 1) yy -= 16;
-  }
-  return yy;
-}
-
-/**
- * Builds the pdf-lib document (4 pages). Pure: no I/O, no sealing.
+ * Builds the pdf-lib document exclusively via PdfDocumentEngine. Pure: no I/O, no sealing.
  */
 async function buildSolarDossierPdfDocument(
   dossier: SolarScreeningDossier,
   options: SolarDossierPdfOptions,
   resolvedBranding: ResolvedPdfBranding
-): Promise<PDFDocument> {
+): Promise<{ pdfDoc: PDFDocument; drawRecords: readonly PdfDrawRecord[] }> {
   const pdfDoc = await PDFDocument.create();
+  const fixedDate = resolveDeterministicDate(dossier.generatedAt);
+  pdfDoc.setCreationDate(fixedDate);
+  pdfDoc.setModificationDate(fixedDate);
+
   const font = await pdfDoc.embedFont(StandardFonts.Helvetica);
   const boldFont = await pdfDoc.embedFont(StandardFonts.HelveticaBold);
 
-  const primaryColor = resolvedBranding.isWhiteLabeled
-    ? rgb(resolvedBranding.primaryRgb.r, resolvedBranding.primaryRgb.g, resolvedBranding.primaryRgb.b)
-    : DEFAULT_PRIMARY_COLOR;
-  const primaryDark = resolvedBranding.isWhiteLabeled
-    ? rgb(resolvedBranding.primaryDarkRgb.r, resolvedBranding.primaryDarkRgb.g, resolvedBranding.primaryDarkRgb.b)
-    : DEFAULT_PRIMARY_DARK;
-  const onPaperAccent = resolvedBranding.isWhiteLabeled
-    ? rgb(
-        resolvedBranding.onPaperAccentRgb.r,
-        resolvedBranding.onPaperAccentRgb.g,
-        resolvedBranding.onPaperAccentRgb.b
-      )
-    : DEFAULT_PRIMARY_DARK;
+  const primaryColor = rgb(
+    resolvedBranding.primaryRgb.r,
+    resolvedBranding.primaryRgb.g,
+    resolvedBranding.primaryRgb.b
+  );
+  const primaryOnColor = rgb(
+    resolvedBranding.primaryOnColorRgb.r,
+    resolvedBranding.primaryOnColorRgb.g,
+    resolvedBranding.primaryOnColorRgb.b
+  );
+  const primaryDark = rgb(
+    resolvedBranding.primaryDarkRgb.r,
+    resolvedBranding.primaryDarkRgb.g,
+    resolvedBranding.primaryDarkRgb.b
+  );
+  const primaryDarkOnColor = rgb(
+    resolvedBranding.primaryDarkOnColorRgb.r,
+    resolvedBranding.primaryDarkOnColorRgb.g,
+    resolvedBranding.primaryDarkOnColorRgb.b
+  );
+  const primaryDarkOnColorMuted = rgb(
+    resolvedBranding.primaryDarkOnColorMutedRgb.r,
+    resolvedBranding.primaryDarkOnColorMutedRgb.g,
+    resolvedBranding.primaryDarkOnColorMutedRgb.b
+  );
+  const resolvedOnPaperAccent =
+    resolvedBranding.onPaperAccentRgb ?? resolveOnPaperAccentRgb(resolvedBranding.primaryRgb);
+  const onPaperAccent = rgb(
+    resolvedOnPaperAccent.r,
+    resolvedOnPaperAccent.g,
+    resolvedOnPaperAccent.b
+  );
+
+  const engine = new PdfDocumentEngine({
+    pdfDoc,
+    fontRegular: font,
+    fontBold: boldFont,
+    rgb,
+    pageWidth: A4_PAGE_WIDTH,
+    pageHeight: A4_PAGE_HEIGHT,
+    marginX: MARGIN,
+    reservedFooterHeight: 60,
+    continuationTopMargin: 44,
+  });
 
   const manifest = dossier.manifest;
   const comparison = dossier.twoBranchComparison;
@@ -194,204 +208,502 @@ async function buildSolarDossierPdfDocument(
 
   // ---------- Page 1: Property Identification, Roof, System Sizing, Two-Branch ----------
   {
-    const page = pdfDoc.addPage([PAGE_WIDTH, PAGE_HEIGHT]);
-    page.drawRectangle({ x: 0, y: PAGE_HEIGHT - 60, width: PAGE_WIDTH, height: 60, color: primaryDark });
-
     const embeddedLogo = await embedBrandingLogoInPdf(pdfDoc, resolvedBranding, {
       maxWidth: 36,
       maxHeight: 36,
     });
-    let headerTextX = MARGIN;
-    if (embeddedLogo) {
-      page.drawImage(embeddedLogo.image, {
-        x: MARGIN,
-        y: PAGE_HEIGHT - 30 - embeddedLogo.height / 2,
-        width: embeddedLogo.width,
-        height: embeddedLogo.height,
-      });
-      headerTextX = MARGIN + embeddedLogo.width + 12;
-    }
 
     const headerTitle = resolvedBranding.isWhiteLabeled
       ? `${resolvedBranding.displayNameUpper} — SOLAR SCREENING DOSSIER`
       : 'CAPEWISE SOLAR SCREENING DOSSIER';
-    page.drawText(headerTitle, { x: headerTextX, y: PAGE_HEIGHT - 40, size: 15, font: boldFont, color: rgb(1, 1, 1) });
-    page.drawText(`Dossier ${dossier.dossierId}  ·  ${dossier.generatedAt.slice(0, 10)}`, { x: headerTextX, y: PAGE_HEIGHT - 56, size: 9, font, color: rgb(0.9, 0.92, 0.95) });
 
-    let y = headingBand(page, PAGE_HEIGHT - 100, '1 · Property Identification', boldFont, primaryColor);
-    y = fieldRow(page, y, 'Site ID', manifest.siteId, font);
-    y = fieldRow(page, y, 'ERF Number', manifest.erfNumber ?? '—', font);
-    y = fieldRow(page, y, 'Suburb', manifest.suburb ?? '—', font);
-    y = fieldRow(page, y, 'Coordinates', `[${manifest.coordinates[0].toFixed(5)}, ${manifest.coordinates[1].toFixed(5)}] EPSG:4326`, font);
+    engine.drawHeaderBar({
+      backgroundColor: primaryDark,
+      titleColor: primaryDarkOnColor,
+      subtitleColor: primaryDarkOnColorMuted,
+      title: headerTitle,
+      subtitle: `Dossier ${dossier.dossierId}  ·  ${dossier.generatedAt.slice(0, 10)}`,
+      titleSize: 13.5,
+      subtitleSize: 8.5,
+      minHeight: 64,
+      bottomGap: 14,
+      logo: embeddedLogo,
+      accentStripColor: primaryColor,
+      accentStripHeight: 3,
+      metaLines: [
+        { text: dossier.isSealed ? 'SEALED TIER' : 'PLAIN TIER', bold: true, size: 8.5 },
+        { text: manifest.erfNumber ? `ERF ${manifest.erfNumber}` : manifest.siteId, size: 7.5 },
+      ],
+    });
+
+    engine.drawHeadingBand({
+      text: '1 · Property Identification',
+      backgroundColor: primaryColor,
+      textColor: primaryOnColor,
+      size: 11,
+      bottomGap: 8,
+    });
+
+    engine.drawStatsGrid({
+      columns: 2,
+      layout: 'inline',
+      labelColor: textMuted,
+      valueColor: textDark,
+      labelSize: 8.5,
+      valueSize: 8.5,
+      labelWidth: 88,
+      columnGap: 14,
+      rowGap: 5,
+      bottomGap: options.assumptionsNotice ? 6 : 10,
+      rows: [
+        ['Site ID', manifest.siteId],
+        ['ERF Number', manifest.erfNumber ?? '—'],
+        ['Suburb', manifest.suburb ?? '—'],
+        ['Projected CRS', manifest.projectedCrs],
+        [
+          'Coordinates',
+          `[${manifest.coordinates[0].toFixed(5)}, ${manifest.coordinates[1].toFixed(5)}] EPSG:4326`,
+        ],
+        ['Dossier Tier', options.tier],
+      ],
+    });
+
     if (options.assumptionsNotice) {
-      page.drawText(options.assumptionsNotice, { x: MARGIN, y, size: 8, font, color: alertAmber });
-      y -= 16;
+      engine.drawParagraphs([
+        {
+          text: options.assumptionsNotice,
+          color: alertAmber,
+          size: 8,
+          lineHeight: 10.5,
+          bottomGap: 10,
+        },
+      ]);
     }
-    y = fieldRow(page, y, 'Projected CRS', manifest.projectedCrs, font);
-    y -= 8;
 
-    y = headingBand(page, y, '2 · Roof Footprint & System Sizing', boldFont, primaryColor);
-    y = fieldRow(page, y, 'Capacity (kWp)', `${manifest.pvSystem.capacityKwp} kWp`, font);
-    y = fieldRow(page, y, 'Azimuth (°)', `${manifest.pvSystem.azimuthDegrees.toFixed(0)}°`, font);
-    y = fieldRow(page, y, 'Tilt (°)', `${manifest.pvSystem.tiltDegrees.toFixed(0)}°`, font);
-    y = fieldRow(page, y, 'Module Area (m²)', `${manifest.pvSystem.moduleAreaM2.toLocaleString()} m²`, font);
-    y = fieldRow(page, y, 'PV Provenance', manifest.pvSystem.provenance, font);
-    y -= 8;
+    engine.drawHeadingBand({
+      text: '2 · Roof Footprint & System Sizing',
+      backgroundColor: primaryColor,
+      textColor: primaryOnColor,
+      size: 11,
+      bottomGap: 8,
+    });
 
-    y = headingBand(page, y, '3 · Two-Branch CoCT vs Eskom Comparison', boldFont, primaryColor);
+    engine.drawStatsGrid({
+      columns: 2,
+      layout: 'inline',
+      labelColor: textMuted,
+      valueColor: textDark,
+      labelSize: 8.5,
+      valueSize: 8.5,
+      labelWidth: 92,
+      columnGap: 14,
+      rowGap: 5,
+      bottomGap: 10,
+      rows: [
+        ['Capacity (kWp)', `${manifest.pvSystem.capacityKwp} kWp`],
+        ['Azimuth (°)', `${manifest.pvSystem.azimuthDegrees.toFixed(0)}°`],
+        ['Tilt (°)', `${manifest.pvSystem.tiltDegrees.toFixed(0)}°`],
+        ['Module Area (m²)', `${manifest.pvSystem.moduleAreaM2.toLocaleString()} m²`],
+        ['PV Provenance', manifest.pvSystem.provenance],
+      ],
+    });
+
+    engine.drawHeadingBand({
+      text: '3 · Two-Branch CoCT vs Eskom Comparison',
+      backgroundColor: primaryColor,
+      textColor: primaryOnColor,
+      size: 11,
+      bottomGap: 8,
+    });
+
     const coct = comparison.coctBranch;
     const eskom = comparison.eskomBranch;
-    y = fieldRow(page, y, 'CoCT Tariff Plan', coct.tariffPlan.tariffName, font);
-    y = fieldRow(page, y, 'CoCT Annual Cost', zar(coct.causalSummary.actualGridCostZar), font);
-    y = fieldRow(page, y, 'CoCT Savings', zar(coct.causalSummary.totalSavingsZar), font);
-    y = fieldRow(page, y, 'Eskom Tariff Plan', eskom.tariffPlan.tariffName, font);
-    y = fieldRow(page, y, 'Eskom Annual Cost', zar(eskom.causalSummary.actualGridCostZar), font);
-    y = fieldRow(page, y, 'Eskom Savings', zar(eskom.causalSummary.totalSavingsZar), font);
-    y = fieldRow(page, y, 'Applicable Distributor', 'Not assumed (null)', font);
-    y = fieldRow(page, y, 'Simulation Intervals', `${comparison.simulationIntervalCount}`, font);
-    y = fieldRow(page, y, 'Conservation Delta (kWh)', `${comparison.coctBranch.causalSummary.maxEnergyConservationDeltaKwh}`, font);
-    y -= 8;
-
-    page.drawText('All financial figures are MODELLED estimates — not a statutory guarantee.', {
-      x: MARGIN, y, size: 8, font, color: modelLabel,
+    engine.drawKeyValueRows({
+      labelColor: textMuted,
+      valueColor: textDark,
+      labelColumnWidth: 150,
+      size: 8.8,
+      lineHeight: 12.5,
+      bottomGap: 8,
+      rows: [
+        { label: 'CoCT Tariff Plan', value: coct.tariffPlan.tariffName },
+        { label: 'CoCT Annual Cost', value: zar(coct.causalSummary.actualGridCostZar) },
+        { label: 'CoCT Savings', value: zar(coct.causalSummary.totalSavingsZar) },
+        { label: 'Eskom Tariff Plan', value: eskom.tariffPlan.tariffName },
+        { label: 'Eskom Annual Cost', value: zar(eskom.causalSummary.actualGridCostZar) },
+        { label: 'Eskom Savings', value: zar(eskom.causalSummary.totalSavingsZar) },
+        { label: 'Applicable Distributor', value: 'Not assumed (null)' },
+        { label: 'Simulation Intervals', value: `${comparison.simulationIntervalCount}` },
+        {
+          label: 'Conservation Delta (kWh)',
+          value: `${comparison.coctBranch.causalSummary.maxEnergyConservationDeltaKwh}`,
+        },
+      ],
     });
+
+    engine.drawParagraphs([
+      {
+        text: 'All financial figures are MODELLED estimates — not a statutory guarantee.',
+        color: modelLabel,
+        size: 8,
+        lineHeight: 10.5,
+        bottomGap: 4,
+      },
+    ]);
   }
 
   // ---------- Page 2: Energy Balance, Dispatch, Self-Consumption ----------
   {
-    const page = pdfDoc.addPage([PAGE_WIDTH, PAGE_HEIGHT]);
-    let y = headingBand(page, PAGE_HEIGHT - 70, '4 · Monthly Energy Balance & Dispatch', boldFont, primaryColor);
+    engine.addPage();
+    engine.drawHeadingBand({
+      text: '4 · Monthly Energy Balance & Dispatch',
+      backgroundColor: primaryColor,
+      textColor: primaryOnColor,
+      size: 11,
+      bottomGap: 8,
+    });
 
     const coctSummary = comparison.coctBranch.causalSummary;
-    y = fieldRow(page, y, 'Total PV Yield (kWh)', coctSummary.totalPvYieldKwh.toLocaleString(undefined, { minimumFractionDigits: 1 }), font);
-    y = fieldRow(page, y, 'Total Load (kWh)', coctSummary.totalLoadKwh.toLocaleString(undefined, { minimumFractionDigits: 1 }), font);
-    y = fieldRow(page, y, 'PV to Load (kWh)', coctSummary.totalPvToLoadKwh.toLocaleString(undefined, { minimumFractionDigits: 1 }), font);
-    y = fieldRow(page, y, 'PV to Battery (kWh)', coctSummary.totalPvToBatteryKwh.toLocaleString(undefined, { minimumFractionDigits: 1 }), font);
-    y = fieldRow(page, y, 'PV Export (kWh)', coctSummary.totalPvExportKwh.toLocaleString(undefined, { minimumFractionDigits: 1 }), font);
-    y = fieldRow(page, y, 'Grid Import (kWh)', coctSummary.totalGridImportKwh.toLocaleString(undefined, { minimumFractionDigits: 1 }), font);
-    y -= 8;
-
-    y = headingBand(page, y, '5 · Self-Consumption vs Feed-In', boldFont, primaryColor);
-    y = fieldRow(page, y, 'Self-Consumption (kWh)', coctSummary.selfConsumptionKwh.toLocaleString(undefined, { minimumFractionDigits: 1 }), font);
-    y = fieldRow(page, y, 'Self-Consumption %', `${coctSummary.selfConsumptionPercent.toFixed(1)}%`, font);
-    y = fieldRow(page, y, 'Solar Fraction %', `${coctSummary.solarFractionPercent.toFixed(1)}%`, font);
-    y = fieldRow(page, y, 'Export Revenue', zar(coctSummary.totalExportRevenueZar), font);
-    y = fieldRow(page, y, 'Net Energy Cost', zar(coctSummary.netEnergyCostZar), font);
-    y -= 8;
-
-    page.drawText('Hourly diurnal dispatch heatmap data is available via the API payload; this report prints summary aggregates.', {
-      x: MARGIN, y, size: 8, font, color: textMuted,
+    engine.drawStatsGrid({
+      columns: 2,
+      layout: 'inline',
+      labelColor: textMuted,
+      valueColor: textDark,
+      labelSize: 8.8,
+      valueSize: 8.8,
+      labelWidth: 108,
+      columnGap: 14,
+      rowGap: 6,
+      bottomGap: 12,
+      rows: [
+        ['Total PV Yield (kWh)', coctSummary.totalPvYieldKwh.toLocaleString(undefined, { minimumFractionDigits: 1 })],
+        ['Total Load (kWh)', coctSummary.totalLoadKwh.toLocaleString(undefined, { minimumFractionDigits: 1 })],
+        ['PV to Load (kWh)', coctSummary.totalPvToLoadKwh.toLocaleString(undefined, { minimumFractionDigits: 1 })],
+        ['PV to Battery (kWh)', coctSummary.totalPvToBatteryKwh.toLocaleString(undefined, { minimumFractionDigits: 1 })],
+        ['PV Export (kWh)', coctSummary.totalPvExportKwh.toLocaleString(undefined, { minimumFractionDigits: 1 })],
+        ['Grid Import (kWh)', coctSummary.totalGridImportKwh.toLocaleString(undefined, { minimumFractionDigits: 1 })],
+      ],
     });
-    y -= 24;
-    page.drawText('[Diurnal dispatch heatmap — rendered from simulation interval records]', {
-      x: MARGIN, y, size: 9, font, color: textMuted,
+
+    engine.drawHeadingBand({
+      text: '5 · Self-Consumption vs Feed-In',
+      backgroundColor: primaryColor,
+      textColor: primaryOnColor,
+      size: 11,
+      bottomGap: 8,
     });
+
+    engine.drawKeyValueRows({
+      labelColor: textMuted,
+      valueColor: textDark,
+      labelColumnWidth: 150,
+      size: 8.8,
+      lineHeight: 13,
+      bottomGap: 10,
+      rows: [
+        {
+          label: 'Self-Consumption (kWh)',
+          value: coctSummary.selfConsumptionKwh.toLocaleString(undefined, { minimumFractionDigits: 1 }),
+        },
+        { label: 'Self-Consumption %', value: `${coctSummary.selfConsumptionPercent.toFixed(1)}%` },
+        { label: 'Solar Fraction %', value: `${coctSummary.solarFractionPercent.toFixed(1)}%` },
+        { label: 'Export Revenue', value: zar(coctSummary.totalExportRevenueZar) },
+        { label: 'Net Energy Cost', value: zar(coctSummary.netEnergyCostZar) },
+      ],
+    });
+
+    engine.drawParagraphs([
+      {
+        text: 'Hourly diurnal dispatch heatmap data is available via the API payload; this report prints summary aggregates.',
+        color: textMuted,
+        size: 8.2,
+        lineHeight: 11,
+        bottomGap: 10,
+      },
+      {
+        text: '[Diurnal dispatch heatmap — rendered from simulation interval records]',
+        color: textMuted,
+        size: 8.5,
+        lineHeight: 11,
+        bottomGap: 6,
+      },
+    ]);
   }
 
   // ---------- Page 3: 20-Year Cash Flows, NPV, IRR, Sensitivity ----------
   {
-    const page = pdfDoc.addPage([PAGE_WIDTH, PAGE_HEIGHT]);
-    let y = headingBand(page, PAGE_HEIGHT - 70, '6 · 20-Year Lifecycle Cash Flows', boldFont, primaryColor);
+    engine.addPage();
+    engine.drawHeadingBand({
+      text: '6 · 20-Year Lifecycle Cash Flows',
+      backgroundColor: primaryColor,
+      textColor: primaryOnColor,
+      size: 11,
+      bottomGap: 8,
+    });
 
-    y = fieldRow(page, y, 'Net Present Value (NPV)', zar(financing.netPresentValueZar), font);
-    y = fieldRow(page, y, 'Internal Rate of Return (IRR)', financing.internalRateOfReturnPercent === null ? 'n/a' : `${financing.internalRateOfReturnPercent.toFixed(2)}%`, font);
-    y = fieldRow(page, y, 'Simple Payback (years)', financing.simplePaybackYears === null ? 'n/a' : financing.simplePaybackYears.toFixed(2), font);
-    y = fieldRow(page, y, 'Discounted Payback (years)', financing.discountedPaybackYears === null ? 'n/a' : financing.discountedPaybackYears.toFixed(2), font);
-    y = fieldRow(page, y, 'Total Lifetime Savings', zar(financing.totalLifetimeSavingsZar), font);
-    y = fieldRow(page, y, 'Total Lifetime Net Benefit', zar(financing.totalLifetimeNetBenefitZar), font);
-    y -= 8;
+    engine.drawStatsGrid({
+      columns: 2,
+      layout: 'inline',
+      labelColor: textMuted,
+      valueColor: textDark,
+      labelSize: 8.6,
+      valueSize: 8.6,
+      labelWidth: 116,
+      columnGap: 14,
+      rowGap: 6,
+      bottomGap: 12,
+      rows: [
+        ['Net Present Value (NPV)', zar(financing.netPresentValueZar)],
+        [
+          'Internal Rate of Return',
+          financing.internalRateOfReturnPercent === null
+            ? 'n/a'
+            : `${financing.internalRateOfReturnPercent.toFixed(2)}%`,
+        ],
+        [
+          'Simple Payback (yrs)',
+          financing.simplePaybackYears === null ? 'n/a' : financing.simplePaybackYears.toFixed(2),
+        ],
+        [
+          'Discounted Payback',
+          financing.discountedPaybackYears === null
+            ? 'n/a'
+            : financing.discountedPaybackYears.toFixed(2),
+        ],
+        ['Lifetime Savings', zar(financing.totalLifetimeSavingsZar)],
+        ['Lifetime Net Benefit', zar(financing.totalLifetimeNetBenefitZar)],
+      ],
+    });
 
-    y = headingBand(page, y, '7 · Sensitivity Grid (3×3)', boldFont, primaryColor);
+    engine.drawHeadingBand({
+      text: '7 · Sensitivity Grid (3×3)',
+      backgroundColor: primaryColor,
+      textColor: primaryOnColor,
+      size: 11,
+      bottomGap: 8,
+    });
+
     const scenarios = (financing as any).sensitivityScenarios ?? [];
     if (scenarios.length > 0) {
-      const headerRow = ['Escalation', 'Capex ×', 'Adjusted Capex', 'NPV', 'Payback', 'IRR'];
-      const startX = MARGIN;
-      const colWidth = CONTENT_WIDTH / headerRow.length;
-      headerRow.forEach((h, i) => {
-        page.drawText(h, { x: startX + i * colWidth, y, size: 8, font: boldFont, color: onPaperAccent });
+      const colW = engine.contentWidth / 6;
+      engine.drawWrappedTable({
+        columns: [
+          { header: 'Escalation', width: colW * 0.85, align: 'right' },
+          { header: 'Capex ×', width: colW * 0.75, align: 'right' },
+          { header: 'Adjusted Capex', width: colW * 1.25, align: 'right' },
+          { header: 'NPV', width: colW * 1.25, align: 'right' },
+          { header: 'Payback', width: colW * 0.95, align: 'right' },
+          { header: 'IRR', width: colW * 0.95, align: 'right' },
+        ],
+        rows: scenarios.slice(0, 9).map((cell: any) => ({
+          cells: [
+            cell.tariffEscalationPercent?.toFixed?.(1) ?? '—',
+            cell.capexMultiplier?.toFixed?.(2) ?? '—',
+            zar(cell.adjustedCapexZar ?? 0),
+            zar(cell.npvZar ?? 0),
+            cell.simplePaybackYears === null ? 'n/a' : cell.simplePaybackYears.toFixed(2),
+            cell.irrPercent === null ? 'n/a' : cell.irrPercent.toFixed(2),
+          ],
+        })),
+        headerBg: primaryDark,
+        headerTextColor: primaryDarkOnColor,
+        borderColor: dividerColor,
+        rowBg: white,
+        altRowBg: surfaceLight,
+        textColor: textDark,
+        mutedColor: textMuted,
+        fontSize: 7.5,
+        headerFontSize: 7.2,
+        cellPaddingX: 5,
+        cellPaddingY: 4,
+        lineHeight: 9.5,
+        headerHeight: 18,
+        uppercaseHeaders: false,
+        bottomGap: 10,
       });
-      y -= 14;
-      for (const cell of scenarios.slice(0, 9)) {
-        const vals = [cell.tariffEscalationPercent?.toFixed?.(1) ?? '—', cell.capexMultiplier?.toFixed?.(2) ?? '—', zar(cell.adjustedCapexZar ?? 0), zar(cell.npvZar ?? 0), cell.simplePaybackYears === null ? 'n/a' : cell.simplePaybackYears.toFixed(2), cell.irrPercent === null ? 'n/a' : cell.irrPercent.toFixed(2)];
-        vals.forEach((v, i) => {
-          page.drawText(String(v), { x: startX + i * colWidth, y, size: 8, font, color: textDark });
-        });
-        y -= 12;
-        if (y < 100) break;
-      }
     } else {
-      page.drawText('Sensitivity scenarios available via financing engine; not included in this summary.', { x: MARGIN, y, size: 9, font, color: textMuted });
+      engine.drawParagraphs([
+        {
+          text: 'Sensitivity scenarios available via financing engine; not included in this summary.',
+          color: textMuted,
+          size: 8.5,
+          lineHeight: 11,
+          bottomGap: 10,
+        },
+      ]);
     }
-    y -= 8;
 
-    page.drawText('NPV, IRR, and payback are MODELLED outputs based on configurable assumptions (lifespan, discount rate, escalation, degradation).', {
-      x: MARGIN, y, size: 8, font, color: modelLabel,
-    });
+    engine.drawParagraphs([
+      {
+        text: 'NPV, IRR, and payback are MODELLED outputs based on configurable assumptions (lifespan, discount rate, escalation, degradation).',
+        color: modelLabel,
+        size: 8,
+        lineHeight: 10.5,
+        bottomGap: 4,
+      },
+    ]);
   }
 
   // ---------- Page 4: Permissions Checklist, Official Links, Seal ----------
   {
-    const page = pdfDoc.addPage([PAGE_WIDTH, PAGE_HEIGHT]);
-    let y = headingBand(page, PAGE_HEIGHT - 70, '8 · Permissions Checklist (PROPOSED references)', boldFont, primaryColor);
+    engine.addPage();
+    engine.drawHeadingBand({
+      text: '8 · Permissions Checklist (PROPOSED references)',
+      backgroundColor: primaryColor,
+      textColor: primaryOnColor,
+      size: 11,
+      bottomGap: 8,
+    });
 
-    y = fieldRow(page, y, 'SSEG Application Required', String(permissions.ssegApplicationRequired), font);
-    y = fieldRow(page, y, 'SSEG Category', permissions.ssegCategory, font);
-    y = fieldRow(page, y, 'Requires City Approval', String(permissions.requiresCityApproval), font);
-    y = fieldRow(page, y, 'Heritage Review Triggered', String(permissions.heritageReviewTriggered), font);
+    const permissionRows = [
+      { label: 'SSEG Application Required', value: String(permissions.ssegApplicationRequired) },
+      { label: 'SSEG Category', value: permissions.ssegCategory },
+      { label: 'Requires City Approval', value: String(permissions.requiresCityApproval) },
+      { label: 'Heritage Review Triggered', value: String(permissions.heritageReviewTriggered) },
+    ];
     if (permissions.heritageReason) {
-      y = fieldRow(page, y, 'Heritage Reason', permissions.heritageReason, font);
-    }
-    y -= 4;
-    page.drawText('Recommended Next Steps:', { x: MARGIN, y, size: 9, font: boldFont, color: textDark });
-    y -= 12;
-    for (const step of permissions.recommendedNextSteps) {
-      page.drawText(`• ${step}`, { x: MARGIN + 10, y, size: 9, font, color: textDark });
-      y -= 12;
-    }
-    y -= 8;
-
-    y = headingBand(page, y, '9 · Official References (PROPOSED_REFERENCE)', boldFont, primaryColor);
-    for (const ref of permissions.officialReferences) {
-      page.drawText(`• ${ref.title}`, { x: MARGIN, y, size: 9, font, color: textDark });
-      page.drawText(`[${ref.regulatoryAuthority}] ${ref.url}`, { x: MARGIN + 12, y: y + 10, size: 7, font, color: textMuted });
-      y -= 24;
-      if (y < 120) break;
-    }
-    y -= 8;
-
-    // Licensing attributions
-    y = headingBand(page, y, '10 · Dataset Licensing Attributions', boldFont, primaryColor);
-    for (const lic of manifest.datasetLicences) {
-      page.drawText(`• ${lic.dataset} — ${lic.licenceType} ${lic.attributionRequired ? '(attribution required)' : ''}`, { x: MARGIN, y, size: 9, font, color: textDark });
-      y -= 14;
+      permissionRows.push({ label: 'Heritage Reason', value: permissions.heritageReason });
     }
 
-    if (resolvedBranding.customDisclaimer) {
-      page.drawText(resolvedBranding.customDisclaimer.slice(0, 115), {
-        x: MARGIN,
-        y: 128,
-        size: 7,
-        font,
-        color: textMuted,
-      });
-    }
+    engine.drawKeyValueRows({
+      labelColor: textMuted,
+      valueColor: textDark,
+      labelColumnWidth: 155,
+      size: 8.6,
+      lineHeight: 12.5,
+      bottomGap: 6,
+      rows: permissionRows,
+    });
 
-    // Cryptographic seal stamp
-    page.drawRectangle({ x: MARGIN, y: 60, width: CONTENT_WIDTH, height: 60, color: surfaceLight });
-    page.drawRectangle({ x: MARGIN, y: 60, width: 4, height: 60, color: primaryColor });
-    page.drawText('CRYPTOGRAPHIC SEAL (SHA-256)', { x: MARGIN + 12, y: 106, size: 9, font: boldFont, color: onPaperAccent });
-    page.drawText(`Manifest Digest: ${manifest.sha256Digest?.slice(0, 16)}…`, { x: MARGIN + 12, y: 90, size: 8, font, color: textDark });
-    page.drawText(`Sealed: ${dossier.isSealed ? 'YES' : 'NO (plain tier)'}`, { x: MARGIN + 12, y: 76, size: 8, font, color: dossier.isSealed ? successGreen : alertAmber });
-    page.drawText(`Dossier ID: ${dossier.dossierId}`, { x: MARGIN + 12, y: 64, size: 8, font, color: textDark });
-    page.drawText('Financial projections are MODELLED — advisory only, not a statutory guarantee.', { x: MARGIN + 12, y: 50, size: 7, font, color: modelLabel });
+    engine.drawParagraphs([
+      {
+        text: 'Recommended Next Steps:',
+        color: textDark,
+        size: 8.8,
+        lineHeight: 11.5,
+        boldFirstLine: true,
+        bottomGap: 3,
+      },
+      ...permissions.recommendedNextSteps.map((step) => ({
+        text: `• ${step}`,
+        color: textDark,
+        size: 8.4,
+        lineHeight: 11,
+        indentX: 8,
+        bottomGap: 3,
+      })),
+    ]);
+    engine.advanceCursor(6);
 
-    if (dossier.sealRecord) {
-      page.drawText(`Seal Short Code: ${dossier.sealRecord.shortCode}`, { x: PAGE_WIDTH - MARGIN - 120, y: 106, size: 9, font: boldFont, color: onPaperAccent });
-      page.drawText(`Seal ID: ${dossier.sealRecord.id.slice(0, 16)}…`, { x: PAGE_WIDTH - MARGIN - 120, y: 90, size: 8, font, color: textDark });
-    }
+    engine.drawHeadingBand({
+      text: '9 · Official References (PROPOSED_REFERENCE)',
+      backgroundColor: primaryColor,
+      textColor: primaryOnColor,
+      size: 11,
+      bottomGap: 8,
+    });
+
+    engine.drawParagraphs(
+      permissions.officialReferences.flatMap((ref) => [
+        {
+          text: `• ${ref.title}`,
+          color: textDark,
+          size: 8.5,
+          lineHeight: 11,
+          bottomGap: 1,
+        },
+        {
+          text: `[${ref.regulatoryAuthority}] ${ref.url}`,
+          color: textMuted,
+          size: 7.4,
+          lineHeight: 9.5,
+          indentX: 10,
+          bottomGap: 5,
+        },
+      ])
+    );
+    engine.advanceCursor(4);
+
+    engine.drawHeadingBand({
+      text: '10 · Dataset Licensing Attributions',
+      backgroundColor: primaryColor,
+      textColor: primaryOnColor,
+      size: 11,
+      bottomGap: 8,
+    });
+
+    engine.drawParagraphs(
+      manifest.datasetLicences.map((lic) => ({
+        text: `• ${lic.dataset} — ${lic.licenceType}${lic.attributionRequired ? ' (attribution required)' : ''}`,
+        color: textDark,
+        size: 8.5,
+        lineHeight: 11.5,
+        bottomGap: 4,
+      }))
+    );
+    engine.advanceCursor(6);
+
+    const sealLeftLines: SealBoxLine[] = [
+      { text: `Manifest Digest: ${manifest.sha256Digest?.slice(0, 16) ?? 'n/a'}...`, color: textDark, size: 8 },
+      {
+        text: `Sealed: ${dossier.isSealed ? 'YES' : 'NO (plain tier)'}`,
+        color: dossier.isSealed ? successGreen : alertAmber,
+        bold: true,
+        size: 8,
+      },
+      { text: `Dossier ID: ${dossier.dossierId}`, color: textDark, size: 8 },
+    ];
+
+    const sealRightLines: SealBoxLine[] | undefined = dossier.sealRecord
+      ? [
+          {
+            text: `Seal Short Code: ${dossier.sealRecord.shortCode}`,
+            bold: true,
+            color: onPaperAccent,
+            size: 8.5,
+          },
+          {
+            text: `Seal ID: ${dossier.sealRecord.id.slice(0, 16)}...`,
+            color: textDark,
+            size: 8,
+          },
+        ]
+      : undefined;
+
+    engine.drawSealBox({
+      title: 'CRYPTOGRAPHIC SEAL (SHA-256)',
+      leftLines: sealLeftLines,
+      rightLines: sealRightLines,
+      caption: 'Financial projections are MODELLED — advisory only, not a statutory guarantee.',
+      backgroundColor: surfaceLight,
+      accentColor: primaryColor,
+      borderColor: dividerColor,
+      titleColor: onPaperAccent,
+      defaultTextColor: textDark,
+      captionColor: modelLabel,
+      bottomGap: 10,
+    });
   }
 
-  return pdfDoc;
+  engine.finalizeFooters({
+    dividerColor,
+    noticeText: resolvedBranding.isWhiteLabeled
+      ? `${resolvedBranding.displayNameUpper} · Solar Screening Dossier`
+      : 'CapeWise Solar Screening Dossier · Modelled Advisory Report',
+    noticeColor: textMuted,
+    verificationText: `Dossier ${dossier.dossierId} · ${dossier.isSealed ? 'SEALED' : 'PLAIN'}`,
+    verificationColor: textMuted,
+    pageNumberColor: textMuted,
+    customDisclaimer: resolvedBranding.customDisclaimer ?? undefined,
+    disclaimerColor: textMuted,
+    disclaimerSize: 7,
+    disclaimerMaxLines: 4,
+  });
+
+  const drawRecords = engine.getDrawRecords();
+  options.onDrawRecords?.(drawRecords);
+
+  return { pdfDoc, drawRecords };
 }
 
 /**
@@ -453,7 +765,7 @@ export async function generateDossierPdf(
     logoPngBytes: prefetchedLogoBytes,
   };
 
-  const pdfDoc = await buildSolarDossierPdfDocument(dossier, options, resolvedBranding);
+  const { pdfDoc } = await buildSolarDossierPdfDocument(dossier, options, resolvedBranding);
   const pdfBytes = await pdfDoc.save();
 
   if (options.tier === 'SEALED') {
