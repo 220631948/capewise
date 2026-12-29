@@ -16,7 +16,7 @@
  * ARCHITECTURE ROLE:
  *   Shared pure-logic module consumed by DealsPage, AddDealDialog,
  *   DealDossierDrawer, and DealMemoPDFReport. Delegates all municipal
- *   rate calculations to SpatialComputationService.computeValuationMatrix.
+ *   rate calculations to computeValuationMatrix in municipalRatesService.
  *
  * KEY ELEMENTS:
  *   - UNVERIFIED_ZONING_CODE
@@ -38,6 +38,7 @@
  *     Structured ZoningEnvelopeSnapshot, enriched deal metrics, or fail-closed DossierZoningInfo
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Switched FY2025 tariff import to Turf-free @/services/municipalRatesService.
  *   - 2026-12-27: Created to replace unanchored deal.notes substring matching and hardcoded GR4 fallbacks.
  *
  * AI AGENT NOTES:

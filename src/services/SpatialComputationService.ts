@@ -48,8 +48,8 @@
  * DEPENDENCIES:
  *   - @turf/* modular packages (point, distance, buffer, kinks, bbox, centroid)
  *   - ./municipalRatesService (canonical Turf-free CoCT rates engine & valuation bands)
- *   - ../types/spatial (SpatialValidationResult, MunicipalValuationBand,
- *     ValuationMatrixResult, ComparablePropertySale, LngLatTuple, ProjectedXY,
+ *   - ../types/spatial (SpatialValidationResult, ValuationMatrixResult,
+ *     ComparablePropertySale, LngLatTuple, ProjectedXY,
  *     CmaFilterOptions, CmaCandidate, CmaAnalysisResult)
  *
  * DATA FLOW:
@@ -165,6 +165,8 @@ export {
   checkValuationSanityZar,
   computeCoctRates,
 };
+
+
 export type {
   CoctWaterMeterSizeMm,
   CoctRatesCategory,
@@ -180,8 +182,9 @@ export class SpatialComputationService {
    * P0 TRUST canonical: single FY2025 CoCT entry.
    * Thin wrappers (DealsPage, cadastreExportService.coctRateFor, table enrichment)
    * MUST delegate here — never hardcode 0.0063/0.0126 or 185/224 tariffs.
-   * Formula lives in computeValuationMatrix: monthly = (taxable*rateFactor)/12
-   * with R300k residential exemption + band rebate, FY2025 band tariffs.
+   * Formula lives in computeValuationMatrix (src/services/municipalRatesService.ts):
+   * monthly = (taxable*rateFactor)/12 with R300k residential exemption + band rebate,
+   * FY2025 band tariffs.
    */
   static coctFY2025(valuationZar: number, zoning: string = 'Single Residential 1'): ValuationMatrixResult {
     return coctFY2025(valuationZar, zoning);

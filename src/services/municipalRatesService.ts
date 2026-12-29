@@ -136,6 +136,7 @@ export interface ValuationPropertyInput {
   zoningCode?: unknown;
 }
 
+
 export const COCT_POST_SAPOA_2026_27_FACTORS = {
   residential: 0.007010,
   commercial: 0.016910,
@@ -524,6 +525,7 @@ export function calculateValuation(
     freshnessTimestamp: new Date().toISOString()
   };
 }
+
 
 export function checkValuationSanityZar(val: number): ValuationSanityCheck {
   if (!Number.isFinite(val) || val < 0) {

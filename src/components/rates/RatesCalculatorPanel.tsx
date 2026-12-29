@@ -34,6 +34,8 @@
  *   Output: 0ms post-SAPOA rates schedule, statutory rebates/VAT disclosures
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Switched tariff imports to Turf-free @/services/municipalRatesService
+ *     to remove vendor-turf from the public /rates route bundle.
  *   - 2026-11-11: Created for Slice 1A post-SAPOA CoCT FY2026/27 rates launch.
  *
  * AI AGENT NOTES:

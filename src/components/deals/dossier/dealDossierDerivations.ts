@@ -34,6 +34,7 @@
  *     Normalized underwriting rates, fail-closed zoning envelope, and checklist summary
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Switched coctFY2025 import to Turf-free @/services/municipalRatesService.
  *   - 2026-12-27: Extracted shared derivations from DealDossierDrawer.tsx and
  *     DealMemoPDFReport.tsx to eliminate duplicate underwriting and zoning logic.
  *   - 2026-12-27: Aligned with master's fail-closed dealZoningUtils (removed GR4
