@@ -52,7 +52,7 @@ import assert from 'node:assert/strict';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import {
-  createCapewiseMcpServer,
+  createCapewiseMcpServerWithDeps,
   type CapewiseMcpServerDeps,
 } from '@/mcp/capewiseMcpServer';
 import { dataGovernor } from '@/services/DataGovernor';
@@ -60,7 +60,7 @@ import { dataGovernor } from '@/services/DataGovernor';
 const ORIGINAL_FETCH = globalThis.fetch;
 
 async function connectTestMcpClient(deps?: CapewiseMcpServerDeps) {
-  const server = createCapewiseMcpServer(null, deps);
+  const server = createCapewiseMcpServerWithDeps(null, deps);
   const client = new Client({ name: 'test-mcp-client', version: '1.0.0' });
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
   await Promise.all([

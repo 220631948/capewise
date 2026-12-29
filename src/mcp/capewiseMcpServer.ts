@@ -209,7 +209,15 @@ function extractLiveCadastreIdentity(
  *   When absent (stdio transport or API-key-only auth), tools operate on public
  *   reference data only.
  */
-export function createCapewiseMcpServer(
+export function createCapewiseMcpServer(actorContext?: McpActorContext | null): McpServer {
+  return createCapewiseMcpServerWithDeps(actorContext);
+}
+
+/**
+ * Dependency-injectable factory used by unit tests to stub live cadastre lookups
+ * without modifying the public createCapewiseMcpServer(actorContext) signature.
+ */
+export function createCapewiseMcpServerWithDeps(
   actorContext?: McpActorContext | null,
   deps?: CapewiseMcpServerDeps
 ): McpServer {
