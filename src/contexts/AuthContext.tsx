@@ -75,6 +75,8 @@
  *   - 2026-11-30 (PBI-015): seeds sectionalTitleStore.seedDemoForTenant(claims.tenantId)
  *     once per tenant when claims first resolve, so the Scheme Units tab and
  *     SectionalUnitsLayer have a tenant-owned demo fixture to resolve.
+ *   - 2026-12-28: logout() now clears client ID token state and purges CacheStorage /
+ *     notifies the active service worker (`CLEAR_CACHES`) before signOutUser() resolves.
  *
  * AI AGENT NOTES:
  *   - Do not gate login page on user presence; authReadyPromise means initialized, not authenticated
@@ -102,6 +104,8 @@ import { normalizeRole } from '@/lib/roles';
 import { clearAllMapLocalState } from '@/lib/mapLocalStateCleanup';
 import { clearPersistedCompareItems } from '@/contexts/CompareContext';
 import { purgeCapewiseStorage } from '@/lib/capewiseStorage';
+import { purgeClientCaches } from '@/lib/cacheCleanup';
+import { clearIdTokenCache } from '@/utils/apiConfig';
 import {
   areEffectiveAuthClaimsEqual,
   createVisibilityGatedRefreshController,
@@ -849,7 +853,10 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
       }
       purgeCapewiseStorage(storages);
     }
-    const { signOutUser } = await loadFirebaseModule();
+    clearIdTokenCache();
+    await purgeClientCaches();
+    const { signOutUser, clearIdTokenCache: clearFirebaseIdTokenCache } = await loadFirebaseModule();
+    clearFirebaseIdTokenCache();
     await signOutUser();
     userRef.current = null;
     claimsRef.current = null;

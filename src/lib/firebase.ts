@@ -21,7 +21,7 @@
  * KEY ELEMENTS:
  *   - app, auth, db, storage
  *   - signInWithGoogle, signOutUser, ensureUserDocuments, getDocWithRetry
- *   - getCurrentIdToken, getCachedGoogleAccessToken
+ *   - getCurrentIdToken, getCachedGoogleAccessToken, clearIdTokenCache
  *
  * DEPENDENCIES:
  *   - firebase/app, firebase/auth, firebase/firestore, firebase/storage
@@ -52,6 +52,8 @@
  *   - 2026-09-07: Updated defaultProfileFor defaultZoom from 11 to 14 for cadastral resolution.
  *   - 2026-12-24: Removed dead exports, unused __FIREBASE_AUTH_SINGLETON__ global,
  *     dead-only SDK imports, and restricted internal-only symbols to module-private scope.
+ *   - 2026-12-28: Exported clearIdTokenCache() and updated signOutUser() to clear
+ *     cached Firebase ID / Google access tokens and purge client CacheStorage entries.
  *
  * AI AGENT NOTES:
  *   - Super-admin status is derived from a hardcoded email allow-list
@@ -63,6 +65,7 @@ import { initializeFirestore, getFirestore, doc, serverTimestamp, type Firestore
 import { getStorage, connectStorageEmulator } from 'firebase/storage';
 import { setDoc } from '@/lib/safeFirestore';
 import { getDoc } from '@/lib/safeFirestore';
+import { purgeClientCaches } from '@/lib/cacheCleanup';
 import { isAdminEmail } from './adminEmails';
 import firebaseAppletConfig from '../../firebase-applet-config.json';
 
@@ -196,6 +199,11 @@ export function getCurrentIdToken(): string | null {
   return cachedFirebaseIdToken;
 }
 
+export function clearIdTokenCache(): void {
+  cachedFirebaseIdToken = null;
+  cachedGoogleAccessToken = null;
+}
+
 if (isBrowser) {
   try {
     auth.onIdTokenChanged(async (user) => {
@@ -304,8 +312,14 @@ export function signInWithGoogle() {
 }
 
 export async function signOutUser() {
+  clearIdTokenCache();
+  try {
+    await purgeClientCaches();
+  } catch {
+    // CacheStorage / SW cleanup must never block Firebase sign-out.
+  }
   await signOut(auth);
-  cachedGoogleAccessToken = null;
+  clearIdTokenCache();
 }
 
 export async function ensureUserDocuments(user: User) {

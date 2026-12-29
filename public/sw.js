@@ -2,186 +2,240 @@
  * ============================================================
  * FILE: public/sw.js
  * PURPOSE:
- *   Provides functionality for the CapeWise Urban Property Intelligence platform.
- *
- * RESPONSIBILITIES:
- *   - Implements core logic related to the file's purpose
- *   - Exposes public or internal APIs as appropriate
- *   - Handles data processing, state management, or UI rendering
- *
- * ARCHITECTURE ROLE:
- *   Part of the application's public layer, contributing to overall system architecture.
- *
- * KEY ELEMENTS:
- *   - Key functions, classes, or constants defined in this module
- *   - Dependencies on other internal modules and external libraries
- *   - Exported values and types for consumption by other parts of the system
- *
- * DEPENDENCIES:
- *   - Internal: ../utils, ./components, etc.
- *   - External: react, firebase, tailwindcss, etc. (as per package.json)
- *
- * DATA FLOW:
- *   Input: Data received from props, state, events, or external APIs
- *   Output: Data sent to children, state updates, side effects, or API calls
- *
- * CHANGE NOTES:
- *   - Initial implementation
- *   - Refactored for readability and performance
- *   - Added TypeScript types where applicable
- *
- * AI AGENT NOTES:
- *   - File processed by automated header addition script
- *   - Follows project coding conventions and best practices
- * ============================================================
- */
-
-/**
- * ============================================================
- * FILE: public/sw.js
- * PURPOSE:
- *   Service worker for CapeWise that caches map tile and API traffic. Uses a
- *   cache-first strategy for vector/raster tile requests and a
- *   network-first-with-cache-fallback strategy (with retry + exponential
- *   backoff) for the proxy/search API endpoints.
+ *   Service worker for CapeWise that provides bounded, public-only offline
+ *   caching for unauthenticated basemap tiles while bypassing CacheStorage
+ *   completely for all authenticated, tenant-scoped, or API traffic.
  *
  * RESPONSIBILITIES:
  *   - install: skipWaiting so the new worker activates immediately.
- *   - activate: clients.claim() to take control of open tabs.
- *   - fetch: intercepts GET requests and routes them by URL pattern.
- *   - Tiles: cache-first against `tile-cache-v1`; stale-while-revalidate on
- *     hit, network pop of the cache on miss, offline 404 fallback.
- *   - API: network-first against `proxy-search-cache-v1` with up to 3
- *     attempts and exponential backoff; returns cached copy or a 503 JSON
- *     error when offline and uncached.
+ *   - activate: delete obsolete cache versions (including legacy `tile-cache-v1`
+ *     and `proxy-search-cache-v1`) and call clients.claim().
+ *   - message: handle `{ type: 'CLEAR_CACHES' }` to immediately purge all
+ *     CacheStorage buckets on user sign-out.
+ *   - fetch: intercept only public, unauthenticated GET map tile requests from
+ *     explicitly allowlisted origins using stale-while-revalidate against
+ *     `tile-cache-v2` with a fixed entry cap and FIFO eviction.
  *
  * ARCHITECTURE ROLE:
- *   Served from public/ and registered by the app entry point. Improves map
- *   rendering reliability for CoCT tile sources and keeps proxy/search
- *   responses available offline. Complements client-side offline tile
- *   fallback logic (src/hooks/useOfflineTileFallback).
+ *   Served from public/ and registered by `src/main.tsx`. Improves basemap
+ *   resilience on unstable connectivity without risking cross-user or
+ *   cross-tenant cache leakage.
  *
  * KEY ELEMENTS:
- *   - CACHE_NAME ('tile-cache-v1'), API_CACHE_NAME ('proxy-search-cache-v1')
- *   - TILE_URL_PATTERN (/\/api\/tiles\/|\/tiles\/|\.pbf|\.mvt|MapServer|mosaic/)
- *   - API_URL_PATTERN (/\/api\/proxy|\/api\/search/)
- *   - fetchWithRetry(request, attempts, delayMs) helper
+ *   - TILE_CACHE_NAME ('tile-cache-v2'), MAX_TILE_CACHE_ENTRIES (250)
+ *   - ALLOWED_CACHES, ALLOWED_PUBLIC_TILE_ORIGINS
+ *   - PUBLIC_TILE_URL_PATTERN, SENSITIVE_QUERY_PARAMS
+ *   - isPublicCacheableTileRequest(request, url), isCacheableResponse(response)
+ *   - trimTileCache(cache, maxEntries)
  *
  * DEPENDENCIES:
- *   - Native Service Worker APIs only (CacheStorage, self.addEventListeners).
- *   - Assumes backend routes `/api/tiles/`, `/api/proxy`, `/api/search`
- *     (server.ts proxy endpoints).
+ *   - Native Service Worker and CacheStorage APIs only (dependency-free).
  *
  * DATA FLOW:
  *   Input:
- *     fetch events for GET requests (tile URLs and proxy/search API URLs).
+ *     fetch events for GET public basemap tile requests; activate lifecycle
+ *     events; `CLEAR_CACHES` postMessage events on sign-out.
  *   Output:
- *     Cache hits returned directly, cache misses proxied from network, or
- *     offline fallback responses (empty Blob 404 for tiles, JSON 503 for API).
+ *     Stale-while-revalidate cached public tiles, offline 404 fallback on miss,
+ *     and direct network passthrough (no CacheStorage touch) for all `/api/*`,
+ *     authenticated, non-allowlisted, or `private`/`no-store` traffic.
  *
  * CHANGE NOTES:
- *   - Bump CACHE_NAME/API_CACHE_NAME to invalidate stored responses.
- *   - API responses with status 503 trigger upstream retry with backoff.
- *   - Only GET API requests are cached; mutations always go to network.
+ *   - 2026-12-28: Hardened to bypass CacheStorage for any request carrying an
+ *     `Authorization` header, any `/api/*` route (including `/api/proxy`,
+ *     `/api/search`, `/api/tiles/*`), non-allowlisted origins, sensitive query
+ *     parameters, or responses with `Cache-Control: private` / `no-store`.
+ *     Bumped tile cache to `tile-cache-v2` with bounded FIFO eviction, added
+ *     `activate` cleanup of obsolete caches, and added `CLEAR_CACHES` message
+ *     handling.
  *
  * AI AGENT NOTES:
- *   - Keep URL patterns in sync with server.ts route naming.
- *   - Never cache POST/PUT/DELETE or authorization-bearing requests.
- *   - When response schemas change, bump cache versions rather than relying
- *     on the browser's default expiry.
+ *   - Keep this file dependency-free using native Service Worker APIs only.
+ *   - Never cache POST/PUT/DELETE, Authorization-bearing requests, `/api/*`
+ *     responses, or `private`/`no-store` responses.
  * ============================================================
  */
 
-const CACHE_NAME = 'tile-cache-v1';
-const API_CACHE_NAME = 'proxy-search-cache-v1';
-const TILE_URL_PATTERN = /\/api\/tiles\/|\/tiles\/|\/tile\/|\.pbf|\.mvt|MapServer|\/mosaic\//;
-const API_URL_PATTERN = /\/api\/proxy|\/api\/search/;
+const TILE_CACHE_NAME = 'tile-cache-v2';
+const ALLOWED_CACHES = new Set([TILE_CACHE_NAME]);
+const MAX_TILE_CACHE_ENTRIES = 250;
 
-self.addEventListener('install', (event) => {
+const PUBLIC_TILE_URL_PATTERN = /\/tiles\/|\/tile\/|\.pbf|\.mvt|MapServer|\/mosaic\//i;
+
+const SENSITIVE_QUERY_PARAMS = new Set([
+  'tenantid',
+  'tenant_id',
+  'token',
+  'access_token',
+  'id_token',
+  'auth',
+  'authorization',
+  'sig',
+  'sas',
+  'key',
+  'api_key',
+  'apikey',
+]);
+
+const STATIC_PUBLIC_TILE_ORIGINS = [
+  'https://services.arcgisonline.com',
+  'https://server.arcgisonline.com',
+  'https://basemaps.cartocdn.com',
+  'https://a.basemaps.cartocdn.com',
+  'https://b.basemaps.cartocdn.com',
+  'https://c.basemaps.cartocdn.com',
+  'https://d.basemaps.cartocdn.com',
+  'https://tiles.openfreemap.org',
+  'https://demotiles.maplibre.org',
+  'https://tile.openstreetmap.org',
+  'https://a.tile.openstreetmap.org',
+  'https://b.tile.openstreetmap.org',
+  'https://c.tile.openstreetmap.org',
+  'https://esapqa.capetown.gov.za',
+];
+
+function getAllowedPublicTileOrigins() {
+  const origins = new Set(STATIC_PUBLIC_TILE_ORIGINS);
+  if (self.location && self.location.origin) {
+    origins.add(self.location.origin);
+  }
+  return origins;
+}
+
+function hasSensitiveQueryParams(url) {
+  for (const key of url.searchParams.keys()) {
+    if (SENSITIVE_QUERY_PARAMS.has(key.toLowerCase())) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function isPublicCacheableTileRequest(request, url) {
+  if (request.method !== 'GET') return false;
+  if (request.headers && request.headers.has('authorization')) return false;
+
+  // Never cache any /api/* endpoint (including /api/proxy, /api/search, /api/tiles/*).
+  if (url.pathname.startsWith('/api/')) return false;
+
+  if (!getAllowedPublicTileOrigins().has(url.origin)) return false;
+  if (hasSensitiveQueryParams(url)) return false;
+  if (!PUBLIC_TILE_URL_PATTERN.test(url.pathname)) return false;
+
+  return true;
+}
+
+function isCacheableResponse(response) {
+  if (!response || !response.ok || response.status !== 200) return false;
+
+  const cacheControl = response.headers ? (response.headers.get('cache-control') || '') : '';
+  if (/\b(no-store|private)\b/i.test(cacheControl)) {
+    return false;
+  }
+
+  const vary = response.headers ? (response.headers.get('vary') || '') : '';
+  if (vary.includes('*') || /\bauthorization\b/i.test(vary)) {
+    return false;
+  }
+
+  return true;
+}
+
+async function trimTileCache(cache, maxEntries = MAX_TILE_CACHE_ENTRIES) {
+  const keys = await cache.keys();
+  if (keys.length <= maxEntries) return;
+  const excessCount = keys.length - maxEntries;
+  const keysToDelete = keys.slice(0, excessCount);
+  await Promise.all(keysToDelete.map((key) => cache.delete(key)));
+}
+
+async function putAndTrimTile(cache, request, response) {
+  await cache.put(request, response);
+  await trimTileCache(cache, MAX_TILE_CACHE_ENTRIES);
+}
+
+self.addEventListener('install', () => {
   self.skipWaiting();
 });
 
 self.addEventListener('activate', (event) => {
-  event.waitUntil(self.clients.claim());
+  event.waitUntil(
+    caches.keys()
+      .then((cacheNames) =>
+        Promise.all(
+          cacheNames
+            .filter((name) => !ALLOWED_CACHES.has(name))
+            .map((name) => caches.delete(name))
+        )
+      )
+      .then(() => self.clients.claim())
+  );
 });
 
-self.addEventListener('fetch', (event) => {
-  const url = new URL(event.request.url);
-
-  if (TILE_URL_PATTERN.test(url.pathname)) {
-    event.respondWith(
-      caches.open(CACHE_NAME).then((cache) => {
-        return cache.match(event.request).then((response) => {
-          if (response) {
-            // Return cached response immediately
-            return response;
-          }
-
-          return fetch(event.request).then((networkResponse) => {
-            if (networkResponse.ok) {
-              cache.put(event.request, networkResponse.clone());
-            }
-            return networkResponse;
-          }).catch(() => {
-             // Offline fallback for tiles? Can return a transparent tile or a specific error
-             return new Response(new Blob(), { status: 404, statusText: "Offline" });
-          });
-        });
-      })
-    );
+self.addEventListener('message', (event) => {
+  if (!event || !event.data || event.data.type !== 'CLEAR_CACHES') {
     return;
   }
 
-  // Handle Proxy and Search requests
-  if (API_URL_PATTERN.test(url.pathname) && event.request.method === 'GET') {
-    event.respondWith(
-      caches.open(API_CACHE_NAME).then((cache) => {
-        return fetchWithRetry(event.request.clone(), 3, 500)
+  const clearPromise = caches.keys().then((cacheNames) =>
+    Promise.all(cacheNames.map((name) => caches.delete(name)))
+  );
+
+  if (typeof event.waitUntil === 'function') {
+    event.waitUntil(clearPromise);
+  }
+
+  if (event.ports && event.ports[0] && typeof event.ports[0].postMessage === 'function') {
+    clearPromise.then(
+      () => event.ports[0].postMessage({ cleared: true }),
+      () => event.ports[0].postMessage({ cleared: false })
+    );
+  }
+});
+
+self.addEventListener('fetch', (event) => {
+  let url;
+  try {
+    url = new URL(event.request.url);
+  } catch {
+    return;
+  }
+
+  if (!isPublicCacheableTileRequest(event.request, url)) {
+    // Bypass CacheStorage completely for authenticated, API, or non-public traffic.
+    return;
+  }
+
+  event.respondWith(
+    caches.open(TILE_CACHE_NAME).then((cache) => {
+      return cache.match(event.request).then((cachedResponse) => {
+        const networkFetch = fetch(event.request)
           .then((networkResponse) => {
-            if (networkResponse.ok) {
-              cache.put(event.request, networkResponse.clone());
+            if (isCacheableResponse(networkResponse)) {
+              const writePromise = putAndTrimTile(cache, event.request, networkResponse.clone());
+              if (typeof event.waitUntil === 'function') {
+                event.waitUntil(writePromise);
+              }
             }
             return networkResponse;
           })
           .catch(() => {
-            console.log('[SW] Network request failed, attempting local cache fallback for:', url.pathname);
-            return cache.match(event.request).then((cachedResponse) => {
-              if (cachedResponse) {
-                return cachedResponse;
-              }
-              return new Response(JSON.stringify({ 
-                error: "Network unavailable. No cached version exists.", 
-                status: 503 
-              }), {
-                status: 503,
-                headers: { 'Content-Type': 'application/json' }
-              });
-            });
+            if (cachedResponse) {
+              return cachedResponse;
+            }
+            return new Response(new Blob(), { status: 404, statusText: 'Offline' });
           });
-      })
-    );
-  }
-});
 
-// Helper for Fetch with Retry & Exponential Backoff inside Service Worker
-async function fetchWithRetry(request, attempts = 3, delayMs = 500) {
-  let currentDelay = delayMs;
-  for (let i = 1; i <= attempts; i++) {
-    try {
-      const response = await fetch(request.clone());
-      // Handle the 503 status code similarly for upstream retries
-      if (response.status === 503 && i < attempts) {
-        console.warn(`[SW] Upstream 503 for ${request.url}. Retrying attempt ${i}/${attempts} in ${currentDelay}ms...`);
-        await new Promise(r => setTimeout(r, currentDelay));
-        currentDelay *= 2;
-        continue;
-      }
-      return response;
-    } catch (err) {
-      if (i === attempts) throw err;
-      console.warn(`[SW] Network error for ${request.url}. Retrying attempt ${i}/${attempts} in ${currentDelay}ms...`);
-      await new Promise(r => setTimeout(r, currentDelay));
-      currentDelay *= 2;
-    }
-  }
-}
+        if (cachedResponse) {
+          // Stale-while-revalidate: serve cached public tile immediately and refresh in background.
+          if (typeof event.waitUntil === 'function') {
+            event.waitUntil(networkFetch.catch(() => undefined));
+          }
+          return cachedResponse;
+        }
+
+        return networkFetch;
+      });
+    })
+  );
+});
