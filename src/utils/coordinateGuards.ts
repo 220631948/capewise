@@ -24,6 +24,7 @@
  *   - NULL_ISLAND_EPSILON_EXACT, NULL_ISLAND_EPSILON_1E4, NULL_ISLAND_EPSILON_1E3
  *   - isValidLongitude, isValidLatitude, isWithinWgs84Bounds
  *   - isNullIsland, isValidLngLat, extractValidLngLat, assertValidLngLat
+ *   - validateWgs84Bbox, isPointInWgs84Bbox, Wgs84Bbox, BboxValidationResult
  *   - AssertValidLngLatOptions, AssertValidLngLatMessages
  *
  * DEPENDENCIES:
@@ -213,4 +214,92 @@ export function assertValidLngLat(
         'SpatialThresholdFailure: Null-Island [0,0] rejected.',
     );
   }
+}
+
+export type Wgs84Bbox = [number, number, number, number];
+
+export type BboxValidationResult =
+  | { valid: true; bbox: Wgs84Bbox; reason?: undefined }
+  | { valid: false; bbox?: undefined; reason: string };
+
+/**
+ * Validates an EPSG:4326 bounding box `[minLng, minLat, maxLng, maxLat]`.
+ * Rejects non-tuples, non-finite values, out-of-range WGS84 bounds,
+ * degenerate/inverted boxes (`minLng >= maxLng` or `minLat >= maxLat`),
+ * and Null-Island boxes (corners or center within tolerance of `[0, 0]`).
+ */
+export function validateWgs84Bbox(
+  input: unknown,
+  tolerance: NullIslandTolerance = NULL_ISLAND_EPSILON_1E4,
+): BboxValidationResult {
+  if (!Array.isArray(input) || input.length !== 4) {
+    return {
+      valid: false,
+      reason: 'Bounding box must be a 4-element [minLng, minLat, maxLng, maxLat] tuple.',
+    };
+  }
+
+  const [rawMinLng, rawMinLat, rawMaxLng, rawMaxLat] = input;
+  if (
+    typeof rawMinLng !== 'number' ||
+    typeof rawMinLat !== 'number' ||
+    typeof rawMaxLng !== 'number' ||
+    typeof rawMaxLat !== 'number' ||
+    !Number.isFinite(rawMinLng) ||
+    !Number.isFinite(rawMinLat) ||
+    !Number.isFinite(rawMaxLng) ||
+    !Number.isFinite(rawMaxLat)
+  ) {
+    return {
+      valid: false,
+      reason: 'Bounding box coordinates must be finite numeric values.',
+    };
+  }
+
+  if (
+    !isWithinWgs84Bounds(rawMinLng, rawMinLat) ||
+    !isWithinWgs84Bounds(rawMaxLng, rawMaxLat)
+  ) {
+    return {
+      valid: false,
+      reason: 'Bounding box coordinates must be within EPSG:4326 bounds (lng [-180, 180], lat [-90, 90]).',
+    };
+  }
+
+  if (rawMinLng >= rawMaxLng || rawMinLat >= rawMaxLat) {
+    return {
+      valid: false,
+      reason: 'Bounding box must have minLng < maxLng and minLat < maxLat.',
+    };
+  }
+
+  const centerLng = (rawMinLng + rawMaxLng) / 2;
+  const centerLat = (rawMinLat + rawMaxLat) / 2;
+  if (
+    isNullIsland(rawMinLng, rawMinLat, tolerance) ||
+    isNullIsland(rawMaxLng, rawMaxLat, tolerance) ||
+    isNullIsland(centerLng, centerLat, tolerance)
+  ) {
+    return {
+      valid: false,
+      reason: 'Null-Island bounding box rejected.',
+    };
+  }
+
+  return {
+    valid: true,
+    bbox: [rawMinLng, rawMinLat, rawMaxLng, rawMaxLat],
+  };
+}
+
+/**
+ * Returns true when `[lng, lat]` lies within (inclusive of boundary) the validated `bbox`.
+ */
+export function isPointInWgs84Bbox(
+  lngLat: readonly [number, number],
+  bbox: readonly [number, number, number, number],
+): boolean {
+  const [lng, lat] = lngLat;
+  const [minLng, minLat, maxLng, maxLat] = bbox;
+  return lng >= minLng && lng <= maxLng && lat >= minLat && lat <= maxLat;
 }
