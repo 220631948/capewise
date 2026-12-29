@@ -10,6 +10,10 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import type { AddressInfo } from 'node:net';
+import express from 'express';
+import { rateLimit } from 'express-rate-limit';
+import type { DecodedIdToken } from 'firebase-admin/auth';
 import {
   AuditLogService,
   InMemoryAuditLogStore,
@@ -19,6 +23,12 @@ import {
   type AuditLogInput,
   AuditAuthorizationError,
 } from '../src/services/audit/AuditLogService.ts';
+import {
+  createPostAuditLogHandler,
+  STANDARD_USER_CLIENT_AUDIT_ACTIONS,
+  ADMIN_CLIENT_AUDIT_ACTIONS,
+} from '../src/server/routes/auditLogRoutes.ts';
+import type { AuthedRequest, RequesterIdentity } from '../src/server/authGuard.ts';
 
 test('AuditLogService - hashIpAddress generates salted SHA-256 digest without leaking raw IP', () => {
   const ip = '196.25.1.100';
@@ -313,4 +323,275 @@ test('RBACDiagnosticView.tsx - calls /api/admin/audit-logs and contains zero moc
     viewContent.includes('data-testid="audit-log-error"'),
     'RBACDiagnosticView must render explicit error state with data-testid="audit-log-error"'
   );
+});
+
+async function withAuditLogTestServer(
+  identity: RequesterIdentity,
+  fn: (ctx: {
+    baseUrl: string;
+    store: InMemoryAuditLogStore;
+    getLogEventCalls: () => number;
+  }) => Promise<void>,
+): Promise<void> {
+  const store = new InMemoryAuditLogStore();
+  const auditService = new AuditLogService(store, 'test-salt');
+  let logEventCalls = 0;
+  const spyAuditService = {
+    logEvent: async (input: AuditLogInput, options?: { strict?: boolean }) => {
+      logEventCalls += 1;
+      return auditService.logEvent(input, options);
+    },
+  };
+
+  const app = express();
+  app.use(express.json());
+  const testLimiter = rateLimit({
+    windowMs: 60_000,
+    max: 1000,
+  });
+  app.post(
+    '/api/admin/audit-log',
+    testLimiter,
+    (req, _res, next) => {
+      (req as AuthedRequest).auth = {
+        decodedToken: { uid: identity.uid ?? '' } as DecodedIdToken,
+        identity,
+      };
+      next();
+    },
+    createPostAuditLogHandler({ getAuditLogService: () => spyAuditService }),
+  );
+
+  const server = await new Promise<ReturnType<typeof app.listen>>((resolve) => {
+    const s = app.listen(0, '127.0.0.1', () => resolve(s));
+  });
+
+  try {
+    const { port } = server.address() as AddressInfo;
+    await fn({
+      baseUrl: `http://127.0.0.1:${port}`,
+      store,
+      getLogEventCalls: () => logEventCalls,
+    });
+  } finally {
+    await new Promise<void>((resolve, reject) => {
+      server.close((err) => (err ? reject(err) : resolve()));
+    });
+  }
+}
+
+test('POST /api/admin/audit-log - standard_user receives 403 for role.change and non-allowlisted actions without calling logEvent', async () => {
+  const standardIdentity: RequesterIdentity = {
+    uid: 'usr-std-1',
+    email: 'analyst@tenant-alpha.co.za',
+    role: 'standard_user',
+    isSuperAdmin: false,
+    tenantId: 'tenant-alpha',
+  };
+
+  await withAuditLogTestServer(standardIdentity, async ({ baseUrl, store, getLogEventCalls }) => {
+    const disallowedPayloads = [
+      {
+        action: 'role.change',
+        targetId: 'usr-verify-marker-1',
+        justification: 'audit-log-forgery-verification-marker',
+      },
+      { action: '  ROLE.CHANGE  ', targetId: 'usr-verify-marker-2' },
+      { action: 'member.add', targetId: 'usr-2' },
+      { action: 'tenant.create', targetId: 'tenant-rogue' },
+      { action: 'system.bootstrap' },
+      { action: 'impersonation_start', targetId: 'usr-admin' },
+      { action: 'impersonation_end', targetId: 'usr-admin' },
+      { action: 'user_restored', targetId: 'usr-2' },
+      { action: 'data_export', targetId: 'export-1' },
+      { action: 'arbitrary_forged_action' },
+    ];
+
+    for (const payload of disallowedPayloads) {
+      const res = await fetch(`${baseUrl}/api/admin/audit-log`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      assert.strictEqual(
+        res.status,
+        403,
+        `standard_user must receive 403 for action "${payload.action}", got ${res.status}`,
+      );
+    }
+
+    assert.strictEqual(getLogEventCalls(), 0, 'Rejected requests must never invoke AuditLogService.logEvent()');
+    const tenantEntries = await store.queryEntries({ tenantId: 'tenant-alpha', scope: 'tenant' });
+    const platformEntries = await store.queryEntries({ scope: 'platform' });
+    assert.strictEqual(tenantEntries.length, 0);
+    assert.strictEqual(platformEntries.length, 0);
+  });
+});
+
+test('POST /api/admin/audit-log - standard_user can submit allowlisted UI actions recorded as client_telemetry', async () => {
+  const standardIdentity: RequesterIdentity = {
+    uid: 'usr-std-2',
+    email: 'planner@tenant-alpha.co.za',
+    role: 'standard_user',
+    isSuperAdmin: false,
+    tenantId: 'tenant-alpha',
+  };
+
+  await withAuditLogTestServer(standardIdentity, async ({ baseUrl, store, getLogEventCalls }) => {
+    const allowedInputs = ['map_preset_saved', 'quota_warning', 'tenant_switch', '  Map_Preset_Saved  '];
+    for (const action of allowedInputs) {
+      const res = await fetch(`${baseUrl}/api/admin/audit-log`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action, targetId: 'preset-1', targetTenant: 'tenant-alpha' }),
+      });
+      assert.strictEqual(res.status, 200, `standard_user allowlisted action "${action}" must succeed`);
+      const body = (await res.json()) as { success: boolean; id: string };
+      assert.strictEqual(body.success, true);
+      assert.ok(body.id);
+    }
+
+    assert.strictEqual(getLogEventCalls(), allowedInputs.length);
+    const entries = await store.queryEntries({ tenantId: 'tenant-alpha', scope: 'tenant' });
+    assert.strictEqual(entries.length, allowedInputs.length);
+    for (const entry of entries) {
+      assert.strictEqual(entry.resourceType, 'client_telemetry');
+      assert.strictEqual(entry.scope, 'tenant');
+      assert.strictEqual(entry.tenantId, 'tenant-alpha');
+      assert.ok(STANDARD_USER_CLIENT_AUDIT_ACTIONS.has(entry.action));
+    }
+  });
+});
+
+test('POST /api/admin/audit-log - tenant_admin and super_admin allow client admin actions and reject server-only actions', async () => {
+  const serverOnlyActions = ['role.change', 'member.add', 'tenant.create', 'system.bootstrap', 'invite.create'];
+
+  const tenantAdminIdentity: RequesterIdentity = {
+    uid: 'usr-tadmin-1',
+    email: 'admin@tenant-beta.co.za',
+    role: 'tenant_admin',
+    isSuperAdmin: false,
+    tenantId: 'tenant-beta',
+  };
+
+  await withAuditLogTestServer(tenantAdminIdentity, async ({ baseUrl, store, getLogEventCalls }) => {
+    for (const action of serverOnlyActions) {
+      const res = await fetch(`${baseUrl}/api/admin/audit-log`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action }),
+      });
+      assert.strictEqual(res.status, 403, `tenant_admin must be rejected for server-only action "${action}"`);
+    }
+    assert.strictEqual(getLogEventCalls(), 0);
+
+    for (const action of ADMIN_CLIENT_AUDIT_ACTIONS) {
+      const res = await fetch(`${baseUrl}/api/admin/audit-log`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action, targetId: 'target-1' }),
+      });
+      assert.strictEqual(res.status, 200, `tenant_admin must be allowed for client action "${action}"`);
+    }
+
+    const entries = await store.queryEntries({ tenantId: 'tenant-beta', scope: 'tenant' });
+    assert.strictEqual(entries.length, ADMIN_CLIENT_AUDIT_ACTIONS.size);
+    for (const entry of entries) {
+      assert.strictEqual(entry.resourceType, 'audit_action');
+      assert.strictEqual(entry.scope, 'tenant');
+      assert.strictEqual(entry.tenantId, 'tenant-beta');
+    }
+  });
+
+  const superAdminIdentity: RequesterIdentity = {
+    uid: 'usr-super-1',
+    email: 'super@capewise.co.za',
+    role: 'super_admin',
+    isSuperAdmin: true,
+    tenantId: 'platform',
+  };
+
+  await withAuditLogTestServer(superAdminIdentity, async ({ baseUrl, store, getLogEventCalls }) => {
+    for (const action of serverOnlyActions) {
+      const res = await fetch(`${baseUrl}/api/admin/audit-log`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action }),
+      });
+      assert.strictEqual(res.status, 403, `super_admin must be rejected for server-only action "${action}"`);
+    }
+    assert.strictEqual(getLogEventCalls(), 0);
+
+    const res = await fetch(`${baseUrl}/api/admin/audit-log`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'impersonation_start', targetId: 'usr-target' }),
+    });
+    assert.strictEqual(res.status, 200);
+    const platformEntries = await store.queryEntries({ scope: 'platform' });
+    assert.strictEqual(platformEntries.length, 1);
+    assert.strictEqual(platformEntries[0].tenantId, 'platform');
+    assert.strictEqual(platformEntries[0].resourceType, 'audit_action');
+  });
+});
+
+test('POST /api/admin/audit-log - blocks non-super-admin routing into platform audit logs and unknown roles', async () => {
+  const reservedTenantCases: Array<{ role: string | null; tenantId?: string | null }> = [
+    { role: 'standard_user', tenantId: 'platform' },
+    { role: 'standard_user', tenantId: 'default' },
+    { role: 'standard_user', tenantId: 'PLATFORM' },
+    { role: 'standard_user', tenantId: ' default ' },
+    { role: 'standard_user', tenantId: '' },
+    { role: 'standard_user', tenantId: undefined },
+    { role: 'tenant_admin', tenantId: 'platform' },
+    { role: 'tenant_admin', tenantId: 'default' },
+    { role: null, tenantId: 'tenant-alpha' },
+    { role: 'guest', tenantId: 'tenant-alpha' },
+  ];
+
+  for (const tc of reservedTenantCases) {
+    const identity: RequesterIdentity = {
+      uid: 'usr-edge-1',
+      email: 'edge@tenant-alpha.co.za',
+      role: tc.role,
+      isSuperAdmin: false,
+      tenantId: tc.tenantId,
+    };
+
+    await withAuditLogTestServer(identity, async ({ baseUrl, store, getLogEventCalls }) => {
+      const res = await fetch(`${baseUrl}/api/admin/audit-log`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'map_preset_saved', targetId: 'preset-1' }),
+      });
+      assert.strictEqual(
+        res.status,
+        403,
+        `Expected 403 for role=${String(tc.role)} tenantId=${String(tc.tenantId)}, got ${res.status}`,
+      );
+      assert.strictEqual(getLogEventCalls(), 0);
+      assert.strictEqual((await store.queryEntries({ scope: 'platform' })).length, 0);
+    });
+  }
+});
+
+test('AuditLogService - logEvent omits undefined optional fields so Firestore writes never fail on undefined properties', async () => {
+  const store = new InMemoryAuditLogStore();
+  const service = new AuditLogService(store, 'test-salt');
+
+  const entry = await service.logEvent({
+    tenantId: 'tenant-alpha',
+    actor: { uid: 'u-clean-1' },
+    action: 'map_preset_saved',
+    metadata: { presetName: 'Zoning', omittedField: undefined },
+  });
+
+  assert.strictEqual('correlationId' in entry, false, 'correlationId must be omitted when undefined');
+  assert.strictEqual('resourceId' in entry, false, 'resourceId must be omitted when undefined');
+  assert.strictEqual('resourceType' in entry, false, 'resourceType must be omitted when undefined');
+  assert.strictEqual('email' in entry.actor, false, 'actor.email must be omitted when undefined');
+  assert.strictEqual('role' in entry.actor, false, 'actor.role must be omitted when undefined');
+  assert.strictEqual('userAgent' in entry.actor, false, 'actor.userAgent must be omitted when undefined');
+  assert.strictEqual('omittedField' in (entry.metadata ?? {}), false, 'undefined metadata keys must be omitted');
+  assert.strictEqual(entry.metadata?.presetName, 'Zoning');
 });

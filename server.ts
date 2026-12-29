@@ -721,6 +721,7 @@ import {
   getAuthorizedTenantId,
 } from './src/server/middleware/requireAuthorizedTenant.ts';
 import { createIncrementMapsQuotaHandler, type QuotaUsageRouteDependencies } from './src/server/routes/quotaUsageRoutes.ts';
+import { createPostAuditLogHandler } from './src/server/routes/auditLogRoutes.ts';
 import {
   createListApiKeysHandler,
   createCreateApiKeyHandler,
@@ -2065,85 +2066,7 @@ async function startServer() {
     }
   });
 
-  app.post('/api/admin/audit-log', requireAuth(), adminWriteLimiter, async (req, res) => {
-    const { identity } = (req as AuthedRequest).auth;
-    const body = (req.body ?? {}) as Record<string, unknown>;
-
-    const action = typeof body.action === 'string' ? body.action.trim() : '';
-    if (!action || action.length > 128) {
-      return res.status(400).json({ error: 'action is required (max 128 chars)' });
-    }
-
-    const requestedTenant = typeof body.targetTenant === 'string' ? body.targetTenant.trim() : '';
-    const targetId = typeof body.targetId === 'string' ? body.targetId.trim() : '';
-    const justification = typeof body.justification === 'string' ? body.justification : '';
-    const metadata =
-      body.metadata && typeof body.metadata === 'object' && !Array.isArray(body.metadata)
-        ? (body.metadata as Record<string, unknown>)
-        : {};
-
-    if (!identity.uid) {
-      return res.status(401).json({ error: 'Unauthenticated identity' });
-    }
-
-    // Tenant scope comes from the verified token, never from the request body:
-    // a client-supplied tenantId would otherwise let any authenticated user
-    // write into another tenant's audit collection. A super_admin may target
-    // another tenant explicitly; everyone else is confined to their own.
-    const wantsPlatformScope =
-      !requestedTenant || requestedTenant === 'system' || requestedTenant === 'none';
-    let tenantId: string | undefined;
-    if (identity.isSuperAdmin) {
-      // Super Admin actions are platform-scoped exclusively. A Super Admin
-      // tenant_switch (or any cross-tenant action) must be recorded in global
-      // root audit logs only, so foreign tenant IDs and Super Admin emails
-      // never appear in another tenant's scoped audit trail (ADM-005).
-      tenantId = undefined;
-    } else {
-      if (!identity.tenantId) {
-        return res
-          .status(403)
-          .json({ error: 'Audit entries require a tenant-scoped identity' });
-      }
-      tenantId = identity.tenantId;
-    }
-    const tenantMismatch =
-      !identity.isSuperAdmin &&
-      Boolean(requestedTenant) &&
-      !wantsPlatformScope &&
-      requestedTenant !== identity.tenantId;
-
-    try {
-      const entry = await getAuditLogService().logEvent(
-        {
-          ...(tenantId ? { tenantId } : {}),
-          action,
-          outcome: 'success',
-          actor: {
-            uid: identity.uid,
-            email: identity.email ?? undefined,
-            role: identity.role || undefined,
-            rawIp: req.ip,
-            userAgent: typeof req.get('user-agent') === 'string' ? req.get('user-agent') : undefined,
-          },
-          resourceType: 'audit_action',
-          resourceId: targetId || undefined,
-          metadata: {
-            ...metadata,
-            ...(justification ? { justification } : {}),
-            // The tenant actually used is the token's; record what the client
-            // claimed so a mismatch stays visible in the trail itself.
-            ...(tenantMismatch ? { requestedTenant } : {}),
-          },
-        },
-        { strict: true },
-      );
-      return res.json({ success: true, id: entry.id });
-    } catch (err) {
-      console.error('[AUDIT_LOG_ROUTE] Failed to persist audit entry:', err);
-      return sendSafeError(res, err, { message: 'Failed to record audit log' });
-    }
-  });
+  app.post('/api/admin/audit-log', adminWriteLimiter, requireAuth(), createPostAuditLogHandler({ getAuditLogService }));
   app.get('/api/admin/audit-logs', adminRequireRole(['tenant_admin', 'super_admin']), async (req, res) => {
     const { identity } = (req as AuthedRequest).auth;
     const requestedTenantId = typeof req.query.tenantId === 'string' ? req.query.tenantId.trim() : undefined;
