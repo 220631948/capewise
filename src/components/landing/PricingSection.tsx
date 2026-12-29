@@ -54,7 +54,6 @@
  */
 
 import React, { lazy, Suspense, useState } from "react";
-import { createPortal } from "react-dom";
 import type { User } from "firebase/auth";
 import { motion, useReducedMotion } from "motion/react";
 import { Link } from "react-router";
@@ -422,34 +421,18 @@ export const PricingSection: React.FC<PricingSectionProps> = ({
         </div>
       </div>
 
-      {isLiveCheckout &&
-        checkoutOpen &&
-        (typeof document !== "undefined"
-          ? createPortal(
-              <Suspense fallback={null}>
-                <CommercialSnapshotCheckoutModal
-                  isOpen={checkoutOpen}
-                  onClose={() => setCheckoutOpen(false)}
-                  user={user}
-                  erfNumber=""
-                  suburb=""
-                  initialProfile="TIER_1_FACTUAL"
-                />
-              </Suspense>,
-              document.body
-            )
-          : (
-              <Suspense fallback={null}>
-                <CommercialSnapshotCheckoutModal
-                  isOpen={checkoutOpen}
-                  onClose={() => setCheckoutOpen(false)}
-                  user={user}
-                  erfNumber=""
-                  suburb=""
-                  initialProfile="TIER_1_FACTUAL"
-                />
-              </Suspense>
-            ))}
+      {isLiveCheckout && checkoutOpen && (
+        <Suspense fallback={null}>
+          <CommercialSnapshotCheckoutModal
+            isOpen={checkoutOpen}
+            onClose={() => setCheckoutOpen(false)}
+            user={user}
+            erfNumber=""
+            suburb=""
+            initialProfile="TIER_1_FACTUAL"
+          />
+        </Suspense>
+      )}
     </section>
   );
 };
