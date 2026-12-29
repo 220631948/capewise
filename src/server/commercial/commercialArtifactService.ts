@@ -50,6 +50,9 @@ import {
   FeasibilityDossierService,
   type DossierProfile,
 } from '../../services/permitwise/FeasibilityDossierService.js';
+import type { SpatialBlockerContext } from '../../services/permitwise/StatutoryHardBlockerService.js';
+import type { ProposedBuildingEnvelope } from '../../services/permitwise/DepartureDeltaService.js';
+import type { ValuationProvenance } from '../../utils/municipalRatesCalculator.js';
 import {
   canonicalizeObject,
   computeArtifactDigest,
@@ -145,6 +148,9 @@ export interface FulfillSealedDossierParams {
   zoningCode?: string;
   address?: string;
   valuationZar?: number | null;
+  valuationProvenance?: ValuationProvenance;
+  spatialContext?: SpatialBlockerContext;
+  proposedEnvelope?: ProposedBuildingEnvelope;
   coordinates?: [number, number] | null;
   tenantId?: string;
   generatedByUserId?: string;
@@ -215,8 +221,16 @@ export async function fulfillAndStoreSealedDossier(
     },
   } as unknown as ErfRecord;
 
+  const valuationProvenance =
+    params.valuationZar && params.valuationZar > 0
+      ? params.valuationProvenance ?? 'USER_SUPPLIED'
+      : 'UNVALUED';
+
   const dossierPayload = await FeasibilityDossierService.generateDossier(erfRecord, {
     profile: params.profile,
+    valuationProvenance,
+    spatialContext: params.spatialContext,
+    proposedEnvelope: params.proposedEnvelope,
     tenantId: params.tenantId || 'public',
     fixedTimestamp: params.fixedTimestamp,
   });
@@ -228,6 +242,7 @@ export async function fulfillAndStoreSealedDossier(
     erfNumber: dossierPayload.property.erfNumber,
     allotmentArea: dossierPayload.property.suburb,
     valuationZar: dossierPayload.municipalRates.valuationZar ?? 0,
+    valuationProvenance: dossierPayload.municipalRates.valuationProvenance ?? valuationProvenance,
     monthlyRatesZar: dossierPayload.municipalRates.promulgatedModel.monthlyRatesZar ?? 0,
     zoningCode: dossierPayload.zoning.code,
     coordinates,
@@ -242,6 +257,7 @@ export async function fulfillAndStoreSealedDossier(
     erfNumber: dossierPayload.property.erfNumber,
     allotmentArea: dossierPayload.property.suburb,
     valuationZar: dossierPayload.municipalRates.valuationZar ?? 0,
+    valuationProvenance: dossierPayload.municipalRates.valuationProvenance ?? valuationProvenance,
     monthlyRatesZar: dossierPayload.municipalRates.promulgatedModel.monthlyRatesZar ?? 0,
     zoningCode: dossierPayload.zoning.code,
     coordinates,

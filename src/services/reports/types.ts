@@ -33,6 +33,7 @@ export interface ReportSealRecord {
   erfNumber: string;
   allotmentArea: string;
   valuationZar: number;
+  valuationProvenance?: 'MUNICIPAL_ROLL' | 'USER_SUPPLIED' | 'UNVALUED';
   monthlyRatesZar: number;
   zoningCode: string;
   coordinates: [number, number]; // [lng, lat]

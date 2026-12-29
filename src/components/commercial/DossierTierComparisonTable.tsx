@@ -24,8 +24,11 @@
  */
 
 import React from 'react';
-import { Check, Minus, FileDown, Shield } from 'lucide-react';
-import { WD_STAT_01_NO_PI_CLEARED } from '@/config/complianceFlags';
+import { Check, Minus, FileDown, Shield, Info } from 'lucide-react';
+import {
+  COCT_COMMERCIAL_CLEARANCE_APPROVED,
+  WD_STAT_01_NO_PI_CLEARED,
+} from '@/config/complianceFlags';
 import { cn } from '@/lib/utils';
 import { Table, TableHead } from '@/components/ui/Table';
 
@@ -47,8 +50,9 @@ export const DOSSIER_TIERS: Record<DossierProfile, DossierTierSpec> = {
     shortLabel: 'Tier 1 (R199)',
     priceZar: 199,
     statutoryBasis: 'Section 41 Factual Record Safe Harbor (Act 36 of 2002)',
-    summary:
-      'Verified parcel boundary extent, DMS 2015 zoning code, GV2025 summary, post-SAPOA indicative rates, and verification seal.',
+    summary: COCT_COMMERCIAL_CLEARANCE_APPROVED
+      ? 'Verified parcel boundary extent, DMS 2015 zoning code, GV2025 summary, post-SAPOA indicative rates, and verification seal.'
+      : 'Verified parcel boundary extent, DMS 2015 zoning code, optional buyer-supplied GV2025 & post-SAPOA rates calculation, and verification seal.',
   },
   TIER_2_FEASIBILITY: {
     id: 'TIER_2_FEASIBILITY',
@@ -56,8 +60,9 @@ export const DOSSIER_TIERS: Record<DossierProfile, DossierTierSpec> = {
     shortLabel: 'Tier 2 (R450)',
     priceZar: 450,
     statutoryBasis: 'Full DMS Massing & Section 42 Departure Screening',
-    summary:
-      'Adds buildable floor-area envelope, environmental hazard screening, Section 42 departure delta analysis, hard-blocker checks, and verification seal.',
+    summary: COCT_COMMERCIAL_CLEARANCE_APPROVED
+      ? 'Adds buildable floor-area envelope, environmental hazard screening, Section 42 departure delta analysis, hard-blocker checks, and verification seal.'
+      : 'Adds buildable floor-area envelope, parcel-computed opportunity scoring, Section 42 departure & hard-blocker pre-screening (with provisional indicators where spatial layers are unverified), optional buyer-supplied rates, and verification seal.',
   },
 };
 
@@ -67,10 +72,16 @@ export interface DossierFeatureRow {
   tier2: boolean | string;
 }
 
-const COMPARISON_ROWS: DossierFeatureRow[] = [
+export const COMPARISON_ROWS: DossierFeatureRow[] = [
   { label: 'One-time parcel price', tier1: 'R199', tier2: 'R450' },
   { label: 'Cadastral extent & DMS zoning', tier1: true, tier2: true },
-  { label: 'GV2025 & post-SAPOA annual rates', tier1: true, tier2: true },
+  {
+    label: COCT_COMMERCIAL_CLEARANCE_APPROVED
+      ? 'GV2025 & post-SAPOA annual rates'
+      : 'GV2025 & post-SAPOA rates (with valuation input)',
+    tier1: COCT_COMMERCIAL_CLEARANCE_APPROVED ? true : 'Optional input',
+    tier2: COCT_COMMERCIAL_CLEARANCE_APPROVED ? true : 'Optional input',
+  },
   { label: 'Environmental hazard screening', tier1: false, tier2: true },
   { label: 'Buildable envelope & setbacks', tier1: false, tier2: true },
   { label: 'Section 42 departure & blockers', tier1: false, tier2: true },
@@ -78,6 +89,20 @@ const COMPARISON_ROWS: DossierFeatureRow[] = [
 ];
 
 export const SAMPLE_SEA_POINT_PDF_HREF = '/samples/capewise-sample-sea-point.pdf';
+
+/**
+ * Returns valuation availability disclosure governed by COCT_COMMERCIAL_CLEARANCE_APPROVED.
+ * Clarifies that dual-model rates use an optional buyer-supplied GV2025 valuation while
+ * automated municipal valuation roll lookups remain gated pending clearance.
+ */
+export function getValuationAvailabilityNotice(
+  cleared: boolean = COCT_COMMERCIAL_CLEARANCE_APPROVED
+): string {
+  if (cleared) {
+    return 'Municipal Valuation Notice: Automated City of Cape Town GV2025 valuation roll lookup is active for commercial dossiers.';
+  }
+  return 'Municipal Valuation Notice: Automated City of Cape Town valuation roll lookup is unavailable for commercial dossiers. Enter your GV2025 valuation at checkout to compute dual-model promulgated and post-SAPOA rates (badged as buyer-supplied), or leave it blank to receive zoning, extent, and feasibility screening without rates.';
+}
 
 /**
  * Returns POPIA warranty boundary wording governed by WD_STAT_01_NO_PI_CLEARED.
@@ -234,6 +259,11 @@ export const DossierTierComparisonTable: React.FC<DossierTierComparisonTableProp
           <span>View Sample PDF (Sea Point Example)</span>
         </a>
       </div>
+
+      <p className="flex items-start gap-1.5 text-[11px] leading-relaxed text-surface-600">
+        <Info className="h-3.5 w-3.5 shrink-0 mt-0.5 text-primary-600 dark:text-primary-400" aria-hidden="true" />
+        <span>{getValuationAvailabilityNotice()}</span>
+      </p>
 
       <p className="flex items-start gap-1.5 text-[11px] leading-relaxed text-surface-600">
         <Shield className="h-3.5 w-3.5 shrink-0 mt-0.5 text-surface-500" aria-hidden="true" />

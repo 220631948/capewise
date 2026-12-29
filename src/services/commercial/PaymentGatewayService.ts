@@ -137,6 +137,7 @@ export interface FulfillConciergeParams {
   uid?: string;
   sg26?: string;
   sealId?: string;
+  userSuppliedValuationZar?: number;
 }
 
 export interface ConciergeFulfillResult {
@@ -1214,6 +1215,12 @@ export class PaymentGatewayService {
       reason: params.reason,
       sealId: dummySealId,
       entitlementToken,
+      ...(params.userSuppliedValuationZar !== undefined
+        ? {
+            userSuppliedValuationZar: params.userSuppliedValuationZar,
+            valuationProvenance: 'USER_SUPPLIED',
+          }
+        : {}),
       createdAt: new Date().toISOString(),
     };
 

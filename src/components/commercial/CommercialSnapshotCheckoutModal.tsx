@@ -79,6 +79,7 @@ import {
   DossierTierComparisonTable,
   type DossierProfile,
 } from '@/components/commercial/DossierTierComparisonTable';
+import { parseValuationInputText } from '@/utils/municipalRatesCalculator';
 import {
   X,
   Check,
@@ -129,6 +130,7 @@ const INPUT_EDITABLE_ERROR_CODES = new Set([
   'ERF_NOT_FOUND',
   'ERF_NOT_FOUND_IN_SUBURB',
   'INVALID_BUYER_EMAIL',
+  'INVALID_VALUATION_ZAR',
 ]);
 
 export function getDossierAcknowledgementCopy(profile: DossierProfile): string {
@@ -153,6 +155,7 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
   const [state, setState] = useState<CheckoutState>('idle');
   const [erfNumber, setErfNumber] = useState<string>(initialErfNumber);
   const [buyerEmail, setBuyerEmail] = useState<string>('');
+  const [valuationInput, setValuationInput] = useState<string>('');
   const [selectedProfile, setSelectedProfile] = useState<DossierProfile>(initialProfile);
   const [selectedSuburb, setSelectedSuburb] = useState<string>(suburb);
   const [ambiguousSuburbs, setAmbiguousSuburbs] = useState<string[]>([]);
@@ -177,6 +180,7 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
     setErfNumber(initialErfNumber);
     setSelectedProfile(initialProfile);
     setSelectedSuburb(suburb);
+    setValuationInput('');
     setParcelUnlockedOnError(false);
   }, [initialErfNumber, initialProfile, suburb, isOpen]);
 
@@ -194,6 +198,9 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
   // A valid email is also required by the PSP session, so validate before enabling the CTA.
   const buyerEmailValid = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(buyerEmail.trim());
   const erfNumberValid = erfNumber.trim().length > 0;
+  const valuationValidation = parseValuationInputText(valuationInput);
+  const valuationValid = valuationValidation.ok;
+  const parsedValuationZar = valuationValidation.ok ? valuationValidation.value : undefined;
   const clearError = useCallback(() => {
     setError(null);
     setState((prev) => (prev === 'error' ? 'idle' : prev));
@@ -203,6 +210,7 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
     setState('idle');
     setSelectedProfile(initialProfile);
     setBuyerEmail('');
+    setValuationInput('');
     setParcelUnlockedOnError(false);
     setIsLoading(false);
     setSession(null);
@@ -213,7 +221,7 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
 
   // Step 2: Create checkout session (defined before handleLookup so dependency closure stays fresh)
   const handleCreateSession = useCallback(
-    async (lookupResult?: any, suburbOverride?: string) => {
+    async (lookupResult?: any, suburbOverride?: string, userSuppliedValuationZar?: number) => {
       const targetSuburb = suburbOverride || lookupResult?.suburb || selectedSuburb;
       const resolvedErf = lookupResult?.erfNumber || erfNumber.trim();
       setState('session');
@@ -235,6 +243,9 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
             suburb: targetSuburb,
             sg26: lookupResult?.sg26Code,
             buyerEmail: buyerEmail.trim(),
+            ...(userSuppliedValuationZar !== undefined
+              ? { userSuppliedValuationZar }
+              : {}),
             returnUrl: window.location.origin + '/commercial/success',
             cancelUrl: window.location.origin + `/commercial/cancel?${cancelQuery}`,
           }),
@@ -242,6 +253,18 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
 
         if (!response.ok) {
           const errorData = await response.json().catch(() => ({}));
+          if (response.status === 400 && errorData.code === 'INVALID_VALUATION_ZAR') {
+            setState('idle');
+            setIsLoading(false);
+            setError({
+              message:
+                errorData.error ||
+                'Enter a valid whole positive Rand amount for municipal valuation, or leave the field blank.',
+              code: 'INVALID_VALUATION_ZAR',
+              retryable: false,
+            });
+            return;
+          }
           throw new Error(errorData.error || `Checkout failed: ${response.status}`);
         }
 
@@ -332,7 +355,7 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
           return;
         }
         // Lookup succeeded — proceed to checkout session
-        await handleCreateSession(data, data?.suburb || targetSuburb);
+        await handleCreateSession(data, data?.suburb || targetSuburb, parsedValuationZar);
       } catch (err: any) {
         setState('error');
         setError({
@@ -343,7 +366,7 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
         setIsLoading(false);
       }
     },
-    [erfNumber, selectedSuburb, buyerEmailValid, handleCreateSession]
+    [erfNumber, selectedSuburb, buyerEmailValid, parsedValuationZar, handleCreateSession]
   );
 
   // Step 3: Handle payment completion (called after return from payment provider)
@@ -660,12 +683,50 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
                 </p>
               </div>
 
+              {/* Optional GV2025 municipal valuation input (ZAR) */}
+              <div className="space-y-1.5">
+                <label
+                  htmlFor="checkout-valuation-zar"
+                  className="text-xs font-medium text-fg-secondary"
+                >
+                  GV2025 Municipal Valuation in ZAR (optional)
+                </label>
+                <input
+                  type="text"
+                  id="checkout-valuation-zar"
+                  value={valuationInput}
+                  onChange={(e) => {
+                    setValuationInput(e.target.value);
+                    if (error) clearError();
+                  }}
+                  inputMode="numeric"
+                  aria-invalid={
+                    error?.code === 'INVALID_VALUATION_ZAR' || !valuationValid ? true : undefined
+                  }
+                  aria-describedby="checkout-valuation-zar-help"
+                  placeholder="e.g. 2850000"
+                  className={`w-full min-h-[44px] px-3 rounded-lg border ${
+                    error?.code === 'INVALID_VALUATION_ZAR' || !valuationValid
+                      ? 'border-state-error'
+                      : 'border-border-control'
+                  } bg-surface-50 text-surface-900 placeholder:text-fg-placeholder placeholder:opacity-100 focus-visible:ring-2 focus-visible:ring-primary-500 focus-visible:outline-none`}
+                />
+                <p id="checkout-valuation-zar-help" className="text-[11px] leading-relaxed text-fg-secondary">
+                  Optional: enter the GV2025 municipal valuation from your rates bill or City portal to include
+                  dual-model promulgated and post-SAPOA annual rates (labeled as buyer-supplied on the PDF).
+                  Leave blank to omit rates and still receive zoning, extent, and feasibility screening.
+                  {!valuationValidation.ok && (
+                    <span className="block font-medium text-state-error">{valuationValidation.error}</span>
+                  )}
+                </p>
+              </div>
+
               {/* Checkout button */}
               <Button
                 onClick={() => {
                   void handleLookup();
                 }}
-                disabled={isLoading || !acknowledged || !buyerEmailValid || !erfNumberValid}
+                disabled={isLoading || !acknowledged || !buyerEmailValid || !erfNumberValid || !valuationValid}
                 className="w-full min-h-[44px] bg-primary-600 hover:bg-primary-700 disabled:opacity-50"
               >
                 {isLoading ? (

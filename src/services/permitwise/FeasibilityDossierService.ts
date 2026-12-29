@@ -58,17 +58,44 @@ import { ErfRecord } from '@/types/spatial';
 import { calculateStatutoryBulk, getDmsZoningParams } from '@/services/ZoningEnvelopeMassingService';
 import { computeArtifactDigestAsync } from '@/services/reports/browserSealDigest';
 import { buildBaseFeasibilityDossierPayload } from '@/utils/feasibilityDossierBuilder';
+import type { ValuationProvenance } from '@/utils/municipalRatesCalculator';
+import { DMS_2015_RULES_MATRIX } from './dms2015RulesMatrix';
+import {
+  OpportunityScoringService,
+  type InfrastructureTier,
+  type ParkingZone,
+  type SynergyTier,
+} from './OpportunityScoringService';
+import {
+  StatutoryHardBlockerService,
+  type AssessmentVerdict,
+  type SpatialBlockerContext,
+} from './StatutoryHardBlockerService';
+import {
+  DepartureDeltaService,
+  type ParcelSpatialContext,
+  type ProposedBuildingEnvelope,
+} from './DepartureDeltaService';
 
 export type DossierProfile = 'TIER_1_FACTUAL' | 'TIER_2_FEASIBILITY';
 
 export interface FeasibilityDossierOptions {
   profile?: DossierProfile;
+  valuationProvenance?: ValuationProvenance;
   opportunityScore?: number;
   zoningCapacityScore?: number;
   accessibilityScore?: number;
   climateResilienceScore?: number;
   departuresCount?: number;
   hardBlockers?: string[];
+  spatialContext?: SpatialBlockerContext;
+  proposedEnvelope?: ProposedBuildingEnvelope;
+  existingBuiltGfaSqm?: number;
+  parkingZone?: ParkingZone;
+  transitDistanceM?: number;
+  infrastructureTier?: InfrastructureTier;
+  slopePct?: number;
+  synergyTier?: SynergyTier;
   tenantId?: string;
   fixedTimestamp?: string;
   /** Optional PDF artefact bytes for seal-after-PDF ordering (PBI-042).
@@ -100,6 +127,7 @@ export interface FeasibilityDossierPayload {
   };
   municipalRates: {
     valuationStatus: 'VALUED' | 'UNVALUED_SUPPLEMENTARY_ROLL_REQUIRED';
+    valuationProvenance?: ValuationProvenance;
     valuationZar: number | null;
     promulgatedModel: MunicipalRatesModelResult;
     interimUniformModel: MunicipalRatesModelResult;
@@ -129,6 +157,10 @@ export interface FeasibilityDossierPayload {
     requiredDeparturesCount: number;
     hardBlockersDetected: boolean;
     blockersSummary: string[];
+    screeningStatus?: 'EVALUATED' | 'PROVISIONAL_BASELINE' | 'ZONING_UNAVAILABLE';
+    blockerVerdict?: AssessmentVerdict;
+    spatialLayersUnverified?: boolean;
+    approvalPathway?: string;
   };
   opportunityScoring?: {
     score: number;
@@ -136,6 +168,9 @@ export interface FeasibilityDossierPayload {
     zoningCapacityScore: number;
     accessibilityScore: number;
     climateResilienceScore: number;
+    verdict?: string;
+    isProvisional?: boolean;
+    provenanceNote?: string;
   };
   environmentalHazards?: {
     floodLineExposure: {
@@ -208,6 +243,7 @@ export class FeasibilityDossierService {
       extentM2,
       zoningCode,
       municipalValuationZar: rawValuation,
+      valuationProvenance: options?.valuationProvenance,
       profile,
       tenantId: options?.tenantId || 'public',
       generatedAt: generatedIso,
@@ -221,45 +257,183 @@ export class FeasibilityDossierService {
 
     // 5. Profile-Specific Field Aggregation
     if (profile === 'TIER_2_FEASIBILITY') {
-      const score = options?.opportunityScore ?? 75;
-      const tier =
-        score >= 75
-          ? 'Tier 1 (High Development Potential)'
-          : score >= 50
-          ? 'Tier 2 (Moderate Feasibility)'
-          : 'Tier 3 (Constrained Feasibility)';
+      const blockerAssessment = StatutoryHardBlockerService.evaluate(
+        sg26Code,
+        options?.spatialContext
+      );
+      const computedBlockersSummary = blockerAssessment.findings
+        .filter((f) => f.active)
+        .map((f) => `${f.name} (${f.statute})`);
+      const effectiveBlockersSummary =
+        options?.hardBlockers !== undefined ? options.hardBlockers : computedBlockersSummary;
+      const spatialLayersUnverified =
+        blockerAssessment.verdict === 'INSUFFICIENT_EVIDENCE' &&
+        options?.hardBlockers === undefined;
 
-      payload.statutoryEnvelope = zoningResolved
-        ? (() => {
-            const baseParams = getDmsZoningParams(zoningCode);
-            const bulk = calculateStatutoryBulk({ parcelAreaM2: extentM2, zoningCode });
-            return {
-              permissibleHeightM: bulk.maxPermissibleHeightMeters,
-              permissibleGfaM2: bulk.gfaM2,
-              floorFactor: bulk.floorFactor,
-              maxCoveragePercent: bulk.maxCoveragePercent,
-              maxCoverageFootprintM2: bulk.maxCoverageFootprintM2,
-              streetSetbackM: baseParams.setbacks.streetMeters,
-              commonSetbackM: baseParams.setbacks.commonBoundaryMeters,
-              isFloorSpaceCapped: bulk.isFloorSpaceCapped,
-            };
-          })()
-        : undefined;
+      if (zoningResolved) {
+        const baseParams = getDmsZoningParams(zoningCode);
+        const bulk = calculateStatutoryBulk({ parcelAreaM2: extentM2, zoningCode });
+        payload.statutoryEnvelope = {
+          permissibleHeightM: bulk.maxPermissibleHeightMeters,
+          permissibleGfaM2: bulk.gfaM2,
+          floorFactor: bulk.floorFactor,
+          maxCoveragePercent: bulk.maxCoveragePercent,
+          maxCoverageFootprintM2: bulk.maxCoverageFootprintM2,
+          streetSetbackM: baseParams.setbacks.streetMeters,
+          commonSetbackM: baseParams.setbacks.commonBoundaryMeters,
+          isFloorSpaceCapped: bulk.isFloorSpaceCapped,
+        };
 
-      payload.departures = {
-        hasDepartures: (options?.departuresCount ?? 0) > 0,
-        requiredDeparturesCount: options?.departuresCount ?? 0,
-        hardBlockersDetected: (options?.hardBlockers?.length ?? 0) > 0,
-        blockersSummary: options?.hardBlockers ?? [],
-      };
+        const baselineProposal: ProposedBuildingEnvelope = options?.proposedEnvelope ?? {
+          proposedHeightM: bulk.maxPermissibleHeightMeters,
+          proposedFloorFactor: bulk.floorFactor,
+          proposedCoveragePct: bulk.maxCoveragePercent,
+          proposedStreetSetbackM: baseParams.setbacks.streetMeters,
+          proposedCommonSetbackM: baseParams.setbacks.commonBoundaryMeters,
+        };
+        const departureSpatialContext: ParcelSpatialContext | undefined = options?.spatialContext
+          ? {
+              areaSqm: extentM2,
+              isHeritage: options.spatialContext.isHeritageProtected,
+              isHeritageGrade1Or2: options.spatialContext.isHeritageGrade1Or2,
+              heritageGrade: options.spatialContext.heritageGrade ?? null,
+              isCoastalSetback: options.spatialContext.isCoastalSetbackZone,
+              isCoastalSetbackZone: options.spatialContext.isCoastalSetbackZone,
+              isFloodline100Yr: options.spatialContext.isFloodLineHazard,
+              is100YrFloodline: options.spatialContext.isFloodLineHazard,
+              hasRoadReservation: options.spatialContext.hasRoadReservation,
+            }
+          : { areaSqm: extentM2 };
 
-      payload.opportunityScoring = {
-        score,
-        tier,
-        zoningCapacityScore: options?.zoningCapacityScore ?? 80,
-        accessibilityScore: options?.accessibilityScore ?? 70,
-        climateResilienceScore: options?.climateResilienceScore ?? 85,
-      };
+        const departureEval = DepartureDeltaService.evaluateDepartures(
+          sg26Code,
+          zoningCode,
+          baselineProposal,
+          departureSpatialContext
+        );
+
+        const requiredDeparturesCount =
+          options?.departuresCount !== undefined
+            ? options.departuresCount
+            : departureEval.departuresRequiredCount;
+
+        payload.departures = {
+          hasDepartures: requiredDeparturesCount > 0,
+          requiredDeparturesCount,
+          hardBlockersDetected:
+            effectiveBlockersSummary.length > 0 ||
+            blockerAssessment.hasFatalBlocker ||
+            departureEval.fatalBlockerDetected,
+          blockersSummary: effectiveBlockersSummary,
+          screeningStatus: options?.proposedEnvelope ? 'EVALUATED' : 'PROVISIONAL_BASELINE',
+          blockerVerdict: blockerAssessment.verdict,
+          spatialLayersUnverified,
+          approvalPathway: blockerAssessment.approvalPathway,
+        };
+
+        const dmsMatrixEntry = DMS_2015_RULES_MATRIX[zoningCode];
+        const canComputeOpportunity = Boolean(
+          dmsMatrixEntry &&
+            dmsMatrixEntry.maxCoveragePct !== undefined &&
+            dmsMatrixEntry.maxFloorFactor !== undefined &&
+            dmsMatrixEntry.maxHeightM !== undefined &&
+            Number.isFinite(extentM2) &&
+            extentM2 > 0
+        );
+
+        if (canComputeOpportunity) {
+          const oppEval = OpportunityScoringService.evaluateOpportunity({
+            sg26: sg26Code,
+            siteAreaSqm: extentM2,
+            baseZoningCode: zoningCode,
+            existingBuiltGfaSqm: options?.existingBuiltGfaSqm,
+            parkingZone: options?.parkingZone,
+            transitDistanceM: options?.transitDistanceM,
+            infrastructureTier: options?.infrastructureTier,
+            slopePct: options?.slopePct,
+            synergyTier: options?.synergyTier,
+            spatialContext: options?.spatialContext
+              ? {
+                  isHeritageProtected: options.spatialContext.isHeritageProtected,
+                  heritageGrade: options.spatialContext.heritageGrade,
+                  isCoastalSetbackZone: options.spatialContext.isCoastalSetbackZone,
+                  isFloodLineHazard: options.spatialContext.isFloodLineHazard,
+                  hasRoadReserveRestriction: options.spatialContext.hasRoadReservation,
+                  hasCriticalInfrastructureMoratorium:
+                    options.spatialContext.hasCriticalInfrastructureMoratorium,
+                }
+              : undefined,
+          });
+
+          const score =
+            options?.opportunityScore !== undefined
+              ? options.opportunityScore
+              : Math.round(oppEval.opportunityScore);
+          const tier =
+            score >= 75
+              ? 'Tier 1 (High Development Potential)'
+              : score >= 50
+              ? 'Tier 2 (Moderate Feasibility)'
+              : 'Tier 3 (Constrained Feasibility)';
+          const hasDefaultAssumptions = Object.values(oppEval.dimensionProvenance).some(
+            (source) => source === 'DEFAULT_ASSUMPTION'
+          );
+          const isProvisional = options?.opportunityScore === undefined && hasDefaultAssumptions;
+
+          payload.opportunityScoring = {
+            score,
+            tier,
+            zoningCapacityScore:
+              options?.zoningCapacityScore !== undefined
+                ? options.zoningCapacityScore
+                : oppEval.subScores.zoningHeadroom,
+            accessibilityScore:
+              options?.accessibilityScore !== undefined
+                ? options.accessibilityScore
+                : oppEval.subScores.transitAccessibility,
+            climateResilienceScore:
+              options?.climateResilienceScore !== undefined
+                ? options.climateResilienceScore
+                : oppEval.subScores.slopeBuildability,
+            verdict: oppEval.verdict,
+            isProvisional,
+            ...(isProvisional
+              ? {
+                  provenanceNote:
+                    'Computed from resolved DMS 2015 zoning and parcel extent; unmapped site dimensions (transit, slope, existing GFA) use baseline assumptions.',
+                }
+              : {}),
+          };
+        } else if (options?.opportunityScore !== undefined) {
+          const score = options.opportunityScore;
+          payload.opportunityScoring = {
+            score,
+            tier:
+              score >= 75
+                ? 'Tier 1 (High Development Potential)'
+                : score >= 50
+                ? 'Tier 2 (Moderate Feasibility)'
+                : 'Tier 3 (Constrained Feasibility)',
+            zoningCapacityScore: options.zoningCapacityScore ?? score,
+            accessibilityScore: options.accessibilityScore ?? score,
+            climateResilienceScore: options.climateResilienceScore ?? score,
+          };
+        }
+      } else {
+        payload.statutoryEnvelope = undefined;
+        payload.opportunityScoring = undefined;
+        payload.departures = {
+          hasDepartures: false,
+          requiredDeparturesCount: 0,
+          hardBlockersDetected:
+            effectiveBlockersSummary.length > 0 || blockerAssessment.hasFatalBlocker,
+          blockersSummary: effectiveBlockersSummary,
+          screeningStatus: 'ZONING_UNAVAILABLE',
+          blockerVerdict: blockerAssessment.verdict,
+          spatialLayersUnverified,
+          approvalPathway: blockerAssessment.approvalPathway,
+        };
+      }
 
       // Zero-mock hazard screening: floodlines fail-closed with DATA_NOT_RELEASED
       payload.environmentalHazards = {

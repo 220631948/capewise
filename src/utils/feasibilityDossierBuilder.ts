@@ -62,6 +62,7 @@ import {
   calculateDualModelMunicipalRates,
   SAPOA_JUDICIAL_NOTICE,
   UNVALUED_PARCEL_EXPLANATORY_NOTE,
+  type ValuationProvenance,
 } from '@/utils/municipalRatesCalculator';
 import { mapDmsZoningRights } from '@/utils/dmsZoningRightsMapper';
 import {
@@ -96,6 +97,7 @@ export interface BaseFeasibilityDossierInput {
   /** Caller-normalized zoning code (e.g. '' for fail-closed server compilation or 'SR1' for local fallback). */
   zoningCode: string;
   municipalValuationZar: number;
+  valuationProvenance?: ValuationProvenance;
   profile: DossierProfile;
   tenantId?: string;
   generatedAt?: string;
@@ -130,6 +132,7 @@ export async function buildBaseFeasibilityDossierPayload(
     valuationZar: rawValuation,
     zoningCode,
     includeUnvaluedExplanatoryNote: input.includeUnvaluedExplanatoryNote,
+    valuationProvenance: input.valuationProvenance,
   });
 
   // 2. Statutory Zoning Rights Table
@@ -142,6 +145,9 @@ export async function buildBaseFeasibilityDossierPayload(
     zoningCode: zoningResolved ? zoningCode : 'ZONING_UNAVAILABLE',
     sg26Code,
     valuationZar: hasValuation ? rawValuation : 0,
+    ...(municipalRates.valuationProvenance === 'USER_SUPPLIED'
+      ? { valuationProvenance: 'USER_SUPPLIED' as const }
+      : {}),
     profile,
     generatedAt: generatedIso,
     tenantId,

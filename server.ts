@@ -334,6 +334,11 @@ import {
   fetchVerifiedSealedPdf,
 } from './src/server/commercial/commercialArtifactService.ts';
 import {
+  saveCheckoutSessionMetadata,
+  loadCheckoutSessionMetadata,
+} from './src/server/commercial/checkoutSessionMetadata.ts';
+import { validateUserSuppliedValuationZar } from './src/utils/municipalRatesCalculator.ts';
+import {
   listAllAuthUsers,
   syncAdminUserRoles,
   fetchMismatchReportSources,
@@ -7289,11 +7294,28 @@ async function startServer() {
   // 4b. Commercial checkout session — creates payment session for Profile A or B.
   app.post('/api/commercial/checkout/snapshot', planningLimiter, async (req, res) => {
     try {
-      const { profile, erfNumber, suburb, buyerEmail, returnUrl, cancelUrl, sg26 } = req.body || {};
+      const {
+        profile,
+        erfNumber,
+        suburb,
+        buyerEmail,
+        returnUrl,
+        cancelUrl,
+        sg26,
+        userSuppliedValuationZar,
+      } = req.body || {};
       if (!profile || !erfNumber || !suburb || !buyerEmail || !returnUrl || !cancelUrl) {
         return res.status(400).json({
           error: 'Missing required checkout fields',
           code: 'MISSING_CHECKOUT_FIELDS',
+        });
+      }
+
+      const validatedValuation = validateUserSuppliedValuationZar(userSuppliedValuationZar);
+      if (!validatedValuation.ok) {
+        return res.status(400).json({
+          error: validatedValuation.error,
+          code: 'INVALID_VALUATION_ZAR',
         });
       }
 
@@ -7330,6 +7352,24 @@ async function startServer() {
         notifyUrl,
         sg26: sg26 ? String(sg26) : undefined,
       });
+
+      if (validatedValuation.value !== undefined) {
+        const db = getDb();
+        if (db) {
+          try {
+            await saveCheckoutSessionMetadata(db, {
+              sessionId: session.sessionId,
+              erfNumber: String(erfNumber),
+              suburb: String(suburb),
+              profile: profile as 'TIER_1_FACTUAL' | 'TIER_2_FEASIBILITY',
+              sg26: sg26 ? String(sg26) : undefined,
+              userSuppliedValuationZar: validatedValuation.value,
+            });
+          } catch (metaErr) {
+            console.warn('[CHECKOUT_METADATA] Failed to persist optional valuation metadata:', metaErr);
+          }
+        }
+      }
 
       res.json(session);
     } catch (err) {
@@ -7466,6 +7506,27 @@ async function startServer() {
         });
       }
 
+      // Retrieve optional buyer-supplied valuation persisted at checkout session creation
+      // (keyed by sessionId / m_payment_id in Firestore rather than PayFast custom_str fields).
+      let resolvedUserSuppliedValuationZar: number | undefined;
+      try {
+        const checkoutMeta = await loadCheckoutSessionMetadata(db, {
+          sessionId,
+          mPaymentId: rawBody.m_payment_id ? String(rawBody.m_payment_id) : undefined,
+        });
+        if (checkoutMeta?.userSuppliedValuationZar !== undefined) {
+          resolvedUserSuppliedValuationZar = checkoutMeta.userSuppliedValuationZar;
+        }
+      } catch (metaErr) {
+        console.warn('[WEBHOOK_METADATA] Failed to load checkout session metadata:', metaErr);
+      }
+      if (resolvedUserSuppliedValuationZar === undefined && rawBody.userSuppliedValuationZar !== undefined) {
+        const validatedWebhookVal = validateUserSuppliedValuationZar(rawBody.userSuppliedValuationZar);
+        if (validatedWebhookVal.ok) {
+          resolvedUserSuppliedValuationZar = validatedWebhookVal.value;
+        }
+      }
+
       // Enrich with live CoCT parcel metadata when available (non-fatal if upstream times out during webhook)
       let liveParcel: Awaited<ReturnType<typeof lookupLiveCoctErf>> | null = null;
       if (erfNumber) {
@@ -7487,6 +7548,9 @@ async function startServer() {
           extentM2: matchedParcel?.extentM2,
           zoningCode: matchedParcel?.zoning,
           address: matchedParcel?.address,
+          valuationZar: resolvedUserSuppliedValuationZar,
+          valuationProvenance:
+            resolvedUserSuppliedValuationZar !== undefined ? 'USER_SUPPLIED' : undefined,
           coordinates: matchedParcel?.coordinates,
           tenantId: rawBody.uid ? `tenant_${rawBody.uid}` : 'public',
         },
@@ -7557,11 +7621,19 @@ async function startServer() {
         return res.status(403).json({ error: 'Super admin required', code: 'SUPER_ADMIN_REQUIRED' });
       }
 
-      const { buyerEmail, erfNumber, suburb, profile, reason } = req.body || {};
+      const { buyerEmail, erfNumber, suburb, profile, reason, userSuppliedValuationZar } = req.body || {};
       if (!buyerEmail || !erfNumber || !suburb || !profile || !reason) {
         return res.status(400).json({
           error: 'Missing required concierge fields',
           code: 'MISSING_CONCIERGE_FIELDS',
+        });
+      }
+
+      const validatedValuation = validateUserSuppliedValuationZar(userSuppliedValuationZar);
+      if (!validatedValuation.ok) {
+        return res.status(400).json({
+          error: validatedValuation.error,
+          code: 'INVALID_VALUATION_ZAR',
         });
       }
 
@@ -7601,6 +7673,9 @@ async function startServer() {
           extentM2: matchedParcel?.extentM2,
           zoningCode: matchedParcel?.zoning,
           address: matchedParcel?.address,
+          valuationZar: validatedValuation.value,
+          valuationProvenance:
+            validatedValuation.value !== undefined ? 'USER_SUPPLIED' : undefined,
           coordinates: matchedParcel?.coordinates,
           tenantId: tenantId || 'public',
           generatedByUserId: userId,
@@ -7617,6 +7692,7 @@ async function startServer() {
         reason: String(reason),
         sg26: fulfilled.sealRecord.parcelId,
         sealId: fulfilled.sealRecord.id,
+        userSuppliedValuationZar: validatedValuation.value,
       });
 
       res.json({

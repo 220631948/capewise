@@ -40,6 +40,62 @@ export const SAPOA_JUDICIAL_NOTICE =
 export const UNVALUED_PARCEL_EXPLANATORY_NOTE =
   'Property not individually valued on current General Valuation Roll (common on state-owned land, newly subdivided erven, or unlinked sectional titles). Valuation and monthly rates require Supplementary Roll inspection or formal valuation.';
 
+export const USER_SUPPLIED_VALUATION_EXPLANATORY_NOTE =
+  'Valuation figure supplied by buyer at checkout (not retrieved from an official City of Cape Town General Valuation Roll feed). Dual-model rates are indicative calculations based on the buyer-supplied figure.';
+
+export const MIN_USER_SUPPLIED_VALUATION_ZAR = 1;
+export const MAX_USER_SUPPLIED_VALUATION_ZAR = 10_000_000_000;
+
+export type ValuationProvenance = 'MUNICIPAL_ROLL' | 'USER_SUPPLIED' | 'UNVALUED';
+
+export type ValuationValidationResult =
+  | { ok: true; value?: number; error?: undefined }
+  | { ok: false; value?: undefined; error: string };
+
+/**
+ * Strictly validates an optional buyer-supplied municipal valuation in ZAR.
+ * Accepts omitted/null/empty values as undefined; otherwise requires a positive
+ * finite integer within sane Cape Town property bounds.
+ */
+export function validateUserSuppliedValuationZar(value: unknown): ValuationValidationResult {
+  if (value === undefined || value === null || value === '') {
+    return { ok: true };
+  }
+  if (typeof value !== 'number' || !Number.isFinite(value) || !Number.isInteger(value)) {
+    return {
+      ok: false,
+      error: 'Municipal valuation must be a whole positive Rand amount (e.g. 2850000).',
+    };
+  }
+  if (value < MIN_USER_SUPPLIED_VALUATION_ZAR || value > MAX_USER_SUPPLIED_VALUATION_ZAR) {
+    return {
+      ok: false,
+      error: `Municipal valuation must be between R${MIN_USER_SUPPLIED_VALUATION_ZAR.toLocaleString()} and R${MAX_USER_SUPPLIED_VALUATION_ZAR.toLocaleString()}.`,
+    };
+  }
+  return { ok: true, value };
+}
+
+/**
+ * Parses a user-entered valuation string (allowing spaces, commas, or a leading "R")
+ * and validates it as a strict positive finite ZAR integer.
+ */
+export function parseValuationInputText(raw: string): ValuationValidationResult {
+  const trimmed = raw.trim();
+  if (!trimmed) {
+    return { ok: true };
+  }
+  const normalized = trimmed.replace(/^R\s*/i, '').replace(/[\s,]+/g, '');
+  if (!/^\d+$/.test(normalized)) {
+    return {
+      ok: false,
+      error: 'Enter a whole Rand amount using digits only (e.g. 2850000).',
+    };
+  }
+  const parsed = Number(normalized);
+  return validateUserSuppliedValuationZar(parsed);
+}
+
 const INTERIM_COMMERCIAL_RATE_FACTOR = 0.01308;
 const INTERIM_RESIDENTIAL_RATE_FACTOR = 0.00654;
 
@@ -52,6 +108,7 @@ export interface MunicipalRatesModelResult {
 
 export interface MunicipalRatesCalculationResult {
   valuationStatus: 'VALUED' | 'UNVALUED_SUPPLEMENTARY_ROLL_REQUIRED';
+  valuationProvenance: ValuationProvenance;
   valuationZar: number | null;
   promulgatedModel: MunicipalRatesModelResult;
   interimUniformModel: MunicipalRatesModelResult;
@@ -63,6 +120,7 @@ export interface MunicipalRatesCalculationOptions {
   valuationZar: number | null | undefined;
   zoningCode: string;
   includeUnvaluedExplanatoryNote?: boolean;
+  valuationProvenance?: ValuationProvenance;
 }
 
 /**
@@ -87,7 +145,12 @@ export function isCommercialZoningCode(zoningCode: string): boolean {
 export function calculateDualModelMunicipalRates(
   options: MunicipalRatesCalculationOptions
 ): MunicipalRatesCalculationResult {
-  const { valuationZar, zoningCode, includeUnvaluedExplanatoryNote = false } = options;
+  const {
+    valuationZar,
+    zoningCode,
+    includeUnvaluedExplanatoryNote = false,
+    valuationProvenance,
+  } = options;
   const normalizedZoning = zoningCode.toUpperCase().trim();
   const rawValuation = Number(valuationZar ?? 0);
   const hasValuation = Number.isFinite(rawValuation) && rawValuation > 0;
@@ -95,6 +158,7 @@ export function calculateDualModelMunicipalRates(
   if (!hasValuation) {
     return {
       valuationStatus: 'UNVALUED_SUPPLEMENTARY_ROLL_REQUIRED',
+      valuationProvenance: 'UNVALUED',
       valuationZar: null,
       promulgatedModel: {
         monthlyRatesZar: null,
@@ -115,6 +179,9 @@ export function calculateDualModelMunicipalRates(
     };
   }
 
+  const resolvedProvenance: ValuationProvenance =
+    valuationProvenance === 'USER_SUPPLIED' ? 'USER_SUPPLIED' : 'MUNICIPAL_ROLL';
+
   const isCommercial = isCommercialZoningCode(normalizedZoning);
   const promulgated = coctFY2025(rawValuation, normalizedZoning);
   const promulgatedRateFactor = promulgated.isCommercial
@@ -129,6 +196,7 @@ export function calculateDualModelMunicipalRates(
 
   return {
     valuationStatus: 'VALUED',
+    valuationProvenance: resolvedProvenance,
     valuationZar: rawValuation,
     promulgatedModel: {
       monthlyRatesZar: promulgated.monthlyPropertyRatesZar,
@@ -145,5 +213,8 @@ export function calculateDualModelMunicipalRates(
         : 'Post-Judgment Interim Uniform Rate (0.654% Residential Base)',
     },
     judicialNotice: SAPOA_JUDICIAL_NOTICE,
+    ...(resolvedProvenance === 'USER_SUPPLIED'
+      ? { explanatoryNote: USER_SUPPLIED_VALUATION_EXPLANATORY_NOTE }
+      : {}),
   };
 }

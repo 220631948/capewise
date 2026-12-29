@@ -393,4 +393,109 @@ describe('CommercialSnapshotCheckoutModal', () => {
       assert.match(tier2Expected, /independent verification/i);
     });
   });
+
+  it('forwards valid userSuppliedValuationZar to checkout and omits it when left blank', async () => {
+    const capturedBodies: Array<Record<string, unknown>> = [];
+
+    const mockFetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.includes('/api/commercial/lookup/erf')) {
+        return new Response(
+          JSON.stringify({ found: true, erfNumber: '1029', suburb: 'Sea Point', sg26Code: 'C01600000000102900000' }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      if (url.includes('/api/commercial/checkout/snapshot')) {
+        capturedBodies.push(JSON.parse(String(init?.body ?? '{}')));
+        return new Response(
+          JSON.stringify({
+            sessionId: 'sess-val-1',
+            checkoutUrl: '#payment-redirect',
+            amountZar: 175,
+            profile: 'TIER_1_FACTUAL',
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      return new Response('{}', { status: 404 });
+    }) as typeof fetch;
+
+    // 1. With formatted valuation input "R 2,850,000"
+    await withCheckoutModal({ erfNumber: '1029', suburb: 'Sea Point' }, mockFetch, async ({ dom, rootNode }) => {
+      const emailInput = rootNode.querySelector('#checkout-buyer-email') as HTMLInputElement;
+      const valInput = rootNode.querySelector('#checkout-valuation-zar') as HTMLInputElement;
+      const ackCheckbox = rootNode.querySelector('#checkout-acknowledge') as HTMLInputElement;
+      assert.ok(valInput, 'optional valuation input must render');
+
+      await act(async () => {
+        setInputValue(dom, emailInput, 'buyer@example.com');
+        setInputValue(dom, valInput, 'R 2,850,000');
+        ackCheckbox.click();
+      });
+
+      const submitBtn = findButtonByText(rootNode, 'Create Checkout Session')!;
+      assert.strictEqual(submitBtn.disabled, false);
+      await act(async () => {
+        submitBtn.click();
+      });
+    });
+
+    assert.strictEqual(capturedBodies.length, 1);
+    assert.strictEqual(capturedBodies[0].userSuppliedValuationZar, 2850000);
+
+    // 2. With blank valuation input -> key omitted
+    await withCheckoutModal({ erfNumber: '1029', suburb: 'Sea Point' }, mockFetch, async ({ dom, rootNode }) => {
+      const emailInput = rootNode.querySelector('#checkout-buyer-email') as HTMLInputElement;
+      const ackCheckbox = rootNode.querySelector('#checkout-acknowledge') as HTMLInputElement;
+
+      await act(async () => {
+        setInputValue(dom, emailInput, 'buyer@example.com');
+        ackCheckbox.click();
+      });
+
+      const submitBtn = findButtonByText(rootNode, 'Create Checkout Session')!;
+      assert.strictEqual(submitBtn.disabled, false);
+      await act(async () => {
+        submitBtn.click();
+      });
+    });
+
+    assert.strictEqual(capturedBodies.length, 2);
+    assert.strictEqual('userSuppliedValuationZar' in capturedBodies[1], false);
+  });
+
+  it('disables checkout and shows inline error for invalid valuation inputs', async () => {
+    const mockFetch = (async () => new Response('{}', { status: 200 })) as typeof fetch;
+
+    await withCheckoutModal({ erfNumber: '1029', suburb: 'Sea Point' }, mockFetch, async ({ dom, rootNode }) => {
+      const emailInput = rootNode.querySelector('#checkout-buyer-email') as HTMLInputElement;
+      const valInput = rootNode.querySelector('#checkout-valuation-zar') as HTMLInputElement;
+      const ackCheckbox = rootNode.querySelector('#checkout-acknowledge') as HTMLInputElement;
+
+      await act(async () => {
+        setInputValue(dom, emailInput, 'buyer@example.com');
+        ackCheckbox.click();
+      });
+
+      for (const badValue of ['0', '-500', '1234.56', 'abc', '999999999999']) {
+        await act(async () => {
+          setInputValue(dom, valInput, badValue);
+        });
+
+        const submitBtn = findButtonByText(rootNode, 'Create Checkout Session')!;
+        assert.strictEqual(submitBtn.disabled, true, `CTA must be disabled for invalid valuation "${badValue}"`);
+        assert.strictEqual(valInput.getAttribute('aria-invalid'), 'true');
+        const helperErr = rootNode.querySelector('#checkout-valuation-zar-help .text-state-error');
+        assert.ok(helperErr && (helperErr.textContent?.length ?? 0) > 0, `inline error must render for "${badValue}"`);
+      }
+
+      // Clearing valuation re-enables CTA
+      await act(async () => {
+        setInputValue(dom, valInput, '');
+      });
+      const submitBtn = findButtonByText(rootNode, 'Create Checkout Session')!;
+      assert.strictEqual(submitBtn.disabled, false, 'CTA must re-enable when optional valuation is cleared');
+      assert.strictEqual(valInput.getAttribute('aria-invalid'), null);
+    });
+  });
 });
