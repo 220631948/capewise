@@ -60,6 +60,7 @@ import { PIPELINE_STAGES, PipelineFunnel } from '@/pages/app/DealsPage';
 import { AuthContext } from '@/contexts/AuthContext';
 import { WorkspaceContext } from '@/contexts/WorkspaceContext';
 import { SpatialComputationService } from '@/services/SpatialComputationService';
+import { DataConfidenceTier } from '@/types/confidence';
 import type { DealEvidenceDossier, DealRecord } from '@/types/domain';
 
 function setupDom() {
@@ -277,6 +278,7 @@ test('AddDealDialog saves structured zoningCode and sets zoningEnvelope undefine
 
     assert.equal(capturedPayloads.length, 1);
     assert.equal(capturedPayloads[0].zoningCode, 'SR1');
+    assert.equal(capturedPayloads[0].capRate, undefined, 'AddDealDialog must not hardcode capRate: 8.5');
     const firstDossier = capturedPayloads[0].evidenceDossier as DealEvidenceDossier | undefined;
     assert.ok(firstDossier?.zoningEnvelope, 'verified selection should persist zoningEnvelope');
     assert.equal(firstDossier?.zoningEnvelope?.zoningCode, 'SR1');
@@ -527,4 +529,307 @@ test('DealsPage source enforces batch Locate First on Map label and removes PDF-
     false,
     'DealsPage must not infer zoning from free-text deal notes',
   );
+});
+
+test('enrichDealWithStructuredZoning fails closed to netAnnualYield: null when underwritingIncomeSchedule is absent and computes exact NOI yield when present', () => {
+  const noScheduleDeal: DealRecord = {
+    id: 'deal-no-noi',
+    parcelId: 'Erf 801',
+    projectName: 'No NOI Schedule Deal',
+    stage: 'lead',
+    value: 10_000_000,
+    zoningCode: 'UNVERIFIED',
+    ownerUid: 'u1',
+    createdAt: '2026-12-27T00:00:00.000Z',
+    updatedAt: '2026-12-27T00:00:00.000Z',
+  };
+
+  const enrichedNoSchedule = enrichDealWithStructuredZoning(noScheduleDeal);
+  assert.equal(enrichedNoSchedule.netAnnualYield, null);
+  assert.equal('capRate' in enrichedNoSchedule, false);
+
+  const coct = SpatialComputationService.computeValuationMatrix(10_000_000, 'MU2', '2025');
+  const annualRates = coct.monthlyPropertyRatesZar * 12;
+  const withScheduleDeal: DealRecord = {
+    ...noScheduleDeal,
+    id: 'deal-with-noi',
+    zoningCode: 'MU2',
+    evidenceDossier: {
+      snapshotVersion: '1.0',
+      capturedAt: '2026-12-27T00:00:00.000Z',
+      capturedByUid: 'u1',
+      parcelId: 'Erf 801',
+      statutoryUnderwriting: {
+        valuationZar: 10_000_000,
+        valuationTier: DataConfidenceTier.VERIFIED,
+        rateFactor: coct.band.commercialRateFactor,
+        taxableValuationZar: coct.taxableValueZar,
+        rebateDeductionZar: coct.exemptValueZar,
+        monthlyRatesZar: coct.monthlyPropertyRatesZar,
+        fixedWaterTariffZar: coct.monthlyWaterBaseZar,
+        fixedElectricityServiceZar: coct.monthlyElectricityBaseZar,
+        fixedRefuseChargeZar: coct.monthlyRefuseBaseZar,
+        totalMonthlyMunicipalCostZar: coct.totalMonthlyUtilityEstimateZar,
+        formulaReference: 'CoCT MPRA FY2025',
+        fiscalYear: 'FY2025',
+      },
+      underwritingIncomeSchedule: {
+        grossAnnualRentZar: 1_000_000,
+        incomeBasis: 'actual_lease',
+        vacancyRatePercent: 5,
+        annualMunicipalRatesZar: annualRates,
+        annualLeviesZar: 60_000,
+        annualInsuranceZar: 20_000,
+        annualRepairsZar: 30_000,
+        annualManagementFeesZar: 40_000,
+      },
+      spatialFindings: [],
+      dueDiligenceChecklist: [],
+    },
+  };
+
+  const enrichedWithSchedule = enrichDealWithStructuredZoning(withScheduleDeal);
+  const expectedNoi = 1_000_000 * 0.95 - (annualRates + 60_000 + 20_000 + 30_000 + 40_000);
+  const expectedYield = Number.parseFloat(((expectedNoi / 10_000_000) * 100).toFixed(1));
+  assert.equal(enrichedWithSchedule.netAnnualYield, expectedYield);
+});
+
+test('DealDossierDrawer toggles checklist to self_attested without document and promotes to document_backed with primary-source metadata', async () => {
+  const { dom, container, cleanup } = setupDom();
+  const { createRoot } = await import('react-dom/client');
+  const root = createRoot(container);
+
+  const updates: Array<Partial<DealRecord>> = [];
+  const dealWithChecklist: DealRecord = {
+    id: 'deal-dd-attest',
+    parcelId: 'Erf 905',
+    projectName: 'Sea Point Commercial',
+    address: '88 Main Rd, Sea Point',
+    stage: 'due_diligence',
+    priority: 'High',
+    value: 10_000_000,
+    ownerUid: 'analyst-9',
+    createdAt: '2026-12-27T00:00:00.000Z',
+    updatedAt: '2026-12-27T00:00:00.000Z',
+    attachments: [
+      {
+        id: 'att-deed-1',
+        name: 'title-deed-erf-905.pdf',
+        url: 'https://example.com/title-deed-erf-905.pdf',
+        type: 'application/pdf',
+        uploadedAt: '2026-12-27T00:00:00.000Z',
+      },
+    ],
+    evidenceDossier: {
+      snapshotVersion: '1.0',
+      capturedAt: '2026-12-27T00:00:00.000Z',
+      capturedByUid: 'analyst-9',
+      parcelId: 'Erf 905',
+      statutoryUnderwriting: {
+        valuationZar: 10_000_000,
+        valuationTier: DataConfidenceTier.VERIFIED,
+        rateFactor: 0.007154,
+        taxableValuationZar: 9_550_000,
+        rebateDeductionZar: 450_000,
+        monthlyRatesZar: 5_693.39,
+        fixedWaterTariffZar: 310,
+        fixedElectricityServiceZar: 495,
+        fixedRefuseChargeZar: 225,
+        totalMonthlyMunicipalCostZar: 6_723.39,
+        formulaReference: 'CoCT MPRA FY2025',
+        fiscalYear: 'FY2025',
+      },
+      spatialFindings: [],
+      dueDiligenceChecklist: [
+        {
+          id: 'dd-title',
+          title: 'Deeds Office Title Deed Audit',
+          category: 'legal',
+          status: 'pending',
+        },
+      ],
+    },
+  };
+
+  try {
+    await act(async () => {
+      root.render(
+        React.createElement(
+          TestProviders,
+          null,
+          React.createElement(DealDossierDrawer, {
+            deal: dealWithChecklist,
+            isOpen: true,
+            onClose: () => {},
+            onUpdateDeal: async (_id, patch) => {
+              updates.push(patch);
+            },
+          }),
+        ),
+      );
+    });
+
+    const doc = dom.window.document;
+    // Net Yield must display Unavailable (never 8.5%)
+    assert.match(doc.body.textContent ?? '', /Unavailable/);
+    assert.doesNotMatch(doc.body.textContent ?? '', /8\.5%/);
+    assert.match(doc.body.textContent ?? '', /Advisory Notice/);
+
+    // Switch to Due Diligence tab
+    const tabs = Array.from(doc.querySelectorAll('[role="tab"]')) as HTMLButtonElement[];
+    const ddTab = tabs.find((el) => /Due Diligence/i.test(el.textContent ?? ''));
+    assert.ok(ddTab, 'Due Diligence tab should render');
+    await act(async () => {
+      ddTab.dispatchEvent(new dom.window.MouseEvent('mousedown', { bubbles: true }));
+      ddTab.click();
+    });
+
+    // 1. Toggle without attachment -> sets status: 'self_attested'
+    const toggleBtn = doc.querySelector('button[aria-label="Toggle Deeds Office Title Deed Audit"]') as HTMLButtonElement;
+    assert.ok(toggleBtn, 'Checklist toggle button should render');
+    await act(async () => {
+      toggleBtn.click();
+      await Promise.resolve();
+    });
+
+    assert.equal(updates.length, 1);
+    const firstItem = updates[0].evidenceDossier?.dueDiligenceChecklist[0];
+    assert.equal(firstItem?.status, 'self_attested');
+    assert.equal(firstItem?.evidence, undefined);
+
+    // 2. Open "Attach Primary-Source Document" and submit with existing attachment + metadata -> status: 'document_backed'
+    const attachBtn = (Array.from(doc.querySelectorAll('button')) as HTMLButtonElement[]).find((b) =>
+      /Attach Primary-Source Document/i.test(b.textContent ?? ''),
+    );
+    assert.ok(attachBtn, 'Attach Primary-Source Document button should render');
+    await act(async () => {
+      attachBtn.click();
+    });
+
+    const authorityInput = doc.getElementById('att-authority-dd-title') as HTMLInputElement;
+    const refInput = doc.getElementById('att-ref-dd-title') as HTMLInputElement;
+    const dateInput = doc.getElementById('att-date-dd-title') as HTMLInputElement;
+    assert.ok(authorityInput && refInput && dateInput, 'Document metadata inputs should render');
+
+    await act(async () => {
+      setControlValue(authorityInput, 'Cape Town Deeds Office');
+      setControlValue(refInput, 'T54321/2025');
+      setControlValue(dateInput, '2026-11-15');
+    });
+
+    const form = authorityInput.closest('form') as HTMLFormElement;
+    await act(async () => {
+      form.dispatchEvent(new dom.window.Event('submit', { bubbles: true, cancelable: true }));
+      await Promise.resolve();
+    });
+
+    assert.equal(updates.length, 2);
+    const promotedItem = updates[1].evidenceDossier?.dueDiligenceChecklist[0];
+    assert.equal(promotedItem?.status, 'document_backed');
+    assert.equal(promotedItem?.evidence?.attachmentId, 'att-deed-1');
+    assert.equal(promotedItem?.evidence?.issuingAuthority, 'Cape Town Deeds Office');
+    assert.equal(promotedItem?.evidence?.documentReference, 'T54321/2025');
+    assert.equal(promotedItem?.evidence?.issueDate, '2026-11-15');
+  } finally {
+    await act(async () => {
+      root.unmount();
+    });
+    cleanup();
+  }
+});
+
+test('DealMemoPDFReport renders NOI Underwriting Summary, Section 5 document references, and non-registry disclosure without Audit-Proof or 8.5% fallbacks', async () => {
+  const { dom, container, cleanup } = setupDom();
+  const { createRoot } = await import('react-dom/client');
+  const root = createRoot(container);
+
+  const backedDeal: DealRecord = {
+    id: 'deal-memo-backed',
+    parcelId: 'Erf 808',
+    projectName: 'Claremont Retail Corner',
+    address: '22 Main Rd, Claremont',
+    zoningCode: 'GB1',
+    stage: 'due_diligence',
+    priority: 'High',
+    value: 10_000_000,
+    ownerUid: 'analyst-4',
+    createdAt: '2026-12-27T00:00:00.000Z',
+    updatedAt: '2026-12-27T00:00:00.000Z',
+    attachments: [
+      {
+        id: 'att-deed-808',
+        name: 'deed-808.pdf',
+        url: 'https://example.com/deed-808.pdf',
+        type: 'application/pdf',
+        uploadedAt: '2026-12-27T00:00:00.000Z',
+      },
+    ],
+    evidenceDossier: {
+      snapshotVersion: '1.0',
+      capturedAt: '2026-12-27T00:00:00.000Z',
+      capturedByUid: 'analyst-4',
+      parcelId: 'Erf 808',
+      statutoryUnderwriting: {
+        valuationZar: 10_000_000,
+        valuationTier: DataConfidenceTier.VERIFIED,
+        rateFactor: 0.014308,
+        taxableValuationZar: 10_000_000,
+        rebateDeductionZar: 0,
+        monthlyRatesZar: 11_923.33,
+        fixedWaterTariffZar: 310,
+        fixedElectricityServiceZar: 495,
+        fixedRefuseChargeZar: 225,
+        totalMonthlyMunicipalCostZar: 12_953.33,
+        formulaReference: 'CoCT MPRA FY2025',
+        fiscalYear: 'FY2025',
+      },
+      underwritingIncomeSchedule: {
+        grossAnnualRentZar: 1_200_000,
+        incomeBasis: 'actual_lease',
+        vacancyRatePercent: 5,
+        annualMunicipalRatesZar: 11_923.33 * 12,
+        annualLeviesZar: 60_000,
+        annualInsuranceZar: 24_000,
+        annualRepairsZar: 36_000,
+        annualManagementFeesZar: 48_000,
+      },
+      spatialFindings: [],
+      dueDiligenceChecklist: [
+        {
+          id: 'dd-1',
+          title: 'Deeds Office Title Deed Audit',
+          category: 'legal',
+          status: 'document_backed',
+          evidence: {
+            attachmentId: 'att-deed-808',
+            issuingAuthority: 'Cape Town Deeds Office',
+            documentReference: 'T80800/2025',
+            issueDate: '2026-10-12',
+            attestedByUid: 'analyst-4',
+          },
+        },
+      ],
+    },
+  };
+
+  try {
+    await act(async () => {
+      root.render(React.createElement(DealMemoPDFReport, { deal: backedDeal }));
+    });
+
+    const text = dom.window.document.body.textContent ?? '';
+    assert.doesNotMatch(text, /Audit-Proof/i);
+    assert.doesNotMatch(text, /8\.5%/);
+    assert.match(text, /NOI Underwriting Summary/i);
+    assert.match(text, /Actual Lease/i);
+    assert.match(text, /DOCUMENT-BACKED DUE DILIGENCE COMPLETE/i);
+    assert.match(text, /does not perform live Cape Town Deeds Office or City of Cape Town registry queries/i);
+    assert.match(text, /Cape Town Deeds Office/);
+    assert.match(text, /T80800\/2025/);
+  } finally {
+    await act(async () => {
+      root.unmount();
+    });
+    cleanup();
+  }
 });

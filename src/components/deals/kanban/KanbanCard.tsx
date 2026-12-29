@@ -66,11 +66,12 @@ import { CSS } from '@dnd-kit/utilities';
 import { cn } from '@/lib/utils';
 import { nextActionForStage } from '@/types/domain';
 import type { DealPriority, DealRecord } from '@/types/domain';
+import { deriveDueDiligenceSummary } from '@/components/deals/dossier/dealDossierDerivations';
 import type { PipelineStageConfig } from '@/pages/app/DealsPage';
 import { formatZar } from '@/utils/formatters';
 
 interface KanbanCardProps {
-  deal: DealRecord & { zoning: string; floorFactor: number; capRate: number; monthlyRatesZar: number; netAnnualYield: number; priority: DealPriority };
+  deal: DealRecord & { zoning: string; floorFactor: number; monthlyRatesZar: number; netAnnualYield: number | null; priority: DealPriority };
   stageConfig: PipelineStageConfig;
   isUnsynced?: boolean;
   isSyncing?: boolean;
@@ -172,7 +173,14 @@ export const KanbanCard: React.FC<KanbanCardProps> = ({ deal, stageConfig, isUns
         </div>
         <div className="flex items-baseline justify-between mb-2 gap-2">
           <div className="font-mono text-sm font-bold text-state-success">{formatZar(deal.value)}</div>
-          <div className="text-[10px] font-mono text-state-warning font-bold bg-state-warning/10 px-1.5 py-0.5 rounded shrink-0">{deal.netAnnualYield}% Yield</div>
+          <div className={cn(
+            'text-[10px] font-mono font-bold px-1.5 py-0.5 rounded shrink-0',
+            deal.netAnnualYield != null
+              ? 'text-state-warning bg-state-warning/10'
+              : 'text-surface-400 bg-surface-900 border border-surface-700'
+          )}>
+            {deal.netAnnualYield != null ? `${deal.netAnnualYield.toFixed(1)}% Yield` : 'Yield: Unavailable'}
+          </div>
         </div>
         <div className="grid grid-cols-2 gap-1 text-[10px] font-mono text-surface-400 bg-surface-900/80 p-2 rounded-lg border border-surface-800 mb-2">
           <div>
@@ -210,16 +218,20 @@ export const KanbanCard: React.FC<KanbanCardProps> = ({ deal, stageConfig, isUns
               <FileCheck className="h-3 w-3" />
               v{deal.evidenceDossier.snapshotVersion} Snapshot
             </span>
-            {deal.evidenceDossier.dueDiligenceChecklist && deal.evidenceDossier.dueDiligenceChecklist.length > 0 && (
-              <span className={cn(
-                "px-1.5 py-0.5 rounded-full border text-caption",
-                deal.evidenceDossier.dueDiligenceChecklist.filter(i => i.status === 'verified').length === deal.evidenceDossier.dueDiligenceChecklist.length
-                  ? "bg-state-success/10 text-state-success border-state-success/20"
-                  : "bg-state-warning/10 text-state-warning border-state-warning/20"
-              )}>
-                DD: {deal.evidenceDossier.dueDiligenceChecklist.filter(i => i.status === 'verified').length}/{deal.evidenceDossier.dueDiligenceChecklist.length}
-              </span>
-            )}
+            {(() => {
+              const ddSummary = deriveDueDiligenceSummary(deal.evidenceDossier);
+              if (ddSummary.dueDiligenceList.length === 0) return null;
+              return (
+                <span className={cn(
+                  "px-1.5 py-0.5 rounded-full border text-caption",
+                  ddSummary.isDocumentBackedComplete
+                    ? "bg-state-success/10 text-state-success border-state-success/20"
+                    : "bg-state-warning/10 text-state-warning border-state-warning/20"
+                )}>
+                  DD: {ddSummary.documentBackedCount}/{ddSummary.dueDiligenceList.length}
+                </span>
+              );
+            })()}
           </div>
         )}
 

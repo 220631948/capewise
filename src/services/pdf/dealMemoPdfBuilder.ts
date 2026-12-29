@@ -64,6 +64,12 @@ import {
   resolveDossierZoningInfo,
   UNVERIFIED_ZONING_CODE,
 } from '@/components/deals/dealZoningUtils';
+import {
+  deriveDueDiligenceSummary,
+  deriveUnderwritingNoiSummary,
+  formatChecklistStatusLabel,
+  formatNetAnnualYield,
+} from '@/components/deals/dossier/dealDossierDerivations';
 import { resolvePdfBranding } from '@/services/branding/pdfBrandingAdapter';
 import type {
   BrandingResolutionInput,
@@ -90,7 +96,7 @@ export type DealMemoPdfDeal = DealRecord & {
   floorFactor?: number;
   capRate?: number;
   monthlyRatesZar?: number;
-  netAnnualYield?: number;
+  netAnnualYield?: number | null;
 };
 
 export interface DealMemoPdfOptions {
@@ -130,10 +136,11 @@ function mapConfidenceTierToTone(tier: string): PdfStatusTone {
 
 function mapChecklistStatusToTone(status: string): PdfStatusTone {
   switch (String(status ?? '').toLowerCase()) {
-    case 'verified':
+    case 'document_backed':
       return 'success';
     case 'waived':
       return 'neutral';
+    case 'self_attested':
     case 'pending':
     default:
       return 'warning';
@@ -196,10 +203,16 @@ export async function buildDealMemoPdfBytes(
   })();
 
   const zoningInfo = resolveDossierZoningInfo(deal);
-  const spatialFindings = dossier?.spatialFindings ?? [];
-  const dueDiligenceList = dossier?.dueDiligenceChecklist ?? [];
-  const verifiedCount = dueDiligenceList.filter((item) => item.status === 'verified').length;
-  const isAllVerified = dueDiligenceList.length > 0 && verifiedCount === dueDiligenceList.length;
+  const noiSummary = deriveUnderwritingNoiSummary(deal);
+  const {
+    spatialFindings,
+    dueDiligenceList,
+    documentBackedCount,
+    selfAttestedCount,
+    unbackedCount,
+    isDocumentBackedComplete,
+  } = deriveDueDiligenceSummary(dossier);
+  const dealAttachments = deal.attachments ?? [];
 
   const generatedDate =
     options.generatedAt instanceof Date
@@ -246,22 +259,28 @@ export async function buildDealMemoPdfBytes(
     subtitle: 'INVESTMENT COMMITTEE ACQUISITION MEMO | CONFIDENTIAL',
     rightLines: [
       { text: `DEAL ID: ${deal.id.slice(0, 8)} | ${ratesData.fiscalYear}`, bold: true },
-      { text: `SNAPSHOT: ${dossier ? `v${dossier.snapshotVersion} (Audit-Proof)` : 'Live Draft'}` },
+      {
+        text: `SNAPSHOT: ${
+          dossier
+            ? `v${dossier.snapshotVersion} (${isDocumentBackedComplete ? 'Document-Backed' : 'Advisory Draft'})`
+            : 'Advisory Draft'
+        }`,
+      },
       { text: `GENERATED: ${formatDateLabel(safeDate)}` },
     ],
   });
 
   // Compliance / Due Diligence Status Banner
-  const bannerTone: PdfStatusTone = isAllVerified ? 'success' : 'warning';
+  const bannerTone: PdfStatusTone = isDocumentBackedComplete ? 'success' : 'warning';
   const bannerColors = resolveStatusPillColors(palette, bannerTone);
-  const bannerTitle = isAllVerified
-    ? 'STATUTORY DUE DILIGENCE: FULLY VERIFIED & AUDIT-PROOF'
-    : `STATUTORY DUE DILIGENCE: ADVISORY NOTICE (${dueDiligenceList.length - verifiedCount} PENDING VERIFICATION)`;
-  const bannerDetail = isAllVerified
-    ? 'All mandatory cadastral title deeds, zoning certificates, and statutory valuations have been verified against City of Cape Town records.'
-    : 'This acquisition memo contains unverified cadastral or statutory items. Review Section 5 for outstanding due-diligence requirements before final commitment.';
-  const bannerDetailLines = wrapPdfTextByWidth(bannerDetail, fontRegular, 7.1, cursor.contentWidth - 115);
-  const bannerHeight = Math.max(36, 22 + bannerDetailLines.length * 9.5);
+  const bannerTitle = isDocumentBackedComplete
+    ? 'STATUTORY DUE DILIGENCE: DOCUMENT-BACKED DUE DILIGENCE COMPLETE'
+    : `STATUTORY DUE DILIGENCE: ADVISORY NOTICE - ADVISORY DRAFT (${unbackedCount} WITHOUT PRIMARY-SOURCE DOCUMENT${selfAttestedCount > 0 ? `, ${selfAttestedCount} SELF-ATTESTED` : ''})`;
+  const bannerDetail = isDocumentBackedComplete
+    ? 'All mandatory due-diligence items link to user-supplied primary-source artifacts listed in Section 5. Disclosure: CapeWise records user-supplied documents and does not perform live Cape Town Deeds Office or City of Cape Town registry queries.'
+    : 'This acquisition memo is an Advisory Draft containing due-diligence items without primary-source document attachments. Review Section 5 before final commitment. CapeWise does not perform live Deeds Office or City of Cape Town registry queries.';
+  const bannerDetailLines = wrapPdfTextByWidth(bannerDetail, fontRegular, 7.1, cursor.contentWidth - 125);
+  const bannerHeight = Math.max(38, 22 + bannerDetailLines.length * 9.5);
   ensurePageSpace(cursor, bannerHeight + 10);
 
   const bannerBottomY = cursor.y - bannerHeight;
@@ -277,7 +296,7 @@ export async function buildDealMemoPdfBytes(
   cursor.page.drawText(sanitizePdfText(bannerTitle), {
     x: cursor.marginX + 10,
     y: cursor.y - 13,
-    size: 7.5,
+    size: 7.3,
     font: fontBold,
     color: bannerColors.text,
   });
@@ -291,13 +310,13 @@ export async function buildDealMemoPdfBytes(
     });
   });
   drawStatusPill(cursor.page, fontBold, palette, {
-    x: cursor.marginX + cursor.contentWidth - 96,
+    x: cursor.marginX + cursor.contentWidth - 110,
     y: bannerBottomY + (bannerHeight - 15) / 2,
-    label: `${verifiedCount} / ${dueDiligenceList.length} VERIFIED`,
+    label: `${documentBackedCount} / ${dueDiligenceList.length} DOC-BACKED`,
     tone: bannerTone,
-    fontSize: 6.6,
+    fontSize: 6.4,
     height: 15,
-    maxWidth: 88,
+    maxWidth: 102,
   });
   cursor.y = bannerBottomY - 14;
 
@@ -375,8 +394,8 @@ export async function buildDealMemoPdfBytes(
     },
     {
       label: 'TARGET NET YIELD',
-      value: `${deal.netAnnualYield ?? 8.5}%`,
-      color: palette.alertAmberText,
+      value: formatNetAnnualYield(noiSummary?.netAnnualYield),
+      color: noiSummary?.netAnnualYield != null ? palette.alertAmberText : palette.textMuted,
     },
     {
       label: 'PIPELINE STAGE',
@@ -484,6 +503,118 @@ export async function buildDealMemoPdfBytes(
       },
     ]
   );
+
+  // =========================================================================
+  // SECTION 2B: NOI UNDERWRITING SUMMARY
+  // =========================================================================
+  drawSectionHeading(cursor, 'NOI UNDERWRITING SUMMARY', undefined, 90);
+  if (noiSummary) {
+    drawWrappedTable(
+      cursor,
+      [
+        { header: 'Line Item', width: 150 },
+        { header: 'Basis / Notes', width: 225 },
+        { header: 'Annual (ZAR)', width: cursor.contentWidth - 375, align: 'right' },
+      ],
+      [
+        {
+          cells: [
+            { text: 'Gross Annual Rental Income', bold: true },
+            { text: `Declared Basis: ${noiSummary.incomeBasisLabel}`, muted: true },
+            { text: formatZar(noiSummary.grossAnnualRentZar, DEAL_MEMO_ZAR_OPTIONS), bold: true },
+          ],
+        },
+        {
+          cells: [
+            { text: 'Less: Vacancy Allowance', bold: true },
+            { text: `${noiSummary.vacancyRatePercent}% of gross annual rental income`, muted: true },
+            { text: `- ${formatZar(noiSummary.vacancyAllowanceZar, DEAL_MEMO_ZAR_OPTIONS)}` },
+          ],
+        },
+        {
+          highlightBg: palette.surfaceLight,
+          cells: [
+            { text: 'Effective Gross Income (EGI)', bold: true },
+            { text: 'Gross rental income net of vacancy allowance', muted: true },
+            { text: formatZar(noiSummary.effectiveGrossIncomeZar, DEAL_MEMO_ZAR_OPTIONS), bold: true },
+          ],
+        },
+        {
+          cells: [
+            { text: 'Annual Municipal Rates', bold: true },
+            { text: 'Canonical CoCT FY2025 MPRA schedule', muted: true },
+            { text: `- ${formatZar(noiSummary.annualMunicipalRatesZar, DEAL_MEMO_ZAR_OPTIONS)}` },
+          ],
+        },
+        {
+          cells: [
+            { text: 'Levies', bold: true },
+            { text: 'Body corporate / estate / HOA levies', muted: true },
+            { text: `- ${formatZar(noiSummary.annualLeviesZar, DEAL_MEMO_ZAR_OPTIONS)}` },
+          ],
+        },
+        {
+          cells: [
+            { text: 'Insurance', bold: true },
+            { text: 'Building & landlord liability insurance', muted: true },
+            { text: `- ${formatZar(noiSummary.annualInsuranceZar, DEAL_MEMO_ZAR_OPTIONS)}` },
+          ],
+        },
+        {
+          cells: [
+            { text: 'Repairs & Maintenance', bold: true },
+            { text: 'Annualized repairs and preventative maintenance', muted: true },
+            { text: `- ${formatZar(noiSummary.annualRepairsZar, DEAL_MEMO_ZAR_OPTIONS)}` },
+          ],
+        },
+        {
+          cells: [
+            { text: 'Management Fees', bold: true },
+            { text: 'Property & lease administration fees', muted: true },
+            { text: `- ${formatZar(noiSummary.annualManagementFeesZar, DEAL_MEMO_ZAR_OPTIONS)}` },
+          ],
+        },
+        {
+          isSummaryRow: true,
+          highlightBg: palette.surfaceLight,
+          cells: [
+            { text: 'NET OPERATING INCOME (NOI)', bold: true },
+            {
+              text: `Total OpEx: ${formatZar(noiSummary.totalOperatingExpensesZar, DEAL_MEMO_ZAR_OPTIONS)} | Net Yield: ${formatNetAnnualYield(noiSummary.netAnnualYield)}`,
+              muted: true,
+            },
+            {
+              text: `${formatZar(noiSummary.netOperatingIncomeZar, DEAL_MEMO_ZAR_OPTIONS)} / yr`,
+              bold: true,
+            },
+          ],
+        },
+      ]
+    );
+  } else {
+    ensurePageSpace(cursor, 34);
+    const emptyNoiBottom = cursor.y - 26;
+    cursor.page.drawRectangle({
+      x: cursor.marginX,
+      y: emptyNoiBottom,
+      width: cursor.contentWidth,
+      height: 26,
+      color: palette.surfaceLight,
+      borderColor: palette.dividerColor,
+      borderWidth: 0.5,
+    });
+    cursor.page.drawText(
+      'Net Annual Yield: Unavailable - no explicit NOI income and operating expense schedule has been entered.',
+      {
+        x: cursor.marginX + 10,
+        y: emptyNoiBottom + 9,
+        size: 7.5,
+        font: fontRegular,
+        color: palette.textMuted,
+      }
+    );
+    cursor.y = emptyNoiBottom - 12;
+  }
 
   // =========================================================================
   // SECTION 3: CADASTRAL EXTENT & DMS 2015 ZONING DEVELOPMENT ENVELOPE
@@ -670,7 +801,7 @@ export async function buildDealMemoPdfBytes(
   // =========================================================================
   drawSectionHeading(
     cursor,
-    `5. DUE DILIGENCE VERIFICATION AUDIT TRAIL (${verifiedCount}/${dueDiligenceList.length} VERIFIED)`,
+    `5. DUE DILIGENCE VERIFICATION AUDIT TRAIL (${documentBackedCount}/${dueDiligenceList.length} DOCUMENT-BACKED)`,
     undefined,
     60
   );
@@ -699,23 +830,32 @@ export async function buildDealMemoPdfBytes(
     drawWrappedTable(
       cursor,
       [
-        { header: 'Category', width: 78 },
-        { header: 'Verification Requirement', width: 165 },
-        { header: 'Status', width: 74, align: 'center' },
-        { header: 'Audit Notes / Reason Flagged', width: cursor.contentWidth - 317 },
+        { header: 'Category', width: 68 },
+        { header: 'Verification Requirement', width: 145 },
+        { header: 'Attestation Tier', width: 105, align: 'center' },
+        { header: 'Primary-Source Document & Audit Notes', width: cursor.contentWidth - 318 },
       ],
-      dueDiligenceList.map((item) => ({
-        highlightBg: item.status === 'verified' ? palette.successGreenBg : undefined,
-        cells: [
-          { text: item.category.toUpperCase(), muted: true },
-          { text: item.title, bold: true },
-          {
-            text: item.status.toUpperCase(),
-            pillTone: mapChecklistStatusToTone(item.status),
-          },
-          { text: item.notes || '-', muted: true },
-        ],
-      }))
+      dueDiligenceList.map((item) => {
+        const linkedAttachment = item.evidence
+          ? dealAttachments.find((att) => att.id === item.evidence?.attachmentId)
+          : undefined;
+        const evidenceDetail =
+          item.status === 'document_backed' && item.evidence
+            ? `${item.evidence.issuingAuthority} | Ref: ${item.evidence.documentReference} | Issued: ${item.evidence.issueDate} | Artifact: ${linkedAttachment?.name ?? item.evidence.attachmentId} | Reviewer: ${item.evidence.attestedByUid}${item.notes ? ` | ${item.notes}` : ''}`
+            : item.notes || '-';
+        return {
+          highlightBg: item.status === 'document_backed' ? palette.successGreenBg : undefined,
+          cells: [
+            { text: item.category.toUpperCase(), muted: true },
+            { text: item.title, bold: true },
+            {
+              text: formatChecklistStatusLabel(item.status).toUpperCase(),
+              pillTone: mapChecklistStatusToTone(item.status),
+            },
+            { text: evidenceDetail, muted: item.status !== 'document_backed' },
+          ],
+        };
+      })
     );
   }
 

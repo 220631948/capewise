@@ -47,6 +47,9 @@ import {
   deriveDealRatesData,
   deriveDealZoningInfo,
   deriveDueDiligenceSummary,
+  deriveUnderwritingNoiSummary,
+  formatNetAnnualYield,
+  validateDueDiligenceAttachmentFile,
   type DossierDealRecord,
 } from '../dossier/dealDossierDerivations';
 import { coctFY2025 } from '@/services/SpatialComputationService';
@@ -246,11 +249,17 @@ test('deriveDealZoningInfo fails closed without fabricating GR4 defaults when zo
   });
 });
 
-test('deriveDueDiligenceSummary handles missing dossiers, empty checklists, partial, and fully verified states', () => {
+test('deriveDueDiligenceSummary distinguishes document_backed from self_attested and normalizes legacy verified items', () => {
   assert.deepEqual(deriveDueDiligenceSummary(null), {
     spatialFindings: [],
     dueDiligenceList: [],
     verifiedCount: 0,
+    documentBackedCount: 0,
+    selfAttestedCount: 0,
+    waivedCount: 0,
+    pendingCount: 0,
+    unbackedCount: 0,
+    isDocumentBackedComplete: false,
     isAllVerified: false,
   });
 
@@ -262,33 +271,181 @@ test('deriveDueDiligenceSummary handles missing dossiers, empty checklists, part
     spatialFindings: [],
     dueDiligenceList: [],
     verifiedCount: 0,
+    documentBackedCount: 0,
+    selfAttestedCount: 0,
+    waivedCount: 0,
+    pendingCount: 0,
+    unbackedCount: 0,
+    isDocumentBackedComplete: false,
     isAllVerified: false,
   });
 
+  // Legacy 'verified' without attachment evidence normalizes to 'self_attested'
   const partialDossier = makeFrozenDossier();
   const partialSummary = deriveDueDiligenceSummary(partialDossier);
   assert.equal(partialSummary.spatialFindings.length, 1);
   assert.equal(partialSummary.dueDiligenceList.length, 2);
-  assert.equal(partialSummary.verifiedCount, 1);
+  assert.equal(partialSummary.dueDiligenceList[0].status, 'self_attested');
+  assert.equal(partialSummary.documentBackedCount, 0);
+  assert.equal(partialSummary.selfAttestedCount, 1);
+  assert.equal(partialSummary.pendingCount, 1);
+  assert.equal(partialSummary.unbackedCount, 2);
+  assert.equal(partialSummary.verifiedCount, 0);
+  assert.equal(partialSummary.isDocumentBackedComplete, false);
   assert.equal(partialSummary.isAllVerified, false);
 
-  const allVerifiedDossier = makeFrozenDossier({
+  // All legacy 'verified' items without attachments must NOT satisfy document-backed completion
+  const allLegacyVerifiedDossier = makeFrozenDossier({
     dueDiligenceChecklist: [
       { id: 'dd-1', title: 'Title deed', category: 'legal', status: 'verified' },
       { id: 'dd-2', title: 'Zoning cert', category: 'statutory', status: 'verified' },
     ],
   });
-  const verifiedSummary = deriveDueDiligenceSummary(allVerifiedDossier);
-  assert.equal(verifiedSummary.verifiedCount, 2);
-  assert.equal(verifiedSummary.isAllVerified, true);
+  const legacyVerifiedSummary = deriveDueDiligenceSummary(allLegacyVerifiedDossier);
+  assert.equal(legacyVerifiedSummary.selfAttestedCount, 2);
+  assert.equal(legacyVerifiedSummary.documentBackedCount, 0);
+  assert.equal(legacyVerifiedSummary.isDocumentBackedComplete, false);
+  assert.equal(legacyVerifiedSummary.isAllVerified, false);
 
+  // All items with complete primary-source evidence reach document_backed completion
+  const allDocumentBackedDossier = makeFrozenDossier({
+    dueDiligenceChecklist: [
+      {
+        id: 'dd-1',
+        title: 'Title deed',
+        category: 'legal',
+        status: 'document_backed',
+        evidence: {
+          attachmentId: 'att-1',
+          issuingAuthority: 'Cape Town Deeds Office',
+          documentReference: 'T12345/2025',
+          issueDate: '2026-10-01',
+          attestedByUid: 'uid-1',
+        },
+      },
+      {
+        id: 'dd-2',
+        title: 'Zoning cert',
+        category: 'statutory',
+        status: 'document_backed',
+        evidence: {
+          attachmentId: 'att-2',
+          issuingAuthority: 'City of Cape Town',
+          documentReference: 'ZC-2026-009',
+          issueDate: '2026-10-05',
+          attestedByUid: 'uid-1',
+        },
+      },
+    ],
+  });
+  const backedSummary = deriveDueDiligenceSummary(allDocumentBackedDossier);
+  assert.equal(backedSummary.documentBackedCount, 2);
+  assert.equal(backedSummary.selfAttestedCount, 0);
+  assert.equal(backedSummary.unbackedCount, 0);
+  assert.equal(backedSummary.verifiedCount, 2);
+  assert.equal(backedSummary.isDocumentBackedComplete, true);
+  assert.equal(backedSummary.isAllVerified, true);
+
+  // Waived items prevent document-backed completion
   const waivedDossier = makeFrozenDossier({
     dueDiligenceChecklist: [
-      { id: 'dd-1', title: 'Title deed', category: 'legal', status: 'verified' },
+      {
+        id: 'dd-1',
+        title: 'Title deed',
+        category: 'legal',
+        status: 'document_backed',
+        evidence: {
+          attachmentId: 'att-1',
+          issuingAuthority: 'Cape Town Deeds Office',
+          documentReference: 'T12345/2025',
+          issueDate: '2026-10-01',
+          attestedByUid: 'uid-1',
+        },
+      },
       { id: 'dd-2', title: 'Heritage', category: 'environmental', status: 'waived' },
     ],
   });
   const waivedSummary = deriveDueDiligenceSummary(waivedDossier);
-  assert.equal(waivedSummary.verifiedCount, 1);
+  assert.equal(waivedSummary.documentBackedCount, 1);
+  assert.equal(waivedSummary.waivedCount, 1);
+  assert.equal(waivedSummary.isDocumentBackedComplete, false);
   assert.equal(waivedSummary.isAllVerified, false);
+});
+
+test('deriveUnderwritingNoiSummary computes NOI and net yield from underwritingIncomeSchedule and fails closed when absent', () => {
+  const baseDeal = makeBaseDeal({ value: 10_000_000, zoning: 'GB1', zoningCode: 'GB1' });
+  assert.equal(deriveUnderwritingNoiSummary(baseDeal), null);
+  assert.equal(formatNetAnnualYield(null), 'Unavailable');
+  assert.equal(formatNetAnnualYield(undefined), 'Unavailable');
+  assert.equal(formatNetAnnualYield(7.45), '7.5%');
+
+  const rates = deriveDealRatesData(baseDeal);
+  const annualMunicipalRatesZar = rates.monthlyRatesZar * 12;
+  const dossierWithNoi = makeFrozenDossier({
+    underwritingIncomeSchedule: {
+      grossAnnualRentZar: 1_200_000,
+      incomeBasis: 'actual_lease',
+      vacancyRatePercent: 5,
+      annualMunicipalRatesZar,
+      annualLeviesZar: 48_000,
+      annualInsuranceZar: 24_000,
+      annualRepairsZar: 36_000,
+      annualManagementFeesZar: 60_000,
+    },
+  });
+
+  const noiSummary = deriveUnderwritingNoiSummary({
+    ...baseDeal,
+    evidenceDossier: dossierWithNoi,
+  });
+  assert.ok(noiSummary);
+  assert.equal(noiSummary.grossAnnualRentZar, 1_200_000);
+  assert.equal(noiSummary.vacancyAllowanceZar, 60_000);
+  assert.equal(noiSummary.effectiveGrossIncomeZar, 1_140_000);
+  assert.equal(noiSummary.annualMunicipalRatesZar, annualMunicipalRatesZar);
+  assert.equal(noiSummary.totalOperatingExpensesZar, annualMunicipalRatesZar + 48_000 + 24_000 + 36_000 + 60_000);
+  assert.equal(noiSummary.netOperatingIncomeZar, 1_140_000 - noiSummary.totalOperatingExpensesZar);
+  assert.equal(noiSummary.incomeBasis, 'actual_lease');
+  assert.equal(noiSummary.incomeBasisLabel, 'Actual Lease');
+  const expectedYield = Number.parseFloat(((noiSummary.netOperatingIncomeZar / 10_000_000) * 100).toFixed(1));
+  assert.equal(noiSummary.netAnnualYield, expectedYield);
+});
+
+test('validateDueDiligenceAttachmentFile enforces allowed MIME types and 10 MB size limit', () => {
+  assert.deepEqual(
+    validateDueDiligenceAttachmentFile({ name: 'deed.pdf', type: 'application/pdf', size: 1024 }),
+    { valid: true, error: null },
+  );
+  assert.deepEqual(
+    validateDueDiligenceAttachmentFile({ name: 'scan.png', type: 'image/png', size: 2048 }),
+    { valid: true, error: null },
+  );
+  assert.deepEqual(
+    validateDueDiligenceAttachmentFile({ name: 'photo.jpg', type: 'image/jpeg', size: 4096 }),
+    { valid: true, error: null },
+  );
+
+  const badMime = validateDueDiligenceAttachmentFile({
+    name: 'script.exe',
+    type: 'application/octet-stream',
+    size: 1024,
+  });
+  assert.equal(badMime.valid, false);
+  assert.match(badMime.error ?? '', /PDF, PNG, and JPEG/);
+
+  const emptyFile = validateDueDiligenceAttachmentFile({
+    name: 'empty.pdf',
+    type: 'application/pdf',
+    size: 0,
+  });
+  assert.equal(emptyFile.valid, false);
+  assert.match(emptyFile.error ?? '', /empty/i);
+
+  const hugeFile = validateDueDiligenceAttachmentFile({
+    name: 'huge.pdf',
+    type: 'application/pdf',
+    size: 11 * 1024 * 1024,
+  });
+  assert.equal(hugeFile.valid, false);
+  assert.match(hugeFile.error ?? '', /10 MB/);
 });

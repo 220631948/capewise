@@ -394,14 +394,51 @@ export function nextActionForStage(stage: DealStage): string {
 // Evidence-to-Decision Pipeline Dossier & Underwriting Contracts
 // ============================================================
 
+export type UnderwritingChecklistStatus =
+  | 'pending'
+  | 'self_attested'
+  | 'document_backed'
+  | 'waived'
+  /** Legacy status persisted prior to evidence-backed attestation; normalized to 'self_attested' on read when lacking attachment metadata. */
+  | 'verified';
+
+export interface ChecklistEvidenceMetadata {
+  attachmentId: string;
+  issuingAuthority: string;
+  documentReference: string;
+  issueDate: string;
+  attestedByUid: string;
+  attestedAt?: string;
+}
+
 export interface UnderwritingChecklistItem {
   id: string;
   title: string;
   category: 'legal' | 'cadastral' | 'statutory' | 'environmental' | 'financial';
-  status: 'pending' | 'verified' | 'waived';
+  status: UnderwritingChecklistStatus;
   notes?: string;
   verifiedAt?: string;
+  attestedByUid?: string;
+  evidence?: ChecklistEvidenceMetadata;
   requiredForStage?: DealStage;
+}
+
+export type UnderwritingIncomeBasis =
+  | 'actual_lease'
+  | 'market_comparable'
+  | 'pro_forma';
+
+export interface UnderwritingIncomeSchedule {
+  grossAnnualRentZar: number;
+  incomeBasis: UnderwritingIncomeBasis;
+  vacancyRatePercent: number;
+  annualMunicipalRatesZar: number;
+  annualLeviesZar: number;
+  annualInsuranceZar: number;
+  annualRepairsZar: number;
+  annualManagementFeesZar: number;
+  updatedAt?: string;
+  updatedByUid?: string;
 }
 
 export interface StatutoryUnderwritingSnapshot {
@@ -450,6 +487,7 @@ export interface DealEvidenceDossier {
   areaSqm?: number;
   areaTier?: DataConfidenceTier;
   statutoryUnderwriting: StatutoryUnderwritingSnapshot;
+  underwritingIncomeSchedule?: UnderwritingIncomeSchedule;
   zoningEnvelope?: ZoningEnvelopeSnapshot;
   spatialFindings: SpatialFindingSnapshot[];
   dueDiligenceChecklist: UnderwritingChecklistItem[];
@@ -496,6 +534,7 @@ export interface DealRecord {
     name: string;
     url: string;
     type: string;
+    sizeBytes?: number;
     uploadedAt: string;
   }>;
   [key: string]: unknown;

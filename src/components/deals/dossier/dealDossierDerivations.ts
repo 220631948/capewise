@@ -50,6 +50,8 @@ import type {
   DealRecord,
   SpatialFindingSnapshot,
   UnderwritingChecklistItem,
+  UnderwritingIncomeBasis,
+  UnderwritingIncomeSchedule,
 } from '@/types/domain';
 import { coctFY2025 } from '@/services/SpatialComputationService';
 import {
@@ -63,10 +65,34 @@ export type DossierDealRecord = DealRecord & {
   floorFactor?: number;
   capRate?: number;
   monthlyRatesZar?: number;
-  netAnnualYield?: number;
+  netAnnualYield?: number | null;
 };
 
 export const DEAL_DOSSIER_ZAR_OPTIONS = { fallback: 'R 0' } as const;
+
+export const ALLOWED_DUE_DILIGENCE_MIME_TYPES = [
+  'application/pdf',
+  'image/png',
+  'image/jpeg',
+] as const;
+
+export const MAX_DUE_DILIGENCE_ATTACHMENT_BYTES = 10 * 1024 * 1024; // 10 MB
+
+export const UNDERWRITING_INCOME_BASIS_LABELS: Record<UnderwritingIncomeBasis, string> = {
+  actual_lease: 'Actual Lease',
+  market_comparable: 'Market Comparable',
+  pro_forma: 'Pro Forma',
+};
+
+export type NormalizedChecklistStatus =
+  | 'pending'
+  | 'self_attested'
+  | 'document_backed'
+  | 'waived';
+
+export type NormalizedChecklistItem = Omit<UnderwritingChecklistItem, 'status'> & {
+  status: NormalizedChecklistStatus;
+};
 
 export interface DealRatesData {
   valuationZar: number;
@@ -86,9 +112,210 @@ export type DealZoningInfo = ResolvedDossierZoningInfo;
 
 export interface DealDueDiligenceSummary {
   spatialFindings: SpatialFindingSnapshot[];
-  dueDiligenceList: UnderwritingChecklistItem[];
+  dueDiligenceList: NormalizedChecklistItem[];
+  documentBackedCount: number;
+  selfAttestedCount: number;
+  waivedCount: number;
+  pendingCount: number;
+  unbackedCount: number;
+  /** Strictly equals documentBackedCount (never counts self-attested items). */
   verifiedCount: number;
+  /** True only when checklist is non-empty and every item is document_backed. */
+  isDocumentBackedComplete: boolean;
+  /** Alias for isDocumentBackedComplete. */
   isAllVerified: boolean;
+}
+
+export interface UnderwritingNoiSummary {
+  schedule: UnderwritingIncomeSchedule;
+  incomeBasis: UnderwritingIncomeBasis;
+  incomeBasisLabel: string;
+  grossAnnualRentZar: number;
+  vacancyRatePercent: number;
+  vacancyAllowanceZar: number;
+  effectiveGrossIncomeZar: number;
+  annualMunicipalRatesZar: number;
+  annualLeviesZar: number;
+  annualInsuranceZar: number;
+  annualRepairsZar: number;
+  annualManagementFeesZar: number;
+  totalOperatingExpensesZar: number;
+  netOperatingIncomeZar: number;
+  netAnnualYield: number | null;
+}
+
+export interface AttachmentValidationResult {
+  valid: boolean;
+  error: string | null;
+}
+
+/**
+ * Validates uploaded primary-source due-diligence files against allowed MIME types
+ * (PDF, PNG, JPEG) and maximum size limits before storing references on DealRecord.attachments.
+ */
+export function validateDueDiligenceAttachmentFile(file: {
+  type: string;
+  size: number;
+  name?: string;
+}): AttachmentValidationResult {
+  const mime = String(file.type ?? '').trim().toLowerCase();
+  if (!(ALLOWED_DUE_DILIGENCE_MIME_TYPES as readonly string[]).includes(mime)) {
+    return {
+      valid: false,
+      error: 'Only PDF, PNG, and JPEG primary-source documents are allowed.',
+    };
+  }
+  if (!Number.isFinite(file.size) || file.size <= 0) {
+    return {
+      valid: false,
+      error: 'Uploaded file is empty.',
+    };
+  }
+  if (file.size > MAX_DUE_DILIGENCE_ATTACHMENT_BYTES) {
+    return {
+      valid: false,
+      error: 'File exceeds the 10 MB maximum size limit.',
+    };
+  }
+  return { valid: true, error: null };
+}
+
+/**
+ * Checks whether a checklist item carries complete primary-source document metadata.
+ */
+export function hasValidChecklistEvidence(item: UnderwritingChecklistItem): boolean {
+  const ev = item.evidence;
+  if (!ev) return false;
+  return (
+    typeof ev.attachmentId === 'string' &&
+    ev.attachmentId.trim().length > 0 &&
+    typeof ev.issuingAuthority === 'string' &&
+    ev.issuingAuthority.trim().length > 0 &&
+    typeof ev.documentReference === 'string' &&
+    ev.documentReference.trim().length > 0 &&
+    typeof ev.issueDate === 'string' &&
+    ev.issueDate.trim().length > 0 &&
+    typeof ev.attestedByUid === 'string' &&
+    ev.attestedByUid.trim().length > 0
+  );
+}
+
+/**
+ * Read-normalizes a checklist item so legacy `status: 'verified'` (or malformed
+ * `document_backed`) without attachment metadata always normalizes to `'self_attested'`.
+ */
+export function normalizeChecklistItem(
+  item: UnderwritingChecklistItem,
+): NormalizedChecklistItem {
+  const hasEvidence = hasValidChecklistEvidence(item);
+  let normalizedStatus: NormalizedChecklistStatus;
+
+  if (item.status === 'document_backed') {
+    normalizedStatus = hasEvidence ? 'document_backed' : 'self_attested';
+  } else if (item.status === 'verified') {
+    normalizedStatus = hasEvidence ? 'document_backed' : 'self_attested';
+  } else if (item.status === 'self_attested') {
+    normalizedStatus = 'self_attested';
+  } else if (item.status === 'waived') {
+    normalizedStatus = 'waived';
+  } else {
+    normalizedStatus = 'pending';
+  }
+
+  return {
+    ...item,
+    status: normalizedStatus,
+  };
+}
+
+export function formatChecklistStatusLabel(status: NormalizedChecklistStatus): string {
+  switch (status) {
+    case 'document_backed':
+      return 'Document-Backed';
+    case 'self_attested':
+      return 'Self-Attested (No Document)';
+    case 'waived':
+      return 'Waived';
+    case 'pending':
+    default:
+      return 'Pending';
+  }
+}
+
+export function formatNetAnnualYield(yieldPct: number | null | undefined): string {
+  if (typeof yieldPct !== 'number' || !Number.isFinite(yieldPct)) {
+    return 'Unavailable';
+  }
+  return `${yieldPct.toFixed(1)}%`;
+}
+
+/**
+ * Computes transparent NOI and net annual yield strictly from an explicit
+ * `underwritingIncomeSchedule`. Fails closed to `null` when absent.
+ */
+export function deriveUnderwritingNoiSummary(
+  deal: Pick<DealRecord, 'value' | 'evidenceDossier'>,
+): UnderwritingNoiSummary | null {
+  const schedule = deal.evidenceDossier?.underwritingIncomeSchedule;
+  if (!schedule) return null;
+
+  const grossAnnualRentZar = Number(schedule.grossAnnualRentZar);
+  if (!Number.isFinite(grossAnnualRentZar) || grossAnnualRentZar < 0) {
+    return null;
+  }
+
+  const rawVacancy = Number(schedule.vacancyRatePercent);
+  const vacancyRatePercent = Number.isFinite(rawVacancy)
+    ? Math.min(100, Math.max(0, rawVacancy))
+    : 0;
+  const vacancyRate = vacancyRatePercent / 100;
+
+  const annualMunicipalRatesZar = Math.max(0, Number(schedule.annualMunicipalRatesZar) || 0);
+  const annualLeviesZar = Math.max(0, Number(schedule.annualLeviesZar) || 0);
+  const annualInsuranceZar = Math.max(0, Number(schedule.annualInsuranceZar) || 0);
+  const annualRepairsZar = Math.max(0, Number(schedule.annualRepairsZar) || 0);
+  const annualManagementFeesZar = Math.max(0, Number(schedule.annualManagementFeesZar) || 0);
+
+  const vacancyAllowanceZar = grossAnnualRentZar * vacancyRate;
+  const effectiveGrossIncomeZar = grossAnnualRentZar * (1 - vacancyRate);
+  const totalOperatingExpensesZar =
+    annualMunicipalRatesZar +
+    annualLeviesZar +
+    annualInsuranceZar +
+    annualRepairsZar +
+    annualManagementFeesZar;
+  const netOperatingIncomeZar = effectiveGrossIncomeZar - totalOperatingExpensesZar;
+
+  const acquisitionValue = Number(deal.value) || 0;
+  const netAnnualYield =
+    acquisitionValue > 0
+      ? Number.parseFloat(((netOperatingIncomeZar / acquisitionValue) * 100).toFixed(1))
+      : null;
+
+  const incomeBasis: UnderwritingIncomeBasis =
+    schedule.incomeBasis === 'actual_lease' ||
+    schedule.incomeBasis === 'market_comparable' ||
+    schedule.incomeBasis === 'pro_forma'
+      ? schedule.incomeBasis
+      : 'pro_forma';
+
+  return {
+    schedule,
+    incomeBasis,
+    incomeBasisLabel: UNDERWRITING_INCOME_BASIS_LABELS[incomeBasis],
+    grossAnnualRentZar,
+    vacancyRatePercent,
+    vacancyAllowanceZar,
+    effectiveGrossIncomeZar,
+    annualMunicipalRatesZar,
+    annualLeviesZar,
+    annualInsuranceZar,
+    annualRepairsZar,
+    annualManagementFeesZar,
+    totalOperatingExpensesZar,
+    netOperatingIncomeZar,
+    netAnnualYield,
+  };
 }
 
 /**
@@ -149,19 +376,42 @@ export function deriveDealZoningInfo(deal: DossierDealRecord): DealZoningInfo {
 
 /**
  * Summarize spatial findings and due-diligence verification counts for a dossier.
+ * Normalizes legacy `status: 'verified'` items without attachment metadata to `'self_attested'`
+ * and gates `isDocumentBackedComplete` / `isAllVerified` strictly on all items reaching `'document_backed'`.
  */
 export function deriveDueDiligenceSummary(
   dossier?: DealEvidenceDossier | null,
 ): DealDueDiligenceSummary {
   const spatialFindings = dossier?.spatialFindings ?? [];
-  const dueDiligenceList = dossier?.dueDiligenceChecklist ?? [];
-  const verifiedCount = dueDiligenceList.filter(item => item.status === 'verified').length;
-  const isAllVerified = dueDiligenceList.length > 0 && verifiedCount === dueDiligenceList.length;
+  const rawList = dossier?.dueDiligenceChecklist ?? [];
+  const dueDiligenceList = rawList.map(normalizeChecklistItem);
+
+  let documentBackedCount = 0;
+  let selfAttestedCount = 0;
+  let waivedCount = 0;
+  let pendingCount = 0;
+
+  for (const item of dueDiligenceList) {
+    if (item.status === 'document_backed') documentBackedCount += 1;
+    else if (item.status === 'self_attested') selfAttestedCount += 1;
+    else if (item.status === 'waived') waivedCount += 1;
+    else pendingCount += 1;
+  }
+
+  const unbackedCount = dueDiligenceList.length - documentBackedCount;
+  const isDocumentBackedComplete =
+    dueDiligenceList.length > 0 && documentBackedCount === dueDiligenceList.length;
 
   return {
     spatialFindings,
     dueDiligenceList,
-    verifiedCount,
-    isAllVerified,
+    documentBackedCount,
+    selfAttestedCount,
+    waivedCount,
+    pendingCount,
+    unbackedCount,
+    verifiedCount: documentBackedCount,
+    isDocumentBackedComplete,
+    isAllVerified: isDocumentBackedComplete,
   };
 }

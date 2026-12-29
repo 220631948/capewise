@@ -78,6 +78,9 @@ import {
   deriveDealRatesData,
   deriveDealZoningInfo,
   deriveDueDiligenceSummary,
+  deriveUnderwritingNoiSummary,
+  formatChecklistStatusLabel,
+  formatNetAnnualYield,
   type DossierDealRecord,
 } from '@/components/deals/dossier/dealDossierDerivations';
 
@@ -110,8 +113,18 @@ export const DealMemoPDFReport = ({ deal, branding, ref }: DealMemoPDFReportProp
 
   const zoningInfo = React.useMemo(() => deriveDealZoningInfo(deal), [deal]);
 
-  const { spatialFindings, dueDiligenceList, verifiedCount, isAllVerified } =
-    deriveDueDiligenceSummary(dossier);
+  const noiSummary = React.useMemo(() => deriveUnderwritingNoiSummary(deal), [deal]);
+
+  const {
+    spatialFindings,
+    dueDiligenceList,
+    documentBackedCount,
+    selfAttestedCount,
+    unbackedCount,
+    isDocumentBackedComplete,
+  } = deriveDueDiligenceSummary(dossier);
+
+  const dealAttachments = deal.attachments ?? [];
 
   return (
     <div
@@ -154,7 +167,12 @@ export const DealMemoPDFReport = ({ deal, branding, ref }: DealMemoPDFReportProp
           </div>
           <div className="text-right font-mono text-[10px] text-slate-600 space-y-0.5">
             <div><span className="font-semibold">Date Generated:</span> {formatDate(dossier?.capturedAt)}</div>
-            <div><span className="font-semibold">Snapshot:</span> {dossier ? `v${dossier.snapshotVersion} (Audit-Proof)` : 'Live Draft'}</div>
+            <div>
+              <span className="font-semibold">Snapshot:</span>{' '}
+              {dossier
+                ? `v${dossier.snapshotVersion} (${isDocumentBackedComplete ? 'Document-Backed' : 'Advisory Draft'})`
+                : 'Advisory Draft'}
+            </div>
             <div><span className="font-semibold">Deal ID:</span> <span className="text-slate-800">{deal.id.slice(0, 8)}</span></div>
             <div><span className="font-semibold">Fiscal Roll:</span> {ratesData.fiscalYear}</div>
           </div>
@@ -163,31 +181,31 @@ export const DealMemoPDFReport = ({ deal, branding, ref }: DealMemoPDFReportProp
 
       {/* Compliance / Due Diligence Status Banner */}
       <div className={`p-3 rounded-lg mb-6 border flex items-center justify-between ${
-        isAllVerified
+        isDocumentBackedComplete
           ? 'bg-emerald-50 border-emerald-300 text-emerald-900'
           : 'bg-amber-50 border-amber-300 text-amber-900'
       }`}>
         <div className="flex items-center gap-2">
-          {isAllVerified ? (
+          {isDocumentBackedComplete ? (
             <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0" />
           ) : (
             <AlertTriangle className="w-5 h-5 text-amber-600 shrink-0" />
           )}
           <div>
             <div className="font-bold text-xs uppercase tracking-wide">
-              {isAllVerified
-                ? 'Statutory Due Diligence: Fully Verified & Audit-Proof'
-                : `Statutory Due Diligence: Advisory Notice (${dueDiligenceList.length - verifiedCount} Pending Verification)`}
+              {isDocumentBackedComplete
+                ? 'Statutory Due Diligence: Document-Backed Due Diligence Complete'
+                : `Statutory Due Diligence: Advisory Notice — Advisory Draft (${unbackedCount} Without Primary-Source Document${selfAttestedCount > 0 ? `, ${selfAttestedCount} Self-Attested` : ''})`}
             </div>
             <p className="text-[10px] opacity-90">
-              {isAllVerified
-                ? 'All mandatory cadastral title deeds, zoning certificates, and statutory valuations have been verified against City of Cape Town records.'
-                : 'This acquisition memo contains unverified cadastral or statutory items. Review Section 5 for outstanding due-diligence requirements before final commitment.'}
+              {isDocumentBackedComplete
+                ? 'All mandatory due-diligence items link to user-supplied primary-source artifacts listed in Section 5. Disclosure: CapeWise records user-supplied documents and does not perform live Cape Town Deeds Office or City of Cape Town registry queries.'
+                : 'This acquisition memo is an Advisory Draft containing due-diligence items without primary-source document attachments. Review Section 5 before final commitment. CapeWise does not perform live Deeds Office or City of Cape Town registry queries.'}
             </p>
           </div>
         </div>
         <div className="font-mono text-xs font-bold shrink-0 ml-4">
-          {verifiedCount} / {dueDiligenceList.length} Verified
+          {documentBackedCount} / {dueDiligenceList.length} Document-Backed
         </div>
       </div>
 
@@ -224,7 +242,9 @@ export const DealMemoPDFReport = ({ deal, branding, ref }: DealMemoPDFReportProp
             </div>
             <div className="bg-white p-2 rounded border border-slate-200">
               <span className="text-[9px] text-slate-500 uppercase font-mono block">Target Net Yield</span>
-              <span className="text-sm font-bold text-amber-700 font-mono">{deal.netAnnualYield ?? 8.5}%</span>
+              <span className={`text-sm font-bold font-mono ${noiSummary?.netAnnualYield != null ? 'text-amber-700' : 'text-slate-500'}`}>
+                {formatNetAnnualYield(noiSummary?.netAnnualYield)}
+              </span>
             </div>
             <div className="bg-white p-2 rounded border border-slate-200">
               <span className="text-[9px] text-slate-500 uppercase font-mono block">Pipeline Stage</span>
@@ -295,6 +315,83 @@ export const DealMemoPDFReport = ({ deal, branding, ref }: DealMemoPDFReportProp
             </tbody>
           </Table>
         </div>
+      </div>
+
+      {/* Section 2B: NOI Underwriting Summary */}
+      <div className="mb-6">
+        <h2 id="deal-memo-noi-heading" className="text-xs font-bold uppercase tracking-wider text-slate-800 border-b border-slate-300 pb-1 mb-2.5 flex items-center gap-1.5 font-mono">
+          <Building2 className="w-3.5 h-3.5 text-sky-700" />
+          NOI Underwriting Summary
+        </h2>
+        {noiSummary ? (
+          <div className="border border-slate-200 rounded-lg overflow-hidden">
+            <Table disableWrapper aria-labelledby="deal-memo-noi-heading" className="w-full text-[11px] text-left">
+              <thead className="bg-slate-100 text-slate-700 font-mono text-[10px] uppercase border-b border-slate-200">
+                <tr>
+                  <TableHead className="h-auto p-2 font-bold text-slate-700">Line Item</TableHead>
+                  <TableHead className="h-auto p-2 font-bold text-slate-700">Basis / Notes</TableHead>
+                  <TableHead className="h-auto p-2 font-bold text-slate-700 text-right">Annual Amount (ZAR)</TableHead>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 font-mono">
+                <tr>
+                  <td className="p-2 font-semibold">Gross Annual Rental Income</td>
+                  <td className="p-2 text-slate-600 font-sans text-[10px]">Declared Basis: {noiSummary.incomeBasisLabel}</td>
+                  <td className="p-2 text-right font-bold text-slate-900">{formatZar(noiSummary.grossAnnualRentZar, DEAL_DOSSIER_ZAR_OPTIONS)}</td>
+                </tr>
+                <tr>
+                  <td className="p-2 font-semibold">Less: Vacancy Allowance</td>
+                  <td className="p-2 text-slate-600 font-sans text-[10px]">{noiSummary.vacancyRatePercent}% of gross annual rental income</td>
+                  <td className="p-2 text-right text-slate-700">- {formatZar(noiSummary.vacancyAllowanceZar, DEAL_DOSSIER_ZAR_OPTIONS)}</td>
+                </tr>
+                <tr className="bg-slate-50/70">
+                  <td className="p-2 font-semibold">Effective Gross Income (EGI)</td>
+                  <td className="p-2 text-slate-600 font-sans text-[10px]">Gross rent net of vacancy allowance</td>
+                  <td className="p-2 text-right font-semibold text-slate-900">{formatZar(noiSummary.effectiveGrossIncomeZar, DEAL_DOSSIER_ZAR_OPTIONS)}</td>
+                </tr>
+                <tr>
+                  <td className="p-2 font-semibold">Annual Municipal Rates</td>
+                  <td className="p-2 text-slate-600 font-sans text-[10px]">Canonical CoCT FY2025 MPRA schedule</td>
+                  <td className="p-2 text-right text-slate-800">- {formatZar(noiSummary.annualMunicipalRatesZar, DEAL_DOSSIER_ZAR_OPTIONS)}</td>
+                </tr>
+                <tr>
+                  <td className="p-2 font-semibold">Levies</td>
+                  <td className="p-2 text-slate-600 font-sans text-[10px]">Body corporate / estate / HOA levies</td>
+                  <td className="p-2 text-right text-slate-800">- {formatZar(noiSummary.annualLeviesZar, DEAL_DOSSIER_ZAR_OPTIONS)}</td>
+                </tr>
+                <tr>
+                  <td className="p-2 font-semibold">Insurance</td>
+                  <td className="p-2 text-slate-600 font-sans text-[10px]">Building & landlord liability insurance</td>
+                  <td className="p-2 text-right text-slate-800">- {formatZar(noiSummary.annualInsuranceZar, DEAL_DOSSIER_ZAR_OPTIONS)}</td>
+                </tr>
+                <tr>
+                  <td className="p-2 font-semibold">Repairs & Maintenance</td>
+                  <td className="p-2 text-slate-600 font-sans text-[10px]">Annualized repairs and preventative maintenance</td>
+                  <td className="p-2 text-right text-slate-800">- {formatZar(noiSummary.annualRepairsZar, DEAL_DOSSIER_ZAR_OPTIONS)}</td>
+                </tr>
+                <tr>
+                  <td className="p-2 font-semibold">Management Fees</td>
+                  <td className="p-2 text-slate-600 font-sans text-[10px]">Property & lease administration fees</td>
+                  <td className="p-2 text-right text-slate-800">- {formatZar(noiSummary.annualManagementFeesZar, DEAL_DOSSIER_ZAR_OPTIONS)}</td>
+                </tr>
+                <tr className="bg-slate-50 font-bold border-t border-slate-300">
+                  <td className="p-2 text-slate-950 uppercase">Net Operating Income (NOI)</td>
+                  <td className="p-2 text-[10px] text-slate-600 font-normal font-sans">
+                    Total OpEx: {formatZar(noiSummary.totalOperatingExpensesZar, DEAL_DOSSIER_ZAR_OPTIONS)} · Net Yield: <strong className="font-mono text-amber-800">{formatNetAnnualYield(noiSummary.netAnnualYield)}</strong>
+                  </td>
+                  <td className="p-2 text-right text-sm text-emerald-800 font-mono">
+                    {formatZar(noiSummary.netOperatingIncomeZar, DEAL_DOSSIER_ZAR_OPTIONS)} / yr
+                  </td>
+                </tr>
+              </tbody>
+            </Table>
+          </div>
+        ) : (
+          <div className="p-3 bg-slate-50 border border-dashed border-slate-300 rounded text-slate-600 text-[11px]">
+            <span className="font-semibold text-slate-800">Net Annual Yield: Unavailable.</span>{' '}
+            No explicit NOI income and operating expense schedule has been entered for this deal.
+          </div>
+        )}
       </div>
 
       {/* Section 3: Cadastral Extent & Zoning Development Envelope */}
@@ -397,7 +494,7 @@ export const DealMemoPDFReport = ({ deal, branding, ref }: DealMemoPDFReportProp
       <div className="mb-8">
         <h2 id="deal-memo-diligence-heading" className="text-xs font-bold uppercase tracking-wider text-slate-800 border-b border-slate-300 pb-1 mb-2.5 flex items-center gap-1.5 font-mono">
           <CheckCircle2 className="w-3.5 h-3.5 text-sky-700" />
-          5. Due Diligence Verification Audit Trail ({verifiedCount}/{dueDiligenceList.length} Verified)
+          5. Due Diligence Verification Audit Trail ({documentBackedCount}/{dueDiligenceList.length} Document-Backed)
         </h2>
         {dueDiligenceList.length === 0 ? (
           <div className="p-3 bg-slate-50 border border-dashed border-slate-300 rounded text-center text-slate-500 text-[11px]">
@@ -410,29 +507,48 @@ export const DealMemoPDFReport = ({ deal, branding, ref }: DealMemoPDFReportProp
                 <tr>
                   <TableHead className="h-auto p-2 font-bold text-slate-700">Item Category</TableHead>
                   <TableHead className="h-auto p-2 font-bold text-slate-700">Verification Requirement</TableHead>
-                  <TableHead className="h-auto p-2 font-bold text-slate-700 text-center">Status</TableHead>
-                  <TableHead className="h-auto p-2 font-bold text-slate-700">Audit Notes / Reason Flagged</TableHead>
+                  <TableHead className="h-auto p-2 font-bold text-slate-700 text-center">Attestation Tier</TableHead>
+                  <TableHead className="h-auto p-2 font-bold text-slate-700">Primary-Source Document & Audit Notes</TableHead>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {dueDiligenceList.map((item) => (
-                  <tr key={item.id} className={item.status === 'verified' ? 'bg-emerald-50/30' : ''}>
-                    <td className="p-2 font-mono uppercase text-[9px] text-slate-500">{item.category}</td>
-                    <td className="p-2 font-semibold text-slate-800">{item.title}</td>
-                    <td className="p-2 text-center">
-                      <span className={`inline-block px-1.5 py-0.5 rounded text-[9px] font-mono font-bold uppercase ${
-                        item.status === 'verified'
-                          ? 'bg-emerald-100 text-emerald-800 border border-emerald-300'
-                          : item.status === 'waived'
-                          ? 'bg-slate-100 text-slate-600 border border-slate-300'
-                          : 'bg-amber-100 text-amber-800 border border-amber-300'
-                      }`}>
-                        {item.status}
-                      </span>
-                    </td>
-                    <td className="p-2 text-slate-600 italic">{item.notes || '—'}</td>
-                  </tr>
-                ))}
+                {dueDiligenceList.map((item) => {
+                  const linkedAttachment = item.evidence
+                    ? dealAttachments.find((att) => att.id === item.evidence?.attachmentId)
+                    : undefined;
+                  return (
+                    <tr key={item.id} className={item.status === 'document_backed' ? 'bg-emerald-50/30' : ''}>
+                      <td className="p-2 font-mono uppercase text-[9px] text-slate-500">{item.category}</td>
+                      <td className="p-2 font-semibold text-slate-800">{item.title}</td>
+                      <td className="p-2 text-center">
+                        <span className={`inline-block px-1.5 py-0.5 rounded text-[9px] font-mono font-bold uppercase ${
+                          item.status === 'document_backed'
+                            ? 'bg-emerald-100 text-emerald-800 border border-emerald-300'
+                            : item.status === 'waived'
+                            ? 'bg-slate-100 text-slate-600 border border-slate-300'
+                            : 'bg-amber-100 text-amber-800 border border-amber-300'
+                        }`}>
+                          {formatChecklistStatusLabel(item.status)}
+                        </span>
+                      </td>
+                      <td className="p-2 text-slate-600">
+                        {item.status === 'document_backed' && item.evidence ? (
+                          <div className="space-y-0.5 font-mono text-[9px] text-slate-700">
+                            <div>
+                              <span className="font-semibold">{item.evidence.issuingAuthority}</span> · Ref: {item.evidence.documentReference} · Issued: {item.evidence.issueDate}
+                            </div>
+                            <div className="text-slate-500">
+                              Artifact: {linkedAttachment?.name ?? item.evidence.attachmentId} · Reviewer: {item.evidence.attestedByUid}
+                            </div>
+                            {item.notes && <div className="font-sans italic text-slate-500">{item.notes}</div>}
+                          </div>
+                        ) : (
+                          <span className="italic">{item.notes || '—'}</span>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </Table>
           </div>

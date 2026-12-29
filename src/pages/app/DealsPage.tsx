@@ -309,9 +309,8 @@ export default function DealsPage() {
   const [activeDossierDeal, setActiveDossierDeal] = useState<(DealRecord & {
     zoning: string;
     floorFactor: number;
-    capRate: number;
     monthlyRatesZar: number;
-    netAnnualYield: number;
+    netAnnualYield: number | null;
     priority: DealPriority;
   }) | null>(null);
 
@@ -390,7 +389,7 @@ export default function DealsPage() {
     return [...filteredDeals].sort((a, b) => {
       let aVal: unknown = (a as unknown as Record<string, unknown>)[sortField] ?? 0;
       let bVal: unknown = (b as unknown as Record<string, unknown>)[sortField] ?? 0;
-      if (sortField === 'yield') { aVal = a.netAnnualYield; bVal = b.netAnnualYield; }
+      if (sortField === 'yield') { aVal = a.netAnnualYield ?? -Infinity; bVal = b.netAnnualYield ?? -Infinity; }
       else if (sortField === 'rates') { aVal = a.monthlyRatesZar; bVal = b.monthlyRatesZar; }
       if (typeof aVal === 'string') { aVal = (aVal as string).toLowerCase(); bVal = String(bVal).toLowerCase(); }
       if ((aVal as number) < (bVal as number)) return sortOrder === 'asc' ? -1 : 1;
@@ -413,10 +412,14 @@ export default function DealsPage() {
     return enrichedDeals.length > 0 ? Math.round(totalPipelineValue / enrichedDeals.length) : 0;
   }, [enrichedDeals, totalPipelineValue, isUsingFixtures]);
   const avgYield = useMemo(() => {
-    if (isUsingFixtures) return '0.0';
-    if (enrichedDeals.length === 0) return '0.0';
-    const totalYield = enrichedDeals.reduce((sum, d) => sum + (d.netAnnualYield || 0), 0);
-    return (totalYield / enrichedDeals.length).toFixed(1);
+    if (isUsingFixtures) return null;
+    const withYield = enrichedDeals.filter(
+      (d): d is typeof d & { netAnnualYield: number } =>
+        typeof d.netAnnualYield === 'number' && Number.isFinite(d.netAnnualYield),
+    );
+    if (withYield.length === 0) return null;
+    const totalYield = withYield.reduce((sum, d) => sum + d.netAnnualYield, 0);
+    return (totalYield / withYield.length).toFixed(1);
   }, [enrichedDeals, isUsingFixtures]);
   // DEMO-only rollup for banner (never mixed into production totals above).
   const demoPipelineValue = useMemo(() => {
@@ -809,7 +812,7 @@ export default function DealsPage() {
           <div className="bg-surface-100 border border-surface-200 rounded-2xl p-4 sm:p-5 backdrop-blur-xl shadow-xs"><div className="flex items-center justify-between text-xs text-surface-700 font-mono mb-2"><span>Total Pipeline Value</span><DollarSign className="h-4 w-4 text-state-success" aria-hidden /></div><div className="text-xl sm:text-2xl lg:text-3xl font-bold font-mono text-surface-900">{formatZar(totalPipelineValue)}</div><div className="text-[11px] text-state-success mt-1 font-mono flex items-center gap-1"><Sparkles className="h-3 w-3" aria-hidden /> Indexed to GV2025 Roll</div></div>
           <div className="bg-surface-100 border border-surface-200 rounded-2xl p-4 sm:p-5 backdrop-blur-xl shadow-xs"><div className="flex items-center justify-between text-xs text-surface-700 font-mono mb-2"><span>Active Parcels Under Review</span><Building2 className="h-4 w-4 text-primary-400" aria-hidden /></div><div className="text-xl sm:text-2xl lg:text-3xl font-bold font-mono text-surface-900">{activeDealsCount} <span className="text-xs sm:text-sm font-normal text-surface-700">Active</span></div><div className="text-[11px] text-surface-500 mt-1 font-mono">Across Western Cape Metro · {filteredDeals.length} filtered</div></div>
           <div className="bg-surface-100 border border-surface-200 rounded-2xl p-4 sm:p-5 backdrop-blur-xl shadow-xs"><div className="flex items-center justify-between text-xs text-surface-700 font-mono mb-2"><span>Average Acquisition Extent</span><TrendingUp className="h-4 w-4 text-primary-400" aria-hidden /></div><div className="text-xl sm:text-2xl lg:text-3xl font-bold font-mono text-surface-900">{formatZar(avgDealValue)}</div><div className="text-[11px] text-primary-400 mt-1 font-mono flex items-center gap-1"><ShieldCheck className="h-3 w-3" aria-hidden /> 100% Provenance Audit Trail</div></div>
-          <div className="bg-surface-100 border border-surface-200 rounded-2xl p-4 sm:p-5 backdrop-blur-xl shadow-xs"><div className="flex items-center justify-between text-xs text-surface-700 font-mono mb-2"><span>Average Projected Yield</span><Percent className="h-4 w-4 text-state-warning" aria-hidden /></div><div className="text-xl sm:text-2xl lg:text-3xl font-bold font-mono text-surface-900">{avgYield}% <span className="text-xs sm:text-sm font-normal text-surface-700">Net Return</span></div><div className="text-[11px] text-state-warning mt-1 font-mono">Net of CoCT Rates & Services</div></div>
+          <div className="bg-surface-100 border border-surface-200 rounded-2xl p-4 sm:p-5 backdrop-blur-xl shadow-xs"><div className="flex items-center justify-between text-xs text-surface-700 font-mono mb-2"><span>Average Underwritten Yield</span><Percent className="h-4 w-4 text-state-warning" aria-hidden /></div><div className="text-xl sm:text-2xl lg:text-3xl font-bold font-mono text-surface-900">{avgYield != null ? <>{avgYield}% <span className="text-xs sm:text-sm font-normal text-surface-700">Net Return</span></> : <span className="text-surface-500">Unavailable</span>}</div><div className="text-[11px] text-state-warning mt-1 font-mono">From Explicit NOI Schedules</div></div>
         </section>
 
         <PipelineFunnel
@@ -878,8 +881,8 @@ export default function DealsPage() {
         {viewMode === 'kanban' && (
           <KanbanBoard
             stages={PIPELINE_STAGES}
-            deals={enrichedDeals as unknown as Array<DealRecord & { zoning: string; floorFactor: number; capRate: number; monthlyRatesZar: number; netAnnualYield: number; priority: DealPriority }>}
-            filteredDeals={filteredDeals as unknown as Array<DealRecord & { zoning: string; floorFactor: number; capRate: number; monthlyRatesZar: number; netAnnualYield: number; priority: DealPriority }>}
+            deals={enrichedDeals as unknown as Array<DealRecord & { zoning: string; floorFactor: number; monthlyRatesZar: number; netAnnualYield: number | null; priority: DealPriority }>}
+            filteredDeals={filteredDeals as unknown as Array<DealRecord & { zoning: string; floorFactor: number; monthlyRatesZar: number; netAnnualYield: number | null; priority: DealPriority }>}
             pendingDealIds={pendingDealIds}
             isSyncingPending={isSyncingPending}
             onRetrySync={(dealId) => handleRetrySync(dealId)}
@@ -1263,8 +1266,8 @@ export default function DealsPage() {
                             </td>
                           )}
                           {visibleColumns.yield && (
-                            <td className={cn(rowPadding, 'font-mono text-state-warning font-semibold', fontSize)}>
-                              {deal.netAnnualYield}%
+                            <td className={cn(rowPadding, 'font-mono font-semibold', deal.netAnnualYield != null ? 'text-state-warning' : 'text-surface-500', fontSize)}>
+                              {deal.netAnnualYield != null ? `${deal.netAnnualYield.toFixed(1)}%` : 'Unavailable'}
                             </td>
                           )}
                           {visibleColumns.assignee && (

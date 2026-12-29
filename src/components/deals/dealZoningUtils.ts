@@ -55,27 +55,22 @@ export const UNVERIFIED_ZONING_CODE = 'UNVERIFIED';
 
 const KNOWN_DMS_CODES = new Set(COCT_DMS_ZONING_OPTIONS.map((opt) => opt.code.toUpperCase()));
 
-interface StructuredZoningMetrics {
-  floorFactor: number;
-  capRate: number;
-}
-
-const STRUCTURED_ZONING_METRICS: Record<string, StructuredZoningMetrics> = {
-  SR1: { floorFactor: 1.0, capRate: 8.2 },
-  SR2: { floorFactor: 1.0, capRate: 8.2 },
-  GR1: { floorFactor: 0.9, capRate: 8.8 },
-  GR2: { floorFactor: 1.0, capRate: 8.8 },
-  GR4: { floorFactor: 1.5, capRate: 8.8 },
-  GB1: { floorFactor: 1.5, capRate: 9.8 },
-  GB3: { floorFactor: 3.0, capRate: 9.8 },
-  GB5: { floorFactor: 4.0, capRate: 9.8 },
-  MU1: { floorFactor: 2.0, capRate: 10.4 },
-  MU2: { floorFactor: 2.5, capRate: 10.4 },
-  LB1: { floorFactor: 1.0, capRate: 9.8 },
-  CO1: { floorFactor: 1.2, capRate: 8.2 },
-  OS1: { floorFactor: 0.05, capRate: 6.5 },
-  GI1: { floorFactor: 2.0, capRate: 9.8 },
-  AG: { floorFactor: 0.2, capRate: 6.5 },
+const STRUCTURED_ZONING_FLOOR_FACTORS: Record<string, number> = {
+  SR1: 1.0,
+  SR2: 1.0,
+  GR1: 0.9,
+  GR2: 1.0,
+  GR4: 1.5,
+  GB1: 1.5,
+  GB3: 3.0,
+  GB5: 4.0,
+  MU1: 2.0,
+  MU2: 2.5,
+  LB1: 1.0,
+  CO1: 1.2,
+  OS1: 0.05,
+  GI1: 2.0,
+  AG: 0.2,
 };
 
 function parseLeadingNumber(raw?: string): number | undefined {
@@ -120,51 +115,60 @@ export function buildZoningEnvelopeFromCode(rawCode?: string | null): ZoningEnve
     };
   }
 
-  const metrics = STRUCTURED_ZONING_METRICS[code];
+  const floorFactor = STRUCTURED_ZONING_FLOOR_FACTORS[code];
   return {
     zoningCode: code,
-    floorFactor: metrics?.floorFactor,
+    floorFactor,
     riskTier: DataConfidenceTier.ESTIMATED,
   };
 }
 
-function getStructuredMetrics(code: string, envelopeFloorFactor?: number): StructuredZoningMetrics {
-  const known = STRUCTURED_ZONING_METRICS[code];
-  const fallbackCapRate =
-    code.startsWith('MU')
-      ? 10.4
-      : code.startsWith('GB') || code.startsWith('LB') || code.startsWith('GI')
-        ? 9.8
-        : code.startsWith('GR')
-          ? 8.8
-          : code === 'AG' || code.startsWith('OS')
-            ? 6.5
-            : 8.2;
+function getStructuredFloorFactor(code: string, envelopeFloorFactor?: number): number {
+  if (typeof envelopeFloorFactor === 'number' && Number.isFinite(envelopeFloorFactor)) {
+    return envelopeFloorFactor;
+  }
+  return STRUCTURED_ZONING_FLOOR_FACTORS[code] ?? 0;
+}
 
-  const floorFactor =
-    typeof envelopeFloorFactor === 'number' && Number.isFinite(envelopeFloorFactor)
-      ? envelopeFloorFactor
-      : known?.floorFactor ?? 0;
+function computeNetAnnualYieldFromSchedule(deal: DealRecord): number | null {
+  const schedule = deal.evidenceDossier?.underwritingIncomeSchedule;
+  if (!schedule) return null;
 
-  return {
-    floorFactor,
-    capRate: known?.capRate ?? fallbackCapRate,
-  };
+  const grossAnnualRentZar = Number(schedule.grossAnnualRentZar);
+  const acquisitionValue = Number(deal.value) || 0;
+  if (!Number.isFinite(grossAnnualRentZar) || grossAnnualRentZar < 0 || acquisitionValue <= 0) {
+    return null;
+  }
+
+  const rawVacancy = Number(schedule.vacancyRatePercent);
+  const vacancyRate = Number.isFinite(rawVacancy)
+    ? Math.min(100, Math.max(0, rawVacancy)) / 100
+    : 0;
+
+  const totalOpex =
+    Math.max(0, Number(schedule.annualMunicipalRatesZar) || 0) +
+    Math.max(0, Number(schedule.annualLeviesZar) || 0) +
+    Math.max(0, Number(schedule.annualInsuranceZar) || 0) +
+    Math.max(0, Number(schedule.annualRepairsZar) || 0) +
+    Math.max(0, Number(schedule.annualManagementFeesZar) || 0);
+
+  const noi = grossAnnualRentZar * (1 - vacancyRate) - totalOpex;
+  return Number.parseFloat(((noi / acquisitionValue) * 100).toFixed(1));
 }
 
 export type EnrichedDealRecord = DealRecord & {
   zoning: string;
   floorFactor: number;
-  capRate: number;
   monthlyRatesZar: number;
   priority: DealPriority;
-  netAnnualYield: number;
+  netAnnualYield: number | null;
 };
 
 /**
  * Enriches a DealRecord using ONLY structured zoning fields
- * (evidenceDossier.zoningEnvelope.zoningCode -> deal.zoningCode -> UNVERIFIED)
- * and canonical SpatialComputationService.computeValuationMatrix FY2025 rates.
+ * (evidenceDossier.zoningEnvelope.zoningCode -> deal.zoningCode -> UNVERIFIED),
+ * canonical SpatialComputationService.computeValuationMatrix FY2025 rates,
+ * and explicit evidenceDossier.underwritingIncomeSchedule NOI (failing closed to null).
  */
 export function enrichDealWithStructuredZoning(deal: DealRecord): EnrichedDealRecord {
   const structuredCode =
@@ -172,26 +176,21 @@ export function enrichDealWithStructuredZoning(deal: DealRecord): EnrichedDealRe
     normalizeStructuredZoningCode(deal.zoningCode);
 
   const zoning = structuredCode || UNVERIFIED_ZONING_CODE;
-  const metrics = structuredCode
-    ? getStructuredMetrics(structuredCode, deal.evidenceDossier?.zoningEnvelope?.floorFactor)
-    : { floorFactor: 0, capRate: 8.2 };
+  const floorFactor = structuredCode
+    ? getStructuredFloorFactor(structuredCode, deal.evidenceDossier?.zoningEnvelope?.floorFactor)
+    : 0;
 
   const coct = SpatialComputationService.computeValuationMatrix(deal.value || 0, zoning, '2025');
   const monthlyRatesZar = coct.monthlyPropertyRatesZar;
-  const estimatedGrossAnnualRent = Math.round((deal.value || 0) * (metrics.capRate / 100));
-  const netAnnualYield =
-    (deal.value || 0) > 0
-      ? ((estimatedGrossAnnualRent - monthlyRatesZar * 12) / deal.value) * 100
-      : 0;
+  const netAnnualYield = computeNetAnnualYieldFromSchedule(deal);
 
   return {
     ...deal,
     zoning,
-    floorFactor: metrics.floorFactor,
-    capRate: metrics.capRate,
+    floorFactor,
     monthlyRatesZar,
     priority: ((deal as unknown as { priority?: DealPriority }).priority || 'Medium') as DealPriority,
-    netAnnualYield: Number.parseFloat(Number(netAnnualYield).toFixed(1)),
+    netAnnualYield,
   };
 }
 

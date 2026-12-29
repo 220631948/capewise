@@ -114,7 +114,7 @@ export interface DealExportRecord {
   priority?: string;
   value: number;
   monthlyRatesZar?: number;
-  netAnnualYield?: number;
+  netAnnualYield?: number | null;
   ownerUid?: string;
   assignedTo?: string[];
   createdAt?: unknown;
