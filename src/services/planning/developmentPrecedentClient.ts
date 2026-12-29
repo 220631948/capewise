@@ -95,6 +95,23 @@ export function buildDevelopmentPrecedentUrl(identity: ParcelPrecedentIdentity):
   return `/api/planning/parcels/${encodeURIComponent(sg)}/development-precedent?${params.toString()}`;
 }
 
+/**
+ * Build the public read-only screener endpoint URL for guests and /building-plans.
+ * Returns null when erfNumber or suburb is missing.
+ */
+export function buildPublicBuildingPlanScreenUrl(
+  identity: Pick<ParcelPrecedentIdentity, 'erfNumber' | 'suburb'>,
+): string | null {
+  const erf = identity.erfNumber?.trim();
+  const suburb = identity.suburb?.trim();
+  if (!erf || !suburb) return null;
+  const params = new URLSearchParams({
+    erfNumber: erf,
+    suburb,
+  });
+  return `/api/public/building-plans/screen?${params.toString()}`;
+}
+
 async function defaultGetToken(): Promise<string | null> {
   try {
     const { auth } = await import('@/lib/firebase');
@@ -104,23 +121,12 @@ async function defaultGetToken(): Promise<string | null> {
   }
 }
 
-export async function fetchDevelopmentPrecedent(
-  identity: ParcelPrecedentIdentity,
-  deps: DevelopmentPrecedentClientDeps = {},
+async function executePrecedentRequest(
+  url: string,
+  headers: Record<string, string>,
+  fetchImpl: typeof fetch,
+  timeoutMs: number,
 ): Promise<DevelopmentPrecedentFetchOutcome> {
-  const url = buildDevelopmentPrecedentUrl(identity);
-  if (!url) {
-    return { kind: 'error', status: null, message: 'Parcel identity incomplete: erf number and suburb are required.' };
-  }
-
-  const fetchImpl = deps.fetchImpl ?? fetch;
-  const getToken = deps.getToken ?? defaultGetToken;
-  const timeoutMs = deps.timeoutMs ?? DEFAULT_TIMEOUT_MS;
-
-  const token = await getToken();
-  const headers: Record<string, string> = { Accept: 'application/json' };
-  if (token) headers['Authorization'] = `Bearer ${token}`;
-
   let response: Response;
   try {
     response = await fetchImpl(url, {
@@ -147,9 +153,57 @@ export async function fetchDevelopmentPrecedent(
   }
   if (response.status === 401) return { kind: 'unauthorized' };
   if (response.status === 403) return { kind: 'forbidden' };
+  if (response.status === 429) {
+    return {
+      kind: 'error',
+      status: 429,
+      message: body?.message ?? 'Too many building plan screening requests. Please wait a few minutes and try again.',
+    };
+  }
   return {
     kind: 'error',
     status: response.status,
     message: body?.message ?? `Development precedent request failed (HTTP ${response.status}).`,
   };
+}
+
+/**
+ * Query the free, rate-limited public building-plan screener endpoint without
+ * requiring authentication.
+ */
+export async function fetchPublicBuildingPlanScreen(
+  identity: Pick<ParcelPrecedentIdentity, 'erfNumber' | 'suburb'>,
+  deps: Omit<DevelopmentPrecedentClientDeps, 'getToken'> = {},
+): Promise<DevelopmentPrecedentFetchOutcome> {
+  const url = buildPublicBuildingPlanScreenUrl(identity);
+  if (!url) {
+    return { kind: 'error', status: null, message: 'Parcel identity incomplete: erf number and suburb are required.' };
+  }
+
+  const fetchImpl = deps.fetchImpl ?? fetch;
+  const timeoutMs = deps.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+  return executePrecedentRequest(url, { Accept: 'application/json' }, fetchImpl, timeoutMs);
+}
+
+export async function fetchDevelopmentPrecedent(
+  identity: ParcelPrecedentIdentity,
+  deps: DevelopmentPrecedentClientDeps = {},
+): Promise<DevelopmentPrecedentFetchOutcome> {
+  const fetchImpl = deps.fetchImpl ?? fetch;
+  const getToken = deps.getToken ?? defaultGetToken;
+  const timeoutMs = deps.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+
+  const token = await getToken();
+  const url = token
+    ? buildDevelopmentPrecedentUrl(identity)
+    : buildPublicBuildingPlanScreenUrl(identity);
+
+  if (!url) {
+    return { kind: 'error', status: null, message: 'Parcel identity incomplete: erf number and suburb are required.' };
+  }
+
+  const headers: Record<string, string> = { Accept: 'application/json' };
+  if (token) headers['Authorization'] = `Bearer ${token}`;
+
+  return executePrecedentRequest(url, headers, fetchImpl, timeoutMs);
 }

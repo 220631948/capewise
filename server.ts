@@ -590,7 +590,10 @@ import {
 } from './src/server/routes/productionSpaRoutes.ts';
 import { createSurveyRouter } from './src/server/routes/surveyRoutes.ts';
 import { createEnvironmentalRiskRouter } from './src/server/routes/environmentalRiskRoutes.ts';
-import { createDevelopmentPrecedentRouter } from './src/server/routes/developmentPrecedentRoutes.ts';
+import {
+  createDevelopmentPrecedentRouter,
+  handlePublicBuildingPlanScreenRequest,
+} from './src/server/routes/developmentPrecedentRoutes.ts';
 import { registerPlacesRoutes } from './src/server/routes/placesRoutes.ts';
 import { registerHealthRoute } from './src/server/routes/healthRoute.ts';
 import { createAccessibilityRouter } from './src/server/routes/accessibilityRoutes.ts';
@@ -810,6 +813,23 @@ const pmtilesDescriptorLimiter = rateLimit({
   windowMs: 1 * 60 * 1000,
   max: 120,
   message: { code: "RATE_LIMITED", message: "Too many cadastral tile descriptor requests, try again later." },
+  validate: {
+    trustProxy: false,
+    forwardedHeader: false
+  }
+});
+
+// Public read-only building plan screener limiter: protects the upstream CoCT
+// ArcGIS FeatureServer from unauthenticated traffic spikes.
+const publicBuildingPlansLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 60,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: {
+    code: "RATE_LIMITED",
+    message: "Too many building plan screening requests. Please wait a few minutes and try again."
+  },
   validate: {
     trustProxy: false,
     forwardedHeader: false
@@ -5511,6 +5531,9 @@ async function startServer() {
   app.use(createEnvironmentalRiskRouter(requireAuth()));
   app.use('/api/planning/parcels', mapsLimiter);
   app.use(createDevelopmentPrecedentRouter(requireAuth()));
+  app.get('/api/public/building-plans/screen', publicBuildingPlansLimiter, (req, res) => {
+    void handlePublicBuildingPlanScreenRequest(req, res);
+  });
   app.use('/api/accessibility/scorecard', mapsLimiter);
   app.use(createAccessibilityRouter(undefined, requireAuth()));
   app.use('/api/raster/stac', mapsLimiter);

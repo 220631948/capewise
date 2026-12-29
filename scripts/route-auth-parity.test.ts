@@ -207,6 +207,7 @@ test('PBI-001: Public endpoints must remain accessible without requireAuth()', (
     { method: 'get', path: '/api/context/air-quality' },
     { method: 'post', path: '/api/support/tickets' },
     { method: 'get', path: '/api/invite/preview' },
+    { method: 'get', path: '/api/public/building-plans/screen' },
   ];
 
   for (const ep of publicEndpoints) {
@@ -221,6 +222,26 @@ test('PBI-001: Public endpoints must remain accessible without requireAuth()', (
       `Public route ${ep.method.toUpperCase()} ${ep.path} must not require authentication. Got middleware chain: ${middlewareChain.trim()}`
     );
   }
+});
+
+test('Public building plan screener route must remain guest-reachable, rate-limited, and preserve parcel route auth', () => {
+  const middlewareChain = extractRouteRegistration('get', '/api/public/building-plans/screen');
+  assert.ok(
+    middlewareChain !== null,
+    'Route GET /api/public/building-plans/screen must exist in server.ts'
+  );
+  assert.ok(
+    middlewareChain.includes('publicBuildingPlansLimiter'),
+    `GET /api/public/building-plans/screen must be guarded by publicBuildingPlansLimiter. Got: ${middlewareChain.trim()}`
+  );
+  assert.ok(
+    !middlewareChain.includes('requireAuth(') && !middlewareChain.includes('adminRequireRole('),
+    `GET /api/public/building-plans/screen must remain guest-reachable. Got: ${middlewareChain.trim()}`
+  );
+  assert.ok(
+    serverContent.includes('createDevelopmentPrecedentRouter(requireAuth())'),
+    'Authenticated GET /api/planning/parcels/:sg26/development-precedent must keep requireAuth()'
+  );
 });
 
 test('Public support ticket intake must remain guest-reachable and rate-limited', () => {
