@@ -14,7 +14,7 @@
  *     repository substantiates; no invented benchmarks, ROI or accuracy figures
  *   - Provide onboarding CTAs that are either guest-reachable or labelled
  *     sign-in required
- *   - Per-persona LandingMiniMap (180px) over a sample parcel + zoning code
+ *   - Per-persona ParcelSchematicPreview (180px) over a sample parcel + zoning code
  *   - Deterministic spatial pipeline tag list per persona
  *
  * ARCHITECTURE ROLE:
@@ -26,7 +26,7 @@
  *
  * DEPENDENCIES:
  *   - React (useState); motion/react; lucide-react icons; react-router Link
- *   - ./LandingMiniMap (lazy)
+ *   - ./ParcelSchematicPreview (lazy, zero @turf/* imports)
  *   - @/components/ui/SkeletonBlock
  *   - @/components/landing/DataSourceChip
  *   - @/components/landing/spatial/SpatialPrimitives
@@ -36,6 +36,8 @@
  *   Output: Rendered industry capability breakdown with mini-map and pipeline
  *
  * CHANGE NOTES:
+ *   - 2026-12-29: Switched from LandingMiniMap to zero-Turf ParcelSchematicPreview so
+ *     CustomerSolutionsSection has no static or dynamic reference to vendor-turf.
  *   - 2026-10-09 truthfulness pass: removed all four unbenchmarked headline
  *     metrics (a speed multiplier, a parcel-match rate, a completeness rate
  *     and a query-latency figure). No benchmark, dataset or test in this repo
@@ -131,7 +133,7 @@ import {
   GeoBadge,
 } from "@/components/landing/spatial/SpatialPrimitives";
 
-const LandingMiniMap = React.lazy(() => import("./LandingMiniMap"));
+const ParcelSchematicPreview = React.lazy(() => import("./ParcelSchematicPreview"));
 
 interface PersonaSolution {
   id: string;
@@ -410,7 +412,7 @@ export const CustomerSolutionsSection: React.FC = () => {
                     </div>
                   }
                 >
-                  <LandingMiniMap
+                  <ParcelSchematicPreview
                     center={current.center}
                     erfNumber={current.erfNumber}
                     zoningCode={current.zoningCode}

@@ -26,6 +26,7 @@
  *     and focused footer links on / are never obscured by fixed landing overlays (WCAG 2.2 SC 2.4.11).
  *   - 2026-12-21: Offset motion toggle below sticky header and mobile navigation row on <md viewports
  *     so it never overlaps the mobile CATALOG link.
+ *   - 2026-12-29: Added optional onSkipLinkIntent callback on focus/click of #commercial-sections skip link to warm top commercial chunks.
  * ============================================================
  */
 
@@ -37,12 +38,14 @@ import { useMotionPreference } from '@/contexts/MotionPreferenceContext';
 export interface A11yManagerProps {
   activeActLabel?: string;
   onToggleMotion?: (reduced: boolean) => void;
+  onSkipLinkIntent?: (eventKind: 'focus' | 'click') => void;
   className?: string;
 }
 
 export const A11yManager: React.FC<A11yManagerProps> = ({
   activeActLabel = '',
   onToggleMotion,
+  onSkipLinkIntent,
   className = '',
 }) => {
   const { isMotionReduced, setMotionReduced } = useMotionPreference();
@@ -68,6 +71,8 @@ export const A11yManager: React.FC<A11yManagerProps> = ({
       {/* ── Accessible Skip Links (WCAG 2.4.1 Bypass Blocks) ────────── */}
       <a
         href="#commercial-sections"
+        onFocus={() => onSkipLinkIntent?.('focus')}
+        onClick={() => onSkipLinkIntent?.('click')}
         className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-[100] inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-primary-500 bg-surface-950 px-4 py-2 text-xs font-bold uppercase tracking-wider text-white shadow-2xl focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
       >
         <FastForward className="h-3.5 w-3.5 text-primary-400" aria-hidden="true" />
