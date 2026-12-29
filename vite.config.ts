@@ -86,6 +86,10 @@
  *   - 2026-12-23: Removed static vendor-icons manualChunk so lucide-react icons
  *     code-split per route (keeping 40+ authenticated workspace/routeManifest
  *     icons out of the eager `/` landing preload graph).
+ *   - 2026-12-29: Pinned Vite's virtual `vite/preload-helper` module into
+ *     `vendor-react` (priority 25) in `codeSplitting.groups` so Rolldown does
+ *     not absorb `__vitePreload` into `vendor-motion` and cause the entry
+ *     `index-*.js` chunk to statically import `vendor-motion` (`qa:lazy-chunks`).
  *
  * AI AGENT NOTES:
  *   - Keep the `@` alias consistent with tsconfig paths (tsconfig.json).
@@ -249,6 +253,15 @@ export default defineConfig(() => {
           // group; every other module id still routes through manualChunks().
           codeSplitting: {
             groups: [
+              // Pin Vite's virtual preload-helper (`__vitePreload`) into vendor-react
+              // so Rolldown cannot absorb it into vendor-motion (which also uses
+              // dynamic imports), which would otherwise force index-*.js to statically
+              // import vendor-motion and violate qa:lazy-chunks.
+              {
+                name: 'vendor-react',
+                test: /\0?vite\/preload-helper/,
+                priority: 25,
+              },
               {
                 name: 'vendor-react',
                 test: /\/node_modules\/(?:react|react-dom|react-router|react-is|scheduler|use-sync-external-store|prop-types|tslib|@radix-ui\/react-slot|@radix-ui\/react-compose-refs)(?:\/|$)/,
