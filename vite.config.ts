@@ -86,6 +86,10 @@
  *   - 2026-12-23: Removed static vendor-icons manualChunk so lucide-react icons
  *     code-split per route (keeping 40+ authenticated workspace/routeManifest
  *     icons out of the eager `/` landing preload graph).
+ *   - 2026-12-29: Pinned Vite's internal `\0vite/preload-helper.js` into
+ *     vendor-react (both manualChunks and codeSplitting.groups) so Vite 8
+ *     Rolldown never absorbs it into vendor-motion and forces an eager static
+ *     import of vendor-motion from the entry bundle `index-*.js`.
  *
  * AI AGENT NOTES:
  *   - Keep the `@` alias consistent with tsconfig paths (tsconfig.json).
@@ -113,6 +117,9 @@ import {defineConfig} from 'vite';
 /** Route a node_modules id to a named chunk, or return undefined to use default. */
 function manualChunks(id: string): string | undefined {
   // ── React core & router (vendor-react) ─────────────────────────────────────
+  // Pin Vite's internal `\0vite/preload-helper.js` here so Rolldown never
+  // absorbs it into a lazy vendor chunk (e.g. vendor-motion), which would
+  // force the entry bundle `index-*.js` to statically import that lazy chunk.
   if (
     id.includes('/node_modules/react/') ||
     id.endsWith('/node_modules/react') ||
@@ -122,7 +129,8 @@ function manualChunks(id: string): string | undefined {
     id.includes('/node_modules/react-is/') ||
     id.includes('/node_modules/scheduler/') ||
     id.includes('/node_modules/use-sync-external-store/') ||
-    id.includes('/node_modules/prop-types/')
+    id.includes('/node_modules/prop-types/') ||
+    id.endsWith('vite/preload-helper.js')
   ) {
     return 'vendor-react';
   }
@@ -251,7 +259,7 @@ export default defineConfig(() => {
             groups: [
               {
                 name: 'vendor-react',
-                test: /\/node_modules\/(?:react|react-dom|react-router|react-is|scheduler|use-sync-external-store|prop-types|tslib|@radix-ui\/react-slot|@radix-ui\/react-compose-refs)(?:\/|$)/,
+                test: /(?:\/node_modules\/(?:react|react-dom|react-router|react-is|scheduler|use-sync-external-store|prop-types|tslib|@radix-ui\/react-slot|@radix-ui\/react-compose-refs)(?:\/|$)|vite\/preload-helper\.js$)/,
                 priority: 20,
               },
               {
