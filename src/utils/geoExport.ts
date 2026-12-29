@@ -34,6 +34,7 @@
  *     CSV string, KML XML string, or AutoCAD R2000 ASCII DXF string
  *
  * CHANGE NOTES:
+ *   - 2026-12-29: Replaced explicit `any` types in CSV and KML export helpers with structural GeoJSON types.
  *   - CSV lat/lng for polygons use the first ring's first coordinate (approximate).
  *   - CSV string values are double-quoted with escaped quotes.
  *   - DXF maps South African Lo19 Westing/Southing (y, x) to right-handed CAD
@@ -111,7 +112,25 @@ export function mapRegistryCategoryToDxfLayer(category: string | undefined | nul
       return 'ZONING_OVERLAY';
   }
 }
-export function convertGeoJsonToCsv(geojson: any): string {
+interface GeoExportGeometryLike {
+  type?: string;
+  coordinates?: unknown;
+}
+
+interface GeoExportFeatureLike {
+  id?: string | number;
+  properties?: Record<string, unknown> | null;
+  geometry?: GeoExportGeometryLike | null;
+}
+
+interface GeoExportInputLike {
+  features?: GeoExportFeatureLike[];
+  id?: string | number;
+  properties?: Record<string, unknown> | null;
+  geometry?: GeoExportGeometryLike | null;
+}
+
+export function convertGeoJsonToCsv(geojson: GeoExportInputLike | null | undefined): string {
   if (!geojson || !geojson.features || geojson.features.length === 0) {
     return 'id,latitude,longitude,properties\n';
   }
@@ -120,7 +139,7 @@ export function convertGeoJsonToCsv(geojson: any): string {
   
   // Collect all unique property keys
   const propKeysSet = new Set<string>();
-  features.forEach((f: any) => {
+  features.forEach((f: GeoExportFeatureLike) => {
     if (f.properties) {
       Object.keys(f.properties).forEach(k => propKeysSet.add(k));
     }
@@ -130,20 +149,21 @@ export function convertGeoJsonToCsv(geojson: any): string {
   // Headers: id, latitude, longitude, and then the property keys
   const headers = ['id', 'latitude', 'longitude', ...propKeys];
   
-  const rows = features.map((f: any) => {
+  const rows = features.map((f: GeoExportFeatureLike) => {
     let lat = '';
     let lng = '';
     
     if (f.geometry) {
       if (f.geometry.type === 'Point') {
-        lng = String(f.geometry.coordinates[0]);
-        lat = String(f.geometry.coordinates[1]);
+        const pt = f.geometry.coordinates as number[];
+        lng = String(pt[0]);
+        lat = String(pt[1]);
       } else if (f.geometry.type === 'Polygon' || f.geometry.type === 'MultiPolygon') {
         // Compute approximate centroid from first ring coord boundary for CSV plotting
         try {
           const coords = f.geometry.type === 'Polygon' 
-            ? f.geometry.coordinates[0][0]
-            : f.geometry.coordinates[0][0][0];
+            ? (f.geometry.coordinates as number[][][])[0][0]
+            : (f.geometry.coordinates as number[][][][])[0][0][0];
           if (coords) {
             lng = String(coords[0]);
             lat = String(coords[1]);
@@ -153,7 +173,7 @@ export function convertGeoJsonToCsv(geojson: any): string {
         }
       } else if (f.geometry.type === 'LineString' || f.geometry.type === 'MultiPoint') {
         try {
-          const coords = f.geometry.coordinates[0];
+          const coords = (f.geometry.coordinates as number[][])[0];
           if (coords) {
             lng = String(coords[0]);
             lat = String(coords[1]);
@@ -163,7 +183,7 @@ export function convertGeoJsonToCsv(geojson: any): string {
         }
       } else if (f.geometry.type === 'MultiLineString') {
         try {
-          const coords = f.geometry.coordinates[0]?.[0];
+          const coords = (f.geometry.coordinates as number[][][])[0]?.[0];
           if (coords) {
             lng = String(coords[0]);
             lat = String(coords[1]);
@@ -192,7 +212,7 @@ export function convertGeoJsonToCsv(geojson: any): string {
   return [headers.join(','), ...rows].join('\n');
 }
 
-export function convertGeoJsonToKml(geojson: any): string {
+export function convertGeoJsonToKml(geojson: GeoExportInputLike | null | undefined): string {
   let kml = `<?xml version="1.0" encoding="UTF-8"?>\n`;
   kml += `<kml xmlns="http://www.opengis.net/kml/2.2">\n`;
   kml += `  <Document>\n`;
@@ -201,7 +221,7 @@ export function convertGeoJsonToKml(geojson: any): string {
 
   const features = geojson?.features || (geojson ? [geojson] : []);
 
-  features.forEach((f: any, idx: number) => {
+  features.forEach((f: GeoExportFeatureLike, idx: number) => {
     const name = f.properties?.title || f.properties?.erfNumber || f.properties?.name || f.id || `Feature_${idx + 1}`;
     const desc = Object.entries(f.properties || {})
       .map(([k, v]) => `<b>${k}:</b> ${typeof v === 'object' ? JSON.stringify(v) : v}`)
@@ -216,14 +236,15 @@ export function convertGeoJsonToKml(geojson: any): string {
       const coords = f.geometry.coordinates;
 
       if (type === 'Point') {
+        const pt = coords as number[];
         kml += `      <Point>\n`;
-        kml += `        <coordinates>${coords[0]},${coords[1]},0</coordinates>\n`;
+        kml += `        <coordinates>${pt[0]},${pt[1]},0</coordinates>\n`;
         kml += `      </Point>\n`;
       } else if (type === 'LineString') {
         kml += `      <LineString>\n`;
         kml += `        <tessellate>1</tessellate>\n`;
         kml += `        <coordinates>\n`;
-        coords.forEach((coord: number[]) => {
+        (coords as number[][]).forEach((coord: number[]) => {
           kml += `          ${coord[0]},${coord[1]},0\n`;
         });
         kml += `        </coordinates>\n`;
@@ -233,7 +254,7 @@ export function convertGeoJsonToKml(geojson: any): string {
         kml += `        <outerBoundaryIs>\n`;
         kml += `          <LinearRing>\n`;
         kml += `            <coordinates>\n`;
-        coords[0].forEach((coord: number[]) => {
+        (coords as number[][][])[0].forEach((coord: number[]) => {
           kml += `              ${coord[0]},${coord[1]},0\n`;
         });
         kml += `            </coordinates>\n`;
@@ -242,7 +263,7 @@ export function convertGeoJsonToKml(geojson: any): string {
         kml += `      </Polygon>\n`;
       } else if (type === 'MultiPoint') {
         kml += `      <MultiGeometry>\n`;
-        coords.forEach((coord: number[]) => {
+        (coords as number[][]).forEach((coord: number[]) => {
           kml += `        <Point>\n`;
           kml += `          <coordinates>${coord[0]},${coord[1]},0</coordinates>\n`;
           kml += `        </Point>\n`;
@@ -250,7 +271,7 @@ export function convertGeoJsonToKml(geojson: any): string {
         kml += `      </MultiGeometry>\n`;
       } else if (type === 'MultiLineString') {
         kml += `      <MultiGeometry>\n`;
-        coords.forEach((lineCoords: number[][]) => {
+        (coords as number[][][]).forEach((lineCoords: number[][]) => {
           kml += `        <LineString>\n`;
           kml += `          <tessellate>1</tessellate>\n`;
           kml += `          <coordinates>\n`;
@@ -263,7 +284,7 @@ export function convertGeoJsonToKml(geojson: any): string {
         kml += `      </MultiGeometry>\n`;
       } else if (type === 'MultiPolygon') {
         kml += `      <MultiGeometry>\n`;
-        coords.forEach((polygonCoords: any) => {
+        (coords as number[][][][]).forEach((polygonCoords: number[][][]) => {
           kml += `        <Polygon>\n`;
           kml += `          <outerBoundaryIs>\n`;
           kml += `            <LinearRing>\n`;
