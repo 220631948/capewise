@@ -40,6 +40,8 @@
  *     Tabbed parcel analysis UI; bookmark/compare updates; unified PDF dossier export
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Embedded lazy-loaded SsruEligibilityCard in the Zoning tab
+ *     below the authoritative zoning record.
  *   - 2026-12-27: Wrapped ParcelDetailPage in shared ParcelDetailProvider so child
  *     panels (RatesServicesScorecard, ComparableSalesPanel) read one strict cadastre
  *     lookup; removed duplicate FutureValuationMLPanel mount from market tab;
@@ -114,6 +116,11 @@ import { fetchWithAuthRetry } from '@/utils/apiConfig';
 
 const AIZoningPanel = lazy(() =>
   import('@/components/property/AIZoningPanel').then((m) => ({ default: m.AIZoningPanel }))
+);
+const SsruEligibilityCard = lazy(() =>
+  import('@/components/planning/SsruEligibilityCard').then((m) => ({
+    default: m.SsruEligibilityCard,
+  }))
 );
 const PriceForecastChart = lazy(() =>
   import('@/components/charts/PriceForecastChart').then((m) => ({ default: m.PriceForecastChart }))
@@ -877,6 +884,28 @@ const ParcelDetailPageContent = () => {
                 )}
               </div>
             </div>
+
+            <Suspense fallback={<TabPanelSkeleton heightClass="h-56" />}>
+              <SsruEligibilityCard
+                zoningCode={parcelData?.zoning || 'Unspecified'}
+                erfAreaSqm={
+                  Number(
+                    parcelData?.properties?.SHAPE_Area ??
+                      parcelData?.properties?.Shape__Area ??
+                      parcelData?.areaSqm ??
+                      0,
+                  ) || 0
+                }
+                opwDesc={
+                  typeof parcelData?.zoningFeature?.properties?.OPW_DESC === 'string'
+                    ? parcelData.zoningFeature.properties.OPW_DESC
+                    : typeof parcelData?.properties?.OPW_DESC === 'string'
+                      ? parcelData.properties.OPW_DESC
+                      : null
+                }
+                erfLabel={parcelData?.erfNumber ? `Erf ${parcelData.erfNumber}` : undefined}
+              />
+            </Suspense>
 
             <Suspense fallback={<TabPanelSkeleton heightClass="h-48" />}>
               <AIZoningPanel

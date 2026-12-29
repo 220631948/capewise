@@ -32,6 +32,8 @@
  *
  * CHANGE NOTES:
  *   - 2026-10-14: Created for PBI-026 / FEAT-PERM-001 PermitWise Permitting Engine.
+ *   - 2026-12-28: Added SR2/GR2 parkingRules and setback schedules, third-dwelling
+ *     rights, 8-12 unit SSRU eligibility thresholds, and SSRU INTENT_MAPPINGS.
  *
  * AI AGENT NOTES:
  *   - All statutory notices must explicitly state that findings are indicative
@@ -74,6 +76,24 @@ export interface DmsUseEntry {
   description?: string;
 }
 
+export interface DmsSsruSizeBand {
+  maxErfAreaSqm: number | null; // null denotes upper open-ended band
+  maxUnits: number;
+  label: string;
+}
+
+export interface DmsSsruRules {
+  eligible: boolean;
+  thirdDwellingStatus: 'primary_right' | 'additional_use' | 'consent_required' | 'not_applicable';
+  minUnits: number;
+  maxUnits: number;
+  asOfRightDwellings: number;
+  sizeBandCaps: DmsSsruSizeBand[];
+  fireWallZeroSetbackThresholdM: number;
+  dcRebateIndicativeEligible: boolean;
+  policyReference: string;
+}
+
 export interface DmsZoneRules {
   code: string;
   name: string;
@@ -93,6 +113,7 @@ export interface DmsZoneRules {
     pt1Ratio?: number;
     pt2Ratio?: number;
   };
+  ssruRules?: DmsSsruRules;
 }
 
 export type RegulatoryStatus =
@@ -164,6 +185,34 @@ export const DMS_2015_RULES_MATRIX: Record<string, DmsZoneRules> = {
           },
         ],
         description: 'Secondary self-contained residential unit ("granny flat").',
+      },
+      {
+        useName: 'Third dwelling',
+        sectionReference: 'CoCT MPBL Item 21(b) / MPBL §35',
+        conditions: [
+          'MPBL §35',
+          'Subject to erf coverage ceiling, height, and parking compliance',
+          'Building plans and municipal services capacity check required',
+        ],
+        scaleConditions: [
+          {
+            metric: 'floor_area_sqm',
+            max: 120,
+            policyNote: 'Indicative third-dwelling floor space cap 120m² subject to site coverage and bulk limits',
+            citation: 'CoCT MPBL Item 21(b) / MPBL §35',
+          },
+        ],
+        description: 'Third self-contained residential unit permitted under CoCT densification amendments.',
+      },
+      {
+        useName: 'Small-scale rental units',
+        sectionReference: 'CoCT DMS Small-Scale Rental Units (SSRU) Framework',
+        conditions: [
+          'Indicative 8 to 12 unit SSRU cap scaled by erf extent',
+          '0.0m common/rear boundary construction triggers SANS 10400-T fire-wall compliance',
+          'Formal City of Cape Town confirmation required',
+        ],
+        description: 'Small-scale rental infill micro-development (8 to 12 units) subject to DMS parameters.',
       },
       {
         useName: 'Bed and breakfast establishment',
@@ -247,6 +296,23 @@ export const DMS_2015_RULES_MATRIX: Record<string, DmsZoneRules> = {
     streetSetbackM: 3.5,
     commonSetbackM: 3.0,
     parkingRules: { standardRatio: 1.0, pt1Ratio: 0.5, pt2Ratio: 0.0 },
+    ssruRules: {
+      eligible: true,
+      thirdDwellingStatus: 'additional_use',
+      minUnits: 8,
+      maxUnits: 12,
+      asOfRightDwellings: 3,
+      sizeBandCaps: [
+        { maxErfAreaSqm: 200, maxUnits: 8, label: '< 200 m²' },
+        { maxErfAreaSqm: 350, maxUnits: 8, label: '200 – 350 m²' },
+        { maxErfAreaSqm: 500, maxUnits: 8, label: '351 – 500 m²' },
+        { maxErfAreaSqm: 1000, maxUnits: 10, label: '501 – 1 000 m²' },
+        { maxErfAreaSqm: null, maxUnits: 12, label: '> 1 000 m²' },
+      ],
+      fireWallZeroSetbackThresholdM: 0.0,
+      dcRebateIndicativeEligible: true,
+      policyReference: 'CoCT MPBL Item 21(b) & Small-Scale Rental Units (SSRU) Policy',
+    },
   },
 
   SR2: {
@@ -263,6 +329,25 @@ export const DMS_2015_RULES_MATRIX: Record<string, DmsZoneRules> = {
     additionalUses: [
       { useName: 'House shop', sectionReference: 'CoCT MPBL Item 26(b)' },
       { useName: 'Home child care', sectionReference: 'CoCT MPBL Item 26(b)' },
+      {
+        useName: 'Third dwelling',
+        sectionReference: 'CoCT MPBL Item 26(b) / MPBL §35',
+        conditions: [
+          'MPBL §35',
+          'Subject to 80% coverage ceiling and SANS 10400-T fire-wall compliance on 0.0m boundaries',
+        ],
+        description: 'Third residential unit for incremental housing densification.',
+      },
+      {
+        useName: 'Small-scale rental units',
+        sectionReference: 'CoCT MPBL Item 26(b) / SSRU Framework',
+        conditions: [
+          'Indicative 8 to 12 unit SSRU cap scaled by erf extent',
+          '0.0m common/rear boundary triggers fire-rated parapet wall without openings',
+          'Indicative Development Charges (DC) rebate subject to CoCT verification',
+        ],
+        description: 'Small-scale rental units (8 to 12 units) in incremental residential zones.',
+      },
     ],
     consentUses: [
       {
@@ -290,6 +375,24 @@ export const DMS_2015_RULES_MATRIX: Record<string, DmsZoneRules> = {
     maxFloorFactor: 1.0,
     maxCoveragePct: 80,
     maxHeightM: 8.0,
+    streetSetbackM: 1.0,
+    commonSetbackM: 0.0,
+    parkingRules: { standardRatio: 1.0, pt1Ratio: 0.5, pt2Ratio: 0.0 },
+    ssruRules: {
+      eligible: true,
+      thirdDwellingStatus: 'additional_use',
+      minUnits: 8,
+      maxUnits: 12,
+      asOfRightDwellings: 3,
+      sizeBandCaps: [
+        { maxErfAreaSqm: 200, maxUnits: 8, label: '< 200 m²' },
+        { maxErfAreaSqm: 350, maxUnits: 10, label: '200 – 350 m²' },
+        { maxErfAreaSqm: null, maxUnits: 12, label: '> 350 m²' },
+      ],
+      fireWallZeroSetbackThresholdM: 0.0,
+      dcRebateIndicativeEligible: true,
+      policyReference: 'CoCT MPBL Item 26(b) & Small-Scale Rental Units (SSRU) Policy',
+    },
   },
 
   GR1: {
@@ -341,6 +444,25 @@ export const DMS_2015_RULES_MATRIX: Record<string, DmsZoneRules> = {
     ],
     additionalUses: [
       { useName: 'Home occupation', sectionReference: 'CoCT MPBL Item 39(b)' },
+      {
+        useName: 'Third dwelling',
+        sectionReference: 'CoCT MPBL Item 39(a) / Flats & Group Housing',
+        conditions: [
+          'Permitted within GR2 60% coverage and 1.0 floor factor envelope',
+          'Building plan approval and parking compliance required',
+        ],
+        description: 'Third residential unit within General Residential 2 envelope.',
+      },
+      {
+        useName: 'Small-scale rental units',
+        sectionReference: 'CoCT MPBL Item 39(a) & SSRU Framework',
+        conditions: [
+          'Indicative 8 to 12 unit SSRU cap scaled by erf extent',
+          'Subject to 60% coverage, 15.0m height, and GR2 setback schedule',
+          'Formal City of Cape Town confirmation required',
+        ],
+        description: 'Small-scale rental infill units (8 to 12 units) under GR2 development rules.',
+      },
     ],
     consentUses: [
       {
@@ -368,6 +490,24 @@ export const DMS_2015_RULES_MATRIX: Record<string, DmsZoneRules> = {
     maxFloorFactor: 1.0,
     maxCoveragePct: 60,
     maxHeightM: 15.0,
+    streetSetbackM: 4.5,
+    commonSetbackM: 3.0,
+    parkingRules: { standardRatio: 1.25, pt1Ratio: 0.75, pt2Ratio: 0.0 },
+    ssruRules: {
+      eligible: true,
+      thirdDwellingStatus: 'primary_right',
+      minUnits: 8,
+      maxUnits: 12,
+      asOfRightDwellings: 3,
+      sizeBandCaps: [
+        { maxErfAreaSqm: 350, maxUnits: 8, label: '< 350 m²' },
+        { maxErfAreaSqm: 650, maxUnits: 10, label: '350 – 650 m²' },
+        { maxErfAreaSqm: null, maxUnits: 12, label: '> 650 m²' },
+      ],
+      fireWallZeroSetbackThresholdM: 0.0,
+      dcRebateIndicativeEligible: true,
+      policyReference: 'CoCT MPBL Item 39 & Small-Scale Rental Units (SSRU) Policy',
+    },
   },
 
   GR4: {
@@ -883,6 +1023,31 @@ const INTENT_MAPPINGS: Array<{
       'kiosk',
     ],
     statutoryUseName: 'House shop',
+  },
+  {
+    keywords: [
+      'third dwelling',
+      'tertiary dwelling',
+      '3rd dwelling',
+      'three dwellings',
+    ],
+    statutoryUseName: 'Third dwelling',
+  },
+  {
+    keywords: [
+      'ssru',
+      'small-scale rental unit',
+      'small-scale rental units',
+      'small scale rental',
+      'micro-developer',
+      'micro developer',
+      'micro-units',
+      'micro units',
+      'backyard flats',
+      'backyard rental',
+      'rental units',
+    ],
+    statutoryUseName: 'Small-scale rental units',
   },
 ];
 

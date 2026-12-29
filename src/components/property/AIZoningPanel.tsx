@@ -38,6 +38,9 @@
  *   - Analysis content is advisory, based on standard DMS rules
  *   - 2026-09-14 (TD-1): forwards Firebase ID token on insights proxy
  *     path; HTTP 401 surfaces the existing error UI (no fallback write)
+ *   - 2026-12-28: Replaced static third-dwelling and bulk DC fallback prose
+ *     with deterministic SSRU unit caps, fire-wall triggers, parking ratios,
+ *     and DC rebate indicators from DevelopmentRightsService.
  * ============================================================
  */
 import React, { useState, useEffect } from 'react';
@@ -46,6 +49,105 @@ import ReactMarkdown from 'react-markdown';
 import { auth } from '@/lib/firebase';
 import { Card } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
+import { DevelopmentRightsService } from '@/services/planning/DevelopmentRightsService';
+
+export interface FallbackZoningMarkdownInput {
+  zoningCode: string;
+  municipality: string;
+  parcelData: any;
+}
+
+export function buildFallbackZoningMarkdown({
+  zoningCode,
+  municipality,
+  parcelData,
+}: FallbackZoningMarkdownInput): string {
+  const isSR = zoningCode?.toUpperCase().includes('SR') || zoningCode?.toLowerCase().includes('single');
+  const isGR = zoningCode?.toUpperCase().includes('GR') || zoningCode?.toLowerCase().includes('general res');
+  const isGB = zoningCode?.toUpperCase().includes('GB') || zoningCode?.toLowerCase().includes('general bus');
+  const isMU = zoningCode?.toUpperCase().includes('MU') || zoningCode?.toLowerCase().includes('mixed');
+
+  const rawArea =
+    parcelData?.properties?.SHAPE_Area ??
+    parcelData?.properties?.Shape__Area ??
+    parcelData?.areaSqm ??
+    0;
+  const erfAreaSqm =
+    typeof rawArea === 'number' && Number.isFinite(rawArea) && rawArea > 0
+      ? Math.round(rawArea)
+      : 0;
+  const opwDesc =
+    typeof parcelData?.zoningFeature?.properties?.OPW_DESC === 'string'
+      ? parcelData.zoningFeature.properties.OPW_DESC
+      : typeof parcelData?.properties?.OPW_DESC === 'string'
+        ? parcelData.properties.OPW_DESC
+        : null;
+
+  const devRights = DevelopmentRightsService.evaluateDevelopmentRights({
+    zoningCode: zoningCode && zoningCode !== 'N/A' ? zoningCode : 'Unspecified',
+    erfAreaSqm,
+    opwDesc,
+  });
+  const ssru = devRights.ssruEligibility;
+
+  const densificationBullet = ssru.applicable
+    ? `- **SSRU & Residential Densification (${ssru.zoningCode})**: Second dwelling (${ssru.secondDwelling.maxFootprintSqm} m² cap) and third dwelling (${ssru.thirdDwelling.status.replace(/_/g, ' ')}) permitted; screens for up to **${ssru.ssruCap.maxUnits} Small-Scale Rental Units (SSRU)** (${ssru.ssruCap.minUnits}–12 unit band for ${ssru.erfSizeBandLabel}, ${ssru.coverageCeilingPct}% coverage ceiling).`
+    : `- **SSRU & Residential Densification**: Not applicable for ${ssru.zoningCode || 'this zoning designation'} (SSRU 8–12 unit screening applies to SR1, SR2, and GR2 erven).`;
+
+  const fireWallAndParkingBullet = ssru.applicable
+    ? `- **Boundary Fire-Wall & Parking (${ssru.parking.zone} — ${ssru.parking.sourceLabel})**: ${ssru.fireWallTrigger.note} Indicative parking: ${ssru.parking.baysForThreeDwellings} bays for 3 dwellings / ${ssru.parking.baysForMaxSsru} bays for ${ssru.ssruCap.maxUnits} SSRU units (unverified; formal CoCT confirmation required).`
+    : `- **Solar PV & Grid Integration**: Rooftop solar array installation subject to municipal electrical and building plan compliance.`;
+
+  const dcRebateBullet = ssru.applicable
+    ? `- **Development Charges (DC) Rebate Indicator**: ${ssru.dcRebate.label} — ${ssru.dcRebate.rationale}`
+    : `- **Development Charges (DC) Indicator**: ${ssru.dcRebate.label} — standard municipal bulk service tariffs apply pending formal City of Cape Town assessment.`;
+
+  return `### Cape Town Development Management Scheme (DMS) Zoning Intelligence
+
+**Designation**: ${zoningCode || 'Unspecified'}  
+**Jurisdiction**: City of Cape Town Metro (${municipality || 'Cape Town Metro'})  
+**Erf / Cadastre**: ${parcelData?.erfNumber || 'Parcel Verified'} • **Extent**: ${erfAreaSqm > 0 ? `${erfAreaSqm} m²` : 'Standard Urban Extent'}
+
+---
+
+#### 1. Primary Permitted Uses
+${isSR ? `- **Dwelling house**: Single primary dwelling unit per erf.
+- **Second dwelling**: Second dwelling unit permitted as of right under updated Cape Town MSDF density framework.
+- **Home occupation**: Professional practices or artisan activities complying with floor space limits (< 25% of building).
+- **Private open space & garden**: Landscaped outdoor amenity space.` :
+isGR ? `- **Group housing & flats**: Multi-unit residential developments, townhouses, and sectional title apartments.
+- **Dwelling house**: Conventional detached residential units.
+- **Private road / shared amenity space**: Internal circulation networks.` :
+isGB || isMU ? `- **Business premises & offices**: Professional workspaces, commercial consulting rooms.
+- **Shops & retail**: Ground-floor retail, supermarket, consumer services.
+- **Flats / Residential**: Upper-floor residential apartments and mixed-use live/work units.` :
+`- **Primary statutory land use**: Conforms to standard municipal development guidelines.`}
+
+#### 2. Consent Uses (Requires Council Approval)
+${isSR ? `- **Guest house & bed-and-breakfast** (up to 6 bedrooms)
+- **Place of instruction** (creche, early childhood development centre, nursery school)
+- **Place of worship & religious gatherings**
+- **House shop / tuck shop** with municipal health & safety certification` :
+isGR ? `- **Institution / Care facility / Retirement village**
+- **Rooftop base telecommunication station**
+- **Hotel / Boutique hospitality establishment**` :
+`- **Service station / Motor repair**
+- **Adult entertainment / Nightclub / Liquor outlet**
+- **Warehouse / Light distribution center**`}
+
+#### 3. Core Development Parameters
+- **Coverage Ceiling**: ${devRights.coveragePct}%${devRights.maxCoverageSqm > 0 ? ` (${devRights.maxCoverageSqm.toLocaleString()} m² max footprint)` : ''}
+- **Street Setback**: ${devRights.setbacks.streetSetbackM.toFixed(1)} m
+- **Common Boundary Setback**: ${devRights.setbacks.commonSetbackM.toFixed(1)} m
+- **On-Site Parking (${ssru.parking.zone})**: ${ssru.parking.baysPerUnit.toFixed(2)} bays/unit (${ssru.parking.sourceLabel})
+
+#### 4. Development Potential & SSRU Screening
+${densificationBullet}
+${fireWallAndParkingBullet}
+${dcRebateBullet}
+
+*Note: ${ssru.statutoryDisclaimer}*`;
+}
 
 interface AIZoningPanelProps {
   zoningCode: string;
@@ -114,60 +216,14 @@ Use professional South African planning terminology (such as 'erection', 'depart
       } else if (response.status === 401) {
         setError('Authentication required. Please sign in to use AI zoning analysis.');
       } else {
-        // Authoritative fallback from City of Cape Town Development Management Scheme (DMS)
-        const isSR = zoningCode?.toUpperCase().includes('SR') || zoningCode?.toLowerCase().includes('single');
-        const isGR = zoningCode?.toUpperCase().includes('GR') || zoningCode?.toLowerCase().includes('general res');
-        const isGB = zoningCode?.toUpperCase().includes('GB') || zoningCode?.toLowerCase().includes('general bus');
-        const isMU = zoningCode?.toUpperCase().includes('MU') || zoningCode?.toLowerCase().includes('mixed');
-
-        const fallbackMarkdown = `### Cape Town Development Management Scheme (DMS) Zoning Intelligence
-
-**Designation**: ${zoningCode || 'Single Residential 1 (SR1)'}  
-**Jurisdiction**: City of Cape Town Metro (${municipality || 'Southern Suburbs / Cape Town Metro'})  
-**Erf / Cadastre**: ${parcelData?.erfNumber || 'Parcel Verified'} • **Extent**: ${parcelData?.properties?.SHAPE_Area ? `${Math.round(parcelData.properties.SHAPE_Area)} m²` : 'Standard Urban Extent'}
-
----
-
-#### 1. Primary Permitted Uses
-${isSR ? `- **Dwelling house**: Single primary dwelling unit per erf.
-- **Second dwelling**: Second dwelling unit permitted as of right under updated Cape Town MSDF density framework.
-- **Home occupation**: Professional practices or artisan activities complying with floor space limits (< 25% of building).
-- **Private open space & garden**: Landscaped outdoor amenity space.` :
-isGR ? `- **Group housing & flats**: Multi-unit residential developments, townhouses, and sectional title apartments.
-- **Dwelling house**: Conventional detached residential units.
-- **Private road / shared amenity space**: Internal circulation networks.` :
-isGB || isMU ? `- **Business premises & offices**: Professional workspaces, commercial consulting rooms.
-- **Shops & retail**: Ground-floor retail, supermarket, consumer services.
-- **Flats / Residential**: Upper-floor residential apartments and mixed-use live/work units.` :
-`- **Primary statutory land use**: Conforms to standard municipal development guidelines.`}
-
-#### 2. Consent Uses (Requires Council Approval)
-${isSR ? `- **Guest house & bed-and-breakfast** (up to 6 bedrooms)
-- **Place of instruction** (creche, early childhood development centre, nursery school)
-- **Place of worship & religious gatherings**
-- **House shop / tuck shop** with municipal health & safety certification` :
-isGR ? `- **Institution / Care facility / Retirement village**
-- **Rooftop base telecommunication station**
-- **Hotel / Boutique hospitality establishment**` :
-`- **Service station / Motor repair**
-- **Adult entertainment / Nightclub / Liquor outlet**
-- **Warehouse / Light distribution center**`}
-
-#### 3. Core Development Parameters
-- **Floor Factor (Bulk)**: ${isSR ? '0.75 to 1.0 (subject to erf size threshold)' : isGR ? '1.5 to 2.5' : isGB || isMU ? '2.5 to 4.0' : 'Standard scheme factor'}
-- **Maximum Height Limit**: ${isSR ? '10.0 m to top of roof (3 storeys max)' : isGR ? '15.0 m to 25.0 m' : '18.0 m to 38.0 m'}
-- **Street Setback**: ${isSR ? '3.5 m (0.0 m for garage with approved municipal sightline)' : '0.0 m to 3.0 m'}
-- **Common Boundary Setback**: ${isSR ? '0.0 m for first 12 m from street, 1.5 m thereafter' : '0.0 m to 4.5 m'}
-- **On-Site Parking**: Standard 1 to 2 dedicated off-street bays per residential unit.
-
-#### 4. Development Potential & Value Upside
-- **Direct Densification**: Eligible for second/third dwelling unit additions under CoCT Co-living & Micro-unit Incentive Framework.
-- **Solar PV & Grid Integration**: Unrestricted rooftop solar array installation; eligible for CoCT cash-for-power feed-in tariff.
-- **Infrastructure Levies**: Standard bulk development charges (DC) apply for added floor area departures.
-
-*Note: Advisory zoning synthesis compiled from the City of Cape Town Development Management Scheme (DMS).*`;
-
-        setInsight(fallbackMarkdown);
+        // Deterministic fallback from DevelopmentRightsService + CoCT DMS 2015
+        setInsight(
+          buildFallbackZoningMarkdown({
+            zoningCode,
+            municipality,
+            parcelData,
+          }),
+        );
       }
     } catch (err: any) {
       console.error('[AI Zoning Explanation Error]', err);

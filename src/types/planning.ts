@@ -53,6 +53,7 @@
  *   - Complies with EPSG:4326 spatial invariants and CoCT statutory schemas.
  *   - 2026-11-07: `AccessibilityIsochroneBand` gained a required
  *     `geometryKind: 'straight-line-estimate'` discriminator (PBI-053).
+ *   - 2026-12-28: Added `ssruEligibility` to `PlanningWorkspaceResponse`.
  *
  * AI AGENT NOTES:
  *   - All geographic coordinates MUST strictly follow [lng, lat] (EPSG:4326).
@@ -63,6 +64,7 @@
 import { Wgs84Coord } from './spatial';
 import { Evidence } from './evidence-model';
 import type { ParcelRecord } from './domain';
+import type { SsruEligibilityResult } from '../services/planning/DevelopmentRightsService';
 
 // ---------------------------------------------------------------------------
 // 1. AI-Assisted Development Application Pre-Screening (Feature 1)
@@ -579,6 +581,7 @@ export interface PlanningWorkspaceResponse {
   suburbStats: PlanningSuburbSummary | null;
   center: Wgs84Coord;
   activeParcel: ParcelRecord | null;
+  ssruEligibility?: SsruEligibilityResult | null;
   commercialClearanceApproved: boolean;
   generatedAt: string;
   tenantId: string;

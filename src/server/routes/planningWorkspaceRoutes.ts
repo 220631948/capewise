@@ -59,6 +59,8 @@
  *     synthetic Retreat fixtures, and ephemeral in-memory stores.
  *   - 2026-12-27: Replaced polynomial email regex in stripPopiaPii with a
  *     linear-time scanner to prevent ReDoS on repeated '%' inputs.
+ *   - 2026-12-28: Added deterministic SSRU eligibility screening on activeParcel
+ *     via DevelopmentRightsService (with OPW_DESC parking-zone hint derivation).
  *
  * AI AGENT NOTES:
  *   - Derive tenantId exclusively from req.auth.identity / decodedToken; never
@@ -83,6 +85,7 @@ import {
   HousingSuitabilityService,
   DEFAULT_HOUSING_WEIGHTS,
 } from '../../services/planning/HousingSuitabilityService.ts';
+import { DevelopmentRightsService } from '../../services/planning/DevelopmentRightsService.ts';
 import { DEFAULT_UTILITY_COEFFICIENTS } from '../../services/planning/InfrastructureDemandService.ts';
 import { PlanningAgentRuntime } from '../../services/planning/PlanningAgentRuntime.ts';
 import { CAPE_TOWN_MUNICIPAL_AREAS } from '../../utils/capeTownMunicipalSearch.ts';
@@ -1262,6 +1265,33 @@ export function createPlanningWorkspaceGetHandler(
             ),
           ]
         : [];
+      const activeParcelOpwDesc =
+        typeof activeParcel?.properties?.OPW_DESC === 'string'
+          ? activeParcel.properties.OPW_DESC
+          : typeof (activeParcel as { zoningFeature?: { properties?: { OPW_DESC?: unknown } } } | null)
+                ?.zoningFeature?.properties?.OPW_DESC === 'string'
+            ? String(
+                (activeParcel as { zoningFeature?: { properties?: { OPW_DESC?: unknown } } })
+                  .zoningFeature?.properties?.OPW_DESC,
+              )
+            : null;
+      const activeParcelAreaSqm =
+        typeof activeParcel?.areaSqm === 'number' && Number.isFinite(activeParcel.areaSqm)
+          ? activeParcel.areaSqm
+          : typeof activeParcel?.properties?.SHAPE_Area === 'number' &&
+              Number.isFinite(activeParcel.properties.SHAPE_Area)
+            ? Math.round(activeParcel.properties.SHAPE_Area)
+            : typeof activeParcel?.properties?.Shape__Area === 'number' &&
+                Number.isFinite(activeParcel.properties.Shape__Area)
+              ? Math.round(activeParcel.properties.Shape__Area)
+              : 0;
+      const ssruEligibility = activeParcel
+        ? DevelopmentRightsService.evaluateDevelopmentRights({
+            zoningCode: activeParcel.zoning || 'Unspecified',
+            erfAreaSqm: activeParcelAreaSqm,
+            opwDesc: activeParcelOpwDesc,
+          }).ssruEligibility
+        : null;
       const housingProvenance: StudioProvenance = activeParcel
         ? {
             source: 'Allowlisted CoCT Cadastre + MCDA Scoring Model',
@@ -1337,6 +1367,7 @@ export function createPlanningWorkspaceGetHandler(
         suburbStats,
         center,
         activeParcel,
+        ssruEligibility,
         commercialClearanceApproved,
         generatedAt: nowIso,
         tenantId: verified.tenantId,

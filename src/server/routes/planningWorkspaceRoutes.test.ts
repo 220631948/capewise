@@ -704,3 +704,59 @@ test('stripPopiaPii runs in linear time on adversarial inputs without ReDoS', ()
     'Contact [redacted-email]. or [redacted-phone], ID [redacted-id].',
   );
 });
+
+test('GET /api/planning/workspace includes deterministic ssruEligibility when activeParcel is resolved and null otherwise', async () => {
+  const { db } = createMockFirestore();
+  const fetchImpl: typeof fetch = (async () =>
+    new Response(
+      JSON.stringify({
+        features: [
+          {
+            attributes: {
+              OBJECTID: 9012,
+              PRTY_NMBR: '4421',
+              OFC_SBRB_NAME: 'Bellville',
+              ADR_NO: '18',
+              STR_NAME: 'Oak Street',
+              ZONING: 'SR2',
+              Shape__Area: 380,
+              OPW_DESC: 'PT1 Public Transport Area',
+            },
+            geometry: {
+              rings: [
+                [
+                  [18.63, -33.9],
+                  [18.631, -33.9],
+                  [18.631, -33.901],
+                  [18.63, -33.9],
+                ],
+              ],
+            },
+          },
+        ],
+      }),
+      { status: 200, headers: { 'Content-Type': 'application/json' } },
+    )) as typeof fetch;
+
+  const { baseUrl } = await startTestServer({ db, fetchImpl });
+
+  // Without erfId -> activeParcel is null and ssruEligibility is null
+  const noParcelRes = await fetch(`${baseUrl}/api/planning/workspace?suburb=Bellville`);
+  assert.equal(noParcelRes.status, 200);
+  const noParcelBody = (await noParcelRes.json()) as Record<string, any>;
+  assert.equal(noParcelBody.activeParcel, null);
+  assert.equal(noParcelBody.ssruEligibility, null);
+
+  // With erfId -> activeParcel resolved and deterministic ssruEligibility populated
+  const withParcelRes = await fetch(`${baseUrl}/api/planning/workspace?suburb=Bellville&erfId=4421`);
+  assert.equal(withParcelRes.status, 200);
+  const withParcelBody = (await withParcelRes.json()) as Record<string, any>;
+  assert.ok(withParcelBody.activeParcel, 'activeParcel should be resolved');
+  assert.ok(withParcelBody.ssruEligibility, 'ssruEligibility should be included when activeParcel resolves');
+  assert.equal(withParcelBody.ssruEligibility.applicable, true);
+  assert.equal(withParcelBody.ssruEligibility.zoningCode, 'SR2');
+  assert.equal(withParcelBody.ssruEligibility.ssruCap.maxUnits, 12);
+  assert.equal(withParcelBody.ssruEligibility.parking.zone, 'PT1');
+  assert.equal(withParcelBody.ssruEligibility.parking.source, 'opw_desc_derived');
+  assert.equal(withParcelBody.ssruEligibility.parking.verified, false);
+});

@@ -45,6 +45,9 @@
  *     and compiled advisory briefings
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Embedded shared SsruEligibilityCard in Studio 2 (housing) and
+ *     Studio 9 (screening) using deterministic workspace.ssruEligibility data
+ *     whenever an activeParcel is resolved.
  *   - Created 2026-09-03 for CapeWise Urban Planning Intelligence.
  *   - 2026-09-14 (UDZ Tax Evolution): Added Studio 11: SARS Section 13quat UDZ Tax Incentive Studio.
  *   - 2026-10-28 (B5 perf/CLS): Rendered dimension-stable skeleton cards during loading.
@@ -111,6 +114,7 @@ import { cn } from '@/lib/utils';
 import { downloadBlob } from '@/utils/blobDownload';
 import { fetchActiveTenantBranding } from '@/services/branding/clientBranding';
 import { UdzTaxSimulatorStudio } from '@/components/tax/UdzTaxSimulatorStudio';
+import { SsruEligibilityCard } from '@/components/planning/SsruEligibilityCard';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
 
 type StudioTab =
@@ -769,6 +773,28 @@ export const PlanningPage: React.FC = () => {
             </div>
 
             <StudioProvenanceBar provenance={workspace?.studios.housing.provenance} />
+
+            {activeParcel && (
+              <SsruEligibilityCard
+                zoningCode={activeParcel.zoning || 'Unspecified'}
+                erfAreaSqm={
+                  typeof activeParcel.areaSqm === 'number' && Number.isFinite(activeParcel.areaSqm)
+                    ? activeParcel.areaSqm
+                    : Number(
+                        activeParcel.properties?.SHAPE_Area ??
+                          activeParcel.properties?.Shape__Area ??
+                          0,
+                      ) || 0
+                }
+                opwDesc={
+                  typeof activeParcel.properties?.OPW_DESC === 'string'
+                    ? activeParcel.properties.OPW_DESC
+                    : null
+                }
+                initialEligibility={workspace?.ssruEligibility ?? null}
+                erfLabel={activeParcel.erfNumber ? `Erf ${activeParcel.erfNumber}` : undefined}
+              />
+            )}
 
             {/* Configurable Weights Grid */}
             <div className="p-4 rounded-xl border border-border-default bg-elevated space-y-3">
@@ -1453,6 +1479,28 @@ export const PlanningPage: React.FC = () => {
             </div>
 
             <StudioProvenanceBar provenance={workspace?.studios.screening.provenance} />
+
+            {activeParcel && (
+              <SsruEligibilityCard
+                zoningCode={activeParcel.zoning || 'Unspecified'}
+                erfAreaSqm={
+                  typeof activeParcel.areaSqm === 'number' && Number.isFinite(activeParcel.areaSqm)
+                    ? activeParcel.areaSqm
+                    : Number(
+                        activeParcel.properties?.SHAPE_Area ??
+                          activeParcel.properties?.Shape__Area ??
+                          0,
+                      ) || 0
+                }
+                opwDesc={
+                  typeof activeParcel.properties?.OPW_DESC === 'string'
+                    ? activeParcel.properties.OPW_DESC
+                    : null
+                }
+                initialEligibility={workspace?.ssruEligibility ?? null}
+                erfLabel={activeParcel.erfNumber ? `Erf ${activeParcel.erfNumber}` : undefined}
+              />
+            )}
 
             {!screeningResult ? (
               <p role="status" className="p-4 rounded-xl border border-dashed border-border-default text-xs text-surface-500">
