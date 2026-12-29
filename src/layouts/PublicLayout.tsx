@@ -70,6 +70,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import { useRouteFocusReset } from '@/hooks/useRouteFocusReset';
 import { useScrollPaddingOffset } from '@/hooks/useScrollPaddingOffset';
 import { RouteErrorBoundary } from '@/components/layout/RouteErrorBoundary';
+import { PortalContainerProvider } from '@/contexts/PortalContainerContext';
 
 export const PublicLayout: React.FC = () => {
   const { user, logout } = useAuth();
@@ -79,6 +80,7 @@ export const PublicLayout: React.FC = () => {
   useRouteFocusReset();
   const headerRef = useRef<HTMLElement | null>(null);
   const [headerChromeHeight, setHeaderChromeHeight] = useState<number | null>(null);
+  const [portalContainer, setPortalContainer] = useState<HTMLDivElement | null>(null);
 
   useEffect(() => {
     setMobileNavOpen(false);
@@ -106,10 +108,11 @@ export const PublicLayout: React.FC = () => {
       : undefined;
 
   return (
-    <div
-      style={hudInsetStyle}
-      className="dark public-editorial min-h-screen flex flex-col bg-surface-950 text-surface-50 relative selection:bg-primary-500/30"
-    >
+    <PortalContainerProvider value={portalContainer}>
+      <div
+        style={hudInsetStyle}
+        className="dark public-editorial min-h-screen flex flex-col bg-surface-950 text-surface-50 relative selection:bg-primary-500/30"
+      >
       <a
         href="#main-content"
         className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-[100] focus:rounded-lg focus:bg-primary-600 focus:px-4 focus:py-2 focus:text-sm focus:font-bold focus:text-white focus:shadow-lg"
@@ -117,8 +120,8 @@ export const PublicLayout: React.FC = () => {
         Skip to main content
       </a>
       <header ref={headerRef} className="sticky top-0 z-50 w-full border-b border-surface-800 bg-surface-950/90 backdrop-blur-xl">
-        <div className="max-w-7xl mx-auto px-3 sm:px-6 h-16 sm:h-20 flex items-center justify-between gap-2 sm:gap-3">
-          <Link to="/" className="flex min-h-[44px] items-center gap-2.5 sm:gap-4 rounded-lg hover:opacity-80 transition-opacity focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] shrink-0">
+        <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-4 xl:px-6 h-16 sm:h-20 flex items-center justify-between gap-2 sm:gap-3 lg:gap-2 xl:gap-3">
+          <Link to="/" className="flex min-h-[44px] items-center gap-2.5 sm:gap-4 lg:gap-2.5 xl:gap-4 rounded-lg hover:opacity-80 transition-opacity focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] shrink-0">
             <div className="w-9 h-9 sm:w-10 sm:h-10 bg-primary-600 rounded-xl flex items-center justify-center text-white shrink-0 shadow-lg shadow-primary-600/20">
               <MapPin className="h-5 w-5 sm:h-6 sm:w-6" aria-hidden="true" />
             </div>
@@ -128,21 +131,22 @@ export const PublicLayout: React.FC = () => {
                 <span className="hidden sm:inline">&nbsp;GIS</span>
                 <span className="ml-2 hidden sm:inline-flex items-center rounded-full border border-primary-500/30 bg-primary-500/10 px-2 py-0.5 align-middle text-[10px] font-mono font-bold uppercase tracking-widest text-primary-400">Beta</span>
               </span>
-              <span className="hidden sm:block text-surface-200 font-light text-[11px] uppercase tracking-[0.2em] mt-0.5">Urban Property Intelligence</span>
+              <span className="hidden sm:block lg:hidden xl:block text-surface-200 font-light text-[11px] uppercase tracking-[0.2em] mt-0.5">Urban Property Intelligence</span>
             </div>
           </Link>
-          <nav aria-label="Primary" className="hidden lg:flex items-center lg:gap-3 xl:gap-8 text-xs font-bold text-surface-200 uppercase tracking-wider font-mono">
+          <nav aria-label="Primary" className="hidden lg:flex items-center lg:gap-1 xl:gap-6 text-[11px] xl:text-xs font-bold text-surface-200 uppercase lg:tracking-normal xl:tracking-wider font-mono">
             {/* min-h-[44px] satisfies WCAG 2.2 touch target sizing */}
             <Link to="/app/map" className="inline-flex min-h-[44px] py-1.5 px-1.5 xl:px-2 items-center whitespace-nowrap rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] hover:text-primary-400 transition-colors">Live Map</Link>
             <Link to="/rates" className="inline-flex min-h-[44px] py-1.5 px-1.5 xl:px-2 items-center whitespace-nowrap rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] hover:text-primary-400 transition-colors">Rates Calculator</Link>
+            <Link to="/str-screener" className="inline-flex min-h-[44px] py-1.5 px-1.5 xl:px-2 items-center whitespace-nowrap rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] hover:text-primary-400 transition-colors">STR Screener</Link>
             <Link to="/sources" className="inline-flex min-h-[44px] py-1.5 px-1.5 xl:px-2 items-center whitespace-nowrap rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] hover:text-primary-400 transition-colors">Catalog</Link>
             <Link to="/verify" className="inline-flex min-h-[44px] py-1.5 px-1.5 xl:px-2 items-center whitespace-nowrap rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] hover:text-primary-400 transition-colors">Verify Report</Link>
           </nav>
-          <div className="flex items-center gap-1.5 sm:gap-3 shrink-0">
+          <div className="flex items-center gap-1.5 sm:gap-3 lg:gap-2 xl:gap-3 shrink-0">
             <MotionToggle surface="public" />
             {user ? (
-              <div className="flex items-center gap-1.5 sm:gap-3">
-                <Button asChild className="min-h-[44px] rounded-full bg-primary-600 hover:bg-primary-700 dark:bg-primary-600 dark:hover:bg-primary-700 text-white font-bold px-3 sm:px-6 shadow-xl border-0 text-xs">
+              <div className="flex items-center gap-1.5 sm:gap-3 lg:gap-2 xl:gap-3">
+                <Button asChild className="min-h-[44px] rounded-full bg-primary-600 hover:bg-primary-700 dark:bg-primary-600 dark:hover:bg-primary-700 text-white font-bold px-3 sm:px-6 lg:px-4 xl:px-6 shadow-xl border-0 text-xs">
                   <Link to="/app/map">Workbench</Link>
                 </Button>
                 <Button 
@@ -154,17 +158,17 @@ export const PublicLayout: React.FC = () => {
                     }
                   }}
                   variant="outline" 
-                  className="hidden sm:inline-flex min-h-[44px] rounded-full border border-surface-700 text-surface-200 hover:bg-surface-800 hover:text-white font-semibold px-4 shadow-xl text-xs"
+                  className="hidden sm:inline-flex min-h-[44px] rounded-full border border-surface-700 text-surface-200 hover:bg-surface-800 hover:text-white font-semibold px-4 lg:px-3 xl:px-4 shadow-xl text-xs"
                 >
                   Sign Out
                 </Button>
               </div>
             ) : (
               <>
-                <Button variant="ghost" asChild className="hidden sm:inline-flex min-h-[44px] text-surface-200 hover:text-white hover:bg-surface-800 font-semibold text-xs">
+                <Button variant="ghost" asChild className="hidden sm:inline-flex min-h-[44px] text-surface-200 hover:text-white hover:bg-surface-800 font-semibold text-xs lg:px-2.5 xl:px-4">
                   <Link to="/sign-in">Sign In</Link>
                 </Button>
-                <Button asChild className="min-h-[44px] bg-primary-600 hover:bg-primary-700 dark:bg-primary-600 dark:hover:bg-primary-700 text-white font-bold rounded-full px-3 sm:px-6 shadow-lg shadow-primary-600/20 border-0 text-xs focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]">
+                <Button asChild className="min-h-[44px] bg-primary-600 hover:bg-primary-700 dark:bg-primary-600 dark:hover:bg-primary-700 text-white font-bold rounded-full px-3 sm:px-6 lg:px-4 xl:px-6 shadow-lg shadow-primary-600/20 border-0 text-xs focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]">
                   <Link to="/sign-up">Get Started</Link>
                 </Button>
               </>
@@ -207,6 +211,13 @@ export const PublicLayout: React.FC = () => {
                 className="min-h-[44px] inline-flex items-center px-3 rounded-lg hover:bg-surface-900 hover:text-primary-400 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
               >
                 Rates Calculator
+              </Link>
+              <Link
+                to="/str-screener"
+                onClick={() => setMobileNavOpen(false)}
+                className="min-h-[44px] inline-flex items-center px-3 rounded-lg hover:bg-surface-900 hover:text-primary-400 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+              >
+                STR Screener
               </Link>
               <Link
                 to="/sources"
@@ -280,6 +291,7 @@ export const PublicLayout: React.FC = () => {
           <div className="flex items-center gap-4 text-xs font-bold text-surface-200 uppercase tracking-wider font-mono flex-wrap">
             <Link to="/app/map" className="inline-flex min-h-[36px] py-1.5 px-2.5 items-center rounded hover:text-white transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]">Live Map</Link>
             <Link to="/rates" className="inline-flex min-h-[36px] py-1.5 px-2.5 items-center rounded hover:text-surface-50 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]">Rates Calculator</Link>
+            <Link to="/str-screener" className="inline-flex min-h-[36px] py-1.5 px-2.5 items-center rounded hover:text-surface-50 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]">STR Screener</Link>
             <Link to="/sources" className="inline-flex min-h-[36px] py-1.5 px-2.5 items-center rounded hover:text-white transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]">Data Catalog</Link>
             <Link to="/verify" className="inline-flex min-h-[36px] py-1.5 px-2.5 items-center rounded hover:text-white transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]">Verify Report</Link>
             <Link to="/privacy" className="inline-flex min-h-[36px] py-1.5 px-2.5 items-center rounded hover:text-white transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]">Privacy</Link>
@@ -289,6 +301,8 @@ export const PublicLayout: React.FC = () => {
           </div>
         </div>
       </footer>
-    </div>
+      <div ref={setPortalContainer} data-portal-host="public-editorial" />
+      </div>
+    </PortalContainerProvider>
   );
 };
