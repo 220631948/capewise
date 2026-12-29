@@ -63,10 +63,11 @@ async function runRequest(suburbs: SuburbListItem[], body: Record<string, unknow
         return Math.min(max, Math.max(min, Math.floor(n)));
       },
       planningError: (res, err) => {
-        res.status(err?.status || 500).json({
+        const e = err as { status?: number; message?: string; code?: string } | null | undefined;
+        res.status(e?.status || 500).json({
           success: false,
-          error: err?.message || 'error',
-          code: err?.code || 'ERROR',
+          error: e?.message || 'error',
+          code: e?.code || 'ERROR',
         });
       },
     })

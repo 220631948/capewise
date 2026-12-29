@@ -718,9 +718,11 @@ export const ValuationAppealStudioDrawer: React.FC<ValuationAppealStudioDrawerPr
                     </div>
                     {analysis.statutoryGrounds.map((ground) => {
                       const isChecked = selectedGrounds.includes(ground.code);
+                      const checkboxId = `drawer-ground-${ground.code}`;
                       return (
                         <label
                           key={ground.code}
+                          htmlFor={checkboxId}
                           className={`block p-3 rounded-lg border cursor-pointer transition-all focus-within:ring-2 focus-within:ring-focus-ring ${
                             isChecked
                               ? 'border-primary-500 bg-primary-500/5 dark:bg-primary-950/20'
@@ -729,6 +731,7 @@ export const ValuationAppealStudioDrawer: React.FC<ValuationAppealStudioDrawerPr
                         >
                           <div className="flex items-start gap-2.5">
                             <input
+                              id={checkboxId}
                               type="checkbox"
                               checked={isChecked}
                               onChange={() => toggleGround(ground.code)}

@@ -20,7 +20,7 @@
  * ============================================================
  */
 
-import type { RequestHandler } from 'express';
+import type { RequestHandler, Response as ExpressResponse } from 'express';
 import { coctFY2025 } from '../../services/municipalRatesService.ts';
 import {
   getSuburbList,
@@ -37,7 +37,7 @@ export interface ValuationAnomalyScanDependencies {
   getSuburbList?: () => Promise<SuburbListItem[]>;
   sanitizeAgentText: (value: string, max?: number) => string;
   clampInt: (value: unknown, fallback: number, min: number, max: number) => number;
-  planningError: (res: any, err: any) => void;
+  planningError: (res: ExpressResponse, err: unknown) => void;
 }
 
 function computeMedian(values: number[]): number | null {

@@ -36,7 +36,7 @@
  * ============================================================
  */
 
-import type { RequestHandler } from 'express';
+import type { Request, RequestHandler, Response as ExpressResponse } from 'express';
 import {
   coctFY2025,
   computeCoctRates,
@@ -69,11 +69,23 @@ const SAPOA_LITIGATION_NOTICE =
 
 const MAX_COMPARABLES_IN_PACKET = 12;
 
+interface AuthenticatedRequest extends Request {
+  auth?: {
+    identity?: {
+      uid?: string;
+      tenantId?: string | null;
+    };
+  };
+}
+
+type ValuationPacketDb = ConstructorParameters<typeof ReportSealStore>[0]['db'] &
+  ConstructorParameters<typeof SubscriptionStore>[0]['db'];
+
 export interface ValuationAppealPacketDependencies {
-  getDb: () => any;
+  getDb: () => ValuationPacketDb | null | undefined;
   sanitizeAgentText: (value: string, max?: number) => string;
   clampInt: (value: unknown, fallback: number, min: number, max: number) => number;
-  planningError: (res: any, err: any) => void;
+  planningError: (res: ExpressResponse, err: unknown) => void;
   /** Optional layout telemetry callback for automated regression testing. */
   onDrawRecords?: (records: readonly PdfDrawRecord[]) => void;
 }
@@ -817,7 +829,8 @@ export function createValuationAppealPacketHandler(
   const { getDb, sanitizeAgentText, clampInt, planningError, onDrawRecords } = deps;
   return async (req, res) => {
     try {
-      const rawTenantId = (req as any).auth?.identity?.tenantId;
+      const authReq = req as AuthenticatedRequest;
+      const rawTenantId = authReq.auth?.identity?.tenantId;
       const tenantId = typeof rawTenantId === 'string' ? rawTenantId.trim() : '';
       if (!tenantId) {
         return res.status(403).json({
@@ -1037,7 +1050,7 @@ export function createValuationAppealPacketHandler(
         {
           parcelId: String(raw.parcelId || erfNumber),
           reportType: 'valuation_objection_pack',
-          generatedByUserId: (req as any).auth?.identity?.uid,
+          generatedByUserId: authReq.auth?.identity?.uid,
           expiresAt: null,
         }
       );
@@ -1087,7 +1100,7 @@ export function createValuationAppealPacketHandler(
         },
         pdfBase64,
       });
-    } catch (err: any) {
+    } catch (err: unknown) {
       planningError(res, err);
     }
   };

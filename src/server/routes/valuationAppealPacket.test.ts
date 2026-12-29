@@ -51,19 +51,64 @@ const realFetch = globalThis.fetch;
 let server: Server | undefined;
 let baseUrl = '';
 
+interface PacketErrorResponse {
+  success?: boolean;
+  error?: string;
+  code?: string;
+}
+
+interface PacketSuccessResponse {
+  success: boolean;
+  packetId: string;
+  objectionNumber: string;
+  generatedAt: string;
+  filename: string;
+  formType: string;
+  appealStage: string;
+  seal: { hash: string; shortCode: string; verifiedAt: string };
+  summary: {
+    erfNumber: string;
+    suburb: string;
+    currentRollValuationZar: number;
+    previousRollValuationZar: number | null;
+    proposedValuationZar: number;
+    valuationReductionZar: number;
+    projectedMonthlySavingsZar: number;
+    projectedAnnualSavingsZar: number;
+    projectedFiveYearSavingsZar: number;
+    groundsCount: number;
+    comparablesCount: number;
+    encumbrancesCount: number;
+  };
+  pdfBase64: string;
+}
+
+interface MockDocRef {
+  __col: string;
+  __id: string;
+}
+
+interface MockTransaction {
+  get: (docRef: MockDocRef) => Promise<{ exists: boolean; data: () => Record<string, unknown> | undefined }>;
+  update: (docRef: MockDocRef, patch: Record<string, unknown>) => void;
+}
+
+type PacketDb = ReturnType<Parameters<typeof createValuationAppealPacketHandler>[0]['getDb']>;
+
 function mount(options?: {
   auth?: { identity?: { uid?: string; tenantId?: string | null; role?: string; isSuperAdmin?: boolean } } | null;
-  db?: any;
+  db?: PacketDb;
 }) {
   const app = express();
   app.use(express.json());
   app.use((req, _res, next) => {
+    const authReq = req as express.Request & { auth?: unknown };
     if (options && 'auth' in options) {
       if (options.auth) {
-        (req as any).auth = options.auth;
+        authReq.auth = options.auth;
       }
     } else {
-      (req as any).auth = {
+      authReq.auth = {
         identity: {
           uid: 'char-test-user',
           tenantId: 'char-test',
@@ -85,10 +130,11 @@ function mount(options?: {
         return Math.min(max, Math.max(min, Math.floor(n)));
       },
       planningError: (res, err) => {
-        res.status(err?.status || 500).json({
+        const e = err as { status?: number; message?: string; code?: string } | null | undefined;
+        res.status(e?.status || 500).json({
           success: false,
-          error: err?.message || 'Planning request failed',
-          code: err?.code || 'PLANNING_ERROR',
+          error: e?.message || 'Planning request failed',
+          code: e?.code || 'PLANNING_ERROR',
         });
       },
     })
@@ -146,7 +192,7 @@ test('generate-packet rejects OVERSTATED_MARKET_VALUE with zero verified compara
     selectedComparables: [],
   });
   assert.equal(res.status, 400);
-  const json: any = await res.json();
+  const json = (await res.json()) as PacketErrorResponse;
   assert.equal(json.success, false);
   assert.equal(json.code, 'COMPARABLES_REQUIRED');
 });
@@ -159,7 +205,7 @@ test('generate-packet succeeds with verified comparables and returns a valid PDF
     selectedComparables: [VERIFIED_COMPARABLE],
   });
   assert.equal(res.status, 200);
-  const json: any = await res.json();
+  const json = (await res.json()) as PacketSuccessResponse;
   assert.equal(json.success, true);
   assert.match(json.packetId, /^mpra-obj-/);
   assert.match(json.objectionNumber, /^COCT-OB-2025-1042-/);
@@ -194,7 +240,7 @@ test('generate-packet allows non-market-only grounds with zero comparables and s
     ],
   });
   assert.equal(res.status, 200);
-  const json: any = await res.json();
+  const json = (await res.json()) as PacketSuccessResponse;
   assert.equal(json.success, true);
   assert.equal(json.appealStage, 'SECTION_54_VAB');
   assert.equal(json.summary.comparablesCount, 0);
@@ -212,7 +258,7 @@ test('generate-packet delegates statutory rates to coctFY2025', async () => {
     selectedComparables: [VERIFIED_COMPARABLE],
   });
   assert.equal(res.status, 200);
-  const json: any = await res.json();
+  const json = (await res.json()) as PacketSuccessResponse;
   assert.equal(json.summary.currentRollValuationZar, 4850000);
   assert.equal(json.summary.projectedMonthlySavingsZar, expectedSavings);
   assert.equal(json.summary.projectedAnnualSavingsZar, expectedSavings * 12);
@@ -232,11 +278,11 @@ test('generate-packet rejects Null Island with the original error contract', asy
 test('promoted sanitizeAgentText keeps its exact byte semantics', () => {
   assert.equal(sanitizeAgentText('a\u0000b\u000Bc\u0009d'), 'abc\u0009d');
   assert.equal(sanitizeAgentText('abcdef', 3), 'abc');
-  assert.equal(sanitizeAgentText(undefined as any, 5), '');
+  assert.equal(sanitizeAgentText(undefined as unknown as string, 5), '');
 });
 
 test('generate-packet ignores spoofed x-tenant-id header and seals/charges verified req.auth.identity.tenantId', async () => {
-  const store: Record<string, Record<string, any>> = {
+  const store: Record<string, Record<string, Record<string, unknown>>> = {
     report_seals: {},
     subscriptions: {
       'tenant-a': { tenantId: 'tenant-a', status: 'active', exportsUsed: 0, exportQuota: 10 },
@@ -253,20 +299,20 @@ test('generate-packet ignores spoofed x-tenant-id header and seals/charges verif
           exists: Boolean(store[col]?.[id]),
           data: () => store[col]?.[id],
         }),
-        set: async (data: any) => {
+        set: async (data: Record<string, unknown>) => {
           store[col] = store[col] || {};
           store[col][id] = data;
         },
       }),
       where: () => ({ limit: () => ({ get: async () => ({ empty: true, docs: [] }) }) }),
     }),
-    runTransaction: async <T>(fn: (tx: any) => Promise<T>): Promise<T> => {
-      const tx = {
-        get: async (docRef: any) => ({
+    runTransaction: async <T>(fn: (tx: MockTransaction) => Promise<T>): Promise<T> => {
+      const tx: MockTransaction = {
+        get: async (docRef: MockDocRef) => ({
           exists: Boolean(store[docRef.__col]?.[docRef.__id]),
           data: () => store[docRef.__col]?.[docRef.__id],
         }),
-        update: (docRef: any, patch: any) => {
+        update: (docRef: MockDocRef, patch: Record<string, unknown>) => {
           store[docRef.__col][docRef.__id] = {
             ...store[docRef.__col][docRef.__id],
             ...patch,
@@ -306,7 +352,7 @@ test('generate-packet ignores spoofed x-tenant-id header and seals/charges verif
     });
 
     assert.equal(res.status, 200);
-    const json: any = await res.json();
+    const json = (await res.json()) as PacketSuccessResponse;
     const proposedRates = coctFY2025(3950000, 'Single Residential 1').monthlyPropertyRatesZar;
 
     const expectedTenantADigest = computeCanonicalPayloadDigest({
@@ -424,8 +470,8 @@ test('generate-packet applies Enterprise white-label branding with unreachable l
       }),
       where: () => ({ limit: () => ({ get: async () => ({ empty: true, docs: [] }) }) }),
     }),
-    runTransaction: async <T>(fn: (tx: any) => Promise<T>): Promise<T> => {
-      const tx = {
+    runTransaction: async <T>(fn: (tx: MockTransaction) => Promise<T>): Promise<T> => {
+      const tx: MockTransaction = {
         get: async () => ({ exists: true, data: () => ({ exportsUsed: 0, exportQuota: 20 }) }),
         update: () => {},
       };
@@ -458,7 +504,7 @@ test('generate-packet applies Enterprise white-label branding with unreachable l
       }),
     });
     assert.equal(res.status, 200);
-    const json: any = await res.json();
+    const json = (await res.json()) as PacketSuccessResponse;
     assert.equal(json.success, true);
     assert.match(json.filename, /^seeff_commercial_valuations_mpra_objection_erf_7711_.*\.pdf$/);
     assert.ok(json.seal.hash && json.seal.shortCode);
