@@ -11,8 +11,9 @@
  *   - Define valuation roll cycle types (GV2018, GV2022, GV2025, Supplementary)
  *   - Structure valuation roll records with statutory tax calculations
  *   - Formulate anomaly classifications, severity scores, and potential savings
- *   - Specify MPRA Section 49 / Section 50 Form A (Residential) and Form B
- *     (Commercial) objection request payloads and PDF packet responses
+ *   - Specify MPRA Section 49 / Section 50 Form A (Residential), Form B
+ *     (Commercial), and Form C (Agricultural / Sectional Title) objection
+ *     request payloads and PDF packet responses
  *   - Enforce EPSG:4326 coordinate representation standard
  *
  * ARCHITECTURE ROLE:
@@ -23,11 +24,14 @@
  * KEY ELEMENTS:
  *   - ValuationRollCycle union type
  *   - ValuationRollRecord interface
+ *   - TariffRegimeComparison interface (FY2026/27 Post-SAPOA active vs FY2025 legacy reference)
+ *   - MpraFormRecommendation & FormCSubCategory types
+ *   - ComparableWindowValidation & Gv2025PreflightSummary interfaces
  *   - AnomalySeverity and AnomalyType unions
  *   - ValuationAnomalyAnalysis interface
  *   - StatutoryGroundItem interface
  *   - ComparableAppealEvidence interface
- *   - MpraObjectionFormType union ('FORM_A_RESIDENTIAL' | 'FORM_B_COMMERCIAL')
+ *   - MpraObjectionFormType union ('FORM_A_RESIDENTIAL' | 'FORM_B_COMMERCIAL' | 'FORM_C_AGRICULTURAL_SECTIONAL')
  *   - MpraObjectionPayload interface
  *   - MpraObjectionPacketResponse interface
  *   - SuburbAnomalyScanResult interface
@@ -43,11 +47,14 @@
  *
  * CHANGE NOTES:
  *   - 2026-09-04: Created for Track B Statutory Valuation Anomaly & Appeal Engine wave.
- *   - Incorporates City of Cape Town sliding statutory tariff equations per AGENTS.md §5.
+ *   - 2026-12-28: Extended with FY2026/27 post-SAPOA primary tariff comparison contracts,
+ *     Form C (Agricultural / Sectional Title) routing, agricultural fail-closed gating,
+ *     and GV2025 pre-flight readiness summaries.
  *   - Strictly enforces WGS84 [longitude, latitude] coordinate pairs.
  *
  * AI AGENT NOTES:
- *   - Rate factors adhere to AGENTS.md §5 (residential: 0.0063 with R300k rebate; commercial: 0.0126).
+ *   - Primary GV2025/FY2026/27 rates delegate strictly to computeCoctRates().
+ *   - Historical FY2025 reference figures delegate strictly to coctFY2025().
  *   - Never anchor calculations at [0,0] (Null-Island guardrail).
  * ============================================================
  */
@@ -65,21 +72,88 @@ export type AnomalyType =
   | 'adverse_encumbrance_unaccounted'
   | 'normal';
 
+export type FormCSubCategory = 'AGRICULTURAL' | 'SECTIONAL_TITLE';
+
+export interface MpraFormRecommendation {
+  recommendedForm: MpraObjectionFormType;
+  formCSubCategory: FormCSubCategory | null;
+  reason: string;
+  isAgricultural: boolean;
+  isSectionalTitle: boolean;
+}
+
+export interface TariffRegimeComparison {
+  activeRegime: 'FY2026_27_POST_SAPOA';
+  activeEffectiveDate: '2026-07-01';
+  activeLabel: string;
+  activeCategory: 'residential' | 'commercial' | 'industrial' | 'agricultural';
+  isAgriculturalGated: boolean;
+  agriculturalGateNotice: string | null;
+  activeRateFactor: number | null;
+  activeExemptValueZar: number;
+  activeTaxableValueZar: number;
+  activeMonthlyRatesZar: number | null;
+  activeAnnualRatesZar: number | null;
+  rebateCapExceeded: boolean;
+  historicalRegime: 'FY2025_LEGACY';
+  historicalEffectiveDate: '2024-07-01';
+  historicalLabel: string;
+  historicalRateFactor: number | null;
+  historicalExemptValueZar: number;
+  historicalTaxableValueZar: number;
+  historicalMonthlyRatesZar: number | null;
+  historicalAnnualRatesZar: number | null;
+  monthlyDeltaZar: number | null;
+  annualDeltaZar: number | null;
+  disclaimers: string[];
+}
+
+export interface ComparableWindowValidation {
+  valuationDate: string;
+  windowStartDate: string;
+  windowEndDate: string;
+  totalSelected: number;
+  validSelectedCount: number;
+  outOfWindowIds: string[];
+  overDistanceIds: string[];
+  hasWarnings: boolean;
+  warnings: string[];
+}
+
+export interface Gv2025PreflightSummary {
+  formType: MpraObjectionFormType;
+  formCSubCategory: FormCSubCategory | null;
+  isAgriculturalGated: boolean;
+  objectorComplete: boolean;
+  groundsCount: number;
+  selectedComparablesCount: number;
+  validWindowComparablesCount: number;
+  outOfWindowComparablesCount: number;
+  checklistCompletedCount: number;
+  checklistTotalCount: number;
+  filingChannel: string;
+  readinessStatus: 'READY' | 'WARNINGS_PRESENT';
+}
+
 export interface ValuationRollRecord {
   rollCycle: ValuationRollCycle;
   valuationDate: string; // e.g., '2022-07-01' or '2025-07-01'
   effectiveDate: string; // e.g., '2023-07-01' or '2026-07-01'
   marketValueZar: number;
   extentM2: number;
-  ratingCategory: string; // 'Residential', 'Business & Commercial', 'Industrial'
+  ratingCategory: string; // 'Residential', 'Business and Commercial', 'Industrial', 'Agricultural (Pending Verification)'
   zoningCode: string;
   isCommercial: boolean;
-  rateFactor: number; // 0.0063 (residential) or 0.0126 (commercial)
-  exemptValueZar: number; // R300,000 for residential, 0 for commercial
+  rateFactor: number; // FY2026/27 post-SAPOA factor from computeCoctRates (0 when agricultural gated)
+  exemptValueZar: number; // R620,000 residential up to R8M cap; 0 commercial or agricultural gated
   taxableValueZar: number;
   monthlyRatesZar: number;
   annualRatesZar: number;
   valuationSource?: string;
+  tariffRegime?: 'FY2026_27_POST_SAPOA' | 'AGRICULTURAL_GATED';
+  isAgriculturalGated?: boolean;
+  agriculturalGateNotice?: string | null;
+  tariffComparison?: TariffRegimeComparison;
   // Dual-Model fields (SAPOA v City of Cape Town, 30 April 2026)
   uniformRateFactor?: number;
   uniformMonthlyRatesZar?: number;
@@ -148,10 +222,17 @@ export interface ValuationAnomalyAnalysis {
     annualDifferentialZar: number;
     statutoryDisclaimer: string;
   };
+  tariffComparison?: TariffRegimeComparison;
+  recommendedForm?: MpraFormRecommendation;
+  isAgriculturalGated?: boolean;
+  agriculturalGateNotice?: string | null;
   sapoaLitigationNotice?: string;
 }
 
-export type MpraObjectionFormType = 'FORM_A_RESIDENTIAL' | 'FORM_B_COMMERCIAL';
+export type MpraObjectionFormType =
+  | 'FORM_A_RESIDENTIAL'
+  | 'FORM_B_COMMERCIAL'
+  | 'FORM_C_AGRICULTURAL_SECTIONAL';
 
 export interface ObjectorDetails {
   fullName: string;
@@ -165,6 +246,8 @@ export interface ObjectorDetails {
 
 export interface MpraObjectionPayload {
   formType: MpraObjectionFormType;
+  formCSubCategory?: FormCSubCategory | null;
+  zoningCode?: string;
   erfNumber: string;
   suburb: string;
   allotmentArea?: string;
@@ -189,6 +272,8 @@ export interface MpraObjectionPayload {
     annualDifferentialZar: number;
     statutoryDisclaimer: string;
   };
+  tariffComparison?: TariffRegimeComparison;
+  preflightSummary?: Gv2025PreflightSummary;
   sapoaLitigationNotice?: string;
 }
 
@@ -211,6 +296,9 @@ export interface MpraObjectionPacketResponse {
     projectedFiveYearSavingsZar: number;
     groundsCount: number;
     comparablesCount: number;
+    tariffRegime?: 'FY2026_27_POST_SAPOA' | 'AGRICULTURAL_GATED';
+    isAgriculturalGated?: boolean;
+    historicalMonthlySavingsZar?: number | null;
   };
 }
 

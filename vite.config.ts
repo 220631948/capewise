@@ -273,6 +273,11 @@ export default defineConfig(() => {
                 priority: 20,
               },
               {
+                name: 'vendor-react',
+                test: /vite\/preload-helper\.js$/,
+                priority: 20,
+              },
+              {
                 name: 'vendor-toast',
                 test: /\/node_modules\/@radix-ui\/(?:react-toast|primitive|react-collection|react-context|react-dismissable-layer|react-portal|react-presence|react-primitive|react-use-callback-ref|react-use-controllable-state|react-use-effect-event|react-use-escape-keydown|react-use-layout-effect|react-visually-hidden)(?:\/|$)/,
                 priority: 15,
