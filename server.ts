@@ -1635,7 +1635,7 @@ async function startServer() {
         }
         const hits = snap.docs
           .map(doc => {
-            const data = doc.data() as Record<string, any>;
+            const data = doc.data() as Record<string, unknown>;
             return {
               objectID: doc.id,
               id: doc.id,
@@ -1650,7 +1650,7 @@ async function startServer() {
           })
           .filter(item => {
             // Enforce tenant boundary client-side (defense in depth when index fallback ran).
-            const itemTenant = (item as Record<string, any>).tenantId;
+            const itemTenant = (item as Record<string, unknown>).tenantId;
             if (tenantId) {
               // Tenant-scoped search: keep only docs stamped with the verified
               // tenant. Docs without tenantId predate tenancy — exclude to
@@ -1661,9 +1661,9 @@ async function startServer() {
               return false;
             }
             return (
-              String((item as Record<string, any>).name || '').toLowerCase().includes(q) ||
-              String((item as Record<string, any>).erfNumber || '').toLowerCase().includes(q) ||
-              ((item as Record<string, any>).suburb && String((item as Record<string, any>).suburb).toLowerCase().includes(q))
+              String((item as Record<string, unknown>).name || '').toLowerCase().includes(q) ||
+              String((item as Record<string, unknown>).erfNumber || '').toLowerCase().includes(q) ||
+              ((item as Record<string, unknown>).suburb && String((item as Record<string, unknown>).suburb).toLowerCase().includes(q))
             );
           })
           .slice(0, 25);
