@@ -648,7 +648,7 @@ export {
  * requested the mode — so both the click handler and the post-mount flush share this
  * one mapping.
  */
-import { applyDrawModeToControl } from './map/mapDrawModeControl';
+import { applyDrawModeToControl, toMapboxDrawMode } from './map/mapDrawModeControl';
 import {
   parseImportLayerParam,
   mergeImportLayerIntoActiveLayers,
@@ -4427,6 +4427,15 @@ export const MapPage = () => {
     applyDrawModeToControl(drawRef.current, mode, () => setIsBufferPanelOpen(true));
   }, [setActiveLayers, setDrawMode, setDrawToolsActivated, setIsBufferPanelOpen]);
 
+  const handleClearMeasurementDrawings = useCallback(() => {
+    try {
+      drawRef.current?.deleteAll();
+    } catch (err) {
+      console.warn('Failed to clear drawn measurement features:', err);
+    }
+    setLiveMeasurement(null);
+  }, [setLiveMeasurement]);
+
   // Sync selection mode -> map draw mode for lasso/box
   const handleSelectionModeChange = useCallback((m: import("@/hooks/useSpatialSelection").SelectionMode) => {
     spatialSelection.setMode(m);
@@ -5860,7 +5869,7 @@ export const MapPage = () => {
                 spatialSelection={spatialSelection}
                 handleSelectionModeChange={handleSelectionModeChange}
                 drawMode={drawMode}
-                setDrawMode={setDrawMode}
+                setDrawMode={handleModeChange}
                 showBuffer={showBuffer}
                 setShowBuffer={setShowBuffer}
                 isMeasuringMode={isMeasuringMode}
@@ -5881,6 +5890,7 @@ export const MapPage = () => {
                 setSimilarParcelsState={setSimilarParcelsState}
                 liveMeasurement={liveMeasurement}
                 setLiveMeasurement={setLiveMeasurement}
+                onClearMeasurement={handleClearMeasurementDrawings}
                 selectedErf={selectedErf}
                 showGeoprocessing={showGeoprocessing}
                 setShowGeoprocessing={setShowGeoprocessing}
@@ -7085,6 +7095,7 @@ export const MapPage = () => {
                 <Suspense fallback={null}>
                   <DrawControl
                     ref={drawRef}
+                    mode={toMapboxDrawMode(drawMode)}
                     onReady={handleDrawReady}
                     onCreate={onDrawCreate}
                     onUpdate={onDrawUpdate}
