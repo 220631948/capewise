@@ -174,7 +174,7 @@ export const ImpersonationLogsPage: React.FC = () => {
           <h1 className="text-2xl font-bold tracking-tight text-fg-primary font-display">
             Platform Session Impersonation Logs
           </h1>
-          <p className="text-surface-500 text-xs mt-1">
+          <p className="text-fg-secondary text-xs mt-1">
             Real-time audit trail of read-only View-As sessions, justifications, durations, and actor attribution.
           </p>
         </div>
@@ -216,7 +216,7 @@ export const ImpersonationLogsPage: React.FC = () => {
         <label htmlFor="impersonation-logs-search-input" className="sr-only">
           Filter audit logs by ID, session, admin/target UID, email, or justification
         </label>
-        <Search className="w-4 h-4 text-surface-400 dark:text-surface-500 shrink-0" aria-hidden="true" />
+        <Search className="w-4 h-4 text-fg-muted shrink-0" aria-hidden="true" />
         <input
           id="impersonation-logs-search-input"
           name="impersonationLogsSearch"
@@ -225,7 +225,7 @@ export const ImpersonationLogsPage: React.FC = () => {
           value={search}
           onChange={(e) => setSearch(e.target.value)}
           aria-label="Filter audit logs by ID, session, admin/target UID, email, or justification"
-          className="bg-transparent border-0 text-fg-primary outline-none placeholder-surface-400 dark:placeholder-surface-600 text-xs flex-1"
+          className="bg-transparent border-0 text-fg-primary outline-none placeholder:text-fg-placeholder text-xs flex-1"
         />
       </div>
 
@@ -236,7 +236,7 @@ export const ImpersonationLogsPage: React.FC = () => {
             <caption className="sr-only">
               Impersonation audit log with session reference, event, admin, target user, justification, mode, duration, and time.
             </caption>
-            <thead className="bg-elevated/40 text-[10px] font-mono text-surface-500 uppercase tracking-wider border-b border-border-default">
+            <thead className="bg-elevated/40 text-[10px] font-mono text-fg-secondary uppercase tracking-wider border-b border-border-default">
               <tr>
                 <th scope="col" className="py-3 px-4">Session / Log ID</th>
                 <th scope="col" className="py-3 px-4">Authorized Admin</th>
@@ -250,7 +250,7 @@ export const ImpersonationLogsPage: React.FC = () => {
             <tbody className="divide-y divide-border-default">
               {loading ? (
                 <tr>
-                  <td colSpan={7} className="py-8 text-center text-surface-400">
+                  <td colSpan={7} className="py-8 text-center text-fg-muted">
                     <span role="status">Querying audit trails...</span>
                   </td>
                 </tr>
@@ -262,20 +262,20 @@ export const ImpersonationLogsPage: React.FC = () => {
                 </tr>
               ) : filteredLogs.length === 0 ? (
                 <tr>
-                  <td colSpan={7} className="py-8 text-center text-surface-400">
+                  <td colSpan={7} className="py-8 text-center text-fg-muted">
                     No session actions reported.
                   </td>
                 </tr>
               ) : (
                 filteredLogs.map((log) => (
                   <tr key={log.id} className="hover:bg-muted/10 transition-colors">
-                    <td className="py-4 px-4 font-mono text-[11px] text-surface-400 dark:text-surface-500">
+                    <td className="py-4 px-4 font-mono text-[11px] text-fg-muted">
                       <div className="flex flex-col">
                         <span className="truncate max-w-[140px]" title={log.sessionId || log.id}>
                           {log.sessionId || log.id}
                         </span>
                         {log.ip && (
-                          <span className="text-[10px] text-surface-400 mt-0.5" title={log.userAgent || undefined}>
+                          <span className="text-[10px] text-fg-muted mt-0.5" title={log.userAgent || undefined}>
                             IP: {log.ip}
                           </span>
                         )}
@@ -286,7 +286,7 @@ export const ImpersonationLogsPage: React.FC = () => {
                         <span className="font-semibold text-fg-primary">
                           {log.extra?.adminEmail || 'Administrator'}
                         </span>
-                        <span className="text-[10px] text-surface-400 dark:text-surface-500 font-mono mt-0.5 truncate max-w-[150px]">
+                        <span className="text-[10px] text-fg-muted font-mono mt-0.5 truncate max-w-[150px]">
                           UID: {log.adminUid}
                         </span>
                       </div>
@@ -296,7 +296,7 @@ export const ImpersonationLogsPage: React.FC = () => {
                         <span className="font-semibold text-fg-primary">
                           {log.extra?.targetEmail || 'Target User'}
                         </span>
-                        <span className="text-[10px] text-surface-400 dark:text-surface-500 font-mono mt-0.5 truncate max-w-[150px]">
+                        <span className="text-[10px] text-fg-muted font-mono mt-0.5 truncate max-w-[150px]">
                           UID: {log.targetUid}
                         </span>
                       </div>
@@ -329,7 +329,7 @@ export const ImpersonationLogsPage: React.FC = () => {
                     <td className="py-4 px-4 text-right text-[11px] font-mono text-fg-secondary">
                       {formatDurationMs(log.durationMs, log.action)}
                     </td>
-                    <td className="py-4 px-4 text-right text-[11px] font-mono text-surface-400 dark:text-surface-500">
+                    <td className="py-4 px-4 text-right text-[11px] font-mono text-fg-muted">
                       {formatTimestamp(log.timestamp)}
                     </td>
                   </tr>
