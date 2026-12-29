@@ -19,6 +19,7 @@
  *   - Strict POPIA zero-PII presentation
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Added short-code submission guardrail with URL encoding, safe HTTP status branching for artifact verification, categorized inline alert titles/guidance, Verification Unavailable badge, and N/A fallback for missing valuations.
  *   - 2026-12-21: Removed ThemeToggle from dark-locked public verification page.
  *   - 2026-12-11: Guard verifiedAt formatting against Invalid Date, prevent failed inflight cache responses from populating verification state, and strip internal ADR-0022 / PBI-042 markers from UI copy.
  *   - 2026-11-07: Added id/name attributes to seal query and file upload inputs to satisfy accessibility standards.
@@ -45,6 +46,31 @@ import type { SanitizedPublicVerification } from '@/services/reports/ReportVerif
 import { InlineAlert } from '@/components/ui/InlineAlert';
 import { HeadingSection, SectionHeading } from '@/components/ui/SectionHeading';
 
+type ErrorCategory = 'not_found' | 'invalid_input' | 'invalid_file' | 'rate_limited' | 'service_error';
+
+const ERROR_COPY: Record<ErrorCategory, { title: string; guidance: string }> = {
+  not_found: {
+    title: 'Seal Not Registered',
+    guidance: 'Please double-check the 8-character code printed in your PDF footer or scan the QR code again.',
+  },
+  invalid_input: {
+    title: 'Invalid Seal Identifier',
+    guidance: 'Check the footer or QR code on your CapeWise PDF dossier for the full verification identifier.',
+  },
+  invalid_file: {
+    title: 'Invalid File Type',
+    guidance: 'Select or drag a PDF dossier (.pdf) to verify its cryptographic digest.',
+  },
+  rate_limited: {
+    title: 'Too Many Verification Requests',
+    guidance: 'Public verification requests are rate-limited to protect the registry. Wait briefly and try again.',
+  },
+  service_error: {
+    title: 'Verification Service Unavailable',
+    guidance: 'Please try again in a few moments. If the issue persists, check your network connection.',
+  },
+};
+
 export function formatVerificationTimestamp(verifiedAt?: string | null): string | null {
   if (!verifiedAt || !Number.isFinite(Date.parse(verifiedAt))) {
     return null;
@@ -65,13 +91,14 @@ export const VerifyReportPage: React.FC = () => {
   const [searchQuery, setSearchQuery] = useState(routeSealId || '');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [errorCategory, setErrorCategory] = useState<ErrorCategory>('not_found');
   const [verification, setVerification] = useState<SanitizedPublicVerification | null>(null);
 
   // File verification state
   const [fileComputing, setFileComputing] = useState(false);
   const [computedFileSha, setComputedFileSha] = useState<string | null>(null);
   const [fileName, setFileName] = useState<string | null>(null);
-  const [fileVerificationStatus, setFileVerificationStatus] = useState<'idle' | 'match' | 'tampered'>('idle');
+  const [fileVerificationStatus, setFileVerificationStatus] = useState<'idle' | 'match' | 'tampered' | 'error'>('idle');
 
   const inflightFetchCache = useRef<Map<string, Promise<SanitizedPublicVerification | null>>>(new Map());
 
@@ -104,23 +131,43 @@ export const VerifyReportPage: React.FC = () => {
           : `/api/reports/verify/${encodeURIComponent(identifier.trim())}`;
 
         const res = await fetch(url);
-        const data = await res.json();
-
-        if (!res.ok) {
-          if (res.status === 404) {
-            setError(data.attestationText || 'Digest or shortcode not registered in CapeWise cryptographic registry.');
-            setVerification(null);
-            return null;
-          } else {
-            setError(data.error || 'Verification request failed. Please check the identifier.');
-            setVerification(null);
-            return null;
-          }
+        let data: (Partial<SanitizedPublicVerification> & { error?: string }) | null = null;
+        try {
+          data = (await res.json()) as Partial<SanitizedPublicVerification> & { error?: string };
+        } catch {
+          data = null;
         }
 
-        setVerification(data);
-        return data;
+        if (!res.ok) {
+          if (res.status === 429) {
+            setErrorCategory('rate_limited');
+            setError(data?.error || 'Too many verification requests. Please wait a moment and try again.');
+          } else if (res.status >= 500) {
+            setErrorCategory('service_error');
+            setError(data?.error || 'Verification service is temporarily unavailable. Please try again shortly.');
+          } else if (res.status === 404) {
+            setErrorCategory('not_found');
+            setError(data?.attestationText || 'Digest or shortcode not registered in CapeWise cryptographic registry.');
+          } else {
+            setErrorCategory('not_found');
+            setError(data?.error || 'Verification request failed. Please check the identifier.');
+          }
+          setVerification(null);
+          return null;
+        }
+
+        if (!data || !data.status) {
+          setErrorCategory('service_error');
+          setError('Received an unexpected response from the verification service.');
+          setVerification(null);
+          return null;
+        }
+
+        const verified = data as SanitizedPublicVerification;
+        setVerification(verified);
+        return verified;
       } catch (err: any) {
+        setErrorCategory('service_error');
         setError(err?.message || 'Failed to connect to CapeWise verification service.');
         setVerification(null);
         throw err;
@@ -150,7 +197,12 @@ export const VerifyReportPage: React.FC = () => {
     e.preventDefault();
     const clean = searchQuery.trim();
     if (!clean) return;
-    navigate(`/verify/${clean}`);
+    if (clean.length < 6) {
+      setErrorCategory('invalid_input');
+      setError('Please enter a valid 8-character shortcode (e.g. CW-A1B2C3D4) or 64-character SHA-256 hash.');
+      return;
+    }
+    navigate(`/verify/${encodeURIComponent(clean)}`);
     fetchVerification(clean);
   };
 
@@ -172,10 +224,12 @@ export const VerifyReportPage: React.FC = () => {
 
   const processUploadedFile = async (file: File) => {
     if (!file.name.toLowerCase().endsWith('.pdf') && file.type !== 'application/pdf') {
+      setErrorCategory('invalid_file');
       setError('Please upload a valid PDF dossier document.');
       return;
     }
 
+    setError(null);
     setFileName(file.name);
     setFileComputing(true);
     setFileVerificationStatus('idle');
@@ -196,18 +250,48 @@ export const VerifyReportPage: React.FC = () => {
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ artifactSha256: hashHex }),
         });
-        const postData = await postRes.json();
-        if (postRes.ok && postData.status === 'verified') {
+        let postData: (Partial<SanitizedPublicVerification> & { error?: string }) | null = null;
+        try {
+          postData = (await postRes.json()) as Partial<SanitizedPublicVerification> & { error?: string };
+        } catch {
+          postData = null;
+        }
+
+        if (postRes.ok && postData?.status === 'verified') {
           setFileVerificationStatus('match');
-          setVerification(postData);
-        } else {
+          setVerification(postData as SanitizedPublicVerification);
+          setError(null);
+        } else if (postRes.ok && postData?.status === 'tampered') {
           setFileVerificationStatus('tampered');
-          if (postData.status) {
-            setVerification(postData);
+          setVerification(postData as SanitizedPublicVerification);
+          setError(null);
+        } else {
+          setFileVerificationStatus('error');
+          if (postRes.status === 429) {
+            setErrorCategory('rate_limited');
+            setError(postData?.error || 'Too many verification requests. Please wait a moment and try again.');
+          } else if (postRes.status === 404) {
+            setErrorCategory('not_found');
+            setError(
+              postData?.attestationText ||
+                postData?.error ||
+                'Seal identifier not found in CapeWise cryptographic registry.'
+            );
+          } else if (postRes.status === 400) {
+            setErrorCategory('invalid_input');
+            setError(
+              postData?.error ||
+                'The verification request could not be processed. Please check the seal identifier and PDF file.'
+            );
+          } else {
+            setErrorCategory('service_error');
+            setError(postData?.error || 'Unable to verify PDF artifact right now due to a service error.');
           }
         }
       }
     } catch (err: any) {
+      setFileVerificationStatus('error');
+      setErrorCategory('service_error');
       setError(`Failed to compute file digest: ${err?.message || String(err)}`);
     } finally {
       setFileComputing(false);
@@ -268,7 +352,7 @@ export const VerifyReportPage: React.FC = () => {
           <HeadingSection>
             <InlineAlert
               variant="error"
-              title="Seal Not Registered"
+              title={ERROR_COPY[errorCategory].title}
               titleAsHeading
               titleClassName="font-semibold text-state-error"
               icon={<ShieldAlert className="w-6 h-6 text-state-error shrink-0 mt-0.5" aria-hidden="true" />}
@@ -276,7 +360,7 @@ export const VerifyReportPage: React.FC = () => {
             >
               <p className="text-sm">{error}</p>
               <p className="text-xs text-state-error pt-1">
-                Please double-check the 8-character code printed in your PDF footer or scan the QR code again.
+                {ERROR_COPY[errorCategory].guidance}
               </p>
             </InlineAlert>
           </HeadingSection>
@@ -389,7 +473,9 @@ export const VerifyReportPage: React.FC = () => {
               <div>
                 <span className="text-xs text-fg-secondary block">Municipal Valuation</span>
                 <span className="text-sm font-semibold text-fg-primary block pt-0.5">
-                  {verification.valuationZar ? `R ${verification.valuationZar.toLocaleString()}` : 'R 0'}
+                  {typeof verification.valuationZar === 'number' && Number.isFinite(verification.valuationZar)
+                    ? `R ${verification.valuationZar.toLocaleString()}`
+                    : 'N/A'}
                 </span>
               </div>
             </div>
@@ -466,6 +552,11 @@ export const VerifyReportPage: React.FC = () => {
                 {fileVerificationStatus === 'tampered' && (
                   <Badge variant="destructive" emphasis="solid" className="gap-1 px-3 py-1 font-semibold">
                     <ShieldAlert className="w-3.5 h-3.5" aria-hidden="true" /> Byte Mismatch
+                  </Badge>
+                )}
+                {fileVerificationStatus === 'error' && (
+                  <Badge variant="warning" emphasis="subtle" className="gap-1 px-3 py-1 font-semibold">
+                    <AlertTriangle className="w-3.5 h-3.5" aria-hidden="true" /> Verification Unavailable
                   </Badge>
                 )}
               </div>
