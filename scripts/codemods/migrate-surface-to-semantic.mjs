@@ -378,7 +378,6 @@ function processFile(filePath) {
       if (isInsideImportOrExportSpecifier(node)) return;
       const start = node.getStart(sourceFile);
       const end = node.getEnd();
-      const rawSlice = raw.slice(start, end);
 
       let innerStart = start + 1;
       let innerEnd = end - 1;
