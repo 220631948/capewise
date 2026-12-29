@@ -995,3 +995,242 @@ test('POST /api/import/gis/normalize normalizes KML overlay, optionally triggers
     await new Promise<void>((resolve) => srv.close(() => resolve()));
   }
 });
+
+test('GET /api/import/:jobId/status?view=summary omits rows, skips Firestore rows subcollection on cache miss, caches full hydration, and strips enrichedRows geometry.coordinates while preserving imported_geojson geometries', async () => {
+  const jobDocs = new Map<string, Record<string, any>>();
+  const jobRowChunks = new Map<string, Map<string, Record<string, any>>>();
+  const persistedLayerFeatures = new Map<string, Array<Record<string, any>>>();
+
+  let parentGetCount = 0;
+  let rowsSubcollectionGetCount = 0;
+
+  const polygonGeom: GeoJSON.Polygon = {
+    type: 'Polygon',
+    coordinates: [
+      [
+        [18.410, -33.910],
+        [18.412, -33.910],
+        [18.412, -33.908],
+        [18.410, -33.908],
+        [18.410, -33.910],
+      ],
+    ],
+  };
+
+  const mockDb = {
+    collection: (name: string) => ({
+      doc: (docId: string) => ({
+        set: async (data: Record<string, any>) => {
+          if (name === 'import_jobs') {
+            jobDocs.set(docId, { ...data });
+          }
+        },
+        get: async () => {
+          if (name === 'import_jobs') {
+            parentGetCount += 1;
+            const found = jobDocs.get(docId);
+            return { id: docId, exists: Boolean(found), data: () => found };
+          }
+          return { id: docId, exists: false, data: () => undefined };
+        },
+        collection: (subName: string) => ({
+          doc: (subDocId: string) => ({
+            __colName: name,
+            __docId: docId,
+            __subName: subName,
+            __subDocId: subDocId,
+          }),
+          get: async () => {
+            if (name === 'import_jobs' && subName === 'rows') {
+              rowsSubcollectionGetCount += 1;
+              const chunks = jobRowChunks.get(docId);
+              const docs = chunks
+                ? Array.from(chunks.entries()).map(([id, data]) => ({ id, data: () => data }))
+                : [];
+              return { docs };
+            }
+            return { docs: [] };
+          },
+        }),
+      }),
+    }),
+    batch: () => {
+      const ops: Array<{ colName: string; docId: string; subName: string; subDocId: string; data: Record<string, any> }> = [];
+      return {
+        set: (
+          ref: { __colName: string; __docId: string; __subName: string; __subDocId: string },
+          data: Record<string, any>,
+        ) => {
+          ops.push({
+            colName: ref.__colName,
+            docId: ref.__docId,
+            subName: ref.__subName,
+            subDocId: ref.__subDocId,
+            data,
+          });
+        },
+        commit: async () => {
+          for (const op of ops) {
+            if (op.colName === 'import_jobs' && op.subName === 'rows') {
+              if (!jobRowChunks.has(op.docId)) jobRowChunks.set(op.docId, new Map());
+              jobRowChunks.get(op.docId)!.set(op.subDocId, { ...op.data });
+            } else if (op.colName === 'imported_geojson' && op.subName === 'features') {
+              if (!persistedLayerFeatures.has(op.docId)) persistedLayerFeatures.set(op.docId, []);
+              persistedLayerFeatures.get(op.docId)!.push({ ...op.data });
+            }
+          }
+        },
+      };
+    },
+  };
+
+  async function buildServer() {
+    const app = express();
+    app.use(express.json());
+    app.use((r, _res, next) => {
+      const tenant = (r.headers['x-test-tenant'] as string) || 'tenant-alpha';
+      const uid = (r.headers['x-test-uid'] as string) || 'user-alpha';
+      (r as any).auth = { identity: { uid, tenantId: tenant } };
+      next();
+    });
+    app.use(
+      createImportRouter({
+        getDb: () => mockDb as any,
+        getAdminApp: () => ({} as any),
+        enrichmentDeps: {
+          queryParcelsByPoint: async () => [
+            {
+              type: 'Feature',
+              geometry: polygonGeom,
+              properties: {
+                PRTY_NMBR: '5001',
+                OFC_SBRB_NAME: 'GREEN POINT',
+                ADR_NO: '42',
+                STR_NAME: 'SOMERSET RD',
+                SHAPE_AREA: 650,
+              },
+            },
+          ],
+          queryZoningByPoint: async () => ({
+            type: 'Feature',
+            geometry: polygonGeom,
+            properties: { INT_ZONE_CODE: 'GR4', INT_ZONE_DESC: 'General Residential 4' },
+          }),
+        },
+      }),
+    );
+
+    const http = await import('node:http');
+    const srv = http.createServer(app);
+    srv.listen(0);
+    await new Promise<void>((resolve) => srv.once('listening', resolve));
+    const addr = srv.address() as { port: number };
+    return { srv, url: `http://127.0.0.1:${addr.port}` };
+  }
+
+  let jobId = '';
+  let resultLayerId = '';
+
+  const first = await buildServer();
+  try {
+    const createRes = await fetch(`${first.url}/api/import/csv`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        fileName: 'polygon-batch.csv',
+        rows: [
+          { latitude: -33.909, longitude: 18.411 },
+          { latitude: -33.909, longitude: 18.411 },
+        ],
+      }),
+    });
+    assert.strictEqual(createRes.status, 200);
+    const created = (await createRes.json()) as any;
+    jobId = created.jobId;
+    resultLayerId = created.resultLayerId;
+
+    // 1. Returned enrichedRows keep geometry.type and strip geometry.coordinates
+    assert.strictEqual(created.enrichedRows.length, 2);
+    assert.deepEqual(created.enrichedRows[0].geometry, { type: 'Polygon' });
+    assert.strictEqual('coordinates' in created.enrichedRows[0].geometry, false);
+
+    // 2. Persisted import_jobs/{jobId}/rows chunks also strip geometry.coordinates
+    const chunks = jobRowChunks.get(jobId);
+    assert.ok(chunks && chunks.size >= 1, 'expected persisted row chunks');
+    const chunkRows = JSON.parse(Array.from(chunks.values())[0].rowsJson) as Array<{ geometry: Record<string, unknown> }>;
+    assert.deepEqual(chunkRows[0].geometry, { type: 'Polygon' });
+    assert.strictEqual('coordinates' in chunkRows[0].geometry, false);
+
+    // 3. imported_geojson/{layerId}/features retains full GeoJSON polygon coordinates
+    const layerFeatures = persistedLayerFeatures.get(resultLayerId);
+    assert.ok(layerFeatures && layerFeatures.length === 2, 'expected persisted layer features');
+    assert.strictEqual(layerFeatures[0].geometry.type, 'Polygon');
+    assert.deepEqual(layerFeatures[0].geometry.coordinates, polygonGeom.coordinates);
+    assert.deepEqual(layerFeatures[0].feature.geometry.coordinates, polygonGeom.coordinates);
+
+    // 4. In-memory ?view=summary returns summary fields only and enforces tenant isolation
+    const summaryMemRes = await fetch(`${first.url}/api/import/${jobId}/status?view=summary`);
+    assert.strictEqual(summaryMemRes.status, 200);
+    const summaryMem = (await summaryMemRes.json()) as Record<string, unknown>;
+    assert.strictEqual(summaryMem.jobId, jobId);
+    assert.strictEqual(summaryMem.status, 'completed');
+    assert.strictEqual(summaryMem.matchedCount, 2);
+    assert.strictEqual(summaryMem.resultLayerId, resultLayerId);
+    assert.strictEqual('enrichedRows' in summaryMem, false, 'summary response must omit enrichedRows');
+    assert.strictEqual('errorRows' in summaryMem, false, 'summary response must omit errorRows');
+
+    const crossTenantSummary = await fetch(`${first.url}/api/import/${jobId}/status?view=summary`, {
+      headers: { 'x-test-tenant': 'tenant-other', 'x-test-uid': 'user-other' },
+    });
+    assert.strictEqual(crossTenantSummary.status, 404);
+  } finally {
+    await new Promise<void>((resolve) => first.srv.close(() => resolve()));
+  }
+
+  // Fresh router instance with empty in-memory importJobs Map (cache miss)
+  parentGetCount = 0;
+  rowsSubcollectionGetCount = 0;
+  const restarted = await buildServer();
+  try {
+    // 5. Cache-miss ?view=summary executes 1 parent doc read and 0 rows subcollection reads
+    const summaryMissRes = await fetch(`${restarted.url}/api/import/${jobId}/status?view=summary`);
+    assert.strictEqual(summaryMissRes.status, 200);
+    const summaryMiss = (await summaryMissRes.json()) as Record<string, unknown>;
+    assert.strictEqual(summaryMiss.jobId, jobId);
+    assert.strictEqual(summaryMiss.status, 'completed');
+    assert.strictEqual('enrichedRows' in summaryMiss, false);
+    assert.strictEqual('errorRows' in summaryMiss, false);
+    assert.strictEqual(parentGetCount, 1, 'summary cache miss must execute exactly 1 parent doc read');
+    assert.strictEqual(rowsSubcollectionGetCount, 0, 'summary cache miss must execute 0 rows subcollection reads');
+
+    // Cross-tenant summary cache miss still returns 404 and 0 rows subcollection reads
+    const crossTenantMiss = await fetch(`${restarted.url}/api/import/${jobId}/status?view=summary`, {
+      headers: { 'x-test-tenant': 'tenant-other', 'x-test-uid': 'user-other' },
+    });
+    assert.strictEqual(crossTenantMiss.status, 404);
+    assert.strictEqual(rowsSubcollectionGetCount, 0);
+
+    // 6. Full GET /status after summary miss hydrates rows once (proving summary did not poison cache)
+    const fullMissRes = await fetch(`${restarted.url}/api/import/${jobId}/status`);
+    assert.strictEqual(fullMissRes.status, 200);
+    const fullHydrated = (await fullMissRes.json()) as any;
+    assert.strictEqual(fullHydrated.enrichedRows.length, 2);
+    assert.deepEqual(fullHydrated.enrichedRows[0].geometry, { type: 'Polygon' });
+    assert.strictEqual('coordinates' in fullHydrated.enrichedRows[0].geometry, false);
+    assert.strictEqual(rowsSubcollectionGetCount, 1, 'first full status miss must read rows subcollection once');
+
+    const parentReadsAfterFirstFull = parentGetCount;
+    const rowReadsAfterFirstFull = rowsSubcollectionGetCount;
+
+    // 7. Second full GET /status hits in-memory cache with 0 additional Firestore reads
+    const fullCachedRes = await fetch(`${restarted.url}/api/import/${jobId}/status`);
+    assert.strictEqual(fullCachedRes.status, 200);
+    const fullCached = (await fullCachedRes.json()) as any;
+    assert.strictEqual(fullCached.enrichedRows.length, 2);
+    assert.strictEqual(parentGetCount, parentReadsAfterFirstFull, 'cached full read must not re-read parent doc');
+    assert.strictEqual(rowsSubcollectionGetCount, rowReadsAfterFirstFull, 'cached full read must not re-read rows chunks');
+  } finally {
+    await new Promise<void>((resolve) => restarted.srv.close(() => resolve()));
+  }
+});
+

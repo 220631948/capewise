@@ -42,6 +42,9 @@
  *   Output: polled job progress -> persisted tenant layer + enriched CSV export
  *
  * CHANGE NOTES:
+ *   - 2026-12-29: Poll GET /api/import/:jobId/status?view=summary while jobs
+ *     are running and fetch the full status payload once upon completion or
+ *     failure to hydrate enrichedRows and columnMapping.
  *   - 2026-12-26: Use accessible Table/TableHead primitives with aria-labelledby
  *     on the GIS feature preview table to satisfy require-accessible-table.
  *   - 2026-12-24: Pass encoded resultLayerId via `?importLayer=` in View on Map
@@ -304,8 +307,9 @@ export const ImportPage = ({
 
   const pollAttemptsRef = useRef(0);
   const pollTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pollGenerationRef = useRef(0);
   const hydratedJobIdRef = useRef<string | null>(null);
-const stallTrackerRef = useRef<StallTracker | null>(null);
+  const stallTrackerRef = useRef<StallTracker | null>(null);
 
   const mappingValidation = useMemo(
     () => validateColumnMapping(columnMapping),
@@ -318,6 +322,7 @@ const stallTrackerRef = useRef<StallTracker | null>(null);
   );
 
   const stopPolling = useCallback(() => {
+    pollGenerationRef.current += 1;
     if (pollTimerRef.current) {
       clearTimeout(pollTimerRef.current);
       pollTimerRef.current = null;
@@ -576,6 +581,7 @@ const stallTrackerRef = useRef<StallTracker | null>(null);
   const startPolling = useCallback(
     (jid: string, initialProcessedRows = -1) => {
       stopPolling();
+      const generation = pollGenerationRef.current;
       setPollingStalled(false);
       stallTrackerRef.current = createStallTracker(
         STALL_TIMEOUT_MS,
@@ -583,19 +589,24 @@ const stallTrackerRef = useRef<StallTracker | null>(null);
         initialProcessedRows,
       );
       const poll = async () => {
+        let activeGeneration = generation;
         try {
-          const res = await fetchWithAuthRetry(`/api/import/${encodeURIComponent(jid)}/status`);
+          const res = await fetchWithAuthRetry(
+            `/api/import/${encodeURIComponent(jid)}/status?view=summary`,
+          );
+          if (pollGenerationRef.current !== activeGeneration) return;
           const body = (await res.json()) as Partial<ImportJobState> & {
             status?: string;
             error?: { message?: string };
           };
+          if (pollGenerationRef.current !== activeGeneration) return;
           if (!res.ok) {
             setSubmitError(body?.error?.message || `Status check failed (HTTP ${res.status}).`);
             setPollErrorKind('error');
             setStatus('error');
             return;
           }
-          const nextState: ImportJobState = {
+          const summaryState: ImportJobState = {
             rowCount: body.rowCount ?? rows.length,
             processedRows: body.processedRows ?? 0,
             matchedCount: body.matchedCount ?? 0,
@@ -610,23 +621,60 @@ const stallTrackerRef = useRef<StallTracker | null>(null);
             updatedAt: body.updatedAt ?? null,
             warning: body.warning ?? null,
           };
-          setJobResult(nextState);
 
           if (body.status === 'completed' || body.status === 'failed') {
+            stopPolling();
+            activeGeneration = pollGenerationRef.current;
+            const fullRes = await fetchWithAuthRetry(`/api/import/${encodeURIComponent(jid)}/status`);
+            if (pollGenerationRef.current !== activeGeneration) return;
+            const fullBody = (await fullRes.json()) as Partial<ImportJobState> & {
+              status?: string;
+              error?: { message?: string };
+            };
+            if (pollGenerationRef.current !== activeGeneration) return;
+            if (!fullRes.ok) {
+              setSubmitError(fullBody?.error?.message || `Status check failed (HTTP ${fullRes.status}).`);
+              setPollErrorKind('error');
+              setStatus('error');
+              return;
+            }
+            const finalState: ImportJobState = {
+              rowCount: fullBody.rowCount ?? summaryState.rowCount,
+              processedRows: fullBody.processedRows ?? summaryState.processedRows,
+              matchedCount: fullBody.matchedCount ?? summaryState.matchedCount,
+              ambiguousCount: fullBody.ambiguousCount ?? summaryState.ambiguousCount,
+              failedCount: fullBody.failedCount ?? summaryState.failedCount,
+              errorRows: fullBody.errorRows ?? [],
+              enrichedRows: fullBody.enrichedRows ?? [],
+              resultLayerId: fullBody.resultLayerId ?? summaryState.resultLayerId,
+              columnMapping: fullBody.columnMapping ?? summaryState.columnMapping,
+              fileName: fullBody.fileName ?? summaryState.fileName,
+              createdAt: fullBody.createdAt ?? summaryState.createdAt,
+              updatedAt: fullBody.updatedAt ?? summaryState.updatedAt,
+              warning: fullBody.warning ?? summaryState.warning,
+            };
+            setJobResult(finalState);
             setPollErrorKind(null);
             setStatus('done');
             setPollingStalled(false);
-            stopPolling();
             void fetchImportHistory();
             toast({
-              title: body.status === 'completed' ? 'Bulk import completed' : 'Bulk import finished with errors',
-              description: `${nextState.matchedCount} matched, ${nextState.ambiguousCount} ambiguous, ${nextState.failedCount} failed out of ${nextState.rowCount} rows.`,
-              variant: nextState.matchedCount > 0 ? 'default' : 'destructive',
+              title:
+                (fullBody.status ?? body.status) === 'completed'
+                  ? 'Bulk import completed'
+                  : 'Bulk import finished with errors',
+              description: `${finalState.matchedCount} matched, ${finalState.ambiguousCount} ambiguous, ${finalState.failedCount} failed out of ${finalState.rowCount} rows.`,
+              variant: finalState.matchedCount > 0 ? 'default' : 'destructive',
             });
             return;
           }
 
-          const stallDecision = stallTrackerRef.current?.record(nextState.processedRows);
+          setJobResult((prev) => ({
+            ...summaryState,
+            columnMapping: summaryState.columnMapping ?? prev?.columnMapping ?? null,
+          }));
+
+          const stallDecision = stallTrackerRef.current?.record(summaryState.processedRows);
           if (stallDecision?.stalled) {
             setPollingStalled(true);
             setSubmitError('Import progress has stalled. Click Retry Status Check to continue checking this job.');
@@ -636,6 +684,7 @@ const stallTrackerRef = useRef<StallTracker | null>(null);
           }
           pollTimerRef.current = setTimeout(poll, pollIntervalMs);
         } catch (err: unknown) {
+          if (pollGenerationRef.current !== activeGeneration) return;
           const msg = err instanceof Error ? err.message : 'Status poll failed.';
           setSubmitError(msg);
           setPollErrorKind('error');
