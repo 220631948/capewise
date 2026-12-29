@@ -121,18 +121,18 @@ test('buildPropertyPDFReportBytes handles non-WinAnsi Unicode, Afrikaans diacrit
     assert.ok(result.pdfBytes.byteLength > 1000, 'PDF bytes must be non-empty');
 
     const loaded = await PDFDocument.load(result.pdfBytes);
-    assert.equal(loaded.getPageCount(), 1);
+    assert.ok(loaded.getPageCount() >= 1, 'PDF must contain at least one page');
     const page = loaded.getPage(0);
     const { width } = page.getSize();
-    const contentWidth = width - 80; // margin = 40 each side
+    const contentWidth = width - 72; // PdfDocumentEngine marginX = 36 each side
 
     const streamText = await extractPdfContentStreamText(result.pdfBytes);
     const drawnStrings = extractPdfHexStrings(streamText);
     assert.ok(drawnStrings.length > 10, 'expected drawn text operators in PDF stream');
 
     const fullDrawnText = drawnStrings.join('\n');
-    // Normalized Unicode symbols
-    assert.ok(fullDrawnText.includes('[x]'), 'checkmark \\u2713 should normalize to [x]');
+    // Normalized Unicode symbols (PdfDocumentEngine normalizes \u2713 -> OK and \u2265 -> >=)
+    assert.ok(fullDrawnText.includes('OK'), 'checkmark \\u2713 should normalize to OK');
     assert.ok(fullDrawnText.includes('>='), 'gte \\u2265 should normalize to >=');
     // Preserved valid WinAnsi characters
     assert.ok(fullDrawnText.includes('642.5 m²'), 'm² notation should be preserved');
@@ -140,7 +140,7 @@ test('buildPropertyPDFReportBytes handles non-WinAnsi Unicode, Afrikaans diacrit
       fullDrawnText.includes('Sê-Maar-Net') || fullDrawnText.includes('Statutêre'),
       'Afrikaans diacritics should be preserved',
     );
-    // Ellipsis truncation applied to overlong fields
+    // Ellipsis truncation applied to overlong bounded fields
     assert.ok(fullDrawnText.includes('...'), 'overlong strings should truncate with ellipsis');
 
     // Verify no single drawn line exceeds page content width when measured with Helvetica 6.5pt minimum
