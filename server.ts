@@ -693,6 +693,11 @@ import {
   type PlanningWorkspaceDependencies,
 } from './src/server/routes/planningWorkspaceRoutes.ts';
 import {
+  createMunicipalDisposalsListHandler,
+  createMunicipalDisposalUnderwritingHandler,
+  createMunicipalDisposalSealHandler,
+} from './src/server/routes/municipalDisposalsRoutes.ts';
+import {
   createEnrichPropertyContextHandler,
   evaluateEnrichmentTenantAccess,
   validatePropertyEnrichmentId,
@@ -5850,6 +5855,29 @@ async function startServer() {
     planningLimiter,
     requireAuth(),
     createPlanningReportPostHandler(planningWorkspaceDeps),
+  );
+
+  // ---------------------------------------------------------------------------
+  // Municipal Property Disposals Workbench & Sealed MATR Bid Brief API
+  // ---------------------------------------------------------------------------
+  const municipalDisposalsDeps = { getDb };
+  app.get(
+    '/api/disposals',
+    planningLimiter,
+    requireAuth(),
+    createMunicipalDisposalsListHandler(municipalDisposalsDeps),
+  );
+  app.get(
+    '/api/disposals/:id/underwriting',
+    planningLimiter,
+    requireAuth(),
+    createMunicipalDisposalUnderwritingHandler(municipalDisposalsDeps),
+  );
+  app.post(
+    '/api/disposals/:id/bid-brief/seal',
+    planningLimiter,
+    requireAuth(),
+    createMunicipalDisposalSealHandler(municipalDisposalsDeps),
   );
 
   // ---------------------------------------------------------------------------

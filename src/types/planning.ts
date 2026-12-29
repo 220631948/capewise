@@ -220,11 +220,34 @@ export interface HousingSuitabilityWeights {
 
 export interface CriteriaBreakdown {
   criterion: keyof HousingSuitabilityWeights;
-  rawScore: number;       // 0 to 100
+  rawScore: number;       // 0 to 100 (0 when status === 'unavailable')
   weight: number;
   weightedScore: number;
   contributionNote: string;
-  status: 'favourable' | 'neutral' | 'restrictive';
+  status: 'favourable' | 'neutral' | 'restrictive' | 'unavailable';
+}
+
+export interface HousingSuitabilitySpatialContext {
+  /** True when the parcel is part of an active municipal disposal release (e.g. MATR). */
+  isMunicipalDisposal?: boolean;
+  /** Disposal method from cct-property-disposals (e.g. Auction, Lease, Tender). */
+  disposalMethod?: string | null;
+  /** Geodesic distance in meters to nearest MyCiTi station/stop from cct-myciti-stations. */
+  nearestTransitDistanceM?: number | null;
+  /** Nearest MyCiTi station/stop name when available. */
+  nearestTransitStopName?: string | null;
+  /** Parking management zone classification from cct-parking-zones. */
+  parkingZone?: 'Standard' | 'PT1' | 'PT2' | null;
+  /** Count of civic/social amenities (schools, clinics, libraries) within 1 km. */
+  socialAmenitiesWithin1km?: number | null;
+  /** Measured topographical slope gradient in percent. */
+  slopePercent?: number | null;
+  /** Whether the parcel intersects a 1:100 year floodway or high-risk climate buffer. */
+  inFloodZone?: boolean | null;
+  /** Whether the parcel is inside a SARS Section 13quat Urban Development Zone. */
+  inUdz?: boolean | null;
+  /** Geodesic distance in meters to the nearest UDZ boundary (0 when eligible). */
+  udzDistanceM?: number | null;
 }
 
 export interface HousingSuitabilityScore {

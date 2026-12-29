@@ -93,6 +93,7 @@ export const APP_ROUTE_TITLES: readonly AppRouteTitleEntry[] = [
   { pattern: '/app/projects/:projectId', title: 'Project Details' },
   { pattern: '/app/tasks', title: 'Tasks' },
   { pattern: '/app/deals', title: 'Deals Pipeline' },
+  { pattern: '/app/disposals', title: 'Municipal Disposals' },
 
   // Spatial studio & saved artifacts
   { pattern: '/app/drawings', title: 'Drawings' },

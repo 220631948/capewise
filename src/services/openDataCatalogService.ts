@@ -359,6 +359,101 @@ export interface QueryDatasetOptions {
   limit?: number;
   bbox?: [number, number, number, number]; // [minLng, minLat, maxLng, maxLat]
   where?: string;
+  outFields?: string;
+  fetchImpl?: typeof fetch;
+}
+
+export interface OpenDatasetTablePayload {
+  datasetId: string;
+  datasetTitle: string;
+  records: Array<Record<string, unknown>>;
+  fetchedAt: string;
+  recordCount: number;
+  geometryType: OpenDatasetItem['geometryType'];
+  attribution: string;
+  license: string;
+}
+
+/**
+ * Queries a non-spatial (table) Open Data FeatureServer endpoint via /api/proxy
+ * using `f=json` and `returnGeometry=false` so attribute-only rows (e.g.
+ * `cct-property-disposals`) are preserved without silent geometry drops.
+ */
+export async function queryOpenDatasetTable(
+  dataset: OpenDatasetItem,
+  options: QueryDatasetOptions = {}
+): Promise<OpenDatasetTablePayload> {
+  const limit = options.limit || 200;
+  const whereClause = options.where || '1=1';
+  const outFields = options.outFields || '*';
+  const fetchFn = options.fetchImpl ?? fetch;
+
+  const queryParams = new URLSearchParams({
+    where: whereClause,
+    outFields,
+    returnGeometry: 'false',
+    f: 'json',
+    resultRecordCount: String(limit),
+  });
+
+  const endpoint = `${dataset.serviceUrl}/${dataset.layerId}/query?${queryParams.toString()}`;
+  const proxyUrl = `/api/proxy?url=${encodeURIComponent(endpoint)}`;
+
+  try {
+    const res = await fetchFn(proxyUrl);
+    if (!res.ok) {
+      throw new Error(`Proxy error ${res.status}: ${res.statusText}`);
+    }
+
+    const data = (await res.json()) as {
+      features?: Array<{ attributes?: Record<string, unknown>; properties?: Record<string, unknown> }>;
+      error?: { message?: string };
+    };
+
+    if (!data || data.error || !Array.isArray(data.features)) {
+      return {
+        datasetId: dataset.id,
+        datasetTitle: dataset.title,
+        records: [],
+        fetchedAt: new Date().toISOString(),
+        recordCount: 0,
+        geometryType: dataset.geometryType,
+        attribution: dataset.attribution,
+        license: dataset.license,
+      };
+    }
+
+    const records: Array<Record<string, unknown>> = [];
+    for (const feature of data.features) {
+      const attrs = feature?.attributes ?? feature?.properties;
+      if (attrs && typeof attrs === 'object' && !Array.isArray(attrs)) {
+        records.push(attrs);
+      }
+    }
+
+    return {
+      datasetId: dataset.id,
+      datasetTitle: dataset.title,
+      records,
+      fetchedAt: new Date().toISOString(),
+      recordCount: records.length,
+      geometryType: dataset.geometryType,
+      attribution: dataset.attribution,
+      license: dataset.license,
+    };
+  } catch (err) {
+    console.error(`[OpenDataCatalogService] Failed to query table dataset ${dataset.id}:`, err);
+    return {
+      datasetId: dataset.id,
+      datasetTitle: dataset.title,
+      records: [],
+      fetchedAt: new Date().toISOString(),
+      recordCount: 0,
+      geometryType: dataset.geometryType,
+      attribution: dataset.attribution,
+      license: dataset.license,
+    };
+  }
 }
 
 /**

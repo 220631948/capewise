@@ -199,6 +199,7 @@ const TasksPage = lazy(() => import('@/pages/app/TasksPage').then(m => ({ defaul
 const AnalyticsPage = lazy(() => import('@/pages/app/AnalyticsPage').then(m => ({ default: m.AnalyticsPage })));
 const FeatureVerificationPage = lazy(() => import('@/pages/app/FeatureVerificationPage').then(m => ({ default: m.FeatureVerificationPage })));
 const DealsPage = lazy(() => import('@/pages/app/DealsPage'));
+const DisposalsPage = lazy(() => import('@/pages/app/DisposalsPage').then(m => ({ default: m.DisposalsPage })));
 const PlanningPage = lazy(() => import('@/pages/app/PlanningPage').then(m => ({ default: m.PlanningPage })));
 const LibraryPage = lazy(() => import('@/pages/app/LibraryPage').then(m => ({ default: m.LibraryPage })));
 
@@ -245,6 +246,7 @@ const APP_ROUTE_COMPONENTS: Readonly<Record<string, React.ComponentType>> = {
   'saved-maps': SavedMapsPage,
   'parcel/:parcelId': ParcelDetailPage,
   deals: DealsPage,
+  disposals: DisposalsPage,
   suburbs: SuburbIndexPage,
   'areas/:areaId': AreaDetailPage,
   compare: ComparePage,
