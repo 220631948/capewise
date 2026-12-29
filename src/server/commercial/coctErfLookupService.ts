@@ -33,6 +33,9 @@
  * CHANGE NOTES:
  *   - 2026-12-21: Created to replace demo-only CADASTRE_PARCELS_STORE filtering
  *     in GET /api/commercial/lookup/erf with live City of Cape Town cadastre queries.
+ *   - 2026-12-28: Added bounded LRU TTL + single-flight coalescing cache, SQL suburb
+ *     pushdown (resultRecordCount=5), returnGeometry=false un-suburbed disambiguation,
+ *     and parallel OBJECTID geometry + SL_LAND_PRCL_KEY zoning enrichment.
  *
  * AI AGENT NOTES:
  *   - Never import or fall back to CADASTRE_PARCELS_STORE / DEMO_FIXTURE_CADASTRE.
@@ -45,6 +48,7 @@ import {
   NULL_ISLAND_EPSILON_1E4,
   isValidLngLat,
 } from '../../utils/coordinateGuards.js';
+import { BoundedTtlCoalescingCache } from '../cache/boundedTtlCoalescingCache.js';
 
 export interface LiveCoctParcelRecord {
   sg26Code: string;
@@ -69,6 +73,7 @@ export type CoctErfLookupResult =
 export interface CoctLookupOptions {
   fetchFn?: typeof fetch;
   timeoutMs?: number;
+  bypassCache?: boolean;
 }
 
 export class CoctCadastreUnavailableError extends Error {
@@ -82,6 +87,33 @@ export class CoctCadastreUnavailableError extends Error {
 }
 
 const VALID_ERF_PATTERN = /^[A-Z0-9\-/ ]{1,32}$/i;
+const COCT_ERF_CACHE_MAX_ENTRIES = 500;
+const COCT_ERF_POSITIVE_TTL_MS = 15 * 60 * 1000;
+const COCT_ERF_NEGATIVE_TTL_MS = 60 * 1000;
+const ANY_SUBURB_SENTINEL = '__ANY_SUBURB__';
+
+const PARCEL_OUT_FIELDS =
+  'OBJECTID,SG26_CODE,SL_LAND_PRCL_KEY,ADR_NO,ADR_NO_SFX,STR_NAME,LU_STR_NAME_TYPE,OFC_SBRB_NAME,ALT_NAME,WARD_NAME,PRTY_NMBR,ZONING,Shape__Area';
+
+const coctErfLookupCache = new BoundedTtlCoalescingCache<CoctErfLookupResult>(
+  COCT_ERF_CACHE_MAX_ENTRIES,
+  COCT_ERF_POSITIVE_TTL_MS,
+);
+
+function buildCacheKey(erfNumber: string, suburbFilter: string): string {
+  return `${erfNumber}::${suburbFilter || ANY_SUBURB_SENTINEL}`;
+}
+
+function resolveResultTtlMs(result: CoctErfLookupResult): number {
+  if (result.status === 'found' || result.status === 'ambiguous') {
+    return COCT_ERF_POSITIVE_TTL_MS;
+  }
+  return COCT_ERF_NEGATIVE_TTL_MS;
+}
+
+export function clearCoctErfLookupCacheForTesting(): void {
+  coctErfLookupCache.clear();
+}
 
 function extractCentroidFromGeometry(geometry: any): [number, number] | null {
   if (!geometry || typeof geometry !== 'object') return null;
@@ -140,6 +172,63 @@ function escapeSqlLiteral(val: string): string {
   return val.replace(/'/g, "''");
 }
 
+async function fetchArcgisJson(
+  url: string,
+  fetchFn: typeof fetch,
+  timeoutMs: number,
+): Promise<any> {
+  let response: Response;
+  try {
+    response = await fetchFn(url, {
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+  } catch (err: any) {
+    throw new CoctCadastreUnavailableError(
+      `City of Cape Town cadastre service unreachable: ${err?.message || 'network error'}`
+    );
+  }
+
+  if (!response.ok) {
+    throw new CoctCadastreUnavailableError(
+      `City of Cape Town cadastre service returned HTTP ${response.status}`
+    );
+  }
+
+  let data: any;
+  try {
+    data = await response.json();
+  } catch {
+    throw new CoctCadastreUnavailableError('City of Cape Town cadastre service returned invalid JSON');
+  }
+
+  if (data?.error) {
+    throw new CoctCadastreUnavailableError(
+      `City of Cape Town cadastre query error: ${data.error.message || 'upstream error'}`
+    );
+  }
+
+  return data;
+}
+
+async function fetchParcelGeometryByObjectId(
+  objectId: number,
+  fetchFn: typeof fetch,
+  timeoutMs: number,
+): Promise<[number, number] | null> {
+  const queryParams = new URLSearchParams({
+    f: 'geojson',
+    where: `OBJECTID = ${objectId}`,
+    outFields: 'OBJECTID',
+    returnGeometry: 'true',
+    outSR: '4326',
+    resultRecordCount: '1',
+  });
+  const url = `${CCT_OPEN_DATA_CONFIG.parcelsEndpoint}/query?${queryParams.toString()}`;
+  const data = await fetchArcgisJson(url, fetchFn, timeoutMs);
+  const feature = Array.isArray(data?.features) ? data.features[0] : null;
+  return extractCentroidFromGeometry(feature?.geometry);
+}
+
 async function fetchZoningForParcel(
   parcel: { landParcelKey?: string; coordinates: [number, number] | null },
   fetchFn: typeof fetch,
@@ -180,71 +269,33 @@ async function fetchZoningForParcel(
   }
 }
 
-/**
- * Queries live City of Cape Town ArcGIS Property & Zoning FeatureServers for an erf.
- * Never falls back to synthetic demo fixtures.
- */
-export async function lookupLiveCoctErf(
-  rawErfNumber: string,
-  rawSuburb?: string,
-  options?: CoctLookupOptions
+async function executeLiveCoctErfLookup(
+  erfNumber: string,
+  suburbFilter: string,
+  rawSuburb: string | undefined,
+  fetchFn: typeof fetch,
+  timeoutMs: number,
 ): Promise<CoctErfLookupResult> {
-  const erfNumber = String(rawErfNumber || '').trim().toUpperCase();
-  const suburbFilter = String(rawSuburb || '').trim().toUpperCase();
-
-  if (!erfNumber || !VALID_ERF_PATTERN.test(erfNumber)) {
-    return { status: 'not_found' };
-  }
-
-  const fetchFn = options?.fetchFn ?? globalThis.fetch;
-  const timeoutMs = options?.timeoutMs ?? 12000;
-
   const escapedErf = escapeSqlLiteral(erfNumber);
+  const where = suburbFilter
+    ? `PRTY_NMBR = '${escapedErf}' AND (UPPER(OFC_SBRB_NAME) = '${escapeSqlLiteral(suburbFilter)}' OR UPPER(ALT_NAME) = '${escapeSqlLiteral(suburbFilter)}')`
+    : `PRTY_NMBR = '${escapedErf}'`;
+
   const queryParams = new URLSearchParams({
     f: 'geojson',
-    where: `PRTY_NMBR = '${escapedErf}'`,
-    outFields:
-      'OBJECTID,SG26_CODE,SL_LAND_PRCL_KEY,ADR_NO,ADR_NO_SFX,STR_NAME,LU_STR_NAME_TYPE,OFC_SBRB_NAME,ALT_NAME,WARD_NAME,PRTY_NMBR,ZONING,Shape__Area',
-    returnGeometry: 'true',
+    where,
+    outFields: PARCEL_OUT_FIELDS,
+    returnGeometry: suburbFilter ? 'true' : 'false',
     outSR: '4326',
-    resultRecordCount: '50',
+    resultRecordCount: suburbFilter ? '5' : '50',
   });
 
   const url = `${CCT_OPEN_DATA_CONFIG.parcelsEndpoint}/query?${queryParams.toString()}`;
-
-  let response: Response;
-  try {
-    response = await fetchFn(url, {
-      signal: AbortSignal.timeout(timeoutMs),
-    });
-  } catch (err: any) {
-    throw new CoctCadastreUnavailableError(
-      `City of Cape Town cadastre service unreachable: ${err?.message || 'network error'}`
-    );
-  }
-
-  if (!response.ok) {
-    throw new CoctCadastreUnavailableError(
-      `City of Cape Town cadastre service returned HTTP ${response.status}`
-    );
-  }
-
-  let data: any;
-  try {
-    data = await response.json();
-  } catch {
-    throw new CoctCadastreUnavailableError('City of Cape Town cadastre service returned invalid JSON');
-  }
-
-  if (data?.error) {
-    throw new CoctCadastreUnavailableError(
-      `City of Cape Town cadastre query error: ${data.error.message || 'upstream error'}`
-    );
-  }
+  const data = await fetchArcgisJson(url, fetchFn, timeoutMs);
 
   const features: any[] = Array.isArray(data?.features) ? data.features : [];
   if (features.length === 0) {
-    return { status: 'not_found' };
+    return suburbFilter ? { status: 'not_found_in_suburb' } : { status: 'not_found' };
   }
 
   const uniqueSuburbs = Array.from(
@@ -276,12 +327,45 @@ export async function lookupLiveCoctErf(
   }
 
   const props = matchedFeature.properties || {};
-  const coordinates = extractCentroidFromGeometry(matchedFeature.geometry);
   const landParcelKey = props.SL_LAND_PRCL_KEY ? String(props.SL_LAND_PRCL_KEY).trim() : undefined;
+  const zoningTimeoutMs = Math.min(timeoutMs, 8000);
 
+  let coordinates: [number, number] | null;
   let zoning = String(props.ZONING || '').trim();
-  if (!zoning) {
-    zoning = await fetchZoningForParcel({ landParcelKey, coordinates }, fetchFn, Math.min(timeoutMs, 8000));
+
+  if (suburbFilter) {
+    coordinates = extractCentroidFromGeometry(matchedFeature.geometry);
+    if (!zoning) {
+      zoning = await fetchZoningForParcel({ landParcelKey, coordinates }, fetchFn, zoningTimeoutMs);
+    }
+  } else {
+    const rawObjectId = props.OBJECTID;
+    const parsedObjectId =
+      rawObjectId !== undefined && rawObjectId !== null && String(rawObjectId).trim() !== ''
+        ? Number(rawObjectId)
+        : NaN;
+    const hasValidObjectId = Number.isSafeInteger(parsedObjectId);
+
+    const geometryPromise: Promise<[number, number] | null> = hasValidObjectId
+      ? fetchParcelGeometryByObjectId(parsedObjectId, fetchFn, timeoutMs)
+      : Promise.resolve(extractCentroidFromGeometry(matchedFeature.geometry));
+
+    const zoningByKeyPromise: Promise<string> =
+      !zoning && landParcelKey
+        ? fetchZoningForParcel({ landParcelKey, coordinates: null }, fetchFn, zoningTimeoutMs)
+        : Promise.resolve(zoning);
+
+    const [resolvedCoordinates, resolvedZoning] = await Promise.all([
+      geometryPromise,
+      zoningByKeyPromise,
+    ]);
+    coordinates = resolvedCoordinates;
+    zoning = resolvedZoning;
+
+    // Fall back to coordinate-based zoning only if SL_LAND_PRCL_KEY is absent
+    if (!zoning && !landParcelKey && coordinates) {
+      zoning = await fetchZoningForParcel({ coordinates }, fetchFn, zoningTimeoutMs);
+    }
   }
 
   const rawArea = Number(props.Shape__Area ?? props['SHAPE.STArea()'] ?? props.AREA_SQM);
@@ -309,4 +393,54 @@ export async function lookupLiveCoctErf(
       source: 'coct-property-featureserver',
     },
   };
+}
+
+/**
+ * Queries live City of Cape Town ArcGIS Property & Zoning FeatureServers for an erf.
+ * Never falls back to synthetic demo fixtures.
+ */
+export async function lookupLiveCoctErf(
+  rawErfNumber: string,
+  rawSuburb?: string,
+  options?: CoctLookupOptions
+): Promise<CoctErfLookupResult> {
+  const erfNumber = String(rawErfNumber || '').trim().toUpperCase();
+  const suburbFilter = String(rawSuburb || '').trim().toUpperCase();
+
+  if (!erfNumber || !VALID_ERF_PATTERN.test(erfNumber)) {
+    return { status: 'not_found' };
+  }
+
+  const fetchFn = options?.fetchFn ?? globalThis.fetch;
+  const timeoutMs = options?.timeoutMs ?? 12000;
+  const shouldBypassCache = options?.bypassCache ?? Boolean(options?.fetchFn);
+
+  if (shouldBypassCache) {
+    return executeLiveCoctErfLookup(erfNumber, suburbFilter, rawSuburb, fetchFn, timeoutMs);
+  }
+
+  const cacheKey = buildCacheKey(erfNumber, suburbFilter);
+  return coctErfLookupCache.getOrLoad(
+    cacheKey,
+    async () => {
+      const result = await executeLiveCoctErfLookup(
+        erfNumber,
+        suburbFilter,
+        rawSuburb,
+        fetchFn,
+        timeoutMs,
+      );
+      // Warm the resolved suburb key on un-suburbed single matches so subsequent
+      // webhook/fulfillment lookups with suburb specified hit the cache immediately.
+      if (!suburbFilter && result.status === 'found' && result.parcel.suburb) {
+        const resolvedSuburbKey = buildCacheKey(
+          erfNumber,
+          result.parcel.suburb.trim().toUpperCase(),
+        );
+        coctErfLookupCache.set(resolvedSuburbKey, result, COCT_ERF_POSITIVE_TTL_MS);
+      }
+      return result;
+    },
+    resolveResultTtlMs,
+  );
 }

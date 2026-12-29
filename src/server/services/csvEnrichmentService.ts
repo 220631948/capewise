@@ -55,6 +55,7 @@ import centroid from '@turf/centroid';
 import pointOnFeature from '@turf/point-on-feature';
 import booleanPointInPolygon from '@turf/boolean-point-in-polygon';
 import { CCT_OPEN_DATA_CONFIG } from '../../config/cctOpenDataConfig.ts';
+import { BoundedTtlCoalescingCache } from '../cache/boundedTtlCoalescingCache.ts';
 import { SpatialComputationService } from '../../services/SpatialComputationService.ts';
 import {
   NULL_ISLAND_EPSILON_EXACT,
@@ -125,81 +126,6 @@ export const NOMINATIM_MIN_INTERVAL_MS = 1000;
 const DEFAULT_CACHE_TTL_MS = 10 * 60 * 1000;
 const DEFAULT_CACHE_MAX_ENTRIES = 2000;
 const ZONING_BATCH_FLUSH_DELAY_MS = 25;
-
-/**
- * Bounded TTL cache with LRU refresh and in-flight promise coalescing.
- * Concurrent requests for the same key share a single upstream call.
- */
-class BoundedTtlCoalescingCache<T> {
-  private readonly entries = new Map<string, { value: T; expiresAt: number }>();
-  private readonly inFlight = new Map<string, Promise<T>>();
-
-  constructor(
-    private readonly maxEntries: number = DEFAULT_CACHE_MAX_ENTRIES,
-    private readonly ttlMs: number = DEFAULT_CACHE_TTL_MS,
-  ) {}
-
-  get(key: string): { hit: true; value: T } | { hit: false } {
-    const entry = this.entries.get(key);
-    if (!entry) return { hit: false };
-    if (Date.now() >= entry.expiresAt) {
-      this.entries.delete(key);
-      return { hit: false };
-    }
-    // Refresh LRU order
-    this.entries.delete(key);
-    this.entries.set(key, entry);
-    return { hit: true, value: entry.value };
-  }
-
-  set(key: string, value: T): void {
-    if (this.entries.has(key)) {
-      this.entries.delete(key);
-    }
-    this.entries.set(key, { value, expiresAt: Date.now() + this.ttlMs });
-    while (this.entries.size > this.maxEntries) {
-      const oldest = this.entries.keys().next().value;
-      if (oldest === undefined) break;
-      this.entries.delete(oldest);
-    }
-  }
-
-  getInFlight(key: string): Promise<T> | undefined {
-    return this.inFlight.get(key);
-  }
-
-  setInFlight(key: string, promise: Promise<T>): void {
-    this.inFlight.set(key, promise);
-  }
-
-  deleteInFlight(key: string): void {
-    this.inFlight.delete(key);
-  }
-
-  getOrLoad(key: string, loader: () => Promise<T>): Promise<T> {
-    const cached = this.get(key);
-    if (cached.hit) return Promise.resolve(cached.value);
-
-    const existing = this.inFlight.get(key);
-    if (existing) return existing;
-
-    const pending = loader()
-      .then((value) => {
-        this.set(key, value);
-        return value;
-      })
-      .finally(() => {
-        this.inFlight.delete(key);
-      });
-    this.inFlight.set(key, pending);
-    return pending;
-  }
-
-  clear(): void {
-    this.entries.clear();
-    this.inFlight.clear();
-  }
-}
 
 /**
  * Serialized rate limiter ensuring at most 1 request per `minIntervalMs`
