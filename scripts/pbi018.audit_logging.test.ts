@@ -12,6 +12,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { AddressInfo } from 'node:net';
 import express from 'express';
+import { rateLimit } from 'express-rate-limit';
 import type { DecodedIdToken } from 'firebase-admin/auth';
 import {
   AuditLogService,
@@ -344,8 +345,13 @@ async function withAuditLogTestServer(
 
   const app = express();
   app.use(express.json());
+  const testLimiter = rateLimit({
+    windowMs: 60_000,
+    max: 1000,
+  });
   app.post(
     '/api/admin/audit-log',
+    testLimiter,
     (req, _res, next) => {
       (req as AuthedRequest).auth = {
         decodedToken: { uid: identity.uid ?? '' } as DecodedIdToken,

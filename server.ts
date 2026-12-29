@@ -1949,7 +1949,7 @@ async function startServer() {
     }
   });
 
-  app.post('/api/admin/audit-log', requireAuth(), adminWriteLimiter, createPostAuditLogHandler({ getAuditLogService }));
+  app.post('/api/admin/audit-log', adminWriteLimiter, requireAuth(), createPostAuditLogHandler({ getAuditLogService }));
   app.get('/api/admin/audit-logs', adminRequireRole(['tenant_admin', 'super_admin']), async (req, res) => {
     const { identity } = (req as AuthedRequest).auth;
     const requestedTenantId = typeof req.query.tenantId === 'string' ? req.query.tenantId.trim() : undefined;
