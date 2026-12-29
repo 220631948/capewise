@@ -303,6 +303,7 @@ if (typeof __filename !== 'undefined' && String(__filename).endsWith('.cjs')) {
 import { safeErrorMessage, sendSafeError, isBodyParserError } from './src/server/http/sendSafeError.ts';
 import { contentSecurityPolicyForMode } from './src/server/contentSecurityPolicy';
 import { validateSupportTicketPayload } from './src/lib/supportTickets.ts';
+import { normalizePilotInterestLead } from './src/server/leads/pilotInterestLead.ts';
 import {
   createMockPaymentCompleteHandler,
   isMockPaymentCompleteEnabled,
@@ -5685,34 +5686,22 @@ async function startServer() {
   };
 
   // 1. Development Pre-Screening API (Feature 1)
-  // Guest-reachable lead capture: the landing pricing CTA points here so an
-  // unauthenticated visitor never reaches a checkout that answers 503.
-  const LEAD_INTENTS = ['single_dossier', 'team_workspace', 'general'] as const;
+  // Guest-reachable lead capture: supports single-parcel enquiries, multi-seat
+  // team workspaces, Enterprise white-label rollouts, and partner enquiries.
   app.post('/api/leads/interest', planningLimiter, async (req, res) => {
     try {
-      const raw = req.body || {};
-      const email = sanitizeAgentText(raw.email || '', 254).trim().toLowerCase();
-      const intentRaw = sanitizeAgentText(raw.intent || '', 32).trim();
-      const intent = (LEAD_INTENTS as readonly string[]).includes(intentRaw)
-        ? intentRaw
-        : 'general';
-      const source = sanitizeAgentText(raw.source || '', 64).trim() || 'pricing';
-
-      if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) {
+      const normalized = normalizePilotInterestLead(req.body, sanitizeAgentText);
+      if ('error' in normalized) {
         return res.status(400).json({
           success: false,
-          error: 'A valid email address is required so we can reply.',
-          code: 'INVALID_LEAD_EMAIL',
+          error: normalized.error,
+          code: normalized.code,
         });
       }
 
+      const { intent, source, vertical } = normalized.lead;
       const lead = {
-        email,
-        intent,
-        source,
-        erfNumber: sanitizeAgentText(raw.erfNumber || '', 32).trim() || null,
-        suburb: sanitizeAgentText(raw.suburb || '', 120).trim() || null,
-        note: sanitizeAgentText(raw.note || '', 600).trim() || null,
+        ...normalized.lead,
         createdAt: FieldValue.serverTimestamp(),
       };
 
@@ -5724,7 +5713,9 @@ async function startServer() {
       }
       const ref = await db.collection('pilot_interest').add(lead);
       // PII discipline: log the write, never the address it belongs to.
-      console.log(`[LEADS] pilot interest recorded intent=${intent} source=${source} id=${ref.id}`);
+      console.log(
+        `[LEADS] pilot interest recorded intent=${intent} source=${source} vertical=${vertical ?? 'none'} id=${ref.id}`
+      );
 
       res.json({ success: true, id: ref.id });
     } catch (err) {

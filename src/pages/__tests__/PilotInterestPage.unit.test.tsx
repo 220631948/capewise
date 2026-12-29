@@ -177,4 +177,73 @@ describe('PilotInterestPage', () => {
       }
     );
   });
+
+  it('removes stale offline-checkout copy and exposes the instant PayFast checkout CTA', async () => {
+    await withPilotDom('/pilot', async ({ container }) => {
+      assert.ok(
+        !container.textContent?.includes('Online checkout is not live yet'),
+        'stale offline-checkout notice must be removed'
+      );
+
+      const checkoutButton = container.querySelector(
+        '[data-testid="pilot-instant-checkout-btn"]'
+      ) as HTMLButtonElement | null;
+      assert.ok(checkoutButton, 'instant PayFast checkout button must render');
+      assert.ok(
+        checkoutButton.textContent?.includes('Buy instant dossier'),
+        'checkout button must clearly label instant dossier purchase'
+      );
+    });
+  });
+
+  it('hydrates white_label_enterprise intent and vertical query param and submits both', async () => {
+    await withPilotDom(
+      '/pilot?intent=white_label_enterprise&vertical=estate_agency&source=partners_page',
+      async ({ dom, container, fetchCalls }) => {
+        const enterpriseRadio = container.querySelector(
+          'input[type="radio"][value="white_label_enterprise"]'
+        ) as HTMLInputElement | null;
+        const verticalSelect = container.querySelector(
+          '#pilot-vertical'
+        ) as HTMLSelectElement | null;
+        const emailInput = container.querySelector('#pilot-email') as HTMLInputElement | null;
+        const form = container.querySelector('form') as HTMLFormElement | null;
+
+        assert.ok(
+          enterpriseRadio?.checked,
+          'white_label_enterprise radio must be selected from intent query param'
+        );
+        assert.strictEqual(
+          verticalSelect?.value,
+          'estate_agency',
+          'vertical select must pre-fill from vertical query param'
+        );
+        assert.ok(emailInput && form);
+
+        await act(async () => {
+          setInputValue(dom, emailInput, 'principal@agency.co.za');
+        });
+        await act(async () => {
+          form.dispatchEvent(new dom.window.Event('submit', { bubbles: true, cancelable: true }));
+        });
+
+        assert.strictEqual(fetchCalls.length, 1);
+        assert.strictEqual(fetchCalls[0].body.intent, 'white_label_enterprise');
+        assert.strictEqual(fetchCalls[0].body.vertical, 'estate_agency');
+        assert.strictEqual(fetchCalls[0].body.source, 'partners_page');
+      }
+    );
+  });
+
+  it('supports partner_program intent from query param', async () => {
+    await withPilotDom('/pilot?intent=partner_program', async ({ container }) => {
+      const partnerRadio = container.querySelector(
+        'input[type="radio"][value="partner_program"]'
+      ) as HTMLInputElement | null;
+      assert.ok(
+        partnerRadio?.checked,
+        'partner_program radio must be selected from intent query param'
+      );
+    });
+  });
 });

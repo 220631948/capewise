@@ -477,6 +477,27 @@ export const CustomerSolutionsSection: React.FC = () => {
             </div>
           </motion.div>
         </AnimatePresence>
+
+        {/* Enterprise white-label & partner hub callout */}
+        <div className="mt-8 rounded-2xl border border-surface-800 bg-surface-900/70 p-5 sm:p-6 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+          <div className="space-y-1 max-w-2xl">
+            <p className="font-mono text-[11px] font-bold uppercase tracking-wider text-primary-400">
+              Multi-Seat Firms &amp; White-Label PDFs
+            </p>
+            <p className="text-sm text-surface-200 leading-relaxed">
+              Running an estate agency, conveyancing practice, or town planning firm? Enterprise
+              workspaces include custom white-label PDF branding, shared seats, and public{' '}
+              <span className="font-mono text-surface-100">/verify</span> report seals.
+            </p>
+          </div>
+          <Link
+            to="/partners"
+            className="inline-flex shrink-0 min-h-[44px] items-center justify-center gap-2 rounded-xl border border-primary-500/40 bg-primary-500/10 px-5 text-xs sm:text-sm font-bold text-primary-300 hover:bg-primary-500/20 hover:text-primary-200 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+          >
+            Explore Partners hub
+            <ArrowRight className="h-4 w-4" aria-hidden="true" />
+          </Link>
+        </div>
       </div>
     </section>
   );
