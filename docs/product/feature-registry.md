@@ -114,7 +114,7 @@
 |----|-----------|--------|----------|----------|-------|-------------|----------|------|---------------|
 | CW-DEC-001 | Development feasibility summary (zoning envelope + rates + flood risk) | `COMPLETE` | `PRODUCTION` | P1 | Principal Product Strategist & Urban Planning Lead | `RightDetailDrawer` statutory badge bar + Planning tab | `ParcelStatutoryBadgeBar.tsx`, `DevelopmentRightsCard.tsx`, `StatutoryBulkCalculator` | [spec](./features/CW-DEC-001-development-feasibility-summary.md) | 2026-09-21 |
 | CW-DEC-002 | Deals / acquisition pipeline (CRM Kanban) | `COMPLETE` | `PRODUCTION` | P1 | Principal Product Strategist & Urban Planning Lead | `/app/deals` | `src/pages/app/DealsPage.tsx`, `AddDealDialog` prefill verified `RightDetailDrawer.tsx:2419-2435` (erf/address/value/zoning, 2026-09-22) | [spec](./features/CW-DEC-002-deals-pipeline.md) | 2026-09-22 |
-| CW-DEC-003 | Scenario comparison (multi-parcel or multi-zoning) | `PARTIAL` | `BETA` | P1 | Principal Product Strategist & Urban Planning Lead | `/app/compare` | `src/pages/app/ComparePage.tsx::scoreCompareScenarios` (extent/affordability/evidence weighting + CSV, 2026-09-22), `ComparePage.tsx`, `MultiParcelPortfolioSummary.tsx` | [spec](./features/CW-DEC-003-scenario-comparison.md) | 2026-09-22 |
+| CW-DEC-003 | Scenario comparison (multi-parcel or multi-zoning) | `PARTIAL` | `BETA` | P1 | Principal Product Strategist & Urban Planning Lead | `/app/compare` | `src/services/comparisonDossierService.ts` (`assembleComparisonDossier`, `exportComparisonDossierCsv`; extent/affordability/evidence weighting + CSV), `ComparePage.tsx`, `MultiParcelPortfolioSummary.tsx` | [spec](./features/CW-DEC-003-scenario-comparison.md) | 2026-09-22 |
 
 ---
 

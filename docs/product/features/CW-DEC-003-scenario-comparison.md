@@ -56,8 +56,9 @@ partial per the capability registry audit pass.
 
 ## Current Implementation
 
-- **Page**: `src/pages/app/ComparePage.tsx` — compare surface with
-  `scoreCompareScenarios` weighting and CSV export.
+- **Page**: `src/pages/app/ComparePage.tsx` — compare surface delegating
+  weighted scoring and CSV export to `assembleComparisonDossier` and
+  `exportComparisonDossierCsv` in `src/services/comparisonDossierService.ts`.
 - **Summary**: `src/components/map/selection/MultiParcelPortfolioSummary.tsx`
   — multi-parcel portfolio summary feeding comparison.
 

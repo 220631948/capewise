@@ -95,10 +95,6 @@ import {
   assembleComparisonDossier,
   exportComparisonDossierCsv,
   exportComparisonDossierGeoJson,
-  normalizeParcelToDossierEntry,
-  scoreComparisonDossierEntries,
-  type ComparisonDossierEntry,
-  type ScenarioScore,
   type ScenarioWeights,
 } from '@/services/comparisonDossierService';
 import { generateComparisonDossierPDF } from '@/utils/pdfGenerator';
@@ -224,25 +220,6 @@ export function buildCompareShareUrl(
   }
   const qs = nextParams.toString();
   return `${origin}${pathname}${qs ? `?${qs}` : ''}`;
-}
-
-export function scoreCompareScenarios(
-  items: Array<ComparisonDossierEntry | { id: string; title?: string; data?: unknown }>,
-  weights: ScenarioWeights
-): ScenarioScore[] {
-  const entries = items.map((item) => {
-    if ('hydrationStatus' in item && 'provenance' in item) {
-      return item as ComparisonDossierEntry;
-    }
-    return normalizeParcelToDossierEntry({
-      id: item.id,
-      type: 'parcel',
-      title: item.title ?? item.id,
-      projectId: null,
-      data: item.data,
-    });
-  });
-  return scoreComparisonDossierEntries(entries, weights);
 }
 
 export const ComparePage = () => {

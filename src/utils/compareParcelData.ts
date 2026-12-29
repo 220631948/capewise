@@ -2,36 +2,27 @@
  * ============================================================
  * FILE: src/utils/compareParcelData.ts
  * PURPOSE:
- *   Canonical normalization, DMS 2015 zoning rule resolution, hydration
- *   detection, and RFC 4180 CSV export utilities for parcel comparison.
+ *   Canonical parcel normalization utilities for parcel comparison.
  *
  * RESPONSIBILITIES:
  *   - Normalize live CoCT ODP and drawer parcel records into a compact,
  *     canonical compare payload without bulky polygon geometry blobs.
- *   - Detect compare parcel stubs that require live municipal hydration.
- *   - Resolve indicative CoCT DMS 2015 primary and consent uses from
- *     zoning codes or descriptive zoning strings.
- *   - Generate RFC 4180-escaped CSV exports combining scenario scores
- *     with full normalized parcel attributes and statutory rates.
  *
  * ARCHITECTURE ROLE:
- *   Pure shared domain helper consumed by ComparePage,
- *   LiveCompareColumn, AIComparisonSummary, and ParcelDetailPage.
+ *   Pure shared domain helper consumed by ParcelDetailPage and
+ *   LiveCompareColumn.
  *
  * KEY ELEMENTS:
- *   - NormalizedCompareParcelData, CompareScenarioScoreRow
+ *   - CompareProvenanceSummary, NormalizedCompareParcelData
+ *   - toPositiveFiniteNumber
  *   - normalizeCompareParcelRecord
- *   - needsParcelHydration, stripCompareParcelPrefix
- *   - resolveCompareDmsRules
- *   - escapeCsvCell, buildCompareCsv
  *
  * DEPENDENCIES:
- *   - @/services/permitwise/dms2015RulesMatrix (getDmsZoningRules, DmsZoneRules)
- *   - @/services/SpatialComputationService (SpatialComputationService)
+ *   - None (pure TypeScript domain helper)
  *
  * DATA FLOW:
- *   Input: Raw ODP / parcel records, compare items, scenario scores
- *   Output: Normalized compare payloads, DMS 2015 rule summaries, CSV text
+ *   Input: Raw ODP / parcel records
+ *   Output: Normalized compare payloads
  *
  * CHANGE NOTES:
  *   - Strips geometry/parcelFeature/zoningFeature keys so localStorage
@@ -40,16 +31,9 @@
  *
  * AI AGENT NOTES:
  *   - Never invent missing municipal values; unavailable fields stay null
- *     in normalized records and blank in CSV cells.
- *   - Statutory rates always delegate to SpatialComputationService.calculateValuation.
+ *     in normalized records.
  * ============================================================
  */
-
-import {
-  getDmsZoningRules,
-  type DmsZoneRules,
-} from '@/services/permitwise/dms2015RulesMatrix';
-import { SpatialComputationService } from '@/services/SpatialComputationService';
 
 export interface CompareProvenanceSummary {
   sourceId?: string;
@@ -82,28 +66,6 @@ export interface NormalizedCompareParcelData {
   status?: string;
   provenance?: CompareProvenanceSummary | null;
   hydrated?: boolean;
-}
-
-export interface CompareScenarioScoreRow {
-  id: string;
-  label: string;
-  extent: number | null;
-  affordability: number | null;
-  evidence: number | null;
-  total: number | null;
-  rank: number;
-  missing: string[];
-}
-
-const DMS_CODE_PATTERN =
-  /\b(SR[12]|GR[1-6]|GB[1-7]|MU[1-3]|GI[12]|LB[12]|CO[12]|OS[1-3]|AG|RU|TR[12]|UT|RI)\b/i;
-
-/**
- * Strips leading `cct-` or `wcgp-` prefixes from parcel identifiers before
- * querying the CoCT ODP cadastre client.
- */
-export function stripCompareParcelPrefix(id: string): string {
-  return id.trim().replace(/^(?:cct|wcgp)-/i, '');
 }
 
 /**
@@ -279,161 +241,4 @@ export function normalizeCompareParcelRecord(
     provenance,
     hydrated: true,
   };
-}
-
-/**
- * Returns true when a compare parcel item is a stub or missing live municipal
- * attributes (for example from `?erfs=`, saved-map restore, or quota-trimmed
- * localStorage) and should be hydrated from CoCT ODP.
- */
-export function needsParcelHydration(item: {
-  type: string;
-  data?: unknown;
-}): boolean {
-  if (item.type !== 'parcel') return false;
-  if (!item.data || typeof item.data !== 'object') return true;
-  const raw = item.data as Record<string, unknown>;
-  if (raw.hydrated === true) return false;
-  const normalized = normalizeCompareParcelRecord(raw);
-  if (!normalized) return true;
-  const hasCoreMetrics =
-    normalized.areaSqm !== null ||
-    normalized.valuationZar !== null ||
-    (normalized.zoning !== null && normalized.zoning.toLowerCase() !== 'unknown');
-  return !hasCoreMetrics;
-}
-
-/**
- * Resolves CoCT DMS 2015 zoning rules for a zoning code or descriptive label
- * (e.g. "SR1" or "Single Residential 1 (SR1)"). Returns null when no valid
- * zoning string is present.
- */
-export function resolveCompareDmsRules(
-  zoning: string | null | undefined
-): DmsZoneRules | null {
-  const cleaned = toCleanString(zoning);
-  if (!cleaned || cleaned.toLowerCase() === 'unknown') {
-    return null;
-  }
-
-  const direct = getDmsZoningRules(cleaned);
-  if (direct.category !== 'OTHER') {
-    return direct;
-  }
-
-  const codeMatch = cleaned.match(DMS_CODE_PATTERN);
-  if (codeMatch && codeMatch[1]) {
-    const matched = getDmsZoningRules(codeMatch[1]);
-    if (matched.category !== 'OTHER') {
-      return matched;
-    }
-  }
-
-  return direct;
-}
-
-/**
- * Escapes a single CSV cell in compliance with RFC 4180.
- * Missing values (`null`, `undefined`, `''`) emit an empty cell.
- */
-export function escapeCsvCell(value: unknown): string {
-  if (value === null || value === undefined) return '';
-  const str = String(value);
-  if (str === '') return '';
-  if (/[",\r\n]/.test(str)) {
-    return `"${str.replace(/"/g, '""')}"`;
-  }
-  return str;
-}
-
-export const COMPARE_CSV_HEADERS = [
-  'rank',
-  'label',
-  'total',
-  'extent',
-  'affordability',
-  'evidence',
-  'missing',
-  'erf_number',
-  'address',
-  'suburb',
-  'municipality',
-  'longitude',
-  'latitude',
-  'extent_m2',
-  'valuation_zar',
-  'monthly_rates_zar',
-  'total_monthly_utility_zar',
-  'base_zoning',
-  'zoning_category',
-  'dms_permitted_uses',
-  'dms_consent_uses',
-  'provenance_source',
-  'provenance_status',
-] as const;
-
-/**
- * Builds an RFC 4180 CSV document combining weighted scenario scores with full
- * normalized parcel attributes, DMS 2015 permitted/consent uses, calculated
- * monthly municipal rates, coordinates (EPSG:4326), and data provenance.
- */
-export function buildCompareCsv(
-  items: Array<{ id: string; title?: string; data?: unknown }>,
-  scores: CompareScenarioScoreRow[]
-): string {
-  const itemsById = new Map(items.map((item) => [item.id, item]));
-  const headerLine = COMPARE_CSV_HEADERS.join(',');
-
-  const dataLines = scores.map((score) => {
-    const item = itemsById.get(score.id);
-    const normalized = item ? normalizeCompareParcelRecord(item.data) : null;
-
-    const zoning = normalized?.zoning ?? null;
-    const dmsRules = resolveCompareDmsRules(zoning);
-    const permittedUses = dmsRules
-      ? dmsRules.primaryUses.map((u) => u.useName).join('; ')
-      : '';
-    const consentUses = dmsRules
-      ? dmsRules.consentUses.map((u) => u.useName).join('; ')
-      : '';
-
-    const valuationZar = normalized?.valuationZar ?? null;
-    const rates =
-      valuationZar !== null
-        ? SpatialComputationService.calculateValuation({
-            valuation: valuationZar,
-            zoningCode: normalized?.zoningCode ?? zoning ?? undefined,
-          })
-        : null;
-
-    const cells: unknown[] = [
-      score.rank,
-      score.label,
-      score.total ?? '',
-      score.extent ?? '',
-      score.affordability ?? '',
-      score.evidence ?? '',
-      score.missing.join(';'),
-      normalized?.erfNumber ?? '',
-      normalized?.address ?? '',
-      normalized?.suburb ?? normalized?.allotmentArea ?? '',
-      normalized?.municipality ?? '',
-      normalized?.center ? normalized.center.lng.toFixed(6) : '',
-      normalized?.center ? normalized.center.lat.toFixed(6) : '',
-      normalized?.areaSqm ?? '',
-      valuationZar ?? '',
-      rates ? Math.round(rates.monthlyPropertyRatesZar) : '',
-      rates ? Math.round(rates.totalMonthlyUtilityEstimateZar) : '',
-      zoning ?? '',
-      normalized?.zoningCategory ?? '',
-      permittedUses,
-      consentUses,
-      normalized?.provenance?.sourceName ?? '',
-      normalized?.provenance?.verificationStatus ?? '',
-    ];
-
-    return cells.map(escapeCsvCell).join(',');
-  });
-
-  return [headerLine, ...dataLines].join('\r\n');
 }
