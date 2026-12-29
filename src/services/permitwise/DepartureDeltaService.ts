@@ -85,7 +85,17 @@ import {
   findParcelInStore,
   sendMissingParcelFactsResponse,
 } from './permitwiseRouteHelpers';
-import { StatutoryHardBlockerService } from './StatutoryHardBlockerService';
+import {
+  StatutoryHardBlockerService,
+  type BlockerEvidenceStatus,
+  type ProposalContext,
+  type SubScreenerAdapters,
+} from './StatutoryHardBlockerService';
+import {
+  PermitWiseScreeningOrchestrator,
+  isAttestedSpatialEvidence,
+  type AttestedSpatialEvidence,
+} from './PermitWiseScreeningOrchestrator';
 export { isValidSg26 };
 export type { ParkingZone, ProposedLandUseClass, ParkingZoneProvenance };
 
@@ -109,8 +119,8 @@ export interface ProposedBuildingEnvelope {
   proposedHeightM: number;
   proposedFloorFactor: number;
   proposedCoveragePct: number;
-  proposedStreetSetbackM: number;
-  proposedCommonSetbackM: number;
+  proposedStreetSetbackM?: number;
+  proposedCommonSetbackM?: number;
   proposedParkingBays?: number;
   expectedUnits?: number;
   proposedGlaSqm?: number;
@@ -128,12 +138,19 @@ export interface ParcelSpatialContext {
   isHeritage?: boolean;
   heritageGrade?: string | null;
   isCoastalSetback?: boolean;
+  isCoastalHazardZone?: boolean;
   isFloodline100Yr?: boolean;
+  isFloodLineHazard?: boolean;
   hasRoadReservation?: boolean;
   isHeritageGrade1Or2?: boolean;
   isCoastalSetbackZone?: boolean;
   is100YrFloodline?: boolean;
   isRoadWideningReserve?: boolean;
+  hasCriticalInfrastructureMoratorium?: boolean;
+  infrastructureTier?: string;
+  isProtectedNatureReserve?: boolean;
+  evidenceProvenance?: BlockerEvidenceStatus;
+  subScreeners?: SubScreenerAdapters;
 }
 
 export type DepartureDimension =
@@ -208,6 +225,18 @@ export interface DepartureEvaluationResult {
 const STATUTORY_NOTICE =
   'indicative statutory intelligence based on CoCT DMS 2015. Section 42(b) permanent departures are discretionary decisions made by the Municipal Planning Tribunal (MPT). Hard blocker detections indicate fatal statutory prohibitions requiring specialist legal and town planning verification.';
 
+export interface ParkingSpatialContextOverrides {
+  areaSqm?: number;
+  parkingZone?: ParkingZone;
+  parkingZoneProvenance?: ParkingZoneProvenance;
+  parkingAdvisoryNotice?: string;
+  provenanceSetByServer?: boolean;
+}
+
+export type DepartureSpatialContextInput =
+  | ParcelSpatialContext
+  | (AttestedSpatialEvidence & ParkingSpatialContextOverrides);
+
 /**
  * Service evaluating building departures and statutory fatal blocker gates.
  */
@@ -219,7 +248,7 @@ export class DepartureDeltaService {
     sg26: string,
     zoneCode: string,
     proposal: ProposedBuildingEnvelope,
-    spatialContext?: ParcelSpatialContext
+    spatialContext?: DepartureSpatialContextInput
   ): DepartureEvaluationResult {
     return DepartureDeltaService.evaluateDepartures(
       sg26,
@@ -236,7 +265,7 @@ export class DepartureDeltaService {
     sg26: string,
     zoneCode: string,
     proposal: ProposedBuildingEnvelope,
-    spatialContext?: ParcelSpatialContext
+    spatialContext?: DepartureSpatialContextInput
   ): DepartureEvaluationResult {
     const rules: DmsZoneRules = getDmsZoningRules(zoneCode);
 
@@ -505,26 +534,33 @@ export class DepartureDeltaService {
     ).length;
 
     // 2. Evaluate Hard Regulatory Blocker Pre-Flight Gate
-    const hardBlockers = this.evaluateHardBlockers(spatialContext);
+    const densityProposal: ProposalContext = {
+      additionalUnits:
+        proposal.expectedUnits !== undefined ? Number(proposal.expectedUnits) : 1,
+      additionalFar: farDeltaAbs,
+    };
+    const hardBlockers = this.evaluateHardBlockers(spatialContext, densityProposal);
     const fatalBlockerDetected = hardBlockers.some((b) => b.active);
 
     // 3. Multi-Criteria Risk Scoring (MCDA)
     // Sub-risks (0–100):
     const heightRisk = Math.min(100, Math.round(heightDeltaPct * 1.5));
     const bulkRisk = Math.min(100, Math.round(farDeltaPct * 1.5));
+    const coverageRisk = Math.min(100, Math.round(covDeltaPct * 1.5));
     const setbackRisk = Math.min(
       100,
       Math.round(((streetRelaxationPct + commonRelaxationPct) / 2) * 1.2)
     );
     const parkingRisk = Math.min(100, Math.round(parkingDeltaPct * 1.2));
 
-    // Weighted composite risk: Height 30%, Bulk 30%, Setbacks 25%, Parking 15%
+    // Weighted composite risk: Height 25%, Bulk 25%, Coverage 15%, Setbacks 20%, Parking 15%
     const rawRiskScore = Math.min(
       100,
       Math.round(
-        heightRisk * 0.3 +
-          bulkRisk * 0.3 +
-          setbackRisk * 0.25 +
+        heightRisk * 0.25 +
+          bulkRisk * 0.25 +
+          coverageRisk * 0.15 +
+          setbackRisk * 0.2 +
           parkingRisk * 0.15
       )
     );
@@ -590,17 +626,38 @@ export class DepartureDeltaService {
    * StatutoryHardBlockerService.evaluate() directly.
    */
   public static evaluateHardBlockers(
-    context?: ParcelSpatialContext
+    context?: ParcelSpatialContext | AttestedSpatialEvidence,
+    proposal?: ProposalContext
   ): HardBlockerFinding[] {
-    const assessment = StatutoryHardBlockerService.evaluate('', {
-      isHeritageProtected: context?.isHeritage,
-      isHeritageGrade1Or2: context?.isHeritageGrade1Or2,
-      heritageGrade: context?.heritageGrade,
-      isCoastalHazardZone: context?.isCoastalSetback || context?.isCoastalSetbackZone,
-      isCoastalSetbackZone: context?.isCoastalSetbackZone,
-      isFloodLineHazard: context?.isFloodline100Yr || context?.is100YrFloodline,
-      hasRoadReservation: context?.hasRoadReservation || context?.isRoadWideningReserve,
-    });
+    const effectiveProposal: ProposalContext = proposal ?? { additionalUnits: 1 };
+
+    const assessment = isAttestedSpatialEvidence(context)
+      ? StatutoryHardBlockerService.evaluate(
+          context.sg26,
+          context.spatialContext,
+          effectiveProposal
+        )
+      : StatutoryHardBlockerService.evaluate(
+          '',
+          {
+            isHeritageProtected: context?.isHeritage,
+            isHeritageGrade1Or2: context?.isHeritageGrade1Or2,
+            heritageGrade: context?.heritageGrade ?? undefined,
+            // Keep 100m Coastal Protection Zone (isCoastalSetbackZone) strictly
+            // separate from fatal High-Risk Coastal Hazard (isCoastalHazardZone).
+            isCoastalHazardZone: context?.isCoastalHazardZone ?? context?.isCoastalSetback,
+            isCoastalSetbackZone: context?.isCoastalSetbackZone,
+            isFloodLineHazard:
+              context?.isFloodLineHazard ?? context?.isFloodline100Yr ?? context?.is100YrFloodline,
+            hasRoadReservation: context?.hasRoadReservation ?? context?.isRoadWideningReserve,
+            hasCriticalInfrastructureMoratorium: context?.hasCriticalInfrastructureMoratorium,
+            infrastructureTier: context?.infrastructureTier,
+            isProtectedNatureReserve: context?.isProtectedNatureReserve,
+            evidenceProvenance: context?.evidenceProvenance,
+            subScreeners: context?.subScreeners,
+          },
+          effectiveProposal
+        );
 
     return assessment.findings
       .filter((finding) => finding.severity === 'FATAL_BLOCKER')
@@ -621,6 +678,7 @@ import type { Auth } from 'firebase-admin/auth';
 export interface DepartureRouteDeps {
   verifyToken?: (token: string) => Promise<any>;
   adminAuth?: Auth | null;
+  orchestrator?: PermitWiseScreeningOrchestrator;
   parcelsStore?: any[];
   parcelsStoreProvenance?: 'AUTHORITATIVE_CADASTRE' | 'DEMO_FIXTURE_CADASTRE' | 'USER_SUPPLIED_UNVERIFIED';
   ptOverlayLookup?: (
@@ -665,34 +723,49 @@ export async function handleDepartureEvaluationRequest(
     const asZone = (v: unknown): string => (typeof v === 'string' ? v.trim() : '');
     let zoningCode: string | undefined =
       asZone(body.zoneCode) || asZone(body.zoning) || asZone(rawProposal.zoneCode) || undefined;
-    let spatialContext: ParcelSpatialContext = body.spatialContext || {};
+    // Assemble immutable AttestedSpatialEvidence via PermitWiseScreeningOrchestrator
+    const orchestrator =
+      deps?.orchestrator ??
+      PermitWiseScreeningOrchestrator.fromParcelStore(deps?.parcelsStore, {
+        defaultMatchMode: 'legacyErfFallback',
+        storeProvenance: deps?.parcelsStoreProvenance,
+      });
+    const evidence = await orchestrator.screenParcel(cleanSg26, {
+      userSpatialContext: body.spatialContext,
+      matchMode: 'legacyErfFallback',
+    });
 
     const match = findParcelInStore(deps?.parcelsStore, cleanSg26, 'legacyErfFallback');
-    if (match) {
-      if (!zoningCode) {
-        zoningCode = asZone(match.zoning) || asZone(match.zoningCategory);
-      }
-      const matchArea =
-        match.areaSqm !== undefined
-          ? Number(match.areaSqm)
-          : match.extentM2 !== undefined
-            ? Number(match.extentM2)
-            : undefined;
-      spatialContext = {
-        ...spatialContext,
-        areaSqm: matchArea !== undefined && Number.isFinite(matchArea) && matchArea > 0 ? matchArea : spatialContext.areaSqm,
-        isHeritage: match.isHeritage !== undefined ? match.isHeritage : spatialContext.isHeritage,
-        heritageGrade: match.heritageGrade || spatialContext.heritageGrade,
-        isCoastalSetback: match.isCoastalSetback !== undefined ? match.isCoastalSetback : spatialContext.isCoastalSetback,
-        isFloodline100Yr: match.isFloodline100Yr !== undefined ? match.isFloodline100Yr : spatialContext.isFloodline100Yr,
-        hasRoadReservation: match.hasRoadReservation !== undefined ? match.hasRoadReservation : spatialContext.hasRoadReservation,
-      };
+    if (!zoningCode && evidence.zoningCode) {
+      zoningCode = asZone(evidence.zoningCode);
+    }
+    if (!zoningCode && match) {
+      zoningCode = asZone(match.zoning) || asZone(match.zoningCategory) || undefined;
     }
 
-    if (spatialContext.areaSqm === undefined) {
-      const bodyArea = body.areaSqm ?? body.siteAreaSqm;
-      if (bodyArea !== undefined && Number.isFinite(Number(bodyArea)) && Number(bodyArea) > 0) {
-        spatialContext = { ...spatialContext, areaSqm: Number(bodyArea) };
+    const bodySpatialContext: ParcelSpatialContext =
+      body.spatialContext && typeof body.spatialContext === 'object' ? body.spatialContext : {};
+
+    const parseOptionalFinite = (val: unknown): number | undefined => {
+      if (val === undefined || val === null || val === '') return undefined;
+      const num = Number(val);
+      return Number.isFinite(num) ? num : undefined;
+    };
+
+    const rawAreaCandidates = [
+      evidence.areaSqm,
+      match?.areaSqm,
+      match?.extentM2,
+      bodySpatialContext.areaSqm,
+      body.areaSqm,
+      body.siteAreaSqm,
+    ];
+    let effectiveAreaSqm: number | undefined;
+    for (const candidate of rawAreaCandidates) {
+      const parsed = parseOptionalFinite(candidate);
+      if (parsed !== undefined && parsed > 0) {
+        effectiveAreaSqm = parsed;
+        break;
       }
     }
 
@@ -720,7 +793,7 @@ export async function handleDepartureEvaluationRequest(
       return;
     }
 
-    const rawParkingZone = rawProposal.parkingZone ?? body.parkingZone ?? spatialContext.parkingZone;
+    const rawParkingZone = rawProposal.parkingZone ?? body.parkingZone ?? bodySpatialContext.parkingZone;
     if (rawParkingZone !== undefined && !['STANDARD', 'PT1', 'PT2'].includes(String(rawParkingZone).toUpperCase())) {
       res.status(400).json({
         success: false,
@@ -737,7 +810,7 @@ export async function handleDepartureEvaluationRequest(
           rawParkingZone !== undefined ? (String(rawParkingZone).toUpperCase() as ParkingZone) : undefined,
         parcelRecord: match,
         parcelsStoreProvenance: deps?.parcelsStoreProvenance,
-        coordinates: extractParcelCoordinates(match, body.coordinates ?? spatialContext.coordinates),
+        coordinates: extractParcelCoordinates(match, body.coordinates ?? bodySpatialContext.coordinates),
       },
       {
         fetchImpl: deps?.fetchImpl,
@@ -752,11 +825,11 @@ export async function handleDepartureEvaluationRequest(
       proposedHeightM: Number(rawProposal.proposedHeightM) || 0,
       proposedFloorFactor: Number(rawProposal.proposedFloorFactor) || 0,
       proposedCoveragePct: Number(rawProposal.proposedCoveragePct) || 0,
-      proposedStreetSetbackM: Number(rawProposal.proposedStreetSetbackM) || 0,
-      proposedCommonSetbackM: Number(rawProposal.proposedCommonSetbackM) || 0,
-      proposedParkingBays: rawProposal.proposedParkingBays !== undefined ? Number(rawProposal.proposedParkingBays) : undefined,
-      expectedUnits: rawProposal.expectedUnits !== undefined ? Number(rawProposal.expectedUnits) : undefined,
-      proposedGlaSqm: rawGla !== undefined ? Number(rawGla) : undefined,
+      proposedStreetSetbackM: parseOptionalFinite(rawProposal.proposedStreetSetbackM),
+      proposedCommonSetbackM: parseOptionalFinite(rawProposal.proposedCommonSetbackM),
+      proposedParkingBays: parseOptionalFinite(rawProposal.proposedParkingBays),
+      expectedUnits: parseOptionalFinite(rawProposal.expectedUnits),
+      proposedGlaSqm: parseOptionalFinite(rawGla),
       proposedLandUseClass: rawLandUse !== undefined ? (rawLandUse as ProposedLandUseClass) : undefined,
       parkingZone: ptResolution.parkingZone,
     };
@@ -766,7 +839,8 @@ export async function handleDepartureEvaluationRequest(
       zoningCode,
       proposal,
       {
-        ...spatialContext,
+        ...evidence,
+        ...(effectiveAreaSqm !== undefined ? { areaSqm: effectiveAreaSqm } : {}),
         parkingZone: ptResolution.parkingZone,
         parkingZoneProvenance: ptResolution.parkingZoneProvenance,
         parkingAdvisoryNotice: ptResolution.advisoryNotice,
