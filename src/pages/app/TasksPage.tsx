@@ -36,6 +36,7 @@
  * CHANGE NOTES:
  *   - Statuses: todo / in_progress / done; priority: low / medium / high
  *   - Accessibility: hierarchical h1->h2 heading order, text contrast tokens updated to text-surface-600, explicit sr-only labels, id/name attributes, and aria-labels on search, creation, and inline edit form inputs.
+ *   - 2026-12-29: Added status selectors in create/edit forms, accessible status cycling button on task items, CollectionStateView load/retry recovery, and useAsyncAction/useToast mutation error guards.
  *
  * AI AGENT NOTES:
  *   - Keep Task schema aligned with useTasks document shape
@@ -43,8 +44,9 @@
  */
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { useTasks, Task } from '@/hooks/useTasks';
-import { CheckSquare, GripVertical, Plus, Trash2, Edit2, Check, AlertTriangle, Calendar, Flag, Search, ChevronDown, ChevronRight, ListChecks } from 'lucide-react';
-import { Button, Card, IconButton, Input, Textarea, Badge } from '@/components/ui';
+import { useAsyncAction } from '@/hooks/useAsyncAction';
+import { CheckSquare, GripVertical, Plus, Trash2, Edit2, Check, AlertTriangle, Calendar, Flag, Search, ChevronDown, ChevronRight, ListChecks, Loader2 } from 'lucide-react';
+import { Button, Card, IconButton, Input, Textarea, Badge, CollectionStateView, useToast } from '@/components/ui';
 import { useDestructiveAction } from '@/contexts/DestructiveActionContext';
 import { cn } from '@/lib/utils';
 import { motion, AnimatePresence } from 'motion/react';
@@ -68,6 +70,18 @@ import { CSS } from '@dnd-kit/utilities';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
 import { useListDeletionFocus } from '@/hooks/useListDeletionFocus';
 
+const NEXT_TASK_STATUS: Record<Task['status'], Task['status']> = {
+  todo: 'in_progress',
+  in_progress: 'done',
+  done: 'todo',
+};
+
+const TASK_STATUS_LABELS: Record<Task['status'], string> = {
+  todo: 'To Do',
+  in_progress: 'In Progress',
+  done: 'Done',
+};
+
 const SortableTaskItem = ({ 
   task, 
   onUpdate, 
@@ -86,7 +100,7 @@ const SortableTaskItem = ({
 }: { 
   key?: React.Key;
   task: Task; 
-  onUpdate: (id: string, updates: Partial<Task>) => void; 
+  onUpdate: (id: string, updates: Partial<Task>) => Promise<boolean>; 
   onDeleteRequest: (id: string) => void;
   onAddSubtask?: (id: string) => void;
   isSubtask?: boolean;
@@ -112,6 +126,7 @@ const SortableTaskItem = ({
   const [isEditing, setIsEditing] = useState(false);
   const [editTitle, setEditTitle] = useState(task.title);
   const [editDesc, setEditDesc] = useState(task.description || '');
+  const [editStatus, setEditStatus] = useState<Task['status']>(task.status || 'todo');
   const [editPriority, setEditPriority] = useState<'low' | 'medium' | 'high'>(task.priority || 'medium');
   const [editDueDate, setEditDueDate] = useState(task.dueDate || '');
 
@@ -124,39 +139,84 @@ const SortableTaskItem = ({
   const isDone = task.status === 'done';
 
   const toggleStatus = () => {
-    onUpdate(task.id, { status: isDone ? 'todo' : 'done' });
+    void onUpdate(task.id, { status: isDone ? 'todo' : 'done' });
   };
 
-  const handleSaveEdit = () => {
-    if (!editTitle.trim()) return;
-    onUpdate(task.id, { 
-      title: editTitle, 
-      description: editDesc,
-      priority: editPriority,
-      dueDate: editDueDate
-    });
-    setIsEditing(false);
+  const cycleStatus = () => {
+    const currentStatus: Task['status'] = task.status || 'todo';
+    const nextStatus = NEXT_TASK_STATUS[currentStatus] ?? 'in_progress';
+    void onUpdate(task.id, { status: nextStatus });
   };
+
+  const handleStartEdit = () => {
+    setEditTitle(task.title);
+    setEditDesc(task.description || '');
+    setEditStatus(task.status || 'todo');
+    setEditPriority(task.priority || 'medium');
+    setEditDueDate(task.dueDate || '');
+    setIsEditing(true);
+  };
+
+  const { execute: handleSaveEdit, isPending: isSavingEdit } = useAsyncAction(
+    async () => {
+      const trimmedTitle = editTitle.trim();
+      if (!trimmedTitle) return false;
+      return onUpdate(task.id, {
+        title: trimmedTitle,
+        description: editDesc,
+        status: editStatus,
+        priority: editPriority,
+        dueDate: editDueDate,
+      });
+    },
+    {
+      showErrorToast: false,
+      onSuccess: (ok) => {
+        if (ok) {
+          setIsEditing(false);
+        }
+      },
+    },
+  );
 
   const handleCancelEdit = () => {
     setEditTitle(task.title);
     setEditDesc(task.description || '');
+    setEditStatus(task.status || 'todo');
     setEditPriority(task.priority || 'medium');
     setEditDueDate(task.dueDate || '');
     setIsEditing(false);
   };
 
   const getStatusBadge = () => {
-    switch (task.status) {
+    const currentStatus: Task['status'] = task.status || 'todo';
+    const nextStatus = NEXT_TASK_STATUS[currentStatus] ?? 'in_progress';
+    let badgeContent: React.ReactNode = null;
+    switch (currentStatus) {
       case 'todo':
-        return <Badge variant="secondary" className="bg-surface-100 text-surface-600 border-none px-2 py-0">To Do</Badge>;
+        badgeContent = <Badge variant="secondary" className="bg-surface-100 text-surface-600 border-none px-2 py-0">To Do</Badge>;
+        break;
       case 'in_progress':
-        return <Badge variant="default" className="bg-primary-100 text-primary-700 hover:bg-primary-100 border-none px-2 py-0">In Progress</Badge>;
+        badgeContent = <Badge variant="default" className="bg-primary-100 text-primary-700 hover:bg-primary-100 border-none px-2 py-0">In Progress</Badge>;
+        break;
       case 'done':
-        return <Badge variant="success" className="bg-state-success-bg text-state-success hover:bg-state-success/15 border-none px-2 py-0">Done</Badge>;
+        badgeContent = <Badge variant="success" className="bg-state-success-bg text-state-success hover:bg-state-success/15 border-none px-2 py-0">Done</Badge>;
+        break;
       default:
         return null;
     }
+
+    return (
+      <button
+        type="button"
+        onClick={cycleStatus}
+        aria-label={`Change status for ${task.title} from ${TASK_STATUS_LABELS[currentStatus]} to ${TASK_STATUS_LABELS[nextStatus]}`}
+        title={`Click to set status to ${TASK_STATUS_LABELS[nextStatus]}`}
+        className="inline-flex items-center rounded-full cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+      >
+        {badgeContent}
+      </button>
+    );
   };
 
   const getPriorityBadge = () => {
@@ -197,7 +257,12 @@ const SortableTaskItem = ({
             name="editTaskTitle"
             value={editTitle}
             onChange={(e) => setEditTitle(e.target.value)}
-            onKeyDown={(e) => e.key === 'Enter' && handleSaveEdit()}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                e.preventDefault();
+                void handleSaveEdit();
+              }
+            }}
             placeholder="Task title"
             aria-label="Edit task title"
             autoFocus
@@ -214,7 +279,22 @@ const SortableTaskItem = ({
             rows={2}
             className="text-sm"
           />
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div className="space-y-1">
+              <label htmlFor={`edit-task-status-${task.id}`} className="text-[10px] font-bold text-surface-500 uppercase tracking-wider ml-1">Status</label>
+              <select
+                id={`edit-task-status-${task.id}`}
+                name="editTaskStatus"
+                value={editStatus}
+                onChange={(e) => setEditStatus(e.target.value as Task['status'])}
+                aria-label="Edit task status"
+                className="w-full text-xs bg-surface-50 border border-border-control rounded-md py-1.5 px-2 focus:ring-1 focus:ring-primary-500"
+              >
+                <option value="todo">To Do</option>
+                <option value="in_progress">In Progress</option>
+                <option value="done">Done</option>
+              </select>
+            </div>
             <div className="space-y-1">
               <label htmlFor={`edit-task-priority-${task.id}`} className="text-[10px] font-bold text-surface-500 uppercase tracking-wider ml-1">Priority</label>
               <select
@@ -244,8 +324,11 @@ const SortableTaskItem = ({
             </div>
           </div>
           <div className="flex justify-end gap-2 pt-1">
-            <Button variant="ghost" size="sm" onClick={handleCancelEdit}>Cancel</Button>
-            <Button size="sm" className="bg-primary-600 hover:bg-primary-700" onClick={handleSaveEdit}>Save Changes</Button>
+            <Button type="button" variant="ghost" size="sm" onClick={handleCancelEdit} disabled={isSavingEdit}>Cancel</Button>
+            <Button type="button" size="sm" className="bg-primary-600 hover:bg-primary-700" onClick={() => void handleSaveEdit()} disabled={!editTitle.trim() || isSavingEdit}>
+              {isSavingEdit && <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" aria-hidden="true" />}
+              Save Changes
+            </Button>
           </div>
         </div>
       </Card>
@@ -355,7 +438,7 @@ const SortableTaskItem = ({
                  <Plus className="h-3.5 w-3.5" />
                </Button>
             )}
-            <Button variant="ghost" size="icon" aria-label="Edit task" className="h-8 w-8 text-surface-400 hover:text-primary-600 hover:bg-primary-50 shrink-0" onClick={() => setIsEditing(true)}>
+            <Button variant="ghost" size="icon" aria-label="Edit task" className="h-8 w-8 text-surface-400 hover:text-primary-600 hover:bg-primary-50 shrink-0" onClick={handleStartEdit}>
               <Edit2 className="h-3.5 w-3.5" />
             </Button>
             <Button ref={deleteButtonRef} variant="ghost" size="icon" aria-label="Delete task" className="h-8 w-8 text-surface-400 hover:text-state-error hover:bg-state-error/15 shrink-0" onClick={() => onDeleteRequest(task.id)}>
@@ -369,11 +452,17 @@ const SortableTaskItem = ({
 };
 
 
-export const TasksPage = () => {
+export interface TasksPageProps {
+  tasksHook?: typeof useTasks;
+}
+
+export const TasksPage = ({ tasksHook = useTasks }: TasksPageProps = {}) => {
   useRouteMeta({ title: 'Tasks — CapeWise GIS' });
   const { 
     tasks, 
     isLoading, 
+    error,
+    refetch,
     filterPriority, 
     setFilterPriority, 
     sortBy, 
@@ -382,14 +471,16 @@ export const TasksPage = () => {
     updateTask, 
     deleteTask, 
     reorderTasks 
-  } = useTasks();
+  } = tasksHook();
   const [localTasks, setLocalTasks] = useState<Task[]>([]);
   const { deferDelete, isPendingDelete } = useDestructiveAction();
+  const { toast } = useToast();
   
   // Create Form State
   const [isCreating, setIsCreating] = useState(false);
   const [newTaskTitle, setNewTaskTitle] = useState('');
   const [newTaskDesc, setNewTaskDesc] = useState('');
+  const [newTaskStatus, setNewTaskStatus] = useState<Task['status']>('todo');
   const [newTaskPriority, setNewTaskPriority] = useState<'low' | 'medium' | 'high'>('medium');
   const [newTaskDueDate, setNewTaskDueDate] = useState('');
   const [activeParentId, setActiveParentId] = useState<string | null>(null);
@@ -415,16 +506,28 @@ export const TasksPage = () => {
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates })
   );
 
+  const { execute: runReorderTasks } = useAsyncAction(
+    async (orderedIds: string[], _previousItems: Task[]) => {
+      await reorderTasks(orderedIds);
+    },
+    {
+      errorTitle: 'Failed to reorder tasks',
+      onError: (_err, _orderedIds, previousItems) => {
+        setLocalTasks(previousItems);
+      },
+    },
+  );
+
   const handleDragEnd = (event: DragEndEvent) => {
     const { active, over } = event;
     if (over && active.id !== over.id) {
-      setLocalTasks((items) => {
-        const oldIndex = items.findIndex(i => i.id === active.id);
-        const newIndex = items.findIndex(i => i.id === over.id);
-        const newItems = arrayMove(items, oldIndex, newIndex);
-        reorderTasks(newItems.map((item: any) => item.id));
-        return newItems;
-      });
+      const oldIndex = localTasks.findIndex(i => i.id === active.id);
+      const newIndex = localTasks.findIndex(i => i.id === over.id);
+      if (oldIndex === -1 || newIndex === -1) return;
+      const previousItems = localTasks;
+      const newItems = arrayMove(localTasks, oldIndex, newIndex);
+      setLocalTasks(newItems);
+      void runReorderTasks(newItems.map((item) => item.id), previousItems);
     }
   };
 
@@ -434,32 +537,81 @@ export const TasksPage = () => {
     if (siblingIdx === -1 || targetSiblingIdx < 0 || targetSiblingIdx >= siblingIds.length) return;
     const targetId = siblingIds[targetSiblingIdx];
 
-    setLocalTasks((items) => {
-      const oldIndex = items.findIndex((i) => i.id === taskId);
-      const newIndex = items.findIndex((i) => i.id === targetId);
-      if (oldIndex === -1 || newIndex === -1) return items;
-      const newItems = arrayMove(items, oldIndex, newIndex);
-      reorderTasks(newItems.map((item) => item.id));
-      return newItems;
-    });
+    const oldIndex = localTasks.findIndex((i) => i.id === taskId);
+    const newIndex = localTasks.findIndex((i) => i.id === targetId);
+    if (oldIndex === -1 || newIndex === -1) return;
+    const previousItems = localTasks;
+    const newItems = arrayMove(localTasks, oldIndex, newIndex);
+    setLocalTasks(newItems);
+    void runReorderTasks(newItems.map((item) => item.id), previousItems);
   };
+
+  const { execute: executeCreateTask, isPending: isCreatingTask } = useAsyncAction(
+    async (
+      title: string,
+      description: string,
+      options: {
+        status: Task['status'];
+        priority: 'low' | 'medium' | 'high';
+        dueDate: string;
+        parentId: string;
+      },
+    ) => {
+      await createTask(title, description, options);
+    },
+    {
+      errorTitle: 'Failed to create task',
+      onSuccess: () => {
+        setNewTaskTitle('');
+        setNewTaskDesc('');
+        setNewTaskStatus('todo');
+        setNewTaskPriority('medium');
+        setNewTaskDueDate('');
+        setIsCreating(false);
+        setActiveParentId(null);
+      },
+    },
+  );
 
   const handleCreateTask = async (e: React.SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
-    if (!newTaskTitle.trim()) return;
-    await createTask(newTaskTitle.trim(), newTaskDesc.trim(), {
+    const trimmedTitle = newTaskTitle.trim();
+    if (!trimmedTitle) return;
+    await executeCreateTask(trimmedTitle, newTaskDesc.trim(), {
+      status: newTaskStatus,
       priority: newTaskPriority,
       dueDate: newTaskDueDate,
       parentId: activeParentId || ''
     });
+  };
+
+  const handleCancelCreate = () => {
     setNewTaskTitle('');
     setNewTaskDesc('');
+    setNewTaskStatus('todo');
     setNewTaskPriority('medium');
     setNewTaskDueDate('');
     setIsCreating(false);
     setActiveParentId(null);
   };
 
+  const handleUpdateTask = async (id: string, updates: Partial<Task>): Promise<boolean> => {
+    try {
+      await updateTask(id, updates);
+      return true;
+    } catch (err: unknown) {
+      const description =
+        err instanceof Error && err.message
+          ? err.message
+          : 'An unexpected error occurred.';
+      toast({
+        title: 'Failed to update task',
+        description,
+        variant: 'destructive',
+      });
+      return false;
+    }
+  };
   const visibleTasks = localTasks.filter((t) => !isPendingDelete(`task:${t.id}`));
 
   const filteredTasks = visibleTasks
@@ -600,7 +752,22 @@ export const TasksPage = () => {
                   className="text-sm"
                 />
               </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                <div className="space-y-1.5">
+                  <label htmlFor="new-task-status" className="text-[10px] font-bold text-surface-500 uppercase tracking-wider ml-1">Status</label>
+                  <select
+                    id="new-task-status"
+                    name="newTaskStatus"
+                    value={newTaskStatus}
+                    onChange={(e) => setNewTaskStatus(e.target.value as Task['status'])}
+                    aria-label="New task status"
+                    className="w-full text-sm bg-surface-50 border border-border-control rounded-md py-2 px-3 focus:outline-none focus:ring-2 focus:ring-primary-500 focus:border-primary-500"
+                  >
+                    <option value="todo">To Do</option>
+                    <option value="in_progress">In Progress</option>
+                    <option value="done">Done</option>
+                  </select>
+                </div>
                 <div className="space-y-1.5">
                   <label htmlFor="new-task-priority" className="text-[10px] font-bold text-surface-500 uppercase tracking-wider ml-1">Priority</label>
                   <select
@@ -630,10 +797,11 @@ export const TasksPage = () => {
                 </div>
               </div>
               <div className="flex justify-end gap-3 pt-2">
-                <Button type="button" variant="ghost" onClick={() => { setIsCreating(false); setActiveParentId(null); }}>
+                <Button type="button" variant="ghost" onClick={handleCancelCreate} disabled={isCreatingTask}>
                   Cancel
                 </Button>
-                <Button type="submit" disabled={!newTaskTitle.trim()} className="bg-primary-600 hover:bg-primary-700">
+                <Button type="submit" disabled={!newTaskTitle.trim() || isCreatingTask} className="bg-primary-600 hover:bg-primary-700">
+                  {isCreatingTask && <Loader2 className="h-4 w-4 mr-2 animate-spin" aria-hidden="true" />}
                   {activeParentId ? 'Add Sub-task' : 'Save Task'}
                 </Button>
               </div>
@@ -643,7 +811,7 @@ export const TasksPage = () => {
       </div>
 
       {/* Filter & Sort Controls */}
-      {!isLoading && localTasks.length > 0 && (
+      {!isLoading && !error && localTasks.length > 0 && (
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 mb-6 bg-surface-50 p-3 rounded-xl border border-surface-200">
           <div className="flex flex-col sm:flex-row gap-4">
             <div className="flex items-center gap-1.5 p-1 bg-surface-50 rounded-lg border border-surface-200">
@@ -698,78 +866,82 @@ export const TasksPage = () => {
 
       {/* Task List */}
       <div className="flex-1">
-        {visibleTasks.length === 0 && !isCreating ? (
-          <div className="text-center p-12 bg-surface-50 border border-surface-200 rounded-xl border-dashed relative overflow-hidden">
-            {isLoading && (
-              <div className="absolute top-0 inset-x-0 h-0.5 bg-primary-500/20">
-                 <div className="h-full bg-primary-500 w-1/3 animate-[slide_1.5s_ease-in-out_infinite]" />
-              </div>
-            )}
-            <CheckSquare className="w-12 h-12 text-surface-300 mx-auto mb-3" />
-            <h2 className="text-sm font-semibold text-surface-900">No tasks yet</h2>
-            <p className="text-xs text-surface-600 mt-1 mb-4">Add tasks to keep track of your work.</p>
-            <Button onClick={() => setIsCreating(true)} variant="secondary">
-              <Plus className="w-4 h-4 mr-2" /> Create First Task
-            </Button>
-          </div>
-        ) : rootTasks.length === 0 && tasks.length > 0 ? (
-          <div className="text-center p-12 text-surface-500 bg-surface-50 rounded-xl">
-             <Search className="w-8 h-8 text-surface-300 mx-auto mb-2 opacity-50" />
-             <p className="text-sm">No tasks match your current filters.</p>
-             <Button variant="link" size="sm" onClick={() => { setStatusFilter('all'); setFilterPriority('all'); setSearchQuery(''); }} className="mt-1 text-primary-600 font-bold uppercase tracking-widest text-[10px]">
-               Clear all filters
-             </Button>
-          </div>
-        ) : (
-          <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
-            <SortableContext items={filteredTasks.map(t => t.id)} strategy={verticalListSortingStrategy}>
-              <div className="space-y-1">
-                {rootTasks.map((task, rootIdx) => {
-                  const rootIds = rootTasks.map((t) => t.id);
-                  const subTasks = filteredTasks.filter(t => t.parentId === task.id);
-                  const subTaskIds = subTasks.map((st) => st.id);
-                  const incompleteSubtasks = subTasks.filter(st => st.status !== 'done');
-                  const isExpanded = expandedTasks[task.id] !== false; // Default expanded if not explicitly collapsed
-                  
-                  return (
-                    <React.Fragment key={task.id}>
-                      <SortableTaskItem 
-                        task={task} 
-                        onUpdate={updateTask}
-                        onDeleteRequest={handleDeleteTask}
-                        onAddSubtask={handleAddSubtask}
-                        subtaskCount={subTasks.length}
-                        incompleteSubtaskCount={incompleteSubtasks.length}
-                        isExpanded={isExpanded}
-                        onToggleExpand={() => toggleExpand(task.id)}
-                        position={rootIdx + 1}
-                        total={rootTasks.length}
-                        onMovePrev={() => handleMoveTask(task.id, -1, rootIds)}
-                        onMoveNext={() => handleMoveTask(task.id, 1, rootIds)}
-                        deleteButtonRef={registerTaskRef(task.id)}
-                      />
-                      {/* Render subtasks */}
-                      {isExpanded && subTasks.map((subTask, subIdx) => (
+        <CollectionStateView
+          isLoading={isLoading}
+          error={error}
+          onRetry={refetch}
+          errorTitle="Failed to load tasks"
+          isEmpty={visibleTasks.length === 0 && !isCreating}
+          emptyFallback={
+            <div className="text-center p-12 bg-surface-50 border border-surface-200 rounded-xl border-dashed relative overflow-hidden">
+              <CheckSquare className="w-12 h-12 text-surface-300 mx-auto mb-3" />
+              <h2 className="text-sm font-semibold text-surface-900">No tasks yet</h2>
+              <p className="text-xs text-surface-600 mt-1 mb-4">Add tasks to keep track of your work.</p>
+              <Button onClick={() => setIsCreating(true)} variant="secondary">
+                <Plus className="w-4 h-4 mr-2" /> Create First Task
+              </Button>
+            </div>
+          }
+        >
+          {rootTasks.length === 0 && tasks.length > 0 ? (
+            <div className="text-center p-12 text-surface-500 bg-surface-50 rounded-xl">
+               <Search className="w-8 h-8 text-surface-300 mx-auto mb-2 opacity-50" />
+               <p className="text-sm">No tasks match your current filters.</p>
+               <Button variant="link" size="sm" onClick={() => { setStatusFilter('all'); setFilterPriority('all'); setSearchQuery(''); }} className="mt-1 text-primary-600 font-bold uppercase tracking-widest text-[10px]">
+                 Clear all filters
+               </Button>
+            </div>
+          ) : (
+            <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
+              <SortableContext items={filteredTasks.map(t => t.id)} strategy={verticalListSortingStrategy}>
+                <div className="space-y-1">
+                  {rootTasks.map((task, rootIdx) => {
+                    const rootIds = rootTasks.map((t) => t.id);
+                    const subTasks = filteredTasks.filter(t => t.parentId === task.id);
+                    const subTaskIds = subTasks.map((st) => st.id);
+                    const incompleteSubtasks = subTasks.filter(st => st.status !== 'done');
+                    const isExpanded = expandedTasks[task.id] !== false; // Default expanded if not explicitly collapsed
+                    
+                    return (
+                      <React.Fragment key={task.id}>
                         <SortableTaskItem 
-                          key={subTask.id}
-                          task={subTask}
-                          onUpdate={updateTask}
+                          task={task} 
+                          onUpdate={handleUpdateTask}
                           onDeleteRequest={handleDeleteTask}
-                          isSubtask
-                          position={subIdx + 1}
-                          total={subTasks.length}
-                          onMovePrev={() => handleMoveTask(subTask.id, -1, subTaskIds)}
-                          onMoveNext={() => handleMoveTask(subTask.id, 1, subTaskIds)}
-                          deleteButtonRef={registerTaskRef(subTask.id)}
+                          onAddSubtask={handleAddSubtask}
+                          subtaskCount={subTasks.length}
+                          incompleteSubtaskCount={incompleteSubtasks.length}
+                          isExpanded={isExpanded}
+                          onToggleExpand={() => toggleExpand(task.id)}
+                          position={rootIdx + 1}
+                          total={rootTasks.length}
+                          onMovePrev={() => handleMoveTask(task.id, -1, rootIds)}
+                          onMoveNext={() => handleMoveTask(task.id, 1, rootIds)}
+                          deleteButtonRef={registerTaskRef(task.id)}
                         />
-                      ))}
-                    </React.Fragment>
-                  );
-                })}
-              </div>
-            </SortableContext>
-          </DndContext>
-        )}
+                        {/* Render subtasks */}
+                        {isExpanded && subTasks.map((subTask, subIdx) => (
+                          <SortableTaskItem 
+                            key={subTask.id}
+                            task={subTask}
+                            onUpdate={handleUpdateTask}
+                            onDeleteRequest={handleDeleteTask}
+                            isSubtask
+                            position={subIdx + 1}
+                            total={subTasks.length}
+                            onMovePrev={() => handleMoveTask(subTask.id, -1, subTaskIds)}
+                            onMoveNext={() => handleMoveTask(subTask.id, 1, subTaskIds)}
+                            deleteButtonRef={registerTaskRef(subTask.id)}
+                          />
+                        ))}
+                      </React.Fragment>
+                    );
+                  })}
+                </div>
+              </SortableContext>
+            </DndContext>
+          )}
+        </CollectionStateView>
       </div>
     </div>
   );
