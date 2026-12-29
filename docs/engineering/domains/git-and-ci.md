@@ -3,8 +3,9 @@ FILE: docs/engineering/domains/git-and-ci.md
 PURPOSE: Canonical trunk protection, branch protocol, CI gate-job contract, and local merge gate
   (AGENTS.md §11 detail layer).
 CANONICAL-FOR: "**/*" (branching and merge gate for all repo work)
-LAST-VERIFIED: 2026-12-25 (CI runs five parallel jobs: lint-typecheck-build, 4-leg sharded test:discover matrix, security-compliance including qa:test-scripts/docs:specs/docs:mermaid/qa:reachability/security:env-names and actionlint/zizmor workflow linting, a11y-audit, and functions-build, gated by jobs.gate; shared setup-node-npm & run-gates actions with actions/setup-node@v4 reading .nvmrc for Node 24 LTS; includes npm run ui:tokens; excludes runner-blocked GDAL/Firestore emulator integration steps; jules-pr-reconcile.yml includes read-only conflict-triage job; .gitattributes limits merge=union to CHANGELOG.md)
+LAST-VERIFIED: 2026-12-29 (CI runs six parallel blocking jobs: lint-typecheck-build, 4-leg sharded test:discover matrix, security-compliance including qa:test-scripts/docs:specs/docs:mermaid/qa:reachability/qa:ci-parity/security:env-names and actionlint/zizmor workflow linting, a11y-audit, functions-build, and firestore-rules running npm run test:rules with JDK 21 + cached Firestore emulator path-scoped on PRs and unconditional on trunk/merge_group/workflow_dispatch, gated by jobs.gate; shared setup-node-npm & run-gates actions with actions/setup-node reading .nvmrc for Node 24 LTS; includes npm run ui:tokens; excludes runner-blocked GDAL field survey pipeline integration test; jules-pr-reconcile.yml includes read-only conflict-triage job; .gitattributes limits merge=union to CHANGELOG.md)
 CHANGE NOTES:
+  - 2026-12-29: added blocking `firestore-rules` CI job (`npm run test:rules` with JDK 21 + cached Firestore emulator), path-scoped on pull requests for rule/harness/config/CI changes and unconditional on `push` to `master`, `merge_group`, and `workflow_dispatch`.
   - 2026-12-25: sharded `npm run test:discover` across the 4-leg CI `tests` matrix (`--shard=1/4`..`4/4`), pointed `test:all` to `npm run test:discover`, and documented `npm run test:discover` in local gate docs.
   - 2026-12-25: documented automated conflict-triage job, hot-file/wave labels, `.gitattributes` union-merge scope, `package-lock.json` regeneration, and clean branch recreation for historical secret-scan findings.
   - 2026-12-24: standardized CI and local runtime docs on Node 24 LTS (>=24.15.0 via .nvmrc and ./.github/actions/setup-node-npm) and documented local actionlint/zizmor checks.
@@ -46,9 +47,9 @@ use the resolved ref.
 ## Required gates before merge
 
 GitHub Actions workflow **`CI & Security Checks`** (`.github/workflows/ci.yml`) owns the
-authoritative gate. It defines five parallel jobs (`lint-typecheck-build`, `tests` (4-leg matrix),
-`security-compliance`, `a11y-audit`, `functions-build`) and `gate` (a confirmation job with
-`needs: [lint-typecheck-build, tests, security-compliance, a11y-audit, functions-build]`). All root
+authoritative gate. It defines six parallel blocking jobs (`lint-typecheck-build`, `tests` (4-leg matrix),
+`security-compliance`, `a11y-audit`, `functions-build`, `firestore-rules`) and `gate` (a confirmation job with
+`needs: [lint-typecheck-build, tests, security-compliance, a11y-audit, functions-build, firestore-rules]`). All root
 jobs run on `ubuntu-latest` with Node 24 LTS (`>=24.15.0`, pinned in `.nvmrc`, with bundled npm 11+)
 via `./.github/actions/setup-node-npm`, and `functions-build` runs on `ubuntu-latest` with Node 24
 LTS (via `.nvmrc`) cached on `functions/package-lock.json`:
@@ -59,7 +60,7 @@ LTS (via `.nvmrc`) cached on `functions/package-lock.json`:
 | `actions/setup-node` | `@v4` (Node 24 LTS via `.nvmrc`, via `./.github/actions/setup-node-npm` and `functions-build`) |
 | `gitleaks/gitleaks-action` | `@v2` |
 
-Steps that must be green across the four parallel jobs:
+Steps that must be green across the six parallel blocking jobs:
 
 | Job | Step | Command | Purpose |
 | --- | ---- | ------- | ------- |
@@ -71,6 +72,7 @@ Steps that must be green across the four parallel jobs:
 | `security-compliance` | Compliance, QA & Security | `gitleaks/gitleaks-action@v2`, `npm run compliance:check`, conflict markers, `npm run qa:test-scripts`, `npm run docs:links`, `npm run docs:specs`, `npm run docs:mermaid`, `npm run qa:reachability`, `npm run security:env-names`, `npm run governance:gate -- --dir .`, `security-gate.sh`, `actionlint` + `zizmor --no-online-audits .github/workflows/ .github/actions/` | Secret scanning, mechanical compliance preconditions, test-script/link/spec/Mermaid/reachability/env-name/marker/governance hygiene, workflow syntax and security linting |
 | `a11y-audit` | Accessibility Audit | `node scripts/qa/a11y-ci-audit.mjs` | Playwright + `@axe-core/playwright` WCAG 2.2 AA audit across 14 public and guest routes |
 | `functions-build` | Cloud Functions build | `npm --prefix functions ci && npm --prefix functions run build` | Deterministic install + TypeScript compilation for the separate `functions/` package |
+| `firestore-rules` | Firestore Rules Emulator | `npm run test:rules` (JDK 21 + cached Firestore emulator + pinned `firebase-tools`) | Evaluates 163 allow/deny assertions against `firestore.rules`; path-scoped on `pull_request` (`firestore.rules`, `scripts/qa/rules-emulator-harness.*`, `firebase.json`, `.firebaserc`, `package-lock.json`, `.github/workflows/ci.yml`) and unconditional on `push` to `master`, `merge_group`, and `workflow_dispatch` |
 
 **Composite action note:** `.github/actions/setup-node-npm/action.yml` and
 `.github/actions/run-gates/action.yml` are consumed by `.github/workflows/ci.yml` so
@@ -109,18 +111,21 @@ gated anything. The previous line on this page asserted that CI gated on the
 defect class AGENTS.md §11 records as the standing cautionary case, and it survived because
 the phantom-script guard scanned only six files.
 
-CI reality (re-verified 2026-12-25): `.github/workflows/ci.yml` executes on trunk pushes and
-pull requests. Parallel jobs run `lint-typecheck-build` (ESLint, `npm run typecheck`, `ui:tokens`,
+CI reality (re-verified 2026-12-29): `.github/workflows/ci.yml` executes on trunk pushes,
+pull requests, merge queues, and manual dispatch. Parallel blocking jobs run `lint-typecheck-build` (ESLint, `npm run typecheck`, `ui:tokens`,
 build, `qa:lazy-chunks`), `tests` (4-leg parallel sharded matrix running
 `npm run test:discover -- --shard=1/4` through `4/4` with `fail-fast: false`), `security-compliance` (Gitleaks, `compliance:check`, conflict-marker,
-`qa:test-scripts`, doc-link, `docs:specs`, `docs:mermaid`, `security:env-names`, governance,
-security, and `actionlint` + `zizmor` gates), `a11y-audit` (Playwright + axe), and
-`functions-build` (`npm --prefix functions ci` and `npm --prefix functions run build`),
+`qa:test-scripts`, doc-link, `docs:specs`, `docs:mermaid`, `qa:reachability`, `qa:ci-parity`, `security:env-names`, governance, jargon,
+security, and `actionlint` + `zizmor` gates), `a11y-audit` (Playwright + axe),
+`functions-build` (`npm --prefix functions ci` and `npm --prefix functions run build`), and
+`firestore-rules` (`npm run test:rules` with JDK 21 and a cached Firestore emulator — path-scoped on `pull_request`
+for `firestore.rules`, `scripts/qa/rules-emulator-harness.*`, `firebase.json`, `.firebaserc`, `package-lock.json`,
+and `.github/workflows/ci.yml`, and unconditional on `push` to `master`, `merge_group`, and `workflow_dispatch`),
 aggregated by `jobs.gate` (`CI & Security Checks`).
-Integration suites requiring external host infrastructure (`test:rules` with Firebase CLI + JDK
-emulator, and the GDAL field survey pipeline test) are excluded from the GitHub runner merge gate
-and run separately. `npm run gates` remains the local check set (running `npm run test:all` ->
-`npm run test:discover`), but it is no longer the only enforcement.
+Integration suites requiring external host infrastructure outside standard runners (such as the GDAL field survey
+pipeline test) remain excluded from the GitHub runner merge gate and run separately. `npm run gates` remains the fast
+offline local check set (running `npm run test:all` -> `npm run test:discover`, with `npm run test:rules` run separately
+so local `gates` stays Java-free).
 
 ## Local gate
 

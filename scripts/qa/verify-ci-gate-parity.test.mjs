@@ -29,6 +29,8 @@
  *
  * CHANGE NOTES:
  *   - 2026-12-26: Created alongside `scripts/qa/verify-ci-gate-parity.mjs`.
+ *   - 2026-12-29: Added coverage for `jobs.firestore-rules` (`npm run test:rules`)
+ *     exemption from `package.json` `scripts.gates` and required AGENTS.md documentation.
  * ============================================================
  */
 
@@ -225,4 +227,35 @@ test('verifyCiGateParity passes on the live repository files', () => {
   assert.deepEqual(result.missingInAgentsMd, []);
   assert.deepEqual(result.bannedPatternViolations, []);
   assert.equal(result.ok, true);
+});
+
+test('verifyCiGateParity exempts npm run test:rules from package.json gates but requires AGENTS.md documentation', () => {
+  const ciWithRules = SAMPLE_CI_YML.replace(
+    '  gate:\n    name: CI & Security Checks\n    needs: [lint-typecheck-build, tests, security-compliance, functions-build]',
+    '  firestore-rules:\n    runs-on: ubuntu-latest\n    steps:\n      - run: npm run test:rules\n  gate:\n    name: CI & Security Checks\n    needs: [lint-typecheck-build, tests, security-compliance, functions-build, firestore-rules]',
+  );
+
+  const missingInAgents = verifyCiGateParity({
+    ciYmlContent: ciWithRules,
+    packageJsonScripts: SAMPLE_SCRIPTS,
+    agentsMdContent: SAMPLE_AGENTS_MD,
+    instructionFiles: [],
+  });
+  assert.equal(missingInAgents.ok, false);
+  assert.deepEqual(missingInAgents.missingInPackageGates, []);
+  assert.deepEqual(missingInAgents.missingInAgentsMd, ['npm run test:rules']);
+
+  const agentsWithRules = SAMPLE_AGENTS_MD.replace(
+    '## Completion protocol',
+    '```bash\nnpm run test:rules\n```\n\n## Completion protocol',
+  );
+  const aligned = verifyCiGateParity({
+    ciYmlContent: ciWithRules,
+    packageJsonScripts: SAMPLE_SCRIPTS,
+    agentsMdContent: agentsWithRules,
+    instructionFiles: [],
+  });
+  assert.equal(aligned.ok, true);
+  assert.deepEqual(aligned.missingInPackageGates, []);
+  assert.deepEqual(aligned.missingInAgentsMd, []);
 });

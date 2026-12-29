@@ -155,6 +155,12 @@ npm run build
 node scripts/qa/a11y-ci-audit.mjs --base-url http://127.0.0.1:3001 --out-dir a11y-audit-out
 ```
 
+Firestore security rules emulator suite (mirrors blocking `jobs.firestore-rules` in `.github/workflows/ci.yml`; requires JDK 21 and `firebase-tools`, run separately from offline `npm run gates`. In CI, `pull_request` runs execute it whenever changes touch `firestore.rules`, `scripts/qa/rules-emulator-harness.*`, `firebase.json`, `.firebaserc`, `package-lock.json`, or `.github/workflows/ci.yml`, while `push` to `master`, `merge_group`, and `workflow_dispatch` run it unconditionally):
+
+```bash
+npm run test:rules
+```
+
 **Proof discipline:** a gate that did not run is NOT RUN, never green. Wrapper exit codes can mask earlier failures (tsx IPC EPERM returns 0) — verify by reading the actual output. Evidence beats assertion; state exact commands and their tails.
 
 ## Completion protocol
