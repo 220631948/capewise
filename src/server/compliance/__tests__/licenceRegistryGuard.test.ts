@@ -187,7 +187,7 @@ describe('openMeteoConfig — commercial routing and fail-closed defaults', () =
       const parsed = new URL(weather.url);
       assert.equal(parsed.hostname, OPEN_METEO_COMMERCIAL_WEATHER_HOST);
       assert.equal(parsed.searchParams.get('apikey'), 'om-commercial-secret');
-      assert.doesNotMatch(weather.url, /\/\/api\.open-meteo\.com/);
+      assert.notEqual(parsed.hostname, 'api.open-meteo.com');
     }
 
     const aq = buildOpenMeteoAirQualityUrl(
@@ -199,7 +199,7 @@ describe('openMeteoConfig — commercial routing and fail-closed defaults', () =
       const parsed = new URL(aq.url);
       assert.equal(parsed.hostname, OPEN_METEO_COMMERCIAL_AIR_QUALITY_HOST);
       assert.equal(parsed.searchParams.get('apikey'), 'om-commercial-secret');
-      assert.doesNotMatch(aq.url, /\/\/air-quality-api\.open-meteo\.com/);
+      assert.notEqual(parsed.hostname, 'air-quality-api.open-meteo.com');
     }
 
     assert.deepEqual(getAllowedOpenMeteoProxyHosts(env), [

@@ -250,10 +250,14 @@ test('weather routes to customer-api.open-meteo.com with apikey and 5-minute pub
   assert.equal(res.headers.get('cache-control'), 'public, max-age=300');
   assert.match(res.headers.get('content-type') ?? '', /^application\/json/);
 
-  assert.match(calls[0], /^https:\/\/customer-api\.open-meteo\.com\/v1\/forecast\?latitude=-33\.9200&longitude=18\.4200/);
-  assert.match(calls[0], /timezone=Africa%2FJohannesburg/);
-  assert.match(calls[0], /apikey=TEST_OM_KEY/);
-  assert.doesNotMatch(calls[0], /\/\/api\.open-meteo\.com/);
+  const weatherUrl = new URL(calls[0]);
+  assert.equal(weatherUrl.hostname, 'customer-api.open-meteo.com');
+  assert.notEqual(weatherUrl.hostname, 'api.open-meteo.com');
+  assert.equal(weatherUrl.pathname, '/v1/forecast');
+  assert.equal(weatherUrl.searchParams.get('latitude'), '-33.9200');
+  assert.equal(weatherUrl.searchParams.get('longitude'), '18.4200');
+  assert.equal(weatherUrl.searchParams.get('timezone'), 'Africa/Johannesburg');
+  assert.equal(weatherUrl.searchParams.get('apikey'), 'TEST_OM_KEY');
 });
 
 test('weather surfaces an upstream HTTP status instead of inventing data', async () => {
@@ -304,7 +308,12 @@ test('air-quality fails closed on Open-Meteo when key is unset but still serves 
     assert.equal(body.measured.stationId, 'loc-only-1');
     assert.deepEqual(body.evidenceBadge, { tier: 1, label: 'measured', source: 'open-aq-measured' });
     assert.equal(calls.length, 2, 'must only call OpenAQ and never keyless Open-Meteo');
-    assert.ok(calls.every((u) => !u.includes('open-meteo.com')));
+    assert.ok(
+      calls.every((u) => {
+        const host = new URL(u).hostname;
+        return host !== 'open-meteo.com' && !host.endsWith('.open-meteo.com');
+      }),
+    );
   } finally {
     delete process.env.OPENAQ_API_KEY;
   }

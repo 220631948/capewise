@@ -678,7 +678,14 @@ function defaultUpstreamResponse(url: string): Response {
       { status: 200, headers: { 'content-type': 'application/json' } },
     );
   }
-  if (url.includes('customer-air-quality-api.open-meteo.com') || url.includes('air-quality-api.open-meteo.com')) {
+  const parsedHost = (() => {
+    try {
+      return new URL(url).hostname;
+    } catch {
+      return '';
+    }
+  })();
+  if (parsedHost === 'customer-air-quality-api.open-meteo.com' || parsedHost === 'air-quality-api.open-meteo.com') {
     return new Response(
       JSON.stringify({ current: { us_aqi: 22, pm2_5: 5.1, pm10: 11.4 } }),
       { status: 200, headers: { 'content-type': 'application/json' } },
@@ -862,7 +869,14 @@ test('areaSummary sends AbortSignal to all 5 upstream fetch calls and starts the
     if (url.includes('/Zoning/FeatureServer/0/query')) return 'coctZoning';
     if (url.includes('overpass-api.de')) return 'overpass';
     if (url.includes('solar.googleapis.com')) return 'googleSolar';
-    if (url.includes('customer-air-quality-api.open-meteo.com')) return 'openMeteo';
+    const host = (() => {
+      try {
+        return new URL(url).hostname;
+      } catch {
+        return '';
+      }
+    })();
+    if (host === 'customer-air-quality-api.open-meteo.com') return 'openMeteo';
     return null;
   };
 
@@ -1107,7 +1121,7 @@ test('areaSummary blocks Google Solar (DATA-018) with reason licence-blocked and
         clearComplianceForAllProviders: false,
         fetchImpl: async (url, init) => {
           calledUrls.push(url);
-          if (url.includes('generativelanguage.googleapis.com') && typeof init?.body === 'string') {
+          if (new URL(url).hostname === 'generativelanguage.googleapis.com' && typeof init?.body === 'string') {
             geminiPromptBody = init.body;
           }
           return defaultUpstreamResponse(url);
@@ -1121,12 +1135,15 @@ test('areaSummary blocks Google Solar (DATA-018) with reason licence-blocked and
         });
         assert.equal(res.status, 200);
         assert.equal(
-          calledUrls.some((u) => u.includes('solar.googleapis.com')),
+          calledUrls.some((u) => new URL(u).hostname === 'solar.googleapis.com'),
           false,
           'solar.googleapis.com must not be called when DATA-018 is blocked',
         );
         assert.equal(
-          calledUrls.some((u) => u.includes('open-meteo.com')),
+          calledUrls.some((u) => {
+            const host = new URL(u).hostname;
+            return host === 'open-meteo.com' || host.endsWith('.open-meteo.com');
+          }),
           false,
           'keyless open-meteo.com must not be called when OPEN_METEO_API_KEY is unset',
         );
