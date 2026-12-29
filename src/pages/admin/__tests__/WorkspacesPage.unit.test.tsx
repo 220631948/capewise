@@ -44,9 +44,11 @@ function makeProfileValue(role: 'tenant_admin' | 'super_admin' | 'standard_user'
   };
 }
 
-function makeAuthValue(isSuperAdmin: boolean) {
+type AuthContextValue = NonNullable<React.ContextType<typeof AuthContext>>;
+
+function makeAuthValue(isSuperAdmin: boolean): AuthContextValue {
   return {
-    user: { uid: 'admin-1', email: 'admin@alpha.co.za' } as any,
+    user: { uid: 'admin-1', email: 'admin@alpha.co.za' } as unknown as AuthContextValue['user'],
     claims: { role: isSuperAdmin ? 'super_admin' : 'tenant_admin', tenantId: 'tenant-alpha', superadmin: isSuperAdmin },
     loading: false,
     isAuthReady: true,
@@ -59,7 +61,7 @@ function makeAuthValue(isSuperAdmin: boolean) {
     logout: async () => {},
     refreshCustomClaims: async () => {},
     setGoogleAccessToken: () => {},
-  } as any;
+  } as unknown as AuthContextValue;
 }
 
 async function flushMicrotasks(ticks = 6): Promise<void> {

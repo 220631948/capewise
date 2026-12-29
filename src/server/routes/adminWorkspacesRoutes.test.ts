@@ -33,6 +33,11 @@ import {
   createAdminListWorkspacesHandler,
   createAdminUpdateWorkspaceSeatsHandler,
   normalizeTenantWorkspace,
+  type AdminWorkspaceRecord,
+  type WorkspaceDocRefLike,
+  type WorkspaceDocSnapshotLike,
+  type WorkspaceFirestoreLike,
+  type WorkspaceTransactionLike,
 } from './adminWorkspacesRoutes.ts';
 
 const realFetch = globalThis.fetch;
@@ -72,11 +77,20 @@ function makeFakeDb(
     auditWrites: [],
   };
 
-  const makeDocRef = (collectionName: string, id: string, parentTenantId?: string): any => ({
+  interface FakeDocRef extends WorkspaceDocRefLike {
+    __collection: string;
+    __id: string;
+    __parentTenantId?: string;
+    collection(subName: string): {
+      doc(subId: string): FakeDocRef;
+    };
+  }
+
+  const makeDocRef = (collectionName: string, id: string, parentTenantId?: string): FakeDocRef => ({
     __collection: collectionName,
     __id: id,
     __parentTenantId: parentTenantId,
-    async get() {
+    async get(): Promise<WorkspaceDocSnapshotLike> {
       if (collectionName === 'tenants') {
         trace.docReads.push(id);
         const rec = tenants[id];
@@ -94,7 +108,7 @@ function makeFakeDb(
     },
   });
 
-  const db = {
+  const db: WorkspaceFirestoreLike<FakeDocRef> = {
     collection(name: string) {
       return {
         doc(id: string) {
@@ -114,7 +128,7 @@ function makeFakeDb(
         },
       };
     },
-    async runTransaction<T>(fn: (tx: any) => Promise<T>): Promise<T> {
+    async runTransaction<T>(fn: (tx: WorkspaceTransactionLike<FakeDocRef>) => Promise<T>): Promise<T> {
       trace.transactions += 1;
       if (options.beforeTxRead) {
         options.beforeTxRead(tenants);
@@ -122,16 +136,16 @@ function makeFakeDb(
       const pendingUpdates: Array<{ id: string; data: Record<string, unknown> }> = [];
       const pendingAudits: Array<{ tenantId: string; logId: string; data: Record<string, unknown> }> = [];
 
-      const tx = {
-        async get(ref: any) {
+      const tx: WorkspaceTransactionLike<FakeDocRef> = {
+        async get(ref: FakeDocRef) {
           return ref.get();
         },
-        update(ref: any, patch: Record<string, unknown>) {
+        update(ref: FakeDocRef, patch: Record<string, unknown>) {
           if (ref.__collection === 'tenants') {
             pendingUpdates.push({ id: ref.__id, data: patch });
           }
         },
-        set(ref: any, data: Record<string, unknown>) {
+        set(ref: FakeDocRef, data: Record<string, unknown>) {
           if (ref.__collection === 'auditLogs' && ref.__parentTenantId) {
             pendingAudits.push({
               tenantId: ref.__parentTenantId,
@@ -158,7 +172,7 @@ function makeFakeDb(
 }
 
 async function withAdminServer(
-  db: any,
+  db: WorkspaceFirestoreLike,
   identitiesByToken: Record<string, { uid: string; email: string; identity: RequesterIdentity }>,
   fn: (baseUrl: string) => Promise<void>,
   options: { rateLimitMax?: number; onVerifyToken?: () => void } = {},
@@ -171,9 +185,11 @@ async function withAdminServer(
       options.onVerifyToken?.();
       const entry = identitiesByToken[token];
       if (!entry) throw new Error('invalid token');
-      return { uid: entry.uid, email: entry.email } as any;
+      return { uid: entry.uid, email: entry.email } as unknown as Awaited<
+        ReturnType<AuthGuardDeps['verifyToken']>
+      >;
     },
-    resolveIdentity: async (decoded: any) => {
+    resolveIdentity: async (decoded: { uid: string }) => {
       const match = Object.values(identitiesByToken).find((e) => e.uid === decoded.uid);
       if (!match) throw new Error('unknown user');
       return match.identity;
@@ -185,7 +201,6 @@ async function withAdminServer(
     max: options.rateLimitMax ?? 1000,
     standardHeaders: false,
     legacyHeaders: false,
-    validate: { trustProxy: false, forwardedHeader: false },
   });
 
   const requireAdmin = createRequireRole(['tenant_admin', 'super_admin'], guardDeps);
@@ -336,9 +351,9 @@ test('GET /api/admin/workspaces returns all tenants for super_admin without synt
       headers: { Authorization: 'Bearer super-admin-token' },
     });
     assert.equal(res.status, 200);
-    const body = await res.json();
+    const body = (await res.json()) as { workspaces: AdminWorkspaceRecord[] };
     assert.equal(body.workspaces.length, 2);
-    const beta = body.workspaces.find((w: any) => w.id === 'tenant-beta');
+    const beta = body.workspaces.find((w) => w.id === 'tenant-beta');
     assert.ok(beta);
     assert.equal(beta.status, 'suspended');
     assert.equal(beta.currentUsers, 2);
@@ -466,14 +481,17 @@ test('PATCH /api/admin/workspaces/:tenantId/seats updates maxUsers atomically an
     assert.equal(trace.auditWrites[0].tenantId, 'tenant-alpha');
     assert.equal(trace.auditWrites[0].data.action, 'tenant.seats.updated');
     assert.equal(trace.auditWrites[0].data.scope, 'tenant');
-    assert.equal((trace.auditWrites[0].data.metadata as any).previousMaxUsers, 10);
-    assert.equal((trace.auditWrites[0].data.metadata as any).maxUsers, 15);
-    assert.equal((trace.auditWrites[0].data.metadata as any).currentUsers, 4);
+    const firstMeta = trace.auditWrites[0].data.metadata as Record<string, unknown>;
+    assert.equal(firstMeta.previousMaxUsers, 10);
+    assert.equal(firstMeta.maxUsers, 15);
+    assert.equal(firstMeta.currentUsers, 4);
 
     assert.equal(trace.auditWrites[1].tenantId, 'tenant-beta');
-    assert.equal((trace.auditWrites[1].data.actor as any).uid, 'uid-super');
-    assert.equal((trace.auditWrites[1].data.metadata as any).previousMaxUsers, 5);
-    assert.equal((trace.auditWrites[1].data.metadata as any).maxUsers, 12);
+    const secondActor = trace.auditWrites[1].data.actor as Record<string, unknown>;
+    const secondMeta = trace.auditWrites[1].data.metadata as Record<string, unknown>;
+    assert.equal(secondActor.uid, 'uid-super');
+    assert.equal(secondMeta.previousMaxUsers, 5);
+    assert.equal(secondMeta.maxUsers, 12);
   });
 });
 

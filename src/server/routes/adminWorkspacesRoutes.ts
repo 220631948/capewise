@@ -78,8 +78,35 @@ export interface AdminWorkspaceRecord {
   updatedAt?: string;
 }
 
+export interface WorkspaceDocSnapshotLike {
+  id: string;
+  exists?: boolean;
+  data?: () => Record<string, unknown> | undefined;
+}
+
+export interface WorkspaceDocRefLike {
+  get(): Promise<WorkspaceDocSnapshotLike>;
+  collection(name: string): {
+    doc(id: string): WorkspaceDocRefLike;
+  };
+}
+
+export interface WorkspaceTransactionLike<TDocRef = WorkspaceDocRefLike> {
+  get(ref: TDocRef): Promise<WorkspaceDocSnapshotLike>;
+  update(ref: TDocRef, data: Record<string, unknown>): unknown;
+  set(ref: TDocRef, data: Record<string, unknown>): unknown;
+}
+
+export interface WorkspaceFirestoreLike<TDocRef extends WorkspaceDocRefLike = WorkspaceDocRefLike> {
+  collection(name: string): {
+    doc(id: string): TDocRef;
+    get(): Promise<{ docs?: ReadonlyArray<WorkspaceDocSnapshotLike> }>;
+  };
+  runTransaction<T>(fn: (tx: WorkspaceTransactionLike<TDocRef>) => Promise<T>): Promise<T>;
+}
+
 export interface AdminWorkspacesRouteDependencies {
-  getDb: () => any;
+  getDb: () => WorkspaceFirestoreLike | null | undefined;
 }
 
 const VALID_TIERS = new Set<CanonicalTenantTier>(['pilot', 'standard', 'enterprise']);
@@ -214,8 +241,9 @@ export function createAdminListWorkspacesHandler(
     try {
       if (isSuperAdmin) {
         const snapshot = await db.collection('tenants').get();
-        const workspaces: AdminWorkspaceRecord[] = (snapshot.docs || []).map((doc: any) =>
-          normalizeTenantWorkspace(doc.id, (doc.data?.() || {}) as Record<string, unknown>),
+        const workspaces: AdminWorkspaceRecord[] = (snapshot.docs || []).map(
+          (doc: WorkspaceDocSnapshotLike) =>
+            normalizeTenantWorkspace(doc.id, doc.data?.() || {}),
         );
         return res.json({ success: true, workspaces });
       }
@@ -310,7 +338,7 @@ export function createAdminUpdateWorkspaceSeatsHandler(
     const requestedMaxUsers = rawMaxUsers;
 
     try {
-      const updatedWorkspace = await db.runTransaction(async (tx: any) => {
+      const updatedWorkspace = await db.runTransaction(async (tx) => {
         const tenantRef = db.collection('tenants').doc(targetTenantId);
         const tenantSnap = await tx.get(tenantRef);
 

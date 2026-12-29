@@ -784,7 +784,6 @@ const adminReadLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   max: 120,
   message: { success: false, error: "Too many admin read requests, try again later.", code: "RATE_LIMITED" },
-  validate: { trustProxy: false, forwardedHeader: false }
 });
 
 const tenantBrandingReadLimiter = rateLimit({
