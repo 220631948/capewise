@@ -391,11 +391,15 @@ export const SectionalUnitsTab: React.FC<SectionalUnitsTabProps> = ({
                   Total PQ
                 </span>
                 <div className="flex items-center gap-1.5">
-                  <span className="tabular-nums font-mono text-sm font-semibold text-fg-primary">
+                  <span
+                    data-testid="scheme-total-pq"
+                    className="tabular-nums font-mono text-sm font-semibold text-fg-primary"
+                  >
                     {computedPqSum !== null ? formatPqPercent(computedPqSum) : '—'}
                   </span>
                   {pqIntegrityStatus && (
                     <span
+                      data-pq-integrity-status={pqIntegrityStatus}
                       className={cn(
                         'inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-semibold border',
                         pqIntegrityStatus === 'BALANCED' &&
