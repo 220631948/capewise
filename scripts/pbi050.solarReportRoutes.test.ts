@@ -284,21 +284,43 @@ describe('PBI-050 routes: POST /api/solar/reports/dossier', () => {
     assert.equal(captured.body.sealRecord.pdfBinarySha256, expectedDigest);
   });
 
-  test('SEALED request for free-tier or quota-exhausted tenant returns 402 and never invokes generatePdf or ReportSealStore', async () => {
-    const scenarios = [
+  test('SEALED request for unentitled, inactive, or quota-exhausted tenant returns 402 and never invokes generatePdf or ReportSealStore', async () => {
+    const scenarios: Array<{
+      name: string;
+      tenantId?: string;
+      sub: {
+        tenantId: string;
+        planId: 'free' | 'pro';
+        status: 'active' | 'past_due';
+        exportsUsed: number;
+        exportQuota: number;
+        currentPeriodEnd: string;
+        updatedAt: string;
+      } | null;
+      expectedCode: string;
+    }> = [
       {
-        name: 'free plan (SUBSCRIPTION_REQUIRED)',
-        sub: { tenantId: 't-free', planId: 'free' as const, status: 'active' as const, exportsUsed: 0, exportQuota: 0, currentPeriodEnd: '2027-01-31T00:00:00Z', updatedAt: '2026-12-01T00:00:00Z' },
+        name: 'missing tenant subscription context (SUBSCRIPTION_REQUIRED)',
+        tenantId: undefined,
+        sub: null,
         expectedCode: 'SUBSCRIPTION_REQUIRED',
       },
       {
+        name: 'exhausted free pilot quota (QUOTA_EXHAUSTED)',
+        tenantId: 't-free',
+        sub: { tenantId: 't-free', planId: 'free', status: 'active', exportsUsed: 5, exportQuota: 5, currentPeriodEnd: '2027-01-31T00:00:00Z', updatedAt: '2026-12-01T00:00:00Z' },
+        expectedCode: 'QUOTA_EXHAUSTED',
+      },
+      {
         name: 'inactive subscription (SUBSCRIPTION_INACTIVE)',
-        sub: { tenantId: 't-pastdue', planId: 'pro' as const, status: 'past_due' as const, exportsUsed: 1, exportQuota: 25, currentPeriodEnd: '2027-01-31T00:00:00Z', updatedAt: '2026-12-01T00:00:00Z' },
+        tenantId: 't-pastdue',
+        sub: { tenantId: 't-pastdue', planId: 'pro', status: 'past_due', exportsUsed: 1, exportQuota: 25, currentPeriodEnd: '2027-01-31T00:00:00Z', updatedAt: '2026-12-01T00:00:00Z' },
         expectedCode: 'SUBSCRIPTION_INACTIVE',
       },
       {
         name: 'exhausted monthly quota (QUOTA_EXHAUSTED)',
-        sub: { tenantId: 't-exhausted', planId: 'pro' as const, status: 'active' as const, exportsUsed: 25, exportQuota: 25, currentPeriodEnd: '2027-01-31T00:00:00Z', updatedAt: '2026-12-01T00:00:00Z' },
+        tenantId: 't-exhausted',
+        sub: { tenantId: 't-exhausted', planId: 'pro', status: 'active', exportsUsed: 25, exportQuota: 25, currentPeriodEnd: '2027-01-31T00:00:00Z', updatedAt: '2026-12-01T00:00:00Z' },
         expectedCode: 'QUOTA_EXHAUSTED',
       },
     ];
@@ -331,7 +353,7 @@ describe('PBI-050 routes: POST /api/solar/reports/dossier', () => {
           query: {},
           auth: {
             decodedToken: { uid: 'user-1' },
-            identity: { uid: 'user-1', tenantId: scenario.sub.tenantId, role: 'standard_user' },
+            identity: { uid: 'user-1', tenantId: scenario.tenantId, role: 'standard_user' },
           },
         },
         res
