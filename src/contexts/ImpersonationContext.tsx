@@ -48,6 +48,7 @@ import { AuthContext } from '@/contexts/AuthContext';
 import { InlineAlert } from '@/components/ui/InlineAlert';
 import { usePausableDismiss } from '@/hooks/usePausableDismiss';
 import { loadFirebaseModule, loadFirebaseAuth } from '@/lib/firebaseLazy';
+import { invalidateTenantBrandingCache } from '@/services/branding/brandingCacheStore';
 
 interface ImpersonationContextType {
   isImpersonating: boolean;
@@ -59,7 +60,7 @@ interface ImpersonationContextType {
   error: string | null;
 }
 
-const ImpersonationContext = createContext<ImpersonationContextType | null>(null);
+export const ImpersonationContext = createContext<ImpersonationContextType | null>(null);
 
 export const ImpersonationProvider: React.FC<{children: React.ReactNode}> = ({ children }) => {
   const authCtx = useContext(AuthContext);
@@ -257,7 +258,9 @@ export const ImpersonationProvider: React.FC<{children: React.ReactNode}> = ({ c
         body: JSON.stringify({ targetUid: resolvedUid })
       });
       
+      invalidateTenantBrandingCache();
       await signInWithCustomToken(auth, data.customToken);
+      invalidateTenantBrandingCache();
 
       // Audit Log for impersonation start
       try {
@@ -307,7 +310,9 @@ export const ImpersonationProvider: React.FC<{children: React.ReactNode}> = ({ c
         }
       });
       
+      invalidateTenantBrandingCache();
       await signInWithCustomToken(auth, data.customToken);
+      invalidateTenantBrandingCache();
 
       // Audit Log for impersonation end
       if (adminUid) {
@@ -380,4 +385,8 @@ export const useImpersonation = () => {
   const ctx = useContext(ImpersonationContext);
   if (!ctx) throw new Error('useImpersonation must be used inside ImpersonationProvider');
   return ctx;
+};
+
+export const useOptionalImpersonation = () => {
+  return useContext(ImpersonationContext) ?? null;
 };
