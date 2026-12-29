@@ -265,3 +265,40 @@ test('index.html loads the boot shell and theme seed from external files', () =>
     assert.ok(existsSync(resolve(ROOT, 'public', asset)), `public/${asset} is missing`);
   }
 });
+
+test('firebase.json applies /** before /assets/** so hashed assets keep immutable Cache-Control', () => {
+  const config = JSON.parse(readFileSync(resolve(ROOT, 'firebase.json'), 'utf8'));
+  const rules = config.hosting?.headers ?? [];
+
+  const catchAllIndex = rules.findIndex((entry) => entry.source === '/**');
+  const assetsIndex = rules.findIndex((entry) => entry.source === '/assets/**');
+  const appRule = rules.find((entry) => entry.source === '/app/**');
+
+  assert.ok(catchAllIndex >= 0, 'firebase.json must define a catch-all /** header rule');
+  assert.ok(assetsIndex >= 0, 'firebase.json must define an /assets/** header rule');
+  assert.ok(
+    catchAllIndex < assetsIndex,
+    `firebase.json catch-all /** rule (index ${catchAllIndex}) must precede /assets/** (index ${assetsIndex}) so Cache-Control is not overwritten`,
+  );
+
+  const catchAllCacheControl = rules[catchAllIndex].headers?.find((h) => h.key === 'Cache-Control')?.value;
+  assert.equal(
+    catchAllCacheControl,
+    'public, max-age=0, must-revalidate',
+    '/** must preserve revalidated Cache-Control for HTML entrypoints',
+  );
+
+  const assetsCacheControl = rules[assetsIndex].headers?.find((h) => h.key === 'Cache-Control')?.value;
+  assert.equal(
+    assetsCacheControl,
+    'public, max-age=31536000, immutable',
+    '/assets/** must set immutable Cache-Control for hashed Vite assets',
+  );
+
+  const appRobots = appRule?.headers?.find((h) => h.key === 'X-Robots-Tag')?.value;
+  assert.equal(
+    appRobots,
+    'noindex, nofollow',
+    '/app/** must preserve X-Robots-Tag: noindex, nofollow',
+  );
+});
