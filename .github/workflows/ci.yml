@@ -28,7 +28,8 @@
 #   - actions/checkout@v4, ./.github/actions/setup-node-npm (Node 24 LTS via .nvmrc)
 #   - actions/setup-node@v4 (Node 24 LTS via .nvmrc + npm cache for functions/package-lock.json)
 #   - ./.github/actions/run-gates (ESLint + tsc --noEmit)
-#   - gitleaks/gitleaks-action@v2
+#   - ./.github/actions/setup-gitleaks (pinned gitleaks CLI v8.30.1, SHA-256 verified)
+#   - scripts/quality/security-gate.sh (git-history + working-tree secret scans with .gitleaks.toml and --redact)
 #   - actionlint@1.7.12, zizmor@1.33.1 (GitHub Actions workflow linting)
 #   - actions/upload-artifact@v4 (per-route axe JSON diagnostics)
 #
@@ -71,6 +72,10 @@
 #     on the test run, excluded from `jobs.gate.needs`) running `npm run test:quarantine` to report
 #     per-suite quarantine status and promotion candidates in `$GITHUB_STEP_SUMMARY` without
 #     emitting a failed check run for expected quarantined suite failures.
+#   - 2026-12-28: replaced `gitleaks/gitleaks-action` in `security-compliance` with the pinned,
+#     SHA-256-verified `./.github/actions/setup-gitleaks` composite action and
+#     `scripts/quality/security-gate.sh` (`--range` for PR/push commits, `--full` fallback) to
+#     eliminate GitHub REST API license-lookup rate-limit failures while keeping `--dir .` working-tree scanning.
 #   - 2026-12-29: restored fail-closed `if: always()` and env-bound upstream `needs.*.result`
 #     checks on `jobs.gate` so any failed, cancelled, or skipped upstream job causes
 #     `CI & Security Checks` to conclude `failure` instead of `skipped`.
@@ -188,10 +193,34 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      - name: Run Gitleaks Secret Scanner
-        uses: gitleaks/gitleaks-action@e0c47f4f8be36e29cdc102c57e68cb5cbf0e8d1e # v3.0.0
+      - name: Setup pinned Gitleaks CLI
+        uses: ./.github/actions/setup-gitleaks
+
+      - name: Run Gitleaks Secret Scan (git history)
+        shell: bash
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          EVENT_NAME: ${{ github.event_name }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PUSH_BEFORE_SHA: ${{ github.event.before }}
+          PUSH_AFTER_SHA: ${{ github.event.after }}
+        run: |
+          set -euo pipefail
+          ZERO_SHA="0000000000000000000000000000000000000000"
+          if [ "${EVENT_NAME}" = "pull_request" ] \
+            && [ -n "${PR_BASE_SHA}" ] && [ -n "${PR_HEAD_SHA}" ] \
+            && git cat-file -e "${PR_BASE_SHA}^{commit}" 2>/dev/null \
+            && git cat-file -e "${PR_HEAD_SHA}^{commit}" 2>/dev/null; then
+            bash scripts/quality/security-gate.sh --range "${PR_BASE_SHA}..${PR_HEAD_SHA}"
+          elif [ "${EVENT_NAME}" = "push" ] \
+            && [ -n "${PUSH_BEFORE_SHA}" ] && [ "${PUSH_BEFORE_SHA}" != "${ZERO_SHA}" ] \
+            && [ -n "${PUSH_AFTER_SHA}" ] \
+            && git cat-file -e "${PUSH_BEFORE_SHA}^{commit}" 2>/dev/null \
+            && git cat-file -e "${PUSH_AFTER_SHA}^{commit}" 2>/dev/null; then
+            bash scripts/quality/security-gate.sh --range "${PUSH_BEFORE_SHA}..${PUSH_AFTER_SHA}"
+          else
+            bash scripts/quality/security-gate.sh --full
+          fi
 
       - name: Setup Node.js and install
         uses: ./.github/actions/setup-node-npm
@@ -222,6 +251,11 @@ jobs:
       # unresolved heading-name citations.
       - name: Verify citation integrity
         run: npm run citations:gate
+
+      # Statutory citation integrity. Fails on out-of-range or unallowlisted MPBL
+      # section references and banned statutory claims in PermitWise services.
+      - name: Verify PermitWise statutory citations
+        run: npm run citations:statutory
 
       - name: Verify specification suite
         run: npm run docs:specs
@@ -257,11 +291,10 @@ jobs:
       - name: Jargon-leak gate
         run: npm run jargon:gate -- --dir .
 
-      # Second, independent secret scan. Deliberate duplication of the gitleaks action above
-      # (decision QDR-007): this step exercises the repository's own .gitleaks.toml and exit
-      # codes, so a misconfigured or silently-skipped action cannot stop secret scanning.
-      # Redaction is on, so findings never print values. Kept in the same job as
-      # gitleaks/gitleaks-action@v2 because security-gate.sh requires gitleaks on PATH.
+      # Second, independent secret scan over the working tree (decision QDR-007):
+      # pairs with the git-history scan above so both commit history and filesystem
+      # states are verified against .gitleaks.toml with --redact enabled. Uses the
+      # pinned gitleaks CLI installed on PATH by ./.github/actions/setup-gitleaks.
       - name: Security gate (working tree)
         run: bash scripts/quality/security-gate.sh --dir .
 
