@@ -54,6 +54,7 @@ import length from '@turf/length';
 import type { Feature, Polygon, MultiPolygon } from 'geojson';
 import { getZoningDetails, type ZoningRestrictionDetails } from '@/utils/zoningLookup';
 import { SpatialComputationService } from '@/services/SpatialComputationService';
+import { auth } from '@/lib/firebase';
 import type { 
   AssembledParcel, 
   BulkScenario, 
@@ -351,11 +352,17 @@ export async function generateStatutoryFeasibility(
   };
 
   try {
-    const response = await fetch('/api/gemini', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        prompt: `You are CapeWise AI, an elite South African urban planning specialist and property valuation analyst.
+    let idToken: string | null = null;
+    try {
+      idToken = (await auth.currentUser?.getIdToken()) ?? null;
+    } catch {
+      idToken = null;
+    }
+    if (!idToken) {
+      return createFallbackReport();
+    }
+
+    const prompt = `You are CapeWise AI, an elite South African urban planning specialist and property valuation analyst.
 Evaluate this statutory multi-parcel site assembly in the City of Cape Town:
 - Assembled Erven: [${erfNumbers}] in ${suburb}
 - Combined Land Area: ${combinedArea} m²
@@ -363,52 +370,67 @@ Evaluate this statutory multi-parcel site assembly in the City of Cape Town:
 - Proposed Rezoning: ${proposed.zoningCode} (${proposed.zoningName}), FAR: ${proposed.far}, Max Height: ${proposed.maxHeightMeters}m, GLA: ${proposed.permissibleGlaSqm} m²
 - Bulk Lift: +${comparison.glaDeltaSqm} m² (+${comparison.glaPercentageLift}%), Yield: ${proposed.estimatedResidentialUnits} units, Required Parking: ${proposed.requiredParkingBays} bays.
 
-Generate a structured statutory feasibility review JSON with overallFeasibilityScore (0-100), recommendationRating ('HIGHLY_FEASIBLE' | 'CONDITIONAL_APPROVAL_LIKELY' | 'HIGH_RISK_REVISE_SCOPE'), summaryCommentary, recommendedMix (array of category, percentage, allocatedGlaSqm), statutoryHurdles (array of title, severity, byLawReference, description, mitigationStrategy), infrastructureImpact (waterSewerCapacity, electricalGridSupply, trafficAndAccessScore), and estimatedTimelineMonths.`,
-        responseSchema: {
+Generate a structured statutory feasibility review JSON with overallFeasibilityScore (0-100), recommendationRating ('HIGHLY_FEASIBLE' | 'CONDITIONAL_APPROVAL_LIKELY' | 'HIGH_RISK_REVISE_SCOPE'), summaryCommentary, recommendedMix (array of category, percentage, allocatedGlaSqm), statutoryHurdles (array of title, severity, byLawReference, description, mitigationStrategy), infrastructureImpact (waterSewerCapacity, electricalGridSupply, trafficAndAccessScore), and estimatedTimelineMonths.`.slice(0, 8000);
+
+    const responseSchema = {
+      type: "OBJECT",
+      properties: {
+        overallFeasibilityScore: { type: "INTEGER" },
+        recommendationRating: { type: "STRING" },
+        summaryCommentary: { type: "STRING" },
+        recommendedMix: {
+          type: "ARRAY",
+          items: {
+            type: "OBJECT",
+            properties: {
+              category: { type: "STRING" },
+              percentage: { type: "NUMBER" },
+              allocatedGlaSqm: { type: "NUMBER" }
+            },
+            required: ["category", "percentage", "allocatedGlaSqm"]
+          }
+        },
+        statutoryHurdles: {
+          type: "ARRAY",
+          items: {
+            type: "OBJECT",
+            properties: {
+              title: { type: "STRING" },
+              severity: { type: "STRING" },
+              byLawReference: { type: "STRING" },
+              description: { type: "STRING" },
+              mitigationStrategy: { type: "STRING" }
+            },
+            required: ["title", "severity", "byLawReference", "description", "mitigationStrategy"]
+          }
+        },
+        infrastructureImpact: {
           type: "OBJECT",
           properties: {
-            overallFeasibilityScore: { type: "INTEGER" },
-            recommendationRating: { type: "STRING" },
-            summaryCommentary: { type: "STRING" },
-            recommendedMix: {
-              type: "ARRAY",
-              items: {
-                type: "OBJECT",
-                properties: {
-                  category: { type: "STRING" },
-                  percentage: { type: "NUMBER" },
-                  allocatedGlaSqm: { type: "NUMBER" }
-                },
-                required: ["category", "percentage", "allocatedGlaSqm"]
-              }
-            },
-            statutoryHurdles: {
-              type: "ARRAY",
-              items: {
-                type: "OBJECT",
-                properties: {
-                  title: { type: "STRING" },
-                  severity: { type: "STRING" },
-                  byLawReference: { type: "STRING" },
-                  description: { type: "STRING" },
-                  mitigationStrategy: { type: "STRING" }
-                },
-                required: ["title", "severity", "byLawReference", "description", "mitigationStrategy"]
-              }
-            },
-            infrastructureImpact: {
-              type: "OBJECT",
-              properties: {
-                waterSewerCapacity: { type: "STRING" },
-                electricalGridSupply: { type: "STRING" },
-                trafficAndAccessScore: { type: "INTEGER" }
-              },
-              required: ["waterSewerCapacity", "electricalGridSupply", "trafficAndAccessScore"]
-            },
-            estimatedTimelineMonths: { type: "INTEGER" }
+            waterSewerCapacity: { type: "STRING" },
+            electricalGridSupply: { type: "STRING" },
+            trafficAndAccessScore: { type: "INTEGER" }
           },
-          required: ["overallFeasibilityScore", "recommendationRating", "summaryCommentary", "recommendedMix", "statutoryHurdles", "infrastructureImpact", "estimatedTimelineMonths"]
-        }
+          required: ["waterSewerCapacity", "electricalGridSupply", "trafficAndAccessScore"]
+        },
+        estimatedTimelineMonths: { type: "INTEGER" }
+      },
+      required: ["overallFeasibilityScore", "recommendationRating", "summaryCommentary", "recommendedMix", "statutoryHurdles", "infrastructureImpact", "estimatedTimelineMonths"]
+    };
+
+    const response = await fetch('/api/gemini', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': `Bearer ${idToken}`,
+      },
+      body: JSON.stringify({
+        action: 'insights',
+        payload: {
+          prompt,
+          responseMimeType: 'application/json',
+          responseSchema,
+        },
       })
     });
 
@@ -418,23 +440,35 @@ Generate a structured statutory feasibility review JSON with overallFeasibilityS
     }
 
     const data = await response.json();
-    if (!data || !data.overallFeasibilityScore) {
+    if (!data || data.fallback || typeof data.text !== 'string' || !data.text.trim()) {
+      return createFallbackReport();
+    }
+
+    let parsed: any;
+    try {
+      parsed = JSON.parse(data.text);
+    } catch {
+      console.warn('[SiteAssemblyService] Invalid JSON in Gemini response; utilizing deterministic CoCT model.');
+      return createFallbackReport();
+    }
+
+    if (!parsed || typeof parsed.overallFeasibilityScore !== 'number' || !Number.isFinite(parsed.overallFeasibilityScore)) {
       return createFallbackReport();
     }
 
     return {
-      overallFeasibilityScore: data.overallFeasibilityScore,
-      recommendationRating: data.recommendationRating || 'HIGHLY_FEASIBLE',
-      summaryCommentary: data.summaryCommentary,
-      recommendedMix: data.recommendedMix || [],
-      statutoryHurdles: data.statutoryHurdles || [],
-      infrastructureImpact: data.infrastructureImpact || {
+      overallFeasibilityScore: parsed.overallFeasibilityScore,
+      recommendationRating: parsed.recommendationRating || 'HIGHLY_FEASIBLE',
+      summaryCommentary: parsed.summaryCommentary,
+      recommendedMix: parsed.recommendedMix || [],
+      statutoryHurdles: parsed.statutoryHurdles || [],
+      infrastructureImpact: parsed.infrastructureImpact || {
         waterSewerCapacity: 'Standard municipal connection available',
         electricalGridSupply: 'Sufficient grid capacity',
         trafficAndAccessScore: 80
       },
       projectedGdvZar: proposed.estimatedGdvZar,
-      estimatedTimelineMonths: data.estimatedTimelineMonths || 6,
+      estimatedTimelineMonths: parsed.estimatedTimelineMonths || 6,
       generatedAt: new Date().toISOString(),
       isOfflineFallback: false
     };

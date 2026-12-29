@@ -135,6 +135,8 @@ export const MarketChatPanel: React.FC<MarketChatPanelProps> = ({ onClose, viewp
     const aiMessageId = (Date.now() + 1).toString();
     setMessages(prev => [...prev, { id: aiMessageId, role: 'ai', content: '', isStreaming: true }]);
 
+    let receivedText = false;
+
     try {
       const currentContext = {
         ...viewportStats,
@@ -150,9 +152,24 @@ export const MarketChatPanel: React.FC<MarketChatPanelProps> = ({ onClose, viewp
         if (streamGenerationRef.current !== generation || controller.signal.aborted) {
           break;
         }
+        if (chunk && chunk.trim().length > 0) {
+          receivedText = true;
+        }
         setMessages(prev => prev.map(msg => 
           msg.id === aiMessageId 
             ? { ...msg, content: msg.content + chunk }
+            : msg
+        ));
+      }
+
+      if (
+        !receivedText &&
+        streamGenerationRef.current === generation &&
+        !controller.signal.aborted
+      ) {
+        setMessages(prev => prev.map(msg =>
+          msg.id === aiMessageId
+            ? { ...msg, content: 'Unable to retrieve a market analysis response right now. Please try again or switch to Local Mode.' }
             : msg
         ));
       }

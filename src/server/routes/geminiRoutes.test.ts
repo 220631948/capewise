@@ -1024,3 +1024,149 @@ test('areaSummary parallel upstream benchmark: cold latency tracks single longes
   );
 });
 
+test('gemini chat forwards payload.prompt when present and falls back to payload.message when prompt is omitted', async () => {
+  const prevKey = process.env.GEMINI_API_KEY;
+  const prevFetch = globalThis.fetch;
+  process.env.GEMINI_API_KEY = 'offline-test-key';
+
+  const capturedBodies: any[] = [];
+  globalThis.fetch = (async (input: any, init?: RequestInit) => {
+    const url = typeof input === 'string' ? input : input?.url ?? '';
+    if (url.includes('generativelanguage.googleapis.com')) {
+      const rawBody = typeof init?.body === 'string' ? init.body : '';
+      capturedBodies.push(JSON.parse(rawBody));
+      return new Response(
+        JSON.stringify({
+          candidates: [
+            {
+              content: {
+                role: 'model',
+                parts: [{ text: 'Live chat reply from Gemini' }],
+              },
+            },
+          ],
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } },
+      );
+    }
+    return realFetch(input, init);
+  }) as typeof fetch;
+
+  try {
+    // 1. Both message and prompt supplied -> uses payload.prompt
+    const resWithPrompt = await post(
+      '/api/gemini',
+      {
+        action: 'chat',
+        payload: {
+          message: 'Short question',
+          prompt: 'Context + Short question',
+        },
+      },
+      'valid-token',
+    );
+    assert.equal(resWithPrompt.status, 200);
+    assert.deepEqual(await resWithPrompt.json(), { text: 'Live chat reply from Gemini' });
+
+    // 2. Only message supplied -> falls back to payload.message
+    const resMessageOnly = await post(
+      '/api/gemini',
+      {
+        action: 'chat',
+        payload: {
+          message: 'Message-only question',
+        },
+      },
+      'valid-token',
+    );
+    assert.equal(resMessageOnly.status, 200);
+    assert.deepEqual(await resMessageOnly.json(), { text: 'Live chat reply from Gemini' });
+
+    assert.equal(capturedBodies.length, 2);
+    assert.equal(capturedBodies[0].contents[0].parts[0].text, 'Context + Short question');
+    assert.equal(capturedBodies[1].contents[0].parts[0].text, 'Message-only question');
+  } finally {
+    globalThis.fetch = prevFetch;
+    if (prevKey === undefined) delete process.env.GEMINI_API_KEY;
+    else process.env.GEMINI_API_KEY = prevKey;
+  }
+});
+
+test('gemini insights forwards responseMimeType and responseSchema into Gemini generationConfig', async () => {
+  const prevKey = process.env.GEMINI_API_KEY;
+  const prevFetch = globalThis.fetch;
+  process.env.GEMINI_API_KEY = 'offline-test-key';
+
+  let capturedBody: any = null;
+  const structuredJson = JSON.stringify({
+    overallFeasibilityScore: 89,
+    recommendationRating: 'HIGHLY_FEASIBLE',
+    summaryCommentary: 'Strong transit corridor alignment.',
+    recommendedMix: [{ category: 'Residential', percentage: 100, allocatedGlaSqm: 2400 }],
+    statutoryHurdles: [],
+    infrastructureImpact: {
+      waterSewerCapacity: 'Adequate',
+      electricalGridSupply: 'Adequate',
+      trafficAndAccessScore: 85,
+    },
+    estimatedTimelineMonths: 6,
+  });
+
+  globalThis.fetch = (async (input: any, init?: RequestInit) => {
+    const url = typeof input === 'string' ? input : input?.url ?? '';
+    if (url.includes('generativelanguage.googleapis.com')) {
+      const rawBody = typeof init?.body === 'string' ? init.body : '';
+      capturedBody = JSON.parse(rawBody);
+      return new Response(
+        JSON.stringify({
+          candidates: [
+            {
+              content: {
+                role: 'model',
+                parts: [{ text: structuredJson }],
+              },
+            },
+          ],
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } },
+      );
+    }
+    return realFetch(input, init);
+  }) as typeof fetch;
+
+  const responseSchema = {
+    type: 'OBJECT',
+    properties: {
+      overallFeasibilityScore: { type: 'INTEGER' },
+      recommendationRating: { type: 'STRING' },
+    },
+    required: ['overallFeasibilityScore', 'recommendationRating'],
+  };
+
+  try {
+    const res = await post(
+      '/api/gemini',
+      {
+        action: 'insights',
+        payload: {
+          prompt: 'Evaluate multi-parcel rezoning in Claremont.',
+          responseMimeType: 'application/json',
+          responseSchema,
+        },
+      },
+      'valid-token',
+    );
+    assert.equal(res.status, 200);
+    const body = await res.json();
+    assert.equal(body.text, structuredJson);
+    assert.ok(capturedBody, 'Expected upstream Gemini request to be captured');
+    assert.equal(capturedBody.generationConfig?.responseMimeType, 'application/json');
+    assert.deepEqual(capturedBody.generationConfig?.responseSchema, responseSchema);
+  } finally {
+    globalThis.fetch = prevFetch;
+    if (prevKey === undefined) delete process.env.GEMINI_API_KEY;
+    else process.env.GEMINI_API_KEY = prevKey;
+  }
+});
+
+

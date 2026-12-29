@@ -328,6 +328,33 @@ export const geminiService = {
       return;
     }
     try {
+      const message = (query || '').trim().slice(0, 4000);
+      const scrubbedStats: Record<string, unknown> = {
+        ...this.scrubParcelData(viewportStats as Partial<ParcelRecord>),
+      };
+      if (Array.isArray(viewportStats?.features)) {
+        scrubbedStats.features = viewportStats.features.map((feature: unknown) => {
+          if (!feature || typeof feature !== 'object') return feature;
+          const scrubbedFeature = this.scrubParcelData(feature as Partial<ParcelRecord>) as Record<string, unknown>;
+          if (scrubbedFeature.properties && typeof scrubbedFeature.properties === 'object') {
+            scrubbedFeature.properties = this.scrubParcelData(scrubbedFeature.properties as Partial<ParcelRecord>);
+          }
+          return scrubbedFeature;
+        });
+      }
+
+      const prefix = 'User Context & Viewport Stats: ';
+      const suffix = `\n\nUser Question: ${message}`;
+      const maxContextChars = Math.max(0, 8000 - prefix.length - suffix.length);
+      const serializedContext = JSON.stringify(scrubbedStats);
+      const boundedContext =
+        serializedContext.length <= maxContextChars
+          ? serializedContext
+          : maxContextChars > 3
+            ? `${serializedContext.slice(0, maxContextChars - 3)}...`
+            : serializedContext.slice(0, maxContextChars);
+      const prompt = `${prefix}${boundedContext}${suffix}`.slice(0, 8000);
+
       const response = await fetch('/api/gemini', {
         method: 'POST',
         headers: authHeaders(idToken),
@@ -335,7 +362,8 @@ export const geminiService = {
         body: JSON.stringify({
           action: 'chat',
           payload: {
-            prompt: `User Context & Viewport Stats: ${JSON.stringify(viewportStats)}\n\nUser Question: ${query}`,
+            message,
+            prompt,
             systemInstruction: SYSTEM_INSTRUCTION + " Provide a short, highly analytical response regarding current market trends based ONLY on the viewport stats provided."
           }
         }),
@@ -348,15 +376,25 @@ export const geminiService = {
         yield* this.streamLocalMarketChat(query, viewportStats as Record<string, any>, signal);
         return;
       }
-      const data = await response.json();
-      if (signal?.aborted) return;
-      if (response.status === 429 || data.isQuotaExceeded) {
+      if (response.status === 429) {
         yield "⚠️ **AI Quota Exceeded**: The free tier of the Gemini API has a limit of 20 requests per minute. Please wait 60 seconds and try again.";
         return;
       }
-      if (data.text) {
-        yield data.text;
+      if (!response.ok) {
+        yield* this.streamLocalMarketChat(query, viewportStats as Record<string, any>, signal);
+        return;
       }
+      const data = await response.json().catch(() => null);
+      if (signal?.aborted) return;
+      if (data?.isQuotaExceeded) {
+        yield "⚠️ **AI Quota Exceeded**: The free tier of the Gemini API has a limit of 20 requests per minute. Please wait 60 seconds and try again.";
+        return;
+      }
+      if (data?.fallback || !data?.text) {
+        yield* this.streamLocalMarketChat(query, viewportStats as Record<string, any>, signal);
+        return;
+      }
+      yield data.text;
     } catch (e: any) {
       if (signal?.aborted || (e instanceof Error && e.name === 'AbortError')) {
         return;

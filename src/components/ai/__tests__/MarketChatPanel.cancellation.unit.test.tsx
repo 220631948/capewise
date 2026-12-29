@@ -260,4 +260,45 @@ describe('MarketChatPanel stream cancellation', () => {
     }
     assert.strictEqual(abortedChunks.length, 0);
   });
+
+  it('displays a visible fallback message instead of an empty bubble when a non-aborted stream emits zero text', async () => {
+    const origStreamMarketChat = geminiService.streamMarketChat;
+    geminiService.streamMarketChat = async function* () {
+      // Completes without yielding any chunks
+    };
+
+    try {
+      await withDom(async ({ container, mount }) => {
+        await mount(
+          React.createElement(MarketChatPanel, {
+            onClose: () => {},
+            viewportStats: { suburb: 'Claremont' },
+          })
+        );
+
+        const input = container.querySelector('input') as HTMLInputElement;
+        const form = container.querySelector('form') as HTMLFormElement;
+        assert.ok(input && form);
+
+        await act(async () => {
+          setInputValue(input, 'Summarise zoning trends');
+        });
+
+        await act(async () => {
+          form.dispatchEvent(new window.Event('submit', { bubbles: true, cancelable: true }));
+        });
+        await act(async () => {
+          await new Promise((r) => setTimeout(r, 15));
+        });
+
+        assert.ok(
+          container.textContent?.includes('Unable to retrieve a market analysis response right now'),
+          'Empty non-aborted stream must render a visible fallback message'
+        );
+        assert.strictEqual(input.disabled, false, 'Input should be re-enabled after stream finishes');
+      });
+    } finally {
+      geminiService.streamMarketChat = origStreamMarketChat;
+    }
+  });
 });

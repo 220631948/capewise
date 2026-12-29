@@ -211,6 +211,13 @@ export function createGeminiHandler(deps: GeminiRouteDependencies): RequestHandl
         const config: any = {
           systemInstruction: payload.systemInstruction,
         };
+
+        if (typeof payload.responseMimeType === 'string' && payload.responseMimeType) {
+          config.responseMimeType = payload.responseMimeType;
+        }
+        if (payload.responseSchema && typeof payload.responseSchema === 'object') {
+          config.responseSchema = payload.responseSchema;
+        }
         
         let targetModel = payload.model || "gemini-2.5-flash";
         
@@ -228,7 +235,7 @@ export function createGeminiHandler(deps: GeminiRouteDependencies): RequestHandl
 
         const result = await ai.models.generateContent({
           model: targetModel,
-          contents: payload.prompt,
+          contents: payload.prompt ?? payload.message,
           config,
         });
 
