@@ -99,7 +99,14 @@ export interface ServerProcessErrorHandlerOptions {
   flushTimeoutMs?: number;
 }
 
-const SERVER_EXTRA_SECRET_PATTERNS = [POSTGRES_SECRET_PATTERN];
+const AZURE_STORAGE_SECRET_PATTERN = /(?:AccountKey|SharedAccessSignature)=[^;\s'"]+/gi;
+const AZURE_SAS_SIG_PATTERN = /([?&]sig)=[^&\s'"]+/gi;
+
+const SERVER_EXTRA_SECRET_PATTERNS = [
+  POSTGRES_SECRET_PATTERN,
+  AZURE_STORAGE_SECRET_PATTERN,
+  AZURE_SAS_SIG_PATTERN,
+];
 
 export function scrubServerText(input: string): string {
   return scrubSentryText(input, {

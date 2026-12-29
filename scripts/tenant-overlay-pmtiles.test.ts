@@ -41,16 +41,22 @@ import {
   extractTenantOverlayFeatures,
   processPendingTileRecomputeJobs,
   PROPERTY_DATA_OVERLAY_FIELDS,
+  recoverStaleTileRecomputeJobs,
+  startTenantOverlayWorker,
   type AzureStorageBlobModuleLike,
   type FirestoreCollectionLike,
   type FirestoreDbLike,
   type FirestoreDocLike,
+  type FirestoreDocRefLike,
   type FirestoreQueryLike,
+  type FirestoreTransactionLike,
 } from '../src/backend/tenantOverlayWorker';
 import {
+  createRecomputeTilesHandler,
   createTenantOverlayDescriptorHandler,
   createTenantOverlayRebuildHandler,
 } from '../src/server/routes/tenantOverlayRoutes';
+import { serverBeforeSendScrubber } from '../src/server/sentry';
 import { createPropertiesTileFallbackHandler } from '../src/server/routes/propertiesTileFallbackRoute';
 import { createRequireAuth, type RequesterIdentity } from '../src/server/authGuard';
 import { buildTenantOverlaySourceSpec } from '../src/hooks/useTenantOverlaySource';
@@ -1182,4 +1188,598 @@ test('9. createAzureTenantOverlayBlobStore imports SDK and creates ContainerClie
   );
   await flakyStore.upload('tenants/t1/overlays/properties-v1.geojson', Buffer.from('{}'), 'application/geo+json');
   assert.equal(retryImportCount, 2, 'store should recover and retry SDK init after a failed init');
+});
+
+// ---------------------------------------------------------------------------
+// Transactional Firestore test double for lease & recovery tests
+// ---------------------------------------------------------------------------
+function createTransactionalFirestore(initial: Record<string, StoredDoc[]> = {}) {
+  const collections = new Map<string, StoredDoc[]>();
+  for (const [name, docs] of Object.entries(initial)) {
+    collections.set(
+      name,
+      docs.map((d) => ({ id: d.id, data: { ...d.data } })),
+    );
+  }
+  let seq = 1;
+  let txChain: Promise<unknown> = Promise.resolve();
+
+  const getList = (collectionName: string) => {
+    let list = collections.get(collectionName);
+    if (!list) {
+      list = [];
+      collections.set(collectionName, list);
+    }
+    return list;
+  };
+
+  interface InternalDocRef extends FirestoreDocRefLike {
+    __collection: string;
+    __id: string;
+  }
+
+  const makeDocRef = (collectionName: string, id: string): InternalDocRef => ({
+    __collection: collectionName,
+    __id: id,
+    async get() {
+      const found = getList(collectionName).find((d) => d.id === id);
+      return {
+        id,
+        exists: Boolean(found),
+        data: () => (found ? { ...found.data } : undefined),
+      };
+    },
+    async set(data: Record<string, unknown>) {
+      const list = getList(collectionName);
+      const idx = list.findIndex((d) => d.id === id);
+      if (idx >= 0) list[idx] = { id, data: { ...data } };
+      else list.push({ id, data: { ...data } });
+    },
+    async update(patch: Record<string, unknown>) {
+      const found = getList(collectionName).find((d) => d.id === id);
+      if (!found) throw new Error(`Document ${collectionName}/${id} does not exist`);
+      Object.assign(found.data, patch);
+    },
+  });
+
+  const makeCollection = (collectionName: string): FirestoreCollectionLike => {
+    const makeQuery = (
+      filters: Array<[string, string, unknown]> = [],
+      limitCount?: number,
+    ): FirestoreQueryLike => ({
+      where(field, op, value) {
+        return makeQuery([...filters, [field, op, value]], limitCount);
+      },
+      limit(count) {
+        return makeQuery(filters, count);
+      },
+      async get() {
+        let matched = getList(collectionName).filter((entry) =>
+          filters.every(([field, op, val]) => {
+            const actual = entry.data[field];
+            if (op === '==') return actual === val;
+            if (op === '<=') return typeof actual === 'string' && typeof val === 'string' && actual <= val;
+            return true;
+          }),
+        );
+        if (typeof limitCount === 'number') {
+          matched = matched.slice(0, limitCount);
+        }
+        const docs: FirestoreDocLike[] = matched.map((entry) => ({
+          id: entry.id,
+          exists: true,
+          data: () => ({ ...entry.data }),
+          ref: makeDocRef(collectionName, entry.id),
+        }));
+        return {
+          docs,
+          forEach(cb) {
+            docs.forEach(cb);
+          },
+        };
+      },
+    });
+
+    return {
+      ...makeQuery(),
+      doc(id: string) {
+        return makeDocRef(collectionName, id);
+      },
+      async add(data: Record<string, unknown>) {
+        const id = `doc-${seq++}`;
+        getList(collectionName).push({ id, data: { ...data } });
+        return { id };
+      },
+    };
+  };
+
+  const db: FirestoreDbLike = {
+    collection: (name: string) => makeCollection(name),
+    async runTransaction<T>(updateFn: (tx: FirestoreTransactionLike) => Promise<T>): Promise<T> {
+      const execute = async (): Promise<T> => {
+        const stagedUpdates: Array<{ ref: InternalDocRef; patch: Record<string, unknown> }> = [];
+        const tx: FirestoreTransactionLike = {
+          async get(ref) {
+            return ref.get();
+          },
+          update(ref, data) {
+            stagedUpdates.push({ ref: ref as InternalDocRef, patch: { ...data } });
+          },
+        };
+        const result = await updateFn(tx);
+        for (const item of stagedUpdates) {
+          const found = getList(item.ref.__collection).find((d) => d.id === item.ref.__id);
+          if (!found) {
+            throw new Error(`Document ${item.ref.__collection}/${item.ref.__id} not found`);
+          }
+          Object.assign(found.data, item.patch);
+        }
+        return result;
+      };
+
+      const next = txChain.then(execute, execute);
+      txChain = next.catch(() => undefined);
+      return next;
+    },
+  };
+
+  return { db, collections };
+}
+
+// ---------------------------------------------------------------------------
+// 10. Atomic transactional leases: two concurrent workers claim each job once
+// ---------------------------------------------------------------------------
+test('10. Two concurrent processPendingTileRecomputeJobs calls claim each job at most once', async () => {
+  const { db, collections } = createTransactionalFirestore({
+    property_data: [
+      { id: 'p-1', data: { tenantId: 'tenant-race', coordinates: CAPE_TOWN_POLYGON } },
+    ],
+    _jobs: [
+      { id: 'job-race-1', data: { type: 'tile_recompute', tenantId: 'tenant-race', status: 'pending' } },
+      { id: 'job-race-2', data: { type: 'tile_recompute', tenantId: 'tenant-race', status: 'pending' } },
+    ],
+  });
+
+  let uploadCount = 0;
+  const blobStore = {
+    async upload() {
+      uploadCount += 1;
+      await new Promise((r) => setTimeout(r, 30));
+    },
+  };
+
+  const [resA, resB] = await Promise.all([
+    processPendingTileRecomputeJobs(
+      {
+        db,
+        blobStore,
+        workerId: 'worker-alpha',
+        now: () => new Date('2026-12-28T10:00:00.000Z'),
+      },
+      { leaseDurationMs: 60_000 },
+    ),
+    processPendingTileRecomputeJobs(
+      {
+        db,
+        blobStore,
+        workerId: 'worker-beta',
+        now: () => new Date('2026-12-28T10:00:00.000Z'),
+      },
+      { leaseDurationMs: 60_000 },
+    ),
+  ]);
+
+  // Exactly one worker built and completed the 2 jobs; the other claimed 0 jobs.
+  assert.equal(uploadCount, 1, 'overlay must be rebuilt exactly once across concurrent workers');
+  assert.equal(resA.completedJobs + resB.completedJobs, 2);
+  assert.equal(resA.failedJobs + resB.failedJobs, 0);
+  assert.equal(
+    (resA.completedJobs === 2 && resB.completedJobs === 0) ||
+      (resA.completedJobs === 0 && resB.completedJobs === 2),
+    true,
+  );
+
+  const jobs = collections.get('_jobs') ?? [];
+  for (const job of jobs) {
+    assert.equal(job.data.status, 'completed');
+    assert.equal(job.data.attemptCount, 1);
+    assert.ok(
+      job.data.workerId === 'worker-alpha' || job.data.workerId === 'worker-beta',
+      'job must record winning workerId',
+    );
+    assert.equal(job.data.leaseUntil, null);
+  }
+});
+
+// ---------------------------------------------------------------------------
+// 11. Lease renewal during slow builds + workerId ownership verification
+// ---------------------------------------------------------------------------
+test('11. Worker renews leaseUntil during slow builds and verifies workerId ownership before completing', async () => {
+  const { db, collections } = createTransactionalFirestore({
+    property_data: [
+      { id: 'p-1', data: { tenantId: 'tenant-renew', coordinates: CAPE_TOWN_POLYGON } },
+    ],
+    _jobs: [
+      { id: 'job-renew', data: { type: 'tile_recompute', tenantId: 'tenant-renew', status: 'pending' } },
+    ],
+  });
+
+  let currentMs = Date.parse('2026-12-28T11:00:00.000Z');
+  const observedLeases: string[] = [];
+
+  await processPendingTileRecomputeJobs(
+    {
+      db,
+      blobStore: {
+        async upload() {
+          const initialLease = collections.get('_jobs')?.[0]?.data.leaseUntil as string;
+          observedLeases.push(initialLease);
+          currentMs += 25_000;
+          await new Promise((r) => setTimeout(r, 45));
+          const renewedLease = collections.get('_jobs')?.[0]?.data.leaseUntil as string;
+          observedLeases.push(renewedLease);
+        },
+      },
+      now: () => new Date(currentMs),
+      workerId: 'worker-renew',
+    },
+    { leaseDurationMs: 60_000, leaseRenewIntervalMs: 15 },
+  );
+
+  assert.equal(observedLeases.length, 2);
+  assert.ok(
+    observedLeases[1] > observedLeases[0],
+    `expected leaseUntil to advance on renewal (${observedLeases[0]} -> ${observedLeases[1]})`,
+  );
+
+  // Ownership check: if another worker steals the job mid-build, original worker must not overwrite it.
+  const stolen = createTransactionalFirestore({
+    property_data: [
+      { id: 'p-2', data: { tenantId: 'tenant-stolen', coordinates: CAPE_TOWN_POLYGON } },
+    ],
+    _jobs: [
+      { id: 'job-stolen', data: { type: 'tile_recompute', tenantId: 'tenant-stolen', status: 'pending' } },
+    ],
+  });
+
+  const warnings: string[] = [];
+  const stolenResult = await processPendingTileRecomputeJobs({
+    db: stolen.db,
+    blobStore: {
+      async upload() {
+        // Simulate lease loss and takeover by another worker before completion
+        const job = stolen.collections.get('_jobs')?.[0];
+        if (job) {
+          job.data.workerId = 'worker-new-owner';
+          job.data.attemptCount = 2;
+        }
+      },
+    },
+    workerId: 'worker-stale-owner',
+    logger: {
+      info: () => undefined,
+      warn: (msg: unknown) => warnings.push(String(msg)),
+      error: () => undefined,
+    },
+  });
+
+  assert.equal(stolenResult.completedJobs, 0);
+  const stolenJob = stolen.collections.get('_jobs')?.[0];
+  assert.equal(stolenJob?.data.status, 'processing', 'stale worker must not overwrite newer owner');
+  assert.equal(stolenJob?.data.workerId, 'worker-new-owner');
+  assert.ok(warnings.some((w) => w.includes('Lost lease ownership')));
+});
+
+// ---------------------------------------------------------------------------
+// 12. Stale-lease recovery requeues under retry cap and fails exhausted jobs
+// ---------------------------------------------------------------------------
+test('12. Stale-lease recovery requeues expired processing jobs until retry cap and then marks failed', async () => {
+  const { db, collections } = createTransactionalFirestore({
+    _jobs: [
+      {
+        id: 'job-expired-retryable',
+        data: {
+          type: 'tile_recompute',
+          tenantId: 'tenant-a',
+          status: 'processing',
+          workerId: 'crashed-worker',
+          attemptCount: 1,
+          leaseUntil: '2026-12-28T09:50:00.000Z',
+        },
+      },
+      {
+        id: 'job-expired-exhausted',
+        data: {
+          type: 'tile_recompute',
+          tenantId: 'tenant-b',
+          status: 'processing',
+          workerId: 'crashed-worker',
+          attemptCount: 3,
+          leaseUntil: '2026-12-28T09:55:00.000Z',
+        },
+      },
+      {
+        id: 'job-active-lease',
+        data: {
+          type: 'tile_recompute',
+          tenantId: 'tenant-c',
+          status: 'processing',
+          workerId: 'healthy-worker',
+          attemptCount: 1,
+          leaseUntil: '2026-12-28T10:15:00.000Z',
+        },
+      },
+    ],
+  });
+
+  const recovery = await recoverStaleTileRecomputeJobs(
+    {
+      db,
+      now: () => new Date('2026-12-28T10:00:00.000Z'),
+    },
+    { maxAttempts: 3 },
+  );
+
+  assert.deepEqual(recovery, { requeuedJobs: 1, failedJobs: 1 });
+
+  const byId = new Map((collections.get('_jobs') ?? []).map((j) => [j.id, j.data]));
+  assert.equal(byId.get('job-expired-retryable')?.status, 'pending');
+  assert.equal(byId.get('job-expired-retryable')?.workerId, null);
+  assert.equal(byId.get('job-expired-retryable')?.leaseUntil, null);
+  assert.equal(byId.get('job-expired-retryable')?.attemptCount, 1);
+
+  assert.equal(byId.get('job-expired-exhausted')?.status, 'failed');
+  assert.equal(byId.get('job-expired-exhausted')?.workerId, null);
+  assert.equal(byId.get('job-expired-exhausted')?.leaseUntil, null);
+  assert.match(String(byId.get('job-expired-exhausted')?.error), /maximum retry attempts \(3\)/i);
+
+  assert.equal(byId.get('job-active-lease')?.status, 'processing');
+  assert.equal(byId.get('job-active-lease')?.workerId, 'healthy-worker');
+});
+
+// ---------------------------------------------------------------------------
+// 13. Graceful shutdown draining + server.ts wiring contract
+// ---------------------------------------------------------------------------
+test('13. startTenantOverlayWorker stop() prevents new polls and awaits in-flight rebuild before resolving', async () => {
+  const { db, collections } = createTransactionalFirestore({
+    property_data: [
+      { id: 'p-1', data: { tenantId: 'tenant-drain', coordinates: CAPE_TOWN_POLYGON } },
+    ],
+    _jobs: [
+      { id: 'job-drain', data: { type: 'tile_recompute', tenantId: 'tenant-drain', status: 'pending' } },
+    ],
+  });
+
+  let buildStarted!: () => void;
+  const buildStartedPromise = new Promise<void>((resolve) => {
+    buildStarted = resolve;
+  });
+  let releaseBuild!: () => void;
+  const releaseBuildPromise = new Promise<void>((resolve) => {
+    releaseBuild = resolve;
+  });
+  let uploadCalls = 0;
+
+  const handle = startTenantOverlayWorker(
+    {
+      db,
+      blobStore: {
+        async upload() {
+          uploadCalls += 1;
+          buildStarted();
+          await releaseBuildPromise;
+        },
+      },
+    },
+    { intervalMs: 50, runImmediately: true, shutdownTimeoutMs: 2_000 },
+  );
+
+  await buildStartedPromise;
+
+  let stopResolved = false;
+  const stopPromise = handle.stop().then(() => {
+    stopResolved = true;
+  });
+
+  // Give microtasks a chance to settle; stop() must still be awaiting the in-flight build.
+  await new Promise((r) => setTimeout(r, 25));
+  assert.equal(stopResolved, false, 'stop() must wait for active tick to finish');
+
+  releaseBuild();
+  await stopPromise;
+  assert.equal(stopResolved, true);
+  assert.equal(collections.get('_jobs')?.[0]?.data.status, 'completed');
+
+  // Enqueue another job after stop() and wait > intervalMs to confirm no new ticks run.
+  await db.collection('_jobs').add({
+    type: 'tile_recompute',
+    tenantId: 'tenant-drain',
+    status: 'pending',
+  });
+  await new Promise((r) => setTimeout(r, 90));
+  assert.equal(uploadCalls, 1, 'no new poll cycles should execute after stop()');
+
+  // Verify server.ts stores handle, wires captureServerException, and awaits stop() on shutdown
+  const serverSrc = readFileSync(new URL('../server.ts', import.meta.url), 'utf8');
+  assert.match(serverSrc, /activeTenantOverlayWorker\s*=\s*startTenantOverlayWorker\(/);
+  assert.match(serverSrc, /await\s+activeTenantOverlayWorker\.stop\(\)/);
+  assert.match(serverSrc, /captureServerException\(err,\s*context\)/);
+});
+
+// ---------------------------------------------------------------------------
+// 14. Sentry reporting for worker errors + Azure secret scrubbing
+// ---------------------------------------------------------------------------
+test('14. Worker build errors, status-update errors, and poll-cycle errors report to Sentry and scrub secrets', async () => {
+  const captured: Array<{ error: unknown; tags?: Record<string, string>; extra?: Record<string, unknown> }> = [];
+
+  const { db } = createTransactionalFirestore({
+    property_data: [
+      { id: 'p-1', data: { tenantId: 'tenant-err', coordinates: CAPE_TOWN_POLYGON } },
+    ],
+    _jobs: [
+      { id: 'job-err-1', data: { type: 'tile_recompute', tenantId: 'tenant-err', status: 'pending' } },
+    ],
+  });
+
+  await processPendingTileRecomputeJobs({
+    db,
+    blobStore: {
+      async upload() {
+        throw new Error('Azure blob write failed');
+      },
+    },
+    workerId: 'worker-sentry-test',
+    logger: { info: () => undefined, warn: () => undefined, error: () => undefined },
+    captureException: (error, context) => {
+      captured.push({ error, tags: context?.tags, extra: context?.extra });
+    },
+  });
+
+  assert.equal(captured.length, 1);
+  assert.equal(captured[0].tags?.component, 'tenant_overlay_worker');
+  assert.equal(captured[0].tags?.operation, 'build_overlay');
+  assert.equal(captured[0].tags?.tenantId, 'tenant-err');
+  assert.equal(captured[0].tags?.workerId, 'worker-sentry-test');
+
+  // Poll-cycle error in startTenantOverlayWorker must also reach captureException
+  const pollCaptured: Array<{ tags?: Record<string, string> }> = [];
+  const brokenDb: FirestoreDbLike = {
+    collection() {
+      return {
+        where() {
+          return this;
+        },
+        limit() {
+          return this;
+        },
+        async get() {
+          throw new Error('Firestore poll unavailable');
+        },
+        doc() {
+          throw new Error('not used');
+        },
+        async add() {
+          throw new Error('not used');
+        },
+      };
+    },
+  };
+
+  const pollWorker = startTenantOverlayWorker(
+    {
+      db: brokenDb,
+      blobStore: { async upload() {} },
+      logger: { info: () => undefined, warn: () => undefined, error: () => undefined },
+      captureException: (_err, context) => {
+        pollCaptured.push({ tags: context?.tags });
+      },
+    },
+    { intervalMs: 50, runImmediately: true },
+  );
+
+  await new Promise((r) => setTimeout(r, 25));
+  await pollWorker.stop();
+  assert.ok(
+    pollCaptured.some((c) => c.tags?.operation === 'poll_cycle'),
+    'poll cycle failure must invoke captureException',
+  );
+
+  // Verify serverBeforeSendScrubber redacts Azure connection strings and SAS tokens
+  const scrubbed = serverBeforeSendScrubber({
+    message:
+      'Upload failed for DefaultEndpointsProtocol=https;AccountName=demo;AccountKey=SuperSecretKey123==; https://demo.blob.core.windows.net/app-uploads/a.geojson?sv=2024-01-01&sig=SecretSasSig999',
+  } as unknown as Parameters<typeof serverBeforeSendScrubber>[0]);
+  assert.ok(scrubbed);
+  assert.equal(scrubbed.message?.includes('SuperSecretKey123'), false);
+  assert.equal(scrubbed.message?.includes('SecretSasSig999'), false);
+});
+
+// ---------------------------------------------------------------------------
+// 15. Integration: POST /api/recompute-tiles enqueues real _jobs & enforces tenant isolation
+// ---------------------------------------------------------------------------
+test('15. Integration: POST /api/recompute-tiles enqueues real tile_recompute job, rejects cross-tenant 403, and has no setTimeout stub', async () => {
+  const { db, collections } = createTransactionalFirestore();
+  const handler = createRecomputeTilesHandler({ getDb: () => db });
+
+  const tenantAIdentity: RequesterIdentity = {
+    role: 'tenant_admin',
+    uid: 'user-a',
+    email: 'a@example.test',
+    isSuperAdmin: false,
+    tenantId: 'tenant-a',
+  };
+
+  // Cross-tenant attempt -> 403
+  const crossRes = makeMockResponse();
+  await handler(
+    {
+      body: { tenantId: 'tenant-b', dataCollection: 'wcgp_cadastre' },
+      auth: { decodedToken: { uid: 'user-a' }, identity: tenantAIdentity },
+    } as unknown as Request,
+    crossRes.res,
+    () => undefined,
+  );
+  assert.equal(crossRes.state.statusCode, 403);
+  assert.equal((collections.get('_jobs') ?? []).length, 0);
+
+  // Authorized tenant -> 202 and real _jobs document
+  const okRes = makeMockResponse();
+  await handler(
+    {
+      body: { tenantId: 'tenant-a', dataCollection: 'wcgp_cadastre' },
+      auth: { decodedToken: { uid: 'user-a' }, identity: tenantAIdentity },
+    } as unknown as Request,
+    okRes.res,
+    () => undefined,
+  );
+  assert.equal(okRes.state.statusCode, 202);
+  const body = okRes.state.body as { success: boolean; jobId: string; tenantId: string; status: string };
+  assert.equal(body.success, true);
+  assert.equal(body.tenantId, 'tenant-a');
+  assert.equal(body.status, 'pending');
+  assert.ok(body.jobId);
+
+  const jobs = collections.get('_jobs') ?? [];
+  assert.equal(jobs.length, 1);
+  assert.equal(jobs[0].data.type, 'tile_recompute');
+  assert.equal(jobs[0].data.tenantId, 'tenant-a');
+  assert.equal(jobs[0].data.status, 'pending');
+
+  // Verify server.ts mounts /api/recompute-tiles without setTimeout stub
+  const serverSrc = readFileSync(new URL('../server.ts', import.meta.url), 'utf8');
+  const routeIdx = serverSrc.indexOf("'/api/recompute-tiles'");
+  assert.notEqual(routeIdx, -1, '/api/recompute-tiles must be mounted in server.ts');
+  const routeSlice = serverSrc.slice(routeIdx, routeIdx + 300);
+  assert.match(routeSlice, /requireAuth\(\)/);
+  assert.match(routeSlice, /createRecomputeTilesHandler/);
+  assert.equal(routeSlice.includes('setTimeout'), false, 'POST /api/recompute-tiles must not use detached setTimeout');
+});
+
+// ---------------------------------------------------------------------------
+// 16. firestore.indexes.json & DataStatusDashboard contracts
+// ---------------------------------------------------------------------------
+test('16. firestore.indexes.json declares _jobs stale-lease composite index and DataStatusDashboard removes Simulated badge', () => {
+  const indexesRaw = readFileSync(new URL('../firestore.indexes.json', import.meta.url), 'utf8');
+  const parsed = JSON.parse(indexesRaw) as {
+    indexes: Array<{
+      collectionGroup: string;
+      queryScope: string;
+      fields: Array<{ fieldPath: string; order?: string }>;
+    }>;
+  };
+  const jobsIndex = parsed.indexes.find((idx) => idx.collectionGroup === '_jobs');
+  assert.ok(jobsIndex, 'firestore.indexes.json must include a composite index for _jobs');
+  assert.deepEqual(
+    jobsIndex.fields.map((f) => [f.fieldPath, f.order]),
+    [
+      ['type', 'ASCENDING'],
+      ['status', 'ASCENDING'],
+      ['leaseUntil', 'ASCENDING'],
+    ],
+  );
+
+  const dashboardSrc = readFileSync(new URL('../src/pages/app/DataStatusDashboard.tsx', import.meta.url), 'utf8');
+  assert.equal(dashboardSrc.includes('>Simulated<'), false, 'DataStatusDashboard must not show Simulated badge');
+  assert.match(dashboardSrc, /Async Queue/);
+  assert.match(dashboardSrc, /lastQueuedJob/);
 });

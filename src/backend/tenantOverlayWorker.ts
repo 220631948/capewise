@@ -103,14 +103,32 @@ export interface FirestoreCollectionLike extends FirestoreQueryLike {
   add: (data: Record<string, unknown>) => Promise<{ id: string }>;
 }
 
+export interface FirestoreTransactionLike {
+  get: (ref: FirestoreDocRefLike) => Promise<FirestoreDocLike>;
+  update: (ref: FirestoreDocRefLike, data: Record<string, unknown>) => unknown;
+}
+
 export interface FirestoreDbLike {
   collection: (path: string) => FirestoreCollectionLike;
   batch?: () => FirestoreWriteBatchLike;
+  runTransaction?: <T>(
+    updateFunction: (transaction: FirestoreTransactionLike) => Promise<T>,
+  ) => Promise<T>;
 }
 
 export interface TenantOverlayBlobStore {
   upload: (blobPath: string, payload: Buffer, contentType: string) => Promise<void>;
 }
+
+export interface TenantOverlayErrorContext {
+  tags?: Record<string, string>;
+  extra?: Record<string, unknown>;
+}
+
+export type TenantOverlayErrorReporter = (
+  error: unknown,
+  context?: TenantOverlayErrorContext,
+) => void;
 
 export interface TenantOverlayWorkerDeps {
   db: FirestoreDbLike;
@@ -118,6 +136,15 @@ export interface TenantOverlayWorkerDeps {
   now?: () => Date;
   logger?: Pick<Console, 'info' | 'warn' | 'error'>;
   pageSize?: number;
+  captureException?: TenantOverlayErrorReporter;
+  workerId?: string;
+  leaseDurationMs?: number;
+  leaseRenewIntervalMs?: number;
+  maxAttempts?: number;
+}
+
+export interface TenantOverlayWorkerHandle {
+  stop: (timeoutMs?: number) => Promise<void>;
 }
 
 export interface ExtractTenantOverlayOptions {
@@ -127,6 +154,21 @@ export interface ExtractTenantOverlayOptions {
 export interface ProcessJobsOptions {
   maxJobs?: number;
   maxConcurrentTenants?: number;
+  workerId?: string;
+  leaseDurationMs?: number;
+  leaseRenewIntervalMs?: number;
+  maxAttempts?: number;
+}
+
+export interface RecoverStaleJobsOptions {
+  maxJobs?: number;
+  maxAttempts?: number;
+  workerId?: string;
+}
+
+export interface RecoverStaleJobsResult {
+  requeuedJobs: number;
+  failedJobs: number;
 }
 
 export interface AzureStorageBlobModuleLike {
@@ -151,6 +193,9 @@ export interface AzureStorageBlobModuleLike {
 
 export const DEFAULT_OVERLAY_PAGE_SIZE = 500;
 export const DEFAULT_MAX_CONCURRENT_TENANTS = 3;
+export const DEFAULT_JOB_LEASE_MS = 120_000;
+export const DEFAULT_MAX_JOB_ATTEMPTS = 3;
+export const DEFAULT_WORKER_SHUTDOWN_TIMEOUT_MS = 10_000;
 const MAX_CONCURRENT_TENANTS_CAP = 10;
 const FIRESTORE_BATCH_LIMIT = 500;
 
@@ -459,6 +504,40 @@ export async function enqueueTileRecomputeJob(
   return { jobId: ref.id, tenantId };
 }
 
+function createWorkerId(explicitWorkerId?: string): string {
+  if (typeof explicitWorkerId === 'string' && explicitWorkerId.trim().length > 0) {
+    return explicitWorkerId.trim();
+  }
+  return `overlay-worker-${process.pid}-${crypto.randomUUID()}`;
+}
+
+function getPositiveInt(value: number | undefined, fallback: number, min = 1): number {
+  if (typeof value === 'number' && Number.isFinite(value) && value >= min) {
+    return Math.floor(value);
+  }
+  return fallback;
+}
+
+function reportWorkerError(
+  deps: Pick<TenantOverlayWorkerDeps, 'captureException'>,
+  error: unknown,
+  tags: Record<string, string>,
+  extra?: Record<string, unknown>,
+): void {
+  if (typeof deps.captureException !== 'function') return;
+  try {
+    deps.captureException(error, {
+      tags: {
+        component: 'tenant_overlay_worker',
+        ...tags,
+      },
+      extra,
+    });
+  } catch {
+    // Telemetry must never crash background job execution.
+  }
+}
+
 async function commitJobUpdates(
   db: FirestoreDbLike,
   updates: Array<{ doc: FirestoreDocLike; patch: Record<string, unknown> }>,
@@ -484,21 +563,364 @@ async function commitJobUpdates(
 }
 
 /**
- * Poll pending `_jobs` entries of type `tile_recompute`, deduplicate by tenantId,
- * rebuild and publish each tenant's static overlay artifact with bounded concurrency,
- * and update job states using batched Firestore writes when available.
+ * Recover `processing` `tile_recompute` jobs whose `leaseUntil` has expired.
+ * Jobs below `maxAttempts` are requeued to `pending`; exhausted jobs are marked `failed`.
+ */
+export async function recoverStaleTileRecomputeJobs(
+  deps: Pick<TenantOverlayWorkerDeps, 'db' | 'now' | 'logger' | 'captureException' | 'maxAttempts' | 'workerId'>,
+  options: RecoverStaleJobsOptions = {},
+): Promise<RecoverStaleJobsResult> {
+  const maxJobs = getPositiveInt(options.maxJobs, 25);
+  const maxAttempts = getPositiveInt(options.maxAttempts ?? deps.maxAttempts, DEFAULT_MAX_JOB_ATTEMPTS);
+  const nowDate = deps.now ? deps.now() : new Date();
+  const nowIso = nowDate.toISOString();
+  const logger = deps.logger ?? console;
+  const workerId = options.workerId ?? deps.workerId ?? 'stale-lease-reaper';
+
+  const staleSnap = await deps.db
+    .collection('_jobs')
+    .where('type', '==', 'tile_recompute')
+    .where('status', '==', 'processing')
+    .where('leaseUntil', '<=', nowIso)
+    .limit(maxJobs)
+    .get();
+
+  const staleDocs = toDocs(staleSnap).filter((doc) => {
+    const data = doc.data();
+    return (
+      data?.type === 'tile_recompute' &&
+      data?.status === 'processing' &&
+      typeof data.leaseUntil === 'string' &&
+      data.leaseUntil <= nowIso
+    );
+  });
+
+  if (staleDocs.length === 0) {
+    return { requeuedJobs: 0, failedJobs: 0 };
+  }
+
+  let requeuedJobs = 0;
+  let failedJobs = 0;
+
+  if (typeof deps.db.runTransaction === 'function') {
+    const jobsCollection = deps.db.collection('_jobs');
+    for (const staleDoc of staleDocs) {
+      const jobRef = jobsCollection.doc(staleDoc.id);
+      try {
+        const outcome = await deps.db.runTransaction(async (tx) => {
+          const currentSnap = await tx.get(jobRef);
+          const currentData = currentSnap.data();
+          if (
+            currentSnap.exists === false ||
+            !currentData ||
+            currentData.status !== 'processing' ||
+            typeof currentData.leaseUntil !== 'string' ||
+            currentData.leaseUntil > nowIso
+          ) {
+            return 'skipped' as const;
+          }
+
+          const attempts =
+            typeof currentData.attemptCount === 'number' && Number.isFinite(currentData.attemptCount)
+              ? currentData.attemptCount
+              : 1;
+
+          if (attempts < maxAttempts) {
+            tx.update(jobRef, {
+              status: 'pending',
+              workerId: null,
+              leaseUntil: null,
+              updatedAt: nowIso,
+              lastError: 'Worker lease expired before completion; requeued.',
+            });
+            return 'requeued' as const;
+          }
+
+          tx.update(jobRef, {
+            status: 'failed',
+            workerId: null,
+            leaseUntil: null,
+            error: `Job exceeded maximum retry attempts (${maxAttempts}) after lease expiration.`,
+            updatedAt: nowIso,
+          });
+          return 'failed' as const;
+        });
+
+        if (outcome === 'requeued') requeuedJobs += 1;
+        else if (outcome === 'failed') failedJobs += 1;
+      } catch (err: unknown) {
+        const message = err instanceof Error ? err.message : String(err);
+        logger.warn(`[TenantOverlayWorker] Failed to recover stale job ${staleDoc.id}:`, message);
+        reportWorkerError(deps, err, { operation: 'recover_stale_leases', workerId }, { jobId: staleDoc.id });
+      }
+    }
+
+    return { requeuedJobs, failedJobs };
+  }
+
+  const updates: Array<{ doc: FirestoreDocLike; patch: Record<string, unknown> }> = [];
+  for (const staleDoc of staleDocs) {
+    const data = staleDoc.data();
+    const attempts =
+      typeof data?.attemptCount === 'number' && Number.isFinite(data.attemptCount)
+        ? data.attemptCount
+        : 1;
+
+    if (attempts < maxAttempts) {
+      requeuedJobs += 1;
+      updates.push({
+        doc: staleDoc,
+        patch: {
+          status: 'pending',
+          workerId: null,
+          leaseUntil: null,
+          updatedAt: nowIso,
+          lastError: 'Worker lease expired before completion; requeued.',
+        },
+      });
+    } else {
+      failedJobs += 1;
+      updates.push({
+        doc: staleDoc,
+        patch: {
+          status: 'failed',
+          workerId: null,
+          leaseUntil: null,
+          error: `Job exceeded maximum retry attempts (${maxAttempts}) after lease expiration.`,
+          updatedAt: nowIso,
+        },
+      });
+    }
+  }
+
+  try {
+    await commitJobUpdates(deps.db, updates);
+  } catch (err: unknown) {
+    const message = err instanceof Error ? err.message : String(err);
+    logger.warn('[TenantOverlayWorker] Failed to commit stale lease recovery updates:', message);
+    reportWorkerError(
+      deps,
+      err,
+      { operation: 'recover_stale_leases', workerId },
+      { jobIds: staleDocs.map((d) => d.id) },
+    );
+    return { requeuedJobs: 0, failedJobs: 0 };
+  }
+
+  return { requeuedJobs, failedJobs };
+}
+
+async function claimTenantJobs(
+  deps: TenantOverlayWorkerDeps,
+  tenantJobs: FirestoreDocLike[],
+  workerId: string,
+  leaseDurationMs: number,
+): Promise<FirestoreDocLike[]> {
+  const nowDate = deps.now ? deps.now() : new Date();
+  const startedAt = nowDate.toISOString();
+  const leaseUntil = new Date(nowDate.getTime() + leaseDurationMs).toISOString();
+
+  if (typeof deps.db.runTransaction === 'function') {
+    const jobsCollection = deps.db.collection('_jobs');
+    return deps.db.runTransaction(async (tx) => {
+      const refs = tenantJobs.map((job) => jobsCollection.doc(job.id));
+      const snapshots = await Promise.all(refs.map((ref) => tx.get(ref)));
+      const claimed: FirestoreDocLike[] = [];
+
+      for (let i = 0; i < tenantJobs.length; i += 1) {
+        const snap = snapshots[i];
+        const data = snap.data();
+        if (snap.exists === false || !data || data.status !== 'pending') {
+          continue;
+        }
+        const prevAttempts =
+          typeof data.attemptCount === 'number' && Number.isFinite(data.attemptCount)
+            ? data.attemptCount
+            : 0;
+        tx.update(refs[i], {
+          status: 'processing',
+          workerId,
+          leaseUntil,
+          attemptCount: prevAttempts + 1,
+          updatedAt: startedAt,
+        });
+        claimed.push(tenantJobs[i]);
+      }
+
+      return claimed;
+    });
+  }
+
+  await commitJobUpdates(
+    deps.db,
+    tenantJobs.map((job) => {
+      const data = job.data();
+      const prevAttempts =
+        typeof data?.attemptCount === 'number' && Number.isFinite(data.attemptCount)
+          ? data.attemptCount
+          : 0;
+      return {
+        doc: job,
+        patch: {
+          status: 'processing',
+          workerId,
+          leaseUntil,
+          attemptCount: prevAttempts + 1,
+          updatedAt: startedAt,
+        },
+      };
+    }),
+  );
+
+  return tenantJobs;
+}
+
+async function renewTenantJobLeases(
+  deps: TenantOverlayWorkerDeps,
+  claimedJobs: FirestoreDocLike[],
+  workerId: string,
+  leaseDurationMs: number,
+): Promise<number> {
+  if (claimedJobs.length === 0) return 0;
+  const nowDate = deps.now ? deps.now() : new Date();
+  const renewedAt = nowDate.toISOString();
+  const leaseUntil = new Date(nowDate.getTime() + leaseDurationMs).toISOString();
+
+  if (typeof deps.db.runTransaction === 'function') {
+    const jobsCollection = deps.db.collection('_jobs');
+    return deps.db.runTransaction(async (tx) => {
+      const refs = claimedJobs.map((job) => jobsCollection.doc(job.id));
+      const snapshots = await Promise.all(refs.map((ref) => tx.get(ref)));
+      let renewed = 0;
+
+      for (let i = 0; i < claimedJobs.length; i += 1) {
+        const snap = snapshots[i];
+        const data = snap.data();
+        if (
+          snap.exists === false ||
+          !data ||
+          data.status !== 'processing' ||
+          data.workerId !== workerId
+        ) {
+          continue;
+        }
+        tx.update(refs[i], {
+          leaseUntil,
+          updatedAt: renewedAt,
+        });
+        renewed += 1;
+      }
+
+      return renewed;
+    });
+  }
+
+  await commitJobUpdates(
+    deps.db,
+    claimedJobs.map((job) => ({
+      doc: job,
+      patch: {
+        leaseUntil,
+        updatedAt: renewedAt,
+      },
+    })),
+  );
+  return claimedJobs.length;
+}
+
+async function finalizeTenantJobs(
+  deps: TenantOverlayWorkerDeps,
+  claimedJobs: FirestoreDocLike[],
+  workerId: string,
+  patch: Record<string, unknown>,
+): Promise<number> {
+  if (claimedJobs.length === 0) return 0;
+
+  if (typeof deps.db.runTransaction === 'function') {
+    const jobsCollection = deps.db.collection('_jobs');
+    return deps.db.runTransaction(async (tx) => {
+      const refs = claimedJobs.map((job) => jobsCollection.doc(job.id));
+      const snapshots = await Promise.all(refs.map((ref) => tx.get(ref)));
+      let updatedCount = 0;
+
+      for (let i = 0; i < claimedJobs.length; i += 1) {
+        const snap = snapshots[i];
+        const data = snap.data();
+        if (
+          snap.exists === false ||
+          !data ||
+          data.status !== 'processing' ||
+          data.workerId !== workerId
+        ) {
+          continue;
+        }
+        tx.update(refs[i], patch);
+        updatedCount += 1;
+      }
+
+      return updatedCount;
+    });
+  }
+
+  await commitJobUpdates(
+    deps.db,
+    claimedJobs.map((job) => ({
+      doc: job,
+      patch,
+    })),
+  );
+  return claimedJobs.length;
+}
+
+/**
+ * Poll pending `_jobs` entries of type `tile_recompute`, recover expired leases,
+ * deduplicate by tenantId, atomically claim jobs with worker leases, rebuild and
+ * publish each tenant's static overlay artifact with bounded concurrency, and
+ * verify workerId ownership before finalizing job states.
  */
 export async function processPendingTileRecomputeJobs(
   deps: TenantOverlayWorkerDeps,
   options: ProcessJobsOptions = {},
 ): Promise<ProcessJobsResult> {
-  const maxJobs = options.maxJobs ?? 25;
+  const maxJobs = getPositiveInt(options.maxJobs, 25);
   const rawConcurrency = options.maxConcurrentTenants ?? DEFAULT_MAX_CONCURRENT_TENANTS;
   const maxConcurrentTenants =
     Number.isFinite(rawConcurrency) && rawConcurrency >= 1
       ? Math.min(MAX_CONCURRENT_TENANTS_CAP, Math.floor(rawConcurrency))
       : DEFAULT_MAX_CONCURRENT_TENANTS;
+  const workerId = createWorkerId(options.workerId ?? deps.workerId);
+  const leaseDurationMs = getPositiveInt(
+    options.leaseDurationMs ?? deps.leaseDurationMs,
+    DEFAULT_JOB_LEASE_MS,
+    20,
+  );
+  const leaseRenewIntervalMs = getPositiveInt(
+    options.leaseRenewIntervalMs ?? deps.leaseRenewIntervalMs,
+    Math.max(10, Math.floor(leaseDurationMs / 2)),
+    10,
+  );
+  const maxAttempts = getPositiveInt(
+    options.maxAttempts ?? deps.maxAttempts,
+    DEFAULT_MAX_JOB_ATTEMPTS,
+  );
   const logger = deps.logger ?? console;
+
+  let failedJobs = 0;
+
+  // Recover expired processing leases before polling pending jobs so requeued work can be claimed.
+  try {
+    const recovery = await recoverStaleTileRecomputeJobs(deps, {
+      maxJobs,
+      maxAttempts,
+      workerId,
+    });
+    failedJobs += recovery.failedJobs;
+  } catch (err: unknown) {
+    const message = err instanceof Error ? err.message : String(err);
+    logger.warn('[TenantOverlayWorker] Stale lease recovery pass failed:', message);
+    reportWorkerError(deps, err, { operation: 'recover_stale_leases', workerId });
+  }
+
   const snap = await deps.db
     .collection('_jobs')
     .where('type', '==', 'tile_recompute')
@@ -508,7 +930,7 @@ export async function processPendingTileRecomputeJobs(
 
   const docs = toDocs(snap);
   if (docs.length === 0) {
-    return { processedTenants: [], completedJobs: 0, failedJobs: 0 };
+    return { processedTenants: [], completedJobs: 0, failedJobs };
   }
 
   // Group pending jobs by tenantId so burst writes trigger only one rebuild per tenant
@@ -528,83 +950,160 @@ export async function processPendingTileRecomputeJobs(
   }
 
   let completedJobs = 0;
-  let failedJobs = 0;
   const processedTenants: string[] = [];
 
   if (invalidJobs.length > 0) {
     failedJobs += invalidJobs.length;
     const failedAt = (deps.now ? deps.now() : new Date()).toISOString();
-    await commitJobUpdates(
-      deps.db,
-      invalidJobs.map((invalidDoc) => ({
-        doc: invalidDoc,
-        patch: {
-          status: 'failed',
-          error: 'Invalid or missing tenantId on tile_recompute job.',
-          updatedAt: failedAt,
-        },
-      })),
-    );
+    try {
+      await commitJobUpdates(
+        deps.db,
+        invalidJobs.map((invalidDoc) => ({
+          doc: invalidDoc,
+          patch: {
+            status: 'failed',
+            error: 'Invalid or missing tenantId on tile_recompute job.',
+            updatedAt: failedAt,
+          },
+        })),
+      );
+    } catch (updateErr: unknown) {
+      const updateMsg = updateErr instanceof Error ? updateErr.message : String(updateErr);
+      logger.warn('[TenantOverlayWorker] Failed to mark invalid jobs failed:', updateMsg);
+      reportWorkerError(
+        deps,
+        updateErr,
+        { operation: 'mark_invalid_jobs_failed', workerId },
+        { jobIds: invalidJobs.map((d) => d.id) },
+      );
+    }
   }
 
   const processTenantJobs = async (
     tenantId: string,
     tenantJobs: FirestoreDocLike[],
   ): Promise<void> => {
+    let claimedJobs: FirestoreDocLike[] = [];
     try {
-      const startedAt = (deps.now ? deps.now() : new Date()).toISOString();
-      await commitJobUpdates(
-        deps.db,
-        tenantJobs.map((job) => ({
-          doc: job,
-          patch: {
-            status: 'processing',
-            updatedAt: startedAt,
-          },
-        })),
+      claimedJobs = await claimTenantJobs(deps, tenantJobs, workerId, leaseDurationMs);
+    } catch (claimErr: unknown) {
+      const message = claimErr instanceof Error ? claimErr.message : String(claimErr);
+      logger.error(`[TenantOverlayWorker] Failed to claim jobs for tenant ${tenantId}:`, message);
+      reportWorkerError(
+        deps,
+        claimErr,
+        { operation: 'claim_jobs', tenantId, workerId },
+        { jobIds: tenantJobs.map((j) => j.id) },
       );
+      return;
+    }
 
+    if (claimedJobs.length === 0) {
+      return;
+    }
+
+    let inFlightRenewal: Promise<void> | null = null;
+    const renewTimer = setInterval(() => {
+      if (inFlightRenewal) return;
+      inFlightRenewal = renewTenantJobLeases(deps, claimedJobs, workerId, leaseDurationMs)
+        .then(() => undefined)
+        .catch((renewErr: unknown) => {
+          const renewMsg = renewErr instanceof Error ? renewErr.message : String(renewErr);
+          logger.warn(
+            `[TenantOverlayWorker] Failed to renew lease for tenant ${tenantId}:`,
+            renewMsg,
+          );
+          reportWorkerError(
+            deps,
+            renewErr,
+            { operation: 'renew_lease', tenantId, workerId },
+            { jobIds: claimedJobs.map((j) => j.id) },
+          );
+        })
+        .finally(() => {
+          inFlightRenewal = null;
+        });
+    }, leaseRenewIntervalMs);
+    if (typeof renewTimer.unref === 'function') {
+      renewTimer.unref();
+    }
+
+    const stopLeaseRenewal = async (): Promise<void> => {
+      clearInterval(renewTimer);
+      if (inFlightRenewal) {
+        await inFlightRenewal;
+      }
+    };
+
+    try {
       const { manifest } = await buildAndPublishTenantOverlay(deps, tenantId);
+      await stopLeaseRenewal();
+
       const completedAt = (deps.now ? deps.now() : new Date()).toISOString();
-      await commitJobUpdates(
-        deps.db,
-        tenantJobs.map((job) => ({
-          doc: job,
-          patch: {
-            status: 'completed',
-            version: manifest.version,
-            artifactPath: manifest.blobPath,
-            updatedAt: completedAt,
-            completedAt,
-          },
-        })),
-      );
-      processedTenants.push(tenantId);
-      completedJobs += tenantJobs.length;
+      try {
+        const finalizedCount = await finalizeTenantJobs(deps, claimedJobs, workerId, {
+          status: 'completed',
+          version: manifest.version,
+          artifactPath: manifest.blobPath,
+          leaseUntil: null,
+          updatedAt: completedAt,
+          completedAt,
+        });
+        if (finalizedCount > 0) {
+          processedTenants.push(tenantId);
+          completedJobs += finalizedCount;
+        } else {
+          logger.warn(
+            `[TenantOverlayWorker] Lost lease ownership before completing jobs for tenant ${tenantId} (worker ${workerId}).`,
+          );
+        }
+      } catch (completeErr: unknown) {
+        const completeMsg = completeErr instanceof Error ? completeErr.message : String(completeErr);
+        logger.warn(
+          `[TenantOverlayWorker] Failed to mark jobs completed for tenant ${tenantId}:`,
+          completeMsg,
+        );
+        reportWorkerError(
+          deps,
+          completeErr,
+          { operation: 'mark_jobs_completed', tenantId, workerId },
+          { jobIds: claimedJobs.map((j) => j.id) },
+        );
+      }
     } catch (err: unknown) {
+      await stopLeaseRenewal();
       const message = err instanceof Error ? err.message : 'Tenant overlay build failed.';
       logger.error(`[TenantOverlayWorker] Failed for tenant ${tenantId}:`, message);
+      reportWorkerError(
+        deps,
+        err,
+        { operation: 'build_overlay', tenantId, workerId },
+        { jobIds: claimedJobs.map((j) => j.id) },
+      );
+
       const failedAt = (deps.now ? deps.now() : new Date()).toISOString();
       try {
-        await commitJobUpdates(
-          deps.db,
-          tenantJobs.map((job) => ({
-            doc: job,
-            patch: {
-              status: 'failed',
-              error: message,
-              updatedAt: failedAt,
-            },
-          })),
-        );
+        const finalizedFailedCount = await finalizeTenantJobs(deps, claimedJobs, workerId, {
+          status: 'failed',
+          error: message,
+          leaseUntil: null,
+          updatedAt: failedAt,
+        });
+        failedJobs += finalizedFailedCount;
       } catch (updateErr: unknown) {
         const updateMsg = updateErr instanceof Error ? updateErr.message : String(updateErr);
         logger.warn(
           `[TenantOverlayWorker] Failed to mark jobs failed for tenant ${tenantId}:`,
           updateMsg,
         );
+        reportWorkerError(
+          deps,
+          updateErr,
+          { operation: 'mark_jobs_failed', tenantId, workerId },
+          { jobIds: claimedJobs.map((j) => j.id) },
+        );
+        failedJobs += claimedJobs.length;
       }
-      failedJobs += tenantJobs.length;
     }
   };
 
@@ -676,7 +1175,8 @@ export function createAzureTenantOverlayBlobStore(config: {
 
 /**
  * Start a non-blocking periodic worker polling `_jobs` for `tile_recompute` tasks.
- * Returns a stop() handle. Timer is unref()'d so it never blocks graceful shutdown.
+ * Returns a `{ stop }` handle that halts future poll cycles and drains any active
+ * tick within a bounded timeout. Timer is unref()'d so it never blocks shutdown.
  */
 export function startTenantOverlayWorker(
   deps: TenantOverlayWorkerDeps,
@@ -685,31 +1185,53 @@ export function startTenantOverlayWorker(
     enabled?: boolean;
     maxJobs?: number;
     maxConcurrentTenants?: number;
+    workerId?: string;
+    leaseDurationMs?: number;
+    leaseRenewIntervalMs?: number;
+    maxAttempts?: number;
+    shutdownTimeoutMs?: number;
+    runImmediately?: boolean;
   } = {},
-): { stop: () => void } {
+): TenantOverlayWorkerHandle {
   const enabled = options.enabled ?? process.env.TENANT_OVERLAY_WORKER_ENABLED !== 'false';
   if (!enabled) {
-    return { stop: () => undefined };
+    return { stop: async () => undefined };
   }
 
-  const intervalMs = Math.max(5_000, options.intervalMs ?? 30_000);
+  const intervalMs = Math.max(50, options.intervalMs ?? 30_000);
+  const defaultShutdownTimeoutMs = getPositiveInt(
+    options.shutdownTimeoutMs,
+    DEFAULT_WORKER_SHUTDOWN_TIMEOUT_MS,
+  );
+  const workerId = createWorkerId(options.workerId ?? deps.workerId);
   const logger = deps.logger ?? console;
-  let running = false;
+  let stopped = false;
+  let activeTickPromise: Promise<void> | null = null;
 
-  const tick = async () => {
-    if (running) return;
-    running = true;
-    try {
-      await processPendingTileRecomputeJobs(deps, {
-        maxJobs: options.maxJobs,
-        maxConcurrentTenants: options.maxConcurrentTenants,
-      });
-    } catch (err: unknown) {
-      const message = err instanceof Error ? err.message : String(err);
-      logger.warn('[TenantOverlayWorker] Poll cycle failed:', message);
-    } finally {
-      running = false;
+  const tick = (): Promise<void> => {
+    if (stopped || activeTickPromise !== null) {
+      return activeTickPromise ?? Promise.resolve();
     }
+    const run = (async () => {
+      try {
+        await processPendingTileRecomputeJobs(deps, {
+          maxJobs: options.maxJobs,
+          maxConcurrentTenants: options.maxConcurrentTenants,
+          workerId,
+          leaseDurationMs: options.leaseDurationMs,
+          leaseRenewIntervalMs: options.leaseRenewIntervalMs,
+          maxAttempts: options.maxAttempts,
+        });
+      } catch (err: unknown) {
+        const message = err instanceof Error ? err.message : String(err);
+        logger.warn('[TenantOverlayWorker] Poll cycle failed:', message);
+        reportWorkerError(deps, err, { operation: 'poll_cycle', workerId });
+      } finally {
+        activeTickPromise = null;
+      }
+    })();
+    activeTickPromise = run;
+    return run;
   };
 
   const timer = setInterval(() => {
@@ -719,7 +1241,40 @@ export function startTenantOverlayWorker(
     timer.unref();
   }
 
+  if (options.runImmediately) {
+    void tick();
+  }
+
   return {
-    stop: () => clearInterval(timer),
+    stop: async (timeoutMs?: number): Promise<void> => {
+      stopped = true;
+      clearInterval(timer);
+      const inFlight = activeTickPromise;
+      if (!inFlight) {
+        return;
+      }
+      const boundedTimeoutMs = getPositiveInt(timeoutMs, defaultShutdownTimeoutMs);
+      let timeoutHandle: ReturnType<typeof setTimeout> | null = null;
+      const timeoutPromise = new Promise<'timeout'>((resolve) => {
+        timeoutHandle = setTimeout(() => resolve('timeout'), boundedTimeoutMs);
+        if (typeof timeoutHandle.unref === 'function') {
+          timeoutHandle.unref();
+        }
+      });
+
+      const winner = await Promise.race([
+        inFlight.then(() => 'drained' as const),
+        timeoutPromise,
+      ]);
+
+      if (timeoutHandle !== null) {
+        clearTimeout(timeoutHandle);
+      }
+      if (winner === 'timeout') {
+        logger.warn(
+          `[TenantOverlayWorker] Shutdown drain timed out after ${boundedTimeoutMs}ms (worker ${workerId}).`,
+        );
+      }
+    },
   };
 }
