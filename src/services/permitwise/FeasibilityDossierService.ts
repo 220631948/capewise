@@ -225,6 +225,7 @@ export class FeasibilityDossierService {
       extentM2,
       zoningCode,
       municipalValuationZar: rawValuation,
+      valuationProvenance: options?.valuationProvenance,
       profile,
       tenantId: options?.tenantId || 'public',
       generatedAt: generatedIso,
@@ -235,11 +236,6 @@ export class FeasibilityDossierService {
     });
 
     const zoningResolved = payload.zoning.code !== 'UNAVAILABLE';
-    payload.municipalRates.valuationProvenance =
-      options?.valuationProvenance ??
-      (payload.municipalRates.valuationStatus === 'VALUED'
-        ? 'Authoritative Municipal Roll'
-        : 'Unavailable — Not Assessed on General Valuation Roll');
 
     // 5. Profile-Specific Field Aggregation
     if (profile === 'TIER_2_FEASIBILITY') {

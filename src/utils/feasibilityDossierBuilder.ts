@@ -43,6 +43,9 @@
  *     Cryptographically sealed base FeasibilityDossierPayload
  *
  * CHANGE NOTES:
+ *   - 2026-12-29: Added optional valuationProvenance input with deterministic
+ *     valued/unvalued defaults so buildBaseFeasibilityDossierPayload stays in
+ *     exact parity with FeasibilityDossierService.generateDossier.
  *   - 2026-12-27: Delegated dual-model rates calculation, DMS 2015 zoning rights mapping,
  *     and statutory provenance strings to municipalRatesCalculator.ts,
  *     dmsZoningRightsMapper.ts, and dossierStatutoryConstants.ts.
@@ -96,6 +99,7 @@ export interface BaseFeasibilityDossierInput {
   /** Caller-normalized zoning code (e.g. '' for fail-closed server compilation or 'SR1' for local fallback). */
   zoningCode: string;
   municipalValuationZar: number;
+  valuationProvenance?: string;
   profile: DossierProfile;
   tenantId?: string;
   generatedAt?: string;
@@ -126,11 +130,19 @@ export async function buildBaseFeasibilityDossierPayload(
   const tenantId = input.tenantId || 'public';
 
   // 1. Municipal Rates Calculation (Dual-Model Engine)
-  const municipalRates = calculateDualModelMunicipalRates({
+  const baseMunicipalRates = calculateDualModelMunicipalRates({
     valuationZar: rawValuation,
     zoningCode,
     includeUnvaluedExplanatoryNote: input.includeUnvaluedExplanatoryNote,
   });
+  const municipalRates = {
+    ...baseMunicipalRates,
+    valuationProvenance:
+      input.valuationProvenance ??
+      (baseMunicipalRates.valuationStatus === 'VALUED'
+        ? 'Authoritative Municipal Roll'
+        : 'Unavailable — Not Assessed on General Valuation Roll'),
+  };
 
   // 2. Statutory Zoning Rights Table
   const { zoningResolved, zoning } = mapDmsZoningRights(zoningCode);
