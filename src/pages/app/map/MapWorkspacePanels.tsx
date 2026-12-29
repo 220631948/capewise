@@ -103,6 +103,8 @@ export interface MapWorkspacePanelsProps {
   setHistoricalYear: (year: number | null) => void;
   layerOpacities: Record<string, number>;
   onOpacityChange: (layerId: string, opacity: number) => void;
+  customSources?: Array<{ id: string; label?: string; name?: string; type?: string }>;
+  onRemoveCustomSource?: (sourceId: string) => void;
   crimeCategory: "burglary" | "contact" | "theft";
   setCrimeCategory: (cat: "burglary" | "contact" | "theft") => void;
   showPriceHeatmap: boolean;
@@ -168,6 +170,8 @@ export const MapWorkspacePanels = React.memo<MapWorkspacePanelsProps>(({
   setHistoricalYear,
   layerOpacities,
   onOpacityChange,
+  customSources,
+  onRemoveCustomSource,
   crimeCategory,
   setCrimeCategory,
   onToggleSpatialBuilder,
@@ -354,6 +358,8 @@ export const MapWorkspacePanels = React.memo<MapWorkspacePanelsProps>(({
                     setHistoricalYear={setHistoricalYear}
                     layerOpacities={layerOpacities}
                     onOpacityChange={onOpacityChange}
+                    customSources={customSources}
+                    onRemoveCustomSource={onRemoveCustomSource}
                   />
                 </Suspense>
               </div>

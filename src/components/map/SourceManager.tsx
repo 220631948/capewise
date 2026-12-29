@@ -88,12 +88,25 @@ interface SourceManagerProps {
   };
 }
 
-function layerHierarchyScore(source: MapSourceContract): number {
+export function layerHierarchyScore(source: MapSourceContract): number {
   const t = source.mapLibreSource?.type;
   if (t === 'raster' || t === 'raster-dem' || t === 'image') return 0;
   if (t === 'vector') return 1;
   if (t === 'geojson') return 2;
   return 1;
+}
+
+export function orderSourcesForRendering(sources: MapSourceContract[]): MapSourceContract[] {
+  const copy = [...sources];
+  copy.sort((a, b) => layerHierarchyScore(a) - layerHierarchyScore(b));
+  return copy;
+}
+
+export function getRenderableLayers(source: MapSourceContract): any[] {
+  if (!source.isRenderable || !Array.isArray(source.mapLibreLayers)) {
+    return [];
+  }
+  return source.mapLibreLayers;
 }
 
 function isSourceActive(source: MapSourceContract, activeLayerIds: string[]): boolean {
@@ -132,11 +145,7 @@ export const SourceManager: React.FC<SourceManagerProps> = ({
   layerOpacities = {},
   themeConfig
 }) => {
-  const orderedSources = useMemo(() => {
-    const copy = [...sources];
-    copy.sort((a, b) => layerHierarchyScore(a) - layerHierarchyScore(b));
-    return copy;
-  }, [sources]);
+  const orderedSources = useMemo(() => orderSourcesForRendering(sources), [sources]);
 
   return (
     <>
@@ -147,9 +156,11 @@ export const SourceManager: React.FC<SourceManagerProps> = ({
         const canonicalSourceId = resolveCanonicalId(source.id);
         const opacity = layerOpacities[canonicalSourceId] ?? layerOpacities[source.id] ?? 1;
 
+        const layers = getRenderableLayers(source);
+
         return (
           <Source key={source.id} id={source.id} {...source.mapLibreSource}>
-            {source.isRenderable && source.mapLibreLayers.map(layer => {
+            {layers.map(layer => {
                  const typeOpacityKey = 
                     layer.type === 'raster' ? 'raster-opacity' :
                     layer.type === 'fill' ? 'fill-opacity' :

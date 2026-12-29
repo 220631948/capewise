@@ -2,9 +2,10 @@
  * ============================================================
  * FILE: src/components/map/AddLayerDialog.tsx
  * PURPOSE:
- *   Modal dialog for adding new map layers via URL (WMS/WFS/XYZ with OGC
- *   auto-detection) or local GeoJSON file upload. Lets tenants bring their own
- *   external spatial data into the active project.
+ *   Modal dialog for adding new map layers via URL (WMS/WMTS/XYZ/VectorTile/
+ *   ArcGIS FeatureServer with OGC auto-detection) or local GeoJSON/KML/KMZ/
+ *   Shapefile upload. Lets tenants bring their own external spatial data into
+ *   the active project.
  *
  * RESPONSIBILITIES:
  *   - Tabbed flow for URL-based and file-based layer import
@@ -46,13 +47,25 @@
  *   - Validate URL protocols before auto-detection to avoid SSRF-style requests.
  * ============================================================
  */
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import { Link } from 'react-router';
 import { useOGCAutoDetection } from '../../hooks/useOGCAutoDetection';
+import {
+  validateHttpUrl,
+  buildGeoJsonSourceContract,
+  buildOGCSourceContract,
+} from '../../utils/detectOGCService';
 import { Button } from '../ui/Button';
 import { Checkbox } from '../ui/Checkbox';
 import { IconButton } from '../ui/IconButton';
 import { Input } from '../ui/Input';
+import {
+  Select,
+  SelectTrigger,
+  SelectValue,
+  SelectContent,
+  SelectItem,
+} from '@/components/ui/select';
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/components/ui/Dialog';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/Tabs';
 import { InlineAlert } from '@/components/ui/InlineAlert';
@@ -66,7 +79,17 @@ export const AddLayerDialog: React.FC<{ onClose: () => void, onAdd: (source: any
   // URL Tab state
   const [url, setUrl] = useState('');
   const [label, setLabel] = useState('');
-  const { isDetecting, error: ogcError, detectedService, detectService } = useOGCAutoDetection();
+  const [urlError, setUrlError] = useState<string | null>(null);
+  const [selectedSubLayer, setSelectedSubLayer] = useState('');
+  const { isDetecting, error: ogcError, detectedService, detectService, clearDetection } = useOGCAutoDetection();
+
+  useEffect(() => {
+    if (detectedService?.layers && detectedService.layers.length > 0) {
+      setSelectedSubLayer(detectedService.selectedLayer || detectedService.layers[0]);
+    } else {
+      setSelectedSubLayer('');
+    }
+  }, [detectedService]);
 
   // Upload Tab state
   const [uploadFile, setUploadFile] = useState<File | null>(null);
@@ -80,27 +103,42 @@ export const AddLayerDialog: React.FC<{ onClose: () => void, onAdd: (source: any
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const handleDetect = () => {
-    if (url) {
-      if (url.toLowerCase().endsWith('.json') || url.toLowerCase().endsWith('.geojson') || url.includes('/FeatureServer')) {
-        onAdd({
-          id: `custom-${Date.now()}`,
-          name: label || 'Custom GeoJSON Layer',
-          type: 'geojson',
-          url: url
-        });
-        onClose();
-      } else {
-        detectService(url);
-      }
+    if (!url.trim()) return;
+    setUrlError(null);
+
+    let parsed: URL;
+    try {
+      parsed = validateHttpUrl(url);
+    } catch (err: unknown) {
+      setUrlError(err instanceof Error ? err.message : 'Invalid URL. Only http:// and https:// URLs are supported.');
+      return;
     }
+
+    const lowerPath = parsed.pathname.toLowerCase();
+    const isDirectGeoJsonOrFeatureServer =
+      lowerPath.endsWith('.json') ||
+      lowerPath.endsWith('.geojson') ||
+      lowerPath.includes('/featureserver');
+
+    if (isDirectGeoJsonOrFeatureServer) {
+      const contract = buildGeoJsonSourceContract(parsed.toString(), {
+        label: label.trim() || null,
+      });
+      onAdd(contract);
+      onClose();
+      return;
+    }
+
+    detectService(parsed.toString());
   };
 
   const handleAddUrl = () => {
     if (detectedService) {
-      onAdd({
-        ...detectedService,
-        name: label || detectedService.type
+      const contract = buildOGCSourceContract(detectedService, {
+        label: label.trim() || null,
+        selectedLayer: selectedSubLayer || null,
       });
+      onAdd(contract);
       onClose();
     }
   };
@@ -180,37 +218,74 @@ export const AddLayerDialog: React.FC<{ onClose: () => void, onAdd: (source: any
             </div>
 
             <div className="space-y-1.5">
-               <label className="text-[10px] font-bold uppercase tracking-widest text-surface-400 ml-1">Source Connection</label>
+               <label htmlFor="add-layer-url" className="text-[10px] font-bold uppercase tracking-widest text-surface-400 ml-1">Source Connection</label>
                <Input 
+                 id="add-layer-url"
                  value={url} 
-                 onChange={e => setUrl(e.target.value)}
-                 placeholder="https://example.com/data.geojson"
+                 onChange={e => {
+                   setUrl(e.target.value);
+                   setUrlError(null);
+                   if (detectedService) clearDetection();
+                 }}
+                 placeholder="https://example.com/wms or https://example.com/FeatureServer/0"
                  className="h-10 bg-surface-50 border-surface-100 font-mono text-[10px] rounded-lg"
                />
             </div>
             
             {!detectedService ? (
-              <Button onClick={handleDetect} disabled={isDetecting || !url} className="w-full bg-primary-500 hover:bg-primary-600 h-11 font-bold text-xs rounded-lg shadow-lg shadow-primary-500/10 transition-colors text-surface-50">
+              <Button onClick={handleDetect} disabled={isDetecting || !url.trim()} className="w-full bg-primary-500 hover:bg-primary-600 h-11 font-bold text-xs rounded-lg shadow-lg shadow-primary-500/10 transition-colors text-surface-50">
                  {isDetecting ? 'Sensing Service Type...' : 'Analyze & Inject'}
               </Button>
             ) : (
-              <div className="bg-primary-500/10 p-4 rounded-xl text-xs border border-primary-500/20 motion-enter-fade">
-                 <p className="font-bold text-primary-400 border-b border-primary-500/20 pb-2 mb-3 flex justify-between">
+              <div className="bg-primary-500/10 p-4 rounded-xl text-xs border border-primary-500/20 motion-enter-fade space-y-3">
+                 <p className="font-bold text-primary-400 border-b border-primary-500/20 pb-2 flex justify-between">
                    <span>Protocol Isolated</span>
                    <span className="text-[11px] bg-primary-500/20 px-1.5 py-0.5 rounded tracking-tighter text-primary-300">{detectedService.type}</span>
                  </p>
-                 {detectedService.layers && detectedService.layers.length > 0 && (
-                    <p className="text-[10px] font-bold text-primary-400/80 uppercase mb-3 text-center">
-                      Manifest contains {detectedService.layers.length} sub-layers
-                    </p>
+                 {detectedService.layers && detectedService.layers.length > 1 && (
+                   <div className="space-y-1.5">
+                     <label
+                       htmlFor="add-layer-sublayer-select"
+                       className="block text-[10px] font-bold uppercase tracking-widest text-surface-600"
+                     >
+                       Select Sub-Layer ({detectedService.layers.length} available)
+                     </label>
+                     <Select value={selectedSubLayer} onValueChange={setSelectedSubLayer}>
+                       <SelectTrigger id="add-layer-sublayer-select" aria-label="Select OGC sub-layer" className="text-xs">
+                         <SelectValue placeholder="Choose a layer" />
+                       </SelectTrigger>
+                       <SelectContent>
+                         {detectedService.layers.map((layerName) => {
+                           const displayTitle =
+                             detectedService.wmsLayerMetadata?.[layerName]?.title ||
+                             detectedService.wmtsLayerMetadata?.[layerName]?.title ||
+                             layerName;
+                           return (
+                             <SelectItem key={layerName} value={layerName}>
+                               {displayTitle !== layerName ? `${displayTitle} (${layerName})` : layerName}
+                             </SelectItem>
+                           );
+                         })}
+                       </SelectContent>
+                     </Select>
+                   </div>
                  )}
-                 <Button onClick={handleAddUrl} className="w-full bg-primary-500 hover:bg-primary-600 h-10 font-bold text-white rounded-lg">
+                 {detectedService.layers && detectedService.layers.length === 1 && (
+                   <p className="text-[10px] font-bold text-primary-600 dark:text-primary-400 uppercase text-center">
+                     Layer: {detectedService.layers[0]}
+                   </p>
+                 )}
+                 <Button onClick={handleAddUrl} className="w-full bg-primary-500 hover:bg-primary-600 h-10 font-bold text-surface-50 rounded-lg">
                     Confirm Pipeline Integration
                  </Button>
               </div>
             )}
 
-            {ogcError && <InlineAlert variant="error" className="text-[10px] font-medium motion-enter-fade">{ogcError}</InlineAlert>}
+            {(urlError || ogcError) && (
+              <InlineAlert variant="error" className="text-[10px] font-medium motion-enter-fade">
+                {urlError || ogcError}
+              </InlineAlert>
+            )}
           </TabsContent>
 
           <TabsContent value="upload" className="mt-0 space-y-4">

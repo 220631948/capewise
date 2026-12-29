@@ -616,6 +616,7 @@ import {
   resolveMapCanvasBackgroundColor,
   resolveMapThemeConfig,
 } from './map/mapThemeSync';
+import { generateCustomSourceId, registerCustomSource } from '../../utils/detectOGCService';
 
 export {
   buildDrawingAnnotationMarkers,
@@ -2503,24 +2504,43 @@ export const MapPage = () => {
     setActiveLayers((prev) => mergeImportLayerIntoActiveLayers(prev, true));
   }, [importLayerParam, setActiveLayers]);
 
+  const handleRemoveCustomSource = useCallback((sourceId: string) => {
+    if (!sourceId) return;
+    setCustomSources((prev) => prev.filter((s) => s?.id !== sourceId));
+    setActiveLayers((prev) => prev.filter((id) => id !== sourceId));
+    setSelectedLayerId((prev) => (prev === sourceId ? null : prev));
+  }, [setActiveLayers, setCustomSources, setSelectedLayerId]);
+
   useEffect(() => {
-    const handleAddCustomSource = (e: any) => {
-      const source = e.detail;
-      setCustomSources(prev => {
-        // Prevent duplicates
-        if (prev.find(s => s.id === source.id)) return prev;
-        return [...prev, source];
-      });
-      
-      // also ensure it's "active" if it's not already
-      if (source.id) {
-         setActiveLayers(prev => prev.includes(source.id) ? prev : [...prev, source.id]);
+    const handleAddCustomSource = (e: Event) => {
+      const rawSource = (e as CustomEvent).detail;
+      if (!rawSource || typeof rawSource !== 'object') return;
+
+      const normalizedId =
+        typeof rawSource.id === 'string' && rawSource.id.trim().length > 0
+          ? rawSource.id.trim()
+          : generateCustomSourceId('custom');
+      const sourceWithId = rawSource.id === normalizedId ? rawSource : { ...rawSource, id: normalizedId };
+
+      setCustomSources(prev => registerCustomSource(prev, sourceWithId).sources);
+      setActiveLayers(prev => prev.includes(normalizedId) ? prev : [...prev, normalizedId]);
+    };
+
+    const handleRemoveCustomSourceEvent = (e: Event) => {
+      const detail = (e as CustomEvent).detail;
+      const sourceId = typeof detail === 'string' ? detail : detail?.id;
+      if (typeof sourceId === 'string' && sourceId.trim().length > 0) {
+        handleRemoveCustomSource(sourceId.trim());
       }
     };
-    
+
     window.addEventListener('map:add-custom-source', handleAddCustomSource);
-    return () => window.removeEventListener('map:add-custom-source', handleAddCustomSource);
-  }, [setActiveLayers, setCustomSources]);
+    window.addEventListener('map:remove-custom-source', handleRemoveCustomSourceEvent);
+    return () => {
+      window.removeEventListener('map:add-custom-source', handleAddCustomSource);
+      window.removeEventListener('map:remove-custom-source', handleRemoveCustomSourceEvent);
+    };
+  }, [handleRemoveCustomSource, setActiveLayers, setCustomSources]);
 
   useEffect(() => {
     const handleCenterOnFeature = (e: any) => {
@@ -2699,7 +2719,7 @@ export const MapPage = () => {
     const map = new globalThis.Map<string, MapSourceContract>();
     for (const s of ALL_SOURCES) map.set(s.id, s);
     for (const s of customSources) {
-      if (s.mapLibreSource) map.set(s.id, s);
+      if (s && s.id && s.mapLibreSource) map.set(s.id, s);
     }
     return Array.from(map.values());
   }, [customSources]);
@@ -5472,6 +5492,8 @@ export const MapPage = () => {
                 setHistoricalYear={setHistoricalYear}
                 layerOpacities={layerOpacities}
                 onOpacityChange={handleOpacityChange}
+                customSources={customSources}
+                onRemoveCustomSource={handleRemoveCustomSource}
                 crimeCategory={crimeCategory}
                 setCrimeCategory={setCrimeCategory}
                 showPriceHeatmap={showPriceHeatmap}
@@ -6002,8 +6024,8 @@ export const MapPage = () => {
           </Suspense>
         )}
 
-        {/* Dynamic Custom Sources (e.g. from URL) */}
-        {customSources.filter(s => s.type === 'geojson' && activeLayers.includes(s.id)).map(source => {
+        {/* Dynamic Custom Sources (legacy GeoJSON URLs without mapLibreSource) */}
+        {customSources.filter(s => s && s.type === 'geojson' && !s.mapLibreSource && activeLayers.includes(s.id)).map(source => {
           const opacity = layerOpacities[source.id] ?? 1;
           return (
           <Source key={source.id} id={source.id} type="geojson" data={source.url}>

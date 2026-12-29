@@ -97,7 +97,8 @@ import {
   Download,
   Building2,
   Sparkles,
-  Palette
+  Palette,
+  Trash2
 } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { StatusBadge } from "@/components/ui/StatusBadge";
@@ -105,6 +106,7 @@ import { IconButton } from "@/components/ui/IconButton";
 import { Switch } from "@/components/ui/Switch";
 import { cn } from "@/lib/utils";
 import { AddLayerDialog } from "./AddLayerDialog";
+import { buildGeoJsonSourceContract, validateHttpUrl } from "@/utils/detectOGCService";
 import { useToast } from "@/components/ui/useToast";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogClose } from "@/components/ui/Dialog";
 import { Input } from "@/components/ui/Input";
@@ -275,6 +277,15 @@ const SortableActiveLayerItem = ({ id, name, layerInfo, onToggle, isSelected, on
   );
 };
 
+export interface CustomLayerSourceSummary {
+  id: string;
+  label?: string;
+  name?: string;
+  type?: string;
+}
+
+const EMPTY_CUSTOM_SOURCES: CustomLayerSourceSummary[] = [];
+
 interface LayerPanelProps {
   className?: string;
   activeLayers: string[];
@@ -296,6 +307,8 @@ interface LayerPanelProps {
   setHistoricalYear?: (v: number | null) => void;
   layerOpacities?: Record<string, number>;
   onOpacityChange?: (layerId: string, opacity: number) => void;
+  customSources?: CustomLayerSourceSummary[];
+  onRemoveCustomSource?: (sourceId: string) => void;
   showProjectPulse?: boolean;
   setShowProjectPulse?: (v: boolean) => void;
   showSuburbChoropleth?: boolean;
@@ -332,6 +345,8 @@ export const LayerPanel = React.memo<LayerPanelProps>(({
   setHistoricalYear = (v: number | null) => {},
   layerOpacities = {},
   onOpacityChange = (layerId: string, opacity: number) => {},
+  customSources = EMPTY_CUSTOM_SOURCES,
+  onRemoveCustomSource,
   showInlineHeader = false
 }: LayerPanelProps) => {
   const pendingOpacityRef = useRef<Map<string, number>>(new Map());
@@ -408,9 +423,15 @@ export const LayerPanel = React.memo<LayerPanelProps>(({
 
   // Handle adding custom layers from URLs
   const handleAddCustomSource = (source: any) => {
-    // This will be handled by a global custom sources hook or MapPage state
-    // For now, we'll dispatch a custom event that MapPage listens to
     window.dispatchEvent(new CustomEvent('map:add-custom-source', { detail: source }));
+  };
+
+  const handleDeleteCustomSource = (sourceId: string) => {
+    if (onRemoveCustomSource) {
+      onRemoveCustomSource(sourceId);
+    } else {
+      window.dispatchEvent(new CustomEvent('map:remove-custom-source', { detail: { id: sourceId } }));
+    }
   };
 
   useEffect(() => {
@@ -494,6 +515,14 @@ export const LayerPanel = React.memo<LayerPanelProps>(({
   };
 
   const getLayerInfo = (id: string) => {
+    const customMatch = customSources.find(s => s.id === id);
+    if (customMatch) {
+      return {
+        id,
+        name: customMatch.label || customMatch.name || id,
+        color: 'text-primary-500',
+      };
+    }
     // Canonical registry is the single source of truth; fallback keeps legacy ids resolvable.
     try {
       const canonical = getLayer(id);
@@ -1168,6 +1197,135 @@ export const LayerPanel = React.memo<LayerPanelProps>(({
           </section>
         )}
 
+        {/* External & Custom URL Layers */}
+        {(() => {
+          const filteredCustomSources = customSources.filter((src) => {
+            if (!searchTerm) return true;
+            const displayName = (src.label || src.name || src.id).toLowerCase();
+            return (
+              displayName.includes(searchTerm.toLowerCase()) ||
+              src.id.toLowerCase().includes(searchTerm.toLowerCase()) ||
+              (src.type?.toLowerCase().includes(searchTerm.toLowerCase()) ?? false)
+            );
+          });
+          if (searchTerm && filteredCustomSources.length === 0) return null;
+
+          return (
+            <section className="border-b border-surface-100 pb-3" aria-label="External URL Layers">
+              <div className="flex items-center justify-between gap-2 mb-2">
+                <h3 className="text-xs font-bold uppercase tracking-wide text-surface-500 flex items-center gap-1.5">
+                  <Globe className="h-3.5 w-3.5 text-primary-500 shrink-0" />
+                  <span>External URL Layers</span>
+                  {customSources.length > 0 && (
+                    <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-full font-mono tabular-nums bg-primary-500/10 text-primary-600 dark:text-primary-400">
+                      {customSources.length}
+                    </span>
+                  )}
+                </h3>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setIsAddLayerOpen(true)}
+                  className="min-h-[44px] text-[11px] font-semibold px-2.5 border-border-control text-fg-primary hover:bg-muted"
+                  aria-label="Add external URL layer"
+                >
+                  <Plus className="h-3.5 w-3.5 mr-1" /> Add URL
+                </Button>
+              </div>
+              {filteredCustomSources.length === 0 ? (
+                <p className="text-[10px] text-fg-secondary px-1 leading-relaxed">
+                  Add external WMS, WMTS, XYZ tile, VectorTile, or ArcGIS FeatureServer services.
+                </p>
+              ) : (
+                <div className="space-y-1">
+                  {filteredCustomSources.map((source) => {
+                    const displayName = source.label || source.name || source.id;
+                    const isActive = activeLayers.includes(source.id);
+                    const isSelected = selectedLayerId === source.id;
+                    return (
+                      <div
+                        key={source.id}
+                        className={cn(
+                          "flex items-center gap-2 p-1.5 rounded-md transition-colors border border-transparent",
+                          isActive
+                            ? "bg-surface-50 text-surface-900 border-surface-200/50"
+                            : "hover:bg-surface-50 text-surface-700",
+                          isSelected && "ring-2 ring-primary-500/50 bg-primary-500/10"
+                        )}
+                      >
+                        <button
+                          type="button"
+                          onClick={() => onToggleLayer(source.id)}
+                          title={isActive ? "Hide layer" : "Show layer"}
+                          aria-label={isActive ? `Hide ${displayName}` : `Show ${displayName}`}
+                          aria-pressed={isActive}
+                          className={cn(
+                            "shrink-0 min-h-[44px] min-w-[44px] flex items-center justify-center rounded-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
+                            isActive ? "text-primary-500" : "text-surface-400 hover:text-surface-600"
+                          )}
+                        >
+                          {isActive ? <Eye className="h-4 w-4" /> : <EyeOff className="h-4 w-4" />}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onSelectLayer(source.id)}
+                          aria-pressed={isSelected}
+                          title={displayName}
+                          className="flex-1 min-w-0 text-xs font-medium flex flex-col items-start text-left cursor-pointer rounded px-1 py-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                        >
+                          <span className="truncate w-full font-medium" title={displayName}>
+                            {displayName}
+                          </span>
+                          {source.type && (
+                            <span className="text-[10px] font-mono uppercase text-fg-secondary">
+                              {source.type}
+                            </span>
+                          )}
+                        </button>
+                        <label htmlFor={`custom-layer-opacity-${source.id}`} className="sr-only">
+                          {`Adjust opacity for ${displayName}`}
+                        </label>
+                        <span className="flex items-center min-h-[44px]" onClick={(e) => e.stopPropagation()}>
+                          <input
+                            id={`custom-layer-opacity-${source.id}`}
+                            name={`custom-layer-opacity-${source.id}`}
+                            type="range"
+                            min="0"
+                            max="1"
+                            step="0.05"
+                            value={layerOpacities[source.id] ?? 1}
+                            onClick={(e) => e.stopPropagation()}
+                            onChange={(e) => {
+                              e.stopPropagation();
+                              onOpacityChange(source.id, parseFloat(e.target.value));
+                            }}
+                            className="w-12 h-6 py-2.5 bg-transparent rounded-full appearance-none cursor-pointer accent-primary-500 opacity-60 hover:opacity-100 focus-visible:opacity-100 transition-opacity"
+                            title={`Adjust opacity for ${displayName}`}
+                            aria-label={`Adjust opacity for ${displayName}`}
+                          />
+                        </span>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleDeleteCustomSource(source.id);
+                          }}
+                          title={`Remove ${displayName}`}
+                          aria-label={`Remove ${displayName}`}
+                          className="shrink-0 min-h-[44px] min-w-[44px] flex items-center justify-center rounded text-surface-400 hover:text-state-error hover:bg-muted transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                        >
+                          <Trash2 className="h-4 w-4" aria-hidden="true" />
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </section>
+          );
+        })()}
+
         {/* Featured: CapeWise Planning Intelligence Suite Overlays */}
         {renderLayerGroup(
           "Planning Intelligence Overlays",
@@ -1334,14 +1492,19 @@ export const LayerPanel = React.memo<LayerPanelProps>(({
           <form 
             onSubmit={(e) => {
               e.preventDefault();
-              if (customGeoJsonUrl) {
-                handleAddCustomSource({
-                  id: `custom-url-${Date.now()}`,
-                  name: customGeoJsonUrl.split('/').pop() || 'Remote Source',
-                  url: customGeoJsonUrl,
-                  type: 'geojson'
-                });
-                setShowUrlImportModal(false);
+              if (customGeoJsonUrl.trim()) {
+                try {
+                  validateHttpUrl(customGeoJsonUrl);
+                  const contract = buildGeoJsonSourceContract(customGeoJsonUrl);
+                  handleAddCustomSource(contract);
+                  setShowUrlImportModal(false);
+                } catch (err: unknown) {
+                  toast({
+                    title: "Invalid URL",
+                    description: err instanceof Error ? err.message : "Only http:// and https:// URLs are supported.",
+                    variant: "destructive",
+                  });
+                }
               }
             }} 
             className="space-y-4 text-xs"
