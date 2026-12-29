@@ -10,6 +10,8 @@
  *   - Parse blocking CI jobs (`jobs.gate.needs`) and extract blocking `npm run`
  *     gates, direct QA/security script invocations, `run-gates` composite usage,
  *     and `npm --prefix functions run build` from `.github/workflows/ci.yml`
+ *   - Verify `jobs.gate` fails closed (`if: always()`, checks every job in
+ *     `jobs.gate.needs` against `success`, and exits non-zero on non-success)
  *   - Verify every blocking local-safe CI gate is wired into `package.json` `gates`
  *   - Verify every blocking CI gate is documented in `AGENTS.md` `## Quality gates`
  *   - Fail on banned obsolete command/branch/job patterns (`npx eslint "src/" --quiet`,
@@ -22,6 +24,7 @@
  *
  * KEY ELEMENTS:
  *   - parseBlockingCiGates(): extracts blocking gates from `.github/workflows/ci.yml`
+ *   - checkCiGateFailClosed(): verifies fail-closed invariants on `jobs.gate`
  *   - checkPackageJsonGatesParity(): verifies `package.json` `scripts.gates` coverage
  *   - checkAgentsMdParity(): verifies `AGENTS.md` `## Quality gates` coverage
  *   - checkBannedObsoletePatterns(): scans live instruction surfaces and templates
@@ -37,6 +40,8 @@
  * CHANGE NOTES:
  *   - 2026-12-26: Created to eliminate false-green local gate runs and prevent
  *     future drift between CI, local scripts, and instruction surfaces.
+ *   - 2026-12-29: Added fail-closed `jobs.gate` verification (`if: always()`,
+ *     per-upstream-job `needs.*.result` checks, and non-zero exit on non-success).
  * ============================================================
  */
 
@@ -105,14 +110,13 @@ const NPM_RUN_RE = /\bnpm\s+run\s+([a-zA-Z0-9_-]+(?::[a-zA-Z0-9_-]+)*)/g;
 const FUNCTIONS_BUILD_RE = /\bnpm\s+--prefix\s+functions\s+run\s+build\b/;
 const RUN_GATES_ACTION_RE = /uses:\s*\.\/\.github\/actions\/run-gates\b/;
 
-/**
- * Parse `.github/workflows/ci.yml` to extract blocking jobs (`jobs.gate.needs`)
- * and all blocking local-safe gate commands invoked inside them.
- */
-export function parseBlockingCiGates(ciYmlContent) {
+function escapeRegExp(str) {
+  return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function parseCiJobBlocks(ciYmlContent) {
   const lines = ciYmlContent.split(/\r?\n/);
 
-  // Identify top-level jobs and their line ranges under `jobs:`.
   let inJobs = false;
   let currentJob = null;
   const jobBlocks = new Map();
@@ -141,22 +145,21 @@ export function parseBlockingCiGates(ciYmlContent) {
     }
   }
 
-  // Determine blocking job names from `jobs.gate.needs` if present; otherwise all non-gate jobs.
-  let blockingJobNames = null;
-  const gateLines = jobBlocks.get('gate') ?? [];
+  return jobBlocks;
+}
+
+function parseGateNeeds(gateLines) {
   for (let i = 0; i < gateLines.length; i += 1) {
     const inlineNeeds = /^\s+needs:\s*\[([^\]]+)\]/.exec(gateLines[i]);
     if (inlineNeeds) {
-      blockingJobNames = inlineNeeds[1]
+      return inlineNeeds[1]
         .split(',')
         .map((s) => s.trim().replace(/^['"]|['"]$/g, ''))
         .filter(Boolean);
-      break;
     }
     const singleNeeds = /^\s+needs:\s*([a-zA-Z0-9_-]+)\s*$/.exec(gateLines[i]);
     if (singleNeeds) {
-      blockingJobNames = [singleNeeds[1]];
-      break;
+      return [singleNeeds[1]];
     }
     if (/^\s+needs:\s*$/.test(gateLines[i])) {
       const list = [];
@@ -165,10 +168,143 @@ export function parseBlockingCiGates(ciYmlContent) {
         if (!item) break;
         list.push(item[1]);
       }
-      blockingJobNames = list;
-      break;
+      return list;
     }
   }
+  return null;
+}
+
+/**
+ * Verify that `jobs.gate` in `.github/workflows/ci.yml` is fail-closed:
+ *   1. Declares job-level `if: always()` (so upstream failures do not cause
+ *      GitHub to mark the required check `skipped` and treat it as passing).
+ *   2. References `needs.<job>.result` for every job in `jobs.gate.needs` and
+ *      evaluates each result in a non-echo statement (not echo-only).
+ *   3. Checks for non-success outcomes and exits non-zero.
+ */
+export function checkCiGateFailClosed(ciYmlContent) {
+  const violations = [];
+  const jobBlocks = parseCiJobBlocks(ciYmlContent);
+  const gateLines = jobBlocks.get('gate');
+
+  if (!gateLines || gateLines.length === 0) {
+    violations.push('jobs.gate is missing from .github/workflows/ci.yml');
+    return violations;
+  }
+
+  const gateNeeds = parseGateNeeds(gateLines) ?? [];
+  if (gateNeeds.length === 0) {
+    violations.push('jobs.gate must declare a non-empty `needs` list');
+  }
+
+  // Split job-level properties (before `steps:`) from step definitions.
+  const stepsIdx = gateLines.findIndex((line) => /^\s+steps:\s*$/.test(line));
+  const jobHeaderLines = stepsIdx === -1 ? gateLines : gateLines.slice(0, stepsIdx);
+  const stepLines = stepsIdx === -1 ? [] : gateLines.slice(stepsIdx + 1);
+
+  const hasJobIfAlways = jobHeaderLines.some((line) =>
+    /^\s+if:\s*(?:\$\{\{\s*)?always\(\)(?:\s*\}\})?\s*(?:#.*)?$/.test(line),
+  );
+  if (!hasJobIfAlways) {
+    violations.push('jobs.gate must declare job-level `if: always()` so upstream failures cannot skip the required gate');
+  }
+
+  // Extract env bindings (`ENV_VAR: ${{ needs.<job>.result }}`) and `run:` script lines.
+  const envBindings = new Map();
+  const runScriptLines = [];
+  let inRunBlock = false;
+  let runBlockIndent = 0;
+
+  for (const rawLine of stepLines) {
+    const trimmed = rawLine.trim();
+    if (trimmed.startsWith('#') || trimmed === '') {
+      continue;
+    }
+
+    const indent = rawLine.length - rawLine.trimStart().length;
+
+    if (inRunBlock) {
+      if (indent > runBlockIndent) {
+        runScriptLines.push(rawLine);
+        continue;
+      }
+      inRunBlock = false;
+    }
+
+    const envMatch = /^\s+([A-Z0-9_]+):\s*\$\{\{\s*needs\.([a-zA-Z0-9_-]+)\.result\s*\}\}\s*(?:#.*)?$/.exec(rawLine);
+    if (envMatch) {
+      envBindings.set(envMatch[2], envMatch[1]);
+      continue;
+    }
+
+    const runMatch = /^(\s*)(?:-\s+)?run:\s*(.*)$/.exec(rawLine);
+    if (runMatch) {
+      const rhs = runMatch[2].trim();
+      if (rhs === '|' || rhs === '|-' || rhs === '>' || rhs === '>-') {
+        inRunBlock = true;
+        runBlockIndent = indent;
+      } else if (rhs) {
+        runScriptLines.push(rhs);
+      }
+    }
+  }
+
+  const stepText = stepLines.join('\n');
+  const runText = runScriptLines.join('\n');
+  const nonEchoRunText = runScriptLines
+    .filter((line) => !/^\s*(?:echo|printf)\b/.test(line))
+    .join('\n');
+
+  for (const jobName of gateNeeds) {
+    const resultExprRe = new RegExp(`\\bneeds\\.${escapeRegExp(jobName)}\\.result\\b`);
+    if (!resultExprRe.test(stepText)) {
+      violations.push(
+        `jobs.gate does not reference \`needs.${jobName}.result\` for required upstream job \`${jobName}\``,
+      );
+      continue;
+    }
+
+    const boundEnvVar = envBindings.get(jobName);
+    if (boundEnvVar) {
+      const envRefRe = new RegExp(`\\$(?:\\{)?${escapeRegExp(boundEnvVar)}\\b`);
+      if (!envRefRe.test(nonEchoRunText)) {
+        violations.push(
+          `jobs.gate binds \`${boundEnvVar}\` for \`${jobName}\` but does not check it in a non-echo statement`,
+        );
+      }
+    } else if (!resultExprRe.test(nonEchoRunText)) {
+      violations.push(
+        `jobs.gate references \`needs.${jobName}.result\` only in output statements without enforcing its result`,
+      );
+    }
+  }
+
+  const hasNonSuccessCheck =
+    /!={1,2}\s*['"]?success['"]?/.test(nonEchoRunText) ||
+    /={1,2}\s*['"]?success['"]?/.test(nonEchoRunText);
+  if (!hasNonSuccessCheck) {
+    violations.push('jobs.gate must explicitly verify upstream job results against `success`');
+  }
+
+  const hasNonZeroExit =
+    /\bexit\s+[1-9]\d*\b/.test(runText) || /\bprocess\.exit\(\s*[1-9]\d*\s*\)/.test(runText);
+  if (!hasNonZeroExit) {
+    violations.push('jobs.gate must exit non-zero (e.g., `exit 1`) when any upstream job does not succeed');
+  }
+
+  return violations;
+}
+
+/**
+ * Parse `.github/workflows/ci.yml` to extract blocking jobs (`jobs.gate.needs`)
+ * and all blocking local-safe gate commands invoked inside them.
+ */
+export function parseBlockingCiGates(ciYmlContent) {
+  const jobBlocks = parseCiJobBlocks(ciYmlContent);
+
+  // Determine blocking job names from `jobs.gate.needs` if present; otherwise all non-gate jobs.
+  const gateLines = jobBlocks.get('gate') ?? [];
+  let blockingJobNames = parseGateNeeds(gateLines);
 
   if (!blockingJobNames || blockingJobNames.length === 0) {
     blockingJobNames = [...jobBlocks.keys()].filter((name) => name !== 'gate');
@@ -403,12 +539,14 @@ export function verifyCiGateParity({
   instructionFiles,
 }) {
   const blockingGates = parseBlockingCiGates(ciYmlContent);
+  const gateFailClosedViolations = checkCiGateFailClosed(ciYmlContent);
   const missingInPackageGates = checkPackageJsonGatesParity(blockingGates, packageJsonScripts);
   const missingInAgentsMd = checkAgentsMdParity(blockingGates, agentsMdContent);
   const bannedPatternViolations = checkBannedObsoletePatterns(instructionFiles);
 
   const ok =
     blockingGates.length > 0 &&
+    gateFailClosedViolations.length === 0 &&
     missingInPackageGates.length === 0 &&
     missingInAgentsMd.length === 0 &&
     bannedPatternViolations.length === 0;
@@ -416,6 +554,7 @@ export function verifyCiGateParity({
   return {
     ok,
     blockingGates,
+    gateFailClosedViolations,
     missingInPackageGates,
     missingInAgentsMd,
     bannedPatternViolations,
@@ -446,6 +585,13 @@ function main() {
 
   if (result.blockingGates.length === 0) {
     console.error('[qa:ci-parity] FAIL - parsed 0 blocking CI gates from .github/workflows/ci.yml.');
+  }
+
+  if (result.gateFailClosedViolations.length > 0) {
+    console.error('[qa:ci-parity] FAIL - jobs.gate in .github/workflows/ci.yml is not fail-closed:');
+    for (const violation of result.gateFailClosedViolations) {
+      console.error(`  - ${violation}`);
+    }
   }
 
   if (result.missingInPackageGates.length > 0) {

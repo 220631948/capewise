@@ -10,6 +10,7 @@
  *
  * RESPONSIBILITIES:
  *   - Verify blocking CI gate parsing from `.github/workflows/ci.yml`
+ *   - Verify fail-closed `jobs.gate` invariants (`if: always()`, upstream job checks, non-zero exit)
  *   - Verify fail-closed detection of omitted `package.json` `gates` entries
  *   - Verify fail-closed detection of omitted `AGENTS.md` `## Quality gates` entries
  *   - Verify fail-closed detection of banned obsolete patterns (`npx eslint "src/" --quiet`,
@@ -29,6 +30,7 @@
  *
  * CHANGE NOTES:
  *   - 2026-12-26: Created alongside `scripts/qa/verify-ci-gate-parity.mjs`.
+ *   - 2026-12-29: Added regression tests for fail-closed `jobs.gate` verification.
  * ============================================================
  */
 
@@ -39,6 +41,7 @@ import { resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   parseBlockingCiGates,
+  checkCiGateFailClosed,
   verifyCiGateParity,
   discoverLiveInstructionSurfaces,
 } from './verify-ci-gate-parity.mjs';
@@ -72,9 +75,21 @@ jobs:
   gate:
     name: CI & Security Checks
     needs: [lint-typecheck-build, tests, security-compliance, functions-build]
+    if: always()
     runs-on: ubuntu-latest
     steps:
-      - run: echo ok
+      - name: Confirm validation passed
+        shell: bash
+        env:
+          LINT_RESULT: \${{ needs.lint-typecheck-build.result }}
+          TESTS_RESULT: \${{ needs.tests.result }}
+          SECURITY_RESULT: \${{ needs.security-compliance.result }}
+          FUNCTIONS_RESULT: \${{ needs.functions-build.result }}
+        run: |
+          set -euo pipefail
+          if [[ "\${LINT_RESULT}" != "success" || "\${TESTS_RESULT}" != "success" || "\${SECURITY_RESULT}" != "success" || "\${FUNCTIONS_RESULT}" != "success" ]]; then
+            exit 1
+          fi
 `;
 
 const SAMPLE_SCRIPTS = {
@@ -131,9 +146,98 @@ test('verifyCiGateParity passes when CI, package.json gates, AGENTS.md, and docs
   });
 
   assert.equal(result.ok, true);
+  assert.deepEqual(result.gateFailClosedViolations, []);
   assert.deepEqual(result.missingInPackageGates, []);
   assert.deepEqual(result.missingInAgentsMd, []);
   assert.deepEqual(result.bannedPatternViolations, []);
+});
+
+test('checkCiGateFailClosed passes on a valid fail-closed jobs.gate', () => {
+  assert.deepEqual(checkCiGateFailClosed(SAMPLE_CI_YML), []);
+});
+
+test('verifyCiGateParity fails closed when jobs.gate omits if: always()', () => {
+  const withoutIfAlways = SAMPLE_CI_YML.replace('    if: always()\n', '');
+  const result = verifyCiGateParity({
+    ciYmlContent: withoutIfAlways,
+    packageJsonScripts: SAMPLE_SCRIPTS,
+    agentsMdContent: SAMPLE_AGENTS_MD,
+    instructionFiles: [],
+  });
+
+  assert.equal(result.ok, false);
+  assert.ok(
+    result.gateFailClosedViolations.some((v) => v.includes('if: always()')),
+    `Expected if: always() violation, got: ${JSON.stringify(result.gateFailClosedViolations)}`,
+  );
+});
+
+test('verifyCiGateParity fails closed when jobs.gate omits an upstream job result check', () => {
+  const missingFunctionsCheck = SAMPLE_CI_YML.replace(
+    '          FUNCTIONS_RESULT: ${{ needs.functions-build.result }}\n',
+    '',
+  ).replace(' || "${FUNCTIONS_RESULT}" != "success"', '');
+
+  const result = verifyCiGateParity({
+    ciYmlContent: missingFunctionsCheck,
+    packageJsonScripts: SAMPLE_SCRIPTS,
+    agentsMdContent: SAMPLE_AGENTS_MD,
+    instructionFiles: [],
+  });
+
+  assert.equal(result.ok, false);
+  assert.ok(
+    result.gateFailClosedViolations.some((v) => v.includes('functions-build')),
+    `Expected functions-build violation, got: ${JSON.stringify(result.gateFailClosedViolations)}`,
+  );
+});
+
+test('verifyCiGateParity fails closed when jobs.gate binds an upstream result but only echoes it', () => {
+  const echoOnlyFunctions = SAMPLE_CI_YML.replace(
+    ' || "${FUNCTIONS_RESULT}" != "success"',
+    '',
+  ).replace(
+    '          set -euo pipefail\n',
+    '          set -euo pipefail\n          echo "functions-build: ${FUNCTIONS_RESULT}"\n',
+  );
+
+  const result = verifyCiGateParity({
+    ciYmlContent: echoOnlyFunctions,
+    packageJsonScripts: SAMPLE_SCRIPTS,
+    agentsMdContent: SAMPLE_AGENTS_MD,
+    instructionFiles: [],
+  });
+
+  assert.equal(result.ok, false);
+  assert.ok(
+    result.gateFailClosedViolations.some(
+      (v) => v.includes('FUNCTIONS_RESULT') && v.includes('functions-build'),
+    ),
+    `Expected non-echo check violation for functions-build, got: ${JSON.stringify(result.gateFailClosedViolations)}`,
+  );
+});
+
+test('verifyCiGateParity fails closed when jobs.gate omits non-zero exit on non-success', () => {
+  const echoOnlyGate = `
+name: CI & Security Checks
+jobs:
+  lint-typecheck-build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: ./.github/actions/run-gates
+  gate:
+    name: CI & Security Checks
+    needs: [lint-typecheck-build]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          echo "lint-typecheck-build: \${{ needs.lint-typecheck-build.result }}"
+`;
+
+  const violations = checkCiGateFailClosed(echoOnlyGate);
+  assert.ok(violations.some((v) => v.includes('lint-typecheck-build')));
+  assert.ok(violations.some((v) => v.includes('exit non-zero')));
 });
 
 test('verifyCiGateParity fails closed when a blocking CI gate is missing from package.json gates', () => {
@@ -221,6 +325,7 @@ test('verifyCiGateParity passes on the live repository files', () => {
     instructionFiles,
   });
 
+  assert.deepEqual(result.gateFailClosedViolations, []);
   assert.deepEqual(result.missingInPackageGates, []);
   assert.deepEqual(result.missingInAgentsMd, []);
   assert.deepEqual(result.bannedPatternViolations, []);

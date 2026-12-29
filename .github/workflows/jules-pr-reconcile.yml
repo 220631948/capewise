@@ -65,6 +65,9 @@
 #     targeting `master`, and extended the settings health check to
 #     report `AUTOMATION_APP_ID` and `AUTOMATION_APP_PRIVATE_KEY`
 #     configuration status.
+#   - 2026-12-29: classified all terminal non-success CI & Security Checks
+#     conclusions (failure, cancelled, timed_out, skipped, action_required,
+#     startup_failure) as blocked instead of waiting for CI.
 #
 # AI AGENT NOTES:
 #   - Keep this workflow cheap: it reads metadata and bare Git objects,
@@ -547,6 +550,9 @@ jobs:
                 2>&1 || true
             elif [[ "$CI_CONCLUSION" == "failure" ]]; then
               echo "| #$PR_NUM | $PR_TITLE | $IS_DRAFT | $MERGEABLE | ❌ failed | 🔧 Jules CI Fixer should intervene |" >> "$GITHUB_STEP_SUMMARY"
+              BLOCKED_COUNT=$((BLOCKED_COUNT + 1))
+            elif [[ "$CI_CONCLUSION" == "cancelled" || "$CI_CONCLUSION" == "timed_out" || "$CI_CONCLUSION" == "skipped" || "$CI_CONCLUSION" == "action_required" || "$CI_CONCLUSION" == "startup_failure" ]]; then
+              echo "| #$PR_NUM | $PR_TITLE | $IS_DRAFT | $MERGEABLE | ❌ $CI_CONCLUSION | 🚫 Blocked — CI gate concluded \`$CI_CONCLUSION\` |" >> "$GITHUB_STEP_SUMMARY"
               BLOCKED_COUNT=$((BLOCKED_COUNT + 1))
             else
               echo "| #$PR_NUM | $PR_TITLE | $IS_DRAFT | $MERGEABLE | ⏳ $CI_RUN_STATUS | Waiting for CI |" >> "$GITHUB_STEP_SUMMARY"
