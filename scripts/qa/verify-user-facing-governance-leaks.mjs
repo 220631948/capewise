@@ -81,6 +81,7 @@ const SCAN_ROOTS = [
   'functions/src', // Cloud Functions: responses returned to clients
   'bin',           // capewise-mcp CLI output
   'index.html',    // first-paint document shell
+  'public',        // static landing pages and public assets served directly
 ];
 
 /** Directory names that are always artifacts or tooling state, at any depth. */

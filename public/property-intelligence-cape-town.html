@@ -28,10 +28,11 @@
   a{color:var(--primary);text-decoration:none} a:hover{text-decoration:underline}
   .container{max-width:720px;margin:0 auto;padding:0 1.5rem}
   header{background:var(--surface-900);border-bottom:1px solid var(--surface-800);position:sticky;top:0;z-index:10}
-  header .container{display:flex;align-items:center;justify-content:space-between;padding:1rem 0}
+  header .container{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:0.75rem 1.25rem;padding:1rem 1.5rem}
   .brand{font-weight:800;font-size:1.25rem;letter-spacing:-0.02em}
   .brand span{color:var(--primary)}
-  nav a{margin-left:1.25rem;font-size:0.9rem;color:var(--surface-400);font-weight:600}
+  nav{display:flex;flex-wrap:wrap;gap:0.5rem 1rem}
+  nav a{font-size:0.9rem;color:var(--surface-400);font-weight:600}
   nav a:hover{color:var(--text)}
   main{padding:3rem 0}
   h1{font-size:2rem;font-weight:800;line-height:1.2;letter-spacing:-0.02em;margin:0 0 1rem}
@@ -41,8 +42,11 @@
   ul{color:var(--surface-300);padding-left:1.25rem;margin:0 0 1rem}
   li{margin:0.35rem 0}
   .badge{display:inline-block;font-size:0.75rem;font-weight:700;text-transform:uppercase;letter-spacing:0.05em;padding:0.2rem 0.5rem;border-radius:4px;border:1px solid var(--primary);color:var(--primary);margin-bottom:1rem}
-  .cta{display:inline-block;background:var(--primary);color:#fff;font-weight:700;padding:0.7rem 1.4rem;border-radius:8px;margin-top:1rem}
-  .cta:hover{opacity:0.9}
+  .cta-row{display:flex;flex-wrap:wrap;align-items:center;gap:0.75rem;margin-top:1.25rem}
+  .cta{display:inline-block;background:var(--primary);color:#fff;font-weight:700;padding:0.7rem 1.4rem;border-radius:8px}
+  .cta:hover{opacity:0.9;text-decoration:none}
+  .cta-secondary{display:inline-block;padding:0.7rem 1.2rem;border:1px solid var(--surface-800);border-radius:8px;color:var(--surface-300);font-weight:600}
+  .cta-secondary:hover{border-color:var(--primary);color:var(--text);text-decoration:none}
   .card{background:var(--surface-900);border:1px solid var(--surface-800);border-radius:10px;padding:1.25rem;margin:1.25rem 0}
   .muted{color:var(--surface-400);font-size:0.85rem}
   footer{border-top:1px solid var(--surface-800);padding:2rem 0;margin-top:3rem;color:var(--surface-400);font-size:0.85rem}
@@ -54,8 +58,11 @@
     <a href="/" class="brand">Cape<span>Wise</span></a>
     <nav>
       <a href="/">Home</a>
-      <a href="/sources">Data Catalog</a>
       <a href="/app/map">Live Map</a>
+      <a href="/rates">Rates Calculator</a>
+      <a href="/verify">Verify Report</a>
+      <a href="/pilot">Pilot</a>
+      <a href="/sources">Data Catalog</a>
     </nav>
   </div>
 </header>
@@ -69,9 +76,9 @@
     <ul>
       <li><strong>3D cadastral mapping</strong> &mdash; parcel layers with building extrusions on a MapLibre canvas.</li>
       <li><strong>Zoning screening</strong> &mdash; DMS 2015 scheme codes (SR1, SR2, GB1, GB5, MU1, MU3).</li>
-      <li><strong>Rates modelling</strong> &mdash; FY2025 sliding-tier monthly rates via coctFY2025().</li>
+      <li><strong>Rates modelling</strong> &mdash; FY2025 Cape Town sliding-tier monthly rates with residential exemption (<a href="/rates">try the rates calculator</a>).</li>
       <li><strong>Feasibility &amp; acquisition</strong> &mdash; 10-stage deal pipeline and pre-feasibility scoring (sign-in).</li>
-      <li><strong>Due diligence</strong> &mdash; SHA-256 report fingerprints and cryptographic dossier seals.</li>
+      <li><strong>Due diligence</strong> &mdash; SHA-256 report fingerprints and cryptographic dossier seals (<a href="/verify">verify a report</a>).</li>
     </ul>
   </div>
 
@@ -95,10 +102,17 @@
   </div>
 
   <p class="muted">Data jurisdiction: City of Cape Town / Western Cape. Spatial standard: EPSG:4326 / EPSG:3857.</p>
-  <a href="/app/map" class="cta">Open the property intelligence map</a>
+  <div class="cta-row">
+    <a href="/app/map" class="cta">Open the property intelligence map</a>
+    <a href="/rates" class="cta-secondary">Model FY2025 rates</a>
+    <a href="/pilot" class="cta-secondary">Request a pilot</a>
+  </div>
 </main>
 <footer class="container">
-  CapeWise &middot; <a href="/cadastral-mapping-cape-town">Cadastral mapping</a> &middot;
+  CapeWise &middot; <a href="/rates">Rates calculator</a> &middot;
+  <a href="/verify">Verify report</a> &middot;
+  <a href="/pilot">Pilot programme</a> &middot;
+  <a href="/cadastral-mapping-cape-town">Cadastral mapping</a> &middot;
   <a href="/zoning-screening-cape-town">Zoning screening</a> &middot;
   <a href="/municipal-rates-modelling-cape-town">Municipal rates modelling</a>
 </footer>

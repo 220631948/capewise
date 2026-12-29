@@ -6,6 +6,9 @@ Allow: /sources/*
 Allow: /sign-in
 Allow: /sign-up
 Allow: /register-tenant
+Allow: /rates
+Allow: /pilot
+Allow: /verify
 Allow: /app/map
 Disallow: /app/
 Disallow: /api/
