@@ -43,16 +43,22 @@
  *   - 2026-11-11: Sole scroll owner for drawer content (scroll-p-6 keeps focused
  *     anchors clear of the sticky badge bar); the nested scroll container in
  *     RightDetailDrawer was removed so the drawer never shows two scrollbars.
+ *   - 2026-12-28: Migrated to shared NonModalDrawer (@radix-ui/react-dialog,
+ *     modal={false}, portal={false}, showOverlay={false}) with NonModalDrawerTitle
+ *     for WCAG 2.2 SC 2.4.3 focus restoration and SC 2.1.1 Escape dismissal.
  * ============================================================
  */
 import { useCallback, useEffect, useRef, type FC, type ReactNode } from 'react';
 import { X } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
+import { NonModalDrawer, NonModalDrawerTitle } from '@/components/ui/Sheet';
 import { Tabs } from '@/components/ui/Tabs';
 import { cn } from '@/lib/utils';
 import { DrawerTabBar } from './DrawerTabBar';
 import { resolveValidDrawerTab, type CanonicalDrawerTab, type DrawerTab } from './types';
 import { useFocusRestoration } from '@/hooks/useFocusRestoration';
+
+const OPEN_MODAL_SELECTOR = '[role="dialog"][aria-modal="true"],[role="alertdialog"],[aria-modal="true"]';
 
 export interface DrawerShellProps {
   /** Whether the drawer is open (parent controls conditional render). */
@@ -73,6 +79,8 @@ export interface DrawerShellProps {
   annotationCount?: number;
   /** Assembled parcels badge count for the Deals tab. */
   assembledParcelsCount?: number;
+  /** Optional fallback selector for focus restoration when trigger is unavailable. */
+  fallbackFocusSelector?: string;
   /** Section content rendered in the scrollable content area. */
   children?: React.ReactNode;
   className?: string;
@@ -88,6 +96,7 @@ export const DrawerShell: FC<DrawerShellProps> = ({
   headerRight,
   annotationCount = 0,
   assembledParcelsCount = 0,
+  fallbackFocusSelector,
   className,
   children,
 }) => {
@@ -101,6 +110,7 @@ export const DrawerShell: FC<DrawerShellProps> = ({
     containerRef,
     initialFocusRef: headingRef,
     focusOnOpen: 'when-unanchored',
+    fallbackFocus: fallbackFocusSelector,
   });
 
   const handleClose = useCallback(() => {
@@ -124,11 +134,28 @@ export const DrawerShell: FC<DrawerShellProps> = ({
     }
   }, [isOpen, isTabAvailable, resolvedValue, activeTab, onTabChange]);
 
-  if (!isOpen) return null;
+  const handleOpenAutoFocus = useCallback((event: Event) => {
+    event.preventDefault();
+    if (typeof document !== 'undefined' && !document.querySelector(OPEN_MODAL_SELECTOR)) {
+      headingRef.current?.focus({ preventScroll: true });
+    }
+  }, []);
 
   return (
-    <div
+    <NonModalDrawer
       ref={containerRef}
+      open={isOpen}
+      onOpenChange={(next) => {
+        if (!next) {
+          handleClose();
+        } else {
+          setIsOpen(true);
+        }
+      }}
+      portal={false}
+      showOverlay={false}
+      fallbackFocusSelector={fallbackFocusSelector}
+      onOpenAutoFocus={handleOpenAutoFocus}
       className={cn(
         'relative w-full min-w-0 bg-elevated/95 backdrop-blur-md border-l border-border-default/80 shadow-2xl flex flex-col h-full outline-none overflow-hidden',
         className,
@@ -146,13 +173,15 @@ export const DrawerShell: FC<DrawerShellProps> = ({
 
       {/* Header Action Bar */}
       <div className="min-h-14 py-1.5 flex flex-wrap items-center justify-between gap-x-2 gap-y-1 px-4 border-b border-border-default/80 shrink-0 bg-elevated/90 backdrop-blur-md min-w-0">
-        <h2
-          ref={headingRef}
-          tabIndex={-1}
-          className="font-semibold text-fg-primary text-sm flex items-center gap-2 min-w-0 pr-2 flex-1 outline-none focus-visible:ring-2 focus-visible:ring-focus-ring rounded"
-        >
-          <span className="tabular-nums font-mono font-bold break-words">{title}</span>
-        </h2>
+        <NonModalDrawerTitle asChild>
+          <h2
+            ref={headingRef}
+            tabIndex={-1}
+            className="font-semibold text-fg-primary text-sm flex items-center gap-2 min-w-0 pr-2 flex-1 outline-none focus-visible:ring-2 focus-visible:ring-focus-ring rounded"
+          >
+            <span className="tabular-nums font-mono font-bold break-words">{title}</span>
+          </h2>
+        </NonModalDrawerTitle>
 
         <div className="flex items-center gap-1.5 shrink-0 min-w-0 ml-auto flex-wrap justify-end">
           {headerRight}
@@ -193,6 +222,6 @@ export const DrawerShell: FC<DrawerShellProps> = ({
           {children}
         </div>
       </Tabs>
-    </div>
+    </NonModalDrawer>
   );
 };

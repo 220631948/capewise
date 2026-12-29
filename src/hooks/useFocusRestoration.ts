@@ -54,7 +54,7 @@ import {
   type ActiveMajorOverlayId,
 } from '@/store/overlayRegistryStore';
 
-const OPEN_MODAL_SELECTOR = '[role="dialog"],[role="alertdialog"],[aria-modal="true"]';
+const OPEN_MODAL_SELECTOR = '[role="dialog"][aria-modal="true"],[role="alertdialog"],[aria-modal="true"]';
 
 export const DEFAULT_WORKSPACE_FALLBACK_SELECTORS: readonly string[] = [
   '#map-canvas canvas[tabindex]',

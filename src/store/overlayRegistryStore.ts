@@ -61,7 +61,7 @@
 import { useEffect, useRef } from 'react';
 import { create } from 'zustand';
 
-const OPEN_MODAL_SELECTOR = '[role="dialog"],[role="alertdialog"],[aria-modal="true"]';
+const OPEN_MODAL_SELECTOR = '[role="dialog"][aria-modal="true"],[role="alertdialog"],[aria-modal="true"]';
 
 function captureActiveTriggerElement(): HTMLElement | null {
   if (typeof document === 'undefined') return null;

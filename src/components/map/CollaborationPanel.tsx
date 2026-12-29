@@ -40,6 +40,9 @@
  *     Google Meet REST API provisioning via googleMeetService; replaced unclickable
  *     Team Workspace card with interactive Share Current Map View controls and combined
  *     Meet + map invite copying.
+ *   - 2026-12-28: Migrated to shared NonModalDrawer (@radix-ui/react-dialog, modal={false},
+ *     portal={false}, showOverlay={false}) with NonModalDrawerTitle for WCAG 2.2
+ *     SC 2.1.1 Escape dismissal and SC 2.4.3 focus restoration.
  *
  * AI AGENT NOTES:
  *   - Never fall back to synthetic or randomly generated meet.google.com URLs.
@@ -62,6 +65,8 @@ import {
 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { InlineAlert } from '@/components/ui/InlineAlert';
+import { NonModalDrawer, NonModalDrawerTitle } from '@/components/ui/Sheet';
+import { cn } from '@/lib/utils';
 import { useAuth } from '@/contexts/AuthContext';
 import {
   buildSpatialReviewInviteText,
@@ -74,17 +79,23 @@ const COLLABORATION_TRIGGER_FALLBACK =
   'button[aria-label="Map utilities — Spatial Meet and Rates Calculator"]';
 
 export interface CollaborationPanelProps {
+  open?: boolean;
   onClose?: () => void;
   getShareUrl?: () => string;
   onShareMapLink?: () => Promise<boolean | void> | boolean | void;
+  className?: string;
+  fallbackFocusSelector?: string;
 }
 
 type CopiedTarget = 'meet' | 'invite' | 'map' | null;
 
 export const CollaborationPanel: React.FC<CollaborationPanelProps> = ({
+  open = true,
   onClose,
   getShareUrl,
   onShareMapLink,
+  className,
+  fallbackFocusSelector,
 }) => {
   const { googleAccessToken, signInWithGoogle } = useAuth();
 
@@ -102,12 +113,12 @@ export const CollaborationPanel: React.FC<CollaborationPanelProps> = ({
   const headingRef = useRef<HTMLHeadingElement | null>(null);
 
   const { restoreFocus } = useFocusRestoration({
-    isOpen: Boolean(onClose),
+    isOpen: Boolean(open && onClose),
     overlayId: 'collaboration-panel',
     containerRef,
     initialFocusRef: headingRef,
     focusOnOpen: 'when-unanchored',
-    fallbackFocus: COLLABORATION_TRIGGER_FALLBACK,
+    fallbackFocus: fallbackFocusSelector ?? COLLABORATION_TRIGGER_FALLBACK,
   });
 
   const handleClose = useCallback(() => {
@@ -266,17 +277,29 @@ export const CollaborationPanel: React.FC<CollaborationPanelProps> = ({
   const canShareMapView = Boolean(onShareMapLink || getShareUrl);
 
   return (
-    <div ref={containerRef} className="flex flex-col h-full bg-surface-50 rounded-2xl overflow-hidden">
+    <NonModalDrawer
+      ref={containerRef}
+      open={open}
+      onOpenChange={(next) => {
+        if (!next) handleClose();
+      }}
+      portal={false}
+      showOverlay={false}
+      fallbackFocusSelector={fallbackFocusSelector ?? COLLABORATION_TRIGGER_FALLBACK}
+      className={cn('flex flex-col h-full bg-surface-50 rounded-2xl overflow-hidden', className)}
+    >
       <div className="flex items-center justify-between px-4 py-3 border-b border-surface-200">
         <div className="flex items-center gap-2 text-surface-900">
           <Users className="w-5 h-5 text-primary-600 shrink-0" aria-hidden="true" />
-          <h2
-            ref={headingRef}
-            tabIndex={-1}
-            className="font-bold text-sm outline-none focus-visible:ring-2 focus-visible:ring-focus-ring rounded"
-          >
-            Spatial Meet &amp; Share
-          </h2>
+          <NonModalDrawerTitle asChild>
+            <h2
+              ref={headingRef}
+              tabIndex={-1}
+              className="font-bold text-sm outline-none focus-visible:ring-2 focus-visible:ring-focus-ring rounded"
+            >
+              Spatial Meet &amp; Share
+            </h2>
+          </NonModalDrawerTitle>
         </div>
         {onClose && (
           <button
@@ -512,6 +535,6 @@ export const CollaborationPanel: React.FC<CollaborationPanelProps> = ({
           </InlineAlert>
         )}
       </div>
-    </div>
+    </NonModalDrawer>
   );
 };

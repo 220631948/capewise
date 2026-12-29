@@ -86,13 +86,15 @@ import {
 } from '@/hooks/useCadastreComparables';
 import { useFocusRestoration } from '@/hooks/useFocusRestoration';
 import { ConfidenceBadge } from '@/components/ui/ConfidenceBadge';
+import { NonModalDrawer, NonModalDrawerTitle } from '@/components/ui/Sheet';
 import { cn } from '@/lib/utils';
 import { formatCurrency } from '@/utils/formatters';
 
-const OPEN_MODAL_SELECTOR = '[role="dialog"],[role="alertdialog"],[aria-modal="true"]';
+const OPEN_MODAL_SELECTOR = '[role="dialog"][aria-modal="true"],[role="alertdialog"],[aria-modal="true"]';
 
 export interface ComparableSalesPanelProps {
   className?: string;
+  isOpen?: boolean;
   parcelId?: string;
   erfNumber?: string;
   parcelCoordinates?: [number, number]; // [lng, lat] EPSG:4326
@@ -103,6 +105,7 @@ export interface ComparableSalesPanelProps {
   sampleSales?: ComparableSale[];
   onSelectCandidate?: (candidate: ComparableSale) => void;
   onClose?: () => void;
+  fallbackFocusSelector?: string;
 }
 
 function toExternalCandidates(sales: ComparableSale[]): ComparableCandidateInput[] {
@@ -130,6 +133,7 @@ function toExternalCandidates(sales: ComparableSale[]): ComparableCandidateInput
 
 export const ComparableSalesPanel: React.FC<ComparableSalesPanelProps> = ({
   className,
+  isOpen = true,
   parcelId: propParcelId,
   erfNumber: propErfNumber,
   parcelCoordinates: propCoords,
@@ -140,6 +144,7 @@ export const ComparableSalesPanel: React.FC<ComparableSalesPanelProps> = ({
   sampleSales,
   onSelectCandidate,
   onClose,
+  fallbackFocusSelector,
 }) => {
   const detailContext = useOptionalParcelDetail();
   const parcel = detailContext?.parcel ?? null;
@@ -196,10 +201,11 @@ export const ComparableSalesPanel: React.FC<ComparableSalesPanelProps> = ({
   const isDismissible = Boolean(onClose);
 
   const { restoreFocus } = useFocusRestoration({
-    isOpen: isDismissible,
+    isOpen: Boolean(isOpen && isDismissible),
     containerRef,
     initialFocusRef: headingRef,
     focusOnOpen: 'when-unanchored',
+    fallbackFocus: fallbackFocusSelector,
   });
 
   const handleClose = useCallback(() => {
@@ -209,9 +215,9 @@ export const ComparableSalesPanel: React.FC<ComparableSalesPanelProps> = ({
   }, [restoreFocus, onClose]);
 
   useEffect(() => {
-    if (!onClose) return;
+    if (!onClose || !isOpen) return;
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape') return;
+      if (event.key !== 'Escape' || event.defaultPrevented) return;
       const target = event.target as HTMLElement | null;
       if (
         target &&
@@ -232,7 +238,7 @@ export const ComparableSalesPanel: React.FC<ComparableSalesPanelProps> = ({
     return () => {
       window.removeEventListener('keydown', handleKeyDown);
     };
-  }, [onClose, handleClose]);
+  }, [onClose, isOpen, handleClose]);
 
   const externalCandidates = useMemo(
     () => (Array.isArray(sampleSales) ? toExternalCandidates(sampleSales) : null),
@@ -324,16 +330,18 @@ export const ComparableSalesPanel: React.FC<ComparableSalesPanelProps> = ({
     );
   }
 
-  return (
-    <div
-      ref={containerRef}
-      className={cn(
-        'p-4 rounded-xl bg-elevated border border-border-default space-y-4',
-        className
-      )}
-      role="region"
-      aria-label="Comparable Market Analysis Studio"
+  const headingElement = (
+    <h3
+      ref={headingRef}
+      tabIndex={isDismissible ? -1 : undefined}
+      className="text-sm font-semibold text-fg-primary outline-none focus-visible:ring-2 focus-visible:ring-focus-ring rounded"
     >
+      Comparable Market Analysis (CMA)
+    </h3>
+  );
+
+  const panelInner = (
+    <>
       {/* Header */}
       <div className="flex items-center justify-between pb-2 border-b border-border-default gap-2 flex-wrap">
         <div className="flex items-center gap-2">
@@ -341,13 +349,11 @@ export const ComparableSalesPanel: React.FC<ComparableSalesPanelProps> = ({
             <TrendingUp className="w-4 h-4" aria-hidden="true" />
           </div>
           <div>
-            <h3
-              ref={headingRef}
-              tabIndex={isDismissible ? -1 : undefined}
-              className="text-sm font-semibold text-fg-primary outline-none focus-visible:ring-2 focus-visible:ring-focus-ring rounded"
-            >
-              Comparable Market Analysis (CMA)
-            </h3>
+            {onClose ? (
+              <NonModalDrawerTitle asChild>{headingElement}</NonModalDrawerTitle>
+            ) : (
+              headingElement
+            )}
             <p className="text-xs text-fg-secondary">
               Cadastre-backed nearby parcel benchmark &amp; CoCT FY2025 roll variance
             </p>
@@ -622,6 +628,41 @@ export const ComparableSalesPanel: React.FC<ComparableSalesPanelProps> = ({
           </div>
         )}
       </div>
+    </>
+  );
+
+  if (onClose) {
+    return (
+      <NonModalDrawer
+        ref={containerRef}
+        open={isOpen}
+        onOpenChange={(open) => {
+          if (!open) handleClose();
+        }}
+        portal={false}
+        showOverlay={false}
+        fallbackFocusSelector={fallbackFocusSelector}
+        className={cn(
+          'p-4 rounded-xl bg-elevated border border-border-default space-y-4',
+          className
+        )}
+      >
+        {panelInner}
+      </NonModalDrawer>
+    );
+  }
+
+  return (
+    <div
+      ref={containerRef}
+      className={cn(
+        'p-4 rounded-xl bg-elevated border border-border-default space-y-4',
+        className
+      )}
+      role="region"
+      aria-label="Comparable Market Analysis Studio"
+    >
+      {panelInner}
     </div>
   );
 };

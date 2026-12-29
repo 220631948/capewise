@@ -69,6 +69,9 @@ function setupDom(): DomHarness {
     HTMLElement: g.HTMLElement,
     Element: g.Element,
     Node: g.Node,
+    NodeFilter: g.NodeFilter,
+    DocumentFragment: g.DocumentFragment,
+    MutationObserver: g.MutationObserver,
     SVGElement: g.SVGElement,
     Event: g.Event,
     CustomEvent: g.CustomEvent,
@@ -98,6 +101,9 @@ function setupDom(): DomHarness {
   g.HTMLElement = dom.window.HTMLElement;
   g.Element = dom.window.Element;
   g.Node = dom.window.Node;
+  g.NodeFilter = dom.window.NodeFilter;
+  g.DocumentFragment = dom.window.DocumentFragment;
+  g.MutationObserver = dom.window.MutationObserver;
   g.SVGElement = dom.window.SVGElement;
   g.Event = dom.window.Event;
   g.CustomEvent = dom.window.CustomEvent;
@@ -564,7 +570,7 @@ describe('useFocusRestoration & overlay registry lifecycle', () => {
     input.focus();
     await act(async () => {
       input.dispatchEvent(
-        new harness!.dom.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }),
+        new harness!.dom.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }),
       );
     });
     assert.equal(
@@ -577,7 +583,7 @@ describe('useFocusRestoration & overlay registry lifecycle', () => {
     closeBtn.focus();
     await act(async () => {
       closeBtn.dispatchEvent(
-        new harness!.dom.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }),
+        new harness!.dom.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }),
       );
     });
 
