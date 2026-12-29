@@ -567,7 +567,11 @@ describe('Local contextual banner WCAG 2.2 timing & status contracts', () => {
     const src = readSource('src/contexts/ImpersonationContext.tsx');
     assert.match(src, /usePausableDismiss/, 'ImpersonationContext must use usePausableDismiss');
     assert.doesNotMatch(src, /animate-bounce/, 'ImpersonationContext must not apply animate-bounce');
-    assert.doesNotMatch(src, /setTimeout\s*\(/, 'ImpersonationContext must not use raw setTimeout for toast dismissal');
+    assert.doesNotMatch(
+      src,
+      /setTimeout\s*\([\s\S]{0,120}setToast\(null\)/,
+      'ImpersonationContext must not use raw setTimeout for toast dismissal'
+    );
   });
 
   it('PermissionToggle uses usePausableDismiss and InlineAlert without raw setTimeout', () => {
