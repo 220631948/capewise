@@ -141,6 +141,11 @@ const GoogleNearbyPlaces = lazy(() =>
 const UdzTaxSimulatorStudio = lazy(() =>
   import('@/components/tax/UdzTaxSimulatorStudio').then((m) => ({ default: m.UdzTaxSimulatorStudio }))
 );
+const BulkServicesDcEstimator = lazy(() =>
+  import('@/components/planning/BulkServicesDcEstimator').then((m) => ({
+    default: m.BulkServicesDcEstimator,
+  }))
+);
 const PropertyWorkspacePanel = lazy(() =>
   import('@/components/workspace/PropertyWorkspacePanel').then((m) => ({ default: m.PropertyWorkspacePanel }))
 );
@@ -444,6 +449,7 @@ const ParcelDetailPageContent = () => {
     { id: 'zoning', label: 'Zoning & Land Use' },
     { id: 'subdivision', label: 'Subdivision & Conveyancing' },
     { id: 'tax_udz', label: 'Tax & UDZ' },
+    { id: 'bulk_services_dc', label: 'Bulk Services DC' },
     { id: 'risk', label: 'Risk Analysis' },
     { id: 'market', label: 'Market & Valuation' },
     { id: 'future_ml', label: '🤖 ML Future Projection' },
@@ -1230,6 +1236,23 @@ const ParcelDetailPageContent = () => {
                       : undefined
                   }
                   onNavigateMapZone={() => navigate('/app/map', { state: { activateLayers: ['cct-udz-boundary'] } })}
+                />
+              </Suspense>
+          </TabsContent>
+          <TabsContent value="bulk_services_dc" className="mt-0 space-y-6 bg-elevated rounded-lg border border-border-default p-6 shadow-sm">
+              <Suspense fallback={<TabPanelSkeleton heightClass="h-80" />}>
+                <BulkServicesDcEstimator
+                  parcel={
+                    parcelData
+                      ? {
+                          erfNumber: parcelData.erfNumber,
+                          suburb: parcelData.suburb,
+                          allotmentArea: parcelData.allotmentArea,
+                          zoning: parcelData.zoning,
+                          areaSqm: parcelData.properties?.SHAPE_Area,
+                        }
+                      : null
+                  }
                 />
               </Suspense>
           </TabsContent>
