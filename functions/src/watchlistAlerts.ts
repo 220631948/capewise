@@ -698,7 +698,10 @@ export async function checkWatchlists(
       watchlistId: candidate.watchlistId,
       ownerUid: candidate.ownerUid,
       erfNumber,
-      allotmentArea: property.allotmentArea || 'Unknown',
+      allotmentArea:
+        typeof property.allotmentArea === 'string' && property.allotmentArea
+          ? property.allotmentArea
+          : 'Unknown',
       matchedAt: now,
       read: false,
     };
