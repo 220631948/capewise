@@ -364,12 +364,16 @@ import {
 initServerSentry();
 
 let activeHttpServer: http.Server | null = null;
+let activeTenantOverlayWorker: TenantOverlayWorkerHandle | null = null;
 
 // Capture unhandled rejections / uncaught exceptions (while suppressing benign
 // local missing-ADC rejections) and flush Sentry cleanly on graceful shutdown.
 registerServerProcessErrorHandlers({
   onShutdown: async (signal) => {
     console.log(`[SERVER] Received ${signal}, shutting down gracefully...`);
+    if (activeTenantOverlayWorker) {
+      await activeTenantOverlayWorker.stop();
+    }
     if (activeHttpServer) {
       await new Promise<void>((resolve) => {
         activeHttpServer?.close(() => resolve());
@@ -477,12 +481,14 @@ import { createCadastrePmtilesDescriptorHandler } from './src/services/tiles/pmt
 import { createPropertiesTileFallbackHandler } from './src/server/routes/propertiesTileFallbackRoute.ts';
 import { createStaticThumbnailHandler } from './src/server/routes/staticThumbnailRoute.ts';
 import {
+  createRecomputeTilesHandler,
   createTenantOverlayDescriptorHandler,
   createTenantOverlayRebuildHandler,
 } from './src/server/routes/tenantOverlayRoutes.ts';
 import {
   createAzureTenantOverlayBlobStore,
   startTenantOverlayWorker,
+  type TenantOverlayWorkerHandle,
 } from './src/backend/tenantOverlayWorker.ts';
 import { createPropertyTileService } from './src/server/tiles/propertyTileService.ts';
 import { PmtilesCadastreService } from './src/services/spatial/pmtilesCadastreService.ts';
@@ -1505,47 +1511,14 @@ async function startServer() {
     }
   });
 
-  app.post('/api/recompute-tiles', requireAuth(), async (req, res) => {
-    const db = getDb();
-    if (!getAdminApp() || !db) return res.status(500).json({error: 'Firebase Admin not initialized'});
-
-    const { tenantId, dataCollection } = req.body;
-
-    try {
-      // Bearer verify + identity resolution handled by requireAuth (Phase 2).
-      const { isSuperAdmin: isSuper, tenantId: callerTenantId } = (req as AuthedRequest).auth.identity;
-
-      // Require explicit tenantId for non-super callers to prevent cross-tenant mutation
-      if (!isSuper) {
-        if (!tenantId) {
-          return res.status(400).json({ error: "tenantId is required for this operation", code: 'TENANT_ID_REQUIRED' });
-        }
-        if (callerTenantId !== tenantId) {
-          return res.status(403).json({ error: "Forbidden: Cannot recompute tiles for a different tenant" });
-        }
-      }
-
-      const targetTenant = tenantId || callerTenantId;
-      console.log(`Triggering vector tile recomputation for ${dataCollection} in tenant ${targetTenant}...`);
-      // In a real environment, this would call tippecanoe or a tile server API
-      // Here we just simulate success
-      setTimeout(async () => {
-        if (db) {
-          await db.collection('system_events').add({
-            type: 'TILE_RECOMPUTED',
-            collection: dataCollection,
-            tenantId: targetTenant,
-            status: 'completed',
-            timestamp: FieldValue.serverTimestamp()
-          });
-        }
-      }, 2000);
-
-      res.json({ success: true, message: "Tile recomputation triggered successfully." });
-    } catch (err) {
-      sendSafeError(res, err);
-    }
-  });
+  app.post(
+    '/api/recompute-tiles',
+    adminWriteLimiter,
+    requireAuth(),
+    createRecomputeTilesHandler({
+      getDb: () => (getAdminApp() ? (getDb() as any) : null),
+    }),
+  );
 
   // ============================================================
   // SEAM: /api/search — server vs src/backend/searchApi.ts
@@ -5265,12 +5238,15 @@ async function startServer() {
   const overlayAzureCfg = getAzureStorageConfig();
   const overlayDb = getDb();
   if (overlayAzureCfg && overlayDb) {
-    startTenantOverlayWorker({
+    activeTenantOverlayWorker = startTenantOverlayWorker({
       db: overlayDb as any,
       blobStore: createAzureTenantOverlayBlobStore({
         connectionString: overlayAzureCfg.connectionString,
         container: overlayAzureCfg.container,
       }),
+      captureException: (err, context) => {
+        captureServerException(err, context);
+      },
     });
   }
 

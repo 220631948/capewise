@@ -154,11 +154,76 @@ export const DataStatusDashboard: React.FC = () => {
   const { toast } = useToast();
   const { user } = useAuth();
   const [sources, setSources] = useState(() => SOURCES.map((s) => ({ ...s })));
+  const [isQueuingRecompute, setIsQueuingRecompute] = useState(false);
+  const [lastQueuedJob, setLastQueuedJob] = useState<{
+    jobId: string;
+    status: string;
+    queuedAt: string;
+  } | null>(null);
   const activeLiveSources = sources.filter(s => s.type === 'live' && s.status === 'healthy').length;
   const degradedSources = sources.filter(s => s.status === 'degraded').length;
   const failedSources = sources.filter(s => s.status === 'failed').length;
   const pendingSources = sources.filter(s => s.status === 'unavailable').length;
-  const tenantId = (user as any)?.tenantId || 'unknown';
+  const tenantId = (user as { tenantId?: string } | null)?.tenantId || undefined;
+
+  const handleQueueTileRecompute = async () => {
+    if (isQueuingRecompute) return;
+    setIsQueuingRecompute(true);
+    try {
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+      const authUser = user as { getIdToken?: () => Promise<string> } | null;
+      if (authUser && typeof authUser.getIdToken === 'function') {
+        const token = await authUser.getIdToken();
+        if (token) {
+          headers.Authorization = `Bearer ${token}`;
+        }
+      }
+      const payload: Record<string, unknown> = { dataCollection: 'wcgp_cadastre' };
+      if (tenantId) {
+        payload.tenantId = tenantId;
+      }
+      const resp = await fetch('/api/recompute-tiles', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify(payload),
+      });
+      const data = (await resp.json()) as {
+        jobId?: string;
+        status?: string;
+        message?: string;
+        error?: string;
+      };
+      if (resp.ok && data.jobId) {
+        const jobStatus = data.status || 'pending';
+        setLastQueuedJob({
+          jobId: data.jobId,
+          status: jobStatus,
+          queuedAt: new Date().toISOString(),
+        });
+        toast({
+          title: 'Tile Recomputation Queued',
+          description: data.message
+            ? `${data.message} (Job ${data.jobId}, status: ${jobStatus})`
+            : `Queued background job ${data.jobId} (${jobStatus}).`,
+          variant: 'default',
+        });
+      } else {
+        toast({
+          title: 'Recomputation Failed',
+          description: data.message || data.error || 'Could not queue tile recomputation job.',
+          variant: 'destructive',
+        });
+      }
+    } catch {
+      toast({
+        title: 'Recomputation Error',
+        description: 'Failed to queue tile recomputation.',
+        variant: 'destructive',
+      });
+    } finally {
+      setIsQueuingRecompute(false);
+    }
+  };
 
   const handleRunValidations = () => {
     const validatedAt = new Date().toISOString();
@@ -279,41 +344,32 @@ export const DataStatusDashboard: React.FC = () => {
           
           <div className="bg-surface-50 border border-surface-200 rounded-xl overflow-hidden shadow-sm">
              <div className="px-5 py-4 border-b border-surface-200 bg-surface-50 flex items-center justify-between">
-                <h2 className="font-semibold text-surface-900">Background Processing (Cloud Functions)</h2>
-                <span className="text-[10px] bg-primary-100 text-primary-700 px-2 py-0.5 rounded-full font-bold uppercase tracking-wider">Simulated</span>
+                <h2 className="font-semibold text-surface-900">Background Processing</h2>
+                <span className="text-[10px] bg-state-info-bg text-state-info px-2 py-0.5 rounded-full font-bold uppercase tracking-wider">Async Queue</span>
              </div>
              <div className="p-6 grid grid-cols-1 md:grid-cols-2 gap-6">
                 <div className="space-y-3">
                    <h3 className="text-sm font-bold text-surface-900">Vector Tile Pipeline</h3>
                    <p className="text-xs text-surface-500 leading-relaxed">
-                      Recompute the vector tile cache if base cadastral data or imported geometries have changed significantly. This process runs as a background job.
+                      Queue a background overlay rebuild when cadastral data or imported geometries change. Updates are processed asynchronously by the background worker.
                    </p>
-                   <button 
-                     onClick={async () => {
-                       try {
-                         const resp = await fetch('/api/recompute-tiles', {
-                           method: 'POST',
-                           headers: { 'Content-Type': 'application/json' },
-                           body: JSON.stringify({ tenantId, dataCollection: 'wcgp_cadastre' })
-                         });
-                         const data = await resp.json();
-                         toast({
-                           title: resp.ok ? "Recomputation Triggered" : "Recomputation Failed",
-                           description: data.message,
-                           variant: resp.ok ? "default" : "destructive"
-                         });
-                       } catch {
-                         toast({
-                           title: "Recomputation Error",
-                           description: "Failed to trigger recomputation",
-                           variant: "destructive"
-                         });
-                       }
+                   <button
+                     type="button"
+                     disabled={isQueuingRecompute}
+                     onClick={() => {
+                       void handleQueueTileRecompute();
                      }}
-                     className="flex items-center gap-2 bg-primary-600 text-white px-4 py-2 rounded-lg text-xs font-bold hover:bg-primary-700 transition-colors shadow-sm shadow-primary-200"
+                     className="flex items-center gap-2 min-h-[44px] bg-primary-600 text-white px-4 py-2 rounded-lg text-xs font-bold hover:bg-primary-700 disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring transition-colors shadow-sm shadow-primary-200"
                    >
-                     <RefreshCw className="h-3.5 w-3.5" /> Recompute wcgp_cadastre tiles
+                     <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+                     {isQueuingRecompute ? 'Queuing Rebuild…' : 'Queue Tile Recomputation'}
                    </button>
+                   {lastQueuedJob && (
+                     <p className="text-xs text-surface-600 bg-surface-100 border border-surface-200 rounded-lg px-3 py-2">
+                       Queued job <span className="font-mono font-semibold text-surface-900">{lastQueuedJob.jobId}</span> — status:{' '}
+                       <span className="font-semibold uppercase text-state-info">{lastQueuedJob.status}</span>
+                     </p>
+                   )}
                 </div>
                 <div className="space-y-3 border-l border-surface-100 md:pl-6">
                    <h3 className="text-sm font-bold text-surface-900">GeoJSON Import Queue</h3>
