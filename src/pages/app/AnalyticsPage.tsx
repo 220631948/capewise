@@ -41,6 +41,7 @@
  *   - 2026-12-25: Migrated deprecated Recharts Cell usages to Sector/Rectangle shape props.
  *   - 2026-12-26: Wrapped all four Recharts visualizations in AccessibleChartContainer with dynamic summaries and sr-only data tables for tooltip-only charts.
  *   - 2026-12-28: Attached Firebase ID bearer token to POST /api/analytics/bigquery, enforced canonical lowercase role checks via normalizeRole, replaced dropped gis:highlight dispatch with React Router buildCameraHandoff navigation to /app/map, replaced raw wcgp-1029 anchor with React Router Link to /app/map, added real BigQuery CSV export via downloadBlob, and removed simulated Python CLI console.
+ *   - 2026-12-29: Added SEED DATA — DEMO labeling and /app/suburbs + /app/areas links to the Embedded AI Analyst card, added AbortController cancellation on region switches, and replaced Settings API key error copy with accurate sign-in, quota, and proxy messages.
  *
  * AI AGENT NOTES:
  *   - When wiring live data, preserve the AnalyticsData shape used by chart components
@@ -2179,12 +2180,28 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
             )}
           </div>
           
-          {/* Note disclosure */}
-          <div className="flex items-center gap-2 mt-4 text-[10px] text-surface-500 relative z-status font-sans">
-            <Info className="h-3.5 w-3.5 text-primary-500 shrink-0" />
-            <span>
-              Live market briefs combine City of Cape Town suburb valuation roll data with on-demand spatial synthesis over the verified bounding box. Formal zoning and valuation figures must be verified with the City of Cape Town.
-            </span>
+          {/* Note disclosure & live data links */}
+          <div className="mt-4 flex flex-col gap-2 text-[10px] text-surface-500 relative z-status font-sans sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex items-center gap-2">
+              <Info className="h-3.5 w-3.5 text-primary-500 shrink-0" />
+              <span>
+                Live market briefs combine City of Cape Town suburb valuation roll data with on-demand spatial synthesis over the verified bounding box. Formal zoning and valuation figures must be verified with the City of Cape Town.
+              </span>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <a
+                href="/app/suburbs"
+                className="inline-flex min-h-[36px] items-center justify-center rounded-md border border-surface-200 bg-surface-50 px-3 py-1.5 text-xs font-semibold text-surface-900 hover:bg-surface-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+              >
+                Live Suburbs
+              </a>
+              <a
+                href="/app/areas"
+                className="inline-flex min-h-[36px] items-center justify-center rounded-md border border-surface-200 bg-surface-50 px-3 py-1.5 text-xs font-semibold text-surface-900 hover:bg-surface-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+              >
+                Live Areas
+              </a>
+            </div>
           </div>
         </div>
           </TabsContent>
