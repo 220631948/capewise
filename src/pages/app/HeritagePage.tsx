@@ -26,11 +26,12 @@
  * ============================================================
  */
 
-import React, { useState, useEffect, useCallback, useContext, useId } from 'react';
-import { useSearchParams } from 'react-router';
+import React, { lazy, Suspense, useState, useEffect, useCallback, useContext, useId } from 'react';
+import { useLocation, useNavigate, useSearchParams } from 'react-router';
 import {
   Landmark,
   ShieldAlert,
+  ShieldCheck,
   AlertTriangle,
   Search,
   FileText,
@@ -38,13 +39,20 @@ import {
   Save,
   Download,
   FolderOpen,
+  Lock,
+  ArrowRight,
 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { useToast } from '@/components/ui/useToast';
+import { useAuth } from '@/contexts/AuthContext';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
 import { useResolvedStatutoryParcel } from '@/hooks/useResolvedStatutoryParcel';
 import { useProjects } from '@/hooks/useProjects';
 import { WorkspaceContext } from '@/contexts/WorkspaceContext';
+import {
+  DOSSIER_TIERS,
+  getPopiaWarrantyNotice,
+} from '@/components/commercial/DossierTierComparisonTable';
 import type { HeritageStatusResult } from '@/services/planning/HeritageService';
 import type { ResolvedStatutoryParcel } from '@/source_connectors/cctOpenDataClient';
 import {
@@ -60,6 +68,12 @@ import {
 } from '@/services/planning/heritageDisclaimer';
 
 export { HERITAGE_STATUTORY_DISCLAIMER };
+
+const CommercialSnapshotCheckoutModal = lazy(() =>
+  import('@/components/commercial/CommercialSnapshotCheckoutModal').then((m) => ({
+    default: m.CommercialSnapshotCheckoutModal,
+  }))
+);
 
 export interface HeritageScreeningResult {
   parcelId: string;
@@ -83,6 +97,10 @@ function deriveRequiredApprovals(
 export const HeritagePage: React.FC = () => {
   useRouteMeta({ title: 'Heritage Overlay Screener — CapeWise GIS' });
   const { toast } = useToast();
+  const { user, isAuthReady } = useAuth();
+  const isGuest = !user;
+  const navigate = useNavigate();
+  const location = useLocation();
   const [searchParams] = useSearchParams();
   const workspace = useContext(WorkspaceContext);
   const { projects } = useProjects();
@@ -104,6 +122,8 @@ export const HeritagePage: React.FC = () => {
   const [saving, setSaving] = useState<boolean>(false);
   const [exportingPdf, setExportingPdf] = useState<boolean>(false);
   const [persistenceError, setPersistenceError] = useState<string | null>(null);
+  const [savedDossierRequiresSignIn, setSavedDossierRequiresSignIn] = useState<boolean>(false);
+  const [checkoutOpen, setCheckoutOpen] = useState<boolean>(false);
   const [result, setResult] = useState<HeritageScreeningResult | null>(null);
 
   useEffect(() => {
@@ -180,9 +200,40 @@ export const HeritagePage: React.FC = () => {
     },
   });
 
+  const redirectToSignInForHeritage = useCallback(
+    (preserveCurrentSearch = false) => {
+      const activeErf = (result?.erfNumber || erfInput).trim();
+      const search = preserveCurrentSearch
+        ? location.search
+        : activeErf
+          ? `?erf=${encodeURIComponent(activeErf)}`
+          : '';
+      navigate('/sign-in', {
+        state: {
+          from: {
+            pathname: '/app/heritage',
+            search,
+            hash: '',
+          },
+        },
+      });
+    },
+    [erfInput, location.search, navigate, result?.erfNumber]
+  );
+
   // Hydrate saved heritage dossier if navigated with ?projectId=...&dossierId=...
   useEffect(() => {
-    if (!urlProjectId || !urlDossierId) return;
+    if (!urlProjectId || !urlDossierId) {
+      setSavedDossierRequiresSignIn(false);
+      return;
+    }
+    if (!isAuthReady) return;
+    if (!user) {
+      setSavedDossierRequiresSignIn(true);
+      setPersistenceError(null);
+      return;
+    }
+    setSavedDossierRequiresSignIn(false);
     let cancelled = false;
     (async () => {
       setScreeningLoading(true);
@@ -209,7 +260,7 @@ export const HeritagePage: React.FC = () => {
     return () => {
       cancelled = true;
     };
-  }, [urlProjectId, urlDossierId, setErfInput]);
+  }, [isAuthReady, setErfInput, urlDossierId, urlProjectId, user]);
 
   const handleScreenErf = async (e: React.SyntheticEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -219,6 +270,10 @@ export const HeritagePage: React.FC = () => {
 
   const handleSaveToProject = async () => {
     if (!result) return;
+    if (isGuest) {
+      redirectToSignInForHeritage(false);
+      return;
+    }
     setSaving(true);
     setPersistenceError(null);
     try {
@@ -338,6 +393,40 @@ export const HeritagePage: React.FC = () => {
 
   const isLoading = resolvingParcel || screeningLoading;
   const verdict = result?.assessment.verdict ?? null;
+  const hasRenovationRiskWarning = Boolean(
+    result &&
+      (result.assessment.verdict === 'INSIDE_MAPPED_HPOZ' ||
+        result.assessment.verdict === 'WITHIN_50M_BUFFER' ||
+        result.assessment.section34.section34Triggered ||
+        result.assessment.section34.source === 'unverified')
+  );
+  const tier2Spec = DOSSIER_TIERS.TIER_2_FEASIBILITY;
+  const renovationRiskSignals: string[] = [];
+  if (result) {
+    if (result.assessment.verdict === 'INSIDE_MAPPED_HPOZ') {
+      renovationRiskSignals.push(
+        `Inside mapped HPOZ (${result.assessment.zoneName}) — City of Cape Town E&HM heritage consent applies before exterior alterations or demolition.`
+      );
+    } else if (result.assessment.verdict === 'WITHIN_50M_BUFFER') {
+      renovationRiskSignals.push(
+        `Within 50m advisory buffer of ${result.assessment.zoneName} (${result.assessment.distanceMeters}m) — visual impact review may be required.`
+      );
+    }
+    if (result.assessment.section34.section34Triggered) {
+      renovationRiskSignals.push(
+        'NHRA Section 34 triggered (structure 60 years or older) — formal Heritage Western Cape permit required prior to alteration or demolition.'
+      );
+    } else if (result.assessment.section34.source === 'unverified') {
+      renovationRiskSignals.push(
+        'Structure age unverified — NHRA Section 34 applies province-wide to any building 60 years or older.'
+      );
+    }
+    if (result.section38Trigger) {
+      renovationRiskSignals.push(
+        'Site extent exceeds 5,000 m² — Notice of Intent to Develop (NID) required under NHRA Section 38.'
+      );
+    }
+  }
 
   return (
     <div className="p-6 max-w-6xl mx-auto space-y-6">
@@ -356,40 +445,54 @@ export const HeritagePage: React.FC = () => {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <div className="flex items-center gap-1.5">
-            <FolderOpen className="w-4 h-4 text-surface-500" aria-hidden="true" />
-            <label htmlFor={projectSelectId} className="sr-only">
-              Target Project
-            </label>
-            <select
-              id={projectSelectId}
-              value={selectedProjectId}
-              onChange={(e) => {
-                setSelectedProjectId(e.target.value);
-                setSavedDossierId(null);
-              }}
-              className="rounded-lg border border-border-control bg-elevated px-2.5 py-2 text-xs text-fg-primary min-h-[44px]"
+          {isGuest ? (
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => redirectToSignInForHeritage(false)}
+              className="min-h-[44px] text-xs font-semibold cursor-pointer flex items-center gap-1.5"
             >
-              {projects.length === 0 && (
-                <option value={selectedProjectId}>Default Workspace</option>
-              )}
-              {projects.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.title}
-                </option>
-              ))}
-            </select>
-          </div>
-          <Button
-            type="button"
-            variant="outline"
-            disabled={!result || saving}
-            onClick={handleSaveToProject}
-            className="min-h-[44px] text-xs font-semibold cursor-pointer flex items-center gap-1.5"
-          >
-            <Save className="w-4 h-4" aria-hidden="true" />
-            <span>{saving ? 'Saving...' : savedDossierId ? `Update v${savedVersion + 1}` : 'Save to Project'}</span>
-          </Button>
+              <Lock className="w-4 h-4" aria-hidden="true" />
+              <span>Sign in to Save to Project</span>
+            </Button>
+          ) : (
+            <>
+              <div className="flex items-center gap-1.5">
+                <FolderOpen className="w-4 h-4 text-surface-500" aria-hidden="true" />
+                <label htmlFor={projectSelectId} className="sr-only">
+                  Target Project
+                </label>
+                <select
+                  id={projectSelectId}
+                  value={selectedProjectId}
+                  onChange={(e) => {
+                    setSelectedProjectId(e.target.value);
+                    setSavedDossierId(null);
+                  }}
+                  className="rounded-lg border border-border-control bg-elevated px-2.5 py-2 text-xs text-fg-primary min-h-[44px]"
+                >
+                  {projects.length === 0 && (
+                    <option value={selectedProjectId}>Default Workspace</option>
+                  )}
+                  {projects.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.title}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <Button
+                type="button"
+                variant="outline"
+                disabled={!result || saving}
+                onClick={handleSaveToProject}
+                className="min-h-[44px] text-xs font-semibold cursor-pointer flex items-center gap-1.5"
+              >
+                <Save className="w-4 h-4" aria-hidden="true" />
+                <span>{saving ? 'Saving...' : savedDossierId ? `Update v${savedVersion + 1}` : 'Save to Project'}</span>
+              </Button>
+            </>
+          )}
           <Button
             type="button"
             disabled={!result || exportingPdf}
@@ -447,6 +550,29 @@ export const HeritagePage: React.FC = () => {
           </Button>
         </div>
       </form>
+
+      {/* Guest Sign-in Prompt for Saved Project Dossiers */}
+      {savedDossierRequiresSignIn && (
+        <div
+          role="status"
+          className="p-4 rounded-xl border border-primary-500/30 bg-primary-500/10 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+        >
+          <div className="space-y-0.5 text-xs text-fg-primary">
+            <span className="font-bold block">Sign in to open saved project dossier</span>
+            <p className="text-fg-secondary">
+              Saved project heritage screenings require a signed-in workspace account. You can sign in now or run a fresh Erf screening below.
+            </p>
+          </div>
+          <Button
+            type="button"
+            onClick={() => redirectToSignInForHeritage(true)}
+            className="min-h-[44px] shrink-0 text-xs font-semibold cursor-pointer flex items-center gap-1.5"
+          >
+            <Lock className="w-4 h-4" aria-hidden="true" />
+            <span>Sign in to Open Dossier</span>
+          </Button>
+        </div>
+      )}
 
       {/* Errors */}
       {(parcelError || persistenceError) && (
@@ -637,14 +763,88 @@ export const HeritagePage: React.FC = () => {
             </div>
           </div>
 
-          {/* Statutory Disclaimer */}
-          <div className="p-4 rounded-xl border border-border-default bg-muted/60 text-xs text-fg-secondary space-y-1">
-            <span className="font-bold text-fg-primary block">
-              Statutory Heritage Notice
-            </span>
-            <p>{HERITAGE_STATUTORY_DISCLAIMER}</p>
-          </div>
+          {/* Eddy-Style Renovation Deal-Killer Conversion Card */}
+          {hasRenovationRiskWarning && (
+            <section
+              aria-labelledby="heritage-dossier-cta-heading"
+              className="p-5 rounded-2xl border border-primary-500/30 bg-elevated shadow-xs space-y-4"
+            >
+              <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+                <div className="space-y-2 flex-1">
+                  <div className="inline-flex items-center gap-1.5 rounded-full bg-state-warning/15 px-2.5 py-1 text-xs font-semibold text-state-warning">
+                    <ShieldAlert className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>Renovation &amp; Permit Deal-Killer Check</span>
+                  </div>
+                  <h3
+                    id="heritage-dossier-cta-heading"
+                    className="text-base font-bold text-fg-primary"
+                  >
+                    Flagged Heritage Risk on Erf {result.erfNumber} ({result.suburb}) — Verify Full Permit Blockers Before Renovating
+                  </h3>
+                  <p className="text-xs text-fg-secondary">
+                    {tier2Spec.title} combines HPOZ overlays, DMS 2015 zoning envelopes, environmental hazards, Section 42 departure deltas, and hard-blocker checks in a cryptographically sealed PDF report.
+                  </p>
+                  <ul className="space-y-1.5 text-xs text-fg-secondary pt-1">
+                    {renovationRiskSignals.map((signal, idx) => (
+                      <li key={idx} className="flex items-start gap-2">
+                        <AlertTriangle className="w-3.5 h-3.5 text-state-warning shrink-0 mt-0.5" aria-hidden="true" />
+                        <span>{signal}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+
+                <div className="lg:w-72 shrink-0 p-4 rounded-xl border border-border-default bg-muted/50 space-y-3">
+                  <div className="flex items-baseline justify-between gap-2">
+                    <span className="text-xs font-semibold text-fg-secondary">
+                      {tier2Spec.shortLabel}
+                    </span>
+                    <span className="text-xl font-bold font-mono text-fg-primary">
+                      R{tier2Spec.priceZar}
+                    </span>
+                  </div>
+                  <p className="text-xs text-fg-secondary">
+                    One-time sealed PermitWise dossier for Erf {result.erfNumber}, {result.suburb}. No subscription required.
+                  </p>
+                  <Button
+                    type="button"
+                    onClick={() => setCheckoutOpen(true)}
+                    className="w-full min-h-[44px] text-xs font-semibold cursor-pointer flex items-center justify-center gap-1.5"
+                  >
+                    <ShieldCheck className="w-4 h-4" aria-hidden="true" />
+                    <span>Order Sealed Dossier (R{tier2Spec.priceZar})</span>
+                    <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
+                  </Button>
+                </div>
+              </div>
+            </section>
+          )}
         </div>
+      )}
+
+      {/* Statutory Disclaimer & POPIA Notice (Always visible for guests and signed-in users) */}
+      <div className="p-4 rounded-xl border border-border-default bg-muted/60 text-xs text-fg-secondary space-y-2">
+        <span className="font-bold text-fg-primary block">
+          Statutory Heritage &amp; POPIA Notice
+        </span>
+        <p>{HERITAGE_STATUTORY_DISCLAIMER}</p>
+        <p className="border-t border-border-default pt-2 text-fg-secondary">
+          {getPopiaWarrantyNotice()}
+        </p>
+      </div>
+
+      {/* Lazy-Loaded R450 Tier 2 PermitWise Checkout Modal */}
+      {checkoutOpen && result && (
+        <Suspense fallback={null}>
+          <CommercialSnapshotCheckoutModal
+            isOpen={checkoutOpen}
+            onClose={() => setCheckoutOpen(false)}
+            erfNumber={result.erfNumber}
+            suburb={result.suburb}
+            user={user ? { email: user.email } : null}
+            initialProfile="TIER_2_FEASIBILITY"
+          />
+        </Suspense>
       )}
     </div>
   );
