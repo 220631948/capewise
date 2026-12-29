@@ -40,12 +40,14 @@
  *     path; HTTP 401 surfaces the existing error UI (no fallback write)
  * ============================================================
  */
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { Sparkles, MessageSquare, AlertCircle, Copy, Check } from 'lucide-react';
 import ReactMarkdown from 'react-markdown';
 import { auth } from '@/lib/firebase';
 import { Card } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
+import { geminiService } from '@/services/geminiService';
+import { SsruComplianceService } from '@/services/planning/SsruComplianceService';
 
 interface AIZoningPanelProps {
   zoningCode: string;
@@ -65,10 +67,31 @@ export const AIZoningPanel: React.FC<AIZoningPanelProps> = ({
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState<boolean>(false);
 
+  const erfExtentSqm = useMemo(() => {
+    const rawExtent =
+      parcelData?.extent ??
+      parcelData?.properties?.SHAPE_Area ??
+      parcelData?.properties?.Shape__Area ??
+      0;
+    const numeric = Number(rawExtent);
+    return Number.isFinite(numeric) && numeric > 0 ? Math.round(numeric) : 0;
+  }, [parcelData]);
+
+  const ssruEvaluation = useMemo(() => {
+    if (!zoningCode) return null;
+    return SsruComplianceService.evaluate({
+      zoningCode,
+      erfAreaSqm: erfExtentSqm,
+      suburb: municipality || 'Cape Town',
+      ptZoneLookup: null,
+    });
+  }, [zoningCode, erfExtentSqm, municipality]);
+
   const fetchAIZoningExplanation = async () => {
     setIsLoading(true);
     setError(null);
     try {
+      const scrubbedParcel = parcelData ? geminiService.scrubParcelData(parcelData) : null;
       // TD-1: forward Firebase ID token; 401 routes to the error UI below.
       const idToken = await auth.currentUser?.getIdToken().catch(() => null);
       const headers: Record<string, string> = { 'Content-Type': 'application/json' };
@@ -83,8 +106,9 @@ export const AIZoningPanel: React.FC<AIZoningPanelProps> = ({
 - **Zoning Designation**: ${zoningCode}
 - **Category**: ${zoningCategory || 'Unknown'}
 - **Allotment Area / Suburb**: ${municipality || 'Cape Town'}
-- **Erf Number**: ${parcelData?.erfNumber || 'N/A'}
-- **Extent**: ${parcelData?.properties?.SHAPE_Area ? `${Math.round(parcelData.properties.SHAPE_Area)} sqm` : 'Unknown'}
+- **Erf Number**: ${scrubbedParcel?.erfNumber || 'N/A'}
+- **Extent**: ${erfExtentSqm > 0 ? `${erfExtentSqm} sqm` : 'Unknown'}
+- **Deterministic SSRU Screen**: ${ssruEvaluation ? `${ssruEvaluation.eligibility.summary} DC Rebate: ${ssruEvaluation.dcRebate.summary}` : 'Unavailable'}
 
 Please compile a detailed and highly practical urban planning overview based on the standard rules in the **City of Cape Town Development Management Scheme (DMS)**:
 1. **Primary Permitted Uses**: What is allowed to be built by default without consent?
@@ -160,10 +184,13 @@ isGR ? `- **Institution / Care facility / Retirement village**
 - **Common Boundary Setback**: ${isSR ? '0.0 m for first 12 m from street, 1.5 m thereafter' : '0.0 m to 4.5 m'}
 - **On-Site Parking**: Standard 1 to 2 dedicated off-street bays per residential unit.
 
-#### 4. Development Potential & Value Upside
-- **Direct Densification**: Eligible for second/third dwelling unit additions under CoCT Co-living & Micro-unit Incentive Framework.
-- **Solar PV & Grid Integration**: Unrestricted rooftop solar array installation; eligible for CoCT cash-for-power feed-in tariff.
-- **Infrastructure Levies**: Standard bulk development charges (DC) apply for added floor area departures.
+#### 4. Deterministic SSRU & Micro-Developer Readiness
+${ssruEvaluation
+  ? `- **Dwelling & SSRU Unit Caps**: ${ssruEvaluation.eligibility.summary}
+- **PT1/PT2 Parking Relief**: ${ssruEvaluation.parking.effectiveZone} (${ssruEvaluation.parking.waiverVerified ? 'verified live' : 'fail-closed / unverified'}) — ${ssruEvaluation.parking.baysRequiredForSsru} SSRU bay(s) required (${ssruEvaluation.parking.baysSaved} waived vs standard baseline).
+- **Development Charge (DC) Rebate**: ${ssruEvaluation.dcRebate.eligible ? `Candidate (${ssruEvaluation.dcRebate.estimatedRebatePct}% indicative relief)` : 'Standard Levy'} — ${ssruEvaluation.dcRebate.summary}
+- **Advisory Notice**: ${ssruEvaluation.advisoryDisclaimer}`
+  : `- **SSRU Screening**: Open Studio 12 (SSRU Fast-Track) with a resolved erf extent to evaluate deterministic unit caps, PT1/PT2 parking relief, and DC rebate eligibility.`}
 
 *Note: Advisory zoning synthesis compiled from the City of Cape Town Development Management Scheme (DMS).*`;
 

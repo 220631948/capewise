@@ -63,6 +63,7 @@
 import { Wgs84Coord } from './spatial';
 import { Evidence } from './evidence-model';
 import type { ParcelRecord } from './domain';
+import type { SsruComplianceEvaluation } from '../services/planning/SsruComplianceService';
 
 // ---------------------------------------------------------------------------
 // 1. AI-Assisted Development Application Pre-Screening (Feature 1)
@@ -623,6 +624,10 @@ export interface PlanningWorkspaceResponse {
       provenance: StudioProvenance;
     };
     taxUdz: {
+      provenance: StudioProvenance;
+    };
+    ssruStudio?: {
+      evaluation: SsruComplianceEvaluation | null;
       provenance: StudioProvenance;
     };
   };

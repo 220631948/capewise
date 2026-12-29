@@ -74,6 +74,16 @@ export interface DmsUseEntry {
   description?: string;
 }
 
+export interface DmsSsruRules {
+  eligible: boolean;
+  minUnits: number;
+  maxUnits: number;
+  maxStoreys: number;
+  zeroCommonBoundaryPermitted: boolean;
+  citation: string;
+  conditions: string[];
+}
+
 export interface DmsZoneRules {
   code: string;
   name: string;
@@ -93,6 +103,7 @@ export interface DmsZoneRules {
     pt1Ratio?: number;
     pt2Ratio?: number;
   };
+  ssruRules?: DmsSsruRules;
 }
 
 export type RegulatoryStatus =
@@ -164,6 +175,34 @@ export const DMS_2015_RULES_MATRIX: Record<string, DmsZoneRules> = {
           },
         ],
         description: 'Secondary self-contained residential unit ("granny flat").',
+      },
+      {
+        useName: 'Third dwelling',
+        sectionReference: 'CoCT MPBL Item 21(b) / Item 25A',
+        conditions: [
+          'Maximum floor space ceiling 120m² (or 60m² on erven <= 350m²)',
+          'Subject to total site coverage and building line setbacks',
+          'Building plans and municipal services capacity confirmation required',
+        ],
+        scaleConditions: [
+          {
+            metric: 'floor_area_sqm',
+            max: 120,
+            policyNote: 'Third dwelling floor space ceiling up to 120m² under CoCT MPBL Item 25A',
+            citation: 'CoCT MPBL Item 21(b) / Item 25A',
+          },
+        ],
+        description: 'Additional self-contained third residential unit on a Single Residential 1 erf.',
+      },
+      {
+        useName: 'Small-scale rental units',
+        sectionReference: 'CoCT MPBL SSRU Amendment / Item 21(b)',
+        conditions: [
+          'Up to 8–12 small-scale rental units depending on erf extent and precinct eligibility',
+          'Maximum 2–3 storeys subject to fire-wall compliance on 0.0m common boundaries',
+          'PT1/PT2 parking relief subject to verified CoCT Public Transport Area overlay',
+        ],
+        description: 'Micro-developer infill small-scale rental accommodation (8 to 12 unit SSRU cap).',
       },
       {
         useName: 'Bed and breakfast establishment',
@@ -247,6 +286,19 @@ export const DMS_2015_RULES_MATRIX: Record<string, DmsZoneRules> = {
     streetSetbackM: 3.5,
     commonSetbackM: 3.0,
     parkingRules: { standardRatio: 1.0, pt1Ratio: 0.5, pt2Ratio: 0.0 },
+    ssruRules: {
+      eligible: true,
+      minUnits: 8,
+      maxUnits: 12,
+      maxStoreys: 2,
+      zeroCommonBoundaryPermitted: true,
+      citation: 'CoCT MPBL Item 21(b) / Item 25A & SSRU Micro-Developer Framework',
+      conditions: [
+        '2nd and 3rd dwellings permitted as additional use rights subject to Item 25A',
+        '8 to 12 small-scale rental units subject to CoCT SSRU compliance, fire-walling, and services capacity',
+        'PT1 (0.5 bay/unit) and PT2 (0 bays) waivers require verified CoCT Public Transport Area overlay',
+      ],
+    },
   },
 
   SR2: {
@@ -261,6 +313,33 @@ export const DMS_2015_RULES_MATRIX: Record<string, DmsZoneRules> = {
       { useName: 'Home occupation', sectionReference: 'CoCT MPBL Item 26(a)' },
     ],
     additionalUses: [
+      {
+        useName: 'Third dwelling',
+        sectionReference: 'CoCT MPBL Item 26(b) / Item 25A',
+        conditions: [
+          'Permitted incremental residential unit subject to coverage and 0.0m fire-wall compliance',
+          'Building plans must be approved by the City of Cape Town',
+        ],
+        scaleConditions: [
+          {
+            metric: 'floor_area_sqm',
+            max: 120,
+            policyNote: 'Third dwelling floor space subject to SR2 coverage and height envelope',
+            citation: 'CoCT MPBL Item 26(b) / Item 25A',
+          },
+        ],
+        description: 'Third incremental residential unit on an SR2 erf.',
+      },
+      {
+        useName: 'Small-scale rental units',
+        sectionReference: 'CoCT MPBL Item 26(b) / SSRU Fast-Track Framework',
+        conditions: [
+          'Primary fast-track zone for 8 to 12 small-scale rental units',
+          '0.0m common boundary construction permitted with SANS 10400-T compliant fire-wall',
+          'Eligible for CoCT pre-approved building plan typologies and DC rebate screening',
+        ],
+        description: 'Fast-track small-scale rental units (8 to 12 units) for incremental infill housing.',
+      },
       { useName: 'House shop', sectionReference: 'CoCT MPBL Item 26(b)' },
       { useName: 'Home child care', sectionReference: 'CoCT MPBL Item 26(b)' },
     ],
@@ -290,6 +369,22 @@ export const DMS_2015_RULES_MATRIX: Record<string, DmsZoneRules> = {
     maxFloorFactor: 1.0,
     maxCoveragePct: 80,
     maxHeightM: 8.0,
+    streetSetbackM: 1.0,
+    commonSetbackM: 0.0,
+    parkingRules: { standardRatio: 1.0, pt1Ratio: 0.5, pt2Ratio: 0.0 },
+    ssruRules: {
+      eligible: true,
+      minUnits: 8,
+      maxUnits: 12,
+      maxStoreys: 2,
+      zeroCommonBoundaryPermitted: true,
+      citation: 'CoCT MPBL Item 26–27 & Small-Scale Rental Unit (SSRU) Fast-Track Policy',
+      conditions: [
+        'SR2 is the priority incremental housing zone for 8 to 12 SSRU fast-track development',
+        '1.0m street building line and 0.0m common boundary permitted with SANS 10400-T fire-wall',
+        'Pre-approved CoCT building plans and Development Charge (DC) rebate screening apply',
+      ],
+    },
   },
 
   GR1: {
@@ -340,6 +435,33 @@ export const DMS_2015_RULES_MATRIX: Record<string, DmsZoneRules> = {
       { useName: 'Open space', sectionReference: 'CoCT MPBL Item 39(a)' },
     ],
     additionalUses: [
+      {
+        useName: 'Third dwelling',
+        sectionReference: 'CoCT MPBL Item 39(b) / Item 25A',
+        conditions: [
+          'Permitted as part of residential intensification within GR2 coverage and bulk envelope',
+          'Building plans and municipal services verification required',
+        ],
+        scaleConditions: [
+          {
+            metric: 'floor_area_sqm',
+            max: 120,
+            policyNote: 'Third dwelling unit permitted within GR2 1.0 floor factor and 60% coverage',
+            citation: 'CoCT MPBL Item 39(b) / Item 25A',
+          },
+        ],
+        description: 'Third residential dwelling unit on a GR2 erf.',
+      },
+      {
+        useName: 'Small-scale rental units',
+        sectionReference: 'CoCT MPBL Item 39(a)-(b) / SSRU Micro-Developer Framework',
+        conditions: [
+          'Flats and 8 to 12 small-scale rental units permitted within GR2 15.0m height and 60% coverage',
+          'Subject to street setback (4.5m) and common boundary fire-walling where applicable',
+          'PT1/PT2 parking relief reduces off-street bay requirement when overlay is verified',
+        ],
+        description: 'Small-scale rental units (8 to 12 units) and walk-up micro-flats under GR2.',
+      },
       { useName: 'Home occupation', sectionReference: 'CoCT MPBL Item 39(b)' },
     ],
     consentUses: [
@@ -368,6 +490,22 @@ export const DMS_2015_RULES_MATRIX: Record<string, DmsZoneRules> = {
     maxFloorFactor: 1.0,
     maxCoveragePct: 60,
     maxHeightM: 15.0,
+    streetSetbackM: 4.5,
+    commonSetbackM: 3.0,
+    parkingRules: { standardRatio: 1.25, pt1Ratio: 0.75, pt2Ratio: 0.0 },
+    ssruRules: {
+      eligible: true,
+      minUnits: 8,
+      maxUnits: 12,
+      maxStoreys: 3,
+      zeroCommonBoundaryPermitted: true,
+      citation: 'CoCT MPBL Item 39–40 & Small-Scale Rental Unit (SSRU) Framework',
+      conditions: [
+        'GR2 supports flats, 2nd/3rd dwellings, and 8 to 12 SSRU infill units within 1.0 floor factor',
+        '4.5m street setback and 3.0m common setback (0.0m ground-floor permitted for first 18m with fire-wall)',
+        'PT1 (0.75 bay/unit) and PT2 (0 bays) concessions apply when CoCT PT overlay is verified',
+      ],
+    },
   },
 
   GR4: {
@@ -874,6 +1012,33 @@ const INTENT_MAPPINGS: Array<{
       'industrial',
     ],
     statutoryUseName: 'Industry',
+  },
+  {
+    keywords: [
+      'third dwelling',
+      '3rd dwelling',
+      'three dwellings',
+      'triple dwelling',
+      'additional dwelling',
+    ],
+    statutoryUseName: 'Third dwelling',
+  },
+  {
+    keywords: [
+      'ssru',
+      'small-scale rental',
+      'small scale rental',
+      'small-scale rental units',
+      'micro-developer',
+      'micro developer',
+      'micro-flats',
+      'micro flats',
+      'backyard rental',
+      'backyard flats',
+      'infill rental',
+      'rental units',
+    ],
+    statutoryUseName: 'Small-scale rental units',
   },
   {
     keywords: [

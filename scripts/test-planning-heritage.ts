@@ -590,7 +590,9 @@ const gr2Result = DevelopmentRightsService.evaluateDevelopmentRights({ zoningCod
 assert(gr2Result.zoningCategory === 'Residential', 'GR2 categorized as Residential');
 assert(gr2Result.maxGfaSqm === 1000, 'GR2 on 1000m² permits 1000m² GFA (floor factor 1.0)');
 assert(gr2Result.coveragePct === 60, 'GR2 coverage is 60%');
-assert(gr2Result.secondaryDwelling === null, 'GR2 secondaryDwelling is null');
+assert(gr2Result.secondaryDwelling !== null, 'GR2 populates secondaryDwelling rights');
+assert(gr2Result.thirdDwelling !== null, 'GR2 populates thirdDwelling rights');
+assert(gr2Result.ssruRights !== null && gr2Result.ssruRights.eligible === true, 'GR2 populates SSRU rights');
 assert(gr2Result.commercialBulk === null, 'GR2 commercialBulk is null');
 
 const gr4Result = DevelopmentRightsService.evaluateDevelopmentRights({ zoningCode: 'GR4', erfAreaSqm: 1000 });

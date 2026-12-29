@@ -47,13 +47,44 @@
  */
 
 export interface SecondaryDwellingFeasibility {
-  permitted: boolean; // Primary right for SR1/SR2 under MPBL §35
+  permitted: boolean; // Primary right for SR1/SR2/GR2 under MPBL §35
   status: 'primary_right' | 'conditional_consent' | 'prohibited';
   maxFootprintSqm: number; // Math.min(120, existingGfaSqm ? Math.round(existingGfaSqm * 0.5) : 120)
   maxHeightWallPlateM: number; // 6.0m
   maxHeightRoofM: number; // 8.0m
   parkingBaysRequired: number; // Standard: 1, PT1: 0.5 (or 1), PT2: 0
   siteCoverageCeilingPct: number; // e.g. <200m²: 80%, 200-350m²: 65%, 350-500m²: 60%, 500-1000m²: 50%, >1000m²: 40%
+  policyReference: string;
+  conditions: string[];
+}
+
+export interface ThirdDwellingFeasibility {
+  permitted: boolean;
+  status: 'additional_use_right' | 'primary_right' | 'conditional_consent' | 'prohibited';
+  maxFootprintSqm: number;
+  maxHeightWallPlateM: number;
+  maxHeightRoofM: number;
+  parkingBaysRequired: number;
+  siteCoverageCeilingPct: number;
+  policyReference: string;
+  conditions: string[];
+}
+
+export interface SsruUnitCapResult {
+  eligible: boolean;
+  pathway: 'fast_track_sr2' | 'ssru_sr1_infill' | 'gr2_multi_unit' | 'ineligible';
+  statutoryMinUnits: number;
+  statutoryMaxUnits: number;
+  /** Deterministic unit cap in the 8–12 SSRU band based on zoning and erf extent (0 if erfAreaSqm <= 0). */
+  effectiveUnitCap: number;
+  maxStoreys: number;
+  maxCoveragePct: number;
+  maxCoverageSqm: number;
+  maxGfaSqm: number;
+  zeroCommonBoundaryPermitted: boolean;
+  parkingBaysRequired: number;
+  standardParkingBays: number;
+  parkingRatioPerUnit: number;
   policyReference: string;
   conditions: string[];
 }
@@ -74,6 +105,8 @@ export interface DevelopmentRightsResult {
   coveragePct: number;
   maxGfaSqm: number;
   secondaryDwelling: SecondaryDwellingFeasibility | null;
+  thirdDwelling: ThirdDwellingFeasibility | null;
+  ssruRights: SsruUnitCapResult | null;
   commercialBulk: CommercialBulkRights | null;
   setbacks: {
     streetSetbackM: number;
@@ -84,6 +117,8 @@ export interface DevelopmentRightsResult {
     zone: 'Standard' | 'PT1' | 'PT2';
     mainDwellingBays: number;
     secondaryDwellingBays: number;
+    thirdDwellingBays: number;
+    ssruBaysRequired: number;
     totalBaysRequired: number;
   };
 }
@@ -277,6 +312,7 @@ export class DevelopmentRightsService {
         normalizedCode,
         category,
         safeErfArea,
+        options.existingGfaSqm,
         parkingZone
       );
     }
@@ -409,7 +445,13 @@ export class DevelopmentRightsService {
     let commonSetbackM: number;
     let rearSetbackM: number;
 
-    if (erfAreaSqm < 200) {
+    if (zoningCode === 'SR2') {
+      // SR2 Incremental Housing: up to 80% coverage, 1.0m street, 0.0m common boundary
+      coveragePct = erfAreaSqm <= 500 ? 80 : 75;
+      streetSetbackM = erfAreaSqm <= 350 ? 1.0 : 2.0;
+      commonSetbackM = 0.0;
+      rearSetbackM = 0.0;
+    } else if (erfAreaSqm < 200) {
       coveragePct = 80;
       streetSetbackM = 1.0;
       commonSetbackM = 0.0;
@@ -449,6 +491,7 @@ export class DevelopmentRightsService {
     // Parking rules: Standard: 1 bay, PT1: 1 bay (0.5 bay rounded to 1), PT2: 0 bays
     const secondDwellingBays = parkingZone === 'PT2' ? 0 : 1;
     const mainDwellingBays = parkingZone === 'PT2' ? 0 : 1;
+    const thirdDwellingBays = parkingZone === 'PT2' ? 0 : 1;
     const totalBaysRequired = mainDwellingBays + secondDwellingBays;
 
     const secondaryDwelling: SecondaryDwellingFeasibility = {
@@ -468,6 +511,38 @@ export class DevelopmentRightsService {
       ],
     };
 
+    // 3. Third Dwelling Feasibility (CoCT MPBL Item 21(b)/26(b) & Item 25A)
+    const thirdDwellingCapSqm = erfAreaSqm > 0 && erfAreaSqm <= 350 ? 60 : 120;
+    const thirdDwelling: ThirdDwellingFeasibility = {
+      permitted: true,
+      status: 'additional_use_right',
+      maxFootprintSqm: Math.min(thirdDwellingCapSqm, maxFootprintSqm),
+      maxHeightWallPlateM: 6.0,
+      maxHeightRoofM: 8.0,
+      parkingBaysRequired: thirdDwellingBays,
+      siteCoverageCeilingPct: coveragePct,
+      policyReference:
+        zoningCode === 'SR2'
+          ? 'CoCT MPBL Item 26(b) / Item 25A (Third Dwelling)'
+          : 'CoCT MPBL Item 21(b) / Item 25A (Third Dwelling)',
+      conditions: [
+        `Third dwelling floor space capped at ${thirdDwellingCapSqm}m² within total ${coveragePct}% coverage ceiling`,
+        'Requires 1 additional off-street parking bay (waived in verified PT2 zones)',
+        'Municipal water, sanitation, and electrical capacity confirmation required',
+        'Formal building plan approval required from the City of Cape Town',
+      ],
+    };
+
+    // 4. Deterministic 8 to 12 Unit SSRU Feasibility
+    const ssruRights = this.computeSsruUnitCaps(
+      zoningCode as 'SR1' | 'SR2',
+      erfAreaSqm,
+      coveragePct,
+      maxCoverageSqm,
+      maxGfaSqm,
+      parkingZone
+    );
+
     return {
       zoningCode,
       zoningCategory,
@@ -476,6 +551,8 @@ export class DevelopmentRightsService {
       coveragePct,
       maxGfaSqm,
       secondaryDwelling,
+      thirdDwelling,
+      ssruRights,
       commercialBulk: null,
       setbacks: {
         streetSetbackM,
@@ -486,8 +563,99 @@ export class DevelopmentRightsService {
         zone: parkingZone,
         mainDwellingBays,
         secondaryDwellingBays: secondDwellingBays,
+        thirdDwellingBays,
+        ssruBaysRequired: ssruRights.parkingBaysRequired,
         totalBaysRequired,
       },
+    };
+  }
+
+  /**
+   * Computes deterministic 8 to 12 SSRU unit caps and parking totals for SR1, SR2, and GR2.
+   */
+  private static computeSsruUnitCaps(
+    zoningCode: 'SR1' | 'SR2' | 'GR2',
+    erfAreaSqm: number,
+    coveragePct: number,
+    maxCoverageSqm: number,
+    maxGfaSqm: number,
+    parkingZone: 'Standard' | 'PT1' | 'PT2'
+  ): SsruUnitCapResult {
+    const isGr2 = zoningCode === 'GR2';
+    const isSr2 = zoningCode === 'SR2';
+    const maxStoreys = isGr2 ? 3 : 2;
+    const standardRatio = isGr2 ? 1.25 : 1.0;
+    const pt1Ratio = isGr2 ? 0.75 : 0.5;
+    const parkingRatioPerUnit =
+      parkingZone === 'PT2' ? 0.0 : parkingZone === 'PT1' ? pt1Ratio : standardRatio;
+
+    if (erfAreaSqm <= 0) {
+      return {
+        eligible: false,
+        pathway: isSr2 ? 'fast_track_sr2' : isGr2 ? 'gr2_multi_unit' : 'ssru_sr1_infill',
+        statutoryMinUnits: 8,
+        statutoryMaxUnits: 12,
+        effectiveUnitCap: 0,
+        maxStoreys,
+        maxCoveragePct: coveragePct,
+        maxCoverageSqm: 0,
+        maxGfaSqm: 0,
+        zeroCommonBoundaryPermitted: true,
+        parkingBaysRequired: 0,
+        standardParkingBays: 0,
+        parkingRatioPerUnit,
+        policyReference: isSr2
+          ? 'CoCT MPBL Item 26–27 & SSRU Fast-Track Policy'
+          : isGr2
+            ? 'CoCT MPBL Item 39–40 & SSRU Framework'
+            : 'CoCT MPBL Item 21(b) / Item 25A & SSRU Framework',
+        conditions: ['Valid erf extent (> 0m²) is required to determine SSRU unit capacity.'],
+      };
+    }
+
+    // Deterministic extent tiers mapping to the 8–12 SSRU unit cap schedule
+    let effectiveUnitCap: number;
+    if (erfAreaSqm < 200) {
+      effectiveUnitCap = 8;
+    } else if (erfAreaSqm <= 350) {
+      effectiveUnitCap = isGr2 ? 10 : 8;
+    } else if (erfAreaSqm <= 500) {
+      effectiveUnitCap = isGr2 ? 12 : 10;
+    } else {
+      effectiveUnitCap = 12;
+    }
+
+    const standardParkingBays = Math.ceil(effectiveUnitCap * standardRatio);
+    const parkingBaysRequired =
+      parkingZone === 'PT2' ? 0 : Math.ceil(effectiveUnitCap * parkingRatioPerUnit);
+
+    return {
+      eligible: true,
+      pathway: isSr2 ? 'fast_track_sr2' : isGr2 ? 'gr2_multi_unit' : 'ssru_sr1_infill',
+      statutoryMinUnits: 8,
+      statutoryMaxUnits: 12,
+      effectiveUnitCap,
+      maxStoreys,
+      maxCoveragePct: coveragePct,
+      maxCoverageSqm,
+      maxGfaSqm,
+      zeroCommonBoundaryPermitted: true,
+      parkingBaysRequired,
+      standardParkingBays,
+      parkingRatioPerUnit,
+      policyReference: isSr2
+        ? 'CoCT MPBL Item 26–27 & Small-Scale Rental Unit (SSRU) Fast-Track Policy'
+        : isGr2
+          ? 'CoCT MPBL Item 39–40 & Small-Scale Rental Unit (SSRU) Framework'
+          : 'CoCT MPBL Item 21(b) / Item 25A & Small-Scale Rental Unit (SSRU) Framework',
+      conditions: [
+        `Deterministic cap of ${effectiveUnitCap} small-scale rental units (within 8–12 SSRU band) across up to ${maxStoreys} storeys`,
+        `Total site coverage capped at ${coveragePct}% (${maxCoverageSqm}m²) and maximum GFA ${maxGfaSqm}m²`,
+        '0.0m common boundary construction requires a SANS 10400-T compliant fire-wall with no openings',
+        parkingZone === 'PT2'
+          ? 'PT2 parking waiver reduces off-street parking to 0 bays (subject to verified CoCT PT overlay)'
+          : `Requires ${parkingBaysRequired} off-street parking bay(s) under ${parkingZone} ratio (${parkingRatioPerUnit} bay/unit)`,
+      ],
     };
   }
 
@@ -521,6 +689,8 @@ export class DevelopmentRightsService {
       coveragePct: config.coverageCeilingPct,
       maxGfaSqm: maxPermissibleGfaSqm,
       secondaryDwelling: null,
+      thirdDwelling: null,
+      ssruRights: null,
       commercialBulk,
       setbacks: {
         streetSetbackM: 0.0,
@@ -531,6 +701,8 @@ export class DevelopmentRightsService {
         zone: parkingZone,
         mainDwellingBays: 0,
         secondaryDwellingBays: 0,
+        thirdDwellingBays: 0,
+        ssruBaysRequired: 0,
         totalBaysRequired: 0,
       },
     };
@@ -538,17 +710,95 @@ export class DevelopmentRightsService {
 
   /**
    * Evaluates General Residential rights (GR1-GR6).
+   * GR2 explicitly populates second-dwelling, third-dwelling, and 8–12 SSRU rights.
    */
   private static evaluateGeneralResidentialRights(
     zoningCode: string,
     zoningCategory: DevelopmentRightsResult['zoningCategory'],
     erfAreaSqm: number,
+    existingGfaSqm: number | undefined,
     parkingZone: 'Standard' | 'PT1' | 'PT2'
   ): DevelopmentRightsResult {
     const config = GENERAL_RESIDENTIAL_CONFIG[zoningCode] || GENERAL_RESIDENTIAL_CONFIG.GR2;
     const maxGfaSqm = erfAreaSqm > 0 ? Math.round(erfAreaSqm * config.floorFactor) : 0;
     const maxCoverageSqm = erfAreaSqm > 0 ? Math.round((erfAreaSqm * config.coveragePct) / 100) : 0;
     const dwellingBays = parkingZone === 'PT2' ? 0 : 1;
+
+    if (zoningCode === 'GR2') {
+      const maxFootprintSqm =
+        existingGfaSqm !== undefined && existingGfaSqm > 0
+          ? Math.min(120, Math.round(existingGfaSqm * 0.5))
+          : 120;
+      const secondDwellingBays = parkingZone === 'PT2' ? 0 : 1;
+      const thirdDwellingBays = parkingZone === 'PT2' ? 0 : 1;
+
+      const secondaryDwelling: SecondaryDwellingFeasibility = {
+        permitted: true,
+        status: 'primary_right',
+        maxFootprintSqm,
+        maxHeightWallPlateM: 8.0,
+        maxHeightRoofM: 15.0,
+        parkingBaysRequired: secondDwellingBays,
+        siteCoverageCeilingPct: config.coveragePct,
+        policyReference: 'CoCT MPBL Item 39(a) / MPBL §35 (GR2 Second Dwelling)',
+        conditions: [
+          'Second dwelling is a primary right under GR2 within 60% coverage and 1.0 floor factor',
+          'Must observe 4.5m street setback and common boundary fire-wall provisions',
+          'Building plans must be submitted to City of Cape Town',
+        ],
+      };
+
+      const thirdDwelling: ThirdDwellingFeasibility = {
+        permitted: true,
+        status: 'additional_use_right',
+        maxFootprintSqm: Math.min(120, maxFootprintSqm),
+        maxHeightWallPlateM: 8.0,
+        maxHeightRoofM: 15.0,
+        parkingBaysRequired: thirdDwellingBays,
+        siteCoverageCeilingPct: config.coveragePct,
+        policyReference: 'CoCT MPBL Item 39(b) / Item 25A (GR2 Third Dwelling)',
+        conditions: [
+          'Third residential unit permitted within GR2 60% coverage and 15.0m roof height',
+          'Off-street parking subject to GR2 Standard/PT1/PT2 schedule',
+          'Municipal engineering services capacity confirmation required',
+        ],
+      };
+
+      const ssruRights = this.computeSsruUnitCaps(
+        'GR2',
+        erfAreaSqm,
+        config.coveragePct,
+        maxCoverageSqm,
+        maxGfaSqm,
+        parkingZone
+      );
+
+      return {
+        zoningCode,
+        zoningCategory,
+        erfAreaSqm,
+        maxCoverageSqm,
+        coveragePct: config.coveragePct,
+        maxGfaSqm,
+        secondaryDwelling,
+        thirdDwelling,
+        ssruRights,
+        commercialBulk: null,
+        setbacks: {
+          streetSetbackM: config.streetSetbackM,
+          commonSetbackM: config.commonSetbackM,
+          rearSetbackM: config.rearSetbackM,
+        },
+        parkingStandard: {
+          zone: parkingZone,
+          mainDwellingBays: dwellingBays,
+          secondaryDwellingBays: secondDwellingBays,
+          thirdDwellingBays,
+          ssruBaysRequired: ssruRights.parkingBaysRequired,
+          totalBaysRequired: dwellingBays + secondDwellingBays,
+        },
+      };
+    }
 
     return {
       zoningCode,
@@ -558,6 +808,8 @@ export class DevelopmentRightsService {
       coveragePct: config.coveragePct,
       maxGfaSqm,
       secondaryDwelling: null,
+      thirdDwelling: null,
+      ssruRights: null,
       commercialBulk: null,
       setbacks: {
         streetSetbackM: config.streetSetbackM,
@@ -568,6 +820,8 @@ export class DevelopmentRightsService {
         zone: parkingZone,
         mainDwellingBays: dwellingBays,
         secondaryDwellingBays: 0,
+        thirdDwellingBays: 0,
+        ssruBaysRequired: 0,
         totalBaysRequired: dwellingBays,
       },
     };
@@ -595,6 +849,8 @@ export class DevelopmentRightsService {
       coveragePct,
       maxGfaSqm,
       secondaryDwelling: null,
+      thirdDwelling: null,
+      ssruRights: null,
       commercialBulk: null,
       setbacks: {
         streetSetbackM: 3.5,
@@ -605,6 +861,8 @@ export class DevelopmentRightsService {
         zone: parkingZone,
         mainDwellingBays: 0,
         secondaryDwellingBays: 0,
+        thirdDwellingBays: 0,
+        ssruBaysRequired: 0,
         totalBaysRequired: 0,
       },
     };

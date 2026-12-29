@@ -79,7 +79,7 @@
  */
 import React, { useState, useEffect, useMemo, Suspense, lazy } from 'react';
 import { useParams, Link, useNavigate } from 'react-router';
-import { Map as MapIcon, ChevronRight, ChevronDown, Layers, Home, Info, Bookmark, FolderPlus, FolderKanban, MapPin, Maximize, ShieldCheck, AlertTriangle, Download, Printer, Scale, Loader2, Globe } from 'lucide-react';
+import { Map as MapIcon, ChevronRight, ChevronDown, Layers, Home, Building2, Info, Bookmark, FolderPlus, FolderKanban, MapPin, Maximize, ShieldCheck, AlertTriangle, Download, Printer, Scale, Loader2, Globe } from 'lucide-react';
 import { Button, ErrorState, Skeleton, Badge, ProvenanceCard } from '@/components/ui';
 import {
   DropdownMenu,
@@ -791,6 +791,24 @@ const ParcelDetailPageContent = () => {
                     >
                       <Layers className="w-3.5 h-3.5 mr-2 shrink-0" aria-hidden="true" />
                       Open Rezoning Wizard
+                    </Button>
+                    <Button
+                      variant="outline"
+                      className="w-full justify-start text-xs min-h-[44px] border-surface-200 hover:bg-surface-100"
+                      onClick={() => {
+                        const erf = String(parcelData?.erfNumber || parcelId || '').trim();
+                        const suburb = String(parcelData?.suburb || parcelData?.allotmentArea || '').trim();
+                        const params = new URLSearchParams({ tab: 'ssru_studio' });
+                        if (erf) params.set('erf', erf);
+                        if (suburb) params.set('suburb', suburb);
+                        navigate(`/app/planning?${params.toString()}`, {
+                          state: { selectedErf: parcelData },
+                        });
+                      }}
+                      disabled={isParcelActionDisabled}
+                    >
+                      <Building2 className="w-3.5 h-3.5 mr-2 shrink-0 text-primary-600" aria-hidden="true" />
+                      SSRU Fast-Track Studio
                     </Button>
                   </div>
                 </div>

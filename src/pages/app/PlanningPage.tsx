@@ -111,6 +111,7 @@ import { cn } from '@/lib/utils';
 import { downloadBlob } from '@/utils/blobDownload';
 import { fetchActiveTenantBranding } from '@/services/branding/clientBranding';
 import { UdzTaxSimulatorStudio } from '@/components/tax/UdzTaxSimulatorStudio';
+import { SsruFastTrackStudio } from '@/components/planning/SsruFastTrackStudio';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
 
 type StudioTab =
@@ -124,7 +125,32 @@ type StudioTab =
   | 'community'
   | 'screening'
   | 'reports'
-  | 'tax_udz';
+  | 'tax_udz'
+  | 'ssru_studio';
+
+const STUDIO_TAB_ORDER: StudioTab[] = [
+  'observatory',
+  'housing',
+  'infrastructure',
+  'accessibility',
+  'change',
+  'hotspots',
+  'climate',
+  'community',
+  'screening',
+  'reports',
+  'tax_udz',
+  'ssru_studio',
+];
+
+function parseInitialStudioTab(search: string): StudioTab {
+  const params = new URLSearchParams(search);
+  const requested = params.get('tab');
+  if (requested && (STUDIO_TAB_ORDER as string[]).includes(requested)) {
+    return requested as StudioTab;
+  }
+  return 'observatory';
+}
 
 const CAPE_TOWN_FALLBACK_CENTER: [number, number] = [18.4241, -33.9249];
 
@@ -183,7 +209,7 @@ export const PlanningPage: React.FC = () => {
 
   const incomingErf = (location.state as { selectedErf?: ParcelRecord } | null)?.selectedErf;
 
-  const [activeTab, setActiveTab] = useState<StudioTab>('observatory');
+  const [activeTab, setActiveTab] = useState<StudioTab>(() => parseInitialStudioTab(location.search));
   const [infraUnitsInput, setInfraUnitsInput] = useState<number>(120);
   const [appliedInfraUnits, setAppliedInfraUnits] = useState<number>(120);
   const [housingWeights, setHousingWeights] = useState<HousingSuitabilityWeights>(DEFAULT_HOUSING_WEIGHTS);
@@ -599,7 +625,7 @@ export const PlanningPage: React.FC = () => {
         </div>
       </header>
 
-      {/* Navigation Sub-Tabs Bar (11 Studios) */}
+      {/* Navigation Sub-Tabs Bar (12 Studios) */}
       <div role="tablist" aria-label="Planning studios" className="px-6 bg-elevated border-b border-border-default flex items-center gap-1 overflow-x-auto scrollbar-hide shrink-0">
         {[
           { id: 'observatory', label: '1. Observatory', icon: LayoutDashboard },
@@ -613,6 +639,7 @@ export const PlanningPage: React.FC = () => {
           { id: 'screening', label: '9. Pre-Screening', icon: Building2 },
           { id: 'reports', label: '10. Automated Reports', icon: FileSpreadsheet },
           { id: 'tax_udz', label: '11. SARS UDZ Tax Studio', icon: Percent },
+          { id: 'ssru_studio', label: '12. SSRU Fast-Track', icon: Home },
         ].map((tab) => {
           const Icon = tab.icon;
           const isActive = activeTab === tab.id;
@@ -627,9 +654,8 @@ export const PlanningPage: React.FC = () => {
               onKeyDown={(e) => {
                 if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
                 e.preventDefault();
-                const order: StudioTab[] = ['observatory', 'housing', 'infrastructure', 'accessibility', 'change', 'hotspots', 'climate', 'community', 'screening', 'reports', 'tax_udz'];
-                const idx = order.indexOf(activeTab);
-                const next = e.key === 'ArrowRight' ? order[(idx + 1) % order.length] : order[(idx - 1 + order.length) % order.length];
+                const idx = STUDIO_TAB_ORDER.indexOf(activeTab);
+                const next = e.key === 'ArrowRight' ? STUDIO_TAB_ORDER[(idx + 1) % STUDIO_TAB_ORDER.length] : STUDIO_TAB_ORDER[(idx - 1 + STUDIO_TAB_ORDER.length) % STUDIO_TAB_ORDER.length];
                 setActiveTab(next);
               }}
               className={cn(
@@ -1675,6 +1701,34 @@ export const PlanningPage: React.FC = () => {
                 feature={activeParcel}
                 coord={workspaceCenter}
                 onNavigateMapZone={() => navigate('/app/map', { state: { activateLayers: ['cct-udz-boundary'] } })}
+              />
+            </div>
+          </div>
+        )}
+
+        {/* STUDIO 12: COCT SSRU & MICRO-DEVELOPER FAST-TRACK STUDIO */}
+        {activeTab === 'ssru_studio' && (
+          <div id="studio-panel-ssru_studio" role="tabpanel" aria-labelledby="studio-tab-ssru_studio" className="space-y-6">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-elevated p-4 rounded-xl border border-border-default">
+              <div>
+                <h2 className="text-base font-bold text-fg-primary flex items-center gap-2">
+                  <Home className="w-4 h-4 text-primary-600 dark:text-primary-400" aria-hidden />
+                  CoCT SSRU &amp; Micro-Developer Fast-Track Studio
+                </h2>
+                <p className="text-xs text-surface-500 mt-0.5">
+                  Screen SR1, SR2, and GR2 erven for 2nd/3rd dwellings, 8–12 SSRU unit caps, live PT1/PT2 parking waivers, 0.0m fire-wall checks, pre-approved typologies, and DC rebates.
+                </p>
+              </div>
+            </div>
+
+            <StudioProvenanceBar provenance={workspace?.studios.ssruStudio?.provenance} />
+
+            <div className="p-6 rounded-xl border border-border-default bg-elevated shadow-sm">
+              <SsruFastTrackStudio
+                parcel={activeParcel}
+                coord={workspaceCenter}
+                suburb={selectedGeography}
+                serverEvaluation={workspace?.studios.ssruStudio?.evaluation ?? null}
               />
             </div>
           </div>

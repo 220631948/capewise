@@ -85,6 +85,12 @@ import {
 } from '../../services/planning/HousingSuitabilityService.ts';
 import { DEFAULT_UTILITY_COEFFICIENTS } from '../../services/planning/InfrastructureDemandService.ts';
 import { PlanningAgentRuntime } from '../../services/planning/PlanningAgentRuntime.ts';
+import {
+  evaluatePtZoneLive,
+  type PtZoneLookupResult,
+  type PtZoneLiveDeps,
+} from '../../services/planning/ptZoneLiveAdapter.ts';
+import { SsruComplianceService } from '../../services/planning/SsruComplianceService.ts';
 import { CAPE_TOWN_MUNICIPAL_AREAS } from '../../utils/capeTownMunicipalSearch.ts';
 import type { SuburbListItem } from '../../types/suburb.ts';
 import type { ParcelRecord } from '../../types/domain.ts';
@@ -174,6 +180,11 @@ export interface PlanningWorkspaceDependencies {
   setBigQueryClient?: (client: PlanningBigQueryClientLike) => void;
   createBigQueryClient?: () => PlanningBigQueryClientLike;
   fetchImpl?: typeof fetch;
+  ptFetchImpl?: typeof fetch;
+  evaluatePtZoneLive?: (
+    lngLat: [number, number] | { lat: number; lng: number } | null | undefined,
+    deps?: PtZoneLiveDeps,
+  ) => Promise<PtZoneLookupResult>;
   isCommercialClearanceApproved?: () => boolean;
   increment?: (n: number) => unknown;
   now?: () => Date;
@@ -1312,6 +1323,60 @@ export function createPlanningWorkspaceGetHandler(
               : 'Select a Cape Town Erf to run advisory MPBL pre-screening.',
           };
 
+      // Studio 12 (SSRU Fast-Track): evaluate active parcel with live PT1/PT2 lookup (fail-closed)
+      const ptZoneEvaluator = deps.evaluatePtZoneLive ?? evaluatePtZoneLive;
+      let ssruEvaluation = null;
+      let ssruProvenance: StudioProvenance;
+
+      if (activeParcel) {
+        const parcelCoord: [number, number] | null = activeParcel.center
+          ? [activeParcel.center.lng, activeParcel.center.lat]
+          : center;
+        const ptLookup = await ptZoneEvaluator(parcelCoord, {
+          fetchImpl: deps.ptFetchImpl,
+          now,
+          timeoutMs: 3000,
+        });
+        const erfExtentSqm =
+          typeof activeParcel.extent === 'number' && Number.isFinite(activeParcel.extent)
+            ? activeParcel.extent
+            : typeof (activeParcel as unknown as { areaSqm?: number }).areaSqm === 'number'
+              ? (activeParcel as unknown as { areaSqm: number }).areaSqm
+              : 0;
+        ssruEvaluation = SsruComplianceService.evaluate({
+          zoningCode: activeParcel.zoning || 'SR1',
+          erfAreaSqm: erfExtentSqm,
+          suburb: activeParcel.suburb || activeParcel.allotmentArea || resolvedSuburb,
+          ptZoneLookup: ptLookup,
+          now: now(),
+        });
+        ssruProvenance = {
+          source:
+            ptLookup.coverageStatus === 'verified'
+              ? 'CoCT DMS 2015 Rules + Live CoCT PT1/PT2 Areas Overlay'
+              : 'CoCT DMS 2015 Rules (PT1/PT2 Overlay Unverified — Fail-Closed)',
+          custodian: 'City of Cape Town Spatial Planning & CapeWise SSRU Engine',
+          lastUpdated: dateOnly,
+          version: 'SSRU-DMS-2025.1',
+          availability: ptLookup.coverageStatus === 'verified' ? 'live' : 'derived',
+          note:
+            ptLookup.coverageStatus === 'verified'
+              ? `PT parking zone verified as ${ptLookup.zone}. Advisory screening only; final approval rests with the City of Cape Town.`
+              : 'Live PT1/PT2 overlay unavailable; failed closed to Standard parking ratios. Manual override testing available in Studio 12.',
+        };
+      } else {
+        ssruProvenance = {
+          source: 'CoCT DMS 2015 Rules + CoCT PT1/PT2 Areas Overlay',
+          custodian: 'City of Cape Town Spatial Planning & CapeWise SSRU Engine',
+          lastUpdated: dateOnly,
+          version: 'SSRU-DMS-2025.1',
+          availability: rawErfId && parcelLookup.status === 'unavailable' ? 'unavailable' : 'empty',
+          note: rawErfId
+            ? 'Selected parcel could not be retrieved from the CoCT cadastre service for SSRU screening.'
+            : 'Search and select a Cape Town Erf to run SSRU Fast-Track screening, PT1/PT2 lookup, and DC rebate evaluation.',
+        };
+      }
+
       // Service Hotspots: C3 municipal feed is gated when commercial clearance is false
       const hotspotsProvenance: StudioProvenance = commercialClearanceApproved
         ? {
@@ -1406,6 +1471,10 @@ export function createPlanningWorkspaceGetHandler(
               version: 'UDZ-2025.1',
               availability: 'live',
             },
+          },
+          ssruStudio: {
+            evaluation: ssruEvaluation,
+            provenance: ssruProvenance,
           },
         },
         agentActivities: PlanningAgentRuntime.getActivityLog(),

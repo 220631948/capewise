@@ -200,6 +200,7 @@ interface StartServerOptions {
   commercialClearanceApproved?: boolean;
   suburbs?: SuburbListItem[];
   fetchImpl?: typeof fetch;
+  evaluatePtZoneLive?: NonNullable<Parameters<typeof createPlanningWorkspaceGetHandler>[0]['evaluatePtZoneLive']>;
   bqRows?: Array<{ feature_count?: number; amenity_count?: number }>;
 }
 
@@ -259,6 +260,7 @@ async function startTestServer(opts: StartServerOptions = {}) {
           status: 200,
           headers: { 'Content-Type': 'application/json' },
         })),
+    evaluatePtZoneLive: opts.evaluatePtZoneLive,
     isCommercialClearanceApproved: () => opts.commercialClearanceApproved ?? false,
     increment: (n: number) => ({ __inc: n }),
     now: () => FIXED_DATE,
@@ -703,4 +705,68 @@ test('stripPopiaPii runs in linear time on adversarial inputs without ReDoS', ()
     stripPopiaPii('Contact user+tag@sub.capetown.gov.za. or 082 555 1234, ID 8501015009087.'),
     'Contact [redacted-email]. or [redacted-phone], ID [redacted-id].',
   );
+});
+
+test('GET /api/planning/workspace?erfId= returns deterministic SSRU evaluation, checklist, typologies, DC rebate, and StudioProvenance', async () => {
+  const mockSr2ParcelFeature = {
+    attributes: {
+      OBJECTID: 9901,
+      PRTY_NMBR: '55102',
+      OFC_SBRB_NAME: 'Bellville',
+      ADR_NO: '18',
+      STR_NAME: 'Voortrekker Road',
+      ZONING: 'SR2',
+      Shape__Area: 310,
+    },
+    geometry: {
+      rings: [
+        [
+          [18.628, -33.901],
+          [18.629, -33.901],
+          [18.629, -33.902],
+          [18.628, -33.902],
+          [18.628, -33.901],
+        ],
+      ],
+    },
+  };
+
+  const { baseUrl } = await startTestServer({
+    fetchImpl: async () =>
+      new Response(JSON.stringify({ features: [mockSr2ParcelFeature] }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      }),
+    evaluatePtZoneLive: async () => ({
+      zone: 'PT2',
+      coverageStatus: 'verified',
+      parkingWaiverVerified: true,
+      zoneId: 'coct-pt-pt2-9',
+      zoneLabel: 'PT2 — Zero Minimum Off-Street Parking Zone',
+      areaName: 'Bellville Voortrekker Corridor',
+      gazetteReference: 'CoCT DMS 2015 PT Areas Overlay',
+      dataSource: 'coct-pt-areas-live',
+      datasetId: 'coct-pt-areas-live',
+      retrievedAt: FIXED_DATE.toISOString(),
+      provenanceNote: 'Verified inside CoCT PT2 Public Transport Area.',
+      liveFallbackReason: null,
+    }),
+  });
+
+  const res = await fetch(`${baseUrl}/api/planning/workspace?suburb=Bellville&erfId=55102`);
+  assert.equal(res.status, 200);
+  const body = (await res.json()) as Record<string, any>;
+
+  const ssruStudio = body.studios.ssruStudio;
+  assert.ok(ssruStudio, 'Expected studios.ssruStudio payload');
+  assert.equal(ssruStudio.provenance.availability, 'live');
+  assert.equal(ssruStudio.evaluation.eligibility.zoningCode, 'SR2');
+  assert.equal(ssruStudio.evaluation.eligibility.eligible, true);
+  assert.equal(ssruStudio.evaluation.eligibility.ssruEffectiveUnitCap, 8);
+  assert.equal(ssruStudio.evaluation.parking.effectiveZone, 'PT2');
+  assert.equal(ssruStudio.evaluation.parking.baysRequiredForSsru, 0);
+  assert.ok(ssruStudio.evaluation.firewallChecklist.length >= 4);
+  assert.ok(ssruStudio.evaluation.matchedTypologies.some((t: any) => t.fitsParcel));
+  assert.equal(ssruStudio.evaluation.dcRebate.eligible, true);
+  assert.equal(ssruStudio.evaluation.dcRebate.rebateTier, 'full_exemption_candidate');
 });
