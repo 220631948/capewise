@@ -1181,8 +1181,8 @@ async function startServer() {
   );
 
   // Health Check — registered unconditionally before the dev/prod branch so
-  // /api/health answers in production (dist) as well as dev (Vite middleware).
-  registerHealthRoute(app, { getAdminApp });
+  // /api/health and /api/health/services answer in production (dist) as well as dev (Vite middleware).
+  registerHealthRoute(app, { getAdminApp, getDb });
 
   // ---------------------------------------------------------------------------
   // Development auth bootstrap (OPT-IN, default OFF)
