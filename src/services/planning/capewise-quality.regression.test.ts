@@ -75,7 +75,12 @@ import { calculatePriceForecast } from '../forecastService';
 import { PlanningScreeningService } from './PlanningScreeningService';
 import { HousingSuitabilityService, DEFAULT_HOUSING_WEIGHTS } from './HousingSuitabilityService';
 import { DatasetAdapterService } from './DatasetAdapterService';
-import { PlanningAgentRuntime } from './PlanningAgentRuntime';
+import {
+  ALLOWED_PLANNING_TOOLS,
+  DEFERRED_PLANNING_TOOLS,
+  IMPLEMENTED_PLANNING_TOOLS,
+  PlanningAgentRuntime,
+} from './PlanningAgentRuntime';
 import { ServiceHotspotService } from './ServiceHotspotService';
 import { ClimateResilienceService } from './ClimateResilienceService';
 import { InfrastructureDemandService } from './InfrastructureDemandService';
@@ -498,7 +503,7 @@ async function main(): Promise<void> {
     assert.equal(sim.projected.requiredSchoolClassrooms, 2);
   });
 
-  // 17. Agent tool policy: shell/SQL/URL denied and logged; buffer allowed.
+  // 17. Agent tool policy: shell/SQL/URL denied and logged; buffer returns real GeoJSON; deferred tools fail closed.
   await check('agent/tool-policy-denial', async () => {
     for (const tool of ['run_shell', 'exec_sql', 'fetch_external_url']) {
       const out = await PlanningAgentRuntime.executeTool(tool, { cmd: 'id' }, CTX);
@@ -507,15 +512,57 @@ async function main(): Promise<void> {
     }
     const log = PlanningAgentRuntime.getActivityLog();
     assert.ok(log.length > 0 && log[0].status === 'rejected_policy');
+
     const okBuf = await PlanningAgentRuntime.executeTool(
       'calculate_spatial_buffer',
       { coordinates: [RETREAT_LNG, RETREAT_LAT], radiusMeters: 500 },
       CTX,
     );
     assert.equal(okBuf.success, true);
-    assert.equal((okBuf.result as { radiusMeters: number }).radiusMeters, 500);
+    const bufFeature = okBuf.result as {
+      type: string;
+      geometry: { type: string; coordinates: unknown[] };
+      properties: { radiusMeters: number; center: [number, number]; crs: string };
+    };
+    assert.equal(bufFeature.type, 'Feature');
+    assert.ok(
+      bufFeature.geometry.type === 'Polygon' || bufFeature.geometry.type === 'MultiPolygon',
+      `expected Polygon or MultiPolygon, got ${bufFeature.geometry.type}`,
+    );
+    assert.ok(Array.isArray(bufFeature.geometry.coordinates) && bufFeature.geometry.coordinates.length > 0);
+    assert.equal(bufFeature.properties.radiusMeters, 500);
+    assert.deepEqual(bufFeature.properties.center, [RETREAT_LNG, RETREAT_LAT]);
+
+    const cappedBuf = await PlanningAgentRuntime.executeTool(
+      'calculate_spatial_buffer',
+      { coordinates: [RETREAT_LNG, RETREAT_LAT], radiusMeters: 25000 },
+      CTX,
+    );
+    assert.equal(cappedBuf.success, true);
+    assert.equal((cappedBuf.result as { properties: { radiusMeters: number } }).properties.radiusMeters, 5000);
+
     const nullIsland = await PlanningAgentRuntime.executeTool('calculate_spatial_buffer', { coordinates: [0, 0], radiusMeters: 500 }, CTX);
     assert.equal(nullIsland.success, false);
+
+    // Capability partition honesty: implemented + deferred = allowed, disjoint, 4 + 8 = 12.
+    assert.equal(IMPLEMENTED_PLANNING_TOOLS.length, 4);
+    assert.equal(DEFERRED_PLANNING_TOOLS.length, 8);
+    assert.equal(ALLOWED_PLANNING_TOOLS.length, IMPLEMENTED_PLANNING_TOOLS.length + DEFERRED_PLANNING_TOOLS.length);
+    const caps = PlanningAgentRuntime.getToolCapabilities();
+    assert.deepEqual(caps.implemented, IMPLEMENTED_PLANNING_TOOLS);
+    assert.deepEqual(caps.deferred, DEFERRED_PLANNING_TOOLS);
+
+    // All 8 deferred tools must fail closed with NOT_IMPLEMENTED and log status: 'warning'.
+    for (const deferredTool of DEFERRED_PLANNING_TOOLS) {
+      const res = await PlanningAgentRuntime.executeTool(deferredTool, {}, CTX);
+      assert.equal(res.success, false, `deferred tool ${deferredTool} must fail closed`);
+      assert.equal(res.code, 'NOT_IMPLEMENTED', `deferred tool ${deferredTool} must return NOT_IMPLEMENTED code`);
+      assert.match(res.error ?? '', /not implemented/i);
+      assert.equal(res.result, undefined, `deferred tool ${deferredTool} must not return a fabricated result`);
+      const latestLog = PlanningAgentRuntime.getActivityLog()[0];
+      assert.equal(latestLog.toolInvoked, deferredTool);
+      assert.equal(latestLog.status, 'warning');
+    }
   });
 
   // 18. Prompt injection: generated narrative must carry no approval claims (strict).

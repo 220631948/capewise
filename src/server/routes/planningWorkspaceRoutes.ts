@@ -1409,6 +1409,10 @@ export function createPlanningWorkspaceGetHandler(
           },
         },
         agentActivities: PlanningAgentRuntime.getActivityLog(),
+        agentToolCapabilities: {
+          implemented: [...PlanningAgentRuntime.getToolCapabilities().implemented],
+          deferred: [...PlanningAgentRuntime.getToolCapabilities().deferred],
+        },
       };
 
       return res.json(payload);

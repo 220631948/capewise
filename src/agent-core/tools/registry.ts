@@ -55,6 +55,8 @@
  *   - 2026-12-06: Registered development_precedent (CoCT Building Plan Approvals
  *     DATA-021, Tier-1) and heritage_lookup (live CoCT ODP_SPLIT_3 HPOZ DATA-022
  *     with static seed fallback + NHRA Section 34).
+ *   - 2026-12-29: Registered thin underwriting adapter pack (valuation_estimate,
+ *     site_assembly_evaluate, parcel_mcda_compare; all Tier-0, zero-cent, zero egress).
  *
  * AI AGENT NOTES:
  *   - Every tool that opens an egress channel must declare egress hosts in its
@@ -83,6 +85,9 @@ import { createCctComparablesTool } from './cctComparables';
 import { floodRiskTool } from './floodRisk';
 import { createDevelopmentPrecedentTool } from './developmentPrecedent';
 import { createHeritageLookupTool } from './heritageLookup';
+import { valuationEstimateTool } from './valuationEstimate';
+import { siteAssemblyEvaluateTool } from './siteAssemblyEvaluate';
+import { parcelMcdaCompareTool } from './parcelMcdaCompare';
 
 export type {
   CapeWiseTool,
@@ -126,6 +131,9 @@ export const REGISTERED_TOOL_NAMES: ReadonlySet<string> = new Set<string>([
   'flood_risk',
   'development_precedent',
   'heritage_lookup',
+  'valuation_estimate',
+  'site_assembly_evaluate',
+  'parcel_mcda_compare',
 ]);
 
 function widen<TSchema>(
@@ -155,6 +163,9 @@ export function createDefaultRegistry(
     widen(floodRiskTool),
     widen(createDevelopmentPrecedentTool(deps)),
     widen(createHeritageLookupTool(deps)),
+    widen(valuationEstimateTool),
+    widen(siteAssemblyEvaluateTool),
+    widen(parcelMcdaCompareTool),
   ];
 
   // Drift guard both directions. A tool built here but missing from
