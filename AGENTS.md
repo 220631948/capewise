@@ -26,7 +26,7 @@ Compact contract for agents working on this repo. Precedence: user instruction >
 - `npm run test:quality`, `npm run test:authz`, `npm run test:domain`, `npm run test:unit` — focused manual test lanes (validated by `npm run qa:test-scripts`)
 - `npm run qa:test-scripts` — verify `package.json` test scripts have no stray runner tokens, duplicates, or missing files (CI `security-compliance` job)
 - `npm run qa:ci-parity` — verify blocking `.github/workflows/ci.yml` gates match `package.json` `gates` and `AGENTS.md` and block retired commands across live instruction surfaces (CI `security-compliance` job)
-- `npm run citations:gate` — verify instruction citations have no dead numbered sections or unresolved heading references (CI `security-compliance` job)
+- `npm run citations:gate` — verify instruction citations have no dead numbered sections above the ratchet baseline (`scripts/qa/citation-drift-baseline.json`) or unresolved heading references; after cleaning up legacy numbered cites, run `npm run citations:gate -- --update-baseline` (CI `security-compliance` job)
 - `npm run jargon:gate -- --dir .` — verify user-facing copy under `src/` contains no internal engineering jargon leaks (CI `security-compliance` job)
 - `npm run security:gate` — `bash scripts/quality/security-gate.sh` (pinned `gitleaks` CLI with `.gitleaks.toml` and `--redact`; CI `secret-scan` job runs commit-history `--range`/`--full` and working-tree `--dir .` scans in parallel with `security-compliance`)
 - `npm run security:scan` — gitleaks (whole history)
