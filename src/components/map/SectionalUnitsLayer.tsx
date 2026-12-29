@@ -2,9 +2,9 @@
  * FILE: src/components/map/SectionalUnitsLayer.tsx
  * PURPOSE:
  *   Renders sectional title units (points over their parent erf) as a
- *   MapLibre GL clustered GeoJSON layer. Units cluster below zoom 16 with
+ *   MapLibre GL clustered GeoJSON layer. Units cluster below zoom 15 with
  *   count badges and break out into individual clickable markers at
- *   zoom >= 16. Clicking a marker or cluster opens the unit detail drawer
+ *   zoom >= 15. Clicking a marker or cluster opens the unit detail drawer
  *   (single-unit detail replacing the roster view) via the
  *   capewise:unit-selected window event plus an onUnitSelect prop.
  *
@@ -15,7 +15,7 @@
  *     [-35,-30] to [17.5,20] (lng, lat) before features reach the map
  *   - Mount a clustered GeoJSON source (clusterRadius 50px,
  *     clusterMaxZoom 15) with cluster circles + count badge symbol
- *   - Render individual markers at zoom >= 16, clusters below
+ *   - Render individual markers at zoom >= 15, clusters below
  *   - Click: dispatch capewise:unit-selected + call onUnitSelect(unit)
  *   - All paint via maplibreTokens design tokens; no raw hex
  *
@@ -60,8 +60,8 @@ export const SECTIONAL_UNITS_LAYER_IDS = {
 } as const;
 
 export const CLUSTER_RADIUS = 50; // px
-export const CLUSTER_MAX_ZOOM = 15; // clusters below this zoom; individual markers at >= 16
-export const UNIT_MARKER_MIN_ZOOM = 16;
+export const CLUSTER_MAX_ZOOM = 15; // clusters below this zoom; individual markers at >= 15
+export const UNIT_MARKER_MIN_ZOOM = CLUSTER_MAX_ZOOM;
 const WC_MIN_LNG = 17.5;
 const WC_MAX_LNG = 20.0;
 const WC_MIN_LAT = -35.0;
@@ -150,9 +150,10 @@ function SectionalUnitsLayer({
         .filter((f): f is SectionalFeature => f !== null && f.geometry.type === 'Point');
       if (built.length === 0 && units.length > 0) {
         setError('No renderable unit coordinates (all features rejected by bounds/Null-Island guard)');
+      } else {
+        setError(null);
       }
       setFeatures(built);
-      setError(null);
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : 'Sectional units layer failed to build');
       setFeatures([]);
@@ -181,6 +182,7 @@ function SectionalUnitsLayer({
       onUnitSelect?.(unit, lngLat);
       mapInstance.getContainer().dispatchEvent(
         new CustomEvent(CAPEWISE_UNIT_SELECTED, {
+          bubbles: true,
           detail: { unit, lngLat, parentErfId },
         })
       );
@@ -211,6 +213,7 @@ function SectionalUnitsLayer({
             onUnitSelect?.(unit, [coords[0], coords[1]]);
             mapInstance.getContainer().dispatchEvent(
               new CustomEvent(CAPEWISE_UNIT_SELECTED, {
+                bubbles: true,
                 detail: { unit, lngLat: [coords[0], coords[1]], parentErfId },
               })
             );
@@ -235,9 +238,33 @@ function SectionalUnitsLayer({
   }, [mapRef, onUnitSelect, parentErfId]);
 
   if (!visible || !rightsApproved) return null;
-  if (error) return null;
+  if (error || features.length === 0) return null;
 
-  const clusterLayer: LayerProps = {
+  const { clusterLayer, clusterBadgeLayer, markerLayer } = buildSectionalUnitsLayers(tokens);
+
+  return (
+    <Source
+      id={SECTIONAL_UNITS_LAYER_IDS.source}
+      type="geojson"
+      data={collection}
+      cluster={true}
+      clusterRadius={CLUSTER_RADIUS}
+      clusterMaxZoom={CLUSTER_MAX_ZOOM}
+      promoteId="id"
+    >
+      <Layer {...clusterLayer} />
+      <Layer {...clusterBadgeLayer} />
+      <Layer {...markerLayer} />
+    </Source>
+  );
+}
+
+export function buildSectionalUnitsLayers(tokens: ReturnType<typeof readMapPaintTokens>): {
+  clusterLayer: Extract<LayerProps, { type: 'circle' }>;
+  clusterBadgeLayer: Extract<LayerProps, { type: 'symbol' }>;
+  markerLayer: Extract<LayerProps, { type: 'circle' }>;
+} {
+  const clusterLayer: Extract<LayerProps, { type: 'circle' }> = {
     id: SECTIONAL_UNITS_LAYER_IDS.clusters,
     type: 'circle',
     source: SECTIONAL_UNITS_LAYER_IDS.source,
@@ -269,7 +296,7 @@ function SectionalUnitsLayer({
     } as any,
   };
 
-  const clusterBadgeLayer: LayerProps = {
+  const clusterBadgeLayer: Extract<LayerProps, { type: 'symbol' }> = {
     id: SECTIONAL_UNITS_LAYER_IDS.clusterBadge,
     type: 'symbol',
     source: SECTIONAL_UNITS_LAYER_IDS.source,
@@ -287,15 +314,12 @@ function SectionalUnitsLayer({
     } as any,
   };
 
-  const markerLayer: LayerProps = {
+  const markerLayer: Extract<LayerProps, { type: 'circle' }> = {
     id: SECTIONAL_UNITS_LAYER_IDS.markers,
     type: 'circle',
     source: SECTIONAL_UNITS_LAYER_IDS.source,
-    filter: [
-      'all',
-      ['!', ['has', 'point_count']],
-      ['>=', ['zoom'], UNIT_MARKER_MIN_ZOOM],
-    ],
+    filter: ['!', ['has', 'point_count']],
+    minzoom: CLUSTER_MAX_ZOOM,
     paint: {
       'circle-color': tokens.fill ?? '#0e98d9',
       'circle-radius': 7,
@@ -305,21 +329,7 @@ function SectionalUnitsLayer({
     } as any,
   };
 
-  return (
-    <Source
-      id={SECTIONAL_UNITS_LAYER_IDS.source}
-      type="geojson"
-      data={collection}
-      cluster={true}
-      clusterRadius={CLUSTER_RADIUS}
-      clusterMaxZoom={CLUSTER_MAX_ZOOM}
-      promoteId="id"
-    >
-      <Layer {...clusterLayer} />
-      <Layer {...clusterBadgeLayer} />
-      <Layer {...markerLayer} />
-    </Source>
-  );
+  return { clusterLayer, clusterBadgeLayer, markerLayer };
 }
 
 export { SectionalUnitsLayer };

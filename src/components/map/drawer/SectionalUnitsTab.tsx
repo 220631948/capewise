@@ -45,6 +45,8 @@
  *   Output: roster view / unit detail view; upgrade CTA click
  *
  * CHANGE NOTES:
+ *   - 2026-12-29: Sync selectedUnitId from selectedSectionalUnitId prop on mount and
+ *     update, invoke onClearSelectedSectionalUnit on back-to-roster/parcel switch.
  *   - 2026-12-25: Reset selectedUnitId and searchQuery whenever feature.id changes
  *     and documented the per-parcel reset convention for drawer tabs.
  *   - 2026-11-30: Created SectionalUnitsTab as the 'Scheme Units' tab.
@@ -56,7 +58,7 @@
  * ============================================================
  */
 
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronRight, Search, UserCircle2 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { cn } from '@/lib/utils';
@@ -145,18 +147,35 @@ interface SectionalUnitsTabProps extends DrawerTabComponentProps {
 
 export const SectionalUnitsTab: React.FC<SectionalUnitsTabProps> = ({
   feature,
+  selectedSectionalUnitId,
+  onClearSelectedSectionalUnit,
   className,
 }) => {
-  const [selectedUnitId, setSelectedUnitId] = useState<string | null>(null);
+  const [selectedUnitId, setSelectedUnitId] = useState<string | null>(
+    selectedSectionalUnitId ?? null,
+  );
   const [searchQuery, setSearchQuery] = useState('');
+  const prevFeatureIdRef = useRef(feature.id);
 
   // Per-parcel reset convention: drawer tabs remain mounted across parcel
   // switches (RightDetailDrawerContent has no feature.id key), so any local
   // tab state must reset explicitly in a useEffect keyed on feature.id.
   useEffect(() => {
-    setSelectedUnitId(null);
-    setSearchQuery('');
-  }, [feature.id]);
+    if (prevFeatureIdRef.current !== feature.id) {
+      prevFeatureIdRef.current = feature.id;
+      setSelectedUnitId(null);
+      setSearchQuery('');
+      onClearSelectedSectionalUnit?.();
+    }
+  }, [feature.id, onClearSelectedSectionalUnit]);
+
+  // Sync map-selected unit ID prop on mount and update so first-click opens
+  // the unit detail card immediately without relying solely on window events.
+  useEffect(() => {
+    if (selectedSectionalUnitId !== undefined) {
+      setSelectedUnitId(selectedSectionalUnitId);
+    }
+  }, [selectedSectionalUnitId]);
 
   // Map integration: SectionalUnitsLayer dispatches 'capewise:unit-selected'
   // on marker click. Mirror the selected unit so the map click opens this
@@ -456,7 +475,10 @@ export const SectionalUnitsTab: React.FC<SectionalUnitsTabProps> = ({
         <div className="flex items-center justify-between mb-3">
           <button
             type="button"
-            onClick={() => setSelectedUnitId(null)}
+            onClick={() => {
+              setSelectedUnitId(null);
+              onClearSelectedSectionalUnit?.();
+            }}
             className="-mr-2 inline-flex items-center justify-center p-1.5 text-xs font-bold uppercase tracking-wider text-surface-500 hover:text-fg-primary rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
             aria-label="Back to roster — sectional units"
           >
@@ -528,7 +550,7 @@ export const SectionalUnitsTab: React.FC<SectionalUnitsTabProps> = ({
         </dl>
       </section>
     );
-  }, [selectedUnitId, sections, ratesUnavailable, feature.zoning]);
+  }, [selectedUnitId, sections, ratesUnavailable, feature.zoning, onClearSelectedSectionalUnit]);
 
   const rosterOrDetail = selectedUnitId ? unitDetail : (
     <>
