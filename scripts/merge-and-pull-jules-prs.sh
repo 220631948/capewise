@@ -37,6 +37,9 @@
 #     feature branch to prevent disrupting uncommitted work.
 #   - Guarded merge: never bypasses branch protection (--admin omitted).
 #   - Rebase conflicts abort cleanly; blocked PRs skipped with notice.
+#   - 2026-12-29: added GitHub Actions queue-depth backpressure check
+#     (default threshold: 15 queued runs) and branch-update batch cap
+#     (default: 5 updates per run) to align with auto-rebase-and-merge.yml.
 #
 # AI AGENT NOTES:
 #   - Remote trunk default is master (origin/HEAD).
@@ -51,12 +54,16 @@ BASE_BRANCH="${BASE_BRANCH:-master}"
 JULES_PATTERN="${JULES_PATTERN:-^jules}"
 JULES_AUTHORS="${JULES_AUTHORS:-jules}"
 MAX_SCAN="${MAX_SCAN:-50}"
+MAX_UPDATES="${MAX_UPDATES:-5}"
+MAX_QUEUED_RUNS="${MAX_QUEUED_RUNS:-15}"
 LOG_DIR="${LOG_DIR:-$REPO_ROOT/.logs}"
 LOG_FILE="${LOG_FILE:-$LOG_DIR/jules-merge.log}"
 
 LIST_ONLY=0
 DRY_RUN=0
 SKIP_LOCAL_SYNC=0
+QUEUE_BACKPRESSURE=0
+UPDATED_COUNT=0
 PR_ARGS=()
 
 usage() {
@@ -75,9 +82,11 @@ Options:
   --skip-sync     Skip fast-forwarding local $BASE_BRANCH
   --pattern RE    Override Jules branch filter (default: $JULES_PATTERN)
   --base BR       Override target trunk branch (default: $BASE_BRANCH)
+  --max-updates N Maximum branch updates per run (default: $MAX_UPDATES)
+  --max-queued N  Skip branch updates when queued Actions runs exceed N (default: $MAX_QUEUED_RUNS)
   -h, --help      Show this help message
 
-Env: BASE_BRANCH JULES_PATTERN JULES_AUTHORS MAX_SCAN LOG_DIR LOG_FILE
+Env: BASE_BRANCH JULES_PATTERN JULES_AUTHORS MAX_SCAN MAX_UPDATES MAX_QUEUED_RUNS LOG_DIR LOG_FILE
 EOF
 }
 
@@ -100,10 +109,15 @@ while [ $# -gt 0 ]; do
     --skip-sync) SKIP_LOCAL_SYNC=1; shift ;;
     --pattern) JULES_PATTERN="$2"; shift 2 ;;
     --base) BASE_BRANCH="$2"; shift 2 ;;
+    --max-updates) MAX_UPDATES="$2"; shift 2 ;;
+    --max-queued) MAX_QUEUED_RUNS="$2"; shift 2 ;;
     -h|--help) usage; exit 0 ;;
     *) die "Unknown option: $1 (see --help)" ;;
   esac
 done
+
+[[ "$MAX_UPDATES" =~ ^[0-9]+$ ]] || die "Invalid MAX_UPDATES='$MAX_UPDATES': must be a non-negative integer"
+[[ "$MAX_QUEUED_RUNS" =~ ^[0-9]+$ ]] || die "Invalid MAX_QUEUED_RUNS='$MAX_QUEUED_RUNS': must be a non-negative integer"
 
 cd "$REPO_ROOT"
 git rev-parse --is-inside-work-tree >/dev/null || die "Not inside a git work tree"
@@ -112,12 +126,41 @@ command -v jq >/dev/null || die "jq not found"
 gh api user >/dev/null 2>&1 || die "gh not authenticated (run: gh auth login)"
 mkdir -p "$LOG_DIR"
 
+check_actions_queue_depth() {
+  local repo queued_runs in_progress_runs
+  repo="${REPO:-$(gh repo view --json nameWithOwner --jq '.nameWithOwner' 2>/dev/null || true)}"
+  if [ -z "$repo" ]; then
+    log "WARNING: Unable to determine repository nameWithOwner; enabling fail-closed queue backpressure for branch updates."
+    QUEUE_BACKPRESSURE=1
+    return 0
+  fi
+
+  queued_runs="$(gh api "repos/$repo/actions/runs?status=queued&per_page=1" --jq '.total_count' 2>/dev/null || echo "")"
+  in_progress_runs="$(gh api "repos/$repo/actions/runs?status=in_progress&per_page=1" --jq '.total_count' 2>/dev/null || echo "unknown")"
+  if [[ ! "$in_progress_runs" =~ ^[0-9]+$ ]]; then
+    in_progress_runs="unknown"
+  fi
+
+  if [[ ! "$queued_runs" =~ ^[0-9]+$ ]]; then
+    log "WARNING: Failed to query GitHub Actions queue depth for $repo; enabling fail-closed backpressure (skipping branch updates)."
+    QUEUE_BACKPRESSURE=1
+  elif [ "$queued_runs" -gt "$MAX_QUEUED_RUNS" ]; then
+    log "BACKPRESSURE: GitHub Actions queue depth is elevated (queued=$queued_runs > threshold=$MAX_QUEUED_RUNS, in_progress=$in_progress_runs); skipping branch updates."
+    QUEUE_BACKPRESSURE=1
+  else
+    log "Actions queue depth healthy: queued=$queued_runs (threshold=$MAX_QUEUED_RUNS), in_progress=$in_progress_runs, max_updates=$MAX_UPDATES."
+    QUEUE_BACKPRESSURE=0
+  fi
+}
+
 list_jules_prs() {
   gh pr list --state open --base "$BASE_BRANCH" --limit "$MAX_SCAN" \
-    --json number,title,headRefName,author,url,isDraft,mergeable,labels \
+    --json number,title,headRefName,author,url,isDraft,mergeable,labels,updatedAt \
     | jq -r --arg pat "$JULES_PATTERN" --arg auth "$JULES_AUTHORS" \
-      '.[] | select((.headRefName | test($pat; "i"))
-        or (.author.login | test($auth; "i")))
+      'sort_by(.updatedAt // "", .number)
+        | .[]
+        | select((.headRefName | test($pat; "i"))
+          or (.author.login | test($auth; "i")))
         | "\(.number)\t\(.headRefName)\t\(.url)\t\(.isDraft)\t\(.mergeable)\t\(.title)"'
 }
 
@@ -140,10 +183,12 @@ evaluate_and_merge_pr() {
   local merge_state
   merge_state="$(echo "$pr_json" | jq -r '.mergeStateStatus // "UNKNOWN"')"
   local has_blocking_label
-  has_blocking_label="$(echo "$pr_json" | jq -r '[.labels[].name | select(. == "do-not-merge" or . == "manual-review")] | length')"
+  has_blocking_label="$(echo "$pr_json" | jq -r '[.labels[]?.name | select(. == "do-not-merge" or . == "manual-review" or . == "no-automerge")] | length')"
+  local has_no_autoupdate
+  has_no_autoupdate="$(echo "$pr_json" | jq -r '[.labels[]?.name | select(. == "no-autoupdate")] | length')"
 
   if [ "$has_blocking_label" -gt 0 ]; then
-    log "  PR #$num has blocking label (do-not-merge or manual-review): skipping."
+    log "  PR #$num has blocking label (do-not-merge / manual-review / no-automerge): skipping."
     return 4
   fi
 
@@ -154,12 +199,26 @@ evaluate_and_merge_pr() {
   fi
 
   if [ "$merge_state" = "BEHIND" ]; then
-    log "  PR #$num branch is behind $BASE_BRANCH. Attempting remote rebase update..."
+    if [ "$has_no_autoupdate" -gt 0 ]; then
+      log "  PR #$num has no-autoupdate label: skipping remote rebase update."
+      return 4
+    fi
+    if [ "$QUEUE_BACKPRESSURE" = 1 ]; then
+      log "  PR #$num branch update deferred: GitHub Actions queue backpressure active (threshold=$MAX_QUEUED_RUNS)."
+      return 4
+    fi
+    if [ "$UPDATED_COUNT" -ge "$MAX_UPDATES" ]; then
+      log "  PR #$num branch update deferred: batch cap reached ($UPDATED_COUNT/$MAX_UPDATES)."
+      return 4
+    fi
+    log "  PR #$num branch is behind $BASE_BRANCH. Attempting remote rebase update ($((UPDATED_COUNT + 1))/$MAX_UPDATES)..."
     if [ "$DRY_RUN" = 1 ]; then
       log "  [DRY-RUN] Would run: gh pr update-branch $num --rebase"
+      UPDATED_COUNT=$((UPDATED_COUNT + 1))
     else
       if gh pr update-branch "$num" --rebase >>"$LOG_FILE" 2>&1; then
         log "  PR #$num branch rebased successfully onto $BASE_BRANCH."
+        UPDATED_COUNT=$((UPDATED_COUNT + 1))
       else
         log "  PR #$num remote rebase update failed (conflicts or lock). Skipping."
         return 5
@@ -220,16 +279,16 @@ sync_local_master() {
 log "=== jules-merge start (base=$BASE_BRANCH pattern=$JULES_PATTERN) ==="
 
 TARGETS=()
-while IFS= read -r line; do
-  [ -n "$line" ] && TARGETS+=("$line")
-done < <(list_jules_prs)
-
 if [ "${#PR_ARGS[@]}" -gt 0 ]; then
   for n in "${PR_ARGS[@]}"; do
     pr_info="$(gh pr view "$n" --json number,headRefName,url,isDraft,mergeable,title \
       --jq '"\(.number)\t\(.headRefName)\t\(.url)\t\(.isDraft)\t\(.mergeable)\t\(.title)"' 2>/dev/null || true)"
     [ -n "$pr_info" ] && TARGETS+=("$pr_info")
   done
+else
+  while IFS= read -r line; do
+    [ -n "$line" ] && TARGETS+=("$line")
+  done < <(list_jules_prs)
 fi
 
 if [ "${#TARGETS[@]}" -eq 0 ]; then
@@ -251,6 +310,8 @@ if [ "$LIST_ONLY" = 1 ]; then
   log "=== jules-merge list-only complete ==="
   exit 0
 fi
+
+check_actions_queue_depth
 
 SUCCESS_COUNT=0
 SKIP_COUNT=0

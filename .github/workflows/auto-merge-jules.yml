@@ -75,6 +75,9 @@
 #     `gh pr merge --disable-auto` (idempotently) whenever `do-not-merge`,
 #     `manual-review`, `no-automerge`, missing `auto-merge`, or `HIGH_RISK`
 #     is detected so armed PRs are immediately disarmed.
+#   - 2026-12-29: removed `synchronize` trigger to prevent redundant runs
+#     immediately after CI invalidation; `pr-labeler.yml` and
+#     `jules-pr-reconcile.yml` handle risk classification and re-evaluation.
 #
 # AI AGENT NOTES:
 #   - Never widen security-sensitive path patterns without a PR review
@@ -89,7 +92,6 @@ on:
     types:
       - opened
       - reopened
-      - synchronize
       - ready_for_review
       - labeled
       - unlabeled

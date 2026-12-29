@@ -20,6 +20,8 @@
 #   - 2026-12-24: tightened unpinned-uses from ref-pin to hash-pin and
 #     re-enabled artipacked after pinning all external actions to 40-char
 #     commit SHAs and setting persist-credentials: false on all checkouts.
+#   - 2026-12-29: updated dependabot-automerge.yml bot-conditions line
+#     number (59 -> 60) after removing synchronize trigger and documenting change.
 # ============================================================
 
 rules:
@@ -41,4 +43,4 @@ rules:
   # Keep bot-conditions enabled globally; ignore only the pre-existing dependabot check.
   bot-conditions:
     ignore:
-      - dependabot-automerge.yml:59
+      - dependabot-automerge.yml:60

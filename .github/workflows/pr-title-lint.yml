@@ -6,7 +6,7 @@
 #   a guidance comment instead of blocking silently.
 #
 # RESPONSIBILITIES:
-#   - Validate PR title shape on open/edit/sync
+#   - Validate PR title shape on open/edit/reopen
 #
 # ARCHITECTURE ROLE:
 #   Lightweight governance gate; complements the PR template.
@@ -27,6 +27,7 @@
 #   - Default angular preset covers feat/fix/docs/chore used here
 #   - Jules/agent PRs must use conventional titles (no emoji prefix)
 #   - 2026-12-24: pinned amannn/action-semantic-pull-request to 40-char commit SHA (# v6.1.1).
+#   - 2026-12-29: removed `synchronize` trigger because pushing commits cannot change a PR title.
 #
 # AI AGENT NOTES:
 #   - Allowed scopes are free-form; only type(+scope)+subject enforced
@@ -35,7 +36,7 @@ name: PR Title Lint
 
 on:
   pull_request:
-    types: [opened, edited, synchronize, reopened]
+    types: [opened, edited, reopened]
 
 permissions:
   contents: read

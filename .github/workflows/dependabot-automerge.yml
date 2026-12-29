@@ -33,6 +33,7 @@
 #     updates are handled structurally instead of parsing PR titles
 #   - Uses pull_request (not pull_request_target): branches are in-repo
 #   - Passes --repo to gh pr merge so no git checkout is required
+#   - 2026-12-29: removed `synchronize` trigger to avoid queuing skipped runs on branch-sync pushes
 #
 # AI AGENT NOTES:
 #   - Never widen to major bumps or non-bot actors without a PR review
@@ -42,7 +43,7 @@ name: Dependabot Automerge
 
 on:
   pull_request:
-    types: [opened, synchronize, reopened]
+    types: [opened, reopened]
 
 permissions:
   contents: read

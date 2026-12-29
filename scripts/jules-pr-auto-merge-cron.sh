@@ -49,6 +49,9 @@
 #     inner runner may stash/pull in that mode.
 #   - A held lock is a normal exit 0: cron must not mail failures
 #     for overlapping ticks.
+#   - 2026-12-29: added GitHub Actions queue-depth backpressure check
+#     (default threshold: 15 queued runs) and default batch cap of 5
+#     deterministically sorted non-draft, conflict-free PRs per tick.
 #
 # AI AGENT NOTES:
 #   - Do not add merge logic here; extend the inner runner instead.
@@ -73,6 +76,9 @@ BASE_BRANCH="${BASE_BRANCH:-master}"
 SYNC=0
 FORCE_SYNC=0
 TIMEOUT_SECS="${JULES_CRON_TIMEOUT:-900}"
+MAX_UPDATES="${MAX_UPDATES:-5}"
+MAX_QUEUED_RUNS="${MAX_QUEUED_RUNS:-15}"
+LIST_ONLY=0
 PASSTHRU=()
 PRINT_CRON=0
 
@@ -91,10 +97,12 @@ Options:
   --sync            Fast-forward local $BASE_BRANCH after merging
   --force-sync      Allow --sync even when the worktree is dirty
   --timeout SECS    Per-PR hard timeout in seconds (default: $TIMEOUT_SECS)
+  --max-updates N   Maximum PRs/branch updates per tick (default: $MAX_UPDATES)
+  --max-queued N    Skip tick when queued Actions runs exceed N (default: $MAX_QUEUED_RUNS)
   --print-cron      Print a crontab line for this script and exit
   -h, --help        Show this help
 
-Env: BASE_BRANCH JULES_CRON_LOG JULES_CRON_TIMEOUT XDG_CACHE_HOME
+Env: BASE_BRANCH MAX_UPDATES MAX_QUEUED_RUNS JULES_CRON_LOG JULES_CRON_TIMEOUT XDG_CACHE_HOME
 EOF
 }
 
@@ -150,20 +158,59 @@ preflight() {
   return 0
 }
 
+# --- Actions queue backpressure --------------------------------------------
+check_actions_queue_depth() {
+  local repo queued_runs in_progress_runs
+  repo="${REPO:-$(gh repo view --json nameWithOwner --jq '.nameWithOwner' 2>/dev/null || true)}"
+  if [ -z "$repo" ]; then
+    log "SKIPPED_QUEUE_BACKPRESSURE: unable to resolve repository nameWithOwner (fail-closed)"
+    return 1
+  fi
+
+  queued_runs="$(gh api "repos/$repo/actions/runs?status=queued&per_page=1" --jq '.total_count' 2>/dev/null || echo "")"
+  in_progress_runs="$(gh api "repos/$repo/actions/runs?status=in_progress&per_page=1" --jq '.total_count' 2>/dev/null || echo "unknown")"
+  if [[ ! "$in_progress_runs" =~ ^[0-9]+$ ]]; then
+    in_progress_runs="unknown"
+  fi
+
+  if [[ ! "$queued_runs" =~ ^[0-9]+$ ]]; then
+    log "SKIPPED_QUEUE_BACKPRESSURE: failed to query Actions queue depth for $repo (fail-closed)"
+    return 1
+  fi
+
+  if [ "$queued_runs" -gt "$MAX_QUEUED_RUNS" ]; then
+    log "SKIPPED_QUEUE_BACKPRESSURE: queued=$queued_runs > threshold=$MAX_QUEUED_RUNS (in_progress=$in_progress_runs)"
+    return 1
+  fi
+
+  log "Actions queue depth healthy: queued=$queued_runs (threshold=$MAX_QUEUED_RUNS), in_progress=$in_progress_runs, max_updates=$MAX_UPDATES"
+  return 0
+}
+
 # --- PR resolution ---------------------------------------------------------
 # PRs are selected by authorisation label only. Jules PRs share the owner
 # GitHub identity, so an identity filter would match nothing and hide them.
 resolve_authorised_prs() {
   local label_args=() l
   for l in $LABEL; do label_args+=(--label "$l"); done
-  gh pr list --state open --limit 50 "${label_args[@]}" \
-    --json number,title,headRefName \
-    --jq '.[] | "\(.number)\t\(.headRefName)\t\(.title)"' 2>>"$LOG_FILE"
+  gh pr list --state open --base "$BASE_BRANCH" --limit 100 "${label_args[@]}" \
+    --json number,title,headRefName,isDraft,mergeable,labels,updatedAt 2>>"$LOG_FILE" \
+    | jq -r --argjson max "$MAX_UPDATES" '
+      [ .[]
+        | select(.isDraft == false)
+        | select((.mergeable // "UNKNOWN") != "CONFLICTING")
+        | select((any(.labels[]?; .name == "manual-review" or .name == "no-automerge" or .name == "do-not-merge" or .name == "no-autoupdate")) | not)
+      ]
+      | sort_by(.updatedAt // "", .number)
+      | .[0:$max]
+      | .[]
+      | "\(.number)\t\(.headRefName)\t\(.title)"
+    '
 }
 
 run_inner() {
   local pr="$1" rc=0
-  local args=(--pr "$pr" --base "$BASE_BRANCH")
+  local args=(--pr "$pr" --base "$BASE_BRANCH" --max-updates "$MAX_UPDATES" --max-queued "$MAX_QUEUED_RUNS")
   if [ "$SYNC" = 1 ]; then args+=(--sync); else args+=(--skip-sync); fi
   if [ "${#PASSTHRU[@]}" -gt 0 ]; then args+=("${PASSTHRU[@]}"); fi
 
@@ -196,21 +243,39 @@ while [ "$#" -gt 0 ]; do
       LABEL="${LABEL:+$LABEL }$2"; shift 2 ;;
     --base)       BASE_BRANCH="$2"; shift 2 ;;
     --dry-run)    PASSTHRU+=(--dry-run); shift ;;
-    --list-only)  PASSTHRU+=(--list-only); shift ;;
+    --list-only)  LIST_ONLY=1; PASSTHRU+=(--list-only); shift ;;
     --sync)       SYNC=1; shift ;;
     --force-sync) FORCE_SYNC=1; shift ;;
     --timeout)    TIMEOUT_SECS="$2"; shift 2 ;;
+    --max-updates) MAX_UPDATES="$2"; shift 2 ;;
+    --max-queued) MAX_QUEUED_RUNS="$2"; shift 2 ;;
     --print-cron) PRINT_CRON=1; shift ;;
     -h|--help)    usage; exit 0 ;;
     *)            printf 'unknown argument: %s\n\n' "$1" >&2; usage >&2; exit 2 ;;
   esac
 done
 
+if [[ ! "$MAX_UPDATES" =~ ^[0-9]+$ ]]; then
+  printf 'error: --max-updates must be a non-negative integer (got %s)\n' "$MAX_UPDATES" >&2
+  exit 2
+fi
+if [[ ! "$MAX_QUEUED_RUNS" =~ ^[0-9]+$ ]]; then
+  printf 'error: --max-queued must be a non-negative integer (got %s)\n' "$MAX_QUEUED_RUNS" >&2
+  exit 2
+fi
+
 if [ "$PRINT_CRON" = 1 ]; then print_cron; exit 0; fi
 
 acquire_lease
-log "=== jules-cron start (label=${LABEL} base=$BASE_BRANCH sync=$SYNC) ==="
+log "=== jules-cron start (label=${LABEL} base=$BASE_BRANCH sync=$SYNC max_updates=$MAX_UPDATES max_queued=$MAX_QUEUED_RUNS) ==="
 preflight || { log "=== jules-cron abort: preflight failed ==="; exit 1; }
+
+if [ "$LIST_ONLY" = 0 ]; then
+  if ! check_actions_queue_depth; then
+    log "=== jules-cron done: deferred due to Actions queue backpressure ==="
+    exit 0
+  fi
+fi
 
 mapfile -t PRS < <(resolve_authorised_prs || true)
 if [ "${#PRS[@]}" -eq 0 ]; then
