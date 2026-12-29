@@ -6983,7 +6983,10 @@ async function startServer() {
       const auth = (req as any).auth;
       const userTenant = auth?.identity?.tenantId;
       const isSuperAdmin = auth?.identity?.role === 'super_admin' || auth?.identity?.isSuperAdmin;
-      const summary = sectionalTitleService.getSchemeByParentErf(parcelId, isSuperAdmin ? undefined : userTenant);
+      const requestedTenant = isSuperAdmin && typeof req.query.tenantId === 'string' && req.query.tenantId.trim()
+        ? req.query.tenantId.trim()
+        : userTenant;
+      const summary = await sectionalTitleService.getSchemeByParentErfAsync(parcelId, requestedTenant);
       res.json(summary);
     } catch (err) {
       res.status(500).json({ error: safeErrorMessage(err, { status: 500, message: 'Internal server error' }), code: 'SCHEME_LOOKUP_FAILED' });
@@ -7099,7 +7102,10 @@ async function startServer() {
       const auth = (req as any).auth;
       const userTenant = auth?.identity?.tenantId;
       const isSuperAdmin = auth?.identity?.role === 'super_admin' || auth?.identity?.isSuperAdmin;
-      const scheme = sectionalTitleStore.getSchemeById(schemeId, isSuperAdmin ? undefined : userTenant);
+      const requestedTenant = isSuperAdmin && typeof req.query.tenantId === 'string' && req.query.tenantId.trim()
+        ? req.query.tenantId.trim()
+        : userTenant;
+      const scheme = await sectionalTitleStore.getSchemeByIdAsync(schemeId, requestedTenant);
       if (!scheme) {
         return res.status(404).json({ error: 'Sectional scheme not found', code: 'SCHEME_NOT_FOUND' });
       }
@@ -7116,7 +7122,10 @@ async function startServer() {
       const auth = (req as any).auth;
       const userTenant = auth?.identity?.tenantId;
       const isSuperAdmin = auth?.identity?.role === 'super_admin' || auth?.identity?.isSuperAdmin;
-      const scheme = sectionalTitleStore.getSchemeById(schemeId, isSuperAdmin ? undefined : userTenant);
+      const requestedTenant = isSuperAdmin && typeof req.query.tenantId === 'string' && req.query.tenantId.trim()
+        ? req.query.tenantId.trim()
+        : userTenant;
+      const scheme = await sectionalTitleStore.getSchemeByIdAsync(schemeId, requestedTenant);
       if (!scheme) {
         return res.status(404).json({ error: 'Sectional scheme not found', code: 'SCHEME_NOT_FOUND' });
       }
@@ -7162,10 +7171,10 @@ async function startServer() {
         return res.status(400).json({ error: 'Invalid offset parameter: must be non-negative', code: 'INVALID_OFFSET' });
       }
 
-      const detail = sectionalTitleService.getUnitsByScheme(schemeId, {
+      const detail = await sectionalTitleService.getUnitsBySchemeAsync(schemeId, {
         parentValuationZar,
         zoning,
-        tenantId: isSuperAdmin ? undefined : userTenant,
+        tenantId: requestedTenant,
         limit,
         offset,
       });

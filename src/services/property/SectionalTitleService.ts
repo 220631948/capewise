@@ -38,22 +38,32 @@
  */
 
 import {
+  type SectionalSchemeRecord,
   type SectionalUnitRecord,
   type SectionalSchemeDetailResponse,
   type SectionalSchemeSummaryResponse,
-  type PqIntegrityStatus,
   type RatesProvenance,
+  type StrataBudgetInputs,
+  type UnitHoldingCostBreakdown,
 } from '@/types/sectionalTitle';
 import {
   SectionalTitleStore,
   sectionalTitleStore,
 } from '@/services/property/SectionalTitleStore';
 import { SpatialComputationService } from '@/services/SpatialComputationService';
+import {
+  STSMA_EUA_DISCLAIMER,
+  STRATA_BUDGET_ADVISORY_LABEL,
+  computePqIntegrity,
+  calculateUnitHoldingCosts,
+} from '@/services/property/sectionalTitleMath';
 
-export const STSMA_EUA_DISCLAIMER =
-  'Sectional title exclusive use areas (EUAs) reflect registered notarial deeds of cession filed at the Deeds Office. ' +
-  'Unregistered parking bays or storerooms may be allocated under private Body Corporate Conduct Rules ' +
-  '(Section 10 of Sectional Titles Schemes Management Act 8 of 2011) and are not certified.';
+export {
+  STSMA_EUA_DISCLAIMER,
+  STRATA_BUDGET_ADVISORY_LABEL,
+  computePqIntegrity,
+  calculateUnitHoldingCosts,
+};
 
 export interface GetUnitsOptions {
   parentValuationZar?: number | null;
@@ -81,34 +91,32 @@ export class SectionalTitleService {
   }
 
   /**
-   * Retrieves complete scheme detail and unit directory with derived rates and EUAs.
+   * Async persistence-backed scheme lookup by parent cadastral parcel.
    */
-  public getUnitsByScheme(
-    schemeId: string,
-    options: GetUnitsOptions = {}
-  ): SectionalSchemeDetailResponse | null {
-    const scheme = this.store.getSchemeById(schemeId, options.tenantId);
-    if (!scheme) {
-      return null;
+  public async getSchemeByParentErfAsync(
+    parentErfId: string,
+    tenantId?: string,
+  ): Promise<SectionalSchemeSummaryResponse> {
+    if (!parentErfId || parentErfId.trim() === '') {
+      return { hasSectionalScheme: false };
     }
+    const scheme = await this.store.getSchemeByParentErfAsync(parentErfId.trim(), tenantId);
+    return {
+      hasSectionalScheme: Boolean(scheme),
+      scheme: scheme || undefined,
+    };
+  }
 
-    const rawUnits = this.store.getSectionsBySchemeId(schemeId);
-
-    // Calculate PQ sum & status
-    const pqSumRaw = rawUnits.reduce((acc, u) => acc + (u.participationQuota || 0), 0);
-    const pqSum = Number(pqSumRaw.toFixed(6));
-
-    let pqIntegrityStatus: PqIntegrityStatus = 'BALANCED';
-    if (pqSum < 0.9990 || pqSum > 1.0010) {
-      pqIntegrityStatus = 'PQ_SUM_INTEGRITY_VIOLATION';
-    } else if (Math.abs(pqSum - 1.0000) > 0.00005) {
-      pqIntegrityStatus = 'PQ_ROUNDING_DISCREPANCY';
-    }
+  private buildSchemeDetail(
+    scheme: SectionalSchemeRecord,
+    rawUnits: SectionalUnitRecord[],
+    options: GetUnitsOptions,
+  ): SectionalSchemeDetailResponse {
+    const { pqSum, pqIntegrityStatus } = computePqIntegrity(rawUnits);
 
     const zoning = options.zoning || 'Single Residential 1';
     const parentValuation = options.parentValuationZar ?? null;
 
-    // Enrich units with rates calculation
     const units: SectionalUnitRecord[] = rawUnits.map((u) => {
       const unitValuation = u.municipalValuationZar ?? u.valuationZar ?? null;
 
@@ -127,14 +135,13 @@ export class SectionalTitleService {
       let monthlyRatesZar: number | null = null;
 
       if (effectiveValuation && effectiveValuation > 0) {
-        // Statutory rates math: delegate strictly to SpatialComputationService.coctFY2025()
         const matrix = SpatialComputationService.coctFY2025(effectiveValuation, zoning);
         monthlyRatesZar = matrix.monthlyPropertyRatesZar;
         ratesEstimate = {
           monthlyRatesZar: matrix.monthlyPropertyRatesZar,
           statutoryExemptionZar: matrix.exemptValueZar,
           formula: 'computed from the City of Cape Town GV2025 statutory sliding-tier bands',
-          advisory: 'AI-generated insight (Advisory only)',
+          advisory: 'Advisory estimate based on City of Cape Town FY2025/26 rates tariff',
         };
       }
 
@@ -167,6 +174,36 @@ export class SectionalTitleService {
   }
 
   /**
+   * Retrieves complete scheme detail and unit directory with derived rates and EUAs.
+   */
+  public getUnitsByScheme(
+    schemeId: string,
+    options: GetUnitsOptions = {}
+  ): SectionalSchemeDetailResponse | null {
+    const scheme = this.store.getSchemeById(schemeId, options.tenantId);
+    if (!scheme) {
+      return null;
+    }
+    const rawUnits = this.store.getSectionsBySchemeId(schemeId);
+    return this.buildSchemeDetail(scheme, rawUnits, options);
+  }
+
+  /**
+   * Async persistence-backed scheme detail and unit directory retrieval.
+   */
+  public async getUnitsBySchemeAsync(
+    schemeId: string,
+    options: GetUnitsOptions = {},
+  ): Promise<SectionalSchemeDetailResponse | null> {
+    const scheme = await this.store.getSchemeByIdAsync(schemeId, options.tenantId);
+    if (!scheme) {
+      return null;
+    }
+    const rawUnits = await this.store.getSectionsBySchemeIdAsync(schemeId, options.tenantId);
+    return this.buildSchemeDetail(scheme, rawUnits, options);
+  }
+
+  /**
    * Standalone rate calculation helper delegating to canonical coctFY2025().
    */
   public calculateUnitRates(
@@ -195,9 +232,26 @@ export class SectionalTitleService {
         monthlyRatesZar: matrix.monthlyPropertyRatesZar,
         statutoryExemptionZar: matrix.exemptValueZar,
         formula: 'computed from the City of Cape Town GV2025 statutory sliding-tier bands',
-        advisory: 'AI-generated insight (Advisory only)',
+        advisory: 'Advisory estimate based on City of Cape Town FY2025/26 rates tariff',
       },
     };
+  }
+
+  /**
+   * Calculates user-modeled Body Corporate levy, CSOS 10-year maintenance
+   * reserve share (STSMA Regulation 2), optional special levy, and canonical
+   * coctFY2025() municipal property rates for a single unit.
+   */
+  public calculateUnitHoldingCosts(
+    participationQuota: number,
+    budgetInputs: StrataBudgetInputs,
+    options: {
+      parentValuationZar?: number | null;
+      explicitUnitValuationZar?: number | null;
+      zoning?: string;
+    } = {},
+  ): UnitHoldingCostBreakdown {
+    return calculateUnitHoldingCosts(participationQuota, budgetInputs, options);
   }
 }
 

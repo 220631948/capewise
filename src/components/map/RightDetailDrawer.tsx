@@ -67,7 +67,9 @@ import {
   Layers,
   MapPin,
   Flag,
+  Upload,
 } from 'lucide-react';
+import { AuthContext } from '@/contexts/AuthContext';
 import { buildSupportUrl } from '@/lib/supportTickets';
 import { Button } from '@/components/ui/Button';
 import {
@@ -155,6 +157,9 @@ const CommercialSnapshotCheckoutModal = lazy(() =>
 );
 const SectionalUnitsTab = lazy(() =>
   import('@/components/map/drawer/SectionalUnitsTab').then((m) => ({ default: m.SectionalUnitsTab }))
+);
+const SchemeIngestModal = lazy(() =>
+  import('@/components/map/drawer/SchemeIngestModal').then((m) => ({ default: m.SchemeIngestModal }))
 );
 
 export type { RightDetailDrawerTab, CanonicalDrawerTab };
@@ -288,6 +293,10 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
 
   const [isEditingNote, setIsEditingNote] = useState(false);
   const [editingNote, setEditingNote] = useState<Annotation | null>(null);
+  const authCtx = React.useContext(AuthContext);
+  const canIngestSectionalPlan =
+    authCtx?.role === 'tenant_admin' || authCtx?.role === 'super_admin';
+  const [isSchemeIngestOpen, setIsSchemeIngestOpen] = useState(false);
   const [isAddDealOpen, setIsAddDealOpen] = useState(false);
   const [isCommercialModalOpen, setIsCommercialModalOpen] = useState(false);
   const [commercialInitialProfile, setCommercialInitialProfile] =
@@ -797,6 +806,15 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
                     <Building2 className="h-4 w-4 text-primary-600 dark:text-primary-400" />
                     <span>+ Add Acquisition Deal</span>
                   </DropdownMenuItem>
+                  {canIngestSectionalPlan && (
+                    <DropdownMenuItem
+                      onClick={() => setIsSchemeIngestOpen(true)}
+                      className="cursor-pointer gap-2 min-h-[44px] px-3 py-2 text-fg-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                    >
+                      <Upload className="h-4 w-4 text-primary-600 dark:text-primary-400" />
+                      <span>Upload Sectional Plan</span>
+                    </DropdownMenuItem>
+                  )}
                   <DropdownMenuItem
                     asChild
                     className="cursor-pointer gap-2 min-h-[44px] px-3 py-2 text-fg-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
@@ -1140,6 +1158,24 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
                 title: "Dossier ready",
                 description: `Verification Seal #${result.sealId.slice(0, 8)} issued. Vector PDF download ready.`,
                 variant: "default",
+              });
+            }}
+          />
+        </Suspense>
+      )}
+      {/* Admin Sectional Plan Upload Modal */}
+      {isSchemeIngestOpen && canIngestSectionalPlan && feature && (
+        <Suspense fallback={null}>
+          <SchemeIngestModal
+            open={isSchemeIngestOpen}
+            onOpenChange={setIsSchemeIngestOpen}
+            defaultParentErfId={String(feature.erfNumber || feature.id || '')}
+            onIngested={(result) => {
+              setIsSchemeIngestOpen(false);
+              toast({
+                title: 'Sectional plan saved',
+                description: `${result.schemeNumber} (${result.sectionsCount} sections) is now available.`,
+                variant: 'default',
               });
             }}
           />

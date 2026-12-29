@@ -176,29 +176,34 @@ describe('PBI-015: Live Sandbox Wiring Contract (static source checks)', () => {
   const readRepoFile = (relativePath: string): string =>
     readFileSync(new URL(`../${relativePath}`, import.meta.url), 'utf8');
 
-  it('11. AuthContext seeds sectionalDemo for claims.tenantId exactly once per tenant', () => {
-    const src = readRepoFile('src/contexts/AuthContext.tsx');
+  it('11. AuthContext does not run browser-only sectionalTitleStore demo seeding', () => {
+    const src = readRepoFile('src/contexts/AuthContext.tsx')
+      .replace(/\/\*[\s\S]*?\*\//g, '')
+      .replace(/\/\/.*$/gm, '');
     assert.ok(
-      src.includes("import { sectionalTitleStore } from '@/services/property/SectionalTitleStore'") ||
-        src.includes("import('@/services/property/SectionalTitleStore')"),
-      'AuthContext must import the sectional title store'
+      !src.includes('SectionalTitleStore'),
+      'AuthContext must not import SectionalTitleStore in the browser bundle'
     );
     assert.ok(
-      src.includes('sectionalTitleStore.seedDemoForTenant(tenantId)'),
-      'AuthContext must call seedDemoForTenant on first tenant sign-in'
-    );
-    assert.ok(
-      src.includes('seededSectionalDemoTenants'),
-      'AuthContext must guard the seed once per tenant'
+      !src.includes('seedDemoForTenant'),
+      'AuthContext must not auto-seed demo sectional schemes in browser memory'
     );
   });
 
-  it('12. MapPage enriches the drawer feature and mounts SectionalUnitsLayer', () => {
+  it('12. MapPage fetches sectional schemes via authenticated live API and mounts SectionalUnitsLayer', () => {
     const src = readRepoFile('src/pages/app/MapPage.tsx');
-    assert.ok(src.includes('sectionalSchemeRecord'), 'MapPage must resolve the scheme record');
     assert.ok(
-      src.includes('sectionalTitleStore.getSchemeByParentErf('),
-      'MapPage must resolve the scheme by parent erf for the signed-in tenant'
+      !src.includes('SectionalTitleStore'),
+      'MapPage must not import SectionalTitleStore in the browser bundle'
+    );
+    assert.ok(src.includes('sectionalSchemeRecord'), 'MapPage must hold the live scheme record');
+    assert.ok(
+      src.includes('fetchParcelSectionalScheme('),
+      'MapPage must resolve the scheme via GET /api/parcels/:parcelId/sectional-scheme'
+    );
+    assert.ok(
+      src.includes('fetchSchemeUnits('),
+      'MapPage must fetch unit rosters via GET /api/schemes/:schemeId/units'
     );
     assert.ok(src.includes('feature={drawerFeature}'), 'drawer must receive the enriched feature');
     assert.ok(src.includes('<SectionalUnitsLayer'), 'MapPage must mount the sectional units layer');

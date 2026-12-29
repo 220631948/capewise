@@ -103,6 +103,7 @@ CREATE TABLE IF NOT EXISTS sectional_title.exclusive_use_areas (
   eua_type TEXT NOT NULL CHECK (eua_type IN ('parking', 'storeroom', 'garden', 'balcony', 'terrace', 'yard')),
   eua_identifier TEXT NOT NULL, -- e.g. 'P12', 'B4', 'G1'
   floor_area_m2 NUMERIC(8, 2) CHECK (floor_area_m2 IS NULL OR floor_area_m2 >= 0),
+  statutory_origin TEXT NOT NULL DEFAULT 'NOTARIAL_DEED_OF_CESSION' CHECK (statutory_origin IN ('NOTARIAL_DEED_OF_CESSION', 'BODY_CORPORATE_RULE_UNRECORDED')),
   metadata JSONB NOT NULL DEFAULT '{}'::jsonb,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
@@ -151,10 +152,10 @@ BEGIN
   FROM sectional_title.sections
   WHERE scheme_id = v_scheme_id;
 
-  -- When all sections are present in a registered/active scheme, enforce strict unity
+  -- When all sections are present in a registered/active scheme, enforce statutory PQ band
   IF v_section_count >= v_total_sections THEN
-    -- Allow standard rounding band (0.9999 to 1.0001) for odd-unit fractional divisions
-    IF v_sum_pq NOT BETWEEN 0.9999 AND 1.0001 THEN
+    -- Allow bounded Deeds Office rounding band [0.9990, 1.0010] for odd-unit fractional divisions
+    IF v_sum_pq NOT BETWEEN 0.9990 AND 1.0010 THEN
       RAISE EXCEPTION 'STATUTORY_PQ_SUM_VIOLATION: Scheme % has % sections summing to PQ % (statutory requirement: 1.0000 per Section 32 of Sectional Titles Act 95 of 1986)',
         v_scheme_id, v_section_count, v_sum_pq
         USING ERRCODE = 'check_violation';

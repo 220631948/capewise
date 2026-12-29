@@ -53,9 +53,11 @@
 import {
   buildDossierModel,
   buildPlanningSection,
+  buildStrataSection,
   buildTaxSection,
   type DossierHistoryPoint,
 } from '@/services/dossierModel';
+import type { StrataBudgetInputs } from '@/types/sectionalTitle';
 import { resolvePdfBranding } from '@/services/branding/pdfBrandingAdapter';
 import type {
   BrandingResolutionInput,
@@ -84,6 +86,8 @@ export interface PropertyReportPdfOptions {
   layerId?: string;
   constructionYear?: number | null;
   branding?: ResolvedPdfBranding | BrandingResolutionInput | null;
+  strataUnitId?: string | null;
+  strataBudgetInputs?: StrataBudgetInputs | null;
   generatedAt?: Date | string;
 }
 
@@ -757,6 +761,150 @@ export async function buildPropertyReportPdfBytes(
     'Development rights are governed by the City of Cape Town Development Management Scheme (DMS 2015). Confirm all rights, zoning certificates, and setbacks with the City of Cape Town before submitting building plans or financial commitments.',
     'warning'
   );
+
+  // =========================================================================
+  // SECTION 6: SECTIONAL TITLE & STRATA DUE-DILIGENCE (BUYER PACK)
+  // =========================================================================
+  const strataSection = buildStrataSection(options.properties, {
+    selectedUnitId: options.strataUnitId,
+    budgetInputs: options.strataBudgetInputs,
+  });
+
+  if (strataSection) {
+    drawSectionHeading(cursor, '6. Sectional Title & Strata Due-Diligence (Buyer Pack)');
+
+    const pqTone: PdfStatusTone =
+      strataSection.pqIntegrityStatus === 'BALANCED'
+        ? 'success'
+        : strataSection.pqIntegrityStatus === 'PQ_ROUNDING_DISCREPANCY'
+          ? 'warning'
+          : strataSection.pqIntegrityStatus === 'PQ_SUM_INTEGRITY_VIOLATION'
+            ? 'error'
+            : 'neutral';
+
+    drawKpiRow(cursor, [
+      {
+        label: 'Scheme Reference',
+        value: `${strataSection.schemeName} (${strataSection.schemeNumber})`,
+        subtext: `${strataSection.status} | ${strataSection.provenance}`,
+      },
+      {
+        label: 'PQ Integrity Sum',
+        value:
+          strataSection.pqSum !== null
+            ? `${(strataSection.pqSum * 100).toFixed(4)}%`
+            : UNKNOWN_LABEL,
+        subtext: strataSection.pqIntegrityStatus ?? UNKNOWN_LABEL,
+        tone: pqTone,
+      },
+      {
+        label: 'Registered Sections',
+        value: `${strataSection.totalSections} sections`,
+        subtext:
+          strataSection.totalFloorAreaSqm !== null
+            ? `${strataSection.totalFloorAreaSqm.toLocaleString()} m2 | Reg ${strataSection.registrationDate ?? 'N/A'}`
+            : `Reg ${strataSection.registrationDate ?? 'N/A'}`,
+      },
+    ]);
+
+    if (strataSection.selectedUnit) {
+      const unit = strataSection.selectedUnit;
+      const valText =
+        unit.municipalValuationZar !== null
+          ? formatCurrency(unit.municipalValuationZar)
+          : unit.derivedValuationZar !== null
+            ? `${formatCurrency(unit.derivedValuationZar)} (Derived)`
+            : UNKNOWN_LABEL;
+
+      drawKpiRow(cursor, [
+        {
+          label: `Section ${unit.sectionNumber}${unit.doorNumber ? ` (${unit.doorNumber})` : ''}`,
+          value: `PQ ${(unit.participationQuota * 100).toFixed(4)}%`,
+          subtext: `${unit.floorAreaM2} m2 | ${unit.useType}`,
+        },
+        {
+          label: 'Unit Valuation & Rates Provenance',
+          value: valText,
+          subtext: unit.ratesProvenance,
+        },
+        {
+          label: 'CoCT FY2025 Monthly Rates',
+          value:
+            unit.monthlyMunicipalRatesZar !== null
+              ? formatCurrency(unit.monthlyMunicipalRatesZar)
+              : UNKNOWN_LABEL,
+          subtext: 'City of Cape Town GV2025 tariff',
+        },
+      ]);
+
+      if (strataSection.budgetInputs) {
+        drawKpiRow(cursor, [
+          {
+            label: 'Monthly Admin Levy (Modeled)',
+            value: formatCurrency(unit.holdingCosts.monthlyAdminLevyZar),
+            subtext: 'User-modeled advisory estimate',
+          },
+          {
+            label: 'CSOS 10-Yr Reserve (STSMA Reg 2)',
+            value: formatCurrency(unit.holdingCosts.monthlyReserveContributionZar),
+            subtext: 'User-modeled advisory estimate',
+          },
+          {
+            label: 'Special Levy (Monthly Share)',
+            value: formatCurrency(unit.holdingCosts.monthlySpecialLevyZar),
+          },
+          {
+            label: 'Combined Monthly Holding Cost',
+            value:
+              unit.holdingCosts.combinedMonthlyHoldingCostZar !== null
+                ? formatCurrency(unit.holdingCosts.combinedMonthlyHoldingCostZar)
+                : UNKNOWN_LABEL,
+            subtext: 'Levy + Reserve + CoCT Rates',
+            tone: unit.holdingCosts.combinedMonthlyHoldingCostZar !== null ? 'info' : 'warning',
+          },
+        ]);
+      }
+
+      drawCalloutBox(
+        cursor,
+        'ADVISORY BUDGET NOTICE',
+        strataSection.budgetAdvisoryLabel,
+        'neutral'
+      );
+
+      if (unit.exclusiveUseAreas.length > 0) {
+        drawWrappedTable(
+          cursor,
+          [
+            { header: 'EUA Identifier', width: 95 },
+            { header: 'Type', width: 85 },
+            { header: 'Floor Area', width: 80, align: 'right' },
+            { header: 'Statutory Origin', width: cursor.contentWidth - 260 },
+          ],
+          unit.exclusiveUseAreas.map((eua) => ({
+            cells: [
+              { text: eua.euaIdentifier, bold: true },
+              eua.euaType,
+              eua.floorAreaM2 !== null ? `${eua.floorAreaM2} m2` : 'Unknown',
+              {
+                text: eua.isUnrecordedRule
+                  ? 'BODY_CORPORATE_RULE_UNRECORDED (STSMA Section 10 Warning)'
+                  : 'NOTARIAL_DEED_OF_CESSION',
+                pillTone: eua.isUnrecordedRule ? 'warning' : 'success',
+              },
+            ],
+          }))
+        );
+      }
+    }
+
+    drawCalloutBox(
+      cursor,
+      'STSMA SECTION 10 EXCLUSIVE USE AREA DISCLAIMER',
+      strataSection.euaDisclaimer,
+      'warning'
+    );
+  }
 
   // Standardized repeatable footers on all pages
   drawStandardizedFooters(pdfDoc, {

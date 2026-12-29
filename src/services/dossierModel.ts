@@ -85,6 +85,19 @@ import {
   NULL_ISLAND_EPSILON_1E3,
   isValidLngLat,
 } from '@/utils/coordinateGuards';
+import type {
+  EuaStatutoryOrigin,
+  PqIntegrityStatus,
+  RatesProvenance,
+  StrataBudgetInputs,
+  UnitHoldingCostBreakdown,
+} from '@/types/sectionalTitle';
+import {
+  STSMA_EUA_DISCLAIMER,
+  STRATA_BUDGET_ADVISORY_LABEL,
+  calculateUnitHoldingCosts,
+  computePqIntegrity,
+} from '@/services/property/sectionalTitleMath';
 
 export type DossierRiskTrend = 'High' | 'Moderate' | 'Low' | 'unknown';
 
@@ -491,5 +504,196 @@ function safeEvaluateDevelopmentRights(
   } catch {
     return null;
   }
+}
+
+export interface DossierStrataEuaAuditItem {
+  euaIdentifier: string;
+  euaType: string;
+  floorAreaM2: number | null;
+  statutoryOrigin: EuaStatutoryOrigin;
+  isUnrecordedRule: boolean;
+}
+
+export interface DossierStrataUnitSummary {
+  id: string;
+  sectionNumber: number;
+  doorNumber: string | null;
+  floorAreaM2: number;
+  participationQuota: number;
+  useType: string;
+  floorLevel: string | null;
+  municipalValuationZar: number | null;
+  derivedValuationZar: number | null;
+  ratesProvenance: RatesProvenance;
+  monthlyMunicipalRatesZar: number | null;
+  holdingCosts: UnitHoldingCostBreakdown;
+  exclusiveUseAreas: DossierStrataEuaAuditItem[];
+}
+
+export interface DossierStrataSection {
+  schemeNumber: string;
+  schemeName: string;
+  parentErfId: string;
+  registrationDate: string | null;
+  status: string;
+  provenance: string;
+  totalSections: number;
+  totalFloorAreaSqm: number | null;
+  pqSum: number | null;
+  pqIntegrityStatus: PqIntegrityStatus | null;
+  selectedUnit: DossierStrataUnitSummary | null;
+  unrecordedEuaCount: number;
+  totalEuaCount: number;
+  budgetInputs: StrataBudgetInputs | null;
+  budgetAdvisoryLabel: string;
+  euaDisclaimer: string;
+}
+
+export interface BuildStrataSectionOptions {
+  selectedUnitId?: string | null;
+  budgetInputs?: StrataBudgetInputs | null;
+}
+
+/**
+ * Builds the honest Sectional Title & Strata Due-Diligence section for the
+ * PropertyPDFReport Strata Buyer Pack. Never invents missing municipal roll
+ * valuations or budgets — missing values stay null / PENDING.
+ */
+export function buildStrataSection(
+  properties: any,
+  options: BuildStrataSectionOptions = {},
+): DossierStrataSection | null {
+  const source = properties && typeof properties === 'object' ? properties : {};
+  const rawScheme = source.sectionalScheme ?? source.properties?.sectionalScheme ?? null;
+  if (!rawScheme || typeof rawScheme !== 'object') {
+    return null;
+  }
+
+  const rawSections: any[] = Array.isArray(rawScheme.sections) ? rawScheme.sections : [];
+  const computedPq = rawSections.length > 0 ? computePqIntegrity(rawSections) : null;
+  const pqSum =
+    typeof rawScheme.pqSum === 'number' && Number.isFinite(rawScheme.pqSum)
+      ? rawScheme.pqSum
+      : computedPq?.pqSum ?? null;
+  const pqIntegrityStatus: PqIntegrityStatus | null =
+    rawScheme.pqIntegrityStatus ?? computedPq?.pqIntegrityStatus ?? null;
+
+  const parentValuation = firstFiniteNumber(source, [
+    'lastValuation',
+    'valuationZar',
+    'marketValuation',
+    ...OFFICIAL_VALUE_KEYS,
+  ]);
+  const zoning = asDisplayString(
+    source.zoning ?? source.ZONING ?? source.INT_ZONE_C,
+    'Single Residential 1',
+  );
+
+  const budgetInputs: StrataBudgetInputs | null =
+    options.budgetInputs &&
+    (options.budgetInputs.annualAdminBudgetZar > 0 ||
+      options.budgetInputs.annualReserveTargetZar > 0 ||
+      (options.budgetInputs.specialLevyTotalZar ?? 0) > 0)
+      ? options.budgetInputs
+      : null;
+
+  const effectiveBudgets: StrataBudgetInputs = budgetInputs ?? {
+    annualAdminBudgetZar: 0,
+    annualReserveTargetZar: 0,
+    specialLevyTotalZar: 0,
+    specialLevyMonths: 12,
+  };
+
+  let targetUnitRaw: any | null = null;
+  if (options.selectedUnitId) {
+    targetUnitRaw =
+      rawSections.find((u) => String(u.id) === String(options.selectedUnitId)) ?? null;
+  }
+  if (!targetUnitRaw && rawSections.length > 0) {
+    targetUnitRaw = rawSections[0];
+  }
+
+  let selectedUnit: DossierStrataUnitSummary | null = null;
+  if (targetUnitRaw) {
+    const pq = asFiniteNumber(targetUnitRaw.participationQuota) ?? 0;
+    const explicitVal = asFiniteNumber(
+      targetUnitRaw.municipalValuationZar ?? targetUnitRaw.valuationZar,
+    );
+    const holdingCosts = calculateUnitHoldingCosts(pq, effectiveBudgets, {
+      parentValuationZar: parentValuation,
+      explicitUnitValuationZar: explicitVal,
+      zoning,
+    });
+
+    const euas: DossierStrataEuaAuditItem[] = Array.isArray(targetUnitRaw.exclusiveUseAreas)
+      ? targetUnitRaw.exclusiveUseAreas.map((e: any) => {
+          const origin: EuaStatutoryOrigin =
+            e?.statutoryOrigin === 'BODY_CORPORATE_RULE_UNRECORDED'
+              ? 'BODY_CORPORATE_RULE_UNRECORDED'
+              : 'NOTARIAL_DEED_OF_CESSION';
+          return {
+            euaIdentifier: asDisplayString(e?.euaIdentifier, 'EUA'),
+            euaType: asDisplayString(e?.euaType, 'parking'),
+            floorAreaM2: asFiniteNumber(e?.floorAreaM2),
+            statutoryOrigin: origin,
+            isUnrecordedRule: origin === 'BODY_CORPORATE_RULE_UNRECORDED',
+          };
+        })
+      : [];
+
+    selectedUnit = {
+      id: asDisplayString(targetUnitRaw.id, 'unit'),
+      sectionNumber: Math.trunc(asFiniteNumber(targetUnitRaw.sectionNumber) ?? 0),
+      doorNumber:
+        typeof targetUnitRaw.doorNumber === 'string' && targetUnitRaw.doorNumber.trim() !== ''
+          ? targetUnitRaw.doorNumber.trim()
+          : null,
+      floorAreaM2: asFiniteNumber(targetUnitRaw.floorAreaM2) ?? 0,
+      participationQuota: pq,
+      useType: asDisplayString(targetUnitRaw.useType, 'residential'),
+      floorLevel:
+        typeof targetUnitRaw.floorLevel === 'string' && targetUnitRaw.floorLevel.trim() !== ''
+          ? targetUnitRaw.floorLevel.trim()
+          : null,
+      municipalValuationZar: explicitVal !== null && explicitVal > 0 ? explicitVal : null,
+      derivedValuationZar: holdingCosts.effectiveValuationZar,
+      ratesProvenance: holdingCosts.ratesProvenance,
+      monthlyMunicipalRatesZar: holdingCosts.monthlyMunicipalRatesZar,
+      holdingCosts,
+      exclusiveUseAreas: euas,
+    };
+  }
+
+  const allEuas = rawSections.flatMap((s) =>
+    Array.isArray(s?.exclusiveUseAreas) ? s.exclusiveUseAreas : [],
+  );
+  const unrecordedEuaCount = allEuas.filter(
+    (e: any) => e?.statutoryOrigin === 'BODY_CORPORATE_RULE_UNRECORDED',
+  ).length;
+
+  return {
+    schemeNumber: asDisplayString(rawScheme.schemeNumber, 'Unknown'),
+    schemeName: asDisplayString(rawScheme.name, 'Unnamed Sectional Scheme'),
+    parentErfId: asDisplayString(rawScheme.parentErfId, 'Unknown'),
+    registrationDate:
+      typeof rawScheme.registrationDate === 'string' && rawScheme.registrationDate.trim() !== ''
+        ? rawScheme.registrationDate.trim()
+        : null,
+    status: asDisplayString(rawScheme.status, 'REGISTERED'),
+    provenance: asDisplayString(rawScheme.provenance, 'REGISTERED_SCHEDULE'),
+    totalSections: Math.trunc(asFiniteNumber(rawScheme.totalSections) ?? rawSections.length),
+    totalFloorAreaSqm: asFiniteNumber(rawScheme.totalFloorAreaSqm),
+    pqSum,
+    pqIntegrityStatus,
+    selectedUnit,
+    unrecordedEuaCount,
+    totalEuaCount: allEuas.length,
+    budgetInputs,
+    budgetAdvisoryLabel: STRATA_BUDGET_ADVISORY_LABEL,
+    euaDisclaimer:
+      typeof rawScheme.euaDisclaimer === 'string' && rawScheme.euaDisclaimer.trim()
+        ? rawScheme.euaDisclaimer
+        : STSMA_EUA_DISCLAIMER,
+  };
 }
 

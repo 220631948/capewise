@@ -48,6 +48,7 @@ import type {
   SectionalUnitRecord,
   ExclusiveUseAreaRecord,
 } from '@/types/sectionalTitle';
+import type { SectionalTitlePersistenceAdapter } from '@/db/sectionalTitleOperations';
 
 export const SEA_POINT_DEMO_ERF = 'WCPTC016000000000930000111';
 export const SEA_POINT_SG26_ERF = 'C0160000000009300000000000';
@@ -58,9 +59,32 @@ export class SectionalTitleStore {
   private schemesByParentErf = new Map<string, string>(); // parentErfId -> schemeId
   private sectionsBySchemeId = new Map<string, Map<number, SectionalUnitRecord>>();
   private idempotencyKeys = new Map<string, string>(); // idempotencyKey -> schemeId
+  private persistenceAdapter: SectionalTitlePersistenceAdapter | null | undefined;
 
-  constructor() {
+  constructor(persistenceAdapter?: SectionalTitlePersistenceAdapter | null) {
+    this.persistenceAdapter = persistenceAdapter;
     this.seedDemonstratorFixtures();
+  }
+
+  public setPersistenceAdapter(adapter: SectionalTitlePersistenceAdapter | null): void {
+    this.persistenceAdapter = adapter;
+  }
+
+  private async getActivePersistence(): Promise<SectionalTitlePersistenceAdapter | null> {
+    if (this.persistenceAdapter === null) return null;
+    if (this.persistenceAdapter) {
+      return (await this.persistenceAdapter.isReady()) ? this.persistenceAdapter : null;
+    }
+    if (typeof process === 'undefined' || !process.env?.SQL_HOST) {
+      return null;
+    }
+    try {
+      const mod = await import('@/db/sectionalTitleOperations');
+      this.persistenceAdapter = mod.drizzleSectionalTitleAdapter;
+      return (await this.persistenceAdapter.isReady()) ? this.persistenceAdapter : null;
+    } catch {
+      return null;
+    }
   }
 
   public seedDemonstratorFixtures(): void {
@@ -420,6 +444,164 @@ export class SectionalTitleStore {
     this.sectionsBySchemeId.clear();
     this.idempotencyKeys.clear();
     this.seedDemonstratorFixtures();
+  }
+
+  // ---------------------------------------------------------------------------
+  // Async persistence-backed repository methods (PostgreSQL via Drizzle + write-through cache)
+  // ---------------------------------------------------------------------------
+
+  private cacheSchemeLocally(scheme: SectionalSchemeRecord, idempotencyKey?: string): void {
+    if (!scheme.tenantId || scheme.tenantId === 'system') return;
+    const cleanTenant = scheme.tenantId.trim();
+    const cleanNumber = scheme.schemeNumber.trim().toUpperCase();
+    const cleanErf = scheme.parentErfId.trim().toUpperCase();
+    this.schemesById.set(scheme.id, scheme);
+    this.schemesByNumber.set(this.tenantScopedKey(cleanTenant, cleanNumber), scheme.id);
+    this.schemesByNumber.set(cleanNumber, scheme.id);
+    this.schemesByParentErf.set(this.tenantScopedKey(cleanTenant, cleanErf), scheme.id);
+    this.schemesByParentErf.set(cleanErf, scheme.id);
+    const meta = scheme.metadata as Record<string, unknown> | undefined;
+    if (typeof meta?.sg26Code === 'string') {
+      const sg26 = meta.sg26Code.trim().toUpperCase();
+      this.schemesByParentErf.set(this.tenantScopedKey(cleanTenant, sg26), scheme.id);
+      this.schemesByParentErf.set(sg26, scheme.id);
+    }
+    if (typeof meta?.sg21Code === 'string') {
+      const sg21 = meta.sg21Code.trim().toUpperCase();
+      this.schemesByParentErf.set(this.tenantScopedKey(cleanTenant, sg21), scheme.id);
+      this.schemesByParentErf.set(sg21, scheme.id);
+    }
+    if (idempotencyKey) {
+      this.idempotencyKeys.set(idempotencyKey.trim(), scheme.id);
+    }
+  }
+
+  public async getSchemeByIdAsync(id: string, tenantId?: string): Promise<SectionalSchemeRecord | null> {
+    if (!id || !tenantId) return null;
+    const persistence = await this.getActivePersistence();
+    if (persistence) {
+      const row = await persistence.getSchemeById(id, tenantId);
+      if (row) {
+        this.cacheSchemeLocally(row);
+        return row;
+      }
+      return null;
+    }
+    return this.getSchemeById(id, tenantId);
+  }
+
+  public async getSchemeByParentErfAsync(
+    parentErfId: string,
+    tenantId?: string,
+  ): Promise<SectionalSchemeRecord | null> {
+    if (!parentErfId || !tenantId) return null;
+    const persistence = await this.getActivePersistence();
+    if (persistence) {
+      const row = await persistence.getSchemeByParentErf(parentErfId, tenantId);
+      if (row) {
+        this.cacheSchemeLocally(row);
+        return row;
+      }
+      return null;
+    }
+    return this.getSchemeByParentErf(parentErfId, tenantId);
+  }
+
+  public async getSchemeByNumberAsync(
+    schemeNumber: string,
+    tenantId?: string,
+  ): Promise<SectionalSchemeRecord | null> {
+    if (!schemeNumber || !tenantId) return null;
+    const persistence = await this.getActivePersistence();
+    if (persistence) {
+      const row = await persistence.getSchemeByNumber(schemeNumber, tenantId);
+      if (row) {
+        this.cacheSchemeLocally(row);
+        return row;
+      }
+      return null;
+    }
+    return this.getSchemeByNumber(schemeNumber, tenantId);
+  }
+
+  public async getSchemeIdByNumberAsync(schemeNumber: string): Promise<string | null> {
+    if (!schemeNumber) return null;
+    const persistence = await this.getActivePersistence();
+    if (persistence) {
+      return persistence.getSchemeIdByNumber(schemeNumber);
+    }
+    return this.getSchemeIdByNumber(schemeNumber);
+  }
+
+  public async getSchemeIdByParentErfAsync(parentErfId: string): Promise<string | null> {
+    if (!parentErfId) return null;
+    const persistence = await this.getActivePersistence();
+    if (persistence) {
+      return persistence.getSchemeIdByParentErf(parentErfId);
+    }
+    return this.getSchemeIdByParentErf(parentErfId);
+  }
+
+  public async getOwningTenantIdAsync(id: string): Promise<string | null> {
+    if (!id) return null;
+    const persistence = await this.getActivePersistence();
+    if (persistence) {
+      return persistence.getOwningTenantId(id);
+    }
+    return this.getOwningTenantId(id);
+  }
+
+  public async getSchemeIdByIdempotencyKeyAsync(key: string): Promise<string | null> {
+    if (!key) return null;
+    const persistence = await this.getActivePersistence();
+    if (persistence) {
+      return persistence.getSchemeIdByIdempotencyKey(key);
+    }
+    return this.getSchemeIdByIdempotencyKey(key);
+  }
+
+  public async getSectionsBySchemeIdAsync(
+    schemeId: string,
+    tenantId?: string,
+  ): Promise<SectionalUnitRecord[]> {
+    if (!schemeId) return [];
+    const persistence = await this.getActivePersistence();
+    if (persistence) {
+      const rows = await persistence.getSectionsBySchemeId(schemeId, tenantId);
+      this.setSectionsForScheme(schemeId, rows);
+      return rows;
+    }
+    return this.getSectionsBySchemeId(schemeId);
+  }
+
+  public async upsertSchemeWithSectionsAsync(
+    scheme: SectionalSchemeRecord,
+    sections: SectionalUnitRecord[],
+    idempotencyKey?: string,
+  ): Promise<void> {
+    if (!scheme.tenantId || scheme.tenantId === 'system') {
+      const err = new Error(
+        'upsertScheme requires a valid tenantId: the reserved "system" tenant cannot own sectional title schemes',
+      );
+      (err as any).code = 'TENANT_REQUIRED';
+      throw err;
+    }
+    const persistence = await this.getActivePersistence();
+    if (persistence) {
+      await persistence.upsertSchemeWithSections(scheme, sections, idempotencyKey);
+    }
+    this.upsertScheme(scheme, idempotencyKey);
+    this.setSectionsForScheme(scheme.id, sections);
+  }
+
+  public async deleteSchemeAsync(id: string, tenantId?: string): Promise<boolean> {
+    const persistence = await this.getActivePersistence();
+    let deletedFromDb = false;
+    if (persistence) {
+      deletedFromDb = await persistence.deleteScheme(id, tenantId);
+    }
+    const deletedFromMem = this.deleteScheme(id);
+    return deletedFromDb || deletedFromMem;
   }
 }
 

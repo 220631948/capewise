@@ -72,7 +72,13 @@
  */
 import React from 'react';
 import { ShieldAlert, CheckCircle, Info, Landmark, ShieldCheck } from 'lucide-react';
-import { buildDossierModel, buildTaxSection, buildPlanningSection } from '@/services/dossierModel';
+import {
+  buildDossierModel,
+  buildTaxSection,
+  buildPlanningSection,
+  buildStrataSection,
+} from '@/services/dossierModel';
+import type { StrataBudgetInputs } from '@/types/sectionalTitle';
 import { AccessibleChartContainer } from '@/components/ui/AccessibleChartContainer';
 import { formatCurrency } from '@/utils/formatters';
 import { Table, TableHead } from '@/components/ui/Table';
@@ -85,12 +91,23 @@ interface PropertyPDFReportProps {
   layerId: string;
   constructionYear?: number | null;
   branding?: ResolvedPdfBranding | BrandingResolutionInput | null;
+  strataUnitId?: string | null;
+  strataBudgetInputs?: StrataBudgetInputs | null;
   ref?: React.Ref<HTMLDivElement>;
 }
 
 const UNKNOWN_LABEL = 'Unknown — insufficient data';
 
-export const PropertyPDFReport = ({ properties, lngLat, layerId, constructionYear, branding, ref }: PropertyPDFReportProps) => {
+export const PropertyPDFReport = ({
+  properties,
+  lngLat,
+  layerId,
+  constructionYear,
+  branding,
+  strataUnitId,
+  strataBudgetInputs,
+  ref,
+}: PropertyPDFReportProps) => {
   void layerId;
   const resolvedBranding = useTenantBranding(branding);
   const [logoLoadFailed, setLogoLoadFailed] = React.useState(false);
@@ -112,6 +129,14 @@ export const PropertyPDFReport = ({ properties, lngLat, layerId, constructionYea
         yearBuilt: constructionYear ?? properties?.yearBuilt ?? properties?.constructionYear,
       }),
     [properties, lngLat, constructionYear],
+  );
+  const strataSection = React.useMemo(
+    () =>
+      buildStrataSection(properties, {
+        selectedUnitId: strataUnitId,
+        budgetInputs: strataBudgetInputs,
+      }),
+    [properties, strataUnitId, strataBudgetInputs],
   );
   const {
     erfNumber,
@@ -641,6 +666,186 @@ export const PropertyPDFReport = ({ properties, lngLat, layerId, constructionYea
           </p>
         </div>
       </div>
+
+      {/* SECTION 6: SECTIONAL TITLE & STRATA DUE-DILIGENCE (rendered when parcel belongs to a sectional scheme) */}
+      {strataSection && (
+        <div className="mb-6 mt-10 print:mt-0" style={{ pageBreakBefore: 'always' }}>
+          <h2 className="text-lg font-bold text-surface-800 border-b border-surface-200 pb-1 mb-3">
+            6. Sectional Title & Strata Due-Diligence (Buyer Pack)
+          </h2>
+
+          {/* Scheme Provenance & PQ Integrity */}
+          <div className="grid grid-cols-2 gap-4 bg-surface-50 p-4 rounded-lg border border-surface-200 mb-4">
+            <div>
+              <p className="text-[10px] text-surface-400 font-bold uppercase tracking-wider">Scheme Name & Number</p>
+              <p className="text-sm font-semibold text-surface-800">
+                {strataSection.schemeName} ({strataSection.schemeNumber})
+              </p>
+              <p className="text-[10px] text-surface-500 font-mono mt-0.5">
+                Status: {strataSection.status} • Provenance: {strataSection.provenance}
+              </p>
+            </div>
+            <div>
+              <p className="text-[10px] text-surface-400 font-bold uppercase tracking-wider">Participation Quota Integrity</p>
+              <p className="text-sm font-semibold font-mono text-surface-800">
+                {strataSection.pqSum !== null
+                  ? `${(strataSection.pqSum * 100).toFixed(4)}%`
+                  : UNKNOWN_LABEL}
+              </p>
+              <p className="text-[10px] font-bold uppercase mt-0.5 text-surface-600">
+                {strataSection.pqIntegrityStatus ?? UNKNOWN_LABEL}
+              </p>
+            </div>
+            <div>
+              <p className="text-[10px] text-surface-400 font-bold uppercase tracking-wider">Registered Sections & Extent</p>
+              <p className="text-sm font-semibold text-surface-800">
+                {strataSection.totalSections} sections •{' '}
+                {strataSection.totalFloorAreaSqm !== null
+                  ? `${strataSection.totalFloorAreaSqm.toLocaleString()} m²`
+                  : UNKNOWN_LABEL}
+              </p>
+            </div>
+            <div>
+              <p className="text-[10px] text-surface-400 font-bold uppercase tracking-wider">Registration Date</p>
+              <p className="text-sm font-semibold font-mono text-surface-800">
+                {strataSection.registrationDate ?? UNKNOWN_LABEL}
+              </p>
+            </div>
+          </div>
+
+          {/* Unit Valuation, Rates Provenance, and Levy & CSOS Reserve Breakdown */}
+          {strataSection.selectedUnit && (
+            <div className="bg-surface-50 border border-surface-200 p-4 rounded-lg mb-4">
+              <div className="flex items-center justify-between mb-3">
+                <p className="text-xs font-bold text-surface-800 uppercase">
+                  Section {strataSection.selectedUnit.sectionNumber}
+                  {strataSection.selectedUnit.doorNumber
+                    ? ` (${strataSection.selectedUnit.doorNumber})`
+                    : ''}{' '}
+                  — Monthly Holding Cost & Rates Provenance
+                </p>
+                <span className="text-[10px] font-mono font-semibold text-primary-700">
+                  PQ {(strataSection.selectedUnit.participationQuota * 100).toFixed(4)}% •{' '}
+                  {strataSection.selectedUnit.floorAreaM2} m²
+                </span>
+              </div>
+
+              <div className="grid grid-cols-3 gap-3 mb-3 text-xs">
+                <div className="p-2.5 rounded bg-surface-100/70 border border-surface-200">
+                  <span className="text-[10px] text-surface-500 block uppercase">Municipal Valuation</span>
+                  <span className="font-bold font-mono text-surface-800">
+                    {strataSection.selectedUnit.municipalValuationZar !== null
+                      ? formatCurrency(strataSection.selectedUnit.municipalValuationZar)
+                      : strataSection.selectedUnit.derivedValuationZar !== null
+                        ? `${formatCurrency(strataSection.selectedUnit.derivedValuationZar)} (Derived)`
+                        : UNKNOWN_LABEL}
+                  </span>
+                  <span className="text-[10px] text-surface-500 block mt-0.5">
+                    {strataSection.selectedUnit.ratesProvenance}
+                  </span>
+                </div>
+
+                <div className="p-2.5 rounded bg-surface-100/70 border border-surface-200">
+                  <span className="text-[10px] text-surface-500 block uppercase">CoCT FY2025 Monthly Rates</span>
+                  <span className="font-bold font-mono text-surface-800">
+                    {strataSection.selectedUnit.monthlyMunicipalRatesZar !== null
+                      ? formatCurrency(strataSection.selectedUnit.monthlyMunicipalRatesZar)
+                      : UNKNOWN_LABEL}
+                  </span>
+                  <span className="text-[10px] text-surface-500 block mt-0.5">
+                    City of Cape Town GV2025 tariff
+                  </span>
+                </div>
+
+                <div className="p-2.5 rounded bg-surface-100/70 border border-surface-200">
+                  <span className="text-[10px] text-surface-500 block uppercase">Combined Monthly Holding Cost</span>
+                  <span className="font-bold font-mono text-surface-800">
+                    {strataSection.selectedUnit.holdingCosts.combinedMonthlyHoldingCostZar !== null
+                      ? formatCurrency(strataSection.selectedUnit.holdingCosts.combinedMonthlyHoldingCostZar)
+                      : UNKNOWN_LABEL}
+                  </span>
+                  <span className="text-[10px] text-surface-500 block mt-0.5">
+                    {strataSection.budgetInputs ? 'Levy + Reserve + CoCT Rates' : 'No Body Corporate budget entered'}
+                  </span>
+                </div>
+              </div>
+
+              {strataSection.budgetInputs && (
+                <div className="grid grid-cols-3 gap-3 mb-2 text-xs">
+                  <div className="p-2 rounded bg-surface-100/50 border border-surface-200">
+                    <span className="text-[10px] text-surface-500 block">Admin Levy (Monthly Share)</span>
+                    <span className="font-bold font-mono text-surface-800">
+                      {formatCurrency(strataSection.selectedUnit.holdingCosts.monthlyAdminLevyZar)}
+                    </span>
+                  </div>
+                  <div className="p-2 rounded bg-surface-100/50 border border-surface-200">
+                    <span className="text-[10px] text-surface-500 block">CSOS 10-Yr Reserve (STSMA Reg 2)</span>
+                    <span className="font-bold font-mono text-surface-800">
+                      {formatCurrency(strataSection.selectedUnit.holdingCosts.monthlyReserveContributionZar)}
+                    </span>
+                  </div>
+                  <div className="p-2 rounded bg-surface-100/50 border border-surface-200">
+                    <span className="text-[10px] text-surface-500 block">Special Levy (Monthly Share)</span>
+                    <span className="font-bold font-mono text-surface-800">
+                      {formatCurrency(strataSection.selectedUnit.holdingCosts.monthlySpecialLevyZar)}
+                    </span>
+                  </div>
+                </div>
+              )}
+
+              <p className="text-[10px] text-surface-500 italic">
+                {strataSection.budgetAdvisoryLabel}
+              </p>
+
+              {/* EUA Audit Table */}
+              {strataSection.selectedUnit.exclusiveUseAreas.length > 0 && (
+                <div className="mt-3 pt-3 border-t border-surface-200">
+                  <p className="text-[10px] font-bold uppercase text-surface-600 mb-2">
+                    Exclusive Use Areas (EUA) Statutory Audit
+                  </p>
+                  <Table
+                    aria-label="Exclusive Use Areas statutory audit"
+                    className="w-full text-xs"
+                  >
+                    <TableHead>
+                      <tr>
+                        <th scope="col" className="text-left py-1 text-[10px] text-surface-500">Identifier</th>
+                        <th scope="col" className="text-left py-1 text-[10px] text-surface-500">Type</th>
+                        <th scope="col" className="text-right py-1 text-[10px] text-surface-500">Area</th>
+                        <th scope="col" className="text-left py-1 text-[10px] text-surface-500">Statutory Origin</th>
+                      </tr>
+                    </TableHead>
+                    <tbody>
+                      {strataSection.selectedUnit.exclusiveUseAreas.map((eua) => (
+                        <tr key={`${eua.euaIdentifier}-${eua.euaType}`} className="border-t border-surface-200">
+                          <td className="py-1 font-mono font-semibold text-surface-800">{eua.euaIdentifier}</td>
+                          <td className="py-1 text-surface-700 capitalize">{eua.euaType}</td>
+                          <td className="py-1 text-right font-mono text-surface-700">
+                            {eua.floorAreaM2 !== null ? `${eua.floorAreaM2} m²` : '—'}
+                          </td>
+                          <td className="py-1 font-mono text-[10px]">
+                            {eua.isUnrecordedRule
+                              ? 'BODY_CORPORATE_RULE_UNRECORDED (STSMA Section 10 Warning)'
+                              : 'NOTARIAL_DEED_OF_CESSION'}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </Table>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* STSMA §10 EUA Disclaimer */}
+          <div className="flex gap-3 rounded-xl border border-state-warning/40 bg-state-warning/10 px-4 py-3">
+            <ShieldAlert className="w-5 h-5 shrink-0 mt-0.5 text-state-warning" />
+            <p className="text-xs font-semibold text-surface-800">
+              {strataSection.euaDisclaimer}
+            </p>
+          </div>
+        </div>
+      )}
 
       {/* Caveat & Verification Footer */}
       <div className="border-t border-surface-200 mt-8 pt-4 space-y-2 text-[10px] text-surface-400">

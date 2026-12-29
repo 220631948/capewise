@@ -71,8 +71,8 @@ export class SectionalTitleIngestService {
    * Only the owning tenant id is compared — scheme contents are never exposed
    * through this check.
    */
-  private assertSameTenant(schemeId: string, tenantId: string, what: string): string {
-    const owningTenant = this.store.getOwningTenantId(schemeId);
+  private async assertSameTenantAsync(schemeId: string, tenantId: string, what: string): Promise<string> {
+    const owningTenant = await this.store.getOwningTenantIdAsync(schemeId);
     if (owningTenant && owningTenant !== tenantId) {
       const err = new Error(`TENANT_MISMATCH: ${what} is already owned by tenant "${owningTenant}"`);
       (err as any).code = 'TENANT_MISMATCH';
@@ -154,21 +154,21 @@ export class SectionalTitleIngestService {
     let schemeId: string | null = null;
 
     if (idempotencyKey) {
-      const keyedId = this.store.getSchemeIdByIdempotencyKey(idempotencyKey);
+      const keyedId = await this.store.getSchemeIdByIdempotencyKeyAsync(idempotencyKey);
       if (keyedId) {
-        schemeId = this.assertSameTenant(keyedId, tenantId, `idempotency key "${idempotencyKey}"`);
+        schemeId = await this.assertSameTenantAsync(keyedId, tenantId, `idempotency key "${idempotencyKey}"`);
       }
     }
 
     if (!schemeId) {
-      const byNumber = this.store.getSchemeByNumber(schemeNumber, tenantId);
+      const byNumber = await this.store.getSchemeByNumberAsync(schemeNumber, tenantId);
       schemeId = byNumber ? byNumber.id : null;
     }
 
     if (!schemeId) {
-      const collidingNumberId = this.store.getSchemeIdByNumber(schemeNumber);
+      const collidingNumberId = await this.store.getSchemeIdByNumberAsync(schemeNumber);
       if (collidingNumberId) {
-        schemeId = this.assertSameTenant(
+        schemeId = await this.assertSameTenantAsync(
           collidingNumberId,
           tenantId,
           `scheme number "${schemeNumber}"`
@@ -177,14 +177,14 @@ export class SectionalTitleIngestService {
     }
 
     if (!schemeId) {
-      const byErf = this.store.getSchemeByParentErf(parentErfId, tenantId);
+      const byErf = await this.store.getSchemeByParentErfAsync(parentErfId, tenantId);
       schemeId = byErf ? byErf.id : null;
     }
 
     if (!schemeId) {
-      const collidingErfId = this.store.getSchemeIdByParentErf(parentErfId);
+      const collidingErfId = await this.store.getSchemeIdByParentErfAsync(parentErfId);
       if (collidingErfId) {
-        schemeId = this.assertSameTenant(
+        schemeId = await this.assertSameTenantAsync(
           collidingErfId,
           tenantId,
           `parent erf "${parentErfId}"`
@@ -213,20 +213,29 @@ export class SectionalTitleIngestService {
       updatedAt: now,
     };
 
-    // 4. Map and persist sections & EUAs
+    // 4. Map and persist sections & EUAs with per-EUA statutoryOrigin
     const unitRecords: SectionalUnitRecord[] = sectionsData.map((s) => {
-      const sectionId = `sec-${schemeId}-${s.sectionNumber}`;
-      const euas: ExclusiveUseAreaRecord[] = (s.exclusiveUseAreas || []).map((eua, idx) => ({
-        id: `eua-${sectionId}-${idx + 1}`,
-        sectionId,
-        euaType: eua.euaType,
-        euaIdentifier: eua.euaIdentifier,
-        floorAreaM2: eua.floorAreaM2 ?? null,
-        statutoryOrigin: 'NOTARIAL_DEED_OF_CESSION',
-        metadata: eua.metadata,
-        createdAt: now,
-        updatedAt: now,
-      }));
+      const sectionId = randomUUID();
+      const euas: ExclusiveUseAreaRecord[] = (s.exclusiveUseAreas || []).map((eua) => {
+        const statutoryOrigin =
+          eua.statutoryOrigin === 'BODY_CORPORATE_RULE_UNRECORDED'
+            ? 'BODY_CORPORATE_RULE_UNRECORDED'
+            : 'NOTARIAL_DEED_OF_CESSION';
+        return {
+          id: randomUUID(),
+          sectionId,
+          euaType: eua.euaType,
+          euaIdentifier: eua.euaIdentifier,
+          floorAreaM2: eua.floorAreaM2 ?? null,
+          statutoryOrigin,
+          metadata: {
+            ...(eua.metadata ?? {}),
+            statutoryOrigin,
+          },
+          createdAt: now,
+          updatedAt: now,
+        };
+      });
 
       return {
         id: sectionId,
@@ -246,8 +255,7 @@ export class SectionalTitleIngestService {
       };
     });
 
-    this.store.upsertScheme(schemeRecord, idempotencyKey);
-    this.store.setSectionsForScheme(schemeId, unitRecords);
+    await this.store.upsertSchemeWithSectionsAsync(schemeRecord, unitRecords, idempotencyKey);
 
     return {
       success: true,

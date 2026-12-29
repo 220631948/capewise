@@ -240,13 +240,6 @@ export const AuthContext = createContext<AuthContextType | undefined>(undefined)
  */
 const LEGACY_DEV_SESSION_KEY = 'capewise_dev_user';
 
-/**
- * PBI-015: tenant ids whose sectional-title demo fixture has already been
- * seeded in this page session. seedDemoForTenant is idempotent per tenant;
- * this set keeps the once-per-sign-in cheap and observable.
- */
-const seededSectionalDemoTenants = new Set<string>();
-
 export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
   const [user, setUser] = useState<User | null>(null);
   const userRef = React.useRef<User | null>(null);
@@ -295,24 +288,8 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
     }
   }, []);
 
-  // PBI-015: seed this tenant's sectional-title demo fixture the first time
-  // their tenantId resolves. The shared 'system' fixture is invisible to all
-  // non-system callers, so a tenant owns no sectional data until seeded. The
-  // seed writes tenant-scoped composite keys only — it never mutates the
-  // system pre-seed or any other tenant's data.
-  useEffect(() => {
-    const tenantId = claims?.tenantId;
-    if (!tenantId) return;
-    if (seededSectionalDemoTenants.has(tenantId)) return;
-    seededSectionalDemoTenants.add(tenantId);
-    void import('@/services/property/SectionalTitleStore')
-      .then(({ sectionalTitleStore }) => {
-        sectionalTitleStore.seedDemoForTenant(tenantId);
-      })
-      .catch((err) => {
-        console.warn('[AuthContext] Sectional-title demo seed failed:', err);
-      });
-  }, [claims?.tenantId]);
+  // Sectional schemes are resolved from live server APIs in MapPage.tsx;
+  // browser-only demo seeding is no longer performed on sign-in.
 
   // Function to initialize the auth listener
   const unsubscribeRef = React.useRef<(() => void) | null>(null);
