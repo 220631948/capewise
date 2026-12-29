@@ -232,7 +232,7 @@ export function summarizeConveyancingClearance(
   const s137TotalCount = milestones.length;
   const s137TransferReady = s137TotalCount > 0 && s137ClearedCount === s137TotalCount;
 
-  let overallStatus: ConveyancingClearanceSummary['overallStatus'] = 'UNVERIFIED';
+  let overallStatus: ConveyancingClearanceSummary['overallStatus'];
   let reconciliationNote =
     'Automated spatial screening cannot detect unmapped servitudes or private title-deed covenants. Complete a manual Deeds Office title-deed search and log T-numbers below.';
 
