@@ -50,6 +50,7 @@
  * CHANGE NOTES:
  *   - 2026-09-10: Initial implementation fulfilling outbound MCP server requirements (Decision D19)
  *   - 2026-12-24: Migrated all 6 spatial tools from deprecated tool() API to server.registerTool()
+ *   - 2026-12-29: Split get_property_dossier into explicit coordinate-only and parcel-backed modes; removed hardcoded demo defaults
  *
  * AI AGENT NOTES:
  *   - Coordinates must strictly adhere to WGS84 EPSG:4326 [longitude, latitude]
@@ -280,7 +281,8 @@ export function createCapewiseMcpServer(actorContext?: McpActorContext | null): 
   server.registerTool(
     'get_property_dossier',
     {
-      description: 'Full spatial context dossier (weather, NASA FIRMS fire WUI, USGS seismic, OSM transit, Sentinel-2 NDVI, CoCT municipal rates).',
+      description:
+        'Spatial context dossier in either coordinate-only environmental mode (weather, NASA FIRMS fire WUI, USGS seismic, OSM transit, Sentinel-2 NDVI) or parcel-backed statutory mode (adds CoCT municipal rates and catchment flood heuristics).',
       inputSchema: {
         erfNumber: z.string().optional().describe("Cape Town erf number (e.g., '1029')"),
         address: z.string().optional().describe("Street address of the property (e.g., '5 Retreat Road, Cafda Village')"),
@@ -294,39 +296,122 @@ export function createCapewiseMcpServer(actorContext?: McpActorContext | null): 
       },
     },
     async (args) => {
-      let coords: [number, number] | null = null;
+      const erfInput = args.erfNumber?.trim() || undefined;
+      const addressInput = args.address?.trim() || undefined;
+      const suburbInput = args.suburb?.trim() || undefined;
+      const zoningInput = args.zoningCode?.trim() || undefined;
+      const valuationInput =
+        typeof args.marketValuationZar === 'number' &&
+        Number.isFinite(args.marketValuationZar) &&
+        args.marketValuationZar > 0
+          ? args.marketValuationZar
+          : undefined;
+
+      const isParcelMode = Boolean(
+        erfInput || addressInput || suburbInput || zoningInput || valuationInput !== undefined
+      );
+
+      if (!isParcelMode) {
+        if (!args.coordinates) {
+          throw new McpError(
+            ErrorCode.InvalidParams,
+            'InvalidParams: Must provide valid coordinates [longitude, latitude] or a resolvable erfNumber / address.'
+          );
+        }
+
+        const coords = assertValidCoordinates(args.coordinates[0], args.coordinates[1]);
+
+        try {
+          const dossier = await PropertySpatialContextService.getInstance().assemblePropertyDossier({
+            mode: 'coordinates',
+            coordinates: coords,
+            erfNumber: null,
+            address: null,
+            suburb: null,
+            zoningCode: null,
+            marketValuationZar: null,
+          });
+
+          return {
+            content: [
+              {
+                type: 'text',
+                text: JSON.stringify({ success: true, actor: actorLabel, dossier }, null, 2),
+              },
+            ],
+          };
+        } catch (err: unknown) {
+          if (err instanceof McpError) throw err;
+          const msg = err instanceof Error ? err.message : String(err);
+          if (msg.includes('SpatialThresholdFailure') || msg.includes('SpatialBoundaryFailure')) {
+            throw new McpError(ErrorCode.InvalidParams, msg);
+          }
+          throw new McpError(ErrorCode.InternalError, `Failed assembling dossier: ${msg}`);
+        }
+      }
+
+      let coords: [number, number] | null = args.coordinates
+        ? assertValidCoordinates(args.coordinates[0], args.coordinates[1])
+        : null;
       let resolvedParcel: (typeof CADASTRE_PARCELS_STORE)[0] | undefined;
 
-      if (args.coordinates) {
-        coords = assertValidCoordinates(args.coordinates[0], args.coordinates[1]);
-      } else if (args.erfNumber || args.address) {
-        const q = (args.erfNumber || args.address || '').toLowerCase().trim();
+      if (erfInput) {
+        const erfNorm = erfInput.toLowerCase();
         resolvedParcel = CADASTRE_PARCELS_STORE.find(
-          (p) =>
-            p.erfNumber.toLowerCase() === q ||
-            p.address.toLowerCase().includes(q) ||
-            (args.erfNumber && p.erfNumber === args.erfNumber)
+          (p) => p.erfNumber.toLowerCase() === erfNorm
         );
-        if (resolvedParcel) {
-          coords = [resolvedParcel.center.lng, resolvedParcel.center.lat];
-        }
+      } else if (addressInput) {
+        const addrNorm = addressInput.toLowerCase();
+        resolvedParcel = CADASTRE_PARCELS_STORE.find(
+          (p) => p.address.toLowerCase().includes(addrNorm)
+        );
+      }
+
+      const hasExplicitParcelMetadata = Boolean(
+        suburbInput && zoningInput && valuationInput !== undefined
+      );
+
+      if ((erfInput || addressInput) && !resolvedParcel && !hasExplicitParcelMetadata) {
+        throw new McpError(
+          ErrorCode.InvalidParams,
+          `InvalidParams: Parcel '${erfInput || addressInput}' could not be resolved. Use search_parcels first or provide coordinates with explicit suburb, zoningCode, and marketValuationZar.`
+        );
+      }
+
+      if (!coords && resolvedParcel) {
+        coords = assertValidCoordinates(resolvedParcel.center.lng, resolvedParcel.center.lat);
       }
 
       if (!coords) {
         throw new McpError(
           ErrorCode.InvalidParams,
-          'InvalidParams: Must provide valid coordinates [longitude, latitude] or a resolvable erfNumber / address.'
+          'InvalidParams: Parcel mode requires a resolvable erfNumber / address or explicit coordinates [longitude, latitude] with suburb, zoningCode, and marketValuationZar.'
         );
       }
 
-      const erf = args.erfNumber || resolvedParcel?.erfNumber || '1029';
-      const addr = args.address || resolvedParcel?.address || `Erf ${erf}, Cape Town`;
-      const suburb = args.suburb || resolvedParcel?.suburb || 'Cafda Village, Retreat';
-      const zoning = args.zoningCode || resolvedParcel?.zoningCode || 'SR1';
-      const valuation = args.marketValuationZar || resolvedParcel?.valuationZar || 1450000;
+      const erf = erfInput ?? resolvedParcel?.erfNumber ?? null;
+      const suburb = suburbInput ?? resolvedParcel?.suburb ?? null;
+      const addr =
+        addressInput ??
+        resolvedParcel?.address ??
+        (erf && suburb ? `Erf ${erf}, ${suburb}` : null);
+      const zoning = zoningInput ?? resolvedParcel?.zoningCode ?? null;
+      const valuation =
+        valuationInput ??
+        (typeof resolvedParcel?.valuationZar === 'number' && resolvedParcel.valuationZar > 0
+          ? resolvedParcel.valuationZar
+          : null);
+
+      if (!suburb || !zoning || valuation === null) {
+        throw new McpError(
+          ErrorCode.InvalidParams,
+          'InvalidParams: Parcel mode requires a resolved parcel or explicit suburb, zoningCode, and marketValuationZar.'
+        );
+      }
 
       try {
         const dossier = await PropertySpatialContextService.getInstance().assemblePropertyDossier({
+          mode: 'parcel',
           erfNumber: erf,
           coordinates: coords,
           address: addr,
@@ -344,6 +429,7 @@ export function createCapewiseMcpServer(actorContext?: McpActorContext | null): 
           ],
         };
       } catch (err: unknown) {
+        if (err instanceof McpError) throw err;
         const msg = err instanceof Error ? err.message : String(err);
         if (msg.includes('SpatialThresholdFailure') || msg.includes('SpatialBoundaryFailure')) {
           throw new McpError(ErrorCode.InvalidParams, msg);

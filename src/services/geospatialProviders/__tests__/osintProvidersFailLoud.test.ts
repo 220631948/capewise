@@ -14,6 +14,8 @@
  *   - Verify OsmTransportProvider maps only verified transit tags, probes
  *     Overpass mirrors in checkHealth, and propagates all-mirror outages
  *   - Verify OpenGeoJsonProvider rejects Null Island [0, 0] features in every path
+ *   - Verify UsgsSeismicProvider enforces AbortSignal.timeout, fails loud into
+ *     DataGovernor STALE/UNAVAILABLE states, and classifies 0 km events accurately
  *
  * ARCHITECTURE ROLE:
  *   Automated regression suite discovered by `npm run test:all` (`test:discover`).
@@ -57,6 +59,7 @@ import {
   classifyTransitOsmTags,
 } from '@/services/geospatialProviders/OsmTransportProvider';
 import { OpenGeoJsonProvider } from '@/services/geospatialProviders/OpenGeoJsonProvider';
+import { UsgsSeismicProvider } from '@/services/geospatialProviders/UsgsSeismicProvider';
 import {
   createStacSentinelNdviTool,
 } from '@/agent-core/tools/stacSentinelNdvi';
@@ -356,5 +359,156 @@ describe('OpenGeoJsonProvider — strict Null Island [0, 0] rejection', () => {
     assert.strictEqual(result.featureCount, 1);
     assert.strictEqual(result.normalizedCollection?.features.length, 1);
     assert.strictEqual(result.normalizedCollection?.features[0].properties?.id, 'good');
+  });
+});
+
+describe('UsgsSeismicProvider — fail-loud outages, AbortSignal.timeout, and 0 km classification', () => {
+  it('passes AbortSignal on fetch and returns UNAVAILABLE on non-OK HTTP status instead of caching VERY_LOW', async () => {
+    const provider = new UsgsSeismicProvider();
+    let sawSignal = false;
+
+    globalThis.fetch = (async (_url, init) => {
+      if (init?.signal) sawSignal = true;
+      return new Response('Service Unavailable', { status: 503 });
+    }) as typeof fetch;
+
+    const result = await provider.getPropertySeismicRisk(18.4241, -33.9249, {
+      forceFresh: true,
+    });
+
+    assert.strictEqual(sawSignal, true, 'USGS fetch must pass an explicit AbortSignal timeout');
+    assert.strictEqual(result.state, 'UNAVAILABLE');
+    assert.strictEqual(result.data, null);
+    assert.ok(result.error && result.error.includes('HTTP 503'));
+  });
+
+  it('returns UNAVAILABLE when USGS returns invalid JSON or missing features array', async () => {
+    const provider = new UsgsSeismicProvider();
+
+    globalThis.fetch = (async (_url, init) => {
+      assert.ok(init?.signal, 'USGS fetch must pass an explicit AbortSignal timeout');
+      return new Response(JSON.stringify({ type: 'FeatureCollection' }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      });
+    }) as typeof fetch;
+
+    const result = await provider.getPropertySeismicRisk(18.4315, -33.9315, {
+      forceFresh: true,
+    });
+
+    assert.strictEqual(result.state, 'UNAVAILABLE');
+    assert.strictEqual(result.data, null);
+    assert.ok(result.error && result.error.includes('missing features array'));
+  });
+
+  it('serves STALE cached seismic data when USGS fails after a prior live query', async () => {
+    const provider = new UsgsSeismicProvider();
+    const lon = 18.4412;
+    const lat = -33.9412;
+
+    globalThis.fetch = (async (_url, init) => {
+      assert.ok(init?.signal, 'USGS fetch must pass an explicit AbortSignal timeout');
+      return new Response(
+        JSON.stringify({
+          type: 'FeatureCollection',
+          features: [
+            {
+              id: 'us-cached-001',
+              geometry: { type: 'Point', coordinates: [18.45, -33.95, 10] },
+              properties: { title: 'M 3.2 - Cape Town', mag: 3.2, time: Date.now() },
+            },
+          ],
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } }
+      );
+    }) as typeof fetch;
+
+    const first = await provider.getPropertySeismicRisk(lon, lat, { forceFresh: true });
+    assert.strictEqual(first.state, 'LIVE');
+    assert.strictEqual(first.data?.regionalEventCount30d, 1);
+    assert.strictEqual(first.data?.baselineHazardTier, 'MODERATE');
+
+    globalThis.fetch = (async (_url, init) => {
+      assert.ok(init?.signal, 'USGS fetch must pass an explicit AbortSignal timeout');
+      throw new Error('ECONNRESET USGS upstream');
+    }) as typeof fetch;
+
+    const second = await provider.getPropertySeismicRisk(lon, lat, { forceFresh: true });
+    assert.strictEqual(second.state, 'STALE');
+    assert.strictEqual(second.data?.nearestEvent?.id, 'us-cached-001');
+    assert.ok(second.error && second.error.includes('ECONNRESET'));
+  });
+
+  it('attaches AbortSignal.timeout in checkHealth and reports degraded/offline accurately', async () => {
+    const provider = new UsgsSeismicProvider();
+    let sawSignal = false;
+
+    globalThis.fetch = (async (_url, init) => {
+      if (init?.signal) sawSignal = true;
+      return new Response('Bad Gateway', { status: 502 });
+    }) as typeof fetch;
+
+    const degraded = await provider.checkHealth();
+    assert.strictEqual(sawSignal, true, 'checkHealth fetch must attach AbortSignal');
+    assert.strictEqual(degraded.status, 'degraded');
+
+    sawSignal = false;
+    globalThis.fetch = (async (_url, init) => {
+      if (init?.signal) sawSignal = true;
+      throw new Error('timeout');
+    }) as typeof fetch;
+
+    const offline = await provider.checkHealth();
+    assert.strictEqual(sawSignal, true, 'checkHealth fetch must attach AbortSignal');
+    assert.strictEqual(offline.status, 'offline');
+  });
+
+  it('classifies 0 km epicenter events accurately without dropping them', async () => {
+    const provider = new UsgsSeismicProvider();
+    const lon = 18.4241;
+    const lat = -33.9249;
+
+    // 0 km event with magnitude < 4.0 -> MODERATE
+    globalThis.fetch = (async () =>
+      new Response(
+        JSON.stringify({
+          type: 'FeatureCollection',
+          features: [
+            {
+              id: 'us-zero-km-mod',
+              geometry: { type: 'Point', coordinates: [lon, lat, 5] },
+              properties: { title: 'M 3.1 - Direct Epicenter', mag: 3.1, time: Date.now() },
+            },
+          ],
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } }
+      )) as typeof fetch;
+
+    const moderateRes = await provider.getPropertySeismicRisk(lon, lat, { forceFresh: true });
+    assert.strictEqual(moderateRes.state, 'LIVE');
+    assert.strictEqual(moderateRes.data?.nearestEvent?.distanceKmToParcel, 0);
+    assert.strictEqual(moderateRes.data?.baselineHazardTier, 'MODERATE');
+
+    // 0 km event with magnitude >= 4.0 -> NOTABLE
+    globalThis.fetch = (async () =>
+      new Response(
+        JSON.stringify({
+          type: 'FeatureCollection',
+          features: [
+            {
+              id: 'us-zero-km-notable',
+              geometry: { type: 'Point', coordinates: [lon, lat, 8] },
+              properties: { title: 'M 4.5 - Direct Epicenter', mag: 4.5, time: Date.now() },
+            },
+          ],
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } }
+      )) as typeof fetch;
+
+    const notableRes = await provider.getPropertySeismicRisk(lon, lat, { forceFresh: true });
+    assert.strictEqual(notableRes.state, 'LIVE');
+    assert.strictEqual(notableRes.data?.nearestEvent?.distanceKmToParcel, 0);
+    assert.strictEqual(notableRes.data?.baselineHazardTier, 'NOTABLE');
   });
 });

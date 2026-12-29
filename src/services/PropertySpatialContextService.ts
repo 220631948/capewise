@@ -48,6 +48,8 @@
  *   - Generates risk flags for car-dependent transit access constraints (transitScore < 40)
  *   - 2026-09-10: Integrated Sentinel-2 Earth Observation (NDVI, canopy vigor, heat resilience)
  *     and statutory Copernicus/ESA open access license into dossier provenance.
+ *   - 2026-12-29: Added coordinate-only mode support, removed silent SR1/2500000/catchment fallbacks,
+ *     and marked unverified cadastre provenance as UNAVAILABLE / UNVERIFIED.
  *
  * AI AGENT NOTES:
  *   - Never omit statutory CoCT advisory disclaimers on municipal rates
@@ -72,14 +74,16 @@ export interface DossierProvenanceItem {
   attribution: string;
   lifecycleState: DataLifecycleState;
   retrievedAt: string;
-  confidence: 'CONFIRMED' | 'CORROBORATED' | 'PROBABLE' | 'INFERRED';
+  confidence: 'CONFIRMED' | 'CORROBORATED' | 'PROBABLE' | 'INFERRED' | 'UNVERIFIED';
 }
+
+export type DossierInputMode = 'parcel' | 'coordinates';
 
 export interface PropertySpatialDossier {
   propertyIdentity: {
-    erfNumber: string;
-    suburb: string;
-    address: string;
+    erfNumber: string | null;
+    suburb: string | null;
+    address: string | null;
     coordinates: [number, number]; // [lon, lat]
     assembledAt: string;
   };
@@ -90,7 +94,7 @@ export interface PropertySpatialDossier {
     estimatedMonthlyRatesZar: number;
     applicableRebateZar: number;
     statutoryRatesBand: string;
-  };
+  } | null;
   environmentalContext: {
     weather: OpenMeteoWeatherObservation | null;
     fireRisk: PropertyFireRiskSummary | null;
@@ -108,12 +112,13 @@ export interface PropertySpatialDossier {
 }
 
 export interface AssembleDossierParams {
-  erfNumber: string;
+  mode?: DossierInputMode;
+  erfNumber?: string | null;
   coordinates: [number, number]; // [longitude, latitude]
-  address?: string;
-  suburb?: string;
-  zoningCode?: string;
-  marketValuationZar?: number;
+  address?: string | null;
+  suburb?: string | null;
+  zoningCode?: string | null;
+  marketValuationZar?: number | null;
 }
 
 export class PropertySpatialContextService {
@@ -148,14 +153,39 @@ export class PropertySpatialContextService {
       throw new Error(`SpatialBoundaryFailure: Coordinates [${lon}, ${lat}] out of valid geographic bounds.`);
     }
 
-    const erf = params.erfNumber || 'UNKNOWN_ERF';
-    const suburb = params.suburb || 'City of Cape Town';
-    const address = params.address || `Erf ${erf}, ${suburb}`;
-    const zoning = params.zoningCode || 'SR1';
-    const valuation = params.marketValuationZar || 2500000;
+    const isCoordinateOnly = params.mode === 'coordinates';
+    const erf = isCoordinateOnly
+      ? null
+      : (typeof params.erfNumber === 'string' && params.erfNumber.trim().length > 0
+          ? params.erfNumber.trim()
+          : null);
+    const suburb = isCoordinateOnly
+      ? null
+      : (typeof params.suburb === 'string' && params.suburb.trim().length > 0
+          ? params.suburb.trim()
+          : null);
+    const address = isCoordinateOnly
+      ? null
+      : (typeof params.address === 'string' && params.address.trim().length > 0
+          ? params.address.trim()
+          : (erf && suburb ? `Erf ${erf}, ${suburb}` : erf ? `Erf ${erf}` : null));
+    const zoning = isCoordinateOnly
+      ? null
+      : (typeof params.zoningCode === 'string' && params.zoningCode.trim().length > 0
+          ? params.zoningCode.trim()
+          : null);
+    const valuation = isCoordinateOnly
+      ? null
+      : (typeof params.marketValuationZar === 'number' &&
+          Number.isFinite(params.marketValuationZar) &&
+          params.marketValuationZar > 0
+          ? params.marketValuationZar
+          : null);
 
-    // 1. Statutory municipal calculations via canonical coctFY2025()
-    const ratesResult = coctFY2025(valuation, zoning);
+    // 1. Statutory municipal calculations via canonical coctFY2025() (parcel mode with explicit zoning & valuation only)
+    const ratesResult = !isCoordinateOnly && zoning !== null && valuation !== null
+      ? coctFY2025(valuation, zoning)
+      : null;
 
     // 2. Parallel fetch across external providers with fail-soft guarantees
     const weatherProvider = this.registry.getWeatherProvider();
@@ -189,14 +219,15 @@ export class PropertySpatialContextService {
 
     // 3. Compute Flood Vulnerability Index from precipitation and Cape Flats low-lying wetland baseline
     let floodIndex: 'LOW' | 'MODERATE' | 'ELEVATED' | 'HIGH' = 'LOW';
-    const subLower = suburb.toLowerCase();
+    const subLower = !isCoordinateOnly && suburb ? suburb.toLowerCase() : '';
     const isKnownLowLyingCatchment =
-      subLower.includes('cafda') ||
-      subLower.includes('retreat') ||
-      subLower.includes('lotus river') ||
-      subLower.includes('grassy park') ||
-      subLower.includes('wetton') ||
-      subLower.includes('philippi');
+      subLower.length > 0 &&
+      (subLower.includes('cafda') ||
+        subLower.includes('retreat') ||
+        subLower.includes('lotus river') ||
+        subLower.includes('grassy park') ||
+        subLower.includes('wetton') ||
+        subLower.includes('philippi'));
 
     if (weatherData && weatherData.precipitationMm > 15) {
       floodIndex = 'HIGH';
@@ -218,10 +249,10 @@ export class PropertySpatialContextService {
     } else if (transportData && transportData.transitScore < 40) {
       riskFlags.push(`Transit Access Constraint: Below-average accessibility score (${transportData.transitScore}/100); car-dependent transit corridor.`);
     }
-    if (zoning.startsWith('GB') || zoning.startsWith('MU')) {
+    if (zoning && (zoning.startsWith('GB') || zoning.startsWith('MU'))) {
       opportunities.push('High-density mixed-use or commercial development allowances under City of Cape Town DMS.');
     }
-    if (ratesResult.exemptValueZar > 0) {
+    if (ratesResult && ratesResult.exemptValueZar > 0) {
       opportunities.push(`Statutory residential municipal rebate of R${ratesResult.exemptValueZar.toLocaleString()} applies.`);
     }
 
@@ -252,15 +283,18 @@ export class PropertySpatialContextService {
 
     // 5. Build Provenance Trail
     const nowIso = new Date().toISOString();
+    const hasVerifiedCadastre =
+      !isCoordinateOnly &&
+      (ratesResult !== null || Boolean(erf && erf !== 'UNKNOWN' && erf !== 'UNKNOWN_ERF' && suburb));
     const provenanceTrail: DossierProvenanceItem[] = [
       {
         layer: 'Statutory Municipal Cadastre & Valuation',
         source: 'City of Cape Town Open Data Portal',
         license: 'OGL-CCT Open Government Licence',
         attribution: 'City of Cape Town Open Data Portal',
-        lifecycleState: 'STATIC',
+        lifecycleState: hasVerifiedCadastre ? 'STATIC' : 'UNAVAILABLE',
         retrievedAt: nowIso,
-        confidence: 'CONFIRMED'
+        confidence: hasVerifiedCadastre ? 'CONFIRMED' : 'UNVERIFIED'
       },
       {
         layer: 'Live Weather & Precipitation',
@@ -329,14 +363,16 @@ export class PropertySpatialContextService {
         coordinates: [lon, lat],
         assembledAt: nowIso
       },
-      statutoryPlanning: {
-        zoningCode: zoning,
-        zoningDescription: ratesResult.band?.name || 'Single Residential / General',
-        municipalValuationZar: valuation,
-        estimatedMonthlyRatesZar: ratesResult.monthlyPropertyRatesZar,
-        applicableRebateZar: ratesResult.exemptValueZar,
-        statutoryRatesBand: ratesResult.band?.tier || ratesResult.band?.name || 'Standard Band'
-      },
+      statutoryPlanning: ratesResult && zoning !== null && valuation !== null
+        ? {
+            zoningCode: zoning,
+            zoningDescription: ratesResult.band?.name || 'Single Residential / General',
+            municipalValuationZar: valuation,
+            estimatedMonthlyRatesZar: ratesResult.monthlyPropertyRatesZar,
+            applicableRebateZar: ratesResult.exemptValueZar,
+            statutoryRatesBand: ratesResult.band?.tier || ratesResult.band?.name || 'Standard Band'
+          }
+        : null,
       environmentalContext: {
         weather: weatherData,
         fireRisk: fireData,
