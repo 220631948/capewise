@@ -328,6 +328,7 @@ import {
   lookupLiveCoctErf,
   CoctCadastreUnavailableError,
 } from './src/server/commercial/coctErfLookupService.ts';
+import { handlePublicHeritageScreenRequest } from './src/server/routes/publicHeritageRoute.ts';
 import {
   AzureArtifactBlobStore,
   fulfillAndStoreSealedDossier,
@@ -5908,6 +5909,14 @@ async function startServer() {
 
   app.get('/api/planning/heritage', planningLimiter, requireAuth(), async (req, res) => {
     await handleHeritageRequest(req, res, { parcelsStore: CADASTRE_PARCELS_STORE });
+  });
+
+  // Public rate-limited single-parcel Heritage & NHRA Section 34 Screener API (/heritage)
+  app.get('/api/public/heritage/screen', planningLimiter, async (req, res) => {
+    await handlePublicHeritageScreenRequest(req, res, {
+      parcelsStore: CADASTRE_PARCELS_STORE,
+      lookupLiveErf: lookupLiveCoctErf,
+    });
   });
 
   // Project-scoped statutory due-diligence dossiers (rezoning, heritage, valuation appeals)

@@ -207,6 +207,7 @@ test('PBI-001: Public endpoints must remain accessible without requireAuth()', (
     { method: 'get', path: '/api/context/air-quality' },
     { method: 'post', path: '/api/support/tickets' },
     { method: 'get', path: '/api/invite/preview' },
+    { method: 'get', path: '/api/public/heritage/screen' },
   ];
 
   for (const ep of publicEndpoints) {
@@ -221,6 +222,19 @@ test('PBI-001: Public endpoints must remain accessible without requireAuth()', (
       `Public route ${ep.method.toUpperCase()} ${ep.path} must not require authentication. Got middleware chain: ${middlewareChain.trim()}`
     );
   }
+});
+
+test('Public heritage screener endpoint must remain guest-reachable and guarded by planningLimiter', () => {
+  const middlewareChain = extractRouteRegistration('get', '/api/public/heritage/screen');
+  assert.ok(middlewareChain !== null, 'Route GET /api/public/heritage/screen must exist in server.ts');
+  assert.ok(
+    middlewareChain.includes('planningLimiter'),
+    `GET /api/public/heritage/screen must be guarded by planningLimiter. Got: ${middlewareChain.trim()}`
+  );
+  assert.ok(
+    !middlewareChain.includes('requireAuth(') && !middlewareChain.includes('adminRequireRole('),
+    `GET /api/public/heritage/screen must remain guest-reachable. Got: ${middlewareChain.trim()}`
+  );
 });
 
 test('Public support ticket intake must remain guest-reachable and rate-limited', () => {

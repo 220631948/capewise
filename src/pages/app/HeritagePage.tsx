@@ -54,6 +54,13 @@ import {
 } from '@/services/statutoryDossierClient';
 import { downloadPdfBytes } from '@/utils/blobDownload';
 
+import {
+  HERITAGE_STATUTORY_DISCLAIMER,
+  deriveHeritageRequiredApprovals,
+} from '@/services/planning/heritageDisclaimer';
+
+export { HERITAGE_STATUTORY_DISCLAIMER };
+
 export interface HeritageScreeningResult {
   parcelId: string;
   erfNumber: string;
@@ -66,32 +73,11 @@ export interface HeritageScreeningResult {
   requiredApprovals: string[];
 }
 
-export const HERITAGE_STATUTORY_DISCLAIMER =
-  'STATUTORY ADVISORY: Heritage screenings are non-authoritative indicators compiled from published City of Cape Town HPOZ GIS layers. Outside a mapped HPOZ does NOT mean a parcel is heritage-clear — alteration, demolition, or development affecting any structure older than 60 years requires formal permit application to Heritage Western Cape (HWC) under Section 34 of the NHRA (Act 25 of 1999). Work within an HPOZ requires City of Cape Town Environmental & Heritage Management (E&HM) approval.';
-
 function deriveRequiredApprovals(
   assessment: HeritageStatusResult,
   section38Trigger: boolean
 ): string[] {
-  const approvals: string[] = [];
-  if (assessment.verdict === 'INSIDE_MAPPED_HPOZ') {
-    approvals.push('City of Cape Town Environmental & Heritage Management (E&HM) HPOZ consent under MPBL');
-    approvals.push('Heritage Western Cape (HWC) consultation / permit review for heritage precinct works');
-  } else if (assessment.verdict === 'WITHIN_50M_BUFFER') {
-    approvals.push('Visual impact advisory review for works within 50m of a promulgated HPOZ boundary');
-  }
-  if (assessment.section34.section34Triggered) {
-    approvals.push('Heritage Western Cape (HWC) Section 34 Alteration / Demolition Permit (structure >= 60 years)');
-  } else if (assessment.section34.source === 'unverified') {
-    approvals.push('Verify structure construction date prior to alteration or demolition (NHRA Section 34 applies province-wide)');
-  }
-  if (section38Trigger) {
-    approvals.push('Notice of Intent to Develop (NID) to Heritage Western Cape under NHRA Section 38 (>5,000 m² site extent)');
-  }
-  if (approvals.length === 0) {
-    approvals.push('Standard National Building Regulations (NBR) submission — confirm structure age under NHRA Section 34');
-  }
-  return approvals;
+  return deriveHeritageRequiredApprovals(assessment, section38Trigger);
 }
 
 export const HeritagePage: React.FC = () => {
