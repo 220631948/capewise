@@ -17,6 +17,7 @@ import {
   buildBrandedFilename,
   computeContrastRatio,
   computeRelativeLuminance,
+  darkenRgb,
   hexToRgbRatio,
   resolveAccentColorHex,
   resolveContrastTextPalette,
@@ -352,7 +353,9 @@ describe('Shared PDF Branding Adapter', () => {
     assert.deepEqual(navyBrand.darkHeaderTextRgb, { r: 1, g: 1, b: 1 });
     assert.ok(computeContrastRatio(navyBrand.headerTextRgb, navyBrand.primaryRgb) >= 4.5);
 
-    // Sweep representative hex palette (including light, dark, saturated, and mid-tone colors)
+    // Sweep representative hex palette (including light, dark, saturated, pastel, and mid-tone colors)
+    const whiteRgb = { r: 1, g: 1, b: 1 };
+    const mapBgRgb = { r: 0.97, g: 0.98, b: 0.99 };
     const testColors = [
       '#000000',
       '#0f172a',
@@ -366,14 +369,17 @@ describe('Shared PDF Branding Adapter', () => {
       '#f97316',
       '#facc15',
       '#fde047',
+      '#fef08a',
       '#22c55e',
       '#38bdf8',
+      '#e0f2fe',
       '#a855f7',
       '#ec4899',
       '#767676',
       '#808080',
       '#94a3b8',
       '#e2e8f0',
+      '#f1f5f9',
       '#ffffff',
     ];
     for (const hex of testColors) {
@@ -382,8 +388,24 @@ describe('Shared PDF Branding Adapter', () => {
         primaryColorHex: hex,
         whiteLabeling: true,
       });
+      const primaryDarkOnWhite = computeContrastRatio(resolved.primaryDarkRgb, whiteRgb);
+      const primaryDarkOnMapBg = computeContrastRatio(resolved.primaryDarkRgb, mapBgRgb);
+      assert.ok(
+        primaryDarkOnWhite >= 4.5,
+        `Expected >= 4.5:1 contrast for primaryDarkRgb of ${hex} on #ffffff, got ${primaryDarkOnWhite.toFixed(2)}:1`
+      );
+      assert.ok(
+        primaryDarkOnMapBg >= 4.5,
+        `Expected >= 4.5:1 contrast for primaryDarkRgb of ${hex} on mapBg, got ${primaryDarkOnMapBg.toFixed(2)}:1`
+      );
+
       const primaryRatio = computeContrastRatio(resolved.headerTextRgb, resolved.primaryRgb);
       const darkRatio = computeContrastRatio(resolved.darkHeaderTextRgb, resolved.primaryDarkRgb);
+      const primaryOnColorRatio = computeContrastRatio(resolved.primaryOnColorRgb, resolved.primaryRgb);
+      const primaryDarkOnColorRatio = computeContrastRatio(
+        resolved.primaryDarkOnColorRgb,
+        resolved.primaryDarkRgb
+      );
       assert.ok(
         primaryRatio >= 4.5,
         `Expected >= 4.5:1 contrast on primary ${hex}, got ${primaryRatio.toFixed(2)}:1`
@@ -392,9 +414,49 @@ describe('Shared PDF Branding Adapter', () => {
         darkRatio >= 4.5,
         `Expected >= 4.5:1 contrast on primaryDark of ${hex}, got ${darkRatio.toFixed(2)}:1`
       );
+      assert.ok(
+        primaryOnColorRatio >= 4.5,
+        `Expected >= 4.5:1 primaryOnColorRgb contrast on primary ${hex}, got ${primaryOnColorRatio.toFixed(2)}:1`
+      );
+      assert.ok(
+        primaryDarkOnColorRatio >= 4.5,
+        `Expected >= 4.5:1 primaryDarkOnColorRgb contrast on primaryDark of ${hex}, got ${primaryDarkOnColorRatio.toFixed(2)}:1`
+      );
+
       // Direct helper parity
       const direct = resolveContrastTextPalette(hexToRgbRatio(hex));
       assert.deepEqual(direct.textRgb, resolved.headerTextRgb);
+
+      // Deterministic & idempotent re-resolution
+      const reResolved = resolvePdfBranding(resolved);
+      assert.strictEqual(reResolved, resolved, `Re-resolving ${hex} branding must be idempotent`);
     }
+
+    // Preserve canonical CapeWise default primaryDarkRgb unchanged
+    const canonical = resolvePdfBranding(null);
+    assert.deepEqual(
+      canonical.primaryDarkRgb,
+      darkenRgb(hexToRgbRatio(CANONICAL_CAPEWISE_BRANDING.primaryColorHex), 0.7)
+    );
+
+    // Pre-resolved branding with legacy low-contrast primaryDarkRgb is clamped and its dark banner inks recomputed
+    const lightResolved = resolvePdfBranding({
+      agencyName: 'Legacy Pale Brand',
+      primaryColorHex: '#fef08a',
+      whiteLabeling: true,
+    });
+    const legacyPreResolved = {
+      ...lightResolved,
+      primaryDarkRgb: darkenRgb(hexToRgbRatio('#fef08a'), 0.7),
+    };
+    const clampedPreResolved = resolvePdfBranding(legacyPreResolved);
+    assert.ok(computeContrastRatio(clampedPreResolved.primaryDarkRgb, whiteRgb) >= 4.5);
+    assert.ok(computeContrastRatio(clampedPreResolved.primaryDarkRgb, mapBgRgb) >= 4.5);
+    assert.ok(
+      computeContrastRatio(clampedPreResolved.darkHeaderTextRgb, clampedPreResolved.primaryDarkRgb) >= 4.5
+    );
+    assert.ok(
+      computeContrastRatio(clampedPreResolved.primaryDarkOnColorRgb, clampedPreResolved.primaryDarkRgb) >= 4.5
+    );
   });
 });

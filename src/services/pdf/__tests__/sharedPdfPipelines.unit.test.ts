@@ -51,9 +51,16 @@ import { PDFArray, PDFDocument, PDFName, PDFRawStream } from 'pdf-lib';
 import { buildPropertyReportPdfBytes } from '@/services/pdf/propertyReportPdfBuilder';
 import { buildDealMemoPdfBytes } from '@/services/pdf/dealMemoPdfBuilder';
 import {
+  buildDossierPdfDocument,
   buildDossierPdfFromPayload,
   DEFAULT_ADVISORY_WATERMARK_TEXT,
 } from '@/services/dossierPdfService';
+import {
+  A4_PAGE_WIDTH,
+  DEFAULT_MARGIN_X,
+  DEFAULT_RESERVED_FOOTER_HEIGHT,
+  type PdfDrawRecord,
+} from '@/services/pdf/pdfDocumentEngine';
 import { FeasibilityDossierService } from '@/services/permitwise/FeasibilityDossierService';
 import { resolvePdfBranding } from '@/services/branding/pdfBrandingAdapter';
 import { DataConfidenceTier } from '@/types/confidence';
@@ -360,5 +367,133 @@ describe('Shared pdf-lib Vector Report Pipelines', () => {
       assert.doesNotMatch(src, /react-to-print/, `${relPath} must not import react-to-print`);
       assert.doesNotMatch(src, /window\.print\s*\(/, `${relPath} must not invoke window.print()`);
     }
+  });
+
+  test('6. Tier 2 R450 dossier renders R 0 / month for zero-rated SR1 parcel, omits ADR-0025, and lays out advisory notes above footer', async () => {
+    const lowValueResidentialErf: ErfRecord = {
+      ...MOCK_ERF,
+      id: 'ERF-450-OBSERVATORY',
+      erfNumber: '450',
+      allotmentArea: 'Observatory',
+      suburb: 'Observatory',
+      zoning: 'SR1',
+      lastValuation: 450_000,
+    };
+
+    const payload = await FeasibilityDossierService.generateDossier(lowValueResidentialErf, {
+      profile: 'TIER_2_FEASIBILITY',
+      opportunityScore: 76,
+      departuresCount: 0,
+      fixedTimestamp: '2026-12-28T09:00:00.000Z',
+    });
+
+    assert.equal(payload.municipalRates.valuationStatus, 'VALUED');
+    assert.equal(payload.municipalRates.promulgatedModel.monthlyRatesZar, 0);
+    assert.equal(
+      typeof payload.municipalRates.interimUniformModel.monthlyRatesZar === 'number' &&
+        Number.isFinite(payload.municipalRates.interimUniformModel.monthlyRatesZar),
+      true
+    );
+
+    const lightBrand = resolvePdfBranding(
+      {
+        agencyName: 'Sunshine Coast Advisory',
+        whiteLabeling: true,
+        primaryColorHex: '#fef08a',
+        customDisclaimer: 'Prepared for private client acquisition review.',
+      },
+      { enterpriseEligible: true }
+    );
+
+    const advisoryNotes =
+      'Confirm Title Deed restrictive conditions prior to lodging plans.\nVerify municipal sewer servitude width along eastern boundary.';
+    let drawRecords: readonly PdfDrawRecord[] = [];
+
+    const pdfBytes = await buildDossierPdfFromPayload(payload, {
+      branding: lightBrand,
+      notes: advisoryNotes,
+      onLayoutAudit: (records) => {
+        drawRecords = records;
+      },
+    });
+
+    const pageTexts = await extractPageTexts(pdfBytes);
+    const fullText = pageTexts.join('\n');
+
+    // Zero-rated valued SR1 parcel must show "R 0 / month" for Model A rather than "N/A"
+    assert.ok(
+      fullText.includes('R 0 / month'),
+      'Expected Model A to display "R 0 / month" for R450,000 SR1 parcel'
+    );
+    assert.equal(
+      fullText.includes('N/A'),
+      false,
+      'Valued zero-rated SR1 parcel must not display N/A for monthly rates'
+    );
+
+    // Internal governance ID must not appear in customer-facing R450 PDF
+    assert.equal(
+      fullText.includes('ADR-0025'),
+      false,
+      'Tier 2 dossier PDF must not contain internal ADR-0025 jargon'
+    );
+    assert.ok(
+      fullText.includes('DEVELOPMENT OPPORTUNITY SCORING (WEIGHTED MULTI-CRITERIA ANALYSIS)'),
+      'Expected customer-facing Opportunity Scoring heading'
+    );
+
+    // Advisory notes rendered cleanly under ADVISORY NOTES above the footer and within page margins
+    assert.ok(fullText.includes('ADVISORY NOTES'), 'Expected ADVISORY NOTES heading');
+    assert.ok(
+      fullText.includes('Confirm Title Deed restrictive conditions prior to lodging plans.'),
+      'Expected first line of options.notes in PDF'
+    );
+    assert.ok(
+      fullText.includes('Verify municipal sewer servitude width along eastern boundary.'),
+      'Expected second line of options.notes in PDF'
+    );
+
+    assert.ok(drawRecords.length > 0, 'Expected layout audit draw records');
+    const bodyRecords = drawRecords.filter((r) => r.zone === 'body');
+    const notesHeadingRecord = bodyRecords.find((r) => r.text === 'ADVISORY NOTES');
+    const notesBodyRecord = bodyRecords.find((r) =>
+      r.text.includes('Confirm Title Deed restrictive conditions')
+    );
+    assert.ok(notesHeadingRecord, 'Expected ADVISORY NOTES heading draw record');
+    assert.ok(notesBodyRecord, 'Expected advisory notes body draw record');
+
+    for (const rec of bodyRecords) {
+      assert.ok(
+        rec.x >= DEFAULT_MARGIN_X - 0.01,
+        `Body text "${rec.text}" overflows left margin: x=${rec.x}`
+      );
+      assert.ok(
+        rec.x + rec.width <= A4_PAGE_WIDTH - DEFAULT_MARGIN_X + 0.5,
+        `Body text "${rec.text}" overflows right margin: right=${rec.x + rec.width}`
+      );
+      assert.ok(
+        rec.y >= DEFAULT_RESERVED_FOOTER_HEIGHT - 0.01,
+        `Body text "${rec.text}" overlaps reserved footer band: y=${rec.y}`
+      );
+    }
+  });
+
+  test('7. buildDossierPdfDocument forwards options.notes into generated PDF', async () => {
+    const docBytes = await buildDossierPdfDocument({
+      erfNumber: '450',
+      suburb: 'Observatory',
+      coordinates: [18.472, -33.938],
+      zoningCode: 'SR1',
+      extentM2: 320,
+      municipalValuationZar: 450_000,
+      notes: 'Forwarded advisor note: confirm heritage exemption before submission.',
+    });
+
+    const fullText = (await extractPageTexts(docBytes)).join('\n');
+    assert.ok(fullText.includes('ADVISORY NOTES'));
+    assert.ok(
+      fullText.includes('Forwarded advisor note: confirm heritage exemption before submission.')
+    );
+    assert.ok(fullText.includes('R 0 / month'));
   });
 });
