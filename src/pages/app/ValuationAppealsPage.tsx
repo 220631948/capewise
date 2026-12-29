@@ -65,6 +65,14 @@
  */
 
 import React, { useState, useId, useMemo, useEffect, useContext } from 'react';
+import {
+  Breadcrumb,
+  BreadcrumbItem,
+  BreadcrumbLink,
+  BreadcrumbList,
+  BreadcrumbPage,
+  BreadcrumbSeparator,
+} from '@/components/ui/Breadcrumb';
 import { Table, TableHead } from '@/components/ui/Table';
 import { Link, useNavigate, useSearchParams } from 'react-router';
 import {
@@ -474,22 +482,21 @@ export const ValuationAppealsPage: React.FC = () => {
               <Scale className="h-5 w-5" aria-hidden="true" />
             </div>
             <div>
-              <nav aria-label="Breadcrumb">
-                <ol className="flex items-center gap-2 text-xs text-surface-600">
-                  <li>
-                    <Link
-                      to="/app/dashboard"
-                      className="hover:text-primary-500 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-focus-ring"
-                    >
-                      Workspace
-                    </Link>
-                  </li>
-                  <li aria-hidden="true">/</li>
-                  <li className="font-medium text-surface-700">
-                    Valuation Appeals
-                  </li>
-                </ol>
-              </nav>
+              <Breadcrumb>
+                <BreadcrumbList className="gap-1.5 sm:gap-2 text-xs text-surface-600">
+                  <BreadcrumbItem>
+                    <BreadcrumbLink asChild className="hover:text-primary-500">
+                      <Link to="/app/dashboard">Workspace</Link>
+                    </BreadcrumbLink>
+                  </BreadcrumbItem>
+                  <BreadcrumbSeparator />
+                  <BreadcrumbItem>
+                    <BreadcrumbPage className="font-medium text-surface-700">
+                      Valuation Appeals
+                    </BreadcrumbPage>
+                  </BreadcrumbItem>
+                </BreadcrumbList>
+              </Breadcrumb>
               <h1 className="text-xl font-bold tracking-tight text-surface-900 sm:text-2xl">
                 MPRA Section 49 Valuation Appeals & Objection Console
               </h1>

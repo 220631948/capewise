@@ -50,6 +50,7 @@ function MapShell(): React.ReactNode {
 
       {/* Left discovery rail skeleton */}
       <aside
+        aria-label="Spatial intelligence rail loading"
         className={cn(
           "hidden lg:flex flex-col w-64 bg-surface-50 dark:bg-surface-100 border-r border-surface-200 dark:border-surface-300",
           "shrink-0"
