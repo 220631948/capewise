@@ -46,7 +46,7 @@ import type {
   ToolResult,
 } from '../types';
 import {
-  ODP_SPLIT_3_HPOZ_URL,
+  getHpozEndpointUrl,
   evaluateHeritageLive,
 } from '../../services/planning/hpozLiveAdapter';
 
@@ -75,7 +75,7 @@ export function createHeritageLookupTool(
     tier: 'planning',
     costEstimateCent: 0,
     requiresAuth: true,
-    egress: ['esapqa.capetown.gov.za'],
+    egress: ['citymaps.capetown.gov.za'],
     handler: async (
       input,
       ctx: AgentToolContext
@@ -122,7 +122,7 @@ export function createHeritageLookupTool(
       const evidence: EvidenceItem = {
         id: `${ctx.traceId}:heritage_lookup`,
         source: isLive ? 'cct-open-data' : 'computed',
-        sourceUrl: isLive ? ODP_SPLIT_3_HPOZ_URL : 'local://coctHeritageBoundaries',
+        sourceUrl: isLive ? getHpozEndpointUrl() : 'local://coctHeritageBoundaries',
         toolName: 'heritage_lookup',
         capturedAt: result.retrievedAt,
         geometryType: 'polygon',

@@ -1281,7 +1281,7 @@ export function createPlanningWorkspaceGetHandler(
 
       // Pre-Screening: evaluate active parcel if present
       const screeningAssessment = activeParcel
-        ? PlanningScreeningService.evaluateProposal(
+        ? await PlanningScreeningService.evaluateProposalLive(
             activeParcel as any,
             {
               proposedLandUse: 'Residential Multi-Unit',

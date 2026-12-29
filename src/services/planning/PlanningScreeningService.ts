@@ -47,7 +47,39 @@
 
 import { DevelopmentProposalInput, ScreeningAssessment, StatutoryRuleEvaluation, ScreeningStatus } from '@/types/planning';
 import { ErfRecord } from '@/types/spatial';
-import { HeritageService } from './HeritageService.ts';
+import {
+  HeritageService,
+  type HeritageStatusResult,
+  type HpozLiveDeps,
+} from './HeritageService.ts';
+
+const SECTION_34_MANDATORY_NOTICE =
+  'Note: Outside mapped overlay does not imply heritage-clear; Section 34 NHRA 60-year structure review applies province-wide.';
+
+export interface EvaluateProposalOptions {
+  /** Pre-evaluated heritage result (e.g. from HeritageService.checkHeritageStatusLive). */
+  heritageResult?: HeritageStatusResult;
+  /** True when live HPOZ evaluation degraded to static fallback coverage. */
+  liveCoverageUnavailable?: boolean;
+}
+
+function extractParcelCoord(parcel: ErfRecord): [number, number] | null {
+  const pAny = parcel as any;
+  return (
+    (Array.isArray(pAny.lngLat) && pAny.lngLat.length >= 2 ? [Number(pAny.lngLat[0]), Number(pAny.lngLat[1])] : null) ||
+    (parcel.center?.lng !== undefined && parcel.center?.lat !== undefined ? [Number(parcel.center.lng), Number(parcel.center.lat)] : null) ||
+    (pAny.longitude !== undefined && pAny.latitude !== undefined ? [Number(pAny.longitude), Number(pAny.latitude)] : null) ||
+    (Array.isArray(pAny.coordinates?.[0]?.[0]) ? [Number(pAny.coordinates[0][0][0]), Number(pAny.coordinates[0][0][1])] : null) ||
+    null
+  );
+}
+
+function withSection34Notice(message: string): string {
+  if (/Section 34|NHRA/i.test(message)) {
+    return message;
+  }
+  return `${message} ${SECTION_34_MANDATORY_NOTICE}`;
+}
 
 interface ZoningSchemeParameters {
   maxFloorFactor: number;
@@ -123,7 +155,8 @@ export class PlanningScreeningService {
   public static evaluateProposal(
     parcel: ErfRecord,
     proposal: DevelopmentProposalInput,
-    tenantId = 'capewise-default'
+    tenantId = 'capewise-default',
+    options?: EvaluateProposalOptions
   ): ScreeningAssessment {
     const assessmentId = `screen-${parcel.id || parcel.erfNumber}-${Date.now()}`;
     const rawZoning = String(parcel.zoning || parcel.zoningCategory || 'SR1').toUpperCase();
@@ -226,29 +259,40 @@ export class PlanningScreeningService {
     }
 
     // Rule 4: Heritage Protection Overlay Zone (HPOZ) & Section 34 (consolidated via HeritageService)
-    const pAny = parcel as any;
-    const parcelCoord: [number, number] | null =
-      (Array.isArray(pAny.lngLat) && pAny.lngLat.length >= 2 ? [Number(pAny.lngLat[0]), Number(pAny.lngLat[1])] : null) ||
-      (parcel.center?.lng !== undefined && parcel.center?.lat !== undefined ? [Number(parcel.center.lng), Number(parcel.center.lat)] : null) ||
-      (pAny.longitude !== undefined && pAny.latitude !== undefined ? [Number(pAny.longitude), Number(pAny.latitude)] : null) ||
-      (Array.isArray(pAny.coordinates?.[0]?.[0]) ? [Number(pAny.coordinates[0][0][0]), Number(pAny.coordinates[0][0][1])] : null) ||
-      null;
+    const parcelCoord = extractParcelCoord(parcel);
 
-    const heritageResult = HeritageService.checkHeritageStatus(parcelCoord, {
-      structureAgeYears: (proposal as any).structureAgeYears,
-      yearBuilt: (proposal as any).yearBuilt,
-    });
+    const heritageResult =
+      options?.heritageResult ??
+      HeritageService.checkHeritageStatus(parcelCoord, {
+        structureAgeYears: (proposal as any).structureAgeYears,
+        yearBuilt: (proposal as any).yearBuilt,
+      });
 
     const isInsideHpoz = heritageResult.verdict === 'INSIDE_MAPPED_HPOZ';
     const isBuffer50m = heritageResult.verdict === 'WITHIN_50M_BUFFER';
+    const isUnknownCoverage = heritageResult.verdict === 'UNKNOWN_COVERAGE';
+    const isReviewRequired = heritageResult.verdict === 'REVIEW_REQUIRED';
     const isSec34Triggered = Boolean(heritageResult.section34?.section34Triggered);
     const hasManualHeritageFlag = Boolean(proposal.hasHeritageStructure || (parcel as any).isHeritage);
+    const liveCoverageUnavailable = Boolean(
+      options?.liveCoverageUnavailable ||
+      (heritageResult.dataSource === 'cct-hpoz-static-seed' && heritageResult.liveFallbackReason)
+    );
 
-    if (isInsideHpoz || hasManualHeritageFlag || isSec34Triggered || isBuffer50m) {
+    if (
+      isInsideHpoz ||
+      hasManualHeritageFlag ||
+      isSec34Triggered ||
+      isBuffer50m ||
+      isUnknownCoverage ||
+      isReviewRequired ||
+      liveCoverageUnavailable
+    ) {
       let thresholdValue = 'Section 34 NHRA / HPOZ statutory review';
       let proposedValue = 'Heritage asset flagged';
       let policyRef = 'National Heritage Resources Act (Act 25 of 1999) & CoCT HPOZ Overlay';
       let followUp = 'Engage Heritage Western Cape (HWC) and CoCT Environment & Heritage Management.';
+      let message = heritageResult.provenanceNote || 'Structure or precinct triggered heritage preservation assessment.';
 
       if (isInsideHpoz) {
         thresholdValue = `Promulgated HPOZ precinct (${heritageResult.grade || 'Protected'})`;
@@ -265,6 +309,26 @@ export class PlanningScreeningService {
         proposedValue = `Adjacent to ${heritageResult.zoneName || 'HPOZ'} (${heritageResult.distanceMeters}m)`;
         policyRef = 'CoCT Development Management Scheme (DMS 2015)';
         followUp = 'Heritage visual impact advisory review recommended.';
+      } else if (isUnknownCoverage) {
+        thresholdValue = 'Verified EPSG:4326 parcel coordinates & HPOZ coverage';
+        proposedValue = 'Unknown heritage coverage (coordinates missing or invalid)';
+        policyRef = 'CoCT Heritage Inventory & NHRA Act 25 of 1999 (Section 34)';
+        followUp = 'Provide verified parcel coordinates and confirm HPOZ and Section 34 status with CoCT Heritage Management.';
+        message =
+          heritageResult.provenanceNote ||
+          'Heritage coverage could not be verified for this parcel.';
+      } else if (isReviewRequired) {
+        thresholdValue = 'Section 34 NHRA / HPOZ statutory review';
+        proposedValue = 'Manual heritage review required';
+        policyRef = 'National Heritage Resources Act (Act 25 of 1999) & CoCT HPOZ Overlay';
+        followUp = 'Confirm HPOZ status and structure age with CoCT Environment & Heritage Management.';
+      } else if (liveCoverageUnavailable) {
+        thresholdValue = 'Live CoCT HPOZ overlay coverage verification';
+        proposedValue = 'Live HPOZ coverage unavailable (degraded to limited static fallback)';
+        policyRef = 'CoCT Heritage Inventory & NHRA Act 25 of 1999 (Section 34)';
+        followUp = 'Retry live HPOZ screening or confirm parcel overlay status directly with CoCT Heritage Management.';
+        message =
+          'Live CoCT HPOZ coverage was unavailable; parcel cannot be marked heritage-clear from limited static boundaries.';
       }
 
       ruleEvaluations.push({
@@ -275,7 +339,7 @@ export class PlanningScreeningService {
         status: 'review_required',
         thresholdValue,
         proposedValue,
-        message: heritageResult.provenanceNote || 'Structure or precinct triggered heritage preservation assessment.',
+        message: withSection34Notice(message),
         policyReference: policyRef,
         recommendedFollowUp: followUp,
       });
@@ -288,8 +352,7 @@ export class PlanningScreeningService {
         status: 'clear',
         thresholdValue: 'Outside mapped HPOZ overlay',
         proposedValue: 'Not inside mapped overlay',
-        message:
-          'Outside mapped HPOZ extent. Note: Outside mapped overlay does not imply heritage-clear; Section 34 NHRA 60-year structure review applies province-wide.',
+        message: `Outside mapped HPOZ extent. ${SECTION_34_MANDATORY_NOTICE}`,
         policyReference: 'CoCT Heritage Inventory & NHRA Act 25 of 1999',
         recommendedFollowUp: 'Verify structure construction year before alteration or demolition.',
       });
@@ -316,9 +379,40 @@ export class PlanningScreeningService {
       datasetVersions: {
         zoning_scheme: 'CoCT-MPBL-2024.1',
         cadastre: 'CoCT-Cadastre-2024.3',
-        heritage: 'CoCT-HPOZ-2023.4'
+        heritage: heritageResult.dataSource === 'cct-odp-split3-live' ? heritageResult.datasetId : 'CoCT-HPOZ-2023.4'
       },
       tenantId
     };
+  }
+
+  /**
+   * Async pre-screening entrypoint that evaluates heritage status against the
+   * live City of Cape Town HPOZ FeatureServer and fails closed to
+   * `review_required` whenever live coverage is unavailable or coordinates are
+   * missing/invalid.
+   */
+  public static async evaluateProposalLive(
+    parcel: ErfRecord,
+    proposal: DevelopmentProposalInput,
+    tenantId = 'capewise-default',
+    deps: HpozLiveDeps = {}
+  ): Promise<ScreeningAssessment> {
+    const parcelCoord = extractParcelCoord(parcel);
+    const heritageResult = await HeritageService.checkHeritageStatusLive(
+      parcelCoord,
+      {
+        structureAgeYears: (proposal as any).structureAgeYears,
+        yearBuilt: (proposal as any).yearBuilt,
+      },
+      {
+        spatialQuery: true,
+        ...deps,
+      }
+    );
+
+    return PlanningScreeningService.evaluateProposal(parcel, proposal, tenantId, {
+      heritageResult,
+      liveCoverageUnavailable: Boolean(heritageResult.liveFallbackReason),
+    });
   }
 }

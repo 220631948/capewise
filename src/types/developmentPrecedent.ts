@@ -111,7 +111,7 @@ export interface DevelopmentPrecedentResult {
   /** Null when the tier is not TIER_1_OFFICIAL_REGISTER. */
   summary: DevelopmentPrecedentSummary | null;
   /** Present only when the tier is UPSTREAM_UNAVAILABLE. */
-  unavailableReason: 'timeout' | 'upstream_error' | 'invalid_response' | null;
+  unavailableReason: 'timeout' | 'upstream_error' | 'invalid_response' | 'truncated' | null;
   /** Dated provenance for the exact dataset and query that produced this result. */
   provenance: {
     provider: string;

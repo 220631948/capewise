@@ -63,6 +63,9 @@ const REGISTER_COVERAGE = 'Published register coverage: submission dates from 20
 
 const DEFAULT_TIMEOUT_MS = 8_000;
 const MAX_RESPONSE_BYTES = 2_000_000;
+const DEFAULT_PAGE_SIZE = 200;
+const DEFAULT_MAX_PAGES = 10;
+const MAX_SUBURB_FILTER_LENGTH = 100;
 
 export const DEVELOPMENT_PRECEDENT_STATUTORY_NOTICE =
   'Statutory development precedent: the City of Cape Town building-plan register records plans the City approved. ' +
@@ -79,7 +82,7 @@ export class DevelopmentPrecedentInputError extends Error {
 }
 
 export class DevelopmentPrecedentUpstreamError extends Error {
-  public readonly reason: 'timeout' | 'upstream_error' | 'invalid_response';
+  public readonly reason: 'timeout' | 'upstream_error' | 'invalid_response' | 'truncated';
 
   public constructor(reason: DevelopmentPrecedentUpstreamError['reason'], message: string) {
     super(message);
@@ -93,6 +96,8 @@ export interface DevelopmentPrecedentDependencies {
   now?: () => Date;
   timeoutMs?: number;
   endpoint?: string;
+  pageSize?: number;
+  maxPages?: number;
 }
 
 export interface DevelopmentPrecedentQuery {
@@ -129,6 +134,25 @@ export function normaliseSuburbLabel(value: string | null | undefined): string {
     .replace(/\s*\(.*\)\s*$/, '')
     .replace(/\s+/g, ' ')
     .toUpperCase();
+}
+
+/**
+ * Sanitise a suburb name before embedding it inside an ArcGIS SQL `where`
+ * literal (`UPPER(Suburb) LIKE '<value>%'`). Strips SQL/LIKE metacharacters
+ * and escapes single quotes per standard SQL string literal rules so caller
+ * input can never inject clauses or wildcards.
+ */
+export function sanitiseArcGisSuburbFilter(value: string | null | undefined): string {
+  const normalised = normaliseSuburbLabel(value);
+  if (!normalised) return '';
+  const stripped = normalised
+    .replace(/--/g, ' ')
+    .replace(/\/\*|\*\//g, ' ')
+    .replace(/[^A-Z0-9 \-/&']/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, MAX_SUBURB_FILTER_LENGTH);
+  return stripped.replace(/'/g, "''");
 }
 
 function parseOptionalString(value: unknown): string | null {
@@ -272,9 +296,15 @@ function buildResult(params: {
   };
 }
 
+interface ArcGisQueryPayload {
+  features?: ArcGisFeature[];
+  exceededTransferLimit?: boolean;
+  error?: { code?: number; message?: string };
+}
+
 async function readBoundedJson(
   response: Response,
-): Promise<{ features?: ArcGisFeature[] }> {
+): Promise<ArcGisQueryPayload> {
   const contentLength = Number(response.headers.get('content-length'));
   if (Number.isFinite(contentLength) && contentLength > MAX_RESPONSE_BYTES) {
     throw new DevelopmentPrecedentUpstreamError(
@@ -304,15 +334,26 @@ async function readBoundedJson(
       'Building-plan register returned an unexpected payload.',
     );
   }
-  return parsed as { features?: ArcGisFeature[] };
+  const typed = parsed as ArcGisQueryPayload;
+  if (typed.error) {
+    throw new DevelopmentPrecedentUpstreamError(
+      'upstream_error',
+      `Building-plan register returned an error payload: ${typed.error.message ?? 'unknown error'}.`,
+    );
+  }
+  return typed;
 }
 
 /**
  * Resolve the official building-plan approval history for one parcel.
  *
- * The lookup keys on the parcel's own erf number and then binds every returned
- * row to the parcel's own suburb, so an identically numbered erf in another
- * suburb can never contribute a record to this parcel's history.
+ * The lookup pushes both the parcel's erf number and sanitised suburb filter
+ * to the ArcGIS FeatureServer, paginates across `exceededTransferLimit` pages
+ * using `resultOffset`, and binds every returned row to the parcel's own
+ * suburb as defense-in-depth. If pagination reaches the safety page cap while
+ * upstream still signals truncation, the service fails closed with
+ * UPSTREAM_UNAVAILABLE (`unavailableReason: 'truncated'`) instead of emitting
+ * NO_RECORD_ON_REGISTER.
  */
 export async function queryDevelopmentPrecedent(
   query: DevelopmentPrecedentQuery,
@@ -322,6 +363,8 @@ export async function queryDevelopmentPrecedent(
   const now = deps.now ?? (() => new Date());
   const timeoutMs = deps.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   const endpoint = deps.endpoint ?? BUILDING_PLAN_REGISTER_URL;
+  const pageSize = Math.max(1, Math.floor(deps.pageSize ?? DEFAULT_PAGE_SIZE));
+  const maxPages = Math.max(1, Math.floor(deps.maxPages ?? DEFAULT_MAX_PAGES));
 
   const erfNumber = normaliseErfNumber(query.erfNumber);
   const suburb = parseOptionalString(query.suburb);
@@ -337,47 +380,75 @@ export async function queryDevelopmentPrecedent(
     );
   }
 
+  const sanitisedSuburb = sanitiseArcGisSuburbFilter(suburb);
+  if (!sanitisedSuburb) {
+    throw new DevelopmentPrecedentInputError(
+      'A valid parcel suburb is required to resolve building-plan approval history.',
+    );
+  }
+
   const retrievedAt = now().toISOString();
   const targetSuburb = normaliseSuburbLabel(suburb);
+  const outFields = [
+    'Case_ID',
+    'ERF_Number',
+    'Suburb',
+    'Case_Type',
+    'Type_of_Work_Description',
+    'Submission_Date',
+    'Approval_Date',
+    'Commencement_Date',
+    'Completion_Date',
+    'Area_of_New_Work',
+    'Number_of_Units',
+    'Building_Work_Value',
+    'Financial_Year',
+    'District_Office__',
+  ].join(',');
+  const whereClause = `ERF_Number = ${Number(erfNumber)} AND UPPER(Suburb) LIKE '${sanitisedSuburb}%'`;
 
-  const params = new URLSearchParams({
-    where: `ERF_Number = ${Number(erfNumber)}`,
-    outFields: [
-      'Case_ID',
-      'ERF_Number',
-      'Suburb',
-      'Case_Type',
-      'Type_of_Work_Description',
-      'Submission_Date',
-      'Approval_Date',
-      'Commencement_Date',
-      'Completion_Date',
-      'Area_of_New_Work',
-      'Number_of_Units',
-      'Building_Work_Value',
-      'Financial_Year',
-      'District_Office__',
-    ].join(','),
-    resultRecordCount: '200',
-    returnGeometry: 'false',
-    f: 'json',
-  });
+  const allFeatures: ArcGisFeature[] = [];
+  let truncated = false;
 
-  let payload: { features?: ArcGisFeature[] };
   try {
-    const response = await fetchImpl(`${endpoint}?${params.toString()}`, {
-      signal: AbortSignal.timeout(timeoutMs),
-      headers: { Accept: 'application/json' },
-    });
+    let resultOffset = 0;
+    for (let page = 0; page < maxPages; page++) {
+      const params = new URLSearchParams({
+        where: whereClause,
+        outFields,
+        resultRecordCount: String(pageSize),
+        resultOffset: String(resultOffset),
+        returnGeometry: 'false',
+        f: 'json',
+      });
 
-    if (!response.ok) {
-      throw new DevelopmentPrecedentUpstreamError(
-        'upstream_error',
-        `Building-plan register responded with HTTP ${response.status}.`,
-      );
+      const response = await fetchImpl(`${endpoint}?${params.toString()}`, {
+        signal: AbortSignal.timeout(timeoutMs),
+        headers: { Accept: 'application/json' },
+      });
+
+      if (!response.ok) {
+        throw new DevelopmentPrecedentUpstreamError(
+          'upstream_error',
+          `Building-plan register responded with HTTP ${response.status}.`,
+        );
+      }
+
+      const payload = await readBoundedJson(response);
+      const pageFeatures = Array.isArray(payload.features) ? payload.features : [];
+      allFeatures.push(...pageFeatures);
+
+      if (!payload.exceededTransferLimit) {
+        break;
+      }
+
+      if (pageFeatures.length === 0 || page === maxPages - 1) {
+        truncated = true;
+        break;
+      }
+
+      resultOffset += pageFeatures.length;
     }
-
-    payload = await readBoundedJson(response);
   } catch (error) {
     if (error instanceof DevelopmentPrecedentUpstreamError) {
       return buildResult({
@@ -407,9 +478,20 @@ export async function queryDevelopmentPrecedent(
     });
   }
 
-  const features = Array.isArray(payload.features) ? payload.features : [];
+  if (truncated) {
+    return buildResult({
+      query,
+      erfNumber,
+      suburb,
+      tier: 'UPSTREAM_UNAVAILABLE',
+      records: [],
+      unavailableReason: 'truncated',
+      endpoint,
+      retrievedAt,
+    });
+  }
 
-  const matched = features
+  const matched = allFeatures
     .filter((feature) => {
       const rowSuburb = parseOptionalString(feature.attributes?.Suburb);
       if (!rowSuburb) return false;

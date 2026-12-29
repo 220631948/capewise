@@ -36,6 +36,7 @@ import {
   queryDevelopmentPrecedent,
   normaliseErfNumber,
   normaliseSuburbLabel,
+  sanitiseArcGisSuburbFilter,
   deriveStage,
   summariseRecords,
   DevelopmentPrecedentInputError,
@@ -330,4 +331,102 @@ test('the summary reports null totals when nothing was recorded', () => {
   assert.equal(summary.totalRecordedAreaM2, null);
   assert.equal(summary.totalRecordedValueZar, null);
   assert.equal(summary.earliestSubmissionDate, null);
+});
+
+test('server-side ArcGIS where clause includes sanitised Suburb predicate and resists SQL injection', async () => {
+  assert.equal(sanitiseArcGisSuburbFilter("O'Brien's Bay; DROP TABLE -- %_"), "O''BRIEN''S BAY DROP TABLE");
+  assert.equal(sanitiseArcGisSuburbFilter('NYANGA (CAPE)'), 'NYANGA');
+
+  const seenWhereClauses: string[] = [];
+  const captureFetch = (async (input: RequestInfo | URL) => {
+    const url = new URL(String(input));
+    seenWhereClauses.push(url.searchParams.get('where') ?? '');
+    return new Response(JSON.stringify({ features: [{ attributes: ROW }] }), {
+      status: 200,
+      headers: { 'content-type': 'application/json' },
+    });
+  }) as unknown as typeof fetch;
+
+  await queryDevelopmentPrecedent(
+    { parcelSg26: 'C0670013000204880000000000', erfNumber: 20488, suburb: "Hunters Creek' OR 1=1 --" },
+    { fetchImpl: captureFetch, endpoint: ENDPOINT },
+  );
+
+  assert.equal(seenWhereClauses.length, 1);
+  assert.equal(
+    seenWhereClauses[0],
+    "ERF_Number = 20488 AND UPPER(Suburb) LIKE 'HUNTERS CREEK'' OR 11%'",
+  );
+  assert.ok(!seenWhereClauses[0].includes('--'));
+  assert.ok(!seenWhereClauses[0].includes('=1'));
+});
+
+test('paginates with resultOffset when exceededTransferLimit is true and returns all suburb matches', async () => {
+  const seenOffsets: string[] = [];
+  const page1 = [
+    { ...ROW, Case_ID: 1001, Submission_Date: 1551429720000 },
+    { ...ROW, Case_ID: 1002, Submission_Date: 1561429720000 },
+  ];
+  const page2 = [
+    { ...ROW, Case_ID: 1003, Submission_Date: 1571429720000 },
+  ];
+
+  const pagedFetch = (async (input: RequestInfo | URL) => {
+    const url = new URL(String(input));
+    const offset = url.searchParams.get('resultOffset') ?? '0';
+    seenOffsets.push(offset);
+
+    if (offset === '0') {
+      return new Response(
+        JSON.stringify({
+          features: page1.map((attributes) => ({ attributes })),
+          exceededTransferLimit: true,
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } },
+      );
+    }
+
+    return new Response(
+      JSON.stringify({
+        features: page2.map((attributes) => ({ attributes })),
+        exceededTransferLimit: false,
+      }),
+      { status: 200, headers: { 'content-type': 'application/json' } },
+    );
+  }) as unknown as typeof fetch;
+
+  const result = await queryDevelopmentPrecedent(
+    { parcelSg26: 'C0670013000204880000000000', erfNumber: 20488, suburb: 'HUNTERS CREEK' },
+    { fetchImpl: pagedFetch, endpoint: ENDPOINT, pageSize: 2 },
+  );
+
+  assert.deepEqual(seenOffsets, ['0', '2']);
+  assert.equal(result.evidenceTier, 'TIER_1_OFFICIAL_REGISTER');
+  assert.equal(result.records.length, 3);
+  assert.deepEqual(
+    result.records.map((r) => r.caseId),
+    ['1001', '1002', '1003'],
+  );
+});
+
+test('hitting the safety page limit fails closed with truncated UPSTREAM_UNAVAILABLE, never NO_RECORD_ON_REGISTER', async () => {
+  const truncatedFetch = (async () =>
+    new Response(
+      JSON.stringify({
+        features: [{ attributes: { ...ROW, Suburb: 'OTHER SUBURB' } }],
+        exceededTransferLimit: true,
+      }),
+      { status: 200, headers: { 'content-type': 'application/json' } },
+    )) as unknown as typeof fetch;
+
+  const result = await queryDevelopmentPrecedent(
+    { parcelSg26: 'C0670013000204880000000000', erfNumber: 20488, suburb: 'HUNTERS CREEK' },
+    { fetchImpl: truncatedFetch, endpoint: ENDPOINT, pageSize: 1, maxPages: 2 },
+  );
+
+  assert.equal(result.evidenceTier, 'UPSTREAM_UNAVAILABLE');
+  assert.notEqual(result.evidenceTier, 'NO_RECORD_ON_REGISTER');
+  assert.equal(result.unavailableReason, 'truncated');
+  assert.equal(result.records.length, 0);
+  assert.equal(result.summary, null);
 });

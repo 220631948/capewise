@@ -54,8 +54,33 @@ import {
   extractValidLngLat,
 } from '../../utils/coordinateGuards';
 
-export const ODP_SPLIT_3_HPOZ_URL =
-  'https://esapqa.capetown.gov.za/agsext/rest/services/Theme_Based/ODP_SPLIT_3/FeatureServer/3/query';
+export const DEFAULT_PRODUCTION_HPOZ_URL =
+  'https://citymaps.capetown.gov.za/agsext/rest/services/Theme_Based/ODP_SPLIT_3/FeatureServer/3/query';
+
+/**
+ * Resolve the City of Cape Town live HPOZ FeatureServer query URL.
+ * Defaults to the production CoCT host and allows override via
+ * `COCT_HPOZ_ENDPOINT_URL` (HTTPS URLs only).
+ */
+export function getHpozEndpointUrl(): string {
+  const configured =
+    typeof process !== 'undefined' && process.env
+      ? process.env.COCT_HPOZ_ENDPOINT_URL?.trim()
+      : undefined;
+  if (configured) {
+    try {
+      const parsed = new URL(configured);
+      if (parsed.protocol === 'https:') {
+        return configured;
+      }
+    } catch {
+      // Ignore malformed env override and fall back to production default.
+    }
+  }
+  return DEFAULT_PRODUCTION_HPOZ_URL;
+}
+
+export const ODP_SPLIT_3_HPOZ_URL = getHpozEndpointUrl();
 
 export const STATIC_HERITAGE_DATASET_ID = 'cct-heritage-overlay-v1';
 export const STATIC_HERITAGE_DATASET_VERSION_DATE = '2025-06-30';
@@ -63,6 +88,9 @@ export const LIVE_HERITAGE_DATASET_ID = 'DATA-022';
 
 const DEFAULT_TIMEOUT_MS = 12_000;
 const MAX_RESPONSE_BYTES = 3_000_000;
+const DEFAULT_PAGE_SIZE = 50;
+const DEFAULT_MAX_PAGES = 20;
+const SPATIAL_BUFFER_DEGREES = 0.001; // ~100m envelope around parcel to cover 50m statutory buffer
 const CACHE_TTL_MS = 15 * 60 * 1000;
 
 export type HeritageVerdict =
@@ -143,6 +171,12 @@ export interface HpozLiveDeps {
   timeoutMs?: number;
   endpoint?: string;
   bypassCache?: boolean;
+  pageSize?: number;
+  maxPages?: number;
+  /** When set, issues a parcel-scoped spatial intersection query instead of bulk load. */
+  spatialCoords?: [number, number];
+  /** When true, evaluateHeritageLive queries upstream by parcel spatial intersection directly. */
+  spatialQuery?: boolean;
 }
 
 interface LiveCacheEntry {
@@ -603,14 +637,37 @@ export function evaluateHeritageAgainstFeatures(
   }
 }
 
+function hasExceededTransferLimit(parsed: unknown): boolean {
+  if (!parsed || typeof parsed !== 'object') return false;
+  const obj = parsed as {
+    exceededTransferLimit?: unknown;
+    properties?: { exceededTransferLimit?: unknown };
+  };
+  return Boolean(obj.exceededTransferLimit || obj.properties?.exceededTransferLimit);
+}
+
+class HpozSizeBudgetError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'HpozSizeBudgetError';
+  }
+}
+
 export async function fetchLiveHpozFeatures(
   deps: HpozLiveDeps = {}
 ): Promise<{ features: NormalizedHpozFeature[]; retrievedAt: string }> {
   const nowFn = deps.now ?? (() => new Date());
   const nowDate = nowFn();
   const nowMs = nowDate.getTime();
+  const isSpatialQuery = Boolean(deps.spatialCoords);
 
-  if (!deps.bypassCache && !deps.endpoint && liveCache && nowMs - liveCache.fetchedAtMs < CACHE_TTL_MS) {
+  if (
+    !isSpatialQuery &&
+    !deps.bypassCache &&
+    !deps.endpoint &&
+    liveCache &&
+    nowMs - liveCache.fetchedAtMs < CACHE_TTL_MS
+  ) {
     return { features: liveCache.features, retrievedAt: liveCache.retrievedAtIso };
   }
 
@@ -619,48 +676,98 @@ export async function fetchLiveHpozFeatures(
     throw new Error('fetch is not available for live HPOZ query');
   }
 
-  const baseUrl = deps.endpoint ?? ODP_SPLIT_3_HPOZ_URL;
-  const params = new URLSearchParams({
-    where: '1=1',
-    outFields:
-      'OBJECTID,CNSR_AREA,GZT_NMBR,GZT_DATE,STTS,STMT_SGNF,HPO,GRD,ML,PLAN_NMBR,FILE_NMBR,SPCL_PRVS',
-    returnGeometry: 'true',
-    outSR: '4326',
-    geometryPrecision: '6',
-    f: 'geojson',
-  });
-
+  const baseUrl = deps.endpoint ?? getHpozEndpointUrl();
   const timeoutMs = deps.timeoutMs ?? DEFAULT_TIMEOUT_MS;
-  const res = await fetchImpl(`${baseUrl}?${params.toString()}`, {
-    method: 'GET',
-    headers: { Accept: 'application/geo+json, application/json' },
-    signal: AbortSignal.timeout(timeoutMs),
-  });
-  if (!res.ok) {
-    throw new Error(`HPOZ live upstream HTTP ${res.status}`);
-  }
-  const rawText = await res.text();
+  const pageSize = Math.max(1, Math.floor(deps.pageSize ?? DEFAULT_PAGE_SIZE));
+  const maxPages = Math.max(1, Math.floor(deps.maxPages ?? DEFAULT_MAX_PAGES));
 
-  if (rawText.length > MAX_RESPONSE_BYTES) {
-    throw new Error('HPOZ live response exceeded size budget');
+  const outFields =
+    'OBJECTID,CNSR_AREA,GZT_NMBR,GZT_DATE,STTS,STMT_SGNF,HPO,GRD,ML,PLAN_NMBR,FILE_NMBR,SPCL_PRVS';
+
+  const allFeatures: NormalizedHpozFeature[] = [];
+  const seenZoneIds = new Set<string>();
+  let resultOffset = 0;
+
+  for (let page = 0; page < maxPages; page++) {
+    const params = new URLSearchParams({
+      where: '1=1',
+      outFields,
+      returnGeometry: 'true',
+      outSR: '4326',
+      geometryPrecision: '6',
+      resultRecordCount: String(pageSize),
+      resultOffset: String(resultOffset),
+      f: 'geojson',
+    });
+
+    if (deps.spatialCoords) {
+      const [lng, lat] = deps.spatialCoords;
+      const envelope = {
+        xmin: lng - SPATIAL_BUFFER_DEGREES,
+        ymin: lat - SPATIAL_BUFFER_DEGREES,
+        xmax: lng + SPATIAL_BUFFER_DEGREES,
+        ymax: lat + SPATIAL_BUFFER_DEGREES,
+        spatialReference: { wkid: 4326 },
+      };
+      params.set('geometry', JSON.stringify(envelope));
+      params.set('geometryType', 'esriGeometryEnvelope');
+      params.set('inSR', '4326');
+      params.set('spatialRel', 'esriSpatialRelIntersects');
+    }
+
+    const res = await fetchImpl(`${baseUrl}?${params.toString()}`, {
+      method: 'GET',
+      headers: { Accept: 'application/geo+json, application/json' },
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+    if (!res.ok) {
+      throw new Error(`HPOZ live upstream HTTP ${res.status}`);
+    }
+    const rawText = await res.text();
+
+    if (new TextEncoder().encode(rawText).byteLength > MAX_RESPONSE_BYTES) {
+      throw new HpozSizeBudgetError('HPOZ live response exceeded size budget');
+    }
+
+    const parsed = JSON.parse(rawText);
+    const rawCount = Array.isArray((parsed as FeatureCollection)?.features)
+      ? (parsed as FeatureCollection).features.length
+      : 0;
+    const pageFeatures = parseLiveHpozGeoJson(parsed);
+
+    for (const feature of pageFeatures) {
+      const dedupeKey = String(feature.id ?? feature.properties.zoneId);
+      if (!seenZoneIds.has(dedupeKey)) {
+        seenZoneIds.add(dedupeKey);
+        allFeatures.push(feature);
+      }
+    }
+
+    if (!hasExceededTransferLimit(parsed)) {
+      break;
+    }
+
+    if (rawCount === 0) {
+      break;
+    }
+
+    resultOffset += rawCount;
   }
 
-  const parsed = JSON.parse(rawText);
-  const features = parseLiveHpozGeoJson(parsed);
-  if (features.length === 0) {
+  if (!isSpatialQuery && allFeatures.length === 0) {
     throw new Error('HPOZ live endpoint returned zero valid polygons');
   }
 
   const retrievedAt = nowDate.toISOString();
-  if (!deps.endpoint) {
+  if (!isSpatialQuery && !deps.endpoint) {
     liveCache = {
-      features,
+      features: allFeatures,
       fetchedAtMs: nowMs,
       retrievedAtIso: retrievedAt,
     };
   }
 
-  return { features, retrievedAt };
+  return { features: allFeatures, retrievedAt };
 }
 
 export async function evaluateHeritageLive(
@@ -670,17 +777,53 @@ export async function evaluateHeritageLive(
 ): Promise<HeritageStatusResult> {
   const nowFn = deps.now ?? (() => new Date());
   const nowDate = nowFn();
+  const coords = extractCoordinates(lngLat);
 
-  try {
-    const { features, retrievedAt } = await fetchLiveHpozFeatures(deps);
+  // Guard EPSG:4326 bounds & Null Island before issuing any upstream request.
+  if (!coords) {
     return evaluateHeritageAgainstFeatures(
       lngLat,
-      features,
+      [],
       options,
       {
         datasetId: LIVE_HERITAGE_DATASET_ID,
-        datasetVersionDate: retrievedAt.slice(0, 10),
-        retrievedAt,
+        datasetVersionDate: nowDate.toISOString().slice(0, 10),
+        retrievedAt: nowDate.toISOString(),
+        dataSource: 'cct-odp-split3-live',
+      },
+      nowDate
+    );
+  }
+
+  try {
+    let fetched: { features: NormalizedHpozFeature[]; retrievedAt: string };
+    if (deps.spatialQuery) {
+      fetched = await fetchLiveHpozFeatures({ ...deps, spatialCoords: coords });
+    } else {
+      try {
+        fetched = await fetchLiveHpozFeatures(deps);
+      } catch (bulkErr) {
+        if (bulkErr instanceof HpozSizeBudgetError) {
+          // Automatic recovery: if bulk payload exceeds size budget, query by parcel geometry.
+          fetched = await fetchLiveHpozFeatures({
+            ...deps,
+            spatialCoords: coords,
+            bypassCache: true,
+          });
+        } else {
+          throw bulkErr;
+        }
+      }
+    }
+
+    return evaluateHeritageAgainstFeatures(
+      coords,
+      fetched.features,
+      options,
+      {
+        datasetId: LIVE_HERITAGE_DATASET_ID,
+        datasetVersionDate: fetched.retrievedAt.slice(0, 10),
+        retrievedAt: fetched.retrievedAt,
         dataSource: 'cct-odp-split3-live',
       },
       nowDate
@@ -688,7 +831,7 @@ export async function evaluateHeritageLive(
   } catch (err) {
     const reason = err instanceof Error ? err.message : String(err);
     return evaluateHeritageAgainstFeatures(
-      lngLat,
+      coords,
       normalizeStaticHpozFeatures(),
       options,
       {
