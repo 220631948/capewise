@@ -31,6 +31,7 @@
  *   Output: Uniform confirmation notice for out-of-band email delivery
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Pre-fill sealId from localStorage browser cache when URL query omits sealId.
  *   - 2026-12-21: Created to mount /support/report-recovery route.
  *   - 2026-12-24: Removed inline download link rendering in favor of out-of-band email delivery.
  *
@@ -51,6 +52,7 @@ import {
   ShieldCheck,
 } from 'lucide-react';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
+import { readCachedCommercialSeal } from '@/lib/commercialSealCache';
 import { resolveApiUrl } from '@/utils/apiConfig';
 
 type RecoveryStatus = 'idle' | 'submitting' | 'submitted' | 'error';
@@ -66,7 +68,9 @@ export const ReportRecoveryPage: React.FC = () => {
   });
 
   const [searchParams] = useSearchParams();
-  const initialSealId = searchParams.get('sealId') || '';
+  const urlSealId = searchParams.get('sealId')?.trim() || '';
+  const cachedSeal = urlSealId ? null : readCachedCommercialSeal();
+  const initialSealId = urlSealId || cachedSeal?.sealId || cachedSeal?.shortCode || '';
   const expiredReason = searchParams.get('reason') === 'TOKEN_EXPIRED';
 
   const [buyerEmail, setBuyerEmail] = useState('');

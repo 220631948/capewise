@@ -29,6 +29,8 @@
  *   Output: assertions on fetch count, active intervals, and rendered recovery controls
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Added assertions for localStorage public seal caching (excluding entitlementToken)
+ *     and updated timeout/error receipt-email guidance copy.
  *   - 2026-12-26: Created unit test suite for CommercialSuccessPage bounded polling and terminal statuses.
  * ============================================================
  */
@@ -43,6 +45,7 @@ import {
   MAX_POLL_ATTEMPTS,
   POLL_INTERVAL_MS,
 } from '@/pages/CommercialSuccessPage';
+import { COMMERCIAL_SEAL_CACHE_KEY } from '@/lib/commercialSealCache';
 
 interface IntervalHarness {
   activeCount: () => number;
@@ -163,7 +166,7 @@ describe('CommercialSuccessPage', () => {
       });
     }) as typeof fetch;
 
-    await withSuccessPageDom('/commercial/success?session_id=order-ref-101', mockFetch, async ({ container, intervals }) => {
+    await withSuccessPageDom('/commercial/success?session_id=order-ref-101', mockFetch, async ({ dom, container, intervals }) => {
       assert.strictEqual(fetchCount, 1, 'initial mount must check order status once');
       assert.strictEqual(intervals.activeCount(), 1, 'pending status must schedule polling interval');
       assert.strictEqual(intervals.lastDelay(), POLL_INTERVAL_MS);
@@ -182,6 +185,7 @@ describe('CommercialSuccessPage', () => {
 
       // Verify delayed-confirmation UI and recovery links
       assert.match(container.textContent || '', /taking longer than expected/i);
+      assert.match(container.textContent || '', /check your email for your receipt and seal code/i);
       const recoveryLink = container.querySelector('a[href="/support/report-recovery"]');
       const supportLink = container.querySelector('a[href="/support"]');
       const checkAgainBtn = Array.from(container.querySelectorAll('button')).find((b) =>
@@ -200,6 +204,20 @@ describe('CommercialSuccessPage', () => {
 
       assert.strictEqual(fetchCount, MAX_POLL_ATTEMPTS + 1);
       assert.match(container.textContent || '', /Your sealed PDF is ready/i);
+
+      // Verify localStorage cached only public sealId & shortCode, never entitlementToken
+      const rawCached = dom.window.localStorage.getItem(COMMERCIAL_SEAL_CACHE_KEY);
+      assert.ok(rawCached, 'PAID entitlement must cache sealId and shortCode in localStorage');
+      const parsed = JSON.parse(rawCached) as Record<string, unknown>;
+      assert.deepStrictEqual(parsed, {
+        sealId: 'seal-12345678-demo',
+        shortCode: 'CW-12345678',
+      });
+      assert.strictEqual(
+        rawCached.includes('sample-download-claim-value'),
+        false,
+        'localStorage must never store entitlementToken'
+      );
     });
   });
 
@@ -221,6 +239,7 @@ describe('CommercialSuccessPage', () => {
       const alertEl = container.querySelector('[role="alert"]');
       assert.ok(alertEl, 'FAILED status must render an error alert');
       assert.match(alertEl.textContent || '', /could not be completed/i);
+      assert.match(alertEl.textContent || '', /check your email for your seal code/i);
       assert.ok(
         container.querySelector('a[href="/support/report-recovery"]'),
         'error state must include Report Recovery link'

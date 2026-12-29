@@ -7532,6 +7532,41 @@ async function startServer() {
         console.warn('[WEBHOOK_LEDGER] Failed to record transaction:', ledgerErr);
       }
 
+      // Best-effort purchase receipt email with seal code and 24-hour download link.
+      // Only send on fresh fulfillment (!result.alreadyProcessed) and valid buyerEmail;
+      // errors are caught and logged so the webhook always returns HTTP 200.
+      const normalizedBuyerEmail = buyerEmail.trim().toLowerCase();
+      if (
+        !result.alreadyProcessed &&
+        result.success &&
+        result.entitlementToken &&
+        /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(normalizedBuyerEmail)
+      ) {
+        try {
+          const apiBaseUrl = (
+            process.env.API_BASE_URL ||
+            process.env.APP_BASE_URL ||
+            'https://capewise.co.za'
+          ).replace(/\/$/, '');
+          const receiptDownloadUrl = `${apiBaseUrl}/api/commercial/artifacts/${encodeURIComponent(fulfilled.sealRecord.id)}/download?token=${encodeURIComponent(result.entitlementToken)}`;
+          const receiptEmailService = new CommercialRecoveryEmailService({ db });
+          await receiptEmailService.deliverRecoveryLink({
+            toEmail: normalizedBuyerEmail,
+            sealId: fulfilled.sealRecord.id,
+            shortCode: fulfilled.sealRecord.shortCode,
+            downloadUrl: receiptDownloadUrl,
+            expiresInMinutes: 24 * 60,
+            kind: 'receipt',
+          });
+        } catch (emailErr: unknown) {
+          const msg = emailErr instanceof Error ? emailErr.message : String(emailErr);
+          console.error(
+            `[WEBHOOK_RECEIPT_EMAIL] Unexpected delivery error for seal=${fulfilled.sealRecord.id}:`,
+            msg
+          );
+        }
+      }
+
       res.json({
         success: result.success,
         alreadyProcessed: result.alreadyProcessed,

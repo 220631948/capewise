@@ -33,6 +33,8 @@
  *   Output: Verified sealed PDF download and verification links
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Cached resolved public sealId and shortCode in localStorage for
+ *     Report Recovery pre-fill and updated timeout/error copy to reference the receipt email.
  *   - 2026-12-26: Bounded PENDING order polling to 20 attempts (60s at 3s intervals),
  *     handled explicit FAILED/CANCELLED statuses immediately, and added delayed-confirmation
  *     recovery UI with manual Check again, /support/report-recovery, and /support links.
@@ -58,6 +60,7 @@ import {
   Clock,
 } from 'lucide-react';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
+import { saveCachedCommercialSeal } from '@/lib/commercialSealCache';
 import { resolveApiUrl } from '@/utils/apiConfig';
 import { downloadBlob } from '@/utils/blobDownload';
 
@@ -190,6 +193,14 @@ export const CommercialSuccessPage: React.FC = () => {
   }, [directToken, directSealId, directShortCode, orderRef, checkOrderStatus]);
 
   useEffect(() => {
+    if (!entitlement?.sealId) return;
+    saveCachedCommercialSeal({
+      sealId: entitlement.sealId,
+      shortCode: entitlement.shortCode,
+    });
+  }, [entitlement]);
+
+  useEffect(() => {
     if (status !== 'pending' || !orderRef) return;
     const timer = window.setInterval(() => {
       void checkOrderStatus(orderRef);
@@ -319,8 +330,9 @@ export const CommercialSuccessPage: React.FC = () => {
                 </h2>
                 <p className="text-sm text-surface-300 leading-relaxed">
                   Automatic checks paused after 60 seconds while we wait for payment confirmation.
-                  If your payment succeeded, you can check again now or request a fresh download
-                  link from Report Recovery.
+                  If your payment succeeded, check your email for your receipt and seal code to use
+                  on Report Recovery, try checking again now, or contact support if it does not
+                  arrive.
                 </p>
               </div>
             </div>
@@ -362,6 +374,12 @@ export const CommercialSuccessPage: React.FC = () => {
                   {entitlement ? 'Download unavailable' : 'Payment confirmation unavailable'}
                 </h2>
                 <p className="text-sm text-surface-200">{errorMessage}</p>
+                {!isExpired && (
+                  <p className="text-xs text-surface-300 leading-relaxed">
+                    If your payment went through, check your email for your seal code to request a
+                    fresh link on Report Recovery, or contact support if it does not arrive.
+                  </p>
+                )}
               </div>
             </div>
             <div className="flex flex-wrap gap-3">

@@ -30,6 +30,8 @@
  *   Output: Out-of-band email dispatch or support recovery queue record (never returned to HTTP caller)
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Added purchase receipt mode (`kind: 'receipt'`) with shortCode, sealId,
+ *     and 24-hour download link for paid commercial webhook fulfillment.
  *   - 2026-12-24: Created to deliver commercial recovery links strictly out of band.
  * ============================================================
  */
@@ -39,12 +41,15 @@ import crypto from 'node:crypto';
 export const UNIFORM_RECOVERY_RESPONSE_MESSAGE =
   'If a completed purchase matches that email address and seal code, we will send a fresh download link to that email address.';
 
+export type CommercialEmailKind = 'recovery' | 'receipt';
+
 export interface RecoveryEmailPayload {
   toEmail: string;
   sealId: string;
   shortCode: string;
   downloadUrl: string;
   expiresInMinutes: number;
+  kind?: CommercialEmailKind;
 }
 
 export interface RecoveryEmailDispatchResult {
@@ -94,6 +99,41 @@ export class CommercialRecoveryEmailService {
     html: string;
   } {
     const safeCode = payload.shortCode || payload.sealId;
+    const escapedCode = escapeHtml(safeCode);
+    const escapedSealId = escapeHtml(payload.sealId);
+    const escapedUrl = escapeHtml(payload.downloadUrl);
+
+    if (payload.kind === 'receipt') {
+      const expiryLabel =
+        payload.expiresInMinutes >= 60 && payload.expiresInMinutes % 60 === 0
+          ? `${payload.expiresInMinutes / 60} ${payload.expiresInMinutes === 60 ? 'hour' : 'hours'}`
+          : `${payload.expiresInMinutes} minutes`;
+      const subject = `Your CapeWise dossier receipt and download link (${safeCode})`;
+      const text = [
+        'Hello,',
+        '',
+        'Thank you for your CapeWise purchase. Your cryptographically sealed PDF dossier is ready.',
+        '',
+        `Verification short code: ${safeCode}`,
+        `Seal ID: ${payload.sealId}`,
+        '',
+        'Download your sealed PDF using the link below:',
+        payload.downloadUrl,
+        '',
+        `This download link remains active for ${expiryLabel}. Keep your verification short code or seal ID to request a fresh link later on Report Recovery if needed.`,
+      ].join('\n');
+
+      const html = [
+        '<p>Hello,</p>',
+        '<p>Thank you for your CapeWise purchase. Your cryptographically sealed PDF dossier is ready.</p>',
+        `<p><strong>Verification short code:</strong> ${escapedCode}<br /><strong>Seal ID:</strong> ${escapedSealId}</p>`,
+        `<p><a href="${escapedUrl}">Download your sealed PDF</a></p>`,
+        `<p>This download link remains active for ${escapeHtml(expiryLabel)}. Keep your verification short code or seal ID to request a fresh link later on Report Recovery if needed.</p>`,
+      ].join('');
+
+      return { subject, text, html };
+    }
+
     const subject = `Your CapeWise dossier download link (${safeCode})`;
     const text = [
       'Hello,',
@@ -106,8 +146,6 @@ export class CommercialRecoveryEmailService {
       `This link expires in ${payload.expiresInMinutes} minutes. If you did not request this link, you can safely ignore this email.`,
     ].join('\n');
 
-    const escapedCode = escapeHtml(safeCode);
-    const escapedUrl = escapeHtml(payload.downloadUrl);
     const html = [
       '<p>Hello,</p>',
       `<p>A fresh download link was requested for your CapeWise sealed dossier (<strong>${escapedCode}</strong>).</p>`,
@@ -131,6 +169,7 @@ export class CommercialRecoveryEmailService {
       await this.db.collection('commercial_recovery_requests').doc(requestId).set(
         {
           requestId,
+          kind: payload.kind ?? 'recovery',
           sealId: payload.sealId,
           shortCode: payload.shortCode,
           buyerEmail: payload.toEmail,
@@ -210,6 +249,7 @@ export class CommercialRecoveryEmailService {
             shortCode: payload.shortCode,
             downloadUrl: payload.downloadUrl,
             expiresInMinutes: payload.expiresInMinutes,
+            kind: payload.kind ?? 'recovery',
           }),
         });
         if (response.ok) {
