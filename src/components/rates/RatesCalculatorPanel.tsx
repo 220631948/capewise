@@ -34,6 +34,8 @@
  *   Output: 0ms post-SAPOA rates schedule, statutory rebates/VAT disclosures
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Preserved active/resolved erf in /app/map handoff link and added
+ *     editorial dossier checkout CTA backed by DOSSIER_TIERS pricing.
  *   - 2026-12-28: Switched tariff imports to Turf-free @/services/municipalRatesService
  *     to remove vendor-turf from the public /rates route bundle.
  *   - 2026-11-11: Created for Slice 1A post-SAPOA CoCT FY2026/27 rates launch.
@@ -64,6 +66,7 @@ import {
   Search,
   MapPin,
   Building2,
+  ShieldCheck,
 } from 'lucide-react';
 import {
   COCT_POST_SAPOA_2026_27_FACTORS,
@@ -82,12 +85,14 @@ import { useToast } from '@/components/ui/useToast';
 import { formatZar } from '@/utils/formatters';
 import {
   VALID_RATES_METER_SIZES_MM,
+  buildMapParcelPath,
   buildRatesCalculatorPath,
   inferRatesCategoryFromZoning,
   parseRatesCategory,
   parseRatesMeterSize,
   parseRatesValuation,
 } from '@/utils/ratesCalculatorUrl';
+import { DOSSIER_TIERS } from '@/components/commercial/DossierTierComparisonTable';
 import type { SuburbListItem } from '@/types/suburb';
 
 const WHOLE_ZAR_OPTIONS = { spaceAfterSymbol: true } as const;
@@ -284,6 +289,7 @@ export interface RatesCalculatorPanelProps {
   zoning?: string;
   hasExplicitUrlParams?: boolean;
   onStateChange?: (state: RatesCalculatorStateSnapshot) => void;
+  onRequestDossier?: (context: { erfNumber: string; suburb: string }) => void;
   uiFlagsOverride?: Partial<RatesUiFlags>;
   onClose?: () => void;
 }
@@ -322,6 +328,7 @@ export const RatesCalculatorPanel: React.FC<RatesCalculatorPanelProps> = ({
   zoning,
   hasExplicitUrlParams = false,
   onStateChange,
+  onRequestDossier,
   uiFlagsOverride,
   onClose,
 }) => {
@@ -836,6 +843,9 @@ export const RatesCalculatorPanel: React.FC<RatesCalculatorPanelProps> = ({
   const inputSurfaceClass = isEditorial
     ? 'bg-surface-800 border-surface-700 text-surface-50 placeholder:text-surface-400'
     : 'bg-surface-50 border-surface-300 text-surface-900 placeholder:text-surface-500';
+
+  const handoffErf = resolvedParcel?.erfNumber || activeErfNumber;
+  const handoffSuburb = resolvedParcel?.suburb || activeSuburb;
 
   return (
     <section aria-label="City of Cape Town FY2026/27 Rates Calculator" className="space-y-5">
@@ -1364,9 +1374,27 @@ export const RatesCalculatorPanel: React.FC<RatesCalculatorPanelProps> = ({
                 <span>{isExportingPdf ? 'Building PDF...' : 'Export PDF'}</span>
               </button>
 
+              {isEditorial && onRequestDossier && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    onRequestDossier({
+                      erfNumber: handoffErf,
+                      suburb: handoffSuburb,
+                    })
+                  }
+                  className="inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-primary-500 bg-primary-600 px-4 py-2 text-xs font-semibold text-surface-50 hover:bg-primary-500 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                >
+                  <ShieldCheck className="h-4 w-4" aria-hidden="true" />
+                  <span>
+                    Order Property Dossier (from R{DOSSIER_TIERS.TIER_1_FACTUAL.priceZar})
+                  </span>
+                </button>
+              )}
+
               {isEditorial && (
                 <Link
-                  to="/app/map"
+                  to={buildMapParcelPath(handoffErf)}
                   className="inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-surface-700 px-4 py-2 text-xs font-medium text-surface-200 hover:bg-surface-800 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
                 >
                   Open Live Parcel Map

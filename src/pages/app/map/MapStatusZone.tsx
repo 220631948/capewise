@@ -40,6 +40,10 @@
  *   Output: Camera resets, style toggles, layer attribution removals
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Exported MapTopLeftHud for consolidated responsive top HUD
+ *     slot flow, mounted GuestMapTip and MapLegend in a shared bottom-left
+ *     flex-col-reverse stack anchored to --hud-bottom-left-clearance, and
+ *     yielded OverviewMiniMap while a control-stack flyout is open.
  *   - 2026-12-28: Forward onPanBy, onRotateBy, onPitchBy, bearing, and pitch
  *     into UnifiedMapControlStack for single-pointer camera pad controls.
  *   - 2026-12-27: Forward `isDarkSurface` to OverviewMiniMap so dark basemaps
@@ -72,7 +76,9 @@ const UnifiedMapControlStack = lazy(() => import("@/components/map/controls/Unif
 import { MapStatusHUD } from "@/components/map/controls/MapStatusHUD";
 import { LayerAttributionBar } from "@/components/map/LayerAttributionBar";
 import { GeographicScopeBar } from "@/components/map/GeographicScopeBar";
+import { GuestMapTip } from "@/components/map/GuestMapTip";
 import { OverviewMiniMap } from "@/components/map/OverviewMiniMap";
+import { useGeographicScope } from "@/hooks/useGeographicScope";
 import { useOverlayRegistry } from "@/store/overlayRegistryStore";
 import { useOptionalMapWorkspace } from "./MapWorkspaceContext";
 import type { UnifiedBaseStyle, HeatmapMode } from "@/types/spatial";
@@ -127,6 +133,111 @@ export interface MapStatusZoneProps {
   activeViewpoint?: string | null;
 }
 
+export interface MapTopLeftHudProps {
+  viewState: {
+    bearing?: number;
+    pitch?: number;
+  };
+  activeLayers: string[];
+  setActiveLayers: React.Dispatch<React.SetStateAction<string[]>>;
+}
+
+export const MapTopLeftHud: React.FC<MapTopLeftHudProps> = ({
+  viewState,
+  activeLayers,
+  setActiveLayers,
+}) => {
+  const { isCitywide } = useGeographicScope();
+  const hasTraffic = activeLayers.includes("google-traffic");
+  const hasMobileVisibleChild = hasTraffic || !isCitywide;
+
+  return (
+    <div
+      className={cn(
+        "pointer-events-none flex-wrap items-center justify-start gap-2 max-w-full xl:flex-col xl:items-start",
+        hasMobileVisibleChild ? "flex" : "hidden md:flex",
+      )}
+    >
+      <div
+        data-overlay-id="map-orientation-telemetry"
+        className="pointer-events-auto hidden md:flex w-fit items-center gap-2.5 rounded-xl border border-border-default/70 bg-elevated/85 px-3 py-2 text-fg-primary shadow-xl backdrop-blur-md"
+        aria-label="Spatial orientation telemetry"
+      >
+        <Compass
+          className="h-4 w-4 shrink-0 text-primary-500 dark:text-primary-400 transition-transform duration-300"
+          style={{ transform: `rotate(${-(viewState.bearing || 0)}deg)` }}
+          aria-hidden="true"
+        />
+        <div className="flex flex-col leading-tight">
+          <span className="font-mono tabular-nums text-xs font-bold tracking-tight text-fg-primary">
+            {Math.round(((viewState.bearing || 0) % 360 + 360) % 360)}°
+          </span>
+          <span className="text-micro tracking-normal text-surface-500">
+            {(() => {
+              const deg = ((viewState.bearing || 0) % 360 + 360) % 360;
+              if (deg >= 337.5 || deg < 22.5) return 'North';
+              if (deg < 67.5) return 'NE';
+              if (deg < 112.5) return 'East';
+              if (deg < 157.5) return 'SE';
+              if (deg < 202.5) return 'South';
+              if (deg < 247.5) return 'SW';
+              if (deg < 292.5) return 'West';
+              return 'NW';
+            })()}
+          </span>
+        </div>
+        {(viewState.pitch || 0) > 0 && (
+          <span className="rounded border border-primary-500/40 bg-primary-500/20 px-1 py-0.5 font-mono tabular-nums text-micro font-semibold text-primary-700 dark:text-primary-300">
+            {Math.round(viewState.pitch || 0)}° 3D
+          </span>
+        )}
+      </div>
+
+      {/* Live Traffic Overlay Status Pill */}
+      {hasTraffic && (
+        <div className="pointer-events-auto flex items-center gap-2 bg-elevated/85 border border-state-success/40 px-3.5 py-2 rounded-xl shadow-xl backdrop-blur-md motion-enter-down max-w-full">
+          <span className="relative flex h-2.5 w-2.5 shrink-0">
+            <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-state-success opacity-75"></span>
+            <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-state-success"></span>
+          </span>
+          <Car className="w-4 h-4 text-state-success shrink-0" />
+          <div className="flex flex-col min-w-0">
+            <span className="text-micro font-bold text-fg-primary leading-none truncate">
+              Google Live Traffic
+            </span>
+            <span className="text-caption text-state-success font-mono tabular-nums mt-0.5 truncate">
+              Real-Time Flow Active
+            </span>
+          </div>
+          <button
+            onClick={() =>
+              setActiveLayers(
+                activeLayers.filter((l) => l !== "google-traffic"),
+              )
+            }
+            className="text-surface-500 hover:text-fg-primary ml-2 min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-2 rounded-lg hover:bg-muted transition-colors shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+            title="Disable Traffic Overlay"
+            aria-label="Disable Traffic Overlay"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
+
+      {/* Geographic Scope Bar — active suburb scope with chips + clear (Part C.12);
+          collapse idle citywide badge below 768px so mobile canvas stays unobstructed. */}
+      <div className="pointer-events-auto hidden md:block max-w-full">
+        <GeographicScopeBar />
+      </div>
+      {!isCitywide && (
+        <div className="pointer-events-auto md:hidden max-w-full">
+          <GeographicScopeBar showCitywideIndicator={false} />
+        </div>
+      )}
+    </div>
+  );
+};
+
 export const MapStatusZone: React.FC<MapStatusZoneProps> = ({
   viewState,
   activeLayers,
@@ -166,6 +277,7 @@ export const MapStatusZone: React.FC<MapStatusZoneProps> = ({
   activeViewpoint = null,
 }) => {
   const isMobileSheetOpen = useOverlayRegistry((s) => s.isMobileSheetOpen);
+  const activeControlFlyout = useOverlayRegistry((s) => s.activeControlFlyout);
   const workspace = useOptionalMapWorkspace();
   const rightOffset = workspace?.rightOffset ?? 0;
 
@@ -179,90 +291,6 @@ export const MapStatusZone: React.FC<MapStatusZoneProps> = ({
       data-zone="map-status"
       className="absolute inset-0 pointer-events-none"
     >
-      {/* Top-Left Orientation Telemetry & Traffic Container (Slice 1: MapCompass retired;
-          reset-north lives in UnifiedMapControlStack — this is read-only telemetry) */}
-      <div
-        className={cn(
-          "absolute top-[calc(var(--hud-top-inset)+8.5rem)] sm:top-[calc(var(--hud-top-inset)+4.5rem)] z-controls flex flex-col items-start gap-2 pointer-events-auto max-w-[calc(100vw-5.5rem)] sm:max-w-[232px] transition-[left,top] duration-300",
-          "left-[var(--hud-side-inset)]",
-        )}
-      >
-        <div
-          data-overlay-id="map-orientation-telemetry"
-          className="hidden md:flex w-fit items-center gap-2.5 rounded-xl border border-border-default/70 bg-elevated/85 px-3 py-2 text-fg-primary shadow-xl backdrop-blur-md"
-          aria-label="Spatial orientation telemetry"
-        >
-          <Compass
-            className="h-4 w-4 shrink-0 text-primary-500 dark:text-primary-400 transition-transform duration-300"
-            style={{ transform: `rotate(${-(viewState.bearing || 0)}deg)` }}
-            aria-hidden="true"
-          />
-          <div className="flex flex-col leading-tight">
-            <span className="font-mono tabular-nums text-xs font-bold tracking-tight text-fg-primary">
-              {Math.round(((viewState.bearing || 0) % 360 + 360) % 360)}°
-            </span>
-            <span className="text-micro tracking-normal text-surface-500">
-              {(() => {
-                const deg = ((viewState.bearing || 0) % 360 + 360) % 360;
-                if (deg >= 337.5 || deg < 22.5) return 'North';
-                if (deg < 67.5) return 'NE';
-                if (deg < 112.5) return 'East';
-                if (deg < 157.5) return 'SE';
-                if (deg < 202.5) return 'South';
-                if (deg < 247.5) return 'SW';
-                if (deg < 292.5) return 'West';
-                return 'NW';
-              })()}
-            </span>
-          </div>
-          {(viewState.pitch || 0) > 0 && (
-            <span className="rounded border border-primary-500/40 bg-primary-500/20 px-1 py-0.5 font-mono tabular-nums text-micro font-semibold text-primary-700 dark:text-primary-300">
-              {Math.round(viewState.pitch || 0)}° 3D
-            </span>
-          )}
-        </div>
-
-        {/* Live Traffic Overlay Status Pill */}
-        {activeLayers.includes("google-traffic") && (
-          <div className="flex items-center gap-2 bg-elevated/85 border border-state-success/40 px-3.5 py-2 rounded-xl shadow-xl backdrop-blur-md motion-enter-down">
-            <span className="relative flex h-2.5 w-2.5 shrink-0">
-              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-state-success opacity-75"></span>
-              <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-state-success"></span>
-            </span>
-            <Car className="w-4 h-4 text-state-success shrink-0" />
-            <div className="flex flex-col min-w-0">
-              <span className="text-micro font-bold text-fg-primary leading-none truncate">
-                Google Live Traffic
-              </span>
-              <span className="text-caption text-state-success font-mono tabular-nums mt-0.5 truncate">
-                Real-Time Flow Active
-              </span>
-            </div>
-            <button
-              onClick={() =>
-                setActiveLayers(
-                  activeLayers.filter((l) => l !== "google-traffic"),
-                )
-              }
-              className="text-surface-500 hover:text-fg-primary ml-2 min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-2 rounded-lg hover:bg-muted transition-colors shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
-              title="Disable Traffic Overlay"
-              aria-label="Disable Traffic Overlay"
-            >
-              <X className="w-3.5 h-3.5" />
-            </button>
-          </div>
-        )}
-
-          {/* Geographic Scope Bar — active suburb scope with chips + clear (Part C.12);
-              collapse idle citywide badge below 768px so mobile canvas stays unobstructed. */}
-          <div className="hidden md:block">
-            <GeographicScopeBar />
-          </div>
-          <div className="md:hidden">
-            <GeographicScopeBar showCitywideIndicator={false} />
-          </div>
-      </div>
-
       {/* Fullscreen Telemetry HUD */}
       {isMapFullscreen && (
         <MapStatusHUD
@@ -274,14 +302,20 @@ export const MapStatusZone: React.FC<MapStatusZoneProps> = ({
         />
       )}
 
-      {/* Collapsible Active Layers Map Legend (Bottom-Left; collapsed/hidden on mobile <768px) */}
-      {!showGeoprocessing && (
-        <div className="hidden md:block absolute bottom-[calc(var(--hud-bottom-inset)+6rem)] left-[var(--hud-side-inset)] z-controls pointer-events-auto max-w-[calc(100vw-1rem)]">
-          <Suspense fallback={null}>
-            <MapLegend activeLayers={activeLayers} />
-          </Suspense>
-        </div>
-      )}
+      {/* Shared Bottom-Left Vertical Flex Stack: GuestMapTip (bottom) + MapLegend (above) */}
+      <div
+        data-overlay-id="hud-bottom-left-stack"
+        className="pointer-events-none absolute bottom-[var(--hud-bottom-left-clearance)] left-[var(--hud-side-inset)] z-[var(--z-tool-strip,30)] flex flex-col-reverse items-start gap-2.5 max-w-[calc(100%-var(--hud-side-inset)-var(--hud-control-stack-clearance))] lg:max-w-[min(24rem,calc(100%-var(--hud-side-inset)-18rem))]"
+      >
+        <GuestMapTip />
+        {!showGeoprocessing && (
+          <div className="hidden md:block pointer-events-auto max-w-full">
+            <Suspense fallback={null}>
+              <MapLegend activeLayers={activeLayers} />
+            </Suspense>
+          </div>
+        )}
+      </div>
 
       {/* Layer Attribution Bar */}
       {injectedOpenDataLayers.length > 0 && (
@@ -294,8 +328,9 @@ export const MapStatusZone: React.FC<MapStatusZoneProps> = ({
       )}
 
       {/* Overview Mini-Map (Bottom-Right, offset horizontally left of control stack
-          so zero bounding-box overlap occurs and Minimize mini-map remains >=44x44px). */}
-      {!isTableDrawerOpen && (
+          so zero bounding-box overlap occurs and Minimize mini-map remains >=44x44px;
+          yields while a control-stack flyout is open). */}
+      {!isTableDrawerOpen && activeControlFlyout === 'none' && (
         <div
           style={{ right: rightOffset ? `calc(7rem + ${rightOffset}px)` : '7rem' }}
           className="absolute bottom-[var(--hud-attribution-clearance)] pointer-events-auto hidden lg:block transition-[right] duration-300"
