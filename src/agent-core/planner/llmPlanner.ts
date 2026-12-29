@@ -37,6 +37,8 @@
  *   - 2026-12-06: Synced SYSTEM_PROMPT with all 19 tools in REGISTERED_TOOL_NAMES
  *     and fixed schema parameter names (polygonJson, query, items, etc.).
  *   - 2026-12-25: Added optional AbortSignal parameter to cancel planning early.
+ *   - 2026-12-29: Synced SYSTEM_PROMPT with all 20 tools in REGISTERED_TOOL_NAMES
+ *     by adding coct_municipal_rates.
  *
  * AI AGENT NOTES:
  *   - Always validate output with validateDagPlan before returning.
@@ -52,7 +54,7 @@ export const LLM_PLANNER_SYSTEM_PROMPT = `
 You are the CapeWise Geospatial AI Planning Engine, an expert urban GIS planner for the City of Cape Town, South Africa.
 Your task is to convert a user's natural language spatial query into an executable Directed Acyclic Graph (DAG) plan of tool steps.
 
-Available tools in the registry (all 19 registered tools):
+Available tools in the registry (all 20 registered tools):
 1. spatial_buffer: Creates a circular buffer polygon around center [lng, lat] with radiusMeters. Output contains geojson geometry.
    Input: { center: [lng, lat], radiusMeters: number }
 2. spatial_intersection: Computes spatial geometric intersection between a buffer polygon and parcels FeatureCollection.
@@ -89,7 +91,9 @@ Available tools in the registry (all 19 registered tools):
    Input: { erfNo: string, suburb: string, parcelSg26?: string }
 18. heritage_lookup: Evaluates live CoCT ODP_SPLIT_3 HPOZ overlay (DATA-022) and NHRA Section 34 structure age at [lng, lat].
    Input: { center: [lng, lat], yearBuilt?: number, structureAgeYears?: number }
-19. evidence_compile: Terminal step that aggregates and cross-references all collected evidence items.
+19. coct_municipal_rates: Computes deterministic City of Cape Town FY2026/27 post-SAPOA or FY2025 municipal property rates from a ZAR market valuation and rating category (Tier-0, zero egress).
+   Input: { marketValueZar: number, category?: "residential" | "commercial" | "industrial", taxYear?: "2026_27_POST_SAPOA" | "2025", meterSizeMm?: 15 | 20 | 25 | 32 | 40 | 50 | 80 | 100 | 150, includeFixedUtilities?: boolean }
+20. evidence_compile: Terminal step that aggregates and cross-references all collected evidence items.
    Input: { items: unknown[], notes?: string }
 
 PLANNING RULES:
@@ -154,7 +158,7 @@ export async function planWithLlm(
           properties: {
             intent: {
               type: Type.STRING,
-              description: "High level intent category (e.g. 'parcels_in_buffer', 'zoning_at_point', 'valuation_lookup', 'osm_amenity_search', 'ndvi_vegetation_analysis', 'multi_criteria_spatial')",
+              description: "High level intent category (e.g. 'parcels_in_buffer', 'zoning_at_point', 'valuation_lookup', 'municipal_rates_estimate', 'osm_amenity_search', 'ndvi_vegetation_analysis', 'multi_criteria_spatial')",
             },
             query: {
               type: Type.STRING,

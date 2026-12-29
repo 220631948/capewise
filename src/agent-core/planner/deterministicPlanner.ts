@@ -54,6 +54,9 @@
  *     parcel_due_diligence intents with extractErfAndSuburb() & extractYearBuilt().
  *   - 2026-12-25: Bounded TAX_AMOUNT_PATTERN quantifiers and added leading
  *     boundary lookbehind to eliminate polynomial ReDoS on repeated digits.
+ *   - 2026-12-29: Added municipal_rates_estimate intent with extractRatesInputs()
+ *     and routed rates queries to coct_municipal_rates while keeping parcel
+ *     metadata lookups on valuation_lookup (cct_valuations).
  *
  * AI AGENT NOTES:
  *   - Do not invent intents or tools here that the registry does not expose;
@@ -69,6 +72,8 @@ import type {
   RunRequest,
 } from '../types';
 import type { UdzProjectType } from '../../types/tax';
+import type { CoctWaterMeterSizeMm } from '../../services/municipalRatesService';
+import type { CoctMunicipalRatesTaxYear } from '../tools/coctMunicipalRates';
 
 const INTENT_KEYWORDS: Record<Exclude<AgentIntent, 'unknown'>, string[]> = {
   parcels_in_buffer: [
@@ -80,7 +85,20 @@ const INTENT_KEYWORDS: Record<Exclude<AgentIntent, 'unknown'>, string[]> = {
     'buffer',
   ],
   zoning_at_point: ['zoning', 'zoned', 'land use', 'zone at'],
-  valuation_lookup: ['valuation', 'value of', 'market value', 'rates'],
+  valuation_lookup: ['valuation', 'value of', 'market value'],
+  municipal_rates_estimate: [
+    'municipal rates',
+    'property rates',
+    'monthly rates',
+    'annual rates',
+    'rates estimate',
+    'rates calculator',
+    'calculate rates',
+    'coct rates',
+    'post-sapoa',
+    'sapoa',
+    'rates',
+  ],
   tax_udz_inquiry: [
     'tax',
     'udz',
@@ -140,6 +158,7 @@ export function classifyIntent(query: string): AgentIntent {
     parcels_in_buffer: 0,
     zoning_at_point: 0,
     valuation_lookup: 0,
+    municipal_rates_estimate: 0,
     tax_udz_inquiry: 0,
     development_precedent: 0,
     heritage_status: 0,
@@ -168,6 +187,9 @@ export function classifyIntent(query: string): AgentIntent {
   const best = (Object.entries(scores) as [AgentIntent, number][]).sort(
     (a, b) => b[1] - a[1]
   )[0];
+  if (best[0] === 'valuation_lookup' && scores.municipal_rates_estimate > 0) {
+    return 'municipal_rates_estimate';
+  }
   return best[1] > 0 ? best[0] : 'unknown';
 }
 
@@ -297,6 +319,122 @@ export function extractTaxInputs(query: string): {
   };
 }
 
+export interface ExtractedRatesInputs {
+  marketValueZar?: number;
+  category: 'residential' | 'commercial' | 'industrial' | 'agricultural';
+  taxYear: CoctMunicipalRatesTaxYear;
+  meterSizeMm?: CoctWaterMeterSizeMm;
+  includeFixedUtilities: boolean;
+}
+
+// Strictly bounded patterns (no unbounded quantifiers) used to strip
+// non-valuation numeric tokens before extracting a ZAR market value.
+const RATES_FISCAL_YEAR_PATTERN =
+  /\b(?:fy\s{0,2})?20\d{2}(?:\/(?:20)?\d{2})?\b/gi;
+const RATES_METER_SIZE_PATTERN =
+  /\b(15|20|25|32|40|50|80|100|150)\s{0,2}mm\b/i;
+const RATES_METER_STRIP_PATTERN = /\b\d{1,3}\s{0,2}mm\b/gi;
+const RATES_ERF_STRIP_PATTERN = /\berf\s{1,3}\d{1,8}(?:-re)?\b/gi;
+const RATES_ANNEXURE_STRIP_PATTERN = /\bannexure\s{1,3}\d{1,3}\b/gi;
+const RATES_FY2025_PATTERN = /\b(?:fy\s{0,2})?2025\b/i;
+const RATES_FY2026_PATTERN = /\b(?:fy\s{0,2})?2026(?:\/(?:20)?27)?\b/i;
+
+function extractRatesCategory(
+  query: string
+): ExtractedRatesInputs['category'] {
+  const norm = query.toLowerCase();
+  if (
+    norm.includes('agricultural') ||
+    norm.includes('agriculture') ||
+    norm.includes('farm')
+  ) {
+    return 'agricultural';
+  }
+  if (
+    norm.includes('industrial') ||
+    norm.includes('warehouse') ||
+    norm.includes('factory')
+  ) {
+    return 'industrial';
+  }
+  if (
+    norm.includes('commercial') ||
+    norm.includes('business') ||
+    norm.includes('retail') ||
+    norm.includes('office')
+  ) {
+    return 'commercial';
+  }
+  return 'residential';
+}
+
+function extractRatesTaxYear(query: string): CoctMunicipalRatesTaxYear {
+  const norm = query.toLowerCase();
+  if (norm.includes('sapoa') || RATES_FY2026_PATTERN.test(query)) {
+    return '2026_27_POST_SAPOA';
+  }
+  if (RATES_FY2025_PATTERN.test(query)) {
+    return '2025';
+  }
+  return '2026_27_POST_SAPOA';
+}
+
+function extractRatesMarketValueZar(query: string): number | undefined {
+  const sanitized = query
+    .replace(RATES_FISCAL_YEAR_PATTERN, ' ')
+    .replace(RATES_METER_STRIP_PATTERN, ' ')
+    .replace(RATES_ERF_STRIP_PATTERN, ' ')
+    .replace(RATES_ANNEXURE_STRIP_PATTERN, ' ');
+
+  let fallbackValue: number | undefined;
+  for (const match of sanitized.matchAll(TAX_AMOUNT_PATTERN)) {
+    const raw = match[1].replace(/,/g, '');
+    if (raw === '' || raw === '.' || raw === '-' || raw === '-.') continue;
+    const amount = Number(raw);
+    if (!Number.isFinite(amount) || amount <= 0) continue;
+    const suffix = (match[2] ?? '').toLowerCase();
+    const multiplier = suffix === '' ? 1 : TAX_AMOUNT_MULTIPLIERS[suffix];
+    if (multiplier === undefined || !Number.isFinite(multiplier)) continue;
+    // Preserve decimal precision for bare shorthand numbers (e.g. "3.5")
+    // so checkValuationSanityZar can compute the exact suggested ZAR figure.
+    const value = suffix === '' ? amount : Math.round(amount * multiplier);
+    if (!Number.isFinite(value) || value <= 0 || value > MAX_TAX_CAPEX_ZAR) {
+      continue;
+    }
+    const fullMatch = match[0].trim();
+    const hasCurrencyOrSuffix = /^r\b|^r\s?\d/i.test(fullMatch) || suffix !== '';
+    if (hasCurrencyOrSuffix) {
+      return value;
+    }
+    if (fallbackValue === undefined) {
+      fallbackValue = value;
+    }
+  }
+  return fallbackValue;
+}
+
+export function extractRatesInputs(query: string): ExtractedRatesInputs {
+  const norm = query.toLowerCase();
+  const meterMatch = query.match(RATES_METER_SIZE_PATTERN);
+  const meterSizeMm = meterMatch
+    ? (Number(meterMatch[1]) as CoctWaterMeterSizeMm)
+    : undefined;
+  const includeFixedUtilities =
+    meterSizeMm !== undefined ||
+    norm.includes('fixed utilit') ||
+    norm.includes('include utilit') ||
+    norm.includes('with utilit') ||
+    norm.includes('annexure 6');
+
+  return {
+    marketValueZar: extractRatesMarketValueZar(query),
+    category: extractRatesCategory(query),
+    taxYear: extractRatesTaxYear(query),
+    meterSizeMm,
+    includeFixedUtilities,
+  };
+}
+
 export function plan(request: RunRequest): AgentPlan {
   const query = request.query.trim();
   const intent = classifyIntent(query);
@@ -347,6 +485,33 @@ export function plan(request: RunRequest): AgentPlan {
       toolName: 'cct_valuations',
       input: { lngLat: center, maxFeatures: 10 },
       rationale: 'Fetch parcel valuation attributes near the queried point.',
+    });
+  } else if (intent === 'municipal_rates_estimate') {
+    const ratesInputs = extractRatesInputs(query);
+    if (ratesInputs.marketValueZar === undefined) {
+      return fallback(
+        query,
+        'municipal_rates_estimate',
+        'A property market value in ZAR (for example, R4.5m or R4,500,000) is required to estimate City of Cape Town municipal rates.'
+      );
+    }
+    const ratesStepInput: Record<string, unknown> = {
+      marketValueZar: ratesInputs.marketValueZar,
+      category: ratesInputs.category,
+      taxYear: ratesInputs.taxYear,
+    };
+    if (ratesInputs.includeFixedUtilities) {
+      ratesStepInput.includeFixedUtilities = true;
+    }
+    if (ratesInputs.meterSizeMm !== undefined) {
+      ratesStepInput.meterSizeMm = ratesInputs.meterSizeMm;
+    }
+    steps.push({
+      stepId: '1',
+      toolName: 'coct_municipal_rates',
+      input: ratesStepInput,
+      rationale:
+        'Compute deterministic City of Cape Town municipal property rates estimate.',
     });
   } else if (intent === 'tax_udz_inquiry') {
     const { capexZar, projectType } = extractTaxInputs(query);
@@ -476,7 +641,7 @@ function fallback(
         toolName: 'evidence_compile',
         input: {
           items: [],
-          notes: 'No supported intent matched.',
+          notes: detail ?? 'No supported intent matched.',
         },
         rationale: detail ?? 'Query not actionable with available tools (unknown intent).',
       },

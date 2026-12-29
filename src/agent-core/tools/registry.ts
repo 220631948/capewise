@@ -34,6 +34,7 @@
  *   - ./osmGeocoder (createOsmGeocoderTool)
  *   - ./evidenceCompile (evidenceCompileTool)
  *   - ./taxUdzSimulator (createTaxUdzSimulatorTool)
+ *   - ./coctMunicipalRates (createCoctMunicipalRatesTool)
  *   - ../types (CapeWiseTool, AgentEngineDeps)
  *
  * DATA FLOW:
@@ -60,6 +61,8 @@
  *     relative URLs, unallowlisted hosts, and empty egress tools). Note: does
  *     not disable HTTP redirects (redirect: 'manual') or resolve DNS to block
  *     private IPs; redirect pivots and DNS rebinding remain residual risks.
+ *   - 2026-12-29: Registered coct_municipal_rates (Tier-0, zero-cent, zero-egress
+ *     CoCT FY2026/27 post-SAPOA and FY2025 municipal rates calculator).
  *
  * AI AGENT NOTES:
  *   - Every tool that opens an egress channel must declare egress hosts in its
@@ -88,6 +91,7 @@ import { createCctComparablesTool } from './cctComparables';
 import { floodRiskTool } from './floodRisk';
 import { createDevelopmentPrecedentTool } from './developmentPrecedent';
 import { createHeritageLookupTool } from './heritageLookup';
+import { createCoctMunicipalRatesTool } from './coctMunicipalRates';
 
 export type {
   CapeWiseTool,
@@ -131,6 +135,7 @@ export const REGISTERED_TOOL_NAMES: ReadonlySet<string> = new Set<string>([
   'flood_risk',
   'development_precedent',
   'heritage_lookup',
+  'coct_municipal_rates',
 ]);
 
 function widen<TSchema>(
@@ -291,6 +296,7 @@ export function createDefaultRegistry(
     widen(floodRiskTool),
     buildToolWithEgressGuard(deps, createDevelopmentPrecedentTool),
     buildToolWithEgressGuard(deps, createHeritageLookupTool),
+    buildToolWithEgressGuard(deps, createCoctMunicipalRatesTool),
   ];
 
   // Drift guard both directions. A tool built here but missing from
