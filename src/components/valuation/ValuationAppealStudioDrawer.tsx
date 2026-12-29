@@ -399,7 +399,7 @@ export const ValuationAppealStudioDrawer: React.FC<ValuationAppealStudioDrawerPr
             label="Close Appeal Studio"
             onClick={onClose}
             iconClassName="w-5 h-5"
-            className="rounded-lg text-surface-400 hover:text-fg-secondary hover:bg-muted/50"
+            className="rounded-lg text-fg-secondary hover:text-fg-primary hover:bg-muted/50"
           />
         </div>
 
@@ -432,10 +432,10 @@ export const ValuationAppealStudioDrawer: React.FC<ValuationAppealStudioDrawerPr
           <div className="flex-1 overflow-y-auto p-4 space-y-4">
             {!selectedParcel || !currentRollRecord ? (
               <TabsContent value={activeTab} className="mt-0">
-                <div className="flex flex-col items-center justify-center h-64 text-center text-surface-500">
-                  <Scale className="w-10 h-10 text-surface-400 mb-2 opacity-50" />
+                <div className="flex flex-col items-center justify-center h-64 text-center text-fg-secondary">
+                  <Scale className="w-10 h-10 text-fg-secondary mb-2 opacity-50" />
                   <p className="text-sm font-medium">No Parcel Selected</p>
-                  <p className="text-xs text-surface-400 mt-1 max-w-xs">
+                  <p className="text-xs text-fg-secondary mt-1 max-w-xs">
                     Click any cadastral parcel on the map or select from property search to evaluate valuation discrepancies.
                   </p>
                 </div>
@@ -483,7 +483,7 @@ export const ValuationAppealStudioDrawer: React.FC<ValuationAppealStudioDrawerPr
                   {/* Dual Roll Comparison Cards */}
                   <div className="grid grid-cols-2 gap-3">
                     <div className="p-3 rounded-lg border border-border-default bg-muted/50">
-                      <div className="text-[10px] uppercase font-bold text-surface-400 tracking-wider">
+                      <div className="text-[10px] uppercase font-bold text-fg-secondary tracking-wider">
                         GV2022 Certified Roll
                       </div>
                       <div className="text-base font-semibold text-fg-primary mt-1">
@@ -491,7 +491,7 @@ export const ValuationAppealStudioDrawer: React.FC<ValuationAppealStudioDrawerPr
                           ? `R ${analysis.previousRoll.marketValueZar.toLocaleString()}`
                           : 'Not entered'}
                       </div>
-                      <div className="text-[10px] text-surface-500 mt-0.5">
+                      <div className="text-[10px] text-fg-secondary mt-0.5">
                         {analysis
                           ? `Rates: R ${analysis.previousRoll.monthlyRatesZar.toLocaleString()}/mo`
                           : 'Enter baseline above'}
@@ -544,7 +544,7 @@ export const ValuationAppealStudioDrawer: React.FC<ValuationAppealStudioDrawerPr
                       />
                     </div>
 
-                    <div className="flex items-center justify-between text-[11px] text-surface-500">
+                    <div className="flex items-center justify-between text-[11px] text-fg-secondary">
                       <span>
                         Suburb Median Growth:{' '}
                         {analysis.suburbMedianPercentageChange !== null
@@ -579,13 +579,13 @@ export const ValuationAppealStudioDrawer: React.FC<ValuationAppealStudioDrawerPr
 
                     <div className="grid grid-cols-2 gap-2 mt-3 pt-3 border-t border-state-success/60 dark:border-state-success-border text-xs">
                       <div>
-                        <span className="text-surface-500 text-[10px] block">Monthly Rates Relief</span>
+                        <span className="text-fg-secondary text-[10px] block">Monthly Rates Relief</span>
                         <span className="font-semibold text-fg-primary">
                           R {analysis.potentialMonthlySavingsZar.toLocaleString()} / mo
                         </span>
                       </div>
                       <div>
-                        <span className="text-surface-500 text-[10px] block">Annual Rates Relief</span>
+                        <span className="text-fg-secondary text-[10px] block">Annual Rates Relief</span>
                         <span className="font-semibold text-fg-primary">
                           R {analysis.potentialAnnualSavingsZar.toLocaleString()} / yr
                         </span>
@@ -597,19 +597,19 @@ export const ValuationAppealStudioDrawer: React.FC<ValuationAppealStudioDrawerPr
                   {/* Summary Cadastral Facts */}
                   <div className="p-3 rounded-lg border border-border-default bg-muted/40 text-xs space-y-1.5">
                     <div className="flex justify-between">
-                      <span className="text-surface-500">Zoning Code</span>
+                      <span className="text-fg-secondary">Zoning Code</span>
                       <span className="font-mono font-medium">{currentRollRecord.zoningCode}</span>
                     </div>
                     <div className="flex justify-between">
-                      <span className="text-surface-500">Extent</span>
+                      <span className="text-fg-secondary">Extent</span>
                       <span>{currentRollRecord.extentM2.toLocaleString()} m²</span>
                     </div>
                     <div className="flex justify-between">
-                      <span className="text-surface-500">CoCT Rate Factor</span>
+                      <span className="text-fg-secondary">CoCT Rate Factor</span>
                       <span className="font-mono">{currentRollRecord.rateFactor} ({currentRollRecord.ratingCategory})</span>
                     </div>
                     <div className="flex justify-between">
-                      <span className="text-surface-500">Statutory Rebate</span>
+                      <span className="text-fg-secondary">Statutory Rebate</span>
                       <span>R {currentRollRecord.exemptValueZar.toLocaleString()}</span>
                     </div>
                   </div>
@@ -638,7 +638,7 @@ export const ValuationAppealStudioDrawer: React.FC<ValuationAppealStudioDrawerPr
                         R {(proposedValueInput || analysis?.fairMarketEstimateZar || currentRollRecord.marketValueZar).toLocaleString()}
                       </span>
                     </div>
-                    <p className="text-[11px] text-surface-500 mb-3">
+                    <p className="text-[11px] text-fg-secondary mb-3">
                       Adjust your proposed valuation as of 1 July 2025 to re-simulate rates impact.
                     </p>
 
@@ -652,7 +652,7 @@ export const ValuationAppealStudioDrawer: React.FC<ValuationAppealStudioDrawerPr
                       className="w-full accent-primary-500 cursor-pointer"
                     />
 
-                    <div className="flex justify-between text-[10px] text-surface-400 mt-1">
+                    <div className="flex justify-between text-[10px] text-fg-secondary mt-1">
                       <span>
                         Baseline: R {(analysis?.previousRoll.marketValueZar ?? Math.round(currentRollRecord.marketValueZar * 0.5)).toLocaleString()}
                       </span>
@@ -715,7 +715,7 @@ export const ValuationAppealStudioDrawer: React.FC<ValuationAppealStudioDrawerPr
                                   {ground.strength}
                                 </span>
                               </div>
-                              <p className="text-[11px] text-surface-500 mt-0.5 leading-relaxed">
+                              <p className="text-[11px] text-fg-secondary mt-0.5 leading-relaxed">
                                 {ground.description}
                               </p>
                             </div>
@@ -764,7 +764,7 @@ export const ValuationAppealStudioDrawer: React.FC<ValuationAppealStudioDrawerPr
                 <div className="space-y-4">
                   {/* Form Type Selector */}
                   <div className="p-3 rounded-lg border border-border-default bg-muted/40">
-                    <span className="text-[10px] uppercase font-bold text-surface-400 tracking-wider block mb-2">
+                    <span className="text-[10px] uppercase font-bold text-fg-secondary tracking-wider block mb-2">
                       Statutory Form Category (MPRA Section 49 / 50)
                     </span>
                     <div className="grid grid-cols-2 gap-2">
@@ -773,7 +773,7 @@ export const ValuationAppealStudioDrawer: React.FC<ValuationAppealStudioDrawerPr
                         onClick={() => setFormType('FORM_A_RESIDENTIAL')}
                         className={`py-2 px-3 rounded-md text-xs font-semibold border transition-colors ${
                           formType === 'FORM_A_RESIDENTIAL'
-                            ? 'border-primary-500 bg-primary-500 text-surface-50'
+                            ? 'border-primary-500 bg-primary-fill text-fg-on-primary'
                             : 'border-border-default bg-elevated text-fg-secondary'
                         }`}
                       >
@@ -784,7 +784,7 @@ export const ValuationAppealStudioDrawer: React.FC<ValuationAppealStudioDrawerPr
                         onClick={() => setFormType('FORM_B_COMMERCIAL')}
                         className={`py-2 px-3 rounded-md text-xs font-semibold border transition-colors ${
                           formType === 'FORM_B_COMMERCIAL'
-                            ? 'border-primary-500 bg-primary-500 text-surface-50'
+                            ? 'border-primary-500 bg-primary-fill text-fg-on-primary'
                             : 'border-border-default bg-elevated text-fg-secondary'
                         }`}
                       >
@@ -814,7 +814,7 @@ export const ValuationAppealStudioDrawer: React.FC<ValuationAppealStudioDrawerPr
                         R {(analysis?.potentialFiveYearCycleSavingsZar ?? 0).toLocaleString()}
                       </span>
                     </div>
-                    <div className="flex justify-between text-surface-500 text-[11px]">
+                    <div className="flex justify-between text-fg-secondary text-[11px]">
                       <span>Evidence Attached:</span>
                       <span>{evidenceGate.validSelectedComparables.length} Verified Comparable Sales · {selectedGrounds.length} Grounds</span>
                     </div>
@@ -839,7 +839,7 @@ export const ValuationAppealStudioDrawer: React.FC<ValuationAppealStudioDrawerPr
 
                   <Button
                     variant="default"
-                    className="w-full py-2.5 flex items-center justify-center gap-2 bg-primary-600 hover:bg-primary-700 text-surface-50 font-medium"
+                    className="w-full py-2.5 flex items-center justify-center gap-2 bg-primary-fill hover:bg-primary-700 text-fg-on-primary font-medium"
                     onClick={handleGeneratePacket}
                     disabled={isGenerating || !objectorForm.isValid || !evidenceGate.isComplete}
                   >

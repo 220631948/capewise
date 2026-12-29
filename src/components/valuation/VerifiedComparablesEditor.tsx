@@ -220,18 +220,18 @@ export const VerifiedComparablesEditor: React.FC<VerifiedComparablesEditorProps>
       className={
         isCompact
           ? 'space-y-2.5 rounded-xl border border-border-default bg-muted/40 p-3'
-          : 'rounded-2xl border border-surface-200 bg-surface-100/60 p-5 shadow-sm space-y-4'
+          : 'rounded-2xl border border-border-default bg-muted/60 p-5 shadow-sm space-y-4'
       }
     >
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
           <h2
             id={headingId}
-            className={isCompact ? 'text-xs font-semibold text-fg-primary' : 'text-base font-semibold text-surface-900'}
+            className={isCompact ? 'text-xs font-semibold text-fg-primary' : 'text-base font-semibold text-fg-primary'}
           >
             Verified Comparable Market Sales Schedule
           </h2>
-          <p className={isCompact ? 'mt-0.5 text-[11px] text-fg-secondary' : 'mt-1 text-xs text-surface-600'}>
+          <p className={isCompact ? 'mt-0.5 text-[11px] text-fg-secondary' : 'mt-1 text-xs text-fg-secondary'}>
             Enter arm&apos;s-length comparable sales from Deeds Office transfers, Lightstone, or agent records with a verifiable deed or source reference.
           </p>
         </div>
@@ -253,7 +253,7 @@ export const VerifiedComparablesEditor: React.FC<VerifiedComparablesEditorProps>
       {requiresMarketEvidence && selectedValidCount === 0 && (
         <div
           role="status"
-          className="flex items-start gap-2 rounded-xl border border-state-warning/40 bg-state-warning/10 p-3 text-xs text-surface-800"
+          className="flex items-start gap-2 rounded-xl border border-state-warning/40 bg-state-warning/10 p-3 text-xs text-fg-primary"
         >
           <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-state-warning" aria-hidden="true" />
           <p>
@@ -264,15 +264,15 @@ export const VerifiedComparablesEditor: React.FC<VerifiedComparablesEditorProps>
 
       {/* Add / Edit Comparable Form */}
       {isFormOpen && (
-        <div className="rounded-xl border border-primary-500/30 bg-surface-50 p-3.5 space-y-3">
+        <div className="rounded-xl border border-primary-500/30 bg-elevated p-3.5 space-y-3">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-surface-900">
+            <span className="text-xs font-semibold text-fg-primary">
               {editingId ? 'Edit Verified Comparable Sale' : 'Add Verified Comparable Sale'}
             </span>
             <button
               type="button"
               onClick={cancelForm}
-              className="inline-flex min-h-6 min-w-6 items-center justify-center rounded-lg p-1 text-surface-500 hover:bg-surface-200 hover:text-surface-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+              className="inline-flex min-h-6 min-w-6 items-center justify-center rounded-lg p-1 text-fg-secondary hover:bg-muted hover:text-fg-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
               aria-label="Cancel comparable sale entry"
             >
               <X className="h-4 w-4" aria-hidden="true" />
@@ -422,8 +422,8 @@ export const VerifiedComparablesEditor: React.FC<VerifiedComparablesEditorProps>
 
       {/* List of user-entered comparable rows */}
       {comparables.length === 0 ? (
-        <div className="rounded-xl border border-dashed border-surface-300 bg-surface-50/70 p-4 text-center text-xs text-surface-600">
-          No verified comparable sales added yet. Click <span className="font-semibold text-surface-800">Add Comparable Sale</span> to record real Deeds Office or agent-supplied transfers.
+        <div className="rounded-xl border border-dashed border-border-default bg-elevated/70 p-4 text-center text-xs text-fg-secondary">
+          No verified comparable sales added yet. Click <span className="font-semibold text-fg-primary">Add Comparable Sale</span> to record real Deeds Office or agent-supplied transfers.
         </div>
       ) : (
         <div className="space-y-2">
@@ -435,7 +435,7 @@ export const VerifiedComparablesEditor: React.FC<VerifiedComparablesEditorProps>
                 className={`flex flex-wrap items-center justify-between gap-2 rounded-xl border p-3 text-xs transition-colors ${
                   comp.selected
                     ? 'border-primary-500/40 bg-primary-500/5'
-                    : 'border-surface-200 bg-surface-50'
+                    : 'border-border-default bg-elevated'
                 }`}
               >
                 <div className="flex items-start gap-2.5 min-w-0 flex-1">
@@ -449,10 +449,10 @@ export const VerifiedComparablesEditor: React.FC<VerifiedComparablesEditorProps>
                     />
                   </label>
                   <div className="min-w-0">
-                    <div className="font-semibold text-surface-900 truncate">
+                    <div className="font-semibold text-fg-primary truncate">
                       Erf {comp.erfNumber} · {comp.address}
                     </div>
-                    <div className="mt-0.5 text-[11px] text-surface-600 flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                    <div className="mt-0.5 text-[11px] text-fg-secondary flex flex-wrap items-center gap-x-2 gap-y-0.5">
                       <span>Sale: {comp.saleDate}</span>
                       <span>· {comp.extentM2.toLocaleString('en-ZA')} m²</span>
                       {comp.distanceMeters > 0 && <span>· {comp.distanceMeters}m</span>}
@@ -470,10 +470,10 @@ export const VerifiedComparablesEditor: React.FC<VerifiedComparablesEditorProps>
 
                 <div className="flex items-center gap-3 shrink-0">
                   <div className="text-right">
-                    <div className="font-mono font-semibold text-surface-900">
+                    <div className="font-mono font-semibold text-fg-primary">
                       R {comp.salePriceZar.toLocaleString('en-ZA')}
                     </div>
-                    <div className="text-[11px] font-mono text-surface-600">
+                    <div className="text-[11px] font-mono text-fg-secondary">
                       R {comp.ratePerM2Zar.toLocaleString('en-ZA')}/m²
                     </div>
                   </div>
@@ -482,7 +482,7 @@ export const VerifiedComparablesEditor: React.FC<VerifiedComparablesEditorProps>
                       type="button"
                       onClick={() => openEditForm(comp)}
                       aria-label={`Edit comparable Erf ${comp.erfNumber}`}
-                      className="rounded-lg p-1.5 text-surface-600 hover:bg-surface-200 hover:text-surface-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring min-h-[32px] min-w-[32px] flex items-center justify-center"
+                      className="rounded-lg p-1.5 text-fg-secondary hover:bg-muted hover:text-fg-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring min-h-[32px] min-w-[32px] flex items-center justify-center"
                     >
                       <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
                     </button>
@@ -490,7 +490,7 @@ export const VerifiedComparablesEditor: React.FC<VerifiedComparablesEditorProps>
                       type="button"
                       onClick={() => handleRemove(comp.id)}
                       aria-label={`Remove comparable Erf ${comp.erfNumber}`}
-                      className="rounded-lg p-1.5 text-surface-600 hover:bg-state-error/10 hover:text-state-error focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring min-h-[32px] min-w-[32px] flex items-center justify-center"
+                      className="rounded-lg p-1.5 text-fg-secondary hover:bg-state-error/10 hover:text-state-error focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring min-h-[32px] min-w-[32px] flex items-center justify-center"
                     >
                       <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                     </button>
