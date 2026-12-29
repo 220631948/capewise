@@ -698,8 +698,10 @@ describe('PropertySpatialContextService — honest wildfire & seismic provenance
 
     // Prime live fire and seismic responses
     globalThis.fetch = (async (input) => {
-      const url = String(input);
-      if (url.includes('/api/context/fires')) {
+      const rawUrl =
+        typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      const parsed = new URL(rawUrl, 'https://api.capewise.test');
+      if (parsed.hostname === 'api.capewise.test' && parsed.pathname === '/api/context/fires') {
         return new Response(
           JSON.stringify({
             type: 'FeatureCollection',
@@ -714,7 +716,7 @@ describe('PropertySpatialContextService — honest wildfire & seismic provenance
           { status: 200 }
         );
       }
-      if (url.includes('earthquake.usgs.gov')) {
+      if (parsed.hostname === 'earthquake.usgs.gov') {
         return new Response(
           JSON.stringify({
             type: 'FeatureCollection',
