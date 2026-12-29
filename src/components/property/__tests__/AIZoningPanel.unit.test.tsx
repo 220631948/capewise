@@ -3,7 +3,7 @@
  * FILE: src/components/property/__tests__/AIZoningPanel.unit.test.tsx
  * PURPOSE:
  *   Unit tests for AIZoningPanel, resolveExactDmsZoningParams,
- *   buildAIZoningPrompt, and buildDeterministicDmsFallback.
+ *   findExactDmsZoningParams, buildAIZoningPrompt, and buildDeterministicDmsFallback.
  *
  * RESPONSIBILITIES:
  *   - Verify exact-match DMS resolver returns null for unmapped codes
@@ -31,7 +31,10 @@ import {
   parseOverlayZones,
 } from '../AIZoningPanel';
 import { geminiService } from '@/services/geminiService';
-import { resolveExactDmsZoningParams } from '@/services/ZoningEnvelopeMassingService';
+import {
+  findExactDmsZoningParams,
+  resolveExactDmsZoningParams,
+} from '@/services/ZoningEnvelopeMassingService';
 
 function setupJsdom() {
   const dom = new JSDOM('<!doctype html><html><body><div id="app"></div></body></html>', {
@@ -80,10 +83,12 @@ describe('resolveExactDmsZoningParams', () => {
       const resolved = resolveExactDmsZoningParams(code);
       assert.ok(resolved, `expected ${code} to resolve`);
       assert.strictEqual(resolved.code, code);
+      assert.strictEqual(findExactDmsZoningParams(code)?.code, code);
     }
 
     assert.strictEqual(resolveExactDmsZoningParams('General Industrial 1 (GI1)')?.code, 'GI1');
     assert.strictEqual(resolveExactDmsZoningParams('SR-1')?.code, 'SR1');
+    assert.strictEqual(resolveExactDmsZoningParams('Single Residential 2')?.code, 'SR2');
   });
 
   it('returns null for unmapped zoning codes instead of defaulting to SR1', () => {
