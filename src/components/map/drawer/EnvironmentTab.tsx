@@ -32,6 +32,8 @@
  *   - ./types (DrawerTabComponentProps)
  *
  * CHANGE NOTES:
+ *   - 2026-12-29: Replaced explicit `any` casts with GeoJSON and centroid helper
+ *     types to satisfy the repo-wide ESLint `--max-warnings` gate.
  *   - 2026-12-25: Migrated wildfire risk fetch to shared useParcelAsyncFetch hook
  *     so wildfireAssessment clears immediately on missing coordinates, parcel
  *     switches, and failed/empty responses with AbortController cancellation.
@@ -45,6 +47,7 @@
  */
 
 import React, { useMemo, useState } from 'react';
+import type { Feature, Geometry, MultiPolygon, Polygon } from 'geojson';
 import { Layers, Activity, Check, X } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { useParcelAsyncFetch } from '@/hooks/useParcelAsyncFetch';
@@ -79,11 +82,21 @@ export const EnvironmentTab: React.FC<DrawerTabComponentProps> = ({
   isSavingBuffer,
   className,
 }) => {
+  const featureMeta = feature as (typeof feature & {
+    centroidLng?: number;
+    centroidLat?: number;
+    properties?: Record<string, unknown>;
+  }) | undefined;
+  const centroidLng = featureMeta?.centroidLng;
+  const centroidLat = featureMeta?.centroidLat;
+
   // PBI-016: Quad-state environmental hazard evaluation (Floodlines & Coastal Setback)
   const hazardAssessment = useMemo<EnvironmentalHazardResult>(() => {
     if (feature?.geometry && (feature.geometry.type === 'Polygon' || feature.geometry.type === 'MultiPolygon')) {
       try {
-        return EnvironmentalHazardService.evaluateParcelGeometry(feature as any);
+        return EnvironmentalHazardService.evaluateParcelGeometry(
+          feature as unknown as Feature<Polygon | MultiPolygon>
+        );
       } catch {
         // Fall back to coordinate evaluation
       }
@@ -93,18 +106,19 @@ export const EnvironmentTab: React.FC<DrawerTabComponentProps> = ({
       ? (Array.isArray(feature.center)
           ? [feature.center[0], feature.center[1]]
           : [feature.center.lng, feature.center.lat])
-      : (feature as any)?.centroidLng && (feature as any)?.centroidLat
-      ? [(feature as any).centroidLng, (feature as any).centroidLat]
+      : centroidLng && centroidLat
+      ? [centroidLng, centroidLat]
       : null;
 
     return EnvironmentalHazardService.evaluateCoordinate(coords);
-  }, [feature]);
+  }, [feature, centroidLng, centroidLat]);
 
-  const sg26Code = feature.sg26 || (feature.properties as any)?.sg26 || feature.id;
+  const rawPropSg26 = featureMeta?.properties?.sg26;
+  const sg26Code = String(
+    feature.sg26 || (typeof rawPropSg26 === 'string' ? rawPropSg26 : '') || feature.id || ''
+  );
 
   const featureCenter = feature?.center;
-  const centroidLng = (feature as any)?.centroidLng as number | undefined;
-  const centroidLat = (feature as any)?.centroidLat as number | undefined;
 
   const wildfireCoords = useMemo<[number, number] | null>(() => {
     const raw: [number, number] | null = featureCenter
@@ -135,7 +149,7 @@ export const EnvironmentTab: React.FC<DrawerTabComponentProps> = ({
   const [ndviRetryTick, setNdviRetryTick] = useState(0);
 
   const ndviBbox = useMemo(
-    () => computeFeatureBboxLngLat(feature?.geometry as any, wildfireCoords),
+    () => computeFeatureBboxLngLat(feature?.geometry as Geometry | null | undefined, wildfireCoords),
     [feature?.geometry, wildfireCoords]
   );
   const ndviBboxParam = ndviBbox ? ndviBbox.map((n) => n.toFixed(6)).join(',') : null;
