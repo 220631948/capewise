@@ -64,6 +64,13 @@ export function isSubscriptionActive(status: SubscriptionStatus): boolean {
   return status === 'active';
 }
 
+export interface SubscriptionMandateRecord {
+  tenantId: string;
+  gatewaySubscriptionToken?: string | null;
+  previousGatewaySubscriptionToken?: string | null;
+  updatedAt: string;
+}
+
 export interface SubscriptionRecord {
   tenantId: string;
   planId: PlanTier;
@@ -77,6 +84,7 @@ export interface SubscriptionRecord {
   monthlyPriceZar?: number;
   cancelAtPeriodEnd?: boolean;
   canceledAt?: string | null;
+  hasGatewayMandate?: boolean;
   gatewaySubscriptionToken?: string | null;
   pendingPlanId?: PlanTier | null;
   previousGatewaySubscriptionToken?: string | null;

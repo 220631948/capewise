@@ -994,11 +994,27 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
             initialProfile={selectedProfile}
             onComplete={async (result) => {
               setIsCommercialCheckoutOpen(false);
-              setGuestEntitledToken(result.entitlementToken);
+              setGuestEntitledToken(result.downloadCode);
               setSealState('registered');
               setSealInfo({ shortCode: result.shortCode, verificationPath: `/verify/${result.sealId}` });
-              if (result.downloadUrl) {
-                window.open(result.downloadUrl, '_blank');
+              if (result.downloadUrl && result.downloadCode) {
+                try {
+                  const res = await fetch(resolveApiUrl(result.downloadUrl), {
+                    method: 'POST',
+                    headers: {
+                      'Content-Type': 'application/json',
+                      Accept: 'application/pdf, application/json',
+                    },
+                    referrerPolicy: 'no-referrer',
+                    body: JSON.stringify({ code: result.downloadCode }),
+                  });
+                  if (res.ok) {
+                    const blob = await res.blob();
+                    downloadBlob(blob, `capewise-dossier-${result.shortCode}.pdf`);
+                  }
+                } catch {
+                  // User can still download via the commercial success/recovery link
+                }
               }
             }}
           />

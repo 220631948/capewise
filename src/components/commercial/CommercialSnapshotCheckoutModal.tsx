@@ -74,6 +74,7 @@ import { Button } from '@/components/ui/Button';
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/components/ui/Dialog';
 import { resolveApiUrl } from '@/utils/apiConfig';
 import { downloadBlob } from '@/utils/blobDownload';
+import { submitCheckoutPostForm } from '@/utils/checkoutFormSubmit';
 import {
   DOSSIER_TIERS,
   DossierTierComparisonTable,
@@ -104,7 +105,7 @@ export interface CommercialSnapshotCheckoutModalProps {
   onComplete?: (result: {
     sealId: string;
     shortCode: string;
-    entitlementToken: string;
+    downloadCode: string;
     downloadUrl: string;
   }) => void;
 }
@@ -165,7 +166,7 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
   const [entitlement, setEntitlement] = useState<{
     sealId: string;
     shortCode: string;
-    entitlementToken: string;
+    downloadCode: string;
     downloadUrl: string;
   } | null>(null);
   const [error, setError] = useState<CheckoutError | null>(null);
@@ -253,8 +254,12 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
           profile: data.profile,
         });
 
-        // Open checkout URL in same tab (payment provider flow)
-        window.location.href = data.checkoutUrl;
+        // Submit signed PayFast fields via hidden POST form (Stripe stays redirect-based)
+        if (data?.checkoutMethod === 'POST' && data?.checkoutFormFields) {
+          submitCheckoutPostForm(data.checkoutUrl, data.checkoutFormFields);
+        } else {
+          window.location.href = data.checkoutUrl;
+        }
       } catch (err: any) {
         setState('error');
         setError({
@@ -347,42 +352,52 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
   );
 
   // Step 3: Handle payment completion (called after return from payment provider)
-  const handlePaymentComplete = useCallback((token: string, sealId: string, shortCode: string) => {
+  const handlePaymentComplete = useCallback((downloadCode: string, sealId: string, shortCode: string) => {
+    const downloadUrl = `/api/commercial/artifacts/${encodeURIComponent(sealId)}/download`;
     setState('paid');
     setEntitlement({
       sealId,
       shortCode,
-      entitlementToken: token,
-      downloadUrl: `/api/commercial/artifacts/${sealId}/download?token=${encodeURIComponent(token)}`,
+      downloadCode,
+      downloadUrl,
     });
     setIsLoading(false);
 
     onComplete?.({
       sealId,
       shortCode,
-      entitlementToken: token,
-      downloadUrl: `/api/commercial/artifacts/${sealId}/download?token=${encodeURIComponent(token)}`,
+      downloadCode,
+      downloadUrl,
     });
   }, [onComplete]);
 
-  // Step 4: Download the sealed dossier
+  // Step 4: Download the sealed dossier via POST redemption of the opaque download code
   const handleDownload = useCallback(async () => {
     if (!entitlement) return;
     setState('downloading');
     setIsLoading(true);
 
     try {
-      const response = await fetch(entitlement.downloadUrl);
+      const response = await fetch(resolveApiUrl(entitlement.downloadUrl), {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Accept: 'application/pdf, application/json',
+        },
+        referrerPolicy: 'no-referrer',
+        body: JSON.stringify({ code: entitlement.downloadCode }),
+      });
 
       if (response.status === 401 || response.status === 403) {
         const errorData = await response.json().catch(() => ({}));
+        const isExpired =
+          errorData.code === 'CODE_EXPIRED' || errorData.code === 'TOKEN_EXPIRED';
         setState('error');
         setError({
-          message:
-            errorData.code === 'TOKEN_EXPIRED'
-              ? 'Your 24-hour download link has expired. Use Report Recovery to request a fresh link.'
-              : 'Entitlement token expired or invalid. Please complete payment again or recover your report.',
-          code: errorData.code || 'TOKEN_INVALID_OR_EXPIRED',
+          message: isExpired
+            ? 'Your download code has expired. Use Report Recovery to request a fresh link.'
+            : 'Download code expired or invalid. Please complete payment again or recover your report.',
+          code: isExpired ? 'TOKEN_EXPIRED' : errorData.code || 'TOKEN_INVALID_OR_EXPIRED',
           retryable: true,
         });
         setIsLoading(false);
@@ -413,13 +428,13 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
   useEffect(() => {
     if (!isOpen) return;
     const params = new URLSearchParams(window.location.search);
-    const token = params.get('token');
+    const code = params.get('code');
     const sealId = params.get('sealId');
     const shortCode = params.get('shortCode');
-    if (token && sealId && shortCode) {
-      // Clean the URL
+    if (code && sealId && shortCode) {
+      // Clean the URL so opaque codes do not linger in browser history
       window.history.replaceState({}, document.title, window.location.pathname);
-      handlePaymentComplete(token, sealId, shortCode);
+      handlePaymentComplete(code, sealId, shortCode);
     }
   }, [isOpen, handlePaymentComplete]);
 

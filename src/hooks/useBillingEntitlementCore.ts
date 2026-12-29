@@ -50,6 +50,7 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { auth } from '@/lib/firebase';
 import { resolveApiUrl } from '@/utils/apiConfig';
+import { submitCheckoutPostForm } from '@/utils/checkoutFormSubmit';
 
 export interface BillingCheckoutUrls {
   returnUrl: string;
@@ -319,13 +320,20 @@ export function useBillingEntitlementCore({
         return true;
       }
 
-      // Live provider: open payment popup window
+      // Live provider: open payment popup window (POST form for PayFast, GET redirect for Stripe)
+      const isPostCheckout =
+        session.checkoutMethod === 'POST' &&
+        session.checkoutFormFields &&
+        typeof session.checkoutFormFields === 'object';
       const popup = window.open(
-        session.checkoutUrl,
+        isPostCheckout ? 'about:blank' : session.checkoutUrl,
         popupName,
         'width=650,height=750,menubar=no,toolbar=no,location=no,status=no'
       );
       popupRef.current = popup;
+      if (isPostCheckout) {
+        submitCheckoutPostForm(session.checkoutUrl, session.checkoutFormFields, popupName);
+      }
 
       // Start polling for payment completion
       return new Promise<boolean>((resolve) => {

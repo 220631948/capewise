@@ -537,6 +537,7 @@ import {
   RecoveryEmailRateLimiter,
   UNIFORM_RECOVERY_RESPONSE_MESSAGE,
 } from './src/services/commercial/CommercialRecoveryEmailService.ts';
+import { DownloadCodeService } from './src/services/commercial/DownloadCodeService.ts';
 import { canManageBilling, normalizeRole } from './src/lib/roles.ts';
 import { createRequireEntitlement } from "./src/server/requireEntitlement.ts";
 import { sectionalTitleService } from './src/services/property/SectionalTitleService.ts';
@@ -834,6 +835,17 @@ if (typeof setInterval !== 'undefined') {
 async function startServer() {
   const app = express();
   const isProduction = process.env.NODE_ENV === 'production';
+  const rawTrustProxy = (process.env.TRUST_PROXY ?? process.env.EXPRESS_TRUST_PROXY ?? '').trim();
+  if (rawTrustProxy && rawTrustProxy.toLowerCase() !== 'false' && rawTrustProxy !== '0') {
+    const parsedHops = Number(rawTrustProxy);
+    if (rawTrustProxy.toLowerCase() === 'true') {
+      app.set('trust proxy', 1);
+    } else if (Number.isInteger(parsedHops) && parsedHops > 0) {
+      app.set('trust proxy', parsedHops);
+    } else {
+      app.set('trust proxy', rawTrustProxy);
+    }
+  }
   let cspNonce: string | undefined;
   let contentSecurityPolicy: string;
   if (isProduction) {
@@ -2947,12 +2959,12 @@ async function startServer() {
           });
         }
         const subStore = new SubscriptionStore({ db });
-        const existingSub = await subStore.getSubscription(tenantId).catch(() => null);
-        if (existingSub?.gatewaySubscriptionToken) {
+        const existingMandate = await subStore.getMandate(tenantId).catch(() => null);
+        if (existingMandate?.gatewaySubscriptionToken) {
           await subStore.recordPendingPlanReplacement(
             tenantId,
             body.planId,
-            existingSub.gatewaySubscriptionToken
+            existingMandate.gatewaySubscriptionToken
           );
         }
         const session = await paymentService.createSubscriptionCheckoutSession({
@@ -3033,6 +3045,8 @@ async function startServer() {
       return res.json({
         sessionId: session.sessionId,
         checkoutUrl: session.checkoutUrl,
+        checkoutMethod: session.checkoutMethod ?? 'GET',
+        ...(session.checkoutFormFields ? { checkoutFormFields: session.checkoutFormFields } : {}),
         amountZar: session.amountZar,
         currency: session.currency,
         profile: session.profile,
@@ -3072,14 +3086,17 @@ async function startServer() {
       // only verifiable against a real PSP. Without one this route must fail
       // closed instead of writing entitlement records from anonymous requests
       // (the `?? true` this replaces treated a missing provider as verified).
-      const provider = (paymentService as any).provider;
+      const provider = paymentService.getProvider();
       if (!provider || provider instanceof MockPaymentProvider) {
         return res.status(503).json({
           error: 'Payment gateway not configured',
           code: 'PSP_NOT_CONFIGURED',
         });
       }
-      const isValid = await paymentService.verifyWebhookSignature(req.headers, payload);
+      const isValid = await paymentService.verifyWebhookSignature(req.headers, payload, {
+        remoteIp: req.ip || req.socket?.remoteAddress,
+        trustProxy: Boolean(app.get('trust proxy')),
+      });
       if (!isValid) {
         return res.status(400).json({ error: "Invalid payment signature" });
       }
@@ -3096,6 +3113,11 @@ async function startServer() {
         const rawStatus = String(payload.payment_status || payload.status || 'FAILED').toUpperCase();
         const normalizedStatus =
           rawStatus === 'COMPLETE' ? 'COMPLETE' : rawStatus === 'CANCELLED' ? 'CANCELLED' : 'FAILED';
+        const rawSubAmount = payload.amount_gross ?? payload.amountZar;
+        const parsedSubAmount =
+          rawSubAmount !== undefined && rawSubAmount !== null && String(rawSubAmount).trim() !== ''
+            ? Number(rawSubAmount)
+            : NaN;
 
         const processor = new SubscriptionWebhookProcessor({
           db,
@@ -3111,7 +3133,7 @@ async function startServer() {
             gatewayPaymentId,
             gatewayId: provider.name || 'payfast',
             status: normalizedStatus,
-            amountZar: Number(payload.amount_gross || payload.amountZar || 0),
+            amountZar: parsedSubAmount,
             subscriptionToken: typeof payload.token === 'string' ? payload.token : null,
           }),
           new Promise<never>((_, reject) =>
@@ -3122,18 +3144,25 @@ async function startServer() {
         if (!subResult.success && subResult.message === 'INVALID_PLAN_TIER') {
           return res.status(400).json({ error: 'Invalid subscription plan tier', code: 'INVALID_PLAN_TIER' });
         }
+        if (!subResult.success && subResult.message === 'AMOUNT_MISMATCH') {
+          return res.status(400).json({ error: 'Payment amount mismatch', code: 'AMOUNT_MISMATCH' });
+        }
 
         return res.status(200).json({
           received: true,
           success: subResult.success,
           alreadyProcessed: subResult.alreadyProcessed,
-          subscription: subResult.subscription,
+          subscription: sanitizeSubscriptionForClient(subResult.subscription),
           invoiceNumber: subResult.transaction?.invoiceNumber,
         });
       }
 
       const pspReference = payload.m_payment_id || payload.pspReference || payload.pf_payment_id || `pf_${Date.now()}`;
-      const amountZar = Number(payload.amount_gross || payload.amountZar || 199);
+      const rawCommercialAmount = payload.amount_gross ?? payload.amountZar;
+      const amountZar =
+        rawCommercialAmount !== undefined && rawCommercialAmount !== null && String(rawCommercialAmount).trim() !== ''
+          ? Number(rawCommercialAmount)
+          : NaN;
       const status = (payload.payment_status === 'COMPLETE' || payload.status === 'COMPLETE') ? 'COMPLETE' : (payload.status || 'FAILED');
       const buyerEmail = payload.email_address || payload.buyerEmail || 'buyer@example.com';
       const custom_str1 = payload.custom_str1 || payload.uid;
@@ -3161,11 +3190,14 @@ async function startServer() {
         ),
       ]);
 
+      if (!result.success && result.message === 'AMOUNT_MISMATCH') {
+        return res.status(400).json({ error: 'Payment amount mismatch', code: 'AMOUNT_MISMATCH' });
+      }
+
       return res.status(200).json({
         received: true,
         success: result.success,
         alreadyProcessed: result.alreadyProcessed,
-        entitlementToken: result.entitlementToken,
       });
     } catch (err) {
       console.error('[Billing] Webhook error:', err);
@@ -3274,8 +3306,9 @@ async function startServer() {
 
     try {
       const subStore = new SubscriptionStore({ db });
-      const [storedSub, tenantSnap] = await Promise.all([
+      const [storedSub, storedMandate, tenantSnap] = await Promise.all([
         subStore.getSubscription(tenantId),
+        subStore.getMandate(tenantId).catch(() => null),
         db.collection('tenants').doc(tenantId).get(),
       ]);
 
@@ -3286,6 +3319,9 @@ async function startServer() {
       const subscription = storedSub
         ? sanitizeSubscriptionForClient({
             ...storedSub,
+            hasGatewayMandate:
+              Boolean(storedSub.hasGatewayMandate) ||
+              Boolean(storedMandate?.gatewaySubscriptionToken?.trim()),
             maxUsers: storedSub.maxUsers ?? plan.maxUsers,
             monthlyPriceZar: storedSub.monthlyPriceZar ?? plan.monthlyPriceZar,
             cancelAtPeriodEnd: Boolean(storedSub.cancelAtPeriodEnd),
@@ -3381,7 +3417,8 @@ async function startServer() {
           });
         }
 
-        const token = existing.gatewaySubscriptionToken?.trim() || '';
+        const mandate = await subStore.getMandate(tenantId);
+        const token = mandate?.gatewaySubscriptionToken?.trim() || '';
         let requiresManualReconciliation = false;
 
         if (token) {
@@ -3498,7 +3535,8 @@ async function startServer() {
           });
         }
 
-        const token = existing.gatewaySubscriptionToken?.trim() || '';
+        const mandate = await subStore.getMandate(tenantId);
+        const token = mandate?.gatewaySubscriptionToken?.trim() || '';
         if (token) {
           const provider = resolvePaymentProvider(process.env);
           if (!provider || typeof provider.unpauseSubscription !== 'function') {
@@ -3637,7 +3675,8 @@ async function startServer() {
         }
 
         const { decodedToken, identity } = (req as AuthedRequest).auth;
-        const existingToken = existing?.gatewaySubscriptionToken?.trim() || '';
+        const mandate = await subStore.getMandate(tenantId);
+        const existingToken = mandate?.gatewaySubscriptionToken?.trim() || '';
 
         // Path A: In-place PayFast recurring mandate update when an active paid mandate token exists
         if (
@@ -7340,6 +7379,9 @@ async function startServer() {
   // 4b-ii. Order fulfillment status polling for /commercial/success return page.
   app.get('/api/commercial/orders/:reference/status', planningLimiter, async (req, res) => {
     try {
+      res.setHeader('Cache-Control', 'no-store');
+      res.setHeader('Referrer-Policy', 'no-referrer');
+
       const reference = String(req.params.reference || '').trim();
       if (!reference) {
         return res.status(400).json({ error: 'Valid order reference is required', code: 'INVALID_REFERENCE' });
@@ -7374,18 +7416,33 @@ async function startServer() {
         if (seal) shortCode = seal.shortCode;
       }
 
+      let downloadCode: string | undefined;
+      let downloadCodeExpiresAt: string | undefined;
+      const orderExpiresAtMs = txData.expiresAt ? Date.parse(String(txData.expiresAt)) : NaN;
+      const orderWindowActive = !Number.isFinite(orderExpiresAtMs) || orderExpiresAtMs > Date.now();
+      if (txData.status === 'PAID' && sealId && orderWindowActive) {
+        const downloadCodes = new DownloadCodeService(db as any);
+        const issued = await downloadCodes.issueDownloadCode({
+          sealId,
+          orderId: txData.pspReference ? String(txData.pspReference) : undefined,
+          ttlMinutes: 15,
+        });
+        downloadCode = issued.code;
+        downloadCodeExpiresAt = issued.expiresAt;
+      }
+
       res.json({
         status: txData.status || 'PENDING',
         sealId,
         shortCode,
-        entitlementToken: txData.entitlementToken,
+        downloadCode,
+        downloadCodeExpiresAt,
         erfNumber: txData.erfNumber,
         suburb: txData.suburb,
         profile: txData.profile,
-        downloadUrl:
-          sealId && txData.entitlementToken
-            ? `/api/commercial/artifacts/${sealId}/download?token=${encodeURIComponent(txData.entitlementToken)}`
-            : undefined,
+        downloadUrl: sealId
+          ? `/api/commercial/artifacts/${encodeURIComponent(sealId)}/download`
+          : undefined,
       });
     } catch (err) {
       planningError(res, err);
@@ -7393,7 +7450,7 @@ async function startServer() {
   });
 
   // 4c. Payment webhook — verifies signature, builds sealed PDF, saves seal,
-  // uploads exact PDF bytes to Azure Blob Storage, and issues 24hr entitlement token.
+  // uploads exact PDF bytes to Azure Blob Storage, and records 24hr entitlement.
   // Idempotent: duplicate webhook delivery short-circuits with alreadyProcessed=true.
   app.post('/api/commercial/webhook/payment', async (req, res) => {
     try {
@@ -7404,6 +7461,10 @@ async function startServer() {
       if (!gateway) {
         return res.status(503).json({ error: 'Payment gateway not configured', code: 'PSP_NOT_CONFIGURED' });
       }
+      const provider = gateway.getProvider();
+      if (!provider || provider instanceof MockPaymentProvider) {
+        return res.status(503).json({ error: 'Payment gateway not configured', code: 'PSP_NOT_CONFIGURED' });
+      }
 
       // Normalize both PayFast ITN form payloads and JSON webhook payloads
       const normalizedStatus = String(rawBody.payment_status || rawBody.status || '').trim().toUpperCase();
@@ -7411,7 +7472,11 @@ async function startServer() {
       const sessionId = String(
         rawBody.sessionId || (rawBody.m_payment_id ? `pf_${rawBody.m_payment_id}` : '')
       ).trim();
-      const amountZar = Number(rawBody.amount_gross ?? rawBody.amountZar ?? 0);
+      const rawAmount = rawBody.amount_gross ?? rawBody.amountZar;
+      const amountZar =
+        rawAmount !== undefined && rawAmount !== null && String(rawAmount).trim() !== ''
+          ? Number(rawAmount)
+          : NaN;
       const buyerEmail = String(rawBody.email_address || rawBody.buyerEmail || '').trim();
       const erfNumber = String(rawBody.custom_str1 || rawBody.erfNumber || '').trim();
       const suburb = String(rawBody.custom_str2 || rawBody.suburb || 'Cape Town').trim();
@@ -7421,9 +7486,16 @@ async function startServer() {
           : 'TIER_1_FACTUAL'
       ) as 'TIER_1_FACTUAL' | 'TIER_2_FEASIBILITY';
       const sg26 = rawBody.custom_str4 || rawBody.sg26 ? String(rawBody.custom_str4 || rawBody.sg26).trim() : undefined;
+      const priorPaidAmountZar =
+        rawBody.priorPaidAmountZar !== undefined && rawBody.priorPaidAmountZar !== null
+          ? Number(rawBody.priorPaidAmountZar)
+          : undefined;
 
-      // Verify cryptographic signature via the configured payment provider
-      const signatureValid = await gateway.verifyWebhookSignature(headers, rawBody);
+      // Verify cryptographic signature, source IP, merchant_id, and PayFast server confirmation
+      const signatureValid = await gateway.verifyWebhookSignature(headers, rawBody, {
+        remoteIp: req.ip || req.socket?.remoteAddress,
+        trustProxy: Boolean(app.get('trust proxy')),
+      });
       if (!signatureValid) {
         return res.status(401).json({ error: 'Invalid webhook signature', code: 'INVALID_WEBHOOK_SIGNATURE' });
       }
@@ -7432,12 +7504,17 @@ async function startServer() {
         return res.status(400).json({ error: 'PAYMENT_NOT_COMPLETE', code: 'PAYMENT_NOT_COMPLETE' });
       }
 
+      const expectedPrice = gateway.calculatePriceZar(profile, priorPaidAmountZar);
+      if (!Number.isFinite(amountZar) || Math.abs(amountZar - expectedPrice.amountZar) > 0.01) {
+        return res.status(400).json({ error: 'Payment amount mismatch', code: 'AMOUNT_MISMATCH' });
+      }
+
       const db = getDb();
       if (!db) {
         return res.status(503).json({ error: 'Seal ledger is unreachable', code: 'SEAL_STORE_UNAVAILABLE' });
       }
 
-      // Idempotency fast-path: if already processed, return existing entitlement without rebuilding PDF
+      // Idempotency fast-path: if already processed, return without rebuilding PDF or exposing entitlementToken
       if (pspReference) {
         const existingTx = await db.collection('commercial_transactions').doc(pspReference).get();
         if (existingTx.exists) {
@@ -7447,7 +7524,6 @@ async function startServer() {
               success: true,
               alreadyProcessed: true,
               message: 'Transaction already processed',
-              entitlementToken: existingData.entitlementToken,
               sealId: existingData.sealId,
               orderId: existingData.orderId || existingData.pspReference,
               downloadUrl: existingData.sealId
@@ -7502,6 +7578,7 @@ async function startServer() {
         erfNumber: fulfilled.sealRecord.erfNumber,
         suburb: fulfilled.sealRecord.allotmentArea,
         profile,
+        priorPaidAmountZar,
         uid: rawBody.uid,
         sg26: fulfilled.sealRecord.parcelId,
         sealId: fulfilled.sealRecord.id,
@@ -7509,6 +7586,9 @@ async function startServer() {
       };
 
       const result = await gateway.processWebhookPayment(payload as any);
+      if (!result.success && result.message === 'AMOUNT_MISMATCH') {
+        return res.status(400).json({ error: 'Payment amount mismatch', code: 'AMOUNT_MISMATCH' });
+      }
 
       // Record in TransactionLedger for append-only audit trail (idempotent on gatewayPaymentId)
       try {
@@ -7536,7 +7616,6 @@ async function startServer() {
         success: result.success,
         alreadyProcessed: result.alreadyProcessed,
         message: result.message,
-        entitlementToken: result.entitlementToken,
         sealId: fulfilled.sealRecord.id,
         shortCode: fulfilled.sealRecord.shortCode,
         orderId: result.orderId,
@@ -7632,50 +7711,30 @@ async function startServer() {
     }
   });
 
-  // 4e. Artifact download — validates 24hr entitlement token, streams sealed PDF from Azure Blob Storage.
-  app.get('/api/commercial/artifacts/:sealId/download', planningLimiter, async (req, res) => {
+  // 4e. Artifact download — rejects GET ?token= to prevent URL PII/credential leaks;
+  // validates opaque short-lived redemption codes via POST body and streams sealed PDF.
+  app.get('/api/commercial/artifacts/:sealId/download', planningLimiter, (_req, res) => {
+    res.setHeader('Allow', 'POST');
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('Referrer-Policy', 'no-referrer');
+    return res.status(405).json({
+      error: 'Direct GET downloads with query tokens are disabled. Submit your redemption code via POST.',
+      code: 'METHOD_NOT_ALLOWED',
+    });
+  });
+
+  app.post('/api/commercial/artifacts/:sealId/download', planningLimiter, async (req, res) => {
     try {
+      res.setHeader('Cache-Control', 'private, no-store');
+      res.setHeader('Referrer-Policy', 'no-referrer');
+
       const sealId = String(req.params.sealId || '').trim();
-      const token = String(req.query.token || '').trim();
+      const code = typeof req.body?.code === 'string' ? req.body.code.trim() : '';
       if (!sealId) {
         return res.status(400).json({ error: 'sealId is required', code: 'MISSING_SEAL_ID' });
       }
-      if (!token) {
-        return res.status(401).json({ error: 'Entitlement token required', code: 'TOKEN_REQUIRED' });
-      }
-
-      const gateway = getPaymentGateway();
-      if (!gateway) {
-        return res.status(503).json({ error: 'Payment gateway not configured', code: 'PSP_NOT_CONFIGURED' });
-      }
-      const verification = gateway.verifyEntitlementToken(token);
-      if (!verification.valid) {
-        if (verification.reason === 'TOKEN_EXPIRED') {
-          const recoveryPath = `/support/report-recovery?reason=TOKEN_EXPIRED&sealId=${encodeURIComponent(sealId)}`;
-          const acceptHeader = String(req.headers.accept || '');
-          if (acceptHeader.includes('text/html') && !acceptHeader.includes('application/json')) {
-            return res.redirect(302, recoveryPath);
-          }
-          return res.status(403).json({
-            error: 'Download link has expired after the 24-hour entitlement window.',
-            code: 'TOKEN_EXPIRED',
-            reason: 'TOKEN_EXPIRED',
-            recoveryPath,
-          });
-        }
-        return res.status(401).json({
-          error: 'Token invalid or expired',
-          code: 'TOKEN_INVALID_OR_EXPIRED',
-          reason: verification.reason,
-        });
-      }
-
-      // Verify token's sealId matches the requested sealId
-      if (verification.sealId && verification.sealId !== sealId) {
-        return res.status(403).json({
-          error: 'Token seal mismatch',
-          code: 'TOKEN_SEAL_MISMATCH',
-        });
+      if (!code) {
+        return res.status(401).json({ error: 'Download redemption code required', code: 'DOWNLOAD_CODE_REQUIRED' });
       }
 
       const db = getDb();
@@ -7683,6 +7742,31 @@ async function startServer() {
         return res.status(503).json({
           error: 'Seal ledger is unreachable',
           code: 'SEAL_STORE_UNAVAILABLE',
+        });
+      }
+
+      const downloadCodes = new DownloadCodeService(db as any);
+      const verification = await downloadCodes.verifyDownloadCode({ sealId, code });
+      if (!verification.valid) {
+        if (verification.reason === 'CODE_EXPIRED') {
+          const recoveryPath = `/support/report-recovery?reason=TOKEN_EXPIRED&sealId=${encodeURIComponent(sealId)}`;
+          return res.status(403).json({
+            error: 'Download code has expired. Request a fresh download link on Report Recovery.',
+            code: 'TOKEN_EXPIRED',
+            reason: 'CODE_EXPIRED',
+            recoveryPath,
+          });
+        }
+        if (verification.reason === 'SEAL_MISMATCH') {
+          return res.status(403).json({
+            error: 'Download code does not match the requested seal',
+            code: 'TOKEN_SEAL_MISMATCH',
+          });
+        }
+        return res.status(401).json({
+          error: 'Download code is invalid or expired',
+          code: 'TOKEN_INVALID_OR_EXPIRED',
+          reason: verification.reason,
         });
       }
 
@@ -7726,6 +7810,7 @@ async function startServer() {
       res.setHeader('Content-Length', String(verifiedPdfBytes.length));
       res.setHeader('X-Content-Type-Options', 'nosniff');
       res.setHeader('Cache-Control', 'private, no-store');
+      res.setHeader('Referrer-Policy', 'no-referrer');
       res.setHeader('X-CapeWise-Seal-Id', seal.id);
       res.setHeader('X-CapeWise-Short-Code', seal.shortCode);
       return res.status(200).send(verifiedPdfBytes);
@@ -7794,19 +7879,18 @@ async function startServer() {
           .find((tx: Record<string, unknown>) => String(tx.buyerEmail || '').trim().toLowerCase() === buyerEmail);
 
         if (matchedTx) {
-          const freshToken = gateway.issueEntitlementToken({
+          const downloadCodes = new DownloadCodeService(db as any);
+          const issued = await downloadCodes.issueDownloadCode({
             sealId: seal.id,
-            buyerEmail,
-            sg26: seal.parcelId,
-            profile: matchedTx.profile as DossierProfile,
-            durationHours: 1,
+            orderId: matchedTx.pspReference ? String(matchedTx.pspReference) : undefined,
+            ttlMinutes: 60,
           });
-          const apiBaseUrl = (
-            process.env.API_BASE_URL ||
+          const appBaseUrl = (
             process.env.APP_BASE_URL ||
+            process.env.API_BASE_URL ||
             'https://capewise.co.za'
           ).replace(/\/$/, '');
-          const downloadUrl = `${apiBaseUrl}/api/commercial/artifacts/${encodeURIComponent(seal.id)}/download?token=${encodeURIComponent(freshToken)}`;
+          const downloadUrl = `${appBaseUrl}/commercial/success?sealId=${encodeURIComponent(seal.id)}&shortCode=${encodeURIComponent(seal.shortCode)}&code=${encodeURIComponent(issued.code)}`;
           const recoveryEmailService = new CommercialRecoveryEmailService({ db });
           try {
             await recoveryEmailService.deliverRecoveryLink({
@@ -7826,7 +7910,9 @@ async function startServer() {
       }
 
       // Always return one uniform response so callers cannot enumerate purchases
-      // or obtain an entitlement token without proving email ownership.
+      // or obtain a redemption code without proving email ownership.
+      res.setHeader('Cache-Control', 'no-store');
+      res.setHeader('Referrer-Policy', 'no-referrer');
       return res.status(200).json({
         accepted: true,
         message: UNIFORM_RECOVERY_RESPONSE_MESSAGE,

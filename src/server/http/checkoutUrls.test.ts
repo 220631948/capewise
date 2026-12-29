@@ -305,12 +305,14 @@ test('PayFastPaymentProvider.createSession enforces defense-in-depth validation 
     notifyUrl: 'https://capewise.co.za/api/commercial/webhook/payment',
   });
   const parsedCheckout = new URL(validSession.checkoutUrl);
+  assert.equal(parsedCheckout.search, '', 'PayFast checkoutUrl must not carry query parameters');
+  assert.equal(validSession.checkoutMethod, 'POST');
   assert.equal(
-    parsedCheckout.searchParams.get('cancel_url'),
+    validSession.checkoutFormFields?.cancel_url,
     'https://capewise.co.za/commercial/cancel?erfNumber=1234',
   );
   assert.equal(
-    parsedCheckout.searchParams.get('notify_url'),
+    validSession.checkoutFormFields?.notify_url,
     'https://capewise.co.za/api/commercial/webhook/payment',
   );
 });
@@ -397,19 +399,26 @@ test(
         }),
       });
       assert.equal(acceptedRes.status, 200);
-      const acceptedBody = (await acceptedRes.json()) as { checkoutUrl: string };
+      const acceptedBody = (await acceptedRes.json()) as {
+        checkoutUrl: string;
+        checkoutMethod?: string;
+        checkoutFormFields?: Record<string, string>;
+      };
       const checkoutUrl = new URL(acceptedBody.checkoutUrl);
+      assert.equal(checkoutUrl.search, '', 'PayFast checkoutUrl must have zero query parameters');
+      assert.equal(acceptedBody.checkoutMethod, 'POST');
       assert.equal(
-        checkoutUrl.searchParams.get('notify_url'),
+        acceptedBody.checkoutFormFields?.notify_url,
         'https://capewise.co.za/api/commercial/webhook/payment',
       );
       assert.equal(
-        checkoutUrl.searchParams.get('cancel_url'),
+        acceptedBody.checkoutFormFields?.cancel_url,
         'https://capewise.co.za/commercial/cancel?erfNumber=1234',
       );
       assert.ok(
-        !acceptedBody.checkoutUrl.includes('example.invalid'),
-        'signed checkoutUrl must never contain spoofed Host domain',
+        !acceptedBody.checkoutUrl.includes('example.invalid') &&
+          !acceptedBody.checkoutUrl.includes('email_address'),
+        'signed checkoutUrl must never contain spoofed Host domain or buyer PII',
       );
     } finally {
       child.kill('SIGTERM');

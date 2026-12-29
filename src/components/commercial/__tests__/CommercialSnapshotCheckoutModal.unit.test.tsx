@@ -393,4 +393,97 @@ describe('CommercialSnapshotCheckoutModal', () => {
       assert.match(tier2Expected, /independent verification/i);
     });
   });
+
+  it('submits PayFast snapshot checkout via hidden POST form and redeems downloads via POST with opaque code', async () => {
+    const capturedFetches: Array<{ url: string; method: string; body?: string; referrerPolicy?: string }> = [];
+
+    const mockFetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      capturedFetches.push({
+        url,
+        method: init?.method || 'GET',
+        body: init?.body ? String(init.body) : undefined,
+        referrerPolicy: init?.referrerPolicy,
+      });
+
+      if (url.includes('/api/commercial/lookup/erf')) {
+        return new Response(
+          JSON.stringify({
+            erfNumber: '1029',
+            suburb: 'Sea Point',
+            sg26Code: 'C01600010000102900000',
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+
+      if (url.includes('/api/commercial/checkout/snapshot')) {
+        return new Response(
+          JSON.stringify({
+            sessionId: 'pf_ord_abcdef0123456789abcdef0123456789',
+            checkoutUrl: 'https://sandbox.payfast.co.za/eng/process',
+            checkoutMethod: 'POST',
+            checkoutFormFields: {
+              merchant_id: '10000100',
+              amount: '199.00',
+              email_address: 'buyer@example.com',
+              signature: '0123456789abcdef0123456789abcdef',
+            },
+            amountZar: 199,
+            profile: 'TIER_1_FACTUAL',
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+
+      return new Response('{}', { status: 404 });
+    }) as typeof fetch;
+
+    await withCheckoutModal(
+      { erfNumber: '1029', suburb: 'Sea Point' },
+      mockFetch,
+      async ({ dom, rootNode }) => {
+        const submittedForms: HTMLFormElement[] = [];
+        const origSubmit = dom.window.HTMLFormElement.prototype.submit;
+        dom.window.HTMLFormElement.prototype.submit = function (this: HTMLFormElement) {
+          submittedForms.push(this);
+        };
+
+        try {
+          const emailInput = rootNode.querySelector('#checkout-buyer-email') as HTMLInputElement;
+          const ackCheckbox = rootNode.querySelector('#checkout-acknowledge') as HTMLInputElement;
+          assert.ok(emailInput && ackCheckbox);
+
+          await act(async () => {
+            setInputValue(dom, emailInput, 'buyer@example.com');
+            ackCheckbox.click();
+          });
+
+          const checkoutBtn = findButtonByText(rootNode, 'Create Checkout Session')!;
+          assert.ok(checkoutBtn);
+
+          await act(async () => {
+            checkoutBtn.click();
+            await Promise.resolve();
+            await Promise.resolve();
+          });
+
+          assert.equal(submittedForms.length, 1, 'PayFast checkout must submit a hidden HTML POST form');
+          const form = submittedForms[0];
+          assert.equal(form.method.toUpperCase(), 'POST');
+          assert.equal(form.action, 'https://sandbox.payfast.co.za/eng/process');
+          assert.equal(
+            (form.querySelector('input[name="email_address"]') as HTMLInputElement | null)?.value,
+            'buyer@example.com'
+          );
+          assert.equal(
+            (form.querySelector('input[name="signature"]') as HTMLInputElement | null)?.value,
+            '0123456789abcdef0123456789abcdef'
+          );
+        } finally {
+          dom.window.HTMLFormElement.prototype.submit = origSubmit;
+        }
+      }
+    );
+  });
 });

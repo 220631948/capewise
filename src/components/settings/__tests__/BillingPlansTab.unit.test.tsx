@@ -13,7 +13,7 @@ import assert from 'node:assert/strict';
 import React, { act } from 'react';
 import { JSDOM } from 'jsdom';
 import { auth } from '@/lib/firebase';
-import { BillingPlansTab, type BillingPlansTabProps } from '@/components/settings/BillingPlansTab';
+import type { BillingPlansTabProps } from '@/components/settings/BillingPlansTab';
 import { listPublicPlans } from '@/services/billing/planCatalog';
 
 async function withBillingTabDom(
@@ -25,6 +25,26 @@ async function withBillingTabDom(
   const dom = new JSDOM('<!doctype html><html><body><div id="app"></div></body></html>', {
     url: 'http://localhost/app/settings?tab=billing',
   });
+
+  const extraKeys = [
+    'EventTarget',
+    'Event',
+    'CustomEvent',
+    'NodeFilter',
+    'Node',
+    'Element',
+    'HTMLElement',
+    'HTMLInputElement',
+    'HTMLFormElement',
+    'SVGElement',
+    'MutationObserver',
+  ] as const;
+  const g = globalThis as Record<string, unknown>;
+  const savedExtra = new Map<string, unknown>();
+  for (const key of extraKeys) {
+    savedExtra.set(key, g[key]);
+    g[key] = (dom.window as unknown as Record<string, unknown>)[key];
+  }
 
   const prevWindow = globalThis.window;
   const prevDocument = globalThis.document;
@@ -51,6 +71,7 @@ async function withBillingTabDom(
   };
 
   const { createRoot } = await import('react-dom/client');
+  const { BillingPlansTab } = await import('@/components/settings/BillingPlansTab');
   const container = dom.window.document.getElementById('app')!;
   const root = createRoot(container);
 
@@ -76,6 +97,9 @@ async function withBillingTabDom(
     (globalThis as Record<string, unknown>).requestAnimationFrame = prevRaf;
     (globalThis as Record<string, unknown>).cancelAnimationFrame = prevCaf;
     (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = prevAct;
+    for (const key of extraKeys) {
+      g[key] = savedExtra.get(key);
+    }
     dom.window.close();
   }
 }
@@ -326,6 +350,103 @@ describe('BillingPlansTab UI states', () => {
         assert.equal(headers.length, 7, 'Invoice history table must render 7 column headers');
         for (const th of headers) {
           assert.equal(th.getAttribute('scope'), 'col', `Header "${th.textContent}" must declare scope="col"`);
+        }
+      }
+    );
+  });
+
+  it('submits PayFast recurring checkout via a hidden POST form instead of GET query-string redirect', async () => {
+    const mockFetch: typeof fetch = async (input: any) => {
+      const url = String(input);
+      if (url.includes('/api/billing/subscription')) {
+        return new Response(
+          JSON.stringify({
+            subscription: {
+              tenantId: 'tenant-1',
+              planId: 'free',
+              status: 'active',
+              currentPeriodStart: null,
+              currentPeriodEnd: null,
+              exportQuota: 3,
+              exportsUsed: 0,
+              maxUsers: 2,
+              monthlyPriceZar: 0,
+              cancelAtPeriodEnd: false,
+            },
+            seatUsage: { currentUsers: 1, maxUsers: 2 },
+            plans: listPublicPlans(),
+            pspConfigured: true,
+          }),
+          { status: 200 }
+        );
+      }
+      if (url.includes('/api/billing/invoices')) {
+        return new Response(JSON.stringify({ invoices: [] }), { status: 200 });
+      }
+      if (url.includes('/api/billing/create-checkout-session')) {
+        return new Response(
+          JSON.stringify({
+            sessionId: 'pf_sub_test_1',
+            checkoutUrl: 'https://sandbox.payfast.co.za/eng/process',
+            checkoutMethod: 'POST',
+            checkoutFormFields: {
+              merchant_id: '10000100',
+              amount: '299.00',
+              email_address: 'owner@alpha.co.za',
+              signature: '0123456789abcdef0123456789abcdef',
+            },
+          }),
+          { status: 200 }
+        );
+      }
+      return new Response('{}', { status: 404 });
+    };
+
+    await withBillingTabDom(
+      { tenantId: 'tenant-1', tenantName: 'Alpha', canManageBilling: true },
+      mockFetch,
+      async ({ dom, container }) => {
+        // Spy on HTMLFormElement.prototype.submit
+        const submittedForms: HTMLFormElement[] = [];
+        const origSubmit = dom.window.HTMLFormElement.prototype.submit;
+        dom.window.HTMLFormElement.prototype.submit = function (this: HTMLFormElement) {
+          submittedForms.push(this);
+        };
+
+        try {
+          const upgradeBtn = container.querySelector('[data-testid="plan-action-pro"]') as HTMLButtonElement | null;
+          assert.ok(upgradeBtn, 'Upgrade to Pro button must render');
+
+          await act(async () => {
+            upgradeBtn.click();
+            await Promise.resolve();
+          });
+
+          // Confirm in the ConfirmDialog
+          const buttons = Array.from(
+            dom.window.document.body.querySelectorAll('button')
+          ) as HTMLButtonElement[];
+          const confirmBtn = buttons.find((b) =>
+            /Continue to PayFast|Confirm/i.test(b.textContent || '')
+          );
+          assert.ok(confirmBtn, 'Confirm button must render in plan change dialog');
+
+          await act(async () => {
+            confirmBtn.click();
+            await Promise.resolve();
+            await Promise.resolve();
+          });
+
+          assert.equal(submittedForms.length, 1, 'PayFast checkout must submit a hidden HTML POST form');
+          const form = submittedForms[0];
+          assert.equal(form.method.toUpperCase(), 'POST');
+          assert.equal(form.action, 'https://sandbox.payfast.co.za/eng/process');
+          const emailInput = form.querySelector('input[name="email_address"]') as HTMLInputElement | null;
+          const sigInput = form.querySelector('input[name="signature"]') as HTMLInputElement | null;
+          assert.equal(emailInput?.value, 'owner@alpha.co.za');
+          assert.equal(sigInput?.value, '0123456789abcdef0123456789abcdef');
+        } finally {
+          dom.window.HTMLFormElement.prototype.submit = origSubmit;
         }
       }
     );

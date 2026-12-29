@@ -626,6 +626,20 @@ service cloud.firestore {
     match /subscriptions/{tenantId} {
       allow read: if isAuth() && (request.auth.token.tenantId == tenantId || isSuperAdmin());
       allow write: if false; // Server-only via Admin SDK
+
+      // Server-only recurring gateway mandate tokens — never readable or writable by clients
+      match /private/mandate {
+        allow read, write: if false; // Server-only via Admin SDK
+      }
+
+      match /private/{docId} {
+        allow read, write: if false; // Server-only via Admin SDK
+      }
+    }
+
+    // ─── Commercial Download Redemption Codes (server Admin SDK only) ──
+    match /commercial_download_codes/{codeHash} {
+      allow read, write: if false; // Server-only via Admin SDK
     }
 
     // ─── Commercial Transactions Ledger (super_admin read only, server writes) ──

@@ -137,3 +137,43 @@ test('SubscriptionStore: resetBillingCycleUsage resets usage and updates period'
   assert.equal(sub.currentPeriodStart, '2026-10-15T00:00:00Z');
   assert.equal(sub.currentPeriodEnd, '2026-11-15T00:00:00Z');
 });
+
+test('SubscriptionStore: stores gateway mandate tokens in private/mandate subcollection and supports legacy fallback', async () => {
+  const fakeDb = createFakeFirestore();
+  const subStore = new SubscriptionStore({ db: fakeDb as any });
+
+  await subStore.upsertSubscription({
+    tenantId: 'tenant-mandate',
+    planId: 'pro',
+    status: 'active',
+    currentPeriodStart: '2026-12-01T00:00:00Z',
+    currentPeriodEnd: '2027-01-01T00:00:00Z',
+    exportQuota: 50,
+    exportsUsed: 0,
+    gatewaySubscriptionToken: 'tok_mandate_pro',
+    updatedAt: '2026-12-01T00:00:00Z',
+  });
+
+  // Raw /subscriptions/{tenantId} doc must NOT contain raw gateway tokens
+  const rawSub = fakeDb._rawStore.get('subscriptions/tenant-mandate');
+  assert.ok(rawSub);
+  assert.equal(rawSub.gatewaySubscriptionToken, undefined);
+  assert.equal(rawSub.previousGatewaySubscriptionToken, undefined);
+  assert.equal(rawSub.hasGatewayMandate, true);
+
+  // Private mandate doc must hold the raw token
+  const mandate = await subStore.getMandate('tenant-mandate');
+  assert.equal(mandate?.gatewaySubscriptionToken, 'tok_mandate_pro');
+
+  // Legacy fallback: a tenant whose token was previously stored on /subscriptions/{tenantId}
+  fakeDb._rawStore.set('subscriptions/tenant-legacy', {
+    tenantId: 'tenant-legacy',
+    planId: 'team',
+    status: 'active',
+    gatewaySubscriptionToken: 'tok_legacy_team',
+    previousGatewaySubscriptionToken: 'tok_legacy_prev',
+  });
+  const legacyMandate = await subStore.getMandate('tenant-legacy');
+  assert.equal(legacyMandate?.gatewaySubscriptionToken, 'tok_legacy_team');
+  assert.equal(legacyMandate?.previousGatewaySubscriptionToken, 'tok_legacy_prev');
+});

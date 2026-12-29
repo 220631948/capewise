@@ -34,7 +34,15 @@
  */
 
 import { PLAN_CATALOG, calculateVatBreakdownZar, isPaidPlanTier } from './planCatalog.js';
-import type { PaymentTransactionRecord, PlanTier, SubscriptionRecord } from './types.js';
+import { getSubscriptionMandateDocRef } from './SubscriptionStore.js';
+import type {
+  PaymentTransactionRecord,
+  PlanTier,
+  SubscriptionMandateRecord,
+  SubscriptionRecord,
+} from './types.js';
+
+const AMOUNT_TOLERANCE_ZAR = 0.01;
 
 export interface SubscriptionWebhookInput {
   tenantId: string;
@@ -142,6 +150,19 @@ export class SubscriptionWebhookProcessor {
       };
     }
 
+    if (
+      typeof input.amountZar !== 'number' ||
+      !Number.isFinite(input.amountZar) ||
+      Math.abs(input.amountZar - plan.monthlyPriceZar) > AMOUNT_TOLERANCE_ZAR
+    ) {
+      return {
+        success: false,
+        alreadyProcessed: false,
+        message: 'AMOUNT_MISMATCH',
+      };
+    }
+
+    const mandateRef = getSubscriptionMandateDocRef(this.deps.db, tenantId);
     let priorTokenToCancel: string | null = null;
 
     const txResult = await this.deps.db.runTransaction(async (transaction: any) => {
@@ -159,9 +180,10 @@ export class SubscriptionWebhookProcessor {
         };
       }
 
-      // 2. Also check existing subscription & tenant docs before writing (Firestore transaction read-before-write rule)
-      const [subSnap, tenantSnap] = await Promise.all([
+      // 2. Also check existing subscription, private mandate, & tenant docs before writing (Firestore read-before-write rule)
+      const [subSnap, mandateSnap, tenantSnap] = await Promise.all([
         transaction.get(subRef),
+        transaction.get(mandateRef),
         transaction.get(tenantRef),
       ]);
 
@@ -185,22 +207,32 @@ export class SubscriptionWebhookProcessor {
       };
 
       const existingSub = subSnap.exists ? (subSnap.data() as SubscriptionRecord) : null;
+      const existingMandate = mandateSnap.exists
+        ? (mandateSnap.data() as SubscriptionMandateRecord)
+        : null;
       const incomingToken = typeof input.subscriptionToken === 'string' && input.subscriptionToken.trim()
         ? input.subscriptionToken.trim()
         : null;
-      const candidatePriorToken =
+
+      // Read-fallback from legacy /subscriptions/{tenantId} during migration
+      const existingPrevToken =
+        existingMandate?.previousGatewaySubscriptionToken?.trim() ||
         existingSub?.previousGatewaySubscriptionToken?.trim() ||
+        null;
+      const existingCurrentToken =
+        existingMandate?.gatewaySubscriptionToken?.trim() ||
         existingSub?.gatewaySubscriptionToken?.trim() ||
         null;
 
+      const candidatePriorToken = existingPrevToken || existingCurrentToken || null;
+
       if (candidatePriorToken && incomingToken && candidatePriorToken !== incomingToken) {
         priorTokenToCancel = candidatePriorToken;
-      } else if (
-        existingSub?.previousGatewaySubscriptionToken?.trim() &&
-        existingSub.previousGatewaySubscriptionToken.trim() !== incomingToken
-      ) {
-        priorTokenToCancel = existingSub.previousGatewaySubscriptionToken.trim();
+      } else if (existingPrevToken && existingPrevToken !== incomingToken) {
+        priorTokenToCancel = existingPrevToken;
       }
+
+      const nextGatewayToken = incomingToken ?? existingCurrentToken ?? null;
 
       const nextSubscription: SubscriptionRecord = {
         tenantId,
@@ -215,18 +247,25 @@ export class SubscriptionWebhookProcessor {
         cancelAtPeriodEnd: false,
         canceledAt: null,
         pendingPlanId: null,
-        previousGatewaySubscriptionToken: null,
+        hasGatewayMandate: Boolean(nextGatewayToken),
         requiresManualReconciliation: false,
-        gatewaySubscriptionToken: incomingToken ?? existingSub?.gatewaySubscriptionToken ?? null,
+        updatedAt: nowIso,
+      };
+
+      const nextMandate: SubscriptionMandateRecord = {
+        tenantId,
+        gatewaySubscriptionToken: nextGatewayToken,
+        previousGatewaySubscriptionToken: null,
         updatedAt: nowIso,
       };
 
       const existingTenant = tenantSnap.exists ? tenantSnap.data() : {};
       const nextMaxUsers = plan.maxUsers;
 
-      // 3. Atomic writes: immutable ledger receipt + subscription update + tenant maxUsers sync
+      // 3. Atomic writes: immutable ledger receipt + sanitized subscription + server-only mandate + tenant maxUsers sync
       transaction.set(txRef, txRecord);
-      transaction.set(subRef, nextSubscription, { merge: true });
+      transaction.set(subRef, nextSubscription);
+      transaction.set(mandateRef, nextMandate, { merge: true });
       transaction.set(
         tenantRef,
         {

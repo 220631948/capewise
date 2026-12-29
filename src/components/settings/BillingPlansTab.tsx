@@ -62,6 +62,7 @@ import {
 import { auth } from '@/lib/firebase';
 import { Button } from '@/components/ui/Button';
 import { downloadBlob } from '@/utils/blobDownload';
+import { submitCheckoutPostForm } from '@/utils/checkoutFormSubmit';
 import { CollectionStateView } from '@/components/ui/CollectionStateView';
 import { Table, TableHead } from '@/components/ui/Table';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
@@ -335,7 +336,11 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
       }
 
       if (payload?.checkoutUrl) {
-        window.location.assign(payload.checkoutUrl);
+        if (payload?.checkoutMethod === 'POST' && payload?.checkoutFormFields) {
+          submitCheckoutPostForm(payload.checkoutUrl, payload.checkoutFormFields);
+        } else {
+          window.location.assign(payload.checkoutUrl);
+        }
       } else {
         throw new Error('Checkout session did not return a redirect URL.');
       }

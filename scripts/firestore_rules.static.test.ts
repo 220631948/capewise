@@ -475,3 +475,24 @@ test('Firestore Rules: /tasks, /watchlists, /match_logs, /project_evidence, and 
   }
 });
 
+test('Firestore Rules: /subscriptions/{tenantId}/private/mandate and /commercial_download_codes/{codeHash} deny all client access', () => {
+  const mandateMatch = rulesContent.match(/match\s+\/private\/mandate\s*\{([\s\S]*?)\}/);
+  assert.ok(mandateMatch, 'match /private/mandate rule block must exist under /subscriptions/{tenantId}');
+  assert.match(
+    mandateMatch[1],
+    /allow read,\s*write:\s*if\s+false;/,
+    '/subscriptions/{tenantId}/private/mandate must deny all client reads and writes'
+  );
+
+  const downloadCodesMatch = rulesContent.match(
+    /match\s+\/commercial_download_codes\/\{codeHash\}\s*\{([\s\S]*?)\}/
+  );
+  assert.ok(downloadCodesMatch, 'match /commercial_download_codes/{codeHash} rule block must exist');
+  assert.match(
+    downloadCodesMatch[1],
+    /allow read,\s*write:\s*if\s+false;/,
+    '/commercial_download_codes/{codeHash} must deny all client reads and writes'
+  );
+});
+
+

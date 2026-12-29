@@ -21,11 +21,16 @@ import {
   buildPaymentGatewayService,
   doesEntitlementTokenMatchRequest,
   doesProfileCover,
+  isPayFastSourceIp,
   isValidOrderLookupToken,
   resolvePaymentProvider,
   type CreateCheckoutParams,
   type WebhookPayload,
 } from '../src/services/commercial/PaymentGatewayService.ts';
+import {
+  DownloadCodeService,
+  hashDownloadCode,
+} from '../src/services/commercial/DownloadCodeService.ts';
 
 describe('PBI-039: Commercial Payment Gateway & Entitlement Service', () => {
   const secretKey = 'test-secret-key-for-commercial-tokens';
@@ -280,7 +285,7 @@ describe('PBI-039: Commercial Payment Gateway & Entitlement Service', () => {
     assert.equal(afterResult.orderId, pspReference);
   });
 
-  test('10. PayFast Signature: generates valid MD5 signature when passphrase is configured', async () => {
+  test('10. PayFast Signature: generates POST form fields with valid MD5 signature and zero query params on checkoutUrl', async () => {
     const pfProvider = new PayFastPaymentProvider({
       merchantId: '10000100',
       merchantKey: '46f0cd694581a',
@@ -297,14 +302,19 @@ describe('PBI-039: Commercial Payment Gateway & Entitlement Service', () => {
       cancelUrl: 'https://capewise.co.za/cancel',
     });
 
-    assert.ok(session.checkoutUrl.includes('signature='));
+    assert.equal(session.checkoutMethod, 'POST');
     const url = new URL(session.checkoutUrl);
-    const signature = url.searchParams.get('signature');
-    assert.ok(signature && signature.length === 32, 'MD5 signature must be 32 hex chars');
+    assert.equal(url.search, '', 'PayFast checkoutUrl must not carry query parameters or PII');
+    assert.ok(!session.checkoutUrl.includes('buyer@example.com'));
+    assert.ok(session.checkoutFormFields, 'PayFast session must return signed checkoutFormFields');
+    const signature = session.checkoutFormFields.signature;
+    assert.ok(signature && /^[0-9a-f]{32}$/.test(signature), 'MD5 signature must be 32 hex chars');
+    assert.equal(session.checkoutFormFields.email_address, 'buyer@example.com');
   });
 
   test('10a. PayFast Webhook Signature: fails closed when passphrase is omitted or whitespace-only', async () => {
     const unsignedPayload = {
+      merchant_id: '10000100',
       m_payment_id: 'ord_pf_no_passphrase',
       payment_status: 'COMPLETE',
       amount_gross: '199.00',
@@ -315,7 +325,10 @@ describe('PBI-039: Commercial Payment Gateway & Entitlement Service', () => {
       merchantKey: '46f0cd694581a',
       isSandbox: true,
     });
-    assert.equal(await providerWithoutPassphrase.verifyWebhook({}, unsignedPayload), false);
+    assert.equal(
+      await providerWithoutPassphrase.verifyWebhook({}, unsignedPayload, { remoteIp: '197.97.145.145' }),
+      false
+    );
 
     const providerEmptyPassphrase = new PayFastPaymentProvider({
       merchantId: '10000100',
@@ -323,19 +336,39 @@ describe('PBI-039: Commercial Payment Gateway & Entitlement Service', () => {
       passphrase: '   ',
       isSandbox: true,
     });
-    assert.equal(await providerEmptyPassphrase.verifyWebhook({}, unsignedPayload), false);
+    assert.equal(
+      await providerEmptyPassphrase.verifyWebhook({}, unsignedPayload, { remoteIp: '197.97.145.145' }),
+      false
+    );
   });
 
-  test('10b. PayFast Webhook Signature: accepts valid signed payload and rejects tampered or malformed signatures', async () => {
+  test('10b. PayFast Webhook Verification: enforces IP allowlist, merchant_id, MD5 signature, and /eng/query/validate', async () => {
     const passphrase = 'test_passphrase_secret';
+    let validateCalls = 0;
+    let validateResponseText = 'VALID';
+    let validateStatus = 200;
+    let shouldThrowValidate = false;
+
+    const mockValidateFetch: typeof fetch = async (input, init) => {
+      validateCalls += 1;
+      assert.equal(String(input), 'https://sandbox.payfast.co.za/eng/query/validate');
+      assert.equal(init?.method, 'POST');
+      if (shouldThrowValidate) {
+        throw new Error('AbortError: timeout');
+      }
+      return new Response(validateResponseText, { status: validateStatus });
+    };
+
     const pfProvider = new PayFastPaymentProvider({
       merchantId: '10000100',
       merchantKey: '46f0cd694581a',
       passphrase,
       isSandbox: true,
+      fetchFn: mockValidateFetch,
     });
 
     const fields = {
+      merchant_id: '10000100',
       m_payment_id: 'ord_pf_signed_1',
       payment_status: 'COMPLETE',
       amount_gross: '199.00',
@@ -348,17 +381,168 @@ describe('PBI-039: Commercial Payment Gateway & Entitlement Service', () => {
         .join('&') + `&passphrase=${encodeURIComponent(passphrase.trim())}`;
     const validSignature = crypto.createHash('md5').update(pfParamString).digest('hex');
 
-    assert.equal(await pfProvider.verifyWebhook({}, { ...fields, signature: validSignature }), true);
+    // Valid IP + merchant_id + signature + VALID server confirmation
+    assert.equal(
+      await pfProvider.verifyWebhook({}, { ...fields, signature: validSignature }, { remoteIp: '197.97.145.145' }),
+      true
+    );
+    assert.equal(validateCalls, 1);
+
+    // IPv4-mapped IPv6 PayFast IP also accepted
+    assert.equal(isPayFastSourceIp('::ffff:41.74.179.195'), true);
+    assert.equal(isPayFastSourceIp('203.0.113.10'), false);
+
+    // Reject non-PayFast IP even with valid signature
+    assert.equal(
+      await pfProvider.verifyWebhook({}, { ...fields, signature: validSignature }, { remoteIp: '203.0.113.10' }),
+      false
+    );
+
+    // Reject spoofed X-Forwarded-For when trustProxy is false
+    assert.equal(
+      await pfProvider.verifyWebhook(
+        { 'x-forwarded-for': '197.97.145.145' },
+        { ...fields, signature: validSignature },
+        { remoteIp: '203.0.113.10', trustProxy: false }
+      ),
+      false
+    );
+
+    // Accept X-Forwarded-For when trustProxy is explicitly enabled
+    assert.equal(
+      await pfProvider.verifyWebhook(
+        { 'x-forwarded-for': '197.97.145.145, 10.0.0.1' },
+        { ...fields, signature: validSignature },
+        { remoteIp: '10.0.0.1', trustProxy: true }
+      ),
+      true
+    );
+
+    // Reject merchant_id mismatch
+    const wrongMerchantFields = { ...fields, merchant_id: '99999999' };
+    const wrongMerchantParamString =
+      Object.keys(wrongMerchantFields)
+        .sort()
+        .map((k) => `${k}=${encodeURIComponent(String((wrongMerchantFields as Record<string, string>)[k]).trim()).replace(/%20/g, '+')}`)
+        .join('&') + `&passphrase=${encodeURIComponent(passphrase.trim())}`;
+    const wrongMerchantSig = crypto.createHash('md5').update(wrongMerchantParamString).digest('hex');
+    assert.equal(
+      await pfProvider.verifyWebhook(
+        {},
+        { ...wrongMerchantFields, signature: wrongMerchantSig },
+        { remoteIp: '197.97.145.145' }
+      ),
+      false
+    );
+
+    // Reject INVALID confirmation from /eng/query/validate
+    validateResponseText = 'INVALID';
+    assert.equal(
+      await pfProvider.verifyWebhook({}, { ...fields, signature: validSignature }, { remoteIp: '197.97.145.145' }),
+      false
+    );
+
+    // Reject timeout / network error on /eng/query/validate
+    validateResponseText = 'VALID';
+    shouldThrowValidate = true;
+    assert.equal(
+      await pfProvider.verifyWebhook({}, { ...fields, signature: validSignature }, { remoteIp: '197.97.145.145' }),
+      false
+    );
+    shouldThrowValidate = false;
 
     // Tampered signature (same length)
     const tamperedSignature = (validSignature[0] === 'a' ? 'b' : 'a') + validSignature.slice(1);
-    assert.equal(await pfProvider.verifyWebhook({}, { ...fields, signature: tamperedSignature }), false);
+    assert.equal(
+      await pfProvider.verifyWebhook({}, { ...fields, signature: tamperedSignature }, { remoteIp: '197.97.145.145' }),
+      false
+    );
 
     // Odd-length / non-string / missing signatures must return false without throwing
-    assert.equal(await pfProvider.verifyWebhook({}, { ...fields, signature: 'abc' }), false);
-    assert.equal(await pfProvider.verifyWebhook({}, { ...fields, signature: 12345 as any }), false);
-    assert.equal(await pfProvider.verifyWebhook({}, { ...fields }), false);
-    assert.equal(await pfProvider.verifyWebhook({}, null), false);
+    assert.equal(
+      await pfProvider.verifyWebhook({}, { ...fields, signature: 'abc' }, { remoteIp: '197.97.145.145' }),
+      false
+    );
+    assert.equal(
+      await pfProvider.verifyWebhook({}, { ...fields, signature: 12345 as any }, { remoteIp: '197.97.145.145' }),
+      false
+    );
+    assert.equal(
+      await pfProvider.verifyWebhook({}, { ...fields }, { remoteIp: '197.97.145.145' }),
+      false
+    );
+    assert.equal(
+      await pfProvider.verifyWebhook({}, null, { remoteIp: '197.97.145.145' }),
+      false
+    );
+  });
+
+  test('10c. processWebhookPayment rejects amount_gross mismatch and allows R0.01 rounding tolerance', async () => {
+    const underpaid = await gateway.processWebhookPayment({
+      pspReference: 'pf_underpaid_1',
+      sessionId: 'sess_underpaid_1',
+      amountZar: 1,
+      status: 'COMPLETE',
+      buyerEmail: 'fraud@example.com',
+      sg26: 'C01600010000102900000',
+      erfNumber: '1029',
+      suburb: 'Camps Bay',
+      profile: 'TIER_1_FACTUAL',
+    });
+    assert.equal(underpaid.success, false);
+    assert.equal(underpaid.message, 'AMOUNT_MISMATCH');
+    assert.equal(underpaid.entitlementToken, undefined);
+
+    // Within R0.01 rounding tolerance succeeds
+    const okResult = await gateway.processWebhookPayment({
+      pspReference: 'pf_tolerance_1',
+      sessionId: 'sess_tolerance_1',
+      amountZar: 199.01,
+      status: 'COMPLETE',
+      buyerEmail: 'buyer_tol@example.com',
+      sg26: 'C01600010000102900000',
+      erfNumber: '1029',
+      suburb: 'Camps Bay',
+      profile: 'TIER_1_FACTUAL',
+    });
+    assert.equal(okResult.orderId, 'pf_tolerance_1');
+    assert.ok(okResult.entitlementToken);
+  });
+
+  test('10d. DownloadCodeService stores only SHA-256 hash and enforces sealId binding and TTL expiry', async () => {
+    const codeService = new DownloadCodeService(mockDb as any);
+    const issued = await codeService.issueDownloadCode({
+      sealId: 'seal_code_test_1',
+      orderId: 'ord_code_1',
+      ttlMinutes: 10,
+    });
+    assert.ok(issued.code.length >= 32);
+    const codeHash = hashDownloadCode(issued.code);
+
+    const storedDoc = mockDbState[`commercial_download_codes/${codeHash}`];
+    assert.ok(storedDoc, 'code hash document must be stored in commercial_download_codes');
+    assert.equal(storedDoc.code, undefined, 'raw download code must never be stored in Firestore');
+
+    const valid = await codeService.verifyDownloadCode({
+      code: issued.code,
+      sealId: 'seal_code_test_1',
+    });
+    assert.equal(valid.valid, true);
+
+    const wrongSeal = await codeService.verifyDownloadCode({
+      code: issued.code,
+      sealId: 'seal_other',
+    });
+    assert.equal(wrongSeal.valid, false);
+    assert.equal(wrongSeal.reason, 'SEAL_MISMATCH');
+
+    const expired = await codeService.verifyDownloadCode({
+      code: issued.code,
+      sealId: 'seal_code_test_1',
+      now: new Date(Date.now() + 20 * 60 * 1000),
+    });
+    assert.equal(expired.valid, false);
+    assert.equal(expired.reason, 'CODE_EXPIRED');
   });
 
   describe('PBI-039 StripePaymentProvider', () => {
@@ -750,21 +934,24 @@ describe('PBI-039: Commercial Payment Gateway & Entitlement Service', () => {
       assert.equal(isValidOrderLookupToken(session.sessionId), true);
 
       const checkoutUrl = new URL(session.checkoutUrl);
-      assert.match(checkoutUrl.searchParams.get('m_payment_id') || '', /^ord_[0-9a-f]{32}$/);
-      assert.equal(checkoutUrl.searchParams.get('m_payment_id'), session.sessionId.replace(/^pf_/, ''));
+      assert.equal(checkoutUrl.search, '', 'PayFast checkoutUrl must have zero query parameters');
+      assert.equal(session.checkoutMethod, 'POST');
+      const formFields = session.checkoutFormFields || {};
+      assert.match(formFields.m_payment_id || '', /^ord_[0-9a-f]{32}$/);
+      assert.equal(formFields.m_payment_id, session.sessionId.replace(/^pf_/, ''));
 
-      const returnUrl = new URL(checkoutUrl.searchParams.get('return_url') || '');
+      const returnUrl = new URL(formFields.return_url || '');
       assert.equal(returnUrl.pathname, '/commercial/success');
       assert.equal(returnUrl.searchParams.get('session_id'), session.sessionId);
 
       // Verify PayFast signature is a 32-hex digest that covers the updated return_url
-      const providedSig = checkoutUrl.searchParams.get('signature');
+      const providedSig = formFields.signature;
       assert.ok(providedSig && /^[0-9a-f]{32}$/.test(providedSig));
       const sameParamsSession = await pfProvider.createSession({
         amountZar: session.amountZar,
-        reference: checkoutUrl.searchParams.get('m_payment_id') || '',
+        reference: formFields.m_payment_id || '',
         buyerEmail: 'investor@example.com',
-        itemName: checkoutUrl.searchParams.get('item_name') || '',
+        itemName: formFields.item_name || '',
         returnUrl: returnUrl.toString(),
         cancelUrl: 'https://capewise.co.za/commercial/cancel',
         customFields: {
@@ -773,13 +960,13 @@ describe('PBI-039: Commercial Payment Gateway & Entitlement Service', () => {
           profile: 'TIER_1_FACTUAL',
         },
       });
-      assert.equal(new URL(sameParamsSession.checkoutUrl).searchParams.get('signature'), providedSig);
+      assert.equal(sameParamsSession.checkoutFormFields?.signature, providedSig);
 
       const differentReturnSession = await pfProvider.createSession({
         amountZar: session.amountZar,
-        reference: checkoutUrl.searchParams.get('m_payment_id') || '',
+        reference: formFields.m_payment_id || '',
         buyerEmail: 'investor@example.com',
-        itemName: checkoutUrl.searchParams.get('item_name') || '',
+        itemName: formFields.item_name || '',
         returnUrl: 'https://capewise.co.za/commercial/other',
         cancelUrl: 'https://capewise.co.za/commercial/cancel',
         customFields: {
@@ -788,7 +975,7 @@ describe('PBI-039: Commercial Payment Gateway & Entitlement Service', () => {
           profile: 'TIER_1_FACTUAL',
         },
       });
-      assert.notEqual(new URL(differentReturnSession.checkoutUrl).searchParams.get('signature'), providedSig);
+      assert.notEqual(differentReturnSession.checkoutFormFields?.signature, providedSig);
     });
 
     test('25. isValidOrderLookupToken accepts high-entropy session tokens and rejects numeric pf_payment_id', () => {

@@ -150,7 +150,8 @@ describe('CommercialSuccessPage', () => {
             status: 'PAID',
             sealId: 'seal-12345678-demo',
             shortCode: 'CW-12345678',
-            entitlementToken: 'sample-download-claim-value',
+            downloadCode: 'opaque-download-code-123',
+            downloadUrl: '/api/commercial/artifacts/seal-12345678-demo/download',
             erfNumber: '1029',
             suburb: 'Sea Point',
           }),
@@ -230,5 +231,66 @@ describe('CommercialSuccessPage', () => {
         'error state must include Support link'
       );
     });
+  });
+
+  it('scrubs ?code= from URL and redeems sealed PDF via POST with no-referrer instead of GET ?token=', async () => {
+    const capturedRequests: Array<{ url: string; method: string; body?: string; referrerPolicy?: string }> = [];
+
+    const mockFetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      capturedRequests.push({
+        url: String(input),
+        method: init?.method || 'GET',
+        body: init?.body ? String(init.body) : undefined,
+        referrerPolicy: init?.referrerPolicy,
+      });
+      return new Response(new Uint8Array([0x25, 0x50, 0x44, 0x46]), {
+        status: 200,
+        headers: { 'Content-Type': 'application/pdf' },
+      });
+    }) as typeof fetch;
+
+    await withSuccessPageDom(
+      '/commercial/success?sealId=seal-abc-123&shortCode=CW-ABC123&code=opaque-recovery-code-xyz',
+      mockFetch,
+      async ({ dom, container }) => {
+        // Code must be scrubbed from browser URL immediately on mount
+        assert.equal(dom.window.location.search, '');
+        assert.match(container.textContent || '', /Your sealed PDF is ready/i);
+
+        // Stub URL.createObjectURL / revokeObjectURL for downloadBlob in jsdom
+        const origCreate = dom.window.URL.createObjectURL;
+        const origRevoke = dom.window.URL.revokeObjectURL;
+        dom.window.URL.createObjectURL = () => 'blob:mock-pdf';
+        dom.window.URL.revokeObjectURL = () => {};
+        const prevGlobalUrl = globalThis.URL;
+        (globalThis as Record<string, unknown>).URL = dom.window.URL;
+
+        try {
+          const downloadBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+            b.textContent?.includes('Download Sealed PDF Dossier')
+          );
+          assert.ok(downloadBtn, 'download button must render');
+
+          await act(async () => {
+            downloadBtn.click();
+            await Promise.resolve();
+          });
+
+          assert.equal(capturedRequests.length, 1);
+          assert.equal(capturedRequests[0].method, 'POST');
+          assert.equal(capturedRequests[0].referrerPolicy, 'no-referrer');
+          assert.ok(capturedRequests[0].url.endsWith('/api/commercial/artifacts/seal-abc-123/download'));
+          assert.ok(!capturedRequests[0].url.includes('token='), 'download URL must never include ?token=');
+          assert.ok(!capturedRequests[0].url.includes('code='), 'download URL must never include ?code=');
+          assert.deepEqual(JSON.parse(capturedRequests[0].body || '{}'), {
+            code: 'opaque-recovery-code-xyz',
+          });
+        } finally {
+          dom.window.URL.createObjectURL = origCreate;
+          dom.window.URL.revokeObjectURL = origRevoke;
+          (globalThis as Record<string, unknown>).URL = prevGlobalUrl;
+        }
+      }
+    );
   });
 });

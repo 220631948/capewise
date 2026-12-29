@@ -112,6 +112,28 @@ for (const configuration of ['unconfigured', 'mock', 'merchant'] as const) {
         assert.equal(webhook.status, 503, 'webhook must fail closed with 503 when no PSP is configured');
         assert.equal(webhookBody.code, 'PSP_NOT_CONFIGURED');
       }
+
+      // Commercial payment webhook must likewise reject MockPaymentProvider / unconfigured
+      // with 503 PSP_NOT_CONFIGURED (never accepting forged mock payloads) and never return entitlementToken.
+      const commercialWebhook = await fetch(`${base}/api/commercial/webhook/payment`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ status: 'COMPLETE', pspReference: 'unauthenticated-commercial-probe' }),
+      });
+      const commercialWebhookBody = await commercialWebhook.json() as { code?: string; entitlementToken?: string };
+      assert.equal(commercialWebhookBody.entitlementToken, undefined, 'commercial webhook must never return entitlementToken');
+      if (configuration === 'merchant') {
+        assert.equal(commercialWebhook.status, 401, 'a configured PSP must reject an unsigned commercial webhook');
+      } else {
+        assert.equal(commercialWebhook.status, 503, 'commercial webhook must fail closed with 503 when unconfigured or MockPaymentProvider');
+        assert.equal(commercialWebhookBody.code, 'PSP_NOT_CONFIGURED');
+      }
+
+      // GET downloads with ?token= query params must be rejected with 405 Method Not Allowed
+      const getDownload = await fetch(`${base}/api/commercial/artifacts/test/download?token=test`);
+      assert.equal(getDownload.status, 405, 'GET /api/commercial/artifacts/:sealId/download must return 405');
+      assert.equal(getDownload.headers.get('cache-control'), 'no-store');
+      assert.equal(getDownload.headers.get('referrer-policy'), 'no-referrer');
     } finally {
       child.kill('SIGTERM');
       if (child.exitCode === null && child.signalCode === null) {

@@ -96,6 +96,8 @@ export interface CreateCheckoutParams {
 export interface CheckoutSessionResult {
   sessionId: string;
   checkoutUrl: string;
+  checkoutMethod?: 'GET' | 'POST';
+  checkoutFormFields?: Record<string, string>;
   amountZar: number;
   currency: 'ZAR';
   profile: DossierProfile;
@@ -112,6 +114,7 @@ export interface WebhookPayload {
   erfNumber: string;
   suburb: string;
   profile: DossierProfile;
+  priorPaidAmountZar?: number;
   uid?: string;
   sg26?: string;
   sealId?: string;
@@ -171,6 +174,8 @@ export interface CreateSubscriptionCheckoutParams {
 export interface SubscriptionCheckoutSessionResult {
   sessionId: string;
   checkoutUrl: string;
+  checkoutMethod?: 'GET' | 'POST';
+  checkoutFormFields?: Record<string, string>;
   amountZar: number;
   currency: 'ZAR';
   planId: PaidPlanTier;
@@ -279,10 +284,26 @@ export interface PayFastSubscriptionActionResult {
   rawResponse?: unknown;
 }
 
+export interface ProviderCheckoutSessionResult {
+  sessionId: string;
+  checkoutUrl: string;
+  checkoutMethod?: 'GET' | 'POST';
+  checkoutFormFields?: Record<string, string>;
+}
+
+export interface WebhookVerificationContext {
+  remoteIp?: string;
+  trustProxy?: boolean;
+}
+
 export interface IPaymentProvider {
   name: string;
-  createSession(params: CreateProviderSessionParams): Promise<{ sessionId: string; checkoutUrl: string }>;
-  verifyWebhook(headers: Record<string, any>, rawBody: any): Promise<boolean>;
+  createSession(params: CreateProviderSessionParams): Promise<ProviderCheckoutSessionResult>;
+  verifyWebhook(
+    headers: Record<string, any>,
+    rawBody: any,
+    context?: WebhookVerificationContext
+  ): Promise<boolean>;
   updateSubscriptionAmount?(params: {
     token: string;
     amountZar: number;
@@ -292,6 +313,76 @@ export interface IPaymentProvider {
   cancelSubscription?(params: { token: string }): Promise<PayFastSubscriptionActionResult>;
   pauseSubscription?(params: { token: string; cycles?: number }): Promise<PayFastSubscriptionActionResult>;
   unpauseSubscription?(params: { token: string }): Promise<PayFastSubscriptionActionResult>;
+}
+
+export const PAYFAST_ITN_CIDR_RANGES: readonly string[] = [
+  '197.97.145.144/28',
+  '41.74.179.192/27',
+  '102.216.36.0/28',
+  '102.216.36.128/28',
+  '144.126.193.139/32',
+];
+
+const PAYFAST_VALIDATE_TIMEOUT_MS = 5000;
+const COMMERCIAL_AMOUNT_TOLERANCE_ZAR = 0.01;
+
+function parseIpv4ToUint32(rawIp: string): number | null {
+  let ip = rawIp.trim();
+  if (ip.toLowerCase().startsWith('::ffff:')) {
+    ip = ip.slice(7);
+  }
+  const parts = ip.split('.');
+  if (parts.length !== 4) return null;
+  let result = 0;
+  for (const part of parts) {
+    if (!/^\d{1,3}$/.test(part)) return null;
+    const num = Number(part);
+    if (!Number.isInteger(num) || num < 0 || num > 255) return null;
+    result = ((result << 8) | num) >>> 0;
+  }
+  return result;
+}
+
+export function isPayFastSourceIp(rawIp: string | undefined | null): boolean {
+  if (typeof rawIp !== 'string' || !rawIp.trim()) return false;
+  const candidate = parseIpv4ToUint32(rawIp);
+  if (candidate === null) return false;
+
+  for (const cidr of PAYFAST_ITN_CIDR_RANGES) {
+    const [networkIp, prefixStr] = cidr.split('/');
+    const network = parseIpv4ToUint32(networkIp);
+    const prefix = Number(prefixStr);
+    if (network === null || !Number.isInteger(prefix) || prefix < 0 || prefix > 32) {
+      continue;
+    }
+    const mask = prefix === 0 ? 0 : (~0 << (32 - prefix)) >>> 0;
+    if ((candidate & mask) === (network & mask)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function resolveWebhookClientIp(
+  headers: Record<string, any> | undefined,
+  context?: WebhookVerificationContext
+): string | null {
+  // Only trust X-Forwarded-For when Express trust proxy is explicitly enabled
+  if (context?.trustProxy === true && headers && typeof headers === 'object') {
+    const rawXff = headers['x-forwarded-for'] ?? headers['X-Forwarded-For'];
+    const first = Array.isArray(rawXff)
+      ? rawXff[0]
+      : typeof rawXff === 'string'
+        ? rawXff.split(',')[0]
+        : '';
+    if (typeof first === 'string' && first.trim()) {
+      return first.trim();
+    }
+  }
+  if (context?.remoteIp && typeof context.remoteIp === 'string' && context.remoteIp.trim()) {
+    return context.remoteIp.trim();
+  }
+  return null;
 }
 
 const ORDER_LOOKUP_TOKEN_PATTERNS: readonly RegExp[] = [
@@ -334,11 +425,11 @@ function appendReturnSessionId(returnUrl: string, sessionId: string): string {
 export class MockPaymentProvider implements IPaymentProvider {
   name = 'mock';
 
-  async createSession(params: CreateProviderSessionParams): Promise<{ sessionId: string; checkoutUrl: string }> {
+  async createSession(params: CreateProviderSessionParams): Promise<ProviderCheckoutSessionResult> {
     const sessionId = `sess_${crypto.randomBytes(16).toString('hex')}`;
     const separator = params.returnUrl.includes('?') ? '&' : '?';
     const checkoutUrl = `${params.returnUrl}${separator}session_id=${sessionId}&ref=${params.reference}`;
-    return { sessionId, checkoutUrl };
+    return { sessionId, checkoutUrl, checkoutMethod: 'GET' };
   }
 
   async verifyWebhook(_headers: Record<string, any>, _rawBody: any): Promise<boolean> {
@@ -393,6 +484,7 @@ export class PayFastPaymentProvider implements IPaymentProvider {
       passphrase?: string;
       isSandbox?: boolean;
       fetchFn?: typeof fetch;
+      validateTimeoutMs?: number;
     }
   ) {}
 
@@ -571,7 +663,7 @@ export class PayFastPaymentProvider implements IPaymentProvider {
     });
   }
 
-  async createSession(params: CreateProviderSessionParams): Promise<{ sessionId: string; checkoutUrl: string }> {
+  async createSession(params: CreateProviderSessionParams): Promise<ProviderCheckoutSessionResult> {
     const checkoutUrlConfig = getCheckoutUrlConfigFromEnv();
     const validatedReturnUrl = validateCheckoutRedirectUrl(params.returnUrl, checkoutUrlConfig);
     if (!validatedReturnUrl.ok) {
@@ -633,23 +725,47 @@ export class PayFastPaymentProvider implements IPaymentProvider {
       orderedParams.cycles = String(params.subscription.cycles);
     }
 
-    const searchParams = new URLSearchParams(orderedParams);
+    const formFields: Record<string, string> = { ...orderedParams };
 
-    if (this.config.passphrase) {
-      const pfParamString = searchParams.toString() + `&passphrase=${encodeURIComponent(this.config.passphrase.trim())}`;
-      const signature = crypto.createHash('md5').update(pfParamString).digest('hex');
-      searchParams.append('signature', signature);
+    if (this.config.passphrase && this.config.passphrase.trim()) {
+      const searchParams = new URLSearchParams(orderedParams);
+      const pfParamString = `${searchParams.toString()}&passphrase=${encodeURIComponent(this.config.passphrase.trim()).replace(/%20/g, '+')}`;
+      formFields.signature = crypto.createHash('md5').update(pfParamString).digest('hex');
     }
 
     return {
       sessionId,
-      checkoutUrl: `${baseUrl}?${searchParams.toString()}`,
+      checkoutUrl: baseUrl,
+      checkoutMethod: 'POST',
+      checkoutFormFields: formFields,
     };
   }
 
-  async verifyWebhook(_headers: Record<string, any>, rawBody: any): Promise<boolean> {
+  async verifyWebhook(
+    headers: Record<string, any>,
+    rawBody: any,
+    context?: WebhookVerificationContext
+  ): Promise<boolean> {
     if (!rawBody || typeof rawBody !== 'object' || Array.isArray(rawBody)) return false;
     if (!this.config.passphrase || !this.config.passphrase.trim()) return false;
+    if (!this.config.merchantId || !this.config.merchantId.trim()) return false;
+
+    // 1. Validate caller IP against official PayFast ITN CIDR ranges
+    const clientIp = resolveWebhookClientIp(headers, context);
+    if (!isPayFastSourceIp(clientIp)) {
+      return false;
+    }
+
+    // 2. Match merchant_id to the configured merchant ID
+    const payloadMerchantId =
+      rawBody.merchant_id !== undefined && rawBody.merchant_id !== null
+        ? String(rawBody.merchant_id).trim()
+        : '';
+    if (!payloadMerchantId || payloadMerchantId !== this.config.merchantId.trim()) {
+      return false;
+    }
+
+    // 3. Verify MD5 signature using timingSafeEqual
     const { signature, ...rest } = rawBody;
     if (!signature || typeof signature !== 'string') return false;
 
@@ -669,12 +785,46 @@ export class PayFastPaymentProvider implements IPaymentProvider {
       return expectedBuf.length === providedBuf.length && crypto.timingSafeEqual(expectedBuf, providedBuf);
     };
 
-    // Check PayFast ITN field order first, then sorted key order (for JSON webhook callers)
-    const rawOrderString = nonEmptyKeys.map(encodeEntry).join('&') + passphraseSuffix;
-    if (compareDigest(rawOrderString)) return true;
+    const rawParamBody = nonEmptyKeys.map(encodeEntry).join('&');
+    const sortedParamBody = [...nonEmptyKeys].sort().map(encodeEntry).join('&');
 
-    const sortedOrderString = [...nonEmptyKeys].sort().map(encodeEntry).join('&') + passphraseSuffix;
-    return compareDigest(sortedOrderString);
+    let matchedParamBody: string | null = null;
+    if (compareDigest(rawParamBody + passphraseSuffix)) {
+      matchedParamBody = rawParamBody;
+    } else if (compareDigest(sortedParamBody + passphraseSuffix)) {
+      matchedParamBody = sortedParamBody;
+    }
+    if (matchedParamBody === null) {
+      return false;
+    }
+
+    // 4. Server-to-server confirmation against PayFast /eng/query/validate with bounded timeout
+    const validateUrl = this.config.isSandbox
+      ? 'https://sandbox.payfast.co.za/eng/query/validate'
+      : 'https://www.payfast.co.za/eng/query/validate';
+    const fetchImpl = this.config.fetchFn ?? fetch;
+    const timeoutMs =
+      typeof this.config.validateTimeoutMs === 'number' && this.config.validateTimeoutMs > 0
+        ? this.config.validateTimeoutMs
+        : PAYFAST_VALIDATE_TIMEOUT_MS;
+
+    try {
+      const response = await fetchImpl(validateUrl, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/x-www-form-urlencoded',
+        },
+        body: matchedParamBody,
+        signal: AbortSignal.timeout(timeoutMs),
+      });
+      if (!response.ok) {
+        return false;
+      }
+      const confirmationText = (await response.text()).trim().toUpperCase();
+      return confirmationText === 'VALID';
+    } catch {
+      return false;
+    }
   }
 }
 
@@ -702,7 +852,7 @@ export class StripePaymentProvider implements IPaymentProvider {
     itemName: string;
     returnUrl: string;
     cancelUrl: string;
-  }): Promise<{ sessionId: string; checkoutUrl: string }> {
+  }): Promise<{ sessionId: string; checkoutUrl: string; checkoutMethod: 'GET' }> {
     const response = await fetch('https://api.stripe.com/v1/checkout/sessions', {
       method: 'POST',
       headers: {
@@ -731,6 +881,7 @@ export class StripePaymentProvider implements IPaymentProvider {
     return {
       sessionId: session.id,
       checkoutUrl: session.url,
+      checkoutMethod: 'GET',
     };
   }
 
@@ -970,15 +1121,23 @@ export class PaymentGatewayService {
   }
 
   /**
+   * Expose the active payment provider for fail-closed route guards.
+   */
+  public getProvider(): IPaymentProvider | undefined {
+    return this.provider;
+  }
+
+  /**
    * Verify an incoming PSP webhook signature via the configured provider.
    * Public wrapper so route handlers can validate webhooks before processing.
    */
   public async verifyWebhookSignature(
     headers: Record<string, any>,
-    rawBody: any
+    rawBody: any,
+    context?: WebhookVerificationContext
   ): Promise<boolean> {
     if (!this.provider) return false;
-    return this.provider.verifyWebhook(headers, rawBody);
+    return this.provider.verifyWebhook(headers, rawBody, context);
   }
 
   /**
@@ -1014,6 +1173,8 @@ export class PaymentGatewayService {
     return {
       sessionId: session.sessionId,
       checkoutUrl: session.checkoutUrl,
+      checkoutMethod: session.checkoutMethod ?? 'GET',
+      ...(session.checkoutFormFields ? { checkoutFormFields: session.checkoutFormFields } : {}),
       amountZar,
       currency: 'ZAR',
       profile: params.profile,
@@ -1064,6 +1225,8 @@ export class PaymentGatewayService {
     return {
       sessionId: session.sessionId,
       checkoutUrl: session.checkoutUrl,
+      checkoutMethod: session.checkoutMethod ?? 'GET',
+      ...(session.checkoutFormFields ? { checkoutFormFields: session.checkoutFormFields } : {}),
       amountZar: plan.monthlyPriceZar,
       currency: 'ZAR',
       planId: params.planId,
@@ -1085,6 +1248,23 @@ export class PaymentGatewayService {
         message: 'PAYMENT_NOT_COMPLETE',
       };
     }
+
+    const { amountZar: expectedAmountZar } = this.calculatePriceZar(
+      payload.profile,
+      payload.priorPaidAmountZar
+    );
+    if (
+      typeof payload.amountZar !== 'number' ||
+      !Number.isFinite(payload.amountZar) ||
+      Math.abs(payload.amountZar - expectedAmountZar) > COMMERCIAL_AMOUNT_TOLERANCE_ZAR
+    ) {
+      return {
+        success: false,
+        alreadyProcessed: false,
+        message: 'AMOUNT_MISMATCH',
+      };
+    }
+
     const txRef = this.db.collection('commercial_transactions').doc(payload.pspReference);
 
     return this.db.runTransaction(async (transaction: any) => {

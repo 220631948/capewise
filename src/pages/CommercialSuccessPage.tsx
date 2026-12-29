@@ -64,7 +64,7 @@ import { downloadBlob } from '@/utils/blobDownload';
 interface OrderEntitlement {
   sealId: string;
   shortCode: string;
-  entitlementToken: string;
+  downloadCode: string;
   downloadUrl: string;
   erfNumber?: string;
   suburb?: string;
@@ -104,7 +104,7 @@ export const CommercialSuccessPage: React.FC = () => {
     };
   }, []);
 
-  const directToken = searchParams.get('token');
+  const directCode = searchParams.get('code');
   const directSealId = searchParams.get('sealId');
   const directShortCode = searchParams.get('shortCode');
   const orderRef =
@@ -127,15 +127,15 @@ export const CommercialSuccessPage: React.FC = () => {
       }
       const data = await res.json();
       if (!isMountedRef.current) return;
-      if (data?.status === 'PAID' && data?.sealId && data?.entitlementToken) {
+      if (data?.status === 'PAID' && data?.sealId && data?.downloadCode) {
         pollAttemptsRef.current = 0;
         setEntitlement({
           sealId: data.sealId,
           shortCode: data.shortCode || `CW-${String(data.sealId).slice(0, 8).toUpperCase()}`,
-          entitlementToken: data.entitlementToken,
+          downloadCode: data.downloadCode,
           downloadUrl:
             data.downloadUrl ||
-            `/api/commercial/artifacts/${encodeURIComponent(data.sealId)}/download?token=${encodeURIComponent(data.entitlementToken)}`,
+            `/api/commercial/artifacts/${encodeURIComponent(data.sealId)}/download`,
           erfNumber: data.erfNumber,
           suburb: data.suburb,
         });
@@ -171,12 +171,16 @@ export const CommercialSuccessPage: React.FC = () => {
 
   useEffect(() => {
     pollAttemptsRef.current = 0;
-    if (directToken && directSealId) {
+    if (directCode && directSealId) {
+      // Scrub opaque redemption code from browser URL/history immediately
+      if (typeof window !== 'undefined' && window.history?.replaceState) {
+        window.history.replaceState({}, document.title, window.location.pathname);
+      }
       setEntitlement({
         sealId: directSealId,
         shortCode: directShortCode || `CW-${directSealId.slice(0, 8).toUpperCase()}`,
-        entitlementToken: directToken,
-        downloadUrl: `/api/commercial/artifacts/${encodeURIComponent(directSealId)}/download?token=${encodeURIComponent(directToken)}`,
+        downloadCode: directCode,
+        downloadUrl: `/api/commercial/artifacts/${encodeURIComponent(directSealId)}/download`,
       });
       setStatus('ready');
       return;
@@ -187,7 +191,7 @@ export const CommercialSuccessPage: React.FC = () => {
     } else {
       setStatus('ready');
     }
-  }, [directToken, directSealId, directShortCode, orderRef, checkOrderStatus]);
+  }, [directCode, directSealId, directShortCode, orderRef, checkOrderStatus]);
 
   useEffect(() => {
     if (status !== 'pending' || !orderRef) return;
@@ -205,17 +209,27 @@ export const CommercialSuccessPage: React.FC = () => {
 
     try {
       const response = await fetch(resolveApiUrl(entitlement.downloadUrl), {
-        headers: { Accept: 'application/pdf, application/json' },
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Accept: 'application/pdf, application/json',
+        },
+        referrerPolicy: 'no-referrer',
+        body: JSON.stringify({ code: entitlement.downloadCode }),
       });
 
       if (response.status === 403 || response.status === 401) {
         const body = await response.json().catch(() => ({}));
-        setIsExpired(body?.code === 'TOKEN_EXPIRED' || body?.reason === 'TOKEN_EXPIRED');
+        const expired =
+          body?.code === 'CODE_EXPIRED' ||
+          body?.code === 'TOKEN_EXPIRED' ||
+          body?.reason === 'TOKEN_EXPIRED';
+        setIsExpired(expired);
         setStatus('error');
         setErrorMessage(
-          body?.code === 'TOKEN_EXPIRED'
-            ? 'Your 24-hour download link has expired. Request a fresh link on the Report Recovery page.'
-            : body?.error || 'Your download token is invalid or expired.'
+          expired
+            ? 'Your download code has expired. Request a fresh link on the Report Recovery page.'
+            : body?.error || 'Your download code is invalid or expired.'
         );
         return;
       }

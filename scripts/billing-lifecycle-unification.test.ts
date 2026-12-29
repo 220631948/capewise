@@ -349,6 +349,7 @@ describe('SubscriptionWebhookProcessor prior-token cleanup & SubscriptionStore l
       gatewayPaymentId: 'pf_pay_replacement_1',
       gatewayId: 'payfast',
       status: 'COMPLETE',
+      amountZar: 660,
       subscriptionToken: 'tok_new_team',
       now: new Date('2026-12-24T12:00:00.000Z'),
     });
@@ -358,9 +359,33 @@ describe('SubscriptionWebhookProcessor prior-token cleanup & SubscriptionStore l
     assert.equal(first.priorTokenCanceled, true);
     assert.deepEqual(canceledTokens, ['tok_old_pro']);
     assert.equal(first.subscription?.planId, 'team');
-    assert.equal(first.subscription?.gatewaySubscriptionToken, 'tok_new_team');
+    assert.equal(first.subscription?.gatewaySubscriptionToken, undefined);
+    assert.equal(first.subscription?.previousGatewaySubscriptionToken, undefined);
+    assert.equal(first.subscription?.hasGatewayMandate, true);
     assert.equal(first.subscription?.pendingPlanId, null);
-    assert.equal(first.subscription?.previousGatewaySubscriptionToken, null);
+
+    // Mandate token must live in server-only /subscriptions/{tenantId}/private/mandate
+    const storedMandate = await subStore.getMandate('tenant-switch');
+    assert.equal(storedMandate?.gatewaySubscriptionToken, 'tok_new_team');
+    assert.equal(storedMandate?.previousGatewaySubscriptionToken, null);
+
+    // Raw subscription document must not contain raw gateway mandate tokens
+    const rawSubDoc = await fakeDb.collection('subscriptions').doc('tenant-switch').get();
+    assert.equal(rawSubDoc.data()?.gatewaySubscriptionToken, undefined);
+    assert.equal(rawSubDoc.data()?.previousGatewaySubscriptionToken, undefined);
+
+    // Underpaid amount_gross must be rejected with AMOUNT_MISMATCH
+    const underpaid = await processor.process({
+      tenantId: 'tenant-switch',
+      planId: 'enterprise',
+      gatewayPaymentId: 'pf_pay_underpaid_1',
+      gatewayId: 'payfast',
+      status: 'COMPLETE',
+      amountZar: 10,
+      subscriptionToken: 'tok_underpaid',
+    });
+    assert.equal(underpaid.success, false);
+    assert.equal(underpaid.message, 'AMOUNT_MISMATCH');
 
     // Replay must be idempotent and must NOT call cancelPriorSubscription again
     const replay = await processor.process({
@@ -369,6 +394,7 @@ describe('SubscriptionWebhookProcessor prior-token cleanup & SubscriptionStore l
       gatewayPaymentId: 'pf_pay_replacement_1',
       gatewayId: 'payfast',
       status: 'COMPLETE',
+      amountZar: 660,
       subscriptionToken: 'tok_new_team',
     });
     assert.equal(replay.alreadyProcessed, true);

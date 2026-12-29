@@ -153,21 +153,26 @@ describe('Billing & Plans — Plan Catalog, PayFast Recurring Checkout & VAT', (
 
     const url = new URL(session.checkoutUrl);
     assert.equal(url.origin, 'https://sandbox.payfast.co.za');
-    assert.equal(url.searchParams.get('subscription_type'), '1');
-    assert.equal(url.searchParams.get('frequency'), '3');
-    assert.equal(url.searchParams.get('cycles'), '0');
-    assert.equal(url.searchParams.get('amount'), '660.00');
-    assert.equal(url.searchParams.get('recurring_amount'), '660.00');
-    assert.equal(url.searchParams.get('custom_str1'), 'tenant-alpha');
-    assert.equal(url.searchParams.get('custom_str2'), 'team');
-    assert.equal(url.searchParams.get('custom_str3'), 'subscription');
-    assert.equal(url.searchParams.get('notify_url'), 'https://api.capewise.co.za/api/billing/webhook');
+    assert.equal(url.search, '', 'PayFast recurring checkoutUrl must have zero query parameters');
+    assert.equal(session.checkoutMethod, 'POST');
+    const fields = session.checkoutFormFields || {};
+    assert.equal(fields.subscription_type, '1');
+    assert.equal(fields.frequency, '3');
+    assert.equal(fields.cycles, '0');
+    assert.equal(fields.amount, '660.00');
+    assert.equal(fields.recurring_amount, '660.00');
+    assert.equal(fields.custom_str1, 'tenant-alpha');
+    assert.equal(fields.custom_str2, 'team');
+    assert.equal(fields.custom_str3, 'subscription');
+    assert.equal(fields.notify_url, 'https://api.capewise.co.za/api/billing/webhook');
 
     // Verify PayFast MD5 signature matches params + passphrase
-    const providedSig = url.searchParams.get('signature');
-    assert.ok(providedSig, 'PayFast recurring URL must include MD5 signature');
-    const withoutSig = new URLSearchParams(url.searchParams);
-    withoutSig.delete('signature');
+    const providedSig = fields.signature;
+    assert.ok(providedSig, 'PayFast recurring form fields must include MD5 signature');
+    const withoutSig = new URLSearchParams();
+    for (const [k, v] of Object.entries(fields)) {
+      if (k !== 'signature') withoutSig.append(k, v);
+    }
     const expectedSig = crypto
       .createHash('md5')
       .update(`${withoutSig.toString()}&passphrase=${encodeURIComponent(passphrase)}`)
@@ -214,13 +219,27 @@ describe('Billing & Plans — Atomic Webhook Processor, Idempotency & Cancellati
     const processor = new SubscriptionWebhookProcessor({ db: fakeDb as any });
     const fixedNow = new Date('2026-12-21T10:00:00.000Z');
 
+    // Underpaid amount_gross must be rejected before mutating subscription state
+    const tampered = await processor.process({
+      tenantId: 'tenant-pilot',
+      planId: 'pro',
+      gatewayPaymentId: 'pf_itn_underpaid',
+      gatewayId: 'payfast',
+      status: 'COMPLETE',
+      amountZar: 1,
+      subscriptionToken: 'pf_sub_tok_tampered',
+      now: fixedNow,
+    });
+    assert.equal(tampered.success, false);
+    assert.equal(tampered.message, 'AMOUNT_MISMATCH');
+
     const res = await processor.process({
       tenantId: 'tenant-pilot',
       planId: 'pro',
       gatewayPaymentId: 'pf_itn_9001',
       gatewayId: 'payfast',
       status: 'COMPLETE',
-      amountZar: 1, // Client/payload amount ignored in favor of server PLAN_CATALOG.pro (299)
+      amountZar: 299,
       subscriptionToken: 'pf_sub_tok_abc',
       now: fixedNow,
     });
@@ -263,6 +282,7 @@ describe('Billing & Plans — Atomic Webhook Processor, Idempotency & Cancellati
       gatewayPaymentId: 'pf_itn_9001',
       gatewayId: 'payfast',
       status: 'COMPLETE',
+      amountZar: 299,
       now: new Date('2026-12-21T10:05:00.000Z'),
     });
 

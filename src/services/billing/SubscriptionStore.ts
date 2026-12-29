@@ -12,7 +12,7 @@
  */
 
 import { PLAN_CATALOG, type PaidPlanTier } from './planCatalog.js';
-import type { SubscriptionRecord } from './types.js';
+import type { SubscriptionMandateRecord, SubscriptionRecord } from './types.js';
 
 export type SanitizedSubscription<T extends object = SubscriptionRecord> = Omit<
   T,
@@ -25,7 +25,7 @@ export type SanitizedSubscription<T extends object = SubscriptionRecord> = Omit<
  * Strips sensitive payment gateway mandate tokens from a subscription record
  * before serializing it in client-facing HTTP responses.
  * Returns null for null/undefined inputs and computes hasGatewayMandate
- * strictly from a non-empty, non-whitespace gatewaySubscriptionToken.
+ * from either a non-empty gatewaySubscriptionToken or an explicit hasGatewayMandate flag.
  */
 export function sanitizeSubscriptionForClient<T extends object>(
   sub: T
@@ -47,12 +47,15 @@ export function sanitizeSubscriptionForClient<T extends object>(
   } = sub as T & {
     gatewaySubscriptionToken?: unknown;
     previousGatewaySubscriptionToken?: unknown;
+    hasGatewayMandate?: unknown;
   };
+  const hasRawToken =
+    typeof gatewaySubscriptionToken === 'string' &&
+    gatewaySubscriptionToken.trim().length > 0;
+  const hasFlag = (safeFields as { hasGatewayMandate?: unknown }).hasGatewayMandate === true;
   return {
     ...safeFields,
-    hasGatewayMandate:
-      typeof gatewaySubscriptionToken === 'string' &&
-      gatewaySubscriptionToken.trim().length > 0,
+    hasGatewayMandate: hasRawToken || hasFlag,
   };
 }
 
@@ -63,6 +66,28 @@ export interface SubscriptionStoreDeps {
     };
     runTransaction: <T>(updateFunction: (transaction: any) => Promise<T>) => Promise<T>;
   };
+}
+
+export function getSubscriptionMandateDocRef(
+  db: SubscriptionStoreDeps['db'],
+  tenantId: string
+): any {
+  const subRef = db.collection('subscriptions').doc(tenantId);
+  if (typeof subRef?.collection === 'function') {
+    return subRef.collection('private').doc('mandate');
+  }
+  return db.collection(`subscriptions/${tenantId}/private`).doc('mandate');
+}
+
+function stripMandateTokens<T extends Record<string, any>>(
+  record: T
+): Omit<T, 'gatewaySubscriptionToken' | 'previousGatewaySubscriptionToken'> {
+  const {
+    gatewaySubscriptionToken: _gw,
+    previousGatewaySubscriptionToken: _prev,
+    ...safe
+  } = record;
+  return safe;
 }
 
 export class SubscriptionStore {
@@ -79,9 +104,133 @@ export class SubscriptionStore {
     return snap.data() as SubscriptionRecord;
   }
 
+  /**
+   * Reads recurring mandate tokens from the server-only private subcollection
+   * `/subscriptions/{tenantId}/private/mandate`, falling back to legacy fields
+   * on `/subscriptions/{tenantId}` during migration so active subscribers can
+   * cancel or change plans without downtime.
+   */
+  async getMandate(tenantId: string): Promise<SubscriptionMandateRecord | null> {
+    const mandateRef = getSubscriptionMandateDocRef(this.deps.db, tenantId);
+    const mandateSnap = await mandateRef.get();
+    const mandateData = mandateSnap.exists ? (mandateSnap.data() as SubscriptionMandateRecord) : null;
+
+    const privateCurrent =
+      typeof mandateData?.gatewaySubscriptionToken === 'string' &&
+      mandateData.gatewaySubscriptionToken.trim()
+        ? mandateData.gatewaySubscriptionToken.trim()
+        : null;
+    const privatePrev =
+      typeof mandateData?.previousGatewaySubscriptionToken === 'string' &&
+      mandateData.previousGatewaySubscriptionToken.trim()
+        ? mandateData.previousGatewaySubscriptionToken.trim()
+        : null;
+
+    if (privateCurrent || privatePrev) {
+      return {
+        tenantId,
+        gatewaySubscriptionToken: privateCurrent,
+        previousGatewaySubscriptionToken: privatePrev,
+        updatedAt: mandateData?.updatedAt || new Date().toISOString(),
+      };
+    }
+
+    // Migration read-fallback for pre-isolation subscription documents
+    const subSnap = await this.deps.db.collection(this.collectionName).doc(tenantId).get();
+    if (!subSnap.exists) {
+      return mandateData;
+    }
+    const legacy = subSnap.data() as SubscriptionRecord;
+    const legacyCurrent =
+      typeof legacy?.gatewaySubscriptionToken === 'string' &&
+      legacy.gatewaySubscriptionToken.trim()
+        ? legacy.gatewaySubscriptionToken.trim()
+        : null;
+    const legacyPrev =
+      typeof legacy?.previousGatewaySubscriptionToken === 'string' &&
+      legacy.previousGatewaySubscriptionToken.trim()
+        ? legacy.previousGatewaySubscriptionToken.trim()
+        : null;
+
+    if (!legacyCurrent && !legacyPrev) {
+      return mandateData;
+    }
+
+    return {
+      tenantId,
+      gatewaySubscriptionToken: legacyCurrent,
+      previousGatewaySubscriptionToken: legacyPrev,
+      updatedAt: legacy.updatedAt || new Date().toISOString(),
+    };
+  }
+
+  async setMandate(
+    tenantId: string,
+    mandate: {
+      gatewaySubscriptionToken?: string | null;
+      previousGatewaySubscriptionToken?: string | null;
+    }
+  ): Promise<void> {
+    const nowIso = new Date().toISOString();
+    const mandateRef = getSubscriptionMandateDocRef(this.deps.db, tenantId);
+    const payload: Record<string, unknown> = {
+      tenantId,
+      updatedAt: nowIso,
+    };
+    if (mandate.gatewaySubscriptionToken !== undefined) {
+      payload.gatewaySubscriptionToken = mandate.gatewaySubscriptionToken;
+    }
+    if (mandate.previousGatewaySubscriptionToken !== undefined) {
+      payload.previousGatewaySubscriptionToken = mandate.previousGatewaySubscriptionToken;
+    }
+    await mandateRef.set(payload, { merge: true });
+
+    if (mandate.gatewaySubscriptionToken !== undefined) {
+      const hasGatewayMandate =
+        typeof mandate.gatewaySubscriptionToken === 'string' &&
+        mandate.gatewaySubscriptionToken.trim().length > 0;
+      await this.deps.db.collection(this.collectionName).doc(tenantId).set(
+        {
+          hasGatewayMandate,
+          updatedAt: nowIso,
+        },
+        { merge: true }
+      );
+    }
+  }
+
   async upsertSubscription(record: SubscriptionRecord): Promise<void> {
     const docRef = this.deps.db.collection(this.collectionName).doc(record.tenantId);
-    await docRef.set(record, { merge: true });
+    const hasIncomingRawToken =
+      typeof record.gatewaySubscriptionToken === 'string' &&
+      record.gatewaySubscriptionToken.trim().length > 0;
+    const sanitizedRecord: SubscriptionRecord = {
+      ...stripMandateTokens(record),
+      ...(record.gatewaySubscriptionToken !== undefined || record.hasGatewayMandate !== undefined
+        ? { hasGatewayMandate: hasIncomingRawToken || Boolean(record.hasGatewayMandate) }
+        : {}),
+    };
+    await docRef.set(sanitizedRecord, { merge: true });
+
+    if (
+      record.gatewaySubscriptionToken !== undefined ||
+      record.previousGatewaySubscriptionToken !== undefined
+    ) {
+      const mandateRef = getSubscriptionMandateDocRef(this.deps.db, record.tenantId);
+      await mandateRef.set(
+        {
+          tenantId: record.tenantId,
+          ...(record.gatewaySubscriptionToken !== undefined
+            ? { gatewaySubscriptionToken: record.gatewaySubscriptionToken }
+            : {}),
+          ...(record.previousGatewaySubscriptionToken !== undefined
+            ? { previousGatewaySubscriptionToken: record.previousGatewaySubscriptionToken }
+            : {}),
+          updatedAt: record.updatedAt || new Date().toISOString(),
+        },
+        { merge: true }
+      );
+    }
   }
 
   async recordExportUsage(tenantId: string): Promise<{ allowed: boolean; remaining: number }> {
@@ -188,11 +337,13 @@ export class SubscriptionStore {
   ): Promise<SubscriptionRecord | null> {
     const plan = PLAN_CATALOG[planId];
     const subRef = this.deps.db.collection(this.collectionName).doc(tenantId);
+    const mandateRef = getSubscriptionMandateDocRef(this.deps.db, tenantId);
     const tenantRef = this.deps.db.collection('tenants').doc(tenantId);
 
     return this.deps.db.runTransaction(async (transaction) => {
-      const [subSnap, tenantSnap] = await Promise.all([
+      const [subSnap, mandateSnap, tenantSnap] = await Promise.all([
         transaction.get(subRef),
+        transaction.get(mandateRef),
         transaction.get(tenantRef),
       ]);
 
@@ -201,9 +352,18 @@ export class SubscriptionStore {
       }
 
       const existing = subSnap.data() as SubscriptionRecord;
+      const existingMandate = mandateSnap.exists
+        ? (mandateSnap.data() as SubscriptionMandateRecord)
+        : null;
+      const currentToken =
+        (typeof existingMandate?.gatewaySubscriptionToken === 'string' &&
+          existingMandate.gatewaySubscriptionToken.trim()) ||
+        (typeof existing.gatewaySubscriptionToken === 'string' &&
+          existing.gatewaySubscriptionToken.trim()) ||
+        null;
       const nowIso = new Date().toISOString();
       const updated: SubscriptionRecord = {
-        ...existing,
+        ...stripMandateTokens(existing),
         planId: plan.id,
         status: 'active',
         exportQuota: plan.exportQuota,
@@ -212,12 +372,22 @@ export class SubscriptionStore {
         cancelAtPeriodEnd: false,
         canceledAt: null,
         pendingPlanId: null,
-        previousGatewaySubscriptionToken: null,
+        hasGatewayMandate: Boolean(currentToken) || Boolean(existing.hasGatewayMandate),
         updatedAt: nowIso,
       };
 
       const existingTenant = tenantSnap.exists ? tenantSnap.data() : {};
-      transaction.set(subRef, updated, { merge: true });
+      transaction.set(subRef, updated);
+      transaction.set(
+        mandateRef,
+        {
+          tenantId,
+          gatewaySubscriptionToken: currentToken,
+          previousGatewaySubscriptionToken: null,
+          updatedAt: nowIso,
+        },
+        { merge: true }
+      );
       transaction.set(
         tenantRef,
         {
@@ -239,12 +409,21 @@ export class SubscriptionStore {
     pendingPlanId: PaidPlanTier,
     previousGatewaySubscriptionToken?: string | null
   ): Promise<void> {
+    const nowIso = new Date().toISOString();
     const docRef = this.deps.db.collection(this.collectionName).doc(tenantId);
+    const mandateRef = getSubscriptionMandateDocRef(this.deps.db, tenantId);
     await docRef.set(
       {
         pendingPlanId,
+        updatedAt: nowIso,
+      },
+      { merge: true }
+    );
+    await mandateRef.set(
+      {
+        tenantId,
         previousGatewaySubscriptionToken: previousGatewaySubscriptionToken ?? null,
-        updatedAt: new Date().toISOString(),
+        updatedAt: nowIso,
       },
       { merge: true }
     );
