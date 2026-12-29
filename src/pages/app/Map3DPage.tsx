@@ -3,15 +3,16 @@
  * FILE: src/pages/app/Map3DPage.tsx
  * PURPOSE:
  *   Lightweight launcher and redirect wrapper for /app/map3d that routes
- *   users into the unified 3D mode on /app/map (?view=3d&base=hybrid) while
- *   preserving SuperAdmin restriction semantics and public guest access.
+ *   users into the unified 3D mode on /app/map (?view=3d) while preserving
+ *   theme-derived basemap selection, SuperAdmin restriction semantics, and
+ *   public guest access.
  *
  * RESPONSIBILITIES:
  *   - Enforce SuperAdmin barrier screen (#superadmin-map3d-restriction) when
  *     isSuperAdmin && browseMode !== 'general'
- *   - Redirect permitted visitors to /app/map?view=3d&base=hybrid while
- *     forwarding incoming query parameters (erf, viewpoint, tab, base, etc.)
- *     and router location.state
+ *   - Redirect permitted visitors to /app/map?view=3d while forwarding
+ *     incoming query parameters (erf, viewpoint, tab, base, etc.) and
+ *     router location.state without overriding theme-derived basemaps
  *   - Re-export CAPE_TOWN_VIEWPOINTS, Viewpoint, and zoomToRangeMeters from
  *     @/pages/app/map/capeTownViewpoints for backward compatibility
  *
@@ -39,6 +40,8 @@
  *   Output: SuperAdmin barrier screen or <Navigate> into /app/map?view=3d
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Removed default `base=hybrid` injection so MapPage's
+ *     `deriveDefaultBaseMap` governs default basemap selection in 3D mode.
  *   - 2026-12-27: Consolidated standalone 3D Explorer into unified 3D mode on
  *     MapPage.tsx; removed duplicate MapLibre GL instance and maplibre-gl CSS.
  * ============================================================
@@ -59,15 +62,13 @@ export {
 
 /**
  * Builds the canonical `/app/map` redirect URL for `/app/map3d`, forcing
- * `view=3d`, defaulting `base=hybrid` when unspecified, and preserving any
- * incoming query parameters (`erf`, `viewpoint`, `tab`, `lat`, `lng`, `z`).
+ * `view=3d` while preserving any incoming query parameters (`base`, `erf`,
+ * `viewpoint`, `tab`, `lat`, `lng`, `z`) so `deriveDefaultBaseMap` controls
+ * default basemap selection when `base` is omitted.
  */
 export function buildUnifiedMap3DRedirectTarget(search: string): string {
   const params = new URLSearchParams(search);
   params.set('view', '3d');
-  if (!params.get('base')) {
-    params.set('base', 'hybrid');
-  }
   return `/app/map?${params.toString()}`;
 }
 

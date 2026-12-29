@@ -255,7 +255,7 @@ describe('useMapSessionBinding (Slice 1, Stage 1 commit 9)', () => {
     assert.ok(shareUrl.includes('base=satellite'));
   });
 
-  it('hydrates ?view=3d and ?viewpoint=table-mountain with satellite hybrid default and 3D camera seed', async () => {
+  it('hydrates ?view=3d and ?viewpoint=table-mountain with 3D camera seed without forcing a URL basemap override', async () => {
     await withRouterDom(async ({ mount }) => {
       let captured: ReturnType<typeof useMapSessionBinding> | null = null;
       await mount(
@@ -270,6 +270,7 @@ describe('useMapSessionBinding (Slice 1, Stage 1 commit 9)', () => {
       assert.ok(captured);
       assert.strictEqual(captured!.initialIs3D, true);
       assert.strictEqual(captured!.initialViewpoint?.name, 'Table Mountain');
+      assert.strictEqual(captured!.urlOverrides.hasBaseMap, false);
       assert.strictEqual(captured!.initialSession.baseMap, 'hybrid');
       assert.deepStrictEqual(captured!.initialSession.center, { lat: -33.9573, lng: 18.4241 });
       assert.strictEqual(captured!.initialSession.zoom, 13.5);

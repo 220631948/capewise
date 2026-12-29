@@ -38,6 +38,9 @@
  *   activeLayers, setActiveLayersRaw, urlOverrides }.
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Removed default `hybrid` seedBaseMap injection on `?view=3d`
+ *     when `?base=` is omitted so `deriveDefaultBaseMap` governs theme-aware
+ *     basemap selection in 3D mode.
  *   - 2026-12-21: Added shareable URL query hydration (lat, lng, z, layers,
  *     base) with coordinate/Null-Island validation, legacy layer migration,
  *     and 5-layer Lean Core Default cap.
@@ -263,7 +266,7 @@ export function useMapSessionBinding() {
       fromUrl.center ??
       (matchedViewpoint ? { lat: matchedViewpoint.lat, lng: matchedViewpoint.lng } : undefined);
     const seedZoom = fromUrl.zoom ?? matchedViewpoint?.zoom;
-    const seedBaseMap = fromUrl.baseMap ?? (is3DFromUrl ? 'hybrid' : undefined);
+    const seedBaseMap = fromUrl.baseMap;
     const merged: MapSessionState & { pitch?: number; bearing?: number } = {
       ...saved,
       ...(seedCenter ? { center: seedCenter } : {}),
