@@ -866,3 +866,77 @@ test('handlePropertyUpdated emits zoning_changed, hpoz_changed, and valuation_ch
     ['hpoz_changed', 'valuation_changed', 'zoning_changed']
   );
 });
+
+test('matchesPropertyFilters: EPSG:4326 bbox matches inside/boundary centroids and rejects outside, missing, or Null-Island coordinates', () => {
+  const campsBayBbox: [number, number, number, number] = [18.36, -33.97, 18.40, -33.93];
+
+  // Inside bbox using { lng, lat } centroid
+  assert.equal(
+    matchesPropertyFilters(
+      { bbox: campsBayBbox, zoning: 'SR1' },
+      { zoning: 'SR1', centroid: { lng: 18.378, lat: -33.951 } }
+    ),
+    true
+  );
+
+  // On bbox boundary using GeoJSON Point
+  assert.equal(
+    matchesPropertyFilters(
+      { bbox: campsBayBbox },
+      { geometry: { type: 'Point', coordinates: [18.36, -33.97] } }
+    ),
+    true
+  );
+
+  // Outside bbox
+  assert.equal(
+    matchesPropertyFilters(
+      { bbox: campsBayBbox },
+      { center: { lng: 18.46, lat: -33.98 } }
+    ),
+    false
+  );
+
+  // Missing centroid fails closed when bbox is set
+  assert.equal(
+    matchesPropertyFilters(
+      { bbox: campsBayBbox },
+      { allotmentArea: 'CAMPS BAY', zoning: 'SR1' }
+    ),
+    false
+  );
+
+  // Null-Island centroid fails closed
+  assert.equal(
+    matchesPropertyFilters(
+      { bbox: [-1, -1, 1, 1] },
+      { centroid: { lng: 0, lat: 0 } }
+    ),
+    false
+  );
+
+  // Degenerate or Null-Island bbox fails closed
+  assert.equal(
+    matchesPropertyFilters(
+      { bbox: [18.40, -33.97, 18.36, -33.93] },
+      { centroid: { lng: 18.378, lat: -33.951 } }
+    ),
+    false
+  );
+  assert.equal(
+    matchesPropertyFilters(
+      { bbox: [0, 0, 0.00001, 0.00001] },
+      { centroid: { lng: 0.000005, lat: 0.000005 } }
+    ),
+    false
+  );
+
+  // Watched fields include centroid changes
+  assert.equal(
+    hasWatchedFieldsChanged(
+      { erfNumber: '101', centroid: { lng: 18.37, lat: -33.95 } },
+      { erfNumber: '101', centroid: { lng: 18.38, lat: -33.95 } }
+    ),
+    true
+  );
+});

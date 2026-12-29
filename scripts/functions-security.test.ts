@@ -449,6 +449,14 @@ test('watchlistAlerts onPropertyUpdated skips checkWatchlists when only unwatche
     heritageOverlay: 'Upper Table Valley HPOZ',
     tenantId: 'tenant-b',
     erfNumber: '1235',
+    centroid: [18.41, -33.92],
+    center: { lng: 18.41, lat: -33.92 },
+    location: { longitude: 18.41, latitude: -33.92 },
+    coordinates: [18.41, -33.92],
+    lng: 18.41,
+    lat: -33.92,
+    longitude: 18.41,
+    latitude: -33.92,
   };
 
   let expectedWatchlistCalls = 0;

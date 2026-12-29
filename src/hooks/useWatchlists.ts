@@ -35,6 +35,9 @@
  *     watchlists and matchLogs lists; writes to `watchlists` / `match_logs`
  *
  * CHANGE NOTES:
+ *   - 2026-12-29: Extended WatchlistFilters with optional EPSG:4326 `bbox` tuple
+ *     and `externalRegisters` (`building_plans`, `zoning`), and extended MatchLog
+ *     with `sourceRegister`, `changeSummary`, `retrievedAt`, and `changeHash`.
  *   - 2026-12-27: Added optional areaMin and areaMax site area bounds to WatchlistFilters.
  *   - 2026-12-24: Extended WatchlistFilters with optional allotmentAreas, zonings,
  *     municipalities, and propertyTypes arrays while preserving legacy fields.
@@ -94,6 +97,8 @@ export const DEFAULT_WATCHLIST_EVENT_TYPES: readonly WatchlistEventType[] = [
   'valuation_changed',
 ] as const;
 
+export type WatchlistExternalRegister = 'building_plans' | 'zoning';
+
 export interface WatchlistFilters {
   minPrice?: number;
   maxPrice?: number;
@@ -105,6 +110,8 @@ export interface WatchlistFilters {
   allotmentAreas?: string[];
   municipalities?: string[];
   propertyTypes?: string[];
+  bbox?: [number, number, number, number];
+  externalRegisters?: WatchlistExternalRegister[];
 }
 
 export interface Watchlist {
@@ -134,6 +141,9 @@ export interface MatchLog {
   previousValue?: string | number | boolean | null;
   currentValue?: string | number | boolean | null;
   sourceProvenance?: MatchLogProvenance;
+  sourceRegister?: WatchlistExternalRegister | string;
+  retrievedAt?: string;
+  changeHash?: string;
 }
 
 export function useWatchlists() {
