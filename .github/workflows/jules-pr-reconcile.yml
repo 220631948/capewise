@@ -65,6 +65,13 @@
 #     targeting `master`, and extended the settings health check to
 #     report `AUTOMATION_APP_ID` and `AUTOMATION_APP_PRIVATE_KEY`
 #     configuration status.
+#   - 2026-12-28: gated `conflict-triage` and `reconcile` on relevant
+#     `pull_request` events, coalesced `pull_request` runs under a shared
+#     repository-wide concurrency group (isolated from `schedule` and
+#     `workflow_dispatch` sweeps), skipped dispatching `auto-merge-jules.yml`
+#     when `autoMergeRequest` is already armed, and restricted unlabeled PR
+#     check-run audits and repo/`master` health checks to `schedule` and
+#     `workflow_dispatch`.
 #
 # AI AGENT NOTES:
 #   - Keep this workflow cheap: it reads metadata and bare Git objects,
@@ -95,12 +102,17 @@ permissions:
   actions: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || 'sweep' }}
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && 'pull_request' || 'sweep' }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   conflict-triage:
     name: Triage conflicting PRs
+    if: >-
+      github.event_name != 'pull_request' ||
+      (github.event.action == 'closed' && github.event.pull_request.merged == true) ||
+      ((github.event.action == 'labeled' || github.event.action == 'unlabeled') && (github.event.label.name == 'auto-merge' || github.event.label.name == 'do-not-merge' || github.event.label.name == 'manual-review' || github.event.label.name == 'no-automerge')) ||
+      ((github.event.action == 'ready_for_review' || github.event.action == 'reopened') && github.event.pull_request.base.ref == 'master' && contains(github.event.pull_request.labels.*.name, 'auto-merge'))
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -322,7 +334,16 @@ jobs:
   reconcile:
     name: Reconcile open PRs
     needs: [conflict-triage]
-    if: always()
+    if: >-
+      !cancelled() &&
+      needs.conflict-triage.result != 'skipped' &&
+      needs.conflict-triage.result != 'cancelled' &&
+      (
+        github.event_name != 'pull_request' ||
+        (github.event.action == 'closed' && github.event.pull_request.merged == true) ||
+        ((github.event.action == 'labeled' || github.event.action == 'unlabeled') && (github.event.label.name == 'auto-merge' || github.event.label.name == 'do-not-merge' || github.event.label.name == 'manual-review' || github.event.label.name == 'no-automerge')) ||
+        ((github.event.action == 'ready_for_review' || github.event.action == 'reopened') && github.event.pull_request.base.ref == 'master' && contains(github.event.pull_request.labels.*.name, 'auto-merge'))
+      )
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -345,7 +366,7 @@ jobs:
             --repo "${{ github.repository }}" \
             --state open \
             --limit 100 \
-            --json number,title,isDraft,labels,headRefName,baseRefName,mergeable,headRefOid,state \
+            --json number,title,isDraft,labels,headRefName,baseRefName,mergeable,headRefOid,state,autoMergeRequest \
             2>&1)
 
           PR_COUNT=$(echo "$OPEN_PRS" | jq 'length')
@@ -432,6 +453,7 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
           ELIGIBLE_COUNT=0
+          ARMED_COUNT=0
           BLOCKED_COUNT=0
           CONFLICT_COUNT=0
           DEADLOCKED_COUNT=0
@@ -444,6 +466,7 @@ jobs:
             MERGEABLE=$(echo "$pr" | jq -r '.mergeable')
             HEAD_SHA=$(echo "$pr" | jq -r '.headRefOid')
             BASE_REF=$(echo "$pr" | jq -r '.baseRefName')
+            HAS_AUTO_MERGE_REQUEST=$(echo "$pr" | jq -r 'if .autoMergeRequest != null then "true" else "false" end')
 
             # Skip non-master targeting PRs
             if [[ "$BASE_REF" != "master" ]]; then
@@ -527,13 +550,18 @@ jobs:
             fi
 
             if [[ "$CI_CONCLUSION" == "success" && "$IS_DRAFT" == "false" ]]; then
-              echo "| #$PR_NUM | $PR_TITLE | false | $MERGEABLE | ✅ passed | 🚀 Triggering auto-merge |" >> "$GITHUB_STEP_SUMMARY"
-              ELIGIBLE_COUNT=$((ELIGIBLE_COUNT + 1))
-              # Dispatch auto-merge workflow for this PR
-              gh workflow run auto-merge-jules.yml \
-                --repo "$REPO" \
-                --field pr_number="$PR_NUM" \
-                2>&1 || true
+              if [[ "$HAS_AUTO_MERGE_REQUEST" == "true" ]]; then
+                echo "| #$PR_NUM | $PR_TITLE | false | $MERGEABLE | ✅ passed | ✅ Auto-merge already armed |" >> "$GITHUB_STEP_SUMMARY"
+                ARMED_COUNT=$((ARMED_COUNT + 1))
+              else
+                echo "| #$PR_NUM | $PR_TITLE | false | $MERGEABLE | ✅ passed | 🚀 Triggering auto-merge |" >> "$GITHUB_STEP_SUMMARY"
+                ELIGIBLE_COUNT=$((ELIGIBLE_COUNT + 1))
+                # Dispatch auto-merge workflow for this PR
+                gh workflow run auto-merge-jules.yml \
+                  --repo "$REPO" \
+                  --field pr_number="$PR_NUM" \
+                  2>&1 || true
+              fi
             elif [[ "$ACTION_REQUIRED_SUITES" -gt 0 ]]; then
               echo "::warning::PR #$PR_NUM (head ${HEAD_SHA:0:8}) has $ACTION_REQUIRED_SUITES check suite(s) in action_required with 0 'CI & Security Checks' runs. See docs/operations/github-automation-app.md."
               echo "| #$PR_NUM | $PR_TITLE | $IS_DRAFT | $MERGEABLE | ⚠️ action_required | 🔒 CI deadlocked (action_required) — see \`docs/operations/github-automation-app.md\` |" >> "$GITHUB_STEP_SUMMARY"
@@ -557,12 +585,14 @@ jobs:
             echo ""
             echo "### Summary"
             echo "- Eligible for auto-merge: $ELIGIBLE_COUNT"
+            echo "- Already armed for auto-merge: $ARMED_COUNT"
             echo "- Blocked (label/conflict): $BLOCKED_COUNT"
             echo "- With merge conflicts: $CONFLICT_COUNT"
             echo "- CI deadlocked (action_required): $DEADLOCKED_COUNT"
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Report unlabeled PRs needing attention
+        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -631,6 +661,7 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Verify required GitHub settings
+        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -695,6 +726,7 @@ jobs:
           fi
 
       - name: Verify master HEAD CI coverage
+        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

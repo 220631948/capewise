@@ -75,6 +75,10 @@
 #     `gh pr merge --disable-auto` (idempotently) whenever `do-not-merge`,
 #     `manual-review`, `no-automerge`, missing `auto-merge`, or `HIGH_RISK`
 #     is detected so armed PRs are immediately disarmed.
+#   - 2026-12-28: added early exit in `Gather PR metadata` before the
+#     paginated `/pulls/$PR_NUMBER/files` REST call when the PR is not
+#     `OPEN`, does not target `master`, or lacks both the `auto-merge`
+#     label and an active `autoMergeRequest`.
 #
 # AI AGENT NOTES:
 #   - Never widen security-sensitive path patterns without a PR review
@@ -153,6 +157,36 @@ jobs:
           MERGEABLE=$(echo "$PR_JSON" | jq -r '.mergeable')
           LABELS_JSON=$(echo "$PR_JSON" | jq -c '[.labels[].name]')
           HAS_AUTOMERGE=$(echo "$PR_JSON" | jq -r 'if .autoMergeRequest != null then "true" else "false" end')
+          HAS_AUTO_MERGE_LABEL=$(printf '%s\n' "$LABELS_JSON" | jq -r 'if any(. == "auto-merge") then "true" else "false" end' 2>/dev/null || echo "false")
+
+          # Early exit before paginated /pulls/$PR_NUMBER/files call when PR is closed,
+          # targets a non-master branch, or has neither auto-merge label nor armed autoMergeRequest.
+          if [[ "$STATE" != "OPEN" ]]; then
+            echo "PR #$PR_NUMBER is not open (state: $STATE). Skipping before fetching changed files."
+            {
+              echo "skip=true"
+              echo "skip_reason=PR is not open"
+            } >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          if [[ "$BASE_REF" != "master" ]]; then
+            echo "PR #$PR_NUMBER targets '$BASE_REF', not 'master'. Skipping before fetching changed files."
+            {
+              echo "skip=true"
+              echo "skip_reason=PR does not target master"
+            } >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          if [[ "$HAS_AUTO_MERGE_LABEL" != "true" && "$HAS_AUTOMERGE" != "true" ]]; then
+            echo "PR #$PR_NUMBER has neither 'auto-merge' label nor active autoMergeRequest. Skipping before fetching changed files."
+            {
+              echo "skip=true"
+              echo "skip_reason=PR lacks auto-merge label and active autoMergeRequest"
+            } >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
 
           # Changed file paths for security classification (paginated to cover >100 files)
           CHANGED_FILES=$(gh api --paginate \
@@ -176,8 +210,10 @@ jobs:
       - name: Check skip condition
         if: steps.pr_meta.outputs.skip == 'true'
         shell: bash
+        env:
+          SKIP_REASON: ${{ steps.pr_meta.outputs.skip_reason }}
         run: |
-          echo "Skipping: no PR number to process."
+          echo "Skipping: ${SKIP_REASON:-no PR number to process.}"
           exit 0
 
       - name: Gate — evaluate PR eligibility
