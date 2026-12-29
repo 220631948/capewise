@@ -2,247 +2,369 @@
  * ============================================================
  * FILE: src/components/compare/PropertyComparisonModal.tsx
  * PURPOSE:
- *   Full-screen modal for side-by-side "Property Parity Comparison" of
- *   selected compare items. Auto-minimizes to a floating pill when fewer
- *   than 2 items are selected so the user can add another property.
+ *   Strictly user-triggered controlled quick-compare dialog for side-by-side
+ *   "Property Parity Comparison" of shortlisted compare items, opened from
+ *   CompareTray's "Quick Peek" trigger.
  *
  * RESPONSIBILITIES:
- *   - Render per-item columns (rateable value, zoning, cadastral specs, valuation trend chart).
- *   - Auto-minimize/maximize based on compareItems.length.
- *   - Support removing items, clearing all, and minimizing the modal.
+ *   - Render controlled Dialog driven by `open` and `onOpenChange` props (never auto-opens).
+ *   - Display hydrated `ComparisonDossierEntry` metrics from `CompareContext.dossierEntries`
+ *     and `hydrationStatus`, with loading skeletons while hydrating and "Not recorded"
+ *     for absent fields.
+ *   - Provide "Open Full Compare" navigation to `/app/compare`, per-item remove, and clear-all.
  *
  * ARCHITECTURE ROLE:
- *   Dedicated compare view layer driven by CompareContext state.
+ *   Optional in-place quick-peek overlay launched from `CompareTray` without leaving
+ *   the current workspace view; scenario scoring and exports remain on `/app/compare`.
  *
  * KEY ELEMENTS:
+ *   - PropertyComparisonModalProps (`open`, `onOpenChange`).
  *   - PropertyComparisonModal (exported React.FC).
- *   - Minimized floating pill state and dual-pane expanded layout.
  *   - Shared formatZar ZAR helper from @/utils/formatters.
  *
  * DEPENDENCIES:
  *   - @/contexts/CompareContext (useCompareState).
- *   - @/components/charts/ValuationTrendChart; lucide-react; ../ui/Button.
+ *   - @/services/comparisonDossierService (normalizeParcelToDossierEntry, ComparisonDossierEntry).
+ *   - react-router (useNavigate); lucide-react; @/components/ui (Button, IconButton, Dialog, Skeleton).
  *
  * DATA FLOW:
  *   Input:
- *     compareItems from context.
+ *     `open`, `onOpenChange` props; `compareItems`, `dossierEntries`, `hydrationStatus` from context.
  *   Output:
- *     removeFromCompare/clearCompare mutations; rendered modal/pill.
+ *     `removeFromCompare` / `clearCompare` mutations; `onOpenChange(false)`; `/app/compare` navigation.
  *
  * CHANGE NOTES:
- *   - Returns null when the compare list is empty.
- *   - Cadastral area read from data.properties['SHAPE.STArea()'].
- *   - Columns are 480px wide with horizontal scroll for >2 items.
+ *   - 2026-12-28: Converted to controlled `open`/`onOpenChange` dialog triggered strictly
+ *     from `CompareTray`, removed auto-minimizing effect and competing floating pill,
+ *     migrated metric rendering to hydrated `CompareContext.dossierEntries` with loading
+ *     skeletons, added "Open Full Compare" header action, and enforced semantic tokens.
  *   - 2026-11-29: removed fabricated fallbacks. Absent values render as
  *     "Not recorded" / "Suburb not recorded" / "Zoning not recorded" /
  *     "Property type not recorded" instead of invented data. No placeholder
  *     parcel is ever synthesised to fill a comparison column.
  *
  * AI AGENT NOTES:
- *   - data fields are loosely typed; a missing value must render as
- *     "Not recorded", never as an invented default. Formatting a missing
- *     valuation as "ZAR 0" asserts a fact the dataset does not carry.
- *   - The single-item column carries exactly one CTA (minimize to the map to
- *     pick another parcel); it never fabricates a second item.
+ *   - Missing dossier fields must render as "Not recorded" (never invented defaults).
+ *   - Do not duplicate scenario-scoring or export dialogs here; those live on `/app/compare`.
  * ============================================================
  */
-import React, { useState } from 'react';
-import { X, Scale, MapPin, Building2, Tag, Minimize2 } from 'lucide-react';
+import React from 'react';
+import { useNavigate } from 'react-router';
+import { X, Scale, MapPin, Building2, Tag, ArrowRight } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { IconButton } from '@/components/ui/IconButton';
+import { Skeleton } from '@/components/ui/Skeleton';
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/components/ui/Dialog';
 import { useCompareState } from '@/contexts/CompareContext';
-import { ValuationTrendChart } from '@/components/charts/ValuationTrendChart';
+import {
+  normalizeParcelToDossierEntry,
+  type ComparisonDossierEntry,
+} from '@/services/comparisonDossierService';
 import { formatZar } from '@/utils/formatters';
 
-export const PropertyComparisonModal: React.FC = () => {
-  const { compareItems, removeFromCompare, clearCompare } = useCompareState();
-  const [isMinimized, setIsMinimized] = useState(false);
+export interface PropertyComparisonModalProps {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+}
 
-  // Auto-minimize if only 1 item to allow selecting another
-  React.useEffect(() => {
-    if (compareItems.length === 1) {
-      setIsMinimized(true);
-    } else if (compareItems.length >= 2) {
-      setIsMinimized(false);
-    }
-  }, [compareItems.length]);
-
-  if (compareItems.length === 0) return null;
-
-  if (isMinimized) {
-    return (
-      <div className="fixed bottom-6 cursor-pointer left-1/2 -translate-x-1/2 z-dock bg-surface-50 rounded-full shadow-2xl border border-primary-200 px-5 py-3 flex items-center gap-4 motion-enter-up">
-        <div className="flex items-center gap-2">
-          <div className="p-1.5 bg-primary-100 text-primary-700 rounded-full animate-pulse">
-            <Scale className="w-4 h-4" />
-          </div>
-          <span className="text-sm font-bold text-surface-900">{compareItems.length} Parcel{compareItems.length > 1 ? 's' : ''} Selected</span>
-        </div>
-        <p className="text-xs text-surface-500 hidden sm:block">Select another property to compare</p>
-        <div className="flex items-center gap-2 pl-4 border-l border-surface-200">
-          <Button size="sm" onClick={() => setIsMinimized(false)} aria-expanded={!isMinimized} className="h-8 text-xs bg-primary-700 hover:bg-primary-800 text-white rounded-full px-4">
-            Compare
-          </Button>
-          <IconButton
-            type="button"
-            size="compact"
-            icon={X}
-            label="Clear all compared properties"
-            onClick={clearCompare}
-            className="hover:bg-surface-200 rounded-full text-surface-400"
-          />
-        </div>
-      </div>
-    );
+function formatZoningDisplay(entry: ComparisonDossierEntry): string {
+  if (entry.zoningCode && entry.zoningName && entry.zoningName !== entry.zoningCode) {
+    return `${entry.zoningCode} — ${entry.zoningName}`;
   }
+  return entry.zoningCode || entry.zoningName || 'Zoning not recorded';
+}
 
-  // Render a dual pane for exactly 2 or more items (up to 4, but we focus on dual for this UX pattern)
+function formatControlsSummary(entry: ComparisonDossierEntry): string | null {
+  const rules = entry.dmsRules;
+  if (!rules) return null;
+  const parts: string[] = [];
+  if (rules.maxFloorFactor !== null) parts.push(`FAR ${rules.maxFloorFactor}`);
+  if (rules.maxCoveragePct !== null) parts.push(`Coverage ${rules.maxCoveragePct}%`);
+  if (rules.maxHeightM !== null) parts.push(`Height ${rules.maxHeightM}m`);
+  return parts.length > 0 ? parts.join(' • ') : null;
+}
+
+export const PropertyComparisonModal: React.FC<PropertyComparisonModalProps> = ({
+  open,
+  onOpenChange,
+}) => {
+  const {
+    compareItems,
+    dossierEntries,
+    hydrationStatus,
+    removeFromCompare,
+    clearCompare,
+  } = useCompareState();
+  const navigate = useNavigate();
+
+  if (!open || compareItems.length === 0) return null;
+
+  const handleOpenFullCompare = () => {
+    onOpenChange(false);
+    navigate('/app/compare');
+  };
+
+  const handleClearAll = () => {
+    clearCompare();
+    onOpenChange(false);
+  };
+
   return (
-    <Dialog open={true} onOpenChange={(open) => { if (!open) setIsMinimized(true); }}>
+    <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
         size="6xl"
         hideCloseButton
-        className="bg-surface-50 border-surface-200 rounded-3xl shadow-2xl flex flex-col max-h-[90vh] overflow-hidden p-0 gap-0"
+        className="bg-surface-50 border-surface-200 rounded-3xl shadow-elevation-3 flex flex-col max-h-[90vh] overflow-hidden p-0 gap-0"
       >
-        
         {/* Header */}
-        <div className="p-5 border-b border-surface-200 flex items-center justify-between bg-surface-50 shrink-0">
+        <div className="p-5 border-b border-surface-200 flex flex-wrap items-center justify-between gap-3 bg-surface-50 shrink-0">
           <div className="flex items-center gap-3">
             <div className="p-2.5 bg-primary-100 text-primary-700 rounded-xl">
-              <Scale className="w-5 h-5" />
+              <Scale className="w-5 h-5" aria-hidden="true" />
             </div>
             <div>
-              <DialogTitle className="font-bold text-surface-900 text-lg tracking-tight">Property Parity Comparison</DialogTitle>
-              <DialogDescription className="text-xs text-surface-500">Side-by-side analysis of spatial attributes and municipal evaluations</DialogDescription>
+              <DialogTitle className="font-bold text-surface-900 text-lg tracking-tight">
+                Property Parity Comparison
+              </DialogTitle>
+              <DialogDescription className="text-xs text-surface-500">
+                Quick side-by-side preview of hydrated spatial attributes and municipal valuations
+              </DialogDescription>
             </div>
           </div>
-          <div className="flex items-center gap-3">
-            <Button variant="outline" size="sm" onClick={() => setIsMinimized(true)} aria-expanded={!isMinimized} className="text-xs h-8 flex items-center gap-1.5 border-primary-200 text-primary-700 hover:bg-primary-50">
-              <Minimize2 className="w-3.5 h-3.5" /> Minimize
+          <div className="flex items-center gap-2.5">
+            <Button
+              type="button"
+              size="sm"
+              onClick={handleOpenFullCompare}
+              className="text-xs min-h-[44px] px-3.5 flex items-center gap-1.5"
+            >
+              Open Full Compare
+              <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
             </Button>
-            <Button variant="outline" size="sm" onClick={clearCompare} className="text-xs h-8">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={handleClearAll}
+              className="text-xs min-h-[44px] px-3"
+            >
               Clear All
             </Button>
-            <button onClick={() => setIsMinimized(true)} aria-expanded={!isMinimized} aria-label="Close comparison" className="p-2 hover:bg-surface-200/50 rounded-xl text-surface-400 transition-colors">
-              <X className="w-5 h-5" />
-            </button>
+            <IconButton
+              type="button"
+              icon={X}
+              label="Close comparison"
+              onClick={() => onOpenChange(false)}
+              className="hover:bg-surface-200/60 rounded-xl text-surface-500 hover:text-surface-900"
+            />
           </div>
         </div>
 
-        {/* Content Body - Horizontal scroll if more than 2, but we mostly focus on dual */}
+        {/* Content Body */}
         <div className="flex-1 overflow-x-auto p-6 bg-surface-100/50">
           <div className="flex gap-6 h-full min-w-max">
             {compareItems.map((item, index) => {
-              const data = item.data;
-              const rawValuation = data?.landValue ?? data?.lastValuation ?? data?.valuationZar ?? null;
+              const entry = dossierEntries[item.id] ?? normalizeParcelToDossierEntry(item);
+              const status = hydrationStatus[item.id] ?? entry.hydrationStatus;
+              const isLoading = status === 'loading';
               const formattedValuation =
-                rawValuation === null || rawValuation === undefined || rawValuation === ''
+                entry.valuationZar === null
                   ? 'Not recorded'
-                  : formatZar(Number(rawValuation), { fallback: 'Not recorded' });
+                  : formatZar(entry.valuationZar, { fallback: 'Not recorded', spaceAfterSymbol: true });
+              const formattedMonthlyRates =
+                entry.monthlyRatesZar === null
+                  ? 'Not recorded'
+                  : `${formatZar(entry.monthlyRatesZar, { fallback: 'Not recorded', spaceAfterSymbol: true })} / mo`;
+              const formattedArea =
+                entry.extentM2 !== null
+                  ? `${Math.round(entry.extentM2).toLocaleString('en-ZA')} m²`
+                  : 'Not recorded';
+              const controlsSummary = formatControlsSummary(entry);
+              const locationSubtitle =
+                entry.suburb ||
+                entry.allotmentArea ||
+                entry.address ||
+                item.subtitle ||
+                'Suburb not recorded';
 
               return (
-                <div key={`${item.id}-${index}`} className="w-[480px] bg-surface-50 rounded-2xl border border-surface-200 shadow-sm flex flex-col h-full overflow-hidden relative">
+                <div
+                  key={`${item.id}-${index}`}
+                  className="w-[420px] sm:w-[460px] bg-surface-50 rounded-2xl border border-surface-200 shadow-sm flex flex-col h-full overflow-hidden relative"
+                >
                   <div className="absolute top-4 right-4 z-10">
                     <IconButton
                       type="button"
                       size="compact"
                       icon={X}
-                      label="Remove property from comparison"
+                      label={`Remove ${entry.title || item.title} from comparison`}
                       onClick={() => removeFromCompare(item.id)}
                       className="bg-surface-50/80 hover:bg-state-error/15 hover:text-state-error text-surface-400 rounded-lg shadow-sm backdrop-blur-sm border border-surface-200"
                     />
                   </div>
-                  
+
                   {/* Item Header */}
-                  <div className="p-6 border-b border-surface-100 bg-linear-to-br from-surface-50 to-white">
+                  <div className="p-6 border-b border-surface-200 bg-surface-50">
                     <div className="flex items-center gap-2 mb-2">
-                       <span className="px-2.5 py-1 bg-primary-50 text-primary-700 font-bold text-[10px] tracking-widest uppercase rounded-full border border-primary-100">
-                         Option {index + 1}
-                       </span>
-                       <span className="text-[10px] text-surface-400 font-medium">{item.type}</span>
+                      <span className="px-2.5 py-1 bg-primary-50 text-primary-700 font-bold text-[10px] tracking-widest uppercase rounded-full border border-primary-100">
+                        Option {index + 1}
+                      </span>
+                      <span className="text-[10px] text-surface-500 font-medium uppercase">
+                        {item.type.replace('-', ' ')}
+                      </span>
                     </div>
-                    <h3 className="text-xl font-bold text-surface-900 tracking-tight">{item.title}</h3>
+                    <h3 className="text-xl font-bold text-surface-900 tracking-tight pr-10">
+                      {entry.title || item.title}
+                    </h3>
                     <p className="text-sm text-surface-500 flex items-center gap-1.5 mt-1">
-                      <MapPin className="w-3.5 h-3.5" />
-                      {item.subtitle || data?.suburb || 'Suburb not recorded'}
+                      <MapPin className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                      <span className="truncate">{locationSubtitle}</span>
                     </p>
                   </div>
 
                   {/* Item Attributes Body */}
                   <div className="flex-1 overflow-y-auto p-6 space-y-6">
-                    {/* Key Metrics */}
-                    <div className="grid grid-cols-2 gap-3">
-                       <div className="p-4 bg-surface-50 rounded-xl border border-surface-100">
-                         <div className="flex items-center gap-1.5 text-surface-400 mb-1">
-                           <Tag className="w-3.5 h-3.5" />
-                           <span className="text-[10px] font-bold uppercase tracking-widest">Rateable Value</span>
-                         </div>
-                         <p className="font-mono text-lg font-bold text-surface-900">{formattedValuation}</p>
-                       </div>
-                       <div className="p-4 bg-surface-50 rounded-xl border border-surface-100">
-                         <div className="flex items-center gap-1.5 text-surface-400 mb-1">
-                           <Building2 className="w-3.5 h-3.5" />
-                           <span className="text-[10px] font-bold uppercase tracking-widest">Zoning</span>
-                         </div>
-                         <p className="text-sm font-semibold text-surface-900 truncate">{data?.zoning || 'Zoning not recorded'}</p>
-                       </div>
-                    </div>
+                    {isLoading ? (
+                      <div className="space-y-4" role="status" aria-label={`Loading comparison metrics for ${entry.title || item.title}`}>
+                        <div className="grid grid-cols-2 gap-3">
+                          <Skeleton className="h-20 w-full rounded-xl" />
+                          <Skeleton className="h-20 w-full rounded-xl" />
+                        </div>
+                        <div className="space-y-2.5 pt-2">
+                          <Skeleton className="h-4 w-40 rounded" />
+                          <Skeleton className="h-6 w-full rounded" />
+                          <Skeleton className="h-6 w-full rounded" />
+                          <Skeleton className="h-6 w-full rounded" />
+                          <Skeleton className="h-6 w-full rounded" />
+                        </div>
+                      </div>
+                    ) : (
+                      <>
+                        {/* Key Metrics */}
+                        <div className="grid grid-cols-2 gap-3">
+                          <div className="p-4 bg-surface-100/60 rounded-xl border border-surface-200">
+                            <div className="flex items-center gap-1.5 text-surface-500 mb-1">
+                              <Tag className="w-3.5 h-3.5" aria-hidden="true" />
+                              <span className="text-[10px] font-bold uppercase tracking-widest">
+                                {entry.type === 'area' ? 'Median Valuation' : 'Rateable Value'}
+                              </span>
+                            </div>
+                            <p className="font-mono text-lg font-bold text-surface-900">
+                              {formattedValuation}
+                            </p>
+                          </div>
+                          <div className="p-4 bg-surface-100/60 rounded-xl border border-surface-200">
+                            <div className="flex items-center gap-1.5 text-surface-500 mb-1">
+                              <Building2 className="w-3.5 h-3.5" aria-hidden="true" />
+                              <span className="text-[10px] font-bold uppercase tracking-widest">
+                                {entry.type === 'area' ? 'Rate per m²' : 'Zoning'}
+                              </span>
+                            </div>
+                            <p className="text-sm font-semibold text-surface-900 truncate" title={entry.type === 'area' ? undefined : formatZoningDisplay(entry)}>
+                              {entry.type === 'area'
+                                ? entry.zarPerSqm != null
+                                  ? `${formatZar(entry.zarPerSqm, { fallback: 'Not recorded', spaceAfterSymbol: true })} / m²`
+                                  : 'Not recorded'
+                                : formatZoningDisplay(entry)}
+                            </p>
+                          </div>
+                        </div>
 
-                    <div className="space-y-3">
-                      <h4 className="text-xs font-bold uppercase tracking-widest text-surface-500 border-b border-surface-100 pb-2">Cadastral Specifications</h4>
-                      <dl className="space-y-2 text-sm">
-                        <div className="flex justify-between py-1 border-b border-surface-50">
-                          <dt className="text-surface-500 font-medium text-xs">Total Area</dt>
-                          <dd className="font-bold text-surface-900 font-mono text-xs">{data?.properties?.['SHAPE.STArea()'] ? `${Math.round(data.properties['SHAPE.STArea()'])} m²` : 'Unknown'}</dd>
+                        <div className="space-y-3">
+                          <h4 className="text-xs font-bold uppercase tracking-widest text-surface-500 border-b border-surface-200 pb-2">
+                            {entry.type === 'area' ? 'Suburb Roll Metrics' : 'Cadastral & Valuation Specifications'}
+                          </h4>
+                          <dl className="space-y-2 text-sm">
+                            {entry.type === 'area' ? (
+                              <>
+                                <div className="flex justify-between gap-4 py-1 border-b border-surface-100">
+                                  <dt className="text-surface-500 font-medium text-xs">Rated Properties</dt>
+                                  <dd className="font-mono font-bold text-surface-900 text-xs">
+                                    {entry.propertyCount != null
+                                      ? entry.propertyCount.toLocaleString('en-ZA')
+                                      : 'Not recorded'}
+                                  </dd>
+                                </div>
+                                <div className="flex justify-between gap-4 py-1 border-b border-surface-100">
+                                  <dt className="text-surface-500 font-medium text-xs">Valuation Roll Change</dt>
+                                  <dd className="font-mono font-semibold text-surface-900 text-xs">
+                                    {entry.valueChangePct != null
+                                      ? `${entry.valueChangePct >= 0 ? '+' : ''}${entry.valueChangePct.toFixed(1)}%`
+                                      : 'Not recorded'}
+                                  </dd>
+                                </div>
+                              </>
+                            ) : (
+                              <>
+                                <div className="flex justify-between gap-4 py-1 border-b border-surface-100">
+                                  <dt className="text-surface-500 font-medium text-xs">Total Area</dt>
+                                  <dd className="font-bold text-surface-900 font-mono text-xs">
+                                    {formattedArea}
+                                  </dd>
+                                </div>
+                                <div className="flex justify-between gap-4 py-1 border-b border-surface-100">
+                                  <dt className="text-surface-500 font-medium text-xs">Monthly Municipal Rates</dt>
+                                  <dd className="font-mono font-semibold text-surface-900 text-xs">
+                                    {formattedMonthlyRates}
+                                  </dd>
+                                </div>
+                                <div className="flex justify-between gap-4 py-1 border-b border-surface-100">
+                                  <dt className="text-surface-500 font-medium text-xs">Zoning Category</dt>
+                                  <dd className="font-semibold text-surface-900 text-xs text-right">
+                                    {entry.zoningCategory || 'Not recorded'}
+                                  </dd>
+                                </div>
+                                {controlsSummary && (
+                                  <div className="flex justify-between gap-4 py-1 border-b border-surface-100">
+                                    <dt className="text-surface-500 font-medium text-xs">Development Controls</dt>
+                                    <dd className="font-mono text-surface-900 text-xs text-right">
+                                      {controlsSummary}
+                                    </dd>
+                                  </div>
+                                )}
+                              </>
+                            )}
+                            <div className="flex justify-between gap-4 py-1 border-b border-surface-100">
+                              <dt className="text-surface-500 font-medium text-xs">Municipality</dt>
+                              <dd className="font-semibold text-surface-900 text-xs text-right">
+                                {entry.municipality || 'Not recorded'}
+                              </dd>
+                            </div>
+                            <div className="flex justify-between gap-4 py-1 border-b border-surface-100">
+                              <dt className="text-surface-500 font-medium text-xs">Centroid Longitude</dt>
+                              <dd className="font-mono text-surface-900 text-xs">
+                                {entry.center ? entry.center.lng.toFixed(5) : 'Not recorded'}
+                              </dd>
+                            </div>
+                            <div className="flex justify-between gap-4 py-1 border-b border-surface-100">
+                              <dt className="text-surface-500 font-medium text-xs">Centroid Latitude</dt>
+                              <dd className="font-mono text-surface-900 text-xs">
+                                {entry.center ? entry.center.lat.toFixed(5) : 'Not recorded'}
+                              </dd>
+                            </div>
+                          </dl>
                         </div>
-                        <div className="flex justify-between py-1 border-b border-surface-50">
-                          <dt className="text-surface-500 font-medium text-xs">Property Type</dt>
-                          <dd className="font-semibold text-surface-900 text-xs">{data?.propertyType || 'Property type not recorded'}</dd>
-                        </div>
-                        <div className="flex justify-between py-1 border-b border-surface-50">
-                          <dt className="text-surface-500 font-medium text-xs">Bedrooms</dt>
-                          <dd className="font-semibold text-surface-900 text-xs">{data?.bedrooms || 'N/A'}</dd>
-                        </div>
-                        <div className="flex justify-between py-1 border-b border-surface-50">
-                          <dt className="text-surface-500 font-medium text-xs">Centroid Longitude</dt>
-                          <dd className="font-mono text-surface-900 text-xs">{data?.center?.lng ? data.center.lng.toFixed(5) : 'Unknown'}</dd>
-                        </div>
-                        <div className="flex justify-between py-1 border-b border-surface-50">
-                          <dt className="text-surface-500 font-medium text-xs">Centroid Latitude</dt>
-                          <dd className="font-mono text-surface-900 text-xs">{data?.center?.lat ? data.center.lat.toFixed(5) : 'Unknown'}</dd>
-                        </div>
-                      </dl>
-                    </div>
-
-                    {/* Chart Context */}
-                    <div className="space-y-3 pt-2">
-                       <h4 className="text-xs font-bold uppercase tracking-widest text-surface-500 border-b border-surface-100 pb-2">Historical Trajectory</h4>
-                       <div className="h-[200px] bg-surface-50 border border-surface-100 rounded-xl p-2 pb-0">
-                         <ValuationTrendChart 
-                           data={data?.history || []} 
-                         />
-                       </div>
-                    </div>
+                      </>
+                    )}
                   </div>
                 </div>
               );
             })}
 
             {compareItems.length === 1 && (
-              <div className="w-[480px] bg-surface-50/50 rounded-2xl border-2 border-dashed border-surface-200 flex flex-col items-center justify-center p-8 text-center h-full">
+              <div className="w-[420px] sm:w-[460px] bg-surface-50/50 rounded-2xl border-2 border-dashed border-surface-200 flex flex-col items-center justify-center p-8 text-center h-full">
                 <div className="w-16 h-16 bg-surface-50 border border-surface-200 rounded-2xl shadow-sm flex items-center justify-center mb-4">
-                  <Scale className="w-8 h-8 text-surface-300" />
+                  <Scale className="w-8 h-8 text-surface-400" aria-hidden="true" />
                 </div>
                 <h3 className="font-bold text-surface-900 mb-2">Add another property</h3>
                 <p className="text-sm text-surface-500 max-w-[280px] mb-4">
-                  Select "Compare" on another ERF parcel to enable side-by-side comparative analysis of metrics and history.
+                  Select &ldquo;Compare&rdquo; on another parcel to enable side-by-side comparative analysis.
                 </p>
                 <Button
+                  type="button"
                   size="sm"
-                  onClick={() => setIsMinimized(true)}
-                  aria-expanded={!isMinimized}
-                  className="bg-primary-700 hover:bg-primary-800 text-white rounded-full px-4"
+                  onClick={() => onOpenChange(false)}
+                  className="rounded-full px-4 min-h-[44px]"
                 >
                   Pick another parcel
                 </Button>
