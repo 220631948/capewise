@@ -83,7 +83,6 @@ import { cn } from '@/lib/utils';
 import { useNavigate } from 'react-router';
 import { useToast } from '@/components/ui/useToast';
 import { Switch } from '@/components/ui/Switch';
-import { Checkbox } from '@/components/ui/Checkbox';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
 import { useActionLabelIds } from '@/hooks/useActionLabelIds';
 import { buildErfLookupHandoff } from '@/lib/mapNavigationState';
@@ -755,10 +754,12 @@ export const WatchlistsPage = ({
                          htmlFor={checkboxId}
                          className="inline-flex min-h-[44px] items-center gap-2 text-xs text-surface-700 cursor-pointer"
                        >
-                         <Checkbox
+                         <input
                            id={checkboxId}
+                           type="checkbox"
                            checked={newWatchlist.externalRegisters.includes(reg)}
-                           onCheckedChange={() => handleToggleRegister(reg)}
+                           onChange={() => handleToggleRegister(reg)}
+                           className="h-5 w-5 shrink-0 rounded border border-border-control accent-primary-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer"
                          />
                          <span>{REGISTER_LABELS[reg]}</span>
                        </label>
