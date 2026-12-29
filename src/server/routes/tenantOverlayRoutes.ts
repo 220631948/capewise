@@ -330,7 +330,7 @@ export function createRecomputeTilesHandler(
 ): RequestHandler {
   const logger = deps.logger ?? console;
 
-  return async (req, res) => {
+  return async (req, res, _next) => {
     const db = deps.getDb();
     if (!db) {
       res.status(503).json({
