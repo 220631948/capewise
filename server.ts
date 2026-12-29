@@ -577,7 +577,14 @@ import {
 import {
   createForcePasswordResetHandler,
   createImpersonateHandler,
+  createStopImpersonationHandler,
+  type ImpersonationLogEntry,
 } from './src/server/routes/adminTargetHandlers.ts';
+import { createViewAsSessionValidator } from './src/server/viewAsSession.ts';
+import {
+  createViewAsTenantDashboardHandler,
+  createViewAsUserContextHandler,
+} from './src/server/routes/viewAsRoutes.ts';
 import {
   AuditLogService,
   FirestoreAuditLogStore,
@@ -951,20 +958,36 @@ async function startServer() {
 
     // 1. Server-minted custom claims - the source firestore.rules trusts.
     const adminAuth = getAdminAuth();
+    let accountDisabled = false;
     if (adminAuth && token?.uid) {
       try {
         const authUser = await adminAuth.getUser(token.uid);
-        const claims = (authUser && authUser.customClaims) || {};
-        if (typeof claims.role === 'string' && claims.role) role = claims.role;
-        // An explicit tenantId key (including null for platform admins) counts as
-        // resolved so we do not resurrect a stale tenant from the profile.
-        if (claims && typeof claims === 'object' && 'tenantId' in claims) {
-          tenantId = typeof claims.tenantId === 'string' && claims.tenantId ? claims.tenantId : null;
+        if (authUser?.disabled) {
+          accountDisabled = true;
+        } else {
+          const claims = (authUser && authUser.customClaims) || {};
+          if (typeof claims.role === 'string' && claims.role) role = claims.role;
+          // An explicit tenantId key (including null for platform admins) counts as
+          // resolved so we do not resurrect a stale tenant from the profile.
+          if (claims && typeof claims === 'object' && 'tenantId' in claims) {
+            tenantId = typeof claims.tenantId === 'string' && claims.tenantId ? claims.tenantId : null;
+          }
+          claimSuperFlag = claims.isSuperAdmin === true;
         }
-        claimSuperFlag = claims.isSuperAdmin === true;
       } catch (e) {
         // Deleted/deactivated Auth accounts expose no claims; fall through.
       }
+    }
+
+    if (accountDisabled) {
+      return {
+        role: null,
+        uid: token.uid ?? null,
+        email: token.email ?? null,
+        tenantId: null,
+        isSuperAdmin: false,
+        isTenantAdmin: false,
+      };
     }
 
     // 2. Claims embedded in the ID token itself (present once a custom token
@@ -1012,6 +1035,7 @@ async function startServer() {
       const deps: AuthGuardDeps = {
         verifyToken: (idToken) => adminAuth.verifyIdToken(idToken),
         resolveIdentity: (decoded) => resolveRequesterIdentity(decoded, { db }),
+        resolveViewAsSession: createViewAsSessionValidator(getDb),
       };
       createRequireRole(roles, deps)(req, res, next);
     };
@@ -1038,6 +1062,7 @@ async function startServer() {
       const deps: AuthGuardDeps = {
         verifyToken: (idToken) => adminAuth.verifyIdToken(idToken),
         resolveIdentity: (decoded) => resolveRequesterIdentity(decoded, { db }),
+        resolveViewAsSession: createViewAsSessionValidator(getDb),
       };
       if (options.allowApiKey) {
         createRequireAuthOrApiKey(deps, { getDb }, options)(req, res, next);
@@ -6611,14 +6636,16 @@ async function startServer() {
 
   // ---------------------------------------------------------------------------
   // PermitWise Consent Use & Rezoning Prerequisite Engine (PBI-038 / FEAT-PERM-001)
-  // Authenticated evaluation of statutory consent and rezoning pathways, scale ceilings,
-  // and curated procedural submission checklists
+  // Tiered Public/Private Endpoint:
+  // - Unauthenticated guests: verdict, matched statutory use, scale threshold status,
+  //   headline statutory citation, and locked checklist count (no procedural instructions)
+  // - Authenticated users: full statutory pathways, scale ceilings, and curated MPBL checklists
   // ---------------------------------------------------------------------------
   app.post(
     '/api/permitwise/parcels/:sg26/prerequisite-eval',
     planningLimiter,
     (req, res, next) => {
-      if (process.env.PERMITWISE_PREREQUISITE_ENGINE_ENABLED !== 'true') {
+      if (process.env.PERMITWISE_PREREQUISITE_ENGINE_ENABLED === 'false') {
         res.status(503).json({
           error: 'PermitWise prerequisite engine is disabled',
           code: 'FEATURE_DISABLED',
@@ -6627,7 +6654,6 @@ async function startServer() {
       }
       next();
     },
-    requireAuth({ structuredErrors: true }),
     async (req, res) => {
       await handleConsentPrerequisiteRequest(req, res, {
         adminAuth: getAdminAuth(),
@@ -8666,32 +8692,96 @@ async function startServer() {
     }
   });
 
-  const stopImpersonationHandler = async (req: express.Request, res: express.Response) => {
-    const db = getDb();
-    if (!getAdminApp() || !db) return res.status(500).json({error: 'Firebase Admin not initialized'});
+  const writeImpersonationLog = async (entry: ImpersonationLogEntry) => {
+    const db = getDb()!;
+    await db.collection('impersonation_logs').add({
+      action: entry.action,
+      adminUid: entry.adminUid,
+      targetUid: entry.targetUid,
+      sessionId: entry.sessionId,
+      justification: entry.justification,
+      ip: entry.ip,
+      userAgent: entry.userAgent,
+      durationMs: entry.durationMs,
+      extra: entry.extra,
+      timestamp: FieldValue.serverTimestamp(),
+    });
+  };
 
-    // Bearer verify handled by requireAuth (Phase 2); no identity resolution is
-    // needed here -- only the token's impersonatedBy claim matters.
+  const writeImpersonationAuditEvent = async (
+    entry: ImpersonationLogEntry,
+    adminRole: string | null,
+    tenantId: string | null
+  ) => {
     try {
-      const decodedToken = (req as AuthedRequest).auth.decodedToken;
-      const adminUid = decodedToken.impersonatedBy;
-      
-      if (!adminUid) {
-        return res.status(400).json({error: "Not currently impersonating a user"});
-      }
-
-      // Generate custom token to return to the admin user
-      const returnToken = await getAdminAuth()!.createCustomToken(adminUid as string);
-      
-      res.json({ customToken: returnToken });
-    } catch (err) {
-      console.error("STOP_IMPERSONATION_ERROR", (err as Error).stack);
-      sendSafeError(res, err);
+      await getAuditLogService().logEvent(
+        {
+          ...(tenantId ? { tenantId } : {}),
+          action: entry.action,
+          outcome: 'success',
+          actor: {
+            uid: entry.adminUid,
+            email: entry.extra.adminEmail ?? undefined,
+            role: adminRole ?? undefined,
+            rawIp: entry.ip ?? undefined,
+            userAgent: entry.userAgent ?? undefined,
+          },
+          resourceType: 'impersonation_session',
+          resourceId: entry.sessionId,
+          metadata: {
+            targetUid: entry.targetUid,
+            targetEmail: entry.extra.targetEmail,
+            justification: entry.justification,
+            mode: entry.extra.mode,
+            durationMs: entry.durationMs,
+          },
+        },
+        { strict: false },
+      );
+    } catch (auditErr) {
+      console.warn('[IMPERSONATION_AUDIT] Failed to record AuditLogService entry:', auditErr);
     }
   };
 
+  const stopImpersonationHandler = createStopImpersonationHandler({
+    isInitialized: () => Boolean(getAdminApp() && getDb()),
+    getSession: async (sessionId) => {
+      const db = getDb()!;
+      const snap = await db.collection('impersonation_sessions').doc(sessionId).get();
+      if (!snap.exists) return null;
+      const data = snap.data() as Record<string, unknown>;
+      return {
+        sessionId: snap.id,
+        adminUid: String(data.adminUid ?? ''),
+        adminEmail: typeof data.adminEmail === 'string' ? data.adminEmail : null,
+        adminRole: typeof data.adminRole === 'string' ? data.adminRole : null,
+        targetUid: String(data.targetUid ?? ''),
+        targetEmail: typeof data.targetEmail === 'string' ? data.targetEmail : null,
+        targetRole: typeof data.targetRole === 'string' ? data.targetRole : null,
+        targetTenantId: typeof data.targetTenantId === 'string' ? data.targetTenantId : null,
+        justification: typeof data.justification === 'string' ? data.justification : '',
+        mode: 'read-only',
+        createdAt: typeof data.createdAt === 'string' ? data.createdAt : '',
+        expiresAt: typeof data.expiresAt === 'string' ? data.expiresAt : '',
+        status: data.status === 'active' ? 'active' : 'ended',
+      };
+    },
+    endSession: async (sessionId, endedAt, durationMs) => {
+      const db = getDb()!;
+      await db.collection('impersonation_sessions').doc(sessionId).update({
+        status: 'ended',
+        endedAt,
+        durationMs,
+      });
+    },
+    logImpersonation: writeImpersonationLog,
+    logAuditEvent: writeImpersonationAuditEvent,
+  });
+
   app.post('/api/stop-impersonation', impersonateLimiter, requireAuth(), stopImpersonationHandler);
   app.post('/api/auth/stop-impersonation', impersonateLimiter, requireAuth(), stopImpersonationHandler);
+  app.get('/api/view-as/tenant-dashboard', impersonateLimiter, requireAuth(), createViewAsTenantDashboardHandler({ getDb }));
+  app.get('/api/view-as/user-context', impersonateLimiter, requireAuth(), createViewAsUserContextHandler({ getDb }));
 
   app.get('/api/admin/firebase-auth-users', impersonateLimiter, adminRequireRole(['super_admin']), async (req, res) => {
     if (!getAdminApp()) return res.status(500).json({ error: 'Firebase Admin not initialized' });
@@ -9085,15 +9175,12 @@ async function startServer() {
     isInitialized: () => Boolean(getAdminApp() && getDb()),
     verifyOrProvisionUser: (targetUid) => verifyOrProvisionUser(targetUid),
     getUser: (uid) => getAdminAuth()!.getUser(uid),
-    logImpersonation: async ({ adminUid, targetUid }) => {
+    createSession: async (session) => {
       const db = getDb()!;
-      await db.collection('impersonation_logs').add({
-        adminUid,
-        targetUid,
-        timestamp: FieldValue.serverTimestamp(),
-      });
+      await db.collection('impersonation_sessions').doc(session.sessionId).set(session);
     },
-    createCustomToken: (uid, claims) => getAdminAuth()!.createCustomToken(uid, claims),
+    logImpersonation: writeImpersonationLog,
+    logAuditEvent: writeImpersonationAuditEvent,
     forbiddenRoleError: (role) => `Only administrators can impersonate. Detected role: ${role}`,
   });
 
