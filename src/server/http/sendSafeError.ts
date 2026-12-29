@@ -18,7 +18,9 @@
  * ============================================================
  */
 import type { Response } from 'express';
+import { extractRequestIdFromResponse, serverLogger } from '../logger';
 import { captureServerException } from '../sentry';
+import { getActiveTraceId } from '../telemetry';
 
 export interface SafeErrorOptions {
   /** HTTP status. Defaults to 500. */
@@ -27,6 +29,8 @@ export interface SafeErrorOptions {
   code?: string;
   /** Client-safe message shown in production for 5xx responses. */
   message?: string;
+  /** Explicit correlation request ID override (defaults to res.req.id / X-Request-Id). */
+  requestId?: string;
 }
 
 function detailOf(err: unknown): string {
@@ -62,14 +66,38 @@ export function safeErrorMessage(err: unknown, opts: SafeErrorOptions = {}): str
 export function sendSafeError(res: Response, err: unknown, opts: SafeErrorOptions = {}): void {
   const status = opts.status ?? 500;
   const code = opts.code ?? (status >= 500 ? 'INTERNAL_ERROR' : undefined);
-  console.error('[SAFE_ERROR]', { status, code, detail: detailOf(err) });
+  const requestId = opts.requestId ?? extractRequestIdFromResponse(res);
+  const traceId = getActiveTraceId();
+
+  const reqWithLog = (res as Response & { req?: { log?: typeof serverLogger } }).req;
+  const log = reqWithLog?.log ?? serverLogger;
+  log.error(
+    {
+      err,
+      status,
+      ...(code !== undefined ? { code } : {}),
+      ...(requestId ? { requestId } : {}),
+      detail: detailOf(err),
+    },
+    'Safe error response sent'
+  );
+
   try {
-    captureServerException(err);
+    const tags: Record<string, string> = {};
+    if (requestId) tags.request_id = requestId;
+    if (traceId) tags.trace_id = traceId;
+    if (Object.keys(tags).length > 0) {
+      captureServerException(err, { tags });
+    } else {
+      captureServerException(err);
+    }
   } catch {
     // Telemetry must never break the response path.
   }
+
   res.status(status).json({
     error: safeErrorMessage(err, opts),
     ...(code !== undefined ? { code } : {}),
+    ...(requestId ? { requestId } : {}),
   });
 }

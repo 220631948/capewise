@@ -34,6 +34,9 @@
  *     Redacted, POPIA-compliant error payloads transmitted to Sentry
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Set enableOpenTelemetrySetup: false in Sentry.init to prevent
+ *     competing tracer providers with @azure/monitor-opentelemetry, and attach
+ *     request_id and active OpenTelemetry trace_id tags in createServerErrorHandler.
  *   - 2026-12-26: Replaced deprecated Sentry.setupExpressErrorHandler(app) with
  *     Express 5-compatible createServerErrorHandler middleware; added configurable
  *     SENTRY_RELEASE/SENTRY_ENVIRONMENT resolution, flushServerSentry, and
@@ -54,6 +57,7 @@ import {
   scrubSentryEvent,
   scrubSentryText,
 } from '../utils/sentryScrubber';
+import { getActiveTraceId } from './telemetry';
 
 export interface ServerSentryEnv {
   SENTRY_DSN?: string;
@@ -77,11 +81,21 @@ export interface ServerSentryConfig {
   tracesSampleRate: number;
 }
 
+export interface ServerErrorHandlerContext {
+  method: string;
+  path: string;
+  status: number;
+  requestId?: string;
+  traceId?: string;
+}
+
 export interface ServerErrorHandlerOptions {
   /** Return true when the error should be captured in Sentry. Defaults to status >= 500. */
   shouldHandleError?: (err: unknown, status: number) => boolean;
   /** Override Sentry capture for deterministic unit testing. */
-  capture?: (err: unknown, context: { method: string; path: string; status: number }) => void;
+  capture?: (err: unknown, context: ServerErrorHandlerContext) => void;
+  /** Override active OpenTelemetry trace ID lookup for deterministic unit testing. */
+  getTraceId?: () => string | undefined;
 }
 
 export interface ServerProcessErrorHandlerOptions {
@@ -238,10 +252,35 @@ export function initServerSentry(env: ServerSentryEnv = process.env): boolean {
     environment: config.environment,
     release: config.release,
     tracesSampleRate: config.tracesSampleRate,
+    // Keep Azure Monitor as the sole global OpenTelemetry TracerProvider so
+    // @sentry/node does not conflict with or double-instrument Express 5 / HTTP.
+    enableOpenTelemetrySetup: false,
     beforeSend: serverBeforeSendScrubber,
   });
 
   return true;
+}
+
+function resolveSentryRequestId(req: Request, res: Response): string | undefined {
+  const reqWithId = req as Request & { id?: unknown };
+  if (typeof reqWithId.id === 'string' && reqWithId.id.trim()) {
+    return reqWithId.id.trim();
+  }
+  if (typeof reqWithId.id === 'number') {
+    return String(reqWithId.id);
+  }
+  if (typeof res.getHeader === 'function') {
+    const resHeader = res.getHeader('x-request-id');
+    if (typeof resHeader === 'string' && resHeader.trim()) {
+      return resHeader.trim();
+    }
+  }
+  const incoming = req.headers?.['x-request-id'] ?? req.headers?.['x-ms-request-id'];
+  const raw = Array.isArray(incoming) ? incoming[0] : incoming;
+  if (typeof raw === 'string' && raw.trim()) {
+    return raw.trim();
+  }
+  return undefined;
 }
 
 /**
@@ -255,11 +294,18 @@ export function createServerErrorHandler(
 ): ErrorRequestHandler {
   const shouldHandleError =
     options.shouldHandleError ?? ((_err: unknown, status: number) => status >= 500);
+  const getTraceId = options.getTraceId ?? getActiveTraceId;
   const capture =
     options.capture ??
-    ((err: unknown, ctx: { method: string; path: string; status: number }) => {
+    ((err: unknown, ctx: ServerErrorHandlerContext) => {
       Sentry.withScope((scope) => {
         scope.setTag('http.method', ctx.method);
+        if (ctx.requestId) {
+          scope.setTag('request_id', ctx.requestId);
+        }
+        if (ctx.traceId) {
+          scope.setTag('trace_id', ctx.traceId);
+        }
         scope.setExtra('http.path', ctx.path);
         scope.setExtra('http.status_code', ctx.status);
         Sentry.captureException(err);
@@ -269,7 +315,7 @@ export function createServerErrorHandler(
   return (
     err: unknown,
     req: Request,
-    _res: Response,
+    res: Response,
     next: NextFunction
   ): void => {
     const status = resolveErrorStatusCode(err);
@@ -279,6 +325,8 @@ export function createServerErrorHandler(
           method: req.method || 'UNKNOWN',
           path: req.path || '/',
           status,
+          requestId: resolveSentryRequestId(req, res),
+          traceId: getTraceId(),
         });
       } catch {
         // Telemetry must never break the Express error response chain.

@@ -64,6 +64,11 @@ if (typeof __filename !== 'undefined' && String(__filename).endsWith('.cjs')) {
  *   Output: GeoJSON features, Vector Tile Protobufs, AI analyses, Auth tokens
  *
  * CHANGE NOTES:
+ *   - 2026-12-28 (observability): Adopted Pino JSON logging (pino + pino-http) and
+ *     optional Azure Monitor OpenTelemetry (@azure/monitor-opentelemetry) with
+ *     X-Request-Id propagation, W3C traceId correlation, POPIA redaction, structured
+ *     error logging + requestId in centralized error middleware, and structured
+ *     startup/Solar/Places API logs.
  *   - 2026-12-26 (billing response sanitization): replaced inline sanitizeSubscription with shared
  *     sanitizeSubscriptionForClient across GET /api/billing/subscription and applied it to
  *     POST /api/billing/subscription/cancel, /resume, /change-plan, and /create-customer-portal
@@ -342,12 +347,25 @@ import {
 import dotenv from 'dotenv';
 dotenv.config();
 import {
+  initAzureMonitorTelemetry,
+  shutdownAzureMonitorTelemetry,
+} from './src/server/telemetry';
+import {
   captureServerException,
   flushServerSentry,
   initServerSentry,
   registerServerProcessErrorHandlers,
   setupServerErrorHandler,
 } from './src/server/sentry';
+import {
+  createHttpLoggerMiddleware,
+  extractRequestIdFromResponse,
+  serverLogger,
+} from './src/server/logger';
+
+// Initialize Azure Monitor OpenTelemetry (strictly optional when
+// APPLICATIONINSIGHTS_CONNECTION_STRING is unset) before Sentry/HTTP startup.
+const azureMonitorEnabled = initAzureMonitorTelemetry();
 
 // Initialize server-side Sentry error tracking and performance monitoring
 initServerSentry();
@@ -355,15 +373,16 @@ initServerSentry();
 let activeHttpServer: http.Server | null = null;
 
 // Capture unhandled rejections / uncaught exceptions (while suppressing benign
-// local missing-ADC rejections) and flush Sentry cleanly on graceful shutdown.
+// local missing-ADC rejections) and flush Sentry + Azure Monitor cleanly on graceful shutdown.
 registerServerProcessErrorHandlers({
   onShutdown: async (signal) => {
-    console.log(`[SERVER] Received ${signal}, shutting down gracefully...`);
+    serverLogger.info({ signal }, 'Received shutdown signal, closing HTTP server');
     if (activeHttpServer) {
       await new Promise<void>((resolve) => {
         activeHttpServer?.close(() => resolve());
       });
     }
+    await shutdownAzureMonitorTelemetry();
   },
 });
 
@@ -854,6 +873,10 @@ async function startServer() {
     res.setHeader('Content-Security-Policy', contentSecurityPolicy);
     next();
   });
+  // Structured Pino HTTP access logging and X-Request-Id propagation early in the
+  // middleware chain so every response (including static, health, and error paths)
+  // carries a correlation ID and emits a POPIA-scrubbed JSON access log.
+  app.use(createHttpLoggerMiddleware());
   // HTTP compression FIRST among response middleware (before static + API
   // routes) so the ~4.5MB uncompressed /app/map transfer collapses over the
   // wire. Filter SKIPS already-compressed/binary bodies: MVT vector tiles
@@ -874,15 +897,21 @@ async function startServer() {
   app.use(compression({ filter: shouldCompress }));
   const PORT = Number(process.env.PORT) || 3000;
 
-  console.log(`[INIT] Starting server initialization...`);
-  console.log(`[INIT] Mode: ${process.env.NODE_ENV || 'development'}`);
-  console.log(`[INIT] Port: ${PORT}`);
-  console.log(`[INIT] CWD: ${process.cwd()}`);
-  console.log(`[INIT] Environment:`, {
-    PROJECT_ID: process.env.GOOGLE_CLOUD_PROJECT || process.env.GCLOUD_PROJECT,
-    HAS_SA_KEY: !!process.env.FIREBASE_SERVICE_ACCOUNT_KEY,
-    HAS_GEMINI_KEY: !!process.env.GEMINI_API_KEY
-  });
+  serverLogger.info(
+    {
+      phase: 'init',
+      mode: process.env.NODE_ENV || 'development',
+      port: PORT,
+      cwd: process.cwd(),
+      azureMonitorEnabled,
+      environment: {
+        PROJECT_ID: process.env.GOOGLE_CLOUD_PROJECT || process.env.GCLOUD_PROJECT,
+        HAS_SA_KEY: !!process.env.FIREBASE_SERVICE_ACCOUNT_KEY,
+        HAS_GEMINI_KEY: !!process.env.GEMINI_API_KEY,
+      },
+    },
+    'Starting server initialization'
+  );
   try {
     const configPath = path.join(process.cwd(), 'firebase-applet-config.json');
     if (fs.existsSync(configPath)) {
@@ -4179,7 +4208,7 @@ async function startServer() {
            console.warn("Firestore cache write skipped", e);
        }
      } catch(err: unknown) {
-        console.error("Solar API Error", err);
+        (req.log || serverLogger).error({ err, upstream: 'google_solar', route: '/api/maps/solar' }, 'Solar API Error');
         sendSafeError(res, err);
      }
   });
@@ -4442,7 +4471,7 @@ async function startServer() {
         const data = await response.json();
         res.status(response.status).json(data);
       } catch (err) {
-         console.error("Places API Error", err);
+         (req.log || serverLogger).error({ err, upstream: 'google_places', route: '/api/maps/places/search' }, 'Places API Error');
          sendSafeError(res, err);
       }
   });
@@ -9078,34 +9107,51 @@ async function startServer() {
 
   // VQ-007: Centralized production error middleware. Returns a generic,
   // non-revealing message to the client in production; detail is already
-  // captured server-side via Sentry (scrubbed by serverBeforeSendScrubber).
-  app.use((err: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
-    if (res.headersSent) return _next(err);
+  // captured server-side via Sentry (scrubbed by serverBeforeSendScrubber)
+  // and logged via Pino with requestId correlation.
+  app.use((err: unknown, req: express.Request, res: express.Response, next: express.NextFunction) => {
+    if (res.headersSent) return next(err);
     const isProd = process.env.NODE_ENV === 'production';
+    const requestId = extractRequestIdFromResponse(res);
+    const log = req.log || serverLogger;
 
     // Body-parser failures are the caller's fault, never the server's. Label them
     // as such instead of reporting "Internal server error" for a 400, which sent
     // clients looking for a server fault.
     if (isBodyParserError(err)) {
       const tooLarge = (err as { type?: string }).type === 'entity.too.large';
-      return res.status(tooLarge ? 413 : 400).json({
+      const bodyParserStatus = tooLarge ? 413 : 400;
+      log.warn(
+        { err, status: bodyParserStatus, ...(requestId ? { requestId } : {}) },
+        'Request body parser failure'
+      );
+      return res.status(bodyParserStatus).json({
         error: tooLarge ? 'payload_too_large' : 'invalid_json',
         detail: tooLarge ? 'Request body exceeds the size limit.' : 'Request body is not valid JSON.',
+        ...(requestId ? { requestId } : {}),
       });
     }
 
     const status = (err as { status?: number; statusCode?: number }).status || (err as { status?: number; statusCode?: number }).statusCode || 500;
-    res.status(status).json({ error: isProd ? 'Internal server error' : (err as Error).message });
+    log.error(
+      { err, status, ...(requestId ? { requestId } : {}) },
+      'Unhandled request error'
+    );
+    res.status(status).json({
+      error: isProd ? 'Internal server error' : (err as Error).message,
+      ...(requestId ? { requestId } : {}),
+    });
   });
   activeHttpServer = httpServer;
   httpServer.listen(PORT, "0.0.0.0", () => {
-    console.log(`Server running on http://localhost:${PORT}`);
+    serverLogger.info({ port: PORT, url: `http://localhost:${PORT}` }, 'Server listening');
   });
 }
 
 startServer().catch(async (err) => {
-  console.error("[FATAL] Server failed to start:", err);
+  serverLogger.fatal({ err }, 'Server failed to start');
   captureServerException(err, { tags: { mechanism: 'startup' } });
   await flushServerSentry(2000);
+  await shutdownAzureMonitorTelemetry();
   process.exit(1);
 });
