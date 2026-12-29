@@ -86,10 +86,10 @@
  *   - 2026-12-23: Removed static vendor-icons manualChunk so lucide-react icons
  *     code-split per route (keeping 40+ authenticated workspace/routeManifest
  *     icons out of the eager `/` landing preload graph).
- *   - 2026-12-29: Pinned `\0vite/preload-helper.js` into the priority-20
- *     `vendor-react` codeSplitting group so Vite 8 / Rolldown cannot assign
- *     the shared preload helper to `vendor-motion` and pull `vendor-motion`
- *     into the eager `index-*.js` entry bundle.
+ *   - 2026-12-29: Pinned `\0vite/preload-helper.js` into `vendor-react` so Vite 8
+ *     Rolldown never assigns the shared dynamic-import preload helper to the lazy
+ *     `vendor-motion` chunk (which otherwise forces `index-*.js` and `index.html`
+ *     to eagerly preload `vendor-motion`).
  *
  * AI AGENT NOTES:
  *   - Keep the `@` alias consistent with tsconfig paths (tsconfig.json).
@@ -118,6 +118,7 @@ import {defineConfig} from 'vite';
 function manualChunks(id: string): string | undefined {
   // ── React core & router (vendor-react) ─────────────────────────────────────
   if (
+    id.includes('vite/preload-helper') ||
     id.includes('/node_modules/react/') ||
     id.endsWith('/node_modules/react') ||
     id.includes('/node_modules/react-dom/') ||
@@ -255,10 +256,7 @@ export default defineConfig(() => {
             groups: [
               {
                 name: 'vendor-react',
-                // Pin Vite's shared preload helper (\0vite/preload-helper.js) in
-                // vendor-react so Rolldown cannot place it inside lazy vendor chunks
-                // (e.g. vendor-motion) and force index-*.js to statically import them.
-                test: /(?:\0?vite\/preload-helper\.js$|\/node_modules\/(?:react|react-dom|react-router|react-is|scheduler|use-sync-external-store|prop-types|tslib|@radix-ui\/react-slot|@radix-ui\/react-compose-refs)(?:\/|$))/,
+                test: /(?:\0?vite\/preload-helper(?:\.js)?$|\/node_modules\/(?:react|react-dom|react-router|react-is|scheduler|use-sync-external-store|prop-types|tslib|@radix-ui\/react-slot|@radix-ui\/react-compose-refs)(?:\/|$))/,
                 priority: 20,
               },
               {
