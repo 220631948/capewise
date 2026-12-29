@@ -48,6 +48,8 @@
  *     results, googleResults, erfResults, erfAuthNotice, isSearching, isGoogleSearching
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Gated `/api/maps/autocomplete` behind client auth state (`useAuth`) and exposed
+ *     dedicated `placesAuthNotice` so unauthenticated guests see a sign-in prompt without firing 401 calls.
  *   - 2026-12-26: Extracted unified async search lifecycle from OmniSearchPalette
  *     with shared AbortController, monotonic generation guard, composite LRU/dedup
  *     keying, and AbortError suppression.
@@ -68,6 +70,7 @@ import {
 } from '@/lib/algolia';
 import { CADASTRE_PARCELS_STORE } from '@/source_connectors/cctOpenDataClient';
 import { fetchWithAuthRetry } from '@/utils/apiConfig';
+import { useAuth } from '@/contexts/AuthContext';
 import { useErfSearch, type ParcelRecord } from '@/hooks/useErfSearch';
 
 export type OmniSearchFilterMode = 'all' | 'pages' | 'address' | 'places' | 'ai' | 'layers';
@@ -125,6 +128,7 @@ export interface OmniSearchControllerTestOverrides {
   algoliaDebounceMs?: number;
   googleDebounceMs?: number;
   erfDebounceMs?: number;
+  isAuthenticated?: boolean;
 }
 
 export interface UseOmniSearchControllerOptions {
@@ -145,9 +149,12 @@ export interface UseOmniSearchControllerResult {
   googleResults: OmniSearchHit[];
   erfResults: ParcelRecord[];
   erfAuthNotice: string | null;
+  placesAuthNotice: string | null;
   isSearching: boolean;
   isGoogleSearching: boolean;
 }
+
+const PLACES_SIGN_IN_NOTICE = 'Sign in to search Google Places, businesses, and landmarks.';
 
 const MAX_CACHE_ENTRIES = 100;
 const DEFAULT_ALGOLIA_DEBOUNCE_MS = 250;
@@ -184,8 +191,12 @@ export function useOmniSearchController({
 }: UseOmniSearchControllerOptions): UseOmniSearchControllerResult {
   const [results, setResults] = useState<OmniSearchHit[]>([]);
   const [googleResults, setGoogleResults] = useState<OmniSearchHit[]>([]);
+  const [placesAuthNotice, setPlacesAuthNotice] = useState<string | null>(null);
   const [isSearching, setIsSearching] = useState(false);
   const [isGoogleSearching, setIsGoogleSearching] = useState(false);
+
+  const { user } = useAuth();
+  const isAuthenticated = _testOverrides?.isAuthenticated ?? Boolean(user);
 
   // Always call useErfSearch unconditionally to preserve hook call order.
   const defaultErf = useErfSearch();
@@ -255,6 +266,7 @@ export function useOmniSearchController({
     if (!isOpen) {
       setResults((prev) => (prev.length === 0 ? prev : []));
       setGoogleResults((prev) => (prev.length === 0 ? prev : []));
+      setPlacesAuthNotice((prev) => (prev === null ? prev : null));
       setIsSearching((prev) => (prev === false ? prev : false));
       setIsGoogleSearching((prev) => (prev === false ? prev : false));
       erfClearRef.current();
@@ -275,87 +287,97 @@ export function useOmniSearchController({
       setIsSearching((prev) => (prev === false ? prev : false));
       erfClearRef.current();
 
-      if (cleanQuery.length < 3) {
+      if (!isAuthenticated) {
         setGoogleResults((prev) => (prev.length === 0 ? prev : []));
         setIsGoogleSearching((prev) => (prev === false ? prev : false));
+        setPlacesAuthNotice((prev) => (prev === PLACES_SIGN_IN_NOTICE ? prev : PLACES_SIGN_IN_NOTICE));
       } else {
-        setIsGoogleSearching((prev) => (prev === false ? prev : false));
-        const googleDebounceMs = overridesRef.current?.googleDebounceMs ?? DEFAULT_GOOGLE_DEBOUNCE_MS;
-        googleTimerRef.current = setTimeout(async () => {
-          googleTimerRef.current = null;
-          if (isStale()) return;
+        setPlacesAuthNotice((prev) => (prev === null ? prev : null));
+        if (cleanQuery.length < 3) {
+          setGoogleResults((prev) => (prev.length === 0 ? prev : []));
+          setIsGoogleSearching((prev) => (prev === false ? prev : false));
+        } else {
+          setIsGoogleSearching((prev) => (prev === false ? prev : false));
+          const googleDebounceMs = overridesRef.current?.googleDebounceMs ?? DEFAULT_GOOGLE_DEBOUNCE_MS;
+          googleTimerRef.current = setTimeout(async () => {
+            googleTimerRef.current = null;
+            if (isStale()) return;
 
-          setIsGoogleSearching(true);
-          try {
-            const placesFetcher = overridesRef.current?.fetchPlaces ?? fetchWithAuthRetry;
-            const center = biasCenterRef.current;
-            const response = await placesFetcher('/api/maps/autocomplete', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              signal,
-              body: JSON.stringify({
-                input: trimmedQuery,
-                sessionToken: sessionTokenRef.current,
-                locationBias: {
-                  circle: {
-                    center: { latitude: center.latitude, longitude: center.longitude },
-                    radius: 50000.0,
+            setIsGoogleSearching(true);
+            try {
+              const placesFetcher = overridesRef.current?.fetchPlaces ?? fetchWithAuthRetry;
+              const center = biasCenterRef.current;
+              const response = await placesFetcher('/api/maps/autocomplete', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                signal,
+                body: JSON.stringify({
+                  input: trimmedQuery,
+                  sessionToken: sessionTokenRef.current,
+                  locationBias: {
+                    circle: {
+                      center: { latitude: center.latitude, longitude: center.longitude },
+                      radius: 50000.0,
+                    },
                   },
-                },
-              }),
-            });
-
-            if (isStale()) return;
-
-            if (!response.ok) {
-              setGoogleResults([]);
-              return;
-            }
-
-            const data = (await response.json()) as {
-              suggestions?: Array<{
-                placePrediction?: {
-                  placeId?: string;
-                  structuredFormat?: {
-                    mainText?: { text?: string };
-                    secondaryText?: { text?: string };
-                  };
-                  text?: { text?: string };
-                  [key: string]: unknown;
-                };
-              }>;
-            };
-
-            if (isStale()) return;
-
-            const suggestions = Array.isArray(data?.suggestions) ? data.suggestions : [];
-            const mapped: OmniSearchHit[] = suggestions
-              .filter((s) => Boolean(s?.placePrediction))
-              .slice(0, 6)
-              .map((s) => {
-                const pred = s.placePrediction!;
-                return {
-                  objectID: pred.placeId,
-                  id: pred.placeId,
-                  name: pred.structuredFormat?.mainText?.text || pred.text?.text || trimmedQuery,
-                  formattedAddress: pred.text?.text || '',
-                  suburb: pred.structuredFormat?.secondaryText?.text || 'Cape Town',
-                  _isGooglePlace: true,
-                  _placePrediction: pred as Record<string, unknown>,
-                };
+                }),
               });
 
-            setGoogleResults(mapped);
-          } catch (err) {
-            if (isAbortError(err) || isStale()) return;
-            console.warn('Google autocomplete failed:', err);
-            setGoogleResults([]);
-          } finally {
-            if (!isStale()) {
-              setIsGoogleSearching(false);
+              if (isStale()) return;
+
+              if (!response.ok) {
+                if (response.status === 401) {
+                  setPlacesAuthNotice(PLACES_SIGN_IN_NOTICE);
+                }
+                setGoogleResults([]);
+                return;
+              }
+
+              const data = (await response.json()) as {
+                suggestions?: Array<{
+                  placePrediction?: {
+                    placeId?: string;
+                    structuredFormat?: {
+                      mainText?: { text?: string };
+                      secondaryText?: { text?: string };
+                    };
+                    text?: { text?: string };
+                    [key: string]: unknown;
+                  };
+                }>;
+              };
+
+              if (isStale()) return;
+
+              const suggestions = Array.isArray(data?.suggestions) ? data.suggestions : [];
+              const mapped: OmniSearchHit[] = suggestions
+                .filter((s) => Boolean(s?.placePrediction))
+                .slice(0, 6)
+                .map((s) => {
+                  const pred = s.placePrediction!;
+                  return {
+                    objectID: pred.placeId,
+                    id: pred.placeId,
+                    name: pred.structuredFormat?.mainText?.text || pred.text?.text || trimmedQuery,
+                    formattedAddress: pred.text?.text || '',
+                    suburb: pred.structuredFormat?.secondaryText?.text || 'Cape Town',
+                    _isGooglePlace: true,
+                    _placePrediction: pred as Record<string, unknown>,
+                  };
+                });
+
+              setGoogleResults(mapped);
+            } catch (err) {
+              if (isAbortError(err) || isStale()) return;
+              console.warn('Google autocomplete failed:', err);
+              setGoogleResults([]);
+            } finally {
+              if (!isStale()) {
+                setIsGoogleSearching(false);
+              }
             }
-          }
-        }, googleDebounceMs);
+          }, googleDebounceMs);
+        }
       }
 
       return () => {
@@ -368,6 +390,9 @@ export function useOmniSearchController({
         generationRef.current += 1;
       };
     }
+
+    // Clear Places sign-in notice outside Places mode
+    setPlacesAuthNotice((prev) => (prev === null ? prev : null));
 
     // Non-parcel modes: clear all provider states
     if (filterMode === 'ai' || filterMode === 'layers' || filterMode === 'pages') {
@@ -628,13 +653,14 @@ export function useOmniSearchController({
       }
       generationRef.current += 1;
     };
-  }, [isOpen, query, filterMode, tenantId]);
+  }, [isOpen, query, filterMode, tenantId, isAuthenticated]);
 
   return {
     results,
     googleResults,
     erfResults: activeErf.results,
     erfAuthNotice: activeErf.authNotice,
+    placesAuthNotice,
     isSearching,
     isGoogleSearching,
   };

@@ -42,6 +42,9 @@
  *     results: ParcelRecord[], isSearching, error
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Integrated live `searchCctStreetAddresses` alongside `searchCCTParcels` in
+ *     `searchSuggestions` and skipped `/api/geocode/forward` for unauthenticated guests while
+ *     exposing `authNotice`.
  *   - 2026-12-26: Added optional AbortSignal parameter and internal monotonic sequence guard
  *     to searchSuggestions (plus sequence bump in clearResults and unmount cleanup) so stale
  *     or aborted suggestion lookups never overwrite newer results or loading indicators.
@@ -76,7 +79,12 @@ import { db } from '@/lib/firebase';
 import centroid from '@turf/centroid';
 
 const turf = { centroid };
-import { searchCCTParcels, getLiveErfRecordById, CADASTRE_PARCELS_STORE } from '@/source_connectors/cctOpenDataClient';
+import {
+  searchCCTParcels,
+  searchCctStreetAddresses,
+  getLiveErfRecordById,
+  CADASTRE_PARCELS_STORE,
+} from '@/source_connectors/cctOpenDataClient';
 import { appCacheService } from '@/services/appCacheService';
 import {
   searchOfflineCadastre,
@@ -519,11 +527,23 @@ export function useErfSearch() {
       const online = isBrowserOnline();
       const erfQueryMatch = parseErfQuery(searchTerm);
 
-      // 1. Live CCT open data parcel lookup runs FIRST when online
+      // 1. Live CCT open data parcel + street-address lookups run FIRST in parallel when online
       if (online) {
         try {
-          const liveData = await searchCCTParcels(searchTerm);
+          const [parcelSettled, streetSettled] = await Promise.allSettled([
+            searchCCTParcels(searchTerm, { signal }),
+            searchCctStreetAddresses(searchTerm, { signal, limit: 8 }),
+          ]);
           if (isStale()) return;
+
+          if (
+            (parcelSettled.status === 'rejected' && isAbortError(parcelSettled.reason)) ||
+            (streetSettled.status === 'rejected' && isAbortError(streetSettled.reason))
+          ) {
+            return;
+          }
+
+          const liveData = parcelSettled.status === 'fulfilled' ? parcelSettled.value : null;
           if (liveData && liveData.features && liveData.features.length > 0) {
             const liveSeeds = geoJsonFeaturesToCadastreSeeds(liveData.features);
             if (liveSeeds.length > 0) {
@@ -591,6 +611,47 @@ export function useErfSearch() {
               };
             }).filter(Boolean) as ParcelRecord[]);
             parsed = [...parsed, ...cctParsed];
+          }
+
+          const streetRecords = streetSettled.status === 'fulfilled' ? streetSettled.value : [];
+          if (Array.isArray(streetRecords) && streetRecords.length > 0) {
+            const streetParsed = (streetRecords.map((rec, idx) => {
+              const valid = toValidGeoPoint(rec.center.lng, rec.center.lat);
+              if (!valid) return null;
+              const addressLabel =
+                rec.fullAdr ||
+                [
+                  [rec.adrNoPrf, rec.adrNo, rec.adrNoSfx].filter(Boolean).join(''),
+                  rec.strName,
+                ].filter(Boolean).join(' ').trim();
+              if (!addressLabel) return null;
+              const suburbName = rec.ofcSbrbName || 'Cape Town';
+              const idSuffix = rec.objectId > 0 ? String(rec.objectId) : `${idx}-${valid.lng.toFixed(5)}-${valid.lat.toFixed(5)}`;
+              return {
+                id: `cct-addr-${idSuffix}`,
+                erfNumber: '',
+                allotmentArea: suburbName,
+                suburb: suburbName,
+                municipality: 'City of Cape Town',
+                address: addressLabel,
+                center: valid,
+                status: 'live' as const,
+                geometry: { type: 'Point' as const, coordinates: [valid.lng, valid.lat] },
+                properties: {
+                  OBJECTID: rec.objectId,
+                  ADR_NO: rec.adrNo,
+                  ADR_NO_PRF: rec.adrNoPrf,
+                  ADR_NO_SFX: rec.adrNoSfx,
+                  STR_NAME: rec.strName,
+                  FULL_ADR: rec.fullAdr,
+                  OFC_SBRB_NAME: rec.ofcSbrbName,
+                  source: rec.source,
+                  provenance: rec.provenance,
+                },
+                provenance: rec.provenance,
+              } as unknown as ParcelRecord;
+            }).filter(Boolean) as ParcelRecord[]);
+            parsed = [...parsed, ...streetParsed];
           }
         } catch (cctErr) {
           if (isAbortError(cctErr) || isStale()) return;
@@ -737,39 +798,42 @@ export function useErfSearch() {
       if (isStale()) return;
 
       // If no local parcel results or few results, try geocoding (EPSG:4326 guarded)
+      // Skip /api/geocode/forward for unauthenticated guests to avoid 401 calls and surface sign-in notice instead.
       if (parsed.length < 3) {
         if (!user) {
-          setAuthNotice('Sign in to search addresses and places by name.');
+          setAuthNotice('Sign in to search additional addresses and places by name.');
         } else {
           setAuthNotice(null);
-        }
-        try {
-          const { geocodeAddress } = await import('@/services/geocodingService');
-          if (isStale()) return;
-          const geocodeResults = await geocodeAddress(searchTerm);
-          if (isStale()) return;
-          
-          if (geocodeResults && geocodeResults.length > 0) {
-            const geocodeErfRecords = (geocodeResults.map((r, i) => {
-              const valid = toValidGeoPoint(r.lng, r.lat);
-              if (!valid) return null;
-              return {
-                id: `geocode-${r.source}-${i}`,
-                erfNumber: 'Address Match',
-                allotmentArea: r.formattedAddress || 'Location Match',
-                address: r.address || r.formattedAddress,
-                center: valid,
-                status: 'geocode'
-              };
-            }).filter(Boolean) as ParcelRecord[]);
+          try {
+            const { geocodeAddress } = await import('@/services/geocodingService');
+            if (isStale()) return;
+            const geocodeResults = await geocodeAddress(searchTerm);
+            if (isStale()) return;
             
-            // Append geocoded results
-            parsed = [...parsed, ...geocodeErfRecords];
+            if (geocodeResults && geocodeResults.length > 0) {
+              const geocodeErfRecords = (geocodeResults.map((r, i) => {
+                const valid = toValidGeoPoint(r.lng, r.lat);
+                if (!valid) return null;
+                return {
+                  id: `geocode-${r.source}-${i}`,
+                  erfNumber: 'Address Match',
+                  allotmentArea: r.formattedAddress || 'Location Match',
+                  address: r.address || r.formattedAddress,
+                  center: valid,
+                  status: 'geocode'
+                };
+              }).filter(Boolean) as ParcelRecord[]);
+              
+              // Append geocoded results
+              parsed = [...parsed, ...geocodeErfRecords];
+            }
+          } catch (geocodeErr) {
+            if (isAbortError(geocodeErr) || isStale()) return;
+            console.warn("Geocoding failed during search suggestions", geocodeErr);
           }
-        } catch (geocodeErr) {
-          if (isAbortError(geocodeErr) || isStale()) return;
-          console.warn("Geocoding failed during search suggestions", geocodeErr);
         }
+      } else {
+        setAuthNotice(null);
       }
 
       if (isStale()) return;
@@ -779,14 +843,22 @@ export function useErfSearch() {
         return isValidLngLat([r.center.lng, r.center.lat] as LngLatTuple);
       });
 
-      // Deduplicate by ID and Erf number preserving highest priority hits
+      // Deduplicate by ID, Erf number, and normalized address preserving highest priority hits
       const seenIds = new Set<string>();
       const seenErfs = new Set<string>();
+      const seenAddresses = new Set<string>();
       parsed = parsed.filter(r => {
         if (!r.id || seenIds.has(r.id)) return false;
-        if (r.erfNumber && seenErfs.has(r.erfNumber.toLowerCase())) return false;
+        const normalizedErf = typeof r.erfNumber === 'string' ? r.erfNumber.trim().toLowerCase() : '';
+        if (normalizedErf && seenErfs.has(normalizedErf)) return false;
+        const normalizedAddress =
+          typeof r.address === 'string' && r.address.trim()
+            ? `${r.address.trim().toLowerCase()}|${(r.suburb || r.allotmentArea || '').trim().toLowerCase()}`
+            : '';
+        if (!normalizedErf && normalizedAddress && seenAddresses.has(normalizedAddress)) return false;
         seenIds.add(r.id);
-        if (r.erfNumber) seenErfs.add(r.erfNumber.toLowerCase());
+        if (normalizedErf) seenErfs.add(normalizedErf);
+        if (normalizedAddress) seenAddresses.add(normalizedAddress);
         return true;
       });
 

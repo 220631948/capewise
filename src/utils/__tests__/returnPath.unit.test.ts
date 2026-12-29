@@ -37,9 +37,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  buildSearchSignInReturnDestination,
   isInviteJoinReturnDestination,
   isSafeInternalPath,
+  parseSearchSignInHandoff,
   resolveInternalReturnDestination,
+  stripSearchSignInHandoffParams,
 } from '../returnPath.ts';
 
 test('isSafeInternalPath accepts single-slash internal paths and rejects open redirects', () => {
@@ -131,4 +134,49 @@ test('isInviteJoinReturnDestination detects safe /join?invite= targets and rejec
     false,
   );
   assert.equal(isInviteJoinReturnDestination(null), false);
+});
+
+test('buildSearchSignInReturnDestination preserves query and filterMode and rejects open redirects', () => {
+  const valid = buildSearchSignInReturnDestination({
+    pathname: '/app/map',
+    search: '?layer=zoning',
+    hash: '#focus',
+    query: '  Table Mountain  ',
+    filterMode: 'places',
+  });
+  assert.deepEqual(valid, {
+    pathname: '/app/map',
+    search: '?layer=zoning&searchQuery=Table+Mountain&searchMode=places',
+    hash: '#focus',
+  });
+
+  const unsafe = buildSearchSignInReturnDestination({
+    pathname: '//evil.example/phish',
+    search: '?x=1',
+    query: 'Kloof Road',
+    filterMode: 'places',
+  });
+  assert.deepEqual(unsafe, {
+    pathname: '/app/map',
+    search: '?searchQuery=Kloof+Road&searchMode=places',
+    hash: '',
+  });
+});
+
+test('parseSearchSignInHandoff and stripSearchSignInHandoffParams validate modes and preserve unrelated params', () => {
+  const allowed = ['all', 'pages', 'address', 'places', 'ai', 'layers'] as const;
+  assert.deepEqual(
+    parseSearchSignInHandoff('?layer=zoning&searchQuery=Table+Mountain&searchMode=places', allowed),
+    { query: 'Table Mountain', filterMode: 'places' },
+  );
+  assert.deepEqual(
+    parseSearchSignInHandoff('?searchQuery=Long+Street&searchMode=invalid_mode', allowed),
+    { query: 'Long Street', filterMode: null },
+  );
+  assert.equal(parseSearchSignInHandoff('?layer=zoning', allowed), null);
+  assert.equal(
+    stripSearchSignInHandoffParams('?layer=zoning&searchQuery=Table+Mountain&searchMode=places'),
+    '?layer=zoning',
+  );
+  assert.equal(stripSearchSignInHandoffParams('?searchQuery=Table+Mountain&searchMode=places'), '');
 });

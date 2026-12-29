@@ -47,6 +47,8 @@
  *     navigation to /app/map, onSelectResult callback, marker placement via map:center-on-feature
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Added dedicated Google Places sign-in CTA banner and empty-state sign-in handoff
+ *     preserving query and filter mode across `/sign-in`, plus automatic post-login restoration on `/app/map`.
  *   - 2026-12-26: Extracted Algolia/proxy/Tier2, Google Places, and supplemental ERF
  *     provider orchestration into useOmniSearchController with shared AbortController,
  *     monotonic generation guards, and composite LRU/in-flight keying.
@@ -124,7 +126,8 @@ import {
   Building,
   Compass,
   ArrowRight,
-  Navigation
+  Navigation,
+  LogIn
 } from 'lucide-react';
 import { searchOfflineCadastre, getOfflineGeometry } from '@/services/offlineCadastreService';
 import { useRecentSearches } from '@/hooks/useRecentSearches';
@@ -149,12 +152,19 @@ import {
 } from '@/config/routeManifest';
 import { toAreaSlug, extractSuburbLabelFromHit } from '@/utils/areaSlug';
 import { searchMunicipalAreas } from '@/utils/capeTownMunicipalSearch';
+import {
+  buildSearchSignInReturnDestination,
+  parseSearchSignInHandoff,
+  stripSearchSignInHandoffParams,
+} from '@/utils/returnPath';
 import type { SuburbListItem } from '@/types/suburb';
 import { OmniSearchErrorBoundary } from './OmniSearchErrorBoundary';
 
 export { OmniSearchErrorBoundary };
 
 export type FilterMode = 'all' | 'pages' | 'address' | 'places' | 'ai' | 'layers';
+
+const VALID_FILTER_MODES: readonly FilterMode[] = ['all', 'pages', 'address', 'places', 'ai', 'layers'];
 
 const getSpeechRecognitionCtor = (): (new () => any) | null =>
   typeof window !== 'undefined'
@@ -220,6 +230,16 @@ export function resolveSearchHitConfidence(hit: any): {
     };
   }
 
+  if (
+    hit?.provenance === 'cct-odp-street-address-numbers' ||
+    hit?.properties?.provenance === 'cct-odp-street-address-numbers'
+  ) {
+    return {
+      tier: DataConfidenceTier.VERIFIED,
+      source: 'CoCT Street Address',
+    };
+  }
+
   if (hit?.id?.startsWith?.('area-code-')) {
     return {
       tier: DataConfidenceTier.ESTIMATED,
@@ -271,7 +291,7 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
   const parcelsGroupLabelId = `${searchInputId}-group-parcels`;
   const speechRecognitionCtor = getSpeechRecognitionCtor();
   const { toast } = useToast();
-  const { user, claims } = useAuth();
+  const { user, claims, loading: authLoading } = useAuth();
   const { profile, isSuperAdmin, isTenantAdmin } = useProfile();
   const tenantId = (claims?.tenantId as string) || (profile?.tenantId as string) || (user as any)?.tenantId || null;
   const { recentSearches, saveRecentSearch, removeRecentSearch, clearAllRecentSearches } = useRecentSearches(8);
@@ -316,13 +336,54 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [isOpen]);
 
-  // Focus input when palette opens
+  // Restore preserved search query & mode after sign-in handoff on /app/map
   useEffect(() => {
+    if (authLoading) return;
+    const handoff = parseSearchSignInHandoff(location.search, VALID_FILTER_MODES);
+    if (!handoff) return;
+
+    if (handoff.filterMode) {
+      setFilterMode(handoff.filterMode);
+    }
+    if (handoff.query) {
+      setQuery(handoff.query);
+    }
+    setIsOpen(true);
+
+    const cleanedSearch = stripSearchSignInHandoffParams(location.search);
+    navigate(
+      {
+        pathname: location.pathname,
+        search: cleanedSearch,
+        hash: location.hash,
+      },
+      { replace: true },
+    );
+  }, [authLoading, user, location.pathname, location.search, location.hash, navigate]);
+
+  const handleSignInWithSearchHandoff = useCallback(() => {
+    const onMapRoute = location.pathname.includes('/map');
+    const returnDestination = buildSearchSignInReturnDestination({
+      pathname: onMapRoute ? location.pathname : '/app/map',
+      search: onMapRoute ? location.search : '',
+      hash: onMapRoute ? location.hash : '',
+      query: query.trim(),
+      filterMode,
+    });
+    setIsOpen(false);
+    navigate('/sign-in', { state: { from: returnDestination } });
+  }, [location.pathname, location.search, location.hash, query, filterMode, navigate]);
+
+  // Focus input when palette opens; reset state only when closing an open palette
+  const prevIsOpenRef = useRef(isOpen);
+  useEffect(() => {
+    const wasOpen = prevIsOpenRef.current;
+    prevIsOpenRef.current = isOpen;
     if (isOpen) {
       setTimeout(() => {
         inputRef.current?.focus();
       }, 50);
-    } else {
+    } else if (wasOpen) {
       setQuery('');
       setInstantCadastreResults([]);
       setMatchingSuburbs([]);
@@ -539,6 +600,7 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
     googleResults,
     erfResults,
     erfAuthNotice,
+    placesAuthNotice,
     isSearching,
     isGoogleSearching,
   } = useOmniSearchController({
@@ -566,6 +628,8 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
       center: guarded.center,
       lng: guarded.lng,
       lat: guarded.lat,
+      status: r.status,
+      provenance: r.provenance,
       geometry: r.geometry || (guarded.lng && guarded.lat ? { type: 'Point' as const, coordinates: [guarded.lng, guarded.lat] } : undefined),
       properties: r.properties || r,
       zoning: r.zoning,
@@ -992,10 +1056,12 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
   }, [selectableOptionIds.length, selectedIndex]);
 
   const trimmedQuery = query.trim();
+  const showPlacesSignInBanner = Boolean(filterMode === 'places' && placesAuthNotice);
   const hasEmptySearchState = Boolean(
     trimmedQuery &&
       !totalSearching &&
       !isAiProcessing &&
+      !showPlacesSignInBanner &&
       filterMode !== 'ai' &&
       matchingPages.length === 0 &&
       matchingSuburbs.length === 0 &&
@@ -1007,6 +1073,7 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
     if (isListening) return 'Listening for voice search.';
     if (isAiProcessing) return 'Processing AI spatial query.';
     if (totalSearching) return 'Searching results.';
+    if (showPlacesSignInBanner && placesAuthNotice) return placesAuthNotice;
     if (hasEmptySearchState) return `No results found for "${trimmedQuery}".`;
     if (filterMode === 'layers' && matchingLayers.length > 0) {
       return `${matchingLayers.length} map ${matchingLayers.length === 1 ? 'layer' : 'layers'} available.`;
@@ -1020,6 +1087,8 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
     isListening,
     isAiProcessing,
     totalSearching,
+    showPlacesSignInBanner,
+    placesAuthNotice,
     hasEmptySearchState,
     trimmedQuery,
     filterMode,
@@ -1307,6 +1376,36 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
                   aria-owns={selectableOptionIds.join(' ')}
                   className="sr-only"
                 />
+              )}
+
+              {/* Dedicated Google Places sign-in CTA banner for guests */}
+              {showPlacesSignInBanner && (
+                <div
+                  role="region"
+                  aria-label="Sign in required for Google Places search"
+                  data-testid="places-signin-banner"
+                  className="m-2 p-4 rounded-xl bg-primary-50 dark:bg-primary-950/30 border border-primary-200 dark:border-primary-800 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3"
+                >
+                  <div className="space-y-1 min-w-0">
+                    <p className="text-xs font-bold text-fg-primary">
+                      Sign in to search Google Places
+                    </p>
+                    <p className="text-[11px] text-fg-secondary">
+                      {placesAuthNotice}
+                      {trimmedQuery
+                        ? ` Your search for "${trimmedQuery}" will resume automatically after signing in.`
+                        : ''}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleSignInWithSearchHandoff}
+                    className="inline-flex items-center justify-center gap-1.5 min-h-[44px] px-4 py-2 rounded-lg bg-primary-600 hover:bg-primary-700 text-white text-xs font-semibold shadow-xs transition-colors shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                  >
+                    <LogIn className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                    <span>Sign in to continue</span>
+                  </button>
+                </div>
               )}
 
               {/* AI Query Mode View */}
@@ -1740,7 +1839,7 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
               )}
 
               {/* Empty search state */}
-              {query && !totalSearching && !isAiProcessing && matchingPages.length === 0 && matchingSuburbs.length === 0 && combinedAddressResults.length === 0 && matchingLayers.length === 0 && (
+              {hasEmptySearchState && (
                 <div className="py-8 text-center flex flex-col items-center justify-center gap-2">
                   <Search className="w-8 h-8 text-surface-300 dark:text-surface-600" />
                   <p className="text-xs font-semibold text-fg-secondary">
@@ -1750,13 +1849,20 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
                     Try switching filter modes or asking an AI spatial query like "Find SR1 properties in Rondebosch".
                   </p>
                   {erfAuthNotice && (
-                    <button
-                      type="button"
-                      onClick={() => navigate('/sign-in')}
-                      className="mt-1 min-h-6 text-[11px] font-semibold text-primary-600 hover:text-primary-700 underline"
+                    <div
+                      data-testid="empty-search-signin-banner"
+                      className="mt-2 p-3 rounded-xl bg-primary-50 dark:bg-primary-950/30 border border-primary-200 dark:border-primary-800 flex flex-col items-center gap-2 max-w-sm"
                     >
-                      {erfAuthNotice}
-                    </button>
+                      <p className="text-[11px] text-fg-secondary">{erfAuthNotice}</p>
+                      <button
+                        type="button"
+                        onClick={handleSignInWithSearchHandoff}
+                        className="inline-flex items-center justify-center gap-1.5 min-h-[44px] px-4 py-2 rounded-lg bg-primary-600 hover:bg-primary-700 text-white text-xs font-semibold shadow-xs transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                      >
+                        <LogIn className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                        <span>Sign in to continue</span>
+                      </button>
+                    </div>
                   )}
                 </div>
               )}

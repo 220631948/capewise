@@ -41,6 +41,10 @@
  *     Normalized GeoJSON FeatureCollection or enriched Live ERF Record
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Added `searchCctStreetAddresses` querying live CoCT street address points
+ *     (`ODP_SPLIT_6/FeatureServer/1`) and parcel street fields via `/api/proxy` with single-quote
+ *     WHERE escaping, EPSG:4326 Null Island and Western Cape bounds filtering, deduplication, and
+ *     optional AbortSignal propagation on `searchCCTParcels` and `searchCctStreetAddresses`.
  *   - 2026-11-27: (ADM-001) proxiedFetch no longer falls back to
  *     'http://localhost:3000'. Without a configured base it throws a descriptive
  *     error instead of silently proxying municipal lookups to a developer machine;
@@ -835,11 +839,245 @@ export async function queryCCTParcelById(objectId: string, options: { signal?: A
   }
 }
 
-export async function searchCCTParcels(searchTerm: string) {
+const STREET_TYPE_SUFFIX_RE =
+  /\b(?:ROAD|RD|STREET|ST|AVENUE|AVE|DRIVE|DR|LANE|LN|CLOSE|CL|WAY|CRESCENT|CRES|TERRACE|TCE|PLACE|PL|BOULEVARD|BLVD|CIRCLE|CIR|COURT|CT|GROVE|GRV|HIGHWAY|HWY|MEWS|PARK|WALK)\b\.?$/i;
+
+function escapeArcGisStringLiteral(value: string): string {
+  return value.replace(/'/g, "''");
+}
+
+interface ParsedStreetSearchQuery {
+  adrNo: number | null;
+  streetFull: string;
+  streetCore: string;
+  suburb: string | null;
+  fullText: string;
+}
+
+function parseStreetSearchQuery(rawQuery: string): ParsedStreetSearchQuery | null {
+  const clean = rawQuery.trim().replace(/\s+/g, ' ');
+  if (clean.length < 2) return null;
+  // Purely numeric or explicit ERF-only queries (e.g. "12345", "Erf 1234") are handled by searchCCTParcels.
+  if (/^(?:erf\s*)?\d+$/i.test(clean)) return null;
+
+  const segments = clean.split(',').map((s) => s.trim()).filter(Boolean);
+  const primarySegment = segments[0] ?? clean;
+  const suburb = segments.length > 1 ? segments.slice(1).join(', ') : null;
+
+  const numMatch = primarySegment.match(/^(\d{1,6})([a-zA-Z]?)\s+(.+)$/);
+  let adrNo: number | null = null;
+  let streetFull = primarySegment;
+
+  if (numMatch) {
+    const parsedNum = Number.parseInt(numMatch[1], 10);
+    if (Number.isFinite(parsedNum) && parsedNum > 0) {
+      adrNo = parsedNum;
+      streetFull = numMatch[3].trim();
+    }
+  }
+
+  if (streetFull.length < 2) return null;
+
+  const strippedCore = streetFull.replace(STREET_TYPE_SUFFIX_RE, '').trim();
+  const streetCore = strippedCore.length >= 2 ? strippedCore : streetFull;
+
+  return {
+    adrNo,
+    streetFull,
+    streetCore,
+    suburb: suburb && suburb.length >= 2 ? suburb : null,
+    fullText: clean,
+  };
+}
+
+function formatCctStreetAddress(
+  adrNo: number | null,
+  adrNoPrf: string | null,
+  adrNoSfx: string | null,
+  strName: string | null,
+  strType: string | null,
+  suburb: string | null,
+  fullAdr: string | null,
+): string | null {
+  if (typeof fullAdr === 'string' && fullAdr.trim().length > 0) {
+    const trimmedFull = fullAdr.trim();
+    if (suburb && !trimmedFull.toLowerCase().includes(suburb.toLowerCase())) {
+      return `${trimmedFull}, ${suburb}`;
+    }
+    return trimmedFull;
+  }
+
+  const numParts = [
+    adrNoPrf ? String(adrNoPrf).trim() : '',
+    adrNo != null ? String(adrNo) : '',
+    adrNoSfx ? String(adrNoSfx).trim() : '',
+  ].filter(Boolean).join('');
+
+  const streetParts = [
+    strName ? String(strName).trim() : '',
+    strType ? String(strType).trim() : '',
+  ].filter(Boolean).join(' ');
+
+  const base = [numParts, streetParts].filter(Boolean).join(' ').trim();
+  if (!base) return null;
+  return suburb ? `${base}, ${suburb}` : base;
+}
+
+function isAbortErrorObject(err: unknown): boolean {
+  if (!err || typeof err !== 'object') return false;
+  const name = (err as { name?: unknown }).name;
+  return (
+    name === 'AbortError' ||
+    (typeof DOMException !== 'undefined' && err instanceof DOMException && err.name === 'AbortError')
+  );
+}
+
+/**
+ * Search live City of Cape Town street addresses across both the Street Address Numbers
+ * point layer (`ODP_SPLIT_6/FeatureServer/1`) and parcel street attributes
+ * (`CCT_OPEN_DATA_CONFIG.parcelsEndpoint`) via `/api/proxy`.
+ *
+ * All returned features are validated in EPSG:4326 against Null Island and Western Cape bounds.
+ */
+export async function searchCctStreetAddresses(
+  searchTerm: string,
+  options: { signal?: AbortSignal; limit?: number } = {},
+): Promise<CctAddressRecord[]> {
+  const { signal, limit = 10 } = options;
+  if (signal?.aborted) {
+    throw new DOMException('The operation was aborted.', 'AbortError');
+  }
+
+  const parsed = parseStreetSearchQuery(searchTerm);
+  if (!parsed) return [];
+
+  const clampedLimit = Math.max(1, Math.min(25, Math.floor(limit)));
+  const cacheKey = `street_addr_${parsed.fullText.toLowerCase()}_${clampedLimit}`;
+  const cached = geoJsonQueryCache.get(cacheKey);
+  if (cached) return cached;
+
+  const escapedFullUpper = escapeArcGisStringLiteral(parsed.fullText.toUpperCase());
+  const escapedStreetFullUpper = escapeArcGisStringLiteral(parsed.streetFull.toUpperCase());
+  const escapedStreetCoreUpper = escapeArcGisStringLiteral(parsed.streetCore.toUpperCase());
+  const escapedSuburbUpper = parsed.suburb
+    ? escapeArcGisStringLiteral(parsed.suburb.toUpperCase())
+    : null;
+
+  let streetWhere: string;
+  let parcelWhere: string;
+
+  if (parsed.adrNo !== null) {
+    const suburbClause = escapedSuburbUpper
+      ? ` AND UPPER(OFC_SBRB_NAME) LIKE '${escapedSuburbUpper}%'`
+      : '';
+    streetWhere =
+      `UPPER(FULL_ADR) LIKE '%${escapedFullUpper}%'` +
+      ` OR (ADR_NO = ${parsed.adrNo} AND UPPER(STR_NAME) LIKE '${escapedStreetCoreUpper}%'${suburbClause})`;
+    parcelWhere =
+      `ADR_NO = ${parsed.adrNo} AND UPPER(STR_NAME) LIKE '${escapedStreetCoreUpper}%'${suburbClause}`;
+  } else {
+    const suburbClause = escapedSuburbUpper
+      ? ` AND UPPER(OFC_SBRB_NAME) LIKE '${escapedSuburbUpper}%'`
+      : '';
+    streetWhere =
+      `UPPER(FULL_ADR) LIKE '%${escapedStreetFullUpper}%'${suburbClause}` +
+      ` OR UPPER(STR_NAME) LIKE '${escapedStreetCoreUpper}%'${suburbClause}`;
+    parcelWhere = `UPPER(STR_NAME) LIKE '${escapedStreetCoreUpper}%'${suburbClause}`;
+  }
+
+  const streetUrl =
+    `${STREET_ADDRESS_NUMBERS_ENDPOINT}/query?f=geojson` +
+    `&where=${encodeURIComponent(streetWhere)}` +
+    `&outSR=4326&outFields=${STREET_ADDRESS_OUT_FIELDS}&returnGeometry=true&resultRecordCount=${clampedLimit}`;
+
+  const parcelUrl =
+    `${CCT_OPEN_DATA_CONFIG.parcelsEndpoint}/query?f=geojson` +
+    `&where=${encodeURIComponent(parcelWhere)}` +
+    `&outSR=4326&outFields=${PARCEL_OUT_FIELDS}&returnGeometry=true&resultRecordCount=${clampedLimit}`;
+
+  const retrievedAt = new Date().toISOString();
+  const [streetSettled, parcelSettled] = await Promise.allSettled([
+    proxiedFetch(streetUrl, { signal }),
+    proxiedFetch(parcelUrl, { signal }),
+  ]);
+
+  if (
+    signal?.aborted ||
+    (streetSettled.status === 'rejected' && isAbortErrorObject(streetSettled.reason)) ||
+    (parcelSettled.status === 'rejected' && isAbortErrorObject(parcelSettled.reason))
+  ) {
+    throw new DOMException('The operation was aborted.', 'AbortError');
+  }
+
+  const records: CctAddressRecord[] = [];
+  const seenKeys = new Set<string>();
+
+  const pushFeature = (feature: any, isParcelFeature: boolean) => {
+    const coords = extractFeatureCentroidLngLat(feature);
+    if (!coords) return;
+    const [lng, lat] = coords;
+    if (!isValidWgs84(lng, lat) || !isWithinWesternCapeBounds(lng, lat)) return;
+
+    const props = feature?.properties ?? {};
+    const objectId = Number(props.OBJECTID ?? props.objectid ?? 0);
+    const adrNo = props.ADR_NO != null && Number.isFinite(Number(props.ADR_NO)) ? Number(props.ADR_NO) : null;
+    const adrNoPrf = typeof props.ADR_NO_PRF === 'string' && props.ADR_NO_PRF.trim() ? props.ADR_NO_PRF.trim() : null;
+    const adrNoSfx = typeof props.ADR_NO_SFX === 'string' && props.ADR_NO_SFX.trim() ? props.ADR_NO_SFX.trim() : null;
+    const strName = typeof props.STR_NAME === 'string' && props.STR_NAME.trim() ? props.STR_NAME.trim() : null;
+    const strType = typeof props.LU_STR_NAME_TYPE === 'string' && props.LU_STR_NAME_TYPE.trim() ? props.LU_STR_NAME_TYPE.trim() : null;
+    const suburb = typeof props.OFC_SBRB_NAME === 'string' && props.OFC_SBRB_NAME.trim() ? props.OFC_SBRB_NAME.trim() : null;
+    const rawFullAdr = typeof props.FULL_ADR === 'string' && props.FULL_ADR.trim() ? props.FULL_ADR.trim() : null;
+    const fullAdr = formatCctStreetAddress(adrNo, adrNoPrf, adrNoSfx, strName, strType, suburb, rawFullAdr);
+    if (!fullAdr) return;
+
+    const dedupKey = `${fullAdr.toLowerCase()}|${(suburb ?? '').toLowerCase()}`;
+    if (seenKeys.has(dedupKey)) return;
+    seenKeys.add(dedupKey);
+
+    records.push({
+      objectId: isParcelFeature && objectId > 0 ? objectId : objectId,
+      adrNo,
+      adrNoPrf,
+      adrNoSfx,
+      strName: strType && strName ? `${strName} ${strType}` : strName,
+      fullAdr,
+      ofcSbrbName: suburb,
+      luAdrStsKey: props.LU_ADR_STS_KEY != null ? Number(props.LU_ADR_STS_KEY) : null,
+      luAdrTypeKey: props.LU_ADR_TYPE_KEY != null ? Number(props.LU_ADR_TYPE_KEY) : null,
+      center: { lng, lat },
+      source: 'cct-odp-street-address-numbers',
+      retrievedAt,
+      provenance: 'cct-odp-street-address-numbers',
+    });
+  };
+
+  if (streetSettled.status === 'fulfilled') {
+    const streetFeatures = streetSettled.value?.features ?? [];
+    for (const f of streetFeatures) {
+      pushFeature(f, false);
+      if (records.length >= clampedLimit) break;
+    }
+  }
+
+  if (parcelSettled.status === 'fulfilled' && records.length < clampedLimit) {
+    const parcelFeatures = parcelSettled.value?.features ?? [];
+    for (const f of parcelFeatures) {
+      pushFeature(f, true);
+      if (records.length >= clampedLimit) break;
+    }
+  }
+
+  if (records.length > 0) {
+    geoJsonQueryCache.set(cacheKey, records);
+  }
+  return records;
+}
+
+export async function searchCCTParcels(searchTerm: string, options: { signal?: AbortSignal } = {}) {
   const cleanTerm = searchTerm.trim();
   // VQ-005: escape single quotes so user input cannot break out of the ArcGIS
   // REST WHERE string literal (classic WHERE-clause injection).
-  const escapedTerm = cleanTerm.replace(/'/g, "''");
+  const escapedTerm = escapeArcGisStringLiteral(cleanTerm);
   const cacheKey = `search_parcels_${cleanTerm.toLowerCase()}`;
   const cached = geoJsonQueryCache.get(cacheKey);
   if (cached) return cached;
@@ -877,14 +1115,15 @@ export async function searchCCTParcels(searchTerm: string) {
   const url = `${CCT_OPEN_DATA_CONFIG.parcelsEndpoint}/query?f=geojson&where=${encodeURIComponent(where)}&outFields=${PARCEL_OUT_FIELDS}&returnGeometry=true&resultRecordCount=10`;
   
   try {
-    const data = await proxiedFetch(url);
+    const data = await proxiedFetch(url, options);
     const normalized = normalizeGeoJSON(data);
     geoJsonQueryCache.set(cacheKey, normalized);
     if (normalized?.features?.length > 0) {
       writeThroughLiveFeatures(normalized.features, 'cct-search');
     }
     return normalized;
-  } catch {
+  } catch (error) {
+    if (isAbortErrorObject(error)) throw error;
     return { type: "FeatureCollection", features: [] };
   }
 }
