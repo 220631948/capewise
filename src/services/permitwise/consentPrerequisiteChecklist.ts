@@ -60,7 +60,7 @@ export const CHECKLIST_PROVENANCE: ChecklistProvenance = {
   reviewedAt: null,
   reviewer: null,
   advisoryNotice:
-    'Indicative checklist for screening purposes only. Does not replace formal pre-application consultation under MPBL s39.',
+    'Indicative checklist for screening purposes only. Does not replace formal pre-application consultation under MPBL Section 70.',
 };
 
 function createCitation(citation: string, sourceRef: string): StatutoryCitation {
@@ -101,7 +101,7 @@ export const CONSENT_USE_CHECKLIST: ChecklistItem[] = [
     label: 'Title Deed & Conveyancer Certificate',
     description: 'Copy of current Deed of Transfer and conveyancer certificate confirming no restrictive title deed conditions conflict with the proposed consent.',
     required: true,
-    citation: createCitation('Title Deed Compliance', 'CoCT MPBL 2015 s38'),
+    citation: createCitation('Title Deed Compliance', 'CoCT MPBL 2015 s42(g)-(h), s47-48, s71(1)(d)-(e)'),
   },
   {
     id: 'CHK-CONS-05',

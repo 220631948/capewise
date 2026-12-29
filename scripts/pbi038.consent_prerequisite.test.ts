@@ -636,4 +636,37 @@ describe('PBI-038: Automated Consent Use & Rezoning Prerequisite Engine', () => 
       process.env.PERMITWISE_PREREQUISITE_ENGINE_ENABLED = originalFlag;
     }
   });
+
+  // -------------------------------------------------------------------------
+  // Test Case 17: Verified Statutory Citations in Checklist & Provenance
+  // -------------------------------------------------------------------------
+  test('Case 17: Checklist provenance cites MPBL Section 70 and CHK-CONS-04 cites s42(g)-(h), s47-48, s71(1)(d)-(e)', () => {
+    const result = service.evaluatePrerequisites({
+      sg26: VALID_SG26,
+      zoningCode: 'SR1',
+      canonicalUse: 'Guest house',
+      scale: { guest_rooms: 6 },
+    });
+
+    assert.strictEqual(result.checklistProvenance?.status, 'CURATED_UNVERIFIED');
+    assert.ok(
+      result.checklistProvenance?.advisoryNotice.includes('MPBL Section 70'),
+      'advisoryNotice must cite MPBL Section 70 for pre-application consultation'
+    );
+    assert.ok(
+      !result.checklistProvenance?.advisoryNotice.includes('MPBL s39'),
+      'advisoryNotice must not cite MPBL s39'
+    );
+
+    const chkCons04 = result.checklist?.find((item) => item.id === 'CHK-CONS-04');
+    assert.ok(chkCons04, 'Consent Use checklist must include CHK-CONS-04');
+    assert.strictEqual(
+      chkCons04?.citation?.sourceRef,
+      'CoCT MPBL 2015 s42(g)-(h), s47-48, s71(1)(d)-(e)'
+    );
+    assert.ok(
+      !JSON.stringify(result).includes('CoCT MPBL 2015 s38'),
+      'Checklist payload must not emit CoCT MPBL 2015 s38'
+    );
+  });
 });

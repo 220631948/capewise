@@ -346,4 +346,78 @@ test('PBI-029: Statutory Hard Blocker Gate Suite', async (t) => {
     assert.strictEqual((result as any).effectiveRiskScore, 100, 'Effective risk score must be pinned to 100 for fatal blocker');
   });
 
+  await t.test('14. Verified Statutory Citations & Miscitation Regression Guard', () => {
+    const allBlockersAssessment = StatutoryHardBlockerService.evaluate(
+      'C01600070000102900000',
+      {
+        isHeritageProtected: false,
+        isCoastalHazardZone: false,
+        isCoastalSetbackZone: true,
+        isFloodLineHazard: false,
+        hasRoadReservation: true,
+        hasCriticalInfrastructureMoratorium: true,
+        slopePercentage: 30,
+        evidenceProvenance: 'SERVER_VERIFIED_SPATIAL',
+      },
+      { additionalUnits: 2 }
+    );
+
+    const serializedAll = JSON.stringify(allBlockersAssessment);
+    const forbiddenStrings = [
+      'MPBL §42(e)',
+      'MPBL §161',
+      'DMS Section 161',
+      'NEMA §17',
+      'CoCT Transport By-Law',
+      'uncompensated land surrender',
+    ];
+    for (const forbidden of forbiddenStrings) {
+      assert.ok(
+        !serializedAll.includes(forbidden),
+        `Blocker assessment must never emit removed miscitation "${forbidden}"`
+      );
+    }
+
+    const coastalCpz = allBlockersAssessment.findings.find((f) => f.key === 'COASTAL_NEM_ICMA_CPZ');
+    assert.ok(coastalCpz?.statute.includes('NEM:ICMA (Act 24 of 2008) Section 17'));
+    assert.ok(coastalCpz?.statute.includes('NEMA (Act 107 of 1998) Section 24(2)'));
+    assert.ok(coastalCpz?.statute.includes('2014 EIA Regulations (GN R983, Listing Notice 1, Activities 17, 18, and 19A)'));
+
+    const roadReserve = allBlockersAssessment.findings.find((f) => f.key === 'STATUTORY_ROAD_RESERVATION');
+    assert.ok(roadReserve?.statute.includes('Constitution Section 25(2)-(3)'));
+    assert.ok(roadReserve?.statute.includes('Roads Ordinance 19 of 1976'));
+    assert.ok(roadReserve?.statute.includes('MPBL Sections 49, 50, and 66'));
+    assert.ok(roadReserve?.statutoryNotice.includes('just and equitable compensation'));
+
+    const sewerFatal = allBlockersAssessment.findings.find((f) => f.key === 'INFRASTRUCTURE_SEWER_MORATORIUM_FATAL');
+    assert.ok(sewerFatal?.statute.includes('City of Cape Town Water By-Law'));
+    assert.ok(sewerFatal?.statute.includes('MPBL Section 66'));
+    assert.ok(sewerFatal?.statute.includes('MPBL Section 99(2)(g)'));
+
+    const sewerConditional = allBlockersAssessment.findings.find(
+      (f) => f.key === 'INFRASTRUCTURE_SEWER_MORATORIUM_CONDITIONAL'
+    );
+    assert.ok(sewerConditional?.statute.includes('City of Cape Town Water By-Law'));
+    assert.ok(sewerConditional?.statute.includes('MPBL Section 66'));
+    assert.ok(sewerConditional?.statute.includes('MPBL Section 99(2)(g)'));
+
+    const slope = allBlockersAssessment.findings.find((f) => f.key === 'SLOPE_GEOTECHNICAL_BURDEN');
+    assert.ok(slope?.statute.includes('CoCT MPBL Schedule 3 (DMS) Item 126'));
+    assert.ok(slope?.statute.includes('National Building Regulations and Building Standards Act 103 of 1977'));
+    assert.ok(slope?.statute.includes('SANS 10400-H'));
+
+    // Also verify DepartureDeltaService.evaluateHardBlockers emits no removed strings
+    const departureBlockers = DepartureDeltaService.evaluateHardBlockers({
+      hasRoadReservation: true,
+      isCoastalSetbackZone: true,
+    });
+    const serializedDeparture = JSON.stringify(departureBlockers);
+    for (const forbidden of forbiddenStrings) {
+      assert.ok(
+        !serializedDeparture.includes(forbidden),
+        `DepartureDeltaService.evaluateHardBlockers must never emit "${forbidden}"`
+      );
+    }
+  });
+
 });
