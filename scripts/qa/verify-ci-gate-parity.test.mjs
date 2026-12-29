@@ -29,6 +29,8 @@
  *
  * CHANGE NOTES:
  *   - 2026-12-26: Created alongside `scripts/qa/verify-ci-gate-parity.mjs`.
+ *   - 2026-12-29: Added coverage for `npm run test:rules` exemption from fast
+ *     local `scripts.gates` with required `AGENTS.md` parity.
  * ============================================================
  */
 
@@ -173,6 +175,37 @@ test('verifyCiGateParity fails closed when a blocking CI gate is missing from AG
     'npm --prefix functions run build',
     'npm run ui:tokens',
   ]);
+});
+
+test('verifyCiGateParity exempts npm run test:rules from package.json gates but still requires it in AGENTS.md', () => {
+  const ciWithRules = SAMPLE_CI_YML.replace(
+    '  gate:\n    name: CI & Security Checks\n    needs: [lint-typecheck-build, tests, security-compliance, functions-build]',
+    '  firestore-rules:\n    runs-on: ubuntu-latest\n    steps:\n      - run: npm run test:rules\n  gate:\n    name: CI & Security Checks\n    needs: [lint-typecheck-build, tests, security-compliance, functions-build, firestore-rules]',
+  );
+
+  const missingAgentsResult = verifyCiGateParity({
+    ciYmlContent: ciWithRules,
+    packageJsonScripts: SAMPLE_SCRIPTS,
+    agentsMdContent: SAMPLE_AGENTS_MD,
+    instructionFiles: [],
+  });
+  assert.equal(missingAgentsResult.ok, false);
+  assert.deepEqual(missingAgentsResult.missingInPackageGates, []);
+  assert.deepEqual(missingAgentsResult.missingInAgentsMd, ['npm run test:rules']);
+
+  const alignedAgents = SAMPLE_AGENTS_MD.replace(
+    '## Completion protocol',
+    '```bash\nnpm run test:rules\n```\n\n## Completion protocol',
+  );
+  const alignedResult = verifyCiGateParity({
+    ciYmlContent: ciWithRules,
+    packageJsonScripts: SAMPLE_SCRIPTS,
+    agentsMdContent: alignedAgents,
+    instructionFiles: [],
+  });
+  assert.equal(alignedResult.ok, true);
+  assert.deepEqual(alignedResult.missingInPackageGates, []);
+  assert.deepEqual(alignedResult.missingInAgentsMd, []);
 });
 
 test('verifyCiGateParity fails closed on banned obsolete patterns in live instruction surfaces', () => {

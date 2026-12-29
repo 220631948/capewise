@@ -22,11 +22,15 @@
 #   - jobs.security-compliance (Gitleaks, compliance, conflict markers, doc links, specs, mermaid, reachability, env-names, governance, security gate, workflow lint)
 #   - jobs.a11y-audit (Accessibility Audit via Playwright + @axe-core/playwright across 14 public/guest routes)
 #   - jobs.functions-build (Cloud Functions git-tracking guard, firebase.json predeploy check, npm ci + TypeScript build for functions/)
+#   - jobs.firestore-rules (Firestore security rules emulator harness via npm run test:rules with Temurin JDK 21 and cached emulator jar)
 #   - jobs.gate (CI & Security Checks aggregator)
 #
 # DEPENDENCIES:
 #   - actions/checkout@v4, ./.github/actions/setup-node-npm (Node 24 LTS via .nvmrc)
 #   - actions/setup-node@v4 (Node 24 LTS via .nvmrc + npm cache for functions/package-lock.json)
+#   - actions/setup-java@v5.7.0 (Temurin JDK 21 for Firestore emulator)
+#   - actions/cache@v5.1.0 (~/.cache/firebase/emulators cache keyed on OS + firebase-tools version)
+#   - firebase-tools@15.40.0 (installed globally in jobs.firestore-rules; latest 15.x supporting JDK 21)
 #   - ./.github/actions/run-gates (ESLint + tsc --noEmit)
 #   - gitleaks/gitleaks-action@v2
 #   - actionlint@1.7.12, zizmor@1.33.1 (GitHub Actions workflow linting)
@@ -36,7 +40,7 @@
 #   Input:
 #    every push/PR commit
 #   Output:
-#     Per-job check runs; gate succeeds only if all four parallel jobs succeed
+#     Per-job check runs; gate succeeds only if all blocking parallel jobs succeed
 #
 # CHANGE NOTES:
 #   - Do not rename jobs.gate: the ruleset requires the literal
@@ -71,6 +75,9 @@
 #     on the test run, excluded from `jobs.gate.needs`) running `npm run test:quarantine` to report
 #     per-suite quarantine status and promotion candidates in `$GITHUB_STEP_SUMMARY` without
 #     emitting a failed check run for expected quarantined suite failures.
+#   - 2026-12-29: added unconditional blocking `firestore-rules` job running `npm run test:rules`
+#     against a cached Firestore emulator jar (Temurin JDK 21 + pinned firebase-tools) and wired it
+#     into `jobs.gate.needs`.
 #
 # AI AGENT NOTES:
 #   - Keep Node in sync with repo CI convention (Node 24 LTS via .nvmrc)
@@ -145,11 +152,6 @@ jobs:
         env:
           SHARD: ${{ matrix.shard }}
         run: npm run test:discover -- --shard="${SHARD}/4"
-
-      # Firestore Rules Tests (test:rules) requires the Firebase CLI +
-      # emulator (JDK + firebase-tools), which are not available on the
-      # GitHub runner. These are integration tests run separately with
-      # full infrastructure.
 
   tests-quarantine:
     name: Tests (quarantined)
@@ -412,9 +414,48 @@ jobs:
       - name: Build functions
         run: npm --prefix functions run build
 
+  firestore-rules:
+    name: Firestore Rules Tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      FIREBASE_TOOLS_VERSION: '15.40.0'
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js and install
+        uses: ./.github/actions/setup-node-npm
+
+      - name: Setup Temurin JDK 21
+        uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Install pinned firebase-tools CLI
+        run: npm install -g "firebase-tools@${FIREBASE_TOOLS_VERSION}"
+
+      - name: Cache Firestore emulator jar
+        id: firestore-emulator-cache
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: ~/.cache/firebase/emulators
+          key: firestore-emulator-${{ runner.os }}-${{ env.FIREBASE_TOOLS_VERSION }}
+
+      - name: Download Firestore emulator jar on cache miss
+        if: steps.firestore-emulator-cache.outputs.cache-hit != 'true'
+        run: firebase setup:emulators:firestore
+
+      - name: Run Firestore security rules emulator harness
+        run: npm run test:rules
+
   gate:
     name: CI & Security Checks
-    needs: [lint-typecheck-build, tests, security-compliance, a11y-audit, functions-build]
+    needs: [lint-typecheck-build, tests, security-compliance, a11y-audit, functions-build, firestore-rules]
     runs-on: ubuntu-latest
     timeout-minutes: 5
 
@@ -426,3 +467,4 @@ jobs:
           echo "security-compliance: ${{ needs.security-compliance.result }}"
           echo "a11y-audit: ${{ needs.a11y-audit.result }}"
           echo "functions-build: ${{ needs.functions-build.result }}"
+          echo "firestore-rules: ${{ needs.firestore-rules.result }}"

@@ -1,8 +1,9 @@
 <!--
 FILE: docs/qa/TEST_COVERAGE_MATRIX.md
 PURPOSE: Source-backed inventory of registered automated tests and the behavior they cover.
-LAST-VERIFIED: 2026-11-02
+LAST-VERIFIED: 2026-12-29
 CHANGE NOTES:
+  - 2026-12-29: Updated `npm run test:rules` CI status to reflect blocking `jobs.firestore-rules` in `.github/workflows/ci.yml` (`jobs.gate`).
   - 2026-11-02: Created from the working tree, package scripts, route declarations, and CI workflows; execution status is reported separately from registration.
 -->
 
@@ -33,12 +34,12 @@ The source router is the denominator for route behavior: public routes are decla
 | `npm run test:domain` | Billing, subscription, ledger, report seal, valuation, planning and domain tests | Not in CI workflow | `NOT RUN` |
 | `npm run test:unit` | Formatter, parcel page, project evidence/municipality/bookmark hooks, robust fetch | Not in CI workflow | `NOT RUN` |
 | `npm run test:all` | Sequential quality + authz + domain + unit commands | Not called by CI | `NOT RUN` |
-| `npm run test:rules` | Starts a Firestore emulator, seeds temporary test documents, checks rules, then tears the emulator down | Not in CI workflow | `NOT RUN` |
+| `npm run test:rules` | Starts a Firestore emulator, seeds temporary test documents, evaluates 163 allow/deny assertions across 10 scopes, then tears the emulator down | Blocking `jobs.firestore-rules` in `.github/workflows/ci.yml` (gated by `jobs.gate` with Temurin JDK 21, pinned `firebase-tools`, and cached emulator jar) | `BLOCKING IN CI` |
 | Playwright (`npx playwright test`) | Spec files under `e2e-verification/`; configs serialize execution with one worker and zero retries | No Playwright step in CI | `NOT RUN` |
 | `npm run ui:live`, `npm run ui:visual` | Real Chromium checks against a running local server; environment-dependent | Not in CI workflow | `NOT RUN` |
 | Lighthouse scripts | Single-route and multi-route performance/accessibility/SEO audits; write reports/artifacts | Not in CI workflow | `NOT RUN` |
 
-Source evidence: [package.json:14-45](../../package.json), [CI validate steps](../../.github/workflows/ci.yml), and [production validation steps](../../.github/workflows/deploy-production.yml). CI runs ESLint, TypeScript, build, `test:quality`, docs links, governance-leak check, and security scan; it does not run the broader `test:all`, Firestore rules emulator harness, route browser specs, axe, Lighthouse, or memory profiling. Production deployment validation runs four neighborhood scripts, rather than the same suite as `test:quality`.
+Source evidence: [package.json:14-45](../../package.json), [CI workflow](../../.github/workflows/ci.yml), and [production validation steps](../../.github/workflows/deploy-production.yml). CI runs ESLint, TypeScript, build, sharded `test:discover`, blocking `firestore-rules` (`npm run test:rules`), docs links, governance-leak check, security scan, and `a11y-audit`; it does not run Playwright E2E route specs, Lighthouse, or memory profiling. Production deployment validation runs four neighborhood scripts, rather than the same suite as `test:quality`.
 
 There is no `npm test` script and no tracked Vitest/Jest/nyc/c8 coverage configuration found in the inspected tree. The repository uses `tsx --test`/Node's test APIs and standalone QA scripts. Thus no measured line/branch/page coverage percentage is available from this inventory.
 

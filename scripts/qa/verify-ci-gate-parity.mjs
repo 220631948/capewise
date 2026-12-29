@@ -37,6 +37,9 @@
  * CHANGE NOTES:
  *   - 2026-12-26: Created to eliminate false-green local gate runs and prevent
  *     future drift between CI, local scripts, and instruction surfaces.
+ *   - 2026-12-29: Added `npm run test:rules` to `PACKAGE_GATES_EXEMPT` so fast
+ *     offline `npm run gates` stays independent of JDK and `firebase-tools`
+ *     while `AGENTS.md` parity remains enforced for blocking `jobs.firestore-rules`.
  * ============================================================
  */
 
@@ -76,6 +79,10 @@ const PACKAGE_GATES_EXEMPT = new Map([
   [
     'npm run build',
     'Full Vite+esbuild production build is intentionally run separately from fast local `npm run gates` (which checks `verify-lazy-chunk-boundaries.mjs --if-built`).',
+  ],
+  [
+    'npm run test:rules',
+    'Firestore security rules emulator harness requires JDK 21 and the `firebase-tools` CLI, so it is intentionally run separately from fast offline `npm run gates` while remaining blocking in CI (`jobs.firestore-rules`) and required in `AGENTS.md`.',
   ],
 ]);
 
