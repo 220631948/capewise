@@ -595,6 +595,7 @@ import { registerPlacesRoutes } from './src/server/routes/placesRoutes.ts';
 import { registerHealthRoute } from './src/server/routes/healthRoute.ts';
 import { createAccessibilityRouter } from './src/server/routes/accessibilityRoutes.ts';
 import { createNdviRouter } from './src/server/routes/ndviRoutes.ts';
+import { createAgricultureRouter } from './src/server/routes/agricultureRoutes.ts';
 import { createCadastreTilesHealthHandler } from './src/server/routes/cadastreTilesHealthRoute.ts';
 import { createGeocodeRouter } from './src/server/routes/geocodeRoutes.ts';
 import { createImportRouter } from './src/server/routes/importRoutes.ts';
@@ -5515,6 +5516,12 @@ async function startServer() {
   app.use(createAccessibilityRouter(undefined, requireAuth()));
   app.use('/api/raster/stac', mapsLimiter);
   app.use(createNdviRouter());
+  app.use('/api/agriculture', mapsLimiter);
+  app.use(
+    createAgricultureRouter(requireAuth(), {
+      sealStore: getDb() ? new ReportSealStore({ db: getDb()! }) : null,
+    }),
+  );
   registerSuburbRoutes(app);
 
   app.post('/api/register-tenant', requireAuth(), registerTenantLimiter, async (req, res) => {

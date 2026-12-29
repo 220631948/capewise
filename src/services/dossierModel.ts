@@ -493,3 +493,168 @@ function safeEvaluateDevelopmentRights(
   }
 }
 
+export interface AgriculturalDossierModel {
+  dossierKind: 'agricultural_due_diligence';
+  prclKey: string;
+  farmName: string;
+  portionNo: string;
+  rdName: string;
+  district: string;
+  municipality: string;
+  areaM2: number;
+  areaHa: number;
+  coordinates: [number, number];
+  csgLink: string | null;
+  dealId: string | null;
+  soil: {
+    soilAssociation: string;
+    capabilityClass: string;
+    dominantTexture: string;
+    effectiveDepthCm: number | null;
+    annualRainfallMm: number | null;
+    chillUnits: number | null;
+    viticultureSuitability: string;
+    provenanceStatus: string;
+  };
+  catchment: {
+    quaternaryCode: string;
+    waterManagementArea: string;
+    riverBasin: string;
+    aquiferType: string;
+    groundwaterYieldLps: number | null;
+    waterStressTier: string;
+    provenanceStatus: string;
+  };
+  wildfireWui: {
+    wuiDistanceMeters: number | null;
+    nearestProtectedAreaName: string | null;
+    exposureTier: string;
+    provenanceStatus: string;
+  };
+  ndviSummary: {
+    yearsCovered: number;
+    averageNdvi: number | null;
+    trend: string;
+    dataAvailability: string;
+    unavailableReason: string | null;
+    seasonCount: number;
+  };
+  compliance: {
+    salaStatus: string;
+    salaSubdivisionProposed: boolean;
+    salaConsentNumber: string | null;
+    warmsStatus: string;
+    warmsRegistrationNumber: string | null;
+    warmsSection21Uses: string[];
+    warmsAnnualVolumeM3: number | null;
+    evidenceDocuments: Array<{
+      fileName: string;
+      category: string;
+      status: string;
+      uploadedAt: string;
+    }>;
+  };
+  ruralRates: {
+    status: 'unverified_local_tariff';
+    municipality: string;
+    monthlyRatesZar: null;
+  };
+  generatedAt: string;
+}
+
+export function buildAgriculturalDossierModel(
+  bundle: import('@/services/agriculture/types').FarmIntelligenceBundle,
+  options: { dealId?: string | null; generatedAt?: string } = {},
+): AgriculturalDossierModel {
+  const { farm, soil, catchment, wui, ndvi, compliance } = bundle;
+  return {
+    dossierKind: 'agricultural_due_diligence',
+    prclKey: farm.prclKey,
+    farmName: farm.farmName,
+    portionNo: farm.portionNo,
+    rdName: farm.rdName,
+    district: farm.district,
+    municipality: farm.municipality,
+    areaM2: farm.areaM2,
+    areaHa: farm.areaHa,
+    coordinates: farm.centroid,
+    csgLink: farm.csgLink,
+    dealId: options.dealId ?? compliance.dealId ?? null,
+    soil: soil
+      ? {
+          soilAssociation: soil.soilAssociation,
+          capabilityClass: soil.capabilityClass,
+          dominantTexture: soil.dominantTexture,
+          effectiveDepthCm: soil.effectiveDepthCm,
+          annualRainfallMm: soil.annualRainfallMm,
+          chillUnits: soil.chillUnits,
+          viticultureSuitability: soil.viticultureSuitability,
+          provenanceStatus: soil.provenanceStatus,
+        }
+      : {
+          soilAssociation: 'Unavailable',
+          capabilityClass: 'Unverified',
+          dominantTexture: 'Unavailable',
+          effectiveDepthCm: null,
+          annualRainfallMm: null,
+          chillUnits: null,
+          viticultureSuitability: 'Unverified',
+          provenanceStatus: 'degraded_offline',
+        },
+    catchment: catchment
+      ? {
+          quaternaryCode: catchment.quaternaryCode,
+          waterManagementArea: catchment.waterManagementArea,
+          riverBasin: catchment.riverBasin,
+          aquiferType: catchment.aquiferType,
+          groundwaterYieldLps: catchment.groundwaterYieldLps,
+          waterStressTier: catchment.waterStressTier,
+          provenanceStatus: catchment.provenanceStatus,
+        }
+      : {
+          quaternaryCode: 'Unmapped',
+          waterManagementArea: 'Unavailable',
+          riverBasin: 'Unavailable',
+          aquiferType: 'Unavailable',
+          groundwaterYieldLps: null,
+          waterStressTier: 'Unavailable',
+          provenanceStatus: 'degraded_offline',
+        },
+    wildfireWui: {
+      wuiDistanceMeters: wui.wuiDistanceMeters,
+      nearestProtectedAreaName: wui.nearestProtectedAreaName,
+      exposureTier: wui.exposureTier,
+      provenanceStatus: wui.provenanceStatus,
+    },
+    ndviSummary: {
+      yearsCovered: ndvi.yearsCovered,
+      averageNdvi: ndvi.averageNdvi,
+      trend: ndvi.trend,
+      dataAvailability: ndvi.dataAvailability,
+      unavailableReason: ndvi.unavailableReason ?? null,
+      seasonCount: ndvi.points.filter((p) => p.dataAvailability === 'available').length,
+    },
+    compliance: {
+      salaStatus: compliance.salaStatus,
+      salaSubdivisionProposed: compliance.salaSubdivisionProposed,
+      salaConsentNumber: compliance.salaConsentNumber,
+      warmsStatus: compliance.warmsStatus,
+      warmsRegistrationNumber: compliance.warmsRegistrationNumber,
+      warmsSection21Uses: [...compliance.warmsSection21Uses],
+      warmsAnnualVolumeM3: compliance.warmsAnnualVolumeM3,
+      evidenceDocuments: compliance.evidenceDocuments.map((doc) => ({
+        fileName: doc.fileName,
+        category: doc.category,
+        status: doc.status,
+        uploadedAt: doc.uploadedAt,
+      })),
+    },
+    ruralRates: {
+      status: 'unverified_local_tariff',
+      municipality: farm.municipality,
+      monthlyRatesZar: null,
+    },
+    generatedAt: options.generatedAt ?? new Date().toISOString(),
+  };
+}
+

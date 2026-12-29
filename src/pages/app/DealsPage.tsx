@@ -163,8 +163,9 @@ import {
   Columns3,
   X,
   CloudOff,
+  Sprout,
 } from 'lucide-react';
-import { useNavigate } from 'react-router';
+import { Link, useNavigate, useSearchParams } from 'react-router';
 import { cn } from '@/lib/utils';
 import { KanbanBoard } from '@/components/deals/kanban/KanbanBoard';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
@@ -282,6 +283,7 @@ export default function DealsPage() {
   } = useDeals();
   const { toast } = useToast();
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
   const { user, claims } = useAuth();
   const tenantId = (claims?.tenantId as string | undefined) ?? ((user as unknown as { tenantId?: string })?.tenantId ?? null);
   const [busyStageDealIds, setBusyStageDealIds] = useState<Set<string>>(new Set());
@@ -298,7 +300,7 @@ export default function DealsPage() {
     enabled: viewMode === 'table',
     deps: [viewMode],
   });
-  const [searchTerm, setSearchTerm] = useState('');
+  const [searchTerm, setSearchTerm] = useState(() => searchParams.get('farm') ?? '');
   const [selectedStageFilter, setSelectedStageFilter] = useState<string>('ALL');
   const [selectedPriorityFilter, setSelectedPriorityFilter] = useState<string>('ALL');
   const [showAddModal, setShowAddModal] = useState(false);
@@ -1225,7 +1227,18 @@ export default function DealsPage() {
                               )}
                             </div>
                             {deal.notes && <div className="text-[10px] text-surface-500 font-normal font-sans truncate max-w-xs">{deal.notes}</div>}
-                            <div className="text-[10px] text-surface-600 font-mono mt-0.5">Next: {nextActionForStage(deal.stage as DealStage)}</div>
+                            <div className="flex flex-wrap items-center gap-2 mt-0.5">
+                              <span className="text-[10px] text-surface-600 font-mono">Next: {nextActionForStage(deal.stage as DealStage)}</span>
+                              {(deal.zoningCode === 'AG' || deal.zoning === 'AG') && (
+                                <Link
+                                  to={`/app/agriculture?farm=${encodeURIComponent(deal.parcelId)}`}
+                                  className="inline-flex items-center gap-1 text-[10px] font-semibold text-primary-600 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                                >
+                                  <Sprout className="h-3 w-3" aria-hidden="true" />
+                                  Agriculture Workbench
+                                </Link>
+                              )}
+                            </div>
                           </td>
                           {visibleColumns.address && (
                             <td className={cn(rowPadding, 'text-surface-700 font-mono', fontSize)}>

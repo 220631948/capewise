@@ -66,7 +66,7 @@ export interface EnvironmentalRiskResult {
   activeFiresWithin10km: number | null;
   historicalFiresWithin5km: number | null;
   activeHotspots: FirmsHotspot[];
-  wuiDistanceMeters: null;
+  wuiDistanceMeters: number | null;
   dataAvailability: EnvironmentalDataAvailability;
   unavailableReason?: 'timeout' | 'upstream_error' | 'invalid_response';
   provenance: EnvironmentalRiskProvenance;

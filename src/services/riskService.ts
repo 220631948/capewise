@@ -63,6 +63,9 @@
  * ============================================================
  */
 
+import booleanPointInPolygon from '@turf/boolean-point-in-polygon';
+import { point } from '@turf/helpers';
+import type { DwsQuaternaryCatchment } from '@/services/agriculture/types';
 import { PropertyRiskResult, RiskBand, RiskSubScore, ConfidenceBand } from '../types/risk';
 
 export function calculatePropertyRisk(
@@ -271,6 +274,87 @@ export function isCapeFlatsLowLyingCatchment(
   return result;
 }
 
+export interface RuralCatchmentGroundwaterResult {
+  matched: boolean;
+  quaternaryCode: string | null;
+  waterManagementArea: string | null;
+  riverBasin: string | null;
+  aquiferType: string | null;
+  groundwaterYieldLps: number | null;
+  meanAnnualRunoffMm: number | null;
+  waterStressTier: 'Low' | 'Moderate' | 'High' | 'Critical' | 'Unavailable';
+  provenanceStatus: 'live' | 'cached_seed' | 'degraded_offline' | 'stale' | 'unavailable';
+}
+
+/**
+ * Spatial point-in-polygon lookup against ingested DWS quaternary catchment
+ * and groundwater layers in EPSG:4326 [longitude, latitude]. Rejects Null Island [0, 0].
+ */
+export function evaluateRuralCatchmentAndGroundwaterRisk(
+  coordinates: [number, number] | null | undefined,
+  catchments: readonly DwsQuaternaryCatchment[] | null | undefined,
+): RuralCatchmentGroundwaterResult {
+  if (
+    !Array.isArray(coordinates) ||
+    coordinates.length !== 2 ||
+    !Number.isFinite(coordinates[0]) ||
+    !Number.isFinite(coordinates[1]) ||
+    (Math.abs(coordinates[0]) < 0.001 && Math.abs(coordinates[1]) < 0.001) ||
+    coordinates[0] < -180 ||
+    coordinates[0] > 180 ||
+    coordinates[1] < -90 ||
+    coordinates[1] > 90 ||
+    !catchments ||
+    catchments.length === 0
+  ) {
+    return {
+      matched: false,
+      quaternaryCode: null,
+      waterManagementArea: null,
+      riverBasin: null,
+      aquiferType: null,
+      groundwaterYieldLps: null,
+      meanAnnualRunoffMm: null,
+      waterStressTier: 'Unavailable',
+      provenanceStatus: 'unavailable',
+    };
+  }
+
+  const target = point(coordinates);
+  for (const catchment of catchments) {
+    if (!catchment?.geometry) continue;
+    try {
+      if (booleanPointInPolygon(target, catchment.geometry)) {
+        return {
+          matched: true,
+          quaternaryCode: catchment.quaternaryCode,
+          waterManagementArea: catchment.waterManagementArea,
+          riverBasin: catchment.riverBasin,
+          aquiferType: catchment.aquiferType,
+          groundwaterYieldLps: catchment.groundwaterYieldLps,
+          meanAnnualRunoffMm: catchment.meanAnnualRunoffMm,
+          waterStressTier: catchment.waterStressTier,
+          provenanceStatus: catchment.provenanceStatus,
+        };
+      }
+    } catch {
+      // Skip invalid polygon geometry
+    }
+  }
+
+  return {
+    matched: false,
+    quaternaryCode: null,
+    waterManagementArea: null,
+    riverBasin: null,
+    aquiferType: null,
+    groundwaterYieldLps: null,
+    meanAnnualRunoffMm: null,
+    waterStressTier: 'Unavailable',
+    provenanceStatus: 'unavailable',
+  };
+}
+
 export interface FloodAndWaterTableRiskResult {
   isFloodHazardArea: boolean;
   isLowLyingCatchment: boolean;
@@ -278,6 +362,10 @@ export interface FloodAndWaterTableRiskResult {
   waterTableDepthM: number;
   floodRiskTier: 'Critical' | 'High' | 'Moderate' | 'Low';
   catchmentName: string;
+  quaternaryCode?: string | null;
+  waterManagementArea?: string | null;
+  aquiferType?: string | null;
+  groundwaterYieldLps?: number | null;
   hasStatutoryWarning: boolean;
   statutoryWarning: string | null;
   hasWaterTableAlert: boolean;
@@ -287,15 +375,20 @@ export interface FloodAndWaterTableRiskResult {
 
 /**
  * Comprehensive evaluator for flood hazard line intersection, Cape Flats stormwater
- * catchment vulnerability, seasonal shallow water table depth, and civil engineering compliance.
+ * catchment vulnerability, rural DWS quaternary catchment & groundwater spatial
+ * lookup, seasonal shallow water table depth, and civil engineering compliance.
  */
 export function evaluateFloodAndWaterTableRisk(
   suburbOrAddress?: string | null,
   elevationM?: number | null,
   floodHazardArea?: boolean | null,
-  _coordinates?: [number, number] | null
+  coordinates?: [number, number] | null,
+  dwsCatchments?: readonly DwsQuaternaryCatchment[] | null
 ): FloodAndWaterTableRiskResult {
-  const key = `${suburbOrAddress ?? ''}|${elevationM ?? ''}|${floodHazardArea ? 1 : 0}`;
+  const hasSpatialCatchments = Boolean(coordinates && dwsCatchments && dwsCatchments.length > 0);
+  const key = hasSpatialCatchments
+    ? `${suburbOrAddress ?? ''}|${elevationM ?? ''}|${floodHazardArea ? 1 : 0}|${coordinates![0].toFixed(4)},${coordinates![1].toFixed(4)}`
+    : `${suburbOrAddress ?? ''}|${elevationM ?? ''}|${floodHazardArea ? 1 : 0}`;
 
   const cached = floodRiskEvalCache.get(key);
   if (cached) {
@@ -308,8 +401,13 @@ export function evaluateFloodAndWaterTableRisk(
   const isFloodHazardArea = floodHazardArea === true;
   const isLowLying = isCapeFlatsLowLyingCatchment(suburbOrAddress, elevationM, floodHazardArea);
 
-  // Suburb check for specific catchment branding using pre-compiled regex
+  // Suburb check for specific Cape Flats catchment branding using pre-compiled regex,
+  // or spatial DWS quaternary catchment lookup for rural Western Cape coordinates.
   const s = suburbOrAddress || '';
+  const ruralSpatial = hasSpatialCatchments
+    ? evaluateRuralCatchmentAndGroundwaterRisk(coordinates, dwsCatchments)
+    : null;
+
   let catchmentName = 'General Cape Town Catchment';
   if (KEYSER_BASIN_REGEX.test(s)) {
     catchmentName = 'Keysers River & Sand River Stormwater Basin';
@@ -321,6 +419,8 @@ export function evaluateFloodAndWaterTableRisk(
     catchmentName = 'Salt River & Table Bay Low-Lying Basin';
   } else if (isLowLying) {
     catchmentName = 'Cape Flats Stormwater Detention Basin';
+  } else if (ruralSpatial?.matched && ruralSpatial.quaternaryCode && ruralSpatial.riverBasin) {
+    catchmentName = `DWS Quaternary ${ruralSpatial.quaternaryCode} — ${ruralSpatial.riverBasin}`;
   }
 
   // Water table estimate
@@ -373,6 +473,14 @@ export function evaluateFloodAndWaterTableRisk(
     waterTableDepthM,
     floodRiskTier,
     catchmentName,
+    ...(ruralSpatial?.matched
+      ? {
+          quaternaryCode: ruralSpatial.quaternaryCode,
+          waterManagementArea: ruralSpatial.waterManagementArea,
+          aquiferType: ruralSpatial.aquiferType,
+          groundwaterYieldLps: ruralSpatial.groundwaterYieldLps,
+        }
+      : {}),
     hasStatutoryWarning: Boolean(statutoryWarning),
     statutoryWarning,
     hasWaterTableAlert: Boolean(waterTableAlert),

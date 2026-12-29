@@ -131,6 +131,8 @@ export const geminiService = {
     const cleanData = { ...parcel };
     delete (cleanData as any).owner;
     delete (cleanData as any).ownerName;
+    delete (cleanData as any).ownerEmail;
+    delete (cleanData as any).ownerPhone;
     delete (cleanData as any).ownerType;
     delete (cleanData as any).ownershipCategory;
     delete (cleanData as any).idNumber;

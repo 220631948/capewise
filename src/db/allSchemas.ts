@@ -18,3 +18,4 @@
 
 export * from './schema';
 export * from './energySchema';
+export * from './agricultureSchema';

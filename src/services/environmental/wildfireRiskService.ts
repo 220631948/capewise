@@ -37,6 +37,11 @@
  * ============================================================
  */
 
+import booleanPointInPolygon from '@turf/boolean-point-in-polygon';
+import pointToLineDistance from '@turf/point-to-line-distance';
+import polygonToLine from '@turf/polygon-to-line';
+import { point } from '@turf/helpers';
+import type { MultiPolygon, Polygon } from 'geojson';
 import { FirmsFireProvider } from '@/services/geospatialProviders/FirmsFireProvider';
 import { haversineKilometersLngLat } from '@/utils/haversine';
 import type {
@@ -54,11 +59,86 @@ const HISTORICAL_RADIUS_KM = 5;
 const FIRMS_ENDPOINT = process.env.FIRMS_API_URL || '/api/context/fires';
 const FIRMS_ATTRIBUTION = new FirmsFireProvider().defaultAttribution;
 
+export interface ProtectedAreaBoundaryInput {
+  siteName?: string;
+  geometry: Polygon | MultiPolygon;
+}
+
 export interface WildfireRiskDependencies {
   fetchImpl?: typeof fetch;
   now?: () => Date;
   timeoutMs?: number;
   endpoint?: string;
+  protectedAreas?: readonly ProtectedAreaBoundaryInput[];
+}
+
+/**
+ * Computes real WGS84 geodesic Wildland-Urban Interface (WUI) distance in meters
+ * from a parcel coordinate [longitude, latitude] to the nearest CapeNature
+ * fynbos or protected-area polygon boundary.
+ *
+ * Returns:
+ * - `0` when the coordinate lies inside a protected-area polygon
+ * - Rounded geodesic meters to the nearest boundary when geometries are present
+ * - `null` (fail-closed) when protected-area geometries are absent or invalid
+ */
+export function computeWuiDistanceMeters(
+  coordinates: [number, number],
+  protectedAreas?: readonly ProtectedAreaBoundaryInput[] | null,
+): number | null {
+  validateEnvironmentalCoordinates(coordinates);
+  if (!protectedAreas || protectedAreas.length === 0) {
+    return null;
+  }
+
+  const targetPoint = point(coordinates);
+  let nearestMeters: number | null = null;
+
+  for (const area of protectedAreas) {
+    if (!area?.geometry) continue;
+    try {
+      if (booleanPointInPolygon(targetPoint, area.geometry)) {
+        return 0;
+      }
+
+      const boundary = polygonToLine(area.geometry);
+      const lineFeatures =
+        boundary.type === 'FeatureCollection' ? boundary.features : [boundary];
+
+      for (const lineFeature of lineFeatures) {
+        if (!lineFeature?.geometry) continue;
+        if (lineFeature.geometry.type === 'LineString') {
+          const distKm = pointToLineDistance(targetPoint, lineFeature.geometry, {
+            units: 'kilometers',
+          });
+          if (Number.isFinite(distKm)) {
+            const distMeters = Math.round(distKm * 1000);
+            if (nearestMeters === null || distMeters < nearestMeters) {
+              nearestMeters = distMeters;
+            }
+          }
+        } else if (lineFeature.geometry.type === 'MultiLineString') {
+          for (const lineCoords of lineFeature.geometry.coordinates) {
+            const distKm = pointToLineDistance(
+              targetPoint,
+              { type: 'LineString', coordinates: lineCoords },
+              { units: 'kilometers' },
+            );
+            if (Number.isFinite(distKm)) {
+              const distMeters = Math.round(distKm * 1000);
+              if (nearestMeters === null || distMeters < nearestMeters) {
+                nearestMeters = distMeters;
+              }
+            }
+          }
+        }
+      }
+    } catch {
+      // Skip malformed geometry and continue; if all fail, returns null (fail-closed).
+    }
+  }
+
+  return nearestMeters;
 }
 
 export class EnvironmentalRiskInputError extends Error {
@@ -296,6 +376,11 @@ export async function queryWildfireRisk(
     historicalFiresWithin5Km,
   );
 
+  const wuiDistanceMeters = computeWuiDistanceMeters(
+    query.coordinates,
+    dependencies.protectedAreas,
+  );
+
   return {
     parcelSg26: query.parcelSg26,
     wildfireRiskScore: score,
@@ -304,7 +389,7 @@ export async function queryWildfireRisk(
     activeFiresWithin10km: activeHotspots.length,
     historicalFiresWithin5km: historicalFiresWithin5Km,
     activeHotspots,
-    wuiDistanceMeters: null,
+    wuiDistanceMeters,
     dataAvailability: 'available',
     provenance: {
       source: 'NASA FIRMS',
