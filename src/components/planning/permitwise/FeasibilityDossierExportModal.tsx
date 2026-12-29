@@ -1065,7 +1065,11 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
             onClose={() => setIsCommercialCheckoutOpen(false)}
             user={auth.currentUser}
             erfNumber={String(dossier.property.erfNumber || feature.erfNumber || '')}
-            suburb={String(dossier.property.suburb || (feature as any).suburb || 'Cape Town')}
+            suburb={String(
+              dossier.property.suburb ||
+                (feature as { suburb?: string }).suburb ||
+                'Cape Town',
+            )}
             initialProfile={selectedProfile}
             onComplete={async (result) => {
               setIsCommercialCheckoutOpen(false);

@@ -160,7 +160,17 @@ const SectionalUnitsTab = lazy(() =>
 
 export type { RightDetailDrawerTab, CanonicalDrawerTab };
 
-const EMPTY_ARRAY = Object.freeze([]) as unknown as any[];
+type ExtendedParcelRecord = ParcelRecord & {
+  sectionalScheme?: unknown;
+  suburb?: string;
+  centroidLng?: number;
+  centroidLat?: number;
+  valuation?: number;
+  marketValueEstimate?: number;
+  extentSqm?: number;
+};
+
+const EMPTY_ARRAY: readonly unknown[] = Object.freeze([]);
 
 export interface RightDetailDrawerProps {
   className?: string;
@@ -235,7 +245,8 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
   const normalizedActiveTab = normalizeDrawerTab(activeTab);
   const isDrawing = Boolean(feature?.properties?.isDrawing);
   const hasSectionalScheme = Boolean(
-    (feature as any)?.sectionalScheme || (feature as any)?.properties?.sectionalScheme,
+    (feature as ExtendedParcelRecord)?.sectionalScheme ||
+      (feature?.properties as Record<string, unknown> | undefined)?.sectionalScheme,
   );
 
   const drawerTabs = useMemo<DrawerTab[]>(() => {
@@ -495,7 +506,10 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
 
   // DMS 2015 Zoning Development Envelope
   const zoningEnvelope = useMemo(() => {
-    const rawArea = feature?.areaSqm || (feature?.properties as any)?.['SHAPE.STArea()'] || 500;
+    const rawArea =
+      feature?.areaSqm ||
+      (feature?.properties as Record<string, unknown> | undefined)?.['SHAPE.STArea()'] ||
+      500;
     const numArea = Number(rawArea) > 0 ? Number(rawArea) : 500;
     const zCode = feature?.zoning || 'SR1';
     const params = getDmsZoningParams(zCode);
@@ -532,7 +546,7 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
         title: feature.erfNumber ? `ERF ${feature.erfNumber}` : String(feature.id),
         type: 'parcel',
         projectId: null,
-        data: feature as any,
+        data: feature,
       });
       if (result === 'full') {
         toast({
@@ -605,11 +619,13 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
       let perimeter = 0;
       let length = 0;
 
-      const featureGeom = turfFeature(feature.geometry as any);
+      const featureGeom = turfFeature(feature.geometry as GeoJSON.Geometry);
 
       if (geomType === 'Polygon' || geomType === 'MultiPolygon') {
-        area = turfArea(featureGeom as any);
-        const lineStr = turfPolygonToLine(featureGeom as any);
+        area = turfArea(featureGeom);
+        const lineStr = turfPolygonToLine(
+          featureGeom as GeoJSON.Feature<GeoJSON.Polygon | GeoJSON.MultiPolygon>,
+        );
         if (lineStr) {
           perimeter = turfLength(lineStr, { units: 'meters' });
         }
@@ -631,9 +647,9 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
   // Secondary Action Handlers
   const handleDownloadPdf = async () => {
     if (!feature) return;
-    const featAny = feature as any;
-    const rawLng = feature.center?.lng ?? featAny.centroidLng;
-    const rawLat = feature.center?.lat ?? featAny.centroidLat;
+    const featExt = feature as ExtendedParcelRecord;
+    const rawLng = feature.center?.lng ?? featExt.centroidLng;
+    const rawLat = feature.center?.lat ?? featExt.centroidLat;
     if (
       typeof rawLng !== 'number' ||
       typeof rawLat !== 'number' ||
@@ -651,12 +667,12 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
     const { generatePropertyPDFReport } = await import('@/utils/pdfGenerator');
     await generatePropertyPDFReport({
       erfNumber: String(feature.erfNumber || feature.id || 'N/A'),
-      suburb: String(featAny.suburb || feature.allotmentArea || 'Cape Town Metro'),
+      suburb: String(featExt.suburb || feature.allotmentArea || 'Cape Town Metro'),
       zoningCode: String(feature.zoning || 'N/A'),
-      officialValue: feature.lastValuation || featAny.valuation || featAny.marketValueEstimate || null,
+      officialValue: feature.lastValuation || featExt.valuation || featExt.marketValueEstimate || null,
       lngLat: [rawLng, rawLat],
-      areaSqm: featAny.extentSqm || featAny.areaSqm || null,
-      properties: feature as Record<string, any>,
+      areaSqm: featExt.extentSqm || featExt.areaSqm || null,
+      properties: feature as unknown as Record<string, unknown>,
     });
   };
 
@@ -667,7 +683,7 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
       new CustomEvent("capewise:gis-agent:query", {
         detail: {
           query: `Analyze ERF ${feature.erfNumber || feature.id} in ${
-            feature.allotmentArea || (feature as any).suburb || "Cape Town"
+            feature.allotmentArea || (feature as ExtendedParcelRecord).suburb || "Cape Town"
           } for statutory zoning, bulk headroom, and municipal rates`,
         },
       })
@@ -838,7 +854,9 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
                   <DropdownMenuItem
                     onClick={() => {
                       const erf = String(feature.erfNumber || feature.id || '').trim();
-                      const suburb = String((feature as any).suburb || feature.allotmentArea || '').trim();
+                      const suburb = String(
+                        (feature as ExtendedParcelRecord).suburb || feature.allotmentArea || '',
+                      ).trim();
                       navigate(
                         buildSupportUrl({
                           category: 'parcel_data_issue',
@@ -1108,8 +1126,13 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
                 (feature.lastValuation ?? feature.landValue ?? 0) > 0
                   ? DataConfidenceTier.VERIFIED
                   : DataConfidenceTier.UNAVAILABLE,
-              areaSqm: Number(feature.areaSqm || (feature.properties as any)?.['SHAPE.STArea()'] || 0) || undefined,
-              areaTier: (feature.properties as any)?.['SHAPE.STArea()']
+              areaSqm:
+                Number(
+                  feature.areaSqm ||
+                    (feature.properties as Record<string, unknown> | undefined)?.['SHAPE.STArea()'] ||
+                    0,
+                ) || undefined,
+              areaTier: (feature.properties as Record<string, unknown> | undefined)?.['SHAPE.STArea()']
                 ? DataConfidenceTier.COMPUTED
                 : feature.areaSqm
                 ? DataConfidenceTier.COMPUTED
@@ -1124,7 +1147,9 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
                 riskTier: feature.zoningFeature ? DataConfidenceTier.VERIFIED : DataConfidenceTier.COMPUTED,
               },
               notes: `Zoning: ${feature.zoning || 'N/A'} • Extent: ${
-                feature.areaSqm || (feature.properties as any)?.['SHAPE.STArea()'] || 0
+                feature.areaSqm ||
+                (feature.properties as Record<string, unknown> | undefined)?.['SHAPE.STArea()'] ||
+                0
               }m²`,
               stage: 'lead',
               priority: 'Medium',
@@ -1141,7 +1166,9 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
             onClose={() => setIsCommercialModalOpen(false)}
             user={auth.currentUser}
             erfNumber={String(feature.erfNumber || feature.id || '')}
-            suburb={String((feature as any).suburb || feature.allotmentArea || 'Cape Town')}
+            suburb={String(
+              (feature as ExtendedParcelRecord).suburb || feature.allotmentArea || 'Cape Town',
+            )}
             initialProfile={commercialInitialProfile}
             onComplete={(result) => {
               setIsCommercialModalOpen(false);
