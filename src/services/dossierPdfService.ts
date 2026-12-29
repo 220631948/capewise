@@ -37,6 +37,9 @@
  *   - @/utils/feasibilityDossierBuilder (buildBaseFeasibilityDossierPayload)
  *
  * CHANGE NOTES:
+ *   - 2026-12-29: Added optional Tier 2 SHORT-TERM RENTAL & HOSPITALITY COMPLIANCE APPENDIX
+ *     rendering via PdfDocumentEngine with Item 137 parking, FY2026/27 rates reclassification
+ *     delta cards, and explicit assumption/safe-harbor disclaimers (zero governance markers/PII).
  *   - 2026-12-27: Migrated buildDossierPdfFromPayload and buildStatutorySummaryPdf
  *     to the declarative block-flow PdfDocumentEngine with auto-pagination,
  *     consolidated WinAnsi sanitization, WCAG 2.1 banner contrast tokens,
@@ -545,6 +548,83 @@ export async function buildDossierPdfFromPayload(
       bodyColor: palette.textMuted,
       titleSize: 7,
       bodySize: 6.5,
+      paddingX: 10,
+      paddingY: 7,
+      bottomGap: 10,
+    });
+  }
+
+  // Optional Tier 2 Short-Term Rental & Hospitality Compliance Appendix
+  if (payload.dossierProfile === 'TIER_2_FEASIBILITY' && payload.strHospitalityAppendix) {
+    const appendix = payload.strHospitalityAppendix;
+    engine.drawSectionHeading({
+      text: 'APPENDIX A: SHORT-TERM RENTAL & HOSPITALITY COMPLIANCE',
+      color: palette.primaryDark,
+      dividerColor: palette.dividerColor,
+      size: 9.5,
+      keepWithNextHeight: 64,
+      bottomGap: 8,
+    });
+
+    const verdictStatusLabel = appendix.status.replace(/_/g, ' ');
+    const parkingSummary = appendix.parking
+      ? `${appendix.parking.totalRequiredBays} bay(s) (${appendix.parking.formulaApplied})`
+      : 'Unavailable (zoning fail-closed)';
+
+    engine.drawAlertBanner({
+      title: sanitizePdfText(
+        `DMS 2015 VERDICT: ${verdictStatusLabel}${appendix.applicableUseCategory ? ` — ${appendix.applicableUseCategory}` : ''}`
+      ),
+      body: sanitizePdfText(
+        `${appendix.verdictSummary} By-law reference: ${appendix.policyReference}. Off-street parking (${appendix.assumptions.parkingArea}): ${parkingSummary}.`
+      ),
+      backgroundColor: palette.surfaceLight,
+      borderColor: palette.dividerColor,
+      titleColor:
+        appendix.status === 'PERMITTED_PRIMARY' || appendix.status === 'PERMITTED_ADDITIONAL'
+          ? palette.successGreenText
+          : palette.alertAmberText,
+      bodyColor: palette.textDark,
+      titleSize: 7.5,
+      bodySize: 6.8,
+      paddingX: 10,
+      paddingY: 8,
+      bottomGap: 8,
+    });
+
+    if (appendix.ratesReclassificationDelta) {
+      const delta = appendix.ratesReclassificationDelta;
+      const multText = delta.multiplier !== null ? `${delta.multiplier.toFixed(2)}x` : 'N/A';
+      engine.drawAlertBanner({
+        title: sanitizePdfText(
+          `COCT FY${delta.taxYear} RESIDENTIAL VS COMMERCIAL RATES RECLASSIFICATION DELTA`
+        ),
+        body: sanitizePdfText(
+          `Market Value: R ${delta.marketValueZar.toLocaleString('en-ZA')} | Residential: R ${delta.residentialAnnualZar.toLocaleString('en-ZA')}/yr (R ${delta.residentialMonthlyZar.toLocaleString('en-ZA')}/mo) | Commercial: R ${delta.commercialAnnualZar.toLocaleString('en-ZA')}/yr (R ${delta.commercialMonthlyZar.toLocaleString('en-ZA')}/mo) | Annual Delta: +R ${delta.annualDeltaZar.toLocaleString('en-ZA')}/yr (+R ${delta.monthlyDeltaZar.toLocaleString('en-ZA')}/mo, ${multText} multiplier). FY2025/26 baseline delta: +R ${delta.fy2025BaselineDeltaZar.toLocaleString('en-ZA')}/yr.`
+        ),
+        backgroundColor: palette.alertAmberBg,
+        borderColor: palette.alertAmberBorder,
+        titleColor: palette.alertAmberText,
+        bodyColor: palette.textDark,
+        titleSize: 7.2,
+        bodySize: 6.6,
+        paddingX: 10,
+        paddingY: 8,
+        bottomGap: 8,
+      });
+    }
+
+    engine.drawAlertBanner({
+      title: 'APPENDIX ASSUMPTIONS & STATUTORY SAFE-HARBOR NOTICE',
+      body: sanitizePdfText(
+        `${appendix.assumptionDisclaimers.join(' ')} ${appendix.safeHarborNotice}`
+      ),
+      backgroundColor: palette.surfaceLight,
+      borderColor: palette.dividerColor,
+      titleColor: palette.primaryDark,
+      bodyColor: palette.textMuted,
+      titleSize: 6.8,
+      bodySize: 6.2,
       paddingX: 10,
       paddingY: 7,
       bottomGap: 10,
