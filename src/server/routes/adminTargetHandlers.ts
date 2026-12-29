@@ -129,7 +129,7 @@ function extractUserAgent(req: Request): string | null {
 }
 
 export function createImpersonateHandler(deps: ImpersonateHandlerDeps): RequestHandler {
-  return async (req: Request, res: Response) => {
+  return async (req: Request, res: Response, _next) => {
     if (!deps.isInitialized()) {
       return res.status(500).json({ error: 'Firebase Admin not initialized' });
     }
@@ -184,8 +184,10 @@ export function createImpersonateHandler(deps: ImpersonateHandlerDeps): RequestH
           targetUser = await deps.verifyOrProvisionUser(trimmedTargetUid);
         } catch (verifyErr: unknown) {
           const msg = verifyErr instanceof Error ? verifyErr.message : String(verifyErr);
+          const safeTargetUidForLog = trimmedTargetUid.replace(/[\r\n]/g, '');
           console.warn(
-            `[IMPERSONATION] verifyOrProvisionUser warning for '${trimmedTargetUid}':`,
+            '[IMPERSONATION] verifyOrProvisionUser warning for %s: %s',
+            safeTargetUidForLog,
             msg
           );
         }
@@ -289,7 +291,7 @@ export function createImpersonateHandler(deps: ImpersonateHandlerDeps): RequestH
 export function createStopImpersonationHandler(
   deps: StopImpersonationHandlerDeps
 ): RequestHandler {
-  return async (req: Request, res: Response) => {
+  return async (req: Request, res: Response, _next) => {
     if (!deps.isInitialized()) {
       return res.status(500).json({ error: 'Firebase Admin not initialized' });
     }

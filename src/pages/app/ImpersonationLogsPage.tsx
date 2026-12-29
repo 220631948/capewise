@@ -91,11 +91,14 @@ function parseTimestampMs(ts: unknown): number {
     return Number.isFinite(parsed) ? parsed : 0;
   }
   if (typeof ts === 'number') return ts;
-  if (typeof ts === 'object' && ts !== null && 'toDate' in ts && typeof (ts as { toDate: unknown }).toDate === 'function') {
-    return ((ts as { toDate: () => Date }).toDate()).getTime();
-  }
-  if (typeof ts === 'object' && ts !== null && 'seconds' in ts && typeof (ts as { seconds: unknown }).seconds === 'number') {
-    return (ts as { seconds: number }).seconds * 1000;
+  if (typeof ts === 'object') {
+    const record = ts as { toDate?: unknown; seconds?: unknown };
+    if (typeof record.toDate === 'function') {
+      return (record.toDate as () => Date)().getTime();
+    }
+    if (typeof record.seconds === 'number') {
+      return record.seconds * 1000;
+    }
   }
   return 0;
 }

@@ -8662,8 +8662,8 @@ async function startServer() {
 
   app.post('/api/stop-impersonation', impersonateLimiter, requireAuth(), stopImpersonationHandler);
   app.post('/api/auth/stop-impersonation', impersonateLimiter, requireAuth(), stopImpersonationHandler);
-  app.get('/api/view-as/tenant-dashboard', requireAuth(), createViewAsTenantDashboardHandler({ getDb }));
-  app.get('/api/view-as/user-context', requireAuth(), createViewAsUserContextHandler({ getDb }));
+  app.get('/api/view-as/tenant-dashboard', impersonateLimiter, requireAuth(), createViewAsTenantDashboardHandler({ getDb }));
+  app.get('/api/view-as/user-context', impersonateLimiter, requireAuth(), createViewAsUserContextHandler({ getDb }));
 
   app.get('/api/admin/firebase-auth-users', impersonateLimiter, adminRequireRole(['super_admin']), async (req, res) => {
     if (!getAdminApp()) return res.status(500).json({ error: 'Firebase Admin not initialized' });

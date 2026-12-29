@@ -48,7 +48,7 @@ export interface WorkspacesRouteDependencies {
 export function createWorkspacesHandler(
   deps: WorkspacesRouteDependencies,
 ): RequestHandler {
-  return async (req, res) => {
+  return async (req, res, _next) => {
     const db = deps.getDb();
     const { identity, effectiveTarget } = (req as AuthedRequest).auth;
     const isSuper = effectiveTarget

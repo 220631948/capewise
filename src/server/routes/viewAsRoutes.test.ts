@@ -41,11 +41,14 @@
 
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import {
   createViewAsTenantDashboardHandler,
   createViewAsUserContextHandler,
 } from './viewAsRoutes.ts';
 import { createWorkspacesHandler } from './workspacesRoutes.ts';
+import { createImpersonateHandler } from './adminTargetHandlers.ts';
 import {
   validateViewAsSessionRecord,
   type ViewAsSessionRecord,
@@ -288,5 +291,66 @@ describe('View-As read-only routes and session validation', () => {
     );
     assert.equal(otherAdmin.valid, false);
     if (!otherAdmin.valid) assert.equal(otherAdmin.status, 403);
+  });
+
+  it('server.ts mounts impersonateLimiter ahead of requireAuth() on View-As GET endpoints', () => {
+    const serverSrc = fs.readFileSync(path.resolve(process.cwd(), 'server.ts'), 'utf8');
+    assert.match(
+      serverSrc,
+      /app\.get\(\s*'\/api\/view-as\/tenant-dashboard',\s*impersonateLimiter,\s*requireAuth\(\)/
+    );
+    assert.match(
+      serverSrc,
+      /app\.get\(\s*'\/api\/view-as\/user-context',\s*impersonateLimiter,\s*requireAuth\(\)/
+    );
+  });
+
+  it('createImpersonateHandler uses a static format string and strips CR/LF when logging verifyOrProvisionUser warnings', async () => {
+    const warnCalls: unknown[][] = [];
+    const origWarn = console.warn;
+    console.warn = (...args: unknown[]) => {
+      warnCalls.push(args);
+    };
+    try {
+      const handler = createImpersonateHandler({
+        isInitialized: () => true,
+        verifyOrProvisionUser: async () => {
+          throw new Error('provision failed');
+        },
+        getUser: async () => {
+          throw new Error('not found');
+        },
+        createSession: async () => {},
+        logImpersonation: async () => {},
+      });
+      const req = {
+        body: {
+          targetUid: 'bad-uid-%s\r\nFORGED-LOG',
+          justification: 'SUP-902',
+        },
+        headers: {},
+        auth: {
+          decodedToken: { uid: 'super-1', email: 'super@platform.test' },
+          identity: {
+            uid: 'super-1',
+            email: 'super@platform.test',
+            role: 'super_admin',
+            isSuperAdmin: true,
+            tenantId: null,
+          },
+        },
+      } as any;
+      const res = makeRes();
+
+      await handler(req, res as any, () => {});
+
+      assert.equal(res.statusCode, 404);
+      assert.equal(warnCalls.length, 1);
+      assert.equal(warnCalls[0][0], '[IMPERSONATION] verifyOrProvisionUser warning for %s: %s');
+      assert.equal(warnCalls[0][1], 'bad-uid-%sFORGED-LOG');
+      assert.equal(warnCalls[0][2], 'provision failed');
+    } finally {
+      console.warn = origWarn;
+    }
   });
 });

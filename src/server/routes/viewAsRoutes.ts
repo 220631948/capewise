@@ -82,7 +82,7 @@ function resolveEffectiveScope(req: AuthedRequest) {
 export function createViewAsTenantDashboardHandler(
   deps: ViewAsRouteDependencies
 ): RequestHandler {
-  return async (req, res) => {
+  return async (req, res, _next) => {
     const db = deps.getDb();
     if (!db) {
       return res.status(500).json({ error: 'Firebase Admin not initialized' });
@@ -189,7 +189,7 @@ export function createViewAsTenantDashboardHandler(
 export function createViewAsUserContextHandler(
   deps: ViewAsRouteDependencies
 ): RequestHandler {
-  return async (req, res) => {
+  return async (req, res, _next) => {
     const db = deps.getDb();
     if (!db) {
       return res.status(500).json({ error: 'Firebase Admin not initialized' });
