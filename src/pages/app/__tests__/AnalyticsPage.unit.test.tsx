@@ -257,10 +257,19 @@ async function withDom(fn: (h: DomHarness) => Promise<void>): Promise<void> {
 
 describe('AnalyticsPage interactive flows', () => {
   it('standard_user triggers zero BigQuery requests on tab switch, disables Run Query Job, and sees inline role notice', async () => {
-    const fetchCalls: string[] = [];
+    const bqFetchCalls: string[] = [];
     const originalFetch = globalThis.fetch;
     globalThis.fetch = (async (input: RequestInfo | URL) => {
-      fetchCalls.push(String(input));
+      const url = String(input);
+      if (url.startsWith('/api/suburbs')) {
+        return new Response(JSON.stringify({ suburbs: [] }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      if (url.includes('/api/analytics/bigquery')) {
+        bqFetchCalls.push(url);
+      }
       return new Response(JSON.stringify({ rows: [] }), { status: 200 });
     }) as typeof fetch;
 
@@ -273,7 +282,7 @@ describe('AnalyticsPage interactive flows', () => {
 
         await h.click(h.doc.getElementById('tab-bigquery-sql'));
 
-        assert.equal(fetchCalls.length, 0, 'standard_user must trigger zero BigQuery requests on tab switch');
+        assert.equal(bqFetchCalls.length, 0, 'standard_user must trigger zero BigQuery requests on tab switch');
 
         const runBtn = h.doc.getElementById('run-bq-query-btn') as HTMLButtonElement | null;
         assert.ok(runBtn, 'Run Query Job button should render');
@@ -288,7 +297,7 @@ describe('AnalyticsPage interactive flows', () => {
 
         // Clicking a template button should preview the template without issuing a network call
         await h.click(h.doc.getElementById('bq-template-btn-1'));
-        assert.equal(fetchCalls.length, 0, 'Template click must not call /api/analytics/bigquery for standard_user');
+        assert.equal(bqFetchCalls.length, 0, 'Template click must not call /api/analytics/bigquery for standard_user');
       });
     } finally {
       globalThis.fetch = originalFetch;
@@ -296,11 +305,20 @@ describe('AnalyticsPage interactive flows', () => {
   });
 
   it('tenant_admin attaches Bearer token, renders rows, exports CSV via downloadBlob, and locates row on /app/map', async () => {
-    const fetchRequests: Array<{ url: string; headers: Record<string, string> }> = [];
+    const bqRequests: Array<{ url: string; headers: Record<string, string> }> = [];
     const originalFetch = globalThis.fetch;
     globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.startsWith('/api/suburbs')) {
+        return new Response(JSON.stringify({ suburbs: [] }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
       const headers = (init?.headers ?? {}) as Record<string, string>;
-      fetchRequests.push({ url: String(input), headers });
+      if (url.includes('/api/analytics/bigquery')) {
+        bqRequests.push({ url, headers });
+      }
       return new Response(
         JSON.stringify({ rows: SAMPLE_BQ_ROWS, simulated: true }),
         { status: 200, headers: { 'Content-Type': 'application/json' } },
@@ -328,10 +346,10 @@ describe('AnalyticsPage interactive flows', () => {
 
         await h.click(h.doc.getElementById('tab-bigquery-sql'));
 
-        assert.equal(fetchRequests.length, 1, 'Should issue one BigQuery request on tab switch for tenant_admin');
-        assert.equal(fetchRequests[0].url, '/api/analytics/bigquery');
+        assert.equal(bqRequests.length, 1, 'Should issue one BigQuery request on tab switch for tenant_admin');
+        assert.equal(bqRequests[0].url, '/api/analytics/bigquery');
         assert.equal(
-          fetchRequests[0].headers.Authorization,
+          bqRequests[0].headers.Authorization,
           'Bearer valid-firebase-id-token',
           'Must attach Authorization: Bearer <token> header',
         );
@@ -374,10 +392,19 @@ describe('AnalyticsPage interactive flows', () => {
   });
 
   it('surfaces a clear recovery message when ID token is missing and skips unauthenticated fetch', async () => {
-    let fetchCount = 0;
+    let bqFetchCount = 0;
     const originalFetch = globalThis.fetch;
-    globalThis.fetch = (async () => {
-      fetchCount += 1;
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.startsWith('/api/suburbs')) {
+        return new Response(JSON.stringify({ suburbs: [] }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      if (url.includes('/api/analytics/bigquery')) {
+        bqFetchCount += 1;
+      }
       return new Response('{}', { status: 401 });
     }) as typeof fetch;
 
@@ -390,7 +417,7 @@ describe('AnalyticsPage interactive flows', () => {
 
         await h.click(h.doc.getElementById('tab-bigquery-sql'));
 
-        assert.equal(fetchCount, 0, 'Must not call /api/analytics/bigquery when ID token is missing');
+        assert.equal(bqFetchCount, 0, 'Must not call /api/analytics/bigquery when ID token is missing');
         assert.ok(
           h.doc.body.textContent?.includes('Please sign in again'),
           'Should show clear session recovery guidance',

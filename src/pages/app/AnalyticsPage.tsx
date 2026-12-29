@@ -46,7 +46,7 @@
  *   - When wiring live data, preserve the AnalyticsData shape used by chart components
  * ============================================================
  */
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { Link, useInRouterContext, useNavigate, type NavigateFunction } from 'react-router';
 import { useProfile } from '@/contexts/useProfile';
 import { useOptionalAuth } from '@/contexts/AuthContext';
@@ -105,9 +105,321 @@ import { AccessibleChartContainer } from '@/components/ui/AccessibleChartContain
 import { InlineAlert } from '@/components/ui/InlineAlert';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/Tabs';
 import { useToast } from '@/components/ui/useToast';
-import { geminiService } from '@/services/geminiService';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
+import { useSuburbDirectory } from '@/hooks/useSuburbDirectory';
+import { computeValidatedSuburbBbox, type SuburbBboxValidation } from '@/utils/suburbLookup';
+import { auth } from '@/lib/firebase';
+import type { SuburbListItem } from '@/types/suburb';
 import { formatZar } from '@/utils/formatters';
+
+function buildRectPolygon(
+  minLng: number,
+  minLat: number,
+  maxLng: number,
+  maxLat: number,
+): GeoJSON.Polygon {
+  return {
+    type: 'Polygon',
+    coordinates: [
+      [
+        [minLng, minLat],
+        [maxLng, minLat],
+        [maxLng, maxLat],
+        [minLng, maxLat],
+        [minLng, minLat],
+      ],
+    ],
+  };
+}
+
+const REGION_SUBURB_KEYWORDS: Record<string, string[]> = {
+  'Atlantic Seaboard': [
+    'clifton',
+    'camps bay',
+    'bantry bay',
+    'green point',
+    'sea point',
+    'fresnaye',
+    'mouille point',
+    'three anchor bay',
+  ],
+  'City Bowl': [
+    'gardens',
+    'oranjezicht',
+    'tamboerskloof',
+    'vredehoek',
+    'higgovale',
+    'cape town',
+    'bo-kaap',
+    'woodstock',
+    'de waterkant',
+  ],
+  'Southern Suburbs': [
+    'constantia',
+    'claremont',
+    'rondebosch',
+    'newlands',
+    'bishopscourt',
+    'wynberg',
+    'kenilworth',
+    'observatory',
+  ],
+  'Northern Suburbs': [
+    'durbanville',
+    'bellville',
+    'plattekloof',
+    'brackenfell',
+    'goodwood',
+    'welgemoed',
+    'parow',
+    'kraaifontein',
+  ],
+  'Cape Flats & Surrounds': [
+    'mitchells plain',
+    'athlone',
+    'grassy park',
+    'ottery',
+    'lansdowne',
+    'hanover park',
+    'gugulethu',
+    'khayelitsha',
+  ],
+  'Helderberg Basin': [
+    'somerset west',
+    'strand',
+    'gordons bay',
+    "gordon's bay",
+    'macassar',
+  ],
+  'Winelands Portion': [
+    'stellenbosch',
+    'paarl',
+    'franschhoek',
+    'wellington',
+  ],
+};
+
+const REGION_FALLBACK_POLYGONS: Record<string, GeoJSON.Polygon> = {
+  'Atlantic Seaboard': buildRectPolygon(18.35, -33.97, 18.42, -33.90),
+  'City Bowl': buildRectPolygon(18.40, -33.95, 18.45, -33.91),
+  'Southern Suburbs': buildRectPolygon(18.41, -34.05, 18.50, -33.94),
+  'Northern Suburbs': buildRectPolygon(18.55, -33.92, 18.72, -33.80),
+  'Cape Flats & Surrounds': buildRectPolygon(18.50, -34.08, 18.67, -33.95),
+  'Helderberg Basin': buildRectPolygon(18.78, -34.18, 18.92, -34.04),
+  'Winelands Portion': buildRectPolygon(18.80, -34.00, 19.15, -33.70),
+};
+
+export interface AnalyticsSpatialContext {
+  label: string;
+  matchedSuburbs: SuburbListItem[];
+  primarySuburb: SuburbListItem | null;
+  bboxValidation: SuburbBboxValidation;
+  bboxSource: 'suburb-geometry' | 'region-geometry' | 'unavailable';
+}
+
+export interface AnalyticsAreaSummaryMeta {
+  bbox: [number, number, number, number];
+  bigquery: string | null;
+  terrainElevation: string | null;
+  generatedAt: string;
+  suburbCount: number;
+}
+
+/**
+ * Status-aware error mapping for live market briefs backed by
+ * POST /api/analytics/area-summary (modeled on mapAreaSummaryHttpError).
+ * Never prompts for a client-side Gemini API key in Settings.
+ */
+export function mapAnalyticsBriefHttpError(
+  status: number,
+  payload: Record<string, unknown> | null,
+): string {
+  const serverMessage = typeof payload?.error === 'string' ? payload.error.trim() : '';
+
+  if (status === 400) {
+    return (
+      serverMessage ||
+      'The spatial bounding box for this selection is invalid or too large for area summary analysis.'
+    );
+  }
+  if (status === 401) {
+    return 'Sign in to your workspace account to generate a live AI market brief.';
+  }
+  if (status === 403) {
+    return (
+      serverMessage ||
+      'An active workspace membership is required to generate a live AI market brief.'
+    );
+  }
+  if (status === 429) {
+    return (
+      serverMessage ||
+      'Daily AI market brief quota has been reached for your workspace. Try again tomorrow or contact your workspace administrator.'
+    );
+  }
+  if (status === 502 || status === 503) {
+    return (
+      serverMessage ||
+      'The spatial analytics service is temporarily unavailable. Please try again shortly.'
+    );
+  }
+  return serverMessage || `Unable to generate live market brief right now (HTTP ${status}).`;
+}
+
+/**
+ * Maps a selected region or live suburb to matching GET /api/suburbs valuation
+ * rows and a validated EPSG:4326 bounding box using computeValidatedSuburbBbox.
+ */
+export function resolveAnalyticsSpatialContext(
+  selectedRegion: string,
+  selectedSuburbName: string | null,
+  liveSuburbs: SuburbListItem[],
+): AnalyticsSpatialContext {
+  const normalizedSuburb = selectedSuburbName?.trim().toLowerCase() ?? '';
+  if (normalizedSuburb) {
+    const exactSuburb =
+      liveSuburbs.find((item) => item.suburb.trim().toLowerCase() === normalizedSuburb) ?? null;
+    if (exactSuburb) {
+      const fromSuburb = computeValidatedSuburbBbox(exactSuburb.geometry);
+      if (fromSuburb.ok) {
+        return {
+          label: exactSuburb.suburb,
+          matchedSuburbs: [exactSuburb],
+          primarySuburb: exactSuburb,
+          bboxValidation: fromSuburb,
+          bboxSource: 'suburb-geometry',
+        };
+      }
+      const fallbackPolygon = REGION_FALLBACK_POLYGONS[selectedRegion];
+      const fromRegion = computeValidatedSuburbBbox(fallbackPolygon);
+      return {
+        label: exactSuburb.suburb,
+        matchedSuburbs: [exactSuburb],
+        primarySuburb: exactSuburb,
+        bboxValidation: fromRegion,
+        bboxSource: fromRegion.ok ? 'region-geometry' : 'unavailable',
+      };
+    }
+  }
+
+  const keywords = REGION_SUBURB_KEYWORDS[selectedRegion] ?? [];
+  const matchedSuburbs = liveSuburbs.filter((item) => {
+    const name = item.suburb.trim().toLowerCase();
+    return keywords.some((kw) => name === kw || name.includes(kw));
+  });
+
+  const suburbsWithGeometry = matchedSuburbs.filter((item) => Boolean(item.geometry));
+  if (suburbsWithGeometry.length > 0) {
+    const combinedGeometry: GeoJSON.Polygon | GeoJSON.MultiPolygon =
+      suburbsWithGeometry.length === 1
+        ? (suburbsWithGeometry[0].geometry as GeoJSON.Polygon)
+        : {
+            type: 'MultiPolygon',
+            coordinates: suburbsWithGeometry.map((s) => (s.geometry as GeoJSON.Polygon).coordinates),
+          };
+    const combinedValidation = computeValidatedSuburbBbox(combinedGeometry);
+    if (combinedValidation.ok) {
+      return {
+        label: selectedRegion,
+        matchedSuburbs,
+        primarySuburb: suburbsWithGeometry[0],
+        bboxValidation: combinedValidation,
+        bboxSource: 'suburb-geometry',
+      };
+    }
+    const singleValidation = computeValidatedSuburbBbox(suburbsWithGeometry[0].geometry);
+    if (singleValidation.ok) {
+      return {
+        label: selectedRegion,
+        matchedSuburbs,
+        primarySuburb: suburbsWithGeometry[0],
+        bboxValidation: singleValidation,
+        bboxSource: 'suburb-geometry',
+      };
+    }
+  }
+
+  const fallbackPolygon = REGION_FALLBACK_POLYGONS[selectedRegion];
+  const fallbackValidation = computeValidatedSuburbBbox(fallbackPolygon);
+  return {
+    label: selectedRegion,
+    matchedSuburbs,
+    primarySuburb: matchedSuburbs[0] ?? null,
+    bboxValidation: fallbackValidation,
+    bboxSource: fallbackValidation.ok ? 'region-geometry' : 'unavailable',
+  };
+}
+
+export function formatGroundedMarketBrief(params: {
+  label: string;
+  matchedSuburbs: SuburbListItem[];
+  summaryText: string;
+  bbox: [number, number, number, number];
+  bigquerySummary: string | null;
+  terrainElevation: string | null;
+  suburbSource: string | null;
+}): string {
+  const {
+    label,
+    matchedSuburbs,
+    summaryText,
+    bbox,
+    bigquerySummary,
+    terrainElevation,
+    suburbSource,
+  } = params;
+
+  const lines: string[] = [
+    `Live Market & Spatial Brief — ${label}`,
+    '',
+    '1. Live Spatial Synthesis',
+    summaryText,
+  ];
+
+  if (bigquerySummary) {
+    lines.push('', '2. OpenStreetMap Spatial Context', bigquerySummary);
+  }
+
+  if (matchedSuburbs.length > 0) {
+    lines.push('', '3. Live Suburb Valuation Roll Metrics');
+    for (const row of matchedSuburbs.slice(0, 6)) {
+      const median =
+        row.medianValueZar != null && Number.isFinite(row.medianValueZar)
+          ? formatZar(row.medianValueZar)
+          : 'N/A';
+      const perSqm =
+        row.zarPerSqm != null && Number.isFinite(row.zarPerSqm)
+          ? `${formatZar(row.zarPerSqm)}/m²`
+          : 'N/A';
+      const change =
+        row.valueChangePct != null && Number.isFinite(row.valueChangePct)
+          ? `${row.valueChangePct >= 0 ? '+' : ''}${row.valueChangePct.toFixed(1)}%`
+          : 'N/A';
+      lines.push(
+        `- ${row.suburb}: Median ${median} | ${perSqm} | ${row.propertyCount.toLocaleString('en-ZA')} properties | Change ${change} (${row.provenanceBadge})`,
+      );
+    }
+    if (suburbSource) {
+      lines.push(`Valuation source: ${suburbSource}`);
+    }
+  } else {
+    lines.push(
+      '',
+      '3. Live Suburb Valuation Roll Metrics',
+      'No matching live suburb valuation rows were returned for this region filter; synthesis reflects the verified spatial bounding box.',
+    );
+  }
+
+  lines.push(
+    '',
+    `Analysis Bounds (EPSG:4326): [${bbox.map((n) => Number(n).toFixed(4)).join(', ')}]`,
+  );
+  if (terrainElevation) {
+    lines.push(`Terrain elevation: ${terrainElevation}`);
+  }
+
+  return lines.join('\n');
+}
 
 // Custom Type Definitions for Market Analytics
 export const renderZoningPieShape = (props: PieSectorShapeProps) => (
@@ -597,14 +909,30 @@ const AnalyticsPageContent: React.FC<AnalyticsPageContentProps> = ({ getIdToken,
   useRouteMeta({ title: 'Property Market Analytics — CapeWise GIS' });
   const { toast } = useToast();
   const { profile } = useProfile();
-  const auth = useOptionalAuth();
-  const canRunBigQuery = canRunBigQueryAnalytics(profile?.role ?? auth?.claims?.role);
+  const authContext = useOptionalAuth();
+  const canRunBigQuery = canRunBigQueryAnalytics(profile?.role ?? authContext?.claims?.role);
   const [selectedRegion, setSelectedRegion] = useState<string>('Atlantic Seaboard');
+  const [selectedSuburbName, setSelectedSuburbName] = useState<string>('');
   const [aiReport, setAiReport] = useState<string>('');
+  const [aiError, setAiError] = useState<string | null>(null);
+  const [aiErrorStatus, setAiErrorStatus] = useState<number | null>(null);
+  const [aiSummaryMeta, setAiSummaryMeta] = useState<AnalyticsAreaSummaryMeta | null>(null);
   const [isGenerating, setIsGenerating] = useState<boolean>(false);
   const [isExporting, setIsExporting] = useState<boolean>(false);
-  const [isFetching, setIsFetching] = useState<boolean>(false);
-  const [reportGeneratedFor, setReportGeneratedFor] = useState<string>('');
+  const briefAbortRef = useRef<AbortController | null>(null);
+  const briefRequestSeqRef = useRef<number>(0);
+
+  const {
+    suburbs: liveSuburbs,
+    isLoading: isLoadingSuburbs,
+    error: suburbsError,
+    source: suburbSource,
+    refetch: refetchSuburbs,
+  } = useSuburbDirectory({
+    pageSize: 100,
+    initialSortBy: 'medianValueZar',
+    initialSortDir: 'desc',
+  });
 
   // ----------------------------------------------------
   // BigQuery Spatial SQL States & Templates
@@ -972,8 +1300,8 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
     if (getIdToken) {
       return getIdToken();
     }
-    if (auth?.user && typeof auth.user.getIdToken === 'function') {
-      return auth.user.getIdToken();
+    if (authContext?.user && typeof authContext.user.getIdToken === 'function') {
+      return authContext.user.getIdToken();
     }
     try {
       const { getAuth } = await loadFirebaseAuth();
@@ -981,7 +1309,7 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
     } catch {
       return null;
     }
-  }, [auth?.user, getIdToken]);
+  }, [authContext?.user, getIdToken]);
 
   const handleRunBqQuery = async (templateIdOverride?: string, limitOverride?: number) => {
     if (!canRunBigQuery) {
@@ -1067,59 +1395,149 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
 
   const currentData = REGIONAL_MARKET_DATA[selectedRegion] || REGIONAL_MARKET_DATA['Atlantic Seaboard'];
 
-  // Simulate remote database fetch on region select
-  useEffect(() => {
-    setIsFetching(true);
-    const timer = setTimeout(() => {
-      setIsFetching(false);
-    }, 500);
-    return () => clearTimeout(timer);
-  }, [selectedRegion]);
+  const spatialContext = useMemo(
+    () =>
+      resolveAnalyticsSpatialContext(
+        selectedRegion,
+        selectedSuburbName || null,
+        liveSuburbs,
+      ),
+    [selectedRegion, selectedSuburbName, liveSuburbs],
+  );
 
-  // Handle AI Report Generation based on Segment stats and Gemini Service
-  const handleGenerateAiReport = async () => {
+  const selectionKey = `${selectedRegion}::${selectedSuburbName || 'region'}`;
+
+  // Abort any in-flight live brief request and clear stale brief state on selection change or unmount
+  useEffect(() => {
+    briefAbortRef.current?.abort();
+    briefAbortRef.current = null;
+    briefRequestSeqRef.current += 1;
+    setIsGenerating(false);
+    setAiReport('');
+    setAiError(null);
+    setAiErrorStatus(null);
+    setAiSummaryMeta(null);
+
+    return () => {
+      briefAbortRef.current?.abort();
+      briefAbortRef.current = null;
+      briefRequestSeqRef.current += 1;
+    };
+  }, [selectionKey]);
+
+  // Explicit on-demand live brief generation backed by GET /api/suburbs + POST /api/analytics/area-summary
+  const handleGenerateAiReport = useCallback(async () => {
+    const bboxValidation = spatialContext.bboxValidation;
+    if ('reason' in bboxValidation) {
+      setAiError(bboxValidation.reason);
+      setAiErrorStatus(400);
+      return;
+    }
+
+    briefAbortRef.current?.abort();
+    const controller = new AbortController();
+    briefAbortRef.current = controller;
+    const requestId = ++briefRequestSeqRef.current;
+
     setIsGenerating(true);
     setAiReport('');
+    setAiError(null);
+    setAiErrorStatus(null);
+    setAiSummaryMeta(null);
+
     try {
-      const regionDataString = JSON.stringify({
-        region: selectedRegion,
-        metrics: currentData.metrics,
-        propertyTypes: currentData.propertyTypeDistribution.map(p => ({ type: p.name, share: `${p.value}%` })),
-        subAreas: currentData.averagePriceBySubArea,
-        priceTranches: currentData.priceRangeBreakdown,
-        zoning: currentData.zoningDistribution.map(z => ({ name: z.name, share: `${z.percentage}%` })),
-        trend: currentData.valuationTrendOverTime
+      const headers: Record<string, string> = {
+        'Content-Type': 'application/json',
+      };
+      const idToken = await auth.currentUser?.getIdToken().catch(() => null);
+      if (idToken) {
+        headers.Authorization = `Bearer ${idToken}`;
+      }
+
+      const response = await fetch('/api/analytics/area-summary', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ bbox: bboxValidation.bbox }),
+        signal: controller.signal,
       });
 
-      const prompt = `
-        You are a senior spatial urban economist and real estate data analyst specializing in Cape Town, South South Africa.
-        Analyze this property intelligence market data for the "${selectedRegion}" sub-market:
-        
-        ${regionDataString}
-        
-        Write an executive urban intelligence brief. Your brief must include:
-        1. **Market Characterization**: A narrative breakdown of the profile, spatial attributes, and primary real estate drivers.
-        2. **Valuation Trajectory**: Interpret the valuation trend line index from 2020 to 2025.
-        3. **Zoning & Density Assessment**: Analyze the zoning distribution constraints and municipal redevelopment options.
-        4. **Strategic Investment Outlook**: Practical planning outlook recommendations.
-        
-        Use clean Markdown with bold headers and tables. Keep the tone professional and practical.
-      `;
-
-      const result = await geminiService.generateText(prompt);
-      if (result) {
-        setAiReport(result);
-        setReportGeneratedFor(selectedRegion);
-      } else {
-        setAiReport("Failed to load live AI insights. Please check your Gemini API key in Settings.");
+      if (controller.signal.aborted || briefRequestSeqRef.current !== requestId) {
+        return;
       }
-    } catch (e: any) {
-      console.error("AI Report generation error:", e);
-      setAiReport("Error connecting to Gemini API proxy: " + e.message);
+
+      const payload = (await response.json().catch(() => null)) as Record<string, unknown> | null;
+      if (!response.ok) {
+        setAiError(mapAnalyticsBriefHttpError(response.status, payload));
+        setAiErrorStatus(response.status);
+        return;
+      }
+
+      const summaryText =
+        typeof payload?.summary === 'string' && payload.summary.trim().length > 0
+          ? payload.summary.trim()
+          : 'No spatial summary text was returned.';
+      const rawData =
+        payload?.data && typeof payload.data === 'object'
+          ? (payload.data as Record<string, unknown>)
+          : {};
+      const returnedBbox: [number, number, number, number] =
+        Array.isArray(rawData.bbox) && rawData.bbox.length === 4
+          ? [
+              Number(rawData.bbox[0]),
+              Number(rawData.bbox[1]),
+              Number(rawData.bbox[2]),
+              Number(rawData.bbox[3]),
+            ]
+          : bboxValidation.bbox;
+      const bigquerySummary =
+        typeof rawData.bigquery === 'string' && rawData.bigquery.trim().length > 0
+          ? rawData.bigquery.trim()
+          : null;
+      const terrainStats =
+        rawData.terrainStats && typeof rawData.terrainStats === 'object'
+          ? (rawData.terrainStats as { avgElevation?: string })
+          : undefined;
+      const terrainElevation =
+        typeof terrainStats?.avgElevation === 'string' && terrainStats.avgElevation.trim().length > 0
+          ? terrainStats.avgElevation.trim()
+          : null;
+
+      const groundedBrief = formatGroundedMarketBrief({
+        label: spatialContext.label,
+        matchedSuburbs: spatialContext.matchedSuburbs,
+        summaryText,
+        bbox: returnedBbox,
+        bigquerySummary,
+        terrainElevation,
+        suburbSource,
+      });
+
+      setAiReport(groundedBrief);
+      setAiSummaryMeta({
+        bbox: returnedBbox,
+        bigquery: bigquerySummary,
+        terrainElevation,
+        generatedAt: new Date().toISOString(),
+        suburbCount: spatialContext.matchedSuburbs.length,
+      });
+    } catch (err: unknown) {
+      if (
+        controller.signal.aborted ||
+        briefRequestSeqRef.current !== requestId ||
+        (err instanceof Error && err.name === 'AbortError')
+      ) {
+        return;
+      }
+      setAiError(
+        'Unable to reach the spatial analytics service. Check your connection and try again.',
+      );
+      setAiErrorStatus(null);
     } finally {
-      setIsGenerating(false);
+      if (!controller.signal.aborted && briefRequestSeqRef.current === requestId) {
+        setIsGenerating(false);
+      }
     }
-  };
+  }, [spatialContext, suburbSource]);
 
   // Trigger actual CSV report download with interactive button states
   const handleExportCSV = () => {
@@ -1159,46 +1577,6 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
     }, 600);
   };
 
-  useEffect(() => {
-    if (reportGeneratedFor && reportGeneratedFor !== selectedRegion) {
-      setAiReport('');
-    }
-  }, [selectedRegion, reportGeneratedFor]);
-
-  // Reusable Skeletons for simulated fetches
-  const KpiSkeleton = () => (
-    <div className="bg-surface-50 border border-surface-200 rounded-xl p-5 shadow-sm animate-pulse min-h-[128px] flex flex-col justify-between">
-      <div className="flex items-center justify-between">
-        <div className="h-4 bg-surface-200 rounded w-1/3" />
-        <div className="w-8 h-8 bg-surface-100 rounded-lg" />
-      </div>
-      <div className="space-y-2 mt-4">
-        <div className="h-7 bg-surface-200 rounded w-1/2" />
-        <div className="h-3 bg-surface-100 rounded w-2/3" />
-      </div>
-    </div>
-  );
-
-  const ChartSkeleton = ({ title }: { title: string }) => (
-    <div className="bg-surface-50 border border-surface-200 rounded-xl p-5 shadow-sm animate-pulse flex flex-col justify-between min-h-[352px]">
-      <div>
-        <div className="h-5 bg-surface-200 rounded w-2/3" />
-        <div className="h-3 bg-surface-100 rounded w-1/2 mt-2" />
-      </div>
-      <div className="h-48 bg-surface-50 rounded-lg mt-6 flex items-end justify-between p-4 gap-2">
-        <div className="bg-surface-200/60 w-1/12 h-1/4 rounded-t-md" />
-        <div className="bg-surface-200/60 w-1/12 h-1/2 rounded-t-md" />
-        <div className="bg-surface-200/60 w-1/12 h-3/4 rounded-t-md" />
-        <div className="bg-surface-200/60 w-1/12 h-2/3 rounded-t-md" />
-        <div className="bg-surface-200/60 w-1/12 h-[90%] rounded-t-md" />
-        <div className="bg-surface-200/60 w-1/12 h-1/3 rounded-t-md" />
-        <div className="bg-surface-200/60 w-1/12 h-1/2 rounded-t-md" />
-        <div className="bg-surface-200/60 w-1/12 h-2/3 rounded-t-md" />
-        <div className="bg-surface-200/60 w-1/12 h-5/6 rounded-t-md" />
-      </div>
-    </div>
-  );
-
   return (
     <div id="analytics-page" className="flex-1 overflow-y-auto bg-surface-50 p-6 font-sans">
       <div className="max-w-7xl mx-auto space-y-6 pb-12">
@@ -1233,7 +1611,10 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
                 id="analytics-region-select"
                 name="region"
                 value={selectedRegion}
-                onChange={(e) => setSelectedRegion(e.target.value)}
+                onChange={(e) => {
+                  setSelectedRegion(e.target.value);
+                  setSelectedSuburbName('');
+                }}
                 aria-label="Select Cape Town Metro Region"
                 className="text-sm font-semibold text-surface-800 bg-transparent focus:outline-none cursor-pointer border-0"
               >
@@ -1320,27 +1701,17 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
           <div className="flex items-center gap-3">
             <div className="bg-white/10 px-4 py-2.5 rounded-lg border border-white/10">
               <span className="block text-[10px] text-primary-200 uppercase tracking-wider font-mono">Listings Index</span>
-              <span className="text-lg font-bold font-mono">{isFetching ? '...' : `${currentData.metrics.activeListings} Active`}</span>
+              <span className="text-lg font-bold font-mono">{`${currentData.metrics.activeListings} Active`}</span>
             </div>
             <div className="bg-white/10 px-4 py-2.5 rounded-lg border border-white/10">
               <span className="block text-[10px] text-primary-200 uppercase tracking-wider font-mono">Volume (12M)</span>
-              <span className="text-lg font-bold font-mono">{isFetching ? '...' : currentData.metrics.totalTransactionVolume}</span>
+              <span className="text-lg font-bold font-mono">{currentData.metrics.totalTransactionVolume}</span>
             </div>
           </div>
         </div>
 
         {/* Key Real Estate KPIs Grid */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-          
-          {isFetching ? (
-            <>
-              <KpiSkeleton />
-              <KpiSkeleton />
-              <KpiSkeleton />
-              <KpiSkeleton />
-            </>
-          ) : (
-            <>
               <div className="bg-surface-50 border border-surface-200 rounded-xl p-5 shadow-sm hover:shadow-md transition">
                 <div className="flex items-center justify-between">
                   <span className="text-xs text-surface-500 font-semibold uppercase tracking-wider">Average Valuation</span>
@@ -1400,8 +1771,6 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
                   </p>
                 </div>
               </div>
-            </>
-          )}
 
         </div>
 
@@ -1409,9 +1778,6 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
 
           {/* Chart 1: Average Valuation Progression Trend (2020 - 2025) */}
-          {isFetching ? (
-            <ChartSkeleton title="Average Valuation Progression Trend" />
-          ) : (
             <div className="bg-surface-50 border border-surface-200 rounded-xl p-5 shadow-sm flex flex-col justify-between">
               <div>
                 <div className="flex items-center justify-between">
@@ -1466,12 +1832,8 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
                 </ResponsiveContainer>
               </AccessibleChartContainer>
             </div>
-          )}
 
           {/* Chart 2: Structural Zoning Classification Breakdown */}
-          {isFetching ? (
-            <ChartSkeleton title="Zoning Classification Share" />
-          ) : (
             <div className="bg-surface-50 border border-surface-200 rounded-xl p-5 shadow-sm flex flex-col justify-between">
               <div>
                 <div className="flex items-center justify-between">
@@ -1529,12 +1891,8 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
                 </div>
               </div>
             </div>
-          )}
 
           {/* Chart 3: Property Intelligence Type Distribution */}
-          {isFetching ? (
-            <ChartSkeleton title="Investment Segment Share" />
-          ) : (
             <div className="bg-surface-50 border border-surface-200 rounded-xl p-5 shadow-sm flex flex-col justify-between">
               <div>
                 <div className="flex items-center justify-between">
@@ -1589,12 +1947,8 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
                 </ResponsiveContainer>
               </AccessibleChartContainer>
             </div>
-          )}
 
           {/* Chart 4: Sub-Area Pricing Benchmark comparison */}
-          {isFetching ? (
-            <ChartSkeleton title="Sub-Market Valuation Benchmark" />
-          ) : (
             <div className="bg-surface-50 border border-surface-200 rounded-xl p-5 shadow-sm flex flex-col justify-between">
               <div>
                 <div className="flex items-center justify-between">
@@ -1642,7 +1996,6 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
                 </ResponsiveContainer>
               </AccessibleChartContainer>
             </div>
-          )}
 
         </div>
 
@@ -1657,16 +2010,7 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-5 gap-4">
-            {isFetching ? (
-              Array.from({ length: 5 }).map((_, idx) => (
-                <div key={idx} className="bg-surface-50 border border-surface-100 rounded-lg p-3.5 h-28 animate-pulse flex flex-col justify-between">
-                  <div className="h-3 bg-surface-200/50 rounded w-1/3" />
-                  <div className="h-5 bg-surface-200/50 rounded w-2/3 mt-2" />
-                  <div className="h-4 bg-surface-200 rounded w-1/2 mt-3" />
-                </div>
-              ))
-            ) : (
-              currentData.priceRangeBreakdown.map((tranche, i) => (
+            {currentData.priceRangeBreakdown.map((tranche, i) => (
                 <div key={tranche.range} className="bg-surface-50 border border-surface-100 rounded-lg p-3.5 flex flex-col justify-between hover:bg-surface-100/50 transition">
                   <span className="text-[10px] text-surface-600 font-mono tracking-wider font-semibold uppercase">Band {i+1}</span>
                   <span className="text-sm font-bold text-surface-800 font-mono mt-1">{tranche.range}</span>
@@ -1679,12 +2023,11 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
                     <div className="bg-primary-600 h-full rounded-full" style={{ width: `${Math.min(100, Math.max(8, tranche.count / 300 * 100))}%` }} />
                   </div>
                 </div>
-              ))
-            )}
+              ))}
           </div>
         </div>
 
-        {/* AI-Assisted Market Outlook Section (Embedded Gemini AI Specialist) */}
+        {/* AI-Assisted Market Outlook Section (Live Suburb + Spatial Area Summary) */}
         <div className="bg-surface-50 border border-primary-100 rounded-xl shadow-md p-6 relative overflow-hidden ring-1 ring-primary-50/50">
           
           {/* Decorative background grid */}
@@ -1692,26 +2035,115 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
           
           <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-4 border-b border-surface-100 pb-4 mb-4 relative z-status">
             <div className="flex items-center gap-3">
-              <div className="w-10 h-10 bg-primary-600 rounded-lg shrink-0 flex items-center justify-center text-white shadow-md shadow-primary-100 animate-pulse">
+              <div className="w-10 h-10 bg-primary-600 rounded-lg shrink-0 flex items-center justify-center text-white shadow-md shadow-primary-100">
                 <Sparkles className="h-5 w-5" />
               </div>
               <div>
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-2 flex-wrap">
                   <h3 className="text-lg font-bold text-surface-900 tracking-tight font-display">Embedded AI Analyst</h3>
-                  <span className="bg-primary-100 text-primary-700 text-[10px] uppercase font-mono px-2 py-0.5 rounded-sm font-bold tracking-wider">Gemini Pro Agent</span>
+                  <span className="bg-state-success-bg text-state-success border border-state-success-border text-[10px] uppercase font-mono px-2 py-0.5 rounded-sm font-bold tracking-wider">Live Spatial Brief</span>
                 </div>
-                <p className="text-xs text-surface-500 mt-0.5">Request a customized high-context urban planner & value prediction outlook brief for {selectedRegion}.</p>
+                <p className="text-xs text-surface-500 mt-0.5">
+                  On-demand spatial and valuation brief for {spatialContext.label} grounded in live suburb roll metrics and verified area bounds.
+                </p>
               </div>
             </div>
 
-            <Button 
-              id="ai-generate-insights-btn"
-              onClick={handleGenerateAiReport}
-              loading={isGenerating}
-              className="bg-primary-600 hover:bg-primary-700 text-white font-semibold text-xs tracking-wide px-4 py-3 shrink-0 flex items-center gap-2 rounded-lg shadow-md transition-all brightness-105 active:scale-95"
-            >
-              Generate AI Market Report ({selectedRegion})
-            </Button>
+            <div className="flex items-center gap-2 flex-wrap">
+              {liveSuburbs.length > 0 && (
+                <div className="flex items-center gap-1.5 bg-surface-100 border border-surface-200 rounded-lg px-2.5 py-1.5 focus-within:ring-2 focus-within:ring-focus-ring">
+                  <label htmlFor="analytics-live-suburb-select" className="sr-only">
+                    Focus Live Suburb
+                  </label>
+                  <select
+                    id="analytics-live-suburb-select"
+                    name="liveSuburb"
+                    aria-label="Focus Live Suburb"
+                    value={selectedSuburbName}
+                    onChange={(e) => setSelectedSuburbName(e.target.value)}
+                    className="text-xs font-medium text-surface-800 bg-transparent focus:outline-none cursor-pointer border-0"
+                  >
+                    <option value="">Region overview ({selectedRegion})</option>
+                    {liveSuburbs.map((item) => (
+                      <option key={item.suburb} value={item.suburb}>
+                        {item.suburb}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+
+              <Button 
+                id="ai-generate-insights-btn"
+                onClick={handleGenerateAiReport}
+                loading={isGenerating}
+                disabled={!spatialContext.bboxValidation.ok || isGenerating}
+                className="bg-primary-600 hover:bg-primary-700 text-white font-semibold text-xs tracking-wide px-4 py-3 shrink-0 flex items-center gap-2 rounded-lg shadow-md transition-all brightness-105 active:scale-95"
+              >
+                Generate AI Market Report ({spatialContext.label})
+              </Button>
+            </div>
+          </div>
+
+          {/* Live Suburb Valuation Context Bar */}
+          <div className="mb-4 relative z-status space-y-2">
+            {isLoadingSuburbs ? (
+              <div className="flex items-center gap-2 text-xs text-surface-500">
+                <Loader2 className="h-3.5 w-3.5 animate-spin text-primary-500" />
+                <span>Loading live suburb valuation roll...</span>
+              </div>
+            ) : suburbsError ? (
+              <InlineAlert variant="warning" title="Live suburb roll unavailable">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span>{suburbsError}</span>
+                  <Button variant="outline" size="sm" onClick={refetchSuburbs} className="h-7 text-xs">
+                    Retry
+                  </Button>
+                </div>
+              </InlineAlert>
+            ) : spatialContext.matchedSuburbs.length > 0 ? (
+              <div className="flex flex-wrap items-center gap-2 text-xs">
+                <span className="font-semibold text-surface-700">
+                  Live roll ({spatialContext.matchedSuburbs.length}{' '}
+                  {spatialContext.matchedSuburbs.length === 1 ? 'suburb' : 'suburbs'}):
+                </span>
+                {spatialContext.matchedSuburbs.slice(0, 4).map((row) => (
+                  <span
+                    key={row.suburb}
+                    className="inline-flex items-center gap-1.5 rounded-md border border-surface-200 bg-surface-100 px-2.5 py-1 text-surface-800 font-mono text-[11px]"
+                  >
+                    <span className="font-semibold font-sans">{row.suburb}</span>
+                    {row.medianValueZar != null && (
+                      <span>{formatZar(row.medianValueZar)}</span>
+                    )}
+                    {row.zarPerSqm != null && (
+                      <span className="text-surface-500">{formatZar(row.zarPerSqm)}/m²</span>
+                    )}
+                  </span>
+                ))}
+              </div>
+            ) : null}
+
+            {'reason' in spatialContext.bboxValidation && (
+              <InlineAlert variant="warning" title="Spatial bounds unavailable">
+                <p>{spatialContext.bboxValidation.reason}</p>
+              </InlineAlert>
+            )}
+
+            {aiError && (
+              <InlineAlert
+                variant={aiErrorStatus === 429 ? 'warning' : 'error'}
+                title={
+                  aiErrorStatus === 429
+                    ? 'Workspace AI quota reached'
+                    : aiErrorStatus === 401 || aiErrorStatus === 403
+                      ? 'Workspace access required'
+                      : 'Unable to generate live market brief'
+                }
+              >
+                <p>{aiError}</p>
+              </InlineAlert>
+            )}
           </div>
 
           {/* Report Display Box */}
@@ -1719,26 +2151,40 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
             {isGenerating ? (
               <div className="flex flex-col items-center justify-center h-48 gap-3 text-primary-300">
                 <Loader2 className="h-8 w-8 animate-spin text-primary-400" />
-                <p className="text-xs tracking-widest uppercase animate-pulse">Consulting Gemini Property Analytics Brain...</p>
+                <p className="text-xs tracking-widest uppercase animate-pulse">Generating live spatial market brief...</p>
               </div>
             ) : aiReport ? (
-              <div className="prose prose-invert max-w-none text-surface-200">
+              <div className="prose prose-invert max-w-none text-surface-200 space-y-3">
                 <div className="font-sans whitespace-pre-wrap leading-relaxed text-sm p-2 bg-surface-900/40 rounded-lg max-h-[480px] overflow-y-auto">
                   {aiReport}
                 </div>
+                {aiSummaryMeta && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-t border-surface-800 pt-2 text-[11px] font-mono text-surface-400">
+                    <span>
+                      Bounds: [{aiSummaryMeta.bbox.map((n) => n.toFixed(4)).join(', ')}]
+                    </span>
+                    <span>
+                      Generated {aiSummaryMeta.generatedAt.slice(0, 19).replace('T', ' ')} UTC
+                    </span>
+                  </div>
+                )}
               </div>
             ) : (
-              <div className="flex flex-col items-center justify-center h-32 gap-2 text-surface-500">
+              <div className="flex flex-col items-center justify-center h-32 gap-2 text-surface-400">
                 <Info className="h-5 w-5 text-primary-500 opacity-60" />
-                <p className="font-sans text-center max-w-sm">No report loaded. Click <strong>"Generate AI Market Report"</strong> to trigger real-time Cape Town property insights using the server-side Gemini API.</p>
+                <p className="font-sans text-center max-w-md">
+                  No live brief loaded. Click <strong>&quot;Generate AI Market Report&quot;</strong> to request an on-demand spatial synthesis for {spatialContext.label}. Briefs run only when requested so page loads never consume workspace quota automatically.
+                </p>
               </div>
             )}
           </div>
           
           {/* Note disclosure */}
-          <div className="flex items-center gap-2 mt-4 text-[10px] text-surface-400 relative z-status font-sans">
-            <Info className="h-3.5 w-3.5 text-primary-400 shrink-0" />
-            <span>AI Analyst insights are synthesized using combined deeds registers, general valuations (GV2022 dataset), and spatial indicators. Verification remains the client's agency.</span>
+          <div className="flex items-center gap-2 mt-4 text-[10px] text-surface-500 relative z-status font-sans">
+            <Info className="h-3.5 w-3.5 text-primary-500 shrink-0" />
+            <span>
+              Live market briefs combine City of Cape Town suburb valuation roll data with on-demand spatial synthesis over the verified bounding box. Formal zoning and valuation figures must be verified with the City of Cape Town.
+            </span>
           </div>
         </div>
           </TabsContent>
