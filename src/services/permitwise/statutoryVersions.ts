@@ -86,16 +86,20 @@ export function computeNormativeRuleHash(zoningCode: string, versionId?: string)
 
   // Canonical normative representation
   const canonicalNormativeState = {
+    normativeSchemaVersion: 'dms-item-137-v2',
     code: rules.code,
     category: rules.category,
     maxFloorFactor: rules.maxFloorFactor ?? 1.0,
     maxCoveragePct: rules.maxCoveragePct ?? 50,
     maxHeightM: rules.maxHeightM ?? 10.0,
+    heightItemReference: rules.heightItemReference ?? 'CoCT MPBL Scheme Height Regulations',
     streetSetbackM: rules.streetSetbackM ?? 3.5,
     commonSetbackM: rules.commonSetbackM ?? 3.0,
     parkingRules: {
-      standardRatio: rules.parkingRules?.standardRatio ?? 1.0,
-      pt1Ratio: rules.parkingRules?.pt1Ratio ?? 0.5,
+      defaultLandUseClass: rules.parkingRules?.defaultLandUseClass ?? 'dwelling_house',
+      basis: rules.parkingRules?.basis ?? 'per_erf_threshold',
+      standardRatio: rules.parkingRules?.standardRatio ?? 2.0,
+      pt1Ratio: rules.parkingRules?.pt1Ratio ?? 1.0,
       pt2Ratio: rules.parkingRules?.pt2Ratio ?? 0.0,
     },
     primaryUses: (rules.primaryUses || []).map((u) => u.useName).sort(),

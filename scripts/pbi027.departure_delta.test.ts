@@ -609,3 +609,287 @@ test('departure evaluation refuses to score a zone the DMS schedule does not car
     });
   }
 });
+
+test('DepartureDeltaService - GB1 1,000m² office computes DMS Item 137 bays across Standard, PT1, PT2 and flags departure', () => {
+  const baseProposal: ProposedBuildingEnvelope = {
+    proposedHeightM: 12.0,
+    proposedFloorFactor: 1.0,
+    proposedCoveragePct: 80,
+    proposedStreetSetbackM: 3.5,
+    proposedCommonSetbackM: 3.0,
+    proposedParkingBays: 2,
+    proposedLandUseClass: 'office',
+    proposedGlaSqm: 1000,
+  };
+
+  // Standard area: 4 bays / 100m² = 40 bays -> 38 bay shortfall
+  const stdRes = DepartureDeltaService.evaluateDepartures(VALID_SG26, 'GB1', {
+    ...baseProposal,
+    parkingZone: 'STANDARD',
+  });
+  const stdParking = stdRes.deltas.find((d) => d.dimension === 'PARKING');
+  assert.ok(stdParking);
+  assert.strictEqual(stdParking.statutoryLimit, 40);
+  assert.strictEqual(stdParking.proposedValue, 2);
+  assert.strictEqual(stdParking.deltaAbs, 38);
+  assert.strictEqual(stdParking.departureRequired, true);
+  assert.strictEqual(
+    stdParking.policyItem,
+    'CoCT MPBL Schedule 3 (DMS) Chapter 15, Item 137'
+  );
+  assert.ok(!stdParking.policyItem.includes('CoCT Parking Minimum Standards By-Law'));
+
+  // PT1 area: 2 bays / 100m² = 20 bays -> 18 bay shortfall
+  const pt1Res = DepartureDeltaService.evaluateDepartures(VALID_SG26, 'GB1', {
+    ...baseProposal,
+    parkingZone: 'PT1',
+  });
+  const pt1Parking = pt1Res.deltas.find((d) => d.dimension === 'PARKING');
+  assert.ok(pt1Parking);
+  assert.strictEqual(pt1Parking.statutoryLimit, 20);
+  assert.strictEqual(pt1Parking.deltaAbs, 18);
+  assert.strictEqual(pt1Parking.departureRequired, true);
+
+  // PT2 area: 0 bays required -> compliant
+  const pt2Res = DepartureDeltaService.evaluateDepartures(VALID_SG26, 'GB1', {
+    ...baseProposal,
+    parkingZone: 'PT2',
+  });
+  const pt2Parking = pt2Res.deltas.find((d) => d.dimension === 'PARKING');
+  assert.ok(pt2Parking);
+  assert.strictEqual(pt2Parking.statutoryLimit, 0);
+  assert.strictEqual(pt2Parking.deltaAbs, 0);
+  assert.strictEqual(pt2Parking.departureRequired, false);
+
+  // Derived GLA from proposedFloorFactor * areaSqm when proposedGlaSqm is omitted
+  const derivedRes = DepartureDeltaService.evaluateDepartures(
+    VALID_SG26,
+    'GB1',
+    {
+      proposedHeightM: 12.0,
+      proposedFloorFactor: 1.0,
+      proposedCoveragePct: 80,
+      proposedStreetSetbackM: 3.5,
+      proposedCommonSetbackM: 3.0,
+      proposedParkingBays: 2,
+    },
+    { areaSqm: 1000 }
+  );
+  const derivedParking = derivedRes.deltas.find((d) => d.dimension === 'PARKING');
+  assert.ok(derivedParking);
+  assert.strictEqual(derivedParking.statutoryLimit, 40);
+  assert.strictEqual(derivedParking.deltaAbs, 38);
+  assert.strictEqual(derivedParking.departureRequired, true);
+});
+
+test('DepartureDeltaService - GR2 10-unit flats, 250m² restaurant, and SR1 erf threshold parking rules', () => {
+  // 10-unit GR2 flats: 20 bays Standard, 13 bays PT1, 0 PT2
+  const flatsStd = DepartureDeltaService.evaluateDepartures(VALID_SG26, 'GR2', {
+    proposedHeightM: 15.0,
+    proposedFloorFactor: 1.0,
+    proposedCoveragePct: 60,
+    proposedStreetSetbackM: 3.5,
+    proposedCommonSetbackM: 3.0,
+    expectedUnits: 10,
+    proposedParkingBays: 10,
+    proposedLandUseClass: 'flats',
+    parkingZone: 'STANDARD',
+  });
+  const flatsStdParking = flatsStd.deltas.find((d) => d.dimension === 'PARKING');
+  assert.strictEqual(flatsStdParking?.statutoryLimit, 20);
+  assert.strictEqual(flatsStdParking?.deltaAbs, 10);
+  assert.strictEqual(flatsStdParking?.departureRequired, true);
+
+  const flatsPt1 = DepartureDeltaService.evaluateDepartures(VALID_SG26, 'GR2', {
+    proposedHeightM: 15.0,
+    proposedFloorFactor: 1.0,
+    proposedCoveragePct: 60,
+    proposedStreetSetbackM: 3.5,
+    proposedCommonSetbackM: 3.0,
+    expectedUnits: 10,
+    proposedParkingBays: 10,
+    proposedLandUseClass: 'flats',
+    parkingZone: 'PT1',
+  });
+  const flatsPt1Parking = flatsPt1.deltas.find((d) => d.dimension === 'PARKING');
+  assert.strictEqual(flatsPt1Parking?.statutoryLimit, 13);
+  assert.strictEqual(flatsPt1Parking?.deltaAbs, 3);
+  assert.strictEqual(flatsPt1Parking?.departureRequired, true);
+
+  // 250m² restaurant: 20 bays Standard, 10 bays PT1
+  const restStd = DepartureDeltaService.evaluateDepartures(VALID_SG26, 'GB1', {
+    proposedHeightM: 10.0,
+    proposedFloorFactor: 1.0,
+    proposedCoveragePct: 50,
+    proposedStreetSetbackM: 3.5,
+    proposedCommonSetbackM: 3.0,
+    proposedLandUseClass: 'restaurant',
+    proposedGlaSqm: 250,
+    parkingZone: 'STANDARD',
+  });
+  assert.strictEqual(
+    restStd.deltas.find((d) => d.dimension === 'PARKING')?.statutoryLimit,
+    20
+  );
+
+  const restPt1 = DepartureDeltaService.evaluateDepartures(VALID_SG26, 'GB1', {
+    proposedHeightM: 10.0,
+    proposedFloorFactor: 1.0,
+    proposedCoveragePct: 50,
+    proposedStreetSetbackM: 3.5,
+    proposedCommonSetbackM: 3.0,
+    proposedLandUseClass: 'restaurant',
+    proposedGlaSqm: 250,
+    parkingZone: 'PT1',
+  });
+  assert.strictEqual(
+    restPt1.deltas.find((d) => d.dimension === 'PARKING')?.statutoryLimit,
+    10
+  );
+
+  // SR1 dwelling house erf thresholds (<=350m² vs >350m²)
+  const sr1Base: ProposedBuildingEnvelope = {
+    proposedHeightM: 8.0,
+    proposedFloorFactor: 0.5,
+    proposedCoveragePct: 40,
+    proposedStreetSetbackM: 3.5,
+    proposedCommonSetbackM: 3.0,
+    proposedLandUseClass: 'dwelling_house',
+  };
+  const sr1SmallStd = DepartureDeltaService.evaluateDepartures(
+    VALID_SG26,
+    'SR1',
+    { ...sr1Base, parkingZone: 'STANDARD' },
+    { areaSqm: 350 }
+  );
+  assert.strictEqual(
+    sr1SmallStd.deltas.find((d) => d.dimension === 'PARKING')?.statutoryLimit,
+    1
+  );
+
+  const sr1LargeStd = DepartureDeltaService.evaluateDepartures(
+    VALID_SG26,
+    'SR1',
+    { ...sr1Base, parkingZone: 'STANDARD' },
+    { areaSqm: 500 }
+  );
+  assert.strictEqual(
+    sr1LargeStd.deltas.find((d) => d.dimension === 'PARKING')?.statutoryLimit,
+    2
+  );
+
+  const sr1LargePt1 = DepartureDeltaService.evaluateDepartures(
+    VALID_SG26,
+    'SR1',
+    { ...sr1Base, parkingZone: 'PT1' },
+    { areaSqm: 500 }
+  );
+  assert.strictEqual(
+    sr1LargePt1.deltas.find((d) => d.dimension === 'PARKING')?.statutoryLimit,
+    1
+  );
+
+  const sr1LargePt2 = DepartureDeltaService.evaluateDepartures(
+    VALID_SG26,
+    'SR1',
+    { ...sr1Base, parkingZone: 'PT2' },
+    { areaSqm: 500 }
+  );
+  assert.strictEqual(
+    sr1LargePt2.deltas.find((d) => d.dimension === 'PARKING')?.statutoryLimit,
+    0
+  );
+});
+
+test('DepartureDeltaService - emits zone-specific DMS height item citations across all 12 zones', () => {
+  const expectedHeightItems: Record<string, string> = {
+    SR1: 'Item 22',
+    SR2: 'Item 27',
+    GR1: 'Item 35',
+    GR2: 'Item 41',
+    GR4: 'Item 41',
+    GB1: 'Item 61',
+    GB4: 'Item 61',
+    GB7: 'Item 61',
+    MU1: 'Item 64',
+    MU2: 'Item 64',
+    GI1: 'Item 68',
+    GI2: 'Item 68',
+  };
+
+  for (const [zoneCode, expectedItem] of Object.entries(expectedHeightItems)) {
+    const result = DepartureDeltaService.evaluateDepartures(VALID_SG26, zoneCode, {
+      proposedHeightM: 20,
+      proposedFloorFactor: 1.0,
+      proposedCoveragePct: 50,
+      proposedStreetSetbackM: 3.5,
+      proposedCommonSetbackM: 3.0,
+    });
+    const heightDelta = result.deltas.find((d) => d.dimension === 'HEIGHT');
+    assert.ok(heightDelta, `Height delta missing for ${zoneCode}`);
+    assert.ok(
+      heightDelta.policyItem.includes(expectedItem),
+      `Expected ${zoneCode} height policyItem to include ${expectedItem}, got "${heightDelta.policyItem}"`
+    );
+    if (!zoneCode.startsWith('GB')) {
+      assert.ok(
+        !heightDelta.policyItem.includes('Item 61'),
+        `Non-GB zone ${zoneCode} must not cite Item 61`
+      );
+    }
+  }
+});
+
+test('handleDepartureEvaluationRequest - supports optional proposedLandUseClass, proposedGlaSqm, and parkingZone', async () => {
+  const res = responseCapture();
+  await handleDepartureEvaluationRequest(
+    {
+      params: { sg26: VALID_SG26 },
+      headers: { authorization: 'Bearer valid-token' },
+      body: {
+        zoneCode: 'GB1',
+        proposal: {
+          proposedHeightM: 12,
+          proposedFloorFactor: 1.0,
+          proposedCoveragePct: 80,
+          proposedStreetSetbackM: 3.5,
+          proposedCommonSetbackM: 3.0,
+          proposedParkingBays: 2,
+          proposedLandUseClass: 'office',
+          proposedGlaSqm: 1000,
+          parkingZone: 'STANDARD',
+        },
+      },
+    },
+    res,
+    { verifyToken: async () => ({ uid: 'planner_1' }) }
+  );
+
+  assert.strictEqual(res.statusCode, 200);
+  const parkingDelta = res.body?.data?.deltas?.find(
+    (d: any) => d.dimension === 'PARKING'
+  );
+  assert.strictEqual(parkingDelta?.statutoryLimit, 40);
+  assert.strictEqual(parkingDelta?.deltaAbs, 38);
+  assert.strictEqual(
+    parkingDelta?.policyItem,
+    'CoCT MPBL Schedule 3 (DMS) Chapter 15, Item 137'
+  );
+
+  // Rejects invalid parkingZone
+  const badZoneRes = responseCapture();
+  await handleDepartureEvaluationRequest(
+    {
+      params: { sg26: VALID_SG26 },
+      headers: { authorization: 'Bearer valid-token' },
+      body: {
+        zoneCode: 'GB1',
+        proposal: { parkingZone: 'PT99' },
+      },
+    },
+    badZoneRes,
+    { verifyToken: async () => ({ uid: 'planner_1' }) }
+  );
+  assert.strictEqual(badZoneRes.statusCode, 400);
+  assert.strictEqual(badZoneRes.body?.code, 'INVALID_SCENARIO_INPUT');
+});

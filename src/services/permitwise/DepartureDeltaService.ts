@@ -42,6 +42,10 @@
  *   Output: DepartureEvaluationResult with deltas, blocker gates, and risk scoring
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Delegated parking calculation to shared dmsItem137ParkingMatrix,
+ *     added optional proposedLandUseClass/proposedGlaSqm/parkingZone inputs, replaced
+ *     nonexistent parking by-law citation with CoCT MPBL Schedule 3 (DMS) Chapter 15, Item 137,
+ *     and emitted zone-specific heightItemReference on height deltas.
  *   - Created 2026-10-14 for PBI-027 (FEAT-PERM-002).
  *   - 2026-10-27: Zoning no longer defaults to 'SR1'. An absent zone returns 400
  *     MISSING_PARCEL_FACTS, and a zone the DMS schedule does not carry returns 400
@@ -61,6 +65,15 @@
  */
 
 import { getDmsZoningRules, DmsZoneRules } from './dms2015RulesMatrix';
+import {
+  calculateDmsItem137Parking,
+  DMS_ITEM_137_PARKING_CITATION,
+  inferDefaultLandUseClassForZone,
+  isValidParkingZone,
+  isValidProposedLandUseClass,
+  type ParkingZone,
+  type ProposedLandUseClass,
+} from './dmsItem137ParkingMatrix';
 import { isValidSg26 } from './sg26';
 import { resolvePermitwiseRouteAuth } from './permitwiseRouteAuth';
 import {
@@ -79,6 +92,9 @@ export interface ProposedBuildingEnvelope {
   proposedCommonSetbackM: number;
   proposedParkingBays?: number;
   expectedUnits?: number;
+  proposedLandUseClass?: ProposedLandUseClass;
+  proposedGlaSqm?: number;
+  parkingZone?: ParkingZone;
 }
 
 export interface ParcelSpatialContext {
@@ -214,7 +230,8 @@ export class DepartureDeltaService {
       deltaPct: heightDeltaPct,
       departureRequired: heightDeparture,
       statutoryAuthority: 'City of Cape Town Municipal Planning By-Law MPBL §42(b)',
-      policyItem: `CoCT MPBL Item ${rules.code === 'SR1' ? '22' : '61'} Height Regulations`,
+      policyItem:
+        rules.heightItemReference ?? 'CoCT MPBL Scheme Height Regulations',
       recommendation: heightDeparture
         ? `Exceeds statutory height by ${heightDeltaAbs}m (+${heightDeltaPct}%). Requires Section 42(b) permanent departure.`
         : 'Compliant within statutory height limit.',
@@ -332,13 +349,42 @@ export class DepartureDeltaService {
         : 'Common boundary setback complies with statutory requirements.',
     });
 
-    // Dimension F: On-Site Parking Provision
-    const units = Math.max(
-      1,
-      Number(proposal.expectedUnits ?? (proposal as any).proposedUnitsCount) || 1
-    );
-    const minRatio = rules.parkingRules?.standardRatio ?? 1.0;
-    const statParking = Math.ceil(units * minRatio);
+    // Dimension F: On-Site Parking Provision (CoCT DMS Chapter 15, Item 137)
+    const rawUnits =
+      proposal.expectedUnits ?? (proposal as any).proposedUnitsCount;
+    const explicitUnits =
+      rawUnits !== undefined &&
+      Number.isFinite(Number(rawUnits)) &&
+      Number(rawUnits) > 0
+        ? Math.floor(Number(rawUnits))
+        : undefined;
+    const landUse: ProposedLandUseClass =
+      proposal.proposedLandUseClass ??
+      rules.parkingRules?.defaultLandUseClass ??
+      inferDefaultLandUseClassForZone(rules.code);
+    const parkingZone: ParkingZone = proposal.parkingZone ?? 'STANDARD';
+    const areaSqm =
+      spatialContext?.areaSqm !== undefined &&
+      Number.isFinite(Number(spatialContext.areaSqm)) &&
+      Number(spatialContext.areaSqm) > 0
+        ? Number(spatialContext.areaSqm)
+        : undefined;
+    const derivedGlaSqm =
+      proposal.proposedGlaSqm !== undefined &&
+      Number.isFinite(Number(proposal.proposedGlaSqm)) &&
+      Number(proposal.proposedGlaSqm) >= 0
+        ? Number(proposal.proposedGlaSqm)
+        : areaSqm !== undefined
+          ? propFAR * areaSqm
+          : undefined;
+    const parkingCalc = calculateDmsItem137Parking({
+      landUse,
+      parkingZone,
+      siteAreaSqm: areaSqm,
+      glaSqm: derivedGlaSqm,
+      units: explicitUnits,
+    });
+    const statParking = parkingCalc.effectiveBayRequirement;
     const propParking =
       proposal.proposedParkingBays !== undefined
         ? Number(proposal.proposedParkingBays)
@@ -360,7 +406,7 @@ export class DepartureDeltaService {
       deltaPct: parkingDeltaPct,
       departureRequired: parkingDeparture,
       statutoryAuthority: 'City of Cape Town Municipal Planning By-Law MPBL §42(b)',
-      policyItem: 'CoCT Parking Minimum Standards By-Law',
+      policyItem: DMS_ITEM_137_PARKING_CITATION,
       recommendation: parkingDeparture
         ? `Shortfall of ${parkingShortfall} bay(s) (${parkingDeltaPct}% deficit). Requires Section 42(b) parking departure or PT1/PT2 overlay verification.`
         : 'On-site parking provision meets or exceeds municipal requirement.',
@@ -557,6 +603,42 @@ export async function handleDepartureEvaluationRequest(
       return;
     }
 
+    const rawLandUse =
+      rawProposal.proposedLandUseClass ?? body.proposedLandUseClass;
+    if (rawLandUse !== undefined && !isValidProposedLandUseClass(rawLandUse)) {
+      res.status(400).json({
+        success: false,
+        code: 'INVALID_SCENARIO_INPUT',
+        error: `Unsupported proposedLandUseClass "${String(rawLandUse)}".`,
+      });
+      return;
+    }
+
+    const rawParkingZone = rawProposal.parkingZone ?? body.parkingZone;
+    if (rawParkingZone !== undefined && !isValidParkingZone(rawParkingZone)) {
+      res.status(400).json({
+        success: false,
+        code: 'INVALID_SCENARIO_INPUT',
+        error: `parkingZone must be STANDARD, PT1, or PT2.`,
+      });
+      return;
+    }
+
+    const rawGla = rawProposal.proposedGlaSqm ?? body.proposedGlaSqm;
+    let parsedGlaSqm: number | undefined;
+    if (rawGla !== undefined) {
+      const numericGla = Number(rawGla);
+      if (!Number.isFinite(numericGla) || numericGla < 0) {
+        res.status(400).json({
+          success: false,
+          code: 'INVALID_SCENARIO_INPUT',
+          error: 'proposedGlaSqm must be a finite nonnegative number.',
+        });
+        return;
+      }
+      parsedGlaSqm = numericGla;
+    }
+
     const proposal: ProposedBuildingEnvelope = {
       proposedHeightM: Number(rawProposal.proposedHeightM) || 0,
       proposedFloorFactor: Number(rawProposal.proposedFloorFactor) || 0,
@@ -565,6 +647,9 @@ export async function handleDepartureEvaluationRequest(
       proposedCommonSetbackM: Number(rawProposal.proposedCommonSetbackM) || 0,
       proposedParkingBays: rawProposal.proposedParkingBays !== undefined ? Number(rawProposal.proposedParkingBays) : undefined,
       expectedUnits: rawProposal.expectedUnits !== undefined ? Number(rawProposal.expectedUnits) : undefined,
+      proposedLandUseClass: rawLandUse,
+      proposedGlaSqm: parsedGlaSqm,
+      parkingZone: rawParkingZone,
     };
 
     const evaluation = DepartureDeltaService.evaluateDepartures(

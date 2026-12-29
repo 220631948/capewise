@@ -63,6 +63,10 @@
 import { Wgs84Coord } from './spatial';
 import { Evidence } from './evidence-model';
 import type { ParcelRecord } from './domain';
+import type {
+  ParkingZone,
+  ProposedLandUseClass,
+} from '../services/permitwise/dmsItem137ParkingMatrix';
 
 // ---------------------------------------------------------------------------
 // 1. AI-Assisted Development Application Pre-Screening (Feature 1)
@@ -72,6 +76,8 @@ export type ScreeningStatus = 'clear' | 'review_required' | 'constraint_identifi
 
 export interface DevelopmentProposalInput {
   proposedLandUse: string; // e.g., 'Residential Multi-Unit', 'Commercial Office', 'Mixed Use'
+  proposedLandUseClass?: ProposedLandUseClass;
+  parkingZone?: ParkingZone;
   estimatedFloorAreaM2: number;
   estimatedUnits?: number;
   proposedHeightM: number;

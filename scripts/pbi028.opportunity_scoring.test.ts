@@ -59,7 +59,11 @@ import {
   type InfrastructureTier,
   type SynergyTier,
 } from '../src/services/permitwise/OpportunityScoringService';
-import { isValidSg26 } from '../src/services/permitwise/DepartureDeltaService';
+import {
+  DepartureDeltaService,
+  isValidSg26,
+} from '../src/services/permitwise/DepartureDeltaService';
+import { PlanningScreeningService } from '../src/services/planning/PlanningScreeningService';
 import { CADASTRE_PARCELS_STORE } from '../src/source_connectors/cctOpenDataClient';
 
 const VALID_SG26 = 'C0160001000004920000100000';
@@ -501,20 +505,75 @@ test('OpportunityScoringService - computes DMS Table 13 parking bay quotas acros
   assert.equal(officePt2.effectiveBayRequirement, 0);
   assert.equal(officePt2.reliefFactor, 0.0);
 
-  // Flats: 1.25 bays per unit, where units = max(1, floor(GFA / 80))
-  // 400 m² GFA -> 5 units -> ceil(5 * 1.25) = 7 standard bays
-  // PT1: 1 bay / unit -> 5 bays
-  // PT2: 0 bays
+  // Flats: 2.0 bays per unit Standard (1.75 + 0.25 visitor), 1.25 bays per unit PT1, 0 PT2
+  // 400 m² GFA -> 5 units -> ceil(5 * 2.0) = 10 standard bays, ceil(5 * 1.25) = 7 PT1 bays
   const flatsStd = OpportunityScoringService.calculateDmsParkingRequirement('flats', 600, 400, 'STANDARD');
-  assert.equal(flatsStd.standardBayRequirement, 7);
-  assert.equal(flatsStd.effectiveBayRequirement, 7);
+  assert.equal(flatsStd.standardBayRequirement, 10);
+  assert.equal(flatsStd.effectiveBayRequirement, 10);
+  assert.match(flatsStd.citation, /CoCT MPBL Schedule 3 \(DMS\) Chapter 15, Item 137/);
 
   const flatsPt1 = OpportunityScoringService.calculateDmsParkingRequirement('flats', 600, 400, 'PT1');
-  assert.equal(flatsPt1.standardBayRequirement, 7);
-  assert.equal(flatsPt1.effectiveBayRequirement, 5);
+  assert.equal(flatsPt1.standardBayRequirement, 10);
+  assert.equal(flatsPt1.effectiveBayRequirement, 7);
 
   const flatsPt2 = OpportunityScoringService.calculateDmsParkingRequirement('flats', 600, 400, 'PT2');
   assert.equal(flatsPt2.effectiveBayRequirement, 0);
+
+  // 10-unit GR2 flats (800 m² GFA -> 10 units): 20 Standard, 13 PT1, 0 PT2
+  const tenFlatsStd = OpportunityScoringService.calculateDmsParkingRequirement('flats', 800, 800, 'STANDARD');
+  assert.equal(tenFlatsStd.standardBayRequirement, 20);
+  assert.equal(tenFlatsStd.effectiveBayRequirement, 20);
+
+  const tenFlatsPt1 = OpportunityScoringService.calculateDmsParkingRequirement('flats', 800, 800, 'PT1');
+  assert.equal(tenFlatsPt1.standardBayRequirement, 20);
+  assert.equal(tenFlatsPt1.effectiveBayRequirement, 13);
+
+  // 250 m² restaurant: 2 bays/25m² Standard = 20 bays, 1 bay/25m² PT1 = 10 bays, 0 PT2
+  const restStd = OpportunityScoringService.calculateDmsParkingRequirement('restaurant', 500, 250, 'STANDARD');
+  assert.equal(restStd.standardBayRequirement, 20);
+  assert.equal(restStd.effectiveBayRequirement, 20);
+
+  const restPt1 = OpportunityScoringService.calculateDmsParkingRequirement('restaurant', 500, 250, 'PT1');
+  assert.equal(restPt1.standardBayRequirement, 20);
+  assert.equal(restPt1.effectiveBayRequirement, 10);
+
+  const restPt2 = OpportunityScoringService.calculateDmsParkingRequirement('restaurant', 500, 250, 'PT2');
+  assert.equal(restPt2.effectiveBayRequirement, 0);
+
+  // Cross-service parity: OpportunityScoringService, DepartureDeltaService, and PlanningScreeningService
+  for (const parkingZone of ['STANDARD', 'PT1', 'PT2'] as ParkingZone[]) {
+    const oppFlats = OpportunityScoringService.calculateDmsParkingRequirement('flats', 800, 800, parkingZone);
+    const depFlats = DepartureDeltaService.evaluateDepartures(VALID_SG26, 'GR2', {
+      proposedHeightM: 15,
+      proposedFloorFactor: 1.0,
+      proposedCoveragePct: 60,
+      proposedStreetSetbackM: 3.5,
+      proposedCommonSetbackM: 3.0,
+      expectedUnits: 10,
+      proposedLandUseClass: 'flats',
+      parkingZone,
+    });
+    const screenFlats = PlanningScreeningService.evaluateProposal(
+      { id: 'test-gr2', erfNumber: '100', zoning: 'GR2', areaSqm: 800 } as any,
+      {
+        proposedLandUse: 'Flats',
+        proposedLandUseClass: 'flats',
+        parkingZone,
+        estimatedFloorAreaM2: 800,
+        estimatedUnits: 10,
+        proposedHeightM: 15,
+        parkingBaysProvided: 0,
+      }
+    );
+    const depBays = depFlats.deltas.find((d) => d.dimension === 'PARKING')?.statutoryLimit;
+    const screenParkRule = screenFlats.ruleEvaluations.find((r) => r.ruleId === 'MPBL-PARK-03');
+    assert.ok(screenParkRule);
+    const screenBays = Number(String(screenParkRule.thresholdValue).split(' ')[0]);
+    assert.equal(oppFlats.effectiveBayRequirement, depBays);
+    assert.equal(oppFlats.effectiveBayRequirement, screenBays);
+    assert.equal(screenParkRule.policyReference, 'CoCT MPBL Schedule 3 (DMS) Chapter 15, Item 137');
+    assert.ok(!screenParkRule.policyReference.includes('CoCT Parking Minimum Standards By-Law'));
+  }
 
   // calculateParkingRelief integration with proposedLandUseClass
   const parkingWithClass = OpportunityScoringService.calculateParkingRelief(1000, 'PT1', 300, 'office', 1000);

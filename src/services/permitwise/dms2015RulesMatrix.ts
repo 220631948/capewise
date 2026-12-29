@@ -31,6 +31,8 @@
  *   Output: Statutory rights matrix and regulatory determination match
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Added zone-specific DMS heightItemReference and explicit Item 137
+ *     parkingRules across all 12 zones in DMS_2015_RULES_MATRIX.
  *   - 2026-10-14: Created for PBI-026 / FEAT-PERM-001 PermitWise Permitting Engine.
  *
  * AI AGENT NOTES:
@@ -38,6 +40,12 @@
  *     and derived from DMS 2015, not formal municipal zoning certificates.
  * ============================================================
  */
+
+import {
+  DMS_ITEM_137_PARKING_CITATION,
+  type ParkingRuleBasis,
+  type ProposedLandUseClass,
+} from './dmsItem137ParkingMatrix';
 
 export type DmsZoneCategory =
   | 'RESIDENTIAL'
@@ -74,6 +82,15 @@ export interface DmsUseEntry {
   description?: string;
 }
 
+export interface DmsZoneParkingRules {
+  defaultLandUseClass: ProposedLandUseClass;
+  basis: ParkingRuleBasis;
+  standardRatio: number;
+  pt1Ratio: number;
+  pt2Ratio: number;
+  citation: string;
+}
+
 export interface DmsZoneRules {
   code: string;
   name: string;
@@ -86,13 +103,10 @@ export interface DmsZoneRules {
   maxFloorFactor?: number;
   maxCoveragePct?: number;
   maxHeightM?: number;
+  heightItemReference?: string;
   streetSetbackM?: number;
   commonSetbackM?: number;
-  parkingRules?: {
-    standardRatio?: number;
-    pt1Ratio?: number;
-    pt2Ratio?: number;
-  };
+  parkingRules?: DmsZoneParkingRules;
 }
 
 export type RegulatoryStatus =
@@ -244,9 +258,17 @@ export const DMS_2015_RULES_MATRIX: Record<string, DmsZoneRules> = {
     maxFloorFactor: 1.0,
     maxCoveragePct: 50,
     maxHeightM: 10.0,
+    heightItemReference: 'CoCT MPBL Item 22 Height Regulations',
     streetSetbackM: 3.5,
     commonSetbackM: 3.0,
-    parkingRules: { standardRatio: 1.0, pt1Ratio: 0.5, pt2Ratio: 0.0 },
+    parkingRules: {
+      defaultLandUseClass: 'dwelling_house',
+      basis: 'per_erf_threshold',
+      standardRatio: 2.0,
+      pt1Ratio: 1.0,
+      pt2Ratio: 0.0,
+      citation: DMS_ITEM_137_PARKING_CITATION,
+    },
   },
 
   SR2: {
@@ -290,6 +312,15 @@ export const DMS_2015_RULES_MATRIX: Record<string, DmsZoneRules> = {
     maxFloorFactor: 1.0,
     maxCoveragePct: 80,
     maxHeightM: 8.0,
+    heightItemReference: 'CoCT MPBL Item 27 Height Regulations',
+    parkingRules: {
+      defaultLandUseClass: 'dwelling_house',
+      basis: 'per_erf_threshold',
+      standardRatio: 2.0,
+      pt1Ratio: 1.0,
+      pt2Ratio: 0.0,
+      citation: DMS_ITEM_137_PARKING_CITATION,
+    },
   },
 
   GR1: {
@@ -325,6 +356,15 @@ export const DMS_2015_RULES_MATRIX: Record<string, DmsZoneRules> = {
     maxFloorFactor: 0.75,
     maxCoveragePct: 50,
     maxHeightM: 8.5,
+    heightItemReference: 'CoCT MPBL Item 35 Height Regulations',
+    parkingRules: {
+      defaultLandUseClass: 'flats',
+      basis: 'per_unit',
+      standardRatio: 2.0,
+      pt1Ratio: 1.25,
+      pt2Ratio: 0.0,
+      citation: DMS_ITEM_137_PARKING_CITATION,
+    },
   },
 
   GR2: {
@@ -368,6 +408,15 @@ export const DMS_2015_RULES_MATRIX: Record<string, DmsZoneRules> = {
     maxFloorFactor: 1.0,
     maxCoveragePct: 60,
     maxHeightM: 15.0,
+    heightItemReference: 'CoCT MPBL Item 41 Height Regulations',
+    parkingRules: {
+      defaultLandUseClass: 'flats',
+      basis: 'per_unit',
+      standardRatio: 2.0,
+      pt1Ratio: 1.25,
+      pt2Ratio: 0.0,
+      citation: DMS_ITEM_137_PARKING_CITATION,
+    },
   },
 
   GR4: {
@@ -409,6 +458,15 @@ export const DMS_2015_RULES_MATRIX: Record<string, DmsZoneRules> = {
     maxFloorFactor: 1.5,
     maxCoveragePct: 60,
     maxHeightM: 24.0,
+    heightItemReference: 'CoCT MPBL Item 41 Height Regulations',
+    parkingRules: {
+      defaultLandUseClass: 'flats',
+      basis: 'per_unit',
+      standardRatio: 2.0,
+      pt1Ratio: 1.25,
+      pt2Ratio: 0.0,
+      citation: DMS_ITEM_137_PARKING_CITATION,
+    },
   },
 
   GB1: {
@@ -455,6 +513,15 @@ export const DMS_2015_RULES_MATRIX: Record<string, DmsZoneRules> = {
     maxFloorFactor: 1.5,
     maxCoveragePct: 100,
     maxHeightM: 15.0,
+    heightItemReference: 'CoCT MPBL Item 61 Height Regulations',
+    parkingRules: {
+      defaultLandUseClass: 'office',
+      basis: 'per_100sqm_gla',
+      standardRatio: 4.0,
+      pt1Ratio: 2.0,
+      pt2Ratio: 0.0,
+      citation: DMS_ITEM_137_PARKING_CITATION,
+    },
   },
 
   GB4: {
@@ -499,6 +566,15 @@ export const DMS_2015_RULES_MATRIX: Record<string, DmsZoneRules> = {
     maxFloorFactor: 2.0,
     maxCoveragePct: 100,
     maxHeightM: 25.0,
+    heightItemReference: 'CoCT MPBL Item 61 Height Regulations',
+    parkingRules: {
+      defaultLandUseClass: 'office',
+      basis: 'per_100sqm_gla',
+      standardRatio: 4.0,
+      pt1Ratio: 2.0,
+      pt2Ratio: 0.0,
+      citation: DMS_ITEM_137_PARKING_CITATION,
+    },
   },
 
   GB7: {
@@ -538,6 +614,15 @@ export const DMS_2015_RULES_MATRIX: Record<string, DmsZoneRules> = {
     maxFloorFactor: 12.0,
     maxCoveragePct: 100,
     maxHeightM: 60.0,
+    heightItemReference: 'CoCT MPBL Item 61 Height Regulations',
+    parkingRules: {
+      defaultLandUseClass: 'office',
+      basis: 'per_100sqm_gla',
+      standardRatio: 4.0,
+      pt1Ratio: 2.0,
+      pt2Ratio: 0.0,
+      citation: DMS_ITEM_137_PARKING_CITATION,
+    },
   },
 
   MU1: {
@@ -576,6 +661,15 @@ export const DMS_2015_RULES_MATRIX: Record<string, DmsZoneRules> = {
     maxFloorFactor: 1.5,
     maxCoveragePct: 75,
     maxHeightM: 15.0,
+    heightItemReference: 'CoCT MPBL Item 64 Height Regulations',
+    parkingRules: {
+      defaultLandUseClass: 'office',
+      basis: 'per_100sqm_gla',
+      standardRatio: 4.0,
+      pt1Ratio: 2.0,
+      pt2Ratio: 0.0,
+      citation: DMS_ITEM_137_PARKING_CITATION,
+    },
   },
 
   MU2: {
@@ -614,6 +708,15 @@ export const DMS_2015_RULES_MATRIX: Record<string, DmsZoneRules> = {
     maxFloorFactor: 4.0,
     maxCoveragePct: 100,
     maxHeightM: 25.0,
+    heightItemReference: 'CoCT MPBL Item 64 Height Regulations',
+    parkingRules: {
+      defaultLandUseClass: 'office',
+      basis: 'per_100sqm_gla',
+      standardRatio: 4.0,
+      pt1Ratio: 2.0,
+      pt2Ratio: 0.0,
+      citation: DMS_ITEM_137_PARKING_CITATION,
+    },
   },
 
   GI1: {
@@ -662,6 +765,15 @@ export const DMS_2015_RULES_MATRIX: Record<string, DmsZoneRules> = {
     maxFloorFactor: 1.5,
     maxCoveragePct: 75,
     maxHeightM: 18.0,
+    heightItemReference: 'CoCT MPBL Item 68 Height Regulations',
+    parkingRules: {
+      defaultLandUseClass: 'industry',
+      basis: 'per_100sqm_gla',
+      standardRatio: 2.0,
+      pt1Ratio: 1.0,
+      pt2Ratio: 0.0,
+      citation: DMS_ITEM_137_PARKING_CITATION,
+    },
   },
 
   GI2: {
@@ -704,6 +816,15 @@ export const DMS_2015_RULES_MATRIX: Record<string, DmsZoneRules> = {
     maxFloorFactor: 2.0,
     maxCoveragePct: 75,
     maxHeightM: 25.0,
+    heightItemReference: 'CoCT MPBL Item 68 Height Regulations',
+    parkingRules: {
+      defaultLandUseClass: 'industry',
+      basis: 'per_100sqm_gla',
+      standardRatio: 2.0,
+      pt1Ratio: 1.0,
+      pt2Ratio: 0.0,
+      citation: DMS_ITEM_137_PARKING_CITATION,
+    },
   },
 };
 

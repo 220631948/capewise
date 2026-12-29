@@ -33,6 +33,8 @@
  *   - ./permitwiseRouteHelpers (validatePermitwiseSg26Param, findParcelInStore, sendMissingParcelFactsResponse)
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Delegated calculateDmsParkingRequirement to shared dmsItem137ParkingMatrix
+ *     for accurate DMS Chapter 15, Item 137 flats and restaurant ratios and citations.
  *   - 2026-10-28: Caller labels and synthetic store facts cannot assert authority;
  *     stored scenario flags take precedence over conflicting caller flags.
  *   - 2026-10-27: Store-backed evidence is badged honestly rather than relabelled.
@@ -65,6 +67,12 @@
  */
 
 import { DMS_2015_RULES_MATRIX } from './dms2015RulesMatrix';
+import {
+  calculateDmsItem137Parking,
+  DMS_ITEM_137_PARKING_CITATION,
+  type ParkingZone,
+  type ProposedLandUseClass,
+} from './dmsItem137ParkingMatrix';
 import { StatutoryHardBlockerService } from './StatutoryHardBlockerService';
 import { isValidSg26 as isCanonicalSg26 } from './sg26';
 import { resolvePermitwiseRouteAuth } from './permitwiseRouteAuth';
@@ -81,22 +89,13 @@ export function isValidSg26(code: string): boolean {
   return isCanonicalSg26(code, { allowDemoFixtureId: true });
 }
 
-export type ParkingZone = 'STANDARD' | 'PT1' | 'PT2';
+export type { ParkingZone, ProposedLandUseClass };
 export type InfrastructureTier =
   | 'OPTIMAL'
   | 'ADEQUATE'
   | 'CONSTRAINED'
   | 'CRITICAL_MORATORIUM';
 export type SynergyTier = 'HIGH' | 'MODERATE' | 'LOW';
-
-export type ProposedLandUseClass =
-  | 'dwelling_house'
-  | 'second_dwelling'
-  | 'flats'
-  | 'office'
-  | 'retail'
-  | 'restaurant'
-  | 'industry';
 
 export type DimensionSource =
   | 'AUTHORITATIVE'
@@ -263,142 +262,18 @@ export class OpportunityScoringService {
     effectiveBayRequirement: number;
     citation: string;
   } {
-    let standard: number;
-    let effective: number;
-    let reliefFactor: number;
-    let citation: string;
-
-    switch (landUse) {
-      case 'dwelling_house': {
-        standard = siteAreaSqm <= 350 ? 1 : 2;
-        if (parkingZone === 'PT2') {
-          effective = 0;
-          reliefFactor = 0.0;
-          citation = `DMS Table 13 (dwelling_house): PT2 zone exempts off-street parking (0 bays required vs ${standard} standard).`;
-        } else if (parkingZone === 'PT1') {
-          effective = Math.max(1, Math.ceil(standard * 0.5));
-          reliefFactor = 0.5;
-          citation = `DMS Table 13 (dwelling_house): PT1 zone grants 50% relief (effective ${effective} bay vs ${standard} standard).`;
-        } else {
-          effective = standard;
-          reliefFactor = 1.0;
-          citation = `DMS Table 13 (dwelling_house): Standard parking ratio requires ${standard} bay(s) for site area ${siteAreaSqm}m².`;
-        }
-        break;
-      }
-      case 'second_dwelling': {
-        standard = 1;
-        if (parkingZone === 'PT2') {
-          effective = 0;
-          reliefFactor = 0.0;
-          citation = 'DMS Table 13 (second_dwelling): PT2 zone exempts off-street parking (0 bays required vs 1 standard).';
-        } else if (parkingZone === 'PT1') {
-          effective = 1;
-          reliefFactor = 1.0;
-          citation = 'DMS Table 13 (second_dwelling): PT1 zone requires 1 bay.';
-        } else {
-          effective = 1;
-          reliefFactor = 1.0;
-          citation = 'DMS Table 13 (second_dwelling): Standard parking ratio requires 1 bay.';
-        }
-        break;
-      }
-      case 'flats': {
-        const units = Math.max(1, Math.floor(maxPermissibleGfaSqm / 80));
-        standard = Math.ceil(units * 1.25);
-        if (parkingZone === 'PT2') {
-          effective = 0;
-          reliefFactor = 0.0;
-          citation = `DMS Table 13 (flats): PT2 zone exempts off-street parking (0 bays required for ${units} estimated units).`;
-        } else if (parkingZone === 'PT1') {
-          effective = units;
-          reliefFactor = Math.round((units / standard) * 100) / 100;
-          citation = `DMS Table 13 (flats): PT1 zone reduces quota to 1 bay per unit (${units} bays vs ${standard} standard).`;
-        } else {
-          effective = standard;
-          reliefFactor = 1.0;
-          citation = `DMS Table 13 (flats): Standard parking ratio requires 1.25 bays per unit (${standard} bays for ${units} units).`;
-        }
-        break;
-      }
-      case 'office': {
-        standard = Math.ceil((maxPermissibleGfaSqm / 100) * 4);
-        if (parkingZone === 'PT2') {
-          effective = 0;
-          reliefFactor = 0.0;
-          citation = `DMS Table 13 (office): PT2 zone exempts off-street parking (0 bays required vs ${standard} standard).`;
-        } else if (parkingZone === 'PT1') {
-          effective = Math.ceil((maxPermissibleGfaSqm / 100) * 2);
-          reliefFactor = 0.5;
-          citation = `DMS Table 13 (office): PT1 zone reduces quota to 2 bays/100m² GFA (${effective} bays vs ${standard} standard).`;
-        } else {
-          effective = standard;
-          reliefFactor = 1.0;
-          citation = `DMS Table 13 (office): Standard parking ratio requires 4 bays/100m² GFA (${standard} bays).`;
-        }
-        break;
-      }
-      case 'retail': {
-        standard = Math.ceil((maxPermissibleGfaSqm / 100) * 4);
-        if (parkingZone === 'PT2') {
-          effective = 0;
-          reliefFactor = 0.0;
-          citation = `DMS Table 13 (retail): PT2 zone exempts off-street parking (0 bays required vs ${standard} standard).`;
-        } else if (parkingZone === 'PT1') {
-          effective = Math.ceil((maxPermissibleGfaSqm / 100) * 2);
-          reliefFactor = 0.5;
-          citation = `DMS Table 13 (retail): PT1 zone reduces quota to 2 bays/100m² GFA (${effective} bays vs ${standard} standard).`;
-        } else {
-          effective = standard;
-          reliefFactor = 1.0;
-          citation = `DMS Table 13 (retail): Standard parking ratio requires 4 bays/100m² GFA (${standard} bays).`;
-        }
-        break;
-      }
-      case 'restaurant': {
-        standard = Math.ceil(maxPermissibleGfaSqm / 25);
-        if (parkingZone === 'PT2') {
-          effective = 0;
-          reliefFactor = 0.0;
-          citation = `DMS Table 13 (restaurant): PT2 zone exempts off-street parking (0 bays required vs ${standard} standard).`;
-        } else if (parkingZone === 'PT1') {
-          effective = Math.ceil(maxPermissibleGfaSqm / 50);
-          reliefFactor = 0.5;
-          citation = `DMS Table 13 (restaurant): PT1 zone reduces quota to 1 bay/50m² GFA (${effective} bays vs ${standard} standard).`;
-        } else {
-          effective = standard;
-          reliefFactor = 1.0;
-          citation = `DMS Table 13 (restaurant): Standard parking ratio requires 1 bay/25m² GFA (${standard} bays).`;
-        }
-        break;
-      }
-      case 'industry': {
-        standard = Math.ceil((maxPermissibleGfaSqm / 100) * 2);
-        if (parkingZone === 'PT2') {
-          effective = 0;
-          reliefFactor = 0.0;
-          citation = `DMS Table 13 (industry): PT2 zone exempts off-street parking (0 bays required vs ${standard} standard).`;
-        } else if (parkingZone === 'PT1') {
-          effective = Math.ceil((maxPermissibleGfaSqm / 100) * 1);
-          reliefFactor = 0.5;
-          citation = `DMS Table 13 (industry): PT1 zone reduces quota to 1 bay/100m² GFA (${effective} bays vs ${standard} standard).`;
-        } else {
-          effective = standard;
-          reliefFactor = 1.0;
-          citation = `DMS Table 13 (industry): Standard parking ratio requires 2 bays/100m² GFA (${standard} bays).`;
-        }
-        break;
-      }
-      default: {
-        throw new Error(`Unsupported land use class for Table 13 parking calculation: ${landUse}`);
-      }
-    }
+    const result = calculateDmsItem137Parking({
+      landUse,
+      parkingZone,
+      siteAreaSqm: siteAreaSqm > 0 ? siteAreaSqm : undefined,
+      glaSqm: maxPermissibleGfaSqm,
+    });
 
     return {
-      standardBayRequirement: standard,
-      reliefFactor,
-      effectiveBayRequirement: effective,
-      citation,
+      standardBayRequirement: result.standardBayRequirement,
+      reliefFactor: result.reliefFactor,
+      effectiveBayRequirement: result.effectiveBayRequirement,
+      citation: result.citation,
     };
   }
 
@@ -450,17 +325,17 @@ export class OpportunityScoringService {
     let citation: string;
     if (parkingZone === 'PT2') {
       citation =
-        'PT2 area supplied by caller. No bay quota calculated: MPBL item 137 / DMS Table 13 requires a use-specific parking row and a verified PT-area designation.';
+        `PT2 area supplied by caller. No bay quota calculated: ${DMS_ITEM_137_PARKING_CITATION} (MPBL item 137 / DMS Table 13) requires a use-specific parking row and a verified PT-area designation.`;
     } else if (parkingZone === 'PT1') {
       citation =
-        'PT1 area supplied by caller. No bay quota calculated: MPBL item 137 / DMS Table 13 requirements vary by use and PT-area designation.';
+        `PT1 area supplied by caller. No bay quota calculated: ${DMS_ITEM_137_PARKING_CITATION} (MPBL item 137 / DMS Table 13) requirements vary by use and PT-area designation.`;
     } else {
       const isTransitProximate =
         typeof transitDistanceM === 'number' && Number.isFinite(transitDistanceM) && transitDistanceM >= 0 && transitDistanceM <= 500;
       const distMsg = isTransitProximate
         ? 'Caller-supplied transit distance is within the 500m opportunity-score heuristic.'
         : 'Caller-supplied transit distance is outside the 500m opportunity-score heuristic or unavailable.';
-      citation = `${distMsg} No statutory bay quota calculated: MPBL item 137 / DMS Table 13 is use-specific.`;
+      citation = `${distMsg} No statutory bay quota calculated: ${DMS_ITEM_137_PARKING_CITATION} (MPBL item 137 / DMS Table 13) is use-specific.`;
     }
 
     return {

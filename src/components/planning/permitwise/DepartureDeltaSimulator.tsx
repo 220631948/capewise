@@ -37,6 +37,8 @@
  *   Output: Real-time calculated departure variances, MPT risk profile, and blocker evaluations
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Replaced duplicated standardRatio parking check with shared Item 137
+ *     statutory limit from DepartureDeltaService evaluation deltas.
  *   - 2026-10-14: Created for PBI-027 / FEAT-PERM-002 Departure Delta Engine.
  *
  * AI AGENT NOTES:
@@ -156,6 +158,9 @@ export const DepartureDeltaSimulator: React.FC<DepartureDeltaSimulatorProps> = (
     simRoad,
     parcel.areaSqm,
   ]);
+
+  const parkingDelta = evaluation.deltas.find((d) => d.dimension === 'PARKING');
+  const requiredParkingBays = parkingDelta?.statutoryLimit ?? 0;
 
   // Color mappings for risk score
   const getScoreBadgeColor = (score: number, fatal: boolean) => {
@@ -496,9 +501,12 @@ export const DepartureDeltaSimulator: React.FC<DepartureDeltaSimulatorProps> = (
                 On-Site Parking Bays ({expectedUnits} units)
               </label>
               <div className="flex items-center gap-2">
+                <span className="text-surface-500 text-[11px]">
+                  Limit: {requiredParkingBays} bays
+                </span>
                 <span
                   className={`font-mono font-bold px-2 py-0.5 rounded ${
-                    proposedParkingBays < expectedUnits * (zoningRules.parkingRules?.standardRatio ?? 1.0)
+                    proposedParkingBays < requiredParkingBays
                       ? 'bg-state-error/10 text-state-error'
                       : 'bg-state-success/10 text-state-success'
                   }`}
@@ -511,7 +519,7 @@ export const DepartureDeltaSimulator: React.FC<DepartureDeltaSimulatorProps> = (
               id="input-parking"
               type="range"
               min="0"
-              max="30"
+              max={Math.max(30, requiredParkingBays)}
               step="1"
               value={proposedParkingBays}
               onChange={(e) => setProposedParkingBays(parseInt(e.target.value, 10))}

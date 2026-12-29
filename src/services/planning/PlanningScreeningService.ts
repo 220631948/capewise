@@ -37,6 +37,8 @@
  *     ScreeningAssessment with rule-by-rule evaluation and evidence audit trail
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Delegated MPBL-PARK-03 to shared dmsItem137ParkingMatrix and replaced
+ *     nonexistent parking by-law strings with CoCT MPBL Schedule 3 (DMS) Chapter 15, Item 137.
  *   - Created 2026-09-03 for CapeWise Urban Planning Intelligence.
  *   - Implements verified CoCT MPBL 2015/2019 parameters for SR1, GB1, MU, etc.
  *
@@ -48,6 +50,11 @@
 import { DevelopmentProposalInput, ScreeningAssessment, StatutoryRuleEvaluation, ScreeningStatus } from '@/types/planning';
 import { ErfRecord } from '@/types/spatial';
 import { HeritageService } from './HeritageService.ts';
+import {
+  calculateDmsItem137Parking,
+  DMS_ITEM_137_PARKING_CITATION,
+  inferDefaultLandUseClassForZone,
+} from '../permitwise/dmsItem137ParkingMatrix';
 
 interface ZoningSchemeParameters {
   maxFloorFactor: number;
@@ -194,8 +201,18 @@ export class PlanningScreeningService {
       });
     }
 
-    // Rule 3: Minimum Parking Allocation
-    const expectedBays = proposal.estimatedUnits ? Math.ceil(proposal.estimatedUnits * limits.minParkingBaysPerUnit) : 1;
+    // Rule 3: Minimum Parking Allocation (CoCT DMS Chapter 15, Item 137)
+    const parkingLandUse =
+      proposal.proposedLandUseClass ?? inferDefaultLandUseClassForZone(rawZoning);
+    const parkingZone = proposal.parkingZone ?? 'STANDARD';
+    const parkingCalc = calculateDmsItem137Parking({
+      landUse: parkingLandUse,
+      parkingZone,
+      siteAreaSqm: parcelAreaM2,
+      glaSqm: proposal.estimatedFloorAreaM2,
+      units: proposal.estimatedUnits,
+    });
+    const expectedBays = parkingCalc.effectiveBayRequirement;
     const providedBays = proposal.parkingBaysProvided ?? expectedBays;
     if (providedBays < expectedBays) {
       ruleEvaluations.push({
@@ -204,10 +221,10 @@ export class PlanningScreeningService {
         ruleVersion: '2024.1',
         category: 'parking',
         status: 'review_required',
-        thresholdValue: `${expectedBays} bays (${limits.minParkingBaysPerUnit} per unit)`,
+        thresholdValue: `${expectedBays} bays (${parkingCalc.basisDescription})`,
         proposedValue: `${providedBays} bays`,
         message: `Provided parking shortfall of ${expectedBays - providedBays} bay(s).`,
-        policyReference: 'CoCT Parking Minimum Standards By-Law (2020 Amendment)',
+        policyReference: DMS_ITEM_137_PARKING_CITATION,
         recommendedFollowUp: 'Determine if PT1 or PT2 public transport priority zone applies to permit reduced parking ratios.'
       });
     } else {
@@ -220,7 +237,7 @@ export class PlanningScreeningService {
         thresholdValue: `${expectedBays} bays`,
         proposedValue: `${providedBays} bays`,
         message: 'Parking provision meets or exceeds statutory municipal minimum.',
-        policyReference: 'CoCT Parking Minimum Standards By-Law',
+        policyReference: DMS_ITEM_137_PARKING_CITATION,
         recommendedFollowUp: 'Ensure bay dimensions comply with 5.0m x 2.5m standard.'
       });
     }
