@@ -33,6 +33,7 @@
 
 import { test, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
@@ -46,8 +47,38 @@ import {
   type AreaSummaryBigQueryClientLike,
   type AreaSummaryBigQueryQueryOptions,
 } from './areaSummaryRoutes.ts';
+import {
+  computeSrtmTerrainStats,
+  resetEarthEngineCachesForTests,
+  type EarthEngineTerrainStats,
+} from '../earthEngineService.ts';
 import { BIGQUERY_MAX_BYTES_BILLED } from './bigqueryAnalyticsRoutes.ts';
 import { QUOTA_RESPONSES, TENANT_DAILY_GEMINI_LIMIT } from '../quota/tenantQuotaGuard.ts';
+
+const realFetch = globalThis.fetch;
+
+const { privateKey: TEST_EE_RSA_KEY } = crypto.generateKeyPairSync('rsa', {
+  modulusLength: 2048,
+  privateKeyEncoding: { type: 'pkcs8', format: 'pem' },
+  publicKeyEncoding: { type: 'spki', format: 'pem' },
+});
+
+function buildMockTerrainNpy(samples: Array<{ elevation: number; slope: number }>): ArrayBuffer {
+  const headerDict = `{'descr': [('elevation', '<f4'), ('slope', '<f4')], 'fortran_order': False, 'shape': (${samples.length},), }`;
+  const padLen = 16 - ((10 + headerDict.length + 1) % 16);
+  const headerStr = headerDict + ' '.repeat(padLen === 16 ? 0 : padLen) + '\n';
+  const headerBytes = Buffer.from(headerStr, 'latin1');
+  const dataBytes = Buffer.alloc(samples.length * 8);
+  samples.forEach((s, idx) => {
+    dataBytes.writeFloatLE(s.elevation, idx * 8);
+    dataBytes.writeFloatLE(s.slope, idx * 8 + 4);
+  });
+  const magic = Buffer.from([0x93, 0x4e, 0x55, 0x4d, 0x50, 0x59, 0x01, 0x00]);
+  const lenBuf = Buffer.alloc(2);
+  lenBuf.writeUInt16LE(headerBytes.length, 0);
+  const full = Buffer.concat([magic, lenBuf, headerBytes, dataBytes]);
+  return full.buffer.slice(full.byteOffset, full.byteOffset + full.byteLength);
+}
 
 const VALID_CAPE_TOWN_BBOX = [18.35, -34.05, 18.55, -33.85];
 const FIXED_DATE = new Date('2026-12-26T12:00:00.000Z');
@@ -110,6 +141,8 @@ interface StartServerOptions {
   bqError?: Error;
   geminiError?: Error;
   rateLimitMax?: number;
+  isEarthEngineConfigured?: () => boolean;
+  computeTerrainStats?: (bbox: [number, number, number, number]) => Promise<EarthEngineTerrainStats>;
 }
 
 async function startTestServer(opts: StartServerOptions = {}) {
@@ -166,7 +199,8 @@ async function startTestServer(opts: StartServerOptions = {}) {
       },
       createBigQueryClient: () => mockBqClient,
       getGeminiApiKey: () => ('geminiApiKey' in opts ? opts.geminiApiKey : 'test-gemini-key'),
-      getEarthEngineApiKey: () => undefined,
+      isEarthEngineConfigured: opts.isEarthEngineConfigured ?? (() => false),
+      computeTerrainStats: opts.computeTerrainStats,
       generateSummary: async ({ prompt }) => {
         capturedPrompts.push(prompt);
         if (opts.geminiError) {
@@ -194,6 +228,8 @@ async function startTestServer(opts: StartServerOptions = {}) {
 }
 
 afterEach(() => {
+  globalThis.fetch = realFetch;
+  resetEarthEngineCachesForTests();
   server?.close();
   server = undefined;
 });
@@ -407,4 +443,153 @@ test('server.ts mounts geminiLimiter ahead of requireAuth() on POST /api/analyti
   assert.ok(limiterIdx !== -1, 'geminiLimiter must be mounted on POST /api/analytics/area-summary');
   assert.ok(authIdx !== -1, 'requireAuth() must be mounted on POST /api/analytics/area-summary');
   assert.ok(limiterIdx < authIdx, 'geminiLimiter must be mounted ahead of requireAuth()');
+});
+
+test('computes real SRTM average elevation and maximum slope via GEE computePixels when configured', async () => {
+  const saJson = JSON.stringify({
+    type: 'service_account',
+    project_id: 'capewise-terrain-test',
+    client_email: 'terrain@capewise-terrain-test.iam.gserviceaccount.com',
+    private_key: TEST_EE_RSA_KEY,
+    token_uri: 'https://oauth2.googleapis.com/token',
+  });
+
+  const npyBuffer = buildMockTerrainNpy([
+    { elevation: 100.0, slope: 5.5 },
+    { elevation: 200.0, slope: 28.4 },
+    { elevation: 150.0, slope: 12.1 },
+    { elevation: Number.NaN, slope: Number.NaN },
+  ]);
+
+  const outbound: Array<{ url: string; auth: string | null; body?: string }> = [];
+  globalThis.fetch = (async (input: unknown, init?: RequestInit) => {
+    const url = String(input);
+    const headers = new Headers(init?.headers);
+    outbound.push({
+      url,
+      auth: headers.get('authorization'),
+      body: typeof init?.body === 'string' ? init.body : undefined,
+    });
+    if (url === 'https://oauth2.googleapis.com/token') {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({ access_token: 'terrain-bearer-tok', expires_in: 3600 }),
+      };
+    }
+    if (url === 'https://earthengine.googleapis.com/v1/projects/capewise-terrain-test/image:computePixels') {
+      return {
+        ok: true,
+        status: 200,
+        arrayBuffer: async () => npyBuffer,
+      };
+    }
+    return realFetch(input as RequestInfo, init);
+  }) as unknown as typeof fetch;
+
+  const { baseUrl, capturedPrompts } = await startTestServer({
+    isEarthEngineConfigured: () => true,
+    computeTerrainStats: (bbox) =>
+      computeSrtmTerrainStats(bbox, { env: { EE_SERVICE_ACCOUNT: saJson } }),
+  });
+
+  const resp = await realFetch(`${baseUrl}/api/analytics/area-summary`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ bbox: VALID_CAPE_TOWN_BBOX }),
+  });
+
+  assert.equal(resp.status, 200);
+  const body = (await resp.json()) as {
+    success: boolean;
+    summary: string;
+    data: {
+      terrainStats: {
+        avgElevation: number;
+        maxSlope: number;
+        provenance: string;
+        dataset: string;
+        sampleCount: number;
+        configured: boolean;
+        status: string;
+      };
+    };
+  };
+
+  assert.equal(body.success, true);
+  assert.equal(body.data.terrainStats.configured, true);
+  assert.equal(body.data.terrainStats.status, 'ok');
+  assert.equal(body.data.terrainStats.avgElevation, 150);
+  assert.equal(body.data.terrainStats.maxSlope, 28.4);
+  assert.equal(body.data.terrainStats.sampleCount, 3);
+  assert.equal(body.data.terrainStats.dataset, 'USGS/SRTMGL1_003');
+  assert.equal(body.data.terrainStats.provenance, 'google-earth-engine-srtm-compute-pixels');
+  assert.ok(!JSON.stringify(body).includes('earth-engine-not-implemented'));
+  assert.ok(!JSON.stringify(body).includes('terrain computation not implemented'));
+
+  const computeCall = outbound.find((c) => c.url.includes(':computePixels'));
+  assert.ok(computeCall, 'expected outbound GEE image:computePixels request');
+  assert.equal(computeCall.auth, 'Bearer terrain-bearer-tok');
+  const parsedBody = JSON.parse(computeCall.body ?? '{}');
+  assert.equal(parsedBody.fileFormat, 'NPY');
+  assert.equal(parsedBody.grid.crsCode, 'EPSG:4326');
+  assert.equal(parsedBody.grid.affineTransform.translateX, VALID_CAPE_TOWN_BBOX[0]);
+  assert.equal(parsedBody.grid.affineTransform.translateY, VALID_CAPE_TOWN_BBOX[3]);
+  assert.equal(capturedPrompts.length, 1);
+});
+
+test('keeps Gemini summary working when Earth Engine terrain computation fails or is unconfigured', async () => {
+  // 1. Unconfigured -> honest unconfigured state, no placeholder strings
+  {
+    const { baseUrl } = await startTestServer({ isEarthEngineConfigured: () => false });
+    const resp = await realFetch(`${baseUrl}/api/analytics/area-summary`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ bbox: VALID_CAPE_TOWN_BBOX }),
+    });
+    assert.equal(resp.status, 200);
+    const body = (await resp.json()) as {
+      success: boolean;
+      summary: string;
+      data: { terrainStats: { avgElevation: unknown; maxSlope: unknown; configured: boolean; status: string; provenance: string } };
+    };
+    assert.equal(body.success, true);
+    assert.equal(body.summary, 'Concise Cape Town geospatial summary.');
+    assert.equal(body.data.terrainStats.configured, false);
+    assert.equal(body.data.terrainStats.status, 'unconfigured');
+    assert.equal(body.data.terrainStats.avgElevation, null);
+    assert.equal(body.data.terrainStats.maxSlope, null);
+    assert.equal(body.data.terrainStats.provenance, 'earth-engine-unconfigured');
+  }
+
+  server?.close();
+  server = undefined;
+
+  // 2. Configured but computePixels times out/fails -> degrades gracefully without blocking Gemini
+  {
+    const { baseUrl } = await startTestServer({
+      isEarthEngineConfigured: () => true,
+      computeTerrainStats: async () => {
+        throw new Error('upstream timeout');
+      },
+    });
+    const resp = await realFetch(`${baseUrl}/api/analytics/area-summary`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ bbox: VALID_CAPE_TOWN_BBOX }),
+    });
+    assert.equal(resp.status, 200);
+    const body = (await resp.json()) as {
+      success: boolean;
+      summary: string;
+      data: { terrainStats: { avgElevation: unknown; maxSlope: unknown; configured: boolean; status: string; provenance: string } };
+    };
+    assert.equal(body.success, true);
+    assert.equal(body.summary, 'Concise Cape Town geospatial summary.');
+    assert.equal(body.data.terrainStats.configured, true);
+    assert.equal(body.data.terrainStats.status, 'unavailable');
+    assert.equal(body.data.terrainStats.avgElevation, null);
+    assert.equal(body.data.terrainStats.maxSlope, null);
+    assert.equal(body.data.terrainStats.provenance, 'earth-engine-unavailable');
+  }
 });

@@ -312,9 +312,11 @@ export const AreaDetailPage = () => {
             terrainStats:
               rawData.terrainStats && typeof rawData.terrainStats === 'object'
                 ? (rawData.terrainStats as {
-                    avgElevation?: string;
-                    maxSlope?: string;
+                    avgElevation?: number | string | null;
+                    maxSlope?: number | string | null;
                     provenance?: string;
+                    status?: string;
+                    message?: string;
                   })
                 : undefined,
             bigquery: typeof rawData.bigquery === 'string' ? rawData.bigquery : undefined,

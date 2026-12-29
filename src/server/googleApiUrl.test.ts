@@ -50,7 +50,9 @@ import {
   buildElevationUrl,
   buildPlaceDetailUrl,
   buildPlacePhotoUrl,
+  buildEarthEngineCreateMapUrl,
   buildEarthEngineTileUrl,
+  buildEarthEngineComputePixelsUrl,
   buildPlacesNearbyCacheKey,
 } from './googleApiUrl.ts';
 
@@ -261,21 +263,34 @@ test('buildPlacePhotoUrl constructs verified maps.googleapis.com photo URL and r
   );
 });
 
-test('resolveEarthEngineMapId and buildEarthEngineTileUrl construct verified earthengine URLs and reject traversal', () => {
+test('resolveEarthEngineMapId and GEE REST v1 URL builders construct verified URLs and reject traversal/unknown layers', () => {
   assert.equal(resolveEarthEngineMapId('2021'), 'landsat-annual-2021');
   assert.equal(resolveEarthEngineMapId('landsat-annual'), 'landsat-annual-2024');
   assert.equal(resolveEarthEngineMapId('sentinel2-ndvi'), 'sentinel2-ndvi');
+  assert.equal(resolveEarthEngineMapId('dynamic-world-landcover'), 'dynamic-world-landcover');
+  assert.equal(resolveEarthEngineMapId('srtm-elevation'), 'srtm-elevation');
 
-  const url = buildEarthEngineTileUrl({
-    mapId: resolveEarthEngineMapId('2021'),
+  assert.equal(
+    buildEarthEngineCreateMapUrl({ projectId: 'capewise-gee-prod' }),
+    'https://earthengine.googleapis.com/v1/projects/capewise-gee-prod/maps',
+  );
+
+  const tileUrl = buildEarthEngineTileUrl({
+    projectId: 'capewise-gee-prod',
+    mapId: 'a1b2c3d4e5f6',
     z: '12',
     x: '2000',
     y: '1300',
-    apiKey: TEST_KEY,
   });
   assert.equal(
-    url,
-    `https://earthengine.googleapis.com/v1beta/projects/earthengine-public/maps/landsat-annual-2021/tiles/12/2000/1300?key=${TEST_KEY}`,
+    tileUrl,
+    'https://earthengine.googleapis.com/v1/projects/capewise-gee-prod/maps/a1b2c3d4e5f6/tiles/12/2000/1300',
+  );
+  assert.ok(!tileUrl.includes('key='), 'OAuth2 GEE tile URL must not include a query API key');
+
+  assert.equal(
+    buildEarthEngineComputePixelsUrl({ projectId: 'capewise-gee-prod' }),
+    'https://earthengine.googleapis.com/v1/projects/capewise-gee-prod/image:computePixels',
   );
 
   assert.throws(
@@ -283,8 +298,31 @@ test('resolveEarthEngineMapId and buildEarthEngineTileUrl construct verified ear
     GoogleApiValidationError,
   );
   assert.throws(
-    () => buildEarthEngineTileUrl({ mapId: '../../canary-proj/maps/canary', z: '1', x: '2', y: '3', apiKey: TEST_KEY }),
-    (err: any) => err instanceof GoogleApiValidationError && !err.message.includes(TEST_KEY),
+    () => resolveEarthEngineMapId('dynamic-world'),
+    GoogleApiValidationError,
+  );
+  assert.throws(
+    () => resolveEarthEngineMapId('1800'),
+    GoogleApiValidationError,
+  );
+  assert.throws(
+    () =>
+      buildEarthEngineTileUrl({
+        projectId: 'capewise-gee-prod',
+        mapId: '../../canary-proj/maps/canary',
+        z: '1',
+        x: '2',
+        y: '3',
+      }),
+    GoogleApiValidationError,
+  );
+  assert.throws(
+    () => buildEarthEngineCreateMapUrl({ projectId: '../evil-project' }),
+    GoogleApiValidationError,
+  );
+  assert.throws(
+    () => buildEarthEngineComputePixelsUrl({ projectId: 'proj?extra=1' }),
+    GoogleApiValidationError,
   );
 });
 

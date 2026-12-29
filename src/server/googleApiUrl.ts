@@ -213,18 +213,48 @@ export function validatePhotoMaxWidth(
   return parsed;
 }
 
+const SUPPORTED_EARTH_ENGINE_LAYERS = new Set([
+  'sentinel2-ndvi',
+  'dynamic-world-landcover',
+  'srtm-elevation',
+  'landsat-annual',
+]);
+
+export const MIN_LANDSAT_YEAR = 1972;
+export const MAX_LANDSAT_YEAR = 2100;
+
+const CANONICAL_LANDSAT_ANNUAL_PATTERN = /^landsat-annual-(\d{4})$/;
+
 /**
- * Validate and resolve an Earth Engine layerOrYear route parameter to its
- * upstream public mapId.
+ * Validate and normalize an Earth Engine layerOrYear route parameter to its
+ * canonical cache key (`sentinel2-ndvi`, `dynamic-world-landcover`,
+ * `srtm-elevation`, or `landsat-annual-<YYYY>`).
  */
 export function resolveEarthEngineMapId(rawLayerOrYear: unknown): string {
   const layerKey = validateSingleSegmentId(rawLayerOrYear, 'layerOrYear', 256);
-  const mapId = FOUR_DIGIT_YEAR_PATTERN.test(layerKey)
-    ? `landsat-annual-${layerKey}`
-    : layerKey === 'landsat-annual'
-    ? 'landsat-annual-2024'
-    : layerKey;
-  return validateSingleSegmentId(mapId, 'mapId', 256);
+  if (FOUR_DIGIT_YEAR_PATTERN.test(layerKey)) {
+    const year = Number(layerKey);
+    if (year < MIN_LANDSAT_YEAR || year > MAX_LANDSAT_YEAR) {
+      throw new GoogleApiValidationError(
+        `Invalid layerOrYear: Landsat year must be between ${MIN_LANDSAT_YEAR} and ${MAX_LANDSAT_YEAR}.`,
+      );
+    }
+    return `landsat-annual-${layerKey}`;
+  }
+  const canonicalMatch = CANONICAL_LANDSAT_ANNUAL_PATTERN.exec(layerKey);
+  if (canonicalMatch) {
+    const year = Number(canonicalMatch[1]);
+    if (year < MIN_LANDSAT_YEAR || year > MAX_LANDSAT_YEAR) {
+      throw new GoogleApiValidationError(
+        `Invalid layerOrYear: Landsat year must be between ${MIN_LANDSAT_YEAR} and ${MAX_LANDSAT_YEAR}.`,
+      );
+    }
+    return layerKey;
+  }
+  if (!SUPPORTED_EARTH_ENGINE_LAYERS.has(layerKey)) {
+    throw new GoogleApiValidationError('Invalid layerOrYear: unsupported Earth Engine layer.');
+  }
+  return layerKey === 'landsat-annual' ? 'landsat-annual-2024' : layerKey;
 }
 
 export function buildMapsTileUrl(params: {
@@ -277,24 +307,52 @@ export function buildPlacePhotoUrl(params: {
   return assertUrlContract(url, 'https://maps.googleapis.com', '/maps/api/place/photo', true);
 }
 
+export function buildEarthEngineCreateMapUrl(params: { projectId: unknown }): string {
+  const projectId = validateSingleSegmentId(params.projectId, 'projectId', 128);
+  const url = new URL(
+    `/v1/projects/${encodeURIComponent(projectId)}/maps`,
+    'https://earthengine.googleapis.com',
+  );
+  return assertUrlContract(
+    url,
+    'https://earthengine.googleapis.com',
+    `/v1/projects/${encodeURIComponent(projectId)}/maps`,
+    true,
+  );
+}
+
 export function buildEarthEngineTileUrl(params: {
+  projectId: unknown;
   mapId: unknown;
   z: unknown;
   x: unknown;
   y: unknown;
-  apiKey: string;
 }): string {
+  const projectId = validateSingleSegmentId(params.projectId, 'projectId', 128);
   const mapId = validateSingleSegmentId(params.mapId, 'mapId', 256);
   const { z, x, y } = validateTileCoords(params.z, params.x, params.y);
   const url = new URL(
-    `/v1beta/projects/earthengine-public/maps/${encodeURIComponent(mapId)}/tiles/${encodeURIComponent(String(z))}/${encodeURIComponent(String(x))}/${encodeURIComponent(String(y))}`,
+    `/v1/projects/${encodeURIComponent(projectId)}/maps/${encodeURIComponent(mapId)}/tiles/${encodeURIComponent(String(z))}/${encodeURIComponent(String(x))}/${encodeURIComponent(String(y))}`,
     'https://earthengine.googleapis.com',
   );
-  url.searchParams.set('key', params.apiKey);
   return assertUrlContract(
     url,
     'https://earthengine.googleapis.com',
-    '/v1beta/projects/earthengine-public/maps/',
+    `/v1/projects/${encodeURIComponent(projectId)}/maps/`,
+  );
+}
+
+export function buildEarthEngineComputePixelsUrl(params: { projectId: unknown }): string {
+  const projectId = validateSingleSegmentId(params.projectId, 'projectId', 128);
+  const url = new URL(
+    `/v1/projects/${encodeURIComponent(projectId)}/image:computePixels`,
+    'https://earthengine.googleapis.com',
+  );
+  return assertUrlContract(
+    url,
+    'https://earthengine.googleapis.com',
+    `/v1/projects/${encodeURIComponent(projectId)}/image:computePixels`,
+    true,
   );
 }
 

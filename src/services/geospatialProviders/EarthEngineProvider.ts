@@ -91,7 +91,7 @@ export class EarthEngineProvider implements GeospatialDataProvider {
         data.message ||
         (this.isConfiguredOnServer
           ? 'Google Earth Engine active and configured on backend'
-          : 'Server-side GEE Service Account unconfigured. Real-time satellite tiles require GOOGLE_EARTH_ENGINE_API in backend .env.');
+          : 'Server-side GEE Service Account unconfigured. Real-time satellite tiles require EE_SERVICE_ACCOUNT in backend .env.');
 
       return {
         status: this.isConfiguredOnServer ? 'ready' : 'unconfigured',
@@ -134,7 +134,7 @@ export class EarthEngineProvider implements GeospatialDataProvider {
         isConfigured: this.isConfiguredOnServer,
         unconfiguredReason: this.isConfiguredOnServer
           ? undefined
-          : 'Server-side GEE Service Account Unconfigured. Set GOOGLE_EARTH_ENGINE_API in .env.',
+          : 'Server-side GEE Service Account Unconfigured. Set EE_SERVICE_ACCOUNT in .env.',
         featureCountEstimate: '10m Continuous Raster',
         featured: true,
         tileUrlTemplate: '/api/earth-engine/tiles/sentinel2-ndvi/{z}/{x}/{y}',
@@ -171,10 +171,10 @@ export class EarthEngineProvider implements GeospatialDataProvider {
         isConfigured: this.isConfiguredOnServer,
         unconfiguredReason: this.isConfiguredOnServer
           ? undefined
-          : 'Server-side GEE Service Account Unconfigured. Set GOOGLE_EARTH_ENGINE_API in .env.',
+          : 'Server-side GEE Service Account Unconfigured. Set EE_SERVICE_ACCOUNT in .env.',
         featureCountEstimate: '10m Pixel Classification',
         featured: true,
-        tileUrlTemplate: '/api/earth-engine/tiles/dynamic-world/{z}/{x}/{y}',
+        tileUrlTemplate: '/api/earth-engine/tiles/dynamic-world-landcover/{z}/{x}/{y}',
         metadata: {
           id: 'dynamic-world-landcover',
           title: 'Dynamic World 10m Land Use & Land Cover',
@@ -208,7 +208,7 @@ export class EarthEngineProvider implements GeospatialDataProvider {
         isConfigured: this.isConfiguredOnServer,
         unconfiguredReason: this.isConfiguredOnServer
           ? undefined
-          : 'Server-side GEE Service Account Unconfigured. Set GOOGLE_EARTH_ENGINE_API in .env.',
+          : 'Server-side GEE Service Account Unconfigured. Set EE_SERVICE_ACCOUNT in .env.',
         featureCountEstimate: '30m Gridded Elevation',
         featured: false,
         tileUrlTemplate: '/api/earth-engine/tiles/srtm-elevation/{z}/{x}/{y}',
@@ -245,7 +245,7 @@ export class EarthEngineProvider implements GeospatialDataProvider {
         isConfigured: this.isConfiguredOnServer,
         unconfiguredReason: this.isConfiguredOnServer
           ? undefined
-          : 'Server-side GEE Service Account Unconfigured. Set GOOGLE_EARTH_ENGINE_API in .env.',
+          : 'Server-side GEE Service Account Unconfigured. Set EE_SERVICE_ACCOUNT in .env.',
         featureCountEstimate: '30m Time Series',
         featured: false,
         tileUrlTemplate: '/api/earth-engine/tiles/2024/{z}/{x}/{y}',

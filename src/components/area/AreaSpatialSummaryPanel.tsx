@@ -57,9 +57,11 @@ export interface AreaSummaryResponseData {
   data: {
     bbox: [number, number, number, number];
     terrainStats?: {
-      avgElevation?: string;
-      maxSlope?: string;
+      avgElevation?: number | string | null;
+      maxSlope?: number | string | null;
       provenance?: string;
+      status?: string;
+      message?: string;
     };
     bigquery?: string;
   };
@@ -234,10 +236,19 @@ export const AreaSpatialSummaryPanel: React.FC<AreaSpatialSummaryPanelProps> = (
               <p className="text-xs font-mono text-surface-800">
                 [{state.result.data.bbox.map((n) => Number(n).toFixed(4)).join(', ')}]
               </p>
-              {state.result.data.terrainStats?.avgElevation && (
-                <p className="text-xs text-surface-500 pt-1">
-                  Terrain: {state.result.data.terrainStats.avgElevation}
+              {typeof state.result.data.terrainStats?.avgElevation === 'number' ? (
+                <p className="text-xs text-surface-600 pt-1">
+                  Terrain (SRTM): Avg elevation {state.result.data.terrainStats.avgElevation} m
+                  {typeof state.result.data.terrainStats.maxSlope === 'number'
+                    ? ` · Max slope ${state.result.data.terrainStats.maxSlope}°`
+                    : ''}
                 </p>
+              ) : (
+                (state.result.data.terrainStats?.avgElevation || state.result.data.terrainStats?.message) && (
+                  <p className="text-xs text-surface-500 pt-1">
+                    Terrain: {state.result.data.terrainStats.avgElevation || state.result.data.terrainStats.message}
+                  </p>
+                )
               )}
             </div>
           </div>

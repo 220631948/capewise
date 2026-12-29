@@ -65,23 +65,26 @@ import {
   GoogleApiValidationError,
   resolveEarthEngineMapId,
   validateTileCoords,
-  buildEarthEngineTileUrl,
 } from '../googleApiUrl.ts';
+import {
+  fetchEarthEngineTile,
+  isEarthEngineConfigured,
+  parseEarthEngineServiceAccount,
+  type EarthEngineRuntimeOptions,
+} from '../earthEngineService.ts';
 import type { RequestHandler } from 'express';
 
-/** GET /api/earth-engine/status — credential presence, never credential value. */
-export function createEarthEngineStatusHandler(): RequestHandler {
+/** GET /api/earth-engine/status — OAuth2 service account readiness, never credential values. */
+export function createEarthEngineStatusHandler(options: EarthEngineRuntimeOptions = {}): RequestHandler {
   return (_req, res) => {
-    const apiKey = process.env.GOOGLE_EARTH_ENGINE_API;
-    const saKey = process.env.EE_SERVICE_ACCOUNT;
-    const isConfigured = Boolean(apiKey || saKey);
+    const isConfigured = isEarthEngineConfigured(options.env);
 
     res.json({
       configured: isConfigured,
       status: isConfigured ? 'configured' : 'unconfigured',
       message: isConfigured
         ? 'Google Earth Engine active on server'
-        : 'Server-side GEE Service Account unconfigured. Real-time satellite tiles and zonal stats require GOOGLE_EARTH_ENGINE_API or EE_SERVICE_ACCOUNT in backend .env.',
+        : 'Server-side GEE Service Account unconfigured. Real-time satellite tiles and zonal stats require a valid EE_SERVICE_ACCOUNT JSON credential in backend .env.',
       supportedLayers: [
         'sentinel2-ndvi',
         'dynamic-world-landcover',
@@ -135,45 +138,52 @@ export function createEarthEngineCatalogHandler(): RequestHandler {
 
 /**
  * GET /api/earth-engine/tiles/:layerOrYear/:z/:x/:y
- * (also aliased as :layerId) — GEE raster tile proxy.
+ * (also aliased as :layerId) — GEE REST v1 OAuth2 raster tile proxy.
  */
-export function createEarthEngineTileHandler(): RequestHandler {
+export function createEarthEngineTileHandler(options: EarthEngineRuntimeOptions = {}): RequestHandler {
   return async (req, res) => {
     const rawLayerOrYear = req.params.layerOrYear || req.params.layerId;
-    let mapId: string;
+    let canonicalLayer: string;
     let z: number;
     let x: number;
     let y: number;
     try {
-      mapId = resolveEarthEngineMapId(rawLayerOrYear);
+      canonicalLayer = resolveEarthEngineMapId(rawLayerOrYear);
       ({ z, x, y } = validateTileCoords(req.params.z, req.params.x, req.params.y));
-    } catch (err: any) {
+    } catch (err: unknown) {
       if (err instanceof GoogleApiValidationError) {
         return res.status(400).json({ error: safeErrorMessage(err, { status: 400 }) });
       }
       return res.status(400).json({ error: 'Invalid Earth Engine tile parameters.' });
     }
 
-    const apiKey = process.env.GOOGLE_EARTH_ENGINE_API;
-    if (!apiKey) {
+    const serviceAccount = parseEarthEngineServiceAccount(options.env);
+    if (!serviceAccount) {
       return res.status(503).json({
         error: 'Google Earth Engine unconfigured on server',
         configured: false,
-        message: 'Server-side GEE credentials not configured. Please supply GOOGLE_EARTH_ENGINE_API in .env.'
+        message: 'Server-side GEE OAuth2 service account not configured. Please supply a valid EE_SERVICE_ACCOUNT JSON credential in backend .env.'
       });
     }
 
     try {
-      const eeUrl = buildEarthEngineTileUrl({ mapId, z, x, y, apiKey });
-      const imgRes = await fetch(eeUrl);
-      if (!imgRes.ok) throw new Error(`EE API returned HTTP ${imgRes.status}`);
+      const tileBytes = await fetchEarthEngineTile({
+        sa: serviceAccount,
+        layerOrYear: canonicalLayer,
+        z,
+        x,
+        y,
+        now: options.now,
+        mapSessionTtlMs: options.mapSessionTtlMs,
+        timeoutMs: options.timeoutMs,
+      });
 
-      const arrayBuffer = await imgRes.arrayBuffer();
       res.setHeader('Content-Type', 'image/png');
       res.setHeader('Cache-Control', 'public, max-age=86400');
-      res.send(Buffer.from(arrayBuffer));
-    } catch (err: any) {
-      console.error('Earth Engine tile proxy error:', err);
+      res.send(tileBytes);
+    } catch (err: unknown) {
+      const safeMsg = err instanceof Error ? err.message : 'Earth Engine tile fetch failed';
+      console.error('Earth Engine tile proxy error:', safeMsg);
       sendSafeError(res, err);
     }
   };

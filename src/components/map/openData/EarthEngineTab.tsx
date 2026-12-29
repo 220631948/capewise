@@ -188,7 +188,7 @@ export const EarthEngineTab: React.FC<EarthEngineTabProps> = ({
                   title: layer.isConfigured ? 'Layer Injected' : 'Credentials Missing',
                   description: layer.isConfigured
                     ? `Added ${layer.title} to MapLibre raster pipeline.`
-                    : 'Set GOOGLE_EARTH_ENGINE_API in backend .env to stream this layer.'
+                    : 'Set EE_SERVICE_ACCOUNT in backend .env to stream this layer.'
                 });
               }}
               className={cn(

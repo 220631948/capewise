@@ -60,6 +60,22 @@ import {
   QUOTA_RESPONSES,
 } from '../quota/tenantQuotaGuard.ts';
 import { BIGQUERY_MAX_BYTES_BILLED } from './bigqueryAnalyticsRoutes.ts';
+import {
+  computeSrtmTerrainStats,
+  isEarthEngineConfigured as defaultIsEarthEngineConfigured,
+  type EarthEngineTerrainStats,
+} from '../earthEngineService.ts';
+
+export type AreaSummaryTerrainStats =
+  | (EarthEngineTerrainStats & { configured: true; status: 'ok' })
+  | {
+      avgElevation: null;
+      maxSlope: null;
+      configured: boolean;
+      status: 'unconfigured' | 'unavailable';
+      message: string;
+      provenance: 'earth-engine-unconfigured' | 'earth-engine-unavailable';
+    };
 
 /** Maximum permitted bounding box span in degrees (longitude or latitude). */
 export const AREA_SUMMARY_MAX_BBOX_SPAN_DEG = 2;
@@ -87,7 +103,10 @@ export interface AreaSummaryRouteDependencies {
   setBigQueryClient: (client: AreaSummaryBigQueryClientLike) => void;
   createBigQueryClient?: () => AreaSummaryBigQueryClientLike;
   getGeminiApiKey?: () => string | undefined;
+  /** @deprecated Legacy API key hook retained for backwards compatibility; ignored in favor of OAuth2 service account readiness. */
   getEarthEngineApiKey?: () => string | undefined;
+  isEarthEngineConfigured?: () => boolean;
+  computeTerrainStats?: (bbox: [number, number, number, number]) => Promise<EarthEngineTerrainStats>;
   generateSummary?: (params: { apiKey: string; prompt: string }) => Promise<string>;
   increment?: (n: number) => unknown;
   now?: () => Date;
@@ -189,7 +208,10 @@ export function createAreaSummaryHandler(deps: AreaSummaryRouteDependencies): Re
   const createClient =
     deps.createBigQueryClient ?? (() => new BigQuery() as unknown as AreaSummaryBigQueryClientLike);
   const getGeminiApiKey = deps.getGeminiApiKey ?? (() => process.env.GEMINI_API_KEY);
-  const getEarthEngineApiKey = deps.getEarthEngineApiKey ?? (() => process.env.GOOGLE_EARTH_ENGINE_API);
+  const checkEarthEngineConfigured =
+    deps.isEarthEngineConfigured ?? (() => defaultIsEarthEngineConfigured());
+  const computeTerrainStats =
+    deps.computeTerrainStats ?? ((bbox: [number, number, number, number]) => computeSrtmTerrainStats(bbox));
   const generateSummary = deps.generateSummary ?? defaultGenerateSummary;
   const increment = deps.increment ?? ((n: number) => FieldValue.increment(n));
   const now = deps.now ?? (() => new Date());
@@ -243,18 +265,36 @@ export function createAreaSummaryHandler(deps: AreaSummaryRouteDependencies): Re
         }
       }
 
-      // 1. Earth Engine Integration (honest unavailability until real computePixels flow is wired)
-      const eeApiKey = getEarthEngineApiKey();
-      let terrainStats = {
-        avgElevation: 'Unavailable — Earth Engine terrain computation not implemented',
-        maxSlope: 'Unavailable — Earth Engine terrain computation not implemented',
-        provenance: 'earth-engine-not-implemented',
-      };
-      if (eeApiKey) {
+      // 1. Earth Engine SRTM Terrain Computation (bounded bbox + timeout; never blocks Gemini)
+      let terrainStats: AreaSummaryTerrainStats;
+      if (checkEarthEngineConfigured()) {
+        try {
+          const computed = await computeTerrainStats([minLng, minLat, maxLng, maxLat]);
+          terrainStats = {
+            ...computed,
+            configured: true,
+            status: 'ok',
+          };
+        } catch (err: unknown) {
+          const message = err instanceof Error ? err.message : 'Earth Engine terrain computation failed';
+          console.warn('Earth Engine terrain computation skipped or failed:', message);
+          terrainStats = {
+            avgElevation: null,
+            maxSlope: null,
+            configured: true,
+            status: 'unavailable',
+            message: 'Earth Engine terrain computation temporarily unavailable.',
+            provenance: 'earth-engine-unavailable',
+          };
+        }
+      } else {
         terrainStats = {
-          avgElevation: 'Unavailable — Earth Engine terrain computation not implemented',
-          maxSlope: 'Unavailable — Earth Engine terrain computation not implemented',
-          provenance: 'earth-engine-not-implemented',
+          avgElevation: null,
+          maxSlope: null,
+          configured: false,
+          status: 'unconfigured',
+          message: 'Server-side GEE Service Account unconfigured. Supply EE_SERVICE_ACCOUNT for live SRTM terrain statistics.',
+          provenance: 'earth-engine-unconfigured',
         };
       }
 
