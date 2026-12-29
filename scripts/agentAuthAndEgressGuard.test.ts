@@ -67,7 +67,7 @@ function makeDeps(fetchImpl?: typeof fetch): AgentEngineDeps {
 }
 
 describe('AgentEngine.run requiresAuth guard', () => {
-  it('registry keeps 15 requiresAuth: true tools and 4 requiresAuth: false tools', () => {
+  it('registry keeps 15 requiresAuth: true tools and 5 requiresAuth: false tools', () => {
     const registry = createDefaultRegistry(makeDeps());
     const authRequired = registry.filter((t) => t.requiresAuth);
     const publicTools = registry
@@ -77,6 +77,7 @@ describe('AgentEngine.run requiresAuth guard', () => {
 
     assert.strictEqual(authRequired.length, 15);
     assert.deepStrictEqual(publicTools, [
+      'coct_municipal_rates',
       'env_airquality',
       'env_solar',
       'flood_risk',

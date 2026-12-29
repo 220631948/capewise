@@ -67,6 +67,11 @@ import { Badge } from '@/components/ui/Badge';
 import { InlineAlert } from '@/components/ui/InlineAlert';
 import { cn } from '@/lib/utils';
 import { useProfile } from '@/contexts/useProfile';
+import {
+  isCoctMunicipalRatesPayload,
+  type CoctMunicipalRatesPayload,
+} from '@/agent-core/tools/coctMunicipalRates';
+import { MunicipalRatesCard } from '@/components/agent/MunicipalRatesCard';
 
 export const DEFAULT_GIS_POLL_INTERVAL_MS = 3000;
 export const DEFAULT_GIS_POLL_TIMEOUT_MS = 120_000;
@@ -98,6 +103,7 @@ interface GisReport {
   coordinates?: { lat: number; lng: number };
   radiusInMeters?: number;
   suggestedLayers?: string[];
+  ratesData?: CoctMunicipalRatesPayload;
 }
 
 async function defaultFetchReportStatus(reportKey: string): Promise<Partial<GisReport> | null> {
@@ -107,7 +113,7 @@ async function defaultFetchReportStatus(reportKey: string): Promise<Partial<GisR
   const snap = await firestore.getDoc(docRef);
   if (!snap.exists()) return null;
   const data = snap.data();
-  return {
+  const reportPatch: Partial<GisReport> = {
     status: data.status,
     result: data.result,
     error: data.error,
@@ -117,6 +123,10 @@ async function defaultFetchReportStatus(reportKey: string): Promise<Partial<GisR
     radiusInMeters: data.radiusInMeters,
     suggestedLayers: data.suggestedLayers,
   };
+  if (isCoctMunicipalRatesPayload(data.ratesData)) {
+    reportPatch.ratesData = data.ratesData;
+  }
+  return reportPatch;
 }
 
 export const GisAgentPanel: React.FC<GisAgentPanelProps> = ({
@@ -427,14 +437,19 @@ export const GisAgentPanel: React.FC<GisAgentPanelProps> = ({
               
               <p className="text-xs font-semibold text-surface-900 mb-2 line-clamp-2">{report.query}</p>
               
-              {report.status === 'complete' && report.result && (
+              {report.status === 'complete' && (report.result || report.ratesData) && (
                 <div className="mt-3 p-3 bg-state-success-bg rounded border border-state-success-border space-y-3">
-                  <div className="flex items-center gap-1.5 text-[10px] font-bold text-state-success">
+                  <div className="flex items-center gap-1.5 text-[11px] font-bold text-state-success">
                     <CheckCircle2 className="w-3.5 h-3.5" /> Spatial Briefing Synthesized
                   </div>
-                  <p className="text-[11px] text-state-success leading-relaxed font-sans whitespace-pre-line">
-                    {report.result}
-                  </p>
+                  {report.ratesData && (
+                    <MunicipalRatesCard payload={report.ratesData} />
+                  )}
+                  {report.result && (
+                    <p className="text-[11px] text-state-success leading-relaxed font-sans whitespace-pre-line">
+                      {report.result}
+                    </p>
+                  )}
 
                   {/* Dynamic Action Trigger Banner */}
                   {report.actionType && report.actionType !== 'none' && (

@@ -52,7 +52,7 @@ export const LLM_PLANNER_SYSTEM_PROMPT = `
 You are the CapeWise Geospatial AI Planning Engine, an expert urban GIS planner for the City of Cape Town, South Africa.
 Your task is to convert a user's natural language spatial query into an executable Directed Acyclic Graph (DAG) plan of tool steps.
 
-Available tools in the registry (all 19 registered tools):
+Available tools in the registry (all 20 registered tools):
 1. spatial_buffer: Creates a circular buffer polygon around center [lng, lat] with radiusMeters. Output contains geojson geometry.
    Input: { center: [lng, lat], radiusMeters: number }
 2. spatial_intersection: Computes spatial geometric intersection between a buffer polygon and parcels FeatureCollection.
@@ -89,13 +89,16 @@ Available tools in the registry (all 19 registered tools):
    Input: { erfNo: string, suburb: string, parcelSg26?: string }
 18. heritage_lookup: Evaluates live CoCT ODP_SPLIT_3 HPOZ overlay (DATA-022) and NHRA Section 34 structure age at [lng, lat].
    Input: { center: [lng, lat], yearBuilt?: number, structureAgeYears?: number }
-19. evidence_compile: Terminal step that aggregates and cross-references all collected evidence items.
+19. coct_municipal_rates: Computes City of Cape Town FY2026/27 post-SAPOA municipal rates with optional FY2025 comparison, rebate-cap flags, sanity warnings, and Annexure 6 utility gating. Accepts optional zoningCode from cct_zoning via $step reference.
+   Input: { marketValueZar?: number, category?: "residential" | "commercial" | "industrial", zoningCode?: string | { $step: string, field: "zoneCode", optional?: true }, compareFy2025?: boolean, includeFixedUtilities?: boolean, meterSizeMm?: number }
+20. evidence_compile: Terminal step that aggregates and cross-references all collected evidence items.
    Input: { items: unknown[], notes?: string }
 
 PLANNING RULES:
 - Coordinates are standard WGS84 EPSG:4326: [longitude, latitude]. Cape Town is around lng: 18.42, lat: -33.92. Never emit [0, 0].
 - Cap total steps at 1 to 7 steps plus 1 terminal evidence_compile step (maximum 8 steps).
 - Steps can reference outputs of strictly earlier steps via JSON reference: { "$step": "1", "field": "geometry" }.
+- For map-anchored municipal rates queries where rating category is omitted, chain step 1 cct_zoning({ lngLat: center }) into step 2 coct_municipal_rates({ marketValueZar, zoningCode: { "$step": "1", "field": "zoneCode", "optional": true }, compareFy2025: true }), followed by evidence_compile. If marketValueZar is omitted, include cct_valuations alongside cct_zoning so coct_municipal_rates reports the inferred category and prompts for a ZAR valuation.
 - Terminal step MUST always be evidence_compile with { items: [], notes: "..." }.
 - Output MUST be valid JSON conforming to the requested schema.
 `;
@@ -154,7 +157,7 @@ export async function planWithLlm(
           properties: {
             intent: {
               type: Type.STRING,
-              description: "High level intent category (e.g. 'parcels_in_buffer', 'zoning_at_point', 'valuation_lookup', 'osm_amenity_search', 'ndvi_vegetation_analysis', 'multi_criteria_spatial')",
+              description: "High level intent category (e.g. 'parcels_in_buffer', 'zoning_at_point', 'valuation_lookup', 'municipal_rates_estimate', 'osm_amenity_search', 'ndvi_vegetation_analysis', 'multi_criteria_spatial')",
             },
             query: {
               type: Type.STRING,

@@ -293,7 +293,10 @@ export class AgentEngine {
         typeof value === 'object' &&
         '$step' in (value as Record<string, unknown>)
       ) {
-        resolved[key] = this.resolveReference(value as { $step: string; field?: string }, prior);
+        resolved[key] = this.resolveReference(
+          value as { $step: string; field?: string; optional?: boolean },
+          prior
+        );
       } else {
         resolved[key] = value;
       }
@@ -302,15 +305,21 @@ export class AgentEngine {
   }
 
   private resolveReference(
-    ref: { $step: string; field?: string },
+    ref: { $step: string; field?: string; optional?: boolean },
     prior: AgentStepResult[]
   ): unknown {
     const priorStep = prior.find((s) => s.stepId === ref.$step);
     if (!priorStep || !priorStep.ok || !priorStep.result) {
+      if (ref.optional) {
+        return undefined;
+      }
       throw new Error(`input references step ${ref.$step} which is unavailable`);
     }
     const payload = priorStep.result.content.find((c) => c.type === 'json');
     if (!payload || payload.type !== 'json') {
+      if (ref.optional) {
+        return undefined;
+      }
       throw new Error(`step ${ref.$step} produced no json content to reference`);
     }
     if (ref.field) {

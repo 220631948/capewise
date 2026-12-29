@@ -1,0 +1,334 @@
+/**
+ * ============================================================
+ * FILE: src/components/agent/MunicipalRatesCard.tsx
+ * PURPOSE:
+ *   Structured City of Cape Town (CoCT) municipal rates summary card
+ *   rendered inside UnifiedIntelligenceRail and GisAgentPanel when the
+ *   coct_municipal_rates tool returns a CoctMunicipalRatesPayload.
+ *
+ * RESPONSIBILITIES:
+ *   - Render FY2026/27 post-SAPOA monthly and annual property rates
+ *   - Render FY2025 vs FY2026/27 comparison totals and exact ZAR deltas
+ *   - Surface residential rebateCapExceeded (> R 8,000,000) badge
+ *   - Surface checkValuationSanityZar() warnings (millions shorthand / low ZAR)
+ *   - Surface utilitiesStatus (including PENDING_PRIMARY_ANNEXURE6_PDF notice)
+ *   - Render prompt-for-market-value state when parcel lookup lacks valuation
+ *   - Display all statutory disclaimers using semantic Tailwind v4 tokens only
+ *
+ * ARCHITECTURE ROLE:
+ *   Shared agent presentation card consumed by UnifiedIntelligenceRail.tsx
+ *   (from SSE step_complete JSON payloads) and GisAgentPanel.tsx (from
+ *   structured GisReport.ratesData).
+ *
+ * KEY ELEMENTS:
+ *   - MunicipalRatesCard (React.FC<MunicipalRatesCardProps>)
+ *
+ * DEPENDENCIES:
+ *   - react, lucide-react
+ *   - @/components/ui/Badge, @/components/ui/InlineAlert
+ *   - @/lib/utils (cn)
+ *   - @/agent-core/tools/coctMunicipalRates (CoctMunicipalRatesPayload)
+ *
+ * DATA FLOW:
+ *   Input: CoctMunicipalRatesPayload
+ *   Output: Accessible semantic-token summary card
+ *
+ * CHANGE NOTES:
+ *   - 2026-12-29: Initial creation for chained parcel-to-rates workflow.
+ *
+ * AI AGENT NOTES:
+ *   - Use only semantic tokens from src/index.css (surface-*, primary-*,
+ *     state-*, focus-ring). Never raw hex, white/black/slate/zinc/indigo,
+ *     or surface-950.
+ *   - Keep all copy >= 11px and free of internal governance markers.
+ * ============================================================
+ */
+
+import React from 'react';
+import {
+  Calculator,
+  AlertTriangle,
+  Info,
+  TrendingUp,
+  TrendingDown,
+  FileWarning,
+} from 'lucide-react';
+import { Badge } from '@/components/ui/Badge';
+import { InlineAlert } from '@/components/ui/InlineAlert';
+import { cn } from '@/lib/utils';
+import type { CoctMunicipalRatesPayload } from '@/agent-core/tools/coctMunicipalRates';
+
+export interface MunicipalRatesCardProps {
+  payload: CoctMunicipalRatesPayload;
+  className?: string;
+}
+
+function formatZarWhole(amount: number): string {
+  const abs = Math.abs(Math.round(amount)).toLocaleString('en-US');
+  return amount < 0 ? `-R ${abs}` : `R ${abs}`;
+}
+
+function formatSignedZar(delta: number): string {
+  const rounded = Math.round(delta);
+  const abs = Math.abs(rounded).toLocaleString('en-US');
+  if (rounded > 0) return `+R ${abs}`;
+  if (rounded < 0) return `-R ${abs}`;
+  return 'R 0';
+}
+
+function formatCategoryLabel(category: CoctMunicipalRatesPayload['category']): string {
+  if (category === 'industrial') return 'Industrial';
+  if (category === 'commercial') return 'Commercial';
+  return 'Residential';
+}
+
+export const MunicipalRatesCard: React.FC<MunicipalRatesCardProps> = ({
+  payload,
+  className,
+}) => {
+  const {
+    status,
+    marketValueZar,
+    category,
+    categorySource,
+    zoningCode,
+    fy2025,
+    fy2026PostSapoa,
+    monthlyDeltaZar,
+    annualDeltaZar,
+    rebateCapExceeded,
+    sanityCheck,
+    utilitiesStatus,
+    disclaimers,
+    promptForMarketValue,
+  } = payload;
+
+  return (
+    <section
+      aria-label="City of Cape Town Municipal Rates Estimate"
+      data-testid="municipal-rates-card"
+      className={cn(
+        'rounded-xl border border-surface-200 bg-surface-50 p-3.5 space-y-3 text-xs text-surface-800',
+        className
+      )}
+    >
+      {/* Header */}
+      <div className="flex flex-wrap items-start justify-between gap-2 pb-2 border-b border-surface-200">
+        <div className="flex items-center gap-2 min-w-0">
+          <div className="p-1.5 rounded-lg bg-primary-50 text-primary-600 shrink-0">
+            <Calculator className="w-4 h-4" aria-hidden="true" />
+          </div>
+          <div className="min-w-0">
+            <h3 className="text-xs font-bold text-surface-900 leading-tight">
+              CoCT Municipal Rates Summary
+            </h3>
+            <p className="text-[11px] text-surface-500">
+              {marketValueZar !== null
+                ? `Market Value: ${formatZarWhole(marketValueZar)}`
+                : 'Market Value Required'}
+            </p>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-1.5">
+          <Badge variant="secondary" className="text-[11px]">
+            {formatCategoryLabel(category)}
+          </Badge>
+          {zoningCode && (
+            <Badge variant="outline" className="text-[11px] border-primary-200 text-primary-700">
+              {zoningCode}
+              {categorySource === 'zoning_inferred' ? ' (inferred)' : ''}
+            </Badge>
+          )}
+          {rebateCapExceeded && (
+            <Badge
+              variant="outline"
+              data-testid="rebate-cap-exceeded-badge"
+              className="text-[11px] bg-state-warning-bg border-state-warning-border text-state-warning font-semibold"
+            >
+              Rebate Cap Exceeded (&gt; R 8,000,000)
+            </Badge>
+          )}
+        </div>
+      </div>
+
+      {/* Missing Market Value Prompt */}
+      {status === 'needs_market_value' && (
+        <InlineAlert
+          variant="info"
+          title="Market Value Needed"
+          data-testid="rates-needs-valuation-alert"
+        >
+          <p className="text-[11px] leading-relaxed">
+            {promptForMarketValue ??
+              'Please provide a ZAR market value to compute estimated municipal rates. The City of Cape Town Property FeatureServer does not publish statutory valuation figures.'}
+          </p>
+        </InlineAlert>
+      )}
+
+      {/* Valuation Sanity Warning */}
+      {sanityCheck?.suspicious && (
+        <InlineAlert
+          variant="warning"
+          title="Valuation Sanity Warning"
+          data-testid="valuation-sanity-warning"
+        >
+          <p className="text-[11px] leading-relaxed">
+            {sanityCheck.reason === 'MILLIONS_SHORTHAND' && sanityCheck.suggestedZar !== null
+              ? `The entered valuation (${marketValueZar !== null ? formatZarWhole(marketValueZar) : '—'}) looks like millions shorthand. Did you mean ${formatZarWhole(sanityCheck.suggestedZar)}?`
+              : 'The entered ZAR valuation is unusually low for Cape Town property rates. Please double-check the market value.'}
+          </p>
+        </InlineAlert>
+      )}
+
+      {/* Calculated Rates Grid */}
+      {status === 'calculated' && fy2026PostSapoa && (
+        <div className="space-y-2.5">
+          {/* FY2026/27 Post-SAPOA Primary Figures */}
+          <div className="grid grid-cols-2 gap-2">
+            <div className="rounded-lg border border-primary-200 bg-primary-50/50 p-2.5">
+              <p className="text-[11px] font-medium text-surface-600">
+                FY2026/27 Monthly Rates
+              </p>
+              <p
+                data-testid="fy2026-monthly-rates"
+                className="text-sm font-bold text-surface-900 mt-0.5 font-mono"
+              >
+                {formatZarWhole(fy2026PostSapoa.monthlyRatesZar)}
+              </p>
+              <p className="text-[11px] text-surface-500 mt-0.5">
+                Post-SAPOA (0% VAT)
+              </p>
+            </div>
+            <div className="rounded-lg border border-surface-200 bg-surface-100/60 p-2.5">
+              <p className="text-[11px] font-medium text-surface-600">
+                FY2026/27 Annual Rates
+              </p>
+              <p
+                data-testid="fy2026-annual-rates"
+                className="text-sm font-bold text-surface-900 mt-0.5 font-mono"
+              >
+                {formatZarWhole(fy2026PostSapoa.annualRatesZar)}
+              </p>
+              <p className="text-[11px] text-surface-500 mt-0.5">
+                Exempt: {formatZarWhole(fy2026PostSapoa.exemptValueZar)}
+              </p>
+            </div>
+          </div>
+
+          {/* FY2025 vs FY2026/27 Comparison & Delta */}
+          {fy2025 && monthlyDeltaZar !== null && annualDeltaZar !== null && (
+            <div
+              data-testid="fy2025-comparison-block"
+              className="rounded-lg border border-surface-200 bg-surface-100/40 p-2.5 space-y-2"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[11px] font-semibold text-surface-800">
+                  FY2025 vs FY2026/27 Post-SAPOA Impact
+                </span>
+                <span
+                  data-testid="monthly-delta-badge"
+                  className={cn(
+                    'inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold font-mono',
+                    monthlyDeltaZar > 0
+                      ? 'bg-state-warning-bg text-state-warning border border-state-warning-border'
+                      : 'bg-state-success-bg text-state-success border border-state-success-border'
+                  )}
+                >
+                  {monthlyDeltaZar > 0 ? (
+                    <TrendingUp className="w-3 h-3" aria-hidden="true" />
+                  ) : (
+                    <TrendingDown className="w-3 h-3" aria-hidden="true" />
+                  )}
+                  {formatSignedZar(monthlyDeltaZar)}/mo
+                </span>
+              </div>
+
+              <dl className="grid grid-cols-2 gap-2 text-[11px]">
+                <div className="rounded bg-surface-50 px-2 py-1.5 border border-surface-200/70">
+                  <dt className="text-surface-500">FY2025 Monthly</dt>
+                  <dd className="font-mono font-semibold text-surface-900">
+                    {formatZarWhole(fy2025.monthlyRatesZar)}
+                  </dd>
+                </div>
+                <div className="rounded bg-surface-50 px-2 py-1.5 border border-surface-200/70">
+                  <dt className="text-surface-500">FY2025 Annual</dt>
+                  <dd className="font-mono font-semibold text-surface-900">
+                    {formatZarWhole(fy2025.annualRatesZar)}
+                  </dd>
+                </div>
+                <div className="rounded bg-surface-50 px-2 py-1.5 border border-surface-200/70">
+                  <dt className="text-surface-500">Monthly Delta</dt>
+                  <dd
+                    data-testid="monthly-delta-value"
+                    className="font-mono font-semibold text-surface-900"
+                  >
+                    {formatSignedZar(monthlyDeltaZar)}
+                  </dd>
+                </div>
+                <div className="rounded bg-surface-50 px-2 py-1.5 border border-surface-200/70">
+                  <dt className="text-surface-500">Annual Delta</dt>
+                  <dd
+                    data-testid="annual-delta-value"
+                    className="font-mono font-semibold text-surface-900"
+                  >
+                    {formatSignedZar(annualDeltaZar)}
+                  </dd>
+                </div>
+              </dl>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Utilities Status Notice */}
+      {utilitiesStatus === 'PENDING_PRIMARY_ANNEXURE6_PDF' ? (
+        <div
+          data-testid="annexure6-pending-notice"
+          className="rounded-lg border border-state-warning-border bg-state-warning-bg p-2.5 flex items-start gap-2"
+        >
+          <FileWarning
+            className="w-4 h-4 text-state-warning shrink-0 mt-0.5"
+            aria-hidden="true"
+          />
+          <div className="space-y-1 min-w-0">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="text-[11px] font-semibold text-state-warning">
+                Fixed Utilities Excluded
+              </span>
+              <code className="text-[11px] font-mono px-1.5 py-0.5 rounded bg-surface-50 border border-state-warning-border text-state-warning">
+                PENDING_PRIMARY_ANNEXURE6_PDF
+              </code>
+            </div>
+            <p className="text-[11px] text-surface-700 leading-relaxed">
+              Fixed water, sanitation, and refuse availability charges await primary City of Cape Town FY2026/27 Annexure 6 tariff PDF verification and are excluded from numeric totals.
+            </p>
+          </div>
+        </div>
+      ) : utilitiesStatus === 'EXCLUDED' ? (
+        <div className="rounded-lg border border-surface-200 bg-surface-100/60 px-2.5 py-2 flex items-center gap-2 text-[11px] text-surface-600">
+          <Info className="w-3.5 h-3.5 text-surface-500 shrink-0" aria-hidden="true" />
+          <span>Fixed utility availability charges excluded (property rates only).</span>
+        </div>
+      ) : null}
+
+      {/* Statutory Disclaimers */}
+      {disclaimers.length > 0 && (
+        <div className="pt-2 border-t border-surface-200 space-y-1">
+          <p className="text-[11px] font-semibold text-surface-700 flex items-center gap-1">
+            <AlertTriangle className="w-3.5 h-3.5 text-surface-500 shrink-0" aria-hidden="true" />
+            <span>Statutory Disclaimers</span>
+          </p>
+          <ul
+            data-testid="rates-disclaimers"
+            className="space-y-1 pl-4 list-disc text-[11px] text-surface-600 leading-relaxed"
+          >
+            {disclaimers.map((disclaimer, idx) => (
+              <li key={idx}>{disclaimer}</li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </section>
+  );
+};

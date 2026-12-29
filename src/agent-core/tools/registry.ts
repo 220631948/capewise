@@ -88,6 +88,7 @@ import { createCctComparablesTool } from './cctComparables';
 import { floodRiskTool } from './floodRisk';
 import { createDevelopmentPrecedentTool } from './developmentPrecedent';
 import { createHeritageLookupTool } from './heritageLookup';
+import { createCoctMunicipalRatesTool } from './coctMunicipalRates';
 
 export type {
   CapeWiseTool,
@@ -131,6 +132,7 @@ export const REGISTERED_TOOL_NAMES: ReadonlySet<string> = new Set<string>([
   'flood_risk',
   'development_precedent',
   'heritage_lookup',
+  'coct_municipal_rates',
 ]);
 
 function widen<TSchema>(
@@ -291,6 +293,7 @@ export function createDefaultRegistry(
     widen(floodRiskTool),
     buildToolWithEgressGuard(deps, createDevelopmentPrecedentTool),
     buildToolWithEgressGuard(deps, createHeritageLookupTool),
+    buildToolWithEgressGuard(deps, createCoctMunicipalRatesTool),
   ];
 
   // Drift guard both directions. A tool built here but missing from

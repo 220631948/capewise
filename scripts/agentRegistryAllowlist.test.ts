@@ -130,6 +130,41 @@ describe('validateDagPlan', () => {
     assert.strictEqual(result.valid, true, `rejected: ${result.error}`);
   });
 
+  it('accepts coct_municipal_rates chained after cct_zoning in a plan', () => {
+    assert.ok(
+      REGISTERED_TOOL_NAMES.has('coct_municipal_rates'),
+      'coct_municipal_rates must be in REGISTERED_TOOL_NAMES'
+    );
+    const result = validateDagPlan({
+      query: 'estimate monthly municipal rates for a R6.2m property at this parcel',
+      steps: [
+        {
+          stepId: '1',
+          toolName: 'cct_zoning',
+          input: { lngLat: [18.4241, -33.9249] },
+          rationale: 'resolve parcel zoning code',
+        },
+        {
+          stepId: '2',
+          toolName: 'coct_municipal_rates',
+          input: {
+            marketValueZar: 6_200_000,
+            zoningCode: { $step: '1', field: 'zoneCode', optional: true },
+            compareFy2025: true,
+          },
+          rationale: 'estimate FY2025 vs FY2026/27 municipal rates from zoning',
+        },
+        {
+          stepId: '3',
+          toolName: 'evidence_compile',
+          input: { items: [] },
+          rationale: 'compile evidence',
+        },
+      ],
+    });
+    assert.strictEqual(result.valid, true, `rejected: ${result.error}`);
+  });
+
   it('still rejects a tool name that is registered nowhere', () => {
     const result = validateDagPlan({
       steps: [
