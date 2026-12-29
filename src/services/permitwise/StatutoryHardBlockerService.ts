@@ -2,8 +2,10 @@
  * FILE: src/services/permitwise/StatutoryHardBlockerService.ts
  * PURPOSE: Domain evaluator for statutory hard blockers and conditional development gates
  *          under the National Heritage Resources Act (Act 25 of 1999), NEM:ICMA 24 of 2008,
- *          City of Cape Town Stormwater By-Law, Roads Ordinance 19 of 1976, and MPBL Section 42.
- * LAST-VERIFIED: 2026-10-27
+ *          NEMA 107 of 1998, City of Cape Town Stormwater and Water By-Laws, Constitution
+ *          Section 25(2)-(3), Roads Ordinance 19 of 1976, NBR Act 103 of 1977 (SANS 10400-H),
+ *          and CoCT MPBL (Sections 49, 50, 66, 99(2)(g) and Schedule 3 DMS Item 126).
+ * LAST-VERIFIED: 2026-12-28
  * ARCHITECTURE ROLE: Single source of truth for statutory feasibility and opportunity caps.
  * CHANGE NOTES:
  *   - 2026-10-27: BlockerEvidenceStatus gained DEMO_FIXTURE_SPATIAL. AUTHORITATIVE_FATAL_BLOCKER
@@ -226,14 +228,14 @@ export class StatutoryHardBlockerService {
       key: 'COASTAL_NEM_ICMA_CPZ',
       name: 'NEM:ICMA Coastal Protection Zone (100m Buffer)',
       statute:
-        'National Environmental Management: Integrated Coastal Management Act 24 of 2008 NEMA §17',
+        'NEM:ICMA (Act 24 of 2008) Section 17; NEMA (Act 107 of 1998) Section 24(2) & 2014 EIA Regulations (GN R983, Listing Notice 1, Activities 17, 18, and 19A)',
       severity: 'CONDITIONAL_GATE',
       reason:
-        'Erf sits within the 100m Coastal Protection Zone. Development triggers NEMA Environmental Impact Assessment / Basic Assessment screening.',
+        'Erf sits within the 100m Coastal Protection Zone established under NEM:ICMA (Act 24 of 2008) Section 17. Development within 100m of the High-Water Mark triggers Environmental Impact Assessment / Basic Assessment screening under NEMA (Act 107 of 1998) Section 24(2) and the 2014 EIA Regulations (GN R983, Listing Notice 1, Activities 17, 18, and 19A).',
       active: isCoastalCpz,
       scoreDeduction: 10,
       statutoryNotice:
-        'NEMA §17 / Coastal Management: Development within 100m of the High-Water Mark triggers an Environmental Impact Assessment (EIA) / Basic Assessment.',
+        'NEM:ICMA (Act 24 of 2008) Section 17 / NEMA (Act 107 of 1998) Section 24(2) & 2014 EIA Regulations (GN R983, Listing Notice 1, Activities 17, 18, and 19A): Development within 100m of the High-Water Mark in the Coastal Protection Zone triggers Environmental Impact Assessment (EIA) / Basic Assessment screening.',
     });
 
     // 5. Stormwater: 1:100 Year Stormwater Hazard Corridor (FATAL_BLOCKER)
@@ -261,14 +263,15 @@ export class StatutoryHardBlockerService {
     findings.push({
       key: 'STATUTORY_ROAD_RESERVATION',
       name: 'Statutory Transport Road Reserve Widening',
-      statute: 'Roads Ordinance 19 of 1976 and CoCT Transport By-Law',
+      statute:
+        'Constitution Section 25(2)-(3), Roads Ordinance 19 of 1976, and CoCT MPBL Sections 49, 50, and 66',
       severity: 'FATAL_BLOCKER',
       reason:
-        'A gazetted public road reservation traverses the site boundary, requiring uncompensated land surrender prior to building plan approval.',
+        'A gazetted public road reservation traverses the site boundary. Compulsory acquisition for road widening requires just and equitable compensation under Constitution Section 25(2)-(3) and Roads Ordinance 19 of 1976; proportional road-widening cession may only be imposed as a development condition under MPBL Sections 49, 50, and 66.',
       active: isRoadFatal,
       scoreDeduction: 0,
       statutoryNotice:
-        'Roads Ordinance 19 of 1976: Road reserve widening requires uncompensated land surrender.',
+        'Constitution Section 25(2)-(3) & Roads Ordinance 19 of 1976: Compulsory acquisition for road reserve widening requires just and equitable compensation; proportional development conditions are governed by MPBL Sections 49, 50, and 66.',
     });
 
     // 7. Infrastructure: Sewer Moratorium (Density-Dependent: FATAL vs CONDITIONAL)
@@ -287,27 +290,29 @@ export class StatutoryHardBlockerService {
     findings.push({
       key: 'INFRASTRUCTURE_SEWER_MORATORIUM_FATAL',
       name: 'Critical Infrastructure Sewer Capacity Moratorium (Density Restricted)',
-      statute: 'City of Cape Town Water & Sanitation By-Law & MPBL §42(e)',
+      statute:
+        'City of Cape Town Water By-Law, MPBL Section 66, and MPBL Section 99(2)(g)',
       severity: 'FATAL_BLOCKER',
       reason:
         'Erf is within a catchment under a wastewater treatment works (WWTW) moratorium. Development adding net residential units or bulk floor area is prohibited until plant expansion is commissioned.',
       active: isSewerFatal,
       scoreDeduction: 0,
       statutoryNotice:
-        'MPBL §42(e): Bulk infrastructure moratorium bars additional sewer connections.',
+        'MPBL Section 66, MPBL Section 99(2)(g) & City of Cape Town Water By-Law: Bulk infrastructure moratorium bars additional sewer connections.',
     });
 
     findings.push({
       key: 'INFRASTRUCTURE_SEWER_MORATORIUM_CONDITIONAL',
       name: 'Infrastructure Catchment Review (Non-Density Modification)',
-      statute: 'City of Cape Town Water & Sanitation By-Law & MPBL §42(e)',
+      statute:
+        'City of Cape Town Water By-Law, MPBL Section 66, and MPBL Section 99(2)(g)',
       severity: 'CONDITIONAL_GATE',
       reason:
         'Erf is within an infrastructure-constrained catchment. Non-density modifications require municipal bulk water & sanitation clearance prior to plan approval.',
       active: isSewerConditional,
       scoreDeduction: 15,
       statutoryNotice:
-        'CoCT Water & Sanitation / MPBL §42(e): Non-density modification in active WWTW catchment requires municipal bulk service capacity clearance.',
+        'City of Cape Town Water By-Law, MPBL Section 66 & MPBL Section 99(2)(g): Non-density modification in active WWTW catchment requires municipal bulk service capacity clearance.',
     });
 
     // 8. Protected Nature Reserve / Mountain Catchment (FATAL_BLOCKER)
@@ -334,14 +339,15 @@ export class StatutoryHardBlockerService {
     findings.push({
       key: 'SLOPE_GEOTECHNICAL_BURDEN',
       name: 'Severe Topographic Slope Constraint (>25% Grade)',
-      statute: 'City of Cape Town Municipal Planning By-Law MPBL §161',
+      statute:
+        'CoCT MPBL Schedule 3 (DMS) Item 126 & National Building Regulations and Building Standards Act 103 of 1977 (SANS 10400-H)',
       severity: 'CONDITIONAL_GATE',
       reason:
-        'Slope exceeds 25% grade. Development requires certified geotechnical foundation engineering investigation and Council slope departure approval.',
+        'Slope exceeds 25% grade. Development requires certified geotechnical foundation engineering investigation under the National Building Regulations and Building Standards Act 103 of 1977 (SANS 10400-H) and earthworks/retaining compliance under CoCT MPBL Schedule 3 (DMS) Item 126.',
       active: isSteepSlope,
       scoreDeduction: 20,
       statutoryNotice:
-        'DMS Section 161: Slopes exceeding 25% require certified geotechnical engineering investigation and Council slope departure approval.',
+        'CoCT MPBL Schedule 3 (DMS) Item 126 & National Building Regulations and Building Standards Act 103 of 1977 (SANS 10400-H): Slopes exceeding 25% require certified geotechnical engineering investigation and retaining/earthworks compliance.',
     });
 
     // Compute Totals & Verdict
