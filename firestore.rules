@@ -622,10 +622,9 @@ service cloud.firestore {
       allow delete: if isSuperAdmin();
     }
 
-    // ─── Commercial Subscriptions (tenant-isolated, server writes only) ──
+    // ─── Commercial Subscriptions (server-only via Admin SDK) ─────────
     match /subscriptions/{tenantId} {
-      allow read: if isAuth() && (request.auth.token.tenantId == tenantId || isSuperAdmin());
-      allow write: if false; // Server-only via Admin SDK
+      allow read, write: if false; // Server-only via Admin SDK (contains gatewaySubscriptionToken)
     }
 
     // ─── Commercial Transactions Ledger (super_admin read only, server writes) ──

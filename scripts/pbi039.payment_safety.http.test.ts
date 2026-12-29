@@ -104,13 +104,52 @@ for (const configuration of ['unconfigured', 'mock', 'merchant'] as const) {
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ status: 'COMPLETE', pspReference: 'unauthenticated-probe' }),
       });
-      const webhookBody = await webhook.json() as { code?: string; entitlementToken?: string };
+      const webhookBody = await webhook.json() as {
+        code?: string;
+        entitlementToken?: string;
+        subscription?: { gatewaySubscriptionToken?: string; previousGatewaySubscriptionToken?: string };
+      };
       assert.equal(webhookBody.entitlementToken, undefined, 'webhook must never issue an entitlement token');
+      assert.equal(
+        webhookBody.subscription?.gatewaySubscriptionToken,
+        undefined,
+        'billing webhook must never return gatewaySubscriptionToken'
+      );
+      assert.equal(
+        webhookBody.subscription?.previousGatewaySubscriptionToken,
+        undefined,
+        'billing webhook must never return previousGatewaySubscriptionToken'
+      );
       if (configuration === 'merchant') {
         assert.equal(webhook.status, 400, 'a configured PSP must reject an unsigned webhook');
       } else {
         assert.equal(webhook.status, 503, 'webhook must fail closed with 503 when no PSP is configured');
         assert.equal(webhookBody.code, 'PSP_NOT_CONFIGURED');
+      }
+
+      // Commercial webhook must also fail closed on missing/mock provider (503 PSP_NOT_CONFIGURED)
+      // and reject forged/disallowed-IP payloads (401) when merchant credentials are configured.
+      const commercialWebhook = await fetch(`${base}/api/commercial/webhook/payment`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          payment_status: 'COMPLETE',
+          m_payment_id: 'unauthenticated-commercial-probe',
+          amount_gross: '199.00',
+          custom_str3: 'TIER_1_FACTUAL',
+        }),
+      });
+      const commercialBody = await commercialWebhook.json() as {
+        code?: string;
+        entitlementToken?: string;
+      };
+      assert.equal(commercialBody.entitlementToken, undefined, 'commercial webhook must never return entitlementToken');
+      if (configuration === 'merchant') {
+        assert.equal(commercialWebhook.status, 401, 'configured PSP must reject unsigned/disallowed-IP commercial webhook');
+        assert.equal(commercialBody.code, 'INVALID_WEBHOOK_SIGNATURE');
+      } else {
+        assert.equal(commercialWebhook.status, 503, 'commercial webhook must fail closed with 503 when no real PSP is configured');
+        assert.equal(commercialBody.code, 'PSP_NOT_CONFIGURED');
       }
     } finally {
       child.kill('SIGTERM');
@@ -120,3 +159,60 @@ for (const configuration of ['unconfigured', 'mock', 'merchant'] as const) {
     }
   });
 }
+
+test('POST /api/commercial/webhook/payment fails closed with 503 PSP_NOT_CONFIGURED even when MOCK_PAYFAST=true in non-production', { timeout: 45000 }, async () => {
+  const port = await freePort();
+  const env: NodeJS.ProcessEnv = {
+    PATH: process.env.PATH,
+    HOME: process.env.HOME,
+    NODE_ENV: 'test',
+    MOCK_PAYFAST: 'true',
+    PAYMENT_HMAC_SECRET: 'test-signing-secret-mock-guard',
+    FIRESTORE_EMULATOR_HOST: '127.0.0.1:1',
+    GCE_METADATA_HOST: '127.0.0.1:1',
+    PORT: String(port),
+  };
+  const child = spawn(process.execPath, ['--import', 'tsx', 'server.ts'], {
+    cwd: process.cwd(),
+    env,
+    stdio: 'ignore',
+  });
+  const base = `http://127.0.0.1:${port}`;
+  try {
+    let ready = false;
+    for (let attempt = 0; attempt < 150; attempt++) {
+      if (child.exitCode !== null || child.signalCode !== null) {
+        throw new Error(`server exited before startup: ${child.signalCode || child.exitCode}`);
+      }
+      try {
+        await fetch(`${base}/api/health`, { signal: AbortSignal.timeout(500) });
+        ready = true;
+        break;
+      } catch {
+        await delay(200);
+      }
+    }
+    assert.ok(ready, 'local server must start in mock test mode');
+
+    for (const path of ['/api/billing/webhook', '/api/commercial/webhook/payment']) {
+      const response = await fetch(`${base}${path}`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          payment_status: 'COMPLETE',
+          m_payment_id: 'mock-probe',
+          amount_gross: '199.00',
+        }),
+      });
+      assert.equal(response.status, 503, `${path} must reject MockPaymentProvider with 503`);
+      const body = await response.json() as { code?: string; entitlementToken?: string };
+      assert.equal(body.code, 'PSP_NOT_CONFIGURED');
+      assert.equal(body.entitlementToken, undefined);
+    }
+  } finally {
+    child.kill('SIGTERM');
+    if (child.exitCode === null && child.signalCode === null) {
+      await new Promise<void>((resolve) => child.once('exit', () => resolve()));
+    }
+  }
+});

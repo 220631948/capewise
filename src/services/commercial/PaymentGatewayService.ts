@@ -31,6 +31,10 @@
  *   Output: Checkout session URL, HMAC download token, and transaction records.
  *
  * CHANGE NOTES:
+ *   - 2026-12-29 (PayFast webhook & amount hardening): extended PayFastPaymentProvider.verifyWebhook
+ *     to enforce PayFast IP allowlist CIDRs, merchant_id matching, MD5 signature verification,
+ *     and server-to-server /eng/query/validate confirmation (5s timeout); enforced amountZar
+ *     validation in processWebhookPayment against calculatePriceZar before writing records.
  *   - 2026-12-25 (order status lookup hardening): increased createCheckoutSession order
  *     reference and MockPaymentProvider sessionId entropy from 64-bit to 128-bit
  *     (16 random bytes / 32 hex chars), appended session_id to PayFast return_url before
@@ -68,6 +72,7 @@
  */
 
 import crypto from 'node:crypto';
+import net from 'node:net';
 import { PLAN_CATALOG, isPaidPlanTier, type PaidPlanTier } from '../billing/planCatalog.js';
 import {
   INVALID_REDIRECT_URL_CODE,
@@ -112,6 +117,7 @@ export interface WebhookPayload {
   erfNumber: string;
   suburb: string;
   profile: DossierProfile;
+  priorPaidAmountZar?: number;
   uid?: string;
   sg26?: string;
   sealId?: string;
@@ -383,6 +389,103 @@ export class MockPaymentProvider implements IPaymentProvider {
   }
 }
 
+export const PAYFAST_ALLOWED_CIDRS: readonly string[] = [
+  '197.97.145.144/28',
+  '41.74.179.192/27',
+  '102.216.36.0/28',
+  '102.216.36.128/28',
+  '144.126.193.139/32',
+];
+
+const PRIVATE_IPV4_CIDRS: readonly string[] = [
+  '10.0.0.0/8',
+  '172.16.0.0/12',
+  '192.168.0.0/16',
+  '127.0.0.0/8',
+  '169.254.0.0/16',
+];
+
+function parseIpv4ToUint32(rawIp: string): number | null {
+  let candidate = rawIp.trim();
+  if (!candidate) return null;
+  if (candidate.startsWith('::ffff:')) {
+    candidate = candidate.slice('::ffff:'.length);
+  }
+  // Strip optional IPv4 :port suffix (e.g. Azure App Service X-Forwarded-For)
+  const portMatch = candidate.match(/^(\d{1,3}(?:\.\d{1,3}){3}):\d+$/);
+  if (portMatch) {
+    candidate = portMatch[1];
+  }
+  if (net.isIPv4(candidate) === false) return null;
+  const octets = candidate.split('.').map(Number);
+  if (octets.length !== 4 || octets.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) {
+    return null;
+  }
+  return (((octets[0] << 24) >>> 0) + (octets[1] << 16) + (octets[2] << 8) + octets[3]) >>> 0;
+}
+
+function isIpv4InCidr(ipUint32: number, cidr: string): boolean {
+  const [networkStr, prefixStr] = cidr.split('/');
+  const networkUint32 = parseIpv4ToUint32(networkStr || '');
+  const prefix = Number(prefixStr);
+  if (networkUint32 === null || !Number.isInteger(prefix) || prefix < 0 || prefix > 32) {
+    return false;
+  }
+  const mask = prefix === 0 ? 0 : (0xffffffff << (32 - prefix)) >>> 0;
+  return (ipUint32 & mask) === (networkUint32 & mask);
+}
+
+function isPrivateIpv4(ipUint32: number): boolean {
+  return PRIVATE_IPV4_CIDRS.some((cidr) => isIpv4InCidr(ipUint32, cidr));
+}
+
+export function isPayFastIpAllowed(ip: string): boolean {
+  if (typeof ip !== 'string') return false;
+  const ipUint32 = parseIpv4ToUint32(ip);
+  if (ipUint32 === null) return false;
+  return PAYFAST_ALLOWED_CIDRS.some((cidr) => isIpv4InCidr(ipUint32, cidr));
+}
+
+function extractCallerIpFromHeaders(headers: Record<string, any> | null | undefined): string | null {
+  if (!headers || typeof headers !== 'object') return null;
+
+  const normalized: Record<string, string> = {};
+  for (const [key, value] of Object.entries(headers)) {
+    if (value === undefined || value === null) continue;
+    const lowerKey = key.toLowerCase();
+    if (Array.isArray(value)) {
+      normalized[lowerKey] = value.map((v) => String(v)).join(',');
+    } else {
+      normalized[lowerKey] = String(value);
+    }
+  }
+
+  const xff = normalized['x-forwarded-for'];
+  if (xff) {
+    const hops = xff
+      .split(',')
+      .map((part) => part.trim())
+      .filter(Boolean);
+    // Walk from right to left so a spoofed leftmost XFF entry cannot bypass a proxy-appended IP,
+    // while skipping trailing internal private proxy hops.
+    for (let i = hops.length - 1; i >= 0; i--) {
+      const parsed = parseIpv4ToUint32(hops[i]);
+      if (parsed !== null && !isPrivateIpv4(parsed)) {
+        return hops[i];
+      }
+    }
+    if (hops.length > 0) {
+      return hops[hops.length - 1];
+    }
+  }
+
+  for (const headerName of ['x-real-ip', 'x-client-ip', 'x-remote-addr', 'remote-addr']) {
+    const val = normalized[headerName]?.trim();
+    if (val) return val;
+  }
+  return null;
+}
+
 export class PayFastPaymentProvider implements IPaymentProvider {
   name = 'payfast';
 
@@ -647,13 +750,36 @@ export class PayFastPaymentProvider implements IPaymentProvider {
     };
   }
 
-  async verifyWebhook(_headers: Record<string, any>, rawBody: any): Promise<boolean> {
+  async verifyWebhook(headers: Record<string, any>, rawBody: any): Promise<boolean> {
     if (!rawBody || typeof rawBody !== 'object' || Array.isArray(rawBody)) return false;
-    if (!this.config.passphrase || !this.config.passphrase.trim()) return false;
+    const configuredPassphrase = this.config.passphrase?.trim();
+    const configuredMerchantId = this.config.merchantId?.trim();
+    if (!configuredPassphrase || !configuredMerchantId) return false;
+
     const { signature, ...rest } = rawBody;
     if (!signature || typeof signature !== 'string') return false;
 
-    const passphraseSuffix = `&passphrase=${encodeURIComponent(this.config.passphrase.trim()).replace(/%20/g, '+')}`;
+    // 1. Source IP allowlist check (fail closed)
+    const callerIp = extractCallerIpFromHeaders(headers);
+    if (!callerIp || !isPayFastIpAllowed(callerIp)) return false;
+
+    // 2. Merchant ID match check (fail closed)
+    const incomingMerchantId =
+      rest.merchant_id !== undefined && rest.merchant_id !== null
+        ? String(rest.merchant_id).trim()
+        : '';
+    if (!incomingMerchantId) return false;
+    const expectedMerchantBuf = Buffer.from(configuredMerchantId, 'utf-8');
+    const incomingMerchantBuf = Buffer.from(incomingMerchantId, 'utf-8');
+    if (
+      expectedMerchantBuf.length !== incomingMerchantBuf.length ||
+      !crypto.timingSafeEqual(expectedMerchantBuf, incomingMerchantBuf)
+    ) {
+      return false;
+    }
+
+    // 3. MD5 signature check (timing-safe)
+    const passphraseSuffix = `&passphrase=${encodeURIComponent(configuredPassphrase).replace(/%20/g, '+')}`;
 
     const encodeEntry = (k: string) =>
       `${k}=${encodeURIComponent(String(rest[k]).trim()).replace(/%20/g, '+')}`;
@@ -670,11 +796,39 @@ export class PayFastPaymentProvider implements IPaymentProvider {
     };
 
     // Check PayFast ITN field order first, then sorted key order (for JSON webhook callers)
-    const rawOrderString = nonEmptyKeys.map(encodeEntry).join('&') + passphraseSuffix;
-    if (compareDigest(rawOrderString)) return true;
+    const rawParamString = nonEmptyKeys.map(encodeEntry).join('&');
+    const sortedParamString = [...nonEmptyKeys].sort().map(encodeEntry).join('&');
 
-    const sortedOrderString = [...nonEmptyKeys].sort().map(encodeEntry).join('&') + passphraseSuffix;
-    return compareDigest(sortedOrderString);
+    let matchedParamString: string | null = null;
+    if (compareDigest(rawParamString + passphraseSuffix)) {
+      matchedParamString = rawParamString;
+    } else if (compareDigest(sortedParamString + passphraseSuffix)) {
+      matchedParamString = sortedParamString;
+    }
+
+    if (matchedParamString === null) return false;
+
+    // 4. Server-to-server ITN confirmation with PayFast /eng/query/validate (5s timeout)
+    const validateUrl = this.config.isSandbox
+      ? 'https://sandbox.payfast.co.za/eng/query/validate'
+      : 'https://www.payfast.co.za/eng/query/validate';
+    const fetchImpl = this.config.fetchFn ?? fetch;
+
+    try {
+      const response = await fetchImpl(validateUrl, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/x-www-form-urlencoded',
+        },
+        body: matchedParamString,
+        signal: AbortSignal.timeout(5000),
+      });
+      if (!response.ok) return false;
+      const validationText = (await response.text()).trim();
+      return validationText === 'VALID';
+    } catch {
+      return false;
+    }
   }
 }
 
@@ -1083,6 +1237,28 @@ export class PaymentGatewayService {
         success: false,
         alreadyProcessed: false,
         message: 'PAYMENT_NOT_COMPLETE',
+      };
+    }
+    if (payload.profile !== 'TIER_1_FACTUAL' && payload.profile !== 'TIER_2_FEASIBILITY') {
+      return {
+        success: false,
+        alreadyProcessed: false,
+        message: 'INVALID_PROFILE',
+      };
+    }
+    const expectedAmountZar = this.calculatePriceZar(
+      payload.profile,
+      payload.priorPaidAmountZar
+    ).amountZar;
+    if (
+      typeof payload.amountZar !== 'number' ||
+      !Number.isFinite(payload.amountZar) ||
+      Math.round(payload.amountZar * 100) !== Math.round(expectedAmountZar * 100)
+    ) {
+      return {
+        success: false,
+        alreadyProcessed: false,
+        message: 'AMOUNT_MISMATCH',
       };
     }
     const txRef = this.db.collection('commercial_transactions').doc(payload.pspReference);

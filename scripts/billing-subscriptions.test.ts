@@ -220,7 +220,7 @@ describe('Billing & Plans — Atomic Webhook Processor, Idempotency & Cancellati
       gatewayPaymentId: 'pf_itn_9001',
       gatewayId: 'payfast',
       status: 'COMPLETE',
-      amountZar: 1, // Client/payload amount ignored in favor of server PLAN_CATALOG.pro (299)
+      amountZar: 299,
       subscriptionToken: 'pf_sub_tok_abc',
       now: fixedNow,
     });
@@ -263,11 +263,26 @@ describe('Billing & Plans — Atomic Webhook Processor, Idempotency & Cancellati
       gatewayPaymentId: 'pf_itn_9001',
       gatewayId: 'payfast',
       status: 'COMPLETE',
+      amountZar: 299,
       now: new Date('2026-12-21T10:05:00.000Z'),
     });
 
     assert.equal(replay.success, true);
     assert.equal(replay.alreadyProcessed, true);
+
+    // Underpaid ITN must be rejected before writing ledger or subscription
+    const underpaid = await processor.process({
+      tenantId: 'tenant-pilot',
+      planId: 'enterprise',
+      gatewayPaymentId: 'pf_itn_underpaid_1',
+      gatewayId: 'payfast',
+      status: 'COMPLETE',
+      amountZar: 1,
+      subscriptionToken: 'pf_sub_underpaid',
+      now: new Date('2026-12-21T10:06:00.000Z'),
+    });
+    assert.equal(underpaid.success, false);
+    assert.equal(underpaid.message, 'AMOUNT_MISMATCH');
 
     // Ledger still has exactly 1 entry and exportsUsed was NOT reset
     const receiptsAfterReplay = await ledger.listByTenant('tenant-pilot');

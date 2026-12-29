@@ -258,6 +258,13 @@ async function runInner() {
       'project_evidence/ev-del': { ownerUid: 'u-su-a', title: 'Evidence Delete' },
       'property_attachments/att-A': { ownerUid: 'u-su-a', name: 'Attachment A' },
       'property_attachments/att-del': { ownerUid: 'u-su-a', name: 'Attachment Delete' },
+      // Scope 11 fixture: /subscriptions/{tenantId} (server-only via Admin SDK)
+      'subscriptions/tenant-A': {
+        tenantId: 'tenant-A',
+        planId: 'pro',
+        status: 'active',
+        gatewaySubscriptionToken: 'pf_mandate_secret_001',
+      },
     };
     for (const [path, data] of Object.entries(seeds)) {
       await db.doc(path).set(data);
@@ -729,6 +736,20 @@ async function runInner() {
     WRITE('property_attachments/att-A', P.SUPER, { ownerUid: 'u-su-b', name: 'Reassigned' }, 'update'));
   await assert('ALLOW', 'property_attachments/att-del delete by owner (no request.resource)', 'firestore.rules:property_attachments',
     DEL('property_attachments/att-del', P.SU_A));
+
+  // ═══ SCOPE 11 — /subscriptions/{tenantId} server-only (no direct client reads/writes) ═══
+  await assert('DENY', 'subscriptions/tenant-A direct read by tenant-A standard_user', 'firestore.rules:subscriptions',
+    READ('subscriptions/tenant-A', P.SU_A));
+  await assert('DENY', 'subscriptions/tenant-A direct read by tenant-A tenant_admin', 'firestore.rules:subscriptions',
+    READ('subscriptions/tenant-A', P.TA_A));
+  await assert('DENY', 'subscriptions/tenant-A direct read by cross-tenant standard_user', 'firestore.rules:subscriptions',
+    READ('subscriptions/tenant-A', P.SU_B));
+  await assert('DENY', 'subscriptions/tenant-A direct read by super_admin (Admin SDK only)', 'firestore.rules:subscriptions',
+    READ('subscriptions/tenant-A', P.SUPER));
+  await assert('DENY', 'subscriptions/tenant-A direct read by anonymous', 'firestore.rules:subscriptions',
+    READ('subscriptions/tenant-A', P.ANON));
+  await assert('DENY', 'subscriptions/tenant-A direct write by tenant-A tenant_admin', 'firestore.rules:subscriptions',
+    WRITE('subscriptions/tenant-A', P.TA_A, { tenantId: 'tenant-A', planId: 'enterprise', status: 'active' }, 'update'));
 
   // ═══ canary: unauthenticated read must be denied (proves tokens gate request.auth) ═══
   await assert('DENY', 'system/probe get by anonymous', 'firestore.rules:197', READ('system/probe', P.ANON));

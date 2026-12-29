@@ -29,6 +29,8 @@
  *   Output: Atomic Firestore writes across transactions, subscriptions, and tenants collections
  *
  * CHANGE NOTES:
+ *   - 2026-12-29: Enforced amountZar validation against plan.monthlyPriceZar before writing
+ *     ledger, subscription, or tenant records (rejecting mismatches with AMOUNT_MISMATCH).
  *   - 2026-12-21: Initial atomic subscription ITN processor with idempotency guard.
  * ============================================================
  */
@@ -139,6 +141,19 @@ export class SubscriptionWebhookProcessor {
         success: false,
         alreadyProcessed: false,
         message: 'PAYMENT_NOT_COMPLETE',
+      };
+    }
+
+    const expectedAmountZar = plan.monthlyPriceZar;
+    if (
+      typeof input.amountZar !== 'number' ||
+      !Number.isFinite(input.amountZar) ||
+      Math.round(input.amountZar * 100) !== Math.round(expectedAmountZar * 100)
+    ) {
+      return {
+        success: false,
+        alreadyProcessed: false,
+        message: 'AMOUNT_MISMATCH',
       };
     }
 

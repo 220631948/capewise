@@ -475,3 +475,23 @@ test('Firestore Rules: /tasks, /watchlists, /match_logs, /project_evidence, and 
   }
 });
 
+test('Firestore Rules: /subscriptions/{tenantId} denies all direct client reads and writes (server Admin SDK only)', () => {
+  const subMatch = rulesContent.match(/match\s+\/subscriptions\/\{tenantId\}\s*\{([\s\S]*?)\}/);
+  assert.ok(subMatch, 'match /subscriptions/{tenantId} rule block must exist in firestore.rules');
+  const body = subMatch[1];
+
+  assert.match(
+    body,
+    /allow read,\s*write:\s*if\s+false;/,
+    '/subscriptions/{tenantId} must deny all direct client reads and writes (contains gatewaySubscriptionToken)'
+  );
+  assert.ok(
+    !body.includes('isAuth()'),
+    '/subscriptions/{tenantId} must not grant direct client read access to authenticated tenant members'
+  );
+  assert.ok(
+    !body.includes('request.auth.token.tenantId'),
+    '/subscriptions/{tenantId} must not allow direct tenantId reads from client SDK'
+  );
+});
+

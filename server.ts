@@ -64,6 +64,11 @@ if (typeof __filename !== 'undefined' && String(__filename).endsWith('.cjs')) {
  *   Output: GeoJSON features, Vector Tile Protobufs, AI analyses, Auth tokens
  *
  * CHANGE NOTES:
+ *   - 2026-12-29 (webhook hardening): added MockPaymentProvider fail-closed guard on
+ *     POST /api/commercial/webhook/payment, forwarded caller IP to webhook verification,
+ *     enforced amount_gross validation before fulfillment/ledger writes, sanitized
+ *     subResult.subscription on POST /api/billing/webhook via sanitizeSubscriptionForClient,
+ *     and omitted entitlementToken from webhook HTTP responses.
  *   - 2026-12-26 (billing response sanitization): replaced inline sanitizeSubscription with shared
  *     sanitizeSubscriptionForClient across GET /api/billing/subscription and applied it to
  *     POST /api/billing/subscription/cancel, /resume, /change-plan, and /create-customer-portal
@@ -3079,7 +3084,13 @@ async function startServer() {
           code: 'PSP_NOT_CONFIGURED',
         });
       }
-      const isValid = await paymentService.verifyWebhookSignature(req.headers, payload);
+      const webhookHeaders: Record<string, any> = {
+        ...req.headers,
+        ...(req.ip || req.socket?.remoteAddress
+          ? { 'x-remote-addr': req.ip || req.socket?.remoteAddress }
+          : {}),
+      };
+      const isValid = await paymentService.verifyWebhookSignature(webhookHeaders, payload);
       if (!isValid) {
         return res.status(400).json({ error: "Invalid payment signature" });
       }
@@ -3096,6 +3107,11 @@ async function startServer() {
         const rawStatus = String(payload.payment_status || payload.status || 'FAILED').toUpperCase();
         const normalizedStatus =
           rawStatus === 'COMPLETE' ? 'COMPLETE' : rawStatus === 'CANCELLED' ? 'CANCELLED' : 'FAILED';
+        const rawSubAmount = payload.amount_gross ?? payload.amountZar;
+        const parsedSubAmount =
+          rawSubAmount !== undefined && rawSubAmount !== null && String(rawSubAmount).trim() !== ''
+            ? Number(rawSubAmount)
+            : Number.NaN;
 
         const processor = new SubscriptionWebhookProcessor({
           db,
@@ -3111,7 +3127,7 @@ async function startServer() {
             gatewayPaymentId,
             gatewayId: provider.name || 'payfast',
             status: normalizedStatus,
-            amountZar: Number(payload.amount_gross || payload.amountZar || 0),
+            amountZar: parsedSubAmount,
             subscriptionToken: typeof payload.token === 'string' ? payload.token : null,
           }),
           new Promise<never>((_, reject) =>
@@ -3122,18 +3138,25 @@ async function startServer() {
         if (!subResult.success && subResult.message === 'INVALID_PLAN_TIER') {
           return res.status(400).json({ error: 'Invalid subscription plan tier', code: 'INVALID_PLAN_TIER' });
         }
+        if (!subResult.success && subResult.message === 'AMOUNT_MISMATCH') {
+          return res.status(400).json({ error: 'Payment amount mismatch', code: 'AMOUNT_MISMATCH' });
+        }
 
         return res.status(200).json({
           received: true,
           success: subResult.success,
           alreadyProcessed: subResult.alreadyProcessed,
-          subscription: subResult.subscription,
+          subscription: sanitizeSubscriptionForClient(subResult.subscription),
           invoiceNumber: subResult.transaction?.invoiceNumber,
         });
       }
 
       const pspReference = payload.m_payment_id || payload.pspReference || payload.pf_payment_id || `pf_${Date.now()}`;
-      const amountZar = Number(payload.amount_gross || payload.amountZar || 199);
+      const rawOneOffAmount = payload.amount_gross ?? payload.amountZar;
+      const amountZar =
+        rawOneOffAmount !== undefined && rawOneOffAmount !== null && String(rawOneOffAmount).trim() !== ''
+          ? Number(rawOneOffAmount)
+          : Number.NaN;
       const status = (payload.payment_status === 'COMPLETE' || payload.status === 'COMPLETE') ? 'COMPLETE' : (payload.status || 'FAILED');
       const buyerEmail = payload.email_address || payload.buyerEmail || 'buyer@example.com';
       const custom_str1 = payload.custom_str1 || payload.uid;
@@ -3161,11 +3184,14 @@ async function startServer() {
         ),
       ]);
 
+      if (!result.success && result.message === 'AMOUNT_MISMATCH') {
+        return res.status(400).json({ error: 'Payment amount mismatch', code: 'AMOUNT_MISMATCH' });
+      }
+
       return res.status(200).json({
         received: true,
         success: result.success,
         alreadyProcessed: result.alreadyProcessed,
-        entitlementToken: result.entitlementToken,
       });
     } catch (err) {
       console.error('[Billing] Webhook error:', err);
@@ -7404,6 +7430,13 @@ async function startServer() {
       if (!gateway) {
         return res.status(503).json({ error: 'Payment gateway not configured', code: 'PSP_NOT_CONFIGURED' });
       }
+      const provider = (gateway as any).provider;
+      if (!provider || provider instanceof MockPaymentProvider) {
+        return res.status(503).json({
+          error: 'Payment gateway not configured',
+          code: 'PSP_NOT_CONFIGURED',
+        });
+      }
 
       // Normalize both PayFast ITN form payloads and JSON webhook payloads
       const normalizedStatus = String(rawBody.payment_status || rawBody.status || '').trim().toUpperCase();
@@ -7411,7 +7444,11 @@ async function startServer() {
       const sessionId = String(
         rawBody.sessionId || (rawBody.m_payment_id ? `pf_${rawBody.m_payment_id}` : '')
       ).trim();
-      const amountZar = Number(rawBody.amount_gross ?? rawBody.amountZar ?? 0);
+      const rawAmount = rawBody.amount_gross ?? rawBody.amountZar;
+      const amountZar =
+        rawAmount !== undefined && rawAmount !== null && String(rawAmount).trim() !== ''
+          ? Number(rawAmount)
+          : Number.NaN;
       const buyerEmail = String(rawBody.email_address || rawBody.buyerEmail || '').trim();
       const erfNumber = String(rawBody.custom_str1 || rawBody.erfNumber || '').trim();
       const suburb = String(rawBody.custom_str2 || rawBody.suburb || 'Cape Town').trim();
@@ -7423,13 +7460,27 @@ async function startServer() {
       const sg26 = rawBody.custom_str4 || rawBody.sg26 ? String(rawBody.custom_str4 || rawBody.sg26).trim() : undefined;
 
       // Verify cryptographic signature via the configured payment provider
-      const signatureValid = await gateway.verifyWebhookSignature(headers, rawBody);
+      const webhookHeaders: Record<string, any> = {
+        ...headers,
+        ...(req.ip || req.socket?.remoteAddress
+          ? { 'x-remote-addr': req.ip || req.socket?.remoteAddress }
+          : {}),
+      };
+      const signatureValid = await gateway.verifyWebhookSignature(webhookHeaders, rawBody);
       if (!signatureValid) {
         return res.status(401).json({ error: 'Invalid webhook signature', code: 'INVALID_WEBHOOK_SIGNATURE' });
       }
 
       if (normalizedStatus !== 'COMPLETE') {
         return res.status(400).json({ error: 'PAYMENT_NOT_COMPLETE', code: 'PAYMENT_NOT_COMPLETE' });
+      }
+
+      const expectedAmountZar = gateway.calculatePriceZar(profile).amountZar;
+      if (
+        !Number.isFinite(amountZar) ||
+        Math.round(amountZar * 100) !== Math.round(expectedAmountZar * 100)
+      ) {
+        return res.status(400).json({ error: 'Payment amount mismatch', code: 'AMOUNT_MISMATCH' });
       }
 
       const db = getDb();
@@ -7447,7 +7498,6 @@ async function startServer() {
               success: true,
               alreadyProcessed: true,
               message: 'Transaction already processed',
-              entitlementToken: existingData.entitlementToken,
               sealId: existingData.sealId,
               orderId: existingData.orderId || existingData.pspReference,
               downloadUrl: existingData.sealId
@@ -7509,6 +7559,12 @@ async function startServer() {
       };
 
       const result = await gateway.processWebhookPayment(payload as any);
+      if (!result.success) {
+        return res.status(400).json({
+          error: result.message || 'Payment verification failed',
+          code: result.message || 'PAYMENT_VERIFICATION_FAILED',
+        });
+      }
 
       // Record in TransactionLedger for append-only audit trail (idempotent on gatewayPaymentId)
       try {
@@ -7536,7 +7592,6 @@ async function startServer() {
         success: result.success,
         alreadyProcessed: result.alreadyProcessed,
         message: result.message,
-        entitlementToken: result.entitlementToken,
         sealId: fulfilled.sealRecord.id,
         shortCode: fulfilled.sealRecord.shortCode,
         orderId: result.orderId,

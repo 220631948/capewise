@@ -18,9 +18,11 @@ import {
   MockPaymentProvider,
   PayFastPaymentProvider,
   StripePaymentProvider,
+  PAYFAST_ALLOWED_CIDRS,
   buildPaymentGatewayService,
   doesEntitlementTokenMatchRequest,
   doesProfileCover,
+  isPayFastIpAllowed,
   isValidOrderLookupToken,
   resolvePaymentProvider,
   type CreateCheckoutParams,
@@ -326,16 +328,29 @@ describe('PBI-039: Commercial Payment Gateway & Entitlement Service', () => {
     assert.equal(await providerEmptyPassphrase.verifyWebhook({}, unsignedPayload), false);
   });
 
-  test('10b. PayFast Webhook Signature: accepts valid signed payload and rejects tampered or malformed signatures', async () => {
+  test('10b. PayFast Webhook Signature: accepts valid signed payload with allowlisted IP, matching merchant_id, and VALID /eng/query/validate', async () => {
     const passphrase = 'test_passphrase_secret';
+    let validateCalls: Array<{ url: string; method?: string; body?: string; hasSignal: boolean }> = [];
+    const mockFetch: typeof fetch = async (input, init) => {
+      validateCalls.push({
+        url: String(input),
+        method: init?.method,
+        body: typeof init?.body === 'string' ? init.body : undefined,
+        hasSignal: Boolean(init?.signal),
+      });
+      return new Response('VALID', { status: 200 });
+    };
+
     const pfProvider = new PayFastPaymentProvider({
       merchantId: '10000100',
       merchantKey: '46f0cd694581a',
       passphrase,
       isSandbox: true,
+      fetchFn: mockFetch,
     });
 
     const fields = {
+      merchant_id: '10000100',
       m_payment_id: 'ord_pf_signed_1',
       payment_status: 'COMPLETE',
       amount_gross: '199.00',
@@ -347,18 +362,204 @@ describe('PBI-039: Commercial Payment Gateway & Entitlement Service', () => {
         .map((k) => `${k}=${encodeURIComponent(String((fields as Record<string, string>)[k]).trim()).replace(/%20/g, '+')}`)
         .join('&') + `&passphrase=${encodeURIComponent(passphrase.trim())}`;
     const validSignature = crypto.createHash('md5').update(pfParamString).digest('hex');
+    const validHeaders = { 'x-forwarded-for': '197.97.145.145' };
 
-    assert.equal(await pfProvider.verifyWebhook({}, { ...fields, signature: validSignature }), true);
+    assert.equal(await pfProvider.verifyWebhook(validHeaders, { ...fields, signature: validSignature }), true);
+    assert.equal(validateCalls.length, 1);
+    assert.equal(validateCalls[0].url, 'https://sandbox.payfast.co.za/eng/query/validate');
+    assert.equal(validateCalls[0].method, 'POST');
+    assert.equal(validateCalls[0].hasSignal, true);
+    assert.ok(validateCalls[0].body && !validateCalls[0].body.includes('passphrase'));
 
     // Tampered signature (same length)
+    validateCalls = [];
     const tamperedSignature = (validSignature[0] === 'a' ? 'b' : 'a') + validSignature.slice(1);
-    assert.equal(await pfProvider.verifyWebhook({}, { ...fields, signature: tamperedSignature }), false);
+    assert.equal(await pfProvider.verifyWebhook(validHeaders, { ...fields, signature: tamperedSignature }), false);
+    assert.equal(validateCalls.length, 0, 'must reject forged signature before calling /eng/query/validate');
 
     // Odd-length / non-string / missing signatures must return false without throwing
-    assert.equal(await pfProvider.verifyWebhook({}, { ...fields, signature: 'abc' }), false);
-    assert.equal(await pfProvider.verifyWebhook({}, { ...fields, signature: 12345 as any }), false);
-    assert.equal(await pfProvider.verifyWebhook({}, { ...fields }), false);
-    assert.equal(await pfProvider.verifyWebhook({}, null), false);
+    assert.equal(await pfProvider.verifyWebhook(validHeaders, { ...fields, signature: 'abc' }), false);
+    assert.equal(await pfProvider.verifyWebhook(validHeaders, { ...fields, signature: 12345 as any }), false);
+    assert.equal(await pfProvider.verifyWebhook(validHeaders, { ...fields }), false);
+    assert.equal(await pfProvider.verifyWebhook(validHeaders, null), false);
+  });
+
+  test('10c. PayFast Webhook Hardening: rejects disallowed IPs, spoofed XFF, mismatched merchant_id, and failed /eng/query/validate', async () => {
+    const passphrase = 'test_passphrase_secret';
+    const signFields = (fields: Record<string, string>) => {
+      const pfParamString =
+        Object.keys(fields)
+          .sort()
+          .map((k) => `${k}=${encodeURIComponent(fields[k].trim()).replace(/%20/g, '+')}`)
+          .join('&') + `&passphrase=${encodeURIComponent(passphrase.trim())}`;
+      return crypto.createHash('md5').update(pfParamString).digest('hex');
+    };
+
+    // CIDR boundary checks
+    assert.ok(PAYFAST_ALLOWED_CIDRS.length >= 5);
+    assert.equal(isPayFastIpAllowed('197.97.145.144'), true);
+    assert.equal(isPayFastIpAllowed('197.97.145.159'), true);
+    assert.equal(isPayFastIpAllowed('197.97.145.160'), false);
+    assert.equal(isPayFastIpAllowed('::ffff:41.74.179.200'), true);
+    assert.equal(isPayFastIpAllowed('102.216.36.5:44321'), true);
+    assert.equal(isPayFastIpAllowed('102.216.36.130'), true);
+    assert.equal(isPayFastIpAllowed('144.126.193.139'), true);
+    assert.equal(isPayFastIpAllowed('144.126.193.140'), false);
+    assert.equal(isPayFastIpAllowed('127.0.0.1'), false);
+    assert.equal(isPayFastIpAllowed('203.0.113.10'), false);
+    assert.equal(isPayFastIpAllowed(''), false);
+
+    let validateCalled = 0;
+    const okValidateProvider = new PayFastPaymentProvider({
+      merchantId: '10000100',
+      merchantKey: '46f0cd694581a',
+      passphrase,
+      isSandbox: false,
+      fetchFn: async (input) => {
+        validateCalled++;
+        assert.equal(String(input), 'https://www.payfast.co.za/eng/query/validate');
+        return new Response('VALID', { status: 200 });
+      },
+    });
+
+    const validFields = {
+      merchant_id: '10000100',
+      m_payment_id: 'ord_pf_hardened_1',
+      payment_status: 'COMPLETE',
+      amount_gross: '199.00',
+    };
+    const validSig = signFields(validFields);
+
+    // Missing caller IP fails closed
+    assert.equal(await okValidateProvider.verifyWebhook({}, { ...validFields, signature: validSig }), false);
+    // Disallowed IP fails closed
+    assert.equal(
+      await okValidateProvider.verifyWebhook({ 'x-forwarded-for': '203.0.113.50' }, { ...validFields, signature: validSig }),
+      false
+    );
+    // Spoofed leftmost XFF followed by attacker's real IP fails closed
+    assert.equal(
+      await okValidateProvider.verifyWebhook(
+        { 'x-forwarded-for': '197.97.145.145, 203.0.113.50' },
+        { ...validFields, signature: validSig }
+      ),
+      false
+    );
+    // Mismatched merchant_id fails closed
+    const wrongMerchantFields = { ...validFields, merchant_id: '99999999' };
+    assert.equal(
+      await okValidateProvider.verifyWebhook(
+        { 'x-forwarded-for': '197.97.145.145' },
+        { ...wrongMerchantFields, signature: signFields(wrongMerchantFields) }
+      ),
+      false
+    );
+    assert.equal(validateCalled, 0, 'failed IP or merchant_id checks must short-circuit before network validation');
+
+    // Valid PayFast IP with trailing private proxy hop succeeds against production validate URL
+    assert.equal(
+      await okValidateProvider.verifyWebhook(
+        { 'x-forwarded-for': '197.97.145.145, 10.0.0.5' },
+        { ...validFields, signature: validSig }
+      ),
+      true
+    );
+    assert.equal(validateCalled, 1);
+
+    // /eng/query/validate returning INVALID fails closed
+    const invalidValidateProvider = new PayFastPaymentProvider({
+      merchantId: '10000100',
+      merchantKey: '46f0cd694581a',
+      passphrase,
+      isSandbox: true,
+      fetchFn: async () => new Response('INVALID', { status: 200 }),
+    });
+    assert.equal(
+      await invalidValidateProvider.verifyWebhook(
+        { 'x-forwarded-for': '197.97.145.145' },
+        { ...validFields, signature: validSig }
+      ),
+      false
+    );
+
+    // /eng/query/validate returning HTTP 500 or throwing timeout error fails closed
+    const errorValidateProvider = new PayFastPaymentProvider({
+      merchantId: '10000100',
+      merchantKey: '46f0cd694581a',
+      passphrase,
+      isSandbox: true,
+      fetchFn: async () => new Response('Server Error', { status: 500 }),
+    });
+    assert.equal(
+      await errorValidateProvider.verifyWebhook(
+        { 'x-forwarded-for': '197.97.145.145' },
+        { ...validFields, signature: validSig }
+      ),
+      false
+    );
+
+    const timeoutValidateProvider = new PayFastPaymentProvider({
+      merchantId: '10000100',
+      merchantKey: '46f0cd694581a',
+      passphrase,
+      isSandbox: true,
+      fetchFn: async () => {
+        throw new Error('TimeoutError');
+      },
+    });
+    assert.equal(
+      await timeoutValidateProvider.verifyWebhook(
+        { 'x-forwarded-for': '197.97.145.145' },
+        { ...validFields, signature: validSig }
+      ),
+      false
+    );
+  });
+
+  test('10d. processWebhookPayment rejects underpaid or mismatched amountZar before writing records', async () => {
+    const underpaidTier1 = await gateway.processWebhookPayment({
+      pspReference: 'pf_underpaid_tier1',
+      sessionId: 'sess_underpaid_1',
+      amountZar: 1,
+      status: 'COMPLETE',
+      buyerEmail: 'buyer@example.com',
+      erfNumber: '55443',
+      suburb: 'Claremont',
+      profile: 'TIER_1_FACTUAL',
+    });
+    assert.equal(underpaidTier1.success, false);
+    assert.equal(underpaidTier1.message, 'AMOUNT_MISMATCH');
+    assert.equal(underpaidTier1.entitlementToken, undefined);
+    assert.equal(mockDbState['commercial_transactions/pf_underpaid_tier1'], undefined);
+
+    const underpaidTier2 = await gateway.processWebhookPayment({
+      pspReference: 'pf_underpaid_tier2',
+      sessionId: 'sess_underpaid_2',
+      amountZar: 199,
+      status: 'COMPLETE',
+      buyerEmail: 'buyer@example.com',
+      erfNumber: '55443',
+      suburb: 'Claremont',
+      profile: 'TIER_2_FEASIBILITY',
+    });
+    assert.equal(underpaidTier2.success, false);
+    assert.equal(underpaidTier2.message, 'AMOUNT_MISMATCH');
+    assert.equal(mockDbState['commercial_transactions/pf_underpaid_tier2'], undefined);
+
+    // Valid upgrade delta (R450 - R199 = R251) succeeds
+    const validUpgrade = await gateway.processWebhookPayment({
+      pspReference: 'pf_valid_upgrade_251',
+      sessionId: 'sess_upgrade_251',
+      amountZar: 251,
+      priorPaidAmountZar: 199,
+      status: 'COMPLETE',
+      buyerEmail: 'buyer@example.com',
+      erfNumber: '55443',
+      suburb: 'Claremont',
+      profile: 'TIER_2_FEASIBILITY',
+    });
+    assert.equal(validUpgrade.success, true);
+    assert.ok(mockDbState['commercial_transactions/pf_valid_upgrade_251']);
   });
 
   describe('PBI-039 StripePaymentProvider', () => {

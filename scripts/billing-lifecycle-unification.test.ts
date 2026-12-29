@@ -349,7 +349,8 @@ describe('SubscriptionWebhookProcessor prior-token cleanup & SubscriptionStore l
       gatewayPaymentId: 'pf_pay_replacement_1',
       gatewayId: 'payfast',
       status: 'COMPLETE',
-      subscriptionToken: 'tok_new_team',
+      amountZar: 660,
+      subscriptionToken: 'pf_sub_new_team',
       now: new Date('2026-12-24T12:00:00.000Z'),
     });
 
@@ -358,7 +359,7 @@ describe('SubscriptionWebhookProcessor prior-token cleanup & SubscriptionStore l
     assert.equal(first.priorTokenCanceled, true);
     assert.deepEqual(canceledTokens, ['tok_old_pro']);
     assert.equal(first.subscription?.planId, 'team');
-    assert.equal(first.subscription?.gatewaySubscriptionToken, 'tok_new_team');
+    assert.equal(first.subscription?.gatewaySubscriptionToken, 'pf_sub_new_team');
     assert.equal(first.subscription?.pendingPlanId, null);
     assert.equal(first.subscription?.previousGatewaySubscriptionToken, null);
 
@@ -369,10 +370,34 @@ describe('SubscriptionWebhookProcessor prior-token cleanup & SubscriptionStore l
       gatewayPaymentId: 'pf_pay_replacement_1',
       gatewayId: 'payfast',
       status: 'COMPLETE',
-      subscriptionToken: 'tok_new_team',
+      amountZar: 660,
+      subscriptionToken: 'pf_sub_new_team',
     });
     assert.equal(replay.alreadyProcessed, true);
     assert.deepEqual(canceledTokens, ['tok_old_pro']);
+  });
+
+  test('rejects underpaid, overpaid, or missing amountZar on COMPLETE ITN before writing ledger or subscription', async () => {
+    const fakeDb = createFakeFirestore();
+    const processor = new SubscriptionWebhookProcessor({ db: fakeDb as any });
+
+    for (const badAmount of [1, 298.99, 0, undefined, Number.NaN]) {
+      const res = await processor.process({
+        tenantId: 'tenant-underpaid',
+        planId: 'pro',
+        gatewayPaymentId: `pf_bad_amt_${String(badAmount)}`,
+        gatewayId: 'payfast',
+        status: 'COMPLETE',
+        amountZar: badAmount,
+        subscriptionToken: 'pf_sub_bad_1',
+      });
+      assert.equal(res.success, false, `amountZar=${String(badAmount)} must be rejected`);
+      assert.equal(res.message, 'AMOUNT_MISMATCH');
+      assert.equal(res.subscription, undefined);
+      assert.equal(res.transaction, undefined);
+    }
+
+    assert.equal(fakeDb._store.size, 0, 'no transaction, subscription, or tenant records may be written on AMOUNT_MISMATCH');
   });
 
   test('SubscriptionStore.updateSubscriptionPlan & resumeSubscription update subscription and tenant atomically', async () => {
