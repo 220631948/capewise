@@ -124,6 +124,7 @@ function makeTasksHook(overrides: Partial<ReturnType<typeof useTasks>> = {}): ty
     rawTasks: [],
     isLoading: false,
     error: null,
+    refetch: async () => {},
     filterPriority: 'all',
     setFilterPriority: () => {},
     sortBy: 'order',
