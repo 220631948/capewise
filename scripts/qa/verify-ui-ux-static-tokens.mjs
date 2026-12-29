@@ -32,6 +32,9 @@
  *   - 2026-12-28: Promoted authenticated white/black opacity overlays and >=10px
  *     arbitrary text-[Npx] utilities to fail: true by default now that all 14
  *     overlays and 1,956 typography sites are consolidated onto semantic tokens.
+ *   - 2026-12-28: Added CSS shadow contract assertion verifying @theme --shadow-2xs..2xl
+ *     and --shadow-elevation-1/2/3 resolve through :root and .dark custom properties
+ *     and flagging raw hardcoded box-shadow: declarations in src/index.css.
  *   - 2026-12-27: Added fail-closed checks rejecting unbacked tailwindcss-animate
  *     classes (animate-in, animate-out, animate-fade-in, fade-in/out, zoom-in/out,
  *     slide-in-from-*, slide-out-to-*, shake-in-*) across src/ and raw shadow-*
@@ -156,12 +159,28 @@ function declarations(block) {
   return out;
 }
 
+function allCustomProperties(block) {
+  const clean = block.replace(/\/\*[\s\S]*?\*\//g, '');
+  const out = {};
+  for (const m of clean.matchAll(/--([a-z0-9-]+)\s*:\s*([^;]+);/g)) {
+    out[m[1]] = m[2].trim();
+  }
+  return out;
+}
+
 const css = fs.readFileSync(CSS_PATH, 'utf8');
-const rootTokens = declarations(readBlock(css, ':root'));
-const darkTokens = declarations(readBlock(css, '\\.dark'));
-const editorialTokens = declarations(readBlock(css, '\\.public-editorial'));
+const rootBlock = readBlock(css, ':root');
+const darkBlock = readBlock(css, '\\.dark');
+const editorialBlock = readBlock(css, '\\.public-editorial');
+const themeBlock = readBlock(css, '@theme');
+const rootTokens = declarations(rootBlock);
+const darkTokens = declarations(darkBlock);
+const editorialTokens = declarations(editorialBlock);
 // Palette primaries live in the Tailwind @theme block, not in :root.
-const themeTokens = declarations(readBlock(css, '@theme'));
+const themeTokens = declarations(themeBlock);
+const rootAllProps = allCustomProperties(rootBlock);
+const darkAllProps = allCustomProperties(darkBlock);
+const themeAllProps = allCustomProperties(themeBlock);
 const definedZTokens = new Set(
   Array.from(css.matchAll(/(--z-[a-z0-9-]+)\s*:\s*-?\d+\s*;/g), (m) => m[1])
 );
@@ -334,6 +353,110 @@ for (const req of REQUIRED_FONT_WEIGHT_RANGES) {
   console.log(
     `  ${pass ? '✔ PASS' : '✖ FAIL'} @font-face "${req.family}": declared ${face ? face.declared : 'missing'} (expected ${req.min} ${req.max})`
   );
+}
+
+const REQUIRED_THEME_SHADOW_TOKENS = [
+  'shadow-2xs',
+  'shadow-xs',
+  'shadow-sm',
+  'shadow-md',
+  'shadow-lg',
+  'shadow-xl',
+  'shadow-2xl',
+  'shadow-elevation-1',
+  'shadow-elevation-2',
+  'shadow-elevation-3',
+];
+
+console.log('\n1c. Theme shadow tokens & CSS box-shadow contract:');
+let shadowContractFails = 0;
+for (const tokenName of REQUIRED_THEME_SHADOW_TOKENS) {
+  const value = themeAllProps[tokenName];
+  if (!value) {
+    shadowContractFails++;
+    console.log(`  ✖ FAIL @theme --${tokenName}: missing from @theme block`);
+    continue;
+  }
+  const refs = Array.from(value.matchAll(/var\(\s*--([a-z0-9-]+)\s*(?:,|\))/g), (m) => m[1]).filter(
+    (ref) => ref !== 'tw-shadow-color'
+  );
+  const hasRawColor = /(?:rgba?\(|#[0-9a-fA-F]{3,8}\b)/i.test(value);
+  const missingRoot = refs.filter((ref) => !(ref in rootAllProps));
+  const missingDark = refs.filter((ref) => !(ref in darkAllProps));
+  const pass = refs.length > 0 && !hasRawColor && missingRoot.length === 0 && missingDark.length === 0;
+  if (!pass) shadowContractFails++;
+  if (pass) {
+    console.log(`  ✔ PASS @theme --${tokenName}: resolves via ${refs.map((r) => `--${r}`).join(', ')} in :root and .dark`);
+  } else {
+    const reasons = [];
+    if (refs.length === 0) reasons.push('does not reference any :root/.dark custom property');
+    if (hasRawColor) reasons.push('contains raw color literal');
+    if (missingRoot.length > 0) reasons.push(`missing in :root (${missingRoot.map((r) => `--${r}`).join(', ')})`);
+    if (missingDark.length > 0) reasons.push(`missing in .dark (${missingDark.map((r) => `--${r}`).join(', ')})`);
+    console.log(`  ✖ FAIL @theme --${tokenName}: ${reasons.join('; ')}`);
+  }
+}
+
+function isVarOnlyBoxShadow(value) {
+  let i = 0;
+  const len = value.length;
+  let count = 0;
+
+  while (i < len) {
+    while (i < len && /\s/.test(value[i])) i++;
+    if (count > 0) {
+      if (value[i] !== ',') return false;
+      i++;
+      while (i < len && /\s/.test(value[i])) i++;
+    }
+    if (!value.slice(i, i + 4).toLowerCase().startsWith('var(')) return false;
+    i += 4;
+    while (i < len && /\s/.test(value[i])) i++;
+    if (value[i] !== '-' || value[i + 1] !== '-') return false;
+    i += 2;
+    const nameStart = i;
+    while (i < len && /[a-z0-9-]/i.test(value[i])) i++;
+    if (i === nameStart) return false;
+    while (i < len && /\s/.test(value[i])) i++;
+    if (value[i] === ',') {
+      i++;
+      let depth = 1;
+      while (i < len && depth > 0) {
+        if (value[i] === '(') depth++;
+        else if (value[i] === ')') depth--;
+        i++;
+      }
+      if (depth !== 0) return false;
+    } else if (value[i] === ')') {
+      i++;
+    } else {
+      return false;
+    }
+    count++;
+    while (i < len && /\s/.test(value[i])) i++;
+  }
+  return count > 0;
+}
+
+const cssWithoutComments = css.replace(/\/\*[\s\S]*?\*\//g, '');
+const rawCssBoxShadows = [];
+for (const m of cssWithoutComments.matchAll(/(?<![a-zA-Z0-9_-])box-shadow\s*:\s*([^;]+);/g)) {
+  const rawVal = m[1].trim();
+  const normalized = rawVal.replace(/\s*!important$/i, '').trim();
+  const isKeyword = /^(?:none|initial|inherit|unset)$/i.test(normalized);
+  const isVarOnly = isVarOnlyBoxShadow(normalized);
+  if (!isKeyword && !isVarOnly) {
+    rawCssBoxShadows.push(rawVal.replace(/\s+/g, ' '));
+  }
+}
+if (rawCssBoxShadows.length === 0) {
+  console.log('  ✔ PASS Raw hardcoded box-shadow declarations in CSS: 0');
+} else {
+  shadowContractFails += rawCssBoxShadows.length;
+  console.log(`  ✖ FAIL Raw hardcoded box-shadow declarations in CSS: ${rawCssBoxShadows.length}`);
+  for (const item of rawCssBoxShadows) {
+    console.log(`      - box-shadow: ${item};`);
+  }
 }
 
 // ------------------------------------------------------------------ scan ---
@@ -878,15 +1001,16 @@ if (exemptions.length > 0) {
 console.log('\n--- Summary ---');
 console.log(`Contrast pairs: ${pairs.length} (${pairs.length - contrastFails} passing, ${contrastFails} failing)`);
 console.log(`Font weight ranges: ${REQUIRED_FONT_WEIGHT_RANGES.length} (${REQUIRED_FONT_WEIGHT_RANGES.length - fontWeightFails} passing, ${fontWeightFails} failing)`);
+console.log(`Shadow contract checks: ${REQUIRED_THEME_SHADOW_TOKENS.length + 1} (${Math.max(0, REQUIRED_THEME_SHADOW_TOKENS.length + 1 - shadowContractFails)} passing, ${shadowContractFails} failing)`);
 console.log(`Files scanned: ${files.length} (${exemptions.length} exempted)`);
 console.log(
   `Fail classes with findings: ${failClassCount}` +
     ` | Ledger: white/black opacity ${findings.whiteBlackOpacity.length}, arbitrary text-[>=10px] ${findings.arbitraryTextPx.length}`
 );
 
-if (contrastFails === 0 && fontWeightFails === 0 && gatesFailed === 0) {
+if (contrastFails === 0 && fontWeightFails === 0 && shadowContractFails === 0 && gatesFailed === 0) {
   console.log('\n✔ All token, contrast and UI-hygiene checks passed.');
   process.exit(0);
 }
-console.log(`\n✖ Gate failed: ${contrastFails} contrast pair(s), ${fontWeightFails} font weight range(s), ${gatesFailed} contract class(es).`);
+console.log(`\n✖ Gate failed: ${contrastFails} contrast pair(s), ${fontWeightFails} font weight range(s), ${shadowContractFails} shadow contract check(s), ${gatesFailed} contract class(es).`);
 process.exit(1);

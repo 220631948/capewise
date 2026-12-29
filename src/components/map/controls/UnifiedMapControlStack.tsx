@@ -69,6 +69,10 @@
  *     Zoom commands, style selection, overlay toggles, camera pitch mutations.
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Re-anchored basemap-flyout and viewpoints-3d-flyout to bottom-0
+ *     right-full with responsive viewport-bounded max-height and mobile width
+ *     constraints, and wired basemap, viewpoints, and camera-pad flyouts into
+ *     useOverlayRegistry exclusivity.
  *   - 2026-12-28: Mounted collapsible Camera navigation popover (MapCameraPadPanel)
  *     with mutual exclusion against Layers and Viewpoints flyouts, Escape focus
  *     restoration, and single-pointer pan/rotate/pitch controls.
@@ -141,6 +145,7 @@ import { useQuotaMonitor } from '@/hooks/useQuotaMonitor';
 import { MapPresetSelector } from '@/components/map/MapPresetSelector';
 import { useOptionalMapWorkspace } from '@/pages/app/map/MapWorkspaceContext';
 import { CAPE_TOWN_VIEWPOINTS, type Viewpoint } from '@/pages/app/map/capeTownViewpoints';
+import { useOverlayRegistry } from '@/store/overlayRegistryStore';
 import { useMotionPreference } from '@/contexts/MotionPreferenceContext';
 import {
   MapCameraPadPanel,
@@ -272,9 +277,11 @@ export const UnifiedMapControlStack: React.FC<UnifiedMapControlStackProps> = ({
   className,
   style,
 }) => {
-  const [layersMenuOpen, setLayersMenuOpen] = useState(false);
-  const [viewpointsMenuOpen, setViewpointsMenuOpen] = useState(false);
-  const [cameraPadOpen, setCameraPadOpen] = useState(false);
+  const activeControlFlyout = useOverlayRegistry((s) => s.activeControlFlyout);
+  const setActiveControlFlyout = useOverlayRegistry((s) => s.setActiveControlFlyout);
+  const layersMenuOpen = activeControlFlyout === 'basemap-flyout';
+  const viewpointsMenuOpen = is3D && activeControlFlyout === 'viewpoints-3d-flyout';
+  const cameraPadOpen = activeControlFlyout === 'camera-pad-flyout';
   const [quotaExpanded, setQuotaExpanded] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
   const cameraTriggerRef = useRef<HTMLButtonElement>(null);
@@ -285,9 +292,9 @@ export const UnifiedMapControlStack: React.FC<UnifiedMapControlStackProps> = ({
   const { apiCallsCount, quotaLimit, isNearingLimit, isExceeded, recordApiCall } = useQuotaMonitor();
 
   const closeCameraPadAndFocus = useCallback(() => {
-    setCameraPadOpen(false);
+    setActiveControlFlyout('none');
     cameraTriggerRef.current?.focus();
-  }, []);
+  }, [setActiveControlFlyout]);
 
   const handleCameraPanBy = useCallback(
     (offset: [number, number]) => {
@@ -350,19 +357,25 @@ export const UnifiedMapControlStack: React.FC<UnifiedMapControlStackProps> = ({
   );
 
   useEffect(() => {
-    if (!is3D) {
-      setViewpointsMenuOpen(false);
+    if (!is3D && activeControlFlyout === 'viewpoints-3d-flyout') {
+      setActiveControlFlyout('none');
     }
-  }, [is3D]);
+  }, [is3D, activeControlFlyout, setActiveControlFlyout]);
+
+  useEffect(() => {
+    return () => {
+      if (useOverlayRegistry.getState().activeControlFlyout !== 'none') {
+        useOverlayRegistry.getState().setActiveControlFlyout('none');
+      }
+    };
+  }, []);
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.defaultPrevented) return;
       if (e.key === 'Escape') {
         const wasCameraPadOpen = cameraPadOpenRef.current;
-        setLayersMenuOpen(false);
-        setViewpointsMenuOpen(false);
-        setCameraPadOpen(false);
+        setActiveControlFlyout('none');
         setQuotaExpanded(false);
         if (wasCameraPadOpen) {
           e.preventDefault();
@@ -376,9 +389,7 @@ export const UnifiedMapControlStack: React.FC<UnifiedMapControlStackProps> = ({
         return;
       }
       if (menuRef.current && !menuRef.current.contains(target as Node)) {
-        setLayersMenuOpen(false);
-        setViewpointsMenuOpen(false);
-        setCameraPadOpen(false);
+        setActiveControlFlyout('none');
       }
     };
     window.addEventListener('keydown', handleKeyDown);
@@ -387,7 +398,7 @@ export const UnifiedMapControlStack: React.FC<UnifiedMapControlStackProps> = ({
       window.removeEventListener('keydown', handleKeyDown);
       document.removeEventListener('mousedown', handleClickOutside);
     };
-  }, []);
+  }, [setActiveControlFlyout]);
 
   /** Track basemap switch as lightweight telemetry */
   const handleSelectBaseMap = (id: UnifiedBaseStyle) => {
@@ -420,7 +431,7 @@ export const UnifiedMapControlStack: React.FC<UnifiedMapControlStackProps> = ({
             exit={{ opacity: 0, scale: 0.95, y: 10 }}
             transition={{ duration: 0.15 }}
             data-overlay-id="basemap-flyout"
-            className="absolute top-0 right-full mr-3 z-drawer w-72 max-h-[min(520px,calc(100vh-14rem))] overflow-y-auto rounded-xl border border-border-default/70 bg-elevated/85 p-3 shadow-xl backdrop-blur-md"
+            className="absolute bottom-0 right-full mr-2 sm:mr-3 z-drawer w-[min(17rem,calc(100vw-6.75rem))] sm:w-72 max-h-[min(360px,calc(100vh-19rem))] sm:max-h-[min(460px,calc(100vh-29.5rem))] overflow-y-auto rounded-xl border border-border-default/70 bg-elevated/85 p-3 shadow-xl backdrop-blur-md"
           >
             <div className="flex items-center justify-between pb-2 mb-2 border-b border-border-default/70">
               <span className="text-meta font-bold tracking-normal text-fg-primary font-display">
@@ -428,7 +439,7 @@ export const UnifiedMapControlStack: React.FC<UnifiedMapControlStackProps> = ({
               </span>
               <button
                 type="button"
-                onClick={() => setLayersMenuOpen(false)}
+                onClick={() => setActiveControlFlyout('none')}
                 className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-2 rounded-lg text-surface-500 hover:text-fg-primary cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                 aria-label="Close basemap menu"
               >
@@ -557,7 +568,7 @@ export const UnifiedMapControlStack: React.FC<UnifiedMapControlStackProps> = ({
                       type="button"
                       onClick={() => {
                         onJumpToLocation({ lat: loc.lat, lng: loc.lng }, loc.zoom);
-                        setLayersMenuOpen(false);
+                        setActiveControlFlyout('none');
                       }}
                       className="flex items-center gap-1.5 min-h-[44px] px-2.5 py-1.5 rounded-lg text-xs text-left text-fg-secondary hover:bg-muted cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                     >
@@ -583,7 +594,7 @@ export const UnifiedMapControlStack: React.FC<UnifiedMapControlStackProps> = ({
             data-overlay-id="viewpoints-3d-flyout"
             role="region"
             aria-label="3D Viewpoint Presets"
-            className="absolute top-0 right-full mr-3 z-drawer w-64 max-h-[min(420px,calc(100vh-14rem))] overflow-y-auto rounded-xl border border-border-default/70 bg-elevated/90 p-3 shadow-xl backdrop-blur-md"
+            className="absolute bottom-0 right-full mr-2 sm:mr-3 z-drawer w-[min(16rem,calc(100vw-6.75rem))] sm:w-64 max-h-[min(360px,calc(100vh-19rem))] sm:max-h-[min(420px,calc(100vh-29.5rem))] overflow-y-auto rounded-xl border border-border-default/70 bg-elevated/90 p-3 shadow-xl backdrop-blur-md"
           >
             <div className="flex items-center justify-between pb-2 mb-2 border-b border-border-default/70">
               <span className="flex items-center gap-1.5 text-meta font-bold tracking-normal text-fg-primary font-display">
@@ -592,7 +603,7 @@ export const UnifiedMapControlStack: React.FC<UnifiedMapControlStackProps> = ({
               </span>
               <button
                 type="button"
-                onClick={() => setViewpointsMenuOpen(false)}
+                onClick={() => setActiveControlFlyout('none')}
                 className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-2 rounded-lg text-surface-500 hover:text-fg-primary cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                 aria-label="Close 3D viewpoints menu"
               >
@@ -619,7 +630,7 @@ export const UnifiedMapControlStack: React.FC<UnifiedMapControlStackProps> = ({
                           duration: 1200,
                         });
                       }
-                      setViewpointsMenuOpen(false);
+                      setActiveControlFlyout('none');
                     }}
                     className={cn(
                       'w-full min-h-[44px] text-left px-2.5 py-2 rounded-lg border transition-colors flex flex-col justify-center gap-0.5 group cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
@@ -659,7 +670,7 @@ export const UnifiedMapControlStack: React.FC<UnifiedMapControlStackProps> = ({
             animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={{ opacity: 0, scale: 0.95, y: 10 }}
             transition={{ duration: isMotionReduced ? 0 : 0.15 }}
-            className="absolute bottom-0 right-full mr-3 z-drawer"
+            className="absolute bottom-0 right-full mr-2 sm:mr-3 z-drawer"
           >
             <MapCameraPadPanel
               id={cameraPadId}
@@ -744,11 +755,7 @@ export const UnifiedMapControlStack: React.FC<UnifiedMapControlStackProps> = ({
         {/* Basemap / Overlays Menu Trigger */}
         <button
           type="button"
-          onClick={() => {
-            setViewpointsMenuOpen(false);
-            setCameraPadOpen(false);
-            setLayersMenuOpen((prev) => !prev);
-          }}
+          onClick={() => setActiveControlFlyout(layersMenuOpen ? 'none' : 'basemap-flyout')}
           aria-expanded={layersMenuOpen}
           aria-label="Toggle Basemap and Overlays menu"
           title="Basemap & Overlays"
@@ -783,11 +790,7 @@ export const UnifiedMapControlStack: React.FC<UnifiedMapControlStackProps> = ({
         {is3D && (
           <button
             type="button"
-            onClick={() => {
-              setLayersMenuOpen(false);
-              setCameraPadOpen(false);
-              setViewpointsMenuOpen((prev) => !prev);
-            }}
+            onClick={() => setActiveControlFlyout(viewpointsMenuOpen ? 'none' : 'viewpoints-3d-flyout')}
             aria-expanded={viewpointsMenuOpen}
             aria-label="3D Viewpoints"
             title="3D Landmark Viewpoints"
@@ -805,11 +808,7 @@ export const UnifiedMapControlStack: React.FC<UnifiedMapControlStackProps> = ({
         <button
           ref={cameraTriggerRef}
           type="button"
-          onClick={() => {
-            setLayersMenuOpen(false);
-            setViewpointsMenuOpen(false);
-            setCameraPadOpen((prev) => !prev);
-          }}
+          onClick={() => setActiveControlFlyout(cameraPadOpen ? 'none' : 'camera-pad-flyout')}
           aria-expanded={cameraPadOpen}
           aria-controls={cameraPadId}
           aria-label="Camera navigation"

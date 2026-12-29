@@ -590,4 +590,75 @@ describe('verify-ui-ux-static-tokens.mjs strict token lockout gate', () => {
       assert.match(unlockedPass.stdout, /✔ PASS @font-face "JetBrains Mono": declared 400 800 \(expected 400 800\)/);
     });
   });
+
+  test('verifies @theme --shadow-2xs..2xl and --shadow-elevation-1/2/3 resolve via :root/.dark tokens and flags raw box-shadow rules in CSS', () => {
+    withTempWorkspace((tmpDir) => {
+      const srcDir = path.join(tmpDir, 'src');
+      fs.mkdirSync(srcDir, { recursive: true });
+      fs.writeFileSync(
+        path.join(srcDir, 'CleanCard.tsx'),
+        'export const CleanCard = () => <div className="bg-elevated text-fg-primary shadow-md shadow-primary-600/20">Card</div>;\n'
+      );
+
+      const realCss = fs.readFileSync(path.resolve('src/index.css'), 'utf8');
+
+      // 1. Real src/index.css must pass all shadow contract checks
+      const passRes = runGate(srcDir);
+      assert.strictEqual(passRes.status, 0, `Expected src/index.css to pass shadow contract, got:\n${passRes.stdout}\n${passRes.stderr}`);
+      assert.match(passRes.stdout, /✔ PASS @theme --shadow-2xs: resolves via --shadow-color-2xs in :root and \.dark/);
+      assert.match(passRes.stdout, /✔ PASS @theme --shadow-md: resolves via --shadow-color-md, --shadow-color-md-secondary in :root and \.dark/);
+      assert.match(passRes.stdout, /✔ PASS @theme --shadow-2xl: resolves via --shadow-color-2xl in :root and \.dark/);
+      assert.match(passRes.stdout, /✔ PASS @theme --shadow-elevation-2: resolves via --elevation-2 in :root and \.dark/);
+      assert.match(passRes.stdout, /✔ PASS Raw hardcoded box-shadow declarations in CSS: 0/);
+
+      // 2. Hardcoded box-shadow and unbacked @theme --shadow-md must fail
+      const brokenCssPath = path.join(tmpDir, 'broken-shadows.css');
+      const brokenCss = realCss
+        .replace(
+          '--shadow-md: 0 4px 6px -1px var(--shadow-color-md), 0 2px 4px -2px var(--shadow-color-md-secondary);',
+          '--shadow-md: 0 4px 6px -1px rgb(0 0 0 / 0.1), 0 2px 4px -2px rgb(0 0 0 / 0.1);'
+        )
+        .replace(
+          'box-shadow: var(--elevation-2);',
+          'box-shadow: 0 10px 30px -5px rgba(0, 0, 0, 0.1);'
+        );
+      fs.writeFileSync(brokenCssPath, brokenCss);
+
+      const failRes = runGate(srcDir, ['--css-path', brokenCssPath]);
+      assert.notStrictEqual(failRes.status, 0, 'Expected hardcoded @theme shadow and raw box-shadow rule to fail');
+      assert.match(failRes.stdout, /✖ FAIL @theme --shadow-md: .*does not reference any :root\/\.dark custom property/);
+      assert.match(failRes.stdout, /✖ FAIL Raw hardcoded box-shadow declarations in CSS: 1/);
+
+      // 3. Missing .dark custom property backing must fail
+      const missingDarkCssPath = path.join(tmpDir, 'missing-dark-shadow.css');
+      const missingDarkCss = realCss.replace('--shadow-color-2xl: rgb(0 0 0 / 0.55);', '');
+      fs.writeFileSync(missingDarkCssPath, missingDarkCss);
+
+      const missingDarkFail = runGate(srcDir, ['--css-path', missingDarkCssPath]);
+      assert.notStrictEqual(missingDarkFail.status, 0, 'Expected missing .dark --shadow-color-2xl to fail');
+      assert.match(missingDarkFail.stdout, /✖ FAIL @theme --shadow-2xl: missing in \.dark \(--shadow-color-2xl\)/);
+
+      // 4. Comma-separated var() box-shadows pass and pathological malformed var() input fails in linear time
+      const multiVarCssPath = path.join(tmpDir, 'multi-var-shadow.css');
+      fs.writeFileSync(
+        multiVarCssPath,
+        `${realCss}\n.stacked-shadow { box-shadow: var(--elevation-1), var(--elevation-2, none); }\n`
+      );
+      const multiVarPass = runGate(srcDir, ['--css-path', multiVarCssPath]);
+      assert.strictEqual(multiVarPass.status, 0, `Expected comma-separated var() box-shadow to pass, got:\n${multiVarPass.stdout}`);
+
+      const adversarialCssPath = path.join(tmpDir, 'adversarial-shadow.css');
+      const adversarialVal = `var(---,${'( )var(---,'.repeat(40)}!`;
+      fs.writeFileSync(
+        adversarialCssPath,
+        `${realCss}\n.adversarial-shadow { box-shadow: ${adversarialVal}; }\n`
+      );
+      const t0 = performance.now();
+      const adversarialFail = runGate(srcDir, ['--css-path', adversarialCssPath]);
+      const elapsedMs = performance.now() - t0;
+      assert.notStrictEqual(adversarialFail.status, 0, 'Expected malformed adversarial var() box-shadow to fail');
+      assert.match(adversarialFail.stdout, /✖ FAIL Raw hardcoded box-shadow declarations in CSS: 1/);
+      assert.ok(elapsedMs < 5000, `Expected linear-time parsing of adversarial box-shadow, took ${elapsedMs.toFixed(1)}ms`);
+    });
+  });
 });

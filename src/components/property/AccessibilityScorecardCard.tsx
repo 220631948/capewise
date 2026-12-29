@@ -26,6 +26,8 @@
  *
  * CHANGE NOTES:
  *   - 2026-11-07: Authored for PBI-053 feature completion (DEC-FEAT-05).
+ *   - 2026-12-28: Removed fabricated Walk Score/Transit/amenity fallbacks and static
+ *     "Walkable Metro" badge; gated scorecard rendering on live available status.
  * ============================================================
  */
 
@@ -40,6 +42,7 @@ import {
   ShoppingBag,
   Trees,
   AlertCircle,
+  Info,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import type { AccessibilityScorecard } from '@/types/accessibilityScorecard';
@@ -67,22 +70,78 @@ export const AccessibilityScorecardCard: React.FC<AccessibilityScorecardCardProp
     );
   }
 
-  const walkScore = scorecard?.walkScore15Min ?? 74;
-  const transitScore = scorecard?.transitScore15Min ?? 68;
-  const amenities = scorecard?.amenitiesWithin15MinWalk || {
-    schools: 3,
-    healthcare: 2,
-    groceryRetail: 5,
-    publicParks: 2,
-    mycitiBusStops: 4,
-    railStations: 1,
-  };
+  const isAvailable = scorecard !== null && scorecard.status === 'available';
 
-  const getScoreColor = (score: number) => {
+  if (!isAvailable) {
+    return (
+      <div
+        data-testid="accessibility-scorecard-card"
+        className={cn(
+          "p-4 rounded-xl border border-border-default bg-elevated space-y-3.5 transition-colors",
+          className
+        )}
+      >
+        {/* Header */}
+        <div className="flex items-start justify-between gap-3">
+          <div className="flex items-center gap-2.5">
+            <div className="h-8 w-8 rounded-lg bg-primary-500/10 text-primary-600 dark:text-primary-400 flex items-center justify-center shrink-0">
+              <Compass className="h-4.5 w-4.5" />
+            </div>
+            <div>
+              <h5 className="text-sm font-semibold text-fg-primary flex items-center gap-1.5">
+                15-Minute City & Transit Scorecard
+              </h5>
+              <p className="text-meta text-fg-secondary">
+                Amenity density & multi-modal catchment
+              </p>
+            </div>
+          </div>
+
+          <span className="text-caption font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-surface-500/15 text-fg-secondary border border-surface-500/30 flex items-center gap-1 shrink-0">
+            <Info className="h-3 w-3" aria-hidden="true" />
+            <span>Data unavailable</span>
+          </span>
+        </div>
+
+        {/* Unavailable Notice */}
+        <div className="p-3 rounded-lg bg-muted/50 border border-border-default/60 text-xs text-fg-secondary space-y-1">
+          <p className="font-medium text-fg-primary">
+            Accessibility data unavailable for this parcel
+          </p>
+          <p className="text-meta leading-relaxed text-fg-secondary">
+            {scorecard?.unavailableReason ||
+              'Live walkability, transit proximity, and 15-minute amenity counts are not currently connected for this parcel.'}
+          </p>
+        </div>
+      </div>
+    );
+  }
+
+  const walkScore =
+    typeof scorecard.walkScore15Min === 'number' && Number.isFinite(scorecard.walkScore15Min)
+      ? scorecard.walkScore15Min
+      : null;
+  const transitScore =
+    typeof scorecard.transitScore15Min === 'number' && Number.isFinite(scorecard.transitScore15Min)
+      ? scorecard.transitScore15Min
+      : null;
+  const amenities = scorecard.amenitiesWithin15MinWalk;
+
+  const getScoreColor = (score: number | null) => {
+    if (score === null) return 'text-fg-secondary bg-muted/60 border-border-default/50';
     if (score >= 70) return 'text-state-success bg-state-success/10 border-state-success/20';
     if (score >= 40) return 'text-state-warning bg-state-warning/10 border-state-warning/20';
     return 'text-state-error bg-state-error/10 border-state-error/20';
   };
+
+  const statusBadgeLabel =
+    walkScore === null
+      ? 'Available'
+      : walkScore >= 70
+        ? 'High Walkability'
+        : walkScore >= 40
+          ? 'Moderate Walkability'
+          : 'Low Walkability';
 
   return (
     <div
@@ -109,7 +168,7 @@ export const AccessibilityScorecardCard: React.FC<AccessibilityScorecardCardProp
         </div>
 
         <span className="text-caption font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-primary-500/10 text-primary-700 dark:text-primary-300 border border-primary-500/20 shrink-0">
-          Walkable Metro
+          {statusBadgeLabel}
         </span>
       </div>
 
@@ -124,7 +183,13 @@ export const AccessibilityScorecardCard: React.FC<AccessibilityScorecardCardProp
               15-Min Walk Score
             </span>
             <p className="text-xl font-mono font-bold leading-none mt-0.5">
-              {walkScore}<span className="text-xs font-normal opacity-70">/100</span>
+              {walkScore !== null ? (
+                <>
+                  {walkScore}<span className="text-xs font-normal opacity-70">/100</span>
+                </>
+              ) : (
+                '—'
+              )}
             </p>
           </div>
         </div>
@@ -138,7 +203,13 @@ export const AccessibilityScorecardCard: React.FC<AccessibilityScorecardCardProp
               Transit Proximity
             </span>
             <p className="text-xl font-mono font-bold leading-none mt-0.5">
-              {transitScore}<span className="text-xs font-normal opacity-70">/100</span>
+              {transitScore !== null ? (
+                <>
+                  {transitScore}<span className="text-xs font-normal opacity-70">/100</span>
+                </>
+              ) : (
+                '—'
+              )}
             </p>
           </div>
         </div>
