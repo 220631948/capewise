@@ -74,6 +74,7 @@ import {
   recordTenantQuotaCall,
   QUOTA_RESPONSES,
 } from '../quota/tenantQuotaGuard.ts';
+import type { GeminiProxyStreamFrame } from '../../types/geminiProxy.ts';
 
 export interface GeminiRouteDependencies {
   adminAuth?: Auth | null;
@@ -208,9 +209,17 @@ export function createGeminiHandler(deps: GeminiRouteDependencies): RequestHandl
         });
         return res.json({ text: result.text });
       } else if (action === 'chat' || action === 'insights') {
-        const config: any = {
+        const config: Record<string, unknown> = {
           systemInstruction: payload.systemInstruction,
         };
+
+        if (typeof payload.responseMimeType === 'string' && payload.responseMimeType.trim()) {
+          config.responseMimeType = payload.responseMimeType;
+        }
+
+        if (payload.responseSchema && typeof payload.responseSchema === 'object') {
+          config.responseSchema = payload.responseSchema;
+        }
         
         let targetModel = payload.model || "gemini-2.5-flash";
         
@@ -226,9 +235,51 @@ export function createGeminiHandler(deps: GeminiRouteDependencies): RequestHandl
           delete config.maxOutputTokens;
         }
 
+        const contents = payload.prompt ?? payload.message;
+
+        if (payload.stream === true) {
+          const stream = await ai.models.generateContentStream({
+            model: targetModel,
+            contents,
+            config,
+          });
+
+          res.status(200);
+          res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+          res.setHeader('Cache-Control', 'no-cache, no-transform');
+          res.setHeader('Connection', 'keep-alive');
+          res.flushHeaders?.();
+
+          let clientDisconnected = false;
+          const onClose = () => {
+            clientDisconnected = true;
+          };
+          req.on('close', onClose);
+
+          try {
+            for await (const chunk of stream) {
+              if (clientDisconnected || res.writableEnded) {
+                break;
+              }
+              const chunkText = typeof chunk?.text === 'string' ? chunk.text : '';
+              if (chunkText) {
+                const frame: GeminiProxyStreamFrame = { text: chunkText };
+                res.write(`data: ${JSON.stringify(frame)}\n\n`);
+              }
+            }
+            if (!clientDisconnected && !res.writableEnded) {
+              res.write('data: [DONE]\n\n');
+              res.end();
+            }
+          } finally {
+            req.off('close', onClose);
+          }
+          return;
+        }
+
         const result = await ai.models.generateContent({
           model: targetModel,
-          contents: payload.prompt,
+          contents,
           config,
         });
 
@@ -691,6 +742,21 @@ Return JSON only.`;
       // the upstream error JSON verbatim, in `error` as well as `details`.
       // Clients read only text/fallback/error/isQuotaExceeded/isUnavailable;
       // the detail belongs in the server log above.
+      if (res.headersSent) {
+        if (!res.writableEnded) {
+          const errorFrame: GeminiProxyStreamFrame = {
+            fallback: true,
+            error: errorMessage,
+            isQuotaExceeded: isQuotaError,
+            isUnavailable: isUnavailableError,
+          };
+          res.write(`data: ${JSON.stringify(errorFrame)}\n\n`);
+          res.write('data: [DONE]\n\n');
+          res.end();
+        }
+        return;
+      }
+
       res.status(statusCode).json({
         text: null,
         fallback: true,

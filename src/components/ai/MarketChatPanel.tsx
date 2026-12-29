@@ -146,13 +146,24 @@ export const MarketChatPanel: React.FC<MarketChatPanelProps> = ({ onClose, viewp
         ? geminiService.streamMarketChat(userMessage.content, currentContext, controller.signal)
         : geminiService.streamLocalMarketChat(userMessage.content, currentContext, controller.signal);
         
+      let receivedChunk = false;
       for await (const chunk of stream) {
         if (streamGenerationRef.current !== generation || controller.signal.aborted) {
           break;
         }
-        setMessages(prev => prev.map(msg => 
-          msg.id === aiMessageId 
-            ? { ...msg, content: msg.content + chunk }
+        if (chunk) {
+          receivedChunk = true;
+          setMessages(prev => prev.map(msg => 
+            msg.id === aiMessageId 
+              ? { ...msg, content: msg.content + chunk }
+              : msg
+          ));
+        }
+      }
+      if (!receivedChunk && streamGenerationRef.current === generation && !controller.signal.aborted) {
+        setMessages(prev => prev.map(msg =>
+          msg.id === aiMessageId
+            ? { ...msg, content: 'Unable to generate a market response right now. Please try again or switch to Local Mode.' }
             : msg
         ));
       }

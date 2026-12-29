@@ -69,12 +69,17 @@ function runGeminiAuthTests(): void {
   console.log('\n[test-gemini-auth] TD-1 gate assertions (file-content, hermetic)\n');
 
   const server = read('server.ts');
+  const geminiRoutes = read('src/server/routes/geminiRoutes.ts');
   const service = read('src/services/geminiService.ts');
   const zoningPanel = read('src/components/property/AIZoningPanel.tsx');
   const verifyPage = read('src/pages/app/FeatureVerificationPage.tsx');
 
   // ---- 1. Server gates chat AND insights with verifyIdToken + 401 ----
-  const gateBlock = server.match(
+  assert(
+    server.includes("app.post('/api/gemini'") && server.includes('createGeminiHandler('),
+    'server.ts mounts createGeminiHandler on POST /api/gemini',
+  );
+  const gateBlock = geminiRoutes.match(
     /if\s*\(\s*action\s*===\s*'chat'\s*\|\|\s*action\s*===\s*'insights'\s*\)\s*\{[\s\S]*?verifyIdToken[\s\S]*?\n\s*\}/,
   );
   assert(!!gateBlock, 'server gates chat AND insights behind one token-gate block');
@@ -92,9 +97,9 @@ function runGeminiAuthTests(): void {
   );
 
   // ---- 2. Gate order: AFTER input validation, BEFORE any model call ----
-  const validationIdx = server.indexOf("Message required as string <= 4000 chars.");
-  const gateIdx = server.indexOf("ID-gate expensive chat/insights actions");
-  const modelCallIdx = server.indexOf('ai.models.generateContent');
+  const validationIdx = geminiRoutes.indexOf("Message required as string <= 4000 chars.");
+  const gateIdx = geminiRoutes.indexOf("ID-gate expensive chat/insights actions");
+  const modelCallIdx = geminiRoutes.indexOf('ai.models.generateContent');
   assert(
     validationIdx !== -1 && gateIdx !== -1 && modelCallIdx !== -1 &&
       validationIdx < gateIdx && gateIdx < modelCallIdx,
@@ -103,9 +108,9 @@ function runGeminiAuthTests(): void {
   );
 
   // ---- 3. parseQuery stays public (no gate) ----
-  const parseQuerySection = server.slice(
-    server.indexOf("app.post('/api/gemini'"),
-    server.indexOf("else if (action === 'areaSummary')"),
+  const parseQuerySection = geminiRoutes.slice(
+    geminiRoutes.indexOf('export function createGeminiHandler'),
+    geminiRoutes.indexOf("else if (action === 'areaSummary')"),
   );
   const parseQueryGated = /action\s*===\s*'parseQuery'[\s\S]{0,400}?verifyIdToken/.test(
     parseQuerySection,
@@ -164,6 +169,7 @@ function runGeminiAuthTests(): void {
   // ---- 7. No tokens logged or embedded in URLs ----
   for (const [name, src] of [
     ['server.ts', server],
+    ['geminiRoutes.ts', geminiRoutes],
     ['geminiService.ts', service],
   ] as const) {
     assert(

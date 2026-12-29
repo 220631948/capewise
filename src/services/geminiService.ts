@@ -78,11 +78,40 @@
  */
 
 import type { ParcelRecord } from '@/types/domain';
+import type {
+  GeminiProxyRequest,
+  GeminiProxyStreamFrame,
+  GeminiProxyTextResponse,
+} from '@/types/geminiProxy';
+import {
+  GEMINI_MAX_MESSAGE_LENGTH,
+  GEMINI_MAX_PROMPT_LENGTH,
+} from '@/types/geminiProxy';
 import { auth } from '@/lib/firebase';
 import { firebaseAi } from '@/lib/firebaseAi';
 import type { AiProvider } from '@/lib/firebaseAi';
 
 const SYSTEM_INSTRUCTION = "You are a factual property analyst. Base all answers strictly on the provided JSON context. If the data is missing, state 'Insufficient data'. Do not guess property values. AI estimates must be clearly labeled: 'AI-generated insight based on available data.'";
+const QUOTA_EXCEEDED_CHAT_MESSAGE = "⚠️ **AI Quota Exceeded**: The free tier of the Gemini API has a limit of 20 requests per minute. Please wait 60 seconds and try again.";
+
+export type GeminiProxyCallResult =
+  | { ok: true; text: string; raw: GeminiProxyTextResponse }
+  | { ok: false; kind: 'unauthenticated'; status: 401; error?: string }
+  | { ok: false; kind: 'quota'; status: 429; error: string }
+  | { ok: false; kind: 'unavailable'; status: 503; error: string }
+  | { ok: false; kind: 'validation'; status: 400; error: string }
+  | { ok: false; kind: 'fallback'; status: number; warning?: string; error?: string }
+  | { ok: false; kind: 'aborted'; status: 0 }
+  | { ok: false; kind: 'error'; status: number; error: string };
+
+export type GeminiProxyStreamEvent =
+  | { type: 'chunk'; text: string }
+  | { type: 'unauthenticated'; status: 401; error?: string }
+  | { type: 'quota'; status: 429; error: string }
+  | { type: 'unavailable'; status: 503; error: string }
+  | { type: 'validation'; status: 400; error: string }
+  | { type: 'fallback'; status: number; warning?: string; error?: string }
+  | { type: 'error'; status: number; error: string };
 
 /**
  * Resolve the current Firebase ID token for authenticated /api/gemini
@@ -104,6 +133,405 @@ function authHeaders(idToken: string | null): Record<string, string> {
   const headers: Record<string, string> = { 'Content-Type': 'application/json' };
   if (idToken) headers['Authorization'] = `Bearer ${idToken}`;
   return headers;
+}
+
+function isAbortError(err: unknown): boolean {
+  return err instanceof Error && err.name === 'AbortError';
+}
+
+function parseSseLine(
+  line: string,
+): { done: true } | GeminiProxyStreamEvent | null {
+  const trimmed = line.trim();
+  if (!trimmed || trimmed.startsWith(':') || trimmed.startsWith('event:')) {
+    return null;
+  }
+  const payloadStr = trimmed.startsWith('data:') ? trimmed.slice(5).trim() : trimmed;
+  if (!payloadStr) return null;
+  if (payloadStr === '[DONE]') return { done: true };
+
+  try {
+    const parsed = JSON.parse(payloadStr) as GeminiProxyStreamFrame;
+    if (parsed.isQuotaExceeded) {
+      return {
+        type: 'quota',
+        status: 429,
+        error: parsed.error || QUOTA_EXCEEDED_CHAT_MESSAGE,
+      };
+    }
+    if (parsed.isUnavailable) {
+      return {
+        type: 'unavailable',
+        status: 503,
+        error: parsed.error || 'The AI model is currently experiencing high demand. Please try again later.',
+      };
+    }
+    if (typeof parsed.text === 'string' && parsed.text.length > 0) {
+      return { type: 'chunk', text: parsed.text };
+    }
+    if (typeof parsed.chunk === 'string' && parsed.chunk.length > 0) {
+      return { type: 'chunk', text: parsed.chunk };
+    }
+    if (parsed.fallback) {
+      return {
+        type: 'fallback',
+        status: 200,
+        warning: parsed.warning,
+        error: parsed.error,
+      };
+    }
+    if (parsed.error) {
+      return { type: 'error', status: 500, error: parsed.error };
+    }
+    return null;
+  } catch {
+    return { type: 'chunk', text: payloadStr };
+  }
+}
+
+/**
+ * Shared authenticated non-streaming POST /api/gemini client helper.
+ * Resolves the Firebase ID token, attaches Authorization Bearer headers,
+ * honors AbortSignal, and maps HTTP 400/401/429/503 and fallback responses.
+ */
+export async function callGeminiProxy(
+  request: GeminiProxyRequest,
+  options?: { signal?: AbortSignal; requireAuth?: boolean },
+): Promise<GeminiProxyCallResult> {
+  const signal = options?.signal;
+  if (signal?.aborted) {
+    return { ok: false, kind: 'aborted', status: 0 };
+  }
+
+  const requireAuth = options?.requireAuth ?? request.action !== 'parseQuery';
+  const idToken = requireAuth ? await resolveIdToken() : null;
+  if (signal?.aborted) {
+    return { ok: false, kind: 'aborted', status: 0 };
+  }
+  if (requireAuth && !idToken) {
+    return {
+      ok: false,
+      kind: 'unauthenticated',
+      status: 401,
+      error: 'Authentication required to call Gemini proxy.',
+    };
+  }
+
+  try {
+    const response = await fetch('/api/gemini', {
+      method: 'POST',
+      headers: requireAuth ? authHeaders(idToken) : { 'Content-Type': 'application/json' },
+      signal,
+      body: JSON.stringify(request),
+    });
+
+    if (signal?.aborted) {
+      return { ok: false, kind: 'aborted', status: 0 };
+    }
+
+    const data = (await response.json().catch(() => ({}))) as GeminiProxyTextResponse;
+    if (signal?.aborted) {
+      return { ok: false, kind: 'aborted', status: 0 };
+    }
+
+    if (response.status === 401) {
+      return { ok: false, kind: 'unauthenticated', status: 401, error: data.error };
+    }
+    if (response.status === 429 || data.isQuotaExceeded) {
+      return {
+        ok: false,
+        kind: 'quota',
+        status: 429,
+        error: data.error || QUOTA_EXCEEDED_CHAT_MESSAGE,
+      };
+    }
+    if (response.status === 503 || data.isUnavailable) {
+      return {
+        ok: false,
+        kind: 'unavailable',
+        status: 503,
+        error: data.error || 'The AI model is currently experiencing high demand. Please try again later.',
+      };
+    }
+    if (response.status === 400) {
+      return {
+        ok: false,
+        kind: 'validation',
+        status: 400,
+        error: data.error || 'Invalid request payload.',
+      };
+    }
+    if (!response.ok) {
+      return {
+        ok: false,
+        kind: 'error',
+        status: response.status,
+        error: data.error || `Upstream cloud model failed with status ${response.status}`,
+      };
+    }
+    if (typeof data.text === 'string' && data.text.length > 0) {
+      return { ok: true, text: data.text, raw: data };
+    }
+    return {
+      ok: false,
+      kind: 'fallback',
+      status: response.status,
+      warning: data.warning,
+      error: data.error,
+    };
+  } catch (err) {
+    if (signal?.aborted || isAbortError(err)) {
+      return { ok: false, kind: 'aborted', status: 0 };
+    }
+    return {
+      ok: false,
+      kind: 'error',
+      status: 0,
+      error: err instanceof Error ? err.message : 'Network error reaching Gemini proxy.',
+    };
+  }
+}
+
+/**
+ * Shared authenticated streaming POST /api/gemini client helper.
+ * Consumes SSE (text/event-stream) or JSON responses, flushes trailing
+ * TextDecoder and line buffers on stream end, and maps status/fallback events.
+ */
+export async function* streamGeminiProxy(
+  request: GeminiProxyRequest,
+  options?: { signal?: AbortSignal; requireAuth?: boolean },
+): AsyncGenerator<GeminiProxyStreamEvent> {
+  const signal = options?.signal;
+  if (signal?.aborted) return;
+
+  const requireAuth = options?.requireAuth ?? request.action !== 'parseQuery';
+  const idToken = requireAuth ? await resolveIdToken() : null;
+  if (signal?.aborted) return;
+  if (requireAuth && !idToken) {
+    yield {
+      type: 'unauthenticated',
+      status: 401,
+      error: 'Authentication required to stream from Gemini proxy.',
+    };
+    return;
+  }
+
+  let response: Response;
+  try {
+    response = await fetch('/api/gemini', {
+      method: 'POST',
+      headers: requireAuth ? authHeaders(idToken) : { 'Content-Type': 'application/json' },
+      signal,
+      body: JSON.stringify(request),
+    });
+  } catch (err) {
+    if (signal?.aborted || isAbortError(err)) return;
+    yield {
+      type: 'error',
+      status: 0,
+      error: err instanceof Error ? err.message : 'Network error reaching Gemini proxy.',
+    };
+    return;
+  }
+
+  if (signal?.aborted) return;
+
+  const contentType = response.headers.get('content-type') || '';
+
+  if (response.status === 401) {
+    const data = (await response.json().catch(() => ({}))) as GeminiProxyTextResponse;
+    yield { type: 'unauthenticated', status: 401, error: data.error };
+    return;
+  }
+  if (response.status === 429) {
+    const data = (await response.json().catch(() => ({}))) as GeminiProxyTextResponse;
+    yield {
+      type: 'quota',
+      status: 429,
+      error: data.error || QUOTA_EXCEEDED_CHAT_MESSAGE,
+    };
+    return;
+  }
+  if (response.status === 503) {
+    const data = (await response.json().catch(() => ({}))) as GeminiProxyTextResponse;
+    yield {
+      type: 'unavailable',
+      status: 503,
+      error: data.error || 'The AI model is currently experiencing high demand. Please try again later.',
+    };
+    return;
+  }
+  if (response.status === 400) {
+    const data = (await response.json().catch(() => ({}))) as GeminiProxyTextResponse;
+    yield {
+      type: 'validation',
+      status: 400,
+      error: data.error || 'Invalid request payload.',
+    };
+    return;
+  }
+  if (!response.ok) {
+    const data = (await response.json().catch(() => ({}))) as GeminiProxyTextResponse;
+    yield {
+      type: 'error',
+      status: response.status,
+      error: data.error || `Proxy stream failed with status ${response.status}`,
+    };
+    return;
+  }
+
+  // Handle single-object JSON responses (e.g. missing-key fallback or non-SSE response)
+  if (contentType.includes('application/json') || !response.body) {
+    const data = (await response.json().catch(() => ({}))) as GeminiProxyTextResponse;
+    if (signal?.aborted) return;
+    if (data.isQuotaExceeded) {
+      yield {
+        type: 'quota',
+        status: 429,
+        error: data.error || QUOTA_EXCEEDED_CHAT_MESSAGE,
+      };
+      return;
+    }
+    if (data.isUnavailable) {
+      yield {
+        type: 'unavailable',
+        status: 503,
+        error: data.error || 'The AI model is currently experiencing high demand. Please try again later.',
+      };
+      return;
+    }
+    if (typeof data.text === 'string' && data.text.length > 0) {
+      yield { type: 'chunk', text: data.text };
+      return;
+    }
+    yield {
+      type: 'fallback',
+      status: response.status,
+      warning: data.warning,
+      error: data.error,
+    };
+    return;
+  }
+
+  // Parse SSE stream (text/event-stream or line-delimited JSON) and flush trailing bytes
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = '';
+
+  const onAbort = () => {
+    void reader.cancel().catch(() => {});
+  };
+  signal?.addEventListener('abort', onAbort, { once: true });
+
+  try {
+    while (true) {
+      if (signal?.aborted) break;
+      const { done, value } = await reader.read();
+      if (signal?.aborted) break;
+
+      if (done) {
+        buffer += decoder.decode();
+        if (buffer.trim()) {
+          for (const trailingLine of buffer.split(/\r?\n/)) {
+            const event = parseSseLine(trailingLine);
+            if (!event) continue;
+            if ('done' in event) return;
+            yield event;
+          }
+        }
+        break;
+      }
+
+      buffer += decoder.decode(value, { stream: true });
+      const lines = buffer.split(/\r?\n/);
+      buffer = lines.pop() ?? '';
+
+      for (const line of lines) {
+        if (signal?.aborted) return;
+        const event = parseSseLine(line);
+        if (!event) continue;
+        if ('done' in event) return;
+        yield event;
+      }
+    }
+  } catch (err) {
+    if (signal?.aborted || isAbortError(err)) return;
+    yield {
+      type: 'error',
+      status: 0,
+      error: err instanceof Error ? err.message : 'Stream interrupted while reading Gemini proxy response.',
+    };
+  } finally {
+    signal?.removeEventListener('abort', onAbort);
+    try {
+      reader.releaseLock();
+    } catch {
+      // Reader already released or cancelled
+    }
+  }
+}
+
+function scrubViewportStats(viewportStats: Record<string, unknown>): Record<string, unknown> {
+  const scrubbedTop = geminiService.scrubParcelData(
+    viewportStats as Partial<ParcelRecord>,
+  ) as Record<string, unknown>;
+
+  if (Array.isArray(scrubbedTop.features)) {
+    scrubbedTop.features = scrubbedTop.features.map((feat) => {
+      if (!feat || typeof feat !== 'object') return feat;
+      const cleaned = geminiService.scrubParcelData(
+        feat as Partial<ParcelRecord>,
+      ) as Record<string, unknown>;
+      if (
+        cleaned.properties &&
+        typeof cleaned.properties === 'object' &&
+        !Array.isArray(cleaned.properties)
+      ) {
+        cleaned.properties = geminiService.scrubParcelData(
+          cleaned.properties as Partial<ParcelRecord>,
+        );
+      }
+      return cleaned;
+    });
+  }
+
+  return scrubbedTop;
+}
+
+function buildBoundedMarketChatPrompt(
+  message: string,
+  viewportStats: Record<string, unknown>,
+  maxLength: number = GEMINI_MAX_PROMPT_LENGTH,
+): string {
+  const scrubbedStats = scrubViewportStats(viewportStats);
+  const prefix = 'User Context & Viewport Stats: ';
+  const suffix = `\n\nUser Question: ${message}`;
+  const availableForContext = Math.max(0, maxLength - prefix.length - suffix.length);
+
+  const serialize = (statsObj: Record<string, unknown>) => JSON.stringify(statsObj);
+  let serializedContext = serialize(scrubbedStats);
+
+  if (serializedContext.length > availableForContext && Array.isArray(scrubbedStats.features)) {
+    const trimmedStats: Record<string, unknown> = { ...scrubbedStats };
+    const allFeatures = scrubbedStats.features;
+    let count = allFeatures.length;
+    while (count > 0 && serializedContext.length > availableForContext) {
+      count = Math.floor(count / 2);
+      trimmedStats.features = allFeatures.slice(0, count);
+      trimmedStats.truncatedFeatures = allFeatures.length - count;
+      serializedContext = serialize(trimmedStats);
+    }
+  }
+
+  if (serializedContext.length > availableForContext) {
+    const ellipsis = '...[truncated]';
+    const sliceLen = Math.max(0, availableForContext - ellipsis.length);
+    serializedContext =
+      sliceLen > 0 ? `${serializedContext.slice(0, sliceLen)}${ellipsis}` : '';
+  }
+
+  const prompt = `${prefix}${serializedContext}${suffix}`;
+  return prompt.length <= maxLength ? prompt : prompt.slice(0, maxLength);
 }
 
 export interface SpatialQueryFilters {
@@ -327,42 +755,64 @@ export const geminiService = {
       yield* this.streamLocalMarketChat(query, viewportStats as Record<string, any>, signal);
       return;
     }
-    try {
-      const response = await fetch('/api/gemini', {
-        method: 'POST',
-        headers: authHeaders(idToken),
-        signal,
-        body: JSON.stringify({
-          action: 'chat',
-          payload: {
-            prompt: `User Context & Viewport Stats: ${JSON.stringify(viewportStats)}\n\nUser Question: ${query}`,
-            systemInstruction: SYSTEM_INSTRUCTION + " Provide a short, highly analytical response regarding current market trends based ONLY on the viewport stats provided."
-          }
-        }),
-      });
 
+    const message = query.trim().slice(0, GEMINI_MAX_MESSAGE_LENGTH);
+    const prompt = buildBoundedMarketChatPrompt(message, viewportStats, GEMINI_MAX_PROMPT_LENGTH);
+    const systemInstruction =
+      SYSTEM_INSTRUCTION +
+      ' Provide a short, highly analytical response regarding current market trends based ONLY on the viewport stats provided.';
+
+    let yieldedAny = false;
+
+    for await (const event of streamGeminiProxy(
+      {
+        action: 'chat',
+        payload: {
+          message,
+          prompt,
+          systemInstruction,
+          stream: true,
+        },
+      },
+      { signal, requireAuth: true },
+    )) {
       if (signal?.aborted) return;
 
-      // HTTP 401 (missing/invalid token) degrades to local fallback, never a crash.
-      if (response.status === 401) {
+      if (event.type === 'chunk') {
+        yieldedAny = true;
+        yield event.text;
+        continue;
+      }
+
+      if (event.type === 'quota') {
+        yieldedAny = true;
+        yield QUOTA_EXCEEDED_CHAT_MESSAGE;
+        return;
+      }
+
+      if (event.type === 'unavailable') {
+        yieldedAny = true;
+        yield '⚠️ **AI Service Temporarily Busy**: The Gemini model is currently experiencing high demand. Showing local market analysis instead.\n\n';
         yield* this.streamLocalMarketChat(query, viewportStats as Record<string, any>, signal);
         return;
       }
-      const data = await response.json();
-      if (signal?.aborted) return;
-      if (response.status === 429 || data.isQuotaExceeded) {
-        yield "⚠️ **AI Quota Exceeded**: The free tier of the Gemini API has a limit of 20 requests per minute. Please wait 60 seconds and try again.";
+
+      if (event.type === 'unauthenticated' || event.type === 'validation' || event.type === 'fallback') {
+        yield* this.streamLocalMarketChat(query, viewportStats as Record<string, any>, signal);
         return;
       }
-      if (data.text) {
-        yield data.text;
+
+      // Network or unexpected proxy error: fall back cleanly if no tokens were streamed yet
+      if (!yieldedAny) {
+        yield* this.streamLocalMarketChat(query, viewportStats as Record<string, any>, signal);
+      } else {
+        yield `\n\n*Stream interrupted: ${event.error}*`;
       }
-    } catch (e: any) {
-      if (signal?.aborted || (e instanceof Error && e.name === 'AbortError')) {
-        return;
-      }
-      console.error("Failed to stream market chat:", e);
-      yield "Error analyzing market trends: " + e.message;
+      return;
+    }
+
+    if (!signal?.aborted && !yieldedAny) {
+      yield* this.streamLocalMarketChat(query, viewportStats as Record<string, any>, signal);
     }
   },
 

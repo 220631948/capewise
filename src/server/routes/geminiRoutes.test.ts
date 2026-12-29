@@ -1024,3 +1024,212 @@ test('areaSummary parallel upstream benchmark: cold latency tracks single longes
   );
 });
 
+test('chat derives model input from payload.message when payload.prompt is omitted and prefers payload.prompt when present', async () => {
+  const capturedBodies: Array<{ contents?: Array<{ parts?: Array<{ text?: string }> }> }> = [];
+
+  await withCustomAreaSummaryServer(
+    {
+      fetchImpl: async (url, init) => {
+        if (url.includes('generativelanguage.googleapis.com')) {
+          capturedBodies.push(JSON.parse(String(init?.body ?? '{}')));
+          return new Response(
+            JSON.stringify({
+              candidates: [
+                {
+                  content: { role: 'model', parts: [{ text: 'Live chat reply' }] },
+                  finishReason: 'STOP',
+                },
+              ],
+            }),
+            { status: 200, headers: { 'content-type': 'application/json' } },
+          );
+        }
+        return new Response('{}', { status: 404 });
+      },
+    },
+    async (url) => {
+      // 1. message only
+      const resMsgOnly = await realFetch(url, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', authorization: 'Bearer valid-token' },
+        body: JSON.stringify({
+          action: 'chat',
+          payload: { message: 'Explain GR4 zoning' },
+        }),
+      });
+      assert.equal(resMsgOnly.status, 200);
+      assert.deepEqual(await resMsgOnly.json(), { text: 'Live chat reply' });
+
+      // 2. message + prompt -> prompt wins
+      const resWithPrompt = await realFetch(url, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', authorization: 'Bearer valid-token' },
+        body: JSON.stringify({
+          action: 'chat',
+          payload: {
+            message: 'Explain GR4 zoning',
+            prompt: 'Context: Sea Point\n\nUser Question: Explain GR4 zoning',
+          },
+        }),
+      });
+      assert.equal(resWithPrompt.status, 200);
+      assert.deepEqual(await resWithPrompt.json(), { text: 'Live chat reply' });
+
+      assert.equal(capturedBodies.length, 2);
+      assert.equal(capturedBodies[0].contents[0].parts[0].text, 'Explain GR4 zoning');
+      assert.equal(
+        capturedBodies[1].contents[0].parts[0].text,
+        'Context: Sea Point\n\nUser Question: Explain GR4 zoning',
+      );
+    },
+  );
+});
+
+test('chat enforces 8000-char payload.prompt cap even when payload.message is valid', async () => {
+  const res = await post(
+    '/api/gemini',
+    {
+      action: 'chat',
+      payload: {
+        message: 'Valid question',
+        prompt: 'x'.repeat(8001),
+      },
+    },
+    'valid-token',
+  );
+  assert.equal(res.status, 400);
+  assert.deepEqual(await res.json(), { error: 'Prompt must be a string <= 8000 chars.' });
+});
+
+test('insights forwards responseMimeType and responseSchema to Gemini SDK and returns structured JSON text', async () => {
+  let capturedUpstreamBody: {
+    generationConfig?: { responseMimeType?: string; responseSchema?: { type?: string } };
+  } | null = null;
+  const structuredReport = {
+    overallFeasibilityScore: 87,
+    recommendationRating: 'HIGHLY_FEASIBLE',
+    summaryCommentary: 'Strong bulk uplift.',
+    recommendedMix: [],
+    statutoryHurdles: [],
+    infrastructureImpact: {
+      waterSewerCapacity: 'OK',
+      electricalGridSupply: 'OK',
+      trafficAndAccessScore: 85,
+    },
+    estimatedTimelineMonths: 8,
+  };
+
+  await withCustomAreaSummaryServer(
+    {
+      fetchImpl: async (url, init) => {
+        if (url.includes('generativelanguage.googleapis.com')) {
+          capturedUpstreamBody = JSON.parse(String(init?.body ?? '{}'));
+          return new Response(
+            JSON.stringify({
+              candidates: [
+                {
+                  content: {
+                    role: 'model',
+                    parts: [{ text: JSON.stringify(structuredReport) }],
+                  },
+                  finishReason: 'STOP',
+                },
+              ],
+            }),
+            { status: 200, headers: { 'content-type': 'application/json' } },
+          );
+        }
+        return new Response('{}', { status: 404 });
+      },
+    },
+    async (url) => {
+      const res = await realFetch(url, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', authorization: 'Bearer valid-token' },
+        body: JSON.stringify({
+          action: 'insights',
+          payload: {
+            prompt: 'Evaluate statutory feasibility for Erf 1042',
+            responseMimeType: 'application/json',
+            responseSchema: {
+              type: 'OBJECT',
+              properties: {
+                overallFeasibilityScore: { type: 'INTEGER' },
+              },
+              required: ['overallFeasibilityScore'],
+            },
+          },
+        }),
+      });
+      assert.equal(res.status, 200);
+      const json = await res.json();
+      assert.deepEqual(JSON.parse(json.text), structuredReport);
+      assert.equal(capturedUpstreamBody.generationConfig?.responseMimeType, 'application/json');
+      assert.equal(capturedUpstreamBody.generationConfig?.responseSchema?.type, 'OBJECT');
+    },
+  );
+});
+
+test('chat and insights stream SSE data frames and terminal [DONE] when payload.stream is true', async () => {
+  await withCustomAreaSummaryServer(
+    {
+      fetchImpl: async (url) => {
+        if (url.includes('generativelanguage.googleapis.com')) {
+          const encoder = new TextEncoder();
+          const upstreamSse = new ReadableStream<Uint8Array>({
+            start(controller) {
+              const frame1 = JSON.stringify({
+                candidates: [{ content: { role: 'model', parts: [{ text: 'Hello ' }] } }],
+              });
+              const frame2 = JSON.stringify({
+                candidates: [{ content: { role: 'model', parts: [{ text: 'Cape Town!' }] }, finishReason: 'STOP' }],
+              });
+              controller.enqueue(encoder.encode(`data: ${frame1}\r\n\r\n`));
+              controller.enqueue(encoder.encode(`data: ${frame2}\r\n\r\n`));
+              controller.close();
+            },
+          });
+          return new Response(upstreamSse, {
+            status: 200,
+            headers: { 'content-type': 'text/event-stream' },
+          });
+        }
+        return new Response('{}', { status: 404 });
+      },
+    },
+    async (url) => {
+      for (const reqBody of [
+        { action: 'chat', payload: { message: 'Say hello', stream: true } },
+        { action: 'insights', payload: { prompt: 'Summarize Erf 1042', stream: true } },
+      ]) {
+        const res = await realFetch(url, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', authorization: 'Bearer valid-token' },
+          body: JSON.stringify(reqBody),
+        });
+        assert.equal(res.status, 200);
+        assert.match(res.headers.get('content-type') || '', /text\/event-stream/);
+        const raw = await res.text();
+        assert.ok(raw.includes('data: {"text":"Hello "}\n\n'), `Expected first SSE frame in: ${raw}`);
+        assert.ok(raw.includes('data: {"text":"Cape Town!"}\n\n'), `Expected second SSE frame in: ${raw}`);
+        assert.ok(raw.endsWith('data: [DONE]\n\n'), `Expected terminal [DONE] frame in: ${raw}`);
+      }
+    },
+  );
+});
+
+test('chat with stream: true still returns missing-key JSON fallback when GEMINI_API_KEY is unset', async () => {
+  const res = await post(
+    '/api/gemini',
+    { action: 'chat', payload: { message: 'hello', stream: true } },
+    'valid-token',
+  );
+  assert.equal(res.status, 200);
+  assert.deepEqual(await res.json(), {
+    text: null,
+    fallback: true,
+    warning: 'Gemini API key not configured on server. Client fallback active.',
+  });
+});
+
+
