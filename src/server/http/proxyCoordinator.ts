@@ -1087,6 +1087,14 @@ async function readBoundedResponseBuffer(
   }
 }
 
+/**
+ * Strips carriage returns and newlines from dynamic values before logging to
+ * prevent log-forging / log-injection (CWE-117).
+ */
+export function sanitizeLogValue(value: unknown): string {
+  return String(value).replace(/[\r\n]/g, ' ');
+}
+
 export function createProxyHandlers(options: CreateProxyHandlersOptions): ProxyHandlers {
   const {
     allowedDomains,
@@ -1113,6 +1121,7 @@ export function createProxyHandlers(options: CreateProxyHandlersOptions): ProxyH
     req: Request,
     upstreamSignal: AbortSignal
   ): Promise<ProxyFetchOutcome> => {
+    const safeUrl = sanitizeLogValue(url);
     let attemptTimedOut = false;
     try {
       if (hasCustomFetch) {
@@ -1200,7 +1209,7 @@ export function createProxyHandlers(options: CreateProxyHandlersOptions): ProxyH
 
           if ((response.status === 503 || response.status === 502) && attempt < maxAttempts) {
             console.warn(
-              `[PROXY] Upstream status ${response.status} for ${url}. Retrying attempt ${attempt}/${maxAttempts} in ${delayMs}ms...`
+              `[PROXY] Upstream status ${response.status} for ${safeUrl}. Retrying attempt ${attempt}/${maxAttempts} in ${delayMs}ms...`
             );
             clearTimeout(timeout);
             upstreamSignal.removeEventListener('abort', abortFromUpstream);
@@ -1222,14 +1231,14 @@ export function createProxyHandlers(options: CreateProxyHandlersOptions): ProxyH
           upstreamSignal.removeEventListener('abort', abortFromUpstream);
           if (fetchErr instanceof PrivateIpBlockedError) {
             console.warn(
-              `[PROXY] Blocked private IP destination: ${fetchErr.hostname} -> ${fetchErr.ip}`
+              `[PROXY] Blocked private IP destination: ${sanitizeLogValue(fetchErr.hostname)} -> ${sanitizeLogValue(fetchErr.ip)}`
             );
             return { kind: 'private_ip', hostname: fetchErr.hostname, ip: fetchErr.ip };
           }
           if (upstreamSignal.aborted) return { kind: 'aborted' };
           if (attempt === maxAttempts) throw fetchErr;
           console.warn(
-            `[PROXY] Fetch connection error for ${url}. Retrying attempt ${attempt}/${maxAttempts} in ${delayMs}ms...`
+            `[PROXY] Fetch connection error for ${safeUrl}. Retrying attempt ${attempt}/${maxAttempts} in ${delayMs}ms...`
           );
           await abortableDelay(delayMs, upstreamSignal);
           if (upstreamSignal.aborted) return { kind: 'aborted' };
@@ -1244,7 +1253,7 @@ export function createProxyHandlers(options: CreateProxyHandlersOptions): ProxyH
 
         if (response.status >= 300 && response.status < 400) {
           void response.body?.cancel?.().catch(() => {});
-          console.warn(`[PROXY] Upstream redirect (${response.status}) for ${url} - not following`);
+          console.warn(`[PROXY] Upstream redirect (${response.status}) for ${safeUrl} - not following`);
           return { kind: 'redirect', status: response.status };
         }
 
@@ -1254,7 +1263,7 @@ export function createProxyHandlers(options: CreateProxyHandlersOptions): ProxyH
 
         if (!response.ok) {
           void response.body?.cancel?.().catch(() => {});
-          console.warn(`[PROXY] Upstream status ${response.status} for ${url}`);
+          console.warn(`[PROXY] Upstream status ${response.status} for ${safeUrl}`);
           return {
             kind: 'upstream_status',
             status: response.status,
@@ -1297,7 +1306,7 @@ export function createProxyHandlers(options: CreateProxyHandlersOptions): ProxyH
           if (Number.isFinite(parsedLength) && parsedLength > maxResponseBytes) {
             void response.body?.cancel?.().catch(() => {});
             console.warn(
-              `[PROXY] Rejected oversized upstream response (Content-Length: ${parsedLength} > ${maxResponseBytes}) for ${url}`
+              `[PROXY] Rejected oversized upstream response (Content-Length: ${parsedLength} > ${maxResponseBytes}) for ${safeUrl}`
             );
             return {
               kind: 'payload_too_large',
@@ -1314,7 +1323,7 @@ export function createProxyHandlers(options: CreateProxyHandlersOptions): ProxyH
         );
         if (bodyResult.ok === false) {
           console.warn(
-            `[PROXY] Aborted oversized upstream stream (${bodyResult.actualBytes} > ${maxResponseBytes}) for ${url}`
+            `[PROXY] Aborted oversized upstream stream (${bodyResult.actualBytes} > ${maxResponseBytes}) for ${safeUrl}`
           );
           return {
             kind: 'payload_too_large',
@@ -1346,7 +1355,7 @@ export function createProxyHandlers(options: CreateProxyHandlersOptions): ProxyH
               jsonValid: true,
             };
           } catch {
-            console.warn(`[PROXY] Failed to parse JSON from ${url}. Returning fallback.`);
+            console.warn(`[PROXY] Failed to parse JSON from ${safeUrl}. Returning fallback.`);
             return {
               kind: 'ok',
               contentType: responseContentType,
@@ -1373,12 +1382,14 @@ export function createProxyHandlers(options: CreateProxyHandlersOptions): ProxyH
       }
     } catch (err: unknown) {
       if (err instanceof PrivateIpBlockedError) {
-        console.warn(`[PROXY] Blocked private IP destination: ${err.hostname} -> ${err.ip}`);
+        console.warn(
+          `[PROXY] Blocked private IP destination: ${sanitizeLogValue(err.hostname)} -> ${sanitizeLogValue(err.ip)}`
+        );
         return { kind: 'private_ip', hostname: err.hostname, ip: err.ip };
       }
       if (upstreamSignal.aborted) return { kind: 'aborted' };
       const message = err instanceof Error ? err.message : String(err);
-      console.warn('[PROXY_WARN] Upstream fetch unavailable:', message, url);
+      console.warn('[PROXY_WARN] Upstream fetch unavailable:', sanitizeLogValue(message), safeUrl);
       return { kind: 'unavailable', detail: message, isTimeout: attemptTimedOut };
     }
   };

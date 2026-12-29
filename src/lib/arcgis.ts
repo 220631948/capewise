@@ -373,13 +373,11 @@ export async function fetchArcGISLayerAsGeoJSON(
             req.status === 413 ||
             req.status === 415
           ) {
-            hasMore = false;
             break;
           }
           if (req.status === 502 || req.status === 503 || req.status === 504) {
             const errBody = await safeParseJson(req);
             if (errBody?.fallback) {
-              hasMore = false;
               break;
             }
           }

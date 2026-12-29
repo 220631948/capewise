@@ -25,7 +25,7 @@ import http from 'node:http';
 import path from 'node:path';
 import type { AddressInfo } from 'node:net';
 import express from 'express';
-import type { Request, Response, RequestHandler } from 'express';
+import type { Request, Response as ExpressResponse, RequestHandler } from 'express';
 import {
   ProxyLruCache,
   SingleFlightProxyCoordinator,
@@ -35,6 +35,7 @@ import {
   isPrivateIpAddress,
   parseMediaType,
   resolveAndValidateHost,
+  sanitizeLogValue,
   type ProxyFetchOutcome,
 } from './proxyCoordinator.ts';
 
@@ -51,7 +52,7 @@ function makeMockResponse(
   body: string,
   init: { status?: number; headers?: Record<string, string> } = {}
 ): globalThis.Response {
-  return new Response(body, {
+  return new globalThis.Response(body, {
     status: init.status ?? 200,
     headers: {
       'content-type': 'application/json; charset=utf-8',
@@ -358,7 +359,7 @@ describe('SingleFlightProxyCoordinator & /api/proxy handlers', () => {
         this.writableEnded = true;
         return this;
       },
-    }) as unknown as Response;
+    }) as unknown as ExpressResponse;
 
     let nextCalled = false;
     await handlers.preLimiterMiddleware(req, res, () => {
@@ -813,7 +814,7 @@ describe('SingleFlightProxyCoordinator & /api/proxy handlers', () => {
       fetchImpl: async (_url, init) => {
         upstreamCalls += 1;
         if (init?.method === 'HEAD') {
-          return new Response(null, {
+          return new globalThis.Response(null, {
             status: 200,
             headers: { 'content-type': 'application/json; charset=utf-8' },
           });
@@ -874,7 +875,7 @@ describe('SingleFlightProxyCoordinator & /api/proxy handlers', () => {
             },
             { highWaterMark: 0 }
           );
-          return new Response(stream, {
+          return new globalThis.Response(stream, {
             status: 200,
             headers: {
               'content-type': 'application/json',
@@ -898,7 +899,7 @@ describe('SingleFlightProxyCoordinator & /api/proxy handlers', () => {
             streamCancelled = true;
           },
         });
-        return new Response(stream, {
+        return new globalThis.Response(stream, {
           status: 200,
           headers: { 'content-type': 'application/json' },
         });
@@ -960,7 +961,7 @@ describe('SingleFlightProxyCoordinator & /api/proxy handlers', () => {
             streamCancelled = true;
           },
         });
-        return new Response(stream, {
+        return new globalThis.Response(stream, {
           status: 200,
           headers: { 'content-type': 'application/json' },
         });
@@ -1039,5 +1040,45 @@ describe('SingleFlightProxyCoordinator & /api/proxy handlers', () => {
         });
       }
     );
+  });
+
+  test('sanitizes CR/LF characters before logging proxy warnings (CWE-117)', async () => {
+    assert.equal(sanitizeLogValue('https://example.com/a\r\nFAKE LOG'), 'https://example.com/a  FAKE LOG');
+
+    const warnings: string[] = [];
+    const origWarn = console.warn;
+    console.warn = (...args: unknown[]) => {
+      warnings.push(args.map((a) => String(a)).join(' '));
+    };
+
+    try {
+      const handlers = createProxyHandlers({
+        allowedDomains: TEST_ALLOWED_DOMAINS,
+        lookup: makePublicLookup(),
+        maxAttempts: 1,
+        fetchImpl: async () => {
+          throw new Error('upstream boom\r\n[FORGED] entry');
+        },
+      });
+
+      await withTestServer(
+        (app) => {
+          app.all('/api/proxy', handlers.preLimiterMiddleware, handlers.proxyHandler);
+        },
+        async (baseUrl) => {
+          const res = await fetch(
+            `${baseUrl}/api/proxy?url=${encodeURIComponent('https://services6.arcgis.com/log-test')}`
+          );
+          assert.equal(res.status, 503);
+        }
+      );
+
+      assert.ok(warnings.length > 0, 'expected upstream failure warning to be logged');
+      for (const line of warnings) {
+        assert.equal(/[\r\n]/.test(line), false, `logged warning must not contain CR/LF: ${JSON.stringify(line)}`);
+      }
+    } finally {
+      console.warn = origWarn;
+    }
   });
 });
