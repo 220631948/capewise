@@ -46,6 +46,9 @@
  *     comparable parcel rows, empty states, and map:center-on-feature dispatch.
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Converted comparable parcel list from div[role="list"] +
+ *     button[role="listitem"] to semantic ul/li around native buttons
+ *     (WCAG 2.2 SC 1.3.1 / SC 4.1.2).
  *   - 2026-12-27: Migrated from useSiteReport() to useOptionalParcelDetail() so
  *     ParcelDetailPage child mounts share one strict parcel lookup while preserving
  *     optional prop overrides for standalone callers.
@@ -505,74 +508,74 @@ export const ComparableSalesPanel: React.FC<ComparableSalesPanelProps> = ({
             )}
           </div>
         ) : (
-          <div className="space-y-2 max-h-72 overflow-y-auto pr-1" role="list" aria-label="Comparable parcels">
+          <ul className="space-y-2 max-h-72 overflow-y-auto pr-1 list-none m-0 p-0" aria-label="Comparable parcels">
             {comparables.map((comp) => (
-              <button
-                key={comp.id}
-                type="button"
-                role="listitem"
-                onClick={() => handleSelectComparable(comp)}
-                className="w-full p-3 rounded-lg bg-muted/70 border border-border-default flex flex-col gap-2 text-left text-xs hover:border-primary-500/50 hover:bg-muted/40 transition-colors cursor-pointer min-h-[44px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
-              >
-                <div className="flex items-start justify-between gap-2 w-full">
-                  <div className="space-y-0.5 min-w-0 flex-1">
-                    <div className="font-semibold text-fg-primary flex items-center gap-1.5 flex-wrap">
-                      <span className="truncate">{comp.displayLabel}</span>
-                      <span className="px-1.5 py-0.5 text-[10px] font-mono rounded bg-muted text-fg-secondary">
-                        {comp.zoningCode || comp.zoning}
-                      </span>
-                      <span className="text-[10px] font-mono text-primary-700 dark:text-primary-300 font-semibold">
-                        {comp.score}% match
-                      </span>
+              <li key={comp.id}>
+                <button
+                  type="button"
+                  onClick={() => handleSelectComparable(comp)}
+                  className="w-full p-3 rounded-lg bg-muted/70 border border-border-default flex flex-col gap-2 text-left text-xs hover:border-primary-500/50 hover:bg-muted/40 transition-colors cursor-pointer min-h-[44px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                >
+                  <div className="flex items-start justify-between gap-2 w-full">
+                    <div className="space-y-0.5 min-w-0 flex-1">
+                      <div className="font-semibold text-fg-primary flex items-center gap-1.5 flex-wrap">
+                        <span className="truncate">{comp.displayLabel}</span>
+                        <span className="px-1.5 py-0.5 text-[10px] font-mono rounded bg-muted text-fg-secondary">
+                          {comp.zoningCode || comp.zoning}
+                        </span>
+                        <span className="text-[10px] font-mono text-primary-700 dark:text-primary-300 font-semibold">
+                          {comp.score}% match
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-3 text-[11px] text-fg-secondary flex-wrap font-mono tabular-nums">
+                        <span>ERF {comp.erfNumber}</span>
+                        <span className="flex items-center gap-0.5">
+                          <MapPin className="w-3 h-3 text-primary-500" aria-hidden="true" />
+                          {comp.distanceMeter >= 1000
+                            ? `${(comp.distanceMeter / 1000).toFixed(2)} km`
+                            : `${comp.distanceMeter} m`}
+                        </span>
+                        <span className="flex items-center gap-0.5">
+                          <Building2 className="w-3 h-3" aria-hidden="true" />
+                          {comp.areaSqm != null ? `${comp.areaSqm.toLocaleString()} m²` : 'Area N/A'}
+                        </span>
+                      </div>
                     </div>
-                    <div className="flex items-center gap-3 text-[11px] text-fg-secondary flex-wrap font-mono tabular-nums">
-                      <span>ERF {comp.erfNumber}</span>
-                      <span className="flex items-center gap-0.5">
-                        <MapPin className="w-3 h-3 text-primary-500" aria-hidden="true" />
-                        {comp.distanceMeter >= 1000
-                          ? `${(comp.distanceMeter / 1000).toFixed(2)} km`
-                          : `${comp.distanceMeter} m`}
-                      </span>
-                      <span className="flex items-center gap-0.5">
-                        <Building2 className="w-3 h-3" aria-hidden="true" />
-                        {comp.areaSqm != null ? `${comp.areaSqm.toLocaleString()} m²` : 'Area N/A'}
-                      </span>
+
+                    <div className="text-right shrink-0 space-y-0.5">
+                      <div className="flex items-center justify-end gap-1">
+                        <span className="font-bold font-mono tabular-nums text-fg-primary whitespace-nowrap">
+                          {formatCurrency(comp.valuationZar, salesFallbackOptions)}
+                        </span>
+                        <ConfidenceBadge
+                          tier={comp.valuationProvenance.tier}
+                          source={comp.valuationProvenance.source}
+                          size="sm"
+                        />
+                      </div>
+                      <div className="text-[11px] font-mono tabular-nums text-surface-500">
+                        {comp.pricePerSqm != null ? `R ${comp.pricePerSqm.toLocaleString()}/m²` : 'Rate/m² unavailable'}
+                      </div>
                     </div>
                   </div>
 
-                  <div className="text-right shrink-0 space-y-0.5">
-                    <div className="flex items-center justify-end gap-1">
-                      <span className="font-bold font-mono tabular-nums text-fg-primary whitespace-nowrap">
-                        {formatCurrency(comp.valuationZar, salesFallbackOptions)}
-                      </span>
+                  <div className="flex items-center justify-between gap-2 pt-1 border-t border-border-default/70 text-[10px] text-fg-secondary w-full">
+                    <span className="inline-flex items-center gap-1">
+                      <span>Deeds Sale Price:</span>
                       <ConfidenceBadge
-                        tier={comp.valuationProvenance.tier}
-                        source={comp.valuationProvenance.source}
+                        tier={comp.deedsProvenance.tier}
+                        source={comp.deedsProvenance.source}
                         size="sm"
                       />
-                    </div>
-                    <div className="text-[11px] font-mono tabular-nums text-surface-500">
-                      {comp.pricePerSqm != null ? `R ${comp.pricePerSqm.toLocaleString()}/m²` : 'Rate/m² unavailable'}
-                    </div>
+                    </span>
+                    <span className="font-mono text-surface-500">
+                      {comp.source === 'coct_featureserver' ? 'CoCT FeatureServer' : 'CoCT Cadastre'}
+                    </span>
                   </div>
-                </div>
-
-                <div className="flex items-center justify-between gap-2 pt-1 border-t border-border-default/70 text-[10px] text-fg-secondary w-full">
-                  <span className="inline-flex items-center gap-1">
-                    <span>Deeds Sale Price:</span>
-                    <ConfidenceBadge
-                      tier={comp.deedsProvenance.tier}
-                      source={comp.deedsProvenance.source}
-                      size="sm"
-                    />
-                  </span>
-                  <span className="font-mono text-surface-500">
-                    {comp.source === 'coct_featureserver' ? 'CoCT FeatureServer' : 'CoCT Cadastre'}
-                  </span>
-                </div>
-              </button>
+                </button>
+              </li>
             ))}
-          </div>
+          </ul>
         )}
       </div>
     </>
