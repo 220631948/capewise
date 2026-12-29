@@ -11,11 +11,12 @@
  *     TENANT_REQUIRED even when supplying a foreign payload.tenantId.
  *   - Verify non-super-admin callers with a valid tenantId claim are rejected
  *     with HTTP 403 TENANT_MISMATCH when supplying a differing payload.tenantId.
- *   - Verify non-super-admin callers with a valid tenantId claim succeed with
- *     HTTP 201 and persist strictly under their verified tenantId.
+ *   - Verify non-super-admin callers with a valid tenantId claim pass route
+ *     authorization and bind payload.tenantId to their verified tenantId
+ *     (reaching downstream PQ validation rather than TENANT_REQUIRED).
  *   - Verify super_admin callers can still target a specified payload.tenantId
- *     and still receive TENANT_REQUIRED when omitting payload.tenantId or
- *     passing 'system'.
+ *     (passing TENANT_REQUIRED to reach downstream PQ validation) and still
+ *     receive TENANT_REQUIRED when omitting payload.tenantId or passing 'system'.
  *
  * ARCHITECTURE ROLE:
  *   Auto-discovered HTTP security regression suite executed by
@@ -36,6 +37,10 @@
  * CHANGE NOTES:
  *   - 2026-12-29: Created to prevent regression of CWE-863 fail-open tenant
  *     scoping bypass on POST /api/schemes/ingest.
+ *   - 2026-12-29: Updated legitimate tenant_admin & super_admin assertions to
+ *     assert downstream PQ_SUM_INTEGRITY_VIOLATION (post-tenant validation) so
+ *     the HTTP suite remains deterministic without a live PostgreSQL server
+ *     after master migrated SectionalTitleIngestService to PostgresSectionalTitleRepository.
  *
  * AI AGENT NOTES:
  *   - Uses only local loopback sockets; never contacts external hosts or live
@@ -163,6 +168,7 @@ function buildIngestPayload(overrides: {
   schemeNumber: string;
   parentErfId: string;
   tenantId?: unknown;
+  participationQuota?: number;
 }) {
   const body: Record<string, unknown> = {
     schemeNumber: overrides.schemeNumber,
@@ -172,9 +178,16 @@ function buildIngestPayload(overrides: {
         schemeNumber: overrides.schemeNumber,
         name: `TEST SCHEME ${overrides.schemeNumber}`,
         parentErfId: overrides.parentErfId,
+        totalFloorAreaSqm: 100,
         status: 'REGISTERED',
       },
-      sections: [{ sectionNumber: 1, floorAreaM2: 100, participationQuota: 1.0 }],
+      sections: [
+        {
+          sectionNumber: 1,
+          floorAreaM2: 100,
+          participationQuota: overrides.participationQuota ?? 1.0,
+        },
+      ],
     },
   };
   if ('tenantId' in overrides) {
@@ -371,14 +384,13 @@ describe('POST /api/schemes/ingest fail-closed tenant scoping', () => {
       role: 'tenant_admin',
       tenantId: 'tenant-a',
     });
-    const victimToken = registerUser({
-      uid: 'victim-user',
-      email: 'user@victim.example.com',
-      role: 'tenant_admin',
-      tenantId: 'victim-tenant',
-    });
 
-    const ingestResp = await fetch(`${base}/api/schemes/ingest`, {
+    // Omitting payload.tenantId must be bound to userTenant ('tenant-a') by the route.
+    // Using an out-of-band participationQuota (0.5) deterministically stops inside
+    // ingestScheme() AFTER cleanTenant validation and BEFORE PostgreSQL persistence,
+    // proving the route passed authz and populated payload.tenantId = userTenant
+    // (otherwise ingestScheme() would have thrown TENANT_REQUIRED first).
+    const omittedTenantResp = await fetch(`${base}/api/schemes/ingest`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -388,25 +400,36 @@ describe('POST /api/schemes/ingest fail-closed tenant scoping', () => {
         buildIngestPayload({
           schemeNumber: 'SS 9906/2026',
           parentErfId: 'ERF-LEGIT-9906',
+          participationQuota: 0.5,
         })
       ),
     });
 
-    assert.equal(ingestResp.status, 201);
-    const ingestJson = (await ingestResp.json()) as { schemeId?: string };
-    assert.ok(ingestJson.schemeId, 'Expected schemeId in 201 response');
+    assert.equal(omittedTenantResp.status, 400);
+    const omittedTenantJson = (await omittedTenantResp.json()) as { code?: string };
+    assert.equal(omittedTenantJson.code, 'PQ_SUM_INTEGRITY_VIOLATION');
 
-    const ownRead = await fetch(`${base}/api/schemes/${ingestJson.schemeId}`, {
-      headers: { Authorization: `Bearer ${tenantAdminToken}` },
+    // Supplying matching payload.tenantId (with surrounding whitespace) also passes
+    // route tenant scoping and reaches downstream PQ validation.
+    const matchingTenantResp = await fetch(`${base}/api/schemes/ingest`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${tenantAdminToken}`,
+      },
+      body: JSON.stringify(
+        buildIngestPayload({
+          schemeNumber: 'SS 9906/2026',
+          parentErfId: 'ERF-LEGIT-9906',
+          tenantId: '  tenant-a  ',
+          participationQuota: 0.5,
+        })
+      ),
     });
-    assert.equal(ownRead.status, 200);
-    const ownJson = (await ownRead.json()) as { scheme?: { tenantId?: string } };
-    assert.equal(ownJson.scheme?.tenantId, 'tenant-a');
 
-    const crossRead = await fetch(`${base}/api/schemes/${ingestJson.schemeId}`, {
-      headers: { Authorization: `Bearer ${victimToken}` },
-    });
-    assert.equal(crossRead.status, 404);
+    assert.equal(matchingTenantResp.status, 400);
+    const matchingTenantJson = (await matchingTenantResp.json()) as { code?: string };
+    assert.equal(matchingTenantJson.code, 'PQ_SUM_INTEGRITY_VIOLATION');
   });
 
   it('preserves super_admin ability to target a tenant and rejects omitted or system tenantId', async () => {
@@ -418,7 +441,8 @@ describe('POST /api/schemes/ingest fail-closed tenant scoping', () => {
       isSuperAdmin: true,
     });
 
-    // Valid target tenantId succeeds
+    // Valid target tenantId passes route authz and ingestScheme() TENANT_REQUIRED check,
+    // reaching downstream PQ validation without requiring a live PostgreSQL instance.
     const okResp = await fetch(`${base}/api/schemes/ingest`, {
       method: 'POST',
       headers: {
@@ -430,10 +454,13 @@ describe('POST /api/schemes/ingest fail-closed tenant scoping', () => {
           schemeNumber: 'SS 9907/2026',
           parentErfId: 'ERF-SUPER-9907',
           tenantId: 'target-tenant',
+          participationQuota: 0.5,
         })
       ),
     });
-    assert.equal(okResp.status, 201);
+    assert.equal(okResp.status, 400);
+    const okJson = (await okResp.json()) as { code?: string };
+    assert.equal(okJson.code, 'PQ_SUM_INTEGRITY_VIOLATION');
 
     // Omitted payload.tenantId still triggers TENANT_REQUIRED from ingestScheme
     const omittedResp = await fetch(`${base}/api/schemes/ingest`, {

@@ -15,10 +15,8 @@
 
 import { isValidSg26 } from './sg26';
 import { resolvePermitwiseRouteAuth } from './permitwiseRouteAuth';
-import {
-  validatePermitwiseSg26Param,
-  findParcelInStore,
-} from './permitwiseRouteHelpers';
+import { validatePermitwiseSg26Param } from './permitwiseRouteHelpers';
+import { PermitWiseScreeningOrchestrator } from './PermitWiseScreeningOrchestrator';
 
 export { isValidSg26 };
 
@@ -45,7 +43,8 @@ export interface SubScreenerAdapters {
       | 'INSIDE_MAPPED_HPOZ'
       | 'WITHIN_50M_BUFFER'
       | 'OUTSIDE_MAPPED_EXTENT'
-      | 'UNKNOWN_COVERAGE';
+      | 'UNKNOWN_COVERAGE'
+      | 'REVIEW_REQUIRED';
     grade?: string;
     isStructureAge60Plus?: boolean | null;
     structureAgeYears?: number | null;
@@ -58,7 +57,12 @@ export interface SubScreenerAdapters {
     };
   };
   environmentalScreener?: {
-    verdict?: 'HAZARD_INTERSECTS' | 'BUFFER_PROXIMITY' | 'NO_MAPPED_INTERSECTION';
+    verdict?:
+      | 'HAZARD_INTERSECTS'
+      | 'BUFFER_PROXIMITY'
+      | 'NO_MAPPED_INTERSECTION'
+      | 'UNKNOWN'
+      | 'UNKNOWN_COVERAGE';
     hazardTypes?: Array<'100YR_FLOOD' | 'COASTAL_HIGH_HAZARD' | 'COASTAL_CPZ'>;
   };
   consentPrerequisiteEngine?: {
@@ -381,15 +385,31 @@ export class StatutoryHardBlockerService {
       statutoryNotices.push(sec34Notice);
     }
 
-    // Fail-closed evidence sufficiency: the three primary hazard layers must be attested
-    // (or supplied via sub-screeners) before any "no identified blockers" advisory is
-    // emitted. A parcel nobody screened must never read as a screened-clean parcel.
+    // Fail-closed evidence sufficiency: each of the three primary hazard layers
+    // (heritage, coastal, flood) must be individually attested via explicit flags
+    // or a valid mapped sub-screener verdict before any "no identified blockers"
+    // advisory is emitted. Empty subScreeners objects and UNKNOWN_COVERAGE/UNKNOWN
+    // verdicts fail closed to INSUFFICIENT_EVIDENCE.
+    const heritageSubScreenerAttested = Boolean(
+      heritageScreener?.verdict &&
+        heritageScreener.verdict !== 'UNKNOWN_COVERAGE' &&
+        heritageScreener.verdict !== 'REVIEW_REQUIRED'
+    );
+    const environmentalSubScreenerAttested = Boolean(
+      environmentalScreener?.verdict &&
+        environmentalScreener.verdict !== 'UNKNOWN' &&
+        environmentalScreener.verdict !== 'UNKNOWN_COVERAGE'
+    );
     const hasHeritageAttested =
-      context?.isHeritageProtected !== undefined || context?.isHeritageGrade1Or2 !== undefined;
-    const hasCoastalAttested = context?.isCoastalHazardZone !== undefined;
-    const hasFloodAttested = context?.isFloodLineHazard !== undefined;
+      context?.isHeritageProtected !== undefined ||
+      context?.isHeritageGrade1Or2 !== undefined ||
+      heritageSubScreenerAttested;
+    const hasCoastalAttested =
+      context?.isCoastalHazardZone !== undefined || environmentalSubScreenerAttested;
+    const hasFloodAttested =
+      context?.isFloodLineHazard !== undefined || environmentalSubScreenerAttested;
     const hasCoreLayerEvidence =
-      Boolean(context?.subScreeners) || (hasHeritageAttested && hasCoastalAttested && hasFloodAttested);
+      hasHeritageAttested && hasCoastalAttested && hasFloodAttested;
 
     if (hasFatalBlocker) {
       scoreCap = 25;
@@ -443,7 +463,7 @@ import type { Auth } from 'firebase-admin/auth';
 export interface BlockerRouteDeps {
   verifyToken?: (token: string) => Promise<any>;
   adminAuth?: Auth | null;
-  parcelsStore?: any[];
+  orchestrator?: PermitWiseScreeningOrchestrator;
 }
 
 /**
@@ -483,38 +503,23 @@ export async function handleStatutoryBlockerRequest(
 
     // Extract spatial context and proposal from request body
     const body = req.body || {};
-    let spatialContext: SpatialBlockerContext = body.spatialContext || {};
     const proposal: ProposalContext = body.proposal || {};
 
-    // If parcel exists in parcelsStore, augment server-verified evidence
-    const found = findParcelInStore(deps?.parcelsStore, cleanSg26, 'exactSpatial');
-    if (found) {
-      const props = found.properties || found;
-      spatialContext = {
-        ...spatialContext,
-        isHeritageGrade1Or2: Boolean(props.isHeritageGrade1Or2 ?? props.isHeritage),
-        heritageGrade: props.heritageGrade ?? spatialContext.heritageGrade,
-        isCoastalHazardZone: Boolean(props.isCoastalHazardZone ?? props.isCoastalSetback),
-        isCoastalSetbackZone: Boolean(props.isCoastalSetbackZone),
-        isFloodLineHazard: Boolean(props.isFloodLineHazard ?? props.isFloodline100Yr),
-        hasRoadReservation: Boolean(props.hasRoadReservation),
-        hasCriticalInfrastructureMoratorium: Boolean(
-          props.hasCriticalInfrastructureMoratorium ??
-            props.infrastructureTier === 'CRITICAL_MORATORIUM'
-        ),
-        slopePercentage: props.slopePercentage ?? spatialContext.slopePercentage,
-        isProtectedNatureReserve: Boolean(props.isProtectedNatureReserve),
-        // A record flagged non-authoritative is a synthetic demo fixture, not surveyed
-        // evidence; grading it SERVER_VERIFIED would let a demo data point issue an
-        // authoritative statutory prohibition (PBI-029 evidence tiers).
-        evidenceProvenance:
-          props.isAuthoritative === false ? 'DEMO_FIXTURE_SPATIAL' : 'SERVER_VERIFIED_SPATIAL',
-      };
-    }
+    // Assemble immutable AttestedSpatialEvidence via PermitWiseScreeningOrchestrator
+    const orchestrator =
+      deps?.orchestrator ??
+      PermitWiseScreeningOrchestrator.fromParcelStore(undefined, {
+        defaultMatchMode: 'exactSpatial',
+      });
+    const evidence = await orchestrator.screenParcel(cleanSg26, {
+      userSpatialContext: body.spatialContext,
+      proposal,
+      matchMode: 'exactSpatial',
+    });
 
     const assessment = StatutoryHardBlockerService.evaluate(
       cleanSg26,
-      spatialContext,
+      evidence.spatialContext,
       proposal
     );
 
