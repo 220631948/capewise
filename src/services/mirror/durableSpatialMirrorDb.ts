@@ -41,6 +41,8 @@
  *
  * CHANGE NOTES:
  *   - 2026-12-29: Initial creation for scheduled municipal spatial mirror.
+ *   - 2026-12-29: Back sectional title idempotencyKeys and sectionsBySchemeId
+ *     with Map storage and prototype-key guards to prevent property injection.
  *
  * AI AGENT NOTES:
  *   - All geometry is stored and queried strictly in EPSG:4326 [lng, lat].
@@ -98,6 +100,8 @@ interface PersistedMirrorState {
   };
 }
 
+const FORBIDDEN_OBJECT_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+
 function emptyState(): PersistedMirrorState {
   return {
     version: 1,
@@ -147,13 +151,41 @@ export class DurableSpatialMirrorDb
   private stagingHpoz = new Map<string, MirroredHpozPolygon[]>();
   private stagingCadastre = new Map<string, MirroredCadastreParcel[]>();
 
+  // Map-backed sectional title lookups (prevents dynamic bracket property injection)
+  private sectionalSectionsBySchemeId = new Map<string, SectionalUnitRecord[]>();
+  private sectionalIdempotencyKeys = new Map<string, string>();
+
   public constructor(options: DurableSpatialMirrorDbOptions = {}) {
     this.storagePath =
       options.storagePath === undefined ? getDefaultSpatialMirrorDbPath() : options.storagePath;
     this.freshnessThresholdMs =
       options.freshnessThresholdMs ?? DEFAULT_MIRROR_FRESHNESS_THRESHOLD_MS;
     this.state = this.loadFromDisk();
+    this.hydrateSectionalMaps();
     this.rebuildBpaIndex();
+  }
+
+  private hydrateSectionalMaps(): void {
+    this.sectionalSectionsBySchemeId.clear();
+    this.sectionalIdempotencyKeys.clear();
+    for (const [schemeId, sections] of Object.entries(
+      this.state.sectionalTitle.sectionsBySchemeId,
+    )) {
+      if (!schemeId || FORBIDDEN_OBJECT_KEYS.has(schemeId) || !Array.isArray(sections)) {
+        continue;
+      }
+      this.sectionalSectionsBySchemeId.set(
+        schemeId,
+        sections.map((u) => ({ ...u })),
+      );
+    }
+    for (const [key, schemeId] of Object.entries(this.state.sectionalTitle.idempotencyKeys)) {
+      const cleanKey = key.trim();
+      if (!cleanKey || FORBIDDEN_OBJECT_KEYS.has(cleanKey) || typeof schemeId !== 'string') {
+        continue;
+      }
+      this.sectionalIdempotencyKeys.set(cleanKey, schemeId);
+    }
   }
 
   private loadFromDisk(): PersistedMirrorState {
@@ -192,8 +224,16 @@ export class DurableSpatialMirrorDb
     if (!existsSync(dir)) {
       mkdirSync(dir, { recursive: true });
     }
+    const persistedPayload: PersistedMirrorState = {
+      ...this.state,
+      sectionalTitle: {
+        schemes: this.state.sectionalTitle.schemes,
+        sectionsBySchemeId: Object.fromEntries(this.sectionalSectionsBySchemeId.entries()),
+        idempotencyKeys: Object.fromEntries(this.sectionalIdempotencyKeys.entries()),
+      },
+    };
     const tmpPath = `${this.storagePath}.${process.pid}.${Date.now()}.tmp`;
-    writeFileSync(tmpPath, JSON.stringify(this.state), 'utf8');
+    writeFileSync(tmpPath, JSON.stringify(persistedPayload), 'utf8');
     renameSync(tmpPath, this.storagePath);
   }
 
@@ -531,12 +571,12 @@ export class DurableSpatialMirrorDb
     return {
       schemes: this.state.sectionalTitle.schemes.map((s) => ({ ...s })),
       sectionsBySchemeId: Object.fromEntries(
-        Object.entries(this.state.sectionalTitle.sectionsBySchemeId).map(([k, v]) => [
+        Array.from(this.sectionalSectionsBySchemeId.entries(), ([k, v]) => [
           k,
           v.map((u) => ({ ...u })),
         ]),
       ),
-      idempotencyKeys: { ...this.state.sectionalTitle.idempotencyKeys },
+      idempotencyKeys: Object.fromEntries(this.sectionalIdempotencyKeys.entries()),
     };
   }
 
@@ -551,13 +591,23 @@ export class DurableSpatialMirrorDb
       this.state.sectionalTitle.schemes.push({ ...scheme });
     }
     if (idempotencyKey) {
-      this.state.sectionalTitle.idempotencyKeys[idempotencyKey.trim()] = scheme.id;
+      const cleanKey = idempotencyKey.trim();
+      if (cleanKey && !FORBIDDEN_OBJECT_KEYS.has(cleanKey)) {
+        this.sectionalIdempotencyKeys.set(cleanKey, scheme.id);
+      }
     }
     this.flushToDisk();
   }
 
   public saveSections(schemeId: string, sections: SectionalUnitRecord[]): void {
-    this.state.sectionalTitle.sectionsBySchemeId[schemeId] = sections.map((s) => ({ ...s }));
+    const cleanSchemeId = schemeId.trim();
+    if (!cleanSchemeId || FORBIDDEN_OBJECT_KEYS.has(cleanSchemeId)) {
+      throw new Error('Cannot persist sections with an invalid schemeId');
+    }
+    this.sectionalSectionsBySchemeId.set(
+      cleanSchemeId,
+      sections.map((s) => ({ ...s })),
+    );
     this.flushToDisk();
   }
 
@@ -565,16 +615,18 @@ export class DurableSpatialMirrorDb
     this.state.sectionalTitle.schemes = this.state.sectionalTitle.schemes.filter(
       (s) => s.id !== schemeId,
     );
-    delete this.state.sectionalTitle.sectionsBySchemeId[schemeId];
-    for (const [k, v] of Object.entries(this.state.sectionalTitle.idempotencyKeys)) {
+    this.sectionalSectionsBySchemeId.delete(schemeId);
+    for (const [k, v] of this.sectionalIdempotencyKeys.entries()) {
       if (v === schemeId) {
-        delete this.state.sectionalTitle.idempotencyKeys[k];
+        this.sectionalIdempotencyKeys.delete(k);
       }
     }
     this.flushToDisk();
   }
 
   public clearAll(): void {
+    this.sectionalSectionsBySchemeId.clear();
+    this.sectionalIdempotencyKeys.clear();
     this.state.sectionalTitle = {
       schemes: [],
       sectionsBySchemeId: {},

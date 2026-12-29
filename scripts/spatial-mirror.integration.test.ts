@@ -41,6 +41,8 @@
  *
  * CHANGE NOTES:
  *   - 2026-12-29: Initial creation for scheduled municipal spatial mirror.
+ *   - 2026-12-29: Replace unanchored hostname regex with strict URL hostname
+ *     and error-prefix assertions; add property-injection regression test.
  * ============================================================
  */
 
@@ -243,12 +245,14 @@ describe('Scheduled Municipal Spatial Mirror — Integration Suite', () => {
   });
 
   it('2. Paginates production HPOZ polygons without hitting 3 MB cap and rejects retired QA host esapqa.capetown.gov.za', async () => {
-    assert.ok(
-      !ODP_SPLIT_3_HPOZ_URL.includes('esapqa.capetown.gov.za'),
+    assert.notEqual(
+      new URL(ODP_SPLIT_3_HPOZ_URL).hostname,
+      'esapqa.capetown.gov.za',
       'Default HPOZ URL must not point to retired QA host',
     );
-    assert.ok(
-      PRODUCTION_HPOZ_URL.includes('citymaps.capetown.gov.za'),
+    assert.equal(
+      new URL(PRODUCTION_HPOZ_URL).hostname,
+      'citymaps.capetown.gov.za',
       'Production HPOZ URL must target citymaps.capetown.gov.za',
     );
     assert.throws(
@@ -256,7 +260,9 @@ describe('Scheduled Municipal Spatial Mirror — Integration Suite', () => {
         assertNotRetiredQaHost(
           'https://esapqa.capetown.gov.za/agsext/rest/services/Theme_Based/ODP_SPLIT_3/FeatureServer/3/query',
         ),
-      /esapqa\.capetown\.gov\.za/,
+      (err: unknown) =>
+        err instanceof Error &&
+        err.message.startsWith('Retired QA host "esapqa.capetown.gov.za" is disallowed'),
     );
 
     const hpozPages = [
@@ -594,5 +600,42 @@ describe('Scheduled Municipal Spatial Mirror — Integration Suite', () => {
 
     assert.equal(statusNull, 400);
     assert.equal(bodyNull?.code, 'NULL_ISLAND_REJECTED');
+  });
+
+  it('6. Blocks prototype-polluting idempotency keys while persisting valid keys across restarts', () => {
+    const scheme = {
+      id: 'scheme-proto-guard',
+      schemeNumber: 'SS 99/2026',
+      name: 'HARBOUR VIEW',
+      parentErfId: SEA_POINT_DEMO_ERF,
+      totalSections: 1,
+      totalFloorAreaSqm: 120,
+      registrationDate: '2026-02-01',
+      status: 'REGISTERED' as const,
+      tenantId: 'tenant-alpha',
+      provenance: 'LIVE_INGEST' as const,
+      createdAt: '2026-12-29T08:00:00.000Z',
+      updatedAt: '2026-12-29T08:00:00.000Z',
+    };
+
+    for (const forbidden of ['__proto__', 'constructor', 'prototype']) {
+      db.saveScheme(scheme, forbidden);
+    }
+    db.saveScheme(scheme, 'valid-idem-key-1');
+
+    const loaded = db.loadAll();
+    assert.equal(Object.prototype.hasOwnProperty.call(loaded.idempotencyKeys, '__proto__'), false);
+    assert.equal(Object.prototype.hasOwnProperty.call(loaded.idempotencyKeys, 'constructor'), false);
+    assert.equal(Object.prototype.hasOwnProperty.call(loaded.idempotencyKeys, 'prototype'), false);
+    assert.equal(loaded.idempotencyKeys['valid-idem-key-1'], 'scheme-proto-guard');
+
+    // Reload from disk to verify persistence and hydration filter
+    const reloaded = new DurableSpatialMirrorDb({ storagePath: dbPath });
+    const reloadedAll = reloaded.loadAll();
+    assert.equal(
+      Object.prototype.hasOwnProperty.call(reloadedAll.idempotencyKeys, 'constructor'),
+      false,
+    );
+    assert.equal(reloadedAll.idempotencyKeys['valid-idem-key-1'], 'scheme-proto-guard');
   });
 });
