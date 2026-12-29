@@ -2010,6 +2010,9 @@ export const MapPage = () => {
     if (activeMajorOverlay !== 'right-drawer' && drawerOpen) {
       setDrawerOpen(false);
     }
+    if (activeMajorOverlay !== 'collaboration-panel' && showCollaborationPanel) {
+      setShowCollaborationPanel(false);
+    }
   }, [
     activeMajorOverlay,
     isSuitabilityStudioOpen,
@@ -2018,9 +2021,11 @@ export const MapPage = () => {
     showMarketChat,
     osintDrawerInfo,
     drawerOpen,
+    showCollaborationPanel,
     setShowGisAgent,
     setShowMarketChat,
     setDrawerOpen,
+    setShowCollaborationPanel,
   ]);
 
   // Zero-padding policy (2026-10-04 Remediation): Panel physically resizes DOM container,
@@ -4351,6 +4356,9 @@ export const MapPage = () => {
       if (e.key === '3') handleSelectionModeChangeRef.current('lasso');
       if (e.key === '4') handleSelectionModeChangeRef.current('box');
       if (e.key === 'Escape') {
+        if (e.defaultPrevented) {
+          return;
+        }
         if (contextMenu) {
           setContextMenu(null);
           return;
@@ -5009,8 +5017,14 @@ export const MapPage = () => {
   }, [setShowExportDialog]);
 
   const handleToggleCollaborationPanel = useCallback(() => {
-    setShowCollaborationPanel((prev) => !prev);
-  }, [setShowCollaborationPanel]);
+    const next = !(showCollaborationPanel && activeMajorOverlay === 'collaboration-panel');
+    setShowCollaborationPanel(next);
+    if (next) {
+      setActiveMajorOverlay('collaboration-panel');
+    } else if (useOverlayRegistry.getState().activeMajorOverlay === 'collaboration-panel') {
+      setActiveMajorOverlay('none');
+    }
+  }, [showCollaborationPanel, activeMajorOverlay, setShowCollaborationPanel, setActiveMajorOverlay]);
 
   const handleToggleMarketChat = useCallback(() => {
     const next = !(showMarketChat && activeMajorOverlay === 'market-chat');
@@ -5097,6 +5111,44 @@ export const MapPage = () => {
   const isRightRailOpen =
     (showGisAgent && activeMajorOverlay === 'gis-agent') ||
     (showMarketChat && activeMajorOverlay === 'market-chat');
+  const isSuitabilityStudioActive =
+    isSuitabilityStudioOpen && activeMajorOverlay === 'suitability-studio';
+  const isValuationAppealActive =
+    isValuationAppealStudioOpen && activeMajorOverlay === 'valuation-appeal';
+  const isCollaborationPanelActive =
+    showCollaborationPanel && activeMajorOverlay === 'collaboration-panel';
+  const isOsintDrawerActive =
+    activeMajorOverlay === 'osint-drawer' && Boolean(osintDrawerInfo && !osintPending);
+  const isRightDetailDrawerOpen =
+    activeMajorOverlay === 'right-drawer' && (drawerOpen || selectedParcelsList.length > 1);
+
+  // First-open mount latches: preserve lazy code-splitting on initial paint while keeping
+  // each migrated Radix Dialog.Root mounted across close so onCloseAutoFocus restores focus.
+  const [hasOpenedSuitabilityStudio, setHasOpenedSuitabilityStudio] = useState(false);
+  const [hasOpenedValuationAppeal, setHasOpenedValuationAppeal] = useState(false);
+  const [hasOpenedRightRail, setHasOpenedRightRail] = useState(false);
+  const [hasOpenedCollaborationPanel, setHasOpenedCollaborationPanel] = useState(false);
+  const [hasOpenedOsintDrawer, setHasOpenedOsintDrawer] = useState(false);
+  const [hasOpenedRightDrawer, setHasOpenedRightDrawer] = useState(false);
+
+  useEffect(() => {
+    if (isSuitabilityStudioActive && !hasOpenedSuitabilityStudio) setHasOpenedSuitabilityStudio(true);
+  }, [isSuitabilityStudioActive, hasOpenedSuitabilityStudio]);
+  useEffect(() => {
+    if (isValuationAppealActive && !hasOpenedValuationAppeal) setHasOpenedValuationAppeal(true);
+  }, [isValuationAppealActive, hasOpenedValuationAppeal]);
+  useEffect(() => {
+    if (isRightRailOpen && !hasOpenedRightRail) setHasOpenedRightRail(true);
+  }, [isRightRailOpen, hasOpenedRightRail]);
+  useEffect(() => {
+    if (isCollaborationPanelActive && !hasOpenedCollaborationPanel) setHasOpenedCollaborationPanel(true);
+  }, [isCollaborationPanelActive, hasOpenedCollaborationPanel]);
+  useEffect(() => {
+    if (isOsintDrawerActive && !hasOpenedOsintDrawer) setHasOpenedOsintDrawer(true);
+  }, [isOsintDrawerActive, hasOpenedOsintDrawer]);
+  useEffect(() => {
+    if (isRightDetailDrawerOpen && !hasOpenedRightDrawer) setHasOpenedRightDrawer(true);
+  }, [isRightDetailDrawerOpen, hasOpenedRightDrawer]);
   const rightRailCameraKey = `${isRightRailOpen ? 1 : 0}:${isMapReady ? 1 : 0}:${viewState.longitude}:${viewState.latitude}:${viewState.zoom}:${viewState.pitch}:${viewState.bearing}`;
 
   const rightRailViewportCenter = useMemo<[number, number] | undefined>(() => {
@@ -7339,10 +7391,10 @@ export const MapPage = () => {
               </Suspense>
             )}
 
-            {isSuitabilityStudioOpen && activeMajorOverlay === 'suitability-studio' && (
+            {(hasOpenedSuitabilityStudio || isSuitabilityStudioActive) && (
               <Suspense fallback={null}>
                 <SpatialSuitabilityStudioDrawer
-                  isOpen={true}
+                  isOpen={isSuitabilityStudioActive}
                   onClose={() => {
                     setIsSuitabilityStudioOpen(false);
                     if (useOverlayRegistry.getState().activeMajorOverlay === 'suitability-studio') {
@@ -7363,10 +7415,10 @@ export const MapPage = () => {
               </Suspense>
             )}
 
-            {isValuationAppealStudioOpen && activeMajorOverlay === 'valuation-appeal' && (
+            {(hasOpenedValuationAppeal || isValuationAppealActive) && (
               <Suspense fallback={null}>
                 <ValuationAppealStudioDrawer
-                  isOpen={true}
+                  isOpen={isValuationAppealActive}
                   onClose={() => {
                     setIsValuationAppealStudioOpen(false);
                     if (useOverlayRegistry.getState().activeMajorOverlay === 'valuation-appeal') {
@@ -7502,11 +7554,9 @@ export const MapPage = () => {
              )}
 
               {/* === Unified Right Context Rail (GIS Agent + Market Chat) === */}
-              {/* PERF-005 WP-2: mounted only while the rail is visible. MapRightRail already
-                  returns null when hidden and keeps no internal state of its own (its tab and
-                  visibility are props), so gating the mount changes nothing observable — it
-                  just stops the rail chunk being requested during the first paint. */}
-              {((showGisAgent && activeMajorOverlay === 'gis-agent') || (showMarketChat && activeMajorOverlay === 'market-chat')) && (
+              {/* PERF-005 WP-2: chunk waits until first open, then stays mounted with controlled
+                  open state so Radix NonModalDrawer can run onCloseAutoFocus cleanly on close. */}
+              {(hasOpenedRightRail || isRightRailOpen) && (
               <Suspense
                 fallback={
                   <div
@@ -7657,14 +7707,15 @@ export const MapPage = () => {
           </div>
         }
         detailDrawerContent={
-          // Task-2 perf: gate the lazy drawer subtree on first open and canonical activeMajorOverlay
-          // so at most one right-side drawer mounts in the DOM at any time.
-          drawerMounted && (activeMajorOverlay === 'osint-drawer' || activeMajorOverlay === 'right-drawer') ? (
+          // Task-2 perf: gate the lazy drawer subtree on first open; once latched, keep each
+          // drawer's Radix Dialog.Root mounted with controlled isOpen so onCloseAutoFocus runs
+          // while at most one right-side drawer renders DOM content at any time.
+          drawerMounted ? (
           <Suspense fallback={<div role="status" aria-live="polite" className="p-4 text-xs text-surface-400">Loading property details...</div>}>
             <div className="h-full w-full">
-            {activeMajorOverlay === 'osint-drawer' && osintDrawerInfo ? (
+            {(hasOpenedOsintDrawer || isOsintDrawerActive) && (
               <OsintDrawer
-                isOpen={Boolean(osintDrawerInfo && !osintPending)}
+                isOpen={isOsintDrawerActive}
                 onClose={() => {
                   setOsintDrawerInfo(null);
                   if (useOverlayRegistry.getState().activeMajorOverlay === 'osint-drawer') {
@@ -7676,9 +7727,10 @@ export const MapPage = () => {
                   setOsintPending(osintDrawerInfo);
                 }}
               />
-            ) : activeMajorOverlay === 'right-drawer' ? (
+            )}
+            {(hasOpenedRightDrawer || isRightDetailDrawerOpen) && (
               <RightDetailDrawer
-                isOpen={drawerOpen || selectedParcelsList.length > 1}
+                isOpen={isRightDetailDrawerOpen}
                 setIsOpen={handleSetRightDrawerOpen}
                 feature={drawerFeature}
                 selectedParcels={selectedParcelsList}
@@ -7708,7 +7760,7 @@ export const MapPage = () => {
                 isInert={false}
                 onOpenRatesCalculator={openRatesCalculator}
               />
-            ) : null}
+            )}
             </div>
           </Suspense>
           ) : null
@@ -7815,16 +7867,21 @@ export const MapPage = () => {
 
 
 
-      {showCollaborationPanel && (
-        <div className="absolute top-20 right-4 z-[var(--z-dock,40)] w-80 shadow-2xl rounded-2xl border border-surface-200">
-          <Suspense fallback={null}>
-            <CollaborationPanel
-              onClose={() => setShowCollaborationPanel(false)}
-              getShareUrl={getMapShareUrl}
-              onShareMapLink={handleShareMapLink}
-            />
-          </Suspense>
-        </div>
+      {(hasOpenedCollaborationPanel || isCollaborationPanelActive) && (
+        <Suspense fallback={null}>
+          <CollaborationPanel
+            open={isCollaborationPanelActive}
+            onClose={() => {
+              setShowCollaborationPanel(false);
+              if (useOverlayRegistry.getState().activeMajorOverlay === 'collaboration-panel') {
+                setActiveMajorOverlay('none');
+              }
+            }}
+            getShareUrl={getMapShareUrl}
+            onShareMapLink={handleShareMapLink}
+            className="absolute top-20 right-4 z-[var(--z-dock,40)] w-80 h-auto max-h-[calc(100vh-6rem)] shadow-2xl rounded-2xl border border-surface-200"
+          />
+        </Suspense>
       )}
 
       {/* Custom Right-Click Context Menu */}
