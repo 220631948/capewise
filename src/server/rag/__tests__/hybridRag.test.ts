@@ -29,6 +29,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import express from 'express';
+import { rateLimit } from 'express-rate-limit';
 import type { Server } from 'node:http';
 import {
   clearWorkspaceMemoryStoreForTests,
@@ -488,12 +489,20 @@ describe('5. agent-core bylaw_rag_search tool, drift guard, planner, and streami
         ),
     });
 
+    const streamTestLimiter = rateLimit({
+      windowMs: 60 * 1000,
+      max: 1000,
+      standardHeaders: false,
+      legacyHeaders: false,
+      validate: { trustProxy: false, forwardedHeader: false },
+    });
     const app = express();
     app.use(express.json());
     app.post(
       '/api/agent/stream',
+      streamTestLimiter,
       (req, _res, next) => {
-        (req as any).auth = {
+        (req as express.Request & { auth?: unknown }).auth = {
           decodedToken: { uid: 'stream-user', tenantId: 'tenant-stream' },
           identity: { tenantId: 'tenant-stream', isSuperAdmin: false },
         };
@@ -560,17 +569,28 @@ describe('6. geminiRoutes RAG grounding, PII scrubbing, and deterministic fallba
     );
 
     const capturedPrompts: string[] = [];
+    const geminiTestLimiter = rateLimit({
+      windowMs: 60 * 1000,
+      max: 1000,
+      standardHeaders: false,
+      legacyHeaders: false,
+      validate: { trustProxy: false, forwardedHeader: false },
+    });
+    const stubAdminAuth: NonNullable<Parameters<typeof createGeminiHandler>[0]['adminAuth']> = {
+      verifyIdToken: async (token: string) => {
+        if (token !== 'planner-token') throw new Error('bad token');
+        return { uid: 'planner-1', tenantId: 'tenant-alpha', role: 'standard_user' } as unknown as Awaited<
+          ReturnType<NonNullable<Parameters<typeof createGeminiHandler>[0]['adminAuth']>['verifyIdToken']>
+        >;
+      },
+    } as unknown as NonNullable<Parameters<typeof createGeminiHandler>[0]['adminAuth']>;
     const app = express();
     app.use(express.json());
     app.post(
       '/api/gemini',
+      geminiTestLimiter,
       createGeminiHandler({
-        adminAuth: {
-          verifyIdToken: async (token: string) => {
-            if (token !== 'planner-token') throw new Error('bad token');
-            return { uid: 'planner-1', tenantId: 'tenant-alpha', role: 'standard_user' };
-          },
-        } as any,
+        adminAuth: stubAdminAuth,
         ragSearch: async (req) => hybridSearch(req, { embedFn, isSqlActive: () => false }),
         generateContentFn: async ({ contents }) => {
           capturedPrompts.push(contents);
@@ -613,12 +633,15 @@ describe('6. geminiRoutes RAG grounding, PII scrubbing, and deterministic fallba
       });
 
       assert.equal(res.status, 200);
-      const body = await res.json();
-      assert.match(body.text, /MPBL-2015-S99-1/);
+      const body = (await res.json()) as {
+        text?: string;
+        citations?: Array<{ kind?: string; sourceId?: string }>;
+      };
+      assert.match(body.text ?? '', /MPBL-2015-S99-1/);
       assert.ok(Array.isArray(body.citations) && body.citations.length > 0);
-      assert.ok(body.citations.some((c: any) => c.kind === 'bylaw'));
-      assert.ok(body.citations.some((c: any) => c.kind === 'workspace' && c.sourceId === 'note-alpha-2415'));
-      assert.ok(!body.citations.some((c: any) => c.sourceId === 'note-beta-2415'));
+      assert.ok(body.citations.some((c) => c.kind === 'bylaw'));
+      assert.ok(body.citations.some((c) => c.kind === 'workspace' && c.sourceId === 'note-alpha-2415'));
+      assert.ok(!body.citations.some((c) => c.sourceId === 'note-beta-2415'));
 
       assert.equal(capturedPrompts.length, 1);
       const sentPrompt = capturedPrompts[0];

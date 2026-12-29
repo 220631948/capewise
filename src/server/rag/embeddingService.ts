@@ -499,9 +499,13 @@ export async function indexWorkspaceRecord(
         `);
       }
     } catch (err) {
+      const safeSourceType = String(input.sourceType ?? '').replace(/[\r\n]/g, ' ').slice(0, 64);
+      const safeSourceId = String(sourceId ?? '').replace(/[\r\n]/g, ' ').slice(0, 128);
       console.warn(
-        `[RAG-INDEX] SQL workspace embedding upsert failed for ${input.sourceType}/${sourceId}:`,
-        err instanceof Error ? err.message : err
+        '[RAG-INDEX] SQL workspace embedding upsert failed:',
+        safeSourceType,
+        safeSourceId,
+        err instanceof Error ? err.message : String(err)
       );
     }
   }
@@ -518,9 +522,13 @@ export function indexWorkspaceRecordAsync(
   deps?: EmbeddingPipelineDeps
 ): void {
   void indexWorkspaceRecord(input, deps).catch((err) => {
+    const safeSourceType = String(input.sourceType ?? '').replace(/[\r\n]/g, ' ').slice(0, 64);
+    const safeSourceId = String(input.sourceId ?? '').replace(/[\r\n]/g, ' ').slice(0, 128);
     console.warn(
-      `[RAG-INDEX-ASYNC] Non-blocking indexing error for ${input.sourceType}/${input.sourceId}:`,
-      err instanceof Error ? err.message : err
+      '[RAG-INDEX-ASYNC] Non-blocking indexing error:',
+      safeSourceType,
+      safeSourceId,
+      err instanceof Error ? err.message : String(err)
     );
   });
 }
