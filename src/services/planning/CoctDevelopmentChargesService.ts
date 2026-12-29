@@ -45,6 +45,8 @@
  *
  * CHANGE NOTES:
  *   - 2026-12-28: Initial canonical six-service CoCT DC engine implementation.
+ *   - 2026-12-29: Removed unused trailing assignment to remainingResidentialEligibleZar
+ *     flagged by CodeQL (js/useless-assignment-to-local).
  *
  * AI AGENT NOTES:
  *   - Keep all CoCT DC unit rates and escalation factors strictly inside this
@@ -680,9 +682,6 @@ export class CoctDevelopmentChargesService {
           policyReference: 'CoCT DC Policy Section 8.3 (Affordable Housing Threshold Rebate)',
           deductionZar: deduction,
         });
-        remainingResidentialEligibleZar = roundZar(
-          Math.max(0, remainingResidentialEligibleZar - deduction),
-        );
       }
     }
 

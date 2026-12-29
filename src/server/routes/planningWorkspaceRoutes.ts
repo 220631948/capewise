@@ -57,6 +57,8 @@
  * CHANGE NOTES:
  *   - 2026-12-27: Initial implementation replacing client-side mock waterfalls,
  *     synthetic Retreat fixtures, and ephemeral in-memory stores.
+ *   - 2026-12-29: Replaced dynamic user-keyed writes in sanitizeLandUseMix with
+ *     static allowlist iteration to resolve CodeQL remote property injection alerts.
  *   - 2026-12-27: Replaced polynomial email regex in stripPopiaPii with a
  *     linear-time scanner to prevent ReDoS on repeated '%' inputs.
  *
@@ -1835,20 +1837,20 @@ export function createPlanningReportPostHandler(
   };
 }
 
-const VALID_RESIDENTIAL_CATEGORIES = new Set<ResidentialLandUseCategory>([
+const VALID_RESIDENTIAL_CATEGORIES: readonly ResidentialLandUseCategory[] = [
   'single_residential',
   'general_residential',
   'flats',
   'second_third_dwelling',
-]);
+];
 
-const VALID_NON_RESIDENTIAL_CATEGORIES = new Set<NonResidentialLandUseCategory>([
+const VALID_NON_RESIDENTIAL_CATEGORIES: readonly NonResidentialLandUseCategory[] = [
   'retail',
   'office',
   'industrial',
   'warehouse',
   'community',
-]);
+];
 
 function sanitizeLandUseMix(raw: unknown): DevelopmentChargeLandUseMix | undefined {
   if (!raw || typeof raw !== 'object') return undefined;
@@ -1857,21 +1859,23 @@ function sanitizeLandUseMix(raw: unknown): DevelopmentChargeLandUseMix | undefin
   const nonResidentialGlaM2: Partial<Record<NonResidentialLandUseCategory, number>> = {};
 
   if (obj.residential && typeof obj.residential === 'object') {
-    for (const [k, v] of Object.entries(obj.residential as Record<string, unknown>)) {
-      if (!VALID_RESIDENTIAL_CATEGORIES.has(k as ResidentialLandUseCategory)) continue;
-      const num = Number(v);
+    const rawResidential = obj.residential as Record<string, unknown>;
+    for (const category of VALID_RESIDENTIAL_CATEGORIES) {
+      if (!Object.prototype.hasOwnProperty.call(rawResidential, category)) continue;
+      const num = Number(rawResidential[category]);
       if (Number.isFinite(num) && num > 0) {
-        residential[k as ResidentialLandUseCategory] = Math.min(50_000, num);
+        residential[category] = Math.min(50_000, num);
       }
     }
   }
 
   if (obj.nonResidentialGlaM2 && typeof obj.nonResidentialGlaM2 === 'object') {
-    for (const [k, v] of Object.entries(obj.nonResidentialGlaM2 as Record<string, unknown>)) {
-      if (!VALID_NON_RESIDENTIAL_CATEGORIES.has(k as NonResidentialLandUseCategory)) continue;
-      const num = Number(v);
+    const rawNonResidential = obj.nonResidentialGlaM2 as Record<string, unknown>;
+    for (const category of VALID_NON_RESIDENTIAL_CATEGORIES) {
+      if (!Object.prototype.hasOwnProperty.call(rawNonResidential, category)) continue;
+      const num = Number(rawNonResidential[category]);
       if (Number.isFinite(num) && num > 0) {
-        nonResidentialGlaM2[k as NonResidentialLandUseCategory] = Math.min(1_000_000, num);
+        nonResidentialGlaM2[category] = Math.min(1_000_000, num);
       }
     }
   }

@@ -37,6 +37,8 @@
  *   - 2026-12-27: Mounted express-rate-limit on test harness routes, switched
  *     cadastre URL assertion to parsed URL hostname check, and added ReDoS
  *     regression coverage for stripPopiaPii.
+ *   - 2026-12-29: Added prototype-pollution / unknown-key sanitization regression
+ *     coverage for POST /api/planning/development-charges.
  * ============================================================
  */
 
@@ -814,4 +816,26 @@ test('POST /api/planning/development-charges enforces auth (401), validates inpu
   assert.equal(wsDc.services.length, 6);
   assert.equal(wsDc.deltaSummary.netAdditionalNonResidentialGlaM2, 1000);
   assert.ok(wsDc.netPayableZar > 0);
+
+  // 4. Unknown and prototype-pollution keys in proposed/baseline are ignored safely
+  const pollutionPayload =
+    '{"financialYear":"2025/26","proposed":{"residential":{"__proto__":99,"constructor":50,"unknown_cat":10,"flats":2},"nonResidentialGlaM2":{"__proto__":500,"prototype":250,"retail":100}}}';
+  const pollutionRes = await fetch(`${baseUrl}/api/planning/development-charges`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: pollutionPayload,
+  });
+  assert.equal(pollutionRes.status, 200);
+  const pollutionJson = (await pollutionRes.json()) as {
+    success: boolean;
+    result: {
+      deltaSummary: {
+        proposedResidentialUnits: number;
+        proposedNonResidentialGlaM2: number;
+      };
+    };
+  };
+  assert.equal(pollutionJson.success, true);
+  assert.equal(pollutionJson.result.deltaSummary.proposedResidentialUnits, 2);
+  assert.equal(pollutionJson.result.deltaSummary.proposedNonResidentialGlaM2, 100);
 });
