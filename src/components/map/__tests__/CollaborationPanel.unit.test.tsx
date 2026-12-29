@@ -44,8 +44,9 @@ import assert from 'node:assert/strict';
 import React, { act } from 'react';
 import { JSDOM } from 'jsdom';
 import type { User } from 'firebase/auth';
-import { CollaborationPanel } from '../CollaborationPanel';
 import { AuthContext } from '@/contexts/AuthContext';
+
+let CollaborationPanel: typeof import('../CollaborationPanel').CollaborationPanel;
 import {
   buildSpatialReviewInviteText,
   GOOGLE_MEET_SPACES_ENDPOINT,
@@ -70,8 +71,16 @@ function setupDom(options: { clipboardFails?: boolean } = {}): DomEnv {
     document: g.document,
     HTMLElement: g.HTMLElement,
     Node: g.Node,
+    Element: g.Element,
     Event: g.Event,
+    CustomEvent: g.CustomEvent,
+    EventTarget: g.EventTarget,
     MouseEvent: g.MouseEvent,
+    KeyboardEvent: g.KeyboardEvent,
+    SVGElement: g.SVGElement,
+    MutationObserver: g.MutationObserver,
+    NodeFilter: g.NodeFilter,
+    getComputedStyle: g.getComputedStyle,
     IS_REACT_ACT_ENVIRONMENT: g.IS_REACT_ACT_ENVIRONMENT,
   };
   const prevNavigatorDesc = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
@@ -80,8 +89,16 @@ function setupDom(options: { clipboardFails?: boolean } = {}): DomEnv {
   g.document = dom.window.document;
   g.HTMLElement = dom.window.HTMLElement;
   g.Node = dom.window.Node;
+  g.Element = dom.window.Element;
   g.Event = dom.window.Event;
+  g.CustomEvent = dom.window.CustomEvent;
+  g.EventTarget = dom.window.EventTarget;
   g.MouseEvent = dom.window.MouseEvent;
+  g.KeyboardEvent = dom.window.KeyboardEvent;
+  g.SVGElement = dom.window.SVGElement;
+  g.MutationObserver = dom.window.MutationObserver;
+  g.NodeFilter = dom.window.NodeFilter;
+  g.getComputedStyle = dom.window.getComputedStyle;
   g.IS_REACT_ACT_ENVIRONMENT = true;
 
   const mockClipboard = {
@@ -112,8 +129,16 @@ function setupDom(options: { clipboardFails?: boolean } = {}): DomEnv {
       g.document = prev.document;
       g.HTMLElement = prev.HTMLElement;
       g.Node = prev.Node;
+      g.Element = prev.Element;
       g.Event = prev.Event;
+      g.CustomEvent = prev.CustomEvent;
+      g.EventTarget = prev.EventTarget;
       g.MouseEvent = prev.MouseEvent;
+      g.KeyboardEvent = prev.KeyboardEvent;
+      g.SVGElement = prev.SVGElement;
+      g.MutationObserver = prev.MutationObserver;
+      g.NodeFilter = prev.NodeFilter;
+      g.getComputedStyle = prev.getComputedStyle;
       g.IS_REACT_ACT_ENVIRONMENT = prev.IS_REACT_ACT_ENVIRONMENT;
       if (prevNavigatorDesc) {
         Object.defineProperty(globalThis, 'navigator', prevNavigatorDesc);
@@ -178,7 +203,11 @@ describe('CollaborationPanel', () => {
     clipboardFails?: boolean;
   } = {}) {
     env = setupDom({ clipboardFails: options.clipboardFails });
-    const { createRoot } = await import('react-dom/client');
+    const [{ createRoot }, panelMod] = await Promise.all([
+      import('react-dom/client'),
+      import('../CollaborationPanel'),
+    ]);
+    CollaborationPanel = panelMod.CollaborationPanel;
     const root = createRoot(env.container);
 
     unmountRoot = async () => {
@@ -450,5 +479,78 @@ describe('CollaborationPanel', () => {
     assert.equal(shareHandlerCalls, 1);
     assert.equal(env!.copiedTexts[0], canonicalUrl);
     assert.ok(container.textContent?.includes('Map Link Copied'));
+  });
+
+  it('renders as a non-modal Radix dialog, dismisses on Escape, and restores focus to trigger', async () => {
+    env = setupDom();
+    const [{ createRoot }, panelMod] = await Promise.all([
+      import('react-dom/client'),
+      import('../CollaborationPanel'),
+    ]);
+    CollaborationPanel = panelMod.CollaborationPanel;
+    const authValue = makeAuthValue({ googleAccessToken: 'mock-token' });
+    let closedCount = 0;
+
+    function Harness() {
+      const [open, setOpen] = React.useState(false);
+      return (
+        <div>
+          <button type="button" data-testid="collab-trigger" onClick={() => setOpen(true)}>
+            Spatial Meet
+          </button>
+          <AuthContext.Provider value={authValue as never}>
+            <CollaborationPanel
+              open={open}
+              onClose={() => {
+                closedCount += 1;
+                setOpen(false);
+              }}
+            />
+          </AuthContext.Provider>
+        </div>
+      );
+    }
+
+    const localRoot = createRoot(env.container);
+    try {
+      await act(async () => {
+        localRoot.render(<Harness />);
+      });
+
+      const trigger = env.container.querySelector<HTMLButtonElement>('[data-testid="collab-trigger"]')!;
+      assert.ok(trigger);
+
+      await act(async () => {
+        trigger.focus();
+        trigger.click();
+      });
+
+      const dialog = env.container.querySelector('[role="dialog"]');
+      assert.ok(dialog, 'CollaborationPanel must render role="dialog"');
+      assert.equal(dialog.getAttribute('aria-modal'), null, 'Non-modal dialog must not set aria-modal="true"');
+      assert.ok(dialog.getAttribute('aria-labelledby'), 'CollaborationPanel must have an accessible DialogTitle');
+
+      await act(async () => {
+        env!.dom.window.document.dispatchEvent(
+          new env!.dom.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })
+        );
+      });
+      // Allow Radix FocusScope setTimeout(0) unmount auto-focus to complete
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 15));
+      });
+
+      assert.equal(closedCount, 1, 'Escape must dismiss CollaborationPanel once');
+      assert.equal(env.container.querySelector('[role="dialog"]'), null, 'Dialog must close after Escape');
+      assert.equal(
+        env.dom.window.document.activeElement,
+        trigger,
+        'Focus must restore to the trigger button after Escape dismissal'
+      );
+    } finally {
+      await act(async () => {
+        localRoot.unmount();
+      });
+    }
   });
 });
