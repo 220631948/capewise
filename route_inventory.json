@@ -77,6 +77,7 @@
           {"path": "/app/", "element": "IndexRedirect", "protection": "context-based", "index": true},
           {"path": "/app/map", "element": "MapPage", "protection": "public-first", "disposition": "nav", "lazy": true},
           {"path": "/app/map3d", "element": "Map3DPage", "protection": "public-first", "disposition": "nav", "lazy": true},
+          {"path": "/app/heritage", "element": "HeritagePage", "protection": "public-first", "disposition": "nav", "lazy": true},
           {"path": "/app/* (protected subtree)", "element": "TenantAuthGuard > Outlet", "protection": "tenant-guard"}
         ]
       }
@@ -84,7 +85,6 @@
     "app_protected": [
       {"path": "/app/planning", "element": "PlanningPage", "protection": "RequireAuth", "disposition": "nav", "lazy": true},
       {"path": "/app/planning/wizard", "element": "RezoningWizard", "protection": "RequireAuth", "disposition": "nav", "lazy": true},
-      {"path": "/app/heritage", "element": "HeritagePage", "protection": "RequireAuth", "disposition": "nav", "lazy": true},
       {"path": "/app/solar", "element": "SolarPage", "protection": "RequireAuth", "disposition": "nav", "lazy": true},
       {"path": "/app/areas", "element": "Navigate(/app/suburbs, replace)", "protection": "redirect", "disposition": "redirect", "redirectTo": "/app/suburbs"},
       {"path": "/app/suburbs", "element": "SuburbIndexPage", "protection": "RequireAuth", "disposition": "nav", "lazy": true},
@@ -138,10 +138,10 @@
   },
   "summary": {
     "public_routes": 22,
-    "app_shell": 4,
+    "app_shell": 5,
     "app_manifest_total": 47,
-    "app_public": 2,
-    "app_protected": 45,
+    "app_public": 3,
+    "app_protected": 44,
     "aliases": 5,
     "lazy_loaded": true,
     "map_public_first": true,
