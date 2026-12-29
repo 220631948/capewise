@@ -67,6 +67,7 @@ import { auth } from '@/lib/firebase';
 import { signInWithRetry } from '@/utils/authRetry';
 import { sendPasswordResetEmail } from 'firebase/auth';
 import { AnimatePresence, motion } from 'motion/react';
+import { MotionConfigBridge } from '@/components/MotionConfigBridge';
 const WebGLBackground = lazy(() =>
   import('@/components/ui/WebGLBackground').then((m) => ({ default: m.WebGLBackground }))
 );
@@ -216,6 +217,7 @@ export const SignInPage = () => {
   };
 
   return (
+    <MotionConfigBridge>
     <div className="flex-1 relative flex items-center justify-center w-full min-h-screen overflow-hidden bg-surface-950 text-surface-50 selection:bg-primary-500/30">
       <Suspense fallback={null}>
         <WebGLBackground className="opacity-50 mix-blend-screen" />
@@ -435,5 +437,6 @@ export const SignInPage = () => {
         </Card>
       </motion.div>
     </div>
+    </MotionConfigBridge>
   );
 };

@@ -60,12 +60,13 @@ import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react'
 import { useParams, Link } from 'react-router';
 import { Map as MapIcon, MapPin, ChevronRight, Activity, Layers, Info, FolderPlus, FolderKanban, Bookmark, ArrowUpRight, RefreshCw } from 'lucide-react';
 import { Button, ProvenanceCard, Skeleton } from '@/components/ui';
+import { useToast } from '@/components/ui/useToast';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/Tabs';
 import { DataStatusBanner } from '@/components/ui/DataStatusBanner';
 import { InlineAlert } from '@/components/ui/InlineAlert';
 import { AddBookmarkDialog } from '@/components/map/AddBookmarkDialog';
 import { LinkToProjectDialog } from '@/components/workspace/LinkToProjectDialog';
-import { useCompareState } from '@/contexts/CompareContext';
+import { useCompareState, MAX_COMPARE_ITEMS } from '@/contexts/CompareContext';
 import { EnvironmentalSummaryCard } from '@/components/map/EnvironmentalSummaryCard';
 import {
   AreaSpatialSummaryPanel,
@@ -143,6 +144,7 @@ export const AreaDetailPage = () => {
   const [bookmarkDialogOpen, setBookmarkDialogOpen] = useState(false);
   const [linkDialogOpen, setLinkDialogOpen] = useState(false);
   const { addToCompare, isComparing, removeFromCompare } = useCompareState();
+  const { toast } = useToast();
   const {
     bookmarks,
     isLoading: isLoadingBookmarks,
@@ -365,13 +367,20 @@ export const AreaDetailPage = () => {
           }
         : undefined;
 
-      addToCompare({
+      const result = addToCompare({
         id: areaId,
         type: 'area',
         title: displayAreaName,
         projectId: null,
         ...(hydratedData ? { data: hydratedData } : {}),
       });
+      if (result === 'full') {
+        toast({
+          title: 'Comparison tray is full',
+          description: `The tray already holds ${MAX_COMPARE_ITEMS} items. Remove one before adding another area.`,
+          variant: 'destructive',
+        });
+      }
     }
   };
 
