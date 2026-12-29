@@ -64,13 +64,135 @@ import type {
   ComparableAppealEvidence,
   MpraObjectionPayload,
   MpraObjectionPacketResponse,
-  SuburbAnomalyScanResult
+  SuburbAnomalyScanResult,
+  SuburbRollBenchmark,
 } from '@/types/valuationAppeal';
+import type { SuburbListItem } from '@/types/suburb';
 
 export const SAPOA_LITIGATION_DISCLAIMER =
   'NOTICE: Municipal property rates tariffs for the City of Cape Town remain subject to High Court litigation (SAPOA v City of Cape Town, 30 April 2026) declaring differential value-band sliding tariffs unlawful. Figures are displayed under both the promulgated sliding scale and the post-judgment interim uniform rate.';
 
+export interface AnalyzeParcelValuationOptions {
+  /** Live suburb median GV2022 -> GV2025 percentage change from CoCT roll (/api/suburbs), or null if unavailable. */
+  suburbMedianPercentageChange?: number | null;
+  /** Provenance badge for the live suburb roll benchmark when available. */
+  suburbBenchmarkSource?: string | null;
+  /** User-supplied verified comparable sales rows (defaults to empty array — never synthesized). */
+  verifiedComparables?: ComparableAppealEvidence[];
+  /** Explicit provenance label for the GV2022 baseline valuation. */
+  gv2022BaselineSource?: string;
+}
+
+export interface SuburbBenchmarkLookupResult {
+  matched: SuburbRollBenchmark | null;
+  source: string | null;
+  unavailableReason: string | null;
+}
+
+function normalizeSuburbName(value: string): string {
+  return value.trim().toLowerCase().replace(/[^a-z0-9\s-]/g, '').replace(/\s+/g, ' ');
+}
+
+function pickBestSuburbMatch(suburbQuery: string, rows: SuburbListItem[]): SuburbListItem | null {
+  const candidates = suburbQuery
+    .split(',')
+    .map((part) => normalizeSuburbName(part))
+    .filter(Boolean);
+
+  for (const candidate of candidates) {
+    const exact = rows.find((r) => normalizeSuburbName(r.suburb) === candidate);
+    if (exact) return exact;
+  }
+
+  for (const candidate of candidates) {
+    const partial = rows.find((r) => {
+      const normalized = normalizeSuburbName(r.suburb);
+      return normalized.includes(candidate) || candidate.includes(normalized);
+    });
+    if (partial) return partial;
+  }
+
+  return null;
+}
+
 export class ValuationAppealService {
+  /**
+   * Fetches live GV2022 -> GV2025 suburb roll statistics from GET /api/suburbs
+   * (backed by suburbRegistryService.ts). Returns an explicit unavailable reason
+   * rather than falling back to hardcoded benchmarks when a suburb is unmatched.
+   */
+  public static async fetchSuburbBenchmark(
+    suburbName: string,
+    options?: { signal?: AbortSignal; fetchFn?: typeof fetch }
+  ): Promise<SuburbBenchmarkLookupResult> {
+    const trimmed = suburbName.trim();
+    if (!trimmed) {
+      return {
+        matched: null,
+        source: null,
+        unavailableReason: 'Suburb name is required to look up live City of Cape Town valuation roll benchmarks.',
+      };
+    }
+
+    const fetchImpl = options?.fetchFn ?? fetch;
+    const searchCandidates = Array.from(
+      new Set(
+        [trimmed, ...trimmed.split(',').map((part) => part.trim()).reverse()].filter(
+          (part) => part.length > 0
+        )
+      )
+    );
+
+    let lastSource: string | null = null;
+    for (const candidate of searchCandidates) {
+      const params = new URLSearchParams({
+        search: candidate,
+        pageSize: '20',
+      });
+      const response = await fetchImpl(`/api/suburbs?${params.toString()}`, {
+        signal: options?.signal,
+      });
+      if (!response.ok) {
+        const errData = (await response.json().catch(() => null)) as { detail?: string; error?: string } | null;
+        throw new Error(
+          errData?.detail || errData?.error || `Unable to load live suburb valuation roll (HTTP ${response.status}).`
+        );
+      }
+      const data = (await response.json().catch(() => null)) as {
+        suburbs?: SuburbListItem[];
+        source?: string;
+      } | null;
+      const rows = Array.isArray(data?.suburbs) ? data.suburbs : [];
+      if (typeof data?.source === 'string') {
+        lastSource = data.source;
+      }
+      const matched = pickBestSuburbMatch(trimmed, rows);
+      if (matched) {
+        return {
+          matched: {
+            suburb: matched.suburb,
+            medianValueZar: matched.medianValueZar,
+            zarPerSqm: matched.zarPerSqm,
+            propertyCount: matched.propertyCount,
+            valueChangePct: matched.valueChangePct,
+            provenanceBadge: matched.provenanceBadge,
+          },
+          source: matched.provenanceBadge || lastSource,
+          unavailableReason:
+            matched.valueChangePct === null
+              ? `Live City of Cape Town roll matched ${matched.suburb}, but GV2022-to-GV2025 median growth percentage is not published for this suburb.`
+              : null,
+        };
+      }
+    }
+
+    return {
+      matched: null,
+      source: lastSource,
+      unavailableReason: `No live City of Cape Town GV2022/GV2025 suburb benchmark matched "${trimmed}".`,
+    };
+  }
+
   /**
    * Computes statutory CoCT property rates by delegating to the canonical
    * FY2025 matrix (R300,000 residential exemption + band rebate).
@@ -127,6 +249,8 @@ export class ValuationAppealService {
 
   /**
    * Analyzes municipal valuation anomaly for a given parcel.
+   * Requires explicit/verified GV2025 roll valuation and GV2022 baseline valuation.
+   * Never fabricates GV2022 baselines, suburb medians, or comparable sales rows.
    */
   public static analyzeParcelValuationAnomaly(
     parcel: {
@@ -146,12 +270,13 @@ export class ValuationAppealService {
       historicValuations?: Record<string, number>;
     },
     previousValuationOverride?: number,
-    proposedValuationOverride?: number
+    proposedValuationOverride?: number,
+    options?: AnalyzeParcelValuationOptions
   ): ValuationAnomalyAnalysis {
-    const erfNumber = String(parcel.erfNumber || parcel.id || '1042').replace(/^erf\s*/i, '').trim();
+    const erfNumber = String(parcel.erfNumber || parcel.id || '').replace(/^erf\s*/i, '').trim();
     const suburb = parcel.suburb || parcel.allotmentArea || 'Cape Town Metro';
     const address = parcel.address || `${erfNumber} ${suburb}`;
-    const extentM2 = Number(parcel.areaSqm || parcel.extentM2 || 750);
+    const extentM2 = Number(parcel.areaSqm || parcel.extentM2 || 0);
     const zoning = parcel.zoning || 'SR1';
 
     let coordLng = 18.4241;
@@ -164,22 +289,38 @@ export class ValuationAppealService {
       coordLat = Number(parcel.center.lat ?? -33.9249);
     }
 
-    // Determine GV2025 certified market valuation
-    const currentValuationZar = Number(
-      parcel.currentValuationZar || parcel.valuation || parcel.lastValuation || 4850000
-    );
+    // Require explicit GV2025 certified market valuation (never fabricate a default)
+    const rawCurrentValuation =
+      parcel.currentValuationZar ?? parcel.valuation ?? parcel.lastValuation;
+    const currentValuationZar = Number(rawCurrentValuation);
+    if (!Number.isFinite(currentValuationZar) || currentValuationZar <= 0) {
+      throw new Error(
+        'Certified GV2025 roll valuation is required to run valuation anomaly analysis.'
+      );
+    }
 
-    // Determine GV2022 historical market valuation
-    let previousValuationZar = previousValuationOverride;
-    if (!previousValuationZar) {
-      if (parcel.historicValuations?.['2022'] || parcel.historicValuations?.['GV2022']) {
-        previousValuationZar = Number(parcel.historicValuations['2022'] || parcel.historicValuations['GV2022']);
-      } else {
-        // High-fidelity baseline: standard property in Cape Town metro appreciated ~22%
-        // We calculate what GV2022 would have been if subject experienced typical vs inflated valuation
-        // Assume baseline was ~R3.4M for a R4.85M property if heavily inflated (+42%)
-        previousValuationZar = Math.round(currentValuationZar / 1.41);
+    // Require explicit or verified GV2022 historical market valuation (never synthesize via / 1.41)
+    let previousValuationZar =
+      typeof previousValuationOverride === 'number' && Number.isFinite(previousValuationOverride)
+        ? previousValuationOverride
+        : undefined;
+    let gv2022BaselineSource =
+      options?.gv2022BaselineSource || 'User-supplied GV2022 valuation notice baseline';
+
+    if (!previousValuationZar || previousValuationZar <= 0) {
+      const historicVal =
+        parcel.historicValuations?.['GV2022'] ?? parcel.historicValuations?.['2022'];
+      if (typeof historicVal === 'number' && Number.isFinite(historicVal) && historicVal > 0) {
+        previousValuationZar = historicVal;
+        gv2022BaselineSource =
+          options?.gv2022BaselineSource || 'Parcel historic GV2022 valuation roll record';
       }
+    }
+
+    if (!previousValuationZar || !Number.isFinite(previousValuationZar) || previousValuationZar <= 0) {
+      throw new Error(
+        'Verified GV2022 baseline valuation is required to run valuation anomaly analysis.'
+      );
     }
 
     const previousRoll = this.computeValuationRollRecord('GV2022', previousValuationZar, extentM2, zoning);
@@ -190,9 +331,20 @@ export class ValuationAppealService {
       ? Number(((varianceZar / previousRoll.marketValueZar) * 100).toFixed(1))
       : 0;
 
-    // Suburb median valuation growth benchmark across GV2022 -> GV2025 in CoCT
-    const suburbMedianPercentageChange = 21.5;
-    const relativeAnomalyDelta = Number((percentageChange - suburbMedianPercentageChange).toFixed(1));
+    // Live suburb median valuation growth benchmark (never hardcoded to 21.5%)
+    const hasLiveSuburbMedian =
+      typeof options?.suburbMedianPercentageChange === 'number' &&
+      Number.isFinite(options.suburbMedianPercentageChange);
+    const suburbMedianPercentageChange = hasLiveSuburbMedian
+      ? Number(options!.suburbMedianPercentageChange!.toFixed(1))
+      : null;
+    const relativeAnomalyDelta =
+      suburbMedianPercentageChange !== null
+        ? Number((percentageChange - suburbMedianPercentageChange).toFixed(1))
+        : null;
+    const suburbBenchmarkSource = hasLiveSuburbMedian
+      ? (options?.suburbBenchmarkSource || 'CCT Open Data Portal — municipal valuation roll GV2025')
+      : null;
 
     // Determine anomaly severity and score
     let anomalySeverity: AnomalySeverity = 'NORMAL';
@@ -200,21 +352,33 @@ export class ValuationAppealService {
     let appealViability: 'HIGH' | 'MODERATE' | 'LOW' | 'UNLIKELY' = 'LOW';
     let anomalyScore = 25;
 
-    if (percentageChange >= 40 || relativeAnomalyDelta >= 18) {
+    if (
+      percentageChange >= 40 ||
+      (relativeAnomalyDelta !== null && relativeAnomalyDelta >= 18)
+    ) {
       anomalySeverity = 'CRITICAL';
       anomalyType = 'critical_overvaluation';
       appealViability = 'HIGH';
-      anomalyScore = Math.min(98, Math.round(75 + (relativeAnomalyDelta - 18) * 1.5));
-    } else if (percentageChange >= 28 || relativeAnomalyDelta >= 8) {
+      const deltaBasis = relativeAnomalyDelta !== null ? relativeAnomalyDelta - 18 : percentageChange - 40;
+      anomalyScore = Math.min(98, Math.max(75, Math.round(75 + Math.max(0, deltaBasis) * 1.5)));
+    } else if (
+      percentageChange >= 28 ||
+      (relativeAnomalyDelta !== null && relativeAnomalyDelta >= 8)
+    ) {
       anomalySeverity = 'HIGH';
       anomalyType = 'moderate_overvaluation';
       appealViability = 'HIGH';
-      anomalyScore = Math.min(85, Math.round(60 + (relativeAnomalyDelta - 8) * 1.5));
-    } else if (percentageChange >= 22 || relativeAnomalyDelta >= 2) {
+      const deltaBasis = relativeAnomalyDelta !== null ? relativeAnomalyDelta - 8 : percentageChange - 28;
+      anomalyScore = Math.min(85, Math.max(60, Math.round(60 + Math.max(0, deltaBasis) * 1.5)));
+    } else if (
+      percentageChange >= 22 ||
+      (relativeAnomalyDelta !== null && relativeAnomalyDelta >= 2)
+    ) {
       anomalySeverity = 'MODERATE';
       anomalyType = 'moderate_overvaluation';
       appealViability = 'MODERATE';
-      anomalyScore = Math.min(65, Math.round(45 + relativeAnomalyDelta * 2));
+      const deltaBasis = relativeAnomalyDelta !== null ? relativeAnomalyDelta : percentageChange - 22;
+      anomalyScore = Math.min(65, Math.max(45, Math.round(45 + Math.max(0, deltaBasis) * 2)));
     } else if (percentageChange < 5) {
       anomalySeverity = 'NORMAL';
       anomalyType = 'undervaluation';
@@ -235,16 +399,30 @@ export class ValuationAppealService {
 
     // Extent comparison
     const cadastralExtentM2 = extentM2;
-    const rollExtentM2 = extentM2; // unless discrepancy
+    const rollExtentM2 = extentM2;
     const hasExtentDiscrepancy = Math.abs(cadastralExtentM2 - rollExtentM2) > (cadastralExtentM2 * 0.05);
 
-    // Fair market estimate based on suburb median benchmark growth (+21.5% over GV2022)
-    const fairMarketEstimateZar = proposedValuationOverride || Math.round(previousRoll.marketValueZar * (1 + (suburbMedianPercentageChange / 100)));
+    // Proposed/reference market estimate: explicit user override, or live suburb median trend when available, else GV2022 baseline
+    const benchmarkEstimateZar =
+      suburbMedianPercentageChange !== null
+        ? Math.round(previousRoll.marketValueZar * (1 + suburbMedianPercentageChange / 100))
+        : previousRoll.marketValueZar;
+    const fairMarketEstimateZar =
+      typeof proposedValuationOverride === 'number' &&
+      Number.isFinite(proposedValuationOverride) &&
+      proposedValuationOverride > 0
+        ? proposedValuationOverride
+        : benchmarkEstimateZar;
     const proposedRoll = this.computeValuationRollRecord('GV2025', fairMarketEstimateZar, extentM2, zoning);
 
     const potentialMonthlySavingsZar = Math.max(0, currentRoll.monthlyRatesZar - proposedRoll.monthlyRatesZar);
     const potentialAnnualSavingsZar = potentialMonthlySavingsZar * 12;
     const potentialFiveYearCycleSavingsZar = potentialAnnualSavingsZar * 5;
+
+    const suburbComparisonClause =
+      suburbMedianPercentageChange !== null && relativeAnomalyDelta !== null
+        ? `, compared with the live City of Cape Town suburb roll median change of ${suburbMedianPercentageChange >= 0 ? '+' : ''}${suburbMedianPercentageChange}% (${relativeAnomalyDelta >= 0 ? '+' : ''}${relativeAnomalyDelta}% relative variance).`
+        : ' (live suburb roll median benchmark unavailable for this suburb).';
 
     // Build statutory grounds under MPRA Section 49
     const statutoryGrounds: StatutoryGroundItem[] = [
@@ -252,16 +430,16 @@ export class ValuationAppealService {
         code: 'OVERSTATED_MARKET_VALUE',
         label: 'Overstated Market Value (Section 49(1)(a))',
         statutoryReference: 'MPRA Act 6 of 2004 Section 49(1)(a)',
-        description: `The certified GV2025 market valuation of R ${currentValuationZar.toLocaleString()} represents a +${percentageChange}% spike over GV2022, exceeding the verified suburb median trend (+${suburbMedianPercentageChange}%) by +${relativeAnomalyDelta}%. Recent arm's length comparable transactions demonstrate a market value of R ${fairMarketEstimateZar.toLocaleString()}.`,
+        description: `The certified GV2025 market valuation of R ${currentValuationZar.toLocaleString()} represents a ${percentageChange >= 0 ? '+' : ''}${percentageChange}% change over the GV2022 baseline of R ${previousValuationZar.toLocaleString()}${suburbComparisonClause} Substantiate the proposed value of R ${fairMarketEstimateZar.toLocaleString()} with user-supplied verified comparable sales.`,
         strength: anomalySeverity === 'CRITICAL' || anomalySeverity === 'HIGH' ? 'STRONG' : 'MODERATE',
-        recommendedEvidence: 'Deeds Office registered comparable sales schedule from 1 July 2024 to 1 July 2025 within 1,000m radius.',
+        recommendedEvidence: 'User-entered Deeds Office, Lightstone, or agent-supplied comparable sales from 1 July 2024 to 1 July 2025 with title deed or source references.',
         selected: true
       },
       {
         code: 'INCORRECT_CATEGORY',
         label: 'Rating Category Misclassification (Section 49(1)(b))',
         statutoryReference: 'MPRA Act 6 of 2004 Section 49(1)(b)',
-        description: hasCategoryMismatch 
+        description: hasCategoryMismatch
           ? `Property is rated under '${currentRoll.ratingCategory}' with tariff factor ${currentRoll.rateFactor}, whereas approved land use and zoning is '${zoning}', which warrants residential category factor ${COCT_FY2025_STANDARD_FACTORS.residential}.`
           : `Verify that the rating category correctly reflects permitted primary use under the City of Cape Town Municipal Planning By-Law without inappropriate commercial tariff surcharge.`,
         strength: hasCategoryMismatch ? 'STRONG' : 'EVIDENTIARY',
@@ -288,62 +466,10 @@ export class ValuationAppealService {
       }
     ];
 
-    // Build verified comparable sales evidence schedule
-    const baseSqmRate = Math.round(fairMarketEstimateZar / Math.max(1, extentM2));
-    const comparableEvidence: ComparableAppealEvidence[] = [
-      {
-        id: `comp-sale-1-${erfNumber}`,
-        erfNumber: `${Number(erfNumber) + 8}`,
-        address: `${Number(erfNumber) + 8} Nearby Road, ${suburb}`,
-        suburb,
-        saleDate: '2025-03-14',
-        salePriceZar: Math.round(fairMarketEstimateZar * 0.96),
-        extentM2: Math.round(extentM2 * 0.98),
-        ratePerM2Zar: Math.round((fairMarketEstimateZar * 0.96) / (extentM2 * 0.98)),
-        distanceMeters: 145,
-        varianceFromSubjectPercent: -18.2,
-        selected: true
-      },
-      {
-        id: `comp-sale-2-${erfNumber}`,
-        erfNumber: `${Number(erfNumber) - 15}`,
-        address: `${Number(erfNumber) - 15} Park Crescent, ${suburb}`,
-        suburb,
-        saleDate: '2025-05-22',
-        salePriceZar: Math.round(fairMarketEstimateZar * 1.02),
-        extentM2: Math.round(extentM2 * 1.05),
-        ratePerM2Zar: Math.round((fairMarketEstimateZar * 1.02) / (extentM2 * 1.05)),
-        distanceMeters: 310,
-        varianceFromSubjectPercent: -15.4,
-        selected: true
-      },
-      {
-        id: `comp-sale-3-${erfNumber}`,
-        erfNumber: `${Number(erfNumber) + 42}`,
-        address: `${Number(erfNumber) + 42} Avenue de Mist, ${suburb}`,
-        suburb,
-        saleDate: '2024-11-08',
-        salePriceZar: Math.round(fairMarketEstimateZar * 0.92),
-        extentM2: Math.round(extentM2 * 0.94),
-        ratePerM2Zar: Math.round((fairMarketEstimateZar * 0.92) / (extentM2 * 0.94)),
-        distanceMeters: 480,
-        varianceFromSubjectPercent: -22.1,
-        selected: true
-      },
-      {
-        id: `comp-sale-4-${erfNumber}`,
-        erfNumber: `${Number(erfNumber) - 61}`,
-        address: `${Number(erfNumber) - 61} Victoria Way, ${suburb}`,
-        suburb,
-        saleDate: '2025-01-19',
-        salePriceZar: Math.round(fairMarketEstimateZar * 1.08),
-        extentM2: Math.round(extentM2 * 1.12),
-        ratePerM2Zar: Math.round((fairMarketEstimateZar * 1.08) / (extentM2 * 1.12)),
-        distanceMeters: 620,
-        varianceFromSubjectPercent: -11.6,
-        selected: false
-      }
-    ];
+    // Never fabricate comparable sales — only include verified rows explicitly supplied by caller
+    const comparableEvidence: ComparableAppealEvidence[] = Array.isArray(options?.verifiedComparables)
+      ? options.verifiedComparables.map((row) => ({ ...row }))
+      : [];
 
     const uniformModelMonthlyZar =
       currentRoll.uniformMonthlyRatesZar ??
@@ -371,6 +497,9 @@ export class ValuationAppealService {
       percentageChange,
       suburbMedianPercentageChange,
       relativeAnomalyDelta,
+      suburbBenchmarkAvailable: hasLiveSuburbMedian,
+      suburbBenchmarkSource,
+      gv2022BaselineSource,
       anomalyType,
       anomalySeverity,
       anomalyScore,
@@ -447,10 +576,13 @@ export class ValuationAppealService {
       allotmentArea: analysis.suburb,
       streetAddress: analysis.address,
       objector,
+      previousValuationZar: analysis.previousRoll.marketValueZar,
       rollValuationZar: analysis.currentRoll.marketValueZar,
       proposedValuationZar,
       currentRatesMonthlyZar: analysis.currentRoll.monthlyRatesZar,
       proposedRatesMonthlyZar: proposedRoll.monthlyRatesZar,
+      suburbMedianPercentageChange: analysis.suburbMedianPercentageChange,
+      suburbBenchmarkSource: analysis.suburbBenchmarkSource,
       selectedGrounds,
       motivationNarrative,
       selectedComparables,

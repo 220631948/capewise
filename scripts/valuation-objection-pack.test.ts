@@ -107,7 +107,7 @@ describe('Valuation Objection Evidence Pack (PBI-010)', () => {
   });
 
   // AC-010-04: Anomaly scoring & potential savings projection
-  it('AC-010-04: detects overvaluation anomaly and computes 5-year cycle tax relief', () => {
+  it('AC-010-04: detects overvaluation anomaly and computes 5-year cycle tax relief without fabricating comparables', () => {
     const analysis = ValuationAppealService.analyzeParcelValuationAnomaly(
       {
         erfNumber: '1042',
@@ -118,16 +118,21 @@ describe('Valuation Objection Evidence Pack (PBI-010)', () => {
         historicValuations: { 'GV2022': 3400000 },
       },
       3400000,
-      3950000
+      3950000,
+      {
+        suburbMedianPercentageChange: 19.2,
+        suburbBenchmarkSource: 'CCT Open Data Portal — municipal valuation roll GV2025',
+      }
     );
 
     assert.equal(analysis.erfNumber, '1042');
     assert.ok(analysis.percentageChange > 40); // 3.4M -> 4.85M = +42.6%
+    assert.equal(analysis.suburbMedianPercentageChange, 19.2);
     assert.equal(analysis.anomalySeverity, 'CRITICAL');
     assert.equal(analysis.appealViability, 'HIGH');
     assert.ok(analysis.potentialMonthlySavingsZar > 0);
     assert.equal(analysis.potentialFiveYearCycleSavingsZar, analysis.potentialAnnualSavingsZar * 5);
-    assert.ok(analysis.comparableEvidence.length > 0);
+    assert.equal(analysis.comparableEvidence.length, 0);
     assert.ok(analysis.statutoryGrounds.length >= 3);
   });
 
@@ -145,6 +150,7 @@ describe('Valuation Objection Evidence Pack (PBI-010)', () => {
         ratePerM2Zar: 5428,
         distanceMeters: 450, // <= 1000m -> VALID
         varianceFromSubjectPercent: -10,
+        sourceReference: 'Deeds Office T10123/2025',
         selected: true,
       },
       {
@@ -158,6 +164,7 @@ describe('Valuation Objection Evidence Pack (PBI-010)', () => {
         ratePerM2Zar: 5200,
         distanceMeters: 1450, // > 1000m -> INVALID
         varianceFromSubjectPercent: -8,
+        sourceReference: 'Deeds Office T10124/2025',
         selected: true,
       },
       {
@@ -171,6 +178,7 @@ describe('Valuation Objection Evidence Pack (PBI-010)', () => {
         ratePerM2Zar: 5000,
         distanceMeters: 300,
         varianceFromSubjectPercent: -15,
+        sourceReference: 'Deeds Office T10125/2024',
         selected: true,
       },
     ];
@@ -181,12 +189,25 @@ describe('Valuation Objection Evidence Pack (PBI-010)', () => {
   });
 
   // AC-010-06: Boundary & Legal Safeguards
-  it('AC-010-06: enforces objector validation and statutory disclaimers in assembled payload', () => {
+  it('AC-010-06: enforces GV2022 baseline requirement, objector validation, and statutory disclaimers', () => {
+    assert.throws(
+      () => {
+        ValuationAppealService.analyzeParcelValuationAnomaly({
+          erfNumber: '1042',
+          suburb: 'Claremont',
+          zoning: 'SR1',
+          currentValuationZar: 4500000,
+        });
+      },
+      /GV2022 baseline valuation is required/
+    );
+
     const analysis = ValuationAppealService.analyzeParcelValuationAnomaly({
       erfNumber: '1042',
       suburb: 'Claremont',
       zoning: 'SR1',
       currentValuationZar: 4500000,
+      historicValuations: { 'GV2022': 3200000 },
     });
 
     // Incomplete objector missing full name

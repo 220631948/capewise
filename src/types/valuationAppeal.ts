@@ -108,7 +108,17 @@ export interface ComparableAppealEvidence {
   ratePerM2Zar: number;
   distanceMeters: number;
   varianceFromSubjectPercent: number;
+  sourceReference: string;
   selected: boolean;
+}
+
+export interface SuburbRollBenchmark {
+  suburb: string;
+  medianValueZar: number | null;
+  zarPerSqm: number | null;
+  propertyCount: number;
+  valueChangePct: number | null;
+  provenanceBadge: string;
 }
 
 export interface ValuationAnomalyAnalysis {
@@ -121,8 +131,11 @@ export interface ValuationAnomalyAnalysis {
   currentRoll: ValuationRollRecord;  // GV2025
   varianceZar: number;
   percentageChange: number;
-  suburbMedianPercentageChange: number;
-  relativeAnomalyDelta: number; // Percentage points above suburb median
+  suburbMedianPercentageChange: number | null;
+  relativeAnomalyDelta: number | null; // Percentage points above suburb median when live benchmark available
+  suburbBenchmarkAvailable: boolean;
+  suburbBenchmarkSource: string | null;
+  gv2022BaselineSource: string;
   anomalyType: AnomalyType;
   anomalySeverity: AnomalySeverity;
   anomalyScore: number; // 0-100 severity index
@@ -171,10 +184,13 @@ export interface MpraObjectionPayload {
   streetAddress: string;
   sg21Code?: string;
   objector: ObjectorDetails;
+  previousValuationZar?: number | null;
   rollValuationZar: number;
   proposedValuationZar: number;
   currentRatesMonthlyZar: number;
   proposedRatesMonthlyZar: number;
+  suburbMedianPercentageChange?: number | null;
+  suburbBenchmarkSource?: string | null;
   selectedGrounds: string[];
   motivationNarrative: string;
   selectedComparables: ComparableAppealEvidence[];
@@ -192,6 +208,16 @@ export interface MpraObjectionPayload {
   sapoaLitigationNotice?: string;
 }
 
+export interface MpraObjectionPacketProvenance {
+  rollValuationSource: string;
+  previousValuationSource: string;
+  comparablesProvenance: 'user_supplied_verified' | 'not_applicable_non_market_grounds';
+  comparableSourceReferences: string[];
+  suburbMedianPercentageChange: number | null;
+  suburbBenchmarkSource: string | null;
+  ratesCalculationSource: string;
+}
+
 export interface MpraObjectionPacketResponse {
   success: boolean;
   packetId: string;
@@ -200,9 +226,11 @@ export interface MpraObjectionPacketResponse {
   filename: string;
   pdfBase64: string;
   formType: MpraObjectionFormType;
+  provenance?: MpraObjectionPacketProvenance;
   summary: {
     erfNumber: string;
     suburb: string;
+    previousRollValuationZar?: number | null;
     currentRollValuationZar: number;
     proposedValuationZar: number;
     valuationReductionZar: number;
@@ -229,11 +257,26 @@ export interface SuburbAnomalyScanItem {
   coordinates: [number, number];
 }
 
+export interface SuburbAnomalyScanProvenance {
+  source: string;
+  datasetId: string;
+  granularity: 'suburb_aggregate';
+  parcelLevelDataAvailable: false;
+  retrievedAt: string;
+}
+
 export interface SuburbAnomalyScanResult {
+  success?: boolean;
   suburb: string;
+  thresholdPercent?: number;
+  matchedSuburb?: SuburbRollBenchmark | null;
+  suburbBenchmarks?: SuburbRollBenchmark[];
+  scannedSuburbsCount?: number;
+  anomalousSuburbsCount?: number;
   scannedParcelsCount: number;
-  medianSuburbGrowthPercent: number;
+  medianSuburbGrowthPercent: number | null;
   anomalousCount: number;
   totalPotentialFiveYearSavingsZar: number;
   anomalies: SuburbAnomalyScanItem[];
+  provenance?: SuburbAnomalyScanProvenance;
 }
