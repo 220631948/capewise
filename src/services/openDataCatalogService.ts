@@ -513,7 +513,7 @@ export async function queryOpenDatasetGeoJson(
     }
 
     // Filter out Null-Island coordinates ([0,0] or far outside Cape Town extent)
-    const validFeatures: Feature[] = data.features.filter((f: any) => {
+    const validFeatures: Feature[] = data.features.filter((f: Feature) => {
       if (!f.geometry) return false;
       if (f.geometry.type === 'Point') {
         const [lng, lat] = f.geometry.coordinates;

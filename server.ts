@@ -8872,8 +8872,8 @@ async function startServer() {
           sqlHostConfigured: Boolean(process.env.SQL_HOST),
         });
 
-      const authUidMap = new Map<string, any>(authUsers.map(u => [u.uid, u]));
-      const authEmailMap = new Map<string, any>(authUsers.filter(u => u.email).map(u => [u.email.toLowerCase(), u]));
+      const authUidMap = new Map(authUsers.map(u => [u.uid, u]));
+      const authEmailMap = new Map(authUsers.filter(u => u.email).map(u => [u.email.toLowerCase(), u]));
 
       // 4. Identify Mismatches & Specifically Check 'usr-3'
       const mismatches: Array<{
@@ -8883,8 +8883,8 @@ async function startServer() {
         targetUidOrId: string;
         email: string;
         sqlRecord?: unknown;
-        authRecord?: any;
-        firestoreRecord?: any;
+        authRecord?: unknown;
+        firestoreRecord?: unknown;
         issueDescription: string;
         impact: string;
         recommendedFix: string;
