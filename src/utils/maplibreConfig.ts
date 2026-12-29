@@ -50,16 +50,24 @@
  *     module so worker URL + pmtiles protocol init before map mount
  *     without pulling vendor-gis into the entry chunk. Idempotent.
  *
+ *   - 2026-12-28: Switched from static /maplibre-gl-worker.mjs to Vite asset
+ *     URL resolution (new URL('../../node_modules/maplibre-gl/dist/maplibre-gl-worker.mjs', import.meta.url).href)
+ *     so every build emits a hashed, version-matched same-origin worker bundle
+ *     without executing the browser worker module under Node/tsx unit tests.
+ *
  * AI AGENT NOTES:
  *   - Must be imported before any Map instance or Source element is mounted.
- *   - AGENTS.md §10 documentation header strictly maintained.
+ *   - File documentation header strictly maintained.
  * ============================================================
  */
 import * as maplibregl from 'maplibre-gl';
 import { PMTiles, Protocol } from 'pmtiles';
 import { getCurrentIdToken } from '@/lib/firebase';
 
-const maplibreWorkerUrl = '/maplibre-gl-worker.mjs';
+const maplibreWorkerUrl = new URL(
+  '../../node_modules/maplibre-gl/dist/maplibre-gl-worker.mjs',
+  import.meta.url,
+).href;
 
 let pmtilesProtocol: Protocol | null = null;
 let pmtilesArchiveConfigured = false;

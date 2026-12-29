@@ -574,6 +574,12 @@ import { useDrawingAuthoring } from './map/useDrawingAuthoring';
 import { useMapChromeState } from './map/useMapChromeState';
 import { useParcelSelection } from './map/useParcelSelection';
 import { ParcelLookupErrorAlert, type ParcelLookupError } from './map/ParcelLookupErrorAlert';
+import { MapDegradedBanner } from './map/MapDegradedBanner';
+import {
+  createViewportErrorHandler,
+  type MapDegradedState,
+} from './map/mapViewportErrorHandler';
+import { captureException } from '@/lib/sentry';
 import { useMapRuntime } from './map/useMapRuntime';
 import { useSuburbIntelligence } from './map/useSuburbIntelligence';
 import { useOpenDataRuntime } from './map/useOpenDataRuntime';
@@ -4063,7 +4069,21 @@ export const MapPage = () => {
     }
     useMapHoverStore.getState().clearHover();
   }, []);
-  const handleViewportLoad = useCallback(() => { setIsMapLoading(false); setIsMapReady(true); }, [setIsMapLoading, setIsMapReady]);
+  const [mapDegradedState, setMapDegradedState] = useState<MapDegradedState | null>(null);
+  const [viewportRemountKey, setViewportRemountKey] = useState(0);
+
+  const handleReloadDegradedMap = useCallback(() => {
+    setMapDegradedState(null);
+    setIsMapReady(false);
+    mapRef.current?.markNotReady();
+    setViewportRemountKey((prev) => prev + 1);
+  }, [setIsMapReady]);
+
+  const handleViewportLoad = useCallback(() => {
+    setIsMapLoading(false);
+    setIsMapReady(true);
+    setMapDegradedState(null);
+  }, [setIsMapLoading, setIsMapReady]);
   const handleViewportIdle = useCallback(() => setIsMapLoading(false), [setIsMapLoading]);
   const handleViewportMouseOut = useCallback(() => { if (mousePosRef.current) setMousePos(null); }, [setMousePos]);
   const handleViewportContextMenu = useCallback((evt: any) => {
@@ -4071,21 +4091,22 @@ export const MapPage = () => {
     const { lng, lat } = evt.lngLat;
     setContextMenu({ x: evt.point.x, y: evt.point.y, lng, lat });
   }, [setContextMenu]);
-  const handleViewportError = useCallback((err: any) => {
-    const msg = err?.error?.message || String(err?.error || '');
-    if (msg.includes('openaerialmap.org')) {
-      if (oamHealthRef.current !== 'offline') {
-        setOamHealth('offline');
-        setActiveLayers(prev => prev.filter(Id => Id !== 'openaerialmap'));
-      }
-      return;
-    }
-    if (msg.includes('404') || msg.includes('Failed to fetch') || msg.includes('AjaxError')) {
-      console.warn('[MapLibre] Tile request warning:', msg);
-    } else {
-      console.warn('[MapLibre] Handled map event:', msg || err);
-    }
-  }, [setActiveLayers, setOamHealth]);
+  const handleViewportError = useMemo(
+    () =>
+      createViewportErrorHandler({
+        reportError: captureException,
+        onOamOffline: () => {
+          if (oamHealthRef.current !== 'offline') {
+            setOamHealth('offline');
+            setActiveLayers((prev) => prev.filter((Id) => Id !== 'openaerialmap'));
+          }
+        },
+        onDegraded: (state) => {
+          setMapDegradedState(state);
+        },
+      }),
+    [setActiveLayers, setOamHealth],
+  );
   const fetchParcelAtCoordinates = useCallback(async (lng: number, lat: number) => {
     if (isFetchingFeatureRef.current) return;
     await executeMapParcelLookup({
@@ -4925,7 +4946,7 @@ export const MapPage = () => {
   const mapStyle = useMemo(() => ({
     version: 8 as const,
     sources: {},
-    glyphs: "https://demotiles.maplibre.org/font/{fontstack}/{range}.pbf",
+    glyphs: typeof window !== 'undefined' ? `${window.location.origin}/assets/glyphs/{fontstack}/{range}.pbf` : "/assets/glyphs/{fontstack}/{range}.pbf",
     sprite: typeof window !== 'undefined' ? `${window.location.origin}/assets/sprites/osm-bright/sprite` : "/assets/sprites/osm-bright/sprite",
     layers: [
       {
@@ -4965,7 +4986,7 @@ export const MapPage = () => {
   const getMapStyle = useCallback((theme: string) => ({
     version: 8 as const,
     sources: {},
-    glyphs: "https://demotiles.maplibre.org/font/{fontstack}/{range}.pbf",
+    glyphs: typeof window !== 'undefined' ? `${window.location.origin}/assets/glyphs/{fontstack}/{range}.pbf` : "/assets/glyphs/{fontstack}/{range}.pbf",
     sprite: typeof window !== 'undefined' ? `${window.location.origin}/assets/sprites/osm-bright/sprite` : "/assets/sprites/osm-bright/sprite",
     layers: [
       {
@@ -5691,6 +5712,7 @@ export const MapPage = () => {
                       </div>
                     }>
                       <Viewport
+                        key={viewportRemountKey}
                         bridge={mapRef.current}
                         id="map-canvas"
                         attributionControl={true}
@@ -7599,6 +7621,21 @@ export const MapPage = () => {
                     className="absolute top-28 left-1/2 -translate-x-1/2 z-drawer pointer-events-none flex flex-col items-center gap-2 max-w-[calc(100%-1.5rem)]"
                   >
                     <AnimatePresence>
+                      {mapDegradedState && (
+                        <motion.div
+                          key="map-degraded-banner"
+                          initial={{ y: -12, opacity: 0 }}
+                          animate={{ y: 0, opacity: 1 }}
+                          exit={{ y: -12, opacity: 0 }}
+                        >
+                          <MapDegradedBanner
+                            degraded={mapDegradedState}
+                            onRetry={handleReloadDegradedMap}
+                            onDismiss={() => setMapDegradedState(null)}
+                          />
+                        </motion.div>
+                      )}
+
                       {!isFetchingFeature && parcelLookupError && (
                         <motion.div
                           key="parcel-lookup-error"

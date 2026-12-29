@@ -109,3 +109,34 @@ test("coalesces pre-load resize and passes later commands through immediately", 
 
   assert.deepEqual(calls, ["resize", 'jumpTo:{"zoom":15}', "zoomIn"]);
 });
+
+test("pauses readiness via markNotReady during WebGL context loss and replays intents on restore", () => {
+  const calls: Array<[string, unknown[]]> = [];
+  const mapRef = {
+    getMap: () => ({ ready: true }),
+    flyTo: (...args: unknown[]) => calls.push(["flyTo", args]),
+    zoomIn: (...args: unknown[]) => calls.push(["zoomIn", args]),
+    resize: () => calls.push(["resize", []]),
+  };
+  const bridge = createMapRefBridge();
+
+  bridge.attach(mapRef);
+  bridge.markReady();
+  assert.deepEqual(bridge.getMap(), { ready: true });
+
+  // Simulate WebGL context loss
+  bridge.markNotReady();
+  assert.equal(bridge.getMap(), null);
+
+  bridge.resize();
+  bridge.flyTo({ center: [18.42, -33.92], zoom: 16 });
+  assert.deepEqual(calls, []);
+
+  // Simulate WebGL context restore
+  bridge.markReady();
+  assert.deepEqual(bridge.getMap(), { ready: true });
+  assert.deepEqual(calls, [
+    ["resize", []],
+    ["flyTo", [{ center: [18.42, -33.92], zoom: 16 }]],
+  ]);
+});

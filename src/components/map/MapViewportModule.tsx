@@ -32,12 +32,19 @@
  */
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
-import React, { useCallback } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import Map, { AttributionControl } from "react-map-gl/maplibre";
 import "maplibre-gl/dist/maplibre-gl.css";
 import { maplibregl, maplibreWorkerUrl, defaultTransformRequest } from "@/utils/maplibreConfig";
 import { cn } from "@/lib/utils";
 import type { MapRefBridge } from "./mapRefBridge";
+import {
+  attachWebGLContextRecovery,
+  DEFAULT_WEBGL_RECOVERY_TIMEOUT_MS,
+  type RecoverableMapInstance,
+  type WebGLRecoveryStatus,
+} from "./webglContextRecovery";
+import { WebGLRecoveryOverlay } from "./WebGLRecoveryOverlay";
 
 type MapViewportModuleProps = {
   bridge: MapRefBridge;
@@ -57,6 +64,10 @@ type MapViewportModuleProps = {
   onLoad?: (event: any) => void;
   onIdle?: (event: any) => void;
   onError?: (event: any) => void;
+  onWebGLContextLost?: () => void;
+  onWebGLContextRestored?: () => void;
+  onRemount?: () => void;
+  webglRecoveryTimeoutMs?: number;
   mapStyle?: unknown;
   interactiveLayerIds?: string[];
   terrain?: unknown;
@@ -65,6 +76,43 @@ type MapViewportModuleProps = {
 };
 
 const DEFAULT_MAP_STYLE: React.CSSProperties = { width: "100%", height: "100%" };
+
+function extractCanvasAndMap(mapRef: unknown): {
+  canvas: HTMLCanvasElement | null;
+  map: (RecoverableMapInstance & {
+    getCenter?: () => { lng: number; lat: number };
+    getZoom?: () => number;
+    getPitch?: () => number;
+    getBearing?: () => number;
+    getCanvas?: () => HTMLCanvasElement | null;
+  }) | null;
+} {
+  if (!mapRef || typeof mapRef !== "object") {
+    return { canvas: null, map: null };
+  }
+  const refObj = mapRef as {
+    getMap?: () => unknown;
+    getCanvas?: () => HTMLCanvasElement | null;
+  };
+  const rawMap = typeof refObj.getMap === "function" ? refObj.getMap() : mapRef;
+  if (!rawMap || typeof rawMap !== "object") {
+    return { canvas: null, map: null };
+  }
+  const map = rawMap as RecoverableMapInstance & {
+    getCenter?: () => { lng: number; lat: number };
+    getZoom?: () => number;
+    getPitch?: () => number;
+    getBearing?: () => number;
+    getCanvas?: () => HTMLCanvasElement | null;
+  };
+  const canvas =
+    typeof map.getCanvas === "function"
+      ? map.getCanvas()
+      : typeof refObj.getCanvas === "function"
+        ? refObj.getCanvas()
+        : null;
+  return { canvas, map };
+}
 
 const MapViewportModule = React.memo(function MapViewportModule({
   bridge,
@@ -84,24 +132,116 @@ const MapViewportModule = React.memo(function MapViewportModule({
   onLoad,
   onIdle,
   onError,
+  onWebGLContextLost,
+  onWebGLContextRestored,
+  onRemount,
+  webglRecoveryTimeoutMs = DEFAULT_WEBGL_RECOVERY_TIMEOUT_MS,
   mapStyle,
   interactiveLayerIds,
   terrain,
   style,
   children,
 }: MapViewportModuleProps) {
+  const [webglStatus, setWebglStatus] = useState<WebGLRecoveryStatus>("ok");
+  const [remountKey, setRemountKey] = useState(0);
+  const [remountViewState, setRemountViewState] = useState<unknown>(undefined);
+
+  const attachedCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const cleanupWebGLRef = useRef<(() => void) | null>(null);
+  const latestMapRef = useRef<ReturnType<typeof extractCanvasAndMap>["map"]>(null);
+
+  const detachWebGLListeners = useCallback(() => {
+    cleanupWebGLRef.current?.();
+    cleanupWebGLRef.current = null;
+    attachedCanvasRef.current = null;
+  }, []);
+
+  const bindWebGLRecovery = useCallback((mapRef: unknown) => {
+    const { canvas, map } = extractCanvasAndMap(mapRef);
+    latestMapRef.current = map;
+
+    if (!canvas) {
+      detachWebGLListeners();
+      return;
+    }
+
+    if (attachedCanvasRef.current === canvas && cleanupWebGLRef.current) {
+      return;
+    }
+
+    detachWebGLListeners();
+    attachedCanvasRef.current = canvas;
+    cleanupWebGLRef.current = attachWebGLContextRecovery({
+      canvas,
+      map,
+      bridge,
+      timeoutMs: webglRecoveryTimeoutMs,
+      onContextLost: () => {
+        try {
+          const currentMap = latestMapRef.current;
+          const center = currentMap?.getCenter?.();
+          const zoom = currentMap?.getZoom?.();
+          if (center && typeof zoom === "number") {
+            setRemountViewState({
+              longitude: center.lng,
+              latitude: center.lat,
+              zoom,
+              pitch: currentMap?.getPitch?.() ?? 0,
+              bearing: currentMap?.getBearing?.() ?? 0,
+            });
+          }
+        } catch {
+          // Preserve initialViewState fallback if camera snapshot is unavailable.
+        }
+        setWebglStatus("lost");
+        onWebGLContextLost?.();
+      },
+      onContextRestored: () => {
+        setWebglStatus("ok");
+        onWebGLContextRestored?.();
+      },
+      onRecoveryTimeout: () => {
+        setWebglStatus("timeout");
+      },
+    });
+  }, [bridge, detachWebGLListeners, onWebGLContextLost, onWebGLContextRestored, webglRecoveryTimeoutMs]);
+
+  useEffect(() => {
+    return () => {
+      detachWebGLListeners();
+    };
+  }, [detachWebGLListeners]);
+
   const handleMapRef = useCallback((mapRef: unknown | null) => {
     bridge.attach(mapRef);
-  }, [bridge]);
+    if (mapRef) {
+      bindWebGLRecovery(mapRef);
+    } else {
+      detachWebGLListeners();
+    }
+  }, [bridge, bindWebGLRecovery, detachWebGLListeners]);
 
   const handleLoad = useCallback((event: any) => {
+    if (event?.target) {
+      bindWebGLRecovery(event.target);
+    }
+    setWebglStatus("ok");
     bridge.markReady();
     onLoad?.(event);
-  }, [bridge, onLoad]);
+  }, [bridge, bindWebGLRecovery, onLoad]);
+
+  const handleManualRemount = useCallback(() => {
+    detachWebGLListeners();
+    bridge.markNotReady();
+    setWebglStatus("ok");
+    setRemountKey((prev) => prev + 1);
+    onRemount?.();
+  }, [bridge, detachWebGLListeners, onRemount]);
 
   return (
     <div className={cn("w-full h-full relative", className)}>
       <Map
+          key={remountKey}
           ref={handleMapRef}
           id={id}
           mapLib={maplibregl}
@@ -110,7 +250,7 @@ const MapViewportModule = React.memo(function MapViewportModule({
           attributionControl={false}
           padding={padding as never}
           {...(preserveDrawingBuffer ? { preserveDrawingBuffer: true } : {})}
-          initialViewState={initialViewState as never}
+          initialViewState={(remountViewState ?? initialViewState) as never}
           onMove={onMove}
           onMoveEnd={onMoveEnd}
           onMouseMove={onMouseMove}
@@ -135,6 +275,7 @@ const MapViewportModule = React.memo(function MapViewportModule({
             />
           )}
       </Map>
+      <WebGLRecoveryOverlay status={webglStatus} onRemount={handleManualRemount} />
     </div>
   );
 });

@@ -64,6 +64,7 @@ export type MapRefBridge = {
   zoomOut: (options?: CameraOptions) => void;
   attach: (mapRef: unknown | null) => void;
   markReady: () => void;
+  markNotReady: () => void;
 };
 
 const DEFAULT_CENTER: MapCenter = { lng: 18.4241, lat: -33.9249 };
@@ -181,6 +182,9 @@ export function createMapRefBridge(): MapRefBridge {
     markReady: () => {
       ready = true;
       flush();
+    },
+    markNotReady: () => {
+      ready = false;
     },
   };
 }
