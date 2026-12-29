@@ -475,3 +475,31 @@ test('Firestore Rules: /tasks, /watchlists, /match_logs, /project_evidence, and 
   }
 });
 
+test('Firestore Rules: /billing_retry_outbox and /commercial_recovery_requests restrict reads to isSuperAdmin() and deny all client writes', () => {
+  const collections = [
+    {
+      name: '/billing_retry_outbox/{jobId}',
+      pattern: /match\s+\/billing_retry_outbox\/\{jobId\}\s*\{([\s\S]*?)\}/,
+    },
+    {
+      name: '/commercial_recovery_requests/{requestId}',
+      pattern: /match\s+\/commercial_recovery_requests\/\{requestId\}\s*\{([\s\S]*?)\}/,
+    },
+  ];
+
+  for (const col of collections) {
+    const match = rulesContent.match(col.pattern);
+    assert.ok(match, `match ${col.name} rule block must exist in firestore.rules`);
+    const body = match[1];
+    assert.ok(
+      body.includes('allow read: if isSuperAdmin();'),
+      `${col.name} must restrict client reads to isSuperAdmin()`
+    );
+    assert.ok(
+      body.includes('allow write: if false;'),
+      `${col.name} must deny all client writes (Admin SDK only)`
+    );
+  }
+});
+
+

@@ -3123,12 +3123,29 @@ async function startServer() {
           return res.status(400).json({ error: 'Invalid subscription plan tier', code: 'INVALID_PLAN_TIER' });
         }
 
+        if (subResult.priorTokenCanceled === false) {
+          console.error(
+            JSON.stringify({
+              severity: 'WARNING',
+              event: 'billing.prior_mandate_cancel_queued_for_retry',
+              tenantId,
+              gatewayPaymentId,
+              retryOutboxJobId: subResult.retryOutboxJobId ?? null,
+              error: subResult.priorTokenCancelError ?? 'PRIOR_TOKEN_CANCEL_FAILED',
+            })
+          );
+        }
+
         return res.status(200).json({
           received: true,
           success: subResult.success,
           alreadyProcessed: subResult.alreadyProcessed,
           subscription: subResult.subscription,
           invoiceNumber: subResult.transaction?.invoiceNumber,
+          ...(subResult.priorTokenCanceled !== undefined
+            ? { priorTokenCanceled: subResult.priorTokenCanceled }
+            : {}),
+          ...(subResult.retryOutboxJobId ? { retryOutboxJobId: subResult.retryOutboxJobId } : {}),
         });
       }
 
@@ -7809,14 +7826,28 @@ async function startServer() {
           const downloadUrl = `${apiBaseUrl}/api/commercial/artifacts/${encodeURIComponent(seal.id)}/download?token=${encodeURIComponent(freshToken)}`;
           const recoveryEmailService = new CommercialRecoveryEmailService({ db });
           try {
-            await recoveryEmailService.deliverRecoveryLink({
+            const dispatchResult = await recoveryEmailService.deliverRecoveryLink({
               toEmail: buyerEmail,
               sealId: seal.id,
               shortCode: seal.shortCode,
               downloadUrl,
               expiresInMinutes: 60,
+              sg26: seal.parcelId,
+              profile: typeof matchedTx.profile === 'string' ? matchedTx.profile : undefined,
+              uid: typeof matchedTx.uid === 'string' ? matchedTx.uid : undefined,
             });
-          } catch (deliveryErr) {
+            if (!dispatchResult.dispatched) {
+              console.warn(
+                JSON.stringify({
+                  severity: 'WARNING',
+                  event: 'commercial.recovery_email_queued_for_retry',
+                  sealId: seal.id,
+                  channel: dispatchResult.channel,
+                  fallbackQueued: dispatchResult.fallbackQueued,
+                })
+              );
+            }
+          } catch (deliveryErr: any) {
             console.error(
               `[Commercial Recovery] Unexpected delivery error for seal=${seal.id}:`,
               deliveryErr?.message || deliveryErr

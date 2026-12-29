@@ -628,6 +628,18 @@ service cloud.firestore {
       allow write: if false; // Server-only via Admin SDK
     }
 
+    // ─── Billing Retry Outbox (super_admin read only, server writes only) ──
+    match /billing_retry_outbox/{jobId} {
+      allow read: if isSuperAdmin();
+      allow write: if false; // Server-only via Admin SDK
+    }
+
+    // ─── Commercial Recovery Requests Queue (super_admin read only, server writes only) ──
+    match /commercial_recovery_requests/{requestId} {
+      allow read: if isSuperAdmin();
+      allow write: if false; // Server-only via Admin SDK
+    }
+
     // ─── Commercial Transactions Ledger (super_admin read only, server writes) ──
     match /transactions/{txId} {
       allow read: if isSuperAdmin();
