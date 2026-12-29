@@ -203,6 +203,43 @@ describe('Express 5 createServerErrorHandler middleware', () => {
       assert.deepStrictEqual(await res.json(), { error: 'Primary route failure' });
     });
   });
+
+  test('passes active requestId from res.locals into capture context', async () => {
+    const captured: Array<{ requestId: string | null }> = [];
+    const app = express();
+    app.use((_req, res, next) => {
+      res.locals.requestId = 'req-sentry-ctx-01';
+      next();
+    });
+    app.get('/boom', () => {
+      throw new Error('Correlated 500');
+    });
+    app.use(
+      createServerErrorHandler({
+        capture: (_err, ctx) => {
+          captured.push({ requestId: ctx.requestId });
+        },
+      })
+    );
+    app.use(
+      (
+        err: unknown,
+        _req: express.Request,
+        res: express.Response,
+        _next: express.NextFunction
+      ) => {
+        res.status(500).json({ error: (err as Error).message });
+      }
+    );
+
+    await withTestServer(app, async (baseUrl) => {
+      const res = await fetch(`${baseUrl}/boom`);
+      assert.strictEqual(res.status, 500);
+    });
+
+    assert.strictEqual(captured.length, 1);
+    assert.strictEqual(captured[0].requestId, 'req-sentry-ctx-01');
+  });
 });
 
 describe('registerServerProcessErrorHandlers', () => {

@@ -54,6 +54,7 @@ import {
   scrubSentryEvent,
   scrubSentryText,
 } from '../utils/sentryScrubber';
+import { resolveRequestIdFromResponse } from './requestContext';
 
 export interface ServerSentryEnv {
   SENTRY_DSN?: string;
@@ -77,11 +78,18 @@ export interface ServerSentryConfig {
   tracesSampleRate: number;
 }
 
+export interface ServerErrorCaptureContext {
+  method: string;
+  path: string;
+  status: number;
+  requestId: string | null;
+}
+
 export interface ServerErrorHandlerOptions {
   /** Return true when the error should be captured in Sentry. Defaults to status >= 500. */
   shouldHandleError?: (err: unknown, status: number) => boolean;
   /** Override Sentry capture for deterministic unit testing. */
-  capture?: (err: unknown, context: { method: string; path: string; status: number }) => void;
+  capture?: (err: unknown, context: ServerErrorCaptureContext) => void;
 }
 
 export interface ServerProcessErrorHandlerOptions {
@@ -244,6 +252,21 @@ export function initServerSentry(env: ServerSentryEnv = process.env): boolean {
   return true;
 }
 
+export function applyServerErrorScope(
+  scope: {
+    setTag(key: string, value: string): unknown;
+    setExtra(key: string, value: unknown): unknown;
+  },
+  ctx: ServerErrorCaptureContext
+): void {
+  scope.setTag('http.method', ctx.method);
+  if (ctx.requestId) {
+    scope.setTag('request_id', ctx.requestId);
+  }
+  scope.setExtra('http.path', ctx.path);
+  scope.setExtra('http.status_code', ctx.status);
+}
+
 /**
  * Create an Express 5-compatible error-handling middleware that captures 5xx
  * server errors via Sentry.captureException without using deprecated
@@ -257,11 +280,9 @@ export function createServerErrorHandler(
     options.shouldHandleError ?? ((_err: unknown, status: number) => status >= 500);
   const capture =
     options.capture ??
-    ((err: unknown, ctx: { method: string; path: string; status: number }) => {
+    ((err: unknown, ctx: ServerErrorCaptureContext) => {
       Sentry.withScope((scope) => {
-        scope.setTag('http.method', ctx.method);
-        scope.setExtra('http.path', ctx.path);
-        scope.setExtra('http.status_code', ctx.status);
+        applyServerErrorScope(scope, ctx);
         Sentry.captureException(err);
       });
     });
@@ -269,16 +290,18 @@ export function createServerErrorHandler(
   return (
     err: unknown,
     req: Request,
-    _res: Response,
+    res: Response,
     next: NextFunction
   ): void => {
     const status = resolveErrorStatusCode(err);
     if (shouldHandleError(err, status)) {
+      const requestId = resolveRequestIdFromResponse(res);
       try {
         capture(err, {
           method: req.method || 'UNKNOWN',
           path: req.path || '/',
           status,
+          requestId,
         });
       } catch {
         // Telemetry must never break the Express error response chain.

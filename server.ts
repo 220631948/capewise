@@ -348,6 +348,9 @@ import {
   registerServerProcessErrorHandlers,
   setupServerErrorHandler,
 } from './src/server/sentry';
+import { logger } from './src/server/logger.ts';
+import { resolveRequestIdFromResponse } from './src/server/requestContext.ts';
+import { createRequestCorrelationMiddleware } from './src/server/middleware/requestCorrelation.ts';
 
 // Initialize server-side Sentry error tracking and performance monitoring
 initServerSentry();
@@ -358,7 +361,7 @@ let activeHttpServer: http.Server | null = null;
 // local missing-ADC rejections) and flush Sentry cleanly on graceful shutdown.
 registerServerProcessErrorHandlers({
   onShutdown: async (signal) => {
-    console.log(`[SERVER] Received ${signal}, shutting down gracefully...`);
+    logger.info('server_shutdown', { signal });
     if (activeHttpServer) {
       await new Promise<void>((resolve) => {
         activeHttpServer?.close(() => resolve());
@@ -846,6 +849,7 @@ async function startServer() {
   const solarSiteService = new SolarSiteService();
   const httpServer = http.createServer(app);
   app.disable('x-powered-by');
+  app.use(createRequestCorrelationMiddleware());
   app.use((_req, res, next) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('X-Frame-Options', 'SAMEORIGIN');
@@ -874,21 +878,22 @@ async function startServer() {
   app.use(compression({ filter: shouldCompress }));
   const PORT = Number(process.env.PORT) || 3000;
 
-  console.log(`[INIT] Starting server initialization...`);
-  console.log(`[INIT] Mode: ${process.env.NODE_ENV || 'development'}`);
-  console.log(`[INIT] Port: ${PORT}`);
-  console.log(`[INIT] CWD: ${process.cwd()}`);
-  console.log(`[INIT] Environment:`, {
-    PROJECT_ID: process.env.GOOGLE_CLOUD_PROJECT || process.env.GCLOUD_PROJECT,
-    HAS_SA_KEY: !!process.env.FIREBASE_SERVICE_ACCOUNT_KEY,
-    HAS_GEMINI_KEY: !!process.env.GEMINI_API_KEY
+  logger.info('server_init', {
+    mode: process.env.NODE_ENV || 'development',
+    port: PORT,
+    cwd: process.cwd(),
+    projectId: process.env.GOOGLE_CLOUD_PROJECT || process.env.GCLOUD_PROJECT || null,
+    hasSaKey: !!process.env.FIREBASE_SERVICE_ACCOUNT_KEY,
+    hasGeminiKey: !!process.env.GEMINI_API_KEY,
   });
   try {
     const configPath = path.join(process.cwd(), 'firebase-applet-config.json');
     if (fs.existsSync(configPath)) {
       const fileContent = fs.readFileSync(configPath, 'utf8');
       firebaseConfig = JSON.parse(fileContent);
-      console.log(`[INIT] Loaded firebase-applet-config.json for project: ${firebaseConfig?.projectId}`);
+      logger.info('firebase_config_loaded', {
+        projectId: firebaseConfig?.projectId || null,
+      });
       
       // Force project environment variables to match the config
       if (firebaseConfig?.projectId) {
@@ -896,10 +901,10 @@ async function startServer() {
         process.env.GCLOUD_PROJECT = firebaseConfig.projectId;
       }
     } else {
-      console.log("[INIT] No firebase-applet-config.json found at", configPath);
+      logger.info('firebase_config_not_found', { configPath });
     }
   } catch (e) {
-    console.error("[INIT] Error reading firebase-applet-config.json:", e);
+    logger.error('firebase_config_read_failed', { err: e });
   }
 
   if (!process.env.GOOGLE_CLOUD_PROJECT && !process.env.GCLOUD_PROJECT && !firebaseConfig?.projectId) {
@@ -4179,7 +4184,7 @@ async function startServer() {
            console.warn("Firestore cache write skipped", e);
        }
      } catch(err: unknown) {
-        console.error("Solar API Error", err);
+        logger.error('solar_api_error', { route: '/api/maps/solar', err });
         sendSafeError(res, err);
      }
   });
@@ -4442,7 +4447,7 @@ async function startServer() {
         const data = await response.json();
         res.status(response.status).json(data);
       } catch (err) {
-         console.error("Places API Error", err);
+         logger.error('places_api_error', { route: '/api/maps/places', err });
          sendSafeError(res, err);
       }
   });
@@ -9079,32 +9084,60 @@ async function startServer() {
   // VQ-007: Centralized production error middleware. Returns a generic,
   // non-revealing message to the client in production; detail is already
   // captured server-side via Sentry (scrubbed by serverBeforeSendScrubber).
-  app.use((err: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
+  app.use((err: unknown, req: express.Request, res: express.Response, _next: express.NextFunction) => {
     if (res.headersSent) return _next(err);
     const isProd = process.env.NODE_ENV === 'production';
+    const requestId = resolveRequestIdFromResponse(res);
+    const routePath = (req.route as { path?: unknown } | undefined)?.path;
+    const route =
+      typeof routePath === 'string' && routePath.length > 0
+        ? `${req.baseUrl || ''}${routePath}`
+        : req.path || '/';
 
     // Body-parser failures are the caller's fault, never the server's. Label them
     // as such instead of reporting "Internal server error" for a 400, which sent
     // clients looking for a server fault.
     if (isBodyParserError(err)) {
       const tooLarge = (err as { type?: string }).type === 'entity.too.large';
-      return res.status(tooLarge ? 413 : 400).json({
-        error: tooLarge ? 'payload_too_large' : 'invalid_json',
+      const status = tooLarge ? 413 : 400;
+      const errorCode = tooLarge ? 'payload_too_large' : 'invalid_json';
+      logger.warn('body_parser_error', {
+        status,
+        code: errorCode,
+        method: req.method || 'UNKNOWN',
+        path: req.path || '/',
+        route,
+        requestId,
+      });
+      return res.status(status).json({
+        error: errorCode,
         detail: tooLarge ? 'Request body exceeds the size limit.' : 'Request body is not valid JSON.',
+        ...(requestId !== null ? { requestId } : {}),
       });
     }
 
     const status = (err as { status?: number; statusCode?: number }).status || (err as { status?: number; statusCode?: number }).statusCode || 500;
-    res.status(status).json({ error: isProd ? 'Internal server error' : (err as Error).message });
+    logger.error('unhandled_express_error', {
+      status,
+      method: req.method || 'UNKNOWN',
+      path: req.path || '/',
+      route,
+      err,
+      requestId,
+    });
+    res.status(status).json({
+      error: isProd ? 'Internal server error' : (err as Error).message,
+      ...(requestId !== null ? { requestId } : {}),
+    });
   });
   activeHttpServer = httpServer;
   httpServer.listen(PORT, "0.0.0.0", () => {
-    console.log(`Server running on http://localhost:${PORT}`);
+    logger.info('server_listening', { port: PORT, url: `http://localhost:${PORT}` });
   });
 }
 
 startServer().catch(async (err) => {
-  console.error("[FATAL] Server failed to start:", err);
+  logger.error('server_startup_failed', { err });
   captureServerException(err, { tags: { mechanism: 'startup' } });
   await flushServerSentry(2000);
   process.exit(1);

@@ -19,10 +19,12 @@ import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { Response } from 'express';
 import { safeErrorMessage, sendSafeError } from './sendSafeError.ts';
+import { runWithRequestId } from '../requestContext.ts';
 
-function responseRecorder() {
+function responseRecorder(requestId: string | null = null) {
   const result: { status?: number; body?: unknown } = {};
   const res = {
+    locals: requestId !== null ? { requestId } : {},
     status(code: number) {
       result.status = code;
       return this;
@@ -97,6 +99,29 @@ describe('sendSafeError', () => {
     assert.deepEqual(result.body, {
       error: 'provider unavailable',
       code: 'INTERNAL_ERROR',
+    });
+  });
+
+  test('includes requestId from res.locals.requestId in JSON error response', () => {
+    const { res, result } = responseRecorder('req-locals-123');
+    sendSafeError(res, new Error('provider unavailable'));
+    assert.equal(result.status, 500);
+    assert.deepEqual(result.body, {
+      error: 'provider unavailable',
+      code: 'INTERNAL_ERROR',
+      requestId: 'req-locals-123',
+    });
+  });
+
+  test('falls back to AsyncLocalStorage requestId when res.locals.requestId is absent', () => {
+    const { res, result } = responseRecorder();
+    runWithRequestId('req-als-456', () => {
+      sendSafeError(res, new Error('invalid coordinates'), { status: 400 });
+    });
+    assert.equal(result.status, 400);
+    assert.deepEqual(result.body, {
+      error: 'invalid coordinates',
+      requestId: 'req-als-456',
     });
   });
 });

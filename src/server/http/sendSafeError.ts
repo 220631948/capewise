@@ -18,6 +18,8 @@
  * ============================================================
  */
 import type { Response } from 'express';
+import { logger } from '../logger';
+import { resolveRequestIdFromResponse } from '../requestContext';
 import { captureServerException } from '../sentry';
 
 export interface SafeErrorOptions {
@@ -62,14 +64,38 @@ export function safeErrorMessage(err: unknown, opts: SafeErrorOptions = {}): str
 export function sendSafeError(res: Response, err: unknown, opts: SafeErrorOptions = {}): void {
   const status = opts.status ?? 500;
   const code = opts.code ?? (status >= 500 ? 'INTERNAL_ERROR' : undefined);
-  console.error('[SAFE_ERROR]', { status, code, detail: detailOf(err) });
+  const requestId = resolveRequestIdFromResponse(res);
+  const req = (res as Response & {
+    req?: { method?: string; path?: string; baseUrl?: string; route?: { path?: unknown } };
+  }).req;
+  const routePath = req?.route?.path;
+  const route =
+    typeof routePath === 'string' && routePath.length > 0
+      ? `${req?.baseUrl || ''}${routePath}`
+      : req?.path;
+
+  logger.error('safe_error', {
+    status,
+    ...(code !== undefined ? { code } : {}),
+    ...(req?.method ? { method: req.method } : {}),
+    ...(req?.path ? { path: req.path } : {}),
+    ...(route ? { route } : {}),
+    detail: detailOf(err),
+    err,
+    requestId,
+  });
   try {
-    captureServerException(err);
+    if (requestId !== null) {
+      captureServerException(err, { tags: { request_id: requestId } });
+    } else {
+      captureServerException(err);
+    }
   } catch {
     // Telemetry must never break the response path.
   }
   res.status(status).json({
     error: safeErrorMessage(err, opts),
     ...(code !== undefined ? { code } : {}),
+    ...(requestId !== null ? { requestId } : {}),
   });
 }
