@@ -57,11 +57,15 @@ import { dataGovernor } from '@/services/DataGovernor';
 const ORIGINAL_FETCH = globalThis.fetch;
 
 function installDryEnvironmentalMocks(seenUrls: string[]): void {
+  const overpassHosts = new Set(['overpass-api.de', 'overpass.kumi.systems']);
+  const stacHosts = new Set(['earth-search.aws.element84.com', 'planetarycomputer.microsoft.com']);
+
   globalThis.fetch = (async (input: RequestInfo | URL) => {
     const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
     seenUrls.push(url);
+    const hostname = new URL(url).hostname.toLowerCase();
 
-    if (url.includes('open-meteo.com')) {
+    if (hostname === 'api.open-meteo.com') {
       return new Response(
         JSON.stringify({
           current: {
@@ -85,21 +89,21 @@ function installDryEnvironmentalMocks(seenUrls: string[]): void {
       );
     }
 
-    if (url.includes('earthquake.usgs.gov')) {
+    if (hostname === 'earthquake.usgs.gov') {
       return new Response(
         JSON.stringify({ type: 'FeatureCollection', features: [] }),
         { status: 200, headers: { 'content-type': 'application/json' } }
       );
     }
 
-    if (url.includes('overpass')) {
+    if (overpassHosts.has(hostname)) {
       return new Response(
         JSON.stringify({ elements: [] }),
         { status: 200, headers: { 'content-type': 'application/json' } }
       );
     }
 
-    if (url.includes('earth-search') || url.includes('planetarycomputer')) {
+    if (stacHosts.has(hostname)) {
       return new Response(
         JSON.stringify({ type: 'FeatureCollection', features: [] }),
         { status: 200, headers: { 'content-type': 'application/json' } }
