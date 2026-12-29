@@ -319,10 +319,14 @@ import { createCctCadastreProxyHandler } from './src/server/routes/cctCadastrePr
 import {
   type McpSseSessionRecord,
   DEFAULT_MCP_SSE_SESSION_TTL_MS,
+  DEFAULT_MAX_MCP_SESSIONS,
   MCP_SESSION_FORBIDDEN_BODY,
+  enforceMcpSessionBounds,
   extractMcpCallerPrincipal,
   isMcpSessionOwner,
   isMcpSessionExpired,
+  pruneExpiredMcpSessionsFromMap,
+  startMcpSessionSweepTimer,
 } from './src/server/mcpSessionOwnership.ts';
 import {
   lookupLiveCoctErf,
@@ -4986,13 +4990,10 @@ async function startServer() {
   const mcpTransports = new Map<string, McpSseSessionRecord<StreamableHTTPServerTransport>>();
 
   const pruneExpiredMcpSessions = (now: number = Date.now()) => {
-    for (const [sid, record] of mcpTransports.entries()) {
-      if (isMcpSessionExpired(record, now)) {
-        mcpTransports.delete(sid);
-        void record.transport.close().catch(() => {});
-      }
-    }
+    pruneExpiredMcpSessionsFromMap(mcpTransports, now);
   };
+
+  startMcpSessionSweepTimer(mcpTransports);
 
   const extractMcpSessionIdHeader = (req: express.Request): string | undefined => {
     const raw = req.headers?.['mcp-session-id'];
@@ -5149,6 +5150,7 @@ async function startServer() {
         onsessioninitialized: (sid) => {
           const now = Date.now();
           if (transport) {
+            enforceMcpSessionBounds(mcpTransports, DEFAULT_MAX_MCP_SESSIONS, now);
             mcpTransports.set(sid, {
               transport,
               authMode: ownerPrincipal.authMode,

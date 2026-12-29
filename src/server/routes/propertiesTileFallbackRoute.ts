@@ -52,6 +52,14 @@ import {
   type FirestoreDocLike,
   type FirestoreSnapshotLike,
 } from '../../backend/tenantOverlayWorker';
+import {
+  createAzureTileSnapshotBlobStore,
+  resolveAzureStorageConfig,
+  type TileSnapshotBlobStore,
+} from '../storage/ephemeralBlobStore';
+
+export const DEFAULT_TILE_CACHE_MAX_ENTRIES = 16;
+export const DEFAULT_PROPERTY_DATA_QUERY_LIMIT = 2000;
 
 export interface FallbackCadastreParcel {
   id: string;
@@ -70,6 +78,10 @@ export interface PropertiesTileFallbackDeps {
   propertyTileService?: Pick<PropertyTileService, 'getTilePbf'>;
   env?: Record<string, string | undefined>;
   cacheTtlMs?: number;
+  maxCacheEntries?: number;
+  propertyDataQueryLimit?: number;
+  snapshotBlobStore?: TileSnapshotBlobStore | null;
+  now?: () => number;
   logger?: Pick<Console, 'warn' | 'error'>;
 }
 
@@ -102,7 +114,37 @@ export function createPropertiesTileFallbackHandler(
   const inFlightBuilds = new Map<string, Promise<TileIndexLike>>();
   const evictionTimers = new Map<string, ReturnType<typeof setTimeout>>();
   const cacheTtlMs = deps.cacheTtlMs ?? 15 * 60 * 1000;
+  const maxCacheEntries = Math.max(1, deps.maxCacheEntries ?? DEFAULT_TILE_CACHE_MAX_ENTRIES);
+  const propertyDataQueryLimit = Math.max(
+    1,
+    deps.propertyDataQueryLimit ?? DEFAULT_PROPERTY_DATA_QUERY_LIMIT,
+  );
   const logger = deps.logger ?? console;
+  const nowFn = deps.now ?? (() => Date.now());
+
+  const initialEnv = deps.env ?? process.env;
+  const resolvedAzureConfig =
+    deps.snapshotBlobStore === undefined ? resolveAzureStorageConfig(initialEnv) : null;
+  const snapshotBlobStore: TileSnapshotBlobStore | null =
+    deps.snapshotBlobStore !== undefined
+      ? deps.snapshotBlobStore
+      : resolvedAzureConfig
+        ? createAzureTileSnapshotBlobStore({
+            connectionString: resolvedAzureConfig.connectionString,
+            container: resolvedAzureConfig.container,
+            ttlMs: cacheTtlMs,
+            now: nowFn,
+          })
+        : null;
+
+  const deleteTileCacheEntry = (cacheKey: string) => {
+    tileCache.delete(cacheKey);
+    const existing = evictionTimers.get(cacheKey);
+    if (existing) {
+      clearTimeout(existing);
+      evictionTimers.delete(cacheKey);
+    }
+  };
 
   const scheduleEviction = (cacheKey: string) => {
     const existing = evictionTimers.get(cacheKey);
@@ -117,11 +159,46 @@ export function createPropertiesTileFallbackHandler(
     evictionTimers.set(cacheKey, timer);
   };
 
+  const getCachedTileIndex = (cacheKey: string): TileIndexLike | undefined => {
+    const existing = tileCache.get(cacheKey);
+    if (!existing) return undefined;
+    // Refresh LRU recency by moving entry to the tail.
+    tileCache.delete(cacheKey);
+    tileCache.set(cacheKey, existing);
+    return existing;
+  };
+
+  const setCachedTileIndex = (cacheKey: string, built: TileIndexLike) => {
+    if (tileCache.has(cacheKey)) {
+      tileCache.delete(cacheKey);
+    } else {
+      while (tileCache.size >= maxCacheEntries) {
+        const oldestKey = tileCache.keys().next().value;
+        if (oldestKey === undefined) break;
+        deleteTileCacheEntry(oldestKey);
+      }
+    }
+    tileCache.set(cacheKey, built);
+    scheduleEviction(cacheKey);
+  };
+
   const buildTileIndex = async (
     db: FirestoreDbLike,
+    cacheKey: string,
     callerTenant: string | null,
     isSuper: boolean,
   ): Promise<TileIndexLike> => {
+    if (snapshotBlobStore) {
+      try {
+        const cachedGeoJson = await snapshotBlobStore.getSnapshot(cacheKey);
+        if (cachedGeoJson) {
+          return new geojsonvt(cachedGeoJson, { maxZoom: 20, indexMaxZoom: 5 }) as unknown as TileIndexLike;
+        }
+      } catch (err: unknown) {
+        logger.warn('[TILES] Failed to read GeoJSON snapshot from Blob Storage; falling back to Firestore:', err);
+      }
+    }
+
     const allowedTenant = (docTenantId: unknown): boolean => {
       if (isSuper) return true;
       if (!docTenantId) return true;
@@ -130,12 +207,12 @@ export function createPropertiesTileFallbackHandler(
 
     const features: GeoJSON.Feature[] = [];
 
-    // Run tenant-scoped Firestore queries in parallel instead of full scans
+    // Run bounded tenant-scoped Firestore queries in parallel instead of unbounded scans
     const [propertyResult, erfsResult] = await Promise.allSettled([
       isSuper
-        ? db.collection('property_data').get()
+        ? db.collection('property_data').limit(propertyDataQueryLimit).get()
         : callerTenant
-          ? db.collection('property_data').where('tenantId', '==', callerTenant).get()
+          ? db.collection('property_data').where('tenantId', '==', callerTenant).limit(propertyDataQueryLimit).get()
           : Promise.resolve({ docs: [] } as FirestoreSnapshotLike),
       isSuper
         ? db.collection('erfs').limit(500).get()
@@ -234,6 +311,14 @@ export function createPropertiesTileFallbackHandler(
       features,
     };
 
+    if (snapshotBlobStore) {
+      try {
+        await snapshotBlobStore.putSnapshot(cacheKey, geojson);
+      } catch (err: unknown) {
+        logger.warn('[TILES] Failed to write GeoJSON snapshot to Blob Storage:', err);
+      }
+    }
+
     return new geojsonvt(geojson, { maxZoom: 20, indexMaxZoom: 5 }) as unknown as TileIndexLike;
   };
 
@@ -290,14 +375,13 @@ export function createPropertiesTileFallbackHandler(
 
       const cacheKey = buildPropertiesTileCacheKey(isSuper, callerTenant);
 
-      let tileIndex = tileCache.get(cacheKey);
+      let tileIndex = getCachedTileIndex(cacheKey);
       if (!tileIndex) {
         let pending = inFlightBuilds.get(cacheKey);
         if (!pending) {
-          pending = buildTileIndex(db, callerTenant, isSuper)
+          pending = buildTileIndex(db, cacheKey, callerTenant, isSuper)
             .then((built) => {
-              tileCache.set(cacheKey, built);
-              scheduleEviction(cacheKey);
+              setCachedTileIndex(cacheKey, built);
               return built;
             })
             .finally(() => {

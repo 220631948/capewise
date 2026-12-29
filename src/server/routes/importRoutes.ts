@@ -90,6 +90,12 @@ import {
   type NormalizedGisFeature,
   type SupportedGisFormat,
 } from '../services/gisUploadService.ts';
+import {
+  createAzureStagedGisUploadStore,
+  createBoundedMemoryStagedGisUploadStore,
+  resolveAzureStorageConfig,
+  type StagedGisUploadStore,
+} from '../storage/ephemeralBlobStore.ts';
 
 const MAX_ROWS_PER_IMPORT = 500;
 const FIRESTORE_BATCH_LIMIT = 400;
@@ -100,6 +106,8 @@ const DEFAULT_HISTORY_LIMIT = 20;
 const MAX_HISTORY_LIMIT = 50;
 const JOB_TTL_MS = 30 * 60 * 1000; // 30 minutes
 const STAGED_UPLOAD_TTL_MS = 15 * 60 * 1000; // 15 minutes
+export const DEFAULT_MAX_ACTIVE_IMPORT_JOBS = 50;
+const DEFAULT_IMPORT_SWEEP_INTERVAL_MS = 60 * 1000; // 1 minute
 
 interface ImportErrorRow {
   row: number;
@@ -134,19 +142,14 @@ export interface ImportRouteDependencies {
   adminApp?: App | null;
   enrichmentDeps?: CsvEnrichmentDeps;
   gisUploadRateLimitMax?: number;
-}
-
-interface StagedGisUpload {
-  uploadId: string;
-  ownerId: string;
-  tenantId: string;
-  fileName: string;
-  format: SupportedGisFormat;
-  crs: GisCrsInfo;
-  totalFeatureCount: number;
-  features: NormalizedGisFeature[];
-  invalidFeatures: GisInvalidFeature[];
-  createdAt: number;
+  stagedGisUploadStore?: StagedGisUploadStore;
+  env?: Record<string, string | undefined>;
+  maxActiveImportJobs?: number;
+  maxFallbackStagedUploads?: number;
+  maxFallbackStagedBytes?: number;
+  stagedUploadTtlMs?: number;
+  sweepIntervalMs?: number;
+  now?: () => number;
 }
 
 const columnMappingSchema = z
@@ -406,7 +409,68 @@ async function loadImportJobFromFirestore(
 export function createImportRouter(deps: ImportRouteDependencies): Router {
   const router = Router();
   const importJobs = new Map<string, ImportJob>();
-  const stagedGisUploads = new Map<string, StagedGisUpload>();
+  const nowFn = deps.now ?? (() => Date.now());
+  const maxActiveImportJobs = Math.max(1, deps.maxActiveImportJobs ?? DEFAULT_MAX_ACTIVE_IMPORT_JOBS);
+  const stagedUploadTtlMs = deps.stagedUploadTtlMs ?? STAGED_UPLOAD_TTL_MS;
+  const sweepIntervalMs = deps.sweepIntervalMs ?? DEFAULT_IMPORT_SWEEP_INTERVAL_MS;
+
+  const azureConfig = deps.stagedGisUploadStore
+    ? null
+    : resolveAzureStorageConfig(deps.env ?? process.env);
+  const stagedUploadStore: StagedGisUploadStore =
+    deps.stagedGisUploadStore ??
+    (azureConfig
+      ? createAzureStagedGisUploadStore({
+          connectionString: azureConfig.connectionString,
+          container: azureConfig.container,
+          ttlMs: stagedUploadTtlMs,
+          now: nowFn,
+        })
+      : createBoundedMemoryStagedGisUploadStore({
+          maxEntries: deps.maxFallbackStagedUploads,
+          maxTotalBytes: deps.maxFallbackStagedBytes,
+          ttlMs: stagedUploadTtlMs,
+          sweepIntervalMs,
+          now: nowFn,
+        }));
+
+  const pruneImportJobs = () => {
+    const now = nowFn();
+    for (const [jobId, job] of importJobs.entries()) {
+      if (now - job.updatedAt > JOB_TTL_MS) {
+        importJobs.delete(jobId);
+      }
+    }
+  };
+
+  const tryTrackActiveImportJob = (job: ImportJob): boolean => {
+    pruneImportJobs();
+    if (importJobs.size >= maxActiveImportJobs) {
+      // Evict oldest completed/failed fallback entries before rejecting active capacity.
+      for (const [existingId, existingJob] of importJobs.entries()) {
+        if (existingJob.status === 'completed' || existingJob.status === 'failed') {
+          importJobs.delete(existingId);
+          if (importJobs.size < maxActiveImportJobs) break;
+        }
+      }
+    }
+    if (importJobs.size >= maxActiveImportJobs) {
+      return false;
+    }
+    importJobs.set(job.jobId, job);
+    return true;
+  };
+
+  const releaseCompletedJobIfPersisted = (
+    db: import('firebase-admin/firestore').Firestore,
+    jobId: string,
+  ): void => {
+    // Only evict immediately when Firestore supports read hydration (always true in production).
+    const docRef = db.collection('import_jobs').doc(jobId);
+    if (typeof docRef.get === 'function') {
+      importJobs.delete(jobId);
+    }
+  };
 
   // Per-tenant upload rate limit for GIS archive uploads (keyed strictly by verified tenant/user).
   const gisUploadTenantLimiter = rateLimit({
@@ -468,16 +532,13 @@ export function createImportRouter(deps: ImportRouteDependencies): Router {
     req.file = undefined;
   }
 
-  // Cleanup stale in-memory jobs and staged GIS uploads periodically (persisted jobs remain in Firestore).
-  setInterval(() => {
-    const now = Date.now();
-    for (const [jobId, job] of importJobs.entries()) {
-      if (now - job.updatedAt > JOB_TTL_MS) importJobs.delete(jobId);
-    }
-    for (const [uploadId, staged] of stagedGisUploads.entries()) {
-      if (now - staged.createdAt > STAGED_UPLOAD_TTL_MS) stagedGisUploads.delete(uploadId);
-    }
-  }, 5 * 60 * 1000).unref();
+  // Cleanup stale in-flight import job handles periodically (completed jobs hydrate from Firestore).
+  const importJobsSweepTimer = setInterval(() => {
+    pruneImportJobs();
+  }, sweepIntervalMs);
+  if (typeof importJobsSweepTimer.unref === 'function') {
+    importJobsSweepTimer.unref();
+  }
 
   const csvSchema = z.object({
     rows: z
@@ -583,6 +644,7 @@ export function createImportRouter(deps: ImportRouteDependencies): Router {
     // ---- Phase 3: persist tenant-scoped import job record + chunked rows ----
     try {
       await persistImportJobToFirestore(db, job);
+      releaseCompletedJobIfPersisted(db, job.jobId);
     } catch (persistErr: unknown) {
       console.error('[IMPORT_CSV] Failed to persist import job history:', persistErr instanceof Error ? persistErr.message : 'unknown');
     }
@@ -630,7 +692,14 @@ export function createImportRouter(deps: ImportRouteDependencies): Router {
       createdAt: now,
       updatedAt: now,
     };
-    importJobs.set(jobId, job);
+    if (!tryTrackActiveImportJob(job)) {
+      return res.status(503).json({
+        error: {
+          code: 'IMPORT_CAPACITY_EXCEEDED',
+          message: 'Too many concurrent import jobs in progress. Please retry shortly.',
+        },
+      });
+    }
 
     if (runAsync) {
       void executeImportJob(job, rows, columnMapping).catch((err: unknown) => {
@@ -807,6 +876,7 @@ export function createImportRouter(deps: ImportRouteDependencies): Router {
 
     try {
       await persistImportJobToFirestore(db, job);
+      releaseCompletedJobIfPersisted(db, job.jobId);
     } catch (persistErr: unknown) {
       console.error('[IMPORT_GIS] Failed to persist import job history:', persistErr instanceof Error ? persistErr.message : 'unknown');
     }
@@ -844,7 +914,8 @@ export function createImportRouter(deps: ImportRouteDependencies): Router {
         const parsed = await parseAndNormalizeGisUpload(file.buffer, file.originalname);
         const uploadId = `gis-upload-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 
-        stagedGisUploads.set(uploadId, {
+        const createdAt = nowFn();
+        await stagedUploadStore.put({
           uploadId,
           ownerId: callerUid,
           tenantId: callerTenantId,
@@ -854,7 +925,8 @@ export function createImportRouter(deps: ImportRouteDependencies): Router {
           totalFeatureCount: parsed.totalFeatureCount,
           features: parsed.features,
           invalidFeatures: parsed.invalidFeatures,
-          createdAt: Date.now(),
+          createdAt,
+          expiresAt: createdAt + stagedUploadTtlMs,
         });
 
         return res.json({
@@ -912,7 +984,7 @@ export function createImportRouter(deps: ImportRouteDependencies): Router {
     const callerTenantId = identity.tenantId || callerUid;
     const { uploadId, columnMapping, fileName, async: runAsync } = parse.data;
 
-    const staged = stagedGisUploads.get(uploadId);
+    const staged = await stagedUploadStore.take(callerTenantId, uploadId);
     if (!staged || staged.tenantId !== callerTenantId) {
       return res.status(404).json({
         error: {
@@ -922,11 +994,8 @@ export function createImportRouter(deps: ImportRouteDependencies): Router {
       });
     }
 
-    // Consume staged upload immediately to free memory.
-    stagedGisUploads.delete(uploadId);
-
     const jobId = `import-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-    const now = Date.now();
+    const now = nowFn();
     const effectiveFileName = fileName?.trim() || staged.fileName;
     const job: ImportJob = {
       jobId,
@@ -947,7 +1016,14 @@ export function createImportRouter(deps: ImportRouteDependencies): Router {
       createdAt: now,
       updatedAt: now,
     };
-    importJobs.set(jobId, job);
+    if (!tryTrackActiveImportJob(job)) {
+      return res.status(503).json({
+        error: {
+          code: 'IMPORT_CAPACITY_EXCEEDED',
+          message: 'Too many concurrent import jobs in progress. Please retry shortly.',
+        },
+      });
+    }
 
     if (runAsync) {
       void executeGisImportJob(job, staged, columnMapping).catch((err: unknown) => {
@@ -1062,7 +1138,14 @@ export function createImportRouter(deps: ImportRouteDependencies): Router {
             createdAt: now,
             updatedAt: now,
           };
-          importJobs.set(enrichmentJobId, job);
+          if (!tryTrackActiveImportJob(job)) {
+            return res.status(503).json({
+              error: {
+                code: 'IMPORT_CAPACITY_EXCEEDED',
+                message: 'Too many concurrent import jobs in progress. Please retry shortly.',
+              },
+            });
+          }
 
           void executeGisImportJob(
             job,

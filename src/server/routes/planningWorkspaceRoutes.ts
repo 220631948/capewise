@@ -108,6 +108,7 @@ import type {
 
 export const PLANNING_COMMUNITY_COLLECTION = 'planning_community_submissions';
 export const PLANNING_CHANGE_COLLECTION = 'planning_change_observations';
+export const PLANNING_COMMUNITY_RATE_LIMIT_COLLECTION = 'planning_community_rate_limits';
 
 const DEFAULT_SUBURB = 'Cape Town';
 const CAPE_TOWN_CBD_CENTER: [number, number] = [18.4241, -33.9249];
@@ -146,7 +147,28 @@ const VALID_DOC_ID_RE = /^[a-zA-Z0-9_.:-]{1,128}$/;
 
 const COMMUNITY_RATE_WINDOW_MS = 60_000;
 const COMMUNITY_RATE_MAX_PER_WINDOW = 10;
-const communitySubmitRateBuckets = new Map<string, number[]>();
+export const COMMUNITY_RATE_FALLBACK_MAX_KEYS = 1000;
+const COMMUNITY_RATE_SWEEP_INTERVAL_MS = 60_000;
+
+const communitySubmitRateFallbackBuckets = new Map<string, number[]>();
+
+function sweepExpiredCommunityRateFallbackBuckets(nowMs: number = Date.now()): void {
+  for (const [key, hits] of communitySubmitRateFallbackBuckets.entries()) {
+    const active = hits.filter((ts) => nowMs - ts < COMMUNITY_RATE_WINDOW_MS);
+    if (active.length === 0) {
+      communitySubmitRateFallbackBuckets.delete(key);
+    } else if (active.length !== hits.length) {
+      communitySubmitRateFallbackBuckets.set(key, active);
+    }
+  }
+}
+
+const communityRateFallbackSweepTimer = setInterval(() => {
+  sweepExpiredCommunityRateFallbackBuckets();
+}, COMMUNITY_RATE_SWEEP_INTERVAL_MS);
+if (typeof communityRateFallbackSweepTimer.unref === 'function') {
+  communityRateFallbackSweepTimer.unref();
+}
 
 export interface PlanningBigQueryQueryOptions {
   query: string;
@@ -180,7 +202,11 @@ export interface PlanningWorkspaceDependencies {
 }
 
 export function resetCommunityRateBucketsForTest(): void {
-  communitySubmitRateBuckets.clear();
+  communitySubmitRateFallbackBuckets.clear();
+}
+
+export function getCommunityRateFallbackSizeForTest(): number {
+  return communitySubmitRateFallbackBuckets.size;
 }
 
 function isEmailLocalChar(code: number): boolean {
@@ -396,17 +422,111 @@ export function resolveVerifiedPlanningAuth(
   };
 }
 
-function checkTenantCommunityRateLimit(tenantId: string, uid: string, nowMs: number): boolean {
+function buildCommunityRateLimitDocId(tenantId: string, uid: string): string {
+  return Buffer.from(`${tenantId}:${uid}`, 'utf8').toString('base64url').slice(0, 120);
+}
+
+export function checkMemoryFallbackCommunityRateLimit(
+  tenantId: string,
+  uid: string,
+  nowMs: number,
+  maxKeys: number = COMMUNITY_RATE_FALLBACK_MAX_KEYS,
+): boolean {
   const key = `${tenantId}:${uid}`;
-  const hits = (communitySubmitRateBuckets.get(key) || []).filter(
-    (ts) => nowMs - ts < COMMUNITY_RATE_WINDOW_MS,
-  );
+  const existing = communitySubmitRateFallbackBuckets.get(key) || [];
+  const hits = existing.filter((ts) => nowMs - ts < COMMUNITY_RATE_WINDOW_MS);
+
   if (hits.length >= COMMUNITY_RATE_MAX_PER_WINDOW) {
+    // Refresh recency while preserving active window timestamps.
+    communitySubmitRateFallbackBuckets.delete(key);
+    communitySubmitRateFallbackBuckets.set(key, hits);
     return false;
   }
+
   hits.push(nowMs);
-  communitySubmitRateBuckets.set(key, hits);
+  communitySubmitRateFallbackBuckets.delete(key);
+
+  const cap = Math.max(1, maxKeys);
+  if (communitySubmitRateFallbackBuckets.size >= cap) {
+    sweepExpiredCommunityRateFallbackBuckets(nowMs);
+    while (communitySubmitRateFallbackBuckets.size >= cap) {
+      const oldestKey = communitySubmitRateFallbackBuckets.keys().next().value;
+      if (oldestKey === undefined) break;
+      communitySubmitRateFallbackBuckets.delete(oldestKey);
+    }
+  }
+
+  communitySubmitRateFallbackBuckets.set(key, hits);
   return true;
+}
+
+async function checkTenantCommunityRateLimit(
+  db: Firestore | null,
+  tenantId: string,
+  uid: string,
+  nowMs: number,
+): Promise<boolean> {
+  if (!db || typeof db.collection !== 'function') {
+    return checkMemoryFallbackCommunityRateLimit(tenantId, uid, nowMs);
+  }
+
+  const docId = buildCommunityRateLimitDocId(tenantId, uid);
+  const colRef = db.collection(PLANNING_COMMUNITY_RATE_LIMIT_COLLECTION);
+  if (!colRef || typeof colRef.doc !== 'function') {
+    return checkMemoryFallbackCommunityRateLimit(tenantId, uid, nowMs);
+  }
+  const docRef = colRef.doc(docId);
+
+  const extractActiveHits = (rawData: Record<string, unknown> | undefined): number[] => {
+    const rawHits = Array.isArray(rawData?.hits) ? rawData.hits : [];
+    return rawHits
+      .map((ts) => Number(ts))
+      .filter((ts) => Number.isFinite(ts) && nowMs - ts < COMMUNITY_RATE_WINDOW_MS);
+  };
+
+  try {
+    if (typeof db.runTransaction === 'function') {
+      return await db.runTransaction(async (tx) => {
+        const snap = await tx.get(docRef);
+        const data = snap.exists ? (snap.data() as Record<string, unknown> | undefined) : undefined;
+        const hits = extractActiveHits(data);
+        if (hits.length >= COMMUNITY_RATE_MAX_PER_WINDOW) {
+          return false;
+        }
+        hits.push(nowMs);
+        tx.set(docRef, {
+          tenantId,
+          uid,
+          hits,
+          updatedAtMs: nowMs,
+          expiresAt: new Date(nowMs + COMMUNITY_RATE_WINDOW_MS),
+        });
+        return true;
+      });
+    }
+
+    const snap = await docRef.get();
+    const data = snap.exists ? (snap.data() as Record<string, unknown> | undefined) : undefined;
+    const hits = extractActiveHits(data);
+    if (hits.length >= COMMUNITY_RATE_MAX_PER_WINDOW) {
+      return false;
+    }
+    hits.push(nowMs);
+    await docRef.set({
+      tenantId,
+      uid,
+      hits,
+      updatedAtMs: nowMs,
+      expiresAt: new Date(nowMs + COMMUNITY_RATE_WINDOW_MS),
+    });
+    return true;
+  } catch (err) {
+    console.warn(
+      '[API] Firestore community rate-limit check failed; falling back to bounded memory window:',
+      err instanceof Error ? err.message : 'unknown',
+    );
+    return checkMemoryFallbackCommunityRateLimit(tenantId, uid, nowMs);
+  }
 }
 
 function normalizeName(name: string): string {
@@ -1489,15 +1609,15 @@ export function createPlanningCommunityPostHandler(
         attachmentUrl = candidate;
       }
 
+      const db = deps.getDb();
       const nowDate = now();
-      if (!checkTenantCommunityRateLimit(verified.tenantId, verified.uid, nowDate.getTime())) {
+      if (!(await checkTenantCommunityRateLimit(db, verified.tenantId, verified.uid, nowDate.getTime()))) {
         return res.status(429).json({
           error: 'Rate limit exceeded: too many civic submissions. Please wait a minute before retrying.',
           code: 'RATE_LIMITED',
         });
       }
 
-      const db = deps.getDb();
       if (!db) {
         return res.status(503).json({
           error: 'Persistence service temporarily unavailable.',

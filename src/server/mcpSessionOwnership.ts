@@ -53,6 +53,75 @@ export interface McpSseSessionRecord<TTransport = unknown> extends McpSseCallerP
 }
 
 export const DEFAULT_MCP_SSE_SESSION_TTL_MS = 3600 * 1000;
+export const DEFAULT_MAX_MCP_SESSIONS = 200;
+export const DEFAULT_MCP_SWEEP_INTERVAL_MS = 60 * 1000;
+
+export interface ClosableMcpTransport {
+  close: () => Promise<void>;
+}
+
+/**
+ * Evicts all expired MCP sessions from `transports` and closes their transports.
+ */
+export function pruneExpiredMcpSessionsFromMap<TTransport extends ClosableMcpTransport>(
+  transports: Map<string, McpSseSessionRecord<TTransport>>,
+  now: number = Date.now(),
+): number {
+  let evicted = 0;
+  for (const [sid, record] of transports.entries()) {
+    if (isMcpSessionExpired(record, now)) {
+      transports.delete(sid);
+      evicted += 1;
+      void record.transport.close().catch(() => {});
+    }
+  }
+  return evicted;
+}
+
+/**
+ * Enforces an upper bound on live MCP sessions by pruning expired sessions first
+ * and then evicting the oldest active sessions (closing each evicted transport)
+ * until `transports.size < maxSessions`.
+ */
+export function enforceMcpSessionBounds<TTransport extends ClosableMcpTransport>(
+  transports: Map<string, McpSseSessionRecord<TTransport>>,
+  maxSessions: number = DEFAULT_MAX_MCP_SESSIONS,
+  now: number = Date.now(),
+): number {
+  const cap = Math.max(1, maxSessions);
+  let evicted = pruneExpiredMcpSessionsFromMap(transports, now);
+
+  while (transports.size >= cap) {
+    const oldestEntry = transports.entries().next().value as
+      | [string, McpSseSessionRecord<TTransport>]
+      | undefined;
+    if (!oldestEntry) break;
+    const [oldestSid, oldestRecord] = oldestEntry;
+    transports.delete(oldestSid);
+    evicted += 1;
+    void oldestRecord.transport.close().catch(() => {});
+  }
+
+  return evicted;
+}
+
+/**
+ * Starts a periodic `.unref()` sweep timer that reclaims expired MCP sessions
+ * even when no new `POST /api/mcp` requests arrive.
+ */
+export function startMcpSessionSweepTimer<TTransport extends ClosableMcpTransport>(
+  transports: Map<string, McpSseSessionRecord<TTransport>>,
+  intervalMs: number = DEFAULT_MCP_SWEEP_INTERVAL_MS,
+  now: () => number = () => Date.now(),
+): ReturnType<typeof setInterval> {
+  const timer = setInterval(() => {
+    pruneExpiredMcpSessionsFromMap(transports, now());
+  }, intervalMs);
+  if (typeof timer.unref === 'function') {
+    timer.unref();
+  }
+  return timer;
+}
 
 export const MCP_SESSION_FORBIDDEN_BODY = {
   error: 'Forbidden: MCP session belongs to another principal',
