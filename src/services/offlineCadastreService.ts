@@ -59,8 +59,9 @@
  *     address word, suburb) and bounded top-K heap selection to eliminate linear scans and per-query regex passes.
  *   - Cut over IndexedDB namespace to 'capewise-cadastre-offline-v2' (DB_VERSION = 1) with
  *     recordProvenance and syncedAt indexes, non-blocking legacy v1 database deletion,
- *     fail-closed LIVE_SYNCED_CACHE allowlist, onblocked in-memory fallback, and automatic
- *     startup + periodic idle TTL pruning.
+ *     fail-closed LIVE_SYNCED_CACHE allowlist (isAllowedRecordProvenance), warm-load
+ *     defense-in-depth purge, onblocked in-memory fallback, and automatic startup +
+ *     periodic idle TTL pruning.
  *
  * AI AGENT NOTES:
  *   - Never flip coordinates: EPSG:4326 format is strictly [longitude, latitude].
@@ -338,9 +339,10 @@ export function isSyntheticSeedHydrationAllowed(options?: InitializeOfflineCadas
  * - Records with missing or unrecognized provenance are always rejected.
  */
 function isAllowedRecordProvenance(
-  record: Pick<OfflineParcelMetadata, 'recordProvenance'>,
+  record: Pick<OfflineParcelMetadata, 'recordProvenance'> | null | undefined,
   allowSynthetic: boolean
 ): boolean {
+  if (!record) return false;
   if (record.recordProvenance === OfflineCadastreRecordProvenance.LIVE_SYNCED_CACHE) {
     return true;
   }
@@ -351,6 +353,47 @@ function isAllowedRecordProvenance(
     return true;
   }
   return false;
+}
+
+/**
+ * Returns true if a record loaded from IndexedDB is a legacy wcgp-* seed fixture
+ * or lacks explicit verified provenance or a finite syncedAt timestamp.
+ */
+function shouldPurgeOnWarmLoad(rec: OfflineParcelMetadata | null | undefined): boolean {
+  if (!rec) return true;
+  if (LEGACY_SYNTHETIC_SEED_IDS.has(rec.id)) {
+    return true;
+  }
+  const hasVerifiedProvenance =
+    rec.recordProvenance === OfflineCadastreRecordProvenance.LIVE_SYNCED_CACHE ||
+    rec.recordProvenance === OfflineCadastreRecordProvenance.SYNTHETIC_SEED;
+  if (!hasVerifiedProvenance) {
+    return true;
+  }
+  if (typeof rec.syncedAt !== 'number' || !Number.isFinite(rec.syncedAt)) {
+    return true;
+  }
+  return false;
+}
+
+/**
+ * Warm-loads verified records from IndexedDB into in-memory secondary indexes
+ * and deletes any legacy wcgp-* seed fixtures or unverified rows from IndexedDB.
+ */
+async function warmLoadRecordsFromIndexedDb(records: OfflineParcelMetadata[]): Promise<void> {
+  const purgeIds: string[] = [];
+  for (const rec of records) {
+    if (shouldPurgeOnWarmLoad(rec)) {
+      if (rec && typeof rec.id === 'string' && rec.id.length > 0) {
+        purgeIds.push(rec.id);
+      }
+      continue;
+    }
+    indexRecord(rec);
+  }
+  if (purgeIds.length > 0) {
+    await deleteIdsFromIndexedDb(purgeIds);
+  }
 }
 
 /**
@@ -401,6 +444,7 @@ async function deleteIdsFromIndexedDb(ids: string[]): Promise<void> {
       }
       tx.oncomplete = () => resolve();
       tx.onerror = () => reject(tx.error);
+      tx.onabort = () => reject(tx.error || new Error('IndexedDB eviction transaction aborted'));
     });
   } catch (e) {
     console.warn('[OfflineCadastre] IndexedDB eviction delete failed:', e);
@@ -521,11 +565,16 @@ function indexRecord(record: OfflineParcelMetadata): IndexedParcelEntry {
   const addressLower = record.addressLower ?? record.address.toLowerCase();
   const suburbLower = record.suburbLower ?? record.suburb.toLowerCase();
 
-  // Backfill precomputed search fields in memory without altering provenance or syncedAt
-  if (record.normalizedAddress === undefined) record.normalizedAddress = normalizedAddress;
-  if (record.normalizedSuburb === undefined) record.normalizedSuburb = normalizedSuburb;
-  if (record.addressLower === undefined) record.addressLower = addressLower;
-  if (record.suburbLower === undefined) record.suburbLower = suburbLower;
+  // Backfill precomputed address/suburb fields only for records that already carry verified provenance
+  const hasVerifiedProvenance =
+    record.recordProvenance === OfflineCadastreRecordProvenance.LIVE_SYNCED_CACHE ||
+    record.recordProvenance === OfflineCadastreRecordProvenance.SYNTHETIC_SEED;
+  if (hasVerifiedProvenance) {
+    if (record.normalizedAddress === undefined) record.normalizedAddress = normalizedAddress;
+    if (record.normalizedSuburb === undefined) record.normalizedSuburb = normalizedSuburb;
+    if (record.addressLower === undefined) record.addressLower = addressLower;
+    if (record.suburbLower === undefined) record.suburbLower = suburbLower;
+  }
 
   const tokenSet = new Set<string>(record.normalizedTokens || []);
   const addressWords = new Set<string>(
@@ -1110,9 +1159,7 @@ export async function searchOfflineCadastre(
         req.onsuccess = () => resolve((req.result as OfflineParcelMetadata[]) || []);
         req.onerror = () => resolve([]);
       });
-      for (const r of allIndexedRecords) {
-        indexRecord(r);
-      }
+      await warmLoadRecordsFromIndexedDb(allIndexedRecords);
     } catch (e) {
       console.warn('[OfflineCadastre] Failed reading from IndexedDB:', e);
     }
@@ -1515,8 +1562,7 @@ export async function getOfflineRecordById(
   const nowMs = Date.now();
 
   const acceptRecord = (rec: OfflineParcelMetadata | null | undefined): OfflineParcelMetadata | null => {
-    if (!rec) return null;
-    if (!isAllowedRecordProvenance(rec, allowSynthetic)) {
+    if (!rec || !isAllowedRecordProvenance(rec, allowSynthetic)) {
       return null;
     }
     if (excludeStale && isOfflineRecordStale(rec, nowMs)) {
@@ -1871,6 +1917,10 @@ export const CORE_CAPE_TOWN_SEED_FIXTURES: CadastreSeedInput[] = [
   }
 ];
 
+const LEGACY_SYNTHETIC_SEED_IDS = new Set<string>(
+  CORE_CAPE_TOWN_SEED_FIXTURES.map((seed) => seed.id)
+);
+
 function ensureHydrationWorker(): Worker | null {
   if (typeof Worker === 'undefined') return null;
   if (hydrationWorker) return hydrationWorker;
@@ -2196,9 +2246,7 @@ export async function initializeOfflineCadastre(
             req.onsuccess = () => resolve((req.result as OfflineParcelMetadata[]) || []);
             req.onerror = () => resolve([]);
           });
-          for (const rec of existingRecords) {
-            indexRecord(rec);
-          }
+          await warmLoadRecordsFromIndexedDb(existingRecords);
         } catch (dbErr) {
           console.warn('[OfflineCadastre] IndexedDB warm-load unavailable, using in-memory fallback:', dbErr);
         }
