@@ -467,7 +467,10 @@ describe('Authoritative Sectional Title Pipeline (PostgreSQL + CoCT GV2025 + Dee
     assert.ok(STSMA_EUA_DISCLAIMER.includes('Conduct Rules'));
   });
 
-  it('6. Reconcile helper scrubs PII directly even on unit-level metadata', () => {
+  it('6. Reconcile helper scrubs PII and prototype-polluting keys on unit-level metadata', () => {
+    const poisonedMeta = JSON.parse(
+      '{"buyerName":"Secret Buyer","email":"secret@example.com","wing":"North","__proto__":{"polluted":true},"constructor":{"bad":1},"prototype":{"bad":2}}',
+    ) as Record<string, unknown>;
     const { payload } = reconcileDeedsWithCoctGv2025({
       tenantId: TENANT_A,
       deedsPlan: {
@@ -484,7 +487,7 @@ describe('Authoritative Sectional Title Pipeline (PostgreSQL + CoCT GV2025 + Dee
             floorAreaM2: 100,
             participationQuota: 1.0,
             useType: 'residential',
-            metadata: { buyerName: 'Secret Buyer', email: 'secret@example.com', wing: 'North' },
+            metadata: poisonedMeta,
           },
         ],
       },
@@ -495,6 +498,10 @@ describe('Authoritative Sectional Title Pipeline (PostgreSQL + CoCT GV2025 + Dee
     assert.equal(meta.buyerName, undefined);
     assert.equal(meta.email, undefined);
     assert.equal(meta.wing, 'North');
+    assert.equal(Object.prototype.hasOwnProperty.call(meta, '__proto__'), false);
+    assert.equal(Object.prototype.hasOwnProperty.call(meta, 'constructor'), false);
+    assert.equal(Object.prototype.hasOwnProperty.call(meta, 'prototype'), false);
+    assert.equal(({} as Record<string, unknown>).polluted, undefined);
   });
 });
 

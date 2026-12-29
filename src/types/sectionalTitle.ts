@@ -187,6 +187,8 @@ export interface SectionalTitleIngestPayload {
  * AGENTS.md §6 & POPIA Statutory Sanitization:
  * Strips all personal identifying information (PII) before ingestion or persistence.
  */
+const PROTOTYPE_POLLUTION_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+
 export function scrubSectionalTitleFeed<T>(rawRecord: T): T {
   const FORBIDDEN_KEYS = new Set([
     'ownerName', 'owner_name', 'buyerName', 'buyer_name',
@@ -206,21 +208,24 @@ export function scrubSectionalTitleFeed<T>(rawRecord: T): T {
     return rawRecord;
   }
 
-  const clean: Record<string, unknown> = {};
+  const cleanEntries: Array<[string, unknown]> = [];
   for (const [k, v] of Object.entries(rawRecord as Record<string, unknown>)) {
-    if (FORBIDDEN_KEYS.has(k)) {
+    if (FORBIDDEN_KEYS.has(k) || PROTOTYPE_POLLUTION_KEYS.has(k)) {
       continue;
     }
     if (Array.isArray(v)) {
-      clean[k] = v.map((item) =>
-        typeof item === 'object' && item !== null ? scrubSectionalTitleFeed(item) : item
-      );
+      cleanEntries.push([
+        k,
+        v.map((item) =>
+          typeof item === 'object' && item !== null ? scrubSectionalTitleFeed(item) : item
+        ),
+      ]);
     } else if (typeof v === 'object' && v !== null) {
-      clean[k] = scrubSectionalTitleFeed(v);
+      cleanEntries.push([k, scrubSectionalTitleFeed(v)]);
     } else {
-      clean[k] = v;
+      cleanEntries.push([k, v]);
     }
   }
 
-  return clean as T;
+  return Object.fromEntries(cleanEntries) as T;
 }

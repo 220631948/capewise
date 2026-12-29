@@ -41,6 +41,10 @@ regexes = [
     # src/contexts/CompareContext.tsx — storage key constant, not a credential
     # (generic-api-key rule). Intentional fixture value.
     '''capewise_compare_items_v1''',
+    # scripts/pbi015.sectional_title_tenant_seed.test.ts — synthetic test
+    # idempotencyKey literal for STA s32(4) altered-quota contract test
+    # (generic-api-key rule). Intentional fixture value, not a credential.
+    '''commercial-s32-4''',
 ]
 
 paths = [
