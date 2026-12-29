@@ -69,6 +69,7 @@ import {
   sendMissingParcelFactsResponse,
 } from './permitwiseRouteHelpers';
 import { StatutoryHardBlockerService } from './StatutoryHardBlockerService';
+import { getStatutoryCitation } from './statutoryCitationRegistry';
 export { isValidSg26 };
 
 export interface ProposedBuildingEnvelope {
@@ -213,7 +214,7 @@ export class DepartureDeltaService {
       deltaAbs: heightDeltaAbs,
       deltaPct: heightDeltaPct,
       departureRequired: heightDeparture,
-      statutoryAuthority: 'City of Cape Town Municipal Planning By-Law MPBL §42(b)',
+      statutoryAuthority: getStatutoryCitation('MPBL_SECTION_42_B_DEPARTURE').fullCitation,
       policyItem: `CoCT MPBL Item ${rules.code === 'SR1' ? '22' : '61'} Height Regulations`,
       recommendation: heightDeparture
         ? `Exceeds statutory height by ${heightDeltaAbs}m (+${heightDeltaPct}%). Requires Section 42(b) permanent departure.`
@@ -237,7 +238,7 @@ export class DepartureDeltaService {
       deltaAbs: farDeltaAbs,
       deltaPct: farDeltaPct,
       departureRequired: farDeparture,
-      statutoryAuthority: 'City of Cape Town Municipal Planning By-Law MPBL §42(b)',
+      statutoryAuthority: getStatutoryCitation('MPBL_SECTION_42_B_DEPARTURE').fullCitation,
       policyItem: 'CoCT MPBL Scheme Regulations Bulk Control',
       recommendation: farDeparture
         ? `Exceeds permissible floor factor by ${farDeltaAbs} (+${farDeltaPct}%). Requires Section 42(b) bulk departure.`
@@ -263,7 +264,7 @@ export class DepartureDeltaService {
       deltaAbs: covDeltaAbs,
       deltaPct: covDeltaPct,
       departureRequired: covDeparture,
-      statutoryAuthority: 'City of Cape Town Municipal Planning By-Law MPBL §42(b)',
+      statutoryAuthority: getStatutoryCitation('MPBL_SECTION_42_B_DEPARTURE').fullCitation,
       policyItem: 'CoCT MPBL Scheme Regulations Coverage Ceilings',
       recommendation: covDeparture
         ? `Exceeds maximum allowable coverage by ${covDeltaAbs}% (+${covDeltaPct}%). Requires Section 42(b) coverage departure.`
@@ -294,7 +295,7 @@ export class DepartureDeltaService {
       deltaAbs: streetRelaxationAbs,
       deltaPct: streetRelaxationPct,
       departureRequired: streetDeparture,
-      statutoryAuthority: 'City of Cape Town Municipal Planning By-Law MPBL §42(b)',
+      statutoryAuthority: getStatutoryCitation('MPBL_SECTION_42_B_DEPARTURE').fullCitation,
       policyItem: 'CoCT MPBL Street Boundary Setback Regulations',
       recommendation: streetDeparture
         ? `Building line relaxation of ${streetRelaxationAbs}m requested (${streetRelaxationPct}% reduction). Requires Section 42(b) departure.`
@@ -325,7 +326,7 @@ export class DepartureDeltaService {
       deltaAbs: commonRelaxationAbs,
       deltaPct: commonRelaxationPct,
       departureRequired: commonDeparture,
-      statutoryAuthority: 'City of Cape Town Municipal Planning By-Law MPBL §42(b)',
+      statutoryAuthority: getStatutoryCitation('MPBL_SECTION_42_B_DEPARTURE').fullCitation,
       policyItem: 'CoCT MPBL Common Boundary Setback Regulations',
       recommendation: commonDeparture
         ? `Side/rear building line relaxation of ${commonRelaxationAbs}m requested (${commonRelaxationPct}% reduction). Requires Section 42(b) departure.`
@@ -359,7 +360,7 @@ export class DepartureDeltaService {
       deltaAbs: parkingShortfall,
       deltaPct: parkingDeltaPct,
       departureRequired: parkingDeparture,
-      statutoryAuthority: 'City of Cape Town Municipal Planning By-Law MPBL §42(b)',
+      statutoryAuthority: getStatutoryCitation('MPBL_SECTION_42_B_DEPARTURE').fullCitation,
       policyItem: 'CoCT Parking Minimum Standards By-Law',
       recommendation: parkingDeparture
         ? `Shortfall of ${parkingShortfall} bay(s) (${parkingDeltaPct}% deficit). Requires Section 42(b) parking departure or PT1/PT2 overlay verification.`
