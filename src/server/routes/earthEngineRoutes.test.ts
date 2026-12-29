@@ -2,52 +2,48 @@
  * ============================================================
  * FILE: src/server/routes/earthEngineRoutes.test.ts
  * PURPOSE:
- *   Characterization tests for the public /api/earth-engine/* family extracted
- *   from server.ts into earthEngineRoutes.ts. They pin the pre-extraction HTTP
- *   contract: the status/catalog payloads, the tile proxy's map-id resolution,
- *   its headers and byte passthrough, the fail-closed 503 with no upstream
- *   call, and the aliased array-path registration.
+ *   Unit and HTTP contract tests for the public /api/earth-engine/* family
+ *   backed by open STAC & COG tile services (src/server/routes/earthEngineRoutes.ts)
+ *   and EarthEngineProvider path alignment.
  *
  * RESPONSIBILITIES:
- *   - Assert status reports configured/unconfigured from either credential
- *   - Assert no credential VALUE ever reaches the response body
- *   - Assert the catalog's four datasets and their metadata verbatim
- *   - Assert tiles answers 503 and contacts nothing without a key
- *   - Assert 4-digit year → landsat-annual-<year>, 'landsat-annual' → 2024,
- *     other ids pass through
- *   - Assert image/png content type, max-age=86400, and exact byte passthrough
- *   - Assert an upstream non-2xx becomes a 500 with the EE status in the text
- *   - Assert both :layerOrYear and :layerId alias paths still route
+ *   - Assert /api/earth-engine/status and /api/earth-engine/tiles/* share
+ *     identical readiness without requiring GEE credentials
+ *   - Assert disabling or configuring a non-allowlisted host fails closed with
+ *     503 and 0 outbound fetches (and never leaks raw env values)
+ *   - Assert the catalog serves all four open STAC datasets with honest attribution
+ *   - Assert STAC/COG URL generation for sentinel2-ndvi, dynamic-world-landcover,
+ *     srtm-elevation, landsat-annual, four-digit years, and :layerId alias
+ *   - Assert image/png content type, caching headers, and exact byte passthrough
+ *   - Assert upstream non-2xx becomes 502/503 with Cache-Control: no-store and
+ *     network/timeout errors become 503
+ *   - Assert invalid/unsupported/traversal parameters fail closed with 400 and
+ *     0 outbound fetches
+ *   - Assert EarthEngineProvider.discoverLayers() and getTileUrlTemplate() return
+ *     matching paths for every supported layer ID
  *
  * ARCHITECTURE ROLE:
- *   Golden-master safety net for refactoring slice D. Runs offline: upstream
- *   tile fetches hit a fetch stub; status and catalog need no network.
+ *   Offline node:test suite for the open STAC raster tile proxy contract.
  *
  * DEPENDENCIES:
  *   - node:test, node:assert/strict
  *   - express + node:http (real test server on an ephemeral port)
- *   - ./earthEngineRoutes.ts (the three handler factories)
+ *   - ./earthEngineRoutes.ts
+ *   - ../../services/geospatialProviders/EarthEngineProvider.ts
  *
  * DATA FLOW:
- *   Input: HTTP requests issued with the captured real fetch against an
- *   express app registering the extracted handlers in server.ts order.
- *   Output: status codes, headers, and JSON or binary bodies asserted against
- *   the pre-extraction contract.
+ *   Input: HTTP requests issued with realFetch against an Express app mounting
+ *   the three route handlers; upstream tile fetches hit an injected/stubbed fetch.
+ *   Output: Verified status codes, headers, STAC URLs, JSON and PNG bodies.
  *
  * CHANGE NOTES:
- *   - 2026-11-06: Created with the earthEngineRoutes.ts extraction.
- *   - client() binds to realFetch captured before any stubbing; using the live
- *     global there would let the stub answer the test's own requests and every
- *     assertion would pass without reaching the server.
- *   - GOOGLE_EARTH_ENGINE_API / EE_SERVICE_ACCOUNT are deleted by default and
- *     restored in finally, because both handlers read them at request time.
+ *   - 2026-12-29: Updated from static GEE URL characterization tests to validate
+ *     open STAC/COG URL generation, unified readiness, SSRF allowlisting,
+ *     upstream timeouts/errors, and EarthEngineProvider path alignment.
  *
  * AI AGENT NOTES:
- *   - These routes are public by contract: never add an auth guard to satisfy
- *     an assertion here.
- *   - Keep the array-path form on the tile registration; the alias test below
- *     is the only thing that detects its loss.
- *   - The secret-leak assertion is a security control, not decoration.
+ *   - These routes are public by contract: never add an auth guard.
+ *   - Keep tests deterministic and offline (no live network requests).
  * ============================================================
  */
 
@@ -56,22 +52,25 @@ import assert from 'node:assert/strict';
 import express from 'express';
 import http from 'node:http';
 import {
+  OPEN_STAC_TILE_CACHE_CONTROL,
   createEarthEngineStatusHandler,
   createEarthEngineCatalogHandler,
   createEarthEngineTileHandler,
+  type EarthEngineTileHandlerOptions,
 } from './earthEngineRoutes.ts';
+import { EarthEngineProvider } from '../../services/geospatialProviders/EarthEngineProvider.ts';
 
 // Captured BEFORE any test replaces globalThis.fetch.
 const realFetch = globalThis.fetch;
 
 /** Register the family exactly as server.ts does, same order, same alias form. */
-function mountApp() {
+function mountApp(tileOptions?: EarthEngineTileHandlerOptions) {
   const app = express();
   app.get('/api/earth-engine/status', createEarthEngineStatusHandler());
   app.get('/api/earth-engine/catalog', createEarthEngineCatalogHandler());
   app.get(
     ['/api/earth-engine/tiles/:layerOrYear/:z/:x/:y', '/api/earth-engine/tiles/:layerId/:z/:x/:y'],
-    createEarthEngineTileHandler(),
+    createEarthEngineTileHandler(tileOptions),
   );
   return app;
 }
@@ -79,9 +78,9 @@ function mountApp() {
 let server: http.Server | undefined;
 let baseUrl = '';
 
-async function start() {
+async function start(tileOptions?: EarthEngineTileHandlerOptions) {
   server?.close();
-  const srv = http.createServer(mountApp());
+  const srv = http.createServer(mountApp(tileOptions));
   srv.listen(0);
   await new Promise<void>((resolve) => srv.once('listening', resolve));
   server = srv;
@@ -93,10 +92,15 @@ function client(path: string, init?: RequestInit) {
 }
 
 /** Stub only what the handlers fetch; records URLs and replays canned replies. */
-function stubHandlerFetch(reply: { ok?: boolean; status?: number; bytes?: number[] } = {}) {
-  const calls: string[] = [];
-  globalThis.fetch = (async (url: any) => {
-    calls.push(String(url));
+function stubHandlerFetch(
+  reply: { ok?: boolean; status?: number; bytes?: number[]; throwError?: Error } = {},
+) {
+  const calls: Array<{ url: string; init?: RequestInit }> = [];
+  globalThis.fetch = (async (url: string | URL | Request, init?: RequestInit) => {
+    calls.push({ url: String(url), init });
+    if (reply.throwError) {
+      throw reply.throwError;
+    }
     const status = reply.status ?? 200;
     return {
       ok: reply.ok ?? (status >= 200 && status < 300),
@@ -107,174 +111,190 @@ function stubHandlerFetch(reply: { ok?: boolean; status?: number; bytes?: number
   return calls;
 }
 
-const savedApiKey = process.env.GOOGLE_EARTH_ENGINE_API;
-const savedSaKey = process.env.EE_SERVICE_ACCOUNT;
+const savedEnv = {
+  GOOGLE_EARTH_ENGINE_API: process.env.GOOGLE_EARTH_ENGINE_API,
+  EE_SERVICE_ACCOUNT: process.env.EE_SERVICE_ACCOUNT,
+  OPEN_STAC_TILE_PROVIDER_URL: process.env.OPEN_STAC_TILE_PROVIDER_URL,
+  OPEN_STAC_TILES_DISABLED: process.env.OPEN_STAC_TILES_DISABLED,
+};
 
-function clearCredentials() {
+function clearEnv() {
   delete process.env.GOOGLE_EARTH_ENGINE_API;
   delete process.env.EE_SERVICE_ACCOUNT;
+  delete process.env.OPEN_STAC_TILE_PROVIDER_URL;
+  delete process.env.OPEN_STAC_TILES_DISABLED;
 }
 
-function restoreCredentials() {
-  if (savedApiKey === undefined) delete process.env.GOOGLE_EARTH_ENGINE_API;
-  else process.env.GOOGLE_EARTH_ENGINE_API = savedApiKey;
-  if (savedSaKey === undefined) delete process.env.EE_SERVICE_ACCOUNT;
-  else process.env.EE_SERVICE_ACCOUNT = savedSaKey;
+function restoreEnv() {
+  for (const [k, v] of Object.entries(savedEnv)) {
+    if (v === undefined) delete process.env[k];
+    else process.env[k] = v;
+  }
 }
 
 afterEach(() => {
   globalThis.fetch = realFetch;
   server?.close();
   server = undefined;
-  restoreCredentials();
+  restoreEnv();
 });
 
 // ---------------------------------------------------------------------------
-// Status
+// Unified Readiness (Status + Tiles Parity)
 // ---------------------------------------------------------------------------
 
-test('status reports unconfigured when neither credential is present', async () => {
-  clearCredentials();
+test('status and tiles are ready out of the box without GEE credentials', async () => {
+  clearEnv();
   await start();
+  const calls = stubHandlerFetch({ bytes: [137, 80, 78, 71] });
 
-  const res = await client('/api/earth-engine/status');
-  assert.equal(res.status, 200);
-  const body: any = await res.json();
-  assert.equal(body.configured, false);
-  assert.equal(body.status, 'unconfigured');
-  assert.match(body.message, /GOOGLE_EARTH_ENGINE_API or EE_SERVICE_ACCOUNT/);
-  assert.deepEqual(body.supportedLayers, [
+  const statusRes = await client('/api/earth-engine/status');
+  assert.equal(statusRes.status, 200);
+  const statusBody = (await statusRes.json()) as {
+    configured: boolean;
+    status: string;
+    provider: string;
+    providerHost: string;
+    supportedLayers: string[];
+  };
+  assert.equal(statusBody.configured, true);
+  assert.equal(statusBody.status, 'configured');
+  assert.equal(statusBody.provider, 'open-stac-cog');
+  assert.equal(statusBody.providerHost, 'planetarycomputer.microsoft.com');
+  assert.deepEqual(statusBody.supportedLayers, [
     'sentinel2-ndvi',
     'dynamic-world-landcover',
     'srtm-elevation',
     'landsat-annual',
   ]);
-  assert.equal(body.setupGuide, 'https://developers.google.com/earth-engine/guides/service_account');
+
+  const tileRes = await client('/api/earth-engine/tiles/sentinel2-ndvi/12/2000/1300');
+  assert.equal(tileRes.status, 200);
+  assert.equal(calls.length, 1);
 });
 
-test('status reports configured on the API key alone', async () => {
-  clearCredentials();
-  process.env.GOOGLE_EARTH_ENGINE_API = 'EE-API-SECRET-abcdef123456';
+test('status and tiles both report disabled and make 0 outbound fetches when OPEN_STAC_TILES_DISABLED=true', async () => {
+  clearEnv();
+  process.env.OPEN_STAC_TILES_DISABLED = 'true';
   await start();
+  const calls = stubHandlerFetch();
 
-  const res = await client('/api/earth-engine/status');
-  const body: any = await res.json();
-  assert.equal(body.configured, true);
-  assert.equal(body.status, 'configured');
-  assert.equal(body.message, 'Google Earth Engine active on server');
+  const statusBody = (await (await client('/api/earth-engine/status')).json()) as {
+    configured: boolean;
+    status: string;
+  };
+  assert.equal(statusBody.configured, false);
+  assert.equal(statusBody.status, 'disabled');
+
+  const tileRes = await client('/api/earth-engine/tiles/sentinel2-ndvi/12/2000/1300');
+  assert.equal(tileRes.status, 503);
+  assert.equal(tileRes.headers.get('cache-control'), 'no-store');
+  const tileBody = (await tileRes.json()) as { configured: boolean; status: string };
+  assert.equal(tileBody.configured, false);
+  assert.equal(tileBody.status, 'disabled');
+  assert.equal(calls.length, 0);
 });
 
-test('status reports configured on the service account alone', async () => {
-  clearCredentials();
+test('status and tiles fail closed when OPEN_STAC_TILE_PROVIDER_URL points to a non-allowlisted host', async () => {
+  clearEnv();
+  process.env.OPEN_STAC_TILE_PROVIDER_URL = 'https://evil-internal-host.local/secret-token-123';
+  await start();
+  const calls = stubHandlerFetch();
+
+  const statusRaw = await (await client('/api/earth-engine/status')).text();
+  assert.ok(!statusRaw.includes('secret-token-123'), 'status must never leak raw env values');
+  const statusBody = JSON.parse(statusRaw) as { configured: boolean; status: string };
+  assert.equal(statusBody.configured, false);
+  assert.equal(statusBody.status, 'unconfigured');
+
+  const tileRes = await client('/api/earth-engine/tiles/sentinel2-ndvi/12/2000/1300');
+  assert.equal(tileRes.status, 503);
+  assert.equal(calls.length, 0, 'non-allowlisted provider URL must never be fetched');
+});
+
+test('status never leaks legacy GEE credential values if set in env', async () => {
+  clearEnv();
+  process.env.GOOGLE_EARTH_ENGINE_API = 'EE-API-SECRET-abcdef123456';
   process.env.EE_SERVICE_ACCOUNT = 'service@project.iam.gserviceaccount.com';
   await start();
 
-  const body: any = await (await client('/api/earth-engine/status')).json();
-  assert.equal(body.configured, true);
-  assert.equal(body.status, 'configured');
-});
-
-test('status never leaks the credential value it inspected', async () => {
-  clearCredentials();
-  process.env.GOOGLE_EARTH_ENGINE_API = 'EE-API-SECRET-abcdef123456';
-  await start();
-
   const raw = await (await client('/api/earth-engine/status')).text();
-  assert.ok(
-    !raw.includes('EE-API-SECRET-abcdef123456'),
-    'the status handler must report presence, never the key itself',
-  );
+  assert.ok(!raw.includes('EE-API-SECRET-abcdef123456'));
+  assert.ok(!raw.includes('service@project.iam.gserviceaccount.com'));
 });
 
 // ---------------------------------------------------------------------------
 // Catalog
 // ---------------------------------------------------------------------------
 
-test('catalog serves the four documented datasets with unchanged metadata', async () => {
-  clearCredentials();
+test('catalog serves the four open STAC datasets with honest attribution', async () => {
+  clearEnv();
   await start();
 
   const res = await client('/api/earth-engine/catalog');
   assert.equal(res.status, 200);
-  const body: any = await res.json();
-  assert.deepEqual(body.catalog.map((d: any) => d.id), [
-    'sentinel2-ndvi',
-    'dynamic-world-landcover',
-    'srtm-elevation',
-    'landsat-annual',
-  ]);
+  const body = (await res.json()) as { catalog: Array<Record<string, unknown>> };
+  assert.deepEqual(
+    body.catalog.map((d) => d.id),
+    ['sentinel2-ndvi', 'dynamic-world-landcover', 'srtm-elevation', 'landsat-annual'],
+  );
 
-  const [ndvi, dw, srtm, landsat] = body.catalog;
-  assert.equal(ndvi.resolutionMeters, 10);
-  assert.equal(ndvi.revisitDays, 5);
-  assert.deepEqual(ndvi.bands, ['B4_Red', 'B8_NIR']);
-  assert.equal(ndvi.formula, '(NIR - Red) / (NIR + Red)');
-
-  assert.equal(dw.classes.length, 9);
-  assert.ok(dw.classes.includes('flooded_vegetation'));
-
-  assert.equal(srtm.resolutionMeters, 30);
-  assert.deepEqual(srtm.metrics, ['elevation_m', 'slope_deg', 'aspect_deg']);
-
-  assert.match(landsat.title, /2020-2025/);
-  assert.deepEqual(landsat.metrics, ['annual_composite_timeseries']);
+  const [ndvi, lc, dem, landsat] = body.catalog;
+  assert.equal(ndvi.collection, 'sentinel-2-l2a');
+  assert.equal(lc.collection, 'esa-worldcover');
+  assert.match(String(lc.title), /ESA WorldCover/);
+  assert.equal(dem.collection, 'cop-dem-glo-30');
+  assert.match(String(dem.title), /Copernicus DEM/);
+  assert.equal(landsat.collection, 'landsat-c2-l2');
 });
 
 // ---------------------------------------------------------------------------
-// Tile proxy
+// STAC/COG Tile Proxy URL Generation
 // ---------------------------------------------------------------------------
 
-test('tiles fails closed with 503 and contacts no upstream without a key', async () => {
-  clearCredentials();
-  await start();
-  const calls = stubHandlerFetch({ bytes: [1, 2, 3] });
-
-  const res = await client('/api/earth-engine/tiles/sentinel2-ndvi/12/2000/1300');
-  assert.equal(res.status, 503);
-  const body: any = await res.json();
-  assert.equal(body.error, 'Google Earth Engine unconfigured on server');
-  assert.equal(body.configured, false);
-  assert.match(body.message, /GOOGLE_EARTH_ENGINE_API/);
-  assert.equal(calls.length, 0, 'no credential means no outbound request');
-});
-
-test('tiles resolves a four-digit year to the landsat annual map id', async () => {
-  clearCredentials();
-  process.env.GOOGLE_EARTH_ENGINE_API = 'TEST-EE-KEY';
+test('tiles builds open STAC mosaic URLs for all four layers and four-digit historical years', async () => {
+  clearEnv();
   await start();
   const calls = stubHandlerFetch({ bytes: [137, 80, 78, 71, 13, 10] });
 
-  const res = await client('/api/earth-engine/tiles/2021/12/2000/1300');
-  assert.equal(res.status, 200);
-  assert.equal(
-    calls[0],
-    'https://earthengine.googleapis.com/v1beta/projects/earthengine-public/maps/landsat-annual-2021/tiles/12/2000/1300?key=TEST-EE-KEY',
-  );
-});
+  // 1. Historical 4-digit year (MapPage.tsx historical slider contract)
+  const yearRes = await client('/api/earth-engine/tiles/2021/12/2000/1300');
+  assert.equal(yearRes.status, 200);
+  const yearUrl = new URL(calls[0].url);
+  assert.equal(yearUrl.origin, 'https://planetarycomputer.microsoft.com');
+  assert.equal(yearUrl.pathname, '/api/data/v1/mosaic/tiles/WebMercatorQuad/12/2000/1300@1x.png');
+  assert.equal(yearUrl.searchParams.get('collection'), 'landsat-c2-l2');
+  assert.equal(yearUrl.searchParams.get('datetime'), '2021-01-01T00:00:00Z/2021-12-31T23:59:59Z');
+  assert.ok(calls[0].init?.signal, 'upstream fetch must pass an abort/timeout signal');
 
-test('tiles defaults the bare landsat-annual id to the 2024 composite', async () => {
-  clearCredentials();
-  process.env.GOOGLE_EARTH_ENGINE_API = 'TEST-EE-KEY';
-  await start();
-  const calls = stubHandlerFetch();
-
+  // 2. Bare landsat-annual defaults to 2024
   await client('/api/earth-engine/tiles/landsat-annual/12/1/1');
-  assert.match(calls[0], /\/maps\/landsat-annual-2024\/tiles\//);
-});
+  const annualUrl = new URL(calls[1].url);
+  assert.equal(annualUrl.searchParams.get('collection'), 'landsat-c2-l2');
+  assert.equal(annualUrl.searchParams.get('datetime'), '2024-01-01T00:00:00Z/2024-12-31T23:59:59Z');
 
-test('tiles passes a non-year layer id through unchanged', async () => {
-  clearCredentials();
-  process.env.GOOGLE_EARTH_ENGINE_API = 'TEST-EE-KEY';
-  await start();
-  const calls = stubHandlerFetch();
-
+  // 3. Sentinel-2 NDVI
   await client('/api/earth-engine/tiles/sentinel2-ndvi/14/3/4');
-  assert.match(calls[0], /\/maps\/sentinel2-ndvi\/tiles\/14\/3\/4\?key=TEST-EE-KEY$/);
+  const ndviUrl = new URL(calls[2].url);
+  assert.equal(ndviUrl.searchParams.get('collection'), 'sentinel-2-l2a');
+  assert.equal(ndviUrl.searchParams.get('expression'), '(B08-B04)/(B08+B04)');
+  assert.deepEqual(ndviUrl.searchParams.getAll('assets'), ['B08', 'B04']);
+
+  // 4. Land cover (ESA WorldCover via dynamic-world-landcover)
+  await client('/api/earth-engine/tiles/dynamic-world-landcover/11/100/200');
+  const lcUrl = new URL(calls[3].url);
+  assert.equal(lcUrl.searchParams.get('collection'), 'esa-worldcover');
+  assert.deepEqual(lcUrl.searchParams.getAll('assets'), ['map']);
+
+  // 5. Elevation (Copernicus DEM GLO-30 via srtm-elevation)
+  await client('/api/earth-engine/tiles/srtm-elevation/10/50/60');
+  const demUrl = new URL(calls[4].url);
+  assert.equal(demUrl.searchParams.get('collection'), 'cop-dem-glo-30');
+  assert.deepEqual(demUrl.searchParams.getAll('assets'), ['data']);
 });
 
-test('tiles returns the upstream bytes as image/png with a one-day cache', async () => {
-  clearCredentials();
-  process.env.GOOGLE_EARTH_ENGINE_API = 'TEST-EE-KEY';
+test('tiles returns the upstream bytes as image/png with caching headers', async () => {
+  clearEnv();
   await start();
   const png = [137, 80, 78, 71, 13, 10, 26, 10];
   stubHandlerFetch({ bytes: png });
@@ -282,42 +302,52 @@ test('tiles returns the upstream bytes as image/png with a one-day cache', async
   const res = await client('/api/earth-engine/tiles/sentinel2-ndvi/12/1/1');
   assert.equal(res.status, 200);
   assert.equal(res.headers.get('content-type'), 'image/png');
-  assert.equal(res.headers.get('cache-control'), 'public, max-age=86400');
-  assert.deepEqual([...new Uint8Array(await res.arrayBuffer())], png, 'tile bytes must pass through unaltered');
+  assert.equal(res.headers.get('cache-control'), OPEN_STAC_TILE_CACHE_CONTROL);
+  assert.deepEqual(
+    [...new Uint8Array(await res.arrayBuffer())],
+    png,
+    'tile bytes must pass through unaltered',
+  );
 });
 
-test('tiles converts an upstream failure into a 500 naming the EE status', async () => {
-  clearCredentials();
-  process.env.GOOGLE_EARTH_ENGINE_API = 'TEST-EE-KEY';
+test('tiles maps upstream HTTP failures to 502/503 with no-store cache header', async () => {
+  clearEnv();
   await start();
+
   stubHandlerFetch({ status: 404, ok: false });
+  const notFoundRes = await client('/api/earth-engine/tiles/sentinel2-ndvi/12/1/1');
+  assert.equal(notFoundRes.status, 502);
+  assert.equal(notFoundRes.headers.get('cache-control'), 'no-store');
+  assert.deepEqual(await notFoundRes.json(), {
+    error: 'Open STAC tile provider returned HTTP 404',
+    code: 'UPSTREAM_ERROR',
+  });
+
+  stubHandlerFetch({ status: 503, ok: false });
+  const unavailableRes = await client('/api/earth-engine/tiles/sentinel2-ndvi/12/1/1');
+  assert.equal(unavailableRes.status, 503);
+  assert.equal(unavailableRes.headers.get('cache-control'), 'no-store');
+});
+
+test('tiles returns 503 when upstream tile renderer is unreachable or times out', async () => {
+  clearEnv();
+  await start();
+
+  const timeoutErr = new Error('The operation timed out');
+  timeoutErr.name = 'TimeoutError';
+  stubHandlerFetch({ throwError: timeoutErr });
 
   const res = await client('/api/earth-engine/tiles/sentinel2-ndvi/12/1/1');
-  assert.equal(res.status, 500);
-  assert.deepEqual(await res.json(), { error: 'EE API returned HTTP 404', code: 'INTERNAL_ERROR' });
-});
-
-test('tile path shape routes and the layer param is extracted', async () => {
-  clearCredentials();
-  await start();
-
-  // NOTE: this does NOT prove the :layerId alias is load-bearing. The two
-  // registered patterns differ only in the param NAME, so they are structurally
-  // equivalent and Express matches the first either way — dropping the alias
-  // has no observable effect at all (verified by a positive control: a
-  // single-pattern app answers the same request identically). The assertion
-  // here is that the five-segment tile path still routes after extraction.
-  const res = await client('/api/earth-engine/tiles/anything/1/2/3');
-  assert.equal(res.status, 503, 'tile path must remain routable');
-  assert.equal((await res.json()).error, 'Google Earth Engine unconfigured on server');
+  assert.equal(res.status, 503);
+  assert.equal(res.headers.get('cache-control'), 'no-store');
+  const body = (await res.json()) as { error: string; code: string };
+  assert.equal(body.code, 'UPSTREAM_UNREACHABLE');
+  assert.match(body.error, /timed out/i);
 });
 
 test('tile handler falls back to layerId when the route binds that param name', async () => {
-  clearCredentials();
-  process.env.GOOGLE_EARTH_ENGINE_API = 'TEST-EE-KEY';
+  clearEnv();
 
-  // Separate app binding ONLY :layerId, to exercise the
-  // `req.params.layerOrYear || req.params.layerId` fallback the handler uses.
   const app = express();
   app.get('/api/earth-engine/tiles/:layerId/:z/:x/:y', createEarthEngineTileHandler());
   const srv = http.createServer(app);
@@ -329,15 +359,18 @@ test('tile handler falls back to layerId when the route binds that param name', 
       `http://127.0.0.1:${(srv.address() as { port: number }).port}/api/earth-engine/tiles/sentinel2-ndvi/9/8/7`,
     );
     assert.equal(res.status, 200);
-    assert.match(calls[0], /\/maps\/sentinel2-ndvi\/tiles\/9\/8\/7\?key=TEST-EE-KEY$/, 'layerId must resolve like layerOrYear');
+    const fetched = new URL(calls[0].url);
+    assert.equal(fetched.pathname, '/api/data/v1/mosaic/tiles/WebMercatorQuad/9/8/7@1x.png');
+    assert.equal(fetched.searchParams.get('collection'), 'sentinel-2-l2a');
   } finally {
     srv.close();
   }
 });
 
 test('all three earth-engine routes stay public and demand no authentication', async () => {
-  clearCredentials();
+  clearEnv();
   await start();
+  stubHandlerFetch();
 
   const paths = [
     '/api/earth-engine/status',
@@ -354,9 +387,8 @@ test('all three earth-engine routes stay public and demand no authentication', a
   }
 });
 
-test('tiles rejects traversal, query injection, and invalid coordinates with 400 and 0 outbound fetches', async () => {
-  clearCredentials();
-  process.env.GOOGLE_EARTH_ENGINE_API = 'TEST-EE-KEY';
+test('tiles fails closed with 400 and 0 outbound fetches on traversal, query injection, unknown layers, and invalid coords', async () => {
+  clearEnv();
   await start();
   const calls = stubHandlerFetch();
 
@@ -364,6 +396,8 @@ test('tiles rejects traversal, query injection, and invalid coordinates with 400
     '/api/earth-engine/tiles/%2E%2E%2F%2E%2E%2Fcanary-proj%2Fmaps%2Fcanary/1/2/3',
     '/api/earth-engine/tiles/sentinel2-ndvi%3Fextra%3D1/1/2/3',
     '/api/earth-engine/tiles/sentinel2-ndvi%26extra%3D1/1/2/3',
+    '/api/earth-engine/tiles/unsupported-layer-id/1/2/3',
+    '/api/earth-engine/tiles/1900/1/2/3',
     '/api/earth-engine/tiles/sentinel2-ndvi/25/1/1',
     '/api/earth-engine/tiles/sentinel2-ndvi/-1/1/1',
     '/api/earth-engine/tiles/sentinel2-ndvi/abc/1/1',
@@ -374,5 +408,40 @@ test('tiles rejects traversal, query injection, and invalid coordinates with 400
     const res = await client(p);
     assert.equal(res.status, 400, `expected HTTP 400 for ${p}`);
   }
-  assert.equal(calls.length, 0, 'malformed tile requests must never invoke outbound fetch');
+  assert.equal(calls.length, 0, 'malformed or unsupported tile requests must never invoke outbound fetch');
+});
+
+// ---------------------------------------------------------------------------
+// EarthEngineProvider Path Alignment & Attribution
+// ---------------------------------------------------------------------------
+
+test('EarthEngineProvider.discoverLayers and getTileUrlTemplate return matching paths for every supported layer ID', async () => {
+  globalThis.fetch = (async () => ({
+    ok: true,
+    status: 200,
+    json: async () => ({ configured: true, status: 'configured', message: 'Open STAC active' }),
+  })) as unknown as typeof fetch;
+
+  const provider = new EarthEngineProvider();
+  const layers = await provider.discoverLayers();
+  assert.equal(layers.length, 4);
+
+  for (const layer of layers) {
+    const fromTemplate = provider.getTileUrlTemplate(layer.id);
+    assert.ok(fromTemplate, `expected non-null tileUrlTemplate for ${layer.id}`);
+    assert.equal(
+      layer.tileUrlTemplate,
+      fromTemplate,
+      `discoverLayers tileUrlTemplate must match getTileUrlTemplate for ${layer.id}`,
+    );
+    assert.match(layer.metadata.attribution, /Open STAC/);
+  }
+
+  const landcover = layers.find((l) => l.id === 'dynamic-world-landcover');
+  assert.ok(landcover);
+  assert.equal(
+    landcover.tileUrlTemplate,
+    '/api/earth-engine/tiles/dynamic-world-landcover/{z}/{x}/{y}',
+  );
+  assert.match(landcover.title, /ESA WorldCover/);
 });
